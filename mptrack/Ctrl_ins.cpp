@@ -193,7 +193,7 @@ void CNoteMapWnd::OnPaint()
 	if(modSpecs.instrumentsMax)
 	{
 		noteMin = modSpecs.noteMin - NOTE_MIN;
-		noteMax = modSpecs.noteMax - NOTE_MIN;
+		noteMax = std::min<int>(modSpecs.noteMax, NOTE_MIN + 119) - NOTE_MIN;  // карта в файле — 120 нот
 	}
 	if (m_cxFont > 0 && m_cyFont > 0)
 	{
@@ -662,7 +662,7 @@ void CNoteMapWnd::EnterNote(UINT note)
 		{
 			UINT n = pIns->NoteMap[m_nNote];
 			bool ok = false;
-			if ((note >= sndFile.GetModSpecifications().noteMin) && (note <= sndFile.GetModSpecifications().noteMax))
+			if ((note >= sndFile.GetModSpecifications().noteMin) && (note <= std::min<int>(sndFile.GetModSpecifications().noteMax, NOTE_MIN + 119)))
 			{
 				n = note;
 				ok = true;
@@ -785,7 +785,7 @@ bool CNoteMapWnd::HandleNav(WPARAM k)
 	if(modSpecs.instrumentsMax)
 	{
 		noteMin = modSpecs.noteMin - NOTE_MIN;
-		noteMax = modSpecs.noteMax - NOTE_MIN;
+		noteMax = std::min<int>(modSpecs.noteMax, NOTE_MIN + 119) - NOTE_MIN;  // карта в файле — 120 нот
 	}
 
 	switch(k)

@@ -627,7 +627,7 @@ void CFindReplaceTab::OnNoteChanged()
 
 		case kReplaceRelative:
 			{
-				CInputDlg dlg(this, _T("Custom Transpose Amount:"), -120, 120, m_settings.replaceNote);
+				CInputDlg dlg(this, _T("Custom Transpose Amount:"), -(NOTE_MAX - NOTE_MIN), NOTE_MAX - NOTE_MIN, m_settings.replaceNote);
 				if(dlg.DoModal() == IDOK)
 				{
 					m_settings.replaceNote = dlg.resultAsInt;
