@@ -42,9 +42,10 @@ namespace MixFuncTable
 		ndxKaiser          = 0x30,
 		ndxFIRFilter       = 0x40,
 		ndxAmigaBlep       = 0x50,
+		ndxGaussian        = 0x60,
 	};
 
-	extern const MixFuncInterface Functions[6 * 16];
+	extern const MixFuncInterface Functions[7 * 16];
 
 	ResamplingIndex ResamplingModeToMixFlags(ResamplingMode resamplingMode);
 }

@@ -357,6 +357,7 @@ static std::int32_t resamplingmode_to_filterlength(OpenMPT::ResamplingMode mode)
 		return 2;
 		break;
 	case OpenMPT::SRCMODE_CUBIC:
+	case OpenMPT::SRCMODE_GAUSS:
 		return 4;
 		break;
 	case OpenMPT::SRCMODE_SINC8:

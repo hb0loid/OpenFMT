@@ -3,8 +3,8 @@
 OpenFMT is a music tracker for Windows built on [OpenMPT](https://openmpt.org/)
 with native sound chip support: Yamaha **YM2612** (OPN2, Mega Drive / Genesis),
 **YM2151** (OPM, arcade), TI **SN76489** (PSG) and the OPL chips OpenMPT already
-had. It can import **Furnace** (`.fur`), **DefleMask** (`.dmf`), **VGM** and
-Nintendo DS **2SF** (`.mini2sf`) files for editing.
+had. It can import **Furnace** (`.fur`), **DefleMask** (`.dmf`), **VGM**,
+Nintendo DS **2SF** (`.mini2sf`) and SNES **SPC** (`.spc`) files for editing.
 
 **Status: 0.1.3 — early preview.** Expect rough edges; see *Known issues*.
 
@@ -29,6 +29,11 @@ Nintendo DS **2SF** (`.mini2sf`) files for editing.
   vibrato and detune, one frame (or driver timer tick) per row. *Setup → General → Compact VGM
   import* packs several frames per row for readability, at some cost in
   sound.
+- SNES SPC import: the song's sound driver is run, voices become channels,
+  BRR samples become samples with their ADSR envelopes. Rows follow the
+  driver's tick, loops are found from the music. The chip's echo is a
+  built-in plugin (*SNES Echo*), the chip's Gaussian interpolation a
+  resampling mode.
 - Polyphony: up to four YM2612, YM2151 and SN76489 chips per song (Chips tab).
 - One to four effect columns per channel (channel header menu, or drag the
   header edge).
@@ -63,6 +68,8 @@ Older OpenFMT test builds saved `.fmt` files; these still open.
 - YM2612 extended channel 3 (separate operator pitches) is not supported yet.
 - In compact VGM import, vibrato and arpeggios stay as per-row finetune and
   legato notes instead of 4xy / 0xy.
+- SPC import: pitch modulation and echo settings that change during a song
+  are not carried over.
 - Opening modules from `.rar` archives is not available (see *License*).
 - Tested on Windows 11 only so far.
 
@@ -97,8 +104,8 @@ developers.
 OpenFMT — трекер для Windows на основе [OpenMPT](https://openmpt.org/) со
 встроенными звуковыми чипами: **YM2612** (OPN2, Mega Drive), **YM2151** (OPM),
 **SN76489** (PSG) и OPL, который был в OpenMPT и раньше. Открывает для
-редактирования файлы **Furnace** (`.fur`), **DefleMask** (`.dmf`), **VGM** и
-музыку Nintendo DS **2SF** (`.mini2sf`).
+редактирования файлы **Furnace** (`.fur`), **DefleMask** (`.dmf`), **VGM**,
+музыку Nintendo DS **2SF** (`.mini2sf`) и SNES **SPC** (`.spc`).
 
 **Версия 0.1.3 — ранняя.** Шероховатости есть, см. «Известные проблемы».
 
@@ -119,6 +126,10 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
   вибрато и подстройкой, кадр (или тик таймера игры) на строку. *Setup → General → Compact VGM
   import* упаковывает несколько кадров в строку ради читаемости, ценой
   точности звука.
+- Импорт SPC (SNES): исполняется звуковой драйвер игры, голоса становятся
+  каналами, сэмплы BRR — сэмплами с огибающими ADSR. Строки идут по тику
+  драйвера, петля находится по музыке. Эхо чипа — встроенный плагин
+  (*SNES Echo*), гауссова интерполяция чипа — режим передискретизации.
 - Полифония: до четырёх чипов YM2612, YM2151 и SN76489 в песне (вкладка Chips).
 - От одной до четырёх колонок эффектов на канал (меню шапки канала или
   перетаскивание края шапки).
@@ -150,6 +161,8 @@ OpenFMT сохраняет обычные `.mptm` с дополнительны�
   поддерживается.
 - В компактном импорте VGM вибрато и арпеджио остаются построчной подстройкой
   и легато, а не 4xy / 0xy.
+- Импорт SPC: модуляция высоты и смена настроек эха посреди песни не
+  переносятся.
 - Модули из архивов `.rar` не открываются (см. «Лицензия»).
 - Проверено пока только на Windows 11.
 

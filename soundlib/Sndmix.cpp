@@ -2615,7 +2615,7 @@ bool CSoundFile::ReadNote()
 				chn.resamplingMode = m_Resampler.m_Settings.SrcMode;
 			}
 
-			if(chn.increment.IsUnity() && !(chn.dwFlags[CHN_VIBRATO] || chn.nAutoVibDepth || chn.resamplingMode == SRCMODE_AMIGA))
+			if(chn.increment.IsUnity() && !(chn.dwFlags[CHN_VIBRATO] || chn.nAutoVibDepth || chn.resamplingMode == SRCMODE_AMIGA || chn.resamplingMode == SRCMODE_GAUSS))
 			{
 				// Exact sample rate match, do not interpolate at all
 				// - unless vibrato is applied, because in this case the constant enabling and disabling

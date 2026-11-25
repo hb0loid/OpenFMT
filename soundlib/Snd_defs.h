@@ -366,6 +366,8 @@ enum ResamplingMode : uint8
 
 	SRCMODE_DEFAULT   = 5,  // Only used for instrument settings, not used inside the mixer
 
+	SRCMODE_GAUSS     = 6,  // 4 tap, Gaussian table of the SNES S-DSP
+
 	SRCMODE_AMIGA  = 0xFF,  // Not explicitely user-selectable
 };
 
@@ -380,13 +382,13 @@ enum class AmigaFilter
 	Unfiltered = 3,
 };
 
-inline std::array<ResamplingMode, 5> AllModes() noexcept { return { { SRCMODE_NEAREST, SRCMODE_LINEAR, SRCMODE_CUBIC, SRCMODE_SINC8, SRCMODE_SINC8LP } }; }
+inline std::array<ResamplingMode, 6> AllModes() noexcept { return { { SRCMODE_NEAREST, SRCMODE_LINEAR, SRCMODE_CUBIC, SRCMODE_SINC8, SRCMODE_SINC8LP, SRCMODE_GAUSS } }; }
 
 inline std::array<ResamplingMode, 6> AllModesWithDefault() noexcept { return { { SRCMODE_NEAREST, SRCMODE_LINEAR, SRCMODE_CUBIC, SRCMODE_SINC8, SRCMODE_SINC8LP, SRCMODE_DEFAULT } }; }
 
 constexpr ResamplingMode Default() noexcept { return SRCMODE_SINC8LP; }
 
-constexpr bool IsKnownMode(int mode) noexcept { return (mode >= 0) && (mode < SRCMODE_DEFAULT); }
+constexpr bool IsKnownMode(int mode) noexcept { return ((mode >= 0) && (mode < SRCMODE_DEFAULT)) || (mode == SRCMODE_GAUSS); }
 
 constexpr ResamplingMode ToKnownMode(int mode) noexcept
 {
@@ -400,6 +402,7 @@ constexpr int Length(ResamplingMode mode) noexcept
 	return mode == SRCMODE_NEAREST ? 1
 		: mode == SRCMODE_LINEAR ? 2
 		: mode == SRCMODE_CUBIC ? 4
+		: mode == SRCMODE_GAUSS ? 4
 		: mode == SRCMODE_SINC8 ? 8
 		: mode == SRCMODE_SINC8LP ? 8
 		: 0;

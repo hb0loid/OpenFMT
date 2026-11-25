@@ -155,6 +155,31 @@ struct FastSincInterpolation
 };
 
 
+// Интерполяция S-DSP (SNES): четыре отсчёта по таблице, 256 фаз.
+template<class Traits>
+struct GaussianInterpolation
+{
+	MPT_ATTR_ALWAYSINLINE MPT_INLINE_FORCE GaussianInterpolation(const ModChannel &, const CResampler &, unsigned int) { }
+
+	MPT_ATTR_ALWAYSINLINE MPT_INLINE_FORCE void operator() (typename Traits::outbuf_t &outSample, const typename Traits::input_t * const MPT_RESTRICT inBuffer, const uint32 posLo)
+	{
+		static_assert(static_cast<int>(Traits::numChannelsIn) <= static_cast<int>(Traits::numChannelsOut), "Too many input channels");
+		const uint32 phase = posLo >> 24;
+		const int16 *forward = CResampler::GaussianTable + 255 - phase;
+		const int16 *reverse = CResampler::GaussianTable + phase;
+
+		for(int i = 0; i < Traits::numChannelsIn; i++)
+		{
+			outSample[i] =
+				 (forward[0] * Traits::Convert(inBuffer[i - Traits::numChannelsIn])
+				+ forward[256] * Traits::Convert(inBuffer[i])
+				+ reverse[256] * Traits::Convert(inBuffer[i + Traits::numChannelsIn])
+				+ reverse[0] * Traits::Convert(inBuffer[i + 2 * Traits::numChannelsIn])) / 2048;
+		}
+	}
+};
+
+
 template<class Traits>
 struct PolyphaseInterpolation
 {

@@ -86,6 +86,7 @@ public:
 	CResamplerSettings m_Settings;
 	CWindowedFIR m_WindowedFIR;
 	static const int16 FastSincTable[256 * 4];
+	static const int16 GaussianTable[512];
 
 #ifdef MODPLUG_TRACKER
 	static bool StaticTablesInitialized;

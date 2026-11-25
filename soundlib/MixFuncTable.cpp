@@ -56,7 +56,7 @@ using I16S = Int16SToFloatS;
 	BuildMixFuncTableFilter(resampling, NoFilter), \
 	BuildMixFuncTableFilter(resampling, ResonantFilter)
 
-const MixFuncInterface Functions[6 * 16] =
+const MixFuncInterface Functions[7 * 16] =
 {
 	BuildMixFuncTable(NoInterpolation),        // No SRC
 	BuildMixFuncTable(LinearInterpolation),    // Linear SRC
@@ -64,6 +64,7 @@ const MixFuncInterface Functions[6 * 16] =
 	BuildMixFuncTable(PolyphaseInterpolation), // Kaiser SRC
 	BuildMixFuncTable(FIRFilterInterpolation), // FIR SRC
 	BuildMixFuncTable(AmigaBlepInterpolation), // Amiga emulation
+	BuildMixFuncTable(GaussianInterpolation),  // SNES S-DSP
 };
 
 #undef BuildMixFuncTableRamp
@@ -81,6 +82,7 @@ ResamplingIndex ResamplingModeToMixFlags(ResamplingMode resamplingMode)
 	case SRCMODE_SINC8LP: return ndxKaiser;
 	case SRCMODE_SINC8:   return ndxFIRFilter;
 	case SRCMODE_AMIGA:   return ndxAmigaBlep;
+	case SRCMODE_GAUSS:   return ndxGaussian;
 	default:              MPT_ASSERT_NOTREACHED();
 	}
 	return ndxNoInterpolation;

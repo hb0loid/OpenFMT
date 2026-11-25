@@ -22,6 +22,7 @@
 // Built-in plugins
 #include "DigiBoosterEcho.h"
 #include "LFOPlugin.h"
+#include "SNESEcho.h"
 #include "SymMODEcho.h"
 #include "dmo/DMOPlugin.h"
 #include "dmo/Chorus.h"
@@ -295,6 +296,8 @@ CVstPluginManager::CVstPluginManager()
 		{ DigiBoosterEcho::Create, "", "DigiBooster Pro Echo", MagicLE("DBM0"), MagicLE("Echo"), PluginCategory::RoomFx, false, true },
 		// LFO
 		{ LFOPlugin::Create, "", "LFO", MagicLE("OMPT"), MagicLE("LFO "), PluginCategory::Generator, false, true },
+		// SNES Echo
+		{ SNESEcho::Create, "", "SNES Echo", SNESEcho::PluginMagic, SNESEcho::PluginID, PluginCategory::RoomFx, false, true },
 		// SymMOD Echo
 		{ SymMODEcho::Create, "", "SymMOD Echo", MagicLE("SymM"), MagicLE("Echo"), PluginCategory::RoomFx, false, true },
 #ifdef MODPLUG_TRACKER

@@ -2702,6 +2702,9 @@ CString CTrackApp::GetResamplingModeName(ResamplingMode mode, int length, bool a
 	case SRCMODE_SINC8LP:
 		result = _T("Sinc");
 		break;
+	case SRCMODE_GAUSS:
+		result = (length > 1) ? _T("SNES Gaussian") : _T("Gauss");
+		break;
 	default:
 		MPT_ASSERT_NOTREACHED();
 		break;
