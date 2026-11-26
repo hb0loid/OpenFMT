@@ -2727,7 +2727,23 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				if(ticks.front() + length >= ticks.back())
 					break;
 			}
-			const double sharp = focus(ticks, period, uint32_max);
+			double sharp = focus(ticks, period, uint32_max);
+			// Начало песни бывает в другой фазе (Thunder Force IV, 14: первые 2 с), и
+			// по первым секундам период выходит с перекосом, а дальше окно поиска уже
+			// не пускает к верному. Тогда ищем по всей песне сразу.
+			if(sharp < 0.5 && ticks.back() > ticks.front())
+			{
+				const double formula = period;
+				const double step = 0.1 * formula * formula / (ticks.back() - ticks.front());
+				for(double candidate = formula * 0.99; candidate <= formula * 1.01; candidate += step)
+				{
+					if(const double value = focus(ticks, candidate, uint32_max); value > sharp)
+					{
+						sharp = value;
+						period = candidate;
+					}
+				}
+			}
 			// Ноты, которые ложатся на кадр, идут не от таймера. Пачки YM2151 и
 			// есть записи: кадровый драйвер дал бы период кадра, а совпадение нот с
 			// кадром там — кратность тиков (367 * 2 = 735).
