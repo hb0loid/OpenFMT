@@ -4076,6 +4076,11 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			}
 		}
 		Order().SetDefaultSpeed(framesPerRow);
+		// У драйверов по таймеру темп «современный»: длина строки там от
+		// скорости не зависит, и строка из двух тиков звучала бы за один —
+		// песня шла вдвое быстрее (Tiny Toon). Строка длиннее во столько же раз.
+		if(m_nTempoMode == TempoMode::Modern)
+			Order().SetDefaultTempo(TEMPO(Order().GetDefaultTempo().ToDouble() / framesPerRow));
 	}
 	// Сетка начинается с кадра phase: первая строка — это он. Сдвигать весь
 	// трек позже нельзя — всё звучало бы на кадр-два позже лога; поэтому
