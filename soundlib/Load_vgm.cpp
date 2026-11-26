@@ -298,6 +298,9 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	std::vector<uint32> timerBResets;
 	int timerB = -1;
 	bool timerBChanges = false;
+	// Начала пачек записей в YM2151. Записи таймеров в такие логи не попадают
+	// (Battle Garrega), но драйвер пишет пачкой на каждом своём тике.
+	std::vector<uint32> opmBursts;
 	// F-number новых нот: по нему видно, как драйвер делит высоту на блок и F-number.
 	std::array<uint32, 2048> fnumUse{}, fnumLowest{}, fnumHighest{};
 	uint16 fnumFloor = 1024;
@@ -305,7 +308,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		uint32 when = 0;
 		constexpr uint32 Frame60 = 735, Frame50 = 882;
 		std::array<std::array<double, 2>, 2> onFrame{};
-		uint32 frames60 = 0, frames50 = 0, lastWrite = 0, writes = 0;
+		uint32 frames60 = 0, frames50 = 0, lastWrite = 0, writes = 0, opmLastWrite = 0;
 		std::array<uint8, FMChannels> high{}, keys{};
 		std::array<uint16, FMChannels> pitch{};
 		for(size_t scan = header.dataOffset; scan < data.size() && data[scan] != 0x66;)
@@ -325,6 +328,14 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				{
 					timerBResets.push_back(when);
 				}
+			}
+			if(code == 0x54)
+			{
+				constexpr uint32 BurstGap = 100;
+				static_assert(BurstGap < VgmRate / 400);
+				if(opmBursts.empty() || when > opmLastWrite + BurstGap)
+					opmBursts.push_back(when);
+				opmLastWrite = when;
 			}
 			if((code == 0x52 || code == 0x53) && scan + 2 < data.size())
 			{
@@ -2651,14 +2662,17 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	uint32 timerSplit = 1;
 	int32 timerShift = 0;  // На сколько строк сдвинуть, чтобы ноты были ближе к логу
 	std::vector<std::pair<uint32, double>> timerStart;  // С какого отсчёта лога где начало тика
-	if(tickRow.empty() && timerB >= 0 && !timerBChanges && tickMedian)
+	// Без YM2612 тики YM2151 видны по пачкам его записей: период — по ним же.
+	const bool opmTimer = tickRow.empty() && !header.opn2Clock && header.opmClock && opmBursts.size() >= 64;
+	if(tickRow.empty() && ((timerB >= 0 && !timerBChanges && tickMedian) || opmTimer))
 	{
 		constexpr double TwoPi = 2.0 * 3.14159265358979323846;
-		const auto &ticks = timerBResets;
+		const auto &ticks = opmTimer ? opmBursts : timerBResets;
 		std::vector<uint32> strikes;
 		for(const auto &event : events)
 		{
-			if(event.channel < FMChannels && ModCommand::IsNote(event.note) && !event.legato)
+			const bool fm = event.channel < FMChannels || (event.channel >= OPMBase && event.channel < OPMBase + OPMChannels);
+			if(fm && ModCommand::IsNote(event.note) && !event.legato)
 				strikes.push_back(event.sample);
 		}
 		// Насколько моменты ложатся на сетку с таким периодом.
@@ -2677,7 +2691,19 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			}
 			return count ? std::hypot(sumSin, sumCos) / count : 0.0;
 		};
-		double period = (256 - timerB) * 16.0 * 144.0 / header.opn2Clock * VgmRate;
+		double period = 0.0;
+		if(opmTimer)
+		{
+			// Тик, где драйверу нечего писать, выпадает, поэтому середина, а не среднее.
+			std::vector<uint32> gaps;
+			for(size_t i = 1; i < ticks.size(); i++)
+				gaps.push_back(ticks[i] - ticks[i - 1]);
+			std::nth_element(gaps.begin(), gaps.begin() + gaps.size() / 2, gaps.end());
+			period = gaps[gaps.size() / 2];
+		} else
+		{
+			period = (256 - timerB) * 16.0 * 144.0 / header.opn2Clock * VgmRate;
+		}
 		if(ticks.size() >= 64 && strikes.size() >= 16 && period >= VgmRate / 400.0)
 		{
 			double span = period * 0.01;
@@ -2699,15 +2725,62 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 					break;
 			}
 			const double sharp = focus(ticks, period, uint32_max);
-			// Ноты, которые ложатся на кадр, идут не от таймера.
-			if(sharp >= 0.5 && focus(strikes, samplesPerRow, uint32_max) < 0.3)
+			// Ноты, которые ложатся на кадр, идут не от таймера. Пачки YM2151 и
+			// есть записи: кадровый драйвер дал бы период кадра, а совпадение нот с
+			// кадром там — кратность тиков (367 * 2 = 735).
+			bool steady = opmTimer || focus(strikes, samplesPerRow, uint32_max) < 0.3;
+			// Тик в кадр (выгрузка Furnace) — кадровая сетка и так верна.
+			if(opmTimer && std::abs(period - samplesPerRow) < samplesPerRow * 0.02)
+				steady = false;
+			// Смена темпа посреди песни (Battle Garrega, Ending: 459 -> 580) сетке
+			// не по силам. Короче полутора тиков — одиночные тики.
+			constexpr size_t Stretch = 400;
+			for(size_t from = 1; opmTimer && steady && from + Stretch / 2 < ticks.size(); from += Stretch)
+			{
+				std::vector<uint32> gaps;
+				for(size_t i = from; i < std::min(from + Stretch, ticks.size()); i++)
+				{
+					if(ticks[i] - ticks[i - 1] < period * 1.5)
+						gaps.push_back(ticks[i] - ticks[i - 1]);
+				}
+				if(gaps.size() < Stretch / 4)
+					continue;
+				std::nth_element(gaps.begin(), gaps.begin() + gaps.size() / 2, gaps.end());
+				steady = std::abs(gaps[gaps.size() / 2] - period) < period * 0.08;
+			}
+			if(sharp >= 0.5 && steady)
 			{
 				timerSplit = std::max<uint32>(1, static_cast<uint32>(std::ceil(period / (samplesPerRow * 1.05))));
 				rowLength = period / timerSplit;
 				// Обработка только запаздывает: начало тика — там, где моменты гуще
 				// всего. Оно понемногу плывёт, поэтому ищем его по участкам.
-				constexpr size_t Bins = 50, Stretch = 400;
-				for(size_t from = 0; from < ticks.size(); from += Stretch)
+				constexpr size_t Bins = 50;
+				// Фаза тика YM2151 не плывёт, а нажатия последних каналов у быстрых
+				// песен (Erupter: пачка дольше тика) заходят в следующий тик и сбили
+				// бы поиск по участкам. Граница одна на песню — там, где за весь лог
+				// меньше всего нажатий и начал пачек: ноты одного тика не разойдутся.
+				if(opmTimer)
+				{
+					std::array<uint32, Bins> bins{};
+					const auto bin = [&](uint32 time) { return std::min(static_cast<size_t>(std::fmod(time, period) / period * Bins), Bins - 1); };
+					for(const uint32 strike : strikes)
+						bins[bin(strike)]++;
+					for(const uint32 tick : ticks)
+						bins[bin(tick)]++;
+					size_t emptiest = 0;
+					uint32 fewest = uint32_max;
+					for(size_t i = 0; i < Bins; i++)
+					{
+						const uint32 around = bins[(i + Bins - 1) % Bins] + 2 * bins[i] + bins[(i + 1) % Bins];
+						if(around < fewest)
+						{
+							fewest = around;
+							emptiest = i;
+						}
+					}
+					timerStart.emplace_back(0, std::remainder((emptiest + 0.5) / Bins * period, period));
+				}
+				for(size_t from = 0; !opmTimer && from < ticks.size(); from += Stretch)
 				{
 					const size_t to = std::min(from + Stretch, ticks.size());
 					// Короткий хвост лога своего начала не показывает.
