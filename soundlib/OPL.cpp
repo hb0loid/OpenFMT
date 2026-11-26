@@ -68,6 +68,7 @@ void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChan
 		m_psg->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes);
 	if(m_opn2)
 		m_opn2->Mix(target, count, volumeFactorQ16, chipVolume, scopes);
+	m_songFrames += count;
 	if(!m_isActive)
 		return;
 
@@ -391,7 +392,7 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 		if(m_logger)
 			return;
 		if(!m_opn2)
-			m_opn2 = std::make_unique<OPN2>(m_sampleRate);
+			m_opn2 = std::make_unique<OPN2>(m_sampleRate, m_songFrames);
 		m_opn2->SetFnumFloor(m_fmFnumFloor);
 		m_opn2->SetChipCount(false, m_fmChipCount[0]);
 		m_opn2->SetChipCount(true, m_fmChipCount[1]);
@@ -447,8 +448,16 @@ void OPL::FMLfoSpeed(uint8 speed)
 	if(m_logger)
 		return;
 	if(!m_opn2)
-		m_opn2 = std::make_unique<OPN2>(m_sampleRate);
+		m_opn2 = std::make_unique<OPN2>(m_sampleRate, m_songFrames);
 	m_opn2->LfoSpeed(speed);
+}
+
+
+void OPL::FMSongClock(uint64 frames)
+{
+	m_songFrames = frames;
+	if(m_opn2)
+		m_opn2->SongClock(frames);
 }
 
 
@@ -476,6 +485,7 @@ void OPL::PSGNoiseMode(CHANNELINDEX c, uint8 mode)
 
 void OPL::Reset()
 {
+	m_songFrames = 0;
 	if(m_psg)
 		m_psg->Reset();
 	if(m_opn2)

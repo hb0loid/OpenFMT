@@ -1109,10 +1109,13 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				{
 					// Фазу LFO ведём здесь же: чип идёт непрерывно с первой
 					// такой команды, обнуляет счётчик выключение или перезапуск.
-					if(playState.m_fmLfoSpeed >= 0 && !(chipParam & 0x20))
+					// До первой команды LFO чипа шёл на скорости после сброса.
+					if(chipParam & 0x20)
+						playState.m_fmLfoCounter = 0;
+					else if(playState.m_fmLfoSpeed >= 0)
 						playState.m_fmLfoCounter = OPL::FMLfoAdvance(playState.m_fmLfoCounter, static_cast<uint8>(playState.m_fmLfoSpeed), memory.elapsedTime - playState.m_fmLfoTime);
 					else
-						playState.m_fmLfoCounter = 0;
+						playState.m_fmLfoCounter = OPL::FMLfoAdvance(0, 0x10, memory.elapsedTime);
 					playState.m_fmLfoTime = memory.elapsedTime;
 					playState.m_fmLfoSpeed = chipParam;
 				} else if(chipCommand == CMD_ARP_SPEED && chipParam)
@@ -4494,29 +4497,43 @@ void CSoundFile::RestoreChipVoices()
 	}
 	std::stable_sort(heldNotes.begin(), heldNotes.end());
 
-	// Патчи могли задать LFO чипа сами, а эффект был позже них. Фазу LFO
-	// ставим ту, что была бы к началу прогона: прогон её и доведёт до точки
-	// старта. Перезапуск из эффекта тут не нужен, он уже в счётчике.
-	if(m_PlayState.m_fmLfoSpeed >= 0)
+	// Общие счётчики чипов — к началу прогона, прогон доведёт их до точки старта.
+	if(now >= 0.0)
 	{
+		const double rollStart = heldNotes.empty() ? now : heldNotes.front().first;
+		m_opl->FMSongClock(static_cast<uint64>(std::max(0.0, rollStart) * m_MixerSettings.gdwMixingFreq + 0.5));
+	}
+
+	// Патчи могли задать LFO чипа сами, а эффект был позже них. Фазу LFO
+	// ставим ту, что к точке старта, уже после прогона: перезапуск LFO мог
+	// быть посреди прогона, а прогон идёт без строк. Перезапуск из эффекта тут
+	// не нужен, он уже в счётчике.
+	const auto restoreLfo = [&]()
+	{
+		if(m_PlayState.m_fmLfoSpeed < 0)
+			return;
 		const auto speed = static_cast<uint8>(m_PlayState.m_fmLfoSpeed);
 		if(now < 0.0)
 		{
 			m_opl->FMLfoSpeed(speed);
-		} else
-		{
-			m_opl->FMLfoSpeed((speed & 0x30) ? static_cast<uint8>((speed & 0x0F) | 0x10) : uint8(0));
-			const double rollStart = heldNotes.empty() ? now : heldNotes.front().first;
-			m_opl->FMLfoCounter(OPL::FMLfoAdvance(m_PlayState.m_fmLfoCounter, speed, rollStart - m_PlayState.m_fmLfoTime));
+			return;
 		}
-	}
+		m_opl->FMLfoSpeed((speed & 0x30) ? static_cast<uint8>((speed & 0x0F) | 0x10) : uint8(0));
+		m_opl->FMLfoCounter(OPL::FMLfoAdvance(m_PlayState.m_fmLfoCounter, speed, now - m_PlayState.m_fmLfoTime));
+	};
 
 	if(heldNotes.empty())
-		return;
-	std::vector<int32> scratch;
-	const auto advance = [&](double seconds)
 	{
-		auto frames = static_cast<size_t>(std::max(0.0, seconds) * m_MixerSettings.gdwMixingFreq);
+		restoreLfo();
+		return;
+	}
+	std::vector<int32> scratch;
+	// Отсчёты прогона считаем от начала песни целыми: дробь, отброшенная на
+	// каждой ноте, сдвигала бы общие счётчики чипа.
+	const auto frameAt = [&](double seconds) { return static_cast<int64>(std::max(0.0, seconds) * m_MixerSettings.gdwMixingFreq + 0.5); };
+	const auto advance = [&](double from, double to)
+	{
+		auto frames = static_cast<size_t>(std::max(int64(0), frameAt(to) - frameAt(from)));
 		constexpr size_t Chunk = 1024;
 		scratch.assign(Chunk * 2, 0);
 		while(frames)
@@ -4530,7 +4547,7 @@ void CSoundFile::RestoreChipVoices()
 	double clock = heldNotes.front().first;
 	for(const auto &[time, n] : heldNotes)
 	{
-		advance(time - clock);
+		advance(clock, time);
 		clock = time;
 		const ModChannel &chn = m_PlayState.Chn[n];
 		const uint32 freq = GetChannelIncrement(chn, chn.nPeriod, 0).second;
@@ -4539,7 +4556,8 @@ void CSoundFile::RestoreChipVoices()
 			m_opl->Frequency(n, milliHertz, false, m_playBehaviour[kOPLBeatingOscillators]);
 	}
 	if(now > clock)
-		advance(now - clock);
+		advance(clock, now);
+	restoreLfo();
 }
 
 

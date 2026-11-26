@@ -753,6 +753,7 @@ public:
 
 	// OpenFMT: LFO counter, to restore its phase after seeking
 	void set_lfo_counter(uint32_t value) { m_fm.regs().set_lfo_counter(value); }
+	void set_env_counter(uint32_t value) { m_fm.set_env_counter(value); }
 
 	// read access
 	uint8_t read_status();

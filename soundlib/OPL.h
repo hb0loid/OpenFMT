@@ -112,6 +112,8 @@ public:
 	void FMLfoSpeed(uint8 speed);
 	// Фаза LFO YM2612 после перемотки: счётчик чипа и его ход за seconds.
 	void FMLfoCounter(uint32 counter);
+	// Время песни в выходных отсчётах — для общих счётчиков чипов после перемотки.
+	void FMSongClock(uint64 frames);
 	static uint32 FMLfoAdvance(uint32 counter, uint8 speed, double seconds);
 
 	// A list of all registers for channels and operators if oplCh == 0xFF, otherwise all registers for the given channel and its operators
@@ -144,6 +146,7 @@ protected:
 	uint16 m_fmFnumFloor = 1024;
 	std::unique_ptr<SN76489> m_psg;
 	uint32 m_sampleRate = OPL_BASERATE;
+	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни: чип FM заводится позже
 	IRegisterLogger *m_logger = nullptr;
 
 	std::array<uint8, OPL_CHANNELS> m_KeyOnBlock;

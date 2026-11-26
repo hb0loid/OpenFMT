@@ -269,6 +269,9 @@ public:
 	uint32_t sample_rate(uint32_t input_clock) const { return m_fm.sample_rate(input_clock); }
 	void invalidate_caches() { m_fm.invalidate_caches(); }
 
+	// OpenFMT: envelope counter, to restore it after seeking
+	void set_env_counter(uint32_t value) { m_fm.set_env_counter(value); }
+
 	// read access
 	uint8_t read_status();
 	uint8_t read(uint32_t offset);

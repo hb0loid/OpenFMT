@@ -414,6 +414,9 @@ public:
 	// return a reference to our registers
 	RegisterType &regs() { return m_regs; }
 
+	// OpenFMT: envelope counter, to restore it after seeking
+	void set_env_counter(uint32_t value) { m_env_counter = value; }
+
 	// invalidate any caches
 	void invalidate_caches() { m_modified_channels = RegisterType::ALL_CHANNELS; }
 

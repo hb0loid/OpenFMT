@@ -101,6 +101,7 @@ private:
 		bool isOPM = false;
 		bool lfoRestart = false;  // LFO выключен на один отсчёт ради сброса фазы
 		bool keyPending = false;  // Хоть у одного голоса ключ ждёт постановки
+		bool clockStale = false;  // Чип простаивал, счётчики отстали от песни
 
 		uint8 NumChannels() const { return isOPM ? OPMChannels : OPN2Channels; }
 		bool Exists() const { return opn != nullptr || opm != nullptr; }
@@ -117,6 +118,7 @@ protected:
 	std::array<size_t, 2> m_nextSteal{};
 	uint16 m_fnumFloor = DefaultFnumFloor;
 	uint8 m_lfoSpeed = 0x08;  // Регистр 0x22 YM2612 для новых чипов
+	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни
 	bool m_lfoRunning = false;  // Песня задала LFO командой
 	uint32 m_rate;
 
@@ -217,6 +219,7 @@ protected:
 			chip.rate = chip.opn->sample_rate(OPN2Clock);
 		}
 		chip.phase = 0;
+		chip.clockStale = false;
 		chip.previous.fill(0.0);
 		chip.current.fill(0.0);
 		chip.dc.fill(0.0);
@@ -243,6 +246,7 @@ protected:
 		{
 			Write(chip, 0x22, m_lfoSpeed);
 		}
+		SyncClock(chip);
 	}
 
 	// Общий LFO чипа, если инструмент его задаёт.
@@ -374,7 +378,7 @@ protected:
 	}
 
 public:
-	explicit OPN2(uint32 rate) : m_rate{rate} {}
+	explicit OPN2(uint32 rate, uint64 songFrames = 0) : m_songFrames{songFrames}, m_rate{rate} {}
 	void SetSampleRate(uint32 rate) { m_rate = rate; }
 
 	bool HasChannel(CHANNELINDEX channel) const
@@ -394,6 +398,7 @@ public:
 	{
 		m_lfoSpeed = 0x08;
 		m_lfoRunning = false;
+		m_songFrames = 0;
 		for(auto &chip : m_chips)
 		{
 			if(chip.Exists())
@@ -494,7 +499,11 @@ public:
 		slot.lastChannel = channel;
 		slot.patch = patch;
 		slot.lfo = lfo;
-		WriteChipLfo(chip, lfo);
+		// LFO YM2612, который песня ведёт командами `>xx`, инструменту не
+		// принадлежит: иначе нота включала LFO посреди паузы и тут же снимала
+		// перезапуск, поставленный в том же тике (Thunder Force IV).
+		if(chip.isOPM || !m_lfoRunning)
+			WriteChipLfo(chip, lfo);
 		if(slot.source != patch)
 		{
 			// Инструмент сменился: правки уровней к нему не относятся.
@@ -543,11 +552,12 @@ public:
 	// заведён, получит её при первой ноте.
 	void LfoSpeed(uint8 speed)
 	{
-		m_lfoSpeed = static_cast<uint8>((speed & 0x30) ? (0x08 | (speed & 7)) : 0x00);
-		m_lfoRunning = true;
 		// LFO идёт непрерывно, и его фаза слышна: первый чип заводим сразу.
+		// До смены скорости: до этой команды счётчик LFO шёл с прежней.
 		if(!m_chips[0].Exists())
 			InitChip(m_chips[0], false);
+		m_lfoSpeed = static_cast<uint8>((speed & 0x30) ? (0x08 | (speed & 7)) : 0x00);
+		m_lfoRunning = true;
 		for(auto &chip : m_chips)
 		{
 			if(!chip.Exists() || chip.isOPM)
@@ -593,6 +603,40 @@ public:
 	}
 
 	static constexpr uint32 OPN2SampleRate = OPN2Clock / 144;
+
+	// Общие счётчики чипа — огибающих, LFO и пересчёта частоты — такие, будто
+	// чип работал с самого начала песни. Тогда после перемотки они те же, что
+	// при игре с начала, и огибающие шагают в те же отсчёты: иначе ноты
+	// расходились с игрой с начала на 2–3 дБ до самого конца песни.
+	void SyncClock(Chip &chip)
+	{
+		chip.clockStale = false;
+		if(!chip.rate || !m_rate)
+			return;
+		const uint64 total = m_songFrames * chip.rate;
+		const uint64 samples = total / m_rate;
+		chip.phase = total % m_rate;
+		// Счётчик огибающих ymfm прибавляет 4 за каждые три отсчёта.
+		const auto env = static_cast<uint32>(4 * (samples / 3) + samples % 3);
+		if(chip.opm)
+		{
+			chip.opm->set_env_counter(env);
+		} else if(chip.opn)
+		{
+			chip.opn->set_env_counter(env);
+			chip.opn->set_lfo_counter(LfoAdvance(0, (m_lfoSpeed & 0x08) ? static_cast<uint8>(0x10 | (m_lfoSpeed & 7)) : uint8(0), samples));
+		}
+	}
+
+	void SongClock(uint64 frames)
+	{
+		m_songFrames = frames;
+		for(auto &chip : m_chips)
+		{
+			if(chip.Exists())
+				SyncClock(chip);
+		}
+	}
 
 	void LfoCounter(uint32 counter)
 	{
@@ -773,7 +817,12 @@ public:
 				assigned |= chip.slots[i].channel != CHANNELINDEX_INVALID;
 			// LFO, заданный песней, идёт и без звучащих голосов.
 			if(!assigned && (!m_lfoRunning || chip.isOPM))
+			{
+				chip.clockStale = true;
 				continue;
+			}
+			if(chip.clockStale)
+				SyncClock(chip);
 
 			const double gain = static_cast<double>(MixerReference) * volumeFactorQ16 / 65536.0
 				* chipVolume[chip.isOPM ? ChipOPM : ChipOPN2] / ChipVolumeUnity;
@@ -870,6 +919,7 @@ public:
 				}
 			}
 		}
+		m_songFrames += count;
 	}
 };
 
