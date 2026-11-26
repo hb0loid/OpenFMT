@@ -298,6 +298,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	std::vector<uint32> timerBResets;
 	int timerB = -1;
 	bool timerBChanges = false;
+	std::vector<std::pair<uint32, uint8>> timerBWrites;  // Когда таймер B получал новое значение
 	// Начала пачек записей в YM2151. Записи таймеров в такие логи не попадают
 	// (Battle Garrega), но драйвер пишет пачкой на каждом своём тике.
 	std::vector<uint32> opmBursts;
@@ -323,6 +324,8 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				if(reg == 0x26)
 				{
 					timerBChanges |= timerB >= 0 && !timerBResets.empty() && value != timerB;
+					if(value != timerB)
+						timerBWrites.emplace_back(when, value);
 					timerB = value;
 				} else if(reg == 0x27 && (value & 0x20))
 				{
@@ -2732,8 +2735,9 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			// Тик в кадр (выгрузка Furnace) — кадровая сетка и так верна.
 			if(opmTimer && std::abs(period - samplesPerRow) < samplesPerRow * 0.02)
 				steady = false;
-			// Смена темпа посреди песни (Battle Garrega, Ending: 459 -> 580) сетке
-			// не по силам. Короче полутора тиков — одиночные тики.
+			// Смена темпа посреди песни (Battle Garrega, Ending: 459 -> 580) одной
+			// сетке не по силам, такие песни делятся на отрезки ниже. Короче
+			// полутора тиков — одиночные тики.
 			constexpr size_t Stretch = 400;
 			for(size_t from = 1; opmTimer && steady && from + Stretch / 2 < ticks.size(); from += Stretch)
 			{
@@ -2830,7 +2834,415 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			}
 		}
 	}
-	const bool timerGrid = !timerStart.empty();
+	// Сколько кадров в строке. Кадр на строку точен, но паттерны выходят в 2–3
+	// раза длиннее исходных. Компактный режим (по умолчанию) ищет шаг строки
+	// по моментам нажатий: самый крупный шаг, на сетку которого ложится
+	// большинство нот; остальные ноты получают задержку SDx, так что время
+	// нот остаётся точным. Сглаживаются только изменения внутри строки.
+	// Смену темпа компактные строки не переносят.
+#ifdef MODPLUG_TRACKER
+	const bool compact = TrackerSettings::Instance().vgmCompactRows;
+#else
+	const bool compact = (std::getenv("OPENFMT_VGM_COMPACT") != nullptr);  // По умолчанию точный режим, как в трекере
+#endif
+	// Темп меняется посреди песни (Thunder Force IV: новое значение таймера B,
+	// замедления в конце; Battle Garrega, Ending: тик 459 -> 530 -> 580). Песня
+	// делится на отрезки с ровным тиком. Темп у модуля один, а у паттернов
+	// отрезка своё число строк на долю: строка в каждом отрезке почти точно
+	// равна тику лога, и сетка не уплывает ни внутри отрезка, ни на стыке.
+	struct TimerPiece
+	{
+		uint32 from;     // С какого отсчёта лога действует
+		double start;    // Где начинается тик
+		double period;
+		uint32 split;
+		int32 rowBase;   // Строка этого начала тика
+	};
+	struct TimerRun
+	{
+		size_t piece;    // Первый кусок отрезка
+		double rowLength;
+		ROWINDEX rowsPerBeat;
+		int32 rows;
+		ROWINDEX lastRowsPerBeat = 0;  // Последняя строка перед следующим отрезком, если она не как все
+	};
+	std::vector<TimerPiece> timerPieces;
+	std::vector<TimerRun> timerRuns;
+	double runTempo = 0.0;
+	if(!compact && timerStart.empty() && tickRow.empty() && ((timerB >= 0 && timerBChanges && tickMedian && header.opn2Clock) || opmTimer))
+	{
+		constexpr double TwoPi = 2.0 * 3.14159265358979323846;
+		constexpr size_t Stretch = 400, Bins = 50;
+		const auto &ticks = opmTimer ? opmBursts : timerBResets;
+		std::vector<uint32> strikes;
+		for(const auto &event : events)
+		{
+			const bool fm = event.channel < FMChannels || (event.channel >= OPMBase && event.channel < OPMBase + OPMChannels);
+			if(fm && ModCommand::IsNote(event.note) && !event.legato)
+				strikes.push_back(event.sample);
+		}
+		const auto focus = [](const std::vector<uint32> &times, double period, double until) -> double
+		{
+			double sumSin = 0.0, sumCos = 0.0;
+			uint32 count = 0;
+			for(const uint32 time : times)
+			{
+				if(time > until)
+					break;
+				const double angle = TwoPi * std::fmod(time, period) / period;
+				sumSin += std::sin(angle);
+				sumCos += std::cos(angle);
+				count++;
+			}
+			return count ? std::hypot(sumSin, sumCos) / count : 0.0;
+		};
+		const auto medianOf = [](std::vector<double> values)
+		{
+			std::nth_element(values.begin(), values.begin() + values.size() / 2, values.end());
+			return values[values.size() / 2];
+		};
+		struct Run
+		{
+			size_t first;    // Первый тик (YM2151)
+			double period;
+			uint32 write;    // Когда записан новый таймер (YM2612)
+		};
+		std::vector<Run> runs;
+		if(ticks.size() >= 64 && strikes.size() >= 16)
+		{
+			if(opmTimer)
+			{
+				// Новый темп — когда тики подряд идут ровно с другим шагом.
+				// Одиночный выпавший тик (шаг вдвое) медиану не сдвинет.
+				std::vector<double> gaps;
+				for(size_t i = 1; i < ticks.size(); i++)
+					gaps.push_back(ticks[i] - ticks[i - 1]);
+				constexpr size_t Confirm = 8;
+				double current = medianOf(std::vector<double>(gaps.begin(), gaps.begin() + std::min<size_t>(32, gaps.size())));
+				runs.push_back({0, current, 0});
+				for(size_t i = 1; i + Confirm < gaps.size(); i++)
+				{
+					if(std::abs(gaps[i] - current) < current * 0.04)
+						continue;
+					const double next = medianOf(std::vector<double>(gaps.begin() + i, gaps.begin() + i + Confirm));
+					if(std::abs(next - current) < current * 0.04)
+						continue;
+					const auto agree = std::count_if(gaps.begin() + i, gaps.begin() + i + Confirm, [next](double gap) { return std::abs(gap - next) < next * 0.02; });
+					if(agree < static_cast<ptrdiff_t>(Confirm * 3 / 4))
+						continue;
+					runs.push_back({i, next, 0});
+					current = next;
+					i += Confirm - 1;
+				}
+				// Период отрезка — по всему отрезку, а не по медиане.
+				for(size_t r = 0; r < runs.size(); r++)
+				{
+					const size_t last = (r + 1 < runs.size()) ? runs[r + 1].first : ticks.size() - 1;
+					double count = 0.0;
+					for(size_t i = runs[r].first + 1; i <= last; i++)
+						count += std::max(1.0, std::round((ticks[i] - ticks[i - 1]) / runs[r].period));
+					if(count >= 1.0)
+						runs[r].period = (ticks[last] - ticks[runs[r].first]) / count;
+				}
+			} else if(!timerBWrites.empty())
+			{
+				const double unit = 16.0 * 144.0 / header.opn2Clock * VgmRate;
+				uint8 value = timerBWrites.front().second;
+				for(const auto &[when, written] : timerBWrites)
+				{
+					if(when <= ticks.front())
+						value = written;
+				}
+				runs.push_back({0, (256 - value) * unit, 0});
+				for(const auto &[when, written] : timerBWrites)
+				{
+					if(when > ticks.front() && written != value)
+					{
+						runs.push_back({0, (256 - written) * unit, when});
+						value = written;
+					}
+				}
+			}
+		}
+		// Тики отрезка (YM2612 — по времени записи таймера).
+		std::vector<std::vector<uint32>> ticksOf;
+		size_t longest = 0;
+		for(size_t r = 0; r < runs.size(); r++)
+		{
+			if(opmTimer)
+			{
+				ticksOf.emplace_back(ticks.begin() + runs[r].first, (r + 1 < runs.size()) ? ticks.begin() + runs[r + 1].first : ticks.end());
+			} else
+			{
+				ticksOf.emplace_back();
+				for(const uint32 tick : ticks)
+				{
+					if(tick >= runs[r].write && (r + 1 == runs.size() || tick < runs[r + 1].write))
+						ticksOf.back().push_back(tick);
+				}
+			}
+			if(ticksOf[r].size() > ticksOf[longest].size())
+				longest = r;
+		}
+		// Период уточняем по логу: так, чтобы тики ложились на сетку плотнее всего.
+		const auto refine = [&](const std::vector<uint32> &times, double period)
+		{
+			double span = period * 0.01;
+			for(double length = VgmRate * 4.0;; length *= 2.0)
+			{
+				const double step = 0.1 * period * period / length;
+				double best = -1.0, bestPeriod = period;
+				for(double candidate = period - span; candidate <= period + span; candidate += step)
+				{
+					if(const double value = focus(times, candidate, times.front() + length); value > best)
+					{
+						best = value;
+						bestPeriod = candidate;
+					}
+				}
+				period = bestPeriod;
+				span = step * 2.0;
+				if(times.front() + length >= times.back())
+					break;
+			}
+			return period;
+		};
+		bool fits = runs.size() >= 2 && ticksOf[longest].size() >= 64 && ticksOf[0].size() >= Stretch / 4;
+		if(fits && opmTimer)
+		{
+			for(size_t r = 0; r < runs.size(); r++)
+			{
+				if(ticksOf[r].size() >= 64)
+					runs[r].period = refine(ticksOf[r], runs[r].period);
+			}
+		} else if(fits)
+		{
+			// Таймер YM2612 — по самому длинному отрезку, поправка на всех одна.
+			const double formula = runs[longest].period;
+			const double period = refine(ticksOf[longest], formula);
+			for(auto &run : runs)
+				run.period *= period / formula;
+			// Ноты, которые ложатся на кадр, идут не от таймера.
+			fits = focus(strikes, samplesPerRow, uint32_max) < 0.3;
+		}
+		if(fits)
+		{
+			fits = focus(ticksOf[longest], runs[longest].period, uint32_max) >= 0.5
+				&& std::abs(runs[longest].period - samplesPerRow) >= samplesPerRow * 0.02;
+			for(const auto &run : runs)
+				fits = fits && run.period >= VgmRate / 400.0;
+		}
+		for(size_t r = 0; fits && r < runs.size(); r++)
+		{
+			const double period = runs[r].period;
+			const uint32 split = std::max<uint32>(1, static_cast<uint32>(std::ceil(period / (samplesPerRow * 1.05))));
+			const auto &times = ticksOf[r];
+			// Где отрезок начнётся по сетке прошлого: таймер YM2612 берёт новое
+			// значение на следующем переполнении; тик YM2151 — с первой пачки
+			// нового шага, с тем же запаздыванием пачек, что было.
+			double predicted = 0.0;
+			if(r > 0)
+			{
+				const TimerPiece &prev = timerPieces.back();
+				if(opmTimer)
+				{
+					double sumSin = 0.0, sumCos = 0.0;
+					for(const uint32 tick : ticksOf[r - 1])
+					{
+						const double angle = TwoPi * std::fmod(tick - prev.start + prev.period * 64.0, prev.period) / prev.period;
+						sumSin += std::sin(angle);
+						sumCos += std::cos(angle);
+					}
+					double late = std::atan2(sumSin, sumCos) / TwoPi * prev.period;
+					if(late < 0.0)
+						late += prev.period;
+					predicted = ticks[runs[r].first] - late;
+				} else
+				{
+					predicted = prev.start + (std::floor((runs[r].write - prev.start) / prev.period) + 1.0) * prev.period;
+				}
+			}
+			const auto addPiece = [&](uint32 from, double start)
+			{
+				int32 rowBase = 0;
+				if(!timerPieces.empty())
+				{
+					const TimerPiece &prev = timerPieces.back();
+					from = std::max(from, prev.from + 1);
+					rowBase = prev.rowBase;
+					if(timerRuns.back().piece == timerPieces.size())
+						rowBase += mpt::saturate_round<int32>((start - prev.start) / prev.period) * static_cast<int32>(prev.split);
+				}
+				timerPieces.push_back({from, start, period, split, rowBase});
+			};
+			timerRuns.push_back({timerPieces.size(), period / split, 0, 0});
+			if(times.size() < Stretch / 4)
+			{
+				// Короткий отрезок (замедление в конце) своего начала не покажет.
+				addPiece(static_cast<uint32>(std::max(0.0, predicted)), predicted);
+				continue;
+			}
+			if(opmTimer)
+			{
+				// Граница — там, где за весь отрезок меньше всего нажатий и начал
+				// пачек (как и без смены темпа).
+				std::array<uint32, Bins> bins{};
+				const auto bin = [&](uint32 time) { return std::min(static_cast<size_t>(std::fmod(time - predicted + period * 64.0, period) / period * Bins), Bins - 1); };
+				for(const uint32 strike : strikes)
+				{
+					if(strike >= times.front() && strike <= times.back())
+						bins[bin(strike)]++;
+				}
+				for(const uint32 tick : times)
+					bins[bin(tick)]++;
+				size_t emptiest = 0;
+				uint32 fewest = uint32_max;
+				for(size_t i = 0; i < Bins; i++)
+				{
+					const uint32 around = bins[(i + Bins - 1) % Bins] + 2 * bins[i] + bins[(i + 1) % Bins];
+					if(around < fewest)
+					{
+						fewest = around;
+						emptiest = i;
+					}
+				}
+				const double start = predicted + std::remainder((emptiest + 0.5) / Bins * period, period);
+				addPiece(r ? static_cast<uint32>(std::max(0.0, start)) : 0, start);
+				continue;
+			}
+			// YM2612: начало тика плывёт, ищем его по участкам, как без смены темпа.
+			for(size_t from = 0; from < times.size(); from += Stretch)
+			{
+				const size_t to = std::min(from + Stretch, times.size());
+				if(from && to - from < Stretch / 4)
+					break;
+				std::array<uint32, Bins> bins{};
+				for(size_t i = from; i < to; i++)
+					bins[std::min(static_cast<size_t>(std::fmod(times[i], period) / period * Bins), Bins - 1)]++;
+				size_t densest = 0;
+				for(size_t i = 1; i < Bins; i++)
+				{
+					if(bins[i] + bins[(i + 1) % Bins] > bins[densest] + bins[(densest + 1) % Bins])
+						densest = i;
+				}
+				for(const uint32 strike : strikes)
+				{
+					if(strike >= times[from] && strike < times[to - 1])
+						bins[std::min(static_cast<size_t>(std::fmod(strike, period) / period * Bins), Bins - 1)]++;
+				}
+				size_t gap = 1;
+				uint32 fewest = uint32_max;
+				for(size_t back = 1; back <= Bins / 4; back++)
+				{
+					const uint32 around = bins[(densest + Bins - back) % Bins] + bins[(densest + Bins - back - 1) % Bins];
+					if(around < fewest)
+					{
+						fewest = around;
+						gap = back;
+					}
+				}
+				const double found = (static_cast<double>(densest) - gap) / Bins * period;
+				if(!from)
+				{
+					const double start = r ? predicted + std::remainder(found - predicted, period) : std::remainder(found, period);
+					addPiece(r ? static_cast<uint32>(std::max(0.0, start)) : 0, start);
+				} else
+				{
+					addPiece(times[from], timerPieces.back().start + std::remainder(found - timerPieces.back().start, period));
+				}
+			}
+		}
+		if(fits)
+		{
+			// Общий темп: чтобы строка каждого отрезка (темп / строк на долю)
+			// уходила от тика лога меньше всего за длину отрезка.
+			for(size_t r = 0; r < timerRuns.size(); r++)
+			{
+				const TimerPiece &first = timerPieces[timerRuns[r].piece];
+				if(r + 1 < timerRuns.size())
+					timerRuns[r].rows = timerPieces[timerRuns[r + 1].piece].rowBase - first.rowBase;
+				else
+					timerRuns[r].rows = static_cast<int32>((events.back().sample - first.start) / timerRuns[r].rowLength) + 2;
+				timerRuns[r].rows = std::max(timerRuns[r].rows, 1);
+			}
+			const double lowest = 60.0 * VgmRate / 1000.0, highest = 60.0 * VgmRate / 32.0;
+			const auto drift = [&](double beat, double &sum)
+			{
+				double worst = 0.0;
+				sum = 0.0;
+				for(const auto &run : timerRuns)
+				{
+					const double perBeat = std::max(1.0, std::round(beat / run.rowLength));
+					const double away = run.rows * std::abs(beat / perBeat - run.rowLength);
+					worst = std::max(worst, away);
+					sum += away;
+				}
+				return worst;
+			};
+			double bestBeat = 0.0, bestWorst = std::numeric_limits<double>::max(), bestSum = 0.0;
+			for(const auto &run : timerRuns)
+			{
+				for(double n = std::ceil(lowest / run.rowLength); n * run.rowLength <= highest; n++)
+				{
+					double sum = 0.0;
+					const double worst = drift(n * run.rowLength, sum);
+					if(worst < bestWorst - 1e-6 || (worst < bestWorst + 1e-6 && sum < bestSum))
+					{
+						bestBeat = n * run.rowLength;
+						bestWorst = worst;
+						bestSum = sum;
+					}
+				}
+			}
+			runTempo = TEMPO(60.0 * VgmRate / bestBeat).ToDouble();
+			const double beat = 60.0 * VgmRate / runTempo;
+			for(auto &run : timerRuns)
+				run.rowsPerBeat = static_cast<ROWINDEX>(std::max(1.0, std::round(beat / run.rowLength)));
+			// Начало отрезка — та строка, что в модуле звучит ближе всего к его
+			// началу в логе. Новые тики идут не через целое число старых строк
+			// (Thunder Force IV: на 0,36 строки позже), поэтому последняя строка
+			// перед отрезком длиннее или короче на остаток — у неё свой паттерн
+			// со своим числом строк на долю. Ничего не копится от отрезка к отрезку.
+			double played = 0.0;
+			for(size_t r = 1; r < timerRuns.size(); r++)
+			{
+				TimerRun &prev = timerRuns[r - 1];
+				const double prevRow = beat / prev.rowsPerBeat;
+				const int32 prevBase = timerPieces[prev.piece].rowBase;
+				const double exact = (timerPieces[timerRuns[r].piece].start - timerPieces[0].start - played) / prevRow;
+				const int32 rows = std::max(1, mpt::saturate_round<int32>(exact));
+				played += rows * prevRow;
+				const double rest = timerPieces[timerRuns[r].piece].start - timerPieces[0].start - played;
+				const ROWINDEX lastBeat = static_cast<ROWINDEX>(std::clamp(std::round(beat / (prevRow + rest)), 1.0, static_cast<double>(MAX_ROWS_PER_BEAT)));
+				if(lastBeat != prev.rowsPerBeat)
+				{
+					prev.lastRowsPerBeat = lastBeat;
+					played += beat / lastBeat - prevRow;
+				}
+				const size_t end = (r + 1 < timerRuns.size()) ? timerRuns[r + 1].piece : timerPieces.size();
+				for(size_t p = timerRuns[r].piece; p < end; p++)
+					timerPieces[p].rowBase = prevBase + rows;
+			}
+			// Сдвиг строк к нотам — как без смены темпа: по среднему запаздыванию.
+			double late = 0.0;
+			for(const uint32 strike : strikes)
+			{
+				const auto next = std::upper_bound(timerPieces.begin(), timerPieces.end(), strike, [](uint32 time, const TimerPiece &piece) { return time < piece.from; });
+				const size_t index = static_cast<size_t>(std::distance(timerPieces.begin(), next)) - 1;
+				const auto run = std::prev(std::upper_bound(timerRuns.begin(), timerRuns.end(), index, [](size_t piece, const TimerRun &run) { return piece < run.piece; }));
+				const TimerPiece &piece = timerPieces[index];
+				late += (timerPieces[0].start + piece.start - timerPieces[run->piece].start + std::fmod(std::max(0.0, strike - piece.start), piece.period)) / run->rowLength;
+			}
+			timerShift = mpt::saturate_round<int32>(late / strikes.size());
+			rowLength = timerRuns[0].rowLength;
+			timerSplit = timerPieces[0].split;
+		} else
+		{
+			timerPieces.clear();
+			timerRuns.clear();
+		}
+	}
+	const bool timerGrid = !timerStart.empty() || !timerPieces.empty();
 	const bool tickGrid = !tickRow.empty() || timerGrid;
 
 	Order().SetDefaultSpeed(1);
@@ -2850,6 +3262,12 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		m_nDefaultRowsPerBeat = 32;
 		m_nDefaultRowsPerMeasure = 128;
 		Order().SetDefaultTempo(TEMPO(60.0 * VgmRate / (rowLength * m_nDefaultRowsPerBeat)));
+		if(!timerRuns.empty())
+		{
+			m_nDefaultRowsPerBeat = timerRuns.front().rowsPerBeat;
+			m_nDefaultRowsPerMeasure = m_nDefaultRowsPerBeat * 4;
+			Order().SetDefaultTempo(TEMPO(runTempo));
+		}
 	}
 	m_SongFlags.set(SONG_LINEARSLIDES);
 	// Слайды и подстройка по правилам Furnace: портаменто работает и на первом
@@ -3548,16 +3966,6 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		}
 	}
 
-	// Сколько кадров в строке. Кадр на строку точен, но паттерны выходят в 2–3
-	// раза длиннее исходных. Компактный режим (по умолчанию) ищет шаг строки
-	// по моментам нажатий: самый крупный шаг, на сетку которого ложится
-	// большинство нот; остальные ноты получают задержку SDx, так что время
-	// нот остаётся точным. Сглаживаются только изменения внутри строки.
-#ifdef MODPLUG_TRACKER
-	const bool compact = TrackerSettings::Instance().vgmCompactRows;
-#else
-	const bool compact = (std::getenv("OPENFMT_VGM_COMPACT") != nullptr);  // По умолчанию точный режим, как в трекере
-#endif
 	// Где внутри кадра драйвер пишет регистры. Игровой драйвер работает по
 	// кадровому прерыванию, и его записи за кадр идут пачкой в одном месте
 	// кадра, но лог VGM начат не с края кадра: у многих треков пачка ложится
@@ -3600,6 +4008,15 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	}
 	const auto frameIndex = [&](const VgmEvent &event) -> uint32
 	{
+		if(!timerPieces.empty())
+		{
+			const auto next = std::upper_bound(timerPieces.begin(), timerPieces.end(), event.sample, [](uint32 time, const TimerPiece &piece) { return time < piece.from; });
+			const TimerPiece &piece = *std::prev(next);
+			const double tick = std::max(0.0, (event.sample - piece.start) / piece.period);
+			const double part = (tick - std::floor(tick)) * piece.split - 0.25;
+			const int32 row = piece.rowBase + static_cast<int32>(tick) * static_cast<int32>(piece.split) + ((piece.split > 1 && part > 0.0) ? static_cast<int32>(part) : 0);
+			return static_cast<uint32>(std::max(row + timerShift, 0));
+		}
 		if(timerGrid)
 		{
 			const auto next = std::upper_bound(timerStart.begin(), timerStart.end(), event.sample, [](uint32 time, const auto &start) { return time < start.first; });
@@ -3676,19 +4093,59 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	// около двух секунд. В компактном режиме строки длиннее, хватает 64.
 	// По тикам драйвера строк вчетверо больше — узор в те же две секунды.
 	const ROWINDEX RowsPerPattern = (compact ? 64 : 128) * (tickGrid && !timerGrid ? 4 : 1);
-	const PATTERNINDEX patternCount = static_cast<PATTERNINDEX>((totalRows + RowsPerPattern - 1) / RowsPerPattern);
+	// Со сменой темпа паттерн начинается с каждого отрезка: у отрезка своё
+	// число строк на долю.
+	std::vector<ROWINDEX> patternStart;
+	std::vector<ROWINDEX> patternBeat;
+	if(!timerRuns.empty())
+	{
+		for(size_t r = 0; r < timerRuns.size(); r++)
+		{
+			const ROWINDEX begin = r ? static_cast<ROWINDEX>(std::max(timerPieces[timerRuns[r].piece].rowBase + timerShift, 0)) : 0;
+			const ROWINDEX end = std::min((r + 1 < timerRuns.size()) ? static_cast<ROWINDEX>(std::max(timerPieces[timerRuns[r + 1].piece].rowBase + timerShift, 0)) : totalRows, totalRows);
+			const bool lastOwn = timerRuns[r].lastRowsPerBeat && end > 0 && r + 1 < timerRuns.size();
+			for(ROWINDEX row = begin; row < (lastOwn ? end - 1 : end); row += RowsPerPattern)
+			{
+				if(!patternStart.empty() && row <= patternStart.back())
+					continue;
+				patternStart.push_back(row);
+				patternBeat.push_back(timerRuns[r].rowsPerBeat);
+			}
+			if(lastOwn && (patternStart.empty() || end - 1 > patternStart.back()))
+			{
+				patternStart.push_back(end - 1);
+				patternBeat.push_back(timerRuns[r].lastRowsPerBeat);
+			} else if(lastOwn && end - 1 == patternStart.back())
+			{
+				patternBeat.back() = timerRuns[r].lastRowsPerBeat;
+			}
+		}
+	}
+	const PATTERNINDEX patternCount = static_cast<PATTERNINDEX>(patternStart.empty() ? (totalRows + RowsPerPattern - 1) / RowsPerPattern : patternStart.size());
 	Order().resize(patternCount);
 	for(PATTERNINDEX pat = 0; pat < patternCount; pat++)
 	{
 		// Последний паттерн — ровно до конца трека, без хвоста тишины.
-		const ROWINDEX rows = (pat + 1 == patternCount && totalRows % RowsPerPattern) ? std::max<ROWINDEX>(totalRows % RowsPerPattern, 2) : RowsPerPattern;
+		ROWINDEX rows = (pat + 1 == patternCount && totalRows % RowsPerPattern) ? std::max<ROWINDEX>(totalRows % RowsPerPattern, 2) : RowsPerPattern;
+		if(!patternStart.empty())
+			rows = std::max<ROWINDEX>(((pat + 1 < patternCount) ? patternStart[pat + 1] : totalRows) - patternStart[pat], pat + 1 < patternCount ? 1 : 2);
 		const PATTERNINDEX index = Patterns.InsertAny(rows);
 		if(index == PATTERNINDEX_INVALID)
 			return false;
+		if(!patternBeat.empty() && patternBeat[pat] != m_nDefaultRowsPerBeat)
+			Patterns[index].SetSignature(patternBeat[pat], patternBeat[pat] * 4);
 		Order()[pat] = index;
 	}
 	const auto cellAt = [&](uint32 row, uint8 voice) -> ModCommand *
 	{
+		if(!patternStart.empty())
+		{
+			if(row >= totalRows || moduleChannel[voice] < 0)
+				return nullptr;
+			const auto at = std::prev(std::upper_bound(patternStart.begin(), patternStart.end(), static_cast<ROWINDEX>(row)));
+			const PATTERNINDEX pat = static_cast<PATTERNINDEX>(std::distance(patternStart.begin(), at));
+			return Patterns[Order()[pat]].GetpModCommand(static_cast<ROWINDEX>(row - *at), static_cast<CHANNELINDEX>(moduleChannel[voice]));
+		}
 		const PATTERNINDEX pat = static_cast<PATTERNINDEX>(row / RowsPerPattern);
 		if(pat >= patternCount || moduleChannel[voice] < 0)
 			return nullptr;
