@@ -559,6 +559,53 @@ public:
 		}
 	}
 
+	// Счётчик LFO YM2612 через samples отсчётов чипа — шаг в шаг как в ymfm
+	// (clock_noise_and_lfo): младший байт считает отсчёты, на пороге скорости
+	// растёт значение LFO в битах 8–14. Нужен, чтобы после перемотки LFO стоял
+	// в той же фазе, что и при игре с начала.
+	static uint32 LfoAdvance(uint32 counter, uint8 speed, uint64 samples)
+	{
+		if(!(speed & 0x30))
+			return 0;
+		static constexpr uint8 maxCount[8] = {109, 78, 72, 68, 63, 45, 9, 6};
+		const uint32 limit = maxCount[speed & 7];
+		while(samples)
+		{
+			const uint32 sub = counter & 0xFF;
+			// После шага младший байт всегда 2, и дальше круг из 128 шагов.
+			if(sub == 2)
+			{
+				samples %= uint64(128) * (limit - 1);
+				if(!samples)
+					break;
+			}
+			const uint64 toStep = (sub >= limit ? 0 : limit - sub) + 1;
+			if(samples < toStep)
+			{
+				counter += static_cast<uint32>(samples);
+				break;
+			}
+			counter += static_cast<uint32>(toStep) + 0x101 - std::max(sub, limit);
+			counter &= 0x7FFF;
+			samples -= toStep;
+		}
+		return counter & 0x7FFF;
+	}
+
+	static constexpr uint32 OPN2SampleRate = OPN2Clock / 144;
+
+	void LfoCounter(uint32 counter)
+	{
+		for(auto &chip : m_chips)
+		{
+			if(!chip.Exists() || chip.isOPM)
+				continue;
+			chip.lfoRestart = false;
+			Write(chip, 0x22, m_lfoSpeed);
+			chip.opn->set_lfo_counter(counter);
+		}
+	}
+
 	bool NoteOff(CHANNELINDEX channel)
 	{
 		Chip *chip = nullptr;

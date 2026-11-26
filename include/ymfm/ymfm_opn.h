@@ -174,6 +174,10 @@ public:
 	// reset the LFO
 	void reset_lfo() { m_lfo_counter = 0; }
 
+	// OpenFMT: LFO counter, to restore its phase after seeking
+	uint32_t lfo_counter() const { return m_lfo_counter; }
+	void set_lfo_counter(uint32_t value) { m_lfo_counter = value; }
+
 	// return the AM offset from LFO for the given channel
 	uint32_t lfo_am_offset(uint32_t choffs) const;
 
@@ -746,6 +750,9 @@ public:
 	// pass-through helpers
 	uint32_t sample_rate(uint32_t input_clock) const { return m_fm.sample_rate(input_clock); }
 	void invalidate_caches() { m_fm.invalidate_caches(); }
+
+	// OpenFMT: LFO counter, to restore its phase after seeking
+	void set_lfo_counter(uint32_t value) { m_fm.regs().set_lfo_counter(value); }
 
 	// read access
 	uint8_t read_status();

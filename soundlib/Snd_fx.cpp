@@ -1107,6 +1107,13 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					chn.dwFlags.set(CHN_KEYOFF);
 				} else if(chipCommand == CMD_FM_LFO_SPEED)
 				{
+					// Фазу LFO ведём здесь же: чип идёт непрерывно с первой
+					// такой команды, обнуляет счётчик выключение или перезапуск.
+					if(playState.m_fmLfoSpeed >= 0 && !(chipParam & 0x20))
+						playState.m_fmLfoCounter = OPL::FMLfoAdvance(playState.m_fmLfoCounter, static_cast<uint8>(playState.m_fmLfoSpeed), memory.elapsedTime - playState.m_fmLfoTime);
+					else
+						playState.m_fmLfoCounter = 0;
+					playState.m_fmLfoTime = memory.elapsedTime;
 					playState.m_fmLfoSpeed = chipParam;
 				} else if(chipCommand == CMD_ARP_SPEED && chipParam)
 				{
@@ -4472,17 +4479,11 @@ void CSoundFile::RestoreChipVoices()
 		if(state.lfoDepth >= 0)
 			m_opl->FMLfoDepth(n, static_cast<uint8>(state.lfoDepth));
 	}
-	// Патчи могли задать LFO чипа сами, а эффект был позже них.
-	if(m_PlayState.m_fmLfoSpeed >= 0)
-		m_opl->FMLfoSpeed(static_cast<uint8>(m_PlayState.m_fmLfoSpeed));
-
 	// Держащиеся ноты: нажимаем заново в том же порядке, в каком они были
 	// взяты, и между нажатиями прогоняем чип вхолостую. Тогда огибающая FM к
 	// точке старта стоит там же, где при игре с начала, а не начинается с
 	// атаки: иначе давно затухшая нота звучала на 5–9 дБ громче. Прогон не
 	// длиннее 10 секунд — огибающие к тому времени давно установились.
-	if(heldNotes.empty())
-		return;
 	const double now = m_PlayState.m_chipSeekTime;
 	constexpr double MaxRewind = 10.0;
 	for(auto &[time, n] : heldNotes)
@@ -4492,6 +4493,26 @@ void CSoundFile::RestoreChipVoices()
 		time = std::max(time, now - MaxRewind);
 	}
 	std::stable_sort(heldNotes.begin(), heldNotes.end());
+
+	// Патчи могли задать LFO чипа сами, а эффект был позже них. Фазу LFO
+	// ставим ту, что была бы к началу прогона: прогон её и доведёт до точки
+	// старта. Перезапуск из эффекта тут не нужен, он уже в счётчике.
+	if(m_PlayState.m_fmLfoSpeed >= 0)
+	{
+		const auto speed = static_cast<uint8>(m_PlayState.m_fmLfoSpeed);
+		if(now < 0.0)
+		{
+			m_opl->FMLfoSpeed(speed);
+		} else
+		{
+			m_opl->FMLfoSpeed((speed & 0x30) ? static_cast<uint8>((speed & 0x0F) | 0x10) : uint8(0));
+			const double rollStart = heldNotes.empty() ? now : heldNotes.front().first;
+			m_opl->FMLfoCounter(OPL::FMLfoAdvance(m_PlayState.m_fmLfoCounter, speed, rollStart - m_PlayState.m_fmLfoTime));
+		}
+	}
+
+	if(heldNotes.empty())
+		return;
 	std::vector<int32> scratch;
 	const auto advance = [&](double seconds)
 	{

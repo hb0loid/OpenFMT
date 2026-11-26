@@ -110,6 +110,9 @@ public:
 	void FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level);
 	void FMLfoDepth(CHANNELINDEX c, uint8 depth);
 	void FMLfoSpeed(uint8 speed);
+	// Фаза LFO YM2612 после перемотки: счётчик чипа и его ход за seconds.
+	void FMLfoCounter(uint32 counter);
+	static uint32 FMLfoAdvance(uint32 counter, uint8 speed, double seconds);
 
 	// A list of all registers for channels and operators if oplCh == 0xFF, otherwise all registers for the given channel and its operators
 	static std::vector<Register> AllVoiceRegisters(uint8 oplCh = 0xFF);

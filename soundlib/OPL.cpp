@@ -452,6 +452,21 @@ void OPL::FMLfoSpeed(uint8 speed)
 }
 
 
+void OPL::FMLfoCounter(uint32 counter)
+{
+	if(m_opn2)
+		m_opn2->LfoCounter(counter);
+}
+
+
+uint32 OPL::FMLfoAdvance(uint32 counter, uint8 speed, double seconds)
+{
+	if(seconds <= 0.0)
+		return (speed & 0x30) ? counter : 0;
+	return OPN2::LfoAdvance(counter, speed, static_cast<uint64>(seconds * OPN2::OPN2SampleRate + 0.5));
+}
+
+
 void OPL::PSGNoiseMode(CHANNELINDEX c, uint8 mode)
 {
 	if(m_psg)

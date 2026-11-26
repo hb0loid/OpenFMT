@@ -68,6 +68,8 @@ public:
 	double m_chipSeekTime = -1.0;  // Время точки старта по счёту перемотки (для голосов чипов)
 	uint8 m_furnaceArpSpeed = 0;  // Скорость арпеджио после `=xx` (E0xx Furnace); 0 — как в свойствах песни
 	int16 m_fmLfoSpeed = -1;      // LFO чипа FM после эффекта; -1 — не менялся
+	uint32 m_fmLfoCounter = 0;    // Счётчик LFO YM2612 по счёту перемотки на момент m_fmLfoTime
+	double m_fmLfoTime = 0.0;
 protected:
 	// Global volume ramping
 	int32 m_nSamplesToGlobalVolRampDest = 0, m_nGlobalVolumeRampAmount = 0;
