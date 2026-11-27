@@ -2327,6 +2327,23 @@ bool CSoundFile::FamiTrackerTick()
 				note.effNumber[slot] = eff;
 				note.effParam[slot] = param;
 			}
+			// Заглушённый канал — как CFamiTrackerView::PlayerGetNote: вместо ноты
+			// обрыв, из эффектов остаются только глобальные.
+			if(m_PlayState.Chn[c].dwFlags[CHN_MUTE | CHN_SYNCMUTE])
+			{
+				note.note = HALT;
+				note.octave = 0;
+				note.instrument = 0;
+				note.inst.reset();
+				for(uint8 slot = 0; slot < MaxEffectColumns; slot++)
+				{
+					switch(note.effNumber[slot])
+					{
+					case EF_HALT: case EF_JUMP: case EF_SPEED: case EF_SKIP: case EF_GROOVE: break;
+					default: note.effNumber[slot] = EF_NONE; break;
+					}
+				}
+			}
 			m_famiChip->Get(static_cast<ChannelID>(id))->PlayNote(note, MaxEffectColumns);
 		}
 		// Сколько тиков до следующей строки (CSoundGen::UpdatePlayer).
@@ -2342,15 +2359,6 @@ bool CSoundFile::FamiTrackerTick()
 		m_PlayState.m_nMusicSpeed = ticks;
 	}
 
-	// Заглушённые каналы: их выход у ядра отключается маской.
-	int mask = 0;
-	for(CHANNELINDEX c = 0; c < GetNumChannels() && c < song.channelMap.size(); c++)
-	{
-		const int8 id = song.channelMap[c];
-		if(id >= 0 && id < CH_COUNT && m_PlayState.Chn[c].dwFlags[CHN_MUTE | CHN_SYNCMUTE])
-			mask |= 1 << id;
-	}
-	m_famiChip->Apu().SetMask(mask);
 	m_famiChip->Tick();
 	return true;
 }

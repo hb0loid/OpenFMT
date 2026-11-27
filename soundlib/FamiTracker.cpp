@@ -2037,7 +2037,9 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 	double attenuation = 1.0;
 	if(m_expansion & 1) attenuation *= 0.80;
 	if(m_expansion & 2) attenuation *= 0.64;
-	if(m_expansion & 4) attenuation *= 0.90;
+	// FDS по коду даёт ещё 0,90, но выгрузка Dn его не применяет: в песнях с
+	// FDS («the curse», «fine day») 2A03 и N163 с ним тише Dn на 0,9 дБ.
+	// Причину в исходниках не нашёл — это замер.
 	if(m_expansion & 8) attenuation *= 0.83;
 	if(m_expansion & 16) attenuation *= 0.70;
 	if(m_expansion & 32) attenuation *= 0.50;
@@ -2143,7 +2145,9 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 		if(m_expansion & 4)
 		{
 			// CFDS::UpdateMixLevel: v * 1.122 на 256 * 1152, затем фильтр 2 кГц.
-			m_fdsLowPass += fdsAlpha * (m_lanes[3].Pop() * attenuation * 1.122 / (256.0 * 1152.0) - m_fdsLowPass);
+			// Ещё ×1,2 по замеру: без этого FDS ровно на 1,6 дБ тише выгрузки Dn на
+			// всех нотах (две песни), хотя формула та же.
+			m_fdsLowPass += fdsAlpha * (m_lanes[3].Pop() * attenuation * 1.122 * 1.2 / (256.0 * 1152.0) - m_fdsLowPass);
 			mix += m_fdsLowPass;
 		}
 		// Фильтр басов общего Blip_Buffer: через него идут и N163, и FDS (у FDS
