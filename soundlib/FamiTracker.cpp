@@ -4,7 +4,8 @@
  * Purpose: FamiTracker / 0CC / Dn-FamiTracker playback (driver port, 2A03).
  * Notes  : Перенос из Dn-FamiTracker 0.5.0.2: ChannelHandler.cpp,
  *          Channels2A03.cpp, SeqInstHandler.cpp, InstHandlerDPCM.cpp,
- *          SoundGen.cpp (таблицы), APU/2A03.cpp. FamiTracker (C) 2005-2020
+ *          ChannelsN163.cpp, SeqInstHandlerN163.cpp, SoundGen.cpp (таблицы),
+ *          APU/2A03.cpp, APU/N163.cpp. FamiTracker (C) 2005-2020
  *          Jonathan Liss, 0CC-FamiTracker (C) 2014-2018 HertzDevil,
  *          Dn-FamiTracker (C) 2020-2024 D.P.C.M., GPL-2.0-or-later.
  * Authors: OpenFMT
@@ -19,13 +20,14 @@
 #include "../include/nsfplay/xgm/devices/Sound/nes_apu.h"
 #include "../include/nsfplay/xgm/devices/Sound/nes_dmc.h"
 #undef External
+#include "../include/mesen/Namco163Audio.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
 namespace FamiTracker
 {
 
-void Tables::Setup(bool newVibratoStyle, int semitone, int cent)
+void Tables::Setup(bool newVibratoStyle, int n163Channels, int semitone, int cent)
 {
 	newVibrato = newVibratoStyle;
 	const double a440 = 45. - semitone - cent / 100.;
@@ -33,6 +35,9 @@ void Tables::Setup(bool newVibratoStyle, int semitone, int cent)
 	{
 		const double freq = 440.0 * std::pow(2.0, (i - a440) / 12.0);
 		ntsc[i] = static_cast<uint32>(std::lround((ClockNTSC / (freq * 16.0)) - 1.0));
+		// CDetuneN163: period = freq * 15 * 65536 * 4 * channels / clock, не выше 0xFFFF.
+		const long n = std::lround((freq * 15.0 * 262144.0 * std::max(n163Channels, 1)) / ClockNTSC);
+		n163[i] = static_cast<uint32>(std::min(n, 0xFFFFL));
 	}
 	static constexpr double NewDepth[] = {1.0, 1.5, 2.5, 4.0, 5.0, 7.0, 10.0, 12.0, 14.0, 17.0, 22.0, 30.0, 44.0, 64.0, 96.0, 128.0};
 	static constexpr double OldDepth[] = {1.0, 1.0, 2.0, 3.0, 4.0, 7.0, 8.0, 15.0, 16.0, 31.0, 32.0, 63.0, 64.0, 127.0, 128.0, 255.0};
@@ -769,6 +774,13 @@ void Channel::InstLoad(std::shared_ptr<const Instrument> inst)
 			h.sequence[i] = seq;
 		}
 	}
+	if(h.n163 && inst->type == INST_N163)
+	{
+		SetWaveLength(inst->waveSize);
+		SetWavePosition(inst->wavePos);
+		SetWaveCount(static_cast<int>(inst->waves.size()));
+		h.forceUpdate = true;
+	}
 }
 
 
@@ -807,6 +819,8 @@ void Channel::InstTrigger()
 	h.dutyParam = h.defaultDuty;
 	if(IsActive())
 		SetVolume(h.defaultVolume);
+	if(h.n163)
+		h.forceUpdate = true;
 }
 
 
@@ -833,9 +847,9 @@ void Channel::InstRelease()
 void Channel::InstUpdate()
 {
 	auto &h = *m_pInstHandler;
-	if(h.dpcm || !IsActive())
+	if(h.dpcm)
 		return;
-	for(int i = 0; i < SEQ_COUNT; i++)
+	for(int i = 0; i < SEQ_COUNT && IsActive(); i++)
 	{
 		const Sequence *seq = h.sequence[i];
 		if(seq == nullptr || seq->items.empty())
@@ -877,6 +891,30 @@ void Channel::InstUpdate()
 			break;
 		}
 	}
+	if(h.n163)
+	{
+		if(h.instrument && h.instrument->type == INST_N163)
+			UpdateWave();
+		h.forceUpdate = false;
+	}
+}
+
+
+void Channel::UpdateWave()
+{
+	auto &h = *m_pInstHandler;
+	const Instrument &inst = *h.instrument;
+	if(inst.waves.empty())
+		return;
+	std::swap(h.waveCurrent, h.wavePrevious);
+	int index = GetDutyPeriod() & 0xFF;
+	if(index >= static_cast<int>(inst.waves.size()))
+		index = static_cast<int>(inst.waves.size()) - 1;
+	const int count = inst.waveSize >> 1;
+	for(int i = 0; i < count; ++i)
+		h.waveCurrent[i] = static_cast<uint8>(inst.waves[index][2 * i] | (inst.waves[index][2 * i + 1] << 4));
+	if(memcmp(h.waveCurrent.data(), h.wavePrevious.data(), count) != 0 || h.forceUpdate)
+		FillWaveRAM(h.waveCurrent.data(), count);
 }
 
 
@@ -1410,6 +1448,219 @@ void DPCM2A03::ClearRegisters()
 
 
 //////////////////////////////////////////////////////////////////////////////
+// CChannelHandlerN163
+
+namespace
+{
+constexpr int N163PitchSlideShift = 2;
+}
+
+
+void N163Channel::ResetChannel()
+{
+	m_pNoteLookupTable = m_tables->n163.data();
+	Channel::ResetChannel();
+	m_iWavePos = m_iWavePosOld = 0;
+	m_iWaveLen = 4;
+	m_bLoadWave = false;
+}
+
+
+bool N163Channel::HandleEffect(uint8 effNum, uint8 effParam)
+{
+	switch(effNum)
+	{
+	case EF_PORTA_DOWN:
+		m_iPortaSpeed = effParam << N163PitchSlideShift;
+		m_iEffectParam = effParam;
+		m_iEffect = EF_PORTA_UP;
+		break;
+	case EF_PORTA_UP:
+		m_iPortaSpeed = effParam << N163PitchSlideShift;
+		m_iEffectParam = effParam;
+		m_iEffect = EF_PORTA_DOWN;
+		break;
+	case EF_DUTY_CYCLE:
+		m_iDefaultDuty = m_iDutyPeriod = effParam;
+		m_bLoadWave = true;
+		if(m_pInstHandler && m_pInstHandler->n163)
+			m_pInstHandler->forceUpdate = true;
+		break;
+	case EF_N163_WAVE_BUFFER:
+		if(effParam == 0x7F)
+		{
+			m_iWavePos = m_iWavePosOld;
+			m_bDisableLoad = false;
+		} else
+		{
+			m_iWavePos = effParam << 1;
+			m_bDisableLoad = true;
+		}
+		if(m_pInstHandler && m_pInstHandler->n163)
+			m_pInstHandler->forceUpdate = true;
+		break;
+	case EF_PHASE_RESET:
+		if(effParam == 0)
+			m_bResetPhase = true;
+		break;
+	default:
+		// FrequencyChannelHandler меняет местами 1xx/2xx, но их N163 разобрал выше.
+		return Channel::HandleEffect(effNum, effParam);
+	}
+	return true;
+}
+
+
+bool N163Channel::HandleInstrument(bool trigger, bool newInstrument)
+{
+	if(!Channel::HandleInstrument(trigger, newInstrument))
+		return false;
+	if(!m_bLoadWave && newInstrument)
+		m_iDefaultDuty = 0;
+	if(!m_bDisableLoad)
+		m_iWavePos = m_iWavePosOld;
+	return true;
+}
+
+
+bool N163Channel::CreateInstHandler(InstType type)
+{
+	switch(type)
+	{
+	case INST_2A03: case INST_VRC6: case INST_S5B: case INST_FDS:
+		switch(m_iInstTypeCurrent)
+		{
+		case INST_2A03: case INST_VRC6: case INST_S5B: case INST_FDS: break;
+		default:
+			m_pInstHandler = std::make_unique<InstHandler>();
+			m_pInstHandler->defaultDuty = type == INST_S5B ? 0x40 : 0;
+			return true;
+		}
+		break;
+	case INST_N163:
+		if(m_iInstTypeCurrent != INST_N163)
+		{
+			m_pInstHandler = std::make_unique<InstHandler>();
+			m_pInstHandler->n163 = true;
+			return true;
+		}
+		break;
+	default:
+		break;
+	}
+	return false;
+}
+
+
+void N163Channel::SetupSlide()
+{
+	Channel::SetupSlide();
+	m_iPortaSpeed <<= N163PitchSlideShift;
+}
+
+
+int N163Channel::ConvertDuty(int duty) const
+{
+	switch(m_iInstTypeCurrent)
+	{
+	case INST_2A03: case INST_VRC6: case INST_S5B:
+		return -1;
+	default:
+		return duty;
+	}
+}
+
+
+int N163Channel::CalculatePeriod() const
+{
+	const int detune = GetVibrato() - GetFinePitch();
+	int frequency = GetPeriod() + (detune << 4);
+	frequency *= m_iHarmonic;
+	return LimitRawPeriod(frequency) << N163PitchSlideShift;
+}
+
+
+void N163Channel::RefreshChannel()
+{
+	const int channel = 7 - Index();
+	const int waveSize = 256 - (m_iWaveLen >> 2);
+	const int frequency = CalculatePeriod();
+	int volume = CalculateVolume();
+	const int base = 0x40 + channel * 8;
+	if(!m_bGate)
+		volume = 0;
+	if(channel + m_iChannels >= 8)
+	{
+		WriteData(base + 7, ((m_iChannels - 1) << 4) | volume);
+		if(!m_bGate)
+			return;
+		WriteData(base + 0, frequency & 0xFF);
+		WriteData(base + 2, (frequency >> 8) & 0xFF);
+		WriteData(base + 4, (waveSize << 2) | ((frequency >> 16) & 0x03));
+		WriteData(base + 6, m_iWavePos);
+	}
+	if(m_bResetPhase)
+	{
+		m_bResetPhase = false;
+		WriteData(base + 1, 0);
+		WriteData(base + 3, 0);
+		WriteData(base + 5, 0);
+	}
+}
+
+
+void N163Channel::FillWaveRAM(const uint8 *buffer, int count)
+{
+	SetAddress(m_iWavePos >> 1, true);
+	for(int i = 0; i < count; ++i)
+		WriteData(buffer[i]);
+}
+
+
+void N163Channel::ClearRegisters()
+{
+	// Как у Dn: здесь берётся прямой номер канала, а не 7 - номер.
+	const int channel = Index();
+	const int base = 0x40 + channel * 8;
+	for(int i = 0; i < 8; i++)
+	{
+		WriteReg(base + i, 0);
+		WriteReg(base + i - 0x40, 0);
+	}
+	if(channel == 7)
+		WriteReg(base + 7, (m_iChannels - 1) << 4);
+	m_bDisableLoad = false;
+	m_iDutyPeriod = 0;
+}
+
+
+void N163Channel::WriteReg(int reg, int value)
+{
+	WriteRegister(0xF800, static_cast<uint8>(reg));
+	WriteRegister(0x4800, static_cast<uint8>(value));
+}
+
+
+void N163Channel::SetAddress(int addr, bool autoInc)
+{
+	WriteRegister(0xF800, static_cast<uint8>((autoInc ? 0x80 : 0) | (addr & 0x7F)));
+}
+
+
+void N163Channel::WriteData(int data)
+{
+	WriteRegister(0x4800, static_cast<uint8>(data));
+}
+
+
+void N163Channel::WriteData(int addr, int data)
+{
+	SetAddress(addr, false);
+	WriteData(data);
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
 // APU (C2A03)
 
 struct APU::Core
@@ -1430,6 +1681,7 @@ struct APU::Core
 	xgm::NES_DMC apu2;
 	xgm::NES_CPU cpu;
 	SampleMem sampleMem;
+	Namco163Audio n163;
 };
 
 
@@ -1457,6 +1709,7 @@ void APU::SetMask(int mask)
 {
 	m_core->apu1.SetMask(mask & 3);
 	m_core->apu2.SetMask((mask >> 2) & 7);
+	m_n163Mask = (mask >> CH_N163_1) & 0xFF;
 }
 
 
@@ -1469,6 +1722,10 @@ void APU::Reset()
 	m_apu2.SetCPU(&m_core->cpu);
 	m_apu1.Reset();
 	m_apu2.Reset();
+	m_core->n163.Reset();
+	m_core->n163.SetMixing(false);
+	m_level[2] = 0;
+	m_n163LowPass = 0.0;
 	for(auto &lane : m_lanes)
 		lane.Reset();
 	m_apu2.Tick(0);
@@ -1489,8 +1746,15 @@ void APU::Reset()
 
 void APU::Write(uint16 address, uint8 value)
 {
-	m_core->apu1.Write(address, value);
-	m_core->apu2.Write(address, value);
+	// CAPU::Write: 0x4000-0x4017 — 2A03, 0x4800 и 0xE000-0xFFFF — N163.
+	if(address >= 0x4000 && address <= 0x4017)
+	{
+		m_core->apu1.Write(address, value);
+		m_core->apu2.Write(address, value);
+	} else if((m_expansion & 16) && ((address >= 0x4800 && address <= 0x4FFF) || address >= 0xE000))
+	{
+		m_core->n163.WriteRegister(address, value);
+	}
 }
 
 
@@ -1498,9 +1762,20 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 {
 	auto &m_apu1 = m_core->apu1;
 	auto &m_apu2 = m_core->apu2;
+	auto &n163 = m_core->n163;
+	const bool hasN163 = (m_expansion & 16) != 0;
 	const double clocksPerSample = static_cast<double>(ClockNTSC) / rate;
-	// Фильтр басов Blip_Buffer у Dn — 30 Гц.
+	// Фильтр басов Blip_Buffer у Dn — 30 Гц, у N163 свой фильтр верхов 12 кГц.
 	const double dcCoef = 1.0 - std::exp(-6.283185307179586 * 30.0 / rate);
+	const double n163Alpha = 1.0 - std::exp(-6.283185307179586 * 12000.0 / rate);
+	// CMixer::GetAttenuation (смешивание по-старому): запас под расширения.
+	double attenuation = 1.0;
+	if(m_expansion & 1) attenuation *= 0.80;
+	if(m_expansion & 2) attenuation *= 0.64;
+	if(m_expansion & 4) attenuation *= 0.90;
+	if(m_expansion & 8) attenuation *= 0.83;
+	if(m_expansion & 16) attenuation *= 0.70;
+	if(m_expansion & 32) attenuation *= 0.50;
 	for(size_t i = 0; i < count; i++)
 	{
 		m_clockFraction += clocksPerSample;
@@ -1529,6 +1804,35 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 			}
 			now += dclocks;
 		}
+		double n163Volume = 0.0;
+		if(hasN163)
+		{
+			// CN163::Process: каналы звучат по очереди, каждый 15 тактов.
+			const int channels = n163.GetNumberOfChannels();
+			n163Volume = ((channels == 0) ? 1.3 : (1.5 + channels / 1.5)) * attenuation * 1.1 / 1600.0;
+			now = 0;
+			while(now < total)
+			{
+				const uint32 skip = std::min<uint32>(n163.ClockAudioMaxSkip(), total - now);
+				if(skip > 0)
+				{
+					n163.SkipClockAudio(skip);
+					now += skip;
+				}
+				if(now >= total)
+					break;
+				int32 out = -n163.ClockAudio();
+				const int active = n163.GetActiveChannel();
+				if(m_n163Mask & (1 << (7 - active)))
+					out = 0;
+				if(out != m_level[2])
+				{
+					m_lanes[2].Add(out - m_level[2], std::clamp(static_cast<double>(now) / clocksPerSample, 0.0, 0.999999));
+					m_level[2] = out;
+				}
+				now++;
+			}
+		}
 		double mix = 0.0;
 		for(int lane = 0; lane < 2; lane++)
 		{
@@ -1537,7 +1841,13 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 			mix += value - m_dc[lane];
 		}
 		// Blip_Synth::volume(v, 10000): 10000 единиц выхода nsfplay — полная шкала.
-		const int32 out = static_cast<int32>(mix / 10000.0 * gain);
+		mix *= attenuation / 10000.0;
+		if(hasN163)
+		{
+			m_n163LowPass += n163Alpha * (m_lanes[2].Pop() * n163Volume - m_n163LowPass);
+			mix += m_n163LowPass;
+		}
+		const int32 out = static_cast<int32>(mix * gain);
 		target[2 * i] += out;
 		target[2 * i + 1] += out;
 	}
@@ -1545,37 +1855,58 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 
 
 //////////////////////////////////////////////////////////////////////////////
-// Chip2A03
+// Chip
 
-Chip2A03::Chip2A03()
+Chip::Chip()
 {
 	m_channels[CH_SQUARE1] = std::make_unique<Square2A03>(CH_SQUARE1);
 	m_channels[CH_SQUARE2] = std::make_unique<Square2A03>(CH_SQUARE2);
 	m_channels[CH_TRIANGLE] = std::make_unique<Triangle2A03>();
 	m_channels[CH_NOISE] = std::make_unique<Noise2A03>();
 	m_channels[CH_DPCM] = std::make_unique<DPCM2A03>();
-	Reset(true);
+	for(int i = 0; i < 8; i++)
+		m_channels[CH_N163_1 + i] = std::make_unique<N163Channel>(static_cast<ChannelID>(CH_N163_1 + i));
+	Reset(true, 0, 0);
 }
 
 
-void Chip2A03::Reset(bool newVibrato)
+void Chip::Reset(bool newVibrato, uint8 expansion, int n163Channels)
 {
-	m_tables.Setup(newVibrato);
+	m_expansion = expansion;
+	m_n163Channels = (expansion & 16) ? std::clamp(n163Channels, 1, 8) : 0;
+	m_tables.Setup(newVibrato, m_n163Channels);
+	m_apu.SetExpansion(expansion);
 	m_apu.Reset();
 	for(auto &channel : m_channels)
 	{
 		channel->Init(&m_apu, &m_tables);
+		channel->SetChannelCount(std::max(m_n163Channels, 1));
 		channel->ResetChannel();
 	}
 }
 
 
-void Chip2A03::Tick()
+bool Chip::Active(ChannelID id) const
+{
+	if(id < CH_N163_1)
+		return true;
+	if(id < CH_COUNT)
+		return id - CH_N163_1 < m_n163Channels;
+	return false;
+}
+
+
+void Chip::Tick()
 {
 	for(auto &channel : m_channels)
-		channel->ProcessChannel();
+	{
+		if(Active(channel->ID()))
+			channel->ProcessChannel();
+	}
 	for(auto &channel : m_channels)
 	{
+		if(!Active(channel->ID()))
+			continue;
 		channel->RefreshChannel();
 		channel->FinishTick();
 	}

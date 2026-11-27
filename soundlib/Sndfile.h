@@ -224,7 +224,7 @@ class CTuningCollection;
 using CTuningCollection = Tuning::CTuningCollection;
 struct CModSpecifications;
 class OPL;
-namespace FamiTracker { struct Song; class Chip2A03; }
+namespace FamiTracker { struct Song; class Chip; }
 class PlaybackTest;
 class CModDoc;
 
@@ -618,7 +618,7 @@ public:
 	// Песня FamiTracker: её каналы играет перенесённый драйвер Dn-FamiTracker.
 	std::shared_ptr<const FamiTracker::Song> m_famiTracker;
 protected:
-	std::unique_ptr<FamiTracker::Chip2A03> m_famiChip;
+	std::unique_ptr<FamiTracker::Chip> m_famiChip;
 	// Тик драйвера FT: на первом тике строки — ноты и темп, потом эффекты и регистры.
 	bool FamiTrackerTick();
 

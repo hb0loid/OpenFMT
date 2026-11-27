@@ -56,6 +56,8 @@ struct FTInst
 	uint8 type = 0;
 	std::array<int, 5> seq{-1, -1, -1, -1, -1};
 	std::array<std::array<FamiTracker::DPCMKey, 12>, 8> keys{};
+	int waveSize = 32, wavePos = 0;
+	std::vector<std::array<int8, FamiTracker::N163MaxWaveSize>> waves;
 	std::string name;
 };
 
@@ -222,13 +224,19 @@ bool ReadInstruments(FTModule &m, FileReader &b, uint32 version)
 		} else if(inst.type == FamiTracker::INST_N163)
 		{
 			const int size = b.ReadInt32LE();
-			b.Skip(4);  // позиция волны
+			const int pos = b.ReadInt32LE();
 			if(version >= 8)
-				b.Skip(4);
+				b.Skip(4);  // автоматическая позиция
 			const int waves = b.ReadInt32LE();
-			if(size < 0 || size > 240 || waves < 0 || waves > 64)
+			if(size < 4 || size > FamiTracker::N163MaxWaveSize || pos < 0 || pos >= FamiTracker::N163MaxWaveSize
+			   || waves < 1 || waves > FamiTracker::N163MaxWaveCount)
 				return false;
-			b.Skip(static_cast<size_t>(size) * waves);  // волны N163 — когда появится чип
+			inst.waveSize = size;
+			inst.wavePos = pos;
+			inst.waves.resize(waves);
+			for(auto &wave : inst.waves)
+				for(int j = 0; j < size; j++)
+					wave[j] = b.ReadInt8();
 		} else if(inst.type == FamiTracker::INST_FDS)
 		{
 			b.Skip(64 + 32 + 12);
@@ -587,6 +595,7 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 	song->tempo = track.tempo;
 	song->useGroove = track.groove;
 	song->grooves = m.grooves;
+	song->n163Channels = m.n163;
 	song->channelMap.assign(channels, -1);
 
 	// Тики идут с частотой движка FT: темп 2,5 × частота — тик ровно 1/частота
@@ -608,6 +617,7 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 			song->channelMap[c] = static_cast<int8>(c);
 		} else if(chip == SndChipN163)
 		{
+			song->channelMap[c] = static_cast<int8>(FamiTracker::CH_N163_1 + n163);
 			name = "N163 " + std::to_string(++n163);
 		} else if(chip == SndChipFDS)
 		{
@@ -640,6 +650,9 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 		inst->type = static_cast<FamiTracker::InstType>(src.type);
 		inst->keys = src.keys;
 		inst->samples = song->samples;
+		inst->waveSize = src.waveSize;
+		inst->wavePos = src.wavePos;
+		inst->waves = src.waves;
 		const int seqChip = (src.type == FamiTracker::INST_FDS) ? -1 : src.type;
 		for(int k = 0; k < 5; k++)
 		{

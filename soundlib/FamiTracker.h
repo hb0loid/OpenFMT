@@ -68,7 +68,14 @@ inline constexpr int ArpSchemeMax = 36;
 enum InstType : uint8 { INST_NONE = 0, INST_2A03 = 1, INST_VRC6, INST_VRC7, INST_FDS, INST_N163, INST_S5B };
 
 // Каналы в порядке FamiTracker (CHANID_*).
-enum ChannelID : uint8 { CH_SQUARE1, CH_SQUARE2, CH_TRIANGLE, CH_NOISE, CH_DPCM, CH_COUNT2A03 };
+enum ChannelID : uint8
+{
+	CH_SQUARE1, CH_SQUARE2, CH_TRIANGLE, CH_NOISE, CH_DPCM,
+	CH_N163_1, CH_N163_2, CH_N163_3, CH_N163_4, CH_N163_5, CH_N163_6, CH_N163_7, CH_N163_8,
+	CH_COUNT,
+	CH_COUNT2A03 = CH_N163_1,
+};
+inline constexpr int N163MaxWaveSize = 240, N163MaxWaveCount = 64;
 
 inline int MidiNote(int octave, int note) { return octave * 12 + note - 1; }
 inline int NoteOf(int midi) { return (midi % 12 + 12) % 12 + 1; }
@@ -99,6 +106,9 @@ struct Instrument
 	std::array<std::shared_ptr<const Sequence>, SEQ_COUNT> seq{};
 	std::array<std::array<DPCMKey, 12>, 8> keys{};
 	std::vector<std::shared_ptr<const DSample>> samples;  // все сэмплы песни, по номеру
+	// N163
+	int waveSize = 32, wavePos = 0;
+	std::vector<std::array<int8, N163MaxWaveSize>> waves;
 };
 
 struct ChanNote
@@ -111,11 +121,11 @@ struct ChanNote
 // Таблицы периодов и вибрато — как CSoundGen::DocumentPropertiesChanged.
 struct Tables
 {
-	std::array<uint32, NoteCount> ntsc{};
+	std::array<uint32, NoteCount> ntsc{}, n163{};
 	std::array<int, 256> vibrato{};
 	bool newVibrato = true;
 
-	void Setup(bool newVibratoStyle, int semitone = 0, int cent = 0);
+	void Setup(bool newVibratoStyle, int n163Channels, int semitone = 0, int cent = 0);
 };
 
 class APU;
@@ -129,6 +139,7 @@ public:
 
 	void Init(APU *apu, const Tables *tables) { m_apu = apu; m_tables = tables; m_bNewVibratoMode = tables->newVibrato; }
 	void PlayNote(ChanNote note, int effColumns);
+	virtual void SetChannelCount(int) {}
 	void ProcessChannel();
 	virtual void RefreshChannel() = 0;
 	void FinishTick() { m_bTrigger = false; }
@@ -153,7 +164,7 @@ protected:
 	virtual int CalculatePeriod() const;
 
 	bool HandleDelay(ChanNote &note, int effColumns);
-	bool HandleInstrument(bool trigger, bool newInstrument);
+	virtual bool HandleInstrument(bool trigger, bool newInstrument);
 	void WriteEchoBuffer(const ChanNote &note, int pos, int effColumns);
 	int RunNote(int octave, int note);
 	void CutNote();
@@ -187,6 +198,13 @@ public:
 	bool IsActive() const { return m_bGate; }
 	bool IsReleasing() const { return m_bRelease; }
 	int DoTriggerNote(int note) { return TriggerNote(note); }
+	int GetDutyPeriod() const { return m_iDutyPeriod; }
+
+	// N163
+	virtual void SetWaveLength(int) {}
+	virtual void SetWavePosition(int) {}
+	virtual void SetWaveCount(int) {}
+	virtual void FillWaveRAM(const uint8 *, int) {}
 
 	// DPCM
 	virtual void WriteDCOffset(unsigned char) {}
@@ -198,8 +216,11 @@ protected:
 	struct InstHandler
 	{
 		enum State { SEQ_STATE_DISABLED, SEQ_STATE_RUNNING, SEQ_STATE_END, SEQ_STATE_HALT };
-		bool dpcm = false;
+		bool dpcm = false, n163 = false;
 		int defaultVolume = 0x0F, defaultDuty = 0;
+		// CSeqInstHandlerN163: волна, записанная в RAM чипа, и прошлая.
+		std::array<uint8, N163MaxWaveSize / 2> waveCurrent{}, wavePrevious{};
+		bool forceUpdate = false;
 		std::shared_ptr<const Instrument> instrument;
 		std::array<const Sequence *, SEQ_COUNT> sequence{};
 		std::array<State, SEQ_COUNT> seqState{};
@@ -211,6 +232,7 @@ protected:
 	void InstRelease();
 	void InstUpdate();
 	void ProcessSequence(int index, int setting, int value);
+	void UpdateWave();
 
 	ChannelID m_id;
 	APU *m_apu = nullptr;
@@ -334,7 +356,41 @@ protected:
 	int m_iCustomPitch = -1, m_iOffset = 0, m_iSampleLength = 0, m_iLoopOffset = 0, m_iLoopLength = 0, m_iLoop = 0;
 };
 
-// Ядро 2A03 (nsfplay, как C2A03 у Dn) и вывод на частоте микшера.
+// CChannelHandlerN163
+class N163Channel final : public Channel
+{
+public:
+	explicit N163Channel(ChannelID id) : Channel(id, 0xFFFF, 0x0F) {}
+	void RefreshChannel() override;
+	void ResetChannel() override;
+	void SetChannelCount(int count) override { m_iChannels = count; }
+	void SetWaveLength(int length) override { m_iWaveLen = length; }
+	void SetWavePosition(int pos) override { m_iWavePosOld = pos; }
+	void SetWaveCount(int count) override { m_iWaveCount = count; }
+	void FillWaveRAM(const uint8 *buffer, int count) override;
+protected:
+	bool HandleEffect(uint8 effNum, uint8 effParam) override;
+	bool HandleInstrument(bool trigger, bool newInstrument) override;
+	void HandleEmptyNote() override {}
+	void HandleCut() override { CutNote(); m_iNote = 0; m_bRelease = false; }
+	void HandleRelease() override { if(!m_bRelease) ReleaseNote(); }
+	void HandleNote(int note, int octave) override { Channel::HandleNote(note, octave); m_bLoadWave = false; }
+	bool CreateInstHandler(InstType type) override;
+	void SetupSlide() override;
+	int ConvertDuty(int duty) const override;
+	void ClearRegisters() override;
+	int CalculatePeriod() const override;
+	int Index() const { return m_id - CH_N163_1; }
+	void WriteReg(int reg, int value);
+	void SetAddress(int addr, bool autoInc);
+	void WriteData(int data);
+	void WriteData(int addr, int data);
+
+	bool m_bDisableLoad = false, m_bResetPhase = false, m_bLoadWave = false;
+	int m_iWaveLen = 4, m_iWavePos = 0, m_iWavePosOld = 0, m_iWaveCount = 0, m_iChannels = 1;
+};
+
+// Ядро 2A03 (nsfplay, как C2A03 у Dn), N163 (Mesen) и вывод на частоте микшера.
 class APU
 {
 public:
@@ -346,25 +402,30 @@ public:
 	// Выход за count отсчётов микшера: две дорожки (меандры, TND) через Blip.
 	void Render(int32 *target, size_t count, double gain, uint32 rate, ChannelScopes *scopes, CHANNELINDEX scopeChannel);
 	void SetMask(int mask);
+	void SetExpansion(uint8 expansion) { m_expansion = expansion; }
 
 private:
 	// Ядро nsfplay; его заголовки объявляют макросы (External, INLINE),
 	// поэтому они видны только в FamiTracker.cpp.
 	struct Core;
 	std::unique_ptr<Core> m_core;
-	Blip::Lane m_lanes[2];
-	int32 m_level[2]{};
+	Blip::Lane m_lanes[3];  // меандры, TND, N163
+	int32 m_level[3]{};
 	double m_clockFraction = 0.0;
 	double m_dc[2]{};
+	double m_n163LowPass = 0.0;
+	uint8 m_expansion = 0;
+	int m_n163Mask = 0;
 };
 
-// Весь 2A03 песни: пять каналов драйвера и ядро.
-class Chip2A03
+// Все каналы песни и ядро.
+class Chip
 {
 public:
-	Chip2A03();
-	void Reset(bool newVibrato);
+	Chip();
+	void Reset(bool newVibrato, uint8 expansion, int n163Channels);
 	Channel *Get(ChannelID id) { return m_channels[id].get(); }
+	bool Active(ChannelID id) const;
 	// Тик драйвера: эффекты и макросы, затем регистры (UpdateChannels + UpdateAPU).
 	void Tick();
 	APU &Apu() { return m_apu; }
@@ -372,7 +433,9 @@ public:
 private:
 	Tables m_tables;
 	APU m_apu;
-	std::array<std::unique_ptr<Channel>, CH_COUNT2A03> m_channels;
+	std::array<std::unique_ptr<Channel>, CH_COUNT> m_channels;
+	uint8 m_expansion = 0;
+	int m_n163Channels = 0;
 };
 
 // Что движку нужно знать о песне FamiTracker сверх узоров.
@@ -385,6 +448,7 @@ struct Song
 	int speed = 6, tempo = 150;
 	bool useGroove = false;
 	std::array<std::vector<uint8>, 32> grooves;
+	int n163Channels = 0;
 	std::array<std::shared_ptr<const Instrument>, MaxInstruments> instruments;
 	std::vector<int8> channelMap;  // канал OpenMPT -> ChannelID, -1 — не канал FT
 	std::vector<std::shared_ptr<const DSample>> samples;

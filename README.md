@@ -87,11 +87,13 @@ The program is written to `bin\release\vs2022-win10-static\amd64\OpenFMT.exe`.
 ## License
 
 OpenFMT as a whole is distributed under the **GNU General Public License,
-version 3 or (at your option) any later version** — see `COPYING`.
+version 3 only** (GPL-3.0-only) — see `COPYING`. The N163 sound emulation
+comes from Mesen, which is licensed under GPL 3 only.
 
 It is a modified version of OpenMPT, whose code is under the BSD 3-Clause
 license (`LICENSE.OpenMPT`, its original readme is `README.OpenMPT.md`), and parts of its chip playback behaviour are adapted from
-Furnace (GPL-2.0-or-later). Third-party components and their licenses are
+Furnace (GPL-2.0-or-later); FamiTracker playback is ported from Dn-FamiTracker
+(GPL-2.0-or-later). Third-party components and their licenses are
 listed in `NOTICE.md` and the `Licenses` folder.
 
 OpenFMT is not affiliated with or endorsed by the OpenMPT or Furnace
@@ -168,10 +170,12 @@ OpenFMT сохраняет обычные `.mptm` с дополнительны�
 
 ## Лицензия
 
-OpenFMT целиком распространяется по **GNU GPL версии 3 или (на ваш выбор)
-любой более поздней** — см. `COPYING`. Это изменённая версия OpenMPT (код
+OpenFMT целиком распространяется по **GNU GPL только версии 3**
+(GPL-3.0-only) — см. `COPYING`: эмуляция N163 взята из Mesen, а он под GPL
+только версии 3. Это изменённая версия OpenMPT (код
 OpenMPT под лицензией BSD 3-Clause, `LICENSE.OpenMPT`); часть логики воспроизведения
-чипов перенесена из Furnace (GPL-2.0-or-later). Остальные компоненты и их
+чипов перенесена из Furnace (GPL-2.0-or-later), воспроизведение FamiTracker —
+из Dn-FamiTracker (GPL-2.0-or-later). Остальные компоненты и их
 лицензии — в `NOTICE.md` и папке `Licenses`.
 
 OpenFMT не связан с разработчиками OpenMPT и Furnace.

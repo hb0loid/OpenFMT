@@ -323,8 +323,10 @@ samplecount_t CSoundFile::Read(samplecount_t count, IAudioTarget &target, IAudio
 		}
 		if(m_famiChip)
 		{
-			// Полная шкала Dn (16 бит) — полная шкала микшера.
-			const double gain = 134217728.0 * (m_OPLVolumeFactor * m_nVSTiVolume / 48) / 65536.0;
+			// Полная шкала Dn (16 бит) — полная шкала микшера, плюс 5,2 дБ: песни
+			// с N163 тогда звучат как выгрузка Furnace и не перегружаются, а
+			// только на 2A03 — на 2,5 дБ тише её (у Dn 2A03 при N163 тише на 3 дБ).
+			const double gain = 134217728.0 * (m_OPLVolumeFactor * m_nVSTiVolume / 48) / 65536.0 * 1.82;
 			m_famiChip->Apu().Render(MixSoundBuffer, countChunk, gain, m_MixerSettings.gdwMixingFreq, nullptr, 0);
 		}
 
@@ -2214,12 +2216,12 @@ bool CSoundFile::FamiTrackerTick()
 	};
 
 	if(!m_famiChip)
-		m_famiChip = std::make_unique<Chip2A03>();
+		m_famiChip = std::make_unique<Chip>();
 	if(m_PlayState.m_ftReset)
 	{
 		// CSoundGen::ResetTempo
 		m_PlayState.m_ftReset = false;
-		m_famiChip->Reset(song.newVibrato);
+		m_famiChip->Reset(song.newVibrato, song.expansion, song.n163Channels);
 		ft = {};
 		ft.speed = song.speed;
 		ft.tempo = song.tempo;
@@ -2250,7 +2252,7 @@ bool CSoundFile::FamiTrackerTick()
 		for(CHANNELINDEX c = 0; c < GetNumChannels() && c < song.channelMap.size(); c++)
 		{
 			const int8 id = song.channelMap[c];
-			if(id < 0 || id >= CH_COUNT2A03)
+			if(id < 0 || id >= CH_COUNT || !m_famiChip->Active(static_cast<ChannelID>(id)))
 				continue;
 			const ModCommand &m = m_PlayState.Chn[c].rowCommand;
 			ChanNote note;
@@ -2330,7 +2332,7 @@ bool CSoundFile::FamiTrackerTick()
 	for(CHANNELINDEX c = 0; c < GetNumChannels() && c < song.channelMap.size(); c++)
 	{
 		const int8 id = song.channelMap[c];
-		if(id >= 0 && id < CH_COUNT2A03 && m_PlayState.Chn[c].dwFlags[CHN_MUTE | CHN_SYNCMUTE])
+		if(id >= 0 && id < CH_COUNT && m_PlayState.Chn[c].dwFlags[CHN_MUTE | CHN_SYNCMUTE])
 			mask |= 1 << id;
 	}
 	m_famiChip->Apu().SetMask(mask);

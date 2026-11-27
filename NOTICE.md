@@ -1,7 +1,8 @@
 # OpenFMT — notices
 
-OpenFMT is distributed under the GNU General Public License, version 3 or
-(at your option) any later version. The full text is in `COPYING`.
+OpenFMT is distributed under the GNU General Public License, version 3 only
+(GPL-3.0-only), because it includes Mesen code licensed under GPL 3 only.
+The full text is in `COPYING`.
 
 ## Modified program
 
@@ -41,6 +42,12 @@ is ported from **Dn-FamiTracker** 0.5.0.2:
     0CC-FamiTracker — Copyright (C) 2014-2018 HertzDevil
     Dn-FamiTracker — Copyright (C) 2020-2024 D.P.C.M.
     Licensed under the GNU GPL, version 2 or any later version.
+
+The Namco 163 sound emulation (`include/mesen/Namco163Audio.h`) comes from
+**Mesen** via Dn-FamiTracker:
+
+    Mesen — Copyright (C) Sour
+    Licensed under the GNU GPL, version 3 only.
 
 ## Bundled components
 
