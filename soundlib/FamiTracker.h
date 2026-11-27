@@ -1,0 +1,399 @@
+/*
+ * FamiTracker.h
+ * -------------
+ * Purpose: FamiTracker / 0CC / Dn-FamiTracker playback for imported modules.
+ * Notes  : Песня FamiTracker лежит в обычных узорах и инструментах OpenMPT, но
+ *          играет её не движок OpenMPT, а перенесённый сюда драйвер
+ *          Dn-FamiTracker 0.5.0.2: обработчики каналов (ChannelHandler,
+ *          Channels2A03), макросы инструментов (SeqInstHandler) и ядро 2A03 из
+ *          nsfplay. У FamiTracker один и тот же период канала меняют и макросы
+ *          (арпеджио ставит его по ноте, макрос высоты прибавляет), и эффекты
+ *          (слайды, вибрато), поэтому состояние канала держится здесь целиком.
+ *          Движок OpenMPT отдаёт строку на первом тике и зовёт Tick() каждый тик.
+ *          Код драйвера — FamiTracker (C) 2005-2020 Jonathan Liss, 0CC-FamiTracker
+ *          (C) 2014-2018 HertzDevil, Dn-FamiTracker (C) 2020-2024 D.P.C.M.,
+ *          GPL-2.0-or-later.
+ * Authors: OpenFMT
+ * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
+ */
+
+#pragma once
+
+#include "openmpt/all/BuildSettings.hpp"
+#include "BlipKernel.h"
+#include "ChannelScopes.h"
+#include "ModChannel.h"
+
+#include <array>
+#include <memory>
+#include <string>
+#include <vector>
+
+OPENMPT_NAMESPACE_BEGIN
+
+namespace FamiTracker
+{
+
+inline constexpr int NoteCount = 96;
+inline constexpr int MaxInstruments = 64;
+inline constexpr int HoldInstrument = 0xFF;
+inline constexpr int MaxVolume = 0x10;
+inline constexpr int MaxEffectColumns = 4;
+inline constexpr int VolColumnShift = 3;
+inline constexpr int VolColumnMax = 0x7F;
+inline constexpr int EchoBufferLength = 3;
+inline constexpr uint32 ClockNTSC = 1789773;
+
+// Порядок эффектов — как внутри 0CC и Dn (файлы FT 0.5.0+ переставлены при чтении).
+enum Effect : uint8
+{
+	EF_NONE = 0, EF_SPEED, EF_JUMP, EF_SKIP, EF_HALT, EF_VOLUME, EF_PORTAMENTO, EF_PORTAOFF,
+	EF_SWEEPUP, EF_SWEEPDOWN, EF_ARPEGGIO, EF_VIBRATO, EF_TREMOLO, EF_PITCH, EF_DELAY, EF_DAC,
+	EF_PORTA_UP, EF_PORTA_DOWN, EF_DUTY_CYCLE, EF_SAMPLE_OFFSET, EF_SLIDE_UP, EF_SLIDE_DOWN,
+	EF_VOLUME_SLIDE, EF_NOTE_CUT, EF_RETRIGGER, EF_DELAYED_VOLUME, EF_FDS_MOD_DEPTH,
+	EF_FDS_MOD_SPEED_HI, EF_FDS_MOD_SPEED_LO, EF_DPCM_PITCH, EF_SUNSOFT_ENV_TYPE,
+	EF_SUNSOFT_ENV_HI, EF_SUNSOFT_ENV_LO, EF_SUNSOFT_NOISE, EF_VRC7_PORT, EF_VRC7_WRITE,
+	EF_NOTE_RELEASE, EF_GROOVE, EF_TRANSPOSE, EF_N163_WAVE_BUFFER, EF_FDS_VOLUME,
+	EF_FDS_MOD_BIAS, EF_PHASE_RESET, EF_HARMONIC, EF_TARGET_VOLUME_SLIDE,
+	EF_COUNT
+};
+
+enum Note : uint8 { NONE = 0, NOTE_C = 1, NOTE_B = 12, HALT = 13, RELEASE = 14, ECHO = 15 };
+
+enum SeqType { SEQ_VOLUME, SEQ_ARPEGGIO, SEQ_PITCH, SEQ_HIPITCH, SEQ_DUTYCYCLE, SEQ_COUNT };
+enum ArpSetting { SETTING_ARP_ABSOLUTE, SETTING_ARP_FIXED, SETTING_ARP_RELATIVE, SETTING_ARP_SCHEME };
+enum PitchSetting { SETTING_PITCH_RELATIVE, SETTING_PITCH_ABSOLUTE };
+inline constexpr int ArpSchemeMax = 36;
+
+enum InstType : uint8 { INST_NONE = 0, INST_2A03 = 1, INST_VRC6, INST_VRC7, INST_FDS, INST_N163, INST_S5B };
+
+// Каналы в порядке FamiTracker (CHANID_*).
+enum ChannelID : uint8 { CH_SQUARE1, CH_SQUARE2, CH_TRIANGLE, CH_NOISE, CH_DPCM, CH_COUNT2A03 };
+
+inline int MidiNote(int octave, int note) { return octave * 12 + note - 1; }
+inline int NoteOf(int midi) { return (midi % 12 + 12) % 12 + 1; }
+inline int OctaveOf(int midi) { int x = midi / 12; if(midi < 0 && (midi % 12)) --x; return x; }
+
+struct Sequence
+{
+	std::vector<int8> items;
+	int loop = -1, release = -1, setting = 0;
+};
+
+struct DSample
+{
+	std::string name;
+	std::vector<uint8> data;
+};
+
+struct DPCMKey
+{
+	uint8 sample = 0;  // 1-based, 0 — нет
+	uint8 pitch = 0;   // бит 7 — петля
+	int8 delta = -1;
+};
+
+struct Instrument
+{
+	InstType type = INST_NONE;
+	std::array<std::shared_ptr<const Sequence>, SEQ_COUNT> seq{};
+	std::array<std::array<DPCMKey, 12>, 8> keys{};
+	std::vector<std::shared_ptr<const DSample>> samples;  // все сэмплы песни, по номеру
+};
+
+struct ChanNote
+{
+	uint8 note = NONE, octave = 0, instrument = MaxInstruments, vol = MaxVolume;
+	std::array<uint8, MaxEffectColumns> effNumber{}, effParam{};
+	std::shared_ptr<const Instrument> inst;  // инструмент ячейки, если он есть в песне
+};
+
+// Таблицы периодов и вибрато — как CSoundGen::DocumentPropertiesChanged.
+struct Tables
+{
+	std::array<uint32, NoteCount> ntsc{};
+	std::array<int, 256> vibrato{};
+	bool newVibrato = true;
+
+	void Setup(bool newVibratoStyle, int semitone = 0, int cent = 0);
+};
+
+class APU;
+
+// Порт CChannelHandler со всеми подклассами 2A03 и CSeqInstHandler.
+class Channel
+{
+public:
+	Channel(ChannelID id, int maxPeriod, int maxVolume) : m_id(id), m_iMaxPeriod(maxPeriod), m_iMaxVolume(maxVolume) {}
+	virtual ~Channel() = default;
+
+	void Init(APU *apu, const Tables *tables) { m_apu = apu; m_tables = tables; m_bNewVibratoMode = tables->newVibrato; }
+	void PlayNote(ChanNote note, int effColumns);
+	void ProcessChannel();
+	virtual void RefreshChannel() = 0;
+	void FinishTick() { m_bTrigger = false; }
+	virtual void ResetChannel();
+	ChannelID ID() const { return m_id; }
+
+protected:
+	// --- CChannelHandler ---
+	virtual void HandleNoteData(ChanNote &note, int effColumns);
+	virtual bool HandleEffect(uint8 effCmd, uint8 effParam);
+	virtual void HandleEmptyNote() = 0;
+	virtual void HandleCut() = 0;
+	virtual void HandleRelease() = 0;
+	virtual void HandleNote(int note, int octave);
+	virtual void SetupSlide();
+	virtual bool CreateInstHandler(InstType type);
+	virtual int TriggerNote(int note);
+	virtual int LimitPeriod(int period) const { return LimitRawPeriod(period); }
+	virtual int LimitRawPeriod(int period) const { return std::min(std::max(period, 0), m_iMaxPeriod); }
+	virtual int ConvertDuty(int duty) const { return duty; }
+	virtual void ClearRegisters() = 0;
+	virtual int CalculatePeriod() const;
+
+	bool HandleDelay(ChanNote &note, int effColumns);
+	bool HandleInstrument(bool trigger, bool newInstrument);
+	void WriteEchoBuffer(const ChanNote &note, int pos, int effColumns);
+	int RunNote(int octave, int note);
+	void CutNote();
+	void ReleaseNote();
+	int GetVibrato() const;
+	int GetTremolo() const;
+	int GetFinePitch() const { return 0x80 - m_iFinePitch; }
+	int CalculateVolume() const;
+	int LimitVolume(int volume) const;
+	void WriteRegister(uint16 reg, uint8 value);
+
+	void UpdateDelay();
+	void UpdateNoteCut();
+	void UpdateNoteRelease();
+	void UpdateNoteVolume();
+	void UpdateTranspose();
+	void UpdateVolumeSlide();
+	void UpdateTargetVolumeSlide();
+	void UpdateVibratoTremolo();
+	void UpdateEffects();
+
+public:
+	// --- CChannelHandlerInterface (для макросов) ---
+	void SetPeriod(int period) { m_iPeriod = LimitPeriod(period); }
+	int GetPeriod() const { return m_iPeriod; }
+	void SetNote(int note) { m_iNote = note; }
+	int GetNote() const { return m_iNote; }
+	void SetVolume(int volume) { m_iInstVolume = volume; }
+	void SetDutyPeriod(int duty) { m_iDutyPeriod = ConvertDuty(duty); }
+	unsigned char GetArpParam() const { return m_iEffect == EF_ARPEGGIO ? m_iEffectParam : 0; }
+	bool IsActive() const { return m_bGate; }
+	bool IsReleasing() const { return m_bRelease; }
+	int DoTriggerNote(int note) { return TriggerNote(note); }
+
+	// DPCM
+	virtual void WriteDCOffset(unsigned char) {}
+	virtual void SetLoopOffset(unsigned char) {}
+	virtual void PlaySample(const DSample &, int) {}
+
+protected:
+	// --- CSeqInstHandler / CInstHandlerDPCM ---
+	struct InstHandler
+	{
+		enum State { SEQ_STATE_DISABLED, SEQ_STATE_RUNNING, SEQ_STATE_END, SEQ_STATE_HALT };
+		bool dpcm = false;
+		int defaultVolume = 0x0F, defaultDuty = 0;
+		std::shared_ptr<const Instrument> instrument;
+		std::array<const Sequence *, SEQ_COUNT> sequence{};
+		std::array<State, SEQ_COUNT> seqState{};
+		std::array<int, SEQ_COUNT> seqPointer{};
+		int volume = 0x0F, noteOffset = 0, pitchOffset = 0, dutyParam = 0;
+	};
+	void InstLoad(std::shared_ptr<const Instrument> inst);
+	void InstTrigger();
+	void InstRelease();
+	void InstUpdate();
+	void ProcessSequence(int index, int setting, int value);
+
+	ChannelID m_id;
+	APU *m_apu = nullptr;
+	const Tables *m_tables = nullptr;
+	const uint32 *m_pNoteLookupTable = nullptr;
+	std::unique_ptr<InstHandler> m_pInstHandler;
+	InstType m_iInstTypeCurrent = INST_NONE;
+	std::shared_ptr<const Instrument> m_pInstrument;  // инструмент по номеру m_iInstrument
+	int m_iInstrument = 0;
+	int m_iNote = 0, m_iPeriod = 0, m_iInstVolume = 0, m_iVolume = VolColumnMax, m_iDefaultVolume = 0;
+	int m_iDefaultDuty = 0, m_iDutyPeriod = 0;
+	int m_iMaxPeriod, m_iMaxVolume;
+	bool m_bGate = false, m_bRelease = false, m_bTrigger = false, m_bForceReload = false;
+	bool m_bNewVibratoMode = true;
+	uint8 m_iEffect = EF_NONE;
+	unsigned char m_iEffectParam = 0;
+	int m_iPortaSpeed = 0, m_iPortaTo = 0, m_iArpState = 0;
+	int m_iVibratoDepth = 0, m_iVibratoSpeed = 0, m_iVibratoPhase = 0;
+	int m_iTremoloDepth = 0, m_iTremoloSpeed = 0, m_iTremoloPhase = 0;
+	unsigned char m_iFinePitch = 0x80;
+	int m_iVolSlide = 0, m_iVolSlideTarget = -1;
+	bool m_bDelayEnabled = false;
+	unsigned char m_cDelayCounter = 0;
+	int m_iDelayEffColumns = 0;
+	ChanNote m_cnDelayed;
+	int m_iNoteCut = 0, m_iNoteRelease = 0, m_iNoteVolume = -1, m_iNewVolume = 0;
+	int m_iTranspose = 0, m_iTransposeTarget = 0;
+	bool m_bTransposeDown = false;
+	int m_iHarmonic = 1;
+	std::array<int, EchoBufferLength + 1> m_iEchoBuffer{};
+};
+
+// CChannelHandler2A03
+class Channel2A03 : public Channel
+{
+public:
+	using Channel::Channel;
+	void ResetChannel() override;
+protected:
+	void HandleNoteData(ChanNote &note, int effColumns) override;
+	bool HandleEffect(uint8 effNum, uint8 effParam) override;
+	void HandleEmptyNote() override {}
+	void HandleCut() override { CutNote(); }
+	void HandleRelease() override { if(!m_bRelease) ReleaseNote(); }
+	bool CreateInstHandler(InstType type) override;
+
+	bool m_bHardwareEnvelope = false, m_bEnvelopeLoop = true, m_bResetEnvelope = false;
+	int m_iLengthCounter = 1;
+};
+
+class Square2A03 final : public Channel2A03
+{
+public:
+	explicit Square2A03(ChannelID id) : Channel2A03(id, 0x7FF, 0x0F) {}
+	void RefreshChannel() override;
+protected:
+	void HandleNoteData(ChanNote &note, int effColumns) override;
+	bool HandleEffect(uint8 effNum, uint8 effParam) override;
+	void HandleEmptyNote() override { if(m_bSweeping) m_cSweep = static_cast<unsigned char>(m_iSweep); }
+	void HandleNote(int note, int octave) override;
+	void ClearRegisters() override;
+	void ResetPhase();
+	int Address() const { return 0x4000 + (m_id - CH_SQUARE1) * 4; }
+
+	unsigned char m_cSweep = 0;
+	bool m_bSweeping = false;
+	int m_iSweep = 0;
+	int m_iLastPeriod = 0xFFFF;
+};
+
+class Triangle2A03 final : public Channel2A03
+{
+public:
+	Triangle2A03() : Channel2A03(CH_TRIANGLE, 0x7FF, 0x0F) {}
+	void RefreshChannel() override;
+	void ResetChannel() override { Channel2A03::ResetChannel(); m_iLinearCounter = -1; }
+protected:
+	bool HandleEffect(uint8 effNum, uint8 effParam) override;
+	void ClearRegisters() override;
+	int m_iLinearCounter = -1;
+};
+
+class Noise2A03 final : public Channel2A03
+{
+public:
+	Noise2A03() : Channel2A03(CH_NOISE, 0x7FF, 0x0F) {}
+	void RefreshChannel() override;
+protected:
+	void HandleNote(int note, int octave) override;
+	void SetupSlide() override;
+	int LimitPeriod(int period) const override { return period; }
+	int LimitRawPeriod(int period) const override { return period; }
+	int TriggerNote(int note) override { return note | 0x100; }
+	void ClearRegisters() override;
+};
+
+class DPCM2A03 final : public Channel
+{
+public:
+	DPCM2A03() : Channel(CH_DPCM, 0xF, 0x3F) {}
+	void RefreshChannel() override;
+	void WriteDCOffset(unsigned char delta) override { if(delta != 255 && m_cDAC == 255) m_cDAC = delta; }
+	void SetLoopOffset(unsigned char loop) override { m_iLoopOffset = loop; }
+	void PlaySample(const DSample &sample, int pitch) override;
+	void ResetChannel() override { Channel::ResetChannel(); }
+protected:
+	void HandleNoteData(ChanNote &note, int effColumns) override;
+	bool HandleEffect(uint8 effNum, uint8 effParam) override;
+	void HandleEmptyNote() override {}
+	void HandleCut() override { CutNote(); }
+	void HandleRelease() override { m_bRelease = true; }
+	void HandleNote(int note, int octave) override;
+	bool CreateInstHandler(InstType type) override;
+	void ClearRegisters() override;
+	void TriggerSample() { m_bEnabled = true; m_bTriggerSample = true; QueueSample(); }
+	void QueueSample() { m_iRetriggerCtr = m_iRetriggerPeriod ? m_iRetriggerPeriod + 1 : 0; }
+
+	bool m_bEnabled = false, m_bTriggerSample = false;
+	unsigned char m_cDAC = 255;
+	int m_iRetriggerPeriod = 0, m_iRetriggerCtr = 0;
+	int m_iCustomPitch = -1, m_iOffset = 0, m_iSampleLength = 0, m_iLoopOffset = 0, m_iLoopLength = 0, m_iLoop = 0;
+};
+
+// Ядро 2A03 (nsfplay, как C2A03 у Dn) и вывод на частоте микшера.
+class APU
+{
+public:
+	APU();
+	~APU();
+	void Reset();
+	void Write(uint16 address, uint8 value);
+	void SetSample(const DSample *sample);
+	// Выход за count отсчётов микшера: две дорожки (меандры, TND) через Blip.
+	void Render(int32 *target, size_t count, double gain, uint32 rate, ChannelScopes *scopes, CHANNELINDEX scopeChannel);
+	void SetMask(int mask);
+
+private:
+	// Ядро nsfplay; его заголовки объявляют макросы (External, INLINE),
+	// поэтому они видны только в FamiTracker.cpp.
+	struct Core;
+	std::unique_ptr<Core> m_core;
+	Blip::Lane m_lanes[2];
+	int32 m_level[2]{};
+	double m_clockFraction = 0.0;
+	double m_dc[2]{};
+};
+
+// Весь 2A03 песни: пять каналов драйвера и ядро.
+class Chip2A03
+{
+public:
+	Chip2A03();
+	void Reset(bool newVibrato);
+	Channel *Get(ChannelID id) { return m_channels[id].get(); }
+	// Тик драйвера: эффекты и макросы, затем регистры (UpdateChannels + UpdateAPU).
+	void Tick();
+	APU &Apu() { return m_apu; }
+
+private:
+	Tables m_tables;
+	APU m_apu;
+	std::array<std::unique_ptr<Channel>, CH_COUNT2A03> m_channels;
+};
+
+// Что движку нужно знать о песне FamiTracker сверх узоров.
+struct Song
+{
+	uint32 frameRate = 60;   // тиков в секунду (FRAMERATE, 0 — NTSC 60)
+	int splitPoint = 32;     // Fxx ниже — скорость, от неё — темп
+	bool newVibrato = true;
+	uint8 expansion = 0;
+	int speed = 6, tempo = 150;
+	bool useGroove = false;
+	std::array<std::vector<uint8>, 32> grooves;
+	std::array<std::shared_ptr<const Instrument>, MaxInstruments> instruments;
+	std::vector<int8> channelMap;  // канал OpenMPT -> ChannelID, -1 — не канал FT
+	std::vector<std::shared_ptr<const DSample>> samples;
+};
+
+// Громкость FT 0-15 <-> колонка громкости OpenMPT 0-64 (взаимно однозначно).
+inline uint8 VolumeToMPT(int v) { return static_cast<uint8>((v * 64 + 7) / 15); }
+inline uint8 VolumeFromMPT(int v) { return static_cast<uint8>(std::min(15, (v * 15 + 32) / 64)); }
+
+}  // namespace FamiTracker
+
+OPENMPT_NAMESPACE_END

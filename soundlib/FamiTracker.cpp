@@ -1,0 +1,1586 @@
+/*
+ * FamiTracker.cpp
+ * ---------------
+ * Purpose: FamiTracker / 0CC / Dn-FamiTracker playback (driver port, 2A03).
+ * Notes  : Перенос из Dn-FamiTracker 0.5.0.2: ChannelHandler.cpp,
+ *          Channels2A03.cpp, SeqInstHandler.cpp, InstHandlerDPCM.cpp,
+ *          SoundGen.cpp (таблицы), APU/2A03.cpp. FamiTracker (C) 2005-2020
+ *          Jonathan Liss, 0CC-FamiTracker (C) 2014-2018 HertzDevil,
+ *          Dn-FamiTracker (C) 2020-2024 D.P.C.M., GPL-2.0-or-later.
+ * Authors: OpenFMT
+ * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
+ */
+
+#include "stdafx.h"
+#include "FamiTracker.h"
+
+#include <cmath>
+
+#include "../include/nsfplay/xgm/devices/Sound/nes_apu.h"
+#include "../include/nsfplay/xgm/devices/Sound/nes_dmc.h"
+#undef External
+
+OPENMPT_NAMESPACE_BEGIN
+
+namespace FamiTracker
+{
+
+void Tables::Setup(bool newVibratoStyle, int semitone, int cent)
+{
+	newVibrato = newVibratoStyle;
+	const double a440 = 45. - semitone - cent / 100.;
+	for(int i = 0; i < NoteCount; ++i)
+	{
+		const double freq = 440.0 * std::pow(2.0, (i - a440) / 12.0);
+		ntsc[i] = static_cast<uint32>(std::lround((ClockNTSC / (freq * 16.0)) - 1.0));
+	}
+	static constexpr double NewDepth[] = {1.0, 1.5, 2.5, 4.0, 5.0, 7.0, 10.0, 12.0, 14.0, 17.0, 22.0, 30.0, 44.0, 64.0, 96.0, 128.0};
+	static constexpr double OldDepth[] = {1.0, 1.0, 2.0, 3.0, 4.0, 7.0, 8.0, 15.0, 16.0, 31.0, 32.0, 63.0, 64.0, 127.0, 128.0, 255.0};
+	for(int i = 0; i < 16; ++i)
+	{
+		for(int j = 0; j < 16; ++j)
+		{
+			const double angle = (double(j) / 16.0) * (3.1415 / 2.0);
+			vibrato[i * 16 + j] = newVibrato ? int(std::sin(angle) * NewDepth[i]) : int((double(j * OldDepth[i]) / 16.0) + 1);
+		}
+	}
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// CChannelHandler
+
+void Channel::ResetChannel()
+{
+	m_iInstrument = MaxInstruments;
+	m_iInstTypeCurrent = INST_NONE;
+	m_pInstHandler.reset();
+	m_pInstrument.reset();
+	m_iVolume = VolColumnMax;
+	m_iDefaultVolume = (VolColumnMax >> VolColumnShift) << VolColumnShift;
+	m_iDefaultDuty = 0;
+	m_iDutyPeriod = 0;
+	m_iInstVolume = 0;
+	m_iNote = 0;
+	m_iPeriod = 0;
+	m_iEffect = EF_NONE;
+	m_iEffectParam = 0;
+	m_iPortaSpeed = 0;
+	m_iPortaTo = 0;
+	m_iArpState = 0;
+	m_iVibratoSpeed = 0;
+	m_iVibratoPhase = !m_bNewVibratoMode ? 48 : 0;
+	m_iTremoloSpeed = 0;
+	m_iTremoloPhase = 0;
+	m_iFinePitch = 0x80;
+	m_iVolSlide = 0;
+	m_iVolSlideTarget = -1;
+	m_bDelayEnabled = false;
+	m_iNoteCut = 0;
+	m_iNoteRelease = 0;
+	m_iNoteVolume = -1;
+	m_iNewVolume = m_iDefaultVolume;
+	m_iTranspose = 0;
+	m_bTransposeDown = false;
+	m_iTransposeTarget = 0;
+	m_iHarmonic = 1;
+	m_iVibratoDepth = 0;
+	m_iTremoloDepth = 0;
+	m_iEchoBuffer.fill(-1);  // ECHO_BUFFER_NONE
+	m_bTrigger = false;
+	m_bRelease = false;
+	m_bGate = false;
+	ClearRegisters();
+}
+
+
+void Channel::WriteRegister(uint16 reg, uint8 value)
+{
+	m_apu->Write(reg, value);
+}
+
+
+void Channel::PlayNote(ChanNote note, int effColumns)
+{
+	// Глобальные эффекты (Fxx, Bxx, Dxx, Cxx, Oxx) исполняет движок OpenMPT;
+	// у FamiTracker они убираются из ячейки ещё до задержки Gxx.
+	for(int i = 0; i < effColumns; ++i)
+	{
+		switch(note.effNumber[i])
+		{
+		case EF_SPEED: case EF_GROOVE: case EF_JUMP: case EF_SKIP: case EF_HALT:
+			note.effNumber[i] = EF_NONE;
+			note.effParam[i] = 0;
+			break;
+		}
+	}
+	if(HandleDelay(note, effColumns))
+		return;
+	HandleNoteData(note, effColumns);
+}
+
+
+void Channel::WriteEchoBuffer(const ChanNote &note, int pos, int effColumns)
+{
+	constexpr int EchoNone = -1, EchoHalt = -2, EchoEcho = -3;
+	if(pos < 0 || pos > EchoBufferLength)
+		return;
+	int value;
+	switch(note.note)
+	{
+	case NONE: value = EchoNone; break;
+	case HALT: value = EchoHalt; break;
+	case ECHO: value = EchoEcho + note.octave; break;
+	default:
+		value = MidiNote(note.octave, note.note);
+		for(int i = effColumns - 1; i >= 0; i--)
+		{
+			const int param = note.effParam[i] & 0x0F;
+			if(note.effNumber[i] == EF_SLIDE_UP)
+			{
+				value += param;
+				break;
+			} else if(note.effNumber[i] == EF_SLIDE_DOWN)
+			{
+				value -= param;
+				break;
+			} else if(note.effNumber[i] == EF_TRANSPOSE)
+			{
+				if(note.effParam[i] & 0x80)
+					value -= param;
+				else
+					value += param;
+				break;
+			}
+		}
+		value = std::max(std::min(value, NoteCount - 1), 0);
+	}
+	m_iEchoBuffer[pos] = value;
+}
+
+
+void Channel::HandleNoteData(ChanNote &note, int effColumns)
+{
+	constexpr int EchoNone = -1, EchoHalt = -2;
+	const int lastInstrument = m_iInstrument;
+	int instrument = note.instrument;
+	const bool trigger = (note.note != NONE) && (note.note != HALT) && (note.note != RELEASE) && instrument != HoldInstrument;
+	bool pushNone = false;
+	bool handledTargetVolumeSlide = false;
+
+	if(note.note == ECHO && note.octave <= EchoBufferLength)
+	{
+		const int newNote = m_iEchoBuffer[note.octave];
+		if(newNote == EchoNone)
+		{
+			note.note = NONE;
+			pushNone = true;
+		} else if(newNote == EchoHalt)
+		{
+			note.note = HALT;
+		} else if(newNote >= 0)
+		{
+			note.note = static_cast<uint8>(NoteOf(newNote));
+			note.octave = static_cast<uint8>(OctaveOf(newNote));
+		}
+	}
+	if((note.note != RELEASE && note.note != NONE) || pushNone)
+	{
+		for(int i = EchoBufferLength; i > 0; i--)
+			m_iEchoBuffer[i] = m_iEchoBuffer[i - 1];
+		WriteEchoBuffer(note, 0, effColumns);
+	}
+
+	if(note.note != NONE)
+	{
+		m_iNoteCut = 0;
+		m_iNoteRelease = 0;
+		if(trigger && m_iNoteVolume == 0 && !m_iVolSlide)
+		{
+			m_iVolume = m_iDefaultVolume;
+			m_iNoteVolume = -1;
+		}
+		m_iTranspose = 0;
+	}
+
+	if(trigger && (m_iEffect == EF_SLIDE_UP || m_iEffect == EF_SLIDE_DOWN))
+		m_iEffect = EF_NONE;
+
+	for(int n = 0; n < effColumns; n++)
+	{
+		const uint8 effNum = note.effNumber[n];
+		const uint8 effParam = note.effParam[n];
+		HandleEffect(effNum, effParam);
+		if(effNum == EF_VOLUME_SLIDE && !effParam && trigger && m_iNoteVolume == 0)
+		{
+			m_iVolume = m_iDefaultVolume;
+			m_iNoteVolume = -1;
+		} else if(effNum == EF_TARGET_VOLUME_SLIDE)
+		{
+			handledTargetVolumeSlide = true;
+		}
+	}
+
+	if(note.vol < MaxVolume)
+	{
+		m_iVolume = note.vol << VolColumnShift;
+		m_iDefaultVolume = m_iVolume;
+		if(!handledTargetVolumeSlide && m_iVolSlideTarget >= 0)
+		{
+			m_iVolSlide = 0x00;
+			m_iVolSlideTarget = -1;
+		}
+	}
+
+	if(note.note == HALT || note.note == RELEASE)
+		instrument = MaxInstruments;
+	if(instrument != MaxInstruments && instrument != HoldInstrument)
+	{
+		m_iInstrument = instrument;
+		m_pInstrument = note.inst;
+	}
+	const bool newInstrument = (m_iInstrument != lastInstrument && m_iInstrument != HoldInstrument)
+		|| (m_iInstrument == MaxInstruments) || m_bForceReload;
+
+	switch(note.note)
+	{
+	case NONE: case HALT: case RELEASE: break;
+	default: m_iNote = RunNote(note.octave, note.note);
+	}
+
+	switch(note.note)
+	{
+	case NONE: HandleEmptyNote(); break;
+	case HALT: m_bRelease = false; HandleCut(); break;
+	case RELEASE: HandleRelease(); break;
+	default: HandleNote(note.note, note.octave); break;
+	}
+
+	if(trigger && (m_iEffect == EF_SLIDE_DOWN || m_iEffect == EF_SLIDE_UP))
+		SetupSlide();
+
+	if((newInstrument || trigger) && m_iInstrument != MaxInstruments)
+		HandleInstrument(trigger, newInstrument);
+	m_bForceReload = false;
+}
+
+
+bool Channel::HandleInstrument(bool trigger, bool newInstrument)
+{
+	if(!m_pInstrument)
+		return false;
+	const InstType instType = m_pInstrument->type;
+	if(newInstrument)
+		CreateInstHandler(instType);
+	m_iInstTypeCurrent = instType;
+	if(!m_pInstHandler)
+		return false;
+	if(newInstrument)
+		InstLoad(m_pInstrument);
+	if(trigger || m_bForceReload)
+		InstTrigger();
+	return true;
+}
+
+
+bool Channel::CreateInstHandler(InstType)
+{
+	return false;
+}
+
+
+int Channel::TriggerNote(int note)
+{
+	note = std::min(note, NoteCount - 1);
+	note = std::max(note, 0);
+	if(!m_pNoteLookupTable)
+		return note;
+	return static_cast<int>(m_pNoteLookupTable[note]);
+}
+
+
+void Channel::CutNote()
+{
+	m_bGate = false;
+	m_iPeriod = 0;
+	m_iPortaTo = 0;
+}
+
+
+void Channel::ReleaseNote()
+{
+	if(m_pInstHandler)
+		InstRelease();
+	m_bRelease = true;
+}
+
+
+int Channel::RunNote(int octave, int note)
+{
+	const int newNote = MidiNote(octave, note);
+	const int nesFreq = TriggerNote(newNote);
+	if(m_iPortaSpeed > 0 && m_iEffect == EF_PORTAMENTO && m_bGate)
+	{
+		if(m_iPeriod == 0)
+			m_iPeriod = nesFreq;
+		m_iPortaTo = nesFreq;
+	} else
+	{
+		m_iPeriod = nesFreq;
+	}
+	m_bGate = true;
+	return newNote;
+}
+
+
+void Channel::HandleNote(int, int)
+{
+	m_iDutyPeriod = m_iDefaultDuty;
+	m_bTrigger = true;
+	m_bRelease = false;
+}
+
+
+void Channel::SetupSlide()
+{
+	const auto slideSpeed = [](int x) { return ((x & 0xF0) >> 3) + 1; };
+	switch(m_iEffect)
+	{
+	case EF_PORTAMENTO:
+		m_iPortaSpeed = m_iEffectParam;
+		if(m_bGate)
+			m_iPortaTo = TriggerNote(m_iNote);
+		break;
+	case EF_SLIDE_UP:
+		m_iNote = m_iNote + (m_iEffectParam & 0xF);
+		m_iPortaSpeed = slideSpeed(m_iEffectParam);
+		m_iPortaTo = TriggerNote(m_iNote);
+		break;
+	case EF_SLIDE_DOWN:
+		m_iNote = m_iNote - (m_iEffectParam & 0xF);
+		m_iPortaSpeed = slideSpeed(m_iEffectParam);
+		m_iPortaTo = TriggerNote(m_iNote);
+		break;
+	}
+}
+
+
+bool Channel::HandleEffect(uint8 effCmd, uint8 effParam)
+{
+	switch(effCmd)
+	{
+	case EF_PORTAMENTO:
+		m_iEffectParam = effParam;
+		m_iEffect = EF_PORTAMENTO;
+		SetupSlide();
+		if(!effParam)
+			m_iPortaTo = 0;
+		break;
+	case EF_VIBRATO:
+		m_iVibratoDepth = (effParam & 0x0F) << 4;
+		m_iVibratoSpeed = effParam >> 4;
+		if(!effParam)
+			m_iVibratoPhase = !m_bNewVibratoMode ? 48 : 0;
+		break;
+	case EF_TREMOLO:
+		m_iTremoloDepth = (effParam & 0x0F) << 4;
+		m_iTremoloSpeed = effParam >> 4;
+		if(!effParam)
+			m_iTremoloPhase = 0;
+		break;
+	case EF_ARPEGGIO:
+		m_iEffectParam = effParam;
+		m_iEffect = EF_ARPEGGIO;
+		break;
+	case EF_PITCH:
+		m_iFinePitch = effParam;
+		break;
+	case EF_PORTA_DOWN:
+		m_iPortaSpeed = effParam;
+		m_iEffectParam = effParam;
+		m_iEffect = EF_PORTA_DOWN;
+		break;
+	case EF_PORTA_UP:
+		m_iPortaSpeed = effParam;
+		m_iEffectParam = effParam;
+		m_iEffect = EF_PORTA_UP;
+		break;
+	case EF_SLIDE_UP:
+		m_iEffectParam = effParam;
+		m_iEffect = EF_SLIDE_UP;
+		SetupSlide();
+		break;
+	case EF_SLIDE_DOWN:
+		m_iEffectParam = effParam;
+		m_iEffect = EF_SLIDE_DOWN;
+		SetupSlide();
+		break;
+	case EF_VOLUME_SLIDE:
+		m_iVolSlide = effParam;
+		m_iVolSlideTarget = -1;
+		if(!effParam)
+			m_iDefaultVolume = m_iVolume;
+		break;
+	case EF_NOTE_CUT:
+		if(effParam >= 0x80)
+			return false;
+		m_iNoteCut = effParam + 1;
+		break;
+	case EF_NOTE_RELEASE:
+		if(effParam >= 0x80)
+			return false;
+		m_iNoteRelease = effParam + 1;
+		break;
+	case EF_DELAYED_VOLUME:
+		if(!(effParam >> 4) || !(effParam & 0xF))
+			break;
+		m_iNoteVolume = (effParam >> 4) + 1;
+		m_iNewVolume = (effParam & 0x0F) << VolColumnShift;
+		break;
+	case EF_TRANSPOSE:
+		m_iTranspose = ((effParam & 0x70) >> 4) + 1;
+		m_iTransposeTarget = effParam & 0x0F;
+		m_bTransposeDown = (effParam & 0x80) != 0;
+		break;
+	case EF_HARMONIC:
+		m_iHarmonic = effParam;
+		break;
+	case EF_TARGET_VOLUME_SLIDE:
+		if(effParam)
+		{
+			m_iVolSlide = (effParam & 0xF0) >> 4;
+			m_iVolSlideTarget = (effParam & 0x0F) << VolColumnShift;
+		} else
+		{
+			m_iVolSlide = 0x00;
+			m_iVolSlideTarget = -1;
+			m_iDefaultVolume = m_iVolume;
+		}
+		break;
+	default:
+		return false;
+	}
+	return true;
+}
+
+
+bool Channel::HandleDelay(ChanNote &note, int effColumns)
+{
+	if(m_bDelayEnabled)
+	{
+		m_bDelayEnabled = false;
+		HandleNoteData(m_cnDelayed, m_iDelayEffColumns);
+	}
+	for(int i = 0; i < effColumns; ++i)
+	{
+		if(note.effNumber[i] == EF_DELAY && note.effParam[i] > 0)
+		{
+			m_bDelayEnabled = true;
+			m_cDelayCounter = note.effParam[i];
+			m_iDelayEffColumns = effColumns;
+			for(int j = 0; j < effColumns; ++j)
+			{
+				if(note.effNumber[j] == EF_DELAY)
+				{
+					note.effNumber[j] = EF_NONE;
+					note.effParam[j] = 0;
+				}
+			}
+			m_cnDelayed = note;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+void Channel::UpdateNoteCut()
+{
+	if(m_iNoteCut > 0 && !--m_iNoteCut)
+		HandleCut();
+}
+
+
+void Channel::UpdateNoteRelease()
+{
+	if(m_iNoteRelease > 0 && !--m_iNoteRelease)
+	{
+		HandleRelease();
+		ReleaseNote();
+	}
+}
+
+
+void Channel::UpdateNoteVolume()
+{
+	if(m_iNoteVolume > 0 && !--m_iNoteVolume)
+	{
+		m_iVolume = m_iNewVolume;
+		if(m_iVolSlideTarget >= 0)
+		{
+			m_iVolSlideTarget = -1;
+			m_iVolSlide = 0x00;
+		}
+	}
+}
+
+
+void Channel::UpdateTranspose()
+{
+	if(m_iTranspose > 0 && !--m_iTranspose)
+	{
+		SetNote(m_iNote + m_iTransposeTarget * (m_bTransposeDown ? -1 : 1));
+		SetPeriod(TriggerNote(m_iNote));
+	}
+}
+
+
+void Channel::UpdateDelay()
+{
+	if(m_bDelayEnabled)
+	{
+		if(!m_cDelayCounter)
+		{
+			m_bDelayEnabled = false;
+			PlayNote(m_cnDelayed, m_iDelayEffColumns);
+		} else
+		{
+			m_cDelayCounter--;
+		}
+	}
+}
+
+
+void Channel::UpdateVolumeSlide()
+{
+	m_iVolume -= (m_iVolSlide & 0x0F);
+	if(m_iVolume < 0)
+		m_iVolume = 0;
+	m_iVolume += (m_iVolSlide & 0xF0) >> 4;
+	if(m_iVolume > VolColumnMax)
+		m_iVolume = VolColumnMax;
+}
+
+
+void Channel::UpdateTargetVolumeSlide()
+{
+	if(m_iVolume > m_iVolSlideTarget)
+	{
+		m_iVolume -= (m_iVolSlide & 0x0F);
+		if(m_iVolume <= m_iVolSlideTarget)
+		{
+			m_iVolume = m_iVolSlideTarget;
+			m_iVolSlide = 0x00;
+			m_iVolSlideTarget = -1;
+		}
+	} else
+	{
+		m_iVolume += (m_iVolSlide & 0x0F);
+		if(m_iVolume >= m_iVolSlideTarget)
+		{
+			m_iVolume = m_iVolSlideTarget;
+			m_iVolSlide = 0x00;
+			m_iVolSlideTarget = -1;
+		}
+	}
+}
+
+
+void Channel::UpdateVibratoTremolo()
+{
+	m_iVibratoPhase = (m_iVibratoPhase + m_iVibratoSpeed) & 63;
+	m_iTremoloPhase = (m_iTremoloPhase + m_iTremoloSpeed) & 63;
+}
+
+
+void Channel::UpdateEffects()
+{
+	switch(m_iEffect)
+	{
+	case EF_ARPEGGIO:
+		if(m_iEffectParam != 0)
+		{
+			switch(m_iArpState)
+			{
+			case 0:
+				SetPeriod(TriggerNote(m_iNote));
+				break;
+			case 1:
+				SetPeriod(TriggerNote(m_iNote + (m_iEffectParam >> 4)));
+				if((m_iEffectParam & 0x0F) == 0)
+					++m_iArpState;
+				break;
+			case 2:
+				SetPeriod(TriggerNote(m_iNote + (m_iEffectParam & 0x0F)));
+				break;
+			}
+			m_iArpState = (m_iArpState + 1) % 3;
+		}
+		break;
+	case EF_PORTAMENTO:
+	case EF_SLIDE_UP:
+	case EF_SLIDE_DOWN:
+		if(m_iPortaSpeed > 0 && m_iPortaTo)
+		{
+			if(m_iPeriod > m_iPortaTo)
+			{
+				SetPeriod(GetPeriod() - m_iPortaSpeed);
+				if(m_iPeriod <= m_iPortaTo)
+				{
+					SetPeriod(m_iPortaTo);
+					if(m_iEffect != EF_PORTAMENTO)
+					{
+						m_iPortaTo = 0;
+						m_iPortaSpeed = 0;
+						m_iEffect = EF_NONE;
+					}
+				}
+			} else if(m_iPeriod < m_iPortaTo)
+			{
+				SetPeriod(GetPeriod() + m_iPortaSpeed);
+				if(m_iPeriod >= m_iPortaTo)
+				{
+					SetPeriod(m_iPortaTo);
+					if(m_iEffect != EF_PORTAMENTO)
+					{
+						m_iPortaTo = 0;
+						m_iPortaSpeed = 0;
+						m_iEffect = EF_NONE;
+					}
+				}
+			}
+		}
+		break;
+	// Линейной высоты в наших песнях нет: вверх — период меньше.
+	case EF_PORTA_DOWN:
+		SetPeriod(GetPeriod() + m_iPortaSpeed);
+		break;
+	case EF_PORTA_UP:
+		SetPeriod(GetPeriod() - m_iPortaSpeed);
+		break;
+	}
+}
+
+
+void Channel::ProcessChannel()
+{
+	UpdateDelay();
+	UpdateNoteCut();
+	UpdateNoteRelease();
+	UpdateNoteVolume();
+	UpdateTranspose();
+	if(m_iVolSlideTarget < 0)
+		UpdateVolumeSlide();
+	else
+		UpdateTargetVolumeSlide();
+	UpdateVibratoTremolo();
+	UpdateEffects();
+	if(m_pInstHandler)
+		InstUpdate();
+}
+
+
+int Channel::GetVibrato() const
+{
+	const auto &table = m_tables->vibrato;
+	int vibFreq = 0;
+	if((m_iVibratoPhase & 0xF0) == 0x00)
+		vibFreq = table[m_iVibratoDepth + m_iVibratoPhase];
+	else if((m_iVibratoPhase & 0xF0) == 0x10)
+		vibFreq = table[m_iVibratoDepth + 15 - (m_iVibratoPhase - 16)];
+	else if((m_iVibratoPhase & 0xF0) == 0x20)
+		vibFreq = -table[m_iVibratoDepth + (m_iVibratoPhase - 32)];
+	else if((m_iVibratoPhase & 0xF0) == 0x30)
+		vibFreq = -table[m_iVibratoDepth + 15 - (m_iVibratoPhase - 48)];
+	if(!m_bNewVibratoMode)
+	{
+		vibFreq += table[m_iVibratoDepth + 15] + 1;
+		vibFreq >>= 1;
+	}
+	return vibFreq;
+}
+
+
+int Channel::GetTremolo() const
+{
+	const auto &table = m_tables->vibrato;
+	int tremVol = 0;
+	const int phase = m_iTremoloPhase >> 1;
+	if((phase & 0xF0) == 0x00)
+		tremVol = table[m_iTremoloDepth + phase];
+	else if((phase & 0xF0) == 0x10)
+		tremVol = table[m_iTremoloDepth + 15 - (phase - 16)];
+	return (tremVol >> 1);
+}
+
+
+int Channel::CalculatePeriod() const
+{
+	// Колесо высоты (GetPitch) — только у MIDI-клавиатуры, здесь ноль.
+	const int detune = GetVibrato() - GetFinePitch();
+	int period = GetPeriod() - detune;
+	if(m_iHarmonic > 0)
+		period /= m_iHarmonic;
+	else
+		period = m_iMaxPeriod;
+	return LimitRawPeriod(period);
+}
+
+
+int Channel::CalculateVolume() const
+{
+	return LimitVolume((m_iInstVolume * (m_iVolume >> VolColumnShift)) / 15 - GetTremolo());
+}
+
+
+int Channel::LimitVolume(int volume) const
+{
+	if(!m_bGate)
+		return 0;
+	volume = std::max(0, std::min(m_iMaxVolume, volume));
+	// Настройка «Cut sub-volume» по умолчанию выключена.
+	if(volume == 0 && m_iInstVolume > 0 && m_iVolume > 0)
+		return 1;
+	return volume;
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// CSeqInstHandler / CInstHandlerDPCM
+
+void Channel::InstLoad(std::shared_ptr<const Instrument> inst)
+{
+	auto &h = *m_pInstHandler;
+	h.instrument = inst;
+	if(h.dpcm)
+		return;
+	for(int i = 0; i < SEQ_COUNT; i++)
+	{
+		const Sequence *seq = inst->seq[i].get();
+		if(!seq)
+		{
+			h.seqState[i] = InstHandler::SEQ_STATE_DISABLED;
+			h.seqPointer[i] = 0;
+			h.sequence[i] = nullptr;
+		} else if(seq != h.sequence[i] || h.seqState[i] == InstHandler::SEQ_STATE_DISABLED)
+		{
+			h.seqState[i] = InstHandler::SEQ_STATE_RUNNING;
+			h.seqPointer[i] = 0;
+			h.sequence[i] = seq;
+		}
+	}
+}
+
+
+void Channel::InstTrigger()
+{
+	auto &h = *m_pInstHandler;
+	if(h.dpcm)
+	{
+		if(!h.instrument)
+			return;
+		const int val = GetNote();
+		const int octave = OctaveOf(val);
+		const int note = NoteOf(val) - 1;
+		if(octave < 0 || octave >= 8)
+			return;
+		const DPCMKey &key = h.instrument->keys[octave][note];
+		if(key.sample > 0 && key.sample <= h.instrument->samples.size() && h.instrument->samples[key.sample - 1])
+		{
+			WriteDCOffset(static_cast<unsigned char>(key.delta));
+			SetLoopOffset(0);
+			PlaySample(*h.instrument->samples[key.sample - 1], key.pitch);
+		}
+		return;
+	}
+	for(int i = 0; i < SEQ_COUNT; i++)
+	{
+		if(h.sequence[i] != nullptr)
+		{
+			h.seqState[i] = InstHandler::SEQ_STATE_RUNNING;
+			h.seqPointer[i] = 0;
+		}
+	}
+	h.volume = h.defaultVolume;
+	h.noteOffset = 0;
+	h.pitchOffset = 0;
+	h.dutyParam = h.defaultDuty;
+	if(IsActive())
+		SetVolume(h.defaultVolume);
+}
+
+
+void Channel::InstRelease()
+{
+	auto &h = *m_pInstHandler;
+	if(h.dpcm || IsReleasing())
+		return;
+	for(int i = 0; i < SEQ_COUNT; i++)
+	{
+		if(h.sequence[i] != nullptr && (h.seqState[i] == InstHandler::SEQ_STATE_RUNNING || h.seqState[i] == InstHandler::SEQ_STATE_END))
+		{
+			const int releasePoint = h.sequence[i]->release;
+			if(releasePoint != -1)
+			{
+				h.seqPointer[i] = releasePoint;
+				h.seqState[i] = InstHandler::SEQ_STATE_RUNNING;
+			}
+		}
+	}
+}
+
+
+void Channel::InstUpdate()
+{
+	auto &h = *m_pInstHandler;
+	if(h.dpcm || !IsActive())
+		return;
+	for(int i = 0; i < SEQ_COUNT; i++)
+	{
+		const Sequence *seq = h.sequence[i];
+		if(seq == nullptr || seq->items.empty())
+			continue;
+		switch(h.seqState[i])
+		{
+		case InstHandler::SEQ_STATE_RUNNING:
+		{
+			ProcessSequence(i, seq->setting, seq->items[h.seqPointer[i]]);
+			++h.seqPointer[i];
+			const int release = seq->release;
+			const int items = static_cast<int>(seq->items.size());
+			const int loop = seq->loop;
+			if(h.seqPointer[i] == (release + 1) || h.seqPointer[i] >= items)
+			{
+				if(loop != -1 && !(IsReleasing() && release != -1) && loop < release)
+				{
+					h.seqPointer[i] = loop;
+				} else if(h.seqPointer[i] >= items)
+				{
+					if(loop >= release && loop != -1)
+						h.seqPointer[i] = loop;
+					else
+						h.seqState[i] = InstHandler::SEQ_STATE_END;
+				} else if(!IsReleasing())
+				{
+					--h.seqPointer[i];
+				}
+			}
+			break;
+		}
+		case InstHandler::SEQ_STATE_END:
+			if(i == SEQ_ARPEGGIO && seq->setting == SETTING_ARP_FIXED)
+				SetPeriod(TriggerNote(GetNote()));
+			h.seqState[i] = InstHandler::SEQ_STATE_HALT;
+			break;
+		case InstHandler::SEQ_STATE_HALT:
+		case InstHandler::SEQ_STATE_DISABLED:
+			break;
+		}
+	}
+}
+
+
+void Channel::ProcessSequence(int index, int setting, int value)
+{
+	switch(index)
+	{
+	case SEQ_VOLUME:
+		SetVolume(value);
+		break;
+	case SEQ_ARPEGGIO:
+		switch(setting)
+		{
+		case SETTING_ARP_ABSOLUTE:
+			SetPeriod(TriggerNote(GetNote() + value));
+			break;
+		case SETTING_ARP_FIXED:
+			SetPeriod(TriggerNote(value));
+			break;
+		case SETTING_ARP_RELATIVE:
+			SetNote(GetNote() + value);
+			SetPeriod(TriggerNote(GetNote()));
+			break;
+		case SETTING_ARP_SCHEME:
+		{
+			if(value < 0)
+				value += 256;
+			int lim = value % 0x40;
+			const int scheme = value / 0x40;
+			if(lim > ArpSchemeMax)
+				lim -= 64;
+			const unsigned char param = GetArpParam();
+			switch(scheme)
+			{
+			case 0: break;
+			case 1: lim += param >> 4; break;
+			case 2: lim += param & 0x0F; break;
+			case 3: lim -= param & 0x0F; break;
+			}
+			SetPeriod(TriggerNote(GetNote() + lim));
+			break;
+		}
+		}
+		break;
+	case SEQ_PITCH:
+		switch(setting)
+		{
+		case SETTING_PITCH_RELATIVE:
+			SetPeriod(GetPeriod() + value);
+			break;
+		case SETTING_PITCH_ABSOLUTE:
+			SetPeriod(TriggerNote(GetNote()) + value);
+			break;
+		}
+		break;
+	case SEQ_HIPITCH:
+		SetPeriod(GetPeriod() + (value << 4));
+		break;
+	case SEQ_DUTYCYCLE:
+		SetDutyPeriod(value);
+		break;
+	}
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// CChannelHandler2A03
+
+void Channel2A03::HandleNoteData(ChanNote &note, int effColumns)
+{
+	Channel::HandleNoteData(note, effColumns);
+	if(note.note != NONE && note.note != HALT && note.note != RELEASE)
+	{
+		if(!m_bEnvelopeLoop || m_bHardwareEnvelope)
+			m_bResetEnvelope = true;
+	}
+}
+
+
+bool Channel2A03::HandleEffect(uint8 effNum, uint8 effParam)
+{
+	switch(effNum)
+	{
+	case EF_VOLUME:
+		if(effParam < 0x20)
+		{
+			m_iLengthCounter = effParam;
+			m_bEnvelopeLoop = false;
+			m_bResetEnvelope = true;
+		} else if(effParam >= 0xE0 && effParam < 0xE4)
+		{
+			if(!m_bEnvelopeLoop || !m_bHardwareEnvelope)
+				m_bResetEnvelope = true;
+			m_bHardwareEnvelope = ((effParam & 0x01) == 0x01);
+			m_bEnvelopeLoop = ((effParam & 0x02) != 0x02);
+		}
+		break;
+	case EF_DUTY_CYCLE:
+		m_iDefaultDuty = m_iDutyPeriod = effParam;
+		break;
+	default:
+		return Channel::HandleEffect(effNum, effParam);
+	}
+	return true;
+}
+
+
+bool Channel2A03::CreateInstHandler(InstType type)
+{
+	switch(type)
+	{
+	case INST_2A03: case INST_VRC6: case INST_N163: case INST_S5B: case INST_FDS:
+		switch(m_iInstTypeCurrent)
+		{
+		case INST_2A03: case INST_VRC6: case INST_N163: case INST_S5B: case INST_FDS: break;
+		default:
+			m_pInstHandler = std::make_unique<InstHandler>();
+			m_pInstHandler->defaultVolume = 0x0F;
+			m_pInstHandler->defaultDuty = type == INST_S5B ? 0x40 : 0;
+			return true;
+		}
+	default:
+		break;
+	}
+	return false;
+}
+
+
+void Channel2A03::ResetChannel()
+{
+	m_pNoteLookupTable = (m_id == CH_NOISE) ? nullptr : m_tables->ntsc.data();
+	Channel::ResetChannel();
+	m_bEnvelopeLoop = true;
+	m_bHardwareEnvelope = false;
+	m_iLengthCounter = 1;
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// C2A03Square
+
+void Square2A03::RefreshChannel()
+{
+	const int period = CalculatePeriod();
+	const int volume = CalculateVolume();
+	const char dutyCycle = static_cast<char>(m_iDutyPeriod & 0x03);
+	const unsigned char hiFreq = static_cast<unsigned char>(period & 0xFF);
+	const unsigned char loFreq = static_cast<unsigned char>(period >> 8);
+	const int address = Address();
+
+	if(m_bGate)
+	{
+		WriteRegister(static_cast<uint16>(address), static_cast<uint8>((dutyCycle << 6) | (m_bEnvelopeLoop << 5) | (!m_bHardwareEnvelope << 4) | volume));
+	} else
+	{
+		WriteRegister(static_cast<uint16>(address), 0x30);
+		m_iLastPeriod = 0xFFFF;
+		return;
+	}
+
+	if(m_cSweep)
+	{
+		if(m_cSweep & 0x80)
+		{
+			WriteRegister(static_cast<uint16>(address + 1), m_cSweep);
+			m_cSweep &= 0x7F;
+			WriteRegister(0x4017, 0x80);
+			WriteRegister(0x4017, 0x00);
+			WriteRegister(static_cast<uint16>(address + 2), hiFreq);
+			WriteRegister(static_cast<uint16>(address + 3), static_cast<uint8>(loFreq + (m_iLengthCounter << 3)));
+			m_iLastPeriod = 0xFFFF;
+		}
+	} else
+	{
+		WriteRegister(static_cast<uint16>(address + 1), 0x08);
+		WriteRegister(static_cast<uint16>(address + 2), hiFreq);
+		if(loFreq != (m_iLastPeriod >> 8) || m_bResetEnvelope)
+			WriteRegister(static_cast<uint16>(address + 3), static_cast<uint8>(loFreq + (m_iLengthCounter << 3)));
+	}
+	m_iLastPeriod = period;
+	m_bResetEnvelope = false;
+}
+
+
+void Square2A03::ClearRegisters()
+{
+	const int address = Address();
+	WriteRegister(static_cast<uint16>(address + 0), 0x30);
+	WriteRegister(static_cast<uint16>(address + 1), 0x08);
+	WriteRegister(static_cast<uint16>(address + 2), 0x00);
+	WriteRegister(static_cast<uint16>(address + 3), 0x00);
+	m_iLastPeriod = 0xFFFF;
+}
+
+
+void Square2A03::HandleNoteData(ChanNote &note, int effColumns)
+{
+	m_iSweep = 0;
+	m_bSweeping = false;
+	Channel2A03::HandleNoteData(note, effColumns);
+}
+
+
+bool Square2A03::HandleEffect(uint8 effNum, uint8 effParam)
+{
+	switch(effNum)
+	{
+	case EF_SWEEPUP:
+		m_iSweep = 0x88 | (effParam & 0x77);
+		m_iLastPeriod = 0xFFFF;
+		m_bSweeping = true;
+		break;
+	case EF_SWEEPDOWN:
+		m_iSweep = 0x80 | (effParam & 0x77);
+		m_iLastPeriod = 0xFFFF;
+		m_bSweeping = true;
+		break;
+	case EF_PHASE_RESET:
+		if(effParam == 0)
+			ResetPhase();
+		break;
+	default:
+		return Channel2A03::HandleEffect(effNum, effParam);
+	}
+	return true;
+}
+
+
+void Square2A03::HandleNote(int note, int octave)
+{
+	Channel2A03::HandleNote(note, octave);
+	if(!m_bSweeping && (m_cSweep != 0 || m_iSweep != 0))
+	{
+		m_iSweep = 0;
+		m_cSweep = 0;
+		m_iLastPeriod = 0xFFFF;
+	} else if(m_bSweeping)
+	{
+		m_cSweep = static_cast<unsigned char>(m_iSweep);
+		m_iLastPeriod = 0xFFFF;
+	}
+}
+
+
+void Square2A03::ResetPhase()
+{
+	const int loPeriod = CalculatePeriod() >> 8;
+	WriteRegister(static_cast<uint16>(Address() + 3), static_cast<uint8>(loPeriod + (m_iLengthCounter << 3)));
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// CTriangleChan
+
+void Triangle2A03::RefreshChannel()
+{
+	const int freq = CalculatePeriod();
+	const unsigned char hiFreq = static_cast<unsigned char>(freq & 0xFF);
+	const unsigned char loFreq = static_cast<unsigned char>(freq >> 8);
+	if(m_iInstVolume > 0 && m_iVolume > 0 && m_bGate)
+	{
+		WriteRegister(0x4008, static_cast<uint8>((m_bEnvelopeLoop << 7) | (m_iLinearCounter & 0x7F)));
+		WriteRegister(0x400A, hiFreq);
+		if(m_bEnvelopeLoop || m_bResetEnvelope)
+			WriteRegister(0x400B, static_cast<uint8>(loFreq + (m_iLengthCounter << 3)));
+	} else
+	{
+		WriteRegister(0x4008, 0);
+	}
+	m_bResetEnvelope = false;
+}
+
+
+bool Triangle2A03::HandleEffect(uint8 effNum, uint8 effParam)
+{
+	switch(effNum)
+	{
+	case EF_VOLUME:
+		if(effParam < 0x20)
+		{
+			m_iLengthCounter = effParam;
+			m_bEnvelopeLoop = false;
+			m_bResetEnvelope = true;
+			if(m_iLinearCounter == -1)
+				m_iLinearCounter = 0x7F;
+		} else if(effParam >= 0xE0 && effParam < 0xE4)
+		{
+			if(!m_bEnvelopeLoop)
+				m_bResetEnvelope = true;
+			m_bEnvelopeLoop = ((effParam & 0x01) != 0x01);
+		}
+		break;
+	case EF_NOTE_CUT:
+		if(effParam >= 0x80)
+		{
+			m_iLinearCounter = effParam - 0x80;
+			m_bEnvelopeLoop = false;
+			m_bResetEnvelope = true;
+		} else
+		{
+			m_bEnvelopeLoop = true;
+			return Channel2A03::HandleEffect(effNum, effParam);
+		}
+		break;
+	default:
+		return Channel2A03::HandleEffect(effNum, effParam);
+	}
+	return true;
+}
+
+
+void Triangle2A03::ClearRegisters()
+{
+	WriteRegister(0x4008, 0);
+	WriteRegister(0x400A, 0);
+	WriteRegister(0x400B, 0);
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// CNoiseChan
+
+void Noise2A03::HandleNote(int note, int octave)
+{
+	Channel2A03::HandleNote(note, octave);
+	const int newNote = (MidiNote(octave, note) & 0x0F) | 0x100;
+	const int nesFreq = TriggerNote(newNote);
+	if(m_iPortaSpeed > 0 && m_iEffect == EF_PORTAMENTO)
+	{
+		if(m_iPeriod == 0)
+			m_iPeriod = nesFreq;
+		m_iPortaTo = nesFreq;
+	} else
+	{
+		m_iPeriod = nesFreq;
+	}
+	m_bGate = true;
+	m_iNote = newNote;
+}
+
+
+void Noise2A03::SetupSlide()
+{
+	const auto slideSpeed = [](int x) { return ((x & 0xF0) >> 3) + 1; };
+	switch(m_iEffect)
+	{
+	case EF_PORTAMENTO:
+		m_iPortaSpeed = m_iEffectParam;
+		break;
+	case EF_SLIDE_UP:
+		m_iNote += (m_iEffectParam & 0xF);
+		m_iPortaSpeed = slideSpeed(m_iEffectParam);
+		break;
+	case EF_SLIDE_DOWN:
+		m_iNote -= (m_iEffectParam & 0xF);
+		m_iPortaSpeed = slideSpeed(m_iEffectParam);
+		break;
+	}
+	m_iPortaTo = m_iNote;
+}
+
+
+void Noise2A03::RefreshChannel()
+{
+	int period = CalculatePeriod();
+	const int volume = CalculateVolume();
+	const char noiseMode = static_cast<char>((m_iDutyPeriod & 0x01) << 7);
+	period = period & 0x0F;
+	period ^= 0x0F;
+	if(m_bGate)
+	{
+		WriteRegister(0x400C, static_cast<uint8>((m_bEnvelopeLoop << 5) | (!m_bHardwareEnvelope << 4) | volume));
+	} else
+	{
+		WriteRegister(0x400C, 0x30);
+		return;
+	}
+	WriteRegister(0x400E, static_cast<uint8>(noiseMode | period));
+	if(m_bEnvelopeLoop || m_bResetEnvelope)
+		WriteRegister(0x400F, static_cast<uint8>(m_iLengthCounter << 3));
+	m_bResetEnvelope = false;
+}
+
+
+void Noise2A03::ClearRegisters()
+{
+	WriteRegister(0x400C, 0x30);
+	WriteRegister(0x400E, 0);
+	WriteRegister(0x400F, 0);
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// CDPCMChan
+
+void DPCM2A03::HandleNoteData(ChanNote &note, int effColumns)
+{
+	m_iCustomPitch = -1;
+	m_iRetriggerPeriod = 0;
+	if(note.note != NONE)
+	{
+		m_iNoteCut = 0;
+		m_iNoteRelease = 0;
+	}
+	Channel::HandleNoteData(note, effColumns);
+}
+
+
+bool DPCM2A03::HandleEffect(uint8 effNum, uint8 effParam)
+{
+	switch(effNum)
+	{
+	case EF_DAC:
+		m_cDAC = effParam & 0x7F;
+		break;
+	case EF_SAMPLE_OFFSET:
+		m_iOffset = effParam & 0x3F;
+		break;
+	case EF_DPCM_PITCH:
+		m_iCustomPitch = effParam & 0x0F;
+		break;
+	case EF_RETRIGGER:
+		m_iRetriggerPeriod = std::max(static_cast<int>(effParam), 1);
+		if(m_iRetriggerCtr == 0)
+			QueueSample();
+		break;
+	case EF_PHASE_RESET:
+		if(effParam == 0)
+			TriggerSample();
+		break;
+	case EF_NOTE_CUT:
+	case EF_NOTE_RELEASE:
+		return Channel::HandleEffect(effNum, effParam);
+	default:
+		return false;
+	}
+	return true;
+}
+
+
+void DPCM2A03::HandleNote(int note, int octave)
+{
+	Channel::HandleNote(note, octave);
+	m_iNote = MidiNote(octave, note);
+	TriggerNote(m_iNote);
+	m_bGate = true;
+}
+
+
+bool DPCM2A03::CreateInstHandler(InstType type)
+{
+	if(type == INST_2A03 && m_iInstTypeCurrent != INST_2A03)
+	{
+		m_pInstHandler = std::make_unique<InstHandler>();
+		m_pInstHandler->dpcm = true;
+		return true;
+	}
+	return false;
+}
+
+
+void DPCM2A03::PlaySample(const DSample &sample, int pitch)
+{
+	const int sampleSize = static_cast<int>(sample.data.size());
+	m_apu->SetSample(&sample);
+	m_iPeriod = m_iCustomPitch != -1 ? m_iCustomPitch : pitch;
+	m_iSampleLength = (sampleSize >> 4) - (m_iOffset << 2);
+	m_iLoopLength = sampleSize - m_iLoopOffset;
+	m_iLoop = (pitch & 0x80) >> 1;
+	TriggerSample();
+}
+
+
+void DPCM2A03::RefreshChannel()
+{
+	if(m_cDAC != 255)
+	{
+		WriteRegister(0x4011, m_cDAC);
+		m_cDAC = 255;
+	}
+	if(m_iRetriggerPeriod != 0)
+	{
+		m_iRetriggerCtr--;
+		if(m_iRetriggerCtr == 0)
+		{
+			m_iRetriggerCtr = m_iRetriggerPeriod;
+			m_bEnabled = true;
+			m_bTriggerSample = true;
+		}
+	}
+	if(m_bRelease)
+	{
+		WriteRegister(0x4015, 0x0F);
+		m_bEnabled = false;
+		m_bRelease = false;
+	}
+	if(!m_bEnabled)
+		return;
+	if(!m_bGate)
+	{
+		WriteRegister(0x4015, 0x0F);
+		WriteRegister(0x4011, 0);
+		m_bEnabled = false;
+	} else if(m_bTriggerSample)
+	{
+		WriteRegister(0x4010, static_cast<uint8>((m_iPeriod & 0x0F) | m_iLoop));
+		WriteRegister(0x4012, static_cast<uint8>(m_iOffset));
+		WriteRegister(0x4013, static_cast<uint8>(m_iSampleLength));
+		WriteRegister(0x4015, 0x0F);
+		WriteRegister(0x4015, 0x1F);
+		if(m_iLoopOffset > 0)
+		{
+			WriteRegister(0x4012, static_cast<uint8>(m_iLoopOffset));
+			WriteRegister(0x4013, static_cast<uint8>(m_iLoopLength));
+		}
+		m_bTriggerSample = false;
+	}
+}
+
+
+void DPCM2A03::ClearRegisters()
+{
+	WriteRegister(0x4015, 0x0F);
+	WriteRegister(0x4010, 0);
+	WriteRegister(0x4011, 0);
+	WriteRegister(0x4012, 0);
+	WriteRegister(0x4013, 0);
+	m_iOffset = 0;
+	m_cDAC = 255;
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// APU (C2A03)
+
+struct APU::Core
+{
+	struct SampleMem : xgm::IDevice
+	{
+		const DSample *sample = nullptr;
+		void Reset() override {}
+		bool Write(UINT32, UINT32, UINT32) override { return false; }
+		bool Read(UINT32 adr, UINT32 &val, UINT32) override
+		{
+			const uint32 offset = (adr & 0xFFFF) - 0xC000;
+			val = (sample && offset < sample->data.size()) ? sample->data[offset] : 0;
+			return true;
+		}
+	};
+	xgm::NES_APU apu1;
+	xgm::NES_DMC apu2;
+	xgm::NES_CPU cpu;
+	SampleMem sampleMem;
+};
+
+
+APU::APU() : m_core(std::make_unique<Core>())
+{
+	m_core->apu2.SetOption(xgm::NES_DMC::OPT_RANDOMIZE_TRI, 0);
+	m_core->apu2.SetOption(xgm::NES_DMC::OPT_RANDOMIZE_NOISE, 0);
+	m_core->apu1.SetClock(ClockNTSC);
+	m_core->apu2.SetClock(ClockNTSC);
+	m_core->apu2.SetPal(false);
+	Reset();
+}
+
+
+APU::~APU() = default;
+
+
+void APU::SetSample(const DSample *sample)
+{
+	m_core->sampleMem.sample = sample;
+}
+
+
+void APU::SetMask(int mask)
+{
+	m_core->apu1.SetMask(mask & 3);
+	m_core->apu2.SetMask((mask >> 2) & 7);
+}
+
+
+void APU::Reset()
+{
+	auto &m_apu1 = m_core->apu1;
+	auto &m_apu2 = m_core->apu2;
+	m_apu2.SetAPU(&m_apu1);
+	m_apu2.SetMemory(&m_core->sampleMem);
+	m_apu2.SetCPU(&m_core->cpu);
+	m_apu1.Reset();
+	m_apu2.Reset();
+	for(auto &lane : m_lanes)
+		lane.Reset();
+	m_apu2.Tick(0);
+	int32 out[2];
+	m_apu1.Render(out);
+	m_level[0] = out[0];
+	m_apu2.Render(out);
+	m_level[1] = out[0];
+	// Blip_Synth::center_dc у TND: исходный уровень — ноль.
+	m_lanes[0].base = m_level[0];
+	m_lanes[1].base = m_level[1];
+	m_dc[0] = m_level[0];
+	m_dc[1] = m_level[1];
+	m_clockFraction = 0.0;
+	m_core->sampleMem.sample = nullptr;
+}
+
+
+void APU::Write(uint16 address, uint8 value)
+{
+	m_core->apu1.Write(address, value);
+	m_core->apu2.Write(address, value);
+}
+
+
+void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelScopes *, CHANNELINDEX)
+{
+	auto &m_apu1 = m_core->apu1;
+	auto &m_apu2 = m_core->apu2;
+	const double clocksPerSample = static_cast<double>(ClockNTSC) / rate;
+	// Фильтр басов Blip_Buffer у Dn — 30 Гц.
+	const double dcCoef = 1.0 - std::exp(-6.283185307179586 * 30.0 / rate);
+	for(size_t i = 0; i < count; i++)
+	{
+		m_clockFraction += clocksPerSample;
+		const uint32 total = static_cast<uint32>(m_clockFraction);
+		m_clockFraction -= total;
+		uint32 now = 0;
+		while(now < total)
+		{
+			const uint32 dclocks = std::max<uint32>(1, std::min({m_apu1.ClocksUntilLevelChange(), m_apu2.ClocksUntilLevelChange(), total - now}));
+			m_apu2.TickFrameSequence(dclocks);
+			m_apu1.Tick(dclocks);
+			m_apu2.Tick(dclocks);
+			int32 out[2];
+			const double position = std::clamp(static_cast<double>(now) / clocksPerSample, 0.0, 0.999999);
+			m_apu1.Render(out);
+			if(out[0] != m_level[0])
+			{
+				m_lanes[0].Add(out[0] - m_level[0], position);
+				m_level[0] = out[0];
+			}
+			m_apu2.Render(out);
+			if(out[0] != m_level[1])
+			{
+				m_lanes[1].Add(out[0] - m_level[1], position);
+				m_level[1] = out[0];
+			}
+			now += dclocks;
+		}
+		double mix = 0.0;
+		for(int lane = 0; lane < 2; lane++)
+		{
+			const double value = m_lanes[lane].Pop();
+			m_dc[lane] += dcCoef * (value - m_dc[lane]);
+			mix += value - m_dc[lane];
+		}
+		// Blip_Synth::volume(v, 10000): 10000 единиц выхода nsfplay — полная шкала.
+		const int32 out = static_cast<int32>(mix / 10000.0 * gain);
+		target[2 * i] += out;
+		target[2 * i + 1] += out;
+	}
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// Chip2A03
+
+Chip2A03::Chip2A03()
+{
+	m_channels[CH_SQUARE1] = std::make_unique<Square2A03>(CH_SQUARE1);
+	m_channels[CH_SQUARE2] = std::make_unique<Square2A03>(CH_SQUARE2);
+	m_channels[CH_TRIANGLE] = std::make_unique<Triangle2A03>();
+	m_channels[CH_NOISE] = std::make_unique<Noise2A03>();
+	m_channels[CH_DPCM] = std::make_unique<DPCM2A03>();
+	Reset(true);
+}
+
+
+void Chip2A03::Reset(bool newVibrato)
+{
+	m_tables.Setup(newVibrato);
+	m_apu.Reset();
+	for(auto &channel : m_channels)
+	{
+		channel->Init(&m_apu, &m_tables);
+		channel->ResetChannel();
+	}
+}
+
+
+void Chip2A03::Tick()
+{
+	for(auto &channel : m_channels)
+		channel->ProcessChannel();
+	for(auto &channel : m_channels)
+	{
+		channel->RefreshChannel();
+		channel->FinishTick();
+	}
+}
+
+}  // namespace FamiTracker
+
+OPENMPT_NAMESPACE_END

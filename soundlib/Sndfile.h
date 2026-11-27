@@ -224,6 +224,7 @@ class CTuningCollection;
 using CTuningCollection = Tuning::CTuningCollection;
 struct CModSpecifications;
 class OPL;
+namespace FamiTracker { struct Song; class Chip2A03; }
 class PlaybackTest;
 class CModDoc;
 
@@ -613,6 +614,14 @@ public:
 
 	std::unique_ptr<OPL> m_opl;
 
+public:
+	// Песня FamiTracker: её каналы играет перенесённый драйвер Dn-FamiTracker.
+	std::shared_ptr<const FamiTracker::Song> m_famiTracker;
+protected:
+	std::unique_ptr<FamiTracker::Chip2A03> m_famiChip;
+	// Тик драйвера FT: на первом тике строки — ноты и темп, потом эффекты и регистры.
+	bool FamiTrackerTick();
+
 #ifdef MODPLUG_TRACKER
 public:
 	CMIDIMapper& GetMIDIMapper() { return m_MIDIMapper; }
@@ -863,6 +872,7 @@ public:
 	static ProbeResult ProbeFileHeaderFC(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderFMT(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderFUR(MemoryFileReader file, const uint64 *pfilesize);
+	static ProbeResult ProbeFileHeaderFamiTracker(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderDefleMask(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderVGM(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeader2SF(MemoryFileReader file, const uint64 *pfilesize);
@@ -935,6 +945,7 @@ public:
 	bool ReadFC(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadFMT(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadFUR(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
+	bool ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadDefleMask(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool BuildFurSong(FurSong &song, ModLoadingFlags loadFlags);
 	bool ReadVGM(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);

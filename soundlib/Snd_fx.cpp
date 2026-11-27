@@ -98,6 +98,7 @@ public:
 		state->m_furnaceArpSpeed = 0;
 		state->m_fmLfoSpeed = -1;
 		state->m_fmOpmLfo = -1;
+		state->m_ftReset = true;
 		state->m_lastMovedChannel = CHANNELINDEX_INVALID;
 		state->m_globalScriptState.Initialize(sndFile);
 		chnSettings.assign(sndFile.GetNumChannels(), {});
@@ -1676,6 +1677,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			m_PlayState.m_furnaceArpSpeed = 0;
 			m_PlayState.m_fmLfoSpeed = -1;
 			m_PlayState.m_fmOpmLfo = -1;
+			m_PlayState.m_ftReset = true;
 		}
 		// When adjusting the playback status, we will also want to update the visited rows vector according to the current position.
 		if(sequence != Order.GetCurrentSequenceIndex())

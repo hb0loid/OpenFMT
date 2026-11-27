@@ -32,11 +32,22 @@ are adapted from **Furnace**:
 
 Furnace's instrument library and demo songs are not part of OpenFMT.
 
+## FamiTracker
+
+FamiTracker module playback (`soundlib/FamiTracker.*`, `soundlib/Load_famitracker.cpp`)
+is ported from **Dn-FamiTracker** 0.5.0.2:
+
+    FamiTracker — Copyright (C) 2005-2020 Jonathan Liss
+    0CC-FamiTracker — Copyright (C) 2014-2018 HertzDevil
+    Dn-FamiTracker — Copyright (C) 2020-2024 D.P.C.M.
+    Licensed under the GNU GPL, version 2 or any later version.
+
 ## Bundled components
 
 | Component | License | File in `Licenses` |
 |---|---|---|
 | ymfm (Aaron Giles) — YM2612 / YM2151 / OPL emulation | BSD 3-Clause | License.ymfm.txt |
+| nsfplay (Brad Smith, via Dn-FamiTracker) — NES 2A03 emulation | informal permissive license (see `include/nsfplay/README.md`) | — |
 | mpt library (OpenMPT) | BSD 3-Clause / BSL-1.0 | License.mpt.*.txt |
 | ancient | BSD 2-Clause | License.ancient*.txt |
 | FLAC | BSD-style (Xiph) | License.FLAC.txt |

@@ -20,6 +20,7 @@
 #endif // MODPLUG_TRACKER
 #include "plugins/PlugInterface.h"
 #include "OPL.h"
+#include "FamiTracker.h"
 #include "ChannelScopes.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -320,6 +321,12 @@ samplecount_t CSoundFile::Read(samplecount_t count, IAudioTarget &target, IAudio
 			ChannelScopes *const scopes = (m_channelScopes != nullptr && m_channelScopes->IsEnabled()) ? m_channelScopes : nullptr;
 			m_opl->Mix(MixSoundBuffer, countChunk, m_OPLVolumeFactor * m_nVSTiVolume / 48, m_PlayState.Chn.data(), m_chipVolume.data(), scopes);
 		}
+		if(m_famiChip)
+		{
+			// Полная шкала Dn (16 бит) — полная шкала микшера.
+			const double gain = 134217728.0 * (m_OPLVolumeFactor * m_nVSTiVolume / 48) / 65536.0;
+			m_famiChip->Apu().Render(MixSoundBuffer, countChunk, gain, m_MixerSettings.gdwMixingFreq, nullptr, 0);
+		}
 
 #ifndef NO_REVERB
 		m_Reverb.Process(MixSoundBuffer, ReverbSendBuffer, m_RvbROfsVol, m_RvbLOfsVol, countChunk);
@@ -524,6 +531,7 @@ bool CSoundFile::ProcessRow()
 						m_PlayState.m_furnaceArpSpeed = 0;
 					m_PlayState.m_fmLfoSpeed = -1;
 					m_PlayState.m_fmOpmLfo = -1;
+					m_PlayState.m_ftReset = true;
 						for(CHANNELINDEX i = 0; i < m_PlayState.Chn.size(); i++)
 						{
 							auto &chn = m_PlayState.Chn[i];
@@ -671,6 +679,7 @@ bool CSoundFile::ProcessRow()
 					m_PlayState.m_furnaceArpSpeed = 0;
 					m_PlayState.m_fmLfoSpeed = -1;
 					m_PlayState.m_fmOpmLfo = -1;
+					m_PlayState.m_ftReset = true;
 
 					m_PlayState.m_nNextOrder = m_PlayState.m_nCurrentOrder;
 					m_PlayState.m_nNextRow = m_PlayState.m_nRow;
@@ -2140,6 +2149,196 @@ std::pair<SamplePosition, uint32> CSoundFile::GetChannelIncrement(const ModChann
 ////////////////////////////////////////////////////////////////////////////////////////////
 // Handles envelopes & mixer setup
 
+// Эффект ячейки OpenMPT -> эффект FamiTracker для канала FT.
+static uint8 FamiTrackerEffect(EffectCommand cmd)
+{
+	using namespace FamiTracker;
+	switch(cmd)
+	{
+	case CMD_ARPEGGIO: return EF_ARPEGGIO;
+	case CMD_PORTAMENTOUP: return EF_PORTA_UP;
+	case CMD_PORTAMENTODOWN: return EF_PORTA_DOWN;
+	case CMD_TONEPORTAMENTO: return EF_PORTAMENTO;
+	case CMD_VIBRATO: return EF_VIBRATO;
+	case CMD_TREMOLO: return EF_TREMOLO;
+	case CMD_VOLUMESLIDE: return EF_VOLUME_SLIDE;
+	case CMD_POSITIONJUMP: return EF_JUMP;
+	case CMD_PATTERNBREAK: return EF_SKIP;
+	case CMD_OFFSET: return EF_SAMPLE_OFFSET;
+	case CMD_RETRIG: return EF_RETRIGGER;
+	case CMD_FT_SPEED: return EF_SPEED;
+	case CMD_FT_GROOVE: return EF_GROOVE;
+	case CMD_FT_HALT: return EF_HALT;
+	case CMD_FT_VOLUME: return EF_VOLUME;
+	case CMD_FT_SWEEPUP: return EF_SWEEPUP;
+	case CMD_FT_SWEEPDOWN: return EF_SWEEPDOWN;
+	case CMD_FT_MODSPEEDLO: return EF_FDS_MOD_SPEED_LO;
+	case CMD_FT_DELAY: return EF_DELAY;
+	case CMD_FT_DAC: return EF_DAC;
+	case CMD_FT_DUTY: return EF_DUTY_CYCLE;
+	case CMD_FT_NOTECUT: return EF_NOTE_CUT;
+	case CMD_FT_SLIDEUP: return EF_SLIDE_UP;
+	case CMD_FT_SLIDEDOWN: return EF_SLIDE_DOWN;
+	case CMD_FT_RELEASE: return EF_NOTE_RELEASE;
+	case CMD_FT_DELAYVOL: return EF_DELAYED_VOLUME;
+	case CMD_FT_TRANSPOSE: return EF_TRANSPOSE;
+	case CMD_FT_DPCMPITCH: return EF_DPCM_PITCH;
+	case CMD_FT_TARGETVOL: return EF_TARGET_VOLUME_SLIDE;
+	case CMD_FT_HARMONIC: return EF_HARMONIC;
+	case CMD_FT_PHASERESET: return EF_PHASE_RESET;
+	case CMD_FT_PITCH: return EF_PITCH;
+	default: return EF_NONE;
+	}
+}
+
+
+bool CSoundFile::FamiTrackerTick()
+{
+	using namespace FamiTracker;
+	const Song &song = *m_famiTracker;
+	auto &ft = m_PlayState.m_ft;
+	const auto setupSpeed = [&ft]()
+	{
+		if(ft.tempo)
+		{
+			ft.decrement = (ft.tempo * 24) / std::max(ft.speed, 1);
+			ft.remainder = (ft.tempo * 24) % std::max(ft.speed, 1);
+		} else
+		{
+			ft.decrement = 1;
+			ft.remainder = 0;
+		}
+	};
+	const auto groove = [&song](int index) -> const std::vector<uint8> * {
+		return (index >= 0 && index < static_cast<int>(song.grooves.size()) && !song.grooves[index].empty()) ? &song.grooves[index] : nullptr;
+	};
+
+	if(!m_famiChip)
+		m_famiChip = std::make_unique<Chip2A03>();
+	if(m_PlayState.m_ftReset)
+	{
+		// CSoundGen::ResetTempo
+		m_PlayState.m_ftReset = false;
+		m_famiChip->Reset(song.newVibrato);
+		ft = {};
+		ft.speed = song.speed;
+		ft.tempo = song.tempo;
+		if(song.useGroove && groove(song.speed))
+		{
+			ft.grooveIndex = song.speed;
+			ft.groovePos = 0;
+			ft.speed = (*groove(ft.grooveIndex))[0];
+		} else if(song.useGroove)
+		{
+			ft.speed = 6;
+		}
+		setupSpeed();
+	}
+
+	if(m_PlayState.m_nTickCount == 0)
+	{
+		// Cxx на прошлой строке: песня кончилась.
+		if(ft.halt)
+			return false;
+		// Новая строка (RunFrame): шаг грува, затем ноты каналов.
+		if(const auto *g = groove(ft.grooveIndex))
+		{
+			ft.speed = (*g)[ft.groovePos % g->size()];
+			setupSpeed();
+			ft.groovePos++;
+		}
+		for(CHANNELINDEX c = 0; c < GetNumChannels() && c < song.channelMap.size(); c++)
+		{
+			const int8 id = song.channelMap[c];
+			if(id < 0 || id >= CH_COUNT2A03)
+				continue;
+			const ModCommand &m = m_PlayState.Chn[c].rowCommand;
+			ChanNote note;
+			if(m.IsNote())
+			{
+				const int midi = m.note - NOTE_MIN;
+				note.note = static_cast<uint8>(midi % 12 + 1);
+				note.octave = static_cast<uint8>(std::min(midi / 12, 7));
+			} else if(m.note == NOTE_NOTECUT)
+			{
+				note.note = HALT;
+			} else if(m.note == NOTE_KEYOFF)
+			{
+				note.note = RELEASE;
+			}
+			if(m.instr > 0 && m.instr <= MaxInstruments)
+			{
+				note.instrument = static_cast<uint8>(m.instr - 1);
+				note.inst = song.instruments[m.instr - 1];
+			}
+			if(m.volcmd == VOLCMD_VOLUME)
+				note.vol = VolumeFromMPT(m.vol);
+			for(uint8 slot = 0; slot < std::min<uint8>(ModCommand::Effects(), MaxEffectColumns); slot++)
+			{
+				const auto [cmd, param] = m.GetEffect(slot);
+				uint8 eff = FamiTrackerEffect(cmd);
+				// Глобальные эффекты (CSoundGen::EvaluateGlobalEffects).
+				switch(eff)
+				{
+				case EF_SPEED:
+				{
+					const int value = std::max<int>(param, 1);
+					if(ft.tempo && value >= song.splitPoint)
+					{
+						ft.tempo = value;
+					} else
+					{
+						ft.speed = value;
+						ft.grooveIndex = -1;
+					}
+					setupSpeed();
+					break;
+				}
+				case EF_GROOVE:
+					if(const auto *g = groove(param % 32))
+					{
+						ft.grooveIndex = param % 32;
+						ft.speed = (*g)[0];
+						ft.groovePos = 1;
+						setupSpeed();
+					}
+					break;
+				case EF_HALT:
+					ft.halt = true;
+					break;
+				}
+				note.effNumber[slot] = eff;
+				note.effParam[slot] = param;
+			}
+			m_famiChip->Get(static_cast<ChannelID>(id))->PlayNote(note, MaxEffectColumns);
+		}
+		// Сколько тиков до следующей строки (CSoundGen::UpdatePlayer).
+		uint32 ticks = 0;
+		const int fps = static_cast<int>(song.frameRate ? song.frameRate : 60);
+		do
+		{
+			if(ft.accum <= 0)
+				ft.accum += (ft.tempo ? 60 * fps : ft.speed) - ft.remainder;
+			ft.accum -= ft.decrement;
+			ticks++;
+		} while(ft.accum > 0 && ticks < 4096);
+		m_PlayState.m_nMusicSpeed = ticks;
+	}
+
+	// Заглушённые каналы: их выход у ядра отключается маской.
+	int mask = 0;
+	for(CHANNELINDEX c = 0; c < GetNumChannels() && c < song.channelMap.size(); c++)
+	{
+		const int8 id = song.channelMap[c];
+		if(id >= 0 && id < CH_COUNT2A03 && m_PlayState.Chn[c].dwFlags[CHN_MUTE | CHN_SYNCMUTE])
+			mask |= 1 << id;
+	}
+	m_famiChip->Apu().SetMask(mask);
+	m_famiChip->Tick();
+	return true;
+}
+
+
 bool CSoundFile::ReadNote()
 {
 #ifdef MODPLUG_TRACKER
@@ -2153,6 +2352,8 @@ bool CSoundFile::ReadNote()
 #endif // MODPLUG_TRACKER
 	{
 		if(!ProcessRow())
+			return false;
+		if(m_famiTracker && !FamiTrackerTick())
 			return false;
 	}
 	////////////////////////////////////////////////////////////////////////////////////

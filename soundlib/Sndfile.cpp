@@ -14,6 +14,7 @@
 #include "Container.h"
 #include "mod_specifications.h"
 #include "OPL.h"
+#include "FamiTracker.h"
 #include "Tables.h"
 #include "tuningcollection.h"
 #include "plugins/PluginManager.h"
@@ -299,6 +300,7 @@ static constexpr FileFormatLoader ModuleFormatLoaders[] =
 	MPT_DECLARE_FORMAT(MUS_KM),
 	MPT_DECLARE_FORMAT(FMT),
 	MPT_DECLARE_FORMAT(FUR),
+	MPT_DECLARE_FORMAT(FamiTracker),
 	MPT_DECLARE_FORMAT(DefleMask),
 	MPT_DECLARE_FORMAT(VGM),
 	MPT_DECLARE_FORMAT(2SF),
@@ -864,6 +866,8 @@ bool CSoundFile::Destroy()
 	}
 
 	Patterns.DestroyPatterns();
+	m_famiTracker.reset();
+	m_famiChip.reset();
 
 	m_songName.clear();
 	m_songArtist.clear();
@@ -955,6 +959,7 @@ void CSoundFile::ResetPlayPos()
 	m_PlayState.m_furnaceArpSpeed = 0;
 	m_PlayState.m_fmLfoSpeed = -1;
 	m_PlayState.m_fmOpmLfo = -1;
+	m_PlayState.m_ftReset = true;
 	m_PlayState.m_nMusicSpeed = Order().GetDefaultSpeed();
 	m_PlayState.m_nMusicTempo = Order().GetDefaultTempo();
 

@@ -71,6 +71,15 @@ public:
 	uint32 m_fmLfoCounter = 0;    // Счётчик LFO YM2612 по счёту перемотки на момент m_fmLfoTime
 	double m_fmLfoTime = 0.0;
 	int16 m_fmOpmLfo = -1;        // Частота LFO YM2151 после `%xx`; -1 — не менялась
+	// Темп FamiTracker (CSoundGen): строка начинается, когда накопитель дошёл
+	// до нуля; m_ftReset — начать песню FT заново (чип и темп).
+	struct FamiTrackerTempo
+	{
+		int speed = 6, tempo = 150, accum = 0, decrement = 0, remainder = 0;
+		int grooveIndex = -1, groovePos = 0;
+		bool halt = false;
+	} m_ft;
+	bool m_ftReset = true;
 protected:
 	// Global volume ramping
 	int32 m_nSamplesToGlobalVolRampDest = 0, m_nGlobalVolumeRampAmount = 0;

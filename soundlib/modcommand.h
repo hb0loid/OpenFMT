@@ -131,6 +131,27 @@ enum EffectCommand : uint8
 	CMD_FM_LFO_SPEED       = 65, // LFO чипа YM2612: 00 — выключен, 1x — скорость x (как 10xx у Furnace), 2x — с перезапуском фазы
 	CMD_FM_KEYOFF          = 66, // отпустить клавишу голоса чипа, не трогая ноту строки (высоту затухания)
 	CMD_FM_OPM_LFO         = 67, // частота LFO чипа YM2151 (LFRQ, как 17xx у Furnace); 00 — LFO стоит в сбросе
+	CMD_FT_SPEED           = 68, // FamiTracker Fxx: скорость ниже точки раздела, темп от неё
+	CMD_FT_GROOVE          = 69, // FamiTracker Oxx: грув
+	CMD_FT_HALT            = 70, // FamiTracker Cxx: остановить песню
+	CMD_FT_VOLUME          = 71, // FamiTracker Exx: счётчик длины / огибающая 2A03 (у FDS — огибающая громкости)
+	CMD_FT_SWEEPUP         = 72, // FamiTracker Hxy: свип вверх (у FDS — глубина модуляции)
+	CMD_FT_SWEEPDOWN       = 73, // FamiTracker Ixy: свип вниз (у FDS — скорость модуляции, старший)
+	CMD_FT_MODSPEEDLO      = 74, // FamiTracker Jxx: скорость модуляции FDS, младший
+	CMD_FT_DELAY           = 75, // FamiTracker Gxx: задержка ноты на xx тиков
+	CMD_FT_DAC             = 76, // FamiTracker Zxx: ЦАП DPCM (N163 — буфер волны, FDS — смещение модуляции)
+	CMD_FT_DUTY            = 77, // FamiTracker Vxx: скважность / режим шума
+	CMD_FT_NOTECUT         = 78, // FamiTracker Sxx: обрыв ноты через xx тиков
+	CMD_FT_SLIDEUP         = 79, // FamiTracker Qxy: слайд на y полутонов вверх, скорость x
+	CMD_FT_SLIDEDOWN       = 80, // FamiTracker Rxy: слайд на y полутонов вниз, скорость x
+	CMD_FT_RELEASE         = 81, // FamiTracker Lxx: отпустить ноту через xx тиков
+	CMD_FT_DELAYVOL        = 82, // FamiTracker Mxy: громкость y через x тиков
+	CMD_FT_TRANSPOSE       = 83, // FamiTracker Txy: транспонирование через x тиков
+	CMD_FT_DPCMPITCH       = 84, // FamiTracker Wxx: скорость DPCM
+	CMD_FT_TARGETVOL       = 85, // FamiTracker Nxy: слайд громкости к y со скоростью x
+	CMD_FT_HARMONIC        = 86, // FamiTracker Kxx: умножить частоту на xx
+	CMD_FT_PHASERESET      = 87, // FamiTracker =xx: сброс фазы без перезапуска ноты
+	CMD_FT_PITCH           = 88, // FamiTracker Pxx: подстройка, 80 — без сдвига
 	MAX_EFFECTS
 };
 
