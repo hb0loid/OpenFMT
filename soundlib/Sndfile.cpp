@@ -1914,6 +1914,17 @@ void CSoundFile::RecalculateSamplesPerTick()
 uint32 CSoundFile::GetTickDuration(PlayState &playState) const
 {
 	uint32 retval = 0;
+	if(m_famiTracker)
+	{
+		// Кадр FamiTracker — целое число тактов 2A03 (CSoundGen: BaseFreq / Rate),
+		// а в отсчётах он дробный: дробь копится, как в современном режиме темпа.
+		const uint32 fps = m_famiTracker->frameRate ? m_famiTracker->frameRate : 60;
+		const double cycles = static_cast<double>(FamiTracker::ClockNTSC / fps);
+		const double exact = m_MixerSettings.gdwMixingFreq * cycles / FamiTracker::ClockNTSC + playState.m_dBufferDiff;
+		retval = static_cast<uint32>(exact);
+		playState.m_dBufferDiff = exact - retval;
+		return std::max(retval, uint32(1));
+	}
 	switch(m_nTempoMode)
 	{
 	case TempoMode::Classic:

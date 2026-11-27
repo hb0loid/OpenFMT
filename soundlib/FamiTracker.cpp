@@ -1980,7 +1980,9 @@ void APU::Reset()
 	m_apu1.Reset();
 	m_apu2.Reset();
 	m_core->n163.Reset();
-	m_core->n163.SetMixing(false);
+	// Настройка Dn «N163 multiplexing» (по умолчанию включена) на деле значит
+	// N163DisableMultiplexing: каналы N163 смешиваются линейно.
+	m_core->n163.SetMixing(true);
 	m_core->fds.Reset();
 	m_level[2] = m_level[3] = 0;
 	m_fdsLowPass = 0.0;
@@ -1996,8 +1998,8 @@ void APU::Reset()
 	// Blip_Synth::center_dc у TND: исходный уровень — ноль.
 	m_lanes[0].base = m_level[0];
 	m_lanes[1].base = m_level[1];
-	m_dc[0] = m_level[0];
-	m_dc[1] = m_level[1];
+	m_dc[0] = (m_level[0] + m_level[1]) / 10000.0;
+	m_dc[1] = 0.0;
 	m_clockFraction = 0.0;
 	m_core->sampleMem.sample = nullptr;
 }
@@ -2070,7 +2072,8 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 		double n163Volume = 0.0;
 		if(hasN163)
 		{
-			// CN163::Process: каналы звучат по очереди, каждый 15 тактов.
+			// CN163::Process: каждые 15 тактов чип обновляет очередной канал;
+			// выход — сумма каналов, делённая на их число (Namco163Audio, линейно).
 			const int channels = n163.GetNumberOfChannels();
 			n163Volume = ((channels == 0) ? 1.3 : (1.5 + channels / 1.5)) * attenuation * 1.1 / 1600.0;
 			now = 0;
@@ -2085,9 +2088,18 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 				if(now >= total)
 					break;
 				int32 out = -n163.ClockAudio();
-				const int active = n163.GetActiveChannel();
-				if(m_n163Mask & (1 << (7 - active)))
-					out = 0;
+				if(m_n163Mask)
+				{
+					// Заглушённые каналы не входят в сумму.
+					int16_t sum = 0;
+					for(int i = 7, min = 7 - channels; i >= min; i--)
+					{
+						if(!(m_n163Mask & (1 << (7 - i))))
+							sum += n163._channelOutput[i];
+					}
+					sum /= (channels + 1);
+					out = -sum;
+				}
 				if(out != m_level[2])
 				{
 					m_lanes[2].Add(out - m_level[2], std::clamp(static_cast<double>(now) / clocksPerSample, 0.0, 0.999999));
@@ -2121,15 +2133,8 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 				now++;
 			}
 		}
-		double mix = 0.0;
-		for(int lane = 0; lane < 2; lane++)
-		{
-			const double value = m_lanes[lane].Pop();
-			m_dc[lane] += dcCoef * (value - m_dc[lane]);
-			mix += value - m_dc[lane];
-		}
 		// Blip_Synth::volume(v, 10000): 10000 единиц выхода nsfplay — полная шкала.
-		mix *= attenuation / 10000.0;
+		double mix = (m_lanes[0].Pop() + m_lanes[1].Pop()) * attenuation / 10000.0;
 		if(hasN163)
 		{
 			m_n163LowPass += n163Alpha * (m_lanes[2].Pop() * n163Volume - m_n163LowPass);
@@ -2141,6 +2146,10 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 			m_fdsLowPass += fdsAlpha * (m_lanes[3].Pop() * attenuation * 1.122 / (256.0 * 1152.0) - m_fdsLowPass);
 			mix += m_fdsLowPass;
 		}
+		// Фильтр басов общего Blip_Buffer: через него идут и N163, и FDS (у FDS
+		// выход беззнаковый, без фильтра он сидит на большой постоянной).
+		m_dc[0] += dcCoef * (mix - m_dc[0]);
+		mix -= m_dc[0];
 		const int32 out = static_cast<int32>(mix * gain);
 		target[2 * i] += out;
 		target[2 * i + 1] += out;
