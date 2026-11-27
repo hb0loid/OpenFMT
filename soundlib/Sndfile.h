@@ -621,6 +621,11 @@ protected:
 	std::unique_ptr<FamiTracker::Chip> m_famiChip;
 	// Тик драйвера FT: на первом тике строки — ноты и темп, потом эффекты и регистры.
 	bool FamiTrackerTick();
+	// Темп FT на новой строке (CSoundGen: шаг грува, Fxx/Oxx/Cxx, накопитель):
+	// сколько тиков в этой строке. Общий для игры и для GetLength.
+	uint32 FamiTrackerRowTempo(PlayState &playState) const;
+	// Ноты строки (на её первом тике) и тик драйвера на данном чипе.
+	void FamiTrackerChannels(PlayState &playState, FamiTracker::Chip &chip) const;
 
 #ifdef MODPLUG_TRACKER
 public:

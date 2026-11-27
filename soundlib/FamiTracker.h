@@ -448,6 +448,7 @@ public:
 	// Выход за count отсчётов микшера: две дорожки (меандры, TND) через Blip.
 	void Render(int32 *target, size_t count, double gain, uint32 rate, ChannelScopes *scopes, CHANNELINDEX scopeChannel);
 	void SetMask(int mask);
+	void Advance(size_t count, uint32 rate);
 	void SetExpansion(uint8 expansion) { m_expansion = expansion; }
 
 private:

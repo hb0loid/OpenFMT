@@ -2209,11 +2209,11 @@ static uint8 FamiTrackerEffect(EffectCommand cmd, int channel)
 }
 
 
-bool CSoundFile::FamiTrackerTick()
+uint32 CSoundFile::FamiTrackerRowTempo(PlayState &playState) const
 {
 	using namespace FamiTracker;
 	const Song &song = *m_famiTracker;
-	auto &ft = m_PlayState.m_ft;
+	auto &ft = playState.m_ft;
 	const auto setupSpeed = [&ft]()
 	{
 		if(ft.tempo)
@@ -2229,14 +2229,11 @@ bool CSoundFile::FamiTrackerTick()
 	const auto groove = [&song](int index) -> const std::vector<uint8> * {
 		return (index >= 0 && index < static_cast<int>(song.grooves.size()) && !song.grooves[index].empty()) ? &song.grooves[index] : nullptr;
 	};
-
-	if(!m_famiChip)
-		m_famiChip = std::make_unique<Chip>();
-	if(m_PlayState.m_ftReset)
+	if(playState.m_ftReset)
 	{
 		// CSoundGen::ResetTempo
-		m_PlayState.m_ftReset = false;
-		m_famiChip->Reset(song.newVibrato, song.expansion, song.n163Channels);
+		playState.m_ftReset = false;
+		playState.m_ftChipReset = true;
 		ft = {};
 		ft.speed = song.speed;
 		ft.tempo = song.tempo;
@@ -2251,25 +2248,104 @@ bool CSoundFile::FamiTrackerTick()
 		}
 		setupSpeed();
 	}
+	// RunFrame: шаг грува перед чтением строки.
+	if(const auto *g = groove(ft.grooveIndex))
+	{
+		ft.speed = (*g)[ft.groovePos % g->size()];
+		setupSpeed();
+		ft.groovePos++;
+	}
+	// CSoundGen::EvaluateGlobalEffects — в порядке каналов, и у заглушённых тоже.
+	for(CHANNELINDEX c = 0; c < GetNumChannels() && c < song.channelMap.size(); c++)
+	{
+		const int8 id = song.channelMap[c];
+		if(id < 0 || id >= CH_COUNT)
+			continue;
+		if(id >= CH_N163_1 && id <= CH_N163_8 && id - CH_N163_1 >= song.n163Channels)
+			continue;
+		const ModCommand &m = playState.Chn[c].rowCommand;
+		for(uint8 slot = 0; slot < std::min<uint8>(ModCommand::Effects(), MaxEffectColumns); slot++)
+		{
+			const auto [cmd, param] = m.GetEffect(slot);
+			if(cmd == CMD_FT_SPEED)
+			{
+				const int value = std::max<int>(param, 1);
+				if(ft.tempo && value >= song.splitPoint)
+				{
+					ft.tempo = value;
+				} else
+				{
+					ft.speed = value;
+					ft.grooveIndex = -1;
+				}
+				setupSpeed();
+			} else if(cmd == CMD_FT_GROOVE)
+			{
+				if(const auto *g = groove(param % 32))
+				{
+					ft.grooveIndex = param % 32;
+					ft.speed = (*g)[0];
+					ft.groovePos = 1;
+					setupSpeed();
+				}
+			} else if(cmd == CMD_FT_HALT)
+			{
+				ft.halt = true;
+			}
+		}
+	}
+	// CSoundGen::UpdatePlayer: сколько тиков до следующей строки.
+	uint32 ticks = 0;
+	const int fps = static_cast<int>(song.frameRate ? song.frameRate : 60);
+	do
+	{
+		if(ft.accum <= 0)
+			ft.accum += (ft.tempo ? 60 * fps : ft.speed) - ft.remainder;
+		ft.accum -= ft.decrement;
+		ticks++;
+	} while(ft.accum > 0 && ticks < 4096);
+	return ticks;
+}
+
+
+bool CSoundFile::FamiTrackerTick()
+{
+	using namespace FamiTracker;
+	const Song &song = *m_famiTracker;
 
 	if(m_PlayState.m_nTickCount == 0)
 	{
 		// Cxx на прошлой строке: песня кончилась.
-		if(ft.halt)
+		if(m_PlayState.m_ft.halt && !m_PlayState.m_ftReset)
 			return false;
-		// Новая строка (RunFrame): шаг грува, затем ноты каналов.
-		if(const auto *g = groove(ft.grooveIndex))
-		{
-			ft.speed = (*g)[ft.groovePos % g->size()];
-			setupSpeed();
-			ft.groovePos++;
-		}
+		m_PlayState.m_nMusicSpeed = FamiTrackerRowTempo(m_PlayState);
+	}
+	if(!m_famiChip)
+		m_famiChip = std::make_unique<Chip>();
+	if(m_PlayState.m_ftChipReset)
+	{
+		// Начало песни или перемотка: каналы молчат и начинают заново.
+		m_PlayState.m_ftChipReset = false;
+		m_famiChip->Reset(song.newVibrato, song.expansion, song.n163Channels);
+	}
+
+	FamiTrackerChannels(m_PlayState, *m_famiChip);
+	return true;
+}
+
+
+void CSoundFile::FamiTrackerChannels(PlayState &playState, FamiTracker::Chip &chip) const
+{
+	using namespace FamiTracker;
+	const Song &song = *m_famiTracker;
+	if(playState.m_nTickCount == 0)
+	{
 		for(CHANNELINDEX c = 0; c < GetNumChannels() && c < song.channelMap.size(); c++)
 		{
 			const int8 id = song.channelMap[c];
-			if(id < 0 || id >= CH_COUNT || !m_famiChip->Active(static_cast<ChannelID>(id)))
+			if(id < 0 || id >= CH_COUNT || !chip.Active(static_cast<ChannelID>(id)))
 				continue;
-			const ModCommand &m = m_PlayState.Chn[c].rowCommand;
+			const ModCommand &m = playState.Chn[c].rowCommand;
 			ChanNote note;
 			if(m.IsNote())
 			{
@@ -2293,43 +2369,12 @@ bool CSoundFile::FamiTrackerTick()
 			for(uint8 slot = 0; slot < std::min<uint8>(ModCommand::Effects(), MaxEffectColumns); slot++)
 			{
 				const auto [cmd, param] = m.GetEffect(slot);
-				uint8 eff = FamiTrackerEffect(cmd, id);
-				// Глобальные эффекты (CSoundGen::EvaluateGlobalEffects).
-				switch(eff)
-				{
-				case EF_SPEED:
-				{
-					const int value = std::max<int>(param, 1);
-					if(ft.tempo && value >= song.splitPoint)
-					{
-						ft.tempo = value;
-					} else
-					{
-						ft.speed = value;
-						ft.grooveIndex = -1;
-					}
-					setupSpeed();
-					break;
-				}
-				case EF_GROOVE:
-					if(const auto *g = groove(param % 32))
-					{
-						ft.grooveIndex = param % 32;
-						ft.speed = (*g)[0];
-						ft.groovePos = 1;
-						setupSpeed();
-					}
-					break;
-				case EF_HALT:
-					ft.halt = true;
-					break;
-				}
-				note.effNumber[slot] = eff;
+				note.effNumber[slot] = FamiTrackerEffect(cmd, id);
 				note.effParam[slot] = param;
 			}
 			// Заглушённый канал — как CFamiTrackerView::PlayerGetNote: вместо ноты
 			// обрыв, из эффектов остаются только глобальные.
-			if(m_PlayState.Chn[c].dwFlags[CHN_MUTE | CHN_SYNCMUTE])
+			if(playState.Chn[c].dwFlags[CHN_MUTE | CHN_SYNCMUTE])
 			{
 				note.note = HALT;
 				note.octave = 0;
@@ -2344,23 +2389,10 @@ bool CSoundFile::FamiTrackerTick()
 					}
 				}
 			}
-			m_famiChip->Get(static_cast<ChannelID>(id))->PlayNote(note, MaxEffectColumns);
+			chip.Get(static_cast<ChannelID>(id))->PlayNote(note, MaxEffectColumns);
 		}
-		// Сколько тиков до следующей строки (CSoundGen::UpdatePlayer).
-		uint32 ticks = 0;
-		const int fps = static_cast<int>(song.frameRate ? song.frameRate : 60);
-		do
-		{
-			if(ft.accum <= 0)
-				ft.accum += (ft.tempo ? 60 * fps : ft.speed) - ft.remainder;
-			ft.accum -= ft.decrement;
-			ticks++;
-		} while(ft.accum > 0 && ticks < 4096);
-		m_PlayState.m_nMusicSpeed = ticks;
 	}
-
-	m_famiChip->Tick();
-	return true;
+	chip.Tick();
 }
 
 

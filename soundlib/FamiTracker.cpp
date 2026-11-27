@@ -2022,6 +2022,63 @@ void APU::Write(uint16 address, uint8 value)
 }
 
 
+void APU::Advance(size_t count, uint32 rate)
+{
+	// Прогон без звука (перемотка): чипы тактуются, но сигнал не собирается.
+	// Уровни дорожек не трогаем — первая настоящая ступенька после прогона
+	// посчитается от них.
+	auto &m_apu1 = m_core->apu1;
+	auto &m_apu2 = m_core->apu2;
+	const double clocksPerSample = static_cast<double>(ClockNTSC) / rate;
+	m_clockFraction += clocksPerSample * count;
+	const uint32 total = static_cast<uint32>(m_clockFraction);
+	m_clockFraction -= total;
+	uint32 now = 0;
+	while(now < total)
+	{
+		const uint32 dclocks = std::max<uint32>(1, std::min({m_apu1.ClocksUntilLevelChange(), m_apu2.ClocksUntilLevelChange(), total - now}));
+		m_apu2.TickFrameSequence(dclocks);
+		m_apu1.Tick(dclocks);
+		m_apu2.Tick(dclocks);
+		now += dclocks;
+	}
+	if(m_expansion & 16)
+	{
+		auto &n163 = m_core->n163;
+		for(now = 0; now < total;)
+		{
+			const uint32 skip = std::min<uint32>(n163.ClockAudioMaxSkip(), total - now);
+			if(skip > 0)
+			{
+				n163.SkipClockAudio(skip);
+				now += skip;
+			}
+			if(now >= total)
+				break;
+			n163.ClockAudio();
+			now++;
+		}
+	}
+	if(m_expansion & 4)
+	{
+		auto &fds = m_core->fds;
+		for(now = 0; now < total;)
+		{
+			const uint32 skip = std::min<uint32>(fds.ClockAudioMaxSkip(), total - now);
+			if(skip > 0)
+			{
+				fds.SkipClockAudio(skip);
+				now += skip;
+			}
+			if(now >= total)
+				break;
+			fds.ClockAudio();
+			now++;
+		}
+	}
+}
+
+
 void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelScopes *, CHANNELINDEX)
 {
 	auto &m_apu1 = m_core->apu1;

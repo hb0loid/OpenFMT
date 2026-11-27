@@ -26,6 +26,7 @@
 #include "modsmp_ctrl.h"  // For updating the loop wraparound data with the invert loop effect
 #include "plugins/PlugInterface.h"
 #include "OPL.h"
+#include "FamiTracker.h"
 #include "MIDIEvents.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -371,6 +372,14 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 
 	GetLengthMemory memory(*this, sequence);
 	PlayState &playState = *memory.state;
+	// Песня FamiTracker: при перемотке драйвер и чип прогоняются от начала по
+	// тем же строкам, без звука — после неё всё звучит как при игре с начала.
+	std::unique_ptr<FamiTracker::Chip> ftChip;
+	if(m_famiTracker && (adjustMode & eAdjust))
+	{
+		ftChip = std::make_unique<FamiTracker::Chip>();
+		ftChip->Reset(m_famiTracker->newVibrato, m_famiTracker->expansion, m_famiTracker->n163Channels);
+	}
 	// Temporary visited rows vector (so that GetLength() won't interfere with the player code if the module is playing at the same time)
 	RowVisitor visitedRows(*this, sequence);
 	ROWINDEX allowedPatternLoopComplexity = 32768;
@@ -668,6 +677,14 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 		}
 		// This may change speed/tempo/global volume/next row
 		playState.m_globalScriptState.NextTick(playState, *this);
+
+		// Песня FamiTracker: строку отмеряет её накопитель темпа, Cxx её кончает.
+		if(m_famiTracker)
+		{
+			if(playState.m_ft.halt && !playState.m_ftReset)
+				break;
+			playState.m_nMusicSpeed = FamiTrackerRowTempo(playState);
+		}
 
 		const uint32 numTicks = playState.TicksOnRow();
 		const uint32 nonRowTicks = numTicks - std::max(playState.m_nPatternDelay, uint32(1));
@@ -1231,7 +1248,24 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 		}
 
 		const uint32 tickDuration = GetTickDuration(playState);
-		const uint32 rowDuration = tickDuration * numTicks;
+		uint32 rowDuration = tickDuration * numTicks;
+		if(m_famiTracker)
+		{
+			// Тик FT дробный в отсчётах: каждый тик со своей долей.
+			rowDuration = 0;
+			for(uint32 t = 0; t < numTicks; t++)
+			{
+				const uint32 duration = t ? GetTickDuration(playState) : tickDuration;
+				rowDuration += duration;
+				if(ftChip)
+				{
+					playState.m_nTickCount = t;
+					FamiTrackerChannels(playState, *ftChip);
+					ftChip->Apu().Advance(duration, m_MixerSettings.gdwMixingFreq);
+				}
+			}
+			playState.m_nTickCount = 0;
+		}
 		memory.elapsedTime += static_cast<double>(rowDuration) / static_cast<double>(m_MixerSettings.gdwMixingFreq);
 		playState.m_lTotalSampleCount += rowDuration;
 		const ROWINDEX rowsPerBeat = playState.m_nCurrentRowsPerBeat ? playState.m_nCurrentRowsPerBeat : DEFAULT_ROWS_PER_BEAT;
@@ -1618,6 +1652,11 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			// Target found, or there is no target (i.e. play whole song)...
 			playState.m_chipSeekTime = memory.elapsedTime;
 			m_PlayState = std::move(playState);
+			if(ftChip)
+			{
+				m_famiChip = std::move(ftChip);
+				m_PlayState.m_ftChipReset = false;
+			}
 			m_PlayState.ResetGlobalVolumeRamping();
 			m_PlayState.m_nNextRow = m_PlayState.m_nRow;
 			m_PlayState.m_nFrameDelay = m_PlayState.m_nPatternDelay = 0;

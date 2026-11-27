@@ -80,6 +80,7 @@ public:
 		bool halt = false;
 	} m_ft;
 	bool m_ftReset = true;
+	bool m_ftChipReset = true;  // сбросить чип FT (после старта или перемотки)
 protected:
 	// Global volume ramping
 	int32 m_nSamplesToGlobalVolRampDest = 0, m_nGlobalVolumeRampAmount = 0;
