@@ -219,7 +219,7 @@ bool EffectInfo::GetEffectName(CString &pszDescription, ModCommand::COMMAND comm
 		if (addCommandFormat && bSupported)
 		{
 			pszDescription.Format(_T("%c%c%c: ")
-				, sndFile.GetModSpecifications().GetEffectLetter(command)
+				, sndFile.GetEffectLetter(command)
 				, ((gFXInfo[fxndx].paramMask & 0xF0) == 0xF0) ? szHexChar[gFXInfo[fxndx].paramValue >> 4] : 'x'
 				, ((gFXInfo[fxndx].paramMask & 0x0F) == 0x0F) ? szHexChar[gFXInfo[fxndx].paramValue & 0x0F] : 'x'
 				);
@@ -1110,7 +1110,7 @@ bool EffectInfo::GetVolCmdParamInfo(const ModCommand &m, CString *s, bool hex) c
 			}
 			*s = volume;
 			s->AppendFormat(_T(" (%c%02X)"),
-				sndFile.GetModSpecifications().GetEffectLetter(cmd),
+				sndFile.GetEffectLetter(cmd),
 				param);
 		} else
 		{

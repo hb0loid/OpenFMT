@@ -10,6 +10,7 @@
 
 
 #include "stdafx.h"
+#include "../soundlib/FamiTracker.h"
 #include "View_pat.h"
 #include "Childfrm.h"
 #include "Ctrl_pat.h"
@@ -725,6 +726,22 @@ bool CViewPattern::PrepareUndo(const PatternCursor &beginSel, const PatternCurso
 }
 
 
+// Песня FamiTracker: в колонке эффекта клавиши дают команды под буквами
+// FamiTracker (F — скорость, 0 — арпеджио, = — сброс фазы...), а не буквы OpenMPT.
+// Клавиша берётся по коду (VK), поэтому от раскладки не зависит.
+static ModCommand::COMMAND FamiTrackerEffectFromKey(UINT vk)
+{
+	char letter = 0;
+	if((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z'))
+		letter = static_cast<char>(vk);
+	else if(vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9)
+		letter = static_cast<char>('0' + vk - VK_NUMPAD0);
+	else if(vk == VK_OEM_PLUS)
+		letter = '=';
+	return FamiTracker::EffectOfLetter(letter);
+}
+
+
 BOOL CViewPattern::PreTranslateMessage(MSG *pMsg)
 {
 	if(pMsg)
@@ -743,6 +760,18 @@ BOOL CViewPattern::PreTranslateMessage(MSG *pMsg)
 			// If editing is disabled, preview notes no matter which column we are in
 			if(!IsEditingEnabled() && TrackerSettings::Instance().patternNoEditPopup)
 				ctx = kCtxViewPatternsNote;
+
+			// Песня FamiTracker, курсор на букве эффекта, клавиша без Ctrl и Alt.
+			if(pMsg->message == WM_KEYDOWN && ctx == kCtxViewPatternsFX && GetSoundFile() && GetSoundFile()->m_famiTracker
+			   && !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000))
+			{
+				if(const auto command = FamiTrackerEffectFromKey(static_cast<UINT>(pMsg->wParam)); command != CMD_NONE)
+				{
+					if(IsEditingEnabled_bmsg())
+						TempEnterFX(command);
+					return TRUE;
+				}
+			}
 
 			const auto event = ih->Translate(*pMsg);
 			if(ih->KeyEvent(ctx, event) != kcNull)

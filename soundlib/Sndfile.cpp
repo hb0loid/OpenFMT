@@ -2260,4 +2260,15 @@ void TempoSwing::Deserialize(std::istream &iStrm, TempoSwing &swing, const size_
 }
 
 
+char CSoundFile::GetEffectLetter(EffectCommand command) const
+{
+	if(m_famiTracker)
+	{
+		if(const char letter = FamiTracker::LetterOfEffect(command))
+			return letter;
+	}
+	return GetModSpecifications().GetEffectLetter(command);
+}
+
+
 OPENMPT_NAMESPACE_END

@@ -1367,7 +1367,7 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 					{
 						if(m->command != CMD_NONE)
 						{
-							char n = sndFile.GetModSpecifications().GetEffectLetter(m->command);
+							char n = sndFile.GetEffectLetter(m->command);
 							MPT_ASSERT(n >= ' ');
 							DrawLetter(xbmp+x, 0, n, pfnt->nEltWidths[3], pfnt->nCmdOfs);
 						} else
@@ -1449,7 +1449,7 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 					m_Dib.SetTextColor(tx_col, bk_col);
 					if(command2 != CMD_NONE)
 					{
-						char n = sndFile.GetModSpecifications().GetEffectLetter(command2);
+						char n = sndFile.GetEffectLetter(command2);
 						MPT_ASSERT(n >= ' ');
 						DrawLetter(xbmp + x, 0, n, pfnt->nEltWidths[5], pfnt->nCmdOfs);
 					} else
@@ -2197,7 +2197,7 @@ CString CViewPattern::GetCursorDescription() const
 			//effectInfo.GetEffectName(sztmp, m->command, m->param, false, nChn);
 			if(!sztmp.IsEmpty())
 			{
-				s.Format(_T("%c%02X: "), sndFile.GetModSpecifications().GetEffectLetter(m->command), m->param);
+				s.Format(_T("%c%02X: "), sndFile.GetEffectLetter(m->command), m->param);
 				s += sztmp;
 			}
 		}

@@ -617,6 +617,8 @@ public:
 public:
 	// Песня FamiTracker: её каналы играет перенесённый драйвер Dn-FamiTracker.
 	std::shared_ptr<const FamiTracker::Song> m_famiTracker;
+	// Буква эффекта для показа: у песни FamiTracker — буквы FamiTracker.
+	char GetEffectLetter(EffectCommand command) const;
 protected:
 	std::unique_ptr<FamiTracker::Chip> m_famiChip;
 	// Тик драйвера FT: на первом тике строки — ноты и темп, потом эффекты и регистры.
