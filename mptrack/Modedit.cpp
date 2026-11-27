@@ -17,6 +17,7 @@
 #include "Moddoc.h"
 #include "Mptrack.h"
 #include "Reporting.h"
+#include "../soundlib/FamiTracker.h"
 #include "resource.h"
 #include "TrackerSettings.h"
 #include "../common/misc_util.h"
@@ -233,6 +234,26 @@ CHANNELINDEX CModDoc::ReArrangeChannels(const std::vector<CHANNELINDEX> &newOrde
 				pat.SetData(std::move(newPatterns[i]));
 			}
 		}
+	}
+
+	// Песня FamiTracker: какой канал чипа играет какой канал OpenMPT — едет вместе
+	// с каналами. Копия канала и новый канал чипа не получают: у чипа он один.
+	if(m_SndFile.m_famiTracker)
+	{
+		auto song = std::make_shared<FamiTracker::Song>(*m_SndFile.m_famiTracker);
+		const auto &oldMap = m_SndFile.m_famiTracker->channelMap;
+		std::vector<bool> used(oldMap.size(), false);
+		song->channelMap.assign(newNumChannels, int8(-1));
+		for(CHANNELINDEX chn = 0; chn < newNumChannels; chn++)
+		{
+			const CHANNELINDEX from = newOrder[chn];
+			if(from < oldMap.size() && !used[from])
+			{
+				song->channelMap[chn] = oldMap[from];
+				used[from] = true;
+			}
+		}
+		m_SndFile.m_famiTracker = std::move(song);
 	}
 
 	// Reverse mapping: One of the new indices of an old channel

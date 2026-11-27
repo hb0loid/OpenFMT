@@ -30,6 +30,7 @@
 #include "../common/version.h"
 #include "ITTools.h"
 #include "ChipSampleIO.h"
+#include "FamiTracker.h"
 #include "mpt/io/base.hpp"
 #include "mpt/io/io.hpp"
 #include "mpt/io/io_stdstream.hpp"
@@ -2644,6 +2645,18 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 	}
 	if(m_fmFnumFloor != 1024)
 		WriteModular(f, MagicLE("FCFN"), m_fmFnumFloor);
+	// Песня FamiTracker: данные драйвера кусками до 60000 байт в подряд идущих
+	// полях FTSG — у поля расширений длина 16-битная.
+	if(m_famiTracker && GetType() == MOD_TYPE_MPT)
+	{
+		const std::string data = FamiTracker::SerializeSong(*m_famiTracker);
+		for(size_t pos = 0; pos < data.size(); pos += 60000)
+		{
+			const size_t part = std::min<size_t>(data.size() - pos, 60000);
+			WriteModularHeader(f, MagicLE("FTSG"), part);
+			mpt::IO::WriteRaw(f, data.data() + pos, part);
+		}
+	}
 	// Громкость чипов идёт именованным полем расширений песни, а не новой
 	// сигнатурой файла: читатель, который его не знает, просто его пропустит.
 	if(std::any_of(m_chipVolume.begin(), m_chipVolume.end(), [](uint16 volume) { return volume != ChipVolumeUnity; }))
@@ -2861,6 +2874,7 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 {
 	// Применяется после всех блоков: MSF. сбрасывает флаги воспроизведения.
 	bool furnaceFinetune = false;
+	std::string famiTrackerData;
 	if(!file.ReadMagic("STPM"))	// 'MPTS'
 	{
 		return false;
@@ -2961,6 +2975,13 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 				}
 				break;
 			case MagicLE("FCFN"): ReadField(chunk, size, m_fmFnumFloor); break;
+			case MagicLE("FTSG"):
+				{
+					const size_t start = famiTrackerData.size();
+					famiTrackerData.resize(start + size);
+					chunk.ReadRaw(mpt::as_span(reinterpret_cast<std::byte *>(famiTrackerData.data() + start), size));
+				}
+				break;
 			case MagicLE("FCHV"):
 				// Громкость чипов, по 16 бит на чип в порядке ChipKind.
 				{
@@ -3097,6 +3118,8 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 
 	if(furnaceFinetune)
 		m_playBehaviour.set(kFurnacePersistentFinetune);
+	if(!famiTrackerData.empty())
+		m_famiTracker = FamiTracker::DeserializeSong(famiTrackerData);
 
 	// Validate read values.
 	Order().SetDefaultTempo(Clamp(Order().GetDefaultTempo(), GetModSpecifications().GetTempoMin(), GetModSpecifications().GetTempoMax()));

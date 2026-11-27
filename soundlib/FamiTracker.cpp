@@ -17,6 +17,7 @@
 #include "FamiTracker.h"
 
 #include <cmath>
+#include <cstring>
 
 #include "../include/nsfplay/xgm/devices/Sound/nes_apu.h"
 #include "../include/nsfplay/xgm/devices/Sound/nes_dmc.h"
@@ -2280,6 +2281,191 @@ void Chip::Tick()
 		channel->RefreshChannel();
 		channel->FinishTick();
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Сохранение в .mptm. Все числа little-endian; версия блока в первом байте.
+
+namespace
+{
+constexpr uint8 SongDataVersion = 1;
+
+struct Writer
+{
+	std::string out;
+	void U8(int v) { out.push_back(static_cast<char>(static_cast<uint8>(v))); }
+	void U16(int v) { U8(v); U8(v >> 8); }
+	void I32(int32 v) { const auto u = static_cast<uint32>(v); U16(static_cast<int>(u & 0xFFFF)); U16(static_cast<int>(u >> 16)); }
+	void Bytes(const void *p, size_t n) { out.append(static_cast<const char *>(p), n); }
+};
+
+struct Reader
+{
+	const std::string &in;
+	size_t pos = 0;
+	bool ok = true;
+	bool Need(size_t n) { if(!ok || in.size() - pos < n) ok = false; return ok; }
+	uint8 U8() { return Need(1) ? static_cast<uint8>(in[pos++]) : uint8(0); }
+	uint16 U16() { const uint16 lo = U8(); return static_cast<uint16>(lo | (U8() << 8)); }
+	int32 I32() { const uint32 lo = U16(); return static_cast<int32>(lo | (static_cast<uint32>(U16()) << 16)); }
+	void Bytes(void *p, size_t n) { if(n && Need(n)) { std::memcpy(p, in.data() + pos, n); pos += n; } }
+};
+}  // namespace
+
+std::string SerializeSong(const Song &song)
+{
+	Writer w;
+	w.U8(SongDataVersion);
+	w.I32(static_cast<int32>(song.frameRate));
+	w.I32(song.splitPoint);
+	w.U8(song.newVibrato);
+	w.U8(song.expansion);
+	w.I32(song.speed);
+	w.I32(song.tempo);
+	w.U8(song.useGroove);
+	w.I32(song.n163Channels);
+	for(const auto &g : song.grooves)
+	{
+		const size_t n = std::min<size_t>(g.size(), 255);
+		w.U8(static_cast<int>(n));
+		w.Bytes(g.data(), n);
+	}
+	w.U16(static_cast<int>(song.channelMap.size()));
+	w.Bytes(song.channelMap.data(), song.channelMap.size());
+	w.U16(static_cast<int>(song.samples.size()));
+	for(const auto &smp : song.samples)
+	{
+		w.U8(smp != nullptr);
+		if(!smp)
+			continue;
+		const size_t n = std::min<size_t>(smp->name.size(), 255);
+		w.U16(static_cast<int>(n));
+		w.Bytes(smp->name.data(), n);
+		w.I32(static_cast<int32>(smp->data.size()));
+		w.Bytes(smp->data.data(), smp->data.size());
+	}
+	for(const auto &inst : song.instruments)
+	{
+		w.U8(inst != nullptr);
+		if(!inst)
+			continue;
+		w.U8(inst->type);
+		for(const auto &seq : inst->seq)
+		{
+			w.U8(seq != nullptr);
+			if(!seq)
+				continue;
+			w.U16(static_cast<int>(seq->items.size()));
+			w.Bytes(seq->items.data(), seq->items.size());
+			w.I32(seq->loop);
+			w.I32(seq->release);
+			w.I32(seq->setting);
+		}
+		for(const auto &octave : inst->keys)
+		{
+			for(const auto &key : octave)
+			{
+				w.U8(key.sample);
+				w.U8(key.pitch);
+				w.U8(key.delta);
+			}
+		}
+		w.I32(inst->waveSize);
+		w.I32(inst->wavePos);
+		w.U16(static_cast<int>(inst->waves.size()));
+		for(const auto &wave : inst->waves)
+			w.Bytes(wave.data(), wave.size());
+		w.Bytes(inst->fdsWave.data(), inst->fdsWave.size());
+		w.Bytes(inst->fdsMod.data(), inst->fdsMod.size());
+		w.I32(inst->modSpeed);
+		w.I32(inst->modDepth);
+		w.I32(inst->modDelay);
+	}
+	return std::move(w.out);
+}
+
+std::shared_ptr<Song> DeserializeSong(const std::string &data)
+{
+	Reader r{data};
+	if(r.U8() != SongDataVersion)
+		return nullptr;
+	auto song = std::make_shared<Song>();
+	song->frameRate = static_cast<uint32>(r.I32());
+	song->splitPoint = r.I32();
+	song->newVibrato = r.U8() != 0;
+	song->expansion = r.U8();
+	song->speed = r.I32();
+	song->tempo = r.I32();
+	song->useGroove = r.U8() != 0;
+	song->n163Channels = std::clamp(r.I32(), int32(0), int32(8));
+	for(auto &g : song->grooves)
+	{
+		g.resize(r.U8());
+		r.Bytes(g.data(), g.size());
+	}
+	song->channelMap.resize(r.U16());
+	r.Bytes(song->channelMap.data(), song->channelMap.size());
+	song->samples.resize(r.U16());
+	for(auto &smp : song->samples)
+	{
+		if(!r.U8())
+			continue;
+		auto s = std::make_shared<DSample>();
+		s->name.resize(r.U16());
+		r.Bytes(s->name.data(), s->name.size());
+		const int32 size = r.I32();
+		if(size < 0 || !r.Need(static_cast<size_t>(size)))
+			return nullptr;
+		s->data.resize(static_cast<size_t>(size));
+		r.Bytes(s->data.data(), s->data.size());
+		smp = std::move(s);
+	}
+	for(auto &inst : song->instruments)
+	{
+		if(!r.U8())
+			continue;
+		auto ins = std::make_shared<Instrument>();
+		ins->type = static_cast<InstType>(r.U8());
+		for(auto &seq : ins->seq)
+		{
+			if(!r.U8())
+				continue;
+			auto sq = std::make_shared<Sequence>();
+			sq->items.resize(r.U16());
+			r.Bytes(sq->items.data(), sq->items.size());
+			sq->loop = r.I32();
+			sq->release = r.I32();
+			sq->setting = r.I32();
+			seq = std::move(sq);
+		}
+		for(auto &octave : ins->keys)
+		{
+			for(auto &key : octave)
+			{
+				key.sample = r.U8();
+				key.pitch = r.U8();
+				key.delta = static_cast<int8>(r.U8());
+			}
+		}
+		ins->samples = song->samples;
+		ins->waveSize = r.I32();
+		ins->wavePos = r.I32();
+		const uint16 waves = r.U16();
+		if(waves > N163MaxWaveCount)
+			return nullptr;
+		ins->waves.resize(waves);
+		for(auto &wave : ins->waves)
+			r.Bytes(wave.data(), wave.size());
+		r.Bytes(ins->fdsWave.data(), ins->fdsWave.size());
+		r.Bytes(ins->fdsMod.data(), ins->fdsMod.size());
+		ins->modSpeed = r.I32();
+		ins->modDepth = r.I32();
+		ins->modDelay = r.I32();
+		inst = std::move(ins);
+	}
+	if(!r.ok)
+		return nullptr;
+	return song;
 }
 
 }  // namespace FamiTracker

@@ -507,6 +507,10 @@ struct Song
 inline uint8 VolumeToMPT(int v) { return static_cast<uint8>((v * 64 + 7) / 15); }
 inline uint8 VolumeFromMPT(int v) { return static_cast<uint8>(std::min(15, (v * 15 + 32) / 64)); }
 
+// Песня FT в .mptm: всё, что драйверу нужно кроме узоров, одним блоком байт.
+std::string SerializeSong(const Song &song);
+std::shared_ptr<Song> DeserializeSong(const std::string &data);  // nullptr — блок испорчен
+
 }  // namespace FamiTracker
 
 OPENMPT_NAMESPACE_END
