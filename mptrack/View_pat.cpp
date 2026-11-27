@@ -5600,6 +5600,9 @@ void CViewPattern::TempEnterFX(ModCommand::COMMAND c, int v)
 		{
 			command = static_cast<ModCommand::COMMAND>((param <= pSndFile->GetModSpecifications().speedMax) ? CMD_SPEED : CMD_TEMPO);
 		}
+		// Песня FamiTracker: Fxx — скорость или темп по точке раздела.
+		if(pSndFile->m_famiTracker && (command == CMD_SPEED || command == CMD_TEMPO))
+			command = FamiTracker::SpeedCommand(*pSndFile->m_famiTracker, param);
 		m.SetEffect(slot, command, param);
 	}
 
@@ -5659,6 +5662,9 @@ void CViewPattern::TempEnterFXparam(int v)
 		{
 			command = static_cast<ModCommand::COMMAND>((param <= pSndFile->GetModSpecifications().speedMax) ? CMD_SPEED : CMD_TEMPO);
 		}
+		// Песня FamiTracker: Fxx — скорость или темп по точке раздела.
+		if(pSndFile->m_famiTracker && (command == CMD_SPEED || command == CMD_TEMPO))
+			command = FamiTracker::SpeedCommand(*pSndFile->m_famiTracker, param);
 		m.SetEffect(slot, command, param);
 	}
 

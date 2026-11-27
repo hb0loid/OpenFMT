@@ -532,7 +532,6 @@ EffectCommand MPTEffect(uint8 fx)
 	using namespace FamiTracker;
 	switch(fx)
 	{
-	case EF_SPEED: return CMD_FT_SPEED;
 	case EF_JUMP: return CMD_POSITIONJUMP;
 	case EF_SKIP: return CMD_PATTERNBREAK;
 	case EF_HALT: return CMD_FT_HALT;
@@ -560,7 +559,7 @@ EffectCommand MPTEffect(uint8 fx)
 	case EF_FDS_MOD_SPEED_HI: return CMD_FT_SWEEPDOWN;
 	case EF_FDS_MOD_SPEED_LO: return CMD_FT_MODSPEEDLO;
 	case EF_DPCM_PITCH: return CMD_FT_DPCMPITCH;
-	case EF_NOTE_RELEASE: return CMD_FT_RELEASE;
+	case EF_NOTE_RELEASE: return CMD_KEYOFF;
 	case EF_GROOVE: return CMD_FT_GROOVE;
 	case EF_TRANSPOSE: return CMD_FT_TRANSPOSE;
 	case EF_N163_WAVE_BUFFER: return CMD_FT_DAC;
@@ -741,7 +740,9 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 					}
 					for(uint8 slot = 0; slot < 4 && slot < ModCommand::Effects(); slot++)
 					{
-						if(src.fx[slot])
+						if(src.fx[slot] == FamiTracker::EF_SPEED)
+							cell.SetEffect(slot, FamiTracker::SpeedCommand(*song, src.param[slot]), src.param[slot]);
+						else if(src.fx[slot])
 							cell.SetEffect(slot, MPTEffect(src.fx[slot]), src.param[slot]);
 					}
 				}

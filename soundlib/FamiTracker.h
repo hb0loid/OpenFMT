@@ -515,11 +515,13 @@ inline constexpr EffectLetter EffectLetters[] =
 	{CMD_ARPEGGIO, '0'}, {CMD_PORTAMENTOUP, '1'}, {CMD_PORTAMENTODOWN, '2'}, {CMD_TONEPORTAMENTO, '3'},
 	{CMD_VIBRATO, '4'}, {CMD_TREMOLO, '7'}, {CMD_FT_PHASERESET, '='}, {CMD_VOLUMESLIDE, 'A'},
 	{CMD_POSITIONJUMP, 'B'}, {CMD_FT_HALT, 'C'}, {CMD_PATTERNBREAK, 'D'}, {CMD_FT_VOLUME, 'E'},
-	{CMD_FT_SPEED, 'F'}, {CMD_FT_DELAY, 'G'}, {CMD_FT_SWEEPUP, 'H'}, {CMD_FT_SWEEPDOWN, 'I'},
-	{CMD_FT_MODSPEEDLO, 'J'}, {CMD_FT_HARMONIC, 'K'}, {CMD_FT_RELEASE, 'L'}, {CMD_FT_DELAYVOL, 'M'},
+	{CMD_SPEED, 'F'}, {CMD_TEMPO, 'F'}, {CMD_FT_DELAY, 'G'}, {CMD_FT_SWEEPUP, 'H'}, {CMD_FT_SWEEPDOWN, 'I'},
+	{CMD_FT_MODSPEEDLO, 'J'}, {CMD_FT_HARMONIC, 'K'}, {CMD_KEYOFF, 'L'}, {CMD_FT_DELAYVOL, 'M'},
 	{CMD_FT_TARGETVOL, 'N'}, {CMD_FT_GROOVE, 'O'}, {CMD_FT_PITCH, 'P'}, {CMD_FT_SLIDEUP, 'Q'},
 	{CMD_FT_SLIDEDOWN, 'R'}, {CMD_FT_NOTECUT, 'S'}, {CMD_FT_TRANSPOSE, 'T'}, {CMD_FT_DUTY, 'V'},
 	{CMD_FT_DPCMPITCH, 'W'}, {CMD_RETRIG, 'X'}, {CMD_OFFSET, 'Y'}, {CMD_FT_DAC, 'Z'},
+	// Прежние коды Fxx и Lxx: так их писали первые сборки, файлы с ними играют.
+	{CMD_FT_SPEED, 'F'}, {CMD_FT_RELEASE, 'L'},
 };
 inline char LetterOfEffect(EffectCommand command)
 {
@@ -534,6 +536,13 @@ inline EffectCommand EffectOfLetter(char letter)
 		if(e.letter == letter)
 			return e.command;
 	return CMD_NONE;
+}
+
+// Fxx у FT: ниже точки раздела — скорость (Axx OpenMPT), от неё — темп (Txx).
+// Без темпа (темп 0) любое Fxx — скорость.
+inline EffectCommand SpeedCommand(const Song &song, uint8 param)
+{
+	return (song.tempo && param >= song.splitPoint) ? CMD_TEMPO : CMD_SPEED;
 }
 
 // Песня FT в .mptm: всё, что драйверу нужно кроме узоров, одним блоком байт.

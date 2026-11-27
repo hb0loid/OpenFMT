@@ -2183,7 +2183,7 @@ static uint8 FamiTrackerEffect(EffectCommand cmd, int channel)
 	case CMD_PATTERNBREAK: return EF_SKIP;
 	case CMD_OFFSET: return EF_SAMPLE_OFFSET;
 	case CMD_RETRIG: return EF_RETRIGGER;
-	case CMD_FT_SPEED: return EF_SPEED;
+	case CMD_SPEED: case CMD_TEMPO: case CMD_FT_SPEED: return EF_SPEED;
 	case CMD_FT_GROOVE: return EF_GROOVE;
 	case CMD_FT_HALT: return EF_HALT;
 	case CMD_FT_VOLUME: return EF_VOLUME;
@@ -2196,7 +2196,7 @@ static uint8 FamiTrackerEffect(EffectCommand cmd, int channel)
 	case CMD_FT_NOTECUT: return EF_NOTE_CUT;
 	case CMD_FT_SLIDEUP: return EF_SLIDE_UP;
 	case CMD_FT_SLIDEDOWN: return EF_SLIDE_DOWN;
-	case CMD_FT_RELEASE: return EF_NOTE_RELEASE;
+	case CMD_KEYOFF: case CMD_FT_RELEASE: return EF_NOTE_RELEASE;
 	case CMD_FT_DELAYVOL: return EF_DELAYED_VOLUME;
 	case CMD_FT_TRANSPOSE: return EF_TRANSPOSE;
 	case CMD_FT_DPCMPITCH: return EF_DPCM_PITCH;
@@ -2267,10 +2267,13 @@ uint32 CSoundFile::FamiTrackerRowTempo(PlayState &playState) const
 		for(uint8 slot = 0; slot < std::min<uint8>(ModCommand::Effects(), MaxEffectColumns); slot++)
 		{
 			const auto [cmd, param] = m.GetEffect(slot);
-			if(cmd == CMD_FT_SPEED)
+			if(cmd == CMD_SPEED || cmd == CMD_TEMPO || cmd == CMD_FT_SPEED)
 			{
+				// Axx — скорость, Txx — темп (без темпа FT — тоже скорость);
+				// прежний код Fxx решает по точке раздела, как сам FT.
 				const int value = std::max<int>(param, 1);
-				if(ft.tempo && value >= song.splitPoint)
+				const bool toTempo = (cmd == CMD_FT_SPEED) ? (value >= song.splitPoint) : (cmd == CMD_TEMPO);
+				if(ft.tempo && toTempo)
 				{
 					ft.tempo = value;
 				} else
