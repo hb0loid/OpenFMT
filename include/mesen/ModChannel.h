@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <algorithm>  // std::min
 
-class ModChannel : public BaseFdsChannel
+class FdsModChannel : public BaseFdsChannel
 {
 private:
 	static constexpr int32_t ModReset = 0xFF;

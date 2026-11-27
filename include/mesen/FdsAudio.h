@@ -15,7 +15,7 @@ private:
 	bool _waveWriteEnabled = false;
 
 	BaseFdsChannel _carrier;
-	ModChannel _mod;
+	FdsModChannel _mod;
 
 	bool _disableEnvelopes = false;
 	bool _haltWaveform = false;
