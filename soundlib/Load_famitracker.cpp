@@ -58,6 +58,10 @@ struct FTInst
 	std::array<std::array<FamiTracker::DPCMKey, 12>, 8> keys{};
 	int waveSize = 32, wavePos = 0;
 	std::vector<std::array<int8, FamiTracker::N163MaxWaveSize>> waves;
+	std::array<int8, 64> fdsWave{};
+	std::array<int8, 32> fdsMod{};
+	int modSpeed = 0, modDepth = 0, modDelay = 0;
+	std::array<std::shared_ptr<FamiTracker::Sequence>, 3> fdsSeq;
 	std::string name;
 };
 
@@ -239,7 +243,13 @@ bool ReadInstruments(FTModule &m, FileReader &b, uint32 version)
 					wave[j] = b.ReadInt8();
 		} else if(inst.type == FamiTracker::INST_FDS)
 		{
-			b.Skip(64 + 32 + 12);
+			for(auto &v : inst.fdsWave)
+				v = b.ReadInt8();
+			for(auto &v : inst.fdsMod)
+				v = b.ReadInt8();
+			inst.modSpeed = b.ReadInt32LE();
+			inst.modDepth = b.ReadInt32LE();
+			inst.modDelay = b.ReadInt32LE();
 			const uint32 a = b.ReadUint32LE();
 			const uint32 c = b.ReadUint32LE();
 			b.SkipBack(8);
@@ -247,10 +257,24 @@ bool ReadInstruments(FTModule &m, FileReader &b, uint32 version)
 			{
 				for(int k = 0; k < (version > 2 ? 3 : 2); k++)
 				{
+					auto seq = std::make_shared<FamiTracker::Sequence>();
 					const uint8 n = b.ReadUint8();
-					b.Skip(12 + n);
+					seq->loop = b.ReadInt32LE();
+					seq->release = b.ReadInt32LE();
+					seq->setting = b.ReadInt32LE();
+					for(uint8 j = 0; j < n; j++)
+					{
+						const int8 v = b.ReadInt8();
+						if(j < 252)
+							seq->items.push_back(v);
+					}
+					inst.fdsSeq[k] = seq;
 				}
 			}
+			// Файлы до версии 4 хранили громкость 0-15, теперь 0-31 (DoubleVolume).
+			if(version <= 3 && inst.fdsSeq[0])
+				for(auto &v : inst.fdsSeq[0]->items)
+					v = static_cast<int8>(v * 2);
 		} else if(inst.type == FamiTracker::INST_VRC7)
 		{
 			b.Skip(4 + 8);
@@ -621,6 +645,7 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 			name = "N163 " + std::to_string(++n163);
 		} else if(chip == SndChipFDS)
 		{
+			song->channelMap[c] = static_cast<int8>(FamiTracker::CH_FDS);
 			name = "FDS";
 		} else
 		{
@@ -653,6 +678,17 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 		inst->waveSize = src.waveSize;
 		inst->wavePos = src.wavePos;
 		inst->waves = src.waves;
+		inst->fdsWave = src.fdsWave;
+		inst->fdsMod = src.fdsMod;
+		inst->modSpeed = src.modSpeed;
+		inst->modDepth = src.modDepth;
+		inst->modDelay = src.modDelay;
+		if(src.type == FamiTracker::INST_FDS)
+		{
+			// У FDS свои три макроса: громкость, арпеджио, высота — всегда включены.
+			for(int k = 0; k < 3; k++)
+				inst->seq[k] = src.fdsSeq[k];
+		}
 		const int seqChip = (src.type == FamiTracker::INST_FDS) ? -1 : src.type;
 		for(int k = 0; k < 5; k++)
 		{

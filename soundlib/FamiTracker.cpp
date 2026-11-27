@@ -4,8 +4,9 @@
  * Purpose: FamiTracker / 0CC / Dn-FamiTracker playback (driver port, 2A03).
  * Notes  : Перенос из Dn-FamiTracker 0.5.0.2: ChannelHandler.cpp,
  *          Channels2A03.cpp, SeqInstHandler.cpp, InstHandlerDPCM.cpp,
- *          ChannelsN163.cpp, SeqInstHandlerN163.cpp, SoundGen.cpp (таблицы),
- *          APU/2A03.cpp, APU/N163.cpp. FamiTracker (C) 2005-2020
+ *          ChannelsN163.cpp, SeqInstHandlerN163.cpp, ChannelsFDS.cpp,
+ *          SeqInstHandlerFDS.cpp, SoundGen.cpp (таблицы), APU/2A03.cpp,
+ *          APU/N163.cpp, APU/FDS.cpp. FamiTracker (C) 2005-2020
  *          Jonathan Liss, 0CC-FamiTracker (C) 2014-2018 HertzDevil,
  *          Dn-FamiTracker (C) 2020-2024 D.P.C.M., GPL-2.0-or-later.
  * Authors: OpenFMT
@@ -21,6 +22,7 @@
 #include "../include/nsfplay/xgm/devices/Sound/nes_dmc.h"
 #undef External
 #include "../include/mesen/Namco163Audio.h"
+#include "../include/mesen/FdsAudio.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -38,6 +40,8 @@ void Tables::Setup(bool newVibratoStyle, int n163Channels, int semitone, int cen
 		// CDetuneN163: period = freq * 15 * 65536 * 4 * channels / clock, не выше 0xFFFF.
 		const long n = std::lround((freq * 15.0 * 262144.0 * std::max(n163Channels, 1)) / ClockNTSC);
 		n163[i] = static_cast<uint32>(std::min(n, 0xFFFFL));
+		// CDetuneFDS (TRANSPOSE_FDS): period = freq * 65536 * 16 / clock.
+		fds[i] = static_cast<uint32>(std::lround((freq * 65536.0 * 16.0) / ClockNTSC));
 	}
 	static constexpr double NewDepth[] = {1.0, 1.5, 2.5, 4.0, 5.0, 7.0, 10.0, 12.0, 14.0, 17.0, 22.0, 30.0, 44.0, 64.0, 96.0, 128.0};
 	static constexpr double OldDepth[] = {1.0, 1.0, 2.0, 3.0, 4.0, 7.0, 8.0, 15.0, 16.0, 31.0, 32.0, 63.0, 64.0, 127.0, 128.0, 255.0};
@@ -781,6 +785,8 @@ void Channel::InstLoad(std::shared_ptr<const Instrument> inst)
 		SetWaveCount(static_cast<int>(inst->waves.size()));
 		h.forceUpdate = true;
 	}
+	if(h.fds)
+		UpdateFDSTables();
 }
 
 
@@ -821,6 +827,13 @@ void Channel::InstTrigger()
 		SetVolume(h.defaultVolume);
 	if(h.n163)
 		h.forceUpdate = true;
+	if(h.fds && h.instrument && h.instrument->type == INST_FDS)
+	{
+		SetFMSpeed(h.instrument->modSpeed);
+		SetFMDepth(h.instrument->modDepth);
+		SetFMDelay(h.instrument->modDelay);
+		UpdateFDSTables();
+	}
 }
 
 
@@ -897,6 +910,8 @@ void Channel::InstUpdate()
 			UpdateWave();
 		h.forceUpdate = false;
 	}
+	if(h.fds)
+		UpdateFDSTables();
 }
 
 
@@ -1661,6 +1676,246 @@ void N163Channel::WriteData(int addr, int data)
 
 
 //////////////////////////////////////////////////////////////////////////////
+// FrequencyChannelHandler / CChannelHandlerFDS
+
+int Channel::CalculateFrequency(bool multiplyByHarmonic) const
+{
+	int frequency = GetPeriod() + GetVibrato() - GetFinePitch();
+	if(multiplyByHarmonic)
+		frequency *= m_iHarmonic;
+	return LimitRawPeriod(frequency);
+}
+
+
+void FDSChannel::HandleNoteData(ChanNote &note, int effColumns)
+{
+	m_iEffModDepth = -1;
+	if(!m_bAutoModulation)
+	{
+		m_iEffModSpeedHi = -1;
+		m_iEffModSpeedLo = -1;
+	}
+	m_bVolModTrigger = false;
+	Channel::HandleNoteData(note, effColumns);
+	if(note.note != NONE && note.note != HALT && note.note != RELEASE)
+		m_bVolModTrigger = true;
+	if(m_iEffModDepth != -1)
+		m_iModulationDepth = m_iEffModDepth;
+	if(m_iEffModSpeedHi != -1)
+		m_iModulationSpeed = (m_iModulationSpeed & 0xFF) | (m_iEffModSpeedHi << 8);
+	if(m_iEffModSpeedLo != -1)
+		m_iModulationSpeed = (m_iModulationSpeed & 0xF00) | m_iEffModSpeedLo;
+}
+
+
+bool FDSChannel::HandleEffect(uint8 effNum, uint8 effParam)
+{
+	switch(effNum)
+	{
+	case EF_FDS_MOD_DEPTH:
+		if(effParam < 0x40)
+			m_iEffModDepth = effParam;
+		else if(effParam >= 0x80 && m_bAutoModulation)
+			m_iEffModSpeedHi = effParam - 0x80;
+		break;
+	case EF_FDS_MOD_SPEED_HI:
+		if(effParam >= 0x10)
+		{
+			m_iEffModSpeedHi = effParam >> 4;
+			m_iEffModSpeedLo = (effParam & 0x0F) + 1;
+			m_bAutoModulation = true;
+		} else
+		{
+			m_iEffModSpeedHi = effParam;
+			if(m_bAutoModulation)
+				m_iEffModSpeedLo = 0;
+			m_bAutoModulation = false;
+		}
+		break;
+	case EF_FDS_MOD_SPEED_LO:
+		m_iEffModSpeedLo = effParam;
+		if(m_bAutoModulation)
+			m_iEffModSpeedHi = 0;
+		m_bAutoModulation = false;
+		break;
+	case EF_FDS_VOLUME:
+		if(effParam < 0x80)
+		{
+			m_iVolModRate = effParam & 0x3F;
+			m_iVolModMode = (effParam >> 6) + 1;
+		} else if(effParam == 0xE0)
+		{
+			m_iVolModMode = 0;
+		}
+		break;
+	case EF_FDS_MOD_BIAS:
+		m_iModulationOffset = effParam - 0x80;
+		break;
+	case EF_PHASE_RESET:
+		if(effParam == 0)
+			WriteRegister(0x4083, 0x80);
+		break;
+	// FrequencyChannelHandler: при нелинейной высоте 1xx и 2xx меняются местами.
+	case EF_PORTA_UP:
+		return Channel::HandleEffect(EF_PORTA_DOWN, effParam);
+	case EF_PORTA_DOWN:
+		return Channel::HandleEffect(EF_PORTA_UP, effParam);
+	default:
+		return Channel::HandleEffect(effNum, effParam);
+	}
+	return true;
+}
+
+
+int FDSChannel::CalculateVolume() const
+{
+	// Настройка «Use old FDS volume table» по умолчанию выключена.
+	return LimitVolume(((m_iInstVolume + 1) * ((m_iVolume >> VolColumnShift) + 1) - 1) / 16 - GetTremolo());
+}
+
+
+bool FDSChannel::CreateInstHandler(InstType type)
+{
+	switch(type)
+	{
+	case INST_2A03: case INST_VRC6: case INST_N163: case INST_S5B:
+		switch(m_iInstTypeCurrent)
+		{
+		case INST_2A03: case INST_VRC6: case INST_N163: case INST_S5B: break;
+		default:
+			m_pInstHandler = std::make_unique<InstHandler>();
+			m_pInstHandler->defaultDuty = type == INST_S5B ? 0x40 : 0;
+			return true;
+		}
+		break;
+	case INST_FDS:
+		if(m_iInstTypeCurrent != INST_FDS)
+		{
+			m_pInstHandler = std::make_unique<InstHandler>();
+			m_pInstHandler->fds = true;
+			m_pInstHandler->defaultVolume = 0x1F;
+			return true;
+		}
+		break;
+	default:
+		break;
+	}
+	return false;
+}
+
+
+void FDSChannel::RefreshChannel()
+{
+	const unsigned char volume = static_cast<unsigned char>(CalculateVolume());
+	if(!m_bGate)
+	{
+		WriteRegister(0x4080, static_cast<uint8>(0x80 | volume));
+		return;
+	}
+	const int carrierFrequency = CalculatePeriod();
+	const unsigned char loFreq = carrierFrequency & 0xFF;
+	const unsigned char hiFreq = (carrierFrequency >> 8) & 0x0F;
+	unsigned char modFreqLo = m_iModulationSpeed & 0xFF;
+	unsigned char modFreqHi = (m_iModulationSpeed >> 8) & 0x0F;
+	if(m_bAutoModulation)
+	{
+		const int fundFrequency = CalculateFrequency(false);
+		int modFrequency = (m_iEffModSpeedLo ? fundFrequency * m_iEffModSpeedHi / m_iEffModSpeedLo : 0) + m_iModulationOffset;
+		modFrequency = std::clamp(modFrequency, 0, 0xFFF);
+		modFreqLo = modFrequency & 0xFF;
+		modFreqHi = (modFrequency >> 8) & 0x0F;
+	}
+	if(m_iVolModMode)
+	{
+		if(m_bVolModTrigger)
+		{
+			m_bVolModTrigger = false;
+			WriteRegister(0x4080, static_cast<uint8>(0x80 | volume));
+		}
+		WriteRegister(0x4080, static_cast<uint8>(((2 - m_iVolModMode) << 6) | m_iVolModRate));
+	} else
+	{
+		WriteRegister(0x4080, static_cast<uint8>(0x80 | volume));
+	}
+	WriteRegister(0x4082, loFreq);
+	WriteRegister(0x4083, hiFreq);
+	if(m_bTrigger)
+		WriteModTable();
+	if(m_iModulationDelay == 0)
+	{
+		WriteRegister(0x4086, modFreqLo);
+		WriteRegister(0x4087, modFreqHi);
+		WriteRegister(0x4084, static_cast<uint8>(0x80 | m_iModulationDepth));
+	} else
+	{
+		WriteRegister(0x4087, 0x80);
+		m_iModulationDelay--;
+	}
+}
+
+
+void FDSChannel::ClearRegisters()
+{
+	WriteRegister(0x4080, 0x80);
+	WriteRegister(0x4082, 0x00);
+	WriteRegister(0x4083, 0x80);
+	WriteRegister(0x408A, 0xFF);
+	WriteRegister(0x4086, 0x00);
+	WriteRegister(0x4087, 0x00);
+	WriteRegister(0x4084, 0x00);
+	m_bAutoModulation = false;
+	m_iModulationOffset = 0;
+	m_iVolModMode = 0;
+	m_iVolModRate = 0;
+	m_bVolModTrigger = false;
+	m_iModTable.fill(0);
+	m_iWaveTable.fill(0);
+}
+
+
+void FDSChannel::WriteModTable()
+{
+	WriteRegister(0x4087, 0x80);
+	for(int i = 0; i < 32; ++i)
+		WriteRegister(0x4088, static_cast<uint8>(m_iModTable[i]));
+	WriteRegister(0x4085, 0x00);
+}
+
+
+void FDSChannel::FillFDSWave(const int8 *buffer)
+{
+	if(memcmp(m_iWaveTable.data(), buffer, m_iWaveTable.size()))
+	{
+		memcpy(m_iWaveTable.data(), buffer, m_iWaveTable.size());
+		WriteRegister(0x4089, 0x80);
+		for(int i = 0; i < 0x40; ++i)
+			WriteRegister(static_cast<uint16>(0x4040 + i), static_cast<uint8>(m_iWaveTable[i]));
+		WriteRegister(0x4089, 0x00);
+	}
+}
+
+
+void FDSChannel::FillFDSModTable(const int8 *buffer)
+{
+	if(memcmp(m_iModTable.data(), buffer, m_iModTable.size()))
+	{
+		memcpy(m_iModTable.data(), buffer, m_iModTable.size());
+		WriteModTable();
+	}
+}
+
+
+void Channel::UpdateFDSTables()
+{
+	const auto &inst = m_pInstHandler->instrument;
+	if(!inst || inst->type != INST_FDS)
+		return;
+	FillFDSWave(inst->fdsWave.data());
+	FillFDSModTable(inst->fdsMod.data());
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
 // APU (C2A03)
 
 struct APU::Core
@@ -1682,6 +1937,7 @@ struct APU::Core
 	xgm::NES_CPU cpu;
 	SampleMem sampleMem;
 	Namco163Audio n163;
+	FdsAudio fds;
 };
 
 
@@ -1710,6 +1966,7 @@ void APU::SetMask(int mask)
 	m_core->apu1.SetMask(mask & 3);
 	m_core->apu2.SetMask((mask >> 2) & 7);
 	m_n163Mask = (mask >> CH_N163_1) & 0xFF;
+	m_fdsMute = (mask >> CH_FDS) & 1;
 }
 
 
@@ -1724,7 +1981,9 @@ void APU::Reset()
 	m_apu2.Reset();
 	m_core->n163.Reset();
 	m_core->n163.SetMixing(false);
-	m_level[2] = 0;
+	m_core->fds.Reset();
+	m_level[2] = m_level[3] = 0;
+	m_fdsLowPass = 0.0;
 	m_n163LowPass = 0.0;
 	for(auto &lane : m_lanes)
 		lane.Reset();
@@ -1751,6 +2010,9 @@ void APU::Write(uint16 address, uint8 value)
 	{
 		m_core->apu1.Write(address, value);
 		m_core->apu2.Write(address, value);
+	} else if((m_expansion & 4) && address >= 0x4040 && address <= 0x408A)
+	{
+		m_core->fds.WriteRegister(address, value);
 	} else if((m_expansion & 16) && ((address >= 0x4800 && address <= 0x4FFF) || address >= 0xE000))
 	{
 		m_core->n163.WriteRegister(address, value);
@@ -1768,6 +2030,7 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 	// Фильтр басов Blip_Buffer у Dn — 30 Гц, у N163 свой фильтр верхов 12 кГц.
 	const double dcCoef = 1.0 - std::exp(-6.283185307179586 * 30.0 / rate);
 	const double n163Alpha = 1.0 - std::exp(-6.283185307179586 * 12000.0 / rate);
+	const double fdsAlpha = 1.0 - std::exp(-6.283185307179586 * 2000.0 / rate);
 	// CMixer::GetAttenuation (смешивание по-старому): запас под расширения.
 	double attenuation = 1.0;
 	if(m_expansion & 1) attenuation *= 0.80;
@@ -1833,6 +2096,31 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 				now++;
 			}
 		}
+		if(m_expansion & 4)
+		{
+			// CFDS::Process
+			auto &fds = m_core->fds;
+			now = 0;
+			while(now < total)
+			{
+				const uint32 skip = std::min<uint32>(fds.ClockAudioMaxSkip(), total - now);
+				if(skip > 0)
+				{
+					fds.SkipClockAudio(skip);
+					now += skip;
+				}
+				if(now >= total)
+					break;
+				const int32 sample = static_cast<int32>(fds.ClockAudio());
+				const int32 out = m_fdsMute ? 0 : sample;
+				if(out != m_level[3])
+				{
+					m_lanes[3].Add(out - m_level[3], std::clamp(static_cast<double>(now) / clocksPerSample, 0.0, 0.999999));
+					m_level[3] = out;
+				}
+				now++;
+			}
+		}
 		double mix = 0.0;
 		for(int lane = 0; lane < 2; lane++)
 		{
@@ -1846,6 +2134,12 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 		{
 			m_n163LowPass += n163Alpha * (m_lanes[2].Pop() * n163Volume - m_n163LowPass);
 			mix += m_n163LowPass;
+		}
+		if(m_expansion & 4)
+		{
+			// CFDS::UpdateMixLevel: v * 1.122 на 256 * 1152, затем фильтр 2 кГц.
+			m_fdsLowPass += fdsAlpha * (m_lanes[3].Pop() * attenuation * 1.122 / (256.0 * 1152.0) - m_fdsLowPass);
+			mix += m_fdsLowPass;
 		}
 		const int32 out = static_cast<int32>(mix * gain);
 		target[2 * i] += out;
@@ -1866,6 +2160,7 @@ Chip::Chip()
 	m_channels[CH_DPCM] = std::make_unique<DPCM2A03>();
 	for(int i = 0; i < 8; i++)
 		m_channels[CH_N163_1 + i] = std::make_unique<N163Channel>(static_cast<ChannelID>(CH_N163_1 + i));
+	m_channels[CH_FDS] = std::make_unique<FDSChannel>();
 	Reset(true, 0, 0);
 }
 
@@ -1890,8 +2185,10 @@ bool Chip::Active(ChannelID id) const
 {
 	if(id < CH_N163_1)
 		return true;
-	if(id < CH_COUNT)
+	if(id < CH_FDS)
 		return id - CH_N163_1 < m_n163Channels;
+	if(id == CH_FDS)
+		return (m_expansion & 4) != 0;
 	return false;
 }
 

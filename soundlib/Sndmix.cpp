@@ -2151,10 +2151,25 @@ std::pair<SamplePosition, uint32> CSoundFile::GetChannelIncrement(const ModChann
 ////////////////////////////////////////////////////////////////////////////////////////////
 // Handles envelopes & mixer setup
 
-// Эффект ячейки OpenMPT -> эффект FamiTracker для канала FT.
-static uint8 FamiTrackerEffect(EffectCommand cmd)
+// Эффект ячейки OpenMPT -> эффект FamiTracker для канала FT. Буквы E, H, I,
+// J, Z у FT значат разное на разных чипах, как и здесь.
+static uint8 FamiTrackerEffect(EffectCommand cmd, int channel)
 {
 	using namespace FamiTracker;
+	if(channel == CH_FDS)
+	{
+		switch(cmd)
+		{
+		case CMD_FT_VOLUME: return EF_FDS_VOLUME;
+		case CMD_FT_SWEEPUP: return EF_FDS_MOD_DEPTH;
+		case CMD_FT_SWEEPDOWN: return EF_FDS_MOD_SPEED_HI;
+		case CMD_FT_DAC: return EF_FDS_MOD_BIAS;
+		default: break;
+		}
+	} else if(channel >= CH_N163_1 && channel <= CH_N163_8 && cmd == CMD_FT_DAC)
+	{
+		return EF_N163_WAVE_BUFFER;
+	}
 	switch(cmd)
 	{
 	case CMD_ARPEGGIO: return EF_ARPEGGIO;
@@ -2278,7 +2293,7 @@ bool CSoundFile::FamiTrackerTick()
 			for(uint8 slot = 0; slot < std::min<uint8>(ModCommand::Effects(), MaxEffectColumns); slot++)
 			{
 				const auto [cmd, param] = m.GetEffect(slot);
-				uint8 eff = FamiTrackerEffect(cmd);
+				uint8 eff = FamiTrackerEffect(cmd, id);
 				// Глобальные эффекты (CSoundGen::EvaluateGlobalEffects).
 				switch(eff)
 				{

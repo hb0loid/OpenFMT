@@ -72,6 +72,7 @@ enum ChannelID : uint8
 {
 	CH_SQUARE1, CH_SQUARE2, CH_TRIANGLE, CH_NOISE, CH_DPCM,
 	CH_N163_1, CH_N163_2, CH_N163_3, CH_N163_4, CH_N163_5, CH_N163_6, CH_N163_7, CH_N163_8,
+	CH_FDS,
 	CH_COUNT,
 	CH_COUNT2A03 = CH_N163_1,
 };
@@ -109,6 +110,10 @@ struct Instrument
 	// N163
 	int waveSize = 32, wavePos = 0;
 	std::vector<std::array<int8, N163MaxWaveSize>> waves;
+	// FDS: волна, таблица модуляции, скорость, глубина и задержка модуляции
+	std::array<int8, 64> fdsWave{};
+	std::array<int8, 32> fdsMod{};
+	int modSpeed = 0, modDepth = 0, modDelay = 0;
 };
 
 struct ChanNote
@@ -121,7 +126,7 @@ struct ChanNote
 // Таблицы периодов и вибрато — как CSoundGen::DocumentPropertiesChanged.
 struct Tables
 {
-	std::array<uint32, NoteCount> ntsc{}, n163{};
+	std::array<uint32, NoteCount> ntsc{}, n163{}, fds{};
 	std::array<int, 256> vibrato{};
 	bool newVibrato = true;
 
@@ -172,7 +177,6 @@ protected:
 	int GetVibrato() const;
 	int GetTremolo() const;
 	int GetFinePitch() const { return 0x80 - m_iFinePitch; }
-	int CalculateVolume() const;
 	int LimitVolume(int volume) const;
 	void WriteRegister(uint16 reg, uint8 value);
 
@@ -205,6 +209,12 @@ public:
 	virtual void SetWavePosition(int) {}
 	virtual void SetWaveCount(int) {}
 	virtual void FillWaveRAM(const uint8 *, int) {}
+	// FDS
+	virtual void SetFMSpeed(int) {}
+	virtual void SetFMDepth(int) {}
+	virtual void SetFMDelay(int) {}
+	virtual void FillFDSWave(const int8 *) {}
+	virtual void FillFDSModTable(const int8 *) {}
 
 	// DPCM
 	virtual void WriteDCOffset(unsigned char) {}
@@ -216,7 +226,7 @@ protected:
 	struct InstHandler
 	{
 		enum State { SEQ_STATE_DISABLED, SEQ_STATE_RUNNING, SEQ_STATE_END, SEQ_STATE_HALT };
-		bool dpcm = false, n163 = false;
+		bool dpcm = false, n163 = false, fds = false;
 		int defaultVolume = 0x0F, defaultDuty = 0;
 		// CSeqInstHandlerN163: волна, записанная в RAM чипа, и прошлая.
 		std::array<uint8, N163MaxWaveSize / 2> waveCurrent{}, wavePrevious{};
@@ -233,6 +243,9 @@ protected:
 	void InstUpdate();
 	void ProcessSequence(int index, int setting, int value);
 	void UpdateWave();
+	void UpdateFDSTables();
+	virtual int CalculateVolume() const;
+	int CalculateFrequency(bool multiplyByHarmonic) const;
 
 	ChannelID m_id;
 	APU *m_apu = nullptr;
@@ -390,7 +403,39 @@ protected:
 	int m_iWaveLen = 4, m_iWavePos = 0, m_iWavePosOld = 0, m_iWaveCount = 0, m_iChannels = 1;
 };
 
-// Ядро 2A03 (nsfplay, как C2A03 у Dn), N163 (Mesen) и вывод на частоте микшера.
+// CChannelHandlerFDS
+class FDSChannel final : public Channel
+{
+public:
+	FDSChannel() : Channel(CH_FDS, 0xFFF, 32) {}
+	void RefreshChannel() override;
+	void ResetChannel() override { m_pNoteLookupTable = m_tables->fds.data(); Channel::ResetChannel(); }
+	void SetFMSpeed(int speed) override { m_iModulationSpeed = speed; }
+	void SetFMDepth(int depth) override { m_iModulationDepth = depth; }
+	void SetFMDelay(int delay) override { m_iModulationDelay = delay; }
+	void FillFDSWave(const int8 *buffer) override;
+	void FillFDSModTable(const int8 *buffer) override;
+protected:
+	void HandleNoteData(ChanNote &note, int effColumns) override;
+	bool HandleEffect(uint8 effNum, uint8 effParam) override;
+	void HandleEmptyNote() override {}
+	void HandleCut() override { CutNote(); }
+	void HandleRelease() override { if(!m_bRelease) ReleaseNote(); }
+	bool CreateInstHandler(InstType type) override;
+	int CalculateVolume() const override;
+	int CalculatePeriod() const override { return CalculateFrequency(true); }
+	void ClearRegisters() override;
+	void WriteModTable();
+
+	std::array<int8, 32> m_iModTable{};
+	std::array<int8, 64> m_iWaveTable{};
+	int m_iModulationSpeed = 0, m_iModulationDepth = 0, m_iModulationDelay = 0, m_iModulationOffset = 0;
+	int m_iEffModDepth = -1, m_iEffModSpeedHi = -1, m_iEffModSpeedLo = -1;
+	bool m_bAutoModulation = false, m_bVolModTrigger = false;
+	int m_iVolModMode = 0, m_iVolModRate = 0;
+};
+
+// Ядро 2A03 (nsfplay, как C2A03 у Dn), N163 и FDS (Mesen) и вывод на частоте микшера.
 class APU
 {
 public:
@@ -409,8 +454,10 @@ private:
 	// поэтому они видны только в FamiTracker.cpp.
 	struct Core;
 	std::unique_ptr<Core> m_core;
-	Blip::Lane m_lanes[3];  // меандры, TND, N163
-	int32 m_level[3]{};
+	Blip::Lane m_lanes[4];  // меандры, TND, N163, FDS
+	int32 m_level[4]{};
+	double m_fdsLowPass = 0.0;
+	bool m_fdsMute = false;
 	double m_clockFraction = 0.0;
 	double m_dc[2]{};
 	double m_n163LowPass = 0.0;
