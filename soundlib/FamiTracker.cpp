@@ -2077,7 +2077,10 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 			// CN163::Process: каждые 15 тактов чип обновляет очередной канал;
 			// выход — сумма каналов, делённая на их число (Namco163Audio, линейно).
 			const int channels = n163.GetNumberOfChannels();
-			n163Volume = ((channels == 0) ? 1.3 : (1.5 + channels / 1.5)) * attenuation * 1.1 / 1600.0;
+			// Замер по выгрузке Dn (четыре песни): N163 громче своей формулы в 1,12
+			// раза, и приглушение за FDS (0,90) к нему применяется, хотя к 2A03 — нет.
+			const double n163Attenuation = attenuation * ((m_expansion & 4) ? 0.90 : 1.0) * 1.12;
+			n163Volume = ((channels == 0) ? 1.3 : (1.5 + channels / 1.5)) * n163Attenuation * 1.1 / 1600.0;
 			now = 0;
 			while(now < total)
 			{

@@ -58,7 +58,8 @@ enum Effect : uint8
 	EF_COUNT
 };
 
-enum Note : uint8 { NONE = 0, NOTE_C = 1, NOTE_B = 12, HALT = 13, RELEASE = 14, ECHO = 15 };
+// Как note_t у FT: 13 — отпускание («===» в тексте FT), 14 — обрыв («---»).
+enum Note : uint8 { NONE = 0, NOTE_C = 1, NOTE_B = 12, RELEASE = 13, HALT = 14, ECHO = 15 };
 
 enum SeqType { SEQ_VOLUME, SEQ_ARPEGGIO, SEQ_PITCH, SEQ_HIPITCH, SEQ_DUTYCYCLE, SEQ_COUNT };
 enum ArpSetting { SETTING_ARP_ABSOLUTE, SETTING_ARP_FIXED, SETTING_ARP_RELATIVE, SETTING_ARP_SCHEME };
