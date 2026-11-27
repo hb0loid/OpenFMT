@@ -120,6 +120,7 @@ protected:
 	uint8 m_lfoSpeed = 0x08;  // Регистр 0x22 YM2612 для новых чипов
 	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни
 	bool m_lfoRunning = false;  // Песня задала LFO командой
+	int16 m_opmLfo = -1;  // Частота LFO YM2151 после `%xx`; -1 — ведут инструменты
 	uint32 m_rate;
 
 	static void Write(Chip &chip, uint16 reg, uint8 value)
@@ -238,7 +239,10 @@ protected:
 		// звук сразу, как и в Furnace.
 		if(useOPM)
 		{
-			Write(chip, 0x18, 0x00);
+			// Furnace после сброса держит LFO YM2151 в сбросе (бит 1 регистра
+			// 0x01): счётчик стоит на нуле, пока LFO не включат.
+			Write(chip, 0x01, (m_opmLfo > 0) ? uint8(0x00) : uint8(0x02));
+			Write(chip, 0x18, static_cast<uint8>(std::max<int16>(m_opmLfo, 0)));
 			Write(chip, 0x19, 0x7F);
 			Write(chip, 0x19, 0x80 | 0x7F);
 			Write(chip, 0x1B, 0x00);
@@ -256,6 +260,7 @@ protected:
 			return;
 		if(chip.isOPM)
 		{
+			Write(chip, 0x01, 0x00);
 			Write(chip, 0x18, lfo[FMLfoRate]);
 			Write(chip, 0x19, static_cast<uint8>(lfo[FMLfoAMD] & 0x7F));
 			Write(chip, 0x19, static_cast<uint8>(0x80 | (lfo[FMLfoPMD] & 0x7F)));
@@ -398,6 +403,7 @@ public:
 	{
 		m_lfoSpeed = 0x08;
 		m_lfoRunning = false;
+		m_opmLfo = -1;
 		m_songFrames = 0;
 		for(auto &chip : m_chips)
 		{
@@ -502,7 +508,7 @@ public:
 		// LFO YM2612, который песня ведёт командами `>xx`, инструменту не
 		// принадлежит: иначе нота включала LFO посреди паузы и тут же снимала
 		// перезапуск, поставленный в том же тике (Thunder Force IV).
-		if(chip.isOPM || !m_lfoRunning)
+		if(chip.isOPM ? m_opmLfo < 0 : !m_lfoRunning)
 			WriteChipLfo(chip, lfo);
 		if(slot.source != patch)
 		{
@@ -566,6 +572,20 @@ public:
 			// выключенным LFO; включим обратно после него, в Mix.
 			chip.lfoRestart = (speed & 0x20) != 0;
 			Write(chip, 0x22, chip.lfoRestart ? uint8(0x00) : m_lfoSpeed);
+		}
+	}
+
+	// Частота LFO YM2151 (17xx у Furnace): 0 — LFO в сбросе, иначе идёт.
+	// Глубины и форму не трогаем: они остаются после сброса или от инструмента.
+	void OpmLfo(uint8 rate)
+	{
+		m_opmLfo = rate;
+		for(auto &chip : m_chips)
+		{
+			if(!chip.Exists() || !chip.isOPM)
+				continue;
+			Write(chip, 0x01, rate ? uint8(0x00) : uint8(0x02));
+			Write(chip, 0x18, rate);
 		}
 	}
 
@@ -816,7 +836,7 @@ public:
 			for(uint8 i = 0; i < chip.NumChannels(); i++)
 				assigned |= chip.slots[i].channel != CHANNELINDEX_INVALID;
 			// LFO, заданный песней, идёт и без звучащих голосов.
-			if(!assigned && (!m_lfoRunning || chip.isOPM))
+			if(!assigned && (chip.isOPM ? m_opmLfo <= 0 : !m_lfoRunning))
 			{
 				chip.clockStale = true;
 				continue;

@@ -70,6 +70,7 @@ public:
 	int16 m_fmLfoSpeed = -1;      // LFO чипа FM после эффекта; -1 — не менялся
 	uint32 m_fmLfoCounter = 0;    // Счётчик LFO YM2612 по счёту перемотки на момент m_fmLfoTime
 	double m_fmLfoTime = 0.0;
+	int16 m_fmOpmLfo = -1;        // Частота LFO YM2151 после `%xx`; -1 — не менялась
 protected:
 	// Global volume ramping
 	int32 m_nSamplesToGlobalVolRampDest = 0, m_nGlobalVolumeRampAmount = 0;

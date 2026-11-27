@@ -110,6 +110,8 @@ public:
 	void FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level);
 	void FMLfoDepth(CHANNELINDEX c, uint8 depth);
 	void FMLfoSpeed(uint8 speed);
+	// Частота LFO YM2151 (LFRQ); 0 держит LFO в сбросе, как 1700 у Furnace.
+	void FMOpmLfo(uint8 rate);
 	// Фаза LFO YM2612 после перемотки: счётчик чипа и его ход за seconds.
 	void FMLfoCounter(uint32 counter);
 	// Время песни в выходных отсчётах — для общих счётчиков чипов после перемотки.

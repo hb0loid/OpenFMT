@@ -97,6 +97,7 @@ public:
 		state->m_nGlobalVolume = sndFile.m_nDefaultGlobalVolume;
 		state->m_furnaceArpSpeed = 0;
 		state->m_fmLfoSpeed = -1;
+		state->m_fmOpmLfo = -1;
 		state->m_lastMovedChannel = CHANNELINDEX_INVALID;
 		state->m_globalScriptState.Initialize(sndFile);
 		chnSettings.assign(sndFile.GetNumChannels(), {});
@@ -1118,6 +1119,9 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 						playState.m_fmLfoCounter = OPL::FMLfoAdvance(0, 0x10, memory.elapsedTime);
 					playState.m_fmLfoTime = memory.elapsedTime;
 					playState.m_fmLfoSpeed = chipParam;
+				} else if(chipCommand == CMD_FM_OPM_LFO)
+				{
+					playState.m_fmOpmLfo = chipParam;
 				} else if(chipCommand == CMD_ARP_SPEED && chipParam)
 				{
 					playState.m_furnaceArpSpeed = chipParam;
@@ -1671,6 +1675,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			m_PlayState.m_nGlobalVolume = m_nDefaultGlobalVolume;
 			m_PlayState.m_furnaceArpSpeed = 0;
 			m_PlayState.m_fmLfoSpeed = -1;
+			m_PlayState.m_fmOpmLfo = -1;
 		}
 		// When adjusting the playback status, we will also want to update the visited rows vector according to the current position.
 		if(sequence != Order.GetCurrentSequenceIndex())
@@ -2901,6 +2906,11 @@ bool CSoundFile::ProcessEffects()
 					m_PlayState.m_fmLfoSpeed = param;
 					if(m_opl)
 						m_opl->FMLfoSpeed(static_cast<uint8>(param));
+				} else if(cmd == CMD_FM_OPM_LFO)
+				{
+					m_PlayState.m_fmOpmLfo = param;
+					if(m_opl)
+						m_opl->FMOpmLfo(static_cast<uint8>(param));
 				}
 			}
 		}
@@ -4205,6 +4215,7 @@ bool CSoundFile::ProcessEffects()
 			break;
 
 		case CMD_FM_LFO_SPEED:
+		case CMD_FM_OPM_LFO:
 		case CMD_ARP_SPEED:
 			// Уже учтено перед проходом по каналам.
 			break;
@@ -4510,6 +4521,10 @@ void CSoundFile::RestoreChipVoices()
 	// не нужен, он уже в счётчике.
 	const auto restoreLfo = [&]()
 	{
+		// LFO YM2151: только частота, фаза его счётчика после перемотки не
+		// восстанавливается.
+		if(m_PlayState.m_fmOpmLfo >= 0)
+			m_opl->FMOpmLfo(static_cast<uint8>(m_PlayState.m_fmOpmLfo));
 		if(m_PlayState.m_fmLfoSpeed < 0)
 			return;
 		const auto speed = static_cast<uint8>(m_PlayState.m_fmLfoSpeed);

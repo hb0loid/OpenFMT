@@ -146,6 +146,7 @@ static constexpr MPTEffectInfo gFXInfo[] =
 	{CMD_FM_LFO_DEPTH, 0, 0, 0x37, MOD_TYPE_MPT, _T("FM LFO Depth (x = tremolo, y = vibrato)")},
 	{CMD_FM_LFO_SPEED, 0, 0, 0x27, MOD_TYPE_MPT, _T("FM LFO Speed (00 = off, 1x = speed, 2x = restart)")},
 	{CMD_FM_KEYOFF, 0, 0, 0, MOD_TYPE_MPT, _T("FM Key Off")},
+	{CMD_FM_OPM_LFO, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FM YM2151 LFO Frequency (00 = stop)")},
 };
 
 

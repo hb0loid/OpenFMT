@@ -453,6 +453,16 @@ void OPL::FMLfoSpeed(uint8 speed)
 }
 
 
+void OPL::FMOpmLfo(uint8 rate)
+{
+	if(m_logger)
+		return;
+	if(!m_opn2)
+		m_opn2 = std::make_unique<OPN2>(m_sampleRate, m_songFrames);
+	m_opn2->OpmLfo(rate);
+}
+
+
 void OPL::FMSongClock(uint64 frames)
 {
 	m_songFrames = frames;

@@ -130,6 +130,7 @@ enum EffectCommand : uint8
 	CMD_FM_LFO_DEPTH       = 64, // глубина LFO канала FM: x — тремоло (AMS), y — вибрато (FMS), до следующей ноты
 	CMD_FM_LFO_SPEED       = 65, // LFO чипа YM2612: 00 — выключен, 1x — скорость x (как 10xx у Furnace), 2x — с перезапуском фазы
 	CMD_FM_KEYOFF          = 66, // отпустить клавишу голоса чипа, не трогая ноту строки (высоту затухания)
+	CMD_FM_OPM_LFO         = 67, // частота LFO чипа YM2151 (LFRQ, как 17xx у Furnace); 00 — LFO стоит в сбросе
 	MAX_EFFECTS
 };
 

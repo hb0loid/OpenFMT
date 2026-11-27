@@ -1832,6 +1832,16 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 								continue;
 							command = CMD_ARP_SPEED;
 							argument = value;
+						} else if(fx == 0x10 && voice == FurVoice::OPN2)
+						{
+							// 10xy: x — включить (Furnace берёт бит 0 в бит 3 регистра
+							// 0x22), y — скорость. Выключение обнуляет счётчик LFO.
+							command = CMD_FM_LFO_SPEED;
+							argument = (value & 0x10) ? static_cast<uint8>(0x10 | (value & 7)) : uint8(0);
+						} else if(fx == 0x17 && voice == FurVoice::OPM)
+						{
+							command = CMD_FM_OPM_LFO;
+							argument = value;
 						} else if(fx >= 0x12 && fx <= 0x15 && (voice == FurVoice::OPN2 || voice == FurVoice::OPM))
 						{
 							command = static_cast<EffectCommand>(CMD_FM_LEVEL1 + fx - 0x12);
@@ -1892,6 +1902,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							case CMD_FM_LEVEL3:
 							case CMD_FM_LEVEL4:
 							case CMD_ARP_SPEED:
+							case CMD_FM_LFO_SPEED:
+							case CMD_FM_OPM_LFO:
 								return 5;
 							case CMD_SPEED:
 							case CMD_TEMPO:
