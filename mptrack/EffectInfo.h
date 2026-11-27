@@ -45,6 +45,9 @@ public:
 	bool GetEffectNameEx(CString &pszName, const ModCommand &m, uint32 param, CHANNELINDEX chn) const;
 	// Check whether an effect is extended (with parameter nibbles)
 	bool IsExtendedEffect(UINT ndx) const;
+	// Есть ли команда у этой песни: у песни FT — только команды под буквами FT,
+	// команды чипа — только если в песне есть инструмент этого чипа.
+	bool IsEffectAvailable(UINT ndx) const;
 	// Map an effect value to slider position
 	UINT MapValueToPos(UINT ndx, UINT param) const;
 	// Map slider position to an effect value

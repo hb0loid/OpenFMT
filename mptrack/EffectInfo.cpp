@@ -14,6 +14,7 @@
 #include "../soundlib/Sndfile.h"
 #include "../soundlib/mod_specifications.h"
 #include "../soundlib/Tables.h"
+#include "../soundlib/FamiTracker.h"
 
 
 OPENMPT_NAMESPACE_BEGIN
@@ -192,6 +193,43 @@ bool EffectInfo::IsExtendedEffect(UINT ndx) const
 }
 
 
+bool EffectInfo::IsEffectAvailable(UINT ndx) const
+{
+	if(ndx >= std::size(gFXInfo))
+		return false;
+	const EffectCommand effect = gFXInfo[ndx].effect;
+	// Песню FT играет свой драйвер: ему понятны только команды под буквами FT.
+	if(sndFile.m_famiTracker)
+		return FamiTracker::LetterOfEffect(effect) != 0 && gFXInfo[ndx].paramMask == 0;
+	if(!(sndFile.GetType() & gFXInfo[ndx].supportedFormats))
+		return false;
+	if(effect >= CMD_FT_SPEED)
+		return false;
+	if(effect < CMD_PSG_NOISE)
+		return true;
+	bool opn = false, opm = false, psg = false;
+	for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
+	{
+		const ModSample &sample = sndFile.GetSample(smp);
+		if(sample.isOPM)
+			opm = true;
+		else if(sample.isOPN2)
+			opn = true;
+		if(sample.psg)
+			psg = true;
+	}
+	switch(effect)
+	{
+	case CMD_PSG_NOISE: return psg;
+	case CMD_FM_LFO_SPEED: return opn;
+	case CMD_FM_OPM_LFO: return opm;
+	case CMD_FM_KEYOFF:
+	case CMD_ARP_SPEED: return opn || opm || psg;
+	default: return opn || opm;
+	}
+}
+
+
 bool EffectInfo::GetEffectName(CString &pszDescription, ModCommand::COMMAND command, UINT param, bool addCommandFormat) const
 {
 	bool bSupported;
@@ -206,12 +244,12 @@ bool EffectInfo::GetEffectName(CString &pszDescription, ModCommand::COMMAND comm
 			// if format is compatible, everything is fine. if not, let's still search
 			// for another command. this fixes searching for the EFx command, which
 			// does different things in MOD format.
-			if((sndFile.GetType() & gFXInfo[i].supportedFormats))
+			if(IsEffectAvailable(i))
 				break;
 		}
 	}
 	if (fxndx == std::size(gFXInfo)) return false;
-	bSupported = ((sndFile.GetType() & gFXInfo[fxndx].supportedFormats));
+	bSupported = IsEffectAvailable(fxndx);
 	if (gFXInfo[fxndx].name)
 	{
 		if (addCommandFormat && bSupported)
@@ -237,7 +275,7 @@ LONG EffectInfo::GetIndexFromEffect(ModCommand::COMMAND command, ModCommand::PAR
 			&& ((param & gFXInfo[i].paramMask) == gFXInfo[i].paramValue)) // Value
 		{
 			ndx = i;
-			if((sndFile.GetType() & gFXInfo[i].supportedFormats))
+			if(IsEffectAvailable(i))
 				break; // found fitting format; this is correct for sure
 		}
 	}
@@ -302,7 +340,7 @@ bool EffectInfo::GetEffectInfo(UINT ndx, CString *s, bool addCommandFormat, ModC
 	if (s) s->Empty();
 	if (prangeMin) *prangeMin = 0;
 	if (prangeMax) *prangeMax = 0;
-	if ((ndx >= std::size(gFXInfo)) || (!(sndFile.GetType() & gFXInfo[ndx].supportedFormats))) return FALSE;
+	if(!IsEffectAvailable(ndx)) return FALSE;
 	if (s) GetEffectName(*s, gFXInfo[ndx].effect, gFXInfo[ndx].paramValue, addCommandFormat);
 	if ((prangeMin) && (prangeMax))
 	{
