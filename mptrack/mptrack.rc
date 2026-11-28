@@ -649,6 +649,21 @@ BEGIN
     CONTROL         "",2557,"msctls_trackbar32",TBS_TOOLTIPS | WS_TABSTOP,394,149,55,12
 END
 
+IDD_NEW_FAMITRACKER DIALOGEX 0, 0, 214, 104
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "New FamiTracker Song"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT           "The song always has the five 2A03 channels.",IDC_STATIC,7,7,200,9
+    CONTROL         "FDS channel",IDC_NEWFT_FDS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,24,100,10
+    LTEXT           "N163 channels",IDC_STATIC,7,43,60,9
+    COMBOBOX        IDC_NEWFT_N163,72,41,48,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Machine",IDC_STATIC,7,62,60,9
+    COMBOBOX        IDC_NEWFT_RATE,72,60,90,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "OK",IDOK,103,83,50,14
+    PUSHBUTTON      "Cancel",IDCANCEL,157,83,50,14
+END
+
 IDD_FT_INSTRUMENT DIALOGEX 0, 0, 400, 200
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD | WS_CLIPCHILDREN
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
@@ -2862,6 +2877,7 @@ BEGIN
             MENUITEM "M&OD (Amiga)",                ID_FILE_NEWMOD
             MENUITEM "MOD (&PC)",                   ID_FILE_NEWMOD_PC
             MENUITEM "Open&MPT Module",             ID_NEW_MPT
+            MENUITEM "&FamiTracker Song...",        ID_NEW_FAMITRACKER
         END
         MENUITEM "&Open...\tCtrl+O",            ID_FILE_OPEN
         MENUITEM "Open template",               65535

@@ -2468,6 +2468,285 @@ std::shared_ptr<Song> DeserializeSong(const std::string &data)
 	return song;
 }
 
+
+namespace
+{
+void WriteSequence(Writer &w, const Sequence *seq)
+{
+	const int count = seq ? static_cast<int>(seq->items.size()) : 0;
+	w.I32(count);
+	w.I32(seq ? seq->loop : -1);
+	w.I32(seq ? seq->release : -1);
+	w.I32(seq ? seq->setting : 0);
+	for(int i = 0; i < count; i++)
+		w.U8(seq->items[i]);
+}
+
+// Пункт последовательности после счётчика: петля, отпускание, режим, шаги.
+std::shared_ptr<Sequence> ReadSequence(Reader &r, int count, bool hasRelease, bool hasSetting)
+{
+	auto seq = std::make_shared<Sequence>();
+	const int kept = std::min(count, 252);
+	seq->loop = r.I32();
+	seq->release = hasRelease ? r.I32() : -1;
+	seq->setting = hasSetting ? r.I32() : 0;
+	for(int i = 0; i < count; i++)
+	{
+		const auto v = static_cast<int8>(r.U8());
+		if(i < kept)
+			seq->items.push_back(v);
+	}
+	if(seq->loop < -1 || seq->loop >= kept)
+		seq->loop = -1;
+	if(seq->release < -1 || seq->release >= kept)
+		seq->release = -1;
+	return seq;
+}
+}  // namespace
+
+
+std::string ReadFTI(const std::string &data, FTIFile &result)
+{
+	if(data.size() < 7 || data.compare(0, 3, "FTI") != 0)
+		return "Not a FamiTracker instrument file.";
+	if(data[3] < '0' || data[3] > '9' || data[4] != '.' || data[5] < '0' || data[5] > '9')
+		return "Unknown FamiTracker instrument version.";
+	const int version = (data[3] - '0') * 10 + (data[5] - '0');
+	if(version < 20)
+		return "FamiTracker instrument files older than 2.0 are not supported.";
+	if(version > 25)
+		return "This FamiTracker instrument file is newer than supported.";
+	Reader r{data};
+	r.pos = 6;
+	auto inst = std::make_shared<Instrument>();
+	const uint8 type = r.U8();
+	inst->type = static_cast<InstType>(type == INST_NONE ? INST_2A03 : type);
+	const int nameLength = r.I32();
+	if(nameLength < 0 || nameLength > 255)
+		return "Broken instrument name.";
+	result.name.resize(nameLength);
+	r.Bytes(result.name.data(), nameLength);
+
+	const auto readSequences = [&]() -> bool
+	{
+		const int count = r.U8();
+		if(count > SEQ_COUNT)
+			return false;
+		for(int i = 0; i < count; i++)
+		{
+			if(r.U8() != 1)
+				continue;
+			const int items = r.I32();
+			if(items < 0 || items > 255)
+				return false;
+			inst->seq[i] = ReadSequence(r, items, version > 20, version >= 22);
+		}
+		return r.ok;
+	};
+
+	switch(inst->type)
+	{
+	case INST_2A03:
+	{
+		if(!readSequences())
+			return "Broken instrument macros.";
+		const uint32 keys = static_cast<uint32>(r.I32());
+		if(keys > static_cast<uint32>(NoteCount))
+			return "Broken DPCM key map.";
+		for(uint32 i = 0; i < keys; i++)
+		{
+			const uint8 index = r.U8();
+			const uint8 sample = r.U8();
+			const uint8 pitch = r.U8();
+			const int8 delta = (version >= 24) ? static_cast<int8>(r.U8()) : int8(-1);
+			if(index >= NoteCount)
+				continue;
+			DPCMKey &key = inst->keys[index / 12][index % 12];
+			key.sample = (sample <= MaxDPCMSamples) ? sample : 0;
+			key.pitch = pitch & 0x8F;
+			key.delta = (delta >= -1) ? delta : int8(-1);
+		}
+		const uint32 count = static_cast<uint32>(r.I32());
+		if(count > MaxDPCMSamples)
+			return "Broken DPCM sample list.";
+		for(uint32 i = 0; i < count; i++)
+		{
+			const int index = r.I32();
+			const int length = r.I32();
+			if(index < 0 || index >= static_cast<int>(MaxDPCMSamples) || length < 0 || length > 255)
+				return "Broken DPCM sample.";
+			auto sample = std::make_shared<DSample>();
+			sample->name.resize(length);
+			r.Bytes(sample->name.data(), length);
+			const int size = r.I32();
+			if(size < 0 || size > 0x40000)
+				return "Broken DPCM sample.";
+			sample->data.resize(size);
+			r.Bytes(sample->data.data(), size);
+			result.samples.push_back({index, std::move(sample)});
+		}
+		break;
+	}
+	case INST_VRC6:
+	case INST_S5B:
+		if(!readSequences())
+			return "Broken instrument macros.";
+		break;
+	case INST_N163:
+	{
+		if(!readSequences())
+			return "Broken instrument macros.";
+		const int size = r.I32(), pos = r.I32(), count = r.I32();
+		if(size < 4 || size > N163MaxWaveSize || pos < 0 || pos > 255 || count < 1 || count > N163MaxWaveCount)
+			return "Broken N163 waves.";
+		inst->waveSize = size;
+		inst->wavePos = pos;
+		inst->waves.resize(count);
+		for(auto &wave : inst->waves)
+		{
+			for(int i = 0; i < size; i++)
+				wave[i] = static_cast<int8>(r.U8() & 0x0F);
+		}
+		break;
+	}
+	case INST_FDS:
+	{
+		for(auto &v : inst->fdsWave)
+			v = static_cast<int8>(std::min<int>(r.U8(), 63));
+		for(auto &v : inst->fdsMod)
+			v = static_cast<int8>(std::min<int>(r.U8(), 7));
+		inst->modSpeed = std::clamp(r.I32(), 0, 4095);
+		inst->modDepth = std::clamp(r.I32(), 0, 63);
+		inst->modDelay = std::clamp(r.I32(), 0, 255);
+		for(int i = 0; i < 3; i++)
+		{
+			const int items = r.I32();
+			if(items < 0 || items > 255)
+				return "Broken FDS macros.";
+			auto seq = ReadSequence(r, items, true, true);
+			if(i == SEQ_VOLUME && version <= 22)
+			{
+				for(auto &v : seq->items)
+					v = static_cast<int8>(std::min(v * 2, 32));
+			}
+			if(!seq->items.empty())
+				inst->seq[i] = std::move(seq);
+		}
+		break;
+	}
+	default:
+		return "VRC7 instruments are not supported.";
+	}
+	if(!r.ok)
+		return "The instrument file is cut short.";
+	result.inst = std::move(inst);
+	return {};
+}
+
+
+std::string WriteFTI(const Instrument &inst, const std::string &name, const std::vector<std::shared_ptr<const DSample>> &samples)
+{
+	if(inst.type == INST_VRC7 || inst.type == INST_NONE)
+		return {};
+	Writer w;
+	w.Bytes("FTI2.4", 6);
+	w.U8(inst.type);
+	const size_t nameLength = std::min<size_t>(name.size(), 255);
+	w.I32(static_cast<int32>(nameLength));
+	w.Bytes(name.data(), nameLength);
+
+	const auto writeSequences = [&]()
+	{
+		w.U8(SEQ_COUNT);
+		for(const auto &seq : inst.seq)
+		{
+			w.U8(seq ? 1 : 0);
+			if(!seq)
+				continue;
+			w.I32(static_cast<int32>(seq->items.size()));
+			w.I32(seq->loop);
+			w.I32(seq->release);
+			w.I32(seq->setting);
+			for(int8 v : seq->items)
+				w.U8(v);
+		}
+	};
+
+	switch(inst.type)
+	{
+	case INST_2A03:
+	{
+		writeSequences();
+		std::vector<bool> used(MaxDPCMSamples, false);
+		int keys = 0;
+		for(const auto &octave : inst.keys)
+			for(const auto &key : octave)
+				if(key.sample)
+					keys++;
+		w.I32(keys);
+		for(int i = 0; i < NoteCount; i++)
+		{
+			const DPCMKey &key = inst.keys[i / 12][i % 12];
+			if(!key.sample)
+				continue;
+			w.U8(i);
+			w.U8(key.sample);
+			w.U8(key.pitch);
+			w.U8(key.delta);
+			if(key.sample <= MaxDPCMSamples)
+				used[key.sample - 1] = true;
+		}
+		int count = 0;
+		for(size_t i = 0; i < MaxDPCMSamples; i++)
+			if(used[i] && i < samples.size() && samples[i])
+				count++;
+		w.I32(count);
+		for(size_t i = 0; i < MaxDPCMSamples; i++)
+		{
+			if(!used[i] || i >= samples.size() || !samples[i])
+				continue;
+			const DSample &sample = *samples[i];
+			w.I32(static_cast<int32>(i));
+			const size_t length = std::min<size_t>(sample.name.size(), 255);
+			w.I32(static_cast<int32>(length));
+			w.Bytes(sample.name.data(), length);
+			w.I32(static_cast<int32>(sample.data.size()));
+			w.Bytes(sample.data.data(), sample.data.size());
+		}
+		break;
+	}
+	case INST_N163:
+		writeSequences();
+		w.I32(inst.waveSize);
+		w.I32(inst.wavePos);
+		w.I32(static_cast<int32>(std::max<size_t>(inst.waves.size(), 1)));
+		if(inst.waves.empty())
+		{
+			for(int i = 0; i < inst.waveSize; i++)
+				w.U8(0);
+		}
+		for(const auto &wave : inst.waves)
+			for(int i = 0; i < inst.waveSize; i++)
+				w.U8(wave[i]);
+		break;
+	case INST_FDS:
+		for(int8 v : inst.fdsWave)
+			w.U8(v);
+		for(int8 v : inst.fdsMod)
+			w.U8(v);
+		w.I32(inst.modSpeed);
+		w.I32(inst.modDepth);
+		w.I32(inst.modDelay);
+		for(int i = 0; i < 3; i++)
+			WriteSequence(w, inst.seq[i].get());
+		break;
+	default:
+		writeSequences();
+		break;
+	}
+	return std::move(w.out);
+}
+
 }  // namespace FamiTracker
 
 OPENMPT_NAMESPACE_END

@@ -35,6 +35,7 @@
 #include "TrackerSettings.h"
 #include "UpdateCheck.h"
 #include "WelcomeDialog.h"
+#include "FTInstrDlg.h"
 #include "WineSoundDeviceStub.h"
 #include "../common/ComponentManager.h"
 #include "../common/mptStringBuffer.h"
@@ -670,6 +671,7 @@ BEGIN_MESSAGE_MAP(CTrackApp, CWinApp)
 	ON_COMMAND(ID_FILE_NEWXM,     &CTrackApp::OnFileNewXM)
 	ON_COMMAND(ID_FILE_NEWIT,     &CTrackApp::OnFileNewIT)
 	ON_COMMAND(ID_NEW_MPT,        &CTrackApp::OnFileNewMPT)
+	ON_COMMAND(ID_NEW_FAMITRACKER, &CTrackApp::OnFileNewFamiTracker)
 	ON_COMMAND(ID_FILE_OPEN,      &CTrackApp::OnFileOpen)
 	ON_COMMAND(ID_FILE_CLOSEALL,  &CTrackApp::OnFileCloseAll)
 	ON_COMMAND(ID_APP_ABOUT,      &CTrackApp::OnAppAbout)
@@ -1857,6 +1859,16 @@ int CTrackApp::ExitInstanceImpl()
 
 ////////////////////////////////////////////////////////////////////////////////
 // App Messages
+
+
+void CTrackApp::OnFileNewFamiTracker()
+{
+	NewFamiTrackerSong song;
+	if(!AskNewFamiTrackerSong(CMainFrame::GetMainFrame(), song))
+		return;
+	if(CModDoc *modDoc = NewDocument(MOD_TYPE_MPT))
+		SetupFamiTrackerSong(*modDoc, song);
+}
 
 
 CModDoc *CTrackApp::NewDocument(MODTYPE newType)

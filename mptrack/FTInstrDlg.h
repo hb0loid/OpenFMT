@@ -21,6 +21,21 @@
 OPENMPT_NAMESPACE_BEGIN
 
 class CSoundFile;
+class CModDoc;
+
+// Новая песня FamiTracker: 2A03 всегда, FDS и каналы N163 — по выбору.
+struct NewFamiTrackerSong
+{
+	int n163 = 0;
+	bool fds = false;
+	bool pal = false;
+};
+bool AskNewFamiTrackerSong(CWnd *parent, NewFamiTrackerSong &song);
+// Превращает только что созданный пустой документ в песню FT.
+void SetupFamiTrackerSong(CModDoc &modDoc, const NewFamiTrackerSong &song);
+
+// Подменяет сэмплы DPCM песни (и их список у каждого инструмента) под замком звука.
+void ReplaceFamiTrackerSamples(CSoundFile &sndFile, std::vector<std::shared_ptr<const FamiTracker::DSample>> samples);
 
 // Подменяет инструмент FT с номером ins (как у OpenMPT, с 1) под замком звука:
 // драйвер читает песню из потока звука.
@@ -29,16 +44,24 @@ void ReplaceFamiTrackerInstrument(CSoundFile &sndFile, INSTRUMENTINDEX ins, std:
 class FTInstrDlg : public DialogBase
 {
 public:
-	using ApplyFunc = std::function<void(std::shared_ptr<const FamiTracker::Instrument>)>;
+	struct Callbacks
+	{
+		// Новый инструмент (с точкой отмены).
+		std::function<void(std::shared_ptr<const FamiTracker::Instrument>)> apply;
+		// Новый список сэмплов DPCM песни.
+		std::function<void(std::vector<std::shared_ptr<const FamiTracker::DSample>>)> setSamples;
+		// Имя инструмента OpenMPT (после загрузки .fti).
+		std::function<void(const std::string &)> rename;
+	};
 
-	FTInstrDlg(CWnd &parent, ApplyFunc apply);
+	FTInstrDlg(CWnd &parent, Callbacks callbacks);
 	~FTInstrDlg();
 
 	void SetInstrument(const CSoundFile &sndFile, INSTRUMENTINDEX ins);
 	bool WheelStep(short delta, CPoint screenPoint);
 
 protected:
-	ApplyFunc m_apply;
+	Callbacks m_cb;
 	const CSoundFile *m_sndFile = nullptr;
 	INSTRUMENTINDEX m_ins = 0;
 	// Рабочая копия: из неё и графиков собирается новый инструмент.
@@ -77,6 +100,11 @@ protected:
 	void OnSettingChanged(UINT);
 	void OnWaveChanged();
 	void OnDPCMKeyChanged();
+	void OnLoadFTI();
+	void OnSaveFTI();
+	void OnLoadDMC();
+	// Кладёт сэмпл в песню (или находит такой же); номер с 0 или -1, если места нет.
+	int AddSample(std::vector<std::shared_ptr<const FamiTracker::DSample>> &samples, std::shared_ptr<const FamiTracker::DSample> sample, std::string &error) const;
 
 	BOOL OnInitDialog() override;
 	void OnOK() override { }

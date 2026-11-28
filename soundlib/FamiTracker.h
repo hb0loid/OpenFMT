@@ -549,6 +549,23 @@ inline EffectCommand SpeedCommand(const Song &song, uint8 param)
 std::string SerializeSong(const Song &song);
 std::shared_ptr<Song> DeserializeSong(const std::string &data);  // nullptr — блок испорчен
 
+// Инструмент FamiTracker в файле .fti (версии 2.0-2.4, как у Dn). У 2A03 в файле
+// лежат и сэмплы DPCM: номера клавиш в inst->keys указывают на fileIndex + 1.
+struct FTIFile
+{
+	std::string name;
+	std::shared_ptr<Instrument> inst;
+	struct Sample { int fileIndex; std::shared_ptr<DSample> sample; };
+	std::vector<Sample> samples;
+};
+// Пустая строка — прочитано; иначе текст ошибки.
+std::string ReadFTI(const std::string &data, FTIFile &result);
+// samples — сэмплы песни (номер клавиши = индекс + 1); VRC7 не пишется (пустой результат).
+std::string WriteFTI(const Instrument &inst, const std::string &name, const std::vector<std::shared_ptr<const DSample>> &samples);
+// Самый длинный сэмпл DPCM, который чип может проиграть (длина 255 × 16 + 1).
+inline constexpr size_t MaxDPCMSampleSize = 0x0FF1;
+inline constexpr size_t MaxDPCMSamples = 64;
+
 }  // namespace FamiTracker
 
 OPENMPT_NAMESPACE_END

@@ -371,6 +371,7 @@ protected:
 	afx_msg void OnFileNewXM() { NewDocument(MOD_TYPE_XM); }
 	afx_msg void OnFileNewIT() { NewDocument(MOD_TYPE_IT); }
 	afx_msg void OnFileNewMPT() { NewDocument(MOD_TYPE_MPT); }
+	afx_msg void OnFileNewFamiTracker();
 
 	afx_msg void OnFileOpen();
 	afx_msg void OnAppAbout();

@@ -10,10 +10,16 @@
 #include "stdafx.h"
 #include "FTInstrDlg.h"
 #include "HighDPISupport.h"
+#include "FileDialog.h"
 #include "Mainfrm.h"
+#include "Moddoc.h"
+#include "Reporting.h"
 #include "resource.h"
+#include "UpdateHints.h"
 #include "../soundlib/Sndfile.h"
 #include <cmath>
+#include <fstream>
+#include <sstream>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -23,7 +29,7 @@ namespace
 {
 enum : UINT
 {
-	IDC_FT_TYPE = 28700, IDC_FT_TITLE, IDC_FT_HINT,
+	IDC_FT_TYPE = 28700, IDC_FT_TITLE, IDC_FT_HINT, IDC_FT_LOADFTI, IDC_FT_SAVEFTI,
 	IDC_FT_SEQCHECK = 28710,
 	IDC_FT_SEQGRAPH = 28720,
 	IDC_FT_SEQSET = 28730,
@@ -32,8 +38,27 @@ enum : UINT
 	IDC_FT_FDSWAVE = 28750, IDC_FT_FDSMOD, IDC_FT_FDSSPEED, IDC_FT_FDSDEPTH, IDC_FT_FDSDELAY,
 	IDC_FT_FDSL_WAVE, IDC_FT_FDSL_MOD, IDC_FT_FDSL_SPEED, IDC_FT_FDSL_DEPTH, IDC_FT_FDSL_DELAY,
 	IDC_FT_DPCMKEYS = 28770, IDC_FT_DPCMSAMPLE, IDC_FT_DPCMPITCH, IDC_FT_DPCMLOOP, IDC_FT_DPCMDELTA,
-	IDC_FT_DPCML_SAMPLE, IDC_FT_DPCML_PITCH, IDC_FT_DPCML_DELTA,
+	IDC_FT_DPCML_SAMPLE, IDC_FT_DPCML_PITCH, IDC_FT_DPCML_DELTA, IDC_FT_LOADDMC,
 };
+
+bool ReadWholeFile(const mpt::PathString &path, std::string &data)
+{
+	std::ifstream f(path.AsNative().c_str(), std::ios::binary);
+	if(!f)
+		return false;
+	std::ostringstream s;
+	s << f.rdbuf();
+	data = std::move(s).str();
+	return true;
+}
+
+std::string SampleName(const mpt::PathString &path)
+{
+	std::string name = mpt::ToCharset(mpt::Charset::Windows1252, path.GetFilename().ToUnicode());
+	if(name.size() > 255)
+		name.resize(255);
+	return name;
+}
 
 // В FT у макроса не больше 252 шагов (MAX_SEQUENCE_ITEMS).
 constexpr size_t MaxSequenceItems = 252;
@@ -105,6 +130,130 @@ void Resize(PSGSequence &seq, size_t size, int32 fill)
 } // namespace
 
 
+namespace
+{
+class NewFamiTrackerDlg : public DialogBase
+{
+public:
+	NewFamiTrackerSong &m_song;
+	NewFamiTrackerDlg(CWnd *parent, NewFamiTrackerSong &song) : DialogBase(IDD_NEW_FAMITRACKER, parent), m_song(song) {}
+
+protected:
+	BOOL OnInitDialog() override
+	{
+		DialogBase::OnInitDialog();
+		CComboBox *n163 = static_cast<CComboBox *>(GetDlgItem(IDC_NEWFT_N163));
+		for(int i = 0; i <= 8; i++)
+		{
+			CString s;
+			s.Format(_T("%d"), i);
+			n163->AddString(s);
+		}
+		n163->SetCurSel(m_song.n163);
+		CComboBox *rate = static_cast<CComboBox *>(GetDlgItem(IDC_NEWFT_RATE));
+		rate->AddString(_T("NTSC (60 Hz)"));
+		rate->AddString(_T("PAL (50 Hz)"));
+		rate->SetCurSel(m_song.pal ? 1 : 0);
+		CheckDlgButton(IDC_NEWFT_FDS, m_song.fds ? BST_CHECKED : BST_UNCHECKED);
+		return TRUE;
+	}
+	void OnOK() override
+	{
+		m_song.n163 = std::clamp(static_cast<CComboBox *>(GetDlgItem(IDC_NEWFT_N163))->GetCurSel(), 0, 8);
+		m_song.pal = static_cast<CComboBox *>(GetDlgItem(IDC_NEWFT_RATE))->GetCurSel() == 1;
+		m_song.fds = IsDlgButtonChecked(IDC_NEWFT_FDS) != BST_UNCHECKED;
+		DialogBase::OnOK();
+	}
+};
+}  // namespace
+
+
+bool AskNewFamiTrackerSong(CWnd *parent, NewFamiTrackerSong &song)
+{
+	NewFamiTrackerDlg dlg(parent, song);
+	return dlg.DoModal() == IDOK;
+}
+
+
+void SetupFamiTrackerSong(CModDoc &modDoc, const NewFamiTrackerSong &options)
+{
+	CSoundFile &sndFile = modDoc.GetSoundFile();
+	const int n163 = std::clamp(options.n163, 0, 8);
+	const CHANNELINDEX channels = static_cast<CHANNELINDEX>(5 + (options.fds ? 1 : 0) + n163);
+	std::vector<CHANNELINDEX> order(channels);
+	for(CHANNELINDEX c = 0; c < channels; c++)
+		order[c] = (c < sndFile.GetNumChannels()) ? c : CHANNELINDEX_INVALID;
+	modDoc.ReArrangeChannels(order, false);
+
+	auto song = std::make_shared<Song>();
+	song->frameRate = options.pal ? 50 : 60;
+	song->expansion = static_cast<uint8>((options.fds ? 0x04 : 0) | (n163 ? 0x10 : 0));
+	song->n163Channels = n163;
+	song->samples.assign(MaxDPCMSamples, nullptr);
+	song->channelMap.assign(channels, int8(-1));
+	static constexpr const char *names2A03[] = {"Pulse 1", "Pulse 2", "Triangle", "Noise", "DPCM"};
+	CHANNELINDEX c = 0;
+	for(; c < 5; c++)
+	{
+		song->channelMap[c] = static_cast<int8>(c);
+		sndFile.ChnSettings[c].szName = names2A03[c];
+	}
+	if(options.fds)
+	{
+		song->channelMap[c] = static_cast<int8>(CH_FDS);
+		sndFile.ChnSettings[c++].szName = "FDS";
+	}
+	for(int i = 0; i < n163; i++, c++)
+	{
+		song->channelMap[c] = static_cast<int8>(CH_N163_1 + i);
+		sndFile.ChnSettings[c].szName = "N163 " + std::to_string(i + 1);
+	}
+
+	// Первый инструмент — пустой 2A03, как новый инструмент FT.
+	if(ModInstrument *ins = sndFile.AllocateInstrument(1, 0))
+	{
+		ins->name = "New instrument";
+		sndFile.m_nInstruments = std::max<INSTRUMENTINDEX>(sndFile.m_nInstruments, 1);
+		auto inst = std::make_shared<Instrument>();
+		inst->type = INST_2A03;
+		inst->samples = song->samples;
+		song->instruments[0] = std::move(inst);
+	}
+
+	{
+		CriticalSection cs;
+		sndFile.m_playBehaviour = CSoundFile::GetDefaultPlaybackBehaviour(MOD_TYPE_MPT);
+		sndFile.m_nTempoMode = TempoMode::Classic;
+		sndFile.Order().SetDefaultTempo(TEMPO(song->frameRate * 2.5));
+		sndFile.Order().SetDefaultSpeed(song->speed);
+		sndFile.m_famiTracker = std::move(song);
+	}
+	modDoc.GetInstrumentUndo().ClearUndo();
+	modDoc.UpdateAllViews(nullptr, UpdateHint().ModType());
+	modDoc.SetModified(false);
+}
+
+
+void ReplaceFamiTrackerSamples(CSoundFile &sndFile, std::vector<std::shared_ptr<const DSample>> samples)
+{
+	if(!sndFile.m_famiTracker)
+		return;
+	auto song = std::make_shared<Song>(*sndFile.m_famiTracker);
+	song->samples = std::move(samples);
+	// Сэмплы по клавишам драйвер берёт из списка у инструмента.
+	for(auto &inst : song->instruments)
+	{
+		if(!inst)
+			continue;
+		auto copy = std::make_shared<Instrument>(*inst);
+		copy->samples = song->samples;
+		inst = std::move(copy);
+	}
+	CriticalSection cs;
+	sndFile.m_famiTracker = std::move(song);
+}
+
+
 void ReplaceFamiTrackerInstrument(CSoundFile &sndFile, INSTRUMENTINDEX ins, std::shared_ptr<const Instrument> inst)
 {
 	if(!sndFile.m_famiTracker || ins < 1 || ins > MaxInstruments)
@@ -129,11 +278,14 @@ BEGIN_MESSAGE_MAP(FTInstrDlg, DialogBase)
 	ON_CONTROL_RANGE(CBN_SELCHANGE, IDC_FT_DPCMSAMPLE, IDC_FT_DPCMPITCH, &FTInstrDlg::OnFieldChanged)
 	ON_CONTROL_RANGE(BN_CLICKED, IDC_FT_DPCMLOOP, IDC_FT_DPCMLOOP, &FTInstrDlg::OnFieldChanged)
 	ON_CONTROL_RANGE(EN_KILLFOCUS, IDC_FT_DPCMDELTA, IDC_FT_DPCMDELTA, &FTInstrDlg::OnFieldChanged)
+	ON_BN_CLICKED(IDC_FT_LOADFTI, &FTInstrDlg::OnLoadFTI)
+	ON_BN_CLICKED(IDC_FT_SAVEFTI, &FTInstrDlg::OnSaveFTI)
+	ON_BN_CLICKED(IDC_FT_LOADDMC, &FTInstrDlg::OnLoadDMC)
 END_MESSAGE_MAP()
 
 
-FTInstrDlg::FTInstrDlg(CWnd &parent, ApplyFunc apply)
-	: m_apply(std::move(apply))
+FTInstrDlg::FTInstrDlg(CWnd &parent, Callbacks callbacks)
+	: m_cb(std::move(callbacks))
 {
 	Create(IDD_FT_INSTRUMENT, &parent);
 }
@@ -169,6 +321,8 @@ BOOL FTInstrDlg::OnInitDialog()
 	MakeControl(_T("COMBOBOX"), _T(""), WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, IDC_FT_TYPE);
 	m_type.SubclassDlgItem(IDC_FT_TYPE, this);
 	MakeControl(_T("STATIC"), _T(""), WS_VISIBLE, IDC_FT_HINT);
+	MakeControl(_T("BUTTON"), _T("Load .fti..."), WS_VISIBLE | BS_PUSHBUTTON | WS_TABSTOP, IDC_FT_LOADFTI);
+	MakeControl(_T("BUTTON"), _T("Save .fti..."), WS_VISIBLE | BS_PUSHBUTTON | WS_TABSTOP, IDC_FT_SAVEFTI);
 
 	static constexpr const TCHAR *seqNames[SEQ_COUNT] = {_T("Volume"), _T("Arpeggio"), _T("Pitch"), _T("Hi-pitch"), _T("Duty / Noise")};
 	for(int k = 0; k < SEQ_COUNT; k++)
@@ -225,6 +379,7 @@ BOOL FTInstrDlg::OnInitDialog()
 	MakeControl(_T("BUTTON"), _T("Loop"), BS_AUTOCHECKBOX | WS_TABSTOP, IDC_FT_DPCMLOOP);
 	MakeControl(_T("STATIC"), _T("Delta (empty = off)"), 0, IDC_FT_DPCML_DELTA);
 	MakeControl(_T("EDIT"), _T(""), WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_FT_DPCMDELTA);
+	MakeControl(_T("BUTTON"), _T("Load .dmc..."), BS_PUSHBUTTON | WS_TABSTOP, IDC_FT_LOADDMC);
 	return TRUE;
 }
 
@@ -444,7 +599,7 @@ void FTInstrDlg::ShowControls()
 		show(id, has && type == INST_N163);
 	for(UINT id = IDC_FT_FDSWAVE; id <= IDC_FT_FDSL_DELAY; id++)
 		show(id, has && type == INST_FDS);
-	for(UINT id = IDC_FT_DPCMKEYS; id <= IDC_FT_DPCML_DELTA; id++)
+	for(UINT id = IDC_FT_DPCMKEYS; id <= IDC_FT_LOADDMC; id++)
 		show(id, has && type == INST_2A03);
 
 	CString hint;
@@ -457,7 +612,10 @@ void FTInstrDlg::ShowControls()
 	else
 		hint = _T("Tick a macro to use it. Draw with the left button; right button sets loop and release.");
 	SetDlgItemText(IDC_FT_HINT, hint);
-	GetDlgItem(IDC_FT_TYPE)->EnableWindow(m_ins >= 1 && m_ins <= MaxInstruments);
+	const bool slot = m_ins >= 1 && m_ins <= MaxInstruments;
+	GetDlgItem(IDC_FT_TYPE)->EnableWindow(slot);
+	GetDlgItem(IDC_FT_LOADFTI)->EnableWindow(slot);
+	GetDlgItem(IDC_FT_SAVEFTI)->EnableWindow(has && type != INST_VRC7);
 }
 
 
@@ -485,7 +643,9 @@ void FTInstrDlg::Layout()
 
 	place(IDC_FT_TITLE, margin, margin + px(3), px(150), line);
 	place(IDC_FT_TYPE, margin + px(154), margin, px(200), px(240));
-	place(IDC_FT_HINT, margin + px(370), margin + px(3), std::max(W - margin - px(370) - margin, 1), line);
+	place(IDC_FT_LOADFTI, margin + px(362), margin - px(1), px(80), px(24));
+	place(IDC_FT_SAVEFTI, margin + px(446), margin - px(1), px(80), px(24));
+	place(IDC_FT_HINT, margin + px(540), margin + px(3), std::max(W - margin - px(540) - margin, 1), line);
 
 	const InstType type = CurrentType();
 	const bool side = m_hasInst && (type == INST_N163 || type == INST_FDS || type == INST_2A03);
@@ -544,6 +704,7 @@ void FTInstrDlg::Layout()
 		place(IDC_FT_DPCMLOOP, x + labelWidth + fieldWidth + gap, fieldsTop + step, px(80), line);
 		place(IDC_FT_DPCML_DELTA, x, fieldsTop + 2 * step + px(3), labelWidth + px(40), line);
 		place(IDC_FT_DPCMDELTA, x + labelWidth + px(44), fieldsTop + 2 * step, fieldWidth, line);
+		place(IDC_FT_LOADDMC, x + labelWidth + px(44) + fieldWidth + gap, fieldsTop + 2 * step - px(2), sideWidth - labelWidth - px(44) - fieldWidth - gap, px(24));
 	}
 }
 
@@ -628,7 +789,7 @@ void FTInstrDlg::Commit()
 	if(inst)
 		m_inst = *inst;
 	m_applying = true;
-	m_apply(inst);
+	m_cb.apply(inst);
 	m_applying = false;
 
 	// Длина волн задана полями, а не рисованием: подгоняем графики под неё.
@@ -762,6 +923,180 @@ void FTInstrDlg::OnDPCMKeyChanged()
 		return;
 	m_dpcmKey = sel;
 	FillDPCMFields();
+}
+
+
+int FTInstrDlg::AddSample(std::vector<std::shared_ptr<const DSample>> &samples, std::shared_ptr<const DSample> sample, std::string &error) const
+{
+	size_t total = 0;
+	for(size_t i = 0; i < samples.size(); i++)
+	{
+		if(!samples[i])
+			continue;
+		if(samples[i]->name == sample->name && samples[i]->data == sample->data)
+			return static_cast<int>(i);
+		total += samples[i]->data.size();
+	}
+	// Как у FT: на все сэмплы песни 256 КБ.
+	if(total + sample->data.size() > 0x40000)
+	{
+		error = "The song has no room left for DPCM samples (256 KB at most).";
+		return -1;
+	}
+	for(size_t i = 0; i < samples.size() && i < MaxDPCMSamples; i++)
+	{
+		if(!samples[i])
+		{
+			samples[i] = std::move(sample);
+			return static_cast<int>(i);
+		}
+	}
+	if(samples.size() >= MaxDPCMSamples)
+	{
+		error = "The song already has 64 DPCM samples.";
+		return -1;
+	}
+	samples.push_back(std::move(sample));
+	return static_cast<int>(samples.size() - 1);
+}
+
+
+void FTInstrDlg::OnLoadDMC()
+{
+	if(!m_sndFile || !m_sndFile->m_famiTracker || !m_hasInst)
+		return;
+	FileDialog dlg = OpenFileDialog()
+		.ExtensionFilter("DPCM Samples (*.dmc)|*.dmc|All Files (*.*)|*.*||");
+	if(!dlg.Show(this))
+		return;
+	std::string data;
+	if(!ReadWholeFile(dlg.GetFirstFile(), data) || data.empty())
+	{
+		Reporting::Error(_T("Could not read the DPCM sample."));
+		return;
+	}
+	if(data.size() > MaxDPCMSampleSize)
+	{
+		Reporting::Information(MPT_UFORMAT("The sample is {} bytes long; the chip plays at most {}, the rest is cut off.")(data.size(), MaxDPCMSampleSize));
+		data.resize(MaxDPCMSampleSize);
+	}
+	auto sample = std::make_shared<DSample>();
+	sample->name = SampleName(dlg.GetFirstFile());
+	sample->data.assign(data.begin(), data.end());
+
+	auto samples = m_sndFile->m_famiTracker->samples;
+	std::string error;
+	const int index = AddSample(samples, std::move(sample), error);
+	if(index < 0)
+	{
+		Reporting::Error(mpt::ToCString(mpt::Charset::UTF8, error));
+		return;
+	}
+	if(samples != m_sndFile->m_famiTracker->samples)
+		m_cb.setSamples(samples);
+	// Сэмпл сразу ставится на выбранную клавишу.
+	Fill();
+	for(int i = 0; i < m_dpcmSample.GetCount(); i++)
+	{
+		if(m_dpcmSample.GetItemData(i) == static_cast<DWORD_PTR>(index + 1))
+			m_dpcmSample.SetCurSel(i);
+	}
+	if(m_inst.keys[m_dpcmKey / 12][m_dpcmKey % 12].sample == 0)
+		m_dpcmPitch.SetCurSel(15);
+	Commit();
+}
+
+
+void FTInstrDlg::OnLoadFTI()
+{
+	if(!m_sndFile || !m_sndFile->m_famiTracker || m_ins < 1 || m_ins > MaxInstruments)
+		return;
+	FileDialog dlg = OpenFileDialog()
+		.ExtensionFilter("FamiTracker Instruments (*.fti)|*.fti|All Files (*.*)|*.*||");
+	if(!dlg.Show(this))
+		return;
+	std::string data;
+	if(!ReadWholeFile(dlg.GetFirstFile(), data))
+	{
+		Reporting::Error(_T("Could not read the instrument file."));
+		return;
+	}
+	FTIFile file;
+	if(const std::string error = ReadFTI(data, file); !error.empty())
+	{
+		Reporting::Error(mpt::ToCString(mpt::Charset::UTF8, error));
+		return;
+	}
+
+	// Сэмплы из файла: такие же уже в песне берутся оттуда, новые добавляются.
+	auto samples = m_sndFile->m_famiTracker->samples;
+	std::array<int, MaxDPCMSamples> map;
+	map.fill(-1);
+	for(auto &s : file.samples)
+	{
+		std::string error;
+		const int index = AddSample(samples, s.sample, error);
+		if(index < 0)
+		{
+			Reporting::Error(mpt::ToCString(mpt::Charset::UTF8, error));
+			return;
+		}
+		map[s.fileIndex] = index;
+	}
+	for(auto &octave : file.inst->keys)
+	{
+		for(auto &key : octave)
+		{
+			if(key.sample)
+			{
+				const int index = map[key.sample - 1];
+				key.sample = static_cast<uint8>(index >= 0 ? index + 1 : 0);
+			}
+		}
+	}
+	if(samples != m_sndFile->m_famiTracker->samples)
+		m_cb.setSamples(samples);
+	file.inst->samples = m_sndFile->m_famiTracker->samples;
+
+	m_applying = true;
+	m_cb.apply(file.inst);
+	if(!file.name.empty())
+		m_cb.rename(file.name);
+	m_applying = false;
+	Fill();
+}
+
+
+void FTInstrDlg::OnSaveFTI()
+{
+	if(!m_sndFile || !m_sndFile->m_famiTracker || !m_current || m_ins < 1 || m_ins > m_sndFile->GetNumInstruments())
+		return;
+	const ModInstrument *ins = m_sndFile->Instruments[m_ins];
+	const std::string name = ins ? std::string(ins->name) : std::string();
+	const std::string data = WriteFTI(*m_current, name, m_sndFile->m_famiTracker->samples);
+	if(data.empty())
+	{
+		Reporting::Error(_T("This instrument type cannot be saved as .fti."));
+		return;
+	}
+	mpt::ustring fileName = mpt::ToUnicode(mpt::Charset::Windows1252, name);
+	for(auto &c : fileName)
+	{
+		if(c < 32 || mpt::ustring(UL_("\\/:*?\"<>|")).find(c) != mpt::ustring::npos)
+			c = UC_('_');
+	}
+	if(fileName.empty())
+		fileName = UL_("instrument");
+	FileDialog dlg = SaveFileDialog()
+		.DefaultExtension("fti")
+		.DefaultFilename(mpt::PathString::FromUnicode(fileName))
+		.ExtensionFilter("FamiTracker Instruments (*.fti)|*.fti||");
+	if(!dlg.Show(this))
+		return;
+	std::ofstream f(dlg.GetFirstFile().AsNative().c_str(), std::ios::binary | std::ios::trunc);
+	f.write(data.data(), static_cast<std::streamsize>(data.size()));
+	if(!f)
+		Reporting::Error(_T("Could not write the instrument file."));
 }
 
 

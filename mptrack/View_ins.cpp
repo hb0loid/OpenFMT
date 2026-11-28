@@ -182,13 +182,29 @@ void CViewInstrument::UpdateFTEditor()
 	{
 		try
 		{
-			m_ftEditor = std::make_unique<FTInstrDlg>(*this, [this](std::shared_ptr<const FamiTracker::Instrument> inst)
+			FTInstrDlg::Callbacks callbacks;
+			callbacks.apply = [this](std::shared_ptr<const FamiTracker::Instrument> inst)
 			{
 				CModDoc *doc = GetDocument();
 				doc->GetInstrumentUndo().PrepareUndo(m_nInstrument, "Edit FamiTracker Instrument");
 				ReplaceFamiTrackerInstrument(doc->GetSoundFile(), m_nInstrument, std::move(inst));
 				SetModified(InstrumentHint().Info(), false);
-			});
+			};
+			callbacks.setSamples = [this](std::vector<std::shared_ptr<const FamiTracker::DSample>> samples)
+			{
+				ReplaceFamiTrackerSamples(GetDocument()->GetSoundFile(), std::move(samples));
+				SetModified(InstrumentHint().Info(), false);
+			};
+			callbacks.rename = [this](const std::string &name)
+			{
+				CSoundFile &sndFile = GetDocument()->GetSoundFile();
+				if(ModInstrument *ins = sndFile.Instruments[m_nInstrument])
+				{
+					ins->name = name;
+					SetModified(InstrumentHint().Info().Names(), false);
+				}
+			};
+			m_ftEditor = std::make_unique<FTInstrDlg>(*this, std::move(callbacks));
 		} catch(mpt::out_of_memory e)
 		{
 			mpt::delete_out_of_memory(e);
