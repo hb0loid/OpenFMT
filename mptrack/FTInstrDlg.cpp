@@ -1,0 +1,814 @@
+/*
+ * FTInstrDlg.cpp
+ * --------------
+ * Purpose: Editor for FamiTracker instruments (2A03, N163, FDS)
+ * Notes  : (currently none)
+ * Authors: OpenFMT
+ * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
+ */
+
+#include "stdafx.h"
+#include "FTInstrDlg.h"
+#include "HighDPISupport.h"
+#include "Mainfrm.h"
+#include "resource.h"
+#include "../soundlib/Sndfile.h"
+#include <cmath>
+
+OPENMPT_NAMESPACE_BEGIN
+
+using namespace FamiTracker;
+
+namespace
+{
+enum : UINT
+{
+	IDC_FT_TYPE = 28700, IDC_FT_TITLE, IDC_FT_HINT,
+	IDC_FT_SEQCHECK = 28710,
+	IDC_FT_SEQGRAPH = 28720,
+	IDC_FT_SEQSET = 28730,
+	IDC_FT_N163SIZE = 28740, IDC_FT_N163POS, IDC_FT_N163COUNT, IDC_FT_N163WAVE, IDC_FT_N163GRAPH,
+	IDC_FT_N163L_SIZE, IDC_FT_N163L_POS, IDC_FT_N163L_COUNT, IDC_FT_N163L_WAVE,
+	IDC_FT_FDSWAVE = 28750, IDC_FT_FDSMOD, IDC_FT_FDSSPEED, IDC_FT_FDSDEPTH, IDC_FT_FDSDELAY,
+	IDC_FT_FDSL_WAVE, IDC_FT_FDSL_MOD, IDC_FT_FDSL_SPEED, IDC_FT_FDSL_DEPTH, IDC_FT_FDSL_DELAY,
+	IDC_FT_DPCMKEYS = 28770, IDC_FT_DPCMSAMPLE, IDC_FT_DPCMPITCH, IDC_FT_DPCMLOOP, IDC_FT_DPCMDELTA,
+	IDC_FT_DPCML_SAMPLE, IDC_FT_DPCML_PITCH, IDC_FT_DPCML_DELTA,
+};
+
+// В FT у макроса не больше 252 шагов (MAX_SEQUENCE_ITEMS).
+constexpr size_t MaxSequenceItems = 252;
+constexpr int FDSWaveSize = 64, FDSModSize = 32;
+
+constexpr const TCHAR *NoteNames[12] = {_T("C-"), _T("C#"), _T("D-"), _T("D#"), _T("E-"), _T("F-"), _T("F#"), _T("G-"), _T("G#"), _T("A-"), _T("A#"), _T("B-")};
+
+struct Range { int32 low, high; };
+
+// Пределы значений макроса — как у редактора последовательностей Dn.
+Range SequenceRange(InstType type, int seq, int setting)
+{
+	switch(seq)
+	{
+	case SEQ_VOLUME: return {0, type == INST_FDS ? 32 : 15};
+	case SEQ_ARPEGGIO:
+		if(setting == SETTING_ARP_FIXED) return {0, NoteCount - 1};
+		if(setting == SETTING_ARP_SCHEME) return {0, 255};
+		return {-NoteCount, NoteCount};
+	case SEQ_PITCH:
+	case SEQ_HIPITCH: return {-128, 127};
+	case SEQ_DUTYCYCLE:
+		switch(type)
+		{
+		case INST_VRC6: return {0, 7};
+		case INST_N163: return {0, N163MaxWaveCount - 1};
+		case INST_S5B: return {0, 31};
+		default: return {0, 3};
+		}
+	}
+	return {0, 15};
+}
+
+bool HasSetting(int seq) { return seq == SEQ_ARPEGGIO || seq == SEQ_PITCH; }
+
+bool SameSequence(const Sequence *a, const Sequence *b)
+{
+	if(!a || !b)
+		return a == b;
+	return a->items == b->items && a->loop == b->loop && a->release == b->release && a->setting == b->setting;
+}
+
+bool SameInstrument(const Instrument *a, const Instrument *b)
+{
+	if(!a || !b)
+		return a == b;
+	for(int k = 0; k < SEQ_COUNT; k++)
+	{
+		if(!SameSequence(a->seq[k].get(), b->seq[k].get()))
+			return false;
+	}
+	const auto sameKey = [](const DPCMKey &x, const DPCMKey &y) { return x.sample == y.sample && x.pitch == y.pitch && x.delta == y.delta; };
+	for(size_t o = 0; o < a->keys.size(); o++)
+	{
+		if(!std::equal(a->keys[o].begin(), a->keys[o].end(), b->keys[o].begin(), sameKey))
+			return false;
+	}
+	return a->type == b->type && a->waveSize == b->waveSize && a->wavePos == b->wavePos && a->waves == b->waves
+		&& a->fdsWave == b->fdsWave && a->fdsMod == b->fdsMod
+		&& a->modSpeed == b->modSpeed && a->modDepth == b->modDepth && a->modDelay == b->modDelay;
+}
+
+void Resize(PSGSequence &seq, size_t size, int32 fill)
+{
+	seq.values.resize(size, seq.values.empty() ? fill : seq.values.back());
+	seq.loop = seq.release = 255;
+}
+
+} // namespace
+
+
+void ReplaceFamiTrackerInstrument(CSoundFile &sndFile, INSTRUMENTINDEX ins, std::shared_ptr<const Instrument> inst)
+{
+	if(!sndFile.m_famiTracker || ins < 1 || ins > MaxInstruments)
+		return;
+	auto song = std::make_shared<Song>(*sndFile.m_famiTracker);
+	song->instruments[ins - 1] = std::move(inst);
+	CriticalSection cs;
+	sndFile.m_famiTracker = std::move(song);
+}
+
+
+BEGIN_MESSAGE_MAP(FTInstrDlg, DialogBase)
+	ON_WM_SIZE()
+	ON_WM_MOUSEWHEEL()
+	ON_CBN_SELCHANGE(IDC_FT_TYPE, &FTInstrDlg::OnTypeChanged)
+	ON_CBN_SELCHANGE(IDC_FT_N163WAVE, &FTInstrDlg::OnWaveChanged)
+	ON_LBN_SELCHANGE(IDC_FT_DPCMKEYS, &FTInstrDlg::OnDPCMKeyChanged)
+	ON_CONTROL_RANGE(BN_CLICKED, IDC_FT_SEQCHECK, IDC_FT_SEQCHECK + SEQ_COUNT - 1, &FTInstrDlg::OnFieldChanged)
+	ON_CONTROL_RANGE(CBN_SELCHANGE, IDC_FT_SEQSET, IDC_FT_SEQSET + SEQ_COUNT - 1, &FTInstrDlg::OnSettingChanged)
+	ON_CONTROL_RANGE(EN_KILLFOCUS, IDC_FT_N163SIZE, IDC_FT_N163COUNT, &FTInstrDlg::OnFieldChanged)
+	ON_CONTROL_RANGE(EN_KILLFOCUS, IDC_FT_FDSSPEED, IDC_FT_FDSDELAY, &FTInstrDlg::OnFieldChanged)
+	ON_CONTROL_RANGE(CBN_SELCHANGE, IDC_FT_DPCMSAMPLE, IDC_FT_DPCMPITCH, &FTInstrDlg::OnFieldChanged)
+	ON_CONTROL_RANGE(BN_CLICKED, IDC_FT_DPCMLOOP, IDC_FT_DPCMLOOP, &FTInstrDlg::OnFieldChanged)
+	ON_CONTROL_RANGE(EN_KILLFOCUS, IDC_FT_DPCMDELTA, IDC_FT_DPCMDELTA, &FTInstrDlg::OnFieldChanged)
+END_MESSAGE_MAP()
+
+
+FTInstrDlg::FTInstrDlg(CWnd &parent, ApplyFunc apply)
+	: m_apply(std::move(apply))
+{
+	Create(IDD_FT_INSTRUMENT, &parent);
+}
+
+
+FTInstrDlg::~FTInstrDlg()
+{
+	DestroyWindow();
+}
+
+
+CWnd *FTInstrDlg::MakeControl(LPCTSTR cls, LPCTSTR text, DWORD style, UINT id)
+{
+	HWND hwnd = ::CreateWindowEx(0, cls, text, WS_CHILD | style, 0, 0, 10, 10, m_hWnd, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(id)), AfxGetInstanceHandle(), nullptr);
+	if(hwnd)
+		::SendMessage(hwnd, WM_SETFONT, reinterpret_cast<WPARAM>(CMainFrame::GetGUIFont()), FALSE);
+	return GetDlgItem(id);
+}
+
+
+void FTInstrDlg::MakeGraph(PSGMacroCtrl &graph, UINT id, PSGSequence *seq, int32 low, int32 high)
+{
+	MakeControl(_T("STATIC"), _T(""), SS_NOTIFY | WS_TABSTOP, id);
+	graph.SubclassDlgItem(id, this);
+	graph.Init(seq, low, high, [this] { Commit(); });
+}
+
+
+BOOL FTInstrDlg::OnInitDialog()
+{
+	DialogBase::OnInitDialog();
+	MakeControl(_T("STATIC"), _T("FamiTracker instrument"), WS_VISIBLE, IDC_FT_TITLE);
+	MakeControl(_T("COMBOBOX"), _T(""), WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, IDC_FT_TYPE);
+	m_type.SubclassDlgItem(IDC_FT_TYPE, this);
+	MakeControl(_T("STATIC"), _T(""), WS_VISIBLE, IDC_FT_HINT);
+
+	static constexpr const TCHAR *seqNames[SEQ_COUNT] = {_T("Volume"), _T("Arpeggio"), _T("Pitch"), _T("Hi-pitch"), _T("Duty / Noise")};
+	for(int k = 0; k < SEQ_COUNT; k++)
+	{
+		MakeControl(_T("BUTTON"), seqNames[k], BS_AUTOCHECKBOX | WS_TABSTOP, IDC_FT_SEQCHECK + k);
+		MakeGraph(m_graphs[k], IDC_FT_SEQGRAPH + k, &m_seq[k], 0, 15);
+		MakeControl(_T("COMBOBOX"), _T(""), CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, IDC_FT_SEQSET + k);
+		m_setting[k].SubclassDlgItem(IDC_FT_SEQSET + k, this);
+	}
+	for(const auto *name : {_T("Absolute"), _T("Fixed"), _T("Relative"), _T("Scheme")})
+		m_setting[SEQ_ARPEGGIO].AddString(name);
+	for(const auto *name : {_T("Relative"), _T("Absolute")})
+		m_setting[SEQ_PITCH].AddString(name);
+
+	// N163
+	MakeControl(_T("STATIC"), _T("Wave size"), 0, IDC_FT_N163L_SIZE);
+	MakeControl(_T("EDIT"), _T(""), WS_BORDER | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_FT_N163SIZE);
+	MakeControl(_T("STATIC"), _T("Position"), 0, IDC_FT_N163L_POS);
+	MakeControl(_T("EDIT"), _T(""), WS_BORDER | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_FT_N163POS);
+	MakeControl(_T("STATIC"), _T("Waves"), 0, IDC_FT_N163L_COUNT);
+	MakeControl(_T("EDIT"), _T(""), WS_BORDER | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_FT_N163COUNT);
+	MakeControl(_T("STATIC"), _T("Edit wave"), 0, IDC_FT_N163L_WAVE);
+	MakeControl(_T("COMBOBOX"), _T(""), CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, IDC_FT_N163WAVE);
+	m_waveSel.SubclassDlgItem(IDC_FT_N163WAVE, this);
+	MakeGraph(m_n163Graph, IDC_FT_N163GRAPH, &m_n163Wave, 0, 15);
+
+	// FDS
+	MakeControl(_T("STATIC"), _T("Wave"), 0, IDC_FT_FDSL_WAVE);
+	MakeGraph(m_fdsWaveGraph, IDC_FT_FDSWAVE, &m_fdsWave, 0, 63);
+	MakeControl(_T("STATIC"), _T("Modulation table"), 0, IDC_FT_FDSL_MOD);
+	MakeGraph(m_fdsModGraph, IDC_FT_FDSMOD, &m_fdsMod, 0, 7);
+	MakeControl(_T("STATIC"), _T("Mod speed"), 0, IDC_FT_FDSL_SPEED);
+	MakeControl(_T("EDIT"), _T(""), WS_BORDER | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_FT_FDSSPEED);
+	MakeControl(_T("STATIC"), _T("Mod depth"), 0, IDC_FT_FDSL_DEPTH);
+	MakeControl(_T("EDIT"), _T(""), WS_BORDER | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_FT_FDSDEPTH);
+	MakeControl(_T("STATIC"), _T("Mod delay"), 0, IDC_FT_FDSL_DELAY);
+	MakeControl(_T("EDIT"), _T(""), WS_BORDER | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_FT_FDSDELAY);
+
+	// DPCM
+	MakeControl(_T("LISTBOX"), _T(""), WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_TABSTOP, IDC_FT_DPCMKEYS);
+	m_dpcmKeys.SubclassDlgItem(IDC_FT_DPCMKEYS, this);
+	MakeControl(_T("STATIC"), _T("Sample"), 0, IDC_FT_DPCML_SAMPLE);
+	MakeControl(_T("COMBOBOX"), _T(""), CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, IDC_FT_DPCMSAMPLE);
+	m_dpcmSample.SubclassDlgItem(IDC_FT_DPCMSAMPLE, this);
+	MakeControl(_T("STATIC"), _T("Pitch"), 0, IDC_FT_DPCML_PITCH);
+	MakeControl(_T("COMBOBOX"), _T(""), CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, IDC_FT_DPCMPITCH);
+	m_dpcmPitch.SubclassDlgItem(IDC_FT_DPCMPITCH, this);
+	for(int p = 0; p < 16; p++)
+	{
+		CString s;
+		s.Format(_T("%d"), p);
+		m_dpcmPitch.AddString(s);
+	}
+	MakeControl(_T("BUTTON"), _T("Loop"), BS_AUTOCHECKBOX | WS_TABSTOP, IDC_FT_DPCMLOOP);
+	MakeControl(_T("STATIC"), _T("Delta (empty = off)"), 0, IDC_FT_DPCML_DELTA);
+	MakeControl(_T("EDIT"), _T(""), WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_FT_DPCMDELTA);
+	return TRUE;
+}
+
+
+FamiTracker::InstType FTInstrDlg::CurrentType() const
+{
+	const int sel = m_type.GetCurSel();
+	if(sel < 0)
+		return INST_NONE;
+	return static_cast<InstType>(m_type.GetItemData(sel));
+}
+
+
+void FTInstrDlg::SetInstrument(const CSoundFile &sndFile, INSTRUMENTINDEX ins)
+{
+	m_sndFile = &sndFile;
+	if(m_applying)
+		return;
+	if(ins != m_ins)
+		m_wave = 0;
+	m_ins = ins;
+	Fill();
+}
+
+
+void FTInstrDlg::Fill()
+{
+	if(!m_sndFile)
+		return;
+	m_filling = true;
+	const Song *song = m_sndFile->m_famiTracker.get();
+	m_current = (song && m_ins >= 1 && m_ins <= MaxInstruments) ? song->instruments[m_ins - 1] : nullptr;
+	m_hasInst = m_current != nullptr;
+	m_inst = m_hasInst ? *m_current : Instrument{};
+	const InstType type = m_inst.type;
+
+	m_type.ResetContent();
+	const auto addType = [this](const TCHAR *name, InstType t)
+	{
+		m_type.SetItemData(m_type.AddString(name), t);
+	};
+	addType(_T("(not a FamiTracker instrument)"), INST_NONE);
+	addType(_T("2A03"), INST_2A03);
+	addType(_T("N163"), INST_N163);
+	addType(_T("FDS"), INST_FDS);
+	if(type == INST_VRC6) addType(_T("VRC6 (not played)"), INST_VRC6);
+	if(type == INST_VRC7) addType(_T("VRC7 (not played)"), INST_VRC7);
+	if(type == INST_S5B) addType(_T("5B (not played)"), INST_S5B);
+	for(int i = 0; i < m_type.GetCount(); i++)
+	{
+		if(m_type.GetItemData(i) == static_cast<DWORD_PTR>(m_hasInst ? type : INST_NONE))
+			m_type.SetCurSel(i);
+	}
+
+	for(int k = 0; k < SEQ_COUNT; k++)
+	{
+		const Sequence *seq = m_inst.seq[k].get();
+		PSGSequence &work = m_seq[k];
+		work = {};
+		if(seq)
+		{
+			const bool scheme = (k == SEQ_ARPEGGIO && seq->setting == SETTING_ARP_SCHEME);
+			for(int8 v : seq->items)
+				work.values.push_back(scheme ? static_cast<int32>(static_cast<uint8>(v)) : v);
+			if(seq->loop >= 0 && seq->loop < static_cast<int>(seq->items.size()))
+				work.loop = static_cast<uint8>(seq->loop);
+			if(seq->release >= 0 && seq->release < static_cast<int>(seq->items.size()))
+				work.release = static_cast<uint8>(seq->release);
+		}
+		CheckDlgButton(IDC_FT_SEQCHECK + k, seq ? BST_CHECKED : BST_UNCHECKED);
+		if(HasSetting(k))
+			m_setting[k].SetCurSel(std::clamp(seq ? seq->setting : 0, 0, m_setting[k].GetCount() - 1));
+	}
+	SetDlgItemText(IDC_FT_SEQCHECK + static_cast<UINT>(SEQ_DUTYCYCLE), type == INST_N163 ? _T("Wave index") : _T("Duty / Noise"));
+
+	// N163
+	SetDlgItemInt(IDC_FT_N163SIZE, m_inst.waveSize, FALSE);
+	SetDlgItemInt(IDC_FT_N163POS, m_inst.wavePos, FALSE);
+	SetDlgItemInt(IDC_FT_N163COUNT, static_cast<UINT>(m_inst.waves.size()), FALSE);
+	m_waveSel.ResetContent();
+	for(size_t w = 0; w < m_inst.waves.size(); w++)
+	{
+		CString s;
+		s.Format(_T("%u"), static_cast<unsigned>(w));
+		m_waveSel.AddString(s);
+	}
+	m_wave = m_inst.waves.empty() ? 0 : std::clamp(m_wave, 0, static_cast<int>(m_inst.waves.size()) - 1);
+	m_waveSel.SetCurSel(m_inst.waves.empty() ? -1 : m_wave);
+	m_n163Wave = {};
+	if(!m_inst.waves.empty())
+	{
+		const auto &wave = m_inst.waves[m_wave];
+		m_n163Wave.values.assign(wave.begin(), wave.begin() + std::clamp(m_inst.waveSize, 0, N163MaxWaveSize));
+	}
+	m_n163Graph.SetSequence(&m_n163Wave);
+
+	// FDS
+	m_fdsWave = {};
+	m_fdsWave.values.assign(m_inst.fdsWave.begin(), m_inst.fdsWave.end());
+	m_fdsMod = {};
+	m_fdsMod.values.assign(m_inst.fdsMod.begin(), m_inst.fdsMod.end());
+	m_fdsWaveGraph.SetSequence(&m_fdsWave);
+	m_fdsModGraph.SetSequence(&m_fdsMod);
+	SetDlgItemInt(IDC_FT_FDSSPEED, m_inst.modSpeed, FALSE);
+	SetDlgItemInt(IDC_FT_FDSDEPTH, m_inst.modDepth, FALSE);
+	SetDlgItemInt(IDC_FT_FDSDELAY, m_inst.modDelay, FALSE);
+
+	// DPCM: список сэмплов песни
+	m_dpcmSample.ResetContent();
+	m_dpcmSample.SetItemData(m_dpcmSample.AddString(_T("(none)")), 0);
+	if(song)
+	{
+		for(size_t i = 0; i < song->samples.size(); i++)
+		{
+			if(!song->samples[i])
+				continue;
+			CString s;
+			s.Format(_T("%02u: %s"), static_cast<unsigned>(i), mpt::ToCString(mpt::Charset::Windows1252, song->samples[i]->name).GetString());
+			m_dpcmSample.SetItemData(m_dpcmSample.AddString(s), i + 1);
+		}
+	}
+	FillDPCMKeys(true);
+	FillDPCMFields();
+
+	UpdateRanges();
+	ShowControls();
+	Layout();
+	m_filling = false;
+	Invalidate(TRUE);
+}
+
+
+void FTInstrDlg::FillDPCMKeys(bool scrollToKey)
+{
+	const int top = scrollToKey ? std::max(0, m_dpcmKey - 4) : m_dpcmKeys.GetTopIndex();
+	m_dpcmKeys.SetRedraw(FALSE);
+	m_dpcmKeys.ResetContent();
+	const Song *song = m_sndFile ? m_sndFile->m_famiTracker.get() : nullptr;
+	for(int midi = 0; midi < NoteCount; midi++)
+	{
+		const DPCMKey &key = m_inst.keys[midi / 12][midi % 12];
+		CString s;
+		s.Format(_T("%s%d"), NoteNames[midi % 12], midi / 12);
+		if(key.sample)
+		{
+			const size_t index = key.sample - 1u;
+			const bool present = song && index < song->samples.size() && song->samples[index];
+			CString name = present ? mpt::ToCString(mpt::Charset::Windows1252, song->samples[index]->name) : CString(_T("(missing)"));
+			CString extra;
+			extra.Format(_T("   %02u %s   pitch %d%s"), static_cast<unsigned>(index), name.GetString(), key.pitch & 0x0F, (key.pitch & 0x80) ? _T(", loop") : _T(""));
+			s += extra;
+			if(key.delta >= 0)
+			{
+				extra.Format(_T(", delta %d"), key.delta);
+				s += extra;
+			}
+		}
+		m_dpcmKeys.AddString(s);
+	}
+	m_dpcmKeys.SetCurSel(m_dpcmKey);
+	m_dpcmKeys.SetTopIndex(top);
+	m_dpcmKeys.SetRedraw(TRUE);
+	m_dpcmKeys.Invalidate();
+}
+
+
+void FTInstrDlg::FillDPCMFields()
+{
+	const bool wasFilling = m_filling;
+	m_filling = true;
+	const DPCMKey &key = m_inst.keys[m_dpcmKey / 12][m_dpcmKey % 12];
+	m_dpcmSample.SetCurSel(0);
+	for(int i = 0; i < m_dpcmSample.GetCount(); i++)
+	{
+		if(m_dpcmSample.GetItemData(i) == key.sample)
+			m_dpcmSample.SetCurSel(i);
+	}
+	m_dpcmPitch.SetCurSel(key.pitch & 0x0F);
+	CheckDlgButton(IDC_FT_DPCMLOOP, (key.pitch & 0x80) ? BST_CHECKED : BST_UNCHECKED);
+	if(key.delta >= 0)
+		SetDlgItemInt(IDC_FT_DPCMDELTA, key.delta, FALSE);
+	else
+		SetDlgItemText(IDC_FT_DPCMDELTA, _T(""));
+	m_filling = wasFilling;
+}
+
+
+void FTInstrDlg::UpdateRanges()
+{
+	const InstType type = CurrentType();
+	for(int k = 0; k < SEQ_COUNT; k++)
+	{
+		const int setting = HasSetting(k) ? std::max(0, m_setting[k].GetCurSel()) : 0;
+		const Range range = SequenceRange(type, k, setting);
+		m_graphs[k].Init(&m_seq[k], range.low, range.high, [this] { Commit(); });
+	}
+}
+
+
+void FTInstrDlg::ShowControls()
+{
+	const InstType type = CurrentType();
+	const bool has = m_hasInst && type != INST_NONE;
+	const auto show = [this](UINT id, bool visible)
+	{
+		if(CWnd *wnd = GetDlgItem(id))
+			wnd->ShowWindow(visible ? SW_SHOW : SW_HIDE);
+	};
+	for(int k = 0; k < SEQ_COUNT; k++)
+	{
+		const bool row = has && (type != INST_FDS || k <= SEQ_PITCH);
+		show(IDC_FT_SEQCHECK + k, row);
+		show(IDC_FT_SEQGRAPH + k, row);
+		show(IDC_FT_SEQSET + k, row && HasSetting(k));
+	}
+	for(UINT id = IDC_FT_N163SIZE; id <= IDC_FT_N163L_WAVE; id++)
+		show(id, has && type == INST_N163);
+	for(UINT id = IDC_FT_FDSWAVE; id <= IDC_FT_FDSL_DELAY; id++)
+		show(id, has && type == INST_FDS);
+	for(UINT id = IDC_FT_DPCMKEYS; id <= IDC_FT_DPCML_DELTA; id++)
+		show(id, has && type == INST_2A03);
+
+	CString hint;
+	if(!m_sndFile || !m_sndFile->m_famiTracker)
+		hint = _T("");
+	else if(m_ins > MaxInstruments)
+		hint = _T("A FamiTracker song has at most 64 instruments.");
+	else if(!has)
+		hint = _T("Pick a chip to make this a FamiTracker instrument.");
+	else
+		hint = _T("Tick a macro to use it. Draw with the left button; right button sets loop and release.");
+	SetDlgItemText(IDC_FT_HINT, hint);
+	GetDlgItem(IDC_FT_TYPE)->EnableWindow(m_ins >= 1 && m_ins <= MaxInstruments);
+}
+
+
+void FTInstrDlg::OnSize(UINT type, int cx, int cy)
+{
+	DialogBase::OnSize(type, cx, cy);
+	Layout();
+}
+
+
+void FTInstrDlg::Layout()
+{
+	if(!::IsWindow(m_hWnd) || !GetDlgItem(IDC_FT_TYPE))
+		return;
+	CRect client;
+	GetClientRect(client);
+	const auto px = [this](int v) { return HighDPISupport::ScalePixels(v, m_hWnd); };
+	const auto place = [this](UINT id, int x, int y, int w, int h)
+	{
+		if(CWnd *wnd = GetDlgItem(id))
+			wnd->SetWindowPos(nullptr, x, y, std::max(w, 1), std::max(h, 1), SWP_NOZORDER | SWP_NOACTIVATE);
+	};
+	const int W = client.Width(), H = client.Height();
+	const int line = px(20), gap = px(6), margin = px(8);
+
+	place(IDC_FT_TITLE, margin, margin + px(3), px(150), line);
+	place(IDC_FT_TYPE, margin + px(154), margin, px(200), px(240));
+	place(IDC_FT_HINT, margin + px(370), margin + px(3), std::max(W - margin - px(370) - margin, 1), line);
+
+	const InstType type = CurrentType();
+	const bool side = m_hasInst && (type == INST_N163 || type == INST_FDS || type == INST_2A03);
+	const int sideWidth = side ? std::min(px(320), W / 3) : 0;
+	const int top = margin + px(32), bottom = H - margin;
+	const int rows = (type == INST_FDS) ? 3 : SEQ_COUNT;
+	const int rowHeight = std::clamp((bottom - top) / rows, px(28), px(140));
+	const int checkWidth = px(92), settingWidth = px(80);
+	const int graphLeft = margin + checkWidth + gap;
+	const int graphRight = W - margin - (side ? sideWidth + px(12) : 0) - settingWidth - gap;
+	for(int k = 0; k < SEQ_COUNT; k++)
+	{
+		const int y = top + k * rowHeight;
+		const int h = rowHeight - gap;
+		place(IDC_FT_SEQCHECK + k, margin, y + (h - line) / 2, checkWidth, line);
+		place(IDC_FT_SEQGRAPH + k, graphLeft, y, graphRight - graphLeft, h);
+		place(IDC_FT_SEQSET + k, graphRight + gap, y + (h - line) / 2, settingWidth, px(160));
+	}
+	if(!side)
+		return;
+
+	const int x = W - margin - sideWidth;
+	const int labelWidth = px(90), fieldWidth = px(60), step = line + gap;
+	const auto field = [&](UINT label, UINT id, int y, int width)
+	{
+		place(label, x, y + px(3), labelWidth, line);
+		place(id, x + labelWidth, y, width, (id == IDC_FT_N163WAVE || id == IDC_FT_DPCMSAMPLE || id == IDC_FT_DPCMPITCH) ? px(200) : line);
+	};
+	if(type == INST_N163)
+	{
+		field(IDC_FT_N163L_SIZE, IDC_FT_N163SIZE, top, fieldWidth);
+		field(IDC_FT_N163L_POS, IDC_FT_N163POS, top + step, fieldWidth);
+		field(IDC_FT_N163L_COUNT, IDC_FT_N163COUNT, top + 2 * step, fieldWidth);
+		field(IDC_FT_N163L_WAVE, IDC_FT_N163WAVE, top + 3 * step, fieldWidth);
+		const int graphTop = top + 4 * step + gap;
+		place(IDC_FT_N163GRAPH, x, graphTop, sideWidth, bottom - graphTop);
+	} else if(type == INST_FDS)
+	{
+		const int fieldsTop = bottom - 3 * step;
+		const int graphs = fieldsTop - top - 2 * line - 2 * gap;
+		const int waveHeight = graphs * 2 / 3;
+		place(IDC_FT_FDSL_WAVE, x, top, sideWidth, line);
+		place(IDC_FT_FDSWAVE, x, top + line, sideWidth, waveHeight);
+		const int modTop = top + line + waveHeight + gap;
+		place(IDC_FT_FDSL_MOD, x, modTop, sideWidth, line);
+		place(IDC_FT_FDSMOD, x, modTop + line, sideWidth, graphs - waveHeight);
+		field(IDC_FT_FDSL_SPEED, IDC_FT_FDSSPEED, fieldsTop, fieldWidth);
+		field(IDC_FT_FDSL_DEPTH, IDC_FT_FDSDEPTH, fieldsTop + step, fieldWidth);
+		field(IDC_FT_FDSL_DELAY, IDC_FT_FDSDELAY, fieldsTop + 2 * step, fieldWidth);
+	} else
+	{
+		const int fieldsTop = bottom - 4 * step + gap;
+		place(IDC_FT_DPCMKEYS, x, top, sideWidth, fieldsTop - top - gap);
+		field(IDC_FT_DPCML_SAMPLE, IDC_FT_DPCMSAMPLE, fieldsTop, sideWidth - labelWidth);
+		field(IDC_FT_DPCML_PITCH, IDC_FT_DPCMPITCH, fieldsTop + step, fieldWidth);
+		place(IDC_FT_DPCMLOOP, x + labelWidth + fieldWidth + gap, fieldsTop + step, px(80), line);
+		place(IDC_FT_DPCML_DELTA, x, fieldsTop + 2 * step + px(3), labelWidth + px(40), line);
+		place(IDC_FT_DPCMDELTA, x + labelWidth + px(44), fieldsTop + 2 * step, fieldWidth, line);
+	}
+}
+
+
+std::shared_ptr<FamiTracker::Instrument> FTInstrDlg::Build()
+{
+	const InstType type = CurrentType();
+	if(!m_hasInst || type == INST_NONE)
+		return nullptr;
+	auto inst = std::make_shared<Instrument>(m_inst);
+	inst->type = type;
+
+	for(int k = 0; k < SEQ_COUNT; k++)
+	{
+		const bool row = (type != INST_FDS || k <= SEQ_PITCH);
+		if(!row || IsDlgButtonChecked(IDC_FT_SEQCHECK + k) == BST_UNCHECKED)
+		{
+			inst->seq[k] = nullptr;
+			continue;
+		}
+		auto seq = std::make_shared<Sequence>();
+		seq->setting = HasSetting(k) ? std::max(0, m_setting[k].GetCurSel()) : (m_inst.seq[k] ? m_inst.seq[k]->setting : 0);
+		const Range range = SequenceRange(type, k, seq->setting);
+		const auto &values = m_seq[k].values;
+		const size_t count = std::min(values.size(), MaxSequenceItems);
+		for(size_t i = 0; i < count; i++)
+			seq->items.push_back(static_cast<int8>(static_cast<uint8>(std::clamp(values[i], range.low, range.high) & 0xFF)));
+		seq->loop = (m_seq[k].loop < count) ? m_seq[k].loop : -1;
+		seq->release = (m_seq[k].release < count) ? m_seq[k].release : -1;
+		inst->seq[k] = std::move(seq);
+	}
+
+	if(type == INST_N163)
+	{
+		const int size = std::clamp(static_cast<int>(GetDlgItemInt(IDC_FT_N163SIZE, nullptr, FALSE)), 4, N163MaxWaveSize) & ~3;
+		const int count = std::clamp(static_cast<int>(GetDlgItemInt(IDC_FT_N163COUNT, nullptr, FALSE)), 1, N163MaxWaveCount);
+		inst->waveSize = size;
+		inst->wavePos = std::clamp(static_cast<int>(GetDlgItemInt(IDC_FT_N163POS, nullptr, FALSE)), 0, 255);
+		const size_t oldCount = inst->waves.size();
+		inst->waves.resize(count, oldCount ? inst->waves.back() : std::array<int8, N163MaxWaveSize>{});
+		const int wave = std::clamp(m_wave, 0, count - 1);
+		if(static_cast<size_t>(wave) < oldCount)
+		{
+			auto &dst = inst->waves[wave];
+			for(int i = 0; i < size; i++)
+				dst[i] = static_cast<int8>(std::clamp<int32>(i < static_cast<int>(m_n163Wave.values.size()) ? m_n163Wave.values[i] : dst[i], 0, 15));
+		}
+	} else if(type == INST_FDS)
+	{
+		for(int i = 0; i < FDSWaveSize; i++)
+			inst->fdsWave[i] = static_cast<int8>(std::clamp<int32>(i < static_cast<int>(m_fdsWave.values.size()) ? m_fdsWave.values[i] : 0, 0, 63));
+		for(int i = 0; i < FDSModSize; i++)
+			inst->fdsMod[i] = static_cast<int8>(std::clamp<int32>(i < static_cast<int>(m_fdsMod.values.size()) ? m_fdsMod.values[i] : 0, 0, 7));
+		inst->modSpeed = std::clamp(static_cast<int>(GetDlgItemInt(IDC_FT_FDSSPEED, nullptr, FALSE)), 0, 4095);
+		inst->modDepth = std::clamp(static_cast<int>(GetDlgItemInt(IDC_FT_FDSDEPTH, nullptr, FALSE)), 0, 63);
+		inst->modDelay = std::clamp(static_cast<int>(GetDlgItemInt(IDC_FT_FDSDELAY, nullptr, FALSE)), 0, 255);
+	} else if(type == INST_2A03)
+	{
+		DPCMKey &key = inst->keys[m_dpcmKey / 12][m_dpcmKey % 12];
+		const int sel = m_dpcmSample.GetCurSel();
+		key.sample = static_cast<uint8>(sel >= 0 ? m_dpcmSample.GetItemData(sel) : 0);
+		key.pitch = static_cast<uint8>(std::max(0, m_dpcmPitch.GetCurSel()) | (IsDlgButtonChecked(IDC_FT_DPCMLOOP) != BST_UNCHECKED ? 0x80 : 0));
+		CString delta;
+		GetDlgItemText(IDC_FT_DPCMDELTA, delta);
+		delta.Trim();
+		const int value = delta.IsEmpty() ? -1 : _ttoi(delta);
+		key.delta = static_cast<int8>((value >= 0 && value <= 127) ? value : -1);
+	}
+	return inst;
+}
+
+
+void FTInstrDlg::Commit()
+{
+	if(m_filling || !m_sndFile || m_ins < 1 || m_ins > MaxInstruments)
+		return;
+	std::shared_ptr<const Instrument> inst = Build();
+	if(SameInstrument(inst.get(), m_current.get()))
+		return;
+	m_current = inst;
+	m_hasInst = inst != nullptr;
+	if(inst)
+		m_inst = *inst;
+	m_applying = true;
+	m_apply(inst);
+	m_applying = false;
+
+	// Длина волн задана полями, а не рисованием: подгоняем графики под неё.
+	m_filling = true;
+	if(m_inst.type == INST_N163)
+	{
+		if(m_waveSel.GetCount() != static_cast<int>(m_inst.waves.size()))
+		{
+			m_waveSel.ResetContent();
+			for(size_t w = 0; w < m_inst.waves.size(); w++)
+			{
+				CString s;
+				s.Format(_T("%u"), static_cast<unsigned>(w));
+				m_waveSel.AddString(s);
+			}
+			m_wave = std::clamp(m_wave, 0, static_cast<int>(m_inst.waves.size()) - 1);
+			m_waveSel.SetCurSel(m_wave);
+		}
+		SetDlgItemInt(IDC_FT_N163SIZE, m_inst.waveSize, FALSE);
+		SetDlgItemInt(IDC_FT_N163POS, m_inst.wavePos, FALSE);
+		SetDlgItemInt(IDC_FT_N163COUNT, static_cast<UINT>(m_inst.waves.size()), FALSE);
+		if(m_n163Wave.values.size() != static_cast<size_t>(m_inst.waveSize) && !m_inst.waves.empty())
+		{
+			const auto &wave = m_inst.waves[m_wave];
+			m_n163Wave = {};
+			m_n163Wave.values.assign(wave.begin(), wave.begin() + std::clamp(m_inst.waveSize, 0, N163MaxWaveSize));
+		}
+		m_n163Graph.Invalidate(FALSE);
+	} else if(m_inst.type == INST_FDS)
+	{
+		if(m_fdsWave.values.size() != FDSWaveSize)
+			Resize(m_fdsWave, FDSWaveSize, 32);
+		if(m_fdsMod.values.size() != FDSModSize)
+			Resize(m_fdsMod, FDSModSize, 0);
+		m_fdsWaveGraph.Invalidate(FALSE);
+		m_fdsModGraph.Invalidate(FALSE);
+	} else if(m_inst.type == INST_2A03)
+	{
+		FillDPCMKeys();
+	}
+	m_filling = false;
+}
+
+
+void FTInstrDlg::OnTypeChanged()
+{
+	if(m_filling)
+		return;
+	const InstType type = CurrentType();
+	if(type != INST_NONE)
+	{
+		if(!m_hasInst)
+		{
+			m_inst = Instrument{};
+			if(const Song *song = m_sndFile ? m_sndFile->m_famiTracker.get() : nullptr)
+				m_inst.samples = song->samples;
+			for(auto &seq : m_seq)
+				seq = {};
+			for(int k = 0; k < SEQ_COUNT; k++)
+				CheckDlgButton(IDC_FT_SEQCHECK + k, BST_UNCHECKED);
+			m_hasInst = true;
+		}
+		if(type == INST_N163 && m_inst.waves.empty())
+		{
+			m_inst.waveSize = 32;
+			m_inst.wavePos = 0;
+			std::array<int8, N163MaxWaveSize> wave{};
+			for(int i = 0; i < 32; i++)
+				wave[i] = static_cast<int8>(i < 16 ? i : 31 - i);  // треугольник
+			m_inst.waves.push_back(wave);
+			m_wave = 0;
+			SetDlgItemInt(IDC_FT_N163SIZE, 32, FALSE);
+			SetDlgItemInt(IDC_FT_N163POS, 0, FALSE);
+			SetDlgItemInt(IDC_FT_N163COUNT, 1, FALSE);
+			m_n163Wave.values.assign(wave.begin(), wave.begin() + 32);
+		}
+		if(type == INST_FDS && std::all_of(m_inst.fdsWave.begin(), m_inst.fdsWave.end(), [](int8 v) { return v == 0; }))
+		{
+			m_fdsWave = {};
+			for(int i = 0; i < FDSWaveSize; i++)
+				m_fdsWave.values.push_back(static_cast<int32>(std::lround(31.5 + 31.5 * std::sin(i * 6.283185307179586 / FDSWaveSize))));
+			m_fdsMod = {};
+			m_fdsMod.values.assign(FDSModSize, 0);
+		}
+	}
+	Commit();
+	// Новый тип — другие поля и пределы: перечитываем всё из песни.
+	Fill();
+}
+
+
+void FTInstrDlg::OnSettingChanged(UINT id)
+{
+	if(m_filling)
+		return;
+	const int k = static_cast<int>(id - IDC_FT_SEQSET);
+	if(k == SEQ_ARPEGGIO)
+	{
+		// Схема хранит те же байты без знака: переводим, чтобы значения не обрезались.
+		const bool scheme = m_setting[k].GetCurSel() == SETTING_ARP_SCHEME;
+		for(auto &v : m_seq[k].values)
+			v = scheme ? static_cast<int32>(static_cast<uint8>(v & 0xFF)) : static_cast<int32>(static_cast<int8>(static_cast<uint8>(v & 0xFF)));
+	}
+	UpdateRanges();
+	Commit();
+	m_graphs[k].Invalidate(FALSE);
+}
+
+
+void FTInstrDlg::OnWaveChanged()
+{
+	if(m_filling)
+		return;
+	const int sel = m_waveSel.GetCurSel();
+	if(sel < 0 || sel >= static_cast<int>(m_inst.waves.size()))
+		return;
+	m_wave = sel;
+	const auto &wave = m_inst.waves[m_wave];
+	m_n163Wave = {};
+	m_n163Wave.values.assign(wave.begin(), wave.begin() + std::clamp(m_inst.waveSize, 0, N163MaxWaveSize));
+	m_n163Graph.Invalidate(FALSE);
+}
+
+
+void FTInstrDlg::OnDPCMKeyChanged()
+{
+	if(m_filling)
+		return;
+	const int sel = m_dpcmKeys.GetCurSel();
+	if(sel < 0 || sel >= NoteCount)
+		return;
+	m_dpcmKey = sel;
+	FillDPCMFields();
+}
+
+
+BOOL FTInstrDlg::OnMouseWheel(UINT flags, short delta, CPoint point)
+{
+	if(WheelStep(delta, point))
+		return TRUE;
+	return DialogBase::OnMouseWheel(flags, delta, point);
+}
+
+
+bool FTInstrDlg::WheelStep(short delta, CPoint screenPoint)
+{
+	if(!delta || !::IsWindow(m_hWnd))
+		return false;
+	CPoint client = screenPoint;
+	ScreenToClient(&client);
+	CWnd *child = ChildWindowFromPoint(client, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
+	if(child == nullptr || child->m_hWnd == m_hWnd)
+		return false;
+	const UINT id = child->GetDlgCtrlID();
+	const int step = delta > 0 ? 1 : -1;
+	if(id >= IDC_FT_SEQGRAPH && id < IDC_FT_SEQGRAPH + static_cast<UINT>(SEQ_COUNT))
+		return m_graphs[id - IDC_FT_SEQGRAPH].WheelStep(delta, screenPoint);
+	if(id == IDC_FT_N163GRAPH)
+		return m_n163Graph.WheelStep(delta, screenPoint);
+	if(id == IDC_FT_FDSWAVE)
+		return m_fdsWaveGraph.WheelStep(delta, screenPoint);
+	if(id == IDC_FT_FDSMOD)
+		return m_fdsModGraph.WheelStep(delta, screenPoint);
+
+	struct Field { UINT id; int low, high, step; };
+	static constexpr Field fields[] =
+	{
+		{IDC_FT_N163SIZE, 4, N163MaxWaveSize, 4}, {IDC_FT_N163POS, 0, 255, 1}, {IDC_FT_N163COUNT, 1, N163MaxWaveCount, 1},
+		{IDC_FT_FDSSPEED, 0, 4095, 1}, {IDC_FT_FDSDEPTH, 0, 63, 1}, {IDC_FT_FDSDELAY, 0, 255, 1},
+	};
+	for(const auto &f : fields)
+	{
+		if(f.id != id)
+			continue;
+		const int value = std::clamp(static_cast<int>(GetDlgItemInt(id, nullptr, FALSE)) + step * f.step, f.low, f.high);
+		SetDlgItemInt(id, value, FALSE);
+		Commit();
+		return true;
+	}
+	return false;
+}
+
+OPENMPT_NAMESPACE_END

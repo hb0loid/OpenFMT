@@ -14,6 +14,7 @@
 #include "Moddoc.h"
 #include "TrackerSettings.h"
 #include "UpdateHints.h"
+#include "FTInstrDlg.h"
 #include "../common/mptStringBuffer.h"
 #include "../tracklib/SampleEdit.h"
 #include "../soundlib/SampleCopy.h"
@@ -851,6 +852,8 @@ const char *CSampleUndo::GetRedoName(const SAMPLEINDEX smp) const
 struct CInstrumentUndo::UndoInfo
 {
 	ModInstrument instr;
+	// Звук инструмента песни FamiTracker живёт в данных драйвера.
+	std::shared_ptr<const FamiTracker::Instrument> famiTracker;
 	const char *description = nullptr;
 	EnvelopeType editedEnvelope = ENV_MAXTYPES;
 };
@@ -922,6 +925,8 @@ bool CInstrumentUndo::PrepareBuffer(undobuf_t &buffer, const INSTRUMENTINDEX ins
 	} else
 	{
 		undo.instr = *sndFile.Instruments[ins];
+		if(sndFile.m_famiTracker && ins <= FamiTracker::MaxInstruments)
+			undo.famiTracker = sndFile.m_famiTracker->instruments[ins - 1];
 	}
 	// cppcheck false-positive
 	// cppcheck-suppress uninitStructMember
@@ -966,6 +971,8 @@ bool CInstrumentUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, const INSTRUMEN
 	} else
 	{
 		*instr = undo.instr;
+		if(sndFile.m_famiTracker && ins <= FamiTracker::MaxInstruments && sndFile.m_famiTracker->instruments[ins - 1] != undo.famiTracker)
+			ReplaceFamiTrackerInstrument(sndFile, ins, undo.famiTracker);
 	}
 
 	DeleteStep(fromBuf, ins, fromBuf[ins - 1].size() - 1);

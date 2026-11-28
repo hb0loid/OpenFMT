@@ -1779,6 +1779,7 @@
     <ClInclude Include="..\..\mptrack\Mptrack.h" />
     <ClInclude Include="..\..\mptrack\Notification.h" />
     <ClInclude Include="..\..\mptrack\OPLInstrDlg.h" />
+    <ClInclude Include="..\..\mptrack\FTInstrDlg.h" />
     <ClInclude Include="..\..\mptrack\PSGInstrDlg.h" />
     <ClInclude Include="..\..\mptrack\PSGMacroCtrl.h" />
     <ClInclude Include="..\..\mptrack\ScopeBuffer.h" />
@@ -2256,6 +2257,7 @@
     <ClCompile Include="..\..\mptrack\Mptrack.cpp" />
     <ClCompile Include="..\..\mptrack\OPLExport.cpp" />
     <ClCompile Include="..\..\mptrack\OPLInstrDlg.cpp" />
+    <ClCompile Include="..\..\mptrack\FTInstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PSGInstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PSGMacroCtrl.cpp" />
     <ClCompile Include="..\..\mptrack\ScopeCtrl.cpp" />

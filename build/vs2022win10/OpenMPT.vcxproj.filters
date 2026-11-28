@@ -774,6 +774,9 @@
     <ClInclude Include="..\..\mptrack\OPLInstrDlg.h">
       <Filter>mptrack</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\mptrack\FTInstrDlg.h">
+      <Filter>mptrack</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\mptrack\PSGInstrDlg.h">
       <Filter>mptrack</Filter>
     </ClInclude>
@@ -2178,6 +2181,9 @@
       <Filter>mptrack</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\OPLInstrDlg.cpp">
+      <Filter>mptrack</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\mptrack\FTInstrDlg.cpp">
       <Filter>mptrack</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\PSGInstrDlg.cpp">

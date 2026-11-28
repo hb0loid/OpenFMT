@@ -18,6 +18,8 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
+class FTInstrDlg;
+
 #define INSSTATUS_DRAGGING		0x01
 #define INSSTATUS_NCLBTNDOWN	0x02
 #define INSSTATUS_SPLITCURSOR	0x04
@@ -70,12 +72,18 @@ protected:
 	CModDoc::NoteToChannelMap m_noteChannel;	// Note -> Preview channel assignment
 	std::array<uint32, MAX_CHANNELS> m_dwNotifyPos;
 
+	// Песня FamiTracker: вместо огибающих — редактор инструмента драйвера.
+	std::unique_ptr<FTInstrDlg> m_ftEditor;
+
 public:
 	CViewInstrument();
+	~CViewInstrument() override;
 	DECLARE_SERIAL(CViewInstrument)
 
 protected:
 	void PrepareUndo(const char *description);
+	bool IsFTEditorShown() const;
+	void UpdateFTEditor();
 
 	////////////////////////
 	// Envelope get stuff

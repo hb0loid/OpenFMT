@@ -106,6 +106,7 @@
 #define IDD_OPL_PARAMS                  520
 #define IDD_OPN2_PARAMS                 543
 #define IDD_PSG_PARAMS                  544
+#define IDD_FT_INSTRUMENT               547
 #define IDC_PSG_LANE                    2560
 #define IDC_PSG_RESETNOISE              2561
 #define IDC_PSG_EASYPITCH               2562
@@ -1381,7 +1382,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
-#define _APS_NEXT_RESOURCE_VALUE        547
+#define _APS_NEXT_RESOURCE_VALUE        548
 #define _APS_NEXT_COMMAND_VALUE         44676
 #define _APS_NEXT_CONTROL_VALUE         2657
 #define _APS_NEXT_SYMED_VALUE           901

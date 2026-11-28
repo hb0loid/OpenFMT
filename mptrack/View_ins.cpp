@@ -15,6 +15,7 @@
 #include "Childfrm.h"
 #include "Ctrl_ins.h"
 #include "FileDialog.h"
+#include "FTInstrDlg.h"
 #include "Globals.h"
 #include "HighDPISupport.h"
 #include "ImageLists.h"
@@ -150,6 +151,60 @@ CViewInstrument::CViewInstrument()
 }
 
 
+CViewInstrument::~CViewInstrument() = default;
+
+
+bool CViewInstrument::IsFTEditorShown() const
+{
+	return m_ftEditor && m_ftEditor->IsWindowVisible();
+}
+
+
+void CViewInstrument::UpdateFTEditor()
+{
+	CModDoc *pModDoc = GetDocument();
+	if(!pModDoc || !m_hWnd)
+		return;
+	const CSoundFile &sndFile = pModDoc->GetSoundFile();
+	const bool want = sndFile.m_famiTracker && m_nInstrument >= 1 && m_nInstrument <= sndFile.GetNumInstruments()
+		&& sndFile.Instruments[m_nInstrument] != nullptr;
+	if(!want)
+	{
+		if(m_ftEditor && m_ftEditor->IsWindowVisible())
+		{
+			m_ftEditor->ShowWindow(SW_HIDE);
+			UpdateScrollSize();
+			InvalidateRect(nullptr, FALSE);
+		}
+		return;
+	}
+	if(!m_ftEditor)
+	{
+		try
+		{
+			m_ftEditor = std::make_unique<FTInstrDlg>(*this, [this](std::shared_ptr<const FamiTracker::Instrument> inst)
+			{
+				CModDoc *doc = GetDocument();
+				doc->GetInstrumentUndo().PrepareUndo(m_nInstrument, "Edit FamiTracker Instrument");
+				ReplaceFamiTrackerInstrument(doc->GetSoundFile(), m_nInstrument, std::move(inst));
+				SetModified(InstrumentHint().Info(), false);
+			});
+		} catch(mpt::out_of_memory e)
+		{
+			mpt::delete_out_of_memory(e);
+			return;
+		}
+	}
+	const bool wasShown = m_ftEditor->IsWindowVisible();
+	m_ftEditor->SetInstrument(sndFile, m_nInstrument);
+	CRect client;
+	GetClientRect(client);
+	m_ftEditor->SetWindowPos(nullptr, 0, 0, client.Width(), client.Height(), SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+	if(!wasShown)
+		UpdateScrollSize();
+}
+
+
 void CViewInstrument::OnInitialUpdate()
 {
 	CModScrollView::OnInitialUpdate();
@@ -173,7 +228,7 @@ void CViewInstrument::UpdateScrollSize()
 		SIZE sizeTotal, sizePage, sizeLine;
 		uint32 maxTick = std::max(EnvGetTick(EnvGetLastPoint()), m_maxTickDrag);
 
-		sizeTotal.cx = mpt::saturate_round<int>((maxTick + 8) * m_zoom);
+		sizeTotal.cx = IsFTEditorShown() ? 1 : mpt::saturate_round<int>((maxTick + 8) * m_zoom);
 		sizeTotal.cy = 1;
 		sizeLine.cx = mpt::saturate_round<int>(m_zoom);
 		sizeLine.cy = 2;
@@ -226,6 +281,7 @@ BOOL CViewInstrument::SetCurrentInstrument(INSTRUMENTINDEX nIns, EnvelopeType nE
 	}
 	pModDoc->SetNotifications(type, m_nInstrument);
 	pModDoc->SetFollowWnd(m_hWnd);
+	UpdateFTEditor();
 	UpdateScrollSize();
 	UpdateNcButtonState();
 	InvalidateRect(NULL, FALSE);
@@ -866,8 +922,9 @@ void CViewInstrument::UpdateView(UpdateHint hint, CObject *pObj)
 	FlagSet<HintType> hintType = instrHint.GetType();
 	const INSTRUMENTINDEX updateIns = instrHint.GetInstrument();
 	if(hintType[HINT_MPTOPTIONS | HINT_MODTYPE]
-		|| (hintType[HINT_ENVELOPE] && (m_nInstrument == updateIns || updateIns == 0)))
+		|| (hintType[HINT_ENVELOPE | HINT_INSTRUMENT] && (m_nInstrument == updateIns || updateIns == 0)))
 	{
+		UpdateFTEditor();
 		UpdateScrollSize();
 		UpdateNcButtonState();
 		InvalidateRect(NULL, FALSE);
@@ -941,6 +998,8 @@ void CViewInstrument::OnDraw(CDC *pDC)
 	CModDoc *pModDoc = GetDocument();
 	if((!pModDoc) || (!pDC))
 		return;
+	if(IsFTEditorShown())
+		return;  // весь вид занят редактором инструмента FT
 
 	// to avoid flicker, establish a memory dc, draw to it
 	// and then BitBlt it to the destination "pDC"
@@ -1369,6 +1428,8 @@ void CViewInstrument::OnSize(UINT nType, int cx, int cy)
 	CModScrollView::OnSize(nType, cx, cy);
 	if(((nType == SIZE_RESTORED) || (nType == SIZE_MAXIMIZED)) && (cx > 0) && (cy > 0))
 	{
+		if(IsFTEditorShown())
+			m_ftEditor->SetWindowPos(nullptr, 0, 0, cx, cy, SWP_NOZORDER | SWP_NOACTIVATE);
 		UpdateScrollSize();
 	}
 }
@@ -2590,6 +2651,8 @@ bool CViewInstrument::CanMovePoint(uint32 envPoint, int step)
 // cppcheck-suppress duplInheritedMember
 BOOL CViewInstrument::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 {
+	if(IsFTEditorShown() && m_ftEditor->WheelStep(zDelta, pt))
+		return TRUE;
 	// Ctrl + mouse wheel: envelope zoom.
 	if(nFlags == MK_CONTROL)
 	{
