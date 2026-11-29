@@ -2800,16 +2800,11 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 		}
 	}
 
-	// Число колонок эффектов в каждом канале (OpenFMT): байт на канал, до
-	// последнего канала с одной колонкой. Старые сборки поле пропустят и
-	// покажут обе колонки везде.
+	// Store every channel explicitly, including an all-two-column layout.
+	// Omitting the default would make the loader infer widths from pattern
+	// contents and lose manually selected empty or hidden effect columns.
 	{
-		CHANNELINDEX numChannels = 0;
-		for(CHANNELINDEX i = 0; i < GetNumChannels(); i++)
-		{
-			if(ChnSettings[i].effectColumns != 2)
-				numChannels = i + 1;
-		}
+		const CHANNELINDEX numChannels = GetNumChannels();
 		if(numChannels > 0)
 		{
 			WriteModularHeader(f, MagicLE("OFEC"), numChannels);
