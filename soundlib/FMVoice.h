@@ -81,8 +81,8 @@ struct Voice
 enum Loss : uint8
 {
 	LostNothing = 0,
-	LostWaveform = 1,  // у YM2612/YM2151 только синус
-	LostKSL = 2,       // нет ослабления к верху клавиатуры
+	LostWaveform = 1,  // форма волны собрана из синусов (приближённо)
+	LostKSL = 2,       // KSL усреднён на середину клавиатуры
 };
 
 inline double AttackTime(Chip chip, int rate)
@@ -132,22 +132,59 @@ inline int NearestRate(double value, int lo, int hi, F &&f)
 	return best;
 }
 
-// OPL: модулятор и несущая. FM-пара ложится в алгоритм 4 (1→2, 3→4), сложение —
-// в алгоритм 7; операторы 3 и 4 молчат.
+// Формы волны OPL как сумма синусов: кратность частоты и уровень в дБ
+// относительно синуса той же высоты (разложение периода в ряд Фурье, три
+// сильнейшие гармоники; постоянная составляющая не звучит).
+struct Partial { double multiple, db; };
+inline constexpr Partial OPLWaveParts[8][3] =
+{
+	{{1, 0.0}, {0, 0}, {0, 0}},                     // синус
+	{{1, -6.0}, {2, -13.5}, {4, -27.4}},            // полусинус
+	{{2, -7.4}, {4, -21.4}, {6, -28.8}},            // модуль синуса
+	{{2, -6.5}, {4, -15.1}, {6, -19.1}},            // импульсы синуса
+	{{2, -6.0}, {1, -7.4}, {3, -11.9}},             // синус в чётных полупериодах (OPL3)
+	{{1, -7.4}, {3, -11.9}, {4, -13.5}},            // модуль синуса в чётных полупериодах (OPL3)
+	{{1, 2.1}, {3, -7.4}, {5, -11.9}},              // меандр (OPL3)
+	{{1, -10.0}, {3, -14.7}, {5, -18.4}},           // производный меандр (OPL3)
+};
+
+// Ослабление KSL OPL на до первой октавы (таблица Opal: 76 единиц по
+// 0,1875 дБ, сдвиг по режиму 1, 2, 0) — среднее по клавиатуре значение.
+inline constexpr double OPLKslMiddleDb[4] = {0.0, 7.125, 3.5625, 14.25};
+
+inline Operator MakePartial(const Operator &base, const Partial &part)
+{
+	Operator op = base;
+	op.ratio = base.ratio * part.multiple;
+	op.levelDb = base.levelDb - part.db;
+	op.waveform = 0;
+	return op;
+}
+
+// OPL: модулятор и несущая. Без форм волны FM-пара ложится в алгоритм 4
+// (1→2, 3→4), сложение — в алгоритм 7, операторы 3 и 4 молчат. Форма волны
+// собирается из гармоник свободными операторами:
+//   несущая в FM-паре — алгоритм 4: две гармоники, у каждой свой модулятор;
+//   модулятор в FM-паре — алгоритм 2: две гармоники модулятора на несущую;
+//   сложение — алгоритм 7: к каждому оператору по второй гармонике.
+// Собирать ли формы волны из гармоник (выключается только для сравнения).
+inline bool ApproximateWaveforms = true;
+
 inline Voice FromOPL(const OPLPatch &patch)
 {
 	static constexpr double oplMul[16] = {0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 12, 12, 15, 15};
 	Voice v;
-	v.algorithm = (patch[10] & OPL::CONNECTION_BIT) ? 7 : 4;
+	const bool additive = (patch[10] & OPL::CONNECTION_BIT) != 0;
 	v.feedback = (patch[10] & OPL::FEEDBACK_MASK) >> 1;
 	bool vibrato = false, tremolo = false;
+	std::array<Operator, 2> src;
 	for(int o = 0; o < 2; o++)
 	{
-		Operator &op = v.ops[o];
+		Operator &op = src[o];
 		const uint8 flags = patch[0 + o];
 		op.ratio = oplMul[flags & OPL::MULTIPLE_MASK];
 		op.keyScale = (flags & OPL::KSR) ? 2 : 0;  // KSR даёт полный код клавиши, как KS 2
-		op.levelDb = (patch[2 + o] & OPL::TOTAL_LEVEL_MASK) * 0.75;
+		op.levelDb = (patch[2 + o] & OPL::TOTAL_LEVEL_MASK) * 0.75 + OPLKslMiddleDb[patch[2 + o] >> 6];
 		const int ar = patch[4 + o] >> 4, dr = patch[4 + o] & 0x0F, sl = patch[6 + o] >> 4, rr = patch[6 + o] & 0x0F;
 		op.attackSec = AttackTime(ChipOPL, ar);
 		op.decayDbs = DecaySpeed(ChipOPL, dr);
@@ -157,14 +194,47 @@ inline Voice FromOPL(const OPLPatch &patch)
 		// скоростью отпускания.
 		op.sustainDbs = (flags & OPL::SUSTAIN_ON) ? 0.0 : op.releaseDbs;
 		op.tremolo = (flags & OPL::TREMOLO_ON) != 0;
-		op.waveform = patch[8 + o] & 0x07;
+		op.waveform = ApproximateWaveforms ? (patch[8 + o] & 0x07) : 0;
 		vibrato |= (flags & OPL::VIBRATO_ON) != 0;
 		tremolo |= op.tremolo;
 	}
-	for(int o = 2; o < 4; o++)
+	const auto &modParts = OPLWaveParts[src[0].waveform];
+	const auto &carParts = OPLWaveParts[src[1].waveform];
+	const auto silent = [](Operator op) { op.silent = true; return op; };
+	if(additive)
 	{
-		v.ops[o] = v.ops[o - 2];
-		v.ops[o].silent = true;
+		v.algorithm = 7;
+		v.ops[0] = MakePartial(src[0], modParts[0]);
+		v.ops[1] = MakePartial(src[1], carParts[0]);
+		v.ops[2] = src[0].waveform ? MakePartial(src[0], modParts[1]) : silent(src[0]);
+		v.ops[3] = src[1].waveform ? MakePartial(src[1], carParts[1]) : silent(src[1]);
+	} else if(src[1].waveform)
+	{
+		// k-я гармоника формы несущей качается модулятором в k раз глубже:
+		// sin(k(wt + I sin vt)) = sin(kwt + kI sin vt). Поэтому у каждой из двух
+		// гармоник свой модулятор, громче на 20·lg k (алгоритм 4: 1→2, 3→4).
+		v.algorithm = 4;
+		for(int i = 0; i < 2; i++)
+		{
+			Operator mod = MakePartial(src[0], modParts[0]);
+			mod.levelDb -= 20.0 * std::log10(carParts[i].multiple);
+			v.ops[i * 2] = mod;
+			v.ops[i * 2 + 1] = MakePartial(src[1], carParts[i]);
+		}
+	} else if(src[0].waveform)
+	{
+		v.algorithm = 2;
+		v.ops[0] = MakePartial(src[0], modParts[0]);
+		v.ops[1] = silent(src[0]);
+		v.ops[2] = MakePartial(src[0], modParts[1]);
+		v.ops[3] = src[1];
+	} else
+	{
+		v.algorithm = 4;
+		v.ops[0] = src[0];
+		v.ops[1] = src[1];
+		v.ops[2] = silent(src[0]);
+		v.ops[3] = silent(src[1]);
 	}
 	// LFO OPL: вибрато 7 центов на 6,07 Гц, тремоло 1 дБ на 3,7 Гц.
 	if(vibrato)
@@ -181,6 +251,8 @@ inline Voice FromOPL(const OPLPatch &patch)
 	return v;
 }
 
+// Что переведено приближённо: формы волны собраны из гармоник (у модулятора
+// при форме и у несущей — только основная гармоника), KSL усреднён.
 inline uint8 OPLLosses(const OPLPatch &patch)
 {
 	uint8 lost = LostNothing;

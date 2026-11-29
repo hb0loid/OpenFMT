@@ -3312,9 +3312,9 @@ void CCtrlSamples::ConvertAllOPL(bool opm)
 	CString message;
 	message.Format(_T("%u OPL instrument(s) moved to the %s."), static_cast<unsigned>(sources.size()), opm ? _T("YM2151") : _T("YM2612"));
 	if(lost & FMVoice::LostWaveform)
-		message += _T("\nThe YM2612 and YM2151 only have sine waves: other OPL waveforms became sine.");
+		message += _T("\nThe YM2612 and YM2151 only have sine waves: other OPL waveforms were rebuilt from harmonics on the free operators (approximate).");
 	if(lost & FMVoice::LostKSL)
-		message += _T("\nKey scale level (quieter towards the top) has no counterpart and was dropped.");
+		message += _T("\nKey scale level (quieter towards the top) has no counterpart: its level in the middle of the keyboard was added to the operator.");
 	Reporting::Information(message, opm ? _T("Convert to YM2151") : _T("Convert to YM2612"));
 }
 

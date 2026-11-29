@@ -433,9 +433,9 @@ void CViewSample::ConvertFMInstrument(int target)
 		UpdateOPLEditor();
 		CString message;
 		if(lost & FMVoice::LostWaveform)
-			message += _T("The YM2612 and YM2151 only have sine waves: other OPL waveforms became sine.\n");
+			message += _T("The YM2612 and YM2151 only have sine waves: other OPL waveforms were rebuilt from harmonics on the free operators (approximate).\n");
 		if(lost & FMVoice::LostKSL)
-			message += _T("Key scale level (quieter towards the top) has no counterpart and was dropped.\n");
+			message += _T("Key scale level (quieter towards the top) has no counterpart: its level in the middle of the keyboard was added to the operator.\n");
 		if(!message.IsEmpty())
 			Reporting::Information(message, opm ? _T("Convert to YM2151") : _T("Convert to YM2612"));
 		return;
