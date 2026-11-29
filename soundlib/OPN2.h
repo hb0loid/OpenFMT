@@ -120,6 +120,7 @@ protected:
 	std::array<Chip, MaxChipsPerType * 2> m_chips;
 	std::array<uint8, 2> m_chipCount{1, 1};
 	std::array<size_t, 2> m_nextSteal{};
+	std::array<uint32, 2> m_voiceSteals{};
 	uint16 m_fnumFloor = DefaultFnumFloor;
 	uint8 m_lfoSpeed = 0x08;  // Регистр 0x22 YM2612 для новых чипов
 	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни
@@ -420,8 +421,11 @@ public:
 		return false;
 	}
 
+	const std::array<uint32, 2> &GetVoiceSteals() const { return m_voiceSteals; }
+
 	void Reset()
 	{
+		m_voiceSteals.fill(0);
 		m_lfoSpeed = 0x08;
 		m_lfoRunning = false;
 		m_opmLfo = -1;
@@ -495,6 +499,9 @@ public:
 			pick([](const Chip &chip, const Slot &slot) { return chip.Exists() && !slot.keyed && slot.hasPlayed && !slot.keyOnDelay; });
 		if(target == nullptr)
 		{
+			// Only forced replacement counts: released/free voices are handled above.
+			if(m_voiceSteals[type] != uint32_max)
+				m_voiceSteals[type]++;
 			const size_t voices = static_cast<size_t>(chips) * perChip;
 			const size_t n = m_nextSteal[type] % voices;
 			m_nextSteal[type] = (n + 1) % voices;

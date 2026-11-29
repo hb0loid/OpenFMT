@@ -493,6 +493,14 @@ void OPL::PSGNoiseMode(CHANNELINDEX c, uint8 mode)
 }
 
 
+bool OPL::HasFMVoiceOverflow() const
+{
+	if(!m_opn2) return false;
+	const auto &steals = m_opn2->GetVoiceSteals();
+	return steals[0] != 0 || steals[1] != 0;
+}
+
+
 void OPL::Reset()
 {
 	m_songFrames = 0;
