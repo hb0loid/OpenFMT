@@ -112,6 +112,8 @@
 #define IDC_NEWFT_N163                  2658
 #define IDC_NEWFT_RATE                  2659
 #define ID_NEW_FAMITRACKER              44676
+#define ID_SAMPLE_ALL_TO_OPN2           44677
+#define ID_SAMPLE_ALL_TO_OPM            44678
 #define IDC_PSG_LANE                    2560
 #define IDC_PSG_RESETNOISE              2561
 #define IDC_PSG_EASYPITCH               2562
@@ -1388,7 +1390,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        549
-#define _APS_NEXT_COMMAND_VALUE         44677
+#define _APS_NEXT_COMMAND_VALUE         44679
 #define _APS_NEXT_CONTROL_VALUE         2660
 #define _APS_NEXT_SYMED_VALUE           901
 #endif

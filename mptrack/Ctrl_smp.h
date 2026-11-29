@@ -168,6 +168,10 @@ protected:
 	afx_msg void OnInitOPMInstrument();
 	afx_msg void OnInitPSGInstrument();
 	void InitFMInstrument(bool opn2, bool opm = false);
+	// Все FM-инструменты песни одного чипа — на другой (и команды LFO в узорах).
+	void ConvertAllFM(bool toOPM);
+	afx_msg void OnConvertAllToOPN2() { ConvertAllFM(false); }
+	afx_msg void OnConvertAllToOPM() { ConvertAllFM(true); }
 
 	MPT_ATTR_NOINLINE MPT_DECL_NOINLINE void SetModified(SAMPLEINDEX smp, SampleHint hint, bool updateAll, bool waveformModified);
 	void SetModified(SampleHint hint, bool updateAll, bool waveformModified) { SetModified(m_nSample, hint, updateAll, waveformModified); }

@@ -131,6 +131,8 @@ enum
 	// Instrument-Specific
 	VIEWMSG_SETCURRENTINSTRUMENT,
 	VIEWMSG_DOSCROLL,
+	// Sample-specific: FM-инструмент на другой чип (YM2612 <-> YM2151)
+	VIEWMSG_CONVERTFM,
 };
 
 OPENMPT_NAMESPACE_END

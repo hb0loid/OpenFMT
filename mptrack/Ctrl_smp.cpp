@@ -38,6 +38,7 @@
 #include "../common/FileReader.h"
 #include "../soundlib/mod_specifications.h"
 #include "../soundlib/SampleCopy.h"
+#include "../soundlib/FMConvert.h"
 #include "../tracklib/SampleEdit.h"
 #include "../tracklib/TimeStretchPitchShift.h"
 #include "mpt/io_file/inputfile.hpp"
@@ -95,6 +96,8 @@ BEGIN_MESSAGE_MAP(CCtrlSamples, CModControlDlg)
 	ON_COMMAND(IDC_SAMPLE_INITPSG,		&CCtrlSamples::OnInitPSGInstrument)
 	ON_COMMAND(IDC_SAMPLE_INITOPN2,		&CCtrlSamples::OnInitOPN2Instrument)
 	ON_COMMAND(IDC_SAMPLE_INITOPM,		&CCtrlSamples::OnInitOPMInstrument)
+	ON_COMMAND(ID_SAMPLE_ALL_TO_OPN2,	&CCtrlSamples::OnConvertAllToOPN2)
+	ON_COMMAND(ID_SAMPLE_ALL_TO_OPM,	&CCtrlSamples::OnConvertAllToOPM)
 	
 	ON_EN_CHANGE(IDC_SAMPLE_NAME,		&CCtrlSamples::OnNameChanged)
 	ON_EN_CHANGE(IDC_SAMPLE_FILENAME,	&CCtrlSamples::OnFileNameChanged)
@@ -1340,6 +1343,18 @@ void CCtrlSamples::OnTbnDropDownToolBar(NMHDR *pNMHDR, LRESULT *pResult)
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPN2, _T("Initialize &YM2612 Instrument"));
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPM, _T("Initialize Y&M2151 Instrument"));
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITPSG, _T("Initialize &PSG Instrument"));
+		{
+			bool hasOPN2 = false, hasOPM = false;
+			for(SAMPLEINDEX smp = 1; smp <= m_sndFile.GetNumSamples(); smp++)
+			{
+				const ModSample &sample = m_sndFile.GetSample(smp);
+				if(sample.isOPN2)
+					(sample.isOPM ? hasOPM : hasOPN2) = true;
+			}
+			menu.AppendMenu(MF_SEPARATOR);
+			menu.AppendMenu(MF_STRING | (hasOPM ? 0 : MF_DISABLED), ID_SAMPLE_ALL_TO_OPN2, _T("Convert All YM2151 Instruments to YM261&2"));
+			menu.AppendMenu(MF_STRING | (hasOPN2 ? 0 : MF_DISABLED), ID_SAMPLE_ALL_TO_OPM, _T("Convert All YM2612 Instruments to YM215&1"));
+		}
 		menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, x, y, this);
 		menu.DestroyMenu();
 		break;
@@ -3192,6 +3207,62 @@ void CCtrlSamples::OnInitPSGInstrument()
 	sample.psg = std::make_shared<const PSGPatch>(std::move(patch));
 	SetModified(SampleHint().Info().Data().Names(), true, true);
 	SwitchToViewIfMouse();
+}
+
+
+void CCtrlSamples::ConvertAllFM(bool toOPM)
+{
+	bool hadTarget = false;
+	std::vector<SAMPLEINDEX> sources;
+	for(SAMPLEINDEX smp = 1; smp <= m_sndFile.GetNumSamples(); smp++)
+	{
+		const ModSample &sample = m_sndFile.GetSample(smp);
+		if(!sample.isOPN2)
+			continue;
+		if(sample.isOPM == toOPM)
+			hadTarget = true;
+		else
+			sources.push_back(smp);
+	}
+	if(sources.empty())
+		return;
+	const char *description = toOPM ? "Convert to YM2151" : "Convert to YM2612";
+	for(SAMPLEINDEX smp : sources)
+		m_modDoc.GetSampleUndo().PrepareUndo(smp, sundo_none, description);
+	// Команды LFO в узорах относятся к чипу канала. Если в песне уже были
+	// инструменты нужного чипа, команды могли быть для них — тогда не трогаем.
+	const bool patterns = !hadTarget;
+	if(patterns)
+		m_modDoc.PrepareUndoForAllPatterns(false, description);
+	uint8 lost = 0;
+	{
+		CriticalSection cs;
+		for(SAMPLEINDEX smp : sources)
+			lost |= FMConvert::ConvertSample(m_sndFile.GetSample(smp), toOPM);
+		if(patterns)
+		{
+			FMConvert::ConvertSongChip(m_sndFile, toOPM);
+			for(auto &pat : m_sndFile.Patterns)
+			{
+				for(auto &m : pat)
+					FMConvert::ConvertCommand(m, toOPM);
+			}
+		}
+	}
+	for(SAMPLEINDEX smp : sources)
+		m_modDoc.UpdateOPLInstrument(smp);
+	SetModified(SampleHint().Info().Data().Names(), true, false);
+	if(patterns)
+		m_modDoc.UpdateAllViews(nullptr, PatternHint().Data(), this);
+	CString message;
+	message.Format(_T("%u instrument(s) moved to the %s."), static_cast<unsigned>(sources.size()), toOPM ? _T("YM2151") : _T("YM2612"));
+	if(lost & FMConvert::LostDetune2)
+		message += _T("\nDetune 2 was replaced with the nearest frequency multiplier.");
+	if(lost & FMConvert::LostSSGEG)
+		message += _T("\nSSG-EG was dropped: the YM2151 does not have it.");
+	if(!patterns)
+		message += _T("\nThe song already had instruments of that chip, so LFO commands in the patterns were left as they are.");
+	Reporting::Information(message, toOPM ? _T("Convert to YM2151") : _T("Convert to YM2612"));
 }
 
 

@@ -22,6 +22,7 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_WM_HSCROLL()
 	ON_WM_SIZE()
 	ON_COMMAND(2720, &OPLInstrDlg::Randomize)
+	ON_COMMAND(2721, &OPLInstrDlg::OnConvertChip)
 	ON_CONTROL_RANGE(BN_CLICKED, 2732, 2753, &OPLInstrDlg::OnExtraClicked)
 	ON_MESSAGE(WM_MOD_DRAGONDROPPING, &OPLInstrDlg::OnDragonDropping)
 	ON_COMMAND(IDC_CHECK1, &OPLInstrDlg::ParamsChanged)
@@ -95,7 +96,7 @@ constexpr OPN2Param Algorithm{0, 0, 7}, Feedback{0, 3, 7};
 constexpr int OPN2Rows = 9;   // параметров в операторе, нарисованных в ресурсах
 constexpr int OPN2AmRows = 1;  // ряд флажка AM под операторами
 constexpr int OPN2LayoutRows = OPN2Rows + 1 + OPN2AmRows;  // плюс SSG-EG / Detune 2 и флажок AM
-constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720;
+constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720, ConvertButtonId = 2721;
 // Строка LFO: подписи 2730+, ползунки 2740+ (по полю FMLfo), флажок «задать
 // LFO чипа» 2732, флажки AM операторов 2750-2753.
 constexpr int LfoLabelId = 2730, LfoSliderId = 2740, LfoSetChipId = 2732, AmCheckId = 2750;
@@ -317,7 +318,11 @@ void OPLInstrDlg::LayoutOPN2()
 	place(IDC_OPN2_FBLABEL, fbLabel, m_designedRects[IDC_OPN2_FBLABEL].top,
 		m_designedRects[IDC_OPN2_FBLABEL].Width(), m_designedRects[IDC_OPN2_FBLABEL].Height());
 	const int fbStart = fbLabel + m_designedRects[IDC_OPN2_FBLABEL].Width() + 6;
-	place(IDC_OPN2_FIRST + 1, fbStart, algSlider.top, std::max(buttonLeft - 10 - fbStart, 40), algSlider.Height());
+	CRect convertSize(0, 0, 50, 13);
+	MapDialogRect(convertSize);
+	const int convertLeft = buttonLeft - convertSize.Width() - 4;
+	place(IDC_OPN2_FIRST + 1, fbStart, algSlider.top, std::max(convertLeft - 10 - fbStart, 40), algSlider.Height());
+	place(ConvertButtonId, convertLeft, algSlider.top - 1, convertSize.Width(), convertSize.Height());
 	place(RandomButtonId, buttonLeft, algSlider.top - 1, buttonSize.Width(), buttonSize.Height());
 
 	// Строка LFO: подпись, ползунок, подпись, ползунок… и флажок перед
@@ -410,6 +415,17 @@ void OPLInstrDlg::CreateExtraControls()
 	MapDialogRect(button);
 	m_randomButton.Create(_T("Random"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, button, this, RandomButtonId);
 	m_randomButton.SetFont(font);
+	if(m_isOPN2)
+	{
+		m_convertButton.Create(_T("To YM2151"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, button, this, ConvertButtonId);
+		m_convertButton.SetFont(font);
+	}
+}
+
+
+void OPLInstrDlg::OnConvertChip()
+{
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM);
 }
 
 
@@ -589,6 +605,8 @@ void OPLInstrDlg::SetPatch(OPLPatch &patch)
 void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo)
 {
 	SetDlgItemText(2558, opm ? _T("YM2151 / OPM") : _T("YM2612 / OPN2"));
+	if(m_convertButton.m_hWnd)
+		m_convertButton.SetWindowText(opm ? _T("To YM2612") : _T("To YM2151"));
 	m_isOPM = opm;
 	ForEachOPN2Param([&](int id, OPN2Param param)
 	{
@@ -757,6 +775,8 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 	}
 	if(id == RandomButtonId)
 		return _T("Random patch (undo with Ctrl+Z)");
+	if(id == ConvertButtonId)
+		return m_isOPM ? _T("Move this instrument to the YM2612 (undo with Ctrl+Z)") : _T("Move this instrument to the YM2151 (undo with Ctrl+Z)");
 	if(id >= LfoSliderId && id < LfoSliderId + FMLfoFields && slider != nullptr)
 	{
 		const int pos = slider->GetPos();

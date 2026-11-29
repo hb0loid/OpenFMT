@@ -28,6 +28,7 @@
 #include "OPLInstrDlg.h"
 #include "PSGInstrDlg.h"
 #include "Reporting.h"
+#include "../soundlib/FMConvert.h"
 #include "resource.h"
 #include "SampleEditorDialogs.h"
 #include "WindowMessages.h"
@@ -406,6 +407,32 @@ void CViewSample::SetCurrentSample(SAMPLEINDEX nSmp)
 	UpdateScrollSize();
 	UpdateNcButtonState();
 	InvalidateSample();
+}
+
+
+void CViewSample::ConvertFMInstrument()
+{
+	CModDoc *modDoc = GetDocument();
+	CSoundFile &sndFile = modDoc->GetSoundFile();
+	if(m_nSample < 1 || m_nSample > sndFile.GetNumSamples())
+		return;
+	ModSample &sample = sndFile.GetSample(m_nSample);
+	if(!sample.isOPN2)
+		return;
+	const bool toOPM = !sample.isOPM;
+	modDoc->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, toOPM ? "Convert to YM2151" : "Convert to YM2612");
+	uint8 lost;
+	{
+		CriticalSection cs;
+		lost = FMConvert::ConvertSample(sample, toOPM);
+	}
+	modDoc->UpdateOPLInstrument(m_nSample);
+	SetModified(SampleHint().Info().Data(), true, false);
+	UpdateOPLEditor();
+	if(lost & FMConvert::LostDetune2)
+		Reporting::Information(_T("The YM2612 has no Detune 2: the operators that used it got the nearest frequency multiplier instead."), _T("Convert to YM2612"));
+	if(lost & FMConvert::LostSSGEG)
+		Reporting::Information(_T("The YM2151 has no SSG-EG: the operators that used it now have a plain envelope."), _T("Convert to YM2151"));
 }
 
 
@@ -945,6 +972,10 @@ LRESULT CViewSample::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 
 	case VIEWMSG_PREPAREUNDO:
 		GetDocument()->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, m_oplEditor && m_oplEditor->IsOPN2() ? "Edit YM2612 Patch" : "Edit OPL Patch");
+		break;
+
+	case VIEWMSG_CONVERTFM:
+		ConvertFMInstrument();
 		break;
 
 	default:
