@@ -55,6 +55,7 @@ struct ModSample
 	OPN2Patch opn2{};
 	FMLfo fmLfo = DefaultFMLfo;
 	FMOplVolume fmOplVolume{};
+	FMOplKsl fmOplKsl{};
 	bool isOPN2 = false;  // Four-operator Yamaha patch uses the native FM mixer.
 	bool isOPM = false;
 	// Сэмпл сэмплерного чипа (YMZ280B и т.п.): панорама как у чипа — на центре

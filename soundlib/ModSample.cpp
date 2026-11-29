@@ -134,6 +134,7 @@ void ModSample::Convert(MODTYPE fromType, MODTYPE toType)
 void ModSample::Initialize(MODTYPE type)
 {
 	fmOplVolume = {};
+	fmOplKsl = {};
 	isOPN2 = false;
 	isOPM = false;
 	chipPanning = false;
@@ -656,6 +657,7 @@ void ModSample::RemoveAllCuePoints()
 void ModSample::SetAdlib(bool enable, OPLPatch patch)
 {
 	fmOplVolume = {};
+	fmOplKsl = {};
 	isOPN2 = false;
 	isOPM = false;
 	chipPanning = false;

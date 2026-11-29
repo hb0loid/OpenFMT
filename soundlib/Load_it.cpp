@@ -2637,6 +2637,11 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 				{
 					mpt::IO::WriteRaw(patch, "OPV1", 4);
 					mpt::IO::WriteRaw(patch, sample.fmOplVolume.data(), sample.fmOplVolume.size());
+					if(HasOplKsl(sample.fmOplKsl))
+					{
+						mpt::IO::WriteRaw(patch, "OPK1", 4);
+						mpt::IO::WriteRaw(patch, sample.fmOplKsl.data(), sample.fmOplKsl.size());
+					}
 				}
 			}
 			const std::string data = std::move(patch).str();
@@ -2968,7 +2973,12 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 							}
 							FMOplVolume volume{};
 							if(chunk.ReadMagic("OPV1") && chunk.ReadArray(volume) && HasOplVolume(volume))
+							{
 								sample.fmOplVolume = volume;
+								FMOplKsl ksl{};
+								if(chunk.ReadMagic("OPK1") && chunk.ReadArray(ksl) && HasOplKsl(ksl))
+									sample.fmOplKsl = ksl;
+							}
 						}
 					}
 				}

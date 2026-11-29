@@ -2385,7 +2385,12 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 					sample.fmLfo = lfo;
 					FMOplVolume volume{};
 					if(file.ReadMagic("OPV1") && file.ReadArray(volume) && HasOplVolume(volume))
+					{
 						sample.fmOplVolume = volume;
+						FMOplKsl ksl{};
+						if(file.ReadMagic("OPK1") && file.ReadArray(ksl) && HasOplKsl(ksl))
+							sample.fmOplKsl = ksl;
+					}
 				}
 			}
 		} else
@@ -2571,6 +2576,11 @@ bool CSoundFile::SaveITSSample(SAMPLEINDEX smp, std::ostream &f) const
 		{
 			mpt::IO::WriteRaw(f, "OPV1", 4);
 			mpt::IO::WriteRaw(f, sample.fmOplVolume.data(), sample.fmOplVolume.size());
+			if(HasOplKsl(sample.fmOplKsl))
+			{
+				mpt::IO::WriteRaw(f, "OPK1", 4);
+				mpt::IO::WriteRaw(f, sample.fmOplKsl.data(), sample.fmOplKsl.size());
+			}
 		}
 	}
 	else if(sample.uFlags[CHN_ADLIB])
@@ -2661,6 +2671,12 @@ bool CSoundFile::SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 				mpt::IO::WriteRaw(f, "OPV1", 4);
 				mpt::IO::WriteRaw(f, chipSample.fmOplVolume.data(), chipSample.fmOplVolume.size());
 				filePos += 4 + mpt::saturate_cast<uint32>(chipSample.fmOplVolume.size());
+				if(HasOplKsl(chipSample.fmOplKsl))
+				{
+					mpt::IO::WriteRaw(f, "OPK1", 4);
+					mpt::IO::WriteRaw(f, chipSample.fmOplKsl.data(), chipSample.fmOplKsl.size());
+					filePos += 4 + mpt::saturate_cast<uint32>(chipSample.fmOplKsl.size());
+				}
 			}
 		} else if(!isExternal)
 		{

@@ -391,16 +391,30 @@ inline uint8 ConvertOPLSample(ModSample &sample, bool opm)
 	// Retain the original TL-dependent OPL volume law and filter-envelope
 	// control of the source modulator, independently of the YM topology.
 	sample.fmOplVolume = {static_cast<uint8>(0x80 | ((opl[10] & OPL::CONNECTION_BIT) ? 0x10 : 0)), 0xFF, 0xFF, 0xFF, 0xFF};
+	sample.fmOplKsl = {};
+	const double carrierShift = Models[opm ? ChipOPM : ChipOPN2].carrierDb - Models[ChipOPL].carrierDb;
 	for(int o = 0; o < 4; o++)
 	{
 		if(voice.ops[o].silent)
 			continue;
 		const bool mod = voice.algorithm == 5 ? o == 0 : voice.algorithm == 2 ? o == 0 || o == 2 : (o % 2) == 0;
-		sample.fmOplVolume[o + 1] = opl[2 + (mod ? 0 : 1)] & OPL::TOTAL_LEVEL_MASK;
+		const uint8 sourceLevel = opl[2 + (mod ? 0 : 1)];
+		sample.fmOplVolume[o + 1] = sourceLevel & OPL::TOTAL_LEVEL_MASK;
+		const uint8 ksl = sourceLevel >> 6;
+		if(ksl)
+		{
+			sample.fmOplKsl[4] = static_cast<uint8>(pitchOctaves);
+			sample.fmOplKsl[o] = ksl;
+			const double baseDb = voice.ops[o].levelDb - OPLKslMiddleDb[ksl] + (voice.IsCarrier(o) ? carrierShift : 0.0);
+			const int correction = static_cast<int>(std::lround(baseDb / 0.1875)) - sample.opn2[2 + o * 7] * 4;
+			const uint16 encoded = static_cast<uint16>(correction);
+			sample.fmOplKsl[5 + o * 2] = static_cast<uint8>(encoded & 0xFF);
+			sample.fmOplKsl[6 + o * 2] = static_cast<uint8>(encoded >> 8);
+		}
 		if(mod)
 			sample.fmOplVolume[0] |= uint8(1u << o);
 	}
-	uint8 lost = OPLLosses(opl);
+	uint8 lost = static_cast<uint8>(OPLLosses(opl) & ~LostKSL);
 	for(const auto &op : voice.ops)
 		if(!op.silent && (op.ratio > 15.0 || (op.ratio != 0.5 && op.ratio != std::floor(op.ratio))))
 			lost |= LostRatio;

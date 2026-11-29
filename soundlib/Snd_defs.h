@@ -830,6 +830,25 @@ inline bool HasOplVolume(const FMOplVolume &v)
 	return true;
 }
 
+// Converted OPL KSL: four modes, original-pitch octave shift, then four
+// signed little-endian corrections in 0.1875 dB units relative to patch TL.
+using FMOplKsl = std::array<uint8, 13>;
+inline bool HasOplKsl(const FMOplKsl &v)
+{
+	bool enabled = false;
+	for(size_t op = 0; op < 4; op++)
+	{
+		if(v[op] > 3) return false;
+		enabled |= v[op] != 0;
+	}
+	return enabled && v[4] <= 3;
+}
+inline int OplKslOffset(const FMOplKsl &v, size_t op)
+{
+	const int raw = v[5 + op * 2] | (v[6 + op * 2] << 8);
+	return raw >= 32768 ? raw - 65536 : raw;
+}
+
 // LFO инструмента YM2612 / YM2151. Чувствительность канала (AMS, FMS/PMS)
 // у чипа своя на каждый канал, поэтому живёт в инструменте. Сам LFO общий на
 // весь чип: по умолчанию он такой же, как у Furnace после сброса, а инструмент

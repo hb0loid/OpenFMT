@@ -62,6 +62,9 @@ private:
 		OPN2Patch source = DefaultOPN2Patch;
 		FMLfo lfo = DefaultFMLfo;
 		FMOplVolume oplVolume{};
+		FMOplKsl oplKsl{};
+		std::array<uint8, 4> kslAttenuation{};
+		uint32 milliHertz = 0;
 		std::array<int16, 4> levels = {-1, -1, -1, -1};
 		CHANNELINDEX channel = CHANNELINDEX_INVALID;
 		// Последний отсчёт голоса для осциллографа по каналам.
@@ -335,6 +338,26 @@ protected:
 		}
 	}
 
+	// The original OPL channel frequency sets KSL, not an operator harmonic.
+	static std::array<uint8, 4> CalcOplKsl(const FMOplKsl &ksl, uint32 milliHertz)
+	{
+		std::array<uint8, 4> attenuation{};
+		if(!milliHertz || !HasOplKsl(ksl))
+			return attenuation;
+		const uint32 scale = uint32(1) << ksl[4];
+		const uint32 frequency = static_cast<uint32>((static_cast<uint64>(milliHertz) + scale / 2) / scale);
+		static constexpr uint32 thresholds[] = {48503, 97006, 194013, 388026, 776053, 1552107, 3104215};
+		uint8 block = 0;
+		while(block < 7 && frequency > thresholds[block]) block++;
+		const uint32 fnum = frequency > 6208431 ? 1023 : static_cast<uint32>(((static_cast<uint64>(frequency) << (20 - block)) + 24858000) / 49716000);
+		static constexpr int top[] = {0, 96, 128, 148, 160, 172, 180, 188, 192, 200, 204, 208, 212, 216, 220, 224};
+		static constexpr uint8 shifts[] = {8, 1, 2, 0};
+		const int raw = std::max(0, top[std::min<uint32>(15, fnum >> 6)] - (7 - block) * 32);
+		for(size_t op = 0; op < 4; op++)
+			attenuation[op] = static_cast<uint8>(raw >> shifts[ksl[op]]);
+		return attenuation;
+	}
+
 	void WriteLevels(Chip &chip, uint8 channel)
 	{
 		const Slot &slot = chip.slots[channel];
@@ -343,18 +366,22 @@ protected:
 		{
 			const uint8 baseLevel = slot.patch[1 + op * 7 + LevelRegister] & MaxLevel;
 			const bool carrier = (CarrierMask[algorithm] & (1u << op)) != 0;
-			uint8 level = CalcLevel(baseLevel, carrier ? slot.volume : slot.modVolume);
+			int level = CalcLevel(baseLevel, carrier ? slot.volume : slot.modVolume);
 			if(HasOplVolume(slot.oplVolume) && slot.oplVolume[op + 1] <= 63)
 			{
 				const int originalTL = slot.oplVolume[op + 1];
 				const bool sourceMod = (slot.oplVolume[0] & (1u << op)) != 0;
 				const uint8 volume = sourceMod ? slot.modVolume : slot.volume;
 				const int scaledTL = volume >= 63 ? originalTL : 63 - ((63 - originalTL) * (volume ? volume + 1 : 0)) / 64;
-				level = static_cast<uint8>(std::min<int>(MaxLevel, baseLevel + scaledTL - originalTL));
+				level = baseLevel + scaledTL - originalTL;
 			}
-			if(slot.muted)
-				level = MaxLevel;
-			Write(chip, OperatorRegister(chip, channel, op, LevelRegister), level);
+			if(HasOplKsl(slot.oplKsl) && slot.oplKsl[op])
+			{
+				const int quarterSteps = level * 4 + OplKslOffset(slot.oplKsl, op) + slot.kslAttenuation[op];
+				level = (std::max(0, quarterSteps) + 2) / 4;
+			}
+			level = slot.muted ? MaxLevel : std::clamp<int>(level, 0, MaxLevel);
+			Write(chip, OperatorRegister(chip, channel, op, LevelRegister), static_cast<uint8>(level));
 		}
 	}
 
@@ -417,7 +444,7 @@ public:
 		m_chipCount[opm ? 1 : 0] = std::clamp<uint8>(count, 1, MaxChipsPerType);
 	}
 
-	void Patch(CHANNELINDEX channel, const OPN2Patch &patch, bool useOPM, const FMLfo &lfo = DefaultFMLfo, const FMOplVolume &oplVolume = {})
+	void Patch(CHANNELINDEX channel, const OPN2Patch &patch, bool useOPM, const FMLfo &lfo = DefaultFMLfo, const FMOplVolume &oplVolume = {}, const FMOplKsl &oplKsl = {})
 	{
 		const size_t type = useOPM ? 1 : 0;
 		const size_t base = type * MaxChipsPerType;
@@ -488,6 +515,7 @@ public:
 			const bool sameChannel = slot.lastChannel == channel;
 			const auto keptSource = slot.source;
 			const auto keptOplVolume = slot.oplVolume;
+			const auto keptOplKsl = slot.oplKsl;
 			const auto keptLevels = slot.levels;
 			slot = Slot{};
 			slot.channel = slot.lastChannel = channel;
@@ -495,14 +523,17 @@ public:
 			{
 				slot.source = keptSource;
 				slot.oplVolume = keptOplVolume;
+				slot.oplKsl = keptOplKsl;
 				slot.levels = keptLevels;
 			}
 		}
 		slot.lastChannel = channel;
-		const bool sourceChanged = slot.source != patch || slot.oplVolume != oplVolume;
+		const bool sourceChanged = slot.source != patch || slot.oplVolume != oplVolume || slot.oplKsl != oplKsl;
 		slot.patch = patch;
 		slot.lfo = lfo;
 		slot.oplVolume = oplVolume;
+		slot.oplKsl = oplKsl;
+		slot.kslAttenuation = CalcOplKsl(oplKsl, slot.milliHertz);
 		slot.modVolume = HasOplVolume(oplVolume) && (oplVolume[0] & 0x10) ? slot.volume : 63;
 		// LFO YM2612, который песня ведёт командами `>xx`, инструменту не
 		// принадлежит: иначе нота включала LFO посреди паузы и тут же снимала
@@ -719,6 +750,16 @@ public:
 		Slot *slot = Find(channel, &chip, &index);
 		if(!slot)
 			return false;
+		if(milliHertz)
+		{
+			slot->milliHertz = milliHertz;
+			const auto attenuation = CalcOplKsl(slot->oplKsl, milliHertz);
+			if(attenuation != slot->kslAttenuation)
+			{
+				slot->kslAttenuation = attenuation;
+				WriteLevels(*chip, index);
+			}
+		}
 		if(milliHertz && chip->isOPM)
 		{
 			// Key code starts at C sharp; the remaining quarter-octave codes are skipped.
