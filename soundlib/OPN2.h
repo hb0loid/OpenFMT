@@ -61,6 +61,7 @@ private:
 		// своему исходному, более резкому уровню.
 		OPN2Patch source = DefaultOPN2Patch;
 		FMLfo lfo = DefaultFMLfo;
+		FMOplVolume oplVolume{};
 		std::array<int16, 4> levels = {-1, -1, -1, -1};
 		CHANNELINDEX channel = CHANNELINDEX_INVALID;
 		// Последний отсчёт голоса для осциллографа по каналам.
@@ -171,24 +172,9 @@ protected:
 		return static_cast<uint16>((channel >= 3 ? 0x100 : 0x000) + 0x30 + reg * 0x10 + OPN2OperatorOffset[op] + (channel % 3));
 	}
 
-	// Tracker volume is a linear amplitude, while total level attenuates in steps of
-	// 0.75 dB, so the two are related by a logarithm. Volume 63 leaves the patch untouched.
-	// Затухание линейно по децибелам: к Total Level добавляется столько шагов по
-	// 0,75 дБ, сколько громкости недостаёт до максимума. Один шаг колонки это один
-	// шаг TL, то есть 0,75 дБ, и весь ход ползунка даёт 47 дБ — ровно как у
-	// штатного OPL, с которым регулировку и сравнивают.
-	//
-	// Раньше здесь 64 значения колонки растягивались на все 127 шагов TL, чтобы
-	// попадать в фёрнейсовскую шкалу (там громкость 0..127 с тем же шагом 0,75 дБ).
-	// Шаг выходил 1,5 дБ, и регулировка становилась непригодной для работы руками:
-	// на половине ползунка выходило 47 дБ вместо 23, на 50 из 64 — 19,5 дБ вместо
-	// 9,8. По корпусу из 24 треков видно, что нижняя половина фёрнейсовской шкалы
-	// не нужна: самая тихая громкость у YM2612 за все треки — 39, ниже 64 всего 3
-	// значения из 3821, у YM2151 минимум 79. Поэтому импорт переводит громкость
-	// как `громкость − 63`, и попадание остаётся точным почти на всех нотах.
-	//
-	// Перевод амплитуды в децибелы логарифмом здесь неверен: он даёт на половине
-	// громкости 6 дБ, и регулировка почти не работает.
+	// Ordinary YM/Furnace patches retain their tracker TL-step volume law.
+	// Converted OPL patches instead carry their source TL and operator mapping;
+	// WriteLevels preserves OPL's TL-dependent control response for those only.
 	static uint8 CalcLevel(uint8 baseLevel, uint8 vol)
 	{
 		baseLevel &= MaxLevel;
@@ -358,6 +344,14 @@ protected:
 			const uint8 baseLevel = slot.patch[1 + op * 7 + LevelRegister] & MaxLevel;
 			const bool carrier = (CarrierMask[algorithm] & (1u << op)) != 0;
 			uint8 level = CalcLevel(baseLevel, carrier ? slot.volume : slot.modVolume);
+			if(HasOplVolume(slot.oplVolume) && slot.oplVolume[op + 1] <= 63)
+			{
+				const int originalTL = slot.oplVolume[op + 1];
+				const bool sourceMod = (slot.oplVolume[0] & (1u << op)) != 0;
+				const uint8 volume = sourceMod ? slot.modVolume : slot.volume;
+				const int scaledTL = volume >= 63 ? originalTL : 63 - ((63 - originalTL) * (volume ? volume + 1 : 0)) / 64;
+				level = static_cast<uint8>(std::min<int>(MaxLevel, baseLevel + scaledTL - originalTL));
+			}
 			if(slot.muted)
 				level = MaxLevel;
 			Write(chip, OperatorRegister(chip, channel, op, LevelRegister), level);
@@ -423,7 +417,7 @@ public:
 		m_chipCount[opm ? 1 : 0] = std::clamp<uint8>(count, 1, MaxChipsPerType);
 	}
 
-	void Patch(CHANNELINDEX channel, const OPN2Patch &patch, bool useOPM, const FMLfo &lfo = DefaultFMLfo)
+	void Patch(CHANNELINDEX channel, const OPN2Patch &patch, bool useOPM, const FMLfo &lfo = DefaultFMLfo, const FMOplVolume &oplVolume = {})
 	{
 		const size_t type = useOPM ? 1 : 0;
 		const size_t base = type * MaxChipsPerType;
@@ -493,24 +487,29 @@ public:
 			// остаются в силе.
 			const bool sameChannel = slot.lastChannel == channel;
 			const auto keptSource = slot.source;
+			const auto keptOplVolume = slot.oplVolume;
 			const auto keptLevels = slot.levels;
 			slot = Slot{};
 			slot.channel = slot.lastChannel = channel;
 			if(sameChannel)
 			{
 				slot.source = keptSource;
+				slot.oplVolume = keptOplVolume;
 				slot.levels = keptLevels;
 			}
 		}
 		slot.lastChannel = channel;
+		const bool sourceChanged = slot.source != patch || slot.oplVolume != oplVolume;
 		slot.patch = patch;
 		slot.lfo = lfo;
+		slot.oplVolume = oplVolume;
+		slot.modVolume = HasOplVolume(oplVolume) && (oplVolume[0] & 0x10) ? slot.volume : 63;
 		// LFO YM2612, который песня ведёт командами `>xx`, инструменту не
 		// принадлежит: иначе нота включала LFO посреди паузы и тут же снимала
 		// перезапуск, поставленный в том же тике (Thunder Force IV).
 		if(chip.isOPM ? m_opmLfo < 0 : !m_lfoRunning)
 			WriteChipLfo(chip, lfo);
-		if(slot.source != patch)
+		if(sourceChanged)
 		{
 			// Инструмент сменился: правки уровней к нему не относятся.
 			slot.source = patch;
@@ -774,15 +773,23 @@ public:
 		Slot *slot = Find(channel, &chip, &index);
 		if(!slot)
 			return false;
-		// The mixer reuses filter cutoff as "modulator intensity", which is well defined
-		// for the OPL's single modulator and carrier. These chips chain up to three
-		// modulators per algorithm, where attenuating all of them by the same amount is
-		// not the same thing, so the request is accepted and ignored, as before.
-		// Mapping cutoff onto a four operator patch needs its own work.
-		if(applyToModulator)
-			return true;
+		// Only converted OPL patches have a known mapping to the original
+		// modulator. Keep the existing behaviour for ordinary four-op patches.
 		const uint8 clamped = std::min<uint8>(volume, 63);
-		if(slot->volume != clamped)
+		if(applyToModulator)
+		{
+			if(HasOplVolume(slot->oplVolume) && slot->modVolume != clamped)
+			{
+				slot->modVolume = clamped;
+				WriteLevels(*chip, index);
+			}
+			return true;
+		}
+		const bool additiveOpl = HasOplVolume(slot->oplVolume) && (slot->oplVolume[0] & 0x10);
+		const bool modChanged = additiveOpl && slot->modVolume != clamped;
+		if(additiveOpl)
+			slot->modVolume = clamped;
+		if(slot->volume != clamped || modChanged)
 		{
 			slot->volume = clamped;
 			WriteLevels(*chip, index);

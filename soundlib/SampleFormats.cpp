@@ -2381,7 +2381,12 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 				// За патчем может идти LFO с меткой: старые файлы его не имеют.
 				FMLfo lfo;
 				if(file.ReadMagic("LFO1") && file.ReadArray(lfo))
+				{
 					sample.fmLfo = lfo;
+					FMOplVolume volume{};
+					if(file.ReadMagic("OPV1") && file.ReadArray(volume) && HasOplVolume(volume))
+						sample.fmOplVolume = volume;
+				}
 			}
 		} else
 		{
@@ -2562,6 +2567,11 @@ bool CSoundFile::SaveITSSample(SAMPLEINDEX smp, std::ostream &f) const
 		// LFO — сразу за патчем, с меткой: старые сборки его просто не дочитают.
 		mpt::IO::WriteRaw(f, "LFO1", 4);
 		mpt::IO::WriteRaw(f, sample.fmLfo.data(), sample.fmLfo.size());
+		if(HasOplVolume(sample.fmOplVolume))
+		{
+			mpt::IO::WriteRaw(f, "OPV1", 4);
+			mpt::IO::WriteRaw(f, sample.fmOplVolume.data(), sample.fmOplVolume.size());
+		}
 	}
 	else if(sample.uFlags[CHN_ADLIB])
 		mpt::IO::WriteRaw(f, sample.adlib.data(), sample.adlib.size());
@@ -2646,6 +2656,12 @@ bool CSoundFile::SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 			mpt::IO::WriteRaw(f, "LFO1", 4);
 			mpt::IO::WriteRaw(f, chipSample.fmLfo.data(), chipSample.fmLfo.size());
 			filePos += mpt::saturate_cast<uint32>(chipSample.opn2.size() + 4 + chipSample.fmLfo.size());
+			if(HasOplVolume(chipSample.fmOplVolume))
+			{
+				mpt::IO::WriteRaw(f, "OPV1", 4);
+				mpt::IO::WriteRaw(f, chipSample.fmOplVolume.data(), chipSample.fmOplVolume.size());
+				filePos += 4 + mpt::saturate_cast<uint32>(chipSample.fmOplVolume.size());
+			}
 		} else if(!isExternal)
 		{
 			filePos += mpt::saturate_cast<uint32>(itss.GetSampleFormat(0x0214).WriteSample(f, Samples[smp]));

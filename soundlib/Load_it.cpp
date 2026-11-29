@@ -2633,6 +2633,11 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 				mpt::IO::WriteRaw(patch, sample.opn2.data(), sample.opn2.size());
 				// LFO инструмента — сразу за патчем; старые файлы его не имеют.
 				mpt::IO::WriteRaw(patch, sample.fmLfo.data(), sample.fmLfo.size());
+				if(HasOplVolume(sample.fmOplVolume))
+				{
+					mpt::IO::WriteRaw(patch, "OPV1", 4);
+					mpt::IO::WriteRaw(patch, sample.fmOplVolume.data(), sample.fmOplVolume.size());
+				}
 			}
 			const std::string data = std::move(patch).str();
 			if(data.size() + 3 > uint16_max)
@@ -2961,6 +2966,9 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 									break;
 								value = chunk.ReadUint8();
 							}
+							FMOplVolume volume{};
+							if(chunk.ReadMagic("OPV1") && chunk.ReadArray(volume) && HasOplVolume(volume))
+								sample.fmOplVolume = volume;
 						}
 					}
 				}

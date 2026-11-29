@@ -817,6 +817,19 @@ inline constexpr uint16 ChipVolumeUnity = 256;
 
 using OPN2Patch = std::array<uint8, 1 + 4 * 7>;
 
+// Converted OPL control response: flags (enabled, additive, source-modulator
+// mask) and original source TL for each YM operator (0xFF = unused).
+using FMOplVolume = std::array<uint8, 5>;
+inline bool HasOplVolume(const FMOplVolume &v)
+{
+	if(!(v[0] & 0x80) || (v[0] & 0x60))
+		return false;
+	for(size_t i = 1; i < v.size(); i++)
+		if(v[i] > 63 && v[i] != 0xFF)
+			return false;
+	return true;
+}
+
 // LFO инструмента YM2612 / YM2151. Чувствительность канала (AMS, FMS/PMS)
 // у чипа своя на каждый канал, поэтому живёт в инструменте. Сам LFO общий на
 // весь чип: по умолчанию он такой же, как у Furnace после сброса, а инструмент

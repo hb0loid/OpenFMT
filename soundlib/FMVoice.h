@@ -388,6 +388,18 @@ inline uint8 ConvertOPLSample(ModSample &sample, bool opm)
 	Voice voice = FromOPL(opl);
 	const int pitchOctaves = NormalizeOPLPitch(voice, sample.nC5Speed);
 	ToOPN(voice, ChipOPL, opm, sample.opn2, sample.fmLfo, pitchOctaves);
+	// Retain the original TL-dependent OPL volume law and filter-envelope
+	// control of the source modulator, independently of the YM topology.
+	sample.fmOplVolume = {static_cast<uint8>(0x80 | ((opl[10] & OPL::CONNECTION_BIT) ? 0x10 : 0)), 0xFF, 0xFF, 0xFF, 0xFF};
+	for(int o = 0; o < 4; o++)
+	{
+		if(voice.ops[o].silent)
+			continue;
+		const bool mod = voice.algorithm == 5 ? o == 0 : voice.algorithm == 2 ? o == 0 || o == 2 : (o % 2) == 0;
+		sample.fmOplVolume[o + 1] = opl[2 + (mod ? 0 : 1)] & OPL::TOTAL_LEVEL_MASK;
+		if(mod)
+			sample.fmOplVolume[0] |= uint8(1u << o);
+	}
 	uint8 lost = OPLLosses(opl);
 	for(const auto &op : voice.ops)
 		if(!op.silent && (op.ratio > 15.0 || (op.ratio != 0.5 && op.ratio != std::floor(op.ratio))))

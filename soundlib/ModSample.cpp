@@ -133,6 +133,7 @@ void ModSample::Convert(MODTYPE fromType, MODTYPE toType)
 // Initialize sample slot with default values.
 void ModSample::Initialize(MODTYPE type)
 {
+	fmOplVolume = {};
 	isOPN2 = false;
 	isOPM = false;
 	chipPanning = false;
@@ -654,6 +655,7 @@ void ModSample::RemoveAllCuePoints()
 
 void ModSample::SetAdlib(bool enable, OPLPatch patch)
 {
+	fmOplVolume = {};
 	isOPN2 = false;
 	isOPM = false;
 	chipPanning = false;
