@@ -166,6 +166,7 @@ inline Operator MakePartial(const Operator &base, const Partial &part)
 // (1→2, 3→4), сложение — в алгоритм 7, операторы 3 и 4 молчат. Форма волны
 // собирается из гармоник свободными операторами:
 //   несущая в FM-паре — алгоритм 4: две гармоники, у каждой свой модулятор;
+//     для формы 4 с быстро затухающим модулятором — алгоритм 5, три гармоники;
 //   модулятор в FM-паре — алгоритм 2: две гармоники модулятора на несущую;
 //   сложение — алгоритм 7: к каждому оператору по второй гармонике.
 // Собирать ли формы волны из гармоник (выключается только для сравнения).
@@ -214,13 +215,36 @@ inline Voice FromOPL(const OPLPatch &patch)
 		// k-я гармоника формы несущей качается модулятором в k раз глубже:
 		// sin(k(wt + I sin vt)) = sin(kwt + kI sin vt). Поэтому у каждой из двух
 		// гармоник свой модулятор, громче на 20·lg k (алгоритм 4: 1→2, 3→4).
-		v.algorithm = 4;
-		for(int i = 0; i < 2; i++)
+		// Wave 4 has three strong partials. A quiet, rapidly fading modulator
+		// can be shared (algorithm 5), freeing an operator for the third one.
+		// Shared modulation cannot scale its index for each partial, so keep
+		// the independent pairs for sustained/slow modulation and feedback.
+		bool shared = src[1].waveform == 4 && src[0].waveform == 0 && !v.feedback
+			&& src[0].attackSec == 0.0 && src[0].decayDbs >= DecaySpeed(ChipOPL, 10)
+			&& src[0].sustainDb >= 21.0 && src[0].levelDb >= 15.75
+			&& src[0].keyScale == 0 && !(patch[2] & OPL::KSL_MASK) && !vibrato && !tremolo;
+		for(const auto &part : carParts)
 		{
-			Operator mod = MakePartial(src[0], modParts[0]);
-			mod.levelDb -= 20.0 * std::log10(carParts[i].multiple);
-			v.ops[i * 2] = mod;
-			v.ops[i * 2 + 1] = MakePartial(src[1], carParts[i]);
+			const double ratio = src[1].ratio * part.multiple;
+			shared &= ratio == 0.5 || (ratio >= 1.0 && ratio <= 15.0 && ratio == std::floor(ratio));
+		}
+		if(shared)
+		{
+			v.algorithm = 5;
+			v.ops[0] = MakePartial(src[0], modParts[0]);
+			v.ops[0].levelDb -= 20.0 * std::log10(carParts[0].multiple);
+			for(int i = 0; i < 3; i++)
+				v.ops[i + 1] = MakePartial(src[1], carParts[i]);
+		} else
+		{
+			v.algorithm = 4;
+			for(int i = 0; i < 2; i++)
+			{
+				Operator mod = MakePartial(src[0], modParts[0]);
+				mod.levelDb -= 20.0 * std::log10(carParts[i].multiple);
+				v.ops[i * 2] = mod;
+				v.ops[i * 2 + 1] = MakePartial(src[1], carParts[i]);
+			}
 		}
 	} else if(src[0].waveform)
 	{
@@ -252,8 +276,7 @@ inline Voice FromOPL(const OPLPatch &patch)
 	return v;
 }
 
-// Что переведено приближённо: формы волны собраны из гармоник (у модулятора
-// при форме и у несущей — только основная гармоника), KSL усреднён.
+// Формы волны пересобираются из ограниченного числа гармоник, KSL усреднён.
 inline uint8 OPLLosses(const OPLPatch &patch)
 {
 	uint8 lost = LostNothing;
