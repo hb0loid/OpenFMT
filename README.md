@@ -4,9 +4,10 @@ OpenFMT is a music tracker for Windows built on [OpenMPT](https://openmpt.org/)
 with native sound chip support: Yamaha **YM2612** (OPN2, Mega Drive / Genesis),
 **YM2151** (OPM, arcade), TI **SN76489** (PSG) and the OPL chips OpenMPT already
 had. It can import **Furnace** (`.fur`), **DefleMask** (`.dmf`), **VGM**,
-Nintendo DS **2SF** (`.mini2sf`) and SNES **SPC** (`.spc`) files for editing.
+Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) and **FamiTracker**
+(`.ftm`, `.0cc`, `.dnm`) files for editing.
 
-**Status: 0.1.3 — early preview.** Expect rough edges; see *Known issues*.
+**Status: 0.1.4 — early preview.** Expect rough edges; see *Known issues*.
 
 *Русская версия ниже.*
 
@@ -34,6 +35,12 @@ Nintendo DS **2SF** (`.mini2sf`) and SNES **SPC** (`.spc`) files for editing.
   driver's tick, loops are found from the music. The chip's echo is a
   built-in plugin (*SNES Echo*), the chip's Gaussian interpolation a
   resampling mode.
+- FamiTracker / 0CC / Dn-FamiTracker import (2A03, N163, FDS), played by a
+  port of the Dn-FamiTracker driver. New FamiTracker songs (*File → New*),
+  an instrument editor (macros, N163 waves, FDS, DPCM key map), `.fti` and
+  `.dmc` files, FamiTracker effect letters in the pattern editor.
+- FM instrument conversion: YM2612 ↔ YM2151 and OPL → YM2612 / YM2151, for one
+  instrument or a whole song.
 - Polyphony: up to four YM2612, YM2151 and SN76489 chips per song (Chips tab).
 - One to four effect columns per channel (channel header menu, or drag the
   header edge).
@@ -70,6 +77,8 @@ Older OpenFMT test builds saved `.fmt` files; these still open.
   legato notes instead of 4xy / 0xy.
 - SPC import: pitch modulation and echo settings that change during a song
   are not carried over.
+- FamiTracker: VRC6, VRC7, MMC5 and Sunsoft 5B channels are silent; songs
+  cannot be saved back to `.ftm` yet.
 - Opening modules from `.rar` archives is not available (see *License*).
 - Tested on Windows 11 only so far.
 
@@ -107,9 +116,10 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
 встроенными звуковыми чипами: **YM2612** (OPN2, Mega Drive), **YM2151** (OPM),
 **SN76489** (PSG) и OPL, который был в OpenMPT и раньше. Открывает для
 редактирования файлы **Furnace** (`.fur`), **DefleMask** (`.dmf`), **VGM**,
-музыку Nintendo DS **2SF** (`.mini2sf`) и SNES **SPC** (`.spc`).
+музыку Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) и **FamiTracker**
+(`.ftm`, `.0cc`, `.dnm`).
 
-**Версия 0.1.3 — ранняя.** Шероховатости есть, см. «Известные проблемы».
+**Версия 0.1.4 — ранняя.** Шероховатости есть, см. «Известные проблемы».
 
 ## Что умеет
 
@@ -132,6 +142,12 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
   каналами, сэмплы BRR — сэмплами с огибающими ADSR. Строки идут по тику
   драйвера, петля находится по музыке. Эхо чипа — встроенный плагин
   (*SNES Echo*), гауссова интерполяция чипа — режим передискретизации.
+- Импорт FamiTracker / 0CC / Dn-FamiTracker (2A03, N163, FDS), играет перенесённый
+  драйвер Dn-FamiTracker. Новые песни FamiTracker (*File → New*), редактор
+  инструментов (макросы, волны N163, FDS, раскладка DPCM), файлы `.fti` и `.dmc`,
+  буквы эффектов FamiTracker в редакторе узоров.
+- Перевод FM-инструментов: YM2612 ↔ YM2151 и OPL → YM2612 / YM2151, для одного
+  инструмента или всей песни.
 - Полифония: до четырёх чипов YM2612, YM2151 и SN76489 в песне (вкладка Chips).
 - От одной до четырёх колонок эффектов на канал (меню шапки канала или
   перетаскивание края шапки).
@@ -165,6 +181,8 @@ OpenFMT сохраняет обычные `.mptm` с дополнительны�
   и легато, а не 4xy / 0xy.
 - Импорт SPC: модуляция высоты и смена настроек эха посреди песни не
   переносятся.
+- FamiTracker: каналы VRC6, VRC7, MMC5 и Sunsoft 5B молчат; сохранить песню
+  обратно в `.ftm` пока нельзя.
 - Модули из архивов `.rar` не открываются (см. «Лицензия»).
 - Проверено пока только на Windows 11.
 
