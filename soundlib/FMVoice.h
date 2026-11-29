@@ -83,6 +83,7 @@ enum Loss : uint8
 	LostNothing = 0,
 	LostWaveform = 1,  // форма волны собрана из синусов (приближённо)
 	LostKSL = 2,       // KSL усреднён на середину клавиатуры
+	LostRatio = 4,     // гармоника не помещается в множитель YM
 };
 
 inline double AttackTime(Chip chip, int rate)
@@ -266,8 +267,40 @@ inline uint8 OPLLosses(const OPLPatch &patch)
 	return lost;
 }
 
+// Preserve an out-of-range primary partial by moving whole octaves from the
+// operator multipliers into the sample tuning. Only exact ratios are accepted;
+// do not disturb the whole voice merely to recover a quieter extra partial.
+inline int NormalizeOPLPitch(Voice &voice, uint32 &c5Speed)
+{
+	const int secondPrimary = voice.algorithm == 2 ? 3 : 1;
+	if((voice.ops[0].ratio <= 15.0 && voice.ops[secondPrimary].ratio <= 15.0) || !c5Speed)
+		return 0;
+	for(int octaves = 1; octaves <= 3; octaves++)
+	{
+		const uint32 scale = uint32(1) << octaves;
+		if(c5Speed > std::numeric_limits<uint32>::max() / scale)
+			break;
+		bool exact = true;
+		for(const auto &op : voice.ops)
+		{
+			if(op.silent)
+				continue;
+			const double ratio = op.ratio / scale;
+			exact &= ratio == 0.5 || (ratio >= 1.0 && ratio <= 15.0 && ratio == std::floor(ratio));
+		}
+		if(!exact)
+			continue;
+		for(auto &op : voice.ops)
+			if(!op.silent)
+				op.ratio /= scale;
+		c5Speed *= scale;
+		return octaves;
+	}
+	return 0;
+}
+
 // В патч YM2612 (opm = false) или YM2151. sourceChip — чей уровень несущих взять за образец.
-inline void ToOPN(const Voice &v, Chip sourceChip, bool opm, OPN2Patch &patch, FMLfo &lfo)
+inline void ToOPN(const Voice &v, Chip sourceChip, bool opm, OPN2Patch &patch, FMLfo &lfo, int pitchOctaves = 0)
 {
 	const Chip chip = opm ? ChipOPM : ChipOPN2;
 	patch.fill(0);
@@ -291,11 +324,20 @@ inline void ToOPN(const Voice &v, Chip sourceChip, bool opm, OPN2Patch &patch, F
 		reg[0] = static_cast<uint8>(((op.detune & 7) << 4) | mul);
 		double level = op.levelDb + (v.IsCarrier(o) ? carrierShift : 0.0);
 		reg[1] = op.silent ? uint8(127) : static_cast<uint8>(std::clamp<long>(std::lround(level / 0.75), 0, 127));
-		const int ar = NearestRate(op.attackSec, 0, 31, [&](int r) { return AttackTime(chip, r); });
+		// An octave raises the YM key code by four; KS 2 adds two effective
+		// rate units, i.e. one AR/DR/SR register step. Keep zero and instant
+		// attack special values. The OPL KSR second decay additionally needs
+		// one slower step (isolated renders across three octaves).
+		const int transposeRate = sourceChip == ChipOPL && op.keyScale == 2 ? pitchOctaves : 0;
+		const auto slower = [](int rate, int steps) { return rate ? std::max(1, rate - steps) : 0; };
+		int ar = NearestRate(op.attackSec, 0, 31, [&](int r) { return AttackTime(chip, r); });
+		if(ar != 31)
+			ar = slower(ar, transposeRate);
 		reg[2] = static_cast<uint8>(((op.keyScale & 3) << 6) | ar);
-		const int d1r = NearestRate(op.decayDbs, 0, 31, [&](int r) { return DecaySpeed(chip, r); });
+		const int d1r = slower(NearestRate(op.decayDbs, 0, 31, [&](int r) { return DecaySpeed(chip, r); }), transposeRate);
 		reg[3] = static_cast<uint8>((op.tremolo ? 0x80 : 0) | d1r);
-		reg[4] = static_cast<uint8>(NearestRate(op.sustainDbs, 0, 31, [&](int r) { return DecaySpeed(chip, r); }));
+		const int sustainCorrection = sourceChip == ChipOPL && op.keyScale == 2 ? 1 : 0;
+		reg[4] = static_cast<uint8>(slower(NearestRate(op.sustainDbs, 0, 31, [&](int r) { return DecaySpeed(chip, r); }), transposeRate + sustainCorrection));
 		const int d1l = std::clamp<int>(static_cast<int>(std::lround(op.sustainDb / 3.0)), 0, 15);
 		const int rr = NearestRate(op.releaseDbs, 0, 15, [&](int r) { return ReleaseSpeed(chip, r); });
 		reg[5] = static_cast<uint8>((d1l << 4) | rr);
@@ -320,11 +362,16 @@ inline uint8 ConvertOPLSample(ModSample &sample, bool opm)
 	if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg)
 		return LostNothing;
 	const OPLPatch opl = sample.adlib;
-	const Voice voice = FromOPL(opl);
-	ToOPN(voice, ChipOPL, opm, sample.opn2, sample.fmLfo);
+	Voice voice = FromOPL(opl);
+	const int pitchOctaves = NormalizeOPLPitch(voice, sample.nC5Speed);
+	ToOPN(voice, ChipOPL, opm, sample.opn2, sample.fmLfo, pitchOctaves);
+	uint8 lost = OPLLosses(opl);
+	for(const auto &op : voice.ops)
+		if(!op.silent && (op.ratio > 15.0 || (op.ratio != 0.5 && op.ratio != std::floor(op.ratio))))
+			lost |= LostRatio;
 	sample.isOPN2 = true;
 	sample.isOPM = opm;
-	return OPLLosses(opl);
+	return lost;
 }
 
 }  // namespace FMVoice
