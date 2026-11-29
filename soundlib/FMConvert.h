@@ -87,9 +87,58 @@ enum Loss : uint8
 	LostSSGEG = 2,    // SSG-EG у YM2151 нет
 };
 
+// Несущие операторы каждого из восьми алгоритмов (бит 0 — оператор 1).
+inline constexpr uint8 CarrierMask[8] = {0x08, 0x08, 0x08, 0x08, 0x0A, 0x0E, 0x0E, 0x0F};
+// На сколько шагов TL (0,75 дБ) YM2151 громче YM2612 при том же патче.
+inline constexpr int OPMLouderTL = 5;
+
+// LFO инструмента: чувствительность и общий LFO чипа — в шкалах другого чипа.
+inline void ConvertLfo(FMLfo &lfo, bool toOPM)
+{
+	const bool setsChip = (lfo[FMLfoFlags] & FMLfoSetChip) != 0;
+	if(toOPM)
+	{
+		const double amDb = OPN2AmsDb[lfo[FMLfoAMS] & 3];
+		const double pmCents = OPN2FmsCents[lfo[FMLfoFMS] & 7];
+		if(amDb > 0 || pmCents > 0 || setsChip)
+		{
+			// У YM2612 LFO после сброса качает на самой медленной скорости, у
+			// YM2151 он стоит, пока его не запустят: инструмент запускает сам.
+			lfo[FMLfoFlags] |= FMLfoSetChip;
+			lfo[FMLfoRate] = OPMLfrqForHz(OPN2LfoHz[setsChip ? (lfo[FMLfoRate] & 7) : 0]);
+			lfo[FMLfoWave] = 2;  // треугольник, как у YM2612
+			lfo[FMLfoAMS] = static_cast<uint8>(amDb > 0 ? 1 : 0);
+			lfo[FMLfoAMD] = static_cast<uint8>(amDb > 0 ? std::clamp<long>(std::lround(127.0 * amDb / OPMAmsDb[1]), 1, 127) : 0);
+			int pms = 0;
+			if(pmCents > 0)
+			{
+				pms = 1;
+				while(pms < 7 && OPMPmsCents[pms] < pmCents)
+					pms++;
+			}
+			lfo[FMLfoFMS] = static_cast<uint8>(pms);
+			lfo[FMLfoPMD] = static_cast<uint8>(pms ? std::clamp<long>(std::lround(127.0 * pmCents / OPMPmsCents[pms]), 1, 127) : 0);
+		}
+	} else
+	{
+		const double amd = setsChip ? (lfo[FMLfoAMD] & 0x7F) : 127.0;
+		const double pmd = setsChip ? (lfo[FMLfoPMD] & 0x7F) : 127.0;
+		lfo[FMLfoAMS] = static_cast<uint8>(NearestIndex(OPMAmsDb[lfo[FMLfoAMS] & 3] * amd / 127.0, OPN2AmsDb));
+		lfo[FMLfoFMS] = static_cast<uint8>(NearestIndex(OPMPmsCents[lfo[FMLfoFMS] & 7] * pmd / 127.0, OPN2FmsCents));
+		if(setsChip)
+			lfo[FMLfoRate] = OPN2RateForHz(OPMLfoHz(std::max<int>(lfo[FMLfoRate], 1)));
+		lfo[FMLfoAMD] = DefaultFMLfo[FMLfoAMD];
+		lfo[FMLfoPMD] = DefaultFMLfo[FMLfoPMD];
+		lfo[FMLfoWave] = DefaultFMLfo[FMLfoWave];
+	}
+}
+
 // Переводит FM-инструмент (сэмпл с isOPN2) на другой чип. Возвращает, что не
 // перенеслось точно.
-inline uint8 ConvertSample(ModSample &sample, bool toOPM)
+// adjustLevel: уровнять громкость уровнем несущих (для одного инструмента).
+// Когда переезжает вся песня, громкость ровняет громкость чипа (ConvertSongChip),
+// а несущие не трогаются: у громких патчей TL упёрся бы в ноль.
+inline uint8 ConvertSample(ModSample &sample, bool toOPM, bool adjustLevel = true)
 {
 	if(!sample.isOPN2 || sample.isOPM == toOPM)
 		return LostNothing;
@@ -130,43 +179,18 @@ inline uint8 ConvertSample(ModSample &sample, bool toOPM)
 		reg[4] &= 0x1F;
 	}
 
-	FMLfo &lfo = sample.fmLfo;
-	const bool setsChip = (lfo[FMLfoFlags] & FMLfoSetChip) != 0;
-	if(toOPM)
+	// Несущие: у YM2151 один оператор на 3,5 дБ громче, чем у YM2612 (рендер
+	// калибровки: -11,5 и -15,1 дБ), — громкость сохраняется уровнем несущих.
+	const uint8 carriers = CarrierMask[patch[0] & 7];
+	for(int op = 0; op < 4; op++)
 	{
-		const double amDb = OPN2AmsDb[lfo[FMLfoAMS] & 3];
-		const double pmCents = OPN2FmsCents[lfo[FMLfoFMS] & 7];
-		if(amDb > 0 || pmCents > 0 || setsChip)
+		if(adjustLevel && (carriers & (1 << op)))
 		{
-			// У YM2612 LFO после сброса качает на самой медленной скорости, у
-			// YM2151 он стоит, пока его не запустят: инструмент запускает сам.
-			lfo[FMLfoFlags] |= FMLfoSetChip;
-			lfo[FMLfoRate] = OPMLfrqForHz(OPN2LfoHz[setsChip ? (lfo[FMLfoRate] & 7) : 0]);
-			lfo[FMLfoWave] = 2;  // треугольник, как у YM2612
-			lfo[FMLfoAMS] = static_cast<uint8>(amDb > 0 ? 1 : 0);
-			lfo[FMLfoAMD] = static_cast<uint8>(amDb > 0 ? std::clamp<long>(std::lround(127.0 * amDb / OPMAmsDb[1]), 1, 127) : 0);
-			int pms = 0;
-			if(pmCents > 0)
-			{
-				pms = 1;
-				while(pms < 7 && OPMPmsCents[pms] < pmCents)
-					pms++;
-			}
-			lfo[FMLfoFMS] = static_cast<uint8>(pms);
-			lfo[FMLfoPMD] = static_cast<uint8>(pms ? std::clamp<long>(std::lround(127.0 * pmCents / OPMPmsCents[pms]), 1, 127) : 0);
+			uint8 &tl = patch[1 + op * 7 + 1];
+			tl = static_cast<uint8>(std::clamp(tl + (toOPM ? OPMLouderTL : -OPMLouderTL), 0, 127));
 		}
-	} else
-	{
-		const double amd = setsChip ? (lfo[FMLfoAMD] & 0x7F) : 127.0;
-		const double pmd = setsChip ? (lfo[FMLfoPMD] & 0x7F) : 127.0;
-		lfo[FMLfoAMS] = static_cast<uint8>(NearestIndex(OPMAmsDb[lfo[FMLfoAMS] & 3] * amd / 127.0, OPN2AmsDb));
-		lfo[FMLfoFMS] = static_cast<uint8>(NearestIndex(OPMPmsCents[lfo[FMLfoFMS] & 7] * pmd / 127.0, OPN2FmsCents));
-		if(setsChip)
-			lfo[FMLfoRate] = OPN2RateForHz(OPMLfoHz(std::max<int>(lfo[FMLfoRate], 1)));
-		lfo[FMLfoAMD] = DefaultFMLfo[FMLfoAMD];
-		lfo[FMLfoPMD] = DefaultFMLfo[FMLfoPMD];
-		lfo[FMLfoWave] = DefaultFMLfo[FMLfoWave];
 	}
+	ConvertLfo(sample.fmLfo, toOPM);
 	sample.isOPM = toOPM;
 	return lost;
 }
@@ -211,7 +235,8 @@ inline bool ConvertCommand(ModCommand &m, bool toOPM)
 inline void ConvertSongChip(CSoundFile &sndFile, bool toOPM)
 {
 	const ChipKind from = toOPM ? ChipOPN2 : ChipOPM, to = toOPM ? ChipOPM : ChipOPN2;
-	sndFile.m_chipVolume[to] = sndFile.m_chipVolume[from];
+	const double gain = std::pow(10.0, (toOPM ? -OPMLouderTL : OPMLouderTL) * 0.75 / 20.0);
+	sndFile.m_chipVolume[to] = static_cast<uint16>(std::clamp<long>(std::lround(sndFile.m_chipVolume[from] * gain), 1, 65535));
 	const int voices = sndFile.m_fmChipCount[toOPM ? 0 : 1] * (toOPM ? 6 : 8);
 	const int perChip = toOPM ? 8 : 6;
 	sndFile.m_fmChipCount[toOPM ? 1 : 0] = static_cast<uint8>(std::clamp((voices + perChip - 1) / perChip, 1, 4));

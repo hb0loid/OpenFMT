@@ -23,6 +23,8 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_WM_SIZE()
 	ON_COMMAND(2720, &OPLInstrDlg::Randomize)
 	ON_COMMAND(2721, &OPLInstrDlg::OnConvertChip)
+	ON_COMMAND(2722, &OPLInstrDlg::OnOPLToOPN2)
+	ON_COMMAND(2723, &OPLInstrDlg::OnOPLToOPM)
 	ON_CONTROL_RANGE(BN_CLICKED, 2732, 2753, &OPLInstrDlg::OnExtraClicked)
 	ON_MESSAGE(WM_MOD_DRAGONDROPPING, &OPLInstrDlg::OnDragonDropping)
 	ON_COMMAND(IDC_CHECK1, &OPLInstrDlg::ParamsChanged)
@@ -419,13 +421,46 @@ void OPLInstrDlg::CreateExtraControls()
 	{
 		m_convertButton.Create(_T("To YM2151"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, button, this, ConvertButtonId);
 		m_convertButton.SetFont(font);
+	} else
+	{
+		// Перевод на YM2612 / YM2151: в верхнем ряду, флажок сложения уже не
+		// тянется на всю колонку. Только в MPTM — другие форматы этих чипов не знают.
+		if(CWnd *additive = GetDlgItem(IDC_CHECK1))
+		{
+			CRect check(6, 7, 6 + 80, 7 + 10);
+			MapDialogRect(check);
+			additive->MoveWindow(check);
+		}
+		const DWORD enabled = (m_sndFile.GetType() == MOD_TYPE_MPT) ? 0 : WS_DISABLED;
+		CRect toOPN2(90, 5, 90 + 44, 5 + 13), toOPM(136, 5, 136 + 44, 5 + 13);
+		MapDialogRect(toOPN2);
+		MapDialogRect(toOPM);
+		m_toOPN2Button.Create(_T("To YM2612"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, toOPN2, this, 2722);
+		m_toOPN2Button.SetFont(font);
+		m_toOPMButton.Create(_T("To YM2151"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, toOPM, this, 2723);
+		m_toOPMButton.SetFont(font);
 	}
 }
 
 
+// Перевод пересоздаёт редактор (у FM-чипов он другой), поэтому сообщение
+// посылается, а не отправляется: иначе диалог удалился бы посреди своего же
+// обработчика нажатия.
 void OPLInstrDlg::OnConvertChip()
 {
-	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM);
+	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM, 0);
+}
+
+
+void OPLInstrDlg::OnOPLToOPN2()
+{
+	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM, 1);
+}
+
+
+void OPLInstrDlg::OnOPLToOPM()
+{
+	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM, 2);
 }
 
 
@@ -775,6 +810,10 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 	}
 	if(id == RandomButtonId)
 		return _T("Random patch (undo with Ctrl+Z)");
+	if(id == 2722)
+		return _T("Move this OPL instrument to the YM2612 (undo with Ctrl+Z)");
+	if(id == 2723)
+		return _T("Move this OPL instrument to the YM2151 (undo with Ctrl+Z)");
 	if(id == ConvertButtonId)
 		return m_isOPM ? _T("Move this instrument to the YM2612 (undo with Ctrl+Z)") : _T("Move this instrument to the YM2151 (undo with Ctrl+Z)");
 	if(id >= LfoSliderId && id < LfoSliderId + FMLfoFields && slider != nullptr)

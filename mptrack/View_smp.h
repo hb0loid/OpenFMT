@@ -121,7 +121,8 @@ protected:
 	void UpdateScrollSize() { UpdateScrollSize(m_nZoom, true); }
 	void UpdateScrollSize(int newZoom, bool forceRefresh, SmpLength centeredSample = SmpLength(-1));
 	void UpdateOPLEditor();
-	void ConvertFMInstrument();
+	// target: 0 — YM2612 <-> YM2151, 1 — OPL -> YM2612, 2 — OPL -> YM2151.
+	void ConvertFMInstrument(int target);
 	void SetCurrentSample(SAMPLEINDEX nSmp);
 	bool IsOPLInstrument() const;
 	// Редакторы инструментов чипов: масштаб по лупам и раскладка окна.

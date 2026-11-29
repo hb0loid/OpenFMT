@@ -28,7 +28,7 @@
 #include "OPLInstrDlg.h"
 #include "PSGInstrDlg.h"
 #include "Reporting.h"
-#include "../soundlib/FMConvert.h"
+#include "../soundlib/FMVoice.h"
 #include "resource.h"
 #include "SampleEditorDialogs.h"
 #include "WindowMessages.h"
@@ -410,13 +410,36 @@ void CViewSample::SetCurrentSample(SAMPLEINDEX nSmp)
 }
 
 
-void CViewSample::ConvertFMInstrument()
+void CViewSample::ConvertFMInstrument(int target)
 {
 	CModDoc *modDoc = GetDocument();
 	CSoundFile &sndFile = modDoc->GetSoundFile();
 	if(m_nSample < 1 || m_nSample > sndFile.GetNumSamples())
 		return;
 	ModSample &sample = sndFile.GetSample(m_nSample);
+	if(target != 0)
+	{
+		if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg || sndFile.GetType() != MOD_TYPE_MPT)
+			return;
+		const bool opm = target == 2;
+		modDoc->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, opm ? "Convert OPL to YM2151" : "Convert OPL to YM2612");
+		uint8 lost;
+		{
+			CriticalSection cs;
+			lost = FMVoice::ConvertOPLSample(sample, opm);
+		}
+		modDoc->UpdateOPLInstrument(m_nSample);
+		SetModified(SampleHint().Info().Data(), true, false);
+		UpdateOPLEditor();
+		CString message;
+		if(lost & FMVoice::LostWaveform)
+			message += _T("The YM2612 and YM2151 only have sine waves: other OPL waveforms became sine.\n");
+		if(lost & FMVoice::LostKSL)
+			message += _T("Key scale level (quieter towards the top) has no counterpart and was dropped.\n");
+		if(!message.IsEmpty())
+			Reporting::Information(message, opm ? _T("Convert to YM2151") : _T("Convert to YM2612"));
+		return;
+	}
 	if(!sample.isOPN2)
 		return;
 	const bool toOPM = !sample.isOPM;
@@ -975,7 +998,7 @@ LRESULT CViewSample::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 		break;
 
 	case VIEWMSG_CONVERTFM:
-		ConvertFMInstrument();
+		ConvertFMInstrument(static_cast<int>(lParam));
 		break;
 
 	default:

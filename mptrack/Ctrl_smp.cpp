@@ -38,7 +38,7 @@
 #include "../common/FileReader.h"
 #include "../soundlib/mod_specifications.h"
 #include "../soundlib/SampleCopy.h"
-#include "../soundlib/FMConvert.h"
+#include "../soundlib/FMVoice.h"
 #include "../tracklib/SampleEdit.h"
 #include "../tracklib/TimeStretchPitchShift.h"
 #include "mpt/io_file/inputfile.hpp"
@@ -98,6 +98,8 @@ BEGIN_MESSAGE_MAP(CCtrlSamples, CModControlDlg)
 	ON_COMMAND(IDC_SAMPLE_INITOPM,		&CCtrlSamples::OnInitOPMInstrument)
 	ON_COMMAND(ID_SAMPLE_ALL_TO_OPN2,	&CCtrlSamples::OnConvertAllToOPN2)
 	ON_COMMAND(ID_SAMPLE_ALL_TO_OPM,	&CCtrlSamples::OnConvertAllToOPM)
+	ON_COMMAND(ID_SAMPLE_OPL_TO_OPN2,	&CCtrlSamples::OnOPLToOPN2)
+	ON_COMMAND(ID_SAMPLE_OPL_TO_OPM,	&CCtrlSamples::OnOPLToOPM)
 	
 	ON_EN_CHANGE(IDC_SAMPLE_NAME,		&CCtrlSamples::OnNameChanged)
 	ON_EN_CHANGE(IDC_SAMPLE_FILENAME,	&CCtrlSamples::OnFileNameChanged)
@@ -1344,16 +1346,21 @@ void CCtrlSamples::OnTbnDropDownToolBar(NMHDR *pNMHDR, LRESULT *pResult)
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPM, _T("Initialize Y&M2151 Instrument"));
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITPSG, _T("Initialize &PSG Instrument"));
 		{
-			bool hasOPN2 = false, hasOPM = false;
+			bool hasOPN2 = false, hasOPM = false, hasOPL = false;
 			for(SAMPLEINDEX smp = 1; smp <= m_sndFile.GetNumSamples(); smp++)
 			{
 				const ModSample &sample = m_sndFile.GetSample(smp);
 				if(sample.isOPN2)
 					(sample.isOPM ? hasOPM : hasOPN2) = true;
+				else if(sample.uFlags[CHN_ADLIB] && !sample.psg)
+					hasOPL = true;
 			}
+			const bool oplOK = hasOPL && m_sndFile.GetType() == MOD_TYPE_MPT;
 			menu.AppendMenu(MF_SEPARATOR);
 			menu.AppendMenu(MF_STRING | (hasOPM ? 0 : MF_DISABLED), ID_SAMPLE_ALL_TO_OPN2, _T("Convert All YM2151 Instruments to YM261&2"));
 			menu.AppendMenu(MF_STRING | (hasOPN2 ? 0 : MF_DISABLED), ID_SAMPLE_ALL_TO_OPM, _T("Convert All YM2612 Instruments to YM215&1"));
+			menu.AppendMenu(MF_STRING | (oplOK ? 0 : MF_DISABLED), ID_SAMPLE_OPL_TO_OPN2, _T("Convert All OPL Instruments to YM2612"));
+			menu.AppendMenu(MF_STRING | (oplOK ? 0 : MF_DISABLED), ID_SAMPLE_OPL_TO_OPM, _T("Convert All OPL Instruments to YM2151"));
 		}
 		menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, x, y, this);
 		menu.DestroyMenu();
@@ -3238,7 +3245,7 @@ void CCtrlSamples::ConvertAllFM(bool toOPM)
 	{
 		CriticalSection cs;
 		for(SAMPLEINDEX smp : sources)
-			lost |= FMConvert::ConvertSample(m_sndFile.GetSample(smp), toOPM);
+			lost |= FMConvert::ConvertSample(m_sndFile.GetSample(smp), toOPM, !patterns);
 		if(patterns)
 		{
 			FMConvert::ConvertSongChip(m_sndFile, toOPM);
@@ -3263,6 +3270,52 @@ void CCtrlSamples::ConvertAllFM(bool toOPM)
 	if(!patterns)
 		message += _T("\nThe song already had instruments of that chip, so LFO commands in the patterns were left as they are.");
 	Reporting::Information(message, toOPM ? _T("Convert to YM2151") : _T("Convert to YM2612"));
+}
+
+
+void CCtrlSamples::ConvertAllOPL(bool opm)
+{
+	if(m_sndFile.GetType() != MOD_TYPE_MPT)
+		return;
+	bool hadTarget = false;
+	std::vector<SAMPLEINDEX> sources;
+	for(SAMPLEINDEX smp = 1; smp <= m_sndFile.GetNumSamples(); smp++)
+	{
+		const ModSample &sample = m_sndFile.GetSample(smp);
+		if(sample.isOPN2)
+			hadTarget |= sample.isOPM == opm;
+		else if(sample.uFlags[CHN_ADLIB] && !sample.psg)
+			sources.push_back(smp);
+	}
+	if(sources.empty())
+		return;
+	const char *description = opm ? "Convert OPL to YM2151" : "Convert OPL to YM2612";
+	for(SAMPLEINDEX smp : sources)
+		m_modDoc.GetSampleUndo().PrepareUndo(smp, sundo_none, description);
+	uint8 lost = 0;
+	{
+		CriticalSection cs;
+		for(SAMPLEINDEX smp : sources)
+			lost |= FMVoice::ConvertOPLSample(m_sndFile.GetSample(smp), opm);
+		// Голосов у OPL3 до 18: микросхем ставим столько, чтобы хватило всем
+		// каналам песни (у YM2612 по 6 голосов, у YM2151 по 8).
+		const int voices = std::min<int>(m_sndFile.GetNumChannels(), 18);
+		const int perChip = opm ? 8 : 6;
+		uint8 &count = m_sndFile.m_fmChipCount[opm ? 1 : 0];
+		count = static_cast<uint8>(std::clamp<int>(std::max<int>(count, (voices + perChip - 1) / perChip), 1, 4));
+		if(!hadTarget)
+			m_sndFile.m_chipVolume[opm ? ChipOPM : ChipOPN2] = m_sndFile.m_chipVolume[ChipOPL];
+	}
+	for(SAMPLEINDEX smp : sources)
+		m_modDoc.UpdateOPLInstrument(smp);
+	SetModified(SampleHint().Info().Data().Names(), true, false);
+	CString message;
+	message.Format(_T("%u OPL instrument(s) moved to the %s."), static_cast<unsigned>(sources.size()), opm ? _T("YM2151") : _T("YM2612"));
+	if(lost & FMVoice::LostWaveform)
+		message += _T("\nThe YM2612 and YM2151 only have sine waves: other OPL waveforms became sine.");
+	if(lost & FMVoice::LostKSL)
+		message += _T("\nKey scale level (quieter towards the top) has no counterpart and was dropped.");
+	Reporting::Information(message, opm ? _T("Convert to YM2151") : _T("Convert to YM2612"));
 }
 
 
