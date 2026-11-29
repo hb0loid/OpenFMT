@@ -44,7 +44,7 @@ struct Notification
 	ORDERINDEX order;                        // ditto
 	PATTERNINDEX pattern;                    // ditto
 	uint32 mixedChannels;                    // ditto
-	bool fmVoiceOverflow = false;            // Latched until playback reset
+	bool chipVoiceOverflow = false;            // Latched until playback reset
 	std::array<uint32, 4> masterVUin;        // ditto
 	std::array<uint32, 4> masterVUout;       // ditto
 	uint8 masterVUinChannels;                // ditto

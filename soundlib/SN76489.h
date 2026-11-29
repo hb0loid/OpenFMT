@@ -52,7 +52,7 @@ class SN76489
 		std::shared_ptr<const PSGPatch> patch;
 		CHANNELINDEX channel = CHANNELINDEX_INVALID;
 		std::array<MacroState, PSGPatch::Count> macros;
-		bool keyed = false, released = false, gate = false;
+		bool keyed = false, released = false, gate = false, pending = false;
 		uint16 period = 1, counter = 1, lastPeriod = 0;
 		bool high = false;
 		uint8 volume = 15;
@@ -125,6 +125,7 @@ class SN76489
 	// задан инструментом (чип и дорожка), как у импорта Furnace.
 	uint8 m_chipCount = 1;
 	uint8 m_nextSteal = 0;
+	uint32 m_voiceSteals = 0;
 	uint64 m_keyCounter = 0;
 
 	Voice *Find(CHANNELINDEX c) const { return c < m_channels.size() ? m_channels[c] : nullptr; }
@@ -145,12 +146,14 @@ public:
 	explicit SN76489(uint32 rate) : m_rate(rate) {}
 	void SetSampleRate(uint32 rate) { m_rate = rate; }
 	bool HasChannel(CHANNELINDEX c) const { return Find(c) != nullptr; }
+	uint32 GetVoiceSteals() const { return m_voiceSteals; }
 
 	void Reset()
 	{
 		m_channels.fill(nullptr);
 		m_chips = {};
 		m_nextSteal = 0;
+		m_voiceSteals = 0;
 	}
 
 	void SetChipCount(uint8 count) { m_chipCount = std::clamp<uint8>(count, 1, 4); }
@@ -166,7 +169,7 @@ public:
 		const auto noiseHoldsThird = [&](const Chip &chip)
 		{
 			const Voice &n = chip.voices[3];
-			return (chip.mode & 2) && n.channel != CHANNELINDEX_INVALID && (n.keyed || n.gate) && !n.released;
+			return (chip.mode & 2) && n.channel != CHANNELINDEX_INVALID && ((n.keyed || n.gate) && !n.released || n.pending);
 		};
 		const auto suitsOn = [&](const Chip &chip, uint8 lane) { return noise ? lane == 3 : (lane < 3 && !(lane == 2 && noiseHoldsThird(chip))); };
 		if(Voice *own = Find(c); own != nullptr)
@@ -188,8 +191,8 @@ public:
 			{
 				Voice &voice = m_chips[chip].voices[3];
 				const Voice &third = m_chips[chip].voices[2];
-				const bool free = voice.channel == CHANNELINDEX_INVALID || (!voice.keyed && !voice.gate);
-				const bool thirdFree = third.channel == CHANNELINDEX_INVALID || (!third.keyed && !third.gate);
+				const bool free = voice.channel == CHANNELINDEX_INVALID || (!voice.keyed && !voice.gate && !voice.pending);
+				const bool thirdFree = third.channel == CHANNELINDEX_INVALID || (!third.keyed && !third.gate && !third.pending);
 				if(free && thirdFree)
 					return voice;
 			}
@@ -202,9 +205,9 @@ public:
 				Voice &voice = m_chips[chip].voices[lane];
 				if(!suitsOn(m_chips[chip], lane))
 					continue;
-				if(voice.channel == CHANNELINDEX_INVALID || (!voice.keyed && !voice.gate))
+				if(voice.channel == CHANNELINDEX_INVALID || (!voice.keyed && !voice.gate && !voice.pending))
 					return voice;
-				if(voice.released && released == nullptr)
+				if(voice.released && !voice.pending && released == nullptr)
 					released = &voice;
 			}
 		}
@@ -221,6 +224,10 @@ public:
 		auto &voice = (m_chipCount > 1) ? PickVoice(c, *patch) : m_chips[patch->chip].voices[patch->lane];
 		if(Find(c) != &voice)
 		{
+			// Count actual replacement in both fixed-lane and polyphonic modes.
+			if(voice.channel != CHANNELINDEX_INVALID && (voice.pending || ((voice.keyed || voice.gate) && !voice.released))
+				&& m_voiceSteals != uint32_max)
+				m_voiceSteals++;
 			NoteCut(c, true);
 			if(voice.channel != CHANNELINDEX_INVALID)
 				NoteCut(voice.channel, true);
@@ -229,6 +236,7 @@ public:
 		}
 		voice.patch = std::move(patch);
 		voice.keyed = false;
+		voice.pending = true;  // Reserve same-tick notes before Frequency keys them on.
 	}
 
 	bool MoveChannel(CHANNELINDEX from, CHANNELINDEX to)
@@ -251,6 +259,7 @@ public:
 		auto *voice = Find(c);
 		if(!voice)
 			return false;
+		voice->pending = false;
 		if(voice->released)
 			return true;
 		voice->released = true;
@@ -275,7 +284,7 @@ public:
 		auto *voice = Find(c);
 		if(!voice)
 			return false;
-		voice->keyed = voice->released = voice->gate = false;
+		voice->keyed = voice->released = voice->gate = voice->pending = false;
 		if(unassign)
 		{
 			voice->channel = CHANNELINDEX_INVALID;
@@ -299,6 +308,7 @@ public:
 		auto *voice = Find(c);
 		if(!voice)
 			return false;
+		voice->pending = false;
 		if(keyOff)
 			NoteOff(c);
 		if(!milliHertz || (!voice->gate && keyOff))

@@ -397,7 +397,7 @@ void CMainFrame::SetupStatusBarSizes()
 			continue;
 		CString text;
 		VERIFY(text.LoadString(StatusBarIndicators[i]));
-		if(StatusBarIndicators[i] == ID_INDICATOR_TIME) text += _T(" FM LIMIT");
+		if(StatusBarIndicators[i] == ID_INDICATOR_TIME) text += _T(" CHIP LIMIT");
 		m_wndStatusBar.SetPaneInfo(static_cast<int>(i), StatusBarIndicators[i], SBPS_NORMAL, dc->GetTextExtent(text).cx);
 	}
 	dc->SelectObject(oldFont);
@@ -1156,7 +1156,7 @@ bool CMainFrame::DoNotification(DWORD dwSamplesRead, int64 streamPosition)
 
 	Notification notification(notifyType, notifyItem, streamPosition, m_pSndFile->m_PlayState.m_nRow, m_pSndFile->m_PlayState.m_nTickCount, m_pSndFile->m_PlayState.TicksOnRow(), m_pSndFile->m_PlayState.m_nCurrentOrder, m_pSndFile->m_PlayState.m_nPattern, m_pSndFile->GetMixStat(), static_cast<uint8>(m_pSndFile->m_MixerSettings.gnChannels), static_cast<uint8>(m_pSndFile->m_MixerSettings.NumInputChannels));
 
-	notification.fmVoiceOverflow = m_pSndFile->m_opl && m_pSndFile->m_opl->HasFMVoiceOverflow();
+	notification.chipVoiceOverflow = m_pSndFile->m_opl && m_pSndFile->m_opl->HasChipVoiceOverflow();
 	m_pSndFile->ResetMixStat();
 
 	if(m_pSndFile->m_PlayState.m_flags[SONG_ENDREACHED]) notification.type.set(Notification::EOS);
@@ -2489,7 +2489,7 @@ void CMainFrame::OnUpdateTime(CCmdUI *)
 			wsprintf(s + _tcslen(s), _T(" [%u]"), nPat);
 		}
 		wsprintf(s + _tcslen(s), _T(" %uch"), m_nAvgMixChn);
-		if(m_fmVoiceOverflow) _tcscat(s, _T(" FM LIMIT"));
+		if(m_chipVoiceOverflow) _tcscat(s, _T(" CHIP LIMIT"));
 	}
 	m_wndStatusBar.SetPaneText(m_wndStatusBar.CommandToIndex(ID_INDICATOR_TIME), s, TRUE);
 }
@@ -2623,10 +2623,10 @@ LRESULT CMainFrame::OnUpdatePosition(WPARAM, LPARAM lParam)
 			}
 		}
 		m_nMixChn = pnotify->mixedChannels;
-		const bool overflow = !pnotify->type[Notification::Stop] && pnotify->fmVoiceOverflow;
-		if(m_fmVoiceOverflow != overflow)
+		const bool overflow = !pnotify->type[Notification::Stop] && pnotify->chipVoiceOverflow;
+		if(m_chipVoiceOverflow != overflow)
 		{
-			m_fmVoiceOverflow = overflow;
+			m_chipVoiceOverflow = overflow;
 			OnUpdateTime(nullptr);
 		}
 

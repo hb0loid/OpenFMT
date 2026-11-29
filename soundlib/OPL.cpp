@@ -493,8 +493,9 @@ void OPL::PSGNoiseMode(CHANNELINDEX c, uint8 mode)
 }
 
 
-bool OPL::HasFMVoiceOverflow() const
+bool OPL::HasChipVoiceOverflow() const
 {
+	if(m_psg && m_psg->GetVoiceSteals() != 0) return true;
 	if(!m_opn2) return false;
 	const auto &steals = m_opn2->GetVoiceSteals();
 	return steals[0] != 0 || steals[1] != 0;
