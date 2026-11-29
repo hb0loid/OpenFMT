@@ -161,9 +161,15 @@ uint8 OPL::AllocateVoice(CHANNELINDEX c)
 		// Prefer channel that has been marked as cut over channel that has just been released
 		if(releasedCutChn != OPL_CHANNEL_INVALID)
 			releasedChn = releasedCutChn;
+		// Replacing a same-tick reservation also loses a note, even before key-on.
+		if(m_voicePending[releasedChn]) m_voiceOverflow = true;
+		m_voiceLost[m_OPLtoChan[releasedChn]] = true;
 		m_ChanToOPL[m_OPLtoChan[releasedChn]] = OPL_CHANNEL_INVALID;
 		m_OPLtoChan[releasedChn] = c;
 		m_ChanToOPL[c] = releasedChn;
+	} else
+	{
+		m_voiceOverflow = true;  // All 18 OPL voices are keyed; the new note is dropped.
 	}
 	return GetVoice(c);
 }
@@ -195,6 +201,7 @@ void OPL::NoteOff(CHANNELINDEX c)
 	uint8 oplCh = GetVoice(c);
 	if(oplCh == OPL_CHANNEL_INVALID || m_opl == nullptr)
 		return;
+	m_voicePending[oplCh] = false;
 	if(!(m_KeyOnBlock[oplCh] & KEYON_BIT))
 		return;
 	m_KeyOnBlock[oplCh] &= ~KEYON_BIT;
@@ -204,6 +211,7 @@ void OPL::NoteOff(CHANNELINDEX c)
 
 void OPL::NoteCut(CHANNELINDEX c, bool unassign)
 {
+	m_voiceLost[c] = false;
 	if(m_psg && m_psg->NoteCut(c, unassign))
 		return;
 	if(m_opn2 && m_opn2->NoteCut(c, unassign))
@@ -228,9 +236,16 @@ void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beating
 	if(m_opn2 && m_opn2->Frequency(c, milliHertz, keyOff))
 		return;
 	uint8 oplCh = GetVoice(c);
-	if(oplCh == OPL_CHANNEL_INVALID || m_opl == nullptr)
+	if(oplCh == OPL_CHANNEL_INVALID)
+	{
+		// NoteChange may release a reservation before mixer key-on. Only report
+		// its reuse if the displaced channel still requests an active note.
+		if(m_voiceLost[c] && milliHertz && !keyOff) m_voiceOverflow = true;
 		return;
+	}
+	if(m_opl == nullptr) return;
 
+	m_voicePending[oplCh] = false;
 	uint16 fnum = 1023;
 	uint8 block = 7;
 	if(milliHertz <= 6208431)
@@ -347,6 +362,8 @@ void OPL::Patch(CHANNELINDEX c, const OPLPatch &patch)
 	if(oplCh == OPL_CHANNEL_INVALID || m_opl == nullptr)
 		return;
 
+	m_voiceLost[c] = false;
+	m_voicePending[oplCh] = true;
 	m_Patches[oplCh] = patch;
 
 	const OPL::Register modulator = OperatorToRegister(oplCh), carrier = modulator + 3;
@@ -495,6 +512,7 @@ void OPL::PSGNoiseMode(CHANNELINDEX c, uint8 mode)
 
 bool OPL::HasChipVoiceOverflow() const
 {
+	if(m_voiceOverflow) return true;
 	if(m_psg && m_psg->GetVoiceSteals() != 0) return true;
 	if(!m_opn2) return false;
 	const auto &steals = m_opn2->GetVoiceSteals();
@@ -504,6 +522,9 @@ bool OPL::HasChipVoiceOverflow() const
 
 void OPL::Reset()
 {
+	m_voiceOverflow = false;
+	m_voicePending.fill(false);
+	m_voiceLost.fill(false);
 	m_songFrames = 0;
 	if(m_psg)
 		m_psg->Reset();

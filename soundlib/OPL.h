@@ -157,6 +157,9 @@ protected:
 	std::array<uint8, MAX_CHANNELS> m_ChanToOPL;
 	std::array<OPLPatch, OPL_CHANNELS> m_Patches;
 
+	std::array<bool, OPL_CHANNELS> m_voicePending{};
+	std::array<bool, MAX_CHANNELS> m_voiceLost{};
+	bool m_voiceOverflow = false;
 	bool m_isActive = false;
 };
 

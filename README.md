@@ -42,6 +42,8 @@ Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) and **FamiTracker**
 - FM instrument conversion: YM2612 ↔ YM2151 and OPL → YM2612 / YM2151, for one
   instrument or a whole song.
 - Polyphony: up to four YM2612, YM2151 and SN76489 chips per song (Chips tab).
+- CHIP LIMIT status-bar warning when a chip note is lost to a voice limit or
+  a PSG lane conflict.
 - One to four effect columns per channel (channel header menu, or drag the
   header edge).
 - Per-channel oscilloscopes and a Chips tab with per-chip volume.
@@ -149,6 +151,8 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
 - Перевод FM-инструментов: YM2612 ↔ YM2151 и OPL → YM2612 / YM2151, для одного
   инструмента или всей песни.
 - Полифония: до четырёх чипов YM2612, YM2151 и SN76489 в песне (вкладка Chips).
+- Предупреждение CHIP LIMIT в строке состояния, когда нота теряется из-за
+  нехватки аппаратных голосов или конфликта дорожек PSG.
 - От одной до четырёх колонок эффектов на канал (меню шапки канала или
   перетаскивание края шапки).
 - Осциллографы по каналам и вкладка Chips с громкостью чипов.
