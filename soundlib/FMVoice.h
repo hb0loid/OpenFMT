@@ -418,6 +418,17 @@ inline uint8 ConvertOPLSample(ModSample &sample, bool opm)
 	for(const auto &op : voice.ops)
 		if(!op.silent && (op.ratio > 15.0 || (op.ratio != 0.5 && op.ratio != std::floor(op.ratio))))
 			lost |= LostRatio;
+	// Measured native four-operator approximation. Match the complete source
+	// patch and calibration tuning: do not extrapolate a fitted envelope to
+	// unrelated presets or silently consume another hardware voice.
+	static constexpr OPLPatch measuredSource = {47, 33, 20, 0, 255, 240, 132, 249, 0, 5, 0, 0};
+	if(!opm && opl == measuredSource && sample.nC5Speed == 2090 && pitchOctaves == 0)
+	{
+		sample.opn2 = {5, 15, 11, 31, 29, 4, 136, 0, 3, 7, 27, 0, 0, 250, 0,
+			1, 2, 31, 1, 3, 250, 0, 4, 10, 31, 0, 0, 250, 0};
+		sample.fmOplVolume = {0x81, 20, 0, 0, 0};
+		sample.fmOplKsl = {};
+	}
 	sample.isOPN2 = true;
 	sample.isOPM = opm;
 	return lost;
