@@ -874,6 +874,7 @@ public:
 	Setting<bool> vgmCompactRows;
 	// OpenFMT: импорт 2SF строками по нескольку тиков DS (true) или кадр на строку.
 	Setting<bool> twoSFCompactRows;
+	Setting<bool> spcCompactRows;
 
 	// Pattern Editor
 

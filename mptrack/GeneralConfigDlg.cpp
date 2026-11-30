@@ -151,6 +151,7 @@ BOOL COptionsGeneral::OnInitDialog()
 	// Свои пункты OpenFMT идут после флагов OpenMPT.
 	m_CheckList.SetCheck(m_CheckList.AddString(_T("Compact VGM import")), TrackerSettings::Instance().vgmCompactRows ? BST_CHECKED : BST_UNCHECKED);
 	m_CheckList.SetCheck(m_CheckList.AddString(_T("Compact 2SF import")), TrackerSettings::Instance().twoSFCompactRows ? BST_CHECKED : BST_UNCHECKED);
+	m_CheckList.SetCheck(m_CheckList.AddString(_T("Compact SPC import")), TrackerSettings::Instance().spcCompactRows ? BST_CHECKED : BST_UNCHECKED);
 	m_CheckList.SetCurSel(0);
 	m_CheckList.SetItemHeight(0, 0);  // Workaround to force MFC to correctly compute the height of the first list item, in particular on high-DPI setups
 	OnOptionSelChanged();
@@ -186,6 +187,7 @@ void COptionsGeneral::OnOK()
 	TrackerSettings::Instance().patternSetup = patternSetup;
 	TrackerSettings::Instance().vgmCompactRows = m_CheckList.GetCheck(mpt::saturate_cast<int>(std::size(generalOptionsList))) != BST_UNCHECKED;
 	TrackerSettings::Instance().twoSFCompactRows = m_CheckList.GetCheck(mpt::saturate_cast<int>(std::size(generalOptionsList)) + 1) != BST_UNCHECKED;
+	TrackerSettings::Instance().spcCompactRows = m_CheckList.GetCheck(mpt::saturate_cast<int>(std::size(generalOptionsList)) + 2) != BST_UNCHECKED;
 
 	CMainFrame::GetMainFrame()->SetupMiscOptions();
 
@@ -213,6 +215,10 @@ void COptionsGeneral::OnOptionSelChanged()
 	} else if(sel == mpt::saturate_cast<int>(std::size(generalOptionsList)) + 1)
 	{
 		desc = "On (default): a 2SF (Nintendo DS) sequence is imported in DS sequencer ticks, several ticks per row (1/16 or finer, chosen per song), for readable patterns; off-grid notes use note delays, vibrato and pan LFO become effects. Off: every DS frame is its own row. That is exact to the frame, but the patterns scroll very fast.";
+	}
+	if(sel == mpt::saturate_cast<int>(std::size(generalOptionsList)) + 2)
+	{
+		desc = "Off (default): keep the original SPC driver-tick grid. On: combine rows when note delays, releases and loop boundaries fit without moving them. Songs that do not fit keep the original grid. Pitch, volume and pan changes within combined rows are approximated; use Off for the closest sound. Applies when importing SPC files, not to already opened modules.";
 	}
 	SetDlgItemText(IDC_TEXT1, mpt::ToCString(mpt::Charset::ASCII, desc));
 }

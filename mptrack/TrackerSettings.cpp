@@ -269,6 +269,7 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 	, midiImportTicks(conf, UL_("MIDI Settings"), UL_("MidiImportTicks"), 6)
 	, vgmCompactRows(conf, UL_("Import"), UL_("VgmCompactRows"), false)  // точный импорт по умолчанию: компактный сглаживает звук
 	, twoSFCompactRows(conf, UL_("Import"), UL_("TwoSFCompactRows"), true)  // покадровый 2SF пролетает слишком быстро
+	, spcCompactRows(conf, UL_("Import"), UL_("SpcCompactRows"), false)
 	// Pattern Editor
 	, gbLoopSong(conf, UL_("Pattern Editor"), UL_("LoopSong"), true)
 	, gnPatternSpacing(conf, UL_("Pattern Editor"), UL_("Spacing"), 0)

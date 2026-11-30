@@ -34,7 +34,10 @@ Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) and **FamiTracker**
   BRR samples become samples with their ADSR envelopes. Rows follow the
   driver's tick, loops are found from the music. The chip's echo is a
   built-in plugin (*SNES Echo*), the chip's Gaussian interpolation a
-  resampling mode.
+  resampling mode. *Setup → General → Compact SPC import* optionally combines
+  rows when notes, releases and loop boundaries fit. It is off by default:
+  pitch, volume and pan within a combined row are approximated. Songs that
+  cannot fit keep their original grid.
 - FamiTracker / 0CC / Dn-FamiTracker import (2A03, N163, FDS), played by a
   port of the Dn-FamiTracker driver. New FamiTracker songs (*File → New*),
   an instrument editor (macros, N163 waves, FDS, DPCM key map), `.fti` and
@@ -144,6 +147,10 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
   каналами, сэмплы BRR — сэмплами с огибающими ADSR. Строки идут по тику
   драйвера, петля находится по музыке. Эхо чипа — встроенный плагин
   (*SNES Echo*), гауссова интерполяция чипа — режим передискретизации.
+  *Setup → General → Compact SPC import* объединяет строки, если помещаются
+  ноты, отпускания и границы петли. По умолчанию выключено: высота, громкость
+  и панорама внутри объединённой строки приближаются. Неподходящие песни
+  сохраняют исходную сетку.
 - Импорт FamiTracker / 0CC / Dn-FamiTracker (2A03, N163, FDS), играет перенесённый
   драйвер Dn-FamiTracker. Новые песни FamiTracker (*File → New*), редактор
   инструментов (макросы, волны N163, FDS, раскладка DPCM), файлы `.fti` и `.dmc`,

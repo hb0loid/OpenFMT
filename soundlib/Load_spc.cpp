@@ -22,6 +22,9 @@
 
 #include "stdafx.h"
 #include "Loaders.h"
+#ifdef MODPLUG_TRACKER
+#include "../mptrack/TrackerSettings.h"
+#endif
 #include "SnesSpc.h"
 #include "plugins/SNESEcho.h"
 #include <cmath>
@@ -725,7 +728,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		rowSamples = SnesSpc::SampleRate / 60.0;
 	if(loopFrom != NoFrame)
 		rowSamples = loopLength / std::max(1.0, std::round(loopLength / rowSamples));
-	const uint32 speed = std::max<uint32>(1, static_cast<uint32>(std::ceil(rowSamples / (MaxTickSeconds * SnesSpc::SampleRate))));
+	uint32 speed = std::max<uint32>(1, static_cast<uint32>(std::ceil(rowSamples / (MaxTickSeconds * SnesSpc::SampleRate))));
 	const double tickSamples = rowSamples / speed;
 	// Фаза сетки: большинство нажатий — в начало строки.
 	double origin = 0.0;
@@ -762,21 +765,30 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		const double first = notes.front().time;
 		origin += std::floor((first - origin) / rowSamples + 0.5) * rowSamples;
 	}
+
+	const uint32 originalSpeed = speed;
+	uint32 compactFactor = 1;
 	const auto tickOf = [&](double time) { return static_cast<int64>(std::floor((time - origin) / tickSamples + 0.5)); };
 	// Мелкий сдвиг внутри тика драйвера не стоит задержки.
 	const uint32 snapTicks = static_cast<uint32>(std::floor(0.0035 * SnesSpc::SampleRate / tickSamples));
 	const auto place = [&](double time, int64 &row, uint32 &sub)
 	{
 		const int64 tick = std::max<int64>(0, tickOf(time));
-		row = tick / speed;
-		sub = static_cast<uint32>(tick % speed);
+		row = tick / originalSpeed;
+		sub = static_cast<uint32>(tick % originalSpeed);
 		if(sub <= snapTicks)
 		{
 			sub = 0;
-		} else if(speed - sub <= snapTicks)
+		} else if(originalSpeed - sub <= snapTicks)
 		{
 			sub = 0;
 			row++;
+		}
+		if(compactFactor > 1)
+		{
+			const uint64 tickInGrid = static_cast<uint64>(row) * originalSpeed + sub;
+			row = tickInGrid / speed;
+			sub = static_cast<uint32>(tickInGrid % speed);
 		}
 	};
 	ROWINDEX numRows = static_cast<ROWINDEX>(std::max<int64>(1, std::llround((endTime - origin) / rowSamples)));
@@ -876,12 +888,85 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 	}
 
 	// --- Модуль --------------------------------------------------------------------
+
+	// Packing is opt-in: controls inside a row are approximated. Keep the
+	// original grid whenever notes/releases or loop boundaries cannot fit.
+#ifdef MODPLUG_TRACKER
+	const bool compactRows = TrackerSettings::Instance().spcCompactRows;
+#else
+	const bool compactRows = false;
+#endif
+	if(compactRows)
+	{
+		struct Mark { uint64 tick; uint8 voice; };
+		std::vector<Mark> marks;
+		bool sourceCollision = false;
+		for(uint8 voice = 0; voice < 8; voice++)
+		{
+			struct PlacedMark { const Note *note; int64 row; uint32 sub; };
+			std::vector<PlacedMark> mine;
+			for(const auto &note : notes)
+			{
+				if(note.voice != voice || note.instrument < 0)
+					continue;
+				PlacedMark mark{&note, 0, 0};
+				place(note.time, mark.row, mark.sub);
+				if(!mine.empty() && mark.row <= mine.back().row)
+				{
+					sourceCollision = true;
+					break;
+				}
+				if(mark.row < numRows)
+					mine.push_back(mark);
+			}
+			for(size_t i = 0; i < mine.size(); i++)
+			{
+				const auto &on = mine[i];
+				marks.push_back({static_cast<uint64>(on.row) * originalSpeed + on.sub, voice});
+				if(on.note->off == NoFrame)
+					continue;
+				int64 row = 0;
+				uint32 sub = 0;
+				place(static_cast<double>(on.note->off) * FrameSamples, row, sub);
+				row = std::max(row, on.row + 1);
+				if(row < numRows && (i + 1 == mine.size() || row < mine[i + 1].row))
+					marks.push_back({static_cast<uint64>(row) * originalSpeed + sub, voice});
+			}
+		}
+		uint32 baseBeat = 48;
+		while(baseBeat > 1 && 60.0 / (rowSamples / SnesSpc::SampleRate * baseBeat) < 32.0)
+			baseBeat /= 2;
+		for(uint32 candidate : {4u, 2u})
+		{
+			if(sourceCollision || originalSpeed * candidate > 16 || numRows % candidate || baseBeat % candidate || (restartRow != ROWINDEX_INVALID && restartRow % candidate))
+				continue;
+			std::map<std::pair<uint64, uint8>, uint32> occupied;
+			bool conflict = false;
+			for(const auto &mark : marks)
+			{
+				if(++occupied[{mark.tick / (originalSpeed * candidate), mark.voice}] > 1)
+				{
+					conflict = true;
+					break;
+				}
+			}
+			if(conflict)
+				continue;
+			compactFactor = candidate;
+			rowSamples *= candidate;
+			speed *= candidate;
+			numRows /= candidate;
+			if(restartRow != ROWINDEX_INVALID)
+				restartRow /= candidate;
+			break;
+		}
+	}
 	InitializeGlobals(MOD_TYPE_MPT, 8);
 	m_playBehaviour = GetDefaultPlaybackBehaviour(MOD_TYPE_MPT);
 	m_playBehaviour.set(kFurnacePersistentFinetune);
 	m_SongFlags.set(SONG_LINEARSLIDES | SONG_IMPORTED);
 	m_nTempoMode = TempoMode::Modern;
-	m_nDefaultRowsPerBeat = 48;
+	m_nDefaultRowsPerBeat = 48 / compactFactor;
 	const double rowSeconds = rowSamples / SnesSpc::SampleRate;
 	while(m_nDefaultRowsPerBeat > 1 && 60.0 / (rowSeconds * m_nDefaultRowsPerBeat) < 32.0)
 		m_nDefaultRowsPerBeat /= 2;
@@ -1172,7 +1257,8 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 				}
 			}
 			// Высота
-			if(!note->noise)
+			// Preserve the held pitch during the short packed release tail.
+			if(!note->noise && !(compactFactor > 1 && released))
 			{
 				const auto fineOf = [&](uint32 f)
 				{
