@@ -3332,7 +3332,8 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	// где в логе. Тот же удар, сыгранный быстрее или медленнее (томы), — тот же
 	// сэмпл другой нотой.
 	const INSTRUMENTINDEX firstDAC = m_nInstruments;
-	constexpr size_t MaxDacSamples = 200;
+	const SAMPLEINDEX firstDacSample = m_nSamples;
+	const size_t MaxDacSamples = MAX_SAMPLES - 1 - m_nSamples;
 	struct DacSample { uint32 hit = 0; double writeRate = 0.0; };
 	std::vector<DacSample> dacSamples;
 	std::vector<int> hitSample(hits.size(), -1);
@@ -3423,8 +3424,10 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 					hitNote[i] = std::clamp(NOTE_MIDDLEC + shift, int(NOTE_MIN), int(NOTE_MAX));
 				}
 			}
-			if(match < 0 && dacSamples.size() < MaxDacSamples)
+			if(match < 0)
 			{
+				if(dacSamples.size() >= MaxDacSamples)
+					return false;
 				match = static_cast<int>(dacSamples.size());
 				dacSamples.push_back({static_cast<uint32>(i), writeRate(h)});
 			}
@@ -3470,8 +3473,10 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			if(shift == 0 && h.bytes > k.bytes)
 				known.hit = static_cast<uint32>(i);
 		}
-		if(match < 0 && dacSamples.size() < MaxDacSamples)
+		if(match < 0)
 		{
+			if(dacSamples.size() >= MaxDacSamples)
+				return false;
 			match = static_cast<int>(dacSamples.size());
 			dacSamples.push_back({static_cast<uint32>(i), writeRate(h)});
 		}
@@ -3496,9 +3501,9 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		}
 		dacSamples = std::move(ordered);
 	}
-	const auto addDacSample = [&](const uint8 *source, uint32 length, uint32 rate, bool loop, std::string name) -> bool
+	const auto addDacSample = [&](const uint8 *source, uint32 length, uint32 rate, bool loop, std::string name, bool createInstrument = true) -> bool
 	{
-		if(m_nSamples >= MAX_SAMPLES - 1 || m_nInstruments >= MAX_INSTRUMENTS - 1)
+		if(m_nSamples >= MAX_SAMPLES - 1 || (createInstrument && m_nInstruments >= MAX_INSTRUMENTS - 1))
 			return false;
 		const SAMPLEINDEX smp = ++m_nSamples;
 		ModSample &smpl = Samples[smp];
@@ -3519,6 +3524,8 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			smpl.PrecomputeLoops(*this, false);
 		}
 		m_szNames[smp] = std::move(name);
+		if(!createInstrument)
+			return true;
 		const INSTRUMENTINDEX ins = ++m_nInstruments;
 		if(auto *instrument = AllocateInstrument(ins, smp); instrument != nullptr)
 		{
@@ -3529,22 +3536,59 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		}
 		return true;
 	};
+	// Dense mixed-DAC logs can exceed the instrument limit. Sample maps retain
+	// all chunks and pitches without requiring one instrument per sample.
+	const bool bankDac = dacSamples.size() > static_cast<size_t>(MAX_INSTRUMENTS - 1 - m_nInstruments);
 	size_t dacMade = 0;
 	for(const auto &known : dacSamples)
 	{
 		// Звук снят по времени лога, на его частоте; отличие скорости удара от
 		// эталонного учтено нотой.
 		const Hit &h = hits[known.hit];
-		if(!addDacSample(raw.data() + h.start, h.bytes, VgmRate, false, "DAC " + std::to_string(dacMade + 1)))
-			break;
+		if(!addDacSample(raw.data() + h.start, h.bytes, VgmRate, false, "DAC " + std::to_string(dacMade + 1), !bankDac))
+			return false;
 		dacMade++;
 	}
+	std::map<std::pair<int, int>, std::pair<INSTRUMENTINDEX, ModCommand::NOTE>> dacMap;
+	INSTRUMENTINDEX bankInstrument = 0;
+	constexpr size_t DacBankKeys = 120; // IT/MPTM serialize 120 sample-map keys.
+	size_t bankKeys = DacBankKeys;
 	for(size_t i = 0; i < hits.size(); i++)
 	{
 		if(hitSample[i] < 0 || static_cast<size_t>(hitSample[i]) >= dacMade)
 			continue;
-		events.push_back({hits[i].first, 5, static_cast<ModCommand::NOTE>(hitNote[i]), 64,
-			static_cast<int>(firstDAC) + hitSample[i]});
+		int instrument = static_cast<int>(firstDAC) + hitSample[i];
+		auto note = static_cast<ModCommand::NOTE>(hitNote[i]);
+		if(bankDac)
+		{
+			const auto key = std::make_pair(hitSample[i], hitNote[i]);
+			auto entry = dacMap.find(key);
+			if(entry == dacMap.end())
+			{
+				if(bankKeys >= DacBankKeys)
+				{
+					if(m_nInstruments >= MAX_INSTRUMENTS - 1)
+						return false;
+					bankInstrument = ++m_nInstruments;
+					auto *bank = AllocateInstrument(bankInstrument, 0);
+					if(bank == nullptr)
+						return false;
+					bank->name = "DAC sample bank";
+					bank->midiPWD = 1;
+					if(pwmSong)
+						bank->nGlobalVol = 37;
+					bankKeys = 0;
+				}
+				auto &bank = *Instruments[bankInstrument];
+				bank.Keyboard[bankKeys] = static_cast<SAMPLEINDEX>(firstDacSample + hitSample[i] + 1);
+				bank.NoteMap[bankKeys] = note;
+				const auto mappedNote = static_cast<ModCommand::NOTE>(NOTE_MIN + bankKeys++);
+				entry = dacMap.emplace(key, std::make_pair(bankInstrument, mappedNote)).first;
+			}
+			instrument = entry->second.first - 1; // Events use zero-based instrument indices.
+			note = entry->second.second;
+		}
+		events.push_back({hits[i].first, 5, note, 64, instrument});
 		// Удар короче звука своего сэмпла — обрываем там же, где в логе.
 		const Hit &sound = hits[dacSamples[hitSample[i]].hit];
 		if(hits[i].bytes + 64 < sound.bytes)

@@ -29,7 +29,8 @@ Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) and **FamiTracker**
   and Mega CD RF5C164; Master System / Game Gear), with slides,
   vibrato and detune, one frame (or driver timer tick) per row. *Setup → General → Compact VGM
   import* packs several frames per row for readability, at some cost in
-  sound.
+  sound. Dense DAC imports use instrument sample maps when needed, retaining
+  more than 200 distinct PCM chunks.
 - SNES SPC import: the song's sound driver is run, voices become channels,
   BRR samples become samples with their ADSR envelopes. Rows follow the
   driver's tick, loops are found from the music. The chip's echo is a
@@ -142,7 +143,8 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
   и RF5C164 Mega CD; Master System / Game Gear) со слайдами,
   вибрато и подстройкой, кадр (или тик таймера игры) на строку. *Setup → General → Compact VGM
   import* упаковывает несколько кадров в строку ради читаемости, ценой
-  точности звука.
+  точности звука. При большом числе PCM-кусков используются карты сэмплов
+  инструментов: прежнего ограничения в 200 разных кусков ЦАПа больше нет.
 - Импорт SPC (SNES): исполняется звуковой драйвер игры, голоса становятся
   каналами, сэмплы BRR — сэмплами с огибающими ADSR. Строки идут по тику
   драйвера, петля находится по музыке. Эхо чипа — встроенный плагин
