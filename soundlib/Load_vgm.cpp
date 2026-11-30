@@ -4136,11 +4136,23 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			}
 		}
 		Order().SetDefaultSpeed(framesPerRow);
+		// Timer-driven logs may already change pitch in their first tick.
+		// Clamping the prefix to a later phase merges those initial notes.
+		if(tickGrid)
+			phase = 0;
 		// У драйверов по таймеру темп «современный»: длина строки там от
 		// скорости не зависит, и строка из двух тиков звучала бы за один —
 		// песня шла вдвое быстрее (Tiny Toon). Строка длиннее во столько же раз.
 		if(m_nTempoMode == TempoMode::Modern)
-			Order().SetDefaultTempo(TEMPO(Order().GetDefaultTempo().ToDouble() / framesPerRow));
+		{
+			if(timerRuns.empty() && m_nDefaultRowsPerBeat % framesPerRow == 0)
+			{
+				m_nDefaultRowsPerBeat /= framesPerRow;
+				m_nDefaultRowsPerMeasure = m_nDefaultRowsPerBeat * 4;
+			}
+			else
+				Order().SetDefaultTempo(TEMPO(Order().GetDefaultTempo().ToDouble() / framesPerRow));
+		}
 	}
 	// Сетка начинается с кадра phase: первая строка — это он. Сдвигать весь
 	// трек позже нельзя — всё звучало бы на кадр-два позже лога; поэтому
@@ -4495,15 +4507,24 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				state.row = nextRow;
 				for(auto &event : carry)
 				{
-					// Переехавшее встаёт на начало строки; второй раз уже не
-					// переезжает, а уступает тому, что придёт в эту строку.
+					// Deferred controls start at the next row. Note events remain
+					// queued if that row already contains an attack.
 					const bool realNote = ModCommand::IsNote(event.note) && !event.legato;
+					// A deferred release, pitch target or second strike must not
+					// replace a strike already assigned to this row. Keep its order
+					// for the next row instead of silently erasing the attack.
+					if(event.note != NOTE_NONE && ModCommand::IsNote(state.note) && !state.legato)
+					{
+						state.carry.push_back(event);
+						continue;
+					}
 					if(event.note != NOTE_NONE)
 					{
 						state.note = event.note;
 						state.noteTick = 0;
-						state.instr = instrumentOf(event);
-						state.legato = event.legato;
+						if(const int instrument = instrumentOf(event); instrument > 0)
+							state.instr = instrument;
+						state.legato = event.legato && !state.instr;
 					}
 					if(event.volume != 255)
 					{
@@ -4519,6 +4540,10 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 					}
 					if(event.pan >= 0)
 						state.pan = event.pan;
+					if(event.lfoDepth >= 0)
+						state.lfoDepth = event.lfoDepth;
+					if(event.lfoSpeed >= 0)
+						state.lfoSpeed = event.lfoSpeed;
 					for(uint8 op = 0; op < 4; op++)
 					{
 						if(event.level[op] >= 0)
@@ -4535,13 +4560,9 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			const uint32 row = frame / framesPerRow;
 			const uint32 tick = frame % framesPerRow;
 			RowState &state = rows[event.channel];
-			if(state.used && state.row != row)
+			while(state.used && state.row < row)
 			{
 				flush(event.channel);
-				// Переехавшее из прошлой строки могло лечь не в эту строку, а
-				// раньше неё: тогда его надо записать отдельно.
-				if(state.used && state.row != row)
-					flush(event.channel);
 			}
 			if(!state.used)
 			{
@@ -4580,9 +4601,13 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			if(event.note != NOTE_NONE)
 			{
 				state.note = event.note;
-				state.noteTick = (realNote || event.note == NOTE_KEYOFF || event.note == NOTE_NOTECUT) ? tick : 0;
-				state.instr = instrumentOf(event);
-				state.legato = event.legato;
+				if(realNote || event.note == NOTE_KEYOFF || event.note == NOTE_NOTECUT)
+					state.noteTick = tick;
+				else if(!hasRealNote)
+					state.noteTick = 0;
+				if(const int instrument = instrumentOf(event); instrument > 0)
+					state.instr = instrument;
+				state.legato = event.legato && !state.instr;
 				if(realNote)
 					state.volumes.clear();  // громкости до удара относились к прошлой ноте
 			}
@@ -4614,8 +4639,8 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		}
 		for(uint8 voice = 0; voice < VgmChannels; voice++)
 		{
-			flush(voice);
-			flush(voice);  // и то, что переехало
+			while(rows[voice].used && rows[voice].row < totalRows)
+				flush(voice);
 		}
 	}
 
