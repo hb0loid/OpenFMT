@@ -4418,6 +4418,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			int instr = 0;
 			bool legato = false;
 			int volume = -1, fine = -1, pan = -1, lfoDepth = -1, lfoSpeed = -1;
+			int keyoffTick = -1;
 			bool fineSmooth = false;
 			// Громкость по ходу строки (тик, значение): в ячейку идёт начало и
 			// плавный спад или подъём Dxy к концу строки.
@@ -4484,6 +4485,8 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 					late.volume = static_cast<uint8>(state.volumes.back().second);
 					state.carry.insert(state.carry.begin(), late);
 				}
+				if(state.keyoffTick >= 0)
+					setEffect(cell, CMD_FM_KEYOFF, static_cast<uint8>(state.keyoffTick));
 				if(state.fine >= 0)
 					setEffect(cell, state.fineSmooth ? CMD_FINETUNE_SMOOTH : CMD_FINETUNE, static_cast<uint8>(state.fine));
 				if(state.pan >= 0)
@@ -4569,8 +4572,22 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				state.used = true;
 				state.row = row;
 			}
+			// A released FM voice can continue changing pitch. Keep keyoff
+			// separate from the pitch note, just as in the precise importer.
+			if(event.released && state.note == NOTE_KEYOFF)
+			{
+				state.keyoffTick = static_cast<int>(state.noteTick);
+				state.note = NOTE_NONE;
+				state.instr = 0;
+				state.legato = false;
+			}
 			const bool hasRealNote = ModCommand::IsNote(state.note) && !state.legato;
 			const bool realNote = ModCommand::IsNote(event.note) && !event.legato;
+			if(event.note == NOTE_KEYOFF && ModCommand::IsNote(state.note) && (!hasRealNote || tick > state.noteTick))
+			{
+				state.keyoffTick = static_cast<int>(tick);
+				continue;
+			}
 			// Нота строки уже есть, а пришло событие позже неё: в ячейку оно не
 			// поместится, переезжает в следующую строку целиком.
 			// Громкость после ноты в той же строке не переезжает, а становится

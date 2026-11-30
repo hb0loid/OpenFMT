@@ -17,6 +17,8 @@ Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) and **FamiTracker**
   normal OpenMPT module and play through emulated chips (ymfm).
 - Instrument editors for the FM chips (operators, algorithm, feedback, SSG-EG,
   LFO, randomize) and a macro editor for the PSG.
+  Individually converted YM2612 instruments follow the original pattern LFO
+  commands on YM2151; chip frequency and depth scales are approximated.
 - Furnace `.fur` and DefleMask `.dmf` import: patterns, orders, instruments
   (including ADSR volume macros), samples and the chip effects that have an
   equivalent (FM operator levels, PSG noise mode, arpeggio speed,
@@ -133,6 +135,8 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
   OpenMPT и звучат через эмуляцию чипов (ymfm).
 - Редакторы FM-инструментов (операторы, алгоритм, обратная связь, SSG-EG, LFO,
   случайный патч) и редактор макросов PSG.
+  Отдельно переведённые инструменты YM2612 на YM2151 продолжают воспринимать
+  исходные команды LFO в паттерне; шкалы частоты и глубины приближаются.
 - Импорт `.fur` и `.dmf`: паттерны, порядок, инструменты (в том числе
   макросы громкости ADSR), сэмплы и эффекты чипов, у которых есть аналог.
   Каналы YMZ280B играют сэмплами с панорамой как у чипа.

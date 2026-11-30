@@ -146,7 +146,7 @@ static constexpr MPTEffectInfo gFXInfo[] =
 	{CMD_ARP_SPEED, 0, 0, 255, MOD_TYPE_MPT, _T("Arpeggio Speed (ticks per step)")},
 	{CMD_FM_LFO_DEPTH, 0, 0, 0x37, MOD_TYPE_MPT, _T("FM LFO Depth (x = tremolo, y = vibrato)")},
 	{CMD_FM_LFO_SPEED, 0, 0, 0x27, MOD_TYPE_MPT, _T("FM LFO Speed (00 = off, 1x = speed, 2x = restart)")},
-	{CMD_FM_KEYOFF, 0, 0, 0, MOD_TYPE_MPT, _T("FM Key Off")},
+	{CMD_FM_KEYOFF, 0, 0, 0, MOD_TYPE_MPT, _T("FM Key Off (tick)")},
 	{CMD_FM_OPM_LFO, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FM YM2151 LFO Frequency (00 = stop)")},
 	{CMD_FT_GROOVE, 0, 0, 0x3F, MOD_TYPE_MPT, _T("FT Groove")},
 	{CMD_FT_HALT, 0, 0, 0x00, MOD_TYPE_MPT, _T("FT Halt")},
@@ -212,7 +212,11 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 	{
 		const ModSample &sample = sndFile.GetSample(smp);
 		if(sample.isOPM)
+		{
 			opm = true;
+			if(sample.fmLfo[FMLfoFlags] & FMLfoFollowOPN2)
+				opn = true; // Linked OPM instruments still accept YM2612 LFO commands.
+		}
 		else if(sample.isOPN2)
 			opn = true;
 		if(sample.psg)

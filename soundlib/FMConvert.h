@@ -190,7 +190,20 @@ inline uint8 ConvertSample(ModSample &sample, bool toOPM, bool adjustLevel = tru
 			tl = static_cast<uint8>(std::clamp(tl + (toOPM ? OPMLouderTL : -OPMLouderTL), 0, 127));
 		}
 	}
+	const auto originalLfo = sample.fmLfo;
+	sample.fmLfo[FMLfoFlags] &= ~FMLfoFollowOPN2;
 	ConvertLfo(sample.fmLfo, toOPM);
+	if(toOPM && adjustLevel)
+	{
+		// Pattern commands still use YM2612 units after an individual
+		// conversion. Instrument controls themselves remain native OPM units.
+		sample.fmLfo[FMLfoFlags] |= FMLfoFollowOPN2;
+		sample.fmLfo[FMLfoAMS] = originalLfo[FMLfoAMS] & 3;
+		sample.fmLfo[FMLfoFMS] = static_cast<uint8>(NearestIndex(OPN2FmsCents[originalLfo[FMLfoFMS] & 7], OPMPmsCents));
+		sample.fmLfo[FMLfoAMD] = 16;
+		sample.fmLfo[FMLfoPMD] = 127;
+		sample.fmLfo[FMLfoWave] = 2;
+	}
 	sample.isOPM = toOPM;
 	return lost;
 }

@@ -261,6 +261,22 @@ protected:
 		}
 	}
 
+	void WriteLinkedOPMLfo(Chip &chip, const FMLfo &lfo)
+	{
+		if(m_opmLfo >= 0)
+			return; // An explicit YM2151 LFO command takes precedence.
+		static constexpr uint8 Rates[8] = {195, 202, 204, 206, 208, 215, 252, 255};
+		const bool enabled = !m_lfoRunning || (m_lfoSpeed & 8);
+		const uint8 rate = m_lfoRunning ? Rates[m_lfoSpeed & 7] : ((lfo[FMLfoFlags] & FMLfoSetChip) ? lfo[FMLfoRate] : Rates[0]);
+		Write(chip, 0x01, enabled ? uint8(0) : uint8(2));
+		Write(chip, 0x18, rate);
+		// One shared OPM depth range, with per-channel sensitivity. Vibrato
+		// uses full PMD; AMD=16 approximates the YM2612's upper AM levels.
+		Write(chip, 0x19, static_cast<uint8>(lfo[FMLfoAMD] & 127));
+		Write(chip, 0x19, static_cast<uint8>(0x80 | (lfo[FMLfoPMD] & 127)));
+		Write(chip, 0x1B, static_cast<uint8>(lfo[FMLfoWave] & 3));
+	}
+
 	Slot *Find(CHANNELINDEX channel, Chip **owner = nullptr, uint8 *index = nullptr)
 	{
 		for(auto &chip : m_chips)
@@ -545,7 +561,9 @@ public:
 		// LFO YM2612, который песня ведёт командами `>xx`, инструменту не
 		// принадлежит: иначе нота включала LFO посреди паузы и тут же снимала
 		// перезапуск, поставленный в том же тике (Thunder Force IV).
-		if(chip.isOPM ? m_opmLfo < 0 : !m_lfoRunning)
+		if(chip.isOPM && (lfo[FMLfoFlags] & FMLfoFollowOPN2))
+			WriteLinkedOPMLfo(chip, lfo);
+		else if(chip.isOPM ? m_opmLfo < 0 : !m_lfoRunning)
 			WriteChipLfo(chip, lfo);
 		if(sourceChanged)
 		{
@@ -585,7 +603,8 @@ public:
 		if(Slot *slot = Find(channel, &chip, &index); slot != nullptr)
 		{
 			slot->lfo[FMLfoAMS] = (depth >> 4) & 3;
-			slot->lfo[FMLfoFMS] = depth & 7;
+			static constexpr uint8 LinkedPMS[8] = {0, 1, 1, 2, 2, 3, 4, 5};
+			slot->lfo[FMLfoFMS] = (chip->isOPM && (slot->lfo[FMLfoFlags] & FMLfoFollowOPN2)) ? LinkedPMS[depth & 7] : (depth & 7);
 			WriteAlgorithmAndPanning(*chip, index);
 		}
 	}
@@ -603,8 +622,20 @@ public:
 		m_lfoRunning = true;
 		for(auto &chip : m_chips)
 		{
-			if(!chip.Exists() || chip.isOPM)
+			if(!chip.Exists())
 				continue;
+			if(chip.isOPM)
+			{
+				for(const auto &slot : chip.slots)
+				{
+					if(slot.channel != CHANNELINDEX_INVALID && (slot.lfo[FMLfoFlags] & FMLfoFollowOPN2))
+					{
+						WriteLinkedOPMLfo(chip, slot.lfo);
+						break;
+					}
+				}
+				continue;
+			}
 			// Счётчик LFO обнуляется, только когда чип отработал отсчёт с
 			// выключенным LFO; включим обратно после него, в Mix.
 			chip.lfoRestart = (speed & 0x20) != 0;

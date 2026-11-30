@@ -865,6 +865,8 @@ enum FMLfoField : uint8
 	FMLfoFields
 };
 inline constexpr uint8 FMLfoSetChip = 0x01;
+// A separately converted OPM instrument retains YM2612 pattern-command units.
+inline constexpr uint8 FMLfoFollowOPN2 = 0x02;
 using FMLfo = std::array<uint8, FMLfoFields>;
 inline constexpr FMLfo DefaultFMLfo = {0, 0, 0, 0, 0x7F, 0x7F, 0};
 inline constexpr OPN2Patch DefaultOPN2Patch = {

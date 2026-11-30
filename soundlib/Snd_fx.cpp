@@ -4247,7 +4247,7 @@ bool CSoundFile::ProcessEffects()
 			break;
 
 		case CMD_FM_KEYOFF:
-			if(chn.isFirstTick)
+			if(param ? m_PlayState.m_nTickCount == param : chn.isFirstTick)
 			{
 				KeyOff(chn);
 				if(chn.dwFlags[CHN_ADLIB] && m_opl)
