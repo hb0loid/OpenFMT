@@ -99,6 +99,7 @@ void CPianoRollWnd::Rebuild()
 	m_orderStart.clear();
 	m_channels = sndFile.GetNumChannels();
 	std::vector<int> active(m_channels, -1);
+	std::vector<uint16> lastInstr(m_channels, 0);
 	uint32 row = 0;
 	const auto &order = sndFile.Order();
 	for(ORDERINDEX ord = 0; ord < order.GetLength(); ord++)
@@ -116,6 +117,8 @@ void CPianoRollWnd::Rebuild()
 			for(CHANNELINDEX c = 0; c < m_channels && c < pattern.GetNumChannels(); c++)
 			{
 				const ModCommand &m = *pattern.GetpModCommand(r, c);
+				if(m.instr)
+					lastInstr[c] = m.instr;
 				if(m.note == NOTE_NONE)
 					continue;
 				if(active[c] >= 0)
@@ -126,7 +129,7 @@ void CPianoRollWnd::Rebuild()
 				if(m.IsNote())
 				{
 					active[c] = static_cast<int>(m_notes.size());
-					m_notes.push_back({c, m.note, row, row + 1, ord, r});
+					m_notes.push_back({c, lastInstr[c], m.note, row, row + 1, ord, r});
 				}
 			}
 		}
@@ -140,6 +143,40 @@ void CPianoRollWnd::Rebuild()
 	m_maxNoteLength = 1;
 	for(const auto &n : m_notes)
 		m_maxNoteLength = std::max<uint32>(m_maxNoteLength, n.end - n.start);
+	// Инструменты песни для режима по инструментам.
+	{
+		std::vector<bool> used(MAX_INSTRUMENTS > MAX_SAMPLES ? MAX_INSTRUMENTS : MAX_SAMPLES, false);
+		for(const auto &n : m_notes)
+			if(n.instr < used.size())
+				used[n.instr] = true;
+		m_instrItems.clear();
+		m_instrLabels.clear();
+		for(size_t i = 0; i < used.size(); i++)
+		{
+			if(!used[i])
+				continue;
+			m_instrItems.push_back(static_cast<int>(i));
+			CString name;
+			if(i == 0)
+				name = _T("(none)");
+			else if(sndFile.GetNumInstruments() && i <= sndFile.GetNumInstruments() && sndFile.Instruments[i])
+			{
+				name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.Instruments[i]->name.str());
+				if(name.IsEmpty())
+				{
+					const SAMPLEINDEX smp = sndFile.Instruments[i]->Keyboard[NOTE_MIDDLEC - NOTE_MIN];
+					if(smp && smp <= sndFile.GetNumSamples())
+						name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.m_szNames[smp].str());
+				}
+			} else if(i <= sndFile.GetNumSamples())
+				name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.m_szNames[i].str());
+			CString label;
+			label.Format(_T("%02u"), static_cast<unsigned>(i));
+			if(!name.IsEmpty())
+				label += _T(": ") + name;
+			m_instrLabels.push_back(label);
+		}
+	}
 	// Подписи каналов: своё имя, а у безымянных — номер и самый частый инструмент.
 	{
 		std::vector<std::map<int, int>> uses(m_channels);
@@ -207,13 +244,13 @@ void CPianoRollWnd::Rebuild()
 }
 
 
-int CPianoRollWnd::KeyboardWidth() const { return 44; }
+int CPianoRollWnd::KeyboardWidth() const { return 60; }
 int CPianoRollWnd::HeaderHeight() const { return ToolbarHeight() + RulerHeight(); }
 
 
 CRect CPianoRollWnd::ToolbarButton(int index) const
 {
-	static constexpr int widths[4] = {78, 60, 70, 110};
+	static constexpr int widths[5] = {78, 60, 70, 110, 110};
 	int x = 6;
 	for(int i = 0; i < index; i++)
 		x += widths[i] + 6;
@@ -310,17 +347,83 @@ CRect CPianoRollWnd::Panel() const
 }
 
 
+int CPianoRollWnd::ItemCount() const
+{
+	return m_byInstrument ? static_cast<int>(m_instrItems.size()) : m_channels;
+}
+
+
+int CPianoRollWnd::ItemId(int index) const
+{
+	return m_byInstrument ? m_instrItems[index] : index;
+}
+
+
+CString CPianoRollWnd::ItemLabel(int index) const
+{
+	if(m_byInstrument)
+		return m_instrLabels[index];
+	CString name = (static_cast<size_t>(index) < m_channelLabels.size()) ? m_channelLabels[index] : CString();
+	if(name.IsEmpty())
+		name.Format(_T("Channel %d"), index + 1);
+	return name;
+}
+
+
+// Мьют инструмента — тот же, что во вкладке Instruments (или сэмпла, если
+// инструментов в песне нет).
+bool CPianoRollWnd::ItemMuted(int id) const
+{
+	if(!m_byInstrument)
+		return id >= 0 && id < m_channels && m_doc.IsChannelMuted(static_cast<CHANNELINDEX>(id));
+	if(id <= 0)
+		return false;
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	return sndFile.GetNumInstruments() ? m_doc.IsInstrumentMuted(static_cast<INSTRUMENTINDEX>(id)) : m_doc.IsSampleMuted(static_cast<SAMPLEINDEX>(id));
+}
+
+
+void CPianoRollWnd::MuteItem(int id, bool mute)
+{
+	if(!m_byInstrument)
+	{
+		if(id >= 0 && id < m_channels)
+			m_doc.MuteChannel(static_cast<CHANNELINDEX>(id), mute);
+		return;
+	}
+	if(id <= 0)
+		return;
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	if(sndFile.GetNumInstruments())
+		m_doc.MuteInstrument(static_cast<INSTRUMENTINDEX>(id), mute);
+	else
+		m_doc.MuteSample(static_cast<SAMPLEINDEX>(id), mute);
+}
+
+
+void CPianoRollWnd::SetMode(bool byInstrument)
+{
+	if(byInstrument == m_byInstrument)
+		return;
+	m_byInstrument = byInstrument;
+	m_focus = -1;
+	m_solo.clear();
+	m_channelScroll = 0;
+	Invalidate(FALSE);
+}
+
+
 int CPianoRollWnd::ChannelAt(CPoint point, int &part) const
 {
 	const CRect panel = Panel();
 	if(!panel.PtInRect(point) || point.y < panel.top + RulerHeight())
 		return -1;
 	const int index = (point.y - panel.top - RulerHeight()) / ChannelRowHeight + m_channelScroll;
-	if(index < 0 || index >= m_channels)
+	if(index < 0 || index >= ItemCount())
 		return -1;
 	const int x = point.x - panel.left;
 	part = (x >= PanelWidth - 44 && x < PanelWidth - 24) ? 1 : (x >= PanelWidth - 22 ? 2 : 0);
-	return index;
+	return ItemId(index);
 }
 
 
@@ -335,34 +438,38 @@ void CPianoRollWnd::ChannelsChanged()
 // звучат только каналы набора. Последнее снятое соло возвращает звук всем.
 void CPianoRollWnd::Solo(CHANNELINDEX c)
 {
-	m_solo.resize(m_channels, false);
-	m_solo[c] = !m_solo[c];
+	const size_t id = c;
+	if(m_solo.size() <= id)
+		m_solo.resize(id + 1, false);
+	m_solo[id] = !m_solo[id];
 	ApplySolo();
 }
 
 
 void CPianoRollWnd::ApplySolo()
 {
-	m_solo.resize(m_channels, false);
 	const bool any = std::find(m_solo.begin(), m_solo.end(), true) != m_solo.end();
-	for(CHANNELINDEX i = 0; i < m_channels; i++)
-		m_doc.MuteChannel(i, any && !m_solo[i]);
+	for(int i = 0; i < ItemCount(); i++)
+	{
+		const int id = ItemId(i);
+		MuteItem(id, any && !(static_cast<size_t>(id) < m_solo.size() && m_solo[id]));
+	}
 	ChannelsChanged();
 }
 
 
 void CPianoRollWnd::Mute(CHANNELINDEX c)
 {
-	m_doc.MuteChannel(c, !m_doc.IsChannelMuted(c));
+	MuteItem(c, !ItemMuted(c));
 	ChannelsChanged();
 }
 
 
 void CPianoRollWnd::UnmuteAll()
 {
-	m_solo.assign(m_channels, false);
-	for(CHANNELINDEX i = 0; i < m_channels; i++)
-		m_doc.MuteChannel(i, false);
+	m_solo.clear();
+	for(int i = 0; i < ItemCount(); i++)
+		MuteItem(ItemId(i), false);
 	ChannelsChanged();
 }
 
@@ -514,9 +621,10 @@ void CPianoRollWnd::OnPaint()
 		const int x0 = std::max<int>(rowX(n.start), canvas.left), x1 = std::min<int>(rowX(n.end) - 1, canvas.right);
 		if(x1 < x0)
 			continue;
-		COLORREF color = ChannelColor(n.channel);
-		// Заглушённые и не выбранные каналы — полупрозрачные (смешаны с фоном).
-		if(m_doc.IsChannelMuted(n.channel) || (m_focus >= 0 && n.channel != m_focus))
+		const int item = NoteItem(n);
+		COLORREF color = ItemColor(item);
+		// Заглушённые и не выбранные каналы (инструменты) — полупрозрачные.
+		if(ItemMuted(item) || (m_focus >= 0 && item != m_focus))
 			color = RGB((GetRValue(color) + 7 * GetRValue(back)) / 8, (GetGValue(color) + 7 * GetGValue(back)) / 8, (GetBValue(color) + 7 * GetBValue(back)) / 8);
 		const int w = std::max(1, x1 - x0), hgt = std::max(1, m_keyHeight - 2);
 		if(w >= 4 && hgt >= 4)
@@ -537,18 +645,50 @@ void CPianoRollWnd::OnPaint()
 		if(x >= canvas.left && x <= canvas.right)
 			mem.FillSolidRect(x, canvas.top, 2, canvas.Height(), cursorColor);
 	}
-	// Клавиатура слева с подписями до.
-	mem.FillSolidRect(client.left, canvas.top, KeyboardWidth(), canvas.Height(), RGB(28, 30, 34));
-	for(int n = m_low; n <= m_high; n++)
+	// Пианино слева: белые и чёрные клавиши, на до — октава. Звучащие сейчас
+	// ноты подсвечивают свои клавиши цветом канала (инструмента).
 	{
-		if((n - NOTE_MIN) % 12 != 0)
-			continue;
-		const int y = noteY(n);
-		if(y < canvas.top - m_keyHeight || y > canvas.bottom)
-			continue;
-		CString s;
-		s.Format(_T("%s%d"), NoteNames[0], (n - NOTE_MIN) / 12);
-		mem.TextOut(client.left + 4, y + m_keyHeight / 2 - 7, s);
+		std::vector<COLORREF> lit(NOTE_MAX + 1, CLR_INVALID);
+		if(m_cursor >= 0)
+		{
+			const auto from = std::lower_bound(m_notes.begin(), m_notes.end(), m_cursor - m_maxNoteLength,
+				[](const Note &n, double row) { return n.start < row; });
+			for(auto it = from; it != m_notes.end() && it->start <= m_cursor; ++it)
+			{
+				if(it->end > m_cursor && it->note <= NOTE_MAX && !ItemMuted(NoteItem(*it)))
+					lit[it->note] = ItemColor(NoteItem(*it));
+			}
+		}
+		const int kx = client.left, kw = KeyboardWidth();
+		mem.FillSolidRect(kx, canvas.top, kw, canvas.Height(), RGB(28, 30, 34));
+		for(int n = m_low; n <= m_high; n++)
+		{
+			const int y = noteY(n);
+			if(y + m_keyHeight < canvas.top || y > canvas.bottom)
+				continue;
+			const int pc = (n - NOTE_MIN) % 12;
+			const bool isBlack = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+			if(isBlack)
+			{
+				mem.FillSolidRect(kx, y, kw, m_keyHeight, RGB(205, 205, 210));
+				mem.FillSolidRect(kx, y, kw * 3 / 5, m_keyHeight, lit[n] != CLR_INVALID ? lit[n] : RGB(30, 30, 34));
+			} else
+			{
+				mem.FillSolidRect(kx, y, kw, m_keyHeight, lit[n] != CLR_INVALID ? lit[n] : RGB(222, 222, 228));
+			}
+			// Граница между белыми клавишами (между B и C, E и F).
+			if(pc == 0 || pc == 5)
+				mem.FillSolidRect(kx, y + m_keyHeight - 1, kw, 1, RGB(120, 120, 128));
+			if(pc == 0 && m_keyHeight >= 7)
+			{
+				CString label;
+				label.Format(_T("C%d"), (n - NOTE_MIN) / 12);
+				mem.SetTextColor(RGB(60, 60, 70));
+				CRect r(kx + kw * 3 / 5, y, kx + kw - 2, y + m_keyHeight);
+				mem.DrawText(label, -1, r, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+			}
+		}
+		mem.FillSolidRect(kx + kw - 1, canvas.top, 1, canvas.Height(), RGB(50, 52, 60));
 	}
 	mem.FillSolidRect(client.left, client.top, KeyboardWidth(), HeaderHeight(), back);
 	// Панель каналов: цвет, имя, S, M.
@@ -557,25 +697,23 @@ void CPianoRollWnd::OnPaint()
 		mem.FillSolidRect(panel, RGB(28, 30, 34));
 		mem.FillSolidRect(panel.left, panel.top, 1, panel.Height(), RGB(50, 52, 60));
 		mem.SetTextColor(text);
-		mem.TextOut(panel.left + 8, panel.top + 2, _T("Channels"));
+		mem.TextOut(panel.left + 8, panel.top + 2, m_byInstrument ? _T("Instruments") : _T("Channels"));
 		const CSoundFile &sndFile = m_doc.GetSoundFile();
-		for(int i = m_channelScroll; i < m_channels; i++)
+		for(int i = m_channelScroll; i < ItemCount(); i++)
 		{
 			const int y = panel.top + RulerHeight() + (i - m_channelScroll) * ChannelRowHeight;
 			if(y > panel.bottom)
 				break;
-			const CHANNELINDEX c = static_cast<CHANNELINDEX>(i);
-			const bool muted = m_doc.IsChannelMuted(c);
-			if(m_focus == i)
+			const int id = ItemId(i);
+			const bool muted = ItemMuted(id);
+			if(m_focus == id)
 				mem.FillSolidRect(panel.left + 1, y, panel.Width() - 1, ChannelRowHeight, RGB(44, 48, 60));
-			mem.FillSolidRect(panel.left + 6, y + 4, 10, ChannelRowHeight - 8, muted ? RGB(70, 72, 80) : ChannelColor(c));
-			CString name = (c < m_channelLabels.size()) ? m_channelLabels[c] : CString();
-			if(name.IsEmpty())
-				name.Format(_T("Channel %d"), i + 1);
+			mem.FillSolidRect(panel.left + 6, y + 4, 10, ChannelRowHeight - 8, muted ? RGB(70, 72, 80) : ItemColor(id));
+			const CString name = ItemLabel(i);
 			mem.SetTextColor(muted ? RGB(100, 100, 110) : RGB(210, 210, 220));
 			CRect nameRect(panel.left + 22, y, panel.right - 48, y + ChannelRowHeight);
 			mem.DrawText(name, nameRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-			const bool solo = c < m_solo.size() && m_solo[c];
+			const bool solo = static_cast<size_t>(id) < m_solo.size() && m_solo[id];
 			const auto button = [&](int x, const TCHAR *label, bool on, COLORREF onColor)
 			{
 				CRect r(panel.left + x, y + 2, panel.left + x + 18, y + ChannelRowHeight - 2);
@@ -606,8 +744,9 @@ void CPianoRollWnd::OnPaint()
 		button(1, _T("\x25A0 Stop"), false);
 		button(2, _T("Follow"), m_follow);
 		button(3, _T("Return to start"), m_returnToStart);
+		button(4, m_byInstrument ? _T("By instrument") : _T("By channel"), m_byInstrument);
 		mem.SetTextColor(RGB(120, 122, 132));
-		CRect hint(ToolbarButton(3).right + 12, client.top, client.right - 8, client.top + ToolbarHeight());
+		CRect hint(ToolbarButton(4).right + 12, client.top, client.right - 8, client.top + ToolbarHeight());
 		mem.DrawText(_T("Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height"), -1, hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 	}
 	mem.SelectObject(oldFont);
@@ -775,7 +914,7 @@ BOOL CPianoRollWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	if(Panel().PtInRect(point))
 	{
 		// Над панелью каналов колесо листает список.
-		m_channelScroll = std::clamp(m_channelScroll - steps * 3, 0, std::max(0, static_cast<int>(m_channels) - 1));
+		m_channelScroll = std::clamp(m_channelScroll - steps * 3, 0, std::max(0, ItemCount() - 1));
 		Invalidate(FALSE);
 		return TRUE;
 	}
@@ -914,7 +1053,7 @@ void CPianoRollWnd::OnRButtonUp(UINT, CPoint point)
 	CMenu menu;
 	menu.CreatePopupMenu();
 	menu.AppendMenu(MF_STRING, 1, _T("&Solo"));
-	menu.AppendMenu(MF_STRING | (m_doc.IsChannelMuted(static_cast<CHANNELINDEX>(c)) ? MF_CHECKED : 0), 2, _T("&Mute"));
+	menu.AppendMenu(MF_STRING | (ItemMuted(c) ? MF_CHECKED : 0), 2, _T("&Mute"));
 	menu.AppendMenu(MF_STRING, 3, _T("&Unmute All"));
 	ClientToScreen(&point);
 	menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, point.x, point.y, this);
@@ -924,7 +1063,7 @@ void CPianoRollWnd::OnRButtonUp(UINT, CPoint point)
 
 void CPianoRollWnd::OnCommandRange(UINT id)
 {
-	if(m_focus < 0 || m_focus >= m_channels)
+	if(m_focus < 0)
 		return;
 	switch(id)
 	{
@@ -938,7 +1077,7 @@ void CPianoRollWnd::OnCommandRange(UINT id)
 void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 {
 	SetFocus();
-	for(int b = 0; b < 4; b++)
+	for(int b = 0; b < 5; b++)
 	{
 		if(ToolbarButton(b).PtInRect(point))
 		{
@@ -948,8 +1087,10 @@ void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 				Stop();
 			else if(b == 2)
 				m_follow = !m_follow;
-			else
+			else if(b == 3)
 				m_returnToStart = !m_returnToStart;
+			else
+				SetMode(!m_byInstrument);
 			Invalidate(FALSE);
 			return;
 		}
@@ -992,7 +1133,7 @@ void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 		}
 	}
 	// Щелчок только подсвечивает канал ноты; открыть узор — двойной щелчок.
-	m_focus = hit ? hit->channel : -1;
+	m_focus = hit ? NoteItem(*hit) : -1;
 	Invalidate(FALSE);
 }
 

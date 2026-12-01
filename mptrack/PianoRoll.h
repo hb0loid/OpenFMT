@@ -33,6 +33,7 @@ protected:
 	struct Note
 	{
 		CHANNELINDEX channel;
+		uint16 instr;  // инструмент (или сэмпл), действующий в канале на этой ноте
 		uint8 note;
 		uint32 start, end;  // строки от начала песни
 		ORDERINDEX order;
@@ -56,6 +57,18 @@ protected:
 	// Return to start: после паузы курсор возвращается к месту начала игры;
 	// выключено — остаётся там, где игра остановилась.
 	bool m_returnToStart = false;
+	// Режим по инструментам: цвета, список справа, соло/мьют — по инструментам.
+	bool m_byInstrument = false;
+	std::vector<int> m_instrItems;          // инструменты, что встречаются в песне
+	std::vector<CString> m_instrLabels;
+	int ItemCount() const;
+	int ItemId(int index) const;
+	int NoteItem(const Note &n) const { return m_byInstrument ? n.instr : n.channel; }
+	CString ItemLabel(int index) const;
+	COLORREF ItemColor(int id) const { return ChannelColor(static_cast<CHANNELINDEX>(id)); }
+	bool ItemMuted(int id) const;
+	void MuteItem(int id, bool mute);
+	void SetMode(bool byInstrument);
 	int64 m_playStartRow = -1;
 	CHANNELINDEX m_channels = 0;
 	// Панель каналов справа: подсвеченный канал (остальные бледнеют), прокрутка.
@@ -85,7 +98,7 @@ protected:
 	void Rebuild();
 	void UpdateScrollBars();
 	COLORREF ChannelColor(CHANNELINDEX c) const;
-	int KeyboardWidth() const;
+	int KeyboardWidth() const;  // пианино слева
 	int HeaderHeight() const;   // панель кнопок + линейка
 	int ToolbarHeight() const { return 28; }
 	int RulerHeight() const { return 20; }
