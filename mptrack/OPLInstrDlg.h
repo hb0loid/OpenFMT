@@ -11,6 +11,7 @@
 
 #include "openmpt/all/BuildSettings.hpp"
 #include "DialogBase.h"
+#include <functional>
 #include <vector>
 #include "../soundlib/Snd_defs.h"
 
@@ -49,11 +50,22 @@ public:
 	// OPL: AR, DR, SL, RR 0-15 и флаг удержания (EGT).
 	void SetOPLEnvelope(int ar, int dr, int sl, int rr, bool sustainOn);
 	CString Describe() const;
+	// Перетаскивание точек графика: новые AR, D1R (DR), D1L (SL), D2R, RR.
+	std::function<void(int ar, int d1r, int d1l, int d2r, int rr)> m_changed;
 
 protected:
 	int m_ar = 31, m_d1r = 0, m_d1l = 0, m_d2r = 0, m_rr = 15;
 	bool m_opm = false, m_opl = false, m_sustainOn = true;
+	int m_drag = -1;  // 0 атака, 1 конец спада, 2 конец удержания, 3 отпускание
+	// Точки графика: начало, вершина атаки, конец спада, конец удержания, конец отпускания.
+	void Points(const CRect &rect, CPoint (&pts)[5], int &keyOffX) const;
+	int HandleAt(CPoint point) const;
+	void DragTo(CPoint point);
 	afx_msg void OnPaint();
+	afx_msg void OnLButtonDown(UINT flags, CPoint point);
+	afx_msg void OnMouseMove(UINT flags, CPoint point);
+	afx_msg void OnLButtonUp(UINT flags, CPoint point);
+	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hitTest, UINT message);
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
 	DECLARE_MESSAGE_MAP()
 };
