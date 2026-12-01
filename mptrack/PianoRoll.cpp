@@ -590,7 +590,7 @@ void CPianoRollWnd::OnPaint()
 	}
 	mem.SelectObject(gridOldPen);
 	// Границы позиций и номера на линейке сверху.
-	mem.FillSolidRect(canvas.left, client.top + ToolbarHeight(), canvas.Width(), RulerHeight(), RGB(32, 34, 40));
+	mem.FillSolidRect(canvas.left, client.top + ToolbarHeight(), canvas.Width(), RulerHeight(), RGB(62, 64, 74));
 	mem.SetTextColor(text);
 	for(size_t ord = 0; ord < m_orderStart.size(); ord++)
 	{
@@ -644,15 +644,17 @@ void CPianoRollWnd::OnPaint()
 		const int x = rowX(static_cast<double>(shownCursor));
 		if(x >= canvas.left && x <= canvas.right)
 		{
-			// Яркий курсор: мягкое свечение по бокам, светлая середина и
-			// треугольник на линейке.
-			const COLORREF glow = RGB(120, 100, 40), core = RGB(255, 220, 90);
-			mem.FillSolidRect(x - 3, canvas.top, 8, canvas.Height(), glow);
-			mem.FillSolidRect(x - 1, canvas.top, 4, canvas.Height(), core);
+			// Пока курсор тащат мышью — тусклое свечение вокруг; иначе простая линия.
+			if(m_seeking)
+			{
+				mem.FillSolidRect(x - 3, canvas.top, 8, canvas.Height(), RGB(66, 58, 34));
+				mem.FillSolidRect(x - 1, canvas.top, 4, canvas.Height(), RGB(150, 130, 70));
+			}
 			mem.FillSolidRect(x, canvas.top, 2, canvas.Height(), cursorColor);
-			const int tipY = canvas.top - 1;
+			// Треугольник на линейке остриём вниз, к нотам.
+			const int baseY = canvas.top - RulerHeight() + 4;
 			for(int i = 0; i < 7; i++)
-				mem.FillSolidRect(x + 1 - i, tipY - 7 + i, 2 * i + 1, 1, core);
+				mem.FillSolidRect(x + 1 - (6 - i), baseY + i, 2 * (6 - i) + 1, 1, cursorColor);
 		}
 	}
 	// Пианино слева: белые и чёрные клавиши, на до — октава. Звучащие сейчас
