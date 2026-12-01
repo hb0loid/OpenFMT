@@ -22,11 +22,14 @@ OPENMPT_NAMESPACE_BEGIN
 namespace
 {
 constexpr UINT_PTR RefreshTimer = 1;
+constexpr UINT WM_PIANOROLL_FRAME = WM_APP + 0x371;
 constexpr const TCHAR *NoteNames[12] = {_T("C-"), _T("C#"), _T("D-"), _T("D#"), _T("E-"), _T("F-"), _T("F#"), _T("G-"), _T("G#"), _T("A-"), _T("A#"), _T("B-")};
 }  // namespace
 
 BEGIN_MESSAGE_MAP(CPianoRollWnd, CWnd)
 	ON_WM_CREATE()
+	ON_WM_DESTROY()
+	ON_MESSAGE(WM_PIANOROLL_FRAME, &CPianoRollWnd::OnFrame)
 	ON_WM_PAINT()
 	ON_WM_ERASEBKGND()
 	ON_WM_SIZE()
@@ -81,7 +84,8 @@ int CPianoRollWnd::OnCreate(LPCREATESTRUCT cs)
 	if(CWnd::OnCreate(cs) == -1)
 		return -1;
 	Rebuild();
-	SetTimer(RefreshTimer, 15, nullptr);  // ~60 кадров в секунду
+	m_frameRun = true;
+	m_frameThread = std::thread([this, hwnd = m_hWnd] { FrameLoop(hwnd); });
 	return 0;
 }
 
@@ -435,7 +439,16 @@ void CPianoRollWnd::OnPaint()
 		// Заглушённые и не выбранные каналы — полупрозрачные (смешаны с фоном).
 		if(m_doc.IsChannelMuted(n.channel) || (m_focus >= 0 && n.channel != m_focus))
 			color = RGB((GetRValue(color) + 7 * GetRValue(back)) / 8, (GetGValue(color) + 7 * GetGValue(back)) / 8, (GetBValue(color) + 7 * GetBValue(back)) / 8);
-		mem.FillSolidRect(x0, y + 1, std::max(1, x1 - x0), std::max(1, m_keyHeight - 2), color);
+		const int w = std::max(1, x1 - x0), hgt = std::max(1, m_keyHeight - 2);
+		if(w >= 4 && hgt >= 4)
+		{
+			// Срезанные уголки: две полосы вместо прямоугольника.
+			mem.FillSolidRect(x0 + 1, y + 1, w - 2, hgt, color);
+			mem.FillSolidRect(x0, y + 2, w, hgt - 2, color);
+		} else
+		{
+			mem.FillSolidRect(x0, y + 1, w, hgt, color);
+		}
 	}
 	// Курсор проигрывания (или место, куда его поставили мышью).
 	const double shownCursor = m_seeking ? static_cast<double>(m_seekRow) : (m_cursor >= 0 ? m_cursor : static_cast<double>(m_seekRow));
@@ -521,15 +534,65 @@ void CPianoRollWnd::OnSize(UINT type, int cx, int cy)
 }
 
 
+void CPianoRollWnd::FrameLoop(HWND hwnd)
+{
+	// Таймер высокого разрешения (Windows 10 1803+) не меняет разрешение
+	// системного таймера для всех программ; если его нет — обычный.
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+	HANDLE timer = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	if(!timer)
+		timer = ::CreateWaitableTimerW(nullptr, FALSE, nullptr);
+	while(m_frameRun)
+	{
+		LARGE_INTEGER due;
+		due.QuadPart = -83333;  // 8,33 мс — 120 кадров в секунду
+		if(timer && ::SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+			::WaitForSingleObject(timer, 50);
+		else
+			::Sleep(8);
+		if(m_frameRun && !m_framePending.exchange(true))
+			::PostMessage(hwnd, WM_PIANOROLL_FRAME, 0, 0);
+	}
+	if(timer)
+		::CloseHandle(timer);
+}
+
+
+LRESULT CPianoRollWnd::OnFrame(WPARAM, LPARAM)
+{
+	Frame();
+	m_framePending = false;
+	return 0;
+}
+
+
+void CPianoRollWnd::OnDestroy()
+{
+	m_frameRun = false;
+	if(m_frameThread.joinable())
+		m_frameThread.join();
+	CWnd::OnDestroy();
+}
+
+
 void CPianoRollWnd::OnTimer(UINT_PTR id)
 {
-	if(id != RefreshTimer || !IsWindowVisible())
+	if(id == RefreshTimer)
+		Frame();
+}
+
+
+void CPianoRollWnd::Frame()
+{
+	if(!IsWindowVisible())
 		return;
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
 	// Песня изменилась (правка узоров) — пересобираем ноты примерно раз в секунду.
 	if(--m_rebuildCountdown <= 0)
 	{
-		m_rebuildCountdown = 66;
+		m_rebuildCountdown = 120;
 		Rebuild();
 	}
 	double cursor = -1;
@@ -680,14 +743,12 @@ void CPianoRollWnd::SeekTo(CPoint point, bool play)
 	Invalidate(FALSE);
 	if(!play)
 		return;
-	// Играющая песня перескакивает сюда; без игры курсор просто остаётся на месте
-	// (во вкладке не уводим к узорам).
-	if(CMainFrame::GetMainFrame()->GetModPlaying() == &m_doc)
+	// Позиция песни ставится сюда и при игре (перескок), и без неё: тогда Play
+	// начнёт отсюда.
 	{
 		CriticalSection cs;
 		m_doc.SetElapsedTime(pos.order, pos.row, true);
 	}
-	m_follow = true;
 }
 
 
@@ -837,7 +898,7 @@ void CPianoRollWnd::OnKeyDown(UINT ch, UINT rep, UINT flags)
 	}
 	if(ch == 'F')
 	{
-		m_follow = true;
+		m_follow = !m_follow;
 		return;
 	}
 	CWnd::OnKeyDown(ch, rep, flags);

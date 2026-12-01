@@ -14,6 +14,8 @@
 #include "openmpt/all/BuildSettings.hpp"
 #include "../soundlib/Snd_defs.h"
 #include <vector>
+#include <atomic>
+#include <thread>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -50,7 +52,7 @@ protected:
 	double m_cursor = -1;     // строка проигрывания (с долей строки по тикам)
 	uint32 m_maxNoteLength = 1;  // самая длинная нота, для поиска видимых
 	int m_rebuildCountdown = 0;
-	bool m_follow = true;
+	bool m_follow = false;  // следовать за курсором при игре (F переключает)
 	CHANNELINDEX m_channels = 0;
 	// Панель каналов справа: подсвеченный канал (остальные бледнеют), прокрутка.
 	int m_focus = -1;
@@ -83,6 +85,14 @@ protected:
 	int HeaderHeight() const;
 	CRect Canvas() const;
 
+	// Кадры до 120 в секунду: точный таймер в своём потоке присылает сообщение,
+	// следующее — только когда прошлое обработано.
+	std::thread m_frameThread;
+	std::atomic<bool> m_frameRun{false}, m_framePending{false};
+	void FrameLoop(HWND hwnd);
+	void Frame();
+	afx_msg LRESULT OnFrame(WPARAM, LPARAM);
+	afx_msg void OnDestroy();
 	afx_msg int OnCreate(LPCREATESTRUCT cs);
 	afx_msg void OnPaint();
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
