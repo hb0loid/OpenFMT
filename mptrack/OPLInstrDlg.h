@@ -25,9 +25,28 @@ class FMAlgorithmView : public CWnd
 public:
 	void Create(CWnd *parent, UINT id);
 	void SetAlgorithm(int algorithm, int feedback);
+	int GetAlgorithm() const { return m_algorithm; }
 
 protected:
 	int m_algorithm = 0, m_feedback = 0;
+	afx_msg void OnPaint();
+	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
+	DECLARE_MESSAGE_MAP()
+};
+
+// Огибающая одного оператора: атака, спад до уровня удержания, удержание и
+// отпускание, с длительностями в миллисекундах по моделям чипов.
+class FMEnvelopeView : public CWnd
+{
+public:
+	void Create(CWnd *parent, UINT id);
+	// Регистры оператора YM2612 / YM2151: AR, D1R, D1L, D2R, RR.
+	void SetEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm);
+	CString Describe() const;
+
+protected:
+	int m_ar = 31, m_d1r = 0, m_d1l = 0, m_d2r = 0, m_rr = 15;
+	bool m_opm = false;
 	afx_msg void OnPaint();
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
 	DECLARE_MESSAGE_MAP()
@@ -64,6 +83,9 @@ class OPLInstrDlg : public DialogBase
 	CSliderCtrl m_extraSlider[4];
 	CButton m_randomButton;
 	FMAlgorithmView m_algorithmView;
+	FMEnvelopeView m_envelopeView[4];
+	// Подписи рамок (несущая / модулятор) и графики огибающих по патчу.
+	void UpdateOperatorHelp(const OPN2Patch &patch);
 	// YM2612 <-> YM2151 для этого инструмента.
 	CButton m_convertButton;
 	// OPL -> YM2612 / YM2151.

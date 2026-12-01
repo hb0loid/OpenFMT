@@ -15,6 +15,7 @@
 #include "UpdateHints.h"
 #include "WindowMessages.h"
 #include "../soundlib/OPL.h"
+#include "../soundlib/FMVoice.h"
 #include "../soundlib/Sndfile.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -187,6 +188,161 @@ void FMAlgorithmView::OnPaint()
 }
 
 
+BEGIN_MESSAGE_MAP(FMEnvelopeView, CWnd)
+	ON_WM_PAINT()
+	ON_WM_ERASEBKGND()
+END_MESSAGE_MAP()
+
+
+void FMEnvelopeView::Create(CWnd *parent, UINT id)
+{
+	CWnd::Create(AfxRegisterWndClass(0, ::LoadCursor(nullptr, IDC_ARROW)), _T(""), WS_CHILD | WS_VISIBLE, CRect(0, 0, 10, 10), parent, id);
+}
+
+
+void FMEnvelopeView::SetEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm)
+{
+	if(ar == m_ar && d1r == m_d1r && d1l == m_d1l && d2r == m_d2r && rr == m_rr && opm == m_opm)
+		return;
+	m_ar = ar; m_d1r = d1r; m_d1l = d1l; m_d2r = d2r; m_rr = rr; m_opm = opm;
+	if(m_hWnd)
+		Invalidate(FALSE);
+}
+
+
+namespace
+{
+CString FormatTime(double seconds)
+{
+	CString s;
+	if(std::isinf(seconds))
+		s = _T("never");
+	else if(seconds < 0.0015)
+		s = _T("0 ms");
+	else if(seconds < 1.0)
+		s.Format(_T("%d ms"), static_cast<int>(seconds * 1000.0 + 0.5));
+	else
+		s.Format(_T("%.1f s"), seconds);
+	return s;
+}
+
+struct EnvelopeTimes { double attack, decay, sustainDb, sustainDbs, release; };
+EnvelopeTimes CalcEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm)
+{
+	const auto chip = opm ? FMVoice::ChipOPM : FMVoice::ChipOPN2;
+	EnvelopeTimes t;
+	t.attack = FMVoice::AttackTime(chip, ar);
+	t.sustainDb = d1l >= 15 ? 93.0 : d1l * 3.0;
+	const double decaySpeed = FMVoice::DecaySpeed(chip, d1r);
+	t.decay = t.sustainDb <= 0 ? 0.0 : (decaySpeed > 0 ? t.sustainDb / decaySpeed : FMVoice::Infinite);
+	t.sustainDbs = FMVoice::DecaySpeed(chip, d2r);
+	// Отпускание: от уровня удержания до тишины (96 дБ).
+	t.release = (96.0 - t.sustainDb) / FMVoice::ReleaseSpeed(chip, rr);
+	return t;
+}
+}  // namespace
+
+
+CString FMEnvelopeView::Describe() const
+{
+	const EnvelopeTimes t = CalcEnvelope(m_ar, m_d1r, m_d1l, m_d2r, m_rr, m_opm);
+	CString s;
+	s.Format(_T("Attack %s, decay to -%d dB in %s, then %s, release %s"),
+		FormatTime(t.attack).GetString(), static_cast<int>(t.sustainDb), FormatTime(t.decay).GetString(),
+		t.sustainDbs > 0 ? (_T("fades ") + FormatTime(96.0 / t.sustainDbs) + _T(" to silence")).GetString() : _T("holds while the key is down"),
+		FormatTime(t.release).GetString());
+	return s;
+}
+
+
+void FMEnvelopeView::OnPaint()
+{
+	CPaintDC dc(this);
+	CRect rect;
+	GetClientRect(rect);
+	CDC mem;
+	mem.CreateCompatibleDC(&dc);
+	CBitmap bitmap;
+	bitmap.CreateCompatibleBitmap(&dc, rect.Width(), rect.Height());
+	CBitmap *oldBitmap = mem.SelectObject(&bitmap);
+	const COLORREF back = ::GetSysColor(COLOR_WINDOW), frame = ::GetSysColor(COLOR_BTNSHADOW),
+		curve = ::GetSysColor(COLOR_HIGHLIGHT), text = ::GetSysColor(COLOR_GRAYTEXT);
+	mem.FillSolidRect(rect, back);
+	mem.Draw3dRect(rect, frame, frame);
+
+	const EnvelopeTimes t = CalcEnvelope(m_ar, m_d1r, m_d1l, m_d2r, m_rr, m_opm);
+	// Шкала времени сжата (корень), иначе атака в миллисекунды рядом со спадом
+	// в секунды не видна. Отрезки: атака, спад, удержание (полсекунды), отпускание.
+	const auto width = [](double s) { return std::isinf(s) ? 1.6 : std::sqrt(std::min(s, 2.5)); };
+	const double hold = 0.5;
+	const double wA = width(t.attack), wD = width(t.decay), wH = width(hold), wR = width(t.release);
+	const double total = std::max(wA + wD + wH + wR, 1e-6);
+	const int textH = 13;
+	const int x0 = rect.left + 3, x1 = rect.right - 3, y0 = rect.top + 3, y1 = rect.bottom - 3 - textH;
+	const auto X = [&](double w) { return x0 + static_cast<int>((x1 - x0) * w / total); };
+	const auto Y = [&](double db) { return y0 + static_cast<int>((y1 - y0) * std::clamp(db, 0.0, 96.0) / 96.0); };
+
+	std::vector<CPoint> pts;
+	double w = 0;
+	pts.emplace_back(X(0), Y(96));
+	const bool attackNever = std::isinf(t.attack);
+	w += wA;
+	pts.emplace_back(X(w), Y(attackNever ? 96 : 0));
+	double level = attackNever ? 96.0 : 0.0;
+	if(!attackNever)
+	{
+		const double decayEnd = std::isinf(t.decay) ? 0.0 : t.sustainDb;
+		w += wD;
+		level = decayEnd;
+		pts.emplace_back(X(w), Y(level));
+		level = std::min(96.0, level + t.sustainDbs * hold);
+		w += wH;
+		pts.emplace_back(X(w), Y(level));
+		w += wR;
+		pts.emplace_back(X(w), Y(96));
+	}
+	// Отметка отпускания клавиши.
+	const int keyOffX = X(wA + wD + wH);
+	CPen dashPen(PS_DOT, 1, frame);
+	CPen *oldPen = mem.SelectObject(&dashPen);
+	mem.MoveTo(keyOffX, y0);
+	mem.LineTo(keyOffX, y1);
+	CPen pen(PS_SOLID, 2, curve);
+	mem.SelectObject(&pen);
+	mem.Polyline(pts.data(), static_cast<int>(pts.size()));
+	mem.SelectObject(oldPen);
+
+	auto *oldFont = mem.SelectObject(CMainFrame::GetGUIFont());
+	mem.SetBkMode(TRANSPARENT);
+	mem.SetTextColor(text);
+	CString label;
+	label.Format(_T("A %s  D %s  R %s"), FormatTime(t.attack).GetString(), FormatTime(t.decay).GetString(), FormatTime(t.release).GetString());
+	CRect textRect(x0, y1 + 1, x1, rect.bottom - 1);
+	mem.DrawText(label, textRect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	mem.SelectObject(oldFont);
+	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
+	mem.SelectObject(oldBitmap);
+}
+
+
+void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
+{
+	const int algorithm = patch[0] & 7;
+	if(m_algorithmView.m_hWnd)
+		m_algorithmView.SetAlgorithm(algorithm, (patch[0] >> 3) & 7);
+	for(int op = 0; op < 4; op++)
+	{
+		const bool carrier = (FMConvert::CarrierMask[algorithm] >> op) & 1;
+		CString title;
+		title.Format(carrier ? _T("Operator %d \x00B7 carrier (volume)") : _T("Operator %d \x00B7 modulator (tone)"), op + 1);
+		SetDlgItemText(IDC_OPN2_GROUP1 + op, title);
+		const uint8 *reg = &patch[1 + op * 7];
+		if(m_envelopeView[op].m_hWnd)
+			m_envelopeView[op].SetEnvelope(reg[2] & 31, reg[3] & 31, reg[5] >> 4, reg[4] & 31, reg[5] & 15, m_isOPM);
+	}
+}
+
+
 BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_WM_HSCROLL()
 	ON_WM_SIZE()
@@ -266,8 +422,9 @@ struct OPN2Param
 constexpr OPN2Param Algorithm{0, 0, 7}, Feedback{0, 3, 7};
 constexpr int OPN2Rows = 9;   // параметров в операторе, нарисованных в ресурсах
 constexpr int OPN2AmRows = 1;  // ряд флажка AM под операторами
-constexpr int OPN2LayoutRows = OPN2Rows + 1 + OPN2AmRows;  // плюс SSG-EG / Detune 2 и флажок AM
-constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720, ConvertButtonId = 2721, AlgorithmViewId = 2724;
+constexpr int OPN2EnvRows = 3;  // график огибающей под флажком AM
+constexpr int OPN2LayoutRows = OPN2Rows + 1 + OPN2AmRows + OPN2EnvRows;  // плюс SSG-EG / Detune 2, флажок AM и огибающая
+constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720, ConvertButtonId = 2721, AlgorithmViewId = 2724, EnvelopeViewId = 2725;
 // Высота полосы со схемой алгоритма (в единицах диалога).
 constexpr int AlgorithmRowDLU = 58;
 // Строка LFO: подписи 2730+, ползунки 2740+ (по полю FMLfo), флажок «задать
@@ -555,6 +712,12 @@ void OPLInstrDlg::LayoutOPN2()
 				place(AmCheckId + op, left + 5, y - 1, columnWidth - 14, label.Height() + 2);
 				continue;
 			}
+			if(row >= OPN2Rows + 1 + OPN2AmRows)
+			{
+				if(row == OPN2Rows + 1 + OPN2AmRows)
+					place(EnvelopeViewId + op, left + 5, y, columnWidth - 14, rowHeight * OPN2EnvRows - 4);
+				continue;
+			}
 			const bool extra = row == OPN2Rows;
 			place(extra ? ExtraLabelId + op : IDC_OPN2_LABEL1 + op * OPN2Rows + row, left + 5, y, labelWidth, label.Height());
 			place(extra ? ExtraSliderId + op : IDC_OPN2_FIRST + 2 + op * OPN2Rows + row, sliderLeft, y - 2,
@@ -590,6 +753,8 @@ void OPLInstrDlg::CreateExtraControls()
 		m_lfoSetChip.Create(_T("Set chip LFO"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, placeholder, this, LfoSetChipId);
 		m_lfoSetChip.SetFont(font);
 		m_algorithmView.Create(this, AlgorithmViewId);
+		for(int op = 0; op < 4; op++)
+			m_envelopeView[op].Create(this, EnvelopeViewId + op);
 	}
 	// Кнопка случайного патча. У YM2612 её ставит раскладка, у OPL — сюда:
 	// в просвет между флажком и обратной связью в верхней строке.
@@ -820,8 +985,8 @@ void OPLInstrDlg::SetPatch(OPLPatch &patch)
 void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo)
 {
 	SetDlgItemText(2558, opm ? _T("YM2151 / OPM") : _T("YM2612 / OPN2"));
-	if(m_algorithmView.m_hWnd)
-		m_algorithmView.SetAlgorithm(patch[0] & 7, (patch[0] >> 3) & 7);
+	m_isOPM = opm;
+	UpdateOperatorHelp(patch);
 	if(m_convertButton.m_hWnd)
 		m_convertButton.SetWindowText(opm ? _T("To YM2612") : _T("To YM2151"));
 	m_isOPM = opm;
@@ -895,8 +1060,6 @@ void OPLInstrDlg::OnExtraClicked(UINT)
 
 void OPLInstrDlg::OPN2ParamsChanged()
 {
-	if(m_algorithmView.m_hWnd)
-		m_algorithmView.SetAlgorithm(static_cast<int>(GetDlgItem(IDC_OPN2_FIRST)->SendMessage(TBM_GETPOS)), static_cast<int>(GetDlgItem(IDC_OPN2_FIRST + 1)->SendMessage(TBM_GETPOS)));
 	if(!m_opn2Patch)
 		return;
 	OPN2Patch patch = *m_opn2Patch;
@@ -929,6 +1092,7 @@ void OPLInstrDlg::OPN2ParamsChanged()
 			lfo[field] = static_cast<uint8>(m_lfoSlider[field].GetPos());
 		lfo[FMLfoFlags] = static_cast<uint8>((lfo[FMLfoFlags] & ~FMLfoSetChip) | (m_lfoSetChip.GetCheck() != BST_UNCHECKED ? FMLfoSetChip : 0));
 	}
+	UpdateOperatorHelp(patch);
 	if(patch != *m_opn2Patch || (m_fmLfo && lfo != *m_fmLfo))
 	{
 		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
@@ -998,6 +1162,23 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 		return _T("Move this OPL instrument to the YM2612 (undo with Ctrl+Z)");
 	if(id == 2723)
 		return _T("Move this OPL instrument to the YM2151 (undo with Ctrl+Z)");
+	if(id == AlgorithmViewId)
+	{
+		static constexpr const TCHAR *help[8] =
+		{
+			_T("1 -> 2 -> 3 -> 4: a chain, only 4 is heard. The brightest, harshest tones (bass, lead)."),
+			_T("1 and 2 both modulate 3, which modulates 4; only 4 is heard."),
+			_T("1 modulates 4 directly, 2 -> 3 also into 4; only 4 is heard."),
+			_T("1 -> 2 into 4, and 3 also into 4; only 4 is heard."),
+			_T("Two pairs: 1 -> 2 and 3 -> 4, both 2 and 4 are heard. Like two OPL voices at once."),
+			_T("1 modulates 2, 3 and 4 together; 2, 3 and 4 are heard (organ-like, brass)."),
+			_T("1 -> 2, plus plain 3 and 4; 2, 3 and 4 are heard."),
+			_T("All four are heard as plain sines added together (organ, no modulation)."),
+		};
+		return help[m_algorithmView.GetAlgorithm()];
+	}
+	if(id >= EnvelopeViewId && id < EnvelopeViewId + 4)
+		return m_envelopeView[id - EnvelopeViewId].Describe();
 	if(id == ConvertButtonId)
 		return m_isOPM ? _T("Move this instrument to the YM2612 (undo with Ctrl+Z)") : _T("Move this instrument to the YM2151 (undo with Ctrl+Z)");
 	if(id >= LfoSliderId && id < LfoSliderId + FMLfoFields && slider != nullptr)
