@@ -133,6 +133,8 @@ enum
 	VIEWMSG_DOSCROLL,
 	// Sample-specific: FM-инструмент на другой чип (YM2612 <-> YM2151)
 	VIEWMSG_CONVERTFM,
+	// Обновить звучащие голоса инструмента без правки (мьют операторов в редакторе)
+	VIEWMSG_UPDATEFM,
 };
 
 OPENMPT_NAMESPACE_END

@@ -419,7 +419,7 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 			if(!m_opn2->HasChannel(c))
 				NoteCut(c);
 		}
-		m_opn2->Patch(c, sample.opn2, sample.isOPM, sample.fmLfo, sample.fmOplVolume, sample.fmOplKsl);
+		m_opn2->Patch(c, sample.opn2, sample.isOPM, sample.fmLfo, sample.fmOplVolume, sample.fmOplKsl, sample.fmOpMute);
 	} else
 	{
 		if(m_opn2)

@@ -384,6 +384,25 @@ void FMEnvelopeView::OnPaint()
 }
 
 
+void OPLInstrDlg::OnOperatorListen(UINT id)
+{
+	// Мьют 2760-2763, соло 2764-2767 (OpMuteId / OpSoloId ниже по файлу).
+	const int op = static_cast<int>(id - 2760) & 3;
+	const bool solo = id >= 2764u;
+	if(solo)
+		m_soloBits = static_cast<uint8>((m_soloBits & ~(1 << op)) | (m_opSoloButton[op].GetCheck() != BST_UNCHECKED ? (1 << op) : 0));
+	else
+		m_muteBits = static_cast<uint8>((m_muteBits & ~(1 << op)) | (m_opMuteButton[op].GetCheck() != BST_UNCHECKED ? (1 << op) : 0));
+	// Соло главнее: при нём молчат все, кто не в соло.
+	const uint8 effective = m_soloBits ? static_cast<uint8>(~m_soloBits & 0x0F) : m_muteBits;
+	if(m_opMute && *m_opMute != effective)
+	{
+		*m_opMute = effective;
+		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_UPDATEFM);
+	}
+}
+
+
 void OPLInstrDlg::UpdateOPLHelp(const OPLPatch &patch)
 {
 	if(m_algorithmView.m_hWnd)
@@ -408,6 +427,42 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 		title.Format(carrier ? _T("Operator %d \x00B7 carrier (volume)") : _T("Operator %d \x00B7 modulator (tone)"), op + 1);
 		SetDlgItemText(IDC_OPN2_GROUP1 + op, title);
 		const uint8 *reg = &patch[1 + op * 7];
+		if(m_valueText[op][0].m_hWnd)
+		{
+			static constexpr const TCHAR *detune[8] = {_T("0"), _T("+1"), _T("+2"), _T("+3"), _T("0"), _T("-1"), _T("-2"), _T("-3")};
+			const int mul = reg[0] & 15;
+			CString v[9];
+			if(mul)
+				v[0].Format(_T("x%d"), mul);
+			else
+				v[0] = _T("x0.5");
+			v[1] = detune[(reg[0] >> 4) & 7];
+			{
+				const int tl = reg[1] & 127;
+				if(tl == 0)
+					v[2] = _T("0 dB");
+				else if(tl % 4 == 0)
+					v[2].Format(_T("-%d dB"), tl * 3 / 4);
+				else
+					v[2].Format(_T("-%.1f dB"), tl * 0.75);
+			}
+			v[3].Format(_T("%d"), reg[2] >> 6);
+			v[4].Format(_T("%d"), reg[2] & 31);
+			v[5].Format(_T("%d"), reg[3] & 31);
+			v[6].Format(_T("%d"), reg[4] & 31);
+			if((reg[5] >> 4) == 0)
+				v[7] = _T("0 dB");
+			else
+				v[7].Format(_T("-%d dB"), (reg[5] >> 4) >= 15 ? 93 : (reg[5] >> 4) * 3);
+			v[8].Format(_T("%d"), reg[5] & 15);
+			for(int row = 0; row < 9; row++)
+			{
+				CString old;
+				m_valueText[op][row].GetWindowText(old);
+				if(old != v[row])
+					m_valueText[op][row].SetWindowText(v[row]);
+			}
+		}
 		if(m_envelopeView[op].m_hWnd)
 			m_envelopeView[op].SetEnvelope(reg[2] & 31, reg[3] & 31, reg[5] >> 4, reg[4] & 31, reg[5] & 15, m_isOPM);
 	}
@@ -420,6 +475,7 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_COMMAND(2720, &OPLInstrDlg::Randomize)
 	ON_COMMAND(2721, &OPLInstrDlg::OnConvertChip)
 	ON_COMMAND(2722, &OPLInstrDlg::OnOPLToOPN2)
+	ON_CONTROL_RANGE(BN_CLICKED, 2760, 2767, &OPLInstrDlg::OnOperatorListen)
 	ON_COMMAND(2723, &OPLInstrDlg::OnOPLToOPM)
 	ON_CONTROL_RANGE(BN_CLICKED, 2732, 2753, &OPLInstrDlg::OnExtraClicked)
 	ON_MESSAGE(WM_MOD_DRAGONDROPPING, &OPLInstrDlg::OnDragonDropping)
@@ -496,6 +552,8 @@ constexpr int OPN2AmRows = 1;  // ряд флажка AM под оператор
 constexpr int OPN2EnvRows = 3;  // график огибающей под флажком AM
 constexpr int OPN2LayoutRows = OPN2Rows + 1 + OPN2AmRows + OPN2EnvRows;  // плюс SSG-EG / Detune 2, флажок AM и огибающая
 constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720, ConvertButtonId = 2721, AlgorithmViewId = 2724, EnvelopeViewId = 2725;
+// Мьют 2760-2763, соло 2764-2767, значения ползунков 2770 + оператор * 9 + ряд.
+constexpr int OpMuteId = 2760, OpSoloId = 2764, ValueTextId = 2770;
 // Высота полосы со схемой алгоритма (в единицах диалога).
 constexpr int AlgorithmRowDLU = 58;
 // Строка LFO: подписи 2730+, ползунки 2740+ (по полю FMLfo), флажок «задать
@@ -773,6 +831,13 @@ void OPLInstrDlg::LayoutOPN2()
 	{
 		const int left = margin + op * columnWidth;
 		place(IDC_OPN2_GROUP1 + op, left, groupTop, columnWidth - 3, groupHeight);
+		{
+			CRect btn(0, 0, 11, 10);
+			MapDialogRect(btn);
+			const int bx = left + columnWidth - 3 - 6 - btn.Width() * 2 - 2;
+			place(OpSoloId + op, bx, groupTop - 1, btn.Width(), btn.Height());
+			place(OpMuteId + op, bx + btn.Width() + 2, groupTop - 1, btn.Width(), btn.Height());
+		}
 		for(int row = 0; row < OPN2LayoutRows; row++)
 		{
 			const int y = groupTop + rowTop + row * rowHeight;
@@ -790,9 +855,14 @@ void OPLInstrDlg::LayoutOPN2()
 				continue;
 			}
 			const bool extra = row == OPN2Rows;
+			CRect valueSize(0, 0, 32, 8);
+			MapDialogRect(valueSize);
+			const int valueW = extra ? 0 : valueSize.Width();
 			place(extra ? ExtraLabelId + op : IDC_OPN2_LABEL1 + op * OPN2Rows + row, left + 5, y, labelWidth, label.Height());
-			place(extra ? ExtraSliderId + op : IDC_OPN2_FIRST + 2 + op * OPN2Rows + row, sliderLeft, y - 2,
-				std::max(left + columnWidth - 9 - sliderLeft, 30), rowHeight - 4);
+			const int sliderW = std::max(left + columnWidth - 9 - sliderLeft - valueW, 30);
+			place(extra ? ExtraSliderId + op : IDC_OPN2_FIRST + 2 + op * OPN2Rows + row, sliderLeft, y - 2, sliderW, rowHeight - 4);
+			if(!extra)
+				place(ValueTextId + op * 9 + row, sliderLeft + sliderW, y, valueW, label.Height());
 		}
 	}
 	Invalidate(TRUE);
@@ -825,7 +895,18 @@ void OPLInstrDlg::CreateExtraControls()
 		m_lfoSetChip.SetFont(font);
 		m_algorithmView.Create(this, AlgorithmViewId);
 		for(int op = 0; op < 4; op++)
+		{
 			m_envelopeView[op].Create(this, EnvelopeViewId + op);
+			m_opMuteButton[op].Create(_T("M"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpMuteId + op);
+			m_opMuteButton[op].SetFont(font);
+			m_opSoloButton[op].Create(_T("S"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpSoloId + op);
+			m_opSoloButton[op].SetFont(font);
+			for(int row = 0; row < 9; row++)
+			{
+				m_valueText[op][row].Create(_T(""), WS_CHILD | WS_VISIBLE | SS_RIGHT, placeholder, this, ValueTextId + op * 9 + row);
+				m_valueText[op][row].SetFont(font);
+			}
+		}
 	}
 	// Кнопка случайного патча. У YM2612 её ставит раскладка, у OPL — сюда:
 	// в просвет между флажком и обратной связью в верхней строке.
@@ -1067,8 +1148,22 @@ void OPLInstrDlg::SetPatch(OPLPatch &patch)
 }
 
 
-void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo)
+void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute)
 {
+	if(opMute != m_opMute)
+	{
+		// Другой инструмент: соло сбрасывается, мьют берётся из сэмпла.
+		m_opMute = opMute;
+		m_soloBits = 0;
+		m_muteBits = opMute ? (*opMute & 0x0F) : 0;
+		for(int op = 0; op < 4; op++)
+		{
+			if(m_opMuteButton[op].m_hWnd)
+				m_opMuteButton[op].SetCheck((m_muteBits >> op) & 1 ? BST_CHECKED : BST_UNCHECKED);
+			if(m_opSoloButton[op].m_hWnd)
+				m_opSoloButton[op].SetCheck(BST_UNCHECKED);
+		}
+	}
 	SetDlgItemText(2558, opm ? _T("YM2151 / OPM") : _T("YM2612 / OPN2"));
 	m_isOPM = opm;
 	UpdateOperatorHelp(patch);
@@ -1266,6 +1361,10 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 		};
 		return help[m_algorithmView.GetAlgorithm()];
 	}
+	if(id >= OpMuteId && id < OpMuteId + 4)
+		return _T("Mute this operator while listening (not saved). A muted modulator stops modulating.");
+	if(id >= OpSoloId && id < OpSoloId + 4)
+		return _T("Solo: hear only the soloed operators (not saved).");
 	if(id >= EnvelopeViewId && id < EnvelopeViewId + 4)
 		return m_envelopeView[id - EnvelopeViewId].Describe();
 	if(id == ConvertButtonId)

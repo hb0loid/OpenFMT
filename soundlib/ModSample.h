@@ -56,6 +56,9 @@ struct ModSample
 	FMLfo fmLfo = DefaultFMLfo;
 	FMOplVolume fmOplVolume{};
 	FMOplKsl fmOplKsl{};
+	// Только на время работы, не сохраняется: операторы, заглушённые в
+	// редакторе FM для прослушивания (бит 0 — оператор 1).
+	uint8 fmOpMute = 0;
 	bool isOPN2 = false;  // Four-operator Yamaha patch uses the native FM mixer.
 	bool isOPM = false;
 	// Сэмпл сэмплерного чипа (YMZ280B и т.п.): панорама как у чипа — на центре

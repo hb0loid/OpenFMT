@@ -90,6 +90,13 @@ class OPLInstrDlg : public DialogBase
 	CButton m_randomButton;
 	FMAlgorithmView m_algorithmView;
 	FMEnvelopeView m_envelopeView[4];
+	// Прослушивание: мьют и соло операторов (не сохраняются в файл).
+	CButton m_opMuteButton[4], m_opSoloButton[4];
+	uint8 *m_opMute = nullptr;
+	uint8 m_muteBits = 0, m_soloBits = 0;
+	void OnOperatorListen(UINT id);
+	// Значения ползунков операторов в понятных единицах.
+	CStatic m_valueText[4][9];
 	// Подписи рамок (несущая / модулятор) и графики огибающих по патчу.
 	void UpdateOperatorHelp(const OPN2Patch &patch);
 	void UpdateOPLHelp(const OPLPatch &patch);
@@ -117,7 +124,7 @@ public:
 	~OPLInstrDlg();
 	void SetEnabled(bool enabled);
 	void SetPatch(OPLPatch &patch);
-	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo);
+	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr);
 	bool IsOPN2() const { return m_isOPN2; }
 	CSize GetMinimumSize() const
 	{

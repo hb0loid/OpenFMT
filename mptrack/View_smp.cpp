@@ -523,7 +523,7 @@ void CViewSample::UpdateOPLEditor()
 		}
 	}
 	if(sample.isOPN2)
-		m_oplEditor->SetPatch(sample.opn2, sample.isOPM, sample.fmLfo);
+		m_oplEditor->SetPatch(sample.opn2, sample.isOPM, sample.fmLfo, &sample.fmOpMute);
 	else
 		m_oplEditor->SetPatch(sample.adlib);
 	m_oplEditor->SetEnabled(true);
@@ -997,6 +997,10 @@ LRESULT CViewSample::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 
 	case VIEWMSG_PREPAREUNDO:
 		GetDocument()->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, m_oplEditor && m_oplEditor->IsOPN2() ? "Edit YM2612 Patch" : "Edit OPL Patch");
+		break;
+
+	case VIEWMSG_UPDATEFM:
+		GetDocument()->UpdateOPLInstrument(m_nSample);
 		break;
 
 	case VIEWMSG_CONVERTFM:

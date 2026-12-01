@@ -53,6 +53,7 @@ private:
 	struct Slot
 	{
 		OPN2Patch patch = DefaultOPN2Patch;
+		uint8 opMute = 0;  // операторы, заглушённые в редакторе
 		// Patch таким, каким его дал инструмент, до правок эффектами 12xx–15xx,
 		// и сами эти правки. У Furnace уровень оператора живёт в канале и
 		// переживает новые ноты: commitState перечитывает инструмент только
@@ -397,7 +398,8 @@ protected:
 				const int quarterSteps = level * 4 + OplKslOffset(slot.oplKsl, op) + slot.kslAttenuation[op];
 				level = (std::max(0, quarterSteps) + 2) / 4;
 			}
-			level = slot.muted ? MaxLevel : std::clamp<int>(level, 0, MaxLevel);
+			// Оператор, заглушённый в редакторе для прослушивания, молчит и не модулирует.
+			level = (slot.muted || (slot.opMute & (1u << op))) ? MaxLevel : std::clamp<int>(level, 0, MaxLevel);
 			Write(chip, OperatorRegister(chip, channel, op, LevelRegister), static_cast<uint8>(level));
 		}
 	}
@@ -464,7 +466,7 @@ public:
 		m_chipCount[opm ? 1 : 0] = std::clamp<uint8>(count, 1, MaxChipsPerType);
 	}
 
-	void Patch(CHANNELINDEX channel, const OPN2Patch &patch, bool useOPM, const FMLfo &lfo = DefaultFMLfo, const FMOplVolume &oplVolume = {}, const FMOplKsl &oplKsl = {})
+	void Patch(CHANNELINDEX channel, const OPN2Patch &patch, bool useOPM, const FMLfo &lfo = DefaultFMLfo, const FMOplVolume &oplVolume = {}, const FMOplKsl &oplKsl = {}, uint8 opMute = 0)
 	{
 		const size_t type = useOPM ? 1 : 0;
 		const size_t base = type * MaxChipsPerType;
@@ -552,6 +554,7 @@ public:
 		}
 		slot.lastChannel = channel;
 		const bool sourceChanged = slot.source != patch || slot.oplVolume != oplVolume || slot.oplKsl != oplKsl;
+		slot.opMute = opMute;
 		slot.patch = patch;
 		slot.lfo = lfo;
 		slot.oplVolume = oplVolume;
