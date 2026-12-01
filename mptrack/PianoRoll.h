@@ -95,6 +95,7 @@ protected:
 	afx_msg void OnMButtonUp(UINT flags, CPoint point);
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg void OnLButtonUp(UINT flags, CPoint point);
+	afx_msg void OnLButtonDblClk(UINT flags, CPoint point);
 	afx_msg void OnCommandRange(UINT id);
 	afx_msg void OnKeyDown(UINT ch, UINT rep, UINT flags);
 	void PostNcDestroy() override;

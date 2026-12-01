@@ -102,7 +102,13 @@ protected:
 protected:
 	class Splitter : public CSplitterWnd
 	{
+	public:
+		// Вкладки с пустой верхней панелью (Chips, Piano Roll): разделитель не тянется.
+		bool m_locked = false;
+	protected:
 		void OnDrawSplitter(CDC *dc, ESplitType type, const CRect &rect) override;
+		void StartTracking(int ht) override { if(!m_locked) CSplitterWnd::StartTracking(ht); }
+		void SetSplitCursor(int ht) override { CSplitterWnd::SetSplitCursor(m_locked ? 0 : ht); }
 	};
 	Splitter m_wndSplitter;
 	HWND m_hWndCtrl = nullptr, m_hWndView = nullptr;

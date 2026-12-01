@@ -24,6 +24,8 @@
 #include "view_com.h"
 #include "View_gen.h"
 #include "View_ins.h"
+#include "View_chips.h"
+#include "View_pianoroll.h"
 #include "View_pat.h"
 #include "View_smp.h"
 #include "WindowMessages.h"
@@ -277,6 +279,7 @@ BOOL CChildFrame::ChangeViewClass(CRuntimeClass* pViewClass, CCreateContext* pCo
 	// Get 2nd window handle
 	if ((pWnd = m_wndSplitter.GetPane(1, 0)) != NULL) m_hWndView = pWnd->m_hWnd;
 	m_currentViewClassName = pViewClass->m_lpszClassName;
+	m_wndSplitter.m_locked = (pViewClass == RUNTIME_CLASS(CViewPianoRoll) || pViewClass == RUNTIME_CLASS(CViewChips));
 	m_wndSplitter.RecalcLayout();
 	if ((m_hWndView) && (m_hWndCtrl))
 	{

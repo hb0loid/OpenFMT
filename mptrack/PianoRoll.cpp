@@ -40,6 +40,7 @@ BEGIN_MESSAGE_MAP(CPianoRollWnd, CWnd)
 	ON_WM_MBUTTONUP()
 	ON_WM_MOUSEMOVE()
 	ON_WM_LBUTTONUP()
+	ON_WM_LBUTTONDBLCLK()
 	ON_WM_KEYDOWN()
 	ON_COMMAND_RANGE(1, 3, &CPianoRollWnd::OnCommandRange)
 END_MESSAGE_MAP()
@@ -659,13 +660,12 @@ void CPianoRollWnd::SeekTo(CPoint point, bool play)
 	Invalidate(FALSE);
 	if(!play)
 		return;
+	// Играющая песня перескакивает сюда; без игры курсор просто остаётся на месте
+	// (во вкладке не уводим к узорам).
 	if(CMainFrame::GetMainFrame()->GetModPlaying() == &m_doc)
 	{
 		CriticalSection cs;
 		m_doc.SetElapsedTime(pos.order, pos.row, true);
-	} else
-	{
-		m_doc.ViewPattern(m_doc.GetSoundFile().Order()[pos.order], pos.order);
 	}
 	m_follow = true;
 }
@@ -778,7 +778,7 @@ void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 		return;
 	const double row = (point.x - canvas.left + m_scrollX) / m_rowWidth;
 	const int note = m_high - (point.y - canvas.top + m_scrollY) / m_keyHeight;
-	// Щелчок по ноте — открыть её место в узоре; мимо нот — просто позицию.
+	// Нота под мышью.
 	const Note *hit = nullptr;
 	for(const auto &n : m_notes)
 	{
@@ -788,21 +788,23 @@ void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 			break;
 		}
 	}
-	const CSoundFile &sndFile = m_doc.GetSoundFile();
-	ORDERINDEX ord = 0;
+	// Щелчок только подсвечивает канал ноты; открыть узор — двойной щелчок.
 	m_focus = hit ? hit->channel : -1;
 	Invalidate(FALSE);
-	if(hit)
-		ord = hit->order;
-	else
-	{
-		for(ORDERINDEX o = 0; o < m_orderStart.size(); o++)
-			if(m_orderStart[o] != uint32_max && m_orderStart[o] <= row)
-				ord = o;
-	}
-	if(ord < sndFile.Order().GetLength() && sndFile.Patterns.IsValidPat(sndFile.Order()[ord]))
-		m_doc.ViewPattern(sndFile.Order()[ord], ord);
-	m_follow = true;
+}
+
+
+void CPianoRollWnd::OnLButtonDblClk(UINT, CPoint point)
+{
+	const CRect canvas = Canvas();
+	if(!canvas.PtInRect(point))
+		return;
+	const double row = (point.x - canvas.left + m_scrollX) / m_rowWidth;
+	OrderPos pos;
+	if(!RowToPos(row, pos))
+		return;
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	m_doc.ViewPattern(sndFile.Order()[pos.order], pos.order);
 }
 
 
