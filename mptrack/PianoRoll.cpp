@@ -643,7 +643,17 @@ void CPianoRollWnd::OnPaint()
 	{
 		const int x = rowX(static_cast<double>(shownCursor));
 		if(x >= canvas.left && x <= canvas.right)
+		{
+			// Яркий курсор: мягкое свечение по бокам, светлая середина и
+			// треугольник на линейке.
+			const COLORREF glow = RGB(120, 100, 40), core = RGB(255, 220, 90);
+			mem.FillSolidRect(x - 3, canvas.top, 8, canvas.Height(), glow);
+			mem.FillSolidRect(x - 1, canvas.top, 4, canvas.Height(), core);
 			mem.FillSolidRect(x, canvas.top, 2, canvas.Height(), cursorColor);
+			const int tipY = canvas.top - 1;
+			for(int i = 0; i < 7; i++)
+				mem.FillSolidRect(x + 1 - i, tipY - 7 + i, 2 * i + 1, 1, core);
+		}
 	}
 	// Пианино слева: белые и чёрные клавиши, на до — октава. Звучащие сейчас
 	// ноты подсвечивают свои клавиши цветом канала (инструмента).
