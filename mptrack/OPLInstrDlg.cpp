@@ -90,19 +90,21 @@ void FMAlgorithmView::OnPaint()
 	mem.DrawText(title, titleRect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
 
 	const int top = rect.top + 22, bottom = rect.bottom - 2;
-	const int outWidth = 44;
-	const int left = rect.left + 22, right = rect.right - outWidth;
-	const int rowsSpan = static_cast<int>(std::max(a.rows, 1.0) + 0.5);
-	const int boxH = std::clamp((bottom - top) / std::max(rowsSpan, 1) - 8, 14, 28);
-	const int cellW = (right - left) / std::max(a.cols, 1);
-	const int boxW = std::clamp(cellW - 30, 22, 44);
+	// Квадратные блоки одного размера и короткие стрелки: схема занимает
+	// столько места, сколько ей нужно, а не растягивается на всю ширину.
+	const double rowsUsed = std::max(a.rows, 1.0);
+	const int rowStep = std::min((bottom - top) / static_cast<int>(rowsUsed + 0.5), 30);
+	const int box = std::clamp(rowStep - 6, 14, 22);
+	const int cellW = box * 2 + 6;
+	const int left = rect.left + 22;
+	const int right = left + a.cols * cellW - (cellW - box) / 2;
+	const int diagramH = rowStep * static_cast<int>(rowsUsed + 0.5);
+	const int top0 = top + std::max(0, ((bottom - top) - diagramH) / 2);
 	const auto boxRect = [&](int op)
 	{
-		const double rowsUsed = std::max(a.rows, 1.0);
-		const int rowStep = (bottom - top) / static_cast<int>(rowsUsed + 0.5);
-		const int cx = left + static_cast<int>((a.pos[op].col + 0.5) * cellW);
-		const int cy = top + static_cast<int>((a.pos[op].row + 0.5) * rowStep);
-		return CRect(cx - boxW / 2, cy - boxH / 2, cx + boxW / 2, cy + boxH / 2);
+		const int cx = left + static_cast<int>(a.pos[op].col * cellW) + box / 2;
+		const int cy = top0 + static_cast<int>((a.pos[op].row + 0.5) * rowStep);
+		return CRect(cx - box / 2, cy - box / 2, cx + box / 2, cy + box / 2);
 	};
 
 	CPen pen(PS_SOLID, 1, line);
@@ -128,7 +130,7 @@ void FMAlgorithmView::OnPaint()
 		arrowHead(p1, 1);
 	}
 	// Выход: от несущих к общей шине справа.
-	const int busX = right + 8;
+	const int busX = right + 10;
 	int busTop = INT_MAX, busBottom = INT_MIN;
 	for(int op = 0; op < 4; op++)
 	{
@@ -267,7 +269,7 @@ constexpr int OPN2AmRows = 1;  // ряд флажка AM под оператор
 constexpr int OPN2LayoutRows = OPN2Rows + 1 + OPN2AmRows;  // плюс SSG-EG / Detune 2 и флажок AM
 constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720, ConvertButtonId = 2721, AlgorithmViewId = 2724;
 // Высота полосы со схемой алгоритма (в единицах диалога).
-constexpr int AlgorithmRowDLU = 64;
+constexpr int AlgorithmRowDLU = 58;
 // Строка LFO: подписи 2730+, ползунки 2740+ (по полю FMLfo), флажок «задать
 // LFO чипа» 2732, флажки AM операторов 2750-2753.
 constexpr int LfoLabelId = 2730, LfoSliderId = 2740, LfoSetChipId = 2732, AmCheckId = 2750;
