@@ -25,10 +25,14 @@ class FMAlgorithmView : public CWnd
 public:
 	void Create(CWnd *parent, UINT id);
 	void SetAlgorithm(int algorithm, int feedback);
+	// OPL: модулятор -> несущая или оба на выход (сложение).
+	void SetOPL(bool additive, int feedback);
 	int GetAlgorithm() const { return m_algorithm; }
+	bool IsOPL() const { return m_opl; }
 
 protected:
 	int m_algorithm = 0, m_feedback = 0;
+	bool m_opl = false;
 	afx_msg void OnPaint();
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
 	DECLARE_MESSAGE_MAP()
@@ -42,11 +46,13 @@ public:
 	void Create(CWnd *parent, UINT id);
 	// Регистры оператора YM2612 / YM2151: AR, D1R, D1L, D2R, RR.
 	void SetEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm);
+	// OPL: AR, DR, SL, RR 0-15 и флаг удержания (EGT).
+	void SetOPLEnvelope(int ar, int dr, int sl, int rr, bool sustainOn);
 	CString Describe() const;
 
 protected:
 	int m_ar = 31, m_d1r = 0, m_d1l = 0, m_d2r = 0, m_rr = 15;
-	bool m_opm = false;
+	bool m_opm = false, m_opl = false, m_sustainOn = true;
 	afx_msg void OnPaint();
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
 	DECLARE_MESSAGE_MAP()
@@ -86,6 +92,7 @@ class OPLInstrDlg : public DialogBase
 	FMEnvelopeView m_envelopeView[4];
 	// Подписи рамок (несущая / модулятор) и графики огибающих по патчу.
 	void UpdateOperatorHelp(const OPN2Patch &patch);
+	void UpdateOPLHelp(const OPLPatch &patch);
 	// YM2612 <-> YM2151 для этого инструмента.
 	CButton m_convertButton;
 	// OPL -> YM2612 / YM2151.
