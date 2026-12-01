@@ -47,7 +47,9 @@ protected:
 	bool m_keyHeightSet = false;  // пользователь менял высоту клавиш (Alt+колесо)
 	void FitKeyHeight();
 	int m_scrollX = 0, m_scrollY = 0;
-	int64 m_cursor = -1;      // строка проигрывания
+	double m_cursor = -1;     // строка проигрывания (с долей строки по тикам)
+	uint32 m_maxNoteLength = 1;  // самая длинная нота, для поиска видимых
+	int m_rebuildCountdown = 0;
 	bool m_follow = true;
 	CHANNELINDEX m_channels = 0;
 	// Панель каналов справа: подсвеченный канал (остальные бледнеют), прокрутка.

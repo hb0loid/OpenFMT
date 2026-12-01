@@ -81,7 +81,7 @@ int CPianoRollWnd::OnCreate(LPCREATESTRUCT cs)
 	if(CWnd::OnCreate(cs) == -1)
 		return -1;
 	Rebuild();
-	SetTimer(RefreshTimer, 40, nullptr);
+	SetTimer(RefreshTimer, 15, nullptr);  // ~60 кадров в секунду
 	return 0;
 }
 
@@ -133,6 +133,9 @@ void CPianoRollWnd::Rebuild()
 			m_notes[active[c]].end = row;
 	}
 	m_totalRows = row;
+	m_maxNoteLength = 1;
+	for(const auto &n : m_notes)
+		m_maxNoteLength = std::max<uint32>(m_maxNoteLength, n.end - n.start);
 	// Подписи каналов: своё имя, а у безымянных — номер и самый частый инструмент.
 	{
 		std::vector<std::map<int, int>> uses(m_channels);
@@ -353,6 +356,10 @@ void CPianoRollWnd::OnPaint()
 			mem.FillSolidRect(canvas.left, y + m_keyHeight - 1, canvas.Width(), 1, octave);
 	}
 	// Сетка: пунктир на строку, ярче на долю, сплошная на такт (как в узорах).
+	// Пунктир рисуется пером целиком, а не по точкам: так кадр в разы быстрее.
+	CPen beatPen(PS_DOT, 1, RGB(70, 72, 82)), rowPen(PS_DOT, 1, RGB(52, 54, 62));
+	CPen *gridOldPen = mem.SelectObject(&rowPen);
+	mem.SetBkMode(TRANSPARENT);
 	{
 		const CSoundFile &sndFile = m_doc.GetSoundFile();
 		const auto &order = sndFile.Order();
@@ -377,16 +384,21 @@ void CPianoRollWnd::OnPaint()
 				else if(r % perBeat == 0)
 				{
 					if(m_rowWidth * perBeat >= 6)
-						for(int y = canvas.top; y < canvas.bottom; y += 3)
-							mem.SetPixel(x, y, RGB(70, 72, 82));
+					{
+						mem.SelectObject(&beatPen);
+						mem.MoveTo(x, canvas.top);
+						mem.LineTo(x, canvas.bottom);
+					}
 				} else if(m_rowWidth >= 6)
 				{
-					for(int y = canvas.top; y < canvas.bottom; y += 5)
-						mem.SetPixel(x, y, RGB(52, 54, 62));
+					mem.SelectObject(&rowPen);
+					mem.MoveTo(x, canvas.top);
+					mem.LineTo(x, canvas.bottom);
 				}
 			}
 		}
 	}
+	mem.SelectObject(gridOldPen);
 	// Границы позиций и номера на линейке сверху.
 	mem.FillSolidRect(canvas.left, client.top, canvas.Width(), HeaderHeight(), RGB(32, 34, 40));
 	mem.SetTextColor(text);
@@ -405,9 +417,13 @@ void CPianoRollWnd::OnPaint()
 	}
 	// Ноты: ищем первую видимую, дальше до правого края.
 	const double firstRow = m_scrollX / m_rowWidth, lastRow = (m_scrollX + canvas.Width()) / m_rowWidth;
-	for(const auto &n : m_notes)
+	// Ноты отсортированы по началу: сразу к первой, что может быть видна.
+	const auto from = std::lower_bound(m_notes.begin(), m_notes.end(), firstRow - m_maxNoteLength,
+		[](const Note &n, double row) { return n.start < row; });
+	for(auto it = from; it != m_notes.end() && it->start <= lastRow; ++it)
 	{
-		if(n.end < firstRow || n.start > lastRow)
+		const Note &n = *it;
+		if(n.end < firstRow)
 			continue;
 		const int y = noteY(n.note);
 		if(y + m_keyHeight < canvas.top || y > canvas.bottom)
@@ -422,7 +438,7 @@ void CPianoRollWnd::OnPaint()
 		mem.FillSolidRect(x0, y + 1, std::max(1, x1 - x0), std::max(1, m_keyHeight - 2), color);
 	}
 	// Курсор проигрывания (или место, куда его поставили мышью).
-	const int64 shownCursor = m_seeking ? m_seekRow : (m_cursor >= 0 ? m_cursor : m_seekRow);
+	const double shownCursor = m_seeking ? static_cast<double>(m_seekRow) : (m_cursor >= 0 ? m_cursor : static_cast<double>(m_seekRow));
 	if(shownCursor >= 0)
 	{
 		const int x = rowX(static_cast<double>(shownCursor));
@@ -510,32 +526,36 @@ void CPianoRollWnd::OnTimer(UINT_PTR id)
 	if(id != RefreshTimer || !IsWindowVisible())
 		return;
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
-	// Песня изменилась (правка узоров) — пересобираем ноты не чаще раза в секунду.
-	static constexpr int RebuildTicks = 25;
-	static int ticks = 0;
-	if(++ticks >= RebuildTicks)
+	// Песня изменилась (правка узоров) — пересобираем ноты примерно раз в секунду.
+	if(--m_rebuildCountdown <= 0)
 	{
-		ticks = 0;
+		m_rebuildCountdown = 66;
 		Rebuild();
 	}
-	int64 cursor = -1;
+	double cursor = -1;
 	if(CMainFrame::GetMainFrame()->GetModPlaying() == &m_doc)
 	{
+		const auto &state = sndFile.m_PlayState;
 		const ORDERINDEX ord = sndFile.GetCurrentOrder();
 		if(ord < m_orderStart.size() && m_orderStart[ord] != uint32_max)
-			cursor = static_cast<int64>(m_orderStart[ord]) + sndFile.m_PlayState.m_nRow;
+		{
+			// Доля строки по тикам: курсор идёт плавно, а не прыгает по строкам.
+			const uint32 ticks = std::max<uint32>(state.TicksOnRow(), 1);
+			const double fraction = std::clamp(static_cast<double>(state.m_nTickCount) / ticks, 0.0, 0.999);
+			cursor = static_cast<double>(m_orderStart[ord]) + state.m_nRow + fraction;
+		}
 	}
 	if(cursor != m_cursor)
 	{
 		m_cursor = cursor;
 		if(m_follow && m_cursor >= 0)
 		{
-			// Курсор держится в первой трети окна.
+			// При игре окно едет непрерывно, курсор стоит на трети ширины.
 			const CRect canvas = Canvas();
-			const int x = static_cast<int>(m_cursor * m_rowWidth) - m_scrollX;
-			if(x < 0 || x > canvas.Width() * 2 / 3)
+			const int target = std::max(0, static_cast<int>(m_cursor * m_rowWidth) - canvas.Width() / 3);
+			if(target != m_scrollX)
 			{
-				m_scrollX = std::max(0, static_cast<int>(m_cursor * m_rowWidth) - canvas.Width() / 3);
+				m_scrollX = target;
 				UpdateScrollBars();
 			}
 		}
