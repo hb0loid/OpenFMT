@@ -53,6 +53,10 @@ protected:
 	uint32 m_maxNoteLength = 1;  // самая длинная нота, для поиска видимых
 	int m_rebuildCountdown = 0;
 	bool m_follow = false;  // следовать за курсором при игре (F переключает)
+	// Return to start: после паузы курсор возвращается к месту начала игры;
+	// выключено — остаётся там, где игра остановилась.
+	bool m_returnToStart = false;
+	int64 m_playStartRow = -1;
 	CHANNELINDEX m_channels = 0;
 	// Панель каналов справа: подсвеченный канал (остальные бледнеют), прокрутка.
 	int m_focus = -1;
@@ -85,7 +89,7 @@ protected:
 	int HeaderHeight() const;   // панель кнопок + линейка
 	int ToolbarHeight() const { return 28; }
 	int RulerHeight() const { return 20; }
-	// Кнопки над линейкой: 0 Play/Pause, 1 Stop, 2 Follow.
+	// Кнопки над линейкой: 0 Play/Pause, 1 Stop, 2 Follow, 3 Return to start.
 	CRect ToolbarButton(int index) const;
 	void TogglePlay();
 	void Stop();

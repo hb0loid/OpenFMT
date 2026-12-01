@@ -213,7 +213,7 @@ int CPianoRollWnd::HeaderHeight() const { return ToolbarHeight() + RulerHeight()
 
 CRect CPianoRollWnd::ToolbarButton(int index) const
 {
-	static constexpr int widths[3] = {78, 60, 70};
+	static constexpr int widths[4] = {78, 60, 70, 110};
 	int x = 6;
 	for(int i = 0; i < index; i++)
 		x += widths[i] + 6;
@@ -229,11 +229,21 @@ void CPianoRollWnd::TogglePlay()
 	const bool playing = mainFrm->GetModPlaying() == &m_doc && !sndFile.m_PlayState.m_flags[SONG_PAUSED];
 	if(playing)
 	{
-		if(m_cursor >= 0)
+		// Куда встаёт курсор после паузы: к началу игры или туда, где остановились.
+		if(m_returnToStart && m_playStartRow >= 0)
+			m_seekRow = m_playStartRow;
+		else if(m_cursor >= 0)
 			m_seekRow = static_cast<int64>(m_cursor);
 		m_doc.OnPlayerPause();
+		OrderPos pos;
+		if(m_seekRow >= 0 && RowToPos(static_cast<double>(m_seekRow), pos))
+		{
+			CriticalSection cs;
+			m_doc.SetElapsedTime(pos.order, pos.row, true);
+		}
 	} else
 	{
+		m_playStartRow = m_seekRow;
 		OrderPos pos;
 		if(m_seekRow >= 0 && RowToPos(static_cast<double>(m_seekRow), pos))
 		{
@@ -595,8 +605,9 @@ void CPianoRollWnd::OnPaint()
 		button(0, playing ? _T("\x275A\x275A Pause") : _T("\x25B6 Play"), playing);
 		button(1, _T("\x25A0 Stop"), false);
 		button(2, _T("Follow"), m_follow);
+		button(3, _T("Return to start"), m_returnToStart);
 		mem.SetTextColor(RGB(120, 122, 132));
-		CRect hint(ToolbarButton(2).right + 12, client.top, client.right - 8, client.top + ToolbarHeight());
+		CRect hint(ToolbarButton(3).right + 12, client.top, client.right - 8, client.top + ToolbarHeight());
 		mem.DrawText(_T("Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height"), -1, hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 	}
 	mem.SelectObject(oldFont);
@@ -840,6 +851,8 @@ void CPianoRollWnd::SeekTo(CPoint point, bool play)
 		CriticalSection cs;
 		m_doc.SetElapsedTime(pos.order, pos.row, true);
 	}
+	// Переставили курсор — это новое место начала для Return to start.
+	m_playStartRow = m_seekRow;
 }
 
 
@@ -925,7 +938,7 @@ void CPianoRollWnd::OnCommandRange(UINT id)
 void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 {
 	SetFocus();
-	for(int b = 0; b < 3; b++)
+	for(int b = 0; b < 4; b++)
 	{
 		if(ToolbarButton(b).PtInRect(point))
 		{
@@ -933,8 +946,10 @@ void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 				TogglePlay();
 			else if(b == 1)
 				Stop();
-			else
+			else if(b == 2)
 				m_follow = !m_follow;
+			else
+				m_returnToStart = !m_returnToStart;
 			Invalidate(FALSE);
 			return;
 		}
