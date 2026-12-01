@@ -40,7 +40,19 @@ protected:
 		double tailEnd;     // где гаснет звук после === или ~~~ (= end, если хвоста нет)
 		ORDERINDEX order;
 		ROWINDEX row;
+		uint32 firstPoint = 0;  // изгиб высоты и громкость: m_points[firstPoint, +numPoints)
+		uint32 numPoints = 0;
 	};
+	// Состояние ноты с какого-то тика: сдвиг высоты слайдами (полутоны),
+	// вибрато и арпеджио поверх него, громкость 0..64.
+	struct NotePoint
+	{
+		double row;
+		float pitch;
+		float vib;
+		uint8 vol;
+	};
+	std::vector<NotePoint> m_points;
 	CModDoc &m_doc;
 	bool m_child = false;
 	std::vector<Note> m_notes;

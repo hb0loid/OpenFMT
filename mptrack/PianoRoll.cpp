@@ -101,8 +101,11 @@ void CPianoRollWnd::Rebuild()
 	std::vector<int> active(m_channels, -1);
 	std::vector<int> tailOpen(m_channels, -1);  // нота с хвостом, ждущая следующего события
 	std::vector<uint16> lastInstr(m_channels, 0);
-	const double speed = std::max<uint32>(sndFile.Order().GetDefaultSpeed(), 1);
+	double speed = std::max<uint32>(sndFile.Order().GetDefaultSpeed(), 1);
 	constexpr double MaxTailRows = 8.0;
+	// В IT/S3M/MPTM тонкие слайды записаны в самих E/F/D (xF, Fx, Ex),
+	// а E и F делят память параметра.
+	const bool itLike = sndFile.GetType() & (MOD_TYPE_IT | MOD_TYPE_MPT | MOD_TYPE_S3M);
 	// Длина хвоста после === и ~~~ в строках: из огибающей громкости и Fadeout
 	// инструмента; без них — до следующей ноты канала (не больше 8 строк).
 	const auto releaseRows = [&](uint16 instr, bool fade) -> double
@@ -119,6 +122,20 @@ void CPianoRollWnd::Rebuild()
 			return std::min(32.0, 32768.0 / ins.nFadeOut / speed);
 		return -1.0;
 	};
+	// Громкость ноты по умолчанию — громкость её сэмпла.
+	const auto defaultVolume = [&](uint16 instr, uint8 note) -> int
+	{
+		SAMPLEINDEX smp = instr;
+		if(sndFile.GetNumInstruments())
+		{
+			smp = 0;
+			if(instr && instr <= sndFile.GetNumInstruments() && sndFile.Instruments[instr] && note >= NOTE_MIN && note <= NOTE_MAX)
+				smp = sndFile.Instruments[instr]->Keyboard[note - NOTE_MIN];
+		}
+		if(!smp || smp > sndFile.GetNumSamples())
+			return 64;
+		return std::min(64, sndFile.GetSample(smp).nVolume / 4);
+	};
 	const auto closeTail = [&](CHANNELINDEX c, double at)
 	{
 		if(tailOpen[c] < 0)
@@ -127,6 +144,29 @@ void CPianoRollWnd::Rebuild()
 		n.tailEnd = std::min(n.tailEnd, std::max(at, n.end));
 		tailOpen[c] = -1;
 	};
+	// Эффекты канала, которые меняют звучащую ноту: слайды, портаменто к ноте,
+	// вибрато, арпеджио, громкость. Высота в полутонах: единица слайда — 1/16
+	// полутона за тик, как в линейных слайдах IT и XM.
+	struct ChannelFx
+	{
+		double pitch = 0, target = 0, vibPhase = 0;
+		int vol = 64;
+		uint8 vibSpeed = 0, vibDepth = 0;
+		uint8 memUp = 0, memDown = 0, memPorta = 0, memVolSlide = 0, memArp = 0;
+		NotePoint last{};
+	};
+	std::vector<ChannelFx> fx(m_channels);
+	std::vector<std::pair<uint32, NotePoint>> points;  // (нота, точка)
+	const auto addPoint = [&](CHANNELINDEX c, double at, bool force)
+	{
+		ChannelFx &f = fx[c];
+		NotePoint &pt = f.last;
+		if(!force && pt.pitch == static_cast<float>(f.pitch) && pt.vib == 0.0f && pt.vol == f.vol)
+			return;
+		pt = {at, static_cast<float>(f.pitch), 0.0f, static_cast<uint8>(f.vol)};
+		points.push_back({static_cast<uint32>(active[c]), pt});
+	};
+	static constexpr uint8 VolPortaTable[10] = {0, 1, 4, 8, 16, 32, 64, 96, 128, 255};
 	uint32 row = 0;
 	const auto &order = sndFile.Order();
 	for(ORDERINDEX ord = 0; ord < order.GetLength(); ord++)
@@ -141,13 +181,27 @@ void CPianoRollWnd::Rebuild()
 		const CPattern &pattern = sndFile.Patterns[pat];
 		for(ROWINDEX r = 0; r < pattern.GetNumRows(); r++, row++)
 		{
+			// Смена скорости действует на всю строку, в каком бы канале ни стояла.
+			for(CHANNELINDEX c = 0; c < pattern.GetNumChannels(); c++)
+			{
+				const ModCommand &m = *pattern.GetpModCommand(r, c);
+				for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+				{
+					const auto [cmd, param] = m.GetEffect(slot);
+					if(cmd == CMD_SPEED && param)
+						speed = param;
+				}
+			}
+			const int ticks = std::max(1, static_cast<int>(speed));
 			for(CHANNELINDEX c = 0; c < m_channels && c < pattern.GetNumChannels(); c++)
 			{
 				const ModCommand &m = *pattern.GetpModCommand(r, c);
+				ChannelFx &f = fx[c];
 				if(m.instr)
 					lastInstr[c] = m.instr;
 				// SDx — нота позже на x тиков, SCx — срез через x тиков.
 				double delay = 0.0, cutAt = -1.0;
+				bool porta = (m.volcmd == VOLCMD_TONEPORTAMENTO);
 				for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
 				{
 					const auto [cmd, param] = m.GetEffect(slot);
@@ -157,6 +211,9 @@ void CPianoRollWnd::Rebuild()
 							delay = (param & 0x0F) / speed;
 						else if((param >> 4) == 0x0C)
 							cutAt = (param & 0x0F) / speed;
+					} else if(cmd == CMD_TONEPORTAMENTO || cmd == CMD_TONEPORTAVOL)
+					{
+						porta = true;
 					}
 				}
 				if(m.note == NOTE_NONE)
@@ -169,35 +226,200 @@ void CPianoRollWnd::Rebuild()
 						n.endKind = 2;
 						active[c] = -1;
 					}
-					continue;
-				}
-				const double at = row + delay;
-				closeTail(c, at);
-				if(active[c] >= 0)
+					// Номер инструмента без ноты возвращает громкость сэмпла.
+					if(m.instr && active[c] >= 0)
+						f.vol = defaultVolume(m.instr, m_notes[active[c]].note);
+				} else if(porta && m.IsNote() && active[c] >= 0)
 				{
-					Note &n = m_notes[active[c]];
-					n.end = std::max(n.start, at);
-					n.tailEnd = n.end;
-					n.endKind = 0;
-					if(m.note == NOTE_KEYOFF || m.note == NOTE_FADE)
-					{
-						n.endKind = (m.note == NOTE_KEYOFF) ? 1 : 3;
-						const double rel = releaseRows(n.instr, m.note == NOTE_FADE);
-						n.tailEnd = n.end + (rel >= 0 ? rel : MaxTailRows);
-						tailOpen[c] = active[c];
-					} else if(m.note == NOTE_NOTECUT)
-					{
-						n.endKind = 2;
-					}
-					active[c] = -1;
-				}
-				if(m.IsNote())
+					// Нота с портаменто не начинает новую, а ведёт к себе звучащую.
+					f.target = static_cast<double>(m.note) - m_notes[active[c]].note;
+				} else
 				{
-					active[c] = static_cast<int>(m_notes.size());
-					const double end = (cutAt >= 0 && cutAt > delay) ? row + cutAt : row + 1.0;
-					m_notes.push_back({c, lastInstr[c], m.note, at, end, static_cast<uint8>(cutAt > delay ? 2 : 0), end, ord, r});
-					if(cutAt > delay)
+					const double at = row + delay;
+					closeTail(c, at);
+					if(active[c] >= 0)
+					{
+						Note &n = m_notes[active[c]];
+						n.end = std::max(n.start, at);
+						n.tailEnd = n.end;
+						n.endKind = 0;
+						if(m.note == NOTE_KEYOFF || m.note == NOTE_FADE)
+						{
+							n.endKind = (m.note == NOTE_KEYOFF) ? 1 : 3;
+							const double rel = releaseRows(n.instr, m.note == NOTE_FADE);
+							n.tailEnd = n.end + (rel >= 0 ? rel : MaxTailRows);
+							tailOpen[c] = active[c];
+						} else if(m.note == NOTE_NOTECUT)
+						{
+							n.endKind = 2;
+						}
 						active[c] = -1;
+					}
+					if(m.IsNote())
+					{
+						active[c] = static_cast<int>(m_notes.size());
+						const double end = (cutAt >= 0 && cutAt > delay) ? row + cutAt : row + 1.0;
+						m_notes.push_back({c, lastInstr[c], m.note, at, end, static_cast<uint8>(cutAt > delay ? 2 : 0), end, ord, r});
+						f.pitch = f.target = 0;
+						f.vibPhase = 0;
+						f.vol = defaultVolume(lastInstr[c], m.note);
+						if(m.volcmd == VOLCMD_VOLUME)
+							f.vol = std::min<int>(m.vol, 64);
+						addPoint(c, at, true);
+						if(cutAt > delay)
+							active[c] = -1;
+					}
+				}
+				if(active[c] < 0)
+					continue;
+
+				// Эффекты строки по тикам.
+				double slide = 0, fineSlide = 0, portaSpeed = 0;
+				int volSlide = 0, fineVol = 0, setVol = -1, arp = -1;
+				bool vibrato = false, fineVibrato = false;
+				const auto volumeSlide = [&](uint8 param)
+				{
+					if(!param)
+						param = f.memVolSlide;
+					f.memVolSlide = param;
+					const int x = param >> 4, y = param & 0x0F;
+					if(itLike && y == 0x0F && x)
+						fineVol += x;
+					else if(itLike && x == 0x0F && y)
+						fineVol -= y;
+					else
+						volSlide += x ? x : -y;
+				};
+				const auto pitchSlide = [&](uint8 param, bool up)
+				{
+					uint8 &mem = (up || itLike) ? f.memUp : f.memDown;
+					if(!param)
+						param = mem;
+					mem = param;
+					const double sign = up ? 1.0 : -1.0;
+					if(itLike && param >= 0xF0)
+						fineSlide += sign * (param & 0x0F) / 16.0;
+					else if(itLike && param >= 0xE0)
+						fineSlide += sign * (param & 0x0F) / 64.0;
+					else
+						slide += sign * param / 16.0;
+				};
+				const auto tonePorta = [&](uint8 param)
+				{
+					if(!param)
+						param = f.memPorta;
+					f.memPorta = param;
+					portaSpeed = param / 16.0;
+				};
+				const auto setVibrato = [&](uint8 param, bool fine)
+				{
+					if(param >> 4)
+						f.vibSpeed = param >> 4;
+					if(param & 0x0F)
+						f.vibDepth = param & 0x0F;
+					vibrato = true;
+					fineVibrato = fine;
+				};
+				for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+				{
+					const auto [cmd, param] = m.GetEffect(slot);
+					switch(cmd)
+					{
+					case CMD_PORTAMENTOUP: pitchSlide(param, true); break;
+					case CMD_PORTAMENTODOWN: pitchSlide(param, false); break;
+					case CMD_TONEPORTAMENTO: tonePorta(param); break;
+					case CMD_TONEPORTAVOL: tonePorta(0); volumeSlide(param); break;
+					case CMD_VIBRATO: setVibrato(param, false); break;
+					case CMD_FINEVIBRATO: setVibrato(param, true); break;
+					case CMD_VIBRATOVOL: setVibrato(0, false); volumeSlide(param); break;
+					case CMD_VOLUMESLIDE: volumeSlide(param); break;
+					case CMD_VOLUME: setVol = std::min<int>(param, 64); break;
+					case CMD_ARPEGGIO:
+						arp = param ? param : f.memArp;
+						f.memArp = static_cast<uint8>(arp);
+						break;
+					case CMD_MODCMDEX:
+						switch(param >> 4)
+						{
+						case 0x1: fineSlide += (param & 0x0F) / 16.0; break;
+						case 0x2: fineSlide -= (param & 0x0F) / 16.0; break;
+						case 0xA: fineVol += param & 0x0F; break;
+						case 0xB: fineVol -= param & 0x0F; break;
+						}
+						break;
+					case CMD_XFINEPORTAUPDOWN:
+						if((param >> 4) == 0x1)
+							fineSlide += (param & 0x0F) / 64.0;
+						else if((param >> 4) == 0x2)
+							fineSlide -= (param & 0x0F) / 64.0;
+						break;
+					default:
+						break;
+					}
+				}
+				switch(m.volcmd)
+				{
+				case VOLCMD_VOLUME: setVol = std::min<int>(m.vol, 64); break;
+				case VOLCMD_VOLSLIDEUP: volSlide += m.vol; break;
+				case VOLCMD_VOLSLIDEDOWN: volSlide -= m.vol; break;
+				case VOLCMD_FINEVOLUP: fineVol += m.vol; break;
+				case VOLCMD_FINEVOLDOWN: fineVol -= m.vol; break;
+				case VOLCMD_PORTAUP: slide += m.vol * 4 / 16.0; break;
+				case VOLCMD_PORTADOWN: slide -= m.vol * 4 / 16.0; break;
+				case VOLCMD_VIBRATOSPEED: if(m.vol) f.vibSpeed = m.vol; break;
+				case VOLCMD_VIBRATODEPTH: if(m.vol) f.vibDepth = m.vol; vibrato = true; break;
+				case VOLCMD_TONEPORTAMENTO:
+					tonePorta(itLike ? VolPortaTable[std::min<int>(m.vol, 9)] : static_cast<uint8>(std::min(255, m.vol * 16)));
+					break;
+				default:
+					break;
+				}
+				const double noteStart = m_notes[active[c]].start;
+				for(int t = 0; t < ticks; t++)
+				{
+					if(t == 0)
+					{
+						if(setVol >= 0)
+							f.vol = setVol;
+						f.vol += fineVol;
+						f.pitch += fineSlide;
+					} else
+					{
+						f.vol += volSlide;
+						f.pitch += slide;
+						if(portaSpeed > 0)
+						{
+							if(f.pitch < f.target)
+								f.pitch = std::min(f.target, f.pitch + portaSpeed);
+							else
+								f.pitch = std::max(f.target, f.pitch - portaSpeed);
+						}
+					}
+					f.vol = std::clamp(f.vol, 0, 64);
+					f.pitch = std::clamp(f.pitch, -96.0, 96.0);
+					const double at = row + static_cast<double>(t) / ticks;
+					if(at < noteStart)
+						continue;
+					float vib = 0.0f;
+					if(vibrato && f.vibDepth)
+					{
+						vib = static_cast<float>(std::sin(f.vibPhase * 6.283185307179586 / 64.0) * f.vibDepth / (fineVibrato ? 64.0 : 16.0));
+						f.vibPhase += f.vibSpeed;
+					}
+					if(arp >= 0)
+					{
+						const int step = t % 3;
+						vib += static_cast<float>(step == 1 ? (arp >> 4) : step == 2 ? (arp & 0x0F) : 0);
+					}
+					if(vib != 0.0f || f.last.vib != 0.0f)
+					{
+						// Вибрато и арпеджио — точка на каждом тике.
+						f.last = {at, static_cast<float>(f.pitch), vib, static_cast<uint8>(f.vol)};
+						points.push_back({static_cast<uint32>(active[c]), f.last});
+					} else
+					{
+						addPoint(c, at, false);
+					}
 				}
 			}
 		}
@@ -206,6 +428,18 @@ void CPianoRollWnd::Rebuild()
 	{
 		if(active[c] >= 0)
 			m_notes[active[c]].end = m_notes[active[c]].tailEnd = row;
+	}
+	// Точки каждой ноты подряд, по времени.
+	std::stable_sort(points.begin(), points.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+	m_points.clear();
+	m_points.reserve(points.size());
+	for(const auto &[index, pt] : points)
+	{
+		Note &n = m_notes[index];
+		if(!n.numPoints)
+			n.firstPoint = static_cast<uint32>(m_points.size());
+		n.numPoints++;
+		m_points.push_back(pt);
 	}
 	// Ноты могли сдвинуться задержкой — порядок по началу для поиска видимых.
 	std::stable_sort(m_notes.begin(), m_notes.end(), [](const Note &a, const Note &b) { return a.start < b.start; });
@@ -710,13 +944,29 @@ void CPianoRollWnd::OnPaint()
 		const int bodyStart = rowX(n.start);
 		const int bodyEnd = std::max<int>(rowX(n.end) - 1, bodyStart + 4);
 		const int hgt = std::max(1, m_keyHeight - 2);
+		// Сдвиг по высоте в пикселях: слайды как есть, вибрато хотя бы на пиксель.
+		const auto pointShift = [&](const NotePoint &pt)
+		{
+			int dy = static_cast<int>(std::lround(pt.pitch * m_keyHeight));
+			if(pt.vib != 0.0f)
+			{
+				const int v = static_cast<int>(std::lround(pt.vib * m_keyHeight));
+				dy += v ? v : (pt.vib > 0 ? 1 : -1);
+			}
+			return -dy;
+		};
+		// Громкость — яркость ноты.
+		const auto volColor = [&](int vol) { return blend(25 + 75 * vol / 64); };
+		const NotePoint *pts = n.numPoints ? &m_points[n.firstPoint] : nullptr;
+		const NotePoint lastPt = pts ? pts[n.numPoints - 1] : NotePoint{n.start, 0.0f, 0.0f, 64};
 		// Хвост после === или ~~~: звук ещё гаснет (тоньше и бледнее тела).
 		if(n.tailEnd > n.end)
 		{
 			const int t0 = std::max<int>(bodyEnd, canvas.left), t1 = std::min<int>(rowX(n.tailEnd), canvas.right);
 			if(t1 > t0)
 			{
-				const int th = std::max(1, hgt / 2), ty = y + 1 + (hgt - th) / 2;
+				const int th = std::max(1, hgt / 2), ty = y + 1 + (hgt - th) / 2 - static_cast<int>(std::lround(lastPt.pitch * m_keyHeight));
+				const int level = 25 + 75 * lastPt.vol / 64;
 				if(n.endKind == 3)
 				{
 					// ~~~ — плавное угасание в четыре ступени.
@@ -724,30 +974,58 @@ void CPianoRollWnd::OnPaint()
 					for(int k = 0; k < steps; k++)
 					{
 						const int a = t0 + (t1 - t0) * k / steps, b = t0 + (t1 - t0) * (k + 1) / steps;
-						mem.FillSolidRect(a, ty, std::max(1, b - a), th, blend(45 - k * 10));
+						mem.FillSolidRect(a, ty, std::max(1, b - a), th, blend((45 - k * 10) * level / 100));
 					}
 				} else
 				{
-					mem.FillSolidRect(t0, ty, t1 - t0, th, blend(35));
+					mem.FillSolidRect(t0, ty, t1 - t0, th, blend(35 * level / 100));
 				}
 			}
 		}
-		const int x0 = std::max<int>(bodyStart, canvas.left), x1 = std::min<int>(bodyEnd, canvas.right);
-		if(x1 < x0)
+		if(bodyEnd < canvas.left || bodyStart > canvas.right)
 			continue;
-		const int w = std::max(1, x1 - x0);
-		if(w >= 4 && hgt >= 4)
+		// Тело по кускам между точками: высота и яркость меняются по ходу ноты.
+		// Уголки срезаны только у начала и конца ноты.
+		const auto piece = [&](int a, int b, int dy, COLORREF col, bool first, bool last)
 		{
-			// Срезанные уголки: две полосы вместо прямоугольника.
-			mem.FillSolidRect(x0 + 1, y + 1, w - 2, hgt, color);
-			mem.FillSolidRect(x0, y + 2, w, hgt - 2, color);
+			const int x0 = std::max<int>(a, canvas.left), x1 = std::min<int>(b, canvas.right);
+			if(x1 <= x0 && !(first && last))
+				return;
+			const int w = std::max(1, x1 - x0), yy = y + dy;
+			if(w >= 4 && hgt >= 4)
+			{
+				const int cl = (first && x0 == a) ? 1 : 0, cr = (last && x1 == b) ? 1 : 0;
+				mem.FillSolidRect(x0 + cl, yy + 1, w - cl - cr, hgt, col);
+				mem.FillSolidRect(x0, yy + 2, w, hgt - 2, col);
+			} else
+			{
+				mem.FillSolidRect(x0, yy + 1, w, hgt, col);
+			}
+		};
+		if(!pts)
+		{
+			piece(bodyStart, bodyEnd, 0, color, true, true);
 		} else
 		{
-			mem.FillSolidRect(x0, y + 1, w, hgt, color);
+			uint32 k = 0;
+			// Точки до левого края не рисуем — только последнюю из них.
+			while(k + 1 < n.numPoints && rowX(pts[k + 1].row) < canvas.left)
+				k++;
+			for(; k < n.numPoints; k++)
+			{
+				const int a = (k == 0) ? bodyStart : rowX(pts[k].row);
+				if(a > canvas.right || a >= bodyEnd)
+					break;
+				const bool last = (k + 1 == n.numPoints) || rowX(pts[k + 1].row) >= bodyEnd;
+				const int b = last ? bodyEnd : rowX(pts[k + 1].row);
+				piece(a, b, pointShift(pts[k]), volColor(pts[k].vol), k == 0, last);
+				if(last)
+					break;
+			}
 		}
 		// ^^^ — резкий обрыв: светлая черта на конце.
 		if(n.endKind == 2 && bodyEnd <= canvas.right && bodyEnd >= canvas.left)
-			mem.FillSolidRect(bodyEnd - 1, y + 1, 2, hgt, RGB(240, 240, 245));
+			mem.FillSolidRect(bodyEnd - 1, y + 1 + pointShift(lastPt), 2, hgt, RGB(240, 240, 245));
 	}
 	// Курсор проигрывания (или место, куда его поставили мышью).
 	const double shownCursor = m_seeking ? static_cast<double>(m_seekRow) : (m_cursor >= 0 ? m_cursor : static_cast<double>(m_seekRow));
