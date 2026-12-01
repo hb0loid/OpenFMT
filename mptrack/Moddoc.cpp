@@ -11,6 +11,7 @@
 #include "stdafx.h"
 #include "OpenFMTVersion.h"
 #include "Moddoc.h"
+#include "PianoRoll.h"
 #include "ChannelManagerDlg.h"
 #include "Childfrm.h"
 #include "CleanupSong.h"
@@ -118,6 +119,7 @@ BEGIN_MESSAGE_MAP(CModDoc, CDocument)
 	ON_COMMAND(ID_VIEW_INSTRUMENTS,		&CModDoc::OnEditInstruments)
 	ON_COMMAND(ID_VIEW_COMMENTS,		&CModDoc::OnEditComments)
 	ON_COMMAND(ID_VIEW_EDITHISTORY,		&CModDoc::OnViewEditHistory)
+	ON_COMMAND(ID_VIEW_PIANOROLL,		&CModDoc::OnViewPianoRoll)
 	ON_COMMAND(ID_VIEW_MIDIMAPPING,		&CModDoc::OnViewMIDIMapping)
 	ON_COMMAND(ID_VIEW_MPTHACKS,		&CModDoc::OnViewMPTHacks)
 	ON_COMMAND(ID_EDIT_CLEANUP,			&CModDoc::OnShowCleanup)
@@ -159,6 +161,9 @@ CModDoc::CModDoc()
 
 CModDoc::~CModDoc()
 {
+	if(m_pianoRoll && ::IsWindow(m_pianoRoll->m_hWnd))
+		m_pianoRoll->DestroyWindow();
+	m_pianoRoll = nullptr;
 	ClearLog();
 }
 
@@ -3484,6 +3489,28 @@ void CModDoc::DeserializeViews()
 			break;
 		}
 	}
+}
+
+OPENMPT_NAMESPACE_END
+
+
+OPENMPT_NAMESPACE_BEGIN
+
+void CModDoc::OnViewPianoRoll()
+{
+	if(m_pianoRoll && ::IsWindow(m_pianoRoll->m_hWnd))
+	{
+		m_pianoRoll->ShowWindow(SW_SHOWNORMAL);
+		m_pianoRoll->SetForegroundWindow();
+		return;
+	}
+	auto *wnd = new CPianoRollWnd(*this);
+	if(!wnd->Open())
+	{
+		delete wnd;
+		return;
+	}
+	m_pianoRoll = wnd;
 }
 
 OPENMPT_NAMESPACE_END

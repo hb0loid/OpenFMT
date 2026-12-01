@@ -1339,6 +1339,7 @@
 #define ID_ENVELOPE_ZOOM_OUT            44450
 #define ID_PANIC                        44451
 #define ID_VIEW_EDITHISTORY             44452
+#define ID_VIEW_PIANOROLL               44681
 #define ID_SAMPLE_GRID                  44453
 #define ID_SAMPLE_QUICKFADE             44454
 #define ID_EDIT_MIXPASTE_ITSTYLE        44455
@@ -1392,7 +1393,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        549
-#define _APS_NEXT_COMMAND_VALUE         44681
+#define _APS_NEXT_COMMAND_VALUE         44682
 #define _APS_NEXT_CONTROL_VALUE         2660
 #define _APS_NEXT_SYMED_VALUE           901
 #endif

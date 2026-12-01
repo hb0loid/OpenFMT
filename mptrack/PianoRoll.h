@@ -1,0 +1,70 @@
+/*
+ * PianoRoll.h
+ * -----------
+ * Purpose: Piano roll view of a whole song (view only)
+ * Notes  : Ноты всех каналов по порядку проигрывания: высота по вертикали,
+ *          строки по горизонтали, у каждого канала свой цвет. Во время игры
+ *          курсор идёт по песне, щелчок по ноте открывает её в узоре.
+ * Authors: OpenFMT
+ * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
+ */
+
+#pragma once
+
+#include "openmpt/all/BuildSettings.hpp"
+#include "../soundlib/Snd_defs.h"
+#include <vector>
+
+OPENMPT_NAMESPACE_BEGIN
+
+class CModDoc;
+
+class CPianoRollWnd : public CWnd
+{
+public:
+	explicit CPianoRollWnd(CModDoc &doc) : m_doc(doc) {}
+	bool Open();
+
+protected:
+	struct Note
+	{
+		CHANNELINDEX channel;
+		uint8 note;
+		uint32 start, end;  // строки от начала песни
+		ORDERINDEX order;
+		ROWINDEX row;
+	};
+	CModDoc &m_doc;
+	std::vector<Note> m_notes;
+	std::vector<uint32> m_orderStart;  // первая строка каждой позиции
+	uint32 m_totalRows = 0;
+	int m_low = 36, m_high = 96;
+	double m_rowWidth = 4.0;  // пикселей на строку
+	int m_keyHeight = 7;
+	int m_scrollX = 0, m_scrollY = 0;
+	int64 m_cursor = -1;      // строка проигрывания
+	bool m_follow = true;
+	CHANNELINDEX m_channels = 0;
+
+	void Rebuild();
+	void UpdateScrollBars();
+	COLORREF ChannelColor(CHANNELINDEX c) const;
+	int KeyboardWidth() const;
+	int HeaderHeight() const;
+	CRect Canvas() const;
+
+	afx_msg int OnCreate(LPCREATESTRUCT cs);
+	afx_msg void OnPaint();
+	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
+	afx_msg void OnSize(UINT type, int cx, int cy);
+	afx_msg void OnTimer(UINT_PTR id);
+	afx_msg void OnHScroll(UINT code, UINT pos, CScrollBar *bar);
+	afx_msg void OnVScroll(UINT code, UINT pos, CScrollBar *bar);
+	afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint point);
+	afx_msg void OnLButtonDown(UINT flags, CPoint point);
+	afx_msg void OnKeyDown(UINT ch, UINT rep, UINT flags);
+	void PostNcDestroy() override;
+	DECLARE_MESSAGE_MAP()
+};
+
+OPENMPT_NAMESPACE_END

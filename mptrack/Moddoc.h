@@ -447,6 +447,12 @@ public:
 // Implementation
 public:
 	virtual ~CModDoc();
+	// Окно пианоролла этой песни (закрывается вместе с ней).
+	void PianoRollClosed() { m_pianoRoll = nullptr; }
+	afx_msg void OnViewPianoRoll();
+protected:
+	class CPianoRollWnd *m_pianoRoll = nullptr;
+public:
 
 // Generated message map functions
 public:

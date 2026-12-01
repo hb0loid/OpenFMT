@@ -1780,6 +1780,7 @@
     <ClInclude Include="..\..\mptrack\Notification.h" />
     <ClInclude Include="..\..\mptrack\OPLInstrDlg.h" />
     <ClInclude Include="..\..\mptrack\FTInstrDlg.h" />
+    <ClInclude Include="..\..\mptrack\PianoRoll.h" />
     <ClInclude Include="..\..\soundlib\FMConvert.h" />
     <ClInclude Include="..\..\soundlib\FMVoice.h" />
     <ClInclude Include="..\..\mptrack\PSGInstrDlg.h" />
@@ -2260,6 +2261,7 @@
     <ClCompile Include="..\..\mptrack\OPLExport.cpp" />
     <ClCompile Include="..\..\mptrack\OPLInstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\FTInstrDlg.cpp" />
+    <ClCompile Include="..\..\mptrack\PianoRoll.cpp" />
     <ClCompile Include="..\..\mptrack\PSGInstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PSGMacroCtrl.cpp" />
     <ClCompile Include="..\..\mptrack\ScopeCtrl.cpp" />
