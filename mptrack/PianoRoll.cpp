@@ -534,13 +534,15 @@ BOOL CPianoRollWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	const bool alt = (::GetKeyState(VK_MENU) & 0x8000) != 0;
 	if(flags & MK_CONTROL)
 	{
-		// Ctrl+колесо — влево-вправо.
-		m_scrollX -= steps * std::max(40, canvas.Width() / 8);
-		m_follow = false;
+		// Ctrl+колесо — масштаб по времени вокруг курсора мыши.
+		const double rowAtMouse = (point.x - canvas.left + m_scrollX) / m_rowWidth;
+		m_rowWidth = std::clamp(m_rowWidth * (delta > 0 ? 1.25 : 0.8), 0.05, 40.0);
+		m_scrollX = std::max<int>(0, static_cast<int>(rowAtMouse * m_rowWidth) - static_cast<int>(point.x - canvas.left));
 	} else if(flags & MK_SHIFT)
 	{
-		// Shift+колесо — вверх-вниз.
-		m_scrollY -= steps * m_keyHeight * 3;
+		// Shift+колесо — влево-вправо.
+		m_scrollX -= steps * std::max(40, canvas.Width() / 8);
+		m_follow = false;
 	} else if(alt)
 	{
 		// Alt+колесо — высота клавиш вокруг курсора мыши.
@@ -549,10 +551,8 @@ BOOL CPianoRollWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		m_scrollY = std::max<int>(0, static_cast<int>(noteAtMouse * m_keyHeight) - static_cast<int>(point.y - canvas.top));
 	} else
 	{
-		// Колесо — масштаб по времени вокруг курсора мыши.
-		const double rowAtMouse = (point.x - canvas.left + m_scrollX) / m_rowWidth;
-		m_rowWidth = std::clamp(m_rowWidth * (delta > 0 ? 1.25 : 0.8), 0.05, 40.0);
-		m_scrollX = std::max<int>(0, static_cast<int>(rowAtMouse * m_rowWidth) - static_cast<int>(point.x - canvas.left));
+		// Колесо — вверх-вниз.
+		m_scrollY -= steps * m_keyHeight * 3;
 	}
 	UpdateScrollBars();
 	Invalidate(FALSE);
