@@ -24,6 +24,8 @@ class CPianoRollWnd : public CWnd
 public:
 	explicit CPianoRollWnd(CModDoc &doc) : m_doc(doc) {}
 	bool Open();
+	// Внутри вкладки Piano Roll: дочернее окно вида.
+	bool OpenChild(CWnd *parent);
 
 protected:
 	struct Note
@@ -35,12 +37,15 @@ protected:
 		ROWINDEX row;
 	};
 	CModDoc &m_doc;
+	bool m_child = false;
 	std::vector<Note> m_notes;
 	std::vector<uint32> m_orderStart;  // первая строка каждой позиции
 	uint32 m_totalRows = 0;
 	int m_low = 36, m_high = 96;
 	double m_rowWidth = 4.0;  // пикселей на строку
 	int m_keyHeight = 7;
+	bool m_keyHeightSet = false;  // пользователь менял высоту клавиш (Alt+колесо)
+	void FitKeyHeight();
 	int m_scrollX = 0, m_scrollY = 0;
 	int64 m_cursor = -1;      // строка проигрывания
 	bool m_follow = true;

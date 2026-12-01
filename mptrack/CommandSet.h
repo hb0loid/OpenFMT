@@ -158,6 +158,7 @@ enum CommandID : int
 	kcShowMacroConfig,
 	kcViewMIDImapping,
 	kcViewEditHistory,
+	kcViewPianoRoll,
 	kcViewToggle,
 	kcSwitchToInstrLibrary,
 	kcHelp,

@@ -2753,6 +2753,7 @@ LRESULT CModDoc::OnCustomKeyMsg(WPARAM wParam, LPARAM /*lParam*/)
 		case kcViewSamples: OnEditSamples(); break;
 		case kcViewInstruments: OnEditInstruments(); break;
 		case kcViewComments: OnEditComments(); break;
+		case kcViewPianoRoll: OnViewPianoRoll(); break;
 		case kcViewSongProperties: OnSongProperties(); break;
 		case kcViewTempoSwing: OnViewTempoSwingSettings(); break;
 		case kcShowMacroConfig:	OnSetupZxxMacros(); break;
@@ -3496,21 +3497,10 @@ OPENMPT_NAMESPACE_END
 
 OPENMPT_NAMESPACE_BEGIN
 
+// Пианоролл живёт вкладкой рядом с Patterns и Chips.
 void CModDoc::OnViewPianoRoll()
 {
-	if(m_pianoRoll && ::IsWindow(m_pianoRoll->m_hWnd))
-	{
-		m_pianoRoll->ShowWindow(SW_SHOWNORMAL);
-		m_pianoRoll->SetForegroundWindow();
-		return;
-	}
-	auto *wnd = new CPianoRollWnd(*this);
-	if(!wnd->Open())
-	{
-		delete wnd;
-		return;
-	}
-	m_pianoRoll = wnd;
+	SendMessageToActiveView(WM_MOD_ACTIVATEVIEW, IDD_CONTROL_PIANOROLL, 0);
 }
 
 OPENMPT_NAMESPACE_END

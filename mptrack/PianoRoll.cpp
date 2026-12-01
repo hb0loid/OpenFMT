@@ -56,8 +56,19 @@ bool CPianoRollWnd::Open()
 }
 
 
+bool CPianoRollWnd::OpenChild(CWnd *parent)
+{
+	m_child = true;
+	const CString cls = AfxRegisterWndClass(CS_DBLCLKS, ::LoadCursor(nullptr, IDC_ARROW));
+	return Create(cls, _T(""), WS_CHILD | WS_VISIBLE | WS_HSCROLL | WS_VSCROLL | WS_TABSTOP, CRect(0, 0, 100, 100), parent, 1) != FALSE;
+}
+
+
 void CPianoRollWnd::PostNcDestroy()
 {
+	// Во вкладке окно принадлежит виду и удаляется им.
+	if(m_child)
+		return;
 	// Окно живёт отдельно от документа: сообщаем ему, что окна больше нет.
 	m_doc.PianoRollClosed();
 	delete this;
@@ -182,6 +193,7 @@ void CPianoRollWnd::Rebuild()
 		m_low = std::max<int>(NOTE_MIN, lo - 2);
 		m_high = std::min<int>(NOTE_MAX, hi + 2);
 	}
+	FitKeyHeight();
 	UpdateScrollBars();
 	Invalidate(FALSE);
 }
@@ -472,9 +484,21 @@ void CPianoRollWnd::OnPaint()
 }
 
 
+// Пока высоту клавиш не меняли руками, песня заполняет окно по высоте.
+void CPianoRollWnd::FitKeyHeight()
+{
+	if(m_keyHeightSet || !m_hWnd)
+		return;
+	const CRect canvas = Canvas();
+	const int keys = std::max(1, m_high - m_low + 1);
+	m_keyHeight = std::clamp(canvas.Height() / keys, 4, 20);
+}
+
+
 void CPianoRollWnd::OnSize(UINT type, int cx, int cy)
 {
 	CWnd::OnSize(type, cx, cy);
+	FitKeyHeight();
 	UpdateScrollBars();
 	Invalidate(FALSE);
 }
@@ -482,7 +506,7 @@ void CPianoRollWnd::OnSize(UINT type, int cx, int cy)
 
 void CPianoRollWnd::OnTimer(UINT_PTR id)
 {
-	if(id != RefreshTimer)
+	if(id != RefreshTimer || !IsWindowVisible())
 		return;
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
 	// Песня изменилась (правка узоров) — пересобираем ноты не чаще раза в секунду.
@@ -587,6 +611,7 @@ BOOL CPianoRollWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		// Alt+колесо — высота клавиш вокруг курсора мыши.
 		const double noteAtMouse = (point.y - canvas.top + m_scrollY) / static_cast<double>(m_keyHeight);
 		m_keyHeight = std::clamp(m_keyHeight + (delta > 0 ? 1 : -1), 3, 24);
+		m_keyHeightSet = true;
 		m_scrollY = std::max<int>(0, static_cast<int>(noteAtMouse * m_keyHeight) - static_cast<int>(point.y - canvas.top));
 	} else
 	{
@@ -783,7 +808,7 @@ void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 
 void CPianoRollWnd::OnKeyDown(UINT ch, UINT rep, UINT flags)
 {
-	if(ch == VK_ESCAPE)
+	if(ch == VK_ESCAPE && !m_child)
 	{
 		DestroyWindow();
 		return;

@@ -15,6 +15,7 @@
 #include "Childfrm.h"
 #include "Ctrl_com.h"
 #include "Ctrl_chips.h"
+#include "Ctrl_pianoroll.h"
 #include "Ctrl_gen.h"
 #include "Ctrl_ins.h"
 #include "Ctrl_pat.h"
@@ -368,6 +369,9 @@ bool CModControlView::SetActivePage(Page page, LPARAM lParam)
 		case IDD_CONTROL_CHIPS:
 			page = Page::Chips;
 			break;
+		case IDD_CONTROL_PIANOROLL:
+			page = Page::PianoRoll;
+			break;
 		default:
 			return false;
 	}
@@ -418,6 +422,9 @@ bool CModControlView::SetActivePage(Page page, LPARAM lParam)
 			break;
 		case IDD_CONTROL_CHIPS:
 			pDlg = new CCtrlChips(*this, *GetDocument());
+			break;
+		case IDD_CONTROL_PIANOROLL:
+			pDlg = new CCtrlPianoRoll(*this, *GetDocument());
 			break;
 		default:
 			return false;
@@ -485,6 +492,9 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 			mask |= 64;
 			nCount++;
 		}
+		// Пианоролл есть у любой песни.
+		mask |= 128;
+		nCount++;
 		if (nCount != (UINT)m_TabCtrl.GetItemCount())
 		{
 			UINT count = 0;
@@ -499,6 +509,7 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 			//if (mask & 32) m_TabCtrl.InsertItem(count++, _T("Graph"), IDD_CONTROL_GRAPH, IMAGE_GRAPH); //rewbs.graph
 			if (mask & 16) m_TabCtrl.InsertItem(count++, _T("Comments"), IDD_CONTROL_COMMENTS, IMAGE_COMMENTS);
 			if (mask & 64) m_TabCtrl.InsertItem(count++, _T("Chips"), IDD_CONTROL_CHIPS, IMAGE_CHIP);
+			if (mask & 128) m_TabCtrl.InsertItem(count++, _T("Piano Roll"), IDD_CONTROL_PIANOROLL, IMAGE_PATTERNS);
 		}
 	}
 	// Update child dialogs

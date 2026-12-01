@@ -2874,6 +2874,7 @@ LRESULT CMainFrame::OnCustomKeyMsg(WPARAM wParam, LPARAM lParam)
 		case kcViewTempoSwing:
 		case kcViewMIDImapping:
 		case kcViewEditHistory:
+		case kcViewPianoRoll:
 		case kcViewChannelManager:
 		case kcPlayPatternFromCursor:
 		case kcPlayPatternFromStart:

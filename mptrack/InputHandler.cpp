@@ -445,6 +445,7 @@ CString CInputHandler::GetMenuText(UINT id) const
 		{ ID_PATTERN_MIDIMACRO,   kcShowMacroConfig,        _T("&Zxx Macro Configuration") },
 		{ ID_VIEW_MIDIMAPPING,    kcViewMIDImapping,        _T("&MIDI Mapping") },
 		{ ID_VIEW_EDITHISTORY,    kcViewEditHistory,        _T("Edit &History") },
+		{ ID_VIEW_PIANOROLL,      kcViewPianoRoll,          _T("Piano R&oll") },
 		// Help submenu
 		{ ID_HELPSHOW,        kcHelp, _T("&Help") },
 		{ ID_EXAMPLE_MODULES, kcNull, _T("&Example Modules") },

@@ -729,6 +729,7 @@ static constexpr struct
 	{1853, kcOrderlistPatIgnore, _T("Separator (+++) Index")},
 	{1854, kcOrderlistPatInvalid, _T("Stop (---) Index")},
 	{1855, kcViewEditHistory, _T("View Edit History")},
+	{2133, kcViewPianoRoll, _T("View Piano Roll")},
 	{1856, kcSampleQuickFade, _T("Quick Fade")},
 	{1857, kcSampleXFade, _T("Crossfade Sample Loop")},
 	{1858, kcSelectBeat, _T("Select Beat")},
