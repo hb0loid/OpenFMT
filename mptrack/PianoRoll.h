@@ -45,6 +45,20 @@ protected:
 	int64 m_cursor = -1;      // строка проигрывания
 	bool m_follow = true;
 	CHANNELINDEX m_channels = 0;
+	// Панель каналов справа: подсвеченный канал (остальные бледнеют), прокрутка.
+	int m_focus = -1;
+	std::vector<CString> m_channelLabels;  // имя канала или самый частый инструмент в нём
+	int m_channelScroll = 0;
+	bool m_panning = false;
+	CPoint m_panFrom;
+	int m_panScrollX = 0, m_panScrollY = 0;
+	static constexpr int PanelWidth = 170, ChannelRowHeight = 18;
+	CRect Panel() const;
+	int ChannelAt(CPoint point, int &part) const;  // part: 0 имя, 1 S, 2 M
+	void Solo(CHANNELINDEX c);
+	void Mute(CHANNELINDEX c);
+	void UnmuteAll();
+	void ChannelsChanged();
 
 	void Rebuild();
 	void UpdateScrollBars();
@@ -62,6 +76,11 @@ protected:
 	afx_msg void OnVScroll(UINT code, UINT pos, CScrollBar *bar);
 	afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint point);
 	afx_msg void OnLButtonDown(UINT flags, CPoint point);
+	afx_msg void OnRButtonUp(UINT flags, CPoint point);
+	afx_msg void OnMButtonDown(UINT flags, CPoint point);
+	afx_msg void OnMButtonUp(UINT flags, CPoint point);
+	afx_msg void OnMouseMove(UINT flags, CPoint point);
+	afx_msg void OnCommandRange(UINT id);
 	afx_msg void OnKeyDown(UINT ch, UINT rep, UINT flags);
 	void PostNcDestroy() override;
 	DECLARE_MESSAGE_MAP()

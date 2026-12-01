@@ -12,6 +12,8 @@
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "resource.h"
+#include "UpdateHints.h"
+#include <map>
 #include "../soundlib/Sndfile.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -32,7 +34,12 @@ BEGIN_MESSAGE_MAP(CPianoRollWnd, CWnd)
 	ON_WM_VSCROLL()
 	ON_WM_MOUSEWHEEL()
 	ON_WM_LBUTTONDOWN()
+	ON_WM_RBUTTONUP()
+	ON_WM_MBUTTONDOWN()
+	ON_WM_MBUTTONUP()
+	ON_WM_MOUSEMOVE()
 	ON_WM_KEYDOWN()
+	ON_COMMAND_RANGE(1, 3, &CPianoRollWnd::OnCommandRange)
 END_MESSAGE_MAP()
 
 
@@ -112,6 +119,56 @@ void CPianoRollWnd::Rebuild()
 			m_notes[active[c]].end = row;
 	}
 	m_totalRows = row;
+	// Подписи каналов: своё имя, а у безымянных — номер и самый частый инструмент.
+	{
+		std::vector<std::map<int, int>> uses(m_channels);
+		for(ORDERINDEX ord = 0; ord < order.GetLength(); ord++)
+		{
+			const PATTERNINDEX pat = order[ord];
+			if(pat == PATTERNINDEX_INVALID)
+				break;
+			if(!sndFile.Patterns.IsValidPat(pat))
+				continue;
+			const CPattern &pattern = sndFile.Patterns[pat];
+			for(ROWINDEX r = 0; r < pattern.GetNumRows(); r++)
+				for(CHANNELINDEX c = 0; c < m_channels && c < pattern.GetNumChannels(); c++)
+					if(const auto instr = pattern.GetpModCommand(r, c)->instr; instr)
+						uses[c][instr]++;
+		}
+		m_channelLabels.assign(m_channels, CString());
+		for(CHANNELINDEX c = 0; c < m_channels; c++)
+		{
+			CString name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.ChnSettings[c].szName.str());
+			if(name.IsEmpty())
+			{
+				int best = 0, count = 0;
+				for(const auto &[instr, n] : uses[c])
+					if(n > count) { best = instr; count = n; }
+				CString what;
+				if(best)
+				{
+					if(sndFile.GetNumInstruments() && best <= sndFile.GetNumInstruments() && sndFile.Instruments[best])
+					{
+						const ModInstrument &ins = *sndFile.Instruments[best];
+						what = mpt::ToCString(sndFile.GetCharsetInternal(), ins.name.str());
+						// Безымянный инструмент — имя его сэмпла на средней ноте.
+						if(what.IsEmpty())
+						{
+							const SAMPLEINDEX smp = ins.Keyboard[NOTE_MIDDLEC - NOTE_MIN];
+							if(smp && smp <= sndFile.GetNumSamples())
+								what = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.m_szNames[smp].str());
+						}
+					}
+					else if(best <= sndFile.GetNumSamples())
+						what = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.m_szNames[best].str());
+				}
+				name.Format(_T("%u"), static_cast<unsigned>(c + 1));
+				if(!what.IsEmpty())
+					name += _T(": ") + what;
+			}
+			m_channelLabels[c] = name;
+		}
+	}
 	if(!m_notes.empty())
 	{
 		int lo = NOTE_MAX, hi = NOTE_MIN;
@@ -138,7 +195,71 @@ CRect CPianoRollWnd::Canvas() const
 	GetClientRect(rect);
 	rect.left += KeyboardWidth();
 	rect.top += HeaderHeight();
+	rect.right = std::max<int>(rect.left + 10, rect.right - PanelWidth);
 	return rect;
+}
+
+
+CRect CPianoRollWnd::Panel() const
+{
+	CRect rect;
+	GetClientRect(rect);
+	rect.left = std::max<int>(rect.left, rect.right - PanelWidth);
+	return rect;
+}
+
+
+int CPianoRollWnd::ChannelAt(CPoint point, int &part) const
+{
+	const CRect panel = Panel();
+	if(!panel.PtInRect(point) || point.y < panel.top + HeaderHeight())
+		return -1;
+	const int index = (point.y - panel.top - HeaderHeight()) / ChannelRowHeight + m_channelScroll;
+	if(index < 0 || index >= m_channels)
+		return -1;
+	const int x = point.x - panel.left;
+	part = (x >= PanelWidth - 44 && x < PanelWidth - 24) ? 1 : (x >= PanelWidth - 22 ? 2 : 0);
+	return index;
+}
+
+
+void CPianoRollWnd::ChannelsChanged()
+{
+	m_doc.UpdateAllViews(nullptr, GeneralHint().Channels());
+	Invalidate(FALSE);
+}
+
+
+// Соло как в редакторе узоров: остальные каналы глушатся; повторно — снять всё.
+void CPianoRollWnd::Solo(CHANNELINDEX c)
+{
+	bool alreadySolo = true;
+	for(CHANNELINDEX i = 0; i < m_channels; i++)
+	{
+		if((i == c) == m_doc.IsChannelMuted(i))
+		{
+			alreadySolo = false;
+			break;
+		}
+	}
+	for(CHANNELINDEX i = 0; i < m_channels; i++)
+		m_doc.MuteChannel(i, alreadySolo ? false : (i != c));
+	ChannelsChanged();
+}
+
+
+void CPianoRollWnd::Mute(CHANNELINDEX c)
+{
+	m_doc.MuteChannel(c, !m_doc.IsChannelMuted(c));
+	ChannelsChanged();
+}
+
+
+void CPianoRollWnd::UnmuteAll()
+{
+	for(CHANNELINDEX i = 0; i < m_channels; i++)
+		m_doc.MuteChannel(i, false);
+	ChannelsChanged();
 }
 
 
@@ -240,7 +361,11 @@ void CPianoRollWnd::OnPaint()
 		const int x0 = std::max<int>(rowX(n.start), canvas.left), x1 = std::min<int>(rowX(n.end) - 1, canvas.right);
 		if(x1 < x0)
 			continue;
-		mem.FillSolidRect(x0, y + 1, std::max(1, x1 - x0), std::max(1, m_keyHeight - 2), ChannelColor(n.channel));
+		COLORREF color = ChannelColor(n.channel);
+		// Заглушённые и не выбранные каналы — полупрозрачные (смешаны с фоном).
+		if(m_doc.IsChannelMuted(n.channel) || (m_focus >= 0 && n.channel != m_focus))
+			color = RGB((GetRValue(color) + 3 * GetRValue(back)) / 4, (GetGValue(color) + 3 * GetGValue(back)) / 4, (GetBValue(color) + 3 * GetBValue(back)) / 4);
+		mem.FillSolidRect(x0, y + 1, std::max(1, x1 - x0), std::max(1, m_keyHeight - 2), color);
 	}
 	// Курсор проигрывания.
 	if(m_cursor >= 0)
@@ -263,6 +388,45 @@ void CPianoRollWnd::OnPaint()
 		mem.TextOut(client.left + 4, y + m_keyHeight / 2 - 7, s);
 	}
 	mem.FillSolidRect(client.left, client.top, KeyboardWidth(), HeaderHeight(), back);
+	// Панель каналов: цвет, имя, S, M.
+	{
+		const CRect panel = Panel();
+		mem.FillSolidRect(panel, RGB(28, 30, 34));
+		mem.FillSolidRect(panel.left, panel.top, 1, panel.Height(), RGB(50, 52, 60));
+		mem.SetTextColor(text);
+		mem.TextOut(panel.left + 8, panel.top + 2, _T("Channels"));
+		const CSoundFile &sndFile = m_doc.GetSoundFile();
+		for(int i = m_channelScroll; i < m_channels; i++)
+		{
+			const int y = panel.top + HeaderHeight() + (i - m_channelScroll) * ChannelRowHeight;
+			if(y > panel.bottom)
+				break;
+			const CHANNELINDEX c = static_cast<CHANNELINDEX>(i);
+			const bool muted = m_doc.IsChannelMuted(c);
+			if(m_focus == i)
+				mem.FillSolidRect(panel.left + 1, y, panel.Width() - 1, ChannelRowHeight, RGB(44, 48, 60));
+			mem.FillSolidRect(panel.left + 6, y + 4, 10, ChannelRowHeight - 8, muted ? RGB(70, 72, 80) : ChannelColor(c));
+			CString name = (c < m_channelLabels.size()) ? m_channelLabels[c] : CString();
+			if(name.IsEmpty())
+				name.Format(_T("Channel %d"), i + 1);
+			mem.SetTextColor(muted ? RGB(100, 100, 110) : RGB(210, 210, 220));
+			CRect nameRect(panel.left + 22, y, panel.right - 48, y + ChannelRowHeight);
+			mem.DrawText(name, nameRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+			bool solo = !muted;
+			for(CHANNELINDEX j = 0; j < m_channels && solo; j++)
+				if(j != c && !m_doc.IsChannelMuted(j))
+					solo = false;
+			const auto button = [&](int x, const TCHAR *label, bool on, COLORREF onColor)
+			{
+				CRect r(panel.left + x, y + 2, panel.left + x + 18, y + ChannelRowHeight - 2);
+				mem.FillSolidRect(r, on ? onColor : RGB(44, 46, 52));
+				mem.SetTextColor(on ? RGB(20, 20, 20) : RGB(170, 170, 180));
+				mem.DrawText(label, -1, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+			};
+			button(PanelWidth - 44, _T("S"), solo && m_channels > 1, RGB(240, 200, 80));
+			button(PanelWidth - 22, _T("M"), muted, RGB(230, 90, 90));
+		}
+	}
 	mem.SelectObject(oldFont);
 	dc.BitBlt(0, 0, client.Width(), client.Height(), &mem, 0, 0, SRCCOPY);
 	mem.SelectObject(oldBitmap);
@@ -357,21 +521,38 @@ void CPianoRollWnd::OnVScroll(UINT code, UINT, CScrollBar *)
 
 BOOL CPianoRollWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 {
+	ScreenToClient(&point);
+	const int steps = delta / WHEEL_DELTA;
+	if(Panel().PtInRect(point))
+	{
+		// Над панелью каналов колесо листает список.
+		m_channelScroll = std::clamp(m_channelScroll - steps * 3, 0, std::max(0, static_cast<int>(m_channels) - 1));
+		Invalidate(FALSE);
+		return TRUE;
+	}
+	const CRect canvas = Canvas();
+	const bool alt = (::GetKeyState(VK_MENU) & 0x8000) != 0;
 	if(flags & MK_CONTROL)
 	{
-		// Масштаб по времени вокруг курсора мыши.
-		ScreenToClient(&point);
-		const CRect canvas = Canvas();
+		// Ctrl+колесо — влево-вправо.
+		m_scrollX -= steps * std::max(40, canvas.Width() / 8);
+		m_follow = false;
+	} else if(flags & MK_SHIFT)
+	{
+		// Shift+колесо — вверх-вниз.
+		m_scrollY -= steps * m_keyHeight * 3;
+	} else if(alt)
+	{
+		// Alt+колесо — высота клавиш вокруг курсора мыши.
+		const double noteAtMouse = (point.y - canvas.top + m_scrollY) / static_cast<double>(m_keyHeight);
+		m_keyHeight = std::clamp(m_keyHeight + (delta > 0 ? 1 : -1), 3, 24);
+		m_scrollY = std::max<int>(0, static_cast<int>(noteAtMouse * m_keyHeight) - static_cast<int>(point.y - canvas.top));
+	} else
+	{
+		// Колесо — масштаб по времени вокруг курсора мыши.
 		const double rowAtMouse = (point.x - canvas.left + m_scrollX) / m_rowWidth;
 		m_rowWidth = std::clamp(m_rowWidth * (delta > 0 ? 1.25 : 0.8), 0.05, 40.0);
 		m_scrollX = std::max<int>(0, static_cast<int>(rowAtMouse * m_rowWidth) - static_cast<int>(point.x - canvas.left));
-	} else if(flags & MK_SHIFT)
-	{
-		m_scrollY -= delta / WHEEL_DELTA * m_keyHeight * 3;
-	} else
-	{
-		m_scrollX -= delta / WHEEL_DELTA * std::max(40, Canvas().Width() / 8);
-		m_follow = false;
 	}
 	UpdateScrollBars();
 	Invalidate(FALSE);
@@ -379,9 +560,84 @@ BOOL CPianoRollWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 }
 
 
+void CPianoRollWnd::OnMButtonDown(UINT, CPoint point)
+{
+	m_panning = true;
+	m_panFrom = point;
+	m_panScrollX = m_scrollX;
+	m_panScrollY = m_scrollY;
+	m_follow = false;
+	SetCapture();
+}
+
+
+void CPianoRollWnd::OnMButtonUp(UINT, CPoint)
+{
+	if(m_panning)
+	{
+		m_panning = false;
+		ReleaseCapture();
+	}
+}
+
+
+void CPianoRollWnd::OnMouseMove(UINT, CPoint point)
+{
+	if(!m_panning)
+		return;
+	m_scrollX = m_panScrollX - (point.x - m_panFrom.x);
+	m_scrollY = m_panScrollY - (point.y - m_panFrom.y);
+	UpdateScrollBars();
+	Invalidate(FALSE);
+}
+
+
+void CPianoRollWnd::OnRButtonUp(UINT, CPoint point)
+{
+	int part = 0;
+	const int c = ChannelAt(point, part);
+	if(c < 0)
+		return;
+	m_focus = c;
+	CMenu menu;
+	menu.CreatePopupMenu();
+	menu.AppendMenu(MF_STRING, 1, _T("&Solo"));
+	menu.AppendMenu(MF_STRING | (m_doc.IsChannelMuted(static_cast<CHANNELINDEX>(c)) ? MF_CHECKED : 0), 2, _T("&Mute"));
+	menu.AppendMenu(MF_STRING, 3, _T("&Unmute All"));
+	ClientToScreen(&point);
+	menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, point.x, point.y, this);
+	Invalidate(FALSE);
+}
+
+
+void CPianoRollWnd::OnCommandRange(UINT id)
+{
+	if(m_focus < 0 || m_focus >= m_channels)
+		return;
+	switch(id)
+	{
+	case 1: Solo(static_cast<CHANNELINDEX>(m_focus)); break;
+	case 2: Mute(static_cast<CHANNELINDEX>(m_focus)); break;
+	case 3: UnmuteAll(); break;
+	}
+}
+
+
 void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 {
 	SetFocus();
+	int part = 0;
+	if(const int c = ChannelAt(point, part); c >= 0)
+	{
+		if(part == 1)
+			Solo(static_cast<CHANNELINDEX>(c));
+		else if(part == 2)
+			Mute(static_cast<CHANNELINDEX>(c));
+		else
+			m_focus = (m_focus == c) ? -1 : c;  // подсветить канал или снять подсветку
+		Invalidate(FALSE);
+		return;
+	}
 	const CRect canvas = Canvas();
 	if(!canvas.PtInRect(point))
 		return;
@@ -399,6 +655,8 @@ void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 	}
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
 	ORDERINDEX ord = 0;
+	m_focus = hit ? hit->channel : -1;
+	Invalidate(FALSE);
 	if(hit)
 		ord = hit->order;
 	else
