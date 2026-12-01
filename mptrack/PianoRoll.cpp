@@ -680,6 +680,9 @@ void CPianoRollWnd::OnPaint()
 	// Ноты отсортированы по началу: сразу к первой, что может быть видна.
 	const auto from = std::lower_bound(m_notes.begin(), m_notes.end(), firstRow - m_maxNoteLength,
 		[](const Note &n, double row) { return n.start < row; });
+	// Два прохода: сначала бледные ноты (заглушённые и не выбранные), потом
+	// яркие поверх — иначе бледные закрывали бы яркие и их хвосты.
+	for(int pass = 0; pass < 2; pass++)
 	for(auto it = from; it != m_notes.end() && it->start <= lastRow; ++it)
 	{
 		const Note &n = *it;
@@ -690,8 +693,11 @@ void CPianoRollWnd::OnPaint()
 			continue;
 		const int item = NoteItem(n);
 		COLORREF color = ItemColor(item);
+		const bool dim = ItemMuted(item) || (m_focus >= 0 && item != m_focus);
+		if(dim != (pass == 0))
+			continue;
 		// Заглушённые и не выбранные каналы (инструменты) — полупрозрачные.
-		if(ItemMuted(item) || (m_focus >= 0 && item != m_focus))
+		if(dim)
 			color = RGB((GetRValue(color) + 7 * GetRValue(back)) / 8, (GetGValue(color) + 7 * GetGValue(back)) / 8, (GetBValue(color) + 7 * GetBValue(back)) / 8);
 		const auto blend = [&](int percent)
 		{
