@@ -63,6 +63,8 @@ protected:
 		uint8 note;  // ближайший полутон, куда приехал звук
 		int8 dir;    // +1 вверх, -1 вниз
 		double start, end;
+		uint8 base;      // нота, которую тянет слайд
+		float from, to;  // сдвиг её высоты в начале и в конце слайда, полутоны
 	};
 	std::vector<SlideMark> m_slides;
 	CModDoc &m_doc;

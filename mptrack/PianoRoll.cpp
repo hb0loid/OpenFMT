@@ -16,6 +16,15 @@
 #include <map>
 #include <algorithm>
 #include "../soundlib/Sndfile.h"
+#include <atlbase.h>
+#if MPT_COMPILER_MSVC
+#pragma warning(push)
+#pragma warning(disable : 4458)  // declaration of 'x' hides class member
+#endif
+#include <gdiplus.h>
+#if MPT_COMPILER_MSVC
+#pragma warning(pop)
+#endif
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -159,7 +168,7 @@ void CPianoRollWnd::Rebuild()
 		int8 runDir = 0;
 		uint8 runBase = 0;
 		uint16 runInstr = 0;
-		double runStart = 0, runEnd = 0, runTo = 0;
+		double runStart = 0, runEnd = 0, runFrom = 0, runTo = 0;
 	};
 	std::vector<ChannelFx> fx(m_channels);
 	std::vector<std::pair<uint32, NotePoint>> points;  // (нота, точка)
@@ -182,7 +191,7 @@ void CPianoRollWnd::Rebuild()
 		if(f.runEnd <= f.runStart)
 			return;
 		const int target = std::clamp(static_cast<int>(f.runBase) + static_cast<int>(std::lround(f.runTo)), static_cast<int>(NOTE_MIN), static_cast<int>(NOTE_MAX));
-		m_slides.push_back({c, f.runInstr, static_cast<uint8>(target), f.runDir, f.runStart, f.runEnd});
+		m_slides.push_back({c, f.runInstr, static_cast<uint8>(target), f.runDir, f.runStart, f.runEnd, f.runBase, static_cast<float>(f.runFrom), static_cast<float>(f.runTo)});
 	};
 	static constexpr uint8 VolPortaTable[10] = {0, 1, 4, 8, 16, 32, 64, 96, 128, 255};
 	uint32 row = 0;
@@ -438,6 +447,7 @@ void CPianoRollWnd::Rebuild()
 							f.runBase = n.note;
 							f.runInstr = n.instr;
 							f.runStart = std::max(noteStart, at - tickLen);
+							f.runFrom = before;
 						}
 						f.runEnd = at;
 						f.runTo = f.pitch;
@@ -974,44 +984,21 @@ void CPianoRollWnd::OnPaint()
 	mem.IntersectClipRect(canvas);
 	mem.SelectStockObject(DC_BRUSH);
 	mem.SelectStockObject(NULL_PEN);
+	const auto mix = [](COLORREF a, COLORREF b, int part, int whole)
+	{
+		return RGB((GetRValue(a) * part + GetRValue(b) * (whole - part)) / whole,
+			(GetGValue(a) * part + GetGValue(b) * (whole - part)) / whole,
+			(GetBValue(a) * part + GetBValue(b) * (whole - part)) / whole);
+	};
+	const auto gdipColor = [](COLORREF c) { return Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); };
+	// Сглаженные линии (слайды, вибрато) — через GDI+.
+	auto gfxOwner = std::make_unique<Gdiplus::Graphics>(mem.m_hDC);
+	Gdiplus::Graphics &gfx = *gfxOwner;
+	gfx.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+	gfx.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+	gfx.SetClip(Gdiplus::Rect(canvas.left, canvas.top, canvas.Width(), canvas.Height()));
 	for(int pass = 0; pass < 2; pass++)
 	{
-	// Ноты-слайды: полупрозрачные, с треугольником в сторону движения звука.
-	for(const auto &sl : m_slides)
-	{
-		if(sl.start > lastRow)
-			break;
-		if(sl.end < firstRow)
-			continue;
-		const int item = m_byInstrument ? sl.instr : sl.channel;
-		const bool dim = ItemMuted(item) || (m_focus >= 0 && item != m_focus);
-		if(dim != (pass == 0))
-			continue;
-		const int y = noteY(sl.note);
-		if(y + m_keyHeight < canvas.top || y > canvas.bottom)
-			continue;
-		COLORREF color = ItemColor(item);
-		const int share = dim ? 10 : 38;
-		const COLORREF fill = RGB((GetRValue(color) * share + GetRValue(back) * (100 - share)) / 100,
-			(GetGValue(color) * share + GetGValue(back) * (100 - share)) / 100,
-			(GetBValue(color) * share + GetBValue(back) * (100 - share)) / 100);
-		const int x0 = rowX(sl.start), x1 = std::max<int>(rowX(sl.end), x0 + 4);
-		const int hgt = std::max(1, m_keyHeight - 2);
-		mem.FillSolidRect(x0 + 1, y + 1, x1 - x0 - 2, hgt, fill);
-		mem.FillSolidRect(x0, y + 2, x1 - x0, std::max(1, hgt - 2), fill);
-		if(!dim && hgt >= 5 && x1 - x0 >= 8)
-		{
-			// Треугольник: остриём вверх для слайда вверх, вниз — для вниз.
-			const int th = std::min(hgt - 2, 8), tx = x0 + 3, ty = y + 1 + (hgt - th) / 2;
-			POINT tri[3];
-			if(sl.dir > 0)
-				tri[0] = {tx, ty + th}, tri[1] = {tx + th, ty + th}, tri[2] = {tx + th / 2, ty};
-			else
-				tri[0] = {tx, ty}, tri[1] = {tx + th, ty}, tri[2] = {tx + th / 2, ty + th};
-			::SetDCBrushColor(mem.m_hDC, color);
-			mem.Polygon(tri, 3);
-		}
-	}
 	for(auto it = from; it != m_notes.end() && it->start <= lastRow; ++it)
 	{
 		const Note &n = *it;
@@ -1027,41 +1014,26 @@ void CPianoRollWnd::OnPaint()
 			continue;
 		// Заглушённые и не выбранные каналы (инструменты) — полупрозрачные.
 		if(dim)
-			color = RGB((GetRValue(color) + 7 * GetRValue(back)) / 8, (GetGValue(color) + 7 * GetGValue(back)) / 8, (GetBValue(color) + 7 * GetBValue(back)) / 8);
-		const auto blend = [&](int percent)
-		{
-			return RGB((GetRValue(color) * percent + GetRValue(back) * (100 - percent)) / 100,
-				(GetGValue(color) * percent + GetGValue(back) * (100 - percent)) / 100,
-				(GetBValue(color) * percent + GetBValue(back) * (100 - percent)) / 100);
-		};
+			color = mix(color, back, 1, 8);
+		const auto blend = [&](int percent) { return mix(color, back, percent, 100); };
 		// Тело ноты — пока клавиша нажата; не уже 4 пикселей, чтобы короткие
-		// ноты не терялись при любом масштабе.
+		// ноты не терялись при любом масштабе. Нота всегда ровная на своей
+		// высоте: слайды и вибрато рисуются поверх линиями.
 		const int bodyStart = rowX(n.start);
 		const int bodyEnd = std::max<int>(rowX(n.end) - 1, bodyStart + 4);
 		const int hgt = std::max(1, m_keyHeight - 2);
-		// Сдвиг по высоте в пикселях: слайды как есть, вибрато хотя бы на пиксель.
-		const auto pointShift = [&](const NotePoint &pt)
-		{
-			int dy = static_cast<int>(std::lround(pt.pitch * m_keyHeight));
-			if(pt.vib != 0.0f)
-			{
-				const int v = static_cast<int>(std::lround(pt.vib * m_keyHeight));
-				dy += v ? v : (pt.vib > 0 ? 1 : -1);
-			}
-			return -dy;
-		};
 		// Громкость — яркость ноты.
 		const auto volColor = [&](int vol) { return blend(25 + 75 * vol / 64); };
 		const NotePoint *pts = n.numPoints ? &m_points[n.firstPoint] : nullptr;
-		const NotePoint lastPt = pts ? pts[n.numPoints - 1] : NotePoint{n.start, 0.0f, 0.0f, 64, false};
+		const int lastVol = pts ? pts[n.numPoints - 1].vol : 64;
 		// Хвост после === или ~~~: звук ещё гаснет (тоньше и бледнее тела).
 		if(n.tailEnd > n.end)
 		{
 			const int t0 = std::max<int>(bodyEnd, canvas.left), t1 = std::min<int>(rowX(n.tailEnd), canvas.right);
 			if(t1 > t0)
 			{
-				const int th = std::max(1, hgt / 2), ty = y + 1 + (hgt - th) / 2 - static_cast<int>(std::lround(lastPt.pitch * m_keyHeight));
-				const int level = 25 + 75 * lastPt.vol / 64;
+				const int th = std::max(1, hgt / 2), ty = y + 1 + (hgt - th) / 2;
+				const int level = 25 + 75 * lastVol / 64;
 				if(n.endKind == 3)
 				{
 					// ~~~ — плавное угасание в четыре ступени.
@@ -1079,86 +1051,140 @@ void CPianoRollWnd::OnPaint()
 		}
 		if(bodyEnd < canvas.left || bodyStart > canvas.right)
 			continue;
-		// Тело по кускам между точками: высота и яркость меняются по ходу ноты.
-		// Уголки срезаны только у начала и конца ноты.
-		const auto piece = [&](int a, int b, int dy, COLORREF col, bool first, bool last)
+		// Тело по кускам одной громкости. Уголки срезаны у начала и конца ноты.
+		const auto piece = [&](int a, int b, COLORREF col, bool first, bool last)
 		{
 			const int x0 = std::max<int>(a, canvas.left), x1 = std::min<int>(b, canvas.right);
 			if(x1 <= x0 && !(first && last))
 				return;
-			const int w = std::max(1, x1 - x0), yy = y + dy;
+			const int w = std::max(1, x1 - x0);
 			if(w >= 4 && hgt >= 4)
 			{
 				const int cl = (first && x0 == a) ? 1 : 0, cr = (last && x1 == b) ? 1 : 0;
-				mem.FillSolidRect(x0 + cl, yy + 1, w - cl - cr, hgt, col);
-				mem.FillSolidRect(x0, yy + 2, w, hgt - 2, col);
+				mem.FillSolidRect(x0 + cl, y + 1, w - cl - cr, hgt, col);
+				mem.FillSolidRect(x0, y + 2, w, hgt - 2, col);
 			} else
 			{
-				mem.FillSolidRect(x0, yy + 1, w, hgt, col);
+				mem.FillSolidRect(x0, y + 1, w, hgt, col);
 			}
 		};
+		uint32 k0 = 0;
+		if(pts)
+		{
+			// Точки до левого края не рисуем — только последнюю из них.
+			while(k0 + 1 < n.numPoints && rowX(pts[k0 + 1].row) < canvas.left)
+				k0++;
+		}
 		if(!pts)
 		{
-			piece(bodyStart, bodyEnd, 0, color, true, true);
+			piece(bodyStart, bodyEnd, color, true, true);
 		} else
 		{
-			uint32 k = 0;
-			// Точки до левого края не рисуем — только последнюю из них.
-			while(k + 1 < n.numPoints && rowX(pts[k + 1].row) < canvas.left)
-				k++;
-			std::vector<POINT> band;
-			while(k < n.numPoints)
+			for(uint32 k = k0; k < n.numPoints;)
 			{
 				const int a = (k == 0) ? bodyStart : rowX(pts[k].row);
 				if(a > canvas.right || a >= bodyEnd)
 					break;
-				if(k + 1 < n.numPoints && pts[k + 1].ramp && rowX(pts[k + 1].row) < bodyEnd)
-				{
-					// Плавный участок: лента через точки подряд, пока они плавные
-					// и громкость та же.
-					band.clear();
-					band.push_back({a, y + 1 + pointShift(pts[k])});
-					uint32 e = k + 1;
-					while(true)
-					{
-						const int x = rowX(pts[e].row);
-						const POINT v{x, y + 1 + pointShift(pts[e])};
-						if(band.back().x == x)
-							band.back().y = v.y;
-						else
-							band.push_back(v);
-						if(e + 1 >= n.numPoints || !pts[e + 1].ramp || pts[e + 1].vol != pts[k].vol || rowX(pts[e + 1].row) >= bodyEnd || x > canvas.right)
-							break;
-						e++;
-					}
-					// Толстая линия по середине ноты: толщина поперёк хода, а не по
-					// вертикали — крутой слайд не становится ниточкой.
-					if(band.size() >= 2)
-					{
-						for(auto &v : band)
-							v.y += hgt / 2;
-						HPEN pen = ::CreatePen(PS_SOLID, hgt, volColor(pts[k].vol));
-						HGDIOBJ oldPen = ::SelectObject(mem.m_hDC, pen);
-						mem.Polyline(band.data(), static_cast<int>(band.size()));
-						::SelectObject(mem.m_hDC, oldPen);
-						::DeleteObject(pen);
-					}
-					k = e;
-					continue;
-				}
-				const bool last = (k + 1 == n.numPoints) || rowX(pts[k + 1].row) >= bodyEnd;
-				const int b = last ? bodyEnd : rowX(pts[k + 1].row);
-				piece(a, b, pointShift(pts[k]), volColor(pts[k].vol), k == 0, last);
-				if(last)
-					break;
-				k++;
+				uint32 j = k + 1;
+				while(j < n.numPoints && pts[j].vol == pts[k].vol)
+					j++;
+				const int b = (j < n.numPoints) ? std::min<int>(rowX(pts[j].row), bodyEnd) : bodyEnd;
+				piece(a, b, volColor(pts[k].vol), k == 0, b >= bodyEnd);
+				k = j;
 			}
 		}
 		// ^^^ — резкий обрыв: светлая черта на конце.
 		if(n.endKind == 2 && bodyEnd <= canvas.right && bodyEnd >= canvas.left)
-			mem.FillSolidRect(bodyEnd - 1, y + 1 + pointShift(lastPt), 2, hgt, RGB(240, 240, 245));
+			mem.FillSolidRect(bodyEnd - 1, y + 1, 2, hgt, RGB(240, 240, 245));
+		if(!pts)
+			continue;
+		// Вибрато — тонкая волна по середине ноты; арпеджио — короткие черты на
+		// высотах аккорда. Сама нота при этом не двигается.
+		const COLORREF lineColor = dim ? color : mix(color, RGB(255, 255, 255), 55, 100);
+		const float center = y + 1 + hgt * 0.5f;
+		std::vector<Gdiplus::PointF> wave;
+		bool waveMoves = false;
+		const auto flushWave = [&]()
+		{
+			if(wave.size() >= 2 && waveMoves)
+			{
+				Gdiplus::Pen pen(gdipColor(lineColor), 1.5f);
+				gfx.DrawLines(&pen, wave.data(), static_cast<INT>(wave.size()));
+			}
+			wave.clear();
+			waveMoves = false;
+		};
+		for(uint32 k = k0; k < n.numPoints; k++)
+		{
+			const NotePoint &pt = pts[k];
+			const int x = (k == 0) ? bodyStart : rowX(pt.row);
+			if(x > canvas.right || x > bodyEnd)
+				break;
+			const bool vibratoPoint = pt.ramp && (pt.vib != 0.0f || (k > 0 && pts[k - 1].vib != 0.0f));
+			if(vibratoPoint)
+			{
+				if(wave.empty() && k > 0)
+					wave.push_back({static_cast<float>(rowX(pts[k - 1].row)), center});
+				float v = pt.vib * m_keyHeight;
+				if(v != 0.0f && std::abs(v) < 1.5f)
+					v = v > 0 ? 1.5f : -1.5f;
+				wave.push_back({static_cast<float>(x), center - v});
+				waveMoves = waveMoves || pt.vib != 0.0f;
+				continue;
+			}
+			flushWave();
+			if(!pt.ramp && pt.vib != 0.0f)
+			{
+				const int b = (k + 1 < n.numPoints) ? std::min<int>(rowX(pts[k + 1].row), bodyEnd) : bodyEnd;
+				const int ay = static_cast<int>(center - pt.vib * m_keyHeight);
+				mem.FillSolidRect(x, ay - 1, std::max(2, b - x), 2, lineColor);
+			}
+		}
+		flushWave();
+	}
+	// Ноты-слайды, как в FL: нота там, куда приехал звук, на время скольжения,
+	// с треугольником в сторону движения; ход звука — тонкая прямая к её концу.
+	for(const auto &sl : m_slides)
+	{
+		if(sl.start > lastRow)
+			break;
+		if(sl.end < firstRow)
+			continue;
+		const int item = m_byInstrument ? sl.instr : sl.channel;
+		const bool dim = ItemMuted(item) || (m_focus >= 0 && item != m_focus);
+		if(dim != (pass == 0))
+			continue;
+		const COLORREF color = ItemColor(item);
+		const int x0 = rowX(sl.start), x1 = std::max<int>(rowX(sl.end), x0 + 4);
+		const int hgt = std::max(1, m_keyHeight - 2);
+		const int y = noteY(sl.note);
+		if(y + m_keyHeight >= canvas.top && y <= canvas.bottom)
+		{
+			const COLORREF fill = dim ? mix(color, back, 1, 10) : mix(color, back, 55, 100);
+			mem.FillSolidRect(x0 + 1, y + 1, x1 - x0 - 2, hgt, fill);
+			mem.FillSolidRect(x0, y + 2, x1 - x0, std::max(1, hgt - 2), fill);
+			if(!dim && hgt >= 5 && x1 - x0 >= 10)
+			{
+				const int th = std::min(hgt - 2, 7), tx = x1 - th - 3, ty = y + 1 + (hgt - th) / 2;
+				POINT tri[3];
+				if(sl.dir > 0)
+					tri[0] = {tx, ty + th}, tri[1] = {tx + th + 1, ty + th}, tri[2] = {tx + th / 2, ty};
+				else
+					tri[0] = {tx, ty}, tri[1] = {tx + th + 1, ty}, tri[2] = {tx + th / 2, ty + th};
+				::SetDCBrushColor(mem.m_hDC, mix(color, back, 30, 100));
+				mem.Polygon(tri, 3);
+			}
+		}
+		const float ya = noteY(sl.base) + 1 + hgt * 0.5f - sl.from * m_keyHeight;
+		const float yb = noteY(sl.base) + 1 + hgt * 0.5f - sl.to * m_keyHeight;
+		Gdiplus::Pen pen(gdipColor(dim ? mix(color, back, 1, 6) : color), 2.0f);
+		pen.SetStartCap(Gdiplus::LineCapRound);
+		pen.SetEndCap(Gdiplus::LineCapRound);
+		gfx.DrawLine(&pen, static_cast<float>(x0), ya, static_cast<float>(x1), yb);
 	}
 	}
+	gfx.Flush(Gdiplus::FlushIntentionSync);
+	gfxOwner.reset();
 	mem.RestoreDC(clipState);
 	// Курсор проигрывания (или место, куда его поставили мышью).
 	const double shownCursor = m_seeking ? static_cast<double>(m_seekRow) : (m_cursor >= 0 ? m_cursor : static_cast<double>(m_seekRow));
