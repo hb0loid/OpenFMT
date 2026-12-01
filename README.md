@@ -7,7 +7,7 @@ had. It can import **Furnace** (`.fur`), **DefleMask** (`.dmf`), **VGM**,
 Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) and **FamiTracker**
 (`.ftm`, `.0cc`, `.dnm`) files for editing.
 
-**Status: 0.1.4 — early preview.** Expect rough edges; see *Known issues*.
+**Status: 0.1.5 — early preview.** Expect rough edges; see *Known issues*.
 
 *Русская версия ниже.*
 
@@ -16,7 +16,10 @@ Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) and **FamiTracker**
 - YM2612, YM2151 and SN76489 instruments that live in the sample slots of a
   normal OpenMPT module and play through emulated chips (ymfm).
 - Instrument editors for the FM chips (operators, algorithm, feedback, SSG-EG,
-  LFO, randomize) and a macro editor for the PSG.
+  LFO, randomize) and a macro editor for the PSG. The FM and OPL editors draw
+  the algorithm diagram, mark carriers and modulators, show slider values in
+  plain units, have operator solo/mute for listening and an envelope graph per
+  operator with times in milliseconds that can be edited by dragging.
   Individually converted YM2612 instruments follow the original pattern LFO
   commands on YM2151; chip frequency and depth scales are approximated.
 - Furnace `.fur` and DefleMask `.dmf` import: patterns, orders, instruments
@@ -127,14 +130,18 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
 музыку Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) и **FamiTracker**
 (`.ftm`, `.0cc`, `.dnm`).
 
-**Версия 0.1.4 — ранняя.** Шероховатости есть, см. «Известные проблемы».
+**Версия 0.1.5 — ранняя.** Шероховатости есть, см. «Известные проблемы».
 
 ## Что умеет
 
 - Инструменты YM2612, YM2151 и SN76489 живут в слотах сэмплов обычного модуля
   OpenMPT и звучат через эмуляцию чипов (ymfm).
 - Редакторы FM-инструментов (операторы, алгоритм, обратная связь, SSG-EG, LFO,
-  случайный патч) и редактор макросов PSG.
+  случайный патч) и редактор макросов PSG. Редакторы FM и OPL рисуют схему
+  алгоритма, отмечают несущие и модуляторы, показывают значения ползунков в
+  понятных единицах, дают соло и мьют операторов для прослушивания и график
+  огибающей каждого оператора с длительностями в миллисекундах, который можно
+  тянуть мышью.
   Отдельно переведённые инструменты YM2612 на YM2151 продолжают воспринимать
   исходные команды LFO в паттерне; шкалы частоты и глубины приближаются.
 - Импорт `.fur` и `.dmf`: паттерны, порядок, инструменты (в том числе
