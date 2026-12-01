@@ -99,7 +99,34 @@ void CPianoRollWnd::Rebuild()
 	m_orderStart.clear();
 	m_channels = sndFile.GetNumChannels();
 	std::vector<int> active(m_channels, -1);
+	std::vector<int> tailOpen(m_channels, -1);  // нота с хвостом, ждущая следующего события
 	std::vector<uint16> lastInstr(m_channels, 0);
+	const double speed = std::max<uint32>(sndFile.Order().GetDefaultSpeed(), 1);
+	constexpr double MaxTailRows = 8.0;
+	// Длина хвоста после === и ~~~ в строках: из огибающей громкости и Fadeout
+	// инструмента; без них — до следующей ноты канала (не больше 8 строк).
+	const auto releaseRows = [&](uint16 instr, bool fade) -> double
+	{
+		if(!sndFile.GetNumInstruments() || !instr || instr > sndFile.GetNumInstruments() || !sndFile.Instruments[instr])
+			return -1.0;
+		const ModInstrument &ins = *sndFile.Instruments[instr];
+		if(fade)
+			return ins.nFadeOut ? std::min(32.0, 32768.0 / ins.nFadeOut / speed) : -1.0;
+		const auto &env = ins.VolEnv;
+		if(env.dwFlags[ENV_ENABLED] && env.dwFlags[ENV_SUSTAIN] && env.nSustainEnd < env.size())
+			return std::min(32.0, (env.back().tick - env[env.nSustainEnd].tick) / speed);
+		if(ins.nFadeOut)
+			return std::min(32.0, 32768.0 / ins.nFadeOut / speed);
+		return -1.0;
+	};
+	const auto closeTail = [&](CHANNELINDEX c, double at)
+	{
+		if(tailOpen[c] < 0)
+			return;
+		Note &n = m_notes[tailOpen[c]];
+		n.tailEnd = std::min(n.tailEnd, std::max(at, n.end));
+		tailOpen[c] = -1;
+	};
 	uint32 row = 0;
 	const auto &order = sndFile.Order();
 	for(ORDERINDEX ord = 0; ord < order.GetLength(); ord++)
@@ -119,17 +146,58 @@ void CPianoRollWnd::Rebuild()
 				const ModCommand &m = *pattern.GetpModCommand(r, c);
 				if(m.instr)
 					lastInstr[c] = m.instr;
+				// SDx — нота позже на x тиков, SCx — срез через x тиков.
+				double delay = 0.0, cutAt = -1.0;
+				for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+				{
+					const auto [cmd, param] = m.GetEffect(slot);
+					if(cmd == CMD_S3MCMDEX || cmd == CMD_MODCMDEX)
+					{
+						if((param >> 4) == 0x0D)
+							delay = (param & 0x0F) / speed;
+						else if((param >> 4) == 0x0C)
+							cutAt = (param & 0x0F) / speed;
+					}
+				}
 				if(m.note == NOTE_NONE)
+				{
+					// Срез без ноты обрывает звучащую ноту.
+					if(cutAt >= 0 && active[c] >= 0)
+					{
+						Note &n = m_notes[active[c]];
+						n.end = n.tailEnd = std::max(n.start, row + cutAt);
+						n.endKind = 2;
+						active[c] = -1;
+					}
 					continue;
+				}
+				const double at = row + delay;
+				closeTail(c, at);
 				if(active[c] >= 0)
 				{
-					m_notes[active[c]].end = row;
+					Note &n = m_notes[active[c]];
+					n.end = std::max(n.start, at);
+					n.tailEnd = n.end;
+					n.endKind = 0;
+					if(m.note == NOTE_KEYOFF || m.note == NOTE_FADE)
+					{
+						n.endKind = (m.note == NOTE_KEYOFF) ? 1 : 3;
+						const double rel = releaseRows(n.instr, m.note == NOTE_FADE);
+						n.tailEnd = n.end + (rel >= 0 ? rel : MaxTailRows);
+						tailOpen[c] = active[c];
+					} else if(m.note == NOTE_NOTECUT)
+					{
+						n.endKind = 2;
+					}
 					active[c] = -1;
 				}
 				if(m.IsNote())
 				{
 					active[c] = static_cast<int>(m_notes.size());
-					m_notes.push_back({c, lastInstr[c], m.note, row, row + 1, ord, r});
+					const double end = (cutAt >= 0 && cutAt > delay) ? row + cutAt : row + 1.0;
+					m_notes.push_back({c, lastInstr[c], m.note, at, end, static_cast<uint8>(cutAt > delay ? 2 : 0), end, ord, r});
+					if(cutAt > delay)
+						active[c] = -1;
 				}
 			}
 		}
@@ -137,12 +205,14 @@ void CPianoRollWnd::Rebuild()
 	for(CHANNELINDEX c = 0; c < m_channels; c++)
 	{
 		if(active[c] >= 0)
-			m_notes[active[c]].end = row;
+			m_notes[active[c]].end = m_notes[active[c]].tailEnd = row;
 	}
+	// Ноты могли сдвинуться задержкой — порядок по началу для поиска видимых.
+	std::stable_sort(m_notes.begin(), m_notes.end(), [](const Note &a, const Note &b) { return a.start < b.start; });
 	m_totalRows = row;
 	m_maxNoteLength = 1;
 	for(const auto &n : m_notes)
-		m_maxNoteLength = std::max<uint32>(m_maxNoteLength, n.end - n.start);
+		m_maxNoteLength = std::max<uint32>(m_maxNoteLength, static_cast<uint32>(std::ceil(n.tailEnd - n.start)));
 	// Инструменты песни для режима по инструментам.
 	{
 		std::vector<bool> used(MAX_INSTRUMENTS > MAX_SAMPLES ? MAX_INSTRUMENTS : MAX_SAMPLES, false);
@@ -613,20 +683,53 @@ void CPianoRollWnd::OnPaint()
 	for(auto it = from; it != m_notes.end() && it->start <= lastRow; ++it)
 	{
 		const Note &n = *it;
-		if(n.end < firstRow)
+		if(n.tailEnd < firstRow)
 			continue;
 		const int y = noteY(n.note);
 		if(y + m_keyHeight < canvas.top || y > canvas.bottom)
-			continue;
-		const int x0 = std::max<int>(rowX(n.start), canvas.left), x1 = std::min<int>(rowX(n.end) - 1, canvas.right);
-		if(x1 < x0)
 			continue;
 		const int item = NoteItem(n);
 		COLORREF color = ItemColor(item);
 		// Заглушённые и не выбранные каналы (инструменты) — полупрозрачные.
 		if(ItemMuted(item) || (m_focus >= 0 && item != m_focus))
 			color = RGB((GetRValue(color) + 7 * GetRValue(back)) / 8, (GetGValue(color) + 7 * GetGValue(back)) / 8, (GetBValue(color) + 7 * GetBValue(back)) / 8);
-		const int w = std::max(1, x1 - x0), hgt = std::max(1, m_keyHeight - 2);
+		const auto blend = [&](int percent)
+		{
+			return RGB((GetRValue(color) * percent + GetRValue(back) * (100 - percent)) / 100,
+				(GetGValue(color) * percent + GetGValue(back) * (100 - percent)) / 100,
+				(GetBValue(color) * percent + GetBValue(back) * (100 - percent)) / 100);
+		};
+		// Тело ноты — пока клавиша нажата; не уже 4 пикселей, чтобы короткие
+		// ноты не терялись при любом масштабе.
+		const int bodyStart = rowX(n.start);
+		const int bodyEnd = std::max<int>(rowX(n.end) - 1, bodyStart + 4);
+		const int hgt = std::max(1, m_keyHeight - 2);
+		// Хвост после === или ~~~: звук ещё гаснет (тоньше и бледнее тела).
+		if(n.tailEnd > n.end)
+		{
+			const int t0 = std::max<int>(bodyEnd, canvas.left), t1 = std::min<int>(rowX(n.tailEnd), canvas.right);
+			if(t1 > t0)
+			{
+				const int th = std::max(1, hgt / 2), ty = y + 1 + (hgt - th) / 2;
+				if(n.endKind == 3)
+				{
+					// ~~~ — плавное угасание в четыре ступени.
+					const int steps = 4;
+					for(int k = 0; k < steps; k++)
+					{
+						const int a = t0 + (t1 - t0) * k / steps, b = t0 + (t1 - t0) * (k + 1) / steps;
+						mem.FillSolidRect(a, ty, std::max(1, b - a), th, blend(45 - k * 10));
+					}
+				} else
+				{
+					mem.FillSolidRect(t0, ty, t1 - t0, th, blend(35));
+				}
+			}
+		}
+		const int x0 = std::max<int>(bodyStart, canvas.left), x1 = std::min<int>(bodyEnd, canvas.right);
+		if(x1 < x0)
+			continue;
+		const int w = std::max(1, x1 - x0);
 		if(w >= 4 && hgt >= 4)
 		{
 			// Срезанные уголки: две полосы вместо прямоугольника.
@@ -636,6 +739,9 @@ void CPianoRollWnd::OnPaint()
 		{
 			mem.FillSolidRect(x0, y + 1, w, hgt, color);
 		}
+		// ^^^ — резкий обрыв: светлая черта на конце.
+		if(n.endKind == 2 && bodyEnd <= canvas.right && bodyEnd >= canvas.left)
+			mem.FillSolidRect(bodyEnd - 1, y + 1, 2, hgt, RGB(240, 240, 245));
 	}
 	// Курсор проигрывания (или место, куда его поставили мышью).
 	const double shownCursor = m_seeking ? static_cast<double>(m_seekRow) : (m_cursor >= 0 ? m_cursor : static_cast<double>(m_seekRow));

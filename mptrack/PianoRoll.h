@@ -35,7 +35,9 @@ protected:
 		CHANNELINDEX channel;
 		uint16 instr;  // инструмент (или сэмпл), действующий в канале на этой ноте
 		uint8 note;
-		uint32 start, end;  // строки от начала песни
+		double start, end;  // строки от начала песни (доли — по тикам: SDx, SCx)
+		uint8 endKind;      // 0 следующая нота / конец песни, 1 ===, 2 ^^^, 3 ~~~
+		double tailEnd;     // где гаснет звук после === или ~~~ (= end, если хвоста нет)
 		ORDERINDEX order;
 		ROWINDEX row;
 	};
