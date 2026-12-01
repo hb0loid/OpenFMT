@@ -154,6 +154,12 @@ void CPianoRollWnd::Rebuild()
 		uint8 vibSpeed = 0, vibDepth = 0;
 		uint8 memUp = 0, memDown = 0, memPorta = 0, memVolSlide = 0, memArp = 0;
 		NotePoint last{};
+		// Текущий слайд: от начала до последнего тика, где высота ещё менялась.
+		bool run = false;
+		int8 runDir = 0;
+		uint8 runBase = 0;
+		uint16 runInstr = 0;
+		double runStart = 0, runEnd = 0, runTo = 0;
 	};
 	std::vector<ChannelFx> fx(m_channels);
 	std::vector<std::pair<uint32, NotePoint>> points;  // (нота, точка)
@@ -163,8 +169,20 @@ void CPianoRollWnd::Rebuild()
 		NotePoint &pt = f.last;
 		if(!force && pt.pitch == static_cast<float>(f.pitch) && pt.vib == 0.0f && pt.vol == f.vol)
 			return;
-		pt = {at, static_cast<float>(f.pitch), 0.0f, static_cast<uint8>(f.vol)};
+		pt = {at, static_cast<float>(f.pitch), 0.0f, static_cast<uint8>(f.vol), false};
 		points.push_back({static_cast<uint32>(active[c]), pt});
+	};
+	m_slides.clear();
+	const auto closeRun = [&](CHANNELINDEX c)
+	{
+		ChannelFx &f = fx[c];
+		if(!f.run)
+			return;
+		f.run = false;
+		if(f.runEnd <= f.runStart)
+			return;
+		const int target = std::clamp(static_cast<int>(f.runBase) + static_cast<int>(std::lround(f.runTo)), static_cast<int>(NOTE_MIN), static_cast<int>(NOTE_MAX));
+		m_slides.push_back({c, f.runInstr, static_cast<uint8>(target), f.runDir, f.runStart, f.runEnd});
 	};
 	static constexpr uint8 VolPortaTable[10] = {0, 1, 4, 8, 16, 32, 64, 96, 128, 255};
 	uint32 row = 0;
@@ -221,6 +239,7 @@ void CPianoRollWnd::Rebuild()
 					// Срез без ноты обрывает звучащую ноту.
 					if(cutAt >= 0 && active[c] >= 0)
 					{
+						closeRun(c);
 						Note &n = m_notes[active[c]];
 						n.end = n.tailEnd = std::max(n.start, row + cutAt);
 						n.endKind = 2;
@@ -237,6 +256,7 @@ void CPianoRollWnd::Rebuild()
 				{
 					const double at = row + delay;
 					closeTail(c, at);
+					closeRun(c);
 					if(active[c] >= 0)
 					{
 						Note &n = m_notes[active[c]];
@@ -375,8 +395,11 @@ void CPianoRollWnd::Rebuild()
 					break;
 				}
 				const double noteStart = m_notes[active[c]].start;
+				const double tickLen = 1.0 / ticks;
+				bool rowGlided = false;
 				for(int t = 0; t < ticks; t++)
 				{
+					const double before = f.pitch;
 					if(t == 0)
 					{
 						if(setVol >= 0)
@@ -400,6 +423,26 @@ void CPianoRollWnd::Rebuild()
 					const double at = row + static_cast<double>(t) / ticks;
 					if(at < noteStart)
 						continue;
+					// Высота едет по тикам (не тонкий слайд) — это слайд.
+					const bool gliding = t > 0 && f.pitch != before;
+					if(gliding)
+					{
+						const int8 dir = f.pitch > before ? 1 : -1;
+						if(f.run && f.runDir != dir)
+							closeRun(c);
+						if(!f.run)
+						{
+							const Note &n = m_notes[active[c]];
+							f.run = true;
+							f.runDir = dir;
+							f.runBase = n.note;
+							f.runInstr = n.instr;
+							f.runStart = std::max(noteStart, at - tickLen);
+						}
+						f.runEnd = at;
+						f.runTo = f.pitch;
+						rowGlided = true;
+					}
 					float vib = 0.0f;
 					if(vibrato && f.vibDepth)
 					{
@@ -411,19 +454,30 @@ void CPianoRollWnd::Rebuild()
 						const int step = t % 3;
 						vib += static_cast<float>(step == 1 ? (arp >> 4) : step == 2 ? (arp & 0x0F) : 0);
 					}
-					if(vib != 0.0f || f.last.vib != 0.0f)
+					if(gliding || vib != 0.0f || f.last.vib != 0.0f)
 					{
-						// Вибрато и арпеджио — точка на каждом тике.
-						f.last = {at, static_cast<float>(f.pitch), vib, static_cast<uint8>(f.vol)};
+						// Слайд начинается с прошлого тика на старой высоте.
+						if(gliding && f.last.row < at - tickLen - 1e-9 && f.last.vib == 0.0f)
+						{
+							f.last = {at - tickLen, static_cast<float>(before), 0.0f, static_cast<uint8>(f.vol), false};
+							points.push_back({static_cast<uint32>(active[c]), f.last});
+						}
+						// Слайд и вибрато — плавно по тикам, арпеджио — ступеньками.
+						f.last = {at, static_cast<float>(f.pitch), vib, static_cast<uint8>(f.vol), gliding || (vibrato && arp < 0)};
 						points.push_back({static_cast<uint32>(active[c]), f.last});
 					} else
 					{
 						addPoint(c, at, false);
 					}
 				}
+				if(!rowGlided)
+					closeRun(c);
 			}
 		}
 	}
+	for(CHANNELINDEX c = 0; c < m_channels; c++)
+		closeRun(c);
+	std::sort(m_slides.begin(), m_slides.end(), [](const SlideMark &a, const SlideMark &b) { return a.start < b.start; });
 	for(CHANNELINDEX c = 0; c < m_channels; c++)
 	{
 		if(active[c] >= 0)
@@ -916,7 +970,48 @@ void CPianoRollWnd::OnPaint()
 		[](const Note &n, double row) { return n.start < row; });
 	// Два прохода: сначала бледные ноты (заглушённые и не выбранные), потом
 	// яркие поверх — иначе бледные закрывали бы яркие и их хвосты.
+	const int clipState = mem.SaveDC();
+	mem.IntersectClipRect(canvas);
+	mem.SelectStockObject(DC_BRUSH);
+	mem.SelectStockObject(NULL_PEN);
 	for(int pass = 0; pass < 2; pass++)
+	{
+	// Ноты-слайды: полупрозрачные, с треугольником в сторону движения звука.
+	for(const auto &sl : m_slides)
+	{
+		if(sl.start > lastRow)
+			break;
+		if(sl.end < firstRow)
+			continue;
+		const int item = m_byInstrument ? sl.instr : sl.channel;
+		const bool dim = ItemMuted(item) || (m_focus >= 0 && item != m_focus);
+		if(dim != (pass == 0))
+			continue;
+		const int y = noteY(sl.note);
+		if(y + m_keyHeight < canvas.top || y > canvas.bottom)
+			continue;
+		COLORREF color = ItemColor(item);
+		const int share = dim ? 10 : 38;
+		const COLORREF fill = RGB((GetRValue(color) * share + GetRValue(back) * (100 - share)) / 100,
+			(GetGValue(color) * share + GetGValue(back) * (100 - share)) / 100,
+			(GetBValue(color) * share + GetBValue(back) * (100 - share)) / 100);
+		const int x0 = rowX(sl.start), x1 = std::max<int>(rowX(sl.end), x0 + 4);
+		const int hgt = std::max(1, m_keyHeight - 2);
+		mem.FillSolidRect(x0 + 1, y + 1, x1 - x0 - 2, hgt, fill);
+		mem.FillSolidRect(x0, y + 2, x1 - x0, std::max(1, hgt - 2), fill);
+		if(!dim && hgt >= 5 && x1 - x0 >= 8)
+		{
+			// Треугольник: остриём вверх для слайда вверх, вниз — для вниз.
+			const int th = std::min(hgt - 2, 8), tx = x0 + 3, ty = y + 1 + (hgt - th) / 2;
+			POINT tri[3];
+			if(sl.dir > 0)
+				tri[0] = {tx, ty + th}, tri[1] = {tx + th, ty + th}, tri[2] = {tx + th / 2, ty};
+			else
+				tri[0] = {tx, ty}, tri[1] = {tx + th, ty}, tri[2] = {tx + th / 2, ty + th};
+			::SetDCBrushColor(mem.m_hDC, color);
+			mem.Polygon(tri, 3);
+		}
+	}
 	for(auto it = from; it != m_notes.end() && it->start <= lastRow; ++it)
 	{
 		const Note &n = *it;
@@ -958,7 +1053,7 @@ void CPianoRollWnd::OnPaint()
 		// Громкость — яркость ноты.
 		const auto volColor = [&](int vol) { return blend(25 + 75 * vol / 64); };
 		const NotePoint *pts = n.numPoints ? &m_points[n.firstPoint] : nullptr;
-		const NotePoint lastPt = pts ? pts[n.numPoints - 1] : NotePoint{n.start, 0.0f, 0.0f, 64};
+		const NotePoint lastPt = pts ? pts[n.numPoints - 1] : NotePoint{n.start, 0.0f, 0.0f, 64, false};
 		// Хвост после === или ~~~: звук ещё гаснет (тоньше и бледнее тела).
 		if(n.tailEnd > n.end)
 		{
@@ -1011,22 +1106,60 @@ void CPianoRollWnd::OnPaint()
 			// Точки до левого края не рисуем — только последнюю из них.
 			while(k + 1 < n.numPoints && rowX(pts[k + 1].row) < canvas.left)
 				k++;
-			for(; k < n.numPoints; k++)
+			std::vector<POINT> band;
+			while(k < n.numPoints)
 			{
 				const int a = (k == 0) ? bodyStart : rowX(pts[k].row);
 				if(a > canvas.right || a >= bodyEnd)
 					break;
+				if(k + 1 < n.numPoints && pts[k + 1].ramp && rowX(pts[k + 1].row) < bodyEnd)
+				{
+					// Плавный участок: лента через точки подряд, пока они плавные
+					// и громкость та же.
+					band.clear();
+					band.push_back({a, y + 1 + pointShift(pts[k])});
+					uint32 e = k + 1;
+					while(true)
+					{
+						const int x = rowX(pts[e].row);
+						const POINT v{x, y + 1 + pointShift(pts[e])};
+						if(band.back().x == x)
+							band.back().y = v.y;
+						else
+							band.push_back(v);
+						if(e + 1 >= n.numPoints || !pts[e + 1].ramp || pts[e + 1].vol != pts[k].vol || rowX(pts[e + 1].row) >= bodyEnd || x > canvas.right)
+							break;
+						e++;
+					}
+					// Толстая линия по середине ноты: толщина поперёк хода, а не по
+					// вертикали — крутой слайд не становится ниточкой.
+					if(band.size() >= 2)
+					{
+						for(auto &v : band)
+							v.y += hgt / 2;
+						HPEN pen = ::CreatePen(PS_SOLID, hgt, volColor(pts[k].vol));
+						HGDIOBJ oldPen = ::SelectObject(mem.m_hDC, pen);
+						mem.Polyline(band.data(), static_cast<int>(band.size()));
+						::SelectObject(mem.m_hDC, oldPen);
+						::DeleteObject(pen);
+					}
+					k = e;
+					continue;
+				}
 				const bool last = (k + 1 == n.numPoints) || rowX(pts[k + 1].row) >= bodyEnd;
 				const int b = last ? bodyEnd : rowX(pts[k + 1].row);
 				piece(a, b, pointShift(pts[k]), volColor(pts[k].vol), k == 0, last);
 				if(last)
 					break;
+				k++;
 			}
 		}
 		// ^^^ — резкий обрыв: светлая черта на конце.
 		if(n.endKind == 2 && bodyEnd <= canvas.right && bodyEnd >= canvas.left)
 			mem.FillSolidRect(bodyEnd - 1, y + 1 + pointShift(lastPt), 2, hgt, RGB(240, 240, 245));
 	}
+	}
+	mem.RestoreDC(clipState);
 	// Курсор проигрывания (или место, куда его поставили мышью).
 	const double shownCursor = m_seeking ? static_cast<double>(m_seekRow) : (m_cursor >= 0 ? m_cursor : static_cast<double>(m_seekRow));
 	if(shownCursor >= 0)

@@ -51,8 +51,20 @@ protected:
 		float pitch;
 		float vib;
 		uint8 vol;
+		bool ramp;  // от прошлой точки сюда — плавно (слайд, вибрато), иначе ступенькой
 	};
 	std::vector<NotePoint> m_points;
+	// Нота-слайд, как в FL: сама не звучит, показывает, куда и за какое время
+	// уезжает высота звучащей ноты (E/F, G).
+	struct SlideMark
+	{
+		CHANNELINDEX channel;
+		uint16 instr;
+		uint8 note;  // ближайший полутон, куда приехал звук
+		int8 dir;    // +1 вверх, -1 вниз
+		double start, end;
+	};
+	std::vector<SlideMark> m_slides;
 	CModDoc &m_doc;
 	bool m_child = false;
 	std::vector<Note> m_notes;
