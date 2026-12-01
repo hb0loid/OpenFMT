@@ -18,6 +18,21 @@ OPENMPT_NAMESPACE_BEGIN
 
 class CSoundFile;
 
+// Схема алгоритма YM2612 / YM2151: какие операторы кого модулируют, какие
+// звучат (несущие) и где обратная связь.
+class FMAlgorithmView : public CWnd
+{
+public:
+	void Create(CWnd *parent, UINT id);
+	void SetAlgorithm(int algorithm, int feedback);
+
+protected:
+	int m_algorithm = 0, m_feedback = 0;
+	afx_msg void OnPaint();
+	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
+	DECLARE_MESSAGE_MAP()
+};
+
 class OPLInstrDlg : public DialogBase
 {
 	CButton m_additive, m_sustain[2], m_scaleEnv[2], m_vibrato[2], m_tremolo[2];
@@ -48,6 +63,7 @@ class OPLInstrDlg : public DialogBase
 	CStatic m_extraLabel[4];
 	CSliderCtrl m_extraSlider[4];
 	CButton m_randomButton;
+	FMAlgorithmView m_algorithmView;
 	// YM2612 <-> YM2151 для этого инструмента.
 	CButton m_convertButton;
 	// OPL -> YM2612 / YM2151.

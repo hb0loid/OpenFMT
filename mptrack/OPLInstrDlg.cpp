@@ -10,6 +10,7 @@
 #include "stdafx.h"
 #include <random>
 #include "OPLInstrDlg.h"
+#include "Mainfrm.h"
 #include "resource.h"
 #include "UpdateHints.h"
 #include "WindowMessages.h"
@@ -17,6 +18,172 @@
 #include "../soundlib/Sndfile.h"
 
 OPENMPT_NAMESPACE_BEGIN
+
+BEGIN_MESSAGE_MAP(FMAlgorithmView, CWnd)
+	ON_WM_PAINT()
+	ON_WM_ERASEBKGND()
+END_MESSAGE_MAP()
+
+
+void FMAlgorithmView::Create(CWnd *parent, UINT id)
+{
+	CWnd::Create(AfxRegisterWndClass(0, ::LoadCursor(nullptr, IDC_ARROW)), _T(""), WS_CHILD | WS_VISIBLE, CRect(0, 0, 10, 10), parent, id);
+}
+
+
+void FMAlgorithmView::SetAlgorithm(int algorithm, int feedback)
+{
+	algorithm &= 7;
+	feedback &= 7;
+	if(algorithm == m_algorithm && feedback == m_feedback && m_hWnd)
+		return;
+	m_algorithm = algorithm;
+	m_feedback = feedback;
+	if(m_hWnd)
+		Invalidate(FALSE);
+}
+
+
+void FMAlgorithmView::OnPaint()
+{
+	CPaintDC dc(this);
+	CRect rect;
+	GetClientRect(rect);
+	CDC mem;
+	mem.CreateCompatibleDC(&dc);
+	CBitmap bitmap;
+	bitmap.CreateCompatibleBitmap(&dc, rect.Width(), rect.Height());
+	CBitmap *oldBitmap = mem.SelectObject(&bitmap);
+	const COLORREF back = ::GetSysColor(COLOR_BTNFACE), text = ::GetSysColor(COLOR_BTNTEXT),
+		line = ::GetSysColor(COLOR_BTNTEXT), carrier = ::GetSysColor(COLOR_HIGHLIGHT), carrierText = ::GetSysColor(COLOR_HIGHLIGHTTEXT),
+		frame = ::GetSysColor(COLOR_BTNSHADOW), dim = ::GetSysColor(COLOR_GRAYTEXT);
+	mem.FillSolidRect(rect, back);
+
+	// Положение операторов (столбец, ряд) и связи "кто кого модулирует" для
+	// восьми алгоритмов YM2612 / YM2151. Сигнал идёт слева направо, несущие
+	// справа соединены с выходом.
+	struct Pos { double col, row; };
+	struct Algo { Pos pos[4]; uint8 edges[4][2]; int numEdges; int cols; double rows; };
+	static constexpr Algo algos[8] =
+	{
+		{{{0, 0}, {1, 0}, {2, 0}, {3, 0}}, {{0, 1}, {1, 2}, {2, 3}}, 3, 4, 1},
+		{{{0, 0}, {0, 1}, {1, 0.5}, {2, 0.5}}, {{0, 2}, {1, 2}, {2, 3}}, 3, 3, 2},
+		{{{1, 0}, {0, 1}, {1, 1}, {2, 0.5}}, {{0, 3}, {1, 2}, {2, 3}}, 3, 3, 2},
+		{{{0, 0}, {1, 0}, {1, 1}, {2, 0.5}}, {{0, 1}, {1, 3}, {2, 3}}, 3, 3, 2},
+		{{{0, 0}, {1, 0}, {0, 1}, {1, 1}}, {{0, 1}, {2, 3}}, 2, 2, 2},
+		{{{0, 1}, {1, 0}, {1, 1}, {1, 2}}, {{0, 1}, {0, 2}, {0, 3}}, 3, 2, 3},
+		{{{0, 0}, {1, 0}, {1, 1}, {1, 2}}, {{0, 1}}, 1, 2, 3},
+		{{{0, 0}, {1, 0}, {2, 0}, {3, 0}}, {}, 0, 4, 1},
+	};
+	static constexpr uint8 carriers[8] = {0x08, 0x08, 0x08, 0x08, 0x0A, 0x0E, 0x0E, 0x0F};
+	const Algo &a = algos[m_algorithm];
+
+	auto *oldFont = mem.SelectObject(CMainFrame::GetGUIFont());
+	mem.SetBkMode(TRANSPARENT);
+	CString title;
+	if(m_feedback)
+		title.Format(_T("Algorithm %d, feedback %d"), m_algorithm, m_feedback);
+	else
+		title.Format(_T("Algorithm %d"), m_algorithm);
+	CRect titleRect(rect.left + 4, rect.top + 2, rect.right - 4, rect.top + 16);
+	mem.SetTextColor(dim);
+	mem.DrawText(title, titleRect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+
+	const int top = rect.top + 22, bottom = rect.bottom - 2;
+	const int outWidth = 44;
+	const int left = rect.left + 22, right = rect.right - outWidth;
+	const int rowsSpan = static_cast<int>(std::max(a.rows, 1.0) + 0.5);
+	const int boxH = std::clamp((bottom - top) / std::max(rowsSpan, 1) - 8, 14, 28);
+	const int cellW = (right - left) / std::max(a.cols, 1);
+	const int boxW = std::clamp(cellW - 30, 22, 44);
+	const auto boxRect = [&](int op)
+	{
+		const double rowsUsed = std::max(a.rows, 1.0);
+		const int rowStep = (bottom - top) / static_cast<int>(rowsUsed + 0.5);
+		const int cx = left + static_cast<int>((a.pos[op].col + 0.5) * cellW);
+		const int cy = top + static_cast<int>((a.pos[op].row + 0.5) * rowStep);
+		return CRect(cx - boxW / 2, cy - boxH / 2, cx + boxW / 2, cy + boxH / 2);
+	};
+
+	CPen pen(PS_SOLID, 1, line);
+	CPen *oldPen = mem.SelectObject(&pen);
+	CBrush lineBrush(line);
+	const auto arrowHead = [&](CPoint tip, int dx)
+	{
+		const POINT pts[3] = {{tip.x, tip.y}, {tip.x - 5 * dx, tip.y - 3}, {tip.x - 5 * dx, tip.y + 3}};
+		CBrush *ob = mem.SelectObject(&lineBrush);
+		mem.Polygon(pts, 3);
+		mem.SelectObject(ob);
+	};
+	// Связи модуляции.
+	for(int e = 0; e < a.numEdges; e++)
+	{
+		const CRect from = boxRect(a.edges[e][0]), to = boxRect(a.edges[e][1]);
+		const CPoint p0(from.right, from.CenterPoint().y), p1(to.left - 1, to.CenterPoint().y);
+		const int midX = (p0.x + p1.x) / 2;
+		mem.MoveTo(p0);
+		mem.LineTo(midX, p0.y);
+		mem.LineTo(midX, p1.y);
+		mem.LineTo(p1);
+		arrowHead(p1, 1);
+	}
+	// Выход: от несущих к общей шине справа.
+	const int busX = right + 8;
+	int busTop = INT_MAX, busBottom = INT_MIN;
+	for(int op = 0; op < 4; op++)
+	{
+		if(!(carriers[m_algorithm] & (1 << op)))
+			continue;
+		const CRect r = boxRect(op);
+		const int y = r.CenterPoint().y;
+		mem.MoveTo(r.right, y);
+		mem.LineTo(busX, y);
+		busTop = std::min(busTop, y);
+		busBottom = std::max(busBottom, y);
+	}
+	const int outY = (busTop + busBottom) / 2;
+	mem.MoveTo(busX, busTop);
+	mem.LineTo(busX, busBottom + 1);
+	mem.MoveTo(busX, outY);
+	mem.LineTo(busX + 12, outY);
+	arrowHead(CPoint(busX + 12, outY), 1);
+	CRect outRect(busX + 14, outY - 8, rect.right, outY + 8);
+	mem.SetTextColor(text);
+	mem.DrawText(_T("Out"), outRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+	// Обратная связь оператора 1: петля над ним.
+	{
+		const CRect r = boxRect(0);
+		CPen fbPen(PS_SOLID, 1, m_feedback ? line : frame);
+		CPen *op = mem.SelectObject(&fbPen);
+		const int y = r.top - 4;
+		mem.MoveTo(r.right - 4, r.top);
+		mem.LineTo(r.right - 4, y);
+		mem.LineTo(r.left - 8, y);
+		mem.LineTo(r.left - 8, r.CenterPoint().y);
+		mem.LineTo(r.left, r.CenterPoint().y);
+		mem.SelectObject(op);
+	}
+
+	// Операторы: несущие закрашены.
+	for(int op = 0; op < 4; op++)
+	{
+		const CRect r = boxRect(op);
+		const bool isCarrier = (carriers[m_algorithm] >> op) & 1;
+		mem.FillSolidRect(r, isCarrier ? carrier : back);
+		mem.Draw3dRect(r, isCarrier ? carrier : line, isCarrier ? carrier : line);
+		CString num;
+		num.Format(_T("%d"), op + 1);
+		mem.SetTextColor(isCarrier ? carrierText : text);
+		CRect tr = r;
+		mem.DrawText(num, tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	}
+	mem.SelectObject(oldPen);
+	mem.SelectObject(oldFont);
+	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
+	mem.SelectObject(oldBitmap);
+}
+
 
 BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_WM_HSCROLL()
@@ -98,7 +265,9 @@ constexpr OPN2Param Algorithm{0, 0, 7}, Feedback{0, 3, 7};
 constexpr int OPN2Rows = 9;   // параметров в операторе, нарисованных в ресурсах
 constexpr int OPN2AmRows = 1;  // ряд флажка AM под операторами
 constexpr int OPN2LayoutRows = OPN2Rows + 1 + OPN2AmRows;  // плюс SSG-EG / Detune 2 и флажок AM
-constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720, ConvertButtonId = 2721;
+constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720, ConvertButtonId = 2721, AlgorithmViewId = 2724;
+// Высота полосы со схемой алгоритма (в единицах диалога).
+constexpr int AlgorithmRowDLU = 64;
 // Строка LFO: подписи 2730+, ползунки 2740+ (по полю FMLfo), флажок «задать
 // LFO чипа» 2732, флажки AM операторов 2750-2753.
 constexpr int LfoLabelId = 2730, LfoSliderId = 2740, LfoSetChipId = 2732, AmCheckId = 2750;
@@ -171,7 +340,9 @@ BOOL OPLInstrDlg::OnInitDialog()
 		}
 		// Минимум нарочно меньше нарисованного: вкладке сэмплов часто достаётся
 		// полоса ниже диалога, и тогда нижние ряды уезжали бы за край.
-		m_minimumHeight = m_designedRects[IDC_OPN2_GROUP1].top + 24 + OPN2LayoutRows * OPN2MinRow + 20;
+		CRect algoRow(0, 0, 0, AlgorithmRowDLU);
+		MapDialogRect(algoRow);
+		m_minimumHeight = m_designedRects[IDC_OPN2_GROUP1].top + 24 + algoRow.Height() + OPN2LayoutRows * OPN2MinRow + 20;
 		return TRUE;
 	}
 	CreateExtraControls();
@@ -216,7 +387,9 @@ CSize OPLInstrDlg::GetPreferredSize() const
 	const int rowTop = label.top - group.top;
 	CRect lfoRow(0, 0, 0, 16);
 	const_cast<OPLInstrDlg *>(this)->MapDialogRect(lfoRow);
-	return CSize(group.left * 2 + column * 4, group.top + lfoRow.Height() + rowTop + OPN2LayoutRows * std::max<int>(unit.Height(), OPN2MinRow) + 20);
+	CRect algoRow(0, 0, 0, AlgorithmRowDLU);
+	const_cast<OPLInstrDlg *>(this)->MapDialogRect(algoRow);
+	return CSize(group.left * 2 + column * 4, group.top + lfoRow.Height() + algoRow.Height() + rowTop + OPN2LayoutRows * std::max<int>(unit.Height(), OPN2MinRow) + 20);
 }
 
 
@@ -299,7 +472,11 @@ void OPLInstrDlg::LayoutOPN2()
 	// Под строкой алгоритма — строка LFO, рамки операторов опускаются на неё.
 	CRect lfoRow(0, 0, 0, 16);
 	MapDialogRect(lfoRow);
-	const int groupTop = group.top + lfoRow.Height();
+	CRect algoRow(0, 0, 0, AlgorithmRowDLU);
+	MapDialogRect(algoRow);
+	const int groupTop = group.top + lfoRow.Height() + algoRow.Height();
+	if(m_algorithmView.m_hWnd)
+		m_algorithmView.SetWindowPos(nullptr, margin, group.top + lfoRow.Height(), std::min(usedWidth, algoRow.Height() * 6), algoRow.Height() - 4, SWP_NOZORDER | SWP_NOACTIVATE);
 	const int rowTop = label.top - group.top;
 	const int available = client.Height() - groupTop - 6 - rowTop - 8;
 	const int rowHeight = std::max(available / OPN2LayoutRows, OPN2MinRow);
@@ -410,6 +587,7 @@ void OPLInstrDlg::CreateExtraControls()
 		}
 		m_lfoSetChip.Create(_T("Set chip LFO"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, placeholder, this, LfoSetChipId);
 		m_lfoSetChip.SetFont(font);
+		m_algorithmView.Create(this, AlgorithmViewId);
 	}
 	// Кнопка случайного патча. У YM2612 её ставит раскладка, у OPL — сюда:
 	// в просвет между флажком и обратной связью в верхней строке.
@@ -640,6 +818,8 @@ void OPLInstrDlg::SetPatch(OPLPatch &patch)
 void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo)
 {
 	SetDlgItemText(2558, opm ? _T("YM2151 / OPM") : _T("YM2612 / OPN2"));
+	if(m_algorithmView.m_hWnd)
+		m_algorithmView.SetAlgorithm(patch[0] & 7, (patch[0] >> 3) & 7);
 	if(m_convertButton.m_hWnd)
 		m_convertButton.SetWindowText(opm ? _T("To YM2612") : _T("To YM2151"));
 	m_isOPM = opm;
@@ -713,6 +893,8 @@ void OPLInstrDlg::OnExtraClicked(UINT)
 
 void OPLInstrDlg::OPN2ParamsChanged()
 {
+	if(m_algorithmView.m_hWnd)
+		m_algorithmView.SetAlgorithm(static_cast<int>(GetDlgItem(IDC_OPN2_FIRST)->SendMessage(TBM_GETPOS)), static_cast<int>(GetDlgItem(IDC_OPN2_FIRST + 1)->SendMessage(TBM_GETPOS)));
 	if(!m_opn2Patch)
 		return;
 	OPN2Patch patch = *m_opn2Patch;
