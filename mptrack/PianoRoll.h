@@ -47,6 +47,15 @@ protected:
 	CHANNELINDEX m_channels = 0;
 	// Панель каналов справа: подсвеченный канал (остальные бледнеют), прокрутка.
 	int m_focus = -1;
+	// Каналы в соло (можно несколько); пусто — соло нет.
+	std::vector<bool> m_solo;
+	// Перетаскивание позиции по полосе сверху.
+	bool m_seeking = false;
+	int64 m_seekRow = -1;
+	void SeekTo(CPoint point, bool play);
+	struct OrderPos { ORDERINDEX order; ROWINDEX row; };
+	bool RowToPos(double row, OrderPos &pos) const;
+	void ApplySolo();
 	std::vector<CString> m_channelLabels;  // имя канала или самый частый инструмент в нём
 	int m_channelScroll = 0;
 	bool m_panning = false;
@@ -80,6 +89,7 @@ protected:
 	afx_msg void OnMButtonDown(UINT flags, CPoint point);
 	afx_msg void OnMButtonUp(UINT flags, CPoint point);
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
+	afx_msg void OnLButtonUp(UINT flags, CPoint point);
 	afx_msg void OnCommandRange(UINT id);
 	afx_msg void OnKeyDown(UINT ch, UINT rep, UINT flags);
 	void PostNcDestroy() override;

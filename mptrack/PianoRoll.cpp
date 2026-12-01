@@ -14,6 +14,7 @@
 #include "resource.h"
 #include "UpdateHints.h"
 #include <map>
+#include <algorithm>
 #include "../soundlib/Sndfile.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -38,6 +39,7 @@ BEGIN_MESSAGE_MAP(CPianoRollWnd, CWnd)
 	ON_WM_MBUTTONDOWN()
 	ON_WM_MBUTTONUP()
 	ON_WM_MOUSEMOVE()
+	ON_WM_LBUTTONUP()
 	ON_WM_KEYDOWN()
 	ON_COMMAND_RANGE(1, 3, &CPianoRollWnd::OnCommandRange)
 END_MESSAGE_MAP()
@@ -186,7 +188,7 @@ void CPianoRollWnd::Rebuild()
 
 
 int CPianoRollWnd::KeyboardWidth() const { return 44; }
-int CPianoRollWnd::HeaderHeight() const { return 18; }
+int CPianoRollWnd::HeaderHeight() const { return 20; }
 
 
 CRect CPianoRollWnd::Canvas() const
@@ -230,20 +232,22 @@ void CPianoRollWnd::ChannelsChanged()
 }
 
 
-// Соло как в редакторе узоров: остальные каналы глушатся; повторно — снять всё.
+// Соло можно набрать на несколько каналов: S переключает канал в наборе,
+// звучат только каналы набора. Последнее снятое соло возвращает звук всем.
 void CPianoRollWnd::Solo(CHANNELINDEX c)
 {
-	bool alreadySolo = true;
+	m_solo.resize(m_channels, false);
+	m_solo[c] = !m_solo[c];
+	ApplySolo();
+}
+
+
+void CPianoRollWnd::ApplySolo()
+{
+	m_solo.resize(m_channels, false);
+	const bool any = std::find(m_solo.begin(), m_solo.end(), true) != m_solo.end();
 	for(CHANNELINDEX i = 0; i < m_channels; i++)
-	{
-		if((i == c) == m_doc.IsChannelMuted(i))
-		{
-			alreadySolo = false;
-			break;
-		}
-	}
-	for(CHANNELINDEX i = 0; i < m_channels; i++)
-		m_doc.MuteChannel(i, alreadySolo ? false : (i != c));
+		m_doc.MuteChannel(i, any && !m_solo[i]);
 	ChannelsChanged();
 }
 
@@ -257,6 +261,7 @@ void CPianoRollWnd::Mute(CHANNELINDEX c)
 
 void CPianoRollWnd::UnmuteAll()
 {
+	m_solo.assign(m_channels, false);
 	for(CHANNELINDEX i = 0; i < m_channels; i++)
 		m_doc.MuteChannel(i, false);
 	ChannelsChanged();
@@ -334,7 +339,43 @@ void CPianoRollWnd::OnPaint()
 		if((n - NOTE_MIN) % 12 == 0)
 			mem.FillSolidRect(canvas.left, y + m_keyHeight - 1, canvas.Width(), 1, octave);
 	}
-	// Границы позиций и номера.
+	// Сетка: пунктир на строку, ярче на долю, сплошная на такт (как в узорах).
+	{
+		const CSoundFile &sndFile = m_doc.GetSoundFile();
+		const auto &order = sndFile.Order();
+		const double firstVisible = m_scrollX / m_rowWidth, lastVisible = (m_scrollX + canvas.Width()) / m_rowWidth;
+		for(size_t ord = 0; ord < m_orderStart.size() && ord < order.GetLength(); ord++)
+		{
+			if(m_orderStart[ord] == uint32_max || !sndFile.Patterns.IsValidPat(order[ord]))
+				continue;
+			const CPattern &pattern = sndFile.Patterns[order[ord]];
+			const uint32 start = m_orderStart[ord], rows = pattern.GetNumRows();
+			if(start > lastVisible || start + rows < firstVisible)
+				continue;
+			const ROWINDEX perBeat = std::max<ROWINDEX>(1, pattern.GetOverrideSignature() ? pattern.GetRowsPerBeat() : sndFile.m_nDefaultRowsPerBeat);
+			const ROWINDEX perMeasure = std::max<ROWINDEX>(perBeat, pattern.GetOverrideSignature() ? pattern.GetRowsPerMeasure() : sndFile.m_nDefaultRowsPerMeasure);
+			for(ROWINDEX r = 1; r < rows; r++)
+			{
+				const int x = rowX(start + r);
+				if(x < canvas.left || x > canvas.right)
+					continue;
+				if(r % perMeasure == 0)
+					mem.FillSolidRect(x, canvas.top, 1, canvas.Height(), RGB(64, 66, 76));
+				else if(r % perBeat == 0)
+				{
+					if(m_rowWidth * perBeat >= 6)
+						for(int y = canvas.top; y < canvas.bottom; y += 3)
+							mem.SetPixel(x, y, RGB(70, 72, 82));
+				} else if(m_rowWidth >= 6)
+				{
+					for(int y = canvas.top; y < canvas.bottom; y += 5)
+						mem.SetPixel(x, y, RGB(52, 54, 62));
+				}
+			}
+		}
+	}
+	// Границы позиций и номера на линейке сверху.
+	mem.FillSolidRect(canvas.left, client.top, canvas.Width(), HeaderHeight(), RGB(32, 34, 40));
 	mem.SetTextColor(text);
 	for(size_t ord = 0; ord < m_orderStart.size(); ord++)
 	{
@@ -364,13 +405,14 @@ void CPianoRollWnd::OnPaint()
 		COLORREF color = ChannelColor(n.channel);
 		// Заглушённые и не выбранные каналы — полупрозрачные (смешаны с фоном).
 		if(m_doc.IsChannelMuted(n.channel) || (m_focus >= 0 && n.channel != m_focus))
-			color = RGB((GetRValue(color) + 3 * GetRValue(back)) / 4, (GetGValue(color) + 3 * GetGValue(back)) / 4, (GetBValue(color) + 3 * GetBValue(back)) / 4);
+			color = RGB((GetRValue(color) + 7 * GetRValue(back)) / 8, (GetGValue(color) + 7 * GetGValue(back)) / 8, (GetBValue(color) + 7 * GetBValue(back)) / 8);
 		mem.FillSolidRect(x0, y + 1, std::max(1, x1 - x0), std::max(1, m_keyHeight - 2), color);
 	}
-	// Курсор проигрывания.
-	if(m_cursor >= 0)
+	// Курсор проигрывания (или место, куда его поставили мышью).
+	const int64 shownCursor = m_seeking ? m_seekRow : (m_cursor >= 0 ? m_cursor : m_seekRow);
+	if(shownCursor >= 0)
 	{
-		const int x = rowX(static_cast<double>(m_cursor));
+		const int x = rowX(static_cast<double>(shownCursor));
 		if(x >= canvas.left && x <= canvas.right)
 			mem.FillSolidRect(x, canvas.top, 2, canvas.Height(), cursorColor);
 	}
@@ -412,10 +454,7 @@ void CPianoRollWnd::OnPaint()
 			mem.SetTextColor(muted ? RGB(100, 100, 110) : RGB(210, 210, 220));
 			CRect nameRect(panel.left + 22, y, panel.right - 48, y + ChannelRowHeight);
 			mem.DrawText(name, nameRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-			bool solo = !muted;
-			for(CHANNELINDEX j = 0; j < m_channels && solo; j++)
-				if(j != c && !m_doc.IsChannelMuted(j))
-					solo = false;
+			const bool solo = c < m_solo.size() && m_solo[c];
 			const auto button = [&](int x, const TCHAR *label, bool on, COLORREF onColor)
 			{
 				CRect r(panel.left + x, y + 2, panel.left + x + 18, y + ChannelRowHeight - 2);
@@ -423,7 +462,7 @@ void CPianoRollWnd::OnPaint()
 				mem.SetTextColor(on ? RGB(20, 20, 20) : RGB(170, 170, 180));
 				mem.DrawText(label, -1, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 			};
-			button(PanelWidth - 44, _T("S"), solo && m_channels > 1, RGB(240, 200, 80));
+			button(PanelWidth - 44, _T("S"), solo, RGB(240, 200, 80));
 			button(PanelWidth - 22, _T("M"), muted, RGB(230, 90, 90));
 		}
 	}
@@ -560,6 +599,64 @@ BOOL CPianoRollWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 }
 
 
+bool CPianoRollWnd::RowToPos(double row, OrderPos &pos) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	bool found = false;
+	for(ORDERINDEX o = 0; o < m_orderStart.size(); o++)
+	{
+		if(m_orderStart[o] == uint32_max || m_orderStart[o] > row)
+			continue;
+		const PATTERNINDEX pat = sndFile.Order()[o];
+		if(!sndFile.Patterns.IsValidPat(pat))
+			continue;
+		const ROWINDEX r = static_cast<ROWINDEX>(row - m_orderStart[o]);
+		if(r < sndFile.Patterns[pat].GetNumRows())
+		{
+			pos = {o, r};
+			found = true;
+		}
+	}
+	return found;
+}
+
+
+// Полоса с номерами позиций сверху работает как линейка времени: щелчок или
+// перетаскивание ставит курсор; если песня играет, она перескакивает туда.
+void CPianoRollWnd::SeekTo(CPoint point, bool play)
+{
+	const CRect canvas = Canvas();
+	const double row = std::max(0.0, (point.x - canvas.left + m_scrollX) / m_rowWidth);
+	OrderPos pos;
+	if(!RowToPos(row, pos))
+		return;
+	m_seekRow = static_cast<int64>(m_orderStart[pos.order]) + pos.row;
+	Invalidate(FALSE);
+	if(!play)
+		return;
+	if(CMainFrame::GetMainFrame()->GetModPlaying() == &m_doc)
+	{
+		CriticalSection cs;
+		m_doc.SetElapsedTime(pos.order, pos.row, true);
+	} else
+	{
+		m_doc.ViewPattern(m_doc.GetSoundFile().Order()[pos.order], pos.order);
+	}
+	m_follow = true;
+}
+
+
+void CPianoRollWnd::OnLButtonUp(UINT, CPoint point)
+{
+	if(m_seeking)
+	{
+		m_seeking = false;
+		ReleaseCapture();
+		SeekTo(point, true);
+	}
+}
+
+
 void CPianoRollWnd::OnMButtonDown(UINT, CPoint point)
 {
 	m_panning = true;
@@ -583,6 +680,11 @@ void CPianoRollWnd::OnMButtonUp(UINT, CPoint)
 
 void CPianoRollWnd::OnMouseMove(UINT, CPoint point)
 {
+	if(m_seeking)
+	{
+		SeekTo(point, false);
+		return;
+	}
 	if(!m_panning)
 		return;
 	m_scrollX = m_panScrollX - (point.x - m_panFrom.x);
@@ -639,6 +741,14 @@ void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 		return;
 	}
 	const CRect canvas = Canvas();
+	if(point.y < canvas.top && point.x >= canvas.left && point.x < canvas.right)
+	{
+		// Линейка сверху: тянуть курсор.
+		m_seeking = true;
+		SetCapture();
+		SeekTo(point, false);
+		return;
+	}
 	if(!canvas.PtInRect(point))
 		return;
 	const double row = (point.x - canvas.left + m_scrollX) / m_rowWidth;
