@@ -82,7 +82,14 @@ protected:
 	void UpdateScrollBars();
 	COLORREF ChannelColor(CHANNELINDEX c) const;
 	int KeyboardWidth() const;
-	int HeaderHeight() const;
+	int HeaderHeight() const;   // панель кнопок + линейка
+	int ToolbarHeight() const { return 28; }
+	int RulerHeight() const { return 20; }
+	// Кнопки над линейкой: 0 Play/Pause, 1 Stop, 2 Follow.
+	CRect ToolbarButton(int index) const;
+	void TogglePlay();
+	void Stop();
+	BOOL PreTranslateMessage(MSG *msg) override;
 	CRect Canvas() const;
 
 	// Кадры до 120 в секунду: точный таймер в своём потоке присылает сообщение,

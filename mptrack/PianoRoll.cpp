@@ -208,7 +208,75 @@ void CPianoRollWnd::Rebuild()
 
 
 int CPianoRollWnd::KeyboardWidth() const { return 44; }
-int CPianoRollWnd::HeaderHeight() const { return 20; }
+int CPianoRollWnd::HeaderHeight() const { return ToolbarHeight() + RulerHeight(); }
+
+
+CRect CPianoRollWnd::ToolbarButton(int index) const
+{
+	static constexpr int widths[3] = {78, 60, 70};
+	int x = 6;
+	for(int i = 0; i < index; i++)
+		x += widths[i] + 6;
+	return CRect(x, 4, x + widths[index], ToolbarHeight() - 4);
+}
+
+
+// Play/Pause: играет с курсора пианоролла, повторно — пауза на месте.
+void CPianoRollWnd::TogglePlay()
+{
+	CMainFrame *mainFrm = CMainFrame::GetMainFrame();
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	const bool playing = mainFrm->GetModPlaying() == &m_doc && !sndFile.m_PlayState.m_flags[SONG_PAUSED];
+	if(playing)
+	{
+		if(m_cursor >= 0)
+			m_seekRow = static_cast<int64>(m_cursor);
+		m_doc.OnPlayerPause();
+	} else
+	{
+		OrderPos pos;
+		if(m_seekRow >= 0 && RowToPos(static_cast<double>(m_seekRow), pos))
+		{
+			CriticalSection cs;
+			m_doc.SetElapsedTime(pos.order, pos.row, true);
+		}
+		m_doc.OnPlayerPlay();
+	}
+	Invalidate(FALSE);
+}
+
+
+void CPianoRollWnd::Stop()
+{
+	m_doc.OnPlayerStop();
+	Invalidate(FALSE);
+}
+
+
+// Пробел в пианоролле — Play/Pause от его курсора, а не от курсора узоров;
+// F — следовать за курсором. Перехватываем до общих клавиш трекера.
+BOOL CPianoRollWnd::PreTranslateMessage(MSG *msg)
+{
+	if(msg->message == WM_KEYDOWN && !(::GetKeyState(VK_CONTROL) & 0x8000) && !(::GetKeyState(VK_MENU) & 0x8000) && !(::GetKeyState(VK_SHIFT) & 0x8000))
+	{
+		if(msg->wParam == VK_SPACE)
+		{
+			if(!(msg->lParam & (1 << 30)))
+				TogglePlay();
+			return TRUE;
+		}
+		if(msg->wParam == 'F')
+		{
+			if(!(msg->lParam & (1 << 30)))
+			{
+				m_follow = !m_follow;
+				Invalidate(FALSE);
+			}
+			return TRUE;
+		}
+	}
+	return CWnd::PreTranslateMessage(msg);
+}
 
 
 CRect CPianoRollWnd::Canvas() const
@@ -227,6 +295,7 @@ CRect CPianoRollWnd::Panel() const
 	CRect rect;
 	GetClientRect(rect);
 	rect.left = std::max<int>(rect.left, rect.right - PanelWidth);
+	rect.top += ToolbarHeight();
 	return rect;
 }
 
@@ -234,9 +303,9 @@ CRect CPianoRollWnd::Panel() const
 int CPianoRollWnd::ChannelAt(CPoint point, int &part) const
 {
 	const CRect panel = Panel();
-	if(!panel.PtInRect(point) || point.y < panel.top + HeaderHeight())
+	if(!panel.PtInRect(point) || point.y < panel.top + RulerHeight())
 		return -1;
-	const int index = (point.y - panel.top - HeaderHeight()) / ChannelRowHeight + m_channelScroll;
+	const int index = (point.y - panel.top - RulerHeight()) / ChannelRowHeight + m_channelScroll;
 	if(index < 0 || index >= m_channels)
 		return -1;
 	const int x = point.x - panel.left;
@@ -404,7 +473,7 @@ void CPianoRollWnd::OnPaint()
 	}
 	mem.SelectObject(gridOldPen);
 	// Границы позиций и номера на линейке сверху.
-	mem.FillSolidRect(canvas.left, client.top, canvas.Width(), HeaderHeight(), RGB(32, 34, 40));
+	mem.FillSolidRect(canvas.left, client.top + ToolbarHeight(), canvas.Width(), RulerHeight(), RGB(32, 34, 40));
 	mem.SetTextColor(text);
 	for(size_t ord = 0; ord < m_orderStart.size(); ord++)
 	{
@@ -417,7 +486,7 @@ void CPianoRollWnd::OnPaint()
 			mem.FillSolidRect(x, canvas.top, 1, canvas.Height(), bar);
 		CString s;
 		s.Format(_T("%u"), static_cast<unsigned>(ord));
-		mem.TextOut(std::max<int>(x, canvas.left) + 2, client.top + 2, s);
+		mem.TextOut(std::max<int>(x, canvas.left) + 2, client.top + ToolbarHeight() + 2, s);
 	}
 	// Ноты: ищем первую видимую, дальше до правого края.
 	const double firstRow = m_scrollX / m_rowWidth, lastRow = (m_scrollX + canvas.Width()) / m_rowWidth;
@@ -482,7 +551,7 @@ void CPianoRollWnd::OnPaint()
 		const CSoundFile &sndFile = m_doc.GetSoundFile();
 		for(int i = m_channelScroll; i < m_channels; i++)
 		{
-			const int y = panel.top + HeaderHeight() + (i - m_channelScroll) * ChannelRowHeight;
+			const int y = panel.top + RulerHeight() + (i - m_channelScroll) * ChannelRowHeight;
 			if(y > panel.bottom)
 				break;
 			const CHANNELINDEX c = static_cast<CHANNELINDEX>(i);
@@ -507,6 +576,28 @@ void CPianoRollWnd::OnPaint()
 			button(PanelWidth - 44, _T("S"), solo, RGB(240, 200, 80));
 			button(PanelWidth - 22, _T("M"), muted, RGB(230, 90, 90));
 		}
+	}
+	// Панель кнопок над линейкой.
+	{
+		mem.FillSolidRect(client.left, client.top, client.Width(), ToolbarHeight(), RGB(26, 28, 32));
+		mem.FillSolidRect(client.left, client.top + ToolbarHeight() - 1, client.Width(), 1, RGB(50, 52, 60));
+		const CSoundFile &sndFile = m_doc.GetSoundFile();
+		const bool playing = CMainFrame::GetMainFrame()->GetModPlaying() == &m_doc && !sndFile.m_PlayState.m_flags[SONG_PAUSED];
+		const auto button = [&](int index, const TCHAR *label, bool on)
+		{
+			const CRect r = ToolbarButton(index);
+			mem.FillSolidRect(r, on ? RGB(70, 110, 170) : RGB(44, 46, 54));
+			mem.Draw3dRect(r, RGB(64, 66, 76), RGB(30, 32, 36));
+			mem.SetTextColor(on ? RGB(255, 255, 255) : RGB(210, 210, 220));
+			CRect tr = r;
+			mem.DrawText(label, -1, tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+		};
+		button(0, playing ? _T("\x275A\x275A Pause") : _T("\x25B6 Play"), playing);
+		button(1, _T("\x25A0 Stop"), false);
+		button(2, _T("Follow"), m_follow);
+		mem.SetTextColor(RGB(120, 122, 132));
+		CRect hint(ToolbarButton(2).right + 12, client.top, client.right - 8, client.top + ToolbarHeight());
+		mem.DrawText(_T("Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height"), -1, hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 	}
 	mem.SelectObject(oldFont);
 	dc.BitBlt(0, 0, client.Width(), client.Height(), &mem, 0, 0, SRCCOPY);
@@ -834,6 +925,22 @@ void CPianoRollWnd::OnCommandRange(UINT id)
 void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 {
 	SetFocus();
+	for(int b = 0; b < 3; b++)
+	{
+		if(ToolbarButton(b).PtInRect(point))
+		{
+			if(b == 0)
+				TogglePlay();
+			else if(b == 1)
+				Stop();
+			else
+				m_follow = !m_follow;
+			Invalidate(FALSE);
+			return;
+		}
+	}
+	if(point.y < ToolbarHeight())
+		return;
 	int part = 0;
 	if(const int c = ChannelAt(point, part); c >= 0)
 	{
@@ -847,7 +954,7 @@ void CPianoRollWnd::OnLButtonDown(UINT, CPoint point)
 		return;
 	}
 	const CRect canvas = Canvas();
-	if(point.y < canvas.top && point.x >= canvas.left && point.x < canvas.right)
+	if(point.y < canvas.top && point.y >= ToolbarHeight() && point.x >= canvas.left && point.x < canvas.right)
 	{
 		// Линейка сверху: тянуть курсор.
 		m_seeking = true;
