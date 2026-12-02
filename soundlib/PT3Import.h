@@ -6,7 +6,8 @@
  *          module; PT3 samples become AY instrument macros (volume through the
  *          PT3 volume table, tone offset in period units, noise offset over the
  *          noise base, tone/noise/envelope masks), ornaments become arpeggio
- *          macros. One instrument per used sample, ornament, envelope flag and
+ *          macros. One instrument per used sample, ornament, start positions
+ *          (sample and ornament offsets), envelope flag and
  *          channel. Effects: speed, envelope shape and period, noise base,
  *          glissando (portamento) and glissando to note (tone portamento) in
  *          AY period units, PT3 vibrato (tremor). The exact register log is
@@ -59,13 +60,13 @@ inline SampleLine ReadSampleLine(const Module &mod, size_t sample, int pos)
 // PT3 (слайд громкости, тона, шума) так ложатся в макрос точно, пока
 // влезают в 255 шагов.
 template<typename StepFunc>
-inline PSGSequence UnrollMacro(int size, int loop, StepFunc step)
+inline PSGSequence UnrollMacro(int size, int loop, int start, StepFunc step)
 {
 	PSGSequence seq;
 	if(size <= 0)
 		return seq;
 	std::map<std::pair<int, int64>, size_t> seen;
-	int pos = 0;
+	int pos = start;  // смещение сэмпла/орнамента (команды 4, 5)
 	for(size_t t = 0; t < 255; t++)
 	{
 		const auto [value, state] = step(pos, true);
@@ -88,6 +89,7 @@ inline PSGSequence UnrollMacro(int size, int loop, StepFunc step)
 struct InstrumentKey
 {
 	uint8 sample, ornament, envelope, lane;
+	uint8 sampleStart = 0, ornamentStart = 0;  // позиции начала
 	auto operator<=>(const InstrumentKey &) const = default;
 };
 
@@ -109,47 +111,49 @@ inline std::shared_ptr<PSGPatch> MakePatch(const Module &mod, const InstrumentKe
 
 	const size_t smp = mod.SampleOffset(key.sample);
 	const int smpLoop = mod.Byte(smp), smpSize = mod.Byte(smp + 1);
+	// Строки — по модулю 64, как в плеере ZX.
 	std::vector<SampleLine> lines;
-	for(int i = 0; i < std::min(smpSize, 64); i++)
+	for(int i = 0; i < 64; i++)
 		lines.push_back(ReadSampleLine(mod, smp, i));
-	const int size = static_cast<int>(lines.size());
+	const int size = smpSize;
 	const int loop = std::min(smpLoop, std::max(size - 1, 0));
+	const int start = key.sampleStart;
+	const auto line = [&](int pos) -> const SampleLine & { return lines[pos & 63]; };
 
 	// Громкость: уровень строки плюс накопленный слайд (−15…15).
 	int volSlide = 0;
-	patch->macros[PSGPatch::Volume] = UnrollMacro(size, loop, [&](int pos, bool peek) -> std::pair<int32, int64>
+	patch->macros[PSGPatch::Volume] = UnrollMacro(size, loop, start, [&](int pos, bool peek) -> std::pair<int32, int64>
 	{
-		const int slide = std::clamp(volSlide + lines[pos].volSlide, -15, 15);
+		const int slide = std::clamp(volSlide + line(pos).volSlide, -15, 15);
 		if(!peek)
 			volSlide = slide;
-		return {std::clamp(slide + lines[pos].level, 0, 15), volSlide};
+		return {std::clamp(slide + line(pos).level, 0, 15), volSlide};
 	});
 	if(patch->macros[PSGPatch::Volume].values.empty())
 		patch->macros[PSGPatch::Volume].values = {0};
 
 	// Режим: биты тона, шума и огибающей по маскам строки.
-	PSGSequence mode;
-	for(const auto &l : lines)
-		mode.values.push_back((l.toneMask ? 0 : 1) | (l.noiseMask ? 0 : 2) | ((key.envelope && !l.envMask) ? 4 : 0));
-	if(size)
-		mode.loop = static_cast<uint8>(loop);
-	patch->ayMode = std::move(mode);
+	patch->ayMode = UnrollMacro(size, loop, start, [&](int pos, bool) -> std::pair<int32, int64>
+	{
+		const auto &l = line(pos);
+		return {(l.toneMask ? 0 : 1) | (l.noiseMask ? 0 : 2) | ((key.envelope && !l.envMask) ? 4 : 0), 0};
+	});
 
 	// Высота: смещение периода с накоплением. Макрос относительный: шаг —
 	// разница с прошлым тиком, состояние — накопитель против прошлого значения.
 	bool anyTone = false;
-	for(const auto &l : lines)
-		anyTone = anyTone || l.toneOffset || l.keepTone;
+	for(int i = 0; i < std::min(size, 64); i++)
+		anyTone = anyTone || lines[i].toneOffset || lines[i].keepTone;
 	if(anyTone)
 	{
 		int acc = 0, prev = 0;
-		patch->macros[PSGPatch::Pitch] = UnrollMacro(size, loop, [&](int pos, bool peek) -> std::pair<int32, int64>
+		patch->macros[PSGPatch::Pitch] = UnrollMacro(size, loop, start, [&](int pos, bool peek) -> std::pair<int32, int64>
 		{
-			const int value = lines[pos].toneOffset + acc;
+			const int value = line(pos).toneOffset + acc;
 			const int64 state = acc - prev;
 			if(!peek)
 			{
-				if(lines[pos].keepTone)
+				if(line(pos).keepTone)
 					acc = value;
 				const int delta = value - prev;
 				prev = value;
@@ -162,14 +166,14 @@ inline std::shared_ptr<PSGPatch> MakePatch(const Module &mod, const InstrumentKe
 
 	// Шум: смещение к базе, с накоплением (по модулю 32).
 	bool anyNoise = false;
-	for(const auto &l : lines)
-		anyNoise = anyNoise || !l.noiseMask;
+	for(int i = 0; i < std::min(size, 64); i++)
+		anyNoise = anyNoise || !lines[i].noiseMask;
 	if(anyNoise)
 	{
 		int sliding = 0;
-		patch->macros[PSGPatch::Duty] = UnrollMacro(size, loop, [&](int pos, bool peek) -> std::pair<int32, int64>
+		patch->macros[PSGPatch::Duty] = UnrollMacro(size, loop, start, [&](int pos, bool peek) -> std::pair<int32, int64>
 		{
-			const auto &l = lines[pos];
+			const auto &l = line(pos);
 			const int state = sliding & 31;
 			if(l.noiseMask)
 				return {0, state};
@@ -183,20 +187,15 @@ inline std::shared_ptr<PSGPatch> MakePatch(const Module &mod, const InstrumentKe
 	// Орнамент — арпеджио.
 	const size_t orn = mod.OrnamentOffset(key.ornament);
 	const int ornLoop = mod.Byte(orn), ornSize = mod.Byte(orn + 1);
-	PSGSequence arp;
 	bool anyArp = false;
 	for(int i = 0; i < ornSize; i++)
-	{
-		const int v = static_cast<int8>(mod.Byte(orn + 2 + i));
-		arp.values.push_back(v);
-		anyArp = anyArp || v;
-	}
+		anyArp = anyArp || mod.Byte(orn + 2 + i);
 	if(anyArp)
 	{
-		arp.loop = static_cast<uint8>(std::min(ornLoop, ornSize - 1));
-		if(arp.values.size() > 255)
-			arp.values.resize(255);
-		patch->macros[PSGPatch::Arpeggio] = std::move(arp);
+		patch->macros[PSGPatch::Arpeggio] = UnrollMacro(ornSize, std::min(ornLoop, ornSize - 1), key.ornamentStart, [&](int pos, bool) -> std::pair<int32, int64>
+		{
+			return {static_cast<int8>(mod.Byte(orn + 2 + (pos & 0xFF))), 0};
+		});
 	}
 	return patch;
 }
@@ -276,8 +275,12 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 		// Стерео ABC и уровень как у (б): B на 60 %, всё на 2,5 дБ громче libvgm.
 		smpl.psg = MakePatch(mod, key, static_cast<uint16>(256 * 1.334 * (key.lane == 1 ? 0.6 : 1.0) + 0.5));
 		std::string name = "Sample " + std::to_string(key.sample);
+		if(key.sampleStart)
+			name += "+" + std::to_string(key.sampleStart);
 		if(key.ornament)
 			name += " orn " + std::to_string(key.ornament);
+		if(key.ornamentStart)
+			name += "+" + std::to_string(key.ornamentStart);
 		if(key.envelope)
 			name += " env";
 		name += std::string(" (") + static_cast<char>('A' + key.lane) + ")";
@@ -362,7 +365,15 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 					}
 				}
 				ModCommand &m = row[c];
-				const InstrumentKey key{static_cast<uint8>(ch.sampleNum & 31), static_cast<uint8>(ch.ornamentNum & 15), static_cast<uint8>(ch.envelope ? 1 : 0), static_cast<uint8>(c)};
+				InstrumentKey key{static_cast<uint8>(ch.sampleNum & 31), static_cast<uint8>(ch.ornamentNum & 15), static_cast<uint8>(ch.envelope ? 1 : 0), static_cast<uint8>(c)};
+				// Смещения сэмпла и орнамента: позиции после ячейки (нота их
+				// обнуляет, команды 4/5 и огибающая ставят по своему порядку).
+				const bool offsetCmd = cell.Has(Cmd::SampleOffset) || cell.Has(Cmd::OrnamentOffset);
+				if((cell.note >= 0 && cell.enabled) || offsetCmd)
+				{
+					key.sampleStart = static_cast<uint8>(ch.posInSample);
+					key.ornamentStart = static_cast<uint8>(ch.posInOrnament);
+				}
 				if(cell.note >= 0 && cell.enabled)
 				{
 					m.note = static_cast<ModCommand::NOTE>(NOTE_MIN + 12 + std::clamp(cell.note, 0, 95));
@@ -374,9 +385,9 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 				} else if(cell.hasEnabled && !cell.enabled)
 				{
 					m.note = NOTE_NOTECUT;
-				} else if(ch.enabled && before != std::make_tuple(ch.sampleNum, ch.ornamentNum, ch.envelope))
+				} else if(ch.enabled && (offsetCmd || before != std::make_tuple(ch.sampleNum, ch.ornamentNum, ch.envelope)))
 				{
-					// Смена сэмпла, орнамента или огибающей без ноты.
+					// Смена сэмпла, орнамента, огибающей или позиции без ноты.
 					const INSTRUMENTINDEX ins = instrumentFor(key);
 					if(static_cast<int>(ins) != shownInstrument[c])
 						m.instr = static_cast<ModCommand::INSTR>(ins);
@@ -388,7 +399,8 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 					m.vol = volumeColumn(ch.volume);
 					shownVolume[c] = ch.volume;
 				}
-				if(!parsed[c] && !ch.enabled)
+				// Канал, выключенный вибрато PT3, продолжает тремор: эффект нужен в каждой строке.
+				if(!parsed[c] && !ch.enabled && ch.vibrateCounter == 0)
 					continue;
 				// Глиссандо PT3 — смещение периода на шаг раз в несколько кадров,
 				// пока его не сбросит нота. Здесь это скольжения в единицах периода
