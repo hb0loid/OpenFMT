@@ -24,6 +24,7 @@
 
 #include <functional>
 #include "Loaders.h"
+#include "YM2608Rhythm.h"
 #ifdef MODPLUG_TRACKER
 #include "../mptrack/TrackerSettings.h"
 #endif
@@ -57,7 +58,10 @@ constexpr uint8 RFChannels = 8, PWMChannels = 2, OKIChannels = 8;
 constexpr uint8 RFBase = YMZBase + YMZChannels;
 constexpr uint8 PWMBase = RFBase + RFChannels;
 constexpr uint8 OKIBase = PWMBase + PWMChannels;
-constexpr uint8 VgmChannels = OKIBase + OKIChannels;
+// Ритм YM2608: шесть ударных из ПЗУ микросхемы, каждый на своём голосе.
+constexpr uint8 RhythmChannels = 6;
+constexpr uint8 RhythmBase = OKIBase + OKIChannels;
+constexpr uint8 VgmChannels = RhythmBase + RhythmChannels;
 // Коды нот YM2151 (младшие 4 бита KC) идут от до-диеза, каждый четвёртый
 // пропущен. -1 — кода нет.
 constexpr int8 OPMKeyCode[16] = {0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1};
@@ -86,6 +90,10 @@ struct VgmHeader
 	uint32 rfClock = 0, pwmClock = 0, okiClock = 0;
 	bool okiPin7 = false;
 	bool foreignChip = false;
+	// YM2608 (PC-98): FM-часть идёт голосами YM2612, тогда opn2Clock — его частота.
+	bool opna = false;
+	// Общая громкость лога (0x7C): 2^(n/32), n от -63 до 192.
+	int volumeModifier = 0;
 };
 
 // Частоты прочих микросхем лежат дальше в заголовке. Если какая-то из них
@@ -123,10 +131,69 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 	{
 		if(offset == 0x30 || offset == 0x68 || offset == 0x98)
 			continue;  // YM2151, YMZ280B и OKIM6295 у нас есть
+		if(offset == 0x48 && !header.opn2Clock)
+			continue;  // YM2608 без YM2612: его FM займёт голоса YM2612
 		if(offset + 4u <= headerEnd && (ReadLE32(data, offset) & 0x3FFFFFFF))
 			header.foreignChip = true;
 	}
+	if(header.version >= 0x160 && 0x7C < headerEnd)
+	{
+		// По описанию формата: 0xC1–0xFF — отрицательные, а -63 читается как -64.
+		const uint8 raw = data[0x7C];
+		header.volumeModifier = (raw == 0xC1) ? -64 : (raw > 0xC0) ? raw - 256 : raw;
+	}
+	const uint32 opnaClock = (0x48 + 4 <= headerEnd) ? (ReadLE32(data, 0x48) & 0x3FFFFFFF) : 0;
+	if(opnaClock && !header.opn2Clock)
+	{
+		// Предделитель YM2608 после сброса — 1/6, тогда частоты и таймеры
+		// считаются по той же формуле, что у YM2612 (clock / 144).
+		header.opn2Clock = opnaClock;
+		header.opna = true;
+	}
 	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock;
+}
+
+// Длина команды VGM вместе с кодом.
+size_t VgmCommandSize(const std::vector<uint8> &data, size_t pos)
+{
+	const uint8 code = data[pos];
+	const auto word = [&](size_t at) { return at + 1 < data.size() ? static_cast<uint32>(data[at] | (data[at + 1] << 8)) : 0u; };
+	if(code == 0x67)
+		return 7 + (word(pos + 3) | ((word(pos + 5) & 0x7FFF) << 16));
+	if(code == 0x68)
+		return 12;
+	if(code == 0x90 || code == 0x91 || code == 0x95)
+		return 5;
+	if(code == 0x92)
+		return 6;
+	if(code == 0x93)
+		return 11;
+	if(code == 0x94 || code == 0x4F || code == 0x50 || (code >= 0x30 && code <= 0x3F))
+		return 2;
+	if(code >= 0xE0)
+		return 5;
+	if(code >= 0xC0)
+		return 4;
+	if(code == 0x62 || code == 0x63 || code == 0x66 || (code >= 0x70 && code <= 0x8F))
+		return 1;
+	return 3;
+}
+
+// FM-регистры YM2608 те же, что у YM2612, и на тех же двух портах. Их записи
+// переписываются в команды YM2612 — дальше их разбирает общий путь. SSG
+// (порт 0, 0x00–0x0F), ритм (0x10–0x1D), предделитель (0x2D–0x2F) и ADPCM
+// (порт 1, 0x00–0x10) остаются командами YM2608.
+void RemapOPNA(std::vector<uint8> &data, const VgmHeader &header)
+{
+	for(size_t pos = header.dataOffset; pos + 2 < data.size() && data[pos] != 0x66; pos += VgmCommandSize(data, pos))
+	{
+		const uint8 code = data[pos], reg = data[pos + 1];
+		if(code != 0x56 && code != 0x57)
+			continue;
+		const bool fm = reg >= 0x30 || (code == 0x56 && (reg == 0x22 || (reg >= 0x24 && reg <= 0x28)));
+		if(fm)
+			data[pos] = static_cast<uint8>(code - 4);
+	}
 }
 
 // Одно событие потока: включение или выключение голоса, смена громкости.
@@ -285,6 +352,8 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		return false;  // Не Mega Drive: чужие микросхемы мы не изображаем
 	if(loadFlags == onlyVerifyHeader)
 		return true;
+	if(header.opna)
+		RemapOPNA(data, header);
 
 	// Шаг строки. Драйверы Mega Drive тикают кадром, поэтому строка — кадр.
 	// Какой именно, видно по тому, на какой кадр ложатся записи в микросхемы.
@@ -849,6 +918,62 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	struct PcmEvent { uint32 sample = 0; uint8 voice = 0; PcmWhat what = PcmWhat::On; int sound = -1; double rate = 0.0; int value = 0; };
 	std::vector<PcmEvent> pcmEvents;
 	std::array<bool, VgmChannels> pcmVoiceUsed{};
+	// Ритм YM2608: общий уровень (0x11), уровень и панорама ударных (0x18–0x1D).
+	// Звук ударного — его кусок ПЗУ, разжатый как АДИКМ-A (как в ymfm: 12-битный
+	// сигнал с переполнением, старший полубайт первый). Бочка, малый, тарелка и
+	// хай-хэт читаются раз в три такта FM (clock / 432), том и римшот — вдвое реже.
+	uint8 rhythmTotal = 0;
+	std::array<uint8, RhythmChannels> rhythmLevel{};
+	std::array<int, RhythmChannels> rhythmSound, rhythmVolume, rhythmPan;
+	rhythmSound.fill(-1);
+	rhythmVolume.fill(-1);
+	rhythmPan.fill(-1);
+	const auto rhythmDecode = [](uint8 drum)
+	{
+		static constexpr uint16 Steps[49] =
+		{
+			16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
+			118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544,
+			598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552
+		};
+		static constexpr int8 StepChange[8] = {-1, -1, -1, -1, 2, 5, 7, 9};
+		std::vector<int16> out;
+		int32 accumulator = 0, step = 0;
+		for(uint32 at = YM2608RhythmStart[drum]; at <= YM2608RhythmEnd[drum]; at++)
+		{
+			for(int half = 0; half < 2; half++)
+			{
+				const uint8 nibble = half ? (YM2608RhythmROM[at] & 0x0F) : (YM2608RhythmROM[at] >> 4);
+				int32 delta = (2 * (nibble & 7) + 1) * Steps[step] / 8;
+				if(nibble & 8)
+					delta = -delta;
+				accumulator = (accumulator + delta) & 0xFFF;
+				step = std::clamp(step + StepChange[nibble & 7], 0, 48);
+				out.push_back(static_cast<int16>(static_cast<uint16>(accumulator << 4)));
+			}
+		}
+		return out;
+	};
+	// Громкость 0–64 из общего уровня и уровня ударного: шаг 0,75 дБ, как в ymfm.
+	// Левый и правый выходы у чипа — независимые ключи: в центре звук идёт в оба
+	// уха в полную силу. У нас центр на 6 дБ тише крайней панорамы, поэтому
+	// ударный, выведенный в одну сторону, получает вдвое меньшую громкость.
+	const auto rhythmGain = [&](uint8 drum)
+	{
+		const uint8 sides = rhythmLevel[drum] & 0xC0;
+		if(!sides)
+			return 0;
+		const int attenuation = ((rhythmLevel[drum] & 0x1F) ^ 0x1F) + ((rhythmTotal & 0x3F) ^ 0x3F);
+		if(attenuation >= 63)
+			return 0;
+		const double side = (sides == 0xC0) ? 1.0 : 0.5;
+		return static_cast<int>(std::lround(64.0 * side * (15 - (attenuation & 7)) / 15.0 / static_cast<double>(1 << (attenuation >> 3))));
+	};
+	const auto rhythmPanning = [&](uint8 drum)
+	{
+		const uint8 sides = rhythmLevel[drum] & 0xC0;
+		return (sides == 0x80) ? 0 : (sides == 0x40) ? 255 : 128;
+	};
 	// OKIM6295: образ ROM (блок 0x8B), банки NMK112 и запуск фраз.
 	struct OkiChip
 	{
@@ -2255,6 +2380,60 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		} else if(code >= 0x30 && code <= 0x3F)
 		{
 			pos += 1;
+		} else if(code == 0x56 && header.opna)
+		{
+			if(pos + 2 > data.size())
+				break;
+			const uint8 reg = data[pos], value = data[pos + 1];
+			pos += 2;
+			if(reg == 0x10)
+			{
+				for(uint8 drum = 0; drum < RhythmChannels; drum++)
+				{
+					if(!(value & (1 << drum)))
+						continue;
+					const uint8 voice = static_cast<uint8>(RhythmBase + drum);
+					if(value & 0x80)
+					{
+						pcmEvents.push_back({sample, voice, PcmWhat::Off});
+						continue;
+					}
+					if(rhythmSound[drum] < 0)
+					{
+						static constexpr const char *Names[RhythmChannels] = {"Bass Drum", "Snare", "Top Cymbal", "Hi-Hat", "Tom", "Rim Shot"};
+						rhythmSound[drum] = addPcmSound(rhythmDecode(drum), header.opn2Clock / (drum < 4 ? 432.0 : 864.0), uint32_max, Names[drum]);
+					}
+					pcmVoiceUsed[voice] = true;
+					const int pan = rhythmPanning(drum);
+					if(pan != rhythmPan[drum])
+						pcmEvents.push_back({sample, voice, PcmWhat::Pan, -1, 0.0, pan});
+					rhythmPan[drum] = pan;
+					rhythmVolume[drum] = rhythmGain(drum);
+					pcmEvents.push_back({sample, voice, PcmWhat::On, rhythmSound[drum], header.opn2Clock / (drum < 4 ? 432.0 : 864.0), rhythmVolume[drum]});
+				}
+			} else if(reg == 0x11 || (reg >= 0x18 && reg <= 0x1D))
+			{
+				if(reg == 0x11)
+					rhythmTotal = value;
+				else
+					rhythmLevel[reg - 0x18] = value;
+				for(uint8 drum = 0; drum < RhythmChannels; drum++)
+				{
+					if(rhythmVolume[drum] < 0)
+						continue;  // Ещё не звучал: уровень возьмёт при нажатии
+					const uint8 voice = static_cast<uint8>(RhythmBase + drum);
+					if(const int volume = rhythmGain(drum); volume != rhythmVolume[drum])
+					{
+						pcmEvents.push_back({sample, voice, PcmWhat::Volume, -1, 0.0, volume});
+						rhythmVolume[drum] = volume;
+					}
+					if(const int pan = rhythmPanning(drum); pan != rhythmPan[drum])
+					{
+						pcmEvents.push_back({sample, voice, PcmWhat::Pan, -1, 0.0, pan});
+						rhythmPan[drum] = pan;
+					}
+				}
+			}
 		} else if((code >= 0x40 && code <= 0x4E) || (code >= 0x55 && code <= 0x5F) || (code >= 0xA0 && code <= 0xBF))
 		{
 			pos += 2;
@@ -2612,6 +2791,12 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		m_chipVolume[ChipOPM] = ChipVolumeUnity / 8;
 		m_nSamplePreAmp = 54;
 	}
+	if(header.opna)
+	{
+		// Ритм YM2608 против FM как у libvgm (ядро MAME): сверено синтетическим
+		// логом с каждым ударным, разница 13,9 дБ при усилении 48.
+		m_nSamplePreAmp = 238;
+	}
 	if(pwmSong)
 	{
 		m_chipVolume[ChipOPN2] = ChipVolumeUnity / 2;
@@ -2625,6 +2810,22 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		// нас выходил на 2,1 дБ тише (медиана по 170 трекам семи игр):
 		// барабаны звучали слабее, чем на приставке.
 		m_nSamplePreAmp = 61;
+	}
+	if(header.volumeModifier)
+	{
+		// Громкость лога, заданная тем, кто его снимал (так её играют VGMPlay и
+		// libvgm). Тише — общей громкостью песни, громче — усилением сэмплов и
+		// чипов: общая громкость выше 256 не поднимается.
+		const double gain = std::exp2(header.volumeModifier / 32.0);
+		if(gain < 1.0)
+		{
+			m_nDefaultGlobalVolume = static_cast<uint32>(std::max(1l, std::lround(MAX_GLOBAL_VOLUME * gain)));
+		} else
+		{
+			m_nSamplePreAmp = static_cast<uint32>(std::min(2000l, std::lround(m_nSamplePreAmp * gain)));
+			for(auto &volume : m_chipVolume)
+				volume = static_cast<uint16>(std::clamp<long>(std::lround(volume * gain), 1, 65535));
+		}
 	}
 	// Драйвер по таймеру (Tiny Toon: тик 4,3 мс): строка — его тик. Барабаны там
 	// собраны прыжками высоты на каждом тике, и в кадр попадал лишь каждый
@@ -3967,7 +4168,8 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		if(moduleChannel[voice] < 0)
 			continue;
 		const CHANNELINDEX chn = static_cast<CHANNELINDEX>(moduleChannel[voice]);
-		ChnSettings[chn].szName = (voice < FMChannels) ? "YM2612 " + std::to_string(voice + 1)
+		ChnSettings[chn].szName = (voice < FMChannels) ? (header.opna ? "YM2608 FM " : "YM2612 ") + std::to_string(voice + 1)
+			: (voice >= RhythmBase) ? "Rhythm " + std::to_string(voice - RhythmBase + 1)
 			: (voice >= OKIBase) ? "OKIM6295 " + std::to_string(voice - OKIBase + 1)
 			: (voice >= PWMBase) ? std::string((voice == PWMBase) ? "PWM L" : "PWM R")
 			: (voice >= RFBase) ? "RF5C164 " + std::to_string(voice - RFBase + 1)

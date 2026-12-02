@@ -55,6 +55,7 @@ The Namco 163 sound emulation (`include/mesen/Namco163Audio.h`) comes from
 |---|---|---|
 | ymfm (Aaron Giles) — YM2612 / YM2151 / OPL emulation | BSD 3-Clause | License.ymfm.txt |
 | nsfplay (Brad Smith, via Dn-FamiTracker) — NES 2A03 emulation | informal permissive license (see `include/nsfplay/README.md`) | — |
+| YM2608 rhythm ROM image (`soundlib/YM2608Rhythm.h`), reconstructed from the chip output, as distributed with MAME `fm.c` and libvgm (Valley Bell) | BSD 3-Clause (MAME) | — |
 | mpt library (OpenMPT) | BSD 3-Clause / BSL-1.0 | License.mpt.*.txt |
 | ancient | BSD 2-Clause | License.ancient*.txt |
 | FLAC | BSD-style (Xiph) | License.FLAC.txt |
