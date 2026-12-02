@@ -25,6 +25,7 @@
 #include <functional>
 #include "Loaders.h"
 #include "YM2608Rhythm.h"
+#include "FamiTracker.h"
 #ifdef MODPLUG_TRACKER
 #include "../mptrack/TrackerSettings.h"
 #endif
@@ -99,6 +100,9 @@ struct VgmHeader
 	int volumeModifier = 0;
 	// Громкость SSG YM2608 из доп. заголовка (1.70), 256 — как есть.
 	uint16 ssgVolume = 256;
+	// NES APU (2A03). Его лог играет драйвер FamiTracker, а не голоса Mega Drive.
+	uint32 nesClock = 0;
+	bool nesFDS = false;
 };
 
 // Частоты прочих микросхем лежат дальше в заголовке. Если какая-то из них
@@ -138,6 +142,8 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 			continue;  // YM2151, YMZ280B и OKIM6295 у нас есть
 		if(offset == 0x48 && !header.opn2Clock)
 			continue;  // YM2608 без YM2612: его FM займёт голоса YM2612
+		if(offset == 0x84)
+			continue;  // NES: см. ниже
 		if(offset + 4u <= headerEnd && (ReadLE32(data, offset) & 0x3FFFFFFF))
 			header.foreignChip = true;
 	}
@@ -169,6 +175,11 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 			}
 		}
 	}
+	if(header.version >= 0x161 && 0x84 + 4 <= headerEnd)
+	{
+		header.nesClock = ReadLE32(data, 0x84) & 0x3FFFFFFF;
+		header.nesFDS = (ReadLE32(data, 0x84) & 0x80000000u) != 0;
+	}
 	const uint32 opnaClock = (0x48 + 4 <= headerEnd) ? (ReadLE32(data, 0x48) & 0x3FFFFFFF) : 0;
 	if(opnaClock && !header.opn2Clock)
 	{
@@ -177,7 +188,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		header.opn2Clock = opnaClock;
 		header.opna = true;
 	}
-	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock;
+	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock;
 }
 
 // Длина команды VGM вместе с кодом.
@@ -301,7 +312,439 @@ ModCommand::NOTE ClampedNote(double hertz, int shift = FMOctave)
 	return static_cast<ModCommand::NOTE>(std::clamp(note, static_cast<int>(NOTE_MIN), static_cast<int>(NOTE_MAX)));
 }
 
-}  // namespace
+// NES: лог APU становится песней FamiTracker, её играет драйвер FT с ядром
+// 2A03 (тем же, что у импорта .ftm). Строка — кадр (NMI). Счётчики длины,
+// линейный счётчик, огибающую и свип мы моделируем сами и пишем в узор уже
+// итог кадра: ноту, громкость, скважность (Vxx) и точный период (Pxx).
+struct NesSong
+{
+	std::vector<std::array<ModCommand, 5>> rows;
+	std::vector<std::shared_ptr<const FamiTracker::DSample>> samples;
+	std::array<std::array<FamiTracker::DPCMKey, 12>, 8> keys{};
+	bool dpcmUsed = false;
+};
+
+NesSong ParseNES(const std::vector<uint8> &data, const VgmHeader &header)
+{
+	using namespace FamiTracker;
+	NesSong song;
+	// Записи APU со временем и блоки памяти для DPCM.
+	struct Write { uint32 sample; uint8 reg, value; };
+	std::vector<Write> writes;
+	std::vector<uint8> memory(0x10000, 0);
+	uint32 sample = 0;
+	for(size_t pos = header.dataOffset; pos < data.size();)
+	{
+		const uint8 code = data[pos];
+		if(code == 0x66)
+			break;
+		if(code == 0xB4 && pos + 3 <= data.size())
+		{
+			if(data[pos + 1] <= 0x17)
+				writes.push_back({sample, data[pos + 1], data[pos + 2]});
+			pos += 3;
+		} else if(code == 0x67 && pos + 7 <= data.size())
+		{
+			const uint8 type = data[pos + 2];
+			const size_t size = ReadLE32(data, pos + 3) & 0x7FFFFFFF;
+			if(type == 0xC2 && size > 2 && pos + 7 + size <= data.size())
+			{
+				const uint16 start = static_cast<uint16>(data[pos + 7] | (data[pos + 8] << 8));
+				for(size_t i = 0; i + 2 < size && start + i < memory.size(); i++)
+					memory[start + i] = data[pos + 9 + i];
+			}
+			pos += 7 + size;
+		} else if(code == 0x61 && pos + 3 <= data.size())
+		{
+			sample += data[pos + 1] | (data[pos + 2] << 8);
+			pos += 3;
+		} else if(code == 0x62 || code == 0x63)
+		{
+			sample += (code == 0x62) ? 735 : 882;
+			pos++;
+		} else if(code >= 0x70 && code <= 0x7F)
+		{
+			sample += (code & 15) + 1;
+			pos++;
+		} else
+		{
+			pos += std::max<size_t>(VgmCommandSize(data, pos), 1);
+		}
+	}
+	if(writes.empty())
+		return song;
+
+	// Кадр — период NMI (29780,5 такта на NTSC). Фазу сетки берём по началам
+	// пачек записей: драйвер пишет пачкой в начале кадра.
+	const double frameLength = VgmRate * 29780.5 / (header.nesClock ? header.nesClock : ClockNTSC);
+	double sinSum = 0.0, cosSum = 0.0;
+	for(size_t i = 0; i < writes.size(); i++)
+	{
+		if(i > 0 && writes[i].sample - writes[i - 1].sample < frameLength / 4)
+			continue;
+		const double angle = 6.283185307179586 * std::fmod(writes[i].sample, frameLength) / frameLength;
+		sinSum += std::sin(angle);
+		cosSum += std::cos(angle);
+	}
+	double phase = std::atan2(sinSum, cosSum) / (6.283185307179586) * frameLength;
+	if(phase < 0.0)
+		phase += frameLength;
+	// Окно кадра k: [phase + (k - 0,5) L, phase + (k + 0,5) L), строки с нуля.
+	const double origin = phase - frameLength / 2.0 - frameLength * std::ceil((phase - frameLength / 2.0) / frameLength);
+	const uint32 total = std::max(header.totalSamples, writes.back().sample + 1);
+	const size_t frames = static_cast<size_t>(std::ceil((total - origin) / frameLength));
+	song.rows.resize(frames);
+
+	static constexpr uint8 LengthTable[32] = {10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30};
+	static constexpr uint16 DPCMRate[16] = {428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54};
+	struct Envelope
+	{
+		bool start = false, loop = false, constant = false;
+		uint8 period = 0, divider = 0, decay = 0;
+		void Clock()
+		{
+			if(start)
+			{
+				start = false;
+				decay = 15;
+				divider = period;
+			} else if(divider == 0)
+			{
+				divider = period;
+				if(decay)
+					decay--;
+				else if(loop)
+					decay = 15;
+			} else
+			{
+				divider--;
+			}
+		}
+		uint8 Volume() const { return constant ? period : (start ? 15 : decay); }
+	};
+	struct Pulse
+	{
+		Envelope env;
+		uint8 duty = 0, length = 0;
+		uint16 period = 0;
+		bool sweepOn = false, sweepNegate = false, sweepReload = false;
+		uint8 sweepPeriod = 0, sweepShift = 0, sweepDivider = 0;
+		uint16 Target(bool first) const
+		{
+			const int change = period >> sweepShift;
+			return static_cast<uint16>(std::max(0, sweepNegate ? period - change - (first ? 1 : 0) : period + change));
+		}
+		bool Muted(bool first) const { return period < 8 || (!sweepNegate && Target(first) > 0x7FF); }
+	};
+	std::array<Pulse, 2> pulse;
+	Envelope noiseEnv;
+	uint8 noiseLength = 0, noisePeriod = 0, triLength = 0, triLinear = 0, triReload = 0;
+	bool noiseMode = false, triControl = false, triReloadFlag = false;
+	uint16 triPeriod = 0;
+	// Плеер NSF включает каналы ($4015 = $0F) ещё до лога, и не все логи
+	// эту запись содержат (Castlevania её не пишет ни разу).
+	uint8 enabled = 0x0F;
+	uint8 dpcmRate = 0, dpcmAddress = 0, dpcmLength = 0, dac = 0;
+	bool dpcmLoop = false, dpcmPlaying = false;
+	double dpcmEnd = 0.0;
+	int dacShown = -1;
+	struct DpcmStrike { size_t frame; int key; };
+	std::vector<DpcmStrike> dpcmStrikes;
+	std::vector<size_t> dpcmStops;
+	std::map<std::pair<uint16, uint16>, int> sampleIndex;
+	std::map<std::tuple<int, uint8, bool>, int> keyIndex;
+
+	const auto write = [&](const Write &w, size_t frame)
+	{
+		const uint8 v = w.value;
+		if(w.reg < 8)
+		{
+			Pulse &p = pulse[w.reg / 4];
+			switch(w.reg & 3)
+			{
+			case 0:
+				p.duty = v >> 6;
+				p.env.loop = (v & 0x20) != 0;
+				p.env.constant = (v & 0x10) != 0;
+				p.env.period = v & 15;
+				break;
+			case 1:
+				p.sweepOn = (v & 0x80) != 0;
+				p.sweepPeriod = (v >> 4) & 7;
+				p.sweepNegate = (v & 8) != 0;
+				p.sweepShift = v & 7;
+				p.sweepReload = true;
+				break;
+			case 2:
+				p.period = static_cast<uint16>((p.period & 0x700) | v);
+				break;
+			case 3:
+				p.period = static_cast<uint16>((p.period & 0xFF) | ((v & 7) << 8));
+				if(enabled & (1 << (w.reg / 4)))
+					p.length = LengthTable[v >> 3];
+				p.env.start = true;
+				break;
+			}
+			return;
+		}
+		switch(w.reg)
+		{
+		case 0x08:
+			triControl = (v & 0x80) != 0;
+			triReload = v & 0x7F;
+			break;
+		case 0x0A:
+			triPeriod = static_cast<uint16>((triPeriod & 0x700) | v);
+			break;
+		case 0x0B:
+			triPeriod = static_cast<uint16>((triPeriod & 0xFF) | ((v & 7) << 8));
+			if(enabled & 4)
+				triLength = LengthTable[v >> 3];
+			triReloadFlag = true;
+			break;
+		case 0x0C:
+			noiseEnv.loop = (v & 0x20) != 0;
+			noiseEnv.constant = (v & 0x10) != 0;
+			noiseEnv.period = v & 15;
+			break;
+		case 0x0E:
+			noiseMode = (v & 0x80) != 0;
+			noisePeriod = v & 15;
+			break;
+		case 0x0F:
+			if(enabled & 8)
+				noiseLength = LengthTable[v >> 3];
+			noiseEnv.start = true;
+			break;
+		case 0x10:
+			dpcmLoop = (v & 0x40) != 0;
+			dpcmRate = v & 15;
+			break;
+		case 0x11:
+			dac = v & 0x7F;
+			break;
+		case 0x12:
+			dpcmAddress = v;
+			break;
+		case 0x13:
+			dpcmLength = v;
+			break;
+		case 0x15:
+		{
+			enabled = v & 0x1F;
+			if(!(v & 1)) pulse[0].length = 0;
+			if(!(v & 2)) pulse[1].length = 0;
+			if(!(v & 4)) triLength = 0;
+			if(!(v & 8)) noiseLength = 0;
+			const bool idle = !dpcmPlaying || (!dpcmLoop && w.sample >= dpcmEnd);
+			if(!(v & 0x10))
+			{
+				if(dpcmPlaying && !idle)
+					dpcmStops.push_back(frame);
+				dpcmPlaying = false;
+			} else if(idle)
+			{
+				// Сэмпл: адрес $C000 + A * 64, длина L * 16 + 1 байт.
+				const uint16 address = static_cast<uint16>(0xC000 + dpcmAddress * 64);
+				const uint16 length = static_cast<uint16>(dpcmLength * 16 + 1);
+				auto found = sampleIndex.find({address, length});
+				if(found == sampleIndex.end() && song.samples.size() < MaxDPCMSamples)
+				{
+					auto dsample = std::make_shared<DSample>();
+					dsample->name = mpt::afmt::HEX0<4>(address) + " " + mpt::afmt::val(length);
+					for(uint32 i = 0; i < length; i++)
+						dsample->data.push_back(memory[(address + i) & 0xFFFF]);
+					// FT пишет в $4013 размер / 16, так что L * 16 + 1 байт играются ровно.
+					song.samples.push_back(dsample);
+					found = sampleIndex.emplace(std::make_pair(address, length), static_cast<int>(song.samples.size())).first;
+				}
+				if(found != sampleIndex.end())
+				{
+					const auto key = std::make_tuple(found->second, dpcmRate, dpcmLoop);
+					auto slot = keyIndex.find(key);
+					if(slot == keyIndex.end() && keyIndex.size() < 96)
+						slot = keyIndex.emplace(key, static_cast<int>(keyIndex.size())).first;
+					if(slot != keyIndex.end())
+					{
+						auto &k = song.keys[slot->second / 12][slot->second % 12];
+						k.sample = static_cast<uint8>(found->second);
+						k.pitch = static_cast<uint8>(dpcmRate | (dpcmLoop ? 0x80 : 0));
+						dpcmStrikes.push_back({frame, slot->second});
+					}
+				}
+				dpcmPlaying = true;
+				dpcmEnd = w.sample + length * 8.0 * DPCMRate[dpcmRate] * VgmRate / ClockNTSC;
+			}
+			break;
+		}
+		}
+	};
+	const auto quarter = [&](bool half)
+	{
+		pulse[0].env.Clock();
+		pulse[1].env.Clock();
+		noiseEnv.Clock();
+		if(triReloadFlag)
+			triLinear = triReload;
+		else if(triLinear)
+			triLinear--;
+		if(!triControl)
+			triReloadFlag = false;
+		if(!half)
+			return;
+		for(int i = 0; i < 2; i++)
+		{
+			Pulse &p = pulse[i];
+			if(!p.env.loop && p.length)
+				p.length--;
+			if(p.sweepDivider == 0 && p.sweepOn && p.sweepShift && !p.Muted(i == 0))
+				p.period = p.Target(i == 0);
+			if(p.sweepDivider == 0 || p.sweepReload)
+			{
+				p.sweepDivider = p.sweepPeriod;
+				p.sweepReload = false;
+			} else
+			{
+				p.sweepDivider--;
+			}
+		}
+		if(!triControl && triLength)
+			triLength--;
+		if(!noiseEnv.loop && noiseLength)
+			noiseLength--;
+	};
+
+	Tables tables;
+	tables.Setup(true, 0);
+	// Ближайшая нота FT и Pxx к периоду: у FT период = таблица + 0x80 - P.
+	const auto noteOf = [&](uint16 period, int &fine)
+	{
+		const double hertz = static_cast<double>(header.nesClock ? header.nesClock : ClockNTSC) / (16.0 * (period + 1));
+		const int note = std::clamp(static_cast<int>(std::lround(45.0 + 12.0 * std::log2(hertz / 440.0))), 0, NoteCount - 1);
+		fine = std::clamp(0x80 + static_cast<int>(tables.ntsc[note]) - static_cast<int>(period), 0, 0xFF);
+		return note;
+	};
+	struct Shown { bool sounding = false; int note = -1, volume = -1, duty = -1, fine = 0x80; };
+	std::array<Shown, 4> shown;
+	const auto setFx = [](ModCommand &cell, uint8 slot, EffectCommand cmd, int param)
+	{
+		cell.SetEffect(slot, cmd, static_cast<ModCommand::PARAM>(param));
+	};
+	// Тональный канал: нота, громкость, скважность, подстройка.
+	const auto tone = [&](ModCommand &cell, Shown &st, bool audible, int volume, uint16 period, int duty, bool triangle)
+	{
+		if(!audible || volume == 0)
+		{
+			if(st.sounding)
+				cell.note = NOTE_NOTECUT;
+			st.sounding = false;
+			return;
+		}
+		int fine = 0x80;
+		const int note = noteOf(period, fine);
+		const bool strike = !st.sounding;
+		if(strike || note != st.note)
+		{
+			cell.note = static_cast<ModCommand::NOTE>(NOTE_MIN + note);
+			if(strike)
+				cell.instr = 1;
+			st.note = note;
+		}
+		if(!triangle && (strike || volume != st.volume))
+		{
+			cell.volcmd = VOLCMD_VOLUME;
+			cell.vol = VolumeToMPT(volume);
+			st.volume = volume;
+		}
+		if(duty >= 0 && (strike || duty != st.duty))
+		{
+			setFx(cell, 0, CMD_FT_DUTY, duty);
+			st.duty = duty;
+		}
+		if(fine != st.fine)
+		{
+			setFx(cell, triangle ? 0 : 1, CMD_FT_PITCH, fine);
+			st.fine = fine;
+		}
+		st.sounding = true;
+	};
+
+	size_t next = 0;
+	for(size_t frame = 0; frame < frames; frame++)
+	{
+		const double end = origin + (frame + 1) * frameLength;
+		while(next < writes.size() && writes[next].sample < end)
+			write(writes[next++], frame);
+		auto &row = song.rows[frame];
+		for(int i = 0; i < 2; i++)
+		{
+			const Pulse &p = pulse[i];
+			tone(row[i], shown[i], (enabled & (1 << i)) && p.length && !p.Muted(i == 0), p.env.Volume(), p.period, p.duty, false);
+		}
+		const bool triLinearOn = triReloadFlag ? triReload != 0 : triLinear != 0;
+		tone(row[2], shown[2], (enabled & 4) && triLength && triLinearOn && triPeriod >= 2, 15, triPeriod, -1, true);
+		{
+			ModCommand &cell = row[3];
+			Shown &st = shown[3];
+			const int volume = noiseEnv.Volume();
+			if(!(enabled & 8) || !noiseLength || !volume)
+			{
+				if(st.sounding)
+					cell.note = NOTE_NOTECUT;
+				st.sounding = false;
+			} else
+			{
+				// Нота шума у FT: младшие 4 бита — 15 - индекс периода.
+				const int note = 15 - noisePeriod;
+				const bool strike = !st.sounding;
+				if(strike || note != st.note)
+				{
+					cell.note = static_cast<ModCommand::NOTE>(NOTE_MIN + note);
+					if(strike)
+						cell.instr = 1;
+					st.note = note;
+				}
+				if(strike || volume != st.volume)
+				{
+					cell.volcmd = VOLCMD_VOLUME;
+					cell.vol = VolumeToMPT(volume);
+					st.volume = volume;
+				}
+				if(strike || noiseMode != (st.duty == 1))
+				{
+					setFx(cell, 0, CMD_FT_DUTY, noiseMode ? 1 : 0);
+					st.duty = noiseMode ? 1 : 0;
+				}
+				st.sounding = true;
+			}
+		}
+		if(dac != dacShown)
+		{
+			setFx(row[4], 0, CMD_FT_DAC, dac);
+			dacShown = dac;
+		}
+		for(int q = 0; q < 4; q++)
+			quarter(q == 1 || q == 3);
+	}
+	for(size_t frame : dpcmStops)
+		song.rows[frame][4].note = NOTE_NOTECUT;
+	for(const auto &strike : dpcmStrikes)
+	{
+		ModCommand &cell = song.rows[strike.frame][4];
+		cell.note = static_cast<ModCommand::NOTE>(NOTE_MIN + strike.key);
+		cell.instr = 2;
+		song.dpcmUsed = true;
+	}
+	// В первой строке DAC 0 — это и так начальное состояние, команда лишняя.
+	if(!song.rows.empty() && song.rows[0][4].command == CMD_FT_DAC && song.rows[0][4].param == 0)
+		song.rows[0][4].SetEffect(0, CMD_NONE, 0);
+	return song;
+}
+
+} // namespace
+
+
+
 
 
 #ifdef MPT_WITH_ZLIB
@@ -381,7 +824,79 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	VgmHeader header;
 	if(!ParseHeader(data, header))
 		return false;
-	if(header.foreignChip || (!header.opn2Clock && !header.opmClock && !header.psgClock && !header.rfClock && !header.pwmClock && !header.okiClock))
+	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock;
+	if(header.nesClock && !otherChips && !header.foreignChip)
+	{
+		if(loadFlags == onlyVerifyHeader)
+			return true;
+		NesSong nes = ParseNES(data, header);
+		if(nes.rows.empty())
+			return false;
+		constexpr CHANNELINDEX NesChannels = 5;
+		InitializeGlobals(MOD_TYPE_MPT, NesChannels);
+		m_SongFlags.set(SONG_IMPORTED);
+		m_playBehaviour = GetDefaultPlaybackBehaviour(MOD_TYPE_MPT);
+		auto song = std::make_shared<FamiTracker::Song>();
+		// Строка — кадр: скорость 1, темп 150.
+		song->frameRate = 60;
+		song->speed = 1;
+		song->tempo = 150;
+		song->channelMap = {FamiTracker::CH_SQUARE1, FamiTracker::CH_SQUARE2, FamiTracker::CH_TRIANGLE, FamiTracker::CH_NOISE, FamiTracker::CH_DPCM};
+		song->samples = nes.samples;
+		song->samples.resize(FamiTracker::MaxDPCMSamples);
+		m_nTempoMode = TempoMode::Classic;
+		Order().SetDefaultTempo(TEMPO(150.0));
+		Order().SetDefaultSpeed(1);
+		static constexpr const char *Names[NesChannels] = {"Pulse 1", "Pulse 2", "Triangle", "Noise", "DPCM"};
+		for(CHANNELINDEX c = 0; c < NesChannels; c++)
+		{
+			ChnSettings[c].szName = Names[c];
+#ifdef MODPLUG_TRACKER
+			ChnSettings[c].effectColumns = (c < 2) ? 2 : 1;
+#endif
+		}
+		// Инструмент 1 — простой 2A03 без макросов, 2 — клавиши DPCM.
+		for(int i = 0; i < (nes.dpcmUsed ? 2 : 1); i++)
+		{
+			ModInstrument *instr = AllocateInstrument(static_cast<INSTRUMENTINDEX>(i + 1), 0);
+			if(!instr)
+				return false;
+			instr->name = i ? "DPCM" : "2A03";
+			auto inst = std::make_shared<FamiTracker::Instrument>();
+			inst->type = FamiTracker::INST_2A03;
+			if(i)
+				inst->keys = nes.keys;
+			inst->samples = song->samples;
+			song->instruments[i] = std::move(inst);
+		}
+		m_nInstruments = nes.dpcmUsed ? 2 : 1;
+		if(loadFlags & loadPatternData)
+		{
+			constexpr ROWINDEX PatternRows = 256;
+			const size_t patterns = (nes.rows.size() + PatternRows - 1) / PatternRows;
+			Order().resize(static_cast<ORDERINDEX>(std::min<size_t>(patterns, MAX_ORDERS)));
+			for(ORDERINDEX order = 0; order < Order().size(); order++)
+			{
+				const ROWINDEX rows = static_cast<ROWINDEX>(std::min<size_t>(PatternRows, nes.rows.size() - order * PatternRows));
+				const PATTERNINDEX pat = Patterns.InsertAny(rows);
+				if(pat == PATTERNINDEX_INVALID)
+					return false;
+				Order()[order] = pat;
+				for(ROWINDEX row = 0; row < rows; row++)
+				{
+					for(CHANNELINDEX c = 0; c < NesChannels; c++)
+						*Patterns[pat].GetpModCommand(row, c) = nes.rows[order * PatternRows + row][c];
+				}
+			}
+		}
+		m_famiTracker = std::move(song);
+		m_modFormat.formatName = UL_("VGM (register log)");
+		m_modFormat.type = UL_("vgm");
+		m_modFormat.madeWithTracker = UL_("NES sound driver");
+		m_modFormat.charset = mpt::Charset::UTF8;
+		return true;
+	}
+	if(header.foreignChip || header.nesClock || !otherChips)
 		return false;  // Не Mega Drive: чужие микросхемы мы не изображаем
 	if(loadFlags == onlyVerifyHeader)
 		return true;
@@ -5227,3 +5742,4 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 }
 
 OPENMPT_NAMESPACE_END
+
