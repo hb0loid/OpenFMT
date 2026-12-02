@@ -2374,9 +2374,13 @@ void CSoundFile::NoteChange(ModChannel &chn, int note, bool bPorta, bool bResetE
 		{
 			chn.nPeriod = period;
 			chn.furnaceSlide.precisePeriod = period;
+			if(!bPorta)
+				chn.furnaceSlide.ayOffset = 0;
 			if(m_furnaceSlides && !bPorta && chn.furnaceSlide.mode == CMD_TONEPORTAMENTO)
 				chn.furnaceSlide.mode = CMD_NONE;
 		}
+		// Нота у трекеров ZX сбрасывает и отложенный шаг скольжения.
+		chn.furnaceSlide.ayMode = CMD_NONE;
 		if(!newTuning)
 		{
 			// FT2 compatibility: Don't reset portamento target with new notes.
@@ -4743,6 +4747,54 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 		}
 	}
 
+	if(const ModSample *chipSample = chn.pModSample; (m_furnaceSlides & FurnaceChipUnits) && chipSample != nullptr && chipSample->psg
+		&& chipSample->psg->ay && chipSample->psg->ayPeriodPitch && chipSample->psg->ayNoteTable.size() >= 2)
+	{
+		// AY с таблицей нот трекера ZX: скольжение — смещение периода тона
+		// поверх ноты на скорость за тик, как глиссандо ProTracker 3 (линейно
+		// по периоду, а не по полутонам). Там кадр сначала звучит, потом
+		// шагает, поэтому шаг этого тика делается по скольжению прошлого:
+		// заданное на тике скольжение слышно со следующего, а сменённое ещё
+		// успевает сделать свой последний шаг. Портаменто к ноте держит
+		// прежнюю ноту и смещение до разницы периодов двух нот по таблице, а
+		// дойдя, встаёт на новую ноту без смещения.
+		const auto mode = slide.ayMode;
+		const int32 speed = slide.aySpeed;
+		const double target = slide.ayTarget;
+		const bool active = slide.speed && slide.mode != CMD_NONE && chn.nPeriod > 0;
+		slide.ayMode = active ? slide.mode : CMD_NONE;
+		slide.aySpeed = slide.speed;
+		slide.ayTarget = slide.target;
+		if(mode == CMD_NONE || !speed || chn.nPeriod <= 0)
+			return;
+		if(mode != CMD_TONEPORTAMENTO)
+		{
+			slide.ayOffset += (mode == CMD_PORTAMENTOUP) ? -speed : speed;
+			return;
+		}
+		const auto tablePeriod = [&](double period)
+		{
+			const double milliHertz = static_cast<double>(GetFreqFromPeriod(static_cast<uint32>(std::max(period, 1.0)), chn.nC5Speed, 0)) * 261625.0 / (8363 << FREQ_FRACBITS);
+			return static_cast<int32>(std::lround(chipSample->psg->AYTablePeriod(milliHertz * 2.0)));
+		};
+		if(target <= 0)
+			return;
+		const int32 dest = tablePeriod(target) - tablePeriod(chn.nPeriod);
+		const int32 next = (dest > slide.ayOffset) ? slide.ayOffset + speed : slide.ayOffset - speed;
+		if((dest > slide.ayOffset) ? next >= dest : next <= dest)
+		{
+			chn.nPeriod = static_cast<int32>(std::lround(target));
+			slide.precisePeriod = target;
+			slide.ayOffset = 0;
+			slide.ayMode = CMD_NONE;
+			if(m_furnaceSlides & FurnaceStopAtTarget)
+				slide.mode = CMD_NONE;
+		} else
+		{
+			slide.ayOffset = next;
+		}
+		return;
+	}
 	if(!slide.speed || slide.mode == CMD_NONE || chn.nPeriod <= 0 || ((m_furnaceSlides & FurnaceSkipFirstTick) && chn.isFirstTick))
 		return;
 
@@ -4760,10 +4812,10 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 	if(target <= 0)
 		return;
 
+	const ModSample *sample = chn.pModSample;
 	// Furnace linear pitch uses 128 units per semitone. Keep the fractional part across ticks.
 	if(std::lround(slide.precisePeriod) != chn.nPeriod)
 		slide.precisePeriod = chn.nPeriod;
-	const ModSample *sample = chn.pModSample;
 	if((m_furnaceSlides & FurnaceChipUnits) && frequency && sample != nullptr && sample->isOPN2 && !sample->isOPM)
 	{
 		// Так Furnace двигает FM вне линейного режима (PLEASE_HELP_ME в

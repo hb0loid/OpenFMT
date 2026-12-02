@@ -956,6 +956,7 @@ public:
 	bool ReadDefleMask(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool BuildFurSong(FurSong &song, ModLoadingFlags loadFlags);
 	bool ReadVGM(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
+	bool ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlags loadFlags);
 	bool Read2SF(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadSPC(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadFTM(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);

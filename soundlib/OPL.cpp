@@ -552,6 +552,13 @@ void OPL::SSGMode(CHANNELINDEX c, uint8 mode)
 }
 
 
+void OPL::AYPeriodSlide(CHANNELINDEX c, int32 offset)
+{
+	if(m_ay)
+		m_ay->PeriodSlide(c, offset);
+}
+
+
 void OPL::SSGNoise(CHANNELINDEX c, uint8 period)
 {
 	if(m_ay)

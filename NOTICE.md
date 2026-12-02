@@ -51,9 +51,9 @@ The Namco 163 sound emulation (`include/mesen/Namco163Audio.h`) comes from
 
 ## zxtune
 
-ProTracker 3 / Vortex Tracker II playback (`soundlib/PT3Render.h`: note and
-volume tables, sample, ornament and command semantics) follows the Vortex
-player of **zxtune**:
+ProTracker 3 / Vortex Tracker II playback and import (`soundlib/PT3Render.h`,
+`soundlib/PT3Import.h`, `soundlib/PT3Tables.h`: note and volume tables,
+sample, ornament and command semantics) follows the Vortex player of **zxtune**:
 
     zxtune — Copyright (C) vitamin.caig@gmail.com
     Licensed under the GNU LGPL, version 3.

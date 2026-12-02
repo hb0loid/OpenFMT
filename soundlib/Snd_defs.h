@@ -803,6 +803,31 @@ struct PSGPatch
 	uint8 ayDefaultMode = 1;
 	uint8 ayEnvShape = 0xFF;  // Форма огибающей на ноте; 0xFF — нота её не трогает
 	PSGSequence ayMode;
+	// Поведение трекеров ZX (Vortex Tracker / ProTracker 3):
+	// ayVolumeTable — громкость канала и макроса не складываются, а берутся из
+	//   таблицы громкость×уровень: 0 — сложение (Furnace), 1 — PT 3.3–3.4, 2 — PT 3.5+;
+	// ayPeriodPitch — макрос высоты в единицах периода тона, а не в 1/128 полутона;
+	// ayNoiseRelative — макрос шума прибавляется к периоду из команды шума;
+	// ayNoteTable — периоды нот от C-1 (как таблица нот трекера), пусто — равномерный строй.
+	uint8 ayVolumeTable = 0;
+	bool ayPeriodPitch = false, ayNoiseRelative = false;
+	std::vector<uint16> ayNoteTable;
+	bool AYExtended() const { return ayVolumeTable || ayPeriodPitch || ayNoiseRelative || !ayNoteTable.empty(); }
+	// Период тона по таблице нот для частоты в шкале движка AY (миллигерцы,
+	// удвоенные: C-1 = 32703,2). Между нотами (слайды) — по геометрии соседних.
+	// Таблицы нет — 0.
+	double AYTablePeriod(double frequency) const
+	{
+		const size_t notes = ayNoteTable.size();
+		if(notes < 2 || !(frequency > 0.0))
+			return 0.0;
+		double index = 12.0 * std::log2(frequency / 32703.2);
+		index = std::min(std::max(index, 0.0), static_cast<double>(notes - 1));
+		const size_t low = std::min(static_cast<size_t>(index), notes - 2);
+		const double frac = index - static_cast<double>(low);
+		const double a = std::max<uint16>(ayNoteTable[low], 1), b = std::max<uint16>(ayNoteTable[low + 1], 1);
+		return (frac < 1.0 / 256.0) ? a : (frac > 255.0 / 256.0) ? b : a * std::pow(b / a, frac);
+	}
 };
 // На сколько полутонов флаг fastNoise поднимает шкалу шума. Выбрано так, чтобы
 // с обоих концов оставался запас: 38 полутонов — наименьшее, при котором

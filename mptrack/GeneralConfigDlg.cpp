@@ -152,6 +152,7 @@ BOOL COptionsGeneral::OnInitDialog()
 	m_CheckList.SetCheck(m_CheckList.AddString(_T("Compact VGM import")), TrackerSettings::Instance().vgmCompactRows ? BST_CHECKED : BST_UNCHECKED);
 	m_CheckList.SetCheck(m_CheckList.AddString(_T("Compact 2SF import")), TrackerSettings::Instance().twoSFCompactRows ? BST_CHECKED : BST_UNCHECKED);
 	m_CheckList.SetCheck(m_CheckList.AddString(_T("Compact SPC import")), TrackerSettings::Instance().spcCompactRows ? BST_CHECKED : BST_UNCHECKED);
+	m_CheckList.SetCheck(m_CheckList.AddString(_T("Exact PT3 import (register log)")), TrackerSettings::Instance().pt3RegisterLog ? BST_CHECKED : BST_UNCHECKED);
 	m_CheckList.SetCurSel(0);
 	m_CheckList.SetItemHeight(0, 0);  // Workaround to force MFC to correctly compute the height of the first list item, in particular on high-DPI setups
 	OnOptionSelChanged();
@@ -188,6 +189,7 @@ void COptionsGeneral::OnOK()
 	TrackerSettings::Instance().vgmCompactRows = m_CheckList.GetCheck(mpt::saturate_cast<int>(std::size(generalOptionsList))) != BST_UNCHECKED;
 	TrackerSettings::Instance().twoSFCompactRows = m_CheckList.GetCheck(mpt::saturate_cast<int>(std::size(generalOptionsList)) + 1) != BST_UNCHECKED;
 	TrackerSettings::Instance().spcCompactRows = m_CheckList.GetCheck(mpt::saturate_cast<int>(std::size(generalOptionsList)) + 2) != BST_UNCHECKED;
+	TrackerSettings::Instance().pt3RegisterLog = m_CheckList.GetCheck(mpt::saturate_cast<int>(std::size(generalOptionsList)) + 3) != BST_UNCHECKED;
 
 	CMainFrame::GetMainFrame()->SetupMiscOptions();
 
@@ -219,6 +221,10 @@ void COptionsGeneral::OnOptionSelChanged()
 	if(sel == mpt::saturate_cast<int>(std::size(generalOptionsList)) + 2)
 	{
 		desc = "Off (default): keep the original SPC driver-tick grid. On: combine rows when note delays, releases and loop boundaries fit without moving them. Songs that do not fit keep the original grid. Pitch, volume and pan changes within combined rows are approximated; use Off for the closest sound. Applies when importing SPC files, not to already opened modules.";
+	}
+	if(sel == mpt::saturate_cast<int>(std::size(generalOptionsList)) + 3)
+	{
+		desc = "Off (default): a ProTracker 3 / Vortex Tracker module is imported with its patterns, PT3 samples become AY instrument macros and ornaments become arpeggios. It can be edited, but slides and some effects are approximated. On: the module is played by a PT3 player into an AY register log, exactly as zxtune plays it; the patterns are the log, not the original.";
 	}
 	SetDlgItemText(IDC_TEXT1, mpt::ToCString(mpt::Charset::ASCII, desc));
 }

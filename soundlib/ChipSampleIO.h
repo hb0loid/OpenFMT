@@ -78,6 +78,21 @@ inline std::shared_ptr<PSGPatch> ReadPSGPatch(FileReader &file)
 		patch->ayEnvShape = file.ReadUint8();
 		if(!readMacro(patch->ayMode))
 			return {};
+		// Поведение трекеров ZX — ещё дальше, под флагом 0x20.
+		if(chipFlags & 0x20)
+		{
+			if(!file.CanRead(3))
+				return {};
+			patch->ayVolumeTable = std::min<uint8>(file.ReadUint8(), 2);
+			const auto flags = file.ReadUint8();
+			patch->ayPeriodPitch = (flags & 1) != 0;
+			patch->ayNoiseRelative = (flags & 2) != 0;
+			const auto notes = file.ReadUint8();
+			if(!file.CanRead(notes * 2u))
+				return {};
+			for(size_t i = 0; i < notes; i++)
+				patch->ayNoteTable.push_back(file.ReadUint16LE());
+		}
 	}
 	return patch;
 }
@@ -87,7 +102,7 @@ inline size_t WritePSGPatch(std::ostream &file, const PSGPatch &patch)
 {
 	mpt::IO::WriteIntLE(file, patch.lane);
 	mpt::IO::WriteIntLE(file, patch.chip);
-	mpt::IO::WriteIntLE(file, static_cast<uint8>((patch.easyPitch ? 1 : 0) | (patch.resetNoise ? 2 : 0) | (patch.furnacePitch ? 4 : 0) | (patch.fastNoise ? 8 : 0) | (patch.ay ? 0x10 : 0)));
+	mpt::IO::WriteIntLE(file, static_cast<uint8>((patch.easyPitch ? 1 : 0) | (patch.resetNoise ? 2 : 0) | (patch.furnacePitch ? 4 : 0) | (patch.fastNoise ? 8 : 0) | (patch.ay ? 0x10 : 0) | ((patch.ay && patch.AYExtended()) ? 0x20 : 0)));
 	mpt::IO::WriteIntLE(file, patch.mixGain);
 	size_t bytes = 5;
 	const auto writeMacro = [&](const PSGSequence &macro)
@@ -110,6 +125,16 @@ inline size_t WritePSGPatch(std::ostream &file, const PSGPatch &patch)
 		mpt::IO::WriteIntLE(file, patch.ayEnvShape);
 		bytes += 7;
 		writeMacro(patch.ayMode);
+		if(patch.AYExtended())
+		{
+			const auto notes = mpt::saturate_cast<uint8>(patch.ayNoteTable.size());
+			mpt::IO::WriteIntLE(file, patch.ayVolumeTable);
+			mpt::IO::WriteIntLE(file, static_cast<uint8>((patch.ayPeriodPitch ? 1 : 0) | (patch.ayNoiseRelative ? 2 : 0)));
+			mpt::IO::WriteIntLE(file, notes);
+			for(size_t i = 0; i < notes; i++)
+				mpt::IO::WriteIntLE(file, patch.ayNoteTable[i]);
+			bytes += 3 + notes * 2u;
+		}
 	}
 	return bytes;
 }

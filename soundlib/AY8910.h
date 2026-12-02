@@ -17,6 +17,7 @@
 #include "Snd_defs.h"
 #include "ChannelScopes.h"
 #include "BlipKernel.h"
+#include "PT3Tables.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -87,6 +88,7 @@ class AY8910
 		uint8 volume = 15;     // Громкость трекера, 0–15
 		uint8 amplitude = 0;   // Что сейчас в регистре амплитуды, 0–15
 		int16 pitchOffset = 0;
+		int32 slideOffset = 0;  // скольжение канала в единицах периода (ayPeriodPitch)
 		int32 pan = 128;
 		uint16 level = 0;      // Текущий выход голоса, по Amplitude
 		double dc = 0;
@@ -102,6 +104,7 @@ class AY8910
 		uint32 noise = 1;
 		uint16 noiseCount = 0;
 		uint8 noisePeriod = 0;
+		uint8 noiseBase = 0;  // Период из команды шума: к нему прибавляют макросы ayNoiseRelative
 		uint16 envPeriod = 0, envCount = 0;
 		uint8 envShape = 0, envState = 0;
 
@@ -210,6 +213,15 @@ class AY8910
 			return *released;
 		const uint8 pick = static_cast<uint8>(m_nextSteal++ % (m_chipCount * 3));
 		return m_chips[pick / 3].voices[pick % 3];
+	}
+
+	// Уровень голоса из громкости канала и макроса громкости.
+	static uint8 VoiceAmplitude(const Voice &voice)
+	{
+		const int level = std::clamp(voice.macros[PSGPatch::Volume].value, 0, 15);
+		if(const uint8 table = voice.patch->ayVolumeTable; table)
+			return (table == 1 ? PT3::Vol33_34 : PT3::Vol35)[std::min<int>(voice.volume, 15) * 16 + level];
+		return static_cast<uint8>(std::max(0, voice.volume + level - 15));
 	}
 
 	void SetMix(Voice &voice)
@@ -328,10 +340,16 @@ public:
 			SetMix(*voice);
 		}
 	}
+	void PeriodSlide(CHANNELINDEX c, int32 offset)
+	{
+		if(auto *voice = Find(c); voice != nullptr)
+			voice->slideOffset = offset;
+	}
+
 	void NoisePeriod(CHANNELINDEX c, uint8 period)
 	{
 		if(auto *voice = Find(c))
-			ChipOf(voice).noisePeriod = period & 31;
+			ChipOf(voice).noisePeriod = ChipOf(voice).noiseBase = period & 31;
 	}
 	void EnvelopeShape(CHANNELINDEX c, uint8 shape)
 	{
@@ -390,8 +408,16 @@ public:
 			chip.envShape = patch.ayEnvShape;
 			chip.envState = 0;
 		}
-		if(changed[PSGPatch::Duty])
+		if(patch.ayNoiseRelative)
+		{
+			// Как у трекеров ZX: шум чипа — база из команды плюс смещение
+			// макроса голоса, пока у голоса шум включён.
+			if((voice->mix & 2) && !patch.macros[PSGPatch::Duty].values.empty())
+				chip.noisePeriod = static_cast<uint8>((chip.noiseBase + voice->macros[PSGPatch::Duty].value) & 31);
+		} else if(changed[PSGPatch::Duty])
+		{
 			chip.noisePeriod = static_cast<uint8>(std::clamp(voice->macros[PSGPatch::Duty].value, 0, 31));
+		}
 
 		const int32 arp = voice->macros[PSGPatch::Arpeggio].value;
 		const bool fixed = ((arp < 0) != ((arp & 0x40000000) != 0));
@@ -403,14 +429,24 @@ public:
 			voice->pitchOffset = static_cast<int16>(std::clamp<int64>(pitch, -32768, 32767));
 		}
 		// Шкала нот — как у FM в этой сборке (Furnace: до первой октавы — C-4).
-		const double frequency = (fixed ? 16351.6 : milliHertz * 2.0) * std::exp2((semitones + voice->pitchOffset / 128.0) / 12.0);
-		const double rawPeriod = chip.clock * 1000.0 / (16.0 * frequency);
+		const double pitchSemitones = patch.ayPeriodPitch ? 0.0 : voice->pitchOffset / 128.0;
+		const double frequency = (fixed ? 16351.6 : milliHertz * 2.0) * std::exp2((semitones + pitchSemitones) / 12.0);
+		double rawPeriod = chip.clock * 1000.0 / (16.0 * frequency);
+		// Таблица нот трекера: C-1 этой сборки (32,7 Гц) — её первая нота.
+		if(const double table = patch.AYTablePeriod(frequency); table > 0.0)
+			rawPeriod = table;
+		if(patch.ayPeriodPitch)
+		{
+			// Смещения макроса и слайдов канала — в единицах периода; как у
+			// трекеров ZX, период по модулю 4096.
+			const int32 sum = static_cast<int32>(std::lround(rawPeriod)) + voice->pitchOffset + voice->slideOffset;
+			rawPeriod = std::max(1, sum & 0xFFF);
+		}
 		const uint16 period = static_cast<uint16>(std::lround(std::clamp(rawPeriod, 1.0, 4095.0)));
 		if(triggered || voice->lastPeriod != period)
 			voice->period = period;
 		voice->lastPeriod = period;
-		const int vol = voice->volume + std::clamp(voice->macros[PSGPatch::Volume].value, 0, 15) - 15;
-		voice->amplitude = static_cast<uint8>(std::max(0, vol));
+		voice->amplitude = VoiceAmplitude(*voice);
 		return true;
 	}
 
@@ -422,8 +458,8 @@ public:
 		if(!applyToModulator)
 		{
 			voice->volume = static_cast<uint8>((volume * 15 + 31) / 63);
-			const int vol = voice->volume + std::clamp(voice->macros[PSGPatch::Volume].value, 0, 15) - 15;
-			voice->amplitude = static_cast<uint8>(std::max(0, vol));
+			if(voice->patch)
+				voice->amplitude = VoiceAmplitude(*voice);
 		}
 		return true;
 	}
@@ -455,7 +491,8 @@ public:
 					continue;
 				// Огибающая громкость регистра не читает, а трекер её задаёт:
 				// на огибающей громкость канала — множитель поверх.
-				const double trackerGain = (voice.mix & 4) ? std::clamp(voice.volume, uint8(0), uint8(15)) / 15.0 : 1.0;
+				// (У трекеров ZX громкость канала огибающую не трогает.)
+				const double trackerGain = ((voice.mix & 4) && !voice.patch->ayVolumeTable) ? std::clamp(voice.volume, uint8(0), uint8(15)) / 15.0 : 1.0;
 				// Уровень — как SSG против FM в YM2608 у libvgm: сверено по 15 трекам
 				// PC-98 без FM и ритма, у всех расхождение одно и то же.
 				const double gain = trackerGain * (33800000.0 / (65536.0 * 256.0)) * factor

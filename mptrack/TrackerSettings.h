@@ -875,6 +875,8 @@ public:
 	// OpenFMT: импорт 2SF строками по нескольку тиков DS (true) или кадр на строку.
 	Setting<bool> twoSFCompactRows;
 	Setting<bool> spcCompactRows;
+	// OpenFMT: .pt3 как точный лог регистров AY (true) или паттернами и инструментами.
+	Setting<bool> pt3RegisterLog;
 
 	// Pattern Editor
 

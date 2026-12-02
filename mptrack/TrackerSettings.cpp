@@ -270,6 +270,7 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 	, vgmCompactRows(conf, UL_("Import"), UL_("VgmCompactRows"), false)  // точный импорт по умолчанию: компактный сглаживает звук
 	, twoSFCompactRows(conf, UL_("Import"), UL_("TwoSFCompactRows"), true)  // покадровый 2SF пролетает слишком быстро
 	, spcCompactRows(conf, UL_("Import"), UL_("SpcCompactRows"), false)
+	, pt3RegisterLog(conf, UL_("Import"), UL_("Pt3RegisterLog"), false)
 	// Pattern Editor
 	, gbLoopSong(conf, UL_("Pattern Editor"), UL_("LoopSong"), true)
 	, gnPatternSpacing(conf, UL_("Pattern Editor"), UL_("Spacing"), 0)

@@ -111,6 +111,8 @@ public:
 	// AY/SSG: режим голоса, период шума, форма и период огибающей чипа.
 	void SSGMode(CHANNELINDEX c, uint8 mode);
 	void SSGNoise(CHANNELINDEX c, uint8 period);
+	// Скольжение AY в единицах периода (патчи с ayPeriodPitch).
+	void AYPeriodSlide(CHANNELINDEX c, int32 offset);
 	void SSGEnvelopeShape(CHANNELINDEX c, uint8 shape);
 	void SSGEnvelopePeriod(CHANNELINDEX c, uint8 value, bool high);
 	void FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level);

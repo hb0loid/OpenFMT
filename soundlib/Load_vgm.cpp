@@ -26,7 +26,7 @@
 #include "Loaders.h"
 #include "YM2608Rhythm.h"
 #include "FamiTracker.h"
-#include "PT3Render.h"
+#include "PT3Import.h"
 #ifdef MODPLUG_TRACKER
 #include "../mptrack/TrackerSettings.h"
 #endif
@@ -868,6 +868,15 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	{
 		if(loadFlags == onlyVerifyHeader)
 			return true;
+		// По умолчанию — структурой (паттерны, инструменты); точный лог
+		// регистров — по настройке.
+#ifdef MODPLUG_TRACKER
+		const bool pt3Log = TrackerSettings::Instance().pt3RegisterLog;
+#else
+		const bool pt3Log = (std::getenv("OPENFMT_PT3_LOG") != nullptr);
+#endif
+		if(!pt3Log)
+			return ReadPT3Structure(data, loadFlags);
 		data = PT3::RenderVGM(data.data(), data.size(), pt3Title, pt3Author, pt3Vortex, pt3Version);
 		pt3 = true;
 	}

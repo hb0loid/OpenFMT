@@ -2723,6 +2723,7 @@ bool CSoundFile::ReadNote()
 #endif  // !MODPLUG_TRACKER
 
 					const bool keyOff = chn.dwFlags[CHN_KEYOFF] || (chn.dwFlags[CHN_NOTEFADE] && chn.nFadeOutVol == 0);
+					m_opl->AYPeriodSlide(nChn, chn.furnaceSlide.ayOffset);
 					if(!m_playBehaviour[kOPLNoteStopWith0Hz] || !keyOff)
 						m_opl->Frequency(nChn, milliHertz, keyOff, m_playBehaviour[kOPLBeatingOscillators]);
 				}
