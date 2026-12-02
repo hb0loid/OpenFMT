@@ -65,7 +65,10 @@ constexpr uint8 RhythmBase = OKIBase + OKIChannels;
 // SSG YM2608 — три голоса AY-3-8910 внутри микросхемы.
 constexpr uint8 SSGChannels = 3;
 constexpr uint8 SSGBase = RhythmBase + RhythmChannels;
-constexpr uint8 VgmChannels = SSGBase + SSGChannels;
+// HuC6280 (PC Engine) — шесть голосов, каждый играет своим сэмплом.
+constexpr uint8 HuCChannels = 6;
+constexpr uint8 HuCBase = SSGBase + SSGChannels;
+constexpr uint8 VgmChannels = HuCBase + HuCChannels;
 // Коды нот YM2151 (младшие 4 бита KC) идут от до-диеза, каждый четвёртый
 // пропущен. -1 — кода нет.
 constexpr int8 OPMKeyCode[16] = {0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1};
@@ -103,6 +106,8 @@ struct VgmHeader
 	// NES APU (2A03). Его лог играет драйвер FamiTracker, а не голоса Mega Drive.
 	uint32 nesClock = 0;
 	bool nesFDS = false;
+	// HuC6280 (PC Engine).
+	uint32 hucClock = 0;
 };
 
 // Частоты прочих микросхем лежат дальше в заголовке. Если какая-то из них
@@ -142,8 +147,8 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 			continue;  // YM2151, YMZ280B и OKIM6295 у нас есть
 		if(offset == 0x48 && !header.opn2Clock)
 			continue;  // YM2608 без YM2612: его FM займёт голоса YM2612
-		if(offset == 0x84)
-			continue;  // NES: см. ниже
+		if(offset == 0x84 || offset == 0xA4)
+			continue;  // NES и HuC6280: см. ниже
 		if(offset + 4u <= headerEnd && (ReadLE32(data, offset) & 0x3FFFFFFF))
 			header.foreignChip = true;
 	}
@@ -180,6 +185,8 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		header.nesClock = ReadLE32(data, 0x84) & 0x3FFFFFFF;
 		header.nesFDS = (ReadLE32(data, 0x84) & 0x80000000u) != 0;
 	}
+	if(header.version >= 0x161 && 0xA4 + 4 <= headerEnd)
+		header.hucClock = ReadLE32(data, 0xA4) & 0x3FFFFFFF;
 	const uint32 opnaClock = (0x48 + 4 <= headerEnd) ? (ReadLE32(data, 0x48) & 0x3FFFFFFF) : 0;
 	if(opnaClock && !header.opn2Clock)
 	{
@@ -188,7 +195,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		header.opn2Clock = opnaClock;
 		header.opna = true;
 	}
-	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock;
+	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock || header.hucClock;
 }
 
 // Длина команды VGM вместе с кодом.
@@ -824,7 +831,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	VgmHeader header;
 	if(!ParseHeader(data, header))
 		return false;
-	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock;
+	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock || header.hucClock;
 	if(header.nesClock && !otherChips && !header.foreignChip)
 	{
 		if(loadFlags == onlyVerifyHeader)
@@ -1507,6 +1514,153 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	};
 	// Удары SSG пишут несколько регистров подряд: форма в ту же пачку — часть удара.
 	constexpr uint32 SsgBurst = 256;
+	// HuC6280 (PC Engine): шесть голосов с волной из 32 пятибитных отсчётов,
+	// режим DDA (драйвер сам пишет уровень в ЦАП) и шум на голосах 5 и 6.
+	// Каждый голос идёт голосом сэмплов: волна — петля, DDA — запись, шум —
+	// петля LFSR. Уровни — как в libvgm (ядро Ootake, его играют VGMPlay и
+	// foobar): ступень громкости голоса ~1,09 дБ, баланса — вдвое больше,
+	// шум и DDA на своей шкале, высокие ноты (период до 128) на четверть тише.
+	struct HuCVoice
+	{
+		uint16 period = 0;
+		uint8 control = 0, balance = 0, noise = 0, index = 0;
+		std::array<uint8, 32> wave{};
+		bool playing = false;  // звучит волна или шум
+		int sound = -1, volume = -1, pan = -1;
+		double rate = 0.0;
+		// Запись DDA: уровни и моменты записи. Новая запись начинается, когда
+		// уровень сдвинулся с места, и кончается паузой или долгим постоянством.
+		std::vector<uint8> dda;
+		std::vector<uint32> ddaTime;
+		int ddaVolume = 0;
+		uint8 ddaLevel = 16;
+	};
+	std::array<HuCVoice, HuCChannels> huc{};
+	uint8 hucSelect = 0, hucBalance = 0;
+	int hucNoiseSound = -1;
+	const double hucClock = header.hucClock ? header.hucClock : 3579545.0;
+	const double hucNoiseBase = hucClock / 512.0;
+	constexpr double HuCWaveBase = 256.0 * MiddleC;  // волна на до первой октавы
+	constexpr uint32 HuCDdaGap = 50, HuCDdaStill = 64;
+	const auto hucNoise = [&](const HuCVoice &v) { return &v >= &huc[4] && (v.noise & 0x80); };
+	// Период волны как в Ootake: на единицу меньше записанного, 0 — молчание.
+	const auto hucPeriod = [](const HuCVoice &v) { return static_cast<uint16>((v.period - 1) & 0xFFF); };
+	const auto hucLevel = [&](const HuCVoice &v, int &volume, int &pan)
+	{
+		const auto side = [&](int shift)
+		{
+			const int channel = (v.balance >> shift) & 15, level = v.control & 0x1F;
+			if(!channel || !level)
+				return 0.0;
+			return std::pow(10.0, -1.0869 * (91 - level - 2 * (channel + ((hucBalance >> shift) & 15))) / 20.0);
+		};
+		double factor = 1.0;
+		if(!(v.control & 0x40))
+		{
+			if(hucNoise(v))
+				factor = ((v.noise & 0x1F) == 0x1F) ? 0.5 : 1.0;
+			else if(hucPeriod(v) < 128)
+				factor = 0.75;
+		}
+		const double left = side(4) * factor, right = side(0) * factor;
+		// Панорама у нас линейная: в центре каждая сторона вдвое тише крайней.
+		volume = std::clamp(static_cast<int>(std::lround(32.0 * (left + right))), 0, 64);
+		pan = (left + right > 0.0) ? std::clamp(static_cast<int>(std::lround(256.0 * right / (left + right))), 0, 255) : 128;
+	};
+	const auto hucCloseDda = [&](uint8 ch)
+	{
+		HuCVoice &v = huc[ch];
+		// Хвост без движения — уже не звук.
+		size_t length = v.dda.size();
+		while(length > 1 && v.dda[length - 1] == v.dda[length - 2])
+			length--;
+		if(length >= 16)
+		{
+			const uint32 start = v.ddaTime.front(), last = v.ddaTime[length - 1];
+			const double rate = std::clamp((last > start) ? (length - 1) * static_cast<double>(VgmRate) / (last - start) : 7000.0, 1000.0, 48000.0);
+			std::vector<int16> pcmData(length);
+			for(size_t i = 0; i < length; i++)
+				pcmData[i] = static_cast<int16>((std::max<int>(v.dda[i], 6) - 18.5) * 2458);  // шкала DDA Ootake: снизу срезано, ×1,2
+			const int sound = (length >= 64) ? addPrefixSound(std::move(pcmData), rate, "DDA") : addPcmSound(std::move(pcmData), rate, uint32_max, "DDA");
+			if(sound >= 0)
+			{
+				const uint8 voice = static_cast<uint8>(HuCBase + ch);
+				pcmVoiceUsed[voice] = true;
+				pcmEvents.push_back({start, voice, PcmWhat::On, sound, rate, v.ddaVolume});
+				pcmEvents.push_back({last + static_cast<uint32>(VgmRate / rate) + 1, voice, PcmWhat::Off});
+			}
+		}
+		v.dda.clear();
+		v.ddaTime.clear();
+	};
+	const auto hucRefresh = [&](uint8 ch, uint32 when)
+	{
+		HuCVoice &v = huc[ch];
+		const uint8 voice = static_cast<uint8>(HuCBase + ch);
+		int volume = 0, pan = 128;
+		hucLevel(v, volume, pan);
+		if(pan != v.pan)
+		{
+			pcmEvents.push_back({when, voice, PcmWhat::Pan, -1, 0.0, pan});
+			v.pan = pan;
+		}
+		const bool tone = (v.control & 0x80) && !(v.control & 0x40) && (hucNoise(v) || hucPeriod(v));
+		if(!tone)
+		{
+			if(v.playing)
+				pcmEvents.push_back({when, voice, PcmWhat::Off});
+			v.playing = false;
+			if(!v.dda.empty() && volume != v.volume)
+				pcmEvents.push_back({when, voice, PcmWhat::Volume, -1, 0.0, volume});
+			v.volume = volume;
+			return;
+		}
+		int sound = -1;
+		double rate = 0.0;
+		if(hucNoise(v))
+		{
+			if(hucNoiseSound < 0)
+			{
+				std::vector<int16> pcmData(32767);
+				uint16 lfsr = 1;
+				for(auto &value : pcmData)
+				{
+					value = static_cast<int16>((lfsr & 1) ? -9 * 2048 : 9 * 2048);  // размах шума — 18 ступеней волны
+					lfsr = static_cast<uint16>((lfsr >> 1) | ((((lfsr >> 0) ^ (lfsr >> 1)) & 1) << 14));
+				}
+				hucNoiseSound = addPcmSound(std::move(pcmData), hucNoiseBase, 0, "Noise");
+			}
+			sound = hucNoiseSound;
+			// Шаг LFSR — (31 − n) · 64 такта, при n = 31 — 64 такта (и вдвое тише).
+			const uint8 nf = v.noise & 0x1F;
+			rate = hucClock / (64.0 * std::max(0x1F - nf, 1));
+		} else
+		{
+			std::vector<int16> pcmData(256);
+			for(size_t i = 0; i < pcmData.size(); i++)
+				pcmData[i] = static_cast<int16>((v.wave[i / 8] - 15.5) * 2048);
+			sound = addPcmSound(std::move(pcmData), HuCWaveBase, 0, "Wave");
+			// Волна — clock / (32 · период); в сэмпле 256 кадров.
+			rate = 8.0 * hucClock / std::max<uint16>(hucPeriod(v), 1);
+		}
+		if(sound < 0)
+			return;
+		if(!v.playing || sound != v.sound)
+		{
+			pcmVoiceUsed[voice] = true;
+			pcmEvents.push_back({when, voice, PcmWhat::On, sound, rate, volume});
+		} else
+		{
+			if(rate != v.rate)
+				pcmEvents.push_back({when, voice, PcmWhat::Pitch, -1, rate});
+			if(volume != v.volume)
+				pcmEvents.push_back({when, voice, PcmWhat::Volume, -1, 0.0, volume});
+		}
+		v.playing = true;
+		v.sound = sound;
+		v.rate = rate;
+		v.volume = volume;
+	};
 	const auto rhythmDecode = [](uint8 drum)
 	{
 		static constexpr uint16 Steps[49] =
@@ -2837,6 +2991,79 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				for(uint32 i = 0; i < count && from + i < source.size() && base + i < 0x10000; i++)
 					rfRam[base + i] = source[from + i];
 			}
+		} else if(code == 0xB9)
+		{
+			if(pos + 2 > data.size())
+				break;
+			const uint8 reg = data[pos] & 0x0F, value = data[pos + 1];
+			pos += 2;
+			if(!header.hucClock || (data[pos - 2] & 0x80))
+				continue;  // второй чип не изображаем
+			if(reg == 0)
+			{
+				hucSelect = value & 7;
+				continue;
+			}
+			if(reg == 1)
+			{
+				hucBalance = value;
+				for(uint8 ch = 0; ch < HuCChannels; ch++)
+					hucRefresh(ch, sample);
+				continue;
+			}
+			if(hucSelect >= HuCChannels)
+				continue;
+			const uint8 ch = hucSelect;
+			HuCVoice &v = huc[ch];
+			switch(reg)
+			{
+			case 2: v.period = static_cast<uint16>((v.period & 0xF00) | value); hucRefresh(ch, sample); break;
+			case 3: v.period = static_cast<uint16>((v.period & 0xFF) | ((value & 0x0F) << 8)); hucRefresh(ch, sample); break;
+			case 4:
+				if((v.control & 0x40) && !(value & 0x40))
+					v.index = 0;  // выход из DDA сбрасывает адрес записи волны
+				if((v.control & 0xC0) == 0xC0 && (value & 0xC0) != 0xC0)
+					hucCloseDda(ch);
+				v.control = value;
+				hucRefresh(ch, sample);
+				break;
+			case 5: v.balance = value; hucRefresh(ch, sample); break;
+			case 6:
+				if(v.control & 0x40)
+				{
+					const uint8 level = value & 0x1F;
+					if((v.control & 0x80) && (!v.dda.empty() || level != v.ddaLevel))
+					{
+						if(!v.dda.empty() && sample - v.ddaTime.back() > HuCDdaGap)
+							hucCloseDda(ch);
+						if(v.dda.empty())
+						{
+							v.dda.push_back(v.ddaLevel);  // с какого уровня сдвинулись
+							v.ddaTime.push_back(sample);
+							int pan = 128;
+							hucLevel(v, v.ddaVolume, pan);
+							v.volume = v.ddaVolume;
+						}
+						v.dda.push_back(level);
+						v.ddaTime.push_back(sample);
+						const size_t n = v.dda.size();
+						if(n > HuCDdaStill && std::all_of(v.dda.end() - HuCDdaStill, v.dda.end(), [&](uint8 x) { return x == level; }))
+							hucCloseDda(ch);
+					}
+					v.ddaLevel = level;
+				} else
+				{
+					// Как в MAME: адрес растёт, только пока голос выключен.
+					v.wave[v.index & 31] = value & 0x1F;
+					if(!(v.control & 0x80))
+						v.index = (v.index + 1) & 31;
+					else
+						hucRefresh(ch, sample);
+				}
+				break;
+			case 7: v.noise = value; if(ch >= 4) hucRefresh(ch, sample); break;
+			default: break;  // LFO в логах не встречается
+			}
 		} else if(code == 0xB8)
 		{
 			if(pos + 2 > data.size())
@@ -3386,6 +3613,13 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			rfResolve(rfNotes[i], false);
 	}
 	rfNotes.clear();
+	// HuC6280: недописанные записи DDA и звучащие голоса.
+	for(uint8 ch = 0; ch < HuCChannels; ch++)
+	{
+		hucCloseDda(ch);
+		if(huc[ch].playing)
+			pcmEvents.push_back({sample, static_cast<uint8>(HuCBase + ch), PcmWhat::Off});
+	}
 	// Куски PWM: значения из данных потока по шагу, относительно середины цикла.
 	for(int stream = 0; stream < 256; stream++)
 		closeSegment(static_cast<uint8>(stream), sample);
@@ -3485,6 +3719,12 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		// Ритм YM2608 против FM как у libvgm (ядро MAME): сверено синтетическим
 		// логом с каждым ударным, разница 13,9 дБ при усилении 48.
 		m_nSamplePreAmp = 238;
+	}
+	if(header.hucClock)
+	{
+		// HuC6280 против libvgm (Ootake): все шесть голосов поодиночке
+		// выходили на 2,4 дБ тише при усилении 48.
+		m_nSamplePreAmp = 64;
 	}
 	if(pwmSong)
 	{
@@ -4908,6 +5148,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			continue;
 		const CHANNELINDEX chn = static_cast<CHANNELINDEX>(moduleChannel[voice]);
 		ChnSettings[chn].szName = (voice < FMChannels) ? (header.opna ? "YM2608 FM " : "YM2612 ") + std::to_string(voice + 1)
+			: (voice >= HuCBase) ? "HuC6280 " + std::to_string(voice - HuCBase + 1)
 			: (voice >= SSGBase) ? std::string("SSG ") + static_cast<char>('A' + voice - SSGBase)
 			: (voice >= RhythmBase) ? "Rhythm " + std::to_string(voice - RhythmBase + 1)
 			: (voice >= OKIBase) ? "OKIM6295 " + std::to_string(voice - OKIBase + 1)
@@ -4917,7 +5158,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			: (voice >= OPMBase) ? "YM2151 " + std::to_string(voice - OPMBase + 1)
 			: (voice == OPMBase - 1) ? "PSG Noise" : "PSG " + std::to_string(voice - FMChannels + 1);
 #ifdef MODPLUG_TRACKER
-		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
+		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
 #endif
 	}
 
