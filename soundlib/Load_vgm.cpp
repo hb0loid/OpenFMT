@@ -26,6 +26,7 @@
 #include "Loaders.h"
 #include "YM2608Rhythm.h"
 #include "FamiTracker.h"
+#include "PT3Render.h"
 #ifdef MODPLUG_TRACKER
 #include "../mptrack/TrackerSettings.h"
 #endif
@@ -113,6 +114,9 @@ struct VgmHeader
 	uint32 hucClock = 0;
 	// Game Boy (DMG).
 	uint32 gbClock = 0;
+	// AY-3-8910 / YM2149 отдельной микросхемой (ZX Spectrum, MSX, Amstrad).
+	uint32 ayClock = 0;
+	uint8 ayType = 0;
 };
 
 // Частоты прочих микросхем лежат дальше в заголовке. Если какая-то из них
@@ -192,6 +196,11 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 	}
 	if(header.version >= 0x161 && 0xA4 + 4 <= headerEnd)
 		header.hucClock = ReadLE32(data, 0xA4) & 0x3FFFFFFF;
+	if(header.version >= 0x151 && 0x78 + 2 <= headerEnd)
+	{
+		header.ayClock = ReadLE32(data, 0x74) & 0x3FFFFFFF;
+		header.ayType = data[0x78];
+	}
 	if(header.version >= 0x161 && 0x80 + 4 <= headerEnd)
 		header.gbClock = ReadLE32(data, 0x80) & 0x3FFFFFFF;
 	const uint32 opnaClock = (0x48 + 4 <= headerEnd) ? (ReadLE32(data, 0x48) & 0x3FFFFFFF) : 0;
@@ -202,7 +211,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		header.opn2Clock = opnaClock;
 		header.opna = true;
 	}
-	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock || header.hucClock || header.gbClock;
+	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock || header.hucClock || header.gbClock || header.ayClock;
 }
 
 // Длина команды VGM вместе с кодом.
@@ -804,6 +813,15 @@ CSoundFile::ProbeResult CSoundFile::ProbeFileHeaderVGM(MemoryFileReader file, co
 	uint8 magic[4]{};
 	if(!file.ReadArray(magic))
 		return ProbeWantMoreData;
+	if((magic[0] == 'P' && magic[1] == 'r' && magic[2] == 'o' && magic[3] == 'T') || (magic[0] == 'V' && magic[1] == 'o' && magic[2] == 'r' && magic[3] == 't'))
+	{
+		// ProTracker 3 / Vortex Tracker II: играем своим плеером в лог AY.
+		file.Rewind();
+		uint8 head[202]{};
+		if(!file.ReadArray(head))
+			return ProbeWantMoreData;
+		return PT3::IsPT3(head, sizeof(head)) ? ProbeSuccess : ProbeFailure;
+	}
 	if(magic[0] == 0x1F && magic[1] == 0x8B)
 		return ProbeSuccess;  // .vgz, распаковку пробуем уже при загрузке
 	if(magic[0] != 'V' || magic[1] != 'g' || magic[2] != 'm' || magic[3] != ' ')
@@ -811,6 +829,13 @@ CSoundFile::ProbeResult CSoundFile::ProbeFileHeaderVGM(MemoryFileReader file, co
 	return ProbeSuccess;
 }
 
+
+// Стерео .pt3 — ABC, как матрица zxtune по умолчанию: A слева, C справа,
+// B посередине на 60% в каждую сторону.
+static constexpr int PT3PanA = 0;
+static constexpr double PT3GainB = 0.6;
+// zxtune громче libvgm на 2.5 дБ (сверено на синтетике по всем ступеням).
+static constexpr double PT3Gain = 1.334;
 
 bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 {
@@ -835,10 +860,22 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			return false;
 	}
 
+	// ProTracker 3: свой плеер (как zxtune) даёт покадровый лог AY, дальше — как VGM.
+	std::string pt3Title, pt3Author;
+	bool pt3 = false, pt3Vortex = false;
+	int pt3Version = 0;
+	if(PT3::IsPT3(data.data(), data.size()))
+	{
+		if(loadFlags == onlyVerifyHeader)
+			return true;
+		data = PT3::RenderVGM(data.data(), data.size(), pt3Title, pt3Author, pt3Vortex, pt3Version);
+		pt3 = true;
+	}
+
 	VgmHeader header;
 	if(!ParseHeader(data, header))
 		return false;
-	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock || header.hucClock || header.gbClock;
+	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock || header.hucClock || header.gbClock || header.ayClock;
 	if(header.nesClock && !otherChips && !header.foreignChip)
 	{
 		if(loadFlags == onlyVerifyHeader)
@@ -1508,6 +1545,9 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	int ssgNoiseNow = -1, ssgEnvHiNow = -1, ssgEnvLoNow = -1;
 	uint32 ssgShapeSample = 0;
 	bool ssgShapeWritten = false;
+	// Форму записали, а ни один канал с огибающей её ещё не взял: на чипе она
+	// уже действует, поэтому её получает первый же удар с огибающей.
+	bool ssgShapePending = false;
 	// Ключ инструмента: голос, режим, форма огибающей (16 — не перезапускать).
 	std::vector<uint16> ssgKeys;
 	const auto ssgKey = [&](uint8 lane, uint8 mode, uint8 shape) -> int
@@ -3521,12 +3561,14 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		} else if(code >= 0x30 && code <= 0x3F)
 		{
 			pos += 1;
-		} else if(code == 0x56 && header.opna)
+		} else if((code == 0x56 && header.opna) || (code == 0xA0 && header.ayClock && !header.opna))
 		{
 			if(pos + 2 > data.size())
 				break;
 			const uint8 reg = data[pos], value = data[pos + 1];
 			pos += 2;
+			if(code == 0xA0 && reg >= 0x10)
+				continue;  // второй AY (бит 7) не изображаем
 			if(reg < 0x10)
 			{
 				ssgReg[reg] = value;
@@ -3535,8 +3577,9 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				{
 					ssgShapeSample = sample;
 					ssgShapeWritten = true;
+					ssgShapePending = true;
 				}
-				const double ssgClock = header.opn2Clock / 4.0;
+				const double ssgClock = header.opna ? header.opn2Clock / 4.0 : header.ayClock;
 				for(uint8 lane = 0; lane < SSGChannels; lane++)
 				{
 					if((reg < 6 && reg / 2 != lane) || (reg >= 8 && reg <= 10 && reg - 8 != lane))
@@ -3554,7 +3597,9 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 					if(ssgClock / (16.0 * std::max(1, ssgReg[lane * 2] | ((ssgReg[lane * 2 + 1] & 15) << 8))) > 20000.0)
 						mode &= ~1;
 					const uint8 amplitude = ssgReg[8 + lane] & 15;
-					if(!(mode & 3) || (!(mode & 4) && !amplitude))
+					// Без тона и шума звучит только огибающая (она сама становится
+					// формой волны); постоянный уровень без огибающей не слышен.
+					if(!(mode & 4) && (!(mode & 3) || !amplitude))
 					{
 						if(st.sounding)
 							events.push_back({sample, channel, NOTE_KEYOFF, 255, -1});
@@ -3586,15 +3631,18 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 						// Форма пришла в той же пачке, что и нота: удар с перезапуском.
 						events[st.strike].ssgPatch = ssgKey(lane, mode, ssgReg[13] & 15);
 						shared(events[st.strike]);
+						ssgShapePending = false;
 						continue;
 					}
 					const bool restart = shapeWrite && (mode & 4);
 					const double away = (!pitched || st.note == NOTE_NONE) ? 0.0 : std::abs(exact - st.note);
-					if(!st.sounding || restart || away > 3.0)
+					if(!st.sounding || restart || away > 3.0 || ((mode & 4) && ssgShapePending))
 					{
 						// Удар. Огибающую он перезапускает, только если форму записали
 						// рядом: иначе она идёт дальше, как на микросхеме.
-						const bool withShape = (mode & 4) && (restart || (!st.sounding && ssgShapeWritten && sample - ssgShapeSample <= SsgBurst));
+						const bool withShape = (mode & 4) && (restart || ssgShapePending || (!st.sounding && ssgShapeWritten && sample - ssgShapeSample <= SsgBurst));
+						if(withShape)
+							ssgShapePending = false;
 						VgmEvent event{sample, channel, pitched ? toneNote : (st.note != NOTE_NONE ? st.note : static_cast<ModCommand::NOTE>(NOTE_MIDDLEC)), volume, -1};
 						event.ssgPatch = ssgKey(lane, mode, withShape ? (ssgReg[13] & 15) : 16);
 						if(pitched)
@@ -5388,15 +5436,16 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			smpl.uFlags.set(SMP_NODEFAULTVOLUME);
 			auto patch = std::make_shared<PSGPatch>();
 			patch->ay = true;
-			patch->ayYM = true;
-			patch->ayClock = header.opn2Clock / 4;
+			// YM2608 — огибающая YM (32 ступени); отдельный чип — по типу из заголовка.
+			patch->ayYM = header.opna || header.ayType >= 0x10;
+			patch->ayClock = header.opna ? header.opn2Clock / 4 : header.ayClock;
 			patch->lane = lane;
 			patch->chip = 0;
 			patch->ayDefaultMode = mode;
 			patch->ayEnvShape = (mode & 4) && shape < 16 ? shape : uint8(0xFF);
-			patch->mixGain = header.ssgVolume;
+			patch->mixGain = pt3 ? static_cast<uint16>(header.ssgVolume * PT3Gain * (lane == 1 ? PT3GainB : 1.0) + 0.5) : header.ssgVolume;
 			smpl.psg = std::move(patch);
-			std::string name = std::string("SSG ") + static_cast<char>('A' + lane);
+			std::string name = std::string(header.opna ? "SSG " : "AY ") + static_cast<char>('A' + lane);
 			if(mode & 1)
 				name += " tone";
 			if(mode & 2)
@@ -5496,7 +5545,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		ChnSettings[chn].szName = (voice < FMChannels) ? (header.opna ? "YM2608 FM " : "YM2612 ") + std::to_string(voice + 1)
 			: (voice >= GBBase) ? std::string((voice == GBBase + 3) ? "GB Noise" : (voice == GBBase + 2) ? "GB Wave" : (voice == GBBase) ? "GB Pulse 1" : "GB Pulse 2")
 			: (voice >= HuCBase) ? "HuC6280 " + std::to_string(voice - HuCBase + 1)
-			: (voice >= SSGBase) ? std::string("SSG ") + static_cast<char>('A' + voice - SSGBase)
+			: (voice >= SSGBase) ? std::string(header.opna ? "SSG " : "AY ") + static_cast<char>('A' + voice - SSGBase)
 			: (voice >= RhythmBase) ? "Rhythm " + std::to_string(voice - RhythmBase + 1)
 			: (voice >= OKIBase) ? "OKIM6295 " + std::to_string(voice - OKIBase + 1)
 			: (voice >= PWMBase) ? std::string((voice == PWMBase) ? "PWM L" : "PWM R")
@@ -5504,6 +5553,9 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			: (voice >= YMZBase) ? "YMZ280B " + std::to_string(voice - YMZBase + 1)
 			: (voice >= OPMBase) ? "YM2151 " + std::to_string(voice - OPMBase + 1)
 			: (voice == OPMBase - 1) ? "PSG Noise" : "PSG " + std::to_string(voice - FMChannels + 1);
+		// Раскладка ABC, как у zxtune по умолчанию.
+		if(pt3 && voice >= SSGBase && voice < SSGBase + 3)
+			ChnSettings[chn].nPan = static_cast<uint16>(PT3PanA + (voice - SSGBase) * (128 - PT3PanA));
 #ifdef MODPLUG_TRACKER
 		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= GBBase) ? 0x40B090u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
 #endif
@@ -6328,6 +6380,15 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	m_modFormat.type = UL_("vgm");
 	m_modFormat.madeWithTracker = UL_("Mega Drive sound driver");
 	m_modFormat.charset = mpt::Charset::UTF8;
+	if(pt3)
+	{
+		m_songName = pt3Title;
+		m_songArtist = mpt::ToUnicode(mpt::Charset::CP437, pt3Author);
+		m_modFormat.formatName = UL_("ProTracker 3 (AY register log)");
+		m_modFormat.type = UL_("pt3");
+		m_modFormat.madeWithTracker = pt3Vortex ? UL_("Vortex Tracker II") : MPT_UFORMAT("ProTracker 3.{}")(pt3Version);
+		m_modFormat.charset = mpt::Charset::CP437;
+	}
 	return true;
 }
 

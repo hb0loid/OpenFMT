@@ -49,11 +49,23 @@ The Namco 163 sound emulation (`include/mesen/Namco163Audio.h`) comes from
     Mesen — Copyright (C) Sour
     Licensed under the GNU GPL, version 3 only.
 
+## zxtune
+
+ProTracker 3 / Vortex Tracker II playback (`soundlib/PT3Render.h`: note and
+volume tables, sample, ornament and command semantics) follows the Vortex
+player of **zxtune**:
+
+    zxtune — Copyright (C) vitamin.caig@gmail.com
+    Licensed under the GNU LGPL, version 3.
+
+The AY-3-8910 output levels in `soundlib/AY8910.h` (16 steps) are the measured
+values used by Ay_Emul (Sergey Bulba), zxtune and emu2149.
+
 ## Bundled components
 
 | Component | License | File in `Licenses` |
 |---|---|---|
-| ymfm (Aaron Giles) — YM2612 / YM2151 / OPL emulation; the AY-3-8910 (SSG) tone, noise and envelope logic and output levels in `soundlib/AY8910.h` follow ymfm's SSG engine | BSD 3-Clause | License.ymfm.txt |
+| ymfm (Aaron Giles) — YM2612 / YM2151 / OPL emulation; the AY-3-8910 (SSG) tone, noise and envelope logic and the YM2149 output levels in `soundlib/AY8910.h` follow ymfm's SSG engine | BSD 3-Clause | License.ymfm.txt |
 | nsfplay (Brad Smith, via Dn-FamiTracker) — NES 2A03 emulation | informal permissive license (see `include/nsfplay/README.md`) | — |
 | YM2608 rhythm ROM image (`soundlib/YM2608Rhythm.h`), reconstructed from the chip output, as distributed with MAME `fm.c` and libvgm (Valley Bell) | BSD 3-Clause (MAME) | — |
 | mpt library (OpenMPT) | BSD 3-Clause / BSL-1.0 | License.mpt.*.txt |

@@ -33,6 +33,15 @@ class AY8910
 		 1334,  1595,  1853,  2146,  2576,  3081,  3576,  4135,
 		 5000,  6006,  7023,  8155,  9963, 11976, 14132, 16382
 	};
+	// AY-3-8910: 16 ступеней по замерам настоящего чипа (таблица Ay_Emul, ей
+	// же играют zxtune и emu2149), верх совпадает с YM. Ступень n — уровни 2n и 2n+1.
+	static constexpr uint16 AmplitudeAY[32] =
+	{
+		    0,     0,   209,   209,   303,   303,   443,   443,
+		  655,   655,   969,   969,  1349,  1349,  2206,  2206,
+		 2598,  2598,  4176,  4176,  5834,  5834,  7322,  7322,
+		 9241,  9241, 11604, 11604, 13797, 13797, 16382, 16382
+	};
 
 	struct MacroState
 	{
@@ -119,9 +128,10 @@ class AY8910
 			const bool noiseOn = !(voice.mix & 2) || (noise & 1);
 			if(!tone || !noiseOn)
 				return 0;
+			const uint16 *amplitude = ym ? Amplitude : AmplitudeAY;
 			if(voice.mix & 4)
-				return Amplitude[EnvelopeLevel()];
-			return voice.amplitude ? Amplitude[voice.amplitude * 2 + 1] : 0;
+				return amplitude[EnvelopeLevel()];
+			return voice.amplitude ? amplitude[voice.amplitude * 2 + 1] : 0;
 		}
 
 		void Tick()
