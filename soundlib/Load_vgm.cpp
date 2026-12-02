@@ -61,7 +61,10 @@ constexpr uint8 OKIBase = PWMBase + PWMChannels;
 // Ритм YM2608: шесть ударных из ПЗУ микросхемы, каждый на своём голосе.
 constexpr uint8 RhythmChannels = 6;
 constexpr uint8 RhythmBase = OKIBase + OKIChannels;
-constexpr uint8 VgmChannels = RhythmBase + RhythmChannels;
+// SSG YM2608 — три голоса AY-3-8910 внутри микросхемы.
+constexpr uint8 SSGChannels = 3;
+constexpr uint8 SSGBase = RhythmBase + RhythmChannels;
+constexpr uint8 VgmChannels = SSGBase + SSGChannels;
 // Коды нот YM2151 (младшие 4 бита KC) идут от до-диеза, каждый четвёртый
 // пропущен. -1 — кода нет.
 constexpr int8 OPMKeyCode[16] = {0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1};
@@ -94,6 +97,8 @@ struct VgmHeader
 	bool opna = false;
 	// Общая громкость лога (0x7C): 2^(n/32), n от -63 до 192.
 	int volumeModifier = 0;
+	// Громкость SSG YM2608 из доп. заголовка (1.70), 256 — как есть.
+	uint16 ssgVolume = 256;
 };
 
 // Частоты прочих микросхем лежат дальше в заголовке. Если какая-то из них
@@ -141,6 +146,28 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		// По описанию формата: 0xC1–0xFF — отрицательные, а -63 читается как -64.
 		const uint8 raw = data[0x7C];
 		header.volumeModifier = (raw == 0xC1) ? -64 : (raw > 0xC0) ? raw - 256 : raw;
+	}
+	if(header.version >= 0x170 && 0xBC + 4 <= headerEnd && ReadLE32(data, 0xBC))
+	{
+		// Доп. заголовок: громкости отдельных микросхем, их играют VGMPlay и
+		// libvgm. Запись: код чипа (бит 7 — вторая часть микросхемы, у YM2608
+		// это SSG), флаги, громкость (бит 15 — абсолютная, 0x100 — единица;
+		// у SSG по умолчанию тоже единица, так что относительная та же).
+		const size_t extra = 0xBC + static_cast<size_t>(ReadLE32(data, 0xBC));
+		const uint32 extraSize = ReadLE32(data, extra);
+		const uint32 volumeOffset = (extraSize >= 12) ? ReadLE32(data, extra + 8) : 0;
+		if(volumeOffset && extra + 8 + volumeOffset < data.size())
+		{
+			const size_t table = extra + 8 + volumeOffset;
+			const uint8 count = data[table];
+			for(size_t i = 0; i < count && table + 1 + 4 * i + 4 <= data.size(); i++)
+			{
+				const size_t entry = table + 1 + 4 * i;
+				const uint16 volume = static_cast<uint16>(data[entry + 2] | (data[entry + 3] << 8));
+				if(data[entry] == 0x87 && (volume & 0x7FFF))
+					header.ssgVolume = static_cast<uint16>(std::min(volume & 0x7FFF, 512));
+			}
+		}
 	}
 	const uint32 opnaClock = (0x48 + 4 <= headerEnd) ? (ReadLE32(data, 0x48) & 0x3FFFFFFF) : 0;
 	if(opnaClock && !header.opn2Clock)
@@ -222,6 +249,12 @@ struct VgmEvent
 	int8 lfoDepth = -1, lfoSpeed = -1;
 	// Легато на затухании: клавиша уже отпущена, меняется только высота.
 	bool released = false;
+	// SSG: режим голоса посреди ноты (бит 0 — тон, 1 — шум, 2 — огибающая),
+	// период шума и байты периода огибающей, -1 — не менять. ssgPatch — ключ
+	// инструмента SSG: инструменты заводятся после разбора лога.
+	int8 ssgMode = -1, ssgNoise = -1;
+	int16 ssgEnvHi = -1, ssgEnvLo = -1;
+	int ssgPatch = -1;
 };
 
 // Голоса микросхем в этой сборке живут по нотной шкале Furnace, где до первой
@@ -928,6 +961,37 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	rhythmSound.fill(-1);
 	rhythmVolume.fill(-1);
 	rhythmPan.fill(-1);
+	// SSG YM2608: регистры 0–15 как у AY-3-8910. Нота — голос стал слышен
+	// (включён тон или шум, есть громкость или огибающая) или драйвер заново
+	// записал форму огибающей (так звучат удары SSG у PC-98). Период шума и
+	// огибающей — общие на чип, они идут командами при ноте, которой нужны.
+	struct SsgLane
+	{
+		bool sounding = false;
+		uint8 mode = 0;
+		ModCommand::NOTE note = NOTE_NONE;
+		int fine = -1, volume = -1;
+		size_t strike = 0;
+		uint32 strikeSample = 0;
+	};
+	std::array<uint8, 16> ssgReg{};
+	std::array<SsgLane, SSGChannels> ssgLane{};
+	int ssgNoiseNow = -1, ssgEnvHiNow = -1, ssgEnvLoNow = -1;
+	uint32 ssgShapeSample = 0;
+	bool ssgShapeWritten = false;
+	// Ключ инструмента: голос, режим, форма огибающей (16 — не перезапускать).
+	std::vector<uint16> ssgKeys;
+	const auto ssgKey = [&](uint8 lane, uint8 mode, uint8 shape) -> int
+	{
+		const uint16 key = static_cast<uint16>(lane | (mode << 2) | (((mode & 4) ? std::min<uint8>(shape, 16) : 16) << 5));
+		const auto found = std::find(ssgKeys.begin(), ssgKeys.end(), key);
+		if(found != ssgKeys.end())
+			return static_cast<int>(std::distance(ssgKeys.begin(), found));
+		ssgKeys.push_back(key);
+		return static_cast<int>(ssgKeys.size() - 1);
+	};
+	// Удары SSG пишут несколько регистров подряд: форма в ту же пачку — часть удара.
+	constexpr uint32 SsgBurst = 256;
 	const auto rhythmDecode = [](uint8 drum)
 	{
 		static constexpr uint16 Steps[49] =
@@ -2386,7 +2450,117 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				break;
 			const uint8 reg = data[pos], value = data[pos + 1];
 			pos += 2;
-			if(reg == 0x10)
+			if(reg < 0x10)
+			{
+				ssgReg[reg] = value;
+				const bool shapeWrite = (reg == 13);
+				if(shapeWrite)
+				{
+					ssgShapeSample = sample;
+					ssgShapeWritten = true;
+				}
+				const double ssgClock = header.opn2Clock / 4.0;
+				for(uint8 lane = 0; lane < SSGChannels; lane++)
+				{
+					if((reg < 6 && reg / 2 != lane) || (reg >= 8 && reg <= 10 && reg - 8 != lane))
+						continue;
+					SsgLane &st = ssgLane[lane];
+					const uint8 channel = static_cast<uint8>(SSGBase + lane);
+					uint8 mode = 0;
+					if(!(ssgReg[7] & (1 << lane)))
+						mode |= 1;
+					if(!(ssgReg[7] & (8 << lane)))
+						mode |= 2;
+					if(ssgReg[8 + lane] & 0x10)
+						mode |= 4;
+					// Тон выше слышимого (период 1–4) просто открывает шум и громкость.
+					if(ssgClock / (16.0 * std::max(1, ssgReg[lane * 2] | ((ssgReg[lane * 2 + 1] & 15) << 8))) > 20000.0)
+						mode &= ~1;
+					const uint8 amplitude = ssgReg[8 + lane] & 15;
+					if(!(mode & 3) || (!(mode & 4) && !amplitude))
+					{
+						if(st.sounding)
+							events.push_back({sample, channel, NOTE_KEYOFF, 255, -1});
+						st.sounding = false;
+						continue;
+					}
+					const uint8 volume = (mode & 4) ? uint8(64) : static_cast<uint8>(amplitude * 64 / 15);
+					const uint16 period = static_cast<uint16>(std::max(1, ssgReg[lane * 2] | ((ssgReg[lane * 2 + 1] & 15) << 8)));
+					const double hertz = ssgClock / (16.0 * period);
+					const auto toneNote = NoteFromFrequency(hertz, FMOctave);
+					const bool pitched = (mode & 1) && toneNote != NOTE_NONE;
+					const double exact = ExactNote(hertz, FMOctave);
+					const bool recent = st.sounding && sample - st.strikeSample <= SsgBurst && st.strike < events.size() && events[st.strike].channel == channel;
+					// Общие регистры чипа: что паттерн ещё не знает — в событие.
+					const auto shared = [&](VgmEvent &event)
+					{
+						if((mode & 2) && (ssgReg[6] & 31) != ssgNoiseNow)
+							event.ssgNoise = static_cast<int8>(ssgNoiseNow = ssgReg[6] & 31);
+						if(mode & 4)
+						{
+							if(ssgReg[12] != ssgEnvHiNow)
+								event.ssgEnvHi = static_cast<int16>(ssgEnvHiNow = ssgReg[12]);
+							if(ssgReg[11] != ssgEnvLoNow)
+								event.ssgEnvLo = static_cast<int16>(ssgEnvLoNow = ssgReg[11]);
+						}
+					};
+					if(shapeWrite && (mode & 4) && recent)
+					{
+						// Форма пришла в той же пачке, что и нота: удар с перезапуском.
+						events[st.strike].ssgPatch = ssgKey(lane, mode, ssgReg[13] & 15);
+						shared(events[st.strike]);
+						continue;
+					}
+					const bool restart = shapeWrite && (mode & 4);
+					const double away = (!pitched || st.note == NOTE_NONE) ? 0.0 : std::abs(exact - st.note);
+					if(!st.sounding || restart || away > 3.0)
+					{
+						// Удар. Огибающую он перезапускает, только если форму записали
+						// рядом: иначе она идёт дальше, как на микросхеме.
+						const bool withShape = (mode & 4) && (restart || (!st.sounding && ssgShapeWritten && sample - ssgShapeSample <= SsgBurst));
+						VgmEvent event{sample, channel, pitched ? toneNote : (st.note != NOTE_NONE ? st.note : static_cast<ModCommand::NOTE>(NOTE_MIDDLEC)), volume, -1};
+						event.ssgPatch = ssgKey(lane, mode, withShape ? (ssgReg[13] & 15) : 16);
+						if(pitched)
+						{
+							const int fine = FineFromOffset(exact - event.note);
+							if(fine != st.fine)
+								event.fine = st.fine = fine;
+						}
+						shared(event);
+						st.sounding = true;
+						st.mode = mode;
+						st.note = event.note;
+						st.volume = volume;
+						st.strike = events.size();
+						st.strikeSample = sample;
+						events.push_back(event);
+						pcmVoiceUsed[channel] = true;
+						continue;
+					}
+					// Посреди ноты: режим, громкость, высота (легато и подстройка).
+					VgmEvent event{sample, channel, NOTE_NONE, 255, -1};
+					if(mode != st.mode)
+						event.ssgMode = static_cast<int8>(st.mode = mode);
+					if(volume != st.volume)
+						event.volume = static_cast<uint8>(st.volume = volume);
+					if(pitched)
+					{
+						if(away > 127.0 / 128.0)
+						{
+							event.note = toneNote;
+							event.legato = true;
+							st.note = toneNote;
+						}
+						const int fine = FineFromOffset(exact - st.note);
+						if(fine != st.fine)
+							event.fine = st.fine = fine;
+					}
+					shared(event);
+					if(event.ssgMode >= 0 || event.volume != 255 || event.note != NOTE_NONE || event.fine >= 0
+						|| event.ssgNoise >= 0 || event.ssgEnvHi >= 0 || event.ssgEnvLo >= 0)
+						events.push_back(event);
+				}
+			} else if(reg == 0x10)
 			{
 				for(uint8 drum = 0; drum < RhythmChannels; drum++)
 				{
@@ -4093,6 +4267,56 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			}
 		}
 	}
+	// Инструменты SSG: по одному на голос, режим и форму огибающей.
+	if(!ssgKeys.empty())
+	{
+		std::vector<int> ssgInstrument(ssgKeys.size(), -1);
+		std::vector<size_t> order(ssgKeys.size());
+		for(size_t i = 0; i < order.size(); i++)
+			order[i] = i;
+		std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return ssgKeys[a] < ssgKeys[b]; });
+		for(const size_t i : order)
+		{
+			if(m_nSamples >= MAX_SAMPLES - 1 || m_nInstruments >= MAX_INSTRUMENTS - 1)
+				break;
+			const uint8 lane = ssgKeys[i] & 3, mode = (ssgKeys[i] >> 2) & 7, shape = static_cast<uint8>(ssgKeys[i] >> 5);
+			const SAMPLEINDEX smp = ++m_nSamples;
+			ModSample &smpl = Samples[smp];
+			smpl.Initialize(MOD_TYPE_MPT);
+			smpl.SetAdlib(true);
+			smpl.uFlags.set(SMP_NODEFAULTVOLUME);
+			auto patch = std::make_shared<PSGPatch>();
+			patch->ay = true;
+			patch->ayYM = true;
+			patch->ayClock = header.opn2Clock / 4;
+			patch->lane = lane;
+			patch->chip = 0;
+			patch->ayDefaultMode = mode;
+			patch->ayEnvShape = (mode & 4) && shape < 16 ? shape : uint8(0xFF);
+			patch->mixGain = header.ssgVolume;
+			smpl.psg = std::move(patch);
+			std::string name = std::string("SSG ") + static_cast<char>('A' + lane);
+			if(mode & 1)
+				name += " tone";
+			if(mode & 2)
+				name += (mode & 1) ? "+noise" : " noise";
+			if(mode & 4)
+				name += " env" + ((shape < 16) ? " " + std::to_string(shape) : std::string());
+			m_szNames[smp] = name;
+			const INSTRUMENTINDEX ins = ++m_nInstruments;
+			if(auto *instrument = AllocateInstrument(ins, smp); instrument != nullptr)
+			{
+				instrument->name = name;
+				instrument->midiPWD = 1;
+			}
+			ssgInstrument[i] = static_cast<int>(ins) - 1;
+		}
+		for(auto &event : events)
+		{
+			if(event.ssgPatch >= 0)
+				event.patch = ssgInstrument[event.ssgPatch];
+		}
+	}
 	std::stable_sort(events.begin(), events.end(),
 		[](const VgmEvent &a, const VgmEvent &b) { return a.sample < b.sample; });
 
@@ -4169,6 +4393,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			continue;
 		const CHANNELINDEX chn = static_cast<CHANNELINDEX>(moduleChannel[voice]);
 		ChnSettings[chn].szName = (voice < FMChannels) ? (header.opna ? "YM2608 FM " : "YM2612 ") + std::to_string(voice + 1)
+			: (voice >= SSGBase) ? std::string("SSG ") + static_cast<char>('A' + voice - SSGBase)
 			: (voice >= RhythmBase) ? "Rhythm " + std::to_string(voice - RhythmBase + 1)
 			: (voice >= OKIBase) ? "OKIM6295 " + std::to_string(voice - OKIBase + 1)
 			: (voice >= PWMBase) ? std::string((voice == PWMBase) ? "PWM L" : "PWM R")
@@ -4177,7 +4402,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			: (voice >= OPMBase) ? "YM2151 " + std::to_string(voice - OPMBase + 1)
 			: (voice == OPMBase - 1) ? "PSG Noise" : "PSG " + std::to_string(voice - FMChannels + 1);
 #ifdef MODPLUG_TRACKER
-		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
+		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
 #endif
 	}
 
@@ -4585,9 +4810,23 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				}
 				if(event.legato && !cell.instr)
 					setFirstEffect(cell, CMD_TONEPORTAMENTO, 0xFF);
+				// Режим SSG из той же строки до удара: удар ставит свой инструмент.
+				for(uint8 slot = 0; strike && slot < ModCommand::Effects(); slot++)
+				{
+					if(cell.GetEffect(slot).first == CMD_SSG_MIX)
+						cell.SetEffect(slot, CMD_NONE, 0);
+				}
 			}
 			if(event.fine >= 0)
 				setEffect(cell, CMD_FINETUNE, static_cast<uint8>(event.fine));
+			if(event.ssgMode >= 0)
+				setEffect(cell, CMD_SSG_MIX, static_cast<uint8>(event.ssgMode));
+			if(event.ssgNoise >= 0)
+				setEffect(cell, CMD_SSG_NOISE, static_cast<uint8>(event.ssgNoise));
+			if(event.ssgEnvHi >= 0)
+				setEffect(cell, CMD_SSG_ENV_HI, static_cast<uint8>(event.ssgEnvHi));
+			if(event.ssgEnvLo >= 0)
+				setEffect(cell, CMD_SSG_ENV_LO, static_cast<uint8>(event.ssgEnvLo));
 			for(uint8 op = 0; op < 4; op++)
 			{
 				if(event.level[op] >= 0)
@@ -4620,6 +4859,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			int instr = 0;
 			bool legato = false;
 			int volume = -1, fine = -1, pan = -1, lfoDepth = -1, lfoSpeed = -1;
+			int ssgMode = -1, ssgNoise = -1, ssgEnvHi = -1, ssgEnvLo = -1;
 			int keyoffTick = -1;
 			bool fineSmooth = false;
 			// Громкость по ходу строки (тик, значение): в ячейку идёт начало и
@@ -4697,6 +4937,14 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 					setEffect(cell, CMD_FM_LFO_DEPTH, static_cast<uint8>(state.lfoDepth));
 				if(state.lfoSpeed >= 0)
 					setEffect(cell, CMD_FM_LFO_SPEED, static_cast<uint8>(state.lfoSpeed));
+				if(state.ssgMode >= 0)
+					setEffect(cell, CMD_SSG_MIX, static_cast<uint8>(state.ssgMode));
+				if(state.ssgNoise >= 0)
+					setEffect(cell, CMD_SSG_NOISE, static_cast<uint8>(state.ssgNoise));
+				if(state.ssgEnvHi >= 0)
+					setEffect(cell, CMD_SSG_ENV_HI, static_cast<uint8>(state.ssgEnvHi));
+				if(state.ssgEnvLo >= 0)
+					setEffect(cell, CMD_SSG_ENV_LO, static_cast<uint8>(state.ssgEnvLo));
 				for(uint8 op = 0; op < 4; op++)
 				{
 					if(state.level[op] >= 0)
@@ -4749,6 +4997,14 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 						state.lfoDepth = event.lfoDepth;
 					if(event.lfoSpeed >= 0)
 						state.lfoSpeed = event.lfoSpeed;
+					if(event.ssgMode >= 0)
+						state.ssgMode = event.ssgMode;
+					if(event.ssgNoise >= 0)
+						state.ssgNoise = event.ssgNoise;
+					if(event.ssgEnvHi >= 0)
+						state.ssgEnvHi = event.ssgEnvHi;
+					if(event.ssgEnvLo >= 0)
+						state.ssgEnvLo = event.ssgEnvLo;
 					for(uint8 op = 0; op < 4; op++)
 					{
 						if(event.level[op] >= 0)
@@ -4850,6 +5106,16 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				state.lfoDepth = event.lfoDepth;
 			if(event.lfoSpeed >= 0)
 				state.lfoSpeed = event.lfoSpeed;
+			if(realNote)
+				state.ssgMode = -1;
+			if(event.ssgMode >= 0)
+				state.ssgMode = event.ssgMode;
+			if(event.ssgNoise >= 0)
+				state.ssgNoise = event.ssgNoise;
+			if(event.ssgEnvHi >= 0)
+				state.ssgEnvHi = event.ssgEnvHi;
+			if(event.ssgEnvLo >= 0)
+				state.ssgEnvLo = event.ssgEnvLo;
 			for(uint8 op = 0; op < 4; op++)
 			{
 				if(event.level[op] >= 0)

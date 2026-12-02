@@ -403,7 +403,7 @@ void CViewComments::UpdateView(UpdateHint hint, CObject *)
 							// Флаг общий на все синтетические сэмплы, поэтому сам по
 							// себе он уже не говорит, какой это чип: так же, как на
 							// вкладке Samples, спрашиваем именно чип.
-							s = sample.psg ? _T("SN76489") : sample.isOPM ? _T("YM2151") : sample.isOPN2 ? _T("YM2612") : _T("OPL");
+							s = sample.psg ? (sample.psg->ay ? _T("AY-3-8910") : _T("SN76489")) : sample.isOPM ? _T("YM2151") : sample.isOPN2 ? _T("YM2612") : _T("OPL");
 						else if(sample.HasSampleData())
 							s = MPT_CFORMAT("{}-bit {}")(sample.GetElementarySampleSize() * 8, (sample.GetNumChannels() == 2) ? CString(_T("stereo")) : CString(_T("mono")));
 						break;

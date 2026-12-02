@@ -167,6 +167,11 @@ static constexpr MPTEffectInfo gFXInfo[] =
 	{CMD_FT_HARMONIC, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Harmonic")},
 	{CMD_FT_PHASERESET, 0, 0, 0x00, MOD_TYPE_MPT, _T("FT Phase Reset")},
 	{CMD_FT_PITCH, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Fine Pitch")},
+	{CMD_SSG_MIX, 0, 0, 0x07, MOD_TYPE_MPT, _T("SSG Mode (1 = tone, 2 = noise, 4 = envelope)")},
+	{CMD_SSG_NOISE, 0, 0, 0x1F, MOD_TYPE_MPT, _T("SSG Noise Period")},
+	{CMD_SSG_ENV_SHAPE, 0, 0, 0x0F, MOD_TYPE_MPT, _T("SSG Envelope Shape (restarts envelope)")},
+	{CMD_SSG_ENV_HI, 0, 0, 0xFF, MOD_TYPE_MPT, _T("SSG Envelope Period High Byte")},
+	{CMD_SSG_ENV_LO, 0, 0, 0xFF, MOD_TYPE_MPT, _T("SSG Envelope Period Low Byte")},
 };
 
 
@@ -203,11 +208,11 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 		return FamiTracker::LetterOfEffect(effect) != 0 && gFXInfo[ndx].paramMask == 0;
 	if(!(sndFile.GetType() & gFXInfo[ndx].supportedFormats))
 		return false;
-	if(effect >= CMD_FT_SPEED)
+	if(effect >= CMD_FT_SPEED && effect <= CMD_FT_PITCH)
 		return false;
 	if(effect < CMD_PSG_NOISE)
 		return true;
-	bool opn = false, opm = false, psg = false;
+	bool opn = false, opm = false, psg = false, ay = false;
 	for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
 	{
 		const ModSample &sample = sndFile.GetSample(smp);
@@ -220,15 +225,20 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 		else if(sample.isOPN2)
 			opn = true;
 		if(sample.psg)
-			psg = true;
+			(sample.psg->ay ? ay : psg) = true;
 	}
 	switch(effect)
 	{
 	case CMD_PSG_NOISE: return psg;
+	case CMD_SSG_MIX:
+	case CMD_SSG_NOISE:
+	case CMD_SSG_ENV_SHAPE:
+	case CMD_SSG_ENV_HI:
+	case CMD_SSG_ENV_LO: return ay;
 	case CMD_FM_LFO_SPEED: return opn;
 	case CMD_FM_OPM_LFO: return opm;
 	case CMD_FM_KEYOFF:
-	case CMD_ARP_SPEED: return opn || opm || psg;
+	case CMD_ARP_SPEED: return opn || opm || psg || ay;
 	default: return opn || opm;
 	}
 }

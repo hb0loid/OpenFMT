@@ -1118,6 +1118,21 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				} else if(chipCommand == CMD_PSG_NOISE)
 				{
 					chn.furnaceSlide.psgNoise = static_cast<int8>(chipParam & 3);
+				} else if(chipCommand == CMD_SSG_MIX)
+				{
+					chn.furnaceSlide.ssgMode = static_cast<int8>(chipParam & 7);
+				} else if(chipCommand == CMD_SSG_NOISE)
+				{
+					chn.furnaceSlide.ssgNoise = static_cast<int8>(chipParam & 31);
+				} else if(chipCommand == CMD_SSG_ENV_SHAPE)
+				{
+					chn.furnaceSlide.ssgShape = static_cast<int8>(chipParam & 15);
+				} else if(chipCommand == CMD_SSG_ENV_HI)
+				{
+					chn.furnaceSlide.ssgEnvHi = chipParam;
+				} else if(chipCommand == CMD_SSG_ENV_LO)
+				{
+					chn.furnaceSlide.ssgEnvLo = chipParam;
 				} else if(chipCommand == CMD_FM_LFO_DEPTH)
 				{
 					lfoDepth = static_cast<int8>(chipParam & 0x37);
@@ -1150,6 +1165,15 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					// подряд.
 					chn.furnaceSlide.arp = chipParam;
 				}
+			}
+			// Режим AY живёт до следующей ноты.
+			if(chn.rowCommand.IsNote() && !chn.rowCommand.IsTonePortamento())
+			{
+				bool modeHere = false;
+				for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+					modeHere |= chn.rowCommand.GetEffect(slot).first == CMD_SSG_MIX;
+				if(!modeHere)
+					chn.furnaceSlide.ssgMode = -1;
 			}
 			// Новая нота берёт глубину LFO из инструмента, если её не задаёт строка.
 			if(lfoDepth >= 0)
@@ -4233,6 +4257,24 @@ bool CSoundFile::ProcessEffects()
 				m_opl->PSGNoiseMode(nChn, static_cast<uint8>(param & 3));
 			break;
 
+		case CMD_SSG_MIX:
+			if(chn.isFirstTick && m_opl)
+				m_opl->SSGMode(nChn, static_cast<uint8>(param & 7));
+			break;
+		case CMD_SSG_NOISE:
+			if(chn.isFirstTick && m_opl)
+				m_opl->SSGNoise(nChn, static_cast<uint8>(param & 31));
+			break;
+		case CMD_SSG_ENV_SHAPE:
+			if(chn.isFirstTick && m_opl)
+				m_opl->SSGEnvelopeShape(nChn, static_cast<uint8>(param & 15));
+			break;
+		case CMD_SSG_ENV_HI:
+		case CMD_SSG_ENV_LO:
+			if(chn.isFirstTick && m_opl)
+				m_opl->SSGEnvelopePeriod(nChn, static_cast<uint8>(param), cmd == CMD_SSG_ENV_HI);
+			break;
+
 		case CMD_FM_LEVEL1:
 		case CMD_FM_LEVEL2:
 		case CMD_FM_LEVEL3:
@@ -4531,6 +4573,14 @@ void CSoundFile::RestoreChipVoices()
 		}
 		if(state.psgNoise >= 0)
 			m_opl->PSGNoiseMode(n, static_cast<uint8>(state.psgNoise));
+		if(state.ssgNoise >= 0)
+			m_opl->SSGNoise(n, static_cast<uint8>(state.ssgNoise));
+		if(state.ssgEnvHi >= 0)
+			m_opl->SSGEnvelopePeriod(n, static_cast<uint8>(state.ssgEnvHi), true);
+		if(state.ssgEnvLo >= 0)
+			m_opl->SSGEnvelopePeriod(n, static_cast<uint8>(state.ssgEnvLo), false);
+		if(state.ssgShape >= 0)
+			m_opl->SSGEnvelopeShape(n, static_cast<uint8>(state.ssgShape));
 		if(state.lfoDepth >= 0)
 			m_opl->FMLfoDepth(n, static_cast<uint8>(state.lfoDepth));
 	}

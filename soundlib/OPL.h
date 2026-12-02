@@ -18,6 +18,7 @@ OPENMPT_NAMESPACE_BEGIN
 class Opal;
 class OPN2;
 class SN76489;
+class AY8910;
 struct ModSample;
 struct ModChannel;
 
@@ -107,6 +108,11 @@ public:
 	void Reset();
 	void MuteVoice(CHANNELINDEX c, bool muted);
 	void PSGNoiseMode(CHANNELINDEX c, uint8 mode);
+	// AY/SSG: режим голоса, период шума, форма и период огибающей чипа.
+	void SSGMode(CHANNELINDEX c, uint8 mode);
+	void SSGNoise(CHANNELINDEX c, uint8 period);
+	void SSGEnvelopeShape(CHANNELINDEX c, uint8 shape);
+	void SSGEnvelopePeriod(CHANNELINDEX c, uint8 value, bool high);
 	void FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level);
 	void FMLfoDepth(CHANNELINDEX c, uint8 depth);
 	void FMLfoSpeed(uint8 speed);
@@ -148,6 +154,7 @@ protected:
 	std::array<uint8, 3> m_fmChipCount{1, 1, 1};
 	uint16 m_fmFnumFloor = 1024;
 	std::unique_ptr<SN76489> m_psg;
+	std::unique_ptr<AY8910> m_ay;
 	uint32 m_sampleRate = OPL_BASERATE;
 	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни: чип FM заводится позже
 	IRegisterLogger *m_logger = nullptr;

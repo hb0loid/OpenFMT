@@ -812,7 +812,7 @@ void CCtrlSamples::UpdateView(UpdateHint hint, CObject *pObj)
 
 		// Length / Type
 		if(isOPL)
-			s = sample.psg ? _T("SN76489 instrument") : sample.isOPM ? _T("YM2151 instrument") : sample.isOPN2 ? _T("YM2612 instrument") : _T("OPL instrument");
+			s = sample.psg ? (sample.psg->ay ? _T("AY-3-8910 instrument") : _T("SN76489 instrument")) : sample.isOPM ? _T("YM2151 instrument") : sample.isOPN2 ? _T("YM2612 instrument") : _T("OPL instrument");
 		else
 			s = MPT_CFORMAT("{}-bit {}, len: {}")(sample.GetElementarySampleSize() * 8, CString(sample.uFlags[CHN_STEREO] ? _T("stereo") : _T("mono")), mpt::cfmt::dec(3, _T(","), sample.nLength));
 		SetDlgItemText(IDC_TEXT5, s);

@@ -152,6 +152,11 @@ enum EffectCommand : uint8
 	CMD_FT_HARMONIC        = 86, // FamiTracker Kxx: умножить частоту на xx
 	CMD_FT_PHASERESET      = 87, // FamiTracker =xx: сброс фазы без перезапуска ноты
 	CMD_FT_PITCH           = 88, // FamiTracker Pxx: подстройка, 80 — без сдвига
+	CMD_SSG_MIX            = 89, // AY/SSG: режим голоса до следующей ноты, биты 1 тон, 2 шум, 4 огибающая
+	CMD_SSG_NOISE          = 90, // AY/SSG: период шума чипа, 00–1F
+	CMD_SSG_ENV_SHAPE      = 91, // AY/SSG: форма огибающей чипа, 0–F; запись перезапускает огибающую
+	CMD_SSG_ENV_HI         = 92, // AY/SSG: период огибающей чипа, старший байт
+	CMD_SSG_ENV_LO         = 93, // AY/SSG: период огибающей чипа, младший байт
 	MAX_EFFECTS
 };
 

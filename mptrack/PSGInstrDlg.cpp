@@ -26,6 +26,9 @@ BEGIN_MESSAGE_MAP(PSGInstrDlg, DialogBase)
 	ON_COMMAND(IDC_PSG_PITCHREL, &PSGInstrDlg::ParamsChanged)
 	ON_COMMAND(2598, &PSGInstrDlg::Randomize)
 	ON_CBN_SELCHANGE(IDC_PSG_LANE, &PSGInstrDlg::ParamsChanged)
+	ON_CBN_SELCHANGE(IDC_PSG_AYMODE, &PSGInstrDlg::ParamsChanged)
+	ON_CBN_SELCHANGE(IDC_PSG_AYSHAPE, &PSGInstrDlg::ParamsChanged)
+	ON_COMMAND(IDC_PSG_AYYM, &PSGInstrDlg::ParamsChanged)
 	ON_CONTROL_RANGE(EN_CHANGE, IDC_PSG_SPEED1, IDC_PSG_SPEED1 + PSGPatch::Count - 1, &PSGInstrDlg::OnFieldChanged)
 	ON_CONTROL_RANGE(EN_CHANGE, IDC_PSG_DELAY1, IDC_PSG_DELAY1 + PSGPatch::Count - 1, &PSGInstrDlg::OnFieldChanged)
 END_MESSAGE_MAP()
@@ -51,6 +54,14 @@ constexpr MacroRange MacroRanges[PSGPatch::Count] =
 	{0, 3},     // режим шума
 	{-64, 64},  // высота
 	{0, 1},     // сброс фазы
+};
+// У AY: период шума вместо режима, режим голоса вместо сброса фазы.
+constexpr MacroRange AYNoiseRange{0, 31}, AYModeRange{0, 7};
+// Режимы голоса AY (бит 0 — тон, 1 — шум, 2 — огибающая).
+constexpr std::pair<uint8, const TCHAR *> AYModes[] =
+{
+	{1, _T("Tone")}, {2, _T("Noise")}, {3, _T("Tone+Noise")},
+	{5, _T("Env tone")}, {6, _T("Env noise")}, {7, _T("Env tone+noise")}, {4, _T("Env only")},
 };
 } // namespace
 
@@ -86,6 +97,14 @@ BOOL PSGInstrDlg::OnInitDialog()
 	for(const auto *name : lanes)
 		m_lane.AddString(name);
 	m_lane.SetCurSel(0);
+	for(const auto &[mode, name] : AYModes)
+		static_cast<CComboBox *>(GetDlgItem(IDC_PSG_AYMODE))->AddString(name);
+	{
+		auto *shape = static_cast<CComboBox *>(GetDlgItem(IDC_PSG_AYSHAPE));
+		shape->AddString(_T("keep"));
+		for(int i = 0; i < 16; i++)
+			shape->AddString(mpt::cfmt::val(i));
+	}
 
 	for(int i = 0; i < PSGPatch::Count; i++)
 	{
@@ -203,6 +222,39 @@ void PSGInstrDlg::LayoutMacros()
 }
 
 
+// Поля и подписи под чип: у AY три голоса, свой режим, форма огибающей и
+// разновидность микросхемы, а у SN76489 — флажки шума и шкалы.
+void PSGInstrDlg::ShowChip(bool ay)
+{
+	if(m_shownAY == static_cast<int>(ay))
+		return;
+	m_shownAY = ay;
+	SetDlgItemText(IDC_PSG_TITLE, ay ? _T("AY-3-8910 / SSG") : _T("SN76489 / PSG"));
+	m_lane.ResetContent();
+	static constexpr const TCHAR *snLanes[] = {_T("Tone 1"), _T("Tone 2"), _T("Tone 3"), _T("Noise")};
+	static constexpr const TCHAR *ayLanes[] = {_T("A"), _T("B"), _T("C")};
+	if(ay)
+	{
+		for(const auto *name : ayLanes)
+			m_lane.AddString(name);
+	} else
+	{
+		for(const auto *name : snLanes)
+			m_lane.AddString(name);
+	}
+	for(int id : {IDC_PSG_RESETNOISE, IDC_PSG_EASYPITCH, IDC_PSG_FURNACEPITCH})
+		GetDlgItem(id)->ShowWindow(ay ? SW_HIDE : SW_SHOW);
+	for(int id : {IDC_PSG_AYMODELABEL, IDC_PSG_AYMODE, IDC_PSG_AYSHAPELABEL, IDC_PSG_AYSHAPE, IDC_PSG_AYYM})
+		GetDlgItem(id)->ShowWindow(ay ? SW_SHOW : SW_HIDE);
+	SetDlgItemText(IDC_PSG_NAME1 + PSGPatch::Duty, ay ? _T("Noise period") : _T("Noise mode"));
+	SetDlgItemText(IDC_PSG_NAME1 + PSGPatch::Reset, ay ? _T("Mode") : _T("Phase reset"));
+	const MacroRange &duty = ay ? AYNoiseRange : MacroRanges[PSGPatch::Duty];
+	const MacroRange &last = ay ? AYModeRange : MacroRanges[PSGPatch::Reset];
+	m_graphs[PSGPatch::Duty].Init(&m_working.macros[PSGPatch::Duty], duty.low, duty.high, [this] { ParamsChanged(); });
+	m_graphs[PSGPatch::Reset].Init(&Sequence(m_working, PSGPatch::Reset), last.low, last.high, [this] { ParamsChanged(); });
+}
+
+
 void PSGInstrDlg::SetEnabled(bool enabled)
 {
 	if(!enabled)
@@ -242,17 +294,30 @@ void PSGInstrDlg::SetPatch(std::shared_ptr<const PSGPatch> &holder)
 	m_patch = nullptr;
 	m_working = *holder;
 
-	m_lane.SetCurSel(std::min<int>(m_working.lane, 3));
+	ShowChip(m_working.ay);
+	m_lane.SetCurSel(std::min<int>(m_working.lane, m_working.ay ? 2 : 3));
+	if(m_working.ay)
+	{
+		int sel = 0;
+		for(int i = 0; i < static_cast<int>(std::size(AYModes)); i++)
+		{
+			if(AYModes[i].first == (m_working.ayDefaultMode & 7))
+				sel = i;
+		}
+		static_cast<CComboBox *>(GetDlgItem(IDC_PSG_AYMODE))->SetCurSel(sel);
+		static_cast<CComboBox *>(GetDlgItem(IDC_PSG_AYSHAPE))->SetCurSel(m_working.ayEnvShape < 16 ? m_working.ayEnvShape + 1 : 0);
+		CheckDlgButton(IDC_PSG_AYYM, m_working.ayYM ? BST_CHECKED : BST_UNCHECKED);
+	}
 	CheckDlgButton(IDC_PSG_RESETNOISE, m_working.resetNoise ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_PSG_EASYPITCH, m_working.easyPitch ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_PSG_FURNACEPITCH, m_working.furnacePitch ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_PSG_PITCHREL, m_working.macros[PSGPatch::Pitch].relative ? BST_CHECKED : BST_UNCHECKED);
 	for(int i = 0; i < PSGPatch::Count; i++)
 	{
-		const auto &seq = m_working.macros[i];
+		auto &seq = Sequence(m_working, i);
 		SetDlgItemInt(IDC_PSG_SPEED1 + i, seq.speed, FALSE);
 		SetDlgItemInt(IDC_PSG_DELAY1 + i, seq.delay, FALSE);
-		m_graphs[i].SetSequence(&m_working.macros[i]);
+		m_graphs[i].SetSequence(&seq);
 	}
 
 	m_filling = false;
@@ -275,9 +340,19 @@ void PSGInstrDlg::ParamsChanged()
 	patch.resetNoise = IsDlgButtonChecked(IDC_PSG_RESETNOISE) != BST_UNCHECKED;
 	patch.easyPitch = IsDlgButtonChecked(IDC_PSG_EASYPITCH) != BST_UNCHECKED;
 	patch.furnacePitch = IsDlgButtonChecked(IDC_PSG_FURNACEPITCH) != BST_UNCHECKED;
+	if(patch.ay)
+	{
+		patch.lane = std::min<uint8>(patch.lane, 2);
+		const int mode = static_cast<CComboBox *>(GetDlgItem(IDC_PSG_AYMODE))->GetCurSel();
+		if(mode >= 0 && mode < static_cast<int>(std::size(AYModes)))
+			patch.ayDefaultMode = AYModes[mode].first;
+		const int shape = static_cast<CComboBox *>(GetDlgItem(IDC_PSG_AYSHAPE))->GetCurSel();
+		patch.ayEnvShape = (shape > 0) ? static_cast<uint8>(shape - 1) : uint8(0xFF);
+		patch.ayYM = IsDlgButtonChecked(IDC_PSG_AYYM) != BST_UNCHECKED;
+	}
 	for(int i = 0; i < PSGPatch::Count; i++)
 	{
-		auto &seq = patch.macros[i];
+		auto &seq = Sequence(patch, i);
 		seq.speed = static_cast<uint8>(std::clamp<UINT>(GetDlgItemInt(IDC_PSG_SPEED1 + i, nullptr, FALSE), 1, 255));
 		seq.delay = static_cast<uint8>(std::min<UINT>(GetDlgItemInt(IDC_PSG_DELAY1 + i, nullptr, FALSE), 255));
 	}
@@ -294,6 +369,10 @@ void PSGInstrDlg::ParamsChanged()
 		|| patch.resetNoise != current.resetNoise
 		|| patch.easyPitch != current.easyPitch
 		|| patch.furnacePitch != current.furnacePitch
+		|| patch.ayDefaultMode != current.ayDefaultMode
+		|| patch.ayEnvShape != current.ayEnvShape
+		|| patch.ayYM != current.ayYM
+		|| !sameSequence(patch.ayMode, current.ayMode)
 		|| !std::equal(patch.macros.begin(), patch.macros.end(), current.macros.begin(), sameSequence))
 	{
 		m_applying = true;
@@ -311,7 +390,8 @@ void PSGInstrDlg::Randomize()
 		return;
 	static std::mt19937 rng{std::random_device{}()};
 	const auto rnd = [](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
-	const bool noise = m_lane.GetCurSel() == 3;
+	const bool ay = m_working.ay;
+	const bool noise = ay ? (m_working.ayDefaultMode & 3) == 2 : m_lane.GetCurSel() == 3;
 
 	PSGPatch patch = m_working;
 	for(auto &seq : patch.macros)
@@ -353,12 +433,14 @@ void PSGInstrDlg::Randomize()
 	}
 
 	// Режим шума: у шумового канала — случайный, изредка смена после удара.
+	// У AY это период шума.
 	if(noise)
 	{
 		auto &mode = patch.macros[PSGPatch::Duty];
-		mode.values.push_back(rnd(0, 3));
+		const int top = ay ? 31 : 3;
+		mode.values.push_back(rnd(0, top));
 		if(rnd(0, 2) == 0)
-			mode.values.push_back(rnd(0, 3));
+			mode.values.push_back(rnd(0, top));
 	}
 
 	// Высота: иногда вибрато, иногда спад вниз (относительный макрос).

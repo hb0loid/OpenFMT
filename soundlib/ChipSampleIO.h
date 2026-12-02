@@ -39,13 +39,14 @@ inline std::shared_ptr<PSGPatch> ReadPSGPatch(FileReader &file)
 	patch->resetNoise = (chipFlags & 2) != 0;
 	patch->furnacePitch = (chipFlags & 4) != 0;
 	patch->fastNoise = (chipFlags & 8) != 0;
+	patch->ay = (chipFlags & 0x10) != 0;
 	patch->mixGain = std::min<uint16>(512, file.ReadUint16LE());
-	if(patch->lane >= 4 || patch->chip >= 32)
+	if(patch->lane >= (patch->ay ? 3 : 4) || patch->chip >= 32)
 		return {};
-	for(auto &macro : patch->macros)
+	const auto readMacro = [&file](PSGSequence &macro)
 	{
 		if(!file.CanRead(6))
-			return {};
+			return false;
 		const auto length = file.ReadUint8();
 		macro.loop = file.ReadUint8();
 		macro.release = file.ReadUint8();
@@ -55,10 +56,28 @@ inline std::shared_ptr<PSGPatch> ReadPSGPatch(FileReader &file)
 		macro.relative = (flags & 1) != 0;
 		macro.instantRelease = (flags & 2) != 0;
 		if(!file.CanRead(length * 4u))
-			return {};
+			return false;
 		macro.values.reserve(length);
 		for(size_t i = 0; i < length; i++)
 			macro.values.push_back(file.ReadInt32LE());
+		return true;
+	};
+	for(auto &macro : patch->macros)
+	{
+		if(!readMacro(macro))
+			return {};
+	}
+	// AY дописан в конец: прежние сборки его не читают и видят обычный PSG.
+	if(patch->ay)
+	{
+		if(!file.CanRead(7))
+			return {};
+		patch->ayClock = file.ReadUint32LE();
+		patch->ayYM = (file.ReadUint8() & 1) != 0;
+		patch->ayDefaultMode = file.ReadUint8() & 7;
+		patch->ayEnvShape = file.ReadUint8();
+		if(!readMacro(patch->ayMode))
+			return {};
 	}
 	return patch;
 }
@@ -68,10 +87,10 @@ inline size_t WritePSGPatch(std::ostream &file, const PSGPatch &patch)
 {
 	mpt::IO::WriteIntLE(file, patch.lane);
 	mpt::IO::WriteIntLE(file, patch.chip);
-	mpt::IO::WriteIntLE(file, static_cast<uint8>((patch.easyPitch ? 1 : 0) | (patch.resetNoise ? 2 : 0) | (patch.furnacePitch ? 4 : 0) | (patch.fastNoise ? 8 : 0)));
+	mpt::IO::WriteIntLE(file, static_cast<uint8>((patch.easyPitch ? 1 : 0) | (patch.resetNoise ? 2 : 0) | (patch.furnacePitch ? 4 : 0) | (patch.fastNoise ? 8 : 0) | (patch.ay ? 0x10 : 0)));
 	mpt::IO::WriteIntLE(file, patch.mixGain);
 	size_t bytes = 5;
-	for(const auto &macro : patch.macros)
+	const auto writeMacro = [&](const PSGSequence &macro)
 	{
 		const auto length = mpt::saturate_cast<uint8>(macro.values.size());
 		const uint8 flags = (macro.relative ? 1 : 0) | (macro.instantRelease ? 2 : 0);
@@ -80,6 +99,17 @@ inline size_t WritePSGPatch(std::ostream &file, const PSGPatch &patch)
 		for(size_t i = 0; i < length; i++)
 			mpt::IO::WriteIntLE(file, macro.values[i]);
 		bytes += sizeof(header) + length * sizeof(int32);
+	};
+	for(const auto &macro : patch.macros)
+		writeMacro(macro);
+	if(patch.ay)
+	{
+		mpt::IO::WriteIntLE(file, patch.ayClock);
+		mpt::IO::WriteIntLE(file, static_cast<uint8>(patch.ayYM ? 1 : 0));
+		mpt::IO::WriteIntLE(file, patch.ayDefaultMode);
+		mpt::IO::WriteIntLE(file, patch.ayEnvShape);
+		bytes += 7;
+		writeMacro(patch.ayMode);
 	}
 	return bytes;
 }

@@ -135,6 +135,9 @@ struct ModChannel
 		std::array<int16, 4> opLevels{-1, -1, -1, -1};
 		const ModSample *opLevelsOwner = nullptr;
 		int8 psgNoise = -1;
+		// AY/SSG: режим голоса после последней ноты, шум и огибающая чипа.
+		int8 ssgMode = -1, ssgNoise = -1, ssgShape = -1;
+		int16 ssgEnvHi = -1, ssgEnvLo = -1;
 		int8 lfoDepth = -1;  // глубина LFO, заданная эффектом после последней ноты
 		// Когда (в секундах от начала, по счёту перемотки) на канале нажата
 		// последняя нота чипа; -1 — неизвестно. Нужно, чтобы после перемотки

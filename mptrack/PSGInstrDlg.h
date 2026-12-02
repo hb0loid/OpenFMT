@@ -41,6 +41,10 @@ class PSGInstrDlg : public DialogBase
 	// SetPatch обратно. Без этого флага поля переписывались прямо во время
 	// набора, курсор прыгал в начало, и цифры перемешивались.
 	bool m_applying = false;
+	// Какой чип сейчас показан: у AY свои поля и подписи (-1 — ещё никакой).
+	int m_shownAY = -1;
+	void ShowChip(bool ay);
+	PSGSequence &Sequence(PSGPatch &patch, int i) { return (i == PSGPatch::Reset && patch.ay) ? patch.ayMode : patch.macros[i]; }
 
 public:
 	PSGInstrDlg(CWnd &parent, const CSoundFile &sndFile);

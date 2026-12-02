@@ -13,6 +13,7 @@
 #include "ChannelScopes.h"
 #include "OPN2.h"
 #include "SN76489.h"
+#include "AY8910.h"
 #include "ModSample.h"
 #include "../common/misc_util.h"
 
@@ -52,6 +53,8 @@ void OPL::Initialize(uint32 sampleRate)
 	m_sampleRate = sampleRate;
 	if(m_psg)
 		m_psg->SetSampleRate(sampleRate);
+	if(m_ay)
+		m_ay->SetSampleRate(sampleRate);
 	if(m_opn2)
 		m_opn2->SetSampleRate(sampleRate);
 	if(m_opl == nullptr)
@@ -66,6 +69,8 @@ void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChan
 {
 	if(m_psg)
 		m_psg->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes);
+	if(m_ay)
+		m_ay->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes);
 	if(m_opn2)
 		m_opn2->Mix(target, count, volumeFactorQ16, chipVolume, scopes);
 	m_songFrames += count;
@@ -179,6 +184,8 @@ void OPL::MoveChannel(CHANNELINDEX from, CHANNELINDEX to)
 {
 	if(m_psg && m_psg->MoveChannel(from, to))
 		return;
+	if(m_ay && m_ay->MoveChannel(from, to))
+		return;
 	if(m_opn2 && m_opn2->MoveChannel(from, to))
 		return;
 	uint8 oplCh = GetVoice(from);
@@ -195,6 +202,8 @@ void OPL::MoveChannel(CHANNELINDEX from, CHANNELINDEX to)
 void OPL::NoteOff(CHANNELINDEX c)
 {
 	if(m_psg && m_psg->NoteOff(c))
+		return;
+	if(m_ay && m_ay->NoteOff(c))
 		return;
 	if(m_opn2 && m_opn2->NoteOff(c))
 		return;
@@ -214,6 +223,8 @@ void OPL::NoteCut(CHANNELINDEX c, bool unassign)
 	m_voiceLost[c] = false;
 	if(m_psg && m_psg->NoteCut(c, unassign))
 		return;
+	if(m_ay && m_ay->NoteCut(c, unassign))
+		return;
 	if(m_opn2 && m_opn2->NoteCut(c, unassign))
 		return;
 	uint8 oplCh = GetVoice(c);
@@ -232,6 +243,8 @@ void OPL::NoteCut(CHANNELINDEX c, bool unassign)
 void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beatingOscillators)
 {
 	if(m_psg && m_psg->Frequency(c, milliHertz, keyOff))
+		return;
+	if(m_ay && m_ay->Frequency(c, milliHertz, keyOff))
 		return;
 	if(m_opn2 && m_opn2->Frequency(c, milliHertz, keyOff))
 		return;
@@ -294,6 +307,8 @@ void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 {
 	if(m_psg && m_psg->Volume(c, vol, applyToModulator))
 		return;
+	if(m_ay && m_ay->Volume(c, vol, applyToModulator))
+		return;
 	if(m_opn2 && m_opn2->Volume(c, vol, applyToModulator))
 		return;
 	uint8 oplCh = GetVoice(c);
@@ -319,6 +334,8 @@ void OPL::SetFMChipCount(uint8 opn2, uint8 opm, uint8 psg)
 	m_fmChipCount = {opn2, opm, psg};
 	if(m_psg)
 		m_psg->SetChipCount(psg);
+	if(m_ay)
+		m_ay->SetChipCount(psg);
 	if(m_opn2)
 	{
 		m_opn2->SetChipCount(false, opn2);
@@ -330,6 +347,8 @@ void OPL::SetFMChipCount(uint8 opn2, uint8 opm, uint8 psg)
 int8 OPL::Pan(CHANNELINDEX c, int32 pan)
 {
 	if(m_psg && m_psg->Pan(c, pan))
+		return static_cast<int8>(pan <= 84 ? -1 : pan >= 171 ? 1 : 0);
+	if(m_ay && m_ay->Pan(c, pan))
 		return static_cast<int8>(pan <= 84 ? -1 : pan >= 171 ? 1 : 0);
 	if(m_opn2)
 	{
@@ -390,6 +409,22 @@ void OPL::SetFMFnumFloor(uint16 floor)
 
 void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 {
+	if(sample.psg && sample.psg->ay)
+	{
+		if(m_logger)
+			return;
+		if(m_psg)
+			m_psg->NoteCut(c, true);
+		if(!m_ay)
+			m_ay = std::make_unique<AY8910>(m_sampleRate);
+		m_ay->SetChipCount(m_fmChipCount[2]);
+		if(!m_ay->HasChannel(c))
+			NoteCut(c);
+		m_ay->Patch(c, sample.psg);
+		return;
+	}
+	if(m_ay)
+		m_ay->NoteCut(c, true);
 	if(sample.psg)
 	{
 		if(m_logger)
@@ -431,7 +466,7 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 
 bool OPL::IsActive(CHANNELINDEX c) const
 {
-	return (m_psg && m_psg->HasChannel(c)) || (m_opn2 && m_opn2->HasChannel(c)) || GetVoice(c) != OPL_CHANNEL_INVALID;
+	return (m_psg && m_psg->HasChannel(c)) || (m_ay && m_ay->HasChannel(c)) || (m_opn2 && m_opn2->HasChannel(c)) || GetVoice(c) != OPL_CHANNEL_INVALID;
 }
 
 
@@ -510,10 +545,39 @@ void OPL::PSGNoiseMode(CHANNELINDEX c, uint8 mode)
 }
 
 
+void OPL::SSGMode(CHANNELINDEX c, uint8 mode)
+{
+	if(m_ay)
+		m_ay->Mode(c, mode);
+}
+
+
+void OPL::SSGNoise(CHANNELINDEX c, uint8 period)
+{
+	if(m_ay)
+		m_ay->NoisePeriod(c, period);
+}
+
+
+void OPL::SSGEnvelopeShape(CHANNELINDEX c, uint8 shape)
+{
+	if(m_ay)
+		m_ay->EnvelopeShape(c, shape);
+}
+
+
+void OPL::SSGEnvelopePeriod(CHANNELINDEX c, uint8 value, bool high)
+{
+	if(m_ay)
+		m_ay->EnvelopePeriod(c, value, high);
+}
+
+
 bool OPL::HasChipVoiceOverflow() const
 {
 	if(m_voiceOverflow) return true;
 	if(m_psg && m_psg->GetVoiceSteals() != 0) return true;
+	if(m_ay && m_ay->GetVoiceSteals() != 0) return true;
 	if(!m_opn2) return false;
 	const auto &steals = m_opn2->GetVoiceSteals();
 	return steals[0] != 0 || steals[1] != 0;
@@ -528,6 +592,8 @@ void OPL::Reset()
 	m_songFrames = 0;
 	if(m_psg)
 		m_psg->Reset();
+	if(m_ay)
+		m_ay->Reset();
 	if(m_opn2)
 		m_opn2->Reset();
 	if(m_isActive)
