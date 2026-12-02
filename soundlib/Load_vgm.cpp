@@ -68,7 +68,10 @@ constexpr uint8 SSGBase = RhythmBase + RhythmChannels;
 // HuC6280 (PC Engine) — шесть голосов, каждый играет своим сэмплом.
 constexpr uint8 HuCChannels = 6;
 constexpr uint8 HuCBase = SSGBase + SSGChannels;
-constexpr uint8 VgmChannels = HuCBase + HuCChannels;
+// Game Boy (DMG): два импульса, волна и шум.
+constexpr uint8 GBChannels = 4;
+constexpr uint8 GBBase = HuCBase + HuCChannels;
+constexpr uint8 VgmChannels = GBBase + GBChannels;
 // Коды нот YM2151 (младшие 4 бита KC) идут от до-диеза, каждый четвёртый
 // пропущен. -1 — кода нет.
 constexpr int8 OPMKeyCode[16] = {0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1};
@@ -108,6 +111,8 @@ struct VgmHeader
 	bool nesFDS = false;
 	// HuC6280 (PC Engine).
 	uint32 hucClock = 0;
+	// Game Boy (DMG).
+	uint32 gbClock = 0;
 };
 
 // Частоты прочих микросхем лежат дальше в заголовке. Если какая-то из них
@@ -147,8 +152,8 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 			continue;  // YM2151, YMZ280B и OKIM6295 у нас есть
 		if(offset == 0x48 && !header.opn2Clock)
 			continue;  // YM2608 без YM2612: его FM займёт голоса YM2612
-		if(offset == 0x84 || offset == 0xA4)
-			continue;  // NES и HuC6280: см. ниже
+		if(offset == 0x80 || offset == 0x84 || offset == 0xA4)
+			continue;  // Game Boy, NES и HuC6280: см. ниже
 		if(offset + 4u <= headerEnd && (ReadLE32(data, offset) & 0x3FFFFFFF))
 			header.foreignChip = true;
 	}
@@ -187,6 +192,8 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 	}
 	if(header.version >= 0x161 && 0xA4 + 4 <= headerEnd)
 		header.hucClock = ReadLE32(data, 0xA4) & 0x3FFFFFFF;
+	if(header.version >= 0x161 && 0x80 + 4 <= headerEnd)
+		header.gbClock = ReadLE32(data, 0x80) & 0x3FFFFFFF;
 	const uint32 opnaClock = (0x48 + 4 <= headerEnd) ? (ReadLE32(data, 0x48) & 0x3FFFFFFF) : 0;
 	if(opnaClock && !header.opn2Clock)
 	{
@@ -195,7 +202,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		header.opn2Clock = opnaClock;
 		header.opna = true;
 	}
-	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock || header.hucClock;
+	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock || header.hucClock || header.gbClock;
 }
 
 // Длина команды VGM вместе с кодом.
@@ -831,7 +838,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	VgmHeader header;
 	if(!ParseHeader(data, header))
 		return false;
-	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock || header.hucClock;
+	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock || header.hucClock || header.gbClock;
 	if(header.nesClock && !otherChips && !header.foreignChip)
 	{
 		if(loadFlags == onlyVerifyHeader)
@@ -1660,6 +1667,217 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		v.sound = sound;
 		v.rate = rate;
 		v.volume = volume;
+	};
+	// Game Boy (DMG): два импульса (у первого свип), волна из 32 четырёхбитных
+	// отсчётов и шум. Каждый — голос сэмплов. Длину, свип и огибающую ведёт
+	// секвенсор кадров 512 Гц, как в libvgm (ядро MAME): из него — громкость,
+	// высота и конец ноты. Шкала: ступень выхода чипа — 2048.
+	struct GBVoice
+	{
+		std::array<uint8, 5> reg{};
+		bool on = false, envelopeOn = false, lengthOn = false, sweepOn = false;
+		uint16 frequency = 0, shadow = 0, length = 0;
+		int envelope = 0, envelopeCount = 0, sweepCount = 0;
+		// Что звучит у нас.
+		bool playing = false;
+		int sound = -1, volume = -1, pan = -1;
+		double rate = 0.0;
+	};
+	std::array<GBVoice, GBChannels> gb{};
+	std::array<uint8, 16> gbWave{};
+	uint8 gbMaster = 0x77, gbRoute = 0xFF;
+	bool gbPower = true;
+	const double gbClock = header.gbClock ? header.gbClock : 4194304.0;
+	uint64 gbStep = 0;  // шагов секвенсора кадров позади
+	std::array<int, 4> gbDuty;
+	gbDuty.fill(-1);
+	std::array<int, 8> gbNoise;  // ширина × полоса частот
+	// Шаг LFSR держится ступенькой (как у чипа), а не сглаживается интерполяцией.
+	constexpr int GBNoiseHold = 4;
+	gbNoise.fill(-1);
+	const auto gbDac = [&](uint8 ch) { return (ch == 2) ? (gb[ch].reg[0] & 0x80) != 0 : (gb[ch].reg[2] & 0xF8) != 0; };
+	const auto gbNextSweep = [&]() -> int
+	{
+		GBVoice &v = gb[0];
+		const int shift = v.reg[0] & 7;
+		const int next = v.shadow + ((v.reg[0] & 8) ? -1 : 1) * (v.shadow >> shift);
+		if(next > 0x7FF)
+			v.on = false;
+		return next;
+	};
+	const auto gbRefresh = [&](uint8 ch, uint32 when, bool trigger)
+	{
+		GBVoice &v = gb[ch];
+		const uint8 voice = static_cast<uint8>(GBBase + ch);
+		static constexpr double WaveLevel[4] = {0.0, 1.0, 0.5, 0.25};
+		const double gain = (ch == 2) ? WaveLevel[(v.reg[2] >> 5) & 3] : v.envelope / 15.0;
+		// NR50 и NR51: младшие биты — правый выход, старшие — левый.
+		const double left = (gbRoute & (0x10 << ch)) ? (1 + (gbMaster >> 4 & 7)) / 8.0 : 0.0;
+		const double right = (gbRoute & (0x01 << ch)) ? (1 + (gbMaster & 7)) / 8.0 : 0.0;
+		const int volume = std::clamp(static_cast<int>(std::lround(32.0 * gain * (left + right))), 0, 64);
+		const int pan = (left + right > 0.0) ? std::clamp(static_cast<int>(std::lround(256.0 * right / (left + right))), 0, 255) : 128;
+		if(pan != v.pan)
+		{
+			pcmEvents.push_back({when, voice, PcmWhat::Pan, -1, 0.0, pan});
+			v.pan = pan;
+		}
+		if(!v.on || !gbPower)
+		{
+			if(v.playing)
+				pcmEvents.push_back({when, voice, PcmWhat::Off});
+			v.playing = false;
+			return;
+		}
+		int sound = -1;
+		double rate = 0.0;
+		if(ch < 2)
+		{
+			const uint8 duty = v.reg[1] >> 6;
+			if(gbDuty[duty] < 0)
+			{
+				static constexpr uint8 Duty[4] = {0x80, 0x81, 0xE1, 0x7E};
+				std::vector<int16> pcmData(32);
+				for(size_t i = 0; i < pcmData.size(); i++)
+					pcmData[i] = static_cast<int16>(((Duty[duty] >> (i / 4)) & 1) ? 15 * 2048 : -15 * 2048);
+				gbDuty[duty] = addPcmSound(std::move(pcmData), 32.0 * MiddleC, 0, "Pulse");
+			}
+			sound = gbDuty[duty];
+			// Импульс — clock / 32 / (2048 − f), восемь ступеней по 4 кадра.
+			rate = gbClock / (2048 - v.frequency);
+		} else if(ch == 2)
+		{
+			std::vector<int16> pcmData(256);
+			for(size_t i = 0; i < pcmData.size(); i++)
+			{
+				const uint8 step = static_cast<uint8>(i / 8), byte = gbWave[step / 2];
+				pcmData[i] = static_cast<int16>((((step & 1) ? (byte & 15) : (byte >> 4)) - 8) * 2 * 2048);
+			}
+			sound = addPcmSound(std::move(pcmData), 256.0 * MiddleC, 0, "Wave");
+			// Волна — clock / 64 / (2048 − f) на 32 отсчёта, в сэмпле 256 кадров.
+			rate = 4.0 * gbClock / (2048 - v.frequency);
+		} else
+		{
+			static constexpr uint8 Divisor[8] = {8, 16, 32, 48, 64, 80, 96, 112};
+			const uint8 shift = v.reg[3] >> 4, width = (v.reg[3] >> 3) & 1;
+			const uint8 band = static_cast<uint8>(std::min(shift / 5, 3));
+			rate = GBNoiseHold * gbClock / (static_cast<double>(Divisor[v.reg[3] & 7]) * (1u << shift));
+			const int key = width * 4 + band;
+			if(gbNoise[key] < 0)
+			{
+				// LFSR как в MAME; короткий период — 127 шагов. Полосы частот —
+				// разные сэмплы, чтобы нота влезла в диапазон.
+				std::vector<int16> pcmData;
+				uint16 lfsr = 0x7FFF;
+				for(int i = 0; i < (width ? 127 + 256 : 32767); i++)
+				{
+					const uint16 feedback = ((lfsr >> 1) ^ lfsr) & 1;
+					lfsr = static_cast<uint16>((lfsr >> 1) | (feedback << 14));
+					if(width)
+						lfsr = static_cast<uint16>((lfsr & ~(1 << 6)) | (feedback << 6));
+					if(!width || i >= 256)
+						pcmData.insert(pcmData.end(), GBNoiseHold, static_cast<int16>((~lfsr & 1) ? 15 * 2048 : -15 * 2048));
+				}
+				PcmSound noise;
+				noise.data = std::move(pcmData);
+				noise.rate = GBNoiseHold * gbClock / (8.0 * (1u << (5 * band))) / 16.0;
+				noise.loopStart = 0;
+				noise.name = width ? "Noise 7" : "Noise";
+				pcmSounds.push_back(std::move(noise));
+				gbNoise[key] = static_cast<int>(pcmSounds.size() - 1);
+			}
+			sound = gbNoise[key];
+		}
+		if(trigger || !v.playing || sound != v.sound)
+		{
+			pcmVoiceUsed[voice] = true;
+			pcmEvents.push_back({when, voice, PcmWhat::On, sound, rate, volume});
+		} else
+		{
+			if(rate != v.rate)
+				pcmEvents.push_back({when, voice, PcmWhat::Pitch, -1, rate});
+			if(volume != v.volume)
+				pcmEvents.push_back({when, voice, PcmWhat::Volume, -1, 0.0, volume});
+		}
+		v.playing = true;
+		v.sound = sound;
+		v.rate = rate;
+		v.volume = volume;
+	};
+	// Секвенсор кадров до момента записи: длина на чётных шагах, свип на 2 и 6,
+	// огибающая на 7. Включение звука ставит следующим шаг 0.
+	const auto gbAdvance = [&](uint32 until)
+	{
+		for(;;)
+		{
+			const uint32 at = static_cast<uint32>((gbStep + 1) * 8192.0 * VgmRate / gbClock);
+			if(at > until)
+				break;
+			const uint8 kind = gbStep++ & 7;
+			if(!gbPower)
+				continue;
+			std::array<bool, GBChannels> changed{};
+			for(uint8 ch = 0; ch < GBChannels && !(kind & 1); ch++)
+			{
+				GBVoice &v = gb[ch];
+				if(!v.lengthOn)
+					continue;
+				v.length = (v.length + 1) & ((ch == 2) ? 0xFF : 0x3F);
+				if(!v.length && v.on)
+				{
+					v.on = false;
+					changed[ch] = true;
+				}
+			}
+			if(kind == 2 || kind == 6)
+			{
+				GBVoice &v = gb[0];
+				v.sweepCount = (v.sweepCount - 1) & 7;
+				const int time = (v.reg[0] >> 4) & 7;
+				if(!v.sweepCount)
+				{
+					v.sweepCount = time;
+					if(v.sweepOn && time && v.on)
+					{
+						const int next = gbNextSweep();
+						if(v.on && (v.reg[0] & 7))
+						{
+							v.frequency = v.shadow = static_cast<uint16>(next);
+							gbNextSweep();
+						}
+						changed[0] = true;
+					}
+				}
+			}
+			if(kind == 7)
+			{
+				for(uint8 ch : {uint8(0), uint8(1), uint8(3)})
+				{
+					GBVoice &v = gb[ch];
+					if(!v.envelopeOn)
+						continue;
+					v.envelopeCount = (v.envelopeCount - 1) & 7;
+					if(v.envelopeCount)
+						continue;
+					v.envelopeCount = v.reg[2] & 7;
+					if(!v.envelopeCount)
+						continue;
+					const int next = v.envelope + ((v.reg[2] & 8) ? 1 : -1);
+					if(next >= 0 && next <= 15)
+					{
+						v.envelope = next;
+						changed[ch] = true;
+					} else
+					{
+						v.envelopeOn = false;
+					}
+				}
+			}
+			for(uint8 ch = 0; ch < GBChannels; ch++)
+			{
+				if(changed[ch])
+					gbRefresh(ch, at, false);
+			}
+		}
 	};
 	const auto rhythmDecode = [](uint8 drum)
 	{
@@ -2991,6 +3209,123 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				for(uint32 i = 0; i < count && from + i < source.size() && base + i < 0x10000; i++)
 					rfRam[base + i] = source[from + i];
 			}
+		} else if(code == 0xB3)
+		{
+			if(pos + 2 > data.size())
+				break;
+			const uint8 reg = data[pos] & 0x7F, value = data[pos + 1];
+			pos += 2;
+			if(!header.gbClock || (data[pos - 2] & 0x80))
+				continue;  // второй чип не изображаем
+			gbAdvance(sample);
+			if(reg >= 0x20 && reg < 0x30)
+			{
+				gbWave[reg - 0x20] = value;
+				if(gb[2].playing)
+					gbRefresh(2, sample, false);
+				continue;
+			}
+			if(reg >= 0x14)
+			{
+				if(reg == 0x14)
+					gbMaster = value;
+				else if(reg == 0x15)
+					gbRoute = value;
+				else if(reg == 0x16)
+				{
+					gbPower = (value & 0x80) != 0;
+					if(!gbPower)
+					{
+						for(auto &v : gb)
+						{
+							v.reg.fill(0);
+							v.on = v.lengthOn = v.envelopeOn = v.sweepOn = false;
+						}
+						gbMaster = gbRoute = 0;
+					}
+				}
+				for(uint8 ch = 0; ch < GBChannels; ch++)
+					gbRefresh(ch, sample, false);
+				continue;
+			}
+			const uint8 ch = reg / 5, index = reg % 5;
+			if(ch == 1 && index == 0)
+				continue;  // NR20 и NR40 нет
+			if(ch == 3 && index == 0)
+				continue;
+			GBVoice &v = gb[ch];
+			const uint8 old = v.reg[index];
+			v.reg[index] = value;
+			bool trigger = false;
+			switch(index)
+			{
+			case 0:
+				if(ch == 2 && !(value & 0x80))
+					v.on = false;
+				break;
+			case 1:
+				v.length = (ch == 2) ? value : (value & 0x3F);
+				break;
+			case 2:
+				// Запись в звучащий голос («зомби-режим», как в SameBoy для DMG):
+				// громкость не ставится, а сдвигается по правилу микросхемы — в
+				// два шага, через 0xFF. Драйверы так гасят и поднимают ноту.
+				if(ch != 2 && v.on)
+				{
+					const auto glitch = [&](uint8 now, uint8 before)
+					{
+						bool tick = (now & 7) && !(before & 7);
+						if((now & 0xF) == 8 && (before & 0xF) == 8)
+							tick = true;
+						if((now ^ before) & 8)
+						{
+							if(now & 8)
+							{
+								v.envelope = (before & 7) ? ((0xE - v.envelope) & 0xF) : (v.envelope ^ 0xF);
+								tick = false;
+							} else
+							{
+								v.envelope = (0x10 - v.envelope) & 0xF;
+							}
+						}
+						if(tick)
+							v.envelope = (v.envelope + ((now & 8) ? 1 : -1)) & 0xF;
+					};
+					glitch(0xFF, old);
+					glitch(value, 0xFF);
+				}
+				if(!gbDac(ch))
+					v.on = false;
+				break;
+			case 3:
+				if(ch < 3 && !(ch == 0 && v.sweepOn))
+					v.frequency = static_cast<uint16>(((v.reg[4] & 7) << 8) | v.reg[3]);
+				break;
+			case 4:
+				v.lengthOn = (value & 0x40) != 0;
+				if(ch < 3 && !(ch == 0 && v.sweepOn && !(value & 0x80)))
+					v.frequency = static_cast<uint16>(((v.reg[4] & 7) << 8) | v.reg[3]);
+				if(value & 0x80)
+				{
+					trigger = true;
+					v.on = true;
+					v.envelopeOn = true;
+					v.envelope = v.reg[2] >> 4;
+					v.envelopeCount = v.reg[2] & 7;
+					if(ch == 0)
+					{
+						v.shadow = v.frequency;
+						v.sweepCount = (v.reg[0] >> 4) & 7;
+						v.sweepOn = (v.reg[0] & 0x77) != 0;
+						if(v.reg[0] & 7)
+							gbNextSweep();
+					}
+					if(!gbDac(ch))
+						v.on = false;
+				}
+				break;
+			}
+			gbRefresh(ch, sample, trigger);
 		} else if(code == 0xB9)
 		{
 			if(pos + 2 > data.size())
@@ -3620,6 +3955,14 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		if(huc[ch].playing)
 			pcmEvents.push_back({sample, static_cast<uint8>(HuCBase + ch), PcmWhat::Off});
 	}
+	// Game Boy: секвенсор до конца лога, звучащие голоса гасим.
+	if(header.gbClock)
+		gbAdvance(sample);
+	for(uint8 ch = 0; ch < GBChannels; ch++)
+	{
+		if(gb[ch].playing)
+			pcmEvents.push_back({sample, static_cast<uint8>(GBBase + ch), PcmWhat::Off});
+	}
 	// Куски PWM: значения из данных потока по шагу, относительно середины цикла.
 	for(int stream = 0; stream < 256; stream++)
 		closeSegment(static_cast<uint8>(stream), sample);
@@ -3761,7 +4104,10 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	// четвёртый. Берём только ровный таймер: у Thunder Force IV он служит и
 	// другому, и записи по нему не ложатся. Тик, который драйвер пропустил,
 	// становится пустой строкой, иначе сетка уползала бы от лога.
-	double rowLength = samplesPerRow;
+	// Кадр Game Boy — 70224 такта (59,73 Гц): 735 отсчётов уползали бы от
+	// записей драйвера на строку за 220 строк.
+	const double frameLength = header.gbClock ? VgmRate * 70224.0 / header.gbClock : static_cast<double>(samplesPerRow);
+	double rowLength = frameLength;
 	std::vector<uint32> tickRow;
 	if(tickMedian)
 	{
@@ -5148,6 +5494,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			continue;
 		const CHANNELINDEX chn = static_cast<CHANNELINDEX>(moduleChannel[voice]);
 		ChnSettings[chn].szName = (voice < FMChannels) ? (header.opna ? "YM2608 FM " : "YM2612 ") + std::to_string(voice + 1)
+			: (voice >= GBBase) ? std::string((voice == GBBase + 3) ? "GB Noise" : (voice == GBBase + 2) ? "GB Wave" : (voice == GBBase) ? "GB Pulse 1" : "GB Pulse 2")
 			: (voice >= HuCBase) ? "HuC6280 " + std::to_string(voice - HuCBase + 1)
 			: (voice >= SSGBase) ? std::string("SSG ") + static_cast<char>('A' + voice - SSGBase)
 			: (voice >= RhythmBase) ? "Rhythm " + std::to_string(voice - RhythmBase + 1)
@@ -5158,7 +5505,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			: (voice >= OPMBase) ? "YM2151 " + std::to_string(voice - OPMBase + 1)
 			: (voice == OPMBase - 1) ? "PSG Noise" : "PSG " + std::to_string(voice - FMChannels + 1);
 #ifdef MODPLUG_TRACKER
-		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
+		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= GBBase) ? 0x40B090u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
 #endif
 	}
 
@@ -5229,7 +5576,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		{
 			if(event.note == NOTE_NONE || event.legato)
 				continue;
-			const double angle = TwoPi * (event.sample % samplesPerRow) / samplesPerRow;
+			const double angle = TwoPi * std::fmod(static_cast<double>(event.sample), frameLength) / frameLength;
 			sumSin += std::sin(angle);
 			sumCos += std::cos(angle);
 			count++;
@@ -5239,14 +5586,14 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 		const double focus = count ? std::hypot(sumSin, sumCos) / count : 0.0;
 		if(count >= 8 && focus >= 0.7)
 		{
-			double center = std::atan2(sumSin, sumCos) / TwoPi * samplesPerRow;
+			double center = std::atan2(sumSin, sumCos) / TwoPi * frameLength;
 			if(center < 0.0)
-				center += samplesPerRow;
-			gridShift = mpt::saturate_round<int32>(samplesPerRow / 2.0 - center);
+				center += frameLength;
+			gridShift = mpt::saturate_round<int32>(frameLength / 2.0 - center);
 			// Строка звучит с начала кадра, а пачка теперь в его середине: при
 			// отрицательном сдвиге трек ушёл бы почти на кадр раньше лога.
 			if(gridShift < 0)
-				gridShift += samplesPerRow;
+				gridShift += mpt::saturate_round<int32>(frameLength);
 		}
 	}
 	const auto frameIndex = [&](const VgmEvent &event) -> uint32
@@ -5282,7 +5629,7 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 				return tickRow[tick] + static_cast<uint32>((event.sample - driverTicks[tick]) / rowLength);
 			return tickRow[tick];
 		}
-		return static_cast<uint32>(std::max<int64>(int64(event.sample) + gridShift, 0) / samplesPerRow);
+		return static_cast<uint32>(std::max(static_cast<double>(event.sample) + gridShift, 0.0) / frameLength);
 	};
 
 	uint32 framesPerRow = 1, phase = 0;
@@ -5844,7 +6191,9 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 			}
 			if(event.volume != 255)
 			{
-				if(realNote)
+				// Громкость в том же кадре, что удар, — громкость самого удара
+				// (драйвер включил выход голоса сразу после нажатия).
+				if(realNote || (hasRealNote && tick == state.noteTick))
 					state.volume = event.volume;
 				else
 					state.volumes.emplace_back(tick, event.volume);
