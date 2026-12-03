@@ -87,6 +87,7 @@ static constexpr ModFormatInfo modFormatInfo[] =
 	{ UL_("VGM register log"),                   "vgm" },
 	{ UL_("VGM register log"),                   "vgz" },
 	{ UL_("ProTracker 3"),                       "pt3" },
+	{ UL_("ProTracker 2"),                       "pt2" },
 	{ UL_("Nintendo DS Sound Format"),           "mini2sf" },
 	{ UL_("Nintendo DS Sound Format"),           "2sf" },
 	{ UL_("SNES SPC700"),                        "spc" },

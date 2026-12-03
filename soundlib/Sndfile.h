@@ -882,6 +882,7 @@ public:
 	static ProbeResult ProbeFileHeaderFamiTracker(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderDefleMask(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderVGM(MemoryFileReader file, const uint64 *pfilesize);
+	static ProbeResult ProbeFileHeaderPT2(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeader2SF(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderSPC(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderFTM(MemoryFileReader file, const uint64 *pfilesize);
@@ -957,6 +958,9 @@ public:
 	bool BuildFurSong(FurSong &song, ModLoadingFlags loadFlags);
 	bool ReadVGM(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlags loadFlags);
+	bool ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags, const struct ZXLogInfo *zx);
+	bool ReadPT2(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
+	bool ReadPT2Structure(const std::vector<uint8> &data, ModLoadingFlags loadFlags);
 	bool Read2SF(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadSPC(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadFTM(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);

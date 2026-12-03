@@ -152,7 +152,7 @@ BOOL COptionsGeneral::OnInitDialog()
 	m_CheckList.SetCheck(m_CheckList.AddString(_T("Compact VGM import")), TrackerSettings::Instance().vgmCompactRows ? BST_CHECKED : BST_UNCHECKED);
 	m_CheckList.SetCheck(m_CheckList.AddString(_T("Compact 2SF import")), TrackerSettings::Instance().twoSFCompactRows ? BST_CHECKED : BST_UNCHECKED);
 	m_CheckList.SetCheck(m_CheckList.AddString(_T("Compact SPC import")), TrackerSettings::Instance().spcCompactRows ? BST_CHECKED : BST_UNCHECKED);
-	m_CheckList.SetCheck(m_CheckList.AddString(_T("Exact PT3 import (register log)")), TrackerSettings::Instance().pt3RegisterLog ? BST_CHECKED : BST_UNCHECKED);
+	m_CheckList.SetCheck(m_CheckList.AddString(_T("Exact PT2/PT3 import (register log)")), TrackerSettings::Instance().pt3RegisterLog ? BST_CHECKED : BST_UNCHECKED);
 	m_CheckList.SetCurSel(0);
 	m_CheckList.SetItemHeight(0, 0);  // Workaround to force MFC to correctly compute the height of the first list item, in particular on high-DPI setups
 	OnOptionSelChanged();

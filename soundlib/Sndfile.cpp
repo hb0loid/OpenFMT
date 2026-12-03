@@ -331,6 +331,7 @@ static constexpr FileFormatLoader ModuleFormatLoaders[] =
 	MPT_DECLARE_FORMAT(Puma),
 	MPT_DECLARE_FORMAT(GMC),
 	MPT_DECLARE_FORMAT(IMS),
+	MPT_DECLARE_FORMAT(PT2),  // ProTracker 2 (ZX): без метки, последним
 };
 
 #undef MPT_DECLARE_FORMAT

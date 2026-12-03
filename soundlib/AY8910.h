@@ -220,7 +220,12 @@ class AY8910
 	{
 		const int level = std::clamp(voice.macros[PSGPatch::Volume].value, 0, 15);
 		if(const uint8 table = voice.patch->ayVolumeTable; table)
-			return (table == 1 ? PT3::Vol33_34 : PT3::Vol35)[std::min<int>(voice.volume, 15) * 16 + level];
+		{
+			const int volume = std::min<int>(voice.volume, 15);
+			if(table == 3)  // ProTracker 2
+				return static_cast<uint8>(std::clamp((volume * 17 + (volume > 7 ? 1 : 0)) * level / 256, 0, 15));
+			return (table == 1 ? PT3::Vol33_34 : PT3::Vol35)[volume * 16 + level];
+		}
 		return static_cast<uint8>(std::max(0, voice.volume + level - 15));
 	}
 

@@ -83,7 +83,7 @@ inline std::shared_ptr<PSGPatch> ReadPSGPatch(FileReader &file)
 		{
 			if(!file.CanRead(3))
 				return {};
-			patch->ayVolumeTable = std::min<uint8>(file.ReadUint8(), 2);
+			patch->ayVolumeTable = std::min<uint8>(file.ReadUint8(), 3);
 			const auto flags = file.ReadUint8();
 			patch->ayPeriodPitch = (flags & 1) != 0;
 			patch->ayNoiseRelative = (flags & 2) != 0;

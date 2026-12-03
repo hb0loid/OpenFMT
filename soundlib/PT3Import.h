@@ -461,11 +461,14 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 			for(const auto &[cmd, param] : global)
 			{
 				bool placed = false;
-				for(int pass = 0; pass < 2 && !placed; pass++)
+				// Сначала звучащие каналы: команды чипа движок применяет через голос канала.
+				for(int pass = 0; pass < 3 && !placed; pass++)
 				{
 					for(CHANNELINDEX c = 0; c < Channels && !placed; c++)
 					{
-						if(pass == 0 && shownInstrument[c] < 0)
+						if(pass == 0 && !(player.chans[c].enabled && shownInstrument[c] >= 0))
+							continue;
+						if(pass == 1 && shownInstrument[c] < 0)
 							continue;
 						// Колонка 0 — для скольжений канала.
 						for(uint8 slot = 1; slot < ModCommand::Effects() && !placed; slot++)

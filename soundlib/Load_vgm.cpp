@@ -27,6 +27,7 @@
 #include "YM2608Rhythm.h"
 #include "FamiTracker.h"
 #include "PT3Import.h"
+#include "PT2Import.h"
 #ifdef MODPLUG_TRACKER
 #include "../mptrack/TrackerSettings.h"
 #endif
@@ -837,6 +838,13 @@ static constexpr double PT3GainB = 0.6;
 // zxtune громче libvgm на 2.5 дБ (сверено на синтетике по всем ступеням).
 static constexpr double PT3Gain = 1.334;
 
+// Лог регистров AY из модуля трекера ZX: названия и раскладка ABC.
+struct ZXLogInfo
+{
+	std::string title, author;
+	mpt::ustring formatName, type, tracker;
+};
+
 bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 {
 	file.Rewind();
@@ -861,9 +869,8 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	}
 
 	// ProTracker 3: свой плеер (как zxtune) даёт покадровый лог AY, дальше — как VGM.
-	std::string pt3Title, pt3Author;
-	bool pt3 = false, pt3Vortex = false;
-	int pt3Version = 0;
+	ZXLogInfo zx;
+	bool pt3 = false;
 	if(PT3::IsPT3(data.data(), data.size()))
 	{
 		if(loadFlags == onlyVerifyHeader)
@@ -877,10 +884,22 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 #endif
 		if(!pt3Log)
 			return ReadPT3Structure(data, loadFlags);
-		data = PT3::RenderVGM(data.data(), data.size(), pt3Title, pt3Author, pt3Vortex, pt3Version);
+		bool vortex = false;
+		int version = 0;
+		data = PT3::RenderVGM(data.data(), data.size(), zx.title, zx.author, vortex, version);
+		zx.formatName = UL_("ProTracker 3 (AY register log)");
+		zx.type = UL_("pt3");
+		zx.tracker = vortex ? UL_("Vortex Tracker II") : MPT_UFORMAT("ProTracker 3.{}")(version);
 		pt3 = true;
 	}
+	return ReadVGMData(data, loadFlags, pt3 ? &zx : nullptr);
+}
 
+
+bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags, const ZXLogInfo *zx)
+{
+	// Лог из модуля ZX (.pt3, .pt2): стерео ABC и уровень как у zxtune.
+	const bool pt3 = (zx != nullptr);
 	VgmHeader header;
 	if(!ParseHeader(data, header))
 		return false;
@@ -6389,16 +6408,59 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 	m_modFormat.type = UL_("vgm");
 	m_modFormat.madeWithTracker = UL_("Mega Drive sound driver");
 	m_modFormat.charset = mpt::Charset::UTF8;
-	if(pt3)
+	if(zx)
 	{
-		m_songName = pt3Title;
-		m_songArtist = mpt::ToUnicode(mpt::Charset::CP437, pt3Author);
-		m_modFormat.formatName = UL_("ProTracker 3 (AY register log)");
-		m_modFormat.type = UL_("pt3");
-		m_modFormat.madeWithTracker = pt3Vortex ? UL_("Vortex Tracker II") : MPT_UFORMAT("ProTracker 3.{}")(pt3Version);
+		m_songName = zx->title;
+		m_songArtist = mpt::ToUnicode(mpt::Charset::CP437, zx->author);
+		m_modFormat.formatName = zx->formatName;
+		m_modFormat.type = zx->type;
+		m_modFormat.madeWithTracker = zx->tracker;
 		m_modFormat.charset = mpt::Charset::CP437;
 	}
 	return true;
+}
+
+
+// ProTracker 2 (ZX): метки нет, проверка по устройству заголовка (как у zxtune).
+CSoundFile::ProbeResult CSoundFile::ProbeFileHeaderPT2(MemoryFileReader file, const uint64 *pfilesize)
+{
+	std::vector<uint8> head(std::min<size_t>(file.GetLength(), 131 + 257));
+	if(head.size() < 132)
+		return ProbeWantMoreData;
+	file.ReadRaw(mpt::as_span(head));
+	const uint64 total = pfilesize ? *pfilesize : file.GetLength();
+	return PT2::IsPT2(head.data(), head.size(), static_cast<size_t>(std::min<uint64>(total, 0x10000))) ? ProbeSuccess : ProbeFailure;
+}
+
+
+bool CSoundFile::ReadPT2(FileReader &file, ModLoadingFlags loadFlags)
+{
+	file.Rewind();
+	if(file.GetLength() < 132 || file.GetLength() > 0x10000)
+		return false;
+	std::vector<uint8> data(static_cast<size_t>(file.GetLength()));
+	if(file.ReadRaw(mpt::as_span(data)).size() != data.size())
+		return false;
+	if(!PT2::IsPT2(data.data(), data.size()))
+		return false;
+	if(loadFlags == onlyVerifyHeader)
+		return true;
+#ifdef MODPLUG_TRACKER
+	const bool log = TrackerSettings::Instance().pt3RegisterLog;
+#else
+	const bool log = (std::getenv("OPENFMT_PT3_LOG") != nullptr);
+#endif
+	if(!log)
+		return ReadPT2Structure(data, loadFlags);
+	ZXLogInfo zx;
+	zx.title = PT2::Title(data.data());
+	zx.formatName = UL_("ProTracker 2 (AY register log)");
+	zx.type = UL_("pt2");
+	zx.tracker = UL_("ProTracker 2");
+	data = PT2::RenderVGM(data.data(), data.size());
+	if(data.empty())
+		return false;
+	return ReadVGMData(data, loadFlags, &zx);
 }
 
 OPENMPT_NAMESPACE_END
