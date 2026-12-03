@@ -4,10 +4,11 @@ OpenFMT is a music tracker for Windows built on [OpenMPT](https://openmpt.org/)
 with native sound chip support: Yamaha **YM2612** (OPN2, Mega Drive / Genesis),
 **YM2151** (OPM, arcade), TI **SN76489** (PSG) and the OPL chips OpenMPT already
 had. It can import **Furnace** (`.fur`), **DefleMask** (`.dmf`), **VGM**,
-Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) and **FamiTracker**
-(`.ftm`, `.0cc`, `.dnm`) files for editing.
+Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`), **FamiTracker**
+(`.ftm`, `.0cc`, `.dnm`) and ZX Spectrum **ProTracker** (`.pt2`, `.pt3`) files
+for editing.
 
-**Status: 0.1.5 — early preview.** Expect rough edges; see *Known issues*.
+**Status: 0.1.6 — early preview.** Expect rough edges; see *Known issues*.
 
 *Русская версия ниже.*
 
@@ -36,6 +37,12 @@ Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) and **FamiTracker**
   import* packs several frames per row for readability, at some cost in
   sound. Dense DAC imports use instrument sample maps when needed, retaining
   more than 200 distinct PCM chunks.
+  Also YM2608 (FM, rhythm, SSG; PC-98), AY-3-8910, HuC6280 (PC Engine) and
+  Game Boy; NES VGM opens as a FamiTracker song.
+- ProTracker 2 and ProTracker 3 / Vortex Tracker II (`.pt2`, `.pt3`, including
+  TurboSound with two AY chips) import as editable patterns with AY
+  instruments. *Setup → General → Exact PT2/PT3 import* plays them as an exact
+  AY register log instead.
 - SNES SPC import: the song's sound driver is run, voices become channels,
   BRR samples become samples with their ADSR envelopes. Rows follow the
   driver's tick, loops are found from the music. The chip's echo is a
@@ -55,6 +62,8 @@ Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) and **FamiTracker**
   a PSG lane conflict.
 - One to four effect columns per channel (channel header menu, or drag the
   header edge).
+- Piano roll tab (Alt+R): the whole song as notes with slides, vibrato,
+  arpeggio and volume, playback from the cursor, channel solo, instrument mode.
 - Per-channel oscilloscopes and a Chips tab with per-chip volume.
 - Optional dark interface.
 - Songs with chip parts saved by OpenFMT tell plain OpenMPT, in the song
@@ -90,6 +99,7 @@ Older OpenFMT test builds saved `.fmt` files; these still open.
   are not carried over.
 - FamiTracker: VRC6, VRC7, MMC5 and Sunsoft 5B channels are silent; songs
   cannot be saved back to `.ftm` yet.
+- YM2608 ADPCM-B is not supported yet.
 - Opening modules from `.rar` archives is not available (see *License*).
 - Tested on Windows 11 only so far.
 
@@ -127,10 +137,10 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
 встроенными звуковыми чипами: **YM2612** (OPN2, Mega Drive), **YM2151** (OPM),
 **SN76489** (PSG) и OPL, который был в OpenMPT и раньше. Открывает для
 редактирования файлы **Furnace** (`.fur`), **DefleMask** (`.dmf`), **VGM**,
-музыку Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`) и **FamiTracker**
-(`.ftm`, `.0cc`, `.dnm`).
+музыку Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`), **FamiTracker**
+(`.ftm`, `.0cc`, `.dnm`) и модули ZX Spectrum **ProTracker** (`.pt2`, `.pt3`).
 
-**Версия 0.1.5 — ранняя.** Шероховатости есть, см. «Известные проблемы».
+**Версия 0.1.6 — ранняя.** Шероховатости есть, см. «Известные проблемы».
 
 ## Что умеет
 
@@ -156,6 +166,11 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
   import* упаковывает несколько кадров в строку ради читаемости, ценой
   точности звука. При большом числе PCM-кусков используются карты сэмплов
   инструментов: прежнего ограничения в 200 разных кусков ЦАПа больше нет.
+  Также YM2608 (FM, ритм, SSG; PC-98), AY-3-8910, HuC6280 (PC Engine) и
+  Game Boy; VGM с NES открывается песней FamiTracker.
+- Импорт ProTracker 2 и ProTracker 3 / Vortex Tracker II (`.pt2`, `.pt3`, в том
+  числе TurboSound на двух AY) — паттерны с инструментами AY для правки.
+  *Setup → General → Exact PT2/PT3 import* играет их точным логом регистров AY.
 - Импорт SPC (SNES): исполняется звуковой драйвер игры, голоса становятся
   каналами, сэмплы BRR — сэмплами с огибающими ADSR. Строки идут по тику
   драйвера, петля находится по музыке. Эхо чипа — встроенный плагин
@@ -175,6 +190,8 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
   нехватки аппаратных голосов или конфликта дорожек PSG.
 - От одной до четырёх колонок эффектов на канал (меню шапки канала или
   перетаскивание края шапки).
+- Вкладка пиано-ролла (Alt+R): вся песня нотами со слайдами, вибрато,
+  арпеджио и громкостью, игра от курсора, соло каналов, режим инструментов.
 - Осциллографы по каналам и вкладка Chips с громкостью чипов.
 - Тёмный интерфейс.
 - Песни с партиями чипов, сохранённые в OpenFMT, в комментарии подсказывают
@@ -207,6 +224,7 @@ OpenFMT сохраняет обычные `.mptm` с дополнительны�
   переносятся.
 - FamiTracker: каналы VRC6, VRC7, MMC5 и Sunsoft 5B молчат; сохранить песню
   обратно в `.ftm` пока нельзя.
+- ADPCM-B в YM2608 пока не поддерживается.
 - Модули из архивов `.rar` не открываются (см. «Лицензия»).
 - Проверено пока только на Windows 11.
 
