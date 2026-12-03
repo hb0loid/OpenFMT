@@ -22,10 +22,6 @@ static constexpr UINT FirstSliderID = 0x4000;
 static constexpr UINT FirstChipCountID = 0x4200;
 // Ход ползунка микросхемы: от тишины до вдвое громче, единица посередине.
 static constexpr int MaxChipVolume = ChipVolumeUnity * 2;
-// У сэмплов шкала своя, 0..255, и середина у неё 128 — столько же, сколько
-// разрешает поле громкости в IT. Так полоска ведёт себя как остальные: внизу
-// тишина, посередине единица, наверху вдвое громче.
-static constexpr int MaxSampleVolume = 255;
 
 
 BEGIN_MESSAGE_MAP(ChipSlider, CSliderCtrl)
@@ -55,7 +51,6 @@ const TCHAR *ChipVolumePanel::StripName(uint8 strip)
 	case ChipOPN2: return _T("YM2612");
 	case ChipOPM: return _T("YM2151");
 	case ChipPSG: return _T("SN76489");
-	case SampleStrip: return _T("Samples");
 	default: return _T("?");
 	}
 }
@@ -81,7 +76,7 @@ bool ChipVolumePanel::Create(CWnd *parent, UINT id, CModDoc *doc)
 	for(uint8 i = 0; i < NumStrips; i++)
 	{
 		Strip &strip = m_strips[i];
-		strip.max = (i == SampleStrip) ? MaxSampleVolume : MaxChipVolume;
+		strip.max = MaxChipVolume;
 		strip.def = strip.max / 2;
 		const CRect empty(0, 0, 0, 0);
 		strip.name.Create(StripName(i), WS_CHILD | WS_VISIBLE | SS_CENTER, empty, this);
@@ -122,8 +117,6 @@ int ChipVolumePanel::Value(uint8 strip) const
 	if(!m_doc)
 		return 0;
 	const CSoundFile &sndFile = m_doc->GetSoundFile();
-	if(strip == SampleStrip)
-		return static_cast<int>(sndFile.m_nSamplePreAmp);
 	return static_cast<int>(sndFile.m_chipVolume[strip]);
 }
 
@@ -133,19 +126,9 @@ void ChipVolumePanel::SetValue(uint8 strip, int value)
 	if(!m_doc)
 		return;
 	CSoundFile &sndFile = m_doc->GetSoundFile();
-	if(strip == SampleStrip)
-	{
-		if(sndFile.m_nSamplePreAmp == static_cast<uint32>(value))
-			return;
-		sndFile.m_nSamplePreAmp = static_cast<uint32>(value);
-	} else
-	{
-		if(sndFile.m_chipVolume[strip] == static_cast<uint16>(value))
-			return;
-		sndFile.m_chipVolume[strip] = static_cast<uint16>(value);
-	}
-	// Громкость сэмплов показана и в General, поэтому о правке сообщается всем:
-	// копии одного числа не должны расходиться.
+	if(sndFile.m_chipVolume[strip] == static_cast<uint16>(value))
+		return;
+	sndFile.m_chipVolume[strip] = static_cast<uint16>(value);
 	m_updating = true;
 	m_doc->SetModified();
 	m_doc->UpdateAllViews(nullptr, GeneralHint().General());
@@ -186,9 +169,24 @@ void ChipVolumePanel::OnChipCountChanged(UINT id)
 CSize ChipVolumePanel::Needed() const
 {
 	const int stripWidth = HighDPISupport::ScalePixels(58, m_hWnd);
-	const int sliderHeight = HighDPISupport::ScalePixels(84, m_hWnd);
+	const int sliderHeight = m_sliderHeight > 0 ? m_sliderHeight : HighDPISupport::ScalePixels(84, m_hWnd);
 	const int comboHeight = m_lineHeight + HighDPISupport::ScalePixels(10, m_hWnd);
 	return CSize(NumStrips * stripWidth, m_lineHeight + sliderHeight + m_lineHeight * 2 + comboHeight);
+}
+
+
+int ChipVolumePanel::FixedHeight() const
+{
+	return m_lineHeight * 3 + m_lineHeight + HighDPISupport::ScalePixels(10, m_hWnd);
+}
+
+
+void ChipVolumePanel::SetSliderHeight(int height)
+{
+	m_sliderHeight = std::max(HighDPISupport::ScalePixels(30, m_hWnd), height);
+	const CSize size = Needed();
+	SetWindowPos(nullptr, 0, 0, size.cx, size.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+	Layout();
 }
 
 
@@ -196,7 +194,7 @@ void ChipVolumePanel::Layout()
 {
 	const int stripWidth = HighDPISupport::ScalePixels(58, m_hWnd);
 	const int sliderWidth = HighDPISupport::ScalePixels(24, m_hWnd);
-	const int sliderHeight = HighDPISupport::ScalePixels(84, m_hWnd);
+	const int sliderHeight = m_sliderHeight > 0 ? m_sliderHeight : HighDPISupport::ScalePixels(84, m_hWnd);
 	const int valueHeight = m_lineHeight * 2;
 	for(uint8 i = 0; i < NumStrips; i++)
 	{

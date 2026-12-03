@@ -145,23 +145,62 @@ void CCtrlGeneral::RecalcLayout()
 }
 
 
-// Громкости чипов и мастер-эффекты стоят справа от индикатора уровня.
+// Громкости чипов стоят в одной группе с главными громкостями песни, за ними
+// мастер-эффекты, а индикатор уровня уезжает в самый конец.
 void CCtrlGeneral::CreateMixer()
 {
-	CRect vu;
-	m_VuMeterRight.GetWindowRect(vu);
-	ScreenToClient(vu);
-	const int gap = HighDPISupport::ScalePixels(12, m_hWnd);
-	m_chipVolumes.Create(this, 0x4400, &m_modDoc);
-	const CSize size = m_chipVolumes.Needed();
-	m_chipVolumes.SetWindowPos(nullptr, vu.right + gap, vu.top, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+	auto rectOf = [this](CWnd &wnd) { CRect r; wnd.GetWindowRect(r); ScreenToClient(r); return r; };
+	const CRect slider = rectOf(m_SliderGlobalVol);
+	const CRect sampleSlider = rectOf(m_SliderSamplePreAmp);
+	const int gap = HighDPISupport::ScalePixels(6, m_hWnd);
 
-	const int left = vu.right + gap + size.cx + gap;
-	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = HighDPISupport::ScalePixels(16, m_hWnd);
-	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(left, vu.top, left + width, vu.top + label), this);
+	// Рамка группы громкостей — та, что окружает ползунок общей громкости.
+	CWnd *group = nullptr;
+	CRect groupRect;
+	for(CWnd *child = GetWindow(GW_CHILD); child != nullptr; child = child->GetWindow(GW_HWNDNEXT))
+	{
+		TCHAR cls[16] = {};
+		::GetClassName(child->m_hWnd, cls, 16);
+		if(_tcsicmp(cls, _T("Button")) != 0 || (child->GetStyle() & BS_TYPEMASK) != BS_GROUPBOX)
+			continue;
+		const CRect r = rectOf(*child);
+		if(r.PtInRect(slider.CenterPoint()))
+		{
+			group = child;
+			groupRect = r;
+			break;
+		}
+	}
+
+	m_chipVolumes.Create(this, 0x4400, &m_modDoc);
+	const int line = m_chipVolumes.LineHeight();
+	const int top = slider.top - line;
+	const int bottom = group ? groupRect.bottom - gap : slider.bottom + line * 3;
+	m_chipVolumes.SetSliderHeight(std::min(static_cast<int>(slider.Height()), bottom - top - m_chipVolumes.FixedHeight()));
+	const CSize size = m_chipVolumes.Needed();
+	const int chipsLeft = std::max(static_cast<int>(sampleSlider.right), group ? static_cast<int>(groupRect.right) - gap : 0) + gap;
+	m_chipVolumes.SetWindowPos(nullptr, chipsLeft, top, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+	int right = chipsLeft + size.cx + gap;
+	if(group)
+	{
+		groupRect.right = right;
+		group->SetWindowPos(nullptr, groupRect.left, groupRect.top, groupRect.Width(), groupRect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
+	}
+
+	const CRect vuLeft = rectOf(m_VuMeterLeft), vuRight = rectOf(m_VuMeterRight);
+	const int masterTop = group ? static_cast<int>(groupRect.top) + gap : top;
+	const int masterBottom = group ? static_cast<int>(groupRect.bottom) : static_cast<int>(vuLeft.bottom);
+	const int left = right + gap * 2;
+	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = line + 2;
+	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(left, masterTop, left + width, masterTop + label), this);
 	m_masterLabel.SetFont(CFont::FromHandle(CMainFrame::GetGUIFont()));
 	m_masterChain.Create(this, 0x4401);
-	m_masterChain.SetWindowPos(nullptr, left, vu.top + label + 2, width, std::max(static_cast<int>(vu.Height()), static_cast<int>(size.cy)) - label - 2, SWP_NOZORDER | SWP_NOACTIVATE);
+	m_masterChain.SetWindowPos(nullptr, left, masterTop + label, width, masterBottom - masterTop - label, SWP_NOZORDER | SWP_NOACTIVATE);
+
+	// Индикатор уровня — в конец ряда.
+	const int vuX = left + width + gap * 2;
+	m_VuMeterLeft.SetWindowPos(nullptr, vuX, vuLeft.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+	m_VuMeterRight.SetWindowPos(nullptr, vuX + (vuRight.left - vuLeft.left), vuRight.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 

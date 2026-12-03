@@ -1,7 +1,7 @@
 /*
  * View_chips.cpp
  * --------------
- * Purpose: Chips tab, lower panel: a mixer with one strip per chip.
+ * Purpose: Chips tab, lower panel: oscilloscopes of the chip channels.
  * Authors: OpenMPT Devs
  * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
  */
@@ -15,7 +15,6 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
-static constexpr UINT VolumesID = 0x4300;
 static constexpr UINT ScopeGridID = 0x4100;
 
 
@@ -34,11 +33,9 @@ void CViewChips::OnInitialUpdate()
 	if(!m_created)
 	{
 		m_created = true;
-		m_volumes.Create(this, VolumesID, GetDocument());
 		m_scopes.Create(this, ScopeGridID);
 	}
 	LayoutStrips();
-	m_volumes.ReadSong();
 }
 
 
@@ -46,25 +43,17 @@ void CViewChips::LayoutStrips()
 {
 	if(!m_created || !m_hWnd)
 		return;
+	// Громкости чипов теперь на вкладке General, здесь только осциллографы.
 	const int margin = HighDPISupport::ScalePixels(6, m_hWnd);
-	const CSize size = m_volumes.Needed();
-	m_volumes.SetWindowPos(nullptr, margin, margin, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
-
-	// Осциллографы — под полосками, на всю ширину: громкости чипов наверху, картинка ниже.
 	CRect client;
 	GetClientRect(&client);
-	const int stripsBottom = margin + size.cy + margin;
-	CRect scopes(margin, stripsBottom, client.right - margin, client.bottom - margin);
+	CRect scopes(margin, margin, client.right - margin, client.bottom - margin);
 	m_scopes.Place(scopes, TrackerSettings::Instance().chipsShowScopes
 		&& scopes.Width() > HighDPISupport::ScalePixels(120, m_hWnd));
 }
 
 
-void CViewChips::UpdateView(UpdateHint hint, CObject *)
-{
-	if(m_created && !m_volumes.IsUpdating() && hint.GetType()[HINT_MODGENERAL | HINT_MODTYPE])
-		m_volumes.ReadSong();
-}
+void CViewChips::UpdateView(UpdateHint, CObject *) { }
 
 
 // Когда сетку спрятали, вернуть её можно отсюда: на самой сетке щёлкать уже

@@ -1,7 +1,7 @@
 /*
  * View_chips.h
  * ------------
- * Purpose: Chips tab, lower panel: a mixer with one strip per chip.
+ * Purpose: Chips tab, lower panel: oscilloscopes of the chip channels.
  * Notes  : The strips are laid out by code rather than by a dialog resource,
  *          so the panel does not run out of room as more chips are added, and
  *          a new gadget only needs a place in the layout.
@@ -15,7 +15,6 @@
 #include "openmpt/all/BuildSettings.hpp"
 #include "Globals.h"
 #include "ChannelScopeGrid.h"
-#include "ChipVolumePanel.h"
 #include "../soundlib/Snd_defs.h"
 #include <array>
 
@@ -28,8 +27,6 @@ public:
 	DECLARE_SERIAL(CViewChips)
 
 protected:
-	// Громкости чипов: тот же блок стоит и на вкладке General.
-	ChipVolumePanel m_volumes;
 	// Осциллографы по каналам живут под полосками: смотреть на них надо вместе с балансом.
 	ChannelScopeGrid m_scopes;
 	bool m_created = false;
