@@ -21,6 +21,7 @@
 
 // Built-in plugins
 #include "DigiBoosterEcho.h"
+#include "TempoEcho.h"
 #include "LFOPlugin.h"
 #include "SNESEcho.h"
 #include "SymMODEcho.h"
@@ -298,6 +299,8 @@ CVstPluginManager::CVstPluginManager()
 		{ LFOPlugin::Create, "", "LFO", MagicLE("OMPT"), MagicLE("LFO "), PluginCategory::Generator, false, true },
 		// SNES Echo
 		{ SNESEcho::Create, "", "SNES Echo", SNESEcho::PluginMagic, SNESEcho::PluginID, PluginCategory::RoomFx, false, true },
+		// Эхо с задержкой в строках (OpenFMT)
+		{ TempoEcho::Create, "", "Tempo Echo", TempoEcho::PluginMagic, TempoEcho::PluginID, PluginCategory::RoomFx, false, true },
 		// SymMOD Echo
 		{ SymMODEcho::Create, "", "SymMOD Echo", MagicLE("SymM"), MagicLE("Echo"), PluginCategory::RoomFx, false, true },
 #ifdef MODPLUG_TRACKER
