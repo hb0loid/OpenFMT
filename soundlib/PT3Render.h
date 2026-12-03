@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -405,12 +406,9 @@ struct Player
 	}
 };
 
-// Модуль -> VGM (AY-3-8910, 1773400 Гц, кадр 50 Гц). Пусто, если не PT3.
-inline std::vector<uint8> RenderVGM(const uint8 *data, size_t size, std::string &title, std::string &author, bool &vortex, int &versionOut)
+// Модуль по данным файла: версия, таблицы громкости и нот.
+inline Module LoadModule(const uint8 *data, size_t size)
 {
-	std::vector<uint8> vgm;
-	if(!IsPT3(data, size))
-		return vgm;
 	Module mod;
 	mod.data = data;
 	mod.size = size;
@@ -419,6 +417,177 @@ inline std::vector<uint8> RenderVGM(const uint8 *data, size_t size, std::string 
 	mod.vortex = data[0] == 'V';
 	mod.volTable = mod.version <= 4 ? Vol33_34 : Vol35;
 	mod.table = NoteTable(data[99], mod.version);
+	return mod;
+}
+
+inline std::vector<int> Positions(const Module &mod)
+{
+	std::vector<int> positions;
+	for(size_t i = 201; i < mod.size && mod.data[i] != 0xFF && positions.size() < 256; i++)
+		positions.push_back(mod.data[i] / 3);
+	return positions;
+}
+
+// TurboSound (два AY), как у zxtune: либо два модуля подряд с концовкой
+// «PT3! размер PT3! размер 02TS», либо один модуль, где байт 98 (режим) —
+// основание зеркальных паттернов второго чипа: паттерн p второго — base−1−p.
+struct TurboSound
+{
+	size_t size1 = 0, size2 = 0;  // контейнер: длины модулей
+	int mirrorBase = -1;          // один модуль: основание паттернов второго чипа
+	bool Container() const { return size2 != 0; }
+	bool Active() const { return Container() || mirrorBase >= 0; }
+};
+
+inline TurboSound FindTurboSound(const uint8 *data, size_t size)
+{
+	TurboSound ts;
+	if(size >= 16 + 202 * 2)
+	{
+		const uint8 *f = data + size - 16;
+		const size_t s1 = f[4] | (f[5] << 8), s2 = f[10] | (f[11] << 8);
+		if(!std::memcmp(f, "PT3!", 4) && !std::memcmp(f + 6, "PT3!", 4) && !std::memcmp(f + 12, "02TS", 4)
+		   && s1 + s2 == size - 16 && IsPT3(data, s1) && IsPT3(data + s1, s2))
+		{
+			ts.size1 = s1;
+			ts.size2 = s2;
+			return ts;
+		}
+	}
+	if(IsPT3(data, size) && data[98] != 0x20)
+	{
+		const Module mod = LoadModule(data, size);
+		const auto positions = Positions(mod);
+		const int maxPattern = positions.empty() ? 0 : *std::max_element(positions.begin(), positions.end());
+		if(data[98] > maxPattern && data[98] < maxPattern * 2)
+			ts.mirrorBase = data[98];
+	}
+	return ts;
+}
+
+// Покадровый лог одного чипа: регистры 0–12 и запись формы огибающей.
+struct FrameLog
+{
+	std::vector<std::array<uint8, 13>> regs;
+	std::vector<int16> envType;  // -1 — формы в этом кадре нет
+	size_t loopFrame = 0;
+	bool hasLoop = false;
+};
+
+// Проигрывание позиций: первый чип по паттерну позиции, второй (если есть) —
+// по зеркальному паттерну того же модуля. Длина строк — по первому.
+inline void RenderLog(const Module &mod, int mirrorBase, FrameLog &first, FrameLog *second)
+{
+	const auto positions = Positions(mod);
+	if(positions.empty())
+		return;
+	const size_t loopPosition = std::min<size_t>(mod.Byte(102), positions.size() - 1);
+	Player player(mod), mirror(mod);
+	int tempo = std::max(1, int(mod.Byte(100)));
+	constexpr uint32 MaxFrames = 50 * 60 * 30;  // 30 минут
+	uint32 frames = 0;
+	for(size_t p = 0; p < positions.size() && frames < MaxFrames; p++)
+	{
+		if(p == loopPosition)
+		{
+			first.loopFrame = first.regs.size();
+			first.hasLoop = true;
+			if(second)
+			{
+				second->loopFrame = second->regs.size();
+				second->hasLoop = true;
+			}
+		}
+		struct Track
+		{
+			std::array<size_t, 3> chanPos;
+			std::array<int, 3> skip{}, period{};
+			bool ended = false;
+		};
+		const auto start = [&](int pattern)
+		{
+			Track t;
+			const size_t patBase = mod.LE16(103) + pattern * 6;
+			for(int c = 0; c < 3; c++)
+				t.chanPos[c] = mod.LE16(patBase + 2 * c);
+			return t;
+		};
+		const auto readLine = [&](Track &t, std::array<Cell, 3> &cells)
+		{
+			if(t.ended || (t.skip[0] == 0 && mod.Byte(t.chanPos[0]) == 0x00))
+			{
+				t.ended = true;
+				return;
+			}
+			for(int c = 0; c < 3; c++)
+			{
+				if(t.skip[c] > 0)
+				{
+					t.skip[c]--;
+					continue;
+				}
+				bool end = false;
+				cells[c] = ParseCell(mod, t.chanPos[c], t.period[c], end);
+				t.skip[c] = t.period[c];
+			}
+		};
+		const auto apply = [&](Player &pl, const std::array<Cell, 3> &cells)
+		{
+			for(int c = 0; c < 3; c++)
+			{
+				pl.ApplyCell(cells[c], pl.chans[c]);
+				for(const auto &cmd : cells[c].cmds)
+				{
+					if(cmd.type == Cmd::Tempo && cmd.p1)
+						tempo = cmd.p1;
+				}
+			}
+		};
+		const auto record = [](Player &pl, FrameLog &log)
+		{
+			pl.Frame();
+			std::array<uint8, 13> r;
+			std::copy(pl.regs.begin(), pl.regs.begin() + 13, r.begin());
+			log.regs.push_back(r);
+			log.envType.push_back(static_cast<int16>(pl.envType));
+			pl.envType = -1;
+		};
+		Track main = start(positions[p]), mirrored;
+		if(second)
+			mirrored = start(mirrorBase - 1 - positions[p]);
+		for(int line = 0; line < 256 && frames < MaxFrames; line++)
+		{
+			// Конец паттерна — 0x00 в первом канале, когда тот читает ячейку.
+			std::array<Cell, 3> cells, cells2;
+			readLine(main, cells);
+			if(main.ended)
+				break;
+			if(second)
+				readLine(mirrored, cells2);
+			if(line == 0)
+				player.noiseBase = mirror.noiseBase = 0;
+			apply(player, cells);
+			if(second)
+				apply(mirror, cells2);  // темп второго важнее, как у zxtune
+			for(int f = 0; f < tempo && frames < MaxFrames; f++, frames++)
+			{
+				record(player, first);
+				if(second)
+					record(mirror, *second);
+			}
+		}
+	}
+}
+
+// Модуль -> VGM (AY-3-8910, 1773400 Гц, кадр 50 Гц; TurboSound — два AY).
+// Пусто, если не PT3.
+inline std::vector<uint8> RenderVGM(const uint8 *data, size_t size, std::string &title, std::string &author, bool &vortex, int &versionOut)
+{
+	std::vector<uint8> vgm;
+	if(!IsPT3(data, size))
+		return vgm;
+	const TurboSound ts = FindTurboSound(data, size);
+	const Module mod = LoadModule(data, ts.Container() ? ts.size1 : size);
 	auto trim = [](const uint8 *p, size_t n)
 	{
 		std::string s(reinterpret_cast<const char *>(p), n);
@@ -432,12 +601,18 @@ inline std::vector<uint8> RenderVGM(const uint8 *data, size_t size, std::string 
 	vortex = mod.vortex;
 	versionOut = mod.version;
 
-	std::vector<int> positions;
-	for(size_t i = 201; i < size && data[i] != 0xFF && positions.size() < 256; i++)
-		positions.push_back(data[i] / 3);
-	if(positions.empty())
+	FrameLog logs[2];
+	if(ts.Container())
+	{
+		RenderLog(mod, -1, logs[0], nullptr);
+		RenderLog(LoadModule(data + ts.size1, ts.size2), -1, logs[1], nullptr);
+	} else
+	{
+		RenderLog(mod, ts.mirrorBase, logs[0], ts.Active() ? &logs[1] : nullptr);
+	}
+	if(logs[0].regs.empty())
 		return vgm;
-	const size_t loopPosition = std::min<size_t>(data[102], positions.size() - 1);
+	const int chips = ts.Active() ? 2 : 1;
 
 	vgm.assign(0x100, 0);
 	auto put32 = [&](size_t at, uint32 v) { for(int i = 0; i < 4; i++) vgm[at + i] = static_cast<uint8>(v >> (8 * i)); };
@@ -445,82 +620,58 @@ inline std::vector<uint8> RenderVGM(const uint8 *data, size_t size, std::string 
 	put32(0x08, 0x161);
 	put32(0x24, 50);
 	put32(0x34, 0x100 - 0x34);
-	put32(0x74, 1773400);
+	put32(0x74, 1773400 | (chips > 1 ? 0x40000000u : 0u));
 	vgm[0x78] = 0;  // AY-3-8910
 
-	Player player(mod);
-	std::array<int, 14> written;
-	written.fill(-1);
-	int tempo = std::max(1, int(data[100]));
+	std::array<std::array<int, 13>, 2> written;
 	uint32 totalSamples = 0, loopSamples = 0;
 	size_t loopOffset = 0;
-	constexpr uint32 MaxFrames = 50 * 60 * 30;  // 30 минут
-	uint32 frames = 0;
-	for(size_t p = 0; p < positions.size() && frames < MaxFrames; p++)
+	const size_t frames = logs[0].regs.size();
+	for(size_t f = 0; f < frames; f++)
 	{
-		if(p == loopPosition)
+		const bool loopHere = logs[0].hasLoop && f == logs[0].loopFrame;
+		if(loopHere)
 		{
 			loopOffset = vgm.size();
 			loopSamples = totalSamples;
-			written.fill(-1);  // после петли регистры пишутся заново
 		}
-		const size_t patBase = mod.LE16(103) + positions[p] * 6;
-		std::array<size_t, 3> chanPos;
-		std::array<int, 3> skip{}, period{};
-		for(int c = 0; c < 3; c++)
-			chanPos[c] = mod.LE16(patBase + 2 * c);
-		for(int line = 0; line < 256 && frames < MaxFrames; line++)
+		if(f == 0 || loopHere)
 		{
-			// Конец образца — 0x00 в первом канале, когда тот читает ячейку.
-			if(skip[0] == 0 && mod.Byte(chanPos[0]) == 0x00)
-				break;
-			std::array<Cell, 3> cells;
-			for(int c = 0; c < 3; c++)
+			for(auto &w : written)
+				w.fill(-1);  // после петли регистры пишутся заново
+		}
+		for(int chip = 0; chip < chips; chip++)
+		{
+			const FrameLog &log = logs[chip];
+			if(log.regs.empty())
+				continue;
+			// Второй модуль контейнера короче — крутится по своей петле.
+			size_t k = f;
+			if(k >= log.regs.size())
 			{
-				if(skip[c] > 0)
-				{
-					skip[c]--;
-					continue;
-				}
-				bool end = false;
-				cells[c] = ParseCell(mod, chanPos[c], period[c], end);
-				skip[c] = period[c];
+				const size_t loop = log.hasLoop ? log.loopFrame : 0;
+				k = loop + (f - loop) % (log.regs.size() - loop);
 			}
-			if(line == 0)
-				player.noiseBase = 0;
-			for(int c = 0; c < 3; c++)
+			const uint8 high = static_cast<uint8>(chip ? 0x80 : 0x00);
+			for(int r = 0; r < 13; r++)  // R13 — только по команде огибающей
 			{
-				player.ApplyCell(cells[c], player.chans[c]);
-				for(const auto &cmd : cells[c].cmds)
-				{
-					if(cmd.type == Cmd::Tempo && cmd.p1)
-						tempo = cmd.p1;
-				}
-			}
-			for(int f = 0; f < tempo && frames < MaxFrames; f++, frames++)
-			{
-				player.Frame();
-				for(int r = 0; r < 13; r++)  // R13 — только по команде огибающей
-				{
-					if(written[r] != player.regs[r])
-					{
-						vgm.push_back(0xA0);
-						vgm.push_back(static_cast<uint8>(r));
-						vgm.push_back(player.regs[r]);
-						written[r] = player.regs[r];
-					}
-				}
-				if(player.envType >= 0)
+				if(written[chip][r] != log.regs[k][r])
 				{
 					vgm.push_back(0xA0);
-					vgm.push_back(13);
-					vgm.push_back(static_cast<uint8>(player.envType));
-					player.envType = -1;
+					vgm.push_back(static_cast<uint8>(r | high));
+					vgm.push_back(log.regs[k][r]);
+					written[chip][r] = log.regs[k][r];
 				}
-				vgm.push_back(0x63);
-				totalSamples += 882;
+			}
+			if(log.envType[k] >= 0)
+			{
+				vgm.push_back(0xA0);
+				vgm.push_back(static_cast<uint8>(13 | high));
+				vgm.push_back(static_cast<uint8>(log.envType[k]));
 			}
 		}
+		vgm.push_back(0x63);
+		totalSamples += 882;
 	}
 	vgm.push_back(0x66);
 	put32(0x04, static_cast<uint32>(vgm.size() - 4));

@@ -90,6 +90,7 @@ struct InstrumentKey
 {
 	uint8 sample, ornament, envelope, lane;
 	uint8 sampleStart = 0, ornamentStart = 0;  // позиции начала
+	uint8 chip = 0;  // TurboSound: второй AY
 	auto operator<=>(const InstrumentKey &) const = default;
 };
 
@@ -100,7 +101,7 @@ inline std::shared_ptr<PSGPatch> MakePatch(const Module &mod, const InstrumentKe
 	patch->ayYM = false;
 	patch->ayClock = 1773400;
 	patch->lane = key.lane;
-	patch->chip = 0;
+	patch->chip = key.chip;
 	patch->mixGain = mixGain;
 	patch->ayVolumeTable = mod.version <= 4 ? 1 : 2;
 	patch->ayPeriodPitch = true;
@@ -203,29 +204,74 @@ inline std::shared_ptr<PSGPatch> MakePatch(const Module &mod, const InstrumentKe
 }  // namespace PT3
 
 
+namespace PT3
+{
+
+// Строки модуля по позициям: темп каждой строки (для сверки подмодулей TurboSound).
+inline std::vector<std::pair<size_t, int>> RowTimeline(const Module &mod)
+{
+	std::vector<std::pair<size_t, int>> rows;
+	const auto positions = Positions(mod);
+	int tempo = std::max(1, int(mod.Byte(100)));
+	for(size_t p = 0; p < positions.size(); p++)
+	{
+		const size_t patBase = mod.LE16(103) + positions[p] * 6;
+		std::array<size_t, 3> chanPos;
+		std::array<int, 3> skip{}, period{};
+		for(int c = 0; c < 3; c++)
+			chanPos[c] = mod.LE16(patBase + 2 * c);
+		for(int line = 0; line < 256; line++)
+		{
+			if(skip[0] == 0 && mod.Byte(chanPos[0]) == 0x00)
+				break;
+			for(int c = 0; c < 3; c++)
+			{
+				if(skip[c] > 0)
+				{
+					skip[c]--;
+					continue;
+				}
+				bool end = false;
+				const Cell cell = ParseCell(mod, chanPos[c], period[c], end);
+				skip[c] = period[c];
+				for(const auto &cmd : cell.cmds)
+				{
+					if(cmd.type == Cmd::Tempo && cmd.p1)
+						tempo = cmd.p1;
+				}
+			}
+			rows.push_back({p, tempo});
+		}
+	}
+	return rows;
+}
+
+}  // namespace PT3
+
+
 bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlags loadFlags)
 {
 	using namespace PT3;
 	if(!IsPT3(data.data(), data.size()))
 		return false;
-	if(loadFlags == onlyVerifyHeader)
-		return true;
-	Module mod;
-	mod.data = data.data();
-	mod.size = data.size();
-	const uint8 sub = data[13];
-	mod.version = (sub >= '0' && sub <= '9') ? sub - '0' : 6;
-	mod.vortex = data[0] == 'V';
-	mod.volTable = mod.version <= 4 ? Vol33_34 : Vol35;
-	mod.table = NoteTable(data[99], mod.version);
-
-	std::vector<int> positions;
-	for(size_t i = 201; i < data.size() && data[i] != 0xFF && positions.size() < 256; i++)
-		positions.push_back(data[i] / 3);
+	// TurboSound: второй AY — второй модуль контейнера или зеркальные паттерны.
+	const TurboSound ts = FindTurboSound(data.data(), data.size());
+	const int chips = ts.Active() ? 2 : 1;
+	std::array<Module, 2> mods;
+	mods[0] = LoadModule(data.data(), ts.Container() ? ts.size1 : data.size());
+	mods[1] = ts.Container() ? LoadModule(data.data() + ts.size1, ts.size2) : mods[0];
+	const auto positions = Positions(mods[0]);
+	const auto positions2 = ts.Container() ? Positions(mods[1]) : positions;
 	if(positions.empty())
 		return false;
+	// Подмодули контейнера ложатся в общие строки, только если идут в ногу:
+	// строки позиций и темп совпадают. Иначе — точный лог (false).
+	if(ts.Container() && (positions2.size() != positions.size() || RowTimeline(mods[0]) != RowTimeline(mods[1])))
+		return false;
+	if(loadFlags == onlyVerifyHeader)
+		return true;
 
-	constexpr CHANNELINDEX Channels = 3;
+	const CHANNELINDEX Channels = static_cast<CHANNELINDEX>(3 * chips);
 	InitializeGlobals(MOD_TYPE_MPT, Channels);
 	m_SongFlags.set(SONG_IMPORTED);
 	m_SongFlags.set(SONG_LINEARSLIDES);
@@ -251,8 +297,8 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 	m_songArtist = mpt::ToUnicode(mpt::Charset::CP437, trim(data.data() + 66, 32));
 	for(CHANNELINDEX c = 0; c < Channels; c++)
 	{
-		ChnSettings[c].szName = std::string("AY ") + static_cast<char>('A' + c);
-		ChnSettings[c].nPan = static_cast<uint16>(c * 128);
+		ChnSettings[c].szName = std::string(c >= 3 ? "AY2 " : "AY ") + static_cast<char>('A' + c % 3);
+		ChnSettings[c].nPan = static_cast<uint16>(c % 3 * 128);
 #ifdef MODPLUG_TRACKER
 		ChnSettings[c].color = 0x7AC86Au;
 		ChnSettings[c].effectColumns = 2;
@@ -272,8 +318,9 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 		smpl.Initialize(MOD_TYPE_MPT);
 		smpl.SetAdlib(true);
 		smpl.uFlags.set(SMP_NODEFAULTVOLUME);
-		// Стерео ABC и уровень как у (б): B на 60 %, всё на 2,5 дБ громче libvgm.
-		smpl.psg = MakePatch(mod, key, static_cast<uint16>(256 * 1.334 * (key.lane == 1 ? 0.6 : 1.0) + 0.5));
+		// Стерео ABC и уровень как у (б): B на 60 %, всё на 2,5 дБ громче libvgm;
+		// TurboSound у zxtune — среднее двух чипов.
+		smpl.psg = MakePatch(mods[key.chip], key, static_cast<uint16>(256 * 1.334 * (key.lane == 1 ? 0.6 : 1.0) / chips + 0.5));
 		std::string name = "Sample " + std::to_string(key.sample);
 		if(key.sampleStart)
 			name += "+" + std::to_string(key.sampleStart);
@@ -283,7 +330,7 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 			name += "+" + std::to_string(key.ornamentStart);
 		if(key.envelope)
 			name += " env";
-		name += std::string(" (") + static_cast<char>('A' + key.lane) + ")";
+		name += std::string(" (") + (key.chip ? "AY2 " : "") + static_cast<char>('A' + key.lane) + ")";
 		m_szNames[smp] = name;
 		const INSTRUMENTINDEX ins = ++m_nInstruments;
 		if(auto *instrument = AllocateInstrument(ins, smp); instrument != nullptr)
@@ -307,190 +354,229 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 		return static_cast<ModCommand::VOL>(0);
 	};
 
-	Player player(mod);
-	std::array<int, Channels> shownVolume, shownInstrument;
-	shownVolume.fill(-1);
-	shownInstrument.fill(-1);
-	std::array<bool, Channels> sliding{};
-	int shownNoise = 0, shownEnvelope = -1, tempo = std::max<int>(data[100], 1);
+	// Состояние одного AY: плеер, что уже показано в паттерне, чтение паттерна.
+	struct ChipTrack
+	{
+		Player player;
+		std::array<int, 3> shownVolume, shownInstrument;
+		std::array<bool, 3> sliding{};
+		int shownNoise = 0, shownEnvelope = -1;
+		std::array<size_t, 3> chanPos{};
+		std::array<int, 3> skip{}, period{};
+		bool ended = false;
+		explicit ChipTrack(const Module &m) : player(m) { shownVolume.fill(-1); shownInstrument.fill(-1); }
+	};
+	std::vector<ChipTrack> tracks;
+	for(int chip = 0; chip < chips; chip++)
+		tracks.emplace_back(mods[chip]);
+	int tempo = std::max<int>(data[100], 1);
 	const size_t loopPosition = std::min<size_t>(data[102], positions.size() - 1);
 
-	std::vector<std::vector<std::array<ModCommand, Channels>>> patterns;
+	std::vector<std::vector<std::vector<ModCommand>>> patterns;
 	std::vector<PATTERNINDEX> orderPatterns;
 	for(size_t p = 0; p < positions.size(); p++)
 	{
-		const size_t patBase = mod.LE16(103) + positions[p] * 6;
-		std::array<size_t, Channels> chanPos;
-		std::array<int, Channels> skip{}, period{};
-		for(CHANNELINDEX c = 0; c < Channels; c++)
-			chanPos[c] = mod.LE16(patBase + 2 * c);
-		std::vector<std::array<ModCommand, Channels>> rows;
+		for(int chip = 0; chip < chips; chip++)
+		{
+			ChipTrack &t = tracks[chip];
+			const Module &mod = mods[chip];
+			const int pattern = (ts.mirrorBase >= 0 && chip) ? ts.mirrorBase - 1 - positions[p] : (chip ? positions2[p] : positions[p]);
+			const size_t patBase = mod.LE16(103) + pattern * 6;
+			for(int c = 0; c < 3; c++)
+				t.chanPos[c] = mod.LE16(patBase + 2 * c);
+			t.skip = {};
+			t.period = {};
+			t.ended = false;
+		}
+		std::vector<std::vector<ModCommand>> rows;
 		for(int line = 0; line < 256; line++)
 		{
-			if(skip[0] == 0 && mod.Byte(chanPos[0]) == 0x00)
-				break;
-			std::array<Cell, Channels> cells;
-			std::array<bool, Channels> parsed{};
-			for(CHANNELINDEX c = 0; c < Channels; c++)
+			std::vector<ModCommand> row(Channels);
+			bool stop = false;
+			for(int chip = 0; chip < chips && !stop; chip++)
 			{
-				if(skip[c] > 0)
+				ChipTrack &t = tracks[chip];
+				const Module &mod = mods[chip];
+				Player &player = t.player;
+				// Конец паттерна — 0x00 в первом канале; строки задаёт первый чип.
+				if(t.ended || (t.skip[0] == 0 && mod.Byte(t.chanPos[0]) == 0x00))
 				{
-					skip[c]--;
+					t.ended = true;
+					if(chip == 0)
+						stop = true;
 					continue;
 				}
-				bool end = false;
-				cells[c] = ParseCell(mod, chanPos[c], period[c], end);
-				skip[c] = period[c];
-				parsed[c] = true;
-			}
-			if(line == 0)
-				player.noiseBase = 0;
-			std::array<ModCommand, Channels> row{};
-			std::vector<std::pair<EffectCommand, uint8>> global;
-			for(CHANNELINDEX c = 0; c < Channels; c++)
-			{
-				const Cell &cell = cells[c];
-				auto &ch = player.chans[c];
-				const auto before = std::make_tuple(ch.sampleNum, ch.ornamentNum, ch.envelope);
-				player.ApplyCell(cell, ch);
-				for(const auto &cmd : cell.cmds)
+				std::array<Cell, 3> cells;
+				std::array<bool, 3> parsed{};
+				for(int c = 0; c < 3; c++)
 				{
-					if(cmd.type == Cmd::Tempo && cmd.p1)
+					if(t.skip[c] > 0)
 					{
-						tempo = cmd.p1;
-						global.push_back({CMD_SPEED, static_cast<uint8>(tempo)});
-					} else if(cmd.type == Cmd::Envelope)
-					{
-						global.push_back({CMD_SSG_ENV_SHAPE, static_cast<uint8>(cmd.p1 & 15)});
+						t.skip[c]--;
+						continue;
 					}
+					bool end = false;
+					cells[c] = ParseCell(mod, t.chanPos[c], t.period[c], end);
+					t.skip[c] = t.period[c];
+					parsed[c] = true;
 				}
-				ModCommand &m = row[c];
-				InstrumentKey key{static_cast<uint8>(ch.sampleNum & 31), static_cast<uint8>(ch.ornamentNum & 15), static_cast<uint8>(ch.envelope ? 1 : 0), static_cast<uint8>(c)};
-				// Смещения сэмпла и орнамента: позиции после ячейки (нота их
-				// обнуляет, команды 4/5 и огибающая ставят по своему порядку).
-				const bool offsetCmd = cell.Has(Cmd::SampleOffset) || cell.Has(Cmd::OrnamentOffset);
-				if((cell.note >= 0 && cell.enabled) || offsetCmd)
+				if(line == 0)
+					player.noiseBase = 0;
+				std::vector<std::pair<EffectCommand, uint8>> global;
+				for(int c = 0; c < 3; c++)
 				{
-					key.sampleStart = static_cast<uint8>(ch.posInSample);
-					key.ornamentStart = static_cast<uint8>(ch.posInOrnament);
-				}
-				if(cell.note >= 0 && cell.enabled)
-				{
-					m.note = static_cast<ModCommand::NOTE>(NOTE_MIN + 12 + std::clamp(cell.note, 0, 95));
-					// Нота PT3 всегда перезапускает сэмпл и орнамент, и с глиссом тоже:
-					// номер инструмента при портаменто перезапускает макросы.
-					const INSTRUMENTINDEX ins = instrumentFor(key);
-					m.instr = static_cast<ModCommand::INSTR>(ins);
-					shownInstrument[c] = ins;
-				} else if(cell.hasEnabled && !cell.enabled)
-				{
-					m.note = NOTE_NOTECUT;
-				} else if(ch.enabled && (offsetCmd || before != std::make_tuple(ch.sampleNum, ch.ornamentNum, ch.envelope)))
-				{
-					// Смена сэмпла, орнамента, огибающей или позиции без ноты.
-					const INSTRUMENTINDEX ins = instrumentFor(key);
-					if(static_cast<int>(ins) != shownInstrument[c])
-						m.instr = static_cast<ModCommand::INSTR>(ins);
-					shownInstrument[c] = ins;
-				}
-				if(ch.volume != shownVolume[c] && (m.IsNote() || ch.enabled))
-				{
-					m.volcmd = VOLCMD_VOLUME;
-					m.vol = volumeColumn(ch.volume);
-					shownVolume[c] = ch.volume;
-				}
-				// Канал, выключенный вибрато PT3, продолжает тремор: эффект нужен в каждой строке.
-				if(!parsed[c] && !ch.enabled && ch.vibrateCounter == 0)
-					continue;
-				// Глиссандо PT3 — смещение периода на шаг раз в несколько кадров,
-				// пока его не сбросит нота. Здесь это скольжения в единицах периода
-				// (FurnaceChipUnits для AY): ставятся там, где команда, и
-				// останавливаются нулём там, где PT3 их сбрасывает.
-				const auto glissSpeed = [](const Cmd &cmd)
-				{
-					return static_cast<uint8>(std::clamp((std::abs(cmd.p2) + std::max(cmd.p1, 1) / 2) / std::max(cmd.p1, 1), 1, 0xFF));
-				};
-				bool slideSet = false;
-				for(const auto &cmd : cell.cmds)
-				{
-					if(cmd.type == Cmd::Gliss)
+					const Cell &cell = cells[c];
+					auto &ch = player.chans[c];
+					const auto before = std::make_tuple(ch.sampleNum, ch.ornamentNum, ch.envelope);
+					player.ApplyCell(cell, ch);
+					for(const auto &cmd : cell.cmds)
 					{
-						const bool moves = cmd.p2 != 0 && (cmd.p1 > 0 || mod.version >= 7);
-						m.SetEffect(0, cmd.p2 < 0 ? CMD_PORTAMENTOUP : CMD_PORTAMENTODOWN, moves ? glissSpeed(cmd) : uint8(0));
-						sliding[c] = moves;
-						slideSet = true;
-					} else if(cmd.type == Cmd::GlissNote)
-					{
-						m.SetEffect(0, CMD_TONEPORTAMENTO, glissSpeed(cmd));
-						sliding[c] = true;
-						slideSet = true;
-					}
-				}
-				if(!slideSet && sliding[c] && (cell.hasEnabled || cell.Has(Cmd::Vibrate)))
-				{
-					m.SetEffect(0, CMD_PORTAMENTOUP, 0);
-					sliding[c] = false;
-				}
-				if(ch.vibrateCounter > 0)
-				{
-					for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
-					{
-						if(m.GetEffect(slot).first == CMD_NONE)
+						if(cmd.type == Cmd::Tempo && cmd.p1)
 						{
-							m.SetEffect(slot, CMD_TREMOR, static_cast<uint8>((std::clamp(ch.vibrateOn, 1, 15) << 4) | std::clamp(ch.vibrateOff, 1, 15)));
-							break;
+							// Темп второго чипа важнее (как у zxtune); тот же — не повторяем.
+							if(chip == 0 || cmd.p1 != tempo || !ts.Container())
+								global.push_back({CMD_SPEED, static_cast<uint8>(cmd.p1)});
+							tempo = cmd.p1;
+						} else if(cmd.type == Cmd::Envelope)
+						{
+							global.push_back({CMD_SSG_ENV_SHAPE, static_cast<uint8>(cmd.p1 & 15)});
+						}
+					}
+					ModCommand &m = row[chip * 3 + c];
+					InstrumentKey key{static_cast<uint8>(ch.sampleNum & 31), static_cast<uint8>(ch.ornamentNum & 15), static_cast<uint8>(ch.envelope ? 1 : 0), static_cast<uint8>(c)};
+					key.chip = static_cast<uint8>(chip);
+					// Смещения сэмпла и орнамента: позиции после ячейки (нота их
+					// обнуляет, команды 4/5 и огибающая ставят по своему порядку).
+					const bool offsetCmd = cell.Has(Cmd::SampleOffset) || cell.Has(Cmd::OrnamentOffset);
+					if((cell.note >= 0 && cell.enabled) || offsetCmd)
+					{
+						key.sampleStart = static_cast<uint8>(ch.posInSample);
+						key.ornamentStart = static_cast<uint8>(ch.posInOrnament);
+					}
+					if(cell.note >= 0 && cell.enabled)
+					{
+						m.note = static_cast<ModCommand::NOTE>(NOTE_MIN + 12 + std::clamp(cell.note, 0, 95));
+						// Нота PT3 всегда перезапускает сэмпл и орнамент, и с глиссом тоже:
+						// номер инструмента при портаменто перезапускает макросы.
+						const INSTRUMENTINDEX ins = instrumentFor(key);
+						m.instr = static_cast<ModCommand::INSTR>(ins);
+						t.shownInstrument[c] = ins;
+					} else if(cell.hasEnabled && !cell.enabled)
+					{
+						m.note = NOTE_NOTECUT;
+					} else if(ch.enabled && (offsetCmd || before != std::make_tuple(ch.sampleNum, ch.ornamentNum, ch.envelope)))
+					{
+						// Смена сэмпла, орнамента, огибающей или позиции без ноты.
+						const INSTRUMENTINDEX ins = instrumentFor(key);
+						if(static_cast<int>(ins) != t.shownInstrument[c])
+							m.instr = static_cast<ModCommand::INSTR>(ins);
+						t.shownInstrument[c] = ins;
+					}
+					if(ch.volume != t.shownVolume[c] && (m.IsNote() || ch.enabled))
+					{
+						m.volcmd = VOLCMD_VOLUME;
+						m.vol = volumeColumn(ch.volume);
+						t.shownVolume[c] = ch.volume;
+					}
+					// Канал, выключенный вибрато PT3, продолжает тремор: эффект нужен в каждой строке.
+					if(!parsed[c] && !ch.enabled && ch.vibrateCounter == 0)
+						continue;
+					// Глиссандо PT3 — смещение периода на шаг раз в несколько кадров,
+					// пока его не сбросит нота. Здесь это скольжения в единицах периода
+					// (FurnaceChipUnits для AY): ставятся там, где команда, и
+					// останавливаются нулём там, где PT3 их сбрасывает.
+					const auto glissSpeed = [](const Cmd &cmd)
+					{
+						return static_cast<uint8>(std::clamp((std::abs(cmd.p2) + std::max(cmd.p1, 1) / 2) / std::max(cmd.p1, 1), 1, 0xFF));
+					};
+					bool slideSet = false;
+					for(const auto &cmd : cell.cmds)
+					{
+						if(cmd.type == Cmd::Gliss)
+						{
+							const bool moves = cmd.p2 != 0 && (cmd.p1 > 0 || mod.version >= 7);
+							m.SetEffect(0, cmd.p2 < 0 ? CMD_PORTAMENTOUP : CMD_PORTAMENTODOWN, moves ? glissSpeed(cmd) : uint8(0));
+							t.sliding[c] = moves;
+							slideSet = true;
+						} else if(cmd.type == Cmd::GlissNote)
+						{
+							m.SetEffect(0, CMD_TONEPORTAMENTO, glissSpeed(cmd));
+							t.sliding[c] = true;
+							slideSet = true;
+						}
+					}
+					if(!slideSet && t.sliding[c] && (cell.hasEnabled || cell.Has(Cmd::Vibrate)))
+					{
+						m.SetEffect(0, CMD_PORTAMENTOUP, 0);
+						t.sliding[c] = false;
+					}
+					if(ch.vibrateCounter > 0)
+					{
+						for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+						{
+							if(m.GetEffect(slot).first == CMD_NONE)
+							{
+								m.SetEffect(slot, CMD_TREMOR, static_cast<uint8>((std::clamp(ch.vibrateOn, 1, 15) << 4) | std::clamp(ch.vibrateOff, 1, 15)));
+								break;
+							}
 						}
 					}
 				}
-			}
-			// Общие для чипа: огибающая и шум — по состоянию начала строки.
-			const int envelope = (player.envBase + player.envSlider.value) & 0xFFFF;
-			if(envelope != shownEnvelope)
-			{
-				if((envelope >> 8) != ((shownEnvelope >> 8) & 0xFF) || shownEnvelope < 0)
-					global.push_back({CMD_SSG_ENV_HI, static_cast<uint8>(envelope >> 8)});
-				global.push_back({CMD_SSG_ENV_LO, static_cast<uint8>(envelope & 0xFF)});
-				shownEnvelope = envelope;
-			}
-			if((player.noiseBase & 31) != shownNoise)
-			{
-				shownNoise = player.noiseBase & 31;
-				global.push_back({CMD_SSG_NOISE, static_cast<uint8>(shownNoise)});
-			}
-			// Общие команды — в свободные колонки, сначала каналов со звуком.
-			for(const auto &[cmd, param] : global)
-			{
-				bool placed = false;
-				// Сначала звучащие каналы: команды чипа движок применяет через голос канала.
-				for(int pass = 0; pass < 3 && !placed; pass++)
+				// Общие для чипа: огибающая и шум — по состоянию начала строки.
+				const int envelope = (player.envBase + player.envSlider.value) & 0xFFFF;
+				if(envelope != t.shownEnvelope)
 				{
-					for(CHANNELINDEX c = 0; c < Channels && !placed; c++)
+					if((envelope >> 8) != ((t.shownEnvelope >> 8) & 0xFF) || t.shownEnvelope < 0)
+						global.push_back({CMD_SSG_ENV_HI, static_cast<uint8>(envelope >> 8)});
+					global.push_back({CMD_SSG_ENV_LO, static_cast<uint8>(envelope & 0xFF)});
+					t.shownEnvelope = envelope;
+				}
+				if((player.noiseBase & 31) != t.shownNoise)
+				{
+					t.shownNoise = player.noiseBase & 31;
+					global.push_back({CMD_SSG_NOISE, static_cast<uint8>(t.shownNoise)});
+				}
+				// Общие команды — в свободные колонки каналов этого чипа (движок
+				// применяет их через голос канала), сначала звучащих.
+				for(const auto &[cmd, param] : global)
+				{
+					bool placed = false;
+					for(int pass = 0; pass < 3 && !placed; pass++)
 					{
-						if(pass == 0 && !(player.chans[c].enabled && shownInstrument[c] >= 0))
-							continue;
-						if(pass == 1 && shownInstrument[c] < 0)
-							continue;
-						// Колонка 0 — для скольжений канала.
-						for(uint8 slot = 1; slot < ModCommand::Effects() && !placed; slot++)
+						for(int c = 0; c < 3 && !placed; c++)
 						{
-							if(row[c].GetEffect(slot).first == CMD_NONE)
+							if(pass == 0 && !(player.chans[c].enabled && t.shownInstrument[c] >= 0))
+								continue;
+							if(pass == 1 && t.shownInstrument[c] < 0)
+								continue;
+							// Колонка 0 — для скольжений канала.
+							ModCommand &m = row[chip * 3 + c];
+							for(uint8 slot = 1; slot < ModCommand::Effects() && !placed; slot++)
 							{
-								row[c].SetEffect(slot, cmd, param);
-								placed = true;
+								if(m.GetEffect(slot).first == CMD_NONE)
+								{
+									m.SetEffect(slot, cmd, param);
+									placed = true;
+								}
 							}
 						}
 					}
 				}
 			}
-			rows.push_back(row);
+			if(stop)
+				break;
+			rows.push_back(std::move(row));
 			for(int f = 0; f < tempo; f++)
-				player.Frame();
+			{
+				for(auto &t : tracks)
+					t.player.Frame();
+			}
 		}
 		if(rows.empty())
-			rows.resize(1);
+			rows.resize(1, std::vector<ModCommand>(Channels));
 		// Одинаковые позиции — один паттерн.
 		size_t index = 0;
-		while(index < patterns.size() && !(patterns[index].size() == rows.size() && std::equal(rows.begin(), rows.end(), patterns[index].begin())))
+		while(index < patterns.size() && patterns[index] != rows)
 			index++;
 		if(index == patterns.size())
 			patterns.push_back(std::move(rows));
@@ -518,9 +604,9 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 		Order().SetRestartPos(static_cast<ORDERINDEX>(loopPosition));
 	}
 
-	m_modFormat.formatName = UL_("ProTracker 3");
+	m_modFormat.formatName = ts.Active() ? UL_("ProTracker 3 (TurboSound)") : UL_("ProTracker 3");
 	m_modFormat.type = UL_("pt3");
-	m_modFormat.madeWithTracker = mod.vortex ? UL_("Vortex Tracker II") : MPT_UFORMAT("ProTracker 3.{}")(mod.version);
+	m_modFormat.madeWithTracker = mods[0].vortex ? UL_("Vortex Tracker II") : MPT_UFORMAT("ProTracker 3.{}")(mods[0].version);
 	m_modFormat.charset = mpt::Charset::CP437;
 	return true;
 }

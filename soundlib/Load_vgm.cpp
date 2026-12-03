@@ -64,8 +64,9 @@ constexpr uint8 OKIBase = PWMBase + PWMChannels;
 // Ритм YM2608: шесть ударных из ПЗУ микросхемы, каждый на своём голосе.
 constexpr uint8 RhythmChannels = 6;
 constexpr uint8 RhythmBase = OKIBase + OKIChannels;
-// SSG YM2608 — три голоса AY-3-8910 внутри микросхемы.
-constexpr uint8 SSGChannels = 3;
+// SSG YM2608 — три голоса AY-3-8910 внутри микросхемы; голоса 4–6 — второй
+// AY отдельной микросхемы (TurboSound).
+constexpr uint8 SSGChannels = 6;
 constexpr uint8 SSGBase = RhythmBase + RhythmChannels;
 // HuC6280 (PC Engine) — шесть голосов, каждый играет своим сэмплом.
 constexpr uint8 HuCChannels = 6;
@@ -118,6 +119,7 @@ struct VgmHeader
 	// AY-3-8910 / YM2149 отдельной микросхемой (ZX Spectrum, MSX, Amstrad).
 	uint32 ayClock = 0;
 	uint8 ayType = 0;
+	bool ayDual = false;  // второй AY (TurboSound): регистры с битом 7
 };
 
 // Частоты прочих микросхем лежат дальше в заголовке. Если какая-то из них
@@ -200,6 +202,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 	if(header.version >= 0x151 && 0x78 + 2 <= headerEnd)
 	{
 		header.ayClock = ReadLE32(data, 0x74) & 0x3FFFFFFF;
+		header.ayDual = header.ayClock && (ReadLE32(data, 0x74) & 0x40000000u);
 		header.ayType = data[0x78];
 	}
 	if(header.version >= 0x161 && 0x80 + 4 <= headerEnd)
@@ -843,6 +846,7 @@ struct ZXLogInfo
 {
 	std::string title, author;
 	mpt::ustring formatName, type, tracker;
+	double gain = 1.0;  // TurboSound у zxtune — среднее двух чипов
 };
 
 bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
@@ -882,12 +886,15 @@ bool CSoundFile::ReadVGM(FileReader &file, ModLoadingFlags loadFlags)
 #else
 		const bool pt3Log = (std::getenv("OPENFMT_PT3_LOG") != nullptr);
 #endif
-		if(!pt3Log)
-			return ReadPT3Structure(data, loadFlags);
+		// TurboSound, где подмодули не идут в ногу, — только точным логом.
+		if(!pt3Log && ReadPT3Structure(data, loadFlags))
+			return true;
 		bool vortex = false;
 		int version = 0;
+		const bool turbo = PT3::FindTurboSound(data.data(), data.size()).Active();
 		data = PT3::RenderVGM(data.data(), data.size(), zx.title, zx.author, vortex, version);
-		zx.formatName = UL_("ProTracker 3 (AY register log)");
+		zx.formatName = turbo ? UL_("ProTracker 3 (TurboSound, AY register log)") : UL_("ProTracker 3 (AY register log)");
+		zx.gain = turbo ? 0.5 : 1.0;
 		zx.type = UL_("pt3");
 		zx.tracker = vortex ? UL_("Vortex Tracker II") : MPT_UFORMAT("ProTracker 3.{}")(version);
 		pt3 = true;
@@ -1568,19 +1575,24 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		size_t strike = 0;
 		uint32 strikeSample = 0;
 	};
-	std::array<uint8, 16> ssgReg{};
+	// Состояние на чип: регистры, общие шум и огибающая.
+	struct SsgChip
+	{
+		std::array<uint8, 16> reg{};
+		int noiseNow = -1, envHiNow = -1, envLoNow = -1;
+		uint32 shapeSample = 0;
+		bool shapeWritten = false;
+		// Форму записали, а ни один канал с огибающей её ещё не взял: на чипе она
+		// уже действует, поэтому её получает первый же удар с огибающей.
+		bool shapePending = false;
+	};
+	std::array<SsgChip, 2> ssgChips{};
 	std::array<SsgLane, SSGChannels> ssgLane{};
-	int ssgNoiseNow = -1, ssgEnvHiNow = -1, ssgEnvLoNow = -1;
-	uint32 ssgShapeSample = 0;
-	bool ssgShapeWritten = false;
-	// Форму записали, а ни один канал с огибающей её ещё не взял: на чипе она
-	// уже действует, поэтому её получает первый же удар с огибающей.
-	bool ssgShapePending = false;
 	// Ключ инструмента: голос, режим, форма огибающей (16 — не перезапускать).
 	std::vector<uint16> ssgKeys;
 	const auto ssgKey = [&](uint8 lane, uint8 mode, uint8 shape) -> int
 	{
-		const uint16 key = static_cast<uint16>(lane | (mode << 2) | (((mode & 4) ? std::min<uint8>(shape, 16) : 16) << 5));
+		const uint16 key = static_cast<uint16>(lane | (mode << 3) | (((mode & 4) ? std::min<uint8>(shape, 16) : 16) << 6));
 		const auto found = std::find(ssgKeys.begin(), ssgKeys.end(), key);
 		if(found != ssgKeys.end())
 			return static_cast<int>(std::distance(ssgKeys.begin(), found));
@@ -3593,12 +3605,22 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		{
 			if(pos + 2 > data.size())
 				break;
-			const uint8 reg = data[pos], value = data[pos + 1];
+			uint8 reg = data[pos];
+			const uint8 value = data[pos + 1];
 			pos += 2;
+			// Второй AY (TurboSound) — регистры с битом 7, голоса 4–6.
+			const uint8 ssgChip = (code == 0xA0 && header.ayDual && (reg & 0x80)) ? 1 : 0;
+			if(ssgChip)
+				reg &= 0x7F;
 			if(code == 0xA0 && reg >= 0x10)
-				continue;  // второй AY (бит 7) не изображаем
+				continue;
 			if(reg < 0x10)
 			{
+				SsgChip &chipState = ssgChips[ssgChip];
+				auto &ssgReg = chipState.reg;
+				int &ssgNoiseNow = chipState.noiseNow, &ssgEnvHiNow = chipState.envHiNow, &ssgEnvLoNow = chipState.envLoNow;
+				uint32 &ssgShapeSample = chipState.shapeSample;
+				bool &ssgShapeWritten = chipState.shapeWritten, &ssgShapePending = chipState.shapePending;
 				ssgReg[reg] = value;
 				const bool shapeWrite = (reg == 13);
 				if(shapeWrite)
@@ -3608,12 +3630,13 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 					ssgShapePending = true;
 				}
 				const double ssgClock = header.opna ? header.opn2Clock / 4.0 : header.ayClock;
-				for(uint8 lane = 0; lane < SSGChannels; lane++)
+				for(uint8 lane = 0; lane < 3; lane++)
 				{
 					if((reg < 6 && reg / 2 != lane) || (reg >= 8 && reg <= 10 && reg - 8 != lane))
 						continue;
-					SsgLane &st = ssgLane[lane];
-					const uint8 channel = static_cast<uint8>(SSGBase + lane);
+					const uint8 voiceLane = static_cast<uint8>(ssgChip * 3 + lane);
+					SsgLane &st = ssgLane[voiceLane];
+					const uint8 channel = static_cast<uint8>(SSGBase + voiceLane);
 					uint8 mode = 0;
 					if(!(ssgReg[7] & (1 << lane)))
 						mode |= 1;
@@ -3657,7 +3680,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 					if(shapeWrite && (mode & 4) && recent)
 					{
 						// Форма пришла в той же пачке, что и нота: удар с перезапуском.
-						events[st.strike].ssgPatch = ssgKey(lane, mode, ssgReg[13] & 15);
+						events[st.strike].ssgPatch = ssgKey(voiceLane, mode, ssgReg[13] & 15);
 						shared(events[st.strike]);
 						ssgShapePending = false;
 						continue;
@@ -3672,7 +3695,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 						if(withShape)
 							ssgShapePending = false;
 						VgmEvent event{sample, channel, pitched ? toneNote : (st.note != NOTE_NONE ? st.note : static_cast<ModCommand::NOTE>(NOTE_MIDDLEC)), volume, -1};
-						event.ssgPatch = ssgKey(lane, mode, withShape ? (ssgReg[13] & 15) : 16);
+						event.ssgPatch = ssgKey(voiceLane, mode, withShape ? (ssgReg[13] & 15) : 16);
 						if(pitched)
 						{
 							const int fine = FineFromOffset(exact - event.note);
@@ -5456,7 +5479,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		{
 			if(m_nSamples >= MAX_SAMPLES - 1 || m_nInstruments >= MAX_INSTRUMENTS - 1)
 				break;
-			const uint8 lane = ssgKeys[i] & 3, mode = (ssgKeys[i] >> 2) & 7, shape = static_cast<uint8>(ssgKeys[i] >> 5);
+			const uint8 voiceLane = ssgKeys[i] & 7, lane = voiceLane % 3, mode = (ssgKeys[i] >> 3) & 7, shape = static_cast<uint8>(ssgKeys[i] >> 6);
 			const SAMPLEINDEX smp = ++m_nSamples;
 			ModSample &smpl = Samples[smp];
 			smpl.Initialize(MOD_TYPE_MPT);
@@ -5468,12 +5491,12 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			patch->ayYM = header.opna || header.ayType >= 0x10;
 			patch->ayClock = header.opna ? header.opn2Clock / 4 : header.ayClock;
 			patch->lane = lane;
-			patch->chip = 0;
+			patch->chip = static_cast<uint8>(voiceLane / 3);
 			patch->ayDefaultMode = mode;
 			patch->ayEnvShape = (mode & 4) && shape < 16 ? shape : uint8(0xFF);
-			patch->mixGain = pt3 ? static_cast<uint16>(header.ssgVolume * PT3Gain * (lane == 1 ? PT3GainB : 1.0) + 0.5) : header.ssgVolume;
+			patch->mixGain = pt3 ? static_cast<uint16>(header.ssgVolume * PT3Gain * zx->gain * (lane == 1 ? PT3GainB : 1.0) + 0.5) : header.ssgVolume;
 			smpl.psg = std::move(patch);
-			std::string name = std::string(header.opna ? "SSG " : "AY ") + static_cast<char>('A' + lane);
+			std::string name = std::string(header.opna ? "SSG " : (voiceLane >= 3 ? "AY2 " : "AY ")) + static_cast<char>('A' + lane);
 			if(mode & 1)
 				name += " tone";
 			if(mode & 2)
@@ -5573,7 +5596,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		ChnSettings[chn].szName = (voice < FMChannels) ? (header.opna ? "YM2608 FM " : "YM2612 ") + std::to_string(voice + 1)
 			: (voice >= GBBase) ? std::string((voice == GBBase + 3) ? "GB Noise" : (voice == GBBase + 2) ? "GB Wave" : (voice == GBBase) ? "GB Pulse 1" : "GB Pulse 2")
 			: (voice >= HuCBase) ? "HuC6280 " + std::to_string(voice - HuCBase + 1)
-			: (voice >= SSGBase) ? std::string(header.opna ? "SSG " : "AY ") + static_cast<char>('A' + voice - SSGBase)
+			: (voice >= SSGBase) ? std::string(header.opna ? "SSG " : (voice >= SSGBase + 3 ? "AY2 " : "AY ")) + static_cast<char>('A' + (voice - SSGBase) % 3)
 			: (voice >= RhythmBase) ? "Rhythm " + std::to_string(voice - RhythmBase + 1)
 			: (voice >= OKIBase) ? "OKIM6295 " + std::to_string(voice - OKIBase + 1)
 			: (voice >= PWMBase) ? std::string((voice == PWMBase) ? "PWM L" : "PWM R")
@@ -5582,8 +5605,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			: (voice >= OPMBase) ? "YM2151 " + std::to_string(voice - OPMBase + 1)
 			: (voice == OPMBase - 1) ? "PSG Noise" : "PSG " + std::to_string(voice - FMChannels + 1);
 		// Раскладка ABC, как у zxtune по умолчанию.
-		if(pt3 && voice >= SSGBase && voice < SSGBase + 3)
-			ChnSettings[chn].nPan = static_cast<uint16>(PT3PanA + (voice - SSGBase) * (128 - PT3PanA));
+		if(pt3 && voice >= SSGBase && voice < SSGBase + SSGChannels)
+			ChnSettings[chn].nPan = static_cast<uint16>(PT3PanA + (voice - SSGBase) % 3 * (128 - PT3PanA));
 #ifdef MODPLUG_TRACKER
 		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= GBBase) ? 0x40B090u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
 #endif
