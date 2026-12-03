@@ -15,39 +15,35 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
-namespace
-{
-constexpr double MaxSeconds = 10.0;  // самая длинная задержка: 32 строки на медленном темпе упираются сюда
-constexpr float MaxFeedback = 0.95f;
-}
-
-
 IMixPlugin *TempoEcho::Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct)
 {
 	return new (std::nothrow) TempoEcho(factory, sndFile, mixStruct);
 }
 
 
-TempoEcho::TempoEcho(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct)
-	: IMixPlugin(factory, sndFile, mixStruct)
-	, m_chunk(Default())
+namespace
 {
-	m_mixBuffer.Initialize(2, 2);
+constexpr double MaxSeconds = 10.0;  // самая длинная задержка: 32 строки на медленном темпе упираются сюда
+constexpr float MaxFeedback = 0.95f;
+
+// Порядок и значения по умолчанию те же, что в первой версии (файлы с ней читаются как есть).
+const BuiltinEffect::ParamInfo TempoEchoParams[] =
+{
+	{"Delay Left", "rows", 5.0f / 63.0f},   // 3 строки
+	{"Delay Right", "rows", 5.0f / 63.0f},
+	{"Feedback", "%", 0.4f},
+	{"Ping-Pong", "%", 0.0f},
+	{"Damping", "%", 0.3f},
+	{"Dry", "%", 1.0f},
+	{"Wet", "%", 0.5f},
+};
+static_assert(std::size(TempoEchoParams) == TempoEcho::kNumParameters);
 }
 
 
-TempoEcho::PluginChunk TempoEcho::Default()
+TempoEcho::TempoEcho(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct)
+	: BuiltinEffect(factory, sndFile, mixStruct, "TEch", TempoEchoParams, kNumParameters)
 {
-	PluginChunk chunk;
-	memcpy(chunk.id, "TEch", 4);
-	chunk.param[kDelayLeft] = 5.0f / 63.0f;   // 3 строки
-	chunk.param[kDelayRight] = 5.0f / 63.0f;
-	chunk.param[kFeedback] = 0.4f;
-	chunk.param[kPingPong] = 0.0f;
-	chunk.param[kDamping] = 0.3f;
-	chunk.param[kDry] = 1.0f;
-	chunk.param[kWet] = 0.5f;
-	return chunk;
 }
 
 
@@ -71,22 +67,46 @@ double TempoEcho::SamplesPerRow() const
 }
 
 
-void TempoEcho::Process(float *pOutL, float *pOutR, uint32 numFrames)
+float TempoEcho::TargetDelay(int channel) const
 {
-	if(!m_bufferSize)
-		return;
-	const float *src[2] = {m_mixBuffer.GetInputBuffer(0), m_mixBuffer.GetInputBuffer(1)};
-	float *out[2] = {m_mixBuffer.GetOutputBuffer(0), m_mixBuffer.GetOutputBuffer(1)};
+	return static_cast<float>(std::clamp(Rows(Param(kDelayLeft + channel)) * SamplesPerRow(), 1.0, static_cast<double>(m_bufferSize - 2)));
+}
 
-	const double rowLength = SamplesPerRow();
-	float target[2];
+
+void TempoEcho::Reset()
+{
+	m_bufferSize = static_cast<uint32>(m_SndFile.GetSampleRate() * MaxSeconds) + 2;
+	try
+	{
+		m_delayLine.assign(m_bufferSize * 2, 0.0f);
+	} catch(mpt::out_of_memory e)
+	{
+		mpt::delete_out_of_memory(e);
+		m_bufferSize = 0;
+	}
+	m_writePos = 0;
+	m_lowpass[0] = m_lowpass[1] = 0.0f;
 	for(int c = 0; c < 2; c++)
-		target[c] = static_cast<float>(std::clamp(Rows(m_chunk.param[kDelayLeft + c]) * rowLength, 1.0, static_cast<double>(m_bufferSize - 2)));
-	const float feedback = m_chunk.param[kFeedback] * MaxFeedback;
-	const float cross = m_chunk.param[kPingPong];
+		m_delay[c] = m_bufferSize ? TargetDelay(c) : 0.0f;
+}
+
+
+void TempoEcho::ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames)
+{
+	if(m_bufferSize < 4)
+	{
+		std::copy(inL, inL + numFrames, outL);
+		std::copy(inR, inR + numFrames, outR);
+		return;
+	}
+	const float *src[2] = {inL, inR};
+	float *out[2] = {outL, outR};
+	const float target[2] = {TargetDelay(0), TargetDelay(1)};
+	const float feedback = Param(kFeedback) * MaxFeedback;
+	const float cross = Param(kPingPong);
 	// Затухание: однополюсный фильтр в обратной связи, 0 — без фильтра.
-	const float damp = m_chunk.param[kDamping] * 0.9f;
-	const float dry = m_chunk.param[kDry], wet = m_chunk.param[kWet];
+	const float damp = Param(kDamping) * 0.9f;
+	const float dry = Param(kDry), wet = Param(kWet);
 	// Смена темпа: задержка подтягивается за ~20 мс, без щелчка.
 	const float glide = 1.0f - std::exp(-1.0f / (0.02f * static_cast<float>(m_SndFile.GetSampleRate())));
 
@@ -97,7 +117,7 @@ void TempoEcho::Process(float *pOutL, float *pOutR, uint32 numFrames)
 		{
 			m_delay[c] += (target[c] - m_delay[c]) * glide;
 			const float pos = static_cast<float>(m_writePos) - m_delay[c];
-			float readPos = pos < 0 ? pos + static_cast<float>(m_bufferSize) : pos;
+			const float readPos = pos < 0 ? pos + static_cast<float>(m_bufferSize) : pos;
 			const uint32 i0 = static_cast<uint32>(readPos) % m_bufferSize, i1 = (i0 + 1) % m_bufferSize;
 			const float frac = readPos - std::floor(readPos);
 			delayed[c] = m_delayLine[i0 * 2 + c] + (m_delayLine[i1 * 2 + c] - m_delayLine[i0 * 2 + c]) * frac;
@@ -117,135 +137,31 @@ void TempoEcho::Process(float *pOutL, float *pOutR, uint32 numFrames)
 		if(++m_writePos == m_bufferSize)
 			m_writePos = 0;
 	}
-
-	ProcessMixOps(pOutL, pOutR, out[0], out[1], numFrames);
-}
-
-
-void TempoEcho::SaveAllParameters()
-{
-	m_pMixStruct->defaultProgram = -1;
-	try
-	{
-		m_pMixStruct->pluginData.resize(sizeof(m_chunk));
-		memcpy(m_pMixStruct->pluginData.data(), &m_chunk, sizeof(m_chunk));
-	} catch(mpt::out_of_memory e)
-	{
-		mpt::delete_out_of_memory(e);
-		m_pMixStruct->pluginData.clear();
-	}
-}
-
-
-void TempoEcho::RestoreAllParameters(int32 program)
-{
-	if(m_pMixStruct->pluginData.size() == sizeof(m_chunk) && !memcmp(m_pMixStruct->pluginData.data(), "TEch", 4))
-		memcpy(&m_chunk, m_pMixStruct->pluginData.data(), sizeof(m_chunk));
-	else
-		IMixPlugin::RestoreAllParameters(program);
-}
-
-
-PlugParamValue TempoEcho::GetParameter(PlugParamIndex index)
-{
-	return index < kNumParameters ? m_chunk.param[index] : 0.0f;
-}
-
-
-void TempoEcho::SetParameter(PlugParamIndex index, PlugParamValue value, PlayState *, CHANNELINDEX)
-{
-	if(index < kNumParameters)
-		m_chunk.param[index] = mpt::safe_clamp(value, 0.0f, 1.0f);
-}
-
-
-void TempoEcho::Resume()
-{
-	m_isResumed = true;
-	PositionChanged();
-}
-
-
-void TempoEcho::PositionChanged()
-{
-	m_bufferSize = static_cast<uint32>(m_SndFile.GetSampleRate() * MaxSeconds) + 2;
-	try
-	{
-		m_delayLine.assign(m_bufferSize * 2, 0.0f);
-	} catch(mpt::out_of_memory e)
-	{
-		mpt::delete_out_of_memory(e);
-		m_bufferSize = 0;
-	}
-	m_writePos = 0;
-	m_lowpass[0] = m_lowpass[1] = 0.0f;
-	const double rowLength = SamplesPerRow();
-	for(int c = 0; c < 2; c++)
-		m_delay[c] = m_bufferSize ? static_cast<float>(std::clamp(Rows(m_chunk.param[kDelayLeft + c]) * rowLength, 1.0, static_cast<double>(m_bufferSize - 2))) : 0.0f;
 }
 
 
 #ifdef MODPLUG_TRACKER
 
-CString TempoEcho::GetParamName(PlugParamIndex param)
-{
-	switch(param)
-	{
-	case kDelayLeft: return _T("Delay Left");
-	case kDelayRight: return _T("Delay Right");
-	case kFeedback: return _T("Feedback");
-	case kPingPong: return _T("Ping-Pong");
-	case kDamping: return _T("Damping");
-	case kDry: return _T("Dry");
-	case kWet: return _T("Wet");
-	}
-	return CString();
-}
-
-
-CString TempoEcho::GetParamLabel(PlugParamIndex param)
-{
-	if(param == kDelayLeft || param == kDelayRight)
-		return _T("rows");
-	if(param < kNumParameters)
-		return _T("%");
-	return CString();
-}
-
-
-CString TempoEcho::GetParamDisplay(PlugParamIndex param)
+CString TempoEcho::Display(PlugParamIndex param)
 {
 	CString s;
 	if(param == kDelayLeft || param == kDelayRight)
 	{
-		const double rows = Rows(m_chunk.param[param]);
+		const double rows = Rows(Param(param));
 		if(rows == std::floor(rows))
 			s.Format(_T("%d"), static_cast<int>(rows));
 		else
 			s.Format(_T("%d.5"), static_cast<int>(rows));
-	} else if(param == kFeedback)
-	{
-		s.Format(_T("%d"), mpt::saturate_round<int>(m_chunk.param[param] * MaxFeedback * 100.0f));
-	} else if(param < kNumParameters)
-	{
-		s.Format(_T("%d"), mpt::saturate_round<int>(m_chunk.param[param] * 100.0f));
+		return s;
 	}
-	return s;
+	if(param == kFeedback)
+	{
+		s.Format(_T("%d"), mpt::saturate_round<int>(Param(param) * MaxFeedback * 100.0f));
+		return s;
+	}
+	return BuiltinEffect::Display(param);
 }
 
 #endif // MODPLUG_TRACKER
-
-
-IMixPlugin::ChunkData TempoEcho::GetChunk(bool)
-{
-	return ChunkData(reinterpret_cast<const std::byte *>(&m_chunk), sizeof(m_chunk));
-}
-
-
-void TempoEcho::SetChunk(const ChunkData &chunk, bool)
-{
-	if(chunk.size() == sizeof(m_chunk) && !memcmp(chunk.data(), "TEch", 4))
-		memcpy(&m_chunk, chunk.data(), chunk.size());
-}
 
 OPENMPT_NAMESPACE_END

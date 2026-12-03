@@ -22,6 +22,7 @@
 // Built-in plugins
 #include "DigiBoosterEcho.h"
 #include "TempoEcho.h"
+#include "BuiltinEffects.h"
 #include "LFOPlugin.h"
 #include "SNESEcho.h"
 #include "SymMODEcho.h"
@@ -301,6 +302,11 @@ CVstPluginManager::CVstPluginManager()
 		{ SNESEcho::Create, "", "SNES Echo", SNESEcho::PluginMagic, SNESEcho::PluginID, PluginCategory::RoomFx, false, true },
 		// Эхо с задержкой в строках (OpenFMT)
 		{ TempoEcho::Create, "", "Tempo Echo", TempoEcho::PluginMagic, TempoEcho::PluginID, PluginCategory::RoomFx, false, true },
+		// Встроенные эффекты OpenFMT
+		{ Equalizer::Create, "", "Equalizer", BuiltinEffect::PluginMagic, Equalizer::PluginID, PluginCategory::Effect, false, true },
+		{ RoomReverb::Create, "", "Room Reverb", BuiltinEffect::PluginMagic, RoomReverb::PluginID, PluginCategory::RoomFx, false, true },
+		{ Bitcrusher::Create, "", "Bitcrusher", BuiltinEffect::PluginMagic, Bitcrusher::PluginID, PluginCategory::Effect, false, true },
+		{ BusCompressor::Create, "", "Bus Compressor", BuiltinEffect::PluginMagic, BusCompressor::PluginID, PluginCategory::Mastering, false, true },
 		// SymMOD Echo
 		{ SymMODEcho::Create, "", "SymMOD Echo", MagicLE("SymM"), MagicLE("Echo"), PluginCategory::RoomFx, false, true },
 #ifdef MODPLUG_TRACKER

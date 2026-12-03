@@ -1,0 +1,147 @@
+/*
+ * BuiltinEffects.h
+ * ----------------
+ * Purpose: OpenFMT's built-in effects: equalizer, reverb, bitcrusher, compressor.
+ * Notes  : Each one is a BuiltinEffect: it lists its parameters and processes audio.
+ * Authors: OpenFMT contributors
+ * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
+ */
+
+
+#pragma once
+
+#include "openmpt/all/BuildSettings.hpp"
+
+#include "BuiltinEffect.h"
+
+#include <array>
+
+OPENMPT_NAMESPACE_BEGIN
+
+// Двухполюсный фильтр (формулы RBJ), состояние на два канала.
+struct Biquad
+{
+	double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+	std::array<double, 2> z1{}, z2{};
+	bool active = false;
+
+	enum Type { LowCut, HighCut, LowShelf, HighShelf, Peak };
+	void Set(Type type, double freq, double q, double gainDB, double rate);
+	void Off() { active = false; }
+	void Reset() { z1 = {}; z2 = {}; }
+	float Run(int c, float x)
+	{
+		const double y = b0 * x + z1[c];
+		z1[c] = b1 * x - a1 * y + z2[c];
+		z2[c] = b2 * x - a2 * y;
+		return static_cast<float>(y);
+	}
+};
+
+
+class Equalizer final : public BuiltinEffect
+{
+public:
+	enum Parameters { kLowCut, kLowGain, kLowFreq, kMidGain, kMidFreq, kMidQ, kHighGain, kHighFreq, kHighCut, kOutput, kNumParameters };
+	static constexpr uint32 PluginID = MagicLE("OFEQ");
+	static IMixPlugin *Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+	Equalizer(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+#ifdef MODPLUG_TRACKER
+	CString GetDefaultEffectName() override { return _T("Equalizer"); }
+#endif
+protected:
+	void Update() override;
+	void Reset() override;
+	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
+#ifdef MODPLUG_TRACKER
+	CString Display(PlugParamIndex param) override;
+#endif
+	std::array<Biquad, 5> m_bands;
+	float m_output = 1.0f;
+};
+
+
+class RoomReverb final : public BuiltinEffect
+{
+public:
+	enum Parameters { kRoomSize, kDamping, kWidth, kPreDelay, kLowCut, kDry, kWet, kNumParameters };
+	static constexpr uint32 PluginID = MagicLE("OFRV");
+	static IMixPlugin *Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+	RoomReverb(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+#ifdef MODPLUG_TRACKER
+	CString GetDefaultEffectName() override { return _T("Room Reverb"); }
+#endif
+protected:
+	void Update() override;
+	void Reset() override;
+	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
+#ifdef MODPLUG_TRACKER
+	CString Display(PlugParamIndex param) override;
+#endif
+	struct Comb
+	{
+		std::vector<float> buffer;
+		size_t pos = 0;
+		float store = 0;
+	};
+	struct Allpass
+	{
+		std::vector<float> buffer;
+		size_t pos = 0;
+	};
+	std::array<std::array<Comb, 8>, 2> m_combs;
+	std::array<std::array<Allpass, 4>, 2> m_allpasses;
+	std::vector<float> m_preDelay;
+	size_t m_preDelayPos = 0, m_preDelayLength = 0;
+	std::array<float, 2> m_lowCutState{};
+	float m_feedback = 0, m_damp = 0, m_wet1 = 0, m_wet2 = 0, m_dry = 0, m_lowCut = 0;
+	uint32 m_builtRate = 0;
+};
+
+
+class Bitcrusher final : public BuiltinEffect
+{
+public:
+	enum Parameters { kDrive, kBits, kRate, kTone, kDry, kWet, kOutput, kNumParameters };
+	static constexpr uint32 PluginID = MagicLE("OFBC");
+	static IMixPlugin *Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+	Bitcrusher(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+#ifdef MODPLUG_TRACKER
+	CString GetDefaultEffectName() override { return _T("Bitcrusher"); }
+#endif
+protected:
+	void Update() override;
+	void Reset() override;
+	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
+#ifdef MODPLUG_TRACKER
+	CString Display(PlugParamIndex param) override;
+#endif
+	int Bits() const;
+	float m_drive = 1, m_levels = 0, m_step = 1, m_phase = 0, m_dry = 0, m_wet = 1, m_output = 1;
+	std::array<float, 2> m_hold{};
+	Biquad m_tone;
+};
+
+
+class BusCompressor final : public BuiltinEffect
+{
+public:
+	enum Parameters { kThreshold, kRatio, kAttack, kRelease, kKnee, kMakeup, kMix, kNumParameters };
+	static constexpr uint32 PluginID = MagicLE("OFCP");
+	static IMixPlugin *Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+	BusCompressor(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+#ifdef MODPLUG_TRACKER
+	CString GetDefaultEffectName() override { return _T("Bus Compressor"); }
+#endif
+protected:
+	void Update() override;
+	void Reset() override { m_reduction = 0; }
+	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
+#ifdef MODPLUG_TRACKER
+	CString Display(PlugParamIndex param) override;
+#endif
+	float m_threshold = 0, m_ratio = 1, m_knee = 0, m_attack = 0, m_release = 0, m_makeup = 1, m_mix = 1;
+	float m_reduction = 0;  // текущее ослабление, дБ (<= 0)
+};
+
+OPENMPT_NAMESPACE_END
