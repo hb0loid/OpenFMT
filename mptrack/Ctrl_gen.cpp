@@ -13,6 +13,7 @@
 #include "Ctrl_gen.h"
 #include "dlg_misc.h"
 #include "Globals.h"
+#include "HighDPISupport.h"
 #include "InputHandler.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
@@ -119,6 +120,8 @@ BOOL CCtrlGeneral::OnInitDialog()
 	m_EditTempo.SubclassDlgItem(IDC_EDIT_TEMPO, this);
 	m_EditTempo.AllowNegative(false);
 	
+	CreateMixer();
+
 	m_editsLocked = false;
 	UpdateView(GeneralHint().ModType());
 	OnActivatePage(0);
@@ -139,6 +142,26 @@ Setting<LONG> &CCtrlGeneral::GetSplitPosRef() { return TrackerSettings::Instance
 
 void CCtrlGeneral::RecalcLayout()
 {
+}
+
+
+// Громкости чипов и мастер-эффекты стоят справа от индикатора уровня.
+void CCtrlGeneral::CreateMixer()
+{
+	CRect vu;
+	m_VuMeterRight.GetWindowRect(vu);
+	ScreenToClient(vu);
+	const int gap = HighDPISupport::ScalePixels(12, m_hWnd);
+	m_chipVolumes.Create(this, 0x4400, &m_modDoc);
+	const CSize size = m_chipVolumes.Needed();
+	m_chipVolumes.SetWindowPos(nullptr, vu.right + gap, vu.top, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+
+	const int left = vu.right + gap + size.cx + gap;
+	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = HighDPISupport::ScalePixels(16, m_hWnd);
+	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(left, vu.top, left + width, vu.top + label), this);
+	m_masterLabel.SetFont(CFont::FromHandle(CMainFrame::GetGUIFont()));
+	m_masterChain.Create(this, 0x4401);
+	m_masterChain.SetWindowPos(nullptr, left, vu.top + label + 2, width, std::max(static_cast<int>(vu.Height()), static_cast<int>(size.cy)) - label - 2, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 
@@ -254,9 +277,19 @@ void CCtrlGeneral::OnTapTempo()
 
 void CCtrlGeneral::UpdateView(UpdateHint hint, CObject *pHint)
 {
+	if(m_chipVolumes.m_hWnd && !m_chipVolumes.IsUpdating() && hint.ToType<GeneralHint>().GetType()[HINT_MODGENERAL | HINT_MODTYPE])
+		m_chipVolumes.ReadSong();
 	if (pHint == this) return;
 	FlagSet<HintType> hintType = hint.GetType();
 	const bool updateAll = hintType[HINT_MODTYPE];
+
+	if(m_masterChain.m_hWnd)
+	{
+		if(updateAll)
+			m_masterChain.SetTarget(m_sndFile.GetModSpecifications().supportsPlugins ? &m_modDoc : nullptr, ChainTarget::ForMaster());
+		else if(hint.ToType<PluginHint>().GetType()[HINT_MIXPLUGINS | HINT_PLUGINNAMES])
+			m_masterChain.Refresh();
+	}
 
 	const auto resamplingModes = Resampling::AllModes();
 

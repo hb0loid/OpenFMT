@@ -1741,6 +1741,9 @@
     <ClInclude Include="..\..\mptrack\Ctrl_chips.h" />
     <ClInclude Include="..\..\mptrack\Ctrl_pianoroll.h" />
     <ClInclude Include="..\..\mptrack\View_pianoroll.h" />
+    <ClInclude Include="..\..\mptrack\PluginChain.h" />
+    <ClInclude Include="..\..\mptrack\PluginChainCtrl.h" />
+    <ClInclude Include="..\..\mptrack\ChipVolumePanel.h" />
     <ClInclude Include="..\..\mptrack\View_chips.h" />
     <ClInclude Include="..\..\mptrack\Ctrl_gen.h" />
     <ClInclude Include="..\..\mptrack\Ctrl_ins.h" />
@@ -2219,6 +2222,9 @@
     <ClCompile Include="..\..\mptrack\Ctrl_chips.cpp" />
     <ClCompile Include="..\..\mptrack\Ctrl_pianoroll.cpp" />
     <ClCompile Include="..\..\mptrack\View_pianoroll.cpp" />
+    <ClCompile Include="..\..\mptrack\PluginChain.cpp" />
+    <ClCompile Include="..\..\mptrack\PluginChainCtrl.cpp" />
+    <ClCompile Include="..\..\mptrack\ChipVolumePanel.cpp" />
     <ClCompile Include="..\..\mptrack\View_chips.cpp" />
     <ClCompile Include="..\..\mptrack\Ctrl_gen.cpp" />
     <ClCompile Include="..\..\mptrack\Ctrl_ins.cpp" />

@@ -17,6 +17,9 @@
 #include "Globals.h"
 #include "../misc/mptClock.h"
 
+#include "ChipVolumePanel.h"
+#include "PluginChainCtrl.h"
+
 OPENMPT_NAMESPACE_BEGIN
 
 namespace Util { class MultimediaClock; }
@@ -54,6 +57,10 @@ public:
 
 	CSliderCtrl m_SliderTempo, m_SliderSamplePreAmp, m_SliderGlobalVol, m_SliderVSTiVol;
 	CVuMeter m_VuMeterLeft, m_VuMeterRight;
+	// Справа от индикатора: громкости чипов и эффекты на весь микс.
+	ChipVolumePanel m_chipVolumes;
+	CStatic m_masterLabel;
+	PluginChainCtrl m_masterChain;
 	std::unique_ptr<Util::MultimediaClock> m_tapTimer;
 	bool m_editsLocked = false;
 
@@ -87,6 +94,7 @@ protected:
 	static constexpr auto TEMPO_SPLIT_THRESHOLD = TEMPO(256, 0);
 	static constexpr int TEMPO_SPLIT_PRECISION = 3;
 
+	void CreateMixer();
 	TEMPO TempoSliderRange() const;
 	TEMPO SliderToTempo(int value) const;
 	int TempoToSlider(TEMPO tempo) const;
