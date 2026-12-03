@@ -45,6 +45,7 @@ BEGIN_MESSAGE_MAP(CCtrlGeneral, CModControlDlg)
 	ON_EN_CHANGE(IDC_EDIT_RESTARTPOS,    &CCtrlGeneral::OnRestartPosChanged)
 	ON_EN_CHANGE(IDC_EDIT_VSTIVOL,       &CCtrlGeneral::OnVSTiVolChanged)
 	ON_EN_CHANGE(IDC_EDIT_SAMPLEPA,      &CCtrlGeneral::OnSamplePAChanged)
+	ON_CONTROL_RANGE(EN_CHANGE, 0x4420, 0x4423, &CCtrlGeneral::OnChipVolumeEdit)
 	ON_MESSAGE(WM_MOD_UPDATEPOSITION,    &CCtrlGeneral::OnUpdatePosition)
 	ON_EN_SETFOCUS(IDC_EDIT_SONGTITLE,   &CCtrlGeneral::OnEnSetfocusEditSongtitle)
 	ON_EN_KILLFOCUS(IDC_EDIT_RESTARTPOS, &CCtrlGeneral::OnRestartPosDone)
@@ -145,42 +146,89 @@ void CCtrlGeneral::RecalcLayout()
 }
 
 
-// Громкости чипов стоят в одной группе с главными громкостями песни, за ними
+namespace
+{
+constexpr UINT ChipSliderID = 0x4410, ChipEditID = 0x4420, ChipSpinID = 0x4430;
+// Громкость чипа в процентах: 100 — исходная, 200 — вдвое громче.
+constexpr int MaxChipPercent = 200;
+int ChipPercent(uint16 volume) { return (volume * 100 + ChipVolumeUnity / 2) / ChipVolumeUnity; }
+uint16 ChipVolume(int percent) { return static_cast<uint16>((std::clamp(percent, 0, MaxChipPercent) * ChipVolumeUnity + 50) / 100); }
+const TCHAR *ChipName(int chip)
+{
+	switch(chip)
+	{
+	case ChipOPL: return _T("OPL");
+	case ChipOPN2: return _T("YM2612");
+	case ChipOPM: return _T("YM2151");
+	default: return _T("SN76489");
+	}
+}
+}
+
+
+// Громкости чипов стоят в одной группе с главными громкостями песни и выглядят
+// так же: копируются стили и размеры соседних ползунка, поля и стрелок. За ними
 // мастер-эффекты, а индикатор уровня уезжает в самый конец.
 void CCtrlGeneral::CreateMixer()
 {
 	auto rectOf = [this](CWnd &wnd) { CRect r; wnd.GetWindowRect(r); ScreenToClient(r); return r; };
-	const CRect slider = rectOf(m_SliderGlobalVol);
-	const CRect sampleSlider = rectOf(m_SliderSamplePreAmp);
+	const CRect synthSlider = rectOf(m_SliderVSTiVol), sampleSlider = rectOf(m_SliderSamplePreAmp);
+	const CRect sampleEdit = rectOf(m_EditSamplePA), sampleSpin = rectOf(m_SpinSamplePA);
+	const int step = sampleSlider.CenterPoint().x - synthSlider.CenterPoint().x;
 	const int gap = HighDPISupport::ScalePixels(6, m_hWnd);
 
-	// Рамка группы громкостей — та, что окружает ползунок общей громкости.
-	CWnd *group = nullptr;
-	CRect groupRect;
+	// Подпись «Sample Volume» и рамка группы громкостей ищутся среди соседей.
+	CWnd *group = nullptr, *sampleLabel = nullptr;
+	CRect groupRect, labelRect;
 	for(CWnd *child = GetWindow(GW_CHILD); child != nullptr; child = child->GetWindow(GW_HWNDNEXT))
 	{
 		TCHAR cls[16] = {};
 		::GetClassName(child->m_hWnd, cls, 16);
-		if(_tcsicmp(cls, _T("Button")) != 0 || (child->GetStyle() & BS_TYPEMASK) != BS_GROUPBOX)
-			continue;
 		const CRect r = rectOf(*child);
-		if(r.PtInRect(slider.CenterPoint()))
+		if(!_tcsicmp(cls, _T("Button")) && (child->GetStyle() & BS_TYPEMASK) == BS_GROUPBOX && r.PtInRect(sampleSlider.CenterPoint()))
 		{
 			group = child;
 			groupRect = r;
-			break;
+		}
+		CString text;
+		child->GetWindowText(text);
+		if(!_tcsicmp(cls, _T("Static")) && text == _T("Sample Volume"))
+		{
+			sampleLabel = child;
+			labelRect = r;
 		}
 	}
+	if(!sampleLabel)
+		labelRect.SetRect(sampleSlider.left - step / 2, sampleSlider.top - HighDPISupport::ScalePixels(16, m_hWnd), sampleSlider.right + step / 2, sampleSlider.top - 2);
 
-	m_chipVolumes.Create(this, 0x4400, &m_modDoc);
-	const int line = m_chipVolumes.LineHeight();
-	const int top = slider.top - line;
-	const int bottom = group ? groupRect.bottom - gap : slider.bottom + line * 3;
-	m_chipVolumes.SetSliderHeight(std::min(static_cast<int>(slider.Height()), bottom - top - m_chipVolumes.FixedHeight()));
-	const CSize size = m_chipVolumes.Needed();
-	const int chipsLeft = std::max(static_cast<int>(sampleSlider.right), group ? static_cast<int>(groupRect.right) - gap : 0) + gap;
-	m_chipVolumes.SetWindowPos(nullptr, chipsLeft, top, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
-	int right = chipsLeft + size.cx + gap;
+	CFont *font = GetFont();
+	const DWORD visible = WS_CHILD | WS_VISIBLE;
+	for(int chip = 0; chip < ChipKinds; chip++)
+	{
+		const int dx = step * (chip + 1);
+		const int labelWidth = step;
+		const int labelCenter = labelRect.CenterPoint().x + dx;
+		m_chipLabel[chip].Create(ChipName(chip), (sampleLabel ? (sampleLabel->GetStyle() | visible) : (visible | SS_CENTER)),
+			CRect(labelCenter - labelWidth / 2, labelRect.top, labelCenter + labelWidth / 2, labelRect.bottom), this);
+		m_chipLabel[chip].SetFont(font);
+		CRect r = sampleSlider;
+		r.OffsetRect(dx, 0);
+		m_chipSlider[chip].CreateEx(m_SliderSamplePreAmp.GetExStyle(), m_SliderSamplePreAmp.GetStyle() | visible, r, this, ChipSliderID + chip);
+		m_chipSlider[chip].SetRange(0, MaxChipPercent);
+		m_chipSlider[chip].SetPageSize(10);
+		r = sampleEdit;
+		r.OffsetRect(dx, 0);
+		m_chipEdit[chip].CreateEx(m_EditSamplePA.GetExStyle(), _T("EDIT"), nullptr, m_EditSamplePA.GetStyle() | visible, r, this, ChipEditID + chip);
+		m_chipEdit[chip].SetFont(font);
+		r = sampleSpin;
+		r.OffsetRect(dx, 0);
+		m_chipSpin[chip].CreateEx(m_SpinSamplePA.GetExStyle(), (m_SpinSamplePA.GetStyle() & ~(UDS_AUTOBUDDY | UDS_ALIGNRIGHT | UDS_ALIGNLEFT)) | visible, r, this, ChipSpinID + chip);
+		m_chipSpin[chip].SetBuddy(&m_chipEdit[chip]);
+		m_chipSpin[chip].SetRange32(0, MaxChipPercent);
+	}
+	const int chipsRight = rectOf(m_chipSpin[ChipKinds - 1]).right;
+	const int lastColumnRight = labelRect.right + step * ChipKinds;
+	int right = std::max(chipsRight, lastColumnRight) + gap;
 	if(group)
 	{
 		groupRect.right = right;
@@ -188,12 +236,12 @@ void CCtrlGeneral::CreateMixer()
 	}
 
 	const CRect vuLeft = rectOf(m_VuMeterLeft), vuRight = rectOf(m_VuMeterRight);
-	const int masterTop = group ? static_cast<int>(groupRect.top) + gap : top;
+	const int masterTop = group ? static_cast<int>(groupRect.top) + gap : static_cast<int>(labelRect.top);
 	const int masterBottom = group ? static_cast<int>(groupRect.bottom) : static_cast<int>(vuLeft.bottom);
 	const int left = right + gap * 2;
-	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = line + 2;
+	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = labelRect.Height() + 4;
 	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(left, masterTop, left + width, masterTop + label), this);
-	m_masterLabel.SetFont(CFont::FromHandle(CMainFrame::GetGUIFont()));
+	m_masterLabel.SetFont(font);
 	m_masterChain.Create(this, 0x4401);
 	m_masterChain.SetWindowPos(nullptr, left, masterTop + label, width, masterBottom - masterTop - label, SWP_NOZORDER | SWP_NOACTIVATE);
 
@@ -201,6 +249,45 @@ void CCtrlGeneral::CreateMixer()
 	const int vuX = left + width + gap * 2;
 	m_VuMeterLeft.SetWindowPos(nullptr, vuX, vuLeft.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 	m_VuMeterRight.SetWindowPos(nullptr, vuX + (vuRight.left - vuLeft.left), vuRight.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+
+void CCtrlGeneral::ShowChipVolumes()
+{
+	if(!m_chipEdit[0].m_hWnd)
+		return;
+	LockControls();
+	for(int chip = 0; chip < ChipKinds; chip++)
+	{
+		const int percent = std::min(ChipPercent(m_sndFile.m_chipVolume[chip]), MaxChipPercent);
+		m_chipSlider[chip].SetPos(MaxChipPercent - percent);
+		CString text;
+		m_chipEdit[chip].GetWindowText(text);
+		// Пока в поле то же число, его не трогаем, чтобы не сбить курсор.
+		if(text.IsEmpty() || _ttoi(text) != percent)
+			m_chipEdit[chip].SetWindowText(mpt::cfmt::val(percent));
+	}
+	UnlockControls();
+}
+
+
+void CCtrlGeneral::OnChipVolumeEdit(UINT id)
+{
+	if(IsLocked() || !m_initialized)
+		return;
+	const int chip = static_cast<int>(id - ChipEditID);
+	CString text;
+	m_chipEdit[chip].GetWindowText(text);
+	if(text.IsEmpty())
+		return;
+	const int percent = std::clamp(_ttoi(text), 0, MaxChipPercent);
+	const uint16 volume = ChipVolume(percent);
+	if(volume == m_sndFile.m_chipVolume[chip])
+		return;
+	m_sndFile.m_chipVolume[chip] = volume;
+	m_chipSlider[chip].SetPos(MaxChipPercent - percent);
+	m_modDoc.SetModified();
+	m_modDoc.UpdateAllViews(nullptr, GeneralHint().General(), this);
 }
 
 
@@ -316,9 +403,9 @@ void CCtrlGeneral::OnTapTempo()
 
 void CCtrlGeneral::UpdateView(UpdateHint hint, CObject *pHint)
 {
-	if(m_chipVolumes.m_hWnd && !m_chipVolumes.IsUpdating() && hint.ToType<GeneralHint>().GetType()[HINT_MODGENERAL | HINT_MODTYPE])
-		m_chipVolumes.ReadSong();
 	if (pHint == this) return;
+	if(hint.ToType<GeneralHint>().GetType()[HINT_MODGENERAL | HINT_MODTYPE])
+		ShowChipVolumes();
 	FlagSet<HintType> hintType = hint.GetType();
 	const bool updateAll = hintType[HINT_MODTYPE];
 
@@ -478,6 +565,23 @@ void CCtrlGeneral::OnVScroll(UINT code, UINT pos, CScrollBar *pscroll)
 	if (m_initialized)
 	{
 		CWnd* pSlider = static_cast<CWnd*>(pscroll);
+
+		for(int chip = 0; chip < ChipKinds; chip++)
+		{
+			if(pSlider != &m_chipSlider[chip])
+				continue;
+			const int percent = MaxChipPercent - m_chipSlider[chip].GetPos();
+			const uint16 volume = ChipVolume(percent);
+			if(volume != m_sndFile.m_chipVolume[chip])
+			{
+				m_sndFile.m_chipVolume[chip] = volume;
+				m_modDoc.SetModified();
+				m_modDoc.UpdateAllViews(nullptr, GeneralHint().General(), this);
+				LockControls();
+				m_chipEdit[chip].SetWindowText(mpt::cfmt::val(percent));
+				UnlockControls();
+			}
+		}
 
 		if (pSlider == &m_SliderTempo)
 		{
@@ -780,6 +884,10 @@ CString CCtrlGeneral::GetToolTipText(UINT uId, HWND) const
 		if(!isEnabled)
 			notAvailable = MPT_CFORMAT("Feature is not available in the {} format.")(mpt::ToWin(m_sndFile.GetModSpecifications().GetFileExtensionUpper()));
 
+		if(uId >= ChipSliderID && uId < ChipSliderID + ChipKinds)
+			return CModDoc::LinearToDecibelsString(static_cast<double>(m_sndFile.m_chipVolume[uId - ChipSliderID]), static_cast<double>(ChipVolumeUnity));
+		if(uId >= ChipEditID && uId < ChipEditID + ChipKinds)
+			return CModDoc::LinearToDecibelsString(static_cast<double>(m_sndFile.m_chipVolume[uId - ChipEditID]), static_cast<double>(ChipVolumeUnity));
 		switch(uId)
 		{
 		case IDC_BUTTON_MODTYPE:

@@ -17,7 +17,6 @@
 #include "Globals.h"
 #include "../misc/mptClock.h"
 
-#include "ChipVolumePanel.h"
 #include "PluginChainCtrl.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -57,8 +56,12 @@ public:
 
 	CSliderCtrl m_SliderTempo, m_SliderSamplePreAmp, m_SliderGlobalVol, m_SliderVSTiVol;
 	CVuMeter m_VuMeterLeft, m_VuMeterRight;
-	// Справа от индикатора: громкости чипов и эффекты на весь микс.
-	ChipVolumePanel m_chipVolumes;
+	// Громкости чипов: те же ползунок, поле и стрелки, что у главных громкостей.
+	std::array<CStatic, ChipKinds> m_chipLabel;
+	std::array<CSliderCtrl, ChipKinds> m_chipSlider;
+	std::array<CEdit, ChipKinds> m_chipEdit;
+	std::array<CSpinButtonCtrl, ChipKinds> m_chipSpin;
+	// Эффекты на весь микс.
 	CStatic m_masterLabel;
 	PluginChainCtrl m_masterChain;
 	std::unique_ptr<Util::MultimediaClock> m_tapTimer;
@@ -95,6 +98,8 @@ protected:
 	static constexpr int TEMPO_SPLIT_PRECISION = 3;
 
 	void CreateMixer();
+	void ShowChipVolumes();
+	afx_msg void OnChipVolumeEdit(UINT id);
 	TEMPO TempoSliderRange() const;
 	TEMPO SliderToTempo(int value) const;
 	int TempoToSlider(TEMPO tempo) const;
