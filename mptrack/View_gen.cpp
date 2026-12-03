@@ -20,6 +20,7 @@
 #include "Moddoc.h"
 #include "resource.h"
 #include "TrackerSettings.h"
+#include "Notification.h"
 #include "WindowMessages.h"
 #include "../soundlib/mod_specifications.h"
 
@@ -61,6 +62,7 @@ BEGIN_MESSAGE_MAP(CViewGlobals, CFormView)
 	ON_MESSAGE(WM_MOD_VIEWMSG, &CViewGlobals::OnModViewMsg)
 	ON_MESSAGE(WM_MOD_MIDIMSG, &CViewGlobals::OnMidiMsg)
 	ON_MESSAGE(WM_MOD_PLUGINDRYWETRATIOCHANGED, &CViewGlobals::OnPluginChanged)
+	ON_MESSAGE(WM_MOD_UPDATEPOSITION, &CViewGlobals::OnUpdatePosition)
 	ON_COMMAND(ID_EDIT_UNDO, &CViewGlobals::OnEditUndo)
 	ON_COMMAND(ID_EDIT_REDO, &CViewGlobals::OnEditRedo)
 	ON_UPDATE_COMMAND_UI(ID_EDIT_UNDO, &CViewGlobals::OnUpdateUndo)
@@ -233,7 +235,9 @@ void CViewGlobals::Layout()
 		place(strip.color, x + w - colorWidth, y + px(2), colorWidth, lineHeight - px(8));
 		y += lineHeight;
 		place(strip.name, x, y, w, lineHeight);
-		y += lineHeight + px(8);
+		y += lineHeight + px(4);
+		strip.meter.SetRect(x, y, x + w, y + px(9));
+		y += px(9) + px(8);
 		const int labelWidth = px(56), editWidth = w - labelWidth;
 		place(strip.volumeLabel, x, y, labelWidth, lineHeight);
 		place(strip.volume, x + labelWidth, y, editWidth, lineHeight);
@@ -691,8 +695,94 @@ void CViewGlobals::OnDraw(CDC *dc)
 	for(const auto &strip : m_strips)
 	{
 		if(strip->item != uint32_max)
+		{
 			dc->FrameRect(strip->frame, &frame);
+			DrawMeter(*dc, *strip);
+		}
 	}
+}
+
+
+// Шкала уровня полоски: две строки, левый и правый канал. Уровень тот же, что у
+// шкал в заголовках каналов редактора паттернов (громкость голоса, до эффектов).
+void CViewGlobals::DrawMeter(CDC &dc, const Strip &strip) const
+{
+	const CRect &r = strip.meter;
+	if(r.IsRectEmpty())
+		return;
+	dc.FillSolidRect(r, DarkUI::Color(COLOR_3DDKSHADOW));
+	const int rowHeight = (r.Height() - 1) / 2;
+	const uint8 levels[2] = {strip.vuLeft, strip.vuRight};
+	for(int row = 0; row < 2; row++)
+	{
+		const int top = r.top + row * (rowHeight + 1);
+		const int filled = r.Width() * std::min(levels[row], uint8(127)) / 127;
+		const int green = r.Width() * 70 / 100, yellow = r.Width() * 90 / 100;
+		auto part = [&](int from, int to, COLORREF color)
+		{
+			from = std::min(from, filled); to = std::min(to, filled);
+			if(to > from)
+				dc.FillSolidRect(r.left + from, top, to - from, rowHeight, color);
+		};
+		part(0, green, RGB(40, 200, 80));
+		part(green, yellow, RGB(230, 200, 40));
+		part(yellow, r.Width(), RGB(230, 60, 40));
+	}
+}
+
+
+// Уровни приходят с уведомлениями плеера. Окно, которому плеер их шлёт, может быть
+// как этим видом, так и верхней панелью General: каждое пересылает другому (wParam = 1).
+LRESULT CViewGlobals::OnUpdatePosition(WPARAM forwarded, LPARAM lParam)
+{
+	const Notification *notify = reinterpret_cast<const Notification *>(lParam);
+	CModDoc *doc = GetDocument();
+	if(!notify || !doc)
+		return 0;
+	if(!forwarded)
+	{
+		if(CChildFrame *frame = static_cast<CChildFrame *>(GetParentFrame()); frame != nullptr && frame->GetHwndCtrl())
+			::SendMessage(frame->GetHwndCtrl(), WM_MOD_UPDATEPOSITION, 1, lParam);
+	}
+	const CSoundFile &sndFile = doc->GetSoundFile();
+	const bool stop = notify->type[Notification::Stop];
+	const bool playing = !stop && CMainFrame::GetMainFrame() && CMainFrame::GetMainFrame()->GetModPlaying() == doc;
+	auto clean = [](uint32 v) { return static_cast<uint8>(v > 128 ? 0 : v); };
+	CClientDC dc(this);
+	for(auto &strip : m_strips)
+	{
+		uint8 left = 0, right = 0;
+		if(playing && strip->item != uint32_max)
+		{
+			if(m_mode == Mode::Channels)
+			{
+				if(notify->type[Notification::VUMeters] && strip->item < sndFile.GetNumChannels())
+				{
+					left = clean(notify->pos[strip->item] >> 8);
+					right = clean(notify->pos[strip->item] & 0xFF);
+				}
+			} else if(strip->item <= sndFile.GetNumInstruments())
+			{
+				// У инструментов своих уровней нет: самый громкий из голосов, что его играют.
+				const ModInstrument *ins = sndFile.Instruments[strip->item];
+				for(const ModChannel &chn : sndFile.m_PlayState.Chn)
+				{
+					if(ins && chn.pModInstrument == ins)
+					{
+						left = std::max(left, clean(chn.nLeftVU));
+						right = std::max(right, clean(chn.nRightVU));
+					}
+				}
+			}
+		}
+		if(left != strip->vuLeft || right != strip->vuRight)
+		{
+			strip->vuLeft = left;
+			strip->vuRight = right;
+			DrawMeter(dc, *strip);
+		}
+	}
+	return 0;
 }
 
 

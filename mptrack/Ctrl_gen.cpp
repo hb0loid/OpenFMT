@@ -347,7 +347,7 @@ void CCtrlGeneral::OnChipVolumeEdit(UINT id)
 
 void CCtrlGeneral::OnActivatePage(LPARAM)
 {
-	m_modDoc.SetNotifications(Notification::Default);
+	m_modDoc.SetNotifications(Notification::Default | Notification::VUMeters);
 	m_modDoc.SetFollowWnd(m_hWnd);
 	PostViewMessage(VIEWMSG_SETACTIVE, NULL);
 
@@ -915,9 +915,11 @@ void CCtrlGeneral::OnLoopSongChanged()
 }
 
 
-LRESULT CCtrlGeneral::OnUpdatePosition(WPARAM, LPARAM lParam)
+LRESULT CCtrlGeneral::OnUpdatePosition(WPARAM wParam, LPARAM lParam)
 {
 	Notification *pnotify = (Notification *)lParam;
+	if(pnotify && !wParam && m_hWndView)
+		::SendMessage(m_hWndView, WM_MOD_UPDATEPOSITION, 1, lParam);  // уровни полосок внизу
 	if (pnotify)
 	{
 		m_VuMeterLeft.SetVuMeter(pnotify->masterVUout[0] & (~Notification::ClipVU), pnotify->type[Notification::Stop]);

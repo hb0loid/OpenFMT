@@ -41,7 +41,8 @@ protected:
 		CSliderCtrl volumeSlider, panSlider;
 		CButton mute, surround;
 		PluginChainCtrl chain;
-		CRect frame;
+		CRect frame, meter;  // рамка полоски и место шкалы уровня
+		uint8 vuLeft = 0, vuRight = 0;
 		uint32 item = uint32_max;  // канал с нуля или инструмент с единицы; uint32_max — пусто
 	};
 	std::vector<std::unique_ptr<Strip>> m_strips;
@@ -81,6 +82,7 @@ protected:
 	void PrepareUndo(CHANNELINDEX chn);
 	void UndoRedo(bool undo);
 	Strip *StripFromID(UINT id, UINT &part);
+	void DrawMeter(CDC &dc, const Strip &strip) const;
 
 	afx_msg BOOL OnEraseBkgnd(CDC *dc);
 	afx_msg void OnSize(UINT nType, int cx, int cy);
@@ -101,6 +103,7 @@ protected:
 	afx_msg LRESULT OnMidiMsg(WPARAM, LPARAM);
 	afx_msg LRESULT OnUnlockControls(WPARAM, LPARAM) { if(m_lockCount > 0) m_lockCount--; return 0; }
 	afx_msg LRESULT OnPluginChanged(WPARAM, LPARAM);
+	afx_msg LRESULT OnUpdatePosition(WPARAM, LPARAM);
 	DECLARE_MESSAGE_MAP()
 };
 
