@@ -14,7 +14,6 @@
 #include "Globals.h"
 #include "Childfrm.h"
 #include "Ctrl_com.h"
-#include "Ctrl_chips.h"
 #include "Ctrl_pianoroll.h"
 #include "Ctrl_gen.h"
 #include "Ctrl_ins.h"
@@ -324,7 +323,23 @@ void CModControlView::OnUpdate(CView *, LPARAM lHint, CObject *pHint)
 
 void CModControlView::ForceRefresh()
 {
-	SetActivePage(GetActivePage());
+	// SetActivePage ждёт номер вкладки, а порядок вкладок не совпадает с порядком страниц:
+	// ищем вкладку текущей страницы по её диалогу.
+	const UINT pageIDs[] = {IDD_CONTROL_GLOBALS, IDD_CONTROL_PATTERNS, IDD_CONTROL_SAMPLES, IDD_CONTROL_INSTRUMENTS, IDD_CONTROL_COMMENTS, IDD_CONTROL_CHIPS, IDD_CONTROL_PIANOROLL};
+	static_assert(std::size(pageIDs) == static_cast<size_t>(Page::NumPages));
+	const Page page = GetActivePage();
+	if(page >= Page::First && page < Page::NumPages)
+	{
+		for(int i = 0; i < m_TabCtrl.GetItemCount(); i++)
+		{
+			if(m_TabCtrl.GetItemData(i) == pageIDs[static_cast<size_t>(page)])
+			{
+				SetActivePage(static_cast<Page>(i));
+				return;
+			}
+		}
+	}
+	SetActivePage(Page::First);
 }
 
 
@@ -365,9 +380,6 @@ bool CModControlView::SetActivePage(Page page, LPARAM lParam)
 			break;
 		case IDD_CONTROL_INSTRUMENTS:
 			page = Page::Instruments;
-			break;
-		case IDD_CONTROL_CHIPS:
-			page = Page::Chips;
 			break;
 		case IDD_CONTROL_PIANOROLL:
 			page = Page::PianoRoll;
@@ -419,9 +431,6 @@ bool CModControlView::SetActivePage(Page page, LPARAM lParam)
 			break;
 		case IDD_CONTROL_INSTRUMENTS:
 			pDlg = new CCtrlInstruments(*this, *GetDocument());
-			break;
-		case IDD_CONTROL_CHIPS:
-			pDlg = new CCtrlChips(*this, *GetDocument());
 			break;
 		case IDD_CONTROL_PIANOROLL:
 			pDlg = new CCtrlPianoRoll(*this, *GetDocument());
@@ -485,13 +494,6 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 			//mask |= 32; //rewbs.graph
 			nCount++;
 		}
-		// Вкладка микросхем нужна там, где они бывают: громкость чипов живёт в
-		// нашем формате, у .mod или .it её попросту некуда записать.
-		if(pDoc->GetSoundFile().GetType() == MOD_TYPE_MPT)
-		{
-			mask |= 64;
-			nCount++;
-		}
 		// Пианоролл есть у любой песни.
 		mask |= 128;
 		nCount++;
@@ -507,9 +509,9 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 			if (mask & 4) m_TabCtrl.InsertItem(count++, _T("Samples"), IDD_CONTROL_SAMPLES, IMAGE_SAMPLES);
 			if (mask & 8) m_TabCtrl.InsertItem(count++, _T("Instruments"), IDD_CONTROL_INSTRUMENTS, IMAGE_INSTRUMENTS);
 			//if (mask & 32) m_TabCtrl.InsertItem(count++, _T("Graph"), IDD_CONTROL_GRAPH, IMAGE_GRAPH); //rewbs.graph
-			if (mask & 16) m_TabCtrl.InsertItem(count++, _T("Comments"), IDD_CONTROL_COMMENTS, IMAGE_COMMENTS);
-			if (mask & 64) m_TabCtrl.InsertItem(count++, _T("Chips"), IDD_CONTROL_CHIPS, IMAGE_CHIP);
 			if (mask & 128) m_TabCtrl.InsertItem(count++, _T("Piano Roll"), IDD_CONTROL_PIANOROLL, IMAGE_PATTERNS);
+			// Комментарии — последней вкладкой.
+			if (mask & 16) m_TabCtrl.InsertItem(count++, _T("Comments"), IDD_CONTROL_COMMENTS, IMAGE_COMMENTS);
 		}
 	}
 	// Update child dialogs
