@@ -50,6 +50,7 @@
 #include "pattern.h"
 #include "patternContainer.h"
 #include "PlayState.h"
+#include "ChipRoute.h"
 #include "plugins/PluginStructs.h"
 #include "RowVisitor.h"
 
@@ -534,6 +535,8 @@ public:
 	// потому что чип поддерживает до 32 экземпляров с разными уровнями, и старые
 	// .fmt её уже так хранят; здесь для него остаётся пользовательская поправка.
 	std::array<uint16, ChipKinds> m_chipVolume;
+	// Куда смешивать голоса чипов в этом блоке (входы плагинов каналов).
+	ChipRoute m_chipRoute;
 #ifdef MODPLUG_TRACKER
 	// Ширина каналов (число колонок эффектов) записана в самом файле (OFEC).
 	// Если нет — после загрузки она подгоняется под то, что в каналах занято.
@@ -1080,6 +1083,7 @@ public:
 	class ChannelScopes *m_channelScopes = nullptr;
 private:
 	void CreateStereoMix(int count);
+	const ChipRoute *PrepareChipRoute(int count);
 	bool MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bool doMix);
 	std::pair<mixsample_t *, mixsample_t *> GetChannelOffsets(const ModChannel &chn, CHANNELINDEX channel);
 public:

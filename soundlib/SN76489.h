@@ -8,6 +8,7 @@
 #include "ModChannel.h"
 #include "Snd_defs.h"
 #include "ChannelScopes.h"
+#include "ChipRoute.h"
 #include "BlipKernel.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -391,7 +392,7 @@ public:
 		return true;
 	}
 
-	void Mix(int32 *target, size_t count, uint32 factor, const ModChannel *channels, uint16 chipVolume, ChannelScopes *scopes = nullptr)
+	void Mix(int32 *target, size_t count, uint32 factor, const ModChannel *channels, uint16 chipVolume, ChannelScopes *scopes = nullptr, const ChipRoute *route = nullptr)
 	{
 		constexpr double level[] = {0.0, 0.03981, 0.05012, 0.06310, 0.07943, 0.1, 0.12589, 0.15849,
 			0.19953, 0.25119, 0.31623, 0.39811, 0.50119, 0.63096, 0.79433, 1.0};
@@ -454,8 +455,10 @@ public:
 					const double signal = voice.lane.Pop() - center;
 					if(lane < 3 && (left[lane] != 0.0 || right[lane] != 0.0))
 						voice.dc += 0.002 * (signal - voice.dc);
-					target[2 * i] += static_cast<int32>((signal - voice.dc) * left[lane]);
-					target[2 * i + 1] += static_cast<int32>((signal - voice.dc) * right[lane]);
+					// Голос канала с плагином — во вход плагина.
+					int32 *out = route ? route->For(voice.channel) : target;
+					out[2 * i] += static_cast<int32>((signal - voice.dc) * left[lane]);
+					out[2 * i + 1] += static_cast<int32>((signal - voice.dc) * right[lane]);
 					if(scopes != nullptr && voice.channel != CHANNELINDEX_INVALID)
 					{
 						// В тех же единицах, что и общий осциллограф.

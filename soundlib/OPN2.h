@@ -13,12 +13,15 @@
 
 #include "Snd_defs.h"
 #include "ChannelScopes.h"
+#include "ChipRoute.h"
 #include "ModChannel.h"
 #include "BlipKernel.h"
 #include "../include/ymfm/ymfm_opn.h"
 #include "../include/ymfm/ymfm_opm.h"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -102,6 +105,15 @@ private:
 		// Левая и правая дорожки: в них копятся ступеньки от изменений выхода
 		// микросхемы, из них же берётся готовый отсчёт на частоте микшера.
 		std::array<Blip::Lane, 2> lanes;
+		// Голоса каналов с плагином: свой выход на каждый вход плагина, со
+		// своими дорожками и снятием постоянной (как у общего выхода).
+		struct RouteOut
+		{
+			int32 *buffer = nullptr;
+			std::array<double, 2> previous{}, current{}, dc{}, raw{};
+			std::array<Blip::Lane, 2> lanes;
+		};
+		std::vector<RouteOut> routes;
 		size_t next = 0;
 		bool isOPM = false;
 		bool lfoRestart = false;  // LFO выключен на один отсчёт ради сброса фазы
@@ -217,6 +229,7 @@ protected:
 		chip.dc.fill(0.0);
 		for(auto &lane : chip.lanes)
 			lane.Reset();
+		chip.routes.clear();
 		// One-pole high pass at a fixed audio frequency, derived from the rate the chip is
 		// actually clocked at rather than a hand-picked coefficient.
 		constexpr double twoPi = 6.283185307179586;
@@ -915,7 +928,7 @@ public:
 		return true;
 	}
 
-	void Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const uint16 *chipVolume, ChannelScopes *scopes = nullptr)
+	void Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const uint16 *chipVolume, ChannelScopes *scopes = nullptr, const ChipRoute *route = nullptr)
 	{
 		for(auto &chip : m_chips)
 		{
@@ -935,6 +948,51 @@ public:
 
 			const double gain = static_cast<double>(MixerReference) * volumeFactorQ16 / 65536.0
 				* chipVolume[chip.isOPM ? ChipOPM : ChipOPN2] / ChipVolumeUnity;
+			// Куда идёт каждый голос: -1 — в общий выход, иначе номер выхода
+			// плагина. Выходы плагинов, которых больше нет, отбрасываются.
+			std::array<int, OPMChannels> dest;
+			dest.fill(-1);
+			if(route == nullptr)
+			{
+				chip.routes.clear();
+			} else
+			{
+				std::erase_if(chip.routes, [route](const Chip::RouteOut &out)
+					{ return std::find(route->channel.begin(), route->channel.end(), out.buffer) == route->channel.end(); });
+				for(uint8 v = 0; v < chip.NumChannels(); v++)
+				{
+					const CHANNELINDEX channel = chip.slots[v].channel;
+					if(!route->Routed(channel))
+						continue;
+					int32 *buffer = route->For(channel);
+					auto it = std::find_if(chip.routes.begin(), chip.routes.end(), [buffer](const Chip::RouteOut &out) { return out.buffer == buffer; });
+					if(it == chip.routes.end())
+					{
+						chip.routes.emplace_back().buffer = buffer;
+						it = chip.routes.end() - 1;
+					}
+					dest[v] = static_cast<int>(it - chip.routes.begin());
+				}
+			}
+			const bool split = scopes != nullptr || !chip.routes.empty();
+			// Голоса по отдельности: для осциллографа и для выходов плагинов.
+			// Общему выходу остаётся сумма минус уведённые голоса.
+			const auto spread = [&](const auto *voices, uint8 numVoices, std::array<double, 2> &raw)
+			{
+				for(auto &out : chip.routes)
+					out.raw.fill(0.0);
+				for(uint8 v = 0; v < numVoices; v++)
+				{
+					chip.slots[v].scopeValue = (voices[v].data[0] + voices[v].data[1]) * 0.5;
+					if(dest[v] < 0)
+						continue;
+					for(size_t ch = 0; ch < 2; ch++)
+					{
+						chip.routes[dest[v]].raw[ch] += voices[v].data[ch];
+						raw[ch] -= voices[v].data[ch];
+					}
+				}
+			};
 			for(size_t i = 0; i < count; i++)
 			{
 				chip.phase += chip.rate;
@@ -946,35 +1004,35 @@ public:
 					if(chip.opm)
 					{
 						ymfm::ym2151::output_data sample;
-						if(scopes != nullptr)
+						if(split)
 						{
-							// Осциллограф по каналам: ymfm и так считает каналы
-							// по отдельности, generate() их только складывает.
+							// ymfm и так считает каналы по отдельности,
+							// generate() их только складывает.
 							std::array<ymfm::ym2151::output_data, OPMChannels> voices{};
 							chip.opm->generate_split(&sample, voices.data());
-							for(uint8 v = 0; v < OPMChannels; v++)
-								chip.slots[v].scopeValue = (voices[v].data[0] + voices[v].data[1]) * 0.5;
+							raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
+							spread(voices.data(), OPMChannels, raw);
 						} else
 						{
 							chip.opm->generate(&sample);
+							raw[0] = sample.data[0];
+							raw[1] = sample.data[1];
 						}
-						raw[0] = sample.data[0];
-						raw[1] = sample.data[1];
 					} else
 					{
 						ymfm::ym2612::output_data sample;
-						if(scopes != nullptr)
+						if(split)
 						{
 							std::array<ymfm::ym2612::output_data, OPN2Channels> voices{};
 							chip.opn->generate_split(&sample, voices.data());
-							for(uint8 v = 0; v < OPN2Channels; v++)
-								chip.slots[v].scopeValue = (voices[v].data[0] + voices[v].data[1]) * 0.5;
+							raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
+							spread(voices.data(), OPN2Channels, raw);
 						} else
 						{
 							chip.opn->generate(&sample);
+							raw[0] = sample.data[0];
+							raw[1] = sample.data[1];
 						}
-						raw[0] = sample.data[0];
-						raw[1] = sample.data[1];
 					}
 					for(size_t ch = 0; ch < 2; ch++)
 					{
@@ -988,6 +1046,16 @@ public:
 						1.0 - static_cast<double>(chip.phase) / chip.rate, 0.0, 0.999999);
 					for(size_t ch = 0; ch < 2; ch++)
 						chip.lanes[ch].Add(chip.current[ch] - chip.previous[ch], position);
+					for(auto &out : chip.routes)
+					{
+						for(size_t ch = 0; ch < 2; ch++)
+						{
+							out.previous[ch] = out.current[ch];
+							out.dc[ch] += chip.dcCoef * (out.raw[ch] - out.dc[ch]);
+							out.current[ch] = out.raw[ch] - out.dc[ch];
+							out.lanes[ch].Add(out.current[ch] - out.previous[ch], position);
+						}
+					}
 					if(chip.lfoRestart)
 					{
 						chip.lfoRestart = false;
@@ -1015,6 +1083,11 @@ public:
 				}
 				for(size_t ch = 0; ch < 2; ch++)
 					target[2 * i + ch] += static_cast<int32>(chip.lanes[ch].Pop() * gain);
+				for(auto &out : chip.routes)
+				{
+					for(size_t ch = 0; ch < 2; ch++)
+						out.buffer[2 * i + ch] += static_cast<int32>(out.lanes[ch].Pop() * gain);
+				}
 				if(scopes != nullptr)
 				{
 					// Отсчёт голоса в тех же единицах, что и общий осциллограф:

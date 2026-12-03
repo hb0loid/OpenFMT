@@ -300,6 +300,38 @@ struct MixLoopState
 
 
 // Render count * number of channels samples
+// Голоса чипов идут туда же, куда шёл бы сэмпл канала: во вход плагина
+// канала или инструмента. Без плагинов — nullptr, всё в общий буфер.
+const ChipRoute *CSoundFile::PrepareChipRoute(int count)
+{
+	if(!m_loadedPlugins)
+		return nullptr;
+	m_chipRoute.main = MixSoundBuffer;
+	bool any = false;
+	for(CHANNELINDEX c = 0; c < MAX_CHANNELS; c++)
+	{
+		m_chipRoute.channel[c] = nullptr;
+		const ModChannel &chn = m_PlayState.Chn[c];
+		if(!chn.dwFlags[CHN_ADLIB])
+			continue;
+		const PLUGINDEX plugin = GetBestPlugin(chn, c, PrioritiseInstrument, RespectMutes);
+		if(plugin < 1 || plugin > MAX_MIXPLUGINS || m_MixPlugins[plugin - 1].pMixPlugin == nullptr)
+			continue;
+		SNDMIXPLUGINSTATE &mixState = m_MixPlugins[plugin - 1].pMixPlugin->m_MixState;
+		if(!mixState.pMixBuffer)
+			continue;
+		if(!(mixState.dwFlags & SNDMIXPLUGINSTATE::psfMixReady))
+		{
+			StereoFill(mixState.pMixBuffer, count, mixState.nVolDecayR, mixState.nVolDecayL);
+			mixState.dwFlags |= SNDMIXPLUGINSTATE::psfMixReady;
+		}
+		m_chipRoute.channel[c] = mixState.pMixBuffer;
+		any = true;
+	}
+	return any ? &m_chipRoute : nullptr;
+}
+
+
 void CSoundFile::CreateStereoMix(int count)
 {
 	if(!count)

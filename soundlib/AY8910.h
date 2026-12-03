@@ -16,6 +16,7 @@
 #include "ModChannel.h"
 #include "Snd_defs.h"
 #include "ChannelScopes.h"
+#include "ChipRoute.h"
 #include "BlipKernel.h"
 #include "PT3Tables.h"
 
@@ -478,7 +479,7 @@ public:
 		return true;
 	}
 
-	void Mix(int32 *target, size_t count, uint32 factor, const ModChannel *channels, uint16 chipVolume, ChannelScopes *scopes = nullptr)
+	void Mix(int32 *target, size_t count, uint32 factor, const ModChannel *channels, uint16 chipVolume, ChannelScopes *scopes = nullptr, const ChipRoute *route = nullptr)
 	{
 		for(auto &chip : m_chips)
 		{
@@ -536,8 +537,10 @@ public:
 					else
 						voice.dc = signal;
 					const double out = signal - voice.dc;
-					target[2 * i] += static_cast<int32>(out * left[lane]);
-					target[2 * i + 1] += static_cast<int32>(out * right[lane]);
+					// Голос канала с плагином — во вход плагина.
+					int32 *dest = route ? route->For(voice.channel) : target;
+					dest[2 * i] += static_cast<int32>(out * left[lane]);
+					dest[2 * i + 1] += static_cast<int32>(out * right[lane]);
 					if(scopes != nullptr && voice.channel != CHANNELINDEX_INVALID)
 						scopes->Add(voice.channel, i, static_cast<float>(out * (left[lane] + right[lane]) * 0.5 / 134217728.0));
 				}

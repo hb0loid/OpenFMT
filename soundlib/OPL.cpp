@@ -18,6 +18,7 @@
 #include "../common/misc_util.h"
 
 #include <cstdint>
+#include <cstring>
 #if MPT_COMPILER_GCC
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wconversion"
@@ -65,14 +66,14 @@ void OPL::Initialize(uint32 sampleRate)
 }
 
 
-void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChannel *channels, const uint16 *chipVolume, ChannelScopes *scopes)
+void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChannel *channels, const uint16 *chipVolume, ChannelScopes *scopes, const ChipRoute *route)
 {
 	if(m_psg)
-		m_psg->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes);
+		m_psg->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes, route);
 	if(m_ay)
-		m_ay->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes);
+		m_ay->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes, route);
 	if(m_opn2)
-		m_opn2->Mix(target, count, volumeFactorQ16, chipVolume, scopes);
+		m_opn2->Mix(target, count, volumeFactorQ16, chipVolume, scopes, route);
 	m_songFrames += count;
 	if(!m_isActive)
 		return;
@@ -83,8 +84,26 @@ void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChan
 	{
 		int16 l, r;
 		m_opl->Sample(&l, &r);
-		target[0] += l * factor;
-		target[1] += r * factor;
+		int32 mainL = l, mainR = r;
+		if(route != nullptr)
+		{
+			// Голос канала с плагином — во вход плагина, из общего выхода вычесть.
+			for(uint8 oplCh = 0; oplCh < OPL_CHANNELS; oplCh++)
+			{
+				const CHANNELINDEX chn = m_OPLtoChan[oplCh];
+				if(!route->Routed(chn))
+					continue;
+				int32_t cl, cr;
+				m_opl->ChannelSample(oplCh, cl, cr);
+				int32 *dest = route->For(chn) + 2 * i;
+				dest[0] += cl * factor;
+				dest[1] += cr * factor;
+				mainL -= cl;
+				mainR -= cr;
+			}
+		}
+		target[0] += mainL * factor;
+		target[1] += mainR * factor;
 		target += 2;
 		if(scopes != nullptr)
 		{
