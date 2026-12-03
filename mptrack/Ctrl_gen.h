@@ -61,6 +61,15 @@ public:
 	std::array<CSliderCtrl, ChipKinds> m_chipSlider;
 	std::array<CEdit, ChipKinds> m_chipEdit;
 	std::array<CSpinButtonCtrl, ChipKinds> m_chipSpin;
+	// Какие чипы есть в песне: ползунки остальных спрятаны.
+	std::array<bool, ChipKinds> m_chipShown{};
+	// Исходные места: столбец «Sample Volume», шаг столбцов, рамка группы, индикатор.
+	struct MixerGeometry
+	{
+		CRect label, slider, edit, spin, group, vuLeft, vuRight;
+		int step = 0;
+		HWND groupWnd = nullptr;
+	} m_mixerGeometry;
 	// Эффекты на весь микс.
 	CStatic m_masterLabel;
 	PluginChainCtrl m_masterChain;
@@ -99,6 +108,8 @@ protected:
 
 	void CreateMixer();
 	void ShowChipVolumes();
+	void LayoutMixer();
+	bool UpdateChipsShown();
 	afx_msg void OnChipVolumeEdit(UINT id);
 	TEMPO TempoSliderRange() const;
 	TEMPO SliderToTempo(int value) const;

@@ -891,6 +891,8 @@ public:
 	CachedSetting<bool> chipsShowScopes;
 	// Масштаб редакторов инструментов чипов на вкладке сэмплов: номер ступени.
 	CachedSetting<int32> chipEditorZoom;
+	// Сколько полосок каналов показывать на вкладке General: 0 — сколько влезет.
+	CachedSetting<int32> generalStripsPerPage;
 	CachedSetting<bool> gbPatternPluginNames;
 	CachedSetting<bool> gbPatternRecord;
 	CachedSetting<bool> patternNoEditPopup;

@@ -172,83 +172,137 @@ const TCHAR *ChipName(int chip)
 void CCtrlGeneral::CreateMixer()
 {
 	auto rectOf = [this](CWnd &wnd) { CRect r; wnd.GetWindowRect(r); ScreenToClient(r); return r; };
-	const CRect synthSlider = rectOf(m_SliderVSTiVol), sampleSlider = rectOf(m_SliderSamplePreAmp);
-	const CRect sampleEdit = rectOf(m_EditSamplePA), sampleSpin = rectOf(m_SpinSamplePA);
-	const int step = sampleSlider.CenterPoint().x - synthSlider.CenterPoint().x;
-	const int gap = HighDPISupport::ScalePixels(6, m_hWnd);
+	MixerGeometry &geo = m_mixerGeometry;
+	const CRect synthSlider = rectOf(m_SliderVSTiVol);
+	geo.slider = rectOf(m_SliderSamplePreAmp);
+	geo.edit = rectOf(m_EditSamplePA);
+	geo.spin = rectOf(m_SpinSamplePA);
+	geo.step = geo.slider.CenterPoint().x - synthSlider.CenterPoint().x;
+	geo.vuLeft = rectOf(m_VuMeterLeft);
+	geo.vuRight = rectOf(m_VuMeterRight);
 
 	// Подпись «Sample Volume» и рамка группы громкостей ищутся среди соседей.
-	CWnd *group = nullptr, *sampleLabel = nullptr;
-	CRect groupRect, labelRect;
+	CWnd *sampleLabel = nullptr;
 	for(CWnd *child = GetWindow(GW_CHILD); child != nullptr; child = child->GetWindow(GW_HWNDNEXT))
 	{
 		TCHAR cls[16] = {};
 		::GetClassName(child->m_hWnd, cls, 16);
 		const CRect r = rectOf(*child);
-		if(!_tcsicmp(cls, _T("Button")) && (child->GetStyle() & BS_TYPEMASK) == BS_GROUPBOX && r.PtInRect(sampleSlider.CenterPoint()))
+		if(!_tcsicmp(cls, _T("Button")) && (child->GetStyle() & BS_TYPEMASK) == BS_GROUPBOX && r.PtInRect(geo.slider.CenterPoint()))
 		{
-			group = child;
-			groupRect = r;
+			geo.groupWnd = child->m_hWnd;
+			geo.group = r;
 		}
 		CString text;
 		child->GetWindowText(text);
 		if(!_tcsicmp(cls, _T("Static")) && text == _T("Sample Volume"))
 		{
 			sampleLabel = child;
-			labelRect = r;
+			geo.label = r;
 		}
 	}
 	if(!sampleLabel)
-		labelRect.SetRect(sampleSlider.left - step / 2, sampleSlider.top - HighDPISupport::ScalePixels(16, m_hWnd), sampleSlider.right + step / 2, sampleSlider.top - 2);
+		geo.label.SetRect(geo.slider.left - geo.step / 2, geo.slider.top - HighDPISupport::ScalePixels(16, m_hWnd), geo.slider.right + geo.step / 2, geo.slider.top - 2);
 
 	CFont *font = GetFont();
-	const DWORD visible = WS_CHILD | WS_VISIBLE;
+	const DWORD child = WS_CHILD;
 	for(int chip = 0; chip < ChipKinds; chip++)
 	{
-		const int dx = step * (chip + 1);
-		const int labelWidth = step;
-		const int labelCenter = labelRect.CenterPoint().x + dx;
-		m_chipLabel[chip].Create(ChipName(chip), (sampleLabel ? (sampleLabel->GetStyle() | visible) : (visible | SS_CENTER)),
-			CRect(labelCenter - labelWidth / 2, labelRect.top, labelCenter + labelWidth / 2, labelRect.bottom), this);
+		m_chipLabel[chip].Create(ChipName(chip), (sampleLabel ? (sampleLabel->GetStyle() & ~WS_VISIBLE) : SS_CENTER) | child, CRect(), this);
 		m_chipLabel[chip].SetFont(font);
-		CRect r = sampleSlider;
-		r.OffsetRect(dx, 0);
-		m_chipSlider[chip].CreateEx(m_SliderSamplePreAmp.GetExStyle(), m_SliderSamplePreAmp.GetStyle() | visible, r, this, ChipSliderID + chip);
+		m_chipSlider[chip].CreateEx(m_SliderSamplePreAmp.GetExStyle(), (m_SliderSamplePreAmp.GetStyle() & ~WS_VISIBLE) | child, CRect(), this, ChipSliderID + chip);
 		m_chipSlider[chip].SetRange(0, MaxChipPercent);
 		m_chipSlider[chip].SetPageSize(10);
-		r = sampleEdit;
-		r.OffsetRect(dx, 0);
-		m_chipEdit[chip].CreateEx(m_EditSamplePA.GetExStyle(), _T("EDIT"), nullptr, m_EditSamplePA.GetStyle() | visible, r, this, ChipEditID + chip);
+		m_chipEdit[chip].CreateEx(m_EditSamplePA.GetExStyle(), _T("EDIT"), nullptr, (m_EditSamplePA.GetStyle() & ~WS_VISIBLE) | child, CRect(), this, ChipEditID + chip);
 		m_chipEdit[chip].SetFont(font);
-		r = sampleSpin;
-		r.OffsetRect(dx, 0);
-		m_chipSpin[chip].CreateEx(m_SpinSamplePA.GetExStyle(), (m_SpinSamplePA.GetStyle() & ~(UDS_AUTOBUDDY | UDS_ALIGNRIGHT | UDS_ALIGNLEFT)) | visible, r, this, ChipSpinID + chip);
+		m_chipSpin[chip].CreateEx(m_SpinSamplePA.GetExStyle(), (m_SpinSamplePA.GetStyle() & ~(UDS_AUTOBUDDY | UDS_ALIGNRIGHT | UDS_ALIGNLEFT | WS_VISIBLE)) | child, CRect(), this, ChipSpinID + chip);
 		m_chipSpin[chip].SetBuddy(&m_chipEdit[chip]);
 		m_chipSpin[chip].SetRange32(0, MaxChipPercent);
 	}
-	const int chipsRight = rectOf(m_chipSpin[ChipKinds - 1]).right;
-	const int lastColumnRight = labelRect.right + step * ChipKinds;
-	int right = std::max(chipsRight, lastColumnRight) + gap;
-	if(group)
-	{
-		groupRect.right = right;
-		group->SetWindowPos(nullptr, groupRect.left, groupRect.top, groupRect.Width(), groupRect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
-	}
-
-	const CRect vuLeft = rectOf(m_VuMeterLeft), vuRight = rectOf(m_VuMeterRight);
-	const int masterTop = group ? static_cast<int>(groupRect.top) + gap : static_cast<int>(labelRect.top);
-	const int masterBottom = group ? static_cast<int>(groupRect.bottom) : static_cast<int>(vuLeft.bottom);
-	const int left = right + gap * 2;
-	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = labelRect.Height() + 4;
-	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(left, masterTop, left + width, masterTop + label), this);
+	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(), this);
 	m_masterLabel.SetFont(font);
 	m_masterChain.Create(this, 0x4401);
-	m_masterChain.SetWindowPos(nullptr, left, masterTop + label, width, masterBottom - masterTop - label, SWP_NOZORDER | SWP_NOACTIVATE);
+	UpdateChipsShown();
+	LayoutMixer();
+}
+
+
+// Чип показан, если в песне есть его инструмент. PSG и AY делят одну громкость.
+bool CCtrlGeneral::UpdateChipsShown()
+{
+	std::array<bool, ChipKinds> used{};
+	bool sn = false, ay = false;
+	for(SAMPLEINDEX smp = 1; smp <= m_sndFile.GetNumSamples(); smp++)
+	{
+		const ModSample &sample = m_sndFile.GetSample(smp);
+		// У инструментов PSG и Yamaha тот же флаг, что у OPL, поэтому OPL проверяется последним.
+		if(sample.isOPN2)
+		{
+			used[sample.isOPM ? ChipOPM : ChipOPN2] = true;
+		} else if(sample.psg)
+		{
+			used[ChipPSG] = true;
+			(sample.psg->ay ? ay : sn) = true;
+		} else if(sample.uFlags[CHN_ADLIB])
+		{
+			used[ChipOPL] = true;
+		}
+	}
+	if(m_chipLabel[ChipPSG].m_hWnd)
+		m_chipLabel[ChipPSG].SetWindowText(ay && sn ? _T("PSG") : (ay ? _T("AY") : _T("SN76489")));
+	if(used == m_chipShown)
+		return false;
+	m_chipShown = used;
+	return true;
+}
+
+
+void CCtrlGeneral::LayoutMixer()
+{
+	const MixerGeometry &geo = m_mixerGeometry;
+	if(!m_masterChain.m_hWnd)
+		return;
+	const int gap = HighDPISupport::ScalePixels(6, m_hWnd);
+	const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
+	int column = 0;
+	for(int chip = 0; chip < ChipKinds; chip++)
+	{
+		const bool show = m_chipShown[chip];
+		const int dx = geo.step * (column + 1);
+		const int center = geo.label.CenterPoint().x + dx;
+		auto place = [&](CWnd &wnd, CRect r)
+		{
+			wnd.SetWindowPos(nullptr, r.left, r.top, r.Width(), r.Height(), flags | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+		};
+		place(m_chipLabel[chip], CRect(center - geo.step / 2, geo.label.top, center + geo.step / 2, geo.label.bottom));
+		CRect r = geo.slider; r.OffsetRect(dx, 0); place(m_chipSlider[chip], r);
+		r = geo.edit; r.OffsetRect(dx, 0); place(m_chipEdit[chip], r);
+		r = geo.spin; r.OffsetRect(dx, 0); place(m_chipSpin[chip], r);
+		if(show)
+			column++;
+	}
+	const int right = column
+		? std::max(static_cast<int>(geo.spin.right), static_cast<int>(geo.label.right)) + geo.step * column + gap
+		: static_cast<int>(geo.group.right);
+	CRect group = geo.group;
+	if(geo.groupWnd)
+	{
+		group.right = right;
+		::SetWindowPos(geo.groupWnd, nullptr, group.left, group.top, group.Width(), group.Height(), flags);
+	}
+
+	const int masterTop = geo.groupWnd ? static_cast<int>(group.top) + gap : static_cast<int>(geo.label.top);
+	const int masterBottom = geo.groupWnd ? static_cast<int>(group.bottom) : static_cast<int>(geo.vuLeft.bottom);
+	const int left = (geo.groupWnd ? static_cast<int>(group.right) : right) + gap * 2;
+	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = geo.label.Height() + 4;
+	m_masterLabel.SetWindowPos(nullptr, left, masterTop, width, label, flags);
+	m_masterChain.SetWindowPos(nullptr, left, masterTop + label, width, masterBottom - masterTop - label, flags);
 
 	// Индикатор уровня — в конец ряда.
 	const int vuX = left + width + gap * 2;
-	m_VuMeterLeft.SetWindowPos(nullptr, vuX, vuLeft.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-	m_VuMeterRight.SetWindowPos(nullptr, vuX + (vuRight.left - vuLeft.left), vuRight.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+	m_VuMeterLeft.SetWindowPos(nullptr, vuX, geo.vuLeft.top, 0, 0, SWP_NOSIZE | flags);
+	m_VuMeterRight.SetWindowPos(nullptr, vuX + (geo.vuRight.left - geo.vuLeft.left), geo.vuRight.top, 0, 0, SWP_NOSIZE | flags);
+	Invalidate();
 }
 
 
@@ -404,6 +458,8 @@ void CCtrlGeneral::OnTapTempo()
 void CCtrlGeneral::UpdateView(UpdateHint hint, CObject *pHint)
 {
 	if (pHint == this) return;
+	if((hint.GetType()[HINT_MODTYPE] || hint.ToType<SampleHint>().GetType()[HINT_SAMPLEINFO]) && UpdateChipsShown())
+		LayoutMixer();
 	if(hint.ToType<GeneralHint>().GetType()[HINT_MODGENERAL | HINT_MODTYPE])
 		ShowChipVolumes();
 	FlagSet<HintType> hintType = hint.GetType();

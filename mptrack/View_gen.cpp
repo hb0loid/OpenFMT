@@ -19,6 +19,7 @@
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "resource.h"
+#include "TrackerSettings.h"
 #include "WindowMessages.h"
 #include "../soundlib/mod_specifications.h"
 
@@ -35,7 +36,9 @@ enum StripPart : UINT
 	partColor, partName, partVolume, partVolumeSpin, partVolumeSlider,
 	partPan, partPanSpin, partPanSlider, partMute, partSurround, partChain,
 };
-constexpr UINT ShowChannelsID = 0x4F00, ShowInstrumentsID = 0x4F01, ScrollBarID = 0x4F02, EmptyTextID = 0x4F03;
+constexpr UINT ShowChannelsID = 0x4F00, ShowInstrumentsID = 0x4F01, ScrollBarID = 0x4F02, EmptyTextID = 0x4F03, PerPageID = 0x4F04;
+// Варианты числа полосок на странице; 0 — сколько влезет в окно.
+constexpr int PerPageChoices[] = {0, 1, 2, 4, 8, 16, 32};
 }
 
 
@@ -51,6 +54,7 @@ BEGIN_MESSAGE_MAP(CViewGlobals, CFormView)
 	ON_CONTROL_RANGE(EN_UPDATE, FirstStripID, FirstStripID + 0xFFF, &CViewGlobals::OnStripEdit)
 	ON_COMMAND(ShowChannelsID, &CViewGlobals::OnShowChannels)
 	ON_COMMAND(ShowInstrumentsID, &CViewGlobals::OnShowInstruments)
+	ON_CBN_SELCHANGE(PerPageID, &CViewGlobals::OnPerPageChanged)
 	ON_MESSAGE(WM_MOD_MDIACTIVATE,   &CViewGlobals::OnMDIDeactivate)
 	ON_MESSAGE(WM_MOD_MDIDEACTIVATE, &CViewGlobals::OnMDIDeactivate)
 	ON_MESSAGE(WM_MOD_UNLOCKCONTROLS, &CViewGlobals::OnUnlockControls)
@@ -93,6 +97,18 @@ void CViewGlobals::OnInitialUpdate()
 	m_showInstruments.SetFont(CFont::FromHandle(font));
 	m_showChannels.SetCheck(m_mode == Mode::Channels ? BST_CHECKED : BST_UNCHECKED);
 	m_showInstruments.SetCheck(m_mode == Mode::Instruments ? BST_CHECKED : BST_UNCHECKED);
+	m_perPageLabel.Create(_T("Per page:"), WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_CENTERIMAGE, CRect(), this);
+	m_perPageLabel.SetFont(CFont::FromHandle(font));
+	m_perPage.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, CRect(), this, PerPageID);
+	m_perPage.SetFont(CFont::FromHandle(font));
+	for(int choice : PerPageChoices)
+	{
+		const int item = m_perPage.AddString(choice ? mpt::cfmt::val(choice) : CString(_T("Fit window")));
+		if(choice == TrackerSettings::Instance().generalStripsPerPage)
+			m_perPage.SetCurSel(item);
+	}
+	if(m_perPage.GetCurSel() < 0)
+		m_perPage.SetCurSel(0);
 	m_scrollBar.Create(WS_CHILD | SBS_HORZ, CRect(), this, ScrollBarID);
 	m_emptyText.Create(_T("This song has no instruments."), WS_CHILD | SS_LEFT, CRect(), this, EmptyTextID);
 	m_emptyText.SetFont(CFont::FromHandle(font));
@@ -179,10 +195,14 @@ void CViewGlobals::Layout()
 
 	m_showChannels.SetWindowPos(nullptr, margin, margin, px(80), buttonHeight, SWP_NOZORDER | SWP_NOACTIVATE);
 	m_showInstruments.SetWindowPos(nullptr, margin + px(82), margin, px(80), buttonHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+	m_perPageLabel.SetWindowPos(nullptr, margin + px(170), margin, px(60), buttonHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+	m_perPage.SetWindowPos(nullptr, margin + px(234), margin, px(90), px(200), SWP_NOZORDER | SWP_NOACTIVATE);
 	m_emptyText.SetWindowPos(nullptr, margin, margin + buttonHeight + px(10), px(300), px(20), SWP_NOZORDER | SWP_NOACTIVATE);
 
 	const uint32 count = ItemCount();
-	const size_t fits = static_cast<size_t>(std::max(1, (client.Width() - margin * 2 + gap) / (width + gap)));
+	size_t fits = static_cast<size_t>(std::max(1, (client.Width() - margin * 2 + gap) / (width + gap)));
+	if(const int perPage = TrackerSettings::Instance().generalStripsPerPage; perPage > 0)
+		fits = std::min(fits, static_cast<size_t>(perPage));
 	const size_t wanted = std::min(fits, static_cast<size_t>(std::max(count, uint32(1))));
 	const bool needScroll = count > fits;
 	const int scrollHeight = needScroll ? GetSystemMetrics(SM_CYHSCROLL) : 0;
@@ -625,6 +645,17 @@ void CViewGlobals::OnShowInstruments()
 		return;
 	m_mode = Mode::Instruments;
 	m_first = 0;
+	Layout();
+	FillStrips();
+}
+
+
+void CViewGlobals::OnPerPageChanged()
+{
+	const int sel = m_perPage.GetCurSel();
+	if(sel < 0 || sel >= static_cast<int>(std::size(PerPageChoices)))
+		return;
+	TrackerSettings::Instance().generalStripsPerPage = PerPageChoices[sel];
 	Layout();
 	FillStrips();
 }

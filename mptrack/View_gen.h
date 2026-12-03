@@ -46,6 +46,8 @@ protected:
 	};
 	std::vector<std::unique_ptr<Strip>> m_strips;
 	CButton m_showChannels, m_showInstruments;
+	CStatic m_perPageLabel;
+	CComboBox m_perPage;
 	CScrollBar m_scrollBar;
 	CStatic m_emptyText;
 	Mode m_mode = Mode::Channels;
@@ -89,6 +91,7 @@ protected:
 	afx_msg void OnStripEdit(UINT id);
 	afx_msg void OnShowChannels();
 	afx_msg void OnShowInstruments();
+	afx_msg void OnPerPageChanged();
 	afx_msg void OnEditUndo();
 	afx_msg void OnEditRedo();
 	afx_msg void OnUpdateUndo(CCmdUI *pCmdUI);
