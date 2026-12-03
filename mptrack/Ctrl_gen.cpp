@@ -222,6 +222,9 @@ void CCtrlGeneral::CreateMixer()
 	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(), this);
 	m_masterLabel.SetFont(font);
 	m_masterChain.Create(this, 0x4401);
+	m_sendLabel.Create(_T("Send effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(), this);
+	m_sendLabel.SetFont(font);
+	m_sendChain.Create(this, 0x4402);
 	UpdateChipsShown();
 	LayoutMixer();
 }
@@ -297,9 +300,13 @@ void CCtrlGeneral::LayoutMixer()
 	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = geo.label.Height() + 4;
 	m_masterLabel.SetWindowPos(nullptr, left, masterTop, width, label, flags);
 	m_masterChain.SetWindowPos(nullptr, left, masterTop + label, width, masterBottom - masterTop - label, flags);
+	// Цепочка посыла: каналы шлют в неё долю звука регулятором Send на полоске.
+	const int sendLeft = left + width + gap * 2;
+	m_sendLabel.SetWindowPos(nullptr, sendLeft, masterTop, width, label, flags);
+	m_sendChain.SetWindowPos(nullptr, sendLeft, masterTop + label, width, masterBottom - masterTop - label, flags);
 
 	// Индикатор уровня — в конец ряда.
-	const int vuX = left + width + gap * 2;
+	const int vuX = sendLeft + width + gap * 2;
 	m_VuMeterLeft.SetWindowPos(nullptr, vuX, geo.vuLeft.top, 0, 0, SWP_NOSIZE | flags);
 	m_VuMeterRight.SetWindowPos(nullptr, vuX + (geo.vuRight.left - geo.vuLeft.left), geo.vuRight.top, 0, 0, SWP_NOSIZE | flags);
 	Invalidate();
@@ -468,9 +475,14 @@ void CCtrlGeneral::UpdateView(UpdateHint hint, CObject *pHint)
 	if(m_masterChain.m_hWnd)
 	{
 		if(updateAll)
+		{
 			m_masterChain.SetTarget(m_sndFile.GetModSpecifications().supportsPlugins ? &m_modDoc : nullptr, ChainTarget::ForMaster());
-		else if(hint.ToType<PluginHint>().GetType()[HINT_MIXPLUGINS | HINT_PLUGINNAMES])
+			m_sendChain.SetTarget(m_sndFile.GetModSpecifications().supportsPlugins ? &m_modDoc : nullptr, ChainTarget::ForSend());
+		} else if(hint.ToType<PluginHint>().GetType()[HINT_MIXPLUGINS | HINT_PLUGINNAMES])
+		{
 			m_masterChain.Refresh();
+			m_sendChain.Refresh();
+		}
 	}
 
 	const auto resamplingModes = Resampling::AllModes();

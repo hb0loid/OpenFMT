@@ -299,6 +299,63 @@ struct MixLoopState
 };
 
 
+// Доля звука канала для посыла: настройка канала узора, которому принадлежит голос.
+float CSoundFile::SendLevel(const ModChannel &chn, CHANNELINDEX channel) const
+{
+	const CHANNELINDEX pattern = (channel < GetNumChannels()) ? channel : (chn.nMasterChn ? static_cast<CHANNELINDEX>(chn.nMasterChn - 1) : CHANNELINDEX_INVALID);
+	if(pattern >= GetNumChannels())
+		return 0.0f;
+	return std::min(ChnSettings[pattern].sendLevel, uint8(100)) / 100.0f;
+}
+
+
+// Вход цепочки посыла на этот блок. Его нет, если цепочки нет или никто в неё не шлёт.
+void CSoundFile::BeginSends(int count)
+{
+	m_sendBuffer = nullptr;
+	m_chipSendsUsed = 0;
+	if(!m_loadedPlugins || m_sendPlugin < 1 || m_sendPlugin > MAX_MIXPLUGINS)
+		return;
+	IMixPlugin *plugin = m_MixPlugins[m_sendPlugin - 1].pMixPlugin;
+	if(plugin == nullptr || plugin->m_MixState.pMixBuffer == nullptr)
+		return;
+	bool any = false;
+	for(CHANNELINDEX c = 0; c < GetNumChannels(); c++)
+		any = any || ChnSettings[c].sendLevel > 0;
+	if(!any)
+		return;
+	SNDMIXPLUGINSTATE &mixState = plugin->m_MixState;
+	if(!(mixState.dwFlags & SNDMIXPLUGINSTATE::psfMixReady))
+	{
+		StereoFill(mixState.pMixBuffer, count, mixState.nVolDecayR, mixState.nVolDecayL);
+		mixState.dwFlags |= SNDMIXPLUGINSTATE::psfMixReady;
+	}
+	m_sendBuffer = mixState.pMixBuffer;
+}
+
+
+// Голоса чипов с посылом: из своего буфера — туда, куда шли бы, и долю в посыл.
+void CSoundFile::FinishChipSends(int count)
+{
+	bool sent = false;
+	for(size_t i = 0; i < m_chipSendsUsed; i++)
+	{
+		const ChipSend &send = m_chipSends[i];
+		for(int s = 0; s < count * 2; s++)
+		{
+			const int32 v = send.buffer[s];
+			send.dest[s] += v;
+			if(m_sendBuffer)
+				m_sendBuffer[s] += static_cast<mixsample_t>(v * send.level);
+			sent = sent || v != 0;
+		}
+	}
+	if(sent && m_sendBuffer)
+		m_MixPlugins[m_sendPlugin - 1].pMixPlugin->ResetSilence();
+	m_chipSendsUsed = 0;
+}
+
+
 // Render count * number of channels samples
 // Голоса чипов идут туда же, куда шёл бы сэмпл канала: во вход плагина
 // канала или инструмента. Без плагинов — nullptr, всё в общий буфер.
@@ -307,6 +364,7 @@ const ChipRoute *CSoundFile::PrepareChipRoute(int count)
 	if(!m_loadedPlugins)
 		return nullptr;
 	m_chipRoute.main = MixSoundBuffer;
+	m_chipSendsUsed = 0;
 	bool any = false;
 	for(CHANNELINDEX c = 0; c < MAX_CHANNELS; c++)
 	{
@@ -314,18 +372,35 @@ const ChipRoute *CSoundFile::PrepareChipRoute(int count)
 		const ModChannel &chn = m_PlayState.Chn[c];
 		if(!chn.dwFlags[CHN_ADLIB])
 			continue;
+		int32 *dest = nullptr;
 		const PLUGINDEX plugin = GetBestPlugin(chn, c, PrioritiseInstrument, RespectMutes);
-		if(plugin < 1 || plugin > MAX_MIXPLUGINS || m_MixPlugins[plugin - 1].pMixPlugin == nullptr)
-			continue;
-		SNDMIXPLUGINSTATE &mixState = m_MixPlugins[plugin - 1].pMixPlugin->m_MixState;
-		if(!mixState.pMixBuffer)
-			continue;
-		if(!(mixState.dwFlags & SNDMIXPLUGINSTATE::psfMixReady))
+		if(plugin >= 1 && plugin <= MAX_MIXPLUGINS && m_MixPlugins[plugin - 1].pMixPlugin != nullptr)
 		{
-			StereoFill(mixState.pMixBuffer, count, mixState.nVolDecayR, mixState.nVolDecayL);
-			mixState.dwFlags |= SNDMIXPLUGINSTATE::psfMixReady;
+			SNDMIXPLUGINSTATE &mixState = m_MixPlugins[plugin - 1].pMixPlugin->m_MixState;
+			if(mixState.pMixBuffer)
+			{
+				if(!(mixState.dwFlags & SNDMIXPLUGINSTATE::psfMixReady))
+				{
+					StereoFill(mixState.pMixBuffer, count, mixState.nVolDecayR, mixState.nVolDecayL);
+					mixState.dwFlags |= SNDMIXPLUGINSTATE::psfMixReady;
+				}
+				dest = mixState.pMixBuffer;
+			}
 		}
-		m_chipRoute.channel[c] = mixState.pMixBuffer;
+		// Посыл: голос сначала в свой буфер, после чипов он делится (FinishChipSends).
+		if(const float level = m_sendBuffer ? SendLevel(chn, c) : 0.0f; level > 0.0f && dest != m_sendBuffer)
+		{
+			if(m_chipSendsUsed == m_chipSends.size())
+				m_chipSends.emplace_back();
+			ChipSend &send = m_chipSends[m_chipSendsUsed++];
+			send.buffer.assign(count * 2, 0);
+			send.dest = dest ? dest : MixSoundBuffer;
+			send.level = level;
+			dest = send.buffer.data();
+		}
+		if(dest == nullptr)
+			continue;
+		m_chipRoute.channel[c] = dest;
 		any = true;
 	}
 	return any ? &m_chipRoute : nullptr;
@@ -461,6 +536,45 @@ bool CSoundFile::MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bo
 			scopeTap.channel = chn.nMasterChn ? static_cast<CHANNELINDEX>(chn.nMasterChn - 1) : channel;
 			scopeTap.count = count;
 			std::copy(pbuffer, pbuffer + count * 2, scopeTap.before.begin());
+		}
+
+		// Посыл: доля вклада канала (разница буфера до и после) — во вход цепочки посыла.
+		struct SendTap
+		{
+			mixsample_t *buffer = nullptr, *send = nullptr;
+			IMixPlugin *plugin = nullptr;
+			float level = 0;
+			int count = 0;
+			std::array<mixsample_t, MIXBUFFERSIZE * 2> before;
+			~SendTap()
+			{
+				if(!send)
+					return;
+				bool any = false;
+				for(int i = 0; i < count * 2; i++)
+				{
+					const mixsample_t d = buffer[i] - before[i];
+					if(d != 0)
+					{
+						send[i] += static_cast<mixsample_t>(d * level);
+						any = true;
+					}
+				}
+				if(any)
+					plugin->ResetSilence();
+			}
+		} sendTap;
+		if(m_sendBuffer != nullptr && count <= MIXBUFFERSIZE)
+		{
+			if(const float level = SendLevel(chn, channel); level > 0.0f && pbuffer != m_sendBuffer)
+			{
+				sendTap.buffer = pbuffer;
+				sendTap.send = m_sendBuffer;
+				sendTap.plugin = m_MixPlugins[m_sendPlugin - 1].pMixPlugin;
+				sendTap.level = level;
+				sendTap.count = count;
+				std::copy(pbuffer, pbuffer + count * 2, sendTap.before.begin());
+			}
 		}
 
 		if(chn.isPaused)

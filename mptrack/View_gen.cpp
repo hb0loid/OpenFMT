@@ -35,7 +35,7 @@ constexpr UINT StripIDs = 16;
 enum StripPart : UINT
 {
 	partColor, partName, partVolume, partVolumeSpin, partVolumeSlider,
-	partPan, partPanSpin, partPanSlider, partMute, partSurround, partChain,
+	partPan, partPanSpin, partPanSlider, partMute, partSurround, partChain, partSendSlider,
 };
 constexpr UINT ShowChannelsID = 0x4F00, ShowInstrumentsID = 0x4F01, ScrollBarID = 0x4F02, EmptyTextID = 0x4F03, PerPageID = 0x4F04;
 // Варианты числа полосок на странице; 0 — сколько влезет в окно.
@@ -169,9 +169,13 @@ void CViewGlobals::CreateStrip(Strip &strip, size_t index)
 	strip.panSlider.Create(child | WS_TABSTOP | TBS_AUTOTICKS | TBS_BOTH, none, this, base + partPanSlider);
 	strip.mute.Create(_T("Mute"), child | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, none, this, base + partMute);
 	strip.surround.Create(_T("Surround"), child | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, none, this, base + partSurround);
+	strip.sendLabel.Create(_T("Send:"), child | SS_LEFT | SS_CENTERIMAGE, none, this);
+	strip.sendSlider.Create(child | WS_TABSTOP | TBS_NOTICKS | TBS_BOTH, none, this, base + partSendSlider);
+	strip.sendSlider.SetRange(0, 100);
+	strip.sendSlider.SetPageSize(10);
 	strip.effectsLabel.Create(_T("Effects:"), child | SS_LEFT | SS_CENTERIMAGE, none, this);
 	strip.chain.Create(this, base + partChain);
-	for(CWnd *wnd : std::initializer_list<CWnd *>{&strip.title, &strip.name, &strip.volumeLabel, &strip.volume, &strip.panLabel, &strip.pan, &strip.mute, &strip.surround, &strip.effectsLabel})
+	for(CWnd *wnd : std::initializer_list<CWnd *>{&strip.title, &strip.name, &strip.volumeLabel, &strip.volume, &strip.panLabel, &strip.pan, &strip.mute, &strip.surround, &strip.sendLabel, &strip.effectsLabel})
 		wnd->SetFont(font);
 	strip.name.LimitText(MAX_CHANNELNAME - 1);
 	strip.volumeSpin.SetBuddy(&strip.volume);
@@ -253,7 +257,10 @@ void CViewGlobals::Layout()
 		y += px(32);
 		place(strip.mute, x, y, w / 2 - px(2), px(22));
 		place(strip.surround, x + w / 2 + px(2), y, w - w / 2 - px(2), px(22));
-		y += px(30);
+		y += px(28);
+		place(strip.sendLabel, x, y, px(64), lineHeight);
+		place(strip.sendSlider, x + px(60), y, w - px(58), lineHeight);
+		y += lineHeight + px(6);
 		place(strip.effectsLabel, x, y, w, px(16));
 		y += px(18);
 		place(strip.chain, x, y, w, std::max(px(40), bottom - pad - y));
@@ -287,6 +294,9 @@ void CViewGlobals::FillStrip(Strip &strip)
 	{
 		wnd->ShowWindow(show);
 	}
+	const int showSend = (hasItem && m_mode == Mode::Channels) ? SW_SHOW : SW_HIDE;
+	strip.sendLabel.ShowWindow(showSend);
+	strip.sendSlider.ShowWindow(showSend);
 	if(!hasItem)
 	{
 		strip.color.ShowWindow(SW_HIDE);
@@ -323,6 +333,9 @@ void CViewGlobals::FillStrip(Strip &strip)
 		strip.surround.EnableWindow(itLike);
 		strip.surround.SetCheck(settings.dwFlags[CHN_SURROUND] ? BST_CHECKED : BST_UNCHECKED);
 		strip.chain.SetTarget(plugins ? doc : nullptr, ChainTarget::ForChannel(chn));
+		strip.sendSlider.SetPos(settings.sendLevel);
+		strip.sendSlider.EnableWindow(plugins);
+		strip.sendLabel.SetWindowText(MPT_CFORMAT("Send: {}%")(settings.sendLevel));
 	} else
 	{
 		const INSTRUMENTINDEX ins = static_cast<INSTRUMENTINDEX>(strip.item);
@@ -609,6 +622,23 @@ void CViewGlobals::OnHScroll(UINT nSBCode, UINT nPos, CScrollBar *pScrollBar)
 	Strip *strip = StripFromID(static_cast<UINT>(pScrollBar->GetDlgCtrlID()), part);
 	if(!strip)
 		return;
+	if(part == partSendSlider)
+	{
+		if(m_mode != Mode::Channels || strip->item >= doc->GetNumChannels())
+			return;
+		const CHANNELINDEX chn = static_cast<CHANNELINDEX>(strip->item);
+		const uint8 level = static_cast<uint8>(std::clamp(strip->sendSlider.GetPos(), 0, 100));
+		CSoundFile &sndFile = doc->GetSoundFile();
+		if(sndFile.ChnSettings[chn].sendLevel != level)
+		{
+			PrepareUndo(chn);
+			sndFile.ChnSettings[chn].sendLevel = level;
+			strip->sendLabel.SetWindowText(MPT_CFORMAT("Send: {}%")(level));
+			doc->SetModified();
+			doc->UpdateAllViews(this, GeneralHint(chn).Channels());
+		}
+		return;
+	}
 	CSliderCtrl &slider = (part == partVolumeSlider) ? strip->volumeSlider : strip->panSlider;
 	const int pos = slider.GetPos();
 	if(part == partVolumeSlider)

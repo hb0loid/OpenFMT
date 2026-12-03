@@ -71,8 +71,8 @@ public:
 		HWND groupWnd = nullptr;
 	} m_mixerGeometry;
 	// Эффекты на весь микс.
-	CStatic m_masterLabel;
-	PluginChainCtrl m_masterChain;
+	CStatic m_masterLabel, m_sendLabel;
+	PluginChainCtrl m_masterChain, m_sendChain;
 	std::unique_ptr<Util::MultimediaClock> m_tapTimer;
 	bool m_editsLocked = false;
 

@@ -40,6 +40,8 @@ protected:
 		CSpinButtonCtrl volumeSpin, panSpin;
 		CSliderCtrl volumeSlider, panSlider;
 		CButton mute, surround;
+		CStatic sendLabel;
+		CSliderCtrl sendSlider;  // доля в цепочку посыла, только у каналов
 		PluginChainCtrl chain;
 		CRect frame, meter;  // рамка полоски и место шкалы уровня
 		uint8 vuLeft = 0, vuRight = 0;

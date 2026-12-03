@@ -313,6 +313,7 @@ samplecount_t CSoundFile::Read(samplecount_t count, IAudioTarget &target, IAudio
 		if(m_channelScopes != nullptr && m_channelScopes->IsEnabled())
 			m_channelScopes->BeginBlock(countChunk);
 
+		BeginSends(countChunk);
 		CreateStereoMix(countChunk);
 
 		if(m_opl)
@@ -320,6 +321,7 @@ samplecount_t CSoundFile::Read(samplecount_t count, IAudioTarget &target, IAudio
 			// Осциллографы по каналам стоят денег только когда их видно.
 			ChannelScopes *const scopes = (m_channelScopes != nullptr && m_channelScopes->IsEnabled()) ? m_channelScopes : nullptr;
 			m_opl->Mix(MixSoundBuffer, countChunk, m_OPLVolumeFactor * m_nVSTiVolume / 48, m_PlayState.Chn.data(), m_chipVolume.data(), scopes, PrepareChipRoute(countChunk));
+			FinishChipSends(countChunk);
 		}
 		if(m_famiChip)
 		{

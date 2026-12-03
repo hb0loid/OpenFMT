@@ -2676,6 +2676,15 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 			packed |= static_cast<uint64>(m_chipVolume[i]) << (16 * i);
 		WriteModular(f, MagicLE("FCHV"), packed);
 	}
+	// Посыл: слот начала общей цепочки (16 бит) и байт доли на канал.
+	if(m_sendPlugin != 0 || std::any_of(ChnSettings.begin(), ChnSettings.end(), [](const ModChannelSettings &c) { return c.sendLevel != 0; }))
+	{
+		const CHANNELINDEX numChannels = GetNumChannels();
+		WriteModularHeader(f, MagicLE("FSND"), 2 + numChannels);
+		mpt::IO::WriteIntLE<uint16>(f, m_sendPlugin);
+		for(CHANNELINDEX i = 0; i < numChannels; i++)
+			mpt::IO::WriteIntLE<uint8>(f, ChnSettings[i].sendLevel);
+	}
 	// Число чипов (полифония). Старые сборки поле пропустят и сыграют на одном.
 	// Число чипов: байт на YM2612, YM2151 и SN76489. Старые сборки читали два
 	// байта и третий пропустят.
@@ -2993,6 +3002,17 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 					const size_t start = famiTrackerData.size();
 					famiTrackerData.resize(start + size);
 					chunk.ReadRaw(mpt::as_span(reinterpret_cast<std::byte *>(famiTrackerData.data() + start), size));
+				}
+				break;
+			case MagicLE("FSND"):
+				// Посыл: слот цепочки и доли каналов.
+				if(size >= 2)
+				{
+					const uint16 plugin = chunk.ReadUint16LE();
+					m_sendPlugin = static_cast<PLUGINDEX>(plugin <= MAX_MIXPLUGINS ? plugin : 0);
+					const CHANNELINDEX numChannels = std::min(static_cast<CHANNELINDEX>(std::min(size_t(size - 2), size_t(MAX_BASECHANNELS))), GetNumChannels());
+					for(CHANNELINDEX i = 0; i < numChannels; i++)
+						ChnSettings[i].sendLevel = std::min(chunk.ReadUint8(), uint8(100));
 				}
 				break;
 			case MagicLE("FCHV"):

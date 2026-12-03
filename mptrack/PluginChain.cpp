@@ -39,6 +39,8 @@ PLUGINDEX Start(const CSoundFile &sndFile, ChainTarget target)
 		first = sndFile.ChnSettings[target.index].nMixPlugin;
 	else if(target.kind == ChainTarget::Instrument && target.index >= 1 && target.index <= sndFile.GetNumInstruments() && sndFile.Instruments[target.index])
 		first = sndFile.Instruments[target.index]->nMixPlug;
+	else if(target.kind == ChainTarget::Send)
+		first = sndFile.m_sendPlugin;
 	if(first < 1 || first > MAX_MIXPLUGINS)
 		return PLUGINDEX_INVALID;
 	return first - 1;
@@ -52,6 +54,8 @@ void SetStart(CSoundFile &sndFile, ChainTarget target, PLUGINDEX slot)
 		sndFile.ChnSettings[target.index].nMixPlugin = value;
 	else if(target.kind == ChainTarget::Instrument && target.index >= 1 && target.index <= sndFile.GetNumInstruments() && sndFile.Instruments[target.index])
 		sndFile.Instruments[target.index]->nMixPlug = value;
+	else if(target.kind == ChainTarget::Send)
+		sndFile.m_sendPlugin = value;
 }
 
 
@@ -173,6 +177,7 @@ int PluginChain::Users(const CSoundFile &sndFile, PLUGINDEX slot)
 		users += contains(ChainTarget::ForChannel(chn)) ? 1 : 0;
 	for(INSTRUMENTINDEX ins = 1; ins <= sndFile.GetNumInstruments(); ins++)
 		users += contains(ChainTarget::ForInstrument(ins)) ? 1 : 0;
+	users += contains(ChainTarget::ForSend()) ? 1 : 0;
 	return users;
 }
 
@@ -281,6 +286,8 @@ bool PluginChain::Remove(CModDoc &doc, ChainTarget target, size_t position)
 			if(sndFile.Instruments[ins] && sndFile.Instruments[ins]->nMixPlug == slot + 1u)
 				sndFile.Instruments[ins]->nMixPlug = (next != PLUGINDEX_INVALID) ? next + 1 : 0;
 		}
+		if(sndFile.m_sendPlugin == slot + 1u)
+			sndFile.m_sendPlugin = (next != PLUGINDEX_INVALID) ? next + 1 : 0;
 		if(plug.IsMasterEffect() && next != PLUGINDEX_INVALID)
 			sndFile.m_MixPlugins[next].SetMasterEffect(true);
 		plug.SetOutputToMaster();

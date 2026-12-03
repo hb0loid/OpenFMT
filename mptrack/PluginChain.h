@@ -21,13 +21,14 @@ class CSoundFile;
 
 struct ChainTarget
 {
-	enum Kind : uint8 { Channel, Instrument, Master };
+	enum Kind : uint8 { Channel, Instrument, Master, Send };
 	Kind kind = Channel;
 	uint32 index = 0;  // канал с нуля, инструмент с единицы; у мастера не нужен
 
 	static ChainTarget ForChannel(CHANNELINDEX chn) { return {Channel, chn}; }
 	static ChainTarget ForInstrument(INSTRUMENTINDEX ins) { return {Instrument, ins}; }
 	static ChainTarget ForMaster() { return {Master, 0}; }
+	static ChainTarget ForSend() { return {Send, 0}; }
 };
 
 namespace PluginChain
