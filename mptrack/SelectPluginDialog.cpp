@@ -728,6 +728,7 @@ void CSelectPluginDlg::OnAddPlugin()
 	}
 	if(update)
 	{
+		theApp.GetPluginCache().Flush();
 		// Force selection to last added plug.
 		UpdatePluginsList(plugLib);
 	} else
@@ -809,6 +810,7 @@ VSTPluginLib *CSelectPluginDlg::ScanPlugins(const mpt::PathString &path, CWnd *p
 
 	if(update)
 	{
+		theApp.GetPluginCache().Flush();
 		// Force selection to last added plug.
 		Reporting::Information(MPT_AFORMAT("Found {} plugin{}.")(files, files == 1 ? "" : "s").c_str(), parent);
 		return plugLib;

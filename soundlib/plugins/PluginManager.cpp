@@ -484,7 +484,7 @@ std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &
 		if(!exists || BridgeWrapper::GetPluginBinaryType(binary) != PluginArch_amd64)
 			return {};
 		std::vector<VSTPluginLib *> result;
-		for(auto &candidate : ScanVst3Effects(dllPath))
+		for(auto &candidate : ScanVst3Effects(dllPath, fromCache))
 		{
 			if(shellPluginID && candidate.shellPluginID != shellPluginID)
 				continue;
