@@ -783,6 +783,9 @@ struct FurSong
 	std::vector<FurVoice> voices;
 	std::vector<std::pair<uint8, uint8>> psgLanes;
 	std::vector<std::string> channelNames;
+	// Номер канала YM2612 у голоса FM (0–5) и оператор расширенного канала 3
+	// (0–3, -1 — обычный канал). Пусто — каналы FM идут подряд по шесть.
+	std::vector<int8> fmChannel, extOp;
 	std::array<bool, 32> noEasyNoise{}, noPhaseReset{};
 	std::string title, author, comment;
 	double tuningRatio = 1.0;
@@ -1132,6 +1135,8 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 		switch(chip)
 		{
 		case 0x83: channels = 6; name = "YM2612"; voice = FurVoice::OPN2; break;
+		// Расширенный канал 3: FM 1, FM 2, четыре оператора FM 3, FM 4–6.
+		case 0xa0: channels = 9; name = "YM2612"; voice = FurVoice::OPN2; break;
 		case 0x03: channels = 4; name = "PSG"; voice = FurVoice::PSG; break;
 		case 0x82: channels = 8; name = "YM2151"; voice = FurVoice::OPM; break;
 		case 0xb8: channels = 8; name = "YMZ280B"; break;
@@ -1143,9 +1148,14 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 		for(uint8 c = 0; c < channels; c++)
 		{
 			const bool noise = voice == FurVoice::PSG && c == 3;
+			const bool ext = chip == 0xa0;
+			const int8 op = (ext && c >= 2 && c < 6) ? static_cast<int8>(c - 2) : int8(-1);
+			const int8 fm = voice != FurVoice::OPN2 ? int8(-1) : !ext ? static_cast<int8>(c) : op >= 0 ? int8(2) : static_cast<int8>(c < 2 ? c : c - 3);
 			voices.push_back(noise ? FurVoice::Noise : voice);
 			song.psgLanes.emplace_back(static_cast<uint8>(i), c);
-			song.channelNames.push_back(noise ? "PSG Noise" : std::string(name) + " " + std::to_string(c + 1));
+			song.fmChannel.push_back(fm);
+			song.extOp.push_back(op);
+			song.channelNames.push_back(noise ? "PSG Noise" : op >= 0 ? std::string(name) + " 3 OP" + std::to_string(op + 1) : std::string(name) + " " + std::to_string(fm >= 0 ? fm + 1 : c + 1));
 		}
 	}
 	if(voices.empty() || voices.size() + 1 > MAX_BASECHANNELS)
@@ -1368,6 +1378,9 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	size_t unsupported = song.unsupported;
 	if(voices.empty() || speeds.empty() || arrangement.size() < voices.size() * orders)
 		return false;
+	// Номер канала YM2612 и оператор расширенного канала 3 (см. FurSong).
+	const auto fmChannelOf = [&song](size_t c) { return c < song.fmChannel.size() ? song.fmChannel[c] : static_cast<int8>(c % 6); };
+	const auto extOpOf = [&song](size_t c) { return c < song.extOp.size() ? song.extOp[c] : int8(-1); };
 	// Furnace держит набор скоростей и чередует их по строкам, а эффекты 09xx и
 	// 0Fxx меняют их по отдельности. Если песня начинается с равных скоростей,
 	// а эффект потом их разводит, чередование обязан вести служебный канал: без
@@ -1394,7 +1407,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 				{
 					if(instrumentVoice[row.instrument] == 0xff)
 						instrumentVoice[row.instrument] = static_cast<uint8>(voices[channel]);
-					if(voices[channel] == FurVoice::OPN2 && channel % 6 == 5)
+					if(voices[channel] == FurVoice::OPN2 && fmChannelOf(channel) == 5)
 						instrumentOnDac[row.instrument] = true;
 				}
 				for(const auto &[code, value] : row.effects)
@@ -1592,6 +1605,42 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		}
 	}
 
+	// Инструмент FM на канале оператора расширенного канала 3 — копия с
+	// номером оператора во флагах LFO: движок отдаёт ноту этому оператору
+	// третьего голоса YM2612, а инструмент ставит алгоритм и сам оператор.
+	std::map<std::pair<int, int>, INSTRUMENTINDEX> extInstruments;
+	const auto assignExt = [&](int furIns, int op) -> INSTRUMENTINDEX
+	{
+		if(furIns < 0 || furIns >= instrumentCount || furInstruments[furIns].type != 1)
+			return furIns >= 0 ? static_cast<INSTRUMENTINDEX>(furIns + 1) : 0;
+		auto &mapped = extInstruments[{furIns, op}];
+		if(mapped)
+			return mapped;
+		const ModInstrument *source = Instruments[furIns + 1];
+		const SAMPLEINDEX from = source ? source->Keyboard[NOTE_MIDDLEC - NOTE_MIN] : 0;
+		if(!source || !from || m_nInstruments >= 255 || m_nSamples >= MAX_SAMPLES - 1)
+			return static_cast<INSTRUMENTINDEX>(furIns + 1);
+		const auto smp = ++m_nSamples;
+		const ModSample &original = Samples[from];
+		ModSample &sample = Samples[smp];
+		sample.Initialize(MOD_TYPE_MPT);
+		sample.SetAdlib(true);
+		sample.nC5Speed = original.nC5Speed;
+		sample.isOPN2 = true;
+		sample.uFlags.set(SMP_NODEFAULTVOLUME);
+		sample.opn2 = original.opn2;
+		sample.fmLfo = original.fmLfo;
+		sample.fmLfo[FMLfoFlags] = static_cast<uint8>((sample.fmLfo[FMLfoFlags] & ~FMLfoExt3Mask) | ((op + 1) << FMLfoExt3Shift));
+		m_szNames[smp] = furInstruments[furIns].name + " (OP" + std::to_string(op + 1) + ")";
+		mapped = ++m_nInstruments;
+		auto *ins = AllocateInstrument(mapped, smp);
+		if(!ins)
+			return static_cast<INSTRUMENTINDEX>(furIns + 1);
+		*ins = *source;
+		ins->Keyboard.fill(smp);
+		ins->name = m_szNames[smp];
+		return mapped;
+	};
 	const auto assignPSG = [&](CHANNELINDEX channel, int furIns) -> INSTRUMENTINDEX
 	{
 		auto &mapped = psgInstruments[{channel, furIns}];
@@ -1699,7 +1748,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					if(sourceRow.instrument >= 0 && sourceRow.instrument < instrumentCount)
 						currentInstrument[c] = sourceRow.instrument;
 					const int furIns = currentInstrument[c];
-					const bool dacChannel = voice == FurVoice::OPN2 && c % 6 == 5;
+					const bool dacChannel = voice == FurVoice::OPN2 && fmChannelOf(c) == 5;
 					// Канал 6 бывает и обычным FM-каналом: сэмпл играет либо старый
 					// режим DAC, либо сэмплерный инструмент на нём.
 					const bool dacNote = dacChannel && (legacyDAC[c] || (furIns >= 0
@@ -1735,6 +1784,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						[](const auto &effect) { return effect.first == 0x20; });
 					if(psg && (sourceRow.instrument >= 0 || cell.IsNote() || noiseMode))
 						ins = assignPSG(c, furIns);
+					if(extOpOf(c) >= 0 && (sourceRow.instrument >= 0 || cell.IsNote()))
+						ins = assignExt(furIns, extOpOf(c));
 					const int maxVolume = voice == FurVoice::PSG || voice == FurVoice::Noise ? 15 : voice == FurVoice::PCM ? 255 : 127;
 					if(sourceRow.volume >= 0)
 					{

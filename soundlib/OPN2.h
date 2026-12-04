@@ -52,6 +52,13 @@ private:
 	static constexpr size_t LevelRegister = 1;  // Total level is the second register of an operator
 	static constexpr uint8 MaxLevel = 127;      // Total level is seven bits, 127 is silence
 	static constexpr double DCCutoff = 5.0;     // Hz, removes the YM2612 DAC's idle offset
+	// Расширенный третий канал YM2612 (режим CH3 special): четыре оператора
+	// третьего голоса первого чипа получают свои частоты и ключи и звучат как
+	// четыре отдельных канала трекера. Голос 2 тогда занят под них целиком.
+	static constexpr uint8 ExtSlot = 2;
+	static constexpr CHANNELINDEX ExtVoice = CHANNELINDEX_INVALID - 1;
+	static constexpr uint8 ExtFreqLow[4] = {0xA9, 0xAA, 0xA8, 0xA2};
+	static constexpr uint8 ExtFreqHigh[4] = {0xAD, 0xAE, 0xAC, 0xA6};
 
 	struct Slot
 	{
@@ -119,6 +126,14 @@ private:
 		bool lfoRestart = false;  // LFO выключен на один отсчёт ради сброса фазы
 		bool keyPending = false;  // Хоть у одного голоса ключ ждёт постановки
 		bool clockStale = false;  // Чип простаивал, счётчики отстали от песни
+		// Расширенный третий канал: чей каждый оператор, его громкость, ключ.
+		bool ext = false;
+		std::array<CHANNELINDEX, 4> extOwner{CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID};
+		std::array<uint8, 4> extVolume{63, 63, 63, 63};
+		std::array<uint8, 4> extKeyDelay{};
+		std::array<uint8, 4> extBlock{};
+		std::array<double, 4> extPitch{};
+		uint8 extKeys = 0, extMuted = 0;
 
 		uint8 NumChannels() const { return isOPM ? OPMChannels : OPN2Channels; }
 		bool Exists() const { return opn != nullptr || opm != nullptr; }
@@ -237,6 +252,13 @@ protected:
 		chip.next = 0;
 		for(auto &slot : chip.slots)
 			slot = Slot{};
+		chip.ext = false;
+		chip.extOwner.fill(CHANNELINDEX_INVALID);
+		chip.extVolume.fill(63);
+		chip.extKeyDelay.fill(0);
+		chip.extBlock.fill(0);
+		chip.extPitch.fill(0.0);
+		chip.extKeys = chip.extMuted = 0;
 		// LFO после сброса — как у Furnace: у YM2612 включён на самой медленной
 		// скорости (0x22 = 8), у YM2151 глубины AM и PM на максимуме, скорость 0,
 		// форма пила. Тогда инструмент с чувствительностью AMS/FMS качает
@@ -309,6 +331,74 @@ protected:
 			}
 		}
 		return nullptr;
+	}
+
+	// Оператор расширенного третьего канала, которым владеет канал трекера.
+	Chip *FindExt(CHANNELINDEX channel, uint8 &op)
+	{
+		Chip &chip = m_chips[0];
+		if(!chip.Exists() || !chip.ext || channel == CHANNELINDEX_INVALID)
+			return nullptr;
+		for(uint8 i = 0; i < 4; i++)
+		{
+			if(chip.extOwner[i] == channel)
+			{
+				op = i;
+				return &chip;
+			}
+		}
+		return nullptr;
+	}
+
+	static void WriteExtKeys(Chip &chip)
+	{
+		Write(chip, 0x28, static_cast<uint8>((chip.extKeys << 4) | ExtSlot));
+	}
+
+	// Ключ одного оператора; постановка — с той же задержкой в отсчёт, что у голоса.
+	static void ExtKey(Chip &chip, uint8 op, bool on)
+	{
+		const uint8 bit = static_cast<uint8>(1u << op);
+		if(!on)
+		{
+			chip.extKeyDelay[op] = 0;
+			if(chip.extKeys & bit)
+			{
+				chip.extKeys &= ~bit;
+				WriteExtKeys(chip);
+			}
+			return;
+		}
+		if((chip.extKeys & bit) || chip.extKeyDelay[op])
+			return;
+		chip.extKeyDelay[op] = 1;
+		chip.keyPending = true;
+	}
+
+	// Канал отдаёт свой оператор. Когда операторов не осталось, голос 2
+	// возвращается в общий пул, а чип — в обычный режим.
+	void ReleaseExt(CHANNELINDEX channel)
+	{
+		uint8 op = 0;
+		Chip *chip = FindExt(channel, op);
+		if(!chip)
+			return;
+		ExtKey(*chip, op, false);
+		chip->extOwner[op] = CHANNELINDEX_INVALID;
+		chip->extVolume[op] = 0;
+		WriteLevels(*chip, ExtSlot);
+		for(const auto owner : chip->extOwner)
+		{
+			if(owner != CHANNELINDEX_INVALID)
+				return;
+		}
+		chip->ext = false;
+		chip->extKeys = 0;
+		chip->extKeyDelay.fill(0);
+		WriteExtKeys(*chip);
+		Write(*chip, 0x27, 0x00);
+		chip->slots[ExtSlot] = Slot{};
+		chip->extVolume.fill(63);
 	}
 
 	static void WriteKey(Chip &chip, uint8 channel, bool on)
@@ -393,6 +483,19 @@ protected:
 	{
 		const Slot &slot = chip.slots[channel];
 		const uint8 algorithm = slot.patch[0] & 0x07;
+		if(chip.ext && channel == ExtSlot)
+		{
+			// Как у Furnace: громкость канала оператора правит уровень только
+			// своего оператора, будь он несущим или модулятором.
+			for(size_t op = 0; op < 4; op++)
+			{
+				const uint8 baseLevel = slot.patch[1 + op * 7 + LevelRegister] & MaxLevel;
+				const bool silent = (chip.extMuted & (1u << op)) || (slot.opMute & (1u << op));
+				const uint8 level = silent ? MaxLevel : CalcLevel(baseLevel, chip.extVolume[op]);
+				Write(chip, OperatorRegister(chip, channel, op, LevelRegister), level);
+			}
+			return;
+		}
 		for(size_t op = 0; op < 4; op++)
 		{
 			const uint8 baseLevel = slot.patch[1 + op * 7 + LevelRegister] & MaxLevel;
@@ -448,6 +551,8 @@ public:
 			for(uint8 i = 0; i < chip.NumChannels(); i++)
 				if(chip.slots[i].channel == channel)
 					return true;
+			if(chip.ext && std::find(chip.extOwner.begin(), chip.extOwner.end(), channel) != chip.extOwner.end())
+				return true;
 		}
 		return false;
 	}
@@ -481,6 +586,13 @@ public:
 
 	void Patch(CHANNELINDEX channel, const OPN2Patch &patch, bool useOPM, const FMLfo &lfo = DefaultFMLfo, const FMOplVolume &oplVolume = {}, const FMOplKsl &oplKsl = {}, uint8 opMute = 0)
 	{
+		const uint8 extOp = static_cast<uint8>((lfo[FMLfoFlags] & FMLfoExt3Mask) >> FMLfoExt3Shift);
+		if(!useOPM && extOp >= 1 && extOp <= 4)
+		{
+			PatchExt(channel, static_cast<uint8>(extOp - 1), patch, lfo, opMute);
+			return;
+		}
+		ReleaseExt(channel);
 		const size_t type = useOPM ? 1 : 0;
 		const size_t base = type * MaxChipsPerType;
 		const uint8 chips = m_chipCount[type];
@@ -511,6 +623,8 @@ public:
 				Chip &chip = m_chips[base + c];
 				for(uint8 i = 0; i < perChip; i++)
 				{
+					if(chip.ext && i == ExtSlot)
+						continue;
 					if(suits(chip, chip.slots[i]))
 					{
 						target = &chip;
@@ -534,7 +648,10 @@ public:
 			if(m_voiceSteals[type] != uint32_max)
 				m_voiceSteals[type]++;
 			const size_t voices = static_cast<size_t>(chips) * perChip;
-			const size_t n = m_nextSteal[type] % voices;
+			size_t n = m_nextSteal[type] % voices;
+			// Голос расширенного канала не отбирается.
+			if(m_chips[base + n / perChip].ext && n % perChip == ExtSlot)
+				n = (n + 1) % voices;
 			m_nextSteal[type] = (n + 1) % voices;
 			target = &m_chips[base + n / perChip];
 			found = static_cast<uint8>(n % perChip);
@@ -595,6 +712,52 @@ public:
 			}
 		}
 		WritePatch(chip, found);
+	}
+
+	// Инструмент на канале оператора расширенного третьего канала, как в
+	// системе Genesis Extended у Furnace: алгоритм берётся у любого оператора,
+	// обратная связь — у первого, регистры — только своего оператора.
+	void PatchExt(CHANNELINDEX channel, uint8 op, const OPN2Patch &patch, const FMLfo &lfo, uint8 opMute)
+	{
+		if(Find(channel))
+			NoteCut(channel, true);
+		uint8 owned = 0;
+		if(FindExt(channel, owned) && owned != op)
+			ReleaseExt(channel);
+		Chip &chip = m_chips[0];
+		if(!chip.Exists())
+			InitChip(chip, false);
+		Slot &slot = chip.slots[ExtSlot];
+		if(!chip.ext)
+		{
+			if(slot.channel != CHANNELINDEX_INVALID)
+				KeyOn(chip, ExtSlot, false);
+			slot = Slot{};
+			slot.channel = slot.lastChannel = ExtVoice;
+			slot.hasPlayed = true;
+			slot.patch = patch;
+			chip.ext = true;
+			chip.extKeys = 0;
+			chip.extKeyDelay.fill(0);
+			chip.extVolume.fill(63);
+			Write(chip, 0x27, 0x40);
+		}
+		const CHANNELINDEX previous = chip.extOwner[op];
+		if(previous != channel)
+		{
+			ExtKey(chip, op, false);
+			chip.extVolume[op] = 63;
+			chip.extMuted &= ~static_cast<uint8>(1u << op);
+		}
+		chip.extOwner[op] = channel;
+		slot.patch[0] = (op == 0) ? patch[0] : static_cast<uint8>((slot.patch[0] & 0x38) | (patch[0] & 0x07));
+		std::copy_n(patch.begin() + 1 + op * 7, 7, slot.patch.begin() + 1 + op * 7);
+		slot.source = slot.patch;
+		slot.opMute = static_cast<uint8>((slot.opMute & ~(1u << op)) | (opMute & (1u << op)));
+		slot.lfo = lfo;
+		if(!m_lfoRunning)
+			WriteChipLfo(chip, lfo);
+		WritePatch(chip, ExtSlot);
 	}
 
 	// Furnace commands 12xx to 15xx set the level of a single operator.
@@ -759,7 +922,15 @@ public:
 		Chip *chip = nullptr;
 		uint8 index = 0;
 		if(!Find(channel, &chip, &index))
+		{
+			uint8 op = 0;
+			if(Chip *extChip = FindExt(channel, op))
+			{
+				ExtKey(*extChip, op, false);
+				return true;
+			}
 			return false;
+		}
 		KeyOn(*chip, index, false);
 		return true;
 	}
@@ -770,7 +941,22 @@ public:
 		uint8 index = 0;
 		Slot *slot = Find(channel, &chip, &index);
 		if(!slot)
-			return false;
+		{
+			uint8 op = 0;
+			Chip *extChip = FindExt(channel, op);
+			if(!extChip)
+				return false;
+			if(unassign)
+			{
+				ReleaseExt(channel);
+			} else
+			{
+				ExtKey(*extChip, op, false);
+				extChip->extVolume[op] = 0;
+				WriteLevels(*extChip, ExtSlot);
+			}
+			return true;
+		}
 		KeyOn(*chip, index, false);
 		// Only the output volume is silenced here. The modulator level is the mixer's
 		// "cutoff doubles as modulator intensity" control, which ordinary modules never
@@ -788,7 +974,18 @@ public:
 		uint8 index = 0;
 		Slot *slot = Find(from, &chip, &index);
 		if(!slot)
-			return false;
+		{
+			uint8 op = 0;
+			Chip *extChip = FindExt(from, op);
+			if(!extChip)
+				return false;
+			if(from != to)
+			{
+				NoteCut(to, true);
+				extChip->extOwner[op] = to;
+			}
+			return true;
+		}
 		if(from != to)
 		{
 			NoteCut(to, true);
@@ -797,13 +994,62 @@ public:
 		return true;
 	}
 
+	// F-number и блок ноты YM2612. lastBlock и lastPitch — прошлая запись этого
+	// голоса (или оператора): слайды держат блок, пока не ушли на полутон.
+	uint16 OPN2Fnum(uint32 milliHertz, bool strike, uint8 &lastBlock, double &lastPitch) const
+	{
+		// The OPN2 phase accumulator advances F-number * 2^block / 2 at the chip rate.
+		const uint64 numerator = static_cast<uint64>(milliHertz) * (uint64{1} << 21) * 144;
+		const uint64 denominator = static_cast<uint64>(OPN2Clock) * 1000;
+		uint8 block = 0;
+		uint64 fnum = (numerator + denominator / 2) / denominator;
+		const auto setBlock = [&](uint8 newBlock)
+		{
+			block = newBlock;
+			const uint64 scaled = denominator << block;
+			fnum = (numerator + scaled / 2) / scaled;
+		};
+		while(fnum >= 2u * m_fnumFloor && block < 7)
+			setBlock(static_cast<uint8>(block + 1));
+		// Блок выбирает нота, а слайды и вибрато драйвер ведёт одним
+		// F-number: код клавиши (расстройка, скорость огибающих) на них
+		// не прыгает. Шаг от полутона — уже новая нота.
+		const double pitch = static_cast<double>(numerator) / denominator;
+		if(m_fnumFloor != DefaultFnumFloor && !strike && lastPitch > 0.0 && block != lastBlock && pitch < lastPitch * 1.055 && lastPitch < pitch * 1.055)
+		{
+			const uint8 chosen = block;
+			setBlock(lastBlock);
+			if(fnum > 2047 || fnum < m_fnumFloor / 2u)
+				setBlock(chosen);
+		}
+		lastBlock = block;
+		lastPitch = pitch;
+		fnum = std::clamp<uint64>(fnum, 1, 2047);
+		return static_cast<uint16>((block << 11) | fnum);
+	}
+
 	bool Frequency(CHANNELINDEX channel, uint32 milliHertz, bool keyOff)
 	{
 		Chip *chip = nullptr;
 		uint8 index = 0;
 		Slot *slot = Find(channel, &chip, &index);
 		if(!slot)
-			return false;
+		{
+			uint8 op = 0;
+			Chip *extChip = FindExt(channel, op);
+			if(!extChip)
+				return false;
+			if(milliHertz)
+			{
+				const bool strike = !keyOff && !(extChip->extKeys & (1u << op)) && !extChip->extKeyDelay[op];
+				const uint16 value = OPN2Fnum(milliHertz, strike, extChip->extBlock[op], extChip->extPitch[op]);
+				// Старший байт защёлкивается и уходит в чип вместе с младшим.
+				Write(*extChip, ExtFreqHigh[op], static_cast<uint8>(value >> 8));
+				Write(*extChip, ExtFreqLow[op], static_cast<uint8>(value & 0xFF));
+			}
+			ExtKey(*extChip, op, !keyOff && milliHertz != 0);
+			return true;
+		}
 		if(milliHertz)
 		{
 			slot->milliHertz = milliHertz;
@@ -826,36 +1072,10 @@ public:
 			Write(*chip, ChannelRegister(*chip, index, 0x30), static_cast<uint8>((fraction % 64) * 4));
 		} else if(milliHertz)
 		{
-			// The OPN2 phase accumulator advances F-number * 2^block / 2 at the chip rate.
-			const uint64 numerator = static_cast<uint64>(milliHertz) * (uint64{1} << 21) * 144;
-			const uint64 denominator = static_cast<uint64>(OPN2Clock) * 1000;
-			uint8 block = 0;
-			uint64 fnum = (numerator + denominator / 2) / denominator;
-			const auto setBlock = [&](uint8 newBlock)
-			{
-				block = newBlock;
-				const uint64 scaled = denominator << block;
-				fnum = (numerator + scaled / 2) / scaled;
-			};
-			while(fnum >= 2u * m_fnumFloor && block < 7)
-				setBlock(static_cast<uint8>(block + 1));
-			// Блок выбирает нота, а слайды и вибрато драйвер ведёт одним
-			// F-number: код клавиши (расстройка, скорость огибающих) на них
-			// не прыгает. Шаг от полутона — уже новая нота.
-			const double pitch = static_cast<double>(numerator) / denominator;
 			const bool strike = !keyOff && !slot->keyed && !slot->keyOnDelay;
-			if(m_fnumFloor != DefaultFnumFloor && !strike && slot->pitch > 0.0 && block != slot->block && pitch < slot->pitch * 1.055 && slot->pitch < pitch * 1.055)
-			{
-				const uint8 chosen = block;
-				setBlock(slot->block);
-				if(fnum > 2047 || fnum < m_fnumFloor / 2u)
-					setBlock(chosen);
-			}
-			slot->block = block;
-			slot->pitch = pitch;
-			fnum = std::clamp<uint64>(fnum, 1, 2047);
-			Write(*chip, ChannelRegister(*chip, index, 0xA4), static_cast<uint8>((block << 3) | (fnum >> 8)));
-			Write(*chip, ChannelRegister(*chip, index, 0xA0), static_cast<uint8>(fnum & 0xFF));
+			const uint16 value = OPN2Fnum(milliHertz, strike, slot->block, slot->pitch);
+			Write(*chip, ChannelRegister(*chip, index, 0xA4), static_cast<uint8>(value >> 8));
+			Write(*chip, ChannelRegister(*chip, index, 0xA0), static_cast<uint8>(value & 0xFF));
 		}
 		KeyOn(*chip, index, !keyOff && milliHertz != 0);
 		return true;
@@ -867,7 +1087,19 @@ public:
 		uint8 index = 0;
 		Slot *slot = Find(channel, &chip, &index);
 		if(!slot)
-			return false;
+		{
+			uint8 op = 0;
+			Chip *extChip = FindExt(channel, op);
+			if(!extChip)
+				return false;
+			const uint8 clamped = std::min<uint8>(volume, 63);
+			if(!applyToModulator && extChip->extVolume[op] != clamped)
+			{
+				extChip->extVolume[op] = clamped;
+				WriteLevels(*extChip, ExtSlot);
+			}
+			return true;
+		}
 		// Only converted OPL patches have a known mapping to the original
 		// modulator. Keep the existing behaviour for ordinary four-op patches.
 		const uint8 clamped = std::min<uint8>(volume, 63);
@@ -900,7 +1132,16 @@ public:
 		uint8 index = 0;
 		Slot *slot = Find(channel, &chip, &index);
 		if(!slot)
-			return false;
+		{
+			// Панорама у операторов общая — у третьего голоса чипа.
+			uint8 op = 0;
+			Chip *extChip = FindExt(channel, op);
+			if(!extChip)
+				return false;
+			chip = extChip;
+			index = ExtSlot;
+			slot = &extChip->slots[ExtSlot];
+		}
 		const int8 panning = static_cast<int8>(pan <= 84 ? -1 : pan >= 171 ? 1 : 0);
 		if(slot->panning != panning)
 		{
@@ -918,7 +1159,20 @@ public:
 		uint8 index = 0;
 		Slot *slot = Find(channel, &chip, &index);
 		if(!slot)
-			return false;
+		{
+			uint8 op = 0;
+			Chip *extChip = FindExt(channel, op);
+			if(!extChip)
+				return false;
+			const uint8 bit = static_cast<uint8>(1u << op);
+			const uint8 mutedOps = static_cast<uint8>(muted ? (extChip->extMuted | bit) : (extChip->extMuted & ~bit));
+			if(mutedOps != extChip->extMuted)
+			{
+				extChip->extMuted = mutedOps;
+				WriteLevels(*extChip, ExtSlot);
+			}
+			return true;
+		}
 		if(slot->muted != muted)
 		{
 			slot->muted = muted;
@@ -1066,6 +1320,23 @@ public:
 					if(chip.keyPending)
 					{
 						bool pending = false;
+						if(chip.ext)
+						{
+							bool changed = false;
+							for(uint8 op = 0; op < 4; op++)
+							{
+								if(!chip.extKeyDelay[op])
+									continue;
+								if(--chip.extKeyDelay[op] == 0)
+								{
+									chip.extKeys |= static_cast<uint8>(1u << op);
+									changed = true;
+								} else
+									pending = true;
+							}
+							if(changed)
+								WriteExtKeys(chip);
+						}
 						for(uint8 slot = 0; slot < chip.NumChannels(); slot++)
 						{
 							if(!chip.slots[slot].keyOnDelay)
@@ -1095,7 +1366,7 @@ public:
 					for(uint8 v = 0; v < chip.NumChannels(); v++)
 					{
 						const CHANNELINDEX channel = chip.slots[v].channel;
-						if(channel != CHANNELINDEX_INVALID)
+						if(channel != CHANNELINDEX_INVALID && channel != ExtVoice)
 							scopes->Add(channel, i, static_cast<float>(chip.slots[v].scopeValue * gain / 134217728.0));
 					}
 				}
