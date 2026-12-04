@@ -128,6 +128,8 @@ protected:
 public:
 	std::vector<EditorGroup> EditorGroups() const override;
 	void FillGraph(GraphData &graph) const override;
+	bool HasControlGraph() const override { return true; }
+	void FillControlGraph(GraphData &graph) const override;
 	int ParamSteps(PlugParamIndex param) const override { return param == kBits ? 15 : 0; }
 protected:
 #endif

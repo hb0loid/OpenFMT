@@ -359,7 +359,8 @@ const BuiltinEffect::ParamInfo BitcrusherParams[] =
 };
 static_assert(std::size(BitcrusherParams) == Bitcrusher::kNumParameters);
 
-double CrushRate(float v) { return BuiltinEffect::Exponential(v, 500.0, 48000.0); }
+constexpr double CrushRateMin = 500.0, CrushRateMax = 48000.0;
+double CrushRate(float v) { return BuiltinEffect::Exponential(v, CrushRateMin, CrushRateMax); }
 double CrushTone(float v) { return BuiltinEffect::Exponential(v, 500.0, 20000.0); }
 }
 
@@ -473,7 +474,8 @@ const BuiltinEffect::ParamInfo CompressorParams[] =
 };
 static_assert(std::size(CompressorParams) == BusCompressor::kNumParameters);
 
-double CompRatio(float v) { return BuiltinEffect::Exponential(v, 1.0, 20.0); }
+constexpr double CompThresholdMin = -60.0, CompThresholdMax = 0.0, CompRatioMax = 20.0;
+double CompRatio(float v) { return BuiltinEffect::Exponential(v, 1.0, CompRatioMax); }
 double CompAttack(float v) { return BuiltinEffect::Exponential(v, 0.1, 100.0); }
 double CompRelease(float v) { return BuiltinEffect::Exponential(v, 10.0, 1000.0); }
 }
@@ -495,7 +497,7 @@ BusCompressor::BusCompressor(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXP
 void BusCompressor::Update()
 {
 	const double rate = SampleRate() ? SampleRate() : 48000;
-	m_threshold = static_cast<float>(Linear(Param(kThreshold), -60.0, 0.0));
+	m_threshold = static_cast<float>(Linear(Param(kThreshold), CompThresholdMin, CompThresholdMax));
 	m_ratio = static_cast<float>(CompRatio(Param(kRatio)));
 	m_knee = static_cast<float>(Linear(Param(kKnee), 0.0, 12.0));
 	m_attack = static_cast<float>(std::exp(-1.0 / (CompAttack(Param(kAttack)) * 0.001 * rate)));
@@ -537,7 +539,7 @@ CString BusCompressor::Display(PlugParamIndex param)
 	const float v = Param(param);
 	switch(param)
 	{
-	case kThreshold: return Format(_T("%.1f"), Linear(v, -60.0, 0.0));
+	case kThreshold: return Format(_T("%.1f"), Linear(v, CompThresholdMin, CompThresholdMax));
 	case kRatio: return Format(_T("%.1f"), CompRatio(v));
 	case kAttack: return Format(_T("%.1f"), CompAttack(v));
 	case kRelease: return Format(_T("%.0f"), CompRelease(v));
@@ -591,12 +593,13 @@ void Equalizer::FillGraph(GraphData &graph) const
 	graph.yUnit = "dB";
 	graph.xGrid = {50, 100, 200, 500, 1000, 2000, 5000, 10000};
 	graph.yGrid = Steps(-12, 12, 6);
+	using Axis = GraphAxisControl;
 	graph.controls = {
-		{kLowCut, kNumParameters, kNumParameters, EqLowCutMin, EqLowCutMax, -3.0, -3.0, Param(kLowCut) > 0.0f},
-		{kLowFreq, kLowGain, kNumParameters, EqLowFreqMin, EqLowFreqMax, EqGainMin, EqGainMax},
-		{kMidFreq, kMidGain, kMidQ, EqMidFreqMin, EqMidFreqMax, EqGainMin, EqGainMax},
-		{kHighFreq, kHighGain, kNumParameters, EqHighFreqMin, EqHighFreqMax, EqGainMin, EqGainMax},
-		{kHighCut, kNumParameters, kNumParameters, EqHighCutMin, EqHighCutMax, -3.0, -3.0, Param(kHighCut) < 1.0f},
+		{Axis::Log(kLowCut, Param(kLowCut), EqLowCutMin, EqLowCutMax), Axis::Fixed(-3), NoParameter, Param(kLowCut) > 0.0f},
+		{Axis::Log(kLowFreq, Param(kLowFreq), EqLowFreqMin, EqLowFreqMax), Axis::Linear(kLowGain, Param(kLowGain), EqGainMin, EqGainMax)},
+		{Axis::Log(kMidFreq, Param(kMidFreq), EqMidFreqMin, EqMidFreqMax), Axis::Linear(kMidGain, Param(kMidGain), EqGainMin, EqGainMax), kMidQ},
+		{Axis::Log(kHighFreq, Param(kHighFreq), EqHighFreqMin, EqHighFreqMax), Axis::Linear(kHighGain, Param(kHighGain), EqGainMin, EqGainMax)},
+		{Axis::Log(kHighCut, Param(kHighCut), EqHighCutMin, EqHighCutMax), Axis::Fixed(-3), NoParameter, Param(kHighCut) < 1.0f},
 	};
 	const double output = DecibelsToGain(Linear(Param(kOutput), -12.0, 12.0));
 	constexpr int points = 400;
@@ -634,17 +637,33 @@ void RoomReverb::FillGraph(GraphData &graph) const
 			energy += std::pow(loss[band], 2.0 * (t - preDelay) * 44100.0 / comb);
 		return 10.0 * std::log10(std::max(energy / 8.0, 1e-12));
 	};
-	double rt60[2] = {};
-	for(int band = 0; band < 2; band++)
+	const auto decayTime = [&](int band, double db)
 	{
 		double lo = preDelay, hi = 60.0;
 		for(int i = 0; i < 50; i++)
 		{
 			const double mid = (lo + hi) / 2;
-			(level(band, mid) > -60.0 ? lo : hi) = mid;
+			(level(band, mid) > db ? lo : hi) = mid;
 		}
-		rt60[band] = lo - preDelay;
-	}
+		return (lo + hi) / 2 - preDelay;
+	};
+	const double rt60[2] = {decayTime(0, -60), decayTime(1, -60)};
+	const double highTime = decayTime(1, -42);
+	// At a given decay level, time multiplied by -log(feedback) is constant.
+	const double lowExponent = -std::log(loss[0]) * rt60[0];
+	const double highExponent = -std::log(loss[1]) * highTime;
+	using Axis = GraphAxisControl;
+	graph.controls = {
+		{Axis::Linear(kPreDelay, Param(kPreDelay), 0, MaxPreDelayMs / 1000.0), Axis::Fixed(0), NoParameter, true, "Pre-delay"},
+		{{kRoomSize, preDelay + rt60[0], [=](double time) {
+			const double desiredFeedback = std::exp(-lowExponent / std::max(0.001, time - preDelay));
+			return static_cast<float>((desiredFeedback - OffsetRoom) / ScaleRoom);
+		}}, Axis::Fixed(-60), NoParameter, true, "Low"},
+		{{kDamping, preDelay + highTime, [=](double time) {
+			const double hfRatio = std::exp(-highExponent / std::max(0.001, time - preDelay)) / feedback;
+			return static_cast<float>((1.0 - hfRatio) / (1.0 + hfRatio) / ScaleDamp);
+		}}, Axis::Fixed(-42), NoParameter, true, "High"},
+	};
 	double span = 1;
 	for(double s : {1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0})
 	{
@@ -654,6 +673,8 @@ void RoomReverb::FillGraph(GraphData &graph) const
 	}
 	graph.style = GraphData::Lines;
 	graph.xMin = 0;
+	if(graph.lockedXMax > 0)
+		span = graph.lockedXMax;
 	graph.xMax = span;
 	graph.xUnit = "s";
 	graph.yMin = -66;
@@ -725,6 +746,23 @@ void Bitcrusher::FillGraph(GraphData &graph) const
 }
 
 
+void Bitcrusher::FillControlGraph(GraphData &graph) const
+{
+	graph.style = GraphData::Lines;
+	graph.xMin = CrushRateMin;
+	graph.xMax = CrushRateMax;
+	graph.xLog = true;
+	graph.xUnit = "Hz";
+	graph.yMin = 0;
+	graph.yMax = 17;
+	graph.yUnit = "bits";
+	graph.xGrid = {1000, 2000, 5000, 10000, 20000};
+	graph.yGrid = {4, 8, 12, 16};
+	using Axis = GraphAxisControl;
+	graph.controls = {{Axis::Log(kRate, Param(kRate), CrushRateMin, CrushRateMax), Axis::Linear(kBits, (Bits() - 1) / 15.0f, 1, 16)}};
+}
+
+
 std::vector<BuiltinEffect::EditorGroup> BusCompressor::EditorGroups() const
 {
 	return {{"Dynamics", {kThreshold, kRatio, kKnee}}, {"Timing", {kAttack, kRelease}}, {"Output", {kMakeup, kMix}}};
@@ -735,8 +773,8 @@ void BusCompressor::FillGraph(GraphData &graph) const
 {
 	// Уровень на выходе при ровном сигнале на входе: та же формула, что в обработке.
 	graph.style = GraphData::Lines;
-	graph.xMin = -60;
-	graph.xMax = 0;
+	graph.xMin = CompThresholdMin;
+	graph.xMax = CompThresholdMax;
 	graph.xUnit = "dB";
 	graph.yMin = -60;
 	graph.yMax = 12;
@@ -744,23 +782,43 @@ void BusCompressor::FillGraph(GraphData &graph) const
 	graph.xGrid = Steps(-48, -12, 12);
 	graph.yGrid = Steps(-48, 0, 12);
 	constexpr int points = 241;
-	const float slope = 1.0f - 1.0f / m_ratio;
+	const auto output = [threshold = m_threshold, knee = m_knee, mix = m_mix, makeup = m_makeup](float level, float ratio)
+	{
+		const float slope = 1.0f - 1.0f / ratio, over = level - threshold;
+		float reduction;
+		if(2.0f * over <= -knee)
+			reduction = 0.0f;
+		else if(2.0f * std::abs(over) < knee)
+			reduction = -slope * (over + knee / 2.0f) * (over + knee / 2.0f) / (2.0f * knee);
+		else
+			reduction = -slope * over;
+		const double gain = (1.0f - mix) + std::pow(10.0f, reduction / 20.0f) * makeup * mix;
+		return level + ToDecibels(gain, -100.0f);
+	};
 	graph.curves[0].resize(points);
 	graph.curves[1].resize(points);
 	for(int i = 0; i < points; i++)
 	{
 		const float level = static_cast<float>(graph.xMin + (graph.xMax - graph.xMin) * i / (points - 1.0));
-		const float over = level - m_threshold;
-		float reduction;
-		if(2.0f * over <= -m_knee)
-			reduction = 0.0f;
-		else if(2.0f * std::abs(over) < m_knee)
-			reduction = -slope * (over + m_knee / 2.0f) * (over + m_knee / 2.0f) / (2.0f * m_knee);
-		else
-			reduction = -slope * over;
-		const double gain = (1.0f - m_mix) + std::pow(10.0f, reduction / 20.0f) * m_makeup * m_mix;
-		graph.curves[0][i] = level + ToDecibels(gain, -100.0f);
+		graph.curves[0][i] = output(level, m_ratio);
 		graph.curves[1][i] = level;
+	}
+	using Axis = GraphAxisControl;
+	graph.controls.push_back({Axis::Linear(kThreshold, Param(kThreshold), CompThresholdMin, CompThresholdMax),
+		Axis::Fixed(output(m_threshold, m_ratio)), NoParameter, true, "Threshold"});
+	// The output at 0 dB decreases monotonically with ratio, as long as there is wet compression.
+	if(m_threshold < -2.0f && output(0, 1) - output(0, CompRatioMax) > 0.01f)
+	{
+		graph.controls.push_back({Axis::Fixed(0), {kRatio, output(0, m_ratio), [output](double y)
+		{
+			float lo = 0, hi = 1;
+			for(int i = 0; i < 20; i++)
+			{
+				const float mid = (lo + hi) / 2;
+				(output(0, static_cast<float>(CompRatio(mid))) > y ? lo : hi) = mid;
+			}
+			return (lo + hi) / 2;
+		}}, NoParameter, true, "Ratio"});
 	}
 }
 

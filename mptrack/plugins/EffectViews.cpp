@@ -300,6 +300,10 @@ void ParamEqGraph(IMixPlugin &p, EffectView::GraphData &g)
 		const double dr = 1 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
 		g.curves[0][i] = static_cast<float>(10.0 * std::log10(std::max((nr * nr + ni * ni) / std::max(dr * dr + di * di, 1e-30), 1e-12)));
 	}
+	using Axis = EffectView::GraphAxisControl;
+	auto center = Axis::Linear(0, p.GetParameter(0), 80.0, 16000.0);
+	center.position = freq;
+	g.controls = {{center, Axis::Linear(2, p.GetParameter(2), -15.0, 15.0), 1}};
 	g.caption.Format(_T("%.0f Hz, %.1f semitones"), freq, bandwidth);
 }
 

@@ -15,6 +15,7 @@
 
 #include "../AbstractVstEditor.h"
 #include "../../soundlib/plugins/EffectView.h"
+#include <array>
 #include <memory>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -25,7 +26,7 @@ public:
 	BuiltinEffectPanel(IMixPlugin &plugin, EffectView &view) : m_plugin(plugin), m_view(view) { }
 	bool Create(CWnd *parent);
 	CSize ContentSize() const { return m_size; }
-	void Refresh();
+	void Refresh(bool force = false);
 
 protected:
 	struct Knob
@@ -43,30 +44,40 @@ protected:
 	EffectView &m_view;
 	std::vector<Knob> m_knobs;
 	std::vector<Group> m_groups;
-	CRect m_graphRect, m_meterRect;
+	struct Plot
+	{
+		CRect rect;
+		EffectView::GraphData graph;
+	};
+	std::array<Plot, 2> m_plots;
+	CRect m_meterRect;
 	CSize m_size;
-	EffectView::GraphData m_graph;
 	int m_ticks = 0;
 	std::vector<float> m_values;
 	float m_meter = 0.0f;
 	CFont m_font, m_boldFont, m_smallFont;
 	int m_dragKnob = -1;
 	int m_dragPoint = -1;
-	CPoint m_dragStart, m_dragLast, m_pointStart;
+	int m_dragPlot = -1;
+	double m_lockedXMax = 0;
+	CPoint m_dragStart, m_dragLast;
+	double m_dragStartX = 0, m_dragStartGraphY = 0;
+	float m_dragStartXValue = 0, m_dragStartYValue = 0;
 	int m_dragStartY = 0;
 	float m_dragStartValue = 0.0f;
 
 	int Px(int v) const;
 	void Layout();
 	int KnobAt(CPoint pt) const;
-	int GraphPointAt(CPoint pt) const;
-	double GraphXFraction(double x) const;
-	float GraphY(double y) const;
-	CPoint GraphPoint(const EffectView::GraphControl &control) const;
+	int PlotAt(CPoint pt) const;
+	int GraphPointAt(const Plot &plot, CPoint pt) const;
+	CRect PlotArea(const Plot &plot) const;
+	float GraphY(const Plot &plot, double y) const;
+	CPoint GraphPoint(const Plot &plot, const EffectView::GraphControl &control) const;
 	void MoveGraphPoint(CPoint pt);
 	void SetValue(PlugParamIndex param, float value);
 	CString ValueText(PlugParamIndex param);
-	void DrawGraph(CDC &dc, void *graphics);
+	void DrawGraph(CDC &dc, void *graphics, int plotIndex);
 	void DrawMeter(CDC &dc);
 	void DrawKnob(CDC &dc, void *graphics, const Knob &knob, bool active);
 

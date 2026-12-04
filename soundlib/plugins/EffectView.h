@@ -17,6 +17,8 @@
 
 #include "PlugInterface.h"
 
+#include <cmath>
+#include <functional>
 #include <vector>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -29,18 +31,37 @@ public:
 		const char *name;
 		std::vector<PlugParamIndex> params;
 	};
+	static constexpr PlugParamIndex NoParameter = static_cast<PlugParamIndex>(-1);
+	struct GraphAxisControl
+	{
+		PlugParamIndex param = NoParameter;
+		double position = 0;
+		std::function<float(double)> valueAt;
+
+		static GraphAxisControl Fixed(double position) { return {NoParameter, position, {}}; }
+		static GraphAxisControl Linear(PlugParamIndex param, float value, double min, double max)
+		{
+			return {param, min + value * (max - min), [=](double position) { return static_cast<float>((position - min) / (max - min)); }};
+		}
+		static GraphAxisControl Log(PlugParamIndex param, float value, double min, double max)
+		{
+			const double ratio = std::log(max / min);
+			return {param, min * std::exp(value * ratio), [=](double position) { return static_cast<float>(std::log(position / min) / ratio); }};
+		}
+	};
 	struct GraphControl
 	{
-		PlugParamIndex frequency, gain, wheel;
-		double frequencyMin, frequencyMax;
-		double gainMin, gainMax;
+		GraphAxisControl x, y;
+		PlugParamIndex wheel = NoParameter;
 		bool enabled = true;
+		const char *label = "";
 	};
 	struct GraphData
 	{
 		enum Style { None, Lines, Stems };
 		Style style = None;
 		double xMin = 0, xMax = 1, yMin = -1, yMax = 1;
+		double lockedXMax = 0;
 		bool xLog = false;
 		const char *xUnit = "";
 		const char *yUnit = "";
@@ -56,6 +77,8 @@ public:
 
 	virtual std::vector<EditorGroup> EditorGroups() const = 0;
 	virtual void FillGraph(GraphData &) const { }
+	virtual bool HasControlGraph() const { return false; }
+	virtual void FillControlGraph(GraphData &) const { }
 	// Число шагов у ступенчатого параметра (0 — плавный).
 	virtual int ParamSteps(PlugParamIndex) const { return 0; }
 	// Ручка от середины (усиление с нулём посередине).

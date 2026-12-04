@@ -205,6 +205,8 @@ void TempoEcho::FillGraph(GraphData &graph) const
 	int rows = 8;
 	while(rows < 64 && rows < std::max(delay[0], delay[1]) * 3)
 		rows *= 2;
+	if(graph.lockedXMax > 0)
+		rows = static_cast<int>(graph.lockedXMax);
 	const int slots = rows * 2 + 1;
 	const float feedback = Param(kFeedback) * MaxFeedback, cross = Param(kPingPong);
 	std::vector<float> line[2];
@@ -231,6 +233,12 @@ void TempoEcho::FillGraph(GraphData &graph) const
 	graph.xUnit = "rows";
 	graph.yMin = -1;
 	graph.yMax = 1;
+	const double markerLevel = std::max(0.24f, Param(kWet));
+	using Axis = GraphAxisControl;
+	graph.controls = {
+		{Axis::Linear(kDelayLeft, (delay[0] - 1) / 63.0f, 0.5, 32), Axis::Fixed(markerLevel)},
+		{Axis::Linear(kDelayRight, (delay[1] - 1) / 63.0f, 0.5, 32), Axis::Fixed(-markerLevel)},
+	};
 	for(int r = 4; r < rows; r += (rows <= 16 ? 4 : 8))
 		graph.xGrid.push_back(r);
 	graph.caption.Format(_T("1 row = %.0f ms"), RowLength() * 1000.0 / m_SndFile.GetSampleRate());
