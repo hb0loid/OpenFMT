@@ -16,6 +16,8 @@
 #ifdef MODPLUG_TRACKER
 #include "../../mptrack/AbstractVstEditor.h"
 #include "../../mptrack/DefaultVstEditor.h"
+#include "../../mptrack/plugins/BuiltinEffectEditor.h"
+#include "../../mptrack/plugins/EffectViews.h"
 #include "../../mptrack/InputHandler.h"
 #include "../../mptrack/Mainfrm.h"
 #include "../../mptrack/Moddoc.h"
@@ -559,6 +561,12 @@ CAbstractVstEditor *IMixPlugin::OpenEditor()
 {
 	try
 	{
+		// Встроенные эффекты с графиком; остальные — общий список ползунков.
+		if(auto view = MakeEffectView(*this))
+		{
+			EffectView &ref = *view;
+			return new BuiltinEffectEditor(*this, ref, std::move(view));
+		}
 		return new CDefaultVstEditor(*this);
 	} catch(mpt::out_of_memory e)
 	{

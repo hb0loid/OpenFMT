@@ -52,6 +52,7 @@ protected:
 public:
 	std::vector<EditorGroup> EditorGroups() const override;
 	void FillGraph(GraphData &graph) const override;
+	bool FollowsTempo() const override { return true; }
 	int ParamSteps(PlugParamIndex param) const override { return (param == kDelayLeft || param == kDelayRight) ? 63 : 0; }
 protected:
 #endif

@@ -149,7 +149,7 @@ CAbstractVstEditor *BuiltinEffect::OpenEditor()
 {
 	try
 	{
-		return new BuiltinEffectEditor(*this);
+		return new BuiltinEffectEditor(*this, *this);
 	} catch(mpt::out_of_memory e)
 	{
 		mpt::delete_out_of_memory(e);

@@ -97,7 +97,7 @@ int BuiltinEffectPanel::Px(int v) const
 void BuiltinEffectPanel::Layout()
 {
 	const int margin = Px(12), cellW = Px(68), header = Px(20), cellH = Px(80), pad = Px(6), gap = Px(10);
-	const auto groups = m_effect.EditorGroups();
+	const auto groups = m_view.EditorGroups();
 	int groupsWidth = 0;
 	for(const auto &g : groups)
 		groupsWidth += static_cast<int>(g.params.size()) * cellW + 2 * pad;
@@ -105,7 +105,7 @@ void BuiltinEffectPanel::Layout()
 	const int width = std::max(groupsWidth, Px(520)) + 2 * margin;
 	const int graphH = Px(180);
 
-	const int meterW = m_effect.HasMeter() ? Px(30) : 0;
+	const int meterW = m_view.HasMeter() ? Px(30) : 0;
 	m_graphRect.SetRect(margin, margin, width - margin - (meterW ? meterW + gap : 0), margin + graphH);
 	m_meterRect.SetRect(width - margin - meterW, margin, width - margin, margin + graphH);
 
@@ -137,21 +137,27 @@ void BuiltinEffectPanel::Refresh()
 {
 	if(!m_hWnd)
 		return;
-	std::vector<float> values(m_effect.GetNumParameters());
+	std::vector<float> values(m_plugin.GetNumParameters());
 	for(PlugParamIndex i = 0; i < values.size(); i++)
-		values[i] = m_effect.GetParameter(i);
-	BuiltinEffect::GraphData graph;
-	m_effect.FillGraph(graph);
-	const bool changed = values != m_values || graph.curves[0] != m_graph.curves[0] || graph.curves[1] != m_graph.curves[1] || graph.caption != m_graph.caption;
-	if(changed)
+		values[i] = m_plugin.GetParameter(i);
+	// График считается заново при смене ручек, а зависящий от темпа — ещё и раз в секунду.
+	bool changed = false;
+	if(values != m_values || (m_view.FollowsTempo() && ++m_ticks >= 25))
 	{
-		m_values = std::move(values);
-		m_graph = std::move(graph);
-		Invalidate(FALSE);
+		m_ticks = 0;
+		EffectView::GraphData graph;
+		m_view.FillGraph(graph);
+		changed = values != m_values || graph.curves[0] != m_graph.curves[0] || graph.curves[1] != m_graph.curves[1] || graph.caption != m_graph.caption;
+		if(changed)
+		{
+			m_values = std::move(values);
+			m_graph = std::move(graph);
+			Invalidate(FALSE);
+		}
 	}
-	if(m_effect.HasMeter())
+	if(m_view.HasMeter())
 	{
-		const float meter = std::round(m_effect.Meter() * 10.0f) / 10.0f;
+		const float meter = std::round(m_view.Meter() * 10.0f) / 10.0f;
 		if(meter != m_meter)
 		{
 			m_meter = meter;
@@ -176,19 +182,19 @@ int BuiltinEffectPanel::KnobAt(CPoint pt) const
 void BuiltinEffectPanel::SetValue(PlugParamIndex param, float value)
 {
 	value = std::clamp(value, 0.0f, 1.0f);
-	if(const int steps = m_effect.ParamSteps(param); steps > 0)
+	if(const int steps = m_view.ParamSteps(param); steps > 0)
 		value = std::round(value * steps) / steps;
-	if(value == m_effect.GetParameter(param))
+	if(value == m_plugin.GetParameter(param))
 		return;
-	m_effect.SetParameter(param, value);
-	m_effect.AutomateParameter(param);
+	m_plugin.SetParameter(param, value);
+	m_plugin.AutomateParameter(param);
 	Refresh();
 }
 
 
 CString BuiltinEffectPanel::ValueText(PlugParamIndex param)
 {
-	CString value = m_effect.GetParamDisplay(param), label = m_effect.GetParamLabel(param);
+	CString value = m_plugin.GetParamDisplay(param), label = m_plugin.GetParamLabel(param);
 	if(value == _T("off") || label.IsEmpty())
 		return value;
 	if(label == _T("%") || label == _T(":1"))
@@ -248,7 +254,7 @@ void BuiltinEffectPanel::OnPaint()
 		for(size_t i = 0; i < m_knobs.size(); i++)
 			DrawKnob(dc, &gfx, m_knobs[i], static_cast<int>(i) == m_dragKnob);
 	}
-	if(m_effect.HasMeter())
+	if(m_view.HasMeter())
 		DrawMeter(dc);
 
 	paintDC.BitBlt(0, 0, client.Width(), client.Height(), &dc, 0, 0, SRCCOPY);
@@ -263,11 +269,11 @@ void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics)
 	const CRect &rc = m_graphRect;
 	dc.FillSolidRect(rc, ColorGraph);
 	const auto &g = m_graph;
-	if(g.style == BuiltinEffect::GraphData::None)
+	if(g.style == EffectView::GraphData::None)
 		return;
 
 	// У столбиков отступ по краям, чтобы крайние точки не обрезались.
-	const bool stems = g.style == BuiltinEffect::GraphData::Stems;
+	const bool stems = g.style == EffectView::GraphData::Stems;
 	const float left = static_cast<float>(rc.left + (stems ? Px(24) : 0)), span = static_cast<float>(rc.Width() - 1 - (stems ? Px(24) + Px(10) : 0));
 	const auto mapX = [&](double x)
 	{
@@ -415,7 +421,8 @@ void BuiltinEffectPanel::DrawKnob(CDC &dc, void *graphics, const Knob &knob, boo
 
 	dc.SetTextColor(ColorText);
 	CRect name(knob.cell.left, knob.cell.top, knob.cell.right, knob.dial.top - Px(1));
-	dc.DrawText(m_effect.GetParamName(knob.param), name, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+	const char *shortName = m_view.ParamName(knob.param);
+	dc.DrawText(shortName ? mpt::ToCString(mpt::Charset::ASCII, shortName) : m_plugin.GetParamName(knob.param), name, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 	dc.SetTextColor(active ? ColorAccent : ColorDim);
 	CRect valueRect(knob.cell.left, knob.dial.bottom + Px(2), knob.cell.right, knob.dial.bottom + Px(18));
 	dc.DrawText(ValueText(knob.param), valueRect, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -427,7 +434,7 @@ void BuiltinEffectPanel::DrawKnob(CDC &dc, void *graphics, const Knob &knob, boo
 	track.SetStartCap(Gdiplus::LineCapRound);
 	track.SetEndCap(Gdiplus::LineCapRound);
 	gfx.DrawArc(&track, arc, 135.0f, 270.0f);
-	const float from = m_effect.IsBipolar(knob.param) ? 0.5f : 0.0f;
+	const float from = m_view.IsBipolar(knob.param) ? 0.5f : 0.0f;
 	if(std::abs(value - from) > 0.002f)
 	{
 		Gdiplus::Pen pen(GdiColor(ColorAccent), stroke);
@@ -457,7 +464,7 @@ void BuiltinEffectPanel::OnLButtonDown(UINT, CPoint pt)
 	if(m_dragKnob < 0)
 		return;
 	m_dragStartY = pt.y;
-	m_dragStartValue = m_effect.GetParameter(m_knobs[m_dragKnob].param);
+	m_dragStartValue = m_plugin.GetParameter(m_knobs[m_dragKnob].param);
 	SetCapture();
 	Invalidate(FALSE);
 }
@@ -494,7 +501,7 @@ void BuiltinEffectPanel::OnCaptureChanged(CWnd *wnd)
 void BuiltinEffectPanel::OnLButtonDblClk(UINT, CPoint pt)
 {
 	if(const int knob = KnobAt(pt); knob >= 0)
-		SetValue(m_knobs[knob].param, m_effect.DefaultValue(m_knobs[knob].param));
+		SetValue(m_knobs[knob].param, m_view.DefaultValue(m_knobs[knob].param));
 }
 
 
@@ -505,9 +512,9 @@ BOOL BuiltinEffectPanel::OnMouseWheel(UINT flags, short delta, CPoint pt)
 	if(knob < 0)
 		return FALSE;
 	const PlugParamIndex param = m_knobs[knob].param;
-	const int steps = m_effect.ParamSteps(param);
+	const int steps = m_view.ParamSteps(param);
 	const float step = steps > 0 ? 1.0f / steps : ((flags & MK_SHIFT) ? 0.002f : 0.02f);
-	SetValue(param, m_effect.GetParameter(param) + step * delta / WHEEL_DELTA);
+	SetValue(param, m_plugin.GetParameter(param) + step * delta / WHEEL_DELTA);
 	return TRUE;
 }
 
@@ -531,9 +538,10 @@ void BuiltinEffectPanel::OnDestroy()
 //////////////////////////////////////////////////////////////////////////
 // Окно
 
-BuiltinEffectEditor::BuiltinEffectEditor(BuiltinEffect &effect)
-	: CAbstractVstEditor(effect)
-	, m_panel(effect)
+BuiltinEffectEditor::BuiltinEffectEditor(IMixPlugin &plugin, EffectView &view, std::unique_ptr<EffectView> ownedView)
+	: CAbstractVstEditor(plugin)
+	, m_ownedView(std::move(ownedView))
+	, m_panel(plugin, view)
 {
 }
 

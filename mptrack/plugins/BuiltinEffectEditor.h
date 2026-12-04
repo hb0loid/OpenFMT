@@ -2,8 +2,8 @@
  * BuiltinEffectEditor.h
  * ---------------------
  * Purpose: Window of OpenFMT's built-in effects: a graph of what the effect does and knobs.
- * Notes  : One window for all built-in effects. The effect lists its knob groups and fills
- *          the graph; the window only draws them and turns mouse moves into parameter values.
+ * Notes  : One window for all built-in effects. The view (EffectView) lists the knob groups
+ *          and fills the graph; the window only draws them and turns mouse moves into values.
  * Authors: OpenFMT contributors
  * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
  */
@@ -14,14 +14,15 @@
 #include "openmpt/all/BuildSettings.hpp"
 
 #include "../AbstractVstEditor.h"
-#include "../../soundlib/plugins/BuiltinEffect.h"
+#include "../../soundlib/plugins/EffectView.h"
+#include <memory>
 
 OPENMPT_NAMESPACE_BEGIN
 
 class BuiltinEffectPanel : public CWnd
 {
 public:
-	explicit BuiltinEffectPanel(BuiltinEffect &effect) : m_effect(effect) { }
+	BuiltinEffectPanel(IMixPlugin &plugin, EffectView &view) : m_plugin(plugin), m_view(view) { }
 	bool Create(CWnd *parent);
 	CSize ContentSize() const { return m_size; }
 	void Refresh();
@@ -38,12 +39,14 @@ protected:
 		CRect frame;
 	};
 
-	BuiltinEffect &m_effect;
+	IMixPlugin &m_plugin;
+	EffectView &m_view;
 	std::vector<Knob> m_knobs;
 	std::vector<Group> m_groups;
 	CRect m_graphRect, m_meterRect;
 	CSize m_size;
-	BuiltinEffect::GraphData m_graph;
+	EffectView::GraphData m_graph;
+	int m_ticks = 0;
 	std::vector<float> m_values;
 	float m_meter = 0.0f;
 	CFont m_font, m_boldFont, m_smallFont;
@@ -77,7 +80,7 @@ protected:
 class BuiltinEffectEditor : public CAbstractVstEditor
 {
 public:
-	explicit BuiltinEffectEditor(BuiltinEffect &effect);
+	BuiltinEffectEditor(IMixPlugin &plugin, EffectView &view, std::unique_ptr<EffectView> ownedView = nullptr);
 
 	bool OpenEditor(CWnd *parent) override;
 	bool IsResizable() const override { return false; }
@@ -86,6 +89,7 @@ public:
 	void UpdateParam(int32 param) override;
 
 protected:
+	std::unique_ptr<EffectView> m_ownedView;  // вид для эффектов, которые сами его не задают
 	BuiltinEffectPanel m_panel;
 };
 

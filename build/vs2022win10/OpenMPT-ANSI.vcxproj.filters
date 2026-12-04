@@ -909,6 +909,9 @@
     <ClInclude Include="..\..\mptrack\plugins\BuiltinEffectEditor.h">
       <Filter>mptrack\plugins</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\mptrack\plugins\EffectViews.h">
+      <Filter>mptrack\plugins</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\mptrack\plugins\LFOPluginEditor.h">
       <Filter>mptrack\plugins</Filter>
     </ClInclude>
@@ -2301,6 +2304,9 @@
       <Filter>mptrack</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\plugins\BuiltinEffectEditor.cpp">
+      <Filter>mptrack\plugins</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\mptrack\plugins\EffectViews.cpp">
       <Filter>mptrack\plugins</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\plugins\LFOPluginEditor.cpp">
