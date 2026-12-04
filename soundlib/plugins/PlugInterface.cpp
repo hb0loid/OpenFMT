@@ -549,8 +549,16 @@ void IMixPlugin::ToggleEditor()
 	{
 		m_pEditor = OpenEditor();
 
-		if (m_pEditor)
-			m_pEditor->OpenEditor(CMainFrame::GetMainFrame());
+		if(m_pEditor && !m_pEditor->OpenEditor(CMainFrame::GetMainFrame()))
+		{
+			CloseEditor();
+			if(m_Factory.pluginId1 == kVst3Magic)
+			{
+				m_pEditor = IMixPlugin::OpenEditor();
+				if(m_pEditor && !m_pEditor->OpenEditor(CMainFrame::GetMainFrame()))
+					CloseEditor();
+			}
+		}
 	}
 	initializing = false;
 }

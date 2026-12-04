@@ -7,6 +7,10 @@
 
 #ifdef OPENFMT_WITH_VST3
 #include "PlugInterface.h"
+#include "../../mptrack/AbstractVstEditor.h"
+#include "../../mptrack/HighDPISupport.h"
+#include "../../mptrack/Mptrack.h"
+#include "../../mptrack/resource.h"
 #include "../AudioCriticalSection.h"
 #include "../Sndfile.h"
 #include "mpt/fs/fs.hpp"
@@ -17,6 +21,8 @@
 
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/base/ipluginbase.h"
+#include "pluginterfaces/gui/iplugview.h"
+#include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
@@ -267,8 +273,245 @@ uint32 HashClass(const ClassID &cid)
 	return hash ? hash : 1;
 }
 
+class Vst3Editor final : public CAbstractVstEditor, private HostInterface<SB::IPlugFrame>
+{
+	SB::IPtr<SB::IPlugView> m_view;
+	SB::IPtr<SB::IPlugViewContentScaleSupport> m_scale;
+	CStatic m_viewParent;
+	bool m_frameSet = false, m_attached = false, m_resizing = false;
+	int m_width = 0, m_height = 0;
+
+	static bool ValidSize(int64 width, int64 height)
+	{
+		return width > 0 && height > 0 && width <= 16384 && height <= 16384;
+	}
+
+	CSize FrameSizeDelta() const
+	{
+		CRect window, client;
+		GetWindowRect(&window);
+		GetClientRect(&client);
+		return {window.Width() - client.Width(), window.Height() - client.Height()};
+	}
+
+	bool ConstrainSize(SB::ViewRect &rect) const
+	{
+		return m_view->checkSizeConstraint(&rect) == SB::kResultOk
+			&& ValidSize(static_cast<int64>(rect.right) - rect.left, static_cast<int64>(rect.bottom) - rect.top);
+	}
+
+	void Detach()
+	{
+		const bool frameSet = std::exchange(m_frameSet, false);
+		if(std::exchange(m_attached, false))
+			m_view->removed();
+		if(frameSet)
+			m_view->setFrame(nullptr);
+	}
+
+	void NotifySize(int width, int height)
+	{
+		if(width == m_width && height == m_height)
+			return;
+		m_width = width;
+		m_height = height;
+		SB::ViewRect rect(0, 0, width, height);
+		m_view->onSize(&rect);
+	}
+
+	SB::tresult PLUGIN_API resizeView(SB::IPlugView *view, SB::ViewRect *rect) override
+	{
+		if(!m_frameSet || view != m_view.get() || !rect || !theApp.InGuiThread())
+			return SB::kInvalidArgument;
+		const auto width = static_cast<int64>(rect->right) - rect->left;
+		const auto height = static_cast<int64>(rect->bottom) - rect->top;
+		if(!ValidSize(width, height))
+			return SB::kInvalidArgument;
+		return SetSize(static_cast<int>(width), static_cast<int>(height)) ? SB::kResultOk : SB::kResultFalse;
+	}
+
+	void UpdateScale()
+	{
+		if(m_scale)
+			m_scale->setContentScaleFactor(HighDPISupport::GetDpiForWindow(m_hWnd) / 96.0f);
+	}
+
+public:
+	Vst3Editor(IMixPlugin &plugin, SB::IPtr<SB::IPlugView> view)
+		: CAbstractVstEditor(plugin), HostInterface(SB::IPlugFrame_iid), m_view(std::move(view))
+	{
+	}
+
+	~Vst3Editor() override { Detach(); }
+
+	bool IsResizable() const override { return m_view->canResize() == SB::kResultTrue; }
+
+	bool OpenEditor(CWnd *parent) override
+	{
+		if(!Create(IDD_PLUGINEDITOR, parent))
+			return false;
+		if(IsResizable())
+			ModifyStyle(DS_MODALFRAME, WS_THICKFRAME, SWP_FRAMECHANGED);
+		ModifyStyle(0, WS_CLIPCHILDREN);
+		if(!m_viewParent.Create(nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, CRect(0, 0, 100, 100), this))
+			return false;
+		m_scale = Query<SB::IPlugViewContentScaleSupport>(m_view.get(), SB::IPlugViewContentScaleSupport_iid);
+		UpdateScale();
+		m_frameSet = true;
+		m_view->setFrame(this);
+		if(m_view->attached(m_viewParent.GetSafeHwnd(), SB::kPlatformTypeHWND) != SB::kResultOk)
+			return false;
+		m_attached = true;
+		SB::ViewRect rect{};
+		if(m_view->getSize(&rect) != SB::kResultOk
+			|| !ValidSize(static_cast<int64>(rect.right) - rect.left, static_cast<int64>(rect.bottom) - rect.top))
+			return false;
+		if(!SetSize(rect.getWidth(), rect.getHeight()))
+			return false;
+		m_resizing = true;
+		const bool opened = CAbstractVstEditor::OpenEditor(parent);
+		m_resizing = false;
+		return opened && SetSize(m_width, m_height);
+	}
+
+	bool SetSize(int width, int height) override
+	{
+		if(!ValidSize(width, height) || !m_hWnd || !m_viewParent.GetSafeHwnd())
+			return false;
+		if(m_resizing)
+			return width == m_width && height == m_height;
+		m_resizing = true;
+		const auto border = FrameSizeDelta();
+		{
+			WindowSizeAdjuster adjuster(*this);
+			SetWindowPos(nullptr, 0, 0, border.cx + width, border.cy + height, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
+		}
+		m_viewParent.SetWindowPos(nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+		NotifySize(width, height);
+		m_resizing = false;
+		return true;
+	}
+
+	void DoClose() override
+	{
+		Detach();
+		CAbstractVstEditor::DoClose();
+	}
+
+protected:
+	afx_msg void OnDestroy()
+	{
+		Detach();
+		CAbstractVstEditor::OnDestroy();
+	}
+
+	afx_msg void OnSize(UINT type, int width, int height)
+	{
+		CAbstractVstEditor::OnSize(type, width, height);
+		if(!m_attached || m_resizing || m_isMinimized || type == SIZE_MINIMIZED || !ValidSize(width, height))
+			return;
+		m_viewParent.SetWindowPos(nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+		NotifySize(width, height);
+	}
+
+	afx_msg void OnSizing(UINT edge, LPRECT bounds)
+	{
+		CAbstractVstEditor::OnSizing(edge, bounds);
+		if(!m_attached || !IsResizable() || m_isMinimized)
+			return;
+		const auto border = FrameSizeDelta();
+		SB::ViewRect rect(0, 0, std::max(1L, bounds->right - bounds->left - border.cx),
+			std::max(1L, bounds->bottom - bounds->top - border.cy));
+		if(!ConstrainSize(rect))
+			return;
+		const int width = rect.getWidth() + border.cx;
+		const int height = rect.getHeight() + border.cy;
+		if(edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT)
+			bounds->left = bounds->right - width;
+		else
+			bounds->right = bounds->left + width;
+		if(edge == WMSZ_TOP || edge == WMSZ_TOPLEFT || edge == WMSZ_TOPRIGHT)
+			bounds->top = bounds->bottom - height;
+		else
+			bounds->bottom = bounds->top + height;
+	}
+
+	afx_msg void OnGetMinMaxInfo(MINMAXINFO *info)
+	{
+		// The plug-in supplies the content limits instead of the dialog template.
+		DialogBase::OnGetMinMaxInfo(info);
+		if(!m_attached || m_resizing || m_isMinimized || !IsResizable())
+			return;
+		SB::ViewRect extent(0, 0, 1, 1);
+		if(ConstrainSize(extent))
+		{
+			const auto border = FrameSizeDelta();
+			info->ptMinTrackSize = {extent.getWidth() + border.cx, extent.getHeight() + border.cy};
+		}
+	}
+
+	afx_msg LRESULT OnDpiChanged(WPARAM, LPARAM position)
+	{
+		UpdateScale();
+		const auto &bounds = *reinterpret_cast<const RECT *>(position);
+		SetWindowPos(nullptr, bounds.left, bounds.top, 0, 0, SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE);
+		return 0;
+	}
+
+	DECLARE_MESSAGE_MAP()
+};
+
+BEGIN_MESSAGE_MAP(Vst3Editor, CAbstractVstEditor)
+	ON_WM_DESTROY()
+	ON_WM_SIZE()
+	ON_WM_SIZING()
+	ON_WM_GETMINMAXINFO()
+	ON_MESSAGE(WM_DPICHANGED, OnDpiChanged)
+END_MESSAGE_MAP()
+
 class Vst3Effect final : public IMixPlugin
 {
+	class ComponentHandler final : public HostInterface<V3::IComponentHandler>
+	{
+		Vst3Effect &m_effect;
+	public:
+		explicit ComponentHandler(Vst3Effect &effect) : HostInterface(V3::IComponentHandler_iid), m_effect(effect) {}
+		SB::tresult PLUGIN_API beginEdit(V3::ParamID) override { return SB::kResultOk; }
+		SB::tresult PLUGIN_API endEdit(V3::ParamID) override { return SB::kResultOk; }
+
+		SB::tresult PLUGIN_API performEdit(V3::ParamID id, V3::ParamValue value) override
+		{
+			if(!theApp.InGuiThread() || !std::isfinite(value))
+				return SB::kInvalidArgument;
+			const auto param = std::find_if(m_effect.m_parameters.begin(), m_effect.m_parameters.end(),
+				[id](const auto &info) { return id == info.id; });
+			if(param == m_effect.m_parameters.end())
+				return SB::kResultFalse;
+			const auto index = static_cast<PlugParamIndex>(param - m_effect.m_parameters.begin());
+			m_effect.QueueParameter(index, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
+			m_effect.AutomateParameter(index);
+			return SB::kResultOk;
+		}
+
+		SB::tresult PLUGIN_API restartComponent(SB::int32 flags) override
+		{
+			if(!theApp.InGuiThread() || !m_effect.m_controller)
+				return SB::kResultFalse;
+			if(flags & V3::kParamValuesChanged)
+			{
+				for(PlugParamIndex i = 0; i < m_effect.m_parameters.size(); i++)
+				{
+					const auto value = m_effect.m_controller->getParamNormalized(m_effect.m_parameters[i].id);
+					if(std::isfinite(value))
+						m_effect.QueueParameter(i, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
+				}
+				m_effect.SetModified();
+			}
+			return (flags & ~V3::kParamValuesChanged) ? SB::kNotImplemented : SB::kResultOk;
+		}
+	};
+	ComponentHandler m_handler{*this};
+
 	HostApplication m_host;
 	Module m_module;
 	SB::IPtr<V3::IComponent> m_component;
@@ -277,7 +520,7 @@ class Vst3Effect final : public IMixPlugin
 	SB::IPtr<V3::IConnectionPoint> m_componentConnection, m_controllerConnection;
 	bool m_initialized = false, m_separateController = false, m_controllerInitialized = false;
 	std::vector<V3::ParameterInfo> m_parameters;
-	std::unique_ptr<std::atomic<float>[]> m_values, m_pending;
+	std::unique_ptr<std::atomic<float>[]> m_values, m_pending, m_controllerPending;
 	ParameterChanges m_changes;
 	uint32 m_sampleRate = 0;
 
@@ -293,7 +536,15 @@ class Vst3Effect final : public IMixPlugin
 		{
 			m_values[i].store(static_cast<float>(m_controller->getParamNormalized(m_parameters[i].id)), std::memory_order_relaxed);
 			m_pending[i].store(-1.0f, std::memory_order_relaxed);
+			m_controllerPending[i].store(-1.0f, std::memory_order_relaxed);
 		}
+	}
+
+	void QueueParameter(PlugParamIndex index, float value, bool fromController)
+	{
+		m_values[index].store(value, std::memory_order_relaxed);
+		m_pending[index].store(value, std::memory_order_relaxed);
+		m_controllerPending[index].store(fromController ? -1.0f : value, std::memory_order_relaxed);
 	}
 
 	void CollectParameterChanges()
@@ -360,6 +611,7 @@ class Vst3Effect final : public IMixPlugin
 			}
 			m_values = std::make_unique<std::atomic<float>[]>(m_parameters.size());
 			m_pending = std::make_unique<std::atomic<float>[]>(m_parameters.size());
+			m_controllerPending = std::make_unique<std::atomic<float>[]>(m_parameters.size());
 			m_changes.queues.resize(m_parameters.size());
 			StateStream state;
 			if(m_component->getState(&state) == SB::kResultOk)
@@ -368,6 +620,7 @@ class Vst3Effect final : public IMixPlugin
 				m_controller->setComponentState(&state);
 			}
 			ReadControllerState();
+			m_controller->setComponentHandler(&m_handler);
 		}
 
 		Resume();
@@ -382,6 +635,8 @@ public:
 	~Vst3Effect() override
 	{
 		CloseEditor();
+		if(m_controller)
+			m_controller->setComponentHandler(nullptr);
 		Suspend();
 		if(m_componentConnection && m_controllerConnection)
 		{
@@ -402,7 +657,17 @@ public:
 
 	int32 GetUID() const override { return m_Factory.pluginId2; }
 	int32 GetVersion() const override { return 1; }
-	void Idle() override {}
+	void Idle() override
+	{
+		if(!m_controller || !theApp.InGuiThread())
+			return;
+		for(size_t i = 0; i < m_parameters.size(); i++)
+		{
+			const float value = m_controllerPending[i].exchange(-1.0f, std::memory_order_relaxed);
+			if(value >= 0.0f)
+				m_controller->setParamNormalized(m_parameters[i].id, value);
+		}
+	}
 	uint32 GetLatency() const override { return m_processor->getLatencySamples(); }
 	int32 GetNumPrograms() const override { return 0; }
 	int32 GetCurrentProgram() override { return 0; }
@@ -412,7 +677,17 @@ public:
 	bool IsInstrument() const override { return false; }
 	bool CanRecieveMidiEvents() override { return false; }
 	bool ShouldProcessSilence() override { return true; }
-	bool HasEditor() const override { return false; }
+	bool HasEditor() const override { return m_controller != nullptr; }
+	CAbstractVstEditor *OpenEditor() override
+	{
+		if(m_controller)
+		{
+			auto view = SB::owned(m_controller->createView(V3::ViewType::kEditor));
+			if(view && view->isPlatformTypeSupported(SB::kPlatformTypeHWND) == SB::kResultOk)
+				return new Vst3Editor(*this, std::move(view));
+		}
+		return IMixPlugin::OpenEditor();
+	}
 
 	PlugParamIndex GetNumParameters() const override { return static_cast<PlugParamIndex>(m_parameters.size()); }
 	PlugParamValue GetParameter(PlugParamIndex index) override
@@ -422,11 +697,7 @@ public:
 	void SetParameter(PlugParamIndex index, PlugParamValue value, PlayState *, CHANNELINDEX) override
 	{
 		if(index < m_parameters.size() && std::isfinite(value))
-		{
-			value = std::clamp(value, 0.f, 1.f);
-			m_values[index].store(value, std::memory_order_relaxed);
-			m_pending[index].store(value, std::memory_order_relaxed);
-		}
+			QueueParameter(index, std::clamp(value, 0.f, 1.f), false);
 	}
 	CString GetParamName(PlugParamIndex index) override { return index < m_parameters.size() ? ParameterText(m_parameters[index].title) : CString(); }
 	CString GetParamLabel(PlugParamIndex index) override { return index < m_parameters.size() ? ParameterText(m_parameters[index].units) : CString(); }
