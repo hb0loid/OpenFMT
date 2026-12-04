@@ -907,6 +907,8 @@ inline constexpr uint8 FMLfoFollowOPN2 = 0x02;
 // Биты 4–6: оператор расширенного канала 3 YM2612 (1–4), 0 — обычный голос.
 // Нота такого инструмента играет один оператор третьего голоса чипа (режим
 // CH3 special, как система Genesis Extended у Furnace).
+// In an FM depth command, either component can retain its current value.
+inline constexpr uint8 FMLfoKeepAMS = 0x40, FMLfoKeepFMS = 0x80;
 inline constexpr uint8 FMLfoExt3Shift = 4, FMLfoExt3Mask = 0x70;
 using FMLfo = std::array<uint8, FMLfoFields>;
 inline constexpr FMLfo DefaultFMLfo = {0, 0, 0, 0, 0x7F, 0x7F, 0};

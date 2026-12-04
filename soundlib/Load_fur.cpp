@@ -1893,6 +1893,10 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						{
 							command = CMD_FM_OPM_LFO;
 							argument = value;
+						} else if((fx == 0x62 || fx == 0x63) && extOpOf(c) >= 0)
+						{
+							command = CMD_FM_LFO_DEPTH;
+							argument = fx == 0x62 ? FMLfoKeepAMS | (value & 7) : FMLfoKeepFMS | ((value & 3) << 4);
 						} else if(fx >= 0x12 && fx <= 0x15 && (voice == FurVoice::OPN2 || voice == FurVoice::OPM))
 						{
 							command = static_cast<EffectCommand>(CMD_FM_LEVEL1 + fx - 0x12);
@@ -1952,6 +1956,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							case CMD_FM_LEVEL2:
 							case CMD_FM_LEVEL3:
 							case CMD_FM_LEVEL4:
+							case CMD_FM_LFO_DEPTH:
 							case CMD_ARP_SPEED:
 							case CMD_FM_LFO_SPEED:
 							case CMD_FM_OPM_LFO:

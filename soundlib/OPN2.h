@@ -15,6 +15,7 @@
 #include "ChannelScopes.h"
 #include "ChipRoute.h"
 #include "ModChannel.h"
+#include "ModSample.h"
 #include "BlipKernel.h"
 #include "../include/ymfm/ymfm_opn.h"
 #include "../include/ymfm/ymfm_opm.h"
@@ -128,6 +129,7 @@ private:
 		bool clockStale = false;  // Чип простаивал, счётчики отстали от песни
 		// Расширенный третий канал: чей каждый оператор, его громкость, ключ.
 		bool ext = false;
+		std::array<const ModSample *, 4> extSample{};
 		std::array<CHANNELINDEX, 4> extOwner{CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID};
 		std::array<uint8, 4> extVolume{63, 63, 63, 63};
 		std::array<uint8, 4> extKeyDelay{};
@@ -254,6 +256,7 @@ protected:
 			slot = Slot{};
 		chip.ext = false;
 		chip.extOwner.fill(CHANNELINDEX_INVALID);
+		chip.extSample.fill(nullptr);
 		chip.extVolume.fill(63);
 		chip.extKeyDelay.fill(0);
 		chip.extBlock.fill(0);
@@ -385,6 +388,7 @@ protected:
 			return;
 		ExtKey(*chip, op, false);
 		chip->extOwner[op] = CHANNELINDEX_INVALID;
+		chip->extSample[op] = nullptr;
 		chip->extVolume[op] = 0;
 		WriteLevels(*chip, ExtSlot);
 		for(const auto owner : chip->extOwner)
@@ -584,12 +588,18 @@ public:
 		m_chipCount[opm ? 1 : 0] = std::clamp<uint8>(count, 1, MaxChipsPerType);
 	}
 
-	void Patch(CHANNELINDEX channel, const OPN2Patch &patch, bool useOPM, const FMLfo &lfo = DefaultFMLfo, const FMOplVolume &oplVolume = {}, const FMOplKsl &oplKsl = {}, uint8 opMute = 0)
+	void Patch(CHANNELINDEX channel, const ModSample &sample)
 	{
+		const auto &patch = sample.opn2;
+		const auto &lfo = sample.fmLfo;
+		const auto &oplVolume = sample.fmOplVolume;
+		const auto &oplKsl = sample.fmOplKsl;
+		const bool useOPM = sample.isOPM;
+		const uint8 opMute = sample.fmOpMute;
 		const uint8 extOp = static_cast<uint8>((lfo[FMLfoFlags] & FMLfoExt3Mask) >> FMLfoExt3Shift);
 		if(!useOPM && extOp >= 1 && extOp <= 4)
 		{
-			PatchExt(channel, static_cast<uint8>(extOp - 1), patch, lfo, opMute);
+			PatchExt(channel, static_cast<uint8>(extOp - 1), sample);
 			return;
 		}
 		ReleaseExt(channel);
@@ -717,8 +727,10 @@ public:
 	// Инструмент на канале оператора расширенного третьего канала, как в
 	// системе Genesis Extended у Furnace: алгоритм берётся у любого оператора,
 	// обратная связь — у первого, регистры — только своего оператора.
-	void PatchExt(CHANNELINDEX channel, uint8 op, const OPN2Patch &patch, const FMLfo &lfo, uint8 opMute)
+	void PatchExt(CHANNELINDEX channel, uint8 op, const ModSample &sample)
 	{
+		const auto &patch = sample.opn2;
+		const auto &lfo = sample.fmLfo;
 		if(Find(channel))
 			NoteCut(channel, true);
 		uint8 owned = 0;
@@ -735,7 +747,7 @@ public:
 			slot = Slot{};
 			slot.channel = slot.lastChannel = ExtVoice;
 			slot.hasPlayed = true;
-			slot.patch = patch;
+			slot.source = slot.patch = patch;
 			chip.ext = true;
 			chip.extKeys = 0;
 			chip.extKeyDelay.fill(0);
@@ -750,11 +762,19 @@ public:
 			chip.extMuted &= ~static_cast<uint8>(1u << op);
 		}
 		chip.extOwner[op] = channel;
+		const bool instrumentChanged = chip.extSample[op] != &sample;
+		chip.extSample[op] = &sample;
+		const size_t offset = 1 + op * 7;
+		if(instrumentChanged || slot.source[offset + LevelRegister] != patch[offset + LevelRegister])
+			slot.levels[op] = -1;
 		slot.patch[0] = (op == 0) ? patch[0] : static_cast<uint8>((slot.patch[0] & 0x38) | (patch[0] & 0x07));
-		std::copy_n(patch.begin() + 1 + op * 7, 7, slot.patch.begin() + 1 + op * 7);
-		slot.source = slot.patch;
-		slot.opMute = static_cast<uint8>((slot.opMute & ~(1u << op)) | (opMute & (1u << op)));
-		slot.lfo = lfo;
+		std::copy_n(patch.begin() + offset, 7, slot.source.begin() + offset);
+		std::copy_n(patch.begin() + offset, 7, slot.patch.begin() + offset);
+		if(slot.levels[op] >= 0)
+			slot.patch[offset + LevelRegister] = static_cast<uint8>(slot.levels[op]);
+		slot.opMute = static_cast<uint8>((slot.opMute & ~(1u << op)) | (sample.fmOpMute & (1u << op)));
+		if(instrumentChanged)
+			slot.lfo = lfo;
 		if(!m_lfoRunning)
 			WriteChipLfo(chip, lfo);
 		WritePatch(chip, ExtSlot);
@@ -765,7 +785,16 @@ public:
 	{
 		Chip *chip = nullptr;
 		uint8 index = 0;
-		if(Slot *slot = Find(channel, &chip, &index); slot != nullptr && op < 4)
+		if(op >= 4)
+			return;
+		Slot *slot = Find(channel, &chip, &index);
+		uint8 owner = 0;
+		if(!slot && (chip = FindExt(channel, owner)))
+		{
+			index = ExtSlot;
+			slot = &chip->slots[index];
+		}
+		if(slot)
 		{
 			slot->patch[1 + op * 7 + LevelRegister] = level & MaxLevel;
 			slot->levels[op] = static_cast<int16>(level & MaxLevel);
@@ -779,11 +808,20 @@ public:
 	{
 		Chip *chip = nullptr;
 		uint8 index = 0;
-		if(Slot *slot = Find(channel, &chip, &index); slot != nullptr)
+		Slot *slot = Find(channel, &chip, &index);
+		uint8 owner = 0;
+		if(!slot && (chip = FindExt(channel, owner)))
 		{
-			slot->lfo[FMLfoAMS] = (depth >> 4) & 3;
+			index = ExtSlot;
+			slot = &chip->slots[index];
+		}
+		if(slot)
+		{
+			if(!(depth & FMLfoKeepAMS))
+				slot->lfo[FMLfoAMS] = (depth >> 4) & 3;
 			static constexpr uint8 LinkedPMS[8] = {0, 1, 1, 2, 2, 3, 4, 5};
-			slot->lfo[FMLfoFMS] = (chip->isOPM && (slot->lfo[FMLfoFlags] & FMLfoFollowOPN2)) ? LinkedPMS[depth & 7] : (depth & 7);
+			if(!(depth & FMLfoKeepFMS))
+				slot->lfo[FMLfoFMS] = (chip->isOPM && (slot->lfo[FMLfoFlags] & FMLfoFollowOPN2)) ? LinkedPMS[depth & 7] : (depth & 7);
 			WriteAlgorithmAndPanning(*chip, index);
 		}
 	}

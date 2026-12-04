@@ -1103,7 +1103,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				}
 			}
 
-			int8 lfoDepth = -1;
+			int16 lfoDepth = -1;
 			for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
 			{
 				const auto [chipCommand, chipParam] = chn.rowCommand.GetEffect(slot);
@@ -1136,7 +1136,15 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					chn.furnaceSlide.ssgEnvLo = chipParam;
 				} else if(chipCommand == CMD_FM_LFO_DEPTH)
 				{
-					lfoDepth = static_cast<int8>(chipParam & 0x37);
+					const int16 previous = lfoDepth >= 0 ? lfoDepth : chn.furnaceSlide.lfoDepth;
+					lfoDepth = chipParam;
+					if(previous >= 0)
+					{
+						if(chipParam & FMLfoKeepAMS)
+							lfoDepth = (lfoDepth & ~FMLfoKeepAMS) | (previous & (0x30 | FMLfoKeepAMS));
+						if(chipParam & FMLfoKeepFMS)
+							lfoDepth = (lfoDepth & ~FMLfoKeepFMS) | (previous & (0x07 | FMLfoKeepFMS));
+					}
 				} else if(chipCommand == CMD_FM_KEYOFF)
 				{
 					chn.dwFlags.set(CHN_KEYOFF);
@@ -4290,7 +4298,7 @@ bool CSoundFile::ProcessEffects()
 
 		case CMD_FM_LFO_DEPTH:
 			if(chn.isFirstTick && m_opl)
-				m_opl->FMLfoDepth(nChn, static_cast<uint8>(param & 0x37));
+				m_opl->FMLfoDepth(nChn, param);
 			break;
 
 		case CMD_FM_KEYOFF:
