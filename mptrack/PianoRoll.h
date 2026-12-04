@@ -137,8 +137,35 @@ protected:
 	BOOL PreTranslateMessage(MSG *msg) override;
 	CRect Canvas() const;
 
+	// Слой без курсора и панелей; перерисовывается, только когда меняется ключ.
+	struct LayerKey
+	{
+		CSize size;
+		int scrollX = 0, scrollY = 0;
+		double rowWidth = 0;
+		int keyHeight = 0, low = 0, high = 0;
+		bool byInstrument = false;
+		int focus = -1;
+		uint32 version = 0;
+		std::vector<bool> muted;
+		bool operator==(const LayerKey &o) const
+		{
+			return size == o.size && scrollX == o.scrollX && scrollY == o.scrollY && rowWidth == o.rowWidth && keyHeight == o.keyHeight
+				&& low == o.low && high == o.high && byInstrument == o.byInstrument && focus == o.focus && version == o.version && muted == o.muted;
+		}
+	};
+	LayerKey m_layerKey;
+	uint32 m_layerVersion = 0;
+	uint64 m_layerHash = 0;
+	uint64 LayerHash() const;
+	bool m_layerValid = false;
+	// Битмапы объявлены раньше DC: DC с выбранным битмапом удаляется первым.
+	CBitmap m_layer, m_frameBitmap;
+	CDC m_layerDC, m_frameDC;
+	CSize m_bufferSize;
+
 	// Кадры до 120 в секунду: точный таймер в своём потоке присылает сообщение,
-	// следующее — только когда прошлое обработано.
+	// следующее — только когда прошлый кадр отрисован.
 	std::thread m_frameThread;
 	std::atomic<bool> m_frameRun{false}, m_framePending{false};
 	void FrameLoop(HWND hwnd);
@@ -147,6 +174,7 @@ protected:
 	afx_msg void OnDestroy();
 	afx_msg int OnCreate(LPCREATESTRUCT cs);
 	afx_msg void OnPaint();
+	void DrawLayer(CDC &mem, const CRect &client);
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
 	afx_msg void OnSize(UINT type, int cx, int cy);
 	afx_msg void OnTimer(UINT_PTR id);

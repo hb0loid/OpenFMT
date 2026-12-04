@@ -606,9 +606,60 @@ void CPianoRollWnd::Rebuild()
 		m_low = std::max<int>(NOTE_MIN, lo - 2);
 		m_high = std::min<int>(NOTE_MAX, hi + 2);
 	}
+	// Слой перерисовываем, только если ноты или сетка действительно изменились.
+	if(const uint64 hash = LayerHash(); hash != m_layerHash)
+	{
+		m_layerHash = hash;
+		m_layerVersion++;
+	}
 	FitKeyHeight();
 	UpdateScrollBars();
 	Invalidate(FALSE);
+}
+
+
+// Отпечаток всего, из чего рисуется слой: ноты, точки, слайды, позиции и сетка.
+uint64 CPianoRollWnd::LayerHash() const
+{
+	uint64 h = 14695981039346656037ull;
+	const auto mix = [&h](uint64 v) { h = (h ^ v) * 1099511628211ull; };
+	const auto mixDouble = [&mix](double v) { uint64 u; std::memcpy(&u, &v, sizeof(u)); mix(u); };
+	const auto mixFloat = [&mix](float v) { uint32 u; std::memcpy(&u, &v, sizeof(u)); mix(u); };
+	mix(m_notes.size());
+	for(const auto &n : m_notes)
+	{
+		mix(n.channel); mix(n.instr); mix(n.note); mix(n.endKind);
+		mixDouble(n.start); mixDouble(n.end); mixDouble(n.tailEnd);
+		mix(n.firstPoint); mix(n.numPoints);
+	}
+	mix(m_points.size());
+	for(const auto &p : m_points)
+	{
+		mixDouble(p.row); mixFloat(p.pitch); mixFloat(p.vib); mix(p.vol); mix(p.ramp);
+	}
+	mix(m_slides.size());
+	for(const auto &s : m_slides)
+	{
+		mix(s.channel); mix(s.instr); mix(s.note); mix(static_cast<uint8>(s.dir)); mix(s.base);
+		mixDouble(s.start); mixDouble(s.end); mixFloat(s.from); mixFloat(s.to);
+	}
+	mix(m_maxNoteLength);
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	mix(sndFile.m_nDefaultRowsPerBeat);
+	mix(sndFile.m_nDefaultRowsPerMeasure);
+	const auto &order = sndFile.Order();
+	mix(m_orderStart.size());
+	for(size_t ord = 0; ord < m_orderStart.size(); ord++)
+	{
+		mix(m_orderStart[ord]);
+		if(ord < order.GetLength() && sndFile.Patterns.IsValidPat(order[ord]))
+		{
+			const CPattern &pattern = sndFile.Patterns[order[ord]];
+			mix(pattern.GetNumRows());
+			mix(pattern.GetOverrideSignature() ? (static_cast<uint64>(pattern.GetRowsPerBeat()) << 32) | pattern.GetRowsPerMeasure() : 0);
+		}
+	}
+	return h;
 }
 
 
@@ -882,21 +933,11 @@ COLORREF CPianoRollWnd::ChannelColor(CHANNELINDEX c) const
 }
 
 
-void CPianoRollWnd::OnPaint()
+// Неподвижный слой кадра: фон, клавиши, сетка, линейка, ноты и слайды.
+void CPianoRollWnd::DrawLayer(CDC &mem, const CRect &client)
 {
-	CPaintDC dc(this);
-	CRect client;
-	GetClientRect(client);
-	CDC mem;
-	mem.CreateCompatibleDC(&dc);
-	CBitmap bitmap;
-	bitmap.CreateCompatibleBitmap(&dc, client.Width(), client.Height());
-	CBitmap *oldBitmap = mem.SelectObject(&bitmap);
-	auto *oldFont = mem.SelectObject(CMainFrame::GetGUIFont());
-	mem.SetBkMode(TRANSPARENT);
-
 	const COLORREF back = RGB(22, 24, 28), white = RGB(36, 38, 44), black = RGB(30, 32, 37), octave = RGB(62, 64, 72),
-		bar = RGB(50, 52, 60), text = RGB(160, 160, 170), cursorColor = RGB(255, 255, 255);
+		bar = RGB(50, 52, 60), text = RGB(160, 160, 170);
 	mem.FillSolidRect(client, back);
 	const CRect canvas = Canvas();
 	const auto noteY = [&](int note) { return canvas.top + (m_high - note) * m_keyHeight - m_scrollY; };
@@ -1186,6 +1227,58 @@ void CPianoRollWnd::OnPaint()
 	gfx.Flush(Gdiplus::FlushIntentionSync);
 	gfxOwner.reset();
 	mem.RestoreDC(clipState);
+}
+
+
+void CPianoRollWnd::OnPaint()
+{
+	// Кадр отрисован — можно просить следующий (см. OnFrame).
+	struct FrameDone { std::atomic<bool> &pending; ~FrameDone() { pending = false; } } frameDone{m_framePending};
+	CPaintDC dc(this);
+	CRect client;
+	GetClientRect(client);
+	// Буферы кадра и слоя живут между кадрами и пересоздаются при смене размера.
+	if(!m_frameDC.m_hDC || m_bufferSize != client.Size())
+	{
+		m_frameDC.DeleteDC();
+		m_layerDC.DeleteDC();
+		m_frameBitmap.DeleteObject();
+		m_layer.DeleteObject();
+		m_frameDC.CreateCompatibleDC(&dc);
+		m_layerDC.CreateCompatibleDC(&dc);
+		m_frameBitmap.CreateCompatibleBitmap(&dc, client.Width(), client.Height());
+		m_layer.CreateCompatibleBitmap(&dc, client.Width(), client.Height());
+		m_frameDC.SelectObject(&m_frameBitmap);
+		m_layerDC.SelectObject(&m_layer);
+		m_bufferSize = client.Size();
+		m_layerValid = false;
+	}
+	CDC &mem = m_frameDC;
+	auto *oldFont = mem.SelectObject(CMainFrame::GetGUIFont());
+	mem.SetBkMode(TRANSPARENT);
+
+	const COLORREF back = RGB(22, 24, 28), text = RGB(160, 160, 170), cursorColor = RGB(255, 255, 255);
+	// Всё, что не меняется от кадра к кадру при игре (клавиши, сетка, ноты),
+	// рисуется в отдельный слой и перерисовывается только при изменении вида
+	// или песни. Каждый кадр — только курсор, пианино и панели поверх.
+	LayerKey key{client.Size(), m_scrollX, m_scrollY, m_rowWidth, m_keyHeight, m_low, m_high, m_byInstrument, m_focus, m_layerVersion, {}};
+	for(int i = 0; i < ItemCount(); i++)
+		key.muted.push_back(ItemMuted(ItemId(i)));
+	if(!m_layerValid || !(key == m_layerKey))
+	{
+		auto *oldLayerFont = m_layerDC.SelectObject(CMainFrame::GetGUIFont());
+		m_layerDC.SetBkMode(TRANSPARENT);
+		DrawLayer(m_layerDC, client);
+		m_layerDC.SelectObject(oldLayerFont);
+		m_layerKey = std::move(key);
+		m_layerValid = true;
+	}
+	// Копируем только то, что Windows просит перерисовать.
+	const CRect paintRect = dc.m_ps.rcPaint;
+	mem.BitBlt(paintRect.left, paintRect.top, paintRect.Width(), paintRect.Height(), &m_layerDC, paintRect.left, paintRect.top, SRCCOPY);
+	const CRect canvas = Canvas();
+	const auto noteY = [&](int note) { return canvas.top + (m_high - note) * m_keyHeight - m_scrollY; };
+	const auto rowX = [&](double row) { return canvas.left + static_cast<int>(row * m_rowWidth) - m_scrollX; };
 	// Курсор проигрывания (или место, куда его поставили мышью).
 	const double shownCursor = m_seeking ? static_cast<double>(m_seekRow) : (m_cursor >= 0 ? m_cursor : static_cast<double>(m_seekRow));
 	if(shownCursor >= 0)
@@ -1252,9 +1345,12 @@ void CPianoRollWnd::OnPaint()
 		mem.FillSolidRect(kx + kw - 1, canvas.top, 1, canvas.Height(), RGB(50, 52, 60));
 	}
 	mem.FillSolidRect(client.left, client.top, KeyboardWidth(), HeaderHeight(), back);
+	// Панели рисуем, только если их нужно перерисовать: при игре обычно
+	// обновляются лишь полосы курсора.
+	const auto needs = [&](const CRect &r) { CRect common; return common.IntersectRect(r, paintRect) != FALSE; };
 	// Панель каналов: цвет, имя, S, M.
+	if(const CRect panel = Panel(); needs(panel))
 	{
-		const CRect panel = Panel();
 		mem.FillSolidRect(panel, RGB(28, 30, 34));
 		mem.FillSolidRect(panel.left, panel.top, 1, panel.Height(), RGB(50, 52, 60));
 		mem.SetTextColor(text);
@@ -1287,6 +1383,7 @@ void CPianoRollWnd::OnPaint()
 		}
 	}
 	// Панель кнопок над линейкой.
+	if(needs(CRect(client.left, client.top, client.right, client.top + ToolbarHeight())))
 	{
 		mem.FillSolidRect(client.left, client.top, client.Width(), ToolbarHeight(), RGB(26, 28, 32));
 		mem.FillSolidRect(client.left, client.top + ToolbarHeight() - 1, client.Width(), 1, RGB(50, 52, 60));
@@ -1311,8 +1408,7 @@ void CPianoRollWnd::OnPaint()
 		mem.DrawText(_T("Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height"), -1, hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 	}
 	mem.SelectObject(oldFont);
-	dc.BitBlt(0, 0, client.Width(), client.Height(), &mem, 0, 0, SRCCOPY);
-	mem.SelectObject(oldBitmap);
+	dc.BitBlt(paintRect.left, paintRect.top, paintRect.Width(), paintRect.Height(), &mem, paintRect.left, paintRect.top, SRCCOPY);
 }
 
 
@@ -1346,6 +1442,7 @@ void CPianoRollWnd::FrameLoop(HWND hwnd)
 	HANDLE timer = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 	if(!timer)
 		timer = ::CreateWaitableTimerW(nullptr, FALSE, nullptr);
+	int waited = 0;
 	while(m_frameRun)
 	{
 		LARGE_INTEGER due;
@@ -1354,7 +1451,13 @@ void CPianoRollWnd::FrameLoop(HWND hwnd)
 			::WaitForSingleObject(timer, 50);
 		else
 			::Sleep(8);
-		if(m_frameRun && !m_framePending.exchange(true))
+		// Кадр ещё не отрисован — ждём его, а не копим сообщения. Если отрисовка
+		// не пришла (окно свёрнуто), через ~0,25 с просим кадр снова.
+		if(m_framePending && ++waited < 30)
+			continue;
+		waited = 0;
+		m_framePending = true;
+		if(m_frameRun)
 			::PostMessage(hwnd, WM_PIANOROLL_FRAME, 0, 0);
 	}
 	if(timer)
@@ -1364,8 +1467,12 @@ void CPianoRollWnd::FrameLoop(HWND hwnd)
 
 LRESULT CPianoRollWnd::OnFrame(WPARAM, LPARAM)
 {
+	// Пока кадр не отрисован, новый не просим: при медленной отрисовке очередь
+	// не забивается кадрами и между ними остаётся время на остальные сообщения
+	// (ввод, закрытие программы). Если перерисовывать нечего — следующий сразу.
 	Frame();
-	m_framePending = false;
+	if(!m_hWnd || !::GetUpdateRect(m_hWnd, nullptr, FALSE))
+		m_framePending = false;
 	return 0;
 }
 
@@ -1412,11 +1519,13 @@ void CPianoRollWnd::Frame()
 	}
 	if(cursor != m_cursor)
 	{
+		const double oldCursor = m_cursor;
+		const int oldScrollX = m_scrollX;
 		m_cursor = cursor;
+		const CRect canvas = Canvas();
 		if(m_follow && m_cursor >= 0)
 		{
 			// При игре окно едет непрерывно, курсор стоит на трети ширины.
-			const CRect canvas = Canvas();
 			const int target = std::max(0, static_cast<int>(m_cursor * m_rowWidth) - canvas.Width() / 3);
 			if(target != m_scrollX)
 			{
@@ -1424,7 +1533,26 @@ void CPianoRollWnd::Frame()
 				UpdateScrollBars();
 			}
 		}
-		Invalidate(FALSE);
+		if(oldCursor >= 0 && m_cursor >= 0 && m_scrollX == oldScrollX && !m_seeking)
+		{
+			// Окно стоит на месте — перерисовываем только полосы старого и нового
+			// курсора и пианино слева (подсветка звучащих клавиш).
+			const auto strip = [&](double row)
+			{
+				const int x = canvas.left + static_cast<int>(row * m_rowWidth) - m_scrollX;
+				return CRect(x - 8, canvas.top - RulerHeight(), x + 10, canvas.bottom);
+			};
+			CRect keys;
+			GetClientRect(keys);
+			keys.top = canvas.top;
+			keys.right = keys.left + KeyboardWidth();
+			InvalidateRect(strip(oldCursor), FALSE);
+			InvalidateRect(strip(m_cursor), FALSE);
+			InvalidateRect(keys, FALSE);
+		} else
+		{
+			Invalidate(FALSE);
+		}
 	}
 }
 
