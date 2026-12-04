@@ -1,7 +1,7 @@
 /*
  * FTInstrDlg.cpp
  * --------------
- * Purpose: Editor for FamiTracker instruments (2A03, N163, FDS)
+ * Purpose: Editor for FamiTracker instruments (2A03, VRC6, VRC7, FDS, N163, 5B)
  * Notes  : (currently none)
  * Authors: OpenFMT
  * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
@@ -39,6 +39,9 @@ enum : UINT
 	IDC_FT_FDSL_WAVE, IDC_FT_FDSL_MOD, IDC_FT_FDSL_SPEED, IDC_FT_FDSL_DEPTH, IDC_FT_FDSL_DELAY,
 	IDC_FT_DPCMKEYS = 28770, IDC_FT_DPCMSAMPLE, IDC_FT_DPCMPITCH, IDC_FT_DPCMLOOP, IDC_FT_DPCMDELTA,
 	IDC_FT_DPCML_SAMPLE, IDC_FT_DPCML_PITCH, IDC_FT_DPCML_DELTA, IDC_FT_LOADDMC,
+	IDC_FT_VRC7PATCH = 28790, IDC_FT_VRC7L_PATCH, IDC_FT_VRC7L_MOD, IDC_FT_VRC7L_CAR, IDC_FT_VRC7HINT,
+	// Поля операторов VRC7: модулятор с 28800, несущая с 28820; подписи полей — +40.
+	IDC_FT_VRC7FIELD = 28800, IDC_FT_VRC7LABEL = 28840, IDC_FT_VRC7LAST = 28879,
 };
 
 bool ReadWholeFile(const mpt::PathString &path, std::string &data)
@@ -73,7 +76,9 @@ Range SequenceRange(InstType type, int seq, int setting)
 {
 	switch(seq)
 	{
-	case SEQ_VOLUME: return {0, type == INST_FDS ? 32 : 15};
+	case SEQ_VOLUME:
+		if(type == INST_VRC6 && setting == SettingVolume64Steps) return {0, 63};
+		return {0, type == INST_FDS ? 32 : 15};
 	case SEQ_ARPEGGIO:
 		if(setting == SETTING_ARP_FIXED) return {0, NoteCount - 1};
 		if(setting == SETTING_ARP_SCHEME) return {0, 255};
@@ -92,7 +97,48 @@ Range SequenceRange(InstType type, int seq, int setting)
 	return {0, 15};
 }
 
-bool HasSetting(int seq) { return seq == SEQ_ARPEGGIO || seq == SEQ_PITCH; }
+bool HasSetting(InstType type, int seq) { return seq == SEQ_ARPEGGIO || seq == SEQ_PITCH || (seq == SEQ_VOLUME && type == INST_VRC6); }
+
+// Макрос скважности 5B: биты 0-4 — частота шума, выше — режимы (тон, шум, огибающая).
+bool FlagDuty(InstType type, int seq) { return type == INST_S5B && seq == SEQ_DUTYCYCLE; }
+
+// Поле патча VRC7: где оно лежит в 8 регистрах у модулятора и у несущей.
+struct VRC7Field
+{
+	const TCHAR *name;
+	uint8 reg[2], shift[2], bits;
+	bool check, modOnly;
+};
+constexpr VRC7Field VRC7Fields[] =
+{
+	{_T("Tremolo (AM)"), {0, 1}, {7, 7}, 1, true, false},
+	{_T("Vibrato"), {0, 1}, {6, 6}, 1, true, false},
+	{_T("Sustained"), {0, 1}, {5, 5}, 1, true, false},
+	{_T("Key scale rate"), {0, 1}, {4, 4}, 1, true, false},
+	{_T("Half sine"), {3, 3}, {3, 4}, 1, true, false},
+	{_T("Multiplier"), {0, 1}, {0, 0}, 4, false, false},
+	{_T("Key scale level"), {2, 3}, {6, 6}, 2, false, false},
+	{_T("Attack"), {4, 5}, {4, 4}, 4, false, false},
+	{_T("Decay"), {4, 5}, {0, 0}, 4, false, false},
+	{_T("Sustain level"), {6, 7}, {4, 4}, 4, false, false},
+	{_T("Release"), {6, 7}, {0, 0}, 4, false, false},
+	{_T("Level"), {2, 2}, {0, 0}, 6, false, true},
+	{_T("Feedback"), {3, 3}, {0, 0}, 3, false, true},
+};
+constexpr int VRC7FieldCount = static_cast<int>(std::size(VRC7Fields));
+UINT VRC7FieldID(int op, int field) { return IDC_FT_VRC7FIELD + op * 20 + field; }
+UINT VRC7LabelID(int op, int field) { return IDC_FT_VRC7LABEL + op * 20 + field; }
+
+// Встроенные патчи VRC7 (набор Nuke.YKT, как у Dn по умолчанию).
+constexpr uint8 VRC7BuiltinPatches[19 * 8] =
+{
+#include "../include/emu2413/vrc7tone_nuke.h"
+};
+constexpr const TCHAR *VRC7PatchNames[16] =
+{
+	_T("(custom patch)"), _T("Bell"), _T("Guitar"), _T("Piano"), _T("Flute"), _T("Clarinet"), _T("Rattling Bell"), _T("Trumpet"),
+	_T("Reed Organ"), _T("Soft Bell"), _T("Xylophone"), _T("Vibraphone"), _T("Brass"), _T("Bass Guitar"), _T("Synthesizer"), _T("Chorus"),
+};
 
 bool SameSequence(const Sequence *a, const Sequence *b)
 {
@@ -116,7 +162,7 @@ bool SameInstrument(const Instrument *a, const Instrument *b)
 		if(!std::equal(a->keys[o].begin(), a->keys[o].end(), b->keys[o].begin(), sameKey))
 			return false;
 	}
-	return a->type == b->type && a->waveSize == b->waveSize && a->wavePos == b->wavePos && a->waves == b->waves
+	return a->type == b->type && a->vrc7Patch == b->vrc7Patch && a->vrc7Regs == b->vrc7Regs && a->waveSize == b->waveSize && a->wavePos == b->wavePos && a->waves == b->waves
 		&& a->fdsWave == b->fdsWave && a->fdsMod == b->fdsMod
 		&& a->modSpeed == b->modSpeed && a->modDepth == b->modDepth && a->modDelay == b->modDelay;
 }
@@ -155,6 +201,10 @@ protected:
 		rate->AddString(_T("PAL (50 Hz)"));
 		rate->SetCurSel(m_song.pal ? 1 : 0);
 		CheckDlgButton(IDC_NEWFT_FDS, m_song.fds ? BST_CHECKED : BST_UNCHECKED);
+		CheckDlgButton(IDC_NEWFT_VRC6, m_song.vrc6 ? BST_CHECKED : BST_UNCHECKED);
+		CheckDlgButton(IDC_NEWFT_VRC7, m_song.vrc7 ? BST_CHECKED : BST_UNCHECKED);
+		CheckDlgButton(IDC_NEWFT_MMC5, m_song.mmc5 ? BST_CHECKED : BST_UNCHECKED);
+		CheckDlgButton(IDC_NEWFT_S5B, m_song.s5b ? BST_CHECKED : BST_UNCHECKED);
 		return TRUE;
 	}
 	void OnOK() override
@@ -162,6 +212,10 @@ protected:
 		m_song.n163 = std::clamp(static_cast<CComboBox *>(GetDlgItem(IDC_NEWFT_N163))->GetCurSel(), 0, 8);
 		m_song.pal = static_cast<CComboBox *>(GetDlgItem(IDC_NEWFT_RATE))->GetCurSel() == 1;
 		m_song.fds = IsDlgButtonChecked(IDC_NEWFT_FDS) != BST_UNCHECKED;
+		m_song.vrc6 = IsDlgButtonChecked(IDC_NEWFT_VRC6) != BST_UNCHECKED;
+		m_song.vrc7 = IsDlgButtonChecked(IDC_NEWFT_VRC7) != BST_UNCHECKED;
+		m_song.mmc5 = IsDlgButtonChecked(IDC_NEWFT_MMC5) != BST_UNCHECKED;
+		m_song.s5b = IsDlgButtonChecked(IDC_NEWFT_S5B) != BST_UNCHECKED;
 		DialogBase::OnOK();
 	}
 };
@@ -179,7 +233,37 @@ void SetupFamiTrackerSong(CModDoc &modDoc, const NewFamiTrackerSong &options)
 {
 	CSoundFile &sndFile = modDoc.GetSoundFile();
 	const int n163 = std::clamp(options.n163, 0, 8);
-	const CHANNELINDEX channels = static_cast<CHANNELINDEX>(5 + (options.fds ? 1 : 0) + n163);
+	// Каналы в порядке FT: 2A03, VRC6, MMC5, N163, FDS, VRC7, 5B.
+	std::vector<std::pair<ChannelID, std::string>> layout;
+	static constexpr const char *names2A03[] = {"Pulse 1", "Pulse 2", "Triangle", "Noise", "DPCM"};
+	for(int i = 0; i < 5; i++)
+		layout.emplace_back(static_cast<ChannelID>(CH_SQUARE1 + i), names2A03[i]);
+	if(options.vrc6)
+	{
+		layout.emplace_back(CH_VRC6_PULSE1, "VRC6 Pulse 1");
+		layout.emplace_back(CH_VRC6_PULSE2, "VRC6 Pulse 2");
+		layout.emplace_back(CH_VRC6_SAWTOOTH, "Sawtooth");
+	}
+	if(options.mmc5)
+	{
+		layout.emplace_back(CH_MMC5_SQUARE1, "MMC5 Pulse 1");
+		layout.emplace_back(CH_MMC5_SQUARE2, "MMC5 Pulse 2");
+	}
+	for(int i = 0; i < n163; i++)
+		layout.emplace_back(static_cast<ChannelID>(CH_N163_1 + i), "N163 " + std::to_string(i + 1));
+	if(options.fds)
+		layout.emplace_back(CH_FDS, "FDS");
+	if(options.vrc7)
+	{
+		for(int i = 0; i < 6; i++)
+			layout.emplace_back(static_cast<ChannelID>(CH_VRC7_1 + i), "FM " + std::to_string(i + 1));
+	}
+	if(options.s5b)
+	{
+		for(int i = 0; i < 3; i++)
+			layout.emplace_back(static_cast<ChannelID>(CH_S5B_1 + i), std::string("5B ") + static_cast<char>('A' + i));
+	}
+	const CHANNELINDEX channels = static_cast<CHANNELINDEX>(layout.size());
 	std::vector<CHANNELINDEX> order(channels);
 	for(CHANNELINDEX c = 0; c < channels; c++)
 		order[c] = (c < sndFile.GetNumChannels()) ? c : CHANNELINDEX_INVALID;
@@ -187,26 +271,15 @@ void SetupFamiTrackerSong(CModDoc &modDoc, const NewFamiTrackerSong &options)
 
 	auto song = std::make_shared<Song>();
 	song->frameRate = options.pal ? 50 : 60;
-	song->expansion = static_cast<uint8>((options.fds ? 0x04 : 0) | (n163 ? 0x10 : 0));
+	song->expansion = static_cast<uint8>((options.vrc6 ? ChipVRC6 : 0) | (options.vrc7 ? ChipVRC7 : 0) | (options.fds ? ChipFDS : 0)
+		| (options.mmc5 ? ChipMMC5 : 0) | (n163 ? ChipN163 : 0) | (options.s5b ? ChipS5B : 0));
 	song->n163Channels = n163;
 	song->samples.assign(MaxDPCMSamples, nullptr);
 	song->channelMap.assign(channels, int8(-1));
-	static constexpr const char *names2A03[] = {"Pulse 1", "Pulse 2", "Triangle", "Noise", "DPCM"};
-	CHANNELINDEX c = 0;
-	for(; c < 5; c++)
+	for(CHANNELINDEX c = 0; c < channels; c++)
 	{
-		song->channelMap[c] = static_cast<int8>(c);
-		sndFile.ChnSettings[c].szName = names2A03[c];
-	}
-	if(options.fds)
-	{
-		song->channelMap[c] = static_cast<int8>(CH_FDS);
-		sndFile.ChnSettings[c++].szName = "FDS";
-	}
-	for(int i = 0; i < n163; i++, c++)
-	{
-		song->channelMap[c] = static_cast<int8>(CH_N163_1 + i);
-		sndFile.ChnSettings[c].szName = "N163 " + std::to_string(i + 1);
+		song->channelMap[c] = static_cast<int8>(layout[c].first);
+		sndFile.ChnSettings[c].szName = layout[c].second;
 	}
 
 	// Первый инструмент — пустой 2A03, как новый инструмент FT.
@@ -281,6 +354,9 @@ BEGIN_MESSAGE_MAP(FTInstrDlg, DialogBase)
 	ON_BN_CLICKED(IDC_FT_LOADFTI, &FTInstrDlg::OnLoadFTI)
 	ON_BN_CLICKED(IDC_FT_SAVEFTI, &FTInstrDlg::OnSaveFTI)
 	ON_BN_CLICKED(IDC_FT_LOADDMC, &FTInstrDlg::OnLoadDMC)
+	ON_CBN_SELCHANGE(IDC_FT_VRC7PATCH, &FTInstrDlg::OnVRC7PatchChanged)
+	ON_CONTROL_RANGE(BN_CLICKED, IDC_FT_VRC7FIELD, IDC_FT_VRC7FIELD + 39, &FTInstrDlg::OnFieldChanged)
+	ON_CONTROL_RANGE(EN_KILLFOCUS, IDC_FT_VRC7FIELD, IDC_FT_VRC7FIELD + 39, &FTInstrDlg::OnFieldChanged)
 END_MESSAGE_MAP()
 
 
@@ -336,6 +412,8 @@ BOOL FTInstrDlg::OnInitDialog()
 		m_setting[SEQ_ARPEGGIO].AddString(name);
 	for(const auto *name : {_T("Relative"), _T("Absolute")})
 		m_setting[SEQ_PITCH].AddString(name);
+	for(const auto *name : {_T("16 steps"), _T("64 steps")})
+		m_setting[SEQ_VOLUME].AddString(name);
 
 	// N163
 	MakeControl(_T("STATIC"), _T("Wave size"), 0, IDC_FT_N163L_SIZE);
@@ -380,6 +458,39 @@ BOOL FTInstrDlg::OnInitDialog()
 	MakeControl(_T("STATIC"), _T("Delta (empty = off)"), 0, IDC_FT_DPCML_DELTA);
 	MakeControl(_T("EDIT"), _T(""), WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, IDC_FT_DPCMDELTA);
 	MakeControl(_T("BUTTON"), _T("Load .dmc..."), BS_PUSHBUTTON | WS_TABSTOP, IDC_FT_LOADDMC);
+
+	// VRC7
+	MakeControl(_T("STATIC"), _T("Patch"), 0, IDC_FT_VRC7L_PATCH);
+	MakeControl(_T("COMBOBOX"), _T(""), CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, IDC_FT_VRC7PATCH);
+	m_vrc7Patch.SubclassDlgItem(IDC_FT_VRC7PATCH, this);
+	for(int p = 0; p < 16; p++)
+	{
+		CString s;
+		s.Format(_T("%X - %s"), p, VRC7PatchNames[p]);
+		m_vrc7Patch.AddString(s);
+	}
+	MakeControl(_T("STATIC"), _T("Modulator"), 0, IDC_FT_VRC7L_MOD);
+	MakeControl(_T("STATIC"), _T("Carrier"), 0, IDC_FT_VRC7L_CAR);
+	MakeControl(_T("STATIC"), _T(""), 0, IDC_FT_VRC7HINT);
+	for(int op = 0; op < 2; op++)
+	{
+		for(int f = 0; f < VRC7FieldCount; f++)
+		{
+			const VRC7Field &field = VRC7Fields[f];
+			if(op == 1 && field.modOnly)
+				continue;
+			if(field.check)
+			{
+				MakeControl(_T("BUTTON"), field.name, BS_AUTOCHECKBOX | WS_TABSTOP, VRC7FieldID(op, f));
+			} else
+			{
+				CString label;
+				label.Format(_T("%s (0-%d)"), field.name, (1 << field.bits) - 1);
+				MakeControl(_T("STATIC"), label, 0, VRC7LabelID(op, f));
+				MakeControl(_T("EDIT"), _T(""), WS_BORDER | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP, VRC7FieldID(op, f));
+			}
+		}
+	}
 	return TRUE;
 }
 
@@ -425,9 +536,9 @@ void FTInstrDlg::Fill()
 	addType(_T("2A03"), INST_2A03);
 	addType(_T("N163"), INST_N163);
 	addType(_T("FDS"), INST_FDS);
-	if(type == INST_VRC6) addType(_T("VRC6"), INST_VRC6);
-	if(type == INST_VRC7) addType(_T("VRC7"), INST_VRC7);
-	if(type == INST_S5B) addType(_T("5B"), INST_S5B);
+	addType(_T("VRC6"), INST_VRC6);
+	addType(_T("VRC7"), INST_VRC7);
+	addType(_T("Sunsoft 5B"), INST_S5B);
 	for(int i = 0; i < m_type.GetCount(); i++)
 	{
 		if(m_type.GetItemData(i) == static_cast<DWORD_PTR>(m_hasInst ? type : INST_NONE))
@@ -441,7 +552,7 @@ void FTInstrDlg::Fill()
 		work = {};
 		if(seq)
 		{
-			const bool scheme = (k == SEQ_ARPEGGIO && seq->setting == SETTING_ARP_SCHEME);
+			const bool scheme = (k == SEQ_ARPEGGIO && seq->setting == SETTING_ARP_SCHEME) || FlagDuty(type, k);
 			for(int8 v : seq->items)
 				work.values.push_back(scheme ? static_cast<int32>(static_cast<uint8>(v)) : v);
 			if(seq->loop >= 0 && seq->loop < static_cast<int>(seq->items.size()))
@@ -450,10 +561,13 @@ void FTInstrDlg::Fill()
 				work.release = static_cast<uint8>(seq->release);
 		}
 		CheckDlgButton(IDC_FT_SEQCHECK + k, seq ? BST_CHECKED : BST_UNCHECKED);
-		if(HasSetting(k))
+		if(HasSetting(type, k))
 			m_setting[k].SetCurSel(std::clamp(seq ? seq->setting : 0, 0, m_setting[k].GetCount() - 1));
 	}
-	SetDlgItemText(IDC_FT_SEQCHECK + static_cast<UINT>(SEQ_DUTYCYCLE), type == INST_N163 ? _T("Wave index") : _T("Duty / Noise"));
+	SetDlgItemText(IDC_FT_SEQCHECK + static_cast<UINT>(SEQ_DUTYCYCLE),
+		type == INST_N163 ? _T("Wave index") : type == INST_S5B ? _T("Noise / Mode") : type == INST_VRC6 ? _T("Duty") : _T("Duty / Noise"));
+
+	FillVRC7();
 
 	// N163
 	SetDlgItemInt(IDC_FT_N163SIZE, m_inst.waveSize, FALSE);
@@ -567,15 +681,107 @@ void FTInstrDlg::FillDPCMFields()
 }
 
 
+void FTInstrDlg::FillVRC7()
+{
+	const bool wasFilling = m_filling;
+	m_filling = true;
+	const int patch = std::clamp(m_inst.vrc7Patch, 0, 15);
+	m_vrc7Patch.SetCurSel(patch);
+	// Встроенный патч показывается только для чтения: из набора песни (внешний OPLL) или из набора VRC7.
+	std::array<uint8, 8> regs = m_inst.vrc7Regs;
+	const Song *song = m_sndFile ? m_sndFile->m_famiTracker.get() : nullptr;
+	if(patch != 0)
+	{
+		const uint8 *src = (song && song->externalOPLL) ? song->opllPatches.data() : VRC7BuiltinPatches;
+		std::copy(src + patch * 8, src + patch * 8 + 8, regs.begin());
+	}
+	for(int op = 0; op < 2; op++)
+	{
+		for(int f = 0; f < VRC7FieldCount; f++)
+		{
+			const VRC7Field &field = VRC7Fields[f];
+			if(op == 1 && field.modOnly)
+				continue;
+			const int value = (regs[field.reg[op]] >> field.shift[op]) & ((1 << field.bits) - 1);
+			const UINT id = VRC7FieldID(op, f);
+			if(field.check)
+				CheckDlgButton(id, value ? BST_CHECKED : BST_UNCHECKED);
+			else
+				SetDlgItemInt(id, value, FALSE);
+			if(CWnd *wnd = GetDlgItem(id))
+				wnd->EnableWindow(patch == 0);
+		}
+	}
+	SetDlgItemText(IDC_FT_VRC7HINT, patch == 0 ? _T("") : _T("Built-in patch: pick patch 0 to edit the registers."));
+	m_filling = wasFilling;
+}
+
+
+void FTInstrDlg::LayoutVRC7()
+{
+	CRect client;
+	GetClientRect(client);
+	const auto px = [this](int v) { return HighDPISupport::ScalePixels(v, m_hWnd); };
+	const auto place = [this](UINT id, int x, int y, int w, int h)
+	{
+		if(CWnd *wnd = GetDlgItem(id))
+			wnd->SetWindowPos(nullptr, x, y, std::max(w, 1), std::max(h, 1), SWP_NOZORDER | SWP_NOACTIVATE);
+	};
+	const int line = px(20), gap = px(6), margin = px(8), step = line + gap;
+	int y = margin + px(36);
+	place(IDC_FT_VRC7L_PATCH, margin, y + px(3), px(60), line);
+	place(IDC_FT_VRC7PATCH, margin + px(64), y, px(200), px(300));
+	place(IDC_FT_VRC7HINT, margin + px(274), y + px(3), std::max(client.Width() - margin * 2 - px(274), 1), line);
+	y += step + gap;
+	const int columnWidth = px(260), labelWidth = px(150), fieldWidth = px(50);
+	for(int op = 0; op < 2; op++)
+	{
+		const int x = margin + op * (columnWidth + px(24));
+		place(op ? IDC_FT_VRC7L_CAR : IDC_FT_VRC7L_MOD, x, y, columnWidth, line);
+		int row = y + step;
+		for(int f = 0; f < VRC7FieldCount; f++)
+		{
+			const VRC7Field &field = VRC7Fields[f];
+			if(op == 1 && field.modOnly)
+				continue;
+			if(field.check)
+			{
+				place(VRC7FieldID(op, f), x, row, columnWidth, line);
+			} else
+			{
+				place(VRC7LabelID(op, f), x, row + px(3), labelWidth, line);
+				place(VRC7FieldID(op, f), x + labelWidth, row, fieldWidth, line);
+			}
+			row += step;
+		}
+	}
+}
+
+
+void FTInstrDlg::OnVRC7PatchChanged()
+{
+	if(m_filling)
+		return;
+	// Как у Dn: патч 0 возвращает свои регистры, а не копирует встроенные.
+	m_inst.vrc7Patch = std::max(0, m_vrc7Patch.GetCurSel());
+	FillVRC7();
+	Commit();
+}
+
+
 void FTInstrDlg::UpdateRanges()
 {
 	const InstType type = CurrentType();
 	for(int k = 0; k < SEQ_COUNT; k++)
 	{
-		const int setting = HasSetting(k) ? std::max(0, m_setting[k].GetCurSel()) : 0;
+		const int setting = HasSetting(type, k) ? std::max(0, m_setting[k].GetCurSel()) : 0;
 		const Range range = SequenceRange(type, k, setting);
 		m_graphs[k].Init(&m_seq[k], range.low, range.high, [this] { Commit(); });
 	}
+	if(type == INST_S5B)
+		m_graphs[SEQ_DUTYCYCLE].SetFlags({{S5BModeSquare, _T("Tone")}, {S5BModeNoise, _T("Noise")}, {S5BModeEnvelope, _T("Envelope")}}, S5BModeSquare);
+	else
+		m_graphs[SEQ_DUTYCYCLE].SetFlags({});
 }
 
 
@@ -590,10 +796,10 @@ void FTInstrDlg::ShowControls()
 	};
 	for(int k = 0; k < SEQ_COUNT; k++)
 	{
-		const bool row = has && (type != INST_FDS || k <= SEQ_PITCH);
+		const bool row = has && type != INST_VRC7 && (type != INST_FDS || k <= SEQ_PITCH);
 		show(IDC_FT_SEQCHECK + k, row);
 		show(IDC_FT_SEQGRAPH + k, row);
-		show(IDC_FT_SEQSET + k, row && HasSetting(k));
+		show(IDC_FT_SEQSET + k, row && HasSetting(type, k));
 	}
 	for(UINT id = IDC_FT_N163SIZE; id <= IDC_FT_N163L_WAVE; id++)
 		show(id, has && type == INST_N163);
@@ -601,6 +807,17 @@ void FTInstrDlg::ShowControls()
 		show(id, has && type == INST_FDS);
 	for(UINT id = IDC_FT_DPCMKEYS; id <= IDC_FT_LOADDMC; id++)
 		show(id, has && type == INST_2A03);
+	for(UINT id = IDC_FT_VRC7PATCH; id <= IDC_FT_VRC7HINT; id++)
+		show(id, has && type == INST_VRC7);
+	for(int op = 0; op < 2; op++)
+	{
+		for(int f = 0; f < VRC7FieldCount; f++)
+		{
+			const bool visible = has && type == INST_VRC7 && !(op == 1 && VRC7Fields[f].modOnly);
+			show(VRC7FieldID(op, f), visible);
+			show(VRC7LabelID(op, f), visible && !VRC7Fields[f].check);
+		}
+	}
 
 	CString hint;
 	if(!m_sndFile || !m_sndFile->m_famiTracker)
@@ -609,6 +826,10 @@ void FTInstrDlg::ShowControls()
 		hint = _T("A FamiTracker song has at most 64 instruments.");
 	else if(!has)
 		hint = _T("Pick a chip to make this a FamiTracker instrument.");
+	else if(type == INST_VRC7)
+		hint = _T("Patch 0 is the custom patch, shared by all FM channels.");
+	else if(type == INST_S5B)
+		hint = _T("Tick a macro to use it. Click the rows under Noise / Mode to switch tone, noise and envelope.");
 	else
 		hint = _T("Tick a macro to use it. Draw with the left button; right button sets loop and release.");
 	SetDlgItemText(IDC_FT_HINT, hint);
@@ -648,6 +869,11 @@ void FTInstrDlg::Layout()
 	place(IDC_FT_HINT, margin + px(540), margin + px(3), std::max(W - margin - px(540) - margin, 1), line);
 
 	const InstType type = CurrentType();
+	if(m_hasInst && type == INST_VRC7)
+	{
+		LayoutVRC7();
+		return;
+	}
 	const bool side = m_hasInst && (type == INST_N163 || type == INST_FDS || type == INST_2A03);
 	const int sideWidth = side ? std::min(px(320), W / 3) : 0;
 	const int top = margin + px(32), bottom = H - margin;
@@ -719,19 +945,26 @@ std::shared_ptr<FamiTracker::Instrument> FTInstrDlg::Build()
 
 	for(int k = 0; k < SEQ_COUNT; k++)
 	{
-		const bool row = (type != INST_FDS || k <= SEQ_PITCH);
+		const bool row = type != INST_VRC7 && (type != INST_FDS || k <= SEQ_PITCH);
 		if(!row || IsDlgButtonChecked(IDC_FT_SEQCHECK + k) == BST_UNCHECKED)
 		{
 			inst->seq[k] = nullptr;
 			continue;
 		}
 		auto seq = std::make_shared<Sequence>();
-		seq->setting = HasSetting(k) ? std::max(0, m_setting[k].GetCurSel()) : (m_inst.seq[k] ? m_inst.seq[k]->setting : 0);
+		seq->setting = HasSetting(type, k) ? std::max(0, m_setting[k].GetCurSel()) : (m_inst.seq[k] ? m_inst.seq[k]->setting : 0);
 		const Range range = SequenceRange(type, k, seq->setting);
 		const auto &values = m_seq[k].values;
 		const size_t count = std::min(values.size(), MaxSequenceItems);
 		for(size_t i = 0; i < count; i++)
-			seq->items.push_back(static_cast<int8>(static_cast<uint8>(std::clamp(values[i], range.low, range.high) & 0xFF)));
+		{
+			int32 v = values[i];
+			if(FlagDuty(type, k))
+				v = (v & 0xE0) | std::clamp(v & 0x1F, range.low, range.high);
+			else
+				v = std::clamp(v, range.low, range.high);
+			seq->items.push_back(static_cast<int8>(static_cast<uint8>(v & 0xFF)));
+		}
 		seq->loop = (m_seq[k].loop < count) ? m_seq[k].loop : -1;
 		seq->release = (m_seq[k].release < count) ? m_seq[k].release : -1;
 		inst->seq[k] = std::move(seq);
@@ -761,6 +994,27 @@ std::shared_ptr<FamiTracker::Instrument> FTInstrDlg::Build()
 		inst->modSpeed = std::clamp(static_cast<int>(GetDlgItemInt(IDC_FT_FDSSPEED, nullptr, FALSE)), 0, 4095);
 		inst->modDepth = std::clamp(static_cast<int>(GetDlgItemInt(IDC_FT_FDSDEPTH, nullptr, FALSE)), 0, 63);
 		inst->modDelay = std::clamp(static_cast<int>(GetDlgItemInt(IDC_FT_FDSDELAY, nullptr, FALSE)), 0, 255);
+	} else if(type == INST_VRC7)
+	{
+		const int sel = m_vrc7Patch.GetCurSel();
+		inst->vrc7Patch = std::clamp(sel, 0, 15);
+		if(inst->vrc7Patch == 0)
+		{
+			for(int op = 0; op < 2; op++)
+			{
+				for(int f = 0; f < VRC7FieldCount; f++)
+				{
+					const VRC7Field &field = VRC7Fields[f];
+					if(op == 1 && field.modOnly)
+						continue;
+					const int maxValue = (1 << field.bits) - 1;
+					const int value = field.check ? (IsDlgButtonChecked(VRC7FieldID(op, f)) != BST_UNCHECKED ? 1 : 0)
+						: std::clamp(static_cast<int>(GetDlgItemInt(VRC7FieldID(op, f), nullptr, FALSE)), 0, maxValue);
+					uint8 &reg = inst->vrc7Regs[field.reg[op]];
+					reg = static_cast<uint8>((reg & ~(maxValue << field.shift[op])) | (value << field.shift[op]));
+				}
+			}
+		}
 	} else if(type == INST_2A03)
 	{
 		DPCMKey &key = inst->keys[m_dpcmKey / 12][m_dpcmKey % 12];
@@ -829,6 +1083,9 @@ void FTInstrDlg::Commit()
 	} else if(m_inst.type == INST_2A03)
 	{
 		FillDPCMKeys();
+	} else if(m_inst.type == INST_VRC7)
+	{
+		FillVRC7();
 	}
 	m_filling = false;
 }
@@ -892,6 +1149,13 @@ void FTInstrDlg::OnSettingChanged(UINT id)
 		const bool scheme = m_setting[k].GetCurSel() == SETTING_ARP_SCHEME;
 		for(auto &v : m_seq[k].values)
 			v = scheme ? static_cast<int32>(static_cast<uint8>(v & 0xFF)) : static_cast<int32>(static_cast<int8>(static_cast<uint8>(v & 0xFF)));
+	}
+	if(k == SEQ_VOLUME && CurrentType() == INST_VRC6)
+	{
+		// 16 и 64 шага: значения переводятся в новую шкалу.
+		const bool steps64 = m_setting[k].GetCurSel() == SettingVolume64Steps;
+		for(auto &v : m_seq[k].values)
+			v = steps64 ? std::min(v * 4 + (v ? 3 : 0), 63) : v / 4;
 	}
 	UpdateRanges();
 	Commit();

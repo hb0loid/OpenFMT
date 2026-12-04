@@ -57,6 +57,49 @@ void PSGMacroCtrl::SetSequence(PSGSequence *sequence)
 }
 
 
+void PSGMacroCtrl::SetFlags(std::vector<std::pair<int32, CString>> flags, int32 newFlags)
+{
+	m_flags = std::move(flags);
+	m_flagMask = 0;
+	for(const auto &flag : m_flags)
+		m_flagMask |= flag.first;
+	m_newFlags = newFlags & m_flagMask;
+	Invalidate(FALSE);
+}
+
+
+int PSGMacroCtrl::LaneHeight() const
+{
+	if(m_flags.empty())
+		return 0;
+	CRect rect;
+	GetClientRect(rect);
+	return std::clamp(rect.Height() / (3 * static_cast<int>(m_flags.size()) + 3), 6, 16);
+}
+
+
+int PSGMacroCtrl::GraphHeight() const
+{
+	CRect rect;
+	GetClientRect(rect);
+	return std::max(rect.Height() - LaneHeight() * static_cast<int>(m_flags.size()), 4);
+}
+
+
+void PSGMacroCtrl::SetFlag(int column, int lane, bool on)
+{
+	if(!m_sequence || column < 0 || column > 254 || lane < 0 || lane >= static_cast<int>(m_flags.size()))
+		return;
+	auto &values = m_sequence->values;
+	if(static_cast<size_t>(column) >= values.size())
+		values.resize(static_cast<size_t>(column) + 1, values.empty() ? (m_low | m_newFlags) : values.back());
+	if(on)
+		values[column] |= m_flags[lane].first;
+	else
+		values[column] &= ~m_flags[lane].first;
+}
+
+
 int PSGMacroCtrl::ColumnWidth() const
 {
 	CRect rect;
@@ -76,9 +119,7 @@ int PSGMacroCtrl::ColumnAt(int x) const
 
 int32 PSGMacroCtrl::ValueAt(int y) const
 {
-	CRect rect;
-	GetClientRect(rect);
-	const int height = std::max(rect.Height() - 2, 1);
+	const int height = std::max(GraphHeight() - 2, 1);
 	const int32 span = m_high - m_low;
 	const int32 value = m_high - static_cast<int32>((static_cast<int64>(std::clamp(y - 1, 0, height - 1)) * (span + 1)) / height);
 	return std::clamp(value, m_low, m_high);
@@ -110,10 +151,10 @@ void PSGMacroCtrl::PaintColumn(int column, int32 value)
 	{
 		// Рисование правее конца удлиняет макрос: иначе длину пришлось бы
 		// задавать отдельным полем, а это ровно та возня, от которой уходим.
-		const int32 fill = values.empty() ? value : values.back();
+		const int32 fill = values.empty() ? (value | m_newFlags) : values.back();
 		values.resize(static_cast<size_t>(column) + 1, fill);
 	}
-	values[column] = std::clamp(value, m_low, m_high);
+	values[column] = (values[column] & m_flagMask) | std::clamp(value & ~m_flagMask, m_low, m_high);
 }
 
 
@@ -137,6 +178,7 @@ void PSGMacroCtrl::OnPaint()
 
 	memDC.FillSolidRect(rect, back);
 	const int width = ColumnWidth();
+	const int graphHeight = GraphHeight(), laneHeight = LaneHeight();
 	const size_t length = m_sequence ? m_sequence->values.size() : 0;
 	const int columns = rect.Width() / std::max(width, 1);
 
@@ -147,24 +189,48 @@ void PSGMacroCtrl::OnPaint()
 	}
 	// Нулевая линия нужна там, где значения ходят в обе стороны.
 	if(m_low < 0)
-		memDC.FillSolidRect(0, ValueTop(0, rect.Height()), rect.Width(), 1, zero);
+		memDC.FillSolidRect(0, ValueTop(0, graphHeight), rect.Width(), 1, zero);
 
 	// Горизонтальная сетка по уровням, пока ступени не слишком мелкие.
 	const int32 levels = m_high - m_low;
-	if(levels > 0 && rect.Height() / (levels + 1) >= 4)
+	if(levels > 0 && graphHeight / (levels + 1) >= 4)
 	{
 		for(int32 value = m_low; value <= m_high; value++)
-			memDC.FillSolidRect(0, ValueTop(value, rect.Height()), rect.Width(), 1, grid);
+			memDC.FillSolidRect(0, ValueTop(value, graphHeight), rect.Width(), 1, grid);
 	}
 
 	for(size_t i = 0; i < length && static_cast<int>(i) <= columns; i++)
 	{
-		const int32 value = m_sequence->values[i];
+		const int32 value = m_sequence->values[i] & ~m_flagMask;
 		const int x = static_cast<int>(i) * width;
-		const int top = ValueTop(value, rect.Height());
-		const int base = (m_low < 0) ? ValueTop(0, rect.Height()) : rect.Height() - 1;
+		const int top = ValueTop(value, graphHeight);
+		const int base = (m_low < 0) ? ValueTop(0, graphHeight) : graphHeight - 1;
 		const int from = std::min(top, base), to = std::max(top, base);
 		memDC.FillSolidRect(x + 1, from, std::max(width - 1, 1), std::max(to - from, 1), bar);
+	}
+
+	if(!m_flags.empty())
+	{
+		// Строки флагов: закрашенная клетка — флаг включён на этом шаге.
+		auto *oldFont = memDC.SelectObject(CMainFrame::GetGUIFont());
+		memDC.SetBkMode(TRANSPARENT);
+		memDC.SetTextColor(zero);
+		for(size_t lane = 0; lane < m_flags.size(); lane++)
+		{
+			const int y = graphHeight + static_cast<int>(lane) * laneHeight;
+			memDC.FillSolidRect(0, y, rect.Width(), 1, frame);
+			for(size_t i = 0; i < length && static_cast<int>(i) <= columns; i++)
+			{
+				if(m_sequence->values[i] & m_flags[lane].first)
+					memDC.FillSolidRect(static_cast<int>(i) * width + 1, y + 2, std::max(width - 1, 1), std::max(laneHeight - 3, 1), bar);
+			}
+			if(laneHeight >= 10)
+			{
+				CRect textRect(rect.right - 80, y, rect.right - 4, y + laneHeight);
+				memDC.DrawText(m_flags[lane].second, textRect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+			}
+		}
+		memDC.SelectObject(oldFont);
 	}
 
 	if(m_sequence)
@@ -183,7 +249,15 @@ void PSGMacroCtrl::OnPaint()
 	{
 		// Подпись у курсора: номер шага и значение.
 		CString text;
-		text.Format(_T("%d: %d"), m_hoverColumn + 1, static_cast<int>(m_hoverValue));
+		text.Format(_T("%d: %d"), m_hoverColumn + 1, static_cast<int>(m_hoverValue & ~m_flagMask));
+		if(m_flagMask && static_cast<size_t>(m_hoverColumn) < (m_sequence ? m_sequence->values.size() : 0))
+		{
+			for(const auto &flag : m_flags)
+			{
+				if(m_hoverValue & flag.first)
+					text += _T(" ") + flag.second;
+			}
+		}
 		memDC.SetBkMode(TRANSPARENT);
 		memDC.SetTextColor(GetSysColor(COLOR_WINDOWTEXT));
 		auto *oldFont = memDC.SelectObject(CMainFrame::GetGUIFont());
@@ -214,7 +288,19 @@ void PSGMacroCtrl::OnLButtonDown(UINT, CPoint point)
 	SetCapture();
 	m_dragging = true;
 	m_lastColumn = ColumnAt(point.x);
-	PaintColumn(m_lastColumn, ValueAt(point.y));
+	const int graphHeight = GraphHeight();
+	if(!m_flags.empty() && point.y >= graphHeight)
+	{
+		// Щелчок по строке флага переключает его; протяжка ставит то же состояние.
+		m_dragFlag = std::min(static_cast<int>(point.y - graphHeight) / std::max(LaneHeight(), 1), static_cast<int>(m_flags.size()) - 1);
+		const bool inside = static_cast<size_t>(m_lastColumn) < m_sequence->values.size();
+		m_dragFlagOn = !(inside && (m_sequence->values[m_lastColumn] & m_flags[m_dragFlag].first));
+		SetFlag(m_lastColumn, m_dragFlag, m_dragFlagOn);
+	} else
+	{
+		m_dragFlag = -1;
+		PaintColumn(m_lastColumn, ValueAt(point.y));
+	}
 	Changed();
 }
 
@@ -246,7 +332,12 @@ void PSGMacroCtrl::OnMouseMove(UINT, CPoint point)
 	const int from = (m_lastColumn < 0) ? column : m_lastColumn;
 	const int step = (column >= from) ? 1 : -1;
 	for(int c = from; c != column + step; c += step)
-		PaintColumn(c, value);
+	{
+		if(m_dragFlag >= 0)
+			SetFlag(c, m_dragFlag, m_dragFlagOn);
+		else
+			PaintColumn(c, value);
+	}
 	m_lastColumn = column;
 	Changed();
 }
@@ -331,7 +422,7 @@ bool PSGMacroCtrl::WheelStep(short delta, CPoint screenPoint)
 	const int column = ColumnAt(client.x);
 	if(static_cast<size_t>(column) >= m_sequence->values.size())
 		return false;
-	PaintColumn(column, m_sequence->values[column] + (delta > 0 ? 1 : -1));
+	PaintColumn(column, (m_sequence->values[column] & ~m_flagMask) + (delta > 0 ? 1 : -1));
 	Changed();
 	return true;
 }

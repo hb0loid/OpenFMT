@@ -112,6 +112,10 @@
 #define IDC_NEWFT_FDS                   2657
 #define IDC_NEWFT_N163                  2658
 #define IDC_NEWFT_RATE                  2659
+#define IDC_NEWFT_VRC6                  2666
+#define IDC_NEWFT_VRC7                  2667
+#define IDC_NEWFT_MMC5                  2668
+#define IDC_NEWFT_S5B                   2669
 #define IDC_PSG_TITLE                   2660
 #define IDC_PSG_AYMODE                  2661
 #define IDC_PSG_AYSHAPE                 2662
@@ -1401,7 +1405,7 @@
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        550
 #define _APS_NEXT_COMMAND_VALUE         44682
-#define _APS_NEXT_CONTROL_VALUE         2666
+#define _APS_NEXT_CONTROL_VALUE         2670
 #define _APS_NEXT_SYMED_VALUE           901
 #endif
 #endif

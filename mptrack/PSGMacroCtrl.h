@@ -26,6 +26,10 @@ public:
 	// рабочей копии патча у диалога, здесь только указатель на неё.
 	void Init(PSGSequence *sequence, int32 low, int32 high, ChangedFunc changed);
 	void SetSequence(PSGSequence *sequence);
+	// Флаги шага: строки переключателей под столбиками (режимы канала 5B).
+	// Бит флага хранится в том же значении; столбик рисует остальные биты.
+	// newFlags — флаги нового шага в пустом макросе. Пустой список — без строк.
+	void SetFlags(std::vector<std::pair<int32, CString>> flags, int32 newFlags = 0);
 	// Шаг колеса по значению под курсором. Диалог зовёт это напрямую: пересылать
 	// WM_MOUSEWHEEL нельзя, необработанное колесо Windows вернёт родителю, и
 	// получится петля.
@@ -42,6 +46,14 @@ protected:
 	int32 m_hoverValue = 0;
 	bool m_dragging = false;
 	bool m_tracking = false;
+	std::vector<std::pair<int32, CString>> m_flags;
+	int32 m_flagMask = 0, m_newFlags = 0;
+	int m_dragFlag = -1;
+	bool m_dragFlagOn = false;
+
+	int LaneHeight() const;
+	int GraphHeight() const;
+	void SetFlag(int column, int lane, bool on);
 
 	int ColumnWidth() const;
 	int ColumnAt(int x) const;

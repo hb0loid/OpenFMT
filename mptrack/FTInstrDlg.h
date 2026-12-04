@@ -1,7 +1,7 @@
 /*
  * FTInstrDlg.h
  * ------------
- * Purpose: Editor for FamiTracker instruments (2A03, N163, FDS)
+ * Purpose: Editor for FamiTracker instruments (2A03, VRC6, VRC7, FDS, N163, 5B)
  * Notes  : Песню FT играет перенесённый драйвер, и звук инструмента живёт не в
  *          ModInstrument, а в данных драйвера: пять макросов, волны N163, волна
  *          и модуляция FDS, раскладка DPCM. Редактор показывается во вкладке
@@ -23,11 +23,11 @@ OPENMPT_NAMESPACE_BEGIN
 class CSoundFile;
 class CModDoc;
 
-// Новая песня FamiTracker: 2A03 всегда, FDS и каналы N163 — по выбору.
+// Новая песня FamiTracker: 2A03 всегда, расширения и число каналов N163 — по выбору.
 struct NewFamiTrackerSong
 {
 	int n163 = 0;
-	bool fds = false;
+	bool fds = false, vrc6 = false, vrc7 = false, mmc5 = false, s5b = false;
 	bool pal = false;
 };
 bool AskNewFamiTrackerSong(CWnd *parent, NewFamiTrackerSong &song);
@@ -79,6 +79,7 @@ protected:
 	std::array<CComboBox, FamiTracker::SEQ_COUNT> m_setting;
 	CComboBox m_waveSel, m_dpcmSample, m_dpcmPitch;
 	CListBox m_dpcmKeys;
+	CComboBox m_vrc7Patch;
 
 	bool m_filling = false;
 	bool m_applying = false;
@@ -88,6 +89,9 @@ protected:
 	void Fill();
 	void FillDPCMKeys(bool scrollToKey = false);
 	void FillDPCMFields();
+	void FillVRC7();
+	void LayoutVRC7();
+	void OnVRC7PatchChanged();
 	void UpdateRanges();
 	void ShowControls();
 	void Layout();
