@@ -8,6 +8,8 @@
 #ifdef OPENFMT_WITH_VST3
 #include "PlugInterface.h"
 #include "../../mptrack/AbstractVstEditor.h"
+#include "../../mptrack/ExceptionHandler.h"
+#include "../../misc/mptOSException.h"
 #include "../../mptrack/HighDPISupport.h"
 #include "../../mptrack/Mptrack.h"
 #include "../../mptrack/resource.h"
@@ -17,6 +19,8 @@
 #include "../../common/mptFileTemporary.h"
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <variant>
 #include <shellapi.h>
 
 #include "pluginterfaces/base/ibstream.h"
@@ -76,6 +80,137 @@ public:
 	SB::uint32 PLUGIN_API release() override { return 1; }
 };
 
+template <typename Interface>
+class OwnedHostInterface : public HostInterface<Interface>
+{
+	std::atomic<SB::uint32> m_references{1};
+public:
+	explicit OwnedHostInterface(const SB::TUID iid) : HostInterface<Interface>(iid) {}
+	virtual ~OwnedHostInterface() = default;
+	SB::uint32 PLUGIN_API addRef() override { return ++m_references; }
+	SB::uint32 PLUGIN_API release() override
+	{
+		const auto remaining = --m_references;
+		if(!remaining)
+			delete this;
+		return remaining;
+	}
+};
+
+class HostAttributeList final : public OwnedHostInterface<V3::IAttributeList>
+{
+	using Value = std::variant<SB::int64, double, std::basic_string<V3::TChar>, std::vector<std::byte>>;
+	std::map<std::string, Value, std::less<>> m_values;
+
+	template <typename T>
+	SB::tresult Set(AttrID id, T &&value)
+	{
+		if(!id)
+			return SB::kInvalidArgument;
+		try
+		{
+			m_values.insert_or_assign(id, Value(std::forward<T>(value)));
+			return SB::kResultOk;
+		} catch(const std::bad_alloc &)
+		{
+			return SB::kOutOfMemory;
+		}
+	}
+
+	template <typename T>
+	const T *Get(AttrID id) const
+	{
+		const auto it = id ? m_values.find(id) : m_values.end();
+		return it == m_values.end() ? nullptr : std::get_if<T>(&it->second);
+	}
+
+	template <typename T>
+	SB::tresult Read(AttrID id, T &value) const
+	{
+		if(const auto *stored = Get<T>(id))
+		{
+			value = *stored;
+			return SB::kResultOk;
+		}
+		return SB::kResultFalse;
+	}
+
+public:
+	HostAttributeList() : OwnedHostInterface(V3::IAttributeList_iid) {}
+	SB::tresult PLUGIN_API setInt(AttrID id, SB::int64 value) override { return Set(id, value); }
+	SB::tresult PLUGIN_API getInt(AttrID id, SB::int64 &value) override { return Read(id, value); }
+	SB::tresult PLUGIN_API setFloat(AttrID id, double value) override { return Set(id, value); }
+	SB::tresult PLUGIN_API getFloat(AttrID id, double &value) override { return Read(id, value); }
+	SB::tresult PLUGIN_API setString(AttrID id, const V3::TChar *text) override
+	{
+		if(!text)
+			return SB::kInvalidArgument;
+		try
+		{
+			return Set(id, std::basic_string<V3::TChar>(text));
+		} catch(const std::bad_alloc &)
+		{
+			return SB::kOutOfMemory;
+		}
+	}
+	SB::tresult PLUGIN_API getString(AttrID id, V3::TChar *text, SB::uint32 bytes) override
+	{
+		const auto *stored = Get<std::basic_string<V3::TChar>>(id);
+		const size_t capacity = bytes / sizeof(V3::TChar);
+		if(!text || !capacity)
+			return SB::kInvalidArgument;
+		text[0] = 0;
+		if(!stored)
+			return SB::kResultFalse;
+		const size_t length = std::min(stored->size(), capacity - 1);
+		std::copy_n(stored->data(), length, text);
+		text[length] = 0;
+		return SB::kResultOk;
+	}
+	SB::tresult PLUGIN_API setBinary(AttrID id, const void *data, SB::uint32 bytes) override
+	{
+		if((!data && bytes) || bytes > 64 * 1024 * 1024)
+			return SB::kInvalidArgument;
+		try
+		{
+			std::vector<std::byte> value(bytes);
+			if(bytes)
+				std::memcpy(value.data(), data, bytes);
+			return Set(id, std::move(value));
+		} catch(const std::bad_alloc &)
+		{
+			return SB::kOutOfMemory;
+		}
+	}
+	SB::tresult PLUGIN_API getBinary(AttrID id, const void *&data, SB::uint32 &bytes) override
+	{
+		const auto *stored = Get<std::vector<std::byte>>(id);
+		data = stored ? stored->data() : nullptr;
+		bytes = stored ? static_cast<SB::uint32>(stored->size()) : 0;
+		return stored ? SB::kResultOk : SB::kResultFalse;
+	}
+};
+
+class HostMessage final : public OwnedHostInterface<V3::IMessage>
+{
+	std::string m_id;
+	SB::IPtr<HostAttributeList> m_attributes;
+public:
+	HostMessage() : OwnedHostInterface(V3::IMessage_iid), m_attributes(SB::owned(new HostAttributeList)) {}
+	SB::FIDString PLUGIN_API getMessageID() override { return m_id.c_str(); }
+	void PLUGIN_API setMessageID(SB::FIDString id) override
+	{
+		try
+		{
+			m_id = id ? id : "";
+		} catch(const std::bad_alloc &)
+		{
+			m_id.clear();
+		}
+	}
+	V3::IAttributeList *PLUGIN_API getAttributes() override { return m_attributes.get(); }
+};
+
 class HostApplication final : public HostInterface<V3::IHostApplication>
 {
 public:
@@ -87,12 +222,30 @@ public:
 		std::copy(std::begin(host), std::end(host), name);
 		return SB::kResultOk;
 	}
-	SB::tresult PLUGIN_API createInstance(SB::TUID, SB::TUID, void **object) override
+	SB::tresult PLUGIN_API createInstance(SB::TUID cid, SB::TUID interfaceId, void **object) override
 	{
 		*object = nullptr;
-		return SB::kNoInterface;
+		try
+		{
+			if(!std::memcmp(cid, V3::IMessage_iid, sizeof(SB::TUID))
+				&& !std::memcmp(interfaceId, V3::IMessage_iid, sizeof(SB::TUID)))
+				*object = static_cast<V3::IMessage *>(new HostMessage);
+			else if(!std::memcmp(cid, V3::IAttributeList_iid, sizeof(SB::TUID))
+				&& !std::memcmp(interfaceId, V3::IAttributeList_iid, sizeof(SB::TUID)))
+				*object = static_cast<V3::IAttributeList *>(new HostAttributeList);
+		} catch(const std::bad_alloc &)
+		{
+			return SB::kOutOfMemory;
+		}
+		return *object ? SB::kResultOk : SB::kNoInterface;
 	}
 };
+
+HostApplication &GetHostApplication()
+{
+	static HostApplication host;
+	return host;
+}
 
 class ParameterQueue final : public HostInterface<V3::IParamValueQueue>
 {
@@ -168,13 +321,54 @@ CString ParameterText(const V3::String128 &text)
 	return CString(std::wstring(text, end).c_str());
 }
 
-class StateStream final : public HostInterface<SB::IBStream>
+class StateStream final : public HostInterface<SB::IBStream>, public SB::ISizeableStream, public V3::IStreamAttributes
 {
 	size_t m_position = 0;
+	SB::IPtr<HostAttributeList> m_attributes;
 public:
 	static constexpr size_t MaxSize = 64 * 1024 * 1024;
 	std::vector<std::byte> data;
-	StateStream() : HostInterface(SB::IBStream_iid) {}
+	StateStream() : HostInterface(SB::IBStream_iid), m_attributes(SB::owned(new HostAttributeList))
+	{
+		m_attributes->setString("StateType", u"Project");
+	}
+	SB::tresult PLUGIN_API queryInterface(const SB::TUID iid, void **object) override
+	{
+		if(!std::memcmp(iid, SB::ISizeableStream_iid, sizeof(SB::TUID)))
+			*object = static_cast<SB::ISizeableStream *>(this);
+		else if(!std::memcmp(iid, V3::IStreamAttributes_iid, sizeof(SB::TUID)))
+			*object = static_cast<V3::IStreamAttributes *>(this);
+		else
+			return HostInterface::queryInterface(iid, object);
+		addRef();
+		return SB::kResultOk;
+	}
+	SB::uint32 PLUGIN_API addRef() override { return HostInterface::addRef(); }
+	SB::uint32 PLUGIN_API release() override { return HostInterface::release(); }
+	SB::tresult PLUGIN_API getFileName(V3::String128 name) override
+	{
+		name[0] = 0;
+		return SB::kResultFalse;
+	}
+	V3::IAttributeList *PLUGIN_API getAttributes() override { return m_attributes.get(); }
+	SB::tresult PLUGIN_API getStreamSize(SB::int64 &size) override
+	{
+		size = static_cast<SB::int64>(data.size());
+		return SB::kResultOk;
+	}
+	SB::tresult PLUGIN_API setStreamSize(SB::int64 size) override
+	{
+		if(size < 0 || size > static_cast<SB::int64>(MaxSize))
+			return SB::kInvalidArgument;
+		try
+		{
+			data.resize(static_cast<size_t>(size));
+		} catch(const std::bad_alloc &)
+		{
+			return SB::kOutOfMemory;
+		}
+		return SB::kResultOk;
+	}
 	explicit StateStream(mpt::const_byte_span state) : StateStream() { data.assign(state.begin(), state.end()); }
 	SB::tresult PLUGIN_API read(void *dest, SB::int32 count, SB::int32 *readCount) override
 	{
@@ -235,7 +429,9 @@ class Module
 	bool m_entered = false;
 public:
 	SB::IPtr<SB::IPluginFactory> factory;
-	explicit Module(const mpt::PathString &path)
+	Module() = default;
+	explicit Module(const mpt::PathString &path) { Open(path); }
+	void Open(const mpt::PathString &path)
 	{
 		m_handle = LoadLibraryExW(path.AsNative().c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 		if(!m_handle)
@@ -248,6 +444,12 @@ public:
 			return;
 		m_entered = true;
 		factory = SB::owned(get());
+	}
+	void Abandon()
+	{
+		factory.take();
+		m_handle = nullptr;
+		m_entered = false;
 	}
 	Module(const Module &) = delete;
 	Module &operator=(const Module &) = delete;
@@ -469,50 +671,79 @@ BEGIN_MESSAGE_MAP(Vst3Editor, CAbstractVstEditor)
 	ON_MESSAGE(WM_DPICHANGED, OnDpiChanged)
 END_MESSAGE_MAP()
 
+struct SlotState
+{
+	mpt::const_byte_span component, controller;
+};
+
+SlotState ReadSlotState(mpt::const_byte_span data, const ClassID &cid)
+{
+	constexpr size_t headerSize = 24;
+	if(data.size() < headerSize || std::memcmp(data.data(), cid.data(), cid.size()))
+		return {};
+	uint32le componentSize{}, controllerSize{};
+	std::memcpy(&componentSize, data.data() + 16, 4);
+	std::memcpy(&controllerSize, data.data() + 20, 4);
+	if(componentSize > StateStream::MaxSize || controllerSize > StateStream::MaxSize
+		|| componentSize > data.size() - headerSize || controllerSize > data.size() - headerSize - componentSize)
+		return {};
+	return {data.subspan(headerSize, componentSize), data.subspan(headerSize + componentSize, controllerSize)};
+}
+
+template <typename Call>
+bool TryStateOperation(const Call &call)
+{
+	bool success = false;
+	if(Windows::SEH::TryOrError([&] { success = call() == SB::kResultOk; }))
+		ExceptionHandler::TaintProcess(ExceptionHandler::TaintReason::Plugin);
+	return success;
+}
+
 class Vst3Effect final : public IMixPlugin
 {
 	class ComponentHandler final : public HostInterface<V3::IComponentHandler>
 	{
-		Vst3Effect &m_effect;
+		Vst3Effect *m_effect;
 	public:
-		explicit ComponentHandler(Vst3Effect &effect) : HostInterface(V3::IComponentHandler_iid), m_effect(effect) {}
+		explicit ComponentHandler(Vst3Effect &effect) : HostInterface(V3::IComponentHandler_iid), m_effect(&effect) {}
+		void Detach() { m_effect = nullptr; }
 		SB::tresult PLUGIN_API beginEdit(V3::ParamID) override { return SB::kResultOk; }
 		SB::tresult PLUGIN_API endEdit(V3::ParamID) override { return SB::kResultOk; }
 
 		SB::tresult PLUGIN_API performEdit(V3::ParamID id, V3::ParamValue value) override
 		{
-			if(!theApp.InGuiThread() || !std::isfinite(value))
+			if(!m_effect || !theApp.InGuiThread() || !std::isfinite(value))
 				return SB::kInvalidArgument;
-			const auto param = std::find_if(m_effect.m_parameters.begin(), m_effect.m_parameters.end(),
+			const auto param = std::find_if(m_effect->m_parameters.begin(), m_effect->m_parameters.end(),
 				[id](const auto &info) { return id == info.id; });
-			if(param == m_effect.m_parameters.end())
+			if(param == m_effect->m_parameters.end())
 				return SB::kResultFalse;
-			const auto index = static_cast<PlugParamIndex>(param - m_effect.m_parameters.begin());
-			m_effect.QueueParameter(index, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
-			m_effect.AutomateParameter(index);
+			const auto index = static_cast<PlugParamIndex>(param - m_effect->m_parameters.begin());
+			m_effect->QueueParameter(index, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
+			m_effect->AutomateParameter(index);
 			return SB::kResultOk;
 		}
 
 		SB::tresult PLUGIN_API restartComponent(SB::int32 flags) override
 		{
-			if(!theApp.InGuiThread() || !m_effect.m_controller)
+			if(!m_effect || !theApp.InGuiThread() || !m_effect->m_controller)
 				return SB::kResultFalse;
 			if(flags & V3::kParamValuesChanged)
 			{
-				for(PlugParamIndex i = 0; i < m_effect.m_parameters.size(); i++)
+				for(PlugParamIndex i = 0; i < m_effect->m_parameters.size(); i++)
 				{
-					const auto value = m_effect.m_controller->getParamNormalized(m_effect.m_parameters[i].id);
+					const auto value = m_effect->m_controller->getParamNormalized(m_effect->m_parameters[i].id);
 					if(std::isfinite(value))
-						m_effect.QueueParameter(i, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
+						m_effect->QueueParameter(i, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
 				}
-				m_effect.SetModified();
+				m_effect->SetModified();
 			}
 			return (flags & ~V3::kParamValuesChanged) ? SB::kNotImplemented : SB::kResultOk;
 		}
 	};
-	ComponentHandler m_handler{*this};
+	std::unique_ptr<ComponentHandler> m_handler = std::make_unique<ComponentHandler>(*this);
+	bool m_handlerOffered = false;
 
-	HostApplication m_host;
 	Module m_module;
 	SB::IPtr<V3::IComponent> m_component;
 	SB::IPtr<V3::IAudioProcessor> m_processor;
@@ -530,7 +761,7 @@ class Vst3Effect final : public IMixPlugin
 
 
 	Vst3Effect(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
-		: IMixPlugin(factory, song, slot), m_module(ResolveVst3Binary(factory.dllPath))
+		: IMixPlugin(factory, song, slot)
 	{
 	}
 
@@ -605,8 +836,9 @@ class Vst3Effect final : public IMixPlugin
 
 	bool Initialize()
 	{
+		m_module.Open(ResolveVst3Binary(m_Factory.dllPath));
 		m_component = Create<V3::IComponent>(m_module.factory.get(), m_Factory.vst3Class.data(), V3::IComponent_iid);
-		if(!m_component || m_component->initialize(&m_host) != SB::kResultOk)
+		if(!m_component || m_component->initialize(&GetHostApplication()) != SB::kResultOk)
 			return false;
 		m_initialized = true;
 		m_processor = Query<V3::IAudioProcessor>(m_component.get(), V3::IAudioProcessor_iid);
@@ -630,7 +862,7 @@ class Vst3Effect final : public IMixPlugin
 			if(m_component->getControllerClassId(controllerID) == SB::kResultOk)
 				m_controller = Create<V3::IEditController>(m_module.factory.get(), controllerID, V3::IEditController_iid);
 			m_separateController = m_controller != nullptr;
-			if(m_controller && m_controller->initialize(&m_host) != SB::kResultOk)
+			if(m_controller && m_controller->initialize(&GetHostApplication()) != SB::kResultOk)
 				m_controller = nullptr;
 			m_controllerInitialized = m_controller != nullptr;
 			if(m_controller)
@@ -659,28 +891,36 @@ class Vst3Effect final : public IMixPlugin
 			m_controllerPending = std::make_unique<std::atomic<float>[]>(m_parameters.size());
 			m_changes.queues.resize(m_parameters.size());
 			StateStream state;
-			if(m_component->getState(&state) == SB::kResultOk)
+			if(TryStateOperation([&] { return m_component->getState(&state); }))
 			{
 				state.seek(0, SB::IBStream::kIBSeekSet, nullptr);
-				m_controller->setComponentState(&state);
+				TryStateOperation([&] { return m_controller->setComponentState(&state); });
 			}
 			ReadControllerState();
-			m_controller->setComponentHandler(&m_handler);
 		}
 
 		Resume();
 		if(!m_isResumed)
 			return false;
-		// Persist the full class ID even if the component supplies no state.
-		if(m_pMixStruct->pluginData.size() <= m_Factory.vst3Class.size())
-			SaveAllParameters();
+		if(m_controller)
+		{
+			m_handlerOffered = true;
+			m_controller->setComponentHandler(m_handler.get());
+		}
+		// New slots only need the class ID. Query state when the project is saved.
+		if(m_pMixStruct->pluginData.empty())
+		{
+			auto &data = m_pMixStruct->pluginData;
+			data.resize(m_Factory.vst3Class.size());
+			std::memcpy(data.data(), m_Factory.vst3Class.data(), data.size());
+		}
 		return true;
 	}
 public:
 	~Vst3Effect() override
 	{
 		CloseEditor();
-		if(m_controller)
+		if(m_handlerOffered)
 			m_controller->setComponentHandler(nullptr);
 		Suspend();
 		if(m_componentConnection && m_controllerConnection)
@@ -694,10 +934,36 @@ public:
 			m_component->terminate();
 	}
 
+	// A structured exception can leave the module with invalid COM objects.
+	// Keep it mapped until exit instead of calling its destructors or ExitDll.
+	void AbandonAfterInitFault()
+	{
+		m_isResumed = m_initialized = m_controllerInitialized = false;
+		if(m_handlerOffered)
+		{
+			m_handler->Detach();
+			m_handler.release();
+			m_handlerOffered = false;
+		}
+		m_componentConnection.take();
+		m_controllerConnection.take();
+		m_controller.take();
+		m_processor.take();
+		m_component.take();
+		m_module.Abandon();
+	}
+
 	static IMixPlugin *CreateEffect(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
 	{
 		auto effect = std::unique_ptr<Vst3Effect>(new Vst3Effect(factory, song, slot));
-		return effect->Initialize() ? effect.release() : nullptr;
+		bool initialized = false;
+		if(Windows::SEH::TryOrError([&] { initialized = effect->Initialize(); }))
+		{
+			ExceptionHandler::TaintProcess(ExceptionHandler::TaintReason::Plugin);
+			effect->AbandonAfterInitFault();
+			return nullptr;
+		}
+		return initialized ? effect.release() : nullptr;
 	}
 
 	int32 GetUID() const override { return m_Factory.pluginId2; }
@@ -854,17 +1120,23 @@ public:
 				flush.processMode = V3::kRealtime;
 				flush.symbolicSampleSize = V3::kSample32;
 				flush.inputParameterChanges = &m_changes;
-				m_processor->process(flush);
+				if(!TryStateOperation([&] { return m_processor->process(flush); }))
+					return;
 			}
 		}
 		StateStream component, controller;
-		const bool gotComponent = m_component->getState(&component) == SB::kResultOk;
-		if(!gotComponent && m_pMixStruct->pluginData.size() > m_Factory.vst3Class.size())
-			return;
-		if(!gotComponent)
+		const auto &previous = m_pMixStruct->pluginData;
+		if(!TryStateOperation([&] { return m_component->getState(&component); }))
+		{
+			if(previous.size() > m_Factory.vst3Class.size())
+				return;
 			component.data.clear();
-		if(!m_controller || m_controller->getState(&controller) != SB::kResultOk)
-			controller.data.clear();
+		}
+		if(!m_controller || !TryStateOperation([&] { return m_controller->getState(&controller); }))
+		{
+			const auto stored = ReadSlotState(mpt::as_span(previous), m_Factory.vst3Class).controller;
+			controller.data.assign(stored.begin(), stored.end());
+		}
 		uint32le componentSize{};
 		componentSize = static_cast<uint32>(component.data.size());
 		uint32le controllerSize{};
@@ -880,31 +1152,25 @@ public:
 
 	void RestoreAllParameters(int32) override
 	{
-		const auto &data = m_pMixStruct->pluginData;
-		if(data.size() < 24 || std::memcmp(data.data(), m_Factory.vst3Class.data(), 16))
-			return;
-		uint32le componentSize{}, controllerSize{};
-		std::memcpy(&componentSize, data.data() + 16, 4);
-		std::memcpy(&controllerSize, data.data() + 20, 4);
-		if(componentSize > StateStream::MaxSize || controllerSize > StateStream::MaxSize
-			|| componentSize > data.size() - 24 || controllerSize > data.size() - 24 - componentSize)
+		const auto state = ReadSlotState(mpt::as_span(m_pMixStruct->pluginData), m_Factory.vst3Class);
+		if(state.component.empty() && state.controller.empty())
 			return;
 		CriticalSection lock;
 		const bool resumed = m_isResumed;
 		Suspend();
-		if(componentSize)
+		if(!state.component.empty())
 		{
-			StateStream component({data.data() + 24, componentSize});
-			if(m_component->setState(&component) == SB::kResultOk && m_controller)
+			StateStream component(state.component);
+			if(TryStateOperation([&] { return m_component->setState(&component); }) && m_controller)
 			{
 				component.seek(0, SB::IBStream::kIBSeekSet, nullptr);
-				m_controller->setComponentState(&component);
+				TryStateOperation([&] { return m_controller->setComponentState(&component); });
 			}
 		}
-		if(m_controller && controllerSize)
+		if(m_controller && !state.controller.empty())
 		{
-			StateStream controller({data.data() + 24 + componentSize, controllerSize});
-			m_controller->setState(&controller);
+			StateStream controller(state.controller);
+			TryStateOperation([&] { return m_controller->setState(&controller); });
 		}
 		ReadControllerState();
 		if(resumed)
