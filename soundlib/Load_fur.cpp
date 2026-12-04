@@ -2221,11 +2221,10 @@ bool ParseDefleMask(FileReader &file, FurSong &song, bool loadPatterns)
 	if(version < 0x0e || version > 0x1b)
 		return false;
 	const uint8 system = file.ReadUint8();
-	// 0x02 — Genesis (YM2612 + SN76489), 0x03 — Master System (SN76489).
-	// Genesis с расширенным третьим каналом (0x42) пока не поддерживается.
-	if(system != 0x02 && system != 0x03)
+	const bool extGenesis = system == 0x42;
+	const bool genesis = system == 0x02 || extGenesis;
+	if(!genesis && system != 0x03)
 		return false;
-	const bool genesis = system == 0x02;
 	if(!DefleMaskString(file, song.title) || !DefleMaskString(file, song.author))
 		return false;
 	song.highlight1 = file.ReadUint8();
@@ -2266,17 +2265,23 @@ bool ParseDefleMask(FileReader &file, FurSong &song, bool loadPatterns)
 	const auto scaledSpeed = [timeBase](uint8 speed) { return std::max<uint8>(1, static_cast<uint8>(speed * timeBase)); };
 	song.speeds = {scaledSpeed(speed1), scaledSpeed(speed2)};
 
-	const size_t channels = genesis ? 10 : 4;
+	const size_t fmChannels = extGenesis ? 9 : genesis ? 6 : 0;
+	const size_t channels = fmChannels + 4;
 	auto &voices = song.voices;
 	for(size_t c = 0; c < channels; c++)
 	{
-		const bool fm = genesis && c < 6;
-		const uint8 lane = static_cast<uint8>(fm ? c : c - (genesis ? 6 : 0));
+		const bool fm = c < fmChannels;
+		const int8 op = extGenesis && c >= 2 && c < 6 ? static_cast<int8>(c - 2) : int8(-1);
+		const int8 fmChannel = !fm ? int8(-1) : op >= 0 ? int8(2) : static_cast<int8>(extGenesis && c >= 6 ? c - 3 : c);
+		const uint8 lane = static_cast<uint8>(fm ? c : c - fmChannels);
 		const uint8 chip = (genesis && !fm) ? 1 : 0;
 		const bool noise = !fm && lane == 3;
 		voices.push_back(fm ? FurVoice::OPN2 : noise ? FurVoice::Noise : FurVoice::PSG);
 		song.psgLanes.emplace_back(chip, lane);
-		song.channelNames.push_back(fm ? "YM2612 " + std::to_string(lane + 1) : noise ? std::string("PSG Noise") : "PSG " + std::to_string(lane + 1));
+		song.fmChannel.push_back(fmChannel);
+		song.extOp.push_back(op);
+		song.channelNames.push_back(op >= 0 ? "YM2612 3 OP" + std::to_string(op + 1)
+			: fm ? "YM2612 " + std::to_string(fmChannel + 1) : noise ? std::string("PSG Noise") : "PSG " + std::to_string(lane + 1));
 	}
 	// У отдельной Master System Furnace выключает «удобный» шум.
 	song.noEasyNoise[0] = !genesis;

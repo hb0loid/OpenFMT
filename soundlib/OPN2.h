@@ -90,6 +90,7 @@ private:
 		uint8 volume = 63, modVolume = 63;
 		int8 panning = 0;
 		bool keyed = false, hasPlayed = false, muted = false;
+		bool extDepthOverridden = false;
 		// Сколько отсчётов чипа осталось выждать до постановки ключа.
 		uint8 keyOnDelay = 0;
 		// Блок и высота (в единицах F-number нулевого блока) прошлой записи.
@@ -774,10 +775,24 @@ public:
 			slot.patch[offset + LevelRegister] = static_cast<uint8>(slot.levels[op]);
 		slot.opMute = static_cast<uint8>((slot.opMute & ~(1u << op)) | (sample.fmOpMute & (1u << op)));
 		if(instrumentChanged)
+		{
 			slot.lfo = lfo;
+			slot.extDepthOverridden = false;
+		}
 		if(!m_lfoRunning)
 			WriteChipLfo(chip, lfo);
 		WritePatch(chip, ExtSlot);
+	}
+
+	bool HasExtEffects(CHANNELINDEX channel)
+	{
+		uint8 op = 0;
+		if(const Chip *chip = FindExt(channel, op))
+		{
+			const Slot &slot = chip->slots[ExtSlot];
+			return slot.extDepthOverridden || std::any_of(slot.levels.begin(), slot.levels.end(), [](int16 level) { return level >= 0; });
+		}
+		return false;
 	}
 
 	// Furnace commands 12xx to 15xx set the level of a single operator.
@@ -817,11 +832,14 @@ public:
 		}
 		if(slot)
 		{
+			const auto oldLfo = slot->lfo;
 			if(!(depth & FMLfoKeepAMS))
 				slot->lfo[FMLfoAMS] = (depth >> 4) & 3;
 			static constexpr uint8 LinkedPMS[8] = {0, 1, 1, 2, 2, 3, 4, 5};
 			if(!(depth & FMLfoKeepFMS))
 				slot->lfo[FMLfoFMS] = (chip->isOPM && (slot->lfo[FMLfoFlags] & FMLfoFollowOPN2)) ? LinkedPMS[depth & 7] : (depth & 7);
+			if(chip->ext && index == ExtSlot && oldLfo != slot->lfo)
+				slot->extDepthOverridden = true;
 			WriteAlgorithmAndPanning(*chip, index);
 		}
 	}

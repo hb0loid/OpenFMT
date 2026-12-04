@@ -115,6 +115,7 @@ public:
 	void AYPeriodSlide(CHANNELINDEX c, int32 offset);
 	void SSGEnvelopeShape(CHANNELINDEX c, uint8 shape);
 	void SSGEnvelopePeriod(CHANNELINDEX c, uint8 value, bool high);
+	bool HasExtFMEffects(CHANNELINDEX c);
 	void FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level);
 	void FMLfoDepth(CHANNELINDEX c, uint8 depth);
 	void FMLfoSpeed(uint8 speed);

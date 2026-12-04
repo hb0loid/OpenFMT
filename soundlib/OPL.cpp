@@ -506,6 +506,12 @@ void OPL::MuteVoice(CHANNELINDEX c, bool muted)
 }
 
 
+bool OPL::HasExtFMEffects(CHANNELINDEX c)
+{
+	return m_opn2 && m_opn2->HasExtEffects(c);
+}
+
+
 void OPL::FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level)
 {
 	if(m_opn2)

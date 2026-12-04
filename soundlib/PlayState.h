@@ -71,6 +71,12 @@ public:
 	uint32 m_fmLfoCounter = 0;    // Счётчик LFO YM2612 по счёту перемотки на момент m_fmLfoTime
 	double m_fmLfoTime = 0.0;
 	int16 m_fmOpmLfo = -1;        // Частота LFO YM2151 после `%xx`; -1 — не менялась
+	// Channel 3 operator effects modify one shared voice, in song order.
+	struct FMExtSeek
+	{
+		std::array<int16, 4> levels{-1, -1, -1, -1};
+		int16 depth = -1;
+	} m_fmExtSeek;
 	// Темп FamiTracker (CSoundGen): строка начинается, когда накопитель дошёл
 	// до нуля; m_ftReset — начать песню FT заново (чип и темп).
 	struct FamiTrackerTempo

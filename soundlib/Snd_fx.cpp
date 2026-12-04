@@ -58,6 +58,14 @@ static constexpr TEMPO GetMinimumTempoParam(MODTYPE modType)
 
 
 // Memory class for GetLength() code
+static int GetExtFMOperator(const ModSample &sample)
+{
+	if(!sample.uFlags[CHN_ADLIB] || sample.isOPM)
+		return -1;
+	const auto op = (sample.fmLfo[FMLfoFlags] & FMLfoExt3Mask) >> FMLfoExt3Shift;
+	return op >= 1 && op <= 4 ? op - 1 : -1;
+}
+
 class GetLengthMemory
 {
 protected:
@@ -73,6 +81,8 @@ public:
 	};
 
 	std::vector<ChnSettings> chnSettings;
+	std::array<const ModSample *, 4> extSamples{};
+	std::array<CHANNELINDEX, 4> extChannels{};
 	double elapsedTime;
 	const SEQUENCEINDEX m_sequence;
 	static constexpr uint32 IGNORE_CHANNEL = uint32_max;
@@ -83,6 +93,36 @@ public:
 		, m_sequence{sequence}
 	{
 		Reset();
+	}
+
+	// Apply instrument changes before the effects of this channel's row, just
+	// as playback does. The target operator can belong to a different channel.
+	bool TrackExtFMPatch(CHANNELINDEX channel, const ModSample *sample)
+	{
+		const int op = sample ? GetExtFMOperator(*sample) : -1;
+		for(int i = 0; i < 4; i++)
+		{
+			if(i != op && extChannels[i] == channel)
+			{
+				extChannels[i] = CHANNELINDEX_INVALID;
+				extSamples[i] = nullptr;
+				state->m_fmExtSeek.levels[i] = -1;
+			}
+		}
+		if(op < 0)
+		{
+			if(std::all_of(extSamples.begin(), extSamples.end(), [](const auto *s) { return s == nullptr; }))
+				state->m_fmExtSeek = {};
+			return false;
+		}
+		if(extSamples[op] != sample)
+		{
+			state->m_fmExtSeek.levels[op] = -1;
+			state->m_fmExtSeek.depth = ((sample->fmLfo[FMLfoAMS] & 3) << 4) | (sample->fmLfo[FMLfoFMS] & 7);
+		}
+		extSamples[op] = sample;
+		extChannels[op] = channel;
+		return true;
 	}
 
 	void Reset()
@@ -99,6 +139,9 @@ public:
 		state->m_furnaceArpSpeed = 0;
 		state->m_fmLfoSpeed = -1;
 		state->m_fmOpmLfo = -1;
+		state->m_fmExtSeek = {};
+		extSamples.fill(nullptr);
+		extChannels.fill(CHANNELINDEX_INVALID);
 		state->m_ftReset = true;
 		state->m_lastMovedChannel = CHANNELINDEX_INVALID;
 		state->m_globalScriptState.Initialize(sndFile);
@@ -1103,12 +1146,33 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				}
 			}
 
+			bool extFM = false;
+			if((adjustMode & eAdjust) && !chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE])
+			{
+				if(chn.rowCommand.IsNote() || chn.rowCommand.instr)
+				{
+					const auto patchNote = chn.rowCommand.IsNote() ? note : chn.nLastNote;
+					const auto sample = GetSampleIndex(patchNote, chn.nNewIns);
+					if(sample > 0)
+						extFM = memory.TrackExtFMPatch(nChn, &Samples[sample]);
+				}
+				extFM |= std::find(memory.extChannels.begin(), memory.extChannels.end(), nChn) != memory.extChannels.end();
+				// Even when a note starts at the target, retain the shared operator patch.
+				if(extFM && memory.chnSettings[nChn].ticksToRender == GetLengthMemory::IGNORE_CHANNEL)
+					memory.chnSettings[nChn].ticksToRender = 0;
+			}
+
 			int16 lfoDepth = -1;
 			for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
 			{
 				const auto [chipCommand, chipParam] = chn.rowCommand.GetEffect(slot);
 				if(chipCommand >= CMD_FM_LEVEL1 && chipCommand <= CMD_FM_LEVEL4)
 				{
+					if(extFM)
+					{
+						playState.m_fmExtSeek.levels[chipCommand - CMD_FM_LEVEL1] = chipParam & 127;
+						continue;
+					}
 					auto &state = chn.furnaceSlide;
 					if(state.opLevelsOwner != chn.pModSample)
 					{
@@ -1136,6 +1200,15 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					chn.furnaceSlide.ssgEnvLo = chipParam;
 				} else if(chipCommand == CMD_FM_LFO_DEPTH)
 				{
+					if(extFM)
+					{
+						auto &depth = playState.m_fmExtSeek.depth;
+						if(!(chipParam & FMLfoKeepAMS))
+							depth = (depth & 7) | (chipParam & 0x30);
+						if(!(chipParam & FMLfoKeepFMS))
+							depth = (depth & 0x30) | (chipParam & 7);
+						continue;
+					}
 					const int16 previous = lfoDepth >= 0 ? lfoDepth : chn.furnaceSlide.lfoDepth;
 					lfoDepth = chipParam;
 					if(previous >= 0)
@@ -1749,6 +1822,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			m_PlayState.m_furnaceArpSpeed = 0;
 			m_PlayState.m_fmLfoSpeed = -1;
 			m_PlayState.m_fmOpmLfo = -1;
+			m_PlayState.m_fmExtSeek = {};
 			m_PlayState.m_ftReset = true;
 		}
 		// When adjusting the playback status, we will also want to update the visited rows vector according to the current position.
@@ -2668,8 +2742,9 @@ CHANNELINDEX CSoundFile::CheckNNA(CHANNELINDEX nChn, uint32 instr, int note, boo
 	// (and if it is playing a note, we know that would be the last note played on this chan).
 	const bool applyNNAtoPlug = pPlugin && (srcChn.lastMidiNoteWithoutArp != NOTE_NONE) && pPlugin->IsNotePlaying(srcChn.lastMidiNoteWithoutArp, nChn);
 
-	// Always NNA cut
-	if(!(GetType() & (MOD_TYPE_IT | MOD_TYPE_MPT | MOD_TYPE_MT2)) || !m_nInstruments || forceCut)
+	// Always NNA cut. Keep channel 3's active shared effects on a retrigger.
+	const bool keepExtEffects = srcChn.dwFlags[CHN_ADLIB] && m_opl && m_opl->HasExtFMEffects(nChn);
+	if(!(GetType() & (MOD_TYPE_IT | MOD_TYPE_MPT | MOD_TYPE_MT2)) || !m_nInstruments || forceCut || keepExtEffects)
 	{
 		if(srcChn.dwFlags[CHN_MUTE])
 			return CHANNELINDEX_INVALID;
@@ -4559,6 +4634,7 @@ void CSoundFile::RestoreChipVoices()
 		return;
 	m_opl->Reset();
 	std::vector<std::pair<double, CHANNELINDEX>> heldNotes;
+	CHANNELINDEX extChannel = CHANNELINDEX_INVALID;
 	for(CHANNELINDEX n = 0; n < GetNumChannels(); n++)
 	{
 		const ModChannel &chn = m_PlayState.Chn[n];
@@ -4576,6 +4652,11 @@ void CSoundFile::RestoreChipVoices()
 		else
 			m_opl->NoteCut(n);
 		const auto &state = chn.furnaceSlide;
+		if(GetExtFMOperator(*chn.pModSample) >= 0)
+		{
+			extChannel = n;
+			continue;
+		}
 		if(state.opLevelsOwner == chn.pModSample)
 		{
 			for(uint8 op = 0; op < 4; op++)
@@ -4596,6 +4677,18 @@ void CSoundFile::RestoreChipVoices()
 			m_opl->SSGEnvelopeShape(n, static_cast<uint8>(state.ssgShape));
 		if(state.lfoDepth >= 0)
 			m_opl->FMLfoDepth(n, static_cast<uint8>(state.lfoDepth));
+	}
+	// Restore shared effects after every operator's instrument has been loaded.
+	if(extChannel != CHANNELINDEX_INVALID)
+	{
+		const auto &ext = m_PlayState.m_fmExtSeek;
+		for(uint8 op = 0; op < 4; op++)
+		{
+			if(ext.levels[op] >= 0)
+				m_opl->FMOperatorLevel(extChannel, op, static_cast<uint8>(ext.levels[op]));
+		}
+		if(ext.depth >= 0)
+			m_opl->FMLfoDepth(extChannel, static_cast<uint8>(ext.depth));
 	}
 	// Держащиеся ноты: нажимаем заново в том же порядке, в каком они были
 	// взяты, и между нажатиями прогоняем чип вхолостую. Тогда огибающая FM к
