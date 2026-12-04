@@ -1736,6 +1736,7 @@
     <ClCompile Include="..\..\soundlib\FamiTracker.cpp" />
     <ClCompile Include="..\..\include\nsfplay\xgm\devices\Sound\nes_apu.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
     <ClCompile Include="..\..\include\nsfplay\xgm\devices\Sound\nes_dmc.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
+    <ClCompile Include="..\..\include\emu2413\emu2413.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs><ForcedIncludeFiles></ForcedIncludeFiles></ClCompile>
     <ClCompile Include="..\..\soundlib\Load_vgm.cpp" />
     <ClCompile Include="..\..\soundlib\Load_2sf.cpp" />
     <ClCompile Include="..\..\soundlib\Load_spc.cpp" />

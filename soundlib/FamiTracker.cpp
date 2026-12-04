@@ -24,6 +24,7 @@
 #undef External
 #include "../include/mesen/Namco163Audio.h"
 #include "../include/mesen/FdsAudio.h"
+#include "../include/emu2413/emu2413.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -46,6 +47,9 @@ void Tables::Setup(bool newVibratoStyle, int n163Channels, int semitone, int cen
 		// CDetuneSaw: period = clock / (14 * freq) - 1; CDetuneS5B: clock / (16 * freq).
 		saw[i] = static_cast<uint32>(std::lround((ClockNTSC / (freq * 14.0)) - 1.0));
 		s5b[i] = static_cast<uint32>(std::lround(ClockNTSC / (freq * 16.0)));
+		// CDetuneVRC7: F-number в октаве 1 = freq * 2^18 / (3579545 / 72).
+		if(i < 12)
+			vrc7[i] = static_cast<uint32>(std::lround(freq * 262144.0 / (3579545.0 / 72.0)));
 	}
 	static constexpr double NewDepth[] = {1.0, 1.5, 2.5, 4.0, 5.0, 7.0, 10.0, 12.0, 14.0, 17.0, 22.0, 30.0, 44.0, 64.0, 96.0, 128.0};
 	static constexpr double OldDepth[] = {1.0, 1.0, 2.0, 3.0, 4.0, 7.0, 8.0, 15.0, 16.0, 31.0, 32.0, 63.0, 64.0, 127.0, 128.0, 255.0};
@@ -765,7 +769,9 @@ void Channel::InstLoad(std::shared_ptr<const Instrument> inst)
 {
 	auto &h = *m_pInstHandler;
 	h.instrument = inst;
-	if(h.dpcm)
+	if(h.vrc7)
+		h.vrc7Update = true;
+	if(h.dpcm || h.vrc7)
 		return;
 	for(int i = 0; i < SEQ_COUNT; i++)
 	{
@@ -797,6 +803,11 @@ void Channel::InstLoad(std::shared_ptr<const Instrument> inst)
 void Channel::InstTrigger()
 {
 	auto &h = *m_pInstHandler;
+	if(h.vrc7)
+	{
+		h.vrc7Update = true;
+		return;
+	}
 	if(h.dpcm)
 	{
 		if(!h.instrument)
@@ -846,7 +857,7 @@ void Channel::InstTrigger()
 void Channel::InstRelease()
 {
 	auto &h = *m_pInstHandler;
-	if(h.dpcm || IsReleasing())
+	if(h.dpcm || h.vrc7 || IsReleasing())
 		return;
 	for(int i = 0; i < SEQ_COUNT; i++)
 	{
@@ -866,6 +877,20 @@ void Channel::InstRelease()
 void Channel::InstUpdate()
 {
 	auto &h = *m_pInstHandler;
+	if(h.vrc7)
+	{
+		// CInstHandlerVRC7::UpdateInstrument: патч и, у своего патча, его регистры.
+		if(!h.vrc7Update || !h.instrument || h.instrument->type != INST_VRC7)
+			return;
+		SetPatch(h.instrument->vrc7Patch);
+		if(!h.instrument->vrc7Patch)
+		{
+			for(size_t i = 0; i < 8; i++)
+				SetCustomReg(i, h.instrument->vrc7Regs[i]);
+		}
+		h.vrc7Update = false;
+		return;
+	}
 	if(h.dpcm)
 		return;
 	for(int i = 0; i < SEQ_COUNT && IsActive(); i++)
@@ -2328,6 +2353,254 @@ void S5BChannel::RefreshChannel()
 }
 
 
+//////////////////////////////////////////////////////////////////////////////
+// CChannelHandlerVRC7 / CVRC7Channel (ChannelsVRC7.cpp). Высота хранится с двумя
+// лишними битами (VRC7_PITCH_RESOLUTION), октава — отдельно; линейной высоты нет.
+
+namespace
+{
+constexpr int OPLNoteOn = 0x10, OPLSustainOn = 0x20;
+}
+
+
+void VRC7Channel::SetCustomReg(size_t index, uint8 value)
+{
+	if(index < 8 && !(m_vrc7->patchFlag & (1 << index)))
+		m_vrc7->patchRegs[index] = value;
+}
+
+
+void VRC7Channel::HandleNoteData(ChanNote &note, int effColumns)
+{
+	Channel::HandleNoteData(note, effColumns);
+	if(m_iCommand == CMD_NOTE_TRIGGER && note.instrument == HoldInstrument)
+		m_iCommand = CMD_NOTE_ON;
+}
+
+
+bool VRC7Channel::HandleEffect(uint8 effNum, uint8 effParam)
+{
+	switch(effNum)
+	{
+	case EF_DUTY_CYCLE:
+		m_iPatch = effParam;
+		break;
+	case EF_VRC7_PORT:
+		m_iCustomPort = effParam & 0x07;
+		break;
+	case EF_VRC7_WRITE:
+		m_vrc7->patchRegs[m_iCustomPort] = effParam;
+		m_vrc7->patchFlag |= 1 << m_iCustomPort;
+		m_vrc7->regsDirty = true;
+		break;
+	// FrequencyChannelHandler: при нелинейной высоте 1xx и 2xx меняются местами.
+	case EF_PORTA_UP:
+		return Channel::HandleEffect(EF_PORTA_DOWN, effParam);
+	case EF_PORTA_DOWN:
+		return Channel::HandleEffect(EF_PORTA_UP, effParam);
+	default:
+		return Channel::HandleEffect(effNum, effParam);
+	}
+	return true;
+}
+
+
+void VRC7Channel::HandleCut()
+{
+	m_bGate = false;
+	m_iCommand = CMD_NOTE_HALT;
+}
+
+
+void VRC7Channel::UpdateNoteRelease()
+{
+	if(m_iNoteRelease > 0 && !--m_iNoteRelease)
+		HandleRelease();
+}
+
+
+void VRC7Channel::HandleRelease()
+{
+	if(!m_bRelease)
+		m_iCommand = CMD_NOTE_RELEASE;
+}
+
+
+void VRC7Channel::HandleNote(int note, int octave)
+{
+	Channel::HandleNote(note, octave);
+	m_bHold = true;
+	if(m_iPortaSpeed > 0 && m_iEffect == EF_PORTAMENTO && m_iCommand != CMD_NOTE_HALT && m_iCommand != CMD_NOTE_RELEASE)
+		CorrectOctave();
+	else
+		m_iCommand = CMD_NOTE_TRIGGER;
+}
+
+
+int VRC7Channel::RunNote(int octave, int note)
+{
+	const int newNote = MidiNote(octave, note);
+	const int nesFreq = TriggerNote(newNote);
+	if(m_iPortaSpeed > 0 && m_iEffect == EF_PORTAMENTO && m_bGate)
+	{
+		if(m_iPeriod == 0)
+		{
+			m_iPeriod = nesFreq;
+			m_iOldOctave = m_iOctave = octave;
+		}
+		m_iPortaTo = nesFreq;
+	} else
+	{
+		m_iPeriod = nesFreq;
+		m_iPortaTo = 0;
+		m_iOldOctave = m_iOctave = octave;
+	}
+	m_bGate = true;
+	CorrectOctave();
+	return newNote;
+}
+
+
+bool VRC7Channel::CreateInstHandler(InstType type)
+{
+	if(type != INST_VRC7)
+		return false;
+	if(m_iInstTypeCurrent != INST_VRC7)
+	{
+		m_pInstHandler = std::make_unique<InstHandler>();
+		m_pInstHandler->vrc7 = true;
+	}
+	return true;
+}
+
+
+void VRC7Channel::SetupSlide()
+{
+	Channel::SetupSlide();
+	CorrectOctave();
+}
+
+
+void VRC7Channel::CorrectOctave()
+{
+	// Период — по самой высокой из двух октав.
+	if(m_iOldOctave == -1)
+	{
+		m_iOldOctave = m_iOctave;
+		return;
+	}
+	const int offset = m_iOctave - m_iOldOctave;
+	if(offset > 0)
+	{
+		m_iPeriod >>= offset;
+		m_iOldOctave = m_iOctave;
+	} else if(offset < 0)
+	{
+		m_iPortaTo >>= -offset;
+		m_iOctave = m_iOldOctave;
+	}
+}
+
+
+int VRC7Channel::TriggerNote(int note)
+{
+	m_iTriggeredNote = note;
+	if(m_iCommand != CMD_NOTE_TRIGGER && m_iCommand != CMD_NOTE_HALT)
+		m_iCommand = CMD_NOTE_ON;
+	m_iOctave = note / 12;
+	return GetFnum(note);
+}
+
+
+int VRC7Channel::CalculateVolume() const
+{
+	return std::clamp((m_iVolume >> VolColumnShift) - GetTremolo(), 0, 15);
+}
+
+
+int VRC7Channel::CalculatePeriod() const
+{
+	// Колесо высоты (GetPitch) — только у MIDI-клавиатуры, здесь ноль.
+	const int detune = GetVibrato() - GetFinePitch();
+	const int period = LimitPeriod(GetPeriod() + detune * 4);
+	return LimitRawPeriod(period) >> 2;
+}
+
+
+void VRC7Channel::RefreshChannel()
+{
+	const int volume = CalculateVolume();
+	const int fnum = CalculatePeriod();
+	const int bnum = m_iOctave;
+
+	if(m_iPatch != -1)
+	{
+		m_iDutyPeriod = m_iPatch;
+		m_iPatch = -1;
+	}
+	// Свой патч пишется при атаке ноты с ним и после Hxx/Ixx.
+	if((m_iDutyPeriod == 0 && m_iCommand == CMD_NOTE_TRIGGER) || m_vrc7->regsDirty)
+	{
+		for(int i = 0; i < 8; ++i)
+			RegWrite(i, m_vrc7->patchRegs[i]);
+	}
+	m_vrc7->regsDirty = false;
+
+	if(!m_bGate)
+		m_iCommand = CMD_NOTE_HALT;
+
+	int cmd = 0;
+	switch(m_iCommand)
+	{
+	case CMD_NOTE_TRIGGER:
+		RegWrite(0x20 + Index(), 0);
+		m_iCommand = CMD_NOTE_ON;
+		cmd = OPLNoteOn | OPLSustainOn;
+		break;
+	case CMD_NOTE_ON:
+		cmd = m_bHold ? OPLNoteOn : OPLSustainOn;
+		break;
+	case CMD_NOTE_HALT:
+		cmd = 0;
+		break;
+	case CMD_NOTE_RELEASE:
+		cmd = OPLSustainOn;
+		break;
+	default:
+		break;
+	}
+
+	RegWrite(0x10 + Index(), fnum & 0xFF);
+	if(m_iCommand != CMD_NOTE_HALT)
+		RegWrite(0x30 + Index(), ((m_iDutyPeriod << 4) | (volume ^ 0x0F)) & 0xFF);
+	RegWrite(0x20 + Index(), ((fnum >> 8) & 1) | (bnum << 1) | cmd);
+
+	if(m_id == CH_VRC7_6)
+		m_vrc7->patchFlag = 0;
+}
+
+
+void VRC7Channel::ClearRegisters()
+{
+	for(int i = 0x10; i < 0x30; i += 0x10)
+		RegWrite(i + Index(), 0);
+	RegWrite(0x30 + Index(), 0x0F);
+	m_iNote = 0;
+	m_iOctave = m_iOldOctave = -1;
+	m_iPatch = -1;
+	m_iEffect = EF_NONE;
+	m_iCommand = CMD_NOTE_HALT;
+	m_iCustomPort = 0;
+}
+
+
+void VRC7Channel::RegWrite(int reg, int value)
+{
+	WriteRegister(0x9010, static_cast<uint8>(reg));
+	WriteRegister(0x9030, static_cast<uint8>(value));
+}
+
+
 namespace
 {
 // Ядра VRC6, MMC5 и 5B — перенос APU/VRC6.cpp, APU/Square.cpp + APU/MMC5.cpp,
@@ -2702,6 +2975,32 @@ struct APU::Core
 	uint32 sequencerClock = 0, sequencerNext = 0, sequencerCount = 0;
 	// Последний отданный уровень каналов VRC6 (3), MMC5 (2) и 5B (3).
 	std::array<int32, 8> expLevel{};
+	// VRC7 (CVRC7): emu2413 на частоте вывода, адрес регистра и прошлый отсчёт.
+	OPLL *opll = nullptr;
+	uint32 opllRate = 0;
+	uint8 vrc7Reg = 0;
+	int32 vrc7Last = 0;
+
+	Core() : opll(OPLL_new(3579545, 44100)), opllRate(44100) {}
+	~Core() { if(opll) OPLL_delete(opll); }
+	Core(const Core &) = delete;
+	Core &operator=(const Core &) = delete;
+	void SetOPLLRate(uint32 rate)
+	{
+		if(rate != opllRate)
+		{
+			OPLL_setRate(opll, rate);
+			opllRate = rate;
+		}
+	}
+	// CVRC7::EndFrame: отсчёт emu2413 × 4,6 (CVRC7::AMPLIFY), до 16 бит, среднее с прошлым.
+	int32 VRC7Sample()
+	{
+		const int32 sample = std::clamp(static_cast<int32>(static_cast<double>(OPLL_calc(opll)) * 4.6), int32(-32768), int32(32767));
+		const int32 out = (sample + vrc7Last) >> 1;
+		vrc7Last = sample;
+		return out;
+	}
 };
 
 
@@ -2755,6 +3054,15 @@ void APU::Reset()
 	m_core->mmc5[0].Reset();
 	m_core->mmc5[1].Reset();
 	m_core->s5b.Reset();
+	// CVRC7::Reset: тип чипа и патчи (по умолчанию — VRC7, набор Nuke.YKT).
+	OPLL_setChipType(m_core->opll, m_externalOPLL ? 0 : 1);
+	if(m_externalOPLL)
+		OPLL_setPatch(m_core->opll, m_opllPatches.data());
+	else
+		OPLL_resetPatch(m_core->opll, 0);
+	OPLL_reset(m_core->opll);
+	m_core->vrc7Reg = 0;
+	m_core->vrc7Last = 0;
 	m_core->sequencerClock = 0;
 	m_core->sequencerCount = 0;
 	m_core->sequencerNext = ClockNTSC / 240;
@@ -2823,6 +3131,13 @@ void APU::Write(uint16 address, uint8 value)
 	}
 	if((m_expansion & ChipS5B) && (address == 0xC000 || address == 0xE000))
 		m_core->s5b.Write(address, value);
+	if(m_expansion & ChipVRC7)
+	{
+		if(address == 0x9010)
+			m_core->vrc7Reg = value;
+		else if(address == 0x9030)
+			OPLL_writeReg(m_core->opll, m_core->vrc7Reg, value);
+	}
 }
 
 
@@ -2936,6 +3251,12 @@ void APU::Advance(size_t count, uint32 rate)
 		}
 	}
 	RunExpansions(total, clocksPerSample, false);
+	if(m_expansion & ChipVRC7)
+	{
+		m_core->SetOPLLRate(rate);
+		for(size_t i = 0; i < count; i++)
+			m_core->VRC7Sample();
+	}
 	if(m_expansion & 4)
 	{
 		auto &fds = m_core->fds;
@@ -3003,6 +3324,9 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 	const double unitVRC6 = BlipVolume(attenuation * 3.98333 / 500.0);
 	const double unitMMC5 = BlipVolume(attenuation * 1.18421 / 130.0);
 	const double unitS5B = BlipVolume(attenuation / 1200.0);
+	const bool hasVRC7 = (m_expansion & ChipVRC7) != 0;
+	if(hasVRC7)
+		m_core->SetOPLLRate(rate);
 	if(m_dcPending)
 	{
 		m_dc[0] = (m_level[0] + m_level[1]) * unit2A03;
@@ -3122,6 +3446,11 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 			mix += m_lanes[5].Pop() * unitMMC5;
 		if(m_expansion & ChipS5B)
 			mix += m_lanes[6].Pop() * unitS5B;
+		// VRC7 идёт в Blip_Buffer готовыми 16-битными отсчётами (mix_samples),
+		// без запаса под другие чипы. Отсчёт там сдвигается на 14 бит, а единица
+		// громкости синтезатора — на 30: в наших единицах это отсчёт / 65536.
+		if(hasVRC7)
+			mix += m_core->VRC7Sample() / 65536.0;
 		// Фильтр басов общего Blip_Buffer: через него идут и N163, и FDS (у FDS
 		// выход беззнаковый, без фильтра он сидит на большой постоянной).
 		m_dc[0] += dcCoef * (mix - m_dc[0]);
@@ -3153,8 +3482,13 @@ Chip::Chip()
 	m_channels[CH_MMC5_SQUARE2] = std::make_unique<MMC5Square>(CH_MMC5_SQUARE2);
 	for(int i = 0; i < 3; i++)
 		m_channels[CH_S5B_1 + i] = std::make_unique<S5BChannel>(static_cast<ChannelID>(CH_S5B_1 + i));
+	for(int i = 0; i < 6; i++)
+		m_channels[CH_VRC7_1 + i] = std::make_unique<VRC7Channel>(static_cast<ChannelID>(CH_VRC7_1 + i));
 	for(auto &channel : m_channels)
+	{
 		channel->SetS5BShared(&m_s5b);
+		channel->SetVRC7Shared(&m_vrc7);
+	}
 	Reset(true, 0, 0);
 }
 
@@ -3164,6 +3498,7 @@ void Chip::Reset(bool newVibrato, uint8 expansion, int n163Channels)
 	m_expansion = expansion;
 	m_n163Channels = (expansion & 16) ? std::clamp(n163Channels, 1, 8) : 0;
 	m_tables.Setup(newVibrato, m_n163Channels);
+	m_vrc7 = {};
 	m_apu.SetExpansion(expansion);
 	m_apu.Reset();
 	for(auto &channel : m_channels)
@@ -3189,6 +3524,8 @@ bool Chip::Active(ChannelID id) const
 		return (m_expansion & ChipMMC5) != 0;
 	if(id >= CH_S5B_1 && id <= CH_S5B_3)
 		return (m_expansion & ChipS5B) != 0;
+	if(id >= CH_VRC7_1 && id <= CH_VRC7_6)
+		return (m_expansion & ChipVRC7) != 0;
 	return false;
 }
 
@@ -3201,7 +3538,8 @@ void Chip::Tick()
 		CH_SQUARE1, CH_SQUARE2, CH_TRIANGLE, CH_NOISE, CH_DPCM,
 		CH_VRC6_PULSE1, CH_VRC6_PULSE2, CH_VRC6_SAWTOOTH, CH_MMC5_SQUARE1, CH_MMC5_SQUARE2,
 		CH_N163_1, CH_N163_2, CH_N163_3, CH_N163_4, CH_N163_5, CH_N163_6, CH_N163_7, CH_N163_8,
-		CH_FDS, CH_S5B_1, CH_S5B_2, CH_S5B_3,
+		CH_FDS, CH_VRC7_1, CH_VRC7_2, CH_VRC7_3, CH_VRC7_4, CH_VRC7_5, CH_VRC7_6,
+		CH_S5B_1, CH_S5B_2, CH_S5B_3,
 	};
 	static_assert(std::size(Order) == CH_COUNT);
 	for(const ChannelID id : Order)
@@ -3223,7 +3561,8 @@ void Chip::Tick()
 
 namespace
 {
-constexpr uint8 SongDataVersion = 1;
+// 2: патчи VRC7 у песни и инструментов (в конце блока).
+constexpr uint8 SongDataVersion = 2;
 
 struct Writer
 {
@@ -3316,13 +3655,23 @@ std::string SerializeSong(const Song &song)
 		w.I32(inst->modDepth);
 		w.I32(inst->modDelay);
 	}
+	w.U8(song.externalOPLL);
+	w.Bytes(song.opllPatches.data(), song.opllPatches.size());
+	for(const auto &inst : song.instruments)
+	{
+		if(!inst)
+			continue;
+		w.U8(inst->vrc7Patch);
+		w.Bytes(inst->vrc7Regs.data(), inst->vrc7Regs.size());
+	}
 	return std::move(w.out);
 }
 
 std::shared_ptr<Song> DeserializeSong(const std::string &data)
 {
 	Reader r{data};
-	if(r.U8() != SongDataVersion)
+	const uint8 version = r.U8();
+	if(version < 1 || version > SongDataVersion)
 		return nullptr;
 	auto song = std::make_shared<Song>();
 	song->frameRate = static_cast<uint32>(r.I32());
@@ -3397,6 +3746,19 @@ std::shared_ptr<Song> DeserializeSong(const std::string &data)
 		ins->modDepth = r.I32();
 		ins->modDelay = r.I32();
 		inst = std::move(ins);
+	}
+	if(version >= 2)
+	{
+		song->externalOPLL = r.U8() != 0;
+		r.Bytes(song->opllPatches.data(), song->opllPatches.size());
+		for(auto &inst : song->instruments)
+		{
+			if(!inst)
+				continue;
+			auto ins = std::const_pointer_cast<Instrument>(inst);
+			ins->vrc7Patch = r.U8() & 0x0F;
+			r.Bytes(ins->vrc7Regs.data(), ins->vrc7Regs.size());
+		}
 	}
 	if(!r.ok)
 		return nullptr;
@@ -3569,8 +3931,13 @@ std::string ReadFTI(const std::string &data, FTIFile &result)
 		}
 		break;
 	}
+	case INST_VRC7:
+		// CInstrumentVRC7::LoadFile
+		inst->vrc7Patch = std::clamp(r.I32(), int32(0), int32(15));
+		r.Bytes(inst->vrc7Regs.data(), inst->vrc7Regs.size());
+		break;
 	default:
-		return "VRC7 instruments are not supported.";
+		return "Unknown instrument type.";
 	}
 	if(!r.ok)
 		return "The instrument file is cut short.";
@@ -3581,7 +3948,7 @@ std::string ReadFTI(const std::string &data, FTIFile &result)
 
 std::string WriteFTI(const Instrument &inst, const std::string &name, const std::vector<std::shared_ptr<const DSample>> &samples)
 {
-	if(inst.type == INST_VRC7 || inst.type == INST_NONE)
+	if(inst.type == INST_NONE)
 		return {};
 	Writer w;
 	w.Bytes("FTI2.4", 6);
@@ -3674,6 +4041,10 @@ std::string WriteFTI(const Instrument &inst, const std::string &name, const std:
 		w.I32(inst.modDelay);
 		for(int i = 0; i < 3; i++)
 			WriteSequence(w, inst.seq[i].get());
+		break;
+	case INST_VRC7:
+		w.I32(inst.vrc7Patch);
+		w.Bytes(inst.vrc7Regs.data(), inst.vrc7Regs.size());
 		break;
 	default:
 		writeSequences();

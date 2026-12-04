@@ -84,6 +84,7 @@ enum ChannelID : uint8
 	CH_VRC6_PULSE1, CH_VRC6_PULSE2, CH_VRC6_SAWTOOTH,
 	CH_MMC5_SQUARE1, CH_MMC5_SQUARE2,
 	CH_S5B_1, CH_S5B_2, CH_S5B_3,
+	CH_VRC7_1, CH_VRC7_2, CH_VRC7_3, CH_VRC7_4, CH_VRC7_5, CH_VRC7_6,
 	CH_COUNT,
 	CH_COUNT2A03 = CH_N163_1,
 };
@@ -125,6 +126,9 @@ struct Instrument
 	std::array<int8, 64> fdsWave{};
 	std::array<int8, 32> fdsMod{};
 	int modSpeed = 0, modDepth = 0, modDelay = 0;
+	// VRC7: встроенный патч (0 — свой) и 8 регистров своего патча (по умолчанию — синус, как у Dn)
+	int vrc7Patch = 0;
+	std::array<uint8, 8> vrc7Regs{0x01, 0x21, 0x00, 0x00, 0x00, 0xF0, 0x00, 0x0F};
 };
 
 struct ChanNote
@@ -138,6 +142,7 @@ struct ChanNote
 struct Tables
 {
 	std::array<uint32, NoteCount> ntsc{}, n163{}, fds{}, saw{}, s5b{};
+	std::array<uint32, 12> vrc7{};  // F-number ноты в октаве (CDetuneVRC7)
 	std::array<int, 256> vibrato{};
 	bool newVibrato = true;
 
@@ -153,6 +158,14 @@ struct S5BShared
 	unsigned char envFreqHi = 0, envFreqLo = 0;
 	bool envTrigger = false;
 	int envType = 0;
+};
+
+// Общий свой патч VRC7 (статические поля CChannelHandlerVRC7) и запись в него эффектами Hxx/Ixx.
+struct VRC7Shared
+{
+	bool regsDirty = false;
+	uint8 patchFlag = 0;
+	std::array<uint8, 8> patchRegs{};
 };
 
 // Порт CChannelHandler со всеми подклассами 2A03 и CSeqInstHandler.
@@ -191,7 +204,7 @@ protected:
 	bool HandleDelay(ChanNote &note, int effColumns);
 	virtual bool HandleInstrument(bool trigger, bool newInstrument);
 	void WriteEchoBuffer(const ChanNote &note, int pos, int effColumns);
-	int RunNote(int octave, int note);
+	virtual int RunNote(int octave, int note);
 	void CutNote();
 	void ReleaseNote();
 	int GetVibrato() const;
@@ -202,7 +215,7 @@ protected:
 
 	void UpdateDelay();
 	void UpdateNoteCut();
-	void UpdateNoteRelease();
+	virtual void UpdateNoteRelease();
 	void UpdateNoteVolume();
 	void UpdateTranspose();
 	void UpdateVolumeSlide();
@@ -243,6 +256,10 @@ public:
 	// 5B
 	virtual void SetNoiseFreq(int) {}
 	void SetS5BShared(S5BShared *shared) { m_s5b = shared; }
+	// VRC7
+	virtual void SetPatch(int) {}
+	virtual void SetCustomReg(size_t, uint8) {}
+	void SetVRC7Shared(VRC7Shared *shared) { m_vrc7 = shared; }
 
 protected:
 	// --- CSeqInstHandler / CInstHandlerDPCM ---
@@ -251,6 +268,7 @@ protected:
 		enum State { SEQ_STATE_DISABLED, SEQ_STATE_RUNNING, SEQ_STATE_END, SEQ_STATE_HALT };
 		bool dpcm = false, n163 = false, fds = false, s5b = false, sawtooth = false;
 		bool ignoreDuty = false;  // CSeqInstHandlerSawtooth: громкость в 64 шага
+		bool vrc7 = false, vrc7Update = false;  // CInstHandlerVRC7: без макросов, только патч
 		int defaultVolume = 0x0F, defaultDuty = 0;
 		// CSeqInstHandlerN163: волна, записанная в RAM чипа, и прошлая.
 		std::array<uint8, N163MaxWaveSize / 2> waveCurrent{}, wavePrevious{};
@@ -274,6 +292,7 @@ protected:
 	ChannelID m_id;
 	APU *m_apu = nullptr;
 	S5BShared *m_s5b = nullptr;
+	VRC7Shared *m_vrc7 = nullptr;
 	const Tables *m_tables = nullptr;
 	const uint32 *m_pNoteLookupTable = nullptr;
 	std::unique_ptr<InstHandler> m_pInstHandler;
@@ -539,6 +558,42 @@ protected:
 	int m_iAutoEnvelopeShift = 0;
 };
 
+// CChannelHandlerVRC7 / CVRC7Channel
+class VRC7Channel final : public Channel
+{
+public:
+	explicit VRC7Channel(ChannelID id) : Channel(id, (1 << 11) - 1, 15) {}
+	void RefreshChannel() override;
+	void ResetChannel() override { m_pNoteLookupTable = m_tables->vrc7.data(); Channel::ResetChannel(); }
+	void SetPatch(int patch) override { m_iDutyPeriod = patch; }
+	void SetCustomReg(size_t index, uint8 value) override;
+protected:
+	enum Command { CMD_NONE, CMD_NOTE_ON, CMD_NOTE_TRIGGER, CMD_NOTE_OFF, CMD_NOTE_HALT, CMD_NOTE_RELEASE };
+	void HandleNoteData(ChanNote &note, int effColumns) override;
+	bool HandleEffect(uint8 effNum, uint8 effParam) override;
+	void HandleEmptyNote() override {}
+	void HandleCut() override;
+	void HandleRelease() override;
+	void HandleNote(int note, int octave) override;
+	int RunNote(int octave, int note) override;
+	bool CreateInstHandler(InstType type) override;
+	void SetupSlide() override;
+	int CalculateVolume() const override;
+	int CalculatePeriod() const override;
+	void UpdateNoteRelease() override;
+	int TriggerNote(int note) override;
+	void ClearRegisters() override;
+	void CorrectOctave();
+	int GetFnum(int note) const { return static_cast<int>(m_pNoteLookupTable[note % 12]) << 2; }
+	void RegWrite(int reg, int value);
+	int Index() const { return m_id - CH_VRC7_1; }
+
+	Command m_iCommand = CMD_NONE;
+	int m_iPatch = -1;
+	bool m_bHold = false;
+	int m_iTriggeredNote = 0, m_iOctave = 0, m_iOldOctave = -1, m_iCustomPort = 0;
+};
+
 // Ядро 2A03 (nsfplay, как C2A03 у Dn), N163 и FDS (Mesen), VRC6, MMC5 и 5B (как
 // у Dn) и вывод на частоте микшера.
 class APU
@@ -554,6 +609,8 @@ public:
 	void SetMask(int mask);
 	void Advance(size_t count, uint32 rate);
 	void SetExpansion(uint8 expansion) { m_expansion = expansion; }
+	// Патчи VRC7: встроенные VRC7 (как у Dn по умолчанию) или свои 19 × 8 байт для YM2413 (PARAMS_EMU).
+	void SetOPLL(bool external, const std::array<uint8, 19 * 8> &patches) { m_externalOPLL = external; m_opllPatches = patches; }
 
 private:
 	void MixExpansion(int lane, int slot, int channel, int32 level, double position);
@@ -574,6 +631,8 @@ private:
 	double m_n163LowPass = 0.0;
 	uint8 m_expansion = 0;
 	int m_n163Mask = 0;
+	bool m_externalOPLL = false;
+	std::array<uint8, 19 * 8> m_opllPatches{};
 };
 
 // Все каналы песни и ядро.
@@ -582,6 +641,7 @@ class Chip
 public:
 	Chip();
 	void Reset(bool newVibrato, uint8 expansion, int n163Channels);
+	void SetOPLL(bool external, const std::array<uint8, 19 * 8> &patches) { m_apu.SetOPLL(external, patches); }
 	Channel *Get(ChannelID id) { return m_channels[id].get(); }
 	bool Active(ChannelID id) const;
 	// Тик драйвера: эффекты и макросы, затем регистры (UpdateChannels + UpdateAPU).
@@ -593,6 +653,7 @@ private:
 	APU m_apu;
 	std::array<std::unique_ptr<Channel>, CH_COUNT> m_channels;
 	S5BShared m_s5b;
+	VRC7Shared m_vrc7;
 	uint8 m_expansion = 0;
 	int m_n163Channels = 0;
 };
@@ -611,6 +672,9 @@ struct Song
 	std::array<std::shared_ptr<const Instrument>, MaxInstruments> instruments;
 	std::vector<int8> channelMap;  // канал OpenMPT -> ChannelID, -1 — не канал FT
 	std::vector<std::shared_ptr<const DSample>> samples;
+	// VRC7 как YM2413 со своими патчами (блок PARAMS_EMU у Dn)
+	bool externalOPLL = false;
+	std::array<uint8, 19 * 8> opllPatches{};
 };
 
 // Громкость FT 0-15 <-> колонка громкости OpenMPT 0-64 (взаимно однозначно).

@@ -2185,6 +2185,14 @@ static uint8 FamiTrackerEffect(EffectCommand cmd, int channel)
 		case CMD_FT_DPCMPITCH: return EF_SUNSOFT_NOISE;
 		default: break;
 		}
+	} else if(channel >= CH_VRC7_1 && channel <= CH_VRC7_6)
+	{
+		switch(cmd)
+		{
+		case CMD_FT_SWEEPUP: return EF_VRC7_PORT;
+		case CMD_FT_SWEEPDOWN: return EF_VRC7_WRITE;
+		default: break;
+		}
 	}
 	switch(cmd)
 	{
@@ -2345,6 +2353,7 @@ bool CSoundFile::FamiTrackerTick()
 	{
 		// Начало песни или перемотка: каналы молчат и начинают заново.
 		m_PlayState.m_ftChipReset = false;
+		m_famiChip->SetOPLL(song.externalOPLL, song.opllPatches);
 		m_famiChip->Reset(song.newVibrato, song.expansion, song.n163Channels);
 	}
 

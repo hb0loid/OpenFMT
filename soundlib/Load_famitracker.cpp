@@ -62,6 +62,8 @@ struct FTInst
 	std::array<int8, 32> fdsMod{};
 	int modSpeed = 0, modDepth = 0, modDelay = 0;
 	std::array<std::shared_ptr<FamiTracker::Sequence>, 3> fdsSeq;
+	int vrc7Patch = 0;
+	std::array<uint8, 8> vrc7Regs{};
 	std::string name;
 };
 
@@ -78,6 +80,8 @@ struct FTModule
 	std::map<int, FTInst> insts;
 	std::map<int, std::shared_ptr<FamiTracker::DSample>> samples;
 	std::array<std::vector<uint8>, 32> grooves;
+	bool externalOPLL = false;
+	std::array<uint8, 19 * 8> opllPatches{};
 
 	FTTrack &Track(size_t t)
 	{
@@ -277,7 +281,9 @@ bool ReadInstruments(FTModule &m, FileReader &b, uint32 version)
 					v = static_cast<int8>(v * 2);
 		} else if(inst.type == FamiTracker::INST_VRC7)
 		{
-			b.Skip(4 + 8);
+			inst.vrc7Patch = std::clamp(b.ReadInt32LE(), int32(0), int32(15));
+			for(auto &r : inst.vrc7Regs)
+				r = b.ReadUint8();
 		}
 		const uint32 nameLength = b.ReadUint32LE();
 		if(nameLength > 256)
@@ -342,6 +348,21 @@ bool ReadFTModule(FileReader &file, FTModule &m)
 				m.expansion = 0;
 			m.n163 = (version >= 5 && (m.expansion & SndChipN163)) ? b.ReadInt32LE() : 0;
 			m.split = version >= 6 ? b.ReadInt32LE() : 21;
+		} else if(name == "PARAMS_EMU")
+		{
+			// ReadBlock_ParamsEmu: VRC7 как внешний YM2413 со своими 19 патчами.
+			m.externalOPLL = b.ReadUint32LE() != 0;
+			if(m.externalOPLL)
+			{
+				for(int i = 0; i < 19; i++)
+				{
+					for(int j = 0; j < 8; j++)
+						m.opllPatches[i * 8 + j] = (i == 0) ? 0 : b.ReadUint8();
+					if(i == 0)
+						b.Skip(8);
+					ReadCString(b);
+				}
+			}
 		} else if(name == "INFO")
 		{
 			b.ReadString<mpt::String::maybeNullTerminated>(m.title, 32);
@@ -451,9 +472,40 @@ bool ReadFTModule(FileReader &file, FTModule &m)
 						const uint8 num = b.ReadUint8();
 						cell.fx[n] = num;
 						if(num)
+						{
 							cell.param[n] = b.ReadUint8();
-						else if(version < 6)
+							if(version < 3 && num == FamiTracker::EF_PORTAOFF)
+							{
+								cell.fx[n] = FamiTracker::EF_PORTAMENTO;
+								cell.param[n] = 0;
+							} else if(version < 3 && num == FamiTracker::EF_PORTAMENTO && cell.param[n] < 0xFF)
+							{
+								cell.param[n]++;
+							}
+						} else if(version < 6)
+						{
 							b.Skip(1);
+						}
+					}
+					if(version == 3)
+					{
+						// Старые файлы: у VRC7 (как и у всех каналов после 2A03) 1xx и 2xx
+						// поменяны местами, у FDS обращён Pxx.
+						if((m.expansion & SndChipVRC7) && channel > 4)
+						{
+							for(auto &e : cell.fx)
+							{
+								if(e == FamiTracker::EF_PORTA_DOWN)
+									e = FamiTracker::EF_PORTA_UP;
+								else if(e == FamiTracker::EF_PORTA_UP)
+									e = FamiTracker::EF_PORTA_DOWN;
+							}
+						} else if(m.ChipOf(channel) == SndChipFDS)
+						{
+							for(int n = 0; n < 4; n++)
+								if(cell.fx[n] == FamiTracker::EF_PITCH && cell.param[n] != 0x80)
+									cell.param[n] = static_cast<uint8>((0x100 - cell.param[n]) & 0xFF);
+						}
 					}
 					if(m.ChipOf(channel) == SndChipN163)
 					{
@@ -626,6 +678,8 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 	song->useGroove = track.groove;
 	song->grooves = m.grooves;
 	song->n163Channels = m.n163;
+	song->externalOPLL = m.externalOPLL;
+	song->opllPatches = m.opllPatches;
 	song->channelMap.assign(channels, -1);
 
 	// Тики идут с частотой движка FT: темп 2,5 × частота — тик ровно 1/частота
@@ -635,7 +689,7 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 	Order().SetDefaultSpeed(6);
 
 	// Каналы
-	int n163 = 0, vrc6 = 0, mmc5 = 0, s5b = 0;
+	int n163 = 0, vrc6 = 0, mmc5 = 0, s5b = 0, vrc7 = 0;
 	for(CHANNELINDEX c = 0; c < channels; c++)
 	{
 		const uint8 chip = m.ChipOf(c);
@@ -666,6 +720,10 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 		{
 			song->channelMap[c] = static_cast<int8>(FamiTracker::CH_S5B_1 + s5b);
 			name = std::string("5B ") + static_cast<char>('A' + s5b++);
+		} else if(chip == SndChipVRC7 && vrc7 < 6)
+		{
+			song->channelMap[c] = static_cast<int8>(FamiTracker::CH_VRC7_1 + vrc7);
+			name = "FM " + std::to_string(++vrc7);
 		} else
 		{
 			name = "Expansion";
@@ -702,6 +760,8 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 		inst->modSpeed = src.modSpeed;
 		inst->modDepth = src.modDepth;
 		inst->modDelay = src.modDelay;
+		inst->vrc7Patch = src.vrc7Patch;
+		inst->vrc7Regs = src.vrc7Regs;
 		if(src.type == FamiTracker::INST_FDS)
 		{
 			// У FDS свои три макроса: громкость, арпеджио, высота — всегда включены.

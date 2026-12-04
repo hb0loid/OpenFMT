@@ -425,9 +425,9 @@ void FTInstrDlg::Fill()
 	addType(_T("2A03"), INST_2A03);
 	addType(_T("N163"), INST_N163);
 	addType(_T("FDS"), INST_FDS);
-	if(type == INST_VRC6) addType(_T("VRC6 (not played)"), INST_VRC6);
-	if(type == INST_VRC7) addType(_T("VRC7 (not played)"), INST_VRC7);
-	if(type == INST_S5B) addType(_T("5B (not played)"), INST_S5B);
+	if(type == INST_VRC6) addType(_T("VRC6"), INST_VRC6);
+	if(type == INST_VRC7) addType(_T("VRC7"), INST_VRC7);
+	if(type == INST_S5B) addType(_T("5B"), INST_S5B);
 	for(int i = 0; i < m_type.GetCount(); i++)
 	{
 		if(m_type.GetItemData(i) == static_cast<DWORD_PTR>(m_hasInst ? type : INST_NONE))
@@ -615,7 +615,7 @@ void FTInstrDlg::ShowControls()
 	const bool slot = m_ins >= 1 && m_ins <= MaxInstruments;
 	GetDlgItem(IDC_FT_TYPE)->EnableWindow(slot);
 	GetDlgItem(IDC_FT_LOADFTI)->EnableWindow(slot);
-	GetDlgItem(IDC_FT_SAVEFTI)->EnableWindow(has && type != INST_VRC7);
+	GetDlgItem(IDC_FT_SAVEFTI)->EnableWindow(has);
 }
 
 

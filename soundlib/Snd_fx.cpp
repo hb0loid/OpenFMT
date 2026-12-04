@@ -378,6 +378,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 	if(m_famiTracker && (adjustMode & eAdjust))
 	{
 		ftChip = std::make_unique<FamiTracker::Chip>();
+		ftChip->SetOPLL(m_famiTracker->externalOPLL, m_famiTracker->opllPatches);
 		ftChip->Reset(m_famiTracker->newVibrato, m_famiTracker->expansion, m_famiTracker->n163Channels);
 	}
 	// Temporary visited rows vector (so that GetLength() won't interfere with the player code if the module is playing at the same time)

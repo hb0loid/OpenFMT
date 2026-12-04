@@ -2053,9 +2053,12 @@ bool CSoundFile::SaveIT(std::ostream &f, const mpt::PathString &filename, bool c
 					b |= 4;
 				} else if(m->command != CMD_NONE)
 				{
-					if(chips && m->command >= CMD_PSG_NOISE && m->command <= CMD_SSG_ENV_LO)
+					// У IT нет Key Off: Lxx песни FamiTracker пишется своей командой FT
+					// (играет так же), иначе он пропадал при сохранении.
+					const EffectCommand saveCommand = (chips && m_famiTracker && m->command == CMD_KEYOFF) ? CMD_FT_RELEASE : m->command;
+					if(chips && saveCommand >= CMD_PSG_NOISE && saveCommand <= CMD_SSG_ENV_LO)
 					{
-						command = static_cast<uint8>(0x80 + m->command - CMD_PSG_NOISE);
+						command = static_cast<uint8>(0x80 + saveCommand - CMD_PSG_NOISE);
 						param = m->param;
 					} else
 					{
