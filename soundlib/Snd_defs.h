@@ -773,6 +773,10 @@ public:
 using TEMPO = FPInt<10000, uint32>;
 
 using OPLPatch = std::array<uint8, 12>;
+// Байт 11 патча OPL (в S3M не используется): отпускание ноты как у YM2413.
+// Несущая гаснет со скоростью 5 при флаге SUS, у затухающего тембра (EG-TYP 0)
+// со скоростью 7, иначе со своей RR; модулятор после отпускания замирает.
+inline constexpr uint8 OPLReleaseOPLL = 0x80, OPLReleaseOPLLSustain = 0xC0;
 // Algorithm/feedback register followed by seven operator registers per operator.
 // Operator order is 1, 2, 3, 4, independent of the chip's register ordering.
 struct PSGSequence

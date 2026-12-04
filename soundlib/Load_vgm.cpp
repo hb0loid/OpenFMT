@@ -36,6 +36,7 @@
 #include "../common/zlib_helper.h"
 #include <zlib.h>
 #endif
+#include "../include/emu2413/emu2413.h"
 #include <cmath>
 #include <map>
 #include <set>
@@ -74,7 +75,25 @@ constexpr uint8 HuCBase = SSGBase + SSGChannels;
 // Game Boy (DMG): два импульса, волна и шум.
 constexpr uint8 GBChannels = 4;
 constexpr uint8 GBBase = HuCBase + HuCChannels;
-constexpr uint8 VgmChannels = GBBase + GBChannels;
+// YM2413 (OPLL): девять мелодических голосов и пять ударных режима ритма.
+constexpr uint8 OPLLChannels = 9, OPLLDrums = 5;
+constexpr uint8 OPLLBase = GBBase + GBChannels;
+constexpr uint8 OPLLDrumBase = OPLLBase + OPLLChannels;
+constexpr uint8 VgmChannels = OPLLDrumBase + OPLLDrums;
+// Тембры ПЗУ YM2413 (из emu2413): 0 — свой тембр, 1–15 — мелодические,
+// 16–18 — ударные.
+constexpr uint8 YM2413Tones[19 * 8] =
+{
+#include "../include/emu2413/2413tone.h"
+};
+constexpr const char *YM2413ToneNames[16] =
+{
+	"User", "Violin", "Guitar", "Piano", "Flute", "Clarinet", "Oboe", "Trumpet",
+	"Organ", "Horn", "Synthesizer", "Harpsichord", "Vibraphone", "Synth Bass", "Acoustic Bass", "Electric Guitar"
+};
+// Номер тембра YM2413 в событии: отдельно от тембров FM, пока инструменты не
+// заведены.
+constexpr int OPLLPatchTag = 1 << 24;
 // Коды нот YM2151 (младшие 4 бита KC) идут от до-диеза, каждый четвёртый
 // пропущен. -1 — кода нет.
 constexpr int8 OPMKeyCode[16] = {0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1};
@@ -116,6 +135,8 @@ struct VgmHeader
 	uint32 hucClock = 0;
 	// Game Boy (DMG).
 	uint32 gbClock = 0;
+	// YM2413 (OPLL): SMS FM, MSX-MUSIC.
+	uint32 opllClock = 0;
 	// AY-3-8910 / YM2149 отдельной микросхемой (ZX Spectrum, MSX, Amstrad).
 	uint32 ayClock = 0;
 	uint8 ayType = 0;
@@ -146,6 +167,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		return false;
 	const size_t headerEnd = std::min<size_t>(header.dataOffset, data.size());
 	header.psgClock = ReadLE32(data, 0x0C) & 0x3FFFFFFF;
+	header.opllClock = ReadLE32(data, 0x10) & 0x3FFFFFFF;
 	header.opn2Clock = (0x2C + 4 <= headerEnd) ? (ReadLE32(data, 0x2C) & 0x3FFFFFFF) : 0;
 	header.opmClock = (0x30 + 4 <= headerEnd) ? (ReadLE32(data, 0x30) & 0x3FFFFFFF) : 0;
 	header.ymzClock = (0x68 + 4 <= headerEnd) ? (ReadLE32(data, 0x68) & 0x3FFFFFFF) : 0;
@@ -215,7 +237,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		header.opn2Clock = opnaClock;
 		header.opna = true;
 	}
-	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock || header.hucClock || header.gbClock || header.ayClock;
+	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock || header.hucClock || header.gbClock || header.ayClock || header.opllClock;
 }
 
 // Длина команды VGM вместе с кодом.
@@ -910,7 +932,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	VgmHeader header;
 	if(!ParseHeader(data, header))
 		return false;
-	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock || header.hucClock || header.gbClock || header.ayClock;
+	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock || header.hucClock || header.gbClock || header.ayClock || header.opllClock;
 	if(header.nesClock && !otherChips && !header.foreignChip)
 	{
 		if(loadFlags == onlyVerifyHeader)
@@ -1074,7 +1096,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 					keys[channel] = value & 0xF0;
 				}
 			}
-			const bool chipWrite = code == 0x50 || code == 0x53 || code == 0x54 || code == 0xB0 || (code == 0x52 && scan + 2 < data.size() && data[scan + 1] != 0x27 && data[scan + 1] != 0x2A && data[scan + 1] != 0x2B);
+			const bool chipWrite = code == 0x50 || code == 0x51 || code == 0x53 || code == 0x54 || code == 0xB0 || (code == 0x52 && scan + 2 < data.size() && data[scan + 1] != 0x27 && data[scan + 1] != 0x2A && data[scan + 1] != 0x2B);
 			if(chipWrite)
 			{
 				// Пачка записей считается один раз, по её началу.
@@ -2596,6 +2618,170 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			events.push_back(event);
 	};
 
+	// YM2413 (OPLL). Мелодический голос играет инструмент OPL: у обеих
+	// микросхем два оператора и одни и те же поля регистров, тембр берётся
+	// снимком в момент нажатия (свой тембр — из регистров 0–7, прочие — из ПЗУ).
+	// Громкость канала — уровень несущей, она уходит в колонку. Ударные режима
+	// ритма — сэмплы, снятые с emu2413 для каждой высоты, на которой они звучат.
+	std::array<uint8, 0x40> opll{};
+	std::array<ModCommand::NOTE, OPLLChannels> opllSounding, opllPitchNote;
+	opllSounding.fill(NOTE_NONE);
+	opllPitchNote.fill(NOTE_NONE);
+	std::array<int, OPLLChannels> opllFine, opllVolume;
+	opllFine.fill(-1);
+	opllVolume.fill(-1);
+	std::array<int, OPLLDrums> opllDrumVolume;
+	opllDrumVolume.fill(-1);
+	std::array<bool, VgmChannels> opllVoiceUsed{};
+	struct OPLLVoice { OPLPatch patch{}; uint8 tone = 0; };
+	std::vector<OPLLVoice> opllPatches;
+	std::map<uint64, int> opllDrumSound;
+	const double opllRate = header.opllClock / 72.0;
+	const auto opllExactNote = [&](uint8 channel) -> double
+	{
+		const uint16 fnum = static_cast<uint16>(opll[0x10 + channel] | ((opll[0x20 + channel] & 1) << 8));
+		const uint8 block = (opll[0x20 + channel] >> 1) & 7;
+		if(!fnum)
+			return -1.0;
+		// Голос OPL у движка: до пятой октавы — 261,6 Гц.
+		return ExactNote(fnum * opllRate / std::exp2(19 - block), 0);
+	};
+	const auto opllPatchOf = [&](uint8 channel) -> int
+	{
+		const uint8 tone = opll[0x30 + channel] >> 4;
+		const uint8 *r = tone ? &YM2413Tones[tone * 8] : opll.data();
+		// Масштаб уровня по клавиатуре: у OPLL 1 — 1,5 дБ на октаву, 2 — 3 дБ,
+		// у OPL эти два значения переставлены.
+		const auto ksl = [](uint8 v) { return static_cast<uint8>(((v & 0x80) >> 1) | ((v & 0x40) << 1) | (v & 0x3F)); };
+		OPLLVoice voice;
+		voice.tone = tone;
+		OPLPatch &p = voice.patch;
+		p[0] = r[0];
+		p[1] = r[1];
+		p[2] = ksl(r[2]);
+		p[3] = ksl(r[3] & 0xC0);  // уровень несущей — громкость канала
+		p[4] = r[4];
+		p[5] = r[5];
+		p[6] = r[6];
+		p[7] = r[7];
+		// Отпускание — по правилам YM2413, с флагом SUS канала или без.
+		p[11] = (opll[0x20 + channel] & 0x20) ? OPLReleaseOPLLSustain : OPLReleaseOPLL;
+		// Выпрямленная синусоида OPLL — полусинусоида OPL (волна 1).
+		p[8] = (r[3] & 0x08) ? 1 : 0;
+		p[9] = (r[3] & 0x10) ? 1 : 0;
+		p[10] = static_cast<uint8>((r[3] & 7) << 1);
+		for(size_t i = 0; i < opllPatches.size(); i++)
+		{
+			if(opllPatches[i].patch == p)
+				return OPLLPatchTag + static_cast<int>(i);
+		}
+		opllPatches.push_back(voice);
+		return OPLLPatchTag + static_cast<int>(opllPatches.size() - 1);
+	};
+	const auto opllChannelVolume = [&](uint8 channel) { return volumeFromBase(static_cast<uint8>((opll[0x30 + channel] & 15) * 4)); };
+	const auto opllPitchChanged = [&](uint8 channel)
+	{
+		const uint8 voiceIndex = static_cast<uint8>(OPLLBase + channel);
+		if(opllSounding[channel] == NOTE_NONE)
+			return;
+		const double exact = opllExactNote(channel);
+		if(exact < static_cast<int>(NOTE_MIN) || exact > static_cast<int>(NOTE_MAX))
+			return;
+		VgmEvent event{sample, voiceIndex, NOTE_NONE, 255, -1};
+		if(std::abs(exact - opllPitchNote[channel]) > 127.0 / 128.0)
+		{
+			event.note = static_cast<ModCommand::NOTE>(std::lround(exact));
+			event.legato = true;
+			opllSounding[channel] = event.note;
+			opllPitchNote[channel] = event.note;
+		}
+		const int fine = FineFromOffset(exact - opllPitchNote[channel]);
+		if(fine != opllFine[channel])
+		{
+			event.fine = fine;
+			opllFine[channel] = fine;
+		}
+		if(event.legato || event.fine >= 0)
+			events.push_back(event);
+	};
+	// Ударные: 0 бочка (бит 4 регистра 0x0E), 1 малый, 2 том, 3 тарелка,
+	// 4 хай-хэт (бит 0). Высоту бочке задаёт канал 7, малому — 8, тому — 9,
+	// тарелке и хай-хэту — каналы 8 и 9 вместе.
+	static constexpr const char *OPLLDrumNames[OPLLDrums] = {"Bass Drum", "Snare", "Tom", "Top Cymbal", "Hi-Hat"};
+	const auto opllDrumLevel = [&](uint8 drum) -> int
+	{
+		static constexpr uint8 Reg[OPLLDrums] = {0x36, 0x37, 0x38, 0x38, 0x37};
+		static constexpr uint8 Shift[OPLLDrums] = {0, 0, 4, 0, 4};
+		const uint8 attenuation = (opll[Reg[drum]] >> Shift[drum]) & 15;  // шаг 3 дБ
+		return static_cast<int>(std::lround(64.0 * std::pow(10.0, -3.0 * attenuation / 20.0)));
+	};
+	const auto opllDrumHit = [&](uint8 drum)
+	{
+		uint64 key = drum;
+		const auto addChannel = [&](uint8 channel) { key |= static_cast<uint64>(opll[0x10 + channel] | ((opll[0x20 + channel] & 0x0F) << 8)) << (3 + 12 * (channel - 6)); };
+		if(drum == 0)
+			addChannel(6);
+		if(drum == 1 || drum >= 3)
+			addChannel(7);
+		if(drum >= 2)
+			addChannel(8);
+		int sound;
+		if(const auto found = opllDrumSound.find(key); found != opllDrumSound.end())
+		{
+			sound = found->second;
+		} else
+		{
+			// Звук ударного на полной громкости: тембры ударных у OPLL
+			// затухающие, нота доигрывает сама.
+			OPLL *chip = OPLL_new(header.opllClock, static_cast<uint32_t>(std::lround(opllRate)));
+			std::vector<int16> pcm;
+			if(chip)
+			{
+				// Набор тембров 7 — YM2413 (0–6 у этой сборки emu2413 — VRC7).
+				OPLL_resetPatch(chip, 7);
+				OPLL_reset(chip);
+				for(uint8 channel = 6; channel < 9; channel++)
+				{
+					OPLL_writeReg(chip, 0x10 + channel, opll[0x10 + channel]);
+					OPLL_writeReg(chip, 0x20 + channel, opll[0x20 + channel] & 0x0F);
+				}
+				static constexpr uint8 Reg[OPLLDrums] = {0x36, 0x37, 0x38, 0x38, 0x37};
+				static constexpr uint8 Mask[OPLLDrums] = {0x0F, 0x0F, 0xF0, 0x0F, 0xF0};
+				OPLL_writeReg(chip, 0x36, 0xFF);
+				OPLL_writeReg(chip, 0x37, 0xFF);
+				OPLL_writeReg(chip, 0x38, 0xFF);
+				OPLL_writeReg(chip, Reg[drum], static_cast<uint8>(0xFF & ~Mask[drum]));
+				OPLL_writeReg(chip, 0x0E, 0x20);
+				OPLL_writeReg(chip, 0x0E, static_cast<uint8>(0x20 | (0x10 >> drum)));
+				const size_t maxLength = static_cast<size_t>(opllRate * 2.0);
+				size_t quiet = 0, lastLoud = 0;
+				for(size_t i = 0; i < maxLength && quiet < static_cast<size_t>(opllRate / 20.0); i++)
+				{
+					const int16 v = OPLL_calc(chip);
+					pcm.push_back(v);
+					if(std::abs(v) > 2)
+					{
+						quiet = 0;
+						lastLoud = i + 1;
+					} else if(i > static_cast<size_t>(opllRate / 50.0))
+					{
+						quiet++;
+					}
+				}
+				pcm.resize(lastLoud);
+				OPLL_delete(chip);
+			}
+			sound = addPcmSound(std::move(pcm), opllRate, uint32_max, OPLLDrumNames[drum]);
+			opllDrumSound[key] = sound;
+		}
+		if(sound < 0)
+			return;
+		const uint8 voice = static_cast<uint8>(OPLLDrumBase + drum);
+		pcmVoiceUsed[voice] = true;
+		opllDrumVolume[drum] = opllDrumLevel(drum);
+		pcmEvents.push_back({sample, voice, PcmWhat::On, sound, opllRate, opllDrumVolume[drum]});
+	};
+
 	while(pos < data.size())
 	{
 		const uint8 code = data[pos++];
@@ -3200,6 +3386,96 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 						events.push_back({sample, static_cast<uint8>(OPMBase + channel), NOTE_NONE, volume, -1});
 						opmLastVolume[channel] = volume;
 					}
+				}
+			}
+		} else if(code == 0x51)
+		{
+			if(pos + 2 > data.size())
+				break;
+			const uint8 reg = data[pos], value = data[pos + 1];
+			pos += 2;
+			if(reg >= 0x40 || !header.opllClock)
+				continue;
+			const uint8 old = opll[reg];
+			opll[reg] = value;
+			const bool rhythm = (opll[0x0E] & 0x20) != 0;
+			if(reg == 0x0E)
+			{
+				if(!rhythm)
+					continue;
+				// Каналы 7–9 отдают место ударным.
+				for(uint8 channel = 6; channel < OPLLChannels; channel++)
+				{
+					if(opllSounding[channel] != NOTE_NONE)
+						events.push_back({sample, static_cast<uint8>(OPLLBase + channel), NOTE_KEYOFF, 255, -1});
+					opllSounding[channel] = NOTE_NONE;
+					opllPitchNote[channel] = NOTE_NONE;
+				}
+				const uint8 pressed = static_cast<uint8>(value & 0x1F & ~((old & 0x20) ? old : 0));
+				for(uint8 drum = 0; drum < OPLLDrums; drum++)
+				{
+					if(pressed & (0x10 >> drum))
+						opllDrumHit(drum);
+				}
+				continue;
+			}
+			const uint8 channel = reg & 0x0F;
+			if(reg < 0x10 || channel >= OPLLChannels)
+				continue;
+			if(rhythm && channel >= 6)
+			{
+				// Уровни ударных: в 0x36–0x38.
+				if(reg < 0x36)
+					continue;
+				for(uint8 drum = 0; drum < OPLLDrums; drum++)
+				{
+					if(opllDrumVolume[drum] < 0)
+						continue;
+					if(const int volume = opllDrumLevel(drum); volume != opllDrumVolume[drum])
+					{
+						pcmEvents.push_back({sample, static_cast<uint8>(OPLLDrumBase + drum), PcmWhat::Volume, -1, 0.0, volume});
+						opllDrumVolume[drum] = volume;
+					}
+				}
+				continue;
+			}
+			const uint8 voiceIndex = static_cast<uint8>(OPLLBase + channel);
+			const uint8 type = reg & 0xF0;
+			if(type == 0x20)
+			{
+				const bool keyed = (value & 0x10) != 0;
+				if(keyed && !(old & 0x10))
+				{
+					const double exact = opllExactNote(channel);
+					if(exact < static_cast<int>(NOTE_MIN) || exact > static_cast<int>(NOTE_MAX))
+						continue;
+					const auto note = static_cast<ModCommand::NOTE>(std::lround(exact));
+					const int fine = FineFromOffset(exact - note);
+					const uint8 volume = opllChannelVolume(channel);
+					events.push_back({sample, voiceIndex, note, volume, opllPatchOf(channel), -1, false, fine != opllFine[channel] ? fine : -1});
+					opllFine[channel] = fine;
+					opllSounding[channel] = note;
+					opllPitchNote[channel] = note;
+					opllVolume[channel] = volume;
+					opllVoiceUsed[voiceIndex] = true;
+				} else if(!keyed && (old & 0x10))
+				{
+					if(opllSounding[channel] != NOTE_NONE)
+						events.push_back({sample, voiceIndex, NOTE_KEYOFF, 255, -1});
+					opllSounding[channel] = NOTE_NONE;
+				} else if(keyed)
+				{
+					opllPitchChanged(channel);
+				}
+			} else if(type == 0x10)
+			{
+				opllPitchChanged(channel);
+			} else if(type == 0x30 && opllSounding[channel] != NOTE_NONE)
+			{
+				if(const uint8 volume = opllChannelVolume(channel); volume != opllVolume[channel])
+				{
+					events.push_back({sample, voiceIndex, NOTE_NONE, volume, -1});
+					opllVolume[channel] = volume;
 				}
 			}
 		} else if(code == 0xB1)
@@ -4136,7 +4412,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			: (voice < OPMBase) ? (header.psgClock != 0)
 			: (voice < YMZBase) ? (header.opmClock != 0)
 			: (voice < RFBase) ? (header.ymzClock != 0 && !ymzRom.empty() && voice - YMZBase < ymzVoicesUsed)
-			: pcmVoiceUsed[voice];
+			: pcmVoiceUsed[voice] || opllVoiceUsed[voice];
 		if(present)
 			moduleChannel[voice] = usedChannels++;
 	}
@@ -4171,6 +4447,15 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		// HuC6280 против libvgm (Ootake): все шесть голосов поодиночке
 		// выходили на 2,4 дБ тише при усилении 48.
 		m_nSamplePreAmp = 64;
+	}
+	if(header.opllClock)
+	{
+		// YM2413 против emu2413: голоса OPL выходили на 9,6 дБ громче, снятые
+		// с emu2413 ударные при усилении 48 — на 14,7 дБ тише (синтетические
+		// логи, все тембры ПЗУ и ударные по одному).
+		m_chipVolume[ChipOPL] = 85;
+		if(std::any_of(pcmVoiceUsed.begin() + OPLLDrumBase, pcmVoiceUsed.begin() + OPLLDrumBase + OPLLDrums, [](bool b) { return b; }))
+			m_nSamplePreAmp = 260;
 	}
 	if(pwmSong)
 	{
@@ -4903,6 +5188,32 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				instrument->nFadeOut = 0;
 		}
 	}
+	// Тембры YM2413 — инструменты OPL.
+	{
+		const INSTRUMENTINDEX firstOPLL = m_nInstruments;
+		for(size_t i = 0; i < opllPatches.size() && m_nSamples < MAX_SAMPLES - 1 && m_nInstruments < MAX_INSTRUMENTS - 1; i++)
+		{
+			const SAMPLEINDEX smp = ++m_nSamples;
+			ModSample &smpl = Samples[smp];
+			smpl.Initialize(MOD_TYPE_MPT);
+			smpl.SetAdlib(true, opllPatches[i].patch);
+			m_szNames[smp] = std::string("OPLL ") + YM2413ToneNames[opllPatches[i].tone] + " " + std::to_string(i + 1);
+			const INSTRUMENTINDEX ins = ++m_nInstruments;
+			if(auto *instrument = AllocateInstrument(ins, smp); instrument != nullptr)
+			{
+				instrument->name = m_szNames[smp];
+				instrument->midiPWD = 1;
+				instrument->nFadeOut = 0;
+			}
+		}
+		for(auto &event : events)
+		{
+			if(event.patch < OPLLPatchTag)
+				continue;
+			const size_t index = firstOPLL + static_cast<size_t>(event.patch - OPLLPatchTag);
+			event.patch = (index < m_nInstruments) ? static_cast<int>(index) : -1;
+		}
+	}
 	// Удары ЦАПа, записанные побайтно: одинаковые удары становятся одним
 	// сэмплом, а каждый удар — нотой на шестом канале. Одинаковость — по
 	// последовательности записанных значений: звук снят по времени лога, и два
@@ -5598,6 +5909,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			continue;
 		const CHANNELINDEX chn = static_cast<CHANNELINDEX>(moduleChannel[voice]);
 		ChnSettings[chn].szName = (voice < FMChannels) ? (header.opna ? "YM2608 FM " : "YM2612 ") + std::to_string(voice + 1)
+			: (voice >= OPLLDrumBase) ? std::string("OPLL ") + OPLLDrumNames[voice - OPLLDrumBase]
+			: (voice >= OPLLBase) ? "YM2413 " + std::to_string(voice - OPLLBase + 1)
 			: (voice >= GBBase) ? std::string((voice == GBBase + 3) ? "GB Noise" : (voice == GBBase + 2) ? "GB Wave" : (voice == GBBase) ? "GB Pulse 1" : "GB Pulse 2")
 			: (voice >= HuCBase) ? "HuC6280 " + std::to_string(voice - HuCBase + 1)
 			: (voice >= SSGBase) ? std::string(header.opna ? "SSG " : (voice >= SSGBase + 3 ? "AY2 " : "AY ")) + static_cast<char>('A' + (voice - SSGBase) % 3)
@@ -5612,7 +5925,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		if(pt3 && voice >= SSGBase && voice < SSGBase + SSGChannels)
 			ChnSettings[chn].nPan = static_cast<uint16>(PT3PanA + (voice - SSGBase) % 3 * (128 - PT3PanA));
 #ifdef MODPLUG_TRACKER
-		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= GBBase) ? 0x40B090u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
+		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= OPLLDrumBase) ? 0x6A9AD0u : (voice >= OPLLBase) ? 0xD0A04Au : (voice >= GBBase) ? 0x40B090u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
 #endif
 	}
 

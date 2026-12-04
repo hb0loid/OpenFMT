@@ -44,6 +44,7 @@ void S3MSampleHeader::ConvertToMPT(ModSample &mptSmp, bool isST3) const
 		std::memcpy(patch.data() + 0, mpt::as_raw_memory(length).data(), 4);
 		std::memcpy(patch.data() + 4, mpt::as_raw_memory(loopStart).data(), 4);
 		std::memcpy(patch.data() + 8, mpt::as_raw_memory(loopEnd).data(), 4);
+		patch[11] = 0;  // в S3M не используется, у нас — режим отпускания
 		mptSmp.SetAdlib(true, patch);
 	}
 
