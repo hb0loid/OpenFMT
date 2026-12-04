@@ -944,10 +944,14 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		// Инструмент 1 — простой 2A03 без макросов, 2 — клавиши DPCM.
 		for(int i = 0; i < (nes.dpcmUsed ? 2 : 1); i++)
 		{
-			ModInstrument *instr = AllocateInstrument(static_cast<INSTRUMENTINDEX>(i + 1), 0);
+			// Инструмент FT живёт в сэмпле с тем же номером (см. Load_famitracker).
+			ModInstrument *instr = AllocateInstrument(static_cast<INSTRUMENTINDEX>(i + 1), static_cast<SAMPLEINDEX>(i + 1));
 			if(!instr)
 				return false;
 			instr->name = i ? "DPCM" : "2A03";
+			Samples[i + 1].Initialize(MOD_TYPE_MPT);
+			m_szNames[i + 1] = instr->name;
+			m_nSamples = std::max(m_nSamples, static_cast<SAMPLEINDEX>(i + 1));
 			auto inst = std::make_shared<FamiTracker::Instrument>();
 			inst->type = FamiTracker::INST_2A03;
 			if(i)

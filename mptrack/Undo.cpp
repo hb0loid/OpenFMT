@@ -363,6 +363,8 @@ struct CSampleUndo::UndoInfo
 	SmpLength changeStart = 0, changeEnd = 0;
 	sampleUndoTypes changeType = sundo_none;
 	SampleChannelSelection channelSelection = SampleChannelSelection::Both;
+	// Инструмент FT живёт в сэмпле с тем же номером.
+	std::shared_ptr<const FamiTracker::Instrument> famiTracker;
 
 	bool IsSingleChannel() const noexcept { return SampleEdit::IsSingleChannel(OldSample, channelSelection); }
 	uint8 NumStoredChannels() const noexcept { return IsSingleChannel() ? uint8(1) : OldSample.GetNumChannels(); }
@@ -452,6 +454,8 @@ bool CSampleUndo::PrepareBuffer(undobuf_t &buffer, const SAMPLEINDEX smp, sample
 	undo.changeType = changeType;
 	undo.description = description;
 	undo.channelSelection = channelSelection;
+	if(sndFile.m_famiTracker && smp <= FamiTracker::MaxInstruments)
+		undo.famiTracker = sndFile.m_famiTracker->instruments[smp - 1];
 
 	if(changeType == sundo_replace)
 	{
@@ -700,6 +704,9 @@ bool CSampleUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, const SAMPLEINDEX s
 		sample.uFlags.reset(SMP_KEEPONDISK);
 	}
 
+	if(sndFile.m_famiTracker && smp <= FamiTracker::MaxInstruments && sndFile.m_famiTracker->instruments[smp - 1] != undo.famiTracker)
+		ReplaceFamiTrackerInstrument(sndFile, smp, undo.famiTracker);
+
 	fromBuf[smp - 1].push_back(std::move(undo));
 	DeleteStep(fromBuf, smp, fromBuf[smp - 1].size() - 1);
 
@@ -925,8 +932,6 @@ bool CInstrumentUndo::PrepareBuffer(undobuf_t &buffer, const INSTRUMENTINDEX ins
 	} else
 	{
 		undo.instr = *sndFile.Instruments[ins];
-		if(sndFile.m_famiTracker && ins <= FamiTracker::MaxInstruments)
-			undo.famiTracker = sndFile.m_famiTracker->instruments[ins - 1];
 	}
 	// cppcheck false-positive
 	// cppcheck-suppress uninitStructMember
@@ -971,8 +976,6 @@ bool CInstrumentUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, const INSTRUMEN
 	} else
 	{
 		*instr = undo.instr;
-		if(sndFile.m_famiTracker && ins <= FamiTracker::MaxInstruments && sndFile.m_famiTracker->instruments[ins - 1] != undo.famiTracker)
-			ReplaceFamiTrackerInstrument(sndFile, ins, undo.famiTracker);
 	}
 
 	DeleteStep(fromBuf, ins, fromBuf[ins - 1].size() - 1);

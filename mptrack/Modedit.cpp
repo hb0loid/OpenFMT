@@ -394,6 +394,20 @@ SAMPLEINDEX CModDoc::ReArrangeSamples(const std::vector<SAMPLEINDEX> &newOrder)
 		}
 	}
 
+	// Инструменты FT живут в сэмплах: переезжают вместе с ними.
+	if(m_SndFile.m_famiTracker)
+	{
+		auto song = std::make_shared<FamiTracker::Song>(*m_SndFile.m_famiTracker);
+		song->instruments = {};
+		for(SAMPLEINDEX i = 0; i < newNumSamples && i < FamiTracker::MaxInstruments; i++)
+		{
+			const SAMPLEINDEX origSlot = newOrder[i];
+			if(origSlot > 0 && origSlot <= FamiTracker::MaxInstruments)
+				song->instruments[i] = m_SndFile.m_famiTracker->instruments[origSlot - 1];
+		}
+		m_SndFile.m_famiTracker = std::move(song);
+	}
+
 	GetSampleUndo().RearrangeSamples(newIndex);
 
 	const auto muteFlag = CSoundFile::GetChannelMuteFlag();

@@ -27,6 +27,7 @@
 #include "MPTrackUtil.h"
 #include "OPLInstrDlg.h"
 #include "PSGInstrDlg.h"
+#include "FTInstrDlg.h"
 #include "Reporting.h"
 #include "../soundlib/FMVoice.h"
 #include "resource.h"
@@ -225,6 +226,12 @@ void CViewSample::UpdateScrollSize(int newZoom, bool forceRefresh, SmpLength cen
 
 	GetClientRect(&m_rcClient);
 
+	if(IsFTEditorShown())
+	{
+		m_ftEditor->SetWindowPos(nullptr, 0, 0, m_rcClient.Width(), m_rcClient.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
+		SetScrollSizes(MM_TEXT, CSize(1, 1));
+		return;
+	}
 	if(m_psgEditor && m_psgEditor->IsWindowVisible())
 		LayoutChipEditor();
 	if(m_oplEditor && IsOPLInstrument())
@@ -461,6 +468,82 @@ void CViewSample::ConvertFMInstrument(int target)
 }
 
 
+bool CViewSample::IsFTSample() const
+{
+	const CModDoc *modDoc = GetDocument();
+	if(modDoc == nullptr)
+		return false;
+	const CSoundFile &sndFile = modDoc->GetSoundFile();
+	if(!sndFile.m_famiTracker || m_nSample < 1 || m_nSample > FamiTracker::MaxInstruments || m_nSample > sndFile.GetNumSamples())
+		return false;
+	const ModSample &sample = sndFile.GetSample(m_nSample);
+	// Сэмпл со звуком или патчем другого чипа остаётся обычным сэмплом.
+	return !sample.HasSampleData() && !sample.uFlags[CHN_ADLIB];
+}
+
+
+bool CViewSample::IsFTEditorShown() const
+{
+	return m_ftEditor && m_ftEditor->IsWindowVisible();
+}
+
+
+void CViewSample::UpdateFTEditor()
+{
+	CModDoc *modDoc = GetDocument();
+	if(modDoc == nullptr || !m_hWnd)
+		return;
+	if(!IsFTSample())
+	{
+		if(IsFTEditorShown())
+		{
+			m_ftEditor->ShowWindow(SW_HIDE);
+			SetFocus();
+		}
+		return;
+	}
+	CSoundFile &sndFile = modDoc->GetSoundFile();
+	if(!m_ftEditor)
+	{
+		try
+		{
+			FTInstrDlg::Callbacks callbacks;
+			callbacks.apply = [this](std::shared_ptr<const FamiTracker::Instrument> inst)
+			{
+				CModDoc *doc = GetDocument();
+				CSoundFile &file = doc->GetSoundFile();
+				doc->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, "Edit FamiTracker Instrument");
+				const bool created = inst && file.m_famiTracker && !file.m_famiTracker->instruments[m_nSample - 1];
+				ReplaceFamiTrackerInstrument(file, m_nSample, std::move(inst));
+				// Новый инструмент FT сразу можно ставить в узор: инструмент OpenMPT на него.
+				if(created && LinkFamiTrackerSample(file, m_nSample))
+					doc->UpdateAllViews(nullptr, InstrumentHint().Info().Names(), this);
+				SetModified(SampleHint().Info(), false, false);
+			};
+			callbacks.setSamples = [this](std::vector<std::shared_ptr<const FamiTracker::DSample>> samples)
+			{
+				ReplaceFamiTrackerSamples(GetDocument()->GetSoundFile(), std::move(samples));
+				SetModified(SampleHint().Info(), false, false);
+			};
+			callbacks.rename = [this](const std::string &name)
+			{
+				GetDocument()->GetSoundFile().m_szNames[m_nSample] = name;
+				SetModified(SampleHint().Info().Names(), true, false);
+			};
+			m_ftEditor = std::make_unique<FTInstrDlg>(*this, std::move(callbacks));
+		} catch(mpt::out_of_memory e)
+		{
+			mpt::delete_out_of_memory(e);
+			return;
+		}
+	}
+	m_ftEditor->SetInstrument(sndFile, m_nSample);
+	CRect client;
+	GetClientRect(client);
+	m_ftEditor->SetWindowPos(nullptr, 0, 0, client.Width(), client.Height(), SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+
 bool CViewSample::IsOPLInstrument() const
 {
 	return m_nSample >= 1 && m_nSample <= GetDocument()->GetNumSamples() && GetDocument()->GetSoundFile().GetSample(m_nSample).uFlags[CHN_ADLIB];
@@ -469,6 +552,7 @@ bool CViewSample::IsOPLInstrument() const
 
 void CViewSample::UpdateOPLEditor()
 {
+	UpdateFTEditor();
 	if(!IsOPLInstrument())
 	{
 		if(m_oplEditor && m_oplEditor->IsWindowVisible())
@@ -1238,6 +1322,8 @@ void CViewSample::OnDraw(CDC *pDC)
 {
 	const CModDoc *pModDoc = GetDocument();
 	if ((!pModDoc) || (!pDC)) return;
+	if(IsFTEditorShown())
+		return;  // весь вид занят редактором инструмента FT
 
 	const CRect rcClient = m_rcClient;
 	CRect rect, rc;
@@ -4500,6 +4586,8 @@ void CViewSample::DoZoom(int direction, const CPoint &zoomPoint)
 // cppcheck-suppress duplInheritedMember
 BOOL CViewSample::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 {
+	if(IsFTEditorShown() && m_ftEditor->WheelStep(zDelta, pt))
+		return TRUE;
 	// Над редактором PSG колесо перебирает числа в его полях, а не прокручивает
 	// вид: иначе над диалогом оно работало бы только после щелчка по полю.
 	if(m_psgEditor && m_psgEditor->IsWindowVisible())

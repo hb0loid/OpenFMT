@@ -738,16 +738,23 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 		song->samples.push_back(it != m.samples.end() ? it->second : nullptr);
 	}
 
-	// Инструменты: номер FT + 1. Сэмплов у них нет — звук даёт чип.
+	// Инструменты: номер FT + 1. Сам инструмент FT живёт в сэмпле с тем же
+	// номером (звука у сэмпла нет — его даёт чип), инструмент OpenMPT лишь
+	// ведёт на него все клавиши.
 	m_nInstruments = 0;
+	m_nSamples = 0;
 	for(const auto &[index, src] : m.insts)
 	{
 		const auto ins = static_cast<INSTRUMENTINDEX>(index + 1);
-		ModInstrument *instr = AllocateInstrument(ins, 0);
+		ModInstrument *instr = AllocateInstrument(ins, ins);
 		if(!instr)
 			continue;
 		instr->name = src.name;
 		m_nInstruments = std::max(m_nInstruments, ins);
+		for(SAMPLEINDEX smp = m_nSamples + 1; smp <= ins; smp++)
+			Samples[smp].Initialize(MOD_TYPE_MPT);
+		m_nSamples = std::max(m_nSamples, static_cast<SAMPLEINDEX>(ins));
+		m_szNames[ins] = src.name;
 		auto inst = std::make_shared<FamiTracker::Instrument>();
 		inst->type = static_cast<FamiTracker::InstType>(src.type);
 		inst->keys = src.keys;

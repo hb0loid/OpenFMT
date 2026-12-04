@@ -282,11 +282,18 @@ void SetupFamiTrackerSong(CModDoc &modDoc, const NewFamiTrackerSong &options)
 		sndFile.ChnSettings[c].szName = layout[c].second;
 	}
 
-	// Первый инструмент — пустой 2A03, как новый инструмент FT.
-	if(ModInstrument *ins = sndFile.AllocateInstrument(1, 0))
+	// Первый инструмент — пустой 2A03, как новый инструмент FT. Он живёт в
+	// сэмпле 1, инструмент OpenMPT 1 ведёт на него все клавиши.
+	if(ModInstrument *ins = sndFile.AllocateInstrument(1, 1))
 	{
 		ins->name = "New instrument";
 		sndFile.m_nInstruments = std::max<INSTRUMENTINDEX>(sndFile.m_nInstruments, 1);
+		if(sndFile.GetNumSamples() < 1)
+		{
+			sndFile.GetSample(1).Initialize(MOD_TYPE_MPT);
+			sndFile.m_nSamples = 1;
+		}
+		sndFile.m_szNames[1] = ins->name;
 		auto inst = std::make_shared<Instrument>();
 		inst->type = INST_2A03;
 		inst->samples = song->samples;
@@ -302,6 +309,7 @@ void SetupFamiTrackerSong(CModDoc &modDoc, const NewFamiTrackerSong &options)
 		sndFile.m_famiTracker = std::move(song);
 	}
 	modDoc.GetInstrumentUndo().ClearUndo();
+	modDoc.GetSampleUndo().ClearUndo();
 	modDoc.UpdateAllViews(nullptr, UpdateHint().ModType());
 	modDoc.SetModified(false);
 }
@@ -324,6 +332,39 @@ void ReplaceFamiTrackerSamples(CSoundFile &sndFile, std::vector<std::shared_ptr<
 	}
 	CriticalSection cs;
 	sndFile.m_famiTracker = std::move(song);
+}
+
+
+INSTRUMENTINDEX LinkFamiTrackerSample(CSoundFile &sndFile, SAMPLEINDEX smp)
+{
+	if(smp < 1 || smp > sndFile.GetNumSamples() || sndFile.GetNumInstruments() == 0)
+		return 0;
+	for(INSTRUMENTINDEX i = 1; i <= sndFile.GetNumInstruments(); i++)
+	{
+		if(const ModInstrument *ins = sndFile.Instruments[i]; ins != nullptr)
+		{
+			if(std::find(std::begin(ins->Keyboard), std::end(ins->Keyboard), smp) != std::end(ins->Keyboard))
+				return 0;
+		}
+	}
+	// Свободный номер: тот же, что у сэмпла, иначе первый пустой.
+	INSTRUMENTINDEX target = 0;
+	if(smp < MAX_INSTRUMENTS && sndFile.Instruments[smp] == nullptr)
+		target = smp;
+	for(INSTRUMENTINDEX i = 1; i < MAX_INSTRUMENTS && !target; i++)
+	{
+		if(sndFile.Instruments[i] == nullptr)
+			target = i;
+	}
+	if(!target)
+		return 0;
+	CriticalSection cs;
+	ModInstrument *ins = sndFile.AllocateInstrument(target, smp);
+	if(!ins)
+		return 0;
+	ins->name = sndFile.m_szNames[smp];
+	sndFile.m_nInstruments = std::max(sndFile.m_nInstruments, target);
+	return target;
 }
 
 

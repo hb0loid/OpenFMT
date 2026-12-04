@@ -37,9 +37,12 @@ void SetupFamiTrackerSong(CModDoc &modDoc, const NewFamiTrackerSong &song);
 // Подменяет сэмплы DPCM песни (и их список у каждого инструмента) под замком звука.
 void ReplaceFamiTrackerSamples(CSoundFile &sndFile, std::vector<std::shared_ptr<const FamiTracker::DSample>> samples);
 
-// Подменяет инструмент FT с номером ins (как у OpenMPT, с 1) под замком звука:
+// Подменяет инструмент FT с номером ins (номер сэмпла, с 1) под замком звука:
 // драйвер читает песню из потока звука.
 void ReplaceFamiTrackerInstrument(CSoundFile &sndFile, INSTRUMENTINDEX ins, std::shared_ptr<const FamiTracker::Instrument> inst);
+// Инструмент FT живёт в сэмпле. Если ни один инструмент OpenMPT на сэмпл не ведёт,
+// заводит такой (номер сэмпла, если свободен). Возвращает его номер или 0.
+INSTRUMENTINDEX LinkFamiTrackerSample(CSoundFile &sndFile, SAMPLEINDEX smp);
 
 class FTInstrDlg : public DialogBase
 {

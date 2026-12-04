@@ -2375,6 +2375,18 @@ bool CSoundFile::FamiTrackerTick()
 }
 
 
+SAMPLEINDEX CSoundFile::FamiTrackerSample(ModCommand::INSTR instr, ModCommand::NOTE note) const
+{
+	if(instr == 0 || instr > GetNumInstruments() || Instruments[instr] == nullptr)
+		return instr;
+	if(!ModCommand::IsNote(note))
+		note = NOTE_MIDDLEC;
+	const SAMPLEINDEX smp = Instruments[instr]->Keyboard[note - NOTE_MIN];
+	// Инструмент без сэмпла на этой клавише (файлы старых сборок): тот же номер.
+	return smp ? smp : instr;
+}
+
+
 void CSoundFile::FamiTrackerChannels(PlayState &playState, FamiTracker::Chip &chip) const
 {
 	using namespace FamiTracker;
@@ -2400,10 +2412,16 @@ void CSoundFile::FamiTrackerChannels(PlayState &playState, FamiTracker::Chip &ch
 			{
 				note.note = RELEASE;
 			}
-			if(m.instr > 0 && m.instr <= MaxInstruments)
+			if(m.instr > 0)
 			{
-				note.instrument = static_cast<uint8>(m.instr - 1);
-				note.inst = song.instruments[m.instr - 1];
+				// Инструмент FT лежит в сэмпле: номер инструмента OpenMPT ведёт к
+				// сэмплу по его раскладке клавиш (без инструментов — номер сэмпла).
+				const SAMPLEINDEX smp = FamiTrackerSample(m.instr, m.IsNote() ? m.note : playState.Chn[c].nLastNote);
+				if(smp >= 1 && smp <= MaxInstruments)
+				{
+					note.instrument = static_cast<uint8>(smp - 1);
+					note.inst = song.instruments[smp - 1];
+				}
 			}
 			if(m.volcmd == VOLCMD_VOLUME)
 				note.vol = VolumeFromMPT(m.vol);

@@ -24,6 +24,7 @@ OPENMPT_NAMESPACE_BEGIN
 #define SMP_LEFTBAR_BUTTONS		8
 class OPLInstrDlg;
 class PSGInstrDlg;
+class FTInstrDlg;
 
 class CViewSample: public CModScrollView
 {
@@ -68,6 +69,7 @@ protected:
 
 	std::unique_ptr<OPLInstrDlg> m_oplEditor;
 	std::unique_ptr<PSGInstrDlg> m_psgEditor;
+	std::unique_ptr<FTInstrDlg> m_ftEditor;  // инструмент FamiTracker в сэмпле
 	CRect m_rcClient;
 	CDC m_offScreenDC, m_waveformDC;
 	CBitmap m_offScreenBitmap, m_waveformBitmap;
@@ -121,6 +123,10 @@ protected:
 	void UpdateScrollSize() { UpdateScrollSize(m_nZoom, true); }
 	void UpdateScrollSize(int newZoom, bool forceRefresh, SmpLength centeredSample = SmpLength(-1));
 	void UpdateOPLEditor();
+	// Редактор инструмента FT: песня FT, сэмпл 1-64 без звука.
+	bool IsFTSample() const;
+	bool IsFTEditorShown() const;
+	void UpdateFTEditor();
 	// target: 0 — YM2612 <-> YM2151, 1 — OPL -> YM2612, 2 — OPL -> YM2151.
 	void ConvertFMInstrument(int target);
 	void SetCurrentSample(SAMPLEINDEX nSmp);

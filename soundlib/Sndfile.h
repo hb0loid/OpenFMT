@@ -645,6 +645,8 @@ protected:
 	uint32 FamiTrackerRowTempo(PlayState &playState) const;
 	// Ноты строки (на её первом тике) и тик драйвера на данном чипе.
 	void FamiTrackerChannels(PlayState &playState, FamiTracker::Chip &chip) const;
+	// Номер инструмента FT (он же номер сэмпла) для инструмента OpenMPT и ноты.
+	SAMPLEINDEX FamiTrackerSample(ModCommand::INSTR instr, ModCommand::NOTE note) const;
 
 #ifdef MODPLUG_TRACKER
 public:
