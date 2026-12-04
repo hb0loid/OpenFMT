@@ -8,7 +8,7 @@ Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`), **FamiTracker**
 (`.ftm`, `.0cc`, `.dnm`) and ZX Spectrum **ProTracker** (`.pt2`, `.pt3`) files
 for editing.
 
-**Status: 0.1.6 — early preview.** Expect rough edges; see *Known issues*.
+**Status: 0.1.7 — early preview.** Expect rough edges; see *Known issues*.
 
 *Русская версия ниже.*
 
@@ -51,20 +51,28 @@ for editing.
   rows when notes, releases and loop boundaries fit. It is off by default:
   pitch, volume and pan within a combined row are approximated. Songs that
   cannot fit keep their original grid.
-- FamiTracker / 0CC / Dn-FamiTracker import (2A03, N163, FDS), played by a
-  port of the Dn-FamiTracker driver. New FamiTracker songs (*File → New*),
-  an instrument editor (macros, N163 waves, FDS, DPCM key map), `.fti` and
-  `.dmc` files, FamiTracker effect letters in the pattern editor.
+- FamiTracker / 0CC / Dn-FamiTracker import (2A03, VRC6, VRC7, FDS, MMC5, N163,
+  Sunsoft 5B), played by a port of the Dn-FamiTracker driver. New FamiTracker
+  songs with a choice of expansions (*File → New*), an instrument editor in the
+  Samples tab (macros, N163 waves, FDS, VRC7 patches, DPCM key map), keyboard
+  preview, `.fti` and `.dmc` files, FamiTracker effect letters in the pattern
+  editor. Songs are saved as `.mptm`.
 - FM instrument conversion: YM2612 ↔ YM2151 and OPL → YM2612 / YM2151, for one
   instrument or a whole song.
-- Polyphony: up to four YM2612, YM2151 and SN76489 chips per song (Chips tab).
+- Polyphony: up to four YM2612, YM2151 and SN76489 chips per song, added as
+  the song needs more voices.
 - CHIP LIMIT status-bar warning when a chip note is lost to a voice limit or
   a PSG lane conflict.
 - One to four effect columns per channel (channel header menu, or drag the
   header edge).
 - Piano roll tab (Alt+R): the whole song as notes with slides, vibrato,
   arpeggio and volume, playback from the cursor, channel solo, instrument mode.
-- Per-channel oscilloscopes and a Chips tab with per-chip volume.
+- General tab: channel and instrument strips with effect chains and level
+  meters, a shared send chain, chip volume faders. Chip channels play through
+  their channel and instrument plugins.
+- Built-in effects: Tempo Echo (delay in pattern rows), Equalizer, Room Reverb,
+  Bitcrusher, Bus Compressor.
+- Per-channel oscilloscopes in the pattern channel headers.
 - Optional dark interface.
 - Songs with chip parts saved by OpenFMT tell plain OpenMPT, in the song
   comments, where to get OpenFMT.
@@ -97,8 +105,6 @@ Older OpenFMT test builds saved `.fmt` files; these still open.
   legato notes instead of 4xy / 0xy.
 - SPC import: pitch modulation and echo settings that change during a song
   are not carried over.
-- FamiTracker: VRC6, VRC7, MMC5 and Sunsoft 5B channels are silent; songs
-  cannot be saved back to `.ftm` yet.
 - YM2608 ADPCM-B is not supported yet.
 - Opening modules from `.rar` archives is not available (see *License*).
 - Tested on Windows 11 only so far.
@@ -140,7 +146,7 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
 музыку Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`), **FamiTracker**
 (`.ftm`, `.0cc`, `.dnm`) и модули ZX Spectrum **ProTracker** (`.pt2`, `.pt3`).
 
-**Версия 0.1.6 — ранняя.** Шероховатости есть, см. «Известные проблемы».
+**Версия 0.1.7 — ранняя.** Шероховатости есть, см. «Известные проблемы».
 
 ## Что умеет
 
@@ -179,20 +185,28 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
   ноты, отпускания и границы петли. По умолчанию выключено: высота, громкость
   и панорама внутри объединённой строки приближаются. Неподходящие песни
   сохраняют исходную сетку.
-- Импорт FamiTracker / 0CC / Dn-FamiTracker (2A03, N163, FDS), играет перенесённый
-  драйвер Dn-FamiTracker. Новые песни FamiTracker (*File → New*), редактор
-  инструментов (макросы, волны N163, FDS, раскладка DPCM), файлы `.fti` и `.dmc`,
-  буквы эффектов FamiTracker в редакторе узоров.
+- Импорт FamiTracker / 0CC / Dn-FamiTracker (2A03, VRC6, VRC7, FDS, MMC5, N163,
+  Sunsoft 5B), играет перенесённый драйвер Dn-FamiTracker. Новые песни FamiTracker
+  с выбором расширений (*File → New*), редактор инструментов во вкладке Samples
+  (макросы, волны N163, FDS, патчи VRC7, раскладка DPCM), прослушка с клавиатуры,
+  файлы `.fti` и `.dmc`, буквы эффектов FamiTracker в редакторе узоров. Песни
+  сохраняются в `.mptm`.
 - Перевод FM-инструментов: YM2612 ↔ YM2151 и OPL → YM2612 / YM2151, для одного
   инструмента или всей песни.
-- Полифония: до четырёх чипов YM2612, YM2151 и SN76489 в песне (вкладка Chips).
+- Полифония: до четырёх чипов YM2612, YM2151 и SN76489 в песне, добавляются,
+  когда песне не хватает голосов.
 - Предупреждение CHIP LIMIT в строке состояния, когда нота теряется из-за
   нехватки аппаратных голосов или конфликта дорожек PSG.
 - От одной до четырёх колонок эффектов на канал (меню шапки канала или
   перетаскивание края шапки).
 - Вкладка пиано-ролла (Alt+R): вся песня нотами со слайдами, вибрато,
   арпеджио и громкостью, игра от курсора, соло каналов, режим инструментов.
-- Осциллографы по каналам и вкладка Chips с громкостью чипов.
+- Вкладка General: полосы каналов и инструментов с цепочками эффектов и
+  индикаторами уровня, общая цепочка посыла, громкости чипов. Каналы чипов
+  играют через плагины канала и инструмента.
+- Встроенные эффекты: Tempo Echo (задержка в строках узора), Equalizer, Room
+  Reverb, Bitcrusher, Bus Compressor.
+- Осциллографы по каналам в шапках каналов узора.
 - Тёмный интерфейс.
 - Песни с партиями чипов, сохранённые в OpenFMT, в комментарии подсказывают
   обычному OpenMPT, где взять OpenFMT.
@@ -222,8 +236,6 @@ OpenFMT сохраняет обычные `.mptm` с дополнительны�
   и легато, а не 4xy / 0xy.
 - Импорт SPC: модуляция высоты и смена настроек эха посреди песни не
   переносятся.
-- FamiTracker: каналы VRC6, VRC7, MMC5 и Sunsoft 5B молчат; сохранить песню
-  обратно в `.ftm` пока нельзя.
 - ADPCM-B в YM2608 пока не поддерживается.
 - Модули из архивов `.rar` не открываются (см. «Лицензия»).
 - Проверено пока только на Windows 11.

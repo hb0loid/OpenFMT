@@ -22,6 +22,8 @@ BIN = ROOT / 'bin/release/vs2022-win10-static/amd64'
 LICENSES = {
     'LICENSE.OpenMPT': 'License.OpenMPT.txt',
     'include/ymfm/LICENSE': 'License.ymfm.txt',
+    'include/nsfplay/README.md': 'License.nsfplay.txt',
+    'include/emu2413/README.md': 'License.emu2413.txt',
     'src/mpt/LICENSE.BSD-3-Clause.txt': 'License.mpt.BSD-3-Clause.txt',
     'src/mpt/LICENSE.BSL-1.0.txt': 'License.mpt.BSL-1.0.txt',
     'include/ancient/LICENSE': 'License.ancient.txt',
