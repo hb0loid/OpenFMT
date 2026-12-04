@@ -22,6 +22,7 @@ constexpr int32 PLUGMAGIC(char a, char b, char c, char d) noexcept
 }
 
 //#define kBuzzMagic	PLUGMAGIC('B', 'u', 'z', 'z')
+inline constexpr int32 kVst3Magic = PLUGMAGIC('V', 'S', 'T', '3');
 inline constexpr int32 kDmoMagic = PLUGMAGIC('D', 'X', 'M', 'O');
 
 class CSoundFile;
@@ -69,6 +70,7 @@ public:
 #endif // MODPLUG_TRACKER
 	int32 pluginId1 = 0;                // Plugin type (kEffectMagic, kDmoMagic, ...)
 	int32 pluginId2 = 0;                // Plugin unique ID
+	std::array<char, 16> vst3Class{};
 	uint32 shellPluginID = 0;           // ID of shell child plugin
 	PluginCategory category = PluginCategory::Unknown;
 	const bool isBuiltIn : 1;
@@ -93,7 +95,7 @@ public:
 #ifdef MODPLUG_TRACKER
 		, tags(other.tags), vendor(other.vendor)
 #endif  // MODPLUG_TRACKER
-		, pluginId1(other.pluginId1), pluginId2(other.pluginId2), shellPluginID(other.shellPluginID)
+		, pluginId1(other.pluginId1), pluginId2(other.pluginId2), vst3Class(other.vst3Class), shellPluginID(other.shellPluginID)
 		, category(other.category)
 		, isBuiltIn(other.isBuiltIn), isInstrument(other.isInstrument)
 		, useBridge(other.useBridge), shareBridgeInstance(other.shareBridgeInstance), modernBridge(other.modernBridge)

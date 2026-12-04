@@ -21,6 +21,7 @@ BIN = ROOT / 'bin/release/vs2022-win10-static/amd64'
 # (build/auto/update_package_template.cmd), без UnRAR и с ymfm.
 LICENSES = {
     'LICENSE.OpenMPT': 'License.OpenMPT.txt',
+    'include/vst3/LICENSE.txt': 'License.VST3-SDK.txt',
     'include/ymfm/LICENSE': 'License.ymfm.txt',
     'include/nsfplay/README.md': 'License.nsfplay.txt',
     'include/emu2413/README.md': 'License.emu2413.txt',

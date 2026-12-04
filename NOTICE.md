@@ -67,6 +67,7 @@ values used by Ay_Emul (Sergey Bulba), zxtune and emu2149.
 
 | Component | License | File in `Licenses` |
 |---|---|---|
+| Steinberg VST 3 SDK 3.8.0 interface headers | MIT | License.VST3-SDK.txt |
 | ymfm (Aaron Giles) — YM2612 / YM2151 / OPL emulation; the AY-3-8910 (SSG) tone, noise and envelope logic and the YM2149 output levels in `soundlib/AY8910.h` follow ymfm's SSG engine | BSD 3-Clause | License.ymfm.txt |
 | nsfplay (Brad Smith, via Dn-FamiTracker) — NES 2A03 emulation | informal permissive license (see `include/nsfplay/README.md`) | License.nsfplay.txt |
 | emu2413 (Mitsutaka Okazaki, via Dn-FamiTracker) — VRC7 emulation | MIT (text in `include/emu2413/README.md`) | License.emu2413.txt |

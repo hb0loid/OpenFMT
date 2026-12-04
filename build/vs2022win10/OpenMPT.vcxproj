@@ -2265,7 +2265,9 @@
     <ClCompile Include="..\..\mptrack\MoveFXSlotDialog.cpp" />
     <ClCompile Include="..\..\mptrack\Mpdlgs.cpp" />
     <ClCompile Include="..\..\mptrack\Mpt_midi.cpp" />
-    <ClCompile Include="..\..\mptrack\Mptrack.cpp" />
+    <ClCompile Include="..\..\mptrack\Mptrack.cpp">
+      <PreprocessorDefinitions>OPENFMT_ENABLE_VST3_HOST;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="..\..\mptrack\OPLExport.cpp" />
     <ClCompile Include="..\..\mptrack\OPLInstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\FTInstrDlg.cpp" />
@@ -2461,7 +2463,13 @@
     <ClCompile Include="..\..\soundlib\plugins\BuiltinEffects.cpp" />
     <ClCompile Include="..\..\soundlib\plugins\LFOPlugin.cpp" />
     <ClCompile Include="..\..\soundlib\plugins\PlugInterface.cpp" />
-    <ClCompile Include="..\..\soundlib\plugins\PluginManager.cpp" />
+    <ClCompile Include="..\..\soundlib\plugins\PluginManager.cpp">
+      <PreprocessorDefinitions>OPENFMT_ENABLE_VST3_HOST;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="..\..\soundlib\plugins\Vst3Effect.cpp">
+      <PreprocessorDefinitions>OPENFMT_ENABLE_VST3_HOST;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>..\..\include\vst3;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="..\..\soundlib\plugins\SymMODEcho.cpp" />
     <ClCompile Include="..\..\soundlib\plugins\dmo\Chorus.cpp" />
     <ClCompile Include="..\..\soundlib\plugins\dmo\Compressor.cpp" />

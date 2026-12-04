@@ -2714,6 +2714,9 @@
     <ClCompile Include="..\..\soundlib\plugins\PluginManager.cpp">
       <Filter>soundlib\plugins</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\soundlib\plugins\Vst3Effect.cpp">
+      <Filter>soundlib\plugins</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\soundlib\plugins\SymMODEcho.cpp">
       <Filter>soundlib\plugins</Filter>
     </ClCompile>

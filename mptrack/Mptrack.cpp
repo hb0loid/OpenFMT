@@ -9,6 +9,7 @@
 
 
 #include "stdafx.h"
+#include "../soundlib/plugins/Vst3Effect.h"
 #include "DarkUI.h"
 #include "Mptrack.h"
 #include "AboutDialog.h"
@@ -1698,6 +1699,10 @@ BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 
 BOOL CTrackApp::InitInstance()
 {
+#ifdef OPENFMT_WITH_VST3
+	if(RunVst3ScanCommand())
+		ExitProcess(0);
+#endif
 	CMPTCommandLineInfo cmdInfo;
 	if(!InitInstanceEarly(cmdInfo))
 	{

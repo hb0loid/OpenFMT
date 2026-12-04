@@ -164,6 +164,12 @@ void CSelectPluginDlg::OnOK()
 			m_pPlugin->Info.dwPluginId1 = pFactory->pluginId1;
 			m_pPlugin->Info.dwPluginId2 = pFactory->pluginId2;
 			m_pPlugin->Info.shellPluginID = pFactory->shellPluginID;
+			if(pFactory->pluginId1 == kVst3Magic)
+			{
+				const auto cid = mpt::as_span(pFactory->vst3Class);
+				const auto bytes = mpt::as_raw_memory(cid);
+				m_pPlugin->pluginData.assign(bytes.begin(), bytes.end());
+			}
 			m_pPlugin->editorX = m_pPlugin->editorY = int32_min;
 			m_pPlugin->SetAutoSuspend(TrackerSettings::Instance().enableAutoSuspend);
 
@@ -760,7 +766,7 @@ VSTPluginLib *CSelectPluginDlg::ScanPlugins(const mpt::PathString &path, CWnd *p
 	int files = 0;
 	while(scan.Next(fileName) && pluginScanDlg.IsWindowVisible())
 	{
-		if(!mpt::PathCompareNoCase(fileName.GetFilenameExtension(), P_(".dll")))
+		if(!mpt::PathCompareNoCase(fileName.GetFilenameExtension(), P_(".dll")) || !mpt::PathCompareNoCase(fileName.GetFilenameExtension(), P_(".vst3")))
 		{
 			CWnd *text = pluginScanDlg.GetDlgItem(IDC_SCANTEXT);
 			CString scanStr = _T("Scanning Plugin...\n") + fileName.ToCString();

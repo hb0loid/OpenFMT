@@ -11,6 +11,7 @@
 #include "stdafx.h"
 
 #include "PluginManager.h"
+#include "Vst3Effect.h"
 #include "PlugInterface.h"
 #include "../../common/version.h"
 
@@ -146,7 +147,12 @@ uint8 VSTPluginLib::GetDllArch(bool fromCache) const
 #ifdef MPT_WITH_VST
 	if(!dllArch || !fromCache)
 	{
-		dllArch = static_cast<uint8>(BridgeWrapper::GetPluginBinaryType(dllPath));
+		#ifdef OPENFMT_WITH_VST3
+		const auto binary = pluginId1 == kVst3Magic ? ResolveVst3Binary(dllPath) : dllPath;
+#else
+		const auto &binary = dllPath;
+#endif
+		dllArch = static_cast<uint8>(BridgeWrapper::GetPluginBinaryType(binary));
 	}
 #else // !MPT_WITH_VST
 	MPT_UNREFERENCED_PARAMETER(fromCache);
@@ -468,6 +474,33 @@ std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &
 {
 	const mpt::PathString fileName = dllPath.GetFilenameBase();
 
+#ifdef OPENFMT_WITH_VST3
+	if(!mpt::PathCompareNoCase(dllPath.WithoutTrailingSlash().GetFilenameExtension(), P_(".vst3")))
+	{
+		const auto binary = ResolveVst3Binary(dllPath);
+		const bool exists = mpt::native_fs{}.is_file(binary);
+		if(fileFound)
+			*fileFound = exists;
+		if(!exists || BridgeWrapper::GetPluginBinaryType(binary) != PluginArch_amd64)
+			return {};
+		std::vector<VSTPluginLib *> result;
+		for(auto &candidate : ScanVst3Effects(dllPath))
+		{
+			if(shellPluginID && candidate.shellPluginID != shellPluginID)
+				continue;
+			const auto existing = std::find_if(pluginList.begin(), pluginList.end(), [&](const auto &plugin) {
+				return plugin->pluginId1 == kVst3Magic && plugin->vst3Class == candidate.vst3Class
+					&& !mpt::PathCompareNoCase(plugin->dllPath, candidate.dllPath);
+			});
+			if(existing != pluginList.end())
+				result.push_back(existing->get());
+			else
+				result.push_back(pluginList.emplace_back(std::make_unique<VSTPluginLib>(std::move(candidate))).get());
+		}
+		return result;
+	}
+#endif
+
 	// Check if this is already a known plugin
 	for(const auto &dupePlug : pluginList)
 	{
@@ -638,6 +671,21 @@ bool CVstPluginManager::CreateMixPlugin(SNDMIXPLUGIN &mixPlugin, CSoundFile &snd
 #endif
 	for(const auto &plug : pluginList)
 	{
+		if(plug->pluginId1 == kVst3Magic || mixPlugin.Info.dwPluginId1 == kVst3Magic)
+		{
+			if(plug->pluginId1 != kVst3Magic || mixPlugin.Info.dwPluginId1 != kVst3Magic)
+				continue;
+			// Newly selected slots have no state yet. Saved slots match the complete class ID.
+			if(mixPlugin.pluginData.size() >= plug->vst3Class.size())
+			{
+				if(std::memcmp(mixPlugin.pluginData.data(), plug->vst3Class.data(), plug->vst3Class.size()))
+					continue;
+				pFound = plug.get();
+				break;
+			}
+			if(plug->pluginId2 != mixPlugin.Info.dwPluginId2 || plug->shellPluginID != mixPlugin.Info.shellPluginID)
+				continue;
+		}
 		const bool matchID = (plug->pluginId1 == mixPlugin.Info.dwPluginId1)
 			&& (plug->pluginId2 == mixPlugin.Info.dwPluginId2)
 			&& (plug->shellPluginID == mixPlugin.Info.shellPluginID);
