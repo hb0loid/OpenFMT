@@ -408,6 +408,31 @@ FTInstrDlg::FTInstrDlg(CWnd &parent, Callbacks callbacks)
 }
 
 
+// Клавиши — виду сэмплов: ноты прослушки и команды трекера. Кроме полей ввода:
+// там цифры и буквы нужны самому полю.
+BOOL FTInstrDlg::PreTranslateMessage(MSG *pMsg)
+{
+	if(pMsg && (pMsg->message == WM_SYSKEYUP || pMsg->message == WM_KEYUP || pMsg->message == WM_SYSKEYDOWN || pMsg->message == WM_KEYDOWN))
+	{
+		TCHAR cls[16] = {};
+		const HWND focus = ::GetFocus();
+		const bool edit = focus != nullptr && ::GetClassName(focus, cls, static_cast<int>(std::size(cls))) && !_tcsicmp(cls, _T("Edit"));
+		CWnd *parent = GetParent();
+		if(!edit && parent != nullptr)
+		{
+			if(pMsg->hwnd == m_hWnd)
+				pMsg->hwnd = parent->m_hWnd;
+			if(parent->PreTranslateMessage(pMsg))
+				return TRUE;
+		}
+	} else if(pMsg && pMsg->message == WM_CHAR && (HIWORD(pMsg->lParam) & 0x4000))
+	{
+		return TRUE;  // без звонка Windows на повторе клавиши
+	}
+	return DialogBase::PreTranslateMessage(pMsg);
+}
+
+
 FTInstrDlg::~FTInstrDlg()
 {
 	DestroyWindow();

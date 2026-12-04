@@ -1101,6 +1101,22 @@ CHANNELINDEX CModDoc::PlayNote(PlayNoteParam &params, NoteToChannelMap *noteChan
 
 		CriticalSection cs;
 
+		// Песня FT: инструмент звучит на своём чипе, в одном канале нужного типа.
+		if(m_SndFile.m_famiTracker)
+		{
+			const SAMPLEINDEX smp = params.m_sample ? params.m_sample : m_SndFile.FamiTrackerSample(static_cast<ModCommand::INSTR>(std::min<INSTRUMENTINDEX>(params.m_instr, 255)), note);
+			if(smp >= 1 && smp <= GetNumSamples() && !m_SndFile.GetSample(smp).HasSampleData() && !m_SndFile.GetSample(smp).uFlags[CHN_ADLIB])
+			{
+				const CHANNELINDEX ftChannel = m_SndFile.FamiTrackerPreviewNote(smp, note, params.m_currentChannel);
+				if(ftChannel != CHANNELINDEX_INVALID)
+				{
+					if(noteChannel)
+						noteChannel->at(note - NOTE_MIN) = ftChannel;
+					return ftChannel;
+				}
+			}
+		}
+
 		if(params.m_notesPlaying)
 			CheckNNA(note, params.m_instr, *params.m_notesPlaying);
 
@@ -1216,6 +1232,7 @@ CHANNELINDEX CModDoc::PlayNote(PlayNoteParam &params, NoteToChannelMap *noteChan
 	} else
 	{
 		CriticalSection cs;
+		m_SndFile.FamiTrackerPreviewOff(CHANNELINDEX_INVALID);
 		// Apply note cut / off / fade (also on preview channels)
 		m_SndFile.NoteChange(m_SndFile.m_PlayState.Chn[channel], note);
 		for(ModChannel &chn : m_SndFile.m_PlayState.BackgroundChannels(m_SndFile))
@@ -1233,6 +1250,7 @@ CHANNELINDEX CModDoc::PlayNote(PlayNoteParam &params, NoteToChannelMap *noteChan
 bool CModDoc::NoteOff(UINT note, bool fade, INSTRUMENTINDEX ins, CHANNELINDEX currentChn)
 {
 	CriticalSection cs;
+	m_SndFile.FamiTrackerPreviewOff(currentChn);
 
 	const ModInstrument *pIns = nullptr;
 	IMixPlugin *pPlugin = nullptr;

@@ -1107,6 +1107,10 @@ void CSoundFile::RecalculateGainForAllPlugs()
 
 void CSoundFile::ResetChannels()
 {
+	// Чип FT тоже замолкает: прослушка начнётся с тишины.
+	m_PlayState.m_ftChipReset = true;
+	m_ftPreview.clear();
+	m_ftPreviewActive = 0;
 	m_PlayState.m_flags.reset(SONG_FADINGSONG | SONG_ENDREACHED);
 	m_PlayState.m_nBufferCount = 0;
 	for(CHANNELINDEX channel = 0; channel < m_PlayState.Chn.size(); channel++)

@@ -115,6 +115,7 @@ protected:
 
 	BOOL OnInitDialog() override;
 	void OnOK() override { }
+	BOOL PreTranslateMessage(MSG *pMsg) override;
 	void OnCancel() override { }
 	afx_msg void OnSize(UINT type, int cx, int cy);
 	afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint point);

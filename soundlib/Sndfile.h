@@ -645,8 +645,28 @@ protected:
 	uint32 FamiTrackerRowTempo(PlayState &playState) const;
 	// Ноты строки (на её первом тике) и тик драйвера на данном чипе.
 	void FamiTrackerChannels(PlayState &playState, FamiTracker::Chip &chip) const;
+	// Прослушка вне песни: тик чипа, пока песня стоит.
+	void FamiTrackerPausedTick();
+	// Отложенные ноты прослушки — в чип, из потока звука.
+	void FamiTrackerApplyPreview(FamiTracker::Chip &chip);
+	struct FamiTrackerPreview
+	{
+		int8 channel = -1;       // канал FT (ChannelID)
+		uint8 note = 0, octave = 0;  // нота FT; 0 — обрыв
+		SAMPLEINDEX sample = 0;  // инструмент FT
+	};
+	std::vector<FamiTrackerPreview> m_ftPreview;  // под замком звука
+	uint32 m_ftPreviewActive = 0;                 // каналы FT, где звучит прослушка
+public:
 	// Номер инструмента FT (он же номер сэмпла) для инструмента OpenMPT и ноты.
 	SAMPLEINDEX FamiTrackerSample(ModCommand::INSTR instr, ModCommand::NOTE note) const;
+	// Прослушка инструмента FT (sample) нотой note: один канал чипа нужного типа —
+	// канал курсора, если подходит, иначе первый такой. Возвращает канал OpenMPT
+	// или CHANNELINDEX_INVALID. Вызывать под замком звука.
+	CHANNELINDEX FamiTrackerPreviewNote(SAMPLEINDEX sample, ModCommand::NOTE note, CHANNELINDEX preferred);
+	// Обрыв прослушки на канале OpenMPT (CHANNELINDEX_INVALID — на всех).
+	void FamiTrackerPreviewOff(CHANNELINDEX channel);
+protected:
 
 #ifdef MODPLUG_TRACKER
 public:

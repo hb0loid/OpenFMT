@@ -2370,8 +2370,123 @@ bool CSoundFile::FamiTrackerTick()
 		m_famiChip->Reset(song.newVibrato, song.expansion, song.n163Channels);
 	}
 
+	FamiTrackerApplyPreview(*m_famiChip);
 	FamiTrackerChannels(m_PlayState, *m_famiChip);
 	return true;
+}
+
+
+// Песня стоит, а ноты прослушки звучат: чип тикает с частотой кадров FT.
+void CSoundFile::FamiTrackerPausedTick()
+{
+	using namespace FamiTracker;
+	const Song &song = *m_famiTracker;
+	m_PlayState.m_nMusicTempo = TEMPO((song.frameRate ? song.frameRate : 60) * 2.5);
+	m_PlayState.m_nMusicSpeed = 1;
+	if(!m_famiChip)
+		m_famiChip = std::make_unique<Chip>();
+	if(m_PlayState.m_ftChipReset)
+	{
+		m_PlayState.m_ftChipReset = false;
+		m_famiChip->SetOPLL(song.externalOPLL, song.opllPatches);
+		m_famiChip->Reset(song.newVibrato, song.expansion, song.n163Channels);
+	}
+	FamiTrackerApplyPreview(*m_famiChip);
+	m_famiChip->Tick();
+}
+
+
+void CSoundFile::FamiTrackerApplyPreview(FamiTracker::Chip &chip)
+{
+	using namespace FamiTracker;
+	if(m_ftPreview.empty())
+		return;
+	const Song &song = *m_famiTracker;
+	for(const FamiTrackerPreview &preview : m_ftPreview)
+	{
+		const auto id = static_cast<ChannelID>(preview.channel);
+		if(preview.channel < 0 || id >= CH_COUNT || !chip.Active(id))
+			continue;
+		ChanNote note;
+		if(preview.note)
+		{
+			note.note = preview.note;
+			note.octave = preview.octave;
+			if(preview.sample >= 1 && preview.sample <= MaxInstruments)
+			{
+				note.instrument = static_cast<uint8>(preview.sample - 1);
+				note.inst = song.instruments[preview.sample - 1];
+			}
+		} else
+		{
+			note.note = HALT;
+		}
+		chip.Get(id)->PlayNote(note, MaxEffectColumns);
+	}
+	m_ftPreview.clear();
+}
+
+
+CHANNELINDEX CSoundFile::FamiTrackerPreviewNote(SAMPLEINDEX sample, ModCommand::NOTE note, CHANNELINDEX preferred)
+{
+	using namespace FamiTracker;
+	if(!m_famiTracker || !ModCommand::IsNote(note) || sample < 1 || sample > MaxInstruments)
+		return CHANNELINDEX_INVALID;
+	const Song &song = *m_famiTracker;
+	const Instrument *inst = song.instruments[sample - 1].get();
+	if(!inst)
+		return CHANNELINDEX_INVALID;
+	// Какие каналы играют инструмент этого типа (у FT 2A03 идёт и на MMC5).
+	const auto takes = [type = inst->type](int id)
+	{
+		switch(type)
+		{
+		case INST_2A03: return id < CH_N163_1 || (id >= CH_MMC5_SQUARE1 && id <= CH_MMC5_SQUARE2);
+		case INST_VRC6: return id >= CH_VRC6_PULSE1 && id <= CH_VRC6_SAWTOOTH;
+		case INST_N163: return id >= CH_N163_1 && id <= CH_N163_8;
+		case INST_FDS: return id == CH_FDS;
+		case INST_VRC7: return id >= CH_VRC7_1 && id <= CH_VRC7_6;
+		case INST_S5B: return id >= CH_S5B_1 && id <= CH_S5B_3;
+		default: return false;
+		}
+	};
+	const auto &map = song.channelMap;
+	CHANNELINDEX channel = CHANNELINDEX_INVALID;
+	if(preferred < map.size() && preferred < GetNumChannels() && map[preferred] >= 0 && takes(map[preferred]))
+		channel = preferred;
+	for(CHANNELINDEX c = 0; c < map.size() && c < GetNumChannels() && channel == CHANNELINDEX_INVALID; c++)
+	{
+		if(map[c] >= 0 && takes(map[c]))
+			channel = c;
+	}
+	if(channel == CHANNELINDEX_INVALID)
+		return CHANNELINDEX_INVALID;
+	const int midi = note - NOTE_MIN;
+	FamiTrackerPreview preview;
+	preview.channel = map[channel];
+	preview.note = static_cast<uint8>(midi % 12 + 1);
+	preview.octave = static_cast<uint8>(std::min(midi / 12, 7));
+	preview.sample = sample;
+	m_ftPreview.push_back(preview);
+	m_ftPreviewActive |= 1u << map[channel];
+	return channel;
+}
+
+
+void CSoundFile::FamiTrackerPreviewOff(CHANNELINDEX channel)
+{
+	if(!m_famiTracker || !m_ftPreviewActive)
+		return;
+	const auto &map = m_famiTracker->channelMap;
+	for(CHANNELINDEX c = 0; c < map.size() && c < GetNumChannels(); c++)
+	{
+		if(map[c] < 0 || !(m_ftPreviewActive & (1u << map[c])) || (channel != CHANNELINDEX_INVALID && channel != c))
+			continue;
+		FamiTrackerPreview preview;
+		preview.channel = map[c];
+		m_ftPreview.push_back(preview);
+		m_ftPreviewActive &= ~(1u << map[c]);
+	}
 }
 
 
@@ -2472,6 +2587,10 @@ bool CSoundFile::ReadNote()
 		if(m_famiTracker && !FamiTrackerTick())
 			return false;
 	}
+#ifdef MODPLUG_TRACKER
+	if(m_PlayState.m_flags[SONG_PAUSED] && m_famiTracker)
+		FamiTrackerPausedTick();
+#endif // MODPLUG_TRACKER
 	////////////////////////////////////////////////////////////////////////////////////
 	if (m_PlayState.m_nMusicTempo.GetRaw() == 0) return false;
 
