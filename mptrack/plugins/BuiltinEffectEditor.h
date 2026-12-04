@@ -51,12 +51,19 @@ protected:
 	float m_meter = 0.0f;
 	CFont m_font, m_boldFont, m_smallFont;
 	int m_dragKnob = -1;
+	int m_dragPoint = -1;
+	CPoint m_dragStart, m_dragLast, m_pointStart;
 	int m_dragStartY = 0;
 	float m_dragStartValue = 0.0f;
 
 	int Px(int v) const;
 	void Layout();
 	int KnobAt(CPoint pt) const;
+	int GraphPointAt(CPoint pt) const;
+	double GraphXFraction(double x) const;
+	float GraphY(double y) const;
+	CPoint GraphPoint(const EffectView::GraphControl &control) const;
+	void MoveGraphPoint(CPoint pt);
 	void SetValue(PlugParamIndex param, float value);
 	CString ValueText(PlugParamIndex param);
 	void DrawGraph(CDC &dc, void *graphics);

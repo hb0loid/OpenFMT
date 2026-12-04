@@ -179,6 +179,72 @@ int BuiltinEffectPanel::KnobAt(CPoint pt) const
 }
 
 
+double BuiltinEffectPanel::GraphXFraction(double x) const
+{
+	const auto &g = m_graph;
+	return g.xLog ? std::log(x / g.xMin) / std::log(g.xMax / g.xMin) : (x - g.xMin) / (g.xMax - g.xMin);
+}
+
+
+float BuiltinEffectPanel::GraphY(double y) const
+{
+	const auto &g = m_graph;
+	const double fraction = std::clamp((y - g.yMin) / (g.yMax - g.yMin), -0.05, 1.05);
+	return static_cast<float>(m_graphRect.bottom - 1 - fraction * (m_graphRect.Height() - 1));
+}
+
+
+CPoint BuiltinEffectPanel::GraphPoint(const EffectView::GraphControl &control) const
+{
+	const double frequency = control.frequencyMin * std::pow(control.frequencyMax / control.frequencyMin, m_values[control.frequency]);
+	const double gain = control.gain < m_values.size()
+		? control.gainMin + (control.gainMax - control.gainMin) * m_values[control.gain]
+		: control.gainMin;
+	const int x = m_graphRect.left + mpt::saturate_round<int>(GraphXFraction(frequency) * (m_graphRect.Width() - 1));
+	return {std::clamp<LONG>(x, m_graphRect.left + Px(8), m_graphRect.right - Px(8)), mpt::saturate_round<int>(GraphY(gain))};
+}
+
+
+int BuiltinEffectPanel::GraphPointAt(CPoint pt) const
+{
+	if(!m_graphRect.PtInRect(pt))
+		return -1;
+	int closest = -1, best = Px(11) * Px(11);
+	for(size_t i = 0; i < m_graph.controls.size(); i++)
+	{
+		const CSize offset = pt - GraphPoint(m_graph.controls[i]);
+		const int distance = offset.cx * offset.cx + offset.cy * offset.cy;
+		if(distance < best)
+		{
+			closest = static_cast<int>(i);
+			best = distance;
+		}
+	}
+	return closest;
+}
+
+
+void BuiltinEffectPanel::MoveGraphPoint(CPoint pt)
+{
+	// SetValue refreshes the graph, so keep a copy across parameter changes.
+	const auto control = m_graph.controls[m_dragPoint];
+	const CSize delta = pt - m_dragStart;
+	if(pt.x != m_dragLast.x)
+	{
+		const double fraction = (m_pointStart.x + delta.cx - m_graphRect.left) / static_cast<double>(m_graphRect.Width() - 1);
+		const double frequency = m_graph.xMin * std::pow(m_graph.xMax / m_graph.xMin, std::clamp(fraction, 0.0, 1.0));
+		SetValue(control.frequency, static_cast<float>(std::log(frequency / control.frequencyMin) / std::log(control.frequencyMax / control.frequencyMin)));
+	}
+	if(control.gain < m_values.size() && pt.y != m_dragLast.y)
+	{
+		const double fraction = (m_graphRect.bottom - 1 - m_pointStart.y - delta.cy) / static_cast<double>(m_graphRect.Height() - 1);
+		const double gain = m_graph.yMin + fraction * (m_graph.yMax - m_graph.yMin);
+		SetValue(control.gain, static_cast<float>((gain - control.gainMin) / (control.gainMax - control.gainMin)));
+	}
+	m_dragLast = pt;
+}
+
+
 void BuiltinEffectPanel::SetValue(PlugParamIndex param, float value)
 {
 	value = std::clamp(value, 0.0f, 1.0f);
@@ -277,13 +343,7 @@ void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics)
 	const float left = static_cast<float>(rc.left + (stems ? Px(24) : 0)), span = static_cast<float>(rc.Width() - 1 - (stems ? Px(24) + Px(10) : 0));
 	const auto mapX = [&](double x)
 	{
-		const double f = g.xLog ? std::log(x / g.xMin) / std::log(g.xMax / g.xMin) : (x - g.xMin) / (g.xMax - g.xMin);
-		return static_cast<float>(left + f * span);
-	};
-	const auto mapY = [&](double y)
-	{
-		y = std::clamp(y, g.yMin - (g.yMax - g.yMin) * 0.05, g.yMax + (g.yMax - g.yMin) * 0.05);
-		return static_cast<float>(rc.bottom - 1 - (y - g.yMin) / (g.yMax - g.yMin) * (rc.Height() - 1));
+		return static_cast<float>(left + GraphXFraction(x) * span);
 	};
 
 	// Сетка с подписями.
@@ -302,7 +362,7 @@ void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics)
 	{
 		for(double y : g.yGrid)
 		{
-			const int py = static_cast<int>(mapY(y));
+			const int py = static_cast<int>(GraphY(y));
 			if(py < rc.top + Px(20) || py > rc.bottom - Px(4))
 				continue;
 			dc.FillSolidRect(rc.left, py, rc.Width(), 1, ColorGrid);
@@ -339,7 +399,7 @@ void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics)
 		for(size_t i = 0; i < curve.size(); i++)
 		{
 			const double f = curve.size() > 1 ? i / (curve.size() - 1.0) : 0.0;
-			pts[i] = Gdiplus::PointF(static_cast<float>(left + f * span), mapY(curve[i]));
+			pts[i] = Gdiplus::PointF(static_cast<float>(left + f * span), GraphY(curve[i]));
 		}
 		return pts;
 	};
@@ -379,6 +439,27 @@ void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics)
 			Gdiplus::Pen pen(GdiColor(ColorAccent), static_cast<float>(Px(2)));
 			pen.SetLineJoin(Gdiplus::LineJoinRound);
 			gfx.DrawLines(&pen, pts.data(), static_cast<INT>(pts.size()));
+		}
+	}
+	for(size_t i = 0; i < g.controls.size(); i++)
+	{
+		const auto &control = g.controls[i];
+		const CPoint center = GraphPoint(control);
+		const bool selected = m_dragPoint == static_cast<int>(i);
+		const bool cut = control.gain >= m_values.size();
+		const int radius = Px(selected ? 7 : 6);
+		const Gdiplus::Rect marker(center.x - radius, center.y - radius, radius * 2, radius * 2);
+		const COLORREF color = selected ? ColorText : (cut ? ColorSecond : ColorAccent);
+		Gdiplus::SolidBrush fill(GdiColor(control.enabled ? color : ColorGraph));
+		Gdiplus::Pen outline(GdiColor(color), static_cast<float>(Px(2)));
+		if(cut)
+		{
+			gfx.FillRectangle(&fill, marker);
+			gfx.DrawRectangle(&outline, marker);
+		} else
+		{
+			gfx.FillEllipse(&fill, marker);
+			gfx.DrawEllipse(&outline, marker);
 		}
 	}
 	gfx.ResetClip();
@@ -461,10 +542,19 @@ void BuiltinEffectPanel::OnLButtonDown(UINT, CPoint pt)
 {
 	SetFocus();
 	m_dragKnob = KnobAt(pt);
-	if(m_dragKnob < 0)
+	m_dragPoint = GraphPointAt(pt);
+	if(m_dragPoint >= 0)
+	{
+		m_dragStart = m_dragLast = pt;
+		m_pointStart = GraphPoint(m_graph.controls[m_dragPoint]);
+	} else if(m_dragKnob >= 0)
+	{
+		m_dragStartY = pt.y;
+		m_dragStartValue = m_plugin.GetParameter(m_knobs[m_dragKnob].param);
+	} else
+	{
 		return;
-	m_dragStartY = pt.y;
-	m_dragStartValue = m_plugin.GetParameter(m_knobs[m_dragKnob].param);
+	}
 	SetCapture();
 	Invalidate(FALSE);
 }
@@ -472,8 +562,18 @@ void BuiltinEffectPanel::OnLButtonDown(UINT, CPoint pt)
 
 void BuiltinEffectPanel::OnMouseMove(UINT flags, CPoint pt)
 {
-	if(m_dragKnob < 0 || GetCapture() != this)
+	if(m_dragPoint >= 0 && GetCapture() == this)
+	{
+		::SetCursor(::LoadCursor(nullptr, IDC_SIZEALL));
+		MoveGraphPoint(pt);
 		return;
+	}
+	if(m_dragKnob < 0 || GetCapture() != this)
+	{
+		if(GraphPointAt(pt) >= 0)
+			::SetCursor(::LoadCursor(nullptr, IDC_SIZEALL));
+		return;
+	}
 	// 200 точек на весь ход, с Shift — в десять раз точнее.
 	const float range = static_cast<float>(Px(200)) * ((flags & MK_SHIFT) ? 10.0f : 1.0f);
 	SetValue(m_knobs[m_dragKnob].param, m_dragStartValue + (m_dragStartY - pt.y) / range);
@@ -490,9 +590,9 @@ void BuiltinEffectPanel::OnLButtonUp(UINT, CPoint)
 void BuiltinEffectPanel::OnCaptureChanged(CWnd *wnd)
 {
 	CWnd::OnCaptureChanged(wnd);
-	if(m_dragKnob >= 0)
+	if(m_dragKnob >= 0 || m_dragPoint >= 0)
 	{
-		m_dragKnob = -1;
+		m_dragKnob = m_dragPoint = -1;
 		Invalidate(FALSE);
 	}
 }
@@ -502,6 +602,13 @@ void BuiltinEffectPanel::OnLButtonDblClk(UINT, CPoint pt)
 {
 	if(const int knob = KnobAt(pt); knob >= 0)
 		SetValue(m_knobs[knob].param, m_view.DefaultValue(m_knobs[knob].param));
+	else if(const int point = GraphPointAt(pt); point >= 0)
+	{
+		const auto control = m_graph.controls[point];
+		for(PlugParamIndex param : {control.frequency, control.gain, control.wheel})
+			if(param < m_values.size())
+				SetValue(param, m_view.DefaultValue(param));
+	}
 }
 
 
@@ -509,9 +616,12 @@ BOOL BuiltinEffectPanel::OnMouseWheel(UINT flags, short delta, CPoint pt)
 {
 	ScreenToClient(&pt);
 	const int knob = KnobAt(pt);
-	if(knob < 0)
+	const int point = GraphPointAt(pt);
+	if(knob < 0 && point < 0)
 		return FALSE;
-	const PlugParamIndex param = m_knobs[knob].param;
+	const PlugParamIndex param = knob >= 0 ? m_knobs[knob].param : m_graph.controls[point].wheel;
+	if(param >= m_values.size())
+		return FALSE;
 	const int steps = m_view.ParamSteps(param);
 	const float step = steps > 0 ? 1.0f / steps : ((flags & MK_SHIFT) ? 0.002f : 0.02f);
 	SetValue(param, m_plugin.GetParameter(param) + step * delta / WHEEL_DELTA);

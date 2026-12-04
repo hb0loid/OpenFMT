@@ -29,6 +29,13 @@ public:
 		const char *name;
 		std::vector<PlugParamIndex> params;
 	};
+	struct GraphControl
+	{
+		PlugParamIndex frequency, gain, wheel;
+		double frequencyMin, frequencyMax;
+		double gainMin, gainMax;
+		bool enabled = true;
+	};
 	struct GraphData
 	{
 		enum Style { None, Lines, Stems };
@@ -41,6 +48,7 @@ public:
 		// Точки равномерно от xMin до xMax (по логарифму, если xLog).
 		// Lines: вторая кривая бледнее. Stems: первая вверх от середины, вторая вниз.
 		std::vector<float> curves[2];
+		std::vector<GraphControl> controls;
 		CString caption;
 	};
 

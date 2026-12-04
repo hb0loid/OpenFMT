@@ -325,43 +325,11 @@ void CSelectPluginDlg::UpdatePluginsList(const VSTPluginLib *forceSelect)
 	m_treePlugins.SetRedraw(FALSE);
 	m_treePlugins.DeleteAllItems();
 
-	static constexpr struct
-	{
-		PluginCategory category;
-		const TCHAR *description;
-	} categories[] =
-	{
-		{ PluginCategory::Effect,         _T("Audio Effects") },
-		{ PluginCategory::Generator,      _T("Tone Generators") },
-		{ PluginCategory::Restoration,    _T("Audio Restauration") },
-		{ PluginCategory::SurroundFx,     _T("Surround Effects") },
-		{ PluginCategory::RoomFx,         _T("Room Effects") },
-		{ PluginCategory::Spacializer,    _T("Spacializers") },
-		{ PluginCategory::Mastering,      _T("Mastering Plugins") },
-		{ PluginCategory::Analysis,       _T("Analysis Plugins") },
-		{ PluginCategory::OfflineProcess, _T("Offline Processing") },
-		{ PluginCategory::Shell,          _T("Shell Plugins") },
-		{ PluginCategory::Unknown,        _T("Unsorted") },
-		{ PluginCategory::DMO,            _T("DirectX Media Audio Effects") },
-		{ PluginCategory::Synth,          _T("Instrument Plugins") },
-		{ PluginCategory::Hidden,         _T("Legacy Plugins") },
-	};
-
 	const HTREEITEM noPlug = AddTreeItem(_T("No plugin (empty slot)"), IMAGE_NOPLUGIN, false);
 	HTREEITEM currentPlug = noPlug;
 
-	struct PluginGroup
-	{
-		HTREEITEM folder;
-		std::array<HTREEITEM, uint8(PluginCategory::NumCategories)> categories{};
-	};
-	PluginGroup builtIn{AddTreeItem(_T("Built-in Plugins"), IMAGE_FOLDER, false)};
-	PluginGroup external{AddTreeItem(_T("Third-party Plugins"), IMAGE_FOLDER, false)};
-	for(auto *group : {&builtIn, &external})
-	{
-		for(const auto &cat : categories)
-			group->categories[static_cast<uint32>(cat.category)] = AddTreeItem(cat.description, IMAGE_FOLDER, false, group->folder);
-	}
+	const HTREEITEM builtIn = AddTreeItem(_T("Built-in Plugins"), IMAGE_FOLDER, false);
+	const HTREEITEM external = AddTreeItem(_T("Third-party Plugins"), IMAGE_FOLDER, false);
 
 	enum PlugMatchQuality
 	{
@@ -432,9 +400,9 @@ void CSelectPluginDlg::UpdatePluginsList(const VSTPluginLib *forceSelect)
 				title += MPT_CFORMAT(" ({})")(plug.GetDllArchNameUser());
 			}
 #endif // MPT_WITH_VST
-			const auto &group = plug.isBuiltIn ? builtIn : external;
+			const HTREEITEM group = plug.isBuiltIn ? builtIn : external;
 			HTREEITEM h = AddTreeItem(title, plug.isInstrument ? IMAGE_PLUGININSTRUMENT : IMAGE_EFFECTPLUGIN,
-				true, group.categories[static_cast<uint32>(plug.category)], reinterpret_cast<LPARAM>(&plug));
+				true, group, reinterpret_cast<LPARAM>(&plug));
 
 			if(nameFilterActive)
 			{
@@ -493,18 +461,12 @@ void CSelectPluginDlg::UpdatePluginsList(const VSTPluginLib *forceSelect)
 		}
 	}
 
-	// Keep only groups and categories with visible plug-ins.
-	for(const auto *group : {&builtIn, &external})
+	for(const HTREEITEM group : {builtIn, external})
 	{
-		for(const auto folder : group->categories)
-		{
-			if(folder && !m_treePlugins.GetChildItem(folder))
-				m_treePlugins.DeleteItem(folder);
-		}
-		if(m_treePlugins.GetChildItem(group->folder))
-			m_treePlugins.Expand(group->folder, TVE_EXPAND);
+		if(m_treePlugins.GetChildItem(group))
+			m_treePlugins.Expand(group, TVE_EXPAND);
 		else
-			m_treePlugins.DeleteItem(group->folder);
+			m_treePlugins.DeleteItem(group);
 	}
 
 	m_treePlugins.SetRedraw(TRUE);

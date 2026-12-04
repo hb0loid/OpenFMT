@@ -110,13 +110,20 @@ const BuiltinEffect::ParamInfo EqualizerParams[] =
 };
 static_assert(std::size(EqualizerParams) == Equalizer::kNumParameters);
 
-double EqLowCut(float v) { return BuiltinEffect::Exponential(v, 10.0, 1000.0); }
-double EqLowFreq(float v) { return BuiltinEffect::Exponential(v, 30.0, 1000.0); }
-double EqMidFreq(float v) { return BuiltinEffect::Exponential(v, 100.0, 10000.0); }
+constexpr double EqLowCutMin = 10.0, EqLowCutMax = 1000.0;
+constexpr double EqLowFreqMin = 30.0, EqLowFreqMax = 1000.0;
+constexpr double EqMidFreqMin = 100.0, EqMidFreqMax = 10000.0;
+constexpr double EqHighFreqMin = 1000.0, EqHighFreqMax = 16000.0;
+constexpr double EqHighCutMin = 1000.0, EqHighCutMax = 22000.0;
+constexpr double EqGainMin = -15.0, EqGainMax = 15.0;
+
+double EqLowCut(float v) { return BuiltinEffect::Exponential(v, EqLowCutMin, EqLowCutMax); }
+double EqLowFreq(float v) { return BuiltinEffect::Exponential(v, EqLowFreqMin, EqLowFreqMax); }
+double EqMidFreq(float v) { return BuiltinEffect::Exponential(v, EqMidFreqMin, EqMidFreqMax); }
 double EqMidQ(float v) { return BuiltinEffect::Exponential(v, 0.3, 8.0); }
-double EqHighFreq(float v) { return BuiltinEffect::Exponential(v, 1000.0, 16000.0); }
-double EqHighCut(float v) { return BuiltinEffect::Exponential(v, 1000.0, 22000.0); }
-double EqGain(float v) { return BuiltinEffect::Linear(v, -15.0, 15.0); }
+double EqHighFreq(float v) { return BuiltinEffect::Exponential(v, EqHighFreqMin, EqHighFreqMax); }
+double EqHighCut(float v) { return BuiltinEffect::Exponential(v, EqHighCutMin, EqHighCutMax); }
+double EqGain(float v) { return BuiltinEffect::Linear(v, EqGainMin, EqGainMax); }
 }
 
 
@@ -584,6 +591,13 @@ void Equalizer::FillGraph(GraphData &graph) const
 	graph.yUnit = "dB";
 	graph.xGrid = {50, 100, 200, 500, 1000, 2000, 5000, 10000};
 	graph.yGrid = Steps(-12, 12, 6);
+	graph.controls = {
+		{kLowCut, kNumParameters, kNumParameters, EqLowCutMin, EqLowCutMax, -3.0, -3.0, Param(kLowCut) > 0.0f},
+		{kLowFreq, kLowGain, kNumParameters, EqLowFreqMin, EqLowFreqMax, EqGainMin, EqGainMax},
+		{kMidFreq, kMidGain, kMidQ, EqMidFreqMin, EqMidFreqMax, EqGainMin, EqGainMax},
+		{kHighFreq, kHighGain, kNumParameters, EqHighFreqMin, EqHighFreqMax, EqGainMin, EqGainMax},
+		{kHighCut, kNumParameters, kNumParameters, EqHighCutMin, EqHighCutMax, -3.0, -3.0, Param(kHighCut) < 1.0f},
+	};
 	const double output = DecibelsToGain(Linear(Param(kOutput), -12.0, 12.0));
 	constexpr int points = 400;
 	graph.curves[0].resize(points);
