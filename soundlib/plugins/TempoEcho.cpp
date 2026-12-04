@@ -69,7 +69,22 @@ double TempoEcho::SamplesPerRow() const
 
 float TempoEcho::TargetDelay(int channel) const
 {
-	return static_cast<float>(std::clamp(Rows(Param(kDelayLeft + channel)) * SamplesPerRow(), 1.0, static_cast<double>(m_bufferSize - 2)));
+	return static_cast<float>(std::clamp(Rows(Param(kDelayLeft + channel)) * RowLength(), 1.0, static_cast<double>(m_bufferSize - 2)));
+}
+
+
+double TempoEcho::RowLength() const
+{
+	if(!m_rowCount)
+		return SamplesPerRow();
+	double sum = 0.0, lo = m_rowHistory[0], hi = m_rowHistory[0];
+	for(uint32 i = 0; i < m_rowCount; i++)
+	{
+		sum += m_rowHistory[i];
+		lo = std::min(lo, m_rowHistory[i]);
+		hi = std::max(hi, m_rowHistory[i]);
+	}
+	return lo == hi ? lo : sum / m_rowCount;
 }
 
 
@@ -86,6 +101,9 @@ void TempoEcho::Reset()
 	}
 	m_writePos = 0;
 	m_lowpass[0] = m_lowpass[1] = 0.0f;
+	m_rowCount = m_rowPos = 0;
+	m_lastRow = ROWINDEX_INVALID;
+	m_lastOrder = ORDERINDEX_INVALID;
 	for(int c = 0; c < 2; c++)
 		m_delay[c] = m_bufferSize ? TargetDelay(c) : 0.0f;
 }
@@ -98,6 +116,16 @@ void TempoEcho::ProcessFrames(const float *inL, const float *inR, float *outL, f
 		std::copy(inL, inL + numFrames, outL);
 		std::copy(inR, inR + numFrames, outR);
 		return;
+	}
+	// Новая строка: её длина идёт в среднее.
+	const auto &playState = m_SndFile.m_PlayState;
+	if(playState.m_nRow != m_lastRow || playState.m_nCurrentOrder != m_lastOrder)
+	{
+		m_lastRow = playState.m_nRow;
+		m_lastOrder = playState.m_nCurrentOrder;
+		m_rowHistory[m_rowPos] = SamplesPerRow();
+		m_rowPos = (m_rowPos + 1) % static_cast<uint32>(m_rowHistory.size());
+		m_rowCount = std::min(m_rowCount + 1, static_cast<uint32>(m_rowHistory.size()));
 	}
 	const float *src[2] = {inL, inR};
 	float *out[2] = {outL, outR};
@@ -205,7 +233,7 @@ void TempoEcho::FillGraph(GraphData &graph) const
 	graph.yMax = 1;
 	for(int r = 4; r < rows; r += (rows <= 16 ? 4 : 8))
 		graph.xGrid.push_back(r);
-	graph.caption.Format(_T("1 row = %.0f ms"), SamplesPerRow() * 1000.0 / m_SndFile.GetSampleRate());
+	graph.caption.Format(_T("1 row = %.0f ms"), RowLength() * 1000.0 / m_SndFile.GetSampleRate());
 }
 
 #endif // MODPLUG_TRACKER

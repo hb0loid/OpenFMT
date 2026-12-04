@@ -15,6 +15,8 @@
 
 #include "BuiltinEffect.h"
 
+#include <array>
+
 OPENMPT_NAMESPACE_BEGIN
 
 class TempoEcho final : public BuiltinEffect
@@ -57,6 +59,9 @@ public:
 protected:
 #endif
 	double SamplesPerRow() const;
+	// Средняя длина строки за последние строки: свинг (скорость 5/3 через строку)
+	// не дёргает задержку, а настоящая смена темпа подхватывается.
+	double RowLength() const;
 	float TargetDelay(int channel) const;
 
 	std::vector<float> m_delayLine;  // пары L/R
@@ -64,6 +69,11 @@ protected:
 	uint32 m_writePos = 0;
 	float m_delay[2] = {0, 0};       // текущая задержка в кадрах (плавно идёт к нужной)
 	float m_lowpass[2] = {0, 0};     // состояние фильтра повторов
+	// 24 делится на 2, 3, 4, 6, 8 и 12: свинг с таким периодом даёт ровное среднее.
+	std::array<double, 24> m_rowHistory{};
+	uint32 m_rowCount = 0, m_rowPos = 0;
+	ROWINDEX m_lastRow = ROWINDEX_INVALID;
+	ORDERINDEX m_lastOrder = ORDERINDEX_INVALID;
 };
 
 OPENMPT_NAMESPACE_END
