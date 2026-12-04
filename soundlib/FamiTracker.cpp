@@ -3298,7 +3298,7 @@ static double BlipVolume(double unit)
 }
 
 
-void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelScopes *, CHANNELINDEX)
+void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelScopes *scopes, const ScopeMap *scopeMap)
 {
 	auto &m_apu1 = m_core->apu1;
 	auto &m_apu2 = m_core->apu2;
@@ -3458,6 +3458,65 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 		const int32 out = static_cast<int32>(mix * gain);
 		target[2 * i] += out;
 		target[2 * i + 1] += out;
+		if(scopes != nullptr && scopeMap != nullptr)
+			RenderScopes(*scopes, *scopeMap, i, gain, dcCoef, unit2A03, n163Volume, unitFDS, unitVRC6, unitMMC5, unitS5B);
+	}
+}
+
+
+// Осциллографы по каналам: на смесь не влияют. Чипы смешивают каналы внутри
+// себя, поэтому вклад канала берётся из его текущего уровня в тех же единицах,
+// что и смесь: у 2A03 — по нелинейным таблицам nsfplay, как если бы канал
+// звучал один; у N163 — доля канала в смене каналов; постоянная убирается
+// тем же фильтром 30 Гц.
+void APU::RenderScopes(ChannelScopes &scopes, const ScopeMap &scopeMap, size_t index, double gain, double dcCoef,
+	double unit2A03, double unitN163, double unitFDS, double unitVRC6, double unitMMC5, double unitS5B)
+{
+	const double scale = gain / 134217728.0;
+	const auto put = [&](int id, double value)
+	{
+		const CHANNELINDEX channel = scopeMap[id];
+		if(channel == CHANNELINDEX_INVALID)
+			return;
+		double &dc = m_scopeDC[id];
+		dc += dcCoef * (value - dc);
+		scopes.Add(channel, index, static_cast<float>((value - dc) * scale));
+	};
+	const auto square = [](double v) { return v > 0.0 ? 8192.0 * 95.88 / (8128.0 / v + 100.0) : 0.0; };
+	const auto tnd = [](double v, double k) { return v > 0.0 ? 8192.0 * 159.79 / (100.0 + 1.0 / (v / k)) : 0.0; };
+	const auto &core = *m_core;
+	put(CH_SQUARE1, square(core.apu1.out[0]) * unit2A03);
+	put(CH_SQUARE2, square(core.apu1.out[1]) * unit2A03);
+	put(CH_TRIANGLE, tnd(core.apu2.out[0], 8227.0) * unit2A03);
+	put(CH_NOISE, tnd(core.apu2.out[1], 12241.0) * unit2A03);
+	put(CH_DPCM, tnd(core.apu2.out[2], 22638.0) * unit2A03);
+	if(m_expansion & ChipN163)
+	{
+		const int channels = core.n163.GetNumberOfChannels();
+		for(int k = 0; k <= channels; k++)
+			put(CH_N163_1 + k, -core.n163._channelOutput[7 - k] * unitN163 / (channels + 1));
+	}
+	if(m_expansion & ChipFDS)
+		put(CH_FDS, m_level[3] * unitFDS);
+	if(m_expansion & ChipVRC6)
+	{
+		for(int k = 0; k < 3; k++)
+			put(CH_VRC6_PULSE1 + k, core.expLevel[k] * unitVRC6);
+	}
+	if(m_expansion & ChipMMC5)
+	{
+		for(int k = 0; k < 2; k++)
+			put(CH_MMC5_SQUARE1 + k, core.expLevel[3 + k] * unitMMC5);
+	}
+	if(m_expansion & ChipS5B)
+	{
+		for(int k = 0; k < 3; k++)
+			put(CH_S5B_1 + k, core.expLevel[5 + k] * unitS5B);
+	}
+	if((m_expansion & ChipVRC7) && core.opll != nullptr)
+	{
+		for(int k = 0; k < 6; k++)
+			put(CH_VRC7_1 + k, core.opll->ch_out[k] * 4.6 / 65536.0);
 	}
 }
 

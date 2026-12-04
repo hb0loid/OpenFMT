@@ -605,7 +605,9 @@ public:
 	void Write(uint16 address, uint8 value);
 	void SetSample(const DSample *sample);
 	// Выход за count отсчётов микшера: две дорожки (меандры, TND) через Blip.
-	void Render(int32 *target, size_t count, double gain, uint32 rate, ChannelScopes *scopes, CHANNELINDEX scopeChannel);
+	// scopeMap: канал FT -> канал OpenMPT для осциллографов (CHANNELINDEX_INVALID — не показывать).
+	using ScopeMap = std::array<CHANNELINDEX, CH_COUNT>;
+	void Render(int32 *target, size_t count, double gain, uint32 rate, ChannelScopes *scopes = nullptr, const ScopeMap *scopeMap = nullptr);
 	void SetMask(int mask);
 	void Advance(size_t count, uint32 rate);
 	void SetExpansion(uint8 expansion) { m_expansion = expansion; }
@@ -614,6 +616,8 @@ public:
 
 private:
 	void MixExpansion(int lane, int slot, int channel, int32 level, double position);
+	void RenderScopes(ChannelScopes &scopes, const ScopeMap &scopeMap, size_t index, double gain, double dcCoef,
+		double unit2A03, double unitN163, double unitFDS, double unitVRC6, double unitMMC5, double unitS5B);
 	void RunExpansions(uint32 total, double clocksPerSample, bool render);
 
 	// Ядро nsfplay; его заголовки объявляют макросы (External, INLINE),
@@ -629,6 +633,7 @@ private:
 	double m_dc[2]{};
 	bool m_dcPending = true;
 	double m_n163LowPass = 0.0;
+	std::array<double, CH_COUNT> m_scopeDC{};  // убранная постоянная по каналам для осциллографов
 	uint8 m_expansion = 0;
 	int m_n163Mask = 0;
 	bool m_externalOPLL = false;

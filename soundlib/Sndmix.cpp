@@ -333,7 +333,20 @@ samplecount_t CSoundFile::Read(samplecount_t count, IAudioTarget &target, IAudio
 			// уровень песен с N163 остался прежним. ×0,9795 (−0,18 дБ) — общий сдвиг
 			// против выгрузки Dn по набору из 38 песен после учёта округления.
 			const double gain = 134217728.0 * (m_OPLVolumeFactor * m_nVSTiVolume / 48) / 65536.0 * (1.82 / 0.87193) * 0.9795;
-			m_famiChip->Apu().Render(MixSoundBuffer, countChunk, gain, m_MixerSettings.gdwMixingFreq, nullptr, 0);
+			// Осциллографы по каналам: какой канал FT в какой канал OpenMPT.
+			ChannelScopes *const scopes = (m_channelScopes != nullptr && m_channelScopes->IsEnabled()) ? m_channelScopes : nullptr;
+			FamiTracker::APU::ScopeMap scopeMap;
+			scopeMap.fill(CHANNELINDEX_INVALID);
+			if(scopes != nullptr && m_famiTracker)
+			{
+				const auto &map = m_famiTracker->channelMap;
+				for(CHANNELINDEX c = 0; c < GetNumChannels() && c < map.size(); c++)
+				{
+					if(map[c] >= 0 && map[c] < FamiTracker::CH_COUNT)
+						scopeMap[map[c]] = c;
+				}
+			}
+			m_famiChip->Apu().Render(MixSoundBuffer, countChunk, gain, m_MixerSettings.gdwMixingFreq, scopes, scopes ? &scopeMap : nullptr);
 		}
 
 #ifndef NO_REVERB
