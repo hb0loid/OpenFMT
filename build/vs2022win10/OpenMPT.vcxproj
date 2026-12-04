@@ -1833,6 +1833,7 @@
     <ClInclude Include="..\..\mptrack\dlg_misc.h" />
     <ClInclude Include="..\..\mptrack\mod2midi.h" />
     <ClInclude Include="..\..\mptrack\mod2wave.h" />
+    <ClInclude Include="..\..\mptrack\plugins\BuiltinEffectEditor.h" />
     <ClInclude Include="..\..\mptrack\plugins\LFOPluginEditor.h" />
     <ClInclude Include="..\..\mptrack\plugins\MidiInOut.h" />
     <ClInclude Include="..\..\mptrack\plugins\MidiInOutEditor.h" />
@@ -2312,6 +2313,7 @@
     <ClCompile Include="..\..\mptrack\WineSoundDeviceStub.cpp" />
     <ClCompile Include="..\..\mptrack\dlg_misc.cpp" />
     <ClCompile Include="..\..\mptrack\mod2midi.cpp" />
+    <ClCompile Include="..\..\mptrack\plugins\BuiltinEffectEditor.cpp" />
     <ClCompile Include="..\..\mptrack\plugins\LFOPluginEditor.cpp" />
     <ClCompile Include="..\..\mptrack\plugins\MidiInOut.cpp" />
     <ClCompile Include="..\..\mptrack\plugins\MidiInOutEditor.cpp" />

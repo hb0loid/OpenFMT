@@ -12,6 +12,9 @@
 
 #include "BuiltinEffect.h"
 #include "../Sndfile.h"
+#ifdef MODPLUG_TRACKER
+#include "../../mptrack/plugins/BuiltinEffectEditor.h"
+#endif // MODPLUG_TRACKER
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -139,6 +142,34 @@ CString BuiltinEffect::GetParamLabel(PlugParamIndex param)
 CString BuiltinEffect::GetParamDisplay(PlugParamIndex param)
 {
 	return param < m_param.size() ? Display(param) : CString();
+}
+
+
+CAbstractVstEditor *BuiltinEffect::OpenEditor()
+{
+	try
+	{
+		return new BuiltinEffectEditor(*this);
+	} catch(mpt::out_of_memory e)
+	{
+		mpt::delete_out_of_memory(e);
+		return nullptr;
+	}
+}
+
+
+std::vector<BuiltinEffect::EditorGroup> BuiltinEffect::EditorGroups() const
+{
+	EditorGroup all{"", {}};
+	for(PlugParamIndex i = 0; i < m_param.size(); i++)
+		all.params.push_back(i);
+	return {all};
+}
+
+
+bool BuiltinEffect::IsBipolar(PlugParamIndex param) const
+{
+	return param < m_param.size() && m_info[param].defaultValue == 0.5f && !strcmp(m_info[param].label, "dB");
 }
 
 

@@ -906,6 +906,9 @@
     <ClInclude Include="..\..\mptrack\mod2wave.h">
       <Filter>mptrack</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\mptrack\plugins\BuiltinEffectEditor.h">
+      <Filter>mptrack\plugins</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\mptrack\plugins\LFOPluginEditor.h">
       <Filter>mptrack\plugins</Filter>
     </ClInclude>
@@ -2296,6 +2299,9 @@
     </ClCompile>
     <ClCompile Include="..\..\mptrack\mod2midi.cpp">
       <Filter>mptrack</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\mptrack\plugins\BuiltinEffectEditor.cpp">
+      <Filter>mptrack\plugins</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\plugins\LFOPluginEditor.cpp">
       <Filter>mptrack\plugins</Filter>

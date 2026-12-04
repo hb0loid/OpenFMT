@@ -49,6 +49,11 @@ protected:
 	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
 #ifdef MODPLUG_TRACKER
 	CString Display(PlugParamIndex param) override;
+public:
+	std::vector<EditorGroup> EditorGroups() const override;
+	void FillGraph(GraphData &graph) const override;
+	int ParamSteps(PlugParamIndex param) const override { return (param == kDelayLeft || param == kDelayRight) ? 63 : 0; }
+protected:
 #endif
 	double SamplesPerRow() const;
 	float TargetDelay(int channel) const;

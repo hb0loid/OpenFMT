@@ -29,6 +29,8 @@ struct Biquad
 	void Set(Type type, double freq, double q, double gainDB, double rate);
 	void Off() { active = false; }
 	void Reset() { z1 = {}; z2 = {}; }
+	// Усиление на частоте w (радианы на отсчёт).
+	double Magnitude(double w) const;
 	float Run(int c, float x)
 	{
 		const double y = b0 * x + z1[c];
@@ -55,6 +57,10 @@ protected:
 	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
 #ifdef MODPLUG_TRACKER
 	CString Display(PlugParamIndex param) override;
+public:
+	std::vector<EditorGroup> EditorGroups() const override;
+	void FillGraph(GraphData &graph) const override;
+protected:
 #endif
 	std::array<Biquad, 5> m_bands;
 	float m_output = 1.0f;
@@ -77,6 +83,10 @@ protected:
 	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
 #ifdef MODPLUG_TRACKER
 	CString Display(PlugParamIndex param) override;
+public:
+	std::vector<EditorGroup> EditorGroups() const override;
+	void FillGraph(GraphData &graph) const override;
+protected:
 #endif
 	struct Comb
 	{
@@ -115,6 +125,11 @@ protected:
 	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
 #ifdef MODPLUG_TRACKER
 	CString Display(PlugParamIndex param) override;
+public:
+	std::vector<EditorGroup> EditorGroups() const override;
+	void FillGraph(GraphData &graph) const override;
+	int ParamSteps(PlugParamIndex param) const override { return param == kBits ? 15 : 0; }
+protected:
 #endif
 	int Bits() const;
 	float m_drive = 1, m_levels = 0, m_step = 1, m_phase = 0, m_dry = 0, m_wet = 1, m_output = 1;
@@ -139,6 +154,12 @@ protected:
 	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
 #ifdef MODPLUG_TRACKER
 	CString Display(PlugParamIndex param) override;
+public:
+	std::vector<EditorGroup> EditorGroups() const override;
+	void FillGraph(GraphData &graph) const override;
+	bool HasMeter() const override { return true; }
+	float Meter() const override { return m_reduction; }
+protected:
 #endif
 	float m_threshold = 0, m_ratio = 1, m_knee = 0, m_attack = 0, m_release = 0, m_makeup = 1, m_mix = 1;
 	float m_reduction = 0;  // текущее ослабление, дБ (<= 0)

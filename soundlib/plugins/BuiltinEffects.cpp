@@ -78,6 +78,18 @@ void Biquad::Set(Type type, double freq, double q, double gainDB, double rate)
 }
 
 
+double Biquad::Magnitude(double w) const
+{
+	if(!active)
+		return 1.0;
+	// |H(e^jw)| = |b0 + b1 z^-1 + b2 z^-2| / |1 + a1 z^-1 + a2 z^-2|
+	const double c1 = std::cos(w), s1 = std::sin(w), c2 = std::cos(2 * w), s2 = std::sin(2 * w);
+	const double nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2);
+	const double dr = 1 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
+	return std::sqrt((nr * nr + ni * ni) / std::max(dr * dr + di * di, 1e-30));
+}
+
+
 //////////////////////////////////////////////////////////////////////////
 // Equalizer
 
@@ -528,5 +540,216 @@ CString BusCompressor::Display(PlugParamIndex param)
 	}
 }
 #endif
+
+
+
+#ifdef MODPLUG_TRACKER
+
+//////////////////////////////////////////////////////////////////////////
+// Окна эффектов: группы ручек и графики
+
+namespace
+{
+std::vector<double> Steps(double from, double to, double step)
+{
+	std::vector<double> v;
+	for(double x = from; x <= to + step * 1e-6; x += step)
+		v.push_back(x);
+	return v;
+}
+
+float ToDecibels(double gain, float floor)
+{
+	return gain > 0 ? std::max(floor, static_cast<float>(20.0 * std::log10(gain))) : floor;
+}
+}
+
+
+std::vector<BuiltinEffect::EditorGroup> Equalizer::EditorGroups() const
+{
+	return {{"Low", {kLowCut, kLowGain, kLowFreq}}, {"Mid", {kMidGain, kMidFreq, kMidQ}}, {"High", {kHighGain, kHighFreq, kHighCut}}, {"Out", {kOutput}}};
+}
+
+
+void Equalizer::FillGraph(GraphData &graph) const
+{
+	const double rate = SampleRate() ? SampleRate() : 48000;
+	graph.style = GraphData::Lines;
+	graph.xMin = 20;
+	graph.xMax = std::min(20000.0, rate / 2);
+	graph.xLog = true;
+	graph.xUnit = "Hz";
+	graph.yMin = -18;
+	graph.yMax = 18;
+	graph.yUnit = "dB";
+	graph.xGrid = {50, 100, 200, 500, 1000, 2000, 5000, 10000};
+	graph.yGrid = Steps(-12, 12, 6);
+	const double output = DecibelsToGain(Linear(Param(kOutput), -12.0, 12.0));
+	constexpr int points = 400;
+	graph.curves[0].resize(points);
+	for(int i = 0; i < points; i++)
+	{
+		const double freq = graph.xMin * std::pow(graph.xMax / graph.xMin, i / (points - 1.0));
+		double gain = output;
+		for(const auto &band : m_bands)
+			gain *= band.Magnitude(2.0 * Pi * freq / rate);
+		graph.curves[0][i] = ToDecibels(gain, -100.0f);
+	}
+}
+
+
+std::vector<BuiltinEffect::EditorGroup> RoomReverb::EditorGroups() const
+{
+	return {{"Room", {kRoomSize, kDamping, kWidth}}, {"Tail", {kPreDelay, kLowCut}}, {"Mix", {kDry, kWet}}};
+}
+
+
+void RoomReverb::FillGraph(GraphData &graph) const
+{
+	// Спад хвоста: каждый гребенчатый фильтр теряет за проход долю feedback
+	// (на высоких ещё и фильтр затухания). Первая кривая — низы, вторая — верх.
+	const double feedback = Param(kRoomSize) * ScaleRoom + OffsetRoom, damp = Param(kDamping) * ScaleDamp;
+	const double loss[2] = {feedback, feedback * (1.0 - damp) / (1.0 + damp)};
+	const double preDelay = Linear(Param(kPreDelay), 0.0, MaxPreDelayMs) / 1000.0;
+	const auto level = [&](int band, double t)
+	{
+		if(t < preDelay)
+			return -100.0;
+		double energy = 0;
+		for(int comb : CombTuning)
+			energy += std::pow(loss[band], 2.0 * (t - preDelay) * 44100.0 / comb);
+		return 10.0 * std::log10(std::max(energy / 8.0, 1e-12));
+	};
+	double rt60[2] = {};
+	for(int band = 0; band < 2; band++)
+	{
+		double lo = preDelay, hi = 60.0;
+		for(int i = 0; i < 50; i++)
+		{
+			const double mid = (lo + hi) / 2;
+			(level(band, mid) > -60.0 ? lo : hi) = mid;
+		}
+		rt60[band] = lo - preDelay;
+	}
+	double span = 1;
+	for(double s : {1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0})
+	{
+		span = s;
+		if(s >= preDelay + rt60[0] * 1.1)
+			break;
+	}
+	graph.style = GraphData::Lines;
+	graph.xMin = 0;
+	graph.xMax = span;
+	graph.xUnit = "s";
+	graph.yMin = -66;
+	graph.yMax = 3;
+	graph.yUnit = "dB";
+	graph.xGrid = Steps(0, span, span <= 3 ? 0.5 : (span <= 8 ? 1 : 2));
+	graph.yGrid = Steps(-60, 0, 12);
+	constexpr int points = 300;
+	for(int band = 0; band < 2; band++)
+	{
+		graph.curves[band].resize(points);
+		for(int i = 0; i < points; i++)
+			graph.curves[band][i] = static_cast<float>(level(band, span * i / (points - 1.0)));
+	}
+	graph.caption.Format(_T("RT60: lows %.2f s, highs %.2f s"), rt60[0], rt60[1]);
+}
+
+
+std::vector<BuiltinEffect::EditorGroup> Bitcrusher::EditorGroups() const
+{
+	return {{"Crush", {kDrive, kBits, kRate, kTone}}, {"Mix", {kDry, kWet, kOutput}}};
+}
+
+
+void Bitcrusher::FillGraph(GraphData &graph) const
+{
+	// Синус 100 Гц через огрубление при 48 кГц; второй период, чтобы фильтр успел войти в режим.
+	constexpr double rate = 48000, freq = 100, amplitude = 0.7;
+	constexpr int period = static_cast<int>(rate / freq);
+	const float drive = static_cast<float>(DecibelsToGain(Linear(Param(kDrive), 0.0, 36.0)));
+	const float levels = Bits() < 16 ? static_cast<float>(1 << (Bits() - 1)) : 0.0f;
+	const float step = Param(kRate) < 1.0f ? static_cast<float>(std::min(1.0, CrushRate(Param(kRate)) / rate)) : 1.0f;
+	const float output = static_cast<float>(DecibelsToGain(Linear(Param(kOutput), -12.0, 12.0)));
+	Biquad tone;
+	if(Param(kTone) < 1.0f)
+		tone.Set(Biquad::HighCut, CrushTone(Param(kTone)), 0.7071, 0, rate);
+	float phase = 1.0f, hold = 0.0f;
+	graph.curves[0].resize(period + 1);
+	graph.curves[1].resize(period + 1);
+	for(int i = 0; i <= 2 * period; i++)
+	{
+		const float in = static_cast<float>(amplitude * std::sin(2.0 * Pi * i / period));
+		phase += step;
+		if(phase >= 1.0f)
+		{
+			phase -= std::floor(phase);
+			float x = in;
+			if(drive > 1.0001f)
+				x = std::tanh(x * drive);
+			if(levels > 0)
+				x = std::round(x * levels) / levels;
+			hold = x;
+		}
+		const float y = tone.active ? tone.Run(0, hold) : hold;
+		if(i >= period)
+		{
+			graph.curves[0][i - period] = (in * Param(kDry) + y * Param(kWet)) * output;
+			graph.curves[1][i - period] = in;
+		}
+	}
+	graph.style = GraphData::Lines;
+	graph.xMin = 0;
+	graph.xMax = 1000.0 / freq;
+	graph.xUnit = "ms";
+	graph.yMin = -1.25;
+	graph.yMax = 1.25;
+	graph.xGrid = Steps(0, graph.xMax, 2);
+	graph.yGrid = {-1, -0.5, 0, 0.5, 1};
+}
+
+
+std::vector<BuiltinEffect::EditorGroup> BusCompressor::EditorGroups() const
+{
+	return {{"Dynamics", {kThreshold, kRatio, kKnee}}, {"Timing", {kAttack, kRelease}}, {"Output", {kMakeup, kMix}}};
+}
+
+
+void BusCompressor::FillGraph(GraphData &graph) const
+{
+	// Уровень на выходе при ровном сигнале на входе: та же формула, что в обработке.
+	graph.style = GraphData::Lines;
+	graph.xMin = -60;
+	graph.xMax = 0;
+	graph.xUnit = "dB";
+	graph.yMin = -60;
+	graph.yMax = 12;
+	graph.yUnit = "dB";
+	graph.xGrid = Steps(-48, -12, 12);
+	graph.yGrid = Steps(-48, 0, 12);
+	constexpr int points = 241;
+	const float slope = 1.0f - 1.0f / m_ratio;
+	graph.curves[0].resize(points);
+	graph.curves[1].resize(points);
+	for(int i = 0; i < points; i++)
+	{
+		const float level = static_cast<float>(graph.xMin + (graph.xMax - graph.xMin) * i / (points - 1.0));
+		const float over = level - m_threshold;
+		float reduction;
+		if(2.0f * over <= -m_knee)
+			reduction = 0.0f;
+		else if(2.0f * std::abs(over) < m_knee)
+			reduction = -slope * (over + m_knee / 2.0f) * (over + m_knee / 2.0f) / (2.0f * m_knee);
+		else
+			reduction = -slope * over;
+		const double gain = (1.0f - m_mix) + std::pow(10.0f, reduction / 20.0f) * m_makeup * m_mix;
+		graph.curves[0][i] = level + ToDecibels(gain, -100.0f);
+		graph.curves[1][i] = level;
+	}
+}
+
+#endif // MODPLUG_TRACKER
 
 OPENMPT_NAMESPACE_END

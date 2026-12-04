@@ -162,6 +162,52 @@ CString TempoEcho::Display(PlugParamIndex param)
 	return BuiltinEffect::Display(param);
 }
 
+
+
+std::vector<BuiltinEffect::EditorGroup> TempoEcho::EditorGroups() const
+{
+	return {{"Delay", {kDelayLeft, kDelayRight}}, {"Repeats", {kFeedback, kPingPong, kDamping}}, {"Mix", {kDry, kWet}}};
+}
+
+
+void TempoEcho::FillGraph(GraphData &graph) const
+{
+	// Повторы одного удара по сетке в полстроки: та же схема, что в обработке, без затухания.
+	const int delay[2] = {static_cast<int>(Rows(Param(kDelayLeft)) * 2), static_cast<int>(Rows(Param(kDelayRight)) * 2)};
+	int rows = 8;
+	while(rows < 64 && rows < std::max(delay[0], delay[1]) * 3)
+		rows *= 2;
+	const int slots = rows * 2 + 1;
+	const float feedback = Param(kFeedback) * MaxFeedback, cross = Param(kPingPong);
+	std::vector<float> line[2];
+	for(int c = 0; c < 2; c++)
+	{
+		line[c].assign(slots, 0.0f);
+		graph.curves[c].assign(slots, 0.0f);
+	}
+	for(int k = 0; k < slots; k++)
+	{
+		float delayed[2];
+		for(int c = 0; c < 2; c++)
+			delayed[c] = k >= delay[c] ? line[c][k - delay[c]] : 0.0f;
+		for(int c = 0; c < 2; c++)
+		{
+			const float in = k == 0 ? 1.0f : 0.0f;
+			line[c][k] = in + (delayed[c] * (1.0f - cross) + delayed[1 - c] * cross) * feedback;
+			graph.curves[c][k] = in * Param(kDry) + delayed[c] * Param(kWet);
+		}
+	}
+	graph.style = GraphData::Stems;
+	graph.xMin = 0;
+	graph.xMax = rows;
+	graph.xUnit = "rows";
+	graph.yMin = -1;
+	graph.yMax = 1;
+	for(int r = 4; r < rows; r += (rows <= 16 ? 4 : 8))
+		graph.xGrid.push_back(r);
+	graph.caption.Format(_T("1 row = %.0f ms"), SamplesPerRow() * 1000.0 / m_SndFile.GetSampleRate());
+}
+
 #endif // MODPLUG_TRACKER
 
 OPENMPT_NAMESPACE_END

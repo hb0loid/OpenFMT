@@ -1,0 +1,577 @@
+/*
+ * BuiltinEffectEditor.cpp
+ * -----------------------
+ * Purpose: Window of OpenFMT's built-in effects: a graph of what the effect does and knobs.
+ * Notes  : Knobs: drag up or down (Shift for fine steps), mouse wheel, double click resets.
+ * Authors: OpenFMT contributors
+ * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
+ */
+
+
+#include "stdafx.h"
+
+#include "BuiltinEffectEditor.h"
+#include "../HighDPISupport.h"
+#include "../resource.h"
+#include <atlbase.h>
+#include <gdiplus.h>
+
+OPENMPT_NAMESPACE_BEGIN
+
+namespace
+{
+constexpr UINT_PTR RefreshTimer = 1;
+
+// Окно всегда тёмное, как у отдельных эффектов в других программах.
+const COLORREF ColorBack = RGB(36, 38, 42);
+const COLORREF ColorGroup = RGB(45, 48, 53);
+const COLORREF ColorGroupEdge = RGB(60, 64, 70);
+const COLORREF ColorGraph = RGB(23, 25, 28);
+const COLORREF ColorGrid = RGB(50, 54, 60);
+const COLORREF ColorText = RGB(205, 209, 215);
+const COLORREF ColorDim = RGB(128, 134, 143);
+const COLORREF ColorAccent = RGB(255, 166, 77);
+const COLORREF ColorSecond = RGB(96, 170, 255);
+const COLORREF ColorKnob = RGB(62, 66, 73);
+const COLORREF ColorTrack = RGB(74, 79, 87);
+const COLORREF ColorMeter = RGB(240, 96, 80);
+
+Gdiplus::Color GdiColor(COLORREF c, BYTE alpha = 255)
+{
+	return Gdiplus::Color(alpha, GetRValue(c), GetGValue(c), GetBValue(c));
+}
+
+// Подпись деления: 1000 и больше — с «k».
+CString GridLabel(double v)
+{
+	CString s;
+	if(std::abs(v) >= 1000.0)
+		s.Format(_T("%gk"), v / 1000.0);
+	else
+		s.Format(_T("%g"), v);
+	return s;
+}
+}
+
+
+BEGIN_MESSAGE_MAP(BuiltinEffectPanel, CWnd)
+	ON_WM_PAINT()
+	ON_WM_ERASEBKGND()
+	ON_WM_LBUTTONDOWN()
+	ON_WM_LBUTTONUP()
+	ON_WM_LBUTTONDBLCLK()
+	ON_WM_MOUSEMOVE()
+	ON_WM_MOUSEWHEEL()
+	ON_WM_CAPTURECHANGED()
+	ON_WM_TIMER()
+	ON_WM_DESTROY()
+END_MESSAGE_MAP()
+
+
+bool BuiltinEffectPanel::Create(CWnd *parent)
+{
+	const CString className = AfxRegisterWndClass(CS_DBLCLKS, ::LoadCursor(nullptr, IDC_ARROW));
+	if(!CWnd::Create(className, _T(""), WS_CHILD | WS_VISIBLE, CRect(0, 0, 100, 100), parent, 1))
+		return false;
+	HighDPISupport::CreateGUIFont(m_font, m_hWnd);
+	LOGFONT lf{};
+	m_font.GetLogFont(&lf);
+	lf.lfWeight = FW_BOLD;
+	m_boldFont.CreateFontIndirect(&lf);
+	m_font.GetLogFont(&lf);
+	lf.lfHeight = lf.lfHeight * 7 / 8;
+	m_smallFont.CreateFontIndirect(&lf);
+	Layout();
+	Refresh();
+	SetTimer(RefreshTimer, 40, nullptr);
+	return true;
+}
+
+
+int BuiltinEffectPanel::Px(int v) const
+{
+	return HighDPISupport::ScalePixels(v, m_hWnd);
+}
+
+
+void BuiltinEffectPanel::Layout()
+{
+	const int margin = Px(12), cellW = Px(68), header = Px(20), cellH = Px(80), pad = Px(6), gap = Px(10);
+	const auto groups = m_effect.EditorGroups();
+	int groupsWidth = 0;
+	for(const auto &g : groups)
+		groupsWidth += static_cast<int>(g.params.size()) * cellW + 2 * pad;
+	groupsWidth += gap * static_cast<int>(groups.size() - 1);
+	const int width = std::max(groupsWidth, Px(520)) + 2 * margin;
+	const int graphH = Px(180);
+
+	const int meterW = m_effect.HasMeter() ? Px(30) : 0;
+	m_graphRect.SetRect(margin, margin, width - margin - (meterW ? meterW + gap : 0), margin + graphH);
+	m_meterRect.SetRect(width - margin - meterW, margin, width - margin, margin + graphH);
+
+	const int top = m_graphRect.bottom + gap;
+	int x = margin + (width - 2 * margin - groupsWidth) / 2;
+	m_knobs.clear();
+	m_groups.clear();
+	for(const auto &g : groups)
+	{
+		const int w = static_cast<int>(g.params.size()) * cellW + 2 * pad;
+		m_groups.push_back({mpt::ToCString(mpt::Charset::ASCII, g.name), CRect(x, top, x + w, top + header + cellH + pad)});
+		int cx = x + pad;
+		for(PlugParamIndex p : g.params)
+		{
+			Knob knob{p, CRect(cx, top + header, cx + cellW, top + header + cellH), {}};
+			const int d = Px(42), mid = knob.cell.CenterPoint().x, dialTop = knob.cell.top + Px(17);
+			knob.dial.SetRect(mid - d / 2, dialTop, mid + d / 2, dialTop + d);
+			m_knobs.push_back(knob);
+			cx += cellW;
+		}
+		x += w + gap;
+	}
+	m_size = CSize(width, top + header + cellH + pad + margin);
+	SetWindowPos(nullptr, 0, 0, m_size.cx, m_size.cy, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
+}
+
+
+void BuiltinEffectPanel::Refresh()
+{
+	if(!m_hWnd)
+		return;
+	std::vector<float> values(m_effect.GetNumParameters());
+	for(PlugParamIndex i = 0; i < values.size(); i++)
+		values[i] = m_effect.GetParameter(i);
+	BuiltinEffect::GraphData graph;
+	m_effect.FillGraph(graph);
+	const bool changed = values != m_values || graph.curves[0] != m_graph.curves[0] || graph.curves[1] != m_graph.curves[1] || graph.caption != m_graph.caption;
+	if(changed)
+	{
+		m_values = std::move(values);
+		m_graph = std::move(graph);
+		Invalidate(FALSE);
+	}
+	if(m_effect.HasMeter())
+	{
+		const float meter = std::round(m_effect.Meter() * 10.0f) / 10.0f;
+		if(meter != m_meter)
+		{
+			m_meter = meter;
+			if(!changed)
+				InvalidateRect(m_meterRect, FALSE);
+		}
+	}
+}
+
+
+int BuiltinEffectPanel::KnobAt(CPoint pt) const
+{
+	for(size_t i = 0; i < m_knobs.size(); i++)
+	{
+		if(m_knobs[i].cell.PtInRect(pt))
+			return static_cast<int>(i);
+	}
+	return -1;
+}
+
+
+void BuiltinEffectPanel::SetValue(PlugParamIndex param, float value)
+{
+	value = std::clamp(value, 0.0f, 1.0f);
+	if(const int steps = m_effect.ParamSteps(param); steps > 0)
+		value = std::round(value * steps) / steps;
+	if(value == m_effect.GetParameter(param))
+		return;
+	m_effect.SetParameter(param, value);
+	m_effect.AutomateParameter(param);
+	Refresh();
+}
+
+
+CString BuiltinEffectPanel::ValueText(PlugParamIndex param)
+{
+	CString value = m_effect.GetParamDisplay(param), label = m_effect.GetParamLabel(param);
+	if(value == _T("off") || label.IsEmpty())
+		return value;
+	if(label == _T("%") || label == _T(":1"))
+		return value + label;
+	if(value.Right(2) == _T(" k"))
+		return value + label;  // «1.26 k» + «Hz» = «1.26 kHz»
+	return value + _T(" ") + label;
+}
+
+
+void BuiltinEffectPanel::OnPaint()
+{
+	CPaintDC paintDC(this);
+	CRect client;
+	GetClientRect(client);
+	CDC dc;
+	dc.CreateCompatibleDC(&paintDC);
+	CBitmap bitmap;
+	bitmap.CreateCompatibleBitmap(&paintDC, client.Width(), client.Height());
+	CBitmap *oldBitmap = dc.SelectObject(&bitmap);
+	CFont *oldFont = dc.SelectObject(&m_font);
+	dc.SetBkMode(TRANSPARENT);
+	dc.FillSolidRect(client, ColorBack);
+
+	{
+		Gdiplus::Graphics gfx(dc.m_hDC);
+		gfx.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+		gfx.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+
+		// Рамки групп с заголовками.
+		for(const auto &g : m_groups)
+		{
+			Gdiplus::GraphicsPath path;
+			const float r = static_cast<float>(Px(6));
+			const Gdiplus::RectF rc(static_cast<float>(g.frame.left), static_cast<float>(g.frame.top), static_cast<float>(g.frame.Width()), static_cast<float>(g.frame.Height()));
+			path.AddArc(rc.X, rc.Y, 2 * r, 2 * r, 180, 90);
+			path.AddArc(rc.GetRight() - 2 * r, rc.Y, 2 * r, 2 * r, 270, 90);
+			path.AddArc(rc.GetRight() - 2 * r, rc.GetBottom() - 2 * r, 2 * r, 2 * r, 0, 90);
+			path.AddArc(rc.X, rc.GetBottom() - 2 * r, 2 * r, 2 * r, 90, 90);
+			path.CloseFigure();
+			Gdiplus::SolidBrush brush(GdiColor(ColorGroup));
+			gfx.FillPath(&brush, &path);
+			Gdiplus::Pen pen(GdiColor(ColorGroupEdge), 1.0f);
+			gfx.DrawPath(&pen, &path);
+		}
+		gfx.Flush(Gdiplus::FlushIntentionSync);
+		dc.SelectObject(&m_boldFont);
+		dc.SetTextColor(ColorDim);
+		for(const auto &g : m_groups)
+		{
+			CRect rc(g.frame.left, g.frame.top + Px(3), g.frame.right, g.frame.top + Px(19));
+			dc.DrawText(g.name, rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+		}
+		dc.SelectObject(&m_font);
+
+		DrawGraph(dc, &gfx);
+		for(size_t i = 0; i < m_knobs.size(); i++)
+			DrawKnob(dc, &gfx, m_knobs[i], static_cast<int>(i) == m_dragKnob);
+	}
+	if(m_effect.HasMeter())
+		DrawMeter(dc);
+
+	paintDC.BitBlt(0, 0, client.Width(), client.Height(), &dc, 0, 0, SRCCOPY);
+	dc.SelectObject(oldFont);
+	dc.SelectObject(oldBitmap);
+}
+
+
+void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics)
+{
+	Gdiplus::Graphics &gfx = *static_cast<Gdiplus::Graphics *>(graphics);
+	const CRect &rc = m_graphRect;
+	dc.FillSolidRect(rc, ColorGraph);
+	const auto &g = m_graph;
+	if(g.style == BuiltinEffect::GraphData::None)
+		return;
+
+	// У столбиков отступ по краям, чтобы крайние точки не обрезались.
+	const bool stems = g.style == BuiltinEffect::GraphData::Stems;
+	const float left = static_cast<float>(rc.left + (stems ? Px(24) : 0)), span = static_cast<float>(rc.Width() - 1 - (stems ? Px(24) + Px(10) : 0));
+	const auto mapX = [&](double x)
+	{
+		const double f = g.xLog ? std::log(x / g.xMin) / std::log(g.xMax / g.xMin) : (x - g.xMin) / (g.xMax - g.xMin);
+		return static_cast<float>(left + f * span);
+	};
+	const auto mapY = [&](double y)
+	{
+		y = std::clamp(y, g.yMin - (g.yMax - g.yMin) * 0.05, g.yMax + (g.yMax - g.yMin) * 0.05);
+		return static_cast<float>(rc.bottom - 1 - (y - g.yMin) / (g.yMax - g.yMin) * (rc.Height() - 1));
+	};
+
+	// Сетка с подписями.
+	dc.SelectObject(&m_smallFont);
+	dc.SetTextColor(ColorDim);
+	for(double x : g.xGrid)
+	{
+		const int px = static_cast<int>(mapX(x));
+		if(px < rc.left + Px(4) || px > rc.right - Px(30))
+			continue;  // на краю подпись наезжает на единицы
+		dc.FillSolidRect(px, rc.top, 1, rc.Height(), ColorGrid);
+		CRect text(px + Px(3), rc.bottom - Px(15), px + Px(60), rc.bottom - Px(2));
+		dc.DrawText(GridLabel(x), text, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+	}
+	if(!stems)
+	{
+		for(double y : g.yGrid)
+		{
+			const int py = static_cast<int>(mapY(y));
+			if(py < rc.top + Px(20) || py > rc.bottom - Px(4))
+				continue;
+			dc.FillSolidRect(rc.left, py, rc.Width(), 1, ColorGrid);
+			CRect text(rc.left + Px(4), py - Px(14), rc.left + Px(60), py);
+			dc.DrawText(GridLabel(y), text, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_BOTTOM);
+		}
+	}
+	CRect corner(rc.left + Px(4), rc.top + Px(3), rc.right - Px(6), rc.top + Px(18));
+	if(stems)
+	{
+		dc.SetTextColor(ColorAccent);
+		dc.DrawText(_T("L"), corner, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+		dc.SetTextColor(ColorSecond);
+		CRect bottom(corner.left, rc.bottom - Px(32), corner.right, rc.bottom - Px(17));
+		dc.DrawText(_T("R"), bottom, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+	} else if(*g.yUnit)
+	{
+		CRect unit(corner.left, corner.top, corner.right, corner.bottom);
+		dc.DrawText(mpt::ToCString(mpt::Charset::ASCII, g.yUnit), unit, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+	}
+	if(*g.xUnit)
+	{
+		CRect unit(rc.left, rc.bottom - Px(15), rc.right - Px(6), rc.bottom - Px(2));
+		dc.DrawText(mpt::ToCString(mpt::Charset::ASCII, g.xUnit), unit, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
+	}
+	dc.SetTextColor(ColorText);
+	dc.SelectObject(&m_font);
+	dc.DrawText(g.caption, corner, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
+
+	gfx.SetClip(Gdiplus::Rect(rc.left, rc.top, rc.Width(), rc.Height()));
+	const auto pointsOf = [&](const std::vector<float> &curve)
+	{
+		std::vector<Gdiplus::PointF> pts(curve.size());
+		for(size_t i = 0; i < curve.size(); i++)
+		{
+			const double f = curve.size() > 1 ? i / (curve.size() - 1.0) : 0.0;
+			pts[i] = Gdiplus::PointF(static_cast<float>(left + f * span), mapY(curve[i]));
+		}
+		return pts;
+	};
+	if(stems)
+	{
+		const float mid = (rc.top + rc.bottom) / 2.0f, half = rc.Height() / 2.0f - Px(18);
+		Gdiplus::Pen axis(GdiColor(ColorGrid), 1.0f);
+		gfx.DrawLine(&axis, static_cast<float>(rc.left), mid, static_cast<float>(rc.right), mid);
+		for(int c = 0; c < 2; c++)
+		{
+			const auto &curve = g.curves[c];
+			const COLORREF color = c ? ColorSecond : ColorAccent;
+			Gdiplus::Pen pen(GdiColor(color), static_cast<float>(Px(2)));
+			Gdiplus::SolidBrush dot(GdiColor(color));
+			const float r = static_cast<float>(Px(3));
+			for(size_t i = 0; i < curve.size(); i++)
+			{
+				if(curve[i] < 0.002f)
+					continue;
+				const float x = static_cast<float>(left + (curve.size() > 1 ? i / (curve.size() - 1.0) : 0.0) * span);
+				const float y = mid + (c ? 1.0f : -1.0f) * std::min(curve[i], 1.0f) * half;
+				gfx.DrawLine(&pen, x, mid, x, y);
+				gfx.FillEllipse(&dot, x - r, y - r, 2 * r, 2 * r);
+			}
+		}
+	} else
+	{
+		if(g.curves[1].size() > 1)
+		{
+			const auto pts = pointsOf(g.curves[1]);
+			Gdiplus::Pen pen(GdiColor(ColorSecond, 200), static_cast<float>(Px(2)) * 0.75f);
+			gfx.DrawLines(&pen, pts.data(), static_cast<INT>(pts.size()));
+		}
+		if(g.curves[0].size() > 1)
+		{
+			const auto pts = pointsOf(g.curves[0]);
+			Gdiplus::Pen pen(GdiColor(ColorAccent), static_cast<float>(Px(2)));
+			pen.SetLineJoin(Gdiplus::LineJoinRound);
+			gfx.DrawLines(&pen, pts.data(), static_cast<INT>(pts.size()));
+		}
+	}
+	gfx.ResetClip();
+	gfx.Flush(Gdiplus::FlushIntentionSync);
+}
+
+
+void BuiltinEffectPanel::DrawMeter(CDC &dc)
+{
+	// Ослабление компрессора: полоса растёт сверху вниз, шкала до -24 дБ.
+	const CRect &rc = m_meterRect;
+	dc.FillSolidRect(rc, ColorGraph);
+	const CRect bar(rc.left + Px(8), rc.top + Px(20), rc.right - Px(8), rc.bottom - Px(20));
+	dc.FillSolidRect(bar, ColorKnob);
+	const int fill = static_cast<int>(std::clamp(-m_meter / 24.0f, 0.0f, 1.0f) * bar.Height());
+	if(fill > 0)
+		dc.FillSolidRect(bar.left, bar.top, bar.Width(), fill, ColorMeter);
+	dc.SelectObject(&m_smallFont);
+	dc.SetTextColor(ColorDim);
+	for(int db : {6, 12, 18})
+	{
+		const int y = bar.top + bar.Height() * db / 24;
+		dc.FillSolidRect(bar.left - Px(3), y, Px(3), 1, ColorDim);
+	}
+	CRect title(rc.left, rc.top + Px(3), rc.right, rc.top + Px(18));
+	dc.DrawText(_T("GR"), title, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+	CString value;
+	value.Format(_T("%.1f"), m_meter);
+	dc.SetTextColor(ColorText);
+	CRect text(rc.left, rc.bottom - Px(18), rc.right, rc.bottom - Px(3));
+	dc.DrawText(value, text, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+	dc.SelectObject(&m_font);
+}
+
+
+void BuiltinEffectPanel::DrawKnob(CDC &dc, void *graphics, const Knob &knob, bool active)
+{
+	Gdiplus::Graphics &gfx = *static_cast<Gdiplus::Graphics *>(graphics);
+	const float value = knob.param < m_values.size() ? m_values[knob.param] : 0.0f;
+
+	dc.SetTextColor(ColorText);
+	CRect name(knob.cell.left, knob.cell.top, knob.cell.right, knob.dial.top - Px(1));
+	dc.DrawText(m_effect.GetParamName(knob.param), name, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+	dc.SetTextColor(active ? ColorAccent : ColorDim);
+	CRect valueRect(knob.cell.left, knob.dial.bottom + Px(2), knob.cell.right, knob.dial.bottom + Px(18));
+	dc.DrawText(ValueText(knob.param), valueRect, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+	// Дуга на 270 градусов: от 135 (низ слева) по часовой до 45 (низ справа).
+	const float stroke = static_cast<float>(Px(4));
+	const Gdiplus::RectF arc(knob.dial.left + stroke / 2, knob.dial.top + stroke / 2, knob.dial.Width() - stroke, knob.dial.Height() - stroke);
+	Gdiplus::Pen track(GdiColor(ColorTrack), stroke);
+	track.SetStartCap(Gdiplus::LineCapRound);
+	track.SetEndCap(Gdiplus::LineCapRound);
+	gfx.DrawArc(&track, arc, 135.0f, 270.0f);
+	const float from = m_effect.IsBipolar(knob.param) ? 0.5f : 0.0f;
+	if(std::abs(value - from) > 0.002f)
+	{
+		Gdiplus::Pen pen(GdiColor(ColorAccent), stroke);
+		pen.SetStartCap(Gdiplus::LineCapRound);
+		pen.SetEndCap(Gdiplus::LineCapRound);
+		gfx.DrawArc(&pen, arc, 135.0f + 270.0f * std::min(from, value), 270.0f * std::abs(value - from));
+	}
+
+	const float cx = knob.dial.left + knob.dial.Width() / 2.0f, cy = knob.dial.top + knob.dial.Height() / 2.0f;
+	const float body = knob.dial.Width() / 2.0f - stroke * 2.0f;
+	Gdiplus::SolidBrush brush(GdiColor(active ? ColorTrack : ColorKnob));
+	gfx.FillEllipse(&brush, cx - body, cy - body, 2 * body, 2 * body);
+	const double angle = (135.0 + 270.0 * value) * 3.14159265358979323846 / 180.0;
+	Gdiplus::Pen pointer(GdiColor(ColorText), static_cast<float>(Px(2)));
+	pointer.SetStartCap(Gdiplus::LineCapRound);
+	pointer.SetEndCap(Gdiplus::LineCapRound);
+	gfx.DrawLine(&pointer, cx + static_cast<float>(std::cos(angle)) * body * 0.3f, cy + static_cast<float>(std::sin(angle)) * body * 0.3f,
+		cx + static_cast<float>(std::cos(angle)) * body * 0.9f, cy + static_cast<float>(std::sin(angle)) * body * 0.9f);
+	gfx.Flush(Gdiplus::FlushIntentionSync);
+}
+
+
+void BuiltinEffectPanel::OnLButtonDown(UINT, CPoint pt)
+{
+	SetFocus();
+	m_dragKnob = KnobAt(pt);
+	if(m_dragKnob < 0)
+		return;
+	m_dragStartY = pt.y;
+	m_dragStartValue = m_effect.GetParameter(m_knobs[m_dragKnob].param);
+	SetCapture();
+	Invalidate(FALSE);
+}
+
+
+void BuiltinEffectPanel::OnMouseMove(UINT flags, CPoint pt)
+{
+	if(m_dragKnob < 0 || GetCapture() != this)
+		return;
+	// 200 точек на весь ход, с Shift — в десять раз точнее.
+	const float range = static_cast<float>(Px(200)) * ((flags & MK_SHIFT) ? 10.0f : 1.0f);
+	SetValue(m_knobs[m_dragKnob].param, m_dragStartValue + (m_dragStartY - pt.y) / range);
+}
+
+
+void BuiltinEffectPanel::OnLButtonUp(UINT, CPoint)
+{
+	if(GetCapture() == this)
+		ReleaseCapture();
+}
+
+
+void BuiltinEffectPanel::OnCaptureChanged(CWnd *wnd)
+{
+	CWnd::OnCaptureChanged(wnd);
+	if(m_dragKnob >= 0)
+	{
+		m_dragKnob = -1;
+		Invalidate(FALSE);
+	}
+}
+
+
+void BuiltinEffectPanel::OnLButtonDblClk(UINT, CPoint pt)
+{
+	if(const int knob = KnobAt(pt); knob >= 0)
+		SetValue(m_knobs[knob].param, m_effect.DefaultValue(m_knobs[knob].param));
+}
+
+
+BOOL BuiltinEffectPanel::OnMouseWheel(UINT flags, short delta, CPoint pt)
+{
+	ScreenToClient(&pt);
+	const int knob = KnobAt(pt);
+	if(knob < 0)
+		return FALSE;
+	const PlugParamIndex param = m_knobs[knob].param;
+	const int steps = m_effect.ParamSteps(param);
+	const float step = steps > 0 ? 1.0f / steps : ((flags & MK_SHIFT) ? 0.002f : 0.02f);
+	SetValue(param, m_effect.GetParameter(param) + step * delta / WHEEL_DELTA);
+	return TRUE;
+}
+
+
+void BuiltinEffectPanel::OnTimer(UINT_PTR id)
+{
+	if(id == RefreshTimer)
+		Refresh();
+	else
+		CWnd::OnTimer(id);
+}
+
+
+void BuiltinEffectPanel::OnDestroy()
+{
+	KillTimer(RefreshTimer);
+	CWnd::OnDestroy();
+}
+
+
+//////////////////////////////////////////////////////////////////////////
+// Окно
+
+BuiltinEffectEditor::BuiltinEffectEditor(BuiltinEffect &effect)
+	: CAbstractVstEditor(effect)
+	, m_panel(effect)
+{
+}
+
+
+bool BuiltinEffectEditor::OpenEditor(CWnd *parent)
+{
+	Create(IDD_PLUGINEDITOR, parent);
+	m_panel.Create(this);
+	const CSize size = m_panel.ContentSize();
+	SetSize(size.cx, size.cy);
+	return CAbstractVstEditor::OpenEditor(parent);
+}
+
+
+bool BuiltinEffectEditor::SetSize(int contentWidth, int contentHeight)
+{
+	if(contentWidth < 0 || contentHeight < 0 || !m_hWnd)
+		return false;
+	CRect rcWnd, rcClient;
+	GetWindowRect(&rcWnd);
+	GetClientRect(&rcClient);
+	WindowSizeAdjuster adjuster(*this);
+	SetWindowPos(nullptr, 0, 0, rcWnd.Width() - rcClient.Width() + contentWidth, rcWnd.Height() - rcClient.Height() + contentHeight, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
+	return true;
+}
+
+
+void BuiltinEffectEditor::UpdateParamDisplays()
+{
+	CAbstractVstEditor::UpdateParamDisplays();
+	m_panel.Refresh();
+}
+
+
+void BuiltinEffectEditor::UpdateParam(int32 param)
+{
+	CAbstractVstEditor::UpdateParam(param);
+	m_panel.Refresh();
+}
+
+OPENMPT_NAMESPACE_END
