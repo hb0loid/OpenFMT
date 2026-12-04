@@ -43,6 +43,9 @@ void Tables::Setup(bool newVibratoStyle, int n163Channels, int semitone, int cen
 		n163[i] = static_cast<uint32>(std::min(n, 0xFFFFL));
 		// CDetuneFDS (TRANSPOSE_FDS): period = freq * 65536 * 16 / clock.
 		fds[i] = static_cast<uint32>(std::lround((freq * 65536.0 * 16.0) / ClockNTSC));
+		// CDetuneSaw: period = clock / (14 * freq) - 1; CDetuneS5B: clock / (16 * freq).
+		saw[i] = static_cast<uint32>(std::lround((ClockNTSC / (freq * 14.0)) - 1.0));
+		s5b[i] = static_cast<uint32>(std::lround(ClockNTSC / (freq * 16.0)));
 	}
 	static constexpr double NewDepth[] = {1.0, 1.5, 2.5, 4.0, 5.0, 7.0, 10.0, 12.0, 14.0, 17.0, 22.0, 30.0, 44.0, 64.0, 96.0, 128.0};
 	static constexpr double OldDepth[] = {1.0, 1.0, 2.0, 3.0, 4.0, 7.0, 8.0, 15.0, 16.0, 31.0, 32.0, 63.0, 64.0, 127.0, 128.0, 255.0};
@@ -826,6 +829,8 @@ void Channel::InstTrigger()
 	h.dutyParam = h.defaultDuty;
 	if(IsActive())
 		SetVolume(h.defaultVolume);
+	if(h.sawtooth)
+		h.ignoreDuty = h.sequence[SEQ_VOLUME] != nullptr && h.sequence[SEQ_VOLUME]->setting == SettingVolume64Steps;
 	if(h.n163)
 		h.forceUpdate = true;
 	if(h.fds && h.instrument && h.instrument->type == INST_FDS)
@@ -990,6 +995,14 @@ void Channel::ProcessSequence(int index, int setting, int value)
 		SetPeriod(GetPeriod() + (value << 4));
 		break;
 	case SEQ_DUTYCYCLE:
+		if(m_pInstHandler && m_pInstHandler->s5b)
+		{
+			// CSeqInstHandlerS5B: старшие три бита — режим, младшие пять — частота шума.
+			SetDutyPeriod(value & 0xE0);
+			if(value & S5BModeNoise)
+				SetNoiseFreq(value & 0x1F);
+			break;
+		}
 		SetDutyPeriod(value);
 		break;
 	}
@@ -1917,6 +1930,748 @@ void Channel::UpdateFDSTables()
 
 
 //////////////////////////////////////////////////////////////////////////////
+// CChannelHandlerVRC6 (ChannelsVRC6.cpp, SeqInstHandlerSawtooth.cpp)
+
+namespace
+{
+constexpr int DutyVRC6From2A03[] = {1, 3, 7, 3};
+constexpr int Duty2A03FromVRC6[] = {0, 0, 1, 1, 1, 1, 2, 2};
+}  // namespace
+
+
+int Square2A03::ConvertDuty(int duty) const
+{
+	switch(m_iInstTypeCurrent)
+	{
+	case INST_VRC6: return Duty2A03FromVRC6[duty & 0x07];
+	case INST_S5B: return 0x02;
+	default: return duty;
+	}
+}
+
+
+void VRC6Channel::ResetChannel()
+{
+	m_pNoteLookupTable = (m_id == CH_VRC6_SAWTOOTH) ? m_tables->saw.data() : m_tables->ntsc.data();
+	Channel::ResetChannel();
+}
+
+
+bool VRC6Channel::HandleEffect(uint8 effNum, uint8 effParam)
+{
+	switch(effNum)
+	{
+	case EF_DUTY_CYCLE:
+		m_iDefaultDuty = m_iDutyPeriod = effParam;
+		break;
+	case EF_PHASE_RESET:
+		if(effParam == 0)
+			WriteRegister(static_cast<uint16>(Address() + 2), 0);
+		break;
+	default:
+		return Channel::HandleEffect(effNum, effParam);
+	}
+	return true;
+}
+
+
+bool VRC6Channel::CreateInstHandler(InstType type)
+{
+	switch(type)
+	{
+	case INST_2A03: case INST_VRC6: case INST_N163: case INST_S5B: case INST_FDS:
+		switch(m_iInstTypeCurrent)
+		{
+		case INST_2A03: case INST_VRC6: case INST_N163: case INST_S5B: case INST_FDS: break;
+		default:
+			m_pInstHandler = std::make_unique<InstHandler>();
+			m_pInstHandler->defaultVolume = 0x0F;
+			m_pInstHandler->defaultDuty = type == INST_S5B ? 0x40 : 0;
+			return true;
+		}
+	default:
+		break;
+	}
+	return false;
+}
+
+
+void VRC6Channel::ClearRegisters()
+{
+	const uint16 address = Address();
+	WriteRegister(address, 0);
+	WriteRegister(static_cast<uint16>(address + 1), 0);
+	WriteRegister(static_cast<uint16>(address + 2), 0);
+}
+
+
+void VRC6Pulse::RefreshChannel()
+{
+	const uint16 address = Address();
+	const unsigned int period = static_cast<unsigned int>(CalculatePeriod());
+	const unsigned int volume = static_cast<unsigned int>(CalculateVolume());
+	const unsigned char dutyCycle = static_cast<unsigned char>(m_iDutyPeriod << 4);
+	if(!m_bGate)
+	{
+		WriteRegister(address, dutyCycle);
+		return;
+	}
+	WriteRegister(address, static_cast<uint8>(dutyCycle | volume));
+	WriteRegister(static_cast<uint16>(address + 1), static_cast<uint8>(period & 0xFF));
+	WriteRegister(static_cast<uint16>(address + 2), static_cast<uint8>(0x80 | (period >> 8)));
+}
+
+
+int VRC6Pulse::ConvertDuty(int duty) const
+{
+	switch(m_iInstTypeCurrent)
+	{
+	case INST_2A03: return DutyVRC6From2A03[duty & 0x03];
+	case INST_S5B: return 0x07;
+	default: return duty;
+	}
+}
+
+
+void VRC6Sawtooth::RefreshChannel()
+{
+	if(!m_bGate)
+	{
+		WriteRegister(0xB000, 0);
+		return;
+	}
+	const unsigned int period = static_cast<unsigned int>(CalculatePeriod());
+	const unsigned int volume = static_cast<unsigned int>(CalculateVolume());
+	WriteRegister(0xB000, static_cast<uint8>(volume));
+	WriteRegister(0xB001, static_cast<uint8>(period & 0xFF));
+	WriteRegister(0xB002, static_cast<uint8>(0x80 | (period >> 8)));
+}
+
+
+bool VRC6Sawtooth::CreateInstHandler(InstType type)
+{
+	if(!VRC6Channel::CreateInstHandler(type))
+		return false;
+	m_pInstHandler->sawtooth = true;
+	return true;
+}
+
+
+int VRC6Sawtooth::CalculateVolume() const
+{
+	if(m_pInstHandler && m_pInstHandler->ignoreDuty)
+	{
+		// Громкость в 64 шага; настройка «Use old FDS volume table» по умолчанию выключена.
+		return LimitVolume(((m_iInstVolume + 1) * ((m_iVolume >> VolColumnShift) + 1) - 1) / 16 - GetTremolo());
+	}
+	return (Channel::CalculateVolume() << 1) | ((m_iDutyPeriod & 0x01) << 5);
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// CChannelHandlerMMC5 (ChannelsMMC5.cpp)
+
+bool MMC5Square::HandleEffect(uint8 effNum, uint8 effParam)
+{
+	if(effNum == EF_PHASE_RESET)
+	{
+		if(effParam == 0)
+			ResetPhase();
+		return true;
+	}
+	// EF_VOLUME и EF_DUTY_CYCLE — как у 2A03.
+	return Channel2A03::HandleEffect(effNum, effParam);
+}
+
+
+void MMC5Square::RefreshChannel()
+{
+	const int period = CalculatePeriod();
+	const int volume = CalculateVolume();
+	const int dutyCycle = m_iDutyPeriod & 0x03;
+	const unsigned char hiFreq = static_cast<unsigned char>(period & 0xFF);
+	const unsigned char loFreq = static_cast<unsigned char>(period >> 8);
+	const int offs = Address();
+
+	WriteRegister(0x5015, 0x03);
+	if(m_bGate)
+	{
+		WriteRegister(static_cast<uint16>(offs), static_cast<uint8>((dutyCycle << 6) | (m_bEnvelopeLoop << 5) | (!m_bHardwareEnvelope << 4) | volume));
+	} else
+	{
+		WriteRegister(static_cast<uint16>(offs), 0x30);
+		m_iLastPeriod = 0xFFFF;
+		return;
+	}
+	WriteRegister(static_cast<uint16>(offs + 2), hiFreq);
+	if(loFreq != (m_iLastPeriod >> 8) || m_bResetEnvelope)
+		WriteRegister(static_cast<uint16>(offs + 3), static_cast<uint8>(loFreq + (m_iLengthCounter << 3)));
+	m_iLastPeriod = period;
+	m_bResetEnvelope = false;
+}
+
+
+int MMC5Square::ConvertDuty(int duty) const
+{
+	switch(m_iInstTypeCurrent)
+	{
+	case INST_VRC6: return Duty2A03FromVRC6[duty & 0x07];
+	case INST_S5B: return 0x02;
+	default: return duty;
+	}
+}
+
+
+void MMC5Square::ClearRegisters()
+{
+	// У Dn адрес здесь урезан до байта (unsigned char Offs), и запись уходит мимо
+	// чипа; повторено как есть.
+	const unsigned char offs = static_cast<unsigned char>(Address());
+	WriteRegister(offs, 0x30);
+	WriteRegister(static_cast<uint16>(offs + 2), 0);
+	WriteRegister(static_cast<uint16>(offs + 3), 0);
+	m_iLastPeriod = 0xFFFF;
+}
+
+
+void MMC5Square::ResetPhase()
+{
+	const int loPeriod = CalculatePeriod() >> 8;
+	WriteRegister(static_cast<uint16>(Address() + 3), static_cast<uint8>(loPeriod + (m_iLengthCounter << 3)));
+}
+
+
+//////////////////////////////////////////////////////////////////////////////
+// CChannelHandlerS5B (ChannelsS5B.cpp, SeqInstHandlerS5B.cpp)
+
+void S5BChannel::SetMode(int square, int noise)
+{
+	auto &modes = m_s5b->modes;
+	switch(Index())
+	{
+	case 0: modes &= 0x36; break;
+	case 1: modes &= 0x2D; break;
+	case 2: modes &= 0x1B; break;
+	}
+	modes |= (noise << (3 + Index())) | (square << Index());
+}
+
+
+void S5BChannel::UpdateAutoEnvelope(int period)
+{
+	if(m_bEnvelopeEnabled && m_iAutoEnvelopeShift)
+	{
+		if(m_iAutoEnvelopeShift > 8)
+		{
+			period >>= m_iAutoEnvelopeShift - 8 - 1;
+			if(period & 0x01)
+				++period;
+			period >>= 1;
+		} else if(m_iAutoEnvelopeShift < 8)
+		{
+			period <<= 8 - m_iAutoEnvelopeShift;
+		}
+		m_s5b->envFreqLo = static_cast<unsigned char>(period & 0xFF);
+		m_s5b->envFreqHi = static_cast<unsigned char>(period >> 8);
+	}
+}
+
+
+void S5BChannel::UpdateRegs()
+{
+	auto &s = *m_s5b;
+	if(s.noiseFreq != s.noisePrev)
+		WriteReg(0x06, (s.noisePrev = s.noiseFreq) ^ 0x1F);
+	WriteReg(0x07, s.modes);
+	WriteReg(0x0B, s.envFreqLo);
+	WriteReg(0x0C, s.envFreqHi);
+	if(s.envTrigger)
+		WriteReg(0x0D, s.envType);
+	s.envTrigger = false;
+}
+
+
+bool S5BChannel::HandleEffect(uint8 effNum, uint8 effParam)
+{
+	auto &s = *m_s5b;
+	switch(effNum)
+	{
+	case EF_SUNSOFT_NOISE:
+		s.defaultNoise = s.noiseFreq = effParam & 0x1F;
+		break;
+	case EF_SUNSOFT_ENV_HI:
+		s.envFreqHi = effParam;
+		break;
+	case EF_SUNSOFT_ENV_LO:
+		s.envFreqLo = effParam;
+		break;
+	case EF_SUNSOFT_ENV_TYPE:
+		s.envTrigger = true;
+		s.envType = effParam & 0x0F;
+		m_bUpdate = true;
+		m_bEnvelopeEnabled = effParam != 0;
+		m_iAutoEnvelopeShift = effParam >> 4;
+		break;
+	case EF_DUTY_CYCLE:
+	{
+		// Vxx: биты 1, 2, 4 — меандр, шум, огибающая -> старшие биты скважности.
+		int duty = 0;
+		if(effParam & 1) duty |= S5BModeSquare;
+		if(effParam & 2) duty |= S5BModeNoise;
+		if(effParam & 4) duty |= S5BModeEnvelope;
+		m_iDefaultDuty = m_iDutyPeriod = duty;
+		break;
+	}
+	default:
+		return Channel::HandleEffect(effNum, effParam);
+	}
+	return true;
+}
+
+
+void S5BChannel::HandleNote(int note, int octave)
+{
+	Channel::HandleNote(note, octave);
+	if(m_iDefaultDuty & S5BModeNoise)
+		m_s5b->noiseFreq = m_s5b->defaultNoise;
+}
+
+
+bool S5BChannel::CreateInstHandler(InstType type)
+{
+	switch(type)
+	{
+	case INST_2A03: case INST_VRC6: case INST_N163: case INST_S5B: case INST_FDS:
+		switch(m_iInstTypeCurrent)
+		{
+		case INST_2A03: case INST_VRC6: case INST_N163: case INST_S5B: case INST_FDS: break;
+		default:
+			m_pInstHandler = std::make_unique<InstHandler>();
+			m_pInstHandler->defaultVolume = 0x0F;
+			m_pInstHandler->defaultDuty = type == INST_S5B ? 0x40 : 0;
+			m_pInstHandler->s5b = true;
+			return true;
+		}
+	default:
+		break;
+	}
+	return false;
+}
+
+
+void S5BChannel::WriteReg(int reg, int value)
+{
+	WriteRegister(0xC000, static_cast<uint8>(reg));
+	WriteRegister(0xE000, static_cast<uint8>(value));
+}
+
+
+void S5BChannel::ResetChannel()
+{
+	m_pNoteLookupTable = m_tables->s5b.data();
+	Channel::ResetChannel();
+	m_iDefaultDuty = m_iDutyPeriod = S5BModeSquare;
+	auto &s = *m_s5b;
+	s.defaultNoise = s.noiseFreq = 0;
+	s.noisePrev = -1;
+	m_bEnvelopeEnabled = false;
+	m_iAutoEnvelopeShift = 0;
+	s.envFreqHi = 0;
+	s.envFreqLo = 0;
+	s.envType = 0;
+	s.envTrigger = false;
+}
+
+
+int S5BChannel::CalculateVolume() const
+{
+	return LimitVolume((m_iVolume >> VolColumnShift) + m_iInstVolume - 15 - GetTremolo());
+}
+
+
+int S5BChannel::ConvertDuty(int duty) const
+{
+	switch(m_iInstTypeCurrent)
+	{
+	case INST_2A03: case INST_VRC6: case INST_N163: return S5BModeSquare;
+	default: return duty;
+	}
+}
+
+
+void S5BChannel::ClearRegisters()
+{
+	WriteReg(8 + Index(), 0);
+}
+
+
+void S5BChannel::RefreshChannel()
+{
+	const int period = CalculatePeriod();
+	const unsigned char loPeriod = static_cast<unsigned char>(period & 0xFF);
+	const unsigned char hiPeriod = static_cast<unsigned char>(period >> 8);
+	const int volume = CalculateVolume();
+	const int noise = (m_bGate && (m_iDutyPeriod & S5BModeNoise)) ? 0 : 1;
+	const int square = (m_bGate && (m_iDutyPeriod & S5BModeSquare)) ? 0 : 1;
+	const int envelope = (m_bGate && (m_iDutyPeriod & S5BModeEnvelope)) ? 0x10 : 0;
+
+	UpdateAutoEnvelope(period);
+	SetMode(square, noise);
+	WriteReg(Index() * 2, loPeriod);
+	WriteReg(Index() * 2 + 1, hiPeriod);
+	WriteReg(Index() + 8, volume | envelope);
+	if(envelope && (m_bTrigger || m_bUpdate))
+		m_s5b->envTrigger = true;
+	m_bUpdate = false;
+	if(m_id == CH_S5B_3)
+		UpdateRegs();
+}
+
+
+namespace
+{
+// Ядра VRC6, MMC5 и 5B — перенос APU/VRC6.cpp, APU/Square.cpp + APU/MMC5.cpp,
+// APU/S5B.cpp из Dn. Выход канала уходит в микшер изменениями (CChannel::Mix);
+// mix(value, time) получает новый уровень и такт внутри обрабатываемого куска.
+
+struct VRC6PulseUnit
+{
+	int dutyCycle = 0, volume = 0, gate = 0, enabled = 0;
+	int period = 0, periodLow = 0, periodHigh = 0, counter = 0, dutyCounter = 0;
+	void Reset() { *this = {}; }
+	template<typename F> void Write(int address, uint8 value, F &&mix)
+	{
+		switch(address)
+		{
+		case 0:
+			gate = value & 0x80;
+			dutyCycle = ((value & 0x70) >> 4) + 1;
+			volume = value & 0x0F;
+			if(gate)
+				mix(-volume, 0u);
+			break;
+		case 1:
+			periodLow = value;
+			period = periodLow + (periodHigh << 8);
+			break;
+		case 2:
+			if(!enabled)
+				dutyCounter = 0;
+			enabled = value & 0x80;
+			periodHigh = value & 0x0F;
+			period = periodLow + (periodHigh << 8);
+			break;
+		}
+	}
+	template<typename F> void Process(uint32 time, F &&mix)
+	{
+		if(!enabled || period == 0)
+			return;
+		uint32 t = 0;
+		while(static_cast<int64>(time) >= counter)
+		{
+			time -= counter;
+			t += counter;
+			counter = period + 1;
+			dutyCounter = (dutyCounter + 1) & 0x0F;
+			mix(-((gate || dutyCounter >= dutyCycle) ? volume : 0), t);
+		}
+		counter -= time;
+	}
+};
+
+struct VRC6SawUnit
+{
+	int phaseAccumulator = 0, phaseInput = 0, enabled = 0, resetReg = 0;
+	int period = 0, periodLow = 0, periodHigh = 0, counter = 0;
+	void Reset() { *this = {}; }
+	void Write(int address, uint8 value)
+	{
+		switch(address)
+		{
+		case 0:
+			phaseInput = value & 0x3F;
+			break;
+		case 1:
+			periodLow = value;
+			period = periodLow + (periodHigh << 8);
+			break;
+		case 2:
+			if(!enabled)
+			{
+				resetReg = 0;
+				phaseAccumulator = 0;
+			}
+			enabled = value & 0x80;
+			periodHigh = value & 0x0F;
+			period = periodLow + (periodHigh << 8);
+			break;
+		}
+	}
+	template<typename F> void Process(uint32 time, F &&mix)
+	{
+		if(!enabled || !period)
+			return;
+		uint32 t = 0;
+		while(static_cast<int64>(time) >= counter)
+		{
+			time -= counter;
+			t += counter;
+			counter = period + 1;
+			if(resetReg & 1)
+				phaseAccumulator = (phaseAccumulator + phaseInput) & 0xFF;
+			resetReg++;
+			if(resetReg == 14)
+			{
+				phaseAccumulator = 0;
+				resetReg = 0;
+			}
+			mix(-(phaseAccumulator >> 3), t);
+		}
+		counter -= time;
+	}
+};
+
+constexpr uint8 LengthTable[] =
+{
+	0x0A, 0xFE, 0x14, 0x02, 0x28, 0x04, 0x50, 0x06, 0xA0, 0x08, 0x3C, 0x0A, 0x0E, 0x0C, 0x1A, 0x0E,
+	0x0C, 0x10, 0x18, 0x12, 0x30, 0x14, 0x60, 0x16, 0xC0, 0x18, 0x48, 0x1A, 0x10, 0x1C, 0x20, 0x1E,
+};
+
+// CSquare в роли канала MMC5 (свип у MMC5 не пишется).
+struct MMC5SquareUnit
+{
+	static constexpr uint8 DutyTable[4][16] =
+	{
+		{0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		{0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		{0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0},
+		{1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+	};
+	int dutyLength = 0, dutyCycle = 0, looping = 0, envelopeFix = 0, envelopeSpeed = 1, envelopeVolume = 0;
+	int fixedVolume = 0, envelopeCounter = 1, period = 0, counter = 0, lengthCounter = 0;
+	int enabled = 0, controlReg = 0;
+	void Reset()
+	{
+		*this = {};
+		Write(0, 0);
+		Write(2, 0);
+		Write(3, 0);
+	}
+	void Write(int address, uint8 value)
+	{
+		switch(address)
+		{
+		case 0:
+			dutyLength = value >> 6;
+			fixedVolume = value & 0x0F;
+			looping = value & 0x20;
+			envelopeFix = value & 0x10;
+			envelopeSpeed = (value & 0x0F) + 1;
+			break;
+		case 2:
+			period = value | (period & 0x0700);
+			break;
+		case 3:
+			period = ((value & 0x07) << 8) | (period & 0xFF);
+			lengthCounter = LengthTable[(value & 0xF8) >> 3];
+			dutyCycle = 0;
+			envelopeVolume = 0x0F;
+			envelopeCounter = envelopeSpeed;
+			if(controlReg)
+				enabled = 1;
+			break;
+		}
+	}
+	void WriteControl(uint8 value)
+	{
+		controlReg = value & 0x01;
+		if(controlReg == 0)
+			enabled = 0;
+	}
+	template<typename F> void Process(uint32 time, F &&mix)
+	{
+		if(!period)
+			return;
+		const bool valid = period > 0 && enabled != 0 && lengthCounter > 0;
+		uint32 t = 0;
+		while(static_cast<int64>(time) >= counter)
+		{
+			time -= counter;
+			t += counter;
+			counter = period + 1;
+			const int volume = envelopeFix ? fixedVolume : envelopeVolume;
+			mix(-((valid && DutyTable[dutyLength][dutyCycle]) ? volume : 0), t);
+			dutyCycle = (dutyCycle + 1) & 0x0F;
+		}
+		counter -= time;
+	}
+	void ClockSequence()
+	{
+		if(--envelopeCounter == 0)
+		{
+			envelopeCounter = envelopeSpeed;
+			if(!envelopeFix)
+			{
+				if(looping)
+					envelopeVolume = (envelopeVolume - 1) & 0x0F;
+				else if(envelopeVolume > 0)
+					envelopeVolume--;
+			}
+		}
+		if(looping == 0 && lengthCounter > 0)
+			--lengthCounter;
+	}
+};
+
+struct S5BUnit
+{
+	static constexpr int32 ExpVolume[32] =
+	{
+		0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 9, 11, 13, 15, 18,
+		22, 26, 31, 37, 45, 53, 63, 76, 90, 106, 127, 151, 180, 212, 255, 255,
+	};
+	struct Voice
+	{
+		uint8 volume = 0;
+		uint32 period = 0, periodClock = 0;
+		bool squareHigh = false, squareDisable = true, noiseDisable = true;
+		uint32 TimeLeft() const { return (period < 2u || !volume) ? 0xFFFFFu : period - periodClock; }
+	};
+	std::array<Voice, 3> voices;
+	uint8 port = 0;
+	uint32 noiseState = 0xFFFF, noisePeriod = 0x1F << 5, noiseClock = 0;
+	uint32 envelopePeriod = 0, envelopeClock = 0;
+	int envelopeLevel = 0, envelopeShape = 0;
+	bool envelopeHold = true;
+	void Reset() { *this = {}; }
+	void Write(uint16 address, uint8 value)
+	{
+		if(address == 0xC000)
+			port = value & 0x0F;
+		else if(address == 0xE000)
+			WriteReg(port, value);
+	}
+	void WriteReg(uint8 reg, uint8 value)
+	{
+		switch(reg)
+		{
+		case 0x00: case 0x02: case 0x04:
+			voices[reg >> 1].period = (voices[reg >> 1].period & 0xF000) | (value << 4);
+			break;
+		case 0x01: case 0x03: case 0x05:
+			voices[reg >> 1].period = (voices[reg >> 1].period & 0x0FF0) | ((value & 0x0F) << 12);
+			break;
+		case 0x06:
+			noisePeriod = value ? ((value & 0x1F) << 5) : 0x10;
+			break;
+		case 0x07:
+			for(int i = 0; i < 3; ++i)
+			{
+				voices[i].squareDisable = (value & (1 << i)) != 0;
+				voices[i].noiseDisable = (value & (1 << (i + 3))) != 0;
+			}
+			break;
+		case 0x08: case 0x09: case 0x0A:
+			voices[reg - 0x08].volume = static_cast<uint8>(value * 2);
+			break;
+		case 0x0B:
+			envelopePeriod = (envelopePeriod & 0xFF000) | (value << 4);
+			break;
+		case 0x0C:
+			envelopePeriod = (envelopePeriod & 0x00FF0) | (value << 12);
+			break;
+		case 0x0D:
+			envelopeClock = 0;
+			envelopeShape = value;
+			envelopeHold = false;
+			envelopeLevel = (value & 0x04) ? 0 : 0x1F;
+			break;
+		}
+	}
+	void RunEnvelope(uint32 time)
+	{
+		envelopeClock += time;
+		if(envelopeClock >= envelopePeriod && envelopePeriod)
+		{
+			envelopeClock = 0;
+			if(!envelopeHold)
+			{
+				envelopeLevel += (envelopeShape & 0x04) ? 1 : -1;
+				envelopeLevel &= 0x3F;
+			}
+			if(envelopeLevel & 0x20)
+			{
+				if(envelopeShape & 0x08)
+				{
+					if((envelopeShape & 0x03) == 0x01 || (envelopeShape & 0x03) == 0x02)
+						envelopeShape ^= 0x04;
+					if(envelopeShape & 0x01)
+						envelopeHold = true;
+					envelopeLevel = (envelopeShape & 0x04) ? 0 : 0x1F;
+				} else
+				{
+					envelopeHold = true;
+					envelopeLevel = 0;
+				}
+			}
+		}
+	}
+	void RunNoise(uint32 time)
+	{
+		noiseClock += time;
+		if(noiseClock >= noisePeriod)
+		{
+			noiseClock = 0;
+			if(noiseState & 0x01)
+				noiseState ^= 0x24000;
+			noiseState >>= 1;
+		}
+	}
+	// mix(voice, value, time)
+	template<typename F> void Process(uint32 time, F &&mix)
+	{
+		uint32 t = 0;
+		while(time > 0)
+		{
+			uint32 run = time;
+			if(envelopeClock < envelopePeriod)
+				run = std::min(envelopePeriod - envelopeClock, run);
+			if(noiseClock < noisePeriod)
+				run = std::min(noisePeriod - noiseClock, run);
+			for(const auto &v : voices)
+				run = std::min(v.TimeLeft(), run);
+			time -= run;
+			t += run;
+			RunEnvelope(run);
+			RunNoise(run);
+			for(auto &v : voices)
+			{
+				v.periodClock += run;
+				if(v.periodClock >= v.period)
+				{
+					v.periodClock = 0;
+					v.squareHigh = !v.squareHigh;
+				}
+			}
+			for(int i = 0; i < 3; i++)
+			{
+				const auto &v = voices[i];
+				const int level = ((v.volume & 0x20) ? envelopeLevel : v.volume) & 0x1F;
+				int32 out = ExpVolume[level];
+				if(!v.squareDisable && !v.squareHigh && v.period >= 2u)
+					out = 0;
+				if(!v.noiseDisable && !(noiseState & 0x01))
+					out = 0;
+				mix(i, -out, t);
+			}
+		}
+	}
+};
+}  // namespace
+
+
+//////////////////////////////////////////////////////////////////////////////
 // APU (C2A03)
 
 struct APU::Core
@@ -1939,6 +2694,14 @@ struct APU::Core
 	SampleMem sampleMem;
 	Namco163Audio n163;
 	FdsAudio fds;
+	VRC6PulseUnit vrc6Pulse[2];
+	VRC6SawUnit vrc6Saw;
+	MMC5SquareUnit mmc5[2];
+	S5BUnit s5b;
+	// Секвенсор 240 Гц (CAPU::ClockSequence) — у MMC5 огибающая и счётчик длины.
+	uint32 sequencerClock = 0, sequencerNext = 0, sequencerCount = 0;
+	// Последний отданный уровень каналов VRC6 (3), MMC5 (2) и 5B (3).
+	std::array<int32, 8> expLevel{};
 };
 
 
@@ -1968,6 +2731,7 @@ void APU::SetMask(int mask)
 	m_core->apu2.SetMask((mask >> 2) & 7);
 	m_n163Mask = (mask >> CH_N163_1) & 0xFF;
 	m_fdsMute = (mask >> CH_FDS) & 1;
+	m_mask = mask;
 }
 
 
@@ -1985,6 +2749,16 @@ void APU::Reset()
 	// N163DisableMultiplexing: каналы N163 смешиваются линейно.
 	m_core->n163.SetMixing(true);
 	m_core->fds.Reset();
+	m_core->vrc6Pulse[0].Reset();
+	m_core->vrc6Pulse[1].Reset();
+	m_core->vrc6Saw.Reset();
+	m_core->mmc5[0].Reset();
+	m_core->mmc5[1].Reset();
+	m_core->s5b.Reset();
+	m_core->sequencerClock = 0;
+	m_core->sequencerCount = 0;
+	m_core->sequencerNext = ClockNTSC / 240;
+	m_core->expLevel.fill(0);
 	m_level[2] = m_level[3] = 0;
 	m_fdsLowPass = 0.0;
 	m_n163LowPass = 0.0;
@@ -1999,7 +2773,9 @@ void APU::Reset()
 	// Blip_Synth::center_dc у TND: исходный уровень — ноль.
 	m_lanes[0].base = m_level[0];
 	m_lanes[1].base = m_level[1];
-	m_dc[0] = (m_level[0] + m_level[1]) / 10000.0;
+	// Начальный уровень фильтра басов ставит первый Render: громкость 2A03
+	// зависит от расширений.
+	m_dcPending = true;
 	m_dc[1] = 0.0;
 	m_clockFraction = 0.0;
 	m_core->sampleMem.sample = nullptr;
@@ -2013,12 +2789,111 @@ void APU::Write(uint16 address, uint8 value)
 	{
 		m_core->apu1.Write(address, value);
 		m_core->apu2.Write(address, value);
-	} else if((m_expansion & 4) && address >= 0x4040 && address <= 0x408A)
-	{
+		return;
+	}
+	// Остальное CAPU::Write отдаёт всем включённым расширениям: у 5B и N163
+	// адрес 0xE000 общий, и запись 5B доходит до N163 так же, как у Dn.
+	if((m_expansion & ChipFDS) && address >= 0x4040 && address <= 0x408A)
 		m_core->fds.WriteRegister(address, value);
-	} else if((m_expansion & 16) && ((address >= 0x4800 && address <= 0x4FFF) || address >= 0xE000))
-	{
+	if((m_expansion & ChipN163) && ((address >= 0x4800 && address <= 0x4FFF) || address >= 0xE000))
 		m_core->n163.WriteRegister(address, value);
+	if((m_expansion & ChipVRC6) && address >= 0x9000 && address <= 0xB002 && (address & 0x0FFF) <= 2)
+	{
+		const int reg = address & 3;
+		if(address < 0xB000)
+		{
+			const int index = (address >> 12) - 9;
+			m_core->vrc6Pulse[index].Write(reg, value, [&](int32 level, uint32) { MixExpansion(4, index, CH_VRC6_PULSE1 + index, level, 0.0); });
+		} else
+		{
+			m_core->vrc6Saw.Write(reg, value);
+		}
+	}
+	if(m_expansion & ChipMMC5)
+	{
+		switch(address)
+		{
+		case 0x5000: case 0x5002: case 0x5003: m_core->mmc5[0].Write(address & 3, value); break;
+		case 0x5004: case 0x5006: case 0x5007: m_core->mmc5[1].Write(address & 3, value); break;
+		case 0x5015:
+			m_core->mmc5[0].WriteControl(value & 1);
+			m_core->mmc5[1].WriteControl((value >> 1) & 1);
+			break;
+		}
+	}
+	if((m_expansion & ChipS5B) && (address == 0xC000 || address == 0xE000))
+		m_core->s5b.Write(address, value);
+}
+
+
+void APU::MixExpansion(int lane, int slot, int channel, int32 level, double position)
+{
+	if(m_mask & (1 << channel))
+		level = 0;
+	int32 &last = m_core->expLevel[slot];
+	if(level != last)
+	{
+		m_lanes[lane].Add(level - last, position);
+		last = level;
+	}
+}
+
+
+void APU::RunExpansions(uint32 total, double clocksPerSample, bool render)
+{
+	// CAPU::Process для VRC6, MMC5 и 5B за total тактов. Без render чипы только
+	// тактуются (перемотка), уровни дорожек остаются прежними.
+	auto &core = *m_core;
+	const auto position = [clocksPerSample](uint32 t) { return std::clamp(static_cast<double>(t) / clocksPerSample, 0.0, 0.999999); };
+	if(m_expansion & ChipVRC6)
+	{
+		for(int i = 0; i < 2; i++)
+		{
+			core.vrc6Pulse[i].Process(total, [&](int32 level, uint32 t)
+			{
+				if(render)
+					MixExpansion(4, i, CH_VRC6_PULSE1 + i, level, position(t));
+			});
+		}
+		core.vrc6Saw.Process(total, [&](int32 level, uint32 t)
+		{
+			if(render)
+				MixExpansion(4, 2, CH_VRC6_SAWTOOTH, level, position(t));
+		});
+	}
+	// Секвенсор 240 Гц идёт всегда; MMC5 тактуется кусками между его шагами.
+	for(uint32 now = 0; now < total;)
+	{
+		const uint32 run = std::min(total - now, core.sequencerNext - core.sequencerClock);
+		if(m_expansion & ChipMMC5)
+		{
+			for(int i = 0; i < 2; i++)
+			{
+				core.mmc5[i].Process(run, [&](int32 level, uint32 t)
+				{
+					if(render)
+						MixExpansion(5, 3 + i, CH_MMC5_SQUARE1 + i, level, position(now + t));
+				});
+			}
+		}
+		now += run;
+		core.sequencerClock += run;
+		if(core.sequencerClock == core.sequencerNext)
+		{
+			if(++core.sequencerCount == 240)
+				core.sequencerClock = core.sequencerCount = 0;
+			core.sequencerNext = static_cast<uint32>(static_cast<uint64>(ClockNTSC) * (core.sequencerCount + 1) / 240);
+			core.mmc5[0].ClockSequence();
+			core.mmc5[1].ClockSequence();
+		}
+	}
+	if(m_expansion & ChipS5B)
+	{
+		core.s5b.Process(total, [&](int voice, int32 level, uint32 t)
+		{
+			if(render)
+				MixExpansion(6, 5 + voice, CH_S5B_1 + voice, level, position(t));
+		});
 	}
 }
 
@@ -2060,6 +2935,7 @@ void APU::Advance(size_t count, uint32 rate)
 			now++;
 		}
 	}
+	RunExpansions(total, clocksPerSample, false);
 	if(m_expansion & 4)
 	{
 		auto &fds = m_core->fds;
@@ -2080,6 +2956,27 @@ void APU::Advance(size_t count, uint32 rate)
 }
 
 
+// Blip_Synth_::volume_unit: громкость синтезатора становится целым множителем
+// delta_factor = floor(unit * 2^30 / kernel_unit + 0.5), ядро — 32768; если
+// множитель меньше 2, ядро делится пополам, а множитель удваивается. При малых
+// громкостях это округление заметно: 2A03 при одном N163 (0,7 / 10000) идёт с
+// множителем 2 вместо 2,29, то есть на 1,2 дБ тише формулы, при VRC6 — 3 вместо
+// 2,62 (+1,2 дБ). Возвращает громкость, которую синтезатор даёт на деле.
+static double BlipVolume(double unit)
+{
+	double factor = unit * 32768.0;
+	if(factor <= 0.0)
+		return 0.0;
+	double scale = 1.0;
+	while(factor < 2.0)
+	{
+		factor *= 2.0;
+		scale *= 2.0;
+	}
+	return std::floor(factor + 0.5) / scale / 32768.0;
+}
+
+
 void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelScopes *, CHANNELINDEX)
 {
 	auto &m_apu1 = m_core->apu1;
@@ -2093,14 +2990,24 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 	const double fdsAlpha = 1.0 - std::exp(-6.283185307179586 * 2000.0 / rate);
 	// CMixer::GetAttenuation (смешивание по-старому): запас под расширения.
 	double attenuation = 1.0;
-	if(m_expansion & 1) attenuation *= 0.80;
-	if(m_expansion & 2) attenuation *= 0.64;
-	// FDS по коду даёт ещё 0,90, но выгрузка Dn его не применяет: в песнях с
-	// FDS («the curse», «fine day») 2A03 и N163 с ним тише Dn на 0,9 дБ.
-	// Причину в исходниках не нашёл — это замер.
-	if(m_expansion & 8) attenuation *= 0.83;
-	if(m_expansion & 16) attenuation *= 0.70;
-	if(m_expansion & 32) attenuation *= 0.50;
+	if(m_expansion & ChipVRC6) attenuation *= 0.80;
+	if(m_expansion & ChipVRC7) attenuation *= 0.64;
+	if(m_expansion & ChipFDS) attenuation *= 0.90;
+	if(m_expansion & ChipMMC5) attenuation *= 0.83;
+	if(m_expansion & ChipN163) attenuation *= 0.70;
+	if(m_expansion & ChipS5B) attenuation *= 0.50;
+	// Громкость каждого Blip_Synth у Dn (Volume * множитель / диапазон) после
+	// округления множителя до целого — см. BlipVolume.
+	const double unit2A03 = BlipVolume(attenuation / 10000.0);
+	const double unitFDS = BlipVolume(attenuation * 1.122 / (256.0 * 1152.0));
+	const double unitVRC6 = BlipVolume(attenuation * 3.98333 / 500.0);
+	const double unitMMC5 = BlipVolume(attenuation * 1.18421 / 130.0);
+	const double unitS5B = BlipVolume(attenuation / 1200.0);
+	if(m_dcPending)
+	{
+		m_dc[0] = (m_level[0] + m_level[1]) * unit2A03;
+		m_dcPending = false;
+	}
 	for(size_t i = 0; i < count; i++)
 	{
 		m_clockFraction += clocksPerSample;
@@ -2135,10 +3042,7 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 			// CN163::Process: каждые 15 тактов чип обновляет очередной канал;
 			// выход — сумма каналов, делённая на их число (Namco163Audio, линейно).
 			const int channels = n163.GetNumberOfChannels();
-			// Замер по выгрузке Dn (четыре песни): N163 громче своей формулы в 1,12
-			// раза, и приглушение за FDS (0,90) к нему применяется, хотя к 2A03 — нет.
-			const double n163Attenuation = attenuation * ((m_expansion & 4) ? 0.90 : 1.0) * 1.12;
-			n163Volume = ((channels == 0) ? 1.3 : (1.5 + channels / 1.5)) * n163Attenuation * 1.1 / 1600.0;
+			n163Volume = BlipVolume(((channels == 0) ? 1.3 : (1.5 + channels / 1.5)) * attenuation * 1.1 / 1600.0);
 			now = 0;
 			while(now < total)
 			{
@@ -2196,8 +3100,9 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 				now++;
 			}
 		}
+		RunExpansions(total, clocksPerSample, true);
 		// Blip_Synth::volume(v, 10000): 10000 единиц выхода nsfplay — полная шкала.
-		double mix = (m_lanes[0].Pop() + m_lanes[1].Pop()) * attenuation / 10000.0;
+		double mix = (m_lanes[0].Pop() + m_lanes[1].Pop()) * unit2A03;
 		if(hasN163)
 		{
 			m_n163LowPass += n163Alpha * (m_lanes[2].Pop() * n163Volume - m_n163LowPass);
@@ -2206,11 +3111,17 @@ void APU::Render(int32 *target, size_t count, double gain, uint32 rate, ChannelS
 		if(m_expansion & 4)
 		{
 			// CFDS::UpdateMixLevel: v * 1.122 на 256 * 1152, затем фильтр 2 кГц.
-			// Ещё ×1,2 по замеру: без этого FDS ровно на 1,6 дБ тише выгрузки Dn на
-			// всех нотах (две песни), хотя формула та же.
-			m_fdsLowPass += fdsAlpha * (m_lanes[3].Pop() * attenuation * 1.122 * 1.2 / (256.0 * 1152.0) - m_fdsLowPass);
+			m_fdsLowPass += fdsAlpha * (m_lanes[3].Pop() * unitFDS - m_fdsLowPass);
 			mix += m_fdsLowPass;
 		}
+		// CMixer::UpdateSettings, смешивание по-старому: Blip_Synth::volume у VRC6
+		// (v * 3,98333, 500), MMC5 (v * 1,18421, 130) и 5B (v, 1200).
+		if(m_expansion & ChipVRC6)
+			mix += m_lanes[4].Pop() * unitVRC6;
+		if(m_expansion & ChipMMC5)
+			mix += m_lanes[5].Pop() * unitMMC5;
+		if(m_expansion & ChipS5B)
+			mix += m_lanes[6].Pop() * unitS5B;
 		// Фильтр басов общего Blip_Buffer: через него идут и N163, и FDS (у FDS
 		// выход беззнаковый, без фильтра он сидит на большой постоянной).
 		m_dc[0] += dcCoef * (mix - m_dc[0]);
@@ -2235,6 +3146,15 @@ Chip::Chip()
 	for(int i = 0; i < 8; i++)
 		m_channels[CH_N163_1 + i] = std::make_unique<N163Channel>(static_cast<ChannelID>(CH_N163_1 + i));
 	m_channels[CH_FDS] = std::make_unique<FDSChannel>();
+	m_channels[CH_VRC6_PULSE1] = std::make_unique<VRC6Pulse>(CH_VRC6_PULSE1);
+	m_channels[CH_VRC6_PULSE2] = std::make_unique<VRC6Pulse>(CH_VRC6_PULSE2);
+	m_channels[CH_VRC6_SAWTOOTH] = std::make_unique<VRC6Sawtooth>();
+	m_channels[CH_MMC5_SQUARE1] = std::make_unique<MMC5Square>(CH_MMC5_SQUARE1);
+	m_channels[CH_MMC5_SQUARE2] = std::make_unique<MMC5Square>(CH_MMC5_SQUARE2);
+	for(int i = 0; i < 3; i++)
+		m_channels[CH_S5B_1 + i] = std::make_unique<S5BChannel>(static_cast<ChannelID>(CH_S5B_1 + i));
+	for(auto &channel : m_channels)
+		channel->SetS5BShared(&m_s5b);
 	Reset(true, 0, 0);
 }
 
@@ -2262,24 +3182,39 @@ bool Chip::Active(ChannelID id) const
 	if(id < CH_FDS)
 		return id - CH_N163_1 < m_n163Channels;
 	if(id == CH_FDS)
-		return (m_expansion & 4) != 0;
+		return (m_expansion & ChipFDS) != 0;
+	if(id >= CH_VRC6_PULSE1 && id <= CH_VRC6_SAWTOOTH)
+		return (m_expansion & ChipVRC6) != 0;
+	if(id >= CH_MMC5_SQUARE1 && id <= CH_MMC5_SQUARE2)
+		return (m_expansion & ChipMMC5) != 0;
+	if(id >= CH_S5B_1 && id <= CH_S5B_3)
+		return (m_expansion & ChipS5B) != 0;
 	return false;
 }
 
 
 void Chip::Tick()
 {
-	for(auto &channel : m_channels)
+	// Порядок каналов FT (CHANID_*): от него зависит порядок записей в регистры.
+	static constexpr ChannelID Order[] =
 	{
-		if(Active(channel->ID()))
-			channel->ProcessChannel();
+		CH_SQUARE1, CH_SQUARE2, CH_TRIANGLE, CH_NOISE, CH_DPCM,
+		CH_VRC6_PULSE1, CH_VRC6_PULSE2, CH_VRC6_SAWTOOTH, CH_MMC5_SQUARE1, CH_MMC5_SQUARE2,
+		CH_N163_1, CH_N163_2, CH_N163_3, CH_N163_4, CH_N163_5, CH_N163_6, CH_N163_7, CH_N163_8,
+		CH_FDS, CH_S5B_1, CH_S5B_2, CH_S5B_3,
+	};
+	static_assert(std::size(Order) == CH_COUNT);
+	for(const ChannelID id : Order)
+	{
+		if(Active(id))
+			m_channels[id]->ProcessChannel();
 	}
-	for(auto &channel : m_channels)
+	for(const ChannelID id : Order)
 	{
-		if(!Active(channel->ID()))
+		if(!Active(id))
 			continue;
-		channel->RefreshChannel();
-		channel->FinishTick();
+		m_channels[id]->RefreshChannel();
+		m_channels[id]->FinishTick();
 	}
 }
 

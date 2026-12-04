@@ -565,6 +565,13 @@ EffectCommand MPTEffect(uint8 fx)
 	case EF_N163_WAVE_BUFFER: return CMD_FT_DAC;
 	case EF_FDS_VOLUME: return CMD_FT_VOLUME;
 	case EF_FDS_MOD_BIAS: return CMD_FT_DAC;
+	// Буквы 5B и VRC7 — те же H, I, J, W, что у 2A03/FDS; смысл даёт канал.
+	case EF_SUNSOFT_ENV_TYPE: return CMD_FT_SWEEPUP;
+	case EF_SUNSOFT_ENV_HI: return CMD_FT_SWEEPDOWN;
+	case EF_SUNSOFT_ENV_LO: return CMD_FT_MODSPEEDLO;
+	case EF_SUNSOFT_NOISE: return CMD_FT_DPCMPITCH;
+	case EF_VRC7_PORT: return CMD_FT_SWEEPUP;
+	case EF_VRC7_WRITE: return CMD_FT_SWEEPDOWN;
 	case EF_PHASE_RESET: return CMD_FT_PHASERESET;
 	case EF_HARMONIC: return CMD_FT_HARMONIC;
 	case EF_TARGET_VOLUME_SLIDE: return CMD_FT_TARGETVOL;
@@ -628,7 +635,7 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 	Order().SetDefaultSpeed(6);
 
 	// Каналы
-	int n163 = 0;
+	int n163 = 0, vrc6 = 0, mmc5 = 0, s5b = 0;
 	for(CHANNELINDEX c = 0; c < channels; c++)
 	{
 		const uint8 chip = m.ChipOf(c);
@@ -646,6 +653,19 @@ bool CSoundFile::ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags)
 		{
 			song->channelMap[c] = static_cast<int8>(FamiTracker::CH_FDS);
 			name = "FDS";
+		} else if(chip == SndChipVRC6 && vrc6 < 3)
+		{
+			static constexpr const char *namesVRC6[] = {"VRC6 Pulse 1", "VRC6 Pulse 2", "Sawtooth"};
+			song->channelMap[c] = static_cast<int8>(FamiTracker::CH_VRC6_PULSE1 + vrc6);
+			name = namesVRC6[vrc6++];
+		} else if(chip == SndChipMMC5 && mmc5 < 2)
+		{
+			song->channelMap[c] = static_cast<int8>(FamiTracker::CH_MMC5_SQUARE1 + mmc5);
+			name = "MMC5 Pulse " + std::to_string(++mmc5);
+		} else if(chip == SndChipS5B && s5b < 3)
+		{
+			song->channelMap[c] = static_cast<int8>(FamiTracker::CH_S5B_1 + s5b);
+			name = std::string("5B ") + static_cast<char>('A' + s5b++);
 		} else
 		{
 			name = "Expansion";

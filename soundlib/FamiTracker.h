@@ -68,12 +68,22 @@ inline constexpr int ArpSchemeMax = 36;
 
 enum InstType : uint8 { INST_NONE = 0, INST_2A03 = 1, INST_VRC6, INST_VRC7, INST_FDS, INST_N163, INST_S5B };
 
+// Биты расширений (SNDCHIP_*).
+inline constexpr uint8 ChipVRC6 = 1, ChipVRC7 = 2, ChipFDS = 4, ChipMMC5 = 8, ChipN163 = 16, ChipS5B = 32;
+// Режимы канала 5B в старших битах скважности (S5B_MODE_*).
+inline constexpr int S5BModeEnvelope = 0x20, S5BModeSquare = 0x40, S5BModeNoise = 0x80;
+inline constexpr int SettingVolume64Steps = 1;
+
 // Каналы в порядке FamiTracker (CHANID_*).
 enum ChannelID : uint8
 {
 	CH_SQUARE1, CH_SQUARE2, CH_TRIANGLE, CH_NOISE, CH_DPCM,
 	CH_N163_1, CH_N163_2, CH_N163_3, CH_N163_4, CH_N163_5, CH_N163_6, CH_N163_7, CH_N163_8,
 	CH_FDS,
+	// Дальше — в порядке добавления, а не как у FT: номера уже записаны в .mptm.
+	CH_VRC6_PULSE1, CH_VRC6_PULSE2, CH_VRC6_SAWTOOTH,
+	CH_MMC5_SQUARE1, CH_MMC5_SQUARE2,
+	CH_S5B_1, CH_S5B_2, CH_S5B_3,
 	CH_COUNT,
 	CH_COUNT2A03 = CH_N163_1,
 };
@@ -127,7 +137,7 @@ struct ChanNote
 // Таблицы периодов и вибрато — как CSoundGen::DocumentPropertiesChanged.
 struct Tables
 {
-	std::array<uint32, NoteCount> ntsc{}, n163{}, fds{};
+	std::array<uint32, NoteCount> ntsc{}, n163{}, fds{}, saw{}, s5b{};
 	std::array<int, 256> vibrato{};
 	bool newVibrato = true;
 
@@ -135,6 +145,15 @@ struct Tables
 };
 
 class APU;
+
+// Общие регистры 5B (статические поля CChannelHandlerS5B): шум, режимы, огибающая.
+struct S5BShared
+{
+	int modes = 0, noiseFreq = 0, noisePrev = -1, defaultNoise = 0;
+	unsigned char envFreqHi = 0, envFreqLo = 0;
+	bool envTrigger = false;
+	int envType = 0;
+};
 
 // Порт CChannelHandler со всеми подклассами 2A03 и CSeqInstHandler.
 class Channel
@@ -221,13 +240,17 @@ public:
 	virtual void WriteDCOffset(unsigned char) {}
 	virtual void SetLoopOffset(unsigned char) {}
 	virtual void PlaySample(const DSample &, int) {}
+	// 5B
+	virtual void SetNoiseFreq(int) {}
+	void SetS5BShared(S5BShared *shared) { m_s5b = shared; }
 
 protected:
 	// --- CSeqInstHandler / CInstHandlerDPCM ---
 	struct InstHandler
 	{
 		enum State { SEQ_STATE_DISABLED, SEQ_STATE_RUNNING, SEQ_STATE_END, SEQ_STATE_HALT };
-		bool dpcm = false, n163 = false, fds = false;
+		bool dpcm = false, n163 = false, fds = false, s5b = false, sawtooth = false;
+		bool ignoreDuty = false;  // CSeqInstHandlerSawtooth: громкость в 64 шага
 		int defaultVolume = 0x0F, defaultDuty = 0;
 		// CSeqInstHandlerN163: волна, записанная в RAM чипа, и прошлая.
 		std::array<uint8, N163MaxWaveSize / 2> waveCurrent{}, wavePrevious{};
@@ -250,6 +273,7 @@ protected:
 
 	ChannelID m_id;
 	APU *m_apu = nullptr;
+	S5BShared *m_s5b = nullptr;
 	const Tables *m_tables = nullptr;
 	const uint32 *m_pNoteLookupTable = nullptr;
 	std::unique_ptr<InstHandler> m_pInstHandler;
@@ -308,6 +332,7 @@ protected:
 	void HandleEmptyNote() override { if(m_bSweeping) m_cSweep = static_cast<unsigned char>(m_iSweep); }
 	void HandleNote(int note, int octave) override;
 	void ClearRegisters() override;
+	int ConvertDuty(int duty) const override;
 	void ResetPhase();
 	int Address() const { return 0x4000 + (m_id - CH_SQUARE1) * 4; }
 
@@ -436,7 +461,86 @@ protected:
 	int m_iVolModMode = 0, m_iVolModRate = 0;
 };
 
-// Ядро 2A03 (nsfplay, как C2A03 у Dn), N163 и FDS (Mesen) и вывод на частоте микшера.
+// CChannelHandlerVRC6: два импульса и пила.
+class VRC6Channel : public Channel
+{
+public:
+	VRC6Channel(ChannelID id, int maxVolume) : Channel(id, 0xFFF, maxVolume) {}
+	void ResetChannel() override;
+protected:
+	bool HandleEffect(uint8 effNum, uint8 effParam) override;
+	void HandleEmptyNote() override {}
+	void HandleCut() override { CutNote(); }
+	void HandleRelease() override { if(!m_bRelease) ReleaseNote(); }
+	bool CreateInstHandler(InstType type) override;
+	void ClearRegisters() override;
+	uint16 Address() const { return static_cast<uint16>(((m_id - CH_VRC6_PULSE1) << 12) + 0x9000); }
+};
+
+class VRC6Pulse final : public VRC6Channel
+{
+public:
+	explicit VRC6Pulse(ChannelID id) : VRC6Channel(id, 0x0F) {}
+	void RefreshChannel() override;
+protected:
+	int ConvertDuty(int duty) const override;
+};
+
+class VRC6Sawtooth final : public VRC6Channel
+{
+public:
+	VRC6Sawtooth() : VRC6Channel(CH_VRC6_SAWTOOTH, 0x3F) {}
+	void RefreshChannel() override;
+protected:
+	bool CreateInstHandler(InstType type) override;
+	int CalculateVolume() const override;
+};
+
+// CChannelHandlerMMC5: как меандр 2A03, без свипа.
+class MMC5Square final : public Channel2A03
+{
+public:
+	explicit MMC5Square(ChannelID id) : Channel2A03(id, 0x7FF, 0x0F) {}
+	void RefreshChannel() override;
+protected:
+	bool HandleEffect(uint8 effNum, uint8 effParam) override;
+	int ConvertDuty(int duty) const override;
+	void ClearRegisters() override;
+	void ResetPhase();
+	int Address() const { return 0x5000 + 4 * (m_id - CH_MMC5_SQUARE1); }
+	int m_iLastPeriod = 0xFFFF;
+};
+
+// CChannelHandlerS5B
+class S5BChannel final : public Channel
+{
+public:
+	explicit S5BChannel(ChannelID id) : Channel(id, 0xFFF, 0x0F) {}
+	void RefreshChannel() override;
+	void ResetChannel() override;
+	void SetNoiseFreq(int pitch) override { m_s5b->noiseFreq = pitch; }
+protected:
+	bool HandleEffect(uint8 effNum, uint8 effParam) override;
+	void HandleEmptyNote() override {}
+	void HandleCut() override { CutNote(); m_iDutyPeriod = S5BModeSquare; m_iNote = 0; }
+	void HandleRelease() override { if(!m_bRelease) ReleaseNote(); }
+	void HandleNote(int note, int octave) override;
+	bool CreateInstHandler(InstType type) override;
+	int CalculateVolume() const override;
+	int ConvertDuty(int duty) const override;
+	void ClearRegisters() override;
+	void WriteReg(int reg, int value);
+	void SetMode(int square, int noise);
+	void UpdateAutoEnvelope(int period);
+	void UpdateRegs();
+	int Index() const { return m_id - CH_S5B_1; }
+
+	bool m_bEnvelopeEnabled = false, m_bUpdate = false;
+	int m_iAutoEnvelopeShift = 0;
+};
+
+// Ядро 2A03 (nsfplay, как C2A03 у Dn), N163 и FDS (Mesen), VRC6, MMC5 и 5B (как
+// у Dn) и вывод на частоте микшера.
 class APU
 {
 public:
@@ -452,16 +556,21 @@ public:
 	void SetExpansion(uint8 expansion) { m_expansion = expansion; }
 
 private:
+	void MixExpansion(int lane, int slot, int channel, int32 level, double position);
+	void RunExpansions(uint32 total, double clocksPerSample, bool render);
+
 	// Ядро nsfplay; его заголовки объявляют макросы (External, INLINE),
 	// поэтому они видны только в FamiTracker.cpp.
 	struct Core;
 	std::unique_ptr<Core> m_core;
-	Blip::Lane m_lanes[4];  // меандры, TND, N163, FDS
+	Blip::Lane m_lanes[7];  // меандры, TND, N163, FDS, VRC6, MMC5, 5B
 	int32 m_level[4]{};
+	int m_mask = 0;
 	double m_fdsLowPass = 0.0;
 	bool m_fdsMute = false;
 	double m_clockFraction = 0.0;
 	double m_dc[2]{};
+	bool m_dcPending = true;
 	double m_n163LowPass = 0.0;
 	uint8 m_expansion = 0;
 	int m_n163Mask = 0;
@@ -483,6 +592,7 @@ private:
 	Tables m_tables;
 	APU m_apu;
 	std::array<std::unique_ptr<Channel>, CH_COUNT> m_channels;
+	S5BShared m_s5b;
 	uint8 m_expansion = 0;
 	int m_n163Channels = 0;
 };

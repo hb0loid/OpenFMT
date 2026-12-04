@@ -328,7 +328,11 @@ samplecount_t CSoundFile::Read(samplecount_t count, IAudioTarget &target, IAudio
 			// Полная шкала Dn (16 бит) — полная шкала микшера, плюс 5,2 дБ: песни
 			// с N163 тогда звучат как выгрузка Furnace и не перегружаются, а
 			// только на 2A03 — на 2,5 дБ тише её (у Dn 2A03 при N163 тише на 3 дБ).
-			const double gain = 134217728.0 * (m_OPLVolumeFactor * m_nVSTiVolume / 48) / 65536.0 * 1.82;
+			// 1,82 подбиралось, когда округление громкости Blip_Synth (BlipVolume)
+			// ещё не учитывалось, а 2A03 при N163 у Dn идёт с ним ×0,872: делим, чтобы
+			// уровень песен с N163 остался прежним. ×0,9795 (−0,18 дБ) — общий сдвиг
+			// против выгрузки Dn по набору из 38 песен после учёта округления.
+			const double gain = 134217728.0 * (m_OPLVolumeFactor * m_nVSTiVolume / 48) / 65536.0 * (1.82 / 0.87193) * 0.9795;
 			m_famiChip->Apu().Render(MixSoundBuffer, countChunk, gain, m_MixerSettings.gdwMixingFreq, nullptr, 0);
 		}
 
@@ -2171,6 +2175,16 @@ static uint8 FamiTrackerEffect(EffectCommand cmd, int channel)
 	} else if(channel >= CH_N163_1 && channel <= CH_N163_8 && cmd == CMD_FT_DAC)
 	{
 		return EF_N163_WAVE_BUFFER;
+	} else if(channel >= CH_S5B_1 && channel <= CH_S5B_3)
+	{
+		switch(cmd)
+		{
+		case CMD_FT_SWEEPUP: return EF_SUNSOFT_ENV_TYPE;
+		case CMD_FT_SWEEPDOWN: return EF_SUNSOFT_ENV_HI;
+		case CMD_FT_MODSPEEDLO: return EF_SUNSOFT_ENV_LO;
+		case CMD_FT_DPCMPITCH: return EF_SUNSOFT_NOISE;
+		default: break;
+		}
 	}
 	switch(cmd)
 	{
