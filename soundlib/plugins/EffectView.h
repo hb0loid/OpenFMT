@@ -55,6 +55,7 @@ public:
 		PlugParamIndex wheel = NoParameter;
 		bool enabled = true;
 		const char *label = "";
+		enum Trace { Primary, Secondary, Neutral } trace = Primary;
 	};
 	struct GraphData
 	{
@@ -63,6 +64,7 @@ public:
 		double xMin = 0, xMax = 1, yMin = -1, yMax = 1;
 		double lockedXMax = 0;
 		bool xLog = false;
+		bool secondarySignal = false;
 		const char *xUnit = "";
 		const char *yUnit = "";
 		std::vector<double> xGrid, yGrid;

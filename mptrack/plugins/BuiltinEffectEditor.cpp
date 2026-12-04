@@ -24,14 +24,17 @@ constexpr UINT_PTR RefreshTimer = 1;
 
 // Окно всегда тёмное, как у отдельных эффектов в других программах.
 const COLORREF ColorBack = RGB(36, 38, 42);
-const COLORREF ColorGroup = RGB(45, 48, 53);
-const COLORREF ColorGroupEdge = RGB(60, 64, 70);
-const COLORREF ColorGraph = RGB(23, 25, 28);
-const COLORREF ColorGrid = RGB(50, 54, 60);
+const COLORREF ColorGroup = RGB(42, 44, 48);
+const COLORREF ColorGroupEdge = RGB(53, 56, 61);
+const COLORREF ColorGraph = RGB(24, 26, 29);
+const COLORREF ColorPlot = RGB(21, 23, 26);
+const COLORREF ColorGrid = RGB(43, 46, 51);
+const COLORREF ColorAxis = RGB(60, 64, 71);
 const COLORREF ColorText = RGB(205, 209, 215);
 const COLORREF ColorDim = RGB(128, 134, 143);
 const COLORREF ColorAccent = RGB(255, 166, 77);
-const COLORREF ColorSecond = RGB(96, 170, 255);
+const COLORREF ColorSecond = RGB(135, 177, 210);
+const COLORREF ColorReference = RGB(109, 119, 131);
 const COLORREF ColorKnob = RGB(62, 66, 73);
 const COLORREF ColorTrack = RGB(74, 79, 87);
 const COLORREF ColorMeter = RGB(240, 96, 80);
@@ -61,6 +64,7 @@ BEGIN_MESSAGE_MAP(BuiltinEffectPanel, CWnd)
 	ON_WM_LBUTTONUP()
 	ON_WM_LBUTTONDBLCLK()
 	ON_WM_MOUSEMOVE()
+	ON_WM_MOUSELEAVE()
 	ON_WM_MOUSEWHEEL()
 	ON_WM_CAPTURECHANGED()
 	ON_WM_TIMER()
@@ -103,7 +107,7 @@ void BuiltinEffectPanel::Layout()
 		groupsWidth += static_cast<int>(g.params.size()) * cellW + 2 * pad;
 	groupsWidth += gap * static_cast<int>(groups.size() - 1);
 	const int width = std::max(groupsWidth, Px(520)) + 2 * margin;
-	const int graphH = Px(180);
+	const int graphH = Px(190);
 
 	const int meterW = m_view.HasMeter() ? Px(30) : 0;
 	auto &main = m_plots[0].rect;
@@ -198,12 +202,7 @@ int BuiltinEffectPanel::KnobAt(CPoint pt) const
 CRect BuiltinEffectPanel::PlotArea(const Plot &plot) const
 {
 	CRect area = plot.rect;
-	if(plot.graph.style == EffectView::GraphData::Stems)
-	{
-		area.left += Px(24);
-		area.right -= Px(10);
-		area.DeflateRect(0, Px(18));
-	}
+	area.DeflateRect(Px(34), Px(24), Px(12), Px(22));
 	return area;
 }
 
@@ -225,7 +224,7 @@ CPoint BuiltinEffectPanel::GraphPoint(const Plot &plot, const EffectView::GraphC
 	const double fraction = g.xLog ? std::log(x / g.xMin) / std::log(g.xMax / g.xMin) : (x - g.xMin) / (g.xMax - g.xMin);
 	const int px = area.left + mpt::saturate_round<int>(fraction * (area.Width() - 1));
 	const int py = mpt::saturate_round<int>(GraphY(plot, control.y.position));
-	return {std::clamp<LONG>(px, plot.rect.left + Px(8), plot.rect.right - Px(8)), std::clamp<LONG>(py, plot.rect.top + Px(8), plot.rect.bottom - Px(8))};
+	return {std::clamp(px, static_cast<int>(area.left), static_cast<int>(area.right) - 1), std::clamp(py, static_cast<int>(area.top), static_cast<int>(area.bottom) - 1)};
 }
 
 
@@ -252,6 +251,64 @@ int BuiltinEffectPanel::GraphPointAt(const Plot &plot, CPoint pt) const
 		}
 	}
 	return closest;
+}
+
+
+void BuiltinEffectPanel::SetGraphHover(int plot, int point)
+{
+	if(m_hoverPlot == plot && m_hoverPoint == point)
+		return;
+	if(m_hoverPlot >= 0)
+		InvalidateRect(m_plots[m_hoverPlot].rect, FALSE);
+	m_hoverPlot = plot;
+	m_hoverPoint = point;
+	if(m_hoverPlot >= 0)
+		InvalidateRect(m_plots[m_hoverPlot].rect, FALSE);
+}
+
+
+void BuiltinEffectPanel::SetGraphCursor(const EffectView::GraphControl &control)
+{
+	const LPCTSTR cursor = !control.x.valueAt ? IDC_SIZENS : (!control.y.valueAt ? IDC_SIZEWE : IDC_SIZEALL);
+	::SetCursor(::LoadCursor(nullptr, cursor));
+}
+
+
+void BuiltinEffectPanel::UpdateGraphHover(CPoint pt)
+{
+	const int plot = PlotAt(pt);
+	const int point = plot >= 0 ? GraphPointAt(m_plots[plot], pt) : -1;
+	SetGraphHover(point >= 0 ? plot : -1, point);
+	if(point < 0)
+		return;
+	SetGraphCursor(m_plots[plot].graph.controls[point]);
+	if(!m_trackingMouse)
+	{
+		TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, m_hWnd, 0};
+		m_trackingMouse = ::TrackMouseEvent(&tracking) != FALSE;
+	}
+}
+
+
+CString BuiltinEffectPanel::GraphControlText(const EffectView::GraphControl &control)
+{
+	const auto label = [&](PlugParamIndex param) -> CString
+	{
+		const char *name = m_view.ParamName(param);
+		return name ? mpt::ToCString(mpt::Charset::ASCII, name) : m_plugin.GetParamName(param);
+	};
+	CString text;
+	for(const auto *axis : {&control.x, &control.y})
+	{
+		if(axis->param >= m_values.size())
+			continue;
+		const bool first = text.IsEmpty();
+		if(!first)
+			text += _T("   \u00b7   ");
+		text += first && *control.label ? mpt::ToCString(mpt::Charset::ASCII, control.label) : label(axis->param);
+		text += _T("  ") + ValueText(axis->param);
+	}
+	return text;
 }
 
 
@@ -374,7 +431,6 @@ void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics, int plotIndex)
 	if(g.style == EffectView::GraphData::None)
 		return;
 
-	// У столбиков отступ по краям, чтобы крайние точки не обрезались.
 	const bool stems = g.style == EffectView::GraphData::Stems;
 	const CRect area = PlotArea(plot);
 	const float left = static_cast<float>(area.left), span = static_cast<float>(area.Width() - 1);
@@ -384,53 +440,72 @@ void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics, int plotIndex)
 		return static_cast<float>(left + fraction * span);
 	};
 
-	// Сетка с подписями.
+	dc.Draw3dRect(rc, ColorGroupEdge, ColorGroupEdge);
+	dc.FillSolidRect(area, ColorPlot);
 	dc.SelectObject(&m_smallFont);
 	dc.SetTextColor(ColorDim);
+	const CString xUnit = mpt::ToCString(mpt::Charset::ASCII, g.xUnit);
+	const int textRight = rc.right - Px(9);
+	const int xUnitLeft = textRight - dc.GetTextExtent(xUnit).cx;
+	const int footerTop = area.bottom + Px(4), footerBottom = rc.bottom - Px(3);
+	CRect xUnitRect(xUnitLeft, footerTop, textRight, footerBottom);
+	dc.DrawText(xUnit, xUnitRect, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+	int lastTickRight = rc.left;
 	for(double x : g.xGrid)
 	{
-		const int px = static_cast<int>(mapX(x));
-		if(px < rc.left + Px(4) || px > rc.right - Px(30))
-			continue;  // на краю подпись наезжает на единицы
-		dc.FillSolidRect(px, rc.top, 1, rc.Height(), ColorGrid);
-		CRect text(px + Px(3), rc.bottom - Px(15), px + Px(60), rc.bottom - Px(2));
-		dc.DrawText(GridLabel(x), text, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+		const int px = mpt::saturate_round<int>(mapX(x));
+		if(px < area.left || px >= area.right)
+			continue;
+		dc.FillSolidRect(px, area.top, 1, area.Height(), ColorGrid);
+		const CString label = GridLabel(x);
+		const int width = dc.GetTextExtent(label).cx;
+		CRect text(px - width / 2, footerTop, px + (width + 1) / 2, footerBottom);
+		if(text.left < lastTickRight + Px(5) || text.right > xUnitLeft - Px(6))
+			continue;
+		dc.DrawText(label, text, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+		lastTickRight = text.right;
 	}
-	if(!stems)
+	if(stems)
+	{
+		const int middle = mpt::saturate_round<int>(GraphY(plot, 0));
+		CRect channel(rc.left, area.top, area.left - Px(9), middle);
+		dc.SetTextColor(ColorAccent);
+		dc.DrawText(_T("L"), channel, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+		channel.top = middle;
+		channel.bottom = area.bottom;
+		dc.SetTextColor(ColorSecond);
+		dc.DrawText(_T("R"), channel, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+	} else
 	{
 		for(double y : g.yGrid)
 		{
-			const int py = static_cast<int>(GraphY(plot, y));
-			if(py < rc.top + Px(20) || py > rc.bottom - Px(4))
+			const int py = mpt::saturate_round<int>(GraphY(plot, y));
+			if(py < area.top || py >= area.bottom)
 				continue;
-			dc.FillSolidRect(rc.left, py, rc.Width(), 1, ColorGrid);
-			CRect text(rc.left + Px(4), py - Px(14), rc.left + Px(60), py);
-			dc.DrawText(GridLabel(y), text, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_BOTTOM);
+			dc.FillSolidRect(area.left, py, area.Width(), 1, y == 0.0 ? ColorAxis : ColorGrid);
+			CRect text(rc.left + Px(2), py - Px(8), area.left - Px(7), py + Px(8));
+			dc.DrawText(GridLabel(y), text, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 		}
+		dc.SetTextColor(ColorDim);
+		CRect yUnitRect(rc.left + Px(2), rc.top + Px(4), area.left - Px(7), area.top - Px(3));
+		dc.DrawText(mpt::ToCString(mpt::Charset::ASCII, g.yUnit), yUnitRect, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 	}
-	CRect corner(rc.left + Px(4), rc.top + Px(3), rc.right - Px(6), rc.top + Px(18));
-	if(stems)
-	{
-		dc.SetTextColor(ColorAccent);
-		dc.DrawText(_T("L"), corner, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-		dc.SetTextColor(ColorSecond);
-		CRect bottom(corner.left, rc.bottom - Px(32), corner.right, rc.bottom - Px(17));
-		dc.DrawText(_T("R"), bottom, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-	} else if(*g.yUnit)
-	{
-		CRect unit(corner.left, corner.top, corner.right, corner.bottom);
-		dc.DrawText(mpt::ToCString(mpt::Charset::ASCII, g.yUnit), unit, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-	}
-	if(*g.xUnit)
-	{
-		CRect unit(rc.left, rc.bottom - Px(15), rc.right - Px(6), rc.bottom - Px(2));
-		dc.DrawText(mpt::ToCString(mpt::Charset::ASCII, g.xUnit), unit, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
-	}
-	dc.SetTextColor(ColorText);
-	dc.SelectObject(&m_font);
-	dc.DrawText(g.caption, corner, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
 
-	gfx.SetClip(Gdiplus::Rect(rc.left, rc.top, rc.Width(), rc.Height()));
+	// Keep readouts out of the plot so they never cover a curve or a handle.
+	const int activePoint = m_dragPlot >= 0 ? (m_dragPlot == plotIndex ? m_dragPoint : -1)
+	                                         : (m_hoverPlot == plotIndex ? m_hoverPoint : -1);
+	CRect header(area.left, rc.top + Px(3), textRight, area.top - Px(3));
+	dc.SetTextColor(ColorDim);
+	dc.DrawText(g.caption, header, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+	if(activePoint >= 0 && static_cast<size_t>(activePoint) < g.controls.size())
+	{
+		header.right -= g.caption.IsEmpty() ? 0 : dc.GetTextExtent(g.caption).cx + Px(8);
+		dc.SetTextColor(ColorText);
+		const CString readout = GraphControlText(g.controls[activePoint]);
+		dc.DrawText(readout, header, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+	}
+
+	gfx.SetClip(Gdiplus::Rect(area.left - 1, area.top - 1, area.Width() + 2, area.Height() + 2));
 	const auto pointsOf = [&](const std::vector<float> &curve)
 	{
 		std::vector<Gdiplus::PointF> pts(curve.size());
@@ -444,15 +519,15 @@ void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics, int plotIndex)
 	if(stems)
 	{
 		const float mid = GraphY(plot, 0);
-		Gdiplus::Pen axis(GdiColor(ColorGrid), 1.0f);
-		gfx.DrawLine(&axis, static_cast<float>(rc.left), mid, static_cast<float>(rc.right), mid);
+		Gdiplus::Pen axis(GdiColor(ColorAxis), 1.0f);
+		gfx.DrawLine(&axis, left, mid, left + span, mid);
 		for(int c = 0; c < 2; c++)
 		{
 			const auto &curve = g.curves[c];
 			const COLORREF color = c ? ColorSecond : ColorAccent;
-			Gdiplus::Pen pen(GdiColor(color), static_cast<float>(Px(2)));
-			Gdiplus::SolidBrush dot(GdiColor(color));
-			const float r = static_cast<float>(Px(3));
+			Gdiplus::Pen pen(GdiColor(color, 210), Px(1) * 1.4f);
+			Gdiplus::SolidBrush dot(GdiColor(color, 215));
+			const float r = Px(1) * 1.5f;
 			for(size_t i = 0; i < curve.size(); i++)
 			{
 				if(curve[i] < 0.002f)
@@ -468,7 +543,7 @@ void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics, int plotIndex)
 		if(g.curves[1].size() > 1)
 		{
 			const auto pts = pointsOf(g.curves[1]);
-			Gdiplus::Pen pen(GdiColor(ColorSecond, 200), static_cast<float>(Px(2)) * 0.75f);
+			Gdiplus::Pen pen(GdiColor(g.secondarySignal ? ColorSecond : ColorReference, 215), Px(1) * 1.35f);
 			gfx.DrawLines(&pen, pts.data(), static_cast<INT>(pts.size()));
 		}
 		if(g.curves[0].size() > 1)
@@ -479,43 +554,35 @@ void BuiltinEffectPanel::DrawGraph(CDC &dc, void *graphics, int plotIndex)
 			gfx.DrawLines(&pen, pts.data(), static_cast<INT>(pts.size()));
 		}
 	}
-	for(size_t i = 0; i < g.controls.size(); i++)
+	gfx.ResetClip();
+	gfx.SetClip(Gdiplus::Rect(rc.left, rc.top, rc.Width(), rc.Height()));
+	const auto drawHandle = [&](size_t i, bool active)
 	{
 		const auto &control = g.controls[i];
 		const CPoint center = GraphPoint(plot, control);
-		const bool selected = m_dragPlot == plotIndex && m_dragPoint == static_cast<int>(i);
-		const bool singleAxis = !control.x.valueAt || !control.y.valueAt;
-		const int radius = Px(selected ? 7 : 6);
-		const Gdiplus::Rect marker(center.x - radius, center.y - radius, radius * 2, radius * 2);
-		const COLORREF color = selected ? ColorText : (singleAxis ? ColorSecond : ColorAccent);
-		Gdiplus::SolidBrush fill(GdiColor(control.enabled ? color : ColorGraph));
-		Gdiplus::Pen outline(GdiColor(color), static_cast<float>(Px(2)));
-		if(singleAxis)
+		const COLORREF color = control.trace == EffectView::GraphControl::Secondary ? ColorSecond
+			: (control.trace == EffectView::GraphControl::Neutral ? ColorText : ColorAccent);
+		const bool dragging = active && m_dragPlot == plotIndex;
+		const float radius = static_cast<float>(Px(active ? 5 : 4));
+		if(active)
 		{
-			gfx.FillRectangle(&fill, marker);
-			gfx.DrawRectangle(&outline, marker);
-		} else
-		{
-			gfx.FillEllipse(&fill, marker);
-			gfx.DrawEllipse(&outline, marker);
+			const float haloRadius = radius + Px(3);
+			Gdiplus::SolidBrush halo(GdiColor(color, 40));
+			gfx.FillEllipse(&halo, center.x - haloRadius, center.y - haloRadius, 2 * haloRadius, 2 * haloRadius);
 		}
-	}
+		const Gdiplus::RectF marker(center.x - radius, center.y - radius, 2 * radius, 2 * radius);
+		Gdiplus::SolidBrush fill(GdiColor(dragging ? color : ColorPlot));
+		Gdiplus::Pen outline(GdiColor(color, control.enabled || active ? 255 : 130), Px(1) * 1.35f);
+		gfx.FillEllipse(&fill, marker);
+		gfx.DrawEllipse(&outline, marker);
+	};
+	for(size_t i = 0; i < g.controls.size(); i++)
+		if(static_cast<int>(i) != activePoint)
+			drawHandle(i, false);
+	if(activePoint >= 0 && static_cast<size_t>(activePoint) < g.controls.size())
+		drawHandle(activePoint, true);
 	gfx.ResetClip();
 	gfx.Flush(Gdiplus::FlushIntentionSync);
-
-	dc.SelectObject(&m_smallFont);
-	dc.SetTextColor(ColorText);
-	for(const auto &control : g.controls)
-	{
-		if(!*control.label)
-			continue;
-		const CPoint point = GraphPoint(plot, control);
-		const CString label = mpt::ToCString(mpt::Charset::ASCII, control.label);
-		const CSize size = dc.GetTextExtent(label);
-		const int x = point.x + Px(10) + size.cx < rc.right ? point.x + Px(10) : point.x - Px(10) - size.cx;
-		CRect text(x, point.y - size.cy / 2, x + size.cx, point.y - size.cy / 2 + size.cy);
-		dc.DrawText(label, text, DT_SINGLELINE | DT_NOPREFIX);
-	}
 }
 
 
@@ -625,14 +692,15 @@ void BuiltinEffectPanel::OnMouseMove(UINT flags, CPoint pt)
 {
 	if(m_dragPoint >= 0 && GetCapture() == this)
 	{
-		::SetCursor(::LoadCursor(nullptr, IDC_SIZEALL));
+		const auto &controls = m_plots[m_dragPlot].graph.controls;
+		if(static_cast<size_t>(m_dragPoint) < controls.size())
+			SetGraphCursor(controls[m_dragPoint]);
 		MoveGraphPoint(pt);
 		return;
 	}
 	if(m_dragKnob < 0 || GetCapture() != this)
 	{
-		if(const int plot = PlotAt(pt); plot >= 0 && GraphPointAt(m_plots[plot], pt) >= 0)
-			::SetCursor(::LoadCursor(nullptr, IDC_SIZEALL));
+		UpdateGraphHover(pt);
 		return;
 	}
 	// 200 точек на весь ход, с Shift — в десять раз точнее.
@@ -641,10 +709,18 @@ void BuiltinEffectPanel::OnMouseMove(UINT flags, CPoint pt)
 }
 
 
-void BuiltinEffectPanel::OnLButtonUp(UINT, CPoint)
+void BuiltinEffectPanel::OnMouseLeave()
+{
+	m_trackingMouse = false;
+	SetGraphHover(-1, -1);
+}
+
+
+void BuiltinEffectPanel::OnLButtonUp(UINT, CPoint pt)
 {
 	if(GetCapture() == this)
 		ReleaseCapture();
+	UpdateGraphHover(pt);
 }
 
 

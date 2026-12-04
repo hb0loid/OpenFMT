@@ -393,6 +393,7 @@ void ModulationGraph(IMixPlugin &p, EffectView::GraphData &g, bool flanger)
 	g.yMin = 0;
 	g.yMax = std::max(delay * 1.6, 0.5);
 	g.yUnit = "ms";
+	g.secondarySignal = true;
 	g.xGrid = Grid(GridStep(g.xMax), g.xMax, GridStep(g.xMax));
 	g.yGrid = Grid(GridStep(g.yMax), g.yMax, GridStep(g.yMax));
 	g.caption.Format(_T("LFO %.2f Hz"), hz);

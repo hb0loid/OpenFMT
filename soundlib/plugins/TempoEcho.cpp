@@ -237,7 +237,7 @@ void TempoEcho::FillGraph(GraphData &graph) const
 	using Axis = GraphAxisControl;
 	graph.controls = {
 		{Axis::Linear(kDelayLeft, (delay[0] - 1) / 63.0f, 0.5, 32), Axis::Fixed(markerLevel)},
-		{Axis::Linear(kDelayRight, (delay[1] - 1) / 63.0f, 0.5, 32), Axis::Fixed(-markerLevel)},
+		{Axis::Linear(kDelayRight, (delay[1] - 1) / 63.0f, 0.5, 32), Axis::Fixed(-markerLevel), NoParameter, true, "", GraphControl::Secondary},
 	};
 	for(int r = 4; r < rows; r += (rows <= 16 ? 4 : 8))
 		graph.xGrid.push_back(r);

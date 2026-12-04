@@ -59,6 +59,8 @@ protected:
 	int m_dragKnob = -1;
 	int m_dragPoint = -1;
 	int m_dragPlot = -1;
+	int m_hoverPlot = -1, m_hoverPoint = -1;
+	bool m_trackingMouse = false;
 	double m_lockedXMax = 0;
 	CPoint m_dragStart, m_dragLast;
 	double m_dragStartX = 0, m_dragStartGraphY = 0;
@@ -75,6 +77,10 @@ protected:
 	float GraphY(const Plot &plot, double y) const;
 	CPoint GraphPoint(const Plot &plot, const EffectView::GraphControl &control) const;
 	void MoveGraphPoint(CPoint pt);
+	void UpdateGraphHover(CPoint pt);
+	void SetGraphHover(int plot, int point);
+	void SetGraphCursor(const EffectView::GraphControl &control);
+	CString GraphControlText(const EffectView::GraphControl &control);
 	void SetValue(PlugParamIndex param, float value);
 	CString ValueText(PlugParamIndex param);
 	void DrawGraph(CDC &dc, void *graphics, int plotIndex);
@@ -87,6 +93,7 @@ protected:
 	afx_msg void OnLButtonUp(UINT flags, CPoint pt);
 	afx_msg void OnLButtonDblClk(UINT flags, CPoint pt);
 	afx_msg void OnMouseMove(UINT flags, CPoint pt);
+	afx_msg void OnMouseLeave();
 	afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint pt);
 	afx_msg void OnCaptureChanged(CWnd *wnd);
 	afx_msg void OnTimer(UINT_PTR id);

@@ -654,7 +654,7 @@ void RoomReverb::FillGraph(GraphData &graph) const
 	const double highExponent = -std::log(loss[1]) * highTime;
 	using Axis = GraphAxisControl;
 	graph.controls = {
-		{Axis::Linear(kPreDelay, Param(kPreDelay), 0, MaxPreDelayMs / 1000.0), Axis::Fixed(0), NoParameter, true, "Pre-delay"},
+		{Axis::Linear(kPreDelay, Param(kPreDelay), 0, MaxPreDelayMs / 1000.0), Axis::Fixed(0), NoParameter, true, "Pre-delay", GraphControl::Neutral},
 		{{kRoomSize, preDelay + rt60[0], [=](double time) {
 			const double desiredFeedback = std::exp(-lowExponent / std::max(0.001, time - preDelay));
 			return static_cast<float>((desiredFeedback - OffsetRoom) / ScaleRoom);
@@ -662,7 +662,7 @@ void RoomReverb::FillGraph(GraphData &graph) const
 		{{kDamping, preDelay + highTime, [=](double time) {
 			const double hfRatio = std::exp(-highExponent / std::max(0.001, time - preDelay)) / feedback;
 			return static_cast<float>((1.0 - hfRatio) / (1.0 + hfRatio) / ScaleDamp);
-		}}, Axis::Fixed(-42), NoParameter, true, "High"},
+		}}, Axis::Fixed(-42), NoParameter, true, "High", GraphControl::Secondary},
 	};
 	double span = 1;
 	for(double s : {1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0})
@@ -679,6 +679,7 @@ void RoomReverb::FillGraph(GraphData &graph) const
 	graph.xUnit = "s";
 	graph.yMin = -66;
 	graph.yMax = 3;
+	graph.secondarySignal = true;
 	graph.yUnit = "dB";
 	graph.xGrid = Steps(0, span, span <= 3 ? 0.5 : (span <= 8 ? 1 : 2));
 	graph.yGrid = Steps(-60, 0, 12);
