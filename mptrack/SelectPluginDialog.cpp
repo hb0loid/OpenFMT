@@ -350,11 +350,17 @@ void CSelectPluginDlg::UpdatePluginsList(const VSTPluginLib *forceSelect)
 	const HTREEITEM noPlug = AddTreeItem(_T("No plugin (empty slot)"), IMAGE_NOPLUGIN, false);
 	HTREEITEM currentPlug = noPlug;
 
-	std::bitset<uint8(PluginCategory::NumCategories)> categoryUsed;
-	HTREEITEM categoryFolders[uint8(PluginCategory::NumCategories)];
-	for(const auto &cat : categories)
+	struct PluginGroup
 	{
-		categoryFolders[static_cast<uint32>(cat.category)] = AddTreeItem(cat.description, IMAGE_FOLDER, false);
+		HTREEITEM folder;
+		std::array<HTREEITEM, uint8(PluginCategory::NumCategories)> categories{};
+	};
+	PluginGroup builtIn{AddTreeItem(_T("Built-in Plugins"), IMAGE_FOLDER, false)};
+	PluginGroup external{AddTreeItem(_T("Third-party Plugins"), IMAGE_FOLDER, false)};
+	for(auto *group : {&builtIn, &external})
+	{
+		for(const auto &cat : categories)
+			group->categories[static_cast<uint32>(cat.category)] = AddTreeItem(cat.description, IMAGE_FOLDER, false, group->folder);
 	}
 
 	enum PlugMatchQuality
@@ -426,8 +432,9 @@ void CSelectPluginDlg::UpdatePluginsList(const VSTPluginLib *forceSelect)
 				title += MPT_CFORMAT(" ({})")(plug.GetDllArchNameUser());
 			}
 #endif // MPT_WITH_VST
-			HTREEITEM h = AddTreeItem(title, plug.isInstrument ? IMAGE_PLUGININSTRUMENT : IMAGE_EFFECTPLUGIN, true, categoryFolders[static_cast<uint32>(plug.category)], reinterpret_cast<LPARAM>(&plug));
-			categoryUsed[static_cast<uint32>(plug.category)] = true;
+			const auto &group = plug.isBuiltIn ? builtIn : external;
+			HTREEITEM h = AddTreeItem(title, plug.isInstrument ? IMAGE_PLUGININSTRUMENT : IMAGE_EFFECTPLUGIN,
+				true, group.categories[static_cast<uint32>(plug.category)], reinterpret_cast<LPARAM>(&plug));
 
 			if(nameFilterActive)
 			{
@@ -486,13 +493,18 @@ void CSelectPluginDlg::UpdatePluginsList(const VSTPluginLib *forceSelect)
 		}
 	}
 
-	// Remove empty categories
-	for(size_t i = 0; i < std::size(categoryFolders); i++)
+	// Keep only groups and categories with visible plug-ins.
+	for(const auto *group : {&builtIn, &external})
 	{
-		if(!categoryUsed[i])
+		for(const auto folder : group->categories)
 		{
-			m_treePlugins.DeleteItem(categoryFolders[i]);
+			if(folder && !m_treePlugins.GetChildItem(folder))
+				m_treePlugins.DeleteItem(folder);
 		}
+		if(m_treePlugins.GetChildItem(group->folder))
+			m_treePlugins.Expand(group->folder, TVE_EXPAND);
+		else
+			m_treePlugins.DeleteItem(group->folder);
 	}
 
 	m_treePlugins.SetRedraw(TRUE);
