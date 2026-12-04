@@ -175,15 +175,15 @@ PluginArch BridgeWrapper::GetPluginBinaryType(const mpt::PathString &pluginPath)
 	mpt::IO::ifstream file(pluginPath, std::ios::in | std::ios::binary);
 	if(file.is_open())
 	{
-		IMAGE_DOS_HEADER dosHeader;
-		IMAGE_NT_HEADERS ntHeader;
-		file.read(reinterpret_cast<char *>(&dosHeader), sizeof(dosHeader));
-		if(dosHeader.e_magic == IMAGE_DOS_SIGNATURE)
+		IMAGE_DOS_HEADER dosHeader{};
+		IMAGE_NT_HEADERS ntHeader{};
+		if(file.read(reinterpret_cast<char *>(&dosHeader), sizeof(dosHeader))
+			&& dosHeader.e_magic == IMAGE_DOS_SIGNATURE && dosHeader.e_lfanew >= static_cast<LONG>(sizeof(dosHeader)))
 		{
 			file.seekg(dosHeader.e_lfanew, std::ios::beg);
-			file.read(reinterpret_cast<char *>(&ntHeader), sizeof(ntHeader));
-
-			MPT_ASSERT((ntHeader.FileHeader.Characteristics & IMAGE_FILE_DLL) != 0);
+			if(!file.read(reinterpret_cast<char *>(&ntHeader), offsetof(IMAGE_NT_HEADERS, OptionalHeader))
+				|| ntHeader.Signature != IMAGE_NT_SIGNATURE || !(ntHeader.FileHeader.Characteristics & IMAGE_FILE_DLL))
+				return PluginArch_unknown;
 			switch(ntHeader.FileHeader.Machine)
 			{
 			case IMAGE_FILE_MACHINE_I386:

@@ -16,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / 'bin/release/vs2022-win10-static/amd64'
+BIN_X86 = BIN.parent / 'x86'
 
 # Лицензии компонентов: тот же список, что у OpenMPT
 # (build/auto/update_package_template.cmd), без UnRAR и с ymfm.
@@ -74,6 +75,8 @@ def main():
 
     for file in PROGRAM:
         shutil.copy2(BIN / file, out / file)
+    for file in ('PluginBridge-x86.exe', 'PluginBridgeLegacy-x86.exe'):
+        shutil.copy2(BIN_X86 / file, out / file)
     shutil.copytree(ROOT / 'packageTemplate/extraKeymaps', out / 'extraKeymaps')
     (out / 'OpenFMT.portable').write_bytes(b'')
     shutil.copy2(ROOT / 'README.md', out / 'README.md')

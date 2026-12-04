@@ -25,6 +25,7 @@ public:
 		kOnlyDirectories = 0x02,
 		kFilesAndDirectories = kOnlyFiles | kOnlyDirectories,
 		kFindInSubDirectories = 0x04,
+		kVst3Bundles = 0x08,  // Return .vst3 directories as a single plug-in candidate.
 	};
 
 	FolderScanner(mpt::PathString path, FlagSet<ScanType> type, mpt::PathString filter = P_("*.*"));

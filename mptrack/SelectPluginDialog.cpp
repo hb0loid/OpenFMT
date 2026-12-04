@@ -212,7 +212,13 @@ void CSelectPluginDlg::OnOK()
 					}
 				} else
 				{
+					if(pFactory->pluginId1 == kVst3Magic)
+					{
+						Reporting::Notification(MPT_UFORMAT("Could not start the VST3 effect {}. OpenFMT requires a supported stereo main input and output.")
+							(pFactory->libraryName.ToUnicode()), this);
+					}
 					MemsetZero(m_pPlugin->Info);
+					m_pPlugin->pluginData.clear();
 				}
 			}
 			changed = true;
@@ -760,12 +766,18 @@ VSTPluginLib *CSelectPluginDlg::ScanPlugins(const mpt::PathString &path, CWnd *p
 	pluginScanDlg.ModifyStyle(0, WS_SYSMENU, WS_SYSMENU);
 	pluginScanDlg.ShowWindow(SW_SHOW);
 
-	FolderScanner scan(path, FolderScanner::kOnlyFiles | FolderScanner::kFindInSubDirectories);
+	const auto root = path.WithoutTrailingSlash();
+	const bool scanRootBundle = !mpt::PathCompareNoCase(root.GetFilenameExtension(), P_(".vst3"));
+	FolderScanner scan(root, FolderScanner::kOnlyFiles | FolderScanner::kFindInSubDirectories | FolderScanner::kVst3Bundles);
 	bool maskCrashes = TrackerSettings::Instance().BrokenPluginsWorkaroundVSTMaskAllCrashes;
 	mpt::PathString fileName;
 	int files = 0;
-	while(scan.Next(fileName) && pluginScanDlg.IsWindowVisible())
+	while(pluginScanDlg.IsWindowVisible())
 	{
+		if(scanRootBundle)
+			fileName = root;
+		else if(!scan.Next(fileName))
+			break;
 		if(!mpt::PathCompareNoCase(fileName.GetFilenameExtension(), P_(".dll")) || !mpt::PathCompareNoCase(fileName.GetFilenameExtension(), P_(".vst3")))
 		{
 			CWnd *text = pluginScanDlg.GetDlgItem(IDC_SCANTEXT);
@@ -778,7 +790,7 @@ VSTPluginLib *CSelectPluginDlg::ScanPlugins(const mpt::PathString &path, CWnd *p
 				::DispatchMessage(&msg);
 			}
 
-			for(VSTPluginLib *lib : pManager->AddPlugin(fileName, maskCrashes, false))
+			for(VSTPluginLib *lib : pManager->AddPlugin(fileName, maskCrashes, false, nullptr, 0, true))
 			{
 				update = true;
 				if(!VerifyPlugin(lib, parent))
@@ -791,6 +803,8 @@ VSTPluginLib *CSelectPluginDlg::ScanPlugins(const mpt::PathString &path, CWnd *p
 				}
 			}
 		}
+		if(scanRootBundle)
+			break;
 	}
 
 	if(update)

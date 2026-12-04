@@ -470,7 +470,7 @@ static std::vector<VSTPluginLib> GetPluginInformation(VSTPluginLib plug, const C
 
 #ifdef MODPLUG_TRACKER
 // Add a plugin to the list of known plugins.
-std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &dllPath, bool maskCrashes, bool fromCache, bool *fileFound, uint32 shellPluginID)
+std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &dllPath, bool maskCrashes, bool fromCache, bool *fileFound, uint32 shellPluginID, bool quietScan)
 {
 	const mpt::PathString fileName = dllPath.GetFilenameBase();
 
@@ -581,7 +581,7 @@ std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &
 		ExceptionHandler::ContextSetter ectxguard{&ectx};
 
 		VSTPluginLib plug{nullptr, false, dllPath, fileName};
-		auto loadResult = CVstPlugin::LoadPlugin(maskCrashes, plug, CVstPlugin::BridgeMode::DetectRequiredBridgeMode, exception);
+		auto loadResult = CVstPlugin::LoadPlugin(maskCrashes, plug, CVstPlugin::BridgeMode::DetectRequiredBridgeMode, exception, quietScan);
 		Vst::AEffect *pEffect = loadResult.effect;
 		if(pEffect)
 		{
@@ -604,7 +604,7 @@ std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &
 			FreeLibrary(loadResult.library);
 		}
 	}
-	if(exception != 0)
+	if(exception != 0 && !quietScan)
 	{
 		CVstPluginManager::ReportPlugException(MPT_UFORMAT("Exception {} while trying to load plugin \"{}\"!\n")(mpt::ufmt::HEX0<8>(exception), fileName));
 	}
@@ -612,6 +612,7 @@ std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &
 #else // !MPT_WITH_VST
 
 	MPT_UNUSED(maskCrashes);
+	MPT_UNUSED(quietScan);
 
 #endif // MPT_WITH_VST
 

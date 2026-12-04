@@ -522,6 +522,10 @@ class Vst3Effect final : public IMixPlugin
 	std::vector<V3::ParameterInfo> m_parameters;
 	std::unique_ptr<std::atomic<float>[]> m_values, m_pending, m_controllerPending;
 	ParameterChanges m_changes;
+	// Inactive buses preserve their declared channel counts with null sample buffers.
+	std::array<V3::Sample32 *, 64> m_inactiveChannels{};
+	std::vector<V3::AudioBusBuffers> m_inputs, m_outputs;
+	SB::int32 m_mainInput = -1, m_mainOutput = -1;
 	uint32 m_sampleRate = 0;
 
 
@@ -558,6 +562,47 @@ class Vst3Effect final : public IMixPlugin
 		}
 	}
 
+	bool ReadAudioBuses(V3::BusDirection direction, std::vector<V3::SpeakerArrangement> &arrangements, SB::int32 &main)
+	{
+		const auto count = m_component->getBusCount(V3::kAudio, direction);
+		if(count < 1 || count > 64)
+			return false;
+		arrangements.resize(count);
+		for(SB::int32 bus = 0; bus < count; bus++)
+		{
+			V3::BusInfo info{};
+			if(m_component->getBusInfo(V3::kAudio, direction, bus, info) != SB::kResultOk
+				|| m_processor->getBusArrangement(direction, bus, arrangements[bus]) != SB::kResultOk)
+				return false;
+			if(info.busType == V3::kMain && main < 0)
+				main = bus;
+		}
+		return main >= 0;
+	}
+
+	bool ConfigureAudioBuses(V3::BusDirection direction, size_t count, SB::int32 main, std::vector<V3::AudioBusBuffers> &buffers)
+	{
+		buffers.resize(count);
+		for(SB::int32 bus = 0; bus < static_cast<SB::int32>(count); bus++)
+		{
+			V3::SpeakerArrangement arrangement{};
+			if(m_processor->getBusArrangement(direction, bus, arrangement) != SB::kResultOk
+				|| (bus == main && arrangement != V3::SpeakerArr::kStereo))
+				return false;
+			const bool active = bus == main;
+			if(m_component->activateBus(V3::kAudio, direction, bus, active) != SB::kResultOk)
+			{
+				V3::BusInfo info{};
+				if(active || m_component->getBusInfo(V3::kAudio, direction, bus, info) != SB::kResultOk
+					|| (info.flags & V3::BusInfo::kDefaultActive))
+					return false;
+			}
+			buffers[bus].numChannels = V3::SpeakerArr::getChannelCount(arrangement);
+			buffers[bus].channelBuffers32 = m_inactiveChannels.data();
+		}
+		return true;
+	}
+
 	bool Initialize()
 	{
 		m_component = Create<V3::IComponent>(m_module.factory.get(), m_Factory.vst3Class.data(), V3::IComponent_iid);
@@ -565,16 +610,16 @@ class Vst3Effect final : public IMixPlugin
 			return false;
 		m_initialized = true;
 		m_processor = Query<V3::IAudioProcessor>(m_component.get(), V3::IAudioProcessor_iid);
-		if(!m_processor || m_processor->canProcessSampleSize(V3::kSample32) != SB::kResultOk
-			|| m_component->getBusCount(V3::kAudio, V3::kInput) != 1
-			|| m_component->getBusCount(V3::kAudio, V3::kOutput) != 1)
+		if(!m_processor || m_processor->canProcessSampleSize(V3::kSample32) != SB::kResultOk)
 			return false;
-		V3::SpeakerArrangement inputs = V3::SpeakerArr::kStereo, outputs = V3::SpeakerArr::kStereo;
-		m_processor->setBusArrangements(&inputs, 1, &outputs, 1);
-		if(m_processor->getBusArrangement(V3::kInput, 0, inputs) != SB::kResultOk || inputs != V3::SpeakerArr::kStereo
-			|| m_processor->getBusArrangement(V3::kOutput, 0, outputs) != SB::kResultOk || outputs != V3::SpeakerArr::kStereo
-			|| m_component->activateBus(V3::kAudio, V3::kInput, 0, true) != SB::kResultOk
-			|| m_component->activateBus(V3::kAudio, V3::kOutput, 0, true) != SB::kResultOk
+		std::vector<V3::SpeakerArrangement> inputs, outputs;
+		if(!ReadAudioBuses(V3::kInput, inputs, m_mainInput)
+			|| !ReadAudioBuses(V3::kOutput, outputs, m_mainOutput))
+			return false;
+		inputs[m_mainInput] = outputs[m_mainOutput] = V3::SpeakerArr::kStereo;
+		m_processor->setBusArrangements(inputs.data(), static_cast<SB::int32>(inputs.size()), outputs.data(), static_cast<SB::int32>(outputs.size()));
+		if(!ConfigureAudioBuses(V3::kInput, inputs.size(), m_mainInput, m_inputs)
+			|| !ConfigureAudioBuses(V3::kOutput, outputs.size(), m_mainOutput, m_outputs)
 			|| !m_mixBuffer.Initialize(2, 2))
 			return false;
 
@@ -764,8 +809,9 @@ public:
 			return;
 		}
 
-		V3::AudioBusBuffers input{}, output{};
-		input.numChannels = output.numChannels = 2;
+		auto &input = m_inputs[m_mainInput];
+		auto &output = m_outputs[m_mainOutput];
+		input.silenceFlags = output.silenceFlags = 0;
 		input.channelBuffers32 = m_mixBuffer.GetInputBufferArray();
 		output.channelBuffers32 = m_mixBuffer.GetOutputBufferArray();
 		for(int ch = 0; ch < 2; ch++)
@@ -783,9 +829,10 @@ public:
 		data.processMode = V3::kRealtime;
 		data.symbolicSampleSize = V3::kSample32;
 		data.numSamples = frames;
-		data.numInputs = data.numOutputs = 1;
-		data.inputs = &input;
-		data.outputs = &output;
+		data.numInputs = static_cast<SB::int32>(m_inputs.size());
+		data.numOutputs = static_cast<SB::int32>(m_outputs.size());
+		data.inputs = m_inputs.data();
+		data.outputs = m_outputs.data();
 		data.processContext = &context;
 		CollectParameterChanges();
 		data.inputParameterChanges = &m_changes;

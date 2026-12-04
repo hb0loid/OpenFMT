@@ -58,11 +58,17 @@ bool FolderScanner::Next(mpt::PathString &file, WIN32_FIND_DATA *fileInfo)
 				{
 					if(_tcscmp(m_wfd.cFileName, _T("..")) && _tcscmp(m_wfd.cFileName, _T(".")))
 					{
-						// Add sub directory
-						if(m_type[kFindInSubDirectories])
-							m_paths.push_back(file);
-						if(m_type[kOnlyDirectories])
+						const bool isBundle = m_type[kVst3Bundles] && !mpt::PathCompareNoCase(file.GetFilenameExtension(), P_(".vst3"));
+						if(isBundle)
+						{
 							found = true;
+						} else
+						{
+							if(m_type[kFindInSubDirectories])
+								m_paths.push_back(file);
+							if(m_type[kOnlyDirectories])
+								found = true;
+						}
 					}
 				} else if(m_type[kOnlyFiles])
 				{

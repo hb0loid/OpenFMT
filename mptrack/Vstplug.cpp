@@ -114,7 +114,7 @@ static bool IsBridged(const AEffect &effect)
 }
 
 
-std::pair<Vst::AEffect *, Vst::MainProc> CVstPlugin::LoadPluginInternal(bool maskCrashes, VSTPluginLib &plugin, HMODULE &library, BridgeMode bridgeMode)
+std::pair<Vst::AEffect *, Vst::MainProc> CVstPlugin::LoadPluginInternal(bool maskCrashes, VSTPluginLib &plugin, HMODULE &library, BridgeMode bridgeMode, bool quietScan)
 {
 	const mpt::PathString &pluginPath = plugin.dllPath;
 
@@ -154,6 +154,8 @@ std::pair<Vst::AEffect *, Vst::MainProc> CVstPlugin::LoadPluginInternal(bool mas
 			}
 		} catch(BridgeWrapper::BridgeNotFoundException &)
 		{
+			if(quietScan)
+				return {nullptr, nullptr};
 			// Try normal loading
 			if(!isNative)
 			{
@@ -162,6 +164,8 @@ std::pair<Vst::AEffect *, Vst::MainProc> CVstPlugin::LoadPluginInternal(bool mas
 			}
 		} catch(BridgeWrapper::BridgeException &e)
 		{
+			if(quietScan)
+				return {nullptr, nullptr};
 			// If there was some error, don't try normal loading as well... unless the user really wants it.
 			if(isNative)
 			{
@@ -178,6 +182,8 @@ std::pair<Vst::AEffect *, Vst::MainProc> CVstPlugin::LoadPluginInternal(bool mas
 				return {nullptr, nullptr};
 			}
 		}
+		if(quietScan)
+			return {nullptr, nullptr};
 		// If plugin was marked to use the plugin bridge but this somehow doesn't work (e.g. because the bridge is missing),
 		// disable the plugin bridge for this plugin.
 		plugin.useBridge = false;
@@ -245,10 +251,10 @@ std::pair<Vst::AEffect *, Vst::MainProc> CVstPlugin::LoadPluginInternal(bool mas
 }
 
 
-CVstPlugin::LoadResult CVstPlugin::LoadPlugin(bool maskCrashes, VSTPluginLib &plugin, BridgeMode bridgeMode, unsigned long &exception)
+CVstPlugin::LoadResult CVstPlugin::LoadPlugin(bool maskCrashes, VSTPluginLib &plugin, BridgeMode bridgeMode, unsigned long &exception, bool quietScan)
 {
 	LoadResult result{};
-	auto [effectPtr, mainProc] = LoadPluginInternal(maskCrashes, plugin, result.library, bridgeMode);
+	auto [effectPtr, mainProc] = LoadPluginInternal(maskCrashes, plugin, result.library, bridgeMode, quietScan);
 	result.effect = effectPtr;
 	result.mainProc = mainProc;
 	if(!IsValidPlugin(result.effect))

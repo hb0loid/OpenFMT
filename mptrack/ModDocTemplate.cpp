@@ -123,9 +123,11 @@ CDocument *CModDocManager::OpenDocumentFile(LPCTSTR lpszFileName, BOOL bAddToMRU
 {
 	const mpt::PathString filename = (lpszFileName ? mpt::PathString::FromCString(lpszFileName) : mpt::PathString());
 
-	if(mpt::native_fs{}.is_directory(filename))
+	const auto fileExt = filename.WithoutTrailingSlash().GetFilenameExtension();
+	const bool vst3Bundle = !mpt::PathCompareNoCase(fileExt, P_(".vst3"));
+	if(!vst3Bundle && mpt::native_fs{}.is_directory(filename))
 	{
-		FolderScanner scanner(filename, FolderScanner::kOnlyFiles | FolderScanner::kFindInSubDirectories);
+		FolderScanner scanner(filename, FolderScanner::kOnlyFiles | FolderScanner::kFindInSubDirectories | FolderScanner::kVst3Bundles);
 		mpt::PathString file;
 		CDocument *pDoc = nullptr;
 		while(scanner.Next(file))
@@ -135,7 +137,7 @@ CDocument *CModDocManager::OpenDocumentFile(LPCTSTR lpszFileName, BOOL bAddToMRU
 		return pDoc;
 	}
 
-	if(const auto fileExt = filename.GetFilenameExtension(); !mpt::PathCompareNoCase(fileExt, P_(".dll")) || !mpt::PathCompareNoCase(fileExt, P_(".vst3")))
+	if(!mpt::PathCompareNoCase(fileExt, P_(".dll")) || vst3Bundle)
 	{
 		if(auto plugManager = theApp.GetPluginManager(); plugManager != nullptr)
 		{
