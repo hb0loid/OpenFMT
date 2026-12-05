@@ -1169,6 +1169,8 @@
 #define ID_MODTREE_SOLO                 32898
 #define ID_ESTIMATESONGLENGTH           32899
 #define ID_PATTERN_VISUALIZE_EFFECT     32900
+#define ID_PATTERN_AUTOMATION           44682
+#define IDC_VISAUTOMATIONPLUGIN         2671
 #define ID_PATTERN_PLAYNOLOOP           32901
 #define ID_MODTREE_MUTE_ONLY_EFFECTS    32902
 #define ID_REMOVE                       32903
@@ -1406,8 +1408,8 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        550
-#define _APS_NEXT_COMMAND_VALUE         44682
-#define _APS_NEXT_CONTROL_VALUE         2671
+#define _APS_NEXT_COMMAND_VALUE         44683
+#define _APS_NEXT_CONTROL_VALUE         2672
 #define _APS_NEXT_SYMED_VALUE           901
 #endif
 #endif

@@ -161,6 +161,7 @@ enum EffectCommand : uint8
 	CMD_FM_EXT_DECAY2      = 95,
 	CMD_FM_EXT_VOLUME      = 96, // YM2612 CH3: Furnace channel volume 0–127
 	CMD_FM_EXT_MACRO_RELEASE = 97, // Release the operator TL macro without changing the FM key
+	CMD_PC_RAMP            = 98, // Extra data on a PC note: interpolate towards the next matching point
 	MAX_EFFECTS
 };
 
@@ -317,6 +318,11 @@ public:
 		if(slot == 0)
 			return {command, param};
 		return slot <= extra.size() ? extra[slot - 1] : std::pair<EffectCommand, uint8>{CMD_NONE, uint8(0)};
+	}
+
+	bool HasPluginRamp() const
+	{
+		return IsPcNote() && std::any_of(extra.begin(), extra.end(), [](const auto &effect) { return effect.first == CMD_PC_RAMP; });
 	}
 
 	void SetEffect(uint8 slot, EffectCommand cmd, uint8 value)

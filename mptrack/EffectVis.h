@@ -35,13 +35,14 @@ public:
 		Preserve
 	};
 
-	CEffectVis(CViewPattern *pViewPattern, ROWINDEX startRow, ROWINDEX endRow, CHANNELINDEX nchn, CModDoc &modDoc, PATTERNINDEX pat);
+	CEffectVis(CViewPattern *pViewPattern, ROWINDEX startRow, ROWINDEX endRow, CHANNELINDEX nchn, CModDoc &modDoc, PATTERNINDEX pat, bool automation);
 
 	void UpdateSelection(ROWINDEX startRow, ROWINDEX endRow, CHANNELINDEX nchn, PATTERNINDEX pat);
 	void Update();
 	void OpenEditor(CWnd *parent);
 	void SetPlayCursor(PATTERNINDEX nPat, ROWINDEX nRow);
 	void DoClose();
+	bool IsAutomation() const { return m_automation; }
 
 	afx_msg void OnSize(UINT nType, int cx, int cy);
 
@@ -54,6 +55,11 @@ protected:
 
 	void UpdateEffectList();
 	void MakeChange(ROWINDEX currentRow, int newY);
+	void DrawAutomation();
+	void RefreshAutomation();
+	void EditAutomationPoint(ROWINDEX row, int y);
+	bool IsAutomationPoint(const ModCommand &m) const;
+	void OnPluginChanged();
 	
 	void DrawNodes();
 	void DrawGrid();
@@ -96,7 +102,7 @@ protected:
 	CRect m_rcDraw;
 	CRect m_rcFullWin;
 
-	CComboBox m_cmbEffectList, m_cmbActionList;
+	CComboBox m_cmbEffectList, m_cmbActionList, m_cmbPluginList;
 	CEdit m_edVisStatus;
 	CBitmap m_bGrid, m_bNodes, m_bPlayPos;
 	HBITMAP m_pbOldGrid = nullptr, m_pbOldNodes = nullptr, m_pbOldPlayPos = nullptr;
@@ -137,6 +143,10 @@ protected:
 	float m_pixelsPerRow = 1, m_pixelsPerFXParam = 1, m_pixelsPerPCParam = 1;
 
 	bool m_forceRedraw = true;
+	bool m_automation = false;
+	bool m_linear = false;
+	bool m_automationUndo = false;
+	ROWINDEX m_automationPoint = ROWINDEX_INVALID;
 };
 
 OPENMPT_NAMESPACE_END

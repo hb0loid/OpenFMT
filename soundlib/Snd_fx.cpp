@@ -164,6 +164,47 @@ int ModChannel::FurnaceSlide::TLState::Tick()
 	}
 }
 
+static void UpdatePluginRamps(PlayState &state, const CPattern &pattern)
+{
+	const auto row = state.m_nRow;
+	const bool sameOccurrence = state.m_pluginRampPattern == state.m_nPattern && state.m_pluginRampOrder == state.m_nCurrentOrder;
+	if(sameOccurrence && row == state.m_pluginRampRow)
+		return;
+	const bool contiguous = sameOccurrence && row == state.m_pluginRampRow + 1u;
+	state.m_pluginRampPattern = state.m_nPattern;
+	state.m_pluginRampOrder = state.m_nCurrentOrder;
+	state.m_pluginRampRow = row;
+	for(CHANNELINDEX channel = 0; channel < pattern.GetNumChannels(); ++channel)
+	{
+		auto &ramp = state.m_pluginRamps[channel];
+		const ModCommand &current = *pattern.GetpModCommand(row, channel);
+		if(contiguous && !current.IsPcNote())
+			continue;
+		ramp = {};
+		ROWINDEX first = row;
+		while(!contiguous && first > 0 && !pattern.GetpModCommand(first, channel)->IsPcNote())
+			--first;
+		const ModCommand &start = *pattern.GetpModCommand(first, channel);
+		if(!start.HasPluginRamp() || !start.instr || start.instr > MAX_MIXPLUGINS)
+			continue;
+		for(ROWINDEX last = first + 1; last < pattern.GetNumRows(); ++last)
+		{
+			const ModCommand &end = *pattern.GetpModCommand(last, channel);
+			if(!end.IsPcNote())
+				continue;
+			if(last > row && start.instr == end.instr && start.GetValueVolCol() == end.GetValueVolCol())
+				ramp = {first, last, start.instr, start.GetValueVolCol(), start.GetValueEffectCol(), end.GetValueEffectCol()};
+			break;
+		}
+	}
+}
+
+static PlugParamValue PluginRampValue(const PlayState::PluginRamp &ramp, ROWINDEX row, double rowFraction)
+{
+	const double t = (row - ramp.first + rowFraction) / (ramp.last - ramp.first);
+	return static_cast<PlugParamValue>((ramp.from + (ramp.to - ramp.from) * t) / ModCommand::maxColumnValue);
+}
+
 class GetLengthMemory
 {
 protected:
@@ -1887,6 +1928,17 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			}
 		}
 		oldTickDuration = tickDuration;
+		if(playState.m_midiMacroEvaluationResults)
+		{
+			const auto &pattern = Patterns[playState.m_nPattern];
+			UpdatePluginRamps(playState, pattern);
+			for(CHANNELINDEX channel = 0; channel < pattern.GetNumChannels(); ++channel)
+			{
+				const auto &ramp = playState.m_pluginRamps[channel];
+				if(ramp.plugin && playState.m_nRow < ramp.last)
+					playState.m_midiMacroEvaluationResults->pluginParameter[{static_cast<PLUGINDEX>(ramp.plugin - 1), ramp.parameter}] = PluginRampValue(ramp, playState.m_nRow, 1.0);
+			}
+		}
 
 		breakToRow = HandleNextRow(playState, orderList, false);
 	}
@@ -4720,6 +4772,20 @@ bool CSoundFile::ProcessEffects()
 				if(op >= 0)
 					m_opl->FMOperatorLevel(nChn, static_cast<uint8>(op), static_cast<uint8>(level));
 			}
+		}
+	}
+	if(Patterns.IsValidPat(m_PlayState.m_nPattern))
+	{
+		const auto &pattern = Patterns[m_PlayState.m_nPattern];
+		UpdatePluginRamps(m_PlayState, pattern);
+		const double fraction = static_cast<double>(m_PlayState.m_nTickCount) / std::max(uint32(1), m_PlayState.TicksOnRow());
+		for(CHANNELINDEX channel = 0; channel < pattern.GetNumChannels(); ++channel)
+		{
+			const auto &ramp = m_PlayState.m_pluginRamps[channel];
+			if(!ramp.plugin || m_PlayState.m_nRow >= ramp.last)
+				continue;
+			if(auto *plugin = m_MixPlugins[ramp.plugin - 1].pMixPlugin; plugin && ramp.parameter < plugin->GetNumParameters())
+				plugin->SetParameter(ramp.parameter, PluginRampValue(ramp, m_PlayState.m_nRow, fraction), &m_PlayState, channel);
 		}
 	}
 

@@ -19,6 +19,8 @@
 #include "Mptrack.h"
 #include "resource.h"
 #include "View_pat.h"
+#include "../soundlib/AudioCriticalSection.h"
+#include "../soundlib/plugins/PlugInterface.h"
 
 
 OPENMPT_NAMESPACE_BEGIN
@@ -36,14 +38,16 @@ BEGIN_MESSAGE_MAP(CEffectVis, DialogBase)
 	ON_WM_RBUTTONUP()
 	ON_CBN_SELCHANGE(IDC_VISACTION,     &CEffectVis::OnActionChanged)
 	ON_CBN_SELCHANGE(IDC_VISEFFECTLIST, &CEffectVis::OnEffectChanged)
+	ON_CBN_SELCHANGE(IDC_VISAUTOMATIONPLUGIN, &CEffectVis::OnPluginChanged)
 END_MESSAGE_MAP()
 
 
-CEffectVis::CEffectVis(CViewPattern *pViewPattern, ROWINDEX startRow, ROWINDEX endRow, CHANNELINDEX nchn, CModDoc &modDoc, PATTERNINDEX pat)
+CEffectVis::CEffectVis(CViewPattern *pViewPattern, ROWINDEX startRow, ROWINDEX endRow, CHANNELINDEX nchn, CModDoc &modDoc, PATTERNINDEX pat, bool automation)
 	: m_ModDoc(modDoc)
 	, m_SndFile(modDoc.GetSoundFile())
 	, m_pViewPattern(pViewPattern)
 	, m_effectInfo(modDoc.GetSoundFile())
+	, m_automation(automation)
 {
 	m_nFillEffect = m_effectInfo.GetIndexFromEffect(CMD_SMOOTHMIDI, 0);
 	m_templatePCNote.Set(NOTE_PCS, 1, 0, 0);
@@ -61,6 +65,28 @@ void CEffectVis::DoDataExchange(CDataExchange* pDX)
 
 void CEffectVis::OnActionChanged()
 {
+	if(m_automation)
+	{
+		m_linear = m_cmbActionList.GetCurSel() == 1;
+		if(m_automationPoint != ROWINDEX_INVALID && m_SndFile.Patterns.IsValidPat(m_nPattern))
+		{
+			auto &point = *m_SndFile.Patterns[m_nPattern].GetpModCommand(m_automationPoint, m_nChan);
+			if(IsAutomationPoint(point) && (point.note != NOTE_PC || point.HasPluginRamp() != m_linear))
+			{
+				m_ModDoc.GetPatternUndo().PrepareUndo(m_nPattern, m_nChan, m_automationPoint, 1, 1, "Automation transition");
+				{
+					CriticalSection lock;
+					point.note = NOTE_PC;
+					point.SetEffect(1, m_linear ? CMD_PC_RAMP : CMD_NONE, 0);
+					m_SndFile.m_PlayState.m_pluginRampPattern = PATTERNINDEX_INVALID;
+				}
+				m_ModDoc.SetModified();
+				m_ModDoc.UpdateAllViews(nullptr, RowHint(m_automationPoint), this);
+			}
+		}
+		RefreshAutomation();
+		return;
+	}
 	const auto oldActionWasPC = m_nAction == Action::FillPC || m_nAction == Action::OverwritePC;
 	m_nAction = static_cast<Action>(m_cmbActionList.GetItemData(m_cmbActionList.GetCurSel()));
 	const auto newActionIsPC = m_nAction == Action::FillPC || m_nAction == Action::OverwritePC;
@@ -74,6 +100,15 @@ void CEffectVis::OnActionChanged()
 
 void CEffectVis::OnEffectChanged()
 {
+	if(m_automation)
+	{
+		const int selection = m_cmbEffectList.GetCurSel();
+		if(selection != CB_ERR)
+			m_templatePCNote.SetValueVolCol(static_cast<uint16>(m_cmbEffectList.GetItemData(selection)));
+		m_automationPoint = ROWINDEX_INVALID;
+		RefreshAutomation();
+		return;
+	}
 	if(m_nAction == Action::FillPC || m_nAction == Action::OverwritePC)
 		m_templatePCNote.SetValueVolCol(static_cast<uint16>(m_cmbEffectList.GetCurSel()));
 	else
@@ -211,6 +246,8 @@ int CEffectVis::FXParamToScreenY(uint16 param) const
 
 int CEffectVis::PCParamToScreenY(uint16 param) const
 {
+	if(m_automation)
+		return m_rcDraw.bottom - m_innerBorder - mpt::saturate_round<int>(param * m_pixelsPerPCParam);
 	if(param >= 0x00 && param <= ModCommand::maxColumnValue)
 		return mpt::saturate_round<int>(m_rcDraw.bottom - param*m_pixelsPerPCParam);
 	return -1;
@@ -237,7 +274,7 @@ uint16 CEffectVis::ScreenYToPCParam(int y) const
 	if(y >= PCParamToScreenY(0x00))
 		return 0x00;
 
-	return mpt::saturate_round<uint16>((m_rcDraw.bottom - y) / m_pixelsPerPCParam);
+	return mpt::saturate_round<uint16>((PCParamToScreenY(0) - y) / m_pixelsPerPCParam);
 }
 
 
@@ -259,7 +296,7 @@ void CEffectVis::DrawGrid()
 	// Draw vertical grid lines
 	const auto [beat, measure] = GetTimeSignature();
 
-	m_dcGrid.FillSolidRect(&m_rcDraw, 0);
+	m_dcGrid.FillSolidRect(&m_rcDraw, m_automation ? RGB(22, 24, 27) : RGB(0, 0, 0));
 	auto oldPen = m_dcGrid.SelectStockObject(DC_PEN);
 	for(ROWINDEX row = m_startRow; row <= m_endRow; row++)
 	{
@@ -269,6 +306,8 @@ void CEffectVis::DrawGrid()
 			m_dcGrid.SetDCPenColor(RGB(0x99, 0x99, 0x99));
 		else
 			m_dcGrid.SetDCPenColor(RGB(0x55, 0x55, 0x55));
+		if(m_automation)
+			m_dcGrid.SetDCPenColor(row % measure == 0 ? RGB(70, 78, 89) : row % beat == 0 ? RGB(53, 60, 69) : RGB(38, 42, 49));
 		int x1 = RowToScreenX(row);
 		m_dcGrid.MoveTo(x1, m_rcDraw.top);
 		m_dcGrid.LineTo(x1, m_rcDraw.bottom);
@@ -416,6 +455,11 @@ void CEffectVis::DrawNodes()
 {
 	if(m_rcDraw.IsRectEmpty())
 		return;
+	if(m_automation)
+	{
+		DrawAutomation();
+		return;
+	}
 
 	if(m_nDragItem < m_startRow || m_nDragItem > m_endRow)
 		m_nDragItem = m_startRow;
@@ -562,11 +606,25 @@ void CEffectVis::OnSize(UINT nType, int cx, int cy)
 	m_innerBorder = HighDPISupport::ScalePixels(4, m_hWnd);
 
 	GetClientRect(&m_rcFullWin);
+	if(m_automation)
+		m_marginBottom *= 2;
 	m_rcDraw.SetRect(m_rcFullWin.left, m_rcFullWin.top, m_rcFullWin.right, m_rcFullWin.bottom - m_marginBottom);
 
 	const int actionListWidth = HighDPISupport::ScalePixels(170, m_hWnd);
 	const int commandListWidth = HighDPISupport::ScalePixels(160, m_hWnd);
 
+	if(m_automation && m_cmbPluginList.GetSafeHwnd())
+	{
+		const int height = m_marginBottom / 2;
+		const int width = m_rcFullWin.Width();
+		const int transitionWidth = std::min(actionListWidth, width / 3);
+		const int pluginWidth = (width - transitionWidth) / 2;
+		m_cmbPluginList.SetWindowPos(nullptr, 0, m_rcDraw.bottom, pluginWidth, height, SWP_NOZORDER | SWP_NOACTIVATE);
+		m_cmbEffectList.SetWindowPos(nullptr, pluginWidth, m_rcDraw.bottom, width - pluginWidth - transitionWidth, height, SWP_NOZORDER | SWP_NOACTIVATE);
+		m_cmbActionList.SetWindowPos(nullptr, width - transitionWidth, m_rcDraw.bottom, transitionWidth, height, SWP_NOZORDER | SWP_NOACTIVATE);
+		m_edVisStatus.SetWindowPos(nullptr, 0, m_rcDraw.bottom + height, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+	} else if(!m_automation)
+	{
 	auto dwp = ::BeginDeferWindowPos(3);
 	if (IsWindow(m_edVisStatus.m_hWnd))
 		::DeferWindowPos(dwp, m_edVisStatus, nullptr, m_rcFullWin.left, m_rcDraw.bottom, m_rcFullWin.right - commandListWidth - actionListWidth, m_rcFullWin.bottom - m_rcDraw.bottom, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOZORDER);
@@ -575,13 +633,14 @@ void CEffectVis::OnSize(UINT nType, int cx, int cy)
 	if (IsWindow(m_cmbEffectList))
 		::DeferWindowPos(dwp, m_cmbEffectList, nullptr, m_rcFullWin.right - commandListWidth, m_rcDraw.bottom, commandListWidth, m_rcFullWin.bottom - m_rcDraw.bottom, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOZORDER);
 	::EndDeferWindowPos(dwp);
+	}
 
 	if(m_nRows)
 		m_pixelsPerRow = (float)(m_rcDraw.Width() - m_innerBorder * 2) / (float)m_nRows;
 	else
 		m_pixelsPerRow = 1;
 	m_pixelsPerFXParam = (float)(m_rcDraw.Height())/(float)0xFF;
-	m_pixelsPerPCParam = (float)(m_rcDraw.Height())/(float)ModCommand::maxColumnValue;
+	m_pixelsPerPCParam = static_cast<float>(std::max(1, m_rcDraw.Height() - (m_automation ? m_innerBorder * 2 : 0))) / ModCommand::maxColumnValue;
 	m_forceRedraw = true;
 	InvalidateRect(NULL, FALSE);	//redraw everything
 }
@@ -606,6 +665,7 @@ void CEffectVis::Update()
 
 void CEffectVis::UpdateSelection(ROWINDEX startRow, ROWINDEX endRow, CHANNELINDEX nchn, PATTERNINDEX pat)
 {
+	m_automationPoint = ROWINDEX_INVALID;
 	m_startRow = startRow;
 	m_endRow = endRow;
 	m_nRows = endRow - startRow;
@@ -634,7 +694,7 @@ void CEffectVis::UpdateSelection(ROWINDEX startRow, ROWINDEX endRow, CHANNELINDE
 	else
 		m_pixelsPerRow = 1;
 	m_pixelsPerFXParam = (float)(m_rcDraw.Height())/(float)0xFF;
-	m_pixelsPerPCParam = (float)(m_rcDraw.Height())/(float)ModCommand::maxColumnValue;
+	m_pixelsPerPCParam = static_cast<float>(std::max(1, m_rcDraw.Height() - (m_automation ? m_innerBorder * 2 : 0))) / ModCommand::maxColumnValue;
 
 	m_forceRedraw = true;
 	Update();
@@ -643,6 +703,28 @@ void CEffectVis::UpdateSelection(ROWINDEX startRow, ROWINDEX endRow, CHANNELINDE
 
 void CEffectVis::OnRButtonDown(UINT nFlags, CPoint point)
 {
+	if(m_automation)
+	{
+		if(m_rcDraw.PtInRect(point) && m_SndFile.Patterns.IsValidPat(m_nPattern))
+		{
+			const auto row = ScreenXToRow(point.x);
+			auto &cell = *m_SndFile.Patterns[m_nPattern].GetpModCommand(row, m_nChan);
+			if(IsAutomationPoint(cell))
+			{
+				m_ModDoc.GetPatternUndo().PrepareUndo(m_nPattern, m_nChan, row, 1, 1, "Delete automation point");
+				{
+					CriticalSection lock;
+					cell.Clear();
+					m_SndFile.m_PlayState.m_pluginRampPattern = PATTERNINDEX_INVALID;
+				}
+				m_automationPoint = ROWINDEX_INVALID;
+				m_ModDoc.SetModified();
+				m_ModDoc.UpdateAllViews(nullptr, RowHint(row), this);
+				RefreshAutomation();
+			}
+		}
+		return;
+	}
 	if (!(m_dwStatus & FXVSTATUS_LDRAGGING))
 	{
 		SetFocus();
@@ -659,6 +741,8 @@ void CEffectVis::OnRButtonDown(UINT nFlags, CPoint point)
 
 void CEffectVis::OnRButtonUp(UINT nFlags, CPoint point)
 {
+	if(m_automation)
+		return;
 	ReleaseCapture();
 	m_dwStatus = 0x00;
 	DialogBase::OnRButtonUp(nFlags, point);
@@ -669,6 +753,18 @@ void CEffectVis::OnMouseMove(UINT nFlags, CPoint point)
 	DialogBase::OnMouseMove(nFlags, point);
 
 	ROWINDEX row = ScreenXToRow(point.x);
+	if(m_automation)
+	{
+		if(m_dwStatus & FXVSTATUS_LDRAGGING)
+			EditAutomationPoint(row, point.y);
+		if(m_rcDraw.PtInRect(point))
+		{
+			CString status;
+			status.Format(_T("Channel %u   Row %u   %.1f %%   |   Drag to move, right-click to delete"), m_nChan + 1u, row, ScreenYToPCParam(point.y) * 100.0 / ModCommand::maxColumnValue);
+			m_edVisStatus.SetWindowText(status);
+		}
+		return;
+	}
 
 	if(m_dwStatus & FXVSTATUS_RDRAGGING)
 	{
@@ -733,6 +829,33 @@ void CEffectVis::OnMouseMove(UINT nFlags, CPoint point)
 
 void CEffectVis::OnLButtonDown(UINT nFlags, CPoint point)
 {
+	if(m_automation)
+	{
+		if(!m_rcDraw.PtInRect(point) || m_cmbEffectList.GetCurSel() == CB_ERR || !m_SndFile.Patterns.IsValidPat(m_nPattern))
+			return;
+		const auto row = ScreenXToRow(point.x);
+		const auto &cell = *m_SndFile.Patterns[m_nPattern].GetpModCommand(row, m_nChan);
+		if(!cell.IsEmpty() && !IsAutomationPoint(cell))
+		{
+			m_edVisStatus.SetWindowText(_T("This row is occupied. Choose an empty row or an automation channel."));
+			return;
+		}
+		SetFocus();
+		SetCapture();
+		m_dwStatus |= FXVSTATUS_LDRAGGING;
+		m_automationPoint = IsAutomationPoint(cell) ? row : ROWINDEX_INVALID;
+		if(m_automationPoint != ROWINDEX_INVALID)
+		{
+			m_linear = cell.HasPluginRamp();
+			m_cmbActionList.SetCurSel(m_linear ? 1 : 0);
+		}
+		m_automationUndo = false;
+		if(m_automationPoint == ROWINDEX_INVALID)
+			EditAutomationPoint(row, point.y);
+		else
+			RefreshAutomation();
+		return;
+	}
 	if (!(m_dwStatus & FXVSTATUS_RDRAGGING))
 	{
 		SetFocus();
@@ -759,6 +882,39 @@ void CEffectVis::OnLButtonUp(UINT nFlags, CPoint point)
 BOOL CEffectVis::OnInitDialog()
 {
 	DialogBase::OnInitDialog();
+	if(m_automation)
+	{
+		SetWindowText(_T("Plugin Automation"));
+		m_cmbPluginList.Create(CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_VISIBLE, CRect(0, 0, 150, 200), this, IDC_VISAUTOMATIONPLUGIN);
+		m_cmbPluginList.SetFont(GetFont(), FALSE);
+		m_cmbActionList.AddString(_T("Step to next point"));
+		m_cmbActionList.AddString(_T("Linear to next point"));
+		m_cmbActionList.SetCurSel(0);
+		const auto &pattern = m_SndFile.Patterns[m_nPattern];
+		for(ROWINDEX row = m_startRow; row <= m_endRow; ++row)
+		{
+			const ModCommand &point = *pattern.GetpModCommand(row, m_nChan);
+			if(point.IsPcNote() && point.instr && point.instr <= MAX_MIXPLUGINS)
+			{
+				m_templatePCNote = point;
+				break;
+			}
+		}
+		int selection = 0;
+		for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; ++slot)
+		{
+			const auto &plugin = m_SndFile.m_MixPlugins[slot];
+			if(!plugin.pMixPlugin || !plugin.pMixPlugin->GetNumParameters())
+				continue;
+			const int item = m_cmbPluginList.AddString(MPT_CFORMAT("{}: {}")(slot + 1, mpt::ToCString(plugin.GetName())));
+			m_cmbPluginList.SetItemData(item, slot + 1);
+			if(slot + 1 == m_templatePCNote.instr)
+				selection = item;
+		}
+		m_cmbPluginList.SetCurSel(selection);
+		OnPluginChanged();
+		return TRUE;
+	}
 
 	// If first selected row is a PC event (or some other row but there aren't any other effects), default to PC note overwrite mode
 	// and use it as a template for new PC notes that will be created via the visualiser.
@@ -819,7 +975,7 @@ BOOL CEffectVis::OnInitDialog()
 
 void CEffectVis::UpdateEffectList()
 {
-	const bool fillPlugParams = m_nAction == Action::FillPC || m_nAction == Action::OverwritePC;
+	const bool fillPlugParams = m_automation || m_nAction == Action::FillPC || m_nAction == Action::OverwritePC;
 	CRect rect{0, 0, 16, HighDPISupport::ScalePixels(16, m_hWnd)};
 	if(m_cmbEffectList)
 	{
@@ -841,7 +997,12 @@ void CEffectVis::UpdateEffectList()
 		if(plugin)
 		{
 			AddPluginParameternamesToCombobox(m_cmbEffectList, *plugin);
-		} else
+			if(m_automation)
+			{
+				while(m_cmbEffectList.GetCount() > ModCommand::maxColumnValue + 1)
+					m_cmbEffectList.DeleteString(m_cmbEffectList.GetCount() - 1);
+			}
+		} else if(!m_automation)
 		{
 			for(PlugParamIndex i = 0; i < ModCommand::maxColumnValue; i++)
 			{
@@ -849,7 +1010,19 @@ void CEffectVis::UpdateEffectList()
 				m_cmbEffectList.SetItemData(m_cmbEffectList.AddString(s), i);
 			}
 		}
-		m_cmbEffectList.SetCurSel(m_templatePCNote.GetValueVolCol());
+		if(m_automation)
+		{
+			int selection = 0;
+			for(int i = 0; i < m_cmbEffectList.GetCount(); ++i)
+			{
+				if(m_cmbEffectList.GetItemData(i) == m_templatePCNote.GetValueVolCol())
+					selection = i;
+			}
+			m_cmbEffectList.SetCurSel(selection);
+		} else
+		{
+			m_cmbEffectList.SetCurSel(m_templatePCNote.GetValueVolCol());
+		}
 	} else
 	{
 		const UINT numfx = m_effectInfo.GetNumEffects();
@@ -929,6 +1102,112 @@ void CEffectVis::MakeChange(ROWINDEX row, int y)
 	m_ModDoc.SetModified();
 	m_ModDoc.UpdateAllViews(nullptr, RowHint(row), this);
 	InvalidateRow(row);  // Only invalidate, actual redrawing is triggered in OnMouseMove as we may modify multiple rows with one mouse event
+}
+
+bool CEffectVis::IsAutomationPoint(const ModCommand &m) const
+{
+	return m.IsPcNote() && m.instr == m_templatePCNote.instr && m.GetValueVolCol() == m_templatePCNote.GetValueVolCol();
+}
+
+void CEffectVis::RefreshAutomation()
+{
+	if(m_dcNodes.GetSafeHdc())
+		DrawAutomation();
+	if(GetSafeHwnd())
+		InvalidateRect(&m_rcDraw, FALSE);
+}
+
+void CEffectVis::OnPluginChanged()
+{
+	const int selection = m_cmbPluginList.GetCurSel();
+	m_templatePCNote.instr = selection == CB_ERR ? 0 : static_cast<ModCommand::INSTR>(m_cmbPluginList.GetItemData(selection));
+	UpdateEffectList();
+	OnEffectChanged();
+	if(selection == CB_ERR)
+		m_edVisStatus.SetWindowText(_T("Add a plugin to a slot to automate its parameters."));
+}
+
+void CEffectVis::EditAutomationPoint(ROWINDEX row, int y)
+{
+	if(!m_SndFile.Patterns.IsValidPat(m_nPattern))
+		return;
+	auto &pattern = m_SndFile.Patterns[m_nPattern];
+	auto &target = *pattern.GetpModCommand(row, m_nChan);
+	const ROWINDEX previous = m_automationPoint;
+	if(row != previous && !target.IsEmpty())
+		return;
+	ModCommand point;
+	if(previous != ROWINDEX_INVALID)
+	{
+		point = *pattern.GetpModCommand(previous, m_nChan);
+		if(!IsAutomationPoint(point))
+			return;
+	} else
+	{
+		point.Set(NOTE_PC, m_templatePCNote.instr, m_templatePCNote.GetValueVolCol(), 0);
+		if(m_linear)
+			point.SetEffect(1, CMD_PC_RAMP, 0);
+	}
+	const auto value = ScreenYToPCParam(y);
+	if(row == previous && point.GetValueEffectCol() == value)
+		return;
+	if(!m_automationUndo)
+	{
+		m_ModDoc.GetPatternUndo().PrepareUndo(m_nPattern, m_nChan, m_startRow, 1, m_endRow - m_startRow + 1, "Edit automation point");
+		m_automationUndo = true;
+	}
+	point.SetValueEffectCol(value);
+	{
+		CriticalSection lock;
+		target = point;
+		if(previous != ROWINDEX_INVALID && row != previous)
+			pattern.GetpModCommand(previous, m_nChan)->Clear();
+		m_SndFile.m_PlayState.m_pluginRampPattern = PATTERNINDEX_INVALID;
+	}
+	m_automationPoint = row;
+	m_ModDoc.SetModified();
+	m_ModDoc.UpdateAllViews(nullptr, PatternHint(m_nPattern).Data(), this);
+	RefreshAutomation();
+}
+
+void CEffectVis::DrawAutomation()
+{
+	m_dcNodes.FillSolidRect(&m_rcDraw, RGB(0, 0, 0));
+	if(!m_SndFile.Patterns.IsValidPat(m_nPattern))
+		return;
+	const auto &pattern = m_SndFile.Patterns[m_nPattern];
+	const auto oldPen = m_dcNodes.SelectStockObject(DC_PEN);
+	const auto oldBrush = m_dcNodes.SelectStockObject(DC_BRUSH);
+	const auto color = RGB(91, 168, 239);
+	m_dcNodes.SetDCPenColor(color);
+	ROWINDEX previous = ROWINDEX_INVALID;
+	for(ROWINDEX row = m_startRow; row <= m_endRow; ++row)
+	{
+		const auto &point = *pattern.GetpModCommand(row, m_nChan);
+		if(!point.IsPcNote())
+			continue;
+		if(!IsAutomationPoint(point))
+		{
+			previous = ROWINDEX_INVALID;
+			continue;
+		}
+		const int x = RowToScreenX(row), y = PCParamToScreenY(point.GetValueEffectCol());
+		if(previous != ROWINDEX_INVALID)
+		{
+			const auto &start = *pattern.GetpModCommand(previous, m_nChan);
+			const int startY = PCParamToScreenY(start.GetValueEffectCol());
+			m_dcNodes.MoveTo(RowToScreenX(previous), startY);
+			if(!start.HasPluginRamp())
+				m_dcNodes.LineTo(x, startY);
+			m_dcNodes.LineTo(x, y);
+		}
+		m_dcNodes.SetDCBrushColor(row == m_automationPoint ? RGB(229, 240, 252) : color);
+		const int radius = m_nodeSizeHalf + (row == m_automationPoint ? 1 : 0);
+		m_dcNodes.Ellipse(x - radius, y - radius, x + radius + 1, y + radius + 1);
+		previous = row;
+	}
+	m_dcNodes.SelectObject(oldBrush);
+	m_dcNodes.SelectObject(oldPen);
 }
 
 void CEffectVis::SetPcNote(ROWINDEX row)

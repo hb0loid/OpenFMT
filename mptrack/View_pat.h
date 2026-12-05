@@ -501,6 +501,8 @@ protected:
 	afx_msg void OnInterpolateNote() { Interpolate(PatternCursor::noteColumn); }
 	afx_msg void OnInterpolateInstr() { Interpolate(PatternCursor::instrColumn); }
 	afx_msg void OnVisualizeEffect();
+	afx_msg void OnVisualizeAutomation() { ShowParameterEditor(true); }
+	void ShowParameterEditor(bool automation);
 	afx_msg void OnTransposeUp() { TransposeSelection(1); }
 	afx_msg void OnTransposeDown() { TransposeSelection(-1); }
 	afx_msg void OnTransposeOctUp() { TransposeSelection(12000); }

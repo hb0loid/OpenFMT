@@ -58,6 +58,17 @@ public:
 	ORDERINDEX m_nCurrentOrder = 0;                  // Current order being processed
 	ORDERINDEX m_nNextOrder = 0;                     // Next order to process
 	ORDERINDEX m_nSeqOverride = ORDERINDEX_INVALID;  // Queued order to be processed next, regardless of what order would normally follow
+	struct PluginRamp
+	{
+		ROWINDEX first = ROWINDEX_INVALID, last = ROWINDEX_INVALID;
+		PLUGINDEX plugin = 0;
+		PlugParamIndex parameter = 0;
+		uint16 from = 0, to = 0;
+	};
+	std::array<PluginRamp, MAX_BASECHANNELS> m_pluginRamps{};
+	PATTERNINDEX m_pluginRampPattern = PATTERNINDEX_INVALID;
+	ORDERINDEX m_pluginRampOrder = ORDERINDEX_INVALID;
+	ROWINDEX m_pluginRampRow = ROWINDEX_INVALID;
 	OrderTransitionMode m_seqOverrideMode = OrderTransitionMode::AtPatternEnd;
 
 	CHANNELINDEX m_lastMovedChannel = CHANNELINDEX_INVALID;  // IT compat Gxx + carry + porta bug emulation

@@ -119,6 +119,7 @@ BEGIN_MESSAGE_MAP(CViewPattern, CModScrollView)
 	ON_COMMAND(ID_PATTERN_INTERPOLATE_NOTE,		&CViewPattern::OnInterpolateNote)
 	ON_COMMAND(ID_PATTERN_INTERPOLATE_INSTR,	&CViewPattern::OnInterpolateInstr)
 	ON_COMMAND(ID_PATTERN_VISUALIZE_EFFECT,		&CViewPattern::OnVisualizeEffect)
+	ON_COMMAND(ID_PATTERN_AUTOMATION,           &CViewPattern::OnVisualizeAutomation)
 	ON_COMMAND(ID_GROW_SELECTION,				&CViewPattern::OnGrowSelection)
 	ON_COMMAND(ID_SHRINK_SELECTION,				&CViewPattern::OnShrinkSelection)
 	ON_COMMAND(ID_PATTERN_SETINSTRUMENT,		&CViewPattern::OnSetSelInstrument)
@@ -2583,11 +2584,19 @@ void CViewPattern::OnCursorPaste()
 
 void CViewPattern::OnVisualizeEffect()
 {
+	ShowParameterEditor(false);
+}
+
+void CViewPattern::ShowParameterEditor(bool automation)
+{
 	CModDoc *pModDoc = GetDocument();
 	if(pModDoc != nullptr && pModDoc->GetSoundFile().Patterns.IsValidPat(m_nPattern))
 	{
-		const ROWINDEX row0 = m_Selection.GetStartRow(), row1 = m_Selection.GetEndRow();
+		const ROWINDEX row0 = automation ? 0 : m_Selection.GetStartRow();
+		const ROWINDEX row1 = automation ? pModDoc->GetSoundFile().Patterns[m_nPattern].GetNumRows() - 1 : m_Selection.GetEndRow();
 		const CHANNELINDEX nchn = m_Selection.GetStartChannel();
+		if(m_pEffectVis && m_pEffectVis->IsAutomation() != automation)
+			m_pEffectVis->DoClose();
 		if(m_pEffectVis)
 		{
 			// Window already there, update data
@@ -2597,7 +2606,7 @@ void CViewPattern::OnVisualizeEffect()
 			// Open window & send data
 			try
 			{
-				auto effectVis = std::make_unique<CEffectVis>(this, row0, row1, nchn, *pModDoc, m_nPattern);
+				auto effectVis = std::make_unique<CEffectVis>(this, row0, row1, nchn, *pModDoc, m_nPattern, automation);
 				effectVis->OpenEditor(CMainFrame::GetMainFrame());
 				// HACK: to get status window set up; must create clear destinction between
 				// construction, 1st draw code and all draw code.
@@ -7246,6 +7255,9 @@ bool CViewPattern::BuildEditCtxMenu(HMENU hMenu, CInputHandler *ih, CModDoc *pMo
 
 bool CViewPattern::BuildVisFXCtxMenu(HMENU hMenu, CInputHandler *ih) const
 {
+	const bool automation = GetSoundFile() && GetSoundFile()->GetType() == MOD_TYPE_MPT && !GetSoundFile()->m_famiTracker;
+	if(automation)
+		AppendMenu(hMenu, MF_STRING, ID_PATTERN_AUTOMATION, _T("Plugin &Automation..."));
 	DWORD greyed = (IsColumnSelected(PatternCursor::effectColumn) || IsColumnSelected(PatternCursor::paramColumn)) ? FALSE : MF_GRAYED;
 
 	if(!greyed || !(TrackerSettings::Instance().patternSetup & PatternSetup::HideUnavailableMenuEntries))
@@ -7253,7 +7265,7 @@ bool CViewPattern::BuildVisFXCtxMenu(HMENU hMenu, CInputHandler *ih) const
 		AppendMenu(hMenu, MF_STRING | greyed, ID_PATTERN_VISUALIZE_EFFECT, ih->GetKeyTextFromCommand(kcPatternVisualizeEffect, _T("&Visualize Effect")));
 		return true;
 	}
-	return false;
+	return automation;
 }
 
 bool CViewPattern::BuildTransposeCtxMenu(HMENU hMenu, CInputHandler *ih) const
