@@ -670,8 +670,8 @@ std::unique_ptr<EffectView> MakeEffectView(IMixPlugin &plugin)
 		}
 		case 0xEF114C90:  // Distortion: Gain, Edge, PreLowpassCutoff, PostEQCenterFrequency, PostEQBandwidth
 		{
-			auto view = make({{"Drive", {1, 2}}, {"Post EQ", {3, 4, 5}}, {"Output", {6, 0}}, {"Sound", {7}}}, DistortionGraph);
-			view->Names({{2, "Pre Lowpass"}, {3, "Center"}, {4, "Bandwidth"}}).Bipolar({5}).Steps({7}, 1)
+			auto view = make({{"Drive", {1, 2}}, {"Post EQ", {3, 4, 5, 8}}, {"Output", {6, 0}}, {"Sound", {7}}}, DistortionGraph);
+			view->Names({{2, "Pre Lowpass"}, {3, "Center"}, {4, "Bandwidth"}}).Bipolar({5, 8}).Steps({7}, 1)
 				.Choices(7, {{_T("Wide"), 0}, {_T("Legacy"), 1}});
 			return view;
 		}

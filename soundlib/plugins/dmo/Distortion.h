@@ -28,6 +28,7 @@ protected:
 		kDistTone,
 		kDistMix,
 		kDistEngine,
+		kDistBrightness,
 		kDistNumParameters
 	};
 
@@ -38,7 +39,7 @@ protected:
 	// Post-EQ coefficients
 	float m_postEQz1[2], m_postEQz2[2], m_postEQa0, m_postEQb0, m_postEQb1;
 	uint8 m_edge, m_shift;
-	Biquad m_widePreFilter, m_wideToneFilter;
+	Biquad m_widePreFilter, m_wideToneFilter, m_brightnessFilter;
 	std::array<double, 2> m_previous{};
 	double m_drive = 1.0, m_wetLevel = 1.0, m_wideOutput = 1.0;
 	uint32 m_rate = 0;
@@ -91,6 +92,8 @@ public:
 
 protected:
 	static float FreqInHertz(float param) { return 100.0f + param * 7900.0f; }
+	static double WideCutoff(float param) { return FreqInHertz(param) * (1.0 + 1.5 * param * param); }
+	double BrightnessInDecibel() const { return 18.0 * (m_param[kDistBrightness] - 0.5); }
 	float GainInDecibel() const { return -60.0f + m_param[kDistGain] * 60.0f; }
 	void RecalculateDistortionParams();
 	void ProcessWide(const float *const (&in)[2], float *const (&out)[2], uint32 numFrames);
