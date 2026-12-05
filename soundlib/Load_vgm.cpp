@@ -6035,6 +6035,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	std::stable_sort(events.begin(), events.end(),
 		[](const VgmEvent &a, const VgmEvent &b) { return a.sample < b.sample; });
 
+	// В смешанных логах YM2413 + PSG баланс libvgm требует −6 дБ для
+	// тонов и белого шума PSG. Периодический шум уже совпадает по уровню.
+	const bool mixedWithOPLL = header.psgClock && std::any_of(moduleChannel.begin() + OPLLBase, moduleChannel.begin() + ADPCMBBase, [](int channel) { return channel >= 0; });
+	const uint16 psgToneAndWhiteNoiseGain = mixedWithOPLL ? ChipVolumeUnity / 2 : ChipVolumeUnity;
 	const INSTRUMENTINDEX firstPSG = m_nInstruments;
 	for(uint8 lane = 0; lane < PSGChannels && m_nSamples < MAX_SAMPLES - 1 && m_nInstruments < MAX_INSTRUMENTS - 1; lane++)
 	{
@@ -6046,6 +6050,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		auto patch = std::make_shared<PSGPatch>();
 		patch->lane = lane;
 		patch->chip = 0;
+		patch->mixGain = psgToneAndWhiteNoiseGain;
 		// Периоды мы знаем точно, поэтому фёрнейсовское отображение высоких
 		// нот здесь только мешает: с ним шум уходит ещё на две октавы вниз
 		// (проверено сверкой с логом).
@@ -6090,6 +6095,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		patch->chip = 0;
 		patch->easyPitch = false;
 		patch->fastNoise = true;
+		if(mode & 1)  // Белый шум
+			patch->mixGain = psgToneAndWhiteNoiseGain;
 		patch->macros[PSGPatch::Duty].values = {mode};
 		smpl.psg = std::move(patch);
 		m_szNames[smp] = std::string("PSG noise") + ((mode & 1) ? " white" : " periodic") + ((mode & 2) ? "" : " fixed");
