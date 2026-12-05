@@ -8,7 +8,7 @@
  */
 
 
-#include "../PlugInterface.h"
+#include "../BuiltinEffects.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -25,6 +25,9 @@ protected:
 		kDistPreLowpassCutoff,
 		kDistPostEQCenterFrequency,
 		kDistPostEQBandwidth,
+		kDistTone,
+		kDistMix,
+		kDistEngine,
 		kDistNumParameters
 	};
 
@@ -35,6 +38,10 @@ protected:
 	// Post-EQ coefficients
 	float m_postEQz1[2], m_postEQz2[2], m_postEQa0, m_postEQb0, m_postEQb1;
 	uint8 m_edge, m_shift;
+	Biquad m_widePreFilter, m_wideToneFilter;
+	std::array<double, 2> m_previous{};
+	double m_drive = 1.0, m_wetLevel = 1.0, m_wideOutput = 1.0;
+	uint32 m_rate = 0;
 
 public:
 	static IMixPlugin* Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
@@ -57,6 +64,7 @@ public:
 	PlugParamValue GetParameter(PlugParamIndex index) override;
 	void SetParameter(PlugParamIndex index, PlugParamValue value, PlayState * = nullptr, CHANNELINDEX = CHANNELINDEX_INVALID) override;
 
+	void RestoreAllParameters(int32 program) override;
 	void Resume() override;
 	void Suspend() override { m_isResumed = false; }
 	void PositionChanged() override;
@@ -85,6 +93,7 @@ protected:
 	static float FreqInHertz(float param) { return 100.0f + param * 7900.0f; }
 	float GainInDecibel() const { return -60.0f + m_param[kDistGain] * 60.0f; }
 	void RecalculateDistortionParams();
+	void ProcessWide(const float *const (&in)[2], float *const (&out)[2], uint32 numFrames);
 };
 
 } // namespace DMO

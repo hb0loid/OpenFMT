@@ -11,6 +11,7 @@
 #include "stdafx.h"
 
 #include "DMOUtils.h"
+#include "../PlugInterface.h"
 
 #include "../../Sndfile.h"
 
@@ -49,6 +50,22 @@ float logGain(float x, int32 shiftL, int32 shiftR)
 		intSample = ~intSample | sign;
 	return static_cast<float>(static_cast<int32>(intSample));
 }
+
+void RestoreParameters(IMixPlugin &plugin, const SNDMIXPLUGIN &slot, uint32 originalCount)
+{
+	FileReader data(mpt::as_span(slot.pluginData));
+	if(!data.CanRead(sizeof(uint32)) || data.ReadUint32LE() != 0)
+		return;
+	const auto count = std::min<uint64>(data.BytesLeft() / sizeof(IEEE754binary32LE), plugin.GetNumParameters());
+	if(count < originalCount)
+		return;
+	for(uint32 i = 0; i < count; i++)
+	{
+		const float value = data.ReadFloatLE();
+		plugin.SetParameter(i, std::isfinite(value) ? value : 0.0f);
+	}
+}
+
 
 } // namespace DMO
 

@@ -16,6 +16,7 @@
 #include "EffectViews.h"
 #include "../../soundlib/Sndfile.h"
 #include "../../soundlib/plugins/PluginManager.h"
+#include "../../soundlib/plugins/dmo/Gargle.h"
 #include "openmpt/fileformat_base/magic.hpp"
 #include <complex>
 
@@ -420,25 +421,43 @@ void GargleGraph(IMixPlugin &p, EffectView::GraphData &g)
 	const double rate = SampleRate(p);
 	const double hz = std::round(p.GetParameter(0) * 999.0) + 1.0;
 	const int period = std::max(static_cast<int>(rate / hz), 2), half = period / 2;
-	const bool triangle = p.GetParameter(1) < 1.0f;
+	const auto &effect = static_cast<const DMO::Gargle &>(p);
+	const bool legacy = effect.UsesLegacyEngine(), triangle = p.GetParameter(1) < 1.0f;
+	const double periodMs = legacy ? 1000.0 * period / rate : 1000.0 / hz;
+	const double stereo = 0.5 * p.GetParameter(DMO::Gargle::kGargleStereo);
+	g.secondarySignal = !legacy && stereo > 0;
 	g.style = EffectView::GraphData::Lines;
 	g.xMin = 0;
-	g.xMax = g.lockedXMax > 0 ? g.lockedXMax : 2000.0 * period / rate;
+	g.xMax = g.lockedXMax > 0 ? g.lockedXMax : 2.0 * periodMs;
 	g.xUnit = "ms";
 	g.yMin = -0.1;
 	g.yMax = 1.1;
 	g.yGrid = {0, 0.5, 1};
 	g.xGrid = Grid(GridStep(g.xMax), g.xMax, GridStep(g.xMax));
 	using Axis = EffectView::GraphAxisControl;
-	g.controls = {{{0, 1000.0 * half / rate, [](double ms) {
+	g.controls = {{{0, periodMs * 0.5, [](double ms) {
 		return static_cast<float>((500 / std::max(0.5, ms) - 1) / 999);
-	}}, Axis::Fixed(1), EffectView::NoParameter, true, "Rate"}};
+	}}, Axis::Fixed(legacy ? 1 : effect.ModulationLevel(0.5)), EffectView::NoParameter, true, "Rate"}};
+	if(!legacy)
+	{
+		const auto depth = DMO::Gargle::kGargleDepth;
+		g.controls.push_back({Axis::Fixed(periodMs), Axis::Linear(depth, p.GetParameter(depth), 1, 0), EffectView::NoParameter, true, "Depth"});
+	}
 	for(int i = 0; i <= 400; i++)
 	{
-		const int sample = static_cast<int>(g.xMax * rate / 1000 * i / 400) % period;
-		g.curves[0].push_back(triangle ? static_cast<float>(sample < half ? sample : period - sample) / half : (sample < half ? 1.0f : 0.0f));
+		const double ms = g.xMax * i / 400;
+		if(legacy)
+		{
+			const int sample = static_cast<int>(ms * rate / 1000) % period;
+			g.curves[0].push_back(triangle ? static_cast<float>(sample < half ? sample : period - sample) / half : (sample < half ? 1.0f : 0.0f));
+		} else
+		{
+			g.curves[0].push_back(effect.ModulationLevel(ms / periodMs));
+			if(g.secondarySignal)
+				g.curves[1].push_back(effect.ModulationLevel(ms / periodMs + stereo));
+		}
 	}
-	g.caption.Format(_T("%.0f Hz  /  amplitude modulation"), hz);
+	g.caption.Format(_T("%.0f Hz  /  %s"), hz, legacy ? _T("Legacy") : _T("Amplitude modulation"));
 }
 
 
@@ -651,8 +670,9 @@ std::unique_ptr<EffectView> MakeEffectView(IMixPlugin &plugin)
 		}
 		case 0xEF114C90:  // Distortion: Gain, Edge, PreLowpassCutoff, PostEQCenterFrequency, PostEQBandwidth
 		{
-			auto view = make({{"Drive", {1, 2}}, {"Post EQ", {3, 4}}, {"Output", {0}}}, DistortionGraph);
-			view->Names({{2, "Pre Lowpass"}, {3, "Center"}, {4, "Bandwidth"}});
+			auto view = make({{"Drive", {1, 2}}, {"Post EQ", {3, 4, 5}}, {"Output", {6, 0}}, {"Sound", {7}}}, DistortionGraph);
+			view->Names({{2, "Pre Lowpass"}, {3, "Center"}, {4, "Bandwidth"}}).Bipolar({5}).Steps({7}, 1)
+				.Choices(7, {{_T("Wide"), 0}, {_T("Legacy"), 1}});
 			return view;
 		}
 		case 0xEF3E932C:  // Echo: WetDry, Feedback, LeftDelay, RightDelay, PanDelay
@@ -663,9 +683,12 @@ std::unique_ptr<EffectView> MakeEffectView(IMixPlugin &plugin)
 		}
 		case 0xDAFD8210:  // Gargle: Rate, WaveShape
 		{
-			auto view = make({{"Modulation", {0, 1}}}, GargleGraph);
-			view->Steps({0}, 999).Steps({1}, 1).Names({{1, "Wave"}})
-				.Choices(1, {{_T("Triangle"), 0}, {_T("Square"), 1}});
+			using G = DMO::Gargle;
+			auto view = make({{"Modulation", {G::kGargleRate, G::kGargleDepth, G::kGargleWaveShape, G::kGargleStereo}},
+				{"Pulse", {G::kGargleDuty, G::kGargleSmooth}}, {"Sound", {G::kGargleEngine}}}, GargleGraph);
+			view->Steps({G::kGargleRate}, 999).Steps({G::kGargleWaveShape}, 2).Steps({G::kGargleEngine}, 1)
+				.Choices(G::kGargleWaveShape, {{_T("Triangle"), 0}, {_T("Sine"), 0.5f}, {_T("Pulse"), 1}})
+				.Choices(G::kGargleEngine, {{_T("Soft"), 0}, {_T("Legacy"), 1}});
 			return view;
 		}
 		case 0x120CED89:  // ParamEq: Center, Bandwidth, Gain

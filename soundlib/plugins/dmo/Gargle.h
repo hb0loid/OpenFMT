@@ -17,17 +17,24 @@ namespace DMO
 
 class Gargle final : public IMixPlugin
 {
-protected:
+public:
 	enum Parameters
 	{
 		kGargleRate = 0,
 		kGargleWaveShape,
+		kGargleDepth,
+		kGargleStereo,
+		kGargleDuty,
+		kGargleSmooth,
+		kGargleEngine,
 		kGargleNumParameters
 	};
 
+protected:
 	std::array<float, kGargleNumParameters> m_param;
 
-	uint32 m_period, m_periodHalf, m_counter;	// In frames
+	uint32 m_period = 2, m_periodHalf = 1, m_counter = 0;	// In frames
+	double m_phase = 0;
 
 public:
 	static IMixPlugin* Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
@@ -50,9 +57,12 @@ public:
 	PlugParamValue GetParameter(PlugParamIndex index) override;
 	void SetParameter(PlugParamIndex index, PlugParamValue value, PlayState * = nullptr, CHANNELINDEX = CHANNELINDEX_INVALID) override;
 
+	void RestoreAllParameters(int32 program) override;
 	void Resume() override;
 	void Suspend() override { m_isResumed = false; }
-	void PositionChanged() override { m_counter = 0; }
+	void PositionChanged() override { m_counter = 0; m_phase = 0; }
+	float ModulationLevel(double phase) const;
+	bool UsesLegacyEngine() const { return m_param[kGargleEngine] >= 0.5f; }
 
 	bool IsInstrument() const override { return false; }
 	bool CanRecieveMidiEvents() override { return false; }

@@ -37,6 +37,9 @@ Distortion::Distortion(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN 
 	m_param[kDistPreLowpassCutoff] = 1.0f;
 	m_param[kDistPostEQCenterFrequency] = 0.291f;
 	m_param[kDistPostEQBandwidth] = 0.291f;
+	m_param[kDistTone] = 0.5f;
+	m_param[kDistMix] = 1.0f;
+	m_param[kDistEngine] = 0.0f;
 
 	m_mixBuffer.Initialize(2, 2);
 }
@@ -47,8 +50,18 @@ void Distortion::Process(float *pOutL, float *pOutR, uint32 numFrames)
 	if(!m_mixBuffer.Ok())
 		return;
 
+	if(m_rate != m_SndFile.GetSampleRate())
+		RecalculateDistortionParams();
+
 	const float *in[2] = { m_mixBuffer.GetInputBuffer(0), m_mixBuffer.GetInputBuffer(1) };
 	float *out[2] = { m_mixBuffer.GetOutputBuffer(0), m_mixBuffer.GetOutputBuffer(1) };
+
+	if(m_param[kDistEngine] < 0.5f)
+	{
+		ProcessWide(in, out, numFrames);
+		ProcessMixOps(pOutL, pOutR, m_mixBuffer.GetOutputBuffer(0), m_mixBuffer.GetOutputBuffer(1), numFrames);
+		return;
+	}
 
 	for(uint32 i = numFrames; i != 0; i--)
 	{
@@ -79,6 +92,36 @@ void Distortion::Process(float *pOutL, float *pOutR, uint32 numFrames)
 }
 
 
+void Distortion::ProcessWide(const float *const (&in)[2], float *const (&out)[2], uint32 numFrames)
+{
+	// Integrate the soft clip over each sample interval to reduce aliasing.
+	const auto primitive = [](double x)
+	{
+		const double square = x * x;
+		return square < 1.0 ? square * (0.75 - 0.125 * square) : std::abs(x) - 0.375;
+	};
+	for(int channel = 0; channel < 2; channel++)
+	{
+		double previous = m_previous[channel] * m_drive;
+		double prevIntegral = primitive(previous);
+		for(uint32 i = 0; i < numFrames; i++)
+		{
+			const float dry = in[channel][i];
+			const double filtered = m_widePreFilter.Run(channel, dry);
+			const double x = filtered * m_drive, integral = primitive(x), delta = x - previous;
+			const double mid = std::clamp((x + previous) * 0.5, -1.0, 1.0);
+			const double clipped = std::abs(delta) > 1e-6 ? (integral - prevIntegral) / delta : mid * (1.5 - 0.5 * mid * mid);
+			const float shaped = static_cast<float>(clipped * m_wetLevel);
+			const float wet = m_wideToneFilter.active ? m_wideToneFilter.Run(channel, shaped) : shaped;
+			out[channel][i] = static_cast<float>(std::lerp(static_cast<double>(dry), static_cast<double>(wet), static_cast<double>(m_param[kDistMix])) * m_wideOutput);
+			previous = x;
+			prevIntegral = integral;
+			m_previous[channel] = filtered;
+		}
+	}
+}
+
+
 PlugParamValue Distortion::GetParameter(PlugParamIndex index)
 {
 	if(index < kDistNumParameters)
@@ -94,9 +137,22 @@ void Distortion::SetParameter(PlugParamIndex index, PlugParamValue value, PlaySt
 	if(index < kDistNumParameters)
 	{
 		value = mpt::safe_clamp(value, 0.0f, 1.0f);
+		if(index == kDistEngine)
+		{
+			value = mpt::round(value);
+			if(value != m_param[index])
+				PositionChanged();
+		}
 		m_param[index] = value;
 		RecalculateDistortionParams();
 	}
+}
+
+
+void Distortion::RestoreAllParameters(int32)
+{
+	if(m_pMixStruct)
+		DMO::RestoreParameters(*this, *m_pMixStruct, kDistTone);
 }
 
 
@@ -114,6 +170,9 @@ void Distortion::PositionChanged()
 	m_preEQz1[0] = m_preEQz1[1] = 0;
 	m_postEQz1[0] = m_postEQz2[0] = 0;
 	m_postEQz1[1] = m_postEQz2[1] = 0;
+	m_previous = {};
+	m_widePreFilter.Reset();
+	m_wideToneFilter.Reset();
 }
 
 
@@ -128,6 +187,9 @@ CString Distortion::GetParamName(PlugParamIndex param)
 	case kDistPreLowpassCutoff: return _T("PreLowpassCutoff");
 	case kDistPostEQCenterFrequency: return _T("PostEQCenterFrequency");
 	case kDistPostEQBandwidth: return _T("PostEQBandwidth");
+	case kDistTone: return _T("EQ Gain");
+	case kDistMix: return _T("Mix");
+	case kDistEngine: return _T("Engine");
 	}
 	return CString();
 }
@@ -138,7 +200,10 @@ CString Distortion::GetParamLabel(PlugParamIndex param)
 	switch(param)
 	{
 	case kDistGain:
+	case kDistTone:
 		return _T("dB");
+	case kDistMix:
+		return _T("%");
 	case kDistPreLowpassCutoff:
 	case kDistPostEQCenterFrequency:
 	case kDistPostEQBandwidth:
@@ -153,11 +218,17 @@ CString Distortion::GetParamDisplay(PlugParamIndex param)
 	float value = m_param[param];
 	switch(param)
 	{
+	case kDistEngine:
+		return value < 0.5f ? _T("Wide") : _T("Legacy");
 	case kDistGain:
-		value = GainInDecibel();
+		value = m_param[kDistEngine] < 0.5f ? -36.0f + 48.0f * value : GainInDecibel();
 		break;
 	case kDistEdge:
+	case kDistMix:
 		value *= 100.0f;
+		break;
+	case kDistTone:
+		value = 24.0f * value - 12.0f;
 		break;
 	case kDistPreLowpassCutoff:
 	case kDistPostEQCenterFrequency:
@@ -175,6 +246,19 @@ CString Distortion::GetParamDisplay(PlugParamIndex param)
 
 void Distortion::RecalculateDistortionParams()
 {
+	m_rate = std::max(m_SndFile.GetSampleRate(), uint32{1000});
+	m_drive = std::pow(10.0, 36.0 * m_param[kDistEdge] / 20.0);
+	m_wetLevel = std::pow(m_drive, -0.25) * (2.0 / 3.0);
+	m_wideOutput = std::pow(10.0, (-36.0 + 48.0 * m_param[kDistGain]) / 20.0);
+	const double center = FreqInHertz(m_param[kDistPostEQCenterFrequency]);
+	const double bandwidth = FreqInHertz(m_param[kDistPostEQBandwidth]);
+	const double tone = 24.0 * (m_param[kDistTone] - 0.5);
+	m_widePreFilter.Set(Biquad::HighCut, FreqInHertz(m_param[kDistPreLowpassCutoff]), 0.7071, 0, m_rate);
+	if(std::abs(tone) > 0.001)
+		m_wideToneFilter.Set(Biquad::Peak, center, std::clamp(center / bandwidth, 0.25, 8.0), tone, m_rate);
+	else
+		m_wideToneFilter.Off();
+
 	// Pre-EQ
 	m_preEQb1 = std::sqrt((2.0f * std::cos(2.0f * mpt::numbers::pi_v<float> * std::min(FreqInHertz(m_param[kDistPreLowpassCutoff]) / static_cast<float>(m_SndFile.GetSampleRate()), 0.5f)) + 3.0f) / 5.0f);
 	m_preEQa0 = std::sqrt(1.0f - m_preEQb1 * m_preEQb1);
