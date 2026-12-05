@@ -32,6 +32,11 @@ public:
 		std::vector<PlugParamIndex> params;
 	};
 	static constexpr PlugParamIndex NoParameter = static_cast<PlugParamIndex>(-1);
+	struct ParamChoice
+	{
+		const TCHAR *label;
+		float value;
+	};
 	struct GraphAxisControl
 	{
 		PlugParamIndex param = NoParameter;
@@ -93,6 +98,9 @@ public:
 	virtual float Meter() const { return 0.0f; }
 	// График зависит от темпа: пересчитывать раз в секунду, а не только при смене ручек.
 	virtual bool FollowsTempo() const { return false; }
+	// Recalculate measured previews after control updates settle.
+	virtual uint32 GraphRefreshDelay() const { return 0; }
+	virtual const std::vector<ParamChoice> *ParamChoices(PlugParamIndex) const { return nullptr; }
 };
 
 OPENMPT_NAMESPACE_END

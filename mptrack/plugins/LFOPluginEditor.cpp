@@ -20,6 +20,7 @@ OPENMPT_NAMESPACE_BEGIN
 BEGIN_MESSAGE_MAP(LFOPluginEditor, CAbstractVstEditor)
 	//{{AFX_MSG_MAP(LFOPluginEditor)
 	ON_WM_HSCROLL()
+	ON_WM_DRAWITEM()
 	ON_COMMAND(IDC_BUTTON1, &LFOPluginEditor::OnPluginEditor)
 	ON_COMMAND(IDC_CHECK1,	&LFOPluginEditor::OnPolarityChanged)
 	ON_COMMAND(IDC_CHECK2,	&LFOPluginEditor::OnTempoSyncChanged)
@@ -135,6 +136,56 @@ void LFOPluginEditor::UpdateParamDisplays()
 }
 
 
+void LFOPluginEditor::InvalidatePreview()
+{
+	if(auto *preview = GetDlgItem(IDC_LFO_PREVIEW))
+		preview->Invalidate(FALSE);
+}
+
+
+void LFOPluginEditor::OnDrawItem(int id, LPDRAWITEMSTRUCT draw)
+{
+	if(id != IDC_LFO_PREVIEW)
+	{
+		CAbstractVstEditor::OnDrawItem(id, draw);
+		return;
+	}
+	CDC *dc = CDC::FromHandle(draw->hDC);
+	CRect rect(draw->rcItem);
+	dc->FillSolidRect(rect, RGB(21, 23, 26));
+	dc->Draw3dRect(rect, RGB(70, 73, 78), RGB(70, 73, 78));
+	rect.DeflateRect(9, 7);
+	for(int i = 0; i <= 4; i++)
+		dc->FillSolidRect(rect.left, rect.top + (rect.Height() - 1) * i / 4, rect.Width(), 1, RGB(52, 56, 61));
+
+	const auto wave = m_lfoPlugin.m_waveForm;
+	const auto outputY = [&](double sample)
+	{
+		const double polarity = m_lfoPlugin.m_polarity ? -1 : 1;
+		const double value = std::clamp(sample * polarity * m_lfoPlugin.m_amplitude + m_lfoPlugin.m_offset, 0.0, 1.0);
+		return rect.bottom - 1 - mpt::saturate_round<int>(value * (rect.Height() - 1));
+	};
+	const COLORREF color = m_lfoPlugin.m_bypassed ? RGB(120, 125, 132) : RGB(255, 166, 77);
+	if(wave == LFOPlugin::kSHNoise || wave == LFOPlugin::kSmoothNoise)
+	{
+		const int upper = std::min(outputY(-1), outputY(1)), lower = std::max(outputY(-1), outputY(1));
+		dc->FillSolidRect(rect.left, upper, rect.Width(), lower - upper + 1, RGB(56, 49, 40));
+		dc->FillSolidRect(rect.left, upper, rect.Width(), 1, color);
+		dc->FillSolidRect(rect.left, lower, rect.Width(), 1, color);
+		return;
+	}
+	CPen pen(PS_SOLID, 1, color);
+	auto *old = dc->SelectObject(&pen);
+	dc->MoveTo(rect.left, outputY(LFOPlugin::WaveValue(wave, 0, 0, 0)));
+	for(int x = 1; x < rect.Width(); x++)
+	{
+		const double phase = x / static_cast<double>(rect.Width() - 1);
+		dc->LineTo(rect.left + x, outputY(LFOPlugin::WaveValue(wave, phase, 0, 0)));
+	}
+	dc->SelectObject(old);
+}
+
+
 void LFOPluginEditor::UpdateParam(int32 p)
 {
 	LFOPlugin::Parameters param = static_cast<LFOPlugin::Parameters>(p);
@@ -171,6 +222,7 @@ void LFOPluginEditor::UpdateParam(int32 p)
 		break;
 	}
 	m_locked = false;
+	InvalidatePreview();
 }
 
 
@@ -197,6 +249,7 @@ void LFOPluginEditor::SetSliderText(LFOPlugin::Parameters param)
 {
 	CString s = m_lfoPlugin.GetParamName(param) + _T(": ") + m_lfoPlugin.GetFormattedParamValue(param);
 	SetDlgItemText(IDC_STATIC1 + param, s);
+	InvalidatePreview();
 }
 
 
@@ -243,6 +296,7 @@ void LFOPluginEditor::OnPolarityChanged()
 	{
 		m_lfoPlugin.m_polarity = IsDlgButtonChecked(IDC_CHECK1) != BST_UNCHECKED;
 		m_lfoPlugin.AutomateParameter(LFOPlugin::kPolarity);
+		InvalidatePreview();
 	}
 }
 
@@ -265,6 +319,7 @@ void LFOPluginEditor::OnBypassChanged()
 	{
 		m_lfoPlugin.m_bypassed = IsDlgButtonChecked(IDC_CHECK3) != BST_UNCHECKED;
 		m_lfoPlugin.AutomateParameter(LFOPlugin::kBypassed);
+		InvalidatePreview();
 	}
 }
 
@@ -285,6 +340,7 @@ void LFOPluginEditor::OnWaveformChanged(UINT nID)
 	{
 		m_lfoPlugin.m_waveForm = static_cast<LFOPlugin::LFOWaveform>(nID - IDC_RADIO1);
 		m_lfoPlugin.AutomateParameter(LFOPlugin::kWaveform);
+		InvalidatePreview();
 	}
 }
 

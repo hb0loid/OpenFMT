@@ -167,4 +167,57 @@ protected:
 	float m_reduction = 0;  // текущее ослабление, дБ (<= 0)
 };
 
+class Tremolo final : public BuiltinEffect
+{
+public:
+	enum Parameters { kRate, kDepth, kWave, kStereo, kSync, kNumParameters };
+	static constexpr uint32 PluginID = MagicLE("OFTR");
+	static IMixPlugin *Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+	Tremolo(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+#ifdef MODPLUG_TRACKER
+	CString GetDefaultEffectName() override { return _T("Tremolo"); }
+	std::vector<EditorGroup> EditorGroups() const override;
+	void FillGraph(GraphData &graph) const override;
+	bool FollowsTempo() const override { return true; }
+	const std::vector<ParamChoice> *ParamChoices(PlugParamIndex param) const override;
+	int ParamSteps(PlugParamIndex param) const override;
+#endif
+protected:
+	void Reset() override { m_phase = 0; }
+	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
+#ifdef MODPLUG_TRACKER
+	CString Display(PlugParamIndex param) override;
+#endif
+private:
+	double Frequency() const;
+	float Level(double phase) const;
+	double m_phase = 0;
+};
+
+
+class Saturation final : public BuiltinEffect
+{
+public:
+	enum Parameters { kDrive, kShape, kTone, kMix, kOutput, kNumParameters };
+	static constexpr uint32 PluginID = MagicLE("OFSA");
+	static IMixPlugin *Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+	Saturation(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+#ifdef MODPLUG_TRACKER
+	CString GetDefaultEffectName() override { return _T("Saturation"); }
+	std::vector<EditorGroup> EditorGroups() const override;
+	void FillGraph(GraphData &graph) const override;
+#endif
+protected:
+	void Update() override;
+	void Reset() override;
+	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
+#ifdef MODPLUG_TRACKER
+	CString Display(PlugParamIndex param) override;
+#endif
+private:
+	std::array<double, 2> m_previous{};
+	Biquad m_tone;
+	double m_drive = 1, m_shape = 0, m_mix = 1, m_output = 1;
+};
+
 OPENMPT_NAMESPACE_END

@@ -53,6 +53,7 @@ protected:
 	CRect m_meterRect;
 	CSize m_size;
 	int m_ticks = 0;
+	ULONGLONG m_graphDue = 0;
 	std::vector<float> m_values;
 	float m_meter = 0.0f;
 	CFont m_font, m_boldFont, m_smallFont;
@@ -82,6 +83,7 @@ protected:
 	void SetGraphCursor(const EffectView::GraphControl &control);
 	CString GraphControlText(const EffectView::GraphControl &control);
 	void SetValue(PlugParamIndex param, float value);
+	void ChooseValue(const Knob &knob, const std::vector<EffectView::ParamChoice> &choices);
 	CString ValueText(PlugParamIndex param);
 	void DrawGraph(CDC &dc, void *graphics, int plotIndex);
 	void DrawMeter(CDC &dc);

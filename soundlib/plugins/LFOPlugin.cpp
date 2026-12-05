@@ -68,31 +68,7 @@ void LFOPlugin::Process(float *pOutL, float *pOutR, uint32 numFrames)
 			m_phase -= intPhase;
 		}
 
-		double value = 0;
-		switch(m_waveForm)
-		{
-		case kSine:
-			value = std::sin(m_phase * (2.0 * mpt::numbers::pi));
-			break;
-		case kTriangle:
-			value = 1.0 - 4.0 * std::abs(m_phase - 0.5);
-			break;
-		case kSaw:
-			value = 2.0 * m_phase - 1.0;
-			break;
-		case kSquare:
-			value = m_phase < 0.5 ? -1.0 : 1.0;
-			break;
-		case kSHNoise:
-			value = m_random;
-			break;
-		case kSmoothNoise:
-			value = m_phase * m_phase * m_phase * (m_phase * (m_phase * 6 - 15) + 10);  // Smootherstep
-			value = m_nextRandom * value + m_random * (1.0 - value);
-			break;
-		default:
-			break;
-		}
+		double value = WaveValue(m_waveForm, m_phase, m_random, m_nextRandom);
 		if(m_polarity)
 			value = -value;
 		// Transform value from -1...+1 to 0...1 range and apply offset/amplitude
@@ -115,6 +91,25 @@ void LFOPlugin::Process(float *pOutL, float *pOutR, uint32 numFrames)
 	}
 
 	ProcessMixOps(pOutL, pOutR, m_mixBuffer.GetInputBuffer(0), m_mixBuffer.GetInputBuffer(1), numFrames);
+}
+
+
+double LFOPlugin::WaveValue(LFOWaveform wave, double phase, double random, double nextRandom)
+{
+	switch(wave)
+	{
+	case kSine: return std::sin(phase * (2.0 * mpt::numbers::pi));
+	case kTriangle: return 1.0 - 4.0 * std::abs(phase - 0.5);
+	case kSaw: return 2.0 * phase - 1.0;
+	case kSquare: return phase < 0.5 ? -1.0 : 1.0;
+	case kSHNoise: return random;
+	case kSmoothNoise:
+	{
+		const double mix = phase * phase * phase * (phase * (phase * 6 - 15) + 10);  // Smootherstep
+		return nextRandom * mix + random * (1.0 - mix);
+	}
+	default: return 0;
+	}
 }
 
 

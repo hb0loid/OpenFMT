@@ -552,6 +552,152 @@ CString BusCompressor::Display(PlugParamIndex param)
 
 
 
+namespace
+{
+constexpr BuiltinEffect::ParamInfo TremoloParams[] = {
+	{"Rate", "", 0.63f}, {"Depth", "%", 0.55f}, {"Wave", "", 0.0f},
+	{"Stereo Phase", "deg", 0.0f}, {"Timing", "", 0.0f},
+};
+constexpr BuiltinEffect::ParamInfo SaturationParams[] = {
+	{"Drive", "dB", 0.25f}, {"Hardness", "%", 0.0f}, {"Tone", "Hz", 1.0f},
+	{"Mix", "%", 1.0f}, {"Output", "dB", 0.5f},
+};
+static_assert(std::size(TremoloParams) == Tremolo::kNumParameters && std::size(SaturationParams) == Saturation::kNumParameters);
+constexpr double TremoloBeats[] = {8, 4, 2, 1, 0.5, 0.25, 0.125};
+constexpr double TremoloMin = 0.1, TremoloMax = 35.0;
+
+size_t TremoloDivision(float value)
+{
+	return mpt::saturate_round<size_t>(value * (std::size(TremoloBeats) - 1));
+}
+
+// Even antiderivative of tanh. This form avoids overflow at large input levels.
+double LogCosh(double x)
+{
+	const double magnitude = std::abs(x);
+	return magnitude + std::log1p(std::exp(-2 * magnitude)) - std::log(2.0);
+}
+
+double ClipPrimitive(double x)
+{
+	const double magnitude = std::abs(x);
+	return magnitude < 1 ? 0.5 * x * x : magnitude - 0.5;
+}
+}
+
+
+IMixPlugin *Tremolo::Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct)
+{
+	return new (std::nothrow) Tremolo(factory, sndFile, mixStruct);
+}
+
+
+Tremolo::Tremolo(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct)
+	: BuiltinEffect(factory, sndFile, mixStruct, "OFTR", TremoloParams, kNumParameters)
+{
+}
+
+
+double Tremolo::Frequency() const
+{
+	if(Param(kSync) < 0.5f)
+		return Exponential(Param(kRate), TremoloMin, TremoloMax);
+	const double bpm = m_SndFile.GetCurrentBPM();
+	return (bpm > 1.0 && std::isfinite(bpm) ? bpm : 125) / (60.0 * TremoloBeats[TremoloDivision(Param(kRate))]);
+}
+
+
+float Tremolo::Level(double phase) const
+{
+	phase -= std::floor(phase);
+	const int shape = mpt::saturate_round<int>(2.0f * Param(kWave));
+	double wave = 0.5 - 0.5 * std::cos(2 * Pi * phase);
+	if(shape == 1)
+		wave = 1.0 - std::abs(2 * phase - 1);
+	else if(shape == 2)
+	{
+		// Ease the pulse transitions over 4% of a cycle to avoid hard discontinuities.
+		const double t = std::clamp((std::min(phase, 1.0 - phase) - 0.23) / 0.04, 0.0, 1.0);
+		wave = t * t * (3 - 2 * t);
+	}
+	return static_cast<float>(1.0 - Param(kDepth) * (1.0 - wave));
+}
+
+
+void Tremolo::ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames)
+{
+	const double phaseOffset = 0.5 * Param(kStereo);
+	const double step = Frequency() / SampleRate();
+	for(uint32 i = 0; i < numFrames; i++)
+	{
+		outL[i] = inL[i] * Level(m_phase);
+		outR[i] = inR[i] * Level(m_phase + phaseOffset);
+		m_phase += step;
+		m_phase -= std::floor(m_phase);
+	}
+}
+
+
+IMixPlugin *Saturation::Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct)
+{
+	return new (std::nothrow) Saturation(factory, sndFile, mixStruct);
+}
+
+
+Saturation::Saturation(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct)
+	: BuiltinEffect(factory, sndFile, mixStruct, "OFSA", SaturationParams, kNumParameters)
+{
+}
+
+
+void Saturation::Update()
+{
+	m_drive = DecibelsToGain(Linear(Param(kDrive), 0, 36));
+	m_shape = Param(kShape);
+	m_mix = Param(kMix);
+	m_output = DecibelsToGain(Linear(Param(kOutput), -12, 12));
+	if(Param(kTone) < 1.0f)
+		m_tone.Set(Biquad::HighCut, Exponential(Param(kTone), 500, 20000), 0.7071, 0, SampleRate());
+	else
+		m_tone.Off();
+}
+
+
+void Saturation::Reset()
+{
+	m_previous = {};
+	m_tone.Reset();
+}
+
+
+void Saturation::ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames)
+{
+	const float *input[] = {inL, inR};
+	float *output[] = {outL, outR};
+	for(int c = 0; c < 2; c++)
+	{
+		double previous = m_previous[c] * m_drive, softPrev = LogCosh(previous), hardPrev = ClipPrimitive(previous);
+		for(uint32 i = 0; i < numFrames; i++)
+		{
+			const double dry = input[c][i], x = dry * m_drive, delta = x - previous;
+			const double soft = LogCosh(x), hard = ClipPrimitive(x);
+			const double midpoint = (x + previous) * 0.5;
+			// Integrate the shaper between adjacent samples to reduce aliasing.
+			const double shaped = std::abs(delta) > 1e-5
+				? std::lerp(soft - softPrev, hard - hardPrev, m_shape) / delta
+				: std::lerp(std::tanh(midpoint), std::clamp(midpoint, -1.0, 1.0), m_shape);
+			const float wet = m_tone.active ? m_tone.Run(c, static_cast<float>(shaped)) : static_cast<float>(shaped);
+			output[c][i] = static_cast<float>(std::lerp(dry, static_cast<double>(wet), m_mix) * m_output);
+			previous = x;
+			softPrev = soft;
+			hardPrev = hard;
+		}
+		if(numFrames)
+			m_previous[c] = input[c][numFrames - 1];
+	}
+}
+
+
 #ifdef MODPLUG_TRACKER
 
 //////////////////////////////////////////////////////////////////////////
@@ -820,6 +966,110 @@ void BusCompressor::FillGraph(GraphData &graph) const
 			}
 			return (lo + hi) / 2;
 		}}, NoParameter, true, "Ratio"});
+	}
+}
+
+std::vector<BuiltinEffect::EditorGroup> Tremolo::EditorGroups() const
+{
+	return {{"Modulation", {kRate, kDepth, kWave, kStereo, kSync}}};
+}
+
+
+const std::vector<EffectView::ParamChoice> *Tremolo::ParamChoices(PlugParamIndex param) const
+{
+	static const std::vector<ParamChoice> waves = {{_T("Sine"), 0}, {_T("Triangle"), 0.5f}, {_T("Pulse"), 1}};
+	static const std::vector<ParamChoice> timing = {{_T("Hz"), 0}, {_T("Tempo"), 1}};
+	if(param == kWave)
+		return &waves;
+	if(param == kSync)
+		return &timing;
+	return nullptr;
+}
+
+
+int Tremolo::ParamSteps(PlugParamIndex param) const
+{
+	switch(param)
+	{
+	case kRate: return Param(kSync) >= 0.5f ? static_cast<int>(std::size(TremoloBeats)) - 1 : 0;
+	case kWave: return 2;
+	case kSync: return 1;
+	}
+	return 0;
+}
+
+
+CString Tremolo::Display(PlugParamIndex param)
+{
+	switch(param)
+	{
+	case kRate: return Param(kSync) < 0.5f ? Format(_T("%.2f Hz"), Frequency()) : Format(_T("%g beats"), TremoloBeats[TremoloDivision(Param(kRate))]);
+	case kStereo: return Format(_T("%.0f"), Param(kStereo) * 180);
+	case kWave: return (*ParamChoices(kWave))[mpt::saturate_round<size_t>(Param(kWave) * 2)].label;
+	case kSync: return Param(kSync) < 0.5f ? _T("Hz") : _T("Tempo");
+	}
+	return BuiltinEffect::Display(param);
+}
+
+
+void Tremolo::FillGraph(GraphData &graph) const
+{
+	const double frequency = Frequency();
+	graph.style = GraphData::Lines;
+	graph.xMin = 0;
+	graph.xMax = graph.lockedXMax > 0 ? graph.lockedXMax : 2 / frequency;
+	graph.xUnit = "s";
+	graph.yMin = -0.05;
+	graph.yMax = 1.05;
+	graph.yGrid = {0, 0.25, 0.5, 0.75, 1};
+	graph.xGrid = Steps(0, graph.xMax, graph.xMax / 4);
+	graph.secondarySignal = true;
+	using Axis = GraphAxisControl;
+	graph.controls = {{Axis::Fixed(1.0 / frequency), Axis::Linear(kDepth, Param(kDepth), 1, 0), NoParameter, true, "Depth"}};
+	for(int i = 0; i <= 320; i++)
+	{
+		const double phase = frequency * graph.xMax * i / 320;
+		graph.curves[0].push_back(Level(phase));
+		graph.curves[1].push_back(Level(phase + 0.5 * Param(kStereo)));
+	}
+	graph.caption.Format(_T("%.2f Hz  /  L and R amplitude"), frequency);
+}
+
+
+std::vector<BuiltinEffect::EditorGroup> Saturation::EditorGroups() const
+{
+	return {{"Shaper", {kDrive, kShape, kTone}}, {"Output", {kMix, kOutput}}};
+}
+
+
+CString Saturation::Display(PlugParamIndex param)
+{
+	const float value = Param(param);
+	switch(param)
+	{
+	case kDrive: return Format(_T("%.1f"), Linear(value, 0, 36));
+	case kTone: return value < 1 ? Hertz(Exponential(value, 500, 20000)) : CString(_T("off"));
+	case kOutput: return Format(_T("%+.1f"), Linear(value, -12, 12));
+	}
+	return BuiltinEffect::Display(param);
+}
+
+
+void Saturation::FillGraph(GraphData &graph) const
+{
+	graph.style = GraphData::Lines;
+	graph.xMin = -1;
+	graph.xMax = 1;
+	graph.yMin = -1.3;
+	graph.yMax = 1.3;
+	graph.xGrid = graph.yGrid = {-1, -0.5, 0, 0.5, 1};
+	graph.caption = _T("Transfer curve  /  input to output");
+	for(int i = 0; i <= 256; i++)
+	{
+		const double input = i / 128.0 - 1, x = input * m_drive;
+		const double wet = std::lerp(std::tanh(x), std::clamp(x, -1.0, 1.0), m_shape);
+		graph.curves[0].push_back(static_cast<float>(std::lerp(input, wet, m_mix) * m_output));
+		graph.curves[1].push_back(static_cast<float>(input));
 	}
 }
 

@@ -313,6 +313,8 @@ CVstPluginManager::CVstPluginManager()
 		{ RoomReverb::Create, "", "Room Reverb", BuiltinEffect::PluginMagic, RoomReverb::PluginID, PluginCategory::RoomFx, false, true },
 		{ Bitcrusher::Create, "", "Bitcrusher", BuiltinEffect::PluginMagic, Bitcrusher::PluginID, PluginCategory::Effect, false, true },
 		{ BusCompressor::Create, "", "Bus Compressor", BuiltinEffect::PluginMagic, BusCompressor::PluginID, PluginCategory::Mastering, false, true },
+		{ Tremolo::Create, "", "Tremolo", BuiltinEffect::PluginMagic, Tremolo::PluginID, PluginCategory::Effect, false, true },
+		{ Saturation::Create, "", "Saturation", BuiltinEffect::PluginMagic, Saturation::PluginID, PluginCategory::Effect, false, true },
 		// SymMOD Echo
 		{ SymMODEcho::Create, "", "SymMOD Echo", MagicLE("SymM"), MagicLE("Echo"), PluginCategory::RoomFx, false, true },
 #ifdef MODPLUG_TRACKER

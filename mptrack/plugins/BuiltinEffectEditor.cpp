@@ -152,29 +152,36 @@ void BuiltinEffectPanel::Refresh(bool force)
 	std::vector<float> values(m_plugin.GetNumParameters());
 	for(PlugParamIndex i = 0; i < values.size(); i++)
 		values[i] = m_plugin.GetParameter(i);
-	// График считается заново при смене ручек, а зависящий от темпа — ещё и раз в секунду.
-	bool changed = false;
-	if(force || values != m_values || (m_view.FollowsTempo() && ++m_ticks >= 25))
-	{
+	const bool paramsChanged = values != m_values;
+	const bool tempoChanged = m_view.FollowsTempo() && ++m_ticks >= 25;
+	if(tempoChanged)
 		m_ticks = 0;
+	const uint32 delay = m_view.GraphRefreshDelay();
+	const auto now = ::GetTickCount64();
+	if(delay && paramsChanged && !m_values.empty())
+		m_graphDue = now + delay;
+	const bool renderGraph = (paramsChanged || force || tempoChanged || m_graphDue != 0)
+		&& (!m_graphDue || (now >= m_graphDue && m_dragKnob < 0));
+	bool changed = paramsChanged;
+	if(renderGraph)
+	{
+		m_graphDue = 0;
 		EffectView::GraphData graph;
 		graph.lockedXMax = m_dragPlot == 0 ? m_lockedXMax : 0;
 		m_view.FillGraph(graph);
 		const auto &previous = m_plots[0].graph;
-		changed = force || values != m_values || graph.curves[0] != previous.curves[0] || graph.curves[1] != previous.curves[1] || graph.caption != previous.caption;
-		if(changed)
+		changed = changed || force || graph.curves[0] != previous.curves[0] || graph.curves[1] != previous.curves[1] || graph.caption != previous.caption;
+		m_plots[0].graph = std::move(graph);
+		if(m_view.HasControlGraph())
 		{
-			m_values = std::move(values);
-			m_plots[0].graph = std::move(graph);
-			if(m_view.HasControlGraph())
-			{
-				EffectView::GraphData controls;
-				m_view.FillControlGraph(controls);
-				m_plots[1].graph = std::move(controls);
-			}
-			Invalidate(FALSE);
+			EffectView::GraphData controls;
+			m_view.FillControlGraph(controls);
+			m_plots[1].graph = std::move(controls);
 		}
 	}
+	m_values = std::move(values);
+	if(changed)
+		Invalidate(FALSE);
 	if(m_view.HasMeter())
 	{
 		const float meter = std::round(m_view.Meter() * 10.0f) / 10.0f;
@@ -336,9 +343,10 @@ void BuiltinEffectPanel::MoveGraphPoint(CPoint pt)
 
 void BuiltinEffectPanel::SetValue(PlugParamIndex param, float value)
 {
-	value = std::clamp(value, 0.0f, 1.0f);
+	const auto [min, max] = m_plugin.GetParamUIRange(param);
 	if(const int steps = m_view.ParamSteps(param); steps > 0)
 		value = std::round(value * steps) / steps;
+	value = std::clamp(value, min, max);
 	if(value == m_plugin.GetParameter(param))
 		return;
 	m_plugin.SetParameter(param, value);
@@ -347,8 +355,31 @@ void BuiltinEffectPanel::SetValue(PlugParamIndex param, float value)
 }
 
 
+void BuiltinEffectPanel::ChooseValue(const Knob &knob, const std::vector<EffectView::ParamChoice> &choices)
+{
+	CMenu menu;
+	if(!menu.CreatePopupMenu())
+		return;
+	const float current = m_plugin.GetParameter(knob.param);
+	for(size_t i = 0; i < choices.size(); i++)
+		menu.AppendMenu(MF_STRING | (std::abs(current - choices[i].value) < 0.0001f ? MF_CHECKED : MF_UNCHECKED), i + 1, choices[i].label);
+	CPoint anchor(knob.cell.left + Px(4), knob.dial.bottom);
+	ClientToScreen(&anchor);
+	const auto choice = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN, anchor.x, anchor.y, this);
+	if(choice > 0 && static_cast<size_t>(choice) <= choices.size())
+		SetValue(knob.param, choices[choice - 1].value);
+}
+
+
 CString BuiltinEffectPanel::ValueText(PlugParamIndex param)
 {
+	if(const auto *choices = m_view.ParamChoices(param))
+	{
+		const float value = m_plugin.GetParameter(param);
+		for(const auto &choice : *choices)
+			if(std::abs(value - choice.value) < 0.0001f)
+				return choice.label;
+	}
 	CString value = m_plugin.GetParamDisplay(param), label = m_plugin.GetParamLabel(param);
 	if(value == _T("off") || label.IsEmpty())
 		return value;
@@ -623,6 +654,16 @@ void BuiltinEffectPanel::DrawKnob(CDC &dc, void *graphics, const Knob &knob, boo
 	CRect name(knob.cell.left, knob.cell.top, knob.cell.right, knob.dial.top - Px(1));
 	const char *shortName = m_view.ParamName(knob.param);
 	dc.DrawText(shortName ? mpt::ToCString(mpt::Charset::ASCII, shortName) : m_plugin.GetParamName(knob.param), name, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+	if(m_view.ParamChoices(knob.param))
+	{
+		CRect button(knob.cell.left + Px(3), knob.dial.top + Px(8), knob.cell.right - Px(3), knob.dial.bottom - Px(8));
+		dc.FillSolidRect(button, ColorGraph);
+		dc.Draw3dRect(button, ColorAxis, ColorAxis);
+		dc.SetTextColor(ColorText);
+		button.DeflateRect(Px(4), 0, Px(4), 0);
+		dc.DrawText(ValueText(knob.param) + _T(" \u25be"), button, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+		return;
+	}
 	dc.SetTextColor(active ? ColorAccent : ColorDim);
 	CRect valueRect(knob.cell.left, knob.dial.bottom + Px(2), knob.cell.right, knob.dial.bottom + Px(18));
 	dc.DrawText(ValueText(knob.param), valueRect, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -677,8 +718,15 @@ void BuiltinEffectPanel::OnLButtonDown(UINT, CPoint pt)
 		m_dragStartYValue = control.y.valueAt ? m_values[control.y.param] : 0;
 	} else if(m_dragKnob >= 0)
 	{
+		const auto &knob = m_knobs[m_dragKnob];
+		if(const auto *choices = m_view.ParamChoices(knob.param))
+		{
+			m_dragKnob = -1;
+			ChooseValue(knob, *choices);
+			return;
+		}
 		m_dragStartY = pt.y;
-		m_dragStartValue = m_plugin.GetParameter(m_knobs[m_dragKnob].param);
+		m_dragStartValue = m_plugin.GetParameter(knob.param);
 	} else
 	{
 		return;

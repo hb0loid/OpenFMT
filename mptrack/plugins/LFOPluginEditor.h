@@ -47,6 +47,8 @@ public:
 protected:
 	void DoDataExchange(CDataExchange* pDX) override;
 	void OnHScroll(UINT nCode, UINT nPos, CScrollBar *pSB);
+	afx_msg void OnDrawItem(int id, LPDRAWITEMSTRUCT draw);
+	void InvalidatePreview();
 
 	void InitSlider(CSliderCtrl &slider, LFOPlugin::Parameters param);
 	void SetSliderText(LFOPlugin::Parameters param);

@@ -47,6 +47,7 @@ protected:
 		kNumWaveforms
 	};
 
+	static double WaveValue(LFOWaveform wave, double phase, double random, double nextRandom);
 	std::vector<std::byte> m_chunkData;
 
 	static constexpr PlugParamIndex INVALID_OUTPUT_PARAM = uint32_max;
