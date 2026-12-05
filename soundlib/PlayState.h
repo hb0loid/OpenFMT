@@ -75,6 +75,8 @@ public:
 	struct FMExtSeek
 	{
 		std::array<int16, 4> levels{-1, -1, -1, -1};
+		std::array<int8, 4> decay{-1, -1, -1, -1};
+		std::array<int8, 4> decay2{-1, -1, -1, -1};
 		int16 depth = -1;
 	} m_fmExtSeek;
 	// Темп FamiTracker (CSoundGen): строка начинается, когда накопитель дошёл

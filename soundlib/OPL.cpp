@@ -519,6 +519,13 @@ void OPL::FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level)
 }
 
 
+void OPL::FMExtOperatorDecay(CHANNELINDEX c, uint8 op, uint8 rate, bool second)
+{
+	if(m_opn2)
+		m_opn2->ExtOperatorDecay(c, op, rate, second);
+}
+
+
 void OPL::FMLfoDepth(CHANNELINDEX c, uint8 depth)
 {
 	if(m_opn2)

@@ -117,6 +117,7 @@ public:
 	void SSGEnvelopePeriod(CHANNELINDEX c, uint8 value, bool high);
 	bool HasExtFMEffects(CHANNELINDEX c);
 	void FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level);
+	void FMExtOperatorDecay(CHANNELINDEX c, uint8 op, uint8 rate, bool second);
 	void FMLfoDepth(CHANNELINDEX c, uint8 depth);
 	void FMLfoSpeed(uint8 speed);
 	// Частота LFO YM2151 (LFRQ); 0 держит LFO в сбросе, как 1700 у Furnace.

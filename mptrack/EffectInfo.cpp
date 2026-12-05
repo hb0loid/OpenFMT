@@ -172,6 +172,8 @@ static constexpr MPTEffectInfo gFXInfo[] =
 	{CMD_SSG_ENV_SHAPE, 0, 0, 0x0F, MOD_TYPE_MPT, _T("SSG Envelope Shape (restarts envelope)")},
 	{CMD_SSG_ENV_HI, 0, 0, 0xFF, MOD_TYPE_MPT, _T("SSG Envelope Period High Byte")},
 	{CMD_SSG_ENV_LO, 0, 0, 0xFF, MOD_TYPE_MPT, _T("SSG Envelope Period Low Byte")},
+	{CMD_FM_EXT_DECAY, 0, 0, 0x9F, MOD_TYPE_MPT, _T("YM2612 CH3 Decay Rate (00-1F OP1, 20-3F OP2, 40-5F OP3, 60-7F OP4, 80-9F all)")},
+	{CMD_FM_EXT_DECAY2, 0, 0, 0x9F, MOD_TYPE_MPT, _T("YM2612 CH3 Second Decay Rate (00-1F OP1, 20-3F OP2, 40-5F OP3, 60-7F OP4, 80-9F all)")},
 };
 
 
@@ -212,7 +214,7 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 		return false;
 	if(effect < CMD_PSG_NOISE)
 		return true;
-	bool opn = false, opm = false, psg = false, ay = false;
+	bool opn = false, opm = false, psg = false, ay = false, ext3 = false;
 	for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
 	{
 		const ModSample &sample = sndFile.GetSample(smp);
@@ -223,7 +225,10 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 				opn = true; // Linked OPM instruments still accept YM2612 LFO commands.
 		}
 		else if(sample.isOPN2)
+		{
 			opn = true;
+			ext3 |= (sample.fmLfo[FMLfoFlags] & FMLfoExt3Mask) != 0;
+		}
 		if(sample.psg)
 			(sample.psg->ay ? ay : psg) = true;
 	}
@@ -237,6 +242,8 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 	case CMD_SSG_ENV_LO: return ay;
 	case CMD_FM_LFO_SPEED: return opn;
 	case CMD_FM_OPM_LFO: return opm;
+	case CMD_FM_EXT_DECAY:
+	case CMD_FM_EXT_DECAY2: return ext3;
 	case CMD_FM_KEYOFF:
 	case CMD_ARP_SPEED: return opn || opm || psg || ay;
 	default: return opn || opm;

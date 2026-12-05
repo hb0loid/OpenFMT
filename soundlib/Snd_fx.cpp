@@ -107,6 +107,7 @@ public:
 				extChannels[i] = CHANNELINDEX_INVALID;
 				extSamples[i] = nullptr;
 				state->m_fmExtSeek.levels[i] = -1;
+				state->m_fmExtSeek.decay[i] = state->m_fmExtSeek.decay2[i] = -1;
 			}
 		}
 		if(op < 0)
@@ -118,6 +119,7 @@ public:
 		if(extSamples[op] != sample)
 		{
 			state->m_fmExtSeek.levels[op] = -1;
+			state->m_fmExtSeek.decay[op] = state->m_fmExtSeek.decay2[op] = -1;
 			state->m_fmExtSeek.depth = ((sample->fmLfo[FMLfoAMS] & 3) << 4) | (sample->fmLfo[FMLfoFMS] & 7);
 		}
 		extSamples[op] = sample;
@@ -1180,6 +1182,15 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 						state.opLevelsOwner = chn.pModSample;
 					}
 					state.opLevels[chipCommand - CMD_FM_LEVEL1] = static_cast<int16>(chipParam & 127);
+				} else if(extFM && (chipCommand == CMD_FM_EXT_DECAY || chipCommand == CMD_FM_EXT_DECAY2))
+				{
+					auto &ext = playState.m_fmExtSeek;
+					auto &decay = chipCommand == CMD_FM_EXT_DECAY ? ext.decay : ext.decay2;
+					const auto operatorIndex = chipParam >> 5;
+					if(operatorIndex == 4)
+						decay.fill(chipParam & 31);
+					else if(operatorIndex < 4)
+						decay[operatorIndex] = chipParam & 31;
 				} else if(chipCommand == CMD_PSG_NOISE)
 				{
 					chn.furnaceSlide.psgNoise = static_cast<int8>(chipParam & 3);
@@ -4370,6 +4381,11 @@ bool CSoundFile::ProcessEffects()
 			if(chn.isFirstTick && m_opl)
 				m_opl->FMOperatorLevel(nChn, static_cast<uint8>(cmd - CMD_FM_LEVEL1), static_cast<uint8>(param & 127));
 			break;
+		case CMD_FM_EXT_DECAY:
+		case CMD_FM_EXT_DECAY2:
+			if(chn.isFirstTick && m_opl)
+				m_opl->FMExtOperatorDecay(nChn, static_cast<uint8>(param >> 5), static_cast<uint8>(param & 31), cmd == CMD_FM_EXT_DECAY2);
+			break;
 
 		case CMD_FM_LFO_DEPTH:
 			if(chn.isFirstTick && m_opl)
@@ -4686,6 +4702,10 @@ void CSoundFile::RestoreChipVoices()
 		{
 			if(ext.levels[op] >= 0)
 				m_opl->FMOperatorLevel(extChannel, op, static_cast<uint8>(ext.levels[op]));
+			if(ext.decay[op] >= 0)
+				m_opl->FMExtOperatorDecay(extChannel, op, static_cast<uint8>(ext.decay[op]), false);
+			if(ext.decay2[op] >= 0)
+				m_opl->FMExtOperatorDecay(extChannel, op, static_cast<uint8>(ext.decay2[op]), true);
 		}
 		if(ext.depth >= 0)
 			m_opl->FMLfoDepth(extChannel, static_cast<uint8>(ext.depth));

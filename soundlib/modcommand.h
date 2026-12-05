@@ -157,6 +157,8 @@ enum EffectCommand : uint8
 	CMD_SSG_ENV_SHAPE      = 91, // AY/SSG: форма огибающей чипа, 0–F; запись перезапускает огибающую
 	CMD_SSG_ENV_HI         = 92, // AY/SSG: период огибающей чипа, старший байт
 	CMD_SSG_ENV_LO         = 93, // AY/SSG: период огибающей чипа, младший байт
+	CMD_FM_EXT_DECAY       = 94, // YM2612 CH3: operator (4 = all) in the upper bits, rate in the lower five
+	CMD_FM_EXT_DECAY2      = 95,
 	MAX_EFFECTS
 };
 

@@ -51,6 +51,7 @@ private:
 	// Operators that reach the output for each of the eight algorithms, bit 0 = operator 1.
 	static constexpr uint8 CarrierMask[] = {0x08, 0x08, 0x08, 0x08, 0x0A, 0x0E, 0x0E, 0x0F};
 	static constexpr size_t LevelRegister = 1;  // Total level is the second register of an operator
+	static constexpr size_t DecayRegister = 3;
 	static constexpr uint8 MaxLevel = 127;      // Total level is seven bits, 127 is silence
 	static constexpr double DCCutoff = 5.0;     // Hz, removes the YM2612 DAC's idle offset
 	// Расширенный третий канал YM2612 (режим CH3 special): четыре оператора
@@ -769,8 +770,15 @@ public:
 		if(instrumentChanged || slot.source[offset + LevelRegister] != patch[offset + LevelRegister])
 			slot.levels[op] = -1;
 		slot.patch[0] = (op == 0) ? patch[0] : static_cast<uint8>((slot.patch[0] & 0x38) | (patch[0] & 0x07));
+		const uint8 decay = slot.patch[offset + DecayRegister];
+		const uint8 decay2 = slot.patch[offset + DecayRegister + 1];
 		std::copy_n(patch.begin() + offset, 7, slot.source.begin() + offset);
 		std::copy_n(patch.begin() + offset, 7, slot.patch.begin() + offset);
+		if(!instrumentChanged)
+		{
+			slot.patch[offset + DecayRegister] = decay;
+			slot.patch[offset + DecayRegister + 1] = decay2;
+		}
 		if(slot.levels[op] >= 0)
 			slot.patch[offset + LevelRegister] = static_cast<uint8>(slot.levels[op]);
 		slot.opMute = static_cast<uint8>((slot.opMute & ~(1u << op)) | (sample.fmOpMute & (1u << op)));
@@ -786,13 +794,38 @@ public:
 
 	bool HasExtEffects(CHANNELINDEX channel)
 	{
-		uint8 op = 0;
-		if(const Chip *chip = FindExt(channel, op))
+		uint8 owner = 0;
+		if(const Chip *chip = FindExt(channel, owner))
 		{
 			const Slot &slot = chip->slots[ExtSlot];
-			return slot.extDepthOverridden || std::any_of(slot.levels.begin(), slot.levels.end(), [](int16 level) { return level >= 0; });
+			if(slot.extDepthOverridden || std::any_of(slot.levels.begin(), slot.levels.end(), [](int16 level) { return level >= 0; }))
+				return true;
+			for(size_t op = 0; op < 4; ++op)
+			{
+				const auto offset = 1 + op * 7 + DecayRegister;
+				if(slot.patch[offset] != slot.source[offset] || slot.patch[offset + 1] != slot.source[offset + 1])
+					return true;
+			}
 		}
 		return false;
+	}
+
+	void ExtOperatorDecay(CHANNELINDEX channel, uint8 target, uint8 rate, bool second)
+	{
+		uint8 owner = 0;
+		Chip *chip = FindExt(channel, owner);
+		if(!chip || target > 4)
+			return;
+		Slot &slot = chip->slots[ExtSlot];
+		const size_t reg = DecayRegister + second;
+		for(size_t op = 0; op < 4; ++op)
+		{
+			if(target != 4 && target != op)
+				continue;
+			auto &value = slot.patch[1 + op * 7 + reg];
+			value = (value & 0x80) | (rate & 31);
+			Write(*chip, OperatorRegister(*chip, ExtSlot, op, reg), value);
+		}
 	}
 
 	// Furnace commands 12xx to 15xx set the level of a single operator.
