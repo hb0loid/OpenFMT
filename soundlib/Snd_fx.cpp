@@ -71,6 +71,99 @@ static bool UsesFurnaceExtVolume(const ModSample *sample)
 	return sample && GetExtFMOperator(*sample) >= 0 && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume);
 }
 
+int ModChannel::FurnaceSlide::TLState::Tick()
+{
+	if(!sample || !sample->fmLevelMacro)
+		return -1;
+	const FMLevelMacro &macro = *sample->fmLevelMacro;
+	const auto &v = macro.values;
+	if(macro.mode == FMLevelMacro::Sequence)
+	{
+		if(released && macro.instantRelease && position < macro.release && macro.release < v.size())
+		{
+			position = macro.release;
+			wait = 0;
+		}
+	} else if(macro.mode == FMLevelMacro::ADSR && released && stage < 3)
+	{
+		stage = 3;
+		wait = 0;
+	}
+	if(wait)
+	{
+		--wait;
+		return -1;
+	}
+	int32 level;
+	const bool start = first;
+	first = false;
+	wait = start && macro.delay ? macro.delay : macro.speed - 1;
+	if(macro.mode == FMLevelMacro::Sequence)
+	{
+		if(static_cast<size_t>(position) >= v.size())
+			return -1;
+		level = v[position++];
+		if(!released && position > macro.release)
+			position = macro.loop < macro.release ? macro.loop : macro.release;
+		if(static_cast<size_t>(position) == v.size() && macro.loop < v.size() && (macro.loop >= macro.release || macro.release >= v.size()))
+			position = macro.loop;
+		return level & 127;
+	}
+	// Furnace's INFO-era macros advance a normalized phase, independent of TL span.
+	const int32 low = std::min<uint16>(v[0], 127);
+	const int32 high = std::min<uint16>(v[1], 127);
+	const int32 span = std::abs(high - low) + 1;
+	const auto interpolate = [&](int32 phase, int32 range) {
+		const int32 offset = phase * span / range;
+		return std::clamp(low <= high ? low + offset : low - offset, std::min(low, high), std::max(low, high));
+	};
+	if(macro.mode == FMLevelMacro::ADSR)
+	{
+		const int32 sustain = std::min<uint16>(v[5], 255);
+		switch(stage)
+		{
+		case 0:
+			position += v[2];
+			if(position >= 255)
+			{
+				position = 255;
+				stage = 1;
+				wait = v[3];
+			}
+			break;
+		case 1:
+			position -= v[4];
+			if(position <= sustain)
+			{
+				position = sustain;
+				stage = 2;
+				wait = v[6];
+			}
+			break;
+		case 2:
+		case 3:
+			position -= v[stage == 2 ? 7 : 8];
+			if(position <= 0)
+			{
+				position = 0;
+				stage = 4;
+			}
+			break;
+		default: return -1;
+		}
+		return interpolate(position, 256);
+	}
+
+	position = ((start ? v[13] : position) + v[11]) & 1023;
+	switch(v[12] & 3)
+	{
+	case 0: return interpolate((position & 512) ? position ^ 1023 : position, 512);
+	case 1: return interpolate(position, 1024);
+	case 2: return (position & 512) ? high : low;
+	default: return -1;
+	}
+}
+
 class GetLengthMemory
 {
 protected:
@@ -1758,6 +1851,41 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			}
 		}
 
+		if(adjustMode & eAdjust)
+		{
+			for(size_t op = 0; op < memory.extChannels.size(); ++op)
+			{
+				const auto channel = memory.extChannels[op];
+				if(channel == CHANNELINDEX_INVALID)
+					continue;
+				auto &chn = playState.Chn[channel];
+				auto &tl = chn.furnaceSlide.tl;
+				const auto *sample = memory.extSamples[op];
+				if(!tl.sample && (!sample || !sample->fmLevelMacro))
+					continue;
+				uint8 noteTick = 0;
+				bool release = false;
+				for(uint8 slot = 0; slot < ModCommand::Effects(); ++slot)
+				{
+					const auto [cmd, param] = chn.rowCommand.GetEffect(slot);
+					if(cmd == CMD_S3MCMDEX && (param & 0xF0) == 0xD0)
+						noteTick = param & 15;
+					release |= cmd == CMD_FM_EXT_MACRO_RELEASE;
+				}
+				for(uint32 tick = 0; tick < numTicks; ++tick)
+				{
+					if(tick == noteTick)
+					{
+						if(chn.rowCommand.IsNote() && !IsFurnaceTonePorta(chn, chn.rowCommand))
+							tl = {sample};
+						if(release)
+							tl.released = true;
+					}
+					if(const int level = tl.Tick(); level >= 0)
+						playState.m_fmExtSeek.levels[op] = static_cast<int16>(level);
+				}
+			}
+		}
 		oldTickDuration = tickDuration;
 
 		breakToRow = HandleNextRow(playState, orderList, false);
@@ -3672,6 +3800,11 @@ bool CSoundFile::ProcessEffects()
 				// Легато отпущенной ноты (FurnaceReleasedLegato) клавишу не нажимает.
 				const bool stayReleased = bPorta && !instr && ModCommand::IsNote(note) && chn.dwFlags[CHN_KEYOFF] && (m_furnaceArpFlags & FurnaceReleasedLegato);
 				NoteChange(chn, note, bPorta, !(GetType() & (MOD_TYPE_XM | MOD_TYPE_MT2)), false, nChn);
+				if(ModCommand::IsNote(note) && !bPorta)
+				{
+					const auto *sample = chn.pModSample;
+					chn.furnaceSlide.tl = {sample && sample->fmLevelMacro ? sample : nullptr};
+				}
 				if(stayReleased)
 					chn.dwFlags.set(CHN_KEYOFF);
 				if(continueNote)
@@ -4425,6 +4558,10 @@ bool CSoundFile::ProcessEffects()
 				chn.furnaceSlide.volAccum = 0;
 			}
 			break;
+		case CMD_FM_EXT_MACRO_RELEASE:
+			if(triggerNote)
+				chn.furnaceSlide.tl.released = true;
+			break;
 
 		case CMD_FM_LFO_DEPTH:
 			if(chn.isFirstTick && m_opl)
@@ -4572,6 +4709,19 @@ bool CSoundFile::ProcessEffects()
 		}
 		ProcessAutoSlides(m_PlayState, nChn);
 	} // for(...) end
+	if(m_opl)
+	{
+		for(CHANNELINDEX nChn = 0; nChn < GetNumChannels(); ++nChn)
+		{
+			auto &tl = m_PlayState.Chn[nChn].furnaceSlide.tl;
+			if(const int level = tl.Tick(); level >= 0)
+			{
+				const int op = GetExtFMOperator(*tl.sample);
+				if(op >= 0)
+					m_opl->FMOperatorLevel(nChn, static_cast<uint8>(op), static_cast<uint8>(level));
+			}
+		}
+	}
 
 	// Navigation Effects
 	if(m_PlayState.m_flags[SONG_FIRSTTICK])

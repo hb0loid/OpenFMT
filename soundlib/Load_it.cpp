@@ -1238,7 +1238,7 @@ bool CSoundFile::ReadIT(FileReader &file, ModLoadingFlags loadFlags)
 			if(chnMask[ch] & 8)
 			{
 				const auto [command, param] = patternData.ReadArray<uint8, 2>();
-				if((hasPSGHeader || GetType() == MOD_TYPE_MPT) && command >= 0x80 && command <= 0x80 + (CMD_FM_EXT_VOLUME - CMD_PSG_NOISE))
+				if((hasPSGHeader || GetType() == MOD_TYPE_MPT) && command >= 0x80 && command <= 0x80 + (CMD_FM_EXT_MACRO_RELEASE - CMD_PSG_NOISE))
 				{
 					m.command = static_cast<ModCommand::COMMAND>(CMD_PSG_NOISE + command - 0x80);
 					m.param = param;
@@ -2056,7 +2056,7 @@ bool CSoundFile::SaveIT(std::ostream &f, const mpt::PathString &filename, bool c
 					// У IT нет Key Off: Lxx песни FamiTracker пишется своей командой FT
 					// (играет так же), иначе он пропадал при сохранении.
 					const EffectCommand saveCommand = (chips && m_famiTracker && m->command == CMD_KEYOFF) ? CMD_FT_RELEASE : m->command;
-					if(chips && saveCommand >= CMD_PSG_NOISE && saveCommand <= CMD_FM_EXT_VOLUME)
+					if(chips && saveCommand >= CMD_PSG_NOISE && saveCommand <= CMD_FM_EXT_MACRO_RELEASE)
 					{
 						command = static_cast<uint8>(0x80 + saveCommand - CMD_PSG_NOISE);
 						param = m->param;
@@ -2646,6 +2646,8 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 						mpt::IO::WriteRaw(patch, sample.fmOplKsl.data(), sample.fmOplKsl.size());
 					}
 				}
+				if(sample.fmLevelMacro)
+					WriteFMLevelMacro(patch, *sample.fmLevelMacro);
 			}
 			const std::string data = std::move(patch).str();
 			if(data.size() + 3 > uint16_max)
@@ -2986,6 +2988,7 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 								if(chunk.ReadMagic("OPK1") && chunk.ReadArray(ksl) && HasOplKsl(ksl))
 									sample.fmOplKsl = ksl;
 							}
+							sample.fmLevelMacro = ReadFMLevelMacro(chunk);
 						}
 					}
 				}

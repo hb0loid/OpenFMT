@@ -2391,6 +2391,7 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 						if(file.ReadMagic("OPK1") && file.ReadArray(ksl) && HasOplKsl(ksl))
 							sample.fmOplKsl = ksl;
 					}
+					sample.fmLevelMacro = ReadFMLevelMacro(file);
 				}
 			}
 		} else
@@ -2582,6 +2583,8 @@ bool CSoundFile::SaveITSSample(SAMPLEINDEX smp, std::ostream &f) const
 				mpt::IO::WriteRaw(f, sample.fmOplKsl.data(), sample.fmOplKsl.size());
 			}
 		}
+		if(sample.fmLevelMacro)
+			WriteFMLevelMacro(f, *sample.fmLevelMacro);
 	}
 	else if(sample.uFlags[CHN_ADLIB])
 		mpt::IO::WriteRaw(f, sample.adlib.data(), sample.adlib.size());
@@ -2678,6 +2681,8 @@ bool CSoundFile::SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 					filePos += 4 + mpt::saturate_cast<uint32>(chipSample.fmOplKsl.size());
 				}
 			}
+			if(chipSample.fmLevelMacro)
+				filePos += static_cast<uint32>(WriteFMLevelMacro(f, *chipSample.fmLevelMacro));
 		} else if(!isExternal)
 		{
 			filePos += mpt::saturate_cast<uint32>(itss.GetSampleFormat(0x0214).WriteSample(f, Samples[smp]));

@@ -912,6 +912,14 @@ inline constexpr uint8 FMLfoExt3FullVolume = 0x04, FMLfoExt3LinearVolume = 0x08,
 // In an FM depth command, either component can retain its current value.
 inline constexpr uint8 FMLfoKeepAMS = 0x40, FMLfoKeepFMS = 0x80;
 inline constexpr uint8 FMLfoExt3Shift = 4, FMLfoExt3Mask = 0x70;
+struct FMLevelMacro
+{
+	enum Mode : uint8 { Sequence, ADSR, LFO };
+	std::vector<uint16> values;
+	Mode mode = Sequence;
+	uint8 loop = 255, release = 255, delay = 0, speed = 1;
+	bool instantRelease = false;
+};
 using FMLfo = std::array<uint8, FMLfoFields>;
 inline constexpr FMLfo DefaultFMLfo = {0, 0, 0, 0, 0x7F, 0x7F, 0};
 inline constexpr OPN2Patch DefaultOPN2Patch = {

@@ -27,6 +27,27 @@ OPENMPT_NAMESPACE_BEGIN
 // Коды конверсии сэмпла, которыми помечается патч нативного чипа.
 inline constexpr uint8 FmtOPN2Sample = 0x41, FmtOPMSample = 0x42, FmtPSGSample = 0x43;
 
+inline std::shared_ptr<const FMLevelMacro> ReadFMLevelMacro(FileReader &file)
+{
+	if(!file.ReadMagic("OPTL") || !file.CanRead(6))
+		return {};
+	const auto [length, flags, loop, release, delay, speed] = file.ReadArray<uint8, 6>();
+	const uint8 mode = flags & 3;
+	if(mode > FMLevelMacro::LFO || length < (mode == FMLevelMacro::LFO ? 14 : mode == FMLevelMacro::ADSR ? 9 : 1) || !file.CanRead(length * 2u))
+		return {};
+	auto macro = std::make_shared<FMLevelMacro>();
+	macro->mode = static_cast<FMLevelMacro::Mode>(mode);
+	macro->instantRelease = (flags & 4) != 0;
+	macro->loop = loop;
+	macro->release = release;
+	macro->delay = delay;
+	macro->speed = std::max(uint8(1), speed);
+	macro->values.reserve(length);
+	for(size_t i = 0; i < length; ++i)
+		macro->values.push_back(file.ReadUint16LE());
+	return macro;
+}
+
 inline std::shared_ptr<PSGPatch> ReadPSGPatch(FileReader &file)
 {
 	if(!file.CanRead(5))
@@ -98,6 +119,18 @@ inline std::shared_ptr<PSGPatch> ReadPSGPatch(FileReader &file)
 }
 
 #ifndef MODPLUG_NO_FILESAVE
+inline size_t WriteFMLevelMacro(std::ostream &file, const FMLevelMacro &macro)
+{
+	const auto length = mpt::saturate_cast<uint8>(macro.values.size());
+	const uint8 flags = macro.mode | (macro.instantRelease ? 4 : 0);
+	const uint8 header[] = {length, flags, macro.loop, macro.release, macro.delay, macro.speed};
+	mpt::IO::WriteRaw(file, "OPTL", 4);
+	mpt::IO::WriteRaw(file, header, sizeof(header));
+	for(size_t i = 0; i < length; ++i)
+		mpt::IO::WriteIntLE(file, macro.values[i]);
+	return 4 + sizeof(header) + length * sizeof(uint16);
+}
+
 inline size_t WritePSGPatch(std::ostream &file, const PSGPatch &patch)
 {
 	mpt::IO::WriteIntLE(file, patch.lane);

@@ -175,6 +175,7 @@ static constexpr MPTEffectInfo gFXInfo[] =
 	{CMD_FM_EXT_DECAY, 0, 0, 0x9F, MOD_TYPE_MPT, _T("YM2612 CH3 Decay Rate (00-1F OP1, 20-3F OP2, 40-5F OP3, 60-7F OP4, 80-9F all)")},
 	{CMD_FM_EXT_DECAY2, 0, 0, 0x9F, MOD_TYPE_MPT, _T("YM2612 CH3 Second Decay Rate (00-1F OP1, 20-3F OP2, 40-5F OP3, 60-7F OP4, 80-9F all)")},
 	{CMD_FM_EXT_VOLUME, 0, 0, 0x7F, MOD_TYPE_MPT, _T("YM2612 CH3 Operator Volume")},
+	{CMD_FM_EXT_MACRO_RELEASE, 0, 0, 0, MOD_TYPE_MPT, _T("YM2612 CH3 Release Operator Macro")},
 };
 
 
@@ -245,7 +246,8 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 	case CMD_FM_OPM_LFO: return opm;
 	case CMD_FM_EXT_DECAY:
 	case CMD_FM_EXT_DECAY2:
-	case CMD_FM_EXT_VOLUME: return ext3;
+	case CMD_FM_EXT_VOLUME:
+	case CMD_FM_EXT_MACRO_RELEASE: return ext3;
 	case CMD_FM_KEYOFF:
 	case CMD_ARP_SPEED: return opn || opm || psg || ay;
 	default: return opn || opm;

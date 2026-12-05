@@ -56,6 +56,7 @@ struct ModSample
 	FMLfo fmLfo = DefaultFMLfo;
 	FMOplVolume fmOplVolume{};
 	FMOplKsl fmOplKsl{};
+	std::shared_ptr<const FMLevelMacro> fmLevelMacro;
 	// Только на время работы, не сохраняется: операторы, заглушённые в
 	// редакторе FM для прослушивания (бит 0 — оператор 1).
 	uint8 fmOpMute = 0;

@@ -98,7 +98,7 @@ struct ModChannel
 	int32 nVolume, nPan, nFadeOutVol;
 	int32 nPeriod;  // Frequency in Hz if CSoundFile::PeriodsAreFrequencies() or using custom tuning, 4x Amiga periods otherwise
 	int32 nC5Speed, nPortamentoDest;
-	struct
+	struct FurnaceSlide
 	{
 		ModCommand::COMMAND mode = CMD_NONE;
 		uint8 speed = 0, lastToneSpeed = 0;
@@ -147,6 +147,15 @@ struct ModChannel
 		double ayTarget = 0.0;
 		int16 lfoDepth = -1;  // глубина LFO, заданная эффектом после последней ноты
 		int16 extVolume = 254;  // Furnace's CH3 volume, kept across note cuts (0–127 in half steps)
+		struct TLState
+		{
+			const ModSample *sample = nullptr;
+			int32 position = 0;
+			uint16 wait = 0;
+			uint8 stage = 0;
+			bool first = true, released = false;
+			int Tick();
+		} tl;
 		// Когда (в секундах от начала, по счёту перемотки) на канале нажата
 		// последняя нота чипа; -1 — неизвестно. Нужно, чтобы после перемотки
 		// нажать держащуюся ноту заново и прогнать чип до того же места её

@@ -133,6 +133,7 @@ struct FurInstrument
 	OPN2Patch patch = FurnaceDefaultPatch;
 	FMLfo lfo = DefaultFMLfo;
 	bool hasFMPatch = false;
+	std::array<std::shared_ptr<const FMLevelMacro>, 4> operatorTL;
 	std::array<std::pair<int16, int16>, 120> noteMap{};
 	bool mapped = false;
 	std::vector<int32> volume;
@@ -266,6 +267,49 @@ void ReadFurFM(FileReader file, FurInstrument &ins, uint16 version)
 	}
 }
 
+void ReadFurOperatorTL(FileReader file, std::shared_ptr<const FMLevelMacro> &target, uint16 version, size_t &unsupported)
+{
+	const auto headerSize = file.ReadUint16LE();
+	if(headerSize < 8)
+		return;
+	while(file.CanRead(1))
+	{
+		const auto code = file.ReadUint8();
+		if(code == 255 || !file.CanRead(headerSize - 1))
+			break;
+		const auto length = file.ReadUint8(), loop = file.ReadUint8(), release = file.ReadUint8();
+		file.Skip(1);  // mode selector is unused for TL
+		const auto flags = file.ReadUint8(), delay = file.ReadUint8(), speed = file.ReadUint8();
+		file.Skip(headerSize - 8);
+		const uint8 width = (flags >> 6) < 2 ? 1 : (flags >> 6) == 2 ? 2 : 4;
+		const uint8 mode = (flags >> 1) & 3;
+		if(!file.CanRead(length * width))
+			break;
+		if(code != 6 || mode > FMLevelMacro::LFO || length < (mode == FMLevelMacro::LFO ? 14 : mode == FMLevelMacro::ADSR ? 9 : 1))
+		{
+			unsupported += length != 0;
+			file.Skip(length * width);
+			continue;
+		}
+		auto macro = std::make_shared<FMLevelMacro>();
+		macro->mode = static_cast<FMLevelMacro::Mode>(mode);
+		macro->loop = loop;
+		macro->release = release;
+		macro->delay = delay;
+		macro->speed = std::max(uint8(1), speed);
+		macro->instantRelease = (flags & 8) != 0;
+		macro->values.reserve(length);
+		for(size_t i = 0; i < length; ++i)
+		{
+			int32 value = width == 4 ? file.ReadInt32LE() : width == 2 ? file.ReadInt16LE() : (flags & 0x40) ? static_cast<int32>(file.ReadInt8()) : file.ReadUint8();
+			if(version < 167 && (mode == FMLevelMacro::Sequence || i < 2))
+				value ^= 127;
+			macro->values.push_back(mpt::saturate_cast<uint16>(value));
+		}
+		target = std::move(macro);
+	}
+}
+
 bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &ins, size_t &unsupported, bool patchOnly = false)
 {
 	if(!file.CanRead(4))
@@ -313,7 +357,9 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 				ReadMacro(data, ins, unsupported);
 			} else if(feature == "O1" || feature == "O2" || feature == "O3" || feature == "O4")
 			{
-				unsupported++;
+				constexpr size_t operatorOrder[] = {0, 2, 1, 3};
+				if(!patchOnly)
+					ReadFurOperatorTL(data, ins.operatorTL[operatorOrder[feature[1] - '1']], version, unsupported);
 			}
 		}
 		return true;
@@ -792,7 +838,7 @@ struct FurSong
 	// (0–3, -1 — обычный канал). Пусто — каналы FM идут подряд по шесть.
 	std::vector<int8> fmChannel, extOp;
 	uint8 extVolumeFlags = 0;
-	std::array<bool, 32> noEasyNoise{}, noPhaseReset{};
+	std::array<bool, 32> noEasyNoise{}, noPhaseReset{}, noExtMacros{};
 	std::string title, author, comment;
 	double tuningRatio = 1.0;
 	float master = 1.0f;
@@ -1187,8 +1233,11 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 			FurString(data, settings);
 			song.noEasyNoise[chip] = settings.find("noEasyNoise=true") != std::string::npos;
 			song.noPhaseReset[chip] = settings.find("noPhaseReset=true") != std::string::npos;
+			song.noExtMacros[chip] = settings.find("noExtMacros=true") != std::string::npos;
 		}
 	}
+	if(version < 125)
+		song.noExtMacros.fill(true);
 	if(!FurString(info, song.title) || !FurString(info, song.author) || !info.CanRead(4))
 		return false;
 	// Строй песни: частота A4. Он раньше пропускался, а у Furnace он двигает
@@ -1624,7 +1673,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	// номером оператора во флагах LFO: движок отдаёт ноту этому оператору
 	// третьего голоса YM2612, а инструмент ставит алгоритм и сам оператор.
 	std::map<std::pair<int, int>, INSTRUMENTINDEX> extInstruments;
-	const auto assignExt = [&](int furIns, int op) -> INSTRUMENTINDEX
+	const auto assignExt = [&](int furIns, int op, bool enableMacro) -> INSTRUMENTINDEX
 	{
 		if(furIns < 0 || furIns >= instrumentCount || furInstruments[furIns].type != 1)
 			return furIns >= 0 ? static_cast<INSTRUMENTINDEX>(furIns + 1) : 0;
@@ -1645,6 +1694,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		sample.uFlags.set(SMP_NODEFAULTVOLUME);
 		sample.opn2 = original.opn2;
 		sample.fmLfo = original.fmLfo;
+		if(enableMacro)
+			sample.fmLevelMacro = furInstruments[furIns].operatorTL[op];
 		sample.fmLfo[FMLfoFlags] = static_cast<uint8>((sample.fmLfo[FMLfoFlags] & ~FMLfoExt3Mask) | ((op + 1) << FMLfoExt3Shift) | song.extVolumeFlags);
 		m_szNames[smp] = furInstruments[furIns].name + " (OP" + std::to_string(op + 1) + ")";
 		mapped = ++m_nInstruments;
@@ -1768,6 +1819,10 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					if(sourceRow.instrument >= 0 && sourceRow.instrument < instrumentCount)
 						currentInstrument[c] = sourceRow.instrument;
 					const int furIns = currentInstrument[c];
+					const int extOperator = extOpOf(c);
+					const bool extMacros = extOperator >= 0 && song.extVolumeFlags && !song.noExtMacros[psgLanes[c].first];
+					const bool releaseTL = extMacros && furIns >= 0 && furInstruments[furIns].operatorTL[extOperator]
+						&& (sourceRow.note == 181 || sourceRow.note == 182);
 					const bool dacChannel = voice == FurVoice::OPN2 && fmChannelOf(c) == 5;
 					// Канал 6 бывает и обычным FM-каналом: сэмпл играет либо старый
 					// режим DAC, либо сэмплерный инструмент на нём.
@@ -1797,7 +1852,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						// глушит канал. Поэтому обоим соответствует `===`, а не `^^^`.
 						// Разница между ними только в освобождении макросов.
 						cell.note = NOTE_KEYOFF;
-					else if(note == 182)
+					else if(note == 182 && !releaseTL)
 						unsupported++;
 					const bool psg = voice == FurVoice::PSG || voice == FurVoice::Noise;
 					const bool noiseMode = voice == FurVoice::Noise && std::any_of(sourceRow.effects.begin(), sourceRow.effects.end(),
@@ -1805,7 +1860,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					if(psg && (sourceRow.instrument >= 0 || cell.IsNote() || noiseMode))
 						ins = assignPSG(c, furIns);
 					if(extOpOf(c) >= 0 && (sourceRow.instrument >= 0 || cell.IsNote()))
-						ins = assignExt(furIns, extOpOf(c));
+						ins = assignExt(furIns, extOperator, extMacros);
 					const int maxVolume = voice == FurVoice::PSG || voice == FurVoice::Noise ? 15 : voice == FurVoice::PCM ? 255 : 127;
 					const bool extFullVolume = song.extVolumeFlags && extOpOf(c) >= 0;
 					if(!extFullVolume && sourceRow.volume >= 0)
@@ -2055,6 +2110,13 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							cell.vol = (value + 1) / 2;
 							unsupported += (value & 1) && value != 127;
 						} else
+							unsupported++;
+					}
+					if(releaseTL)
+					{
+						if(const auto slot = cell.FreeEffectSlot(); slot < ModCommand::Effects())
+							cell.SetEffect(slot, CMD_FM_EXT_MACRO_RELEASE, 0);
+						else
 							unsupported++;
 					}
 					for(uint8 i = 0; i < ModCommand::Effects(); i++)
