@@ -13,6 +13,7 @@
 #include "DMOUtils.h"
 #include "../PlugInterface.h"
 
+#include "../../../common/FileReader.h"
 #include "../../Sndfile.h"
 
 OPENMPT_NAMESPACE_BEGIN
