@@ -159,6 +159,7 @@ enum EffectCommand : uint8
 	CMD_SSG_ENV_LO         = 93, // AY/SSG: период огибающей чипа, младший байт
 	CMD_FM_EXT_DECAY       = 94, // YM2612 CH3: operator (4 = all) in the upper bits, rate in the lower five
 	CMD_FM_EXT_DECAY2      = 95,
+	CMD_FM_EXT_VOLUME      = 96, // YM2612 CH3: Furnace channel volume 0–127
 	MAX_EFFECTS
 };
 

@@ -560,7 +560,7 @@ std::pair<EffectCommand, uint8> FurEffect(int code, uint8 value)
 // прибавлением 63 (`genesis.cpp`: `if (chan[i].dacMode && inVol>0) inVol+=63;`).
 // То есть значение 64 это полная громкость, а не половина, и дальше работает та
 // же логарифмическая таблица с шагом 0,75 дБ, что и у громкости ноты.
-void SetFurEnvelope(ModInstrument &ins, const FurInstrument &fur, int maxVolume, bool dacScale = false)
+void SetFurEnvelope(ModInstrument &ins, const FurInstrument &fur, int maxVolume, bool dacScale = false, bool steppedFM = false)
 {
 	if(fur.volumeADSR)
 	{
@@ -648,10 +648,11 @@ void SetFurEnvelope(ModInstrument &ins, const FurInstrument &fur, int maxVolume,
 		return;
 	auto &env = ins.VolEnv;
 	env.dwFlags.set(ENV_ENABLED);
-	const size_t count = std::min<size_t>(fur.volume.size(), 240);
+	const bool insertHolds = steppedFM && fur.volumeStep > 1 && fur.volume.size() <= MAX_ENVPOINTS / 2;
+	const size_t count = std::min<size_t>(fur.volume.size(), MAX_ENVPOINTS);
+	std::array<uint8, MAX_ENVPOINTS> pointAtStep{};
 	if(fur.volumeDelay)
 		env.push_back(0, 64);
-	const uint8 offset = fur.volumeDelay ? 1 : 0;
 	for(size_t i = 0; i < count; i++)
 	{
 		uint8 value;
@@ -662,18 +663,22 @@ void SetFurEnvelope(ModInstrument &ins, const FurInstrument &fur, int maxVolume,
 			value = static_cast<uint8>(std::clamp<int>(mpt::saturate_round<int>(64.0 * amplitude), 0, 64));
 		} else
 		{
-			value = static_cast<uint8>(std::clamp<int32>(fur.volume[i], 0, maxVolume) * 64 / maxVolume);
+			value = static_cast<uint8>((std::clamp<int32>(fur.volume[i], 0, maxVolume) * 64 + (steppedFM ? maxVolume / 2 : 0)) / maxVolume);
 		}
-		env.push_back(static_cast<uint16>(fur.volumeDelay + i * fur.volumeStep), value);
+		const auto tick = static_cast<uint16>(fur.volumeDelay + i * fur.volumeStep);
+		pointAtStep[i] = static_cast<uint8>(env.size());
+		env.push_back(tick, value);
+		if(insertHolds && (i + 1 < count || fur.volumeLoop < count))
+			env.push_back(tick + fur.volumeStep - 1, value);
 	}
 	if(fur.volumeRelease < count)
 	{
-		env.nSustainStart = static_cast<uint8>((fur.volumeLoop < fur.volumeRelease ? fur.volumeLoop : fur.volumeRelease) + offset);
-		env.nSustainEnd = static_cast<uint8>(fur.volumeRelease + offset);
+		env.nSustainStart = pointAtStep[std::min(fur.volumeLoop, fur.volumeRelease)];
+		env.nSustainEnd = pointAtStep[fur.volumeRelease] + (insertHolds && (fur.volumeRelease + 1 < count || fur.volumeLoop < count) ? 1 : 0);
 		env.dwFlags.set(ENV_SUSTAIN);
 	} else if(fur.volumeLoop < count)
 	{
-		env.nLoopStart = static_cast<uint8>(fur.volumeLoop + offset);
+		env.nLoopStart = pointAtStep[fur.volumeLoop];
 		env.nLoopEnd = env.LastPoint();
 		env.dwFlags.set(ENV_LOOP);
 	} else
@@ -786,6 +791,7 @@ struct FurSong
 	// Номер канала YM2612 у голоса FM (0–5) и оператор расширенного канала 3
 	// (0–3, -1 — обычный канал). Пусто — каналы FM идут подряд по шесть.
 	std::vector<int8> fmChannel, extOp;
+	uint8 extVolumeFlags = 0;
 	std::array<bool, 32> noEasyNoise{}, noPhaseReset{};
 	std::string title, author, comment;
 	double tuningRatio = 1.0;
@@ -1219,6 +1225,9 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 	FurString(info, song.comment);
 	song.master = info.ReadFloatLE();
 	info.ReadArray(song.extraCompat);
+	song.extVolumeFlags = FMLfoExt3FullVolume;
+	if(version < 99 || !song.extraCompat[16])
+		song.extVolumeFlags |= FMLfoExt3LinearVolume;
 	const auto virtualNumerator = info.ReadUint16LE(), virtualDenominator = info.ReadUint16LE();
 	song.virtualTempo = virtualNumerator && virtualDenominator ? double(virtualNumerator) / virtualDenominator : 1.0;
 	std::string subsongName, subsongComment;
@@ -1250,8 +1259,14 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 			return false;
 	}
 	if(version >= 136) info.Skip(1);
-	if(version >= 138 && !info.Skip(8))
-		return false;
+	if(version >= 138)
+	{
+		std::array<uint8, 8> compat138{};
+		if(!info.ReadArray(compat138))
+			return false;
+		if(version >= 188 && compat138[5])
+			song.extVolumeFlags |= FMLfoExt3CeilVolume;
+	}
 	if(version >= 139)
 	{
 		const auto count = info.ReadUint8();
@@ -1630,7 +1645,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		sample.uFlags.set(SMP_NODEFAULTVOLUME);
 		sample.opn2 = original.opn2;
 		sample.fmLfo = original.fmLfo;
-		sample.fmLfo[FMLfoFlags] = static_cast<uint8>((sample.fmLfo[FMLfoFlags] & ~FMLfoExt3Mask) | ((op + 1) << FMLfoExt3Shift));
+		sample.fmLfo[FMLfoFlags] = static_cast<uint8>((sample.fmLfo[FMLfoFlags] & ~FMLfoExt3Mask) | ((op + 1) << FMLfoExt3Shift) | song.extVolumeFlags);
 		m_szNames[smp] = furInstruments[furIns].name + " (OP" + std::to_string(op + 1) + ")";
 		mapped = ++m_nInstruments;
 		auto *ins = AllocateInstrument(mapped, smp);
@@ -1639,6 +1654,11 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		*ins = *source;
 		ins->Keyboard.fill(smp);
 		ins->name = m_szNames[smp];
+		if(song.extVolumeFlags && !furInstruments[furIns].volume.empty() && !furInstruments[furIns].volumeADSR)
+		{
+			ins->VolEnv = {};
+			SetFurEnvelope(*ins, furInstruments[furIns], 127, false, true);
+		}
 		return mapped;
 	};
 	const auto assignPSG = [&](CHANNELINDEX channel, int furIns) -> INSTRUMENTINDEX
@@ -1787,7 +1807,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					if(extOpOf(c) >= 0 && (sourceRow.instrument >= 0 || cell.IsNote()))
 						ins = assignExt(furIns, extOpOf(c));
 					const int maxVolume = voice == FurVoice::PSG || voice == FurVoice::Noise ? 15 : voice == FurVoice::PCM ? 255 : 127;
-					if(sourceRow.volume >= 0)
+					const bool extFullVolume = song.extVolumeFlags && extOpOf(c) >= 0;
+					if(!extFullVolume && sourceRow.volume >= 0)
 					{
 						const int value = std::min(sourceRow.volume, maxVolume);
 						cell.volcmd = VOLCMD_VOLUME;
@@ -1818,7 +1839,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						}
 						currentVolume[c] = cell.vol * 4;
 						volumeFraction[c] = 0;
-					} else if(cell.IsNote())
+					} else if(!extFullVolume && cell.IsNote())
 					{
 						// Нота без громкости: проставляем ту, что набралась.
 						cell.volcmd = VOLCMD_VOLUME;
@@ -2023,6 +2044,19 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							}
 						}
 					}
+					if(extFullVolume && sourceRow.volume >= 0)
+					{
+						const auto value = static_cast<uint8>(std::min(sourceRow.volume, maxVolume));
+						if(const uint8 slot = cell.FreeEffectSlot(); slot < ModCommand::Effects())
+							cell.SetEffect(slot, CMD_FM_EXT_VOLUME, value);
+						else if(cell.volcmd == VOLCMD_NONE)
+						{
+							cell.volcmd = VOLCMD_VOLUME;
+							cell.vol = (value + 1) / 2;
+							unsupported += (value & 1) && value != 127;
+						} else
+							unsupported++;
+					}
 					for(uint8 i = 0; i < ModCommand::Effects(); i++)
 					{
 						if(const auto [command, param] = cell.GetEffect(i); command == CMD_FINETUNE)
@@ -2066,7 +2100,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					// остальных.
 					if(cell.command == CMD_VOLUMESLIDE)
 						volumeSlide[c] = cell.param;
-					if(volumeSlide[c])
+					if(!extFullVolume && volumeSlide[c])
 					{
 						const int up = volumeSlide[c] >> 4, down = volumeSlide[c] & 0x0f;
 						const int step = up ? up : -down;

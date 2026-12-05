@@ -1184,7 +1184,19 @@ void CSoundFile::ProcessVolumeEnvelope(ModChannel &chn, int &vol) const
 					envval = 0;
 			}
 		}
-		vol = (vol * Clamp(envval, 0, 512)) / 256;
+		if(const auto *sample = chn.pModSample; sample && sample->isOPN2 && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume))
+		{
+			const uint8 flags = sample->fmLfo[FMLfoFlags];
+			const int macroVolume = std::clamp((envval * 127 + 128) / 256, 0, 127);
+			const int channelVolume = std::min(vol / 128, 127);
+			if(flags & FMLfoExt3LinearVolume)
+				vol = ((channelVolume * macroVolume + ((flags & FMLfoExt3CeilVolume) ? 126 : 0)) / 127) * 128;
+			else
+				vol = std::max(0, channelVolume + macroVolume - 127) * 128;
+		} else
+		{
+			vol = (vol * Clamp(envval, 0, 512)) / 256;
+		}
 	}
 
 }
@@ -2906,8 +2918,10 @@ bool CSoundFile::ReadNote()
 				}
 				if(doProcess)
 				{
-					// Scale volume to OPL range (0...63).
-					m_opl->Volume(nChn, static_cast<uint8>(Util::muldivr_unsigned(chn.nCalcVolume * chn.nGlobalVol * chn.nInsVol, 63, 1 << 26)), false);
+					const auto *sample = chn.pModSample;
+					const bool extFullVolume = sample && sample->isOPN2 && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume);
+					const uint32 volume = chn.nCalcVolume * chn.nGlobalVol * chn.nInsVol;
+					m_opl->Volume(nChn, static_cast<uint8>(extFullVolume ? std::min<uint32>(127, volume >> 19) : Util::muldivr_unsigned(volume, 63, 1 << 26)), false);
 					chn.nRealPan = m_opl->Pan(nChn, chn.nRealPan) * 128 + 128;
 				}
 

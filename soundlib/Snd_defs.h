@@ -904,6 +904,8 @@ enum FMLfoField : uint8
 inline constexpr uint8 FMLfoSetChip = 0x01;
 // A separately converted OPM instrument retains YM2612 pattern-command units.
 inline constexpr uint8 FMLfoFollowOPN2 = 0x02;
+// Furnace CH3 uses a seven-bit volume before the operator's own TL.
+inline constexpr uint8 FMLfoExt3FullVolume = 0x04, FMLfoExt3LinearVolume = 0x08, FMLfoExt3CeilVolume = 0x80;
 // Биты 4–6: оператор расширенного канала 3 YM2612 (1–4), 0 — обычный голос.
 // Нота такого инструмента играет один оператор третьего голоса чипа (режим
 // CH3 special, как система Genesis Extended у Furnace).

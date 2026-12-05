@@ -40,7 +40,7 @@ static constexpr EffectType effectTypes[] =
 	EffectType::Pitch, EffectType::Pitch, EffectType::Normal, EffectType::Normal,
 	EffectType::Normal, EffectType::Normal, EffectType::Normal, EffectType::Volume, EffectType::Pitch, EffectType::Pitch, EffectType::Pitch, EffectType::Normal, EffectType::Normal, EffectType::Normal, EffectType::Normal, EffectType::Pitch, EffectType::Pitch, EffectType::Normal, EffectType::Volume, EffectType::Pitch, EffectType::Normal, EffectType::Volume, EffectType::Pitch, EffectType::Normal, EffectType::Pitch,
 	EffectType::Normal, EffectType::Normal, EffectType::Normal, EffectType::Normal, EffectType::Normal,
-	EffectType::Normal, EffectType::Normal,
+	EffectType::Normal, EffectType::Normal, EffectType::Volume,
 };
 
 static_assert(std::size(effectTypes) == MAX_EFFECTS);
@@ -1264,6 +1264,7 @@ size_t ModCommand::GetEffectWeight(COMMAND cmd)
 		CMD_SSG_ENV_LO,
 		CMD_FM_EXT_DECAY,
 		CMD_FM_EXT_DECAY2,
+		CMD_FM_EXT_VOLUME,
 		CMD_VOLUMEDOWN_ETX,
 		CMD_CHANNELVOLSLIDE,
 		CMD_CHANNELVOLUME,

@@ -66,6 +66,11 @@ static int GetExtFMOperator(const ModSample &sample)
 	return op >= 1 && op <= 4 ? op - 1 : -1;
 }
 
+static bool UsesFurnaceExtVolume(const ModSample *sample)
+{
+	return sample && GetExtFMOperator(*sample) >= 0 && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume);
+}
+
 class GetLengthMemory
 {
 protected:
@@ -1159,6 +1164,16 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 						extFM = memory.TrackExtFMPatch(nChn, &Samples[sample]);
 				}
 				extFM |= std::find(memory.extChannels.begin(), memory.extChannels.end(), nChn) != memory.extChannels.end();
+				if(extFM && UsesFurnaceExtVolume(chn.pModSample))
+				{
+					if(chn.rowCommand.volcmd == VOLCMD_VOLUME)
+					{
+						chn.furnaceSlide.extVolume = static_cast<int16>(std::min<int>(chn.rowCommand.vol * 4, 254));
+						chn.furnaceSlide.volAccum = 0;
+						memory.chnSettings[nChn].vol = 0xFF;
+					}
+					chn.nVolume = chn.furnaceSlide.extVolume;
+				}
 				// Even when a note starts at the target, retain the shared operator patch.
 				if(extFM && memory.chnSettings[nChn].ticksToRender == GetLengthMemory::IGNORE_CHANNEL)
 					memory.chnSettings[nChn].ticksToRender = 0;
@@ -1182,6 +1197,15 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 						state.opLevelsOwner = chn.pModSample;
 					}
 					state.opLevels[chipCommand - CMD_FM_LEVEL1] = static_cast<int16>(chipParam & 127);
+				} else if(chipCommand == CMD_FM_EXT_VOLUME)
+				{
+					chn.nVolume = chn.furnaceSlide.extVolume = (chipParam & 127) * 2;
+					chn.furnaceSlide.volAccum = 0;
+					memory.chnSettings[nChn].vol = 0xFF;
+				} else if(extFM && UsesFurnaceExtVolume(chn.pModSample) && chipCommand == CMD_S3MCMDEX
+					&& (chipParam & 0xF0) == 0xC0 && (chipParam & 0x0Fu) < numTicks)
+				{
+					chn.dwFlags.set(CHN_KEYOFF);
 				} else if(extFM && (chipCommand == CMD_FM_EXT_DECAY || chipCommand == CMD_FM_EXT_DECAY2))
 				{
 					auto &ext = playState.m_fmExtSeek;
@@ -3670,10 +3694,18 @@ bool CSoundFile::ProcessEffects()
 				}
 			}
 			// Tick-0 only volume commands
+			const bool extFullVolume = UsesFurnaceExtVolume(chn.pModSample);
+			if(extFullVolume && chn.rowCommand.IsNote())
+				chn.nVolume = chn.furnaceSlide.extVolume;
 			if (volcmd == VOLCMD_VOLUME)
 			{
 				if (vol > 64) vol = 64;
 				chn.nVolume = vol << 2;
+				if(extFullVolume)
+				{
+				chn.nVolume = chn.furnaceSlide.extVolume = static_cast<int16>(std::min<int>(chn.nVolume, 254));
+					chn.furnaceSlide.volAccum = 0;
+				}
 				chn.dwFlags.set(CHN_FASTVOLRAMP);
 			} else
 			if (volcmd == VOLCMD_PANNING)
@@ -4386,6 +4418,13 @@ bool CSoundFile::ProcessEffects()
 			if(chn.isFirstTick && m_opl)
 				m_opl->FMExtOperatorDecay(nChn, static_cast<uint8>(param >> 5), static_cast<uint8>(param & 31), cmd == CMD_FM_EXT_DECAY2);
 			break;
+		case CMD_FM_EXT_VOLUME:
+			if(triggerNote)
+			{
+				chn.nVolume = chn.furnaceSlide.extVolume = (param & 127) * 2;
+				chn.furnaceSlide.volAccum = 0;
+			}
+			break;
 
 		case CMD_FM_LFO_DEPTH:
 			if(chn.isFirstTick && m_opl)
@@ -4653,7 +4692,7 @@ void CSoundFile::RestoreChipVoices()
 	CHANNELINDEX extChannel = CHANNELINDEX_INVALID;
 	for(CHANNELINDEX n = 0; n < GetNumChannels(); n++)
 	{
-		const ModChannel &chn = m_PlayState.Chn[n];
+		ModChannel &chn = m_PlayState.Chn[n];
 		if(chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE] || chn.pModSample == nullptr || !chn.pModSample->uFlags[CHN_ADLIB])
 			continue;
 		m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2]);
@@ -4671,6 +4710,12 @@ void CSoundFile::RestoreChipVoices()
 		if(GetExtFMOperator(*chn.pModSample) >= 0)
 		{
 			extChannel = n;
+			if(held && UsesFurnaceExtVolume(chn.pModSample))
+			{
+				int volume = chn.furnaceSlide.extVolume * 64;
+				ProcessVolumeEnvelope(chn, volume);
+				m_opl->Volume(n, static_cast<uint8>(std::min<uint32>(127, (volume * chn.nGlobalVol * chn.nInsVol) >> 19)), false);
+			}
 			continue;
 		}
 		if(state.opLevelsOwner == chn.pModSample)
@@ -4815,6 +4860,7 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 		// первым и даёт скольжение вниз (playback.cpp, эффект 0A).
 		const int step = down ? -down : up;
 		int chipScale = 255;
+		const bool extFullVolume = UsesFurnaceExtVolume(chn.pModSample);
 		if(const ModSample *sample = chn.pModSample; sample != nullptr)
 		{
 			if(sample->psg)
@@ -4822,8 +4868,8 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 			else if(sample->uFlags[CHN_ADLIB])
 				chipScale = 127;
 		}
-		slide.volAccum += step * 16384 / chipScale;
-		const int whole = slide.volAccum / 256;
+		slide.volAccum += extFullVolume ? step * 128 : step * 16384 / chipScale;
+		const int whole = extFullVolume ? slide.volAccum >> 8 : slide.volAccum / 256;
 		if(whole)
 		{
 			slide.volAccum -= whole * 256;
@@ -4837,10 +4883,20 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 			//
 			// Сравнение строгое, как у Furnace: остановка не на самом пределе,
 			// а на шаге, который за него вышел.
-			const int updated = chn.nVolume + whole;
-			chn.nVolume = std::clamp(updated, 0, 256);
-			if(updated < 0 || updated > 256)
+			const int maxVolume = extFullVolume ? 254 : 256;
+			const int oldVolume = extFullVolume ? slide.extVolume : chn.nVolume;
+			const int updated = oldVolume + whole;
+			const int clamped = std::clamp(updated, 0, maxVolume);
+			if(!extFullVolume || chn.nVolume == oldVolume)
+				chn.nVolume = clamped;
+			if(extFullVolume)
+				slide.extVolume = static_cast<int16>(clamped);
+			if(updated < 0 || updated > maxVolume)
+			{
 				slide.volSlide = 0;
+				if(extFullVolume)
+					slide.volAccum = 0;
+			}
 		}
 	}
 	if(newRow)

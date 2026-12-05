@@ -497,7 +497,18 @@ protected:
 			{
 				const uint8 baseLevel = slot.patch[1 + op * 7 + LevelRegister] & MaxLevel;
 				const bool silent = (chip.extMuted & (1u << op)) || (slot.opMute & (1u << op));
-				const uint8 level = silent ? MaxLevel : CalcLevel(baseLevel, chip.extVolume[op]);
+				const auto *sample = chip.extSample[op];
+				const uint8 flags = sample ? sample->fmLfo[FMLfoFlags] : 0;
+				const uint8 volume = chip.extVolume[op];
+				uint8 level;
+				if(silent)
+					level = MaxLevel;
+				else if(!(flags & FMLfoExt3FullVolume))
+					level = CalcLevel(baseLevel, volume);
+				else if(flags & FMLfoExt3LinearVolume)
+					level = MaxLevel - ((MaxLevel - baseLevel) * volume + ((flags & FMLfoExt3CeilVolume) ? MaxLevel - 1 : 0)) / MaxLevel;
+				else
+					level = std::min<int>(MaxLevel, baseLevel + MaxLevel - volume);
 				Write(chip, OperatorRegister(chip, channel, op, LevelRegister), level);
 			}
 			return;
@@ -760,7 +771,7 @@ public:
 		if(previous != channel)
 		{
 			ExtKey(chip, op, false);
-			chip.extVolume[op] = 63;
+			chip.extVolume[op] = (lfo[FMLfoFlags] & FMLfoExt3FullVolume) ? 127 : 63;
 			chip.extMuted &= ~static_cast<uint8>(1u << op);
 		}
 		chip.extOwner[op] = channel;
@@ -1181,7 +1192,9 @@ public:
 			Chip *extChip = FindExt(channel, op);
 			if(!extChip)
 				return false;
-			const uint8 clamped = std::min<uint8>(volume, 63);
+			const auto *sample = extChip->extSample[op];
+			const bool fullVolume = sample && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume);
+			const uint8 clamped = std::min<uint8>(volume, fullVolume ? 127 : 63);
 			if(!applyToModulator && extChip->extVolume[op] != clamped)
 			{
 				extChip->extVolume[op] = clamped;
