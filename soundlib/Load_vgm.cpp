@@ -130,6 +130,8 @@ struct VgmHeader
 	int volumeModifier = 0;
 	// Громкость SSG YM2608 из доп. заголовка (1.70), 256 — как есть.
 	uint16 ssgVolume = 256;
+	uint32 psgGain = ChipVolumeUnity;
+	uint32 opllGain = ChipVolumeUnity;
 	// NES APU (2A03). Его лог играет драйвер FamiTracker, а не голоса Mega Drive.
 	uint32 nesClock = 0;
 	bool nesFDS = false;
@@ -194,25 +196,42 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		const uint8 raw = data[0x7C];
 		header.volumeModifier = (raw == 0xC1) ? -64 : (raw > 0xC0) ? raw - 256 : raw;
 	}
-	if(header.version >= 0x170 && 0xBC + 4 <= headerEnd && ReadLE32(data, 0xBC))
+	if(header.version >= 0x170 && 0xBC + 4 <= headerEnd)
 	{
-		// Доп. заголовок: громкости отдельных микросхем, их играют VGMPlay и
-		// libvgm. Запись: код чипа (бит 7 — вторая часть микросхемы, у YM2608
-		// это SSG), флаги, громкость (бит 15 — абсолютная, 0x100 — единица;
-		// у SSG по умолчанию тоже единица, так что относительная та же).
-		const size_t extra = 0xBC + static_cast<size_t>(ReadLE32(data, 0xBC));
-		const uint32 extraSize = ReadLE32(data, extra);
-		const uint32 volumeOffset = (extraSize >= 12) ? ReadLE32(data, extra + 8) : 0;
-		if(volumeOffset && extra + 8 + volumeOffset < data.size())
+		const uint32 extraOffset = ReadLE32(data, 0xBC);
+		if(extraOffset && headerEnd >= 0xBC + 12 && extraOffset <= headerEnd - 0xBC - 12)
 		{
-			const size_t table = extra + 8 + volumeOffset;
-			const uint8 count = data[table];
-			for(size_t i = 0; i < count && table + 1 + 4 * i + 4 <= data.size(); i++)
+			const size_t extra = 0xBC + extraOffset;
+			const uint32 extraSize = ReadLE32(data, extra);
+			const uint32 volumeOffset = (extraSize >= 12) ? ReadLE32(data, extra + 8) : 0;
+			if(volumeOffset && volumeOffset < headerEnd - extra - 8)
 			{
-				const size_t entry = table + 1 + 4 * i;
-				const uint16 volume = static_cast<uint16>(data[entry + 2] | (data[entry + 3] << 8));
-				if(data[entry] == 0x87 && (volume & 0x7FFF))
-					header.ssgVolume = static_cast<uint16>(std::min(volume & 0x7FFF, 512));
+				const size_t table = extra + 8 + volumeOffset;
+				const size_t count = std::min<size_t>(data[table], (headerEnd - table - 1) / 4);
+				bool hasPsgGain = false, hasOpllGain = false;
+				for(size_t i = 0; i < count; i++)
+				{
+					const size_t entry = table + 1 + 4 * i;
+					const uint8 chip = data[entry];
+					const uint8 flags = data[entry + 1];
+					const uint16 volume = static_cast<uint16>(data[entry + 2] | (data[entry + 3] << 8));
+					const uint32 value = volume & 0x7FFF;
+					if(chip == 0x87 && value)
+						header.ssgVolume = static_cast<uint16>(std::min(value, 512u));
+					if(flags & 1)
+						continue;  // Only the first instance of PSG or YM2413 is imported.
+					// Bit 15 selects a relative 8.8 multiplier. Absolute values are
+					// relative to the VGM player's default volume for each chip.
+					if(chip == 0x00 && !hasPsgGain)
+					{
+						header.psgGain = (volume & 0x8000) ? value : value * ChipVolumeUnity / 0x80;
+						hasPsgGain = true;
+					} else if(chip == 0x01 && !hasOpllGain)
+					{
+						header.opllGain = (volume & 0x8000) ? value : value * ChipVolumeUnity / 0x200;
+						hasOpllGain = true;
+					}
+				}
 			}
 		}
 	}
@@ -2795,6 +2814,11 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 					}
 				}
 				pcm.resize(lastLoud);
+				if(header.opllGain != ChipVolumeUnity)
+				{
+					for(int16 &v : pcm)
+						v = mpt::saturate_cast<int16>(Util::muldivr(v, header.opllGain, ChipVolumeUnity));
+				}
 				OPLL_delete(chip);
 			}
 			sound = addPcmSound(std::move(pcm), opllRate, uint32_max, OPLLDrumNames[drum]);
@@ -4618,6 +4642,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		// барабаны звучали слабее, чем на приставке.
 		m_nSamplePreAmp = 61;
 	}
+	if(header.psgClock)
+		m_chipVolume[ChipPSG] = mpt::saturate_cast<uint16>(Util::muldivr_unsigned(m_chipVolume[ChipPSG], header.psgGain, ChipVolumeUnity));
+	if(header.opllClock)
+		m_chipVolume[ChipOPL] = mpt::saturate_cast<uint16>(Util::muldivr_unsigned(m_chipVolume[ChipOPL], header.opllGain, ChipVolumeUnity));
 	if(header.volumeModifier)
 	{
 		// Громкость лога, заданная тем, кто его снимал (так её играют VGMPlay и
@@ -4631,7 +4659,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		{
 			m_nSamplePreAmp = static_cast<uint32>(std::min(2000l, std::lround(m_nSamplePreAmp * gain)));
 			for(auto &volume : m_chipVolume)
-				volume = static_cast<uint16>(std::clamp<long>(std::lround(volume * gain), 1, 65535));
+				volume = mpt::saturate_round<uint16>(volume * gain);
 		}
 	}
 	// Драйвер по таймеру (Tiny Toon: тик 4,3 мс): строка — его тик. Барабаны там
