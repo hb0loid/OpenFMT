@@ -90,6 +90,10 @@ static constexpr ModFormatInfo modFormatInfo[] =
 	{ UL_("ProTracker 2"),                       "pt2" },
 	{ UL_("Nintendo DS Sound Format"),           "mini2sf" },
 	{ UL_("Nintendo DS Sound Format"),           "2sf" },
+#ifdef MPT_WITH_LAZYUSF2
+	{ UL_("Nintendo 64 Sound Format"),           "miniusf" },
+	{ UL_("Nintendo 64 Sound Format"),           "usf" },
+#endif
 	{ UL_("SNES SPC700"),                        "spc" },
 	{ UL_("ProTracker"),                         "fst" },
 	{ UL_("Face The Music"),                     "ftm" },

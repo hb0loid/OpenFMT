@@ -1,0 +1,26 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <LazyUSF2Dir>$(MSBuildThisFileDirectory)..\include\lazyusf2\</LazyUSF2Dir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>MPT_WITH_LAZYUSF2;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="$(LazyUSF2Dir)ai\ai_controller.c;$(LazyUSF2Dir)api\callbacks.c;$(LazyUSF2Dir)main\main.c;$(LazyUSF2Dir)main\rom.c;$(LazyUSF2Dir)main\savestates.c;$(LazyUSF2Dir)main\util.c;$(LazyUSF2Dir)memory\memory.c;$(LazyUSF2Dir)pi\cart_rom.c;$(LazyUSF2Dir)pi\pi_controller.c;$(LazyUSF2Dir)r4300\cached_interp.c;$(LazyUSF2Dir)r4300\cp0.c;$(LazyUSF2Dir)r4300\cp1.c;$(LazyUSF2Dir)r4300\exception.c;$(LazyUSF2Dir)r4300\interupt.c;$(LazyUSF2Dir)r4300\mi_controller.c;$(LazyUSF2Dir)r4300\pure_interp.c;$(LazyUSF2Dir)r4300\r4300.c;$(LazyUSF2Dir)r4300\r4300_core.c;$(LazyUSF2Dir)r4300\recomp.c;$(LazyUSF2Dir)r4300\reset.c;$(LazyUSF2Dir)r4300\tlb.c;$(LazyUSF2Dir)rdp\rdp_core.c;$(LazyUSF2Dir)ri\rdram.c;$(LazyUSF2Dir)ri\rdram_detection_hack.c;$(LazyUSF2Dir)ri\ri_controller.c;$(LazyUSF2Dir)rsp\rsp_core.c;$(LazyUSF2Dir)rsp_hle\alist.c;$(LazyUSF2Dir)rsp_hle\alist_audio.c;$(LazyUSF2Dir)rsp_hle\alist_naudio.c;$(LazyUSF2Dir)rsp_hle\alist_nead.c;$(LazyUSF2Dir)rsp_hle\audio.c;$(LazyUSF2Dir)rsp_hle\cicx105.c;$(LazyUSF2Dir)rsp_hle\hle.c;$(LazyUSF2Dir)rsp_hle\hvqm.c;$(LazyUSF2Dir)rsp_hle\jpeg.c;$(LazyUSF2Dir)rsp_hle\memory.c;$(LazyUSF2Dir)rsp_hle\mp3.c;$(LazyUSF2Dir)rsp_hle\musyx.c;$(LazyUSF2Dir)rsp_hle\plugin.c;$(LazyUSF2Dir)rsp_hle\re2.c;$(LazyUSF2Dir)rsp_lle\rsp.c;$(LazyUSF2Dir)si\cic.c;$(LazyUSF2Dir)si\game_controller.c;$(LazyUSF2Dir)si\n64_cic_nus_6105.c;$(LazyUSF2Dir)si\pif.c;$(LazyUSF2Dir)si\si_controller.c;$(LazyUSF2Dir)usf\usf.c;$(LazyUSF2Dir)usf\barray.c;$(LazyUSF2Dir)usf\resampler.c;$(LazyUSF2Dir)vi\vi_controller.c;$(LazyUSF2Dir)r4300\empty_dynarec.c">
+      <AdditionalIncludeDirectories>$(LazyUSF2Dir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <ForcedIncludeFiles></ForcedIncludeFiles>
+      <CompileAs>CompileAsC</CompileAs>
+      <ConformanceMode>false</ConformanceMode>
+      <TreatWarningAsError>false</TreatWarningAsError>
+      <WarningLevel>Level1</WarningLevel>
+      <ObjectFileName>$(IntDir)lazyusf2\%(Filename).obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Update="$(LazyUSF2Dir)rsp_hle\memory.c">
+      <ObjectFileName>$(IntDir)lazyusf2\rsp_hle_memory.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\soundlib\Load_usf.cpp" />
+  </ItemGroup>
+</Project>

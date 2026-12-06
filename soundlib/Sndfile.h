@@ -946,6 +946,9 @@ public:
 	static ProbeResult ProbeFileHeaderVGM(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderPT2(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeader2SF(MemoryFileReader file, const uint64 *pfilesize);
+#ifdef MPT_WITH_LAZYUSF2
+	static ProbeResult ProbeFileHeaderUSF(MemoryFileReader file, const uint64 *pfilesize);
+#endif
 	static ProbeResult ProbeFileHeaderSPC(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderFTM(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderGDM(MemoryFileReader file, const uint64 *pfilesize);
@@ -1024,6 +1027,9 @@ public:
 	bool ReadPT2(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadPT2Structure(const std::vector<uint8> &data, ModLoadingFlags loadFlags);
 	bool Read2SF(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
+#ifdef MPT_WITH_LAZYUSF2
+	bool ReadUSF(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
+#endif
 	bool ReadSPC(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadFTM(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadGDM(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);

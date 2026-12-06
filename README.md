@@ -43,6 +43,8 @@ for editing.
   TurboSound with two AY chips) import as editable patterns with AY
   instruments. *Setup → General → Exact PT2/PT3 import* plays them as an exact
   AY register log instead.
+- Nintendo 64 USF import decodes .usf and .miniusf to a stereo sample in an MPTM project.
+  Keep the referenced .usflib beside the .miniusf file.
 - SNES SPC import: the song's sound driver is run, voices become channels,
   BRR samples become samples with their ADSR envelopes. Rows follow the
   driver's tick, loops are found from the music. The chip's echo is a
@@ -177,6 +179,8 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
 - Импорт ProTracker 2 и ProTracker 3 / Vortex Tracker II (`.pt2`, `.pt3`, в том
   числе TurboSound на двух AY) — паттерны с инструментами AY для правки.
   *Setup → General → Exact PT2/PT3 import* играет их точным логом регистров AY.
+- Импорт Nintendo 64 USF сохраняет звук .usf и .miniusf как стереосэмпл в проекте MPTM.
+  Библиотека .usflib должна лежать рядом с .miniusf.
 - Импорт SPC (SNES): исполняется звуковой драйвер игры, голоса становятся
   каналами, сэмплы BRR — сэмплами с огибающими ADSR. Строки идут по тику
   драйвера, петля находится по музыке. Эхо чипа — встроенный плагин

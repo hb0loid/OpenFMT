@@ -63,6 +63,15 @@ players of **zxtune**:
 The AY-3-8910 output levels in `soundlib/AY8910.h` (16 steps) are the measured
 values used by Ay_Emul (Sergey Bulba), zxtune and emu2149.
 
+## LazyUSF2
+
+OpenFMT uses the LazyUSF2 Nintendo 64 audio emulator by Christopher Snowhill,
+based on Mupen64Plus and its audio RSP components. This copy comes from
+[chip-player-js](https://github.com/mmontag/chip-player-js/tree/5e25afd6d50ecd5de1a52e01d36ac1e74feccb53/lazyusf2).
+The imported Mupen64Plus code is licensed under GNU GPL version 2 or later.
+The bundled source at include/lazyusf2 retains the individual copyright and
+license notices, including the CC0 notice for the low-level RSP code.
+
 ## Bundled components
 
 | Component | License | File in `Licenses` |
