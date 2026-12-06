@@ -146,6 +146,7 @@ Setting<LONG> &CCtrlGeneral::GetSplitPosRef() { return TrackerSettings::Instance
 
 void CCtrlGeneral::RecalcLayout()
 {
+	LayoutMixer();
 }
 
 
@@ -183,6 +184,12 @@ void CCtrlGeneral::CreateMixer()
 	geo.step = geo.slider.CenterPoint().x - synthSlider.CenterPoint().x;
 	geo.vuLeft = rectOf(m_VuMeterLeft);
 	geo.vuRight = rectOf(m_VuMeterRight);
+	geo.songTitle = rectOf(m_EditTitle);
+	geo.modType = rectOf(m_BtnModType);
+	geo.resampling = rectOf(m_CbnResampling);
+	CRect resamplingDrop;
+	m_CbnResampling.GetDroppedControlRect(&resamplingDrop);
+	geo.resamplingDropHeight = resamplingDrop.Height();
 
 	// Подпись «Sample Volume» и рамка группы громкостей ищутся среди соседей.
 	CWnd *sampleLabel = nullptr;
@@ -300,23 +307,30 @@ void CCtrlGeneral::LayoutMixer()
 		::SetWindowPos(geo.groupWnd, nullptr, group.left, group.top, group.Width(), group.Height(), flags);
 	}
 
-	const int masterTop = geo.groupWnd ? static_cast<int>(group.top) + gap : static_cast<int>(geo.label.top);
-	const int masterBottom = geo.groupWnd ? static_cast<int>(group.bottom) : static_cast<int>(geo.vuLeft.bottom);
-	const int left = (geo.groupWnd ? static_cast<int>(group.right) : right) + gap * 2;
-	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = geo.label.Height() + 4;
-	// Both effect lists start under the same header row.
+	const int panelTop = geo.songTitle.top;
+	const int panelBottom = geo.groupWnd ? static_cast<int>(group.bottom) : static_cast<int>(geo.vuLeft.bottom);
+	const int contentRight = std::max({right, static_cast<int>(geo.modType.right), static_cast<int>(geo.resampling.right)});
+	m_BtnModType.SetWindowPos(nullptr, 0, 0, contentRight - geo.modType.left, geo.modType.Height(), flags | SWP_NOMOVE);
+	m_CbnResampling.SetWindowPos(nullptr, 0, 0, contentRight - geo.resampling.left, geo.resamplingDropHeight, flags | SWP_NOMOVE);
+	const int left = contentRight + gap * 2;
+	CRect client;
+	GetClientRect(&client);
+	const int meterWidth = geo.vuRight.right - geo.vuLeft.left;
+	const int available = client.Width() - left - meterWidth - gap * 5;
+	const int width = std::clamp(available / 2, HighDPISupport::ScalePixels(108, m_hWnd), HighDPISupport::ScalePixels(150, m_hWnd));
 	const int sendLeft = left + width + gap * 2;
 	const int addWidth = HighDPISupport::ScalePixels(24, m_hWnd);
-	m_sendBus.SetWindowPos(nullptr, sendLeft, masterTop, width - addWidth - gap, label * 10, flags);
+	m_sendBus.SetWindowPos(nullptr, sendLeft, panelTop, width - addWidth - gap, geo.songTitle.Height() * 10, flags);
 	CRect sendBox;
 	m_sendBus.GetWindowRect(&sendBox);
-	m_addSendBus.SetWindowPos(nullptr, sendLeft + width - addWidth, masterTop, addWidth, sendBox.Height(), flags);
-	const int sendTop = masterTop + std::max(label, sendBox.Height()) + gap;
-	m_masterLabel.SetWindowPos(nullptr, left, masterTop, width, sendTop - masterTop - gap, flags);
-	m_masterChain.SetHeightLimit(masterBottom - sendTop);
-	m_masterChain.SetWindowPos(nullptr, left, sendTop, width, m_masterChain.FittedHeight(), flags);
-	m_sendChain.SetHeightLimit(masterBottom - sendTop);
-	m_sendChain.SetWindowPos(nullptr, sendLeft, sendTop, width, m_sendChain.FittedHeight(), flags);
+	const int headerHeight = std::max(geo.songTitle.Height(), sendBox.Height());
+	m_addSendBus.SetWindowPos(nullptr, sendLeft + width - addWidth, panelTop, addWidth, sendBox.Height(), flags);
+	m_masterLabel.SetWindowPos(nullptr, left, panelTop, width, headerHeight, flags);
+	const int listTop = panelTop + headerHeight + gap;
+	m_masterChain.SetPanelHeight(panelBottom - listTop);
+	m_masterChain.SetWindowPos(nullptr, left, listTop, width, m_masterChain.FittedHeight(), flags);
+	m_sendChain.SetPanelHeight(panelBottom - listTop);
+	m_sendChain.SetWindowPos(nullptr, sendLeft, listTop, width, m_sendChain.FittedHeight(), flags);
 
 	// Индикатор уровня — в конец ряда.
 	const int vuX = sendLeft + width + gap * 2;

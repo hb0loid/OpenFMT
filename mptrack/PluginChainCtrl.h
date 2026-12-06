@@ -24,19 +24,19 @@ public:
 	bool Create(CWnd *parent, UINT id);
 	void SetTarget(CModDoc *doc, ChainTarget target);
 	void Refresh();
-	bool HasTarget() const { return m_doc != nullptr; }
-	bool IsEmpty() const { return m_chain.empty(); }
 	int RowHeight() const;
 	// Высота, при которой видны все эффекты и строка добавления.
 	int FullHeight() const;
 	int FittedHeight() const;
 	void SetHeightLimit(int height) { m_heightLimit = std::max(0, height); }
+	void SetPanelHeight(int height) { SetHeightLimit(height); m_fillHeight = true; }
 
 protected:
 	CModDoc *m_doc = nullptr;
 	ChainTarget m_target;
 	std::vector<PLUGINDEX> m_chain;
 	int m_heightLimit = 0;
+	bool m_fillHeight = false;
 	int m_scroll = 0;  // первая видимая строка
 	int m_hover = -1;
 	int m_dragRow = -1;
@@ -48,8 +48,7 @@ protected:
 	int Rows() const { return static_cast<int>(m_chain.size()) + 1; }
 	int RowAt(CPoint point) const;
 	CRect RowRect(int row) const;
-	CRect EmptyActionRect() const;
-	void DrawEmptyAction(CDC &dc) const;
+	CRect PanelAddRect() const;
 	CRect LampRect(int row) const;
 	void ShowMenu(int row, CPoint screen);
 	void OpenEditor(int row);

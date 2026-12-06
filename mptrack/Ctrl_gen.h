@@ -66,7 +66,8 @@ public:
 	// Исходные места: столбец «Sample Volume», шаг столбцов, рамка группы, индикатор.
 	struct MixerGeometry
 	{
-		CRect label, slider, edit, spin, group, vuLeft, vuRight;
+		CRect label, slider, edit, spin, group, vuLeft, vuRight, songTitle, modType, resampling;
+		int resamplingDropHeight = 0;
 		int step = 0;
 		HWND groupWnd = nullptr;
 	} m_mixerGeometry;

@@ -43,7 +43,7 @@ protected:
 		CStatic sendLabel;
 		CSliderCtrl sendSlider;  // доля в цепочку посыла, только у каналов
 		PluginChainCtrl chain;
-		CRect frame, meter, effectsArea;  // рамка полоски и место шкалы уровня
+		CRect frame, meter;  // рамка полоски и место шкалы уровня
 		uint8 vuLeft = 0, vuRight = 0;
 		uint32 item = uint32_max;  // канал с нуля или инструмент с единицы; uint32_max — пусто
 	};
@@ -80,7 +80,6 @@ protected:
 	void Layout();
 	void CreateStrip(Strip &strip, size_t index);
 	void FillStrip(Strip &strip);
-	void LayoutEffects(Strip &strip);
 	void FillStrips();
 	void RefreshChains();
 	void ScrollTo(int first);
