@@ -24,6 +24,8 @@ public:
 	bool Create(CWnd *parent, UINT id);
 	void SetTarget(CModDoc *doc, ChainTarget target);
 	void Refresh();
+	bool HasTarget() const { return m_doc != nullptr; }
+	bool IsEmpty() const { return m_chain.empty(); }
 	int RowHeight() const;
 	// Высота, при которой видны все эффекты и строка добавления.
 	int FullHeight() const;
@@ -46,6 +48,8 @@ protected:
 	int Rows() const { return static_cast<int>(m_chain.size()) + 1; }
 	int RowAt(CPoint point) const;
 	CRect RowRect(int row) const;
+	CRect EmptyActionRect() const;
+	void DrawEmptyAction(CDC &dc) const;
 	CRect LampRect(int row) const;
 	void ShowMenu(int row, CPoint screen);
 	void OpenEditor(int row);

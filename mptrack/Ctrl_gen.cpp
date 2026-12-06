@@ -222,7 +222,7 @@ void CCtrlGeneral::CreateMixer()
 		m_chipSpin[chip].SetBuddy(&m_chipEdit[chip]);
 		m_chipSpin[chip].SetRange32(0, MaxChipPercent);
 	}
-	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(), this);
+	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE, CRect(), this);
 	m_masterLabel.SetFont(font);
 	m_masterChain.Create(this, 0x4401);
 	m_sendBus.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, CRect(), this, 0x4403);
@@ -304,17 +304,17 @@ void CCtrlGeneral::LayoutMixer()
 	const int masterBottom = geo.groupWnd ? static_cast<int>(group.bottom) : static_cast<int>(geo.vuLeft.bottom);
 	const int left = (geo.groupWnd ? static_cast<int>(group.right) : right) + gap * 2;
 	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = geo.label.Height() + 4;
-	m_masterLabel.SetWindowPos(nullptr, left, masterTop, width, label, flags);
-	m_masterChain.SetHeightLimit(masterBottom - masterTop - label);
-	m_masterChain.SetWindowPos(nullptr, left, masterTop + label, width, m_masterChain.FittedHeight(), flags);
-	// Цепочка посыла: каналы шлют в неё долю звука регулятором Send на полоске.
+	// Both effect lists start under the same header row.
 	const int sendLeft = left + width + gap * 2;
 	const int addWidth = HighDPISupport::ScalePixels(24, m_hWnd);
 	m_sendBus.SetWindowPos(nullptr, sendLeft, masterTop, width - addWidth - gap, label * 10, flags);
 	CRect sendBox;
 	m_sendBus.GetWindowRect(&sendBox);
 	m_addSendBus.SetWindowPos(nullptr, sendLeft + width - addWidth, masterTop, addWidth, sendBox.Height(), flags);
-	const int sendTop = masterTop + sendBox.Height() + gap;
+	const int sendTop = masterTop + std::max(label, sendBox.Height()) + gap;
+	m_masterLabel.SetWindowPos(nullptr, left, masterTop, width, sendTop - masterTop - gap, flags);
+	m_masterChain.SetHeightLimit(masterBottom - sendTop);
+	m_masterChain.SetWindowPos(nullptr, left, sendTop, width, m_masterChain.FittedHeight(), flags);
 	m_sendChain.SetHeightLimit(masterBottom - sendTop);
 	m_sendChain.SetWindowPos(nullptr, sendLeft, sendTop, width, m_sendChain.FittedHeight(), flags);
 

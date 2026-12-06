@@ -261,10 +261,8 @@ void CViewGlobals::Layout()
 		place(strip.sendLabel, x, y, px(64), lineHeight);
 		place(strip.sendSlider, x + px(60), y, w - px(58), lineHeight);
 		y += lineHeight + px(6);
-		place(strip.effectsLabel, x, y, w, px(16));
-		y += px(18);
-		strip.chain.SetHeightLimit(bottom - pad - y);
-		place(strip.chain, x, y, w, strip.chain.FittedHeight());
+		strip.effectsArea.SetRect(x, y, x + w, bottom - pad);
+		LayoutEffects(strip);
 	}
 
 	if(needScroll)
@@ -284,6 +282,24 @@ void CViewGlobals::Layout()
 }
 
 
+void CViewGlobals::LayoutEffects(Strip &strip)
+{
+	const bool available = strip.item != uint32_max && strip.chain.HasTarget();
+	const bool populated = available && !strip.chain.IsEmpty();
+	const auto px = [this](int value) { return HighDPISupport::ScalePixels(value, m_hWnd); };
+	const CRect &area = strip.effectsArea;
+	const int listTop = area.top + (populated ? px(18) : 0);
+	constexpr UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
+	strip.effectsLabel.SetWindowPos(nullptr, area.left, area.top, area.Width(), px(16),
+		flags | (populated ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+	strip.chain.SetHeightLimit(area.bottom - listTop);
+	const int height = available ? strip.chain.FittedHeight() : 0;
+	strip.chain.SetWindowPos(nullptr, area.left, listTop, area.Width(), height,
+		flags | (available ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+	strip.frame.bottom = listTop + height + px(6);
+}
+
+
 void CViewGlobals::FillStrip(Strip &strip)
 {
 	CModDoc *doc = GetDocument();
@@ -291,7 +307,7 @@ void CViewGlobals::FillStrip(Strip &strip)
 	const bool hasItem = strip.item != uint32_max;
 	const int show = hasItem ? SW_SHOW : SW_HIDE;
 	for(CWnd *wnd : std::initializer_list<CWnd *>{&strip.title, &strip.name, &strip.volumeLabel, &strip.volume, &strip.volumeSpin, &strip.volumeSlider,
-		&strip.panLabel, &strip.pan, &strip.panSpin, &strip.panSlider, &strip.mute, &strip.effectsLabel, &strip.chain})
+		&strip.panLabel, &strip.pan, &strip.panSpin, &strip.panSlider, &strip.mute})
 	{
 		wnd->ShowWindow(show);
 	}
@@ -303,6 +319,7 @@ void CViewGlobals::FillStrip(Strip &strip)
 		strip.color.ShowWindow(SW_HIDE);
 		strip.surround.ShowWindow(SW_HIDE);
 		strip.chain.SetTarget(nullptr, {});
+		LayoutEffects(strip);
 		return;
 	}
 
@@ -363,6 +380,7 @@ void CViewGlobals::FillStrip(Strip &strip)
 		strip.sendSlider.EnableWindow(instr && sndFile.GetType() == MOD_TYPE_MPT);
 		strip.sendLabel.SetWindowText(MPT_CFORMAT("Send {}: {}%")(m_sendBus + 1, send));
 	}
+	LayoutEffects(strip);
 }
 
 
@@ -388,7 +406,10 @@ void CViewGlobals::FillStrips()
 void CViewGlobals::RefreshChains()
 {
 	for(auto &strip : m_strips)
+	{
 		strip->chain.Refresh();
+		LayoutEffects(*strip);
+	}
 	Invalidate();
 }
 
@@ -753,11 +774,7 @@ void CViewGlobals::OnDraw(CDC *dc)
 	{
 		if(strip->item != uint32_max)
 		{
-			CRect outline = strip->frame, chain;
-			strip->chain.GetWindowRect(&chain);
-			ScreenToClient(&chain);
-			outline.bottom = chain.bottom + HighDPISupport::ScalePixels(6, m_hWnd);
-			dc->FrameRect(outline, &frame);
+			dc->FrameRect(strip->frame, &frame);
 			DrawMeter(*dc, *strip);
 		}
 	}

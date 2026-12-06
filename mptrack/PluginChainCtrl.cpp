@@ -124,10 +124,38 @@ CRect PluginChainCtrl::LampRect(int row) const
 }
 
 
+CRect PluginChainCtrl::EmptyActionRect() const
+{
+	CRect action = RowRect(0);
+	const int width = HighDPISupport::ScalePixels(94, m_hWnd);
+	action.right = std::min(action.right, action.left + width);
+	return action;
+}
+
+
+void PluginChainCtrl::DrawEmptyAction(CDC &dc) const
+{
+	CRect action = EmptyActionRect();
+	if(m_hover == 0)
+		dc.FillSolidRect(action, DarkUI::Color(COLOR_3DLIGHT));
+	const auto px = [this](int value) { return HighDPISupport::ScalePixels(value, m_hWnd); };
+	const int x = action.left + px(9), y = (action.top + action.bottom) / 2;
+	const int arm = px(3), stroke = std::max(1, px(1));
+	const COLORREF ink = DarkUI::Color(COLOR_BTNTEXT);
+	dc.FillSolidRect(x - arm, y, 2 * arm + stroke, stroke, ink);
+	dc.FillSolidRect(x, y - arm, stroke, 2 * arm + stroke, ink);
+	action.left += px(19);
+	dc.SetTextColor(ink);
+	dc.DrawText(_T("Add effect"), action, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+}
+
+
 int PluginChainCtrl::RowAt(CPoint point) const
 {
 	if(!m_doc)
 		return -1;
+	if(IsEmpty())
+		return EmptyActionRect().PtInRect(point) ? 0 : -1;
 	const int row = (point.y - 1) / RowHeight() + m_scroll;
 	if(point.y < 1 || row < 0 || row >= Rows())
 		return -1;
@@ -149,10 +177,14 @@ void PluginChainCtrl::OnPaint()
 
 	const COLORREF back = DarkUI::Color(COLOR_WINDOW), text = DarkUI::Color(COLOR_WINDOWTEXT), grey = DarkUI::Color(COLOR_GRAYTEXT);
 	const COLORREF hover = DarkUI::Color(COLOR_3DLIGHT), border = DarkUI::Color(COLOR_BTNSHADOW);
-	dc.FillSolidRect(client, back);
+	const bool empty = IsEmpty();
+	dc.FillSolidRect(client, empty ? DarkUI::Color(COLOR_BTNFACE) : back);
 	dc.SetBkMode(TRANSPARENT);
 
-	if(m_doc)
+	if(m_doc && empty)
+	{
+		DrawEmptyAction(dc);
+	} else if(m_doc)
 	{
 		const CSoundFile &sndFile = m_doc->GetSoundFile();
 		const int pad = HighDPISupport::ScalePixels(4, m_hWnd);
@@ -214,8 +246,11 @@ void PluginChainCtrl::OnPaint()
 			dc.FillSolidRect(CRect(r.left, y - 1, r.right, y + 1), DarkUI::Color(COLOR_HIGHLIGHT));
 		}
 	}
-	CBrush frame(border);
-	dc.FrameRect(client, &frame);
+	if(!empty)
+	{
+		CBrush frame(border);
+		dc.FrameRect(client, &frame);
+	}
 
 	paintDC.BitBlt(0, 0, client.Width(), client.Height(), &dc, 0, 0, SRCCOPY);
 	::SelectObject(dc.m_hDC, oldFont);
