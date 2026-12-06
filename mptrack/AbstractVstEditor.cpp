@@ -89,6 +89,7 @@ BEGIN_MESSAGE_MAP(CAbstractVstEditor, ResizableDialog)
 	ON_COMMAND(ID_VSTPRESETFORWARDJUMP,	&CAbstractVstEditor::OnVSTPresetForwardJump)
 	ON_COMMAND(ID_VSTPRESETNAME,		&CAbstractVstEditor::OnVSTPresetRename)
 	ON_COMMAND(ID_PLUGINTOINSTRUMENT,	&CAbstractVstEditor::OnCreateInstrument)
+	ON_COMMAND(ID_PLUGIN_GOTO_INSTRUMENT, &CAbstractVstEditor::OnGoToInstrument)
 	ON_COMMAND_RANGE(ID_PRESET_SET, ID_PRESET_SET + PRESETS_PER_GROUP, &CAbstractVstEditor::OnSetPreset)
 	ON_MESSAGE(WM_MOD_MIDIMSG,		&CAbstractVstEditor::OnMidiMsg)
 	ON_MESSAGE(WM_MOD_KEYCOMMAND,	&CAbstractVstEditor::OnCustomKeyMsg) //rewbs.customKeys
@@ -619,9 +620,15 @@ void CAbstractVstEditor::OnMenuSelect(UINT nItemID, UINT nFlags, HMENU hSysMenu)
 		switch(nItemID)
 		{
 		case 0:
-			// Grey out paste menu item.
-			m_Menu.EnableMenuItem(ID_EDIT_PASTE, MF_BYCOMMAND | (IsClipboardFormatAvailable(m_clipboardFormat) ? 0 : MF_GRAYED));
+		{
+			CMenu *file = m_Menu.GetSubMenu(0);
+			file->EnableMenuItem(ID_EDIT_PASTE, MF_BYCOMMAND | (IsClipboardFormatAvailable(m_clipboardFormat) ? 0 : MF_GRAYED));
+			const auto ins = CheckInstrument(m_nInstrument) ? m_nInstrument : GetBestInstrumentCandidate();
+			const bool linked = ins != INSTRUMENTINDEX_INVALID;
+			const CString label = linked ? MPT_CFORMAT("Go to &Instrument {}")(mpt::cfmt::dec0<2>(ins)) : CString(_T("Go to &Instrument"));
+			file->ModifyMenu(ID_PLUGIN_GOTO_INSTRUMENT, MF_BYCOMMAND | MF_STRING | (linked ? MF_ENABLED : MF_GRAYED), ID_PLUGIN_GOTO_INSTRUMENT, label);
 			break;
+		}
 		case 1:
 			// If there would be only one sub menu, we add presets directly to the factory menu
 			{
@@ -928,6 +935,8 @@ INSTRUMENTINDEX CAbstractVstEditor::GetBestInstrumentCandidate() const
 {
 	// First try current instrument:
 	const CModDoc *modDoc = m_VstPlugin.GetModDoc();
+	if(!modDoc)
+		return INSTRUMENTINDEX_INVALID;
 	POSITION pos = modDoc->GetFirstViewPosition();
 	while(pos != NULL)
 	{
@@ -958,6 +967,23 @@ void CAbstractVstEditor::OnCreateInstrument()
 		INSTRUMENTINDEX instr = m_VstPlugin.GetModDoc()->InsertInstrumentForPlugin(m_VstPlugin.GetSlot());
 		if(instr != INSTRUMENTINDEX_INVALID) m_nInstrument  = instr;
 	}
+}
+
+
+void CAbstractVstEditor::OnGoToInstrument()
+{
+	CModDoc *doc = m_VstPlugin.GetModDoc();
+	CMainFrame *mainFrame = CMainFrame::GetMainFrame();
+	if(!doc || !mainFrame)
+		return;
+	const auto ins = CheckInstrument(m_nInstrument) ? m_nInstrument : GetBestInstrumentCandidate();
+	if(ins == INSTRUMENTINDEX_INVALID)
+		return;
+
+	// The tracker only switches tabs while its main window is active.
+	mainFrame->SetActiveWindow();
+	doc->ActivateView(IDD_CONTROL_INSTRUMENTS, ins);
+	DoClose();
 }
 
 
