@@ -61,6 +61,7 @@ public:
 	~CSelectPluginDlg();
 
 	static VSTPluginLib *ScanPlugins(const mpt::PathString &path, CWnd *parent);
+	static VSTPluginLib *ScanPluginFolders(mpt::span<const mpt::PathString> paths, CWnd *parent);
 	static bool VerifyPlugin(VSTPluginLib *plug, CWnd *parent);
 
 protected:

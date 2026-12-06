@@ -109,6 +109,7 @@
 #define IDD_FT_INSTRUMENT               547
 #define IDD_NEW_FAMITRACKER             548
 #define IDD_CONTROL_PIANOROLL           549
+#define IDD_VST_SCAN_FOLDERS            550
 #define IDC_NEWFT_FDS                   2657
 #define IDC_NEWFT_N163                  2658
 #define IDC_NEWFT_RATE                  2659
@@ -1407,7 +1408,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
-#define _APS_NEXT_RESOURCE_VALUE        550
+#define _APS_NEXT_RESOURCE_VALUE        551
 #define _APS_NEXT_COMMAND_VALUE         44683
 #define _APS_NEXT_CONTROL_VALUE         2672
 #define _APS_NEXT_SYMED_VALUE           901

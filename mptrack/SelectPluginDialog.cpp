@@ -28,6 +28,7 @@
 #include "../soundlib/plugins/PluginManager.h"
 #include "../soundlib/plugins/PlugInterface.h"
 #include "mpt/string/utility.hpp"
+#include <set>
 
 
 OPENMPT_NAMESPACE_BEGIN
@@ -714,13 +715,147 @@ void CSelectPluginDlg::OnAddPlugin()
 }
 
 
+namespace
+{
+
+const auto ScanFolderSection = U_("VST Scan Folders");
+const auto ScanFolderKey = MPT_UFORMAT("Folder{}");
+
+void AddScanFolder(std::vector<mpt::PathString> &folders, const mpt::PathString &input)
+{
+	if(input.empty())
+		return;
+	const auto path = input.WithTrailingSlash();
+	if(std::none_of(folders.begin(), folders.end(), [&](const auto &other) { return !mpt::PathCompareNoCase(path, other); }))
+		folders.push_back(path);
+}
+
+std::vector<mpt::PathString> ReadScanFolders()
+{
+	auto &settings = theApp.GetSettings();
+	const int count = settings.Read<int32>(ScanFolderSection, U_("Count"), -1);
+	std::vector<mpt::PathString> folders;
+	if(count >= 0)
+	{
+		for(int i = 0; i < count; i++)
+			AddScanFolder(folders, settings.Read<mpt::PathString>(ScanFolderSection, ScanFolderKey(i)));
+		return folders;
+	}
+
+	const auto addDefault = [&](const wchar_t *name, const mpt::PathString &suffix)
+	{
+		wchar_t directory[512]{};
+		const DWORD length = GetEnvironmentVariableW(name, directory, static_cast<DWORD>(std::size(directory)));
+		if(!length || length >= std::size(directory))
+			return;
+		const auto path = mpt::PathString::FromNative(directory).WithTrailingSlash() + suffix;
+		const auto attributes = GetFileAttributesW(path.AsNative().c_str());
+		if(attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+			AddScanFolder(folders, path);
+	};
+	addDefault(L"CommonProgramFiles", P_("VST3"));
+	addDefault(L"LocalAppData", P_("Programs\\Common\\VST3"));
+	addDefault(L"CommonProgramFiles", P_("VST2"));
+	AddScanFolder(folders, TrackerSettings::Instance().PathPlugins.GetDefaultDir());
+	return folders;
+}
+
+class VstScanFoldersDlg final : public DialogBase
+{
+	CListBox m_list;
+	void FillList(int selected)
+	{
+		m_list.ResetContent();
+		int width = 0;
+		CClientDC dc(&m_list);
+		auto *oldFont = dc.SelectObject(m_list.GetFont());
+		for(const auto &folder : folders)
+		{
+			const auto label = folder.ToCString();
+			m_list.AddString(label);
+			width = std::max(width, static_cast<int>(dc.GetTextExtent(label).cx) + 12);
+		}
+		if(oldFont)
+			dc.SelectObject(oldFont);
+		m_list.SetHorizontalExtent(width);
+		if(!folders.empty())
+			m_list.SetCurSel(std::clamp(selected, 0, static_cast<int>(folders.size()) - 1));
+		SelectionChanged();
+	}
+
+public:
+	std::vector<mpt::PathString> folders;
+	explicit VstScanFoldersDlg(CWnd *parent)
+		: DialogBase(IDD_VST_SCAN_FOLDERS, parent)
+		, folders(ReadScanFolders())
+	{
+	}
+	BOOL OnInitDialog() override
+	{
+		DialogBase::OnInitDialog();
+		m_list.SubclassDlgItem(IDC_LIST1, this);
+		FillList(0);
+		return TRUE;
+	}
+	void StoreFolders() const
+	{
+		auto &settings = theApp.GetSettings();
+		const auto previous = settings.Read<int32>(ScanFolderSection, U_("Count"), 0);
+		for(size_t i = 0; i < folders.size(); i++)
+			settings.Write(ScanFolderSection, ScanFolderKey(i), folders[i]);
+		for(int i = static_cast<int>(folders.size()); i < previous; i++)
+			settings.Remove(ScanFolderSection, ScanFolderKey(i));
+		settings.Write(ScanFolderSection, U_("Count"), static_cast<int32>(folders.size()));
+		settings.Flush();
+	}
+protected:
+	afx_msg void AddFolder()
+	{
+		const auto selected = m_list.GetCurSel();
+		const auto start = selected == LB_ERR ? TrackerSettings::Instance().PathPlugins.GetWorkingDir() : folders[selected];
+		BrowseForFolder dialog(start, _T("Choose a folder to add to VST scanning"));
+		if(!dialog.Show(this))
+			return;
+		const size_t count = folders.size();
+		AddScanFolder(folders, dialog.GetDirectory());
+		if(folders.size() != count)
+			FillList(static_cast<int>(count));
+	}
+	afx_msg void RemoveFolder()
+	{
+		const auto selected = m_list.GetCurSel();
+		if(selected == LB_ERR)
+			return;
+		folders.erase(folders.begin() + selected);
+		FillList(selected);
+	}
+	afx_msg void SelectionChanged()
+	{
+		GetDlgItem(IDC_BUTTON2)->EnableWindow(m_list.GetCurSel() != LB_ERR);
+		GetDlgItem(IDOK)->EnableWindow(!folders.empty());
+	}
+	DECLARE_MESSAGE_MAP()
+};
+
+BEGIN_MESSAGE_MAP(VstScanFoldersDlg, DialogBase)
+	ON_COMMAND(IDC_BUTTON1, &VstScanFoldersDlg::AddFolder)
+	ON_COMMAND(IDC_BUTTON2, &VstScanFoldersDlg::RemoveFolder)
+	ON_LBN_SELCHANGE(IDC_LIST1, &VstScanFoldersDlg::SelectionChanged)
+END_MESSAGE_MAP()
+
+} // namespace
+
 void CSelectPluginDlg::OnScanFolder()
 {
-	BrowseForFolder dlg(TrackerSettings::Instance().PathPlugins.GetWorkingDir(), _T("Select a folder that should be scanned for VST plugins (including sub-folders)"));
-	if(!dlg.Show(this)) return;
+	VstScanFoldersDlg dlg(this);
+	const auto result = dlg.DoModal();
+	if(result == -1)
+		return;
+	dlg.StoreFolders();
+	if(result != IDOK || dlg.folders.empty())
+		return;
 
-	TrackerSettings::Instance().PathPlugins.SetWorkingDir(dlg.GetDirectory());
-	VSTPluginLib *plugLib = ScanPlugins(dlg.GetDirectory(), this);
+	VSTPluginLib *plugLib = ScanPluginFolders(dlg.folders, this);
 	UpdatePluginsList(plugLib);
 
 	// If any of the plugins was missing anywhere, try loading it
@@ -733,68 +868,98 @@ void CSelectPluginDlg::OnScanFolder()
 
 VSTPluginLib *CSelectPluginDlg::ScanPlugins(const mpt::PathString &path, CWnd *parent)
 {
-	CVstPluginManager *pManager = theApp.GetPluginManager();
-	VSTPluginLib *plugLib = nullptr;
-	bool update = false;
+	return ScanPluginFolders(mpt::as_span(&path, 1), parent);
+}
 
-	DialogBase pluginScanDlg;
-	pluginScanDlg.Create(IDD_SCANPLUGINS, parent);
-	pluginScanDlg.CenterWindow(parent);
-	pluginScanDlg.ModifyStyle(0, WS_SYSMENU, WS_SYSMENU);
-	pluginScanDlg.ShowWindow(SW_SHOW);
 
-	const auto root = path.WithoutTrailingSlash();
-	const bool scanRootBundle = !mpt::PathCompareNoCase(root.GetFilenameExtension(), P_(".vst3"));
-	FolderScanner scan(root, FolderScanner::kOnlyFiles | FolderScanner::kFindInSubDirectories | FolderScanner::kVst3Bundles);
-	bool maskCrashes = TrackerSettings::Instance().BrokenPluginsWorkaroundVSTMaskAllCrashes;
-	mpt::PathString fileName;
-	int files = 0;
-	while(pluginScanDlg.IsWindowVisible())
+VSTPluginLib *CSelectPluginDlg::ScanPluginFolders(mpt::span<const mpt::PathString> paths, CWnd *parent)
+{
+	auto *manager = theApp.GetPluginManager();
+	if(!manager || paths.empty())
+		return nullptr;
+
+	DialogBase progress;
+	if(!progress.Create(IDD_SCANPLUGINS, parent))
+		return nullptr;
+	progress.CenterWindow(parent);
+	progress.ModifyStyle(0, WS_SYSMENU, WS_SYSMENU);
+	progress.ShowWindow(SW_SHOW);
+	CWnd *status = progress.GetDlgItem(IDC_SCANTEXT);
+
+	const auto lessPath = [](const auto &left, const auto &right) { return mpt::PathCompareNoCase(left, right) < 0; };
+	std::set<mpt::PathString, decltype(lessPath)> visited(lessPath);
+	std::set<const VSTPluginLib *> known;
+	for(const auto &plugin : *manager)
+		known.insert(plugin.get());
+
+	VSTPluginLib *lastAdded = nullptr;
+	int added = 0;
+	bool cancelled = false;
+	const bool maskCrashes = TrackerSettings::Instance().BrokenPluginsWorkaroundVSTMaskAllCrashes;
+	for(const auto &path : paths)
 	{
-		if(scanRootBundle)
-			fileName = root;
-		else if(!scan.Next(fileName))
-			break;
-		if(!mpt::PathCompareNoCase(fileName.GetFilenameExtension(), P_(".dll")) || !mpt::PathCompareNoCase(fileName.GetFilenameExtension(), P_(".vst3")))
+		const auto root = path.WithoutTrailingSlash();
+		const bool bundle = !mpt::PathCompareNoCase(root.GetFilenameExtension(), P_(".vst3"));
+		FolderScanner scan(root, FolderScanner::kOnlyFiles | FolderScanner::kFindInSubDirectories | FolderScanner::kVst3Bundles);
+		mpt::PathString file = root;
+		bool rootPending = bundle;
+		while(rootPending || (!bundle && scan.Next(file)))
 		{
-			CWnd *text = pluginScanDlg.GetDlgItem(IDC_SCANTEXT);
-			CString scanStr = _T("Scanning Plugin...\n") + fileName.ToCString();
-			text->SetWindowText(scanStr);
-			MSG msg;
-			while(::PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
+			if(!progress.GetSafeHwnd() || !progress.IsWindowVisible())
 			{
+				cancelled = true;
+				break;
+			}
+			rootPending = false;
+			const bool vst3 = !mpt::PathCompareNoCase(file.GetFilenameExtension(), P_(".vst3"));
+			const bool vst2 = !mpt::PathCompareNoCase(file.GetFilenameExtension(), P_(".dll"));
+			if(!vst3 && !vst2)
+				continue;
+			if(!visited.insert(file).second)
+				continue;
+			status->SetWindowText(MPT_CFORMAT("Scanning plugin...\n{}")(file.ToCString()));
+			MSG msg;
+			while(::PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+			{
+				if(msg.message == WM_QUIT)
+				{
+					::PostQuitMessage(static_cast<int>(msg.wParam));
+					cancelled = true;
+					break;
+				}
 				::TranslateMessage(&msg);
 				::DispatchMessage(&msg);
 			}
-
-			for(VSTPluginLib *lib : pManager->AddPlugin(fileName, maskCrashes, false, nullptr, 0, true))
+			if(cancelled || !progress.GetSafeHwnd() || !progress.IsWindowVisible())
 			{
-				update = true;
-				if(!VerifyPlugin(lib, parent))
+				cancelled = true;
+				break;
+			}
+
+			for(auto *plugin : manager->AddPlugin(file, maskCrashes, vst3, nullptr, 0, true))
+			{
+				if(known.count(plugin))
+					continue;
+				if(!VerifyPlugin(plugin, parent))
 				{
-					pManager->RemovePlugin(lib);
-				} else
-				{
-					plugLib = lib;
-					files++;
+					manager->RemovePlugin(plugin);
+					continue;
 				}
+				known.insert(plugin);
+				lastAdded = plugin;
+				added++;
 			}
 		}
-		if(scanRootBundle)
+		if(cancelled)
 			break;
 	}
 
-	if(update)
-	{
-		theApp.GetPluginCache().Flush();
-		// Force selection to last added plug.
-		Reporting::Information(MPT_AFORMAT("Found {} plugin{}.")(files, files == 1 ? "" : "s").c_str(), parent);
-		return plugLib;
-	} else
-	{
-		Reporting::Error("Could not find any valid VST plugins.");
-		return nullptr;
-	}
+	if(progress.GetSafeHwnd())
+		progress.DestroyWindow();
+	theApp.GetPluginCache().Flush();
+	if(!cancelled)
+		Reporting::Information(MPT_AFORMAT("Added {} new plugin{}.")(added, added == 1 ? "" : "s").c_str(), parent);
+	return lastAdded;
 }
 
 
