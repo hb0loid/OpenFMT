@@ -263,7 +263,8 @@ void CViewGlobals::Layout()
 		y += lineHeight + px(6);
 		place(strip.effectsLabel, x, y, w, px(16));
 		y += px(18);
-		place(strip.chain, x, y, w, std::max(px(40), bottom - pad - y));
+		strip.chain.SetHeightLimit(bottom - pad - y);
+		place(strip.chain, x, y, w, strip.chain.FittedHeight());
 	}
 
 	if(needScroll)
@@ -388,6 +389,7 @@ void CViewGlobals::RefreshChains()
 {
 	for(auto &strip : m_strips)
 		strip->chain.Refresh();
+	Invalidate();
 }
 
 
@@ -751,7 +753,11 @@ void CViewGlobals::OnDraw(CDC *dc)
 	{
 		if(strip->item != uint32_max)
 		{
-			dc->FrameRect(strip->frame, &frame);
+			CRect outline = strip->frame, chain;
+			strip->chain.GetWindowRect(&chain);
+			ScreenToClient(&chain);
+			outline.bottom = chain.bottom + HighDPISupport::ScalePixels(6, m_hWnd);
+			dc->FrameRect(outline, &frame);
 			DrawMeter(*dc, *strip);
 		}
 	}
@@ -903,7 +909,7 @@ LRESULT CViewGlobals::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 	switch(wParam)
 	{
 		case VIEWMSG_SETSENDBUS:
-			if(lParam >= 0 && static_cast<size_t>(lParam) < NumSendBuses)
+			if(GetDocument() && lParam >= 0 && static_cast<size_t>(lParam) < GetDocument()->GetSoundFile().GetNumSendBuses())
 			{
 				m_sendBus = static_cast<size_t>(lParam);
 				FillStrips();

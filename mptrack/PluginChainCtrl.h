@@ -27,11 +27,14 @@ public:
 	int RowHeight() const;
 	// Высота, при которой видны все эффекты и строка добавления.
 	int FullHeight() const;
+	int FittedHeight() const;
+	void SetHeightLimit(int height) { m_heightLimit = std::max(0, height); }
 
 protected:
 	CModDoc *m_doc = nullptr;
 	ChainTarget m_target;
 	std::vector<PLUGINDEX> m_chain;
+	int m_heightLimit = 0;
 	int m_scroll = 0;  // первая видимая строка
 	int m_hover = -1;
 	int m_dragRow = -1;

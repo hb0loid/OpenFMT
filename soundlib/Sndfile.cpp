@@ -202,6 +202,7 @@ void CSoundFile::InitializeGlobals(MODTYPE type, CHANNELINDEX numChannels)
 	m_furnaceSlides = 0;
 	m_chipVolume.fill(ChipVolumeUnity);
 	m_sendPlugins.fill(0);
+	m_sendBusCount = 1;
 	m_fmChipCount = {1, 1, 1};
 	m_fmFnumFloor = 1024;
 	m_OPLVolumeFactor = m_OPLVolumeFactorScale;
@@ -676,6 +677,15 @@ bool CSoundFile::CreateInternal(FileReader file, ModLoadingFlags loadFlags)
 		{
 			maxInstr = i;
 			Instruments[i]->Sanitize(GetType());
+			const auto &levels = Instruments[i]->sendLevels;
+			for(size_t bus = levels.size(); bus > m_sendBusCount; bus--)
+			{
+				if(levels[bus - 1])
+				{
+					m_sendBusCount = bus;
+					break;
+				}
+			}
 		}
 	}
 	m_nInstruments = maxInstr;

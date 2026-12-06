@@ -39,7 +39,7 @@ PLUGINDEX Start(const CSoundFile &sndFile, ChainTarget target)
 		first = sndFile.ChnSettings[target.index].nMixPlugin;
 	else if(target.kind == ChainTarget::Instrument && target.index >= 1 && target.index <= sndFile.GetNumInstruments() && sndFile.Instruments[target.index])
 		first = sndFile.Instruments[target.index]->nMixPlug;
-	else if(target.kind == ChainTarget::Send && target.index < NumSendBuses)
+	else if(target.kind == ChainTarget::Send && target.index < sndFile.GetNumSendBuses())
 		first = sndFile.m_sendPlugins[target.index];
 	if(first < 1 || first > MAX_MIXPLUGINS)
 		return PLUGINDEX_INVALID;
@@ -54,7 +54,7 @@ void SetStart(CSoundFile &sndFile, ChainTarget target, PLUGINDEX slot)
 		sndFile.ChnSettings[target.index].nMixPlugin = value;
 	else if(target.kind == ChainTarget::Instrument && target.index >= 1 && target.index <= sndFile.GetNumInstruments() && sndFile.Instruments[target.index])
 		sndFile.Instruments[target.index]->nMixPlug = value;
-	else if(target.kind == ChainTarget::Send && target.index < NumSendBuses)
+	else if(target.kind == ChainTarget::Send && target.index < sndFile.GetNumSendBuses())
 		sndFile.m_sendPlugins[target.index] = value;
 }
 
@@ -177,7 +177,7 @@ int PluginChain::Users(const CSoundFile &sndFile, PLUGINDEX slot)
 		users += contains(ChainTarget::ForChannel(chn)) ? 1 : 0;
 	for(INSTRUMENTINDEX ins = 1; ins <= sndFile.GetNumInstruments(); ins++)
 		users += contains(ChainTarget::ForInstrument(ins)) ? 1 : 0;
-	for(uint32 bus = 0; bus < NumSendBuses; bus++)
+	for(uint32 bus = 0; bus < sndFile.GetNumSendBuses(); bus++)
 		users += contains(ChainTarget::ForSend(bus)) ? 1 : 0;
 	return users;
 }

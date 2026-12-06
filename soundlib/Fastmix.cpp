@@ -306,14 +306,16 @@ CSoundFile::VoiceTaps CSoundFile::GetVoiceTaps(const ModChannel &chn, CHANNELIND
 	if(pattern >= GetNumChannels())
 		return taps;
 	taps.sidechain = m_sidechainHeads[pattern];
-	for(size_t bus = 0; bus < NumSendBuses; bus++)
+	for(size_t i = 0; i < m_activeSendCount; i++)
 	{
+		const auto bus = m_activeSendBuses[i];
 		const auto &tap = m_sendTaps[bus];
 		if(!tap.buffer || tap.buffer == dest)
 			continue;
 		const int channelLevel = ChnSettings[pattern].sendLevels[bus];
 		const int instrumentLevel = chn.pModInstrument ? chn.pModInstrument->sendLevels[bus] : 0;
-		taps.levels[bus] = std::min(channelLevel + instrumentLevel, 100) / 100.0f;
+		taps.levels[i] = static_cast<uint8>(std::min(channelLevel + instrumentLevel, 100));
+		taps.hasSend |= taps.levels[i] != 0;
 	}
 	return taps;
 }
@@ -325,9 +327,9 @@ void CSoundFile::BeginSends(int count)
 	m_mixTapsActive = false;
 	if(!m_loadedPlugins)
 		return;
-	m_sendTaps.fill({});
+	m_activeSendCount = 0;
 	m_sidechainHeads.fill(PLUGINDEX_INVALID);
-	for(size_t bus = 0; bus < NumSendBuses; bus++)
+	for(size_t bus = 0; bus < GetNumSendBuses(); bus++)
 	{
 		const PLUGINDEX slot = m_sendPlugins[bus];
 		if(slot == 0 || slot > MAX_MIXPLUGINS)
@@ -336,6 +338,7 @@ void CSoundFile::BeginSends(int count)
 		if(!plugin || !plugin->m_MixState.pMixBuffer)
 			continue;
 		m_sendTaps[bus] = {plugin->m_MixState.pMixBuffer, plugin};
+		m_activeSendBuses[m_activeSendCount++] = static_cast<uint8>(bus);
 		m_mixTapsActive = true;
 	}
 	for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; slot++)
@@ -373,18 +376,18 @@ void CSoundFile::WriteMixTaps(const VoiceTaps &taps, const mixsample_t *mixed, c
 		if(any)
 			tap.plugin->ResetSilence();
 	};
-	for(size_t bus = 0; bus < NumSendBuses; bus++)
+	for(size_t i = 0; i < m_activeSendCount; i++)
 	{
-		if(taps.levels[bus] <= 0)
+		if(!taps.levels[i])
 			continue;
-		const MixTap tap = m_sendTaps[bus];
+		const MixTap tap = m_sendTaps[m_activeSendBuses[i]];
 		auto &state = tap.plugin->m_MixState;
 		if(!(state.dwFlags & SNDMIXPLUGINSTATE::psfMixReady))
 		{
 			StereoFill(tap.buffer, count, state.nVolDecayR, state.nVolDecayL);
 			state.dwFlags |= SNDMIXPLUGINSTATE::psfMixReady;
 		}
-		add(tap, taps.levels[bus], false);
+		add(tap, taps.levels[i] / 100.0f, false);
 	}
 	for(PLUGINDEX slot = taps.sidechain; slot != PLUGINDEX_INVALID; slot = m_sidechainTaps[slot].next)
 		add(m_sidechainTaps[slot], 1.0f, true);

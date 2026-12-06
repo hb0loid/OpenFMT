@@ -2703,7 +2703,9 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 		for(CHANNELINDEX i = 0; i < numChannels; i++)
 			mpt::IO::WriteIntLE<uint8>(f, ChnSettings[i].sendLevels[0]);
 	}
-	for(size_t bus = 1; bus < NumSendBuses; bus++)
+	if(GetNumSendBuses() > 1)
+		WriteModular(f, MagicLE("FSNC"), static_cast<uint8>(GetNumSendBuses()));
+	for(size_t bus = 1; bus < GetNumSendBuses(); bus++)
 	{
 		const auto numChannels = GetNumChannels();
 		if(m_sendPlugins[bus] == 0 && std::none_of(ChnSettings.begin(), ChnSettings.begin() + numChannels,
@@ -3046,13 +3048,18 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 						ChnSettings[i].sendLevels[0] = std::min(chunk.ReadUint8(), uint8(100));
 				}
 				break;
+			case MagicLE("FSNC"):
+				if(chunk.CanRead(1))
+					m_sendBusCount = std::max(m_sendBusCount, std::min<size_t>(chunk.ReadUint8(), MaxSendBuses));
+				break;
 			case MagicLE("FSN2"):
 				if(chunk.CanRead(3))
 				{
 					const auto bus = chunk.ReadUint8();
 					const auto slot = chunk.ReadUint16LE();
-					if(bus > 0 && bus < NumSendBuses)
+					if(bus > 0 && bus < MaxSendBuses)
 					{
+						m_sendBusCount = std::max(m_sendBusCount, size_t(bus) + 1);
 						m_sendPlugins[bus] = static_cast<PLUGINDEX>(slot <= MAX_MIXPLUGINS ? slot : 0);
 						for(CHANNELINDEX i = 0; i < GetNumChannels() && chunk.CanRead(1); i++)
 							ChnSettings[i].sendLevels[bus] = std::min(chunk.ReadUint8(), uint8(100));

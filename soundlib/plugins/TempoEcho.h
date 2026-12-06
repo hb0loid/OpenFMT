@@ -33,6 +33,7 @@ public:
 		kDamping,
 		kDry,
 		kWet,
+		kDetune,
 		kNumParameters
 	};
 
@@ -63,9 +64,11 @@ protected:
 	// не дёргает задержку, а настоящая смена темпа подхватывается.
 	double RowLength() const;
 	float TargetDelay(int channel) const;
+	float ReadDelay(int channel, float delay) const;
 
 	std::vector<float> m_delayLine;  // пары L/R
 	uint32 m_bufferSize = 0;         // длина линии в кадрах
+	float m_pitchPhase = 0.5f, m_pitchMix = 0.0f;
 	uint32 m_writePos = 0;
 	float m_delay[2] = {0, 0};       // текущая задержка в кадрах (плавно идёт к нужной)
 	float m_lowpass[2] = {0, 0};     // состояние фильтра повторов

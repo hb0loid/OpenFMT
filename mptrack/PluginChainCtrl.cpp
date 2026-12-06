@@ -75,7 +75,10 @@ void PluginChainCtrl::Refresh()
 	{
 		CRect client;
 		GetClientRect(client);
-		const int visible = std::max(1, client.Height() / RowHeight());
+		const int height = FittedHeight();
+		if(client.Height() != height)
+			SetWindowPos(nullptr, 0, 0, client.Width(), height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		const int visible = std::max(1, (height - 2) / RowHeight());
 		m_scroll = std::clamp(m_scroll, 0, std::max(0, Rows() - visible));
 		Invalidate(FALSE);
 	}
@@ -91,6 +94,14 @@ int PluginChainCtrl::RowHeight() const
 int PluginChainCtrl::FullHeight() const
 {
 	return Rows() * RowHeight() + 2;
+}
+
+
+int PluginChainCtrl::FittedHeight() const
+{
+	const int row = RowHeight();
+	const int visibleRows = std::max(1, (m_heightLimit - 2) / row);
+	return std::min(FullHeight(), visibleRows * row + 2);
 }
 
 
@@ -341,7 +352,7 @@ BOOL PluginChainCtrl::OnMouseWheel(UINT, short delta, CPoint)
 {
 	CRect client;
 	GetClientRect(client);
-	const int visible = std::max(1, client.Height() / RowHeight());
+	const int visible = std::max(1, (client.Height() - 2) / RowHeight());
 	const int maxScroll = std::max(0, Rows() - visible);
 	if(maxScroll == 0)
 		return FALSE;

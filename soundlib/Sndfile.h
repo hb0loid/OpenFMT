@@ -538,7 +538,9 @@ public:
 	// Куда смешивать голоса чипов в этом блоке (входы плагинов каналов).
 	ChipRoute m_chipRoute;
 	// First slot of each send chain (one-based).
-	std::array<PLUGINDEX, NumSendBuses> m_sendPlugins{};
+	std::array<PLUGINDEX, MaxSendBuses> m_sendPlugins{};
+	size_t m_sendBusCount = 1;
+	size_t GetNumSendBuses() const { return m_sendBusCount; }
 	struct MixTap
 	{
 		mixsample_t *buffer = nullptr;
@@ -546,14 +548,17 @@ public:
 	};
 	struct VoiceTaps
 	{
-		std::array<float, NumSendBuses> levels{};
+		std::array<uint8, MaxSendBuses> levels{};
+		bool hasSend = false;
 		PLUGINDEX sidechain = PLUGINDEX_INVALID;
 		explicit operator bool() const
 		{
-			return sidechain != PLUGINDEX_INVALID || std::any_of(levels.begin(), levels.end(), [](float level) { return level > 0; });
+			return sidechain != PLUGINDEX_INVALID || hasSend;
 		}
 	};
-	std::array<MixTap, NumSendBuses> m_sendTaps{};
+	std::array<MixTap, MaxSendBuses> m_sendTaps{};
+	std::array<uint8, MaxSendBuses> m_activeSendBuses{};
+	size_t m_activeSendCount = 0;
 	struct SidechainTap : MixTap
 	{
 		PLUGINDEX next = PLUGINDEX_INVALID;

@@ -26,6 +26,8 @@ namespace
 constexpr double MaxSeconds = 10.0;  // самая длинная задержка: 32 строки на медленном темпе упираются сюда
 constexpr float MaxFeedback = 0.95f;
 
+float DetuneCents(float value) { return (value - 0.5f) * 100.0f; }
+
 // Порядок и значения по умолчанию те же, что в первой версии (файлы с ней читаются как есть).
 const BuiltinEffect::ParamInfo TempoEchoParams[] =
 {
@@ -36,6 +38,7 @@ const BuiltinEffect::ParamInfo TempoEchoParams[] =
 	{"Damping", "%", 0.3f},
 	{"Dry", "%", 1.0f},
 	{"Wet", "%", 0.5f},
+	{"Detune", "cent", 0.5f},
 };
 static_assert(std::size(TempoEchoParams) == TempoEcho::kNumParameters);
 }
@@ -73,6 +76,16 @@ float TempoEcho::TargetDelay(int channel) const
 }
 
 
+float TempoEcho::ReadDelay(int channel, float delay) const
+{
+	const float pos = static_cast<float>(m_writePos) - delay;
+	const float readPos = pos < 0 ? pos + static_cast<float>(m_bufferSize) : pos;
+	const uint32 i0 = static_cast<uint32>(readPos) % m_bufferSize, i1 = (i0 + 1) % m_bufferSize;
+	const float frac = readPos - std::floor(readPos);
+	return m_delayLine[i0 * 2 + channel] + (m_delayLine[i1 * 2 + channel] - m_delayLine[i0 * 2 + channel]) * frac;
+}
+
+
 double TempoEcho::RowLength() const
 {
 	if(!m_rowCount)
@@ -100,6 +113,8 @@ void TempoEcho::Reset()
 		m_bufferSize = 0;
 	}
 	m_writePos = 0;
+	m_pitchPhase = 0.5f;
+	m_pitchMix = Param(kDetune) == 0.5f ? 0.0f : 1.0f;
 	m_lowpass[0] = m_lowpass[1] = 0.0f;
 	m_rowCount = m_rowPos = 0;
 	m_lastRow = ROWINDEX_INVALID;
@@ -138,17 +153,37 @@ void TempoEcho::ProcessFrames(const float *inL, const float *inR, float *outL, f
 	// Смена темпа: задержка подтягивается за ~20 мс, без щелчка.
 	const float glide = 1.0f - std::exp(-1.0f / (0.02f * static_cast<float>(m_SndFile.GetSampleRate())));
 
+	// Two overlapping delay taps shift the wet signal. Feedback keeps the original grid.
+	const float cents = DetuneCents(Param(kDetune));
+	const float pitchWindow = std::max(2.0f, std::min({0.045f * m_SndFile.GetSampleRate(), target[0], target[1]}));
+	const float phaseStep = (1.0f - std::exp2(cents / 1200.0f)) / pitchWindow;
+	const float pitchTarget = cents != 0.0f ? 1.0f : 0.0f;
+	const bool shifting = pitchTarget > 0.0f || m_pitchMix > 0.0f;
 	for(uint32 i = 0; i < numFrames; i++)
 	{
-		float delayed[2];
+		if(shifting)
+			m_pitchMix += (pitchTarget - m_pitchMix) * glide;
+		if(pitchTarget == 0.0f && m_pitchMix < 1e-5f)
+		{
+			m_pitchMix = 0.0f;
+			m_pitchPhase = 0.5f;
+		}
+		const float secondPhase = m_pitchPhase < 0.5f ? m_pitchPhase + 0.5f : m_pitchPhase - 0.5f;
+		const float triangle = 1.0f - 2.0f * std::abs(m_pitchPhase - 0.5f);
+		const float weight = triangle * triangle * (3.0f - 2.0f * triangle);
+		float delayed[2], wetSignal[2];
 		for(int c = 0; c < 2; c++)
 		{
 			m_delay[c] += (target[c] - m_delay[c]) * glide;
-			const float pos = static_cast<float>(m_writePos) - m_delay[c];
-			const float readPos = pos < 0 ? pos + static_cast<float>(m_bufferSize) : pos;
-			const uint32 i0 = static_cast<uint32>(readPos) % m_bufferSize, i1 = (i0 + 1) % m_bufferSize;
-			const float frac = readPos - std::floor(readPos);
-			delayed[c] = m_delayLine[i0 * 2 + c] + (m_delayLine[i1 * 2 + c] - m_delayLine[i0 * 2 + c]) * frac;
+			wetSignal[c] = delayed[c] = ReadDelay(c, m_delay[c]);
+			if(m_pitchMix > 0.0f)
+			{
+				const float halfWindow = pitchWindow * 0.5f;
+				const float center = std::clamp(m_delay[c], 1.0f + halfWindow, static_cast<float>(m_bufferSize - 2) - halfWindow);
+				const float a = ReadDelay(c, center + (m_pitchPhase - 0.5f) * pitchWindow);
+				const float b = ReadDelay(c, center + (secondPhase - 0.5f) * pitchWindow);
+				wetSignal[c] += (a * weight + b * (1.0f - weight) - delayed[c]) * m_pitchMix;
+			}
 		}
 		for(int c = 0; c < 2; c++)
 		{
@@ -160,8 +195,11 @@ void TempoEcho::ProcessFrames(const float *inL, const float *inR, float *outL, f
 			if(std::abs(w) < 1e-24f)
 				w = 0.0f;
 			m_delayLine[m_writePos * 2 + c] = w;
-			out[c][i] = in * dry + delayed[c] * wet;
+			out[c][i] = in * dry + wetSignal[c] * wet;
 		}
+		m_pitchPhase += phaseStep;
+		if(m_pitchPhase < 0.0f) m_pitchPhase += 1.0f;
+		if(m_pitchPhase >= 1.0f) m_pitchPhase -= 1.0f;
 		if(++m_writePos == m_bufferSize)
 			m_writePos = 0;
 	}
@@ -182,6 +220,11 @@ CString TempoEcho::Display(PlugParamIndex param)
 			s.Format(_T("%d.5"), static_cast<int>(rows));
 		return s;
 	}
+	if(param == kDetune)
+	{
+		s.Format(_T("%+.1f"), DetuneCents(Param(param)));
+		return s;
+	}
 	if(param == kFeedback)
 	{
 		s.Format(_T("%d"), mpt::saturate_round<int>(Param(param) * MaxFeedback * 100.0f));
@@ -194,7 +237,7 @@ CString TempoEcho::Display(PlugParamIndex param)
 
 std::vector<BuiltinEffect::EditorGroup> TempoEcho::EditorGroups() const
 {
-	return {{"Delay", {kDelayLeft, kDelayRight}}, {"Repeats", {kFeedback, kPingPong, kDamping}}, {"Mix", {kDry, kWet}}};
+	return {{"Delay", {kDelayLeft, kDelayRight}}, {"Repeats", {kFeedback, kPingPong, kDamping, kDetune}}, {"Mix", {kDry, kWet}}};
 }
 
 

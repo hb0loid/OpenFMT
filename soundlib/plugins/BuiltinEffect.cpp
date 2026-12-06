@@ -65,7 +65,7 @@ bool BuiltinEffect::ReadChunk(mpt::const_byte_span data)
 {
 	if(data.size() < 4 || memcmp(data.data(), m_id, 4))
 		return false;
-	// Число параметров может вырасти: недостающие остаются по умолчанию.
+	// Older presets can omit parameters added in a newer version.
 	const size_t count = std::min(m_param.size(), (data.size() - 4) / sizeof(float));
 	for(size_t i = 0; i < count; i++)
 	{
@@ -73,6 +73,8 @@ bool BuiltinEffect::ReadChunk(mpt::const_byte_span data)
 		memcpy(&v, data.data() + 4 + i * sizeof(float), sizeof(float));
 		m_param[i] = std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : m_info[i].defaultValue;
 	}
+	for(size_t i = count; i < m_param.size(); i++)
+		m_param[i] = m_info[i].defaultValue;
 	Update();
 	return true;
 }

@@ -10,6 +10,7 @@
 
 
 #include "stdafx.h"
+#include "../soundlib/AudioCriticalSection.h"
 #include "Ctrl_gen.h"
 #include "dlg_misc.h"
 #include "Globals.h"
@@ -50,6 +51,7 @@ BEGIN_MESSAGE_MAP(CCtrlGeneral, CModControlDlg)
 	ON_EN_SETFOCUS(IDC_EDIT_SONGTITLE,   &CCtrlGeneral::OnEnSetfocusEditSongtitle)
 	ON_EN_KILLFOCUS(IDC_EDIT_RESTARTPOS, &CCtrlGeneral::OnRestartPosDone)
 	ON_CBN_SELCHANGE(0x4403,             &CCtrlGeneral::OnSendBusChanged)
+	ON_BN_CLICKED(0x4404,               &CCtrlGeneral::OnAddSendBus)
 	ON_CBN_SELCHANGE(IDC_COMBO1,         &CCtrlGeneral::OnResamplingChanged)
 	//}}AFX_MSG_MAP
 END_MESSAGE_MAP()
@@ -223,12 +225,12 @@ void CCtrlGeneral::CreateMixer()
 	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(), this);
 	m_masterLabel.SetFont(font);
 	m_masterChain.Create(this, 0x4401);
-	m_sendBus.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST, CRect(), this, 0x4403);
+	m_sendBus.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, CRect(), this, 0x4403);
 	m_sendBus.SetFont(font);
-	for(size_t bus = 0; bus < NumSendBuses; bus++)
-		m_sendBus.AddString(MPT_CFORMAT("Send bus {}")(bus + 1));
-	m_sendBus.SetCurSel(0);
+	m_addSendBus.Create(_T("+"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, CRect(), this, 0x4404);
+	m_addSendBus.SetFont(font);
 	m_sendChain.Create(this, 0x4402);
+	FillSendBusList();
 	UpdateChipsShown();
 	LayoutMixer();
 }
@@ -303,14 +305,18 @@ void CCtrlGeneral::LayoutMixer()
 	const int left = (geo.groupWnd ? static_cast<int>(group.right) : right) + gap * 2;
 	const int width = HighDPISupport::ScalePixels(150, m_hWnd), label = geo.label.Height() + 4;
 	m_masterLabel.SetWindowPos(nullptr, left, masterTop, width, label, flags);
-	m_masterChain.SetWindowPos(nullptr, left, masterTop + label, width, masterBottom - masterTop - label, flags);
+	m_masterChain.SetHeightLimit(masterBottom - masterTop - label);
+	m_masterChain.SetWindowPos(nullptr, left, masterTop + label, width, m_masterChain.FittedHeight(), flags);
 	// Цепочка посыла: каналы шлют в неё долю звука регулятором Send на полоске.
 	const int sendLeft = left + width + gap * 2;
-	m_sendBus.SetWindowPos(nullptr, sendLeft, masterTop, width, label * (NumSendBuses + 2), flags);
+	const int addWidth = HighDPISupport::ScalePixels(24, m_hWnd);
+	m_sendBus.SetWindowPos(nullptr, sendLeft, masterTop, width - addWidth - gap, label * 10, flags);
 	CRect sendBox;
 	m_sendBus.GetWindowRect(&sendBox);
+	m_addSendBus.SetWindowPos(nullptr, sendLeft + width - addWidth, masterTop, addWidth, sendBox.Height(), flags);
 	const int sendTop = masterTop + sendBox.Height() + gap;
-	m_sendChain.SetWindowPos(nullptr, sendLeft, sendTop, width, std::max(0, masterBottom - sendTop), flags);
+	m_sendChain.SetHeightLimit(masterBottom - sendTop);
+	m_sendChain.SetWindowPos(nullptr, sendLeft, sendTop, width, m_sendChain.FittedHeight(), flags);
 
 	// Индикатор уровня — в конец ряда.
 	const int vuX = sendLeft + width + gap * 2;
@@ -484,10 +490,7 @@ void CCtrlGeneral::UpdateView(UpdateHint hint, CObject *pHint)
 		if(updateAll)
 		{
 			m_masterChain.SetTarget(m_sndFile.GetModSpecifications().supportsPlugins ? &m_modDoc : nullptr, ChainTarget::ForMaster());
-			const bool extendedSends = m_sndFile.GetType() == MOD_TYPE_MPT;
-			m_sendBus.EnableWindow(extendedSends);
-			if(!extendedSends)
-				m_sendBus.SetCurSel(0);
+			FillSendBusList();
 			OnSendBusChanged();
 		} else if(hint.ToType<PluginHint>().GetType()[HINT_MIXPLUGINS | HINT_PLUGINNAMES])
 		{
@@ -1021,6 +1024,36 @@ CString CCtrlGeneral::GetToolTipText(UINT uId, HWND) const
 void CCtrlGeneral::OnEnSetfocusEditSongtitle()
 {
 	m_EditTitle.SetLimitText(m_sndFile.GetModSpecifications().modNameLengthMax);
+}
+
+
+void CCtrlGeneral::FillSendBusList()
+{
+	const int previous = m_sendBus.GetCurSel();
+	m_sendBus.ResetContent();
+	const bool extended = m_sndFile.GetType() == MOD_TYPE_MPT;
+	const auto count = extended ? m_sndFile.GetNumSendBuses() : size_t{1};
+	for(size_t bus = 0; bus < count; bus++)
+		m_sendBus.AddString(MPT_CFORMAT("Send bus {}")(bus + 1));
+	m_sendBus.SetCurSel(std::clamp(previous, 0, static_cast<int>(count) - 1));
+	m_sendBus.EnableWindow(extended);
+	m_addSendBus.EnableWindow(extended && count < MaxSendBuses);
+}
+
+
+void CCtrlGeneral::OnAddSendBus()
+{
+	const auto count = m_sndFile.GetNumSendBuses();
+	if(m_sndFile.GetType() != MOD_TYPE_MPT || count >= MaxSendBuses)
+		return;
+	{
+		CriticalSection lock;
+		++m_sndFile.m_sendBusCount;
+	}
+	m_modDoc.SetModified();
+	FillSendBusList();
+	m_sendBus.SetCurSel(static_cast<int>(count));
+	OnSendBusChanged();
 }
 
 
