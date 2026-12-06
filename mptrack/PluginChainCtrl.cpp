@@ -30,8 +30,10 @@ enum MenuID : UINT
 	idWet0 = 100,    // ..idWet0+10: 0%..100%
 	idMode0 = 200,   // режимы смешивания
 	idSidechain0 = 1000,
+	idAuxOutput0 = 2000,
 	idGain0 = 300,   // усиление
 };
+constexpr UINT OutputRouteStride = MAX_BASECHANNELS + 1;
 constexpr uint8 Gains[] = {5, 10, 15, 20, 30, 40};
 }
 
@@ -440,6 +442,35 @@ void PluginChainCtrl::ShowMenu(int row, CPoint screen)
 			}
 			menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(sources.Detach()), _T("&Sidechain input"));
 		}
+		if(sndFile.GetType() == MOD_TYPE_MPT && plug.pMixPlugin && plug.pMixPlugin->IsInstrument())
+		{
+			CMenu outputs;
+			outputs.CreatePopupMenu();
+			for(size_t bus = 0; bus < plug.outputChannels.size(); bus++)
+			{
+				auto name = plug.pMixPlugin->GetAuxOutputName(bus);
+				if(name.IsEmpty())
+					continue;
+				name.Replace(_T("&"), _T("&&"));
+				CMenu destinations;
+				destinations.CreatePopupMenu();
+				const UINT id = idAuxOutput0 + static_cast<UINT>(bus) * OutputRouteStride;
+				const auto selected = plug.outputChannels[bus];
+				destinations.AppendMenu(MF_STRING | (!selected ? MF_CHECKED : 0), id, _T("Off"));
+				for(CHANNELINDEX chn = 0; chn < sndFile.GetNumChannels(); chn++)
+				{
+					auto channelName = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.ChnSettings[chn].szName);
+					channelName.Replace(_T("&"), _T("&&"));
+					const auto label = channelName.IsEmpty() ? MPT_CFORMAT("Channel {}")(chn + 1) : MPT_CFORMAT("{}  {}")(chn + 1, channelName);
+					destinations.AppendMenu(MF_STRING | (selected == chn + 1u ? MF_CHECKED : 0), id + chn + 1, label);
+				}
+				if(selected)
+					name += MPT_CFORMAT("  →  Channel {}")(selected);
+				outputs.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(destinations.Detach()), name);
+			}
+			if(outputs.GetMenuItemCount() > 0)
+				menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(outputs.Detach()), _T("&Audio outputs"));
+		}
 		menu.AppendMenu(MF_SEPARATOR);
 		menu.AppendMenu(MF_STRING | (row > 0 ? 0 : MF_GRAYED), idUp, _T("Move &Up"));
 		menu.AppendMenu(MF_STRING | (row < last ? 0 : MF_GRAYED), idDown, _T("Move Do&wn"));
@@ -496,6 +527,23 @@ void PluginChainCtrl::ShowMenu(int row, CPoint screen)
 			PluginChain::Changed(*m_doc, slot);
 		else
 			Reporting::Notification("The plugin could not switch its sidechain input.", this);
+		return;
+	}
+	if(choice >= idAuxOutput0 && choice < idAuxOutput0 + MaxPluginAudioOutputs * OutputRouteStride)
+	{
+		const size_t bus = (choice - idAuxOutput0) / OutputRouteStride;
+		const auto target = static_cast<CHANNELINDEX>((choice - idAuxOutput0) % OutputRouteStride);
+		if(!plug.pMixPlugin || target > sndFile.GetNumChannels() || plug.outputChannels[bus] == target)
+			return;
+		CriticalSection lock;
+		const bool configured = plug.pMixPlugin->ConfigureAuxOutput(bus, target != 0);
+		if(configured)
+			plug.outputChannels[bus] = target;
+		lock.Leave();
+		if(configured)
+			PluginChain::Changed(*m_doc, slot);
+		else
+			Reporting::Notification("The plugin could not switch this audio output.", this);
 		return;
 	}
 	switch(choice)

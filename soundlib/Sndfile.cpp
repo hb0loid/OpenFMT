@@ -791,6 +791,9 @@ bool CSoundFile::CreateInternal(FileReader file, ModLoadingFlags loadFlags)
 			{
 				if(plugin.sidechainSource > GetNumChannels())
 					plugin.sidechainSource = 0;
+				for(auto &channel : plugin.outputChannels)
+					if(channel > GetNumChannels())
+						channel = 0;
 #ifdef MODPLUG_TRACKER
 				// Provide some visual feedback
 				{

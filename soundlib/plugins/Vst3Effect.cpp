@@ -820,6 +820,20 @@ class Vst3Effect final : public IMidiPlugin
 	std::unique_ptr<MidiInput> m_midi;
 	int m_outputChannels = 2;
 	std::optional<bool> m_preparedInstrument;
+	struct OutputBuffer
+	{
+		std::array<float, MIXBUFFERSIZE> left{}, right{};
+		std::array<float *, 2> channels{left.data(), right.data()};
+	};
+	std::array<std::unique_ptr<OutputBuffer>, MaxPluginAudioOutputs> m_auxOutputs;
+	size_t m_numAuxOutputs = 0;
+
+	bool CanRouteAuxOutput(size_t bus) const
+	{
+		return IsInstrument() && m_mainInput < 0 && bus < m_outputs.size()
+			&& static_cast<SB::int32>(bus) != m_mainOutput
+			&& (m_outputs[bus].numChannels == 1 || m_outputs[bus].numChannels == 2);
+	}
 	uint32 m_sampleRate = 0;
 
 
@@ -1003,6 +1017,9 @@ class Vst3Effect final : public IMidiPlugin
 		m_outputChannels = m_outputs[m_mainOutput].numChannels;
 		if(m_pMixStruct->sidechainSource && HasSidechainInput())
 			ConfigureSidechain(true);
+		for(size_t bus = 0; bus < m_pMixStruct->outputChannels.size(); bus++)
+			if(m_pMixStruct->outputChannels[bus] && m_pMixStruct->outputChannels[bus] <= m_SndFile.GetNumChannels())
+				ConfigureAuxOutput(bus, true);
 
 		m_controller = Query<V3::IEditController>(m_component.get(), V3::IEditController_iid);
 		if(!m_controller)
@@ -1335,7 +1352,7 @@ public:
 	{
 		if(enabled == static_cast<bool>(m_sidechain))
 			return true;
-		if(!HasSidechainInput())
+		if(!HasSidechainInput() || (enabled && HasRoutedAuxOutputs()))
 			return false;
 		std::unique_ptr<SidechainBuffer> buffer;
 		if(enabled)
@@ -1420,6 +1437,16 @@ public:
 		if(!frames || !m_isResumed)
 			return false;
 
+		for(size_t bus = 0; bus < m_outputs.size(); bus++)
+		{
+			if(auto *aux = m_auxOutputs[bus].get())
+			{
+				std::fill_n(aux->left.data(), frames, 0.0f);
+				if(m_outputs[bus].numChannels == 2)
+					std::fill_n(aux->right.data(), frames, 0.0f);
+				m_outputs[bus].silenceFlags = 0;
+			}
+		}
 		auto &output = m_outputs[m_mainOutput];
 		output.silenceFlags = 0;
 		output.channelBuffers32 = m_mixBuffer.GetOutputBufferArray();
@@ -1496,9 +1523,95 @@ public:
 	bool SupportsInstrumentSend() const override { return IsInstrument() && m_mainInput < 0; }
 	void RenderInstrumentSend(float *left, float *right, uint32 frames) override
 	{
-		m_preparedInstrument = ProcessAudio(frames);
+		if(!m_preparedInstrument)
+			m_preparedInstrument = ProcessAudio(frames);
 		if(*m_preparedInstrument)
 			ProcessMixOps(left, right, m_mixBuffer.GetOutputBuffer(0), m_mixBuffer.GetOutputBuffer(1), frames, false);
+	}
+
+	CString GetAuxOutputName(size_t bus) const override
+	{
+		if(!CanRouteAuxOutput(bus))
+			return {};
+		V3::BusInfo info{};
+		if(m_component->getBusInfo(V3::kAudio, V3::kOutput, static_cast<SB::int32>(bus), info) == SB::kResultOk)
+		{
+			const auto name = ParameterText(info.name);
+			if(!name.IsEmpty())
+				return name;
+		}
+		return MPT_CFORMAT("Output {}")(bus + 1);
+	}
+
+	bool ConfigureAuxOutput(size_t bus, bool enabled) override
+	{
+		if(!CanRouteAuxOutput(bus) || (enabled && m_sidechain))
+			return false;
+		if(static_cast<bool>(m_auxOutputs[bus]) == enabled)
+			return true;
+		std::unique_ptr<OutputBuffer> buffer;
+		if(enabled)
+		{
+			buffer.reset(new(std::nothrow) OutputBuffer);
+			if(!buffer)
+				return false;
+		}
+		const bool wasResumed = m_isResumed;
+		Suspend();
+		const auto activate = [&](bool state)
+		{
+			return TryStateOperation([&] { return m_component->activateBus(V3::kAudio, V3::kOutput, static_cast<SB::int32>(bus), state); });
+		};
+		const auto updateBuffer = [&]
+		{
+			m_auxOutputs[bus].swap(buffer);
+			m_outputs[bus].channelBuffers32 = m_auxOutputs[bus] ? m_auxOutputs[bus]->channels.data() : m_inactiveChannels.data();
+		};
+		const bool activated = activate(enabled);
+		if(activated)
+			updateBuffer();
+		if(wasResumed)
+		{
+			Resume();
+			if(activated && !m_isResumed)
+			{
+				activate(!enabled);
+				updateBuffer();
+				Resume();
+				return false;
+			}
+		}
+		if(activated)
+		{
+			if(enabled)
+			{
+				m_numAuxOutputs++;
+				ResetSilence();
+			} else
+			{
+				m_numAuxOutputs--;
+			}
+		}
+		return activated;
+	}
+
+	bool HasRoutedAuxOutputs() const override { return m_numAuxOutputs != 0; }
+	bool RenderAuxOutputs(uint32 frames) override
+	{
+		if(!HasRoutedAuxOutputs())
+			return false;
+		// The main output may be silent while a routed bus still carries audio.
+		ResetSilence();
+		m_preparedInstrument = ProcessAudio(frames);
+		return true;
+	}
+
+	std::array<const float *, 2> GetAuxOutput(size_t bus) const override
+	{
+		if(!m_preparedInstrument.value_or(false) || bus >= m_auxOutputs.size() || !m_auxOutputs[bus])
+			return {};
+		const auto &out = *m_auxOutputs[bus];
+		return {out.left.data(), m_outputs[bus].numChannels == 1 ? out.left.data() : out.right.data()};
 	}
 
 	void Process(float *left, float *right, uint32 frames) override

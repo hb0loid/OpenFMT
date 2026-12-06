@@ -301,8 +301,14 @@ struct MixLoopState
 
 CSoundFile::VoiceTaps CSoundFile::GetVoiceTaps(const ModChannel &chn, CHANNELINDEX channel, const mixsample_t *dest) const
 {
-	VoiceTaps taps;
 	const CHANNELINDEX pattern = channel < GetNumChannels() ? channel : (chn.nMasterChn ? chn.nMasterChn - 1 : CHANNELINDEX_INVALID);
+	return GetPatternTaps(pattern, chn.pModInstrument, dest);
+}
+
+
+CSoundFile::VoiceTaps CSoundFile::GetPatternTaps(CHANNELINDEX pattern, const ModInstrument *instrument, const mixsample_t *dest) const
+{
+	VoiceTaps taps;
 	if(pattern >= GetNumChannels())
 		return taps;
 	taps.sidechain = m_sidechainHeads[pattern];
@@ -313,7 +319,7 @@ CSoundFile::VoiceTaps CSoundFile::GetVoiceTaps(const ModChannel &chn, CHANNELIND
 		if(!tap.buffer || tap.buffer == dest)
 			continue;
 		const int channelLevel = ChnSettings[pattern].sendLevels[bus];
-		const int instrumentLevel = chn.pModInstrument ? chn.pModInstrument->sendLevels[bus] : 0;
+		const int instrumentLevel = instrument ? instrument->sendLevels[bus] : 0;
 		taps.levels[i] = static_cast<uint8>(std::min(channelLevel + instrumentLevel, 100));
 		taps.hasSend |= taps.levels[i] != 0;
 	}
@@ -783,7 +789,89 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 	const float FloatToInt = m_PlayConfig.getFloatToInt();
 #endif // MPT_INTMIXER
 
-	// Setup float inputs from samples
+	const bool positionChanged = HasPositionChanged();
+	auto *scopes = m_channelScopes && m_channelScopes->IsEnabled() ? m_channelScopes : nullptr;
+	std::bitset<MAX_MIXPLUGINS> preparedInstruments;
+	for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; slot++)
+	{
+		auto &plug = m_MixPlugins[slot];
+		auto *synth = plug.pMixPlugin;
+		if(!synth || !synth->HasRoutedAuxOutputs() || plug.IsBypassed()
+			|| (plug.IsAutoSuspendable() && (synth->m_MixState.dwFlags & SNDMIXPLUGINSTATE::psfSilenceBypass)))
+			continue;
+		if(!synth->IsSongPlaying())
+		{
+			synth->NotifySongPlaying(true);
+			synth->Resume();
+		}
+		if(positionChanged)
+			synth->PositionChanged();
+		if(!synth->RenderAuxOutputs(nCount))
+			continue;
+		preparedInstruments.set(slot);
+		for(size_t bus = 0; bus < plug.outputChannels.size(); bus++)
+		{
+			const CHANNELINDEX destChannel = plug.outputChannels[bus];
+			if(!destChannel || destChannel > GetNumChannels())
+				continue;
+			const CHANNELINDEX channel = destChannel - 1;
+			const auto &settings = ChnSettings[channel];
+			if(settings.dwFlags[CHN_MUTE] || !settings.nVolume)
+				continue;
+			const auto [left, right] = synth->GetAuxOutput(bus);
+			if(!left || !right)
+				continue;
+			const float gain = synth->GetMixGain() * (settings.nVolume / 64.0f);
+			const float pan = std::min(settings.nPan, uint16(256)) / 128.0f;
+			const float gainL = gain * std::min(1.0f, 2.0f - pan);
+			const float gainR = gain * std::min(1.0f, pan) * (settings.dwFlags[CHN_SURROUND] ? -1.0f : 1.0f);
+			std::array<mixsample_t, MIXBUFFERSIZE * 2> mixed;
+			float peakL = 0.0f, peakR = 0.0f;
+			for(uint32 i = 0; i < nCount; i++)
+			{
+				const float l = std::isfinite(left[i]) ? left[i] * gainL : 0.0f;
+				const float r = std::isfinite(right[i]) ? right[i] * gainR : 0.0f;
+				peakL = std::max(peakL, std::abs(l));
+				peakR = std::max(peakR, std::abs(r));
+#ifdef MPT_INTMIXER
+				mixed[i * 2] = mpt::saturate_round<mixsample_t>(l * FloatToInt);
+				mixed[i * 2 + 1] = mpt::saturate_round<mixsample_t>(r * FloatToInt);
+#else
+				mixed[i * 2] = l;
+				mixed[i * 2 + 1] = r;
+#endif
+				if(scopes)
+					scopes->Add(channel, i, (l + r) * 0.5f);
+			}
+
+			auto &voice = m_PlayState.Chn[channel];
+			voice.nLeftVU = std::max(voice.nLeftVU, static_cast<uint8>(std::min(1.0f, peakL) * 127));
+			voice.nRightVU = std::max(voice.nRightVU, static_cast<uint8>(std::min(1.0f, peakR) * 127));
+			mixsample_t *dest = MixSoundBuffer;
+			const auto insert = settings.nMixPlugin;
+			if(insert > 0 && insert <= MAX_MIXPLUGINS && insert != slot + 1u)
+			{
+				if(auto *effect = m_MixPlugins[insert - 1].pMixPlugin; effect && effect->m_MixState.pMixBuffer)
+				{
+					auto &state = effect->m_MixState;
+					dest = state.pMixBuffer;
+					if(!(state.dwFlags & SNDMIXPLUGINSTATE::psfMixReady))
+					{
+						StereoFill(dest, nCount, state.nVolDecayR, state.nVolDecayL);
+						state.dwFlags |= SNDMIXPLUGINSTATE::psfMixReady;
+					}
+					state.dwFlags |= SNDMIXPLUGINSTATE::psfHasInput;
+					effect->ResetSilence();
+				}
+			}
+			if(m_mixTapsActive)
+				WriteMixTaps(GetPatternTaps(channel, nullptr, dest), mixed.data(), nullptr, nCount);
+			for(uint32 i = 0; i < nCount * 2; i++)
+				dest[i] += mixed[i];
+		}
+	}
+
+	// Setup float inputs from samples and instrument outputs.
 	for(PLUGINDEX plug = 0; plug < MAX_MIXPLUGINS; plug++)
 	{
 		SNDMIXPLUGIN &plugin = m_MixPlugins[plug];
@@ -844,9 +932,6 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 	float *pMixL = MixFloatBuffer[0];
 	float *pMixR = MixFloatBuffer[1];
 
-	const bool positionChanged = HasPositionChanged();
-
-	std::bitset<MAX_MIXPLUGINS> preparedInstruments;
 	if(m_activeSendCount)
 	{
 		// A synth has a single audio output mix, so only use strip-level sends when
@@ -876,6 +961,7 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 				continue;
 
 			std::array<float, MIXBUFFERSIZE> left, right;
+			bool renderedSend = false;
 			for(size_t i = 0; i < m_activeSendCount; i++)
 			{
 				const auto bus = m_activeSendBuses[i];
@@ -883,14 +969,15 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 				auto *target = m_sendTaps[bus].plugin;
 				if(!level || target == synth || m_sendPlugins[bus] - 1 == plug.GetOutputPlugin() || !target->m_mixBuffer.Ok())
 					continue;
-				if(!preparedInstruments[slot])
+				if(!renderedSend)
 				{
 					std::fill_n(left.data(), nCount, 0.0f);
 					std::fill_n(right.data(), nCount, 0.0f);
-					if(positionChanged)
+					if(positionChanged && !preparedInstruments[slot])
 						synth->PositionChanged();
 					synth->RenderInstrumentSend(left.data(), right.data(), nCount);
 					preparedInstruments.set(slot);
+					renderedSend = true;
 				}
 				const float gain = std::min(level, uint8(100)) / 100.0f;
 				auto *inL = target->m_mixBuffer.GetInputBuffer(0);

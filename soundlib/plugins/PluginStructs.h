@@ -67,6 +67,8 @@ struct SNDMIXPLUGININFO
 MPT_BINARY_STRUCT(SNDMIXPLUGININFO, 128)	// this is directly written to files, so the size must be correct!
 
 
+inline constexpr size_t MaxPluginAudioOutputs = 64;
+
 struct SNDMIXPLUGIN
 {
 	IMixPlugin *pMixPlugin = nullptr;
@@ -75,6 +77,7 @@ struct SNDMIXPLUGIN
 	float fDryRatio = 0;
 	int32 defaultProgram = 0;
 	CHANNELINDEX sidechainSource = 0; // One-based pattern channel
+	std::array<CHANNELINDEX, MaxPluginAudioOutputs> outputChannels{}; // One-based channels for the additional output buses
 	int32 editorX = 0, editorY = 0;
 
 #if defined(MPT_ENABLE_CHARSET_LOCALE)

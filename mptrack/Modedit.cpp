@@ -268,12 +268,23 @@ CHANNELINDEX CModDoc::ReArrangeChannels(const std::vector<CHANNELINDEX> &newOrde
 
 	for(auto &plug : m_SndFile.m_MixPlugins)
 	{
-		if(!plug.sidechainSource)
-			continue;
-		const auto source = plug.sidechainSource <= oldNumChannels ? newIndex[plug.sidechainSource - 1] : CHANNELINDEX_INVALID;
-		if(source == CHANNELINDEX_INVALID && plug.pMixPlugin)
-			plug.pMixPlugin->ConfigureSidechain(false);
-		plug.sidechainSource = source == CHANNELINDEX_INVALID ? 0 : source + 1;
+		if(plug.sidechainSource)
+		{
+			const auto source = plug.sidechainSource <= oldNumChannels ? newIndex[plug.sidechainSource - 1] : CHANNELINDEX_INVALID;
+			if(source == CHANNELINDEX_INVALID && plug.pMixPlugin)
+				plug.pMixPlugin->ConfigureSidechain(false);
+			plug.sidechainSource = source == CHANNELINDEX_INVALID ? 0 : source + 1;
+		}
+		for(size_t bus = 0; bus < plug.outputChannels.size(); bus++)
+		{
+			auto &channel = plug.outputChannels[bus];
+			if(!channel)
+				continue;
+			const auto destination = channel <= oldNumChannels ? newIndex[channel - 1] : CHANNELINDEX_INVALID;
+			if(destination == CHANNELINDEX_INVALID && plug.pMixPlugin)
+				plug.pMixPlugin->ConfigureAuxOutput(bus, false);
+			channel = destination == CHANNELINDEX_INVALID ? 0 : destination + 1;
+		}
 	}
 
 	// Reassign NNA channels (note: if we increase the number of channels, the lowest-indexed NNA channels will still be lost)

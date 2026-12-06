@@ -35,13 +35,14 @@ static constexpr size_t MAX_UNDO_LEVEL = 100'000;  // 100,000 undo steps for eac
 struct CPatternUndo::UndoInfo
 {
 	std::vector<ModChannelSettings> channelInfo;  // Optional old channel information (pan / volume / etc.)
-	struct SidechainRoute
+	struct PluginRoute
 	{
 		PLUGINDEX slot;
 		int32 pluginType, pluginID;
 		CHANNELINDEX source;
+		std::array<CHANNELINDEX, MaxPluginAudioOutputs> outputs;
 	};
-	std::vector<SidechainRoute> sidechains;
+	std::vector<PluginRoute> pluginRoutes;
 	std::vector<ModCommand> content;              // Rescued pattern content
 	const char *description;                      // Name of this undo action
 	ROWINDEX numPatternRows;                      // Original number of pattern rows (in case of resize, DELETE_PATTERN in case of deletion)
@@ -169,8 +170,9 @@ bool CPatternUndo::PrepareBuffer(undobuf_t &buffer, PATTERNINDEX pattern, CHANNE
 			for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; slot++)
 			{
 				const auto &plug = sndFile.m_MixPlugins[slot];
-				if(plug.sidechainSource || (plug.pMixPlugin && plug.pMixPlugin->HasSidechainInput()))
-					undo.sidechains.push_back({slot, plug.Info.dwPluginId1, plug.Info.dwPluginId2, plug.sidechainSource});
+				if(plug.sidechainSource || (plug.pMixPlugin && (plug.pMixPlugin->HasSidechainInput() || plug.pMixPlugin->IsInstrument()))
+					|| std::any_of(plug.outputChannels.begin(), plug.outputChannels.end(), [](auto channel) { return channel != 0; }))
+					undo.pluginRoutes.push_back({slot, plug.Info.dwPluginId1, plug.Info.dwPluginId2, plug.sidechainSource, plug.outputChannels});
 			}
 		}
 	}
@@ -238,17 +240,24 @@ PATTERNINDEX CPatternUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linke
 			std::move(undo.channelInfo.cbegin(), undo.channelInfo.cend(), std::begin(sndFile.ChnSettings) + undo.firstChannel);
 		}
 
-		if(!undo.sidechains.empty())
+		if(!undo.pluginRoutes.empty())
 		{
 			CriticalSection lock;
-			for(const auto &route : undo.sidechains)
+			for(const auto &route : undo.pluginRoutes)
 			{
 				auto &plug = sndFile.m_MixPlugins[route.slot];
-				if(plug.Info.dwPluginId1 != route.pluginType || plug.Info.dwPluginId2 != route.pluginID
-					|| route.source > sndFile.GetNumChannels() || plug.sidechainSource == route.source)
+				if(plug.Info.dwPluginId1 != route.pluginType || plug.Info.dwPluginId2 != route.pluginID)
 					continue;
-				if(!plug.pMixPlugin || plug.pMixPlugin->ConfigureSidechain(route.source != 0))
+				if(route.source <= sndFile.GetNumChannels() && plug.sidechainSource != route.source
+					&& (!plug.pMixPlugin || plug.pMixPlugin->ConfigureSidechain(route.source != 0)))
 					plug.sidechainSource = route.source;
+				for(size_t bus = 0; bus < route.outputs.size(); bus++)
+				{
+					const auto target = route.outputs[bus];
+					if(target <= sndFile.GetNumChannels() && plug.outputChannels[bus] != target
+						&& (!plug.pMixPlugin || plug.pMixPlugin->ConfigureAuxOutput(bus, target != 0)))
+						plug.outputChannels[bus] = target;
+				}
 			}
 		}
 

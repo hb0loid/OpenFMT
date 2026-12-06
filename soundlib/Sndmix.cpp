@@ -353,14 +353,14 @@ samplecount_t CSoundFile::Read(samplecount_t count, IAudioTarget &target, IAudio
 		m_Reverb.Process(MixSoundBuffer, ReverbSendBuffer, m_RvbROfsVol, m_RvbLOfsVol, countChunk);
 #endif  // NO_REVERB
 
-		// Осциллографы по каналам: отдать рисованию то, что набралось за блок.
-		if(m_channelScopes != nullptr && m_channelScopes->IsEnabled())
-			m_channelScopes->Publish();
-
 		if(m_loadedPlugins)
 		{
 			ProcessPlugins(countChunk);
 		}
+
+		// Осциллографы по каналам: отдать рисованию то, что набралось за блок.
+		if(m_channelScopes != nullptr && m_channelScopes->IsEnabled())
+			m_channelScopes->Publish();
 
 		if(m_MixerSettings.gnChannels == 1)
 		{

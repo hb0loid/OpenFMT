@@ -141,6 +141,14 @@ public:
 	virtual mixsample_t *GetSidechainBuffer() { return nullptr; }
 	virtual bool SupportsInstrumentSend() const { return false; }
 	virtual void RenderInstrumentSend(float *, float *, uint32) {}
+	virtual bool ConfigureAuxOutput(size_t, bool) { return false; }
+	virtual bool HasRoutedAuxOutputs() const { return false; }
+	virtual bool RenderAuxOutputs(uint32) { return false; }
+	float GetMixGain() const { return m_fGain; }
+	virtual std::array<const float *, 2> GetAuxOutput(size_t) const { return {}; }
+#ifdef MODPLUG_TRACKER
+	virtual CString GetAuxOutputName(size_t) const { return {}; }
+#endif
 	virtual void SetParameter(PlugParamIndex paramIndex, PlugParamValue paramValue, PlayState *playState = nullptr, CHANNELINDEX chn = CHANNELINDEX_INVALID) = 0;
 
 	// Save parameters for storing them in a module file

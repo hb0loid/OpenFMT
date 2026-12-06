@@ -2339,10 +2339,12 @@ uint32 CSoundFile::SaveMixPlugins(std::ostream *file, bool updatePlugData)
 				plugin.pMixPlugin->SaveAllParameters();
 			}
 
+			const auto routedOutputs = static_cast<uint32>(std::count_if(plugin.outputChannels.begin(), plugin.outputChannels.end(), [](auto channel) { return channel != 0; }));
 			const uint32 extraDataSize =
 				4 + sizeof(IEEE754binary32LE) + // 4 for ID and size of dryRatio
 				4 + sizeof(int32) +             // Default Program
-				(plugin.sidechainSource ? 8 + sizeof(uint16) : 0);
+				(plugin.sidechainSource ? 8 + sizeof(uint16) : 0)
+				+ (routedOutputs ? 8 + 3 * routedOutputs : 0);
 			// For each extra entity, add 4 for ID, plus 4 for size of entity, plus size of entity
 
 			chunkSize += extraDataSize + 4; // +4 is for size field itself
@@ -2388,6 +2390,19 @@ uint32 CSoundFile::SaveMixPlugins(std::ostream *file, bool updatePlugData)
 					mpt::IO::WriteRaw(f, "OFSC", 4);
 					mpt::IO::WriteIntLE<uint32>(f, sizeof(uint16));
 					mpt::IO::WriteIntLE<uint16>(f, plugin.sidechainSource);
+				}
+
+				if(routedOutputs)
+				{
+					mpt::IO::WriteRaw(f, "OFOR", 4);
+					mpt::IO::WriteIntLE<uint32>(f, 3 * routedOutputs);
+					for(size_t bus = 0; bus < plugin.outputChannels.size(); bus++)
+					{
+						if(!plugin.outputChannels[bus])
+							continue;
+						mpt::IO::WriteIntLE<uint8>(f, static_cast<uint8>(bus));
+						mpt::IO::WriteIntLE<uint16>(f, plugin.outputChannels[bus]);
+					}
 				}
 
 				// Please, if you add any more chunks here, don't repeat history (see above) and *do* add a size field for your chunk, mmmkay?
@@ -2519,6 +2534,15 @@ void CSoundFile::ReadMixPluginChunk(FileReader &file, SNDMIXPLUGIN &plugin)
 				const auto source = dataChunk.ReadUint16LE();
 				if(source <= MAX_BASECHANNELS)
 					plugin.sidechainSource = source;
+			} else if(!memcmp(code, "OFOR", 4))
+			{
+				while(dataChunk.CanRead(3))
+				{
+					const auto bus = dataChunk.ReadUint8();
+					const auto channel = dataChunk.ReadUint16LE();
+					if(bus < plugin.outputChannels.size() && channel <= MAX_BASECHANNELS)
+						plugin.outputChannels[bus] = channel;
+				}
 			} else if(!memcmp(code, "MCRO", 4))
 			{
 				// Read plugin-specific macros

@@ -1146,6 +1146,7 @@ private:
 	void BeginSends(int count);
 	void FinishChipSends(int count);
 	VoiceTaps GetVoiceTaps(const ModChannel &chn, CHANNELINDEX channel, const mixsample_t *dest) const;
+	VoiceTaps GetPatternTaps(CHANNELINDEX pattern, const ModInstrument *instrument, const mixsample_t *dest) const;
 	void WriteMixTaps(const VoiceTaps &taps, const mixsample_t *mixed, const mixsample_t *before, int count);
 	bool MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bool doMix);
 	std::pair<mixsample_t *, mixsample_t *> GetChannelOffsets(const ModChannel &chn, CHANNELINDEX channel);
