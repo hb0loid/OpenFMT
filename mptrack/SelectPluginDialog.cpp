@@ -763,6 +763,8 @@ std::vector<mpt::PathString> ReadScanFolders()
 class VstScanFoldersDlg final : public DialogBase
 {
 	CListBox m_list;
+	std::vector<mpt::PathString> folders;
+	int m_scanSelection = LB_ERR;
 	void FillList(int selected)
 	{
 		m_list.ResetContent();
@@ -784,7 +786,6 @@ class VstScanFoldersDlg final : public DialogBase
 	}
 
 public:
-	std::vector<mpt::PathString> folders;
 	explicit VstScanFoldersDlg(CWnd *parent)
 		: DialogBase(IDD_VST_SCAN_FOLDERS, parent)
 		, folders(ReadScanFolders())
@@ -796,6 +797,14 @@ public:
 		m_list.SubclassDlgItem(IDC_LIST1, this);
 		FillList(0);
 		return TRUE;
+	}
+	mpt::span<const mpt::PathString> FoldersToScan(INT_PTR result) const
+	{
+		if(result == IDOK)
+			return folders;
+		if(result == IDC_BUTTON3 && m_scanSelection != LB_ERR)
+			return mpt::as_span(&folders[m_scanSelection], 1);
+		return {};
 	}
 	void StoreFolders() const
 	{
@@ -829,9 +838,17 @@ protected:
 		folders.erase(folders.begin() + selected);
 		FillList(selected);
 	}
+	afx_msg void ScanSelected()
+	{
+		m_scanSelection = m_list.GetCurSel();
+		if(m_scanSelection != LB_ERR)
+			EndDialog(IDC_BUTTON3);
+	}
 	afx_msg void SelectionChanged()
 	{
-		GetDlgItem(IDC_BUTTON2)->EnableWindow(m_list.GetCurSel() != LB_ERR);
+		const bool hasSelection = m_list.GetCurSel() != LB_ERR;
+		GetDlgItem(IDC_BUTTON2)->EnableWindow(hasSelection);
+		GetDlgItem(IDC_BUTTON3)->EnableWindow(hasSelection);
 		GetDlgItem(IDOK)->EnableWindow(!folders.empty());
 	}
 	DECLARE_MESSAGE_MAP()
@@ -840,6 +857,7 @@ protected:
 BEGIN_MESSAGE_MAP(VstScanFoldersDlg, DialogBase)
 	ON_COMMAND(IDC_BUTTON1, &VstScanFoldersDlg::AddFolder)
 	ON_COMMAND(IDC_BUTTON2, &VstScanFoldersDlg::RemoveFolder)
+	ON_COMMAND(IDC_BUTTON3, &VstScanFoldersDlg::ScanSelected)
 	ON_LBN_SELCHANGE(IDC_LIST1, &VstScanFoldersDlg::SelectionChanged)
 END_MESSAGE_MAP()
 
@@ -852,10 +870,11 @@ void CSelectPluginDlg::OnScanFolder()
 	if(result == -1)
 		return;
 	dlg.StoreFolders();
-	if(result != IDOK || dlg.folders.empty())
+	const auto paths = dlg.FoldersToScan(result);
+	if(paths.empty())
 		return;
 
-	VSTPluginLib *plugLib = ScanPluginFolders(dlg.folders, this);
+	VSTPluginLib *plugLib = ScanPluginFolders(paths, this);
 	UpdatePluginsList(plugLib);
 
 	// If any of the plugins was missing anywhere, try loading it
