@@ -54,6 +54,8 @@ protected:
 	CScrollBar m_scrollBar;
 	CStatic m_emptyText;
 	Mode m_mode = Mode::Channels;
+	size_t m_sendBus = 0;
+	bool m_trackingInstrumentSend = false;
 	uint32 m_first = 0;  // первая показанная полоска
 	int m_lockCount = 1;
 	CHANNELINDEX m_lastEdit = CHANNELINDEX_INVALID;

@@ -299,59 +299,107 @@ struct MixLoopState
 };
 
 
-// Доля звука канала для посыла: настройка канала узора, которому принадлежит голос.
-float CSoundFile::SendLevel(const ModChannel &chn, CHANNELINDEX channel) const
+CSoundFile::VoiceTaps CSoundFile::GetVoiceTaps(const ModChannel &chn, CHANNELINDEX channel, const mixsample_t *dest) const
 {
-	const CHANNELINDEX pattern = (channel < GetNumChannels()) ? channel : (chn.nMasterChn ? static_cast<CHANNELINDEX>(chn.nMasterChn - 1) : CHANNELINDEX_INVALID);
+	VoiceTaps taps;
+	const CHANNELINDEX pattern = channel < GetNumChannels() ? channel : (chn.nMasterChn ? chn.nMasterChn - 1 : CHANNELINDEX_INVALID);
 	if(pattern >= GetNumChannels())
-		return 0.0f;
-	return std::min(ChnSettings[pattern].sendLevel, uint8(100)) / 100.0f;
+		return taps;
+	taps.sidechain = m_sidechainHeads[pattern];
+	for(size_t bus = 0; bus < NumSendBuses; bus++)
+	{
+		const auto &tap = m_sendTaps[bus];
+		if(!tap.buffer || tap.buffer == dest)
+			continue;
+		const int channelLevel = ChnSettings[pattern].sendLevels[bus];
+		const int instrumentLevel = chn.pModInstrument ? chn.pModInstrument->sendLevels[bus] : 0;
+		taps.levels[bus] = std::min(channelLevel + instrumentLevel, 100) / 100.0f;
+	}
+	return taps;
 }
 
 
-// Вход цепочки посыла на этот блок. Его нет, если цепочки нет или никто в неё не шлёт.
 void CSoundFile::BeginSends(int count)
 {
-	m_sendBuffer = nullptr;
 	m_chipSendsUsed = 0;
-	if(!m_loadedPlugins || m_sendPlugin < 1 || m_sendPlugin > MAX_MIXPLUGINS)
+	m_mixTapsActive = false;
+	if(!m_loadedPlugins)
 		return;
-	IMixPlugin *plugin = m_MixPlugins[m_sendPlugin - 1].pMixPlugin;
-	if(plugin == nullptr || plugin->m_MixState.pMixBuffer == nullptr)
-		return;
-	bool any = false;
-	for(CHANNELINDEX c = 0; c < GetNumChannels(); c++)
-		any = any || ChnSettings[c].sendLevel > 0;
-	if(!any)
-		return;
-	SNDMIXPLUGINSTATE &mixState = plugin->m_MixState;
-	if(!(mixState.dwFlags & SNDMIXPLUGINSTATE::psfMixReady))
+	m_sendTaps.fill({});
+	m_sidechainHeads.fill(PLUGINDEX_INVALID);
+	for(size_t bus = 0; bus < NumSendBuses; bus++)
 	{
-		StereoFill(mixState.pMixBuffer, count, mixState.nVolDecayR, mixState.nVolDecayL);
-		mixState.dwFlags |= SNDMIXPLUGINSTATE::psfMixReady;
+		const PLUGINDEX slot = m_sendPlugins[bus];
+		if(slot == 0 || slot > MAX_MIXPLUGINS)
+			continue;
+		IMixPlugin *plugin = m_MixPlugins[slot - 1].pMixPlugin;
+		if(!plugin || !plugin->m_MixState.pMixBuffer)
+			continue;
+		m_sendTaps[bus] = {plugin->m_MixState.pMixBuffer, plugin};
+		m_mixTapsActive = true;
 	}
-	m_sendBuffer = mixState.pMixBuffer;
+	for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; slot++)
+	{
+		auto &plug = m_MixPlugins[slot];
+		if(!plug.sidechainSource || !plug.pMixPlugin)
+			continue;
+		mixsample_t *buffer = plug.pMixPlugin->GetSidechainBuffer();
+		if(!buffer)
+			continue;
+		std::fill_n(buffer, count * 2, mixsample_t{});
+		if(plug.sidechainSource > GetNumChannels())
+			continue;
+		auto &head = m_sidechainHeads[plug.sidechainSource - 1];
+		m_sidechainTaps[slot] = {{buffer, plug.pMixPlugin}, head};
+		head = slot;
+		m_mixTapsActive = true;
+	}
 }
 
 
-// Голоса чипов с посылом: из своего буфера — туда, куда шли бы, и долю в посыл.
+void CSoundFile::WriteMixTaps(const VoiceTaps &taps, const mixsample_t *mixed, const mixsample_t *before, int count)
+{
+	const auto add = [&](MixTap tap, float level, bool sidechain)
+	{
+		bool any = false;
+		for(int i = 0; i < count * 2; i++)
+		{
+			const mixsample_t sample = before ? mixed[i] - before[i] : mixed[i];
+			if(sample == 0)
+				continue;
+			tap.buffer[i] += sidechain ? sample : static_cast<mixsample_t>(sample * level);
+			any = true;
+		}
+		if(any)
+			tap.plugin->ResetSilence();
+	};
+	for(size_t bus = 0; bus < NumSendBuses; bus++)
+	{
+		if(taps.levels[bus] <= 0)
+			continue;
+		const MixTap tap = m_sendTaps[bus];
+		auto &state = tap.plugin->m_MixState;
+		if(!(state.dwFlags & SNDMIXPLUGINSTATE::psfMixReady))
+		{
+			StereoFill(tap.buffer, count, state.nVolDecayR, state.nVolDecayL);
+			state.dwFlags |= SNDMIXPLUGINSTATE::psfMixReady;
+		}
+		add(tap, taps.levels[bus], false);
+	}
+	for(PLUGINDEX slot = taps.sidechain; slot != PLUGINDEX_INVALID; slot = m_sidechainTaps[slot].next)
+		add(m_sidechainTaps[slot], 1.0f, true);
+}
+
+
 void CSoundFile::FinishChipSends(int count)
 {
-	bool sent = false;
 	for(size_t i = 0; i < m_chipSendsUsed; i++)
 	{
 		const ChipSend &send = m_chipSends[i];
+		WriteMixTaps(send.taps, send.buffer.data(), nullptr, count);
 		for(int s = 0; s < count * 2; s++)
-		{
-			const int32 v = send.buffer[s];
-			send.dest[s] += v;
-			if(m_sendBuffer)
-				m_sendBuffer[s] += static_cast<mixsample_t>(v * send.level);
-			sent = sent || v != 0;
-		}
+			send.dest[s] += send.buffer[s];
 	}
-	if(sent && m_sendBuffer)
-		m_MixPlugins[m_sendPlugin - 1].pMixPlugin->ResetSilence();
 	m_chipSendsUsed = 0;
 }
 
@@ -388,14 +436,14 @@ const ChipRoute *CSoundFile::PrepareChipRoute(int count)
 			}
 		}
 		// Посыл: голос сначала в свой буфер, после чипов он делится (FinishChipSends).
-		if(const float level = m_sendBuffer ? SendLevel(chn, c) : 0.0f; level > 0.0f && dest != m_sendBuffer)
+		if(const VoiceTaps taps = m_mixTapsActive ? GetVoiceTaps(chn, c, dest) : VoiceTaps{}; taps)
 		{
 			if(m_chipSendsUsed == m_chipSends.size())
 				m_chipSends.emplace_back();
 			ChipSend &send = m_chipSends[m_chipSendsUsed++];
 			send.buffer.assign(count * 2, 0);
 			send.dest = dest ? dest : MixSoundBuffer;
-			send.level = level;
+			send.taps = taps;
 			dest = send.buffer.data();
 		}
 		if(dest == nullptr)
@@ -538,44 +586,26 @@ bool CSoundFile::MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bo
 			std::copy(pbuffer, pbuffer + count * 2, scopeTap.before.begin());
 		}
 
-		// Посыл: доля вклада канала (разница буфера до и после) — во вход цепочки посыла.
+		// Capture this voice before the insert chain by subtracting the prior mix.
 		struct SendTap
 		{
-			mixsample_t *buffer = nullptr, *send = nullptr;
-			IMixPlugin *plugin = nullptr;
-			float level = 0;
-			int count = 0;
+			CSoundFile &song;
+			VoiceTaps taps;
+			mixsample_t *buffer;
+			int count;
 			std::array<mixsample_t, MIXBUFFERSIZE * 2> before;
+			SendTap(CSoundFile &song, VoiceTaps taps, mixsample_t *buffer, int count)
+				: song(song), taps(taps), buffer(buffer), count(count)
+			{
+				if(taps)
+					std::copy_n(buffer, count * 2, before.data());
+			}
 			~SendTap()
 			{
-				if(!send)
-					return;
-				bool any = false;
-				for(int i = 0; i < count * 2; i++)
-				{
-					const mixsample_t d = buffer[i] - before[i];
-					if(d != 0)
-					{
-						send[i] += static_cast<mixsample_t>(d * level);
-						any = true;
-					}
-				}
-				if(any)
-					plugin->ResetSilence();
+				if(taps)
+					song.WriteMixTaps(taps, buffer, before.data(), count);
 			}
-		} sendTap;
-		if(m_sendBuffer != nullptr && count <= MIXBUFFERSIZE)
-		{
-			if(const float level = SendLevel(chn, channel); level > 0.0f && pbuffer != m_sendBuffer)
-			{
-				sendTap.buffer = pbuffer;
-				sendTap.send = m_sendBuffer;
-				sendTap.plugin = m_MixPlugins[m_sendPlugin - 1].pMixPlugin;
-				sendTap.level = level;
-				sendTap.count = count;
-				std::copy(pbuffer, pbuffer + count * 2, sendTap.before.begin());
-			}
-		}
+		} sendTap{*this, m_mixTapsActive && count <= MIXBUFFERSIZE ? GetVoiceTaps(chn, channel, pbuffer) : VoiceTaps{}, pbuffer, count};
 
 		if(chn.isPaused)
 		{

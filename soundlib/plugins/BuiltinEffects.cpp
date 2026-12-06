@@ -510,10 +510,18 @@ void BusCompressor::Update()
 void BusCompressor::ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames)
 {
 	const float slope = 1.0f - 1.0f / m_ratio;
+	const bool useSidechain = m_pMixStruct->sidechainSource != 0;
+#ifdef MPT_INTMIXER
+	const float scale = m_SndFile.GetPlayConfig().getIntToFloat();
+#else
+	const float scale = 1.0f;
+#endif
 	for(uint32 i = 0; i < numFrames; i++)
 	{
 		// Общий для обоих каналов уровень: картина стерео не плывёт.
-		const float peak = std::max(std::abs(inL[i]), std::abs(inR[i]));
+		const float peak = useSidechain
+			? std::max(std::abs(static_cast<float>(m_sidechain[2 * i])), std::abs(static_cast<float>(m_sidechain[2 * i + 1]))) * scale
+			: std::max(std::abs(inL[i]), std::abs(inR[i]));
 		const float level = peak > 1e-9f ? 20.0f * std::log10(peak) : -180.0f;
 		const float over = level - m_threshold;
 		float target;

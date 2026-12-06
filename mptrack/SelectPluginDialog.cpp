@@ -156,6 +156,7 @@ void CSelectPluginDlg::OnOK()
 			// Destroy old plugin, if there was one.
 			const auto oldOutput = m_pPlugin->GetOutputPlugin();
 			m_pPlugin->Destroy();
+			m_pPlugin->sidechainSource = 0;
 
 			// Initialize plugin info
 			MemsetZero(m_pPlugin->Info);

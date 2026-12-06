@@ -201,7 +201,7 @@ void CSoundFile::InitializeGlobals(MODTYPE type, CHANNELINDEX numChannels)
 	m_nVSTiVolume = 48;
 	m_furnaceSlides = 0;
 	m_chipVolume.fill(ChipVolumeUnity);
-	m_sendPlugin = 0;
+	m_sendPlugins.fill(0);
 	m_fmChipCount = {1, 1, 1};
 	m_fmFnumFloor = 1024;
 	m_OPLVolumeFactor = m_OPLVolumeFactorScale;
@@ -779,6 +779,8 @@ bool CSoundFile::CreateInternal(FileReader file, ModLoadingFlags loadFlags)
 			auto &plugin = m_MixPlugins[plug];
 			if(plugin.IsValidPlugin())
 			{
+				if(plugin.sidechainSource > GetNumChannels())
+					plugin.sidechainSource = 0;
 #ifdef MODPLUG_TRACKER
 				// Provide some visual feedback
 				{

@@ -2341,7 +2341,8 @@ uint32 CSoundFile::SaveMixPlugins(std::ostream *file, bool updatePlugData)
 
 			const uint32 extraDataSize =
 				4 + sizeof(IEEE754binary32LE) + // 4 for ID and size of dryRatio
-				4 + sizeof(int32);              // Default Program
+				4 + sizeof(int32) +             // Default Program
+				(plugin.sidechainSource ? 8 + sizeof(uint16) : 0);
 			// For each extra entity, add 4 for ID, plus 4 for size of entity, plus size of entity
 
 			chunkSize += extraDataSize + 4; // +4 is for size field itself
@@ -2381,6 +2382,13 @@ uint32 CSoundFile::SaveMixPlugins(std::ostream *file, bool updatePlugData)
 				// PROG chunk does not include a size, so better make sure we always write 4 bytes here.
 				static_assert(sizeof(m_MixPlugins[i].defaultProgram) == sizeof(int32));
 				mpt::IO::WriteIntLE<int32>(f, m_MixPlugins[i].defaultProgram);
+
+				if(plugin.sidechainSource)
+				{
+					mpt::IO::WriteRaw(f, "OFSC", 4);
+					mpt::IO::WriteIntLE<uint32>(f, sizeof(uint16));
+					mpt::IO::WriteIntLE<uint16>(f, plugin.sidechainSource);
+				}
 
 				// Please, if you add any more chunks here, don't repeat history (see above) and *do* add a size field for your chunk, mmmkay?
 			}
@@ -2506,6 +2514,11 @@ void CSoundFile::ReadMixPluginChunk(FileReader &file, SNDMIXPLUGIN &plugin)
 			} else if(!memcmp(code, "PROG", 4))
 			{
 				plugin.defaultProgram = dataChunk.ReadUint32LE();
+			} else if(!memcmp(code, "OFSC", 4))
+			{
+				const auto source = dataChunk.ReadUint16LE();
+				if(source <= MAX_BASECHANNELS)
+					plugin.sidechainSource = source;
 			} else if(!memcmp(code, "MCRO", 4))
 			{
 				// Read plugin-specific macros
@@ -2682,13 +2695,25 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 		WriteModular(f, MagicLE("FCHV"), packed);
 	}
 	// Посыл: слот начала общей цепочки (16 бит) и байт доли на канал.
-	if(m_sendPlugin != 0 || std::any_of(ChnSettings.begin(), ChnSettings.end(), [](const ModChannelSettings &c) { return c.sendLevel != 0; }))
+	if(m_sendPlugins[0] != 0 || std::any_of(ChnSettings.begin(), ChnSettings.end(), [](const ModChannelSettings &c) { return c.sendLevels[0] != 0; }))
 	{
 		const CHANNELINDEX numChannels = GetNumChannels();
 		WriteModularHeader(f, MagicLE("FSND"), 2 + numChannels);
-		mpt::IO::WriteIntLE<uint16>(f, m_sendPlugin);
+		mpt::IO::WriteIntLE<uint16>(f, m_sendPlugins[0]);
 		for(CHANNELINDEX i = 0; i < numChannels; i++)
-			mpt::IO::WriteIntLE<uint8>(f, ChnSettings[i].sendLevel);
+			mpt::IO::WriteIntLE<uint8>(f, ChnSettings[i].sendLevels[0]);
+	}
+	for(size_t bus = 1; bus < NumSendBuses; bus++)
+	{
+		const auto numChannels = GetNumChannels();
+		if(m_sendPlugins[bus] == 0 && std::none_of(ChnSettings.begin(), ChnSettings.begin() + numChannels,
+			[bus](const ModChannelSettings &c) { return c.sendLevels[bus] != 0; }))
+			continue;
+		WriteModularHeader(f, MagicLE("FSN2"), 3 + numChannels);
+		mpt::IO::WriteIntLE<uint8>(f, static_cast<uint8>(bus));
+		mpt::IO::WriteIntLE<uint16>(f, m_sendPlugins[bus]);
+		for(CHANNELINDEX i = 0; i < numChannels; i++)
+			mpt::IO::WriteIntLE<uint8>(f, ChnSettings[i].sendLevels[bus]);
 	}
 	// Число чипов (полифония). Старые сборки поле пропустят и сыграют на одном.
 	// Число чипов: байт на YM2612, YM2151 и SN76489. Старые сборки читали два
@@ -3015,10 +3040,23 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 				if(size >= 2)
 				{
 					const uint16 plugin = chunk.ReadUint16LE();
-					m_sendPlugin = static_cast<PLUGINDEX>(plugin <= MAX_MIXPLUGINS ? plugin : 0);
+					m_sendPlugins[0] = static_cast<PLUGINDEX>(plugin <= MAX_MIXPLUGINS ? plugin : 0);
 					const CHANNELINDEX numChannels = std::min(static_cast<CHANNELINDEX>(std::min(size_t(size - 2), size_t(MAX_BASECHANNELS))), GetNumChannels());
 					for(CHANNELINDEX i = 0; i < numChannels; i++)
-						ChnSettings[i].sendLevel = std::min(chunk.ReadUint8(), uint8(100));
+						ChnSettings[i].sendLevels[0] = std::min(chunk.ReadUint8(), uint8(100));
+				}
+				break;
+			case MagicLE("FSN2"):
+				if(chunk.CanRead(3))
+				{
+					const auto bus = chunk.ReadUint8();
+					const auto slot = chunk.ReadUint16LE();
+					if(bus > 0 && bus < NumSendBuses)
+					{
+						m_sendPlugins[bus] = static_cast<PLUGINDEX>(slot <= MAX_MIXPLUGINS ? slot : 0);
+						for(CHANNELINDEX i = 0; i < GetNumChannels() && chunk.CanRead(1); i++)
+							ChnSettings[i].sendLevels[bus] = std::min(chunk.ReadUint8(), uint8(100));
+					}
 				}
 				break;
 			case MagicLE("FCHV"):

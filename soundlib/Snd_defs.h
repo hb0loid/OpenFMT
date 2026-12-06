@@ -53,6 +53,7 @@ inline constexpr ORDERINDEX MAX_ORDERS           = ORDERINDEX_MAX + 1;
 inline constexpr PATTERNINDEX MAX_PATTERNS       = 4000;
 inline constexpr SAMPLEINDEX MAX_SAMPLES         = 4000;
 inline constexpr INSTRUMENTINDEX MAX_INSTRUMENTS = 256;
+inline constexpr size_t NumSendBuses = 4;
 inline constexpr PLUGINDEX MAX_MIXPLUGINS        = 250;
 
 inline constexpr SEQUENCEINDEX MAX_SEQUENCES     = 50;

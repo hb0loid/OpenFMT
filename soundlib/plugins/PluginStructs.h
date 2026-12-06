@@ -74,6 +74,7 @@ struct SNDMIXPLUGIN
 	SNDMIXPLUGININFO Info = {};
 	float fDryRatio = 0;
 	int32 defaultProgram = 0;
+	CHANNELINDEX sidechainSource = 0; // One-based pattern channel
 	int32 editorX = 0, editorY = 0;
 
 #if defined(MPT_ENABLE_CHARSET_LOCALE)

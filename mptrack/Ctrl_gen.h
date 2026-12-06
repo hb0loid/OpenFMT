@@ -71,7 +71,8 @@ public:
 		HWND groupWnd = nullptr;
 	} m_mixerGeometry;
 	// Эффекты на весь микс.
-	CStatic m_masterLabel, m_sendLabel;
+	CStatic m_masterLabel;
+	CComboBox m_sendBus;
 	PluginChainCtrl m_masterChain, m_sendChain;
 	std::unique_ptr<Util::MultimediaClock> m_tapTimer;
 	bool m_editsLocked = false;
@@ -132,6 +133,7 @@ protected:
 	afx_msg void OnLoopSongChanged();
 	afx_msg void OnEnSetfocusEditSongtitle();
 	afx_msg void OnResamplingChanged();
+	afx_msg void OnSendBusChanged();
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
 };

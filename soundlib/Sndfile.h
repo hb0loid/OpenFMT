@@ -537,17 +537,35 @@ public:
 	std::array<uint16, ChipKinds> m_chipVolume;
 	// Куда смешивать голоса чипов в этом блоке (входы плагинов каналов).
 	ChipRoute m_chipRoute;
-	// Посыл: первый слот общей цепочки (с единицы, 0 — нет). Каналы отправляют
-	// в неё долю своего звука до своих эффектов (ModChannelSettings::sendLevel).
-	PLUGINDEX m_sendPlugin = 0;
-	// Вход цепочки посыла в текущем блоке; nullptr — посылов нет.
-	mixsample_t *m_sendBuffer = nullptr;
-	// Голоса чипов с посылом смешиваются сначала в свой буфер, потом делятся.
+	// First slot of each send chain (one-based).
+	std::array<PLUGINDEX, NumSendBuses> m_sendPlugins{};
+	struct MixTap
+	{
+		mixsample_t *buffer = nullptr;
+		IMixPlugin *plugin = nullptr;
+	};
+	struct VoiceTaps
+	{
+		std::array<float, NumSendBuses> levels{};
+		PLUGINDEX sidechain = PLUGINDEX_INVALID;
+		explicit operator bool() const
+		{
+			return sidechain != PLUGINDEX_INVALID || std::any_of(levels.begin(), levels.end(), [](float level) { return level > 0; });
+		}
+	};
+	std::array<MixTap, NumSendBuses> m_sendTaps{};
+	struct SidechainTap : MixTap
+	{
+		PLUGINDEX next = PLUGINDEX_INVALID;
+	};
+	std::array<SidechainTap, MAX_MIXPLUGINS> m_sidechainTaps{};
+	std::array<PLUGINDEX, MAX_BASECHANNELS> m_sidechainHeads{};
+	bool m_mixTapsActive = false;
 	struct ChipSend
 	{
 		std::vector<int32> buffer;
 		int32 *dest = nullptr;
-		float level = 0;
+		VoiceTaps taps;
 	};
 	std::vector<ChipSend> m_chipSends;
 	size_t m_chipSendsUsed = 0;
@@ -1122,7 +1140,8 @@ private:
 	const ChipRoute *PrepareChipRoute(int count);
 	void BeginSends(int count);
 	void FinishChipSends(int count);
-	float SendLevel(const ModChannel &chn, CHANNELINDEX channel) const;
+	VoiceTaps GetVoiceTaps(const ModChannel &chn, CHANNELINDEX channel, const mixsample_t *dest) const;
+	void WriteMixTaps(const VoiceTaps &taps, const mixsample_t *mixed, const mixsample_t *before, int count);
 	bool MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bool doMix);
 	std::pair<mixsample_t *, mixsample_t *> GetChannelOffsets(const ModChannel &chn, CHANNELINDEX channel);
 public:

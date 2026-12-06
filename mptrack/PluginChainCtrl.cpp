@@ -15,6 +15,8 @@
 #include "HighDPISupport.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
+#include "Reporting.h"
+#include "../soundlib/AudioCriticalSection.h"
 #include "../soundlib/plugins/PlugInterface.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -27,6 +29,7 @@ enum MenuID : UINT
 	idExpand, idDryMix, idAutoSuspend,
 	idWet0 = 100,    // ..idWet0+10: 0%..100%
 	idMode0 = 200,   // режимы смешивания
+	idSidechain0 = 1000,
 	idGain0 = 300,   // усиление
 };
 constexpr uint8 Gains[] = {5, 10, 15, 20, 30, 40};
@@ -385,6 +388,19 @@ void PluginChainCtrl::ShowMenu(int row, CPoint screen)
 			wetMenu.AppendMenu(MF_STRING | (current ? MF_CHECKED : 0), idWet0 + i, mpt::cfmt::val(i * 10) + _T("%"));
 		}
 		menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(wetMenu.Detach()), _T("&Dry / Wet"));
+		if(sndFile.GetType() == MOD_TYPE_MPT && plug.pMixPlugin && plug.pMixPlugin->HasSidechainInput())
+		{
+			CMenu sources;
+			sources.CreatePopupMenu();
+			sources.AppendMenu(MF_STRING | (!plug.sidechainSource ? MF_CHECKED : 0), idSidechain0, _T("Off"));
+			for(CHANNELINDEX chn = 0; chn < sndFile.GetNumChannels(); chn++)
+			{
+				const auto name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.ChnSettings[chn].szName);
+				const auto label = name.IsEmpty() ? MPT_CFORMAT("Channel {}")(chn + 1) : MPT_CFORMAT("{}  {}")(chn + 1, name);
+				sources.AppendMenu(MF_STRING | (plug.sidechainSource == chn + 1u ? MF_CHECKED : 0), idSidechain0 + chn + 1, label);
+			}
+			menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(sources.Detach()), _T("&Sidechain input"));
+		}
 		menu.AppendMenu(MF_SEPARATOR);
 		menu.AppendMenu(MF_STRING | (row > 0 ? 0 : MF_GRAYED), idUp, _T("Move &Up"));
 		menu.AppendMenu(MF_STRING | (row < last ? 0 : MF_GRAYED), idDown, _T("Move Do&wn"));
@@ -427,6 +443,22 @@ void PluginChainCtrl::ShowMenu(int row, CPoint screen)
 	}
 	const PLUGINDEX slot = m_chain[row];
 	SNDMIXPLUGIN &plug = sndFile.m_MixPlugins[slot];
+	if(choice >= idSidechain0 && choice - idSidechain0 <= sndFile.GetNumChannels())
+	{
+		const auto source = static_cast<CHANNELINDEX>(choice - idSidechain0);
+		if(source == plug.sidechainSource || !plug.pMixPlugin)
+			return;
+		CriticalSection lock;
+		const bool configured = plug.pMixPlugin->ConfigureSidechain(source != 0);
+		if(configured)
+			plug.sidechainSource = source;
+		lock.Leave();
+		if(configured)
+			PluginChain::Changed(*m_doc, slot);
+		else
+			Reporting::Notification("The plugin could not switch its sidechain input.", this);
+		return;
+	}
 	switch(choice)
 	{
 	case idEditor: OpenEditor(row); break;

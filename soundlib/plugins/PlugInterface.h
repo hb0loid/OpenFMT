@@ -136,6 +136,9 @@ public:
 	virtual PlugParamIndex GetNumParameters() const = 0;
 	virtual PlugParamIndex GetNumVisibleParameters() const { return GetNumParameters(); }
 	virtual PlugParamValue GetParameter(PlugParamIndex nIndex) = 0;
+	virtual bool HasSidechainInput() const { return false; }
+	virtual bool ConfigureSidechain(bool enabled) { return !enabled; }
+	virtual mixsample_t *GetSidechainBuffer() { return nullptr; }
 	virtual void SetParameter(PlugParamIndex paramIndex, PlugParamValue paramValue, PlayState *playState = nullptr, CHANNELINDEX chn = CHANNELINDEX_INVALID) = 0;
 
 	// Save parameters for storing them in a module file

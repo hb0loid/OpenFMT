@@ -294,7 +294,7 @@ void CViewGlobals::FillStrip(Strip &strip)
 	{
 		wnd->ShowWindow(show);
 	}
-	const int showSend = (hasItem && m_mode == Mode::Channels) ? SW_SHOW : SW_HIDE;
+	const int showSend = hasItem && (m_mode == Mode::Channels || sndFile.GetType() == MOD_TYPE_MPT) ? SW_SHOW : SW_HIDE;
 	strip.sendLabel.ShowWindow(showSend);
 	strip.sendSlider.ShowWindow(showSend);
 	if(!hasItem)
@@ -333,9 +333,9 @@ void CViewGlobals::FillStrip(Strip &strip)
 		strip.surround.EnableWindow(itLike);
 		strip.surround.SetCheck(settings.dwFlags[CHN_SURROUND] ? BST_CHECKED : BST_UNCHECKED);
 		strip.chain.SetTarget(plugins ? doc : nullptr, ChainTarget::ForChannel(chn));
-		strip.sendSlider.SetPos(settings.sendLevel);
+		strip.sendSlider.SetPos(settings.sendLevels[m_sendBus]);
 		strip.sendSlider.EnableWindow(plugins);
-		strip.sendLabel.SetWindowText(MPT_CFORMAT("Send: {}%")(settings.sendLevel));
+		strip.sendLabel.SetWindowText(MPT_CFORMAT("Send {}: {}%")(m_sendBus + 1, settings.sendLevels[m_sendBus]));
 	} else
 	{
 		const INSTRUMENTINDEX ins = static_cast<INSTRUMENTINDEX>(strip.item);
@@ -357,6 +357,10 @@ void CViewGlobals::FillStrip(Strip &strip)
 		strip.mute.SetCheck((instr && instr->dwFlags[INS_SETPANNING]) ? BST_CHECKED : BST_UNCHECKED);
 		strip.surround.ShowWindow(SW_HIDE);
 		strip.chain.SetTarget(plugins && instr ? doc : nullptr, ChainTarget::ForInstrument(ins));
+		const int send = instr ? instr->sendLevels[m_sendBus] : 0;
+		strip.sendSlider.SetPos(send);
+		strip.sendSlider.EnableWindow(instr && sndFile.GetType() == MOD_TYPE_MPT);
+		strip.sendLabel.SetWindowText(MPT_CFORMAT("Send {}: {}%")(m_sendBus + 1, send));
 	}
 }
 
@@ -624,19 +628,40 @@ void CViewGlobals::OnHScroll(UINT nSBCode, UINT nPos, CScrollBar *pScrollBar)
 		return;
 	if(part == partSendSlider)
 	{
-		if(m_mode != Mode::Channels || strip->item >= doc->GetNumChannels())
+		if(nSBCode == TB_ENDTRACK)
+		{
+			m_trackingInstrumentSend = false;
 			return;
-		const CHANNELINDEX chn = static_cast<CHANNELINDEX>(strip->item);
+		}
 		const uint8 level = static_cast<uint8>(std::clamp(strip->sendSlider.GetPos(), 0, 100));
 		CSoundFile &sndFile = doc->GetSoundFile();
-		if(sndFile.ChnSettings[chn].sendLevel != level)
+		if(m_mode == Mode::Channels)
 		{
+			if(strip->item >= sndFile.GetNumChannels())
+				return;
+			const auto chn = static_cast<CHANNELINDEX>(strip->item);
+			auto &send = sndFile.ChnSettings[chn].sendLevels[m_sendBus];
+			if(send == level)
+				return;
 			PrepareUndo(chn);
-			sndFile.ChnSettings[chn].sendLevel = level;
-			strip->sendLabel.SetWindowText(MPT_CFORMAT("Send: {}%")(level));
-			doc->SetModified();
+			send = level;
 			doc->UpdateAllViews(this, GeneralHint(chn).Channels());
+		} else
+		{
+			if(sndFile.GetType() != MOD_TYPE_MPT || strip->item > sndFile.GetNumInstruments())
+				return;
+			const auto ins = static_cast<INSTRUMENTINDEX>(strip->item);
+			auto *instrument = sndFile.Instruments[ins];
+			if(!instrument || instrument->sendLevels[m_sendBus] == level)
+				return;
+			if(nSBCode != TB_THUMBTRACK || !m_trackingInstrumentSend)
+				doc->GetInstrumentUndo().PrepareUndo(ins, "Instrument Send");
+			m_trackingInstrumentSend = nSBCode == TB_THUMBTRACK;
+			instrument->sendLevels[m_sendBus] = level;
+			doc->UpdateAllViews(this, InstrumentHint(ins).Info());
 		}
+		strip->sendLabel.SetWindowText(MPT_CFORMAT("Send {}: {}%")(m_sendBus + 1, level));
+		doc->SetModified();
 		return;
 	}
 	CSliderCtrl &slider = (part == partVolumeSlider) ? strip->volumeSlider : strip->panSlider;
@@ -873,10 +898,17 @@ LRESULT CViewGlobals::OnMidiMsg(WPARAM midiData_, LPARAM)
 }
 
 
-LRESULT CViewGlobals::OnModViewMsg(WPARAM wParam, LPARAM)
+LRESULT CViewGlobals::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 {
 	switch(wParam)
 	{
+		case VIEWMSG_SETSENDBUS:
+			if(lParam >= 0 && static_cast<size_t>(lParam) < NumSendBuses)
+			{
+				m_sendBus = static_cast<size_t>(lParam);
+				FillStrips();
+			}
+			return 0;
 		case VIEWMSG_SETFOCUS:
 		case VIEWMSG_SETACTIVE:
 			GetParentFrame()->SetActiveView(this);

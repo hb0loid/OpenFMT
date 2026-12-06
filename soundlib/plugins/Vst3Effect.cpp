@@ -758,7 +758,14 @@ class Vst3Effect final : public IMixPlugin
 	// Inactive buses preserve their declared channel counts with null sample buffers.
 	std::array<V3::Sample32 *, 64> m_inactiveChannels{};
 	std::vector<V3::AudioBusBuffers> m_inputs, m_outputs;
-	SB::int32 m_mainInput = -1, m_mainOutput = -1;
+	SB::int32 m_mainInput = -1, m_mainOutput = -1, m_sidechainInput = -1;
+	struct SidechainBuffer
+	{
+		std::array<mixsample_t, MIXBUFFERSIZE * 2> mix{};
+		std::array<float, MIXBUFFERSIZE> left{}, right{};
+		std::array<float *, 2> channels{left.data(), right.data()};
+	};
+	std::unique_ptr<SidechainBuffer> m_sidechain;
 	uint32 m_sampleRate = 0;
 
 
@@ -831,6 +838,13 @@ class Vst3Effect final : public IMixPlugin
 					return false;
 			}
 			buffers[bus].numChannels = V3::SpeakerArr::getChannelCount(arrangement);
+			if(direction == V3::kInput && m_sidechainInput < 0 && !active
+				&& (buffers[bus].numChannels == 1 || buffers[bus].numChannels == 2))
+			{
+				V3::BusInfo info{};
+				if(m_component->getBusInfo(V3::kAudio, direction, bus, info) == SB::kResultOk && info.busType == V3::kAux)
+					m_sidechainInput = bus;
+			}
 			buffers[bus].channelBuffers32 = m_inactiveChannels.data();
 		}
 		return true;
@@ -856,6 +870,9 @@ class Vst3Effect final : public IMixPlugin
 			|| !ConfigureAudioBuses(V3::kOutput, outputs.size(), m_mainOutput, m_outputs)
 			|| !m_mixBuffer.Initialize(2, 2))
 			return false;
+
+		if(m_pMixStruct->sidechainSource && HasSidechainInput())
+			ConfigureSidechain(true);
 
 		m_controller = Query<V3::IEditController>(m_component.get(), V3::IEditController_iid);
 		if(!m_controller)
@@ -1026,6 +1043,51 @@ public:
 	CString GetProgramName(int32) override { return {}; }
 	CString GetDefaultEffectName() override { return m_Factory.libraryName.ToCString(); }
 
+	bool HasSidechainInput() const override { return m_sidechainInput >= 0; }
+	mixsample_t *GetSidechainBuffer() override { return m_sidechain ? m_sidechain->mix.data() : nullptr; }
+	bool ConfigureSidechain(bool enabled) override
+	{
+		if(enabled == static_cast<bool>(m_sidechain))
+			return true;
+		if(!HasSidechainInput())
+			return false;
+		std::unique_ptr<SidechainBuffer> buffer;
+		if(enabled)
+		{
+			buffer.reset(new(std::nothrow) SidechainBuffer);
+			if(!buffer)
+				return false;
+		}
+		const bool wasResumed = m_isResumed;
+		Suspend();
+		const auto activate = [&](bool state)
+		{
+			return TryStateOperation([&] { return m_component->activateBus(V3::kAudio, V3::kInput, m_sidechainInput, state); });
+		};
+		const bool activated = activate(enabled);
+		if(activated)
+		{
+			m_sidechain.swap(buffer);
+			auto &bus = m_inputs[m_sidechainInput];
+			bus.channelBuffers32 = m_sidechain ? m_sidechain->channels.data() : m_inactiveChannels.data();
+			bus.silenceFlags = 0;
+		}
+		if(wasResumed)
+		{
+			Resume();
+			if(activated && !m_isResumed)
+			{
+				activate(!enabled);
+				m_sidechain.swap(buffer);
+				auto &bus = m_inputs[m_sidechainInput];
+				bus.channelBuffers32 = m_sidechain ? m_sidechain->channels.data() : m_inactiveChannels.data();
+				Resume();
+				return false;
+			}
+		}
+		return activated;
+	}
+
 	void Resume() override
 	{
 		if(m_isResumed)
@@ -1087,6 +1149,35 @@ public:
 			if(std::all_of(input.channelBuffers32[ch], input.channelBuffers32[ch] + frames, [](float sample) { return sample == 0.f; }))
 				input.silenceFlags |= uint64(1) << ch;
 			std::fill_n(output.channelBuffers32[ch], frames, 0.f);
+		}
+		if(m_sidechain)
+		{
+			auto &side = m_inputs[m_sidechainInput];
+#ifdef MPT_INTMIXER
+			const float scale = m_SndFile.GetPlayConfig().getIntToFloat();
+#else
+			const float scale = 1.0f;
+#endif
+			side.silenceFlags = (uint64(1) << side.numChannels) - 1;
+			for(uint32 i = 0; i < frames; i++)
+			{
+				const float l = static_cast<float>(m_sidechain->mix[2 * i]) * scale;
+				const float r = static_cast<float>(m_sidechain->mix[2 * i + 1]) * scale;
+				if(side.numChannels == 1)
+				{
+					m_sidechain->left[i] = (l + r) * 0.5f;
+					if(m_sidechain->left[i] != 0)
+						side.silenceFlags = 0;
+				} else
+				{
+					m_sidechain->left[i] = l;
+					m_sidechain->right[i] = r;
+					if(l != 0)
+						side.silenceFlags &= ~uint64(1);
+					if(r != 0)
+						side.silenceFlags &= ~uint64(2);
+				}
+			}
 		}
 		V3::ProcessContext context{};
 		context.sampleRate = m_sampleRate;

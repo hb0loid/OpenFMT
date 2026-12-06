@@ -266,6 +266,16 @@ CHANNELINDEX CModDoc::ReArrangeChannels(const std::vector<CHANNELINDEX> &newOrde
 		}
 	}
 
+	for(auto &plug : m_SndFile.m_MixPlugins)
+	{
+		if(!plug.sidechainSource)
+			continue;
+		const auto source = plug.sidechainSource <= oldNumChannels ? newIndex[plug.sidechainSource - 1] : CHANNELINDEX_INVALID;
+		if(source == CHANNELINDEX_INVALID && plug.pMixPlugin)
+			plug.pMixPlugin->ConfigureSidechain(false);
+		plug.sidechainSource = source == CHANNELINDEX_INVALID ? 0 : source + 1;
+	}
+
 	// Reassign NNA channels (note: if we increase the number of channels, the lowest-indexed NNA channels will still be lost)
 	const auto muteFlag = CSoundFile::GetChannelMuteFlag();
 	for(CHANNELINDEX chn = oldNumChannels; chn < MAX_CHANNELS; chn++)
@@ -645,6 +655,9 @@ PLUGINDEX CModDoc::RemovePlugs(const std::vector<bool> &keepMask)
 
 		plug.Destroy();
 		mpt::reconstruct(plug);
+		for(auto &start : m_SndFile.m_sendPlugins)
+			if(start == nPlug + 1u)
+				start = 0;
 
 		for(PLUGINDEX srcPlugSlot = 0; srcPlugSlot < nPlug; srcPlugSlot++)
 		{

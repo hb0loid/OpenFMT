@@ -102,6 +102,7 @@ struct ModInstrument
 	uint8 nMidiChannel = 0;  // MIDI Channel (1...16). 0 = Don't send. 17 = Mapped (Send to tracker channel modulo 16).
 	uint8 nMidiDrumKey = 0;  // Drum set note mapping (currently only used by the .MID loader)
 	int8 midiPWD = 2;        // MIDI Pitch Wheel Depth and CMD_FINETUNE depth in semitones
+	std::array<uint8, NumSendBuses> sendLevels{};
 	PLUGINDEX nMixPlug = 0;  // Plugin assigned to this instrument (0 = no plugin, 1 = first plugin)
 
 	PlugVelocityHandling pluginVelocityHandling = PLUGIN_VELOCITYHANDLING_CHANNEL;  // How to deal with plugin velocity

@@ -28,7 +28,7 @@ struct ChainTarget
 	static ChainTarget ForChannel(CHANNELINDEX chn) { return {Channel, chn}; }
 	static ChainTarget ForInstrument(INSTRUMENTINDEX ins) { return {Instrument, ins}; }
 	static ChainTarget ForMaster() { return {Master, 0}; }
-	static ChainTarget ForSend() { return {Send, 0}; }
+	static ChainTarget ForSend(uint32 bus) { return {Send, bus}; }
 };
 
 namespace PluginChain

@@ -49,6 +49,7 @@ BEGIN_MESSAGE_MAP(CCtrlGeneral, CModControlDlg)
 	ON_MESSAGE(WM_MOD_UPDATEPOSITION,    &CCtrlGeneral::OnUpdatePosition)
 	ON_EN_SETFOCUS(IDC_EDIT_SONGTITLE,   &CCtrlGeneral::OnEnSetfocusEditSongtitle)
 	ON_EN_KILLFOCUS(IDC_EDIT_RESTARTPOS, &CCtrlGeneral::OnRestartPosDone)
+	ON_CBN_SELCHANGE(0x4403,             &CCtrlGeneral::OnSendBusChanged)
 	ON_CBN_SELCHANGE(IDC_COMBO1,         &CCtrlGeneral::OnResamplingChanged)
 	//}}AFX_MSG_MAP
 END_MESSAGE_MAP()
@@ -222,8 +223,11 @@ void CCtrlGeneral::CreateMixer()
 	m_masterLabel.Create(_T("Master effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(), this);
 	m_masterLabel.SetFont(font);
 	m_masterChain.Create(this, 0x4401);
-	m_sendLabel.Create(_T("Send effects:"), WS_CHILD | WS_VISIBLE | SS_LEFT, CRect(), this);
-	m_sendLabel.SetFont(font);
+	m_sendBus.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST, CRect(), this, 0x4403);
+	m_sendBus.SetFont(font);
+	for(size_t bus = 0; bus < NumSendBuses; bus++)
+		m_sendBus.AddString(MPT_CFORMAT("Send bus {}")(bus + 1));
+	m_sendBus.SetCurSel(0);
 	m_sendChain.Create(this, 0x4402);
 	UpdateChipsShown();
 	LayoutMixer();
@@ -302,8 +306,11 @@ void CCtrlGeneral::LayoutMixer()
 	m_masterChain.SetWindowPos(nullptr, left, masterTop + label, width, masterBottom - masterTop - label, flags);
 	// Цепочка посыла: каналы шлют в неё долю звука регулятором Send на полоске.
 	const int sendLeft = left + width + gap * 2;
-	m_sendLabel.SetWindowPos(nullptr, sendLeft, masterTop, width, label, flags);
-	m_sendChain.SetWindowPos(nullptr, sendLeft, masterTop + label, width, masterBottom - masterTop - label, flags);
+	m_sendBus.SetWindowPos(nullptr, sendLeft, masterTop, width, label * (NumSendBuses + 2), flags);
+	CRect sendBox;
+	m_sendBus.GetWindowRect(&sendBox);
+	const int sendTop = masterTop + sendBox.Height() + gap;
+	m_sendChain.SetWindowPos(nullptr, sendLeft, sendTop, width, std::max(0, masterBottom - sendTop), flags);
 
 	// Индикатор уровня — в конец ряда.
 	const int vuX = sendLeft + width + gap * 2;
@@ -477,7 +484,11 @@ void CCtrlGeneral::UpdateView(UpdateHint hint, CObject *pHint)
 		if(updateAll)
 		{
 			m_masterChain.SetTarget(m_sndFile.GetModSpecifications().supportsPlugins ? &m_modDoc : nullptr, ChainTarget::ForMaster());
-			m_sendChain.SetTarget(m_sndFile.GetModSpecifications().supportsPlugins ? &m_modDoc : nullptr, ChainTarget::ForSend());
+			const bool extendedSends = m_sndFile.GetType() == MOD_TYPE_MPT;
+			m_sendBus.EnableWindow(extendedSends);
+			if(!extendedSends)
+				m_sendBus.SetCurSel(0);
+			OnSendBusChanged();
 		} else if(hint.ToType<PluginHint>().GetType()[HINT_MIXPLUGINS | HINT_PLUGINNAMES])
 		{
 			m_masterChain.Refresh();
@@ -1010,6 +1021,14 @@ CString CCtrlGeneral::GetToolTipText(UINT uId, HWND) const
 void CCtrlGeneral::OnEnSetfocusEditSongtitle()
 {
 	m_EditTitle.SetLimitText(m_sndFile.GetModSpecifications().modNameLengthMax);
+}
+
+
+void CCtrlGeneral::OnSendBusChanged()
+{
+	const auto bus = static_cast<uint32>(std::max(0, m_sendBus.GetCurSel()));
+	m_sendChain.SetTarget(m_sndFile.GetModSpecifications().supportsPlugins ? &m_modDoc : nullptr, ChainTarget::ForSend(bus));
+	PostViewMessage(VIEWMSG_SETSENDBUS, bus);
 }
 
 

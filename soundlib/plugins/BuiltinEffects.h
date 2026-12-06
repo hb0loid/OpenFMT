@@ -147,6 +147,9 @@ public:
 	static constexpr uint32 PluginID = MagicLE("OFCP");
 	static IMixPlugin *Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
 	BusCompressor(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+	bool HasSidechainInput() const override { return true; }
+	bool ConfigureSidechain(bool) override { return true; }
+	mixsample_t *GetSidechainBuffer() override { return m_sidechain.data(); }
 #ifdef MODPLUG_TRACKER
 	CString GetDefaultEffectName() override { return _T("Bus Compressor"); }
 #endif
@@ -164,6 +167,7 @@ public:
 protected:
 #endif
 	float m_threshold = 0, m_ratio = 1, m_knee = 0, m_attack = 0, m_release = 0, m_makeup = 1, m_mix = 1;
+	std::array<mixsample_t, MIXBUFFERSIZE * 2> m_sidechain{};
 	float m_reduction = 0;  // текущее ослабление, дБ (<= 0)
 };
 

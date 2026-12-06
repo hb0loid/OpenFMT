@@ -277,6 +277,17 @@ struct PropertyWriterPitchTempoLock
 	const bool m_intPart;
 };
 
+struct PropertyWriterSends
+{
+	static constexpr auto IsPropertyNeeded = IsPropertyNonDefault<&ModInstrument::sendLevels>;
+	static constexpr uint16 Size() noexcept { return NumSendBuses; }
+	void Write(std::ostream &file, const ModInstrument &ins)
+	{
+		for(const uint8 level : ins.sendLevels)
+			mpt::IO::WriteIntLE(file, level);
+	}
+};
+
 template <typename PropertyWriter>
 static void WriteProperty(std::ostream &f, uint32 code, mpt::span<const ModInstrument *const> instruments, PropertyWriter property)
 {
@@ -349,6 +360,7 @@ void CSoundFile::SaveExtendedInstrumentProperties(mpt::span<const ModInstrument 
 
 	if(forceType & MOD_TYPE_MPT)
 	{
+		WriteProperty(f, MagicBE("ISND"), instruments, PropertyWriterSends{});
 		uint32 maxNodes[3] = { 0, 0, 0 };
 		for(const ModInstrument *ins : instruments)
 		{
@@ -496,6 +508,10 @@ static void ReadInstrumentHeaderField(ModInstrument &ins, uint32 fcode, FileRead
 	case MagicBE("VE[."): ReadEnvelopeValues(file, size, ins.VolEnv); break;
 	case MagicBE("PE[."): ReadEnvelopeValues(file, size, ins.PanEnv); break;
 	case MagicBE("PiE["): ReadEnvelopeValues(file, size, ins.PitchEnv); break;
+	case MagicBE("ISND"):
+		for(size_t bus = 0; bus < std::min<size_t>(size, NumSendBuses); bus++)
+			ins.sendLevels[bus] = std::min(file.ReadUint8(), uint8(100));
+		break;
 	case MagicBE("MiP."): ReadInt(file, size, ins.nMixPlug); break;
 	case MagicBE("VR.."): ReadInt(file, size, ins.nVolRampUp); break;
 	case MagicBE("CS.."): ReadInt(file, size, ins.nCutSwing); break;

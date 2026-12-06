@@ -17,6 +17,8 @@
 #include "FTInstrDlg.h"
 #include "../common/mptStringBuffer.h"
 #include "../tracklib/SampleEdit.h"
+#include "../soundlib/AudioCriticalSection.h"
+#include "../soundlib/plugins/PlugInterface.h"
 #include "../soundlib/SampleCopy.h"
 #include "../soundlib/modsmp_ctrl.h"
 
@@ -33,6 +35,13 @@ static constexpr size_t MAX_UNDO_LEVEL = 100'000;  // 100,000 undo steps for eac
 struct CPatternUndo::UndoInfo
 {
 	std::vector<ModChannelSettings> channelInfo;  // Optional old channel information (pan / volume / etc.)
+	struct SidechainRoute
+	{
+		PLUGINDEX slot;
+		int32 pluginType, pluginID;
+		CHANNELINDEX source;
+	};
+	std::vector<SidechainRoute> sidechains;
 	std::vector<ModCommand> content;              // Rescued pattern content
 	const char *description;                      // Name of this undo action
 	ROWINDEX numPatternRows;                      // Original number of pattern rows (in case of resize, DELETE_PATTERN in case of deletion)
@@ -155,6 +164,15 @@ bool CPatternUndo::PrepareBuffer(undobuf_t &buffer, PATTERNINDEX pattern, CHANNE
 	if(storeChannelInfo)
 	{
 		undo.channelInfo.assign(sndFile.ChnSettings.begin() + firstChn, sndFile.ChnSettings.begin() + firstChn + numChns);
+		if(!onlyChannelInfo)
+		{
+			for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; slot++)
+			{
+				const auto &plug = sndFile.m_MixPlugins[slot];
+				if(plug.sidechainSource || (plug.pMixPlugin && plug.pMixPlugin->HasSidechainInput()))
+					undo.sidechains.push_back({slot, plug.Info.dwPluginId1, plug.Info.dwPluginId2, plug.sidechainSource});
+			}
+		}
 	}
 
 	buffer.push_back(std::move(undo));
@@ -218,6 +236,20 @@ PATTERNINDEX CPatternUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linke
 		if(undo.firstChannel + undo.channelInfo.size() <= sndFile.GetNumChannels())
 		{
 			std::move(undo.channelInfo.cbegin(), undo.channelInfo.cend(), std::begin(sndFile.ChnSettings) + undo.firstChannel);
+		}
+
+		if(!undo.sidechains.empty())
+		{
+			CriticalSection lock;
+			for(const auto &route : undo.sidechains)
+			{
+				auto &plug = sndFile.m_MixPlugins[route.slot];
+				if(plug.Info.dwPluginId1 != route.pluginType || plug.Info.dwPluginId2 != route.pluginID
+					|| route.source > sndFile.GetNumChannels() || plug.sidechainSource == route.source)
+					continue;
+				if(!plug.pMixPlugin || plug.pMixPlugin->ConfigureSidechain(route.source != 0))
+					plug.sidechainSource = route.source;
+			}
 		}
 
 		// Channel mute status might have changed...
