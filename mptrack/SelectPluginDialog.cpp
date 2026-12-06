@@ -215,7 +215,7 @@ void CSelectPluginDlg::OnOK()
 				{
 					if(pFactory->pluginId1 == kVst3Magic)
 					{
-						Reporting::Notification(MPT_UFORMAT("Could not start the VST3 effect {}. OpenFMT requires a supported stereo main input and output.")
+						Reporting::Notification(MPT_UFORMAT("Could not start the VST3 effect {}. Check that its main audio buses and, for instruments, note input are supported.")
 							(pFactory->libraryName.ToUnicode()), this);
 					}
 					MemsetZero(m_pPlugin->Info);

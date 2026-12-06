@@ -214,7 +214,7 @@ double IMixPlugin::GetOutputLatency() const
 }
 
 
-void IMixPlugin::ProcessMixOps(float * MPT_RESTRICT pOutL, float * MPT_RESTRICT pOutR, float * MPT_RESTRICT leftPlugOutput, float * MPT_RESTRICT rightPlugOutput, uint32 numFrames)
+void IMixPlugin::ProcessMixOps(float * MPT_RESTRICT pOutL, float * MPT_RESTRICT pOutR, float * MPT_RESTRICT leftPlugOutput, float * MPT_RESTRICT rightPlugOutput, uint32 numFrames, bool includeDry)
 {
 /*	float *leftPlugOutput;
 	float *rightPlugOutput;
@@ -257,8 +257,9 @@ void IMixPlugin::ProcessMixOps(float * MPT_RESTRICT pOutL, float * MPT_RESTRICT 
 	wetRatio *= m_fGain;
 	dryRatio *= m_fGain;
 
-	float * MPT_RESTRICT plugInputL = m_mixBuffer.GetInputBuffer(0);
-	float * MPT_RESTRICT plugInputR = m_mixBuffer.GetInputBuffer(1);
+	static constexpr std::array<float, MIXBUFFERSIZE> silence{};
+	const float *plugInputL = includeDry ? m_mixBuffer.GetInputBuffer(0) : silence.data();
+	const float *plugInputR = includeDry ? m_mixBuffer.GetInputBuffer(1) : silence.data();
 
 	// Mix operation
 	switch(mixop)

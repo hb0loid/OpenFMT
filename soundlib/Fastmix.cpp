@@ -846,6 +846,71 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 
 	const bool positionChanged = HasPositionChanged();
 
+	std::bitset<MAX_MIXPLUGINS> preparedInstruments;
+	if(m_activeSendCount)
+	{
+		// A synth has a single audio output mix, so only use strip-level sends when
+		// that slot belongs to one tracker instrument. Render it ahead of any returns.
+		std::array<const ModInstrument *, MAX_MIXPLUGINS> owners{};
+		std::bitset<MAX_MIXPLUGINS> sharedSlots;
+		for(INSTRUMENTINDEX i = 1; i <= GetNumInstruments(); i++)
+		{
+			const auto *instrument = Instruments[i];
+			if(!instrument || !instrument->nMixPlug || instrument->nMixPlug > MAX_MIXPLUGINS)
+				continue;
+			const auto slot = instrument->nMixPlug - 1;
+			if(owners[slot])
+				sharedSlots.set(slot);
+			else
+				owners[slot] = instrument;
+		}
+		for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; slot++)
+		{
+			const auto *instrument = owners[slot];
+			if(!instrument || sharedSlots[slot])
+				continue;
+			auto &plug = m_MixPlugins[slot];
+			auto *synth = plug.pMixPlugin;
+			if(!synth || !synth->SupportsInstrumentSend() || !synth->m_mixBuffer.Ok() || plug.IsBypassed()
+				|| (plug.IsAutoSuspendable() && (synth->m_MixState.dwFlags & SNDMIXPLUGINSTATE::psfSilenceBypass)))
+				continue;
+
+			std::array<float, MIXBUFFERSIZE> left, right;
+			for(size_t i = 0; i < m_activeSendCount; i++)
+			{
+				const auto bus = m_activeSendBuses[i];
+				const uint8 level = instrument->sendLevels[bus];
+				auto *target = m_sendTaps[bus].plugin;
+				if(!level || target == synth || m_sendPlugins[bus] - 1 == plug.GetOutputPlugin() || !target->m_mixBuffer.Ok())
+					continue;
+				if(!preparedInstruments[slot])
+				{
+					std::fill_n(left.data(), nCount, 0.0f);
+					std::fill_n(right.data(), nCount, 0.0f);
+					if(positionChanged)
+						synth->PositionChanged();
+					synth->RenderInstrumentSend(left.data(), right.data(), nCount);
+					preparedInstruments.set(slot);
+				}
+				const float gain = std::min(level, uint8(100)) / 100.0f;
+				auto *inL = target->m_mixBuffer.GetInputBuffer(0);
+				auto *inR = target->m_mixBuffer.GetInputBuffer(1);
+				bool nonzero = false;
+				for(uint32 sample = 0; sample < nCount; sample++)
+				{
+					inL[sample] += left[sample] * gain;
+					inR[sample] += right[sample] * gain;
+					nonzero |= left[sample] != 0.0f || right[sample] != 0.0f;
+				}
+				if(nonzero)
+				{
+					target->m_MixState.dwFlags |= SNDMIXPLUGINSTATE::psfHasInput;
+					target->ResetSilence();
+				}
+			}
+		}
+	}
+
 	// Process Plugins
 	for(PLUGINDEX plug = 0; plug < MAX_MIXPLUGINS; plug++)
 	{
@@ -964,7 +1029,7 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 				}
 			} else
 			{
-				if(positionChanged)
+				if(positionChanged && !preparedInstruments[plug])
 					pObject->PositionChanged();
 				pObject->Process(pOutL, pOutR, nCount);
 

@@ -139,6 +139,8 @@ public:
 	virtual bool HasSidechainInput() const { return false; }
 	virtual bool ConfigureSidechain(bool enabled) { return !enabled; }
 	virtual mixsample_t *GetSidechainBuffer() { return nullptr; }
+	virtual bool SupportsInstrumentSend() const { return false; }
+	virtual void RenderInstrumentSend(float *, float *, uint32) {}
 	virtual void SetParameter(PlugParamIndex paramIndex, PlugParamValue paramValue, PlayState *playState = nullptr, CHANNELINDEX chn = CHANNELINDEX_INVALID) = 0;
 
 	// Save parameters for storing them in a module file
@@ -146,7 +148,7 @@ public:
 	// Restore parameters from module file
 	virtual void RestoreAllParameters(int32 program);
 	virtual void Process(float *pOutL, float *pOutR, uint32 numFrames) = 0;
-	void ProcessMixOps(float *pOutL, float *pOutR, float *leftPlugOutput, float *rightPlugOutput, uint32 numFrames);
+	void ProcessMixOps(float *pOutL, float *pOutR, float *leftPlugOutput, float *rightPlugOutput, uint32 numFrames, bool includeDry = true);
 	// Render silence and return the highest resulting output level
 	virtual float RenderSilence(uint32 numSamples);
 

@@ -31,6 +31,8 @@
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
+#include "pluginterfaces/vst/ivstevents.h"
+#include "pluginterfaces/vst/ivstmidicontrollers.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/vst/ivstmessage.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
@@ -314,6 +316,29 @@ public:
 		queue.offset = 0;
 		queue.value = value;
 		queue.count = 1;
+	}
+};
+
+class EventList final : public HostInterface<V3::IEventList>
+{
+public:
+	static constexpr size_t Capacity = 4096;
+	std::vector<V3::Event> events;
+	EventList() : HostInterface(V3::IEventList_iid) { events.reserve(Capacity); }
+	SB::int32 PLUGIN_API getEventCount() override { return static_cast<SB::int32>(events.size()); }
+	SB::tresult PLUGIN_API getEvent(SB::int32 index, V3::Event &event) override
+	{
+		if(index < 0 || static_cast<size_t>(index) >= events.size())
+			return SB::kInvalidArgument;
+		event = events[index];
+		return SB::kResultOk;
+	}
+	SB::tresult PLUGIN_API addEvent(V3::Event &event) override
+	{
+		if(events.size() >= Capacity)
+			return SB::kOutOfMemory;
+		events.push_back(event);
+		return SB::kResultOk;
 	}
 };
 
@@ -701,7 +726,7 @@ bool TryStateOperation(const Call &call)
 	return success;
 }
 
-class Vst3Effect final : public IMixPlugin
+class Vst3Effect final : public IMidiPlugin
 {
 	class ComponentHandler final : public HostInterface<V3::IComponentHandler>
 	{
@@ -766,11 +791,40 @@ class Vst3Effect final : public IMixPlugin
 		std::array<float *, 2> channels{left.data(), right.data()};
 	};
 	std::unique_ptr<SidechainBuffer> m_sidechain;
+	struct MidiInput
+	{
+		struct Note
+		{
+			SB::int32 id;
+			CHANNELINDEX trackerChannel;
+			uint8 channel, pitch;
+		};
+		static constexpr size_t MaxNotes = 1024;
+		using ControllerMap = std::array<V3::ParamID, V3::kCtrlProgramChange + 1>;
+		EventList eventList;
+		std::vector<Note> notes;
+		std::array<ControllerMap, 16> mapping;
+		std::vector<std::pair<V3::ParamID, float>> pending;
+		SB::int32 bus = 0;
+		SB::int32 nextID = 1;
+		int channels = 1;
+		CHANNELINDEX trackerChannel = CHANNELINDEX_INVALID;
+		MidiInput()
+		{
+			notes.reserve(MaxNotes);
+			pending.reserve(mapping.size() * mapping[0].size());
+			for(auto &map : mapping)
+				map.fill(V3::kNoParamId);
+		}
+	};
+	std::unique_ptr<MidiInput> m_midi;
+	int m_outputChannels = 2;
+	std::optional<bool> m_preparedInstrument;
 	uint32 m_sampleRate = 0;
 
 
 	Vst3Effect(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
-		: IMixPlugin(factory, song, slot)
+		: IMidiPlugin(factory, song, slot)
 	{
 	}
 
@@ -800,12 +854,84 @@ class Vst3Effect final : public IMixPlugin
 			if(value >= 0.0f)
 				m_changes.Add(m_parameters[i].id, value);
 		}
+		if(m_midi)
+		{
+			for(const auto &[id, value] : m_midi->pending)
+			{
+				SB::int32 queueIndex = 0, pointIndex = 0;
+				if(auto *queue = m_changes.addParameterData(id, queueIndex))
+					queue->addPoint(0, value, pointIndex);
+			}
+			m_midi->pending.clear();
+		}
+	}
+
+	bool ConfigureEventInput()
+	{
+		const auto count = std::min<SB::int32>(m_component->getBusCount(V3::kEvent, V3::kInput), 64);
+		for(SB::int32 bus = 0; bus < count; bus++)
+		{
+			V3::BusInfo info{};
+			if(m_component->getBusInfo(V3::kEvent, V3::kInput, bus, info) != SB::kResultOk)
+				continue;
+			if(info.busType != V3::kMain || info.channelCount < 1)
+				continue;
+			if(m_component->activateBus(V3::kEvent, V3::kInput, bus, true) != SB::kResultOk)
+				continue;
+			m_midi = std::make_unique<MidiInput>();
+			m_midi->bus = bus;
+			m_midi->channels = std::min<int>(info.channelCount, static_cast<int>(m_midi->mapping.size()));
+			if(auto mapping = Query<V3::IMidiMapping>(m_controller.get(), V3::IMidiMapping_iid))
+			{
+				size_t assignments = 0;
+				for(SB::int16 ch = 0; ch < m_midi->channels; ch++)
+				{
+					for(V3::CtrlNumber ctl = 0; ctl <= V3::kCtrlProgramChange; ctl++)
+					{
+						V3::ParamID id = V3::kNoParamId;
+						if(mapping->getMidiControllerAssignment(bus, ch, ctl, id) == SB::kResultOk && id != V3::kNoParamId)
+						{
+							m_midi->mapping[ch][ctl] = id;
+							assignments++;
+						}
+					}
+				}
+				m_changes.queues.resize(m_parameters.size() + assignments);
+			}
+			return true;
+		}
+		return false;
+	}
+
+	void QueueMappedController(uint8 channel, V3::CtrlNumber controller, float value)
+	{
+		const auto id = m_midi->mapping[channel][controller];
+		if(id == V3::kNoParamId)
+			return;
+		auto &pending = m_midi->pending;
+		const auto existing = std::find_if(pending.begin(), pending.end(), [id](const auto &item) { return item.first == id; });
+		if(existing != pending.end())
+			existing->second = value;
+		else if(pending.size() < pending.capacity())
+			pending.emplace_back(id, value);
+	}
+
+	V3::Event NoteOff(const MidiInput::Note &note, float velocity) const
+	{
+		V3::Event event{};
+		event.busIndex = m_midi->bus;
+		event.type = V3::Event::kNoteOffEvent;
+		event.noteOff.channel = note.channel;
+		event.noteOff.pitch = note.pitch;
+		event.noteOff.noteId = note.id;
+		event.noteOff.velocity = velocity;
+		return event;
 	}
 
 	bool ReadAudioBuses(V3::BusDirection direction, std::vector<V3::SpeakerArrangement> &arrangements, SB::int32 &main)
 	{
 		const auto count = m_component->getBusCount(V3::kAudio, direction);
-		if(count < 1 || count > 64)
+		if(count < 0 || count > 64)
 			return false;
 		arrangements.resize(count);
 		for(SB::int32 bus = 0; bus < count; bus++)
@@ -817,7 +943,7 @@ class Vst3Effect final : public IMixPlugin
 			if(info.busType == V3::kMain && main < 0)
 				main = bus;
 		}
-		return main >= 0;
+		return main >= 0 || (IsInstrument() && direction == V3::kInput);
 	}
 
 	bool ConfigureAudioBuses(V3::BusDirection direction, size_t count, SB::int32 main, std::vector<V3::AudioBusBuffers> &buffers)
@@ -827,7 +953,8 @@ class Vst3Effect final : public IMixPlugin
 		{
 			V3::SpeakerArrangement arrangement{};
 			if(m_processor->getBusArrangement(direction, bus, arrangement) != SB::kResultOk
-				|| (bus == main && arrangement != V3::SpeakerArr::kStereo))
+				|| (bus == main && arrangement != V3::SpeakerArr::kStereo
+					&& !(IsInstrument() && direction == V3::kOutput && arrangement == V3::SpeakerArr::kMono)))
 				return false;
 			const bool active = bus == main;
 			if(m_component->activateBus(V3::kAudio, direction, bus, active) != SB::kResultOk)
@@ -864,13 +991,16 @@ class Vst3Effect final : public IMixPlugin
 		if(!ReadAudioBuses(V3::kInput, inputs, m_mainInput)
 			|| !ReadAudioBuses(V3::kOutput, outputs, m_mainOutput))
 			return false;
-		inputs[m_mainInput] = outputs[m_mainOutput] = V3::SpeakerArr::kStereo;
+		if(m_mainInput >= 0)
+			inputs[m_mainInput] = V3::SpeakerArr::kStereo;
+		outputs[m_mainOutput] = V3::SpeakerArr::kStereo;
 		m_processor->setBusArrangements(inputs.data(), static_cast<SB::int32>(inputs.size()), outputs.data(), static_cast<SB::int32>(outputs.size()));
 		if(!ConfigureAudioBuses(V3::kInput, inputs.size(), m_mainInput, m_inputs)
 			|| !ConfigureAudioBuses(V3::kOutput, outputs.size(), m_mainOutput, m_outputs)
 			|| !m_mixBuffer.Initialize(2, 2))
 			return false;
 
+		m_outputChannels = m_outputs[m_mainOutput].numChannels;
 		if(m_pMixStruct->sidechainSource && HasSidechainInput())
 			ConfigureSidechain(true);
 
@@ -918,6 +1048,12 @@ class Vst3Effect final : public IMixPlugin
 			ReadControllerState();
 		}
 
+		if(IsInstrument())
+		{
+			if(!ConfigureEventInput())
+				return false;
+			RecalculateGain();
+		}
 		Resume();
 		if(!m_isResumed)
 			return false;
@@ -1002,10 +1138,160 @@ public:
 	int32 GetNumPrograms() const override { return 0; }
 	int32 GetCurrentProgram() override { return 0; }
 	void SetCurrentProgram(int32) override {}
-	int GetNumInputChannels() const override { return 2; }
-	int GetNumOutputChannels() const override { return 2; }
-	bool IsInstrument() const override { return false; }
-	bool CanRecieveMidiEvents() override { return false; }
+	int GetNumInputChannels() const override { return m_mainInput >= 0 ? 2 : 0; }
+	int GetNumOutputChannels() const override { return m_outputChannels; }
+	bool IsInstrument() const override { return m_Factory.isInstrument; }
+	bool CanRecieveMidiEvents() override { return m_midi != nullptr; }
+
+	void MidiCommand(const ModInstrument &instr, uint16 note, uint16 vol, CHANNELINDEX trackChannel) override
+	{
+		if(!m_midi)
+			return;
+		CriticalSection lock;
+		const auto previous = std::exchange(m_midi->trackerChannel, trackChannel);
+		if(note == NOTE_NOTECUT && trackChannel < MAX_CHANNELS)
+		{
+			std::erase_if(m_midi->notes, [&](const auto &active)
+			{
+				if(active.trackerChannel != trackChannel)
+					return false;
+				auto event = NoteOff(active, 0.0f);
+				m_midi->eventList.addEvent(event);
+				return true;
+			});
+		}
+		IMidiPlugin::MidiCommand(instr, note, vol, trackChannel);
+		m_midi->trackerChannel = previous;
+	}
+
+	void MoveChannel(CHANNELINDEX from, CHANNELINDEX to) override
+	{
+		if(!m_midi)
+			return;
+		IMidiPlugin::MoveChannel(from, to);
+		for(auto &note : m_midi->notes)
+			if(note.trackerChannel == from)
+				note.trackerChannel = to;
+	}
+
+	bool MidiSend(mpt::const_byte_span bytes) override
+	{
+		if(!m_midi || bytes.empty())
+			return false;
+		CriticalSection lock;
+		auto &midi = *m_midi;
+		const uint8 status = mpt::byte_cast<uint8>(bytes[0]);
+		const uint8 channel = status & 0x0f, type = status & 0xf0;
+		if(channel >= midi.channels || bytes.size() < 2)
+			return false;
+		const uint8 key = mpt::byte_cast<uint8>(bytes[1]) & 0x7f;
+		const uint8 value = bytes.size() >= 3 ? mpt::byte_cast<uint8>(bytes[2]) & 0x7f : 0;
+		const float normalized = value / 127.0f;
+		const auto room = [&] { return midi.eventList.events.size() + midi.notes.size() + 2 <= EventList::Capacity; };
+		if(type == MIDIEvents::evNoteOn && value)
+		{
+			if(midi.notes.size() >= MidiInput::MaxNotes || !room())
+				return false;
+			const auto id = midi.nextID;
+			if(midi.nextID == std::numeric_limits<SB::int32>::max())
+				midi.nextID = 1;
+			else
+				midi.nextID++;
+			V3::Event event{};
+			event.busIndex = midi.bus;
+			event.type = V3::Event::kNoteOnEvent;
+			event.noteOn.channel = channel;
+			event.noteOn.pitch = key;
+			event.noteOn.noteId = id;
+			event.noteOn.velocity = normalized;
+			if(!IsSongPlaying())
+				event.flags = V3::Event::kIsLive;
+			midi.notes.push_back({id, midi.trackerChannel, channel, key});
+			midi.eventList.addEvent(event);
+		} else if(type == MIDIEvents::evNoteOff || type == MIDIEvents::evNoteOn)
+		{
+			const auto note = std::find_if(midi.notes.begin(), midi.notes.end(), [&](const auto &active)
+			{
+				return active.channel == channel && active.pitch == key
+					&& (midi.trackerChannel == CHANNELINDEX_INVALID || active.trackerChannel == midi.trackerChannel);
+			});
+			if(note != midi.notes.end())
+			{
+				auto event = NoteOff(*note, normalized);
+				midi.eventList.addEvent(event);
+				midi.notes.erase(note);
+			}
+		} else if(type == MIDIEvents::evControllerChange)
+		{
+			if(midi.trackerChannel == CHANNELINDEX_INVALID && (key == MIDIEvents::MIDICC_AllNotesOff || key == MIDIEvents::MIDICC_AllSoundOff))
+			{
+				std::erase_if(midi.notes, [&](const auto &note)
+				{
+					if(note.channel != channel)
+						return false;
+					auto event = NoteOff(note, 0.0f);
+					midi.eventList.addEvent(event);
+					return true;
+				});
+			}
+			if(midi.trackerChannel == CHANNELINDEX_INVALID || (key != MIDIEvents::MIDICC_AllNotesOff && key != MIDIEvents::MIDICC_AllSoundOff))
+				QueueMappedController(channel, key, normalized);
+		} else if(type == MIDIEvents::evPitchBend)
+		{
+			QueueMappedController(channel, V3::kPitchBend, (key | (value << 7)) / 16383.0f);
+		} else if(type == MIDIEvents::evChannelAftertouch)
+		{
+			QueueMappedController(channel, V3::kAfterTouch, key / 127.0f);
+		} else if(type == MIDIEvents::evProgramChange)
+		{
+			QueueMappedController(channel, V3::kCtrlProgramChange, key / 127.0f);
+		} else if(type == MIDIEvents::evPolyAftertouch && room())
+		{
+			V3::Event event{};
+			event.busIndex = midi.bus;
+			event.type = V3::Event::kPolyPressureEvent;
+			event.polyPressure.channel = channel;
+			event.polyPressure.pitch = key;
+			event.polyPressure.pressure = normalized;
+			event.polyPressure.noteId = -1;
+			midi.eventList.addEvent(event);
+		} else
+		{
+			return false;
+		}
+		ResetSilence();
+		return true;
+	}
+
+	void HardAllNotesOff() override
+	{
+		if(!m_midi)
+			return;
+		CriticalSection lock;
+		std::erase_if(m_midi->eventList.events, [](const auto &event) { return event.type != V3::Event::kNoteOffEvent; });
+		for(const auto &note : m_midi->notes)
+		{
+			auto event = NoteOff(note, 0.0f);
+			m_midi->eventList.addEvent(event);
+		}
+		m_midi->notes.clear();
+		for(uint8 channel = 0; channel < m_midi->channels; channel++)
+		{
+			auto &state = m_MidiCh[channel];
+			for(auto &key : state.noteOnMap)
+				std::fill(std::begin(key), std::end(key), 0);
+			state.ResetProgram(m_SndFile.m_playBehaviour[kPluginDefaultProgramAndBank1]);
+			state.midiPitchBendPos = EncodePitchBendParam(MIDIEvents::pitchBendCentre);
+			QueueMappedController(channel, V3::kPitchBend, 0.5f);
+			QueueMappedController(channel, MIDIEvents::MIDICC_HoldPedal_OnOff, 0.0f);
+		}
+		if(m_isResumed)
+		{
+			std::array<float, 64> left{}, right{};
+			Process(left.data(), right.data(), static_cast<uint32>(left.size()));
+		}
+	}
+
 	bool ShouldProcessSilence() override { return true; }
 	bool HasEditor() const override { return m_controller != nullptr; }
 	CAbstractVstEditor *OpenEditor() override
@@ -1124,31 +1410,29 @@ public:
 		Resume();
 	}
 
-	void Process(float *left, float *right, uint32 frames) override
+	bool ProcessAudio(uint32 frames)
 	{
 		if(m_sampleRate != m_SndFile.GetSampleRate())
 		{
 			Suspend();
 			Resume();
 		}
-		if(!frames)
-			return;
-		if(!m_isResumed)
-		{
-			ProcessMixOps(left, right, m_mixBuffer.GetInputBuffer(0), m_mixBuffer.GetInputBuffer(1), frames);
-			return;
-		}
+		if(!frames || !m_isResumed)
+			return false;
 
-		auto &input = m_inputs[m_mainInput];
 		auto &output = m_outputs[m_mainOutput];
-		input.silenceFlags = output.silenceFlags = 0;
-		input.channelBuffers32 = m_mixBuffer.GetInputBufferArray();
+		output.silenceFlags = 0;
 		output.channelBuffers32 = m_mixBuffer.GetOutputBufferArray();
 		for(int ch = 0; ch < 2; ch++)
-		{
-			if(std::all_of(input.channelBuffers32[ch], input.channelBuffers32[ch] + frames, [](float sample) { return sample == 0.f; }))
-				input.silenceFlags |= uint64(1) << ch;
 			std::fill_n(output.channelBuffers32[ch], frames, 0.f);
+		if(m_mainInput >= 0)
+		{
+			auto &input = m_inputs[m_mainInput];
+			input.silenceFlags = 0;
+			input.channelBuffers32 = m_mixBuffer.GetInputBufferArray();
+			for(int ch = 0; ch < 2; ch++)
+				if(std::all_of(input.channelBuffers32[ch], input.channelBuffers32[ch] + frames, [](float sample) { return sample == 0.f; }))
+					input.silenceFlags |= uint64(1) << ch;
 		}
 		if(m_sidechain)
 		{
@@ -1184,21 +1468,47 @@ public:
 		context.projectTimeSamples = m_SndFile.m_PlayState.m_lTotalSampleCount;
 		context.tempo = m_SndFile.m_PlayState.m_nMusicTempo.ToDouble();
 		context.state = V3::ProcessContext::kTempoValid | (IsSongPlaying() ? V3::ProcessContext::kPlaying : 0);
+		if(IsInstrument())
+		{
+			context.projectTimeMusic = m_SndFile.m_PlayState.PPQPos();
+			context.state |= V3::ProcessContext::kProjectTimeMusicValid;
+		}
 		V3::ProcessData data;
 		data.processMode = V3::kRealtime;
 		data.symbolicSampleSize = V3::kSample32;
 		data.numSamples = frames;
 		data.numInputs = static_cast<SB::int32>(m_inputs.size());
 		data.numOutputs = static_cast<SB::int32>(m_outputs.size());
-		data.inputs = m_inputs.data();
+		data.inputs = m_inputs.empty() ? nullptr : m_inputs.data();
 		data.outputs = m_outputs.data();
 		data.processContext = &context;
 		CollectParameterChanges();
 		data.inputParameterChanges = &m_changes;
-		if(m_processor->process(data) == SB::kResultOk)
-			ProcessMixOps(left, right, output.channelBuffers32[0], output.channelBuffers32[1], frames);
+		data.inputEvents = m_midi ? &m_midi->eventList : nullptr;
+		const bool processed = m_processor->process(data) == SB::kResultOk;
+		if(m_midi)
+			m_midi->eventList.events.clear();
+		if(processed && m_outputChannels == 1)
+			std::copy_n(output.channelBuffers32[0], frames, output.channelBuffers32[1]);
+		return processed;
+	}
+
+	bool SupportsInstrumentSend() const override { return IsInstrument() && m_mainInput < 0; }
+	void RenderInstrumentSend(float *left, float *right, uint32 frames) override
+	{
+		m_preparedInstrument = ProcessAudio(frames);
+		if(*m_preparedInstrument)
+			ProcessMixOps(left, right, m_mixBuffer.GetOutputBuffer(0), m_mixBuffer.GetOutputBuffer(1), frames, false);
+	}
+
+	void Process(float *left, float *right, uint32 frames) override
+	{
+		const auto prepared = std::exchange(m_preparedInstrument, std::nullopt);
+		const bool processed = prepared ? *prepared : ProcessAudio(frames);
+		if(processed)
+			ProcessMixOps(left, right, m_mixBuffer.GetOutputBuffer(0), m_mixBuffer.GetOutputBuffer(1), frames);
 		else
-			ProcessMixOps(left, right, input.channelBuffers32[0], input.channelBuffers32[1], frames);
+			ProcessMixOps(left, right, m_mixBuffer.GetInputBuffer(0), m_mixBuffer.GetInputBuffer(1), frames);
 	}
 
 	void SaveAllParameters() override
@@ -1292,12 +1602,12 @@ static std::optional<std::vector<VSTPluginLib>> ProbeVst3Effects(const mpt::Path
 		SB::PClassInfo info{};
 		if(module.factory->getClassInfo(i, &info) != SB::kResultOk || std::strncmp(info.category, kVstAudioEffectClass, sizeof(info.category)))
 			continue;
+		bool instrument = false;
 		if(extended)
 		{
 			SB::PClassInfo2 info2{};
-			if(extended->getClassInfo2(i, &info2) == SB::kResultOk
-				&& std::string_view(info2.subCategories, strnlen(info2.subCategories, sizeof(info2.subCategories))).find("Instrument") != std::string_view::npos)
-				continue;
+			if(extended->getClassInfo2(i, &info2) == SB::kResultOk)
+				instrument = std::string_view(info2.subCategories, strnlen(info2.subCategories, sizeof(info2.subCategories))).find("Instrument") != std::string_view::npos;
 		}
 		auto &plugin = result.emplace_back(&Vst3Effect::CreateEffect, false, path,
 			mpt::PathString::FromUTF8(std::string(info.name, strnlen(info.name, sizeof(info.name)))));
@@ -1305,7 +1615,8 @@ static std::optional<std::vector<VSTPluginLib>> ProbeVst3Effects(const mpt::Path
 		plugin.pluginId1 = kVst3Magic;
 		plugin.pluginId2 = static_cast<int32>(HashClass(plugin.vst3Class));
 		plugin.shellPluginID = HashClass(plugin.vst3Class);
-		plugin.category = PluginCategory::Effect;
+		plugin.isInstrument = instrument;
+		plugin.category = instrument ? PluginCategory::Synth : PluginCategory::Effect;
 	}
 	return result;
 }
@@ -1333,6 +1644,7 @@ bool RunVst3ScanCommand()
 				size = static_cast<uint32>(name.size());
 				out.write(plugin.vst3Class.data(), plugin.vst3Class.size());
 				out.write(reinterpret_cast<const char *>(&size), sizeof(size));
+				out.put(plugin.isInstrument ? 1 : 0);
 				out.write(name.data(), name.size());
 			}
 			out.close();
@@ -1373,7 +1685,7 @@ static std::optional<std::string> ScanVst3Catalog(const mpt::PathString &path)
 		CloseHandle(child.hProcess);
 		if(!exitCode)
 		{
-			constexpr size_t maxCatalogSize = 4096 * (16 + 4 + 1024);
+			constexpr size_t maxCatalogSize = 4096 * (16 + 4 + 1 + 1024);
 			const auto size = std::filesystem::file_size(std::filesystem::path(tempFile), error);
 			if(!error && size <= maxCatalogSize)
 			{
@@ -1394,7 +1706,7 @@ static std::optional<std::vector<VSTPluginLib>> ReadVst3Catalog(const mpt::PathS
 	{
 		ClassID cid{};
 		uint32le size{};
-		const size_t headerSize = cid.size() + sizeof(size);
+		const size_t headerSize = cid.size() + sizeof(size) + 1;
 		if(bytes.size() < headerSize || result.size() >= 4096)
 			return std::nullopt;
 		std::memcpy(cid.data(), bytes.data(), cid.size());
@@ -1407,7 +1719,8 @@ static std::optional<std::vector<VSTPluginLib>> ReadVst3Catalog(const mpt::PathS
 		plugin.pluginId1 = kVst3Magic;
 		plugin.pluginId2 = static_cast<int32>(HashClass(cid));
 		plugin.shellPluginID = HashClass(cid);
-		plugin.category = PluginCategory::Effect;
+		plugin.isInstrument = bytes[headerSize - 1] != 0;
+		plugin.category = plugin.isInstrument ? PluginCategory::Synth : PluginCategory::Effect;
 		bytes.remove_prefix(headerSize + size);
 	}
 	return result;
@@ -1427,7 +1740,7 @@ static mpt::ustring Vst3BinaryStamp(const mpt::PathString &path)
 std::vector<VSTPluginLib> ScanVst3Effects(const mpt::PathString &path, bool fromCache)
 {
 	constexpr size_t maxCachedCatalogSize = 12000;
-	const auto section = U_("VST3 Cache v1");
+	const auto section = U_("VST3 Cache v2");
 	auto &cache = theApp.GetPluginCache();
 	const auto key = path.WithoutTrailingSlash().ToUnicode();
 	const auto stamp = Vst3BinaryStamp(path);
