@@ -116,7 +116,6 @@ void CViewGlobals::OnInitialUpdate()
 	m_emptyText.SetFont(CFont::FromHandle(font));
 
 	Layout();
-	FillStrips();
 	m_lockCount = 0;
 }
 
@@ -155,7 +154,7 @@ void CViewGlobals::CreateStrip(Strip &strip, size_t index)
 	const UINT base = FirstStripID + static_cast<UINT>(index) * StripIDs;
 	CFont *font = CFont::FromHandle(CMainFrame::GetGUIFont());
 	const CRect none;
-	const DWORD child = WS_CHILD | WS_VISIBLE;
+	const DWORD child = WS_CHILD;
 	strip.title.Create(_T(""), child | SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS, none, this);
 	strip.color.Create(_T(""), child | WS_TABSTOP | BS_OWNERDRAW, none, this, base + partColor);
 	strip.name.Create(child | WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL, none, this, base + partName);
@@ -189,7 +188,7 @@ void CViewGlobals::CreateStrip(Strip &strip, size_t index)
 }
 
 
-void CViewGlobals::Layout()
+void CViewGlobals::Layout(bool refill)
 {
 	if(!m_showChannels.m_hWnd)
 		return;
@@ -198,12 +197,13 @@ void CViewGlobals::Layout()
 	auto px = [this](int v) { return HighDPISupport::ScalePixels(v, m_hWnd); };
 	const int margin = px(6), gap = px(6), width = StripWidth();
 	const int buttonHeight = px(22);
+	constexpr UINT layoutFlags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
 
-	m_showChannels.SetWindowPos(nullptr, margin, margin, px(80), buttonHeight, SWP_NOZORDER | SWP_NOACTIVATE);
-	m_showInstruments.SetWindowPos(nullptr, margin + px(82), margin, px(80), buttonHeight, SWP_NOZORDER | SWP_NOACTIVATE);
-	m_perPageLabel.SetWindowPos(nullptr, margin + px(170), margin, px(60), buttonHeight, SWP_NOZORDER | SWP_NOACTIVATE);
-	m_perPage.SetWindowPos(nullptr, margin + px(234), margin, px(90), px(200), SWP_NOZORDER | SWP_NOACTIVATE);
-	m_emptyText.SetWindowPos(nullptr, margin, margin + buttonHeight + px(10), px(300), px(20), SWP_NOZORDER | SWP_NOACTIVATE);
+	m_showChannels.SetWindowPos(nullptr, margin, margin, px(80), buttonHeight, layoutFlags);
+	m_showInstruments.SetWindowPos(nullptr, margin + px(82), margin, px(80), buttonHeight, layoutFlags);
+	m_perPageLabel.SetWindowPos(nullptr, margin + px(170), margin, px(60), buttonHeight, layoutFlags);
+	m_perPage.SetWindowPos(nullptr, margin + px(234), margin, px(90), px(200), layoutFlags);
+	m_emptyText.SetWindowPos(nullptr, margin, margin + buttonHeight + px(10), px(300), px(20), layoutFlags);
 
 	const uint32 count = ItemCount();
 	size_t fits = static_cast<size_t>(std::max(1, (client.Width() - margin * 2 + gap) / (width + gap)));
@@ -213,6 +213,8 @@ void CViewGlobals::Layout()
 	const bool needScroll = count > fits;
 	const int scrollHeight = needScroll ? GetSystemMetrics(SM_CYHSCROLL) : 0;
 
+	const bool stripsChanged = m_strips.size() != wanted;
+	const auto oldFirst = m_first;
 	LockControls();
 	while(m_strips.size() > wanted)
 		m_strips.pop_back();
@@ -233,7 +235,7 @@ void CViewGlobals::Layout()
 		strip.frame.SetRect(left, top, left + width, bottom);
 		const int x = left + pad, w = width - pad * 2;
 		int y = top + pad;
-		auto place = [](CWnd &wnd, int px_, int py, int pw, int ph) { wnd.SetWindowPos(nullptr, px_, py, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE); };
+		auto place = [](CWnd &wnd, int px_, int py, int pw, int ph) { wnd.SetWindowPos(nullptr, px_, py, pw, ph, layoutFlags); };
 		const int colorWidth = px(40);
 		place(strip.title, x, y, w - colorWidth - px(4), lineHeight - px(4));
 		place(strip.color, x + w - colorWidth, y + px(2), colorWidth, lineHeight - px(8));
@@ -272,15 +274,18 @@ void CViewGlobals::Layout()
 		SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS, 0, static_cast<int>(count) - 1, static_cast<UINT>(fits), static_cast<int>(m_first)};
 		m_first = std::min(m_first, count - static_cast<uint32>(fits));
 		info.nPos = static_cast<int>(m_first);
-		m_scrollBar.SetScrollInfo(&info, TRUE);
-		m_scrollBar.SetWindowPos(nullptr, margin, client.bottom - margin - scrollHeight, client.Width() - margin * 2, scrollHeight, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+		m_scrollBar.SetScrollInfo(&info, FALSE);
+		m_scrollBar.SetWindowPos(nullptr, margin, client.bottom - margin - scrollHeight, client.Width() - margin * 2, scrollHeight, layoutFlags | SWP_SHOWWINDOW);
 	} else
 	{
 		m_first = 0;
 		m_scrollBar.ShowWindow(SW_HIDE);
 	}
 	UnlockControls();
-	Invalidate();
+	if(refill || stripsChanged || m_first != oldFirst)
+		FillStrips();
+	else
+		RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
 
@@ -289,19 +294,22 @@ void CViewGlobals::FillStrip(Strip &strip)
 	CModDoc *doc = GetDocument();
 	const CSoundFile &sndFile = doc->GetSoundFile();
 	const bool hasItem = strip.item != uint32_max;
-	const int show = hasItem ? SW_SHOW : SW_HIDE;
+	auto show = [](CWnd &wnd, bool visible) {
+		if(visible != !!(wnd.GetStyle() & WS_VISIBLE))
+			wnd.SetWindowPos(nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW | (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+	};
 	for(CWnd *wnd : std::initializer_list<CWnd *>{&strip.title, &strip.name, &strip.volumeLabel, &strip.volume, &strip.volumeSpin, &strip.volumeSlider,
 		&strip.panLabel, &strip.pan, &strip.panSpin, &strip.panSlider, &strip.mute, &strip.effectsLabel, &strip.chain})
 	{
-		wnd->ShowWindow(show);
+		show(*wnd, hasItem);
 	}
-	const int showSend = hasItem && (m_mode == Mode::Channels || sndFile.GetType() == MOD_TYPE_MPT) ? SW_SHOW : SW_HIDE;
-	strip.sendLabel.ShowWindow(showSend);
-	strip.sendSlider.ShowWindow(showSend);
+	const bool showSend = hasItem && (m_mode == Mode::Channels || sndFile.GetType() == MOD_TYPE_MPT);
+	show(strip.sendLabel, showSend);
+	show(strip.sendSlider, showSend);
 	if(!hasItem)
 	{
-		strip.color.ShowWindow(SW_HIDE);
-		strip.surround.ShowWindow(SW_HIDE);
+		show(strip.color, false);
+		show(strip.surround, false);
 		strip.chain.SetTarget(nullptr, {});
 		return;
 	}
@@ -315,7 +323,7 @@ void CViewGlobals::FillStrip(Strip &strip)
 		const bool itLike = !!(type & (MOD_TYPE_IT | MOD_TYPE_MPT));
 		const bool hasPan = !(type & (MOD_TYPE_XM | MOD_TYPE_MOD));
 		strip.title.SetWindowText(MPT_CFORMAT("Channel {}")(chn + 1));
-		strip.color.ShowWindow(SW_SHOW);
+		show(strip.color, true);
 		strip.color.SetColor(settings.color);
 		strip.name.LimitText(MAX_CHANNELNAME - 1);
 		strip.name.SetWindowText(mpt::ToCString(sndFile.GetCharsetInternal(), settings.szName));
@@ -330,7 +338,7 @@ void CViewGlobals::FillStrip(Strip &strip)
 			wnd->EnableWindow(hasPan);
 		strip.mute.SetWindowText(_T("Mute"));
 		strip.mute.SetCheck(settings.dwFlags[CHN_MUTE] ? BST_CHECKED : BST_UNCHECKED);
-		strip.surround.ShowWindow(SW_SHOW);
+		show(strip.surround, true);
 		strip.surround.EnableWindow(itLike);
 		strip.surround.SetCheck(settings.dwFlags[CHN_SURROUND] ? BST_CHECKED : BST_UNCHECKED);
 		strip.chain.SetTarget(plugins ? doc : nullptr, ChainTarget::ForChannel(chn));
@@ -342,7 +350,7 @@ void CViewGlobals::FillStrip(Strip &strip)
 		const INSTRUMENTINDEX ins = static_cast<INSTRUMENTINDEX>(strip.item);
 		const ModInstrument *instr = sndFile.Instruments[ins];
 		strip.title.SetWindowText(MPT_CFORMAT("Instrument {}")(ins));
-		strip.color.ShowWindow(SW_HIDE);
+		show(strip.color, false);
 		strip.name.LimitText(MAX_INSTRUMENTNAME - 1);
 		strip.name.SetWindowText(instr ? mpt::ToCString(sndFile.GetCharsetInternal(), instr->name) : CString());
 		strip.name.EnableWindow(instr != nullptr);
@@ -356,7 +364,7 @@ void CViewGlobals::FillStrip(Strip &strip)
 		// У инструмента вместо «Mute» — включение своей панорамы.
 		strip.mute.SetWindowText(_T("Set Pan"));
 		strip.mute.SetCheck((instr && instr->dwFlags[INS_SETPANNING]) ? BST_CHECKED : BST_UNCHECKED);
-		strip.surround.ShowWindow(SW_HIDE);
+		show(strip.surround, false);
 		strip.chain.SetTarget(plugins && instr ? doc : nullptr, ChainTarget::ForInstrument(ins));
 		const int send = instr ? instr->sendLevels[m_sendBus] : 0;
 		strip.sendSlider.SetPos(send);
@@ -427,7 +435,6 @@ void CViewGlobals::UpdateView(UpdateHint hint, CObject *pObject)
 	{
 		// Число каналов или инструментов могло измениться — тогда и полосок нужно другое число.
 		Layout();
-		FillStrips();
 	} else if(plugHint.GetType()[HINT_MIXPLUGINS | HINT_PLUGINNAMES])
 	{
 		RefreshChains();
@@ -696,7 +703,6 @@ void CViewGlobals::OnShowChannels()
 	m_first = 0;
 	m_lastEdit = CHANNELINDEX_INVALID;
 	Layout();
-	FillStrips();
 }
 
 
@@ -707,7 +713,6 @@ void CViewGlobals::OnShowInstruments()
 	m_mode = Mode::Instruments;
 	m_first = 0;
 	Layout();
-	FillStrips();
 }
 
 
@@ -718,7 +723,6 @@ void CViewGlobals::OnPerPageChanged()
 		return;
 	TrackerSettings::Instance().generalStripsPerPage = PerPageChoices[sel];
 	Layout();
-	FillStrips();
 }
 
 
@@ -727,10 +731,7 @@ void CViewGlobals::OnSize(UINT nType, int cx, int cy)
 	CFormView::OnSize(nType, cx, cy);
 	if((nType == SIZE_RESTORED || nType == SIZE_MAXIMIZED) && cx > 0 && cy > 0 && m_showChannels.m_hWnd)
 	{
-		const size_t before = m_strips.size();
-		Layout();
-		if(m_strips.size() != before)
-			FillStrips();
+		Layout(false);
 	}
 }
 

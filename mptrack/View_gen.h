@@ -77,7 +77,7 @@ protected:
 	void UnlockControls() { if(m_lockCount > 0) m_lockCount--; }
 	uint32 ItemCount() const;
 	int StripWidth() const;
-	void Layout();
+	void Layout(bool refill = true);
 	void CreateStrip(Strip &strip, size_t index);
 	void FillStrip(Strip &strip);
 	void FillStrips();
