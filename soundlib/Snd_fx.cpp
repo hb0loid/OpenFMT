@@ -970,24 +970,11 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				}
 			}
 
-			switch(command)
+			const auto seekTempo = [&](uint8 slot)
 			{
-			// Position Jump
-			case CMD_POSITIONJUMP:
-				PositionJump(playState, nChn);
-				break;
-
-			// Pattern Break
-			case CMD_PATTERNBREAK:
-				if(ROWINDEX row = PatternBreak(playState, nChn, param); row != ROWINDEX_INVALID)
-					playState.m_breakRow = row;
-			break;
-
-			// Set Tempo
-			case CMD_TEMPO:
 				if(!m_playBehaviour[kMODVBlankTiming])
 				{
-					TEMPO tempo(CalculateXParam(playState.m_nPattern, playState.m_nRow, nChn), 0);
+					TEMPO tempo(CalculateXParam(playState.m_nPattern, playState.m_nRow, nChn, nullptr, slot), 0);
 					if(GetType() & (MOD_TYPE_S3M | MOD_TYPE_IT | MOD_TYPE_MPT))
 					{
 						if (tempo.GetInt()) chn.nOldTempo = static_cast<uint8>(tempo.GetInt()); else tempo.Set(chn.nOldTempo);
@@ -1007,6 +994,24 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 						}
 					}
 				}
+			};
+
+			switch(command)
+			{
+			// Position Jump
+			case CMD_POSITIONJUMP:
+				PositionJump(playState, nChn);
+				break;
+
+			// Pattern Break
+			case CMD_PATTERNBREAK:
+				if(ROWINDEX row = PatternBreak(playState, nChn, param); row != ROWINDEX_INVALID)
+					playState.m_breakRow = row;
+			break;
+
+			// Set Tempo
+			case CMD_TEMPO:
+				seekTempo(0);
 				break;
 
 			case CMD_S3MCMDEX:
@@ -1029,6 +1034,12 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 
 			default:
 				break;
+			}
+
+			for(uint8 slot = 1; slot < ModCommand::Effects(); slot++)
+			{
+				if(chn.rowCommand.GetEffect(slot).first == CMD_TEMPO)
+					seekTempo(slot);
 			}
 
 			// The following calculations are not interesting if we just want to get the song length...
@@ -4092,7 +4103,7 @@ bool CSoundFile::ProcessEffects()
 		// прежним, а вызывается по разу на каждый занятый слот. Имена cmd и
 		// param здесь намеренно перекрывают внешние — так тело не пришлось
 		// править ни в одной строке.
-		const auto runEffect = [&](ModCommand::COMMAND cmd, uint32 param)
+		const auto runEffect = [&](ModCommand::COMMAND cmd, uint32 param, uint8 slot)
 		{
 		if(cmd != CMD_NONE) switch (cmd)
 		{
@@ -4218,7 +4229,7 @@ bool CSoundFile::ProcessEffects()
 					SetSpeed(m_PlayState, param);
 			} else
 			{
-				param = CalculateXParam(m_PlayState.m_nPattern, m_PlayState.m_nRow, nChn);
+				param = CalculateXParam(m_PlayState.m_nPattern, m_PlayState.m_nRow, nChn, nullptr, slot);
 				if (GetType() & (MOD_TYPE_S3M | MOD_TYPE_IT | MOD_TYPE_MPT))
 				{
 					if (param) chn.nOldTempo = static_cast<ModCommand::PARAM>(param); else param = chn.nOldTempo;
@@ -4654,12 +4665,12 @@ bool CSoundFile::ProcessEffects()
 			UpdateS3MEffectMemory(chn, static_cast<ModCommand::PARAM>(param));
 		}
 		};
-		runEffect(cmd, param);
+		runEffect(cmd, param, 0);
 		for(uint8 slot = 1; slot < ModCommand::Effects(); slot++)
 		{
 			const auto [extraCommand, extraParam] = chn.rowCommand.GetEffect(slot);
 			if(extraCommand != CMD_NONE)
-				runEffect(extraCommand, extraParam);
+				runEffect(extraCommand, extraParam, slot);
 		}
 
 		if(chn.rowCommand.instr)
@@ -5425,7 +5436,7 @@ void CSoundFile::UpdateS3MEffectMemory(ModChannel &chn, ModCommand::PARAM param)
 // Calculate full parameter for effects that support parameter extension at the given pattern location.
 // maxCommands sets the maximum number of XParam commands to look at for this effect
 // extendedRows returns how many extended rows are used (i.e. a value of 0 means the command is not extended).
-uint32 CSoundFile::CalculateXParam(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX chn, uint32 *extendedRows) const
+uint32 CSoundFile::CalculateXParam(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX chn, uint32 *extendedRows, uint8 slot) const
 {
 	if(extendedRows != nullptr)
 		*extendedRows = 0;
@@ -5440,10 +5451,10 @@ uint32 CSoundFile::CalculateXParam(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX 
 	}
 	ROWINDEX maxCommands = 4;
 	const ModCommand *m = Patterns[pat].GetpModCommand(row, chn);
-	const auto startCmd = m->command;
-	uint32 val = m->param;
+	const auto [startCmd, initialParam] = m->GetEffect(slot);
+	uint32 val = initialParam;
 
-	switch(m->command)
+	switch(startCmd)
 	{
 	case CMD_OFFSET:
 		// 24 bit command
@@ -5461,13 +5472,14 @@ uint32 CSoundFile::CalculateXParam(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX 
 		return val;
 	}
 
-	const bool xmTempoFix = m->command == CMD_TEMPO && GetType() == MOD_TYPE_XM;
+	const bool xmTempoFix = startCmd == CMD_TEMPO && GetType() == MOD_TYPE_XM;
 	ROWINDEX numRows = std::min(Patterns[pat].GetNumRows() - row - 1, maxCommands);
 	uint32 extRows = 0;
 	while(numRows > 0)
 	{
 		m += Patterns[pat].GetNumChannels();
-		if(m->command != CMD_XPARAM)
+		const auto [cmd, param] = m->GetEffect(slot);
+		if(cmd != CMD_XPARAM)
 			break;
 		
 		if(xmTempoFix && val >= 0x20 && val < 256)
@@ -5475,7 +5487,7 @@ uint32 CSoundFile::CalculateXParam(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX 
 			// With XM, 0x20 is the lowest tempo. Anything below changes ticks per row.
 			val -= 0x20;
 		}
-		val = (val << 8) | m->param;
+		val = (val << 8) | param;
 		numRows--;
 		extRows++;
 	}
