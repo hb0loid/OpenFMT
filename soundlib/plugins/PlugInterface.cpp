@@ -1004,6 +1004,18 @@ void IMidiPlugin::MidiCommand(const ModInstrument &instr, uint16 note, uint16 vo
 			channel.noteOnMap[rawNote][trackChannel]++;
 		}
 
+		// An instrument's main audio outputs are shared by all incoming note channels.
+		// Keep counting after note-off because a plugin can still be rendering a release tail.
+		const CHANNELINDEX parent = m_SndFile.m_PlayState.Chn[trackChannel].nMasterChn;
+		const CHANNELINDEX source = trackChannel < m_SndFile.GetNumChannels() ? trackChannel : (parent ? parent - 1 : CHANNELINDEX_INVALID);
+		if(source < m_SndFile.GetNumChannels())
+		{
+			if(m_scopeNoteChannel == CHANNELINDEX_INVALID)
+				m_scopeNoteChannel = source;
+			else if(m_scopeNoteChannel != source)
+				m_scopeHasMultipleChannels = true;
+		}
+
 		MidiSend(MIDIEvents::NoteOn(midiCh, rawNote, volume));
 	}
 }

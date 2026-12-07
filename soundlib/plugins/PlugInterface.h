@@ -79,6 +79,8 @@ protected:
 
 	bool m_isSongPlaying = false;
 	bool m_isResumed = false;
+	CHANNELINDEX m_scopeNoteChannel = CHANNELINDEX_INVALID;
+	bool m_scopeHasMultipleChannels = false;
 
 public:
 	bool m_recordAutomation = false;
@@ -175,7 +177,16 @@ public:
 
 	// Modify parameter by given amount. Only needs to be re-implemented if plugin architecture allows this to be performed atomically.
 	virtual void ModifyParameter(PlugParamIndex nIndex, PlugParamValue diff, PlayState &playState, CHANNELINDEX chn);
-	virtual void NotifySongPlaying(bool playing) { m_isSongPlaying = playing; }
+	virtual void NotifySongPlaying(bool playing)
+	{
+		m_isSongPlaying = playing;
+		if(!playing)
+		{
+			m_scopeNoteChannel = CHANNELINDEX_INVALID;
+			m_scopeHasMultipleChannels = false;
+		}
+	}
+	CHANNELINDEX GetScopeNoteChannel() const { return m_scopeHasMultipleChannels ? CHANNELINDEX_INVALID : m_scopeNoteChannel; }
 	virtual bool IsSongPlaying() const { return m_isSongPlaying; }
 	virtual bool IsResumed() const { return m_isResumed; }
 	virtual void Resume() = 0;

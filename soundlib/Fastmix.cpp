@@ -999,6 +999,7 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 	}
 
 	// Process Plugins
+	std::array<float, MIXBUFFERSIZE> scopeBefore;
 	for(PLUGINDEX plug = 0; plug < MAX_MIXPLUGINS; plug++)
 	{
 		SNDMIXPLUGIN &plugin = m_MixPlugins[plug];
@@ -1118,7 +1119,22 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 			{
 				if(positionChanged && !preparedInstruments[plug])
 					pObject->PositionChanged();
+				const CHANNELINDEX scopeChannel = scopes && pObject->IsInstrument() ? pObject->GetScopeNoteChannel() : CHANNELINDEX_INVALID;
+				if(scopeChannel < GetNumChannels())
+				{
+					for(uint32 i = 0; i < nCount; i++)
+						scopeBefore[i] = (pOutL[i] + pOutR[i]) * 0.5f;
+				}
 				pObject->Process(pOutL, pOutR, nCount);
+				if(scopeChannel < GetNumChannels())
+				{
+					for(uint32 i = 0; i < nCount; i++)
+					{
+						const float sample = (pOutL[i] + pOutR[i]) * 0.5f - scopeBefore[i];
+						if(std::isfinite(sample))
+							scopes->Add(scopeChannel, i, sample);
+					}
+				}
 
 				state.inputSilenceCount += nCount;
 				if(plugin.IsAutoSuspendable() && pObject->GetNumOutputChannels() > 0 && state.inputSilenceCount >= m_MixerSettings.gdwMixingFreq * 4)

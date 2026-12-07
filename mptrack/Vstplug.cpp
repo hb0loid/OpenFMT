@@ -1822,7 +1822,7 @@ void CVstPlugin::Bypass(bool bypass)
 
 void CVstPlugin::NotifySongPlaying(bool playing)
 {
-	m_isSongPlaying = playing;
+	IMixPlugin::NotifySongPlaying(playing);
 }
 
 
