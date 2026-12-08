@@ -224,6 +224,11 @@ protected:
 	// cppcheck-suppress duplInheritedMember
 	afx_msg void OnSetFocus(CWnd *pOldWnd);
 	afx_msg void OnSize(UINT nType, int cx, int cy);
+	afx_msg void OnTimer(UINT_PTR id);
+	// Редакторы чипов, нужные песне, создаются заранее в простое (см. PrepareChipEditors).
+	static constexpr UINT_PTR PrepareEditorsTimer = 0x0FE1;
+	void SchedulePrepareChipEditors();
+	bool PrepareChipEditors();
 	afx_msg void OnNcCalcSize(BOOL bCalcValidRects, NCCALCSIZE_PARAMS* lpncsp);
 	afx_msg LRESULT OnNcHitTest(CPoint point);
 	afx_msg void OnNcPaint();

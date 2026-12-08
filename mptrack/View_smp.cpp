@@ -95,6 +95,7 @@ BEGIN_MESSAGE_MAP(CViewSample, CModScrollView)
 	ON_WM_ERASEBKGND()
 	ON_WM_SETFOCUS()
 	ON_WM_SIZE()
+	ON_WM_TIMER()
 	ON_WM_NCCALCSIZE()
 	ON_WM_NCHITTEST()
 	ON_WM_NCPAINT()
@@ -192,6 +193,7 @@ void CViewSample::OnInitialUpdate()
 	UpdateScrollSize();
 	UpdateNcButtonState();
 	EnableToolTips();
+	SchedulePrepareChipEditors();
 }
 
 
@@ -618,6 +620,94 @@ void CViewSample::UpdateOPLEditor()
 		m_oplEditor->SetPatch(sample.adlib);
 	m_oplEditor->SetEnabled(true);
 	LayoutChipEditor();
+}
+
+
+// Первое создание редактора чипа — 150–350 мс (сотни окон в тёмной теме), и при первом
+// переходе на такой сэмпл это заметное ожидание. Поэтому редакторы, которые нужны песне
+// (OPL, YM, PSG), создаются заранее, скрытыми, по одному: только когда человек ничего не
+// трогает (нет ввода 1 с) и песня не играет — чтобы короткая пауза никому не мешала.
+void CViewSample::SchedulePrepareChipEditors()
+{
+	if(m_hWnd)
+		SetTimer(PrepareEditorsTimer, 1000, nullptr);
+}
+
+
+void CViewSample::OnTimer(UINT_PTR id)
+{
+	if(id != PrepareEditorsTimer)
+	{
+		CModScrollView::OnTimer(id);
+		return;
+	}
+	const CMainFrame *mainFrm = CMainFrame::GetMainFrame();
+	const bool userBusy = mainFrm != nullptr && (::GetTickCount() - mainFrm->LastUserInput()) < 1000;
+	const bool playing = mainFrm != nullptr && (mainFrm->IsPlaying() || mainFrm->DisplayFramesActive());
+	if(userBusy || playing)
+		return;  // таймер остаётся, попробуем позже
+	if(!PrepareChipEditors())
+		KillTimer(PrepareEditorsTimer);
+}
+
+
+// Создаёт один недостающий редактор; false — создавать больше нечего.
+bool CViewSample::PrepareChipEditors()
+{
+	CModDoc *modDoc = GetDocument();
+	if(modDoc == nullptr)
+		return false;
+	const CSoundFile &sndFile = modDoc->GetSoundFile();
+	bool needOPL = false, needOPN2 = false, needPSG = false;
+	for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
+	{
+		const ModSample &sample = sndFile.GetSample(smp);
+		if(!sample.uFlags[CHN_ADLIB])
+			continue;
+		if(sample.psg)
+			needPSG = true;
+		else if(sample.isOPN2)
+			needOPN2 = true;
+		else
+			needOPL = true;
+	}
+	const auto hasFM = [this](bool opn2)
+	{
+		return (m_oplEditor && m_oplEditor->IsOPN2() == opn2) || (m_spareOplEditor && m_spareOplEditor->IsOPN2() == opn2);
+	};
+	GetClientRect(&m_rcClient);  // для ChipEditorSize
+	try
+	{
+		for(const bool opn2 : {false, true})
+		{
+			if(!(opn2 ? needOPN2 : needOPL) || hasFM(opn2))
+				continue;
+			auto editor = std::make_unique<OPLInstrDlg>(*this, sndFile, opn2);
+			editor->SetEnabled(false);
+			// Сразу нужного размера: раскладка (~150 окон) тоже делается сейчас, а не при показе.
+			const CSize size = ChipEditorSize(editor->GetMinimumSize(), editor->GetPreferredSize());
+			editor->SetWindowPos(nullptr, -m_nScrollPosX, -m_nScrollPosY, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+			// Свободное место: основной слот, если он пуст, иначе запасной
+			// (в основном тогда редактор другого вида).
+			if(!m_oplEditor)
+				m_oplEditor = std::move(editor);
+			else if(!m_spareOplEditor)
+				m_spareOplEditor = std::move(editor);
+			return true;
+		}
+		if(needPSG && !m_psgEditor)
+		{
+			m_psgEditor = std::make_unique<PSGInstrDlg>(*this, sndFile);
+			m_psgEditor->SetEnabled(false);
+			const CSize size = ChipEditorSize(m_psgEditor->GetMinimumSize(), m_psgEditor->GetPreferredSize());
+			m_psgEditor->SetWindowPos(nullptr, -m_nScrollPosX, -m_nScrollPosY, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+			return true;
+		}
+	} catch(mpt::out_of_memory e)
+	{
+		mpt::delete_out_of_memory(e);
+	}
+	return false;
 }
 
 
@@ -1103,6 +1193,7 @@ LRESULT CViewSample::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 		UpdateScrollSize();
 		UpdateNcButtonState();
 		InvalidateSample();
+		SchedulePrepareChipEditors();
 		break;
 
 	default:

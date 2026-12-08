@@ -214,6 +214,10 @@ public:
 	bool GetPlayPosition(ORDERINDEX &order, PATTERNINDEX &pattern, ROWINDEX &row, double &tick, uint32 &ticksOnRow) const;
 	// Во время игры виды получают WM_MOD_DISPLAYFRAME на каждом кадре монитора (а не таймер).
 	bool DisplayFramesActive() const { return m_frameRun; }
+	// Время (GetTickCount) последнего ввода с клавиатуры или мыши в окна трекера.
+	// Системный GetLastInputInfo не годится: его сбрасывает любой ввод в любой программе.
+	DWORD LastUserInput() const { return m_lastUserInput; }
+	DWORD m_lastUserInput = 0;
 
 private:
 

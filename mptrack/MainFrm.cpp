@@ -653,6 +653,9 @@ LRESULT CALLBACK CMainFrame::FocusChangeProc(int code, WPARAM wParam, LPARAM lPa
 
 BOOL CMainFrame::PreTranslateMessage(MSG *pMsg)
 {
+	if((pMsg->message >= WM_KEYFIRST && pMsg->message <= WM_KEYLAST) || (pMsg->message >= WM_MOUSEFIRST && pMsg->message <= WM_MOUSELAST)
+	   || (pMsg->message >= WM_NCMOUSEMOVE && pMsg->message <= WM_NCMBUTTONDBLCLK))
+		m_lastUserInput = ::GetTickCount();
 	// Right-click menu to disable/enable tree view and main toolbar when right-clicking on either the menu strip or main toolbar
 	if((pMsg->message == WM_RBUTTONUP) || (pMsg->message == WM_NCRBUTTONUP))
 	{
