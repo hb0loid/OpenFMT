@@ -176,14 +176,7 @@ static constexpr MPTEffectInfo gFXInfo[] =
 	{CMD_FM_EXT_DECAY2, 0, 0, 0x9F, MOD_TYPE_MPT, _T("YM2612 CH3 Second Decay Rate (00-1F OP1, 20-3F OP2, 40-5F OP3, 60-7F OP4, 80-9F all)")},
 	{CMD_FM_EXT_VOLUME, 0, 0, 0x7F, MOD_TYPE_MPT, _T("YM2612 CH3 Operator Volume")},
 	{CMD_FM_EXT_MACRO_RELEASE, 0, 0, 0, MOD_TYPE_MPT, _T("YM2612 CH3 Release Operator Macro")},
-	{CMD_OPL_MULT, 0, 0, 0x4F, MOD_TYPE_MPT, _T("OPL Operator Multiplier (x = operator 1-4, 0 = all)")},
-	{CMD_OPL_WAVE, 0, 0, 0x47, MOD_TYPE_MPT, _T("OPL Operator Waveform (x = operator 1-4, 0 = all)")},
-	{CMD_OPL_ATTACK, 0, 0, 0x4F, MOD_TYPE_MPT, _T("OPL Operator Attack (x = operator 1-4, 0 = all)")},
-	{CMD_OPL_DECAY, 0, 0, 0x4F, MOD_TYPE_MPT, _T("OPL Operator Decay (x = operator 1-4, 0 = all)")},
-	{CMD_OPL_SUSTAIN, 0, 0, 0x4F, MOD_TYPE_MPT, _T("OPL Operator Sustain Level (x = operator 1-4, 0 = all)")},
-	{CMD_OPL_RELEASE, 0, 0, 0x4F, MOD_TYPE_MPT, _T("OPL Operator Release (x = operator 1-4, 0 = all)")},
-	{CMD_OPL_FLAG, 0, 0, 0xCF, MOD_TYPE_MPT, _T("OPL Operator Flag (y: 0-1 AM, 4-5 VIB, 8-9 EG, C-D KSR; 80+ KSL 0-3)")},
-	{CMD_OPL_CHANNEL, 0, 0, 0x27, MOD_TYPE_MPT, _T("OPL AM Depth (0y) / Vibrato Depth (1y) / Feedback (2y)")},
+	{CMD_OPL, 0, 0, 0xD4, MOD_TYPE_MPT, _T("OPL Parameter + #value (x: 0 MULT 1 WAVE 2 AR 3 DR 4 SL 5 RR 6 AM 7 VIB 8 EG 9 KSR A KSL B AM depth C VIB depth D FB; y: operator 1-4, 0 = all)")},
 };
 
 
@@ -244,7 +237,7 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 		else if(sample.uFlags[CHN_ADLIB] && !sample.isOPN2)
 			opl = true;
 	}
-	if(effect >= CMD_OPL_MULT && effect <= CMD_OPL_CHANNEL)
+	if(effect == CMD_OPL)
 		return opl;
 	switch(effect)
 	{

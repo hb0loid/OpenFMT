@@ -162,16 +162,21 @@ enum EffectCommand : uint8
 	CMD_FM_EXT_VOLUME      = 96, // YM2612 CH3: Furnace channel volume 0–127
 	CMD_FM_EXT_MACRO_RELEASE = 97, // Release the operator TL macro without changing the FM key
 	CMD_PC_RAMP            = 98, // Extra data on a PC note: interpolate towards the next matching point
-	// OPL (Furnace): x — оператор 1–4 (0 — все), y — значение.
-	CMD_OPL_MULT           = 99,  // Множитель частоты оператора
-	CMD_OPL_WAVE           = 100, // Форма волны оператора
-	CMD_OPL_ATTACK         = 101, // Атака
-	CMD_OPL_DECAY          = 102, // Спад
-	CMD_OPL_SUSTAIN        = 103, // Уровень сустейна
-	CMD_OPL_RELEASE        = 104, // Отпускание
-	CMD_OPL_FLAG           = 105, // y: биты 2–3 и бит 7 — поле (AM, VIB, EG, KSR, KSL), биты 0–1 — значение
-	CMD_OPL_CHANNEL        = 106, // 0y — глубина AM, 1y — глубина вибрато (на весь чип), 2y — обратная связь
+	// Параметр OPL (Furnace), всегда с продолжением #xx на следующей строке:
+	// xy — x поле (OPLParam), y оператор 1–4 (0 — все); #xx — значение.
+	CMD_OPL                = 99,
 	MAX_EFFECTS
+};
+
+// Поле команды CMD_OPL (старшая цифра первого байта). 0–A — параметры оператора
+// в порядке OPL::OPLField, B–D — общие для канала или чипа.
+enum OPLParam : uint8
+{
+	OPLParamMult = 0x0, OPLParamWave, OPLParamAttack, OPLParamDecay, OPLParamSustainLevel, OPLParamRelease,
+	OPLParamAM, OPLParamVib, OPLParamSustain, OPLParamKSR, OPLParamKSL,
+	OPLParamAMDepth = 0xB,   // глубина тремоло, общая на чип
+	OPLParamVibDepth = 0xC,  // глубина вибрато, общая на чип
+	OPLParamFeedback = 0xD,  // обратная связь канала
 };
 
 

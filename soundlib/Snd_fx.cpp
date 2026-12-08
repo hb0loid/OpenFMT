@@ -4609,41 +4609,23 @@ bool CSoundFile::ProcessEffects()
 			if(chn.isFirstTick && m_opl)
 				m_opl->FMOperatorLevel(nChn, static_cast<uint8>(cmd - CMD_FM_LEVEL1), static_cast<uint8>(param & 127));
 			break;
-		case CMD_OPL_MULT:
-		case CMD_OPL_WAVE:
-		case CMD_OPL_ATTACK:
-		case CMD_OPL_DECAY:
-		case CMD_OPL_SUSTAIN:
-		case CMD_OPL_RELEASE:
-		case CMD_OPL_FLAG:
+		case CMD_OPL:
 			if(chn.isFirstTick && m_opl)
 			{
-				// x — оператор 1–4, 0 — все; y — значение.
-				const int8 op = static_cast<int8>(((param >> 4) & 7) - 1);
-				OPL::OPLField field = OPL::OPLField::Mult;
-				uint8 value = static_cast<uint8>(param & 15);
-				switch(cmd)
-				{
-				case CMD_OPL_WAVE: field = OPL::OPLField::Wave; break;
-				case CMD_OPL_ATTACK: field = OPL::OPLField::Attack; break;
-				case CMD_OPL_DECAY: field = OPL::OPLField::Decay; break;
-				case CMD_OPL_SUSTAIN: field = OPL::OPLField::SustainLevel; break;
-				case CMD_OPL_RELEASE: field = OPL::OPLField::Release; break;
-				case CMD_OPL_FLAG:
-					{
-						static constexpr OPL::OPLField Flags[] = {OPL::OPLField::AM, OPL::OPLField::Vib, OPL::OPLField::Sustain, OPL::OPLField::KSR};
-						field = (param & 0x80) ? OPL::OPLField::KSL : Flags[(param >> 2) & 3];
-						value = static_cast<uint8>(param & 3);
-					}
+				// xy #vv: x — поле (OPLParam), y — оператор 1–4 (0 — все), vv — значение.
+				// Без продолжения #xx команда ничего не делает.
+				uint32 extRows = 0;
+				const uint32 full = CalculateXParam(m_PlayState.m_nPattern, m_PlayState.m_nRow, nChn, &extRows, slot);
+				if(!extRows)
 					break;
-				default: break;
-				}
-				m_opl->OPLOperatorParam(nChn, field, op, value);
+				const uint8 what = static_cast<uint8>(full >> 8), value = static_cast<uint8>(full & 0xFF);
+				const uint8 field = what >> 4, op = what & 15;
+				static_assert(static_cast<uint8>(OPL::OPLField::KSL) == OPLParamKSL);
+				if(field <= static_cast<uint8>(OPL::OPLField::KSL) && op <= 4)
+					m_opl->OPLOperatorParam(nChn, static_cast<OPL::OPLField>(field), static_cast<int8>(op - 1), value);
+				else if(field >= OPLParamAMDepth && field <= OPLParamFeedback)
+					m_opl->OPLChannelParam(nChn, static_cast<uint8>(field - OPLParamAMDepth), value);
 			}
-			break;
-		case CMD_OPL_CHANNEL:
-			if(chn.isFirstTick && m_opl)
-				m_opl->OPLChannelParam(nChn, static_cast<uint8>(param >> 4), static_cast<uint8>(param & 15));
 			break;
 		case CMD_FM_EXT_DECAY:
 		case CMD_FM_EXT_DECAY2:
@@ -5496,6 +5478,7 @@ uint32 CSoundFile::CalculateXParam(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX 
 		// 24 bit command
 		maxCommands = 2;
 		break;
+	case CMD_OPL:
 	case CMD_TEMPO:
 	case CMD_PATTERNBREAK:
 	case CMD_POSITIONJUMP:

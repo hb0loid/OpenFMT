@@ -1972,6 +1972,9 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			// они и прозвучат. Раскладываем их не сразу, а после прохода:
 			// целевую строку цикл ещё не видел и затёр бы перенесённую ноту.
 			std::vector<std::tuple<ROWINDEX, ROWINDEX, CHANNELINDEX, ModCommand>> delayed;
+			// Значения команд CMD_OPL этого паттерна по (строка, канал, слот): их
+			// продолжение #xx ставится, когда паттерн уже разложен.
+			std::map<std::tuple<ROWINDEX, CHANNELINDEX, uint8>, uint8> oplValues;
 			for(ROWINDEX row = 0; row < rows; row++, phase++)
 			{
 				for(CHANNELINDEX c = 0; c < voices.size(); c++)
@@ -2078,6 +2081,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					{
 						if(fx < 0) continue;
 						const auto value = static_cast<uint8>(std::max<int16>(0, param));
+						int pendingOplValue = -1;
 						// Повтор той подстройки, что уже стоит в канале, ничего не меняет.
 						// Что стоит, считаем по самому узору (ниже, после строки): если
 						// запоминать сразу, а эффект потом проиграет борьбу за слот, то
@@ -2169,41 +2173,47 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						{
 							// Эффекты OPL Furnace (fmOPLPostEffectHandlerMap): x — оператор
 							// 1–4, 0 — все (у 16xy и 12–15, 1A–1D, 57–5A — только один).
+							// У нас это одна команда CMD_OPL: «поле и оператор», а значение
+							// в продолжении #xx на следующей строке (его ставит проход после
+							// паттерна, см. oplValues).
 							const uint8 chip = oplChipOf(c), x = value >> 4, y = value & 15;
-							const auto opCommand = [&](EffectCommand cmd, uint8 op, uint8 val, bool allowAll = true)
+							int oplValue = -1;
+							const auto opCommand = [&](OPLParam field, uint8 op, uint8 val, bool allowAll = true)
 							{
 								if(op > 4 || (!op && !allowAll))
 									return;
-								command = cmd;
-								argument = static_cast<uint8>((op << 4) | val);
+								command = CMD_OPL;
+								argument = static_cast<uint8>((field << 4) | op);
+								oplValue = val;
 							};
 							command = CMD_NONE;
 							switch(fx)
 							{
-							case 0x10: command = CMD_OPL_CHANNEL; argument = value & 1; break;
-							case 0x17: command = CMD_OPL_CHANNEL; argument = 0x10 | (value & 1); break;
-							case 0x11: command = CMD_OPL_CHANNEL; argument = 0x20 | (value & 7); break;
+							case 0x10: opCommand(OPLParamAMDepth, 0, value & 1); break;
+							case 0x17: opCommand(OPLParamVibDepth, 0, value & 1); break;
+							case 0x11: opCommand(OPLParamFeedback, 0, value & 7); break;
 							case 0x12: case 0x13: case 0x14: case 0x15:
 								command = static_cast<EffectCommand>(CMD_FM_LEVEL1 + fx - 0x12);
 								argument = std::min<uint8>(value, 63);
 								break;
-							case 0x16: opCommand(CMD_OPL_MULT, x, y, false); break;
-							case 0x19: opCommand(CMD_OPL_ATTACK, 0, y); break;
-							case 0x1a: case 0x1b: case 0x1c: case 0x1d: opCommand(CMD_OPL_ATTACK, static_cast<uint8>(fx - 0x19), y); break;
+							case 0x16: opCommand(OPLParamMult, x, y, false); break;
+							case 0x19: opCommand(OPLParamAttack, 0, y); break;
+							case 0x1a: case 0x1b: case 0x1c: case 0x1d: opCommand(OPLParamAttack, static_cast<uint8>(fx - 0x19), y); break;
 							// Формы волны и KSL у OPL (YM3526) Furnace не трогает.
-							case 0x2a: if(chip >= 2) opCommand(CMD_OPL_WAVE, x, static_cast<uint8>(y & (chip == 2 ? 3 : 7))); break;
-							case 0x50: opCommand(CMD_OPL_FLAG, x, static_cast<uint8>(0x0 | (y & 1))); break;
-							case 0x51: opCommand(CMD_OPL_SUSTAIN, x, y); break;
-							case 0x52: opCommand(CMD_OPL_RELEASE, x, y); break;
-							case 0x53: opCommand(CMD_OPL_FLAG, x, static_cast<uint8>(0x4 | (y & 1))); break;
-							case 0x54: if(chip >= 2) { opCommand(CMD_OPL_FLAG, x, static_cast<uint8>(y & 3)); if(command != CMD_NONE) argument |= 0x80; } break;
-							case 0x55: opCommand(CMD_OPL_FLAG, x, static_cast<uint8>(0x8 | (y & 1))); break;
-							case 0x56: opCommand(CMD_OPL_DECAY, 0, y); break;
-							case 0x57: case 0x58: case 0x59: case 0x5a: opCommand(CMD_OPL_DECAY, static_cast<uint8>(fx - 0x56), y); break;
-							case 0x5b: opCommand(CMD_OPL_FLAG, x, static_cast<uint8>(0xC | (y & 1))); break;
+							case 0x2a: if(chip >= 2) opCommand(OPLParamWave, x, static_cast<uint8>(y & (chip == 2 ? 3 : 7))); break;
+							case 0x50: opCommand(OPLParamAM, x, y & 1); break;
+							case 0x51: opCommand(OPLParamSustainLevel, x, y); break;
+							case 0x52: opCommand(OPLParamRelease, x, y); break;
+							case 0x53: opCommand(OPLParamVib, x, y & 1); break;
+							case 0x54: if(chip >= 2) opCommand(OPLParamKSL, x, y & 3); break;
+							case 0x55: opCommand(OPLParamSustain, x, y & 1); break;
+							case 0x56: opCommand(OPLParamDecay, 0, y); break;
+							case 0x57: case 0x58: case 0x59: case 0x5a: opCommand(OPLParamDecay, static_cast<uint8>(fx - 0x56), y); break;
+							case 0x5b: opCommand(OPLParamKSR, x, y & 1); break;
 							}
 							if(command == CMD_NONE)
 								continue;
+							pendingOplValue = oplValue;
 						}
 						if(fx == 0x09 || fx == 0x0f)
 						{
@@ -2265,14 +2275,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							case CMD_FM_OPM_LFO:
 							case CMD_FM_EXT_DECAY:
 							case CMD_FM_EXT_DECAY2:
-							case CMD_OPL_MULT:
-							case CMD_OPL_WAVE:
-							case CMD_OPL_ATTACK:
-							case CMD_OPL_DECAY:
-							case CMD_OPL_SUSTAIN:
-							case CMD_OPL_RELEASE:
-							case CMD_OPL_FLAG:
-							case CMD_OPL_CHANNEL:
+							case CMD_OPL:
 								return 5;
 							case CMD_SPEED:
 							case CMD_TEMPO:
@@ -2300,6 +2303,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							// Свободный слот есть — эффект сохраняется целиком,
 							// бороться за колонку не нужно.
 							cell.SetEffect(slot, command, argument);
+							if(command == CMD_OPL)
+								oplValues[{row, c, slot}] = static_cast<uint8>(pendingOplValue);
 						} else
 						{
 							// Слоты кончились: тогда выживает более важный, а
@@ -2322,7 +2327,11 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 								{
 									unsupported++;
 								}
+								if(loserCommand == CMD_OPL)
+									oplValues.erase({row, c, weakest});
 								cell.SetEffect(weakest, command, argument);
+								if(command == CMD_OPL)
+									oplValues[{row, c, weakest}] = static_cast<uint8>(pendingOplValue);
 							} else
 							{
 								unsupported++;
@@ -2464,6 +2473,41 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					continue;
 				target = moved;
 				pattern.GetpModCommand(from, c)->Clear();
+				for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+				{
+					if(const auto it = oplValues.find({from, c, slot}); it != oplValues.end())
+					{
+						const uint8 v = it->second;
+						oplValues.erase(it);
+						oplValues[{to, c, slot}] = v;
+					}
+				}
+			}
+			// Продолжение #xx у CMD_OPL — в том же слоте следующей строки. Если там
+			// занято, команда переезжает в слот, свободный на обеих строках; на
+			// последней строке паттерна или без такого слота эффект теряется.
+			for(const auto &[key, v] : oplValues)
+			{
+				const auto [row, c, slot] = key;
+				auto &cell = *pattern.GetpModCommand(row, c);
+				const auto effect = cell.GetEffect(slot);
+				cell.SetEffect(slot, CMD_NONE, 0);
+				bool placed = false;
+				if(row + 1 < rows)
+				{
+					auto &next = *pattern.GetpModCommand(row + 1, c);
+					for(uint8 s = 0; s < ModCommand::Effects() && !placed; s++)
+					{
+						const uint8 target = static_cast<uint8>((slot + s) % ModCommand::Effects());
+						if(cell.GetEffect(target).first != CMD_NONE || next.GetEffect(target).first != CMD_NONE)
+							continue;
+						cell.SetEffect(target, effect.first, effect.second);
+						next.SetEffect(target, CMD_XPARAM, v);
+						placed = true;
+					}
+				}
+				if(!placed)
+					unsupported++;
 			}
 		}
 		m_furnaceArpSpeed = std::max<uint8>(arpLength, 1);
