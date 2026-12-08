@@ -1109,7 +1109,8 @@ BOOL CCtrlInstruments::OnInitDialog()
 	m_SliderAttack.SetRange(0,MAX_ATTACK_VALUE);
 	m_SpinAttack.SetRange(0,MAX_ATTACK_VALUE);
 
-	m_SpinInstrument.SetFocus();
+	if(CTrackApp::HasForeground())
+		m_SpinInstrument.SetFocus();
 
 	m_EditPWD.EnableWindow(FALSE);
 

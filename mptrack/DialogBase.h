@@ -29,6 +29,7 @@ public:
 
 	BOOL OnInitDialog() override;
 	BOOL PreTranslateMessage(MSG *pMsg) override;
+	LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 	INT_PTR OnToolHitTest(CPoint point, TOOLINFO *pTI) const override;
 
 	static bool HandleGlobalKeyMessage(const MSG &msg);

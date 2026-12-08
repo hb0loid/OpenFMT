@@ -38,6 +38,8 @@ OPENMPT_NAMESPACE_BEGIN
 
 static void RestoreLastFocusItem(HWND parent, HWND &lastFocusItem)
 {
+	if(!CTrackApp::HasForeground())
+		return;
 	if(lastFocusItem && IsChild(parent, lastFocusItem) && IsWindowEnabled(lastFocusItem))
 		SetFocus(lastFocusItem);
 	else if(HWND firstWnd = GetNextDlgTabItem(parent, nullptr, FALSE))

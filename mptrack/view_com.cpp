@@ -182,7 +182,8 @@ LRESULT CViewComments::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 		case VIEWMSG_SETFOCUS:
 		case VIEWMSG_SETACTIVE:
 			GetParentFrame()->SetActiveView(this);
-			m_ItemList.SetFocus();
+			if(CTrackApp::HasForeground())
+				m_ItemList.SetFocus();
 			return 0;
 		default:
 			return CModScrollView::OnModViewMsg(wParam, lParam);

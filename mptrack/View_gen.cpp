@@ -18,6 +18,7 @@
 #include "InputHandler.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
+#include "Mptrack.h"
 #include "resource.h"
 #include "TrackerSettings.h"
 #include "Notification.h"
@@ -978,7 +979,8 @@ LRESULT CViewGlobals::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 		case VIEWMSG_SETFOCUS:
 		case VIEWMSG_SETACTIVE:
 			GetParentFrame()->SetActiveView(this);
-			SetFocus();
+			if(CTrackApp::HasForeground())
+				SetFocus();
 			return 0;
 		case VIEWMSG_VIEWSHOWN:
 			// Вид снова показан после смены вкладки: значения могли измениться.

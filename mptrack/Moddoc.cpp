@@ -434,6 +434,8 @@ bool CModDoc::SaveAllSamples(bool showPrompt)
 {
 	if(showPrompt)
 	{
+		if(!ModifiedExternalSamplesDlg::HasEntries(m_SndFile))
+			return true;
 		ModifiedExternalSamplesDlg dlg(*this, CMainFrame::GetMainFrame());
 		return dlg.DoModal() == IDOK;
 	} else

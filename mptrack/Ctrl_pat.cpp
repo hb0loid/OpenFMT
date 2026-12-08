@@ -192,7 +192,8 @@ BOOL CCtrlPatterns::OnInitDialog()
 	m_SpinSequence.SetPos(m_sndFile.Order.GetCurrentSequenceIndex() + 1);
 	SetDlgItemText(IDC_EDIT_SEQUENCE_NAME, mpt::ToCString(Order().GetName()));
 
-	m_OrderList.SetFocus();
+	if(CTrackApp::HasForeground())
+		m_OrderList.SetFocus();
 
 	UpdateView(PatternHint().Names().ModType(), nullptr);
 	m_scope.Create(this, IDC_SCOPE_PATTERNS);

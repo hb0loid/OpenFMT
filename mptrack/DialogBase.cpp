@@ -13,6 +13,7 @@
 #include "HighDPISupport.h"
 #include "InputHandler.h"
 #include "Mainfrm.h"
+#include "Mptrack.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -30,6 +31,18 @@ BOOL DialogBase::OnInitDialog()
 	UpdateDPI();
 	EnableToolTips();
 	return CDialog::OnInitDialog();
+}
+
+
+LRESULT DialogBase::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
+{
+	LRESULT result = CDialog::WindowProc(message, wParam, lParam);
+	// Вложенная панель, созданная, пока трекер в фоне (подготовка вкладок, стартовое окно):
+	// фокус, который диспетчер диалогов ставит после WM_INITDIALOG, активировал бы всё окно
+	// и забрал бы его у другой программы.
+	if(message == WM_INITDIALOG && result && (GetStyle() & WS_CHILD) && !CTrackApp::HasForeground())
+		result = FALSE;
+	return result;
 }
 
 

@@ -201,6 +201,11 @@ public:
 	// Для смены вкладки и редактора, когда окна создаются и раскладываются по одному.
 	void LockUpdateUntilIdle(HWND wnd);
 	void UnlockUpdate();
+	// Запущен свёрнутым или без активации: окна при старте не должны забирать фокус.
+	// Трекер сейчас на переднем плане. SetFocus в неактивном окне активирует его и забирает
+	// фокус у другой программы, поэтому фокус по своей инициативе ставим только при нём.
+	static bool HasForeground() { DWORD pid = 0; ::GetWindowThreadProcessId(::GetForegroundWindow(), &pid); return pid == ::GetCurrentProcessId(); }
+	bool LaunchedInBackground() const { return m_nCmdShow == SW_SHOWMINNOACTIVE || m_nCmdShow == SW_MINIMIZE || m_nCmdShow == SW_SHOWNOACTIVATE || m_nCmdShow == SW_SHOWNA; }
 
 	CModDoc *NewDocument(MODTYPE newType = MOD_TYPE_NONE);
 	CDocument *OpenTemplateFile(const mpt::PathString &file) const;

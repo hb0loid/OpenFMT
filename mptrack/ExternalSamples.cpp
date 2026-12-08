@@ -260,6 +260,33 @@ BOOL ModifiedExternalSamplesDlg::OnInitDialog()
 }
 
 
+// Что сказать о внешнем сэмпле в списке; nullptr — сохранять нечего.
+static const TCHAR *ExternalSampleStatus(const CSoundFile &sndFile, SAMPLEINDEX smp)
+{
+	const ModSample &sample = sndFile.GetSample(smp);
+	if(!sample.uFlags[SMP_KEEPONDISK])
+		return nullptr;
+	if(sample.uFlags[SMP_MODIFIED])
+		return _T("modified");
+	if(!sample.HasSampleData())
+		return nullptr;  // Sample was already missing when the file was loaded, nothing we can do here
+	if(!mpt::native_fs{}.is_file(sndFile.GetSamplePath(smp)))
+		return _T("missing");
+	return nullptr;
+}
+
+
+bool ModifiedExternalSamplesDlg::HasEntries(const CSoundFile &sndFile)
+{
+	for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
+	{
+		if(ExternalSampleStatus(sndFile, smp))
+			return true;
+	}
+	return false;
+}
+
+
 void ModifiedExternalSamplesDlg::GenerateList()
 {
 	m_List.SetRedraw(FALSE);
@@ -268,17 +295,10 @@ void ModifiedExternalSamplesDlg::GenerateList()
 	mpt::winstring status;
 	for(SAMPLEINDEX smp = 1; smp <= m_sndFile.GetNumSamples(); smp++)
 	{
-		if(!m_sndFile.GetSample(smp).uFlags[SMP_KEEPONDISK])
+		const TCHAR *sampleStatus = ExternalSampleStatus(m_sndFile, smp);
+		if(!sampleStatus)
 			continue;
-
-		if(m_sndFile.GetSample(smp).uFlags[SMP_MODIFIED])
-			status = _T("modified");
-		else if(!m_sndFile.GetSample(smp).HasSampleData())
-			continue;  // Sample was already missing when the file was loaded, nothing we can do here
-		else if(!mpt::native_fs{}.is_file(m_sndFile.GetSamplePath(smp)))
-			status = _T("missing");
-		else
-			continue;
+		status = sampleStatus;
 
 		s.Format(_T("%02u: "), smp);
 		s += mpt::ToCString(m_sndFile.GetCharsetInternal(), m_sndFile.GetSampleName(smp));

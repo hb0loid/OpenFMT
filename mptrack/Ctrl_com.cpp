@@ -85,7 +85,8 @@ BOOL CCtrlComments::OnInitDialog()
 	UINT margin = HighDPISupport::ScalePixels(MPT_COMMENTS_MARGIN, m_EditComments.m_hWnd);
 	m_EditComments.SetMargins(margin, margin);
 	UpdateView(CommentHint().ModType());
-	m_EditComments.SetFocus();
+	if(CTrackApp::HasForeground())
+		m_EditComments.SetFocus();
 	m_EditComments.FmtLines(FALSE);
 	m_initialized = true;
 	return FALSE;

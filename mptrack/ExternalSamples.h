@@ -54,6 +54,8 @@ protected:
 	CListCtrlEx m_List;
 
 public:
+	// Есть ли что показать: без этого окно открылось бы и сразу закрылось, успев активироваться.
+	static bool HasEntries(const CSoundFile &sndFile);
 	ModifiedExternalSamplesDlg(CModDoc &modDoc, CWnd *parent);
 
 protected:

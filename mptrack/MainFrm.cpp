@@ -461,7 +461,10 @@ BOOL CMainFrame::DestroyWindow()
 void CMainFrame::OnClose()
 {
 	MPT_TRACE_SCOPE();
-	if(!(TrackerSettings::Instance().patternSetup & PatternSetup::NoCustomCloseDialog))
+	const auto openDocs = theApp.GetOpenDocuments();
+	const bool anyModified = std::any_of(openDocs.begin(), openDocs.end(), [](const CModDoc *modDoc) { return modDoc->IsModified(); });
+	// Без несохранённых песен окно закрылось бы само, но успело бы активироваться.
+	if(anyModified && !(TrackerSettings::Instance().patternSetup & PatternSetup::NoCustomCloseDialog))
 	{
 		// Show modified documents window
 		CloseMainDialog dlg;
@@ -505,6 +508,8 @@ void CMainFrame::OnClose()
 #endif // MPT_ENABLE_UPDATE
 
 	EndWaitCursor();
+	// Документы закрываются уже при выходе: стартовое окно при этом не нужно.
+	m_unloading = true;
 	CMDIFrameWnd::OnClose();
 }
 
@@ -3195,6 +3200,16 @@ void CMainFrame::OnShowWindow(BOOL bShow, UINT /*nStatus*/)
 		WINDOWPLACEMENT wpl;
 		GetWindowPlacement(&wpl);
 		wpl = theApp.GetSettings().Read<WINDOWPLACEMENT>(U_("Display"), U_("WindowPlacement"), wpl);
+		// Запущен в фоне (свёрнутым или без активации — ярлык, другая программа): сохранённое
+		// «развёрнуто» активировало бы окно и забирало фокус у того, с чем человек работает.
+		// Показываем, как просили при запуске; развёрнутым окно станет при восстановлении.
+		const int launchShow = theApp.m_nCmdShow;
+		if(theApp.LaunchedInBackground())
+		{
+			if(wpl.showCmd == SW_SHOWMAXIMIZED)
+				wpl.flags |= WPF_RESTORETOMAXIMIZED;
+			wpl.showCmd = (launchShow == SW_SHOWNA) ? SW_SHOWNOACTIVATE : launchShow;
+		}
 		HighDPISupport::SetWindowPlacement(m_hWnd, wpl);
 	}
 }

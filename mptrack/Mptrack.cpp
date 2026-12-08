@@ -1498,7 +1498,8 @@ BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 		pMainFrame->SendMessage(WM_SYSCOLORCHANGE);
 
 	// Show splash screen
-	if(cmdInfo.m_bShowSplash && TrackerSettings::Instance().m_ShowSplashScreen)
+	// В фоне заставку не показываем: она активируется сама, а закрываясь, отдаёт фокус главному окну.
+	if(cmdInfo.m_bShowSplash && TrackerSettings::Instance().m_ShowSplashScreen && !LaunchedInBackground())
 	{
 		StartSplashScreen();
 	}
