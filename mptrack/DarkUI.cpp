@@ -289,6 +289,10 @@ void PaintFrame(HWND window)
 	MapWindowPoints(window, HWND_DESKTOP, reinterpret_cast<POINT *>(&client), 2);
 	OffsetRect(&client, -windowRect.left, -windowRect.top);
 	OffsetRect(&windowRect, -windowRect.left, -windowRect.top);
+	// Нет неклиентской области — рисовать нечего (так у большинства контролов: на General
+	// их ~300, и DC окна с именем класса для каждого заметно удлиняли перерисовку).
+	if(EqualRect(&client, &windowRect))
+		return;
 	const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
 	const HDC dc = GetWindowDC(window);
 	if(!dc)

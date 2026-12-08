@@ -2170,6 +2170,17 @@ void CTrackApp::LockUpdateUntilIdle(HWND wnd)
 }
 
 
+// WM_PAINT выдаётся из очереди, только когда в ней не осталось отложенных сообщений:
+// вкладка уже создана и заполнена. Если ждать простоя, всё окно сначала рисуется
+// впустую под блокировкой, а после неё ещё раз (General: ~300 контролов, ~100 мс лишних).
+BOOL CTrackApp::PreTranslateMessage(MSG *pMsg)
+{
+	if(pMsg->message == WM_PAINT && m_updateLockedWnd != nullptr)
+		UnlockUpdate();
+	return CWinApp::PreTranslateMessage(pMsg);
+}
+
+
 void CTrackApp::UnlockUpdate()
 {
 	if(m_updateLockedWnd == nullptr)
