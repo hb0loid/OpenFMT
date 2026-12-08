@@ -261,11 +261,14 @@ BOOL CChildFrame::ChangeViewClass(CRuntimeClass* pViewClass, CCreateContext* pCo
 	CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
 	CWnd *pWnd;
 	if (pViewClass->m_lpszClassName == m_currentViewClassName) return TRUE;
-	if(!m_currentViewClassName.empty())
+	// Виды General и Samples создаются по 70–190 мс (полоски микшера, редакторы
+	// чипов), поэтому при уходе с вкладки их только прячут. Остальные создаются
+	// быстро, их по-прежнему пересоздаём.
+	const auto keepAlive = [](const std::string &name)
 	{
-		m_currentViewClassName.clear();
-		m_wndSplitter.DeleteView(1, 0);
-	}
+		return name == CViewGlobals::classCViewGlobals.m_lpszClassName || name == CViewSample::classCViewSample.m_lpszClassName;
+	};
+	const int paneID = m_wndSplitter.IdFromRowCol(1, 0);
 	if ((m_hWndView) && (pMainFrm))
 	{
 		if (pMainFrm->GetMidiRecordWnd() == m_hWndView)
@@ -273,8 +276,46 @@ BOOL CChildFrame::ChangeViewClass(CRuntimeClass* pViewClass, CCreateContext* pCo
 			pMainFrm->SetMidiRecordWnd(NULL);
 		}
 	}
+	if(!m_currentViewClassName.empty())
+	{
+		CWnd *oldView = m_wndSplitter.GetPane(1, 0);
+		if(oldView && keepAlive(m_currentViewClassName) && !m_hiddenViews.count(m_currentViewClassName))
+		{
+			// Как при уничтожении вида: фокус и активный вид рамки уходят с него.
+			if(GetActiveView() == oldView)
+				SetActiveView(static_cast<CView *>(m_wndSplitter.GetPane(0, 0)));
+			if(HWND focus = ::GetFocus(); focus == oldView->m_hWnd || ::IsChild(oldView->m_hWnd, focus))
+				m_wndSplitter.GetPane(0, 0)->SetFocus();
+			oldView->SendMessage(WM_MOD_VIEWMSG, VIEWMSG_VIEWHIDDEN, 0);
+			oldView->ShowWindow(SW_HIDE);
+			// Номер панели нужен следующему виду; спрятанные получают свои номера
+			// за пределами панелей разделителя.
+			oldView->SetDlgCtrlID(AFX_IDW_PANE_LAST - 1 - static_cast<int>(m_hiddenViews.size()));
+			m_hiddenViews[m_currentViewClassName] = oldView->m_hWnd;
+		} else
+		{
+			m_wndSplitter.DeleteView(1, 0);
+		}
+		m_currentViewClassName.clear();
+	}
 	m_hWndView = NULL;
-	if (!m_wndSplitter.CreateView(1, 0, pViewClass, CSize(0, 0), pContext)) return FALSE;
+	if(auto hidden = m_hiddenViews.find(pViewClass->m_lpszClassName); hidden != m_hiddenViews.end() && ::IsWindow(hidden->second))
+	{
+		const HWND view = hidden->second;
+		m_hiddenViews.erase(hidden);
+		::SetWindowLongPtr(view, GWLP_ID, paneID);
+		// Спрятанным оставшимся — номера подряд, без дыр.
+		int spare = 0;
+		for(auto &[name, wnd] : m_hiddenViews)
+			::SetWindowLongPtr(wnd, GWLP_ID, AFX_IDW_PANE_LAST - 1 - spare++);
+		::ShowWindow(view, SW_SHOWNA);
+		::SendMessage(view, WM_MOD_VIEWMSG, VIEWMSG_VIEWSHOWN, 0);
+	} else
+	{
+		if(hidden != m_hiddenViews.end())
+			m_hiddenViews.erase(hidden);
+		if (!m_wndSplitter.CreateView(1, 0, pViewClass, CSize(0, 0), pContext)) return FALSE;
+	}
 	// Get 2nd window handle
 	if ((pWnd = m_wndSplitter.GetPane(1, 0)) != NULL) m_hWndView = pWnd->m_hWnd;
 	m_currentViewClassName = pViewClass->m_lpszClassName;

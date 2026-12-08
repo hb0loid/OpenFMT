@@ -703,6 +703,21 @@ LRESULT CModScrollView::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 		GetParentFrame()->SetActiveView(this);
 		RestoreLastFocusItem(*this, m_lastFocusItem);
 		break;
+
+	case VIEWMSG_VIEWHIDDEN:
+		// Вид прячут вместо уничтожения: отпускаем то же, что OnDestroy.
+		if(CModDoc *pModDoc = GetDocument(); pModDoc != nullptr)
+		{
+			CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
+			if(pMainFrm && pMainFrm->GetFollowSong(pModDoc) == m_hWnd)
+			{
+				pModDoc->SetNotifications(Notification::Default);
+				pModDoc->SetFollowWnd(NULL);
+			}
+			if(pMainFrm && pMainFrm->GetMidiRecordWnd() == m_hWnd)
+				pMainFrm->SetMidiRecordWnd(NULL);
+		}
+		break;
 	}
 	return 0;
 }

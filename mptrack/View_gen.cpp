@@ -921,6 +921,11 @@ LRESULT CViewGlobals::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 			GetParentFrame()->SetActiveView(this);
 			SetFocus();
 			return 0;
+		case VIEWMSG_VIEWSHOWN:
+			// Вид снова показан после смены вкладки: значения могли измениться.
+			FillStrips();
+			RefreshChains();
+			return 0;
 		default:
 			return 0;
 	}

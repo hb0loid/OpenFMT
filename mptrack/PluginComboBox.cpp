@@ -54,45 +54,24 @@ int PluginComboBox::Update(const Config config, const CSoundFile &sndFile)
 		}
 	}
 
-	int selectedItem = -1;
-	SetRedraw(FALSE);
-	
-	if(!m_flags[DoNotResetContent] && updatePlugin == PLUGINDEX_INVALID)
-		ResetContent();
-
-	int insertAt = GetCount();
-	if(m_flags[ShowNoPlugin] && updatePlugin == PLUGINDEX_INVALID)
+	// Build the item list first: if the box already shows exactly this list, only the selection
+	// has to change. Re-inserting all 250 slots takes ~60 ms on every instrument tab switch.
+	struct Item
 	{
-		SetItemData(AddString(_T("No Plugin")), PLUGINDEX_INVALID);
-		insertAt++;
+		mpt::tstring text;
+		DWORD_PTR data;
+	};
+	std::vector<Item> list;
+	list.reserve(MAX_MIXPLUGINS + 1);
+	int selectInList = -1;
+	const bool addNoPlugin = m_flags[ShowNoPlugin] && updatePlugin == PLUGINDEX_INVALID;
+	if(addNoPlugin)
+	{
+		list.push_back({_T("No Plugin"), PLUGINDEX_INVALID});
 		if(curSelection == PLUGINDEX_INVALID)
-		{
-			SetCurSel(selectedItem = 0);
-		}
-	} else if(updatePlugin != PLUGINDEX_INVALID)
-	{
-		int items = GetCount();
-		bool firstItemOfPlugin = true;
-		for(int i = 0; i < items; i++)
-		{
-			auto thisPlugin = GetPluginIndex(GetItemData(i));
-			if(thisPlugin == updatePlugin)
-			{
-				DeleteString(i);
-				if(firstItemOfPlugin)
-					insertAt = i;
-				firstItemOfPlugin = false;
-				i--;
-				items--;
-			}
-			if(thisPlugin < MAX_MIXPLUGINS && thisPlugin > updatePlugin)
-			{
-				if(firstItemOfPlugin)
-					insertAt = i;
-				break;
-			}
-		}
+			selectInList = 0;
 	}
+
 	const auto fxFormat = MPT_TFORMAT("FX{}: ");
 	const auto inputFormat = MPT_TFORMAT("    Stereo Input {}");
 	mpt::tstring str;
@@ -121,23 +100,92 @@ int PluginComboBox::Update(const Config config, const CSoundFile &sndFile)
 		}
 #endif  // MPT_WITH_VST
 
-		const int firstItem = InsertString(insertAt, str.c_str());
-		insertAt = firstItem + 1;
-		SetItemData(firstItem, plug);
+		if(plug == curSelection)
+			selectInList = static_cast<int>(list.size());
+		list.push_back({str, plug});
 
 		if(m_flags[ShowInputs] && plugin.pMixPlugin != nullptr && plugin.pMixPlugin->GetNumInputChannels() > 2)
 		{
 			for(int ch = 2; ch < plugin.pMixPlugin->GetNumInputChannels(); ch += 2)
+				list.push_back({inputFormat(1 + ch / 2), static_cast<DWORD_PTR>(plug | (ch << PluginShiftBits))});
+		}
+	}
+
+	const bool fullRebuild = !m_flags[DoNotResetContent] && updatePlugin == PLUGINDEX_INVALID;
+	if(fullRebuild && GetCount() == static_cast<int>(list.size()))
+	{
+		bool same = true;
+		CString shown;
+		for(int i = 0; same && i < static_cast<int>(list.size()); i++)
+		{
+			if(GetItemData(i) != list[i].data)
+				same = false;
+			else
 			{
-				str = inputFormat(1 + ch / 2);
-				SetItemData(InsertString(insertAt, str.c_str()), plug | (ch << PluginShiftBits));
-				insertAt++;
+				GetLBText(i, shown);
+				same = (shown.Compare(list[i].text.c_str()) == 0);
 			}
 		}
-
-		if(plug == curSelection)
+		if(same)
 		{
-			selectedItem = firstItem;
+			if(GetCurSel() != selectInList)
+				SetCurSel(selectInList);
+			return selectInList;
+		}
+	}
+
+	int selectedItem = -1;
+	SetRedraw(FALSE);
+
+	if(fullRebuild)
+	{
+		ResetContent();
+		InitStorage(static_cast<int>(list.size()), 32 * sizeof(TCHAR));
+	}
+
+	int insertAt = GetCount();
+	size_t first = 0;
+	if(addNoPlugin)
+	{
+		SetItemData(AddString(list[0].text.c_str()), list[0].data);
+		insertAt++;
+		first = 1;
+		if(selectInList == 0)
+		{
+			SetCurSel(selectedItem = 0);
+		}
+	} else if(updatePlugin != PLUGINDEX_INVALID)
+	{
+		int items = GetCount();
+		bool firstItemOfPlugin = true;
+		for(int i = 0; i < items; i++)
+		{
+			auto thisPlugin = GetPluginIndex(GetItemData(i));
+			if(thisPlugin == updatePlugin)
+			{
+				DeleteString(i);
+				if(firstItemOfPlugin)
+					insertAt = i;
+				firstItemOfPlugin = false;
+				i--;
+				items--;
+			}
+			if(thisPlugin < MAX_MIXPLUGINS && thisPlugin > updatePlugin)
+			{
+				if(firstItemOfPlugin)
+					insertAt = i;
+				break;
+			}
+		}
+	}
+	for(size_t i = first; i < list.size(); i++)
+	{
+		const int item = InsertString(insertAt, list[i].text.c_str());
+		insertAt = item + 1;
+		SetItemData(item, list[i].data);
+		if(static_cast<int>(i) == selectInList)
+		{
+			selectedItem = item;
 			SetCurSel(selectedItem);
 		}
 	}

@@ -17,6 +17,9 @@
 #include "../common/FileReaderFwd.h"
 #include "../tracklib/Types.h"
 
+#include <map>
+#include <string>
+
 OPENMPT_NAMESPACE_BEGIN
 
 class CModControlView;
@@ -118,6 +121,9 @@ protected:
 	InstrumentViewState m_ViewInstruments;
 	CommentsViewState m_ViewComments;
 	std::string m_currentViewClassName;
+	// Спрятанные, но не уничтоженные виды вкладок, которые долго создаются
+	// (General, Samples): при возврате на вкладку показываются заново.
+	std::map<std::string, HWND> m_hiddenViews;
 	int m_dpi = 0;
 	bool m_maxWhenClosed = false;
 	bool m_initialActivation = true;

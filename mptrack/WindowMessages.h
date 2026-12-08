@@ -137,6 +137,9 @@ enum
 	VIEWMSG_CONVERTFM,
 	// Обновить звучащие голоса инструмента без правки (мьют операторов в редакторе)
 	VIEWMSG_UPDATEFM,
+	// Вид спрятан при смене вкладки и сохранён для следующего показа / снова показан
+	VIEWMSG_VIEWHIDDEN,
+	VIEWMSG_VIEWSHOWN,
 };
 
 OPENMPT_NAMESPACE_END

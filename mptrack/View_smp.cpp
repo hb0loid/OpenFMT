@@ -1091,6 +1091,14 @@ LRESULT CViewSample::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 		ConvertFMInstrument(static_cast<int>(lParam));
 		break;
 
+	case VIEWMSG_VIEWSHOWN:
+		// Вид снова показан после смены вкладки: за это время песня могла измениться.
+		UpdateOPLEditor();
+		UpdateScrollSize();
+		UpdateNcButtonState();
+		InvalidateSample();
+		break;
+
 	default:
 		return CModScrollView::OnModViewMsg(wParam, lParam);
 	}
