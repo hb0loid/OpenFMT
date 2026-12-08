@@ -215,11 +215,30 @@ void CViewGlobals::Layout(bool refill)
 
 	const bool stripsChanged = m_strips.size() != wanted;
 	const auto oldFirst = m_first;
+	// Пока полоски прячутся, создаются и заполняются, вид не рисуется: иначе они
+	// появляются по частям. Показывается один раз в конце.
+	const bool freeze = stripsChanged && IsWindowVisible();
+	if(freeze)
+		SetRedraw(FALSE);
 	LockControls();
+	m_defer = ::BeginDeferWindowPos(static_cast<int>(std::max(wanted, m_strips.size())) * 20);
 	while(m_strips.size() > wanted)
+	{
+		// Порядок важен: номера окон полоски зависят от её места, поэтому запас — стопка.
+		auto strip = std::move(m_strips.back());
 		m_strips.pop_back();
+		strip->item = uint32_max;
+		FillStrip(*strip);
+		m_spareStrips.push_back(std::move(strip));
+	}
 	while(m_strips.size() < wanted)
 	{
+		if(!m_spareStrips.empty())
+		{
+			m_strips.push_back(std::move(m_spareStrips.back()));
+			m_spareStrips.pop_back();
+			continue;
+		}
 		auto strip = std::make_unique<Strip>();
 		CreateStrip(*strip, m_strips.size());
 		m_strips.push_back(std::move(strip));
@@ -235,7 +254,13 @@ void CViewGlobals::Layout(bool refill)
 		strip.frame.SetRect(left, top, left + width, bottom);
 		const int x = left + pad, w = width - pad * 2;
 		int y = top + pad;
-		auto place = [](CWnd &wnd, int px_, int py, int pw, int ph) { wnd.SetWindowPos(nullptr, px_, py, pw, ph, layoutFlags); };
+		auto place = [this](CWnd &wnd, int px_, int py, int pw, int ph)
+		{
+			if(m_defer)
+				m_defer = ::DeferWindowPos(m_defer, wnd, nullptr, px_, py, pw, ph, layoutFlags);
+			else
+				wnd.SetWindowPos(nullptr, px_, py, pw, ph, layoutFlags);
+		};
 		const int colorWidth = px(40);
 		place(strip.title, x, y, w - colorWidth - px(4), lineHeight - px(4));
 		place(strip.color, x + w - colorWidth, y + px(2), colorWidth, lineHeight - px(8));
@@ -247,13 +272,11 @@ void CViewGlobals::Layout(bool refill)
 		const int labelWidth = px(56), editWidth = w - labelWidth;
 		place(strip.volumeLabel, x, y, labelWidth, lineHeight);
 		place(strip.volume, x + labelWidth, y, editWidth, lineHeight);
-		strip.volumeSpin.SetBuddy(&strip.volume);
 		y += lineHeight + px(2);
 		place(strip.volumeSlider, x - px(2), y, w + px(4), px(26));
 		y += px(30);
 		place(strip.panLabel, x, y, labelWidth, lineHeight);
 		place(strip.pan, x + labelWidth, y, editWidth, lineHeight);
-		strip.panSpin.SetBuddy(&strip.pan);
 		y += lineHeight + px(2);
 		place(strip.panSlider, x - px(2), y, w + px(4), px(26));
 		y += px(32);
@@ -267,6 +290,16 @@ void CViewGlobals::Layout(bool refill)
 		y += px(18);
 		strip.chain.SetHeightLimit(bottom - pad - y);
 		place(strip.chain, x, y, w, strip.chain.FittedHeight());
+	}
+
+	if(m_defer)
+		::EndDeferWindowPos(m_defer);
+	m_defer = nullptr;
+	// Стрелки прилипают к полю по его новому месту.
+	for(auto &strip : m_strips)
+	{
+		strip->volumeSpin.SetBuddy(&strip->volume);
+		strip->panSpin.SetBuddy(&strip->pan);
 	}
 
 	if(needScroll)
@@ -284,8 +317,20 @@ void CViewGlobals::Layout(bool refill)
 	UnlockControls();
 	if(refill || stripsChanged || m_first != oldFirst)
 		FillStrips();
-	else
+	if(freeze)
+		SetRedraw(TRUE);
+	if(freeze || !(refill || stripsChanged || m_first != oldFirst))
 		RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
+
+// Текст окна меняется, только если он другой: замена шлёт уведомления и перерисовку.
+static void SetTextIfChanged(CWnd &wnd, const CString &text)
+{
+	CString current;
+	wnd.GetWindowText(current);
+	if(current != text)
+		wnd.SetWindowText(text);
 }
 
 
@@ -294,9 +339,14 @@ void CViewGlobals::FillStrip(Strip &strip)
 	CModDoc *doc = GetDocument();
 	const CSoundFile &sndFile = doc->GetSoundFile();
 	const bool hasItem = strip.item != uint32_max;
-	auto show = [](CWnd &wnd, bool visible) {
-		if(visible != !!(wnd.GetStyle() & WS_VISIBLE))
-			wnd.SetWindowPos(nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW | (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+	auto show = [this](CWnd &wnd, bool visible) {
+		if(visible == !!(wnd.GetStyle() & WS_VISIBLE))
+			return;
+		const UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW | (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW);
+		if(m_defer)
+			m_defer = ::DeferWindowPos(m_defer, wnd, nullptr, 0, 0, 0, 0, flags);
+		else
+			wnd.SetWindowPos(nullptr, 0, 0, 0, 0, flags);
 	};
 	for(CWnd *wnd : std::initializer_list<CWnd *>{&strip.title, &strip.name, &strip.volumeLabel, &strip.volume, &strip.volumeSpin, &strip.volumeSlider,
 		&strip.panLabel, &strip.pan, &strip.panSpin, &strip.panSlider, &strip.mute, &strip.effectsLabel, &strip.chain})
@@ -322,21 +372,21 @@ void CViewGlobals::FillStrip(Strip &strip)
 		const auto &settings = sndFile.ChnSettings[chn];
 		const bool itLike = !!(type & (MOD_TYPE_IT | MOD_TYPE_MPT));
 		const bool hasPan = !(type & (MOD_TYPE_XM | MOD_TYPE_MOD));
-		strip.title.SetWindowText(MPT_CFORMAT("Channel {}")(chn + 1));
+		SetTextIfChanged(strip.title, MPT_CFORMAT("Channel {}")(chn + 1));
 		show(strip.color, true);
 		strip.color.SetColor(settings.color);
 		strip.name.LimitText(MAX_CHANNELNAME - 1);
-		strip.name.SetWindowText(mpt::ToCString(sndFile.GetCharsetInternal(), settings.szName));
+		SetTextIfChanged(strip.name, mpt::ToCString(sndFile.GetCharsetInternal(), settings.szName));
 		strip.name.EnableWindow(!!(type & (MOD_TYPE_XM | MOD_TYPE_IT | MOD_TYPE_MPT)));
-		strip.volume.SetWindowText(mpt::cfmt::val(settings.nVolume));
+		SetTextIfChanged(strip.volume, mpt::cfmt::val(settings.nVolume));
 		strip.volumeSlider.SetPos(settings.nVolume);
-		strip.pan.SetWindowText(mpt::cfmt::val(settings.nPan));
+		SetTextIfChanged(strip.pan, mpt::cfmt::val(settings.nPan));
 		strip.panSlider.SetPos(settings.nPan / 4);
 		for(CWnd *wnd : std::initializer_list<CWnd *>{&strip.volume, &strip.volumeSpin, &strip.volumeSlider})
 			wnd->EnableWindow(itLike);
 		for(CWnd *wnd : std::initializer_list<CWnd *>{&strip.pan, &strip.panSpin, &strip.panSlider})
 			wnd->EnableWindow(hasPan);
-		strip.mute.SetWindowText(_T("Mute"));
+		SetTextIfChanged(strip.mute, _T("Mute"));
 		strip.mute.SetCheck(settings.dwFlags[CHN_MUTE] ? BST_CHECKED : BST_UNCHECKED);
 		show(strip.surround, true);
 		strip.surround.EnableWindow(itLike);
@@ -344,32 +394,32 @@ void CViewGlobals::FillStrip(Strip &strip)
 		strip.chain.SetTarget(plugins ? doc : nullptr, ChainTarget::ForChannel(chn));
 		strip.sendSlider.SetPos(settings.sendLevels[m_sendBus]);
 		strip.sendSlider.EnableWindow(plugins);
-		strip.sendLabel.SetWindowText(MPT_CFORMAT("Send {}: {}%")(m_sendBus + 1, settings.sendLevels[m_sendBus]));
+		SetTextIfChanged(strip.sendLabel, MPT_CFORMAT("Send {}: {}%")(m_sendBus + 1, settings.sendLevels[m_sendBus]));
 	} else
 	{
 		const INSTRUMENTINDEX ins = static_cast<INSTRUMENTINDEX>(strip.item);
 		const ModInstrument *instr = sndFile.Instruments[ins];
-		strip.title.SetWindowText(MPT_CFORMAT("Instrument {}")(ins));
+		SetTextIfChanged(strip.title, MPT_CFORMAT("Instrument {}")(ins));
 		show(strip.color, false);
 		strip.name.LimitText(MAX_INSTRUMENTNAME - 1);
-		strip.name.SetWindowText(instr ? mpt::ToCString(sndFile.GetCharsetInternal(), instr->name) : CString());
+		SetTextIfChanged(strip.name, instr ? mpt::ToCString(sndFile.GetCharsetInternal(), instr->name) : CString());
 		strip.name.EnableWindow(instr != nullptr);
 		const int volume = instr ? instr->nGlobalVol : 64, pan = instr ? instr->nPan : 128;
-		strip.volume.SetWindowText(mpt::cfmt::val(volume));
+		SetTextIfChanged(strip.volume, mpt::cfmt::val(volume));
 		strip.volumeSlider.SetPos(volume);
-		strip.pan.SetWindowText(mpt::cfmt::val(pan));
+		SetTextIfChanged(strip.pan, mpt::cfmt::val(pan));
 		strip.panSlider.SetPos(pan / 4);
 		for(CWnd *wnd : std::initializer_list<CWnd *>{&strip.volume, &strip.volumeSpin, &strip.volumeSlider, &strip.pan, &strip.panSpin, &strip.panSlider, &strip.mute})
 			wnd->EnableWindow(instr != nullptr);
 		// У инструмента вместо «Mute» — включение своей панорамы.
-		strip.mute.SetWindowText(_T("Set Pan"));
+		SetTextIfChanged(strip.mute, _T("Set Pan"));
 		strip.mute.SetCheck((instr && instr->dwFlags[INS_SETPANNING]) ? BST_CHECKED : BST_UNCHECKED);
 		show(strip.surround, false);
 		strip.chain.SetTarget(plugins && instr ? doc : nullptr, ChainTarget::ForInstrument(ins));
 		const int send = instr ? instr->sendLevels[m_sendBus] : 0;
 		strip.sendSlider.SetPos(send);
 		strip.sendSlider.EnableWindow(instr && sndFile.GetType() == MOD_TYPE_MPT);
-		strip.sendLabel.SetWindowText(MPT_CFORMAT("Send {}: {}%")(m_sendBus + 1, send));
+		SetTextIfChanged(strip.sendLabel, MPT_CFORMAT("Send {}: {}%")(m_sendBus + 1, send));
 	}
 }
 
@@ -380,11 +430,20 @@ void CViewGlobals::FillStrips()
 		return;
 	LockControls();
 	const uint32 count = ItemCount();
+	const bool ownDefer = !m_defer;
+	if(ownDefer)
+		m_defer = ::BeginDeferWindowPos(static_cast<int>(m_strips.size()) * 20);
 	for(size_t i = 0; i < m_strips.size(); i++)
 	{
 		const uint32 index = m_first + static_cast<uint32>(i);
 		m_strips[i]->item = (index < count) ? ((m_mode == Mode::Channels) ? index : index + 1) : uint32_max;
 		FillStrip(*m_strips[i]);
+	}
+	if(ownDefer)
+	{
+		if(m_defer)
+			::EndDeferWindowPos(m_defer);
+		m_defer = nullptr;
 	}
 	m_emptyText.ShowWindow((m_mode == Mode::Instruments && count == 0) ? SW_SHOW : SW_HIDE);
 	UnlockControls();

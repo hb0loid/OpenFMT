@@ -48,6 +48,12 @@ protected:
 		uint32 item = uint32_max;  // канал с нуля или инструмент с единицы; uint32_max — пусто
 	};
 	std::vector<std::unique_ptr<Strip>> m_strips;
+	// Полоски сверх видимых: спрятаны и ждут следующего показа. Создание и удаление
+	// полоски стоит 10–15 мс (тема и первая отрисовка ~20 окон).
+	std::vector<std::unique_ptr<Strip>> m_spareStrips;
+	// Пакет перестановок и показов окон полосок (Layout/FillStrips): по одному окну
+	// это ~0,3 мс на окно, а окон у полоски около двадцати.
+	HDWP m_defer = nullptr;
 	CButton m_showChannels, m_showInstruments;
 	CStatic m_perPageLabel;
 	CComboBox m_perPage;
