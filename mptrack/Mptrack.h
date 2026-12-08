@@ -187,6 +187,7 @@ protected:
 	MIDIMacroConfig m_MidiCfg;
 
 	DWORD m_dwLastPluginIdleCall = 0;
+	DWORD m_lastIdleCmdUI = 0;
 
 public:
 	CTrackApp();

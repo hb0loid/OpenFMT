@@ -2102,7 +2102,20 @@ static void TimeoutSplashScreen()
 
 BOOL CTrackApp::OnIdle(LONG lCount)
 {
-	BOOL b = CWinApp::OnIdle(lCount);
+	// После каждой пачки сообщений MFC обходит все окна и обновляет кнопки и меню
+	// (WM_IDLEUPDATECMDUI). Во время игры кадры монитора приходят 165 раз в секунду,
+	// и этот обход съедал до 15% ядра. Пока идут кадры, обновляем не чаще 20 раз в
+	// секунду: следующее сообщение придёт через несколько миллисекунд, и пропущенное
+	// обновление случится на нём.
+	bool skipCmdUI = false;
+	if(lCount == 0 && CMainFrame::GetMainFrame() && CMainFrame::GetMainFrame()->DisplayFramesActive())
+	{
+		const DWORD now = timeGetTime();
+		skipCmdUI = (now - m_lastIdleCmdUI) < 50;
+		if(!skipCmdUI)
+			m_lastIdleCmdUI = now;
+	}
+	BOOL b = skipCmdUI ? FALSE : CWinApp::OnIdle(lCount);
 
 	TimeoutSplashScreen();
 
