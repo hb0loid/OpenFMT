@@ -184,7 +184,8 @@ void CViewSample::OnInitialUpdate()
 	m_dwStatus.reset(SMPSTATUS_DRAWING);
 	ModifyStyleEx(0, WS_EX_ACCEPTFILES);
 	CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
-	if (pMainFrm)
+	// Вид, созданный заранее скрытым, не трогает строку состояния текущей вкладки.
+	if (pMainFrm && IsWindowVisible())
 	{
 		pMainFrm->SetInfoText(_T(""));
 		pMainFrm->SetXInfoText(_T(""));
@@ -642,9 +643,7 @@ void CViewSample::OnTimer(UINT_PTR id)
 		return;
 	}
 	const CMainFrame *mainFrm = CMainFrame::GetMainFrame();
-	const bool userBusy = mainFrm != nullptr && (::GetTickCount() - mainFrm->LastUserInput()) < 1000;
-	const bool playing = mainFrm != nullptr && (mainFrm->IsPlaying() || mainFrm->DisplayFramesActive());
-	if(userBusy || playing)
+	if(mainFrm == nullptr || !mainFrm->IdleForBackgroundWork())
 		return;  // таймер остаётся, попробуем позже
 	if(!PrepareChipEditors())
 		KillTimer(PrepareEditorsTimer);

@@ -418,37 +418,9 @@ bool CModControlView::SetActivePage(Page page, LPARAM lParam)
 	} else // Ctrl window is not created yet - creating one.
 	{
 		m_nActiveDlg = Page::Unknown;
-		MPT_ASSERT_ALWAYS(GetDocument() != nullptr);
-		switch(nID)
-		{
-		case IDD_CONTROL_COMMENTS:
-			pDlg = new CCtrlComments(*this, *GetDocument());
-			break;
-		case IDD_CONTROL_GLOBALS:
-			pDlg = new CCtrlGeneral(*this, *GetDocument());
-			break;
-		case IDD_CONTROL_PATTERNS:
-			pDlg = new CCtrlPatterns(*this, *GetDocument());
-			break;
-		case IDD_CONTROL_SAMPLES:
-			pDlg = new CCtrlSamples(*this, *GetDocument());
-			break;
-		case IDD_CONTROL_INSTRUMENTS:
-			pDlg = new CCtrlInstruments(*this, *GetDocument());
-			break;
-		case IDD_CONTROL_PIANOROLL:
-			pDlg = new CCtrlPianoRoll(*this, *GetDocument());
-			break;
-		default:
+		pDlg = CreatePage(nID);
+		if(!pDlg)
 			return false;
-		}
-		pDlg->SetViewWnd(m_hWndView);
-		BOOL bStatus = pDlg->Create(nID, this);
-		if(bStatus == 0) // Creation failed.
-		{
-			delete pDlg;
-			return false;
-		}
 		m_nActiveDlg = page;
 		m_Pages[static_cast<size_t>(page)] = pDlg;
 	}
@@ -461,6 +433,89 @@ bool CModControlView::SetActivePage(Page page, LPARAM lParam)
 	if(m_hWndMDI)
 		::PostMessage(m_hWndMDI, WM_MOD_CHANGEVIEWCLASS, (WPARAM)lParam, (LPARAM)pDlg);
 	return true;
+}
+
+
+CModControlDlg *CModControlView::CreatePage(UINT nID)
+{
+	MPT_ASSERT_ALWAYS(GetDocument() != nullptr);
+	CModControlDlg *pDlg = nullptr;
+	switch(nID)
+	{
+	case IDD_CONTROL_COMMENTS:
+		pDlg = new CCtrlComments(*this, *GetDocument());
+		break;
+	case IDD_CONTROL_GLOBALS:
+		pDlg = new CCtrlGeneral(*this, *GetDocument());
+		break;
+	case IDD_CONTROL_PATTERNS:
+		pDlg = new CCtrlPatterns(*this, *GetDocument());
+		break;
+	case IDD_CONTROL_SAMPLES:
+		pDlg = new CCtrlSamples(*this, *GetDocument());
+		break;
+	case IDD_CONTROL_INSTRUMENTS:
+		pDlg = new CCtrlInstruments(*this, *GetDocument());
+		break;
+	case IDD_CONTROL_PIANOROLL:
+		pDlg = new CCtrlPianoRoll(*this, *GetDocument());
+		break;
+	default:
+		return nullptr;
+	}
+	pDlg->SetViewWnd(m_hWndView);
+	if(!pDlg->Create(nID, this)) // Creation failed.
+	{
+		delete pDlg;
+		return nullptr;
+	}
+	return pDlg;
+}
+
+
+// Первое открытие вкладки — 250–500 мс (сотни контролов в тёмной теме). Панели вкладок,
+// которые есть у песни, создаются заранее, скрытыми, по одной; заполняются они, как и
+// раньше, при первом показе.
+bool CModControlView::PreparePage()
+{
+	if(!m_TabCtrl.m_hWnd || !GetDocument())
+		return false;
+	static constexpr std::pair<UINT, Page> order[] =
+	{
+		{IDD_CONTROL_SAMPLES, Page::Samples},
+		{IDD_CONTROL_INSTRUMENTS, Page::Instruments},
+		{IDD_CONTROL_GLOBALS, Page::Globals},
+		{IDD_CONTROL_PATTERNS, Page::Patterns},
+	};
+	for(const auto &[nID, page] : order)
+	{
+		if(m_Pages[static_cast<size_t>(page)])
+			continue;
+		bool hasTab = false;
+		for(int i = 0; i < m_TabCtrl.GetItemCount() && !hasTab; i++)
+			hasTab = (m_TabCtrl.GetItemData(i) == nID);
+		if(!hasTab)
+			continue;
+		// Некоторые панели при создании ставят фокус себе (скрытой); возвращаем его.
+		const HWND focus = ::GetFocus();
+		CModControlDlg *pDlg = CreatePage(nID);
+		if(focus && ::GetFocus() != focus && ::IsWindow(focus))
+			::SetFocus(focus);
+		if(!pDlg)
+			return false;
+		m_Pages[static_cast<size_t>(page)] = pDlg;
+		pDlg->PrepareHidden();
+		// SetRedraw(TRUE) в OnInitDialog ставит окну WS_VISIBLE; панель должна остаться скрытой.
+		if(pDlg->GetStyle() & WS_VISIBLE)
+			pDlg->ShowWindow(SW_HIDE);
+		// Сразу размером панели, чтобы при показе не раскладывать её заново.
+		CRect panel;
+		GetClientRect(&panel);
+		m_TabCtrl.AdjustRect(FALSE, &panel);
+		pDlg->SetWindowPos(nullptr, panel.left, panel.top, panel.Width(), panel.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
+		return true;
+	}
+	return false;
 }
 
 

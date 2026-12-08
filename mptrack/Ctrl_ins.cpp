@@ -1256,6 +1256,17 @@ void CCtrlInstruments::OnActivatePage(LPARAM lParam)
 }
 
 
+// Первое заполнение панели (~120 мс) — заранее, как будто на вкладке уже были.
+void CCtrlInstruments::PrepareHidden()
+{
+	if(m_initialized)
+		return;
+	const PluginComboBox::Config plugConfig{PluginComboBox::ShowNoPlugin | PluginComboBox::ShowEmptySlots};
+	m_CbnMixPlug.Update(plugConfig, m_sndFile);
+	UpdateView(InstrumentHint(m_nInstrument).Info().Envelope().ModType(), NULL);
+}
+
+
 void CCtrlInstruments::OnDeactivatePage()
 {
 	m_modDoc.NoteOff(0, true);

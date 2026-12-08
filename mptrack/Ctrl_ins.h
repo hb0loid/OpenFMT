@@ -144,6 +144,7 @@ public:
 	CRuntimeClass *GetAssociatedViewClass() override;
 	void RecalcLayout() override;
 	void OnActivatePage(LPARAM) override;
+	void PrepareHidden() override;
 	void OnDeactivatePage() override;
 	void UpdateView(UpdateHint hint, CObject *pObj = nullptr) override;
 	LRESULT OnModCtrlMsg(WPARAM wParam, LPARAM lParam) override;

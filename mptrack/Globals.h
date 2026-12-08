@@ -88,6 +88,8 @@ public:
 	virtual LRESULT OnModCtrlMsg(WPARAM wParam, LPARAM lParam);
 	virtual void OnActivatePage(LPARAM) {}
 	virtual void OnDeactivatePage() {}
+	// Панель создана заранее скрытой: можно сделать долгую часть первого показа.
+	virtual void PrepareHidden() {}
 	virtual bool OnDragonDrop(bool /*doDrop*/, const DRAGONDROP &/*dropInfo*/) { return false; }
 	//}}AFX_VIRTUAL
 	//{{AFX_MSG(CModControlDlg)
@@ -154,8 +156,11 @@ protected:
 	void RecalcLayout();
 	void UpdateView(UpdateHint hint, CObject *pHint = nullptr);
 	bool SetActivePage(Page page = Page::Unknown, LPARAM lParam = -1);
+	CModControlDlg *CreatePage(UINT nID);
 public:
 	Page GetActivePage() const { return m_nActiveDlg; }
+	// Создаёт скрытой одну ещё не открытую вкладку; false — создавать больше нечего.
+	bool PreparePage();
 
 protected:
 	//{{AFX_VIRTUAL(CModControlView)

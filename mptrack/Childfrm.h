@@ -127,6 +127,8 @@ protected:
 	int m_dpi = 0;
 	bool m_maxWhenClosed = false;
 	bool m_initialActivation = true;
+	static constexpr UINT_PTR PrepareTabsTimer = 0x0FE2;
+	bool PrepareView(CRuntimeClass *viewClass);
 
 // Operations
 public:
@@ -173,6 +175,7 @@ protected:
 	//{{AFX_MSG(CChildFrame)
 	afx_msg LRESULT OnDPIChangedAfterParent(WPARAM, LPARAM);
 	afx_msg void OnDestroy();
+	afx_msg void OnTimer(UINT_PTR id);
 	afx_msg BOOL OnNcActivate(BOOL bActivate);
 	afx_msg void OnMDIActivate(BOOL bActivate, CWnd *pActivateWnd, CWnd *pDeactivateWnd);
 	afx_msg LRESULT OnChangeViewClass(WPARAM, LPARAM lParam);

@@ -217,6 +217,9 @@ public:
 	// Время (GetTickCount) последнего ввода с клавиатуры или мыши в окна трекера.
 	// Системный GetLastInputInfo не годится: его сбрасывает любой ввод в любой программе.
 	DWORD LastUserInput() const { return m_lastUserInput; }
+	// Можно заранее и скрыто готовить окна: человек 1 с ничего не трогает, песня не
+	// играет и нет модального окна (оно выключает главное).
+	bool IdleForBackgroundWork() const { return (::GetTickCount() - m_lastUserInput) >= 1000 && !IsPlaying() && !m_frameRun && IsWindowEnabled(); }
 	DWORD m_lastUserInput = 0;
 
 private:

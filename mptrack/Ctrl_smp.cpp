@@ -394,6 +394,15 @@ bool CCtrlSamples::SetCurrentSample(SAMPLEINDEX nSmp, LONG lZoom, bool bUpdNum)
 }
 
 
+// Первое заполнение панели — заранее, как будто на вкладке уже были (иначе ещё и
+// каждое обновление песни заполняло бы её скрытую целиком).
+void CCtrlSamples::PrepareHidden()
+{
+	if(!m_initialized)
+		UpdateView(SampleHint(m_nSample).Info().ModType(), nullptr);
+}
+
+
 void CCtrlSamples::OnActivatePage(LPARAM lParam)
 {
 	if (lParam < 0)

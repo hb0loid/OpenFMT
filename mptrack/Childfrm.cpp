@@ -61,6 +61,7 @@ IMPLEMENT_DYNCREATE(CChildFrame, CMDIChildWnd)
 BEGIN_MESSAGE_MAP(CChildFrame, CMDIChildWnd)
 	//{{AFX_MSG_MAP(CChildFrame)
 	ON_WM_DESTROY()
+	ON_WM_TIMER()
 	ON_WM_NCACTIVATE()
 	ON_WM_MDIACTIVATE()
 	ON_MESSAGE(WM_DPICHANGED_AFTERPARENT, &CChildFrame::OnDPIChangedAfterParent)
@@ -111,9 +112,70 @@ BOOL CChildFrame::OnCreateClient(LPCREATESTRUCT lpcs, CCreateContext* pContext)
 	m_dpi = HighDPISupport::GetDpiForWindow(m_hWnd);
 
 	const BOOL bStatus = ChangeViewClass(RUNTIME_CLASS(CViewGlobals), pContext);
+	if(bStatus)
+		SetTimer(PrepareTabsTimer, 500, nullptr);
 
 	// If it all worked, we now have a splitter window which contain two different views
 	return bStatus;
+}
+
+
+// Вкладки и долгие виды (Samples, General) создаются заранее, скрытыми, по одной за раз
+// и только в простое: у открытого окна песни, когда человек ничего не трогает и песня не играет.
+void CChildFrame::OnTimer(UINT_PTR id)
+{
+	if(id != PrepareTabsTimer)
+	{
+		CMDIChildWnd::OnTimer(id);
+		return;
+	}
+	const CMainFrame *mainFrm = CMainFrame::GetMainFrame();
+	if(mainFrm == nullptr || !mainFrm->IdleForBackgroundWork() || mainFrm->MDIGetActive() != this || IsIconic())
+		return;  // таймер остаётся, попробуем позже
+	CModControlView *ctrlView = GetModControlView();
+	if(ctrlView != nullptr && ctrlView->PreparePage())
+		return;
+	if(PrepareView(RUNTIME_CLASS(CViewSample)) || PrepareView(RUNTIME_CLASS(CViewGlobals)))
+		return;
+	KillTimer(PrepareTabsTimer);
+}
+
+
+// Создаёт вид скрытым и кладёт к спрятанным, как будто на его вкладке уже были.
+bool CChildFrame::PrepareView(CRuntimeClass *viewClass)
+{
+	const std::string name = viewClass->m_lpszClassName;
+	if(name == m_currentViewClassName || m_hiddenViews.count(name))
+		return false;
+	CModControlView *ctrlView = GetModControlView();
+	CWnd *pane = m_wndSplitter.GetPane(1, 0);
+	if(ctrlView == nullptr || ctrlView->GetDocument() == nullptr || pane == nullptr)
+		return false;
+	CRect rect;
+	pane->GetWindowRect(rect);
+	m_wndSplitter.ScreenToClient(rect);
+	CCreateContext context;
+	context.m_pNewViewClass = viewClass;
+	context.m_pCurrentDoc = ctrlView->GetDocument();
+	context.m_pCurrentFrame = this;
+	CView *view = static_cast<CView *>(viewClass->CreateObject());
+	if(view == nullptr)
+		return false;
+	const HWND focus = ::GetFocus();
+	const int id = AFX_IDW_PANE_LAST - 1 - static_cast<int>(m_hiddenViews.size());
+	// Без WS_VISIBLE; при неудаче CView удаляет себя сам (PostNcDestroy).
+	if(!view->Create(nullptr, nullptr, WS_CHILD, rect, &m_wndSplitter, id, &context))
+	{
+		m_hiddenViews[name] = nullptr;  // больше не пытаться
+		return true;
+	}
+	view->SendMessage(WM_INITIALUPDATE);
+	if(view->GetStyle() & WS_VISIBLE)  // SetRedraw(TRUE) делает окно видимым
+		view->ShowWindow(SW_HIDE);
+	if(focus && ::GetFocus() != focus && ::IsWindow(focus))
+		::SetFocus(focus);
+	m_hiddenViews[name] = view->m_hWnd;
+	return true;
 }
 
 
