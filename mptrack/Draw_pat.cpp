@@ -270,13 +270,35 @@ UINT CViewPattern::GetColumnOffset(PatternCursor::Columns column) const
 }
 
 
-int CViewPattern::GetSmoothScrollOffset() const
+bool CViewPattern::SmoothScrollActive() const
 {
-	if((TrackerSettings::Instance().patternSetup & PatternSetup::SmoothScrolling)	// Actually using the smooth scroll feature
+	return (TrackerSettings::Instance().patternSetup & PatternSetup::SmoothScrolling)	// Actually using the smooth scroll feature
 		&& (m_Status & (psFollowSong | psDragActive)) == psFollowSong	// Not drawing a selection during playback
 		&& (m_nMidRow != 0 || GetYScrollPos() > 0)	// If active row is not centered, only scroll when display position is actually not at the top
 		&& IsLiveRecord()	// Actually playing live (not paused or stepping)
-		&& m_nNextPlayRow != m_nPlayRow)	// Don't scroll if we stay on the same row
+		&& m_nNextPlayRow != m_nPlayRow;	// Don't scroll if we stay on the same row
+}
+
+
+bool CViewPattern::FixedPlayBar() const
+{
+	return m_nMidRow != 0 && SmoothScrollActive() && m_nPattern == m_nPlayPat && static_cast<ROWINDEX>(GetYScrollPos()) == m_nPlayRow;
+}
+
+
+// Место строки игры без сдвига прокрутки: там полоса и стоит.
+CRect CViewPattern::FixedPlayBarRect() const
+{
+	CRect client;
+	GetClientRect(&client);
+	const int top = client.top + m_szHeader.cy + static_cast<int>(m_nMidRow) * m_szCell.cy;
+	return CRect{0, top, client.right, top + m_szCell.cy};
+}
+
+
+int CViewPattern::GetSmoothScrollOffset() const
+{
+	if(SmoothScrollActive())
 	{
 		// Положение внутри строки — по звуку с долей тика, чтобы прокрутка шла
 		// с частотой монитора, а не ступенями по тикам.
@@ -830,8 +852,15 @@ void CViewPattern::OnDraw(CDC *pDC)
 
 		UINT nrows = sndFile.Patterns.IsValidPat(m_nPattern) ? sndFile.Patterns[m_nPattern].GetNumRows() : 0;
 		int ypatternend = ypaint + (nrows-yofs)*m_szCell.cy;
+		// При плавной прокрутке строка игры едет вверх с остальными, а на следующей строке
+		// её полоса прыгала обратно. Теперь полоса стоит на месте: строки рисуются без неё,
+		// а потом то, что сейчас проезжает под полосой, дорисовывается её цветом.
+		const bool fixedBar = FixedPlayBar();
+		if(fixedBar)
+			m_playBar = PlayBar::Hide;
 		DrawPatternData(hdc, lineWidth, m_nPattern, true, (pMainFrm->GetModPlaying() == pModDoc),
 						yofs, nrows, xofs, rcClient, &ypaint);
+		m_playBar = PlayBar::Normal;
 		// Display next pattern
 		if(patternSetup[PatternSetup::ShowPrevNextPattern] && (ypaint < rcClient.bottom) && (ypaint == ypatternend))
 		{
@@ -858,6 +887,32 @@ void CViewPattern::OnDraw(CDC *pDC)
 					m_Dib.SetBlendMode(false);
 				}
 			}
+		}
+		if(fixedBar)
+		{
+			const CRect band = FixedPlayBarRect();
+			const int saved = ::SaveDC(hdc);
+			::IntersectClipRect(hdc, band.left, band.top, band.right, band.bottom);
+			if(::RectVisible(hdc, &band))
+			{
+				// Под полосой — нижняя часть строки игры и верх следующей.
+				const ROWINDEX barRow = static_cast<ROWINDEX>(GetYScrollPos());
+				int ybar = band.top - m_drawnSmoothOffset;
+				m_playBar = PlayBar::Force;
+				DrawPatternData(hdc, lineWidth, m_nPattern, true, true, barRow, std::min(barRow + 2, static_cast<ROWINDEX>(nrows)), xofs, rcClient, &ybar);
+				if(barRow + 1 >= nrows && patternSetup[PatternSetup::ShowPrevNextPattern])
+				{
+					const ORDERINDEX nextOrder = order.GetNextOrderIgnoringSkips(m_nOrder);
+					if(nextOrder != m_nOrder && m_nOrder < ordCount && nextOrder < ordCount && order[m_nOrder] == m_nPattern && sndFile.Patterns.IsValidPat(order[nextOrder]))
+					{
+						m_Dib.SetBlendMode(true);
+						DrawPatternData(hdc, lineWidth, order[nextOrder], false, false, 0, 1, xofs, rcClient, &ybar);
+						m_Dib.SetBlendMode(false);
+					}
+				}
+				m_playBar = PlayBar::Normal;
+			}
+			::RestoreDC(hdc, saved);
 		}
 		// Drawing outside pattern area
 		xpaint = GetChannelLeft(static_cast<CHANNELINDEX>(numChannels));
@@ -1202,14 +1257,15 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 			}
 		}
 		bool blendModeChanged = false;
-		if (selEnable)
+		const bool forceBar = m_playBar == PlayBar::Force, hideBar = m_playBar == PlayBar::Hide;
+		if (selEnable || forceBar)
 		{
-			if ((row == m_nPlayRow) && (nPattern == m_nPlayPat))
+			if (((row == m_nPlayRow) && (nPattern == m_nPlayPat) && !hideBar) || forceBar)
 			{
 				row_col = MODCOLOR_TEXTPLAYCURSOR;
 				row_bkcol = MODCOLOR_BACKPLAYCURSOR;
 			}
-			if (row == GetCurrentRow())
+			if ((row == GetCurrentRow() && !hideBar) || forceBar)
 			{
 				if(m_Status[psFocussed])
 				{
@@ -1222,8 +1278,11 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 					row_bkcol = MODCOLOR_BACKPLAYCURSOR;
 				}
 			}
-			blendModeChanged = (rowDisabled != m_Dib.GetBlendMode());
-			m_Dib.SetBlendMode(rowDisabled);
+			if(selEnable)
+			{
+				blendModeChanged = (rowDisabled != m_Dib.GetBlendMode());
+				m_Dib.SetBlendMode(rowDisabled);
+			}
 		}
 		// Eliminate non-visible column
 		xpaint = m_szHeader.cx;

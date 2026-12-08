@@ -4038,6 +4038,13 @@ void CViewPattern::OnDisplayFrame()
 		m_drawnSmoothOffset = offset;
 		m_scrolledSmoothOffset = offset;
 		ScrollWindowEx(0, -delta, body, body, nullptr, nullptr, SW_INVALIDATE);
+		if(FixedPlayBar())
+		{
+			// Полоса строки игры уехала со сдвигом: старое место и её место — заново.
+			CRect band = FixedPlayBarRect();
+			band.top -= delta;
+			InvalidateRect(band, FALSE);
+		}
 		return;
 	}
 	InvalidatePattern(true, true);

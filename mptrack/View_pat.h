@@ -131,6 +131,10 @@ protected:
 	// Кадр плавной прокрутки внутри строки: картинка сдвинута ScrollWindowEx, дорисовать
 	// открывшуюся полоску нужно ровно с этим сдвигом.
 	std::optional<int> m_scrolledSmoothOffset;
+	// Полоса строки игры при плавной прокрутке стоит на месте, строки едут под ней:
+	// Hide — строки рисуются без неё, Force — строки внутри полосы рисуются её цветом.
+	enum class PlayBar : uint8 { Normal, Hide, Force };
+	PlayBar m_playBar = PlayBar::Normal;
 	// Что было нарисовано в последний раз: если это не изменилось, кадр можно сдвинуть.
 	struct DrawnState
 	{
@@ -284,6 +288,10 @@ public:
 	CHANNELINDEX GetResizeEdgeChannel(CPoint point) const;
 	int GetRowHeight() const { return m_szCell.cy; }
 	int GetSmoothScrollOffset() const;
+	bool SmoothScrollActive() const;
+	// Полоса строки игры стоит на месте (плавная прокрутка, строка игры по центру).
+	bool FixedPlayBar() const;
+	CRect FixedPlayBarRect() const;
 
 	PATTERNINDEX GetCurrentPattern() const { return m_nPattern; }
 	ROWINDEX GetCurrentRow() const { return m_Cursor.GetRow(); }
