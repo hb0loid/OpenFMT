@@ -406,6 +406,9 @@ void CViewSample::SetCurrentSample(SAMPLEINDEX nSmp)
 	if(CMainFrame *pMainFrm = CMainFrame::GetMainFrame(); pMainFrm)
 		pMainFrm->SetInfoText(_T(""));
 	const bool wasOPL = IsOPLInstrument();
+	// Редактор чипа при смене сэмпла может создаваться или меняться на другой.
+	if(CFrameWnd *frame = GetParentFrame())
+		theApp.LockUpdateUntilIdle(frame->m_hWnd);
 	m_nSample = nSmp;
 	m_dwNotifyPos.fill(Notification::PosInvalid);
 	if(!wasOPL && IsOPLInstrument())

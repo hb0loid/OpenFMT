@@ -2152,8 +2152,41 @@ void IdleUpdateCmdUI(CWnd *mainWnd)
 }
 }  // namespace
 
+void CTrackApp::LockUpdateUntilIdle(HWND wnd)
+{
+	// LockWindowUpdate: рисование в окне и потомках отсекается, а испорченные места
+	// копятся и перерисовываются при снятии. Видимость окон при этом не меняется
+	// (в отличие от WM_SETREDRAW), и код, проверяющий IsWindowVisible, работает как обычно.
+	// Блокировка одна на систему: если она занята, просто рисуем как раньше.
+	if(m_updateLockedWnd != nullptr || wnd == nullptr || !::IsWindowVisible(wnd))
+		return;
+	if(::LockWindowUpdate(wnd))
+		m_updateLockedWnd = wnd;
+}
+
+
 BOOL CTrackApp::OnIdle(LONG lCount)
 {
+	if(m_updateLockedWnd != nullptr)
+	{
+		// Очередь пуста: смена вкладки со всеми отложенными сообщениями закончена.
+		const HWND wnd = m_updateLockedWnd;
+		m_updateLockedWnd = nullptr;
+		::LockWindowUpdate(nullptr);
+		// Что успели нарисовать под блокировкой, отсечено, но место уже считается
+		// нарисованным, поэтому всё окно перерисовывается заново, разом. На время этой
+		// отрисовки окно рисуется с потомками в один буфер (WS_EX_COMPOSITED) и выходит
+		// на экран целиком, а не по контролу.
+		if(::IsWindow(wnd))
+		{
+			const LONG_PTR exStyle = ::GetWindowLongPtr(wnd, GWL_EXSTYLE);
+			if(!(exStyle & WS_EX_COMPOSITED))
+				::SetWindowLongPtr(wnd, GWL_EXSTYLE, exStyle | WS_EX_COMPOSITED);
+			::RedrawWindow(wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+			if(!(exStyle & WS_EX_COMPOSITED))
+				::SetWindowLongPtr(wnd, GWL_EXSTYLE, exStyle);
+		}
+	}
 	// После каждой пачки сообщений MFC обходит все окна и обновляет кнопки и меню
 	// (WM_IDLEUPDATECMDUI). Во время игры кадры монитора приходят 165 раз в секунду,
 	// и этот обход съедал до 15% ядра. Пока идут кадры, обновляем не чаще 20 раз в

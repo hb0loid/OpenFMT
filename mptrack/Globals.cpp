@@ -401,6 +401,10 @@ bool CModControlView::SetActivePage(Page page, LPARAM lParam)
 		PostMessage(WM_MOD_CTRLMSG, CTRLMSG_ACTIVATEPAGE, lParam);
 		return true;
 	}
+	// Панель и вид новой вкладки создаются, показываются и заполняются в нескольких
+	// отложенных сообщениях; без блокировки их контролы появлялись на экране по одному.
+	if(CFrameWnd *frame = GetParentFrame())
+		theApp.LockUpdateUntilIdle(frame->m_hWnd);
 	if(oldActiveDlg)
 	{
 		OnModCtrlMsg(CTRLMSG_DEACTIVATEPAGE, 0);
