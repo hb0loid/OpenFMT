@@ -74,6 +74,7 @@ AFX_INLINE UINT AFXAPI HashKey<CDocument*>(CDocument *key)
 }
 #endif
 #include <afxdatarecovery.h>
+#include <afxpriv.h>
 
 // GDI+
 #include <atlbase.h>
@@ -2100,6 +2101,57 @@ static void TimeoutSplashScreen()
 /////////////////////////////////////////////////////////////////////////////
 // Idle-time processing
 
+namespace
+{
+// WM_IDLEUPDATECMDUI в MFC обрабатывают только панели (CControlBar) и рамки (CFrameWnd).
+// CWinThread::OnIdle рассылает его всем потомкам главного окна, и каждое из сотен окон
+// (контролы всех вкладок, в том числе скрытых) проходит через свою оконную процедуру и
+// тёмную тему. Здесь сообщение получают только те, кто его понимает; в скрытые окна,
+// кроме самих панелей и рамок, не заходим — панелей внутри них нет.
+bool HandlesIdleUpdate(CWnd *wnd)
+{
+	return wnd != nullptr && (wnd->IsKindOf(RUNTIME_CLASS(CControlBar)) || wnd->IsKindOf(RUNTIME_CLASS(CFrameWnd)));
+}
+
+void IdleUpdateDescendants(HWND parent)
+{
+	for(HWND child = ::GetWindow(parent, GW_CHILD); child != nullptr; child = ::GetWindow(child, GW_HWNDNEXT))
+	{
+		CWnd *wnd = CWnd::FromHandlePermanent(child);
+		const bool handles = HandlesIdleUpdate(wnd);
+		if(handles)
+			AfxCallWndProc(wnd, child, WM_IDLEUPDATECMDUI, TRUE, 0);
+		if(handles || (::GetWindowLongPtr(child, GWL_STYLE) & WS_VISIBLE))
+			IdleUpdateDescendants(child);
+	}
+}
+
+// То же, что CWinThread::OnIdle(0) делает для WM_IDLEUPDATECMDUI, но с обходом выше.
+void IdleUpdateCmdUI(CWnd *mainWnd)
+{
+	if(mainWnd != nullptr && mainWnd->m_hWnd != nullptr && mainWnd->IsWindowVisible())
+	{
+		AfxCallWndProc(mainWnd, mainWnd->m_hWnd, WM_IDLEUPDATECMDUI, TRUE, 0);
+		IdleUpdateDescendants(mainWnd->m_hWnd);
+	}
+	for(CFrameWnd *frame = AfxGetModuleThreadState()->m_frameList.GetHead(); frame != nullptr; frame = frame->m_pNextFrameWnd)
+	{
+		if(frame->m_hWnd == nullptr || frame == mainWnd)
+			continue;
+		if(frame->m_nShowDelay == SW_HIDE)
+			frame->ShowWindow(frame->m_nShowDelay);
+		if(frame->IsWindowVisible() || frame->m_nShowDelay >= 0)
+		{
+			AfxCallWndProc(frame, frame->m_hWnd, WM_IDLEUPDATECMDUI, TRUE, 0);
+			IdleUpdateDescendants(frame->m_hWnd);
+		}
+		if(frame->m_nShowDelay > SW_HIDE)
+			frame->ShowWindow(frame->m_nShowDelay);
+		frame->m_nShowDelay = -1;
+	}
+}
+}  // namespace
+
 BOOL CTrackApp::OnIdle(LONG lCount)
 {
 	// После каждой пачки сообщений MFC обходит все окна и обновляет кнопки и меню
@@ -2115,7 +2167,23 @@ BOOL CTrackApp::OnIdle(LONG lCount)
 		if(!skipCmdUI)
 			m_lastIdleCmdUI = now;
 	}
-	BOOL b = skipCmdUI ? FALSE : CWinApp::OnIdle(lCount);
+	BOOL b = FALSE;
+	if(lCount > 0)
+	{
+		b = CWinApp::OnIdle(lCount);
+	} else if(!skipCmdUI)
+	{
+		// Как CWinApp::OnIdle(0), только обновление кнопок — своим обходом.
+		IdleUpdateCmdUI(m_pMainWnd);
+		if(m_pDocManager != nullptr)
+		{
+			for(POSITION pos = m_pDocManager->GetFirstDocTemplatePosition(); pos != nullptr;)
+				m_pDocManager->GetNextDocTemplate(pos)->OnIdle();
+		}
+		if(CDataRecoveryHandler *handler = GetDataRecoveryHandler())
+			handler->SetSaveDocumentInfoOnIdle(FALSE);
+		b = TRUE;
+	}
 
 	TimeoutSplashScreen();
 
