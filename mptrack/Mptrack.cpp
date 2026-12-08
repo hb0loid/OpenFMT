@@ -2160,33 +2160,39 @@ void CTrackApp::LockUpdateUntilIdle(HWND wnd)
 	// Блокировка одна на систему: если она занята, просто рисуем как раньше.
 	if(m_updateLockedWnd != nullptr || wnd == nullptr || !::IsWindowVisible(wnd))
 		return;
-	if(::LockWindowUpdate(wnd))
-		m_updateLockedWnd = wnd;
+	if(!::LockWindowUpdate(wnd))
+		return;
+	m_updateLockedWnd = wnd;
+	// Обычно блокировку снимает ближайший простой (OnIdle). Простой может и не
+	// наступить (модальный цикл, поток сообщений без пауз), поэтому есть таймер
+	// потока: он срабатывает и внутри модальных циклов.
+	m_updateLockTimer = ::SetTimer(nullptr, 0, 300, [](HWND, UINT, UINT_PTR, DWORD) { theApp.UnlockUpdate(); });
+}
+
+
+void CTrackApp::UnlockUpdate()
+{
+	if(m_updateLockedWnd == nullptr)
+		return;
+	const HWND wnd = m_updateLockedWnd;
+	m_updateLockedWnd = nullptr;
+	if(m_updateLockTimer)
+	{
+		::KillTimer(nullptr, m_updateLockTimer);
+		m_updateLockTimer = 0;
+	}
+	::LockWindowUpdate(nullptr);
+	// Что успели нарисовать под блокировкой, отсечено, но место уже считается
+	// нарисованным, поэтому всё окно с потомками и рамками перерисовывается заново, разом.
+	if(::IsWindow(wnd))
+		::RedrawWindow(wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 
 BOOL CTrackApp::OnIdle(LONG lCount)
 {
-	if(m_updateLockedWnd != nullptr)
-	{
-		// Очередь пуста: смена вкладки со всеми отложенными сообщениями закончена.
-		const HWND wnd = m_updateLockedWnd;
-		m_updateLockedWnd = nullptr;
-		::LockWindowUpdate(nullptr);
-		// Что успели нарисовать под блокировкой, отсечено, но место уже считается
-		// нарисованным, поэтому всё окно перерисовывается заново, разом. На время этой
-		// отрисовки окно рисуется с потомками в один буфер (WS_EX_COMPOSITED) и выходит
-		// на экран целиком, а не по контролу.
-		if(::IsWindow(wnd))
-		{
-			const LONG_PTR exStyle = ::GetWindowLongPtr(wnd, GWL_EXSTYLE);
-			if(!(exStyle & WS_EX_COMPOSITED))
-				::SetWindowLongPtr(wnd, GWL_EXSTYLE, exStyle | WS_EX_COMPOSITED);
-			::RedrawWindow(wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
-			if(!(exStyle & WS_EX_COMPOSITED))
-				::SetWindowLongPtr(wnd, GWL_EXSTYLE, exStyle);
-		}
-	}
+	// Очередь пуста: смена вкладки со всеми отложенными сообщениями закончена.
+	UnlockUpdate();
 	// После каждой пачки сообщений MFC обходит все окна и обновляет кнопки и меню
 	// (WM_IDLEUPDATECMDUI). Во время игры кадры монитора приходят 165 раз в секунду,
 	// и этот обход съедал до 15% ядра. Пока идут кадры, обновляем не чаще 20 раз в

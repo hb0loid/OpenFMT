@@ -189,6 +189,7 @@ protected:
 	DWORD m_dwLastPluginIdleCall = 0;
 	DWORD m_lastIdleCmdUI = 0;
 	HWND m_updateLockedWnd = nullptr;
+	UINT_PTR m_updateLockTimer = 0;
 
 public:
 	CTrackApp();
@@ -199,6 +200,7 @@ public:
 	// Окно и его потомки не рисуются до ближайшего простоя, затем рисуются разом.
 	// Для смены вкладки и редактора, когда окна создаются и раскладываются по одному.
 	void LockUpdateUntilIdle(HWND wnd);
+	void UnlockUpdate();
 
 	CModDoc *NewDocument(MODTYPE newType = MOD_TYPE_NONE);
 	CDocument *OpenTemplateFile(const mpt::PathString &file) const;
