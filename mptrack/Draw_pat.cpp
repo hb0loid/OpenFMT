@@ -1233,7 +1233,16 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 		}
 
 		oldrowcolor = EncodeRowColor(row_bkcol, row_col, bRowSel);
-		bRowSel = (m_Selection.ContainsVertical(PatternCursor(row)));
+		{
+			// Неподвижная полоса игры: курсор (выделение в одну строку) стоит вместе с ней, а не едет
+			// со строкой под ней. В проходе полосы обе её строки берут выделение строки полосы,
+			// в основном проходе строка полосы своё однострочное выделение не рисует.
+			const ROWINDEX barRow = static_cast<ROWINDEX>(GetYScrollPos());
+			const bool barPass = m_playBar == PlayBar::Force, mainPass = m_playBar == PlayBar::Hide;
+			bRowSel = m_Selection.ContainsVertical(PatternCursor(barPass ? barRow : row));
+			if(mainPass && row == barRow && m_Selection.GetStartRow() == m_Selection.GetEndRow())
+				bRowSel = false;
+		}
 		row_col = MODCOLOR_TEXTNORMAL;
 		row_bkcol = MODCOLOR_BACKNORMAL;
 
