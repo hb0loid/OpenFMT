@@ -299,20 +299,10 @@ BOOL CFindReplaceTab::OnInitDialog()
 		count = m_effectInfo.GetNumEffects();
 		m_cbnCommand.InitStorage(count, static_cast<UINT>(count * 20 * sizeof(TCHAR)));
 		m_cbnCommand.SetItemData(m_cbnCommand.AddString(_T(" None")), (DWORD_PTR)-1);
-		for (UINT n = 0; n < count; n++)
-		{
-			if(m_effectInfo.GetEffectInfo(n, &s, true) && !s.IsEmpty())
-			{
-				m_cbnCommand.SetItemData(m_cbnCommand.AddString(s), n);
-			}
-		}
-		m_cbnCommand.SetCurSel(0);
 		fxndx = m_effectInfo.GetIndexFromEffect(m_isReplaceTab ? m_settings.replaceCommand : m_settings.findCommand, static_cast<ModCommand::PARAM>(m_isReplaceTab ? m_settings.replaceParam : m_settings.findParamMin));
-		for (UINT i=0; i<=count; i++) if (fxndx == m_cbnCommand.GetItemData(i))
-		{
-			m_cbnCommand.SetCurSel(i);
-			break;
-		}
+		const int found = m_effectInfo.FillEffectCombo(m_cbnCommand, fxndx);
+		m_cbnCommand.SetCurSel(found >= 0 ? found : 0);
+		m_lastCommandSel = m_cbnCommand.GetCurSel();
 		m_cbnCommand.SetRedraw(TRUE);
 	}
 	UpdateInstrumentList();
@@ -848,6 +838,7 @@ void CFindReplaceTab::OnVolumeChanged()
 
 void CFindReplaceTab::OnEffectChanged()
 {
+	EffectInfo::SkipEffectGroupHeader(m_cbnCommand, m_lastCommandSel);
 	CheckOnChange(IDC_CHECK5);
 	UpdateParamList();
 };

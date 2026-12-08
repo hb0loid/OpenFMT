@@ -92,6 +92,7 @@ protected:
 	CHANNELINDEX editChannel = CHANNELINDEX_INVALID;
 	ROWINDEX editRow = ROWINDEX_INVALID;
 	UINT xParam, xMultiplier;
+	int lastCommandSel = -1;  // прошлый выбор в списке эффектов (для обхода заголовков разделов)
 	bool modified = false;
 	// Какой эффект строки правит окно: 0 — первая колонка, 1 — вторая. Берётся
 	// из колонки, на которой стоял курсор, когда окно открыли.

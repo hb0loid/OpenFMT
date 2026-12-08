@@ -45,6 +45,25 @@ public:
 	bool GetEffectNameEx(CString &pszName, const ModCommand &m, uint32 param, CHANNELINDEX chn) const;
 	// Check whether an effect is extended (with parameter nibbles)
 	bool IsExtendedEffect(UINT ndx) const;
+
+	// Разделы списка эффектов: в окнах эффекты идут по ним, а не одной кучей.
+	enum class EffectGroup : uint8
+	{
+		Pitch, Volume, Notes, Song, Control, Macros,
+		PSG, SSG, FM, FMExt, OPL, FamiTracker,
+		Other,
+		NumGroups
+	};
+	EffectGroup GetEffectGroup(UINT ndx) const;
+	static const TCHAR *GetEffectGroupName(EffectGroup group);
+	// Данные строки-заголовка раздела в выпадающем списке эффектов.
+	static constexpr DWORD_PTR GroupHeaderItem = static_cast<DWORD_PTR>(-2);
+	// Заполняет выпадающий список доступными эффектами по разделам, с заголовками.
+	// Возвращает строку эффекта selected или -1, если его в списке нет.
+	int FillEffectCombo(CComboBox &combo, LONG selected) const;
+	// Если выбран заголовок раздела, переводит выбор на соседний эффект в ту
+	// сторону, куда шёл пользователь (lastSel — прошлый выбор, обновляется).
+	static void SkipEffectGroupHeader(CComboBox &combo, int &lastSel);
 	// Есть ли команда у этой песни: у песни FT — только команды под буквами FT,
 	// команды чипа — только если в песне есть инструмент этого чипа.
 	bool IsEffectAvailable(UINT ndx) const;

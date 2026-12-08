@@ -26,6 +26,7 @@ class CFindReplaceTab: public CPropertyPage
 {
 protected:
 	CComboBox m_cbnNote, m_cbnVolCmd, m_cbnVolume, m_cbnCommand, m_cbnParam, m_cbnPCParam;
+	int m_lastCommandSel = -1;  // прошлый выбор в списке эффектов (для обхода заголовков разделов)
 	PluginComboBox m_cbnInstr;
 
 	const CSoundFile &m_sndFile;

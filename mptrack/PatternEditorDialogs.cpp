@@ -781,23 +781,17 @@ void CEditCommand::InitEffect()
 
 	cbnCommand.SetRedraw(FALSE);
 	cbnCommand.ResetContent();
-	uint32 numfx = effectInfo.GetNumEffects();
 	uint32 fxndx = effectInfo.GetIndexFromEffect(SlotCommand(), SlotParam());
 	cbnCommand.SetItemData(cbnCommand.AddString(_T(" None")), (DWORD_PTR)-1);
 	if(SlotCommand() == CMD_NONE)
 		cbnCommand.SetCurSel(0);
 
-	CString s;
-	for(uint32 i = 0; i < numfx; i++)
-	{
-		if(effectInfo.GetEffectInfo(i, &s, true))
-		{
-			int k = cbnCommand.AddString(s);
-			cbnCommand.SetItemData(k, i);
-			if(i == fxndx)
-				cbnCommand.SetCurSel(k);
-		}
-	}
+	const int found = effectInfo.FillEffectCombo(cbnCommand, SlotCommand() != CMD_NONE ? static_cast<LONG>(fxndx) : -1);
+	if(found >= 0)
+		cbnCommand.SetCurSel(found);
+	lastCommandSel = cbnCommand.GetCurSel();
+	// Список шире поля: названия эффектов длинные.
+	cbnCommand.SetDroppedWidth(std::max(cbnCommand.GetDroppedWidth(), MulDiv(360, GetDpiForWindow(m_hWnd), 96)));
 	UpdateEffectRange(false);
 	cbnCommand.SetRedraw(TRUE);
 	cbnCommand.Invalidate();
@@ -976,6 +970,7 @@ void CEditCommand::OnVolCmdChanged()
 
 void CEditCommand::OnCommandChanged()
 {
+	EffectInfo::SkipEffectGroupHeader(cbnCommand, lastCommandSel);
 	ModCommand::COMMAND newCommand = SlotCommand();
 	ModCommand::PARAM newParam = SlotParam();
 

@@ -172,11 +172,11 @@ static constexpr MPTEffectInfo gFXInfo[] =
 	{CMD_SSG_ENV_SHAPE, 0, 0, 0x0F, MOD_TYPE_MPT, _T("SSG Envelope Shape (restarts envelope)")},
 	{CMD_SSG_ENV_HI, 0, 0, 0xFF, MOD_TYPE_MPT, _T("SSG Envelope Period High Byte")},
 	{CMD_SSG_ENV_LO, 0, 0, 0xFF, MOD_TYPE_MPT, _T("SSG Envelope Period Low Byte")},
-	{CMD_FM_EXT_DECAY, 0, 0, 0x9F, MOD_TYPE_MPT, _T("YM2612 CH3 Decay Rate (00-1F OP1, 20-3F OP2, 40-5F OP3, 60-7F OP4, 80-9F all)")},
-	{CMD_FM_EXT_DECAY2, 0, 0, 0x9F, MOD_TYPE_MPT, _T("YM2612 CH3 Second Decay Rate (00-1F OP1, 20-3F OP2, 40-5F OP3, 60-7F OP4, 80-9F all)")},
+	{CMD_FM_EXT_DECAY, 0, 0, 0x9F, MOD_TYPE_MPT, _T("YM2612 CH3 Decay Rate")},
+	{CMD_FM_EXT_DECAY2, 0, 0, 0x9F, MOD_TYPE_MPT, _T("YM2612 CH3 Second Decay Rate")},
 	{CMD_FM_EXT_VOLUME, 0, 0, 0x7F, MOD_TYPE_MPT, _T("YM2612 CH3 Operator Volume")},
 	{CMD_FM_EXT_MACRO_RELEASE, 0, 0, 0, MOD_TYPE_MPT, _T("YM2612 CH3 Release Operator Macro")},
-	{CMD_OPL, 0, 0, 0xD4, MOD_TYPE_MPT, _T("OPL Parameter + #value (x: 0 MULT 1 WAVE 2 AR 3 DR 4 SL 5 RR 6 AM 7 VIB 8 EG 9 KSR A KSL B AM depth C VIB depth D FB; y: operator 1-4, 0 = all)")},
+	{CMD_OPL, 0, 0, 0xD4, MOD_TYPE_MPT, _T("OPL Operator Parameter (value in # below)")},
 };
 
 
@@ -200,6 +200,236 @@ UINT EffectInfo::GetNumEffects() const
 bool EffectInfo::IsExtendedEffect(UINT ndx) const
 {
 	return ((ndx < std::size(gFXInfo)) && (gFXInfo[ndx].paramMask));
+}
+
+
+EffectInfo::EffectGroup EffectInfo::GetEffectGroup(UINT ndx) const
+{
+	if(ndx >= std::size(gFXInfo))
+		return EffectGroup::Other;
+	const auto &info = gFXInfo[ndx];
+	if(info.paramMask == 0xF0)
+	{
+		// Расширенные команды (Exy, Sxy, X+xy): раздел по старшей цифре.
+		const uint8 sub = info.paramValue >> 4;
+		if(info.effect == CMD_MODCMDEX)
+		{
+			switch(sub)
+			{
+			case 0x1: case 0x2: case 0x3: case 0x5: return EffectGroup::Pitch;
+			case 0x8: case 0xA: case 0xB: return EffectGroup::Volume;
+			case 0x9: case 0xC: case 0xD: return EffectGroup::Notes;
+			case 0x6: case 0xE: return EffectGroup::Song;
+			case 0xF: return (sndFile.GetType() & MOD_TYPE_MOD) ? EffectGroup::Control : EffectGroup::Macros;
+			default: return EffectGroup::Control;
+			}
+		}
+		if(info.effect == CMD_S3MCMDEX)
+		{
+			switch(sub)
+			{
+			case 0x1: case 0x2: return EffectGroup::Pitch;
+			case 0x8: return EffectGroup::Volume;
+			case 0xA: case 0xC: case 0xD: return EffectGroup::Notes;
+			case 0x6: case 0xB: case 0xE: return EffectGroup::Song;
+			case 0xF: return EffectGroup::Macros;
+			default: return EffectGroup::Control;
+			}
+		}
+		if(info.effect == CMD_XFINEPORTAUPDOWN)
+		{
+			switch(sub)
+			{
+			case 0x1: case 0x2: return EffectGroup::Pitch;
+			case 0xA: return EffectGroup::Notes;
+			case 0x6: return EffectGroup::Song;
+			default: return EffectGroup::Control;
+			}
+		}
+	}
+	switch(info.effect)
+	{
+	case CMD_ARPEGGIO:
+	case CMD_PORTAMENTOUP:
+	case CMD_PORTAMENTODOWN:
+	case CMD_TONEPORTAMENTO:
+	case CMD_VIBRATO:
+	case CMD_FINEVIBRATO:
+	case CMD_TONEPORTAVOL:
+	case CMD_VIBRATOVOL:
+	case CMD_NOTESLIDEUP:
+	case CMD_NOTESLIDEDOWN:
+	case CMD_NOTESLIDEUPRETRIG:
+	case CMD_NOTESLIDEDOWNRETRIG:
+	case CMD_FINETUNE:
+	case CMD_FINETUNE_SMOOTH:
+	case CMD_ARP_SPEED:
+	case CMD_HMN_MEGA_ARP:
+	case CMD_AUTO_PORTAUP:
+	case CMD_AUTO_PORTADOWN:
+	case CMD_AUTO_PORTAUP_FINE:
+	case CMD_AUTO_PORTADOWN_FINE:
+	case CMD_AUTO_PORTAMENTO_FC:
+	case CMD_TONEPORTA_DURATION:
+		return EffectGroup::Pitch;
+	case CMD_VOLUME:
+	case CMD_VOLUME8:
+	case CMD_VOLUMESLIDE:
+	case CMD_TREMOLO:
+	case CMD_TREMOR:
+	case CMD_CHANNELVOLUME:
+	case CMD_CHANNELVOLSLIDE:
+	case CMD_GLOBALVOLUME:
+	case CMD_GLOBALVOLSLIDE:
+	case CMD_PANNING8:
+	case CMD_PANNINGSLIDE:
+	case CMD_PANBRELLO:
+	case CMD_AUTO_VOLUMESLIDE:
+	case CMD_VOLUMEDOWN_DURATION:
+	case CMD_VOLUMEDOWN_ETX:
+		return EffectGroup::Volume;
+	case CMD_OFFSET:
+	case CMD_OFFSETPERCENTAGE:
+	case CMD_REVERSEOFFSET:
+	case CMD_DIGIREVERSESAMPLE:
+	case CMD_RETRIG:
+	case CMD_KEYOFF:
+	case CMD_DELAYCUT:
+	case CMD_SETENVPOSITION:
+		return EffectGroup::Notes;
+	case CMD_SPEED:
+	case CMD_TEMPO:
+	case CMD_POSITIONJUMP:
+	case CMD_PATTERNBREAK:
+		return EffectGroup::Song;
+	case CMD_MIDI:
+	case CMD_SMOOTHMIDI:
+		return EffectGroup::Macros;
+	case CMD_DBMECHO:
+	case CMD_MED_SYNTH_JUMP:
+		return EffectGroup::Control;
+	case CMD_PSG_NOISE:
+		return EffectGroup::PSG;
+	case CMD_SSG_MIX:
+	case CMD_SSG_NOISE:
+	case CMD_SSG_ENV_SHAPE:
+	case CMD_SSG_ENV_HI:
+	case CMD_SSG_ENV_LO:
+		return EffectGroup::SSG;
+	case CMD_FM_LEVEL1:
+	case CMD_FM_LEVEL2:
+	case CMD_FM_LEVEL3:
+	case CMD_FM_LEVEL4:
+	case CMD_FM_LFO_DEPTH:
+	case CMD_FM_LFO_SPEED:
+	case CMD_FM_KEYOFF:
+	case CMD_FM_OPM_LFO:
+		return EffectGroup::FM;
+	case CMD_FM_EXT_DECAY:
+	case CMD_FM_EXT_DECAY2:
+	case CMD_FM_EXT_VOLUME:
+	case CMD_FM_EXT_MACRO_RELEASE:
+		return EffectGroup::FMExt;
+	case CMD_OPL:
+		return EffectGroup::OPL;
+	case CMD_FT_SPEED:
+	case CMD_FT_GROOVE:
+	case CMD_FT_HALT:
+	case CMD_FT_VOLUME:
+	case CMD_FT_SWEEPUP:
+	case CMD_FT_SWEEPDOWN:
+	case CMD_FT_MODSPEEDLO:
+	case CMD_FT_DELAY:
+	case CMD_FT_DAC:
+	case CMD_FT_DUTY:
+	case CMD_FT_NOTECUT:
+	case CMD_FT_SLIDEUP:
+	case CMD_FT_SLIDEDOWN:
+	case CMD_FT_RELEASE:
+	case CMD_FT_DELAYVOL:
+	case CMD_FT_TRANSPOSE:
+	case CMD_FT_DPCMPITCH:
+	case CMD_FT_TARGETVOL:
+	case CMD_FT_HARMONIC:
+	case CMD_FT_PHASERESET:
+	case CMD_FT_PITCH:
+		return EffectGroup::FamiTracker;
+	default:
+		return EffectGroup::Other;
+	}
+}
+
+
+const TCHAR *EffectInfo::GetEffectGroupName(EffectGroup group)
+{
+	switch(group)
+	{
+	case EffectGroup::Pitch: return _T("Pitch");
+	case EffectGroup::Volume: return _T("Volume and panning");
+	case EffectGroup::Notes: return _T("Notes, offsets and retriggers");
+	case EffectGroup::Song: return _T("Speed, tempo and song flow");
+	case EffectGroup::Control: return _T("Waveforms and sound control");
+	case EffectGroup::Macros: return _T("MIDI and macros");
+	case EffectGroup::PSG: return _T("SN76489 PSG");
+	case EffectGroup::SSG: return _T("AY / SSG");
+	case EffectGroup::FM: return _T("FM (YM2612, YM2151, OPL)");
+	case EffectGroup::FMExt: return _T("YM2612 channel 3 operators");
+	case EffectGroup::OPL: return _T("OPL");
+	case EffectGroup::FamiTracker: return _T("FamiTracker");
+	default: return _T("Other");
+	}
+}
+
+
+int EffectInfo::FillEffectCombo(CComboBox &combo, LONG selected) const
+{
+	// Эффекты раздела идут в порядке таблицы gFXInfo: он и так логичный
+	// (основное, потом тонкое), а не алфавитный по букве.
+	std::array<std::vector<UINT>, static_cast<size_t>(EffectGroup::NumGroups)> groups;
+	for(UINT i = 0; i < std::size(gFXInfo); i++)
+	{
+		if(IsEffectAvailable(i))
+			groups[static_cast<size_t>(GetEffectGroup(i))].push_back(i);
+	}
+	int found = -1;
+	CString s;
+	for(size_t g = 0; g < groups.size(); g++)
+	{
+		if(groups[g].empty())
+			continue;
+		const int header = combo.AddString(CString(_T("\u2500\u2500 ")) + GetEffectGroupName(static_cast<EffectGroup>(g)) + _T(" \u2500\u2500"));
+		combo.SetItemData(header, GroupHeaderItem);
+		for(const UINT ndx : groups[g])
+		{
+			if(!GetEffectInfo(ndx, &s, true) || s.IsEmpty())
+				continue;
+			const int k = combo.AddString(_T("    ") + s);
+			combo.SetItemData(k, ndx);
+			if(static_cast<LONG>(ndx) == selected)
+				found = k;
+		}
+	}
+	return found;
+}
+
+
+void EffectInfo::SkipEffectGroupHeader(CComboBox &combo, int &lastSel)
+{
+	int sel = combo.GetCurSel();
+	if(sel >= 0 && combo.GetItemData(sel) == GroupHeaderItem)
+	{
+		// Вверх — на эффект над заголовком, вниз и щелчком — на первый под ним.
+		const int count = combo.GetCount();
+		int target = (lastSel >= 0 && lastSel > sel) ? sel - 1 : sel + 1;
+		if(target < 0 || target >= count || combo.GetItemData(target) == GroupHeaderItem)
+			target = (target == sel - 1) ? sel + 1 : sel - 1;
+		if(target >= 0 && target < count)
+		{
+			combo.SetCurSel(target);
+			sel = target;
+		}
+	}
+	lastSel = sel;
 }
 
 
@@ -563,6 +793,40 @@ bool EffectInfo::GetEffectNameEx(CString &pszName, const ModCommand &m, uint32 p
 
 	switch(gFXInfo[ndx].effect)
 	{
+	case CMD_OPL:
+		{
+			// xy #vv: без продолжения param восьмибитный, с ним — 16 бит.
+			static constexpr const TCHAR *Fields[] =
+			{
+				_T("multiplier"), _T("waveform"), _T("attack"), _T("decay"), _T("sustain level"), _T("release"),
+				_T("tremolo (AM)"), _T("vibrato (VIB)"), _T("sustain (EG)"), _T("key scale rate (KSR)"), _T("key scale level (KSL)"),
+				_T("tremolo depth (chip)"), _T("vibrato depth (chip)"), _T("feedback"),
+			};
+			const bool extended = param > 0xFF;
+			const uint8 what = static_cast<uint8>(extended ? (param >> 8) : param), field = what >> 4, op = what & 0x0F;
+			if(field >= std::size(Fields))
+			{
+				s = _T("x = parameter 0-D, y = operator 1-4 (0 = all)");
+				break;
+			}
+			s = Fields[field];
+			if(field < OPLParamAMDepth)
+				s += op ? MPT_CFORMAT(", operator {}")(op) : CString(_T(", all operators"));
+			if(extended)
+				s += MPT_CFORMAT(" = {}")(param & 0xFF);
+			else
+				s += _T(" (put the value in # on the next row)");
+		}
+		break;
+
+	case CMD_FM_EXT_DECAY:
+	case CMD_FM_EXT_DECAY2:
+		{
+			const uint32 op = (param >> 5) & 7;
+			s = (op >= 4 ? CString(_T("all operators")) : MPT_CFORMAT("operator {}")(op + 1)) + MPT_CFORMAT(" = {}")(param & 31);
+		}
+		break;
+
 	case CMD_ARPEGGIO:
 		if(sndFile.GetType() == MOD_TYPE_XM)	// XM also ignores this!
 			continueOrIgnore = _T("ignore");
