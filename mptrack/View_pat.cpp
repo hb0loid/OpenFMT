@@ -4037,14 +4037,28 @@ void CViewPattern::OnDisplayFrame()
 	{
 		m_drawnSmoothOffset = offset;
 		m_scrolledSmoothOffset = offset;
-		ScrollWindowEx(0, -delta, body, body, nullptr, nullptr, SW_INVALIDATE);
 		if(FixedPlayBar())
 		{
-			// Полоса строки игры уехала со сдвигом: старое место и её место — заново.
-			CRect band = FixedPlayBarRect();
-			band.top -= delta;
+			// Полоса строки игры стоит на месте: сдвигаются только части выше и ниже неё,
+			// иначе сдвиг сразу на экране уносил бы её вверх до дорисовки — подёргивание.
+			// Под полосой строки другие — её рисуем заново, и всё это сейчас же, в том же кадре.
+			const CRect band = FixedPlayBarRect() & body;
+			const CRect above{body.left, body.top, body.right, std::max(body.top, band.top)};
+			const CRect below{body.left, std::min(body.bottom, band.bottom), body.right, body.bottom};
+			if(above.Height() > delta)
+				ScrollWindowEx(0, -delta, above, above, nullptr, nullptr, SW_INVALIDATE);
+			else
+				InvalidateRect(above, FALSE);
+			if(below.Height() > delta)
+				ScrollWindowEx(0, -delta, below, below, nullptr, nullptr, SW_INVALIDATE);
+			else
+				InvalidateRect(below, FALSE);
 			InvalidateRect(band, FALSE);
+			UpdateWindow();
+			return;
 		}
+		ScrollWindowEx(0, -delta, body, body, nullptr, nullptr, SW_INVALIDATE);
+		UpdateWindow();  // открывшуюся полоску — в том же кадре, что и сдвиг
 		return;
 	}
 	InvalidatePattern(true, true);
