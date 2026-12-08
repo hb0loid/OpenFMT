@@ -906,7 +906,9 @@ void CViewPattern::OnDraw(CDC *pDC)
 			rect.SetRect(xpaint, ypaint, xpaint + nColumnWidth, ypaint + m_szHeader.cy);
 			if(chn < numChannels)
 			{
-				if(!pDC->RectVisible(rect))
+				// Проверка по рамке перерисовки, а не RectVisible: та — вызов ядра на каждый
+				// канал каждого кадра. Лишнее за рамкой всё равно отсечёт область рисования.
+				if(CRect visible; !visible.IntersectRect(rect, clipRect))
 					continue;
 				const auto &channel = sndFile.ChnSettings[chn];
 				// Узкий канал (одна колонка эффектов) получает подпись покороче.
@@ -1019,7 +1021,26 @@ void CViewPattern::OnDraw(CDC *pDC)
 
 	if(doSmoothScroll)
 	{
-		pDC->BitBlt(clipRect.left, clipRect.top, clipRect.Width(), clipRect.Height(), &m_offScreenDC, clipRect.left, clipRect.top, SRCCOPY);
+		// Обычно ждут перерисовки шапка сверху и полоска снизу. Их общая рамка — всё окно,
+		// и копирование по ней обходилось дороже самих кусков, поэтому копируем кусок за куском.
+		bool copied = false;
+		if(offScreenClipped)
+		{
+			std::array<std::byte, sizeof(RGNDATAHEADER) + 8 * sizeof(RECT)> buffer;
+			auto *data = reinterpret_cast<RGNDATA *>(buffer.data());
+			if(::GetRegionData(paintRgn, static_cast<DWORD>(buffer.size()), data) != 0 && data->rdh.nCount <= 8)
+			{
+				const auto *rects = reinterpret_cast<const RECT *>(data->Buffer);
+				for(DWORD i = 0; i < data->rdh.nCount; i++)
+				{
+					const RECT &r = rects[i];
+					pDC->BitBlt(r.left, r.top, r.right - r.left, r.bottom - r.top, &m_offScreenDC, r.left, r.top, SRCCOPY);
+				}
+				copied = true;
+			}
+		}
+		if(!copied)
+			pDC->BitBlt(clipRect.left, clipRect.top, clipRect.Width(), clipRect.Height(), &m_offScreenDC, clipRect.left, clipRect.top, SRCCOPY);
 	}
 	if(offScreenClipped)
 		::SelectClipRgn(m_offScreenDC, nullptr);
@@ -1648,10 +1669,29 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 		text.bottom = std::min<LONG>(text.bottom, text.top + inner.Height());
 		CRect shadow = text;
 		::OffsetRect(&shadow, 1, 1);
-		::SetTextColor(hdc, RGB(0x08, 0x0A, 0x10));
-		::DrawTextA(hdc, label, -1, &shadow, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-		::SetTextColor(hdc, RGB(0x96, 0xA2, 0xB0));
-		::DrawTextA(hdc, label, -1, &text, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+		// Подпись рисуется каждый кадр у каждого канала. DrawText каждый раз разбирает
+		// строку через Uniscribe — это была треть всей отрисовки шапки. Обычное имя из
+		// ASCII, которое влезает, выводим напрямую; длинное или с другими буквами — как раньше,
+		// с многоточием.
+		const int length = static_cast<int>(strlen(label));
+		const bool ascii = std::all_of(label, label + length, [](char c) { return static_cast<unsigned char>(c) >= 0x20 && static_cast<unsigned char>(c) < 0x80; });
+		SIZE extent{};
+		if(ascii && ::GetTextExtentPoint32A(hdc, label, length, &extent) && extent.cx <= text.Width())
+		{
+			const UINT oldAlign = ::SetTextAlign(hdc, TA_LEFT | TA_TOP | TA_NOUPDATECP);
+			const int x = text.left + (text.Width() - extent.cx) / 2;
+			::SetTextColor(hdc, RGB(0x08, 0x0A, 0x10));
+			::ExtTextOutA(hdc, x + 1, shadow.top, ETO_CLIPPED | ETO_IGNORELANGUAGE, &shadow, label, length, nullptr);
+			::SetTextColor(hdc, RGB(0x96, 0xA2, 0xB0));
+			::ExtTextOutA(hdc, x, text.top, ETO_CLIPPED | ETO_IGNORELANGUAGE, &text, label, length, nullptr);
+			::SetTextAlign(hdc, oldAlign);
+		} else
+		{
+			::SetTextColor(hdc, RGB(0x08, 0x0A, 0x10));
+			::DrawTextA(hdc, label, -1, &shadow, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+			::SetTextColor(hdc, RGB(0x96, 0xA2, 0xB0));
+			::DrawTextA(hdc, label, -1, &text, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+		}
 		::SetTextColor(hdc, oldColor);
 		::SetBkMode(hdc, oldMode);
 		if(oldFont != nullptr)
