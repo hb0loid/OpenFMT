@@ -527,6 +527,11 @@ public:
 		// Легато (Gxx с нотой) на отпущенной ноте только меняет высоту её
 		// затухания. Без флага, как у Furnace, нота нажимается заново.
 		FurnaceReleasedLegato = 1 << 4,
+		// F1xx/F2xx Furnace (одиночный шаг высоты) лежат в EEx/EFx и FEx/FFx:
+		// EEx — шаг на x, EFx — на 16x единиц скорости 01xx, разом на первом
+		// тике, с остановкой идущего скольжения. Без флага E0–FF у Exx/Fxx —
+		// обычные быстрые скольжения Furnace.
+		FurnaceFineSlides = 1 << 5,
 	};
 	uint8 m_furnaceArpSpeed = 1;
 	uint8 m_furnaceArpFlags = 0;
@@ -1251,6 +1256,7 @@ protected:
 	void ProcessAutoSlides(PlayState &playState, CHANNELINDEX channel);
 	bool IsFurnaceTonePorta(const ModChannel &chn, const ModCommand &m) const;
 	void ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, uint8 param, bool newRow) const;
+	void AdvanceFurnaceSlide(ModChannel &chn, bool single) const;
 	void UpdateS3MEffectMemory(ModChannel &chn, ModCommand::PARAM param) const;
 	void PortamentoFC(ModChannel &chn) const;
 	void PortamentoUp(CHANNELINDEX nChn, ModCommand::PARAM param, const bool doFinePortamentoAsRegular);

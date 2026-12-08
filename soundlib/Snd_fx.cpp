@@ -5144,12 +5144,25 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 			}
 		}
 	}
+	// F1xx/F2xx Furnace: один шаг скольжения прямо на строке. Furnace делает
+	// его сразу при чтении строки (playback.cpp, эффект F1), поэтому пропуск
+	// первого тика его не касается, а идущее скольжение он останавливает.
+	ModCommand::COMMAND singleMode = CMD_NONE;
+	uint8 singleSpeed = 0;
 	if(newRow)
 	{
 		switch(cmd)
 		{
 		case CMD_PORTAMENTOUP:
 		case CMD_PORTAMENTODOWN:
+			if((m_furnaceArpFlags & FurnaceFineSlides) && param >= 0xE0)
+			{
+				singleMode = cmd;
+				singleSpeed = static_cast<uint8>((param >= 0xF0) ? (param & 0x0F) * 16 : (param & 0x0F));
+				slide.mode = CMD_NONE;
+				slide.speed = 0;
+				break;
+			}
 			slide.mode = param ? cmd : CMD_NONE;
 			slide.speed = param;
 			break;
@@ -5170,6 +5183,23 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 		}
 	}
 
+	if(singleMode != CMD_NONE)
+	{
+		slide.mode = singleMode;
+		slide.speed = singleSpeed;
+	}
+	AdvanceFurnaceSlide(chn, singleMode != CMD_NONE);
+	if(singleMode != CMD_NONE)
+	{
+		slide.mode = CMD_NONE;
+		slide.speed = 0;
+	}
+}
+
+
+void CSoundFile::AdvanceFurnaceSlide(ModChannel &chn, bool single) const
+{
+	auto &slide = chn.furnaceSlide;
 	if(const ModSample *chipSample = chn.pModSample; (m_furnaceSlides & FurnaceChipUnits) && chipSample != nullptr && chipSample->psg
 		&& chipSample->psg->ay && chipSample->psg->ayPeriodPitch && chipSample->psg->ayNoteTable.size() >= 2)
 	{
@@ -5218,7 +5248,7 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 		}
 		return;
 	}
-	if(!slide.speed || slide.mode == CMD_NONE || chn.nPeriod <= 0 || ((m_furnaceSlides & FurnaceSkipFirstTick) && chn.isFirstTick))
+	if(!slide.speed || slide.mode == CMD_NONE || chn.nPeriod <= 0 || ((m_furnaceSlides & FurnaceSkipFirstTick) && chn.isFirstTick && !single))
 		return;
 
 	const bool frequency = PeriodsAreFrequencies();

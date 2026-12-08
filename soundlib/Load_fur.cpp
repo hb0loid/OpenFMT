@@ -1662,6 +1662,26 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		if(compat[9]) m_furnaceSlides |= FurnaceStopAtTarget;
 		if(extraCompat[1]) m_furnaceSlides |= FurnaceSkipFirstTick;
 		if(extraCompat[4]) m_furnaceSlides |= FurnaceIgnoreSameNote;
+		// Одиночные шаги высоты F1xx/F2xx встают в E0–FF у Exx/Fxx (см.
+		// FurnaceFineSlides). Там же лежат и быстрые 01E0–01FF, поэтому флаг
+		// ставится, только если песня таких скольжений не содержит; иначе
+		// F1/F2 пропускаются, а 01/02 остаются как есть.
+		bool singleSlides = false, fastSlides = false;
+		for(const auto &[key, data] : song.patterns)
+		{
+			for(const auto &row : data)
+			{
+				for(const auto &[fx, value] : row.effects)
+				{
+					if(fx == 0xf1 || fx == 0xf2)
+						singleSlides = true;
+					else if((fx == 0x01 || fx == 0x02) && value >= 0xE0)
+						fastSlides = true;
+				}
+			}
+		}
+		if(singleSlides && !fastSlides)
+			m_furnaceArpFlags |= FurnaceFineSlides;
 	}
 	m_playBehaviour = GetDefaultPlaybackBehaviour(MOD_TYPE_MPT);
 	// E5xx у Furnace — не разовая правка ноты, а подстройка канала.
@@ -1957,6 +1977,27 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		std::vector<int> currentVolume(voices.size(), 256);
 		std::vector<int> volumeFraction(voices.size(), 0);
 		std::vector<uint8> volumeSlide(voices.size(), 0);
+		// Громкость канала так, как её считает сам Furnace: в единицах чипа,
+		// 8.8 (`chan.volume`), и скорость её скольжения за тик (`volSpeed`).
+		// Нужна эффектам F3/F4/F8/F9/FA: у нас для них нет команды с тем же
+		// шагом, и громкость, которую они дают, выписывается в колонку
+		// громкости строка за строкой. Пока таких эффектов нет, на узор это
+		// не влияет: обычное скольжение 0Axy по-прежнему ведёт движок.
+		const auto chipMaximum = [&](CHANNELINDEX c)
+		{
+			const auto voice = voices[c];
+			return voice == FurVoice::PSG || voice == FurVoice::Noise ? 15 : voice == FurVoice::PCM ? 255
+				: (voice == FurVoice::OPL || voice == FurVoice::OPLDrum) ? 63 : 127;
+		};
+		std::vector<int> furVolume(voices.size()), furVolumeSpeed(voices.size(), 0);
+		for(CHANNELINDEX c = 0; c < voices.size(); c++)
+			furVolume[c] = (chipMaximum(c) << 8) | 0xFF;
+		// Скольжение громкости идёт нашим расчётом (F3/F4/FA), а не движком.
+		std::vector<bool> importedVolumeSlide(voices.size(), false);
+		// Последняя громкость CMD_FM_EXT_VOLUME, выписанная этим расчётом.
+		std::vector<int> extVolume(voices.size(), -1);
+		// На следующей строке выписать громкость, на которой встало наше скольжение.
+		std::vector<bool> syncVolume(voices.size(), false);
 		Order().resize(orders);
 		size_t phase = 0;
 		// Скорость арпеджио у этой версии Furnace общая на песню: `E0xx` меняет её
@@ -1972,6 +2013,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			// они и прозвучат. Раскладываем их не сразу, а после прохода:
 			// целевую строку цикл ещё не видел и затёр бы перенесённую ноту.
 			std::vector<std::tuple<ROWINDEX, ROWINDEX, CHANNELINDEX, ModCommand>> delayed;
+			// Отложенные отпускания FCxx: строка, канал, тик строки.
+			std::vector<std::tuple<ROWINDEX, CHANNELINDEX, uint8>> releases;
 			// Значения команд CMD_OPL этого паттерна по (строка, канал, слот): их
 			// продолжение #xx ставится, когда паттерн уже разложен.
 			std::map<std::tuple<ROWINDEX, CHANNELINDEX, uint8>, uint8> oplValues;
@@ -2038,10 +2081,12 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					const bool oplVoice = voice == FurVoice::OPL || voice == FurVoice::OPLDrum;
 					const int maxVolume = voice == FurVoice::PSG || voice == FurVoice::Noise ? 15 : voice == FurVoice::PCM ? 255 : oplVoice ? 63 : 127;
 					const bool extFullVolume = song.extVolumeFlags && extOpOf(c) >= 0;
-					if(!extFullVolume && sourceRow.volume >= 0)
+					if(sourceRow.volume >= 0)
+						furVolume[c] = std::min(sourceRow.volume, maxVolume) << 8;
+					// Громкость в единицах чипа так, как её запишет колонка
+					// громкости (ниже, у явной громкости строки, те же правила).
+					const auto columnVolume = [&](int value) -> uint8
 					{
-						const int value = std::min(sourceRow.volume, maxVolume);
-						cell.volcmd = VOLCMD_VOLUME;
 						// У нот, которые играет DAC, громкость в Furnace логарифмическая:
 						// `dacVolTable[127 - i] = 128 * 10^(-i * 0,75 / 20)`, те же 0,75 дБ
 						// на шаг, что и у Total Level. Остальные чипы к такой шкале
@@ -2052,7 +2097,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						if(dacNote)
 						{
 							const double amplitude = std::pow(10.0, (value - maxVolume) * 0.75 / 20.0);
-							cell.vol = static_cast<uint8>(std::clamp<int>(mpt::saturate_round<int>(64.0 * amplitude), value > 0 ? 1 : 0, 64));
+							return static_cast<uint8>(std::clamp<int>(mpt::saturate_round<int>(64.0 * amplitude), value > 0 ? 1 : 0, 64));
 						} else if(!psg && voice != FurVoice::PCM && !oplVoice)
 						{
 							// У FM шаг колонки равен шагу Total Level, 0,75 дБ, как у
@@ -2062,11 +2107,18 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							// Ниже 64 корпус не опускается (минимум за 24 трека — 39,
 							// и таких значений 3 из 3821), так что теряется только
 							// то, чем никто не пользуется.
-							cell.vol = static_cast<uint8>(std::clamp(value - 63, value > 0 ? 1 : 0, 64));
-						} else
-						{
-							cell.vol = static_cast<uint8>((value * 64 + maxVolume / 2) / maxVolume);
+							return static_cast<uint8>(std::clamp(value - 63, value > 0 ? 1 : 0, 64));
 						}
+						return static_cast<uint8>((value * 64 + maxVolume / 2) / maxVolume);
+					};
+					bool writeVolume = false, stopEngineSlide = false;
+					const bool wasImportedSlide = importedVolumeSlide[c];
+					int releaseDelay = -1;
+					if(!extFullVolume && sourceRow.volume >= 0)
+					{
+						const int value = std::min(sourceRow.volume, maxVolume);
+						cell.volcmd = VOLCMD_VOLUME;
+						cell.vol = columnVolume(value);
 						currentVolume[c] = cell.vol * 4;
 						volumeFraction[c] = 0;
 					} else if(!extFullVolume && cell.IsNote())
@@ -2131,6 +2183,65 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							continue;
 						}
 						auto [command, argument] = FurEffect(fx, value);
+						// Скорость скольжения громкости так, как её ставит Furnace
+						// (playback.cpp): у 0A, 05 и 06 шаг (x & 15) * 64 за тик в
+						// формате 8.8, у F3/F4 — сам параметр, у FA — (x & 15) * 256.
+						const auto slideSpeed = [&](int unit) { return value ? ((value & 15) ? -(value & 15) * unit : (value >> 4) * unit) : 0; };
+						switch(fx)
+						{
+						case 0x05:
+						case 0x06:
+						case 0x0a:
+							furVolumeSpeed[c] = slideSpeed(64);
+							importedVolumeSlide[c] = false;
+							break;
+						case 0xf1:
+						case 0xf2:
+							// Одиночный шаг высоты: EEx — на x, EFx — на 16x (см.
+							// FurnaceFineSlides). Другие значения в команду не входят.
+							if(!(m_furnaceArpFlags & FurnaceFineSlides) || (value > 15 && value % 16))
+								break;
+							command = fx == 0xf1 ? CMD_PORTAMENTOUP : CMD_PORTAMENTODOWN;
+							argument = static_cast<uint8>(value <= 15 ? 0xE0 | value : 0xF0 | (value / 16));
+							break;
+						case 0xf8:
+						case 0xf9:
+							// Одиночный шаг громкости и остановка скольжения. Шаг
+							// у нас — сразу итоговая громкость в колонке.
+						{
+							const int volMax = (maxVolume << 8) | 0xFF;
+							furVolume[c] = fx == 0xf8 ? std::min(furVolume[c] + value * 256, volMax) : std::max(furVolume[c] - value * 256, 0);
+							furVolumeSpeed[c] = 0;
+							importedVolumeSlide[c] = false;
+							writeVolume = stopEngineSlide = true;
+							continue;
+						}
+						case 0xf3:
+						case 0xf4:
+						case 0xfa:
+						{
+							// Тонкое (F3/F4, в 64 раза медленнее 0A) и быстрое (FA, в
+							// 4 раза быстрее) скольжение громкости. Если скорость
+							// совпадает с какой-то 0Axy, это и есть 0Axy, и его ведёт
+							// движок. Иначе громкость считается здесь по тикам и
+							// выписывается в колонку громкости каждой строки.
+							const int speed = fx == 0xf3 ? value : fx == 0xf4 ? -value : slideSpeed(256);
+							furVolumeSpeed[c] = speed;
+							importedVolumeSlide[c] = false;
+							if(speed % 64 == 0 && std::abs(speed) <= 15 * 64)
+							{
+								command = CMD_VOLUMESLIDE;
+								argument = static_cast<uint8>(speed > 0 ? (speed / 64) << 4 : -speed / 64);
+								break;
+							}
+							importedVolumeSlide[c] = stopEngineSlide = true;
+							continue;
+						}
+						case 0xfc:
+							// Отложенное отпускание ноты: `===` с задержкой, ниже.
+							releaseDelay = value;
+							continue;
+						}
 						// Без фёрнейсовских эффектов `J00` у OpenMPT значит «повторить
 						// прошлое арпеджио», а не «стоп»: там остановка — пустая ячейка.
 						if(command == CMD_ARPEGGIO && !argument && !m_furnaceSlides)
@@ -2358,6 +2469,96 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						else
 							unsupported++;
 					}
+					// Громкость Furnace за тики строки: скольжение идёт с первого
+					// тика (если не включён noSlidesOnFirstTick) и останавливается
+					// на краях шкалы. Для F3/F4/FA в колонку идёт средняя за
+					// строку громкость, для F8/F9 — новая громкость на строке.
+					{
+						if(stopEngineSlide && volumeSlide[c])
+						{
+							// Скольжение 0Axy у Furnace теми эффектами заменяется,
+							// а у нас его ведёт движок: останавливаем его явно.
+							if(const uint8 slot = cell.FreeEffectSlot(); slot < ModCommand::Effects())
+								cell.SetEffect(slot, CMD_VOLUMESLIDE, 0);
+							else
+								unsupported++;
+							volumeSlide[c] = 0;
+						}
+						// Наше скольжение кончилось: в колонке стоит средняя за
+						// прошлую строку, а не та громкость, на которой оно встало.
+						if((wasImportedSlide && !importedVolumeSlide[c]) || syncVolume[c])
+							writeVolume = true;
+						syncVolume[c] = false;
+						const int volMax = (maxVolume << 8) | 0xFF;
+						const unsigned ticks = std::max(1u, static_cast<unsigned>(speeds[phase % speeds.size()]) * timeBase);
+						int volume = furVolume[c], speed = furVolumeSpeed[c];
+						int64 sum = 0;
+						for(unsigned tick = 0; tick < ticks; tick++)
+						{
+							if(speed && !(tick == 0 && (m_furnaceSlides & FurnaceSkipFirstTick)))
+							{
+								volume += speed;
+								if(volume > volMax)
+									volume = volMax, speed = 0;
+								else if(volume < 0)
+									volume = 0, speed = 0;
+							}
+							sum += volume >> 8;
+						}
+						if(importedVolumeSlide[c] || writeVolume)
+						{
+							const int value = std::clamp(importedVolumeSlide[c] ? static_cast<int>((sum + ticks / 2) / ticks) : (furVolume[c] >> 8), 0, maxVolume);
+							if(extFullVolume)
+							{
+								uint8 slot = ModCommand::Effects();
+								for(uint8 i = 0; i < ModCommand::Effects(); i++)
+								{
+									if(cell.GetEffect(i).first == CMD_FM_EXT_VOLUME)
+										slot = i;
+								}
+								if(slot == ModCommand::Effects() && value != extVolume[c])
+									slot = cell.FreeEffectSlot();
+								if(slot < ModCommand::Effects())
+								{
+									cell.SetEffect(slot, CMD_FM_EXT_VOLUME, static_cast<uint8>(value));
+									extVolume[c] = value;
+								} else if(value != extVolume[c])
+								{
+									unsupported++;
+								}
+							} else
+							{
+								const uint8 columnValue = columnVolume(value);
+								const bool changed = writeVolume || columnValue != std::clamp((currentVolume[c] + 2) / 4, 0, 64);
+								if(cell.volcmd == VOLCMD_PANNING && changed)
+								{
+									// Панораму из колонки громкости уводим в эффект.
+									if(const uint8 slot = cell.FreeEffectSlot(); slot < ModCommand::Effects())
+									{
+										cell.SetEffect(slot, CMD_PANNING8, static_cast<uint8>(std::min(cell.vol * 4, 255)));
+										cell.volcmd = VOLCMD_NONE;
+									}
+								}
+								if(cell.volcmd == VOLCMD_VOLUME || (cell.volcmd == VOLCMD_NONE && changed))
+								{
+									cell.volcmd = VOLCMD_VOLUME;
+									cell.vol = columnValue;
+									currentVolume[c] = cell.vol * 4;
+									volumeFraction[c] = 0;
+								} else if(changed)
+								{
+									unsupported++;
+								}
+							}
+						}
+						furVolume[c] = volume;
+						furVolumeSpeed[c] = speed;
+						if(!speed && importedVolumeSlide[c])
+						{
+							importedVolumeSlide[c] = false;
+							syncVolume[c] = true;
+						}
+					}
 					for(uint8 i = 0; i < ModCommand::Effects(); i++)
 					{
 						if(const auto [command, param] = cell.GetEffect(i); command == CMD_FINETUNE)
@@ -2417,6 +2618,27 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 								volumeFraction[c] -= whole * 256;
 								currentVolume[c] = std::clamp(currentVolume[c] + whole, 0, 256);
 							}
+						}
+					}
+					// FCxx — отпускание ноты (как `===`) через xx тиков, с теми же
+					// правилами пропуска, что у ECxx (delayBehavior). У нас это
+					// CMD_FM_KEYOFF с тиком на той строке, где оно наступит;
+					// ставится после прохода паттерна, когда та строка уже готова.
+					if(releaseDelay >= 0)
+					{
+						const unsigned speed = std::max(1u, static_cast<unsigned>(speeds[phase % speeds.size()]));
+						const bool honoured = delayBehavior == 2 || static_cast<unsigned>(releaseDelay) < speed;
+						const bool releasable = voice != FurVoice::OPLDrum && (voice != FurVoice::PCM
+							|| (furIns >= 0 && (furInstruments[furIns].volumeADSR || furInstruments[furIns].volumeRelease < furInstruments[furIns].volume.size())));
+						if(honoured && releasable)
+						{
+							const unsigned ticksPerRow = std::max(1u, speed * timeBase);
+							const unsigned delayTicks = static_cast<unsigned>(releaseDelay) * timeBase;
+							const ROWINDEX ahead = static_cast<ROWINDEX>(delayTicks / ticksPerRow);
+							if(row + ahead < rows)
+								releases.emplace_back(row + ahead, c, static_cast<uint8>(std::min(delayTicks % ticksPerRow, 255u)));
+							else
+								unsupported++;
 						}
 					}
 					// Задержка ноты у Furnace отсчитывается тиками и спокойно
@@ -2482,6 +2704,21 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						oplValues[{to, c, slot}] = v;
 					}
 				}
+			}
+			// Отпускание — CMD_FM_KEYOFF с тиком строки: оно, как и у Furnace,
+			// отпускает и ноту, начатую на этой же строке (FCxx на строке с
+			// нотой — короткая нота), чего `===` с задержкой SDx не может: с
+			// нотой в одну ячейку оно не помещается. Отпускание на первом тике
+			// при уже стоящем `===`/`^^^` не нужно.
+			for(const auto &[to, c, tick] : releases)
+			{
+				auto &target = *pattern.GetpModCommand(to, c);
+				if(!tick && (target.note == NOTE_KEYOFF || target.note == NOTE_NOTECUT))
+					continue;
+				if(const uint8 slot = target.FreeEffectSlot(); slot < ModCommand::Effects())
+					target.SetEffect(slot, CMD_FM_KEYOFF, tick);
+				else
+					unsupported++;
 			}
 			// Продолжение #xx у CMD_OPL — в том же слоте следующей строки. Если там
 			// занято, команда переезжает в слот, свободный на обеих строках; на
