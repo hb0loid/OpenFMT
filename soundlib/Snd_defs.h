@@ -778,6 +778,9 @@ using OPLPatch = std::array<uint8, 12>;
 // Несущая гаснет со скоростью 5 при флаге SUS, у затухающего тембра (EG-TYP 0)
 // со скоростью 7, иначе со своей RR; модулятор после отпускания замирает.
 inline constexpr uint8 OPLReleaseOPLL = 0x80, OPLReleaseOPLLSustain = 0xC0;
+// Флаг того же байта: громкость канала как у Furnace с newVolumeScaling —
+// шаг громкости равен шагу Total Level (0,75 дБ), а не доле амплитуды.
+inline constexpr uint8 OPLFurnaceLogVolume = 0x20;
 // Algorithm/feedback register followed by seven operator registers per operator.
 // Operator order is 1, 2, 3, 4, independent of the chip's register ordering.
 struct PSGSequence
@@ -785,6 +788,37 @@ struct PSGSequence
 	std::vector<int32> values;
 	uint8 loop = 255, release = 255, delay = 0, speed = 1;
 	bool relative = false, instantRelease = false;
+};
+
+// Положение в макросе по тикам (как у Furnace): общая часть движков PSG, AY и OPL.
+struct PSGMacroState
+{
+	size_t next = 0;
+	uint8 wait = 0;
+	int32 value = 0;
+
+	bool Tick(const PSGSequence &seq, bool released)
+	{
+		if(wait)
+		{
+			wait--;
+			return false;
+		}
+		if(next >= seq.values.size())
+			return false;
+		if(!released && seq.release < seq.values.size() && next > seq.release)
+		{
+			if(seq.loop >= next)
+				return false;
+			next = seq.loop;
+		}
+		value = seq.values[next++];
+		wait = seq.speed - 1;
+		if(next == seq.values.size() && seq.loop < next
+			&& (seq.release >= seq.values.size() || seq.loop > seq.release))
+			next = seq.loop;
+		return true;
+	}
 };
 
 struct PSGPatch

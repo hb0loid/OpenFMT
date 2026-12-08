@@ -45,35 +45,7 @@ class AY8910
 		 9241,  9241, 11604, 11604, 13797, 13797, 16382, 16382
 	};
 
-	struct MacroState
-	{
-		size_t next = 0;
-		uint8 wait = 0;
-		int32 value = 0;
-
-		bool Tick(const PSGSequence &seq, bool released)
-		{
-			if(wait)
-			{
-				wait--;
-				return false;
-			}
-			if(next >= seq.values.size())
-				return false;
-			if(!released && seq.release < seq.values.size() && next > seq.release)
-			{
-				if(seq.loop >= next)
-					return false;
-				next = seq.loop;
-			}
-			value = seq.values[next++];
-			wait = seq.speed - 1;
-			if(next == seq.values.size() && seq.loop < next
-				&& (seq.release >= seq.values.size() || seq.loop > seq.release))
-				next = seq.loop;
-			return true;
-		}
-	};
+	using MacroState = PSGMacroState;
 
 	struct Voice
 	{

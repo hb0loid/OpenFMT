@@ -140,6 +140,8 @@ void ModSample::Initialize(MODTYPE type)
 	isOPM = false;
 	chipPanning = false;
 	psg.reset();
+	fmMacros.reset();
+	oplPair.reset();
 	opn2 = {};
 	FreeSample();
 	nLength = 0;
@@ -664,6 +666,8 @@ void ModSample::SetAdlib(bool enable, OPLPatch patch)
 	isOPM = false;
 	chipPanning = false;
 	psg.reset();
+	fmMacros.reset();
+	oplPair.reset();
 	if(!enable && uFlags[CHN_ADLIB])
 	{
 		SetDefaultCuePoints();

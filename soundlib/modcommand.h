@@ -162,6 +162,15 @@ enum EffectCommand : uint8
 	CMD_FM_EXT_VOLUME      = 96, // YM2612 CH3: Furnace channel volume 0–127
 	CMD_FM_EXT_MACRO_RELEASE = 97, // Release the operator TL macro without changing the FM key
 	CMD_PC_RAMP            = 98, // Extra data on a PC note: interpolate towards the next matching point
+	// OPL (Furnace): x — оператор 1–4 (0 — все), y — значение.
+	CMD_OPL_MULT           = 99,  // Множитель частоты оператора
+	CMD_OPL_WAVE           = 100, // Форма волны оператора
+	CMD_OPL_ATTACK         = 101, // Атака
+	CMD_OPL_DECAY          = 102, // Спад
+	CMD_OPL_SUSTAIN        = 103, // Уровень сустейна
+	CMD_OPL_RELEASE        = 104, // Отпускание
+	CMD_OPL_FLAG           = 105, // y: биты 2–3 и бит 7 — поле (AM, VIB, EG, KSR, KSL), биты 0–1 — значение
+	CMD_OPL_CHANNEL        = 106, // 0y — глубина AM, 1y — глубина вибрато (на весь чип), 2y — обратная связь
 	MAX_EFFECTS
 };
 

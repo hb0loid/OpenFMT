@@ -66,6 +66,12 @@ struct ModSample
 	// полная громкость в оба уха, а не половина, как у обычного сэмпла.
 	bool chipPanning = false;
 	std::shared_ptr<const PSGPatch> psg;
+	// Макросы Furnace у голоса OPL: арпеджио, высота, сброс фазы (из PSGPatch
+	// берутся только они). Голос остаётся голосом OPL, а не PSG.
+	std::shared_ptr<const PSGPatch> fmMacros;
+	// Вторая пара операторов голоса OPL3 в четыре оператора (регистры второго
+	// канала пары в той же раскладке, что adlib). Пусто — голос в два оператора.
+	std::shared_ptr<const OPLPatch> oplPair;
 
 	ModSample(MODTYPE type = MOD_TYPE_NONE)
 	{

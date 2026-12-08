@@ -4609,6 +4609,42 @@ bool CSoundFile::ProcessEffects()
 			if(chn.isFirstTick && m_opl)
 				m_opl->FMOperatorLevel(nChn, static_cast<uint8>(cmd - CMD_FM_LEVEL1), static_cast<uint8>(param & 127));
 			break;
+		case CMD_OPL_MULT:
+		case CMD_OPL_WAVE:
+		case CMD_OPL_ATTACK:
+		case CMD_OPL_DECAY:
+		case CMD_OPL_SUSTAIN:
+		case CMD_OPL_RELEASE:
+		case CMD_OPL_FLAG:
+			if(chn.isFirstTick && m_opl)
+			{
+				// x — оператор 1–4, 0 — все; y — значение.
+				const int8 op = static_cast<int8>(((param >> 4) & 7) - 1);
+				OPL::OPLField field = OPL::OPLField::Mult;
+				uint8 value = static_cast<uint8>(param & 15);
+				switch(cmd)
+				{
+				case CMD_OPL_WAVE: field = OPL::OPLField::Wave; break;
+				case CMD_OPL_ATTACK: field = OPL::OPLField::Attack; break;
+				case CMD_OPL_DECAY: field = OPL::OPLField::Decay; break;
+				case CMD_OPL_SUSTAIN: field = OPL::OPLField::SustainLevel; break;
+				case CMD_OPL_RELEASE: field = OPL::OPLField::Release; break;
+				case CMD_OPL_FLAG:
+					{
+						static constexpr OPL::OPLField Flags[] = {OPL::OPLField::AM, OPL::OPLField::Vib, OPL::OPLField::Sustain, OPL::OPLField::KSR};
+						field = (param & 0x80) ? OPL::OPLField::KSL : Flags[(param >> 2) & 3];
+						value = static_cast<uint8>(param & 3);
+					}
+					break;
+				default: break;
+				}
+				m_opl->OPLOperatorParam(nChn, field, op, value);
+			}
+			break;
+		case CMD_OPL_CHANNEL:
+			if(chn.isFirstTick && m_opl)
+				m_opl->OPLChannelParam(nChn, static_cast<uint8>(param >> 4), static_cast<uint8>(param & 15));
+			break;
 		case CMD_FM_EXT_DECAY:
 		case CMD_FM_EXT_DECAY2:
 			if(chn.isFirstTick && m_opl)

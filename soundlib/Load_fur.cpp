@@ -94,7 +94,7 @@ constexpr OPN2Patch FurnaceDefaultPatch = {
 	0x71,   2, 0x1F, 0x09, 0x00, 0xF9, 0,
 };
 
-FileReader FurBlock(FileReader file, uint32 offset, std::string &id, bool legacyStandalone = false)
+FileReader FurBlock(FileReader file, uint32 offset, std::string &id, bool /*legacyStandalone*/ = false)
 {
 	id.clear();
 	if(!file.Seek(offset) || !file.CanRead(8))
@@ -103,7 +103,9 @@ FileReader FurBlock(FileReader file, uint32 offset, std::string &id, bool legacy
 		return {};
 	const auto declaredLength = file.ReadUint32LE();
 	// Some standalone INST blocks omit their size and run to the end of the file.
-	const auto length = legacyStandalone && id == "INST" && !declaredLength ? file.BytesLeft() : declaredLength;
+	// Старые версии Furnace (до ~0.6) пишут нулевой размер у любых блоков
+	// (INFO, INST, PATR…) и сами его не читают: блок идёт до конца файла.
+	const auto length = !declaredLength ? file.BytesLeft() : declaredLength;
 	if(!file.CanRead(length))
 		return {};
 	return file.ReadChunk(length);
@@ -119,7 +121,14 @@ bool ReadPointers(FileReader &file, std::vector<uint32> &ptrs, size_t count)
 	return true;
 }
 
-enum class FurVoice { OPN2, OPM, PSG, Noise, PCM };
+enum class FurVoice { OPN2, OPM, PSG, Noise, PCM, OPL, OPLDrum };
+
+// Оператор FM в единицах Furnace (DivInstrumentFM::Operator): общий вид для
+// обоих форматов инструментов. Из него собирается патч OPL.
+struct FurFMOperator
+{
+	uint8 am = 0, ar = 0, dr = 0, mult = 0, rr = 0, sl = 0, tl = 0, ksl = 0, sus = 0, vib = 0, ws = 0, ksr = 0, kvs = 2;
+};
 
 struct FurInstrument
 {
@@ -133,6 +142,9 @@ struct FurInstrument
 	OPN2Patch patch = FurnaceDefaultPatch;
 	FMLfo lfo = DefaultFMLfo;
 	bool hasFMPatch = false;
+	// Операторы, алгоритм и обратная связь как в Furnace — для OPL.
+	std::array<FurFMOperator, 4> fmOps{};
+	uint8 fmAlg = 0, fmFeedback = 0, fmOpCount = 2;
 	std::array<std::shared_ptr<const FMLevelMacro>, 4> operatorTL;
 	std::array<std::pair<int16, int16>, 120> noteMap{};
 	bool mapped = false;
@@ -168,7 +180,17 @@ void ReadMacro(FileReader file, FurInstrument &ins, size_t &unsupported)
 		if(!file.CanRead(length * width))
 			break;
 		PSGSequence *psgMacro = nullptr;
-		if(ins.type == 0)
+		if(ins.type == 14)
+		{
+			// OPL: арпеджио, высота и сброс фазы ведёт движок OPL (ModSample::fmMacros).
+			switch(code)
+			{
+			case 1: psgMacro = &ins.psg.macros[PSGPatch::Arpeggio]; break;
+			case 4: psgMacro = &ins.psg.macros[PSGPatch::Pitch]; break;
+			case 14: psgMacro = &ins.psg.macros[PSGPatch::Reset]; break;
+			default: break;
+			}
+		} else if(ins.type == 0)
 		{
 			switch(code)
 			{
@@ -246,7 +268,28 @@ void ReadFurFM(FileReader file, FurInstrument &ins, uint16 version)
 	const auto sensitivity = file.ReadUint8();
 	ins.lfo[FMLfoAMS] = static_cast<uint8>((sensitivity >> 3) & 3);
 	ins.lfo[FMLfoFMS] = static_cast<uint8>(sensitivity & 7);
-	file.Skip(1 + (version >= 224 ? 1 : 0));
+	const auto opsByte = file.ReadUint8();
+	file.Skip(version >= 224 ? 1 : 0);
+	ins.fmAlg = static_cast<uint8>((algorithm >> 4) & 7);
+	ins.fmFeedback = static_cast<uint8>(algorithm & 7);
+	ins.fmOpCount = (opsByte & 32) ? 4 : 2;
+	{
+		// Операторы целиком, в порядке Furnace (readFeatureFM).
+		FileReader ops = file;
+		for(size_t op = 0; op < std::min<size_t>(flags & 15, 4) && ops.CanRead(8); op++)
+		{
+			std::array<uint8, 8> r{};
+			ops.ReadArray(r);
+			auto &o = ins.fmOps[op];
+			o.ksr = (r[0] >> 7) & 1; o.mult = r[0] & 15;
+			o.sus = (r[1] >> 7) & 1; o.tl = r[1] & 127;
+			o.vib = (r[2] >> 5) & 1; o.ar = r[2] & 31;
+			o.am = (r[3] >> 7) & 1; o.ksl = (r[3] >> 5) & 3; o.dr = r[3] & 31;
+			o.kvs = (r[4] >> 5) & 3;
+			o.sl = (r[5] >> 4) & 15; o.rr = r[5] & 15;
+			o.ws = r[7] & 7;
+		}
+	}
 	if((flags & 15) != 4 || !file.CanRead(32))
 		return;
 	ins.hasFMPatch = true;
@@ -374,7 +417,22 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 	const auto fms = file.ReadUint8(), ams = file.ReadUint8();
 	ins.lfo[FMLfoFMS] = static_cast<uint8>(fms & 7);
 	ins.lfo[FMLfoAMS] = static_cast<uint8>(ams & 3);
-	file.Skip(4);
+	ins.fmAlg = algorithm & 7;
+	ins.fmFeedback = feedback & 7;
+	ins.fmOpCount = file.ReadUint8() == 4 ? 4 : 2;
+	file.Skip(3);
+	{
+		// Операторы целиком, в порядке Furnace (readInsDataOld).
+		FileReader ops = file;
+		for(auto &o : ins.fmOps)
+		{
+			std::array<uint8, 32> r{};
+			ops.ReadArray(r);
+			o.am = r[0] & 1; o.ar = r[1] & 31; o.dr = r[2] & 31; o.mult = r[3] & 15; o.rr = r[4] & 15; o.sl = r[5] & 15;
+			o.tl = r[6] & 127; o.ksl = r[15] & 3; o.sus = r[16] & 1; o.vib = r[17] & 1; o.ws = r[18] & 7; o.ksr = r[19] & 1;
+			o.kvs = version >= 115 ? (r[21] & 3) : 2;
+		}
+	}
 	constexpr uint8 map[] = {0, 2, 1, 3};
 	for(uint8 op : map)
 	{
@@ -411,7 +469,7 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 		const auto count = counts[macro];
 		if(count > 255 || !file.CanRead(count * 4))
 			return false;
-		if(ins.type == 0 && macroMap[macro] >= 0)
+		if((ins.type == 0 && macroMap[macro] >= 0) || (ins.type == 14 && (macro == 1 || macro == 4)))
 		{
 			auto &seq = ins.psg.macros[macroMap[macro]];
 			seq.loop = static_cast<uint8>(std::min<uint32>(loops[macro], 255));
@@ -465,7 +523,7 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 		for(size_t macro = 0; macro < 8; macro++)
 		{
 			const auto release = file.ReadUint32LE();
-			if(ins.type == 0 && macroMap[macro] >= 0)
+			if((ins.type == 0 && macroMap[macro] >= 0) || (ins.type == 14 && (macro == 1 || macro == 4)))
 				ins.psg.macros[macroMap[macro]].release = static_cast<uint8>(std::min<uint32>(release, 255));
 			else if(macro == 0)
 				ins.volumeRelease = release;
@@ -837,6 +895,10 @@ struct FurSong
 	// Номер канала YM2612 у голоса FM (0–5) и оператор расширенного канала 3
 	// (0–3, -1 — обычный канал). Пусто — каналы FM идут подряд по шесть.
 	std::vector<int8> fmChannel, extOp;
+	// Микросхема OPL голоса: 1 — OPL (YM3526), 2 — OPL2, 3 — OPL3; 0 — не OPL.
+	std::vector<uint8> oplChip;
+	// Громкость первой микросхемы OPL песни, 8.8 (ChipVolumeUnity — единица).
+	uint16 oplGain = ChipVolumeUnity;
 	uint8 extVolumeFlags = 0;
 	std::array<bool, 32> noEasyNoise{}, noPhaseReset{}, noExtMacros{};
 	std::string title, author, comment;
@@ -1178,6 +1240,7 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 
 	auto &voices = song.voices;
 	std::vector<uint8> chipSlots;
+	int firstOplSlot = -1;
 	for(size_t i = 0; i < 32; i++)
 	{
 		const auto chip = info.ReadUint8();
@@ -1192,22 +1255,41 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 		case 0x03: channels = 4; name = "PSG"; voice = FurVoice::PSG; break;
 		case 0x82: channels = 8; name = "YM2151"; voice = FurVoice::OPM; break;
 		case 0xb8: channels = 8; name = "YMZ280B"; break;
+		case 0x8f: channels = 9; name = "OPL"; voice = FurVoice::OPL; break;
+		case 0x90: channels = 9; name = "OPL2"; voice = FurVoice::OPL; break;
+		case 0x91: channels = 18; name = "OPL3"; voice = FurVoice::OPL; break;
+		// Режим ударных: последние пять каналов — бочка (обычный голос FM)
+		// и четыре ударных режима ритма.
+		case 0xa2: channels = 11; name = "OPL"; voice = FurVoice::OPL; break;
+		case 0xa3: channels = 11; name = "OPL2"; voice = FurVoice::OPL; break;
+		case 0xa4: channels = 20; name = "OPL3"; voice = FurVoice::OPL; break;
 		case 0: break;
 		default: return false;
 		}
+		const uint8 oplChip = (chip == 0x8f || chip == 0xa2) ? 1 : (chip == 0x90 || chip == 0xa3) ? 2 : (chip == 0x91 || chip == 0xa4) ? 3 : 0;
+		const bool oplDrums = chip == 0xa2 || chip == 0xa3 || chip == 0xa4;
 		if(channels)
 			chipSlots.push_back(static_cast<uint8>(i));
+		if(oplChip && firstOplSlot < 0)
+			firstOplSlot = static_cast<int>(i);
 		for(uint8 c = 0; c < channels; c++)
 		{
 			const bool noise = voice == FurVoice::PSG && c == 3;
 			const bool ext = chip == 0xa0;
 			const int8 op = (ext && c >= 2 && c < 6) ? static_cast<int8>(c - 2) : int8(-1);
 			const int8 fm = voice != FurVoice::OPN2 ? int8(-1) : !ext ? static_cast<int8>(c) : op >= 0 ? int8(2) : static_cast<int8>(c < 2 ? c : c - 3);
-			voices.push_back(noise ? FurVoice::Noise : voice);
+			// Ударные режима ритма: SD, TT, CY, HH (бочка играет как голос FM).
+			const int drum = oplDrums ? static_cast<int>(c) - (channels - 5) : -1;
+			static constexpr const char *OPLDrumNames[] = {"Kick", "Snare", "Tom", "Top", "HiHat"};
+			voices.push_back(noise ? FurVoice::Noise : drum >= 1 ? FurVoice::OPLDrum : voice);
 			song.psgLanes.emplace_back(static_cast<uint8>(i), c);
 			song.fmChannel.push_back(fm);
 			song.extOp.push_back(op);
-			song.channelNames.push_back(noise ? "PSG Noise" : op >= 0 ? std::string(name) + " 3 OP" + std::to_string(op + 1) : std::string(name) + " " + std::to_string(fm >= 0 ? fm + 1 : c + 1));
+			song.oplChip.push_back(oplChip);
+			if(drum >= 0)
+				song.channelNames.push_back(std::string(name) + " " + OPLDrumNames[drum]);
+			else
+				song.channelNames.push_back(noise ? "PSG Noise" : op >= 0 ? std::string(name) + " 3 OP" + std::to_string(op + 1) : std::string(name) + " " + std::to_string(fm >= 0 ? fm + 1 : c + 1));
 		}
 	}
 	if(voices.empty() || voices.size() + 1 > MAX_BASECHANNELS)
@@ -1217,6 +1299,8 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 		gain = static_cast<uint16>(std::abs(static_cast<int>(info.ReadInt8())) * 4);
 	if(!info.Skip(32))
 		return false;
+	if(firstOplSlot >= 0)
+		song.oplGain = chipGains[firstOplSlot];
 	std::array<uint32, 32> chipFlags{};
 	for(auto &offset : chipFlags)
 		offset = info.ReadUint32LE();
@@ -1303,6 +1387,8 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 				chipGains[slot] = static_cast<uint16>(std::lround(std::clamp(std::abs(gain), 0.0f, 2.0f) * 256.0f));
 			info.Skip(8);
 		}
+		if(firstOplSlot >= 0)
+			song.oplGain = chipGains[firstOplSlot];
 		const auto patchCount = info.ReadUint32LE();
 		if(patchCount > info.BytesLeft() / 4 || !info.Skip(patchCount * 4u))
 			return false;
@@ -1387,6 +1473,35 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 }
 } // namespace
 
+namespace
+{
+// Патч OPL из инструмента Furnace: регистры двух операторов, как их пишет
+// DivPlatformOPL (0x20, 0x40, 0x60, 0x80, 0xE0, 0xC0). Формы волны — сколько
+// их у микросхемы: у OPL одна, у OPL2 четыре, у OPL3 восемь.
+// Голос в четыре оператора (только OPL3) — два патча: pairHalf 0 — первый
+// канал пары с операторами 1 и 3, pairHalf 1 — второй с операторами 2 и 4
+// (orderedOpsL у Furnace); бит соединения — младший и старший бит алгоритма.
+OPLPatch BuildFurOPLPatch(const FurInstrument &fur, uint8 chip, bool logVolume, int pairHalf = -1)
+{
+	OPLPatch patch{};
+	const uint8 wsMask = chip == 1 ? 0 : chip == 2 ? 3 : 7;
+	static constexpr uint8 OrderedOps[2][2] = {{0, 2}, {1, 3}};
+	for(uint8 i = 0; i < 2; i++)
+	{
+		const FurFMOperator &op = fur.fmOps[pairHalf < 0 ? i : OrderedOps[pairHalf][i]];
+		patch[0 + i] = static_cast<uint8>((op.am << 7) | (op.vib << 6) | (op.sus << 5) | (op.ksr << 4) | (op.mult & 15));
+		patch[2 + i] = static_cast<uint8>((op.ksl << 6) | std::min<uint8>(op.tl, 63));
+		patch[4 + i] = static_cast<uint8>((std::min<uint8>(op.ar, 15) << 4) | std::min<uint8>(op.dr, 15));
+		patch[6 + i] = static_cast<uint8>((op.sl << 4) | op.rr);
+		patch[8 + i] = op.ws & wsMask;
+	}
+	const uint8 connection = pairHalf == 1 ? ((fur.fmAlg >> 1) & 1) : (fur.fmAlg & 1);
+	patch[10] = static_cast<uint8>(((fur.fmFeedback & 7) << 1) | connection);
+	patch[11] = logVolume ? OPLFurnaceLogVolume : 0;
+	return patch;
+}
+}  // namespace
+
 bool CSoundFile::ReadFUR(FileReader &source, ModLoadingFlags flags)
 {
 	source.Rewind();
@@ -1459,6 +1574,9 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	std::vector<uint8> instrumentVoice(instrumentCount, 0xff);
 	// Канал ЦАПа живёт по своим правилам громкости, поэтому отмечается отдельно.
 	std::vector<bool> instrumentOnDac(instrumentCount, false);
+	// Микросхема OPL, на которой инструмент встретился первым: от неё число форм волны.
+	std::vector<uint8> instrumentOplChip(instrumentCount, 0);
+	const auto oplChipOf = [&song](size_t c) -> uint8 { return c < song.oplChip.size() ? song.oplChip[c] : 0; };
 	if(flags & loadPatternData)
 	{
 		for(const auto &key : song.patternSequence)
@@ -1473,6 +1591,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						instrumentVoice[row.instrument] = static_cast<uint8>(voices[channel]);
 					if(voices[channel] == FurVoice::OPN2 && fmChannelOf(channel) == 5)
 						instrumentOnDac[row.instrument] = true;
+					if(!instrumentOplChip[row.instrument])
+						instrumentOplChip[row.instrument] = oplChipOf(channel);
 				}
 				for(const auto &[code, value] : row.effects)
 				{
@@ -1495,6 +1615,21 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	// совпадала с эталоном на +0,1 дБ в `the toilet lock` и +1,6 дБ в
 	// `mushroom hill alt`, а с ней уходила на −5,5 и −3,8 дБ соответственно.
 	// Уровни m_chipVolume остаются единичными и служат поправкой микшера.
+	// Кроме OPL: движок OpenMPT выводит голос OPL на уровне сэмпла S3M, а
+	// Furnace — заметно тише. По эталонам Furnace 0.6.7 на демо OPL/OPL2/OPL3
+	// наш рендер выходил на 4–5 дБ громче; поправка −4,9 дБ.
+	if(std::find_if(voices.begin(), voices.end(), [](FurVoice v) { return v == FurVoice::OPL || v == FurVoice::OPLDrum; }) != voices.end())
+	{
+		// Громкость самой микросхемы OPL в Furnace к выходу применяется
+		// (Memories_of_Triumph: 108/64 даёт ровно недостающие 4,5 дБ).
+		// Общая громкость Furnace бывает до 3, а глобальная громкость выше
+		// единицы не поднимается: остаток — сюда же. Песни OPL с master 1,9–3
+		// без этого выходили на 6–10 дБ тише эталона. У OPN/OPM так не делаем:
+		// на the_king_of_crisp (master 2) уровень уходил с −1,6 на +4,5 дБ.
+		const double masterExcess = (std::isfinite(song.master) && song.master > 1.0f) ? std::min(song.master, 4.0f) : 1.0;
+		const uint32 oplGain = static_cast<uint32>(std::lround(146.0 * masterExcess * song.oplGain / ChipVolumeUnity));
+		m_chipVolume[ChipOPL] = static_cast<uint16>(std::clamp<uint32>(oplGain, 1, 65535));
+	}
 	// Скольжения по-фёрнейсовски — при линейной высоте. Старый «частичный»
 	// режим (1) Furnace давно удалил и при загрузке сам переводит в линейный
 	// (fur.cpp: «partial pitch linearity, which has been removed»), и его же
@@ -1543,8 +1678,10 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	m_songArtist = mpt::ToUnicode(mpt::Charset::UTF8, song.author);
 	m_songMessage.Read(reinterpret_cast<const std::byte *>(song.comment.data()), song.comment.size(), SongMessage::leAutodetect);
 	if(std::isfinite(song.master) && song.master >= 0)
+	{
 		// Чётное: в файле модуля громкость хранится с половинной точностью.
 		m_nDefaultGlobalVolume = static_cast<uint16>(std::lround(std::clamp(song.master, 0.0f, 1.0f) * (MAX_GLOBAL_VOLUME / 2)) * 2);
+	}
 #ifdef MODPLUG_TRACKER
 	// Цвет шапки канала по микросхеме. Радужная раскладка OpenMPT красит каналы
 	// по именам, а у нас все имена разные, поэтому получался бледный градиент,
@@ -1560,10 +1697,12 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			case FurVoice::PSG:   return {0x6A, 0xC8, 0x7A};  // SN76489 — зелёный
 			case FurVoice::Noise: return {0x8E, 0xA6, 0xC8};  // шум — стальной
 			case FurVoice::PCM:   return {0x58, 0xC0, 0xDC};  // сэмплы — голубой
+			case FurVoice::OPL:   return {0xD0, 0xA0, 0x4A};  // OPL — янтарный
+			case FurVoice::OPLDrum: return {0xC0, 0x8A, 0x6A};  // ударные OPL
 			}
 			return {0xB0, 0xB0, 0xB0};
 		};
-		std::array<int, 5> seen{};
+		std::array<int, 7> seen{};
 		for(CHANNELINDEX c = 0; c < voices.size(); c++)
 		{
 			const auto voice = voices[c];
@@ -1624,6 +1763,31 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			sample.opn2 = fur.patch;
 			sample.fmLfo = fur.lfo;
 			m_szNames[mappedSample] = fur.name;
+		} else if(fur.type == 14)
+		{
+			// OPL: голос движка OPL OpenMPT, в два или четыре оператора.
+			mappedSample = ++m_nSamples;
+			auto &sample = Samples[mappedSample];
+			sample.Initialize(MOD_TYPE_MPT);
+			const uint8 chip = (i < instrumentOplChip.size() && instrumentOplChip[i]) ? instrumentOplChip[i] : 3;
+			const bool logVolume = song.extraCompat[16] != 0;
+			// Четыре оператора у Furnace звучат только на OPL3.
+			const bool fourOp = fur.fmOpCount == 4 && chip == 3;
+			sample.SetAdlib(true, BuildFurOPLPatch(fur, chip, logVolume, fourOp ? 0 : -1));
+			if(fourOp)
+				sample.oplPair = std::make_shared<OPLPatch>(BuildFurOPLPatch(fur, chip, logVolume, 1));
+			const auto &macros = fur.psg.macros;
+			if(!macros[PSGPatch::Arpeggio].values.empty() || !macros[PSGPatch::Pitch].values.empty() || !macros[PSGPatch::Reset].values.empty())
+			{
+				auto fmMacros = std::make_shared<PSGPatch>();
+				fmMacros->macros[PSGPatch::Arpeggio] = macros[PSGPatch::Arpeggio];
+				fmMacros->macros[PSGPatch::Pitch] = macros[PSGPatch::Pitch];
+				fmMacros->macros[PSGPatch::Reset] = macros[PSGPatch::Reset];
+				sample.fmMacros = std::move(fmMacros);
+			}
+			sample.nC5Speed = mpt::saturate_round<uint32>(sample.nC5Speed * tuningRatio);
+			sample.uFlags.set(SMP_NODEFAULTVOLUME);
+			m_szNames[mappedSample] = fur.name;
 		} else if(fur.type == 4 || fur.type == 41)
 		{
 			if(fur.sample >= 0 && fur.sample < sampleCount)
@@ -1641,11 +1805,11 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		// снятия ключа, тогда как Furnace регистры не трогает. Поэтому
 		// инструментам без сэмпла fade out снимается. У сэмплерных он остаётся:
 		// там note off обрывает голос, и без затухания сэмпл звучал бы дальше.
-		if(fur.type == 0 || fur.type == 1 || fur.type == 33)
+		if(fur.type == 0 || fur.type == 1 || fur.type == 33 || fur.type == 14)
 			ins->nFadeOut = 0;
 		// Шкала берётся у канала, на котором инструмент играет; если он нигде не
 		// встретился, остаётся догадка по типу инструмента.
-		int envelopeMax = fur.type == 0 ? 15 : (fur.type == 1 || fur.type == 33) ? 127 : 255;
+		int envelopeMax = fur.type == 0 ? 15 : (fur.type == 1 || fur.type == 33) ? 127 : fur.type == 14 ? 63 : 255;
 		if(i < instrumentVoice.size() && instrumentVoice[i] != 0xff)
 		{
 			switch(static_cast<FurVoice>(instrumentVoice[i]))
@@ -1653,6 +1817,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			case FurVoice::PSG:
 			case FurVoice::Noise: envelopeMax = 15; break;
 			case FurVoice::PCM: envelopeMax = 255; break;
+			case FurVoice::OPL:
+			case FurVoice::OPLDrum: envelopeMax = 63; break;
 			default: envelopeMax = 127; break;
 			}
 		}
@@ -1830,7 +1996,12 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						&& (furInstruments[furIns].type == 4 || furInstruments[furIns].type == 41)));
 					INSTRUMENTINDEX ins = furIns >= 0 ? static_cast<INSTRUMENTINDEX>(furIns + 1) : 0;
 					const int note = sourceRow.note;
-					if(note >= 0 && note < 180)
+					if(voice == FurVoice::OPLDrum)
+					{
+						// Ударные режима ритма OPL движок пока не играет.
+						if(note >= 0)
+							unsupported++;
+					} else if(note >= 0 && note < 180)
 						cell.note = static_cast<ModCommand::NOTE>(ConvertNote(note - 60));
 					else if(voice == FurVoice::PCM && note >= 180 && note <= 182)
 					{
@@ -1861,7 +2032,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						ins = assignPSG(c, furIns);
 					if(extOpOf(c) >= 0 && (sourceRow.instrument >= 0 || cell.IsNote()))
 						ins = assignExt(furIns, extOperator, extMacros);
-					const int maxVolume = voice == FurVoice::PSG || voice == FurVoice::Noise ? 15 : voice == FurVoice::PCM ? 255 : 127;
+					const bool oplVoice = voice == FurVoice::OPL || voice == FurVoice::OPLDrum;
+					const int maxVolume = voice == FurVoice::PSG || voice == FurVoice::Noise ? 15 : voice == FurVoice::PCM ? 255 : oplVoice ? 63 : 127;
 					const bool extFullVolume = song.extVolumeFlags && extOpOf(c) >= 0;
 					if(!extFullVolume && sourceRow.volume >= 0)
 					{
@@ -1878,7 +2050,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						{
 							const double amplitude = std::pow(10.0, (value - maxVolume) * 0.75 / 20.0);
 							cell.vol = static_cast<uint8>(std::clamp<int>(mpt::saturate_round<int>(64.0 * amplitude), value > 0 ? 1 : 0, 64));
-						} else if(!psg && voice != FurVoice::PCM)
+						} else if(!psg && voice != FurVoice::PCM && !oplVoice)
 						{
 							// У FM шаг колонки равен шагу Total Level, 0,75 дБ, как у
 							// фёрнейсовской громкости, но значений в колонке 64 против
@@ -1913,10 +2085,21 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						// бы без подстройки вовсе.
 						if(fx == 0xe5 && value == finePitch[c])
 							continue;
-						if(fx == 0x08)
+						if(fx == 0x08 || fx == 0x80)
 						{
+							// 08xy — громкость левой и правой стороны, 80xx — линейная
+							// панорама (00 — лево, 80 — центр, FF — право).
 							const unsigned l = value >> 4, r = value & 15;
-							const auto pan = static_cast<uint8>((l || r) ? (r * 255 + (l + r) / 2) / (l + r) : 128);
+							auto pan = static_cast<uint8>(fx == 0x80 ? value : (l || r) ? (r * 255 + (l + r) / 2) / (l + r) : 128);
+							if(voice == FurVoice::OPL || voice == FurVoice::OPLDrum)
+							{
+								// OPL3 знает только «левая есть / правая есть» (opl.cpp,
+								// DIV_CMD_PANNING): 08F1 у Furnace звучит в обе стороны, а
+								// 80xx уходит в одну сторону лишь на 00 и FF.
+								const bool left = fx == 0x80 ? value < 255 : (l > 0 || !r);
+								const bool right = fx == 0x80 ? value > 0 : (r > 0 || !l);
+								pan = static_cast<uint8>(left && right ? 128 : left ? 0 : 255);
+							}
 							if(cell.volcmd == VOLCMD_NONE)
 							{
 								cell.volcmd = VOLCMD_PANNING;
@@ -1982,6 +2165,45 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						{
 							command = static_cast<EffectCommand>(CMD_FM_LEVEL1 + fx - 0x12);
 							argument = std::min<uint8>(value, 127);
+						} else if(voice == FurVoice::OPL && ((fx >= 0x10 && fx <= 0x1d && fx != 0x18) || fx == 0x2a || (fx >= 0x50 && fx <= 0x5b)))
+						{
+							// Эффекты OPL Furnace (fmOPLPostEffectHandlerMap): x — оператор
+							// 1–4, 0 — все (у 16xy и 12–15, 1A–1D, 57–5A — только один).
+							const uint8 chip = oplChipOf(c), x = value >> 4, y = value & 15;
+							const auto opCommand = [&](EffectCommand cmd, uint8 op, uint8 val, bool allowAll = true)
+							{
+								if(op > 4 || (!op && !allowAll))
+									return;
+								command = cmd;
+								argument = static_cast<uint8>((op << 4) | val);
+							};
+							command = CMD_NONE;
+							switch(fx)
+							{
+							case 0x10: command = CMD_OPL_CHANNEL; argument = value & 1; break;
+							case 0x17: command = CMD_OPL_CHANNEL; argument = 0x10 | (value & 1); break;
+							case 0x11: command = CMD_OPL_CHANNEL; argument = 0x20 | (value & 7); break;
+							case 0x12: case 0x13: case 0x14: case 0x15:
+								command = static_cast<EffectCommand>(CMD_FM_LEVEL1 + fx - 0x12);
+								argument = std::min<uint8>(value, 63);
+								break;
+							case 0x16: opCommand(CMD_OPL_MULT, x, y, false); break;
+							case 0x19: opCommand(CMD_OPL_ATTACK, 0, y); break;
+							case 0x1a: case 0x1b: case 0x1c: case 0x1d: opCommand(CMD_OPL_ATTACK, static_cast<uint8>(fx - 0x19), y); break;
+							// Формы волны и KSL у OPL (YM3526) Furnace не трогает.
+							case 0x2a: if(chip >= 2) opCommand(CMD_OPL_WAVE, x, static_cast<uint8>(y & (chip == 2 ? 3 : 7))); break;
+							case 0x50: opCommand(CMD_OPL_FLAG, x, static_cast<uint8>(0x0 | (y & 1))); break;
+							case 0x51: opCommand(CMD_OPL_SUSTAIN, x, y); break;
+							case 0x52: opCommand(CMD_OPL_RELEASE, x, y); break;
+							case 0x53: opCommand(CMD_OPL_FLAG, x, static_cast<uint8>(0x4 | (y & 1))); break;
+							case 0x54: if(chip >= 2) { opCommand(CMD_OPL_FLAG, x, static_cast<uint8>(y & 3)); if(command != CMD_NONE) argument |= 0x80; } break;
+							case 0x55: opCommand(CMD_OPL_FLAG, x, static_cast<uint8>(0x8 | (y & 1))); break;
+							case 0x56: opCommand(CMD_OPL_DECAY, 0, y); break;
+							case 0x57: case 0x58: case 0x59: case 0x5a: opCommand(CMD_OPL_DECAY, static_cast<uint8>(fx - 0x56), y); break;
+							case 0x5b: opCommand(CMD_OPL_FLAG, x, static_cast<uint8>(0xC | (y & 1))); break;
+							}
+							if(command == CMD_NONE)
+								continue;
 						}
 						if(fx == 0x09 || fx == 0x0f)
 						{
@@ -2043,6 +2265,14 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							case CMD_FM_OPM_LFO:
 							case CMD_FM_EXT_DECAY:
 							case CMD_FM_EXT_DECAY2:
+							case CMD_OPL_MULT:
+							case CMD_OPL_WAVE:
+							case CMD_OPL_ATTACK:
+							case CMD_OPL_DECAY:
+							case CMD_OPL_SUSTAIN:
+							case CMD_OPL_RELEASE:
+							case CMD_OPL_FLAG:
+							case CMD_OPL_CHANNEL:
 								return 5;
 							case CMD_SPEED:
 							case CMD_TEMPO:
@@ -2167,7 +2397,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						const int up = volumeSlide[c] >> 4, down = volumeSlide[c] & 0x0f;
 						const int step = up ? up : -down;
 						const int chipScale = (voice == FurVoice::PSG || voice == FurVoice::Noise) ? 15
-							: (voice == FurVoice::PCM) ? 255 : 127;
+							: (voice == FurVoice::PCM) ? 255 : (voice == FurVoice::OPL || voice == FurVoice::OPLDrum) ? 63 : 127;
 						const unsigned ticks = std::max(1u, static_cast<unsigned>(speeds[phase % speeds.size()]) * timeBase);
 						for(unsigned tick = 0; tick < ticks; tick++)
 						{

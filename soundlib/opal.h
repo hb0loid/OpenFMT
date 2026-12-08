@@ -879,7 +879,9 @@ void Opal::Channel::ComputePhaseStep() {
 //==================================================================================================
 void Opal::Channel::ComputeKeyScaleNumber() {
 
-    uint16_t lsb = Master->NoteSel ? Freq >> 9 : (Freq >> 8) & 1;
+    // NTS (0x08, бит 6) выбирает бит F-number: 0 — старший (9), 1 — бит 8.
+    // Было наоборот; так у настоящего чипа и Nuked-OPL3 (ksv).
+    uint16_t lsb = Master->NoteSel ? (Freq >> 8) & 1 : Freq >> 9;
     KeyScaleNumber = Octave << 1 | lsb;
 
     // Get the channel operators to recompute their rates as they're dependent on this number.  They

@@ -98,7 +98,7 @@ public:
 	void Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beatingOscillators);
 	void Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator);
 	int8 Pan(CHANNELINDEX c, int32 pan);
-	void Patch(CHANNELINDEX c, const OPLPatch &patch);
+	void Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair = nullptr);
 	void Patch(CHANNELINDEX c, const ModSample &sample);
 	// Сколько чипов YM2612 и YM2151 у песни (полифония), 1..4.
 	void SetFMChipCount(uint8 opn2, uint8 opm, uint8 psg = 1);
@@ -117,6 +117,12 @@ public:
 	void SSGEnvelopePeriod(CHANNELINDEX c, uint8 value, bool high);
 	bool HasExtFMEffects(CHANNELINDEX c);
 	void FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level);
+	// Эффекты OPL Furnace: поле оператора; op — место в голосе 0–3 (у двух
+	// операторов 0–1), -1 — все. Правка живёт в канале до смены инструмента.
+	enum class OPLField : uint8 { Mult, Wave, Attack, Decay, SustainLevel, Release, AM, Vib, Sustain, KSR, KSL, Level };
+	void OPLOperatorParam(CHANNELINDEX c, OPLField field, int8 op, uint8 value);
+	// 0 — глубина AM, 1 — глубина вибрато (общие на чип), 2 — обратная связь.
+	void OPLChannelParam(CHANNELINDEX c, uint8 what, uint8 value);
 	void FMExtOperatorDecay(CHANNELINDEX c, uint8 op, uint8 rate, bool second);
 	void FMLfoDepth(CHANNELINDEX c, uint8 depth);
 	void FMLfoSpeed(uint8 speed);
@@ -141,7 +147,12 @@ protected:
 	static Register OperatorToRegister(uint8 oplCh);
 	static uint8 CalcVolume(uint8 trackerVol, uint8 kslVolume);
 	uint8 GetVoice(CHANNELINDEX c) const;
-	uint8 AllocateVoice(CHANNELINDEX c);
+	uint8 AllocateVoice(CHANNELINDEX c, bool fourOp = false);
+	// Пары OPL3 в четыре оператора: первый канал пары 0–2 или 9–11, второй — на 3 дальше.
+	static bool CanPair(uint8 oplCh) { return oplCh < 3 || (oplCh >= 9 && oplCh < 12); }
+	bool IsPairSecondary(uint8 oplCh) const { return (oplCh % 9) >= 3 && (oplCh % 9) < 6 && m_fourOp[oplCh - 3]; }
+	void SetFourOp(CHANNELINDEX c, uint8 primary, bool enable);
+	uint8 AllocatePair(CHANNELINDEX c);
 	void Port(CHANNELINDEX c, Register reg, Value value);
 
 	enum
@@ -167,6 +178,32 @@ protected:
 	std::array<CHANNELINDEX, OPL_CHANNELS> m_OPLtoChan;
 	std::array<uint8, MAX_CHANNELS> m_ChanToOPL;
 	std::array<OPLPatch, OPL_CHANNELS> m_Patches;
+	// Голос в четыре оператора: у первого канала пары true, патч второй
+	// половины лежит в m_Patches второго канала.
+	std::array<bool, OPL_CHANNELS> m_fourOp{};
+	uint8 m_fourOpMask = 0;
+	uint8 m_depth = 0;  // Биты глубины AM и вибрато регистра 0xBD
+
+	// Патч голоса в канале трекера с правками эффектов. Как у Furnace, правки
+	// держатся, пока канал не сменит инструмент (сэмпл).
+	struct ChannelPatch
+	{
+		const ModSample *sample = nullptr;
+		std::array<OPLPatch, 2> base{}, cur{};
+		bool fourOp = false;
+	};
+	std::array<ChannelPatch, MAX_CHANNELS> m_chanPatch;
+
+	// Макросы Furnace у голосов OPL, по каналу трекера.
+	struct MacroVoice
+	{
+		std::shared_ptr<const PSGPatch> patch;
+		std::array<PSGMacroState, PSGPatch::Count> state{};
+		bool keyed = false, released = false;
+		int32 pitchOffset = 0;
+	};
+	std::array<MacroVoice, MAX_CHANNELS> m_macros;
+	uint32 ApplyMacros(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool &restart);
 
 	std::array<bool, OPL_CHANNELS> m_voicePending{};
 	std::array<bool, MAX_CHANNELS> m_voiceLost{};
