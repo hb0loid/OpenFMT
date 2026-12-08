@@ -718,6 +718,30 @@ void CViewPattern::OnDraw(CDC *pDC)
 		hdc = pDC->m_hDC;
 	}
 	HBITMAP oldBitmap = SelectBitmap(m_offScreenDC, m_offScreenBitmap);
+	// В картинке в памяти рисуется только то, что ждёт перерисовки на экране: остальное
+	// на экране уже верное (кадры плавной прокрутки сдвигают его и просят только полоску).
+	bool offScreenClipped = false;
+	CRgn paintRgn;
+	if(doSmoothScroll)
+	{
+		paintRgn.CreateRectRgn(0, 0, 0, 0);
+		if(::GetRandomRgn(pDC->m_hDC, paintRgn, SYSRGN) == 1)
+		{
+			CPoint origin{0, 0};
+			ClientToScreen(&origin);
+			paintRgn.OffsetRgn(-origin.x, -origin.y);
+			offScreenClipped = ::SelectClipRgn(m_offScreenDC, paintRgn) != ERROR;
+		}
+	}
+	// Тело узора перерисовывается целиком? Если нет — кусок рисуется с тем сдвигом
+	// плавной прокрутки, что уже на экране, иначе он разъедется с соседями.
+	bool bodyCovered = !offScreenClipped;
+	if(offScreenClipped)
+	{
+		CRgn rest;
+		rest.CreateRectRgn(0, rcClient.top + m_szHeader.cy, rcClient.right, rcClient.bottom);
+		bodyCovered = rest.CombineRgn(&rest, &paintRgn, RGN_DIFF) == NULLREGION;
+	}
 
 	const auto dcBrush = GetStockBrush(DC_BRUSH);
 	const auto faceColor = DarkUI::Color(COLOR_BTNFACE);
@@ -729,7 +753,15 @@ void CViewPattern::OnDraw(CDC *pDC)
 	const CSoundFile &sndFile = pModDoc->GetSoundFile();
 	const UINT numChannels = sndFile.GetNumChannels();
 	const int allChannelsWidth = GetChannelsWidth(0, static_cast<CHANNELINDEX>(numChannels));
-	m_drawnSmoothOffset = GetSmoothScrollOffset();
+	if(m_scrolledSmoothOffset)
+		m_drawnSmoothOffset = *m_scrolledSmoothOffset;
+	else if(bodyCovered)
+		m_drawnSmoothOffset = GetSmoothScrollOffset();
+	m_scrolledSmoothOffset.reset();
+	if(const DrawnState state = CurrentDrawnState(); bodyCovered)
+		m_drawnState = state;
+	else if(m_drawnState && !(*m_drawnState == state))
+		m_drawnState.reset();
 	int ypaint = rcClient.top + m_szHeader.cy - m_drawnSmoothOffset;
 	const auto &order = Order();
 	const ORDERINDEX ordCount = Order().GetLength();
@@ -989,6 +1021,8 @@ void CViewPattern::OnDraw(CDC *pDC)
 	{
 		pDC->BitBlt(clipRect.left, clipRect.top, clipRect.Width(), clipRect.Height(), &m_offScreenDC, clipRect.left, clipRect.top, SRCCOPY);
 	}
+	if(offScreenClipped)
+		::SelectClipRgn(m_offScreenDC, nullptr);
 	SelectBitmap(m_offScreenDC, oldBitmap);
 
 	if (m_pEffectVis)

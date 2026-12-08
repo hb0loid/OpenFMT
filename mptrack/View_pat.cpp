@@ -683,7 +683,15 @@ bool CViewPattern::SetPlayCursor(PATTERNINDEX pat, ROWINDEX row, uint32 tick)
 	m_nPlayRow = row;
 	m_nPlayTick = tick;
 
-	if(m_nPlayTick != oldTick && (TrackerSettings::Instance().patternSetup & PatternSetup::SmoothScrolling))
+	const bool smoothScroll = (TrackerSettings::Instance().patternSetup & PatternSetup::SmoothScrolling);
+	if(smoothScroll && CMainFrame::GetMainFrame()->DisplayFramesActive())
+	{
+		// Сдвиг внутри строки перерисовывают кадры монитора (OnDisplayFrame), и только то,
+		// что открылось. Здесь — лишь смена строки: прокрутка на строку и подсветка.
+		if(m_nPlayRow != oldRow || m_nPlayPat != oldPat)
+			InvalidatePattern(true, true);
+	}
+	else if(m_nPlayTick != oldTick && smoothScroll)
 		InvalidatePattern(true, true);
 	else if(oldPat == m_nPattern)
 		InvalidateRow(oldRow);
@@ -3995,10 +4003,44 @@ void CViewPattern::OnPatternAmplify()
 }
 
 
+CViewPattern::DrawnState CViewPattern::CurrentDrawnState() const
+{
+	CRect client;
+	GetClientRect(&client);
+	return {m_nPattern, m_nOrder, m_nPlayRow, GetXScrollPos(), GetYScrollPos(), static_cast<int>(m_nMidRow), client.Width(), client.Height()};
+}
+
+
 void CViewPattern::OnDisplayFrame()
 {
-	if(GetSmoothScrollOffset() != m_drawnSmoothOffset)
-		InvalidatePattern(true, true);
+	const int offset = GetSmoothScrollOffset();
+	if(offset == m_drawnSmoothOffset)
+		return;
+	// Внутри одной строки кадр отличается от прошлого только сдвигом: сдвигаем готовую
+	// картинку и дорисовываем открывшуюся снизу полоску. Полная перерисовка всего окна
+	// 165 раз в секунду занимала больше половины ядра. Если ждёт перерисовки что-то ещё
+	// или изменилось само окно (строка, паттерн, прокрутка, размер) — рисуем целиком.
+	const int delta = offset - m_drawnSmoothOffset;
+	CRect body;
+	GetClientRect(&body);
+	body.top += m_szHeader.cy;
+	// Шапку (осциллографы, индикаторы) просят перерисовать почти каждый кадр — это
+	// не мешает; мешает только ждущая перерисовки часть тела.
+	bool bodyClean = true;
+	if(CRgn pending; pending.CreateRectRgn(0, 0, 0, 0) && GetUpdateRgn(&pending, FALSE) > NULLREGION)
+	{
+		CRgn bodyRgn;
+		bodyRgn.CreateRectRgnIndirect(body);
+		bodyClean = bodyRgn.CombineRgn(&bodyRgn, &pending, RGN_AND) == NULLREGION;
+	}
+	if(delta > 0 && delta < body.Height() && bodyClean && m_drawnState && *m_drawnState == CurrentDrawnState())
+	{
+		m_drawnSmoothOffset = offset;
+		m_scrolledSmoothOffset = offset;
+		ScrollWindowEx(0, -delta, body, body, nullptr, nullptr, SW_INVALIDATE);
+		return;
+	}
+	InvalidatePattern(true, true);
 }
 
 

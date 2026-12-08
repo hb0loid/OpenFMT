@@ -128,6 +128,20 @@ protected:
 	ROWINDEX m_nPlayRow, m_nNextPlayRow;
 	uint32 m_nPlayTick, m_nTicksOnRow;
 	int m_drawnSmoothOffset = 0;  // Сдвиг плавной прокрутки в последнем кадре
+	// Кадр плавной прокрутки внутри строки: картинка сдвинута ScrollWindowEx, дорисовать
+	// открывшуюся полоску нужно ровно с этим сдвигом.
+	std::optional<int> m_scrolledSmoothOffset;
+	// Что было нарисовано в последний раз: если это не изменилось, кадр можно сдвинуть.
+	struct DrawnState
+	{
+		PATTERNINDEX pattern = 0;
+		ORDERINDEX order = 0;
+		ROWINDEX playRow = 0;
+		int xScroll = 0, yScroll = 0, midRow = 0, width = 0, height = 0;
+		bool operator==(const DrawnState &other) const = default;
+	};
+	std::optional<DrawnState> m_drawnState;
+	DrawnState CurrentDrawnState() const;
 	PATTERNINDEX m_nPattern = 0, m_nPlayPat = 0;
 	ORDERINDEX m_nOrder = 0;
 	static int32 m_nTransposeAmount;

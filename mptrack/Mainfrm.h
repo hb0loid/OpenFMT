@@ -211,6 +211,8 @@ public:
 	// Слышимое сейчас положение: тик с дробной частью, посчитанный по звуковому
 	// устройству от последнего слышного уведомления. false — песня не играет.
 	bool GetPlayPosition(ORDERINDEX &order, PATTERNINDEX &pattern, ROWINDEX &row, double &tick, uint32 &ticksOnRow) const;
+	// Во время игры виды получают WM_MOD_DISPLAYFRAME на каждом кадре монитора (а не таймер).
+	bool DisplayFramesActive() const { return m_frameRun; }
 
 private:
 
