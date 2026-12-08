@@ -3995,6 +3995,13 @@ void CViewPattern::OnPatternAmplify()
 }
 
 
+void CViewPattern::OnDisplayFrame()
+{
+	if(GetSmoothScrollOffset() != m_drawnSmoothOffset)
+		InvalidatePattern(true, true);
+}
+
+
 LRESULT CViewPattern::OnPlayerNotify(Notification *pnotify)
 {
 	CSoundFile *pSndFile = GetSoundFile();

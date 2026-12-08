@@ -38,6 +38,7 @@ enum
 	WM_MOD_MDIDEACTIVATE,
 	WM_MOD_UPDATENOTIFY,
 	WM_MOD_PLUGINDRYWETRATIOCHANGED,
+	WM_MOD_DISPLAYFRAME,  // Очередной кадр монитора во время игры
 };
 
 enum

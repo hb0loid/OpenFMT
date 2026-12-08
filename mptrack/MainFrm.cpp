@@ -74,6 +74,8 @@
 
 #include <HtmlHelp.h>
 #include <Dbt.h>  // device change messages
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
 
 
 OPENMPT_NAMESPACE_BEGIN
@@ -123,6 +125,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CMDIFrameWnd)
 	ON_COMMAND_EX(ID_NETLINK_TOP_PICKS, &CMainFrame::OnInternetLink)
 
 	ON_MESSAGE(WM_MOD_UPDATEPOSITION,     &CMainFrame::OnUpdatePosition)
+	ON_MESSAGE(WM_MOD_DISPLAYFRAME,       &CMainFrame::OnDisplayFrame)
 	ON_MESSAGE(WM_MOD_INVALIDATEPATTERNS, &CMainFrame::OnInvalidatePatterns)
 	ON_MESSAGE(WM_MOD_KEYCOMMAND,         &CMainFrame::OnCustomKeyMsg)
 	ON_MESSAGE(WM_MOD_MIDIMAPPING,        &CMainFrame::OnViewMIDIMapping)
@@ -414,6 +417,7 @@ BOOL CMainFrame::PreCreateWindow(CREATESTRUCT& cs)
 BOOL CMainFrame::DestroyWindow()
 {
 	m_unloading = true;
+	StopNotify();
 #if MPT_COMPILER_MSVC
 #pragma warning(push)
 #pragma warning(disable:6387) // '_Param_(2)' could be '0':  this does not adhere to the specification for the function 'HtmlHelpW'
@@ -774,6 +778,21 @@ void CMainFrame::OnTimerNotify()
 	}
 	if(found)
 	{
+		if(PendingNotification.type[Notification::Stop])
+		{
+			m_playClock.valid = false;
+		} else
+		{
+			m_playClock.valid = true;
+			m_playClock.timestamp = PendingNotification.timestampSamples;
+			m_playClock.samplesPerTick = PendingNotification.samplesPerTick;
+			m_playClock.tickSamplesLeft = PendingNotification.tickSamplesLeft;
+			m_playClock.tick = PendingNotification.tick;
+			m_playClock.ticksOnRow = PendingNotification.ticksOnRow;
+			m_playClock.row = PendingNotification.row;
+			m_playClock.order = PendingNotification.order;
+			m_playClock.pattern = PendingNotification.pattern;
+		}
 		OnUpdatePosition(0, (LPARAM)&PendingNotification);
 	}
 	m_InNotifyHandler = false;
@@ -1006,11 +1025,7 @@ void CMainFrame::audioCloseDevice()
 	{
 		gpSoundDevice->Close();
 	}
-	if(m_NotifyTimer)
-	{
-		KillTimer(m_NotifyTimer);
-		m_NotifyTimer = 0;
-	}
+	StopNotify();
 	ResetNotificationBuffer();
 }
 
@@ -1157,6 +1172,8 @@ bool CMainFrame::DoNotification(DWORD dwSamplesRead, int64 streamPosition)
 	Notification notification(notifyType, notifyItem, streamPosition, m_pSndFile->m_PlayState.m_nRow, m_pSndFile->m_PlayState.m_nTickCount, m_pSndFile->m_PlayState.TicksOnRow(), m_pSndFile->m_PlayState.m_nCurrentOrder, m_pSndFile->m_PlayState.m_nPattern, m_pSndFile->GetMixStat(), static_cast<uint8>(m_pSndFile->m_MixerSettings.gnChannels), static_cast<uint8>(m_pSndFile->m_MixerSettings.NumInputChannels));
 
 	notification.chipVoiceOverflow = m_pSndFile->m_opl && m_pSndFile->m_opl->HasChipVoiceOverflow();
+	notification.samplesPerTick = m_pSndFile->m_PlayState.m_nSamplesPerTick;
+	notification.tickSamplesLeft = static_cast<uint32>(m_pSndFile->m_PlayState.SamplesLeftInTick());
 	m_pSndFile->ResetMixStat();
 
 	if(m_pSndFile->m_PlayState.m_flags[SONG_ENDREACHED]) notification.type.set(Notification::EOS);
@@ -1400,16 +1417,133 @@ bool CMainFrame::StartPlayback()
 	if(!IsAudioDeviceOpen()) return false;
 	Dithers().Reset();
 	if(!gpSoundDevice->Start()) return false;
-	if(!m_NotifyTimer)
+	StartNotify();
+	return true;
+}
+
+
+// Явно заданный в настройках интервал — по-старому, таймером. По умолчанию
+// положение обновляется в такт монитору: отдельный поток ждёт очередной кадр
+// композитора (DwmFlush) и просит главное окно обновиться.
+void CMainFrame::StartNotify()
+{
+	if(m_NotifyTimer || m_frameRun)
+		return;
+	if(TrackerSettings::Instance().GUIUpdateInterval.Get() > 0)
 	{
-		if(TrackerSettings::Instance().GUIUpdateInterval.Get() > 0)
+		m_NotifyTimer = SetTimer(TIMERID_NOTIFY, TrackerSettings::Instance().GUIUpdateInterval, NULL);
+		return;
+	}
+	m_framePending = false;
+	m_frameRun = true;
+	m_frameThread = std::thread([this] { FrameLoop(); });
+}
+
+
+void CMainFrame::StopNotify()
+{
+	if(m_NotifyTimer)
+	{
+		KillTimer(m_NotifyTimer);
+		m_NotifyTimer = 0;
+	}
+	m_frameRun = false;
+	if(m_frameThread.joinable())
+		m_frameThread.join();
+	m_playClock.valid = false;
+	m_streamSeen = -1;
+}
+
+
+void CMainFrame::FrameLoop()
+{
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+	HANDLE timer = nullptr;
+	const HWND hwnd = m_hWnd;
+	while(m_frameRun)
+	{
+		// DwmFlush возвращается на следующем кадре монитора. Если композитор
+		// недоступен — запасной шаг 4 мс.
+		if(FAILED(::DwmFlush()))
 		{
-			m_NotifyTimer = SetTimer(TIMERID_NOTIFY, TrackerSettings::Instance().GUIUpdateInterval, NULL);
-		} else
+			if(!timer)
+				timer = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+			LARGE_INTEGER due;
+			due.QuadPart = -40000;
+			if(timer && ::SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+				::WaitForSingleObject(timer, 50);
+			else
+				::Sleep(4);
+		}
+		// Прошлый кадр ещё не обработан — новый не просим, чтобы не копить
+		// сообщения, когда окно занято.
+		if(m_frameRun && !m_framePending.exchange(true))
+			::PostMessage(hwnd, WM_MOD_DISPLAYFRAME, 0, 0);
+	}
+	if(timer)
+		::CloseHandle(timer);
+}
+
+
+LRESULT CMainFrame::OnDisplayFrame(WPARAM, LPARAM)
+{
+	if(m_frameRun && !InNotifyHandler())
+	{
+		OnTimerNotify();
+		// Положение внутри тика сдвинулось и без нового уведомления.
+		if(m_playClock.valid)
 		{
-			m_NotifyTimer = SetTimer(TIMERID_NOTIFY, std::max(int(1), mpt::saturate_round<int>(gpSoundDevice->GetEffectiveBufferAttributes().UpdateInterval * 1000.0)), NULL);
+			if(HWND follow = GetFollowSong())
+				::SendMessage(follow, WM_MOD_DISPLAYFRAME, 0, 0);
 		}
 	}
+	m_framePending = false;
+	return 0;
+}
+
+
+double CMainFrame::SmoothStreamPosition() const
+{
+	const int64 device = gpSoundDevice->GetStreamPosition().Frames;
+	LARGE_INTEGER freq, counter;
+	::QueryPerformanceFrequency(&freq);
+	::QueryPerformanceCounter(&counter);
+	const double seconds = static_cast<double>(counter.QuadPart) / static_cast<double>(freq.QuadPart);
+	const double rate = gpSoundDevice->GetSettings().Samplerate;
+	if(device != m_streamSeen)
+	{
+		// Новая ступень. Прыжок назад или далеко вперёд (перемотка, новый
+		// запуск) — начинаем заново с неё.
+		if(m_streamSeen < 0 || device < m_streamSeen || device > m_streamShown + rate * 0.1)
+			m_streamShown = static_cast<double>(device);
+		m_streamSeen = device;
+		m_streamSeenTime = seconds;
+	}
+	// Ведём от последней ступени по времени, но не дальше 50 мс сверх неё:
+	// если устройство встало, не убегаем.
+	const double predicted = m_streamSeen + std::min(seconds - m_streamSeenTime, 0.05) * rate;
+	m_streamShown = std::max(m_streamShown, predicted);
+	return m_streamShown;
+}
+
+
+bool CMainFrame::GetPlayPosition(ORDERINDEX &order, PATTERNINDEX &pattern, ROWINDEX &row, double &tick, uint32 &ticksOnRow) const
+{
+	if(!m_playClock.valid || !gpSoundDevice || !m_playClock.samplesPerTick)
+		return false;
+	const PlayClock &c = m_playClock;
+	// На момент уведомления от тика прошло samplesPerTick - tickSamplesLeft,
+	// дальше время идёт по устройству. За конец строки не заходим: следующую
+	// строку принесёт следующее уведомление.
+	const double now = SmoothStreamPosition();
+	const double elapsed = static_cast<double>(c.samplesPerTick - std::min(c.tickSamplesLeft, c.samplesPerTick)) + (now - static_cast<double>(c.timestamp));
+	ticksOnRow = std::max(c.ticksOnRow, uint32(1));
+	tick = std::clamp(c.tick + elapsed / c.samplesPerTick, static_cast<double>(c.tick), ticksOnRow - 0.001);
+	order = c.order;
+	pattern = c.pattern;
+	row = c.row;
 	return true;
 }
 
@@ -1419,11 +1553,7 @@ void CMainFrame::StopPlayback()
 	MPT_TRACE_SCOPE();
 	if(!IsAudioDeviceOpen()) return;
 	gpSoundDevice->Stop();
-	if(m_NotifyTimer)
-	{
-		KillTimer(m_NotifyTimer);
-		m_NotifyTimer = 0;
-	}
+	StopNotify();
 	ResetNotificationBuffer();
 	if(!gpSoundDevice->GetDeviceCaps().CanKeepDeviceRunning || TrackerSettings::Instance().m_SoundSettingsStopMode == SoundDeviceStopModeClosed)
 	{
@@ -1439,11 +1569,7 @@ bool CMainFrame::RestartPlayback()
 	if(!IsAudioDeviceOpen()) return false;
 	if(!gpSoundDevice->IsPlaying()) return false;
 	gpSoundDevice->StopAndAvoidPlayingSilence();
-	if(m_NotifyTimer)
-	{
-		KillTimer(m_NotifyTimer);
-		m_NotifyTimer = 0;
-	}
+	StopNotify();
 	ResetNotificationBuffer();
 	return StartPlayback();
 }
@@ -1454,11 +1580,7 @@ bool CMainFrame::PausePlayback()
 	MPT_TRACE_SCOPE();
 	if(!IsAudioDeviceOpen()) return false;
 	gpSoundDevice->Stop();
-	if(m_NotifyTimer)
-	{
-		KillTimer(m_NotifyTimer);
-		m_NotifyTimer = 0;
-	}
+	StopNotify();
 	ResetNotificationBuffer();
 	return true;
 }

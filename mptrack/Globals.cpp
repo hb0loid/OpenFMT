@@ -637,6 +637,7 @@ BEGIN_MESSAGE_MAP(CModScrollView, CScrollView)
 	ON_MESSAGE(WM_MOD_VIEWMSG,            &CModScrollView::OnReceiveModViewMsg)
 	ON_MESSAGE(WM_MOD_DRAGONDROPPING,     &CModScrollView::OnDragonDropping)
 	ON_MESSAGE(WM_MOD_UPDATEPOSITION,     &CModScrollView::OnUpdatePosition)
+	ON_MESSAGE(WM_MOD_DISPLAYFRAME,       &CModScrollView::OnDisplayFrameMsg)
 	//}}AFX_MSG_MAP
 END_MESSAGE_MAP()
 

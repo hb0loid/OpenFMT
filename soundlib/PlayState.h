@@ -130,6 +130,9 @@ public:
 	void UpdatePPQ(bool patternTransition) noexcept;
 	double PPQPos() const noexcept;
 
+	// Сколько отсчётов текущего тика ещё не отрисовано (для плавного положения в интерфейсе).
+	constexpr samplecount_t SamplesLeftInTick() const noexcept { return m_nBufferCount; }
+
 	constexpr bool AtStartOfTick() const noexcept
 	{
 		return m_nBufferCount == m_nSamplesPerTick;

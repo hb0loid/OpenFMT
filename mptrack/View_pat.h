@@ -127,6 +127,7 @@ protected:
 	FlagSet<PatternStatus> m_Status;
 	ROWINDEX m_nPlayRow, m_nNextPlayRow;
 	uint32 m_nPlayTick, m_nTicksOnRow;
+	int m_drawnSmoothOffset = 0;  // Сдвиг плавной прокрутки в последнем кадре
 	PATTERNINDEX m_nPattern = 0, m_nPlayPat = 0;
 	ORDERINDEX m_nOrder = 0;
 	static int32 m_nTransposeAmount;
@@ -423,6 +424,7 @@ public:
 	void UpdateView(UpdateHint hint, CObject *pObj = nullptr) override;
 	LRESULT OnModViewMsg(WPARAM, LPARAM) override;
 	LRESULT OnPlayerNotify(Notification *) override;
+	void OnDisplayFrame() override;
 	INT_PTR OnToolHitTest(CPoint point, TOOLINFO *pTI) const override;
 	//}}AFX_VIRTUAL
 

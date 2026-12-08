@@ -20,6 +20,9 @@
 #include "../soundlib/AudioReadTarget.h"
 #include "ScopeBuffer.h"
 #include "../soundlib/ChannelScopes.h"
+
+#include <atomic>
+#include <thread>
 #include "../soundlib/Sndfile.h"
 #include "mpt/audio/span.hpp"
 #include "mpt/mutex/mutex.hpp"
@@ -172,6 +175,25 @@ public:
 	Util::MultimediaClock m_SoundDeviceClock;
 	SoundDevice::IBase *gpSoundDevice = nullptr;
 	UINT_PTR m_NotifyTimer = 0;
+	// Обновление положения при игре в такт монитору (DwmFlush) вместо таймера:
+	// WM_TIMER не чаще 64 раз в секунду, а мониторы бывают и 144, и 240 Гц.
+	std::thread m_frameThread;
+	std::atomic<bool> m_frameRun{false}, m_framePending{false};
+	// Последнее уведомление, которое уже слышно, — опора для плавного положения.
+	struct PlayClock
+	{
+		bool valid = false;
+		int64 timestamp = 0;
+		uint32 samplesPerTick = 0, tickSamplesLeft = 0, tick = 0, ticksOnRow = 1;
+		ROWINDEX row = 0;
+		ORDERINDEX order = 0;
+		PATTERNINDEX pattern = 0;
+	} m_playClock;
+	// Позиция устройства приходит ступенями (раз за звуковой буфер); между
+	// ними её ведём по часам системы, не назад и не дальше одной ступени.
+	mutable int64 m_streamSeen = -1;
+	mutable double m_streamSeenTime = 0.0, m_streamShown = 0.0;
+	double SmoothStreamPosition() const;
 	VUMeter m_VUMeterInput;
 	VUMeter m_VUMeterOutput;
 	// Звук для осциллографа снимается там же, где уровень для индикатора.
@@ -186,6 +208,9 @@ public:
 public:
 	const ScopeBuffer &GetScopeBuffer() const { return m_scopeBuffer; }
 	ChannelScopes &GetChannelScopes() { return m_channelScopes; }
+	// Слышимое сейчас положение: тик с дробной частью, посчитанный по звуковому
+	// устройству от последнего слышного уведомления. false — песня не играет.
+	bool GetPlayPosition(ORDERINDEX &order, PATTERNINDEX &pattern, ROWINDEX &row, double &tick, uint32 &ticksOnRow) const;
 
 private:
 
@@ -440,6 +465,10 @@ public:
 
 	void OnTimerGUI();
 	void OnTimerNotify();
+	void StartNotify();
+	void StopNotify();
+	void FrameLoop();
+	afx_msg LRESULT OnDisplayFrame(WPARAM, LPARAM);
 
 // Message map functions
 	//{{AFX_MSG(CMainFrame)

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include "../soundlib/Sndfile.h"
 #include <atlbase.h>
+#include <dwmapi.h>
 #if MPT_COMPILER_MSVC
 #pragma warning(push)
 #pragma warning(disable : 4458)  // declaration of 'x' hides class member
@@ -1445,12 +1446,16 @@ void CPianoRollWnd::FrameLoop(HWND hwnd)
 	int waited = 0;
 	while(m_frameRun)
 	{
-		LARGE_INTEGER due;
-		due.QuadPart = -83333;  // 8,33 мс — 120 кадров в секунду
-		if(timer && ::SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
-			::WaitForSingleObject(timer, 50);
-		else
-			::Sleep(8);
+		// Кадр — по кадру монитора (DwmFlush); без композитора — 120 в секунду.
+		if(FAILED(::DwmFlush()))
+		{
+			LARGE_INTEGER due;
+			due.QuadPart = -83333;
+			if(timer && ::SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+				::WaitForSingleObject(timer, 50);
+			else
+				::Sleep(8);
+		}
 		// Кадр ещё не отрисован — ждём его, а не копим сообщения. Если отрисовка
 		// не пришла (окно свёрнуто), через ~0,25 с просим кадр снова.
 		if(m_framePending && ++waited < 30)
@@ -1505,7 +1510,19 @@ void CPianoRollWnd::Frame()
 		Rebuild();
 	}
 	double cursor = -1;
-	if(CMainFrame::GetMainFrame()->GetModPlaying() == &m_doc)
+	ORDERINDEX playOrder;
+	PATTERNINDEX playPattern;
+	ROWINDEX playRow;
+	double playTick;
+	uint32 playTicks;
+	if(CMainFrame::GetMainFrame()->GetModPlaying() == &m_doc
+		&& CMainFrame::GetMainFrame()->GetPlayPosition(playOrder, playPattern, playRow, playTick, playTicks))
+	{
+		// Слышимое положение с долей тика: курсор идёт с частотой монитора и
+		// не опережает звук на длину буфера.
+		if(playOrder < m_orderStart.size() && m_orderStart[playOrder] != uint32_max)
+			cursor = static_cast<double>(m_orderStart[playOrder]) + playRow + std::clamp(playTick / playTicks, 0.0, 0.999);
+	} else if(CMainFrame::GetMainFrame()->GetModPlaying() == &m_doc)
 	{
 		const auto &state = sndFile.m_PlayState;
 		const ORDERINDEX ord = sndFile.GetCurrentOrder();

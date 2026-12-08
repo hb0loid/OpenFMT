@@ -227,6 +227,8 @@ public:
 	virtual LRESULT OnModViewMsg(WPARAM wParam, LPARAM lParam);
 	virtual bool OnDragonDrop(bool /*doDrop*/, const DRAGONDROP &/*dropInfo*/) { return false; }
 	virtual LRESULT OnPlayerNotify(Notification *) { return 0; }
+	// Кадр монитора во время игры: положение внутри тика сдвинулось.
+	virtual void OnDisplayFrame() {}
 	//}}AFX_VIRTUAL
 
 	CModControlDlg *GetControlDlg() { return static_cast<CModControlView *>(CWnd::FromHandle(m_hWndCtrl))->GetCurrentControlDlg(); }
@@ -242,6 +244,7 @@ protected:
 	afx_msg void OnMouseHWheel(UINT fFlags, short zDelta, CPoint point);
 	afx_msg LRESULT OnDragonDropping(WPARAM doDrop, LPARAM dropInfo) { return (dropInfo && OnDragonDrop(doDrop != 0, *reinterpret_cast<const DRAGONDROP*>(dropInfo))) ? 1 : 0; }
 	afx_msg LRESULT OnUpdatePosition(WPARAM, LPARAM);
+	afx_msg LRESULT OnDisplayFrameMsg(WPARAM, LPARAM) { OnDisplayFrame(); return 0; }
 	afx_msg LRESULT OnDPIChangedAfterParent(WPARAM, LPARAM);
 	//}}AFX_MSG
 

@@ -41,6 +41,9 @@ struct Notification
 	Item item;                               // Sample or instrument number, depending on type
 	ROWINDEX row;                            // Always valid
 	uint32 tick, ticksOnRow;                 // ditto
+	// Длина тика и сколько от него осталось дорисовать на момент timestampSamples:
+	// по ним интерфейс ведёт положение внутри тика плавно, а не шагами по тикам.
+	uint32 samplesPerTick = 0, tickSamplesLeft = 0;
 	ORDERINDEX order;                        // ditto
 	PATTERNINDEX pattern;                    // ditto
 	uint32 mixedChannels;                    // ditto

@@ -278,10 +278,23 @@ int CViewPattern::GetSmoothScrollOffset() const
 		&& IsLiveRecord()	// Actually playing live (not paused or stepping)
 		&& m_nNextPlayRow != m_nPlayRow)	// Don't scroll if we stay on the same row
 	{
-		uint32 tick = m_nPlayTick;
+		// Положение внутри строки — по звуку с долей тика, чтобы прокрутка шла
+		// с частотой монитора, а не ступенями по тикам.
+		double tick = m_nPlayTick;
+		uint32 ticksOnRow = std::max(1u, m_nTicksOnRow);
+		ORDERINDEX ord;
+		PATTERNINDEX pat;
+		ROWINDEX row;
+		double smoothTick;
+		uint32 smoothTicks;
+		if(CMainFrame::GetMainFrame()->GetPlayPosition(ord, pat, row, smoothTick, smoothTicks) && pat == m_nPlayPat && row == m_nPlayRow)
+		{
+			tick = smoothTick;
+			ticksOnRow = smoothTicks;
+		}
 		// Avoid jerky animation with backwards-going patterns
-		if(m_nNextPlayRow == m_nPlayRow - 1) tick = m_nTicksOnRow - m_nPlayTick - 1;
-		return Util::muldivr_unsigned(m_szCell.cy, tick, std::max(1u, m_nTicksOnRow));
+		if(m_nNextPlayRow == m_nPlayRow - 1) tick = ticksOnRow - tick - 1;
+		return std::clamp(static_cast<int>(m_szCell.cy * std::max(0.0, tick) / ticksOnRow + 0.5), 0, static_cast<int>(m_szCell.cy) - 1);
 	}
 	return 0;
 }
@@ -716,7 +729,8 @@ void CViewPattern::OnDraw(CDC *pDC)
 	const CSoundFile &sndFile = pModDoc->GetSoundFile();
 	const UINT numChannels = sndFile.GetNumChannels();
 	const int allChannelsWidth = GetChannelsWidth(0, static_cast<CHANNELINDEX>(numChannels));
-	int ypaint = rcClient.top + m_szHeader.cy - GetSmoothScrollOffset();
+	m_drawnSmoothOffset = GetSmoothScrollOffset();
+	int ypaint = rcClient.top + m_szHeader.cy - m_drawnSmoothOffset;
 	const auto &order = Order();
 	const ORDERINDEX ordCount = Order().GetLength();
 
