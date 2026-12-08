@@ -68,6 +68,9 @@ protected:
 	};
 
 	std::unique_ptr<OPLInstrDlg> m_oplEditor;
+	// Редактор другого вида (OPL или YM): в песне бывают оба, и пересоздавать
+	// ~150 окон при каждом переходе между ними — до полсекунды.
+	std::unique_ptr<OPLInstrDlg> m_spareOplEditor;
 	std::unique_ptr<PSGInstrDlg> m_psgEditor;
 	std::unique_ptr<FTInstrDlg> m_ftEditor;  // инструмент FamiTracker в сэмпле
 	CRect m_rcClient;

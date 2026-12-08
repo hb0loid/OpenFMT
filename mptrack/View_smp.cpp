@@ -597,7 +597,10 @@ void CViewSample::UpdateOPLEditor()
 	if(m_psgEditor)
 		m_psgEditor->SetEnabled(false);
 	if(m_oplEditor && m_oplEditor->IsOPN2() != sample.isOPN2)
-		m_oplEditor.reset();
+	{
+		m_oplEditor->SetEnabled(false);
+		std::swap(m_oplEditor, m_spareOplEditor);
+	}
 	if(!m_oplEditor)
 	{
 		try

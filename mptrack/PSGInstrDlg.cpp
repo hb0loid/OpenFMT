@@ -257,16 +257,22 @@ void PSGInstrDlg::ShowChip(bool ay)
 
 void PSGInstrDlg::SetEnabled(bool enabled)
 {
+	// Как у редактора OPL/YM: только показ и скрытие, без EnableWindow каждому контролу
+	// (долго и включает то, что выключено нарочно). Фокус из скрытого уводим сами.
+	const bool shown = (GetStyle() & WS_VISIBLE) != 0;
 	if(!enabled)
-		m_lastFocusItem = ::GetFocus();
-
-	const auto EnableProc = [](HWND hwnd, LPARAM lParam) -> BOOL
 	{
-		::EnableWindow(hwnd, lParam ? TRUE : FALSE);
-		return TRUE;
-	};
-	EnumChildWindows(m_hWnd, EnableProc, enabled);
-	ShowWindow(enabled ? SW_SHOW : SW_HIDE);
+		if(const HWND focus = ::GetFocus(); focus != nullptr && ::IsChild(m_hWnd, focus))
+		{
+			m_lastFocusItem = focus;
+			GetParent()->SetFocus();
+		}
+		if(shown)
+			ShowWindow(SW_HIDE);
+		return;
+	}
+	if(!shown)
+		ShowWindow(SW_SHOW);
 
 	if(enabled && !IsChild(GetFocus()))
 	{

@@ -861,6 +861,7 @@ void OPLInstrDlg::LayoutOPL()
 	GetClientRect(client);
 	const double sx = std::max(1.0, static_cast<double>(client.Width()) / m_windowSize.cx);
 	const double sy = std::max(1.0, static_cast<double>(client.Height()) / m_windowSize.cy);
+	HDWP batch = ::BeginDeferWindowPos(static_cast<int>(m_oplRects.size()));
 	for(const auto &[hwnd, rect] : m_oplRects)
 	{
 		if(!::IsWindow(hwnd))
@@ -883,8 +884,13 @@ void OPLInstrDlg::LayoutOPL()
 			height = rect.Height();
 			top = mpt::saturate_round<int>((rect.top + rect.Height() / 2.0) * sy - height / 2.0);
 		}
-		::SetWindowPos(hwnd, nullptr, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+		if(batch != nullptr)
+			batch = ::DeferWindowPos(batch, hwnd, nullptr, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+		if(batch == nullptr)
+			::SetWindowPos(hwnd, nullptr, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 	}
+	if(batch != nullptr)
+		::EndDeferWindowPos(batch);
 	Invalidate(TRUE);
 }
 
@@ -901,11 +907,26 @@ void OPLInstrDlg::LayoutOPN2()
 	GetClientRect(client);
 	if(client.Width() < 240 || client.Height() < 80)
 		return;
+	if(client.Size() == m_layoutSize && m_isOPM == m_layoutOPM)
+		return;
+	m_layoutSize = client.Size();
+	m_layoutOPM = m_isOPM;
 
+	// Все окна двигаются одним пакетом: по одному каждое перемещение — отдельный
+	// проход через систему и перерисовка (на ~150 окнах это сотни миллисекунд).
+	HDWP batch = ::BeginDeferWindowPos(160);
+	const auto move = [&](HWND hwnd, int x, int y, int width, int height)
+	{
+		constexpr UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
+		if(batch != nullptr)
+			batch = ::DeferWindowPos(batch, hwnd, nullptr, x, y, width, height, flags);
+		if(batch == nullptr)
+			::SetWindowPos(hwnd, nullptr, x, y, width, height, flags);
+	};
 	const auto place = [&](int id, int x, int y, int width, int height)
 	{
-		if(CWnd *wnd = GetDlgItem(id))
-			wnd->SetWindowPos(nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+		if(HWND hwnd = ::GetDlgItem(m_hWnd, id))
+			move(hwnd, x, y, width, height);
 	};
 	const CRect &group = m_designedRects[IDC_OPN2_GROUP1];
 	const CRect &label = m_designedRects[IDC_OPN2_LABEL1];
@@ -922,7 +943,7 @@ void OPLInstrDlg::LayoutOPN2()
 	MapDialogRect(algoRow);
 	const int groupTop = group.top + lfoRow.Height() + algoRow.Height();
 	if(m_algorithmView.m_hWnd)
-		m_algorithmView.SetWindowPos(nullptr, margin, group.top + lfoRow.Height(), std::min(usedWidth, algoRow.Height() * 6), algoRow.Height() - 4, SWP_NOZORDER | SWP_NOACTIVATE);
+		move(m_algorithmView.m_hWnd, margin, group.top + lfoRow.Height(), std::min(usedWidth, algoRow.Height() * 6), algoRow.Height() - 4);
 	const int rowTop = label.top - group.top;
 	const int available = client.Height() - groupTop - 6 - rowTop - 8;
 	const int rowHeight = std::max(available / OPN2LayoutRows, OPN2MinRow);
@@ -1023,6 +1044,8 @@ void OPLInstrDlg::LayoutOPN2()
 				place(ValueTextId + op * 9 + row, sliderLeft + sliderW, y, valueW, label.Height());
 		}
 	}
+	if(batch != nullptr)
+		::EndDeferWindowPos(batch);
 	Invalidate(TRUE);
 }
 
@@ -1264,16 +1287,24 @@ static uint8 KeyScaleLevel(uint8 kslVolume)
 
 void OPLInstrDlg::SetEnabled(bool enabled)
 {
+	// Прежде здесь каждому контролу делалось EnableWindow: на ~150 окнах это 100+ мс
+	// при каждом показе и скрытии, и заодно включались контролы, выключенные нарочно
+	// (общий LFO без флажка, перевод чипа вне MPTM). Скрытого окна и так не достать
+	// ни мышью, ни Tab; фокус из него уводим сами.
+	const bool shown = (GetStyle() & WS_VISIBLE) != 0;
 	if(!enabled)
-		m_lastFocusItem = ::GetFocus();
-	
-	const auto EnableProc = [](HWND hwnd, LPARAM lParam) -> BOOL
 	{
-		::EnableWindow(hwnd, lParam ? TRUE : FALSE);
-		return TRUE;
-	};
-	EnumChildWindows(m_hWnd, EnableProc, enabled);
-	ShowWindow(enabled ? SW_SHOW : SW_HIDE);
+		if(const HWND focus = ::GetFocus(); focus != nullptr && ::IsChild(m_hWnd, focus))
+		{
+			m_lastFocusItem = focus;
+			GetParent()->SetFocus();
+		}
+		if(shown)
+			ShowWindow(SW_HIDE);
+		return;
+	}
+	if(!shown)
+		ShowWindow(SW_SHOW);
 
 	if(enabled && !IsChild(GetFocus()))
 	{
@@ -1345,6 +1376,8 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 				m_opSoloButton[op].SetCheck(BST_UNCHECKED);
 		}
 	}
+	// Ползунки при TBM_SETPOS/SetRange рисуются сразу, каждый отдельно; рисуем один раз в конце.
+	SetRedraw(FALSE);
 	SetDlgItemText(2558, opm ? _T("YM2151 / OPM") : _T("YM2612 / OPN2"));
 	m_isOPM = opm;
 	UpdateOperatorHelp(patch);
@@ -1395,6 +1428,8 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 	UpdateLfoEnable();
 	if(m_isOPN2)
 		LayoutOPN2();
+	SetRedraw(TRUE);
+	RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
 
@@ -1406,8 +1441,9 @@ void OPLInstrDlg::UpdateLfoEnable()
 	const bool setChip = m_lfoSetChip.GetCheck() != BST_UNCHECKED;
 	for(const FMLfoField field : {FMLfoRate, FMLfoAMD, FMLfoPMD, FMLfoWave})
 	{
+		// Подписи не выключаем: выключенный текст тёмная тема рисует системным
+		// «выдавленным» шрифтом; выключенный ползунок и так виден.
 		m_lfoSlider[field].EnableWindow(setChip);
-		m_lfoLabel[field].EnableWindow(setChip);
 	}
 }
 

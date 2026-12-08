@@ -124,6 +124,10 @@ class OPLInstrDlg : public DialogBase
 	CButton m_lfoSetChip;
 	FMLfo *m_fmLfo = nullptr;
 	bool m_isOPM = false;
+	// Для чего сделана последняя раскладка YM: при смене инструмента того же размера
+	// и того же чипа её не повторяем (около 150 окон).
+	CSize m_layoutSize{0, 0};
+	bool m_layoutOPM = false;
 	void UpdateLfoEnable();
 	afx_msg void OnExtraClicked(UINT id);
 	void CreateExtraControls();
