@@ -189,10 +189,11 @@ public:
 		ORDERINDEX order = 0;
 		PATTERNINDEX pattern = 0;
 	} m_playClock;
-	// Позиция устройства приходит ступенями (раз за звуковой буфер); между
-	// ними её ведём по часам системы, не назад и не дальше одной ступени.
+	// Позиция устройства приходит ступенями (раз за звуковой буфер); между ними её
+	// ведём по часам системы прямой через самое точное чтение (m_streamBase — её сдвиг),
+	// не назад и не дальше 100 мс от последней ступени.
 	mutable int64 m_streamSeen = -1;
-	mutable double m_streamSeenTime = 0.0, m_streamShown = 0.0;
+	mutable double m_streamSeenTime = 0.0, m_streamShown = 0.0, m_streamBase = 0.0;
 	double SmoothStreamPosition() const;
 	VUMeter m_VUMeterInput;
 	VUMeter m_VUMeterOutput;

@@ -751,16 +751,38 @@ void CMainFrame::OnTimerNotify()
 	if(gpSoundDevice)
 	{
 		currenttotalsamples = gpSoundDevice->GetStreamPosition().Frames;
+		// При кадрах монитора — то же сглаженное время, по которому идёт плавная прокрутка.
+		if(m_frameRun)
+			currenttotalsamples = std::max(currenttotalsamples, static_cast<int64>(SmoothStreamPosition()));
 	}
 	{
+		// Уведомление описывает конец звукового буфера. Если в нём уже другая строка,
+		// она началась раньше — за столько сэмплов, сколько от неё прошло к концу буфера.
+		// С этого момента её и показываем: иначе прокрутка доходит до конца строки, стоит
+		// до конца буфера и потом прыгает.
+		const auto shownFrom = [](const Notification &n, ROWINDEX row, ORDERINDEX order, PATTERNINDEX pattern, int64 prevTimestamp)
+		{
+			if(n.type[Notification::Stop] || !n.samplesPerTick || (n.row == row && n.order == order && n.pattern == pattern))
+				return n.timestampSamples;
+			const int64 intoRow = static_cast<int64>(n.tick) * n.samplesPerTick + (n.samplesPerTick - std::min(n.tickSamplesLeft, n.samplesPerTick));
+			return std::max(n.timestampSamples - intoRow, prevTimestamp);
+		};
 		// advance to the newest notification, drop the obsolete ones
 		mpt::lock_guard<mpt::mutex> lock(m_NotificationBufferMutex);
 		const Notification * pnotify = nullptr;
 		const Notification * p = m_NotifyBuffer.peek_p();
-		if(p && currenttotalsamples >= p->timestampSamples)
+		const auto isDue = [&](const Notification &n, const Notification *prev)
+		{
+			if(prev)
+				return currenttotalsamples >= shownFrom(n, prev->row, prev->order, prev->pattern, prev->timestampSamples);
+			if(m_playClock.valid)
+				return currenttotalsamples >= shownFrom(n, m_playClock.row, m_playClock.order, m_playClock.pattern, m_playClock.timestamp);
+			return currenttotalsamples >= n.timestampSamples;
+		};
+		if(p && isDue(*p, nullptr))
 		{
 			pnotify = p;
-			while(m_NotifyBuffer.peek_next_p() && currenttotalsamples >= m_NotifyBuffer.peek_next_p()->timestampSamples)
+			while(m_NotifyBuffer.peek_next_p() && isDue(*m_NotifyBuffer.peek_next_p(), p))
 			{
 				m_NotifyBuffer.pop();
 				p = m_NotifyBuffer.peek_p();
@@ -1511,19 +1533,38 @@ double CMainFrame::SmoothStreamPosition() const
 	::QueryPerformanceFrequency(&freq);
 	::QueryPerformanceCounter(&counter);
 	const double seconds = static_cast<double>(counter.QuadPart) / static_cast<double>(freq.QuadPart);
-	const double rate = gpSoundDevice->GetSettings().Samplerate;
+	// Чуть медленнее номинала: часы карты и системы расходятся на сотые доли процента,
+	// и так предсказание не убегает вперёд звука.
+	const double rate = gpSoundDevice->GetSettings().Samplerate * 0.9995;
 	if(device != m_streamSeen)
 	{
-		// Новая ступень. Прыжок назад или далеко вперёд (перемотка, новый
-		// запуск) — начинаем заново с неё.
+		// Прыжок назад или далеко вперёд (перемотка, новый запуск) — начинаем заново.
 		if(m_streamSeen < 0 || device < m_streamSeen || device > m_streamShown + rate * 0.1)
+		{
+			m_streamBase = device - seconds * rate;
 			m_streamShown = static_cast<double>(device);
+		}
 		m_streamSeen = device;
 		m_streamSeenTime = seconds;
 	}
-	// Ведём от последней ступени по времени, но не дальше 50 мс сверх неё:
-	// если устройство встало, не убегаем.
-	const double predicted = m_streamSeen + std::min(seconds - m_streamSeenTime, 0.05) * rate;
+	// Позиция устройства идёт ступенями и замечается с опозданием, так что каждое
+	// чтение — нижняя граница звука на этот момент. Ведём по самой точной из них:
+	// прямая с наклоном частоты дискретизации, а не догонялки от последней ступени,
+	// которые дёргали прокрутку на 1–5 пикселей каждый кадр.
+	m_streamBase = std::max(m_streamBase, device - seconds * rate);
+	// Положение — на ближайший кадр монитора, а не на момент, когда до нас дошла очередь:
+	// он гуляет на пару миллисекунд, кадры показываются ровно.
+	double shownAt = seconds;
+	DWM_TIMING_INFO timing{};
+	timing.cbSize = sizeof(timing);
+	if(m_frameRun && SUCCEEDED(::DwmGetCompositionTimingInfo(nullptr, &timing)) && timing.qpcRefreshPeriod > 0)
+	{
+		const int64 vblank = static_cast<int64>(timing.qpcVBlank), period = static_cast<int64>(timing.qpcRefreshPeriod);
+		const int64 next = counter.QuadPart <= vblank ? vblank : vblank + ((counter.QuadPart - vblank) / period + 1) * period;
+		shownAt = static_cast<double>(next) / static_cast<double>(freq.QuadPart);
+	}
+	// Устройство встало — дальше 100 мс от его последней ступени не уходим.
+	const double predicted = std::min(m_streamBase + shownAt * rate, m_streamSeen + 0.1 * rate);
 	m_streamShown = std::max(m_streamShown, predicted);
 	return m_streamShown;
 }
@@ -1540,7 +1581,9 @@ bool CMainFrame::GetPlayPosition(ORDERINDEX &order, PATTERNINDEX &pattern, ROWIN
 	const double now = SmoothStreamPosition();
 	const double elapsed = static_cast<double>(c.samplesPerTick - std::min(c.tickSamplesLeft, c.samplesPerTick)) + (now - static_cast<double>(c.timestamp));
 	ticksOnRow = std::max(c.ticksOnRow, uint32(1));
-	tick = std::clamp(c.tick + elapsed / c.samplesPerTick, static_cast<double>(c.tick), ticksOnRow - 0.001);
+	// Новую строку показываем с её начала, ещё до конца буфера: тогда elapsed бывает
+	// меньше пройденного к уведомлению, а положение — раньше тика уведомления.
+	tick = std::clamp(c.tick + elapsed / c.samplesPerTick, 0.0, ticksOnRow - 0.001);
 	order = c.order;
 	pattern = c.pattern;
 	row = c.row;
