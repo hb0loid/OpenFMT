@@ -7,6 +7,7 @@
 
 #include <dwmapi.h>
 #include <uxtheme.h>
+#include <windowsx.h>
 
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "msimg32.lib")
@@ -1254,8 +1255,34 @@ LRESULT CALLBACK DarkProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam, U
 			PAINTSTRUCT paint{};
 			const HDC dc = msg == WM_PAINT ? BeginPaint(window, &paint) : reinterpret_cast<HDC>(wParam);
 			if(kind == 2)
-				DrawTabs(window, dc);
-			else if(kind == 3)
+			{
+				// Полоса рисуется слоями (фон, потом каждая вкладка); прямо на экране это
+				// мерцало при каждом наведении мыши. Рисуем в память и выводим целиком.
+				RECT client{};
+				GetClientRect(window, &client);
+				const HDC memory = CreateCompatibleDC(dc);
+				const HBITMAP bitmap = memory ? CreateCompatibleBitmap(dc, std::max<LONG>(1, client.right), std::max<LONG>(1, client.bottom)) : nullptr;
+				if(bitmap)
+				{
+					const HGDIOBJ old = SelectObject(memory, bitmap);
+					DrawTabs(window, memory);
+					// Соседние окна поверх полосы не затираем.
+					const int saved = SaveDC(dc);
+					const HWND parent = GetParent(window);
+					for(HWND sibling = GetWindow(parent, GW_CHILD); sibling; sibling = GetWindow(sibling, GW_HWNDNEXT))
+						if(sibling != window && (GetWindowLongPtrW(sibling, GWL_STYLE) & WS_VISIBLE))
+							ExcludeWindow(dc, window, sibling);
+					BitBlt(dc, 0, 0, client.right, client.bottom, memory, 0, 0, SRCCOPY);
+					RestoreDC(dc, saved);
+					SelectObject(memory, old);
+					DeleteObject(bitmap);
+				} else
+				{
+					DrawTabs(window, dc);
+				}
+				if(memory)
+					DeleteDC(memory);
+			} else if(kind == 3)
 				DrawStatus(window, dc);
 			else if(kind == 5)
 				DrawGroup(window, dc);
@@ -1406,6 +1433,7 @@ LRESULT CALLBACK DarkProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam, U
 		break;
 	case WM_NCDESTROY:
 		RemovePropW(window, L"OpenFMT.NcHot");
+		RemovePropW(window, L"OpenFMT.TabHot");
 		RemovePropW(window, L"OpenMPT.DarkUI");
 		RemoveWindowSubclass(window, DarkProc, id);
 		break;
@@ -1441,7 +1469,23 @@ LRESULT CALLBACK DarkProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam, U
 		}
 	}
 	const LRESULT result = DefSubclassProc(window, msg, wParam, lParam);
-	if((kind == 2 && (msg == TCM_SETCURSEL || msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_MOUSELEAVE || msg == WM_MOUSEMOVE))
+	if(kind == 2 && (msg == WM_MOUSEMOVE || msg == WM_MOUSELEAVE))
+	{
+		// Подсветка вкладки под мышью: перерисовка, только когда сменилась вкладка.
+		int hot = -1;
+		if(msg == WM_MOUSEMOVE)
+		{
+			TCHITTESTINFO hit{};
+			hit.pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+			hot = TabCtrl_HitTest(window, &hit);
+		}
+		const int previous = static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(window, L"OpenFMT.TabHot"))) - 1;
+		if(hot != previous)
+		{
+			SetPropW(window, L"OpenFMT.TabHot", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(hot + 1)));
+			InvalidateRect(window, nullptr, FALSE);
+		}
+	} else if((kind == 2 && (msg == TCM_SETCURSEL || msg == WM_SETFOCUS || msg == WM_KILLFOCUS))
 		|| (kind == 3 && (msg == SB_SETTEXTW || msg == SB_SETTEXTA)))
 		InvalidateRect(window, nullptr, FALSE);
 	if(kind == 8)
