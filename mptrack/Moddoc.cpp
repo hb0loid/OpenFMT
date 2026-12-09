@@ -3517,10 +3517,22 @@ OPENMPT_NAMESPACE_END
 
 OPENMPT_NAMESPACE_BEGIN
 
-// Пианоролл живёт вкладкой рядом с Patterns и Chips.
+// Пианоролл — отдельное окно по View > Piano Roll (Alt+R), не вкладка.
 void CModDoc::OnViewPianoRoll()
 {
-	SendMessageToActiveView(WM_MOD_ACTIVATEVIEW, IDD_CONTROL_PIANOROLL, 0);
+	if(m_pianoRoll && ::IsWindow(m_pianoRoll->m_hWnd))
+	{
+		m_pianoRoll->ShowWindow(m_pianoRoll->IsIconic() ? SW_RESTORE : SW_SHOW);
+		m_pianoRoll->SetForegroundWindow();
+		return;
+	}
+	auto *wnd = new CPianoRollWnd(*this);
+	if(!wnd->Open())
+	{
+		delete wnd;
+		return;
+	}
+	m_pianoRoll = wnd;
 }
 
 OPENMPT_NAMESPACE_END

@@ -565,9 +565,7 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 		// Осциллографы каналов есть у любой песни.
 		mask |= 64;
 		nCount++;
-		// Пианоролл есть у любой песни.
-		mask |= 128;
-		nCount++;
+		// Пианоролл открывается отдельным окном (View > Piano Roll), вкладки у него нет.
 		if (nCount != (UINT)m_TabCtrl.GetItemCount())
 		{
 			UINT count = 0;
