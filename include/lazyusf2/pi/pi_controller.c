@@ -187,6 +187,10 @@ static void dma_pi_write(usf_state_t * state, struct pi_controller* pi)
         }
     }
 
+    if (state->voice_trace && state->voice_trace->pi_dma)
+        state->voice_trace->pi_dma(state->voice_trace->ctx, pi->regs[PI_DRAM_ADDR_REG],
+            (pi->regs[PI_CART_ADDR_REG]-0x10000000)&0x3FFFFFF, longueur);
+
     /* HACK: monitor PI DMA to trigger RDRAM size detection
      * hack just before initial cart ROM loading. */
     if (pi->regs[PI_CART_ADDR_REG] == 0x10001000)

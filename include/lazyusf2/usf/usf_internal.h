@@ -21,6 +21,7 @@
 #include "vi/vi_controller.h"
 
 #include "rsp_hle/hle.h"
+#include "voice_trace.h"
 
 #include <stdio.h>
 
@@ -248,6 +249,9 @@ struct usf_state
     
     // options for decoding
     uint32_t enable_hle_audio;
+
+    // OpenFMT: voice tracing for module import, NULL when not tracing
+    const usf_voice_trace * voice_trace;
     
     // trimming helper
     uint32_t enable_trimming_mode;

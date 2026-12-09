@@ -77,6 +77,11 @@ void usf_set_hle_audio(void * state, int enable)
     USF_STATE->enable_hle_audio = enable;
 }
 
+void usf_set_voice_trace(void * state, const usf_voice_trace * trace)
+{
+    USF_STATE->voice_trace = trace;
+}
+
 void usf_set_trimming_mode(void * state, int enable)
 {
     USF_STATE->enable_trimming_mode = enable;

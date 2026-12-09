@@ -31,6 +31,7 @@
 #include "audio.h"
 #include "hle_external.h"
 #include "hle_internal.h"
+#include "../usf/voice_trace.h"
 #include "memory.h"
 
 struct ramp_t
@@ -41,6 +42,33 @@ struct ramp_t
 };
 
 /* local functions */
+/* OpenFMT voice tracing */
+#define VOICE_TRACE(hle) ((const usf_voice_trace*)HleVoiceTrace((hle)->user_defined))
+
+struct gain_acc
+{
+    int64_t sum[4];
+    uint32_t n;
+};
+
+static void gain_acc_add(struct gain_acc *acc, int32_t dl, int32_t dr, int32_t wl, int32_t wr, uint32_t n)
+{
+    acc->sum[0] += (int64_t)dl * n;
+    acc->sum[1] += (int64_t)dr * n;
+    acc->sum[2] += (int64_t)wl * n;
+    acc->sum[3] += (int64_t)wr * n;
+    acc->n += n;
+}
+
+static void gain_acc_report(struct hle_t *hle, const struct gain_acc *acc, uint16_t dmemi, uint16_t dmem_out, uint16_t bytes)
+{
+    const usf_voice_trace *trace = VOICE_TRACE(hle);
+    if (trace && trace->envmix && acc->n)
+        trace->envmix(trace->ctx, dmemi, dmem_out, bytes,
+            (int32_t)(acc->sum[0] / acc->n), (int32_t)(acc->sum[1] / acc->n),
+            (int32_t)(acc->sum[2] / acc->n), (int32_t)(acc->sum[3] / acc->n));
+}
+
 static void swap(int16_t **a, int16_t **b)
 {
     int16_t* tmp = *b;
@@ -125,6 +153,12 @@ void alist_process(struct hle_t* hle, const acmd_callback_t abi[], unsigned int 
         else
             HleWarnMessage(hle->user_defined, "Invalid ABI command %u", acmd);
     }
+
+    {
+        const usf_voice_trace *trace = VOICE_TRACE(hle);
+        if (trace && trace->task_end)
+            trace->task_end(trace->ctx);
+    }
 }
 
 uint32_t alist_get_address(struct hle_t* hle, uint32_t so, const uint32_t *segments, size_t n)
@@ -155,6 +189,9 @@ void alist_set_address(struct hle_t* hle, uint32_t so, uint32_t *segments, size_
 
 void alist_clear(struct hle_t* hle, uint16_t dmem, uint16_t count)
 {
+    const usf_voice_trace *trace = VOICE_TRACE(hle);
+    if (trace && trace->clear)
+        trace->clear(trace->ctx, dmem, count);
     while(count != 0) {
         *alist_u8(hle, dmem++) = 0;
         --count;
@@ -168,6 +205,11 @@ void alist_load(struct hle_t* hle, uint16_t dmem, uint32_t address, uint16_t cou
     address &= ~7;
     count = align(count, 8);
     memcpy(hle->alist_buffer + dmem, hle->dram + address, count);
+    {
+        const usf_voice_trace *trace = VOICE_TRACE(hle);
+        if (trace && trace->load)
+            trace->load(trace->ctx, dmem, address, count);
+    }
 }
 
 void alist_save(struct hle_t* hle, uint16_t dmem, uint32_t address, uint16_t count)
@@ -177,10 +219,18 @@ void alist_save(struct hle_t* hle, uint16_t dmem, uint32_t address, uint16_t cou
     address &= ~7;
     count = align(count, 8);
     memcpy(hle->dram + address, hle->alist_buffer + dmem, count);
+    {
+        const usf_voice_trace *trace = VOICE_TRACE(hle);
+        if (trace && trace->save)
+            trace->save(trace->ctx, dmem, address, count);
+    }
 }
 
 void alist_move(struct hle_t* hle, uint16_t dmemo, uint16_t dmemi, uint16_t count)
 {
+    const usf_voice_trace *trace = VOICE_TRACE(hle);
+    if (trace && trace->move)
+        trace->move(trace->ctx, dmemo, dmemi, count);
     while (count != 0) {
         *alist_u8(hle, dmemo++) = *alist_u8(hle, dmemi++);
         --count;
@@ -275,6 +325,8 @@ void alist_envmix_exp(
         const int32_t *rate,
         uint32_t address)
 {
+    struct gain_acc acc = {{0, 0, 0, 0}, 0};
+    const uint16_t trace_dmemi = dmemi, trace_count = count;
     size_t n = (aux) ? 4 : 2;
 
     const int16_t* const in = (int16_t*)(hle->alist_buffer + dmemi);
@@ -348,6 +400,7 @@ void alist_envmix_exp(
             gains[2] = clamp_s16((l_vol * wet + 0x4000) >> 15);
             gains[3] = clamp_s16((r_vol * wet + 0x4000) >> 15);
 
+            gain_acc_add(&acc, gains[0], gains[1], aux ? gains[2] : 0, aux ? gains[3] : 0, 1);
             alist_envmix_mix(n, buffers, gains, in[ptr^S]);
             ++ptr;
         }
@@ -364,6 +417,7 @@ void alist_envmix_exp(
     *(int32_t *)(save_buffer + 16) = (int32_t)ramps[0].value;    /* 12-13 */
     *(int32_t *)(save_buffer + 18) = (int32_t)ramps[1].value;    /* 14-15 */
     memcpy(hle->dram + address, (uint8_t *)save_buffer, sizeof(save_buffer));
+    gain_acc_report(hle, &acc, trace_dmemi, dmem_dl, trace_count);
 }
 
 void alist_envmix_ge(
@@ -379,6 +433,8 @@ void alist_envmix_ge(
         const int32_t *rate,
         uint32_t address)
 {
+    struct gain_acc acc = {{0, 0, 0, 0}, 0};
+    const uint16_t trace_dmemi = dmemi, trace_count = count;
     unsigned k;
     size_t n = (aux) ? 4 : 2;
 
@@ -429,6 +485,7 @@ void alist_envmix_ge(
         gains[2] = clamp_s16((l_vol * wet + 0x4000) >> 15);
         gains[3] = clamp_s16((r_vol * wet + 0x4000) >> 15);
 
+        gain_acc_add(&acc, gains[0], gains[1], aux ? gains[2] : 0, aux ? gains[3] : 0, 1);
         alist_envmix_mix(n, buffers, gains, in[k^S]);
     }
 
@@ -443,6 +500,7 @@ void alist_envmix_ge(
     *(int32_t *)(save_buffer + 16) = (int32_t)ramps[0].value;    /* 12-13 */
     *(int32_t *)(save_buffer + 18) = (int32_t)ramps[1].value;    /* 14-15 */
     memcpy(hle->dram + address, (uint8_t *)save_buffer, 80);
+    gain_acc_report(hle, &acc, trace_dmemi, dmem_dl, trace_count);
 }
 
 void alist_envmix_lin(
@@ -457,6 +515,8 @@ void alist_envmix_lin(
         const int32_t *rate,
         uint32_t address)
 {
+    struct gain_acc acc = {{0, 0, 0, 0}, 0};
+    const uint16_t trace_dmemi = dmemi, trace_count = count;
     size_t k;
     struct ramp_t ramps[2];
     int16_t save_buffer[40];
@@ -504,6 +564,7 @@ void alist_envmix_lin(
         gains[2] = clamp_s16((l_vol * wet + 0x4000) >> 15);
         gains[3] = clamp_s16((r_vol * wet + 0x4000) >> 15);
 
+        gain_acc_add(&acc, gains[0], gains[1], gains[2], gains[3], 1);
         alist_envmix_mix(4, buffers, gains, in[k^S]);
     }
 
@@ -516,6 +577,7 @@ void alist_envmix_lin(
     *(int32_t *)(save_buffer + 16) = (int32_t)ramps[0].value; /* 16-17 */
     *(int32_t *)(save_buffer + 18) = (int32_t)ramps[1].value; /* 18-19 */
     memcpy(hle->dram + address, (uint8_t *)save_buffer, 80);
+    gain_acc_report(hle, &acc, trace_dmemi, dmem_dl, trace_count);
 }
 
 void alist_envmix_nead(
@@ -540,11 +602,17 @@ void alist_envmix_nead(
     /* make sure count is a multiple of 8 */
     count = align(count, 8);
 
+    struct gain_acc acc = {{0, 0, 0, 0}, 0};
+    const uint16_t trace_dmemi = dmemi, trace_count = (uint16_t)(count * 2);
+
     if (swap_wet_LR)
         swap(&wl, &wr);
 
     while (count != 0) {
         size_t i;
+        gain_acc_add(&acc, env_values[0] >> 1, env_values[1] >> 1,
+            (int32_t)(((uint32_t)env_values[0] * env_values[2]) >> 17),
+            (int32_t)(((uint32_t)env_values[1] * env_values[2]) >> 17), 8);
         for(i = 0; i < 8; ++i) {
             int16_t l  = (((int32_t)in[i^S] * (uint32_t)env_values[0]) >> 16) ^ xors[0];
             int16_t r  = (((int32_t)in[i^S] * (uint32_t)env_values[1]) >> 16) ^ xors[1];
@@ -568,6 +636,8 @@ void alist_envmix_nead(
         in += 8;
         count -= 8;
     }
+
+    gain_acc_report(hle, &acc, trace_dmemi, dmem_dl, trace_count);
 }
 
 
@@ -658,6 +728,7 @@ void alist_resample(
         uint32_t address)
 {
     uint32_t pitch_accu;
+    const usf_voice_trace *trace = VOICE_TRACE(hle);
 
     uint16_t ipos = dmemi >> 1;
     uint16_t opos = dmemo >> 1;
@@ -666,6 +737,9 @@ void alist_resample(
 
     if (flag2)
         HleWarnMessage(hle->user_defined, "alist_resample: flag2 is not implemented");
+
+    if (trace && trace->resample)
+        trace->resample(trace->ctx, dmemi, dmemo, count << 1, pitch);
 
     if (init)
         alist_resample_reset(hle, ipos, &pitch_accu);
@@ -700,6 +774,9 @@ void alist_resample_zoh(
 {
     uint16_t ipos = dmemi >> 1;
     uint16_t opos = dmemo >> 1;
+    const usf_voice_trace *trace = VOICE_TRACE(hle);
+    if (trace && trace->resample)
+        trace->resample(trace->ctx, dmemi, dmemo, count, pitch);
     count >>= 1;
 
     while(count != 0) {
@@ -764,6 +841,13 @@ void alist_adpcm(
 {
     int16_t last_frame[16];
     size_t i;
+    const usf_voice_trace *trace = VOICE_TRACE(hle);
+    const uint16_t trace_dmemo = dmemo, trace_count = count;
+    int16_t trace_history[16];
+    uint16_t trace_frame_dmem[128];
+    int16_t trace_samples[128 * 16];
+    uint8_t trace_bytes[128 * 9];
+    unsigned trace_frames = 0;
 
     adpcm_predict_frame_t predict_frame = (two_bit_per_sample)
         ? adpcm_predict_frame_2bits
@@ -778,9 +862,11 @@ void alist_adpcm(
 
     for(i = 0; i < 16; ++i, dmemo += 2)
         *alist_s16(hle, dmemo) = last_frame[i];
+    memcpy(trace_history, last_frame, sizeof(trace_history));
 
     while (count != 0) {
         int16_t frame[16];
+        const uint16_t frame_dmem = dmemi;
         uint8_t code = *alist_u8(hle, dmemi++);
         unsigned char scale = (code & 0xf0) >> 4;
         const int16_t* const cb_entry = codebook + ((code & 0xf) << 4);
@@ -793,8 +879,20 @@ void alist_adpcm(
         for(i = 0; i < 16; ++i, dmemo += 2)
             *alist_s16(hle, dmemo) = last_frame[i];
 
+        if (trace_frames < 128) {
+            trace_frame_dmem[trace_frames] = frame_dmem;
+            for (i = 0; i < 9; ++i)
+                trace_bytes[trace_frames * 9 + i] = *alist_u8(hle, (uint16_t)(frame_dmem + i));
+            memcpy(trace_samples + trace_frames * 16, last_frame, sizeof(last_frame));
+            ++trace_frames;
+        }
+
         count -= 32;
     }
+
+    if (trace && trace->adpcm)
+        trace->adpcm(trace->ctx, init, loop, two_bit_per_sample, last_frame_address,
+            trace_dmemo, trace_count, trace_history, trace_frames, trace_frame_dmem, trace_bytes, trace_samples);
 
     dram_store_u16(hle, (uint16_t*)last_frame, last_frame_address, 16);
 }

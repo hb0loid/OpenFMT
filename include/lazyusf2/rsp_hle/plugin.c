@@ -123,6 +123,11 @@ void HleShowCFB(void* user_defined)
     /* disabled */
 }
 
+const struct usf_voice_trace* HleVoiceTrace(void* user_defined)
+{
+    return ((usf_state_t *)user_defined)->voice_trace;
+}
+
 int HleForwardTask(void* user_defined)
 {
     rsp_lle_run_task((usf_state_t *)user_defined);

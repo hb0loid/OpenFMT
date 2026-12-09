@@ -99,6 +99,14 @@ static void do_dma(struct ai_controller* ai, const struct ai_dma* dma)
     /* push audio samples to external sink */
     push_audio_samples(ai, &ai->ri->rdram.dram[dma->address/4], dma->length);
 
+    if (ai->r4300->state->voice_trace && ai->r4300->state->voice_trace->ai_dma)
+    {
+        unsigned int rate = (ai->regs[AI_DACRATE_REG] == 0)
+            ? 44100
+            : ai->r4300->state->ROM_PARAMS.aidacrate / (1 + ai->regs[AI_DACRATE_REG]);
+        ai->r4300->state->voice_trace->ai_dma(ai->r4300->state->voice_trace->ctx, rate, dma->address, dma->length / 4);
+    }
+
     /* schedule end of dma event */
     update_count(ai->r4300->state);
     if (!(ai->regs[AI_STATUS_REG] & AI_STATUS_FULL))

@@ -42,5 +42,8 @@ void HleProcessRdpList(void* user_defined);
 void HleShowCFB(void* user_defined);
 int HleForwardTask(void* user_defined);
 
+struct usf_voice_trace;
+const struct usf_voice_trace* HleVoiceTrace(void* user_defined);
+
 #endif
 
