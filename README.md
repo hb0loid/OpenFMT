@@ -8,7 +8,7 @@ Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`), **FamiTracker**
 (`.ftm`, `.0cc`, `.dnm`) and ZX Spectrum **ProTracker** (`.pt2`, `.pt3`) files
 for editing.
 
-**Status: 0.1.7 — early preview.** Expect rough edges; see *Known issues*.
+**Status: 0.1.9 — early preview.** Expect rough edges; see *Known issues*.
 
 *Русская версия ниже.*
 
@@ -43,8 +43,8 @@ for editing.
   TurboSound with two AY chips) import as editable patterns with AY
   instruments. *Setup → General → Exact PT2/PT3 import* plays them as an exact
   AY register log instead.
-- Nintendo 64 USF import decodes .usf and .miniusf to a stereo sample in an MPTM project.
-  Keep the referenced .usflib beside the .miniusf file.
+- Nintendo 64 USF import (.usf, .miniusf): mixer voices become channels with notes and samples.
+  Unsupported audio microcode is kept as a stereo sample. Keep the referenced .usflib beside the .miniusf file.
 - SNES SPC import: the song's sound driver is run, voices become channels,
   BRR samples become samples with their ADSR envelopes. Rows follow the
   driver's tick, loops are found from the music. The chip's echo is a
@@ -74,7 +74,7 @@ for editing.
   their channel and instrument plugins.
 - Built-in effects: Tempo Echo (delay in pattern rows), Equalizer, Room Reverb,
   Bitcrusher, Bus Compressor.
-- Per-channel oscilloscopes in the pattern channel headers.
+- Per-channel oscilloscopes in the pattern channel headers and on the Scopes tab.
 - Optional dark interface.
 - Songs with chip parts saved by OpenFMT tell plain OpenMPT, in the song
   comments, where to get OpenFMT.
@@ -148,7 +148,7 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
 музыку Nintendo DS **2SF** (`.mini2sf`), SNES **SPC** (`.spc`), **FamiTracker**
 (`.ftm`, `.0cc`, `.dnm`) и модули ZX Spectrum **ProTracker** (`.pt2`, `.pt3`).
 
-**Версия 0.1.7 — ранняя.** Шероховатости есть, см. «Известные проблемы».
+**Версия 0.1.9 — ранняя.** Шероховатости есть, см. «Известные проблемы».
 
 ## Что умеет
 
@@ -179,8 +179,8 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
 - Импорт ProTracker 2 и ProTracker 3 / Vortex Tracker II (`.pt2`, `.pt3`, в том
   числе TurboSound на двух AY) — паттерны с инструментами AY для правки.
   *Setup → General → Exact PT2/PT3 import* играет их точным логом регистров AY.
-- Импорт Nintendo 64 USF сохраняет звук .usf и .miniusf как стереосэмпл в проекте MPTM.
-  Библиотека .usflib должна лежать рядом с .miniusf.
+- Импорт Nintendo 64 USF (.usf, .miniusf): голоса микшера становятся каналами с нотами и сэмплами.
+  Неподдержанный аудиомикрокод сохраняется стереосэмплом. Библиотека .usflib должна лежать рядом с .miniusf.
 - Импорт SPC (SNES): исполняется звуковой драйвер игры, голоса становятся
   каналами, сэмплы BRR — сэмплами с огибающими ADSR. Строки идут по тику
   драйвера, петля находится по музыке. Эхо чипа — встроенный плагин
@@ -210,7 +210,7 @@ OpenFMT — трекер для Windows на основе [OpenMPT](https://open
   играют через плагины канала и инструмента.
 - Встроенные эффекты: Tempo Echo (задержка в строках узора), Equalizer, Room
   Reverb, Bitcrusher, Bus Compressor.
-- Осциллографы по каналам в шапках каналов узора.
+- Осциллографы по каналам в шапках каналов узора и на вкладке Scopes.
 - Тёмный интерфейс.
 - Песни с партиями чипов, сохранённые в OpenFMT, в комментарии подсказывают
   обычному OpenMPT, где взять OpenFMT.
