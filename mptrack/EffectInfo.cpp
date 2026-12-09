@@ -247,7 +247,14 @@ EffectInfo::EffectGroup EffectInfo::GetEffectGroup(UINT ndx) const
 			}
 		}
 	}
-	switch(info.effect)
+	return GroupOfCommand(info.effect);
+}
+
+
+// Раздел по одной команде, без учёта параметра (для Exy/Sxy/X+xy — общий).
+EffectInfo::EffectGroup EffectInfo::GroupOfCommand(EffectCommand command)
+{
+	switch(command)
 	{
 	case CMD_ARPEGGIO:
 	case CMD_PORTAMENTOUP:

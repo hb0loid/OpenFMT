@@ -190,11 +190,16 @@ void WelcomeDlg::OnOK()
 		{
 			auto colors = TrackerSettings::Instance().rgbCustomColors;
 			TrackerSettings::GetDefaultColourScheme(colors);
+			std::bitset<MAX_MODCOLORS> present;
 			for(const auto &c : scheme->colors)
 			{
 				if(c.color != 0 || c.id != 0)
+				{
 					colors[c.id] = c.color;
+					present.set(c.id);
+				}
 			}
+			TrackerSettings::FitChipEffectColours(colors, present);
 			TrackerSettings::Instance().rgbCustomColors = colors;
 			CMainFrame::UpdateColors();
 		}

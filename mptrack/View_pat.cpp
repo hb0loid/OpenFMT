@@ -48,6 +48,7 @@ IMPLEMENT_SERIAL(CViewPattern, CModScrollView, 0)
 
 BEGIN_MESSAGE_MAP(CViewPattern, CModScrollView)
 	//{{AFX_MSG_MAP(CViewPattern)
+	ON_WM_TIMER()
 	ON_WM_ERASEBKGND()
 	ON_WM_VSCROLL()
 	ON_WM_SIZE()
@@ -852,6 +853,10 @@ void CViewPattern::OnDestroy()
 		m_pEffectVis = nullptr;
 	}
 
+	HideEffectHint();
+	if(m_effectHint.m_hWnd)
+		m_effectHint.DestroyWindow();
+
 	if(m_pEditWnd)
 	{
 		m_pEditWnd->DestroyWindow();
@@ -885,6 +890,77 @@ void CViewPattern::OnKillFocus(CWnd *pNewWnd)
 
 	m_Status.reset(psCtrlDragSelect | psFocussed);
 	InvalidateRow();
+	HideEffectHint();
+}
+
+
+void CViewPattern::OnTimer(UINT_PTR nIDEvent)
+{
+	if(nIDEvent == EffectHintTimer)
+	{
+		HideEffectHint();
+		return;
+	}
+	CModScrollView::OnTimer(nIDEvent);
+}
+
+
+void CViewPattern::ShowEffectHint(const PatternCursor &cell)
+{
+	if(!TrackerSettings::Instance().patternEffectHints || !m_hWnd)
+		return;
+	const uint8 slot = PatternCursor::EffectSlot(cell.GetColumnType());
+	if(slot == PatternCursor::NoEffectSlot)
+		return;
+	const CString text = GetEffectDescription(m_nPattern, cell.GetRow(), cell.GetChannel(), slot);
+	if(text.IsEmpty())
+	{
+		HideEffectHint();
+		return;
+	}
+	if(!m_effectHint.m_hWnd)
+	{
+		if(!m_effectHint.Create(this, TTS_NOPREFIX | TTS_ALWAYSTIP))
+			return;
+		m_effectHint.SetMaxTipWidth(MulDiv(480, m_dpi, 96));
+	}
+	m_effectHintText = mpt::ToWin(text);
+	TOOLINFO ti{};
+	ti.cbSize = sizeof(ti);
+	ti.uFlags = TTF_TRACK | TTF_ABSOLUTE | TTF_IDISHWND;
+	ti.hwnd = m_hWnd;
+	ti.uId = reinterpret_cast<UINT_PTR>(m_hWnd);
+	ti.lpszText = m_effectHintText.data();
+	if(!m_effectHint.SendMessage(TTM_GETTOOLCOUNT))
+		m_effectHint.SendMessage(TTM_ADDTOOL, 0, reinterpret_cast<LPARAM>(&ti));
+	else
+		m_effectHint.SendMessage(TTM_UPDATETIPTEXT, 0, reinterpret_cast<LPARAM>(&ti));
+	// Под ячейкой эффекта (у её левого края), чтобы не закрывать саму строку.
+	CPoint pt = GetPointFromPosition(PatternCursor(cell.GetRow(), cell.GetChannel(), PatternCursor::EffectColumn(slot)));
+	pt.y += m_szCell.cy + 2;
+	ClientToScreen(&pt);
+	m_effectHint.SendMessage(TTM_TRACKPOSITION, 0, MAKELPARAM(pt.x, pt.y));
+	m_effectHint.SendMessage(TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&ti));
+	m_effectHintShown = true;
+	SetTimer(EffectHintTimer, 2500, nullptr);
+}
+
+
+void CViewPattern::HideEffectHint()
+{
+	if(!m_effectHintShown)
+		return;
+	m_effectHintShown = false;
+	if(m_hWnd)
+		KillTimer(EffectHintTimer);
+	if(m_effectHint.m_hWnd)
+	{
+		TOOLINFO ti{};
+		ti.cbSize = sizeof(ti);
+		ti.hwnd = m_hWnd;
+		ti.uId = reinterpret_cast<UINT_PTR>(m_hWnd);
+		m_effectHint.SendMessage(TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&ti));
+	}
 }
 
 
@@ -5695,6 +5771,7 @@ void CViewPattern::TempEnterFX(ModCommand::COMMAND c, int v)
 		InvalidateCell(m_Cursor);
 		UpdateIndicator();
 	}
+	ShowEffectHint(m_Cursor);
 
 	// Cursor step for command letter
 	if(!m.IsPcNote() && m_nSpacing > 0 && !IsLiveRecord() && TrackerSettings::Instance().patternStepCommands)
@@ -5757,6 +5834,7 @@ void CViewPattern::TempEnterFXparam(int v)
 		InvalidateCell(m_Cursor);
 		UpdateIndicator();
 	}
+	ShowEffectHint(m_Cursor);
 }
 
 
@@ -8208,18 +8286,38 @@ INT_PTR CViewPattern::OnToolHitTest(CPoint point, TOOLINFO *pTI) const
 		break;
 	}
 
+	// Ячейка эффекта в самом паттерне: что делает команда с её параметром.
+	INT_PTR hitId = item.ToIntPtr();
+	if(text.empty() && !item.IsValid() && TrackerSettings::Instance().patternEffectHints
+	   && point.x >= m_szHeader.cx && point.y >= m_szHeader.cy && sndFile.Patterns.IsValidPat(m_nPattern))
+	{
+		const PatternCursor cell = GetPositionFromPoint(point);
+		const uint8 slot = PatternCursor::EffectSlot(cell.GetColumnType());
+		if(slot != PatternCursor::NoEffectSlot && cell.GetRow() < sndFile.Patterns[m_nPattern].GetNumRows() && cell.GetChannel() < sndFile.GetNumChannels())
+		{
+			text = mpt::ToWin(GetEffectDescription(m_nPattern, cell.GetRow(), cell.GetChannel(), slot));
+			if(!text.empty())
+			{
+				GetClientRect(&rect);
+				// Своё число на каждую ячейку и слот: при переходе на другую ячейку
+				// MFC заново спрашивает текст.
+				hitId = static_cast<INT_PTR>(0x40000000u | ((cell.GetRow() & 0x3FFFu) << 16) | ((cell.GetChannel() & 0x7FFu) << 4) | slot);
+			}
+		}
+	}
+
 	if(text.empty())
 		return CScrollView::OnToolHitTest(point, pTI);
 
 	pTI->hwnd = m_hWnd;
-	pTI->uId = item.ToIntPtr();
+	pTI->uId = hitId;
 	pTI->rect = rect;
 	// MFC will free() the text
 	TCHAR *textP = static_cast<TCHAR *>(calloc(text.size() + 1, sizeof(TCHAR)));
 	std::copy(text.begin(), text.end(), textP);
 	pTI->lpszText = textP;
 
-	return item.ToIntPtr();
+	return hitId;
 }
 
 

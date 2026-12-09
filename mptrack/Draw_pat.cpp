@@ -95,6 +95,43 @@ static constexpr int commandColors[] =
 
 static_assert(std::size(commandColors) == static_cast<size_t>(EffectType::NumTypes));
 
+// Цвет буквы эффекта: команды чипов — цветом своего семейства (по разделам
+// списка эффектов), остальные — по типу действия, как раньше.
+static int EffectLetterColor(EffectCommand command, uint8 param)
+{
+	static const auto chipColors = []
+	{
+		std::array<uint8, MAX_EFFECTS> colors{};
+		for(size_t c = 0; c < MAX_EFFECTS; c++)
+		{
+			switch(EffectInfo::GroupOfCommand(static_cast<EffectCommand>(c)))
+			{
+			case EffectInfo::EffectGroup::FM:
+			case EffectInfo::EffectGroup::FMExt:
+			case EffectInfo::EffectGroup::OPL:
+				colors[c] = MODCOLOR_FXCHIP_FM;
+				break;
+			case EffectInfo::EffectGroup::PSG:
+			case EffectInfo::EffectGroup::SSG:
+				colors[c] = MODCOLOR_FXCHIP_PSG;
+				break;
+			case EffectInfo::EffectGroup::FamiTracker:
+				colors[c] = MODCOLOR_FXCHIP_FAMI;
+				break;
+			default:
+				break;
+			}
+		}
+		return colors;
+	}();
+	if(command < MAX_EFFECTS && chipColors[command])
+		return chipColors[command];
+	ModCommand probe;
+	probe.command = command;
+	probe.param = param;
+	return commandColors[static_cast<size_t>(probe.GetEffectType())];
+}
+
 /////////////////////////////////////////////////////////////////////////////
 // CViewPattern Drawing Implementation
 
@@ -524,6 +561,14 @@ void CViewPattern::DrawLetter(int x, int y, char letter, int sizex, int ofsx)
 	case '.':
 		srcx = pfnt->nNoteX;
 		srcy = pfnt->nNoteY;
+		break;
+	default:
+		// Знака нет во встроенном шрифте: берём его из запасной картинки.
+		if(PatternFont::fallbackDib && letter > ' ' && static_cast<unsigned char>(letter) < 128)
+		{
+			m_Dib.TextBlt(x, y, sizex, pfnt->spacingY, static_cast<unsigned char>(letter) * PatternFont::fallbackCellWidth + PatternFont::fallbackPad + ofsx, 0, const_cast<MODPLUGDIB *>(PatternFont::fallbackDib));
+			return;
+		}
 		break;
 	}
 	m_Dib.TextBlt(x, y, sizex, pfnt->spacingY, srcx+ofsx, srcy, pfnt->dib);
@@ -1479,7 +1524,7 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 				fx_col = row_col;
 				if (!isPCnote && m->command != CMD_NONE && m->command < MAX_EFFECTS && patternSetupFlags[PatternSetup::EffectHighlight])
 				{
-					if(auto fxColor = commandColors[static_cast<size_t>(m->GetEffectType())]; fxColor != 0)
+					if(auto fxColor = EffectLetterColor(m->command, m->param); fxColor != 0)
 						fx_col = fxColor;
 					else if(m->command == CMD_DUMMY)
 						fx_col = MODCOLOR_DUMMYCOMMAND;
@@ -1566,10 +1611,7 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 				fx_col = row_col;
 				if (!m->IsPcNote() && command2 != CMD_NONE && command2 < MAX_EFFECTS && patternSetupFlags[PatternSetup::EffectHighlight])
 				{
-					ModCommand probe;
-					probe.command = command2;
-					probe.param = parameter2;
-					if(auto fxColor = commandColors[static_cast<size_t>(probe.GetEffectType())]; fxColor != 0)
+					if(auto fxColor = EffectLetterColor(command2, parameter2); fxColor != 0)
 						fx_col = fxColor;
 					else if(command2 == CMD_DUMMY)
 						fx_col = MODCOLOR_DUMMYCOMMAND;
@@ -2333,35 +2375,53 @@ CString CViewPattern::GetCursorDescription() const
 		}
 		break;
 
-	case PatternCursor::effectColumn:
-	case PatternCursor::paramColumn:
-		// display effect command
-		if(m->IsPcNote())
-		{
-			s.Format(_T("Parameter value: %u"), m->GetValueEffectCol());
-		} else if(m->command != CMD_NONE)
-		{
-			EffectInfo effectInfo(sndFile);
-			CString sztmp;
-			if(effectInfo.GetIndexFromEffect(m->command, m->param) >= 0)
-			{
-				UINT xParam = 0, xMultiplier = 1;
-				getXParam(m->command, m_nPattern, row, channel, sndFile, xParam, xMultiplier);
-
-				effectInfo.GetEffectNameEx(sztmp, *m, m->param * xMultiplier + xParam, channel);
-			}
-			//effectInfo.GetEffectName(sztmp, m->command, m->param, false, nChn);
-			if(!sztmp.IsEmpty())
-			{
-				s.Format(_T("%c%02X: "), sndFile.GetEffectLetter(m->command), m->param);
-				s += sztmp;
-			}
-		}
+	default:
+		// Любая колонка эффекта, включая дополнительные.
+		if(PatternCursor::IsEffectColumn(m_Cursor.GetColumnType()))
+			s = GetEffectDescription(m_nPattern, row, channel, PatternCursor::EffectSlot(m_Cursor.GetColumnType()));
 		break;
 
 	case PatternCursor::numColumns:
 		MPT_ASSERT_NOTREACHED();
 		break;
+	}
+	return s;
+}
+
+
+// Описание эффекта в ячейке: буква и параметр, затем расшифровка. Значение
+// из строк # ниже (или выше) учитывается для того же слота.
+CString CViewPattern::GetEffectDescription(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX channel, uint8 slot) const
+{
+	const CSoundFile &sndFile = *GetSoundFile();
+	CString s;
+	if(!sndFile.Patterns.IsValidPat(pat) || row >= sndFile.Patterns[pat].GetNumRows() || channel >= sndFile.GetNumChannels())
+		return s;
+	const ModCommand &cell = *sndFile.Patterns[pat].GetpModCommand(row, channel);
+	if(cell.IsPcNote())
+	{
+		if(slot == 0)
+			s.Format(_T("Parameter value: %u"), cell.GetValueEffectCol());
+		return s;
+	}
+	const auto [command, param] = cell.GetEffect(slot);
+	if(command == CMD_NONE)
+		return s;
+	ModCommand probe = cell;
+	probe.command = command;
+	probe.param = param;
+	EffectInfo effectInfo(sndFile);
+	CString name;
+	if(effectInfo.GetIndexFromEffect(command, param) >= 0)
+	{
+		UINT xParam = 0, xMultiplier = 1;
+		getXParam(command, pat, row, channel, sndFile, xParam, xMultiplier, slot);
+		effectInfo.GetEffectNameEx(name, probe, param * xMultiplier + xParam, channel);
+	}
+	if(!name.IsEmpty())
+	{
+		s.Format(_T("%c%02X: "), sndFile.GetEffectLetter(command), param);
+		s += name;
 	}
 	return s;
 }

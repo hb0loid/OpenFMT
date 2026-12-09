@@ -55,6 +55,7 @@ public:
 		NumGroups
 	};
 	EffectGroup GetEffectGroup(UINT ndx) const;
+	static EffectGroup GroupOfCommand(EffectCommand command);
 	static const TCHAR *GetEffectGroupName(EffectGroup group);
 	// Данные строки-заголовка раздела в выпадающем списке эффектов.
 	static constexpr DWORD_PTR GroupHeaderItem = static_cast<DWORD_PTR>(-2);

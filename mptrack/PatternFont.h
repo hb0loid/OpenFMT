@@ -51,6 +51,11 @@ public:
 
 	static void UpdateFont(HWND hwnd);
 	static void DeleteFontData();
+
+	// Запасные знаки для встроенного шрифта (строчные буквы и символы, которых
+	// в нём нет). Ячейка знака c: x = c * fallbackCellWidth + fallbackPad.
+	static const MODPLUGDIB *fallbackDib;
+	static int fallbackCellWidth, fallbackPad;
 };
 
 OPENMPT_NAMESPACE_END

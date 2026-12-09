@@ -33,7 +33,7 @@ static constexpr EffectCommand ExtendedCommands[] = {CMD_OFFSET, CMD_PATTERNBREA
 
 // For a given pattern cell, check if it contains a command supported by the X-Param mechanism.
 // If so, calculate the multipler for this cell and the value of all the other cells belonging to this param.
-void getXParam(ModCommand::COMMAND command, PATTERNINDEX nPat, ROWINDEX nRow, CHANNELINDEX nChannel, const CSoundFile &sndFile, UINT &xparam, UINT &multiplier)
+void getXParam(ModCommand::COMMAND command, PATTERNINDEX nPat, ROWINDEX nRow, CHANNELINDEX nChannel, const CSoundFile &sndFile, UINT &xparam, UINT &multiplier, uint8 slot)
 {
 	UINT xp = 0, mult = 1;
 	int cmdRow = static_cast<int>(nRow);
@@ -47,10 +47,10 @@ void getXParam(ModCommand::COMMAND command, PATTERNINDEX nPat, ROWINDEX nRow, CH
 		// Try to find previous command parameter to be extended
 		while(cmdRow >= 0)
 		{
-			const ModCommand &m = *pattern.GetpModCommand(cmdRow, nChannel);
-			if(mpt::contains(ExtendedCommands, m.command))
+			const auto rowCommand = pattern.GetpModCommand(cmdRow, nChannel)->GetEffect(slot).first;
+			if(mpt::contains(ExtendedCommands, rowCommand))
 				break;
-			if(m.command != CMD_XPARAM)
+			if(rowCommand != CMD_XPARAM)
 			{
 				cmdRow = -1;
 				break;
@@ -67,12 +67,13 @@ void getXParam(ModCommand::COMMAND command, PATTERNINDEX nPat, ROWINDEX nRow, CH
 	{
 		// An 'extendable' command parameter has been found
 		const ModCommand &m = *pattern.GetpModCommand(cmdRow, nChannel);
+		const auto mCommand = m.GetEffect(slot).first;
 
 		// Find extension resolution (8 to 24 bits)
 		uint32 n = 1;
 		while(n < 4 && cmdRow + n < pattern.GetNumRows())
 		{
-			if(pattern.GetpModCommand(cmdRow + n, nChannel)->command != CMD_XPARAM)
+			if(pattern.GetpModCommand(cmdRow + n, nChannel)->GetEffect(slot).first != CMD_XPARAM)
 				break;
 			n++;
 		}
@@ -81,7 +82,7 @@ void getXParam(ModCommand::COMMAND command, PATTERNINDEX nPat, ROWINDEX nRow, CH
 		if(n > 1)
 		{
 			// Limit offset command to 24 bits, other commands to 16 bits
-			n = m.command == CMD_OFFSET ? n : (n > 2 ? 2 : n);
+			n = mCommand == CMD_OFFSET ? n : (n > 2 ? 2 : n);
 
 			// Compute extended value WITHOUT current row parameter value : this parameter
 			// is being currently edited (this is why this function is being called) so we
@@ -95,21 +96,21 @@ void getXParam(ModCommand::COMMAND command, PATTERNINDEX nPat, ROWINDEX nRow, CH
 				if(cmdRow + j == nRow)
 					mult = 1 << k;
 				else
-					xp += (mx.param << k);
+					xp += (mx.GetEffect(slot).second << k);
 			}
-		} else if(m.command == CMD_OFFSET || m.command == CMD_FINETUNE || m.command == CMD_FINETUNE_SMOOTH)
+		} else if(mCommand == CMD_OFFSET || mCommand == CMD_FINETUNE || mCommand == CMD_FINETUNE_SMOOTH)
 		{
 			// Even when no parameter extension is found, extend the offset / finetune parameters to full resolution.
 			mult <<= 8;
 		}
 
 		const auto modDoc = sndFile.GetpModDoc();
-		if(m.command == CMD_OFFSET && m.volcmd == VOLCMD_OFFSET && modDoc != nullptr)
+		if(mCommand == CMD_OFFSET && m.volcmd == VOLCMD_OFFSET && modDoc != nullptr)
 		{
 			SAMPLEINDEX smp = modDoc->GetSampleIndex(m);
 			if(m.vol == 0 && smp != 0)
 			{
-				xp = Util::muldivr_unsigned(sndFile.GetSample(smp).nLength, pattern.GetpModCommand(nRow, nChannel)->param  * mult + xp, 256u << (8u * (std::max(uint32(2), n) - 1u)));
+				xp = Util::muldivr_unsigned(sndFile.GetSample(smp).nLength, pattern.GetpModCommand(nRow, nChannel)->GetEffect(slot).second * mult + xp, 256u << (8u * (std::max(uint32(2), n) - 1u)));
 				mult = 0;
 			} else if(m.vol > 0 && smp != 0)
 			{
@@ -777,7 +778,7 @@ void CEditCommand::InitEffect()
 	cbnCommand.ShowWindow(SW_SHOW);
 	xParam = 0;
 	xMultiplier = 1;
-	getXParam(SlotCommand(), editPattern, editRow, editChannel, sndFile, xParam, xMultiplier);
+	getXParam(SlotCommand(), editPattern, editRow, editChannel, sndFile, xParam, xMultiplier, effectSlot);
 
 	cbnCommand.SetRedraw(FALSE);
 	cbnCommand.ResetContent();
@@ -991,7 +992,7 @@ void CEditCommand::OnCommandChanged()
 		xMultiplier = 1;
 		if(newCommand == CMD_XPARAM || mpt::contains(ExtendedCommands, newCommand))
 		{
-			getXParam(newCommand, editPattern, editRow, editChannel, sndFile, xParam, xMultiplier);
+			getXParam(newCommand, editPattern, editRow, editChannel, sndFile, xParam, xMultiplier, effectSlot);
 		}
 
 		UpdateEffectRange(true);

@@ -92,6 +92,10 @@ enum ModColor : uint8
 	// в строке выглядит одинаково.
 	MODCOLOR_FXNORMAL,
 	MODCOLOR_FXVOLUME,
+	// Команды отдельных чипов: FM (OPN, OPM, OPL), PSG/SSG и FamiTracker.
+	MODCOLOR_FXCHIP_FM,
+	MODCOLOR_FXCHIP_PSG,
+	MODCOLOR_FXCHIP_FAMI,
 	MAX_MODCOLORS,
 	// Internal color codes (not saved to color preset files)
 	MODCOLOR_2NDHIGHLIGHT,
@@ -877,6 +881,8 @@ public:
 	Setting<bool> spcCompactRows;
 	// OpenFMT: .pt3 как точный лог регистров AY (true) или паттернами и инструментами.
 	Setting<bool> pt3RegisterLog;
+	// Подсказка с расшифровкой эффекта под мышью и после ввода в паттерне.
+	Setting<bool> patternEffectHints;
 
 	// Pattern Editor
 
@@ -1077,6 +1083,9 @@ public:
 	void SaveSettings();
 
 	static void GetDefaultColourScheme(std::array<COLORREF, MAX_MODCOLORS> &colours);
+	// Цвета команд чипов, которых нет в схеме (старые схемы и файлы .mptcolor):
+	// тон из стандартной схемы, яркость — как у прочих эффектов этой схемы.
+	static void FitChipEffectColours(std::array<COLORREF, MAX_MODCOLORS> &colours, const std::bitset<MAX_MODCOLORS> &present);
 
 	std::vector<uint32> GetSampleRates() const;
 

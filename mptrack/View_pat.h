@@ -245,6 +245,7 @@ public:
 	void UpdateColors();
 	void UpdateVisibileColumns(std::bitset<PatternCursor::numColumns> visibleColumns);
 
+	CString GetEffectDescription(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX channel, uint8 slot) const;
 	CString GetCursorDescription() const;
 
 	int GetXScrollPos() const { return m_nXScroll; }
@@ -387,6 +388,13 @@ public:
 	CFont m_scopeFont;
 	// Отмечено ли это окно как смотрящее на звук по каналам.
 	bool m_scopeUser = false;
+	// Подсказка после ввода эффекта: всплывает у ячейки и гаснет по таймеру.
+	CToolTipCtrl m_effectHint;
+	mpt::winstring m_effectHintText;
+	bool m_effectHintShown = false;
+	static constexpr UINT_PTR EffectHintTimer = 0x4648;
+	void ShowEffectHint(const PatternCursor &cell);
+	void HideEffectHint();
 	void UpdateAllVUMeters(Notification *pnotify);
 	void DrawDragSel(HDC hdc);
 	void OnDrawDragSel();
@@ -470,6 +478,7 @@ protected:
 	// cppcheck-suppress duplInheritedMember
 	afx_msg void OnSetFocus(CWnd *pOldWnd);
 	afx_msg void OnKillFocus(CWnd *pNewWnd);
+	afx_msg void OnTimer(UINT_PTR nIDEvent);
 	afx_msg void OnEditCut();
 	afx_msg void OnEditCopy();
 
@@ -658,6 +667,6 @@ public:
 
 DECLARE_FLAGSET(CViewPattern::PatternStatus);
 
-void getXParam(ModCommand::COMMAND command, PATTERNINDEX nPat, ROWINDEX nRow, CHANNELINDEX nChannel, const CSoundFile &sndFile, UINT &xparam, UINT &multiplier);
+void getXParam(ModCommand::COMMAND command, PATTERNINDEX nPat, ROWINDEX nRow, CHANNELINDEX nChannel, const CSoundFile &sndFile, UINT &xparam, UINT &multiplier, uint8 slot = 0);
 
 OPENMPT_NAMESPACE_END

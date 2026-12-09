@@ -10,6 +10,8 @@
 
 
 #include "stdafx.h"
+#include <shlwapi.h>
+#pragma comment(lib, "shlwapi.lib")
 #include "TrackerSettings.h"
 #include "ExceptionHandler.h"
 #include "HighDPISupport.h"
@@ -271,6 +273,7 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 	, twoSFCompactRows(conf, UL_("Import"), UL_("TwoSFCompactRows"), true)  // покадровый 2SF пролетает слишком быстро
 	, spcCompactRows(conf, UL_("Import"), UL_("SpcCompactRows"), false)
 	, pt3RegisterLog(conf, UL_("Import"), UL_("Pt3RegisterLog"), false)
+	, patternEffectHints(conf, UL_("Pattern Editor"), UL_("EffectHints"), true)
 	// Pattern Editor
 	, gbLoopSong(conf, UL_("Pattern Editor"), UL_("LoopSong"), true)
 	, gnPatternSpacing(conf, UL_("Pattern Editor"), UL_("Spacing"), 0)
@@ -427,13 +430,23 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 #endif
 	// Display (Colors)
 	GetDefaultColourScheme(rgbCustomColors);
-	for(int ncol = 0; ncol < MAX_MODCOLORS; ncol++)
 	{
-		const mpt::ustring colorName = MPT_UFORMAT("Color{}")(mpt::ufmt::dec0<2>(ncol));
-		rgbCustomColors[ncol] = conf.Read<uint32>(UL_("Display"), colorName, rgbCustomColors[ncol]);
-		// For old color schemes that don't have this color yet
-		if(ncol == MODCOLOR_BACKCURROW)
-			rgbCustomColors[MODCOLOR_BACKRECORDROW] = rgbCustomColors[MODCOLOR_BACKCURROW];
+		std::bitset<MAX_MODCOLORS> present;
+		for(int ncol = 0; ncol < MAX_MODCOLORS; ncol++)
+		{
+			const mpt::ustring colorName = MPT_UFORMAT("Color{}")(mpt::ufmt::dec0<2>(ncol));
+			const uint32 value = conf.Read<uint32>(UL_("Display"), colorName, uint32_max);
+			if(value != uint32_max)
+			{
+				rgbCustomColors[ncol] = value;
+				present.set(ncol);
+			}
+			// For old color schemes that don't have this color yet
+			if(ncol == MODCOLOR_BACKCURROW)
+				rgbCustomColors[MODCOLOR_BACKRECORDROW] = rgbCustomColors[MODCOLOR_BACKCURROW];
+		}
+		if(present.any())
+			FitChipEffectColours(rgbCustomColors, present);
 	}
 	// Paths
 	m_szKbdFile = conf.Read<mpt::PathString>(UL_("Paths"), UL_("Key_Config_File"), mpt::PathString());
@@ -1293,6 +1306,32 @@ void TrackerSettings::SetResamplerSettings(const CResamplerSettings &settings)
 }
 
 
+void TrackerSettings::FitChipEffectColours(std::array<COLORREF, MAX_MODCOLORS> &colours, const std::bitset<MAX_MODCOLORS> &present)
+{
+	static constexpr ModColor chipColours[] = {MODCOLOR_FXCHIP_FM, MODCOLOR_FXCHIP_PSG, MODCOLOR_FXCHIP_FAMI};
+	// Яркость и насыщенность берём у цветов панорамы, высоты и глобальных команд:
+	// они есть в любой схеме и подобраны под её фон.
+	int lumSum = 0, satSum = 0;
+	for(ModColor c : {MODCOLOR_PANNING, MODCOLOR_PITCH, MODCOLOR_GLOBALS})
+	{
+		WORD hue = 0, lum = 0, sat = 0;
+		ColorRGBToHLS(colours[c], &hue, &lum, &sat);
+		lumSum += lum;
+		satSum += sat;
+	}
+	std::array<COLORREF, MAX_MODCOLORS> defaults{};
+	GetDefaultColourScheme(defaults);
+	for(ModColor c : chipColours)
+	{
+		if(present[c])
+			continue;
+		WORD hue = 0, lum = 0, sat = 0;
+		ColorRGBToHLS(defaults[c], &hue, &lum, &sat);
+		colours[c] = ColorHLSToRGB(hue, static_cast<WORD>(lumSum / 3), static_cast<WORD>(std::max(satSum / 3, 120)));
+	}
+}
+
+
 void TrackerSettings::GetDefaultColourScheme(std::array<COLORREF, MAX_MODCOLORS> &colours)
 {
 	colours[MODCOLOR_BACKNORMAL] = RGB(0xFF, 0xFF, 0xFF);
@@ -1315,6 +1354,9 @@ void TrackerSettings::GetDefaultColourScheme(std::array<COLORREF, MAX_MODCOLORS>
 	colours[MODCOLOR_GLOBALS] = RGB(0x80, 0x00, 0x00);
 	colours[MODCOLOR_FXNORMAL] = RGB(0xB0, 0x50, 0xD0);
 	colours[MODCOLOR_FXVOLUME] = RGB(0x1E, 0xA0, 0x46);
+	colours[MODCOLOR_FXCHIP_FM] = RGB(0xC0, 0x30, 0x80);
+	colours[MODCOLOR_FXCHIP_PSG] = RGB(0x20, 0x70, 0xC0);
+	colours[MODCOLOR_FXCHIP_FAMI] = RGB(0xC0, 0x60, 0x10);
 	// VU-Meters
 	colours[MODCOLOR_VUMETER_LO] = RGB(0x00, 0xC8, 0x00);
 	colours[MODCOLOR_VUMETER_MED] = RGB(0xFF, 0xC8, 0x00);
