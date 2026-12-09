@@ -14,6 +14,7 @@
 #include "Globals.h"
 #include "Childfrm.h"
 #include "Ctrl_com.h"
+#include "Ctrl_chips.h"
 #include "Ctrl_pianoroll.h"
 #include "Ctrl_gen.h"
 #include "Ctrl_ins.h"
@@ -383,6 +384,9 @@ bool CModControlView::SetActivePage(Page page, LPARAM lParam)
 		case IDD_CONTROL_INSTRUMENTS:
 			page = Page::Instruments;
 			break;
+		case IDD_CONTROL_CHIPS:
+			page = Page::Chips;
+			break;
 		case IDD_CONTROL_PIANOROLL:
 			page = Page::PianoRoll;
 			break;
@@ -458,6 +462,9 @@ CModControlDlg *CModControlView::CreatePage(UINT nID)
 		break;
 	case IDD_CONTROL_INSTRUMENTS:
 		pDlg = new CCtrlInstruments(*this, *GetDocument());
+		break;
+	case IDD_CONTROL_CHIPS:
+		pDlg = new CCtrlChips(*this, *GetDocument());
 		break;
 	case IDD_CONTROL_PIANOROLL:
 		pDlg = new CCtrlPianoRoll(*this, *GetDocument());
@@ -555,6 +562,9 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 			//mask |= 32; //rewbs.graph
 			nCount++;
 		}
+		// Осциллографы каналов есть у любой песни.
+		mask |= 64;
+		nCount++;
 		// Пианоролл есть у любой песни.
 		mask |= 128;
 		nCount++;
@@ -571,6 +581,7 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 			if (mask & 8) m_TabCtrl.InsertItem(count++, _T("Instruments"), IDD_CONTROL_INSTRUMENTS, IMAGE_INSTRUMENTS);
 			//if (mask & 32) m_TabCtrl.InsertItem(count++, _T("Graph"), IDD_CONTROL_GRAPH, IMAGE_GRAPH); //rewbs.graph
 			if (mask & 128) m_TabCtrl.InsertItem(count++, _T("Piano Roll"), IDD_CONTROL_PIANOROLL, IMAGE_PATTERNS);
+			if (mask & 64) m_TabCtrl.InsertItem(count++, _T("Scopes"), IDD_CONTROL_CHIPS, IMAGE_CHIP);
 			// Комментарии — последней вкладкой.
 			if (mask & 16) m_TabCtrl.InsertItem(count++, _T("Comments"), IDD_CONTROL_COMMENTS, IMAGE_COMMENTS);
 		}

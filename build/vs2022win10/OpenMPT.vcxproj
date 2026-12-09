@@ -1738,10 +1738,12 @@
     <ClInclude Include="..\..\mptrack\ColourEdit.h" />
     <ClInclude Include="..\..\mptrack\CommandSet.h" />
     <ClInclude Include="..\..\mptrack\Ctrl_com.h" />
+    <ClInclude Include="..\..\mptrack\Ctrl_chips.h" />
     <ClInclude Include="..\..\mptrack\Ctrl_pianoroll.h" />
     <ClInclude Include="..\..\mptrack\View_pianoroll.h" />
     <ClInclude Include="..\..\mptrack\PluginChain.h" />
     <ClInclude Include="..\..\mptrack\PluginChainCtrl.h" />
+    <ClInclude Include="..\..\mptrack\View_chips.h" />
     <ClInclude Include="..\..\mptrack\Ctrl_gen.h" />
     <ClInclude Include="..\..\mptrack\Ctrl_ins.h" />
     <ClInclude Include="..\..\mptrack\Ctrl_pat.h" />
@@ -1789,6 +1791,7 @@
     <ClInclude Include="..\..\mptrack\PSGMacroCtrl.h" />
     <ClInclude Include="..\..\mptrack\ScopeBuffer.h" />
     <ClInclude Include="..\..\mptrack\ScopeCtrl.h" />
+    <ClInclude Include="..\..\mptrack\ChannelScopeGrid.h" />
     <ClInclude Include="..\..\mptrack\PSRatioCalc.h" />
     <ClInclude Include="..\..\mptrack\PathConfigDlg.h" />
     <ClInclude Include="..\..\mptrack\PatternClipboard.h" />
@@ -2220,10 +2223,12 @@
     <ClCompile Include="..\..\mptrack\ColourEdit.cpp" />
     <ClCompile Include="..\..\mptrack\CommandSet.cpp" />
     <ClCompile Include="..\..\mptrack\Ctrl_com.cpp" />
+    <ClCompile Include="..\..\mptrack\Ctrl_chips.cpp" />
     <ClCompile Include="..\..\mptrack\Ctrl_pianoroll.cpp" />
     <ClCompile Include="..\..\mptrack\View_pianoroll.cpp" />
     <ClCompile Include="..\..\mptrack\PluginChain.cpp" />
     <ClCompile Include="..\..\mptrack\PluginChainCtrl.cpp" />
+    <ClCompile Include="..\..\mptrack\View_chips.cpp" />
     <ClCompile Include="..\..\mptrack\Ctrl_gen.cpp" />
     <ClCompile Include="..\..\mptrack\Ctrl_ins.cpp" />
     <ClCompile Include="..\..\mptrack\Ctrl_pat.cpp" />
@@ -2275,6 +2280,7 @@
     <ClCompile Include="..\..\mptrack\PSGInstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PSGMacroCtrl.cpp" />
     <ClCompile Include="..\..\mptrack\ScopeCtrl.cpp" />
+    <ClCompile Include="..\..\mptrack\ChannelScopeGrid.cpp" />
     <ClCompile Include="..\..\mptrack\PSRatioCalc.cpp" />
     <ClCompile Include="..\..\mptrack\PathConfigDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PatternClipboard.cpp" />
