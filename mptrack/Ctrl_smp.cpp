@@ -101,6 +101,7 @@ BEGIN_MESSAGE_MAP(CCtrlSamples, CModControlDlg)
 	ON_COMMAND(ID_SAMPLE_ALL_TO_OPM,	&CCtrlSamples::OnConvertAllToOPM)
 	ON_COMMAND(ID_SAMPLE_OPL_TO_OPN2,	&CCtrlSamples::OnOPLToOPN2)
 	ON_COMMAND(ID_SAMPLE_OPL_TO_OPM,	&CCtrlSamples::OnOPLToOPM)
+	ON_COMMAND(ID_SAMPLE_OPL_TO_OPZ,	&CCtrlSamples::OnOPLToOPZ)
 	
 	ON_EN_CHANGE(IDC_SAMPLE_NAME,		&CCtrlSamples::OnNameChanged)
 	ON_EN_CHANGE(IDC_SAMPLE_FILENAME,	&CCtrlSamples::OnFileNameChanged)
@@ -1374,6 +1375,7 @@ void CCtrlSamples::OnTbnDropDownToolBar(NMHDR *pNMHDR, LRESULT *pResult)
 			menu.AppendMenu(MF_STRING | (hasOPN2 ? 0 : MF_DISABLED), ID_SAMPLE_ALL_TO_OPM, _T("Convert All YM2612 Instruments to YM215&1"));
 			menu.AppendMenu(MF_STRING | (oplOK ? 0 : MF_DISABLED), ID_SAMPLE_OPL_TO_OPN2, _T("Convert All OPL Instruments to YM2612"));
 			menu.AppendMenu(MF_STRING | (oplOK ? 0 : MF_DISABLED), ID_SAMPLE_OPL_TO_OPM, _T("Convert All OPL Instruments to YM2151"));
+			menu.AppendMenu(MF_STRING | (oplOK ? 0 : MF_DISABLED), ID_SAMPLE_OPL_TO_OPZ, _T("Convert All OPL Instruments to YM2414"));
 		}
 		menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, x, y, this);
 		menu.DestroyMenu();
@@ -3292,7 +3294,7 @@ void CCtrlSamples::ConvertAllFM(bool toOPM)
 }
 
 
-void CCtrlSamples::ConvertAllOPL(bool opm)
+void CCtrlSamples::ConvertAllOPL(bool opm, bool opz)
 {
 	if(m_sndFile.GetType() != MOD_TYPE_MPT)
 		return;
@@ -3302,20 +3304,20 @@ void CCtrlSamples::ConvertAllOPL(bool opm)
 	{
 		const ModSample &sample = m_sndFile.GetSample(smp);
 		if(sample.isOPN2)
-			hadTarget |= sample.isOPM == opm;
+			hadTarget |= sample.isOPM == opm && sample.isOPZ == opz;
 		else if(sample.uFlags[CHN_ADLIB] && !sample.psg)
 			sources.push_back(smp);
 	}
 	if(sources.empty())
 		return;
-	const char *description = opm ? "Convert OPL to YM2151" : "Convert OPL to YM2612";
+	const char *description = opz ? "Convert OPL to YM2414" : opm ? "Convert OPL to YM2151" : "Convert OPL to YM2612";
 	for(SAMPLEINDEX smp : sources)
 		m_modDoc.GetSampleUndo().PrepareUndo(smp, sundo_none, description);
 	uint8 lost = 0;
 	{
 		CriticalSection cs;
 		for(SAMPLEINDEX smp : sources)
-			lost |= FMVoice::ConvertOPLSample(m_sndFile.GetSample(smp), opm);
+			lost |= FMVoice::ConvertOPLSample(m_sndFile.GetSample(smp), opm, opz);
 		// Голосов у OPL3 до 18: микросхем ставим столько, чтобы хватило всем
 		// каналам песни (у YM2612 по 6 голосов, у YM2151 по 8).
 		const int voices = std::min<int>(m_sndFile.GetNumChannels(), 18);
@@ -3323,20 +3325,21 @@ void CCtrlSamples::ConvertAllOPL(bool opm)
 		uint8 &count = m_sndFile.m_fmChipCount[opm ? 1 : 0];
 		count = static_cast<uint8>(std::clamp<int>(std::max<int>(count, (voices + perChip - 1) / perChip), 1, 4));
 		if(!hadTarget)
-			m_sndFile.m_chipVolume[opm ? ChipOPM : ChipOPN2] = m_sndFile.m_chipVolume[ChipOPL];
+			m_sndFile.m_chipVolume[opz ? ChipOPZ : opm ? ChipOPM : ChipOPN2] = m_sndFile.m_chipVolume[ChipOPL];
 	}
 	for(SAMPLEINDEX smp : sources)
 		m_modDoc.UpdateOPLInstrument(smp);
 	SetModified(SampleHint().Info().Data().Names(), true, false);
 	CString message;
-	message.Format(_T("%u OPL instrument(s) moved to the %s."), static_cast<unsigned>(sources.size()), opm ? _T("YM2151") : _T("YM2612"));
+	message.Format(_T("%u OPL instrument(s) moved to the %s."), static_cast<unsigned>(sources.size()), opz ? _T("YM2414") : opm ? _T("YM2151") : _T("YM2612"));
 	if(lost & FMVoice::LostWaveform)
-		message += _T("\nThe YM2612 and YM2151 only have sine waves: other OPL waveforms were rebuilt from harmonics on the free operators (approximate).");
+		message += opz ? _T("\nThe YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were rebuilt from harmonics on the free operators (approximate).")
+			: _T("\nThe YM2612 and YM2151 only have sine waves: other OPL waveforms were rebuilt from harmonics on the free operators (approximate).");
 	if(lost & FMVoice::LostRatio)
 		message += _T("\nSome harmonics require frequency ratios that the YM cannot represent and were approximated with the nearest available ratio.");
 	if(lost & FMVoice::LostKSL)
 		message += _T("\nKey scale level (quieter towards the top) has no counterpart: its level in the middle of the keyboard was added to the operator.");
-	Reporting::Information(message, opm ? _T("Convert to YM2151") : _T("Convert to YM2612"));
+	Reporting::Information(message, opz ? _T("Convert to YM2414") : opm ? _T("Convert to YM2151") : _T("Convert to YM2612"));
 }
 
 

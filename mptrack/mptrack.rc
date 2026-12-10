@@ -736,7 +736,7 @@ EXSTYLE WS_EX_ACCEPTFILES
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
     CONTROL         "Additive Synthesis",IDC_CHECK1,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,6,7,174,10
-    LTEXT           "Modulation Feedback:",IDC_STATIC,216,8,72,8
+    LTEXT           "Feedback:",IDC_STATIC,250,8,36,8
     CONTROL         "",IDC_SLIDER1,"msctls_trackbar32",TBS_AUTOTICKS | TBS_TOOLTIPS | WS_TABSTOP,288,6,108,12
     GROUPBOX        "Carrier",IDC_STATIC,6,24,198,230
     LTEXT           "Attack Rate:",IDC_STATIC,12,38,72,8

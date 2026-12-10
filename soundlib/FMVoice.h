@@ -63,6 +63,7 @@ struct Operator
 	double releaseDbs = 0.0;     // после отпускания клавиши
 	bool tremolo = false;        // оператор слушает LFO по громкости
 	uint8 waveform = 0;          // 0 — синус; у OPL ещё 1-7
+	uint8 opzWave = 0;           // форма волны YM2414, если она есть у чипа напрямую
 	bool silent = false;         // оператор не звучит и ни на что не влияет
 };
 
@@ -160,9 +161,18 @@ inline Operator MakePartial(const Operator &base, const Partial &part)
 	Operator op = base;
 	op.ratio = base.ratio * part.multiple;
 	op.levelDb = base.levelDb - part.db;
+	// Синусная составляющая сама по себе; готовая форма YM2414 переносится
+	// только вместе с основной частотой (у неё одна составляющая — она сама).
+	if(base.waveform != 0 || part.multiple != 1 || part.db != 0)
+		op.opzWave = 0;
 	op.waveform = 0;
 	return op;
 }
+
+// Формы OPL, которые у YM2414 есть один в один: полусинус (OPL 1 = OPZ 2),
+// синус в чётных полупериодах (4 = 4) и модуль синуса в чётных полупериодах
+// (5 = 6). Остальные (2, 3, 6, 7) собираются из гармоник, как у YM2612.
+inline constexpr int8 OPZWaveForOPL[8] = {0, 2, -1, -1, 4, 6, -1, -1};
 
 // OPL: модулятор и несущая. Без форм волны FM-пара ложится в алгоритм 4
 // (1→2, 3→4), сложение — в алгоритм 7, операторы 3 и 4 молчат. Форма волны
@@ -174,7 +184,7 @@ inline Operator MakePartial(const Operator &base, const Partial &part)
 // Собирать ли формы волны из гармоник (выключается только для сравнения).
 inline bool ApproximateWaveforms = true;
 
-inline Voice FromOPL(const OPLPatch &patch)
+inline Voice FromOPL(const OPLPatch &patch, bool opz = false)
 {
 	static constexpr double oplMul[16] = {0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 12, 12, 15, 15};
 	Voice v;
@@ -199,6 +209,11 @@ inline Voice FromOPL(const OPLPatch &patch)
 		op.sustainDbs = (flags & OPL::SUSTAIN_ON) ? 0.0 : op.releaseDbs;
 		op.tremolo = (flags & OPL::TREMOLO_ON) != 0;
 		op.waveform = ApproximateWaveforms ? (patch[8 + o] & 0x07) : 0;
+		if(opz && OPZWaveForOPL[patch[8 + o] & 0x07] >= 0)
+		{
+			op.opzWave = static_cast<uint8>(OPZWaveForOPL[patch[8 + o] & 0x07]);
+			op.waveform = 0;
+		}
 		vibrato |= (flags & OPL::VIBRATO_ON) != 0;
 		tremolo |= op.tremolo;
 	}
@@ -279,12 +294,12 @@ inline Voice FromOPL(const OPLPatch &patch)
 }
 
 // Формы волны пересобираются из ограниченного числа гармоник, KSL усреднён.
-inline uint8 OPLLosses(const OPLPatch &patch)
+inline uint8 OPLLosses(const OPLPatch &patch, bool opz = false)
 {
 	uint8 lost = LostNothing;
 	for(int o = 0; o < 2; o++)
 	{
-		if(patch[8 + o] & 0x07)
+		if((patch[8 + o] & 0x07) && !(opz && OPZWaveForOPL[patch[8 + o] & 0x07] >= 0))
 			lost |= LostWaveform;
 		if(patch[2 + o] & OPL::KSL_MASK)
 			lost |= LostKSL;
@@ -325,8 +340,11 @@ inline int NormalizeOPLPitch(Voice &voice, uint32 &c5Speed)
 }
 
 // В патч YM2612 (opm = false) или YM2151. sourceChip — чей уровень несущих взять за образец.
-inline void ToOPN(const Voice &v, Chip sourceChip, bool opm, OPN2Patch &patch, FMLfo &lfo, int pitchOctaves = 0)
+// opz — ещё и формы волны YM2414 (тогда opm тоже должен стоять).
+inline void ToOPN(const Voice &v, Chip sourceChip, bool opm, OPN2Patch &patch, FMLfo &lfo, int pitchOctaves = 0, OPZExtra *opz = nullptr)
 {
+	if(opz)
+		opz->fill(0);
 	const Chip chip = opm ? ChipOPM : ChipOPN2;
 	patch.fill(0);
 	patch[0] = static_cast<uint8>((v.algorithm & 7) | ((v.feedback & 7) << 3));
@@ -367,6 +385,8 @@ inline void ToOPN(const Voice &v, Chip sourceChip, bool opm, OPN2Patch &patch, F
 		const int rr = NearestRate(op.releaseDbs, 0, 15, [&](int r) { return ReleaseSpeed(chip, r); });
 		reg[5] = static_cast<uint8>((d1l << 4) | rr);
 		reg[6] = 0;
+		if(opz)
+			(*opz)[o] = static_cast<uint8>((op.opzWave & 7) << 4);
 	}
 	// LFO сначала в шкале YM2612, затем, если нужно, теми же правилами в YM2151.
 	lfo = DefaultFMLfo;
@@ -381,15 +401,17 @@ inline void ToOPN(const Voice &v, Chip sourceChip, bool opm, OPN2Patch &patch, F
 		FMConvert::ConvertLfo(lfo, true);
 }
 
-// Инструмент OPL в сэмпле — на YM2612 или YM2151. Возвращает потери.
-inline uint8 ConvertOPLSample(ModSample &sample, bool opm)
+// Инструмент OPL в сэмпле — на YM2612, YM2151 или YM2414 (opz, тогда и opm).
+// Возвращает потери.
+inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
 {
 	if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg)
 		return LostNothing;
+	opm |= opz;
 	const OPLPatch opl = sample.adlib;
-	Voice voice = FromOPL(opl);
+	Voice voice = FromOPL(opl, opz);
 	const int pitchOctaves = NormalizeOPLPitch(voice, sample.nC5Speed);
-	ToOPN(voice, ChipOPL, opm, sample.opn2, sample.fmLfo, pitchOctaves);
+	ToOPN(voice, ChipOPL, opm, sample.opn2, sample.fmLfo, pitchOctaves, opz ? &sample.opz : nullptr);
 	// Retain the original TL-dependent OPL volume law and filter-envelope
 	// control of the source modulator, independently of the YM topology.
 	sample.fmOplVolume = {static_cast<uint8>(0x80 | ((opl[10] & OPL::CONNECTION_BIT) ? 0x10 : 0)), 0xFF, 0xFF, 0xFF, 0xFF};
@@ -416,12 +438,15 @@ inline uint8 ConvertOPLSample(ModSample &sample, bool opm)
 		if(mod)
 			sample.fmOplVolume[0] |= uint8(1u << o);
 	}
-	uint8 lost = static_cast<uint8>(OPLLosses(opl) & ~LostKSL);
+	uint8 lost = static_cast<uint8>(OPLLosses(opl, opz) & ~LostKSL);
 	for(const auto &op : voice.ops)
 		if(!op.silent && (op.ratio > 15.0 || (op.ratio != 0.5 && op.ratio != std::floor(op.ratio))))
 			lost |= LostRatio;
 	sample.isOPN2 = true;
 	sample.isOPM = opm;
+	sample.isOPZ = opz;
+	if(!opz)
+		sample.opz = {};
 	return lost;
 }
 

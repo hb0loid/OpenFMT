@@ -95,6 +95,7 @@ class OPLInstrDlg : public DialogBase
 	void OnConvertChip();
 	void OnOPLToOPN2();
 	void OnOPLToOPM();
+	void OnOPLToOPZ();
 	// Десятый ряд оператора: SSG-EG у YM2612, Detune 2 у YM2151. Нарисованных
 	// в ресурсах элементов для него нет, они создаются в OnInitDialog.
 	CStatic m_extraLabel[4];
@@ -115,7 +116,7 @@ class OPLInstrDlg : public DialogBase
 	// YM2612 <-> YM2151 для этого инструмента.
 	CButton m_convertButton;
 	// OPL -> YM2612 / YM2151.
-	CButton m_toOPN2Button, m_toOPMButton;
+	CButton m_toOPN2Button, m_toOPMButton, m_toOPZButton;
 	// LFO: флажок AM у каждого оператора и строка над операторами —
 	// чувствительность канала, а также общий LFO чипа, если инструмент его задаёт.
 	CButton m_amCheck[4];

@@ -434,25 +434,26 @@ void CViewSample::ConvertFMInstrument(int target)
 	{
 		if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg || sndFile.GetType() != MOD_TYPE_MPT)
 			return;
-		const bool opm = target == 2;
-		modDoc->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, opm ? "Convert OPL to YM2151" : "Convert OPL to YM2612");
+		const bool opz = target == 3, opm = target >= 2;
+		modDoc->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, opz ? "Convert OPL to YM2414" : opm ? "Convert OPL to YM2151" : "Convert OPL to YM2612");
 		uint8 lost;
 		{
 			CriticalSection cs;
-			lost = FMVoice::ConvertOPLSample(sample, opm);
+			lost = FMVoice::ConvertOPLSample(sample, opm, opz);
 		}
 		modDoc->UpdateOPLInstrument(m_nSample);
 		SetModified(SampleHint().Info().Data(), true, false);
 		UpdateOPLEditor();
 		CString message;
 		if(lost & FMVoice::LostWaveform)
-			message += _T("The YM2612 and YM2151 only have sine waves: other OPL waveforms were rebuilt from harmonics on the free operators (approximate).\n");
+			message += opz ? _T("The YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were rebuilt from harmonics on the free operators (approximate).\n")
+				: _T("The YM2612 and YM2151 only have sine waves: other OPL waveforms were rebuilt from harmonics on the free operators (approximate).\n");
 		if(lost & FMVoice::LostRatio)
 			message += _T("Some harmonics require frequency ratios that the YM cannot represent and were approximated with the nearest available ratio.\n");
 		if(lost & FMVoice::LostKSL)
 			message += _T("Key scale level (quieter towards the top) has no counterpart: its level in the middle of the keyboard was added to the operator.\n");
 		if(!message.IsEmpty())
-			Reporting::Information(message, opm ? _T("Convert to YM2151") : _T("Convert to YM2612"));
+			Reporting::Information(message, opz ? _T("Convert to YM2414") : opm ? _T("Convert to YM2151") : _T("Convert to YM2612"));
 		return;
 	}
 	if(!sample.isOPN2)

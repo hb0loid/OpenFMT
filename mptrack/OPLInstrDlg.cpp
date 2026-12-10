@@ -635,6 +635,7 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_COMMAND(2722, &OPLInstrDlg::OnOPLToOPN2)
 	ON_CONTROL_RANGE(BN_CLICKED, 2760, 2767, &OPLInstrDlg::OnOperatorListen)
 	ON_COMMAND(2723, &OPLInstrDlg::OnOPLToOPM)
+	ON_COMMAND(2726, &OPLInstrDlg::OnOPLToOPZ)
 	ON_CONTROL_RANGE(BN_CLICKED, 2732, 2753, &OPLInstrDlg::OnExtraClicked)
 	ON_CONTROL_RANGE(CBN_SELCHANGE, 2810, 2813, &OPLInstrDlg::OnExtraClicked)
 	ON_MESSAGE(WM_MOD_DRAGONDROPPING, &OPLInstrDlg::OnDragonDropping)
@@ -1121,7 +1122,7 @@ void OPLInstrDlg::CreateExtraControls()
 	}
 	// Кнопка случайного патча. У YM2612 её ставит раскладка, у OPL — сюда:
 	// в просвет между флажком и обратной связью в верхней строке.
-	CRect button(182, 5, 182 + 32, 5 + 13);
+	CRect button(m_isOPN2 ? 182 : 214, 5, (m_isOPN2 ? 182 : 214) + 32, 5 + 13);
 	MapDialogRect(button);
 	m_randomButton.Create(_T("Random"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, button, this, RandomButtonId);
 	m_randomButton.SetFont(font);
@@ -1140,13 +1141,16 @@ void OPLInstrDlg::CreateExtraControls()
 			additive->MoveWindow(check);
 		}
 		const DWORD enabled = (m_sndFile.GetType() == MOD_TYPE_MPT) ? 0 : WS_DISABLED;
-		CRect toOPN2(90, 5, 90 + 44, 5 + 13), toOPM(136, 5, 136 + 44, 5 + 13);
+		CRect toOPN2(88, 5, 88 + 40, 5 + 13), toOPM(130, 5, 130 + 40, 5 + 13), toOPZ(172, 5, 172 + 40, 5 + 13);
 		MapDialogRect(toOPN2);
 		MapDialogRect(toOPM);
+		MapDialogRect(toOPZ);
 		m_toOPN2Button.Create(_T("To YM2612"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, toOPN2, this, 2722);
 		m_toOPN2Button.SetFont(font);
 		m_toOPMButton.Create(_T("To YM2151"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, toOPM, this, 2723);
 		m_toOPMButton.SetFont(font);
+		m_toOPZButton.Create(_T("To YM2414"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, toOPZ, this, 2726);
+		m_toOPZButton.SetFont(font);
 		// Огибающие внизу рамок (несущая слева, модулятор справа) и схема под ними.
 		const auto placeAt = [this](CWnd &wnd, int x, int y, int w, int h)
 		{
@@ -1194,6 +1198,12 @@ void OPLInstrDlg::OnOPLToOPN2()
 void OPLInstrDlg::OnOPLToOPM()
 {
 	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM, 2);
+}
+
+
+void OPLInstrDlg::OnOPLToOPZ()
+{
+	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM, 3);
 }
 
 
@@ -1597,6 +1607,8 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 		return _T("Move this OPL instrument to the YM2612 (undo with Ctrl+Z)");
 	if(id == 2723)
 		return _T("Move this OPL instrument to the YM2151 (undo with Ctrl+Z)");
+	if(id == 2726)
+		return _T("Move this OPL instrument to the YM2414: it has some of the OPL waveforms (undo with Ctrl+Z)");
 	if(id == AlgorithmViewId && m_algorithmView.IsOPL())
 		return m_algorithmView.GetAlgorithm() ? _T("Additive: modulator and carrier are both heard, added together (two sines, or two waveforms).")
 			: _T("FM: the modulator (M) is not heard, it changes the carrier's (C) tone. Modulator volume = brightness.");
