@@ -167,8 +167,9 @@ protected:
 	afx_msg void OnInitOPLInstrument();
 	afx_msg void OnInitOPN2Instrument();
 	afx_msg void OnInitOPMInstrument();
+	afx_msg void OnInitOPZInstrument();
 	afx_msg void OnInitPSGInstrument();
-	void InitFMInstrument(bool opn2, bool opm = false);
+	void InitFMInstrument(bool opn2, bool opm = false, bool opz = false);
 	// Все FM-инструменты песни одного чипа — на другой (и команды LFO в узорах).
 	void ConvertAllFM(bool toOPM);
 	afx_msg void OnConvertAllToOPN2() { ConvertAllFM(false); }

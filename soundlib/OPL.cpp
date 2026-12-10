@@ -947,7 +947,7 @@ bool OPL::HasChipVoiceOverflow() const
 	if(m_ay && m_ay->GetVoiceSteals() != 0) return true;
 	if(!m_opn2) return false;
 	const auto &steals = m_opn2->GetVoiceSteals();
-	return steals[0] != 0 || steals[1] != 0;
+	return std::any_of(steals.begin(), steals.end(), [](uint32 s) { return s != 0; });
 }
 
 

@@ -1,7 +1,7 @@
 /*
  * OPN2.h
  * ------
- * Purpose: Native Yamaha FM voices (YM2612 and YM2151) driven by the tracker mixer.
+ * Purpose: Native Yamaha FM voices (YM2612, YM2151 and YM2414/OPZ) driven by the tracker mixer.
  * Notes  : One chip instance serves all of its own channels, the way OpenMPT drives
  *          the OPL. Channel volume is applied to the total level of the operators that
  *          reach the output, panning is applied through the chip's own output enable
@@ -19,6 +19,7 @@
 #include "BlipKernel.h"
 #include "../include/ymfm/ymfm_opn.h"
 #include "../include/ymfm/ymfm_opm.h"
+#include "../include/ymfm/ymfm_opz.h"
 
 #include <algorithm>
 #include <cmath>
@@ -65,6 +66,8 @@ private:
 	struct Slot
 	{
 		OPN2Patch patch = DefaultOPN2Patch;
+		OPZExtra opz{};  // формы волны и прочее YM2414
+		uint8 opzKf = 0;  // последний KF (0x30) YM2414: в его бите 0 живёт панорама
 		uint8 opMute = 0;  // операторы, заглушённые в редакторе
 		// Patch таким, каким его дал инструмент, до правок эффектами 12xx–15xx,
 		// и сами эти правки. У Furnace уровень оператора живёт в канале и
@@ -107,6 +110,8 @@ private:
 		// обычной ym2612 выход заметно шумит.
 		std::unique_ptr<ymfm::ym3438> opn;
 		std::unique_ptr<ymfm::ym2151> opm;
+		// YM2414 (OPZ): раскладка регистров YM2151, поэтому isOPM у него тоже стоит.
+		std::unique_ptr<ymfm::ym2414> opz;
 		std::array<Slot, OPMChannels> slots;
 		uint32 rate = 0;
 		uint64 phase = 0;
@@ -126,6 +131,7 @@ private:
 		std::vector<RouteOut> routes;
 		size_t next = 0;
 		bool isOPM = false;
+		bool isOPZ = false;
 		bool lfoRestart = false;  // LFO выключен на один отсчёт ради сброса фазы
 		bool keyPending = false;  // Хоть у одного голоса ключ ждёт постановки
 		bool clockStale = false;  // Чип простаивал, счётчики отстали от песни
@@ -140,7 +146,8 @@ private:
 		uint8 extKeys = 0, extMuted = 0;
 
 		uint8 NumChannels() const { return isOPM ? OPMChannels : OPN2Channels; }
-		bool Exists() const { return opn != nullptr || opm != nullptr; }
+		bool Exists() const { return opn != nullptr || opm != nullptr || opz != nullptr; }
+		size_t Type() const { return isOPZ ? 2 : (isOPM ? 1 : 0); }
 	};
 
 public:
@@ -148,11 +155,13 @@ public:
 	// умолчанию один, как у настоящей приставки и у импорта из Furnace.
 	static constexpr uint8 MaxChipsPerType = 4;
 protected:
-	// 0..3 — YM2612, 4..7 — YM2151.
-	std::array<Chip, MaxChipsPerType * 2> m_chips;
-	std::array<uint8, 2> m_chipCount{1, 1};
-	std::array<size_t, 2> m_nextSteal{};
-	std::array<uint32, 2> m_voiceSteals{};
+	// 0..3 — YM2612, 4..7 — YM2151, 8..11 — YM2414 (OPZ).
+	static constexpr size_t ChipTypes = 3;
+	static size_t TypeOf(const ModSample &sample) { return sample.isOPZ ? 2 : (sample.isOPM ? 1 : 0); }
+	std::array<Chip, MaxChipsPerType * ChipTypes> m_chips;
+	std::array<uint8, ChipTypes> m_chipCount{1, 1, 1};
+	std::array<size_t, ChipTypes> m_nextSteal{};
+	std::array<uint32, ChipTypes> m_voiceSteals{};
 	uint16 m_fnumFloor = DefaultFnumFloor;
 	uint8 m_lfoSpeed = 0x08;  // Регистр 0x22 YM2612 для новых чипов
 	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни
@@ -178,6 +187,10 @@ protected:
 		{
 			chip.opm->write_address(static_cast<uint8>(reg));
 			chip.opm->write_data(value);
+		} else if(chip.opz)
+		{
+			chip.opz->write_address(static_cast<uint8>(reg));
+			chip.opz->write_data(value);
 		} else if(chip.opn)
 		{
 			if(reg & 0x100)
@@ -220,15 +233,24 @@ protected:
 		return static_cast<uint8>(std::min<int>(MaxLevel, baseLevel + missing));
 	}
 
-	void InitChip(Chip &chip, bool useOPM)
+	void InitChip(Chip &chip, size_t type)
 	{
+		const bool useOPM = type >= 1;
 		chip.isOPM = useOPM;
+		chip.isOPZ = type == 2;
 		// Очерёдность отнятия голосов сбрасывается вместе с первым чипом типа,
 		// как раньше сбрасывался счётчик внутри чипа: иначе после перемотки
 		// ноты попадали бы в другие голоса, чем при игре с начала.
-		if(&chip == &m_chips[useOPM ? MaxChipsPerType : 0])
-			m_nextSteal[useOPM ? 1 : 0] = 0;
-		if(useOPM)
+		if(&chip == &m_chips[type * MaxChipsPerType])
+			m_nextSteal[type] = 0;
+		if(chip.isOPZ)
+		{
+			// Тактовая частота YM2414 — как у YM2151 (так считает и Furnace).
+			if(!chip.opz)
+				chip.opz = std::make_unique<ymfm::ym2414>(chip.host);
+			chip.opz->reset();
+			chip.rate = chip.opz->sample_rate(OPMClock);
+		} else if(useOPM)
 		{
 			if(!chip.opm)
 				chip.opm = std::make_unique<ymfm::ym2151>(chip.host);
@@ -268,7 +290,20 @@ protected:
 		// скорости (0x22 = 8), у YM2151 глубины AM и PM на максимуме, скорость 0,
 		// форма пила. Тогда инструмент с чувствительностью AMS/FMS качает
 		// звук сразу, как и в Furnace.
-		if(useOPM)
+		if(chip.isOPZ)
+		{
+			// Сброс YM2414, как у Furnace: режим OPZ, моно-бит, оба LFO стоят
+			// с глубинами на максимуме.
+			Write(chip, 0x15, 0x01);
+			Write(chip, 0x0A, 0x04);
+			Write(chip, 0x18, static_cast<uint8>(std::max<int16>(m_opmLfo, 0)));
+			Write(chip, 0x16, 0x00);
+			Write(chip, 0x19, 0x7F);
+			Write(chip, 0x19, 0x80 | 0x7F);
+			Write(chip, 0x17, 0x7F);
+			Write(chip, 0x17, 0x80 | 0x7F);
+			Write(chip, 0x1B, 0x00);
+		} else if(useOPM)
 		{
 			// Furnace после сброса держит LFO YM2151 в сбросе (бит 1 регистра
 			// 0x01): счётчик стоит на нуле, пока LFO не включат.
@@ -450,7 +485,15 @@ protected:
 	{
 		const Slot &slot = chip.slots[channel];
 		const uint8 algorithmFeedback = slot.patch[0] & 0x3F;
-		if(chip.isOPM)
+		if(chip.isOPZ)
+		{
+			// YM2414: бит 7 регистра 0x20 — правый выход, бит 0 регистра KF
+			// (0x30) — «оба»; без обоих звучит левый. Бит 6 занимать нельзя.
+			// Заглушённый голос молчит через уровни операторов.
+			Write(chip, ChannelRegister(chip, channel, 0x20), static_cast<uint8>(algorithmFeedback | (slot.panning >= 0 ? 0x80 : 0x00)));
+			Write(chip, ChannelRegister(chip, channel, 0x30), OPZKeyFraction(slot, slot.opzKf));
+			Write(chip, ChannelRegister(chip, channel, 0x38), static_cast<uint8>(((slot.lfo[FMLfoFMS] & 7) << 4) | (slot.lfo[FMLfoAMS] & 3)));
+		} else if(chip.isOPM)
 		{
 			const uint8 outputs = slot.muted ? 0x00 : (slot.panning < 0 ? 0x40 : slot.panning > 0 ? 0x80 : 0xC0);
 			Write(chip, ChannelRegister(chip, channel, 0x20), static_cast<uint8>(algorithmFeedback | outputs));
@@ -463,6 +506,11 @@ protected:
 			// Тот же регистр, что панорама: AMS в битах 4-5, FMS в битах 0-2.
 			Write(chip, ChannelRegister(chip, channel, 0xB4), static_cast<uint8>(outputs | ((slot.lfo[FMLfoAMS] & 3) << 4) | (slot.lfo[FMLfoFMS] & 7)));
 		}
+	}
+
+	static uint8 OPZKeyFraction(const Slot &slot, uint8 kf)
+	{
+		return static_cast<uint8>((kf & 0xFC) | (slot.panning == 0 ? 1 : 0));
 	}
 
 	// The original OPL channel frequency sets KSL, not an operator harmonic.
@@ -547,8 +595,16 @@ protected:
 			{
 				if(reg == LevelRegister)
 					continue;  // Written by WriteLevels, which folds in the channel volume
-				const uint8 mask = chip.isOPM ? OPMRegisterMask[reg] : OPN2RegisterMask[reg];
+				// У YM2414 бит 5 регистра KS/AR — фиксированная частота оператора.
+				const uint8 mask = (chip.isOPZ && reg == 2) ? uint8(0xFF) : chip.isOPM ? OPMRegisterMask[reg] : OPN2RegisterMask[reg];
 				Write(chip, OperatorRegister(chip, channel, op, reg), slot.patch[1 + op * 7 + reg] & mask);
+			}
+			if(chip.isOPZ)
+			{
+				// Второй банк YM2414: запись в 0x40 с битом 7 — форма волны и
+				// тонкий множитель, в 0xC0 с битом 5 — сдвиг огибающей и реверб.
+				Write(chip, OperatorRegister(chip, channel, op, 0), static_cast<uint8>(0x80 | (slot.opz[op] & 0x7F)));
+				Write(chip, OperatorRegister(chip, channel, op, 4), static_cast<uint8>(0x20 | (slot.opz[4 + op] & 0xC7)));
 			}
 		}
 		WriteLevels(chip, channel);
@@ -574,7 +630,7 @@ public:
 		return false;
 	}
 
-	const std::array<uint32, 2> &GetVoiceSteals() const { return m_voiceSteals; }
+	const std::array<uint32, ChipTypes> &GetVoiceSteals() const { return m_voiceSteals; }
 
 	void Reset()
 	{
@@ -586,7 +642,7 @@ public:
 		for(auto &chip : m_chips)
 		{
 			if(chip.Exists())
-				InitChip(chip, chip.isOPM);
+				InitChip(chip, chip.Type());
 		}
 	}
 
@@ -596,9 +652,12 @@ public:
 		m_fnumFloor = std::clamp<uint16>(floor, MinFnumFloor, DefaultFnumFloor);
 	}
 
+	// Число YM2414 пока идёт за числом YM2151: своего поля в песне у него нет.
 	void SetChipCount(bool opm, uint8 count)
 	{
 		m_chipCount[opm ? 1 : 0] = std::clamp<uint8>(count, 1, MaxChipsPerType);
+		if(opm)
+			m_chipCount[2] = m_chipCount[1];
 	}
 
 	void Patch(CHANNELINDEX channel, const ModSample &sample)
@@ -616,7 +675,7 @@ public:
 			return;
 		}
 		ReleaseExt(channel);
-		const size_t type = useOPM ? 1 : 0;
+		const size_t type = TypeOf(sample);
 		const size_t base = type * MaxChipsPerType;
 		const uint8 chips = m_chipCount[type];
 		const uint8 perChip = useOPM ? OPMChannels : OPN2Channels;
@@ -629,7 +688,7 @@ public:
 		uint8 previousIndex = 0;
 		if(Find(channel, &previousChip, &previousIndex))
 		{
-			if(previousChip->isOPM == useOPM)
+			if(previousChip->Type() == type)
 			{
 				target = previousChip;
 				found = previousIndex;
@@ -681,7 +740,7 @@ public:
 		}
 		Chip &chip = *target;
 		if(!chip.Exists())
-			InitChip(chip, useOPM);
+			InitChip(chip, type);
 
 		Slot &slot = chip.slots[found];
 		if(slot.channel != channel)
@@ -708,6 +767,7 @@ public:
 		slot.lastChannel = channel;
 		const bool sourceChanged = slot.source != patch || slot.oplVolume != oplVolume || slot.oplKsl != oplKsl;
 		slot.opMute = opMute;
+		slot.opz = sample.opz;
 		slot.patch = patch;
 		slot.lfo = lfo;
 		slot.oplVolume = oplVolume;
@@ -751,7 +811,7 @@ public:
 			ReleaseExt(channel);
 		Chip &chip = m_chips[0];
 		if(!chip.Exists())
-			InitChip(chip, false);
+			InitChip(chip, 0);
 		Slot &slot = chip.slots[ExtSlot];
 		if(!chip.ext)
 		{
@@ -896,7 +956,7 @@ public:
 		// LFO идёт непрерывно, и его фаза слышна: первый чип заводим сразу.
 		// До смены скорости: до этой команды счётчик LFO шёл с прежней.
 		if(!m_chips[0].Exists())
-			InitChip(m_chips[0], false);
+			InitChip(m_chips[0], 0);
 		m_lfoSpeed = static_cast<uint8>((speed & 0x30) ? (0x08 | (speed & 7)) : 0x00);
 		m_lfoRunning = true;
 		for(auto &chip : m_chips)
@@ -988,6 +1048,9 @@ public:
 		if(chip.opm)
 		{
 			chip.opm->set_env_counter(env);
+		} else if(chip.opz)
+		{
+			chip.opz->set_env_counter(env);
 		} else if(chip.opn)
 		{
 			chip.opn->set_env_counter(env);
@@ -1169,7 +1232,9 @@ public:
 			const int fraction = std::clamp(static_cast<int>(std::lround(key * 64)), 0, 96 * 64 - 1);
 			const int note = fraction / 64;
 			Write(*chip, ChannelRegister(*chip, index, 0x28), static_cast<uint8>((note / 12) * 16 + codes[note % 12]));
-			Write(*chip, ChannelRegister(*chip, index, 0x30), static_cast<uint8>((fraction % 64) * 4));
+			const uint8 kf = static_cast<uint8>((fraction % 64) * 4);
+			slot->opzKf = kf;
+			Write(*chip, ChannelRegister(*chip, index, 0x30), chip->isOPZ ? OPZKeyFraction(*slot, kf) : kf);
 		} else if(milliHertz)
 		{
 			const bool strike = !keyOff && !slot->keyed && !slot->keyOnDelay;
@@ -1303,7 +1368,7 @@ public:
 				SyncClock(chip);
 
 			const double gain = static_cast<double>(MixerReference) * volumeFactorQ16 / 65536.0
-				* chipVolume[chip.isOPM ? ChipOPM : ChipOPN2] / ChipVolumeUnity;
+				* chipVolume[chip.isOPZ ? ChipOPZ : (chip.isOPM ? ChipOPM : ChipOPN2)] / ChipVolumeUnity;
 			// Куда идёт каждый голос: -1 — в общий выход, иначе номер выхода
 			// плагина. Выходы плагинов, которых больше нет, отбрасываются.
 			std::array<int, OPMChannels> dest;
@@ -1357,7 +1422,22 @@ public:
 					chip.phase -= m_rate;
 					chip.previous = chip.current;
 					std::array<double, 2> raw{};
-					if(chip.opm)
+					if(chip.opz)
+					{
+						ymfm::ym2414::output_data sample;
+						if(split)
+						{
+							std::array<ymfm::ym2414::output_data, OPMChannels> voices{};
+							chip.opz->generate_split(&sample, voices.data());
+							raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
+							spread(voices.data(), OPMChannels, raw);
+						} else
+						{
+							chip.opz->generate(&sample);
+							raw[0] = sample.data[0];
+							raw[1] = sample.data[1];
+						}
+					} else if(chip.opm)
 					{
 						ymfm::ym2151::output_data sample;
 						if(split)

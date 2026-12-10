@@ -2692,6 +2692,8 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 				}
 				if(sample.fmLevelMacro)
 					WriteFMLevelMacro(patch, *sample.fmLevelMacro);
+				if(sample.isOPZ)
+					WriteOPZExtra(patch, sample.opz);
 			}
 			const std::string data = std::move(patch).str();
 			if(data.size() + 3 > uint16_max)
@@ -2732,9 +2734,12 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 	if(std::any_of(m_chipVolume.begin(), m_chipVolume.end(), [](uint16 volume) { return volume != ChipVolumeUnity; }))
 	{
 		uint64 packed = 0;
-		for(size_t i = 0; i < ChipKinds; i++)
+		for(size_t i = 0; i < 4; i++)
 			packed |= static_cast<uint64>(m_chipVolume[i]) << (16 * i);
 		WriteModular(f, MagicLE("FCHV"), packed);
+		// Чипы после первых четырёх — своим полем, по 16 бит.
+		if(m_chipVolume[ChipOPZ] != ChipVolumeUnity)
+			WriteModular(f, MagicLE("FCH2"), m_chipVolume[ChipOPZ]);
 	}
 	// Посыл: слот начала общей цепочки (16 бит) и байт доли на канал.
 	if(m_sendPlugins[0] != 0 || std::any_of(ChnSettings.begin(), ChnSettings.end(), [](const ModChannelSettings &c) { return c.sendLevels[0] != 0; }))
@@ -3068,6 +3073,7 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 									sample.fmOplKsl = ksl;
 							}
 							sample.fmLevelMacro = ReadFMLevelMacro(chunk);
+							sample.isOPZ = sample.isOPM && ReadOPZExtra(chunk, sample.opz);
 						}
 					}
 				}
@@ -3123,9 +3129,13 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 				{
 					uint64 packed = 0;
 					ReadField(chunk, size, packed);
-					for(size_t i = 0; i < ChipKinds; i++)
+					for(size_t i = 0; i < 4; i++)
 						m_chipVolume[i] = static_cast<uint16>((packed >> (16 * i)) & 0xFFFF);
 				}
+				break;
+			case MagicLE("FCH2"):
+				// Громкость YM2414 (OPZ).
+				ReadField(chunk, size, m_chipVolume[ChipOPZ]);
 				break;
 			case MagicBE("DGV."): ReadField(chunk, size, m_nDefaultGlobalVolume); break;
 			case MagicBE("RP.."): if(GetType() != MOD_TYPE_XM) { ORDERINDEX restartPos; ReadField(chunk, size, restartPos); Order().SetRestartPos(restartPos); } break;

@@ -138,6 +138,8 @@ void ModSample::Initialize(MODTYPE type)
 	fmLevelMacro.reset();
 	isOPN2 = false;
 	isOPM = false;
+	isOPZ = false;
+	opz = {};
 	chipPanning = false;
 	psg.reset();
 	fmMacros.reset();
@@ -664,6 +666,8 @@ void ModSample::SetAdlib(bool enable, OPLPatch patch)
 	fmLevelMacro.reset();
 	isOPN2 = false;
 	isOPM = false;
+	isOPZ = false;
+	opz = {};
 	chipPanning = false;
 	psg.reset();
 	fmMacros.reset();

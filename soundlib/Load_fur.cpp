@@ -141,6 +141,7 @@ struct FurInstrument
 	int sample = 0;
 	OPN2Patch patch = FurnaceDefaultPatch;
 	FMLfo lfo = DefaultFMLfo;
+	OPZExtra opz{};  // формы волны и прочее для инструмента YM2414 (тип 19)
 	bool hasFMPatch = false;
 	// Операторы, алгоритм и обратная связь как в Furnace — для OPL.
 	std::array<FurFMOperator, 4> fmOps{};
@@ -300,11 +301,18 @@ void ReadFurFM(FileReader file, FurInstrument &ins, uint16 version)
 		std::array<uint8, 8> regs{};
 		file.ReadArray(regs);
 		const auto i = 1 + op * 7;
-		ins.patch[i + 0] = static_cast<uint8>((Detune[(regs[0] >> 4) & 7] << 4) | (regs[0] & 15));
+		// YM2414: бит EGT — фиксированная частота оператора; тогда поле DT —
+		// диапазон частоты и пишется как есть (у Furnace: op.egt ? dt : dtTable[dt]).
+		const bool opz = ins.type == 19;
+		const bool fixed = opz && (regs[4] & 0x80);
+		ins.patch[i + 0] = static_cast<uint8>(((fixed ? (regs[0] >> 4) & 7 : Detune[(regs[0] >> 4) & 7]) << 4) | (regs[0] & 15));
 		ins.patch[i + 1] = (flags & (0x10 << map[op])) ? regs[1] & 0x7f : 127;
-		ins.patch[i + 2] = regs[2] & 0xdf;
+		ins.patch[i + 2] = static_cast<uint8>((regs[2] & 0xdf) | (fixed ? 0x20 : 0));
 		ins.patch[i + 3] = regs[3] & 0x9f;
-		ins.patch[i + 4] = static_cast<uint8>((regs[4] & 31) | (ins.type == 33 ? (regs[7] & 0x18) << 3 : 0));
+		ins.patch[i + 4] = static_cast<uint8>((regs[4] & 31) | ((ins.type == 33 || opz) ? (regs[7] & 0x18) << 3 : 0));
+		// Форма волны и тонкий множитель (DVB), сдвиг огибающей (KSL) и реверб (DAM).
+		ins.opz[op] = static_cast<uint8>(((regs[7] & 7) << 4) | ((regs[6] >> 4) & 15));
+		ins.opz[4 + op] = static_cast<uint8>((((regs[3] >> 5) & 3) << 6) | ((regs[7] >> 5) & 7));
 		ins.patch[i + 5] = regs[5];
 		ins.patch[i + 6] = regs[6] & 15;
 	}
@@ -879,6 +887,9 @@ void ApplyFurSample(ModSample &sample, const FurSample &fur, bool decode)
 // одно на оба формата: BuildFurSong.
 struct FurSong
 {
+	// Сколько микросхем YM2612 / YM2151 / YM2414 в песне: каналы второй
+	// микросхемы должны получить свои голоса, а не отбирать их у первой.
+	std::array<int, 3> fmChips{};
 	unsigned timeBase = 1;
 	std::vector<uint8> speeds;
 	std::vector<std::vector<uint8>> grooves;
@@ -968,10 +979,10 @@ bool CSoundFile::ReadChipPresetSample(SAMPLEINDEX smp, FileReader &file)
 			size_t unsupported = 0;
 			if(!ReadFurInstrument(furFile, id, ins, unsupported))
 				return false;
-			if((ins.type == 1 || ins.type == 33) && ins.hasFMPatch)
+			if((ins.type == 1 || ins.type == 33 || ins.type == 19) && ins.hasFMPatch)
 			{
-				fm = YM2612Preset{ins.patch, ins.name, ins.lfo};
-				opm = ins.type == 33;
+				fm = YM2612Preset{ins.patch, ins.name, ins.lfo, ins.type == 33 || ins.type == 19, ins.type == 19, ins.opz};
+				opm = fm->opm;
 			} else if(ins.type == 0)
 			{
 				// PSG: макросы громкости, высоты, шума — как при импорте .fur.
@@ -1061,6 +1072,8 @@ bool CSoundFile::ReadChipPresetSample(SAMPLEINDEX smp, FileReader &file)
 	{
 		sample.isOPN2 = true;
 		sample.isOPM = opm;
+		sample.isOPZ = fm->opz;
+		sample.opz = fm->opzExtra;
 		sample.opn2 = fm->patch;
 		sample.fmLfo = fm->lfo;
 	} else
@@ -1096,11 +1109,13 @@ std::optional<YM2612Preset> ReadYM2612Preset(FileReader file, YM2612PresetFormat
 			}
 			FurInstrument instrument;
 			size_t unsupported = 0;
-			if(!ReadFurInstrument(file, id, instrument, unsupported, true) || (instrument.type != 1 && instrument.type != 33) || !instrument.hasFMPatch)
+			if(!ReadFurInstrument(file, id, instrument, unsupported, true) || (instrument.type != 1 && instrument.type != 33 && instrument.type != 19) || !instrument.hasFMPatch)
 				return std::nullopt;
 			preset.patch = instrument.patch;
 			preset.lfo = instrument.lfo;
-			preset.opm = instrument.type == 33;
+			preset.opm = instrument.type == 33 || instrument.type == 19;
+			preset.opz = instrument.type == 19;
+			preset.opzExtra = instrument.opz;
 			preset.name = std::move(instrument.name);
 		}
 		break;
@@ -1254,6 +1269,8 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 		case 0xa0: channels = 9; name = "YM2612"; voice = FurVoice::OPN2; break;
 		case 0x03: channels = 4; name = "PSG"; voice = FurVoice::PSG; break;
 		case 0x82: channels = 8; name = "YM2151"; voice = FurVoice::OPM; break;
+		// YM2414 (OPZ): каналы и эффекты как у YM2151, звук — инструменты типа 19.
+		case 0x98: channels = 8; name = "YM2414"; voice = FurVoice::OPM; break;
 		case 0xb8: channels = 8; name = "YMZ280B"; break;
 		case 0x8f: channels = 9; name = "OPL"; voice = FurVoice::OPL; break;
 		case 0x90: channels = 9; name = "OPL2"; voice = FurVoice::OPL; break;
@@ -1270,6 +1287,12 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 		const bool oplDrums = chip == 0xa2 || chip == 0xa3 || chip == 0xa4;
 		if(channels)
 			chipSlots.push_back(static_cast<uint8>(i));
+		if(chip == 0x83 || chip == 0xa0)
+			song.fmChips[0]++;
+		else if(chip == 0x82)
+			song.fmChips[1]++;
+		else if(chip == 0x98)
+			song.fmChips[2]++;
 		if(oplChip && firstOplSlot < 0)
 			firstOplSlot = static_cast<int>(i);
 		for(uint8 c = 0; c < channels; c++)
@@ -1609,6 +1632,9 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		|| std::adjacent_find(speeds.begin(), speeds.end(), std::not_equal_to<uint8>()) != speeds.end();
 	InitializeGlobals(MOD_TYPE_MPT, static_cast<CHANNELINDEX>(voices.size() + (timing ? 1 : 0)));
 	m_SongFlags.set(SONG_IMPORTED | SONG_LINEARSLIDES);
+	// Число YM2414 в движке идёт за числом YM2151.
+	m_fmChipCount[0] = static_cast<uint8>(std::clamp(song.fmChips[0], 1, 4));
+	m_fmChipCount[1] = static_cast<uint8>(std::clamp(std::max(song.fmChips[1], song.fmChips[2]), 1, 4));
 	// Громкость микросхем из chipGains здесь намеренно не применяется. Furnace
 	// уже учитывает её в выходе самого чипа, поэтому второй раз её накручивать
 	// нельзя. Измерено на раздельном экспорте Furnace: без неё партия YM2612
@@ -1766,7 +1792,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	{
 		const auto &fur = furInstruments[i];
 		SAMPLEINDEX mappedSample = 0;
-		if(fur.type == 1 || fur.type == 33)
+		if(fur.type == 1 || fur.type == 33 || fur.type == 19)
 		{
 			mappedSample = ++m_nSamples;
 			auto &sample = Samples[mappedSample];
@@ -1779,7 +1805,9 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			// флага каждая нота возвращала бы громкость к умолчанию сэмпла и
 			// затирала всё, что набрало скольжение.
 			sample.uFlags.set(SMP_NODEFAULTVOLUME);
-			sample.isOPM = fur.type == 33;
+			sample.isOPM = fur.type == 33 || fur.type == 19;
+			sample.isOPZ = fur.type == 19;
+			sample.opz = fur.opz;
 			sample.opn2 = fur.patch;
 			sample.fmLfo = fur.lfo;
 			m_szNames[mappedSample] = fur.name;
@@ -1825,11 +1853,11 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		// снятия ключа, тогда как Furnace регистры не трогает. Поэтому
 		// инструментам без сэмпла fade out снимается. У сэмплерных он остаётся:
 		// там note off обрывает голос, и без затухания сэмпл звучал бы дальше.
-		if(fur.type == 0 || fur.type == 1 || fur.type == 33 || fur.type == 14)
+		if(fur.type == 0 || fur.type == 1 || fur.type == 33 || fur.type == 19 || fur.type == 14)
 			ins->nFadeOut = 0;
 		// Шкала берётся у канала, на котором инструмент играет; если он нигде не
 		// встретился, остаётся догадка по типу инструмента.
-		int envelopeMax = fur.type == 0 ? 15 : (fur.type == 1 || fur.type == 33) ? 127 : fur.type == 14 ? 63 : 255;
+		int envelopeMax = fur.type == 0 ? 15 : (fur.type == 1 || fur.type == 33 || fur.type == 19) ? 127 : fur.type == 14 ? 63 : 255;
 		if(i < instrumentVoice.size() && instrumentVoice[i] != 0xff)
 		{
 			switch(static_cast<FurVoice>(instrumentVoice[i]))

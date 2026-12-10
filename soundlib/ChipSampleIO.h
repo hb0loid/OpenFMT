@@ -118,7 +118,25 @@ inline std::shared_ptr<PSGPatch> ReadPSGPatch(FileReader &file)
 	return patch;
 }
 
+// Формы волны и прочее YM2414 (OPZ) — метка и 8 байт в самом конце патча
+// YM2151. Читатель без неё видит обычный YM2151 и играет синусом.
+inline bool ReadOPZExtra(FileReader &file, OPZExtra &extra)
+{
+	OPZExtra value{};
+	if(!file.ReadMagic("OPZ1") || !file.ReadArray(value))
+		return false;
+	extra = value;
+	return true;
+}
+
 #ifndef MODPLUG_NO_FILESAVE
+inline size_t WriteOPZExtra(std::ostream &file, const OPZExtra &extra)
+{
+	mpt::IO::WriteRaw(file, "OPZ1", 4);
+	mpt::IO::WriteRaw(file, extra.data(), extra.size());
+	return 4 + extra.size();
+}
+
 inline size_t WriteFMLevelMacro(std::ostream &file, const FMLevelMacro &macro)
 {
 	const auto length = mpt::saturate_cast<uint8>(macro.values.size());

@@ -616,7 +616,7 @@ void CViewSample::UpdateOPLEditor()
 		}
 	}
 	if(sample.isOPN2)
-		m_oplEditor->SetPatch(sample.opn2, sample.isOPM, sample.fmLfo, &sample.fmOpMute);
+		m_oplEditor->SetPatch(sample.opn2, sample.isOPM, sample.fmLfo, &sample.fmOpMute, sample.isOPZ ? &sample.opz : nullptr);
 	else
 		m_oplEditor->SetPatch(sample.adlib);
 	m_oplEditor->SetEnabled(true);

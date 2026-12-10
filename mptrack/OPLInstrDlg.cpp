@@ -636,6 +636,7 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_CONTROL_RANGE(BN_CLICKED, 2760, 2767, &OPLInstrDlg::OnOperatorListen)
 	ON_COMMAND(2723, &OPLInstrDlg::OnOPLToOPM)
 	ON_CONTROL_RANGE(BN_CLICKED, 2732, 2753, &OPLInstrDlg::OnExtraClicked)
+	ON_CONTROL_RANGE(CBN_SELCHANGE, 2810, 2813, &OPLInstrDlg::OnExtraClicked)
 	ON_MESSAGE(WM_MOD_DRAGONDROPPING, &OPLInstrDlg::OnDragonDropping)
 	ON_COMMAND(IDC_CHECK1, &OPLInstrDlg::ParamsChanged)
 	ON_COMMAND(IDC_CHECK2, &OPLInstrDlg::ParamsChanged)
@@ -712,6 +713,8 @@ constexpr int OPN2LayoutRows = OPN2Rows + 1 + OPN2AmRows + OPN2EnvRows;  // пл
 constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720, ConvertButtonId = 2721, AlgorithmViewId = 2724, EnvelopeViewId = 2725;
 // Мьют 2760-2763, соло 2764-2767, значения ползунков 2770 + оператор * 9 + ряд.
 constexpr int OpMuteId = 2760, OpSoloId = 2764, ValueTextId = 2770;
+// Формы волны операторов YM2414 2810-2813.
+constexpr int OpzWaveId = 2810;
 // Высота полосы со схемой алгоритма (в единицах диалога).
 constexpr int AlgorithmRowDLU = 58;
 // Строка LFO: подписи 2730+, ползунки 2740+ (по полю FMLfo), флажок «задать
@@ -907,10 +910,12 @@ void OPLInstrDlg::LayoutOPN2()
 	GetClientRect(client);
 	if(client.Width() < 240 || client.Height() < 80)
 		return;
-	if(client.Size() == m_layoutSize && m_isOPM == m_layoutOPM)
+	const bool isOPZ = m_opzExtra != nullptr;
+	if(client.Size() == m_layoutSize && m_isOPM == m_layoutOPM && isOPZ == m_layoutOPZ)
 		return;
 	m_layoutSize = client.Size();
 	m_layoutOPM = m_isOPM;
+	m_layoutOPZ = isOPZ;
 
 	// Все окна двигаются одним пакетом: по одному каждое перемещение — отдельный
 	// проход через систему и перерисовка (на ~150 окнах это сотни миллисекунд).
@@ -1023,8 +1028,16 @@ void OPLInstrDlg::LayoutOPN2()
 			const int sliderLeft = left + 5 + labelWidth;
 			if(row == OPN2Rows + 1)
 			{
-				// Флажок AM занимает весь ряд.
-				place(AmCheckId + op, left + 5, y - 1, columnWidth - 14, label.Height() + 2);
+				// Флажок AM занимает весь ряд; у YM2414 правая половина —
+				// форма волны.
+				const int full = columnWidth - 14;
+				const int checkW = isOPZ ? full / 2 - 2 : full;
+				place(AmCheckId + op, left + 5, y - 1, checkW, label.Height() + 2);
+				if(m_opzWave[op].m_hWnd)
+				{
+					place(OpzWaveId + op, left + 5 + checkW + 4, y - 3, full - checkW - 4, label.Height() * 12);
+					m_opzWave[op].ShowWindow(isOPZ ? SW_SHOW : SW_HIDE);
+				}
 				continue;
 			}
 			if(row >= OPN2Rows + 1 + OPN2AmRows)
@@ -1064,6 +1077,12 @@ void OPLInstrDlg::CreateExtraControls()
 			m_extraSlider[op].SetRange(0, 8);
 			m_amCheck[op].Create(_T("AM (LFO tremolo)"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, placeholder, this, AmCheckId + op);
 			m_amCheck[op].SetFont(font);
+			m_opzWave[op].Create(WS_CHILD | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, placeholder, this, OpzWaveId + op);
+			m_opzWave[op].SetFont(font);
+			// Формы волны YM2414 по номерам регистра.
+			for(const TCHAR *name : {_T("Sine"), _T("Sine\u00B2"), _T("Half sine"), _T("Half sine\u00B2"),
+				_T("Alternating"), _T("Alternating\u00B2"), _T("Camel"), _T("Camel\u00B2")})
+				m_opzWave[op].AddString(name);
 		}
 		static constexpr const TCHAR *lfoNames[] = {_T("AMS"), _T("FMS"), _T(""), _T("Rate"), _T("AM Depth"), _T("PM Depth"), _T("Wave")};
 		for(const FMLfoField field : LfoSliders)
@@ -1360,8 +1379,9 @@ void OPLInstrDlg::SetPatch(OPLPatch &patch)
 }
 
 
-void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute)
+void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute, OPZExtra *opz)
 {
+	m_opzExtra = opz;
 	if(opMute != m_opMute)
 	{
 		// Другой инструмент: соло сбрасывается, мьют берётся из сэмпла.
@@ -1378,7 +1398,7 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 	}
 	// Ползунки при TBM_SETPOS/SetRange рисуются сразу, каждый отдельно; рисуем один раз в конце.
 	SetRedraw(FALSE);
-	SetDlgItemText(2558, opm ? _T("YM2151 / OPM") : _T("YM2612 / OPN2"));
+	SetDlgItemText(2558, opz ? _T("YM2414 / OPZ") : opm ? _T("YM2151 / OPM") : _T("YM2612 / OPN2"));
 	m_isOPM = opm;
 	UpdateOperatorHelp(patch);
 	if(m_convertButton.m_hWnd)
@@ -1411,6 +1431,11 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 	{
 		if(m_amCheck[op].m_hWnd)
 			m_amCheck[op].SetCheck((patch[1 + op * 7 + 3] & 0x80) ? BST_CHECKED : BST_UNCHECKED);
+		if(m_opzWave[op].m_hWnd)
+		{
+			m_opzWave[op].SetCurSel(opz ? ((*opz)[op] >> 4) & 7 : 0);
+			m_opzWave[op].ShowWindow(opz ? SW_SHOW : SW_HIDE);
+		}
 	}
 	if(m_lfoSlider[FMLfoAMS].m_hWnd)
 	{
@@ -1489,13 +1514,25 @@ void OPLInstrDlg::OPN2ParamsChanged()
 			lfo[field] = static_cast<uint8>(m_lfoSlider[field].GetPos());
 		lfo[FMLfoFlags] = static_cast<uint8>((lfo[FMLfoFlags] & ~FMLfoSetChip) | (m_lfoSetChip.GetCheck() != BST_UNCHECKED ? FMLfoSetChip : 0));
 	}
+	OPZExtra opz = m_opzExtra ? *m_opzExtra : OPZExtra{};
+	if(m_opzExtra)
+	{
+		for(int op = 0; op < 4; op++)
+		{
+			const int wave = m_opzWave[op].m_hWnd ? m_opzWave[op].GetCurSel() : -1;
+			if(wave >= 0)
+				opz[op] = static_cast<uint8>((opz[op] & 0x0F) | ((wave & 7) << 4));
+		}
+	}
 	UpdateOperatorHelp(patch);
-	if(patch != *m_opn2Patch || (m_fmLfo && lfo != *m_fmLfo))
+	if(patch != *m_opn2Patch || (m_fmLfo && lfo != *m_fmLfo) || (m_opzExtra && opz != *m_opzExtra))
 	{
 		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
 		*m_opn2Patch = patch;
 		if(m_fmLfo)
 			*m_fmLfo = lfo;
+		if(m_opzExtra)
+			*m_opzExtra = opz;
 		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
 	}
 }

@@ -164,6 +164,7 @@ const TCHAR *ChipName(int chip)
 	case ChipOPL: return _T("OPL");
 	case ChipOPN2: return _T("YM2612");
 	case ChipOPM: return _T("YM2151");
+	case ChipOPZ: return _T("YM2414");
 	default: return _T("SN76489");
 	}
 }
@@ -254,7 +255,7 @@ bool CCtrlGeneral::UpdateChipsShown()
 		// У инструментов PSG и Yamaha тот же флаг, что у OPL, поэтому OPL проверяется последним.
 		if(sample.isOPN2)
 		{
-			used[sample.isOPM ? ChipOPM : ChipOPN2] = true;
+			used[sample.isOPZ ? ChipOPZ : (sample.isOPM ? ChipOPM : ChipOPN2)] = true;
 		} else if(sample.psg)
 		{
 			used[ChipPSG] = true;

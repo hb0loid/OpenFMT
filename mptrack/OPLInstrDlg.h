@@ -119,6 +119,9 @@ class OPLInstrDlg : public DialogBase
 	// LFO: флажок AM у каждого оператора и строка над операторами —
 	// чувствительность канала, а также общий LFO чипа, если инструмент его задаёт.
 	CButton m_amCheck[4];
+	// YM2414 (OPZ): форма волны оператора, в ряду флажка AM.
+	CComboBox m_opzWave[4];
+	OPZExtra *m_opzExtra = nullptr;
 	CStatic m_lfoLabel[7];
 	CSliderCtrl m_lfoSlider[7];
 	CButton m_lfoSetChip;
@@ -127,7 +130,7 @@ class OPLInstrDlg : public DialogBase
 	// Для чего сделана последняя раскладка YM: при смене инструмента того же размера
 	// и того же чипа её не повторяем (около 150 окон).
 	CSize m_layoutSize{0, 0};
-	bool m_layoutOPM = false;
+	bool m_layoutOPM = false, m_layoutOPZ = false;
 	void UpdateLfoEnable();
 	afx_msg void OnExtraClicked(UINT id);
 	void CreateExtraControls();
@@ -140,7 +143,8 @@ public:
 	~OPLInstrDlg();
 	void SetEnabled(bool enabled);
 	void SetPatch(OPLPatch &patch);
-	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr);
+	// opz — данные YM2414, если инструмент для него (иначе nullptr).
+	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr);
 	bool IsOPN2() const { return m_isOPN2; }
 	CSize GetMinimumSize() const
 	{

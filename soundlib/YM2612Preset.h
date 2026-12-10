@@ -18,6 +18,8 @@ struct YM2612Preset
 	std::string name;
 	FMLfo lfo = DefaultFMLfo;
 	bool opm = false;  // инструмент YM2151, а не YM2612
+	bool opz = false;  // инструмент YM2414 (тогда opm тоже стоит)
+	OPZExtra opzExtra{};
 };
 
 YM2612PresetFormat GetYM2612PresetFormat(std::string_view extension);

@@ -883,11 +883,17 @@ enum ChipKind : uint8
 	ChipOPN2,
 	ChipOPM,
 	ChipPSG,
+	ChipOPZ,  // YM2414: громкость хранится отдельно от FCHV, там места на четыре чипа
 	ChipKinds,
 };
 inline constexpr uint16 ChipVolumeUnity = 256;
 
 using OPN2Patch = std::array<uint8, 1 + 4 * 7>;
+
+// Часть патча YM2414 (OPZ) сверх раскладки YM2151: по логическому оператору
+// 1..4 байт (форма волны << 4) | тонкий множитель, затем (сдвиг огибающей << 6) |
+// скорость «реверба». Все нули — обычный синус, как у YM2151.
+using OPZExtra = std::array<uint8, 8>;
 
 // Converted OPL control response: flags (enabled, additive, source-modulator
 // mask) and original source TL for each YM operator (0xFF = unused).

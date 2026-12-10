@@ -205,6 +205,9 @@ inline uint8 ConvertSample(ModSample &sample, bool toOPM, bool adjustLevel = tru
 		sample.fmLfo[FMLfoWave] = 2;
 	}
 	sample.isOPM = toOPM;
+	// Формы волны YM2414 на YM2612 не переносятся: остаётся синус.
+	sample.isOPZ = false;
+	sample.opz = {};
 	return lost;
 }
 

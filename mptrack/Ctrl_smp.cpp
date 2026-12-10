@@ -96,6 +96,7 @@ BEGIN_MESSAGE_MAP(CCtrlSamples, CModControlDlg)
 	ON_COMMAND(IDC_SAMPLE_INITPSG,		&CCtrlSamples::OnInitPSGInstrument)
 	ON_COMMAND(IDC_SAMPLE_INITOPN2,		&CCtrlSamples::OnInitOPN2Instrument)
 	ON_COMMAND(IDC_SAMPLE_INITOPM,		&CCtrlSamples::OnInitOPMInstrument)
+	ON_COMMAND(ID_SAMPLE_INITOPZ,		&CCtrlSamples::OnInitOPZInstrument)
 	ON_COMMAND(ID_SAMPLE_ALL_TO_OPN2,	&CCtrlSamples::OnConvertAllToOPN2)
 	ON_COMMAND(ID_SAMPLE_ALL_TO_OPM,	&CCtrlSamples::OnConvertAllToOPM)
 	ON_COMMAND(ID_SAMPLE_OPL_TO_OPN2,	&CCtrlSamples::OnOPLToOPN2)
@@ -821,7 +822,7 @@ void CCtrlSamples::UpdateView(UpdateHint hint, CObject *pObj)
 
 		// Length / Type
 		if(isOPL)
-			s = sample.psg ? (sample.psg->ay ? _T("AY-3-8910 instrument") : _T("SN76489 instrument")) : sample.isOPM ? _T("YM2151 instrument") : sample.isOPN2 ? _T("YM2612 instrument") : _T("OPL instrument");
+			s = sample.psg ? (sample.psg->ay ? _T("AY-3-8910 instrument") : _T("SN76489 instrument")) : sample.isOPZ ? _T("YM2414 instrument") : sample.isOPM ? _T("YM2151 instrument") : sample.isOPN2 ? _T("YM2612 instrument") : _T("OPL instrument");
 		else
 			s = MPT_CFORMAT("{}-bit {}, len: {}")(sample.GetElementarySampleSize() * 8, CString(sample.uFlags[CHN_STEREO] ? _T("stereo") : _T("mono")), mpt::cfmt::dec(3, _T(","), sample.nLength));
 		SetDlgItemText(IDC_TEXT5, s);
@@ -1027,6 +1028,8 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 		sample.SetAdlib(true);
 		sample.isOPN2 = true;
 		sample.isOPM = preset->opm;
+		sample.isOPZ = preset->opz;
+		sample.opz = preset->opzExtra;
 		sample.opn2 = preset->patch;
 		sample.fmLfo = preset->lfo;
 		m_sndFile.m_szNames[m_nSample] = preset->name;
@@ -1353,6 +1356,7 @@ void CCtrlSamples::OnTbnDropDownToolBar(NMHDR *pNMHDR, LRESULT *pResult)
 		menu.AppendMenu(MF_STRING | (m_sndFile.SupportsOPL() ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPL, ih->GetKeyTextFromCommand(kcSampleInitializeOPL, _T("Initialize &OPL Instrument")));
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPN2, _T("Initialize &YM2612 Instrument"));
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPM, _T("Initialize Y&M2151 Instrument"));
+		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), ID_SAMPLE_INITOPZ, _T("Initialize YM241&4 Instrument"));
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITPSG, _T("Initialize &PSG Instrument"));
 		{
 			bool hasOPN2 = false, hasOPM = false, hasOPL = false;
@@ -3204,6 +3208,12 @@ void CCtrlSamples::OnInitOPMInstrument()
 }
 
 
+void CCtrlSamples::OnInitOPZInstrument()
+{
+	InitFMInstrument(true, true, true);
+}
+
+
 void CCtrlSamples::OnInitPSGInstrument()
 {
 	if(m_sndFile.GetType() != MOD_TYPE_MPT)
@@ -3330,12 +3340,12 @@ void CCtrlSamples::ConvertAllOPL(bool opm)
 }
 
 
-void CCtrlSamples::InitFMInstrument(bool opn2, bool opm)
+void CCtrlSamples::InitFMInstrument(bool opn2, bool opm, bool opz)
 {
 	if(opn2 ? m_sndFile.GetType() == MOD_TYPE_MPT : m_sndFile.SupportsOPL())
 	{
 		CriticalSection cs;
-		PrepareUndo(opm ? "Initialize YM2151 Instrument" : opn2 ? "Initialize YM2612 Instrument" : "Initialize OPL Instrument", sundo_replace);
+		PrepareUndo(opz ? "Initialize YM2414 Instrument" : opm ? "Initialize YM2151 Instrument" : opn2 ? "Initialize YM2612 Instrument" : "Initialize OPL Instrument", sundo_replace);
 		m_sndFile.DestroySample(m_nSample);
 		m_sndFile.InitOPL();
 		ModSample &sample = m_sndFile.GetSample(m_nSample);
@@ -3349,6 +3359,7 @@ void CCtrlSamples::InitFMInstrument(bool opn2, bool opm)
 			// YM2151 хранится в том же патче; у него нет SSG-EG, а DT2 по
 			// умолчанию нулевой — значения по умолчанию подходят обоим.
 			sample.isOPM = opm;
+			sample.isOPZ = opz;
 		}
 		SetModified(SampleHint().Info().Data().Names(), true, true);
 		SwitchToViewIfMouse();
