@@ -7,10 +7,11 @@
 
 #include "Snd_defs.h"
 #include "../common/FileReader.h"
+#include <iosfwd>
 
 OPENMPT_NAMESPACE_BEGIN
 
-enum class YM2612PresetFormat { None, Furnace, DMP, TFI, OPNI };
+enum class YM2612PresetFormat { None, Furnace, DMP, TFI, OPNI, Y12, VGI, OPM };
 
 struct YM2612Preset
 {
@@ -25,6 +26,10 @@ struct YM2612Preset
 
 YM2612PresetFormat GetYM2612PresetFormat(std::string_view extension);
 std::optional<YM2612Preset> ReadYM2612Preset(FileReader file, YM2612PresetFormat format);
+// Сохранение тембра: .fui — все FM-чипы, .tfi — YM2612, .opm — YM2151.
+struct ModSample;
+bool CanSaveFMPreset(const ModSample &sample, YM2612PresetFormat format);
+bool SaveFMPreset(std::ostream &f, const ModSample &sample, const std::string &name, YM2612PresetFormat format);
 
 OPENMPT_NAMESPACE_END
 

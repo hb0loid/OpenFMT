@@ -1589,7 +1589,10 @@ void CCtrlSamples::SaveSample(bool doBatchSave)
 			"S3I Scream Tracker 3 Instrument (*.s3i)|*.s3i|"
 			"IFF (8SVX / 16SVX) (*.iff)|*.iff;*.8sv;*.8svx;*.16sv;*.16svx|"
 			"RAW Audio (*.raw)|*.raw|"
-			"IT Sample with chip patch (*.its)|*.its||")
+			"IT Sample with chip patch (*.its)|*.its|"
+			"Furnace FM Instrument (*.fui)|*.fui|"
+			"TFM Music Maker YM2612 Instrument (*.tfi)|*.tfi|"
+			"VOPM YM2151 Patch (*.opm)|*.opm||")
 			.WorkingDirectory(defaultPath)
 			.FilterIndex(&filter);
 	if(!dlg.Show(this)) return;
@@ -1597,6 +1600,18 @@ void CCtrlSamples::SaveSample(bool doBatchSave)
 	BeginWaitCursor();
 
 	const auto saveFormat = FromSettingValue<SampleEditorDefaultFormat>(dlg.GetExtension().ToUnicode());
+	// Тембр FM в файл другой программы (.fui, .tfi, .opm). Тембр, который
+	// формат не держит, при сохранении всех сэмплов уходит в .its.
+	const YM2612PresetFormat presetFormat = GetYM2612PresetFormat(dlg.GetFirstFile().GetFilenameExtension().ToUTF8());
+	const bool presetSave = presetFormat == YM2612PresetFormat::Furnace || presetFormat == YM2612PresetFormat::TFI || presetFormat == YM2612PresetFormat::OPM;
+	if(presetSave && !doBatchSave && !CanSaveFMPreset(m_sndFile.GetSample(m_nSample), presetFormat))
+	{
+		EndWaitCursor();
+		Reporting::Error(presetFormat == YM2612PresetFormat::TFI ? _T("TFI files can only hold YM2612 instruments.")
+			: presetFormat == YM2612PresetFormat::OPM ? _T("OPM files can only hold YM2151 instruments. Save YM2414 instruments as .fui.")
+			: _T("Only FM instruments can be saved in this format."));
+		return;
+	}
 
 	SAMPLEINDEX minSmp = m_nSample, maxSmp = m_nSample;
 	if(doBatchSave)
@@ -1631,8 +1646,10 @@ void CCtrlSamples::SaveSample(bool doBatchSave)
 				fileName = mpt::PathString::FromUnicode(fileNameU);
 
 				// Need to enforce S3I for Adlib samples
-				if(isNativeChip)
+				if(isNativeChip && !(presetSave && CanSaveFMPreset(sample, presetFormat)))
 					fileName = fileName.ReplaceExtension(P_(".its"));
+				else if(presetSave && !isNativeChip && !isAdlib)
+					fileName = fileName.ReplaceExtension(P_(".flac"));  // обычный сэмпл в файл тембра не идёт
 				else if(isAdlib && saveFormat != dfS3I)
 					fileName = fileName.ReplaceExtension(P_(".s3i"));
 			}
@@ -1652,7 +1669,9 @@ void CCtrlSamples::SaveSample(bool doBatchSave)
 				const auto thisFormat = isAdlib ? dfS3I : saveFormat;
 				// Патч нативного чипа умеет сохранить только файл IT: в S3I есть
 				// место лишь под двенадцать байт OPL.
-				if(isNativeChip)
+				if(presetSave && CanSaveFMPreset(sample, presetFormat))
+					ok = SaveFMPreset(f, sample, m_sndFile.m_szNames[smp], presetFormat);
+				else if(isNativeChip)
 					ok = m_sndFile.SaveITSSample(smp, f);
 				else if(thisFormat == dfRAW)
 					ok = m_sndFile.SaveRAWSample(smp, f);

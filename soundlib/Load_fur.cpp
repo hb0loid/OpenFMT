@@ -4,9 +4,7 @@
  */
 #include "stdafx.h"
 #include "Loaders.h"
-#ifdef MODPLUG_TRACKER
 #include "YM2612Preset.h"
-#endif
 #ifdef MPT_WITH_ZLIB
 #include "../common/zlib_helper.h"
 #include <zlib.h>
@@ -1026,6 +1024,11 @@ struct FurSong
 	std::vector<std::vector<std::byte>> storage;
 };
 
+namespace
+{
+bool ReadOPMBank(FileReader file, std::vector<YM2612Preset> &bank);
+}
+
 #ifdef MODPLUG_TRACKER
 
 YM2612PresetFormat GetYM2612PresetFormat(std::string_view extension)
@@ -1034,6 +1037,9 @@ YM2612PresetFormat GetYM2612PresetFormat(std::string_view extension)
 	if(!mpt::CompareNoCaseAscii(extension, ".dmp")) return YM2612PresetFormat::DMP;
 	if(!mpt::CompareNoCaseAscii(extension, ".tfi")) return YM2612PresetFormat::TFI;
 	if(!mpt::CompareNoCaseAscii(extension, ".opni")) return YM2612PresetFormat::OPNI;
+	if(!mpt::CompareNoCaseAscii(extension, ".y12")) return YM2612PresetFormat::Y12;
+	if(!mpt::CompareNoCaseAscii(extension, ".vgi")) return YM2612PresetFormat::VGI;
+	if(!mpt::CompareNoCaseAscii(extension, ".opm")) return YM2612PresetFormat::OPM;
 	return YM2612PresetFormat::None;
 }
 
@@ -1140,7 +1146,7 @@ bool CSoundFile::ReadChipPresetSample(SAMPLEINDEX smp, FileReader &file)
 	}
 	if(!fm && !psg)
 	{
-		for(const auto format : {YM2612PresetFormat::OPNI, YM2612PresetFormat::DMP, YM2612PresetFormat::TFI})
+		for(const auto format : {YM2612PresetFormat::OPNI, YM2612PresetFormat::DMP, YM2612PresetFormat::TFI, YM2612PresetFormat::VGI, YM2612PresetFormat::Y12})
 		{
 			FileReader presetFile = file;
 			presetFile.Rewind();
@@ -1244,12 +1250,24 @@ std::optional<YM2612Preset> ReadYM2612Preset(FileReader file, YM2612PresetFormat
 		break;
 
 	case YM2612PresetFormat::TFI:
+	case YM2612PresetFormat::VGI:
 		{
-			if(file.GetLength() != 42)
+			// VGI (VGM Music Maker) — тот же TFI с байтом чувствительности к LFO
+			// после обратной связи и флагом AM в старшем бите спада.
+			const bool vgi = format == YM2612PresetFormat::VGI;
+			if(file.GetLength() != (vgi ? 43u : 42u))
 				return std::nullopt;
 			const auto algorithm = file.ReadUint8(), feedback = file.ReadUint8();
 			if(algorithm > 7 || feedback > 7)
 				return std::nullopt;
+			if(vgi)
+			{
+				const auto sensitivity = file.ReadUint8();
+				if(sensitivity & 0xC8)
+					return std::nullopt;
+				preset.lfo[FMLfoFMS] = static_cast<uint8>(sensitivity & 7);
+				preset.lfo[FMLfoAMS] = static_cast<uint8>((sensitivity >> 4) & 3);
+			}
 			preset.patch[0] = static_cast<uint8>((feedback << 3) | algorithm);
 			for(auto op : operatorOrder)
 			{
@@ -1258,11 +1276,45 @@ std::optional<YM2612Preset> ReadYM2612Preset(FileReader file, YM2612PresetFormat
 				preset.patch[i + 0] = static_cast<uint8>((Detune[reg[1] & 7] << 4) | (reg[0] & 15));
 				preset.patch[i + 1] = reg[2] & 127;
 				preset.patch[i + 2] = static_cast<uint8>(((reg[3] & 3) << 6) | (reg[4] & 31));
-				preset.patch[i + 3] = reg[5] & 31;
+				preset.patch[i + 3] = static_cast<uint8>((reg[5] & 31) | (vgi ? (reg[5] & 0x80) : 0));
 				preset.patch[i + 4] = reg[6] & 31;
 				preset.patch[i + 5] = static_cast<uint8>(((reg[8] & 15) << 4) | (reg[7] & 15));
 				preset.patch[i + 6] = reg[9] & 15;
 			}
+		}
+		break;
+
+	case YM2612PresetFormat::Y12:
+		{
+			// Gens KMod: 4 оператора по 16 байт (регистры 30–90 как есть), алгоритм,
+			// обратная связь, с 0x50 — имя (16 байт), автор дампа, игра.
+			if(file.GetLength() != 128)
+				return std::nullopt;
+			const auto data = file.ReadArray<uint8, 128>();
+			if(data[0x40] > 7 || data[0x41] > 7)
+				return std::nullopt;
+			preset.patch[0] = static_cast<uint8>((data[0x41] << 3) | data[0x40]);
+			for(size_t k = 0; k < 4; k++)
+			{
+				constexpr uint8 masks[] = {0x7f, 0x7f, 0xdf, 0x9f, 0x1f, 0xff, 0x0f};
+				for(size_t r = 0; r < 7; r++)
+					preset.patch[1 + operatorOrder[k] * 7 + r] = data[k * 16 + r] & masks[r];
+			}
+			std::string name(reinterpret_cast<const char *>(data.data()) + 0x50, 16);
+			name.resize(std::min(name.size(), name.find('\0')));
+			while(!name.empty() && name.back() == ' ')
+				name.pop_back();
+			preset.name = std::move(name);
+		}
+		break;
+
+	case YM2612PresetFormat::OPM:
+		{
+			// Банк VOPM: в слот идёт первый тембр.
+			std::vector<YM2612Preset> bank;
+			if(!ReadOPMBank(file, bank))
+				return std::nullopt;
+			preset = std::move(bank.front());
 		}
 		break;
 
@@ -1296,7 +1348,515 @@ std::optional<YM2612Preset> ReadYM2612Preset(FileReader file, YM2612PresetFormat
 	return preset;
 }
 
+// Сохранение тембра FM в файл другой программы. .fui (Furnace) — для всех
+// трёх FM-чипов, обратное чтению ReadFurFM; .tfi — только YM2612; .opm (VOPM)
+// — YM2151. Чего формат не держит (макросы, слежение операторов YM2414 за
+// нотой, SSG-EG в .opm), то теряется.
+bool CanSaveFMPreset(const ModSample &sample, YM2612PresetFormat format)
+{
+	if(!sample.isOPN2)
+		return false;
+	switch(format)
+	{
+	case YM2612PresetFormat::Furnace: return true;
+	case YM2612PresetFormat::TFI: return !sample.isOPM;
+	case YM2612PresetFormat::OPM: return sample.isOPM && !sample.isOPZ;  // формы волны YM2414 в .opm не влезают
+	default: return false;
+	}
+}
+
+bool SaveFMPreset(std::ostream &f, const ModSample &sample, const std::string &name, YM2612PresetFormat format)
+{
+	if(!CanSaveFMPreset(sample, format))
+		return false;
+	const OPN2Patch &patch = sample.opn2;
+	const uint8 algorithm = patch[0] & 7, feedback = (patch[0] >> 3) & 7;
+	constexpr uint8 registerOrder[] = {0, 2, 1, 3};
+	// Обратное Detune[]: значение регистра -> DT в записи Furnace/TFI (3 = 0).
+	constexpr uint8 detuneToFurnace[] = {3, 4, 5, 6, 7, 2, 1, 0};
+	std::vector<uint8> out;
+	const auto put = [&out](auto value) { out.push_back(static_cast<uint8>(value)); };
+
+	switch(format)
+	{
+	case YM2612PresetFormat::Furnace:
+		{
+			const bool opz = sample.isOPZ;
+			const uint16 type = opz ? 19 : sample.isOPM ? 33 : 1;
+			for(char c : std::string_view("FINS"))
+				put(c);
+			put(224); put(0);  // версия движка Furnace: 224 — первая с байтом блока в FM
+			put(type & 0xff); put(type >> 8);
+			// NA: имя с нулём в конце.
+			put('N'); put('A');
+			const auto nameSize = name.size() + 1;
+			put(nameSize & 0xff); put(nameSize >> 8);
+			for(char c : name)
+				put(c);
+			put(0);
+			// FM: заголовок 5 байт и 4 оператора по 8 в порядке регистров.
+			put('F'); put('M'); put(5 + 4 * 8); put(0);
+			put(0xF0 | 4);
+			put((algorithm << 4) | feedback);
+			put(((sample.fmLfo[FMLfoAMS] & 3) << 3) | (sample.fmLfo[FMLfoFMS] & 7));
+			put(32);  // четыре оператора
+			put(0);   // блок
+			for(uint8 op : registerOrder)
+			{
+				const uint8 *reg = &patch[1 + op * 7];
+				const bool fixed = opz && (reg[2] & 0x20);
+				const uint8 detune = (reg[0] >> 4) & 7;
+				put(((fixed ? detune : detuneToFurnace[detune]) << 4) | (reg[0] & 15));
+				put(reg[1] & 127);
+				put(reg[2] & 0xdf);
+				put((reg[3] & 0x9f) | (opz ? ((sample.opz[4 + op] >> 6) & 3) << 5 : 0));
+				put((fixed ? 0x80 : 0) | (2 << 5) | (reg[4] & 31));  // KVS 2 — значение Furnace по умолчанию
+				put(reg[5]);
+				put((opz ? (sample.opz[op] & 15) << 4 : 0) | (sample.isOPM ? 0 : reg[6] & 15));
+				put((opz ? (sample.opz[4 + op] & 7) << 5 : 0) | (sample.isOPM ? ((reg[4] >> 6) & 3) << 3 : 0) | (opz ? (sample.opz[op] >> 4) & 7 : 0));
+			}
+		}
+		break;
+
+	case YM2612PresetFormat::TFI:
+		put(algorithm);
+		put(feedback);
+		for(uint8 op : registerOrder)
+		{
+			const uint8 *reg = &patch[1 + op * 7];
+			put(reg[0] & 15);
+			put(detuneToFurnace[(reg[0] >> 4) & 7]);
+			put(reg[1] & 127);
+			put(reg[2] >> 6);
+			put(reg[2] & 31);
+			put(reg[3] & 31);
+			put(reg[4] & 31);
+			put(reg[5] & 15);
+			put(reg[5] >> 4);
+			put(reg[6] & 15);
+		}
+		break;
+
+	case YM2612PresetFormat::OPM:
+		{
+			const auto &lfo = sample.fmLfo;
+			const bool setLFO = (lfo[FMLfoFlags] & FMLfoSetChip) != 0;
+			std::string text = "//MiOPMdrv sound bank Paramer Ver2002.04.22\r\n"
+				"//LFO: LFRQ AMD PMD WF NFRQ\r\n"
+				"//@:[Num] [Name]\r\n"
+				"//CH: PAN\tFL CON AMS PMS SLOT NE\r\n"
+				"//[OPname]: AR D1R D2R RR D1L\tTL\tKS MUL DT1 DT2 AMS-EN\r\n\r\n";
+			text += "@:0 " + (name.empty() ? std::string("no Name") : name) + "\r\n";
+			text += "LFO: " + std::to_string(setLFO ? lfo[FMLfoRate] : 0) + " " + std::to_string(setLFO ? lfo[FMLfoAMD] : 0) + " "
+				+ std::to_string(setLFO ? lfo[FMLfoPMD] : 0) + " " + std::to_string(setLFO ? lfo[FMLfoWave] & 3 : 0) + " 0\r\n";
+			text += "CH: 64 " + std::to_string(feedback) + " " + std::to_string(algorithm) + " " + std::to_string(lfo[FMLfoAMS] & 3) + " "
+				+ std::to_string(lfo[FMLfoFMS] & 7) + " 120 0\r\n";
+			constexpr const char *names[] = {"M1", "C1", "M2", "C2"};
+			for(size_t op = 0; op < 4; op++)
+			{
+				const uint8 *reg = &patch[1 + op * 7];
+				text += std::string(names[op]) + ": " + std::to_string(reg[2] & 31) + " " + std::to_string(reg[3] & 31) + " " + std::to_string(reg[4] & 31) + " "
+					+ std::to_string(reg[5] & 15) + " " + std::to_string(reg[5] >> 4) + " " + std::to_string(reg[1] & 127) + " " + std::to_string(reg[2] >> 6) + " "
+					+ std::to_string(reg[0] & 15) + " " + std::to_string((reg[0] >> 4) & 7) + " " + std::to_string((reg[4] >> 6) & 3) + " "
+					+ std::to_string((reg[3] & 0x80) ? 128 : 0) + "\r\n";
+			}
+			out.assign(text.begin(), text.end());
+		}
+		break;
+
+	default:
+		return false;
+	}
+	f.write(reinterpret_cast<const char *>(out.data()), out.size());
+	return static_cast<bool>(f);
+}
+
 #endif // MODPLUG_TRACKER
+
+//////////////////////////////////////////////////////////////////////////////
+// Банки FM-тембров: VOPM .opm (YM2151), GYB и WOPN (YM2612). Банк
+// открывается как песня из одних сэмплов, по одному на тембр: в дереве
+// библиотеки он раскрывается, тембр слушается щелчком и перетаскивается в
+// слот. Разбор — как у Furnace (fileOpsIns.cpp: loadOPM, loadGYB, loadWOPN).
+
+namespace
+{
+
+// Форматы с регистрами хранят операторы в порядке регистров (1, 3, 2, 4).
+constexpr uint8 FMRegisterOrder[] = {0, 2, 1, 3};
+
+// Семь регистров оператора YM2612 (30, 40, 50, 60, 70, 80, 90) как есть.
+void SetFMBankOperator(YM2612Preset &preset, size_t op, const std::array<uint8, 7> &reg)
+{
+	constexpr uint8 masks[] = {0x7f, 0x7f, 0xdf, 0x9f, 0x1f, 0xff, 0x0f};
+	for(size_t r = 0; r < 7; r++)
+		preset.patch[1 + op * 7 + r] = reg[r] & masks[r];
+}
+
+std::string TrimFMBankName(std::string_view s)
+{
+	const auto first = s.find_first_not_of(" \t\r\n");
+	if(first == std::string_view::npos)
+		return {};
+	const auto last = s.find_last_not_of(" \t\r\n");
+	return std::string(s.substr(first, last - first + 1));
+}
+
+// Похоже ли начало файла на текст (для .opm).
+template<typename TFile>
+bool LooksLikeText(TFile file)
+{
+	file.Rewind();
+	// ReadArray на файле короче массива вернул бы одни нули: читаем побайтно.
+	const auto length = std::min<size_t>(512, file.GetLength());
+	for(size_t i = 0; i < length; i++)
+	{
+		const uint8 c = file.ReadUint8();
+		if(c < 0x20 && c != '\t' && c != '\r' && c != '\n' && c != 0x1A)
+			return false;
+	}
+	return length > 0;
+}
+
+bool ReadOPMBank(FileReader file, std::vector<YM2612Preset> &bank)
+{
+	if(!LooksLikeText(file) || file.GetLength() > 4 * 1024 * 1024)
+		return false;
+	file.Rewind();
+	std::string text;
+	file.ReadString<mpt::String::maybeNullTerminated>(text, file.GetLength());
+
+	YM2612Preset current{};
+	unsigned have = 0;  // 1 — «@», 2 — «CH», 4..32 — операторы
+	size_t pos = 0;
+	while(pos < text.size())
+	{
+		auto end = text.find('\n', pos);
+		if(end == std::string::npos)
+			end = text.size();
+		std::string_view line(text.data() + pos, end - pos);
+		pos = end + 1;
+		const auto start = line.find_first_not_of(" \t");
+		if(start == std::string_view::npos)
+			continue;
+		line.remove_prefix(start);
+		if(line.substr(0, 2) == "//")
+			continue;
+		const auto colon = line.find(':');
+		if(colon == std::string_view::npos)
+			continue;
+		const std::string key = TrimFMBankName(line.substr(0, colon));
+		const std::string rest(line.substr(colon + 1));
+		std::vector<int> values;
+		{
+			const char *p = rest.c_str();
+			char *next = nullptr;
+			while(*p)
+			{
+				const long v = std::strtol(p, &next, 10);
+				if(next == p)
+					break;
+				values.push_back(static_cast<int>(v));
+				p = next;
+			}
+		}
+
+		if(key == "@")
+		{
+			current = YM2612Preset{};
+			current.opm = true;
+			have = 1;
+			// «@:номер имя»
+			const auto numberStart = rest.find_first_not_of(" \t");
+			const auto nameStart = numberStart == std::string::npos ? std::string::npos : rest.find_first_of(" \t", numberStart);
+			current.name = nameStart == std::string::npos ? std::string{} : TrimFMBankName(std::string_view(rest).substr(nameStart));
+			if(current.name.empty() && !values.empty())
+				current.name = "@" + std::to_string(values[0]);
+		} else if(!have)
+		{
+			continue;
+		} else if(key == "LFO" && values.size() >= 4)
+		{
+			// LFRQ AMD PMD WF: LFO общий на чип; задаём его, только если он включён.
+			if(values[0] || values[1] || values[2])
+			{
+				current.lfo[FMLfoFlags] |= FMLfoSetChip;
+				current.lfo[FMLfoRate] = static_cast<uint8>(std::clamp(values[0], 0, 255));
+				current.lfo[FMLfoAMD] = static_cast<uint8>(std::clamp(values[1], 0, 127));
+				current.lfo[FMLfoPMD] = static_cast<uint8>(std::clamp(values[2], 0, 127));
+				current.lfo[FMLfoWave] = static_cast<uint8>(values[3] & 3);
+			}
+		} else if(key == "CH" && values.size() >= 5)
+		{
+			// PAN FL CON AMS PMS SLOT NE
+			current.patch[0] = static_cast<uint8>(((values[1] & 7) << 3) | (values[2] & 7));
+			current.lfo[FMLfoAMS] = static_cast<uint8>(values[3] & 3);
+			current.lfo[FMLfoFMS] = static_cast<uint8>(values[4] & 7);
+			have |= 2;
+		} else if((key == "M1" || key == "C1" || key == "M2" || key == "C2") && values.size() >= 10)
+		{
+			// AR D1R D2R RR D1L TL KS MUL DT1 DT2 AMS-EN; M1, C1, M2, C2 — это OP1..OP4.
+			const size_t op = key == "M1" ? 0 : key == "C1" ? 1 : key == "M2" ? 2 : 3;
+			const auto &v = values;
+			const bool amEnable = v.size() > 10 && v[10] > 0;
+			uint8 *reg = &current.patch[1 + op * 7];
+			reg[0] = static_cast<uint8>(((v[8] & 7) << 4) | (v[7] & 15));
+			reg[1] = static_cast<uint8>(v[5] & 127);
+			reg[2] = static_cast<uint8>(((v[6] & 3) << 6) | (v[0] & 31));
+			reg[3] = static_cast<uint8>((amEnable ? 0x80 : 0) | (v[1] & 31));
+			reg[4] = static_cast<uint8>((v[2] & 31) | ((v[9] & 3) << 6));
+			reg[5] = static_cast<uint8>(((v[4] & 15) << 4) | (v[3] & 15));
+			reg[6] = 0;
+			have |= 4u << op;
+		}
+		if(have == 63)
+		{
+			bank.push_back(current);
+			have = 0;
+		}
+	}
+	return !bank.empty();
+}
+
+// Тембр GYB: регистры сгруппированы по регистру для четырёх операторов.
+std::optional<YM2612Preset> ReadGYBPatch(FileReader &file, bool hasB4)
+{
+	if(!file.CanRead(29 + (hasB4 ? 1 : 0)))
+		return std::nullopt;
+	YM2612Preset preset{};
+	std::array<std::array<uint8, 7>, 4> reg{};
+	for(size_t r = 0; r < 7; r++)
+		for(size_t k = 0; k < 4; k++)
+			reg[k][r] = file.ReadUint8();
+	for(size_t k = 0; k < 4; k++)
+		SetFMBankOperator(preset, FMRegisterOrder[k], reg[k]);
+	preset.patch[0] = file.ReadUint8() & 0x3f;
+	if(hasB4)
+	{
+		const auto sensitivity = file.ReadUint8();
+		preset.lfo[FMLfoAMS] = static_cast<uint8>((sensitivity >> 4) & 3);
+		preset.lfo[FMLfoFMS] = static_cast<uint8>(sensitivity & 7);
+	}
+	return preset;
+}
+
+template<typename TFile>
+bool IsGYBHeader(TFile file)
+{
+	file.Rewind();
+	if(!file.CanRead(5) || file.ReadUint8() != 0x1A || file.ReadUint8() != 0x0C)
+		return false;
+	const auto version = file.ReadUint8();
+	if(version < 1 || version > 3)
+		return false;
+	if(version < 3)
+	{
+		const auto melody = file.ReadUint8(), drums = file.ReadUint8();
+		return melody <= 128 && drums <= 128 && (melody + drums) > 0;
+	}
+	return true;
+}
+
+bool ReadGYBBank(FileReader file, std::vector<YM2612Preset> &bank)
+{
+	if(!IsGYBHeader(file))
+		return false;
+	file.Seek(2);
+	const auto version = file.ReadUint8();
+	if(version < 3)
+	{
+		const unsigned count = file.ReadUint8() + file.ReadUint8();
+		if(!file.Skip(0x100) || (version == 2 && !file.Skip(1)))
+			return false;
+		for(unsigned i = 0; i < count; i++)
+		{
+			auto patch = ReadGYBPatch(file, version == 2);
+			if(!patch || !file.Skip(version == 2 ? 2 : 1))
+				return false;
+			bank.push_back(std::move(*patch));
+		}
+		for(auto &patch : bank)
+		{
+			if(!file.CanRead(1))
+				break;
+			const auto length = file.ReadUint8();
+			std::string name;
+			file.ReadString<mpt::String::maybeNullTerminated>(name, length);
+			patch.name = TrimFMBankName(name);
+		}
+	} else
+	{
+		if(!file.CanRead(13))
+			return false;
+		file.Skip(1);  // LFO чипа
+		file.Skip(4);  // размер файла
+		const auto bankOffset = file.ReadUint32LE();
+		if(!file.Seek(bankOffset) || !file.CanRead(2))
+			return false;
+		const auto count = file.ReadUint16LE();
+		for(unsigned i = 0; i < count; i++)
+		{
+			const auto start = file.GetPosition();
+			if(!file.CanRead(2))
+				break;
+			const auto size = file.ReadUint16LE();
+			auto patch = ReadGYBPatch(file, true);
+			if(!patch || size < 2 || !file.CanRead(2))
+				break;
+			file.Skip(1);  // транспонирование
+			if(file.ReadUint8() & 1)
+				file.Skip(file.ReadUint8());  // ноты аккорда
+			if(file.CanRead(1))
+			{
+				const auto length = file.ReadUint8();
+				std::string name;
+				file.ReadString<mpt::String::maybeNullTerminated>(name, length);
+				patch->name = TrimFMBankName(name);
+			}
+			bank.push_back(std::move(*patch));
+			if(!file.Seek(start + size))
+				break;
+		}
+	}
+	return !bank.empty();
+}
+
+template<typename TFile>
+bool IsWOPNHeader(TFile file)
+{
+	file.Rewind();
+	if(!file.ReadMagic("WOPN2-BANK"))
+	{
+		file.Rewind();
+		if(!file.ReadMagic("WOPN2-B2NK"))
+			return false;
+	}
+	return file.CanRead(1) && file.ReadUint8() == 0;
+}
+
+bool ReadWOPNBank(FileReader file, std::vector<YM2612Preset> &bank)
+{
+	if(!IsWOPNHeader(file))
+		return false;
+	file.Seek(11);
+	if(!file.CanRead(7))
+		return false;
+	uint16 version = file.ReadUint16LE();
+	if(version < 2 || version > 15)
+	{
+		file.SkipBack(2);
+		version = 1;
+	}
+	const unsigned melodic = file.ReadUint16BE(), percussion = file.ReadUint16BE();
+	file.Skip(1);  // LFO чипа
+	if(version >= 2 && !file.Skip((melodic + percussion) * 34u))
+		return false;
+	for(unsigned b = 0; b < melodic + percussion; b++)
+	{
+		for(unsigned j = 0; j < 128; j++)
+		{
+			if(!file.CanRead(65 + (version >= 2 ? 4 : 0)))
+				return !bank.empty();
+			YM2612Preset preset{};
+			std::string name;
+			file.ReadString<mpt::String::maybeNullTerminated>(name, 32);
+			file.Skip(3);  // сдвиг ноты MIDI и нота ударного
+			preset.patch[0] = file.ReadUint8() & 0x3f;
+			const auto sensitivity = file.ReadUint8();
+			preset.lfo[FMLfoAMS] = static_cast<uint8>((sensitivity >> 4) & 3);
+			preset.lfo[FMLfoFMS] = static_cast<uint8>(sensitivity & 7);
+			bool empty = preset.patch[0] == 0 && sensitivity == 0;
+			for(size_t k = 0; k < 4; k++)
+			{
+				const auto reg = file.ReadArray<uint8, 7>();
+				for(auto r : reg)
+					empty = empty && r == 0;
+				SetFMBankOperator(preset, FMRegisterOrder[k], reg);
+			}
+			if(version >= 2)
+				file.Skip(4);  // задержки key on / key off
+			preset.name = TrimFMBankName(name);
+			if(empty && preset.name.empty())
+				continue;
+			if(preset.name.empty())
+				preset.name = (b < melodic ? "Melodic " : "Drum ") + std::to_string(j);
+			bank.push_back(std::move(preset));
+		}
+	}
+	return !bank.empty();
+}
+
+}  // namespace
+
+
+CSoundFile::ProbeResult CSoundFile::ProbeFileHeaderFMBank(MemoryFileReader file, const uint64 *)
+{
+	if(!file.CanRead(12))
+		return ProbeWantMoreData;
+	if(IsWOPNHeader(file) || IsGYBHeader(file))
+		return ProbeSuccess;
+	// .opm: текст, где строка начинается с «@:».
+	if(!LooksLikeText(file))
+		return ProbeFailure;
+	file.Rewind();
+	std::string text;
+	file.ReadString<mpt::String::maybeNullTerminated>(text, std::min<size_t>(file.GetLength(), 4096));
+	for(size_t pos = 0; pos < text.size();)
+	{
+		const auto start = text.find_first_not_of(" \t", pos);
+		if(start != std::string::npos && text.compare(start, 2, "@:") == 0)
+			return ProbeSuccess;
+		pos = text.find('\n', pos);
+		if(pos == std::string::npos)
+			break;
+		pos++;
+	}
+	return ProbeFailure;
+}
+
+
+bool CSoundFile::ReadFMBank(FileReader &file, ModLoadingFlags loadFlags)
+{
+	std::vector<YM2612Preset> bank;
+	const char *type = nullptr;
+	if(ReadWOPNBank(file, bank))
+		type = "wopn";
+	else if(ReadGYBBank(file, bank))
+		type = "gyb";
+	else if(ReadOPMBank(file, bank))
+		type = "opm";
+	else
+		return false;
+	if(loadFlags == onlyVerifyHeader)
+		return true;
+
+	InitializeGlobals(MOD_TYPE_MPT, 6);
+	m_nSamples = static_cast<SAMPLEINDEX>(std::min<size_t>(bank.size(), MAX_SAMPLES - 1));
+	for(SAMPLEINDEX smp = 1; smp <= m_nSamples; smp++)
+	{
+		const YM2612Preset &preset = bank[smp - 1];
+		ModSample &sample = Samples[smp];
+		sample.Initialize(MOD_TYPE_MPT);
+		sample.SetAdlib(true);
+		sample.isOPN2 = true;
+		sample.isOPM = preset.opm;
+		sample.opn2 = preset.patch;
+		sample.fmLfo = preset.lfo;
+		m_szNames[smp] = preset.name;
+	}
+	if(loadFlags & loadPatternData)
+	{
+		Patterns.Insert(0, 64);
+		Order().assign(1, 0);
+	}
+	if(const auto name = file.GetOptionalFileName())
+		m_songName = name->GetFilenameBase().ToUTF8();
+	m_modFormat.formatName = UL_("FM patch bank");
+	m_modFormat.type = mpt::ToUnicode(mpt::Charset::ASCII, type);
+	m_modFormat.charset = mpt::Charset::UTF8;
+	return true;
+}
+
 
 CSoundFile::ProbeResult CSoundFile::ProbeFileHeaderFUR(MemoryFileReader file, const uint64 *)
 {
