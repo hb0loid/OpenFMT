@@ -120,21 +120,36 @@ inline std::shared_ptr<PSGPatch> ReadPSGPatch(FileReader &file)
 
 // Формы волны и прочее YM2414 (OPZ) — метка и 8 байт в самом конце патча
 // YM2151. Читатель без неё видит обычный YM2151 и играет синусом.
-inline bool ReadOPZExtra(FileReader &file, OPZExtra &extra)
+// OPZ1 — формы волны и прочее; за ним необязательный OPZT — слежение за нотой
+// (старые сборки его не читают и играют оператор на постоянной частоте).
+inline bool ReadOPZExtra(FileReader &file, OPZExtra &extra, OPZTrack &track)
 {
 	OPZExtra value{};
 	if(!file.ReadMagic("OPZ1") || !file.ReadArray(value))
 		return false;
 	extra = value;
+	OPZTrack tracking{};
+	if(!file.ReadMagic("OPZT") || !file.ReadArray(tracking))
+		tracking = {};
+	track = tracking;
 	return true;
 }
 
+inline bool HasOPZTrack(const OPZTrack &track)
+{
+	return track[0] || track[4] || track[8] || track[12];  // режим каждого оператора
+}
+
 #ifndef MODPLUG_NO_FILESAVE
-inline size_t WriteOPZExtra(std::ostream &file, const OPZExtra &extra)
+inline size_t WriteOPZExtra(std::ostream &file, const OPZExtra &extra, const OPZTrack &track)
 {
 	mpt::IO::WriteRaw(file, "OPZ1", 4);
 	mpt::IO::WriteRaw(file, extra.data(), extra.size());
-	return 4 + extra.size();
+	if(!HasOPZTrack(track))
+		return 4 + extra.size();
+	mpt::IO::WriteRaw(file, "OPZT", 4);
+	mpt::IO::WriteRaw(file, track.data(), track.size());
+	return 8 + extra.size() + track.size();
 }
 
 inline size_t WriteFMLevelMacro(std::ostream &file, const FMLevelMacro &macro)

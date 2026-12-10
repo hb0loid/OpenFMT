@@ -12,6 +12,7 @@
 #include <zlib.h>
 #endif
 #include <map>
+#include <optional>
 
 OPENMPT_NAMESPACE_BEGIN
 namespace
@@ -142,6 +143,11 @@ struct FurInstrument
 	OPN2Patch patch = FurnaceDefaultPatch;
 	FMLfo lfo = DefaultFMLfo;
 	OPZExtra opz{};  // формы волны и прочее для инструмента YM2414 (тип 19)
+	OPZTrack opzTrack{};  // YM2414: операторы фиксированной частоты, идущие за нотой
+	// YM2414: флаг SUS оператора (при EGT частоту задают макросы оператора) и
+	// значения его макросов арпеджио (SSG) и высоты (SUS), если они есть.
+	std::array<bool, 4> opzSus{};
+	std::array<std::optional<int32>, 4> opzArp, opzPitch;
 	bool hasFMPatch = false;
 	// Операторы, алгоритм и обратная связь как в Furnace — для OPL.
 	std::array<FurFMOperator, 4> fmOps{};
@@ -305,6 +311,7 @@ void ReadFurFM(FileReader file, FurInstrument &ins, uint16 version)
 		// диапазон частоты и пишется как есть (у Furnace: op.egt ? dt : dtTable[dt]).
 		const bool opz = ins.type == 19;
 		const bool fixed = opz && (regs[4] & 0x80);
+		ins.opzSus[op] = fixed && (regs[1] & 0x80);
 		ins.patch[i + 0] = static_cast<uint8>(((fixed ? (regs[0] >> 4) & 7 : Detune[(regs[0] >> 4) & 7]) << 4) | (regs[0] & 15));
 		ins.patch[i + 1] = (flags & (0x10 << map[op])) ? regs[1] & 0x7f : 127;
 		ins.patch[i + 2] = static_cast<uint8>((regs[2] & 0xdf) | (fixed ? 0x20 : 0));
@@ -361,6 +368,77 @@ void ReadFurOperatorTL(FileReader file, std::shared_ptr<const FMLevelMacro> &tar
 	}
 }
 
+// YM2414: макросы оператора SSG (арпеджио) и SUS (высота). Furnace их читает
+// у оператора с EGT и SUS: частота оператора — нота канала плюс арпеджио
+// (или своя нота) и высота. Последовательность сводится к одному значению:
+// к тому, где макрос останавливается (без петли), или к началу петли.
+void ReadFurOPZPitch(FileReader file, FurInstrument &ins, size_t op)
+{
+	const auto headerSize = file.ReadUint16LE();
+	if(headerSize < 8)
+		return;
+	while(file.CanRead(1))
+	{
+		const auto code = file.ReadUint8();
+		if(code == 255 || !file.CanRead(headerSize - 1))
+			break;
+		const auto length = file.ReadUint8(), loop = file.ReadUint8();
+		file.Skip(1);
+		const auto mode = file.ReadUint8(), flags = file.ReadUint8();
+		file.Skip(headerSize - 6);
+		const uint8 size = flags >> 6;
+		const uint8 width = size == 3 ? 4 : size == 2 ? 2 : 1;
+		if(!file.CanRead(length * width))
+			break;
+		std::vector<int32> values(length);
+		for(auto &value : values)
+			value = size == 3 ? file.ReadInt32LE() : size == 2 ? file.ReadInt16LE() : size == 1 ? file.ReadInt8() : file.ReadUint8();
+		if(values.empty() || (code != 11 && code != 16))
+			continue;
+		const int32 value = values[loop < length ? loop : length - 1];
+		if(code == 11)
+			ins.opzArp[op] = value;
+		else if(mode == 0)  // режим 1 копит высоту каждый тик — это скольжение, его не переносим
+			ins.opzPitch[op] = value;
+	}
+}
+
+
+void FinishFurOPZTrack(FurInstrument &ins)
+{
+	ins.opzTrack = {};
+	if(ins.type != 19)
+		return;
+	for(size_t op = 0; op < 4; op++)
+	{
+		if(!ins.opzSus[op] || (!ins.opzArp[op] && !ins.opzPitch[op]))
+			continue;
+		uint8 mode = OPZTrackNote;
+		int32 note = 0;
+		if(ins.opzArp[op])
+		{
+			const int32 arp = *ins.opzArp[op];
+			// Своя нота — как calcArp у Furnace: бит 30 у положительного значения
+			// или его отсутствие у отрицательного.
+			if(arp < 0 ? !(arp & 0x40000000) : (arp & 0x40000000) != 0)
+			{
+				mode = OPZTrackFixedNote;
+				note = arp < 0 ? (arp | 0x40000000) : (arp & ~0x40000000);
+			} else
+			{
+				note = arp;
+			}
+		}
+		const int32 pitch = ins.opzPitch[op].value_or(0);
+		ins.opzTrack[op * 4] = mode;
+		ins.opzTrack[op * 4 + 1] = static_cast<uint8>(static_cast<int8>(std::clamp<int32>(note, -128, 127)));
+		const auto p = static_cast<uint16>(static_cast<int16>(std::clamp<int32>(pitch, -32768, 32767)));
+		ins.opzTrack[op * 4 + 2] = static_cast<uint8>(p & 0xFF);
+		ins.opzTrack[op * 4 + 3] = static_cast<uint8>(p >> 8);
+	}
+}
+
+
 bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &ins, size_t &unsupported, bool patchOnly = false)
 {
 	if(!file.CanRead(4))
@@ -409,10 +487,14 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 			} else if(feature == "O1" || feature == "O2" || feature == "O3" || feature == "O4")
 			{
 				constexpr size_t operatorOrder[] = {0, 2, 1, 3};
+				const size_t op = operatorOrder[feature[1] - '1'];
+				if(ins.type == 19)
+					ReadFurOPZPitch(data, ins, op);
 				if(!patchOnly)
-					ReadFurOperatorTL(data, ins.operatorTL[operatorOrder[feature[1] - '1']], version, unsupported);
+					ReadFurOperatorTL(data, ins.operatorTL[op], version, unsupported);
 			}
 		}
+		FinishFurOPZTrack(ins);
 		return true;
 	}
 	if(id != "INST" || !FurString(file, ins.name) || !file.CanRead(8 + 4 * 32))
@@ -451,6 +533,7 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 		// 15 — KSL, 18 — WS. У YM2151 из них есть только DT2, у YM2414 — все.
 		const bool opm = ins.type == 33 || ins.type == 19, opz = ins.type == 19;
 		const bool fixed = opz && r[14];
+		ins.opzSus[op] = fixed && r[16];
 		ins.patch[i + 0] = static_cast<uint8>(((fixed ? r[9] & 7 : Detune[r[9] & 7]) << 4) | (r[3] & 15));
 		ins.patch[i + 1] = (version < 114 || r[20]) ? r[6] & 127 : 127;
 		ins.patch[i + 2] = static_cast<uint8>(((r[8] & 3) << 6) | (fixed ? 0x20 : 0) | (r[1] & 31));
@@ -1125,6 +1208,7 @@ std::optional<YM2612Preset> ReadYM2612Preset(FileReader file, YM2612PresetFormat
 			preset.opm = instrument.type == 33 || instrument.type == 19;
 			preset.opz = instrument.type == 19;
 			preset.opzExtra = instrument.opz;
+			preset.opzTrack = instrument.opzTrack;
 			preset.name = std::move(instrument.name);
 		}
 		break;
@@ -1817,6 +1901,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			sample.isOPM = fur.type == 33 || fur.type == 19;
 			sample.isOPZ = fur.type == 19;
 			sample.opz = fur.opz;
+			sample.opzTrack = fur.opzTrack;
 			sample.opn2 = fur.patch;
 			sample.fmLfo = fur.lfo;
 			m_szNames[mappedSample] = fur.name;

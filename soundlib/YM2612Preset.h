@@ -20,6 +20,7 @@ struct YM2612Preset
 	bool opm = false;  // инструмент YM2151, а не YM2612
 	bool opz = false;  // инструмент YM2414 (тогда opm тоже стоит)
 	OPZExtra opzExtra{};
+	OPZTrack opzTrack{};
 };
 
 YM2612PresetFormat GetYM2612PresetFormat(std::string_view extension);

@@ -208,6 +208,7 @@ inline uint8 ConvertSample(ModSample &sample, bool toOPM, bool adjustLevel = tru
 	// Формы волны YM2414 на YM2612 не переносятся: остаётся синус.
 	sample.isOPZ = false;
 	sample.opz = {};
+	sample.opzTrack = {};
 	return lost;
 }
 

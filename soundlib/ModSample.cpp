@@ -140,6 +140,7 @@ void ModSample::Initialize(MODTYPE type)
 	isOPM = false;
 	isOPZ = false;
 	opz = {};
+	opzTrack = {};
 	chipPanning = false;
 	psg.reset();
 	fmMacros.reset();
@@ -668,6 +669,7 @@ void ModSample::SetAdlib(bool enable, OPLPatch patch)
 	isOPM = false;
 	isOPZ = false;
 	opz = {};
+	opzTrack = {};
 	chipPanning = false;
 	psg.reset();
 	fmMacros.reset();

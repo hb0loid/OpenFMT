@@ -1026,6 +1026,7 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 		sample.isOPM = preset->opm;
 		sample.isOPZ = preset->opz;
 		sample.opz = preset->opzExtra;
+		sample.opzTrack = preset->opzTrack;
 		sample.opn2 = preset->patch;
 		sample.fmLfo = preset->lfo;
 		m_sndFile.m_szNames[m_nSample] = preset->name;

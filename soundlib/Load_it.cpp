@@ -2693,7 +2693,7 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 				if(sample.fmLevelMacro)
 					WriteFMLevelMacro(patch, *sample.fmLevelMacro);
 				if(sample.isOPZ)
-					WriteOPZExtra(patch, sample.opz);
+					WriteOPZExtra(patch, sample.opz, sample.opzTrack);
 			}
 			const std::string data = std::move(patch).str();
 			if(data.size() + 3 > uint16_max)
@@ -3073,7 +3073,7 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 									sample.fmOplKsl = ksl;
 							}
 							sample.fmLevelMacro = ReadFMLevelMacro(chunk);
-							sample.isOPZ = sample.isOPM && ReadOPZExtra(chunk, sample.opz);
+							sample.isOPZ = sample.isOPM && ReadOPZExtra(chunk, sample.opz, sample.opzTrack);
 						}
 					}
 				}

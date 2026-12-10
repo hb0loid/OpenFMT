@@ -2392,7 +2392,7 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 							sample.fmOplKsl = ksl;
 					}
 					sample.fmLevelMacro = ReadFMLevelMacro(file);
-					sample.isOPZ = sample.isOPM && ReadOPZExtra(file, sample.opz);
+					sample.isOPZ = sample.isOPM && ReadOPZExtra(file, sample.opz, sample.opzTrack);
 				}
 			}
 		} else
@@ -2587,7 +2587,7 @@ bool CSoundFile::SaveITSSample(SAMPLEINDEX smp, std::ostream &f) const
 		if(sample.fmLevelMacro)
 			WriteFMLevelMacro(f, *sample.fmLevelMacro);
 		if(sample.isOPZ)
-			WriteOPZExtra(f, sample.opz);
+			WriteOPZExtra(f, sample.opz, sample.opzTrack);
 	}
 	else if(sample.uFlags[CHN_ADLIB])
 		mpt::IO::WriteRaw(f, sample.adlib.data(), sample.adlib.size());
@@ -2687,7 +2687,7 @@ bool CSoundFile::SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 			if(chipSample.fmLevelMacro)
 				filePos += static_cast<uint32>(WriteFMLevelMacro(f, *chipSample.fmLevelMacro));
 			if(chipSample.isOPZ)
-				filePos += static_cast<uint32>(WriteOPZExtra(f, chipSample.opz));
+				filePos += static_cast<uint32>(WriteOPZExtra(f, chipSample.opz, chipSample.opzTrack));
 		} else if(!isExternal)
 		{
 			filePos += mpt::saturate_cast<uint32>(itss.GetSampleFormat(0x0214).WriteSample(f, Samples[smp]));

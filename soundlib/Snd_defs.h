@@ -894,6 +894,12 @@ using OPN2Patch = std::array<uint8, 1 + 4 * 7>;
 // 1..4 байт (форма волны << 4) | тонкий множитель, затем (сдвиг огибающей << 6) |
 // скорость «реверба». Все нули — обычный синус, как у YM2151.
 using OPZExtra = std::array<uint8, 8>;
+// YM2414: оператор с фиксированной частотой, идущий за нотой (как у Furnace при
+// EGT + SUS и макросах оператора). По 4 байта на оператор: режим (OPZTrackOff,
+// OPZTrackNote — нота канала плюс сдвиг в полутонах, OPZTrackFixedNote — своя
+// нота, 57 = ля 440 Гц), нота (int8), высота в 1/128 полутона (int16 LE).
+using OPZTrack = std::array<uint8, 16>;
+enum OPZTrackMode : uint8 { OPZTrackOff = 0, OPZTrackNote = 1, OPZTrackFixedNote = 2 };
 
 // Converted OPL control response: flags (enabled, additive, source-modulator
 // mask) and original source TL for each YM operator (0xFF = unused).

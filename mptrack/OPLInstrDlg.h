@@ -122,7 +122,13 @@ class OPLInstrDlg : public DialogBase
 	CButton m_amCheck[4];
 	// YM2414 (OPZ): форма волны оператора, в ряду флажка AM.
 	CComboBox m_opzWave[4];
+	// YM2414: тонкий множитель, сдвиг огибающей, реверб (ряды под Detune 2)
+	// и фиксированная частота (флажок в ряду AM).
+	CStatic m_opzLabel[4][3];
+	CSliderCtrl m_opzSlider[4][3];
+	CButton m_opzFixed[4];
 	OPZExtra *m_opzExtra = nullptr;
+	const OPZTrack *m_opzTrack = nullptr;  // слежение операторов за нотой (только показ)
 	CStatic m_lfoLabel[7];
 	CSliderCtrl m_lfoSlider[7];
 	CButton m_lfoSetChip;
@@ -145,7 +151,7 @@ public:
 	void SetEnabled(bool enabled);
 	void SetPatch(OPLPatch &patch);
 	// opz — данные YM2414, если инструмент для него (иначе nullptr).
-	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr);
+	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr, const OPZTrack *opzTrack = nullptr);
 	bool IsOPN2() const { return m_isOPN2; }
 	CSize GetMinimumSize() const
 	{

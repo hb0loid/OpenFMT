@@ -68,6 +68,7 @@ private:
 		OPN2Patch patch = DefaultOPN2Patch;
 		OPZExtra opz{};  // формы волны и прочее YM2414
 		uint8 opzKf = 0;  // последний KF (0x30) YM2414: в его бите 0 живёт панорама
+		OPZTrack opzTrack{};  // операторы фиксированной частоты YM2414, идущие за нотой
 		uint8 opMute = 0;  // операторы, заглушённые в редакторе
 		// Patch таким, каким его дал инструмент, до правок эффектами 12xx–15xx,
 		// и сами эти правки. У Furnace уровень оператора живёт в канале и
@@ -609,6 +610,44 @@ protected:
 		}
 		WriteLevels(chip, channel);
 		WriteAlgorithmAndPanning(chip, channel);
+		if(chip.isOPZ && slot.milliHertz)
+			WriteOPZTrack(chip, channel, slot);
+	}
+
+	// YM2414: оператор с фиксированной частотой, идущий за нотой. Частота
+	// в герцах (как у Furnace: calcFreq с делителем 32 и toFreq) раскладывается
+	// на диапазон (поле DT), старшие 4 бита (MUL) и тонкий множитель.
+	void WriteOPZTrack(Chip &chip, uint8 channel, const Slot &slot)
+	{
+		for(size_t op = 0; op < 4; op++)
+		{
+			const uint8 mode = slot.opzTrack[op * 4];
+			if(mode == OPZTrackOff || !(slot.patch[1 + op * 7 + 2] & 0x20))
+				continue;
+			const int8 note = static_cast<int8>(slot.opzTrack[op * 4 + 1]);
+			const int16 pitch = static_cast<int16>(slot.opzTrack[op * 4 + 2] | (slot.opzTrack[op * 4 + 3] << 8));
+			double hz;
+			if(mode == OPZTrackFixedNote)
+				hz = 440.0 * std::pow(2.0, (note - 57) / 12.0 + pitch / 1536.0);
+			else if(slot.milliHertz)
+				hz = slot.milliHertz / 1000.0 * std::pow(2.0, (note * 128 + pitch) / 1536.0);
+			else
+				continue;
+			int value = std::clamp(static_cast<int>(std::lround(hz)), 0, 65280);
+			int range = 0;
+			while(value > 0xFF)
+			{
+				value >>= 1;
+				range++;
+			}
+			if(range > 7)
+			{
+				range = 7;
+				value = 0xFF;
+			}
+			Write(chip, OperatorRegister(chip, channel, op, 0), static_cast<uint8>((range << 4) | (value >> 4)));
+			Write(chip, OperatorRegister(chip, channel, op, 0), static_cast<uint8>(0x80 | (slot.opz[op] & 0x70) | (value & 0x0F)));
+		}
 	}
 
 public:
@@ -768,6 +807,7 @@ public:
 		const bool sourceChanged = slot.source != patch || slot.oplVolume != oplVolume || slot.oplKsl != oplKsl;
 		slot.opMute = opMute;
 		slot.opz = sample.opz;
+		slot.opzTrack = sample.isOPZ ? sample.opzTrack : OPZTrack{};
 		slot.patch = patch;
 		slot.lfo = lfo;
 		slot.oplVolume = oplVolume;
@@ -1235,6 +1275,10 @@ public:
 			const uint8 kf = static_cast<uint8>((fraction % 64) * 4);
 			slot->opzKf = kf;
 			Write(*chip, ChannelRegister(*chip, index, 0x30), chip->isOPZ ? OPZKeyFraction(*slot, kf) : kf);
+			// Как у Furnace: частота такого оператора берётся от ноты в её начале
+			// (макрос оператора срабатывает на первом тике), скольжения её не двигают.
+			if(chip->isOPZ && !keyOff && !slot->keyed)
+				WriteOPZTrack(*chip, index, *slot);
 		} else if(milliHertz)
 		{
 			const bool strike = !keyOff && !slot->keyed && !slot->keyOnDelay;
