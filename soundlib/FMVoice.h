@@ -139,7 +139,7 @@ inline int NearestRate(double value, int lo, int hi, F &&f)
 // октавы, один оператор, TL 0): три сильнейшие гармоники каждой формы.
 // Форма 7 у Opal — короткие всплески на границе периода, спектр ровный
 // (2-6-я гармоники около -20 дБ, основной тон -26 дБ).
-struct Partial { double multiple, db; };
+struct Partial { double multiple, db; uint8 opzWave = 0; };
 inline constexpr Partial OPLWaveParts[8][3] =
 {
 	{{1, 0.0}, {0, 0}, {0, 0}},                     // синус
@@ -163,11 +163,31 @@ inline Operator MakePartial(const Operator &base, const Partial &part)
 	op.levelDb = base.levelDb - part.db;
 	// Синусная составляющая сама по себе; готовая форма YM2414 переносится
 	// только вместе с основной частотой (у неё одна составляющая — она сама).
-	if(base.waveform != 0 || part.multiple != 1 || part.db != 0)
+	if(part.opzWave)
+		op.opzWave = part.opzWave;
+	else if(base.waveform != 0 || part.multiple != 1 || part.db != 0)
 		op.opzWave = 0;
 	op.waveform = 0;
 	return op;
 }
+
+// У YM2414 формы OPL 2 и 3 собираются парой операторов с его формами волны
+// (подбор по спектру амплитуд идеальных форм, 40 гармоник; уровни как у
+// OPLWaveParts — по рендеру Opal, у которого эти формы на 1,15 дБ громче
+// идеальных): модуль синуса — Sine² ×2 и Half sine ×2 (расстояние спектра
+// 0,02 против 0,35 у двух синусов), импульсы синуса — Half sine² ×2 и
+// Alternating² ×4 (0,14 против 0,76). Остальные формы — как у YM2612.
+inline constexpr Partial OPZWaveParts[8][3] =
+{
+	{{1, 0.0}, {0, 0}, {0, 0}},
+	{{1, -6.0}, {2, -12.3}, {4, -26.3}},
+	{{2, -10.87, 1}, {2, -6.37, 2}, {0, 0}},
+	{{2, 2.17, 3}, {4, -11.33, 5}, {0, 0}},
+	{{2, -4.9}, {1, -7.5}, {3, -11.6}},
+	{{1, -7.4}, {3, -11.6}, {4, -12.4}},
+	{{1, 2.1}, {3, -7.2}, {5, -11.3}},
+	{{4, -19.8}, {3, -20.6}, {5, -20.8}},
+};
 
 // Формы OPL, которые у YM2414 есть один в один: полусинус (OPL 1 = OPZ 2),
 // синус в чётных полупериодах (4 = 4) и модуль синуса в чётных полупериодах
@@ -217,8 +237,12 @@ inline Voice FromOPL(const OPLPatch &patch, bool opz = false)
 		vibrato |= (flags & OPL::VIBRATO_ON) != 0;
 		tremolo |= op.tremolo;
 	}
-	const auto &modParts = OPLWaveParts[src[0].waveform];
-	const auto &carParts = OPLWaveParts[src[1].waveform];
+	// Модулятор с сильной обратной связью (4 и выше) пара операторов YM2414
+	// передаёт хуже двух синусов: обратная связь YM действует только на
+	// первый оператор пары (замер на 39 патчах с формой 2: при 0-3 лучше
+	// 14, хуже ни одного; при 4-7 хуже 10 из 16).
+	const auto &modParts = (opz && v.feedback < 4 ? OPZWaveParts : OPLWaveParts)[src[0].waveform];
+	const auto &carParts = (opz ? OPZWaveParts : OPLWaveParts)[src[1].waveform];
 	const auto silent = [](Operator op) { op.silent = true; return op; };
 	if(additive)
 	{
