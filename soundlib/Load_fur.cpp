@@ -447,11 +447,20 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 		std::array<uint8, 32> r{};
 		file.ReadArray(r);
 		const auto i = 1 + op * 7;
-		ins.patch[i + 0] = static_cast<uint8>((Detune[r[9] & 7] << 4) | (r[3] & 15));
+		// Байты оператора (readInsDataOld): 7 — DT2, 12 — DAM, 13 — DVB, 14 — EGT,
+		// 15 — KSL, 18 — WS. У YM2151 из них есть только DT2, у YM2414 — все.
+		const bool opm = ins.type == 33 || ins.type == 19, opz = ins.type == 19;
+		const bool fixed = opz && r[14];
+		ins.patch[i + 0] = static_cast<uint8>(((fixed ? r[9] & 7 : Detune[r[9] & 7]) << 4) | (r[3] & 15));
 		ins.patch[i + 1] = (version < 114 || r[20]) ? r[6] & 127 : 127;
-		ins.patch[i + 2] = static_cast<uint8>(((r[8] & 3) << 6) | (r[1] & 31));
+		ins.patch[i + 2] = static_cast<uint8>(((r[8] & 3) << 6) | (fixed ? 0x20 : 0) | (r[1] & 31));
 		ins.patch[i + 3] = static_cast<uint8>(((r[0] & 1) << 7) | (r[2] & 31));
-		ins.patch[i + 4] = r[10] & 31;
+		ins.patch[i + 4] = static_cast<uint8>((r[10] & 31) | (opm ? (r[7] & 3) << 6 : 0));
+		if(opz)
+		{
+			ins.opz[op] = static_cast<uint8>(((r[18] & 7) << 4) | (r[13] & 15));
+			ins.opz[4 + op] = static_cast<uint8>(((r[15] & 3) << 6) | (r[12] & 7));
+		}
 		ins.patch[i + 5] = static_cast<uint8>(((r[5] & 15) << 4) | (r[4] & 15));
 		ins.patch[i + 6] = (r[11] & 16) ? (r[11] & 7) | 8 : 0;
 	}
