@@ -104,7 +104,8 @@ opz_registers::opz_registers() :
 	m_noise_counter(0),
 	m_noise_state(0),
 	m_noise_lfo(0),
-	m_lfo_am{ 0, 0, 0, 0 }
+	m_lfo_am{ 0, 0, 0, 0 },
+	m_phase_substep{}  // OpenFMT: было без начального значения — фиксированная частота звучала по-разному от запуска к запуску
 {
 	// create the waveforms
 	for (uint32_t index = 0; index < WAVEFORM_LENGTH; index++)
@@ -160,6 +161,7 @@ opz_registers::opz_registers() :
 void opz_registers::reset()
 {
 	std::fill_n(&m_regdata[0], REGISTERS, 0);
+	std::fill_n(&m_phase_substep[0], OPERATORS, 0);  // OpenFMT
 
 	// enable output on both channels by default
 	m_regdata[0x30] = m_regdata[0x31] = m_regdata[0x32] = m_regdata[0x33] = 0x01;
