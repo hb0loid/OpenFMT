@@ -480,6 +480,15 @@ public:
 	afx_msg void OnUpdateHasEditHistory(CCmdUI *p);
 	afx_msg void OnUpdateHasMIDIMappings(CCmdUI *p);
 	afx_msg void OnUpdateCompatExportableOnly(CCmdUI *p);
+	// Меню Scripts: перевод всех инструментов песни между чипами.
+	void ConvertAllFM(bool toOPM);
+	void ConvertAllOPL(bool opm, bool opz = false);
+	afx_msg void OnConvertAllToOPN2() { ConvertAllFM(false); }
+	afx_msg void OnConvertAllToOPM() { ConvertAllFM(true); }
+	afx_msg void OnOPLToOPN2() { ConvertAllOPL(false); }
+	afx_msg void OnOPLToOPM() { ConvertAllOPL(true); }
+	afx_msg void OnOPLToOPZ() { ConvertAllOPL(true, true); }
+	afx_msg void OnUpdateConvertAll(CCmdUI *p);
 	afx_msg void OnPatternRestart() { OnPatternRestart(true); } //rewbs.customKeys
 	afx_msg void OnPatternRestart(bool loop); //rewbs.customKeys
 	afx_msg void OnPatternPlay(); //rewbs.customKeys

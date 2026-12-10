@@ -2896,6 +2896,15 @@ BEGIN
         MENUITEM "Piano R&oll",                 ID_VIEW_PIANOROLL
         MENUITEM "&Find MPT Hacks in Song",     ID_VIEW_MPTHACKS
     END
+    POPUP "&Scripts"
+    BEGIN
+        MENUITEM "Convert All YM2151 Instruments to YM261&2", ID_SAMPLE_ALL_TO_OPN2
+        MENUITEM "Convert All YM2612 Instruments to YM215&1", ID_SAMPLE_ALL_TO_OPM
+        MENUITEM SEPARATOR
+        MENUITEM "Convert All OPL Instruments to YM&2612", ID_SAMPLE_OPL_TO_OPN2
+        MENUITEM "Convert All OPL Instruments to YM2&151", ID_SAMPLE_OPL_TO_OPM
+        MENUITEM "Convert All OPL Instruments to YM241&4", ID_SAMPLE_OPL_TO_OPZ
+    END
     POPUP "&Window"
     BEGIN
         MENUITEM "&New Window",                 ID_WINDOW_NEW

@@ -171,14 +171,7 @@ protected:
 	afx_msg void OnInitPSGInstrument();
 	void InitFMInstrument(bool opn2, bool opm = false, bool opz = false);
 	// Все FM-инструменты песни одного чипа — на другой (и команды LFO в узорах).
-	void ConvertAllFM(bool toOPM);
-	afx_msg void OnConvertAllToOPN2() { ConvertAllFM(false); }
-	afx_msg void OnConvertAllToOPM() { ConvertAllFM(true); }
 	// Все инструменты OPL песни — на YM2612 или YM2151.
-	void ConvertAllOPL(bool opm, bool opz = false);
-	afx_msg void OnOPLToOPN2() { ConvertAllOPL(false); }
-	afx_msg void OnOPLToOPM() { ConvertAllOPL(true); }
-	afx_msg void OnOPLToOPZ() { ConvertAllOPL(true, true); }
 
 	MPT_ATTR_NOINLINE MPT_DECL_NOINLINE void SetModified(SAMPLEINDEX smp, SampleHint hint, bool updateAll, bool waveformModified);
 	void SetModified(SampleHint hint, bool updateAll, bool waveformModified) { SetModified(m_nSample, hint, updateAll, waveformModified); }
