@@ -18,6 +18,17 @@
 #include "../soundlib/FMVoice.h"
 #include "../soundlib/Sndfile.h"
 
+// GDI+
+#include <atlbase.h>
+#if MPT_COMPILER_MSVC
+#pragma warning(push)
+#pragma warning(disable : 4458)  // declaration of 'x' hides class member
+#endif
+#include <gdiplus.h>
+#if MPT_COMPILER_MSVC
+#pragma warning(pop)
+#endif
+
 OPENMPT_NAMESPACE_BEGIN
 
 BEGIN_MESSAGE_MAP(FMAlgorithmView, CWnd)
@@ -259,6 +270,8 @@ BEGIN_MESSAGE_MAP(FMEnvelopeView, CWnd)
 	ON_WM_LBUTTONDOWN()
 	ON_WM_MOUSEMOVE()
 	ON_WM_LBUTTONUP()
+	ON_WM_CAPTURECHANGED()
+	ON_WM_MOUSELEAVE()
 	ON_WM_SETCURSOR()
 END_MESSAGE_MAP()
 
@@ -349,43 +362,60 @@ CString FMEnvelopeView::Describe() const
 }
 
 
-namespace
+// Раскладка графика. Участки идут друг за другом: конец атаки — начало спада.
+// Ширина участка — скорость регистра: один шаг регистра — один и тот же сдвиг
+// точки, а так как скорости чипов идут по октавам, это и есть логарифм времени.
+// Высота — уровень удержания, тоже по шагам регистра. Поэтому каждая точка
+// меняет только свои параметры, и любое их значение достижимо мышью.
+struct FMEnvelopeView::Layout
 {
-// Шкала времени: каждому участку (атака, спад, удержание, отпускание) своя
-// четверть ширины; внутри — корень из времени до 2,5 с. Так точки не прыгают,
-// когда соседний участок меняется, и миллисекунды видны рядом с секундами.
-constexpr double EnvMaxSeconds = 2.5;
-constexpr double EnvHoldSeconds = 0.5;
-double EnvFraction(double seconds)
-{
-	if(std::isinf(seconds))
-		return 1.0;
-	return std::sqrt(std::clamp(seconds, 0.0, EnvMaxSeconds) / EnvMaxSeconds);
-}
-double EnvSeconds(double fraction)
-{
-	fraction = std::clamp(fraction, 0.0, 1.0);
-	return fraction * fraction * EnvMaxSeconds;
-}
-constexpr int EnvTextHeight = 13;
-}  // namespace
+	double x0, y0, y1, segment, gap, hold, handle;
+	int textHeight;
+};
 
 
-void FMEnvelopeView::Points(const CRect &rect, CPoint (&pts)[5], int &keyOffX) const
+FMEnvelopeView::Layout FMEnvelopeView::GetLayout() const
 {
-	const EnvelopeTimes t = CalcEnvelope(m_ar, m_d1r, m_d1l, m_d2r, m_rr, m_opm, m_opl, m_sustainOn);
-	const int x0 = rect.left + 4, x1 = rect.right - 4, y0 = rect.top + 4, y1 = rect.bottom - 3 - EnvTextHeight;
-	const double q = (x1 - x0) / 4.0;
-	const auto Y = [&](double db) { return y0 + static_cast<int>((y1 - y0) * std::clamp(db, 0.0, 96.0) / 96.0); };
-	const bool attackNever = std::isinf(t.attack);
-	const double decayEnd = std::isinf(t.decay) ? 0.0 : t.sustainDb;
-	const double holdEnd = std::min(96.0, decayEnd + t.sustainDbs * EnvHoldSeconds);
-	pts[0] = CPoint(x0, Y(96));
-	pts[1] = CPoint(x0 + static_cast<int>(q * EnvFraction(t.attack)), Y(attackNever ? 96 : 0));
-	pts[2] = CPoint(x0 + static_cast<int>(q + q * EnvFraction(t.decay)), Y(attackNever ? 96 : decayEnd));
-	pts[3] = CPoint(x0 + static_cast<int>(3 * q), Y(attackNever ? 96 : holdEnd));
-	pts[4] = CPoint(x0 + static_cast<int>(3 * q + q * EnvFraction(t.release)), Y(96));
-	keyOffX = pts[3].x;
+	CRect rect;
+	GetClientRect(rect);
+	Layout l;
+	{
+		CClientDC dc(const_cast<FMEnvelopeView *>(this));
+		auto *oldFont = dc.SelectObject(CMainFrame::GetGUIFont());
+		l.textHeight = dc.GetTextExtent(_T("Ag")).cy;
+		dc.SelectObject(oldFont);
+	}
+	l.handle = std::clamp(l.textHeight * 0.36, 3.0, rect.Height() / 10.0 + 1.0);
+	l.x0 = l.handle + 3;
+	const double x1 = std::max(rect.Width() - l.handle - 3, l.x0 + 20);
+	l.y0 = l.handle + 3;
+	l.y1 = std::max(rect.Height() - l.textHeight - l.handle - 3, l.y0 + 4);
+	l.hold = (x1 - l.x0) * 0.15;
+	l.gap = l.handle * 2;
+	l.segment = std::max((x1 - l.x0 - l.hold - l.gap * 2) / 3.0, 4.0);
+	return l;
+}
+
+
+void FMEnvelopeView::Points(const Layout &l, double (&x)[5], double (&y)[5]) const
+{
+	const double maxRate = m_opl ? 15 : 31;
+	const double sustain = std::clamp(m_d1l, 0, 15) / 15.0;
+	// Удержание: у OPN и OPM — второй спад, у OPL без флага удержания звук гаснет
+	// со скоростью отпускания.
+	const double fade = m_opl ? (m_sustainOn ? 0.0 : m_rr / 15.0) : m_d2r / maxRate;
+	const double ySustain = l.y0 + (l.y1 - l.y0) * sustain;
+	x[0] = l.x0;
+	y[0] = l.y1;
+	x[1] = x[0] + l.segment * (maxRate - m_ar) / maxRate;
+	y[1] = l.y0;
+	x[2] = x[1] + l.gap + l.segment * (maxRate - m_d1r) / maxRate;
+	y[2] = m_d1r > 0 ? ySustain : l.y0;
+	x[3] = x[2] + l.hold;
+	y[3] = y[2] + (l.y1 - y[2]) * fade;
+	x[4] = x[3] + l.gap + l.segment * (15 - m_rr) / 15.0;
+	// Отпускание 0 у OPL: звук не гаснет.
+	y[4] = (m_opl && m_rr <= 0) ? y[3] : l.y1;
 }
 
 
@@ -393,18 +423,16 @@ int FMEnvelopeView::HandleAt(CPoint point) const
 {
 	if(!m_changed)
 		return -1;
-	CRect rect;
-	GetClientRect(rect);
-	CPoint pts[5];
-	int keyOffX;
-	Points(rect, pts, keyOffX);
-	int best = -1, bestDistance = 9 * 9;
+	const Layout l = GetLayout();
+	double x[5], y[5];
+	Points(l, x, y);
+	int best = -1;
+	double bestDistance = l.handle * l.handle * 6.0;
 	for(int h = 0; h < 4; h++)
 	{
 		if(h == 2 && m_opl)
 			continue;  // у OPL нет отдельной скорости на удержании
-		const CPoint p = pts[h + 1];
-		const int d = (p.x - point.x) * (p.x - point.x) + (p.y - point.y) * (p.y - point.y);
+		const double dx = x[h + 1] - point.x, dy = y[h + 1] - point.y, d = dx * dx + dy * dy;
 		if(d <= bestDistance)
 		{
 			bestDistance = d;
@@ -417,91 +445,101 @@ int FMEnvelopeView::HandleAt(CPoint point) const
 
 void FMEnvelopeView::DragTo(CPoint point)
 {
-	CRect rect;
-	GetClientRect(rect);
-	const int x0 = rect.left + 4, x1 = rect.right - 4, y0 = rect.top + 4, y1 = rect.bottom - 3 - EnvTextHeight;
-	const double q = (x1 - x0) / 4.0;
-	const double db = std::clamp((point.y - y0) * 96.0 / std::max(y1 - y0, 1), 0.0, 96.0);
-	const auto chip = m_opl ? FMVoice::ChipOPL : (m_opm ? FMVoice::ChipOPM : FMVoice::ChipOPN2);
+	const Layout l = GetLayout();
+	double x[5], y[5];
+	Points(l, x, y);
 	const int maxRate = m_opl ? 15 : 31;
-	const EnvelopeTimes t = CalcEnvelope(m_ar, m_d1r, m_d1l, m_d2r, m_rr, m_opm, m_opl, m_sustainOn);
+	const double px = point.x - m_grab.x, py = point.y - m_grab.y;
+	const auto rate = [&](double start, int lo, int hi)
+	{
+		return std::clamp(hi - static_cast<int>(std::lround((px - start) / l.segment * hi)), lo, hi);
+	};
 	int ar = m_ar, d1r = m_d1r, d1l = m_d1l, d2r = m_d2r, rr = m_rr;
 	switch(m_drag)
 	{
 	case 0:
-	{
-		const double frac = (point.x - x0) / q;
-		if(frac <= 0.02)
-			ar = maxRate;
-		else
-			ar = FMVoice::NearestRate(EnvSeconds(frac), 1, maxRate, [&](int r) { return FMVoice::AttackTime(chip, r); });
+		ar = rate(x[0], 1, maxRate);
 		break;
-	}
 	case 1:
-	{
-		d1l = std::clamp(static_cast<int>(std::lround(db / 3.0)), 0, 15);
-		const double sustainDb = d1l >= 15 ? 93.0 : d1l * 3.0;
-		const double frac = (point.x - x0 - q) / q;
-		if(sustainDb > 0)
-		{
-			if(frac >= 0.99)
-				d1r = 0;
-			else
-			{
-				const double seconds = std::max(EnvSeconds(frac), 0.0005);
-				d1r = FMVoice::NearestRate(sustainDb / seconds, 1, maxRate, [&](int r) { return FMVoice::DecaySpeed(chip, r); });
-			}
-		}
+		d1r = rate(x[1] + l.gap, 0, maxRate);
+		// При скорости 0 спада нет и точка стоит наверху: уровень не трогаем.
+		if(d1r > 0)
+			d1l = std::clamp(static_cast<int>(std::lround((py - l.y0) / (l.y1 - l.y0) * 15.0)), 0, 15);
 		break;
-	}
 	case 2:
-	{
-		// Насколько звук опустился за полсекунды удержания — скорость второго спада.
-		const double fall = db - (std::isinf(t.decay) ? 0.0 : t.sustainDb);
-		d2r = fall < 1.0 ? 0 : FMVoice::NearestRate(fall / EnvHoldSeconds, 1, maxRate, [&](int r) { return FMVoice::DecaySpeed(chip, r); });
+		if(l.y1 - y[2] >= 1.0)
+			d2r = std::clamp(static_cast<int>(std::lround((py - y[2]) / (l.y1 - y[2]) * maxRate)), 0, maxRate);
 		break;
-	}
 	case 3:
-	{
-		const double frac = (point.x - x0 - 3 * q) / q;
-		const double seconds = std::max(EnvSeconds(frac), 0.0005);
-		const double fall = 96.0 - t.sustainDb;
-		rr = FMVoice::NearestRate(fall / seconds, m_opl ? 1 : 0, 15, [&](int r) { return FMVoice::ReleaseSpeed(chip, r); });
+		rr = rate(x[3] + l.gap, m_opl ? 1 : 0, 15);
 		break;
-	}
 	default:
 		return;
 	}
 	if(ar != m_ar || d1r != m_d1r || d1l != m_d1l || d2r != m_d2r || rr != m_rr)
+	{
 		m_changed(ar, d1r, d1l, d2r, rr);
+		m_dragChanged = true;
+	}
 }
 
 
 void FMEnvelopeView::OnLButtonDown(UINT, CPoint point)
 {
 	m_drag = HandleAt(point);
-	if(m_drag >= 0)
-	{
-		SetCapture();
-		DragTo(point);
-	}
+	if(m_drag < 0)
+		return;
+	// Точка остаётся на месте: мышь держит её там, где взяла.
+	double x[5], y[5];
+	Points(GetLayout(), x, y);
+	m_grab = CPoint(static_cast<int>(std::lround(point.x - x[m_drag + 1])), static_cast<int>(std::lround(point.y - y[m_drag + 1])));
+	m_dragChanged = false;
+	SetCapture();
+	Invalidate(FALSE);
 }
 
 
 void FMEnvelopeView::OnMouseMove(UINT, CPoint point)
 {
 	if(m_drag >= 0)
+	{
 		DragTo(point);
+		return;
+	}
+	SetHover(HandleAt(point));
+	TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, m_hWnd, 0};
+	::TrackMouseEvent(&track);
+}
+
+
+void FMEnvelopeView::OnMouseLeave()
+{
+	SetHover(-1);
+}
+
+
+void FMEnvelopeView::SetHover(int handle)
+{
+	if(handle == m_hover)
+		return;
+	m_hover = handle;
+	Invalidate(FALSE);
 }
 
 
 void FMEnvelopeView::OnLButtonUp(UINT, CPoint)
 {
 	if(m_drag >= 0)
-	{
-		m_drag = -1;
 		ReleaseCapture();
-	}
+}
+
+
+// Захват могли отнять (другое окно, Alt+Tab): перетаскивание на этом кончается.
+void FMEnvelopeView::OnCaptureChanged(CWnd *)
+{
+	m_drag = -1;
+	m_dragChanged = false;
+	Invalidate(FALSE);
 }
 
 
@@ -510,9 +548,11 @@ BOOL FMEnvelopeView::OnSetCursor(CWnd *wnd, UINT hitTest, UINT message)
 	CPoint point;
 	::GetCursorPos(&point);
 	ScreenToClient(&point);
-	if(m_drag >= 0 || HandleAt(point) >= 0)
+	const int handle = m_drag >= 0 ? m_drag : HandleAt(point);
+	if(handle >= 0)
 	{
-		::SetCursor(::LoadCursor(nullptr, IDC_SIZEALL));
+		// Атака и отпускание ходят вбок, второй спад — вверх и вниз.
+		::SetCursor(::LoadCursor(nullptr, handle == 1 ? IDC_SIZEALL : handle == 2 ? IDC_SIZENS : IDC_SIZEWE));
 		return TRUE;
 	}
 	return CWnd::OnSetCursor(wnd, hitTest, message);
@@ -530,46 +570,92 @@ void FMEnvelopeView::OnPaint()
 	bitmap.CreateCompatibleBitmap(&dc, rect.Width(), rect.Height());
 	CBitmap *oldBitmap = mem.SelectObject(&bitmap);
 	const COLORREF back = ::GetSysColor(COLOR_WINDOW), frame = ::GetSysColor(COLOR_BTNSHADOW),
-		curve = ::GetSysColor(COLOR_HIGHLIGHT), text = ::GetSysColor(COLOR_GRAYTEXT);
-	mem.FillSolidRect(rect, back);
-	mem.Draw3dRect(rect, frame, frame);
-
-	const EnvelopeTimes t = CalcEnvelope(m_ar, m_d1r, m_d1l, m_d2r, m_rr, m_opm, m_opl, m_sustainOn);
-	CPoint pts[5];
-	int keyOffX;
-	Points(rect, pts, keyOffX);
-	const int y0 = rect.top + 4, y1 = rect.bottom - 3 - EnvTextHeight;
-	// Отметка отпускания клавиши.
-	CPen dashPen(PS_DOT, 1, frame);
-	CPen *oldPen = mem.SelectObject(&dashPen);
-	mem.MoveTo(keyOffX, y0);
-	mem.LineTo(keyOffX, y1);
-	CPen pen(PS_SOLID, 2, curve);
-	mem.SelectObject(&pen);
-	mem.Polyline(pts, 5);
-	mem.SelectObject(oldPen);
-	// Точки, за которые можно тянуть.
-	if(m_changed)
+		text = ::GetSysColor(COLOR_GRAYTEXT);
+	const Layout l = GetLayout();
+	// Без атаки звука нет: кривая серая.
+	const bool silent = m_ar <= 0;
+	COLORREF curve = silent ? text : ::GetSysColor(COLOR_HIGHLIGHT);
+	// В тёмной теме цвет выделения темнее, чем нужно тонкой линии.
+	if(!silent && GetRValue(back) + GetGValue(back) + GetBValue(back) < 384)
 	{
-		for(int h = 0; h < 4; h++)
+		const int red = GetRValue(curve), green = GetGValue(curve), blue = GetBValue(curve), top = std::max({red, green, blue, 1});
+		if(top < 220)
+			curve = RGB(red * 220 / top, green * 220 / top, blue * 220 / top);
+	}
+	mem.FillSolidRect(rect, back);
+
+	double x[5], y[5];
+	Points(l, x, y);
+	{
+		const auto color = [](COLORREF c, int alpha = 255) { return Gdiplus::Color(static_cast<BYTE>(alpha), GetRValue(c), GetGValue(c), GetBValue(c)); };
+		Gdiplus::Graphics g(mem.m_hDC);
+		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+		g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+		Gdiplus::PointF pts[6];
+		for(int i = 0; i < 5; i++)
+			pts[i] = Gdiplus::PointF(static_cast<float>(x[i]), static_cast<float>(y[i]));
+		Gdiplus::SolidBrush fill(color(curve, 50)), solid(color(curve));
+		pts[5] = Gdiplus::PointF(pts[4].X, pts[0].Y);
+		g.FillPolygon(&fill, pts, 6);
+		Gdiplus::Pen dash(color(frame), 1.0f);
+		dash.SetDashStyle(Gdiplus::DashStyleDash);
+		g.DrawLine(&dash, pts[3].X, 2.0f, pts[3].X, static_cast<float>(l.y1));
+		Gdiplus::Pen pen(color(curve), static_cast<float>(std::max(l.textHeight / 7.0, 1.5)));
+		pen.SetLineJoin(Gdiplus::LineJoinRound);
+		g.DrawLines(&pen, pts, 5);
+		for(int h = 0; m_changed && h < 4; h++)
 		{
 			if(h == 2 && m_opl)
 				continue;
-			const CPoint p = pts[h + 1];
-			mem.FillSolidRect(p.x - 3, p.y - 3, 7, 7, m_drag == h ? text : curve);
+			const bool active = h == (m_drag >= 0 ? m_drag : m_hover);
+			const float r = static_cast<float>(l.handle * (active ? 1.35 : 1.0));
+			g.FillEllipse(&solid, pts[h + 1].X - r, pts[h + 1].Y - r, r * 2, r * 2);
 		}
 	}
+	mem.Draw3dRect(rect, frame, frame);
 
 	auto *oldFont = mem.SelectObject(CMainFrame::GetGUIFont());
 	mem.SetBkMode(TRANSPARENT);
 	mem.SetTextColor(text);
-	CString label;
-	label.Format(_T("A %s  D %s  R %s"), FormatTime(t.attack).GetString(), FormatTime(t.decay).GetString(), FormatTime(t.release).GetString());
-	CRect textRect(rect.left + 4, y1 + 1, rect.right - 4, rect.bottom - 1);
-	mem.DrawText(label, textRect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	// Слева от черты внизу: там под полкой удержания пусто.
+	const int labelWidth = mem.GetTextExtent(_T("key off")).cx;
+	if(labelWidth + 6 < l.hold && l.y1 - y[3] > l.textHeight + 3)
+		mem.TextOut(static_cast<int>(x[3]) - labelWidth - 3, static_cast<int>(l.y1) - l.textHeight - 2, _T("key off"));
+
+	// Подпись: самая подробная из тех, что помещаются.
+	const EnvelopeTimes t = CalcEnvelope(m_ar, m_d1r, m_d1l, m_d2r, m_rr, m_opm, m_opl, m_sustainOn);
+	const CString a = FormatTime(t.attack), d = FormatTime(m_d1r > 0 ? t.decay : FMVoice::Infinite), r = FormatTime(t.release);
+	CString sustain;
+	if(m_d1l <= 0)
+		sustain = _T("full");
+	else if(m_d1l >= 15)
+		sustain = _T("silent");
+	else
+		sustain.Format(_T("-%d dB"), m_d1l * 3);
+	CString labels[3];
+	labels[0].Format(_T("Attack %s,  decay %s,  sustain %s,  release %s"), a.GetString(), d.GetString(), sustain.GetString(), r.GetString());
+	labels[1].Format(_T("A %s  D %s  S %s  R %s"), a.GetString(), d.GetString(), sustain.GetString(), r.GetString());
+	labels[2].Format(_T("A %s  D %s  R %s"), a.GetString(), d.GetString(), r.GetString());
+	CRect textRect(rect.left + 4, rect.bottom - l.textHeight - 2, rect.right - 4, rect.bottom - 1);
+	int best = 0;
+	while(best < 2 && mem.GetTextExtent(labels[best]).cx > textRect.Width())
+		best++;
+	mem.DrawText(labels[best], textRect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	mem.SelectObject(oldFont);
 	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
 	mem.SelectObject(oldBitmap);
+}
+
+
+// Перетаскивание точки огибающей — одна отмена, а не по одной на каждый шаг.
+void OPLInstrDlg::PrepareUndo()
+{
+	for(const auto &view : m_envelopeView)
+	{
+		if(view.DragContinues())
+			return;
+	}
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
 }
 
 
@@ -737,7 +823,7 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 }
 
 
-static constexpr int YMToOPLId = 2890, FourOpId = 2891, OperatorPairId = 2892, ToOFM8Id = 2893;
+static constexpr int YMToOPLId = 2890, FourOpId = 2891, OperatorPairId = 2892, ToOFM8Id = 2893, ToOPZId = 2894;
 
 BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_WM_HSCROLL()
@@ -747,7 +833,7 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_COMMAND(2722, &OPLInstrDlg::OnOPLToOPN2)
 	ON_CONTROL_RANGE(BN_CLICKED, 2760, 2767, &OPLInstrDlg::OnOperatorListen)
 	ON_COMMAND(2723, &OPLInstrDlg::OnOPLToOPM)
-	ON_COMMAND(2726, &OPLInstrDlg::OnOPLToOPZ)
+	ON_COMMAND(ToOPZId, &OPLInstrDlg::OnOPLToOPZ)
 	ON_COMMAND(YMToOPLId, &OPLInstrDlg::OnYMToOPL)
 	ON_COMMAND(ToOFM8Id, &OPLInstrDlg::OnToOFM8)
 	ON_COMMAND(FourOpId, &OPLInstrDlg::OnFourOperators)
@@ -1314,7 +1400,7 @@ void OPLInstrDlg::CreateExtraControls()
 		m_toOPN2Button.SetFont(font);
 		m_toOPMButton.Create(_T("To YM2151"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, toOPM, this, 2723);
 		m_toOPMButton.SetFont(font);
-		m_toOPZButton.Create(_T("To YM2414"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, toOPZ, this, 2726);
+		m_toOPZButton.Create(_T("To YM2414"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, toOPZ, this, ToOPZId);
 		m_toOPZButton.SetFont(font);
 		m_toOFM8Button.Create(_T("To OFM8"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, CRect(), this, ToOFM8Id);
 		m_toOFM8Button.SetFont(font);
@@ -1338,9 +1424,9 @@ void OPLInstrDlg::CreateExtraControls()
 			};
 		}
 		m_envelopeView[1].Create(this, EnvelopeViewId + 1);
-		placeAt(m_envelopeView[1], 12, 212, 186, 38);
+		placeAt(m_envelopeView[1], 12, 177, 186, 73);
 		m_envelopeView[0].Create(this, EnvelopeViewId);
-		placeAt(m_envelopeView[0], 216, 212, 186, 38);
+		placeAt(m_envelopeView[0], 216, 177, 186, 73);
 		m_algorithmView.Create(this, AlgorithmViewId);
 		placeAt(m_algorithmView, 6, 256, 286, 44);
 		CRect check(296, 258, 296 + 108, 258 + 10), pairRect(296, 272, 296 + 108, 272 + 14);
@@ -1414,7 +1500,7 @@ const OPLPatch &OPLInstrDlg::ShownPatch() const
 void OPLInstrDlg::StorePatch(const OPLPatch &patch)
 {
 	const OPLPatch old = ShownPatch();
-	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+	PrepareUndo();
 	{
 		CriticalSection cs;
 		if(m_secondPair && m_oplPair && *m_oplPair)
@@ -1435,7 +1521,7 @@ void OPLInstrDlg::OnFourOperators()
 {
 	if(!m_patch || !m_oplPair)
 		return;
-	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+	PrepareUndo();
 	{
 		CriticalSection cs;
 		if(*m_oplPair)
@@ -1495,7 +1581,7 @@ void OPLInstrDlg::Randomize()
 			patch[base + 5] = static_cast<uint8>((rnd(0, 15) << 4) | rnd(3, 15));
 			patch[base + 6] = static_cast<uint8>(!m_isOPM && rnd(0, 7) == 0 ? (8 | rnd(0, 7)) : 0);
 		}
-		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+		PrepareUndo();
 		*m_opn2Patch = patch;
 		if(m_opzTrack)
 			*m_opzTrack = {};
@@ -1954,7 +2040,7 @@ void OPLInstrDlg::OPN2ParamsChanged()
 	}
 	if(patch != *m_opn2Patch || (m_fmLfo && lfo != *m_fmLfo) || (m_opzExtra && opz != *m_opzExtra) || (m_opzTrack && track != *m_opzTrack))
 	{
-		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+		PrepareUndo();
 		*m_opn2Patch = patch;
 		if(m_fmLfo)
 			*m_fmLfo = lfo;
@@ -2038,7 +2124,7 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 		return _T("Move this OPL instrument to the YM2612 (undo with Ctrl+Z)");
 	if(id == 2723)
 		return _T("Move this OPL instrument to the YM2151 (undo with Ctrl+Z)");
-	if(id == 2726)
+	if(id == ToOPZId)
 		return _T("Move this OPL instrument to the YM2414: it has some of the OPL waveforms (undo with Ctrl+Z)");
 	if(id == YMToOPLId)
 		return _T("Move this instrument to the OPL3 as a four-operator voice (undo with Ctrl+Z)");

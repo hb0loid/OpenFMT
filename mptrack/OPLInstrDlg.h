@@ -58,19 +58,29 @@ public:
 	CString Describe() const;
 	// Перетаскивание точек графика: новые AR, D1R (DR), D1L (SL), D2R, RR.
 	std::function<void(int ar, int d1r, int d1l, int d2r, int rr)> m_changed;
+	// Перетаскивание уже что-то изменило: отмена для него записана.
+	bool DragContinues() const { return m_drag >= 0 && m_dragChanged; }
 
 protected:
 	int m_ar = 31, m_d1r = 0, m_d1l = 0, m_d2r = 0, m_rr = 15;
 	bool m_opm = false, m_opl = false, m_sustainOn = true;
 	int m_drag = -1;  // 0 атака, 1 конец спада, 2 конец удержания, 3 отпускание
+	int m_hover = -1;
+	CPoint m_grab;  // где мышь взяла точку
+	bool m_dragChanged = false;
+	struct Layout;
+	Layout GetLayout() const;
 	// Точки графика: начало, вершина атаки, конец спада, конец удержания, конец отпускания.
-	void Points(const CRect &rect, CPoint (&pts)[5], int &keyOffX) const;
+	void Points(const Layout &l, double (&x)[5], double (&y)[5]) const;
+	void SetHover(int handle);
 	int HandleAt(CPoint point) const;
 	void DragTo(CPoint point);
 	afx_msg void OnPaint();
 	afx_msg void OnLButtonDown(UINT flags, CPoint point);
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg void OnLButtonUp(UINT flags, CPoint point);
+	afx_msg void OnCaptureChanged(CWnd *wnd);
+	afx_msg void OnMouseLeave();
 	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hitTest, UINT message);
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
 	DECLARE_MESSAGE_MAP()
@@ -95,6 +105,7 @@ class OPLInstrDlg : public DialogBase
 	std::map<int, CRect> m_designedRects;
 	int m_minimumHeight = 0;
 
+	void PrepareUndo();
 	void OPN2ParamsChanged();
 	void LayoutOPN2();
 	void LayoutOPL();
