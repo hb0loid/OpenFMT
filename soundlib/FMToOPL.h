@@ -86,12 +86,14 @@ inline constexpr size_t Bins = Period / 2;
 using Spectrum = std::array<float, Bins>;
 inline constexpr double Times[] = {0.01, 0.04, 0.12, 0.35, 0.8};
 
-// Формы волны OPL3 на 1024 отсчёта.
-inline const std::array<std::array<float, 1024>, 8> &Waves()
+// Формы волны на 1024 отсчёта: 0-7 — OPL3, с OPZWaveOffset — YM2414 (у нечётных
+// ослабление синуса удвоено, то есть квадрат со знаком).
+inline constexpr uint8 OPZWaveOffset = 8;
+inline const std::array<std::array<float, 1024>, 16> &Waves()
 {
 	static const auto table = []
 	{
-		std::array<std::array<float, 1024>, 8> w{};
+		std::array<std::array<float, 1024>, 16> w{};
 		for(int i = 0; i < 1024; i++)
 		{
 			const double s = std::sin((i + 0.5) * 2.0 * mpt::numbers::pi / 1024.0), twice = std::sin((i + 0.5) * 4.0 * mpt::numbers::pi / 1024.0);
@@ -103,6 +105,13 @@ inline const std::array<std::array<float, 1024>, 8> &Waves()
 				first ? twice : 0.0, first ? std::abs(twice) : 0.0, first ? 1.0 : -1.0, derived};
 			for(int k = 0; k < 8; k++)
 				w[k][i] = static_cast<float>(values[k]);
+			static constexpr int Shape[4] = {0, 1, 4, 5};
+			for(int k = 0; k < 4; k++)
+			{
+				const double v = values[Shape[k]];
+				w[OPZWaveOffset + k * 2][i] = static_cast<float>(v);
+				w[OPZWaveOffset + k * 2 + 1][i] = static_cast<float>(v * std::abs(v));
+			}
 		}
 		return w;
 	}();
@@ -196,6 +205,19 @@ struct Target
 {
 	std::array<Spectrum, std::size(Times)> spectra;
 	double energy = 0.0;
+	double bandWeight = 0.0;  // доля сравнения по полосам: шумовой спектр по линиям не сходится
+
+	Target(const ModelVoice &voice, const Routing &routing, int feedback, double weight = 0.0)
+		: bandWeight{weight}
+	{
+		for(size_t t = 0; t < std::size(Times); t++)
+		{
+			spectra[t] = Render(voice, routing, feedback, Times[t]);
+			for(const float v : spectra[t])
+				energy += v * v;
+		}
+		energy = std::max(energy, 1e-12);
+	}
 
 	double Error(const ModelVoice &voice, const Routing &routing, int feedback, bool quick, double limit) const
 	{
@@ -208,7 +230,24 @@ struct Target
 			float sum = 0.0f;
 			for(size_t i = 1; i < Bins; i++)
 				sum += (s[i] - spectra[t][i]) * (s[i] - spectra[t][i]);
-			error += sum;
+			if(bandWeight > 0.0)
+			{
+				static constexpr size_t Edges[] = {1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, Bins};
+				float bands = 0.0f;
+				for(size_t b = 0; b + 1 < std::size(Edges); b++)
+				{
+					float x = 0.0f, y = 0.0f;
+					for(size_t i = Edges[b]; i < Edges[b + 1]; i++)
+					{
+						x += s[i] * s[i];
+						y += spectra[t][i] * spectra[t][i];
+					}
+					const float difference = std::sqrt(x) - std::sqrt(y);
+					bands += difference * difference;
+				}
+				error += sum * (1.0 - bandWeight) + bands * bandWeight;
+			} else
+				error += sum;
 			if(error / energy > limit)
 				break;
 		}
@@ -462,15 +501,7 @@ inline Result Convert(const ModSample &source, double louderDb)
 	{
 		if(!exact)
 			result.lost |= LostAlgorithm;
-		Target target;
-		const Routing &routing = YMRouting[algorithm];
-		for(size_t t = 0; t < std::size(Times); t++)
-		{
-			target.spectra[t] = Render(original, routing, feedback, Times[t]);
-			for(const float v : target.spectra[t])
-				target.energy += v * v;
-		}
-		target.energy = std::max(target.energy, 1e-12);
+		const Target target{original, YMRouting[algorithm], feedback};
 		std::vector<Candidate> pool;
 		constexpr size_t Finalists = 8;
 		if(exact)
@@ -580,7 +611,7 @@ inline Result Convert(const ModSample &source, double louderDb)
 	int shift = wanted;
 	// Инструменты, пришедшие с OPL, держат его закон громкости, отсчитанный от
 	// исходного уровня: уровень возвращается им, а разница уходит в ослабление.
-	const bool oplLaw = HasOplVolume(sample.fmOplVolume);
+	const bool oplLaw = HasOplVolume(sample.fmOplVolume) && !(sample.fmOplVolume[0] & FMOplVolumeLog);
 	int aboveOriginal = 0;
 	if(oplLaw)
 	{

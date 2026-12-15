@@ -2703,6 +2703,22 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 			mpt::IO::WriteIntLE<uint8>(f, kind);
 			mpt::IO::WriteRaw(f, data.data(), data.size());
 		}
+		// 4 — макросы инструмента YM, переведённого с OPL: сразу после его патча.
+		for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
+		{
+			const ModSample &sample = Samples[smp];
+			if(!sample.isOPN2 || sample.psg || !sample.fmMacros)
+				continue;
+			std::ostringstream patch(std::ios::out | std::ios::binary);
+			WritePSGPatch(patch, *sample.fmMacros);
+			const std::string data = std::move(patch).str();
+			if(data.size() + 3 > uint16_max)
+				continue;
+			WriteModularHeader(f, MagicLE("FCSP"), static_cast<uint16>(data.size() + 3));
+			mpt::IO::WriteIntLE<uint16>(f, smp);
+			mpt::IO::WriteIntLE<uint8>(f, 4);
+			mpt::IO::WriteRaw(f, data.data(), data.size());
+		}
 		// 5 — вторая пара операторов голоса OPL3 в четыре оператора.
 		for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
 		{

@@ -351,6 +351,8 @@ void OPL::MoveChannel(CHANNELINDEX from, CHANNELINDEX to)
 		return;
 	if(m_ay && m_ay->MoveChannel(from, to))
 		return;
+	m_macros[to] = std::move(m_macros[from]);
+	m_macros[from] = {};
 	if(m_opn2 && m_opn2->MoveChannel(from, to))
 		return;
 	uint8 oplCh = GetVoice(from);
@@ -372,13 +374,13 @@ void OPL::NoteOff(CHANNELINDEX c)
 		return;
 	if(m_ay && m_ay->NoteOff(c))
 		return;
+	m_macros[c].released = true;
 	if(m_opn2 && m_opn2->NoteOff(c))
 		return;
 	uint8 oplCh = GetVoice(c);
 	if(oplCh == OPL_CHANNEL_INVALID || m_opl == nullptr)
 		return;
 	m_voicePending[oplCh] = false;
-	m_macros[c].released = true;
 	if(!(m_KeyOnBlock[oplCh] & KEYON_BIT))
 		return;
 	if(const auto &patch = m_Patches[oplCh]; patch[11] == OPLReleaseOPLL || patch[11] == OPLReleaseOPLLSustain)
@@ -445,8 +447,17 @@ void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beating
 		return;
 	if(m_ay && m_ay->Frequency(c, milliHertz, keyOff))
 		return;
-	if(m_opn2 && m_opn2->Frequency(c, milliHertz, keyOff))
-		return;
+	if(m_opn2 && m_opn2->HasChannel(c))
+	{
+		// Макросы есть только у инструментов, переведённых с OPL.
+		bool restart = false;
+		if(m_macros[c].patch && milliHertz)
+			milliHertz = ApplyMacros(c, milliHertz, keyOff, restart);
+		if(restart && !keyOff)
+			m_opn2->Frequency(c, milliHertz, true);
+		if(m_opn2->Frequency(c, milliHertz, keyOff))
+			return;
+	}
 	uint8 oplCh = GetVoice(c);
 	if(oplCh == OPL_CHANNEL_INVALID)
 	{
@@ -777,6 +788,8 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 			if(!m_opn2->HasChannel(c))
 				NoteCut(c);
 		}
+		m_macros[c].patch = sample.fmMacros;
+		m_macros[c].keyed = false;
 		m_opn2->Patch(c, sample);
 	} else
 	{

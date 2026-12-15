@@ -31,6 +31,7 @@
 #include "Reporting.h"
 #include "../soundlib/FMVoice.h"
 #include "../soundlib/FMToOPL.h"
+#include "../soundlib/OPL4ToFM.h"
 #include "resource.h"
 #include "SampleEditorDialogs.h"
 #include "WindowMessages.h"
@@ -465,22 +466,24 @@ void CViewSample::ConvertFMInstrument(int target)
 	{
 		if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg || sndFile.GetType() != MOD_TYPE_MPT)
 			return;
-		const bool opz = target == 3, opm = target >= 2, hadPair = sample.oplPair != nullptr;
+		const bool opz = target == 3, opm = target >= 2;
 		modDoc->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, opz ? "Convert OPL to YM2414" : opm ? "Convert OPL to YM2151" : "Convert OPL to YM2612");
-		uint8 lost;
+		// Подбор голоса небыстрый: считаем на копии, звук не блокируем.
+		ModSample converted = sample;
+		const uint8 lost = OPL4ToFM::ConvertOPLSample(converted, opm, opz);
 		{
 			CriticalSection cs;
-			lost = FMVoice::ConvertOPLSample(sample, opm, opz);
+			sample = converted;
 		}
 		modDoc->UpdateOPLInstrument(m_nSample);
 		SetModified(SampleHint().Info().Data(), true, false);
 		UpdateOPLEditor();
 		CString message;
-		if(hadPair)
-			message += _T("Only operators 1 and 2 were moved: operators 3 and 4 of the four-operator voice were dropped.\n");
+		if(lost & FMVoice::LostAlgorithm)
+			message += _T("The YM has no such operator layout: the closest sounding one was chosen.\n");
 		if(lost & FMVoice::LostWaveform)
-			message += opz ? _T("The YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were rebuilt from harmonics on the free operators (approximate).\n")
-				: _T("The YM2612 and YM2151 only have sine waves: other OPL waveforms were rebuilt from harmonics on the free operators (approximate).\n");
+			message += opz ? _T("The YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were approximated.\n")
+				: _T("The YM2612 and YM2151 only have sine waves: other OPL waveforms were approximated.\n");
 		if(lost & FMVoice::LostRatio)
 			message += _T("Some harmonics require frequency ratios that the YM cannot represent and were approximated with the nearest available ratio.\n");
 		if(lost & FMVoice::LostKSL)

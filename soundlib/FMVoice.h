@@ -85,6 +85,7 @@ enum Loss : uint8
 	LostWaveform = 1,  // форма волны собрана из синусов (приближённо)
 	LostKSL = 2,       // KSL усреднён на середину клавиатуры
 	LostRatio = 4,     // гармоника не помещается в множитель YM
+	LostAlgorithm = 8, // схемы соединения операторов нет, голос подобран
 };
 
 inline double AttackTime(Chip chip, int rate)
@@ -204,9 +205,51 @@ inline constexpr int8 OPZWaveForOPL[8] = {0, 2, -1, -1, 4, 6, -1, -1};
 // Собирать ли формы волны из гармоник (выключается только для сравнения).
 inline bool ApproximateWaveforms = true;
 
-inline Voice FromOPL(const OPLPatch &patch, bool opz = false)
+// Один оператор патча. release — своя скорость отпускания (OPLVoiceExtra).
+inline Operator ReadOPLOperator(const OPLPatch &patch, int o, uint8 release, bool opz)
 {
 	static constexpr double oplMul[16] = {0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 12, 12, 15, 15};
+	Operator op;
+	const uint8 flags = patch[0 + o];
+	op.ratio = oplMul[flags & OPL::MULTIPLE_MASK];
+	op.keyScale = (flags & OPL::KSR) ? 2 : 0;  // KSR даёт полный код клавиши, как KS 2
+	op.levelDb = (patch[2 + o] & OPL::TOTAL_LEVEL_MASK) * 0.75 + OPLKslMiddleDb[patch[2 + o] >> 6];
+	const int ar = patch[4 + o] >> 4, dr = patch[4 + o] & 0x0F, sl = patch[6 + o] >> 4, rr = patch[6 + o] & 0x0F;
+	op.attackSec = AttackTime(ChipOPL, ar);
+	op.decayDbs = DecaySpeed(ChipOPL, dr);
+	op.sustainDb = sl * 3.0;
+	op.releaseDbs = ReleaseSpeed(ChipOPL, release == OPLReleaseKeep ? rr : release & 0x0F);
+	// Без флага удержания OPL после уровня удержания уходит дальше со
+	// скоростью отпускания.
+	op.sustainDbs = (flags & OPL::SUSTAIN_ON) ? 0.0 : ReleaseSpeed(ChipOPL, rr);
+	op.tremolo = (flags & OPL::TREMOLO_ON) != 0;
+	op.waveform = ApproximateWaveforms ? (patch[8 + o] & 0x07) : 0;
+	if(opz && OPZWaveForOPL[patch[8 + o] & 0x07] >= 0)
+	{
+		op.opzWave = static_cast<uint8>(OPZWaveForOPL[patch[8 + o] & 0x07]);
+		op.waveform = 0;
+	}
+	return op;
+}
+
+// LFO OPL: вибрато 7 центов на 6,07 Гц, тремоло 1 дБ на 3,7 Гц.
+inline void SetOPLLfo(Voice &v, bool vibrato, bool tremolo)
+{
+	if(vibrato)
+	{
+		v.vibratoCents = 7.0;
+		v.lfoHz = 6.07;
+	}
+	if(tremolo)
+	{
+		v.tremoloDb = 1.0;
+		if(!vibrato)
+			v.lfoHz = 0.0;  // LFO YM2612 по умолчанию (~4 Гц) и так близко к 3,7 Гц
+	}
+}
+
+inline Voice FromOPL(const OPLPatch &patch, bool opz = false, const OPLVoiceExtra &extra = NoOPLVoiceExtra)
+{
 	Voice v;
 	const bool additive = (patch[10] & OPL::CONNECTION_BIT) != 0;
 	v.feedback = (patch[10] & OPL::FEEDBACK_MASK) >> 1;
@@ -214,28 +257,11 @@ inline Voice FromOPL(const OPLPatch &patch, bool opz = false)
 	std::array<Operator, 2> src;
 	for(int o = 0; o < 2; o++)
 	{
-		Operator &op = src[o];
-		const uint8 flags = patch[0 + o];
-		op.ratio = oplMul[flags & OPL::MULTIPLE_MASK];
-		op.keyScale = (flags & OPL::KSR) ? 2 : 0;  // KSR даёт полный код клавиши, как KS 2
-		op.levelDb = (patch[2 + o] & OPL::TOTAL_LEVEL_MASK) * 0.75 + OPLKslMiddleDb[patch[2 + o] >> 6];
-		const int ar = patch[4 + o] >> 4, dr = patch[4 + o] & 0x0F, sl = patch[6 + o] >> 4, rr = patch[6 + o] & 0x0F;
-		op.attackSec = AttackTime(ChipOPL, ar);
-		op.decayDbs = DecaySpeed(ChipOPL, dr);
-		op.sustainDb = sl * 3.0;
-		op.releaseDbs = ReleaseSpeed(ChipOPL, rr);
-		// Без флага удержания OPL после уровня удержания уходит дальше со
-		// скоростью отпускания.
-		op.sustainDbs = (flags & OPL::SUSTAIN_ON) ? 0.0 : op.releaseDbs;
-		op.tremolo = (flags & OPL::TREMOLO_ON) != 0;
-		op.waveform = ApproximateWaveforms ? (patch[8 + o] & 0x07) : 0;
-		if(opz && OPZWaveForOPL[patch[8 + o] & 0x07] >= 0)
-		{
-			op.opzWave = static_cast<uint8>(OPZWaveForOPL[patch[8 + o] & 0x07]);
-			op.waveform = 0;
-		}
-		vibrato |= (flags & OPL::VIBRATO_ON) != 0;
-		tremolo |= op.tremolo;
+		src[o] = ReadOPLOperator(patch, o, extra[o], opz);
+		if(o == 1 || additive)
+			src[o].levelDb += extra[4] * 0.75;
+		vibrato |= (patch[o] & OPL::VIBRATO_ON) != 0;
+		tremolo |= src[o].tremolo;
 	}
 	// Модулятор с сильной обратной связью (4 и выше) пара операторов YM2414
 	// передаёт хуже двух синусов: обратная связь YM действует только на
@@ -302,18 +328,7 @@ inline Voice FromOPL(const OPLPatch &patch, bool opz = false)
 		v.ops[2] = silent(src[0]);
 		v.ops[3] = silent(src[1]);
 	}
-	// LFO OPL: вибрато 7 центов на 6,07 Гц, тремоло 1 дБ на 3,7 Гц.
-	if(vibrato)
-	{
-		v.vibratoCents = 7.0;
-		v.lfoHz = 6.07;
-	}
-	if(tremolo)
-	{
-		v.tremoloDb = 1.0;
-		if(!vibrato)
-			v.lfoHz = 0.0;  // LFO YM2612 по умолчанию (~4 Гц) и так близко к 3,7 Гц
-	}
+	SetOPLLfo(v, vibrato, tremolo);
 	return v;
 }
 
@@ -425,30 +440,28 @@ inline void ToOPN(const Voice &v, Chip sourceChip, bool opm, OPN2Patch &patch, F
 		FMConvert::ConvertLfo(lfo, true);
 }
 
-// Инструмент OPL в сэмпле — на YM2612, YM2151 или YM2414 (opz, тогда и opm).
-// Возвращает потери.
-inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
+// Исходный оператор OPL для оператора YM: уровень с KSL и был ли он модулятором.
+struct OPLSource
 {
-	if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg)
-		return LostNothing;
-	opm |= opz;
-	const OPLPatch opl = sample.adlib;
-	Voice voice = FromOPL(opl, opz);
-	const int pitchOctaves = NormalizeOPLPitch(voice, sample.nC5Speed);
+	uint8 level = 0;
+	bool modulator = false;
+};
+
+// Ставит в сэмпл голос, полученный из OPL. Закон громкости OPL и управление
+// модуляторами (cutoff, огибающая фильтра) сохраняются независимо от схемы YM.
+// logVolume — громкость канала прибавляется к уровню (OPLFurnaceLogVolume).
+inline void StoreOPLVoice(ModSample &sample, const Voice &voice, const std::array<OPLSource, 4> &sources, bool additive, bool logVolume, int pitchOctaves, bool opm, bool opz)
+{
 	ToOPN(voice, ChipOPL, opm, sample.opn2, sample.fmLfo, pitchOctaves, opz ? &sample.opz : nullptr);
-	// Retain the original TL-dependent OPL volume law and filter-envelope
-	// control of the source modulator, independently of the YM topology.
-	sample.fmOplVolume = {static_cast<uint8>(0x80 | ((opl[10] & OPL::CONNECTION_BIT) ? 0x10 : 0)), 0xFF, 0xFF, 0xFF, 0xFF};
+	sample.fmOplVolume = {static_cast<uint8>(0x80 | (additive ? 0x10 : 0) | (logVolume ? FMOplVolumeLog : 0)), 0xFF, 0xFF, 0xFF, 0xFF};
 	sample.fmOplKsl = {};
 	const double carrierShift = Models[opm ? ChipOPM : ChipOPN2].carrierDb - Models[ChipOPL].carrierDb;
 	for(int o = 0; o < 4; o++)
 	{
 		if(voice.ops[o].silent)
 			continue;
-		const bool mod = voice.algorithm == 5 ? o == 0 : voice.algorithm == 2 ? o == 0 || o == 2 : (o % 2) == 0;
-		const uint8 sourceLevel = opl[2 + (mod ? 0 : 1)];
-		sample.fmOplVolume[o + 1] = sourceLevel & OPL::TOTAL_LEVEL_MASK;
-		const uint8 ksl = sourceLevel >> 6;
+		sample.fmOplVolume[o + 1] = sources[o].level & OPL::TOTAL_LEVEL_MASK;
+		const uint8 ksl = sources[o].level >> 6;
 		if(ksl)
 		{
 			sample.fmOplKsl[4] = static_cast<uint8>(pitchOctaves);
@@ -459,13 +472,18 @@ inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
 			sample.fmOplKsl[5 + o * 2] = static_cast<uint8>(encoded & 0xFF);
 			sample.fmOplKsl[6 + o * 2] = static_cast<uint8>(encoded >> 8);
 		}
-		if(mod)
+		if(sources[o].modulator)
 			sample.fmOplVolume[0] |= uint8(1u << o);
 	}
-	uint8 lost = static_cast<uint8>(OPLLosses(opl, opz) & ~LostKSL);
-	for(const auto &op : voice.ops)
-		if(!op.silent && (op.ratio > 15.0 || (op.ratio != 0.5 && op.ratio != std::floor(op.ratio))))
-			lost |= LostRatio;
+	// Строй поднят на октавы: ноты макроса, заданные твёрдо, от него не зависят.
+	if(pitchOctaves && sample.fmMacros)
+	{
+		auto macros = std::make_shared<PSGPatch>(*sample.fmMacros);
+		for(auto &value : macros->macros[PSGPatch::Arpeggio].values)
+			if((value < 0) != ((value & 0x40000000) != 0))
+				value = ((value ^ 0x40000000) + 12 * pitchOctaves) ^ 0x40000000;
+		sample.fmMacros = std::move(macros);
+	}
 	sample.oplPair.reset();
 	sample.oplExtra = NoOPLVoiceExtra;
 	sample.isOPN2 = true;
@@ -473,6 +491,29 @@ inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
 	sample.isOPZ = opz;
 	if(!opz)
 		sample.opz = {};
+}
+
+// Инструмент OPL в два оператора — на YM2612, YM2151 или YM2414 (opz, тогда и
+// opm). Возвращает потери. Голоса в четыре оператора — OPL4ToFM.h.
+inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
+{
+	if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg)
+		return LostNothing;
+	opm |= opz;
+	const OPLPatch opl = sample.adlib;
+	Voice voice = FromOPL(opl, opz, sample.oplExtra);
+	const int pitchOctaves = NormalizeOPLPitch(voice, sample.nC5Speed);
+	std::array<OPLSource, 4> sources;
+	for(int o = 0; o < 4; o++)
+	{
+		const bool mod = voice.algorithm == 5 ? o == 0 : voice.algorithm == 2 ? o == 0 || o == 2 : (o % 2) == 0;
+		sources[o] = {opl[2 + (mod ? 0 : 1)], mod};
+	}
+	StoreOPLVoice(sample, voice, sources, (opl[10] & OPL::CONNECTION_BIT) != 0, (opl[11] & OPLFurnaceLogVolume) != 0, pitchOctaves, opm, opz);
+	uint8 lost = static_cast<uint8>(OPLLosses(opl, opz) & ~LostKSL);
+	for(const auto &op : voice.ops)
+		if(!op.silent && (op.ratio > 15.0 || (op.ratio != 0.5 && op.ratio != std::floor(op.ratio))))
+			lost |= LostRatio;
 	return lost;
 }
 

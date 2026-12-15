@@ -48,6 +48,7 @@
 #include "../soundlib/OPL.h"
 #include "../soundlib/FMVoice.h"
 #include "../soundlib/FMToOPL.h"
+#include "../soundlib/OPL4ToFM.h"
 #include "../soundlib/plugins/PlugInterface.h"
 #include "../soundlib/modsmp_ctrl.h"
 #include "../tracklib/SampleEdit.h"
@@ -3695,7 +3696,7 @@ void CModDoc::ConvertAllOPL(bool opm, bool opz)
 {
 	if(m_SndFile.GetType() != MOD_TYPE_MPT)
 		return;
-	bool hadTarget = false, hadPair = false;
+	bool hadTarget = false;
 	std::vector<SAMPLEINDEX> sources;
 	for(SAMPLEINDEX smp = 1; smp <= m_SndFile.GetNumSamples(); smp++)
 	{
@@ -3703,24 +3704,29 @@ void CModDoc::ConvertAllOPL(bool opm, bool opz)
 		if(sample.isOPN2)
 			hadTarget |= sample.isOPM == opm && sample.isOPZ == opz;
 		else if(sample.uFlags[CHN_ADLIB] && !sample.psg)
-		{
 			sources.push_back(smp);
-			hadPair |= sample.oplPair != nullptr;
-		}
 	}
 	if(sources.empty())
 		return;
 	const char *description = opz ? "Convert OPL to YM2414" : opm ? "Convert OPL to YM2151" : "Convert OPL to YM2612";
 	for(SAMPLEINDEX smp : sources)
 		GetSampleUndo().PrepareUndo(smp, sundo_none, description);
+	// Подбор голосов небыстрый: считаем на копиях, звук не блокируем.
 	uint8 lost = 0;
+	std::vector<ModSample> converted;
+	converted.reserve(sources.size());
+	for(SAMPLEINDEX smp : sources)
+	{
+		converted.push_back(m_SndFile.GetSample(smp));
+		lost |= OPL4ToFM::ConvertOPLSample(converted.back(), opm, opz);
+	}
 	{
 		CriticalSection cs;
-		for(SAMPLEINDEX smp : sources)
-			lost |= FMVoice::ConvertOPLSample(m_SndFile.GetSample(smp), opm, opz);
-		// Голосов у OPL3 до 18: микросхем ставим столько, чтобы хватило всем
+		for(size_t i = 0; i < sources.size(); i++)
+			m_SndFile.GetSample(sources[i]) = converted[i];
+		// Голосов у OPL3 до 18 на чип: микросхем ставим столько, чтобы хватило всем
 		// каналам песни (у YM2612 по 6 голосов, у YM2151 по 8).
-		const int voices = std::min<int>(m_SndFile.GetNumChannels(), 18);
+		const int voices = std::min<int>(m_SndFile.GetNumChannels(), 18 * std::max<int>(m_SndFile.m_fmChipCount[3], 1));
 		const int perChip = opm ? 8 : 6;
 		uint8 &count = m_SndFile.m_fmChipCount[opm ? 1 : 0];
 		count = static_cast<uint8>(std::clamp<int>(std::max<int>(count, (voices + perChip - 1) / perChip), 1, 4));
@@ -3734,11 +3740,11 @@ void CModDoc::ConvertAllOPL(bool opm, bool opz)
 	UpdateAllViews(nullptr, GeneralHint().General());
 	CString message;
 	message.Format(_T("%u OPL instrument(s) moved to the %s."), static_cast<unsigned>(sources.size()), opz ? _T("YM2414") : opm ? _T("YM2151") : _T("YM2612"));
-	if(hadPair)
-		message += _T("\nOnly operators 1 and 2 of four-operator voices were moved: operators 3 and 4 were dropped.");
+	if(lost & FMVoice::LostAlgorithm)
+		message += _T("\nSome operator layouts do not exist on the YM: the closest sounding ones were chosen.");
 	if(lost & FMVoice::LostWaveform)
-		message += opz ? _T("\nThe YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were rebuilt from harmonics on the free operators (approximate).")
-			: _T("\nThe YM2612 and YM2151 only have sine waves: other OPL waveforms were rebuilt from harmonics on the free operators (approximate).");
+		message += opz ? _T("\nThe YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were approximated.")
+			: _T("\nThe YM2612 and YM2151 only have sine waves: other OPL waveforms were approximated.");
 	if(lost & FMVoice::LostRatio)
 		message += _T("\nSome harmonics require frequency ratios that the YM cannot represent and were approximated with the nearest available ratio.");
 	if(lost & FMVoice::LostKSL)

@@ -572,7 +572,9 @@ protected:
 				const int originalTL = slot.oplVolume[op + 1];
 				const bool sourceMod = (slot.oplVolume[0] & (1u << op)) != 0;
 				const uint8 volume = sourceMod ? slot.modVolume : slot.volume;
-				const int scaledTL = volume >= 63 ? originalTL : 63 - ((63 - originalTL) * (volume ? volume + 1 : 0)) / 64;
+				// У модулятора громкость — это cutoff, он всегда по закону OPL.
+				const bool logVolume = (slot.oplVolume[0] & FMOplVolumeLog) && (!sourceMod || (slot.oplVolume[0] & 0x10));
+				const int scaledTL = logVolume ? originalTL + 63 - std::min<int>(volume, 63) : volume >= 63 ? originalTL : 63 - ((63 - originalTL) * (volume ? volume + 1 : 0)) / 64;
 				level = baseLevel + scaledTL - originalTL;
 			}
 			if(HasOplKsl(slot.oplKsl) && slot.oplKsl[op])

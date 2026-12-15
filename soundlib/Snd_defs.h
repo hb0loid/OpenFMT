@@ -911,10 +911,12 @@ enum OPZTrackMode : uint8 { OPZTrackOff = 0, OPZTrackNote = 1, OPZTrackFixedNote
 
 // Converted OPL control response: flags (enabled, additive, source-modulator
 // mask) and original source TL for each YM operator (0xFF = unused).
+// FMOplVolumeLog: channel volume is added to TL (OPLFurnaceLogVolume source).
 using FMOplVolume = std::array<uint8, 5>;
+inline constexpr uint8 FMOplVolumeLog = 0x20;
 inline bool HasOplVolume(const FMOplVolume &v)
 {
-	if(!(v[0] & 0x80) || (v[0] & 0x60))
+	if(!(v[0] & 0x80) || (v[0] & 0x40))
 		return false;
 	for(size_t i = 1; i < v.size(); i++)
 		if(v[i] > 63 && v[i] != 0xFF)
