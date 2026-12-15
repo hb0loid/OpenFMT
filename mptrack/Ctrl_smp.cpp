@@ -1592,6 +1592,7 @@ void CCtrlSamples::SaveSample(bool doBatchSave)
 			"IT Sample with chip patch (*.its)|*.its|"
 			"Furnace FM Instrument (*.fui)|*.fui|"
 			"TFM Music Maker YM2612 Instrument (*.tfi)|*.tfi|"
+			"OPN2BankEditor YM2612 Instrument (*.opni)|*.opni|"
 			"VOPM YM2151 Patch (*.opm)|*.opm||")
 			.WorkingDirectory(defaultPath)
 			.FilterIndex(&filter);
@@ -1600,14 +1601,16 @@ void CCtrlSamples::SaveSample(bool doBatchSave)
 	BeginWaitCursor();
 
 	const auto saveFormat = FromSettingValue<SampleEditorDefaultFormat>(dlg.GetExtension().ToUnicode());
-	// Тембр FM в файл другой программы (.fui, .tfi, .opm). Тембр, который
+	// Тембр FM в файл другой программы (.fui, .tfi, .opni, .opm). Тембр, который
 	// формат не держит, при сохранении всех сэмплов уходит в .its.
 	const YM2612PresetFormat presetFormat = GetYM2612PresetFormat(dlg.GetFirstFile().GetFilenameExtension().ToUTF8());
-	const bool presetSave = presetFormat == YM2612PresetFormat::Furnace || presetFormat == YM2612PresetFormat::TFI || presetFormat == YM2612PresetFormat::OPM;
+	const bool presetSave = presetFormat == YM2612PresetFormat::Furnace || presetFormat == YM2612PresetFormat::TFI
+		|| presetFormat == YM2612PresetFormat::OPNI || presetFormat == YM2612PresetFormat::OPM;
 	if(presetSave && !doBatchSave && !CanSaveFMPreset(m_sndFile.GetSample(m_nSample), presetFormat))
 	{
 		EndWaitCursor();
 		Reporting::Error(presetFormat == YM2612PresetFormat::TFI ? _T("TFI files can only hold YM2612 instruments.")
+			: presetFormat == YM2612PresetFormat::OPNI ? _T("OPNI files can only hold YM2612 instruments.")
 			: presetFormat == YM2612PresetFormat::OPM ? _T("OPM files can only hold YM2151 instruments. Save YM2414 instruments as .fui.")
 			: _T("Only FM instruments can be saved in this format."));
 		return;

@@ -1516,7 +1516,8 @@ bool CanSaveFMPreset(const ModSample &sample, YM2612PresetFormat format)
 	switch(format)
 	{
 	case YM2612PresetFormat::Furnace: return true;
-	case YM2612PresetFormat::TFI: return !sample.isOPM;
+	case YM2612PresetFormat::TFI:
+	case YM2612PresetFormat::OPNI: return !sample.isOPM;
 	case YM2612PresetFormat::OPM: return sample.isOPM && !sample.isOPZ;  // формы волны YM2414 в .opm не влезают
 	default: return false;
 	}
@@ -1561,16 +1562,40 @@ bool SaveFMPreset(std::ostream &f, const ModSample &sample, const std::string &n
 			for(uint8 op : registerOrder)
 			{
 				const uint8 *reg = &patch[1 + op * 7];
-				const bool fixed = opz && (reg[2] & 0x20);
+				const bool fixed = opz && (reg[2] & 0x20), tracking = fixed && sample.opzTrack[op * 4] != OPZTrackOff;
 				const uint8 detune = (reg[0] >> 4) & 7;
 				put(((fixed ? detune : detuneToFurnace[detune]) << 4) | (reg[0] & 15));
-				put(reg[1] & 127);
+				put((reg[1] & 127) | (tracking ? 0x80 : 0));  // SUS: частоту оператора ведут макросы
 				put(reg[2] & 0xdf);
 				put((reg[3] & 0x9f) | (opz ? ((sample.opz[4 + op] >> 6) & 3) << 5 : 0));
 				put((fixed ? 0x80 : 0) | (2 << 5) | (reg[4] & 31));  // KVS 2 — значение Furnace по умолчанию
 				put(reg[5]);
 				put((opz ? (sample.opz[op] & 15) << 4 : 0) | (sample.isOPM ? 0 : reg[6] & 15));
 				put((opz ? (sample.opz[4 + op] & 7) << 5 : 0) | (sample.isOPM ? ((reg[4] >> 6) & 3) << 3 : 0) | (opz ? (sample.opz[op] >> 4) & 7 : 0));
+			}
+			// O1–O4: операторы YM2414, идущие за нотой, обратное ReadFurOPZPitch и
+			// FinishFurOPZTrack. Макрос SSG — арпеджио, SUS — высота, по одному
+			// 32-битному значению; своя нота отмечается битом 30.
+			for(size_t k = 0; opz && k < 4; k++)
+			{
+				const size_t op = registerOrder[k];
+				const auto track = &sample.opzTrack[op * 4];
+				if(track[0] == OPZTrackOff || !(patch[1 + op * 7 + 2] & 0x20))
+					continue;
+				int32 note = static_cast<int8>(track[1]);
+				if(track[0] == OPZTrackFixedNote)
+					note ^= 0x40000000;
+				const int32 pitch = static_cast<int16>(track[2] | (track[3] << 8));
+				put('O'); put('1' + k); put(2 + 2 * 12 + 1); put(0);
+				put(8); put(0);  // размер заголовка макроса
+				for(const auto &[code, value] : {std::make_pair(11, note), std::make_pair(16, pitch)})
+				{
+					put(code); put(1); put(255); put(255);  // длина 1, без петли и точки отпускания
+					put(0); put(3 << 6); put(0); put(1);    // режим, тип int32, задержка, скорость
+					for(int shift = 0; shift < 32; shift += 8)
+						put(static_cast<uint32>(value) >> shift);
+				}
+				put(255);
 			}
 		}
 		break;
@@ -1591,6 +1616,24 @@ bool SaveFMPreset(std::ostream &f, const ModSample &sample, const std::string &n
 			put(reg[5] & 15);
 			put(reg[5] >> 4);
 			put(reg[6] & 15);
+		}
+		break;
+
+	case YM2612PresetFormat::OPNI:
+		for(char c : std::string_view("WOPN2-INST"))
+			put(c);
+		put(0);
+		put(0);  // не ударный
+		for(size_t i = 0; i < 32; i++)
+			put(i < std::min<size_t>(name.size(), 31) ? name[i] : 0);
+		put(0); put(0); put(0);  // сдвиг ноты и нота ударного
+		put(patch[0] & 63);
+		put(((sample.fmLfo[FMLfoAMS] & 3) << 4) | (sample.fmLfo[FMLfoFMS] & 7));
+		for(uint8 op : registerOrder)
+		{
+			constexpr uint8 masks[] = {0x7f, 0x7f, 0xdf, 0x9f, 0x1f, 0xff, 0x0f};
+			for(size_t r = 0; r < std::size(masks); r++)
+				put(patch[1 + op * 7 + r] & masks[r]);
 		}
 		break;
 
