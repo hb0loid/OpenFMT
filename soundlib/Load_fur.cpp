@@ -986,7 +986,8 @@ struct FurSong
 	// Скорость арпеджио песни: столько тиков держится каждая ступень.
 	uint8 arpLength = 1;
 	double tickRate = 60.0;
-	double virtualTempo = 1.0;
+	// Виртуальный темп: сколько тиков строки проходит за сколько тиков песни.
+	uint16 virtualTempoN = 1, virtualTempoD = 1;
 	ROWINDEX rows = 64;
 	ORDERINDEX orders = 1;
 	uint8 highlight1 = 0, highlight2 = 0;
@@ -1027,6 +1028,163 @@ struct FurSong
 namespace
 {
 bool ReadOPMBank(FileReader file, std::vector<YM2612Preset> &bank);
+
+// Длительности строк песни Furnace.
+struct FurTiming
+{
+	struct Row
+	{
+		uint32 ticks = 0;     // Сколько тиков песни длится строка, 0 — до неё не доходит
+		uint8 speed = 0;      // Скорость Furnace на этой строке
+		double tickRate = 0;  // Частота тиков, Гц
+	};
+	std::vector<Row> rows;  // [позиция * строк + строка]
+	bool speedChanges = false, rateChanges = false;
+};
+
+// Проходит песню так, как её играет Furnace (playback.cpp, nextRow и nextTick):
+// с прыжками 0Bxx и 0Dxx, чередованием скоростей, виртуальным темпом (FDxx,
+// FExx) и сменой частоты тиков (Cxxx, F0xx). Скорость зависит от пройденного
+// пути, поэтому подряд по паттернам её считать нельзя: строки, пропущенные
+// прыжком, не меняют её и не сдвигают чередование.
+FurTiming WalkFurTiming(const FurSong &song)
+{
+	FurTiming timing;
+	const size_t rows = song.rows, orders = song.orders, channels = song.voices.size();
+	timing.rows.resize(rows * orders);
+	std::vector<uint8> speeds = song.speeds;
+	const uint8 jumpTreatment = song.extraCompat[23];
+	const bool ignoreJumpAtEnd = song.extraCompat[3] != 0, brokenSpeedSel = song.extraCompat[0] != 0;
+	uint32 tempoN = song.virtualTempoN, tempoD = song.virtualTempoD, accumulator = 0;
+	double tickRate = song.tickRate;
+	size_t order = 0, row = 0, speedIndex = 0;
+	std::vector<const std::vector<FurRow> *> patterns(channels);
+	while(order < orders && row < rows && !timing.rows[order * rows + row].ticks)
+	{
+		int jumpOrder = -1;
+		size_t jumpRow = 0;
+		bool stop = false;
+		for(size_t c = 0; c < channels; c++)
+		{
+			const auto p = song.patterns.find({static_cast<uint16>(c), song.arrangement[c * orders + order]});
+			if(p == song.patterns.end() || row >= p->second.size())
+				continue;
+			for(const auto &[fx, effectValue] : p->second[row].effects)
+			{
+				const uint8 value = (effectValue < 0) ? uint8(0) : static_cast<uint8>(effectValue);
+				switch(fx)
+				{
+				case 0x09:
+					if(!song.grooves.empty())
+					{
+						if(value < song.grooves.size())
+						{
+							speeds = song.grooves[value];
+							speedIndex = 0;
+						}
+					} else if(value)
+					{
+						speeds[0] = value;
+					}
+					break;
+				case 0x0f:
+					if(value)
+						speeds[speeds.size() == 2 && song.grooves.empty() ? 1 : 0] = value;
+					break;
+				case 0xfd:
+					if(value)
+						tempoN = value;
+					break;
+				case 0xfe:
+					if(value)
+						tempoD = value;
+					break;
+				case 0xc0: case 0xc1: case 0xc2: case 0xc3:
+					tickRate = std::max(1, ((fx & 3) << 8) | value);
+					break;
+				case 0xf0:
+					tickRate = std::max(1.0, value * 0.4);
+					break;
+				case 0x0b:
+					if(jumpOrder == -1 || jumpTreatment == 0)
+					{
+						jumpOrder = value;
+						if(jumpTreatment == 1 || jumpTreatment == 2)
+							jumpRow = 0;
+					}
+					break;
+				case 0x0d:
+					if(order + 1 >= orders && ignoreJumpAtEnd)
+						break;
+					if(jumpTreatment == 2 || jumpOrder < 0)
+						jumpOrder = -2;
+					if(jumpTreatment != 1 || jumpOrder == -2)
+						jumpRow = value;
+					break;
+				case 0xff:
+					stop = true;
+					break;
+				}
+			}
+		}
+		auto &current = timing.rows[order * rows + row];
+		if(jumpOrder != -1)
+		{
+			order = (jumpOrder == -2) ? order + 1 : static_cast<size_t>(jumpOrder);
+			row = jumpRow;
+		} else if(++row >= rows)
+		{
+			row = 0;
+			order++;
+		}
+		// Сломанное чередование берёт скорость по чётности строки, к которой
+		// уже перешли, а не по числу сыгранных строк.
+		if(brokenSpeedSel)
+		{
+			const uint8 speed1 = speeds[0], speed2 = speeds.size() >= 2 ? speeds[1] : speeds[0];
+			const bool oddRow = (row & 1) != 0, swap = (rows & 1) && (order < orders) && (order & 1);
+			current.speed = (oddRow != swap) ? speed1 : speed2;
+		} else
+		{
+			speedIndex %= speeds.size();
+			current.speed = speeds[speedIndex++];
+		}
+		current.speed = std::max<uint8>(current.speed, 1);
+		uint32 remaining = current.speed * song.timeBase;
+		if(tempoN == tempoD)
+		{
+			current.ticks = remaining;
+		} else
+		{
+			while(remaining)
+			{
+				current.ticks++;
+				accumulator += tempoN;
+				while(accumulator >= tempoD)
+				{
+					accumulator -= tempoD;
+					if(!--remaining)
+						break;
+				}
+				accumulator = std::min<uint32>(accumulator, 1023);
+			}
+		}
+		current.tickRate = tickRate;
+		if(current.ticks != timing.rows[0].ticks)
+			timing.speedChanges = true;
+		if(current.tickRate != song.tickRate)
+			timing.rateChanges = true;
+		if(stop)
+			break;
+	}
+	// До остальных строк песня не доходит: у них то же, что у предыдущей.
+	for(size_t i = 1; i < timing.rows.size(); i++)
+	{
+		if(!timing.rows[i].ticks)
+			timing.rows[i] = timing.rows[i - 1];
+	}
+	return timing;
+}
 }
 
 #ifdef MODPLUG_TRACKER
@@ -1349,9 +1507,8 @@ std::optional<YM2612Preset> ReadYM2612Preset(FileReader file, YM2612PresetFormat
 }
 
 // Сохранение тембра FM в файл другой программы. .fui (Furnace) — для всех
-// трёх FM-чипов, обратное чтению ReadFurFM; .tfi — только YM2612; .opm (VOPM)
-// — YM2151. Чего формат не держит (макросы, слежение операторов YM2414 за
-// нотой, SSG-EG в .opm), то теряется.
+// трёх FM-чипов, обратное чтению ReadFurFM; .tfi и .opni — только YM2612; .opm
+// (VOPM) — YM2151. Чего формат не держит (макросы, SSG-EG в .opm), то теряется.
 bool CanSaveFMPreset(const ModSample &sample, YM2612PresetFormat format)
 {
 	if(!sample.isOPN2)
@@ -2038,7 +2195,11 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 	if(version < 99 || !song.extraCompat[16])
 		song.extVolumeFlags |= FMLfoExt3LinearVolume;
 	const auto virtualNumerator = info.ReadUint16LE(), virtualDenominator = info.ReadUint16LE();
-	song.virtualTempo = virtualNumerator && virtualDenominator ? double(virtualNumerator) / virtualDenominator : 1.0;
+	if(virtualNumerator && virtualDenominator)
+	{
+		song.virtualTempoN = virtualNumerator;
+		song.virtualTempoD = virtualDenominator;
+	}
 	std::string subsongName, subsongComment;
 	FurString(info, subsongName);
 	FurString(info, subsongComment);
@@ -2105,6 +2266,8 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 		song.extraCompat[10] = 1;
 	if(version < 97)
 		song.extraCompat[14] = 1;
+	if(version < 113)
+		song.extraCompat[23] = 1;
 	song.noteMapNotes = version >= 152;
 
 	song.samples.resize(sampleCount);
@@ -2220,7 +2383,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	const auto &grooves = song.grooves;
 	const auto &arrangement = song.arrangement;
 	const auto &patterns = song.patterns;
-	auto &speeds = song.speeds;
+	const auto &speeds = song.speeds;
 	auto &furInstruments = song.instruments;
 	const unsigned timeBase = song.timeBase;
 	const ROWINDEX rows = song.rows;
@@ -2281,7 +2444,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		}
 	}
 	const uint8 delayBehavior = song.delayBehavior;
-	const bool timing = !grooves.empty() || speedEffects
+	const FurTiming rowTiming = WalkFurTiming(song);
+	const bool timing = !grooves.empty() || speedEffects || rowTiming.speedChanges || rowTiming.rateChanges
 		|| std::adjacent_find(speeds.begin(), speeds.end(), std::not_equal_to<uint8>()) != speeds.end();
 	InitializeGlobals(MOD_TYPE_MPT, static_cast<CHANNELINDEX>(voices.size() + (timing ? 1 : 0)));
 	m_SongFlags.set(SONG_IMPORTED | SONG_LINEARSLIDES);
@@ -2366,8 +2530,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	// E5xx у Furnace — не разовая правка ноты, а подстройка канала.
 	m_playBehaviour.set(kFurnacePersistentFinetune);
 
-	Order().SetDefaultTempo(TEMPO(std::clamp(song.tickRate * 2.5 * song.virtualTempo, 32.0, 512.0)));
-	Order().SetDefaultSpeed(std::clamp<unsigned>(speeds.front() * timeBase, 1, 255));
+	Order().SetDefaultTempo(TEMPO(std::clamp(song.tickRate * 2.5, 32.0, 512.0)));
+	Order().SetDefaultSpeed(std::clamp<unsigned>(rowTiming.rows[0].ticks, 1, 255));
 	if(song.highlight1 && song.highlight2 >= song.highlight1)
 	{
 		m_nDefaultRowsPerBeat = song.highlight1;
@@ -2681,7 +2845,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		// На следующей строке выписать громкость, на которой встало наше скольжение.
 		std::vector<bool> syncVolume(voices.size(), false);
 		Order().resize(orders);
-		size_t phase = 0;
+		double currentRate = song.tickRate;
 		// Скорость арпеджио у этой версии Furnace общая на песню: `E0xx` меняет её
 		// всем каналам сразу (arpSpeedGlobal). У нас это команда `=xx` (CMD_ARP_SPEED).
 		for(ORDERINDEX order = 0; order < orders; order++)
@@ -2700,8 +2864,9 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			// Значения команд CMD_OPL этого паттерна по (строка, канал, слот): их
 			// продолжение #xx ставится, когда паттерн уже разложен.
 			std::map<std::tuple<ROWINDEX, CHANNELINDEX, uint8>, uint8> oplValues;
-			for(ROWINDEX row = 0; row < rows; row++, phase++)
+			for(ROWINDEX row = 0; row < rows; row++)
 			{
+				const auto &rowTime = rowTiming.rows[order * rows + row];
 				for(CHANNELINDEX c = 0; c < voices.size(); c++)
 				{
 					const auto p = patterns.find({c, arrangement[c * orders + order]});
@@ -3008,25 +3173,10 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 								continue;
 							pendingOplValue = oplValue;
 						}
-						if(fx == 0x09 || fx == 0x0f)
+						if(fx == 0x09 || fx == 0x0f || (fx >= 0xc0 && fx <= 0xc3) || fx == 0xf0 || fx == 0xfd || fx == 0xfe)
 						{
-							if(fx == 0x09 && !grooves.empty())
-							{
-								if(value < grooves.size())
-								{
-									speeds = grooves[value];
-									phase = 0;
-								}
-								continue;
-							}
-							if(!value)
-								continue;
-							const size_t slot = fx == 0x0f && speeds.size() == 2 && grooves.empty() ? 1 : 0;
-							speeds[slot] = value;
-							if(timing)
-								continue;
-							command = CMD_SPEED;
-							argument = static_cast<uint8>(std::min<unsigned>(255, value * timeBase));
+							// Скорость и темп ведёт служебный канал (WalkFurTiming).
+							continue;
 						} else if(fx == 0xff && orders < 256)
 						{
 							command = CMD_POSITIONJUMP;
@@ -3172,7 +3322,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							writeVolume = true;
 						syncVolume[c] = false;
 						const int volMax = (maxVolume << 8) | 0xFF;
-						const unsigned ticks = std::max(1u, static_cast<unsigned>(speeds[phase % speeds.size()]) * timeBase);
+						const unsigned ticks = rowTime.ticks;
 						int volume = furVolume[c], speed = furVolumeSpeed[c];
 						int64 sum = 0;
 						for(unsigned tick = 0; tick < ticks; tick++)
@@ -3290,7 +3440,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						const int step = up ? up : -down;
 						const int chipScale = (voice == FurVoice::PSG || voice == FurVoice::Noise) ? 15
 							: (voice == FurVoice::PCM) ? 255 : (voice == FurVoice::OPL || voice == FurVoice::OPLDrum) ? 63 : 127;
-						const unsigned ticks = std::max(1u, static_cast<unsigned>(speeds[phase % speeds.size()]) * timeBase);
+						const unsigned ticks = rowTime.ticks;
 						for(unsigned tick = 0; tick < ticks; tick++)
 						{
 							volumeFraction[c] += step * 16384 / chipScale;
@@ -3308,13 +3458,13 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					// ставится после прохода паттерна, когда та строка уже готова.
 					if(releaseDelay >= 0)
 					{
-						const unsigned speed = std::max(1u, static_cast<unsigned>(speeds[phase % speeds.size()]));
+						const unsigned speed = rowTime.speed;
 						const bool honoured = delayBehavior == 2 || static_cast<unsigned>(releaseDelay) < speed;
 						const bool releasable = voice != FurVoice::OPLDrum && (voice != FurVoice::PCM
 							|| (furIns >= 0 && (furInstruments[furIns].volumeADSR || furInstruments[furIns].volumeRelease < furInstruments[furIns].volume.size())));
 						if(honoured && releasable)
 						{
-							const unsigned ticksPerRow = std::max(1u, speed * timeBase);
+							const unsigned ticksPerRow = rowTime.ticks;
 							const unsigned delayTicks = static_cast<unsigned>(releaseDelay) * timeBase;
 							const ROWINDEX ahead = static_cast<ROWINDEX>(delayTicks / ticksPerRow);
 							if(row + ahead < rows)
@@ -3332,7 +3482,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					// нас длиннее во столько же раз, во сколько умножена скорость.
 					if(cell.command == CMD_S3MCMDEX && (cell.param & 0xf0) == 0xd0)
 					{
-						const unsigned speed = std::max(1u, static_cast<unsigned>(speeds[phase % speeds.size()]));
+						const unsigned speed = rowTime.speed;
 						const unsigned value = cell.param & 0x0f;
 						// Сравнение идёт в тиках Furnace, не в наших: наша строка
 						// длиннее ровно во столько раз, во сколько умножена скорость.
@@ -3343,7 +3493,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							cell.param = 0;
 							continue;
 						}
-						const unsigned ticksPerRow = std::max(1u, speed * timeBase);
+						const unsigned ticksPerRow = rowTime.ticks;
 						const unsigned delayTicks = value * timeBase;
 						const ROWINDEX ahead = static_cast<ROWINDEX>(delayTicks / ticksPerRow);
 						const unsigned rest = delayTicks % ticksPerRow;
@@ -3362,7 +3512,19 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 				{
 					auto &clock = *pattern.GetpModCommand(row, static_cast<CHANNELINDEX>(voices.size()));
 					clock.command = CMD_SPEED;
-					clock.param = static_cast<uint8>(std::clamp<unsigned>(speeds[phase % speeds.size()] * timeBase, 1, 255));
+					clock.param = static_cast<uint8>(std::clamp<unsigned>(rowTime.ticks, 1, 255));
+					// Смена темпа — во второй колонке. На первой строке позиции темп
+					// повторяется, чтобы петля и перемотка не оставили чужой.
+					if(rowTiming.rateChanges && (!row || rowTime.tickRate != currentRate))
+					{
+						unsigned tempo = static_cast<unsigned>(std::lround(std::clamp(rowTime.tickRate * 2.5, 32.0, 512.0)));
+						const bool extended = tempo > 255 && row + 1 < rows
+							&& rowTiming.rows[order * rows + row + 1].tickRate == rowTime.tickRate;
+						if(extended)
+							pattern.GetpModCommand(row + 1, static_cast<CHANNELINDEX>(voices.size()))->SetEffect(1, CMD_XPARAM, static_cast<uint8>(tempo & 0xFF));
+						clock.SetEffect(1, CMD_TEMPO, static_cast<uint8>(extended ? tempo >> 8 : std::min(tempo, 255u)));
+						currentRate = rowTime.tickRate;
+					}
 				}
 			}
 			// Перенесённая нота встаёт только на пустое место: занятую строку
