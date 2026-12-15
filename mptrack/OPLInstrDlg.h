@@ -11,6 +11,7 @@
 
 #include "openmpt/all/BuildSettings.hpp"
 #include "DialogBase.h"
+#include <array>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -36,11 +37,50 @@ public:
 	int GetAlgorithm() const { return m_algorithm; }
 	bool IsOPL() const { return m_opl; }
 	bool IsFourOp() const { return m_fourOp; }
+	// Большая схема (пока только OPL): выбранный оператор и формы волны.
+	void SetSelection(int op, const std::array<uint8, 4> &waves);
+	// Если задано, схема крупная и по ней можно щёлкать.
+	std::function<void(int op)> m_selectOperator;
+	std::function<void(int connections)> m_connect;
 
 protected:
 	int m_algorithm = 0, m_feedback = 0;
 	bool m_opl = false, m_fourOp = false;
+	int m_selected = 0;
+	std::array<uint8, 4> m_waves{};
+	int m_dragFrom = -1;
+	bool m_dragging = false;
+	CPoint m_dragPoint;
+	struct Geometry;
+	Geometry GetGeometry() const;
+	int NodeAt(const Geometry &g, CPoint point) const;
+	int FindConnection(int from, int to) const;
+	void PaintInteractive(CDC &dc);
 	afx_msg void OnPaint();
+	afx_msg void OnLButtonDown(UINT flags, CPoint point);
+	afx_msg void OnMouseMove(UINT flags, CPoint point);
+	afx_msg void OnLButtonUp(UINT flags, CPoint point);
+	afx_msg void OnCaptureChanged(CWnd *wnd);
+	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hitTest, UINT message);
+	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
+	DECLARE_MESSAGE_MAP()
+};
+
+// Выбор формы волны OPL картинками.
+class FMWaveView : public CWnd
+{
+public:
+	void Create(CWnd *parent, UINT id);
+	void SetWave(int wave, int count);
+	CString Describe() const;
+	std::function<void(int wave)> m_changed;
+
+protected:
+	int m_wave = 0, m_count = 8, m_hover = -1;
+	CRect Cell(int index) const;
+	afx_msg void OnPaint();
+	afx_msg void OnLButtonDown(UINT flags, CPoint point);
+	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
 	DECLARE_MESSAGE_MAP()
 };
@@ -115,17 +155,27 @@ class OPLInstrDlg : public DialogBase
 	void OnOPLToOPZ();
 	void OnYMToOPL();
 	void OnToOFM8();
-	// Голос OPL3 в четыре оператора: редактор показывает либо операторы 1–2,
-	// либо 3–4 (m_secondPair).
+	// Редактор OPL показывает один оператор, выбранный на схеме (0–3). Ползунки
+	// держат его половину голоса: операторы 1–2 или 3–4 (m_secondPair).
+	enum OPLRow { OPLRowLevel, OPLRowFrequency, OPLRowFeedback, OPLRowAttack, OPLRowDecay, OPLRowSustain, OPLRowRelease, OPLRowKeyScale, OPLRowCount };
+	int m_selectedOp = 1, m_layoutOp = -1;
+	inline static bool m_showAdvanced = false;  // общее для всех открытых песен
+	bool m_layoutAdvanced = false;
+	CStatic m_oplLabel[OPLRowCount], m_oplValue[OPLRowCount];
+	FMWaveView m_waveView;
+	CComboBox m_preset;
+	CButton m_advancedButton;
 	void OnFourOperators();
-	void OnOperatorPair();
+	void SetOPLConnections(int connections);
+	void OnAdvanced();
+	void OnPreset();
 	const OPLPatch &ShownPatch() const;
 	void StorePatch(const OPLPatch &patch);
 	void ShowOPLPatch();
 	std::shared_ptr<const OPLPatch> *m_oplPair = nullptr;
 	OPLVoiceExtra *m_oplExtra = nullptr;
 	bool m_secondPair = false;
-	CButton m_fourOpCheck, m_pairButton;
+	CButton m_fourOpCheck;
 	HWND m_operatorFrame[2]{};  // рамки модулятора и несущей
 	// Десятый ряд оператора: SSG-EG у YM2612, Detune 2 у YM2151. Нарисованных
 	// в ресурсах элементов для него нет, они создаются в OnInitDialog.
@@ -179,8 +229,6 @@ class OPLInstrDlg : public DialogBase
 	afx_msg void OnExtraClicked(UINT id);
 	void CreateExtraControls();
 	void Randomize();
-	// Нарисованные в ресурсах положения всех элементов редактора OPL.
-	std::vector<std::pair<HWND, CRect>> m_oplRects;
 
 public:
 	OPLInstrDlg(CWnd &parent, const CSoundFile &sndFile, bool opn2);
