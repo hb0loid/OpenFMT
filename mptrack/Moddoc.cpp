@@ -64,6 +64,8 @@
 #include "mpt/io/io.hpp"
 #include "mpt/io/io_stdstream.hpp"
 
+#include <atomic>
+#include <execution>
 #include <sstream>
 
 
@@ -3712,14 +3714,13 @@ void CModDoc::ConvertAllOPL(bool opm, bool opz)
 	for(SAMPLEINDEX smp : sources)
 		GetSampleUndo().PrepareUndo(smp, sundo_none, description);
 	// Подбор голосов небыстрый: считаем на копиях, звук не блокируем.
-	uint8 lost = 0;
 	std::vector<ModSample> converted;
 	converted.reserve(sources.size());
 	for(SAMPLEINDEX smp : sources)
-	{
 		converted.push_back(m_SndFile.GetSample(smp));
-		lost |= OPL4ToFM::ConvertOPLSample(converted.back(), opm, opz);
-	}
+	std::atomic<uint8> allLost{0};
+	std::for_each(std::execution::par, converted.begin(), converted.end(), [&](ModSample &sample) { allLost |= OPL4ToFM::ConvertOPLSample(sample, opm, opz); });
+	const uint8 lost = allLost;
 	{
 		CriticalSection cs;
 		for(size_t i = 0; i < sources.size(); i++)

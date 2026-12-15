@@ -910,7 +910,7 @@ using OPZTrack = std::array<uint8, 16>;
 enum OPZTrackMode : uint8 { OPZTrackOff = 0, OPZTrackNote = 1, OPZTrackFixedNote = 2 };
 
 // Converted OPL control response: flags (enabled, additive, source-modulator
-// mask) and original source TL for each YM operator (0xFF = unused).
+// mask) and original source TL for each YM operator (0xFF = unused, or a modulator that ignores cutoff).
 // FMOplVolumeLog: channel volume is added to TL (OPLFurnaceLogVolume source).
 using FMOplVolume = std::array<uint8, 5>;
 inline constexpr uint8 FMOplVolumeLog = 0x20;
@@ -936,6 +936,20 @@ inline bool HasOplKsl(const FMOplKsl &v)
 		enabled |= v[op] != 0;
 	}
 	return enabled && v[4] <= 3;
+}
+// OPL KSL attenuation in 0.1875 dB units for a KSL mode (0-3) and channel frequency.
+inline uint8 OplKslAttenuation(uint8 mode, uint32 milliHertz)
+{
+	constexpr uint32 thresholds[] = {48503, 97006, 194013, 388026, 776053, 1552107, 3104215};
+	uint8 block = 0;
+	while(block < 7 && milliHertz > thresholds[block])
+		block++;
+	const uint32 fnum = milliHertz > 6208431 ? 1023 : static_cast<uint32>(((static_cast<uint64>(milliHertz) << (20 - block)) + 24858000) / 49716000);
+	constexpr int top[] = {0, 96, 128, 148, 160, 172, 180, 188, 192, 200, 204, 208, 212, 216, 220, 224};
+	constexpr uint8 shifts[] = {8, 1, 2, 0};
+	const uint32 index = fnum >> 6;
+	const int raw = top[index < 15 ? index : 15] - (7 - block) * 32;
+	return static_cast<uint8>(raw <= 0 ? 0 : raw >> shifts[mode & 3]);
 }
 inline int OplKslOffset(const FMOplKsl &v, size_t op)
 {

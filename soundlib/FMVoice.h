@@ -332,6 +332,12 @@ inline Voice FromOPL(const OPLPatch &patch, bool opz = false, const OPLVoiceExtr
 	return v;
 }
 
+// Какие операторы раскладки FromOPL взяты из модулятора OPL.
+inline bool IsOPLModulator(const Voice &v, int op)
+{
+	return v.algorithm == 5 ? op == 0 : v.algorithm == 2 ? op == 0 || op == 2 : (op % 2) == 0;
+}
+
 // Формы волны пересобираются из ограниченного числа гармоник, KSL усреднён.
 inline uint8 OPLLosses(const OPLPatch &patch, bool opz = false)
 {
@@ -441,10 +447,12 @@ inline void ToOPN(const Voice &v, Chip sourceChip, bool opm, OPN2Patch &patch, F
 }
 
 // Исходный оператор OPL для оператора YM: уровень с KSL и был ли он модулятором.
+// fixed — уровень не зависит ни от громкости канала, ни от cutoff.
 struct OPLSource
 {
 	uint8 level = 0;
 	bool modulator = false;
+	bool fixed = false;
 };
 
 // Ставит в сэмпл голос, полученный из OPL. Закон громкости OPL и управление
@@ -460,7 +468,8 @@ inline void StoreOPLVoice(ModSample &sample, const Voice &voice, const std::arra
 	{
 		if(voice.ops[o].silent)
 			continue;
-		sample.fmOplVolume[o + 1] = sources[o].level & OPL::TOTAL_LEVEL_MASK;
+		if(!sources[o].fixed)
+			sample.fmOplVolume[o + 1] = sources[o].level & OPL::TOTAL_LEVEL_MASK;
 		const uint8 ksl = sources[o].level >> 6;
 		if(ksl)
 		{
@@ -494,7 +503,8 @@ inline void StoreOPLVoice(ModSample &sample, const Voice &voice, const std::arra
 }
 
 // Инструмент OPL в два оператора — на YM2612, YM2151 или YM2414 (opz, тогда и
-// opm). Возвращает потери. Голоса в четыре оператора — OPL4ToFM.h.
+// opm). Возвращает потери. Голоса в четыре оператора и с формами волны, которых
+// нет у чипа, переводит OPL4ToFM.h.
 inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
 {
 	if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg)
@@ -506,7 +516,7 @@ inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
 	std::array<OPLSource, 4> sources;
 	for(int o = 0; o < 4; o++)
 	{
-		const bool mod = voice.algorithm == 5 ? o == 0 : voice.algorithm == 2 ? o == 0 || o == 2 : (o % 2) == 0;
+		const bool mod = IsOPLModulator(voice, o);
 		sources[o] = {opl[2 + (mod ? 0 : 1)], mod};
 	}
 	StoreOPLVoice(sample, voice, sources, (opl[10] & OPL::CONNECTION_BIT) != 0, (opl[11] & OPLFurnaceLogVolume) != 0, pitchOctaves, opm, opz);

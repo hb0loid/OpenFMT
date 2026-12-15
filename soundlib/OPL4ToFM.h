@@ -1,12 +1,13 @@
 /*
  * OPL4ToFM.h
  * ----------
- * Purpose: Перевод четырёхоператорных голосов OPL3 в YM2612, YM2151 и YM2414.
+ * Purpose: Перевод голосов OPL подбором: все в четыре оператора и голоса в два
+ *          оператора с формами волны, которых у чипа нет.
  * Notes  : Соединения 0 и 2, а без обратной связи и 3, у YM есть точно такие же
  *          (алгоритмы 0, 4 и 6). Остальным схемам и формам волны, которых у чипа
  *          нет, алгоритм, уровни и множители подбираются по спектру — той же
- *          моделью, что и обратный перевод (FMToOPL.h). Голоса в два оператора
- *          переводит FMVoice.h.
+ *          моделью, что и обратный перевод (FMToOPL.h). Остальные голоса в два
+ *          оператора ложатся точно, их переводит FMVoice.h.
  * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
  */
 
@@ -22,6 +23,9 @@ namespace OPL4ToFM
 
 // Доля сравнения по полосам частот (замер: 0,5 лучше 0 и 0,8).
 inline constexpr double BandWeight = 0.5;
+// У двух операторов cutoff и огибающая фильтра убавляют модулятор: голос должен
+// походить на исходный и с модулятором тише на QuietDb. Вес этого сравнения.
+inline constexpr double QuietWeight = 0.5, QuietDb = 12.0;
 
 // Голос YM: source — чей это оператор OPL (-1 — молчит), part — какая по счёту
 // гармоника его формы волны, уровни — в шагах Total Level относительно OPL.
@@ -36,25 +40,36 @@ struct Candidate
 inline double MultipleRatio(int multiple) { return multiple ? multiple : 0.5; }
 inline int NearestMultiple(double ratio) { return ratio < 0.75 ? 0 : std::clamp(static_cast<int>(std::lround(ratio)), 1, 15); }
 
-// Переводит голос из двух пар; возвращает потери (FMVoice::Loss).
+// Два оператора: сложение или FM.
+inline constexpr FMToOPL::Routing TwoOpRouting[2] = {{{0, 1, 0, 0}, 2}, {{0, 0, 0, 0}, 3}};
+
+// Переводит голос OPL подбором; возвращает потери (FMVoice::Loss).
 inline uint8 ConvertSample(ModSample &sample, bool opm, bool opz)
 {
 	opm |= opz;
-	const OPLPatch first = sample.adlib, second = *sample.oplPair;
+	const bool fourOp = sample.oplPair != nullptr;
+	const OPLPatch first = sample.adlib, second = fourOp ? *sample.oplPair : OPLPatch{};
 	const OPLVoiceExtra extra = sample.oplExtra;
 	const int connection = (first[10] & OPL::CONNECTION_BIT) | ((second[10] & OPL::CONNECTION_BIT) << 1);
+	const FMToOPL::Routing &sourceRouting = fourOp ? FMToOPL::OPLRouting[connection] : TwoOpRouting[connection];
 	const int feedback = (first[10] & OPL::FEEDBACK_MASK) >> 1;
-	const uint8 outputs = FMToOPL::OPLRouting[connection].carriers;
+	const uint8 outputs = sourceRouting.carriers;
 
 	std::array<FMVoice::Operator, 4> ops;
 	std::array<uint8, 4> sourceLevel{};
+	// Уровни голоса считаются с KSL середины клавиатуры, а спектр — с настоящим
+	// на ноте C-5 инструмента: kslDb — разница.
+	std::array<double, 4> kslDb{};
+	const uint32 milliHertz = mpt::saturate_round<uint32>(261625.565 * std::max<uint32>(sample.nC5Speed, 1) / 8363.0);
 	bool vibrato = false, tremolo = false;
 	for(int op = 0; op < 4; op++)
 	{
 		const OPLPatch &patch = op < 2 ? first : second;
 		ops[op] = FMVoice::ReadOPLOperator(patch, op & 1, extra[op], opz);
 		sourceLevel[op] = patch[2 + (op & 1)];
-		ops[op].silent = (sourceLevel[op] & OPL::TOTAL_LEVEL_MASK) == 63 || !(patch[4 + (op & 1)] >> 4);
+		const uint8 ksl = sourceLevel[op] >> 6;
+		kslDb[op] = OplKslAttenuation(ksl, milliHertz) * 0.1875 - FMVoice::OPLKslMiddleDb[ksl];
+		ops[op].silent = (!fourOp && op >= 2) || (sourceLevel[op] & OPL::TOTAL_LEVEL_MASK) == 63 || !(patch[4 + (op & 1)] >> 4);
 		if(ops[op].silent)
 			continue;
 		vibrato |= (patch[op & 1] & OPL::VIBRATO_ON) != 0;
@@ -71,19 +86,18 @@ inline uint8 ConvertSample(ModSample &sample, bool opm, bool opz)
 	{
 		return std::any_of(ops.begin(), ops.end(), [&](const auto &op) { return !op.silent && op.ratio * parts[op.waveform][0].multiple > 15.0; });
 	};
-	if(tooHigh())
+	while(tooHigh() && pitchOctaves < 3)
 	{
 		const bool exact = std::all_of(ops.begin(), ops.end(), [](const auto &op) { return op.silent || op.ratio == 1.0 || (op.ratio >= 2.0 && std::fmod(op.ratio, 2.0) == 0.0); });
-		if(exact && sample.nC5Speed && sample.nC5Speed <= std::numeric_limits<uint32>::max() / 2)
-		{
-			for(auto &op : ops)
-				op.ratio *= 0.5;
-			sample.nC5Speed *= 2;
-			pitchOctaves = 1;
-		}
-		if(tooHigh())
-			lost |= FMVoice::LostRatio;
+		if(!exact || !sample.nC5Speed || sample.nC5Speed > std::numeric_limits<uint32>::max() / 2)
+			break;
+		for(auto &op : ops)
+			op.ratio *= 0.5;
+		sample.nC5Speed *= 2;
+		pitchOctaves++;
 	}
+	if(tooHigh())
+		lost |= FMVoice::LostRatio;
 
 	bool wavesFit = true;
 	for(const auto &op : ops)
@@ -119,8 +133,10 @@ inline uint8 ConvertSample(ModSample &sample, bool opm, bool opz)
 	};
 
 	Candidate best;
-	bool exact = wavesFit;
-	if(connection == 0)
+	bool exact = wavesFit && fourOp;
+	if(!fourOp)
+		exact = false;
+	else if(connection == 0)
 		best = candidate(0, {0, 1, 2, 3}, false);
 	else if(connection == 2)
 		best = candidate(4, {0, 1, 2, 3}, false);
@@ -142,31 +158,44 @@ inline uint8 ConvertSample(ModSample &sample, bool opm, bool opz)
 			const double speedUp = std::exp2(((ops[op].keyScale ? keyScaleNumber : keyScaleNumber >> 2) - 1) / 4.0);
 			envelopes[op] = {ops[op].attackSec / speedUp, ops[op].decayDbs * speedUp, ops[op].sustainDb >= 45.0 ? 93.0 : ops[op].sustainDb, ops[op].sustainDbs * speedUp};
 			original[op].ratio2 = static_cast<int>(std::lround(ops[op].ratio * 2.0));
-			original[op].db = ops[op].silent ? FMToOPL::SilentDb : ops[op].levelDb;
+			original[op].db = ops[op].silent ? FMToOPL::SilentDb : ops[op].levelDb + kslDb[op];
 			original[op].wave = patch[8 + (op & 1)] & 0x07;
 			original[op].env = envelopes[op];
 		}
-		const auto build = [&](const Candidate &c)
+		const auto build = [&](const Candidate &c, double quietDb = 0.0)
 		{
 			FMToOPL::ModelVoice voice;
 			for(int op = 0; op < 4; op++)
 			{
-				voice[op].db = c.source[op] < 0 ? FMToOPL::SilentDb : c.level[op] * 0.75;
+				voice[op].db = c.source[op] < 0 ? FMToOPL::SilentDb : c.level[op] * 0.75 + kslDb[c.source[op]];
 				if(c.source[op] < 0)
 					continue;
+				if(c.source[op] == 0 && !(FMToOPL::YMRouting[c.algorithm].carriers & (1 << op)))
+					voice[op].db += quietDb;
 				voice[op].ratio2 = static_cast<int>(MultipleRatio(c.multiple[op]) * 2.0);
 				voice[op].wave = static_cast<uint8>(FMToOPL::OPZWaveOffset + c.wave[op]);
 				voice[op].env = envelopes[c.source[op]];
 			}
 			return voice;
 		};
-		const FMToOPL::Target target{original, FMToOPL::OPLRouting[connection], feedback, BandWeight};
+		const FMToOPL::Target target{original, sourceRouting, feedback, BandWeight};
+		const bool twoTargets = !fourOp && !connection && !ops[0].silent;
+		FMToOPL::ModelVoice originalQuiet = original;
+		originalQuiet[0].db += QuietDb;
+		const FMToOPL::Target quietTarget{originalQuiet, sourceRouting, feedback, BandWeight};
 		const auto error = [&](const Candidate &c, bool quick, double limit)
 		{
-			return target.Error(build(c), FMToOPL::YMRouting[c.algorithm], c.feedback, quick, limit);
+			const FMToOPL::Routing &routing = FMToOPL::YMRouting[c.algorithm];
+			if(!twoTargets)
+				return target.Error(build(c), routing, c.feedback, quick, limit);
+			limit *= 1.0 + QuietWeight;
+			const double full = target.Error(build(c), routing, c.feedback, quick, limit);
+			if(full > limit)
+				return full;
+			return (full + QuietWeight * quietTarget.Error(build(c, QuietDb), routing, c.feedback, quick, (limit - full) / QuietWeight)) / (1.0 + QuietWeight);
 		};
 
-		constexpr size_t Finalists = 8;
+		const size_t finalists = fourOp ? 8 : 16;
 		std::vector<Candidate> pool;
 		for(int algorithm = 0; algorithm < 8; algorithm++)
 		{
@@ -179,6 +208,9 @@ inline uint8 ConvertSample(ModSample &sample, bool opm, bool opz)
 					if(from[op] < 0)
 						continue;
 					useful &= !ops[from[op]].silent;
+					// На выходе — только выходные операторы OPL: спектр сверяется в
+					// начале ноты, а огибающая модулятора на длинной уведёт громкость.
+					useful &= !(FMToOPL::YMRouting[algorithm].carriers & (1 << op)) || (outputs & (1 << from[op]));
 					for(int other = 0; other < op; other++)
 						repeated |= from[other] == from[op] && ops[from[op]].waveform != 0;
 				}
@@ -187,15 +219,38 @@ inline uint8 ConvertSample(ModSample &sample, bool opm, bool opz)
 				for(int variant = 0; variant <= (repeated ? 1 : 0); variant++)
 				{
 					Candidate c = candidate(algorithm, from, variant != 0);
-					const double limit = pool.size() < Finalists ? FMVoice::Infinite : pool.back().error;
+					const double limit = pool.size() < finalists ? FMVoice::Infinite : pool.back().error;
 					c.error = error(c, true, limit);
 					if(c.error >= limit)
 						continue;
 					pool.insert(std::upper_bound(pool.begin(), pool.end(), c, [](const Candidate &a, const Candidate &b) { return a.error < b.error; }), c);
-					if(pool.size() > Finalists)
+					if(pool.size() > finalists)
 						pool.pop_back();
 				}
 			}
+		}
+		// У двух операторов есть ещё раскладка по гармоникам (FMVoice::FromOPL):
+		// в ней модуляторы приведены к номеру гармоники несущей.
+		if(!fourOp)
+		{
+			const FMVoice::Voice split = FMVoice::FromOPL(first, opz, extra);
+			Candidate c;
+			c.algorithm = split.algorithm;
+			c.feedback = split.feedback;
+			for(int op = 0; op < 4; op++)
+			{
+				const auto &from = split.ops[op];
+				c.source[op] = FMVoice::IsOPLModulator(split, op) ? 0 : 1;
+				if(from.silent || ops[c.source[op]].silent)
+				{
+					c.source[op] = -1;
+					continue;
+				}
+				c.level[op] = std::clamp(static_cast<int>(std::lround(from.levelDb / 0.75)), lowestLevel(c.algorithm, op), 127);
+				c.multiple[op] = NearestMultiple(std::ldexp(from.ratio, -pitchOctaves));
+				c.wave[op] = from.opzWave;
+			}
+			pool.push_back(c);
 		}
 		best.error = FMVoice::Infinite;
 		for(Candidate c : pool)
@@ -252,8 +307,18 @@ inline uint8 ConvertSample(ModSample &sample, bool opm, bool opz)
 			if(c.error < best.error)
 				best = c;
 		}
+		// Подбор по наименьшей ошибке занижает уровень там, где спектр сошёлся
+		// не весь: выходные операторы возвращаются к исходной громкости.
+		const int quieter = static_cast<int>(std::lround(target.QuieterDb(build(best), FMToOPL::YMRouting[best.algorithm], best.feedback) / 0.75));
+		int shift = std::clamp(quieter, -8, 8);
+		for(int op = 0; op < 4; op++)
+			if(best.source[op] >= 0 && lowestLevel(best.algorithm, op) < 0)
+				shift = std::min(shift, best.level[op] + headroom);
+		for(int op = 0; op < 4; op++)
+			if(best.source[op] >= 0 && lowestLevel(best.algorithm, op) < 0)
+				best.level[op] = std::min(best.level[op] - shift, 127);
 		// Схема у YM есть только для этих соединений.
-		if(!(connection == 0 && best.algorithm == 0) && !(connection == 2 && best.algorithm == 4))
+		if(fourOp && !(connection == 0 && best.algorithm == 0) && !(connection == 2 && best.algorithm == 4))
 			lost |= FMVoice::LostAlgorithm;
 	}
 
@@ -268,25 +333,35 @@ inline uint8 ConvertSample(ModSample &sample, bool opm, bool opz)
 		voice.ops[op].silent = s < 0;
 		if(s < 0)
 			continue;
-		const bool output = (outputs & (1 << s)) != 0;
+		// Громкость канала правит выходные операторы YM по закону выходного
+		// оператора OPL, в который идёт исходный; остальные — модуляторы.
+		int output = s;
+		while(output < 3 && !(outputs & (1 << output)))
+			output++;
+		const bool carrier = voice.IsCarrier(op);
 		voice.ops[op].ratio = MultipleRatio(best.multiple[op]);
 		voice.ops[op].levelDb = best.level[op] * 0.75;
-		if(voice.IsCarrier(op))
+		if(carrier)
 			voice.ops[op].levelDb += extra[4] * 0.75;
 		voice.ops[op].waveform = 0;
 		voice.ops[op].opzWave = best.wave[op];
-		sources[op] = {sourceLevel[s], !output};
+		sources[op] = {static_cast<uint8>((sourceLevel[s] & OPL::KSL_MASK) | (sourceLevel[carrier ? output : s] & OPL::TOTAL_LEVEL_MASK)), !carrier, !fourOp && !carrier && s != 0};
 	}
+	// Cutoff у сложения правит первый оператор, он же выходной.
+	const bool additive = !fourOp && connection && best.algorithm == 7;
 	FMVoice::SetOPLLfo(voice, vibrato, tremolo);
-	FMVoice::StoreOPLVoice(sample, voice, sources, false, (first[11] & OPLFurnaceLogVolume) != 0, pitchOctaves, opm, opz);
+	FMVoice::StoreOPLVoice(sample, voice, sources, additive, (first[11] & OPLFurnaceLogVolume) != 0, pitchOctaves, opm, opz);
 	return lost;
 }
 
 // Любой инструмент OPL — на YM2612, YM2151 или YM2414 (opz).
 inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
 {
-	if(sample.oplPair && sample.uFlags[CHN_ADLIB] && !sample.isOPN2 && !sample.psg)
-		return ConvertSample(sample, opm, opz);
+	if(sample.uFlags[CHN_ADLIB] && !sample.isOPN2 && !sample.psg)
+	{
+		if(sample.oplPair || (FMVoice::OPLLosses(sample.adlib, opz) & FMVoice::LostWaveform))
+			return ConvertSample(sample, opm, opz);
+	}
 	return FMVoice::ConvertOPLSample(sample, opm, opz);
 }
 

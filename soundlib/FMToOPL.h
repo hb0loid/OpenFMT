@@ -219,6 +219,16 @@ struct Target
 		energy = std::max(energy, 1e-12);
 	}
 
+	// На сколько дБ голос тише исходного (по энергии спектра во всех точках).
+	double QuieterDb(const ModelVoice &voice, const Routing &routing, int feedback) const
+	{
+		double sum = 0.0;
+		for(const double time : Times)
+			for(const float v : Render(voice, routing, feedback, time))
+				sum += v * v;
+		return sum > 0.0 ? 10.0 * std::log10(energy / sum) : 0.0;
+	}
+
 	double Error(const ModelVoice &voice, const Routing &routing, int feedback, bool quick, double limit) const
 	{
 		double error = 0.0;

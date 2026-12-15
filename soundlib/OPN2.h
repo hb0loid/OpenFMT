@@ -522,15 +522,8 @@ protected:
 			return attenuation;
 		const uint32 scale = uint32(1) << ksl[4];
 		const uint32 frequency = static_cast<uint32>((static_cast<uint64>(milliHertz) + scale / 2) / scale);
-		static constexpr uint32 thresholds[] = {48503, 97006, 194013, 388026, 776053, 1552107, 3104215};
-		uint8 block = 0;
-		while(block < 7 && frequency > thresholds[block]) block++;
-		const uint32 fnum = frequency > 6208431 ? 1023 : static_cast<uint32>(((static_cast<uint64>(frequency) << (20 - block)) + 24858000) / 49716000);
-		static constexpr int top[] = {0, 96, 128, 148, 160, 172, 180, 188, 192, 200, 204, 208, 212, 216, 220, 224};
-		static constexpr uint8 shifts[] = {8, 1, 2, 0};
-		const int raw = std::max(0, top[std::min<uint32>(15, fnum >> 6)] - (7 - block) * 32);
 		for(size_t op = 0; op < 4; op++)
-			attenuation[op] = static_cast<uint8>(raw >> shifts[ksl[op]]);
+			attenuation[op] = OplKslAttenuation(ksl[op], frequency);
 		return attenuation;
 	}
 
@@ -576,6 +569,10 @@ protected:
 				const bool logVolume = (slot.oplVolume[0] & FMOplVolumeLog) && (!sourceMod || (slot.oplVolume[0] & 0x10));
 				const int scaledTL = logVolume ? originalTL + 63 - std::min<int>(volume, 63) : volume >= 63 ? originalTL : 63 - ((63 - originalTL) * (volume ? volume + 1 : 0)) / 64;
 				level = baseLevel + scaledTL - originalTL;
+			} else if(HasOplVolume(slot.oplVolume) && !carrier)
+			{
+				// Модулятор, собранный из несущей OPL: cutoff на неё не действует.
+				level = baseLevel;
 			}
 			if(HasOplKsl(slot.oplKsl) && slot.oplKsl[op])
 			{
