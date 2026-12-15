@@ -169,6 +169,7 @@ protected:
 	afx_msg void OnInitOPMInstrument();
 	afx_msg void OnInitOPZInstrument();
 	afx_msg void OnInitPSGInstrument();
+	afx_msg void OnInitOFM8Instrument();
 	void InitFMInstrument(bool opn2, bool opm = false, bool opz = false);
 	// Все FM-инструменты песни одного чипа — на другой (и команды LFO в узорах).
 	// Все инструменты OPL песни — на YM2612 или YM2151.

@@ -70,6 +70,8 @@ struct ModSample
 	// полная громкость в оба уха, а не половина, как у обычного сэмпла.
 	bool chipPanning = false;
 	std::shared_ptr<const PSGPatch> psg;
+	// OFM8 — свой синтезатор OpenFMT. Патч есть — голос играет он, а не OPL.
+	std::shared_ptr<const OFM8Patch> ofm8;
 	// Макросы Furnace у голоса OPL: арпеджио, высота, сброс фазы (из PSGPatch
 	// берутся только они). Голос остаётся голосом OPL, а не PSG.
 	std::shared_ptr<const PSGPatch> fmMacros;

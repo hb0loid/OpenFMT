@@ -507,7 +507,7 @@ inline void StoreOPLVoice(ModSample &sample, const Voice &voice, const std::arra
 // нет у чипа, переводит OPL4ToFM.h.
 inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
 {
-	if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg)
+	if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg || sample.ofm8)
 		return LostNothing;
 	opm |= opz;
 	const OPLPatch opl = sample.adlib;

@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include "OFM8Patch.h"
+
 #include "openmpt/all/BuildSettings.hpp"
 
 #include "Snd_defs.h"
@@ -25,7 +27,7 @@
 OPENMPT_NAMESPACE_BEGIN
 
 // Коды конверсии сэмпла, которыми помечается патч нативного чипа.
-inline constexpr uint8 FmtOPN2Sample = 0x41, FmtOPMSample = 0x42, FmtPSGSample = 0x43;
+inline constexpr uint8 FmtOPN2Sample = 0x41, FmtOPMSample = 0x42, FmtPSGSample = 0x43, FmtOFM8Sample = 0x44;
 
 inline std::shared_ptr<const FMLevelMacro> ReadFMLevelMacro(FileReader &file)
 {
@@ -46,6 +48,23 @@ inline std::shared_ptr<const FMLevelMacro> ReadFMLevelMacro(FileReader &file)
 	for(size_t i = 0; i < length; ++i)
 		macro->values.push_back(file.ReadUint16LE());
 	return macro;
+}
+
+// Патч OFM8 — до конца данных; свой размер он знает сам.
+inline std::shared_ptr<OFM8Patch> ReadOFM8Patch(FileReader &file)
+{
+	std::array<uint8, OFM8Patch::HeaderSize> header;
+	const auto start = file.GetPosition();
+	if(!file.ReadArray(header) || header[14] < 1 || header[14] > OFM8Patch::Operators)
+		return nullptr;
+	std::vector<uint8> data;
+	file.Seek(start);
+	if(!file.ReadVector(data, OFM8Patch::HeaderSize + size_t(header[14]) * header[15]))
+		return nullptr;
+	auto patch = std::make_shared<OFM8Patch>();
+	if(!OFM8Patch::Deserialize(data.data(), data.size(), *patch))
+		return nullptr;
+	return patch;
 }
 
 inline std::shared_ptr<PSGPatch> ReadPSGPatch(FileReader &file)

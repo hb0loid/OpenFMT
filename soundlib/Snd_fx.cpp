@@ -26,6 +26,7 @@
 #include "modsmp_ctrl.h"  // For updating the loop wraparound data with the invert loop effect
 #include "plugins/PlugInterface.h"
 #include "OPL.h"
+#include "OFM8Patch.h"
 #include "FamiTracker.h"
 #include "MIDIEvents.h"
 
@@ -5271,7 +5272,7 @@ void CSoundFile::AdvanceFurnaceSlide(ModChannel &chn, bool single) const
 	// Furnace linear pitch uses 128 units per semitone. Keep the fractional part across ticks.
 	if(std::lround(slide.precisePeriod) != chn.nPeriod)
 		slide.precisePeriod = chn.nPeriod;
-	if((m_furnaceSlides & FurnaceChipUnits) && frequency && sample != nullptr && sample->isOPN2 && !sample->isOPM)
+	if((m_furnaceSlides & FurnaceChipUnits) && frequency && sample != nullptr && ((sample->isOPN2 && !sample->isOPM) || (sample->ofm8 && (sample->ofm8->flags & OFM8Patch::FnumSlides))))
 	{
 		// Так Furnace двигает FM вне линейного режима (PLEASE_HELP_ME в
 		// fmshared_OPN.h). Частота — блок и F-number, F-number держится в

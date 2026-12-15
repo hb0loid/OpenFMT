@@ -2905,6 +2905,8 @@ BEGIN
         MENUITEM "Convert All OPL Instruments to YM&2612", ID_SAMPLE_OPL_TO_OPN2
         MENUITEM "Convert All OPL Instruments to YM2&151", ID_SAMPLE_OPL_TO_OPM
         MENUITEM "Convert All OPL Instruments to YM241&4", ID_SAMPLE_OPL_TO_OPZ
+        MENUITEM SEPARATOR
+        MENUITEM "Convert All YM and OPL Instruments to OFM&8", ID_SAMPLE_ALL_TO_OFM8
     END
     POPUP "&Window"
     BEGIN

@@ -610,7 +610,7 @@ void CModDoc::OnFileOPLExport()
 	bool anyOPL = false;
 	for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
 	{
-		if(m_SndFile.GetSample(smp).uFlags[CHN_ADLIB])
+		if(m_SndFile.GetSample(smp).uFlags[CHN_ADLIB] && !m_SndFile.GetSample(smp).ofm8)
 		{
 			anyOPL = true;
 			break;

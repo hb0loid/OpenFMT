@@ -2352,7 +2352,7 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 	// Код конверсии нативного чипа подменяется на штатный до разбора заголовка:
 	// иначе ConvertToMPT не поставит флаг OPL и патч читать будет нечем.
 	const uint8 chipFormat = sampleHeader.cvt;
-	if(chipFormat == FmtOPN2Sample || chipFormat == FmtOPMSample || chipFormat == FmtPSGSample)
+	if(chipFormat == FmtOPN2Sample || chipFormat == FmtOPMSample || chipFormat == FmtPSGSample || chipFormat == FmtOFM8Sample)
 		sampleHeader.cvt = ITSample::cvtOPLInstrument;
 	file.Seek(sampleHeader.ConvertToMPT(sample));
 	m_szNames[nSample] = mpt::String::ReadBuf(mpt::String::spacePaddedNull, sampleHeader.name);
@@ -2362,7 +2362,17 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 		// Патч нативного чипа помечен своим кодом конверсии и лежит на месте
 		// данных сэмпла, как и в модуле. Без этой ветки сохранённый инструмент
 		// YM2612 возвращался обычным OPL с мусором вместо патча.
-		if(chipFormat == FmtPSGSample)
+		if(chipFormat == FmtOFM8Sample)
+		{
+			if(auto patch = ReadOFM8Patch(file); patch)
+			{
+				sample.SetAdlib(true);
+				sample.ofm8 = std::move(patch);
+				// Макросы высоты и арпеджио инструмента, переведённого с OPL.
+				if(file.ReadMagic("OFMM"))
+					sample.fmMacros = ReadPSGPatch(file);
+			}
+		} else if(chipFormat == FmtPSGSample)
 		{
 			if(auto patch = ReadPSGPatch(file); patch)
 			{
@@ -2571,6 +2581,20 @@ static size_t WriteOPLVoice(std::ostream &f, const ModSample &sample)
 }
 
 
+static size_t WriteOFM8Voice(std::ostream &f, const ModSample &sample)
+{
+	const auto bytes = sample.ofm8->Serialize();
+	mpt::IO::WriteRaw(f, bytes.data(), bytes.size());
+	size_t written = bytes.size();
+	if(sample.fmMacros)
+	{
+		mpt::IO::WriteRaw(f, "OFMM", 4);
+		written += 4 + WritePSGPatch(f, *sample.fmMacros);
+	}
+	return written;
+}
+
+
 // Отдельный файл сэмпла в формате IT. Нужен для нативных чипов: штатный путь
 // сохранения принудительно выбирает S3I, а туда влезает только 12-байтовый
 // OPL-патч, поэтому патч YM2612 или PSG там терялся.
@@ -2585,7 +2609,9 @@ bool CSoundFile::SaveITSSample(SAMPLEINDEX smp, std::ostream &f) const
 
 	const bool isPSG = sample.psg != nullptr;
 	const bool isOPN2 = !isPSG && sample.isOPN2;
-	if(isPSG)
+	if(sample.ofm8)
+		itss.cvt = FmtOFM8Sample;
+	else if(isPSG)
 		itss.cvt = FmtPSGSample;
 	else if(isOPN2)
 		itss.cvt = sample.isOPM ? FmtOPMSample : FmtOPN2Sample;
@@ -2593,7 +2619,9 @@ bool CSoundFile::SaveITSSample(SAMPLEINDEX smp, std::ostream &f) const
 	itss.samplepointer = sizeof(ITSample);
 	mpt::IO::Write(f, itss);
 
-	if(isPSG)
+	if(sample.ofm8)
+		WriteOFM8Voice(f, sample);
+	else if(isPSG)
 		WritePSGPatch(f, *sample.psg);
 	else if(isOPN2)
 	{
@@ -2679,7 +2707,9 @@ bool CSoundFile::SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 		const ModSample &chipSample = Samples[smp];
 		const bool isPSG = chipSample.psg != nullptr;
 		const bool isOPN2 = !isPSG && chipSample.isOPN2;
-		if(isPSG)
+		if(chipSample.ofm8)
+			itss.cvt = FmtOFM8Sample;
+		else if(isPSG)
 			itss.cvt = FmtPSGSample;
 		else if(isOPN2)
 			itss.cvt = chipSample.isOPM ? FmtOPMSample : FmtOPN2Sample;
@@ -2690,7 +2720,10 @@ bool CSoundFile::SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 		// Write sample
 		auto curPos = mpt::IO::TellWrite(f);
 		mpt::IO::SeekAbsolute(f, filePos);
-		if(isPSG)
+		if(chipSample.ofm8)
+		{
+			filePos += mpt::saturate_cast<uint32>(WriteOFM8Voice(f, chipSample));
+		} else if(isPSG)
 		{
 			filePos += mpt::saturate_cast<uint32>(WritePSGPatch(f, *chipSample.psg));
 		} else if(isOPN2)

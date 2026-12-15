@@ -1449,7 +1449,7 @@ bool CSoundFile::HasNativeChipSamples() const
 	if(m_furnaceSlides)
 		return true;
 	for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
-		if((Samples[smp].isOPN2 || Samples[smp].psg) && Samples[smp].uFlags[CHN_ADLIB])
+		if((Samples[smp].isOPN2 || Samples[smp].psg || Samples[smp].ofm8) && Samples[smp].uFlags[CHN_ADLIB])
 			return true;
 	return false;
 }

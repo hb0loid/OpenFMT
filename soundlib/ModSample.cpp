@@ -143,6 +143,7 @@ void ModSample::Initialize(MODTYPE type)
 	opzTrack = {};
 	chipPanning = false;
 	psg.reset();
+	ofm8.reset();
 	fmMacros.reset();
 	oplPair.reset();
 	oplExtra = NoOPLVoiceExtra;
@@ -673,6 +674,7 @@ void ModSample::SetAdlib(bool enable, OPLPatch patch)
 	opzTrack = {};
 	chipPanning = false;
 	psg.reset();
+	ofm8.reset();
 	fmMacros.reset();
 	oplPair.reset();
 	oplExtra = NoOPLVoiceExtra;

@@ -2922,7 +2922,8 @@ bool CSoundFile::ReadNote()
 					const bool extFullVolume = sample && sample->isOPN2 && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume);
 					const uint32 volume = chn.nCalcVolume * chn.nGlobalVol * chn.nInsVol;
 					m_opl->Volume(nChn, static_cast<uint8>(extFullVolume ? std::min<uint32>(127, volume >> 19) : Util::muldivr_unsigned(volume, 63, 1 << 26)), false);
-					chn.nRealPan = m_opl->Pan(nChn, chn.nRealPan) * 128 + 128;
+					if(const int8 side = m_opl->Pan(nChn, chn.nRealPan); !m_opl->HasSmoothPan(nChn))
+						chn.nRealPan = side * 128 + 128;
 				}
 
 				// Deallocate OPL channels for notes that are most definitely never going to play again.

@@ -1788,8 +1788,12 @@
     <ClInclude Include="..\..\soundlib\FMConvert.h" />
     <ClInclude Include="..\..\soundlib\FMVoice.h" />
     <ClInclude Include="..\..\soundlib\FMToOPL.h" />
+    <ClInclude Include="..\..\soundlib\FMToOFM8.h" />
+    <ClInclude Include="..\..\soundlib\OFM8.h" />
+    <ClInclude Include="..\..\soundlib\OFM8Patch.h" />
     <ClInclude Include="..\..\soundlib\OPL4ToFM.h" />
     <ClInclude Include="..\..\mptrack\PSGInstrDlg.h" />
+    <ClInclude Include="..\..\mptrack\OFM8InstrDlg.h" />
     <ClInclude Include="..\..\mptrack\PSGMacroCtrl.h" />
     <ClInclude Include="..\..\mptrack\ScopeBuffer.h" />
     <ClInclude Include="..\..\mptrack\ScopeCtrl.h" />
@@ -2280,6 +2284,7 @@
     <ClCompile Include="..\..\mptrack\FTInstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PianoRoll.cpp" />
     <ClCompile Include="..\..\mptrack\PSGInstrDlg.cpp" />
+    <ClCompile Include="..\..\mptrack\OFM8InstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PSGMacroCtrl.cpp" />
     <ClCompile Include="..\..\mptrack\ScopeCtrl.cpp" />
     <ClCompile Include="..\..\mptrack\ChannelScopeGrid.cpp" />

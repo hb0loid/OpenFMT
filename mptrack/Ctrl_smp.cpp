@@ -39,6 +39,7 @@
 #include "../soundlib/mod_specifications.h"
 #include "../soundlib/SampleCopy.h"
 #include "../soundlib/FMVoice.h"
+#include "../soundlib/OFM8Patch.h"
 #include "../tracklib/SampleEdit.h"
 #include "../tracklib/TimeStretchPitchShift.h"
 #include "mpt/io_file/inputfile.hpp"
@@ -97,6 +98,7 @@ BEGIN_MESSAGE_MAP(CCtrlSamples, CModControlDlg)
 	ON_COMMAND(IDC_SAMPLE_INITOPN2,		&CCtrlSamples::OnInitOPN2Instrument)
 	ON_COMMAND(IDC_SAMPLE_INITOPM,		&CCtrlSamples::OnInitOPMInstrument)
 	ON_COMMAND(ID_SAMPLE_INITOPZ,		&CCtrlSamples::OnInitOPZInstrument)
+	ON_COMMAND(ID_SAMPLE_INITOFM8,		&CCtrlSamples::OnInitOFM8Instrument)
 	
 	ON_EN_CHANGE(IDC_SAMPLE_NAME,		&CCtrlSamples::OnNameChanged)
 	ON_EN_CHANGE(IDC_SAMPLE_FILENAME,	&CCtrlSamples::OnFileNameChanged)
@@ -818,7 +820,7 @@ void CCtrlSamples::UpdateView(UpdateHint hint, CObject *pObj)
 
 		// Length / Type
 		if(isOPL)
-			s = sample.psg ? (sample.psg->ay ? _T("AY-3-8910 instrument") : _T("SN76489 instrument")) : sample.isOPZ ? _T("YM2414 instrument") : sample.isOPM ? _T("YM2151 instrument") : sample.isOPN2 ? _T("YM2612 instrument") : _T("OPL instrument");
+			s = sample.ofm8 ? _T("OFM8 instrument") : sample.psg ? (sample.psg->ay ? _T("AY-3-8910 instrument") : _T("SN76489 instrument")) : sample.isOPZ ? _T("YM2414 instrument") : sample.isOPM ? _T("YM2151 instrument") : sample.isOPN2 ? _T("YM2612 instrument") : _T("OPL instrument");
 		else
 			s = MPT_CFORMAT("{}-bit {}, len: {}")(sample.GetElementarySampleSize() * 8, CString(sample.uFlags[CHN_STEREO] ? _T("stereo") : _T("mono")), mpt::cfmt::dec(3, _T(","), sample.nLength));
 		SetDlgItemText(IDC_TEXT5, s);
@@ -1355,6 +1357,7 @@ void CCtrlSamples::OnTbnDropDownToolBar(NMHDR *pNMHDR, LRESULT *pResult)
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPM, _T("Initialize Y&M2151 Instrument"));
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), ID_SAMPLE_INITOPZ, _T("Initialize YM241&4 Instrument"));
 		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITPSG, _T("Initialize &PSG Instrument"));
+		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), ID_SAMPLE_INITOFM8, _T("Initialize OFM&8 Instrument"));
 		menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, x, y, this);
 		menu.DestroyMenu();
 		break;
@@ -1539,7 +1542,7 @@ void CCtrlSamples::SaveSample(bool doBatchSave)
 		else if(!mpt::PathCompareNoCase(ext, P_(".16svx"))) defaultFormat = dfIFF;
 
 		hasAdlib = sample.uFlags[CHN_ADLIB];
-		hasNativeChip = sample.isOPN2 || sample.psg != nullptr || sample.oplPair != nullptr || sample.oplExtra != NoOPLVoiceExtra;
+		hasNativeChip = sample.isOPN2 || sample.psg != nullptr || sample.ofm8 != nullptr || sample.oplPair != nullptr || sample.oplExtra != NoOPLVoiceExtra;
 	} else
 	{
 		// Save all samples
@@ -1632,7 +1635,7 @@ void CCtrlSamples::SaveSample(bool doBatchSave)
 		if(sample.HasSampleData())
 		{
 			const bool isAdlib = sample.uFlags[CHN_ADLIB];
-			const bool isNativeChip = sample.isOPN2 || sample.psg != nullptr || sample.oplPair != nullptr || sample.oplExtra != NoOPLVoiceExtra;
+			const bool isNativeChip = sample.isOPN2 || sample.psg != nullptr || sample.ofm8 != nullptr || sample.oplPair != nullptr || sample.oplExtra != NoOPLVoiceExtra;
 
 			fileName = dlg.GetFirstFile();
 			if(doBatchSave)
@@ -3233,6 +3236,23 @@ void CCtrlSamples::OnInitPSGInstrument()
 	PSGPatch patch;
 	patch.macros[PSGPatch::Volume].values.push_back(15);
 	sample.psg = std::make_shared<const PSGPatch>(std::move(patch));
+	SetModified(SampleHint().Info().Data().Names(), true, true);
+	SwitchToViewIfMouse();
+}
+
+
+void CCtrlSamples::OnInitOFM8Instrument()
+{
+	if(m_sndFile.GetType() != MOD_TYPE_MPT)
+		return;
+	CriticalSection cs;
+	PrepareUndo("Initialize OFM8 Instrument", sundo_replace);
+	m_sndFile.DestroySample(m_nSample);
+	m_sndFile.InitOPL();
+	ModSample &sample = m_sndFile.GetSample(m_nSample);
+	sample.nC5Speed = 8363;
+	sample.SetAdlib(true);
+	sample.ofm8 = std::make_shared<const OFM8Patch>(OFM8Patch::Default());
 	SetModified(SampleHint().Info().Data().Names(), true, true);
 	SwitchToViewIfMouse();
 }

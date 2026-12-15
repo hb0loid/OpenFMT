@@ -27,10 +27,12 @@
 #include "MPTrackUtil.h"
 #include "OPLInstrDlg.h"
 #include "PSGInstrDlg.h"
+#include "OFM8InstrDlg.h"
 #include "FTInstrDlg.h"
 #include "Reporting.h"
 #include "../soundlib/FMVoice.h"
 #include "../soundlib/FMToOPL.h"
+#include "../soundlib/FMToOFM8.h"
 #include "../soundlib/OPL4ToFM.h"
 #include "resource.h"
 #include "SampleEditorDialogs.h"
@@ -239,6 +241,12 @@ void CViewSample::UpdateScrollSize(int newZoom, bool forceRefresh, SmpLength cen
 	}
 	if(m_psgEditor && m_psgEditor->IsWindowVisible())
 		LayoutChipEditor();
+	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible())
+	{
+		LayoutChipEditor();
+		SetScrollSizes(MM_TEXT, m_ofm8Editor->GetMinimumSize());
+		return;
+	}
 	if(m_oplEditor && IsOPLInstrument())
 	{
 		LayoutChipEditor();
@@ -432,6 +440,26 @@ void CViewSample::ConvertFMInstrument(int target)
 	if(m_nSample < 1 || m_nSample > sndFile.GetNumSamples())
 		return;
 	ModSample &sample = sndFile.GetSample(m_nSample);
+	if(target == 5)
+	{
+		if(sndFile.GetType() != MOD_TYPE_MPT)
+			return;
+		if(!FMToOFM8::CanConvert(sample))
+		{
+			Reporting::Information(_T("This instrument plays a single operator of YM2612 channel 3 and cannot be moved on its own."), _T("Convert to OFM8"));
+			return;
+		}
+		modDoc->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, "Convert to OFM8");
+		{
+			CriticalSection cs;
+			FMToOFM8::Convert(sample, sndFile.m_chipVolume);
+		}
+		modDoc->UpdateOPLInstrument(m_nSample);
+		SetModified(SampleHint().Info().Data(), true, false);
+		UpdateOPLEditor();
+		UpdateScrollSize();
+		return;
+	}
 	if(target == 4)
 	{
 		if(sndFile.GetType() != MOD_TYPE_MPT)
@@ -464,7 +492,7 @@ void CViewSample::ConvertFMInstrument(int target)
 	}
 	if(target != 0)
 	{
-		if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg || sndFile.GetType() != MOD_TYPE_MPT)
+		if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg || sample.ofm8 || sndFile.GetType() != MOD_TYPE_MPT)
 			return;
 		const bool opz = target == 3, opm = target >= 2;
 		modDoc->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, opz ? "Convert OPL to YM2414" : opm ? "Convert OPL to YM2151" : "Convert OPL to YM2612");
@@ -608,10 +636,27 @@ void CViewSample::UpdateOPLEditor()
 			m_psgEditor->SetEnabled(false);
 			SetFocus();
 		}
+		if(m_ofm8Editor)
+			m_ofm8Editor->SetEnabled(false);
 		return;
 	}
 	CSoundFile &sndFile = GetDocument()->GetSoundFile();
 	ModSample &sample = sndFile.GetSample(m_nSample);
+	if(sample.ofm8)
+	{
+		if(m_oplEditor)
+			m_oplEditor->SetEnabled(false);
+		if(m_psgEditor)
+			m_psgEditor->SetEnabled(false);
+		if(!m_ofm8Editor)
+			m_ofm8Editor = std::make_unique<OFM8InstrDlg>(*this);
+		m_ofm8Editor->SetPatch(sample.ofm8, sample.fmOpMute);
+		m_ofm8Editor->SetEnabled(true);
+		LayoutChipEditor();
+		return;
+	}
+	if(m_ofm8Editor)
+		m_ofm8Editor->SetEnabled(false);
 	if(sample.psg)
 	{
 		// У PSG свой редактор: чип ведут макросы, а не огибающая, поэтому
@@ -702,6 +747,8 @@ bool CViewSample::PrepareChipEditors()
 			continue;
 		if(sample.psg)
 			needPSG = true;
+		else if(sample.ofm8)
+			continue;  // Одно окно, создаётся мгновенно
 		else if(sample.isOPN2)
 			needOPN2 = true;
 		else
@@ -753,7 +800,7 @@ static constexpr double ChipEditorZoomLevels[] = {0.8, 1.0, 1.25, 1.5, 2.0, 2.5,
 
 bool CViewSample::IsChipEditorShown() const
 {
-	return (m_psgEditor && m_psgEditor->IsWindowVisible()) || (m_oplEditor && IsOPLInstrument());
+	return (m_psgEditor && m_psgEditor->IsWindowVisible()) || (m_ofm8Editor && m_ofm8Editor->IsWindowVisible()) || (m_oplEditor && IsOPLInstrument());
 }
 
 
@@ -774,6 +821,12 @@ CSize CViewSample::ChipEditorSize(CSize minimum, CSize preferred) const
 void CViewSample::LayoutChipEditor()
 {
 	GetClientRect(&m_rcClient);
+	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible())
+	{
+		const CSize size = ChipEditorSize(m_ofm8Editor->GetMinimumSize(), m_ofm8Editor->GetPreferredSize());
+		m_ofm8Editor->SetWindowPos(nullptr, -m_nScrollPosX, -m_nScrollPosY, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+		return;
+	}
 	if(m_psgEditor && m_psgEditor->IsWindowVisible())
 	{
 		const CSize size = ChipEditorSize(m_psgEditor->GetMinimumSize(), m_psgEditor->GetPreferredSize());
@@ -1212,7 +1265,7 @@ LRESULT CViewSample::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 		break;
 
 	case VIEWMSG_PREPAREUNDO:
-		GetDocument()->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, m_oplEditor && m_oplEditor->IsOPN2() ? "Edit YM2612 Patch" : "Edit OPL Patch");
+		GetDocument()->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, m_ofm8Editor && m_ofm8Editor->IsWindowVisible() ? "Edit OFM8 Patch" : m_oplEditor && m_oplEditor->IsOPN2() ? "Edit YM2612 Patch" : "Edit OPL Patch");
 		break;
 
 	case VIEWMSG_UPDATEFM:
@@ -1478,7 +1531,7 @@ void CViewSample::OnDraw(CDC *pDC)
 		// масштаб. Остальное место закрашивается фоном диалога, иначе там
 		// оставались куски прежней картинки — волны или другого редактора.
 		// Сам редактор из заливки вырезаем: он рисует себя сам.
-		for(CWnd *editor : {static_cast<CWnd *>(m_oplEditor.get()), static_cast<CWnd *>(m_psgEditor.get())})
+		for(CWnd *editor : {static_cast<CWnd *>(m_oplEditor.get()), static_cast<CWnd *>(m_psgEditor.get()), static_cast<CWnd *>(m_ofm8Editor.get())})
 		{
 			if(editor != nullptr && editor->IsWindowVisible())
 			{
@@ -4728,6 +4781,8 @@ void CViewSample::DoZoom(int direction, const CPoint &zoomPoint)
 BOOL CViewSample::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 {
 	if(IsFTEditorShown() && m_ftEditor->WheelStep(zDelta, pt))
+		return TRUE;
+	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible() && !(nFlags & MK_CONTROL) && m_ofm8Editor->WheelStep(zDelta, pt))
 		return TRUE;
 	// Над редактором PSG колесо перебирает числа в его полях, а не прокручивает
 	// вид: иначе над диалогом оно работало бы только после щелчка по полю.

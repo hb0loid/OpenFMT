@@ -165,6 +165,7 @@ const TCHAR *ChipName(int chip)
 	case ChipOPN2: return _T("YM2612");
 	case ChipOPM: return _T("YM2151");
 	case ChipOPZ: return _T("YM2414");
+	case ChipOFM8: return _T("OFM8");
 	default: return _T("SN76489");
 	}
 }
@@ -260,6 +261,9 @@ bool CCtrlGeneral::UpdateChipsShown()
 		{
 			used[ChipPSG] = true;
 			(sample.psg->ay ? ay : sn) = true;
+		} else if(sample.ofm8)
+		{
+			used[ChipOFM8] = true;
 		} else if(sample.uFlags[CHN_ADLIB])
 		{
 			used[ChipOPL] = true;

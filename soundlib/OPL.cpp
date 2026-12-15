@@ -14,6 +14,7 @@
 #include "OPN2.h"
 #include "SN76489.h"
 #include "AY8910.h"
+#include "OFM8.h"
 #include "ModSample.h"
 #include "../common/misc_util.h"
 
@@ -56,6 +57,8 @@ void OPL::Initialize(uint32 sampleRate)
 		m_psg->SetSampleRate(sampleRate);
 	if(m_ay)
 		m_ay->SetSampleRate(sampleRate);
+	if(m_ofm8)
+		m_ofm8->SetSampleRate(sampleRate);
 	if(m_opn2)
 		m_opn2->SetSampleRate(sampleRate);
 	if(m_opl == nullptr)
@@ -77,6 +80,8 @@ void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChan
 		m_psg->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes, route);
 	if(m_ay)
 		m_ay->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes, route);
+	if(m_ofm8)
+		m_ofm8->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipOFM8], scopes, route);
 	if(m_opn2)
 		m_opn2->Mix(target, count, volumeFactorQ16, chipVolume, scopes, route);
 	m_songFrames += count;
@@ -353,6 +358,8 @@ void OPL::MoveChannel(CHANNELINDEX from, CHANNELINDEX to)
 		return;
 	m_macros[to] = std::move(m_macros[from]);
 	m_macros[from] = {};
+	if(m_ofm8 && m_ofm8->MoveChannel(from, to))
+		return;
 	if(m_opn2 && m_opn2->MoveChannel(from, to))
 		return;
 	uint8 oplCh = GetVoice(from);
@@ -375,6 +382,8 @@ void OPL::NoteOff(CHANNELINDEX c)
 	if(m_ay && m_ay->NoteOff(c))
 		return;
 	m_macros[c].released = true;
+	if(m_ofm8 && m_ofm8->NoteOff(c))
+		return;
 	if(m_opn2 && m_opn2->NoteOff(c))
 		return;
 	uint8 oplCh = GetVoice(c);
@@ -424,6 +433,8 @@ void OPL::NoteCut(CHANNELINDEX c, bool unassign)
 		return;
 	if(m_ay && m_ay->NoteCut(c, unassign))
 		return;
+	if(m_ofm8 && m_ofm8->NoteCut(c, unassign))
+		return;
 	if(m_opn2 && m_opn2->NoteCut(c, unassign))
 		return;
 	uint8 oplCh = GetVoice(c);
@@ -447,6 +458,14 @@ void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beating
 		return;
 	if(m_ay && m_ay->Frequency(c, milliHertz, keyOff))
 		return;
+	if(m_ofm8 && m_ofm8->HasChannel(c))
+	{
+		bool restart = false;
+		if(m_macros[c].patch && milliHertz)
+			milliHertz = ApplyMacros(c, milliHertz, keyOff, restart);
+		m_ofm8->Frequency(c, milliHertz, keyOff, restart);
+		return;
+	}
 	if(m_opn2 && m_opn2->HasChannel(c))
 	{
 		// Макросы есть только у инструментов, переведённых с OPL.
@@ -568,6 +587,8 @@ void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 		return;
 	if(m_ay && m_ay->Volume(c, vol, applyToModulator))
 		return;
+	if(m_ofm8 && m_ofm8->Volume(c, vol, applyToModulator))
+		return;
 	if(m_opn2 && m_opn2->Volume(c, vol, applyToModulator))
 		return;
 	uint8 oplCh = GetVoice(c);
@@ -651,8 +672,16 @@ void OPL::SetFMChipCount(uint8 opn2, uint8 opm, uint8 psg, uint8 opl)
 }
 
 
+bool OPL::HasSmoothPan(CHANNELINDEX c) const
+{
+	return m_ofm8 && m_ofm8->HasChannel(c);
+}
+
+
 int8 OPL::Pan(CHANNELINDEX c, int32 pan)
 {
+	if(m_ofm8 && m_ofm8->Pan(c, pan))
+		return static_cast<int8>(pan <= 84 ? -1 : pan >= 171 ? 1 : 0);
 	if(m_psg && m_psg->Pan(c, pan))
 		return static_cast<int8>(pan <= 84 ? -1 : pan >= 171 ? 1 : 0);
 	if(m_ay && m_ay->Pan(c, pan))
@@ -741,8 +770,23 @@ void OPL::SetFMFnumFloor(uint16 floor)
 void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 {
 	// Другой чип в канале — правки эффектов OPL к нему не относятся.
-	if((sample.psg || sample.isOPN2) && c < MAX_CHANNELS)
+	if((sample.psg || sample.isOPN2 || sample.ofm8) && c < MAX_CHANNELS)
 		m_chanPatch[c].sample = nullptr;
+	if(sample.ofm8)
+	{
+		if(m_logger || c >= MAX_CHANNELS)
+			return;
+		if(!m_ofm8)
+			m_ofm8 = std::make_unique<OFM8>(m_sampleRate, m_songFrames);
+		if(!m_ofm8->HasChannel(c))
+			NoteCut(c);
+		m_macros[c].patch = sample.fmMacros;
+		m_macros[c].keyed = false;
+		m_ofm8->Patch(c, sample.ofm8, sample.fmOpMute);
+		return;
+	}
+	if(m_ofm8)
+		m_ofm8->NoteCut(c, true);
 	if(sample.psg && sample.psg->ay)
 	{
 		if(m_logger)
@@ -814,7 +858,7 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 
 bool OPL::IsActive(CHANNELINDEX c) const
 {
-	return (m_psg && m_psg->HasChannel(c)) || (m_ay && m_ay->HasChannel(c)) || (m_opn2 && m_opn2->HasChannel(c)) || GetVoice(c) != OPL_CHANNEL_INVALID;
+	return (m_ofm8 && m_ofm8->HasChannel(c)) || (m_psg && m_psg->HasChannel(c)) || (m_ay && m_ay->HasChannel(c)) || (m_opn2 && m_opn2->HasChannel(c)) || GetVoice(c) != OPL_CHANNEL_INVALID;
 }
 
 
@@ -836,6 +880,8 @@ bool OPL::HasExtFMEffects(CHANNELINDEX c)
 
 void OPL::FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level)
 {
+	if(m_ofm8 && m_ofm8->OperatorLevel(c, op, level))
+		return;
 	if(m_opn2)
 		m_opn2->OperatorLevel(c, op, level);
 	if(c < MAX_CHANNELS && m_chanPatch[c].sample && !(m_opn2 && m_opn2->HasChannel(c)))
@@ -924,6 +970,8 @@ void OPL::FMExtOperatorDecay(CHANNELINDEX c, uint8 op, uint8 rate, bool second)
 
 void OPL::FMLfoDepth(CHANNELINDEX c, uint8 depth)
 {
+	if(m_ofm8 && m_ofm8->LfoDepth(c, depth))
+		return;
 	if(m_opn2)
 		m_opn2->LfoDepth(c, depth);
 }
@@ -937,6 +985,9 @@ void OPL::FMLfoSpeed(uint8 speed)
 	if(!m_opn2)
 		m_opn2 = std::make_unique<OPN2>(m_sampleRate, m_songFrames);
 	m_opn2->LfoSpeed(speed);
+	if(!m_ofm8)
+		m_ofm8 = std::make_unique<OFM8>(m_sampleRate, m_songFrames);
+	m_ofm8->LfoSpeed(speed);
 }
 
 
@@ -947,6 +998,9 @@ void OPL::FMOpmLfo(uint8 rate)
 	if(!m_opn2)
 		m_opn2 = std::make_unique<OPN2>(m_sampleRate, m_songFrames);
 	m_opn2->OpmLfo(rate);
+	if(!m_ofm8)
+		m_ofm8 = std::make_unique<OFM8>(m_sampleRate, m_songFrames);
+	m_ofm8->OpmLfo(rate);
 }
 
 
@@ -955,6 +1009,8 @@ void OPL::FMSongClock(uint64 frames)
 	m_songFrames = frames;
 	if(m_opn2)
 		m_opn2->SongClock(frames);
+	if(m_ofm8)
+		m_ofm8->SongClock(frames);
 }
 
 
@@ -1036,6 +1092,8 @@ void OPL::Reset()
 		m_psg->Reset();
 	if(m_ay)
 		m_ay->Reset();
+	if(m_ofm8)
+		m_ofm8->Reset();
 	if(m_opn2)
 		m_opn2->Reset();
 	if(m_isActive)

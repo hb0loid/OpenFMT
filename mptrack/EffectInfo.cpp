@@ -15,6 +15,7 @@
 #include "../soundlib/mod_specifications.h"
 #include "../soundlib/Tables.h"
 #include "../soundlib/FamiTracker.h"
+#include "../soundlib/OFM8Patch.h"
 
 
 OPENMPT_NAMESPACE_BEGIN
@@ -469,7 +470,9 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 			opn = true;
 			ext3 |= (sample.fmLfo[FMLfoFlags] & FMLfoExt3Mask) != 0;
 		}
-		if(sample.psg)
+		if(sample.ofm8)
+			((sample.ofm8->flags & OFM8Patch::LfoOPMUnits) ? opm : opn) = true;
+		else if(sample.psg)
 			(sample.psg->ay ? ay : psg) = true;
 		else if(sample.uFlags[CHN_ADLIB] && !sample.isOPN2)
 			opl = true;

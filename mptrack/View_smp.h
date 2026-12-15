@@ -24,6 +24,7 @@ OPENMPT_NAMESPACE_BEGIN
 #define SMP_LEFTBAR_BUTTONS		8
 class OPLInstrDlg;
 class PSGInstrDlg;
+class OFM8InstrDlg;
 class FTInstrDlg;
 
 class CViewSample: public CModScrollView
@@ -72,6 +73,7 @@ protected:
 	// ~150 окон при каждом переходе между ними — до полсекунды.
 	std::unique_ptr<OPLInstrDlg> m_spareOplEditor;
 	std::unique_ptr<PSGInstrDlg> m_psgEditor;
+	std::unique_ptr<OFM8InstrDlg> m_ofm8Editor;
 	std::unique_ptr<FTInstrDlg> m_ftEditor;  // инструмент FamiTracker в сэмпле
 	CRect m_rcClient;
 	CDC m_offScreenDC, m_waveformDC;

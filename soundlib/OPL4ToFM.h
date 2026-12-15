@@ -357,7 +357,7 @@ inline uint8 ConvertSample(ModSample &sample, bool opm, bool opz)
 // Любой инструмент OPL — на YM2612, YM2151 или YM2414 (opz).
 inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
 {
-	if(sample.uFlags[CHN_ADLIB] && !sample.isOPN2 && !sample.psg)
+	if(sample.uFlags[CHN_ADLIB] && !sample.isOPN2 && !sample.psg && !sample.ofm8)
 	{
 		if(sample.oplPair || (FMVoice::OPLLosses(sample.adlib, opz) & FMVoice::LostWaveform))
 			return ConvertSample(sample, opm, opz);

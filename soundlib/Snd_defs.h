@@ -829,6 +829,8 @@ struct PSGMacroState
 	}
 };
 
+struct OFM8Patch;  // OFM8Patch.h
+
 struct PSGPatch
 {
 	enum Macro { Volume, Arpeggio, Duty, Pitch, Reset, Count };
@@ -892,6 +894,7 @@ enum ChipKind : uint8
 	ChipOPM,
 	ChipPSG,
 	ChipOPZ,  // YM2414: громкость хранится отдельно от FCHV, там места на четыре чипа
+	ChipOFM8,  // Свой синтезатор OpenFMT
 	ChipKinds,
 };
 inline constexpr uint16 ChipVolumeUnity = 256;

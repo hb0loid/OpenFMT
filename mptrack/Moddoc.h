@@ -484,6 +484,8 @@ public:
 	void ConvertAllFM(bool toOPM);
 	void ConvertAllOPL(bool opm, bool opz = false);
 	void ConvertAllToOPL();
+	void ConvertAllToOFM8();
+	afx_msg void OnConvertAllToOFM8() { ConvertAllToOFM8(); }
 	afx_msg void OnConvertAllToOPL() { ConvertAllToOPL(); }
 	afx_msg void OnConvertAllToOPN2() { ConvertAllFM(false); }
 	afx_msg void OnConvertAllToOPM() { ConvertAllFM(true); }

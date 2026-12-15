@@ -19,6 +19,7 @@ class Opal;
 class OPN2;
 class SN76489;
 class AY8910;
+class OFM8;
 struct ModSample;
 struct ModChannel;
 
@@ -98,6 +99,8 @@ public:
 	void Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beatingOscillators);
 	void Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator);
 	int8 Pan(CHANNELINDEX c, int32 pan);
+	// Голос с плавной панорамой (OFM8), а не «лево / центр / право».
+	bool HasSmoothPan(CHANNELINDEX c) const;
 	void Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair = nullptr, const OPLVoiceExtra &release = NoOPLVoiceExtra);
 	void Patch(CHANNELINDEX c, const ModSample &sample);
 	// Сколько чипов YM2612 и YM2151 у песни (полифония), 1..4.
@@ -179,6 +182,7 @@ protected:
 	uint16 m_fmFnumFloor = 1024;
 	std::unique_ptr<SN76489> m_psg;
 	std::unique_ptr<AY8910> m_ay;
+	std::unique_ptr<OFM8> m_ofm8;
 	uint32 m_sampleRate = OPL_BASERATE;
 	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни: чип FM заводится позже
 	IRegisterLogger *m_logger = nullptr;

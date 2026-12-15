@@ -48,6 +48,7 @@
 #include "../soundlib/OPL.h"
 #include "../soundlib/FMVoice.h"
 #include "../soundlib/FMToOPL.h"
+#include "../soundlib/FMToOFM8.h"
 #include "../soundlib/OPL4ToFM.h"
 #include "../soundlib/plugins/PlugInterface.h"
 #include "../soundlib/modsmp_ctrl.h"
@@ -145,6 +146,8 @@ BEGIN_MESSAGE_MAP(CModDoc, CDocument)
 	ON_COMMAND(ID_SAMPLE_ALL_TO_OPN2,	&CModDoc::OnConvertAllToOPN2)
 	ON_COMMAND(ID_SAMPLE_ALL_TO_OPM,	&CModDoc::OnConvertAllToOPM)
 	ON_COMMAND(ID_SAMPLE_ALL_TO_OPL,	&CModDoc::OnConvertAllToOPL)
+	ON_COMMAND(ID_SAMPLE_ALL_TO_OFM8,	&CModDoc::OnConvertAllToOFM8)
+	ON_UPDATE_COMMAND_UI(ID_SAMPLE_ALL_TO_OFM8,	&CModDoc::OnUpdateConvertAll)
 	ON_UPDATE_COMMAND_UI(ID_SAMPLE_ALL_TO_OPL,	&CModDoc::OnUpdateConvertAll)
 	ON_COMMAND(ID_SAMPLE_OPL_TO_OPN2,	&CModDoc::OnOPLToOPN2)
 	ON_COMMAND(ID_SAMPLE_OPL_TO_OPM,	&CModDoc::OnOPLToOPM)
@@ -3624,7 +3627,7 @@ void CModDoc::ConvertAllToOPL()
 			sources.push_back(smp);
 		else if(sample.isOPN2)
 			skipped = true;
-		else if(sample.uFlags[CHN_ADLIB] && !sample.psg)
+		else if(sample.uFlags[CHN_ADLIB] && !sample.psg && !sample.ofm8)
 			existing.push_back(smp);
 	}
 	const bool hadTarget = !existing.empty();
@@ -3694,6 +3697,47 @@ void CModDoc::ConvertAllToOPL()
 }
 
 
+void CModDoc::ConvertAllToOFM8()
+{
+	if(m_SndFile.GetType() != MOD_TYPE_MPT)
+		return;
+	bool hadTarget = false, skipped = false;
+	std::vector<SAMPLEINDEX> sources;
+	for(SAMPLEINDEX smp = 1; smp <= m_SndFile.GetNumSamples(); smp++)
+	{
+		const ModSample &sample = m_SndFile.GetSample(smp);
+		if(FMToOFM8::CanConvert(sample))
+			sources.push_back(smp);
+		else if(sample.ofm8)
+			hadTarget = true;
+		else if(sample.isOPN2)
+			skipped = true;
+	}
+	if(sources.empty())
+		return;
+	for(SAMPLEINDEX smp : sources)
+		GetSampleUndo().PrepareUndo(smp, sundo_none, "Convert to OFM8");
+	{
+		CriticalSection cs;
+		// Громкость OFM8 — как у чипа первого инструмента, остальным разница уходит в голос.
+		if(!hadTarget)
+			m_SndFile.m_chipVolume[ChipOFM8] = m_SndFile.m_chipVolume[FMToOFM8::SourceChip(m_SndFile.GetSample(sources[0]))];
+		for(SAMPLEINDEX smp : sources)
+			FMToOFM8::Convert(m_SndFile.GetSample(smp), m_SndFile.m_chipVolume);
+	}
+	for(SAMPLEINDEX smp : sources)
+		UpdateOPLInstrument(smp);
+	SetModified();
+	UpdateAllViews(nullptr, SampleHint().Info().Data().Names());
+	UpdateAllViews(nullptr, GeneralHint().General());
+	CString message;
+	message.Format(_T("%u instrument(s) moved to OFM8."), static_cast<unsigned>(sources.size()));
+	if(skipped)
+		message += _T("\nInstruments that play single operators of YM2612 channel 3 were left as they are.");
+	Reporting::Information(message, _T("Convert to OFM8"));
+}
+
+
 void CModDoc::ConvertAllOPL(bool opm, bool opz)
 {
 	if(m_SndFile.GetType() != MOD_TYPE_MPT)
@@ -3705,7 +3749,7 @@ void CModDoc::ConvertAllOPL(bool opm, bool opz)
 		const ModSample &sample = m_SndFile.GetSample(smp);
 		if(sample.isOPN2)
 			hadTarget |= sample.isOPM == opm && sample.isOPZ == opz;
-		else if(sample.uFlags[CHN_ADLIB] && !sample.psg)
+		else if(sample.uFlags[CHN_ADLIB] && !sample.psg && !sample.ofm8)
 			sources.push_back(smp);
 	}
 	if(sources.empty())
@@ -3759,14 +3803,15 @@ void CModDoc::OnUpdateConvertAll(CCmdUI *p)
 {
 	if(!p)
 		return;
-	bool hasOPN2 = false, hasOPM = false, hasOPL = false, toOPL = false;
+	bool hasOPN2 = false, hasOPM = false, hasOPL = false, toOPL = false, toOFM8 = false;
 	for(SAMPLEINDEX smp = 1; smp <= m_SndFile.GetNumSamples(); smp++)
 	{
 		const ModSample &sample = m_SndFile.GetSample(smp);
 		toOPL |= FMToOPL::CanConvert(sample);
+		toOFM8 |= FMToOFM8::CanConvert(sample);
 		if(sample.isOPN2)
 			(sample.isOPM ? hasOPM : hasOPN2) = true;
-		else if(sample.uFlags[CHN_ADLIB] && !sample.psg)
+		else if(sample.uFlags[CHN_ADLIB] && !sample.psg && !sample.ofm8)
 			hasOPL = true;
 	}
 	bool enable = false;
@@ -3774,6 +3819,7 @@ void CModDoc::OnUpdateConvertAll(CCmdUI *p)
 	{
 	case ID_SAMPLE_ALL_TO_OPN2: enable = hasOPM; break;
 	case ID_SAMPLE_ALL_TO_OPM: enable = hasOPN2; break;
+	case ID_SAMPLE_ALL_TO_OFM8: enable = toOFM8 && m_SndFile.GetType() == MOD_TYPE_MPT; break;
 	case ID_SAMPLE_ALL_TO_OPL: enable = toOPL && m_SndFile.GetType() == MOD_TYPE_MPT; break;
 	default: enable = hasOPL && m_SndFile.GetType() == MOD_TYPE_MPT; break;
 	}

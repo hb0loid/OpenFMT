@@ -1831,7 +1831,7 @@ bool CSoundFile::SaveIT(std::ostream &f, const mpt::PathString &filename, bool c
 	{
 		bool chips = false;
 		for(SAMPLEINDEX smp = 1; smp <= GetNumSamples() && !chips; smp++)
-			chips = Samples[smp].isOPN2 || Samples[smp].psg != nullptr;
+			chips = Samples[smp].isOPN2 || Samples[smp].psg != nullptr || Samples[smp].ofm8 != nullptr;
 		if(chips)
 		{
 			if(!message.empty())
@@ -2198,7 +2198,7 @@ bool CSoundFile::SaveIT(std::ostream &f, const mpt::PathString &filename, bool c
 
 		mpt::String::WriteBuf(mpt::String::nullTerminated, itss.name) = m_szNames[smp];
 
-		const bool chipSample = chips && (sample.psg || sample.isOPN2);
+		const bool chipSample = chips && (sample.psg || sample.isOPN2 || sample.ofm8);
 		if(chipSample)
 		{
 			// Для обычного OpenMPT — пустой сэмпл: имя видно, звука нет.
@@ -2656,19 +2656,25 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 	if(m_furnaceArpSpeed != 1 || m_furnaceArpFlags)
 		WriteModular(f, MagicLE("FARP"), static_cast<uint16>(m_furnaceArpSpeed | (m_furnaceArpFlags << 8)));
 	// Патчи чипов, по блоку на сэмпл: номер сэмпла, вид чипа (1 — YM2612,
-	// 2 — YM2151, 3 — PSG, 4 — макросы голоса OPL), затем сам патч.
+	// 2 — YM2151, 3 — PSG, 4 — макросы голоса OPL, 7 — OFM8), затем сам патч.
 	if(GetType() == MOD_TYPE_MPT)
 	{
 		for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
 		{
 			const ModSample &sample = Samples[smp];
-			const bool oplMacros = !sample.psg && !sample.isOPN2 && sample.fmMacros && sample.uFlags[CHN_ADLIB];
-			if(!sample.psg && !sample.isOPN2 && !oplMacros)
+			const bool oplMacros = !sample.psg && !sample.isOPN2 && !sample.ofm8 && sample.fmMacros && sample.uFlags[CHN_ADLIB];
+			if(!sample.psg && !sample.isOPN2 && !sample.ofm8 && !oplMacros)
 				continue;
 			std::ostringstream patch(std::ios::out | std::ios::binary);
 			uint8 kind = 3;
 			if(sample.psg)
 				WritePSGPatch(patch, *sample.psg);
+			else if(sample.ofm8)
+			{
+				kind = 7;
+				const auto bytes = sample.ofm8->Serialize();
+				mpt::IO::WriteRaw(patch, bytes.data(), bytes.size());
+			}
 			else if(oplMacros)
 			{
 				kind = 4;
@@ -2703,11 +2709,11 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 			mpt::IO::WriteIntLE<uint8>(f, kind);
 			mpt::IO::WriteRaw(f, data.data(), data.size());
 		}
-		// 4 — макросы инструмента YM, переведённого с OPL: сразу после его патча.
+		// 4 — макросы инструмента YM или OFM8, переведённого с OPL: сразу после его патча.
 		for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
 		{
 			const ModSample &sample = Samples[smp];
-			if(!sample.isOPN2 || sample.psg || !sample.fmMacros)
+			if(!(sample.isOPN2 || sample.ofm8) || sample.psg || !sample.fmMacros)
 				continue;
 			std::ostringstream patch(std::ios::out | std::ios::binary);
 			WritePSGPatch(patch, *sample.fmMacros);
@@ -2723,7 +2729,7 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 		for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
 		{
 			const ModSample &sample = Samples[smp];
-			if(!sample.oplPair || sample.psg || sample.isOPN2 || !sample.uFlags[CHN_ADLIB])
+			if(!sample.oplPair || sample.psg || sample.isOPN2 || sample.ofm8 || !sample.uFlags[CHN_ADLIB])
 				continue;
 			WriteModularHeader(f, MagicLE("FCSP"), static_cast<uint16>(sample.oplPair->size() + 3));
 			mpt::IO::WriteIntLE<uint16>(f, smp);
@@ -2734,7 +2740,7 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 		for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
 		{
 			const ModSample &sample = Samples[smp];
-			if(sample.oplExtra == NoOPLVoiceExtra || sample.psg || sample.isOPN2 || !sample.uFlags[CHN_ADLIB])
+			if(sample.oplExtra == NoOPLVoiceExtra || sample.psg || sample.isOPN2 || sample.ofm8 || !sample.uFlags[CHN_ADLIB])
 				continue;
 			WriteModularHeader(f, MagicLE("FCSP"), static_cast<uint16>(sample.oplExtra.size() + 3));
 			mpt::IO::WriteIntLE<uint16>(f, smp);
@@ -2767,6 +2773,8 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 		// Чипы после первых четырёх — своим полем, по 16 бит.
 		if(m_chipVolume[ChipOPZ] != ChipVolumeUnity)
 			WriteModular(f, MagicLE("FCH2"), m_chipVolume[ChipOPZ]);
+		if(m_chipVolume[ChipOFM8] != ChipVolumeUnity)
+			WriteModular(f, MagicLE("FCH3"), m_chipVolume[ChipOFM8]);
 	}
 	// Посыл: слот начала общей цепочки (16 бит) и байт доли на канал.
 	if(m_sendPlugins[0] != 0 || std::any_of(ChnSettings.begin(), ChnSettings.end(), [](const ModChannelSettings &c) { return c.sendLevels[0] != 0; }))
@@ -3065,6 +3073,13 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 							sample.SetAdlib(true);
 							sample.psg = std::move(patch);
 						}
+					} else if(kind == 7)
+					{
+						if(auto patch = ReadOFM8Patch(chunk))
+						{
+							sample.SetAdlib(true);
+							sample.ofm8 = std::move(patch);
+						}
 					} else if(kind == 5)
 					{
 						OPLPatch pair;
@@ -3169,6 +3184,10 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 			case MagicLE("FCH2"):
 				// Громкость YM2414 (OPZ).
 				ReadField(chunk, size, m_chipVolume[ChipOPZ]);
+				break;
+			case MagicLE("FCH3"):
+				// Громкость OFM8.
+				ReadField(chunk, size, m_chipVolume[ChipOFM8]);
 				break;
 			case MagicBE("DGV."): ReadField(chunk, size, m_nDefaultGlobalVolume); break;
 			case MagicBE("RP.."): if(GetType() != MOD_TYPE_XM) { ORDERINDEX restartPos; ReadField(chunk, size, restartPos); Order().SetRestartPos(restartPos); } break;

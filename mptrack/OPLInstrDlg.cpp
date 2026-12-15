@@ -737,7 +737,7 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 }
 
 
-static constexpr int YMToOPLId = 2890, FourOpId = 2891, OperatorPairId = 2892;
+static constexpr int YMToOPLId = 2890, FourOpId = 2891, OperatorPairId = 2892, ToOFM8Id = 2893;
 
 BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_WM_HSCROLL()
@@ -749,6 +749,7 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_COMMAND(2723, &OPLInstrDlg::OnOPLToOPM)
 	ON_COMMAND(2726, &OPLInstrDlg::OnOPLToOPZ)
 	ON_COMMAND(YMToOPLId, &OPLInstrDlg::OnYMToOPL)
+	ON_COMMAND(ToOFM8Id, &OPLInstrDlg::OnToOFM8)
 	ON_COMMAND(FourOpId, &OPLInstrDlg::OnFourOperators)
 	ON_COMMAND(OperatorPairId, &OPLInstrDlg::OnOperatorPair)
 	ON_CONTROL_RANGE(BN_CLICKED, 2732, 2753, &OPLInstrDlg::OnExtraClicked)
@@ -1097,8 +1098,10 @@ void OPLInstrDlg::LayoutOPN2()
 	MapDialogRect(convertSize);
 	const int convertLeft = buttonLeft - convertSize.Width() - 4;
 	const int toOPLLeft = convertLeft - buttonSize.Width() - 4;
+	const int toOFM8Left = toOPLLeft - buttonSize.Width() - 4;
+	place(ToOFM8Id, toOFM8Left, algSlider.top - 1, buttonSize.Width(), buttonSize.Height());
 	place(YMToOPLId, toOPLLeft, algSlider.top - 1, buttonSize.Width(), buttonSize.Height());
-	place(IDC_OPN2_FIRST + 1, fbStart, algSlider.top, std::max(toOPLLeft - 10 - fbStart, 40), algSlider.Height());
+	place(IDC_OPN2_FIRST + 1, fbStart, algSlider.top, std::max(toOFM8Left - 10 - fbStart, 40), algSlider.Height());
 	place(ConvertButtonId, convertLeft, algSlider.top - 1, convertSize.Width(), convertSize.Height());
 	place(RandomButtonId, buttonLeft, algSlider.top - 1, buttonSize.Width(), buttonSize.Height());
 
@@ -1290,6 +1293,8 @@ void OPLInstrDlg::CreateExtraControls()
 		m_convertButton.SetFont(font);
 		m_toOPLButton.Create(_T("To OPL3"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | ((m_sndFile.GetType() == MOD_TYPE_MPT) ? 0 : WS_DISABLED), button, this, YMToOPLId);
 		m_toOPLButton.SetFont(font);
+		m_toOFM8Button.Create(_T("To OFM8"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | ((m_sndFile.GetType() == MOD_TYPE_MPT) ? 0 : WS_DISABLED), button, this, ToOFM8Id);
+		m_toOFM8Button.SetFont(font);
 	} else
 	{
 		// Перевод на YM2612 / YM2151: в верхнем ряду, флажок сложения уже не
@@ -1311,6 +1316,8 @@ void OPLInstrDlg::CreateExtraControls()
 		m_toOPMButton.SetFont(font);
 		m_toOPZButton.Create(_T("To YM2414"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, toOPZ, this, 2726);
 		m_toOPZButton.SetFont(font);
+		m_toOFM8Button.Create(_T("To OFM8"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | enabled, CRect(), this, ToOFM8Id);
+		m_toOFM8Button.SetFont(font);
 		// Огибающие внизу рамок (несущая слева, модулятор справа) и схема под ними.
 		const auto placeAt = [this](CWnd &wnd, int x, int y, int w, int h)
 		{
@@ -1343,6 +1350,7 @@ void OPLInstrDlg::CreateExtraControls()
 		m_fourOpCheck.SetFont(font);
 		m_pairButton.Create(_T("Show operators 3 and 4"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | WS_DISABLED, pairRect, this, OperatorPairId);
 		m_pairButton.SetFont(font);
+		placeAt(m_toOFM8Button, 296, 288, 52, 13);
 		for(CWnd *child = GetWindow(GW_CHILD); child != nullptr; child = child->GetWindow(GW_HWNDNEXT))
 		{
 			CString caption;
@@ -1386,6 +1394,12 @@ void OPLInstrDlg::OnOPLToOPZ()
 void OPLInstrDlg::OnYMToOPL()
 {
 	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM, 4);
+}
+
+
+void OPLInstrDlg::OnToOFM8()
+{
+	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM, 5);
 }
 
 
@@ -2028,6 +2042,8 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 		return _T("Move this OPL instrument to the YM2414: it has some of the OPL waveforms (undo with Ctrl+Z)");
 	if(id == YMToOPLId)
 		return _T("Move this instrument to the OPL3 as a four-operator voice (undo with Ctrl+Z)");
+	if(id == ToOFM8Id)
+		return _T("Move this instrument to OFM8, the eight-operator synthesizer of OpenFMT (undo with Ctrl+Z)");
 	if(id == FourOpId)
 		return _T("Play this instrument with four operators. Each OPL3 chip has six such voices.");
 	if(id == OperatorPairId)

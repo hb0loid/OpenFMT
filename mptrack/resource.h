@@ -130,6 +130,8 @@
 #define ID_SAMPLE_OPL_TO_OPM            44680
 #define ID_SAMPLE_OPL_TO_OPZ            44685
 #define ID_SAMPLE_ALL_TO_OPL            44686
+#define ID_SAMPLE_ALL_TO_OFM8           44687
+#define ID_SAMPLE_INITOFM8              44688
 #define IDC_PSG_LANE                    2560
 #define IDC_PSG_RESETNOISE              2561
 #define IDC_PSG_EASYPITCH               2562
@@ -1413,7 +1415,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        551
-#define _APS_NEXT_COMMAND_VALUE         44687
+#define _APS_NEXT_COMMAND_VALUE         44689
 #define _APS_NEXT_CONTROL_VALUE         2672
 #define _APS_NEXT_SYMED_VALUE           901
 #endif

@@ -103,6 +103,7 @@ class OPLInstrDlg : public DialogBase
 	void OnOPLToOPM();
 	void OnOPLToOPZ();
 	void OnYMToOPL();
+	void OnToOFM8();
 	// Голос OPL3 в четыре оператора: редактор показывает либо операторы 1–2,
 	// либо 3–4 (m_secondPair).
 	void OnFourOperators();
@@ -133,7 +134,7 @@ class OPLInstrDlg : public DialogBase
 	void UpdateOperatorHelp(const OPN2Patch &patch);
 	void UpdateOPLHelp(const OPLPatch &patch);
 	// YM2612 <-> YM2151 для этого инструмента.
-	CButton m_convertButton, m_toOPLButton;
+	CButton m_convertButton, m_toOPLButton, m_toOFM8Button;
 	// OPL -> YM2612 / YM2151.
 	CButton m_toOPN2Button, m_toOPMButton, m_toOPZButton;
 	// LFO: флажок AM у каждого оператора и строка над операторами —
