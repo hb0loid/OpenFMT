@@ -3596,9 +3596,9 @@ void CModDoc::ConvertAllFM(bool toOPM)
 	CString message;
 	message.Format(_T("%u instrument(s) moved to the %s."), static_cast<unsigned>(sources.size()), toOPM ? _T("YM2151") : _T("YM2612"));
 	if(lost & FMConvert::LostDetune2)
-		message += _T("\nDetune 2 was replaced with the nearest frequency multiplier.");
+		message += _T("\nFrequency ratios the YM2612 does not have were approximated; sample tuning may have changed to match.");
 	if(lost & FMConvert::LostSSGEG)
-		message += _T("\nSSG-EG was dropped: the YM2151 does not have it.");
+		message += _T("\nSSG-EG was replaced with the closest plain envelope: the YM2151 does not have it.");
 	if(!patterns)
 		message += _T("\nThe song already had instruments of that chip, so LFO commands in the patterns were left as they are.");
 	Reporting::Information(message, toOPM ? _T("Convert to YM2151") : _T("Convert to YM2612"));

@@ -469,9 +469,9 @@ void CViewSample::ConvertFMInstrument(int target)
 	SetModified(SampleHint().Info().Data(), true, false);
 	UpdateOPLEditor();
 	if(lost & FMConvert::LostDetune2)
-		Reporting::Information(_T("The YM2612 has no Detune 2: the operators that used it got the nearest frequency multiplier instead."), _T("Convert to YM2612"));
+		Reporting::Information(_T("The YM2612 only has whole frequency multipliers: the others were approximated, and the sample tuning may have changed to match."), _T("Convert to YM2612"));
 	if(lost & FMConvert::LostSSGEG)
-		Reporting::Information(_T("The YM2151 has no SSG-EG: the operators that used it now have a plain envelope."), _T("Convert to YM2151"));
+		Reporting::Information(_T("The YM2151 has no SSG-EG: the operators that used it got the closest plain envelope."), _T("Convert to YM2151"));
 }
 
 
