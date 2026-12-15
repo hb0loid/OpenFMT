@@ -123,12 +123,13 @@ class OPLInstrDlg : public DialogBase
 	// YM2414 (OPZ): форма волны оператора, в ряду флажка AM.
 	CComboBox m_opzWave[4];
 	// YM2414: тонкий множитель, сдвиг огибающей, реверб (ряды под Detune 2)
-	// и фиксированная частота (флажок в ряду AM).
+	// и способ задания частоты (список в ряду AM).
 	CStatic m_opzLabel[4][3];
 	CSliderCtrl m_opzSlider[4][3];
-	CButton m_opzFixed[4];
+	// Чем задана частота оператора YM2414 (OPZFrequencyMode), в ряду AM.
+	CComboBox m_opzFreqMode[4];
 	OPZExtra *m_opzExtra = nullptr;
-	const OPZTrack *m_opzTrack = nullptr;  // слежение операторов за нотой (только показ)
+	OPZTrack *m_opzTrack = nullptr;  // слежение операторов за нотой
 	CStatic m_lfoLabel[7];
 	CSliderCtrl m_lfoSlider[7];
 	CButton m_lfoSetChip;
@@ -138,6 +139,11 @@ class OPLInstrDlg : public DialogBase
 	// и того же чипа её не повторяем (около 150 окон).
 	CSize m_layoutSize{0, 0};
 	bool m_layoutOPM = false, m_layoutOPZ = false;
+	enum OPZFrequencyMode { OPZRatio = 0, OPZFixedHz = 1, OPZFollowNote = 2, OPZFixedNote = 3 };
+	static OPZFrequencyMode GetFrequencyMode(const OPN2Patch &patch, const OPZTrack *track, int op);
+	static void ChangeFrequencyMode(int op, OPZFrequencyMode from, OPZFrequencyMode to, OPN2Patch &patch, OPZExtra &opz, OPZTrack &track);
+	// Ползунки Multiplier и Detune у операторов, идущих за нотой, задают ноту и подстройку.
+	void UpdateFrequencySliders(const OPN2Patch &patch);
 	void UpdateLfoEnable();
 	afx_msg void OnExtraClicked(UINT id);
 	void CreateExtraControls();
@@ -151,7 +157,7 @@ public:
 	void SetEnabled(bool enabled);
 	void SetPatch(OPLPatch &patch);
 	// opz — данные YM2414, если инструмент для него (иначе nullptr).
-	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr, const OPZTrack *opzTrack = nullptr);
+	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr, OPZTrack *opzTrack = nullptr);
 	bool IsOPN2() const { return m_isOPN2; }
 	CSize GetMinimumSize() const
 	{

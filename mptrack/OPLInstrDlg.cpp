@@ -573,6 +573,22 @@ void OPLInstrDlg::UpdateOPLHelp(const OPLPatch &patch)
 }
 
 
+// Подстройка оператора YM2414, идущего за нотой, в 1/128 полутона.
+static int OPZTrackPitch(const OPZTrack &track, int op)
+{
+	return static_cast<int16>(track[op * 4 + 2] | (track[op * 4 + 3] << 8));
+}
+
+
+static void SetOPZTrack(OPZTrack &track, int op, int note, int pitch)
+{
+	const auto value = static_cast<uint16>(static_cast<int16>(std::clamp(pitch, -32768, 32767)));
+	track[op * 4 + 1] = static_cast<uint8>(static_cast<int8>(std::clamp(note, -128, 127)));
+	track[op * 4 + 2] = static_cast<uint8>(value & 0xFF);
+	track[op * 4 + 3] = static_cast<uint8>(value >> 8);
+}
+
+
 void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 {
 	const int algorithm = patch[0] & 7;
@@ -603,15 +619,13 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 				if(track)
 				{
 					const int note = static_cast<int8>((*m_opzTrack)[op * 4 + 1]);
-					const int cents = static_cast<int16>((*m_opzTrack)[op * 4 + 2] | ((*m_opzTrack)[op * 4 + 3] << 8)) * 100 / 128;
+					const double cents = OPZTrackPitch(*m_opzTrack, op) * 100.0 / 128.0;
 					static constexpr const TCHAR *names[12] = {_T("C-"), _T("C#"), _T("D-"), _T("D#"), _T("E-"), _T("F-"), _T("F#"), _T("G-"), _T("G#"), _T("A-"), _T("A#"), _T("B-")};
 					if(track == OPZTrackFixedNote && note >= 0)
 						v[0].Format(_T("%s%d"), names[note % 12], note / 12);
 					else
 						v[0].Format(_T("%+d"), note);  // полутоны от ноты канала
-					if(cents)
-						v[0].AppendFormat(_T("%+dc"), cents);
-					v[1] = _T("-");
+					v[1].Format(_T("%+d c"), mpt::saturate_round<int>(cents));
 				}
 			} else
 			{
@@ -625,7 +639,9 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 			}
 			{
 				const bool tracked = fixed && m_opzTrack && (*m_opzTrack)[op * 4];
-				const CString name0 = tracked ? _T("Follows Note") : fixed ? _T("Frequency") : _T("Multiplier"), name1 = fixed ? _T("Range") : _T("Detune");
+				const bool ownNote = tracked && (*m_opzTrack)[op * 4] == OPZTrackFixedNote;
+				const CString name0 = ownNote ? _T("Note") : tracked ? _T("Semitones") : fixed ? _T("Frequency") : _T("Multiplier"),
+					name1 = tracked ? _T("Fine Tune") : fixed ? _T("Range") : _T("Detune");
 				CString old;
 				GetDlgItemText(IDC_OPN2_LABEL1 + op * 9, old);
 				if(old != name0)
@@ -677,7 +693,7 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_COMMAND(2726, &OPLInstrDlg::OnOPLToOPZ)
 	ON_CONTROL_RANGE(BN_CLICKED, 2732, 2753, &OPLInstrDlg::OnExtraClicked)
 	ON_CONTROL_RANGE(CBN_SELCHANGE, 2810, 2813, &OPLInstrDlg::OnExtraClicked)
-	ON_CONTROL_RANGE(BN_CLICKED, 2850, 2853, &OPLInstrDlg::OnExtraClicked)
+	ON_CONTROL_RANGE(CBN_SELCHANGE, 2850, 2853, &OPLInstrDlg::OnExtraClicked)
 	ON_MESSAGE(WM_MOD_DRAGONDROPPING, &OPLInstrDlg::OnDragonDropping)
 	ON_COMMAND(IDC_CHECK1, &OPLInstrDlg::ParamsChanged)
 	ON_COMMAND(IDC_CHECK2, &OPLInstrDlg::ParamsChanged)
@@ -756,8 +772,8 @@ constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720, 
 constexpr int OpMuteId = 2760, OpSoloId = 2764, ValueTextId = 2770;
 // Формы волны операторов YM2414 2810-2813.
 constexpr int OpzWaveId = 2810;
-// Поля YM2414: подписи 2820+, ползунки 2834+ (оператор * 3 + поле), флажки фиксированной частоты 2850-2853.
-constexpr int OpzLabelId = 2820, OpzSliderId = 2834, OpzFixedId = 2850, OPZRows = 3;
+// Поля YM2414: подписи 2820+, ползунки 2834+ (оператор * 3 + поле), списки способа задания частоты 2850-2853.
+constexpr int OpzLabelId = 2820, OpzSliderId = 2834, OpzFreqModeId = 2850, OPZRows = 3;
 constexpr int OpzRanges[OPZRows] = {15, 3, 7};
 constexpr const TCHAR *OpzNames[OPZRows] = {_T("Fine Multiplier"), _T("EG Shift"), _T("Reverb")};
 // Высота полосы со схемой алгоритма (в единицах диалога).
@@ -1077,8 +1093,8 @@ void OPLInstrDlg::LayoutOPN2()
 			m_opzLabel[op][k].ShowWindow(isOPZ ? SW_SHOW : SW_HIDE);
 			m_opzSlider[op][k].ShowWindow(isOPZ ? SW_SHOW : SW_HIDE);
 		}
-		if(m_opzFixed[op].m_hWnd)
-			m_opzFixed[op].ShowWindow(isOPZ ? SW_SHOW : SW_HIDE);
+		if(m_opzFreqMode[op].m_hWnd)
+			m_opzFreqMode[op].ShowWindow(isOPZ ? SW_SHOW : SW_HIDE);
 		for(int row = 0; row < layoutRows; row++)
 		{
 			const int y = groupTop + rowTop + row * rowHeight;
@@ -1093,17 +1109,19 @@ void OPLInstrDlg::LayoutOPN2()
 			}
 			if(row == amRow)
 			{
-				// Флажок AM занимает весь ряд; у YM2414 ряд делят флажки AM
-				// и фиксированной частоты и форма волны.
+				// Флажок AM занимает весь ряд; у YM2414 ряд делят флажок AM
+				// и списки: чем задана частота и форма волны.
 				const int full = columnWidth - 14;
-				const int checkW = isOPZ ? full / 3 - 2 : full;
+				CRect amSize(0, 0, 24, 10);
+				MapDialogRect(amSize);
+				const int checkW = isOPZ ? amSize.Width() : full;
+				const int comboW = (full - checkW - 4) / 2;
 				place(AmCheckId + op, left + 5, y - 1, checkW, label.Height() + 2);
 				if(isOPZ)
-					place(OpzFixedId + op, left + 5 + checkW + 2, y - 1, checkW, label.Height() + 2);
+					place(OpzFreqModeId + op, left + 5 + checkW, y - 3, comboW, label.Height() * 8);
 				if(m_opzWave[op].m_hWnd)
 				{
-					const int waveLeft = checkW * 2 + 8;
-					place(OpzWaveId + op, left + 5 + waveLeft, y - 3, full - waveLeft, label.Height() * 12);
+					place(OpzWaveId + op, left + 5 + checkW + comboW + 4, y - 3, comboW, label.Height() * 12);
 					m_opzWave[op].ShowWindow(isOPZ ? SW_SHOW : SW_HIDE);
 				}
 				continue;
@@ -1158,8 +1176,10 @@ void OPLInstrDlg::CreateExtraControls()
 				m_opzSlider[op][k].Create(WS_CHILD | WS_TABSTOP | TBS_HORZ | TBS_TOOLTIPS, placeholder, this, OpzSliderId + op * OPZRows + k);
 				m_opzSlider[op][k].SetRange(0, OpzRanges[k]);
 			}
-			m_opzFixed[op].Create(_T("Fixed freq."), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX, placeholder, this, OpzFixedId + op);
-			m_opzFixed[op].SetFont(font);
+			m_opzFreqMode[op].Create(WS_CHILD | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, placeholder, this, OpzFreqModeId + op);
+			m_opzFreqMode[op].SetFont(font);
+			for(const TCHAR *name : {_T("Ratio"), _T("Fixed Hz"), _T("Follow note"), _T("Fixed note")})
+				m_opzFreqMode[op].AddString(name);
 		}
 		static constexpr const TCHAR *lfoNames[] = {_T("AMS"), _T("FMS"), _T(""), _T("Rate"), _T("AM Depth"), _T("PM Depth"), _T("Wave")};
 		for(const FMLfoField field : LfoSliders)
@@ -1312,6 +1332,8 @@ void OPLInstrDlg::Randomize()
 		}
 		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
 		*m_opn2Patch = patch;
+		if(m_opzTrack)
+			*m_opzTrack = {};
 		if(m_fmLfo)
 		{
 			// Случайный патч чаще без LFO, иногда с лёгким вибрато.
@@ -1465,7 +1487,7 @@ void OPLInstrDlg::SetPatch(OPLPatch &patch)
 }
 
 
-void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute, OPZExtra *opz, const OPZTrack *opzTrack)
+void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute, OPZExtra *opz, OPZTrack *opzTrack)
 {
 	m_opzExtra = opz;
 	m_opzTrack = opz ? opzTrack : nullptr;
@@ -1495,6 +1517,7 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 	{
 		GetDlgItem(id)->SendMessage(TBM_SETPOS, TRUE, (patch[param.reg] >> param.shift) & param.mask);
 	});
+	UpdateFrequencySliders(patch);
 	for(int op = 0; op < 4; op++)
 	{
 		if(!m_extraSlider[op].m_hWnd)
@@ -1525,9 +1548,9 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 			m_opzWave[op].SetCurSel(opz ? ((*opz)[op] >> 4) & 7 : 0);
 			m_opzWave[op].ShowWindow(opz ? SW_SHOW : SW_HIDE);
 		}
-		if(m_opzFixed[op].m_hWnd)
+		if(m_opzFreqMode[op].m_hWnd)
 		{
-			m_opzFixed[op].SetCheck(opz && (patch[1 + op * 7 + 2] & 0x20) ? BST_CHECKED : BST_UNCHECKED);
+			m_opzFreqMode[op].SetCurSel(opz ? GetFrequencyMode(patch, m_opzTrack, op) : OPZRatio);
 			const uint8 values[OPZRows] = {
 				static_cast<uint8>(opz ? (*opz)[op] & 15 : 0),
 				static_cast<uint8>(opz ? (*opz)[4 + op] >> 6 : 0),
@@ -1554,6 +1577,101 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 		LayoutOPN2();
 	SetRedraw(TRUE);
 	RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
+
+OPLInstrDlg::OPZFrequencyMode OPLInstrDlg::GetFrequencyMode(const OPN2Patch &patch, const OPZTrack *track, int op)
+{
+	if(!track || !(patch[1 + op * 7 + 2] & 0x20))
+		return OPZRatio;
+	switch((*track)[op * 4])
+	{
+	case OPZTrackOff: return OPZFixedHz;
+	case OPZTrackFixedNote: return OPZFixedNote;
+	default: return OPZFollowNote;
+	}
+}
+
+
+// Высота оператора при смене способа сохраняется, где это возможно.
+void OPLInstrDlg::ChangeFrequencyMode(int op, OPZFrequencyMode from, OPZFrequencyMode to, OPN2Patch &patch, OPZExtra &opz, OPZTrack &track)
+{
+	uint8 *reg = &patch[1 + op * 7];
+	const int mul = reg[0] & 15, fine = opz[op] & 15;
+	const int oldNote = static_cast<int8>(track[op * 4 + 1]), oldPitch = OPZTrackPitch(track, op);
+	const auto setSemitones = [&](double semitones, int low, int high)
+	{
+		const int note = std::clamp(mpt::saturate_round<int>(semitones), low, high);
+		SetOPZTrack(track, op, note, std::clamp(mpt::saturate_round<int>((semitones - note) * 128.0), -128, 128));
+	};
+	reg[2] = static_cast<uint8>((reg[2] & ~0x20) | (to != OPZRatio ? 0x20 : 0));
+	track[op * 4] = to == OPZFollowNote ? OPZTrackNote : to == OPZFixedNote ? OPZTrackFixedNote : OPZTrackOff;
+	switch(to)
+	{
+	case OPZFollowNote:
+		setSemitones(from == OPZRatio ? 12.0 * std::log2((mul ? mul : 0.5) * (1.0 + fine / 16.0)) : 0.0, -128, 127);
+		break;
+	case OPZFixedNote:
+		// 57 — ля 440 Гц.
+		if(from == OPZFixedHz)
+			setSemitones(57.0 + 12.0 * std::log2((((mul ? mul << 4 : 8) | fine) << ((reg[0] >> 4) & 7)) / 440.0), 0, 119);
+		else
+			SetOPZTrack(track, op, 57, 0);
+		break;
+	case OPZFixedHz:
+		if(from == OPZFixedNote)
+		{
+			int value = mpt::saturate_round<int>(440.0 * std::pow(2.0, (oldNote - 57) / 12.0 + oldPitch / 1536.0)), range = 0;
+			value = std::clamp(value, 8, 0xFF << 7);
+			while(value > 0xFF)
+			{
+				value >>= 1;
+				range++;
+			}
+			reg[0] = static_cast<uint8>((range << 4) | (value >> 4));
+			opz[op] = static_cast<uint8>((opz[op] & 0x70) | (value & 15));
+		}
+		SetOPZTrack(track, op, 0, 0);
+		break;
+	case OPZRatio:
+		SetOPZTrack(track, op, 0, 0);
+		break;
+	}
+}
+
+
+void OPLInstrDlg::UpdateFrequencySliders(const OPN2Patch &patch)
+{
+	const auto set = [this](int op, int row, int low, int high, int value)
+	{
+		CWnd *slider = GetDlgItem(IDC_OPN2_FIRST + 2 + op * OPN2Rows + row);
+		// Значение из файла может быть шире обычного хода: ползунок его не урезает.
+		slider->SendMessage(TBM_SETRANGEMIN, FALSE, std::min(low, value));
+		slider->SendMessage(TBM_SETRANGEMAX, FALSE, std::max(high, value));
+		slider->SendMessage(TBM_SETPOS, TRUE, value);
+	};
+	for(int op = 0; op < 4; op++)
+	{
+		const auto mode = GetFrequencyMode(patch, m_opzTrack, op);
+		const bool tracked = mode == OPZFollowNote || mode == OPZFixedNote;
+		if(tracked)
+		{
+			const int note = static_cast<int8>((*m_opzTrack)[op * 4 + 1]);
+			set(op, 0, mode == OPZFixedNote ? 0 : -48, mode == OPZFixedNote ? 119 : 48, note);
+			set(op, 1, -128, 128, OPZTrackPitch(*m_opzTrack, op));
+		} else
+		{
+			const uint8 reg = patch[1 + op * 7];
+			set(op, 0, 0, 15, reg & 15);
+			set(op, 1, 0, 7, (reg >> 4) & 7);
+		}
+		// Тонкий множитель у такого оператора занят частотой ноты.
+		if(m_opzSlider[op][0].m_hWnd)
+		{
+			m_opzSlider[op][0].SetPos(m_opzExtra ? (*m_opzExtra)[op] & 15 : 0);
+			m_opzSlider[op][0].EnableWindow(!tracked);
+		}
+	}
 }
 
 
@@ -1584,8 +1702,22 @@ void OPLInstrDlg::OPN2ParamsChanged()
 	if(!m_opn2Patch)
 		return;
 	OPN2Patch patch = *m_opn2Patch;
+	OPZTrack track = m_opzTrack ? *m_opzTrack : OPZTrack{};
 	ForEachOPN2Param([&](int id, OPN2Param param)
 	{
+		if(const int index = id - IDC_OPN2_FIRST - 2; index >= 0 && index % OPN2Rows < 2)
+		{
+			const int op = index / OPN2Rows;
+			if(const auto mode = GetFrequencyMode(*m_opn2Patch, m_opzTrack, op); mode == OPZFollowNote || mode == OPZFixedNote)
+			{
+				const int pos = static_cast<int>(GetDlgItem(id)->SendMessage(TBM_GETPOS));
+				if(index % OPN2Rows == 0)
+					SetOPZTrack(track, op, pos, OPZTrackPitch(track, op));
+				else
+					SetOPZTrack(track, op, static_cast<int8>(track[op * 4 + 1]), pos);
+				return;
+			}
+		}
 		const auto value = GetDlgItem(id)->SendMessage(TBM_GETPOS);
 		patch[param.reg] = static_cast<uint8>((patch[param.reg] & ~(param.mask << param.shift)) | (value << param.shift));
 	});
@@ -1614,6 +1746,7 @@ void OPLInstrDlg::OPN2ParamsChanged()
 		lfo[FMLfoFlags] = static_cast<uint8>((lfo[FMLfoFlags] & ~FMLfoSetChip) | (m_lfoSetChip.GetCheck() != BST_UNCHECKED ? FMLfoSetChip : 0));
 	}
 	OPZExtra opz = m_opzExtra ? *m_opzExtra : OPZExtra{};
+	bool modeChanged = false;
 	if(m_opzExtra)
 	{
 		for(int op = 0; op < 4; op++)
@@ -1621,16 +1754,21 @@ void OPLInstrDlg::OPN2ParamsChanged()
 			const int wave = m_opzWave[op].m_hWnd ? m_opzWave[op].GetCurSel() : -1;
 			if(wave >= 0)
 				opz[op] = static_cast<uint8>((opz[op] & 0x0F) | ((wave & 7) << 4));
-			if(m_opzFixed[op].m_hWnd)
+			if(m_opzFreqMode[op].m_hWnd)
 			{
 				opz[op] = static_cast<uint8>((opz[op] & 0x70) | (m_opzSlider[op][0].GetPos() & 15));
 				opz[4 + op] = static_cast<uint8>(((m_opzSlider[op][1].GetPos() & 3) << 6) | (m_opzSlider[op][2].GetPos() & 7));
-				uint8 &ar = patch[1 + op * 7 + 2];
-				ar = static_cast<uint8>((ar & ~0x20) | (m_opzFixed[op].GetCheck() != BST_UNCHECKED ? 0x20 : 0));
+				const auto oldMode = GetFrequencyMode(*m_opn2Patch, m_opzTrack, op);
+				const auto newMode = static_cast<OPZFrequencyMode>(std::clamp(m_opzFreqMode[op].GetCurSel(), 0, 3));
+				if(m_opzTrack && newMode != oldMode)
+				{
+					ChangeFrequencyMode(op, oldMode, newMode, patch, opz, track);
+					modeChanged = true;
+				}
 			}
 		}
 	}
-	if(patch != *m_opn2Patch || (m_fmLfo && lfo != *m_fmLfo) || (m_opzExtra && opz != *m_opzExtra))
+	if(patch != *m_opn2Patch || (m_fmLfo && lfo != *m_fmLfo) || (m_opzExtra && opz != *m_opzExtra) || (m_opzTrack && track != *m_opzTrack))
 	{
 		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
 		*m_opn2Patch = patch;
@@ -1638,8 +1776,12 @@ void OPLInstrDlg::OPN2ParamsChanged()
 			*m_fmLfo = lfo;
 		if(m_opzExtra)
 			*m_opzExtra = opz;
+		if(m_opzTrack)
+			*m_opzTrack = track;
 		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
 	}
+	if(modeChanged)
+		UpdateFrequencySliders(patch);
 	// После записи: подписи YM2414 зависят от тонкого множителя.
 	UpdateOperatorHelp(patch);
 }
@@ -1697,6 +1839,15 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 		if(pos == 0)
 			return _T("SSG-EG off");
 		return _T("SSG-EG mode ") + mpt::cfmt::val(pos - 1) + _T(": ") + CString(shapes[(pos - 1) & 7]);
+	}
+	if(id >= OpzFreqModeId && id < OpzFreqModeId + 4)
+	{
+		static constexpr const TCHAR *modes[] = {
+			_T("Ratio: the frequency is a multiple of the channel's note."),
+			_T("Fixed Hz: the same frequency for every note."),
+			_T("Follow note: the channel's note plus semitones, taken when the note starts. Slides do not move it."),
+			_T("Fixed note: always plays this note.")};
+		return modes[std::clamp(m_opzFreqMode[id - OpzFreqModeId].GetCurSel(), 0, 3)];
 	}
 	if(id == RandomButtonId)
 		return _T("Random patch (undo with Ctrl+Z)");
