@@ -47,6 +47,7 @@
 #include "../soundlib/mod_specifications.h"
 #include "../soundlib/OPL.h"
 #include "../soundlib/FMVoice.h"
+#include "../soundlib/FMToOPL.h"
 #include "../soundlib/plugins/PlugInterface.h"
 #include "../soundlib/modsmp_ctrl.h"
 #include "../tracklib/SampleEdit.h"
@@ -140,6 +141,8 @@ BEGIN_MESSAGE_MAP(CModDoc, CDocument)
 	ON_UPDATE_COMMAND_UI(ID_FILE_SAVECOMPAT,		&CModDoc::OnUpdateCompatExportableOnly)
 	ON_COMMAND(ID_SAMPLE_ALL_TO_OPN2,	&CModDoc::OnConvertAllToOPN2)
 	ON_COMMAND(ID_SAMPLE_ALL_TO_OPM,	&CModDoc::OnConvertAllToOPM)
+	ON_COMMAND(ID_SAMPLE_ALL_TO_OPL,	&CModDoc::OnConvertAllToOPL)
+	ON_UPDATE_COMMAND_UI(ID_SAMPLE_ALL_TO_OPL,	&CModDoc::OnUpdateConvertAll)
 	ON_COMMAND(ID_SAMPLE_OPL_TO_OPN2,	&CModDoc::OnOPLToOPN2)
 	ON_COMMAND(ID_SAMPLE_OPL_TO_OPM,	&CModDoc::OnOPLToOPM)
 	ON_COMMAND(ID_SAMPLE_OPL_TO_OPZ,	&CModDoc::OnOPLToOPZ)
@@ -3605,11 +3608,94 @@ void CModDoc::ConvertAllFM(bool toOPM)
 }
 
 
+void CModDoc::ConvertAllToOPL()
+{
+	if(m_SndFile.GetType() != MOD_TYPE_MPT)
+		return;
+	bool skipped = false;
+	std::vector<SAMPLEINDEX> sources, existing;
+	for(SAMPLEINDEX smp = 1; smp <= m_SndFile.GetNumSamples(); smp++)
+	{
+		const ModSample &sample = m_SndFile.GetSample(smp);
+		if(FMToOPL::CanConvert(sample))
+			sources.push_back(smp);
+		else if(sample.isOPN2)
+			skipped = true;
+		else if(sample.uFlags[CHN_ADLIB] && !sample.psg)
+			existing.push_back(smp);
+	}
+	const bool hadTarget = !existing.empty();
+	if(sources.empty())
+		return;
+	CWaitCursor wait;
+	// Чип OPL становится не тише самого громкого из исходных чипов. Инструменты,
+	// которые уже играли на нём, на столько же ослабляются.
+	const double before = m_SndFile.m_chipVolume[ChipOPL];
+	double loudest = -1000.0;
+	for(SAMPLEINDEX smp : sources)
+		loudest = std::max(loudest, FMToOPL::LouderDb(m_SndFile.GetSample(smp), m_SndFile.m_chipVolume, before));
+	const int raise = hadTarget ? std::clamp(static_cast<int>(std::ceil(loudest / 0.75 - 0.01)), 0, 63) : 0;
+	const double oplVolume = std::clamp(std::round(before * std::pow(10.0, (hadTarget ? raise * 0.75 : loudest) / 20.0)), 1.0, 65535.0);
+	// Подбор считается до остановки звука: он занимает время.
+	std::vector<FMToOPL::Result> results;
+	uint8 lost = 0;
+	bool opn2 = false, opm = false;
+	for(SAMPLEINDEX smp : sources)
+	{
+		const ModSample &sample = m_SndFile.GetSample(smp);
+		(sample.isOPM ? opm : opn2) = true;
+		results.push_back(FMToOPL::Convert(sample, FMToOPL::LouderDb(sample, m_SndFile.m_chipVolume, oplVolume)));
+		lost |= results.back().lost;
+	}
+	for(SAMPLEINDEX smp : sources)
+		GetSampleUndo().PrepareUndo(smp, sundo_none, "Convert to OPL3");
+	if(raise)
+	{
+		for(SAMPLEINDEX smp : existing)
+			GetSampleUndo().PrepareUndo(smp, sundo_none, "Convert to OPL3");
+	}
+	{
+		CriticalSection cs;
+		for(SAMPLEINDEX smp : existing)
+		{
+			uint8 &attenuation = m_SndFile.GetSample(smp).oplExtra[4];
+			attenuation = static_cast<uint8>(std::min(63, attenuation + raise));
+		}
+		for(size_t i = 0; i < sources.size(); i++)
+			FMToOPL::Apply(m_SndFile.GetSample(sources[i]), results[i]);
+		m_SndFile.m_chipVolume[ChipOPL] = static_cast<uint16>(oplVolume);
+		// Голосов в четыре оператора у OPL3 шесть: чипов столько, чтобы хватило
+		// на все прежние голоса, но не больше, чем каналов в песне. Инструментам,
+		// которые уже играли на OPL3, — ещё один, чтобы не занимали пары.
+		const int voices = std::min<int>((opn2 ? m_SndFile.m_fmChipCount[0] * 6 : 0) + (opm ? m_SndFile.m_fmChipCount[1] * 8 : 0), m_SndFile.GetNumChannels());
+		m_SndFile.m_fmChipCount[3] = static_cast<uint8>(std::clamp<int>(std::max<int>(m_SndFile.m_fmChipCount[3], (voices + 5) / 6 + (hadTarget ? 1 : 0)), 1, 4));
+	}
+	for(SAMPLEINDEX smp : sources)
+		UpdateOPLInstrument(smp);
+	for(SAMPLEINDEX smp : existing)
+		UpdateOPLInstrument(smp);
+	SetModified();
+	UpdateAllViews(nullptr, SampleHint().Info().Data().Names());
+	UpdateAllViews(nullptr, GeneralHint().General());
+	CString message;
+	message.Format(_T("%u instrument(s) moved to the OPL3."), static_cast<unsigned>(sources.size()));
+	if(lost & FMToOPL::LostAlgorithm)
+		message += _T("\nThe OPL3 has four operator layouts instead of eight: instruments with the others were fitted to the closest sound.");
+	if(lost & FMToOPL::LostRatios)
+		message += _T("\nFrequency ratios the OPL3 does not have were approximated.");
+	if(lost & FMToOPL::LostDetune)
+		message += _T("\nOperator detune was dropped: the OPL3 does not have it.");
+	if(skipped)
+		message += _T("\nInstruments that play single operators of YM2612 channel 3 were left as they are.");
+	Reporting::Information(message, _T("Convert to OPL3"));
+}
+
+
 void CModDoc::ConvertAllOPL(bool opm, bool opz)
 {
 	if(m_SndFile.GetType() != MOD_TYPE_MPT)
 		return;
-	bool hadTarget = false;
+	bool hadTarget = false, hadPair = false;
 	std::vector<SAMPLEINDEX> sources;
 	for(SAMPLEINDEX smp = 1; smp <= m_SndFile.GetNumSamples(); smp++)
 	{
@@ -3617,7 +3703,10 @@ void CModDoc::ConvertAllOPL(bool opm, bool opz)
 		if(sample.isOPN2)
 			hadTarget |= sample.isOPM == opm && sample.isOPZ == opz;
 		else if(sample.uFlags[CHN_ADLIB] && !sample.psg)
+		{
 			sources.push_back(smp);
+			hadPair |= sample.oplPair != nullptr;
+		}
 	}
 	if(sources.empty())
 		return;
@@ -3645,6 +3734,8 @@ void CModDoc::ConvertAllOPL(bool opm, bool opz)
 	UpdateAllViews(nullptr, GeneralHint().General());
 	CString message;
 	message.Format(_T("%u OPL instrument(s) moved to the %s."), static_cast<unsigned>(sources.size()), opz ? _T("YM2414") : opm ? _T("YM2151") : _T("YM2612"));
+	if(hadPair)
+		message += _T("\nOnly operators 1 and 2 of four-operator voices were moved: operators 3 and 4 were dropped.");
 	if(lost & FMVoice::LostWaveform)
 		message += opz ? _T("\nThe YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were rebuilt from harmonics on the free operators (approximate).")
 			: _T("\nThe YM2612 and YM2151 only have sine waves: other OPL waveforms were rebuilt from harmonics on the free operators (approximate).");
@@ -3661,10 +3752,11 @@ void CModDoc::OnUpdateConvertAll(CCmdUI *p)
 {
 	if(!p)
 		return;
-	bool hasOPN2 = false, hasOPM = false, hasOPL = false;
+	bool hasOPN2 = false, hasOPM = false, hasOPL = false, toOPL = false;
 	for(SAMPLEINDEX smp = 1; smp <= m_SndFile.GetNumSamples(); smp++)
 	{
 		const ModSample &sample = m_SndFile.GetSample(smp);
+		toOPL |= FMToOPL::CanConvert(sample);
 		if(sample.isOPN2)
 			(sample.isOPM ? hasOPM : hasOPN2) = true;
 		else if(sample.uFlags[CHN_ADLIB] && !sample.psg)
@@ -3675,6 +3767,7 @@ void CModDoc::OnUpdateConvertAll(CCmdUI *p)
 	{
 	case ID_SAMPLE_ALL_TO_OPN2: enable = hasOPM; break;
 	case ID_SAMPLE_ALL_TO_OPM: enable = hasOPN2; break;
+	case ID_SAMPLE_ALL_TO_OPL: enable = toOPL && m_SndFile.GetType() == MOD_TYPE_MPT; break;
 	default: enable = hasOPL && m_SndFile.GetType() == MOD_TYPE_MPT; break;
 	}
 	p->Enable(enable ? TRUE : FALSE);

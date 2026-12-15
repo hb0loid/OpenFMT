@@ -2714,6 +2714,17 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 			mpt::IO::WriteIntLE<uint8>(f, 5);
 			mpt::IO::WriteRaw(f, sample.oplPair->data(), sample.oplPair->size());
 		}
+		// 6 — скорости отпускания операторов OPL.
+		for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
+		{
+			const ModSample &sample = Samples[smp];
+			if(sample.oplExtra == NoOPLVoiceExtra || sample.psg || sample.isOPN2 || !sample.uFlags[CHN_ADLIB])
+				continue;
+			WriteModularHeader(f, MagicLE("FCSP"), static_cast<uint16>(sample.oplExtra.size() + 3));
+			mpt::IO::WriteIntLE<uint16>(f, smp);
+			mpt::IO::WriteIntLE<uint8>(f, 6);
+			mpt::IO::WriteRaw(f, sample.oplExtra.data(), sample.oplExtra.size());
+		}
 	}
 	if(m_fmFnumFloor != 1024)
 		WriteModular(f, MagicLE("FCFN"), m_fmFnumFloor);
@@ -2765,12 +2776,12 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 			mpt::IO::WriteIntLE<uint8>(f, ChnSettings[i].sendLevels[bus]);
 	}
 	// Число чипов (полифония). Старые сборки поле пропустят и сыграют на одном.
-	// Число чипов: байт на YM2612, YM2151 и SN76489. Старые сборки читали два
+	// Число чипов: байт на YM2612, YM2151, SN76489 и OPL3. Старые сборки читали два
 	// байта и третий пропустят.
-	if(m_fmChipCount[0] != 1 || m_fmChipCount[1] != 1 || m_fmChipCount[2] != 1)
+	if(m_fmChipCount[0] != 1 || m_fmChipCount[1] != 1 || m_fmChipCount[2] != 1 || m_fmChipCount[3] != 1)
 	{
-		if(m_fmChipCount[2] != 1)
-			WriteModular(f, MagicLE("FCCN"), static_cast<uint32>(m_fmChipCount[0] | (m_fmChipCount[1] << 8) | (m_fmChipCount[2] << 16)));
+		if(m_fmChipCount[2] != 1 || m_fmChipCount[3] != 1)
+			WriteModular(f, MagicLE("FCCN"), static_cast<uint32>(m_fmChipCount[0] | (m_fmChipCount[1] << 8) | (m_fmChipCount[2] << 16) | (m_fmChipCount[3] << 24)));
 		else
 			WriteModular(f, MagicLE("FCCN"), static_cast<uint16>(m_fmChipCount[0] | (m_fmChipCount[1] << 8)));
 	}
@@ -3043,6 +3054,11 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 						OPLPatch pair;
 						if(sample.uFlags[CHN_ADLIB] && !sample.psg && !sample.isOPN2 && chunk.ReadArray(pair))
 							sample.oplPair = std::make_shared<OPLPatch>(pair);
+					} else if(kind == 6)
+					{
+						OPLVoiceExtra release;
+						if(sample.uFlags[CHN_ADLIB] && !sample.psg && !sample.isOPN2 && chunk.ReadArray(release))
+							sample.oplExtra = release;
 					} else if(kind == 4)
 					{
 						// Макросы к уже прочитанному патчу OPL: сам патч не трогаем.
@@ -3085,6 +3101,7 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 					m_fmChipCount[0] = static_cast<uint8>(std::clamp<int>(counts & 0xFF, 1, 4));
 					m_fmChipCount[1] = static_cast<uint8>(std::clamp<int>((counts >> 8) & 0xFF, 1, 4));
 					m_fmChipCount[2] = static_cast<uint8>(std::clamp<int>(size >= 3 ? (counts >> 16) & 0xFF : 1, 1, 4));
+					m_fmChipCount[3] = static_cast<uint8>(std::clamp<int>(size >= 4 ? (counts >> 24) & 0xFF : 1, 1, 4));
 				}
 				break;
 			case MagicLE("FCFN"): ReadField(chunk, size, m_fmFnumFloor); break;

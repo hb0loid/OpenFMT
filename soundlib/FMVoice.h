@@ -466,6 +466,8 @@ inline uint8 ConvertOPLSample(ModSample &sample, bool opm, bool opz = false)
 	for(const auto &op : voice.ops)
 		if(!op.silent && (op.ratio > 15.0 || (op.ratio != 0.5 && op.ratio != std::floor(op.ratio))))
 			lost |= LostRatio;
+	sample.oplPair.reset();
+	sample.oplExtra = NoOPLVoiceExtra;
 	sample.isOPN2 = true;
 	sample.isOPM = opm;
 	sample.isOPZ = opz;

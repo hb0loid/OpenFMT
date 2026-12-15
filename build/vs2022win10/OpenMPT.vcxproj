@@ -1787,6 +1787,7 @@
     <ClInclude Include="..\..\mptrack\PianoRoll.h" />
     <ClInclude Include="..\..\soundlib\FMConvert.h" />
     <ClInclude Include="..\..\soundlib\FMVoice.h" />
+    <ClInclude Include="..\..\soundlib\FMToOPL.h" />
     <ClInclude Include="..\..\mptrack\PSGInstrDlg.h" />
     <ClInclude Include="..\..\mptrack\PSGMacroCtrl.h" />
     <ClInclude Include="..\..\mptrack\ScopeBuffer.h" />

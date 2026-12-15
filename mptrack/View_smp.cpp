@@ -30,6 +30,7 @@
 #include "FTInstrDlg.h"
 #include "Reporting.h"
 #include "../soundlib/FMVoice.h"
+#include "../soundlib/FMToOPL.h"
 #include "resource.h"
 #include "SampleEditorDialogs.h"
 #include "WindowMessages.h"
@@ -430,11 +431,41 @@ void CViewSample::ConvertFMInstrument(int target)
 	if(m_nSample < 1 || m_nSample > sndFile.GetNumSamples())
 		return;
 	ModSample &sample = sndFile.GetSample(m_nSample);
+	if(target == 4)
+	{
+		if(sndFile.GetType() != MOD_TYPE_MPT)
+			return;
+		if(!FMToOPL::CanConvert(sample))
+		{
+			Reporting::Information(_T("This instrument plays a single operator of YM2612 channel 3 and cannot be moved on its own."), _T("Convert to OPL3"));
+			return;
+		}
+		CWaitCursor wait;
+		const auto result = FMToOPL::Convert(sample, FMToOPL::LouderDb(sample, sndFile.m_chipVolume, sndFile.m_chipVolume[ChipOPL]));
+		modDoc->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, "Convert to OPL3");
+		{
+			CriticalSection cs;
+			FMToOPL::Apply(sample, result);
+		}
+		modDoc->UpdateOPLInstrument(m_nSample);
+		SetModified(SampleHint().Info().Data(), true, false);
+		UpdateOPLEditor();
+		CString message;
+		if(result.lost & FMToOPL::LostAlgorithm)
+			message += _T("The OPL3 does not have this operator layout: the closest sound was fitted.\n");
+		if(result.lost & FMToOPL::LostRatios)
+			message += _T("Frequency ratios the OPL3 does not have were approximated.\n");
+		if(result.lost & FMToOPL::LostDetune)
+			message += _T("Operator detune was dropped: the OPL3 does not have it.\n");
+		if(!message.IsEmpty())
+			Reporting::Information(message, _T("Convert to OPL3"));
+		return;
+	}
 	if(target != 0)
 	{
 		if(!sample.uFlags[CHN_ADLIB] || sample.isOPN2 || sample.psg || sndFile.GetType() != MOD_TYPE_MPT)
 			return;
-		const bool opz = target == 3, opm = target >= 2;
+		const bool opz = target == 3, opm = target >= 2, hadPair = sample.oplPair != nullptr;
 		modDoc->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, opz ? "Convert OPL to YM2414" : opm ? "Convert OPL to YM2151" : "Convert OPL to YM2612");
 		uint8 lost;
 		{
@@ -445,6 +476,8 @@ void CViewSample::ConvertFMInstrument(int target)
 		SetModified(SampleHint().Info().Data(), true, false);
 		UpdateOPLEditor();
 		CString message;
+		if(hadPair)
+			message += _T("Only operators 1 and 2 were moved: operators 3 and 4 of the four-operator voice were dropped.\n");
 		if(lost & FMVoice::LostWaveform)
 			message += opz ? _T("The YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were rebuilt from harmonics on the free operators (approximate).\n")
 				: _T("The YM2612 and YM2151 only have sine waves: other OPL waveforms were rebuilt from harmonics on the free operators (approximate).\n");
@@ -619,7 +652,7 @@ void CViewSample::UpdateOPLEditor()
 	if(sample.isOPN2)
 		m_oplEditor->SetPatch(sample.opn2, sample.isOPM, sample.fmLfo, &sample.fmOpMute, sample.isOPZ ? &sample.opz : nullptr, &sample.opzTrack);
 	else
-		m_oplEditor->SetPatch(sample.adlib);
+		m_oplEditor->SetPatch(sample.adlib, &sample.oplPair, &sample.oplExtra);
 	m_oplEditor->SetEnabled(true);
 	LayoutChipEditor();
 }

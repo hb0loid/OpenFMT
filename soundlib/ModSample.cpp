@@ -145,6 +145,7 @@ void ModSample::Initialize(MODTYPE type)
 	psg.reset();
 	fmMacros.reset();
 	oplPair.reset();
+	oplExtra = NoOPLVoiceExtra;
 	opn2 = {};
 	FreeSample();
 	nLength = 0;
@@ -674,6 +675,7 @@ void ModSample::SetAdlib(bool enable, OPLPatch patch)
 	psg.reset();
 	fmMacros.reset();
 	oplPair.reset();
+	oplExtra = NoOPLVoiceExtra;
 	if(!enable && uFlags[CHN_ADLIB])
 	{
 		SetDefaultCuePoints();

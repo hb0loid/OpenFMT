@@ -483,6 +483,8 @@ public:
 	// Меню Scripts: перевод всех инструментов песни между чипами.
 	void ConvertAllFM(bool toOPM);
 	void ConvertAllOPL(bool opm, bool opz = false);
+	void ConvertAllToOPL();
+	afx_msg void OnConvertAllToOPL() { ConvertAllToOPL(); }
 	afx_msg void OnConvertAllToOPN2() { ConvertAllFM(false); }
 	afx_msg void OnConvertAllToOPM() { ConvertAllFM(true); }
 	afx_msg void OnOPLToOPN2() { ConvertAllOPL(false); }

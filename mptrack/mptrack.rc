@@ -730,7 +730,7 @@ BEGIN
     LTEXT           "Draw with the left button, right button for loop and release.",2597,116,157,240,9
 END
 
-IDD_OPL_PARAMS DIALOGEX 0, 0, 410, 286
+IDD_OPL_PARAMS DIALOGEX 0, 0, 410, 302
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_ACCEPTFILES
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
@@ -2900,6 +2900,7 @@ BEGIN
     BEGIN
         MENUITEM "Convert All YM2151 Instruments to YM261&2", ID_SAMPLE_ALL_TO_OPN2
         MENUITEM "Convert All YM2612 Instruments to YM215&1", ID_SAMPLE_ALL_TO_OPM
+        MENUITEM "Convert All &YM Instruments to OPL3", ID_SAMPLE_ALL_TO_OPL
         MENUITEM SEPARATOR
         MENUITEM "Convert All OPL Instruments to YM&2612", ID_SAMPLE_OPL_TO_OPN2
         MENUITEM "Convert All OPL Instruments to YM2&151", ID_SAMPLE_OPL_TO_OPM

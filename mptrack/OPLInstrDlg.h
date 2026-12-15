@@ -12,6 +12,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 #include "DialogBase.h"
 #include <functional>
+#include <memory>
 #include <vector>
 #include "../soundlib/Snd_defs.h"
 
@@ -28,12 +29,17 @@ public:
 	void SetAlgorithm(int algorithm, int feedback);
 	// OPL: модулятор -> несущая или оба на выход (сложение).
 	void SetOPL(bool additive, int feedback);
+	// OPL3 в четыре оператора: биты соединения обеих половин голоса.
+	void SetOPL4(int connections, int feedback);
+	// Какие операторы OPL3 слышны при таком соединении (бит 0 — оператор 1).
+	static uint8 OPL4Carriers(int connections);
 	int GetAlgorithm() const { return m_algorithm; }
 	bool IsOPL() const { return m_opl; }
+	bool IsFourOp() const { return m_fourOp; }
 
 protected:
 	int m_algorithm = 0, m_feedback = 0;
-	bool m_opl = false;
+	bool m_opl = false, m_fourOp = false;
 	afx_msg void OnPaint();
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
 	DECLARE_MESSAGE_MAP()
@@ -96,6 +102,19 @@ class OPLInstrDlg : public DialogBase
 	void OnOPLToOPN2();
 	void OnOPLToOPM();
 	void OnOPLToOPZ();
+	void OnYMToOPL();
+	// Голос OPL3 в четыре оператора: редактор показывает либо операторы 1–2,
+	// либо 3–4 (m_secondPair).
+	void OnFourOperators();
+	void OnOperatorPair();
+	const OPLPatch &ShownPatch() const;
+	void StorePatch(const OPLPatch &patch);
+	void ShowOPLPatch();
+	std::shared_ptr<const OPLPatch> *m_oplPair = nullptr;
+	OPLVoiceExtra *m_oplExtra = nullptr;
+	bool m_secondPair = false;
+	CButton m_fourOpCheck, m_pairButton;
+	HWND m_operatorFrame[2]{};  // рамки модулятора и несущей
 	// Десятый ряд оператора: SSG-EG у YM2612, Detune 2 у YM2151. Нарисованных
 	// в ресурсах элементов для него нет, они создаются в OnInitDialog.
 	CStatic m_extraLabel[4];
@@ -114,7 +133,7 @@ class OPLInstrDlg : public DialogBase
 	void UpdateOperatorHelp(const OPN2Patch &patch);
 	void UpdateOPLHelp(const OPLPatch &patch);
 	// YM2612 <-> YM2151 для этого инструмента.
-	CButton m_convertButton;
+	CButton m_convertButton, m_toOPLButton;
 	// OPL -> YM2612 / YM2151.
 	CButton m_toOPN2Button, m_toOPMButton, m_toOPZButton;
 	// LFO: флажок AM у каждого оператора и строка над операторами —
@@ -155,7 +174,8 @@ public:
 	OPLInstrDlg(CWnd &parent, const CSoundFile &sndFile, bool opn2);
 	~OPLInstrDlg();
 	void SetEnabled(bool enabled);
-	void SetPatch(OPLPatch &patch);
+	// pair и release — вторая половина голоса OPL3 и скорости отпускания.
+	void SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pair = nullptr, OPLVoiceExtra *release = nullptr);
 	// opz — данные YM2414, если инструмент для него (иначе nullptr).
 	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr, OPZTrack *opzTrack = nullptr);
 	bool IsOPN2() const { return m_isOPN2; }

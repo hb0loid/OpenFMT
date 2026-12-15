@@ -2400,6 +2400,13 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 			OPLPatch patch;
 			file.ReadArray(patch);
 			sample.SetAdlib(true, patch);
+			// Вторая пара операторов OPL3 и отпускание — с метками после патча.
+			OPLPatch pair;
+			if(file.ReadMagic("OPL4") && file.ReadArray(pair))
+				sample.oplPair = std::make_shared<OPLPatch>(pair);
+			OPLVoiceExtra extra;
+			if(file.ReadMagic("OPLX") && file.ReadArray(extra))
+				sample.oplExtra = extra;
 		}
 		InitOPL();
 		if(!SupportsOPL())
@@ -2544,6 +2551,26 @@ bool CSoundFile::ReadITIInstrument(INSTRUMENTINDEX nInstr, FileReader &file)
 
 #ifndef MODPLUG_NO_FILESAVE
 
+static size_t WriteOPLVoice(std::ostream &f, const ModSample &sample)
+{
+	mpt::IO::WriteRaw(f, sample.adlib.data(), sample.adlib.size());
+	size_t written = sample.adlib.size();
+	if(sample.oplPair)
+	{
+		mpt::IO::WriteRaw(f, "OPL4", 4);
+		mpt::IO::WriteRaw(f, sample.oplPair->data(), sample.oplPair->size());
+		written += 4 + sample.oplPair->size();
+	}
+	if(sample.oplExtra != NoOPLVoiceExtra)
+	{
+		mpt::IO::WriteRaw(f, "OPLX", 4);
+		mpt::IO::WriteRaw(f, sample.oplExtra.data(), sample.oplExtra.size());
+		written += 4 + sample.oplExtra.size();
+	}
+	return written;
+}
+
+
 // Отдельный файл сэмпла в формате IT. Нужен для нативных чипов: штатный путь
 // сохранения принудительно выбирает S3I, а туда влезает только 12-байтовый
 // OPL-патч, поэтому патч YM2612 или PSG там терялся.
@@ -2590,7 +2617,7 @@ bool CSoundFile::SaveITSSample(SAMPLEINDEX smp, std::ostream &f) const
 			WriteOPZExtra(f, sample.opz, sample.opzTrack);
 	}
 	else if(sample.uFlags[CHN_ADLIB])
-		mpt::IO::WriteRaw(f, sample.adlib.data(), sample.adlib.size());
+		WriteOPLVoice(f, sample);
 	else
 		itss.GetSampleFormat(0x0214).WriteSample(f, sample);
 	return true;
@@ -2688,6 +2715,9 @@ bool CSoundFile::SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 				filePos += static_cast<uint32>(WriteFMLevelMacro(f, *chipSample.fmLevelMacro));
 			if(chipSample.isOPZ)
 				filePos += static_cast<uint32>(WriteOPZExtra(f, chipSample.opz, chipSample.opzTrack));
+		} else if(chipSample.uFlags[CHN_ADLIB])
+		{
+			filePos += static_cast<uint32>(WriteOPLVoice(f, chipSample));
 		} else if(!isExternal)
 		{
 			filePos += mpt::saturate_cast<uint32>(itss.GetSampleFormat(0x0214).WriteSample(f, Samples[smp]));

@@ -203,7 +203,7 @@ void CSoundFile::InitializeGlobals(MODTYPE type, CHANNELINDEX numChannels)
 	m_chipVolume.fill(ChipVolumeUnity);
 	m_sendPlugins.fill(0);
 	m_sendBusCount = 1;
-	m_fmChipCount = {1, 1, 1};
+	m_fmChipCount = {1, 1, 1, 1};
 	m_fmFnumFloor = 1024;
 	m_OPLVolumeFactor = m_OPLVolumeFactorScale;
 	m_nDefaultGlobalVolume = MAX_GLOBAL_VOLUME;

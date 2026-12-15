@@ -1539,7 +1539,7 @@ void CCtrlSamples::SaveSample(bool doBatchSave)
 		else if(!mpt::PathCompareNoCase(ext, P_(".16svx"))) defaultFormat = dfIFF;
 
 		hasAdlib = sample.uFlags[CHN_ADLIB];
-		hasNativeChip = sample.isOPN2 || sample.psg != nullptr;
+		hasNativeChip = sample.isOPN2 || sample.psg != nullptr || sample.oplPair != nullptr || sample.oplExtra != NoOPLVoiceExtra;
 	} else
 	{
 		// Save all samples
@@ -1632,7 +1632,7 @@ void CCtrlSamples::SaveSample(bool doBatchSave)
 		if(sample.HasSampleData())
 		{
 			const bool isAdlib = sample.uFlags[CHN_ADLIB];
-			const bool isNativeChip = sample.isOPN2 || sample.psg != nullptr;
+			const bool isNativeChip = sample.isOPN2 || sample.psg != nullptr || sample.oplPair != nullptr || sample.oplExtra != NoOPLVoiceExtra;
 
 			fileName = dlg.GetFirstFile();
 			if(doBatchSave)

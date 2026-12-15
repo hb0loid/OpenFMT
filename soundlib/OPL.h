@@ -98,10 +98,11 @@ public:
 	void Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beatingOscillators);
 	void Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator);
 	int8 Pan(CHANNELINDEX c, int32 pan);
-	void Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair = nullptr);
+	void Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair = nullptr, const OPLVoiceExtra &release = NoOPLVoiceExtra);
 	void Patch(CHANNELINDEX c, const ModSample &sample);
 	// Сколько чипов YM2612 и YM2151 у песни (полифония), 1..4.
-	void SetFMChipCount(uint8 opn2, uint8 opm, uint8 psg = 1);
+	// opl — чипов OPL3: на каждом 18 голосов, из них до 6 в четыре оператора.
+	void SetFMChipCount(uint8 opn2, uint8 opm, uint8 psg = 1, uint8 opl = 1);
 	void SetFMFnumFloor(uint16 floor);
 	bool IsActive(CHANNELINDEX c) const;
 	void MoveChannel(CHANNELINDEX from, CHANNELINDEX to);
@@ -149,7 +150,7 @@ protected:
 	uint8 GetVoice(CHANNELINDEX c) const;
 	uint8 AllocateVoice(CHANNELINDEX c, bool fourOp = false);
 	// Пары OPL3 в четыре оператора: первый канал пары 0–2 или 9–11, второй — на 3 дальше.
-	static bool CanPair(uint8 oplCh) { return oplCh < 3 || (oplCh >= 9 && oplCh < 12); }
+	static bool CanPair(uint8 oplCh) { return (oplCh % 9) < 3; }
 	bool IsPairSecondary(uint8 oplCh) const { return (oplCh % 9) >= 3 && (oplCh % 9) < 6 && m_fourOp[oplCh - 3]; }
 	void SetFourOp(CHANNELINDEX c, uint8 primary, bool enable);
 	uint8 AllocatePair(CHANNELINDEX c);
@@ -158,6 +159,8 @@ protected:
 	enum
 	{
 		OPL_CHANNELS = 18,       // 9 for OPL2 or 18 for OPL3
+		OPL_MAX_CHIPS = 4,
+		OPL_ALL_CHANNELS = OPL_CHANNELS * OPL_MAX_CHIPS,
 		OPL_CHANNEL_CUT = 0x80,  // Indicates that the channel has been cut and used as a hint to re-use the channel for the same tracker channel if possible
 		OPL_CHANNEL_MASK = 0x7F,
 		OPL_CHANNEL_INVALID = 0xFF,
@@ -165,6 +168,12 @@ protected:
 	};
 
 	std::unique_ptr<Opal> m_opl;
+	// Второй и следующие чипы OPL3. Голос чипа n — канал n * 18 + k, его
+	// регистры — с номером чипа в битах от 9-го.
+	std::array<std::unique_ptr<Opal>, OPL_MAX_CHIPS - 1> m_moreOpl;
+	uint8 m_oplCount = 1;
+	Opal *OplChip(size_t chip) const { return chip ? m_moreOpl[chip - 1].get() : m_opl.get(); }
+	uint8 OplVoices() const { return static_cast<uint8>(m_oplCount * OPL_CHANNELS); }
 	std::unique_ptr<OPN2> m_opn2;
 	std::array<uint8, 3> m_fmChipCount{1, 1, 1};
 	uint16 m_fmFnumFloor = 1024;
@@ -174,14 +183,17 @@ protected:
 	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни: чип FM заводится позже
 	IRegisterLogger *m_logger = nullptr;
 
-	std::array<uint8, OPL_CHANNELS> m_KeyOnBlock;
-	std::array<CHANNELINDEX, OPL_CHANNELS> m_OPLtoChan;
+	std::array<uint8, OPL_ALL_CHANNELS> m_KeyOnBlock;
+	std::array<CHANNELINDEX, OPL_ALL_CHANNELS> m_OPLtoChan;
 	std::array<uint8, MAX_CHANNELS> m_ChanToOPL;
-	std::array<OPLPatch, OPL_CHANNELS> m_Patches;
+	std::array<OPLPatch, OPL_ALL_CHANNELS> m_Patches;
 	// Голос в четыре оператора: у первого канала пары true, патч второй
 	// половины лежит в m_Patches второго канала.
-	std::array<bool, OPL_CHANNELS> m_fourOp{};
-	uint8 m_fourOpMask = 0;
+	std::array<bool, OPL_ALL_CHANNELS> m_fourOp{};
+	std::array<uint8, OPL_MAX_CHIPS> m_fourOpMask{};
+	std::array<OPLVoiceExtra, OPL_ALL_CHANNELS> m_release{};
+	std::array<bool, OPL_ALL_CHANNELS> m_releaseWritten{};
+	void WriteRelease(CHANNELINDEX c, uint8 oplCh, bool released);
 	uint8 m_depth = 0;  // Биты глубины AM и вибрато регистра 0xBD
 
 	// Патч голоса в канале трекера с правками эффектов. Как у Furnace, правки
@@ -205,7 +217,7 @@ protected:
 	std::array<MacroVoice, MAX_CHANNELS> m_macros;
 	uint32 ApplyMacros(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool &restart);
 
-	std::array<bool, OPL_CHANNELS> m_voicePending{};
+	std::array<bool, OPL_ALL_CHANNELS> m_voicePending{};
 	std::array<bool, MAX_CHANNELS> m_voiceLost{};
 	bool m_voiceOverflow = false;
 	bool m_isActive = false;

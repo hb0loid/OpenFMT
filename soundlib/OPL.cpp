@@ -62,6 +62,11 @@ void OPL::Initialize(uint32 sampleRate)
 		m_opl = std::make_unique<Opal>(sampleRate);
 	else
 		m_opl->SetSampleRate(sampleRate);
+	for(auto &chip : m_moreOpl)
+	{
+		if(chip)
+			chip->SetSampleRate(sampleRate);
+	}
 	Reset();
 }
 
@@ -82,19 +87,28 @@ void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChan
 	const int32 factor = Util::muldiv_unsigned(volumeFactorQ16, 6169 * chipVolume[ChipOPL] / ChipVolumeUnity, (1 << 16));
 	for(size_t i = 0; i < count; i++)
 	{
-		int16 l, r;
-		m_opl->Sample(&l, &r);
-		int32 mainL = l, mainR = r;
+		int32 mainL = 0, mainR = 0;
+		for(size_t chip = 0; chip < OPL_MAX_CHIPS; chip++)
+		{
+			Opal *opl = OplChip(chip);
+			if(!opl)
+				break;
+			int16 l, r;
+			opl->Sample(&l, &r);
+			mainL += l;
+			mainR += r;
+		}
 		if(route != nullptr)
 		{
 			// Голос канала с плагином — во вход плагина, из общего выхода вычесть.
-			for(uint8 oplCh = 0; oplCh < OPL_CHANNELS; oplCh++)
+			for(uint8 oplCh = 0; oplCh < OPL_ALL_CHANNELS; oplCh++)
 			{
 				const CHANNELINDEX chn = m_OPLtoChan[oplCh];
-				if(!route->Routed(chn))
+				const Opal *opl = OplChip(oplCh / OPL_CHANNELS);
+				if(!opl || !route->Routed(chn))
 					continue;
 				int32_t cl, cr;
-				m_opl->ChannelSample(oplCh, cl, cr);
+				opl->ChannelSample(oplCh % OPL_CHANNELS, cl, cr);
 				int32 *dest = route->For(chn) + 2 * i;
 				dest[0] += cl * factor;
 				dest[1] += cr * factor;
@@ -109,11 +123,12 @@ void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChan
 		{
 			// Голос OPL — канал трекера, которому он сейчас отдан. Единицы те
 			// же, что у остальных осциллографов: вклад в выход, к единице.
-			for(uint8 oplCh = 0; oplCh < OPL_CHANNELS; oplCh++)
+			for(uint8 oplCh = 0; oplCh < OPL_ALL_CHANNELS; oplCh++)
 			{
 				const CHANNELINDEX chn = m_OPLtoChan[oplCh];
-				if(chn != CHANNELINDEX_INVALID)
-					scopes->Add(chn, i, static_cast<float>(m_opl->ChannelScope(oplCh) * static_cast<double>(factor) / 134217728.0));
+				const Opal *opl = OplChip(oplCh / OPL_CHANNELS);
+				if(opl && chn != CHANNELINDEX_INVALID)
+					scopes->Add(chn, i, static_cast<float>(opl->ChannelScope(oplCh % OPL_CHANNELS) * static_cast<double>(factor) / 134217728.0));
 			}
 		}
 	}
@@ -122,10 +137,12 @@ void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChan
 
 OPL::Register OPL::ChannelToRegister(uint8 oplCh)
 {
+	const Register chip = static_cast<Register>((oplCh / OPL_CHANNELS) << 9);
+	oplCh %= OPL_CHANNELS;
 	if(oplCh < 9)
-		return oplCh;
+		return static_cast<Register>(oplCh | chip);
 	else
-		return (oplCh - 9) | 0x100;
+		return static_cast<Register>((oplCh - 9) | 0x100 | chip);
 }
 
 
@@ -133,10 +150,12 @@ OPL::Register OPL::ChannelToRegister(uint8 oplCh)
 OPL::Register OPL::OperatorToRegister(uint8 oplCh)
 {
 	static constexpr uint8 OPLChannelToOperator[] = { 0, 1, 2, 8, 9, 10, 16, 17, 18 };
+	const Register chip = static_cast<Register>((oplCh / OPL_CHANNELS) << 9);
+	oplCh %= OPL_CHANNELS;
 	if(oplCh < 9)
-		return OPLChannelToOperator[oplCh];
+		return static_cast<Register>(OPLChannelToOperator[oplCh] | chip);
 	else
-		return OPLChannelToOperator[oplCh - 9] | 0x100;
+		return static_cast<Register>(OPLChannelToOperator[oplCh - 9] | 0x100 | chip);
 }
 
 
@@ -183,7 +202,7 @@ uint8 OPL::AllocateVoice(CHANNELINDEX c, bool fourOp)
 	}
 	// Search for unused channel or channel with released note
 	uint8 releasedChn = OPL_CHANNEL_INVALID, releasedCutChn = OPL_CHANNEL_INVALID;
-	for(uint8 oplCh = 0; oplCh < OPL_CHANNELS; oplCh++)
+	for(uint8 oplCh = 0; oplCh < OplVoices(); oplCh++)
 	{
 		// Вторая половина пары звучит и отпускается вместе с первой.
 		const uint8 keyCh = IsPairSecondary(oplCh) ? static_cast<uint8>(oplCh - 3) : oplCh;
@@ -221,7 +240,7 @@ uint8 OPL::AllocateVoice(CHANNELINDEX c, bool fourOp)
 		m_ChanToOPL[c] = releasedChn;
 	} else
 	{
-		m_voiceOverflow = true;  // All 18 OPL voices are keyed; the new note is dropped.
+		m_voiceOverflow = true;  // All OPL voices are keyed; the new note is dropped.
 	}
 	return GetVoice(c);
 }
@@ -236,7 +255,7 @@ uint8 OPL::AllocatePair(CHANNELINDEX c)
 	const uint8 hint = (m_ChanToOPL[c] != OPL_CHANNEL_INVALID) ? (m_ChanToOPL[c] & OPL_CHANNEL_MASK) : OPL_CHANNEL_INVALID;
 	uint8 best = OPL_CHANNEL_INVALID;
 	int bestCost = 1000;
-	for(uint8 p = 0; p < OPL_CHANNELS; p++)
+	for(uint8 p = 0; p < OplVoices(); p++)
 	{
 		if(!CanPair(p))
 			continue;
@@ -318,9 +337,11 @@ void OPL::SetFourOp(CHANNELINDEX c, uint8 primary, bool enable)
 		if(m_OPLtoChan[second] == m_OPLtoChan[primary])
 			m_OPLtoChan[second] = CHANNELINDEX_INVALID;
 	}
-	const uint8 bit = static_cast<uint8>(1u << (primary < 9 ? primary : primary - 6));
-	m_fourOpMask = enable ? (m_fourOpMask | bit) : (m_fourOpMask & ~bit);
-	Port(c, 0x104, m_fourOpMask);
+	const uint8 chip = static_cast<uint8>(primary / OPL_CHANNELS), local = static_cast<uint8>(primary % OPL_CHANNELS);
+	const uint8 bit = static_cast<uint8>(1u << (local < 9 ? local : local - 6));
+	uint8 &mask = m_fourOpMask[chip];
+	mask = static_cast<uint8>(enable ? (mask | bit) : (mask & ~bit));
+	Port(c, static_cast<Register>(0x104 | (chip << 9)), mask);
 }
 
 
@@ -367,8 +388,29 @@ void OPL::NoteOff(CHANNELINDEX c)
 		Port(c, SUSTAIN_RELEASE | modulator, patch[6] & 0xF0);
 		Port(c, SUSTAIN_RELEASE | carrier, static_cast<uint8>((patch[7] & 0xF0) | rate));
 	}
+	WriteRelease(c, oplCh, true);
 	m_KeyOnBlock[oplCh] &= ~KEYON_BIT;
 	Port(c, KEYON_BLOCK | ChannelToRegister(oplCh), m_KeyOnBlock[oplCh]);
+}
+
+
+// Голоса со вторым спадом YM держат его в RR, пока нажата клавиша, а при
+// отпускании получают настоящую RR. Следующее нажатие возвращает прежнюю.
+void OPL::WriteRelease(CHANNELINDEX c, uint8 oplCh, bool released)
+{
+	if(m_releaseWritten[oplCh] == released)
+		return;
+	m_releaseWritten[oplCh] = released;
+	const uint8 ops = m_fourOp[oplCh] ? 4 : 2;
+	for(uint8 op = 0; op < ops; op++)
+	{
+		const uint8 release = m_release[oplCh][op];
+		if(release > 15)
+			continue;
+		const uint8 channel = static_cast<uint8>(op < 2 ? oplCh : oplCh + 3);
+		const uint8 value = m_Patches[channel][6 + (op & 1)];
+		Port(c, SUSTAIN_RELEASE | static_cast<Register>(OperatorToRegister(channel) + (op & 1) * 3), released ? static_cast<uint8>((value & SUSTAIN_MASK) | release) : value);
+	}
 }
 
 
@@ -449,6 +491,7 @@ void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beating
 	// Сброс фазы макросом: ключ снимается и сразу ставится снова.
 	if(restart && !keyOff && (m_KeyOnBlock[oplCh] & KEYON_BIT))
 		Port(c, KEYON_BLOCK | channel, m_KeyOnBlock[oplCh] & ~KEYON_BIT);
+	WriteRelease(c, oplCh, keyOff);
 	m_KeyOnBlock[oplCh] = static_cast<uint8>((keyOff ? 0 : KEYON_BIT) | (fnum >> 8));  // Key on bit + Octave (block) + F-number high 2 bits
 	Port(c, FNUM_LOW    | channel, fnum & 0xFFu);                                      // F-Number low 8 bits
 	Port(c, KEYON_BLOCK | channel, m_KeyOnBlock[oplCh]);
@@ -524,11 +567,15 @@ void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 	const OPL::Register modulator = OperatorToRegister(oplCh), carrier = modulator + 3;
 	// Furnace (newVolumeScaling): ослабление громкостью прибавляется к TL оператора.
 	const bool logVolume = (patch[11] & OPLFurnaceLogVolume) && !applyToModulator;
+	const unsigned attenuation = applyToModulator ? 0 : m_release[oplCh][4];
 	const auto level = [&](uint8 kslVolume) -> uint8
 	{
 		if(!logVolume)
-			return CalcVolume(vol, kslVolume);
-		const unsigned tl = (kslVolume & TOTAL_LEVEL_MASK) + (63u - std::min<unsigned>(vol, 63u));
+		{
+			const uint8 scaled = CalcVolume(vol, kslVolume);
+			return static_cast<uint8>((scaled & KSL_MASK) | std::min((scaled & TOTAL_LEVEL_MASK) + attenuation, 63u));
+		}
+		const unsigned tl = (kslVolume & TOTAL_LEVEL_MASK) + (63u - std::min<unsigned>(vol, 63u)) + attenuation;
 		return static_cast<uint8>((kslVolume & KSL_MASK) | std::min(tl, 63u));
 	};
 	if(m_fourOp[oplCh])
@@ -566,8 +613,20 @@ void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 }
 
 
-void OPL::SetFMChipCount(uint8 opn2, uint8 opm, uint8 psg)
+void OPL::SetFMChipCount(uint8 opn2, uint8 opm, uint8 psg, uint8 opl)
 {
+	// Регистровый журнал (VGM, S3M) пишется для одного чипа.
+	m_oplCount = m_logger ? uint8(1) : std::clamp<uint8>(opl, 1, OPL_MAX_CHIPS);
+	for(uint8 chip = 1; chip < m_oplCount; chip++)
+	{
+		if(m_moreOpl[chip - 1])
+			continue;
+		m_moreOpl[chip - 1] = std::make_unique<Opal>(m_sampleRate);
+		const auto bank = static_cast<Register>(chip << 9);
+		Port(CHANNELINDEX_INVALID, bank | 0x105, 1);
+		Port(CHANNELINDEX_INVALID, bank | 0x104, 0);
+		Port(CHANNELINDEX_INVALID, bank | TREMOLO_VIBRATO_DEPTH, m_depth);
+	}
 	m_fmChipCount = {opn2, opm, psg};
 	if(m_psg)
 		m_psg->SetChipCount(psg);
@@ -617,7 +676,7 @@ int8 OPL::Pan(CHANNELINDEX c, int32 pan)
 }
 
 
-void OPL::Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair)
+void OPL::Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair, const OPLVoiceExtra &release)
 {
 	uint8 oplCh = AllocateVoice(c, pair != nullptr);
 	if(oplCh == OPL_CHANNEL_INVALID || m_opl == nullptr)
@@ -626,6 +685,8 @@ void OPL::Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair)
 	m_voiceLost[c] = false;
 	m_voicePending[oplCh] = true;
 	m_Patches[oplCh] = patch;
+	m_release[oplCh] = release;
+	m_releaseWritten[oplCh] = false;
 
 	const OPL::Register modulator = OperatorToRegister(oplCh), carrier = modulator + 3;
 	for(uint8 op = 0; op < 2; op++)
@@ -733,7 +794,7 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 			state.base = {sample.adlib, pair};
 			state.cur = state.base;
 		}
-		Patch(c, state.cur[0], fourOp ? &state.cur[1] : nullptr);
+		Patch(c, state.cur[0], fourOp ? &state.cur[1] : nullptr, sample.oplExtra);
 	}
 }
 
@@ -822,7 +883,8 @@ void OPL::OPLChannelParam(CHANNELINDEX c, uint8 what, uint8 value)
 			return;
 		const uint8 bit = what == 0 ? 0x80 : 0x40;
 		m_depth = static_cast<uint8>((value & 1) ? (m_depth | bit) : (m_depth & ~bit));
-		Port(c, TREMOLO_VIBRATO_DEPTH, m_depth);
+		for(size_t chip = 0; chip < OPL_MAX_CHIPS && OplChip(chip); chip++)
+			Port(c, static_cast<Register>(TREMOLO_VIBRATO_DEPTH | (chip << 9)), m_depth);
 		return;
 	}
 	if(what != 2 || c >= MAX_CHANNELS || !m_chanPatch[c].sample)
@@ -974,22 +1036,29 @@ void OPL::Reset()
 
 	m_KeyOnBlock.fill(0);
 	m_fourOp.fill(false);
-	m_fourOpMask = 0;
+	m_fourOpMask.fill(0);
 	m_depth = 0;
 	m_chanPatch.fill({});
 	m_OPLtoChan.fill(CHANNELINDEX_INVALID);
 	m_ChanToOPL.fill(OPL_CHANNEL_INVALID);
 
-	Port(CHANNELINDEX_INVALID, 0x105, 1);  // Enable OPL3
-	Port(CHANNELINDEX_INVALID, 0x104, 0);  // No 4-op voices
-	Port(CHANNELINDEX_INVALID, TREMOLO_VIBRATO_DEPTH, 0);
+	for(size_t chip = 0; chip < OPL_MAX_CHIPS && OplChip(chip); chip++)
+	{
+		const auto bank = static_cast<Register>(chip << 9);
+		Port(CHANNELINDEX_INVALID, bank | 0x105, 1);  // Enable OPL3
+		Port(CHANNELINDEX_INVALID, bank | 0x104, 0);  // No 4-op voices
+		Port(CHANNELINDEX_INVALID, bank | TREMOLO_VIBRATO_DEPTH, 0);
+	}
 }
 
 
 void OPL::Port(CHANNELINDEX c, OPL::Register reg, OPL::Value value)
 {
 	if(!m_logger)
-		m_opl->Port(reg, value);
+	{
+		if(Opal *opl = OplChip(reg >> 9))
+			opl->Port(reg & 0x1FF, value);
+	}
 	else
 		m_logger->Port(c, reg, value);
 }

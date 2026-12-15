@@ -36,13 +36,35 @@ void FMAlgorithmView::SetOPL(bool additive, int feedback)
 {
 	const int algorithm = additive ? 1 : 0;
 	feedback &= 7;
-	if(m_opl && algorithm == m_algorithm && feedback == m_feedback)
+	if(m_opl && !m_fourOp && algorithm == m_algorithm && feedback == m_feedback)
 		return;
 	m_opl = true;
+	m_fourOp = false;
 	m_algorithm = algorithm;
 	m_feedback = feedback;
 	if(m_hWnd)
 		Invalidate(FALSE);
+}
+
+
+void FMAlgorithmView::SetOPL4(int connections, int feedback)
+{
+	connections &= 3;
+	feedback &= 7;
+	if(m_fourOp && connections == m_algorithm && feedback == m_feedback)
+		return;
+	m_opl = m_fourOp = true;
+	m_algorithm = connections;
+	m_feedback = feedback;
+	if(m_hWnd)
+		Invalidate(FALSE);
+}
+
+
+uint8 FMAlgorithmView::OPL4Carriers(int connections)
+{
+	static constexpr uint8 carriers[4] = {0x08, 0x09, 0x0A, 0x0D};
+	return carriers[connections & 3];
 }
 
 
@@ -99,15 +121,24 @@ void FMAlgorithmView::OnPaint()
 		{{{0, 0}, {0, 1}, {0, 0}, {0, 0}}, {}, 0, 1, 2},
 	};
 	static constexpr uint8 carriersOPL[2] = {0x02, 0x03};
-	const Algo &a = m_opl ? oplAlgos[m_algorithm & 1] : algos[m_algorithm];
-	const uint8 *carriers = m_opl ? carriersOPL : carriersYM;
-	const int carrierIndex = m_opl ? (m_algorithm & 1) : m_algorithm;
-	const int numOps = m_opl ? 2 : 4;
+	// OPL3, четыре оператора: номер — биты соединения двух половин голоса.
+	static constexpr Algo opl4Algos[4] =
+	{
+		{{{0, 0}, {1, 0}, {2, 0}, {3, 0}}, {{0, 1}, {1, 2}, {2, 3}}, 3, 4, 1},
+		{{{0, 0}, {0, 1}, {1, 1}, {2, 1}}, {{1, 2}, {2, 3}}, 2, 3, 2},
+		{{{0, 0}, {1, 0}, {0, 1}, {1, 1}}, {{0, 1}, {2, 3}}, 2, 2, 2},
+		{{{0, 0}, {0, 1}, {1, 1}, {0, 2}}, {{1, 2}}, 1, 2, 3},
+	};
+	const Algo &a = m_fourOp ? opl4Algos[m_algorithm & 3] : m_opl ? oplAlgos[m_algorithm & 1] : algos[m_algorithm];
+	const uint8 carrierMask = m_fourOp ? OPL4Carriers(m_algorithm) : m_opl ? carriersOPL[m_algorithm & 1] : carriersYM[m_algorithm];
+	const int numOps = (m_opl && !m_fourOp) ? 2 : 4;
 
 	auto *oldFont = mem.SelectObject(CMainFrame::GetGUIFont());
 	mem.SetBkMode(TRANSPARENT);
 	CString title;
-	if(m_opl)
+	if(m_fourOp)
+		title = _T("Four operators");
+	else if(m_opl)
 		title = (m_algorithm & 1) ? _T("Additive: modulator and carrier both heard") : _T("FM: modulator shapes the carrier");
 	else
 		title.Format(_T("Algorithm %d"), m_algorithm);
@@ -166,7 +197,7 @@ void FMAlgorithmView::OnPaint()
 	int busTop = INT_MAX, busBottom = INT_MIN;
 	for(int op = 0; op < numOps; op++)
 	{
-		if(!(carriers[carrierIndex] & (1 << op)))
+		if(!(carrierMask & (1 << op)))
 			continue;
 		const CRect r = boxRect(op);
 		const int y = r.CenterPoint().y;
@@ -203,11 +234,11 @@ void FMAlgorithmView::OnPaint()
 	for(int op = 0; op < numOps; op++)
 	{
 		const CRect r = boxRect(op);
-		const bool isCarrier = (carriers[carrierIndex] >> op) & 1;
+		const bool isCarrier = (carrierMask >> op) & 1;
 		mem.FillSolidRect(r, isCarrier ? carrier : back);
 		mem.Draw3dRect(r, isCarrier ? carrier : line, isCarrier ? carrier : line);
 		CString num;
-		if(m_opl)
+		if(m_opl && !m_fourOp)
 			num = op ? _T("C") : _T("M");
 		else
 			num.Format(_T("%d"), op + 1);
@@ -563,8 +594,32 @@ void OPLInstrDlg::OnOperatorListen(UINT id)
 
 void OPLInstrDlg::UpdateOPLHelp(const OPLPatch &patch)
 {
-	if(m_algorithmView.m_hWnd)
-		m_algorithmView.SetOPL((patch[10] & OPL::CONNECTION_BIT) != 0, (patch[10] & OPL::FEEDBACK_MASK) >> 1);
+	const bool fourOp = m_oplPair && *m_oplPair;
+	if(fourOp && m_patch)
+	{
+		// patch — показанная половина, вторая берётся из инструмента.
+		const uint8 first = m_secondPair ? (*m_patch)[10] : patch[10], second = m_secondPair ? patch[10] : (**m_oplPair)[10];
+		const int connections = (first & OPL::CONNECTION_BIT) | ((second & OPL::CONNECTION_BIT) << 1);
+		if(m_algorithmView.m_hWnd)
+			m_algorithmView.SetOPL4(connections, (first & OPL::FEEDBACK_MASK) >> 1);
+		for(int op = 0; op < 2; op++)
+		{
+			const int number = op + (m_secondPair ? 2 : 0);
+			CString text;
+			text.Format(_T("Operator %d (%s)"), number + 1, ((FMAlgorithmView::OPL4Carriers(connections) >> number) & 1) ? _T("heard") : _T("modulator"));
+			if(m_operatorFrame[op])
+				::SetWindowText(m_operatorFrame[op], text);
+		}
+	} else
+	{
+		if(m_algorithmView.m_hWnd)
+			m_algorithmView.SetOPL((patch[10] & OPL::CONNECTION_BIT) != 0, (patch[10] & OPL::FEEDBACK_MASK) >> 1);
+		for(int op = 0; op < 2; op++)
+		{
+			if(m_operatorFrame[op])
+				::SetWindowText(m_operatorFrame[op], op ? _T("Carrier") : _T("Modulator"));
+		}
+	}
 	for(int op = 0; op < 2; op++)
 	{
 		if(m_envelopeView[op].m_hWnd)
@@ -682,6 +737,8 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 }
 
 
+static constexpr int YMToOPLId = 2890, FourOpId = 2891, OperatorPairId = 2892;
+
 BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_WM_HSCROLL()
 	ON_WM_SIZE()
@@ -691,6 +748,9 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_CONTROL_RANGE(BN_CLICKED, 2760, 2767, &OPLInstrDlg::OnOperatorListen)
 	ON_COMMAND(2723, &OPLInstrDlg::OnOPLToOPM)
 	ON_COMMAND(2726, &OPLInstrDlg::OnOPLToOPZ)
+	ON_COMMAND(YMToOPLId, &OPLInstrDlg::OnYMToOPL)
+	ON_COMMAND(FourOpId, &OPLInstrDlg::OnFourOperators)
+	ON_COMMAND(OperatorPairId, &OPLInstrDlg::OnOperatorPair)
 	ON_CONTROL_RANGE(BN_CLICKED, 2732, 2753, &OPLInstrDlg::OnExtraClicked)
 	ON_CONTROL_RANGE(CBN_SELCHANGE, 2810, 2813, &OPLInstrDlg::OnExtraClicked)
 	ON_CONTROL_RANGE(CBN_SELCHANGE, 2850, 2853, &OPLInstrDlg::OnExtraClicked)
@@ -1036,7 +1096,9 @@ void OPLInstrDlg::LayoutOPN2()
 	CRect convertSize(0, 0, 50, 13);
 	MapDialogRect(convertSize);
 	const int convertLeft = buttonLeft - convertSize.Width() - 4;
-	place(IDC_OPN2_FIRST + 1, fbStart, algSlider.top, std::max(convertLeft - 10 - fbStart, 40), algSlider.Height());
+	const int toOPLLeft = convertLeft - buttonSize.Width() - 4;
+	place(YMToOPLId, toOPLLeft, algSlider.top - 1, buttonSize.Width(), buttonSize.Height());
+	place(IDC_OPN2_FIRST + 1, fbStart, algSlider.top, std::max(toOPLLeft - 10 - fbStart, 40), algSlider.Height());
 	place(ConvertButtonId, convertLeft, algSlider.top - 1, convertSize.Width(), convertSize.Height());
 	place(RandomButtonId, buttonLeft, algSlider.top - 1, buttonSize.Width(), buttonSize.Height());
 
@@ -1226,6 +1288,8 @@ void OPLInstrDlg::CreateExtraControls()
 	{
 		m_convertButton.Create(_T("To YM2151"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, button, this, ConvertButtonId);
 		m_convertButton.SetFont(font);
+		m_toOPLButton.Create(_T("To OPL3"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | ((m_sndFile.GetType() == MOD_TYPE_MPT) ? 0 : WS_DISABLED), button, this, YMToOPLId);
+		m_toOPLButton.SetFont(font);
 	} else
 	{
 		// Перевод на YM2612 / YM2151: в верхнем ряду, флажок сложения уже не
@@ -1271,7 +1335,23 @@ void OPLInstrDlg::CreateExtraControls()
 		m_envelopeView[0].Create(this, EnvelopeViewId);
 		placeAt(m_envelopeView[0], 216, 212, 186, 38);
 		m_algorithmView.Create(this, AlgorithmViewId);
-		placeAt(m_algorithmView, 6, 256, 300, 28);
+		placeAt(m_algorithmView, 6, 256, 286, 44);
+		CRect check(296, 258, 296 + 108, 258 + 10), pairRect(296, 272, 296 + 108, 272 + 14);
+		MapDialogRect(check);
+		MapDialogRect(pairRect);
+		m_fourOpCheck.Create(_T("Four operators (OPL3)"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_CHECKBOX | enabled, check, this, FourOpId);
+		m_fourOpCheck.SetFont(font);
+		m_pairButton.Create(_T("Show operators 3 and 4"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | WS_DISABLED, pairRect, this, OperatorPairId);
+		m_pairButton.SetFont(font);
+		for(CWnd *child = GetWindow(GW_CHILD); child != nullptr; child = child->GetWindow(GW_HWNDNEXT))
+		{
+			CString caption;
+			child->GetWindowText(caption);
+			if(caption == _T("Modulator"))
+				m_operatorFrame[0] = child->m_hWnd;
+			else if(caption == _T("Carrier"))
+				m_operatorFrame[1] = child->m_hWnd;
+		}
 	}
 }
 
@@ -1300,6 +1380,77 @@ void OPLInstrDlg::OnOPLToOPM()
 void OPLInstrDlg::OnOPLToOPZ()
 {
 	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM, 3);
+}
+
+
+void OPLInstrDlg::OnYMToOPL()
+{
+	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CONVERTFM, 4);
+}
+
+
+const OPLPatch &OPLInstrDlg::ShownPatch() const
+{
+	return (m_secondPair && m_oplPair && *m_oplPair) ? **m_oplPair : *m_patch;
+}
+
+
+// Записать показанную половину голоса. Скорость отпускания, которую задал
+// перевод с YM, уступает ползунку, как только его двинули.
+void OPLInstrDlg::StorePatch(const OPLPatch &patch)
+{
+	const OPLPatch old = ShownPatch();
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+	{
+		CriticalSection cs;
+		if(m_secondPair && m_oplPair && *m_oplPair)
+			*m_oplPair = std::make_shared<OPLPatch>(patch);
+		else
+			*m_patch = patch;
+		for(int op = 0; op < 2 && m_oplExtra; op++)
+		{
+			if((patch[6 + op] ^ old[6 + op]) & OPL::RELEASE_MASK)
+				(*m_oplExtra)[op + (m_secondPair ? 2 : 0)] = OPLReleaseKeep;
+		}
+	}
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+}
+
+
+void OPLInstrDlg::OnFourOperators()
+{
+	if(!m_patch || !m_oplPair)
+		return;
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+	{
+		CriticalSection cs;
+		if(*m_oplPair)
+		{
+			m_oplPair->reset();
+		} else
+		{
+			// Новая пара — копия первой, складывается с ней и пока молчит:
+			// звук меняется только с первым движением ползунка.
+			OPLPatch pair = *m_patch;
+			pair[10] = OPL::CONNECTION_BIT;
+			pair[3] |= OPL::TOTAL_LEVEL_MASK;
+			*m_oplPair = std::make_shared<OPLPatch>(pair);
+		}
+		if(m_oplExtra)
+			(*m_oplExtra)[2] = (*m_oplExtra)[3] = OPLReleaseKeep;
+	}
+	m_secondPair = false;
+	ShowOPLPatch();
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+}
+
+
+void OPLInstrDlg::OnOperatorPair()
+{
+	if(!m_patch || !m_oplPair || !*m_oplPair)
+		return;
+	m_secondPair = !m_secondPair;
+	ShowOPLPatch();
 }
 
 
@@ -1345,6 +1496,7 @@ void OPLInstrDlg::Randomize()
 	} else if(!m_isOPN2 && m_patch)
 	{
 		OPLPatch patch{{}};
+		patch[11] = ShownPatch()[11];
 		const bool additive = rnd(0, 3) == 0;
 		patch[10] = static_cast<uint8>((rnd(0, 6) << 1) | (additive ? OPL::CONNECTION_BIT : 0));
 		for(int op = 0; op < 2; op++)
@@ -1362,10 +1514,8 @@ void OPLInstrDlg::Randomize()
 			patch[6 + op] = static_cast<uint8>((rnd(0, 15) << 4) | rnd(2, 12));
 			patch[8 + op] = static_cast<uint8>(rnd(0, 3) == 0 ? rnd(1, 7) : 0);
 		}
-		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
-		*m_patch = patch;
-		SetPatch(*m_patch);
-		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+		StorePatch(patch);
+		ShowOPLPatch();
 	}
 }
 
@@ -1443,9 +1593,29 @@ void OPLInstrDlg::SetEnabled(bool enabled)
 }
 
 
-void OPLInstrDlg::SetPatch(OPLPatch &patch)
+void OPLInstrDlg::SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pair, OPLVoiceExtra *release)
 {
+	if(m_patch != &patch)
+		m_secondPair = false;
+	m_patch = &patch;
+	m_oplPair = pair;
+	m_oplExtra = release;
+	ShowOPLPatch();
+}
+
+
+void OPLInstrDlg::ShowOPLPatch()
+{
+	const bool fourOp = m_oplPair && *m_oplPair;
+	m_secondPair &= fourOp;
+	const OPLPatch &patch = ShownPatch();
 	SetRedraw(FALSE);
+
+	m_fourOpCheck.SetCheck(fourOp ? BST_CHECKED : BST_UNCHECKED);
+	m_pairButton.EnableWindow(fourOp ? TRUE : FALSE);
+	m_pairButton.SetWindowText(m_secondPair ? _T("Show operators 1 and 2") : _T("Show operators 3 and 4"));
+	// Обратная связь у голоса одна, у первого оператора.
+	m_feedback.EnableWindow(m_secondPair ? FALSE : TRUE);
 
 	m_additive.SetCheck((patch[10] & OPL::CONNECTION_BIT) ? BST_CHECKED : BST_UNCHECKED);
 	m_feedback.SetPos((patch[10] & OPL::FEEDBACK_MASK) >> 1);
@@ -1483,7 +1653,7 @@ void OPLInstrDlg::SetPatch(OPLPatch &patch)
 	}
 	UpdateOPLHelp(patch);
 	SetRedraw(TRUE);
-	m_patch = &patch;
+	RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
 
@@ -1794,7 +1964,10 @@ void OPLInstrDlg::ParamsChanged()
 		OPN2ParamsChanged();
 		return;
 	}
+	if(!m_patch)
+		return;
 	OPLPatch patch{{}};
+	patch[11] = ShownPatch()[11];
 	if(m_additive.GetCheck() != BST_UNCHECKED) patch[10] |= OPL::CONNECTION_BIT;
 	patch[10] |= static_cast<uint8>(m_feedback.GetPos() << 1);
 	for(int op = 0; op < 2; op++)
@@ -1811,12 +1984,8 @@ void OPLInstrDlg::ParamsChanged()
 	}
 
 	UpdateOPLHelp(patch);
-	if(*m_patch != patch)
-	{
-		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
-		*m_patch = patch;
-		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
-	}
+	if(ShownPatch() != patch)
+		StorePatch(patch);
 }
 
 
@@ -1857,6 +2026,23 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 		return _T("Move this OPL instrument to the YM2151 (undo with Ctrl+Z)");
 	if(id == 2726)
 		return _T("Move this OPL instrument to the YM2414: it has some of the OPL waveforms (undo with Ctrl+Z)");
+	if(id == YMToOPLId)
+		return _T("Move this instrument to the OPL3 as a four-operator voice (undo with Ctrl+Z)");
+	if(id == FourOpId)
+		return _T("Play this instrument with four operators. Each OPL3 chip has six such voices.");
+	if(id == OperatorPairId)
+		return _T("Switch the controls between operators 1-2 and 3-4");
+	if(id == AlgorithmViewId && m_algorithmView.IsFourOp())
+	{
+		static constexpr const TCHAR *help[4] =
+		{
+			_T("1 -> 2 -> 3 -> 4: a chain, only 4 is heard."),
+			_T("1 is heard by itself, plus the chain 2 -> 3 -> 4."),
+			_T("Two pairs: 1 -> 2 and 3 -> 4, both 2 and 4 are heard."),
+			_T("1 and 4 are heard by themselves, plus the pair 2 -> 3."),
+		};
+		return help[m_algorithmView.GetAlgorithm() & 3];
+	}
 	if(id == AlgorithmViewId && m_algorithmView.IsOPL())
 		return m_algorithmView.GetAlgorithm() ? _T("Additive: modulator and carrier are both heard, added together (two sines, or two waveforms).")
 			: _T("FM: the modulator (M) is not heard, it changes the carrier's (C) tone. Modulator volume = brightness.");
@@ -1944,6 +2130,8 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 	case IDC_SLIDER13:
 		// Volume Level
 		text = mpt::cfmt::fix((-63 + slider->GetPos()) * 0.75, 2) + _T(" dB");
+		if(m_oplExtra && (*m_oplExtra)[4])
+			text += _T(" (the whole instrument is another ") + mpt::cfmt::fix((*m_oplExtra)[4] * 0.75, 2) + _T(" dB quieter)");
 		break;
 	case IDC_SLIDER7:
 	case IDC_SLIDER14:

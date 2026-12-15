@@ -781,6 +781,14 @@ inline constexpr uint8 OPLReleaseOPLL = 0x80, OPLReleaseOPLLSustain = 0xC0;
 // Флаг того же байта: громкость канала как у Furnace с newVolumeScaling —
 // шаг громкости равен шагу Total Level (0,75 дБ), а не доле амплитуды.
 inline constexpr uint8 OPLFurnaceLogVolume = 0x20;
+// Скорость отпускания каждого оператора OPL, записываемая в чип вместе со
+// снятием клавиши (0–15). Нужна голосам со вторым спадом YM: до отпускания
+// место RR занимает он. OPLReleaseKeep — оператор отпускается со своей RR.
+// Пятый байт — ослабление выходных операторов шагами Total Level (0,75 дБ)
+// поверх громкости канала: на него голос тише своего патча при любой громкости.
+using OPLVoiceExtra = std::array<uint8, 5>;
+inline constexpr uint8 OPLReleaseKeep = 0xFF;
+inline constexpr OPLVoiceExtra NoOPLVoiceExtra = {OPLReleaseKeep, OPLReleaseKeep, OPLReleaseKeep, OPLReleaseKeep, 0};
 // Algorithm/feedback register followed by seven operator registers per operator.
 // Operator order is 1, 2, 3, 4, independent of the chip's register ordering.
 struct PSGSequence
