@@ -3853,7 +3853,9 @@ bool CSoundFile::ProcessEffects()
 					chn.nNewNote = note;
 					chn.swapSampleIndex = chn.nNewIns = 0;
 				}
-				if(!chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE] && chn.pModSample != nullptr && chn.pModSample->uFlags[CHN_ADLIB] && m_opl && (instrChange || !m_opl->IsActive(nChn)))
+				// Отпускание и обрыв голоса не берут: иначе занятый ими голос чипа
+				// поднимал на полную громкость затухающий хвост чужой ноты.
+				if(ModCommand::IsNote(note) && !chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE] && chn.pModSample != nullptr && chn.pModSample->uFlags[CHN_ADLIB] && m_opl && (instrChange || !m_opl->IsActive(nChn)))
 				{
 					m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2], m_fmChipCount[3]);
 					m_opl->SetFMFnumFloor(m_fmFnumFloor);
