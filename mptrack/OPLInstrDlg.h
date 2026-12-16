@@ -44,6 +44,7 @@ public:
 	// Щелчок по оператору; новое соединение (номер алгоритма).
 	std::function<void(int op)> m_selectOperator;
 	std::function<void(int connections)> m_connect;
+	std::function<void(int op, CPoint screen)> m_operatorMenu;
 
 protected:
 	int m_algorithm = 0, m_feedback = 0;
@@ -65,6 +66,7 @@ protected:
 	void PaintInteractive(CDC &dc);
 	afx_msg void OnPaint();
 	afx_msg void OnLButtonDown(UINT flags, CPoint point);
+	afx_msg void OnRButtonUp(UINT flags, CPoint point);
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg void OnLButtonUp(UINT flags, CPoint point);
 	afx_msg void OnCaptureChanged(CWnd *wnd);
@@ -170,12 +172,10 @@ class OPLInstrDlg : public DialogBase
 	void CreateRows(const TCHAR *const *names, int count);
 	CString LfoText(int field) const;
 	FMWaveView m_waveView;
-	CComboBox m_preset;
 	CButton m_advancedButton;
 	void OnFourOperators();
 	void SetOPLConnections(int connections);
 	void OnAdvanced();
-	void OnPreset();
 	const OPLPatch &ShownPatch() const;
 	void StorePatch(const OPLPatch &patch);
 	void ShowOPLPatch();
@@ -195,6 +195,10 @@ class OPLInstrDlg : public DialogBase
 	uint8 *m_opMute = nullptr;
 	uint8 m_muteBits = 0, m_soloBits = 0;
 	void OnOperatorListen(UINT id);
+	void ApplyOperatorListen();
+	void ShowOperatorListen(uint8 *opMute);
+	uint8 MutedOperators() const;
+	void OnOperatorMenu(int op, CPoint screen);
 	// Подписи рамок (несущая / модулятор) и графики огибающих по патчу.
 	void UpdateOperatorHelp(const OPN2Patch &patch);
 	void UpdateOPLHelp(const OPLPatch &patch);
@@ -237,7 +241,7 @@ public:
 	~OPLInstrDlg();
 	void SetEnabled(bool enabled);
 	// pair и release — вторая половина голоса OPL3 и скорости отпускания.
-	void SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pair = nullptr, OPLVoiceExtra *release = nullptr);
+	void SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pair, OPLVoiceExtra *release, uint8 *opMute);
 	// opz — данные YM2414, если инструмент для него (иначе nullptr).
 	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr, OPZTrack *opzTrack = nullptr);
 	bool IsOPN2() const { return m_isOPN2; }

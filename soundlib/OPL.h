@@ -101,7 +101,7 @@ public:
 	int8 Pan(CHANNELINDEX c, int32 pan);
 	// Голос с плавной панорамой (OFM8), а не «лево / центр / право».
 	bool HasSmoothPan(CHANNELINDEX c) const;
-	void Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair = nullptr, const OPLVoiceExtra &release = NoOPLVoiceExtra);
+	void Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair = nullptr, const OPLVoiceExtra &release = NoOPLVoiceExtra, uint8 opMute = 0);
 	void Patch(CHANNELINDEX c, const ModSample &sample);
 	// Сколько чипов YM2612 и YM2151 у песни (полифония), 1..4.
 	// opl — чипов OPL3: на каждом 18 голосов, из них до 6 в четыре оператора.
@@ -198,6 +198,9 @@ protected:
 	std::array<OPLVoiceExtra, OPL_ALL_CHANNELS> m_release{};
 	std::array<bool, OPL_ALL_CHANNELS> m_releaseWritten{};
 	void WriteRelease(CHANNELINDEX c, uint8 oplCh, bool released);
+	// Заглушённые операторы голоса (бит 0 — оператор 1): в редакторе и нулевой громкостью.
+	std::array<uint8, OPL_ALL_CHANNELS> m_editorMute{}, m_volumeMute{};
+	void UpdateOperatorMute(uint8 oplCh);
 	uint8 m_depth = 0;  // Биты глубины AM и вибрато регистра 0xBD
 
 	// Патч голоса в канале трекера с правками эффектов. Как у Furnace, правки

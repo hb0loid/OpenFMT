@@ -425,6 +425,19 @@ void OPL::WriteRelease(CHANNELINDEX c, uint8 oplCh, bool released)
 }
 
 
+void OPL::UpdateOperatorMute(uint8 oplCh)
+{
+	const uint8 mute = m_editorMute[oplCh] | m_volumeMute[oplCh];
+	for(uint8 op = 0; op < (m_fourOp[oplCh] ? 4 : 2); op++)
+	{
+		// Вторая половина голоса в четыре оператора — через три канала.
+		const uint8 voice = static_cast<uint8>(oplCh + (op >= 2 ? 3 : 0));
+		if(Opal *opl = OplChip(voice / OPL_CHANNELS))
+			opl->MuteOperator(voice % OPL_CHANNELS, op & 1, (mute >> op) & 1);
+	}
+}
+
+
 void OPL::NoteCut(CHANNELINDEX c, bool unassign)
 {
 	m_voiceLost[c] = false;
@@ -441,7 +454,7 @@ void OPL::NoteCut(CHANNELINDEX c, bool unassign)
 	if(oplCh == OPL_CHANNEL_INVALID)
 		return;
 	NoteOff(c);
-	Volume(c, 0, false);  // Note that a volume of 0 is not complete silence; the release portion of the sound will still be heard at -48dB
+	Volume(c, 0, false);
 	if(unassign)
 	{
 		m_OPLtoChan[oplCh] = CHANNELINDEX_INVALID;
@@ -610,6 +623,18 @@ void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 		const unsigned tl = (kslVolume & TOTAL_LEVEL_MASK) + (63u - std::min<unsigned>(vol, 63u)) + attenuation;
 		return static_cast<uint8>((kslVolume & KSL_MASK) | std::min(tl, 63u));
 	};
+	// Регистр громкости ослабляет самое большее на 48 дБ: нулевая громкость
+	// глушит выходные операторы совсем.
+	const auto muteOutputs = [&](uint8 outputs)
+	{
+		if(applyToModulator)
+			return;
+		const uint8 mute = vol ? uint8(0) : outputs;
+		if(mute == m_volumeMute[oplCh])
+			return;
+		m_volumeMute[oplCh] = mute;
+		UpdateOperatorMute(oplCh);
+	};
 	if(m_fourOp[oplCh])
 	{
 		// Четыре оператора: громкость — выходным операторам алгоритма
@@ -626,6 +651,7 @@ void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 		const OPL::Register second = OperatorToRegister(static_cast<uint8>(oplCh + 3));
 		const OPL::Register regs[4] = {modulator, carrier, second, static_cast<OPL::Register>(second + 3)};
 		const uint8 levels[4] = {patch[2], patch[3], pair[2], pair[3]};
+		muteOutputs(static_cast<uint8>(Output[alg][0] | (Output[alg][1] << 1) | (Output[alg][2] << 2) | (Output[alg][3] << 3)));
 		for(uint8 op = 0; op < 4; op++)
 		{
 			if(Output[alg][op] || applyToModulator)
@@ -633,6 +659,7 @@ void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 		}
 		return;
 	}
+	muteOutputs((patch[10] & CONNECTION_BIT) ? 0x03 : 0x02);
 	if((patch[10] & CONNECTION_BIT) || applyToModulator)
 	{
 		// Set volume of both operators in additive mode
@@ -716,7 +743,7 @@ int8 OPL::Pan(CHANNELINDEX c, int32 pan)
 }
 
 
-void OPL::Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair, const OPLVoiceExtra &release)
+void OPL::Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair, const OPLVoiceExtra &release, uint8 opMute)
 {
 	uint8 oplCh = AllocateVoice(c, pair != nullptr);
 	if(oplCh == OPL_CHANNEL_INVALID || m_opl == nullptr)
@@ -727,6 +754,9 @@ void OPL::Patch(CHANNELINDEX c, const OPLPatch &patch, const OPLPatch *pair, con
 	m_Patches[oplCh] = patch;
 	m_release[oplCh] = release;
 	m_releaseWritten[oplCh] = false;
+	m_editorMute[oplCh] = opMute;
+	m_volumeMute[oplCh] = 0;
+	UpdateOperatorMute(oplCh);
 
 	const OPL::Register modulator = OperatorToRegister(oplCh), carrier = modulator + 3;
 	for(uint8 op = 0; op < 2; op++)
@@ -851,7 +881,7 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 			state.base = {sample.adlib, pair};
 			state.cur = state.base;
 		}
-		Patch(c, state.cur[0], fourOp ? &state.cur[1] : nullptr, sample.oplExtra);
+		Patch(c, state.cur[0], fourOp ? &state.cur[1] : nullptr, sample.oplExtra, sample.fmOpMute);
 	}
 }
 

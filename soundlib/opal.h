@@ -58,6 +58,7 @@ class Opal {
 
             int16_t         Output(uint16_t keyscalenum, uint32_t phase_step, int16_t vibrato, int16_t mod = 0, int16_t fbshift = 0);
 
+            void            SetMuted(bool on) {  Muted = on;  }
             void            SetKeyOn(bool on);
             void            SetTremoloEnable(bool on);
             void            SetVibratoEnable(bool on);
@@ -108,6 +109,7 @@ class Opal {
             bool            SustainMode;        // Whether to sustain during the sustain phase, or release instead
             bool            TremoloEnable;
             bool            VibratoEnable;
+            bool            Muted = false;      // Silenced in the editor: neither heard nor modulating
     };
 
     // A single channel, which can contain two or more operators
@@ -133,6 +135,7 @@ class Opal {
 
             void            Output(int16_t &left, int16_t &right);
             void            SetEnable(bool on) {  Enable = on;  }
+            Operator *      GetOperator(int op) const {  return Op[op];  }
             void            SetChannelPair(Channel *pair) {  ChannelPair = pair;  }
 
             void            SetFrequencyLow(uint16_t freq);
@@ -178,6 +181,7 @@ class Opal {
         void                SetSampleRate(int sample_rate);
         void                Port(uint16_t reg_num, uint8_t val);
         void                Sample(int16_t *left, int16_t *right);
+        void                MuteOperator(int ch, int op, bool mute) {  Chan[ch].GetOperator(op)->SetMuted(mute);  }
         // Последний отсчёт каждого канала, для осциллографов по каналам.
         // В звук не идёт: сумма считается как раньше.
         int16_t             ChannelScope(int ch) const { return (ch >= 0 && ch < NumChannels) ? ChanScope[ch] : 0; }
@@ -1124,11 +1128,16 @@ int16_t Opal::Operator::Output(uint16_t /*keyscalenum*/, uint32_t phase_step, in
     if (negate)
         v = ~v;
 
+    // Once the attenuation alone shifts every bit out, the sign bit would still toggle between 0 and -1
+    // and leave a quiet buzz for as long as the key is held.
+    if (level >= 0xB00)
+        v = 0;
+
     // Keep last two results for feedback calculation
     Out[1] = Out[0];
     Out[0] = v;
 
-    return v;
+    return Muted ? 0 : v;
 }
 
 

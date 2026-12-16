@@ -700,6 +700,7 @@ inline void Apply(ModSample &sample, const Result &result)
 {
 	const auto macros = sample.fmMacros;
 	sample.SetAdlib(true, result.first);
+	sample.fmOpMute = 0;  // операторы другие
 	sample.fmMacros = macros;
 	if(result.fourOp)
 		sample.oplPair = std::make_shared<OPLPatch>(result.second);

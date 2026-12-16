@@ -136,6 +136,7 @@ BEGIN_MESSAGE_MAP(FMAlgorithmView, CWnd)
 	ON_WM_PAINT()
 	ON_WM_ERASEBKGND()
 	ON_WM_LBUTTONDOWN()
+	ON_WM_RBUTTONUP()
 	ON_WM_MOUSEMOVE()
 	ON_WM_LBUTTONUP()
 	ON_WM_CAPTURECHANGED()
@@ -335,6 +336,16 @@ int FMAlgorithmView::FindConnection(int from, int to) const
 		}
 	}
 	return best;
+}
+
+
+void FMAlgorithmView::OnRButtonUp(UINT, CPoint point)
+{
+	if(const int op = NodeAt(GetGeometry(), point); op >= 0 && m_dragFrom < 0 && m_operatorMenu)
+	{
+		ClientToScreen(&point);
+		m_operatorMenu(op, point);
+	}
 }
 
 
@@ -553,7 +564,7 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 	mem.DrawText(_T("Out"), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 	mem.SetTextColor(dim);
 	CRect hint(geo.textHeight / 2, rect.bottom - geo.textHeight - 3, rect.right - 4, rect.bottom - 1);
-	mem.DrawText(_T("Blue operators are heard, grey ones change the tone. Click one to edit it, drag to connect, or pick a scheme on the right."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	mem.DrawText(_T("Blue operators are heard, grey ones change the tone. Click one to edit it, right-click to solo or mute it, drag to connect, or pick a scheme on the right."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	mem.SelectObject(oldFont);
 	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
 	mem.SelectObject(oldBitmap);
@@ -1054,23 +1065,60 @@ void OPLInstrDlg::PrepareUndo()
 }
 
 
+// Кнопки Solo и Mute и такие же пункты меню схемы.
 void OPLInstrDlg::OnOperatorListen(UINT id)
 {
 	// Мьют 2760-2763, соло 2764-2767 (OpMuteId / OpSoloId ниже по файлу).
-	const int op = static_cast<int>(id - 2760) & 3;
-	const bool solo = id >= 2764u;
-	if(solo)
-		m_soloBits = static_cast<uint8>((m_soloBits & ~(1 << op)) | (m_opSoloButton[op].GetCheck() != BST_UNCHECKED ? (1 << op) : 0));
-	else
-		m_muteBits = static_cast<uint8>((m_muteBits & ~(1 << op)) | (m_opMuteButton[op].GetCheck() != BST_UNCHECKED ? (1 << op) : 0));
-	// Соло главнее: при нём молчат все, кто не в соло.
-	const uint8 effective = m_soloBits ? static_cast<uint8>(~m_soloBits & 0x0F) : m_muteBits;
+	(id >= 2764u ? m_soloBits : m_muteBits) ^= static_cast<uint8>(1 << ((id - 2760) & 3));
+	ApplyOperatorListen();
+}
+
+
+void OPLInstrDlg::ApplyOperatorListen()
+{
+	for(int op = 0; op < 4; op++)
+	{
+		m_opMuteButton[op].SetCheck(((m_muteBits >> op) & 1) ? BST_CHECKED : BST_UNCHECKED);
+		m_opSoloButton[op].SetCheck(((m_soloBits >> op) & 1) ? BST_CHECKED : BST_UNCHECKED);
+	}
+	const uint8 effective = MutedOperators();
 	m_algorithmView.SetMuted(effective);
 	if(m_opMute && *m_opMute != effective)
 	{
 		*m_opMute = effective;
 		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_UPDATEFM);
 	}
+}
+
+
+// Соло главнее: при нём молчат все, кто не в соло.
+uint8 OPLInstrDlg::MutedOperators() const
+{
+	const uint8 operators = (m_isOPN2 || (m_oplPair && *m_oplPair)) ? 0x0F : 0x03;
+	return static_cast<uint8>((m_soloBits ? ~m_soloBits : m_muteBits) & operators);
+}
+
+
+// Другой инструмент: соло сбрасывается, мьют берётся из сэмпла.
+void OPLInstrDlg::ShowOperatorListen(uint8 *opMute)
+{
+	if(opMute == m_opMute && (!opMute || *opMute == MutedOperators()))
+		return;
+	m_opMute = opMute;
+	m_soloBits = 0;
+	m_muteBits = opMute ? *opMute : 0;
+	m_muteBits = MutedOperators();
+	ApplyOperatorListen();
+}
+
+
+void OPLInstrDlg::OnOperatorMenu(int op, CPoint screen)
+{
+	CMenu menu;
+	menu.CreatePopupMenu();
+	menu.AppendMenu(MF_STRING | (((m_soloBits >> op) & 1) ? MF_CHECKED : 0), 2764 + op, _T("&Solo"));
+	menu.AppendMenu(MF_STRING | (((m_muteBits >> op) & 1) ? MF_CHECKED : 0), 2760 + op, _T("&Mute"));
+	menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, screen.x, screen.y, this);
 }
 
 
@@ -1244,7 +1292,7 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 	}
 	m_algorithmView.SetAlgorithm(algorithm, feedback);
 	m_algorithmView.SetSelection(m_selectedOp, waves);
-	m_algorithmView.SetMuted(m_soloBits ? static_cast<uint8>(~m_soloBits & 0x0F) : m_muteBits);
+	m_algorithmView.SetMuted(MutedOperators());
 	m_waveView.SetWave(waves[m_selectedOp], 8);
 
 	const int op = m_selectedOp;
@@ -1323,86 +1371,7 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 }
 
 
-namespace
-{
-struct OPLPreset { const TCHAR *name; OPLPatch patch; };
-
-struct OPLPresetOp { int multiple, flags, level, attack, decay, sustain, release; };
-
-// level — ослабление в шагах по 0,75 дБ, sustain — в шагах по 3 дБ.
-OPLPatch MakeOPLPreset(const OPLPresetOp &a, const OPLPresetOp &b, int feedback, bool additive = false)
-{
-	OPLPatch patch{{}};
-	for(int i = 0; i < 2; i++)
-	{
-		const OPLPresetOp &op = i ? b : a;
-		patch[i] = static_cast<uint8>(op.flags | op.multiple);
-		patch[2 + i] = static_cast<uint8>(op.level);
-		patch[4 + i] = static_cast<uint8>((op.attack << 4) | op.decay);
-		patch[6 + i] = static_cast<uint8>((op.sustain << 4) | op.release);
-	}
-	patch[10] = static_cast<uint8>((feedback << 1) | (additive ? OPL::CONNECTION_BIT : 0));
-	return patch;
-}
-
-struct YMPresetOp { int multiple, level, attack, decay, sustainRate, sustainLevel, release, keyScale = 0, detune = 0; };
-struct YMPreset { const TCHAR *name; int algorithm, feedback; YMPresetOp op[4]; };
-
-// Одни на YM2612, YM2151 и YM2414: регистры операторов у них общие. level —
-// ослабление по 0,75 дБ, sustainLevel — по 3 дБ, скорости — как в регистрах.
-const YMPreset YMPresets[] =
-{
-	{_T("Piano"), 4, 4, {{1, 34, 31, 11, 6, 4, 6, 1}, {1, 8, 31, 9, 7, 4, 7, 1}, {3, 46, 31, 13, 7, 5, 6, 1}, {1, 10, 31, 9, 7, 4, 7, 1, 1}}},
-	{_T("Electric piano"), 4, 0, {{14, 48, 31, 14, 8, 12, 6, 1}, {1, 9, 31, 9, 7, 4, 7, 1}, {1, 42, 31, 11, 7, 5, 6, 1}, {1, 9, 31, 9, 7, 3, 7, 1, 1}}},
-	{_T("Organ"), 7, 3, {{0, 17, 31, 0, 0, 0, 11}, {1, 11, 31, 0, 0, 0, 11}, {2, 15, 31, 0, 0, 0, 11}, {4, 23, 31, 0, 0, 0, 11}}},
-	{_T("Bass"), 0, 5, {{1, 30, 31, 12, 4, 3, 9}, {1, 42, 31, 11, 4, 4, 9}, {1, 34, 31, 10, 4, 3, 9}, {1, 3, 31, 7, 4, 2, 9}}},
-	{_T("Slap bass"), 3, 5, {{3, 34, 31, 16, 9, 6, 9}, {1, 38, 31, 13, 7, 5, 9}, {2, 40, 31, 15, 8, 6, 9}, {1, 3, 31, 10, 8, 4, 10}}},
-	{_T("Lead"), 4, 5, {{2, 28, 31, 0, 0, 0, 9}, {1, 9, 28, 7, 0, 1, 9, 0, 1}, {1, 30, 31, 0, 0, 0, 9}, {1, 9, 28, 7, 0, 1, 9, 0, -1}}},
-	{_T("Strings"), 4, 5, {{1, 36, 14, 5, 0, 2, 5}, {1, 9, 13, 5, 0, 1, 6, 0, 3}, {1, 38, 14, 5, 0, 2, 5}, {1, 9, 13, 5, 0, 1, 6, 0, -3}}},
-	{_T("Brass"), 4, 6, {{1, 32, 16, 9, 0, 3, 8}, {1, 9, 19, 8, 0, 1, 9, 0, 1}, {1, 34, 16, 9, 0, 3, 8}, {1, 9, 19, 8, 0, 1, 9, 0, -1}}},
-	{_T("Flute"), 4, 2, {{1, 52, 17, 8, 0, 3, 8}, {1, 5, 17, 7, 0, 1, 8}, {1, 60, 17, 8, 0, 3, 8}, {2, 26, 18, 8, 0, 2, 8}}},
-	{_T("Bell"), 4, 0, {{7, 36, 31, 8, 6, 6, 4}, {2, 9, 31, 9, 7, 5, 4}, {11, 44, 31, 10, 7, 6, 4}, {4, 14, 31, 10, 8, 5, 4, 0, 2}}},
-	{_T("Pluck"), 4, 5, {{3, 36, 31, 17, 11, 9, 8, 1}, {1, 8, 31, 13, 11, 7, 8, 1}, {1, 40, 31, 16, 11, 9, 8, 1}, {1, 10, 31, 13, 11, 7, 8, 1, 1}}},
-	{_T("Drum"), 4, 0, {{0, 24, 31, 19, 15, 12, 12}, {0, 6, 31, 16, 14, 10, 11}, {1, 30, 31, 22, 16, 12, 12}, {0, 10, 31, 17, 15, 10, 11}}},
-};
-
-OPN2Patch MakeYMPreset(const YMPreset &preset)
-{
-	OPN2Patch patch{};
-	patch[0] = static_cast<uint8>(preset.algorithm | (preset.feedback << 3));
-	for(int i = 0; i < 4; i++)
-	{
-		const YMPresetOp &op = preset.op[i];
-		uint8 *reg = &patch[1 + i * 7];
-		reg[0] = static_cast<uint8>(((op.detune >= 0 ? op.detune : 4 - op.detune) << 4) | op.multiple);
-		reg[1] = static_cast<uint8>(op.level);
-		reg[2] = static_cast<uint8>((op.keyScale << 6) | op.attack);
-		reg[3] = static_cast<uint8>(op.decay);
-		reg[4] = static_cast<uint8>(op.sustainRate);
-		reg[5] = static_cast<uint8>((op.sustainLevel << 4) | op.release);
-	}
-	return patch;
-}
-
-constexpr int Held = OPL::SUSTAIN_ON, Vib = OPL::VIBRATO_ON, Keys = OPL::KSR;
-const OPLPreset OPLPresets[] =
-{
-	{_T("Piano"), MakeOPLPreset({1, Keys, 22, 15, 4, 9, 5}, {1, Keys, 0, 15, 3, 6, 6}, 3)},
-	{_T("Electric piano"), MakeOPLPreset({14, Keys, 38, 15, 6, 15, 6}, {1, Keys, 0, 15, 3, 7, 6}, 0)},
-	{_T("Organ"), MakeOPLPreset({2, Held, 8, 13, 0, 0, 10}, {1, Held, 4, 13, 0, 0, 10}, 2, true)},
-	{_T("Bass"), MakeOPLPreset({1, 0, 17, 15, 5, 6, 8}, {1, Held, 0, 15, 4, 2, 9}, 5)},
-	{_T("Slap bass"), MakeOPLPreset({3, 0, 18, 15, 7, 8, 9}, {1, 0, 0, 15, 4, 8, 9}, 4)},
-	{_T("Lead"), MakeOPLPreset({2, Held, 22, 15, 0, 0, 9}, {1, Held | Vib, 0, 14, 4, 1, 9}, 4)},
-	{_T("Strings"), MakeOPLPreset({1, Held | Vib, 27, 6, 2, 2, 5}, {1, Held | Vib, 0, 6, 2, 1, 6}, 5)},
-	{_T("Brass"), MakeOPLPreset({1, Held, 24, 8, 4, 3, 8}, {1, Held, 0, 10, 3, 1, 9}, 6)},
-	{_T("Flute"), MakeOPLPreset({1, Held, 40, 9, 3, 3, 8}, {1, Held | Vib, 0, 9, 3, 1, 8}, 2)},
-	{_T("Bell"), MakeOPLPreset({7, 0, 24, 15, 3, 15, 3}, {2, 0, 0, 15, 3, 15, 3}, 0)},
-	{_T("Pluck"), MakeOPLPreset({3, Keys, 24, 15, 7, 15, 7}, {1, Keys, 0, 15, 5, 15, 6}, 5)},
-	{_T("Drum"), MakeOPLPreset({0, 0, 10, 15, 8, 15, 8}, {0, 0, 0, 15, 7, 15, 8}, 0)},
-};
-}  // namespace
-
-static constexpr int YMToOPLId = 2890, FourOpId = 2891, ToOFM8Id = 2893, ToOPZId = 2894, WaveViewId = 2895, PresetId = 2896, AdvancedId = 2897;
+static constexpr int YMToOPLId = 2890, FourOpId = 2891, ToOFM8Id = 2893, ToOPZId = 2894, WaveViewId = 2895, AdvancedId = 2897;
 
 BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_WM_HSCROLL()
@@ -1417,7 +1386,6 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_COMMAND(ToOFM8Id, &OPLInstrDlg::OnToOFM8)
 	ON_COMMAND(FourOpId, &OPLInstrDlg::OnFourOperators)
 	ON_COMMAND(AdvancedId, &OPLInstrDlg::OnAdvanced)
-	ON_CBN_SELENDOK(PresetId, &OPLInstrDlg::OnPreset)
 	ON_CONTROL_RANGE(BN_CLICKED, 2732, 2753, &OPLInstrDlg::OnExtraClicked)
 	ON_CONTROL_RANGE(CBN_SELCHANGE, 2810, 2813, &OPLInstrDlg::OnExtraClicked)
 	ON_CONTROL_RANGE(CBN_SELCHANGE, 2850, 2853, &OPLInstrDlg::OnExtraClicked)
@@ -1575,17 +1543,16 @@ private:
 };
 
 
-// Редактор OPL: сверху заготовки и переводы, под ними схема, ниже — один,
+// Редактор OPL: сверху переводы, под ними схема, ниже — один,
 // выбранный на схеме оператор.
 void OPLInstrDlg::LayoutOPL()
 {
 	if(!::IsWindow(m_hWnd) || m_windowSize.cx <= 0 || m_windowSize.cy <= 0 || !m_waveView.m_hWnd)
 		return;
 	{
-		Placer place(*this, 80);
-		place(m_preset, 6, 5, 76, 13, true, false, 250);
-		place(m_randomButton, 85, 5, 36, 13);
-		place(m_fourOpCheck, 126, 6, 84, 11);
+		Placer place(*this, 90);
+		place(m_randomButton, 6, 5, 36, 13);
+		place(m_fourOpCheck, 50, 6, 84, 11);
 		place(m_toOPN2Button, 214, 5, 46, 13);
 		place(m_toOPMButton, 262, 5, 46, 13);
 		place(m_toOPZButton, 310, 5, 46, 13);
@@ -1622,6 +1589,11 @@ void OPLInstrDlg::LayoutOPL()
 			place(m_tremolo[op], right, panel + 156, 180, 10, on && more);
 			place(m_waveform[op], 0, 0, 10, 10, false);
 		}
+		for(int op = 0; op < 4; op++)
+		{
+			place(m_opSoloButton[op], right + 117, panel + 88, 34, 13, op == m_selectedOp);
+			place(m_opMuteButton[op], right + 154, panel + 88, 34, 13, op == m_selectedOp);
+		}
 		place(m_waveView, left, panel + 12, 187, 18, true, true);
 		// Обратная связь у голоса одна, у первого оператора.
 		row(OPLRowFeedback, m_feedback, left, panel + 64, true, m_selectedOp == 0);
@@ -1652,9 +1624,8 @@ void OPLInstrDlg::LayoutOPN2()
 	{
 		Placer place(*this, 160);
 		const auto item = [this](int id) { return ::GetDlgItem(m_hWnd, id); };
-		place(m_preset, 6, 5, 76, 13, true, false, 250);
-		place(m_randomButton, 85, 5, 36, 13);
-		place(item(2558), 130, 8, 90, 9);
+		place(m_randomButton, 6, 5, 36, 13);
+		place(item(2558), 50, 8, 90, 9);
 		place(m_convertButton, 262, 5, 46, 13);
 		place(m_toOPLButton, 310, 5, 46, 13);
 		place(m_toOFM8Button, 358, 5, 46, 13);
@@ -1760,19 +1731,14 @@ void OPLInstrDlg::CreateExtraControls()
 	m_waveView.Create(this, WaveViewId);
 	m_advancedButton.Create(_T("Advanced"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, AdvancedId);
 	m_advancedButton.SetFont(font);
-	m_preset.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, CRect(0, 0, 100, 250), this, PresetId);
-	m_preset.SetFont(font);
-	m_preset.AddString(_T("Presets"));
-	if(m_isOPN2)
+	for(int op = 0; op < 4; op++)
 	{
-		for(const auto &preset : YMPresets)
-			m_preset.AddString(preset.name);
-	} else
-	{
-		for(const auto &preset : OPLPresets)
-			m_preset.AddString(preset.name);
+		m_opMuteButton[op].Create(_T("Mute"), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpMuteId + op);
+		m_opMuteButton[op].SetFont(font);
+		m_opSoloButton[op].Create(_T("Solo"), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpSoloId + op);
+		m_opSoloButton[op].SetFont(font);
 	}
-	m_preset.SetCurSel(0);
+	m_algorithmView.m_operatorMenu = [this](int op, CPoint screen) { OnOperatorMenu(op, screen); };
 	if(m_isOPN2)
 	{
 		for(int op = 0; op < 4; op++)
@@ -1844,10 +1810,6 @@ void OPLInstrDlg::CreateExtraControls()
 				set(8, rr);
 				OPN2ParamsChanged();
 			};
-			m_opMuteButton[op].Create(_T("Mute"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpMuteId + op);
-			m_opMuteButton[op].SetFont(font);
-			m_opSoloButton[op].Create(_T("Solo"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpSoloId + op);
-			m_opSoloButton[op].SetFont(font);
 		}
 	}
 	// Кнопка случайного патча, место ей даёт раскладка.
@@ -1995,47 +1957,6 @@ void OPLInstrDlg::OnAdvanced()
 }
 
 
-void OPLInstrDlg::OnPreset()
-{
-	const int index = m_preset.GetCurSel() - 1;
-	m_preset.SetCurSel(0);
-	if(m_isOPN2 && m_opn2Patch && index >= 0 && index < static_cast<int>(std::size(YMPresets)))
-	{
-		PrepareUndo();
-		{
-			CriticalSection cs;
-			*m_opn2Patch = MakeYMPreset(YMPresets[index]);
-			if(m_fmLfo)
-				*m_fmLfo = DefaultFMLfo;
-			if(m_opzExtra)
-				*m_opzExtra = {};
-			if(m_opzTrack)
-				*m_opzTrack = {};
-		}
-		m_selectedOp = 3;
-		SetPatch(*m_opn2Patch, m_isOPM, *m_fmLfo, m_opMute, m_opzExtra, m_opzTrack);
-		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
-		return;
-	}
-	if(!m_patch || index < 0 || index >= static_cast<int>(std::size(OPLPresets)))
-		return;
-	PrepareUndo();
-	{
-		CriticalSection cs;
-		const uint8 reserved = (*m_patch)[11];
-		*m_patch = OPLPresets[index].patch;
-		(*m_patch)[11] = reserved;
-		if(m_oplPair)
-			m_oplPair->reset();
-		if(m_oplExtra)
-			*m_oplExtra = NoOPLVoiceExtra;
-	}
-	m_selectedOp = 1;
-	ShowOPLPatch();
-	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
-}
-
-
 const OPLPatch &OPLInstrDlg::ShownPatch() const
 {
 	return (m_secondPair && m_oplPair && *m_oplPair) ? **m_oplPair : *m_patch;
@@ -2086,6 +2007,12 @@ void OPLInstrDlg::OnFourOperators()
 		if(m_oplExtra)
 			(*m_oplExtra)[2] = (*m_oplExtra)[3] = OPLReleaseKeep;
 	}
+	if(!*m_oplPair)
+	{
+		m_soloBits &= 3;
+		m_muteBits &= 3;
+	}
+	ApplyOperatorListen();
 	ShowOPLPatch();
 	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
 }
@@ -2230,7 +2157,7 @@ void OPLInstrDlg::SetEnabled(bool enabled)
 }
 
 
-void OPLInstrDlg::SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pair, OPLVoiceExtra *release)
+void OPLInstrDlg::SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pair, OPLVoiceExtra *release, uint8 *opMute)
 {
 	// Другой инструмент: выбран последний оператор, он слышен всегда.
 	if(m_patch != &patch)
@@ -2238,6 +2165,7 @@ void OPLInstrDlg::SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pai
 	m_patch = &patch;
 	m_oplPair = pair;
 	m_oplExtra = release;
+	ShowOperatorListen(opMute);
 	ShowOPLPatch();
 }
 
@@ -2298,20 +2226,7 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 {
 	m_opzExtra = opz;
 	m_opzTrack = opz ? opzTrack : nullptr;
-	if(opMute != m_opMute)
-	{
-		// Другой инструмент: соло сбрасывается, мьют берётся из сэмпла.
-		m_opMute = opMute;
-		m_soloBits = 0;
-		m_muteBits = opMute ? (*opMute & 0x0F) : 0;
-		for(int op = 0; op < 4; op++)
-		{
-			if(m_opMuteButton[op].m_hWnd)
-				m_opMuteButton[op].SetCheck((m_muteBits >> op) & 1 ? BST_CHECKED : BST_UNCHECKED);
-			if(m_opSoloButton[op].m_hWnd)
-				m_opSoloButton[op].SetCheck(BST_UNCHECKED);
-		}
-	}
+	ShowOperatorListen(opMute);
 	// Ползунки при TBM_SETPOS/SetRange рисуются сразу, каждый отдельно; рисуем один раз в конце.
 	SetRedraw(FALSE);
 	SetDlgItemText(2558, opz ? _T("YM2414 / OPZ") : opm ? _T("YM2151 / OPM") : _T("YM2612 / OPN2"));
@@ -2678,8 +2593,6 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 		return _T("Play this instrument with four operators. Each OPL3 chip has six such voices.");
 	if(id == WaveViewId)
 		return m_waveView.Describe();
-	if(id == PresetId)
-		return _T("Replace this instrument with a ready-made one (undo with Ctrl+Z)");
 	if(id == AdvancedId)
 		return _T("Envelope sliders, key scaling, vibrato and tremolo");
 	if(id == AlgorithmViewId && m_algorithmView.IsFourOp())
