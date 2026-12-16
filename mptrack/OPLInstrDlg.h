@@ -37,9 +37,11 @@ public:
 	int GetAlgorithm() const { return m_algorithm; }
 	bool IsOPL() const { return m_opl; }
 	bool IsFourOp() const { return m_fourOp; }
-	// Большая схема (пока только OPL): выбранный оператор и формы волны.
+	// Выбранный оператор и формы волны: OPL 0-7, YM2414 с FMWaveView::OPZWaves.
 	void SetSelection(int op, const std::array<uint8, 4> &waves);
-	// Если задано, схема крупная и по ней можно щёлкать.
+	// Заглушённые операторы перечёркнуты.
+	void SetMuted(uint8 mask);
+	// Щелчок по оператору; новое соединение (номер алгоритма).
 	std::function<void(int op)> m_selectOperator;
 	std::function<void(int connections)> m_connect;
 
@@ -48,6 +50,11 @@ protected:
 	bool m_opl = false, m_fourOp = false;
 	int m_selected = 0;
 	std::array<uint8, 4> m_waves{};
+	uint8 m_muted = 0;
+	// Соединения, которые умеет чип.
+	int OptionCount() const;
+	const void *OptionAlgo(int index) const;
+	uint8 OptionCarriers(int index) const;
 	int m_dragFrom = -1;
 	bool m_dragging = false;
 	CPoint m_dragPoint;
@@ -66,10 +73,11 @@ protected:
 	DECLARE_MESSAGE_MAP()
 };
 
-// Выбор формы волны OPL картинками.
+// Выбор формы волны OPL и YM2414 картинками.
 class FMWaveView : public CWnd
 {
 public:
+	static constexpr int OPZWaves = 8;  // с этого номера идут формы YM2414
 	void Create(CWnd *parent, UINT id);
 	void SetWave(int wave, int count);
 	CString Describe() const;
@@ -138,13 +146,6 @@ class OPLInstrDlg : public DialogBase
 	OPLPatch *m_patch = nullptr;
 	OPN2Patch *m_opn2Patch = nullptr;
 	const bool m_isOPN2;
-	// Размеры из ресурсов: по ним растягивается диалог YM2612, когда вкладке
-	// достаётся больше места. Запоминаются при создании, потому что после первой
-	// же раскладки считать было бы не от чего.
-	CSize m_designed;
-	std::map<int, CRect> m_designedRects;
-	int m_minimumHeight = 0;
-
 	void PrepareUndo();
 	void OPN2ParamsChanged();
 	void LayoutOPN2();
@@ -161,7 +162,13 @@ class OPLInstrDlg : public DialogBase
 	int m_selectedOp = 1, m_layoutOp = -1;
 	inline static bool m_showAdvanced = false;  // общее для всех открытых песен
 	bool m_layoutAdvanced = false;
-	CStatic m_oplLabel[OPLRowCount], m_oplValue[OPLRowCount];
+	enum YMRow { YMRowLevel, YMRowFrequency, YMRowDetune, YMRowFeedback, YMRowAttack, YMRowDecay, YMRowSustainLevel, YMRowSustainRate, YMRowRelease, YMRowRateScale, YMRowExtra, YMRowFine };
+	static constexpr int YMRowLfo = YMRowFine + 3, YMRowCount = YMRowLfo + 7;
+	// Подписи и значения строк, одни на все операторы: виден только выбранный.
+	CStatic m_rowLabel[YMRowCount], m_rowValue[YMRowCount];
+	class Placer;
+	void CreateRows(const TCHAR *const *names, int count);
+	CString LfoText(int field) const;
 	FMWaveView m_waveView;
 	CComboBox m_preset;
 	CButton m_advancedButton;
@@ -179,7 +186,6 @@ class OPLInstrDlg : public DialogBase
 	HWND m_operatorFrame[2]{};  // рамки модулятора и несущей
 	// Десятый ряд оператора: SSG-EG у YM2612, Detune 2 у YM2151. Нарисованных
 	// в ресурсах элементов для него нет, они создаются в OnInitDialog.
-	CStatic m_extraLabel[4];
 	CSliderCtrl m_extraSlider[4];
 	CButton m_randomButton;
 	FMAlgorithmView m_algorithmView;
@@ -189,8 +195,6 @@ class OPLInstrDlg : public DialogBase
 	uint8 *m_opMute = nullptr;
 	uint8 m_muteBits = 0, m_soloBits = 0;
 	void OnOperatorListen(UINT id);
-	// Значения ползунков операторов в понятных единицах.
-	CStatic m_valueText[4][9];
 	// Подписи рамок (несущая / модулятор) и графики огибающих по патчу.
 	void UpdateOperatorHelp(const OPN2Patch &patch);
 	void UpdateOPLHelp(const OPLPatch &patch);
@@ -205,13 +209,11 @@ class OPLInstrDlg : public DialogBase
 	CComboBox m_opzWave[4];
 	// YM2414: тонкий множитель, сдвиг огибающей, реверб (ряды под Detune 2)
 	// и способ задания частоты (список в ряду AM).
-	CStatic m_opzLabel[4][3];
 	CSliderCtrl m_opzSlider[4][3];
 	// Чем задана частота оператора YM2414 (OPZFrequencyMode), в ряду AM.
 	CComboBox m_opzFreqMode[4];
 	OPZExtra *m_opzExtra = nullptr;
 	OPZTrack *m_opzTrack = nullptr;  // слежение операторов за нотой
-	CStatic m_lfoLabel[7];
 	CSliderCtrl m_lfoSlider[7];
 	CButton m_lfoSetChip;
 	FMLfo *m_fmLfo = nullptr;
@@ -239,10 +241,7 @@ public:
 	// opz — данные YM2414, если инструмент для него (иначе nullptr).
 	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr, OPZTrack *opzTrack = nullptr);
 	bool IsOPN2() const { return m_isOPN2; }
-	CSize GetMinimumSize() const
-	{
-		return m_minimumHeight > 0 ? CSize(m_windowSize.cx, m_minimumHeight) : m_windowSize;
-	}
+	CSize GetMinimumSize() const { return m_windowSize; }
 	// Размер при масштабе 100%: компактный, как нарисован редактор OPL.
 	CSize GetPreferredSize() const;
 

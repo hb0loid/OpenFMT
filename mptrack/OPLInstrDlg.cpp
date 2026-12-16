@@ -45,7 +45,7 @@ constexpr Algo algos[8] =
 	{{{0, 0}, {1, 0}, {0, 1}, {1, 1}}, {{0, 1}, {2, 3}}, 2, 2, 2},
 	{{{0, 1}, {1, 0}, {1, 1}, {1, 2}}, {{0, 1}, {0, 2}, {0, 3}}, 3, 2, 3},
 	{{{0, 0}, {1, 0}, {1, 1}, {1, 2}}, {{0, 1}}, 1, 2, 3},
-	{{{0, 0}, {1, 0}, {2, 0}, {3, 0}}, {}, 0, 4, 1},
+	{{{0, 0}, {0, 1}, {0, 2}, {0, 3}}, {}, 0, 1, 4},
 };
 constexpr uint8 carriersYM[8] = {0x08, 0x08, 0x08, 0x08, 0x0A, 0x0E, 0x0E, 0x0F};
 // OPL: 0 — модулятор -> несущая, 1 — сложение (оба звучат).
@@ -80,9 +80,16 @@ COLORREF AccentColor()
 	return top < 220 ? RGB(red * 220 / top, green * 220 / top, blue * 220 / top) : c;
 }
 
-// Формы волны OPL3 (фаза 0..1).
+// Формы волны OPL3 и YM2414 (фаза 0..1).
 double OPLWaveValue(int wave, double phase)
 {
+	if(wave >= FMWaveView::OPZWaves)
+	{
+		// YM2414: четыре формы OPL, у нечётных — квадрат со знаком.
+		static constexpr int shapes[4] = {0, 1, 4, 5};
+		const double value = OPLWaveValue(shapes[(wave >> 1) & 3], phase);
+		return (wave & 1) ? value * std::abs(value) : value;
+	}
 	const double sine = std::sin(phase * 2.0 * 3.14159265358979), doubled = std::sin(phase * 4.0 * 3.14159265358979);
 	switch(wave)
 	{
@@ -115,10 +122,12 @@ int GUITextHeight(CDC &dc)
 	return height;
 }
 
-constexpr const TCHAR *OPLWaveNames[8] =
+constexpr const TCHAR *OPLWaveNames[16] =
 {
 	_T("Sine"), _T("Half Sine"), _T("Absolute Sine"), _T("Pulse Sine"),
-	_T("Sine (Even Periods)"), _T("Absolute Sine (Even Periods)"), _T("Square"), _T("Derived Square")
+	_T("Sine (Even Periods)"), _T("Absolute Sine (Even Periods)"), _T("Square"), _T("Derived Square"),
+	_T("Sine"), _T("Sine, squared"), _T("Half sine"), _T("Half sine, squared"),
+	_T("Alternating"), _T("Alternating, squared"), _T("Camel"), _T("Camel, squared")
 };
 }  // namespace
 
@@ -200,6 +209,34 @@ void FMAlgorithmView::SetSelection(int op, const std::array<uint8, 4> &waves)
 }
 
 
+void FMAlgorithmView::SetMuted(uint8 mask)
+{
+	if(mask == m_muted)
+		return;
+	m_muted = mask;
+	if(m_hWnd)
+		Invalidate(FALSE);
+}
+
+
+int FMAlgorithmView::OptionCount() const
+{
+	return m_fourOp ? 4 : m_opl ? 2 : 8;
+}
+
+
+const void *FMAlgorithmView::OptionAlgo(int index) const
+{
+	return m_fourOp ? &opl4Algos[index & 3] : m_opl ? &oplAlgos[index & 1] : &algos[index & 7];
+}
+
+
+uint8 FMAlgorithmView::OptionCarriers(int index) const
+{
+	return m_fourOp ? carriersOPL4[index & 3] : m_opl ? carriersOPL[index & 1] : carriersYM[index & 7];
+}
+
+
 // Большая схема: слева операторы со стрелками, справа — картинки всех
 // возможных соединений. Нижняя строка — подсказка.
 struct FMAlgorithmView::Geometry
@@ -210,7 +247,7 @@ struct FMAlgorithmView::Geometry
 	double nodeW = 0, nodeH = 0;
 	Gdiplus::PointF node[4];  // середины
 	Gdiplus::RectF out;
-	CRect option[4];
+	CRect option[8];
 };
 
 
@@ -223,10 +260,10 @@ FMAlgorithmView::Geometry FMAlgorithmView::GetGeometry() const
 		CClientDC dc(const_cast<FMAlgorithmView *>(this));
 		g.textHeight = GUITextHeight(dc);
 	}
-	g.numOps = m_fourOp ? 4 : 2;
-	g.options = m_fourOp ? 4 : 2;
-	g.algo = m_fourOp ? &opl4Algos[m_algorithm & 3] : &oplAlgos[m_algorithm & 1];
-	g.carriers = m_fourOp ? carriersOPL4[m_algorithm & 3] : carriersOPL[m_algorithm & 1];
+	g.numOps = (m_opl && !m_fourOp) ? 2 : 4;
+	g.options = OptionCount();
+	g.algo = static_cast<const Algo *>(OptionAlgo(m_algorithm));
+	g.carriers = OptionCarriers(m_algorithm);
 
 	const int margin = g.textHeight / 2, gap = 4;
 	const int bottom = rect.Height() - g.textHeight - margin;
@@ -235,11 +272,11 @@ FMAlgorithmView::Geometry FMAlgorithmView::GetGeometry() const
 	const int optionsLeft = rect.Width() - margin - columns * cellW - (columns - 1) * gap;
 	const int optionsTop = margin + (bottom - margin - cellH * 2 - gap) / 2;
 	for(int i = 0; i < g.options; i++)
-		g.option[i] = CRect(CPoint(optionsLeft + (i / 2) * (cellW + gap), optionsTop + (i % 2) * (cellH + gap)), CSize(cellW, cellH));
+		g.option[i] = CRect(CPoint(optionsLeft + (i % columns) * (cellW + gap), optionsTop + (i / columns) * (cellH + gap)), CSize(cellW, cellH));
 
 	// Шаги одинаковы для всех схем, чтобы операторы не меняли размер при выборе другой.
 	const double outW = g.textHeight * 3.0, left = margin, right = optionsLeft - g.textHeight * 2.0;
-	const double rows = std::max(g.algo->rows, 1.0), maxRows = m_fourOp ? 3 : 2, maxCols = m_fourOp ? 4 : 2;
+	const double rows = std::max(g.algo->rows, 1.0), maxRows = g.numOps == 2 ? 2 : std::max(rows, 3.0), maxCols = g.numOps == 2 ? 2 : 4;
 	const double colStep = std::min((right - left - outW) / maxCols, g.textHeight * 9.0);
 	const double loop = g.textHeight * 1.2;  // место для петли обратной связи
 	const double rowStep = std::min((bottom - margin - loop) / maxRows, g.textHeight * 4.0);
@@ -275,8 +312,8 @@ int FMAlgorithmView::FindConnection(int from, int to) const
 {
 	const auto links = [&](int index)
 	{
-		const Algo &a = m_fourOp ? opl4Algos[index] : oplAlgos[index];
-		uint32 mask = static_cast<uint32>(m_fourOp ? carriersOPL4[index] : carriersOPL[index]) << 16;
+		const Algo &a = *static_cast<const Algo *>(OptionAlgo(index));
+		uint32 mask = static_cast<uint32>(OptionCarriers(index)) << 16;
 		for(int e = 0; e < a.numEdges; e++)
 			mask |= 1u << (a.edges[e][0] * 4 + a.edges[e][1]);
 		return mask;
@@ -284,7 +321,7 @@ int FMAlgorithmView::FindConnection(int from, int to) const
 	const uint32 wanted = to < 0 ? (1u << (16 + from)) : (1u << (from * 4 + to));
 	const uint32 current = links(m_algorithm);
 	int best = -1, bestDistance = INT_MAX;
-	for(int i = 0; i < (m_fourOp ? 4 : 2); i++)
+	for(int i = 0; i < OptionCount(); i++)
 	{
 		if(!(links(i) & wanted))
 			continue;
@@ -442,13 +479,15 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 		Gdiplus::SolidBrush backBrush(GdipColor(back)), accentFill(GdipColor(accent, 50)), plainFill(GdipColor(text, 14));
 		for(int op = 0; op < geo.numOps; op++)
 		{
-			const bool heard = (geo.carriers >> op) & 1, selected = op == m_selected;
+			const bool muted = (m_muted >> op) & 1, heard = ((geo.carriers >> op) & 1) && !muted, selected = op == m_selected;
 			const Gdiplus::RectF box(geo.node[op].X - halfW, geo.node[op].Y - halfH, halfW * 2, halfH * 2);
 			g.FillRectangle(&backBrush, box);
 			g.FillRectangle(heard ? &accentFill : &plainFill, box);
 			Gdiplus::Pen border(GdipColor(selected ? text : heard ? accent : dim), selected ? unit * 2.5f : unit);
 			g.DrawRectangle(&border, box);
-			DrawOPLWave(g, m_waves[op], box.X + box.Width * 0.4f, geo.node[op].Y, box.Width * 0.48f, halfH * 0.55f, heard ? accent : text, unit * 1.4f);
+			DrawOPLWave(g, m_waves[op], box.X + box.Width * 0.4f, geo.node[op].Y, box.Width * 0.48f, halfH * 0.55f, muted ? frame : heard ? accent : text, unit * 1.4f);
+			if(muted)
+				g.DrawLine(&border, box.X, box.Y + box.Height, box.X + box.Width, box.Y);
 		}
 		g.FillRectangle(&accentFill, geo.out);
 		g.DrawRectangle(&accentPen, geo.out);
@@ -461,8 +500,8 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 		// Картинки соединений.
 		for(int i = 0; i < geo.options; i++)
 		{
-			const Algo &a = m_fourOp ? opl4Algos[i] : oplAlgos[i];
-			const uint8 carriers = m_fourOp ? carriersOPL4[i] : carriersOPL[i];
+			const Algo &a = *static_cast<const Algo *>(OptionAlgo(i));
+			const uint8 carriers = OptionCarriers(i);
 			const CRect &cell = geo.option[i];
 			const bool current = i == m_algorithm;
 			const Gdiplus::RectF box(static_cast<float>(cell.left), static_cast<float>(cell.top), static_cast<float>(cell.Width()), static_cast<float>(cell.Height()));
@@ -498,8 +537,16 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 		CString num;
 		num.Format(_T("%d"), op + 1);
 		CRect r(static_cast<int>(geo.node[op].X - geo.nodeW / 2), static_cast<int>(geo.node[op].Y - geo.nodeH / 2), static_cast<int>(geo.node[op].X - geo.nodeW * 0.14), static_cast<int>(geo.node[op].Y + geo.nodeH / 2));
-		mem.SetTextColor(((geo.carriers >> op) & 1) ? accent : text);
+		mem.SetTextColor(((m_muted >> op) & 1) ? dim : ((geo.carriers >> op) & 1) ? accent : text);
 		mem.DrawText(num, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	}
+	// Номера алгоритмов YM: их знают по другим редакторам.
+	for(int i = 0; i < geo.options && !m_opl; i++)
+	{
+		CString num;
+		num.Format(_T("%d"), i);
+		mem.SetTextColor(i == m_algorithm ? accent : dim);
+		mem.TextOut(geo.option[i].left + 4, geo.option[i].top + 2, num);
 	}
 	mem.SetTextColor(accent);
 	CRect out(static_cast<int>(geo.out.X), static_cast<int>(geo.out.Y), static_cast<int>(geo.out.GetRight()), static_cast<int>(geo.out.GetBottom()));
@@ -540,7 +587,7 @@ void FMWaveView::SetWave(int wave, int count)
 
 CString FMWaveView::Describe() const
 {
-	return OPLWaveNames[(m_hover >= 0 ? m_hover : m_wave) & 7];
+	return OPLWaveNames[((m_hover >= 0 ? m_hover : (m_wave & 7)) | (m_wave & OPZWaves)) & 15];
 }
 
 
@@ -556,7 +603,7 @@ void FMWaveView::OnLButtonDown(UINT, CPoint point)
 {
 	for(int i = 0; i < m_count; i++)
 	{
-		if(Cell(i).PtInRect(point) && i != m_wave && m_changed)
+		if(Cell(i).PtInRect(point) && i != (m_wave & 7) && m_changed)
 		{
 			m_changed(i);
 			return;
@@ -596,7 +643,7 @@ void FMWaveView::OnPaint()
 		for(int i = 0; i < m_count; i++)
 		{
 			const CRect cell = Cell(i);
-			const bool current = i == m_wave;
+			const bool current = i == (m_wave & 7);
 			const Gdiplus::RectF box(cell.left + 0.5f, cell.top + 0.5f, cell.Width() - 1.0f, cell.Height() - 1.0f);
 			Gdiplus::SolidBrush fill(GdipColor(back)), accentFill(GdipColor(accent, 50));
 			g.FillRectangle(&fill, box);
@@ -604,7 +651,7 @@ void FMWaveView::OnPaint()
 				g.FillRectangle(&accentFill, box);
 			Gdiplus::Pen border(GdipColor(current ? accent : frame), unit);
 			g.DrawRectangle(&border, box);
-			DrawOPLWave(g, i, box.X + box.Width * 0.15f, box.Y + box.Height / 2, box.Width * 0.7f, box.Height * 0.3f, current ? accent : ::GetSysColor(COLOR_WINDOWTEXT), unit * 1.2f);
+			DrawOPLWave(g, i | (m_wave & OPZWaves), box.X + box.Width * 0.15f, box.Y + box.Height / 2, box.Width * 0.7f, box.Height * 0.3f, current ? accent : ::GetSysColor(COLOR_WINDOWTEXT), unit * 1.2f);
 		}
 	}
 	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
@@ -615,147 +662,7 @@ void FMWaveView::OnPaint()
 void FMAlgorithmView::OnPaint()
 {
 	CPaintDC dc(this);
-	if(m_selectOperator && m_opl)
-	{
-		PaintInteractive(dc);
-		return;
-	}
-	CRect rect;
-	GetClientRect(rect);
-	CDC mem;
-	mem.CreateCompatibleDC(&dc);
-	CBitmap bitmap;
-	bitmap.CreateCompatibleBitmap(&dc, rect.Width(), rect.Height());
-	CBitmap *oldBitmap = mem.SelectObject(&bitmap);
-	const COLORREF back = ::GetSysColor(COLOR_BTNFACE), text = ::GetSysColor(COLOR_BTNTEXT),
-		line = ::GetSysColor(COLOR_BTNTEXT), carrier = ::GetSysColor(COLOR_HIGHLIGHT), carrierText = ::GetSysColor(COLOR_HIGHLIGHTTEXT),
-		frame = ::GetSysColor(COLOR_BTNSHADOW), dim = ::GetSysColor(COLOR_GRAYTEXT);
-	mem.FillSolidRect(rect, back);
-
-	// Положение операторов (столбец, ряд) и связи "кто кого модулирует" для
-	// восьми алгоритмов YM2612 / YM2151. Сигнал идёт слева направо, несущие
-	// справа соединены с выходом.
-	const Algo &a = m_fourOp ? opl4Algos[m_algorithm & 3] : m_opl ? oplAlgos[m_algorithm & 1] : algos[m_algorithm];
-	const uint8 carrierMask = m_fourOp ? OPL4Carriers(m_algorithm) : m_opl ? carriersOPL[m_algorithm & 1] : carriersYM[m_algorithm];
-	const int numOps = (m_opl && !m_fourOp) ? 2 : 4;
-
-	auto *oldFont = mem.SelectObject(CMainFrame::GetGUIFont());
-	mem.SetBkMode(TRANSPARENT);
-	CString title;
-	if(m_fourOp)
-		title = _T("Four operators");
-	else if(m_opl)
-		title = (m_algorithm & 1) ? _T("Additive: modulator and carrier both heard") : _T("FM: modulator shapes the carrier");
-	else
-		title.Format(_T("Algorithm %d"), m_algorithm);
-	if(m_feedback)
-	{
-		CString fb;
-		fb.Format(_T(", feedback %d"), m_feedback);
-		title += fb;
-	}
-	CRect titleRect(rect.left + 4, rect.top + 2, rect.right - 4, rect.top + 16);
-	mem.SetTextColor(dim);
-	mem.DrawText(title, titleRect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
-
-	const int top = rect.top + 22, bottom = rect.bottom - 2;
-	// Квадратные блоки одного размера и короткие стрелки: схема занимает
-	// столько места, сколько ей нужно, а не растягивается на всю ширину.
-	const double rowsUsed = std::max(a.rows, 1.0);
-	const int rowStep = std::min((bottom - top) / static_cast<int>(rowsUsed + 0.5), 30);
-	const int box = std::clamp(rowStep - 6, 14, 22);
-	const int cellW = box * 2 + 6;
-	const int left = rect.left + 22;
-	const int right = left + a.cols * cellW - (cellW - box) / 2;
-	const int diagramH = rowStep * static_cast<int>(rowsUsed + 0.5);
-	const int top0 = top + std::max(0, ((bottom - top) - diagramH) / 2);
-	const auto boxRect = [&](int op)
-	{
-		const int cx = left + static_cast<int>(a.pos[op].col * cellW) + box / 2;
-		const int cy = top0 + static_cast<int>((a.pos[op].row + 0.5) * rowStep);
-		return CRect(cx - box / 2, cy - box / 2, cx + box / 2, cy + box / 2);
-	};
-
-	CPen pen(PS_SOLID, 1, line);
-	CPen *oldPen = mem.SelectObject(&pen);
-	CBrush lineBrush(line);
-	const auto arrowHead = [&](CPoint tip, int dx)
-	{
-		const POINT pts[3] = {{tip.x, tip.y}, {tip.x - 5 * dx, tip.y - 3}, {tip.x - 5 * dx, tip.y + 3}};
-		CBrush *ob = mem.SelectObject(&lineBrush);
-		mem.Polygon(pts, 3);
-		mem.SelectObject(ob);
-	};
-	// Связи модуляции.
-	for(int e = 0; e < a.numEdges; e++)
-	{
-		const CRect from = boxRect(a.edges[e][0]), to = boxRect(a.edges[e][1]);
-		const CPoint p0(from.right, from.CenterPoint().y), p1(to.left - 1, to.CenterPoint().y);
-		const int midX = (p0.x + p1.x) / 2;
-		mem.MoveTo(p0);
-		mem.LineTo(midX, p0.y);
-		mem.LineTo(midX, p1.y);
-		mem.LineTo(p1);
-		arrowHead(p1, 1);
-	}
-	// Выход: от несущих к общей шине справа.
-	const int busX = right + 10;
-	int busTop = INT_MAX, busBottom = INT_MIN;
-	for(int op = 0; op < numOps; op++)
-	{
-		if(!(carrierMask & (1 << op)))
-			continue;
-		const CRect r = boxRect(op);
-		const int y = r.CenterPoint().y;
-		mem.MoveTo(r.right, y);
-		mem.LineTo(busX, y);
-		busTop = std::min(busTop, y);
-		busBottom = std::max(busBottom, y);
-	}
-	const int outY = (busTop + busBottom) / 2;
-	mem.MoveTo(busX, busTop);
-	mem.LineTo(busX, busBottom + 1);
-	mem.MoveTo(busX, outY);
-	mem.LineTo(busX + 12, outY);
-	arrowHead(CPoint(busX + 12, outY), 1);
-	CRect outRect(busX + 14, outY - 8, rect.right, outY + 8);
-	mem.SetTextColor(text);
-	mem.DrawText(_T("Out"), outRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-
-	// Обратная связь оператора 1: петля над ним.
-	{
-		const CRect r = boxRect(0);
-		CPen fbPen(PS_SOLID, 1, m_feedback ? line : frame);
-		CPen *op = mem.SelectObject(&fbPen);
-		const int y = r.top - 4;
-		mem.MoveTo(r.right - 4, r.top);
-		mem.LineTo(r.right - 4, y);
-		mem.LineTo(r.left - 8, y);
-		mem.LineTo(r.left - 8, r.CenterPoint().y);
-		mem.LineTo(r.left, r.CenterPoint().y);
-		mem.SelectObject(op);
-	}
-
-	// Операторы: несущие закрашены.
-	for(int op = 0; op < numOps; op++)
-	{
-		const CRect r = boxRect(op);
-		const bool isCarrier = (carrierMask >> op) & 1;
-		mem.FillSolidRect(r, isCarrier ? carrier : back);
-		mem.Draw3dRect(r, isCarrier ? carrier : line, isCarrier ? carrier : line);
-		CString num;
-		if(m_opl && !m_fourOp)
-			num = op ? _T("C") : _T("M");
-		else
-			num.Format(_T("%d"), op + 1);
-		mem.SetTextColor(isCarrier ? carrierText : text);
-		CRect tr = r;
-		mem.DrawText(num, tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-	}
-	mem.SelectObject(oldPen);
-	mem.SelectObject(oldFont);
-	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
-	mem.SelectObject(oldBitmap);
+	PaintInteractive(dc);
 }
 
 
@@ -1158,11 +1065,68 @@ void OPLInstrDlg::OnOperatorListen(UINT id)
 		m_muteBits = static_cast<uint8>((m_muteBits & ~(1 << op)) | (m_opMuteButton[op].GetCheck() != BST_UNCHECKED ? (1 << op) : 0));
 	// Соло главнее: при нём молчат все, кто не в соло.
 	const uint8 effective = m_soloBits ? static_cast<uint8>(~m_soloBits & 0x0F) : m_muteBits;
+	m_algorithmView.SetMuted(effective);
 	if(m_opMute && *m_opMute != effective)
 	{
 		*m_opMute = effective;
 		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_UPDATEFM);
 	}
+}
+
+
+namespace
+{
+struct OPN2Param
+{
+	uint8 reg, shift, mask;
+	// Ползунок перевёрнут: вправо — громче и дольше, а в регистрах наоборот.
+	bool inverted = false;
+	int ToSlider(int value) const { return inverted ? mask - value : value; }
+};
+
+constexpr OPN2Param Algorithm{0, 0, 7}, Feedback{0, 3, 7};
+constexpr int OPN2Rows = 9;   // параметров в операторе, нарисованных в ресурсах
+constexpr int ExtraSliderId = 2710, RandomButtonId = 2720, ConvertButtonId = 2721, AlgorithmViewId = 2724, EnvelopeViewId = 2725;
+// Мьют 2760-2763, соло 2764-2767.
+constexpr int OpMuteId = 2760, OpSoloId = 2764;
+// Формы волны операторов YM2414 2810-2813.
+constexpr int OpzWaveId = 2810;
+// Поля YM2414: ползунки 2834+ (оператор * 3 + поле), списки способа задания частоты 2850-2853.
+constexpr int OpzSliderId = 2834, OpzFreqModeId = 2850, OPZRows = 3;
+constexpr int OpzRanges[OPZRows] = {15, 3, 7};
+// LFO: ползунки 2740+ (по полю FMLfo), флажок «задать
+// LFO чипа» 2732, флажки AM операторов 2750-2753.
+constexpr int LfoSliderId = 2740, LfoSetChipId = 2732, AmCheckId = 2750;
+// Какие поля FMLfo показываются ползунками и в каком порядке.
+constexpr FMLfoField LfoSliders[] = {FMLfoAMS, FMLfoFMS, FMLfoRate, FMLfoAMD, FMLfoPMD, FMLfoWave};
+constexpr OPN2Param OperatorParams[] = {
+	{0, 0, 15}, {0, 4, 7}, {1, 0, 127, true}, {2, 6, 3}, {2, 0, 31, true},
+	{3, 0, 31, true}, {4, 0, 31, true}, {5, 4, 15, true}, {5, 0, 15, true},
+};
+
+template<typename Callback>
+void ForEachOPN2Param(Callback callback)
+{
+	int id = IDC_OPN2_FIRST;
+	callback(id++, Algorithm);
+	callback(id++, Feedback);
+	for(uint8 op = 0; op < 4; op++)
+	{
+		for(auto param : OperatorParams)
+		{
+			param.reg += 1 + op * 7;
+			callback(id++, param);
+		}
+	}
+}
+} // namespace
+
+
+// Расстройка оператора YM: биты 4-6 — величина и знак.
+static int YMDetune(uint8 reg)
+{
+	const int value = (reg >> 4) & 7;
+	return value > 4 ? 4 - value : value & 3;
 }
 
 
@@ -1224,9 +1188,9 @@ void OPLInstrDlg::UpdateOPLHelp(const OPLPatch &patch)
 		v[OPLRowRelease] = FormatTime(t.release);
 		static constexpr const TCHAR *ksl[4] = {_T("off"), _T("3 dB/oct"), _T("1.5 dB/oct"), _T("6 dB/oct")};
 		v[OPLRowKeyScale] = ksl[patch[2 + op] >> 6];
-		SetTextIfChanged(m_oplLabel[OPLRowLevel], heard ? _T("Volume") : _T("Brightness"));
+		SetTextIfChanged(m_rowLabel[OPLRowLevel], heard ? _T("Volume") : _T("Brightness"));
 		for(int row = 0; row < OPLRowCount; row++)
-			SetTextIfChanged(m_oplValue[row], v[row]);
+			SetTextIfChanged(m_rowValue[row], v[row]);
 		m_waveView.SetWave(patch[8 + op] & 7, m_waveform[op].GetCount());
 	}
 }
@@ -1248,95 +1212,113 @@ static void SetOPZTrack(OPZTrack &track, int op, int note, int pitch)
 }
 
 
+CString OPLInstrDlg::LfoText(int field) const
+{
+	const int pos = m_lfoSlider[field].GetPos();
+	static constexpr const TCHAR *ams[] = {_T("off"), _T("1.4 dB"), _T("5.9 dB"), _T("11.8 dB")};
+	static constexpr const TCHAR *fms[] = {_T("off"), _T("3.4 c"), _T("6.7 c"), _T("10 c"), _T("14 c"), _T("20 c"), _T("40 c"), _T("80 c")};
+	static constexpr const TCHAR *rates[] = {_T("3.98 Hz"), _T("5.56 Hz"), _T("6.02 Hz"), _T("6.37 Hz"), _T("6.88 Hz"), _T("9.63 Hz"), _T("48.1 Hz"), _T("72.2 Hz")};
+	static constexpr const TCHAR *waves[] = {_T("saw"), _T("square"), _T("triangle"), _T("noise")};
+	if(field == FMLfoWave)
+		return waves[pos & 3];
+	if(!m_isOPM && field == FMLfoAMS)
+		return ams[pos & 3];
+	if(!m_isOPM && field == FMLfoFMS)
+		return fms[pos & 7];
+	if(!m_isOPM && field == FMLfoRate)
+		return rates[pos & 7];
+	return mpt::cfmt::val(pos);
+}
+
+
+// Схема, подписи и значения показанного оператора.
 void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 {
-	const int algorithm = patch[0] & 7;
-	if(m_algorithmView.m_hWnd)
-		m_algorithmView.SetAlgorithm(algorithm, (patch[0] >> 3) & 7);
+	const int algorithm = patch[0] & 7, feedback = (patch[0] >> 3) & 7;
+	std::array<uint8, 4> waves{};
 	for(int op = 0; op < 4; op++)
 	{
-		const bool carrier = (FMConvert::CarrierMask[algorithm] >> op) & 1;
-		CString title;
-		title.Format(carrier ? _T("Operator %d \x00B7 carrier (volume)") : _T("Operator %d \x00B7 modulator (tone)"), op + 1);
-		SetDlgItemText(IDC_OPN2_GROUP1 + op, title);
 		const uint8 *reg = &patch[1 + op * 7];
-		if(m_valueText[op][0].m_hWnd)
-		{
-			static constexpr const TCHAR *detune[8] = {_T("0"), _T("+1"), _T("+2"), _T("+3"), _T("0"), _T("-1"), _T("-2"), _T("-3")};
-			const int mul = reg[0] & 15;
-			CString v[9];
-			const uint8 fine = m_opzExtra ? ((*m_opzExtra)[op] & 15) : 0;
-			const bool fixed = m_opzExtra && (reg[2] & 0x20);
-			if(fixed)
-			{
-				// Фиксированная частота YM2414: (MUL·16 | тонкая) Гц, сдвинутая на диапазон (поле DT).
-				const int hz = ((mul ? mul << 4 : 8) | fine) << ((reg[0] >> 4) & 7);
-				v[0].Format(_T("%d Hz"), hz);
-				v[1].Format(_T("x%d"), 1 << ((reg[0] >> 4) & 7));
-				// Частоту задаёт нота (импорт макросов оператора Furnace).
-				const uint8 track = m_opzTrack ? (*m_opzTrack)[op * 4] : 0;
-				if(track)
-				{
-					const int note = static_cast<int8>((*m_opzTrack)[op * 4 + 1]);
-					const double cents = OPZTrackPitch(*m_opzTrack, op) * 100.0 / 128.0;
-					static constexpr const TCHAR *names[12] = {_T("C-"), _T("C#"), _T("D-"), _T("D#"), _T("E-"), _T("F-"), _T("F#"), _T("G-"), _T("G#"), _T("A-"), _T("A#"), _T("B-")};
-					if(track == OPZTrackFixedNote && note >= 0)
-						v[0].Format(_T("%s%d"), names[note % 12], note / 12);
-					else
-						v[0].Format(_T("%+d"), note);  // полутоны от ноты канала
-					v[1].Format(_T("%+d c"), mpt::saturate_round<int>(cents));
-				}
-			} else
-			{
-				if(m_opzExtra && fine)
-					v[0].Format(_T("x%.2f"), (mul ? mul : 0.5) * (1.0 + fine / 16.0));
-				else if(mul)
-					v[0].Format(_T("x%d"), mul);
-				else
-					v[0] = _T("x0.5");
-				v[1] = detune[(reg[0] >> 4) & 7];
-			}
-			{
-				const bool tracked = fixed && m_opzTrack && (*m_opzTrack)[op * 4];
-				const bool ownNote = tracked && (*m_opzTrack)[op * 4] == OPZTrackFixedNote;
-				const CString name0 = ownNote ? _T("Note") : tracked ? _T("Semitones") : fixed ? _T("Frequency") : _T("Multiplier"),
-					name1 = tracked ? _T("Fine Tune") : fixed ? _T("Range") : _T("Detune");
-				CString old;
-				GetDlgItemText(IDC_OPN2_LABEL1 + op * 9, old);
-				if(old != name0)
-					SetDlgItemText(IDC_OPN2_LABEL1 + op * 9, name0);
-				GetDlgItemText(IDC_OPN2_LABEL1 + op * 9 + 1, old);
-				if(old != name1)
-					SetDlgItemText(IDC_OPN2_LABEL1 + op * 9 + 1, name1);
-			}
-			{
-				const int tl = reg[1] & 127;
-				if(tl == 0)
-					v[2] = _T("0 dB");
-				else if(tl % 4 == 0)
-					v[2].Format(_T("-%d dB"), tl * 3 / 4);
-				else
-					v[2].Format(_T("-%.1f dB"), tl * 0.75);
-			}
-			v[3].Format(_T("%d"), reg[2] >> 6);
-			v[4].Format(_T("%d"), reg[2] & 31);
-			v[5].Format(_T("%d"), reg[3] & 31);
-			v[6].Format(_T("%d"), reg[4] & 31);
-			if((reg[5] >> 4) == 0)
-				v[7] = _T("0 dB");
-			else
-				v[7].Format(_T("-%d dB"), (reg[5] >> 4) >= 15 ? 93 : (reg[5] >> 4) * 3);
-			v[8].Format(_T("%d"), reg[5] & 15);
-			for(int row = 0; row < 9; row++)
-			{
-				CString old;
-				m_valueText[op][row].GetWindowText(old);
-				if(old != v[row])
-					m_valueText[op][row].SetWindowText(v[row]);
-			}
-		}
-		if(m_envelopeView[op].m_hWnd)
-			m_envelopeView[op].SetEnvelope(reg[2] & 31, reg[3] & 31, reg[5] >> 4, reg[4] & 31, reg[5] & 15, m_isOPM);
+		waves[op] = static_cast<uint8>(m_opzExtra ? FMWaveView::OPZWaves + (((*m_opzExtra)[op] >> 4) & 7) : 0);
+		m_envelopeView[op].SetEnvelope(reg[2] & 31, reg[3] & 31, reg[5] >> 4, reg[4] & 31, reg[5] & 15, m_isOPM);
+	}
+	m_algorithmView.SetAlgorithm(algorithm, feedback);
+	m_algorithmView.SetSelection(m_selectedOp, waves);
+	m_algorithmView.SetMuted(m_soloBits ? static_cast<uint8>(~m_soloBits & 0x0F) : m_muteBits);
+	m_waveView.SetWave(waves[m_selectedOp], 8);
+
+	const int op = m_selectedOp;
+	const uint8 *reg = &patch[1 + op * 7];
+	const bool heard = (FMConvert::CarrierMask[algorithm] >> op) & 1;
+	CString caption;
+	caption.Format(heard ? _T("Operator %d: heard") : _T("Operator %d: changes the tone"), op + 1);
+	SetTextIfChanged(m_operatorFrame[0], caption);
+
+	CString v[YMRowCount];
+	const int mul = reg[0] & 15, fine = m_opzExtra ? ((*m_opzExtra)[op] & 15) : 0;
+	const auto mode = GetFrequencyMode(patch, m_opzTrack, op);
+	const bool fixed = m_opzExtra && (reg[2] & 0x20), tracked = mode == OPZFollowNote || mode == OPZFixedNote;
+	if(tracked)
+	{
+		// Частоту задаёт нота: полутоны от ноты канала или сама нота.
+		const int note = static_cast<int8>((*m_opzTrack)[op * 4 + 1]);
+		static constexpr const TCHAR *names[12] = {_T("C-"), _T("C#"), _T("D-"), _T("D#"), _T("E-"), _T("F-"), _T("F#"), _T("G-"), _T("G#"), _T("A-"), _T("A#"), _T("B-")};
+		if(mode == OPZFixedNote && note >= 0)
+			v[YMRowFrequency].Format(_T("%s%d"), names[note % 12], note / 12);
+		else
+			v[YMRowFrequency].Format(_T("%+d"), note);
+		v[YMRowDetune].Format(_T("%+d c"), mpt::saturate_round<int>(OPZTrackPitch(*m_opzTrack, op) * 100.0 / 128.0));
+	} else if(fixed)
+	{
+		// Фиксированная частота YM2414: (MUL·16 | тонкая) Гц, сдвинутая на диапазон (поле DT).
+		const int range = (reg[0] >> 4) & 7;
+		v[YMRowFrequency].Format(_T("%d Hz"), ((mul ? mul << 4 : 8) | fine) << range);
+		v[YMRowDetune].Format(_T("x%d"), 1 << range);
+	} else
+	{
+		v[YMRowFrequency].Format(_T("x%.4g"), (mul ? mul : 0.5) * (1.0 + fine / 16.0));
+		v[YMRowDetune].Format(_T("%d"), YMDetune(reg[0]));
+	}
+	SetTextIfChanged(m_rowLabel[YMRowFrequency], mode == OPZFixedNote ? _T("Note") : tracked ? _T("Semitones") : _T("Frequency"));
+	SetTextIfChanged(m_rowLabel[YMRowDetune], tracked ? _T("Fine tune") : fixed ? _T("Range") : _T("Detune"));
+	SetTextIfChanged(m_rowLabel[YMRowLevel], heard ? _T("Volume") : _T("Brightness"));
+	const auto number = [&](int row, int value) { v[row].Format(_T("%d"), value); };
+
+	const EnvelopeTimes t = CalcEnvelope(reg[2] & 31, reg[3] & 31, reg[5] >> 4, reg[4] & 31, reg[5] & 15, m_isOPM);
+	const int sl = reg[5] >> 4;
+	v[YMRowLevel].Format(_T("%.4g dB"), (reg[1] & 127) * -0.75 + 0.0);
+	if(feedback)
+		number(YMRowFeedback, feedback);
+	else
+		v[YMRowFeedback] = _T("off");
+	v[YMRowAttack] = FormatTime(t.attack);
+	v[YMRowDecay] = FormatTime((reg[3] & 31) ? t.decay : FMVoice::Infinite);
+	if(sl)
+		v[YMRowSustainLevel].Format(_T("%d dB"), sl >= 15 ? -93 : sl * -3);
+	else
+		v[YMRowSustainLevel] = _T("full");
+	v[YMRowSustainRate] = t.sustainDbs > 0 ? FormatTime(96.0 / t.sustainDbs) : CString(_T("holds"));
+	v[YMRowRelease] = FormatTime(t.release);
+	number(YMRowRateScale, reg[2] >> 6);
+	if(m_isOPM)
+		number(YMRowExtra, reg[4] >> 6);
+	else if(reg[6] & 8)
+		v[YMRowExtra].Format(_T("mode %d"), reg[6] & 7);
+	else
+		v[YMRowExtra] = _T("off");
+	SetTextIfChanged(m_rowLabel[YMRowExtra], m_isOPM ? _T("Detune 2") : _T("SSG-EG"));
+	if(m_opzExtra)
+	{
+		number(YMRowFine, fine);
+		number(YMRowFine + 1, (*m_opzExtra)[4 + op] >> 6);
+		number(YMRowFine + 2, (*m_opzExtra)[4 + op] & 7);
+	}
+	for(const FMLfoField field : LfoSliders)
+		v[YMRowLfo + field] = LfoText(field);
+	for(int row = 0; row < YMRowCount; row++)
+	{
+		if(m_rowValue[row].m_hWnd)
+			SetTextIfChanged(m_rowValue[row], v[row]);
 	}
 }
 
@@ -1360,6 +1342,45 @@ OPLPatch MakeOPLPreset(const OPLPresetOp &a, const OPLPresetOp &b, int feedback,
 		patch[6 + i] = static_cast<uint8>((op.sustain << 4) | op.release);
 	}
 	patch[10] = static_cast<uint8>((feedback << 1) | (additive ? OPL::CONNECTION_BIT : 0));
+	return patch;
+}
+
+struct YMPresetOp { int multiple, level, attack, decay, sustainRate, sustainLevel, release, keyScale = 0, detune = 0; };
+struct YMPreset { const TCHAR *name; int algorithm, feedback; YMPresetOp op[4]; };
+
+// Одни на YM2612, YM2151 и YM2414: регистры операторов у них общие. level —
+// ослабление по 0,75 дБ, sustainLevel — по 3 дБ, скорости — как в регистрах.
+const YMPreset YMPresets[] =
+{
+	{_T("Piano"), 4, 4, {{1, 34, 31, 11, 6, 4, 6, 1}, {1, 8, 31, 9, 7, 4, 7, 1}, {3, 46, 31, 13, 7, 5, 6, 1}, {1, 10, 31, 9, 7, 4, 7, 1, 1}}},
+	{_T("Electric piano"), 4, 0, {{14, 48, 31, 14, 8, 12, 6, 1}, {1, 9, 31, 9, 7, 4, 7, 1}, {1, 42, 31, 11, 7, 5, 6, 1}, {1, 9, 31, 9, 7, 3, 7, 1, 1}}},
+	{_T("Organ"), 7, 3, {{0, 17, 31, 0, 0, 0, 11}, {1, 11, 31, 0, 0, 0, 11}, {2, 15, 31, 0, 0, 0, 11}, {4, 23, 31, 0, 0, 0, 11}}},
+	{_T("Bass"), 0, 5, {{1, 30, 31, 12, 4, 3, 9}, {1, 42, 31, 11, 4, 4, 9}, {1, 34, 31, 10, 4, 3, 9}, {1, 3, 31, 7, 4, 2, 9}}},
+	{_T("Slap bass"), 3, 5, {{3, 34, 31, 16, 9, 6, 9}, {1, 38, 31, 13, 7, 5, 9}, {2, 40, 31, 15, 8, 6, 9}, {1, 3, 31, 10, 8, 4, 10}}},
+	{_T("Lead"), 4, 5, {{2, 28, 31, 0, 0, 0, 9}, {1, 9, 28, 7, 0, 1, 9, 0, 1}, {1, 30, 31, 0, 0, 0, 9}, {1, 9, 28, 7, 0, 1, 9, 0, -1}}},
+	{_T("Strings"), 4, 5, {{1, 36, 14, 5, 0, 2, 5}, {1, 9, 13, 5, 0, 1, 6, 0, 3}, {1, 38, 14, 5, 0, 2, 5}, {1, 9, 13, 5, 0, 1, 6, 0, -3}}},
+	{_T("Brass"), 4, 6, {{1, 32, 16, 9, 0, 3, 8}, {1, 9, 19, 8, 0, 1, 9, 0, 1}, {1, 34, 16, 9, 0, 3, 8}, {1, 9, 19, 8, 0, 1, 9, 0, -1}}},
+	{_T("Flute"), 4, 2, {{1, 52, 17, 8, 0, 3, 8}, {1, 5, 17, 7, 0, 1, 8}, {1, 60, 17, 8, 0, 3, 8}, {2, 26, 18, 8, 0, 2, 8}}},
+	{_T("Bell"), 4, 0, {{7, 36, 31, 8, 6, 6, 4}, {2, 9, 31, 9, 7, 5, 4}, {11, 44, 31, 10, 7, 6, 4}, {4, 14, 31, 10, 8, 5, 4, 0, 2}}},
+	{_T("Pluck"), 4, 5, {{3, 36, 31, 17, 11, 9, 8, 1}, {1, 8, 31, 13, 11, 7, 8, 1}, {1, 40, 31, 16, 11, 9, 8, 1}, {1, 10, 31, 13, 11, 7, 8, 1, 1}}},
+	{_T("Drum"), 4, 0, {{0, 24, 31, 19, 15, 12, 12}, {0, 6, 31, 16, 14, 10, 11}, {1, 30, 31, 22, 16, 12, 12}, {0, 10, 31, 17, 15, 10, 11}}},
+};
+
+OPN2Patch MakeYMPreset(const YMPreset &preset)
+{
+	OPN2Patch patch{};
+	patch[0] = static_cast<uint8>(preset.algorithm | (preset.feedback << 3));
+	for(int i = 0; i < 4; i++)
+	{
+		const YMPresetOp &op = preset.op[i];
+		uint8 *reg = &patch[1 + i * 7];
+		reg[0] = static_cast<uint8>(((op.detune >= 0 ? op.detune : 4 - op.detune) << 4) | op.multiple);
+		reg[1] = static_cast<uint8>(op.level);
+		reg[2] = static_cast<uint8>((op.keyScale << 6) | op.attack);
+		reg[3] = static_cast<uint8>(op.decay);
+		reg[4] = static_cast<uint8>(op.sustainRate);
+		reg[5] = static_cast<uint8>((op.sustainLevel << 4) | op.release);
+	}
 	return patch;
 }
 
@@ -1461,62 +1482,6 @@ OPLInstrDlg::~OPLInstrDlg()
 }
 
 
-namespace
-{
-struct OPN2Param
-{
-	uint8 reg, shift, mask;
-};
-
-constexpr OPN2Param Algorithm{0, 0, 7}, Feedback{0, 3, 7};
-constexpr int OPN2Rows = 9;   // параметров в операторе, нарисованных в ресурсах
-constexpr int OPN2AmRows = 1;  // ряд флажка AM под операторами
-constexpr int OPN2EnvRows = 3;  // график огибающей под флажком AM
-constexpr int OPN2LayoutRows = OPN2Rows + 1 + OPN2AmRows + OPN2EnvRows;  // плюс SSG-EG / Detune 2, флажок AM и огибающая
-constexpr int ExtraLabelId = 2700, ExtraSliderId = 2710, RandomButtonId = 2720, ConvertButtonId = 2721, AlgorithmViewId = 2724, EnvelopeViewId = 2725;
-// Мьют 2760-2763, соло 2764-2767, значения ползунков 2770 + оператор * 9 + ряд.
-constexpr int OpMuteId = 2760, OpSoloId = 2764, ValueTextId = 2770;
-// Формы волны операторов YM2414 2810-2813.
-constexpr int OpzWaveId = 2810;
-// Поля YM2414: подписи 2820+, ползунки 2834+ (оператор * 3 + поле), списки способа задания частоты 2850-2853.
-constexpr int OpzLabelId = 2820, OpzSliderId = 2834, OpzFreqModeId = 2850, OPZRows = 3;
-constexpr int OpzRanges[OPZRows] = {15, 3, 7};
-constexpr const TCHAR *OpzNames[OPZRows] = {_T("Fine Multiplier"), _T("EG Shift"), _T("Reverb")};
-// Высота полосы со схемой алгоритма (в единицах диалога).
-constexpr int AlgorithmRowDLU = 58;
-// Строка LFO: подписи 2730+, ползунки 2740+ (по полю FMLfo), флажок «задать
-// LFO чипа» 2732, флажки AM операторов 2750-2753.
-constexpr int LfoLabelId = 2730, LfoSliderId = 2740, LfoSetChipId = 2732, AmCheckId = 2750;
-// Какие поля FMLfo показываются ползунками и в каком порядке.
-constexpr FMLfoField LfoSliders[] = {FMLfoAMS, FMLfoFMS, FMLfoRate, FMLfoAMD, FMLfoPMD, FMLfoWave};
-constexpr int OPN2MinRow = 16;
-// Выше этого ряды разъезжаются впустую: на развёрнутом окне между слайдерами
-// получались пустые полосы в полсотни пикселей. Лишнюю высоту лучше оставить
-// пустой под рамками.
-constexpr int OPN2MaxRow = 36;
-constexpr OPN2Param OperatorParams[] = {
-	{0, 0, 15}, {0, 4, 7}, {1, 0, 127}, {2, 6, 3}, {2, 0, 31},
-	{3, 0, 31}, {4, 0, 31}, {5, 4, 15}, {5, 0, 15},
-};
-
-template<typename Callback>
-void ForEachOPN2Param(Callback callback)
-{
-	int id = IDC_OPN2_FIRST;
-	callback(id++, Algorithm);
-	callback(id++, Feedback);
-	for(uint8 op = 0; op < 4; op++)
-	{
-		for(auto param : OperatorParams)
-		{
-			param.reg += 1 + op * 7;
-			callback(id++, param);
-		}
-	}
-}
-} // namespace
-
-
 BOOL OPLInstrDlg::OnInitDialog()
 {
 	DialogBase::OnInitDialog();
@@ -1527,38 +1492,7 @@ BOOL OPLInstrDlg::OnInitDialog()
 			GetDlgItem(id)->SendMessage(TBM_SETRANGEMAX, TRUE, param.mask);
 		});
 
-		CRect client;
-		GetClientRect(client);
-		m_designed = client.Size();
-		const auto remember = [this](int id)
-		{
-			if(const CWnd *wnd = GetDlgItem(id))
-			{
-				CRect rect;
-				wnd->GetWindowRect(rect);
-				ScreenToClient(rect);
-				m_designedRects[id] = rect;
-			}
-		};
 		CreateExtraControls();
-		remember(IDC_OPN2_ALGLABEL);
-		remember(IDC_OPN2_FBLABEL);
-		remember(IDC_OPN2_FIRST);
-		remember(IDC_OPN2_FIRST + 1);
-		for(int op = 0; op < 4; op++)
-		{
-			remember(IDC_OPN2_GROUP1 + op);
-			for(int row = 0; row < OPN2Rows; row++)
-			{
-				remember(IDC_OPN2_LABEL1 + op * OPN2Rows + row);
-				remember(IDC_OPN2_FIRST + 2 + op * OPN2Rows + row);
-			}
-		}
-		// Минимум нарочно меньше нарисованного: вкладке сэмплов часто достаётся
-		// полоса ниже диалога, и тогда нижние ряды уезжали бы за край.
-		CRect algoRow(0, 0, 0, AlgorithmRowDLU);
-		MapDialogRect(algoRow);
-		m_minimumHeight = m_designedRects[IDC_OPN2_GROUP1].top + 24 + algoRow.Height() + OPN2LayoutRows * OPN2MinRow + 20;
 		return TRUE;
 	}
 	CreateExtraControls();
@@ -1591,295 +1525,231 @@ void OPLInstrDlg::OnSize(UINT type, int cx, int cy)
 
 CSize OPLInstrDlg::GetPreferredSize() const
 {
-	if(!m_isOPN2 || m_designedRects.empty())
-		return m_windowSize;
-	// YM2612 при 100%: ползунок ~110 диалоговых единиц, ряд ~12 — рядом с
-	// редактором OPL он выглядит соразмерно, а Total Level ещё различим.
-	CRect unit(0, 0, 110, 12);
-	const_cast<OPLInstrDlg *>(this)->MapDialogRect(unit);
-	const CRect &group = m_designedRects.at(IDC_OPN2_GROUP1);
-	const CRect &label = m_designedRects.at(IDC_OPN2_LABEL1);
-	const int column = 5 + label.Width() + unit.Width() + 9;
-	const int rowTop = label.top - group.top;
-	CRect lfoRow(0, 0, 0, 16);
-	const_cast<OPLInstrDlg *>(this)->MapDialogRect(lfoRow);
-	CRect algoRow(0, 0, 0, AlgorithmRowDLU);
-	const_cast<OPLInstrDlg *>(this)->MapDialogRect(algoRow);
-	return CSize(group.left * 2 + column * 4, group.top + lfoRow.Height() + algoRow.Height() + rowTop + OPN2LayoutRows * std::max<int>(unit.Height(), OPN2MinRow) + 20);
+	return m_windowSize;
 }
 
 
-// Редактор OPL: сверху заготовки и переводы, под ними схема, ниже — один,
-// выбранный на схеме оператор. Координаты заданы в единицах диалога и
-// растягиваются вместе с окном; высота строк с текстом постоянная.
-void OPLInstrDlg::LayoutOPL()
+// Расстановка элементов одним пакетом: по одному каждое перемещение — отдельный
+// проход через систему и перерисовка. Координаты в единицах диалога, вместе с
+// окном они растягиваются; высота строк с текстом постоянная.
+class OPLInstrDlg::Placer
 {
-	if(!::IsWindow(m_hWnd) || m_windowSize.cx <= 0 || m_windowSize.cy <= 0 || !m_waveView.m_hWnd)
-		return;
-	CRect client;
-	GetClientRect(client);
-	const double sx = std::max(1.0, static_cast<double>(client.Width()) / m_windowSize.cx);
-	const double sy = std::max(1.0, static_cast<double>(client.Height()) / m_windowSize.cy);
-	HDWP batch = ::BeginDeferWindowPos(80);
+public:
+	Placer(OPLInstrDlg &dlg, int count)
+		: m_dlg(dlg)
+	{
+		CRect client;
+		dlg.GetClientRect(client);
+		m_sx = std::max(1.0, static_cast<double>(client.Width()) / dlg.m_windowSize.cx);
+		m_sy = std::max(1.0, static_cast<double>(client.Height()) / dlg.m_windowSize.cy);
+		m_batch = ::BeginDeferWindowPos(count);
+	}
+	~Placer()
+	{
+		if(m_batch != nullptr)
+			::EndDeferWindowPos(m_batch);
+	}
 	// stretch — тянуть и высоту (картинки и рамка), иначе по центру строки.
-	const auto place = [&](HWND hwnd, int x, int y, int w, int h, bool show = true, bool stretch = false, int dropHeight = 0)
+	void operator()(HWND hwnd, int x, int y, int w, int h, bool show = true, bool stretch = false, int dropHeight = 0)
 	{
 		if(!hwnd)
 			return;
 		CRect r(x, y, x + w, y + h);
-		MapDialogRect(r);
-		int height = stretch ? mpt::saturate_round<int>(r.Height() * sy) : r.Height();
-		const int top = stretch ? mpt::saturate_round<int>(r.top * sy) : mpt::saturate_round<int>((r.top + r.Height() / 2.0) * sy - height / 2.0);
+		m_dlg.MapDialogRect(r);
+		int height = stretch ? mpt::saturate_round<int>(r.Height() * m_sy) : r.Height();
+		const int top = stretch ? mpt::saturate_round<int>(r.top * m_sy) : mpt::saturate_round<int>((r.top + r.Height() / 2.0) * m_sy - height / 2.0);
 		height += dropHeight;
 		const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW);
-		const int left = mpt::saturate_round<int>(r.left * sx), width = mpt::saturate_round<int>(r.Width() * sx);
-		if(batch != nullptr)
-			batch = ::DeferWindowPos(batch, hwnd, nullptr, left, top, width, height, flags);
-		if(batch == nullptr)
+		const int left = mpt::saturate_round<int>(r.left * m_sx), width = mpt::saturate_round<int>(r.Width() * m_sx);
+		if(m_batch != nullptr)
+			m_batch = ::DeferWindowPos(m_batch, hwnd, nullptr, left, top, width, height, flags);
+		if(m_batch == nullptr)
 			::SetWindowPos(hwnd, nullptr, left, top, width, height, flags);
-	};
-
-	place(m_preset, 6, 5, 76, 13, true, false, 250);
-	place(m_randomButton, 85, 5, 36, 13);
-	place(m_fourOpCheck, 126, 6, 84, 11);
-	place(m_toOPN2Button, 214, 5, 46, 13);
-	place(m_toOPMButton, 262, 5, 46, 13);
-	place(m_toOPZButton, 310, 5, 46, 13);
-	place(m_toOFM8Button, 358, 5, 46, 13);
-	place(m_algorithmView, 6, 23, 398, 92, true, true);
-
-	constexpr int panel = 119, left = 14, right = 208;
-	const int shown = m_selectedOp & 1;
-	const bool more = m_showAdvanced;
-	const auto row = [&](int index, HWND slider, int x, int y, bool on, bool show = true)
-	{
-		place(slider, x + 50, y, 98, 12, on && show);
-		// Подпись у строки одна на два набора ползунков.
-		if(!on)
-			return;
-		place(m_oplLabel[index], x, y + 2, 50, 8, show);
-		place(m_oplValue[index], x + 149, y + 2, 37, 8, show);
-	};
-	for(int op = 0; op < 2; op++)
-	{
-		const bool on = op == shown;
-		place(m_operatorFrame[op], 6, panel, 398, more ? 179 : 107, on, true);
-		row(OPLRowLevel, m_volume[op], left, panel + 34, on);
-		row(OPLRowFrequency, m_freqMultiplier[op], left, panel + 49, on);
-		place(m_envelopeView[op], right, panel + 12, 188, 74, on, true);
-		place(m_sustain[op], right, panel + 90, 100, 10, on);
-		row(OPLRowAttack, m_attackRate[op], left, panel + 108, on, more);
-		row(OPLRowDecay, m_decayRate[op], left, panel + 124, on, more);
-		row(OPLRowSustain, m_sustainLevel[op], left, panel + 140, on, more);
-		row(OPLRowRelease, m_releaseRate[op], left, panel + 156, on, more);
-		row(OPLRowKeyScale, m_levelScaling[op], right, panel + 108, on, more);
-		place(m_scaleEnv[op], right, panel + 126, 180, 10, on && more);
-		place(m_vibrato[op], right, panel + 141, 180, 10, on && more);
-		place(m_tremolo[op], right, panel + 156, 180, 10, on && more);
-		place(m_waveform[op], 0, 0, 10, 10, false);
 	}
-	place(m_waveView, left, panel + 12, 187, 18, true, true);
-	// Обратная связь у голоса одна, у первого оператора.
-	row(OPLRowFeedback, m_feedback, left, panel + 64, true, m_selectedOp == 0);
-	place(m_advancedButton, left, panel + 88, 60, 13);
-	place(m_additive, 0, 0, 10, 10, false);
-	if(batch != nullptr)
-		::EndDeferWindowPos(batch);
+	void Hide(HWND hwnd) { (*this)(hwnd, 0, 0, 10, 10, false); }
+
+private:
+	OPLInstrDlg &m_dlg;
+	double m_sx, m_sy;
+	HDWP m_batch;
+};
+
+
+// Редактор OPL: сверху заготовки и переводы, под ними схема, ниже — один,
+// выбранный на схеме оператор.
+void OPLInstrDlg::LayoutOPL()
+{
+	if(!::IsWindow(m_hWnd) || m_windowSize.cx <= 0 || m_windowSize.cy <= 0 || !m_waveView.m_hWnd)
+		return;
+	{
+		Placer place(*this, 80);
+		place(m_preset, 6, 5, 76, 13, true, false, 250);
+		place(m_randomButton, 85, 5, 36, 13);
+		place(m_fourOpCheck, 126, 6, 84, 11);
+		place(m_toOPN2Button, 214, 5, 46, 13);
+		place(m_toOPMButton, 262, 5, 46, 13);
+		place(m_toOPZButton, 310, 5, 46, 13);
+		place(m_toOFM8Button, 358, 5, 46, 13);
+		place(m_algorithmView, 6, 23, 398, 92, true, true);
+
+		constexpr int panel = 119, left = 14, right = 208;
+		const int shown = m_selectedOp & 1;
+		const bool more = m_showAdvanced;
+		const auto row = [&](int index, HWND slider, int x, int y, bool on, bool show = true)
+		{
+			place(slider, x + 50, y, 98, 12, on && show);
+			// Подпись у строки одна на два набора ползунков.
+			if(!on)
+				return;
+			place(m_rowLabel[index], x, y + 2, 50, 8, show);
+			place(m_rowValue[index], x + 149, y + 2, 37, 8, show);
+		};
+		for(int op = 0; op < 2; op++)
+		{
+			const bool on = op == shown;
+			place(m_operatorFrame[op], 6, panel, 398, more ? 179 : 107, on, true);
+			row(OPLRowLevel, m_volume[op], left, panel + 34, on);
+			row(OPLRowFrequency, m_freqMultiplier[op], left, panel + 49, on);
+			place(m_envelopeView[op], right, panel + 12, 188, 74, on, true);
+			place(m_sustain[op], right, panel + 90, 100, 10, on);
+			row(OPLRowAttack, m_attackRate[op], left, panel + 108, on, more);
+			row(OPLRowDecay, m_decayRate[op], left, panel + 124, on, more);
+			row(OPLRowSustain, m_sustainLevel[op], left, panel + 140, on, more);
+			row(OPLRowRelease, m_releaseRate[op], left, panel + 156, on, more);
+			row(OPLRowKeyScale, m_levelScaling[op], right, panel + 108, on, more);
+			place(m_scaleEnv[op], right, panel + 126, 180, 10, on && more);
+			place(m_vibrato[op], right, panel + 141, 180, 10, on && more);
+			place(m_tremolo[op], right, panel + 156, 180, 10, on && more);
+			place(m_waveform[op], 0, 0, 10, 10, false);
+		}
+		place(m_waveView, left, panel + 12, 187, 18, true, true);
+		// Обратная связь у голоса одна, у первого оператора.
+		row(OPLRowFeedback, m_feedback, left, panel + 64, true, m_selectedOp == 0);
+		place(m_advancedButton, left, panel + 88, 60, 13);
+		place(m_additive, 0, 0, 10, 10, false);
+	}
 	Invalidate(TRUE);
 }
 
 
-// Крутилки нарисованы под фиксированный размер и не пользовались свободным
-// местом: на широкой вкладке слайдер в 55 единиц это полсотни пикселей на
-// 127 шагов Total Level. Теперь колонки операторов делят всю ширину, а ряды
-// всю высоту.
+// Редактор YM: те же места, что у OPL. Видны ползунки одного оператора,
+// наборы остальных спрятаны и хранят их значения.
 void OPLInstrDlg::LayoutOPN2()
 {
-	if(!::IsWindow(m_hWnd) || m_designedRects.empty())
+	if(!::IsWindow(m_hWnd) || !m_waveView.m_hWnd || m_windowSize.cx <= 0)
 		return;
 	CRect client;
 	GetClientRect(client);
-	if(client.Width() < 240 || client.Height() < 80)
-		return;
-	const bool isOPZ = m_opzExtra != nullptr;
-	if(client.Size() == m_layoutSize && m_isOPM == m_layoutOPM && isOPZ == m_layoutOPZ)
+	const bool isOPZ = m_opzExtra != nullptr, more = m_showAdvanced;
+	if(client.Size() == m_layoutSize && m_isOPM == m_layoutOPM && isOPZ == m_layoutOPZ && m_selectedOp == m_layoutOp && more == m_layoutAdvanced)
 		return;
 	m_layoutSize = client.Size();
 	m_layoutOPM = m_isOPM;
 	m_layoutOPZ = isOPZ;
-
-	// Все окна двигаются одним пакетом: по одному каждое перемещение — отдельный
-	// проход через систему и перерисовка (на ~150 окнах это сотни миллисекунд).
-	HDWP batch = ::BeginDeferWindowPos(160);
-	const auto move = [&](HWND hwnd, int x, int y, int width, int height)
+	m_layoutOp = m_selectedOp;
+	m_layoutAdvanced = more;
+	m_advancedButton.SetCheck(more ? BST_CHECKED : BST_UNCHECKED);
 	{
-		constexpr UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
-		if(batch != nullptr)
-			batch = ::DeferWindowPos(batch, hwnd, nullptr, x, y, width, height, flags);
-		if(batch == nullptr)
-			::SetWindowPos(hwnd, nullptr, x, y, width, height, flags);
-	};
-	const auto place = [&](int id, int x, int y, int width, int height)
-	{
-		if(HWND hwnd = ::GetDlgItem(m_hWnd, id))
-			move(hwnd, x, y, width, height);
-	};
-	const CRect &group = m_designedRects[IDC_OPN2_GROUP1];
-	const CRect &label = m_designedRects[IDC_OPN2_LABEL1];
-	const int margin = group.left;
-	const int labelWidth = label.Width();
-	// Редактор заполняет своё окно, а размер окна задаёт вид сэмпла по
-	// масштабу (лупы на панели): так и на полном экране размер выбирается.
-	const int columnWidth = (client.Width() - margin * 2) / 4;
-	const int usedWidth = columnWidth * 4;
-	// Под строкой алгоритма — строка LFO, рамки операторов опускаются на неё.
-	CRect lfoRow(0, 0, 0, 16);
-	MapDialogRect(lfoRow);
-	CRect algoRow(0, 0, 0, AlgorithmRowDLU);
-	MapDialogRect(algoRow);
-	const int groupTop = group.top + lfoRow.Height() + algoRow.Height();
-	if(m_algorithmView.m_hWnd)
-		move(m_algorithmView.m_hWnd, margin, group.top + lfoRow.Height(), std::min(usedWidth, algoRow.Height() * 6), algoRow.Height() - 4);
-	const int rowTop = label.top - group.top;
-	const int available = client.Height() - groupTop - 6 - rowTop - 8;
-	const int opzRows = isOPZ ? OPZRows : 0;
-	const int layoutRows = OPN2LayoutRows + opzRows;
-	const int amRow = OPN2Rows + 1 + opzRows;
-	const int rowHeight = std::max(available / layoutRows, OPN2MinRow);
-	// Рамка кончается сразу под последним рядом, а не тянется до низа окна.
-	const int groupHeight = rowTop + layoutRows * rowHeight + 8;
+		Placer place(*this, 160);
+		const auto item = [this](int id) { return ::GetDlgItem(m_hWnd, id); };
+		place(m_preset, 6, 5, 76, 13, true, false, 250);
+		place(m_randomButton, 85, 5, 36, 13);
+		place(item(2558), 130, 8, 90, 9);
+		place(m_convertButton, 262, 5, 46, 13);
+		place(m_toOPLButton, 310, 5, 46, 13);
+		place(m_toOFM8Button, 358, 5, 46, 13);
+		place(m_algorithmView, 6, 23, 398, 86, true, true);
+		place.Hide(item(IDC_OPN2_FIRST));
 
-	// Верхний ряд: алгоритм и обратная связь делят ширину пополам.
-	// Ползунок алгоритма начинается после своей подписи и кончается перед
-	// подписью обратной связи. Раньше его ширина считалась от края окна, и он
-	// наезжал на подпись Feedback, так что её не было видно.
-	const CRect &algSlider = m_designedRects[IDC_OPN2_FIRST];
-	CRect buttonSize(0, 0, 44, 13);
-	MapDialogRect(buttonSize);
-	const int buttonLeft = margin + usedWidth - buttonSize.Width();
-	const int algStart = m_designedRects[IDC_OPN2_ALGLABEL].right + 6;
-	const int fbLabel = std::max(margin + usedWidth / 2 + 6, algStart + 46);
-	place(IDC_OPN2_FIRST, algStart, algSlider.top, std::max(fbLabel - 12 - algStart, 40), algSlider.Height());
-	place(IDC_OPN2_FBLABEL, fbLabel, m_designedRects[IDC_OPN2_FBLABEL].top,
-		m_designedRects[IDC_OPN2_FBLABEL].Width(), m_designedRects[IDC_OPN2_FBLABEL].Height());
-	const int fbStart = fbLabel + m_designedRects[IDC_OPN2_FBLABEL].Width() + 6;
-	CRect convertSize(0, 0, 50, 13);
-	MapDialogRect(convertSize);
-	const int convertLeft = buttonLeft - convertSize.Width() - 4;
-	const int toOPLLeft = convertLeft - buttonSize.Width() - 4;
-	const int toOFM8Left = toOPLLeft - buttonSize.Width() - 4;
-	place(ToOFM8Id, toOFM8Left, algSlider.top - 1, buttonSize.Width(), buttonSize.Height());
-	place(YMToOPLId, toOPLLeft, algSlider.top - 1, buttonSize.Width(), buttonSize.Height());
-	place(IDC_OPN2_FIRST + 1, fbStart, algSlider.top, std::max(toOFM8Left - 10 - fbStart, 40), algSlider.Height());
-	place(ConvertButtonId, convertLeft, algSlider.top - 1, convertSize.Width(), convertSize.Height());
-	place(RandomButtonId, buttonLeft, algSlider.top - 1, buttonSize.Width(), buttonSize.Height());
+		constexpr int panel = 113, left = 14, right = 208;
+		place(m_operatorFrame[0], 6, panel, 398, more ? 193 : 108, true, true);
+		place(m_waveView, left, panel + 11, 187, 18, isOPZ, true);
+		place(m_advancedButton, left, panel + 89, 60, 13);
 
-	// Строка LFO: подпись, ползунок, подпись, ползунок… и флажок перед
-	// общими параметрами чипа. У YM2612 общих параметров только скорость.
-	{
-		const int y = algSlider.top + lfoRow.Height();
-		const int sliders = m_isOPM ? 6 : 3;
-		CRect checkSize(0, 0, 62, 10);
-		MapDialogRect(checkSize);
-		int labelsWidth = 0;
-		for(int i = 0; i < sliders; i++)
-			labelsWidth += 34;
-		CRect labelUnit(0, 0, 34, 9);
-		MapDialogRect(labelUnit);
-		labelsWidth = labelUnit.Width() * sliders;
-		const int sliderWidth = std::max((usedWidth - labelsWidth - checkSize.Width() - 8 * sliders - 12) / sliders, 30);
-		int x = margin;
-		for(int i = 0; i < 6; i++)
+		// Строка: подпись, ползунок, значение. Наверху крупно, в Advanced — три столбца.
+		const auto wide = [&](int row, HWND slider, int y, bool show = true)
 		{
-			const FMLfoField field = LfoSliders[i];
-			const bool shown = i < sliders;
-			if(CWnd *w = GetDlgItem(LfoLabelId + field)) w->ShowWindow(shown ? SW_SHOW : SW_HIDE);
-			if(CWnd *w = GetDlgItem(LfoSliderId + field)) w->ShowWindow(shown ? SW_SHOW : SW_HIDE);
-			if(!shown)
-				continue;
-			if(field == FMLfoRate)
+			place(m_rowLabel[row], left, y + 2, 50, 8, show);
+			place(slider, left + 50, y, 98, 12, show);
+			place(m_rowValue[row], left + 149, y + 2, 37, 8, show);
+		};
+		const auto narrow = [&](int row, HWND slider, int column, int line, bool show = true)
+		{
+			show = show && more;
+			const int x = left + column * 130, y = panel + 105 + line * 12;
+			place(m_rowLabel[row], x, y + 2, 44, 8, show);
+			place(slider, x + 44, y, 50, 12, show);
+			place(m_rowValue[row], x + 94, y + 2, 31, 8, show);
+		};
+
+		for(int op = 0; op < 4; op++)
+		{
+			const int first = IDC_OPN2_FIRST + 2 + op * OPN2Rows;
+			if(op == m_selectedOp)
 			{
-				place(LfoSetChipId, x, y, checkSize.Width(), checkSize.Height());
-				x += checkSize.Width() + 6;
+				const int top = panel + (isOPZ ? 32 : 13), step = isOPZ ? 13 : 17;
+				wide(YMRowLevel, item(first + 2), top);
+				wide(YMRowFrequency, item(first + 0), top + step);
+				wide(YMRowDetune, item(first + 1), top + step * 2);
+				narrow(YMRowAttack, item(first + 4), 0, 0);
+				narrow(YMRowDecay, item(first + 5), 0, 1);
+				narrow(YMRowSustainLevel, item(first + 7), 0, 2);
+				narrow(YMRowSustainRate, item(first + 6), 0, 3);
+				narrow(YMRowRelease, item(first + 8), 0, 4);
+				narrow(YMRowRateScale, item(first + 3), 0, 5);
+				narrow(YMRowExtra, m_extraSlider[op], 1, 0);
+				for(int k = 0; k < OPZRows; k++)
+					narrow(YMRowFine + k, m_opzSlider[op][k], 1, 1 + k, isOPZ);
+				place(m_amCheck[op], left + 130, panel + 106 + (isOPZ ? 4 : 1) * 12, 125, 10, more);
+				place(m_envelopeView[op], right, panel + 11, 188, 74, true, true);
+				place(m_opSoloButton[op], right, panel + 89, 34, 13);
+				place(m_opMuteButton[op], right + 37, panel + 89, 34, 13);
+				place(m_opzFreqMode[op], right + 100, panel + 89, 88, 13, isOPZ, false, 100);
+			} else
+			{
+				for(int row = 0; row < OPN2Rows; row++)
+					place.Hide(item(first + row));
+				place.Hide(m_extraSlider[op]);
+				for(int k = 0; k < OPZRows; k++)
+					place.Hide(m_opzSlider[op][k]);
+				place.Hide(m_amCheck[op]);
+				place.Hide(m_envelopeView[op]);
+				place.Hide(m_opSoloButton[op]);
+				place.Hide(m_opMuteButton[op]);
+				place.Hide(m_opzFreqMode[op]);
 			}
-			place(LfoLabelId + field, x, y + 1, labelUnit.Width(), labelUnit.Height());
-			x += labelUnit.Width();
-			place(LfoSliderId + field, x, y - 1, sliderWidth, algSlider.Height());
-			x += sliderWidth + 8;
+			if(op > 0)
+				place.Hide(item(IDC_OPN2_GROUP1 + op));
+			place.Hide(m_opzWave[op]);
 		}
+		// Обратная связь у голоса одна, у первого оператора.
+		wide(YMRowFeedback, item(IDC_OPN2_FIRST + 1), panel + (isOPZ ? 32 + 39 : 13 + 51), m_selectedOp == 0);
+
+		// LFO — общий для всего голоса.
+		narrow(YMRowLfo + FMLfoAMS, m_lfoSlider[FMLfoAMS], 2, 0);
+		narrow(YMRowLfo + FMLfoFMS, m_lfoSlider[FMLfoFMS], 2, 1);
+		place(m_lfoSetChip, left + 260, panel + 106 + 24, 125, 10, more);
+		narrow(YMRowLfo + FMLfoRate, m_lfoSlider[FMLfoRate], 2, 3);
+		narrow(YMRowLfo + FMLfoAMD, m_lfoSlider[FMLfoAMD], 2, 4, m_isOPM);
+		narrow(YMRowLfo + FMLfoPMD, m_lfoSlider[FMLfoPMD], 2, 5, m_isOPM);
+		narrow(YMRowLfo + FMLfoWave, m_lfoSlider[FMLfoWave], 2, 6, m_isOPM);
 	}
-
-	for(int op = 0; op < 4; op++)
-	{
-		const int left = margin + op * columnWidth;
-		place(IDC_OPN2_GROUP1 + op, left, groupTop, columnWidth - 3, groupHeight);
-		{
-			CRect btn(0, 0, 11, 10);
-			MapDialogRect(btn);
-			const int bx = left + columnWidth - 3 - 6 - btn.Width() * 2 - 2;
-			place(OpSoloId + op, bx, groupTop - 1, btn.Width(), btn.Height());
-			place(OpMuteId + op, bx + btn.Width() + 2, groupTop - 1, btn.Width(), btn.Height());
-		}
-		for(int k = 0; k < OPZRows; k++)
-		{
-			if(!m_opzSlider[op][k].m_hWnd)
-				continue;
-			m_opzLabel[op][k].ShowWindow(isOPZ ? SW_SHOW : SW_HIDE);
-			m_opzSlider[op][k].ShowWindow(isOPZ ? SW_SHOW : SW_HIDE);
-		}
-		if(m_opzFreqMode[op].m_hWnd)
-			m_opzFreqMode[op].ShowWindow(isOPZ ? SW_SHOW : SW_HIDE);
-		for(int row = 0; row < layoutRows; row++)
-		{
-			const int y = groupTop + rowTop + row * rowHeight;
-			const int sliderLeft = left + 5 + labelWidth;
-			if(row > OPN2Rows && row < amRow)
-			{
-				// Ряды YM2414: подпись и ползунок, как у Detune 2.
-				const int k = row - OPN2Rows - 1;
-				place(OpzLabelId + op * OPZRows + k, left + 5, y, labelWidth, label.Height());
-				place(OpzSliderId + op * OPZRows + k, sliderLeft, y - 2, std::max(left + columnWidth - 9 - sliderLeft, 30), rowHeight - 4);
-				continue;
-			}
-			if(row == amRow)
-			{
-				// Флажок AM занимает весь ряд; у YM2414 ряд делят флажок AM
-				// и списки: чем задана частота и форма волны.
-				const int full = columnWidth - 14;
-				CRect amSize(0, 0, 24, 10);
-				MapDialogRect(amSize);
-				const int checkW = isOPZ ? amSize.Width() : full;
-				const int comboW = (full - checkW - 4) / 2;
-				place(AmCheckId + op, left + 5, y - 1, checkW, label.Height() + 2);
-				if(isOPZ)
-					place(OpzFreqModeId + op, left + 5 + checkW, y - 3, comboW, label.Height() * 8);
-				if(m_opzWave[op].m_hWnd)
-				{
-					place(OpzWaveId + op, left + 5 + checkW + comboW + 4, y - 3, comboW, label.Height() * 12);
-					m_opzWave[op].ShowWindow(isOPZ ? SW_SHOW : SW_HIDE);
-				}
-				continue;
-			}
-			if(row > amRow)
-			{
-				if(row == amRow + 1)
-					place(EnvelopeViewId + op, left + 5, y, columnWidth - 14, rowHeight * OPN2EnvRows - 4);
-				continue;
-			}
-			const bool extra = row == OPN2Rows;
-			CRect valueSize(0, 0, 32, 8);
-			MapDialogRect(valueSize);
-			const int valueW = extra ? 0 : valueSize.Width();
-			place(extra ? ExtraLabelId + op : IDC_OPN2_LABEL1 + op * OPN2Rows + row, left + 5, y, labelWidth, label.Height());
-			const int sliderW = std::max(left + columnWidth - 9 - sliderLeft - valueW, 30);
-			place(extra ? ExtraSliderId + op : IDC_OPN2_FIRST + 2 + op * OPN2Rows + row, sliderLeft, y - 2, sliderW, rowHeight - 4);
-			if(!extra)
-				place(ValueTextId + op * 9 + row, sliderLeft + sliderW, y, valueW, label.Height());
-		}
-	}
-	if(batch != nullptr)
-		::EndDeferWindowPos(batch);
 	Invalidate(TRUE);
+}
+
+
+void OPLInstrDlg::CreateRows(const TCHAR *const *names, int count)
+{
+	const CRect placeholder(0, 0, 10, 10);
+	for(int row = 0; row < count; row++)
+	{
+		if(!names[row][0])
+			continue;
+		m_rowLabel[row].Create(names[row], WS_CHILD | WS_VISIBLE | SS_LEFT, placeholder, this);
+		m_rowLabel[row].SetFont(GetFont());
+		m_rowValue[row].Create(_T(""), WS_CHILD | WS_VISIBLE | SS_RIGHT, placeholder, this);
+		m_rowValue[row].SetFont(GetFont());
+	}
 }
 
 
@@ -1887,26 +1757,36 @@ void OPLInstrDlg::CreateExtraControls()
 {
 	CFont *font = GetFont();
 	const CRect placeholder(0, 0, 10, 10);
+	m_waveView.Create(this, WaveViewId);
+	m_advancedButton.Create(_T("Advanced"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, AdvancedId);
+	m_advancedButton.SetFont(font);
+	m_preset.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, CRect(0, 0, 100, 250), this, PresetId);
+	m_preset.SetFont(font);
+	m_preset.AddString(_T("Presets"));
+	if(m_isOPN2)
+	{
+		for(const auto &preset : YMPresets)
+			m_preset.AddString(preset.name);
+	} else
+	{
+		for(const auto &preset : OPLPresets)
+			m_preset.AddString(preset.name);
+	}
+	m_preset.SetCurSel(0);
 	if(m_isOPN2)
 	{
 		for(int op = 0; op < 4; op++)
 		{
-			m_extraLabel[op].Create(_T("SSG-EG"), WS_CHILD | WS_VISIBLE | SS_LEFT, placeholder, this, ExtraLabelId + op);
-			m_extraLabel[op].SetFont(font);
 			m_extraSlider[op].Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | TBS_HORZ | TBS_TOOLTIPS, placeholder, this, ExtraSliderId + op);
 			m_extraSlider[op].SetRange(0, 8);
-			m_amCheck[op].Create(_T("AM (LFO tremolo)"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, placeholder, this, AmCheckId + op);
+			m_amCheck[op].Create(_T("Tremolo (LFO)"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, placeholder, this, AmCheckId + op);
 			m_amCheck[op].SetFont(font);
 			m_opzWave[op].Create(WS_CHILD | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, placeholder, this, OpzWaveId + op);
 			m_opzWave[op].SetFont(font);
-			// Формы волны YM2414 по номерам регистра.
-			for(const TCHAR *name : {_T("Sine"), _T("Sine\u00B2"), _T("Half sine"), _T("Half sine\u00B2"),
-				_T("Alternating"), _T("Alternating\u00B2"), _T("Camel"), _T("Camel\u00B2")})
-				m_opzWave[op].AddString(name);
+			for(int wave = 0; wave < 8; wave++)
+				m_opzWave[op].AddString(OPLWaveNames[FMWaveView::OPZWaves + wave]);
 			for(int k = 0; k < OPZRows; k++)
 			{
-				m_opzLabel[op][k].Create(OpzNames[k], WS_CHILD | SS_LEFT, placeholder, this, OpzLabelId + op * OPZRows + k);
-				m_opzLabel[op][k].SetFont(font);
 				m_opzSlider[op][k].Create(WS_CHILD | WS_TABSTOP | TBS_HORZ | TBS_TOOLTIPS, placeholder, this, OpzSliderId + op * OPZRows + k);
 				m_opzSlider[op][k].SetRange(0, OpzRanges[k]);
 			}
@@ -1915,23 +1795,48 @@ void OPLInstrDlg::CreateExtraControls()
 			for(const TCHAR *name : {_T("Ratio"), _T("Fixed Hz"), _T("Follow note"), _T("Fixed note")})
 				m_opzFreqMode[op].AddString(name);
 		}
-		static constexpr const TCHAR *lfoNames[] = {_T("AMS"), _T("FMS"), _T(""), _T("Rate"), _T("AM Depth"), _T("PM Depth"), _T("Wave")};
 		for(const FMLfoField field : LfoSliders)
 		{
-			m_lfoLabel[field].Create(lfoNames[field], WS_CHILD | WS_VISIBLE | SS_LEFT, placeholder, this, LfoLabelId + field);
-			m_lfoLabel[field].SetFont(font);
 			m_lfoSlider[field].Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | TBS_HORZ | TBS_TOOLTIPS, placeholder, this, LfoSliderId + field);
 		}
 		m_lfoSetChip.Create(_T("Set chip LFO"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, placeholder, this, LfoSetChipId);
 		m_lfoSetChip.SetFont(font);
 		m_algorithmView.Create(this, AlgorithmViewId);
+		m_algorithmView.m_selectOperator = [this](int op)
+		{
+			m_selectedOp = op;
+			if(!m_opn2Patch)
+				return;
+			SetRedraw(FALSE);
+			UpdateOperatorHelp(*m_opn2Patch);
+			LayoutOPN2();
+			SetRedraw(TRUE);
+			RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+		};
+		m_algorithmView.m_connect = [this](int algorithm)
+		{
+			GetDlgItem(IDC_OPN2_FIRST)->SendMessage(TBM_SETPOS, TRUE, algorithm);
+			OPN2ParamsChanged();
+		};
+		m_waveView.m_changed = [this](int wave)
+		{
+			m_opzWave[m_selectedOp].SetCurSel(wave);
+			OPN2ParamsChanged();
+		};
+		static constexpr const TCHAR *rowNames[YMRowCount] = {_T("Volume"), _T("Frequency"), _T("Detune"), _T("Feedback"),
+			_T("Attack"), _T("Decay"), _T("Sustain level"), _T("Fade"), _T("Release"), _T("Rate scale"), _T("SSG-EG"),
+			_T("Fine ratio"), _T("EG shift"), _T("Reverb"),
+			_T("Tremolo"), _T("Vibrato"), _T(""), _T("LFO rate"), _T("AM depth"), _T("PM depth"), _T("LFO wave")};
+		static_assert(YMRowLfo + FMLfoAMS == 14 && FMLfoFMS == 1 && FMLfoRate == 3 && FMLfoWave == 6);
+		CreateRows(rowNames, YMRowCount);
+		m_operatorFrame[0] = GetDlgItem(IDC_OPN2_GROUP1)->m_hWnd;
 		for(int op = 0; op < 4; op++)
 		{
 			m_envelopeView[op].Create(this, EnvelopeViewId + op);
 			// Перетаскивание графика двигает ползунки и правит патч как обычно.
 			m_envelopeView[op].m_changed = [this, op](int ar, int d1r, int d1l, int d2r, int rr)
 			{
-				const auto set = [&](int row, int value) { GetDlgItem(IDC_OPN2_FIRST + 2 + op * OPN2Rows + row)->SendMessage(TBM_SETPOS, TRUE, value); };
+				const auto set = [&](int row, int value) { GetDlgItem(IDC_OPN2_FIRST + 2 + op * OPN2Rows + row)->SendMessage(TBM_SETPOS, TRUE, OperatorParams[row].ToSlider(value)); };
 				set(4, ar);
 				set(5, d1r);
 				set(6, d2r);
@@ -1939,15 +1844,10 @@ void OPLInstrDlg::CreateExtraControls()
 				set(8, rr);
 				OPN2ParamsChanged();
 			};
-			m_opMuteButton[op].Create(_T("M"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpMuteId + op);
+			m_opMuteButton[op].Create(_T("Mute"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpMuteId + op);
 			m_opMuteButton[op].SetFont(font);
-			m_opSoloButton[op].Create(_T("S"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpSoloId + op);
+			m_opSoloButton[op].Create(_T("Solo"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpSoloId + op);
 			m_opSoloButton[op].SetFont(font);
-			for(int row = 0; row < 9; row++)
-			{
-				m_valueText[op][row].Create(_T(""), WS_CHILD | WS_VISIBLE | SS_RIGHT, placeholder, this, ValueTextId + op * 9 + row);
-				m_valueText[op][row].SetFont(font);
-			}
 		}
 	}
 	// Кнопка случайного патча, место ей даёт раскладка.
@@ -1996,30 +1896,15 @@ void OPLInstrDlg::CreateExtraControls()
 			ShowOPLPatch();
 		};
 		m_algorithmView.m_connect = [this](int connections) { SetOPLConnections(connections); };
-		m_waveView.Create(this, WaveViewId);
 		m_waveView.m_changed = [this](int wave)
 		{
 			m_waveform[m_selectedOp & 1].SetCurSel(wave);
 			ParamsChanged();
 		};
 		static constexpr const TCHAR *rowNames[OPLRowCount] = {_T("Volume"), _T("Frequency"), _T("Feedback"), _T("Attack"), _T("Decay"), _T("Sustain level"), _T("Release"), _T("Key scaling")};
-		for(int row = 0; row < OPLRowCount; row++)
-		{
-			m_oplLabel[row].Create(rowNames[row], WS_CHILD | WS_VISIBLE | SS_LEFT, placeholder, this);
-			m_oplLabel[row].SetFont(font);
-			m_oplValue[row].Create(_T(""), WS_CHILD | WS_VISIBLE | SS_RIGHT, placeholder, this);
-			m_oplValue[row].SetFont(font);
-		}
+		CreateRows(rowNames, OPLRowCount);
 		m_fourOpCheck.Create(_T("Four operators (OPL3)"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_CHECKBOX | enabled, placeholder, this, FourOpId);
 		m_fourOpCheck.SetFont(font);
-		m_advancedButton.Create(_T("Advanced"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, AdvancedId);
-		m_advancedButton.SetFont(font);
-		m_preset.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, CRect(0, 0, 100, 250), this, PresetId);
-		m_preset.SetFont(font);
-		m_preset.AddString(_T("Presets"));
-		for(const auto &preset : OPLPresets)
-			m_preset.AddString(preset.name);
-		m_preset.SetCurSel(0);
 		for(CWnd *child = GetWindow(GW_CHILD); child != nullptr; child = child->GetWindow(GW_HWNDNEXT))
 		{
 			CString caption;
@@ -2100,6 +1985,11 @@ void OPLInstrDlg::SetOPLConnections(int connections)
 void OPLInstrDlg::OnAdvanced()
 {
 	m_showAdvanced = m_advancedButton.GetCheck() != BST_UNCHECKED;
+	if(m_isOPN2)
+	{
+		LayoutOPN2();
+		return;
+	}
 	m_layoutAdvanced = m_showAdvanced;
 	LayoutOPL();
 }
@@ -2109,6 +1999,24 @@ void OPLInstrDlg::OnPreset()
 {
 	const int index = m_preset.GetCurSel() - 1;
 	m_preset.SetCurSel(0);
+	if(m_isOPN2 && m_opn2Patch && index >= 0 && index < static_cast<int>(std::size(YMPresets)))
+	{
+		PrepareUndo();
+		{
+			CriticalSection cs;
+			*m_opn2Patch = MakeYMPreset(YMPresets[index]);
+			if(m_fmLfo)
+				*m_fmLfo = DefaultFMLfo;
+			if(m_opzExtra)
+				*m_opzExtra = {};
+			if(m_opzTrack)
+				*m_opzTrack = {};
+		}
+		m_selectedOp = 3;
+		SetPatch(*m_opn2Patch, m_isOPM, *m_fmLfo, m_opMute, m_opzExtra, m_opzTrack);
+		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+		return;
+	}
 	if(!m_patch || index < 0 || index >= static_cast<int>(std::size(OPLPresets)))
 		return;
 	PrepareUndo();
@@ -2408,13 +2316,12 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 	SetRedraw(FALSE);
 	SetDlgItemText(2558, opz ? _T("YM2414 / OPZ") : opm ? _T("YM2151 / OPM") : _T("YM2612 / OPN2"));
 	m_isOPM = opm;
-	UpdateOperatorHelp(patch);
 	if(m_convertButton.m_hWnd)
 		m_convertButton.SetWindowText(opm ? _T("To YM2612") : _T("To YM2151"));
 	m_isOPM = opm;
 	ForEachOPN2Param([&](int id, OPN2Param param)
 	{
-		GetDlgItem(id)->SendMessage(TBM_SETPOS, TRUE, (patch[param.reg] >> param.shift) & param.mask);
+		GetDlgItem(id)->SendMessage(TBM_SETPOS, TRUE, param.ToSlider((patch[param.reg] >> param.shift) & param.mask));
 	});
 	UpdateFrequencySliders(patch);
 	for(int op = 0; op < 4; op++)
@@ -2424,14 +2331,12 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 		if(opm)
 		{
 			// YM2151: Detune 2, два старших бита регистра D2R.
-			m_extraLabel[op].SetWindowText(_T("Detune 2"));
 			m_extraSlider[op].SetRange(0, 3, TRUE);
 			m_extraSlider[op].SetPos(patch[1 + op * 7 + 4] >> 6);
 		} else
 		{
 			// YM2612: SSG-EG. 0 — выключен, 1–8 — режимы 0–7 (с битом включения).
 			const uint8 ssg = patch[1 + op * 7 + 6];
-			m_extraLabel[op].SetWindowText(_T("SSG-EG"));
 			m_extraSlider[op].SetRange(0, 8, TRUE);
 			m_extraSlider[op].SetPos((ssg & 8) ? (ssg & 7) + 1 : 0);
 		}
@@ -2440,12 +2345,9 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 	{
 		if(m_amCheck[op].m_hWnd)
 			m_amCheck[op].SetCheck((patch[1 + op * 7 + 3] & 0x80) ? BST_CHECKED : BST_UNCHECKED);
-		if(m_amCheck[op].m_hWnd)
-			m_amCheck[op].SetWindowText(opz ? _T("AM") : _T("AM (LFO tremolo)"));
 		if(m_opzWave[op].m_hWnd)
 		{
 			m_opzWave[op].SetCurSel(opz ? ((*opz)[op] >> 4) & 7 : 0);
-			m_opzWave[op].ShowWindow(opz ? SW_SHOW : SW_HIDE);
 		}
 		if(m_opzFreqMode[op].m_hWnd)
 		{
@@ -2460,7 +2362,6 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 	}
 	if(m_lfoSlider[FMLfoAMS].m_hWnd)
 	{
-		m_lfoLabel[FMLfoFMS].SetWindowText(opm ? _T("PMS") : _T("FMS"));
 		const int ranges[FMLfoFields] = {3, 7, 0, opm ? 255 : 7, 127, 127, 3};
 		for(const FMLfoField field : LfoSliders)
 		{
@@ -2470,8 +2371,12 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 		m_lfoSetChip.SetCheck((lfo[FMLfoFlags] & FMLfoSetChip) ? BST_CHECKED : BST_UNCHECKED);
 	}
 	m_fmLfo = &lfo;
+	// Другой инструмент: выбран последний оператор, он слышен всегда.
+	if(m_opn2Patch != &patch)
+		m_selectedOp = 3;
 	m_opn2Patch = &patch;
 	UpdateLfoEnable();
+	UpdateOperatorHelp(patch);
 	if(m_isOPN2)
 		LayoutOPN2();
 	SetRedraw(TRUE);
@@ -2562,7 +2467,10 @@ void OPLInstrDlg::UpdateFrequencySliders(const OPN2Patch &patch)
 		{
 			const uint8 reg = patch[1 + op * 7];
 			set(op, 0, 0, 15, reg & 15);
-			set(op, 1, 0, 7, (reg >> 4) & 7);
+			if(mode == OPZFixedHz || (m_opzExtra && (patch[1 + op * 7 + 2] & 0x20)))
+				set(op, 1, 0, 7, (reg >> 4) & 7);
+			else
+				set(op, 1, -3, 3, YMDetune(reg));
 		}
 		// Тонкий множитель у такого оператора занят частотой ноты.
 		if(m_opzSlider[op][0].m_hWnd)
@@ -2617,7 +2525,14 @@ void OPLInstrDlg::OPN2ParamsChanged()
 				return;
 			}
 		}
-		const auto value = GetDlgItem(id)->SendMessage(TBM_GETPOS);
+		int value = param.ToSlider(static_cast<int>(GetDlgItem(id)->SendMessage(TBM_GETPOS)));
+		if(const int index = id - IDC_OPN2_FIRST - 2; index >= 0 && index % OPN2Rows == 1
+			&& GetFrequencyMode(*m_opn2Patch, m_opzTrack, index / OPN2Rows) == OPZRatio && !(m_opzExtra && (patch[1 + index / OPN2Rows * 7 + 2] & 0x20)))
+		{
+			// Ползунок расстройки идёт от -3 до 3. «Минус ноль» из файла остаётся как был.
+			const uint8 old = patch[param.reg];
+			value = value == YMDetune(old) ? (old >> 4) & 7 : value >= 0 ? value : 4 - value;
+		}
 		patch[param.reg] = static_cast<uint8>((patch[param.reg] & ~(param.mask << param.shift)) | (value << param.shift));
 	});
 	for(int op = 0; op < 4; op++)
@@ -2804,36 +2719,19 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 		return m_envelopeView[id - EnvelopeViewId].Describe();
 	if(id == ConvertButtonId)
 		return m_isOPM ? _T("Move this instrument to the YM2612 (undo with Ctrl+Z)") : _T("Move this instrument to the YM2151 (undo with Ctrl+Z)");
-	if(id >= LfoSliderId && id < LfoSliderId + FMLfoFields && slider != nullptr)
+	if(id >= LfoSliderId && id < LfoSliderId + FMLfoFields)
 	{
-		const int pos = slider->GetPos();
-		switch(id - LfoSliderId)
-		{
-		case FMLfoAMS:
-			{
-				static constexpr const TCHAR *ams[] = {_T("0 dB"), _T("1.4 dB"), _T("5.9 dB"), _T("11.8 dB")};
-				return CString(_T("Tremolo depth (AMS): ")) + (m_isOPM ? mpt::cfmt::val(pos) : CString(ams[pos & 3]));
-			}
-		case FMLfoFMS:
-			{
-				static constexpr const TCHAR *fms[] = {_T("0"), _T("±3.4 cents"), _T("±6.7 cents"), _T("±10 cents"), _T("±14 cents"), _T("±20 cents"), _T("±40 cents"), _T("±80 cents")};
-				return CString(m_isOPM ? _T("Vibrato depth (PMS): ") : _T("Vibrato depth (FMS): ")) + (m_isOPM ? mpt::cfmt::val(pos) : CString(fms[pos & 7]));
-			}
-		case FMLfoRate:
-			{
-				if(m_isOPM)
-					return _T("LFO frequency (LFRQ): ") + mpt::cfmt::val(pos);
-				static constexpr const TCHAR *rates[] = {_T("3.98 Hz"), _T("5.56 Hz"), _T("6.02 Hz"), _T("6.37 Hz"), _T("6.88 Hz"), _T("9.63 Hz"), _T("48.1 Hz"), _T("72.2 Hz")};
-				return CString(_T("LFO speed: ")) + rates[pos & 7];
-			}
-		case FMLfoAMD: return _T("LFO AM depth: ") + mpt::cfmt::val(pos);
-		case FMLfoPMD: return _T("LFO PM depth: ") + mpt::cfmt::val(pos);
-		case FMLfoWave:
-			{
-				static constexpr const TCHAR *waves[] = {_T("saw"), _T("square"), _T("triangle"), _T("noise")};
-				return CString(_T("LFO waveform: ")) + waves[pos & 3];
-			}
-		}
+		static constexpr const TCHAR *names[FMLfoFields] = {_T("Tremolo depth of this voice (AMS): "), _T("Vibrato depth of this voice (FMS / PMS): "), _T(""),
+			_T("LFO speed: "), _T("LFO AM depth: "), _T("LFO PM depth: "), _T("LFO waveform: ")};
+		return names[id - LfoSliderId] + LfoText(id - LfoSliderId);
+	}
+	if(m_isOPN2 && slider != nullptr && id >= IDC_OPN2_FIRST + 2u && id < IDC_OPN2_FIRST + 2u + 4 * OPN2Rows)
+	{
+		// Значение регистра: его знают по другим редакторам.
+		static constexpr const TCHAR *names[OPN2Rows] = {_T("Multiplier"), _T("Detune"), _T("Total Level"), _T("Rate Scale"), _T("Attack Rate"), _T("Decay Rate"), _T("Sustain Rate"), _T("Sustain Level"), _T("Release Rate")};
+		const int row = (id - IDC_OPN2_FIRST - 2) % OPN2Rows;
+		text.Format(_T("%s: %d"), names[row], OperatorParams[row].ToSlider(slider->GetPos()));
+		return text;
 	}
 	if(id == LfoSetChipId)
 		return _T("When this instrument plays, it sets the chip's shared LFO. Otherwise the LFO keeps its current setting (Furnace default after reset).");
