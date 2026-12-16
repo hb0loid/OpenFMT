@@ -19,6 +19,7 @@
 #include <functional>
 #include "RandomKind.h"
 #include "../soundlib/FMToOFM8.h"
+#include "../soundlib/RandomLayers.h"
 #include "../soundlib/Sndfile.h"
 
 #include <random>
@@ -2741,66 +2742,13 @@ void OFM8InstrDlg::Randomize()
 {
 	if(!m_holder || !RandomSound::Parts || m_patch.locked == 0xFF)
 		return;
-	OFM8Patch patch = RandomSound::ChosenKind == RandomSound::Wild ? RandomWild() : RandomVoice(RandomSound::Random().PickKind(RandomSound::ChosenKind));
+	OFM8Patch patch = RandomSound::ChosenKind == RandomSound::Wild ? RandomWild() : RandomSound::LayeredOFM8(RandomSound::Random().PickKind(RandomSound::ChosenKind));
 	patch.gain = m_patch.gain;
 	patch = RandomSound::MixUnlocked(m_patch, patch, RandomSound::Parts);
 	PrepareUndo();
 	m_patch = patch;
 	SelectPlaced();
 	Commit();
-}
-
-
-// Голос выбранного вида — один или два четырёхоператорных слоя того же вида.
-OFM8Patch OFM8InstrDlg::RandomVoice(int kind)
-{
-	auto &random = RandomSound::Random();
-	const bool drum = kind >= RandomSound::Kick, wide = !drum && kind != RandomSound::Bass;
-	ModSample sample;
-	sample.Initialize(MOD_TYPE_MPT);
-	sample.uFlags.set(CHN_ADLIB);
-	sample.isOPN2 = true;
-	sample.opn2 = random.YM(kind, false);
-	OFM8Patch first = FMToOFM8::FromYM(sample);
-	random.Waves(first, kind);
-	// Слой либо повторяет первый с расстройкой, либо другой голос того же вида.
-	const bool layered = random.OneIn(wide ? 1 : 2), chorus = layered && !drum && random.OneIn(2);
-	OFM8Patch second = first;
-	if(!chorus)
-	{
-		sample.opn2 = random.YM(kind, false);
-		second = FMToOFM8::FromYM(sample);
-		random.Waves(second, kind);
-	}
-
-	OFM8Patch patch;
-	const int detune = wide ? random.Int(150, 700) : 0, pan = wide && random.OneIn(2) ? random.Int(8, 28) : 0;
-	for(int layer = 0; layer < (layered ? 2 : 1); layer++)
-	{
-		const OFM8Patch &source = layer ? second : first;
-		for(int i = 0; i < 4; i++)
-		{
-			auto &op = patch.ops[layer * 4 + i];
-			op = source.ops[i];
-			op.input = {};
-			for(int from = 0; from < 4; from++)
-				op.input[layer * 4 + from] = source.ops[i].input[from];
-			op.flags &= static_cast<uint8>(~(OFM8Patch::OpVolume | OFM8Patch::OpCutoff));
-			op.detune = static_cast<int16>(op.detune + (layer ? detune : -detune));
-			if(!op.output)
-				continue;
-			op.pan = static_cast<int8>(layer ? pan : -pan);
-			// Два слоя вместе — не громче одного; непохожий — чуть позади.
-			if(layered)
-				op.level = static_cast<uint8>(std::min<int>(op.level + 4 + (layer && !chorus ? 4 : 0), OFM8Patch::MaxLevel));
-		}
-	}
-	if(random.HasVibrato(kind))
-	{
-		patch.pitchLfoDepth = static_cast<uint16>(random.Int(30, 120));
-		patch.pitchLfoRate = static_cast<uint16>(random.Int(400, 650));
-	}
-	return patch;
 }
 
 

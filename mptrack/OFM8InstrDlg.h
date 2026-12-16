@@ -205,7 +205,6 @@ protected:
 	void ApplyMute();
 	void Randomize();
 	static OFM8Patch RandomWild();
-	static OFM8Patch RandomVoice(int kind);
 
 	BOOL PreTranslateMessage(MSG *msg) override;
 	afx_msg void OnPaint();

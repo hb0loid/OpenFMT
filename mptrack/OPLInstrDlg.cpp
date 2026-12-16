@@ -18,6 +18,7 @@
 #include "WindowMessages.h"
 #include "../soundlib/OPL.h"
 #include "../soundlib/FMVoice.h"
+#include "../soundlib/RandomLayers.h"
 #include "../soundlib/Sndfile.h"
 
 // GDI+
@@ -2577,18 +2578,8 @@ void OPLInstrDlg::Randomize()
 		StoreYMVoice(patch, extra, static_cast<uint8>(random.HasVibrato(kind) ? random.Int(1, 3) : 0));
 	} else if(!m_isOPN2 && m_patch)
 	{
-		const bool fourOp = m_oplPair && *m_oplPair;
-		OPLPatch patch = random.OPL2(kind, fourOp), pair{{}};
-		if(fourOp)
-		{
-			// Четыре оператора: два голоса одного вида вместе, второй тише.
-			const auto quieter = [](uint8 &level, int steps) { level = static_cast<uint8>(std::min((level & OPL::TOTAL_LEVEL_MASK) + steps, 63) | (level & OPL::KSL_MASK)); };
-			pair = random.OPL2(kind, true);
-			quieter(patch[3], 4);
-			quieter(pair[3], random.Int(5, 12));
-			pair[10] = OPL::CONNECTION_BIT;
-		}
-		StoreOPLVoice(patch, pair);
+		const auto voice = (m_oplPair && *m_oplPair) ? RandomSound::LayeredOPL(kind) : std::array<OPLPatch, 2>{random.OPL2(kind)};
+		StoreOPLVoice(voice[0], voice[1]);
 	}
 }
 

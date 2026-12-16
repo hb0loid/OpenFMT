@@ -496,14 +496,18 @@ void PSGInstrDlg::RandomizeKind(PSGPatch &patch, int kind)
 		{0, 6, 8, 40, 0, 60},     // Effect
 	};
 	const Shape &shape = Shapes[kind];
-	const bool noise = kind == Snare || kind == HiHat || (kind == Effect && random.OneIn(3));
+	// Перкуссия бывает трёх видов: барабан с падающим тоном, короткий стук повыше и шумовой удар.
+	enum { Drum, Block, Clap };
+	const int hit = kind == Percussion ? random.Int(0, 9) : 0, percussion = hit < 5 ? Drum : hit < 8 ? Block : Clap;
+	const bool noise = kind == Snare || kind == HiHat || percussion == Clap || (kind == Effect && random.OneIn(3));
 	if(patch.ay)
 		patch.ayDefaultMode = noise ? uint8(kind == Snare && random.OneIn(2) ? 3 : 2) : uint8(1);
 	else if(noise != (patch.lane == 3))
 		patch.lane = noise ? uint8(3) : uint8(0);
 
 	auto &vol = patch.macros[PSGPatch::Volume];
-	const int peak = random.Int(13, 15), attack = random.Int(shape.attackLow, shape.attackHigh), decay = random.Int(shape.decayLow, shape.decayHigh);
+	const int peak = random.Int(13, 15), attack = random.Int(shape.attackLow, shape.attackHigh);
+	const int decay = percussion == Block ? random.Int(2, 6) : random.Int(shape.decayLow, shape.decayHigh);
 	int sustain = peak * random.Int(shape.sustainLow, shape.sustainHigh) / 100;
 	if(sustain < 4)
 		sustain = 0;
@@ -521,12 +525,15 @@ void PSGInstrDlg::RandomizeKind(PSGPatch &patch, int kind)
 	{
 		if(kind != HiHat && random.OneIn(2))
 			arp.values = {random.Int(3, 7), 0};
+	} else if(kind == Percussion && percussion == Block)
+	{
+		arp.values = {random.Int(16, 28), random.Int(10, 16)};
 	} else if(kind == Kick || kind == Percussion)
 	{
-		// Высота падает.
-		const int step = kind == Kick ? random.Int(2, 5) : random.Int(1, 2);
-		for(int i = 0; i < decay; i++)
-			arp.values.push_back(-step * i);
+		// Высота падает сначала быстро, потом медленно.
+		const double depth = kind == Kick ? random.Int(20, 36) : random.Int(6, 16), speed = random.Int(15, 45) / 100.0;
+		for(int i = 0; i <= decay; i++)
+			arp.values.push_back(-static_cast<int>(std::lround(depth * (1.0 - std::exp(-speed * i)))));
 	} else if(kind == Snare)
 	{
 		for(int i = 0, steps = random.Int(4, 8); i < steps; i++)
