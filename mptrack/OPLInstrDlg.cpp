@@ -241,7 +241,7 @@ FMAlgorithmView::Geometry FMAlgorithmView::GetGeometry() const
 	const double outW = g.textHeight * 3.0, left = margin, right = optionsLeft - g.textHeight * 2.0;
 	const double rows = std::max(g.algo->rows, 1.0), maxRows = m_fourOp ? 3 : 2, maxCols = m_fourOp ? 4 : 2;
 	const double colStep = std::min((right - left - outW) / maxCols, g.textHeight * 9.0);
-	const double loop = g.textHeight * 0.7;  // место для петли обратной связи
+	const double loop = g.textHeight * 1.2;  // место для петли обратной связи
 	const double rowStep = std::min((bottom - margin - loop) / maxRows, g.textHeight * 4.0);
 	g.nodeW = std::min(colStep * 0.62, g.textHeight * 6.0);
 	g.nodeH = std::min(rowStep * 0.7, g.textHeight * 2.4);
@@ -428,9 +428,16 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 		}
 		if(m_feedback)
 		{
-			const float x = geo.node[0].X, y = geo.node[0].Y - halfH, w = halfW * 0.5f, h = geo.textHeight * 0.55f;
-			const Gdiplus::PointF loop[4] = {{x + w, y}, {x + w, y - h}, {x - w, y - h}, {x - w, y - unit}};
-			g.DrawLines(&arrowPen, loop, 4);
+			const float x = geo.node[0].X, y = geo.node[0].Y - halfH, w = halfW * 0.5f, h = geo.textHeight * 1.0f, head = unit * 3.5f;
+			// Наконечник отдельно: у пера он длиннее такого короткого отрезка и заваливается.
+			const float tip = y - unit * 1.5f;
+			const Gdiplus::PointF loop[4] = {{x + w, y}, {x + w, y - h}, {x - w, y - h}, {x - w, tip - head}};
+			Gdiplus::Pen loopPen(GdipColor(dim), unit * 1.5f);
+			loopPen.SetLineJoin(Gdiplus::LineJoinRound);
+			g.DrawLines(&loopPen, loop, 4);
+			const Gdiplus::PointF arrow[3] = {{x - w, tip}, {x - w - head, tip - head * 1.4f}, {x - w + head, tip - head * 1.4f}};
+			Gdiplus::SolidBrush arrowBrush(GdipColor(dim));
+			g.FillPolygon(&arrowBrush, arrow, 3);
 		}
 		Gdiplus::SolidBrush backBrush(GdipColor(back)), accentFill(GdipColor(accent, 50)), plainFill(GdipColor(text, 14));
 		for(int op = 0; op < geo.numOps; op++)
