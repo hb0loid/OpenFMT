@@ -44,7 +44,7 @@ public:
 	// Щелчок по оператору; новое соединение (номер алгоритма).
 	std::function<void(int op)> m_selectOperator;
 	std::function<void(int connections)> m_connect;
-	std::function<void(int op, CPoint screen)> m_operatorMenu;
+	std::function<void(int op)> m_toggleOperator;
 
 protected:
 	int m_algorithm = 0, m_feedback = 0;
@@ -210,7 +210,7 @@ class OPLInstrDlg : public DialogBase
 	void ApplyOperatorListen();
 	void ShowOperatorListen(uint8 *opMute);
 	uint8 MutedOperators() const;
-	void OnOperatorMenu(int op, CPoint screen);
+	void OnToggleOperator(int op);
 	// Подписи рамок (несущая / модулятор) и графики огибающих по патчу.
 	void UpdateOperatorHelp(const OPN2Patch &patch);
 	void UpdateOPLHelp(const OPLPatch &patch);

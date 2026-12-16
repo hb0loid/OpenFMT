@@ -2216,6 +2216,9 @@
     <ClCompile Include="..\..\mptrack\PSGInstrDlg.cpp">
       <Filter>mptrack</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\mptrack\RandomKind.cpp">
+      <Filter>mptrack</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\mptrack\OFM8InstrDlg.cpp">
       <Filter>mptrack</Filter>
     </ClCompile>

@@ -1,0 +1,427 @@
+/*
+ * RandomKind.cpp
+ * --------------
+ * Purpose: Options of the Random button of the FM and PSG instrument editors.
+ * Notes  : Панель под кнопкой: галочки с пояснениями и формы волны картинками.
+ *          Закрывается щелчком мимо или Esc. Рисуется сама, в цветах темы.
+ * Authors: OpenFMT contributors
+ * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
+ */
+
+#include "stdafx.h"
+#include "RandomKind.h"
+#include "Mainfrm.h"
+#include "OPLInstrDlg.h"
+#include "../soundlib/OFM8.h"
+
+// GDI+
+#include <atlbase.h>
+#if MPT_COMPILER_MSVC
+#pragma warning(push)
+#pragma warning(disable : 4458)  // declaration of 'x' hides class member
+#endif
+#include <gdiplus.h>
+#if MPT_COMPILER_MSVC
+#pragma warning(pop)
+#endif
+
+OPENMPT_NAMESPACE_BEGIN
+
+namespace RandomSound
+{
+
+namespace
+{
+
+struct PartText
+{
+	uint32 part;
+	const TCHAR *name, *meaning;
+};
+constexpr PartText FMParts[] =
+{
+	{PartScheme, _T("Scheme"), _T("which operator shapes which, and the feedback")},
+	{PartFrequencies, _T("Frequencies"), _T("the overtones: metallic, hollow, pure")},
+	{PartLevels, _T("Levels"), _T("how bright and how loud")},
+	{PartEnvelopes, _T("Envelopes"), _T("attack, decay and release")},
+	{PartVibrato, _T("Vibrato"), _T("trembling of pitch and volume")},
+	{PartWaves, _T("Waveforms"), _T("picks from the blue shapes below")},
+};
+constexpr PartText PSGPartTexts[] =
+{
+	{PartEnvelopes, _T("Volume"), _T("attack and fading")},
+	{PartScheme, _T("Arpeggio"), _T("quick jumps between notes")},
+	{PartFrequencies, _T("Pitch"), _T("slides and vibrato")},
+	{PartWaves, _T("Tone or noise"), _T("which of the two it plays")},
+};
+constexpr const TCHAR *WaveNames[OFM8Patch::NumWaves] =
+{
+	_T("Sine: the pure tone, always in use"), _T("Half sine: soft, a little fuller"), _T("Absolute sine: an octave up, reedy"), _T("Pulse sine: buzzy"),
+	_T("Even sine: an octave up, thin"), _T("Even absolute sine: thin and buzzy"), _T("Square: hollow and loud"), _T("Log saw: sharp"),
+	_T("Sine, squared: close to sine"), _T("Half sine, squared: soft"), _T("Even sine, squared: an octave up"), _T("Even absolute sine, squared: thin"),
+	_T("Triangle: close to sine"), _T("Saw: bright and sharp"), _T("Noise: for drums and effects"),
+};
+
+COLORREF Blend(COLORREF a, COLORREF b, int amount)  // 0–256
+{
+	const auto mix = [amount](int x, int y) { return (x * (256 - amount) + y * amount) / 256; };
+	return RGB(mix(GetRValue(a), GetRValue(b)), mix(GetGValue(a), GetGValue(b)), mix(GetBValue(a), GetBValue(b)));
+}
+
+class OptionsPanel : public CWnd
+{
+public:
+	OptionsPanel(CWnd &owner, UINT randomCommand, uint32 waves, bool psg, uint32 &mask)
+		: m_owner{owner.m_hWnd}, m_command{randomCommand}, m_waves{waves}, m_psg{psg}, m_mask{mask}, m_parts{psg ? PSGParts : Parts} { }
+
+	void Open(const CRect &button);
+
+	static inline DWORD LastClosed = 0;
+	static inline HWND LastOwner = nullptr;
+
+protected:
+	enum class Action { Part, Wave, Gentle, AllShapes, OnlySine, Random, Everything };
+	struct Cell
+	{
+		Action action;
+		uint32 value;
+		CRect rect;
+		const TCHAR *name = nullptr, *meaning = nullptr;
+	};
+
+	HWND m_owner;
+	UINT m_command;
+	uint32 m_waves;
+	bool m_psg;
+	uint32 &m_mask, &m_parts;
+	std::vector<Cell> m_cells;
+	CRect m_title, m_wavesTitle, m_wavesNote, m_note;
+	int m_text = 13, m_hover = -1;
+
+	CSize Layout();
+	int CellAt(CPoint point) const;
+	void Press(const Cell &cell);
+	void Paint(CDC &dc, const CRect &client);
+
+	afx_msg void OnPaint();
+	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
+	afx_msg void OnLButtonDown(UINT flags, CPoint point);
+	afx_msg void OnMouseMove(UINT flags, CPoint point);
+	afx_msg void OnMouseLeave();
+	afx_msg void OnActivate(UINT state, CWnd *other, BOOL minimized);
+	BOOL PreTranslateMessage(MSG *msg) override;
+	void PostNcDestroy() override { delete this; }
+	DECLARE_MESSAGE_MAP()
+};
+
+BEGIN_MESSAGE_MAP(OptionsPanel, CWnd)
+	ON_WM_PAINT()
+	ON_WM_ERASEBKGND()
+	ON_WM_LBUTTONDOWN()
+	ON_WM_LBUTTONDBLCLK()
+	ON_WM_MOUSEMOVE()
+	ON_WM_MOUSELEAVE()
+	ON_WM_ACTIVATE()
+END_MESSAGE_MAP()
+
+
+// Размеры — от высоты текста, чтобы панель следовала за масштабом экрана.
+CSize OptionsPanel::Layout()
+{
+	m_cells.clear();
+	CClientDC dc(this);
+	CFont *oldFont = dc.SelectObject(CFont::FromHandle(CMainFrame::GetGUIFont()));
+	m_text = dc.GetTextExtent(_T("Ag")).cy;
+	const auto widthOf = [&dc](const TCHAR *text) { return static_cast<int>(dc.GetTextExtent(text, static_cast<int>(_tcslen(text))).cx); };
+	const int gap = m_text * 3 / 4, row = m_text * 8 / 5, box = m_text * 3 / 2;
+	const mpt::span<const PartText> parts = m_psg ? mpt::span<const PartText>(PSGPartTexts) : mpt::span<const PartText>(FMParts);
+
+	int nameWidth = 0, meaningWidth = 0;
+	for(const auto &part : parts)
+	{
+		nameWidth = std::max(nameWidth, widthOf(part.name));
+		meaningWidth = std::max(meaningWidth, widthOf(part.meaning));
+	}
+	int width = box + nameWidth + gap * 2 + meaningWidth;
+	width = std::max({width, widthOf(_T("Tick what Random may change. The rest stays as it is now.")), m_waves ? m_text * 25 : 0});
+
+	int y = gap;
+	m_title.SetRect(gap, y, gap + width, y + row);
+	y += row + gap / 3;
+	for(const auto &part : parts)
+	{
+		if(part.part == PartWaves && !m_psg && !m_waves)
+			continue;
+		m_cells.push_back({Action::Part, part.part, CRect(gap, y, gap + width, y + row), part.name, part.meaning});
+		y += row;
+	}
+	m_wavesTitle.SetRectEmpty();
+	m_wavesNote.SetRectEmpty();
+	if(m_waves)
+	{
+		y += gap / 2;
+		m_wavesTitle.SetRect(gap, y, gap + width, y + row);
+		y += row;
+		const int space = std::max(m_text / 4, 2), shape = (width - space * 7) / 8, height = m_text * 2;
+		int column = 0;
+		for(uint32 wave = 0; wave < OFM8Patch::NumWaves; wave++)
+		{
+			if(wave != 0 && !((m_waves >> wave) & 1))
+				continue;
+			if(column == 8)
+			{
+				column = 0;
+				y += height + space;
+			}
+			const int x = gap + column++ * (shape + space);
+			m_cells.push_back({Action::Wave, wave, CRect(x, y, x + shape, y + height)});
+		}
+		y += height + gap / 3;
+		m_wavesNote.SetRect(gap, y, gap + width, y + row);
+		y += row + gap / 3;
+		int x = gap;
+		const auto choice = [&](Action action, const TCHAR *name)
+		{
+			const int size = widthOf(name) + gap * 2;
+			m_cells.push_back({action, 0, CRect(x, y, x + size, y + row), name});
+			x += size + space;
+		};
+		if(&m_mask == &WaveMask)
+			choice(Action::Gentle, _T("Gentle shapes"));
+		choice(Action::AllShapes, _T("All shapes"));
+		choice(Action::OnlySine, _T("Only sine"));
+		y += row;
+	}
+	y += gap;
+	const int big = m_text * 2;
+	m_cells.push_back({Action::Random, 0, CRect(gap, y, gap + width * 3 / 5, y + big), _T("Random")});
+	m_cells.push_back({Action::Everything, 0, CRect(gap + width * 3 / 5 + gap / 2, y, gap + width, y + big), _T("Change everything")});
+	y += big;
+	dc.SelectObject(oldFont);
+	return CSize(width + gap * 2, y + gap);
+}
+
+
+void OptionsPanel::Open(const CRect &button)
+{
+	const CString name = AfxRegisterWndClass(CS_DBLCLKS | CS_DROPSHADOW, ::LoadCursor(nullptr, IDC_ARROW));
+	if(!CreateEx(WS_EX_TOOLWINDOW, name, _T("Random options"), WS_POPUP, CRect(0, 0, 10, 10), CWnd::FromHandle(m_owner), 0))
+		return;
+	const CSize size = Layout();
+	// Под кнопкой; не влезает вниз — над ней, и не дальше края экрана.
+	MONITORINFO monitor{sizeof(monitor)};
+	::GetMonitorInfo(::MonitorFromRect(button, MONITOR_DEFAULTTONEAREST), &monitor);
+	CPoint at(std::max(std::min<int>(button.left, monitor.rcWork.right - size.cx), static_cast<int>(monitor.rcWork.left)), button.bottom + 2);
+	if(at.y + size.cy > monitor.rcWork.bottom)
+		at.y = std::max<int>(button.top - 2 - size.cy, monitor.rcWork.top);
+	SetWindowPos(nullptr, at.x, at.y, size.cx, size.cy, SWP_NOZORDER | SWP_SHOWWINDOW);
+	SetFocus();
+}
+
+
+int OptionsPanel::CellAt(CPoint point) const
+{
+	for(size_t i = 0; i < m_cells.size(); i++)
+	{
+		if(m_cells[i].rect.PtInRect(point))
+			return static_cast<int>(i);
+	}
+	return -1;
+}
+
+
+void OptionsPanel::Press(const Cell &cell)
+{
+	switch(cell.action)
+	{
+	case Action::Part: m_parts ^= cell.value; break;
+	case Action::Wave:
+		if(!cell.value)
+			return;
+		// Щелчок по форме при снятой галочке Waveforms её ставит.
+		if(m_parts & PartWaves)
+			m_mask ^= 1u << cell.value;
+		else
+			m_mask |= 1u << cell.value;
+		m_parts |= PartWaves;
+		break;
+	case Action::Gentle: m_mask = (m_mask & ~m_waves) | (DefaultWaves & m_waves); m_parts |= PartWaves; break;
+	case Action::AllShapes: m_mask |= m_waves; m_parts |= PartWaves; break;
+	case Action::OnlySine: m_mask &= ~m_waves; m_parts |= PartWaves; break;
+	case Action::Everything: m_parts = AllParts; break;
+	case Action::Random:
+		if(::IsWindow(m_owner))
+			::SendMessage(m_owner, WM_COMMAND, m_command, 0);
+		return;
+	}
+	SaveChoices();
+	Invalidate(FALSE);
+}
+
+
+void OptionsPanel::OnLButtonDown(UINT, CPoint point)
+{
+	if(const int at = CellAt(point); at >= 0)
+		Press(m_cells[at]);
+}
+
+
+void OptionsPanel::OnMouseMove(UINT, CPoint point)
+{
+	const int at = CellAt(point);
+	if(at == m_hover)
+		return;
+	m_hover = at;
+	TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, m_hWnd, 0};
+	::TrackMouseEvent(&track);
+	Invalidate(FALSE);
+}
+
+
+void OptionsPanel::OnMouseLeave()
+{
+	m_hover = -1;
+	Invalidate(FALSE);
+}
+
+
+void OptionsPanel::OnActivate(UINT state, CWnd *other, BOOL minimized)
+{
+	CWnd::OnActivate(state, other, minimized);
+	if(state != WA_INACTIVE)
+		return;
+	// Щелчок по кнопке, открывшей панель, закрывает её, а не открывает заново.
+	LastClosed = ::GetTickCount();
+	LastOwner = m_owner;
+	PostMessage(WM_CLOSE);
+}
+
+
+BOOL OptionsPanel::PreTranslateMessage(MSG *msg)
+{
+	if(msg->message == WM_KEYDOWN && msg->wParam == VK_ESCAPE)
+	{
+		PostMessage(WM_CLOSE);
+		return TRUE;
+	}
+	return CWnd::PreTranslateMessage(msg);
+}
+
+
+void OptionsPanel::OnPaint()
+{
+	CPaintDC dc(this);
+	CRect client;
+	GetClientRect(client);
+	CDC memory;
+	memory.CreateCompatibleDC(&dc);
+	CBitmap bitmap;
+	bitmap.CreateCompatibleBitmap(&dc, client.Width(), client.Height());
+	CBitmap *oldBitmap = memory.SelectObject(&bitmap);
+	Paint(memory, client);
+	dc.BitBlt(0, 0, client.Width(), client.Height(), &memory, 0, 0, SRCCOPY);
+	memory.SelectObject(oldBitmap);
+}
+
+
+void OptionsPanel::Paint(CDC &dc, const CRect &client)
+{
+	const COLORREF back = ::GetSysColor(COLOR_BTNFACE), window = ::GetSysColor(COLOR_WINDOW), text = ::GetSysColor(COLOR_BTNTEXT),
+		gray = Blend(back, text, 150), frame = ::GetSysColor(COLOR_BTNSHADOW), accent = FMAccentColor();
+	dc.FillSolidRect(client, back);
+	dc.Draw3dRect(client, frame, frame);
+	CFont *oldFont = dc.SelectObject(CFont::FromHandle(CMainFrame::GetGUIFont()));
+	dc.SetBkMode(TRANSPARENT);
+	const auto draw = [&dc](const TCHAR *string, CRect rect, COLORREF color, UINT align = DT_LEFT)
+	{
+		dc.SetTextColor(color);
+		dc.DrawText(string, -1, rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	};
+	const auto color = [](COLORREF c) { Gdiplus::Color result; result.SetFromCOLORREF(c); return result; };
+
+	draw(_T("Tick what Random may change. The rest stays as it is now."), m_title, text);
+	const bool wavesOn = (m_parts & PartWaves) != 0;
+	if(m_waves)
+		draw(_T("Shapes it may give to operators:"), m_wavesTitle, wavesOn ? text : gray);
+	int nameWidth = 0;
+	for(const auto &cell : m_cells)
+	{
+		if(cell.action == Action::Part)
+			nameWidth = std::max(nameWidth, static_cast<int>(dc.GetTextExtent(cell.name, static_cast<int>(_tcslen(cell.name))).cx));
+	}
+
+	Gdiplus::Graphics g(dc.m_hDC);
+	g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+	const TCHAR *note = _T("Blue shapes are allowed. The further from a sine, the harsher.");
+	for(size_t i = 0; i < m_cells.size(); i++)
+	{
+		const Cell &cell = m_cells[i];
+		const CRect &rect = cell.rect;
+		const bool hover = static_cast<int>(i) == m_hover;
+		switch(cell.action)
+		{
+		case Action::Part:
+			{
+				const bool on = (m_parts & cell.value) != 0;
+				const int size = m_text * 7 / 8, middle = rect.CenterPoint().y, left = rect.left;
+				const CRect box(CPoint(left, middle - size / 2), CSize(size, size));
+				dc.FillSolidRect(box, on ? Blend(window, accent, 150) : window);
+				dc.Draw3dRect(box, hover || on ? accent : frame, hover || on ? accent : frame);
+				if(on)
+				{
+					Gdiplus::Pen pen(color(text), std::max(size / 7.0f, 1.2f));
+					const float s = static_cast<float>(size), x = static_cast<float>(box.left), y = static_cast<float>(box.top);
+					const Gdiplus::PointF tick[3] = {{x + s * 0.22f, y + s * 0.5f}, {x + s * 0.42f, y + s * 0.72f}, {x + s * 0.78f, y + s * 0.28f}};
+					g.DrawLines(&pen, tick, 3);
+				}
+				const int name = left + m_text * 3 / 2, meaning = name + nameWidth + m_text;
+				draw(cell.name, CRect(name, rect.top, meaning, rect.bottom), text);
+				draw(cell.meaning, CRect(meaning, rect.top, rect.right, rect.bottom), gray);
+			}
+			break;
+		case Action::Wave:
+			{
+				const bool sine = cell.value == 0, on = sine || ((m_mask >> cell.value) & 1), lit = on && wavesOn;
+				dc.FillSolidRect(rect, lit ? Blend(window, accent, sine ? 25 : 60) : window);
+				const COLORREF border = hover && !sine ? text : lit && !sine ? accent : frame;
+				dc.Draw3dRect(rect, border, border);
+				std::array<Gdiplus::PointF, 65> points;
+				for(int at = 0; at <= 64; at++)
+				{
+					points[at] = Gdiplus::PointF(rect.left + rect.Width() * (0.15f + 0.7f * at / 64.0f),
+						rect.top + rect.Height() * (0.5f - 0.3f * static_cast<float>(OFM8::WaveValue(static_cast<uint8>(cell.value), std::min(at / 64.0, 0.9999)))));
+				}
+				Gdiplus::Pen pen(color(lit ? accent : gray), std::max(m_text / 10.0f, 1.2f));
+				pen.SetLineJoin(Gdiplus::LineJoinRound);
+				g.DrawLines(&pen, points.data(), static_cast<INT>(points.size()));
+				if(hover)
+					note = WaveNames[cell.value];
+			}
+			break;
+		default:
+			dc.FillSolidRect(rect, cell.action == Action::Random ? Blend(back, accent, hover ? 110 : 80) : Blend(back, text, hover ? 40 : 14));
+			dc.Draw3dRect(rect, hover || cell.action == Action::Random ? accent : frame, hover || cell.action == Action::Random ? accent : frame);
+			draw(cell.name, rect, text, DT_CENTER);
+			break;
+		}
+	}
+	if(m_waves)
+		draw(note, m_wavesNote, gray);
+	dc.SelectObject(oldFont);
+}
+
+}  // namespace
+
+
+void ShowOptions(CWnd &owner, CRect button, UINT randomCommand, uint32 waves, bool psg, uint32 &mask)
+{
+	if(OptionsPanel::LastOwner == owner.m_hWnd && ::GetTickCount() - OptionsPanel::LastClosed < 250)
+		return;
+	owner.ClientToScreen(&button);
+	auto *panel = new OptionsPanel(owner, randomCommand, waves, psg, mask);
+	panel->Open(button);
+}
+
+}  // namespace RandomSound
+
+OPENMPT_NAMESPACE_END

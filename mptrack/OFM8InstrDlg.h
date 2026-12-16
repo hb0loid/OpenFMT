@@ -53,7 +53,7 @@ protected:
 		VoicePitchWave, VoicePitchRate, VoicePitchDepth, VoiceAmpWave, VoiceAmpRate, VoiceAmpDepth, VoiceKeySync, VoiceLfoUnits,
 		NumVoiceRows
 	};
-	enum class Kind : uint8 { None, Operator, Voice, Input, Output, Pan, Mute, Solo, Random, RandomKind, RandomMix, Init, Advanced };
+	enum class Kind : uint8 { None, Operator, Voice, Input, Output, Pan, Mute, Solo, Random, RandomKind, RandomMix, Init, Arrange, Advanced };
 	// Link — клетка таблицы связей, Wave — картинка формы волны.
 	enum class Style : uint8 { Button, Slider, Choice, Check, Link, Wave };
 	struct Cell
@@ -86,10 +86,29 @@ protected:
 	int m_textHeight = 13;
 	int m_selected = 0;
 	static inline bool m_showAdvanced = false;
-	// Схема: что под мышью, какой оператор тянут к другому.
-	int m_graphHover = -1, m_connectFrom = -1;
-	bool m_connecting = false;
-	CPoint m_connectPoint;
+	// Связь на схеме: to — кого меняет, −1 — выход; меньше — конец не закреплён.
+	struct Wire
+	{
+		int from = -1, to = -2;
+		bool operator==(const Wire &) const = default;
+		explicit operator bool() const { return from >= 0 && to >= -1; }
+	};
+	// Что на схеме под мышью.
+	struct Spot
+	{
+		enum Type : uint8 { Nothing, Node, Input, Output, Link } type = Nothing;
+		int op = -1;  // Input: −1 — вход Out
+		Wire wire;
+		bool operator==(const Spot &) const = default;
+	};
+	enum class Drag : uint8 { None, Move, Wire };
+	Spot m_spot;
+	Drag m_graphDrag = Drag::None;
+	bool m_graphMoved = false;  // мышь ушла с места нажатия
+	int m_dragOp = -1;          // Move: кого двигают
+	Wire m_dragWire;            // Wire: закреплённый конец
+	Wire m_loose;               // связь, которую сняли со входа и ещё не отпустили
+	CPoint m_graphStart, m_graphPoint, m_graphGrab;
 	Cell m_hover, m_drag, m_undoCell;
 	CPoint m_dragPoint;
 	int m_dragGrab = 0;
@@ -111,13 +130,22 @@ protected:
 	// Операторы, соединённые с выходом, даже если их громкость на нуле.
 	uint8 PlacedMask() const;
 	uint8 MutedMask() const { return m_soloBits ? static_cast<uint8>(~m_soloBits) : m_muteBits; }
-	int CurrentScheme() const;
+	Spot SpotAt(const Geometry &geo, CPoint point) const;
+	// Связь, в которую встанет свободный оператор, если его отпустить.
+	Wire InsertAt(const Geometry &geo) const;
+	Wire DropWire(const Geometry &geo) const;
+	Cell WireCell(const Geometry &geo, const Wire &wire) const;
+	uint8 &Link(const Wire &wire) { return wire.to < 0 ? m_patch.ops[wire.from].output : m_patch.ops[wire.to].input[wire.from]; }
+	uint8 Link(const Wire &wire) const { return wire.to < 0 ? m_patch.ops[wire.from].output : m_patch.ops[wire.to].input[wire.from]; }
+	bool IsArranged() const;  // операторы расставляет редактор
+	void KeepPlaces();
+	void SetPlace(const Geometry &geo, int op);
+	void FinishGraphDrag(CPoint point);
 	void Select(int op);
 	void SelectPlaced();
-	void Connect(int from, int to);
-	void Disconnect(int op);
-	void ApplyScheme(int scheme);
-	void ShowOperatorMenu(int op, CPoint point);
+	void WakeOperator(const Wire &wire);
+	void SetLink(const Wire &wire, uint8 strength);
+	void ToggleOperator(int op);
 	void ShowEnvelope();
 	double SliderPosition(const Cell &cell, int value) const;
 	int SliderValue(const Cell &cell, double position, bool fine) const;
@@ -154,7 +182,6 @@ protected:
 	afx_msg void OnLButtonDblClk(UINT flags, CPoint point);
 	afx_msg void OnLButtonUp(UINT flags, CPoint point);
 	afx_msg void OnRButtonDown(UINT flags, CPoint point);
-	afx_msg void OnRButtonUp(UINT flags, CPoint point);
 	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hitTest, UINT message);
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg void OnMouseLeave();

@@ -28,6 +28,7 @@ struct OFM8Patch
 	static constexpr uint8 MaxLevel = 127;      // Шаг 0,75 дБ
 	static constexpr uint8 InstantRate = 255;
 	static constexpr uint16 RatioUnity = 1024;
+	static constexpr uint16 AutoPlace = 0xFFFF;
 
 	enum Wave : uint8
 	{
@@ -80,6 +81,8 @@ struct OFM8Patch
 		int8 pan = 0;            // -64…64
 		uint8 volumeLevel = VolumeStep;  // При OpVolume / OpCutoff: уровень TL 0–63 для закона OPL
 		int8 scaleOffset = 0;    // Поправка KSL, по 0,375 дБ
+		// Место на схеме редактора, доли поля; AutoPlace — расставляет редактор.
+		uint16 placeX = AutoPlace, placeY = AutoPlace;
 		// Чем модулируется: громкость каждого оператора на входе, 0 — нет связи.
 		// Свой собственный — обратная связь.
 		std::array<uint8, Operators> input{};
@@ -132,7 +135,7 @@ struct OFM8Patch
 	// Патч в байтах: версия, общие поля, число операторов, размер записи оператора
 	// и записи. Новые поля дописываются в конец записи, старые читатели их пропустят.
 	static constexpr uint8 Version = 1;
-	static constexpr size_t HeaderSize = 18, OperatorSize = 35;
+	static constexpr size_t HeaderSize = 18, OperatorSize = 39, MinOperatorSize = 35;
 
 	std::vector<uint8> Serialize() const
 	{
@@ -150,13 +153,14 @@ struct OFM8Patch
 			u8(op.sustain); u8(op.rateScale); u8(op.levelScale); u8(op.envShape); u8(op.envShift); u8(op.flags); u8(op.output); u8(op.pan); u8(op.volumeLevel); u8(op.scaleOffset);
 			for(const auto v : op.input)
 				u8(v);
+			u16(op.placeX); u16(op.placeY);
 		}
 		return out;
 	}
 
 	static bool Deserialize(const uint8 *data, size_t size, OFM8Patch &patch)
 	{
-		if(size < HeaderSize || data[0] < 1 || data[14] < 1 || data[14] > Operators || data[15] < OperatorSize
+		if(size < HeaderSize || data[0] < 1 || data[14] < 1 || data[14] > Operators || data[15] < MinOperatorSize
 			|| size < HeaderSize + size_t(data[14]) * data[15])
 			return false;
 		const auto word = [](const uint8 *p) { return static_cast<uint16>(p[0] | (p[1] << 8)); };
@@ -189,6 +193,11 @@ struct OFM8Patch
 			op.scaleOffset = static_cast<int8>(*r++);
 			for(auto &v : op.input)
 				v = *r++;
+			if(data[15] >= OperatorSize)
+			{
+				op.placeX = word(r);
+				op.placeY = word(r + 2);
+			}
 		}
 		p.Sanitize();
 		patch = p;

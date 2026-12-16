@@ -2287,6 +2287,7 @@
     <ClCompile Include="..\..\mptrack\FTInstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PianoRoll.cpp" />
     <ClCompile Include="..\..\mptrack\PSGInstrDlg.cpp" />
+    <ClCompile Include="..\..\mptrack\RandomKind.cpp" />
     <ClCompile Include="..\..\mptrack\OFM8InstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PSGMacroCtrl.cpp" />
     <ClCompile Include="..\..\mptrack\ScopeCtrl.cpp" />

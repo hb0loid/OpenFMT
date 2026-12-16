@@ -38,32 +38,11 @@ OPENMPT_NAMESPACE_BEGIN
 
 namespace
 {
-constexpr UINT EditId = 100, EnvelopeId = 101;
-
-// Готовые схемы: кого модулирует каждый оператор и кто слышен (бит 0 — оператор 1).
-struct Scheme
-{
-	std::array<uint8, OFM8Patch::Operators> targets;
-	uint8 heard;
-	const TCHAR *help;
-};
-constexpr Scheme Schemes[] =
-{
-	{{0x02, 0, 0x08, 0, 0, 0, 0, 0}, 0x0A, _T("Two pairs, four operators")},
-	{{0x02, 0, 0x08, 0, 0x20, 0, 0x80, 0}, 0xAA, _T("Four pairs")},
-	{{0x02, 0x04, 0x08, 0, 0x20, 0x40, 0x80, 0}, 0x88, _T("Two chains of four")},
-	{{0x02, 0x04, 0, 0x10, 0x20, 0, 0x80, 0}, 0xA4, _T("Two chains of three and a pair")},
-	{{0x08, 0x08, 0x08, 0, 0x80, 0x80, 0x80, 0}, 0x88, _T("Three operators change one, twice")},
-	{{0x0E, 0, 0, 0, 0xE0, 0, 0, 0}, 0xEE, _T("One operator changes three, twice")},
-	{{0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0}, 0x80, _T("One chain of eight")},
-	{{0, 0, 0, 0, 0, 0, 0, 0}, 0xFF, _T("All eight are heard, none changes another")},
-};
-constexpr int NumSchemes = static_cast<int>(std::size(Schemes));
-constexpr int SchemeColumns = 2;
+constexpr UINT EditId = 100, EnvelopeId = 101, RandomCommand = 102;
 
 // Редактор в единицах диалога: основная часть и Advanced с рамками справа.
 constexpr double UnitToText = 0.104;
-constexpr int BaseWidth = 410, AdvancedWidth = 606, BaseHeight = 248, AdvancedHeight = 310;
+constexpr int BaseWidth = 410, AdvancedWidth = 606, BaseHeight = 292, AdvancedHeight = 354;
 
 struct RowInfo { const TCHAR *name, *help; };
 
@@ -169,12 +148,12 @@ BEGIN_MESSAGE_MAP(OFM8InstrDlg, CWnd)
 	ON_WM_LBUTTONDBLCLK()
 	ON_WM_LBUTTONUP()
 	ON_WM_RBUTTONDOWN()
-	ON_WM_RBUTTONUP()
 	ON_WM_SETCURSOR()
 	ON_WM_MOUSEMOVE()
 	ON_WM_MOUSELEAVE()
 	ON_WM_CAPTURECHANGED()
 	ON_EN_KILLFOCUS(EditId, &OFM8InstrDlg::OnEditKillFocus)
+	ON_COMMAND(RandomCommand, &OFM8InstrDlg::Randomize)
 END_MESSAGE_MAP()
 
 
@@ -268,8 +247,9 @@ void OFM8InstrDlg::SetPatch(std::shared_ptr<const OFM8Patch> &patch, uint8 &opMu
 	if(other)
 	{
 		FinishEdit(false);
-		if(m_dragging || m_connectFrom >= 0)
+		if(m_dragging || m_graphDrag != Drag::None)
 			ReleaseCapture();
+		m_spot = {};
 		m_soloBits = 0;
 		m_muteBits = opMute;
 		m_undoCell = {};
@@ -362,11 +342,12 @@ void OFM8InstrDlg::Layout()
 	button(Kind::Random, 6, 5, 36);
 	button(Kind::RandomKind, 46, 5, 62);
 	m_cells.back().style = Style::Choice;
-	button(Kind::RandomMix, 111, 5, 25);
-	button(Kind::Init, 141, 5, 36);
-	m_graphRect = box(6, 23, 398, 100);
+	button(Kind::RandomMix, 111, 5, 32);
+	button(Kind::Init, 148, 5, 36);
+	button(Kind::Arrange, 188, 5, 44);
+	m_graphRect = box(6, 23, 398, 144);
 
-	constexpr int panel = 127, left = 14, right = 208;
+	constexpr int panel = 171, left = 14, right = 208;
 	m_operatorFrame = box(6, panel, 398, more ? 170 : 107);
 	// Пятнадцать форм волны в два ряда.
 	for(int wave = 0; wave < OFM8Patch::NumWaves; wave++)
@@ -431,7 +412,7 @@ void OFM8InstrDlg::Layout()
 			}
 		}
 	}
-	m_hintRect = box(6, more ? 298 : 236, more ? 590 : 398, 11);
+	m_hintRect = box(6, more ? 342 : 280, more ? 590 : 398, 11);
 }
 
 
@@ -813,8 +794,9 @@ CString OFM8InstrDlg::ValueText(const Cell &cell) const
 	case Kind::Mute: return _T("Mute");
 	case Kind::Solo: return _T("Solo");
 	case Kind::Random: return _T("Random");
-	case Kind::RandomMix: return _T("Mix");
+	case Kind::RandomMix: return _T("Options");
 	case Kind::Init: return _T("Init");
+	case Kind::Arrange: return _T("Arrange");
 	case Kind::Advanced: return _T("Advanced");
 	case Kind::Input:
 	case Kind::Output:
@@ -901,7 +883,8 @@ CString OFM8InstrDlg::HintText(const Cell &cell) const
 	case Kind::Advanced: return _T("Show every setting of the operator, the settings of the whole voice and the strength of all links");
 	case Kind::Random: return _T("Random instrument (undo with Ctrl+Z)");
 	case Kind::RandomKind: return _T("What the Random button makes. The kinds are modelled on real instruments, \"Anything goes\" is pure chance.");
-	case Kind::RandomMix: return RandomSound::MixTooltip;
+	case Kind::RandomMix: return RandomSound::OptionsTooltip;
+	case Kind::Arrange: return _T("Place the operators on the scheme automatically");
 	case Kind::Init: return _T("Start over with a simple voice (undo with Ctrl+Z)");
 	default: return _T("Drag a slider or turn the wheel over it, Shift: fine steps. Double-click: type a number. Right-click: reset.");
 	}
@@ -1117,6 +1100,21 @@ OFM8InstrDlg::Graph OFM8InstrDlg::Arrange(const std::array<uint8, Ops> &allTarge
 			}
 		}
 	}
+	// Пустые ряды между группами убираются.
+	std::vector<std::pair<double, int>> order;
+	for(const auto &column : columns)
+	{
+		for(const int node : column)
+			order.emplace_back(nodes[node].row, node);
+	}
+	std::sort(order.begin(), order.end());
+	double removed = 0.0;
+	for(size_t i = 0; i < order.size(); i++)
+	{
+		if(i)
+			removed += std::max(0.0, order[i].first - order[i - 1].first - 1.0);
+		nodes[order[i].second].row = order[i].first - removed;
+	}
 	double top = DBL_MAX, bottom = -DBL_MAX;
 	for(const auto &column : columns)
 	{
@@ -1171,86 +1169,240 @@ uint8 OFM8InstrDlg::PlacedMask() const
 }
 
 
-int OFM8InstrDlg::CurrentScheme() const
-{
-	const auto targets = Targets();
-	const uint8 heard = HeardMask();
-	for(int i = 0; i < NumSchemes; i++)
-	{
-		if(targets == Schemes[i].targets && heard == Schemes[i].heard)
-			return i;
-	}
-	return -1;
-}
-
-
+// Расстановка на экране. Размер операторов зависит только от окна, чтобы при
+// перестановке и новых связях ничего не прыгало.
 struct OFM8InstrDlg::Geometry
 {
-	Graph graph;
-	double nodeW = 0.0, nodeH = 0.0, columnStep = 0.0, rowStep = 0.0, left = 0.0, top = 0.0;
-	std::array<Gdiplus::PointF, Ops> node;  // середины
+	struct Edge
+	{
+		Wire wire;
+		std::vector<Gdiplus::PointF> bezier;  // начало, затем по три точки на звено
+		std::vector<Gdiplus::PointF> line;    // та же кривая отрезками
+		Gdiplus::PointF Middle() const { return line[line.size() / 2]; }
+	};
+	uint8 placed = 0;
+	float nodeW = 0.0f, nodeH = 0.0f, port = 0.0f, unit = 1.0f;
+	Gdiplus::RectF area;  // где могут стоять середины операторов
+	std::array<Gdiplus::PointF, Ops> node;
 	Gdiplus::RectF out;
-	std::array<CRect, NumSchemes> scheme;
+	std::vector<Edge> edges;
 
-	float ColumnX(int column) const { return static_cast<float>(left + (graph.columns - 1 - column) * columnStep + nodeW / 2.0); }
-	float RowY(double row) const { return static_cast<float>(top + (row + 0.5) * rowStep); }
-	int NodeAt(CPoint point) const
+	Gdiplus::PointF Input(int op) const { return op < 0 ? Gdiplus::PointF(out.X, out.Y + out.Height / 2) : Gdiplus::PointF(node[op].X - nodeW / 2, node[op].Y); }
+	Gdiplus::PointF Output(int op) const { return Gdiplus::PointF(node[op].X + nodeW / 2, node[op].Y); }
+	bool OnNode(int op, CPoint point) const { return std::abs(point.x - node[op].X) <= nodeW / 2 && std::abs(point.y - node[op].Y) <= nodeH / 2; }
+	// Провод выходит вправо, входит слева.
+	std::vector<Gdiplus::PointF> Curve(Gdiplus::PointF from, Gdiplus::PointF to) const
 	{
-		for(int op = 0; op < Ops; op++)
-		{
-			if(std::abs(point.x - node[op].X) <= nodeW / 2.0 && std::abs(point.y - node[op].Y) <= nodeH / 2.0)
-				return op;
-		}
-		return -1;
-	}
-	int SchemeAt(CPoint point) const
-	{
-		for(int i = 0; i < NumSchemes; i++)
-		{
-			if(scheme[i].PtInRect(point))
-				return i;
-		}
-		return -1;
+		const float bend = std::max(std::abs(to.X - from.X) / 2, std::min(nodeW * 0.5f, std::abs(to.Y - from.Y) / 2));
+		return {from, Gdiplus::PointF(from.X + bend, from.Y), Gdiplus::PointF(to.X - bend, to.Y), to};
 	}
 };
+
+
+bool OFM8InstrDlg::IsArranged() const
+{
+	return std::any_of(m_patch.ops.begin(), m_patch.ops.end(), [](const auto &op) { return op.placeX == OFM8Patch::AutoPlace || op.placeY == OFM8Patch::AutoPlace; });
+}
 
 
 OFM8InstrDlg::Geometry OFM8InstrDlg::GetGeometry() const
 {
 	Geometry g;
-	g.graph = Arrange(Targets(), HeardMask());
-	const CRect &rect = m_graphRect;
-	const int margin = m_textHeight / 2, gap = 4;
-	const int top = rect.top + margin, bottom = rect.bottom - m_textHeight - margin;
-	constexpr int schemeRows = (NumSchemes + SchemeColumns - 1) / SchemeColumns;
-	const int cellH = (bottom - top - gap * (schemeRows - 1)) / schemeRows, cellW = std::clamp(rect.Width() / 10, m_textHeight * 4, std::max(m_textHeight * 4, cellH * 2));
-	const int schemesLeft = rect.right - margin - SchemeColumns * cellW - (SchemeColumns - 1) * gap;
-	for(int i = 0; i < NumSchemes; i++)
-		g.scheme[i] = CRect(CPoint(schemesLeft + (i % SchemeColumns) * (cellW + gap), top + (i / SchemeColumns) * (cellH + gap)), CSize(cellW, cellH));
+	const Graph graph = Arrange(Targets(), HeardMask());
+	g.placed = graph.placed;
+	const float text = static_cast<float>(m_textHeight), margin = text * 0.5f, loop = text * 0.75f;
+	const Gdiplus::RectF field(m_graphRect.left + margin, m_graphRect.top + margin + loop, m_graphRect.Width() - margin * 2, m_graphRect.Height() - margin * 2 - loop - text);
+	g.unit = std::max(text / 11.0f, 1.0f);
+	const float outW = text * 2.6f;
+	g.nodeH = std::clamp(field.Height / Ops * 0.93f, 6.0f, text * 2.5f);
+	g.nodeW = std::clamp((field.Width - outW) / Ops * 0.86f, text * 2.0f, text * 8.0f);
+	g.port = std::clamp(g.nodeH * 0.2f, g.unit * 2.2f, g.unit * 4.5f);
+	g.out = Gdiplus::RectF(field.GetRight() - outW, field.Y + field.Height / 2 - text, outW, text * 2);
+	g.area.X = field.X + g.port + g.nodeW / 2;
+	g.area.Y = field.Y + g.nodeH / 2;
+	g.area.Width = std::max(g.out.X - g.nodeW * 0.4f - g.nodeW / 2 - g.area.X, 1.0f);
+	g.area.Height = std::max(field.Height - g.nodeH, 1.0f);
 
-	const double outW = m_textHeight * 3.0, left = rect.left + margin, right = schemesLeft - m_textHeight * 1.5;
-	const int unused = Ops - static_cast<int>(std::popcount(g.graph.placed));
-	// Незанятые операторы — столбцом у левого края.
-	const double columns = std::max(g.graph.columns, 4) + (unused ? 1.2 : 0.0);
-	g.columnStep = std::min((right - left - outW) / columns, m_textHeight * 8.0);
-	const double loop = m_textHeight * 0.8;  // петля обратной связи у верхнего ряда
-	const double height = bottom - top - loop, rows = std::max({g.graph.rows, static_cast<double>(unused), 3.0});
-	g.rowStep = std::min(height / rows, m_textHeight * 4.0);
-	g.nodeW = std::min(g.columnStep * 0.64, m_textHeight * 6.0);
-	g.nodeH = std::min(g.rowStep * (g.rowStep < m_textHeight * 1.25 ? 0.86 : 0.7), m_textHeight * 2.4);
-	const double middle = top + loop + height / 2.0;
-	const double total = columns * g.columnStep + outW, x0 = left + std::max(0.0, (right - left - total) / 2.0);
-	g.out = Gdiplus::RectF(static_cast<float>(x0 + columns * g.columnStep), static_cast<float>(middle - m_textHeight), static_cast<float>(outW), m_textHeight * 2.0f);
-	g.left = g.out.X - g.graph.columns * g.columnStep;
-	g.top = middle - g.graph.rows * g.rowStep / 2.0;
-	for(int op = 0, index = 0; op < Ops; op++)
+	const bool arranged = IsArranged();
+	std::function<float(int)> columnX;
+	std::function<float(double)> rowY;
+	if(arranged)
 	{
-		if((g.graph.placed >> op) & 1)
-			g.node[op] = Gdiplus::PointF(g.ColumnX(g.graph.column[op]), g.RowY(g.graph.row[op]));
-		else
-			g.node[op] = Gdiplus::PointF(static_cast<float>(left + g.nodeW / 2.0), static_cast<float>(middle + (index++ - (unused - 1) / 2.0) * g.rowStep));
+		// Незанятые операторы — столбцом у левого края.
+		const int unused = Ops - static_cast<int>(std::popcount(g.placed)), columns = std::max(graph.columns + (unused ? 1 : 0), 2);
+		const float stepX = std::min(g.area.Width / (columns - 1), g.nodeW * 2.4f);
+		const float right = g.area.GetRight() - std::max(0.0f, (g.area.Width - stepX * (columns - 1)) * 0.3f);
+		const auto stepY = [&g](double rows) { return static_cast<float>(std::min(g.area.Height / std::max(rows - 1.0, 1.0), g.nodeH * 2.0)); };
+		const float middle = g.area.Y + g.area.Height / 2, row = stepY(graph.rows), freeRow = stepY(unused);
+		columnX = [=](int column) { return right - column * stepX; };
+		rowY = [=, rows = graph.rows](double at) { return middle + static_cast<float>(at - (rows - 1.0) / 2.0) * row; };
+		for(int op = 0, index = 0; op < Ops; op++)
+		{
+			if((g.placed >> op) & 1)
+				g.node[op] = Gdiplus::PointF(columnX(graph.column[op]), rowY(graph.row[op]));
+			else
+				g.node[op] = Gdiplus::PointF(g.area.X, middle + (index++ - (unused - 1) / 2.0f) * freeRow);
+		}
+	} else
+	{
+		for(int op = 0; op < Ops; op++)
+			g.node[op] = Gdiplus::PointF(g.area.X + g.area.Width * m_patch.ops[op].placeX / 65534.0f, g.area.Y + g.area.Height * m_patch.ops[op].placeY / 65534.0f);
+	}
+	if(m_graphDrag == Drag::Move && m_graphMoved)
+	{
+		g.node[m_dragOp] = Gdiplus::PointF(std::clamp(static_cast<float>(m_graphPoint.x - m_graphGrab.x), g.area.X, g.area.GetRight()),
+			std::clamp(static_cast<float>(m_graphPoint.y - m_graphGrab.y), g.area.Y, g.area.GetBottom()));
+	}
+
+	const auto addWire = [&g](const Wire &wire, std::vector<Gdiplus::PointF> bezier)
+	{
+		Geometry::Edge edge;
+		edge.wire = wire;
+		edge.line.push_back(bezier.front());
+		for(size_t i = 0; i + 3 < bezier.size(); i += 3)
+		{
+			for(int step = 1; step <= 16; step++)
+			{
+				const float b = step / 16.0f, a = 1.0f - b, w0 = a * a * a, w1 = 3 * a * a * b, w2 = 3 * a * b * b, w3 = b * b * b;
+				edge.line.emplace_back(bezier[i].X * w0 + bezier[i + 1].X * w1 + bezier[i + 2].X * w2 + bezier[i + 3].X * w3,
+					bezier[i].Y * w0 + bezier[i + 1].Y * w1 + bezier[i + 2].Y * w2 + bezier[i + 3].Y * w3);
+			}
+		}
+		edge.bezier = std::move(bezier);
+		g.edges.push_back(std::move(edge));
+	};
+	for(int op = 0; op < Ops; op++)
+	{
+		if(!m_patch.ops[op].input[op])
+			continue;
+		// Обратная связь — петля над оператором.
+		const Gdiplus::PointF from = g.Output(op), to = g.Input(op);
+		const float top = from.Y - g.nodeH / 2 - loop * 0.7f, side = loop * 1.1f, middle = g.node[op].X, flat = g.nodeW * 0.2f;
+		addWire({op, op}, {from, Gdiplus::PointF(from.X + side, from.Y), Gdiplus::PointF(from.X + side, top), Gdiplus::PointF(from.X - flat, top),
+			Gdiplus::PointF(middle, top), Gdiplus::PointF(middle, top), Gdiplus::PointF(to.X + flat, top),
+			Gdiplus::PointF(to.X - side, top), Gdiplus::PointF(to.X - side, to.Y), to});
+	}
+	const auto targets = Targets();
+	for(int op = 0; op < Ops; op++)
+	{
+		for(int to = -1; to < Ops; to++)
+		{
+			if(to < 0 ? !m_patch.ops[op].output : !((targets[op] >> to) & 1))
+				continue;
+			auto bezier = g.Curve(g.Output(op), g.Input(to));
+			// Пока расставляет редактор, длинный провод обходит операторы на пути.
+			const auto routed = std::find_if(graph.edges.begin(), graph.edges.end(), [&](const auto &edge) { return edge.from == op && edge.to == to && !edge.back; });
+			const bool moving = m_graphDrag == Drag::Move && m_graphMoved && (op == m_dragOp || to == m_dragOp);
+			if(arranged && !moving && routed != graph.edges.end() && !routed->via.empty())
+			{
+				bezier.clear();
+				Gdiplus::PointF at = g.Output(op);
+				const auto extend = [&](Gdiplus::PointF next)
+				{
+					const auto part = g.Curve(at, next);
+					bezier.insert(bezier.end(), part.begin() + (bezier.empty() ? 0 : 1), part.end());
+					at = next;
+				};
+				for(size_t i = 0; i < routed->via.size(); i++)
+				{
+					const float x = columnX(graph.column[op] - 1 - static_cast<int>(i)), y = rowY(routed->via[i]);
+					extend(Gdiplus::PointF(x - g.nodeW / 2, y));
+					extend(Gdiplus::PointF(x + g.nodeW / 2, y));
+				}
+				extend(g.Input(to));
+			}
+			addWire({op, to}, std::move(bezier));
+		}
 	}
 	return g;
+}
+
+
+static float LineDistance(const std::vector<Gdiplus::PointF> &line, float x, float y)
+{
+	float best = FLT_MAX;
+	for(size_t i = 1; i < line.size(); i++)
+	{
+		const float dx = line[i].X - line[i - 1].X, dy = line[i].Y - line[i - 1].Y, length = dx * dx + dy * dy;
+		const float at = length > 0 ? std::clamp(((x - line[i - 1].X) * dx + (y - line[i - 1].Y) * dy) / length, 0.0f, 1.0f) : 0.0f;
+		best = std::min(best, std::hypot(line[i - 1].X + dx * at - x, line[i - 1].Y + dy * at - y));
+	}
+	return best;
+}
+
+
+OFM8InstrDlg::Spot OFM8InstrDlg::SpotAt(const Geometry &geo, CPoint point) const
+{
+	const float x = static_cast<float>(point.x), y = static_cast<float>(point.y), reach = std::max(geo.port * 1.6f, geo.unit * 5.0f);
+	const auto onPort = [&](const Gdiplus::PointF &port) { return std::hypot(port.X - x, port.Y - y) <= reach; };
+	// Сверху тот, кто нарисован последним.
+	for(int op = Ops - 1; op >= 0; op--)
+	{
+		if(onPort(geo.Output(op)))
+			return {Spot::Output, op, {}};
+		if(onPort(geo.Input(op)))
+			return {Spot::Input, op, {}};
+		if(geo.OnNode(op, point))
+			return {Spot::Node, op, {}};
+	}
+	if(onPort(geo.Input(-1)) || (x >= geo.out.X && x <= geo.out.GetRight() && y >= geo.out.Y && y <= geo.out.GetBottom()))
+		return {Spot::Input, -1, {}};
+	Spot spot;
+	float best = geo.unit * 5.0f;
+	for(const auto &edge : geo.edges)
+	{
+		if(const float distance = LineDistance(edge.line, x, y); distance < best)
+		{
+			best = distance;
+			spot = {Spot::Link, -1, edge.wire};
+		}
+	}
+	return spot;
+}
+
+
+OFM8InstrDlg::Wire OFM8InstrDlg::InsertAt(const Geometry &geo) const
+{
+	if(m_graphDrag != Drag::Move || !m_graphMoved || m_patch.ops[m_dragOp].output || Targets()[m_dragOp])
+		return {};
+	for(int op = 0; op < Ops; op++)
+	{
+		if(op != m_dragOp && m_patch.ops[m_dragOp].input[op])
+			return {};
+	}
+	Wire wire;
+	float best = geo.nodeH * 0.5f;
+	for(const auto &edge : geo.edges)
+	{
+		if(edge.wire.from == edge.wire.to)
+			continue;
+		if(const float distance = LineDistance(edge.line, geo.node[m_dragOp].X, geo.node[m_dragOp].Y); distance < best)
+		{
+			best = distance;
+			wire = edge.wire;
+		}
+	}
+	return wire;
+}
+
+
+// Связь как обычное значение редактора: перетаскивание, колесо, ввод числа.
+OFM8InstrDlg::Cell OFM8InstrDlg::WireCell(const Geometry &geo, const Wire &wire) const
+{
+	Cell cell;
+	cell.kind = wire.to < 0 ? Kind::Output : Kind::Input;
+	cell.op = wire.to < 0 ? wire.from : wire.to;
+	cell.row = wire.to < 0 ? 0 : wire.from;
+	cell.style = Style::Link;
+	for(const auto &edge : geo.edges)
+	{
+		if(!(edge.wire == wire))
+			continue;
+		const auto middle = edge.Middle();
+		cell.rect = CRect(CPoint(static_cast<int>(middle.X) - m_textHeight * 5 / 4, static_cast<int>(middle.Y) - m_textHeight / 2 - 1), CSize(m_textHeight * 5 / 2, m_textHeight + 2));
+		cell.control = cell.value = cell.rect;
+	}
+	return cell;
 }
 
 
@@ -1261,153 +1413,168 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 	dc.FillSolidRect(m_graphRect, back);
 	const Geometry geo = GetGeometry();
 	const uint8 heardMask = HeardMask(), mutedMask = MutedMask(), usedMask = m_patch.UsedMask();
-	const int scheme = CurrentScheme();
-	const float unit = static_cast<float>(std::max(m_textHeight / 11.0, 1.0));
-	const float halfW = static_cast<float>(geo.nodeW / 2), halfH = static_cast<float>(geo.nodeH / 2);
+	const float unit = geo.unit, halfW = geo.nodeW / 2, halfH = geo.nodeH / 2, reach = geo.port;
+	const bool wiring = m_graphDrag == Drag::Wire && m_graphMoved;
+	const Wire target = wiring ? DropWire(geo) : Wire{};
+	const Wire hot = m_dragging && m_drag.style == Style::Link ? (m_drag.kind == Kind::Output ? Wire{m_drag.op, -1} : Wire{m_drag.row, m_drag.op})
+		: m_graphDrag == Drag::None ? m_spot.wire : InsertAt(geo);
+	const bool details = geo.nodeW >= m_textHeight * 5.4f, twoLines = geo.nodeH >= m_textHeight * 2.1f;
+	const float level = std::max(2.0f, unit * 2);
+	dc.SetBkMode(TRANSPARENT);
 	{
 		Gdiplus::Graphics g(dc.m_hDC);
 		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 		g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
 		g.SetClip(Gdiplus::RectF(static_cast<float>(m_graphRect.left), static_cast<float>(m_graphRect.top), static_cast<float>(m_graphRect.Width()), static_cast<float>(m_graphRect.Height())));
-		const float outY = geo.out.Y + geo.out.Height / 2;
-		Gdiplus::AdjustableArrowCap cap(4.0f, 4.0f);
-		for(const auto &edge : geo.graph.edges)
+		Gdiplus::SolidBrush gridBrush(GdipColor(text, 26));
+		const float grid = m_textHeight * 1.5f;
+		for(float y = m_graphRect.top + grid / 2; y < m_graphRect.bottom; y += grid)
 		{
-			const auto &from = geo.node[edge.from];
-			// Слабая связь тоньше.
-			const int amount = edge.to < 0 ? m_patch.ops[edge.from].output : m_patch.ops[edge.to].input[edge.from];
-			const bool silent = !((usedMask >> edge.from) & 1) || ((mutedMask >> edge.from) & 1);
-			Gdiplus::Pen pen(GdipColor(silent ? frame : edge.to < 0 ? accent : dim), unit * (0.7f + 0.8f * amount / OFM8Patch::MaxLevel));
-			if(edge.to >= 0)
-				pen.SetCustomEndCap(&cap);
-			Gdiplus::GraphicsPath path;
-			if(edge.back)
-			{
-				const auto &to = geo.node[edge.to];
-				const float y = std::max(from.Y, to.Y) + halfH + static_cast<float>((geo.rowStep - geo.nodeH) * 0.9);
-				path.AddBezier(from.X, from.Y + halfH, from.X, y, to.X, y, to.X, to.Y + halfH + unit);
-				g.DrawPath(&pen, &path);
-				continue;
-			}
-			float x = from.X + halfW, y = from.Y;
-			const auto curve = [&](float toX, float toY)
-			{
-				const float bend = (toX - x) / 2;
-				path.AddBezier(x, y, x + bend, y, toX - bend, toY, toX, toY);
-				x = toX;
-				y = toY;
-			};
-			for(size_t i = 0; i < edge.via.size(); i++)
-			{
-				const float middle = geo.ColumnX(geo.graph.column[edge.from] - 1 - static_cast<int>(i));
-				curve(middle - halfW, geo.RowY(edge.via[i]));
-				curve(middle + halfW, geo.RowY(edge.via[i]));
-			}
-			if(edge.to < 0)
-				curve(geo.out.X, outY);
-			else
-				curve(geo.node[edge.to].X - halfW - unit, geo.node[edge.to].Y);
-			g.DrawPath(&pen, &path);
+			for(float x = m_graphRect.left + grid / 2; x < m_graphRect.right; x += grid)
+				g.FillRectangle(&gridBrush, x, y, unit, unit);
 		}
-		Gdiplus::SolidBrush backBrush(GdipColor(back)), accentFill(GdipColor(accent, 50)), plainFill(GdipColor(text, 14)), loopBrush(GdipColor(dim));
-		const int target = m_connecting ? geo.NodeAt(m_connectPoint) : -1;
+		for(const auto &edge : geo.edges)
+		{
+			if(wiring && m_loose == edge.wire)
+				continue;
+			const bool silent = !((usedMask >> edge.wire.from) & 1) || ((mutedMask >> edge.wire.from) & 1), bright = hot == edge.wire;
+			// Слабая связь тоньше.
+			const float width = unit * (1.0f + 1.6f * Link(edge.wire) / OFM8Patch::MaxLevel);
+			Gdiplus::Pen pen(GdipColor(bright ? text : silent ? frame : edge.wire.to < 0 ? accent : Blend(dim, text, 80)), bright ? width + unit : width);
+			g.DrawBeziers(&pen, edge.bezier.data(), static_cast<INT>(edge.bezier.size()));
+		}
+		if(wiring)
+		{
+			const Gdiplus::PointF mouse(static_cast<float>(m_graphPoint.x), static_cast<float>(m_graphPoint.y));
+			const auto curve = geo.Curve(target.from >= 0 ? geo.Output(target.from) : mouse, target.to >= -1 ? geo.Input(target.to) : mouse);
+			Gdiplus::Pen pen(GdipColor(accent), unit * 2.2f);
+			if(!target)
+				pen.SetDashStyle(Gdiplus::DashStyleDash);
+			g.DrawBeziers(&pen, curve.data(), static_cast<INT>(curve.size()));
+		}
+		const auto port = [&](Gdiplus::PointF at, bool wired, bool bright, COLORREF color)
+		{
+			const float radius = bright ? reach * 1.4f : reach;
+			Gdiplus::SolidBrush fill(GdipColor(bright ? text : wired ? color : back));
+			Gdiplus::Pen ring(GdipColor(bright ? text : color), unit * 1.2f);
+			g.FillEllipse(&fill, at.X - radius, at.Y - radius, radius * 2, radius * 2);
+			g.DrawEllipse(&ring, at.X - radius, at.Y - radius, radius * 2, radius * 2);
+		};
+		const auto hotPort = [&](Spot::Type type, int op)
+		{
+			if(wiring)
+				return target && (type == Spot::Output ? target.from : target.to) == op;
+			return m_graphDrag == Drag::None && !m_dragging && m_spot.type == type && m_spot.op == op;
+		};
+		const auto targets = Targets();
 		for(int op = 0; op < Ops; op++)
 		{
 			const auto &node = geo.node[op];
-			const bool placed = (geo.graph.placed >> op) & 1, muted = placed && ((mutedMask >> op) & 1), silent = placed && !((usedMask >> op) & 1);
-			const bool heard = ((heardMask >> op) & 1) && !muted && !silent, selected = op == m_selected;
-			if(m_patch.ops[op].input[op] && placed)
-			{
-				// Обратная связь — петля над оператором.
-				const float w = halfW * 0.5f, y = node.Y - halfH, h = std::min(m_textHeight * 0.8f, static_cast<float>(geo.rowStep - geo.nodeH) * 0.8f), head = std::min(unit * 3.0f, h * 0.45f), tip = y - unit * 0.5f;
-				const Gdiplus::PointF loop[4] = {{node.X + w, y}, {node.X + w, y - h}, {node.X - w, y - h}, {node.X - w, tip - head}};
-				Gdiplus::Pen loopPen(GdipColor(dim), unit * 1.2f);
-				loopPen.SetLineJoin(Gdiplus::LineJoinRound);
-				g.DrawLines(&loopPen, loop, 4);
-				const Gdiplus::PointF arrow[3] = {{node.X - w, tip}, {node.X - w - head, tip - head * 1.4f}, {node.X - w + head, tip - head * 1.4f}};
-				g.FillPolygon(&loopBrush, arrow, 3);
-			}
+			const auto &data = m_patch.ops[op];
+			const bool placed = (geo.placed >> op) & 1, muted = (mutedMask >> op) & 1, silent = !((usedMask >> op) & 1);
+			const bool heard = ((heardMask >> op) & 1) != 0, dull = muted || silent || !placed, selected = op == m_selected;
+			const COLORREF color = dull ? Blend(back, dim, 170) : heard ? accent : Blend(dim, text, 100);
 			const Gdiplus::RectF box(node.X - halfW, node.Y - halfH, halfW * 2, halfH * 2);
-			g.FillRectangle(&backBrush, box);
-			if(placed)
-				g.FillRectangle(heard ? &accentFill : &plainFill, box);
-			const bool picked = selected || (op == target && op != m_connectFrom);
-			Gdiplus::Pen border(GdipColor(selected ? text : heard || picked ? accent : placed ? dim : frame), picked ? unit * 2.2f : unit);
+			const float round = std::min(unit * 8.0f, box.Height * 0.5f);
+			Gdiplus::GraphicsPath shape;
+			shape.AddArc(box.X, box.Y, round, round, 180.0f, 90.0f);
+			shape.AddArc(box.GetRight() - round, box.Y, round, round, 270.0f, 90.0f);
+			shape.AddArc(box.GetRight() - round, box.GetBottom() - round, round, round, 0.0f, 90.0f);
+			shape.AddArc(box.X, box.GetBottom() - round, round, round, 90.0f, 90.0f);
+			shape.CloseFigure();
+			Gdiplus::SolidBrush fill(GdipColor(Blend(back, heard && !dull ? accent : text, dull ? 10 : heard ? 60 : 30)));
+			g.FillPath(&fill, &shape);
+			Gdiplus::Pen border(GdipColor(selected ? text : color), selected ? unit * 2.0f : unit * 1.2f);
 			if(!placed)
 				border.SetDashStyle(Gdiplus::DashStyleDash);
-			g.DrawRectangle(&border, box);
-			DrawWave(g, m_patch.ops[op].wave, box.X + box.Width * 0.42f, node.Y, box.Width * 0.46f, halfH * 0.55f, muted || silent || !placed ? frame : heard ? accent : text, unit * 1.3f);
+			g.DrawPath(&border, &shape);
+			const float wave = box.Width * (details ? 0.22f : 0.36f);
+			DrawWave(g, data.wave, box.X + box.Width * (details ? 0.25f : 0.48f), node.Y, wave, std::min(box.Height * 0.26f, wave * 0.5f), color, unit * 1.2f);
+			// Громкость оператора — полоской у нижнего края.
+			const float length = (box.Width - round) * (OFM8Patch::MaxLevel - std::min(data.level, OFM8Patch::MaxLevel)) / OFM8Patch::MaxLevel;
+			Gdiplus::SolidBrush bar(GdipColor(color, dull ? 120 : 255));
+			g.FillRectangle(&bar, box.X + round / 2, box.GetBottom() - level - unit, length, level);
+			port(geo.Input(op), std::any_of(data.input.begin(), data.input.end(), [](uint8 v) { return v != 0; }), hotPort(Spot::Input, op), color);
+			port(geo.Output(op), heard || targets[op] || data.input[op], hotPort(Spot::Output, op), color);
+			// Надписи — сразу за своим оператором, чтобы верхний закрывал нижнего.
+			g.Flush(Gdiplus::FlushIntentionSync);
+			const int left = static_cast<int>(box.X), right = static_cast<int>(box.GetRight() - reach - unit * 2), top = static_cast<int>(box.Y), bottom = static_cast<int>(box.GetBottom());
+			CString number;
+			number.Format(_T("%d"), op + 1);
+			dc.SetTextColor(dull ? dim : heard ? accent : text);
+			dc.DrawText(number, CRect(left, top, left + static_cast<int>(box.Width * (details ? 0.27f : 0.48f)), bottom), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+			if(details)
+			{
+				Cell cell;
+				cell.kind = Kind::Operator;
+				cell.op = op;
+				cell.row = RowRatio;
+				CRect line(left + static_cast<int>(box.Width * 0.48f), top, right, twoLines ? (top + bottom) / 2 : bottom);
+				dc.DrawText(ValueText(cell), line, DT_RIGHT | (twoLines ? DT_BOTTOM : DT_VCENTER) | DT_SINGLELINE | DT_NOPREFIX);
+				if(twoLines)
+				{
+					cell.row = RowLevel;
+					line.OffsetRect(0, line.Height());
+					dc.SetTextColor(dim);
+					CString loudness = ValueText(cell);
+					loudness.Replace(_T(" dB"), _T(""));  // Целиком не влезает
+					dc.DrawText(loudness, line, DT_RIGHT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+				}
+			}
 			if(muted)
-				g.DrawLine(&border, box.X, box.Y + box.Height, box.X + box.Width, box.Y);
-		}
-		Gdiplus::Pen accentPen(GdipColor(accent), unit * 1.5f);
-		g.FillRectangle(&accentFill, geo.out);
-		g.DrawRectangle(&accentPen, geo.out);
-		if(m_connecting && m_connectFrom >= 0)
-		{
-			Gdiplus::Pen dash(GdipColor(accent), unit * 2.0f);
-			dash.SetDashStyle(Gdiplus::DashStyleDash);
-			g.DrawLine(&dash, geo.node[m_connectFrom].X, geo.node[m_connectFrom].Y, static_cast<float>(m_connectPoint.x), static_cast<float>(m_connectPoint.y));
-		}
-		// Готовые схемы.
-		for(int i = 0; i < NumSchemes; i++)
-		{
-			const Graph tile = Arrange(Schemes[i].targets, Schemes[i].heard);
-			const CRect &cell = geo.scheme[i];
-			const bool current = i == scheme;
-			const Gdiplus::RectF box(static_cast<float>(cell.left), static_cast<float>(cell.top), static_cast<float>(cell.Width()), static_cast<float>(cell.Height()));
-			if(current)
-				g.FillRectangle(&accentFill, box);
-			Gdiplus::Pen border(GdipColor(current || m_graphHover == Ops + i ? accent : frame), unit);
-			g.DrawRectangle(&border, box);
-			const float stepX = box.Width / (tile.columns + 1.0f), stepY = std::min(box.Height / (static_cast<float>(tile.rows) + 0.6f), box.Height * 0.3f);
-			const float radius = std::min({box.Height * 0.08f, stepY * 0.4f, stepX * 0.4f}) + unit * 0.4f;
-			const auto at = [&](int op)
 			{
-				return Gdiplus::PointF(box.X + stepX * (tile.columns - 1 - tile.column[op] + 0.6f), box.Y + box.Height / 2 + stepY * static_cast<float>(tile.row[op] - (tile.rows - 1) / 2));
-			};
-			const Gdiplus::PointF end(box.X + box.Width - unit * 5, box.Y + box.Height / 2);
-			Gdiplus::Pen thin(GdipColor(dim), unit), thinAccent(GdipColor(accent), unit);
-			for(const auto &edge : tile.edges)
-				g.DrawLine(edge.to < 0 ? &thinAccent : &thin, at(edge.from), edge.to < 0 ? end : at(edge.to));
-			Gdiplus::SolidBrush dot(GdipColor(dim)), dotAccent(GdipColor(accent));
-			for(int op = 0; op < Ops; op++)
-			{
-				if(!((tile.placed >> op) & 1))
-					continue;
-				const auto c = at(op);
-				g.FillEllipse(((Schemes[i].heard >> op) & 1) ? &dotAccent : &dot, c.X - radius, c.Y - radius, radius * 2, radius * 2);
+				Gdiplus::Pen cross(GdipColor(RGB(220, 80, 80)), unit * 1.6f);
+				g.DrawLine(&cross, box.X + round / 2, box.GetBottom() - round / 4, box.GetRight() - round / 2, box.Y + round / 4);
 			}
 		}
+		Gdiplus::Pen accentPen(GdipColor(accent), unit * 1.5f);
+		Gdiplus::SolidBrush outFill(GdipColor(Blend(back, accent, 50)));
+		g.FillRectangle(&outFill, geo.out);
+		g.DrawRectangle(&accentPen, geo.out);
+		port(geo.Input(-1), heardMask != 0, hotPort(Spot::Input, -1), accent);
 	}
 	dc.Draw3dRect(m_graphRect, frame, frame);
 	dc.SetBkMode(TRANSPARENT);
-	for(int op = 0; op < Ops; op++)
-	{
-		const bool sounds = ((geo.graph.placed & usedMask & ~mutedMask) >> op) & 1;
-		CString number;
-		number.Format(_T("%d"), op + 1);
-		const auto &node = geo.node[op];
-		CRect rect(static_cast<int>(node.X - halfW), static_cast<int>(node.Y - m_textHeight), static_cast<int>(node.X - halfW * 0.24f), static_cast<int>(node.Y + m_textHeight));
-		dc.SetTextColor(!sounds ? dim : ((heardMask >> op) & 1) ? accent : text);
-		dc.DrawText(number, rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-	}
 	dc.SetTextColor(accent);
-	CRect out(static_cast<int>(geo.out.X), static_cast<int>(geo.out.Y), static_cast<int>(geo.out.GetRight()), static_cast<int>(geo.out.GetBottom()));
+	CRect out(static_cast<int>(geo.out.X + reach), static_cast<int>(geo.out.Y), static_cast<int>(geo.out.GetRight()), static_cast<int>(geo.out.GetBottom()));
 	dc.DrawText(_T("Out"), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	// Сила связи под мышью — у самого провода.
+	if(hot && m_graphDrag == Drag::None)
+	{
+		Cell cell = WireCell(geo, hot);
+		dc.FillSolidRect(cell.rect, Blend(back, accent, 70));
+		dc.SetBkMode(TRANSPARENT);
+		dc.SetTextColor(text);
+		dc.DrawText(ValueText(cell), cell.rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	}
 	dc.SetTextColor(dim);
 	CRect hint(m_graphRect.left + m_textHeight / 2, m_graphRect.bottom - m_textHeight - 3, m_graphRect.right - 4, m_graphRect.bottom - 1);
-	dc.DrawText(_T("Blue operators are heard, grey ones change the tone, dashed ones are free. Click one to edit it, drag to connect or disconnect."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	dc.DrawText(_T("Connect the dot on the right of an operator to a dot on the left of another or to Out. Right-click switches an operator off or removes a wire."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
 
 CString OFM8InstrDlg::GraphHintText() const
 {
 	CString text;
-	if(m_graphHover >= Ops)
-		return CString(Schemes[m_graphHover - Ops].help) + _T(" (undo with Ctrl+Z)");
-	if(m_graphHover >= 0)
-		text.Format(_T("Operator %d: click to edit, right-click to solo, mute or disconnect, drag to another operator or to Out to connect or disconnect"), m_graphHover + 1);
+	if(m_graphDrag == Drag::Wire)
+		return m_loose ? _T("Release on another operator to move the wire, on an empty place to remove it") : _T("Release on another operator or on Out to connect, on the operator's own other dot for feedback");
+	if(m_graphDrag == Drag::Move)
+		return _T("An unconnected operator dropped on a wire is inserted into it");
+	switch(m_spot.type)
+	{
+	case Spot::Node: text.Format(_T("Operator %d: drag to move, wheel: volume, right-click: switch off and on (not saved)"), m_spot.op + 1); break;
+	case Spot::Output: text.Format(_T("Output of operator %d: drag to another operator or to Out"), m_spot.op + 1); break;
+	case Spot::Input:
+		if(m_spot.op < 0)
+			return _T("What is connected to Out is heard. Drag from the dot to take a wire off.");
+		text.Format(_T("Input of operator %d: drag to connect or to take a wire off"), m_spot.op + 1);
+		break;
+	case Spot::Link:
+		text = HintText(WireCell(GetGeometry(), m_spot.wire));
+		text += _T(". Drag up or down or turn the wheel: strength, right-click: remove");
+		break;
+	default: break;
+	}
 	return text;
 }
 
@@ -1436,93 +1603,135 @@ void OFM8InstrDlg::SelectPlaced()
 }
 
 
-// Соединяет или разъединяет два оператора; to меньше нуля — выход.
-void OFM8InstrDlg::Connect(int from, int to)
+// Расстановка редактора становится расстановкой инструмента: после этого новые
+// связи не двигают операторы.
+void OFM8InstrDlg::KeepPlaces()
 {
-	if(!m_holder)
+	if(!IsArranged())
 		return;
-	PrepareUndo();
-	m_undoCell = {};
-	uint8 &link = to < 0 ? m_patch.ops[from].output : m_patch.ops[to].input[from];
-	link = link ? 0 : OFM8Patch::MaxLevel;
-	// Молчащий оператор, который подключили, должен стать слышен.
-	if(link && m_patch.ops[from].level >= OFM8Patch::MaxLevel)
-	{
-		Cell level;
-		level.kind = Kind::Operator;
-		level.op = from;
-		level.row = RowLevel;
-		StoreValue(level, to < 0 ? 12 : 32);
-	}
-	Commit();
-}
-
-
-void OFM8InstrDlg::Disconnect(int op)
-{
-	if(!m_holder)
-		return;
-	PrepareUndo();
-	m_undoCell = {};
-	m_patch.ops[op].output = 0;
-	for(int other = 0; other < Ops; other++)
-	{
-		if(other != op)
-			m_patch.ops[op].input[other] = m_patch.ops[other].input[op] = 0;
-	}
-	Commit();
-}
-
-
-// Связи, которые уже есть, сохраняют силу; обратная связь и звук операторов не меняются.
-void OFM8InstrDlg::ApplyScheme(int index)
-{
-	if(!m_holder || index == CurrentScheme())
-		return;
-	PrepareUndo();
-	m_undoCell = {};
-	const Scheme &scheme = Schemes[index];
-	const auto set = [](uint8 &link, bool on) { link = !on ? uint8(0) : link ? link : OFM8Patch::MaxLevel; };
-	const uint8 placed = Arrange(scheme.targets, scheme.heard).placed;
+	const Geometry geo = GetGeometry();
 	for(int op = 0; op < Ops; op++)
-	{
-		const bool heard = (scheme.heard >> op) & 1;
-		set(m_patch.ops[op].output, heard);
-		for(int to = 0; to < Ops; to++)
-		{
-			if(to != op)
-				set(m_patch.ops[to].input[op], (scheme.targets[op] >> to) & 1);
-		}
-		if(((placed >> op) & 1) && m_patch.ops[op].level >= OFM8Patch::MaxLevel)
-		{
-			Cell level;
-			level.kind = Kind::Operator;
-			level.op = op;
-			level.row = RowLevel;
-			StoreValue(level, heard ? 8 + 2 * static_cast<int>(std::popcount(scheme.heard)) : 32);
-		}
-	}
-	SelectPlaced();
+		SetPlace(geo, op);
+}
+
+
+void OFM8InstrDlg::SetPlace(const Geometry &geo, int op)
+{
+	const auto part = [](float value) { return static_cast<uint16>(std::clamp(mpt::saturate_round<int>(value * 65534.0f), 0, 65534)); };
+	m_patch.ops[op].placeX = part((geo.node[op].X - geo.area.X) / geo.area.Width);
+	m_patch.ops[op].placeY = part((geo.node[op].Y - geo.area.Y) / geo.area.Height);
+}
+
+
+// Молчащий оператор, который подключили, должен стать слышен.
+void OFM8InstrDlg::WakeOperator(const Wire &wire)
+{
+	if(m_patch.ops[wire.from].level < OFM8Patch::MaxLevel)
+		return;
+	Cell level;
+	level.kind = Kind::Operator;
+	level.op = wire.from;
+	level.row = RowLevel;
+	StoreValue(level, wire.to < 0 ? 12 : 32);
+}
+
+
+void OFM8InstrDlg::SetLink(const Wire &wire, uint8 strength)
+{
+	if(!m_holder || !wire || Link(wire) == strength)
+		return;
+	PrepareUndo();
+	m_undoCell = {};
+	KeepPlaces();
+	Link(wire) = strength;
+	if(strength)
+		WakeOperator(wire);
 	Commit();
 }
 
 
-void OFM8InstrDlg::ShowOperatorMenu(int op, CPoint point)
+// Чем станет провод, который тянут, если отпустить его здесь. Петля на самого
+// себя — только точно в свой вход (или из своего выхода), а не случайно.
+OFM8InstrDlg::Wire OFM8InstrDlg::DropWire(const Geometry &geo) const
 {
-	const uint8 bit = static_cast<uint8>(1u << op);
-	CMenu menu;
-	menu.CreatePopupMenu();
-	menu.AppendMenu(MF_STRING | ((m_soloBits & bit) ? MF_CHECKED : 0), 1, _T("&Solo"));
-	menu.AppendMenu(MF_STRING | ((m_muteBits & bit) ? MF_CHECKED : 0), 2, _T("&Mute"));
-	menu.AppendMenu(MF_SEPARATOR);
-	menu.AppendMenu(MF_STRING | ((PlacedMask() & bit) ? 0 : MF_GRAYED), 3, _T("&Disconnect"));
-	ClientToScreen(&point);
-	switch(menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, point.x, point.y, this))
+	Wire wire = m_dragWire;
+	const Spot over = SpotAt(geo, m_graphPoint);
+	if(over.type != Spot::Node && over.type != Spot::Input && over.type != Spot::Output)
+		return wire;
+	if(wire.from >= 0)
 	{
-	case 1: m_soloBits ^= bit; ApplyMute(); break;
-	case 2: m_muteBits ^= bit; ApplyMute(); break;
-	case 3: Disconnect(op); break;
+		if(over.op != wire.from || over.type == Spot::Input)
+			wire.to = over.op;
+	} else if(over.op >= 0 && (over.op != wire.to || over.type == Spot::Output))
+	{
+		wire.from = over.op;
 	}
+	return wire;
+}
+
+
+void OFM8InstrDlg::FinishGraphDrag(CPoint point)
+{
+	m_graphPoint = point;
+	const Geometry geo = GetGeometry();
+	const Drag drag = m_graphDrag;
+	const bool moved = m_graphMoved;
+	const int op = m_dragOp;
+	const Wire insert = InsertAt(geo), loose = m_loose, wire = DropWire(geo);
+	ReleaseCapture();
+	m_graphMoved = false;
+	if(!m_holder)
+		return;
+	if(!moved)
+	{
+		if(drag == Drag::Wire && m_spot.op >= 0)
+			Select(m_spot.op);
+		return;
+	}
+	if(drag == Drag::Move)
+	{
+		PrepareUndo();
+		m_undoCell = {};
+		KeepPlaces();
+		SetPlace(geo, op);
+		if(insert)
+		{
+			// Свободный оператор отпустили на провод — он встаёт в разрыв.
+			const Wire before{insert.from, op}, after{op, insert.to};
+			Link(after) = Link(insert);
+			Link(before) = OFM8Patch::MaxLevel;
+			Link(insert) = 0;
+			WakeOperator(after);
+		}
+		Commit();
+		return;
+	}
+	if(wire == loose)
+		return;
+	if(!loose)
+	{
+		if(wire && !Link(wire))
+			SetLink(wire, wire.from == wire.to ? 95 : OFM8Patch::MaxLevel);
+		return;
+	}
+	PrepareUndo();
+	m_undoCell = {};
+	KeepPlaces();
+	const uint8 strength = Link(loose);
+	Link(loose) = 0;
+	if(wire && !Link(wire))
+		Link(wire) = strength;
+	Commit();
+}
+
+
+// Правая кнопка: оператор замолкает или звучит снова. Соло при этом снимается,
+// остальные остаются такими, какими слышны сейчас.
+void OFM8InstrDlg::ToggleOperator(int op)
+{
+	m_muteBits = static_cast<uint8>(MutedMask() ^ (1u << op));
+	m_soloBits = 0;
+	ApplyMute();
 }
 
 
@@ -1564,7 +1773,7 @@ void OFM8InstrDlg::Paint(CDC &dc, const CRect &client)
 	};
 	const uint8 used = m_patch.UsedMask(), bit = static_cast<uint8>(1u << m_selected);
 	CString caption;
-	caption.Format(!(PlacedMask() & bit) ? _T("Operator %d: free, connect it on the scheme") : !(used & bit) ? _T("Operator %d: silent") : (HeardMask() & bit) ? _T("Operator %d: heard") : _T("Operator %d: changes the tone"), m_selected + 1);
+	caption.Format(!(PlacedMask() & bit) ? _T("Operator %d: not connected") : !(used & bit) ? _T("Operator %d: silent") : (HeardMask() & bit) ? _T("Operator %d: heard") : _T("Operator %d: changes the tone"), m_selected + 1);
 	frame(m_operatorFrame, caption);
 	if(m_showAdvanced)
 	{
@@ -1595,7 +1804,7 @@ void OFM8InstrDlg::Paint(CDC &dc, const CRect &client)
 
 	const Cell &active = m_dragging ? m_drag : m_hover;
 	dc.SetTextColor(gray);
-	dc.DrawText(m_graphHover >= 0 ? GraphHintText() : HintText(active), m_hintRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	dc.DrawText((m_spot.type != Spot::Nothing || m_graphDrag != Drag::None) && !m_dragging ? GraphHintText() : HintText(active), m_hintRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	dc.SelectObject(oldFont);
 }
 
@@ -1728,6 +1937,9 @@ void OFM8InstrDlg::Change(const Cell &cell, int value)
 	m_dragUndo = m_dragging;
 	m_undoCell = cell;
 	m_undoTime = now;
+	// Связь появилась или пропала: операторы остаются на своих местах.
+	if((cell.kind == Kind::Input || cell.kind == Kind::Output) && (!value || !GetValue(cell)))
+		KeepPlaces();
 	StoreValue(cell, value);
 	Commit();
 }
@@ -1847,16 +2059,46 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 	if(m_graphRect.PtInRect(point))
 	{
 		const Geometry geo = GetGeometry();
-		if(const int op = geo.NodeAt(point); op >= 0)
+		m_spot = SpotAt(geo, point);
+		m_graphStart = m_graphPoint = point;
+		m_graphMoved = false;
+		m_loose = m_dragWire = {};
+		switch(m_spot.type)
 		{
-			m_connectFrom = op;
-			m_connecting = false;
-			m_connectPoint = point;
-			SetCapture();
-		} else if(const int scheme = geo.SchemeAt(point); scheme >= 0)
-		{
-			ApplyScheme(scheme);
+		case Spot::Nothing: return;
+		case Spot::Node:
+			Select(m_spot.op);
+			m_graphDrag = Drag::Move;
+			m_dragOp = m_spot.op;
+			m_graphGrab = CPoint(point.x - static_cast<int>(geo.node[m_dragOp].X), point.y - static_cast<int>(geo.node[m_dragOp].Y));
+			break;
+		case Spot::Output:
+			m_graphDrag = Drag::Wire;
+			m_dragWire.from = m_spot.op;
+			break;
+		case Spot::Input:
+			// С занятого входа снимается верхний провод, от свободного тянется новый.
+			m_graphDrag = Drag::Wire;
+			for(const auto &edge : geo.edges)
+			{
+				if(edge.wire.to == m_spot.op)
+					m_loose = edge.wire;
+			}
+			if(m_loose)
+				m_dragWire.from = m_loose.from;
+			else
+				m_dragWire.to = m_spot.op;
+			break;
+		case Spot::Link:
+			// Провод — регулятор: сила связи идёт за мышью вверх и вниз.
+			m_drag = WireCell(geo, m_spot.wire);
+			m_dragPoint = point;
+			m_dragging = true;
+			m_dragUndo = m_dragSlider = false;
+			break;
 		}
+		SetCapture();
+		Invalidate(FALSE);
 		return;
 	}
 	const Cell cell = CellAt(point);
@@ -1865,13 +2107,23 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 	{
 	case Kind::None: return;
 	case Kind::Random: Randomize(); return;
-	case Kind::RandomMix: RandomSound::ShowMixMenu(*this, cell.control, RandomSound::AllWaves, false); return;
+	case Kind::RandomMix: RandomSound::ShowOptions(*this, cell.rect, RandomCommand, RandomSound::AllWaves, false); return;
 	case Kind::Init:
 		if(m_holder)
 		{
 			PrepareUndo();
 			m_patch = OFM8Patch::Default();
 			SelectPlaced();
+			Commit();
+		}
+		return;
+	case Kind::Arrange:
+		if(m_holder && !IsArranged())
+		{
+			PrepareUndo();
+			m_undoCell = {};
+			for(auto &op : m_patch.ops)
+				op.placeX = op.placeY = OFM8Patch::AutoPlace;
 			Commit();
 		}
 		return;
@@ -1923,7 +2175,13 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 
 void OFM8InstrDlg::OnLButtonDblClk(UINT flags, CPoint point)
 {
-	const Cell cell = CellAt(point);
+	Cell cell = CellAt(point);
+	if(m_graphRect.PtInRect(point))
+	{
+		const Geometry geo = GetGeometry();
+		if(const Spot spot = SpotAt(geo, point); spot.type == Spot::Link)
+			cell = WireCell(geo, spot.wire);
+	}
 	if(cell.style == Style::Slider || cell.style == Style::Link)
 		StartEdit(cell);
 	else
@@ -1933,22 +2191,9 @@ void OFM8InstrDlg::OnLButtonDblClk(UINT flags, CPoint point)
 
 void OFM8InstrDlg::OnLButtonUp(UINT, CPoint point)
 {
-	if(m_connectFrom >= 0)
+	if(m_graphDrag != Drag::None)
 	{
-		const int from = m_connectFrom;
-		const bool connecting = m_connecting;
-		ReleaseCapture();
-		if(!connecting)
-		{
-			Select(from);
-			return;
-		}
-		const Geometry geo = GetGeometry();
-		const int to = geo.NodeAt(point);
-		const Gdiplus::RectF &out = geo.out;
-		const bool toOut = to < 0 && point.x >= out.X - out.Width / 4 && point.x <= out.GetRight() + out.Width / 4 && m_graphRect.PtInRect(point);
-		if((to >= 0 && to != from) || toOut)
-			Connect(from, to);
+		FinishGraphDrag(point);
 		return;
 	}
 	if(m_dragging)
@@ -1959,10 +2204,10 @@ void OFM8InstrDlg::OnLButtonUp(UINT, CPoint point)
 void OFM8InstrDlg::OnCaptureChanged(CWnd *wnd)
 {
 	CWnd::OnCaptureChanged(wnd);
-	if(m_connectFrom >= 0)
+	if(m_graphDrag != Drag::None)
 	{
-		m_connectFrom = -1;
-		m_connecting = false;
+		m_graphDrag = Drag::None;
+		m_loose = m_dragWire = {};
 		Invalidate(FALSE);
 	}
 	if(m_dragging)
@@ -1976,9 +2221,19 @@ void OFM8InstrDlg::OnCaptureChanged(CWnd *wnd)
 
 void OFM8InstrDlg::OnRButtonDown(UINT, CPoint point)
 {
-	if(m_dragging || m_connectFrom >= 0)
+	if(m_dragging || m_graphDrag != Drag::None)
 		return;
 	FinishEdit(true);
+	if(m_graphRect.PtInRect(point))
+	{
+		// Оператор выключается и включается, провод снимается.
+		const Spot spot = SpotAt(GetGeometry(), point);
+		if(spot.type == Spot::Link)
+			SetLink(spot.wire, 0);
+		else if(spot.op >= 0)
+			ToggleOperator(spot.op);
+		return;
+	}
 	const Cell cell = CellAt(point);
 	if(!cell.IsValue())
 		return;
@@ -2001,15 +2256,6 @@ void OFM8InstrDlg::OnRButtonDown(UINT, CPoint point)
 }
 
 
-void OFM8InstrDlg::OnRButtonUp(UINT, CPoint point)
-{
-	if(m_dragging || m_connectFrom >= 0 || !m_graphRect.PtInRect(point))
-		return;
-	if(const int op = GetGeometry().NodeAt(point); op >= 0)
-		ShowOperatorMenu(op, point);
-}
-
-
 void OFM8InstrDlg::OnMouseMove(UINT flags, CPoint point)
 {
 	if(!m_tracking)
@@ -2017,12 +2263,12 @@ void OFM8InstrDlg::OnMouseMove(UINT flags, CPoint point)
 		TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, m_hWnd, 0};
 		m_tracking = ::TrackMouseEvent(&track) != FALSE;
 	}
-	if(m_connectFrom >= 0)
+	if(m_graphDrag != Drag::None)
 	{
-		m_connectPoint = point;
-		if(GetGeometry().NodeAt(point) != m_connectFrom)
-			m_connecting = true;
-		if(m_connecting)
+		m_graphPoint = point;
+		if(std::abs(point.x - m_graphStart.x) + std::abs(point.y - m_graphStart.y) > 3)
+			m_graphMoved = true;
+		if(m_graphMoved)
 			Invalidate(FALSE);
 		return;
 	}
@@ -2046,19 +2292,12 @@ void OFM8InstrDlg::OnMouseMove(UINT flags, CPoint point)
 		}
 		return;
 	}
-	int graphHover = -1;
-	if(m_graphRect.PtInRect(point))
-	{
-		const Geometry geo = GetGeometry();
-		graphHover = geo.NodeAt(point);
-		if(const int scheme = geo.SchemeAt(point); scheme >= 0)
-			graphHover = Ops + scheme;
-	}
+	const Spot spot = m_graphRect.PtInRect(point) ? SpotAt(GetGeometry(), point) : Spot{};
 	const Cell cell = CellAt(point);
-	if(!(cell == m_hover) || graphHover != m_graphHover)
+	if(!(cell == m_hover) || !(spot == m_spot))
 	{
 		m_hover = cell;
-		m_graphHover = graphHover;
+		m_spot = spot;
 		Invalidate(FALSE);
 	}
 }
@@ -2067,10 +2306,10 @@ void OFM8InstrDlg::OnMouseMove(UINT flags, CPoint point)
 void OFM8InstrDlg::OnMouseLeave()
 {
 	m_tracking = false;
-	if(m_hover.kind != Kind::None || m_graphHover >= 0)
+	if(m_hover.kind != Kind::None || m_spot.type != Spot::Nothing)
 	{
 		m_hover = {};
-		m_graphHover = -1;
+		m_spot = {};
 		Invalidate(FALSE);
 	}
 }
@@ -2078,9 +2317,9 @@ void OFM8InstrDlg::OnMouseLeave()
 
 BOOL OFM8InstrDlg::OnSetCursor(CWnd *wnd, UINT hitTest, UINT message)
 {
-	if(wnd == this && (m_connectFrom >= 0 || m_graphHover >= 0 || m_hover.style == Style::Wave))
+	if(wnd == this && (m_graphDrag != Drag::None || m_spot.type != Spot::Nothing || m_hover.style == Style::Wave))
 	{
-		::SetCursor(::LoadCursor(nullptr, IDC_HAND));
+		::SetCursor(::LoadCursor(nullptr, m_spot.type == Spot::Input || m_spot.type == Spot::Output ? IDC_CROSS : m_spot.type == Spot::Link ? IDC_SIZENS : IDC_HAND));
 		return TRUE;
 	}
 	return CWnd::OnSetCursor(wnd, hitTest, message);
@@ -2090,8 +2329,24 @@ BOOL OFM8InstrDlg::OnSetCursor(CWnd *wnd, UINT hitTest, UINT message)
 bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
 {
 	ScreenToClient(&screenPoint);
-	const Cell cell = CellAt(screenPoint);
-	if(!cell.IsValue() || m_dragging || m_connectFrom >= 0 || !delta)
+	Cell cell = CellAt(screenPoint);
+	if(m_graphRect.PtInRect(screenPoint))
+	{
+		// Над оператором — его громкость, над проводом — сила связи.
+		const Geometry geo = GetGeometry();
+		const Spot spot = SpotAt(geo, screenPoint);
+		if(spot.type == Spot::Link)
+		{
+			cell = WireCell(geo, spot.wire);
+		} else if(spot.op >= 0)
+		{
+			cell.kind = Kind::Operator;
+			cell.op = spot.op;
+			cell.row = RowLevel;
+			cell.style = Style::Slider;
+		}
+	}
+	if(!cell.IsValue() || m_dragging || m_graphDrag != Drag::None || !delta)
 		return false;
 	FinishEdit(true);
 	const int steps = delta > 0 ? 1 : -1;

@@ -430,7 +430,7 @@ void PSGInstrDlg::Randomize()
 		RandomizeKind(patch, random.PickKind(RandomSound::ChosenKind));
 	}
 
-	// Невыбранное в меню Mix остаётся прежним.
+	// Невыбранное в настройках кнопки Random остаётся прежним.
 	if(!(parts & RandomSound::PartEnvelopes))
 		patch.macros[PSGPatch::Volume] = m_working.macros[PSGPatch::Volume];
 	if(!(parts & RandomSound::PartScheme))
@@ -466,7 +466,7 @@ void PSGInstrDlg::OnRandomMix()
 	CRect rect;
 	GetDlgItem(IDC_PSG_RANDOMMIX)->GetWindowRect(rect);
 	ScreenToClient(rect);
-	RandomSound::ShowMixMenu(*this, rect, 0, true);
+	RandomSound::ShowOptions(*this, rect, IDC_PSG_RANDOM, 0, true);
 }
 
 

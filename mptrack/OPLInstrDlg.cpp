@@ -350,11 +350,8 @@ int FMAlgorithmView::FindConnection(int from, int to) const
 
 void FMAlgorithmView::OnRButtonUp(UINT, CPoint point)
 {
-	if(const int op = NodeAt(GetGeometry(), point); op >= 0 && m_dragFrom < 0 && m_operatorMenu)
-	{
-		ClientToScreen(&point);
-		m_operatorMenu(op, point);
-	}
+	if(const int op = NodeAt(GetGeometry(), point); op >= 0 && m_dragFrom < 0 && m_toggleOperator)
+		m_toggleOperator(op);
 }
 
 
@@ -573,7 +570,7 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 	mem.DrawText(_T("Out"), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 	mem.SetTextColor(dim);
 	CRect hint(geo.textHeight / 2, rect.bottom - geo.textHeight - 3, rect.right - 4, rect.bottom - 1);
-	mem.DrawText(_T("Blue operators are heard, grey ones change the tone. Click one to edit it, right-click to solo or mute it, drag to connect, or pick a scheme on the right."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	mem.DrawText(_T("Blue operators are heard, grey ones change the tone. Click one to edit it, right-click to switch it off and on, drag to connect, or pick a scheme on the right."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	mem.SelectObject(oldFont);
 	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
 	mem.SelectObject(oldBitmap);
@@ -1154,13 +1151,13 @@ void OPLInstrDlg::ShowOperatorListen(uint8 *opMute)
 }
 
 
-void OPLInstrDlg::OnOperatorMenu(int op, CPoint screen)
+// Правая кнопка: оператор замолкает или звучит снова. Соло при этом снимается,
+// остальные остаются такими, какими слышны сейчас.
+void OPLInstrDlg::OnToggleOperator(int op)
 {
-	CMenu menu;
-	menu.CreatePopupMenu();
-	menu.AppendMenu(MF_STRING | (((m_soloBits >> op) & 1) ? MF_CHECKED : 0), 2764 + op, _T("&Solo"));
-	menu.AppendMenu(MF_STRING | (((m_muteBits >> op) & 1) ? MF_CHECKED : 0), 2760 + op, _T("&Mute"));
-	menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, screen.x, screen.y, this);
+	m_muteBits = static_cast<uint8>(MutedOperators() ^ (1u << op));
+	m_soloBits = 0;
+	ApplyOperatorListen();
 }
 
 
@@ -1597,8 +1594,8 @@ void OPLInstrDlg::LayoutOPL()
 		Placer place(*this, 90);
 		place(m_randomButton, 6, 5, 36, 13);
 		place(m_randomKind, 46, 5, 62, 13, true, false, 200);
-		place(m_randomMix, 111, 5, 25, 13);
-		place(m_fourOpCheck, 141, 6, 70, 11);
+		place(m_randomMix, 111, 5, 32, 13);
+		place(m_fourOpCheck, 147, 6, 66, 11);
 		place(m_toOPN2Button, 214, 5, 46, 13);
 		place(m_toOPMButton, 262, 5, 46, 13);
 		place(m_toOPZButton, 310, 5, 46, 13);
@@ -1672,8 +1669,8 @@ void OPLInstrDlg::LayoutOPN2()
 		const auto item = [this](int id) { return ::GetDlgItem(m_hWnd, id); };
 		place(m_randomButton, 6, 5, 36, 13);
 		place(m_randomKind, 46, 5, 62, 13, true, false, 200);
-		place(m_randomMix, 111, 5, 25, 13);
-		place(item(2558), 141, 8, 90, 9);
+		place(m_randomMix, 111, 5, 32, 13);
+		place(item(2558), 148, 8, 90, 9);
 		place(m_convertButton, 262, 5, 46, 13);
 		place(m_toOPLButton, 310, 5, 46, 13);
 		place(m_toOFM8Button, 358, 5, 46, 13);
@@ -1786,7 +1783,7 @@ void OPLInstrDlg::CreateExtraControls()
 		m_opSoloButton[op].Create(_T("Solo"), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpSoloId + op);
 		m_opSoloButton[op].SetFont(font);
 	}
-	m_algorithmView.m_operatorMenu = [this](int op, CPoint screen) { OnOperatorMenu(op, screen); };
+	m_algorithmView.m_toggleOperator = [this](int op) { OnToggleOperator(op); };
 	if(m_isOPN2)
 	{
 		for(int op = 0; op < 4; op++)
@@ -1868,7 +1865,7 @@ void OPLInstrDlg::CreateExtraControls()
 	m_randomKind.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, button, this, RandomKindId);
 	m_randomKind.SetFont(font);
 	RandomSound::FillKinds(m_randomKind);
-	m_randomMix.Create(_T("Mix"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, button, this, RandomMixId);
+	m_randomMix.Create(_T("Options"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, button, this, RandomMixId);
 	m_randomMix.SetFont(font);
 	if(m_isOPN2)
 	{
@@ -2089,7 +2086,7 @@ void OPLInstrDlg::OnRandomMix()
 	CRect rect;
 	m_randomMix.GetWindowRect(rect);
 	ScreenToClient(rect);
-	RandomSound::ShowMixMenu(*this, rect, waves, false, m_isOPN2 ? RandomSound::WaveMask : RandomSound::OPLWaveMask);
+	RandomSound::ShowOptions(*this, rect, RandomButtonId, waves, false, m_isOPN2 ? RandomSound::WaveMask : RandomSound::OPLWaveMask);
 }
 
 
@@ -2133,7 +2130,7 @@ void OPLInstrDlg::Randomize()
 }
 
 
-// Записать новый голос YM: меняется только то, что выбрано в меню Mix.
+// Записать новый голос YM: меняется только то, что выбрано в настройках кнопки Random.
 void OPLInstrDlg::StoreYMVoice(const OPN2Patch &fresh, OPZExtra extra, uint8 vibrato)
 {
 	const uint32 parts = RandomSound::Parts;
@@ -2751,7 +2748,7 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 	if(id == RandomButtonId)
 		return _T("Random patch (undo with Ctrl+Z)");
 	if(id == RandomMixId)
-		return RandomSound::MixTooltip;
+		return RandomSound::OptionsTooltip;
 	if(id == RandomKindId)
 		return _T("What the Random button makes. The kinds are modelled on real instruments, \"Anything goes\" is pure chance.");
 	if(id == 2722)
