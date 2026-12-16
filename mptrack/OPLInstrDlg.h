@@ -16,6 +16,7 @@
 #include <memory>
 #include <vector>
 #include "../soundlib/Snd_defs.h"
+#include "../soundlib/FMOperatorState.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -44,7 +45,8 @@ public:
 	// Щелчок по оператору; новое соединение (номер алгоритма).
 	std::function<void(int op)> m_selectOperator;
 	std::function<void(int connections)> m_connect;
-	std::function<void(int op)> m_toggleOperator;
+	// Правая кнопка: соло, с Shift — мьют.
+	std::function<void(int op, bool mute)> m_toggleOperator;
 
 protected:
 	int m_algorithm = 0, m_feedback = 0;
@@ -110,6 +112,8 @@ public:
 	void SetOPLEnvelope(int ar, int dr, int sl, int rr, bool sustainOn);
 	// OFM8: скорости 0-255, уровень удержания 0-127.
 	void SetOFM8Envelope(int ar, int dr, int sl, int sr, int rr);
+	// Где огибающая звучащей ноты: вертикальная черта.
+	void SetState(const FMOperatorState &state);
 	CString Describe() const;
 	// Перетаскивание точек графика: новые AR, D1R (DR), D1L (SL), D2R, RR.
 	std::function<void(int ar, int d1r, int d1l, int d2r, int rr)> m_changed;
@@ -126,6 +130,11 @@ protected:
 	int m_hover = -1;
 	CPoint m_grab;  // где мышь взяла точку
 	bool m_dragChanged = false;
+	FMOperatorState m_state;
+	DWORD m_stageTime = 0, m_stateShown = 0;
+	uint16 m_stageStart = 0;       // ослабление в начале стадии
+	double m_positionX = -1.0;     // где черта, −1 — нет
+	double PositionX() const;
 	struct Layout;
 	struct Times;
 	Times GetTimes() const;
@@ -210,7 +219,7 @@ class OPLInstrDlg : public DialogBase
 	void ApplyOperatorListen();
 	void ShowOperatorListen(uint8 *opMute);
 	uint8 MutedOperators() const;
-	void OnToggleOperator(int op);
+	void OnToggleOperator(int op, bool mute);
 	// Подписи рамок (несущая / модулятор) и графики огибающих по патчу.
 	void UpdateOperatorHelp(const OPN2Patch &patch);
 	void UpdateOPLHelp(const OPLPatch &patch);
@@ -262,6 +271,8 @@ public:
 	// opz — данные YM2414, если инструмент для него (иначе nullptr).
 	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr, OPZTrack *opzTrack = nullptr);
 	bool IsOPN2() const { return m_isOPN2; }
+	// Где огибающие звучащей ноты.
+	void SetOperatorStates(const FMOperatorStates &states);
 	CSize GetMinimumSize() const { return m_windowSize; }
 	// Размер при масштабе 100%: компактный, как нарисован редактор OPL.
 	CSize GetPreferredSize() const;

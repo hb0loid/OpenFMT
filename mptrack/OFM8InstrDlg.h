@@ -28,9 +28,10 @@ public:
 	~OFM8InstrDlg();
 	void SetEnabled(bool enabled);
 	void SetPatch(std::shared_ptr<const OFM8Patch> &patch, uint8 &opMute);
+	// Громкость операторов прямо сейчас (OFM8::GetActivity): схема светится; states —
+	// где их огибающие.
+	void SetActivity(const std::array<uint8, OFM8Patch::Operators> &activity, const FMOperatorStates &states);
 	// Колесо над значением меняет его; вызывает вид сэмпла, когда курсор над редактором.
-	// Громкость операторов прямо сейчас (OFM8::GetActivity): схема светится.
-	void SetActivity(const std::array<uint8, OFM8Patch::Operators> &activity);
 	bool WheelStep(short delta, CPoint screenPoint);
 	CSize GetMinimumSize() const;
 	CSize GetPreferredSize() const;
@@ -105,9 +106,12 @@ protected:
 		Wire wire;
 		bool operator==(const Spot &) const = default;
 	};
-	enum class Drag : uint8 { None, Move, Wire };
+	enum class Drag : uint8 { None, Move, Wire, Frame };
 	Spot m_spot;
 	Drag m_graphDrag = Drag::None;
+	FMOperatorStates m_states;
+	uint8 m_group = 0;       // выделенные вместе операторы
+	uint8 m_frameKeep = 0;   // Frame: к чему добавляет рамка (Shift или Ctrl)
 	bool m_graphMoved = false;  // мышь ушла с места нажатия
 	int m_dragOp = -1;          // Move: кого двигают
 	Wire m_dragWire;            // Wire: закреплённый конец
@@ -133,6 +137,9 @@ protected:
 	uint8 HeardMask() const;
 	// Операторы, соединённые с выходом, даже если их громкость на нуле.
 	uint8 PlacedMask() const;
+	// Операторы, на которых скажется действие над op: вся группа, если он в ней.
+	uint8 GroupOf(int op) const { return ((m_group >> op) & 1) ? m_group : static_cast<uint8>(1u << op); }
+	uint8 FramedMask(const Geometry &geo) const;
 	uint8 MutedMask() const { return m_soloBits ? static_cast<uint8>(~m_soloBits) : m_muteBits; }
 	Spot SpotAt(const Geometry &geo, CPoint point) const;
 	// Связь, в которую встанет свободный оператор, если его отпустить.
@@ -149,7 +156,7 @@ protected:
 	void SelectPlaced();
 	void WakeOperator(const Wire &wire);
 	void SetLink(const Wire &wire, uint8 strength);
-	void ToggleOperator(int op);
+	void ToggleOperator(int op, bool mute);
 	void ToggleLock(int op);
 	void ShowEnvelope();
 	double SliderPosition(const Cell &cell, int value) const;

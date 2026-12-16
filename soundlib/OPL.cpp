@@ -537,6 +537,8 @@ void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beating
 	// Сброс фазы макросом: ключ снимается и сразу ставится снова.
 	if(restart && !keyOff && (m_KeyOnBlock[oplCh] & KEYON_BIT))
 		Port(c, KEYON_BLOCK | channel, m_KeyOnBlock[oplCh] & ~KEYON_BIT);
+	if(!keyOff && (restart || !(m_KeyOnBlock[oplCh] & KEYON_BIT)))
+		m_strike[oplCh] = ++m_strikes;
 	WriteRelease(c, oplCh, keyOff);
 	m_KeyOnBlock[oplCh] = static_cast<uint8>((keyOff ? 0 : KEYON_BIT) | (fnum >> 8));  // Key on bit + Octave (block) + F-number high 2 bits
 	Port(c, FNUM_LOW    | channel, fnum & 0xFFu);                                      // F-Number low 8 bits
@@ -1101,6 +1103,33 @@ void OPL::SSGEnvelopePeriod(CHANNELINDEX c, uint8 value, bool high)
 {
 	if(m_ay)
 		m_ay->EnvelopePeriod(c, value, high);
+}
+
+
+void OPL::GetOperatorStates(CHANNELINDEX c, FMOperatorStates &states) const
+{
+	if(m_ofm8)
+		m_ofm8->GetOperatorStates(c, states);
+	if(m_opn2)
+		m_opn2->GetOperatorStates(c, states);
+	const uint8 oplCh = GetVoice(c);
+	if(oplCh == OPL_CHANNEL_INVALID)
+		return;
+	for(uint8 op = 0; op < (m_fourOp[oplCh] ? 4 : 2); op++)
+	{
+		const uint8 voice = static_cast<uint8>(oplCh + (op >= 2 ? 3 : 0));
+		const Opal *opl = OplChip(voice / OPL_CHANNELS);
+		if(!opl)
+			continue;
+		int stage = 0, level = 0;
+		opl->OperatorState(voice % OPL_CHANNELS, op & 1, stage, level);
+		FMOperatorState state;
+		state.strike = m_strike[oplCh];
+		state.envelope = static_cast<uint16>(std::clamp(level, 0, 0x1FF) * 2);
+		if(stage >= 0)
+			state.stage = static_cast<FMOperatorState::Stage>(FMOperatorState::Attack + stage);
+		states[op].Merge(state);
+	}
 }
 
 

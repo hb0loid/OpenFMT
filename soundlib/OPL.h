@@ -12,6 +12,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 
 #include "Snd_defs.h"
+#include "FMOperatorState.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -139,6 +140,8 @@ public:
 	static uint32 FMLfoAdvance(uint32 counter, uint8 speed, double seconds);
 	bool HasChipVoiceOverflow() const;
 	// Громкость операторов голоса OFM8 на канале, см. OFM8::GetActivity.
+	// Где сейчас огибающие операторов голоса любого FM-чипа.
+	void GetOperatorStates(CHANNELINDEX c, FMOperatorStates &states) const;
 	void GetOFM8Activity(CHANNELINDEX c, std::array<uint8, 8> &activity) const;
 
 	// A list of all registers for channels and operators if oplCh == 0xFF, otherwise all registers for the given channel and its operators
@@ -190,6 +193,8 @@ protected:
 	IRegisterLogger *m_logger = nullptr;
 
 	std::array<uint8, OPL_ALL_CHANNELS> m_KeyOnBlock;
+	std::array<uint32, OPL_ALL_CHANNELS> m_strike{};
+	uint32 m_strikes = 0;  // Сколько нот взято, см. FMOperatorState
 	std::array<CHANNELINDEX, OPL_ALL_CHANNELS> m_OPLtoChan;
 	std::array<uint8, MAX_CHANNELS> m_ChanToOPL;
 	std::array<OPLPatch, OPL_ALL_CHANNELS> m_Patches;

@@ -17,6 +17,7 @@
 #include "ModChannel.h"
 #include "ModSample.h"
 #include "BlipKernel.h"
+#include "FMOperatorState.h"
 #include "../include/ymfm/ymfm_opn.h"
 #include "../include/ymfm/ymfm_opm.h"
 #include "../include/ymfm/ymfm_opz.h"
@@ -95,6 +96,7 @@ private:
 		uint8 volume = 63, modVolume = 63;
 		int8 panning = 0;
 		bool keyed = false, hasPlayed = false, muted = false;
+		uint32 strike = 0;
 		bool extDepthOverridden = false;
 		// Сколько отсчётов чипа осталось выждать до постановки ключа.
 		uint8 keyOnDelay = 0;
@@ -142,6 +144,7 @@ private:
 		std::array<CHANNELINDEX, 4> extOwner{CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID};
 		std::array<uint8, 4> extVolume{63, 63, 63, 63};
 		std::array<uint8, 4> extKeyDelay{};
+		std::array<uint32, 4> extStrike{};
 		std::array<uint8, 4> extBlock{};
 		std::array<double, 4> extPitch{};
 		uint8 extKeys = 0, extMuted = 0;
@@ -163,6 +166,7 @@ protected:
 	std::array<uint8, ChipTypes> m_chipCount{1, 1, 1};
 	std::array<size_t, ChipTypes> m_nextSteal{};
 	std::array<uint32, ChipTypes> m_voiceSteals{};
+	uint32 m_strikes = 0;  // Сколько нот взято, см. FMOperatorState
 	uint16 m_fnumFloor = DefaultFnumFloor;
 	uint8 m_lfoSpeed = 0x08;  // Регистр 0x22 YM2612 для новых чипов
 	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни
@@ -397,7 +401,7 @@ protected:
 	}
 
 	// Ключ одного оператора; постановка — с той же задержкой в отсчёт, что у голоса.
-	static void ExtKey(Chip &chip, uint8 op, bool on)
+	void ExtKey(Chip &chip, uint8 op, bool on)
 	{
 		const uint8 bit = static_cast<uint8>(1u << op);
 		if(!on)
@@ -413,6 +417,7 @@ protected:
 		if((chip.extKeys & bit) || chip.extKeyDelay[op])
 			return;
 		chip.extKeyDelay[op] = 1;
+		chip.extStrike[op] = ++m_strikes;
 		chip.keyPending = true;
 	}
 
@@ -477,6 +482,7 @@ protected:
 		// выглядит освободившимся, и соседний канал его отбирает: в аккорде
 		// часть нот просто пропадает.
 		slot.keyOnDelay = 1;
+		slot.strike = ++m_strikes;
 		chip.keyPending = true;
 	}
 
@@ -666,6 +672,50 @@ public:
 				return true;
 		}
 		return false;
+	}
+
+	// Где сейчас огибающие операторов канала — для редактора.
+	void GetOperatorStates(CHANNELINDEX channel, FMOperatorStates &states) const
+	{
+		for(const auto &chip : m_chips)
+		{
+			if(!chip.Exists())
+				continue;
+			const auto merge = [&](uint8 voice, uint8 op, uint32 strike)
+			{
+				const auto read = [&](auto &engine)
+				{
+					const auto *source = engine.debug_channel(voice)->debug_operator(op);
+					FMOperatorState state;
+					state.strike = strike;
+					state.envelope = std::min<uint16>(source->debug_eg_attenuation(), FMOperatorState::Silence);
+					switch(source->debug_eg_state())
+					{
+					case ymfm::EG_ATTACK: state.stage = FMOperatorState::Attack; break;
+					case ymfm::EG_DECAY: state.stage = FMOperatorState::Decay; break;
+					case ymfm::EG_SUSTAIN: state.stage = FMOperatorState::Sustain; break;
+					default: state.stage = state.envelope < FMOperatorState::Silence ? FMOperatorState::Release : FMOperatorState::Idle; break;
+					}
+					states[op].Merge(state);
+				};
+				if(chip.opz)
+					read(*chip.opz->debug_engine());
+				else if(chip.opm)
+					read(*chip.opm->debug_engine());
+				else
+					read(*chip.opn->debug_engine());
+			};
+			for(uint8 voice = 0; voice < chip.NumChannels(); voice++)
+			{
+				for(uint8 op = 0; op < 4 && chip.slots[voice].channel == channel; op++)
+					merge(voice, op, chip.slots[voice].strike);
+			}
+			for(uint8 op = 0; op < 4 && chip.ext; op++)
+			{
+				if(chip.extOwner[op] == channel)
+					merge(ExtSlot, op, chip.extStrike[op]);
+			}
+		}
 	}
 
 	const std::array<uint32, ChipTypes> &GetVoiceSteals() const { return m_voiceSteals; }

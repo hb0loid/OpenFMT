@@ -348,10 +348,10 @@ int FMAlgorithmView::FindConnection(int from, int to) const
 }
 
 
-void FMAlgorithmView::OnRButtonUp(UINT, CPoint point)
+void FMAlgorithmView::OnRButtonUp(UINT flags, CPoint point)
 {
 	if(const int op = NodeAt(GetGeometry(), point); op >= 0 && m_dragFrom < 0 && m_toggleOperator)
-		m_toggleOperator(op);
+		m_toggleOperator(op, (flags & MK_SHIFT) != 0);
 }
 
 
@@ -570,7 +570,7 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 	mem.DrawText(_T("Out"), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 	mem.SetTextColor(dim);
 	CRect hint(geo.textHeight / 2, rect.bottom - geo.textHeight - 3, rect.right - 4, rect.bottom - 1);
-	mem.DrawText(_T("Blue operators are heard, grey ones change the tone. Click one to edit it, right-click to switch it off and on, drag to connect, or pick a scheme on the right."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	mem.DrawText(_T("Blue operators are heard, grey ones change the tone. Click one to edit it, right-click: solo, Shift + right-click: mute, drag to connect, or pick a scheme on the right."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	mem.SelectObject(oldFont);
 	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
 	mem.SelectObject(oldBitmap);
@@ -869,6 +869,51 @@ void FMEnvelopeView::Points(const Layout &l, double (&x)[5], double (&y)[5]) con
 }
 
 
+void FMEnvelopeView::SetState(const FMOperatorState &state)
+{
+	if(!m_hWnd)
+		return;
+	const DWORD now = ::GetTickCount();
+	if(state.strike != m_state.strike || state.stage != m_state.stage)
+	{
+		m_stageTime = now;
+		m_stageStart = state.envelope;
+	}
+	m_state = state;
+	// Тридцати кадров в секунду хватает; конец звука показывается сразу.
+	if(state.stage != FMOperatorState::Idle && now - m_stateShown < 30)
+		return;
+	const double x = PositionX();
+	if(std::abs(x - m_positionX) < 0.5)
+		return;
+	m_positionX = x;
+	m_stateShown = now;
+	Invalidate(FALSE);
+}
+
+
+// Место на графике — по пройденной доле громкости стадии, ведь ширина участков
+// не время. Пока громкость стоит, черта медленно подходит к отпусканию и ждёт.
+double FMEnvelopeView::PositionX() const
+{
+	if(m_state.stage == FMOperatorState::Idle)
+		return -1.0;
+	double x[5], y[5];
+	Points(GetLayout(), x, y);
+	const Times t = GetTimes();
+	const double level = m_state.envelope, silence = FMOperatorState::Silence, sustain = std::min(t.sustainDb / 0.09375, silence);
+	const auto part = [](double from, double to, double at) { return to != from ? std::clamp((at - from) / (to - from), 0.0, 1.0) : 1.0; };
+	const double waiting = 1.0 - std::exp(-static_cast<double>(::GetTickCount() - m_stageTime) / 600.0);
+	switch(m_state.stage)
+	{
+	case FMOperatorState::Attack: return x[0] + (x[1] - x[0]) * (1.0 - level / silence);
+	case FMOperatorState::Decay: return m_d1r > 0 ? x[1] + (x[2] - x[1]) * part(0.0, sustain, level) : x[1] + (x[3] - x[1]) * waiting;
+	case FMOperatorState::Sustain: return x[2] + (x[3] - x[2]) * (t.sustainDbs > 0 ? part(sustain, silence, level) : waiting);
+	default: return x[3] + (x[4] - x[3]) * part(m_stageStart, silence, level);
+	}
+}
+
+
 int FMEnvelopeView::HandleAt(CPoint point) const
 {
 	if(!m_changed)
@@ -1046,6 +1091,21 @@ void FMEnvelopeView::OnPaint()
 		Gdiplus::Pen pen(color(curve), static_cast<float>(std::max(l.textHeight / 7.0, 1.5)));
 		pen.SetLineJoin(Gdiplus::LineJoinRound);
 		g.DrawLines(&pen, pts, 5);
+		if(m_positionX >= 0)
+		{
+			// Где сейчас нота.
+			const COLORREF light = ::GetSysColor(COLOR_WINDOWTEXT);
+			const float at = static_cast<float>(std::clamp(m_positionX, x[0], x[4])), width = static_cast<float>(std::max(l.textHeight / 8.0, 1.5));
+			int i = 0;
+			while(i < 3 && at > pts[i + 1].X)
+				i++;
+			const float length = pts[i + 1].X - pts[i].X, height = pts[i].Y + (length > 0 ? (pts[i + 1].Y - pts[i].Y) * (at - pts[i].X) / length : 0.0f);
+			Gdiplus::Pen line(color(light, 150), width);
+			g.DrawLine(&line, at, 2.0f, at, static_cast<float>(l.y1));
+			Gdiplus::SolidBrush dot(color(light));
+			const float r = static_cast<float>(l.handle * 0.75);
+			g.FillEllipse(&dot, at - r, height - r, r * 2, r * 2);
+		}
 		for(int h = 0; m_changed && h < 4; h++)
 		{
 			if(h == 2 && m_opl)
@@ -1130,6 +1190,14 @@ void OPLInstrDlg::ApplyOperatorListen()
 }
 
 
+void OPLInstrDlg::SetOperatorStates(const FMOperatorStates &states)
+{
+	// Редактор OPL показывает одну половину голоса в четыре оператора.
+	for(int i = 0; i < (m_isOPN2 ? 4 : 2); i++)
+		m_envelopeView[i].SetState(states[i + (!m_isOPN2 && m_secondPair ? 2 : 0)]);
+}
+
+
 // Соло главнее: при нём молчат все, кто не в соло.
 uint8 OPLInstrDlg::MutedOperators() const
 {
@@ -1151,12 +1219,20 @@ void OPLInstrDlg::ShowOperatorListen(uint8 *opMute)
 }
 
 
-// Правая кнопка: оператор замолкает или звучит снова. Соло при этом снимается,
-// остальные остаются такими, какими слышны сейчас.
-void OPLInstrDlg::OnToggleOperator(int op)
+// Правая кнопка на схеме: соло одного оператора или снова все. С Shift оператор
+// замолкает или звучит снова; соло при этом снимается, а остальные остаются
+// такими, какими слышны сейчас.
+void OPLInstrDlg::OnToggleOperator(int op, bool mute)
 {
-	m_muteBits = static_cast<uint8>(MutedOperators() ^ (1u << op));
-	m_soloBits = 0;
+	const uint8 bit = static_cast<uint8>(1u << op);
+	if(mute)
+	{
+		m_muteBits = static_cast<uint8>(MutedOperators() ^ bit);
+		m_soloBits = 0;
+	} else
+	{
+		m_soloBits = m_soloBits == bit ? 0 : bit;
+	}
 	ApplyOperatorListen();
 }
 
@@ -1783,7 +1859,7 @@ void OPLInstrDlg::CreateExtraControls()
 		m_opSoloButton[op].Create(_T("Solo"), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpSoloId + op);
 		m_opSoloButton[op].SetFont(font);
 	}
-	m_algorithmView.m_toggleOperator = [this](int op) { OnToggleOperator(op); };
+	m_algorithmView.m_toggleOperator = [this](int op, bool mute) { OnToggleOperator(op, mute); };
 	if(m_isOPN2)
 	{
 		for(int op = 0; op < 4; op++)

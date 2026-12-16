@@ -10,6 +10,7 @@
 #pragma once
 
 #include "openmpt/all/BuildSettings.hpp"
+#include "../soundlib/FMOperatorState.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -52,6 +53,7 @@ struct Notification
 	std::array<uint32, 4> masterVUout;       // ditto
 	uint8 masterVUinChannels;                // ditto
 	uint8 masterVUoutChannels;               // ditto
+	FMOperatorStates operatorStates{};       // Sample: огибающие операторов этого сэмпла
 	std::array<uint8, 8> operatorActivity{};  // Sample: громкость операторов OFM8 этого сэмпла
 	std::array<SmpLength, MAX_CHANNELS> pos; // Sample / envelope pos for each channel if != PosInvalid, or pattern channel VUs
 

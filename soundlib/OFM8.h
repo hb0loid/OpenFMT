@@ -16,6 +16,7 @@
 #include "BlipKernel.h"
 #include "ChannelScopes.h"
 #include "ChipRoute.h"
+#include "FMOperatorState.h"
 #include "ModChannel.h"
 #include "OFM8Patch.h"
 
@@ -89,6 +90,7 @@ private:
 		int32 pan = 128;
 		uint32 milliHertz = 0;
 		bool keyed = false, active = false;
+		uint32 strike = 0;
 		uint32 divider = 0;
 		uint32 rate = Rates[0], envelopeDivider = EnvelopeDividers[0];
 		uint64 phase = 0;
@@ -109,6 +111,7 @@ private:
 	std::array<KeptLevels, MAX_CHANNELS> m_kept;
 	uint32 m_rate;
 	uint64 m_songFrames = 0;
+	uint32 m_strikes = 0;  // Сколько нот взято, см. FMOperatorState
 	int16 m_lfoSpeed = -1, m_opmLfo = -1;  // LFO, заданный песней
 
 	using Table = std::array<float, TableSize>;
@@ -333,6 +336,7 @@ private:
 		if(!v.active)
 			SyncLfo(v);
 		v.keyed = v.active = true;
+		v.strike = ++m_strikes;
 		v.idle = 0;
 		if(v.work.flags & OFM8Patch::LfoKeySync)
 			v.pitchLfo = v.ampLfo = 0.0;
@@ -566,6 +570,31 @@ public:
 				amplitude *= Gain(VolumeDb(voice->work.volumeLaw, voice->volume, p.level));
 			if(amplitude > 0.00002)
 				activity[i] = std::max(activity[i], static_cast<uint8>(std::clamp(255.5 + 20.0 * std::log10(amplitude) / 0.375, 0.0, 255.0)));
+		}
+	}
+
+	// Где сейчас огибающие операторов — для редактора.
+	void GetOperatorStates(CHANNELINDEX c, FMOperatorStates &states) const
+	{
+		const auto *voice = Find(c);
+		if(!voice || !voice->active)
+			return;
+		for(size_t i = 0; i < Ops; i++)
+		{
+			if(!(voice->used & (1u << i)))
+				continue;
+			const auto &op = voice->ops[i];
+			FMOperatorState state;
+			state.strike = voice->strike;
+			state.envelope = static_cast<uint16>(std::clamp(op.envelope, 0.0, Silence));
+			switch(op.stage)
+			{
+			case Stage::Attack: state.stage = FMOperatorState::Attack; break;
+			case Stage::Decay: state.stage = FMOperatorState::Decay; break;
+			case Stage::Sustain: state.stage = FMOperatorState::Sustain; break;
+			default: state.stage = state.envelope < FMOperatorState::Silence ? FMOperatorState::Release : FMOperatorState::Idle; break;
+			}
+			states[i].Merge(state);
 		}
 	}
 

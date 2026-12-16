@@ -1963,8 +1963,14 @@ LRESULT CViewSample::OnPlayerNotify(Notification *pnotify)
 {
 	CModDoc *pModDoc = GetDocument();
 	if ((!pnotify) || (!pModDoc)) return 0;
+	const bool silent = pnotify->type[Notification::Stop] || pnotify->item != m_nSample;
+	const FMOperatorStates states = silent ? FMOperatorStates{} : pnotify->operatorStates;
 	if(m_ofm8Editor)
-		m_ofm8Editor->SetActivity(pnotify->type[Notification::Stop] || pnotify->item != m_nSample ? std::array<uint8, 8>{} : pnotify->operatorActivity);
+		m_ofm8Editor->SetActivity(silent ? std::array<uint8, 8>{} : pnotify->operatorActivity, states);
+	if(m_oplEditor)
+		m_oplEditor->SetOperatorStates(states);
+	if(m_spareOplEditor)
+		m_spareOplEditor->SetOperatorStates({});
 	if (pnotify->type[Notification::Stop])
 	{
 		bool invalidate = false;

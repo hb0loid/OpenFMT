@@ -251,6 +251,9 @@ void OFM8InstrDlg::SetPatch(std::shared_ptr<const OFM8Patch> &patch, uint8 &opMu
 			ReleaseCapture();
 		m_spot = {};
 		m_activity = {};
+		m_states = {};
+		m_envelope.SetState({});
+		m_group = 0;
 		m_soloBits = 0;
 		m_muteBits = opMute;
 		m_undoCell = {};
@@ -1256,10 +1259,28 @@ OFM8InstrDlg::Geometry OFM8InstrDlg::GetGeometry() const
 		for(int op = 0; op < Ops; op++)
 			g.node[op] = Gdiplus::PointF(g.area.X + g.area.Width * m_patch.ops[op].placeX / 65534.0f, g.area.Y + g.area.Height * m_patch.ops[op].placeY / 65534.0f);
 	}
-	if(m_graphDrag == Drag::Move && m_graphMoved)
+	const uint8 moved = m_graphDrag == Drag::Move && m_graphMoved ? GroupOf(m_dragOp) : uint8(0);
+	if(moved)
 	{
-		g.node[m_dragOp] = Gdiplus::PointF(std::clamp(static_cast<float>(m_graphPoint.x - m_graphGrab.x), g.area.X, g.area.GetRight()),
-			std::clamp(static_cast<float>(m_graphPoint.y - m_graphGrab.y), g.area.Y, g.area.GetBottom()));
+		// Группа движется целиком и упирается в край, не меняя своей формы.
+		float left = FLT_MAX, top = FLT_MAX, right = -FLT_MAX, bottom = -FLT_MAX;
+		for(int op = 0; op < Ops; op++)
+		{
+			if(!((moved >> op) & 1))
+				continue;
+			left = std::min(left, g.node[op].X);
+			right = std::max(right, g.node[op].X);
+			top = std::min(top, g.node[op].Y);
+			bottom = std::max(bottom, g.node[op].Y);
+		}
+		const auto shift = [](float wanted, float low, float high) { return std::max(std::min(wanted, high), low); };
+		const float dx = shift(static_cast<float>(m_graphPoint.x - m_graphGrab.x) - g.node[m_dragOp].X, g.area.X - left, g.area.GetRight() - right);
+		const float dy = shift(static_cast<float>(m_graphPoint.y - m_graphGrab.y) - g.node[m_dragOp].Y, g.area.Y - top, g.area.GetBottom() - bottom);
+		for(int op = 0; op < Ops; op++)
+		{
+			if((moved >> op) & 1)
+				g.node[op] = Gdiplus::PointF(g.node[op].X + dx, g.node[op].Y + dy);
+		}
 	}
 
 	const auto addWire = [&g](const Wire &wire, std::vector<Gdiplus::PointF> bezier)
@@ -1300,7 +1321,7 @@ OFM8InstrDlg::Geometry OFM8InstrDlg::GetGeometry() const
 			auto bezier = g.Curve(g.Output(op), g.Input(to));
 			// Пока расставляет редактор, длинный провод обходит операторы на пути.
 			const auto routed = std::find_if(graph.edges.begin(), graph.edges.end(), [&](const auto &edge) { return edge.from == op && edge.to == to && !edge.back; });
-			const bool moving = m_graphDrag == Drag::Move && m_graphMoved && (op == m_dragOp || to == m_dragOp);
+			const bool moving = ((moved >> op) & 1) || (to >= 0 && ((moved >> to) & 1));
 			if(arranged && !moving && routed != graph.edges.end() && !routed->via.empty())
 			{
 				bezier.clear();
@@ -1374,7 +1395,7 @@ OFM8InstrDlg::Spot OFM8InstrDlg::SpotAt(const Geometry &geo, CPoint point) const
 
 OFM8InstrDlg::Wire OFM8InstrDlg::InsertAt(const Geometry &geo) const
 {
-	if(m_graphDrag != Drag::Move || !m_graphMoved || m_patch.ops[m_dragOp].output || Targets()[m_dragOp])
+	if(m_graphDrag != Drag::Move || !m_graphMoved || GroupOf(m_dragOp) != (1u << m_dragOp) || m_patch.ops[m_dragOp].output || Targets()[m_dragOp])
 		return {};
 	for(int op = 0; op < Ops; op++)
 	{
@@ -1394,6 +1415,22 @@ OFM8InstrDlg::Wire OFM8InstrDlg::InsertAt(const Geometry &geo) const
 		}
 	}
 	return wire;
+}
+
+
+// Операторы, которых касается рамка.
+uint8 OFM8InstrDlg::FramedMask(const Geometry &geo) const
+{
+	uint8 mask = m_frameKeep;
+	CRect rect(m_graphStart, m_graphPoint);
+	rect.NormalizeRect();
+	for(int op = 0; op < Ops; op++)
+	{
+		const auto &node = geo.node[op];
+		if(node.X + geo.nodeW / 2 >= rect.left && node.X - geo.nodeW / 2 <= rect.right && node.Y + geo.nodeH / 2 >= rect.top && node.Y - geo.nodeH / 2 <= rect.bottom)
+			mask |= static_cast<uint8>(1u << op);
+	}
+	return mask;
 }
 
 
@@ -1425,7 +1462,8 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 	const Geometry geo = GetGeometry();
 	const uint8 heardMask = HeardMask(), mutedMask = MutedMask(), usedMask = m_patch.UsedMask();
 	const float unit = geo.unit, halfW = geo.nodeW / 2, halfH = geo.nodeH / 2, reach = geo.port;
-	const bool wiring = m_graphDrag == Drag::Wire && m_graphMoved;
+	const bool wiring = m_graphDrag == Drag::Wire && m_graphMoved, framing = m_graphDrag == Drag::Frame && m_graphMoved;
+	const uint8 group = framing ? FramedMask(geo) : m_group;
 	const Wire target = wiring ? DropWire(geo) : Wire{};
 	const Wire hot = m_dragging && m_drag.style == Style::Link ? (m_drag.kind == Kind::Output ? Wire{m_drag.op, -1} : Wire{m_drag.row, m_drag.op})
 		: m_graphDrag == Drag::None ? m_spot.wire : InsertAt(geo);
@@ -1491,7 +1529,7 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 			const auto &node = geo.node[op];
 			const auto &data = m_patch.ops[op];
 			const bool placed = (geo.placed >> op) & 1, muted = (mutedMask >> op) & 1, silent = !((usedMask >> op) & 1);
-			const bool heard = ((heardMask >> op) & 1) != 0, dull = muted || silent || !placed, selected = op == m_selected;
+			const bool heard = ((heardMask >> op) & 1) != 0, dull = muted || silent || !placed, selected = group ? ((group >> op) & 1) != 0 : op == m_selected;
 			const COLORREF color = dull ? Blend(back, dim, 170) : heard ? accent : Blend(dim, text, 100);
 			const Gdiplus::RectF box(node.X - halfW, node.Y - halfH, halfW * 2, halfH * 2);
 			const float round = std::min(unit * 8.0f, box.Height * 0.5f), lit = light(op);
@@ -1586,6 +1624,16 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 		g.FillRectangle(&outFill, geo.out);
 		g.DrawRectangle(&accentPen, geo.out);
 		port(geo.Input(-1), heardMask != 0, hotPort(Spot::Input, -1), accent);
+		if(framing)
+		{
+			CRect rect(m_graphStart, m_graphPoint);
+			rect.NormalizeRect();
+			const Gdiplus::Rect box(rect.left, rect.top, rect.Width(), rect.Height());
+			Gdiplus::SolidBrush fill(GdipColor(accent, 30));
+			Gdiplus::Pen edge(GdipColor(accent), 1.0f);
+			g.FillRectangle(&fill, box);
+			g.DrawRectangle(&edge, box);
+		}
 	}
 	dc.Draw3dRect(m_graphRect, frame, frame);
 	dc.SetBkMode(TRANSPARENT);
@@ -1603,7 +1651,7 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 	}
 	dc.SetTextColor(dim);
 	CRect hint(m_graphRect.left + m_textHeight / 2, m_graphRect.bottom - m_textHeight - 3, m_graphRect.right - 4, m_graphRect.bottom - 1);
-	dc.DrawText(_T("Connect the dot on the right of an operator to a dot on the left of another or to Out. Right-click switches an operator off or removes a wire."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	dc.DrawText(_T("Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
 
@@ -1614,9 +1662,13 @@ CString OFM8InstrDlg::GraphHintText() const
 		return m_loose ? _T("Release on another operator to move the wire, on an empty place to remove it") : _T("Release on another operator or on Out to connect, on the operator's own other dot for feedback");
 	if(m_graphDrag == Drag::Move)
 		return _T("An unconnected operator dropped on a wire is inserted into it");
+	if(m_graphDrag == Drag::Frame)
+		return _T("Operators touched by the frame are selected together. Shift or Ctrl: add to the selection");
+	if(m_spot.type == Spot::Node && ((m_group >> m_spot.op) & 1))
+		return _T("Selected operators: drag, wheel, padlock and right-click act on all of them. Shift or Ctrl + click: take one off, click on an empty place: deselect");
 	switch(m_spot.type)
 	{
-	case Spot::Node: text.Format(_T("Operator %d: drag to move, wheel: volume, right-click: switch off and on (not saved)"), m_spot.op + 1); break;
+	case Spot::Node: text.Format(_T("Operator %d: drag to move, wheel: volume, right-click: solo, Shift + right-click: mute"), m_spot.op + 1); break;
 	case Spot::Lock: text.Format(((m_patch.locked >> m_spot.op) & 1) ? _T("Operator %d is locked: Random leaves it and its wires exactly as they are. Click to unlock.") : _T("Lock operator %d: Random will leave it and its wires exactly as they are"), m_spot.op + 1); break;
 	case Spot::Output: text.Format(_T("Output of operator %d: drag to another operator or to Out"), m_spot.op + 1); break;
 	case Spot::Input:
@@ -1644,6 +1696,7 @@ void OFM8InstrDlg::Select(int op)
 	m_hover = {};
 	Layout();
 	ShowEnvelope();
+	m_envelope.SetState(m_states[op]);
 	Invalidate(FALSE);
 }
 
@@ -1733,10 +1786,20 @@ void OFM8InstrDlg::FinishGraphDrag(CPoint point)
 	const bool moved = m_graphMoved;
 	const int op = m_dragOp;
 	const Wire insert = InsertAt(geo), loose = m_loose, wire = DropWire(geo);
+	const uint8 framed = drag != Drag::Frame ? uint8(0) : moved ? FramedMask(geo) : m_frameKeep;
 	ReleaseCapture();
 	m_graphMoved = false;
 	if(!m_holder)
 		return;
+	if(drag == Drag::Frame)
+	{
+		// Один оператор — просто выбранный, а не группа.
+		m_group = std::has_single_bit(framed) ? uint8(0) : framed;
+		if(framed && !((framed >> m_selected) & 1))
+			Select(std::countr_zero(framed));
+		Invalidate(FALSE);
+		return;
+	}
 	if(!moved)
 	{
 		if(drag == Drag::Wire && m_spot.op >= 0)
@@ -1748,7 +1811,11 @@ void OFM8InstrDlg::FinishGraphDrag(CPoint point)
 		PrepareUndo();
 		m_undoCell = {};
 		KeepPlaces();
-		SetPlace(geo, op);
+		for(int i = 0; i < Ops; i++)
+		{
+			if((GroupOf(op) >> i) & 1)
+				SetPlace(geo, i);
+		}
 		if(insert)
 		{
 			// Свободный оператор отпустили на провод — он встаёт в разрыв.
@@ -1780,12 +1847,20 @@ void OFM8InstrDlg::FinishGraphDrag(CPoint point)
 }
 
 
-// Правая кнопка: оператор замолкает или звучит снова. Соло при этом снимается,
-// остальные остаются такими, какими слышны сейчас.
-void OFM8InstrDlg::ToggleOperator(int op)
+// Правая кнопка на схеме: соло оператора (или группы) или снова все. С Shift он
+// замолкает или звучит снова; соло при этом снимается, а остальные остаются
+// такими, какими слышны сейчас.
+void OFM8InstrDlg::ToggleOperator(int op, bool mute)
 {
-	m_muteBits = static_cast<uint8>(MutedMask() ^ (1u << op));
-	m_soloBits = 0;
+	const uint8 ops = GroupOf(op), muted = MutedMask();
+	if(mute)
+	{
+		m_muteBits = static_cast<uint8>(((muted >> op) & 1) ? muted & ~ops : muted | ops);
+		m_soloBits = 0;
+	} else
+	{
+		m_soloBits = m_soloBits == ops ? uint8(0) : ops;
+	}
 	ApplyMute();
 }
 
@@ -1796,13 +1871,16 @@ void OFM8InstrDlg::ToggleLock(int op)
 		return;
 	PrepareUndo();
 	m_undoCell = {};
-	m_patch.locked ^= static_cast<uint8>(1u << op);
+	const uint8 ops = GroupOf(op);
+	m_patch.locked = static_cast<uint8>(((m_patch.locked >> op) & 1) ? m_patch.locked & ~ops : m_patch.locked | ops);
 	Commit();
 }
 
 
-void OFM8InstrDlg::SetActivity(const std::array<uint8, OFM8Patch::Operators> &activity)
+void OFM8InstrDlg::SetActivity(const std::array<uint8, OFM8Patch::Operators> &activity, const FMOperatorStates &states)
 {
+	m_states = states;
+	m_envelope.SetState(states[m_selected]);
 	// Тридцати кадров в секунду хватает; тишина показывается сразу.
 	const DWORD now = ::GetTickCount();
 	if(activity == m_activity || (now - m_activityTime < 30 && activity != std::array<uint8, OFM8Patch::Operators>{}))
@@ -2153,9 +2231,33 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 		m_loose = m_dragWire = {};
 		switch(m_spot.type)
 		{
-		case Spot::Nothing: return;
+		case Spot::Nothing:
+			m_graphDrag = Drag::Frame;
+			m_frameKeep = (flags & (MK_SHIFT | MK_CONTROL)) ? (m_group ? m_group : static_cast<uint8>(1u << m_selected)) : uint8(0);
+			break;
 		case Spot::Lock: ToggleLock(m_spot.op); return;
 		case Spot::Node:
+			if(flags & (MK_SHIFT | MK_CONTROL))
+			{
+				// Добавить к выделенным или убрать из них.
+				m_group = static_cast<uint8>((m_group ? m_group : 1u << m_selected) ^ (1u << m_spot.op));
+				if(std::popcount(m_group) < 2)
+				{
+					if(m_group)
+						Select(std::countr_zero(m_group));
+					m_group = 0;
+				} else if((m_group >> m_spot.op) & 1)
+				{
+					Select(m_spot.op);
+				} else if(m_selected == m_spot.op)
+				{
+					Select(std::countr_zero(m_group));
+				}
+				Invalidate(FALSE);
+				return;
+			}
+			if(!((m_group >> m_spot.op) & 1))
+				m_group = 0;
 			Select(m_spot.op);
 			m_graphDrag = Drag::Move;
 			m_dragOp = m_spot.op;
@@ -2309,19 +2411,19 @@ void OFM8InstrDlg::OnCaptureChanged(CWnd *wnd)
 }
 
 
-void OFM8InstrDlg::OnRButtonDown(UINT, CPoint point)
+void OFM8InstrDlg::OnRButtonDown(UINT flags, CPoint point)
 {
 	if(m_dragging || m_graphDrag != Drag::None)
 		return;
 	FinishEdit(true);
 	if(m_graphRect.PtInRect(point))
 	{
-		// Оператор выключается и включается, провод снимается.
+		// Соло оператора, с Shift — мьют; провод снимается.
 		const Spot spot = SpotAt(GetGeometry(), point);
 		if(spot.type == Spot::Link)
 			SetLink(spot.wire, 0);
 		else if(spot.op >= 0)
-			ToggleOperator(spot.op);
+			ToggleOperator(spot.op, (flags & MK_SHIFT) != 0);
 		return;
 	}
 	const Cell cell = CellAt(point);
@@ -2407,7 +2509,7 @@ void OFM8InstrDlg::OnMouseLeave()
 
 BOOL OFM8InstrDlg::OnSetCursor(CWnd *wnd, UINT hitTest, UINT message)
 {
-	if(wnd == this && (m_graphDrag != Drag::None || m_spot.type != Spot::Nothing || m_hover.style == Style::Wave))
+	if(wnd == this && ((m_graphDrag != Drag::None && m_graphDrag != Drag::Frame) || m_spot.type != Spot::Nothing || m_hover.style == Style::Wave))
 	{
 		::SetCursor(::LoadCursor(nullptr, m_spot.type == Spot::Input || m_spot.type == Spot::Output ? IDC_CROSS : m_spot.type == Spot::Link ? IDC_SIZENS : IDC_HAND));
 		return TRUE;
@@ -2450,7 +2552,24 @@ bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
 		Change(cell, steps > 0 ? 1 : 0);
 	} else
 	{
-		Change(cell, StepValue(cell, steps, CInputHandler::ShiftPressed()));
+		const bool fine = CInputHandler::ShiftPressed();
+		const int value = StepValue(cell, steps, fine);
+		if(m_holder && value != GetValue(cell) && m_graphRect.PtInRect(screenPoint) && cell.kind == Kind::Operator)
+		{
+			// Громкость группы: остальные идут на столько же шагов, отмена одна.
+			const DWORD now = ::GetTickCount();
+			if(!(m_undoCell == cell && now - m_undoTime < 1000))
+				PrepareUndo();
+			m_undoCell = cell;
+			m_undoTime = now;
+			Cell other = cell;
+			for(other.op = 0; other.op < Ops; other.op++)
+			{
+				if(other.op != cell.op && ((GroupOf(cell.op) >> other.op) & 1))
+					StoreValue(other, StepValue(other, steps, fine));
+			}
+		}
+		Change(cell, value);
 	}
 	return true;
 }
