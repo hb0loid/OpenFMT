@@ -250,6 +250,7 @@ void OFM8InstrDlg::SetPatch(std::shared_ptr<const OFM8Patch> &patch, uint8 &opMu
 		if(m_dragging || m_graphDrag != Drag::None)
 			ReleaseCapture();
 		m_spot = {};
+		m_activity = {};
 		m_soloBits = 0;
 		m_muteBits = opMute;
 		m_undoCell = {};
@@ -368,9 +369,10 @@ void OFM8InstrDlg::Layout()
 	wide(Kind::Operator, RowDetune, 2);
 	wide(Kind::Input, m_selected, 3);
 	button(Kind::Advanced, left, panel + 91, 60);
-	button(Kind::Solo, right, panel + 91, 34);
-	button(Kind::Mute, right + 37, panel + 91, 34);
-	add(Kind::Operator, m_selected, RowFreqMode, right + 86, panel + 91, 13, 30, 72, 0);
+	button(Kind::Solo, right, panel + 91, 30);
+	button(Kind::Mute, right + 33, panel + 91, 30);
+	button(Kind::Lock, right + 66, panel + 91, 30);
+	add(Kind::Operator, m_selected, RowFreqMode, right + 102, panel + 91, 13, 22, 64, 0);
 	const CRect envelope = box(right, panel + 11, 188, 76);
 	m_envelope.SetWindowPos(nullptr, envelope.left, envelope.top, envelope.Width(), envelope.Height(), SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
@@ -514,6 +516,7 @@ int OFM8InstrDlg::GetValue(const Cell &cell) const
 	case Kind::Pan: return op.pan;
 	case Kind::Mute: return (m_muteBits >> cell.op) & 1;
 	case Kind::Solo: return (m_soloBits >> cell.op) & 1;
+	case Kind::Lock: return (m_patch.locked >> cell.op) & 1;
 	case Kind::Operator:
 		switch(cell.row)
 		{
@@ -793,6 +796,7 @@ CString OFM8InstrDlg::ValueText(const Cell &cell) const
 	{
 	case Kind::Mute: return _T("Mute");
 	case Kind::Solo: return _T("Solo");
+	case Kind::Lock: return _T("Lock");
 	case Kind::Random: return _T("Random");
 	case Kind::RandomMix: return _T("Options");
 	case Kind::Init: return _T("Init");
@@ -880,6 +884,7 @@ CString OFM8InstrDlg::HintText(const Cell &cell) const
 	case Kind::Pan: text.Format(_T("Panning of operator %d"), cell.op + 1); return text;
 	case Kind::Mute: text.Format(_T("Mute operator %d while listening (not saved)"), cell.op + 1); return text;
 	case Kind::Solo: text.Format(_T("Hear only operator %d and other soloed ones (not saved)"), cell.op + 1); return text;
+	case Kind::Lock: text.Format(_T("Random leaves operator %d, its wires and its place exactly as they are"), cell.op + 1); return text;
 	case Kind::Advanced: return _T("Show every setting of the operator, the settings of the whole voice and the strength of all links");
 	case Kind::Random: return _T("Random instrument (undo with Ctrl+Z)");
 	case Kind::RandomKind: return _T("What the Random button makes. The kinds are modelled on real instruments, \"Anything goes\" is pure chance.");
@@ -1181,7 +1186,7 @@ struct OFM8InstrDlg::Geometry
 		Gdiplus::PointF Middle() const { return line[line.size() / 2]; }
 	};
 	uint8 placed = 0;
-	float nodeW = 0.0f, nodeH = 0.0f, port = 0.0f, unit = 1.0f;
+	float nodeW = 0.0f, nodeH = 0.0f, port = 0.0f, lock = 0.0f, unit = 1.0f;
 	Gdiplus::RectF area;  // где могут стоять середины операторов
 	std::array<Gdiplus::PointF, Ops> node;
 	Gdiplus::RectF out;
@@ -1189,6 +1194,8 @@ struct OFM8InstrDlg::Geometry
 
 	Gdiplus::PointF Input(int op) const { return op < 0 ? Gdiplus::PointF(out.X, out.Y + out.Height / 2) : Gdiplus::PointF(node[op].X - nodeW / 2, node[op].Y); }
 	Gdiplus::PointF Output(int op) const { return Gdiplus::PointF(node[op].X + nodeW / 2, node[op].Y); }
+	// Замок — на верхнем крае оператора.
+	Gdiplus::PointF Lock(int op) const { return Gdiplus::PointF(node[op].X, node[op].Y - nodeH / 2); }
 	bool OnNode(int op, CPoint point) const { return std::abs(point.x - node[op].X) <= nodeW / 2 && std::abs(point.y - node[op].Y) <= nodeH / 2; }
 	// Провод выходит вправо, входит слева.
 	std::vector<Gdiplus::PointF> Curve(Gdiplus::PointF from, Gdiplus::PointF to) const
@@ -1216,6 +1223,7 @@ OFM8InstrDlg::Geometry OFM8InstrDlg::GetGeometry() const
 	const float outW = text * 2.6f;
 	g.nodeH = std::clamp(field.Height / Ops * 0.93f, 6.0f, text * 2.5f);
 	g.nodeW = std::clamp((field.Width - outW) / Ops * 0.86f, text * 2.0f, text * 8.0f);
+	g.lock = std::min(text * 0.52f, g.nodeH * 0.42f);
 	g.port = std::clamp(g.nodeH * 0.2f, g.unit * 2.2f, g.unit * 4.5f);
 	g.out = Gdiplus::RectF(field.GetRight() - outW, field.Y + field.Height / 2 - text, outW, text * 2);
 	g.area.X = field.X + g.port + g.nodeW / 2;
@@ -1338,6 +1346,9 @@ OFM8InstrDlg::Spot OFM8InstrDlg::SpotAt(const Geometry &geo, CPoint point) const
 	// Сверху тот, кто нарисован последним.
 	for(int op = Ops - 1; op >= 0; op--)
 	{
+		// Замок виден у запертых и у того, кто под мышью.
+		if((((m_patch.locked >> op) & 1) || m_spot.op == op) && std::hypot(geo.Lock(op).X - x, geo.Lock(op).Y - y) <= geo.lock)
+			return {Spot::Lock, op, {}};
 		if(onPort(geo.Output(op)))
 			return {Spot::Output, op, {}};
 		if(onPort(geo.Input(op)))
@@ -1418,21 +1429,22 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 	const Wire target = wiring ? DropWire(geo) : Wire{};
 	const Wire hot = m_dragging && m_drag.style == Style::Link ? (m_drag.kind == Kind::Output ? Wire{m_drag.op, -1} : Wire{m_drag.row, m_drag.op})
 		: m_graphDrag == Drag::None ? m_spot.wire : InsertAt(geo);
+	// Свет: 0 — тише −60 дБ, 1 — полная громкость.
+	const auto light = [this](int op) { return std::clamp((m_activity[op] - 95) / 160.0f, 0.0f, 1.0f); };
 	const bool details = geo.nodeW >= m_textHeight * 5.4f, twoLines = geo.nodeH >= m_textHeight * 2.1f;
 	const float level = std::max(2.0f, unit * 2);
+	const int grid = m_textHeight * 3 / 2, dot = std::max(1, static_cast<int>(unit));
+	for(int y = m_graphRect.top + grid / 2; y < m_graphRect.bottom; y += grid)
+	{
+		for(int x = m_graphRect.left + grid / 2; x < m_graphRect.right; x += grid)
+			dc.FillSolidRect(x, y, dot, dot, Blend(back, text, 26));
+	}
 	dc.SetBkMode(TRANSPARENT);
 	{
 		Gdiplus::Graphics g(dc.m_hDC);
 		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 		g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
 		g.SetClip(Gdiplus::RectF(static_cast<float>(m_graphRect.left), static_cast<float>(m_graphRect.top), static_cast<float>(m_graphRect.Width()), static_cast<float>(m_graphRect.Height())));
-		Gdiplus::SolidBrush gridBrush(GdipColor(text, 26));
-		const float grid = m_textHeight * 1.5f;
-		for(float y = m_graphRect.top + grid / 2; y < m_graphRect.bottom; y += grid)
-		{
-			for(float x = m_graphRect.left + grid / 2; x < m_graphRect.right; x += grid)
-				g.FillRectangle(&gridBrush, x, y, unit, unit);
-		}
 		for(const auto &edge : geo.edges)
 		{
 			if(wiring && m_loose == edge.wire)
@@ -1440,7 +1452,14 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 			const bool silent = !((usedMask >> edge.wire.from) & 1) || ((mutedMask >> edge.wire.from) & 1), bright = hot == edge.wire;
 			// Слабая связь тоньше.
 			const float width = unit * (1.0f + 1.6f * Link(edge.wire) / OFM8Patch::MaxLevel);
-			Gdiplus::Pen pen(GdipColor(bright ? text : silent ? frame : edge.wire.to < 0 ? accent : Blend(dim, text, 80)), bright ? width + unit : width);
+			const float lit = light(edge.wire.from) * (0.4f + 0.6f * Link(edge.wire) / OFM8Patch::MaxLevel);
+			const COLORREF calm = silent ? frame : edge.wire.to < 0 ? accent : Blend(dim, text, 80), glow = edge.wire.to < 0 ? accent : text;
+			for(int ring = 3; ring > 0 && lit > 0.02f; ring--)
+			{
+				Gdiplus::Pen halo(GdipColor(glow, static_cast<int>(lit * 48)), width + unit * 2.6f * ring);
+				g.DrawBeziers(&halo, edge.bezier.data(), static_cast<INT>(edge.bezier.size()));
+			}
+			Gdiplus::Pen pen(GdipColor(bright ? text : Blend(calm, RGB(255, 255, 255), static_cast<int>(lit * 150))), bright ? width + unit : width);
 			g.DrawBeziers(&pen, edge.bezier.data(), static_cast<INT>(edge.bezier.size()));
 		}
 		if(wiring)
@@ -1475,14 +1494,29 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 			const bool heard = ((heardMask >> op) & 1) != 0, dull = muted || silent || !placed, selected = op == m_selected;
 			const COLORREF color = dull ? Blend(back, dim, 170) : heard ? accent : Blend(dim, text, 100);
 			const Gdiplus::RectF box(node.X - halfW, node.Y - halfH, halfW * 2, halfH * 2);
-			const float round = std::min(unit * 8.0f, box.Height * 0.5f);
+			const float round = std::min(unit * 8.0f, box.Height * 0.5f), lit = light(op);
+			const auto rounded = [](Gdiplus::GraphicsPath &path, const Gdiplus::RectF &r, float size)
+			{
+				path.AddArc(r.X, r.Y, size, size, 180.0f, 90.0f);
+				path.AddArc(r.GetRight() - size, r.Y, size, size, 270.0f, 90.0f);
+				path.AddArc(r.GetRight() - size, r.GetBottom() - size, size, size, 0.0f, 90.0f);
+				path.AddArc(r.X, r.GetBottom() - size, size, size, 90.0f, 90.0f);
+				path.CloseFigure();
+			};
+			const COLORREF glow = heard ? accent : text;
+			for(int ring = 4; ring > 0 && lit > 0.02f; ring--)
+			{
+				const float grow = unit * 1.8f * ring;
+				Gdiplus::RectF around = box;
+				around.Inflate(grow, grow);
+				Gdiplus::GraphicsPath halo;
+				rounded(halo, around, round + grow * 2);
+				Gdiplus::SolidBrush haloBrush(GdipColor(glow, static_cast<int>(lit * 42)));
+				g.FillPath(&haloBrush, &halo);
+			}
 			Gdiplus::GraphicsPath shape;
-			shape.AddArc(box.X, box.Y, round, round, 180.0f, 90.0f);
-			shape.AddArc(box.GetRight() - round, box.Y, round, round, 270.0f, 90.0f);
-			shape.AddArc(box.GetRight() - round, box.GetBottom() - round, round, round, 0.0f, 90.0f);
-			shape.AddArc(box.X, box.GetBottom() - round, round, round, 90.0f, 90.0f);
-			shape.CloseFigure();
-			Gdiplus::SolidBrush fill(GdipColor(Blend(back, heard && !dull ? accent : text, dull ? 10 : heard ? 60 : 30)));
+			rounded(shape, box, round);
+			Gdiplus::SolidBrush fill(GdipColor(Blend(back, heard && !dull ? accent : text, dull ? 10 : (heard ? 60 : 30) + static_cast<int>(lit * (heard ? 110 : 80)))));
 			g.FillPath(&fill, &shape);
 			Gdiplus::Pen border(GdipColor(selected ? text : color), selected ? unit * 2.0f : unit * 1.2f);
 			if(!placed)
@@ -1492,8 +1526,14 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 			DrawWave(g, data.wave, box.X + box.Width * (details ? 0.25f : 0.48f), node.Y, wave, std::min(box.Height * 0.26f, wave * 0.5f), color, unit * 1.2f);
 			// Громкость оператора — полоской у нижнего края.
 			const float length = (box.Width - round) * (OFM8Patch::MaxLevel - std::min(data.level, OFM8Patch::MaxLevel)) / OFM8Patch::MaxLevel;
-			Gdiplus::SolidBrush bar(GdipColor(color, dull ? 120 : 255));
+			Gdiplus::SolidBrush bar(GdipColor(color, dull ? 120 : 190));
 			g.FillRectangle(&bar, box.X + round / 2, box.GetBottom() - level - unit, length, level);
+			if(m_activity[op])
+			{
+				// Поверх неё — насколько он громок сейчас.
+				Gdiplus::SolidBrush now(GdipColor(Blend(color, RGB(255, 255, 255), 170)));
+				g.FillRectangle(&now, box.X + round / 2, box.GetBottom() - level - unit, std::min(length, (box.Width - round) * m_activity[op] / 255.0f), level);
+			}
 			port(geo.Input(op), std::any_of(data.input.begin(), data.input.end(), [](uint8 v) { return v != 0; }), hotPort(Spot::Input, op), color);
 			port(geo.Output(op), heard || targets[op] || data.input[op], hotPort(Spot::Output, op), color);
 			// Надписи — сразу за своим оператором, чтобы верхний закрывал нижнего.
@@ -1525,6 +1565,20 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 			{
 				Gdiplus::Pen cross(GdipColor(RGB(220, 80, 80)), unit * 1.6f);
 				g.DrawLine(&cross, box.X + round / 2, box.GetBottom() - round / 4, box.GetRight() - round / 2, box.Y + round / 4);
+			}
+			const bool locked = (m_patch.locked >> op) & 1;
+			if(locked || (m_graphDrag == Drag::None && !m_dragging && m_spot.op == op))
+			{
+				const auto at = geo.Lock(op);
+				const float size = geo.lock;
+				const COLORREF metal = locked ? RGB(232, 172, 60) : m_spot.type == Spot::Lock ? text : dim;
+				Gdiplus::SolidBrush base(GdipColor(back)), body(GdipColor(metal));
+				Gdiplus::Pen edge(GdipColor(metal), unit), shackle(GdipColor(metal), unit * 1.3f);
+				g.FillEllipse(&base, at.X - size, at.Y - size, size * 2, size * 2);
+				g.DrawEllipse(&edge, at.X - size, at.Y - size, size * 2, size * 2);
+				g.FillRectangle(&body, at.X - size * 0.42f, at.Y - size * 0.08f, size * 0.84f, size * 0.6f);
+				// Открытый замок — дужка поднята и сдвинута.
+				g.DrawArc(&shackle, at.X - size * (locked ? 0.28f : 0.02f), at.Y - size * 0.6f, size * 0.56f, size * 0.9f, 180.0f, 180.0f);
 			}
 		}
 		Gdiplus::Pen accentPen(GdipColor(accent), unit * 1.5f);
@@ -1563,6 +1617,7 @@ CString OFM8InstrDlg::GraphHintText() const
 	switch(m_spot.type)
 	{
 	case Spot::Node: text.Format(_T("Operator %d: drag to move, wheel: volume, right-click: switch off and on (not saved)"), m_spot.op + 1); break;
+	case Spot::Lock: text.Format(((m_patch.locked >> m_spot.op) & 1) ? _T("Operator %d is locked: Random leaves it and its wires exactly as they are. Click to unlock.") : _T("Lock operator %d: Random will leave it and its wires exactly as they are"), m_spot.op + 1); break;
 	case Spot::Output: text.Format(_T("Output of operator %d: drag to another operator or to Out"), m_spot.op + 1); break;
 	case Spot::Input:
 		if(m_spot.op < 0)
@@ -1656,7 +1711,7 @@ OFM8InstrDlg::Wire OFM8InstrDlg::DropWire(const Geometry &geo) const
 {
 	Wire wire = m_dragWire;
 	const Spot over = SpotAt(geo, m_graphPoint);
-	if(over.type != Spot::Node && over.type != Spot::Input && over.type != Spot::Output)
+	if(over.type != Spot::Node && over.type != Spot::Lock && over.type != Spot::Input && over.type != Spot::Output)
 		return wire;
 	if(wire.from >= 0)
 	{
@@ -1735,6 +1790,29 @@ void OFM8InstrDlg::ToggleOperator(int op)
 }
 
 
+void OFM8InstrDlg::ToggleLock(int op)
+{
+	if(!m_holder)
+		return;
+	PrepareUndo();
+	m_undoCell = {};
+	m_patch.locked ^= static_cast<uint8>(1u << op);
+	Commit();
+}
+
+
+void OFM8InstrDlg::SetActivity(const std::array<uint8, OFM8Patch::Operators> &activity)
+{
+	// Тридцати кадров в секунду хватает; тишина показывается сразу.
+	const DWORD now = ::GetTickCount();
+	if(activity == m_activity || (now - m_activityTime < 30 && activity != std::array<uint8, OFM8Patch::Operators>{}))
+		return;
+	m_activity = activity;
+	m_activityTime = now;
+	InvalidateRect(m_graphRect, FALSE);
+}
+
+
 void OFM8InstrDlg::OnPaint()
 {
 	CPaintDC dc(this);
@@ -1747,8 +1825,18 @@ void OFM8InstrDlg::OnPaint()
 	CBitmap bitmap;
 	bitmap.CreateCompatibleBitmap(&dc, client.Width(), client.Height());
 	CBitmap *oldBitmap = memDC.SelectObject(&bitmap);
-	Paint(memDC, client);
-	dc.BitBlt(0, 0, client.Width(), client.Height(), &memDC, 0, 0, SRCCOPY);
+	// Пока играет музыка, меняется только схема.
+	CRect part = dc.m_ps.rcPaint;
+	if((part & m_graphRect) == part)
+	{
+		CFont *oldFont = memDC.SelectObject(CFont::FromHandle(CMainFrame::GetGUIFont()));
+		PaintGraph(memDC);
+		memDC.SelectObject(oldFont);
+	} else
+	{
+		Paint(memDC, client);
+	}
+	dc.BitBlt(part.left, part.top, part.Width(), part.Height(), &memDC, part.left, part.top, SRCCOPY);
 	memDC.SelectObject(oldBitmap);
 }
 
@@ -2066,6 +2154,7 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 		switch(m_spot.type)
 		{
 		case Spot::Nothing: return;
+		case Spot::Lock: ToggleLock(m_spot.op); return;
 		case Spot::Node:
 			Select(m_spot.op);
 			m_graphDrag = Drag::Move;
@@ -2129,6 +2218,7 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 		return;
 	case Kind::Mute: m_muteBits ^= bit; ApplyMute(); return;
 	case Kind::Solo: m_soloBits ^= bit; ApplyMute(); return;
+	case Kind::Lock: ToggleLock(cell.op); return;
 	case Kind::Advanced:
 		m_showAdvanced = !m_showAdvanced;
 		m_hover = {};
@@ -2368,11 +2458,11 @@ bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
 
 void OFM8InstrDlg::Randomize()
 {
-	if(!m_holder || !RandomSound::Parts)
+	if(!m_holder || !RandomSound::Parts || m_patch.locked == 0xFF)
 		return;
 	OFM8Patch patch = RandomSound::ChosenKind == RandomSound::Wild ? RandomWild() : RandomVoice(RandomSound::Random().PickKind(RandomSound::ChosenKind));
 	patch.gain = m_patch.gain;
-	patch = RandomSound::Mix(m_patch, patch, RandomSound::Parts);
+	patch = RandomSound::MixUnlocked(m_patch, patch, RandomSound::Parts);
 	PrepareUndo();
 	m_patch = patch;
 	SelectPlaced();

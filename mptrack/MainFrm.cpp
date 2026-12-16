@@ -1212,6 +1212,15 @@ bool CMainFrame::DoNotification(DWORD dwSamplesRead, int64 streamPosition)
 	{
 		// Sample positions
 		const SAMPLEINDEX smp = notifyItem;
+		if(smp > 0 && smp <= m_pSndFile->GetNumSamples() && m_pSndFile->GetSample(smp).ofm8 && m_pSndFile->m_opl)
+		{
+			for(CHANNELINDEX k = 0; k < MAX_CHANNELS; k++)
+			{
+				const ModChannel &chn = m_pSndFile->m_PlayState.Chn[k];
+				if(chn.pModSample == &m_pSndFile->GetSample(smp) && !chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE])
+					m_pSndFile->m_opl->GetOFM8Activity(k, notification.operatorActivity);
+			}
+		}
 		if(smp > 0 && smp <= m_pSndFile->GetNumSamples() && m_pSndFile->GetSample(smp).HasSampleData())
 		{
 			for(CHANNELINDEX k = 0; k < MAX_CHANNELS; k++)

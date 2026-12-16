@@ -52,6 +52,7 @@ struct Notification
 	std::array<uint32, 4> masterVUout;       // ditto
 	uint8 masterVUinChannels;                // ditto
 	uint8 masterVUoutChannels;               // ditto
+	std::array<uint8, 8> operatorActivity{};  // Sample: громкость операторов OFM8 этого сэмпла
 	std::array<SmpLength, MAX_CHANNELS> pos; // Sample / envelope pos for each channel if != PosInvalid, or pattern channel VUs
 
 	Notification(FlagSet<Notification::Type> t = Default, Item i = 0, int64 s = 0, ROWINDEX r = 0, uint32 ti = 0, uint32 tir = 0, ORDERINDEX o = 0, PATTERNINDEX p = 0, uint32 x = 0, uint8 outChannels = 0, uint8 inChannels = 0) : timestampSamples(s), type(t), item(i), row(r), tick(ti), ticksOnRow(tir), order(o), pattern(p), mixedChannels(x), masterVUinChannels(inChannels), masterVUoutChannels(outChannels)

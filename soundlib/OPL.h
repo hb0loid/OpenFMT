@@ -138,6 +138,8 @@ public:
 	void FMSongClock(uint64 frames);
 	static uint32 FMLfoAdvance(uint32 counter, uint8 speed, double seconds);
 	bool HasChipVoiceOverflow() const;
+	// Громкость операторов голоса OFM8 на канале, см. OFM8::GetActivity.
+	void GetOFM8Activity(CHANNELINDEX c, std::array<uint8, 8> &activity) const;
 
 	// A list of all registers for channels and operators if oplCh == 0xFF, otherwise all registers for the given channel and its operators
 	static std::vector<Register> AllVoiceRegisters(uint8 oplCh = 0xFF);

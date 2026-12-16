@@ -1963,6 +1963,8 @@ LRESULT CViewSample::OnPlayerNotify(Notification *pnotify)
 {
 	CModDoc *pModDoc = GetDocument();
 	if ((!pnotify) || (!pModDoc)) return 0;
+	if(m_ofm8Editor)
+		m_ofm8Editor->SetActivity(pnotify->type[Notification::Stop] || pnotify->item != m_nSample ? std::array<uint8, 8>{} : pnotify->operatorActivity);
 	if (pnotify->type[Notification::Stop])
 	{
 		bool invalidate = false;

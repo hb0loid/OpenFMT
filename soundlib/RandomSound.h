@@ -478,6 +478,106 @@ inline OFM8Patch Mix(const OFM8Patch &old, const OFM8Patch &fresh, uint32 parts)
 	return result;
 }
 
+// То же, но запертые операторы остаются точно такими же, вместе со всеми своими
+// проводами. Ветка запертого оператора — всё, что с ним соединено, — сохраняет
+// схему; новая схема достаётся остальным. LFO общий на голос, поэтому тоже прежний.
+inline OFM8Patch MixUnlocked(const OFM8Patch &old, const OFM8Patch &fresh, uint32 parts)
+{
+	constexpr size_t Ops = OFM8Patch::Operators;
+	if(!old.locked)
+		return Mix(old, fresh, parts);
+	parts &= ~PartVibrato;
+	OFM8Patch result = Mix(old, fresh, parts & ~PartScheme);
+	const auto bit = [](size_t op) { return static_cast<uint8>(1u << op); };
+	if(parts & PartScheme)
+	{
+		const auto grow = [&](uint8 mask, bool sources)
+		{
+			for(uint8 previous = 0; previous != mask;)
+			{
+				previous = mask;
+				for(size_t to = 0; to < Ops; to++)
+				{
+					for(size_t from = 0; from < Ops; from++)
+					{
+						if(old.ops[to].input[from] && (mask & bit(sources ? to : from)))
+							mask |= bit(sources ? from : to);
+					}
+				}
+			}
+			return mask;
+		};
+		const uint8 kept = grow(grow(old.locked, false), true);
+		// На свободные места — ветки нового голоса: слышимый оператор и ближайшие
+		// к нему модуляторы, сколько поместится.
+		const OFM8Patch source = Mix(old, fresh, parts);
+		const auto roles = Roles(source);
+		std::array<int, Ops> place;
+		place.fill(-1);
+		size_t slot = 0;
+		const auto put = [&](size_t op)
+		{
+			while(slot < Ops && (kept & bit(slot)))
+				slot++;
+			if(place[op] < 0 && slot < Ops)
+				place[op] = static_cast<int>(slot++);
+			return place[op] >= 0;
+		};
+		for(size_t carrier = 0; carrier < Ops; carrier++)
+		{
+			if(roles[carrier] != Heard || !put(carrier))
+				continue;
+			std::array<size_t, Ops> queue{carrier};
+			uint8 seen = bit(carrier);
+			for(size_t at = 0, count = 1; at < count; at++)
+			{
+				for(size_t from = 0; from < Ops; from++)
+				{
+					if((seen & bit(from)) || !source.ops[queue[at]].input[from] || roles[from] == Unused || !put(from))
+						continue;
+					seen |= bit(from);
+					queue[count++] = from;
+				}
+			}
+		}
+		for(size_t op = 0; op < Ops; op++)
+		{
+			if(!(kept & bit(op)))
+				result.ops[op] = {};
+		}
+		for(size_t op = 0; op < Ops; op++)
+		{
+			if(place[op] < 0)
+				continue;
+			auto &target = result.ops[place[op]];
+			target = source.ops[op];
+			target.input.fill(0);
+			for(size_t from = 0; from < Ops; from++)
+			{
+				if(place[from] >= 0)
+					target.input[place[from]] = source.ops[op].input[from];
+			}
+		}
+		const int quieter = CountLevel(Roles(result), roles, 4);
+		for(size_t op = 0; op < Ops; op++)
+		{
+			if(place[op] >= 0 && roles[op] == Heard)
+			{
+				uint8 &level = result.ops[place[op]].level;
+				level = static_cast<uint8>(std::clamp(level + quieter, 0, static_cast<int>(OFM8Patch::MaxLevel) - 1));
+			}
+		}
+	}
+	for(size_t op = 0; op < Ops; op++)
+	{
+		if(old.locked & bit(op))
+			result.ops[op] = old.ops[op];
+		result.ops[op].placeX = old.ops[op].placeX;
+		result.ops[op].placeY = old.ops[op].placeY;
+	}
+	return result;
+}
+
 // Голос YM и то, чего нет в самом патче: у YM2414 форма волны, тонкий множитель и
 // сдвиг огибающей (по два байта на оператор, как в регистрах).
 inline OPN2Patch Mix(const OPN2Patch &old, const OPN2Patch &fresh, uint32 parts, const OPZExtra &oldExtra, OPZExtra &extra)

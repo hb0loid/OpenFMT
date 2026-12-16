@@ -1104,6 +1104,13 @@ void OPL::SSGEnvelopePeriod(CHANNELINDEX c, uint8 value, bool high)
 }
 
 
+void OPL::GetOFM8Activity(CHANNELINDEX c, std::array<uint8, 8> &activity) const
+{
+	if(m_ofm8)
+		m_ofm8->GetActivity(c, activity);
+}
+
+
 bool OPL::HasChipVoiceOverflow() const
 {
 	if(m_voiceOverflow) return true;

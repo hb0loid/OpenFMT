@@ -29,6 +29,8 @@ public:
 	void SetEnabled(bool enabled);
 	void SetPatch(std::shared_ptr<const OFM8Patch> &patch, uint8 &opMute);
 	// Колесо над значением меняет его; вызывает вид сэмпла, когда курсор над редактором.
+	// Громкость операторов прямо сейчас (OFM8::GetActivity): схема светится.
+	void SetActivity(const std::array<uint8, OFM8Patch::Operators> &activity);
 	bool WheelStep(short delta, CPoint screenPoint);
 	CSize GetMinimumSize() const;
 	CSize GetPreferredSize() const;
@@ -53,7 +55,7 @@ protected:
 		VoicePitchWave, VoicePitchRate, VoicePitchDepth, VoiceAmpWave, VoiceAmpRate, VoiceAmpDepth, VoiceKeySync, VoiceLfoUnits,
 		NumVoiceRows
 	};
-	enum class Kind : uint8 { None, Operator, Voice, Input, Output, Pan, Mute, Solo, Random, RandomKind, RandomMix, Init, Arrange, Advanced };
+	enum class Kind : uint8 { None, Operator, Voice, Input, Output, Pan, Mute, Solo, Lock, Random, RandomKind, RandomMix, Init, Arrange, Advanced };
 	// Link — клетка таблицы связей, Wave — картинка формы волны.
 	enum class Style : uint8 { Button, Slider, Choice, Check, Link, Wave };
 	struct Cell
@@ -75,6 +77,8 @@ protected:
 	std::shared_ptr<const OFM8Patch> *m_holder = nullptr;
 	uint8 *m_opMute = nullptr;
 	uint8 m_muteBits = 0, m_soloBits = 0;
+	std::array<uint8, OFM8Patch::Operators> m_activity{};
+	DWORD m_activityTime = 0;
 	OFM8Patch m_patch;
 	std::vector<Cell> m_cells;
 	struct Graph;
@@ -96,7 +100,7 @@ protected:
 	// Что на схеме под мышью.
 	struct Spot
 	{
-		enum Type : uint8 { Nothing, Node, Input, Output, Link } type = Nothing;
+		enum Type : uint8 { Nothing, Node, Lock, Input, Output, Link } type = Nothing;
 		int op = -1;  // Input: −1 — вход Out
 		Wire wire;
 		bool operator==(const Spot &) const = default;
@@ -146,6 +150,7 @@ protected:
 	void WakeOperator(const Wire &wire);
 	void SetLink(const Wire &wire, uint8 strength);
 	void ToggleOperator(int op);
+	void ToggleLock(int op);
 	void ShowEnvelope();
 	double SliderPosition(const Cell &cell, int value) const;
 	int SliderValue(const Cell &cell, double position, bool fine) const;

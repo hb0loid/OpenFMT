@@ -548,6 +548,27 @@ public:
 
 	bool HasChannel(CHANNELINDEX c) const { return Find(c) != nullptr; }
 
+	// Громкость операторов прямо сейчас для рисунка в редакторе: 255 — полная, шаг
+	// вниз 0,375 дБ, 0 — тишина. Из нескольких голосов остаётся самый громкий.
+	using Activity = std::array<uint8, OFM8Patch::Operators>;
+	void GetActivity(CHANNELINDEX c, Activity &activity) const
+	{
+		const auto *voice = Find(c);
+		if(!voice || !voice->active)
+			return;
+		for(size_t i = 0; i < Ops; i++)
+		{
+			if(!(voice->used & (1u << i)))
+				continue;
+			const auto &p = voice->work.ops[i];
+			double amplitude = voice->ops[i].amplitude;
+			if(p.output && !(p.flags & OFM8Patch::OpVolume))
+				amplitude *= Gain(VolumeDb(voice->work.volumeLaw, voice->volume, p.level));
+			if(amplitude > 0.00002)
+				activity[i] = std::max(activity[i], static_cast<uint8>(std::clamp(255.5 + 20.0 * std::log10(amplitude) / 0.375, 0.0, 255.0)));
+		}
+	}
+
 	void Patch(CHANNELINDEX c, std::shared_ptr<const OFM8Patch> patch, uint8 mute)
 	{
 		if(c >= MAX_CHANNELS)

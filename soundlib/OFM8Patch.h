@@ -99,6 +99,7 @@ struct OFM8Patch
 	uint16 pitchLfoDepth = 0;      // Десятые доли цента
 	uint16 ampLfoDepth = 0;        // Сотые доли децибела
 	uint8 clock = ClockYM2612;
+	uint8 locked = 0;              // Операторы, которых не трогает Random (бит 0 — первый)
 
 	bool operator==(const OFM8Patch &) const = default;
 
@@ -145,7 +146,7 @@ struct OFM8Patch
 		const auto u16 = [&u8](int v) { u8(v); u8(v >> 8); };
 		u8(Version); u8(gain); u8(volumeLaw); u8(flags); u8(pitchLfoWave); u8(ampLfoWave);
 		u16(pitchLfoRate); u16(ampLfoRate); u16(pitchLfoDepth); u16(ampLfoDepth);
-		u8(Operators); u8(OperatorSize); u8(clock); u8(0);
+		u8(Operators); u8(OperatorSize); u8(clock); u8(locked);
 		for(const auto &op : ops)
 		{
 			u16(op.ratio); u16(op.detune); u16(op.beat); u16(static_cast<int>(op.fixedHz & 0xFFFF)); u16(static_cast<int>(op.fixedHz >> 16));
@@ -175,6 +176,7 @@ struct OFM8Patch
 		p.pitchLfoDepth = word(data + 10);
 		p.ampLfoDepth = word(data + 12);
 		p.clock = data[16];
+		p.locked = data[17];
 		for(size_t i = 0; i < data[14]; i++)
 		{
 			const uint8 *r = data + HeaderSize + i * data[15];
