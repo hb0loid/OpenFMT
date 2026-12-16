@@ -75,6 +75,9 @@ protected:
 	DECLARE_MESSAGE_MAP()
 };
 
+// Цвет линий схем и графиков: цвет выделения, в тёмной теме ярче.
+COLORREF FMAccentColor();
+
 // Выбор формы волны OPL и YM2414 картинками.
 class FMWaveView : public CWnd
 {
@@ -105,6 +108,8 @@ public:
 	void SetEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm);
 	// OPL: AR, DR, SL, RR 0-15 и флаг удержания (EGT).
 	void SetOPLEnvelope(int ar, int dr, int sl, int rr, bool sustainOn);
+	// OFM8: скорости 0-255, уровень удержания 0-127.
+	void SetOFM8Envelope(int ar, int dr, int sl, int sr, int rr);
 	CString Describe() const;
 	// Перетаскивание точек графика: новые AR, D1R (DR), D1L (SL), D2R, RR.
 	std::function<void(int ar, int d1r, int d1l, int d2r, int rr)> m_changed;
@@ -113,12 +118,17 @@ public:
 
 protected:
 	int m_ar = 31, m_d1r = 0, m_d1l = 0, m_d2r = 0, m_rr = 15;
-	bool m_opm = false, m_opl = false, m_sustainOn = true;
+	bool m_opm = false, m_opl = false, m_ofm8 = false, m_sustainOn = true;
+	int MaxRate() const { return m_ofm8 ? 255 : m_opl ? 15 : 31; }
+	int MaxRelease() const { return m_ofm8 ? 255 : 15; }
+	int MaxSustain() const { return m_ofm8 ? 127 : 15; }
 	int m_drag = -1;  // 0 атака, 1 конец спада, 2 конец удержания, 3 отпускание
 	int m_hover = -1;
 	CPoint m_grab;  // где мышь взяла точку
 	bool m_dragChanged = false;
 	struct Layout;
+	struct Times;
+	Times GetTimes() const;
 	Layout GetLayout() const;
 	// Точки графика: начало, вершина атаки, конец спада, конец удержания, конец отпускания.
 	void Points(const Layout &l, double (&x)[5], double (&y)[5]) const;

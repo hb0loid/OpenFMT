@@ -10,6 +10,7 @@
 #include "stdafx.h"
 #include <random>
 #include "OPLInstrDlg.h"
+#include "OFM8InstrDlg.h"
 #include "Mainfrm.h"
 #include "resource.h"
 #include "UpdateHints.h"
@@ -70,8 +71,11 @@ Gdiplus::Color GdipColor(COLORREF c, int alpha = 255)
 	return Gdiplus::Color(static_cast<BYTE>(alpha), GetRValue(c), GetGValue(c), GetBValue(c));
 }
 
+}  // namespace
+
+
 // Цвет выделения; в тёмной теме он темнее, чем нужно тонкой линии.
-COLORREF AccentColor()
+COLORREF FMAccentColor()
 {
 	const COLORREF c = ::GetSysColor(COLOR_HIGHLIGHT), back = ::GetSysColor(COLOR_WINDOW);
 	if(GetRValue(back) + GetGValue(back) + GetBValue(back) >= 384)
@@ -79,6 +83,10 @@ COLORREF AccentColor()
 	const int red = GetRValue(c), green = GetGValue(c), blue = GetBValue(c), top = std::max({red, green, blue, 1});
 	return top < 220 ? RGB(red * 220 / top, green * 220 / top, blue * 220 / top) : c;
 }
+
+
+namespace
+{
 
 // Формы волны OPL3 и YM2414 (фаза 0..1).
 double OPLWaveValue(int wave, double phase)
@@ -448,7 +456,7 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 	bitmap.CreateCompatibleBitmap(&dc, rect.Width(), rect.Height());
 	CBitmap *oldBitmap = mem.SelectObject(&bitmap);
 	const COLORREF back = ::GetSysColor(COLOR_WINDOW), text = ::GetSysColor(COLOR_WINDOWTEXT), dim = ::GetSysColor(COLOR_GRAYTEXT),
-		frame = ::GetSysColor(COLOR_BTNSHADOW), accent = AccentColor();
+		frame = ::GetSysColor(COLOR_BTNSHADOW), accent = FMAccentColor();
 	mem.FillSolidRect(rect, back);
 	const Geometry geo = GetGeometry();
 	const float unit = static_cast<float>(std::max(geo.textHeight / 11.0, 1.0));
@@ -645,7 +653,7 @@ void FMWaveView::OnPaint()
 	bitmap.CreateCompatibleBitmap(&dc, rect.Width(), rect.Height());
 	CBitmap *oldBitmap = mem.SelectObject(&bitmap);
 	mem.FillSolidRect(rect, ::GetSysColor(COLOR_BTNFACE));
-	const COLORREF back = ::GetSysColor(COLOR_WINDOW), frame = ::GetSysColor(COLOR_BTNSHADOW), accent = AccentColor();
+	const COLORREF back = ::GetSysColor(COLOR_WINDOW), frame = ::GetSysColor(COLOR_BTNSHADOW), accent = FMAccentColor();
 	{
 		Gdiplus::Graphics g(mem.m_hDC);
 		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -700,6 +708,7 @@ void FMEnvelopeView::SetOPLEnvelope(int ar, int dr, int sl, int rr, bool sustain
 	if(m_opl && ar == m_ar && dr == m_d1r && sl == m_d1l && rr == m_rr && sustainOn == m_sustainOn)
 		return;
 	m_opl = true;
+	m_ofm8 = false;
 	m_ar = ar; m_d1r = dr; m_d1l = sl; m_d2r = 0; m_rr = rr; m_sustainOn = sustainOn;
 	if(m_hWnd)
 		Invalidate(FALSE);
@@ -708,10 +717,22 @@ void FMEnvelopeView::SetOPLEnvelope(int ar, int dr, int sl, int rr, bool sustain
 
 void FMEnvelopeView::SetEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm)
 {
-	if(!m_opl && ar == m_ar && d1r == m_d1r && d1l == m_d1l && d2r == m_d2r && rr == m_rr && opm == m_opm)
+	if(!m_opl && !m_ofm8 && ar == m_ar && d1r == m_d1r && d1l == m_d1l && d2r == m_d2r && rr == m_rr && opm == m_opm)
+		return;
+	m_opl = m_ofm8 = false;
+	m_ar = ar; m_d1r = d1r; m_d1l = d1l; m_d2r = d2r; m_rr = rr; m_opm = opm;
+	if(m_hWnd)
+		Invalidate(FALSE);
+}
+
+
+void FMEnvelopeView::SetOFM8Envelope(int ar, int dr, int sl, int sr, int rr)
+{
+	if(m_ofm8 && ar == m_ar && dr == m_d1r && sl == m_d1l && sr == m_d2r && rr == m_rr)
 		return;
 	m_opl = false;
-	m_ar = ar; m_d1r = d1r; m_d1l = d1l; m_d2r = d2r; m_rr = rr; m_opm = opm;
+	m_ofm8 = true;
+	m_ar = ar; m_d1r = dr; m_d1l = sl; m_d2r = sr; m_rr = rr;
 	if(m_hWnd)
 		Invalidate(FALSE);
 }
@@ -763,9 +784,27 @@ EnvelopeTimes CalcEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm, 
 }  // namespace
 
 
+struct FMEnvelopeView::Times : EnvelopeTimes { };
+
+
+FMEnvelopeView::Times FMEnvelopeView::GetTimes() const
+{
+	if(!m_ofm8)
+		return {CalcEnvelope(m_ar, m_d1r, m_d1l, m_d2r, m_rr, m_opm, m_opl, m_sustainOn)};
+	Times t;
+	const double silence = 1023.0, level = m_d1l >= 127 ? silence : m_d1l * 8.0;
+	t.attack = OFM8InstrDlg::AttackTime(static_cast<uint8>(m_ar));
+	t.decay = m_d1l ? OFM8InstrDlg::RateTime(static_cast<uint8>(m_d1r), level) : 0.0;
+	t.sustainDb = m_d1l * 0.75;
+	t.sustainDbs = m_d2r ? 96.0 / OFM8InstrDlg::RateTime(static_cast<uint8>(m_d2r), silence) : 0.0;
+	t.release = level < silence ? OFM8InstrDlg::RateTime(static_cast<uint8>(m_rr), silence - level) : 0.0;
+	return t;
+}
+
+
 CString FMEnvelopeView::Describe() const
 {
-	const EnvelopeTimes t = CalcEnvelope(m_ar, m_d1r, m_d1l, m_d2r, m_rr, m_opm, m_opl, m_sustainOn);
+	const Times t = GetTimes();
 	CString s;
 	s.Format(_T("Attack %s, decay to -%d dB in %s, then %s, release %s"),
 		FormatTime(t.attack).GetString(), static_cast<int>(t.sustainDb), FormatTime(t.decay).GetString(),
@@ -812,8 +851,8 @@ FMEnvelopeView::Layout FMEnvelopeView::GetLayout() const
 
 void FMEnvelopeView::Points(const Layout &l, double (&x)[5], double (&y)[5]) const
 {
-	const double maxRate = m_opl ? 15 : 31;
-	const double sustain = std::clamp(m_d1l, 0, 15) / 15.0;
+	const double maxRate = MaxRate(), maxRelease = MaxRelease();
+	const double sustain = std::clamp(m_d1l, 0, MaxSustain()) / static_cast<double>(MaxSustain());
 	// Удержание: у OPN и OPM — второй спад, у OPL без флага удержания звук гаснет
 	// со скоростью отпускания.
 	const double fade = m_opl ? (m_sustainOn ? 0.0 : m_rr / 15.0) : m_d2r / maxRate;
@@ -826,9 +865,9 @@ void FMEnvelopeView::Points(const Layout &l, double (&x)[5], double (&y)[5]) con
 	y[2] = m_d1r > 0 ? ySustain : l.y0;
 	x[3] = x[2] + l.hold;
 	y[3] = y[2] + (l.y1 - y[2]) * fade;
-	x[4] = x[3] + l.gap + l.segment * (15 - m_rr) / 15.0;
+	x[4] = x[3] + l.gap + l.segment * (maxRelease - m_rr) / maxRelease;
 	// Отпускание 0 у OPL: звук не гаснет.
-	y[4] = (m_opl && m_rr <= 0) ? y[3] : l.y1;
+	y[4] = ((m_opl || m_ofm8) && m_rr <= 0) ? y[3] : l.y1;
 }
 
 
@@ -861,7 +900,7 @@ void FMEnvelopeView::DragTo(CPoint point)
 	const Layout l = GetLayout();
 	double x[5], y[5];
 	Points(l, x, y);
-	const int maxRate = m_opl ? 15 : 31;
+	const int maxRate = MaxRate(), maxSustain = MaxSustain();
 	const double px = point.x - m_grab.x, py = point.y - m_grab.y;
 	const auto rate = [&](double start, int lo, int hi)
 	{
@@ -877,14 +916,14 @@ void FMEnvelopeView::DragTo(CPoint point)
 		d1r = rate(x[1] + l.gap, 0, maxRate);
 		// При скорости 0 спада нет и точка стоит наверху: уровень не трогаем.
 		if(d1r > 0)
-			d1l = std::clamp(static_cast<int>(std::lround((py - l.y0) / (l.y1 - l.y0) * 15.0)), 0, 15);
+			d1l = std::clamp(static_cast<int>(std::lround((py - l.y0) / (l.y1 - l.y0) * maxSustain)), 0, maxSustain);
 		break;
 	case 2:
 		if(l.y1 - y[2] >= 1.0)
 			d2r = std::clamp(static_cast<int>(std::lround((py - y[2]) / (l.y1 - y[2]) * maxRate)), 0, maxRate);
 		break;
 	case 3:
-		rr = rate(x[3] + l.gap, m_opl ? 1 : 0, 15);
+		rr = rate(x[3] + l.gap, m_opl ? 1 : 0, MaxRelease());
 		break;
 	default:
 		return;
@@ -987,7 +1026,7 @@ void FMEnvelopeView::OnPaint()
 	const Layout l = GetLayout();
 	// Без атаки звука нет: кривая серая.
 	const bool silent = m_ar <= 0;
-	const COLORREF curve = silent ? text : AccentColor();
+	const COLORREF curve = silent ? text : FMAccentColor();
 	mem.FillSolidRect(rect, back);
 
 	double x[5], y[5];
@@ -1029,13 +1068,15 @@ void FMEnvelopeView::OnPaint()
 		mem.TextOut(static_cast<int>(x[3]) - labelWidth - 3, static_cast<int>(l.y1) - l.textHeight - 2, _T("key off"));
 
 	// Подпись: самая подробная из тех, что помещаются.
-	const EnvelopeTimes t = CalcEnvelope(m_ar, m_d1r, m_d1l, m_d2r, m_rr, m_opm, m_opl, m_sustainOn);
+	const Times t = GetTimes();
 	const CString a = FormatTime(t.attack), d = FormatTime(m_d1r > 0 ? t.decay : FMVoice::Infinite), r = FormatTime(t.release);
 	CString sustain;
 	if(m_d1l <= 0)
 		sustain = _T("full");
-	else if(m_d1l >= 15)
+	else if(m_d1l >= MaxSustain())
 		sustain = _T("silent");
+	else if(m_ofm8)
+		sustain.Format(_T("-%.4g dB"), t.sustainDb);
 	else
 		sustain.Format(_T("-%d dB"), m_d1l * 3);
 	CString labels[3];

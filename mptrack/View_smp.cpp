@@ -649,7 +649,11 @@ void CViewSample::UpdateOPLEditor()
 		if(m_psgEditor)
 			m_psgEditor->SetEnabled(false);
 		if(!m_ofm8Editor)
+		{
 			m_ofm8Editor = std::make_unique<OFM8InstrDlg>(*this);
+			// Advanced открывает ещё две рамки справа.
+			m_ofm8Editor->m_resized = [this]() { UpdateScrollSize(); };
+		}
 		m_ofm8Editor->SetPatch(sample.ofm8, sample.fmOpMute);
 		m_ofm8Editor->SetEnabled(true);
 		LayoutChipEditor();
