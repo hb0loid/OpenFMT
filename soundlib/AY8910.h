@@ -514,7 +514,7 @@ public:
 					dest[2 * i] += static_cast<int32>(out * left[lane]);
 					dest[2 * i + 1] += static_cast<int32>(out * right[lane]);
 					if(scopes != nullptr && voice.channel != CHANNELINDEX_INVALID)
-						scopes->Add(voice.channel, i, static_cast<float>(out * (left[lane] + right[lane]) * 0.5 / 134217728.0));
+						scopes->Add(voice.channel, i, static_cast<float>(out * left[lane] / 134217728.0), static_cast<float>(out * right[lane] / 134217728.0));
 				}
 			}
 		}

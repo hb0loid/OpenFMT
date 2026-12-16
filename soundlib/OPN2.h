@@ -85,7 +85,7 @@ private:
 		std::array<int16, 4> levels = {-1, -1, -1, -1};
 		CHANNELINDEX channel = CHANNELINDEX_INVALID;
 		// Последний отсчёт голоса для осциллографа по каналам.
-		double scopeValue = 0.0;
+		std::array<double, 2> scopeValue{};
 		// Какому каналу голос принадлежал в прошлый раз. NoteCut снимает голос
 		// с канала, и следующая нота берёт его заново как чужой — а вместе со
 		// всем состоянием стирались бы и уровни операторов. У Furnace они
@@ -1447,7 +1447,7 @@ public:
 					out.raw.fill(0.0);
 				for(uint8 v = 0; v < numVoices; v++)
 				{
-					chip.slots[v].scopeValue = (voices[v].data[0] + voices[v].data[1]) * 0.5;
+					chip.slots[v].scopeValue = {static_cast<double>(voices[v].data[0]), static_cast<double>(voices[v].data[1])};
 					if(dest[v] < 0)
 						continue;
 					for(size_t ch = 0; ch < 2; ch++)
@@ -1592,7 +1592,10 @@ public:
 					{
 						const CHANNELINDEX channel = chip.slots[v].channel;
 						if(channel != CHANNELINDEX_INVALID && channel != ExtVoice)
-							scopes->Add(channel, i, static_cast<float>(chip.slots[v].scopeValue * gain / 134217728.0));
+						{
+							const auto &value = chip.slots[v].scopeValue;
+							scopes->Add(channel, i, static_cast<float>(value[0] * gain / 134217728.0), static_cast<float>(value[1] * gain / 134217728.0));
+						}
 					}
 				}
 			}

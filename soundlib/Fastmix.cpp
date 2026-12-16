@@ -577,12 +577,12 @@ bool CSoundFile::MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bo
 				if(!scopes)
 					return;
 				scopes->Touch(channel);
-				const double scale = std::is_floating_point<mixsample_t>::value ? 0.5 : 0.5 / 134217728.0;
+				const double scale = std::is_floating_point<mixsample_t>::value ? 1.0 : 1.0 / 134217728.0;
 				for(int i = 0; i < count; i++)
 				{
-					const double sum = static_cast<double>(buffer[2 * i] - before[2 * i]) + static_cast<double>(buffer[2 * i + 1] - before[2 * i + 1]);
-					if(sum != 0)
-						scopes->Add(channel, i, static_cast<float>(sum * scale));
+					const double left = static_cast<double>(buffer[2 * i] - before[2 * i]), right = static_cast<double>(buffer[2 * i + 1] - before[2 * i + 1]);
+					if(left != 0 || right != 0)
+						scopes->Add(channel, i, static_cast<float>(left * scale), static_cast<float>(right * scale));
 				}
 			}
 		} scopeTap;
@@ -841,7 +841,7 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 				mixed[i * 2 + 1] = r;
 #endif
 				if(scopes)
-					scopes->Add(channel, i, (l + r) * 0.5f);
+					scopes->Add(channel, i, l, r);
 			}
 
 			auto &voice = m_PlayState.Chn[channel];
@@ -999,7 +999,7 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 	}
 
 	// Process Plugins
-	std::array<float, MIXBUFFERSIZE> scopeBefore;
+	std::array<std::array<float, 2>, MIXBUFFERSIZE> scopeBefore;
 	for(PLUGINDEX plug = 0; plug < MAX_MIXPLUGINS; plug++)
 	{
 		SNDMIXPLUGIN &plugin = m_MixPlugins[plug];
@@ -1123,16 +1123,16 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 				if(scopeChannel < GetNumChannels())
 				{
 					for(uint32 i = 0; i < nCount; i++)
-						scopeBefore[i] = (pOutL[i] + pOutR[i]) * 0.5f;
+						scopeBefore[i] = {pOutL[i], pOutR[i]};
 				}
 				pObject->Process(pOutL, pOutR, nCount);
 				if(scopeChannel < GetNumChannels())
 				{
 					for(uint32 i = 0; i < nCount; i++)
 					{
-						const float sample = (pOutL[i] + pOutR[i]) * 0.5f - scopeBefore[i];
-						if(std::isfinite(sample))
-							scopes->Add(scopeChannel, i, sample);
+						const float left = pOutL[i] - scopeBefore[i][0], right = pOutR[i] - scopeBefore[i][1];
+						if(std::isfinite(left) && std::isfinite(right))
+							scopes->Add(scopeChannel, i, left, right);
 					}
 				}
 

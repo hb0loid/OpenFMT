@@ -3480,7 +3480,8 @@ void APU::RenderScopes(ChannelScopes &scopes, const ScopeMap &scopeMap, size_t i
 			return;
 		double &dc = m_scopeDC[id];
 		dc += dcCoef * (value - dc);
-		scopes.Add(channel, index, static_cast<float>((value - dc) * scale));
+		const float sample = static_cast<float>((value - dc) * scale);
+		scopes.Add(channel, index, sample, sample);
 	};
 	const auto square = [](double v) { return v > 0.0 ? 8192.0 * 95.88 / (8128.0 / v + 100.0) : 0.0; };
 	const auto tnd = [](double v, double k) { return v > 0.0 ? 8192.0 * 159.79 / (100.0 + 1.0 / (v / k)) : 0.0; };

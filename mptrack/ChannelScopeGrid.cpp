@@ -23,6 +23,62 @@ static constexpr UINT WM_GRID_CLOSE = WM_APP + 3;
 static constexpr UINT ID_GRID_FULLSCREEN = 1;
 static constexpr UINT ID_GRID_HIDE = 2;
 
+namespace ScopePan
+{
+
+static COLORREF Mix(COLORREF a, COLORREF b, float weightB)
+{
+	const auto part = [weightB](int from, int to) { return static_cast<BYTE>(from + mpt::saturate_round<int>((to - from) * weightB)); };
+	return RGB(part(GetRValue(a), GetRValue(b)), part(GetGValue(a), GetGValue(b)), part(GetBValue(a), GetBValue(b)));
+}
+
+
+void Follow(float &shown, float measured, bool canJump)
+{
+	// Волна с разным звуком слева и справа чуть дрожит от кадра к кадру,
+	// а настоящий скачок панорамы должен быть виден сразу.
+	if(canJump || std::fabs(measured - shown) > 0.5f)
+		shown = measured;
+	else
+		shown += (measured - shown) * 0.35f;
+}
+
+
+COLORREF Tint(COLORREF wave, float pan)
+{
+	return Mix(wave, (pan < 0.0f) ? RGB(90, 170, 255) : RGB(255, 165, 80), std::min(std::fabs(pan), 1.0f));
+}
+
+
+CRect Draw(HDC dc, const CRect &rect, COLORREF back, COLORREF wave, float pan, bool audible, int lineWidth)
+{
+	const int thickness = 3 * lineWidth, side = 3 * lineWidth;
+	if(rect.Height() < 6 * thickness || rect.Width() < 8 * side)
+		return rect;
+	const auto fill = [dc](const CRect &area, COLORREF color)
+	{
+		::SetDCBrushColor(dc, color);
+		::FillRect(dc, area, GetStockBrush(DC_BRUSH));
+	};
+	const CRect track(rect.left + side, rect.bottom - thickness - lineWidth, rect.right - side, rect.bottom - lineWidth);
+	const COLORREF contrast = (GetRValue(back) * 3 + GetGValue(back) * 6 + GetBValue(back) > 1280) ? RGB(0, 0, 0) : RGB(255, 255, 255);
+	fill(track, Mix(back, contrast, 0.16f));
+	const int center = (track.left + track.right) / 2;
+	if(audible)
+	{
+		const int end = center + mpt::saturate_round<int>(std::clamp(pan, -1.0f, 1.0f) * track.Width() * 0.5f);
+		CRect bar(std::min(center, end), track.top, std::max(center, end), track.bottom);
+		if(bar.Width() > 0)
+			fill(bar & track, Tint(wave, pan));
+	}
+	// Метка середины — от неё и отсчитывается сдвиг.
+	fill(CRect(center, track.top - lineWidth, center + lineWidth, rect.bottom), Mix(back, contrast, audible ? 0.85f : 0.4f));
+	return CRect(rect.left, rect.top, rect.right, track.top - lineWidth);
+}
+
+}  // namespace ScopePan
+
+
 BEGIN_MESSAGE_MAP(ChannelScopeGrid, CWnd)
 	ON_MESSAGE(WM_GRID_FRAME, &ChannelScopeGrid::OnFrame)
 	ON_MESSAGE(WM_GRID_CLOSE, &ChannelScopeGrid::OnClosePopup)
@@ -383,8 +439,8 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 	HFONT font = CMainFrame::GetGUIFont();
 	HGDIOBJ oldFont = ::SelectObject(dc.m_hDC, font);
 	dc.SetBkMode(TRANSPARENT);
-	CPen wavePen(PS_SOLID, HighDPISupport::ScalePixels(1, m_hWnd), wave);
-	CPen quietPen(PS_SOLID, HighDPISupport::ScalePixels(1, m_hWnd), mix(cellBack, wave, 3));
+	const int lineWidth = HighDPISupport::ScalePixels(1, m_hWnd);
+	CPen quietPen(PS_SOLID, lineWidth, mix(cellBack, wave, 3));
 
 	m_samples.resize(Span);
 	for(CHANNELINDEX chn = 0; chn < numChannels; chn++)
@@ -396,23 +452,25 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 			break;
 		dc.FillSolidRect(&cell, cellBack);
 
-		const bool haveData = scopes.ReadLatest(chn, m_samples.data(), Span);
-		float peak = 0.0f;
-		if(haveData)
-		{
-			for(uint32 i = 0; i < Span; i++)
-				peak = std::max(peak, std::fabs(m_samples[i]));
-		}
+		float peak = 0.0f, pan = 0.0f;
+		const bool haveData = scopes.ReadLatest(chn, m_samples.data(), Span, peak, pan);
 		// Усиление: быстро вниз на громком, медленно вверх на тихом.
 		float &gain = m_gain[chn];
-		const bool audible = peak > ChannelScopes::SilencePeak;
+		const bool audible = haveData && peak > ChannelScopes::SilencePeak;
+		if(audible)
+			ScopePan::Follow(m_pan[chn], pan, !m_audible[chn]);
+		m_audible[chn] = audible;
 		const float wanted = audible ? 0.45f / peak : gain;
 		gain = (wanted < gain) ? wanted : gain + (wanted - gain) * 0.05f;
 		gain = std::clamp(gain, 0.2f, 0.45f / ChannelScopes::SilencePeak);
 
-		const int middle = cell.top + cell.Height() / 2;
+		const CRect area = ScopePan::Draw(dc, cell, cellBack, wave, m_pan[chn], audible, lineWidth);
+		const int middle = area.top + area.Height() / 2;
+		CPen wavePen;
+		if(audible)
+			wavePen.CreatePen(PS_SOLID, lineWidth, ScopePan::Tint(wave, m_pan[chn]));
 		HGDIOBJ oldPen = ::SelectObject(dc.m_hDC, audible ? wavePen : quietPen);
-		if(!haveData || !audible)
+		if(!audible)
 		{
 			dc.MoveTo(cell.left, middle);
 			dc.LineTo(cell.right, middle);
@@ -425,8 +483,8 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 			{
 				const uint32 at = start + static_cast<uint32>(static_cast<uint64>(x) * visible / std::max(cell.Width(), 1));
 				const float value = m_samples[std::min(at, Span - 1)] * gain;
-				const int y = middle - static_cast<int>(value * cell.Height() * 0.5f);
-				m_points[x] = CPoint(cell.left + x, std::clamp<int>(y, cell.top, cell.bottom - 1));
+				const int y = middle - static_cast<int>(value * area.Height() * 0.5f);
+				m_points[x] = CPoint(cell.left + x, std::clamp<int>(y, area.top, area.bottom - 1));
 			}
 			dc.Polyline(m_points.data(), static_cast<int>(m_points.size()));
 		}

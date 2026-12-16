@@ -434,8 +434,8 @@ public:
 					if(scopes != nullptr && voice.channel != CHANNELINDEX_INVALID)
 					{
 						// В тех же единицах, что и общий осциллограф.
-						scopes->Add(voice.channel, i, static_cast<float>(
-							(signal - voice.dc) * (left[lane] + right[lane]) * 0.5 / 134217728.0));
+						scopes->Add(voice.channel, i, static_cast<float>((signal - voice.dc) * left[lane] / 134217728.0),
+							static_cast<float>((signal - voice.dc) * right[lane] / 134217728.0));
 					}
 				}
 			}

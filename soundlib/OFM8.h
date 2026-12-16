@@ -750,7 +750,7 @@ public:
 				for(size_t ch = 0; ch < 2; ch++)
 					dest[2 * i + ch] += static_cast<int32>(v.lanes[ch].Pop() * gain);
 				if(scopes != nullptr)
-					scopes->Add(v.channel, i, static_cast<float>((v.current[0] + v.current[1]) * 0.5 * gain / 134217728.0));
+					scopes->Add(v.channel, i, static_cast<float>(v.current[0] * gain / 134217728.0), static_cast<float>(v.current[1] * gain / 134217728.0));
 			}
 			if(v.idle > v.rate / v.envelopeDivider / 4)
 			{

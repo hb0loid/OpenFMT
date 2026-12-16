@@ -132,8 +132,11 @@ void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChan
 			{
 				const CHANNELINDEX chn = m_OPLtoChan[oplCh];
 				const Opal *opl = OplChip(oplCh / OPL_CHANNELS);
-				if(opl && chn != CHANNELINDEX_INVALID)
-					scopes->Add(chn, i, static_cast<float>(opl->ChannelScope(oplCh % OPL_CHANNELS) * static_cast<double>(factor) / 134217728.0));
+				if(!opl || chn == CHANNELINDEX_INVALID)
+					continue;
+				int32_t left, right;
+				opl->ChannelSample(oplCh % OPL_CHANNELS, left, right);
+				scopes->Add(chn, i, static_cast<float>(left * static_cast<double>(factor) / 134217728.0), static_cast<float>(right * static_cast<double>(factor) / 134217728.0));
 			}
 		}
 	}

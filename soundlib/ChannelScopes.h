@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -27,7 +28,7 @@ class ChannelScopes
 {
 public:
 	// Столько каналов показываем: модули с микросхемами укладываются с запасом,
-	// а память — это Channels * Size * 4 байта.
+	// а память — это Channels * Size * 8 байт (левая и правая сторона).
 	static constexpr uint32 Channels = 32;
 	// Степень двойки: обход края это маска, без деления.
 	static constexpr uint32 Size = 4096;
@@ -36,7 +37,7 @@ public:
 private:
 	struct Lane
 	{
-		std::array<float, Size> samples{};
+		std::array<std::array<float, 2>, Size> samples{};
 		uint32 head = 0;                 // Пишет только аудиопоток
 		std::atomic<uint32> written{0};  // Публикуется раз в блок
 	};
@@ -46,7 +47,7 @@ private:
 	// гасило бы картинку в другом.
 	std::atomic<int> m_users{0};
 	// Накопитель текущего блока; трогает только аудиопоток.
-	std::array<std::array<float, 512>, Channels> m_pending{};
+	std::array<std::array<std::array<float, 2>, 512>, Channels> m_pending{};
 	std::array<bool, Channels> m_touched{};
 	uint32 m_blockLength = 0;
 
@@ -78,15 +79,16 @@ public:
 		if(channel >= Channels || m_touched[channel])
 			return;
 		m_touched[channel] = true;
-		std::fill(m_pending[channel].begin(), m_pending[channel].begin() + m_blockLength, 0.0f);
+		std::fill(m_pending[channel].begin(), m_pending[channel].begin() + m_blockLength, std::array<float, 2>{});
 	}
 
-	inline void Add(CHANNELINDEX channel, size_t index, float value)
+	inline void Add(CHANNELINDEX channel, size_t index, float left, float right)
 	{
 		if(channel >= Channels || index >= m_blockLength)
 			return;
 		Touch(channel);
-		m_pending[channel][index] += value;
+		m_pending[channel][index][0] += left;
+		m_pending[channel][index][1] += right;
 	}
 
 	// Конец блока: отдать рисованию то, что набралось.
@@ -100,7 +102,7 @@ public:
 			// последнюю волну, хотя канал давно замолчал.
 			const bool touched = m_touched[channel];
 			for(uint32 i = 0; i < m_blockLength; i++)
-				lane.samples[(lane.head + i) & (Size - 1)] = touched ? m_pending[channel][i] : 0.0f;
+				lane.samples[(lane.head + i) & (Size - 1)] = touched ? m_pending[channel][i] : std::array<float, 2>{};
 			lane.head += m_blockLength;
 			lane.written.store(lane.head, std::memory_order_release);
 		}
@@ -111,7 +113,7 @@ public:
 	{
 		for(auto &lane : m_lanes)
 		{
-			lane.samples.fill(0.0f);
+			lane.samples.fill({});
 			lane.head = 0;
 			lane.written.store(0, std::memory_order_release);
 		}
@@ -122,19 +124,56 @@ public:
 		return (channel < Channels) ? m_lanes[channel].written.load(std::memory_order_acquire) : 0;
 	}
 
-	// Последние count отсчётов канала. false, если их ещё не набралось или
+	// Последние count отсчётов канала одной волной. false, если их ещё не набралось или
 	// аудиопоток успел переписать начало куска прямо во время копирования.
-	bool ReadLatest(CHANNELINDEX channel, float *out, uint32 count) const
+	// peak — пик более громкой стороны, и волна приведена к нему: канал, уведённый
+	// в одно ухо, не ниже центрального. pan — где он слышен: −1 слева, 0 по центру, 1 справа.
+	bool ReadLatest(CHANNELINDEX channel, float *out, uint32 count, float &peak, float &pan) const
 	{
-		if(channel >= Channels || count > Size)
+		peak = pan = 0.0f;
+		if(!count || channel >= Channels || count > Size)
 			return false;
 		const Lane &lane = m_lanes[channel];
 		const uint32 end = lane.written.load(std::memory_order_acquire);
 		if(end < count)
 			return false;
 		const uint32 start = end - count;
+		double sumL = 0.0, sumR = 0.0, squareL = 0.0, squareR = 0.0, cross = 0.0;
+		float middlePeak = 0.0f;
 		for(uint32 i = 0; i < count; i++)
-			out[i] = lane.samples[(start + i) & (Size - 1)];
+		{
+			const auto [left, right] = lane.samples[(start + i) & (Size - 1)];
+			sumL += left;
+			sumR += right;
+			squareL += static_cast<double>(left) * left;
+			squareR += static_cast<double>(right) * right;
+			cross += static_cast<double>(left) * right;
+			peak = std::max({peak, std::fabs(left), std::fabs(right)});
+			out[i] = (left + right) * 0.5f;
+			middlePeak = std::max(middlePeak, std::fabs(out[i]));
+		}
+		// Постоянная составляющая (её даёт ЦАП YM2612) в громкость сторон не входит.
+		const double powerL = std::max(0.0, squareL - sumL * sumL / count), powerR = std::max(0.0, squareR - sumR * sumR / count);
+		const double levelL = std::sqrt(powerL), levelR = std::sqrt(powerR);
+		if(levelL + levelR > 0.0)
+			pan = static_cast<float>((levelR - levelL) / (levelR + levelL));
+		// Стороны в противофазе (Surround) в сумме гасят друг друга — тогда показываем громкую.
+		if((squareL + squareR + 2.0 * cross) * 0.25 < std::max(squareL, squareR) * 0.1)
+		{
+			const size_t side = (squareR > squareL) ? 1 : 0;
+			middlePeak = 0.0f;
+			for(uint32 i = 0; i < count; i++)
+			{
+				out[i] = lane.samples[(start + i) & (Size - 1)][side];
+				middlePeak = std::max(middlePeak, std::fabs(out[i]));
+			}
+		}
+		if(middlePeak > 0.0f)
+		{
+			const float scale = peak / middlePeak;
+			for(uint32 i = 0; i < count; i++)
+				out[i] *= scale;
+		}
 		return lane.written.load(std::memory_order_acquire) - start <= Size;
 	}
 };

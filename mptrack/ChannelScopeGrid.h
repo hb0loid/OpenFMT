@@ -15,11 +15,26 @@
 #include "../soundlib/ChannelScopes.h"
 #include "../misc/mptClock.h"
 #include <atomic>
+#include <bitset>
 #include <memory>
 #include <thread>
 #include <vector>
 
 OPENMPT_NAMESPACE_BEGIN
+
+// Сторона канала на осциллографе: полоска под волной и оттенок самой волны.
+// Общее для сетки на вкладке и для шапок каналов в паттерне.
+namespace ScopePan
+{
+	// Плавно ведёт показанное положение к измеренному; canJump — канал молчал,
+	// и новая нота встаёт на место сразу.
+	void Follow(float &shown, float measured, bool canJump);
+	// Цвет волны: слева синеет, справа желтеет, по центру свой.
+	COLORREF Tint(COLORREF wave, float pan);
+	// Занимает низ rect под полоску и возвращает остаток для волны. Если окошко слишком низкое — не трогает.
+	CRect Draw(HDC dc, const CRect &rect, COLORREF back, COLORREF wave, float pan, bool audible, int lineWidth);
+}  // namespace ScopePan
+
 
 class ChannelScopeGrid : public CWnd
 {
@@ -47,6 +62,8 @@ protected:
 	// Усиление на канал подбирается само и отпускается медленно: иначе тихая
 	// нота после громкой прыгала бы на весь экран.
 	std::array<float, ChannelScopes::Channels> m_gain{};
+	std::array<float, ChannelScopes::Channels> m_pan{};
+	std::bitset<ChannelScopes::Channels> m_audible;
 	bool m_running = false;
 	// Кадры шлёт отдельный поток: таймер окна не умеет чаще шестидесяти раз в
 	// секунду и округляет сон до пятнадцати миллисекунд.

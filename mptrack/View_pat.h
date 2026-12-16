@@ -383,7 +383,8 @@ public:
 	void DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn, const char *label);
 	std::vector<float> m_scopeSamples;
 	std::vector<POINT> m_scopePoints;
-	std::array<float, 256> m_scopeGain{};
+	std::array<float, 256> m_scopeGain{}, m_scopePan{};
+	std::bitset<256> m_scopeAudible;
 	// Шрифт подписи на осциллографе: чуть мельче обычного, заводится один раз.
 	CFont m_scopeFont;
 	// Отмечено ли это окно как смотрящее на звук по каналам.

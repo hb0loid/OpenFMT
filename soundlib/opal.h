@@ -182,11 +182,8 @@ class Opal {
         void                Port(uint16_t reg_num, uint8_t val);
         void                Sample(int16_t *left, int16_t *right);
         void                MuteOperator(int ch, int op, bool mute) {  Chan[ch].GetOperator(op)->SetMuted(mute);  }
-        // Последний отсчёт каждого канала, для осциллографов по каналам.
-        // В звук не идёт: сумма считается как раньше.
-        int16_t             ChannelScope(int ch) const { return (ch >= 0 && ch < NumChannels) ? ChanScope[ch] : 0; }
         // Отсчёт одного канала в стерео, с той же интерполяцией, что и последний
-        // Sample(): для канала, уведённого во вход плагина.
+        // Sample(): для канала, уведённого во вход плагина, и для осциллографов.
         void                ChannelSample(int ch, int32_t &left, int32_t &right) const {
             left = ChanLast[ch][0] + ((LastFract * (ChanCurr[ch][0] - ChanLast[ch][0])) / 65536);
             right = ChanLast[ch][1] + ((LastFract * (ChanCurr[ch][1] - ChanLast[ch][1])) / 65536);
@@ -199,7 +196,6 @@ class Opal {
         int32_t             SampleRate;
         int32_t             SampleAccum;
         int16_t             LastOutput[2], CurrOutput[2];
-        int16_t             ChanScope[NumChannels] = {};
         int16_t             ChanLast[NumChannels][2] = {}, ChanCurr[NumChannels][2] = {};
         int32_t             LastFract = 0;
         Channel             Chan[NumChannels];
@@ -614,9 +610,6 @@ void Opal::Output(int16_t &left, int16_t &right) {
 
         int16_t chanleft, chanright;
         Chan[i].Output(chanleft, chanright);
-        // Для осциллографа берём сторону погромче: канал, уведённый
-        // панорамой в одно ухо, иначе показывался бы вполовину.
-        ChanScope[i] = (std::abs(chanleft) >= std::abs(chanright)) ? chanleft : chanright;
         ChanCurr[i][0] = chanleft;
         ChanCurr[i][1] = chanright;
 

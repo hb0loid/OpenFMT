@@ -11,6 +11,7 @@
 
 #include "stdafx.h"
 #include "View_pat.h"
+#include "ChannelScopeGrid.h"
 #include "dlg_misc.h"
 #include "EffectVis.h"
 #include "Globals.h"
@@ -1697,17 +1698,20 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 
 	CRect inner = rect;
 	inner.DeflateRect(1, 1);
-	::SetDCBrushColor(hdc, RGB(0x12, 0x14, 0x1C));
+	constexpr COLORREF back = RGB(0x12, 0x14, 0x1C), wave = RGB(0x60, 0xE8, 0x90);
+	::SetDCBrushColor(hdc, back);
 	::FillRect(hdc, inner, GetStockBrush(DC_BRUSH));
 
 	constexpr uint32 Span = 1024;
 	m_scopeSamples.resize(Span);
-	const bool haveData = scopes.ReadLatest(chn, m_scopeSamples.data(), Span);
-	float peak = 0.0f;
-	if(haveData)
+	float peak = 0.0f, pan = 0.0f;
+	const bool audible = scopes.ReadLatest(chn, m_scopeSamples.data(), Span, peak, pan) && peak > ChannelScopes::SilencePeak;
+	if(chn < m_scopePan.size())
 	{
-		for(uint32 i = 0; i < Span; i++)
-			peak = std::max(peak, std::fabs(m_scopeSamples[i]));
+		if(audible)
+			ScopePan::Follow(m_scopePan[chn], pan, !m_scopeAudible[chn]);
+		m_scopeAudible[chn] = audible;
+		pan = m_scopePan[chn];
 	}
 	// Усиление своё у каждого канала: одна нота чипа тише полной шкалы в
 	// десятки раз и без этого была бы чертой посреди кнопки.
@@ -1722,11 +1726,11 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 	}
 	const float gain = (chn < m_scopeGain.size()) ? m_scopeGain[chn] : 1.0f;
 
-	const int middle = inner.top + inner.Height() / 2;
-	const bool audible = peak > ChannelScopes::SilencePeak;
-	HPEN pen = ::CreatePen(PS_SOLID, 1, audible ? RGB(0x60, 0xE8, 0x90) : RGB(0x38, 0x4C, 0x42));
+	const CRect area = ScopePan::Draw(hdc, inner, back, wave, pan, audible, HighDPISupport::ScalePixels(1, m_hWnd));
+	const int middle = area.top + area.Height() / 2;
+	HPEN pen = ::CreatePen(PS_SOLID, 1, audible ? ScopePan::Tint(wave, pan) : RGB(0x38, 0x4C, 0x42));
 	HGDIOBJ oldPen = ::SelectObject(hdc, pen);
-	if(!haveData || !audible)
+	if(!audible)
 	{
 		::MoveToEx(hdc, inner.left, middle, nullptr);
 		::LineTo(hdc, inner.right, middle);
@@ -1748,8 +1752,8 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 		{
 			const uint32 at = start + static_cast<uint32>(static_cast<uint64>(x) * visible / std::max(inner.Width(), 1));
 			const float value = m_scopeSamples[std::min(at, Span - 1)] * gain;
-			const int y = middle - static_cast<int>(value * inner.Height() * 0.5f);
-			m_scopePoints[x] = POINT{inner.left + x, std::clamp<int>(y, inner.top, inner.bottom - 1)};
+			const int y = middle - static_cast<int>(value * area.Height() * 0.5f);
+			m_scopePoints[x] = POINT{inner.left + x, std::clamp<int>(y, area.top, area.bottom - 1)};
 		}
 		::Polyline(hdc, m_scopePoints.data(), static_cast<int>(m_scopePoints.size()));
 	}
