@@ -80,7 +80,7 @@ CModDoc *CViewGlobals::GetDocument() const { return static_cast<CModDoc *>(m_pDo
 void CViewGlobals::OnInitialUpdate()
 {
 	CFormView::OnInitialUpdate();
-	// Полоски раскладываются сами, прокрутка вида не нужна.
+	// По ширине полоски раскладываются сами, а высоту прокрутки задаёт Layout.
 	SetScrollSizes(MM_TEXT, CSize(1, 1));
 
 	if(CChildFrame *frame = static_cast<CChildFrame *>(GetParentFrame()); frame != nullptr)
@@ -191,28 +191,47 @@ void CViewGlobals::CreateStrip(Strip &strip, size_t index)
 
 void CViewGlobals::Layout(bool refill)
 {
-	if(!m_showChannels.m_hWnd)
+	if(!m_showChannels.m_hWnd || m_updatingScroll)
 		return;
-	CRect client;
-	GetClientRect(client);
 	auto px = [this](int v) { return HighDPISupport::ScalePixels(v, m_hWnd); };
 	const int margin = px(6), gap = px(6), width = StripWidth();
 	const int buttonHeight = px(22);
 	constexpr UINT layoutFlags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
 
-	m_showChannels.SetWindowPos(nullptr, margin, margin, px(80), buttonHeight, layoutFlags);
-	m_showInstruments.SetWindowPos(nullptr, margin + px(82), margin, px(80), buttonHeight, layoutFlags);
-	m_perPageLabel.SetWindowPos(nullptr, margin + px(170), margin, px(60), buttonHeight, layoutFlags);
-	m_perPage.SetWindowPos(nullptr, margin + px(234), margin, px(90), px(200), layoutFlags);
-	m_emptyText.SetWindowPos(nullptr, margin, margin + buttonHeight + px(10), px(300), px(20), layoutFlags);
-
+	// В низком окне полоски не сжимаются сильнее этого: вид прокручивается по вертикали.
+	const int minStripHeight = px(245) + std::max(px(22), m_strips.empty() ? 0 : m_strips.front()->chain.RowHeight() + 2) + px(6);
 	const uint32 count = ItemCount();
-	size_t fits = static_cast<size_t>(std::max(1, (client.Width() - margin * 2 + gap) / (width + gap)));
-	if(const int perPage = TrackerSettings::Instance().generalStripsPerPage; perPage > 0)
-		fits = std::min(fits, static_cast<size_t>(perPage));
+	CRect client;
+	size_t fits = 1;
+	bool needScroll = false;
+	int scrollHeight = 0;
+	// Второй проход — если вертикальная полоса прокрутки отняла ширину.
+	for(int pass = 0; pass < 2; pass++)
+	{
+		GetClientRect(client);
+		fits = static_cast<size_t>(std::max(1, (client.Width() - margin * 2 + gap) / (width + gap)));
+		if(const int perPage = TrackerSettings::Instance().generalStripsPerPage; perPage > 0)
+			fits = std::min(fits, static_cast<size_t>(perPage));
+		needScroll = count > fits;
+		scrollHeight = needScroll ? GetSystemMetrics(SM_CYHSCROLL) + px(4) : 0;
+		const CSize total{1, margin + buttonHeight + px(6) + minStripHeight + scrollHeight + margin};
+		if(total == GetTotalSize())
+			break;
+		m_updatingScroll = true;
+		SetScrollSizes(MM_TEXT, total);
+		m_updatingScroll = false;
+	}
+	GetClientRect(client);
+	const int offsetY = -GetScrollPosition().y;
+	const int headerY = margin + offsetY;
+
+	m_showChannels.SetWindowPos(nullptr, margin, headerY, px(80), buttonHeight, layoutFlags);
+	m_showInstruments.SetWindowPos(nullptr, margin + px(82), headerY, px(80), buttonHeight, layoutFlags);
+	m_perPageLabel.SetWindowPos(nullptr, margin + px(170), headerY, px(60), buttonHeight, layoutFlags);
+	m_perPage.SetWindowPos(nullptr, margin + px(234), headerY, px(90), px(200), layoutFlags);
+	m_emptyText.SetWindowPos(nullptr, margin, headerY + buttonHeight + px(10), px(300), px(20), layoutFlags);
+
 	const size_t wanted = std::min(fits, static_cast<size_t>(std::max(count, uint32(1))));
-	const bool needScroll = count > fits;
-	const int scrollHeight = needScroll ? GetSystemMetrics(SM_CYHSCROLL) : 0;
 
 	const bool stripsChanged = m_strips.size() != wanted;
 	const auto oldFirst = m_first;
@@ -245,8 +264,8 @@ void CViewGlobals::Layout(bool refill)
 		m_strips.push_back(std::move(strip));
 	}
 
-	const int top = margin + buttonHeight + px(6);
-	const int bottom = std::max(top + px(260), static_cast<int>(client.bottom) - margin - scrollHeight - (needScroll ? px(4) : 0));
+	const int top = headerY + buttonHeight + px(6);
+	const int bottom = std::max(top + minStripHeight, static_cast<int>(client.bottom) - margin - scrollHeight);
 	const int lineHeight = px(20), pad = px(6);
 	for(size_t i = 0; i < m_strips.size(); i++)
 	{
@@ -309,7 +328,7 @@ void CViewGlobals::Layout(bool refill)
 		m_first = std::min(m_first, count - static_cast<uint32>(fits));
 		info.nPos = static_cast<int>(m_first);
 		m_scrollBar.SetScrollInfo(&info, FALSE);
-		m_scrollBar.SetWindowPos(nullptr, margin, client.bottom - margin - scrollHeight, client.Width() - margin * 2, scrollHeight, layoutFlags | SWP_SHOWWINDOW);
+		m_scrollBar.SetWindowPos(nullptr, margin, bottom + px(4), client.Width() - margin * 2, scrollHeight - px(4), layoutFlags | SWP_SHOWWINDOW);
 	} else
 	{
 		m_first = 0;
@@ -796,6 +815,15 @@ void CViewGlobals::OnSize(UINT nType, int cx, int cy)
 }
 
 
+BOOL CViewGlobals::OnScrollBy(CSize sizeScroll, BOOL doScroll)
+{
+	const BOOL scrolled = CFormView::OnScrollBy(sizeScroll, doScroll);
+	if(scrolled && doScroll)
+		Layout(false);
+	return scrolled;
+}
+
+
 BOOL CViewGlobals::OnEraseBkgnd(CDC *dc)
 {
 	CRect rect;
@@ -809,6 +837,7 @@ BOOL CViewGlobals::OnEraseBkgnd(CDC *dc)
 // тёмная тема может взять на себя.
 void CViewGlobals::OnDraw(CDC *dc)
 {
+	dc->SetViewportOrg(0, 0);  // места полосок уже учитывают прокрутку вида
 	CBrush frame(DarkUI::Color(COLOR_BTNSHADOW));
 	for(const auto &strip : m_strips)
 	{

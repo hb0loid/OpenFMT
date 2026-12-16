@@ -240,7 +240,11 @@ void CViewSample::UpdateScrollSize(int newZoom, bool forceRefresh, SmpLength cen
 		return;
 	}
 	if(m_psgEditor && m_psgEditor->IsWindowVisible())
+	{
 		LayoutChipEditor();
+		SetScrollSizes(MM_TEXT, m_psgEditor->GetMinimumSize());
+		return;
+	}
 	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible())
 	{
 		LayoutChipEditor();
@@ -479,6 +483,7 @@ void CViewSample::ConvertFMInstrument(int target)
 		modDoc->UpdateOPLInstrument(m_nSample);
 		SetModified(SampleHint().Info().Data(), true, false);
 		UpdateOPLEditor();
+		UpdateScrollSize();
 		CString message;
 		if(result.lost & FMToOPL::LostAlgorithm)
 			message += _T("The OPL3 does not have this operator layout: the closest sound was fitted.\n");
@@ -506,6 +511,7 @@ void CViewSample::ConvertFMInstrument(int target)
 		modDoc->UpdateOPLInstrument(m_nSample);
 		SetModified(SampleHint().Info().Data(), true, false);
 		UpdateOPLEditor();
+		UpdateScrollSize();
 		CString message;
 		if(lost & FMVoice::LostAlgorithm)
 			message += _T("The YM has no such operator layout: the closest sounding one was chosen.\n");
@@ -532,6 +538,7 @@ void CViewSample::ConvertFMInstrument(int target)
 	modDoc->UpdateOPLInstrument(m_nSample);
 	SetModified(SampleHint().Info().Data(), true, false);
 	UpdateOPLEditor();
+	UpdateScrollSize();
 	if(lost & FMConvert::LostDetune2)
 		Reporting::Information(_T("The YM2612 only has whole frequency multipliers: the others were approximated, and the sample tuning may have changed to match."), _T("Convert to YM2612"));
 	if(lost & FMConvert::LostSSGEG)

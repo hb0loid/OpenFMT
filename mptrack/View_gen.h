@@ -64,6 +64,7 @@ protected:
 	bool m_trackingInstrumentSend = false;
 	uint32 m_first = 0;  // первая показанная полоска
 	int m_lockCount = 1;
+	bool m_updatingScroll = false;
 	CHANNELINDEX m_lastEdit = CHANNELINDEX_INVALID;
 
 protected:
@@ -78,6 +79,7 @@ protected:
 	void OnInitialUpdate() override;
 	void OnUpdate(CView *pSender, LPARAM lHint, CObject *pHint) override;
 	void OnDraw(CDC *dc) override;
+	BOOL OnScrollBy(CSize sizeScroll, BOOL doScroll = TRUE) override;
 
 	void LockControls() { m_lockCount++; }
 	void UnlockControls() { if(m_lockCount > 0) m_lockCount--; }
