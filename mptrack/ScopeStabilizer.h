@@ -34,7 +34,7 @@ class ScopeStabilizer
 {
 	static constexpr uint32 NumPoints = 384, NumCoarse = 48, MaxRefined = 16;
 	// Ниже этого сходства считается, что зазвучало другое, и место выбирается заново.
-	static constexpr float SameWave = 0.5f, SamePeriod = 0.7f;
+	static constexpr float SameWave = 0.5f, SamePeriod = 0.7f, Unchanged = 0.99f;
 
 	struct Candidate
 	{
@@ -80,7 +80,8 @@ class ScopeStabilizer
 			reference[i] = At(samples, center + points[i] * width);
 	}
 
-	// Сходство с образцом: 1 — та же волна, громкость не важна.
+	// Сходство с образцом: 1 — та же волна. С exact громкость тоже должна совпасть.
+	template <bool exact = false>
 	static float Similarity(const std::array<float, NumPoints> &reference, const float *samples, double center, double width, uint32 count)
 	{
 		const auto &points = Points();
@@ -97,12 +98,38 @@ class ScopeStabilizer
 		const float powerA = squareA - sumA * sumA / count, powerB = squareB - sumB * sumB / count;
 		if(powerA <= 0.0f || powerB <= 0.0f)
 			return 0.0f;
-		return (cross - sumA * sumB / count) / std::sqrt(powerA * powerB);
+		const float common = cross - sumA * sumB / count;
+		return exact ? 2.0f * common / (powerA + powerB) : common / std::sqrt(powerA * powerB);
+	}
+
+	// Доводит место на доли отсчёта. На пологом или ступенчатом фронте сам переход
+	// гуляет на отсчёт-другой, и вся волна дрожала бы на пиксель. Дальше двух
+	// отсчётов от перехода не уходит, поэтому ошибка не копится от кадра к кадру.
+	double Refine(const float *samples, double at, double width, double earliest, double latest) const
+	{
+		const double crossing = at;
+		float score = Similarity(m_reference, samples, at, width, NumPoints);
+		for(double step = 1.0; step > 0.01; step *= 0.5)
+		{
+			for(const double next : {at - step, at + step})
+			{
+				if(next < earliest || next > latest || std::fabs(next - crossing) > 2.0)
+					continue;
+				if(const float value = Similarity(m_reference, samples, next, width, NumPoints); value > score)
+				{
+					score = value;
+					at = next;
+				}
+			}
+		}
+		return at;
 	}
 
 	// Оставляет кандидатов последнего периода. Период — наименьшее расстояние до
 	// места, которое похоже на самый свежий переход почти так же, как лучшее из
-	// всех. Звук без периода (шум, аккорд) ограничивается коротким запасом.
+	// всех. Звук без периода (шум, аккорд) ограничивается коротким запасом. Пока же
+	// звук не меняется вовсе, годится весь запас: там найдётся место, где крутой
+	// фронт лёг на отсчёты так же, как в прошлый раз, и не дрожит.
 	void KeepNewest(const float *samples, double width, double shortest)
 	{
 		const double newest = m_candidates.back().at;
@@ -110,7 +137,7 @@ class ScopeStabilizer
 		float best = 0.0f;
 		for(auto &candidate : m_candidates)
 		{
-			candidate.score = (newest - candidate.at >= 2.0) ? Similarity(m_newest, samples, candidate.at, width, NumCoarse) : 0.0f;
+			candidate.score = (newest - candidate.at >= 2.0) ? Similarity<true>(m_newest, samples, candidate.at, width, NumCoarse) : 0.0f;
 			best = std::max(best, candidate.score);
 		}
 		double period = 0.0;
@@ -125,7 +152,10 @@ class ScopeStabilizer
 				}
 			}
 		}
-		const double oldest = newest - std::max(period, shortest);
+		double oldest = newest - std::max(period, shortest);
+		if(const auto same = std::find_if(m_candidates.begin(), m_candidates.end(), [](const Candidate &candidate) { return candidate.score >= Unchanged; });
+			same != m_candidates.end())
+			oldest = std::min(oldest, same->at);
 		m_candidates.erase(m_candidates.begin(), std::find_if(m_candidates.begin(), m_candidates.end(),
 			[oldest](const Candidate &candidate) { return candidate.at >= oldest; }));
 	}
@@ -221,7 +251,7 @@ public:
 				const auto best = std::max_element(m_candidates.begin(), m_candidates.begin() + count, byScore);
 				if(best->score >= SameWave)
 				{
-					center = best->at;
+					center = Refine(samples, best->at, width, half, latest);
 					same = true;
 				}
 			}
