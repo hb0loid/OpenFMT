@@ -1702,10 +1702,10 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 	::SetDCBrushColor(hdc, back);
 	::FillRect(hdc, inner, GetStockBrush(DC_BRUSH));
 
-	constexpr uint32 Span = 1024;
-	m_scopeSamples.resize(Span);
+	constexpr uint32 Span = ChannelScopes::ShownSpan, Search = ChannelScopes::ShownSearch;
+	m_scopeSamples.resize(Span + Search);
 	float peak = 0.0f, pan = 0.0f;
-	const bool audible = scopes.ReadLatest(chn, m_scopeSamples.data(), Span, peak, pan) && peak > ChannelScopes::SilencePeak;
+	const bool audible = scopes.ReadLatest(chn, m_scopeSamples.data(), Span + Search, peak, pan) && peak > ChannelScopes::SilencePeak;
 	if(chn < m_scopePan.size())
 	{
 		if(audible)
@@ -1732,30 +1732,15 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 	HGDIOBJ oldPen = ::SelectObject(hdc, pen);
 	if(!audible)
 	{
+		if(chn < m_scopeStabilizers.size())
+			m_scopeStabilizers[chn].Reset();
 		::MoveToEx(hdc, inner.left, middle, nullptr);
 		::LineTo(hdc, inner.right, middle);
 	} else
 	{
-		// Начало картинки ищется по переходу через ноль, иначе волна едет.
-		uint32 start = 0;
-		for(uint32 i = 1; i < Span / 2; i++)
-		{
-			if(m_scopeSamples[i - 1] <= 0.0f && m_scopeSamples[i] > 0.0f)
-			{
-				start = i;
-				break;
-			}
-		}
-		const uint32 visible = Span - start;
-		m_scopePoints.resize(inner.Width());
-		for(int x = 0; x < inner.Width(); x++)
-		{
-			const uint32 at = start + static_cast<uint32>(static_cast<uint64>(x) * visible / std::max(inner.Width(), 1));
-			const float value = m_scopeSamples[std::min(at, Span - 1)] * gain;
-			const int y = middle - static_cast<int>(value * area.Height() * 0.5f);
-			m_scopePoints[x] = POINT{inner.left + x, std::clamp<int>(y, area.top, area.bottom - 1)};
-		}
-		::Polyline(hdc, m_scopePoints.data(), static_cast<int>(m_scopePoints.size()));
+		// Слышны только каналы, за которыми следит ChannelScopes, так что номер всегда в пределах.
+		const double start = m_scopeStabilizers[chn].Find(m_scopeSamples.data(), Span, Search);
+		ScopePan::Wave(hdc, area, m_scopeSamples, start, Span, gain, m_scopePoints);
 	}
 	::SelectObject(hdc, oldPen);
 	::DeleteObject(pen);

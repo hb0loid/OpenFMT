@@ -15,6 +15,7 @@
 #include "../soundlib/ChannelScopes.h"
 #include "../misc/mptClock.h"
 #include <atomic>
+#include "ScopeStabilizer.h"
 #include <bitset>
 #include <memory>
 #include <thread>
@@ -33,6 +34,8 @@ namespace ScopePan
 	COLORREF Tint(COLORREF wave, float pan);
 	// Занимает низ rect под полоску и возвращает остаток для волны. Если окошко слишком низкое — не трогает.
 	CRect Draw(HDC dc, const CRect &rect, COLORREF back, COLORREF wave, float pan, bool audible, int lineWidth);
+	// Сама волна текущим пером; points — рабочая память вызывающего.
+	void Wave(HDC dc, const CRect &area, const std::vector<float> &samples, double start, uint32 span, float gain, std::vector<POINT> &points);
 }  // namespace ScopePan
 
 
@@ -50,12 +53,9 @@ public:
 	~ChannelScopeGrid();
 
 protected:
-	// Сколько отсчётов видно в одном окошке. Четверть кольца: больше брать
-	// незачем, картинка и так шире экрана.
-	static constexpr uint32 Span = 1024;
-
 	std::vector<float> m_samples;
-	std::vector<CPoint> m_points;
+	std::vector<POINT> m_points;
+	std::array<ScopeStabilizer, ChannelScopes::Channels> m_stabilizers;
 	CDC m_offScreenDC;
 	CBitmap m_offScreenBitmap;
 	CSize m_offScreenSize{0, 0};
@@ -89,8 +89,6 @@ protected:
 	void StopTicker();
 
 	void Draw(CDC &dc, const CRect &client);
-	// Ищет точку, с которой волна стоит на месте, а не ездит по экрану.
-	static uint32 Trigger(const float *samples, uint32 count, float peak);
 
 	afx_msg LRESULT OnFrame(WPARAM, LPARAM);
 	afx_msg void OnPaint();

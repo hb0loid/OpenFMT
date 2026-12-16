@@ -13,6 +13,7 @@
 
 #include "openmpt/all/BuildSettings.hpp"
 #include "ScopeBuffer.h"
+#include "ScopeStabilizer.h"
 #include "../misc/mptClock.h"
 #include <memory>
 #include <atomic>
@@ -71,8 +72,9 @@ protected:
 	std::vector<float> m_samples;
 	std::vector<CPoint> m_points;
 
-	// Ищет начало картинки так, чтобы волна стояла на месте, а не ездила.
-	static uint32 Trigger(const float *samples, uint32 count, float peak);
+	// Выбирает начало картинки так, чтобы волна стояла на месте, а не ездила.
+	ScopeStabilizer m_stabilizer;
+	bool m_haveFrame = false;
 	// Сколько отсчётов показывать: либо по заданному окну в миллисекундах,
 	// либо по ширине окна, как было до появления настроек.
 	uint32 Span(int width) const;

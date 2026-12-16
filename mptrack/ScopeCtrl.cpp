@@ -140,8 +140,6 @@ void ScopeCtrl::Start()
 			// сообщения копятся в очереди и окно отстаёт всё сильнее.
 			if(m_ticking && !m_pending.exchange(true))
 				PostMessage(WM_SCOPE_FRAME);
-			else
-				m_pending = m_pending.load();
 		}
 	});
 }
@@ -168,6 +166,13 @@ void ScopeCtrl::Restart()
 }
 
 
+static uint32 MixingRate()
+{
+	const uint32 rate = TrackerSettings::Instance().GetMixerSettings().gdwMixingFreq;
+	return (rate < 8000 || rate > 192000) ? 48000 : rate;
+}
+
+
 uint32 ScopeCtrl::Span(int width) const
 {
 	const int window = TrackerSettings::Instance().oscilloscopeWindow;
@@ -179,10 +184,7 @@ uint32 ScopeCtrl::Span(int width) const
 	}
 	// Заданное окно считается от частоты микшера, чтобы на экране была именно
 	// та доля секунды, которую выбрали, независимо от настроек звука.
-	uint32 rate = TrackerSettings::Instance().GetMixerSettings().gdwMixingFreq;
-	if(rate < 8000 || rate > 192000)
-		rate = 48000;
-	const uint64 samples = static_cast<uint64>(rate) * static_cast<uint32>(window) / 1000u;
+	const uint64 samples = static_cast<uint64>(MixingRate()) * static_cast<uint32>(window) / 1000u;
 	return static_cast<uint32>(std::clamp<uint64>(samples, 16, ScopeBuffer::Size / 2));
 }
 
@@ -288,42 +290,6 @@ void ScopeCtrl::OnDestroy()
 }
 
 
-uint32 ScopeCtrl::Trigger(const float *samples, uint32 count, float peak)
-{
-	// Картинка начинается с перехода через ноль снизу вверх: у периодической
-	// волны он случается раз за период, поэтому кадры встают на одно место.
-	//
-	// Но у волны FM переходов за период бывает несколько: мелкая рябь на спаде
-	// пересекает ноль не хуже основного фронта. Цепляясь то за один, то за
-	// другой, картинка ездит влево-вправо. Поэтому переход засчитывается только
-	// после того, как волна сходила достаточно глубоко вниз: рябь столько не
-	// проходит, а настоящий период проходит всегда. Так в осциллографах и
-	// сделано, и порог там тоже берётся от размаха сигнала, а не абсолютный —
-	// иначе на тихой ноте он не сработает вовсе.
-	const float level = peak * 0.3f;
-	if(level <= 0.0f)
-		return 0;
-	bool armed = false;
-	uint32 fallback = 0;
-	for(uint32 i = 1; i < count; i++)
-	{
-		if(samples[i] < -level)
-		{
-			armed = true;
-		} else if(samples[i - 1] <= 0.0f && samples[i] > 0.0f)
-		{
-			if(armed)
-				return i;
-			if(!fallback)
-				fallback = i;
-		}
-	}
-	// Волна, которая не уходит ниже порога, бывает: например смещённая вверх.
-	// Для неё берём первый же переход, это всё равно лучше, чем нулевой сдвиг.
-	return fallback;
-}
-
-
 void ScopeCtrl::OnPaint()
 {
 	CPaintDC dc(this);
@@ -347,19 +313,24 @@ void ScopeCtrl::OnPaint()
 		m_offScreenBitmap.CreateCompatibleBitmap(&dc, width, height);
 		m_offScreenSize = rect.Size();
 		m_offScreenDC.SelectObject(&m_offScreenBitmap);
+		m_haveFrame = false;
 	}
-	m_offScreenDC.FillSolidRect(&rect, back);
 
 	const uint32 span = Span(width);
-	// Поиск начала картинки идёт по куску перед ней, и ему нужно не меньше
-	// периода низкой ноты: на мелком окне половины span на это не хватит.
-	// Больше восьми тысяч отсчётов поиску не нужно: переход через ноль
-	// случается куда чаще, а лишнее только удлиняет чтение из буфера, который
-	// в это время пишет звук.
+	// Запас на сдвиг картинки — сорок миллисекунд, период ноты в 25 Гц. Короткому
+	// окну добавляется до двадцати: волна сравнивается по куску шире, чем видно.
 	const uint32 search = TrackerSettings::Instance().oscilloscopeTrigger
-		? std::clamp<uint32>(span, 1024, 8192) : 0;
+		? MixingRate() / 25 + std::max(MixingRate() / 50, span) - span : 0;
 	m_samples.resize(span + search);
 	const bool got = m_buffer->ReadLatest(m_samples.data(), static_cast<uint32>(m_samples.size()));
+	// Звук не прочитался — остаётся прошлый кадр: пустой мелькнул бы вспышкой.
+	if(!got && m_haveFrame)
+	{
+		dc.BitBlt(0, 0, width, height, &m_offScreenDC, 0, 0, SRCCOPY);
+		return;
+	}
+	m_haveFrame = got;
+	m_offScreenDC.FillSolidRect(&rect, back);
 
 	const int middle = height / 2;
 	const int thickness = std::max(1, HighDPISupport::ScalePixels(
@@ -374,19 +345,20 @@ void ScopeCtrl::OnPaint()
 		float whole = 0.0f;
 		for(const float value : m_samples)
 			whole = std::max(whole, std::abs(value));
-		const uint32 start = search ? Trigger(m_samples.data(), search, whole) : 0;
-		const float *shown = m_samples.data() + start;
+		const uint32 total = static_cast<uint32>(m_samples.size());
+		const double start = search ? m_stabilizer.Find(m_samples.data(), span, search) : 0.0;
 
 		float peak = 0.0f;
 		for(uint32 i = 0; i < span; i++)
-			peak = std::max(peak, std::abs(shown[i]));
+			peak = std::max(peak, std::abs(m_samples[std::min(static_cast<uint32>(start) + i, total - 1)]));
 		m_peak = peak;
 
 		// Громкое ужимаем сразу, тихое растягиваем не спеша: иначе картинка
-		// дёргается по высоте на каждой ноте и читать её невозможно.
+		// дёргается по высоте на каждой ноте и читать её невозможно. Пик берётся
+		// со всего куска: в коротком окне помещается не весь период.
 		if(TrackerSettings::Instance().oscilloscopeAutoGain)
 		{
-			const float target = std::clamp(peak > 0.0001f ? 0.85f / peak : 1.0f, 1.0f, 64.0f);
+			const float target = std::clamp(whole > 0.0001f ? 0.85f / whole : 1.0f, 1.0f, 64.0f);
 			m_gain = (target < m_gain) ? target : m_gain + (target - m_gain) * 0.1f;
 		} else
 		{
@@ -411,16 +383,8 @@ void ScopeCtrl::OnPaint()
 		// столбец вырождается в точку, вторая вершина не нужна.
 		m_points.clear();
 		m_points.reserve(static_cast<size_t>(width) * 2);
-		for(int x = 0; x < width; x++)
+		ScopeStabilizer::ForEachColumn(m_samples.data(), total, start, span, width, [&](int x, float low, float high)
 		{
-			const uint32 from = static_cast<uint32>(static_cast<int64>(x) * span / width);
-			const uint32 to = std::clamp<uint32>(static_cast<uint32>(static_cast<int64>(x + 1) * span / width), from + 1, span);
-			float low = shown[from], high = shown[from];
-			for(uint32 i = from; i < to; i++)
-			{
-				low = std::min(low, shown[i]);
-				high = std::max(high, shown[i]);
-			}
 			const int top = place(high), bottom = place(low);
 			if(style == 1)
 			{
@@ -442,7 +406,7 @@ void ScopeCtrl::OnPaint()
 				if(top != bottom)
 					m_points.emplace_back(x, downwards ? bottom : top);
 			}
-		}
+		});
 		if(const int count = static_cast<int>(m_points.size()); count > 1)
 		{
 			m_offScreenDC.Polyline(m_points.data(), count);

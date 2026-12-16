@@ -76,6 +76,30 @@ CRect Draw(HDC dc, const CRect &rect, COLORREF back, COLORREF wave, float pan, b
 	return CRect(rect.left, rect.top, rect.right, track.top - lineWidth);
 }
 
+
+void Wave(HDC dc, const CRect &area, const std::vector<float> &samples, double start, uint32 span, float gain, std::vector<POINT> &points)
+{
+	const int middle = area.top + area.Height() / 2;
+	const auto place = [&](float value)
+	{
+		return std::clamp<int>(middle - static_cast<int>(value * gain * area.Height() * 0.5f), area.top, area.bottom - 1);
+	};
+	// Через верх и низ каждого столбца: одна точка на столбец у высокой ноты
+	// попадала бы то на гребень, то на впадину, и волна мерцала бы.
+	points.clear();
+	points.reserve(static_cast<size_t>(area.Width()) * 2);
+	ScopeStabilizer::ForEachColumn(samples.data(), static_cast<uint32>(samples.size()), start, span, area.Width(), [&](int x, float low, float high)
+	{
+		const int top = place(high), bottom = place(low);
+		const bool downwards = (x & 1) != 0;
+		points.push_back(POINT{area.left + x, downwards ? top : bottom});
+		if(top != bottom)
+			points.push_back(POINT{area.left + x, downwards ? bottom : top});
+	});
+	if(points.size() > 1)
+		::Polyline(dc, points.data(), static_cast<int>(points.size()));
+}
+
 }  // namespace ScopePan
 
 
@@ -338,21 +362,6 @@ void ChannelScopeGrid::OnDestroy()
 }
 
 
-uint32 ChannelScopeGrid::Trigger(const float *samples, uint32 count, float peak)
-{
-	if(peak <= 0.0f)
-		return 0;
-	// Нуль снизу вверх: с него волна выглядит стоящей на месте.
-	const uint32 search = count / 2;
-	for(uint32 i = 1; i < search; i++)
-	{
-		if(samples[i - 1] <= 0.0f && samples[i] > 0.0f)
-			return i;
-	}
-	return 0;
-}
-
-
 void ChannelScopeGrid::OnPaint()
 {
 	CPaintDC dc(this);
@@ -442,7 +451,8 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 	const int lineWidth = HighDPISupport::ScalePixels(1, m_hWnd);
 	CPen quietPen(PS_SOLID, lineWidth, mix(cellBack, wave, 3));
 
-	m_samples.resize(Span);
+	constexpr uint32 Span = ChannelScopes::ShownSpan, Search = ChannelScopes::ShownSearch;
+	m_samples.resize(Span + Search);
 	for(CHANNELINDEX chn = 0; chn < numChannels; chn++)
 	{
 		const int column = chn % columns, row = chn / columns;
@@ -453,7 +463,7 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 		dc.FillSolidRect(&cell, cellBack);
 
 		float peak = 0.0f, pan = 0.0f;
-		const bool haveData = scopes.ReadLatest(chn, m_samples.data(), Span, peak, pan);
+		const bool haveData = scopes.ReadLatest(chn, m_samples.data(), Span + Search, peak, pan);
 		// Усиление: быстро вниз на громком, медленно вверх на тихом.
 		float &gain = m_gain[chn];
 		const bool audible = haveData && peak > ChannelScopes::SilencePeak;
@@ -472,21 +482,12 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 		HGDIOBJ oldPen = ::SelectObject(dc.m_hDC, audible ? wavePen : quietPen);
 		if(!audible)
 		{
+			m_stabilizers[chn].Reset();
 			dc.MoveTo(cell.left, middle);
 			dc.LineTo(cell.right, middle);
 		} else
 		{
-			const uint32 start = Trigger(m_samples.data(), Span, peak);
-			const uint32 visible = Span - start;
-			m_points.resize(cell.Width());
-			for(int x = 0; x < cell.Width(); x++)
-			{
-				const uint32 at = start + static_cast<uint32>(static_cast<uint64>(x) * visible / std::max(cell.Width(), 1));
-				const float value = m_samples[std::min(at, Span - 1)] * gain;
-				const int y = middle - static_cast<int>(value * area.Height() * 0.5f);
-				m_points[x] = CPoint(cell.left + x, std::clamp<int>(y, area.top, area.bottom - 1));
-			}
-			dc.Polyline(m_points.data(), static_cast<int>(m_points.size()));
+			ScopePan::Wave(dc, area, m_samples, m_stabilizers[chn].Find(m_samples.data(), Span, Search), Span, gain, m_points);
 		}
 		::SelectObject(dc.m_hDC, oldPen);
 

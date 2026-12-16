@@ -31,7 +31,7 @@ public:
 	// а память — это Channels * Size * 8 байт (левая и правая сторона).
 	static constexpr uint32 Channels = 32;
 	// Степень двойки: обход края это маска, без деления.
-	static constexpr uint32 Size = 4096;
+	static constexpr uint32 Size = 8192;
 	static_assert((Size & (Size - 1)) == 0);
 
 private:
@@ -65,6 +65,10 @@ public:
 	// рисуется ровной линией. Иначе подстройка усиления (до ×400) раздувала
 	// хвосты затухания и остатки молчащих голосов чипов в полноценную волну.
 	static constexpr float SilencePeak = 0.002f;
+
+	// Сколько отсчётов показывает окошко канала и сколько ещё берётся про запас,
+	// чтобы подвинуть картинку и волна стояла на месте.
+	static constexpr uint32 ShownSpan = 1024, ShownSearch = 2048;
 
 	void BeginBlock(uint32 count)
 	{

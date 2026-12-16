@@ -19,7 +19,9 @@
 #include "Mptrack.h"
 #include "PatternEditorDialogs.h"
 #include "PatternClipboard.h"
+#include "ScopeStabilizer.h"
 #include "UpdateHints.h"
+#include "../soundlib/ChannelScopes.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -383,6 +385,7 @@ public:
 	void DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn, const char *label);
 	std::vector<float> m_scopeSamples;
 	std::vector<POINT> m_scopePoints;
+	std::array<ScopeStabilizer, ChannelScopes::Channels> m_scopeStabilizers;
 	std::array<float, 256> m_scopeGain{}, m_scopePan{};
 	std::bitset<256> m_scopeAudible;
 	// Шрифт подписи на осциллографе: чуть мельче обычного, заводится один раз.
