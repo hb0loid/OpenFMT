@@ -246,6 +246,8 @@ void OFM8InstrDlg::SetPatch(std::shared_ptr<const OFM8Patch> &patch, uint8 &opMu
 		m_activity = {};
 		m_states = {};
 		m_envelope.SetState({});
+		for(auto &envelope : m_envelopes)
+			envelope.Track({});
 		m_group = 0;
 		m_soloBits = 0;
 		m_muteBits = opMute;
@@ -269,6 +271,11 @@ void OFM8InstrDlg::ShowEnvelope()
 {
 	const auto &op = m_patch.ops[m_selected];
 	m_envelope.SetOFM8Envelope(op.attack, op.decay, op.sustain, op.sustainRate, op.release);
+	for(int i = 0; i < Ops; i++)
+	{
+		const auto &data = m_patch.ops[i];
+		m_envelopes[i].SetOFM8Envelope(data.attack, data.decay, data.sustain, data.sustainRate, data.release);
+	}
 }
 
 
@@ -1199,6 +1206,7 @@ struct OFM8InstrDlg::Geometry
 	std::array<Gdiplus::PointF, Ops> node;
 	Gdiplus::RectF out;
 	std::vector<Edge> edges;
+	std::vector<std::array<Gdiplus::PointF, 2>> guides;  // к кому прилип оператор
 
 	Gdiplus::PointF Input(int op) const { return op < 0 ? Gdiplus::PointF(out.X, out.Y + out.Height / 2) : Gdiplus::PointF(node[op].X - nodeW / 2, node[op].Y); }
 	Gdiplus::PointF Output(int op) const { return Gdiplus::PointF(node[op].X + nodeW / 2, node[op].Y); }
@@ -1217,6 +1225,64 @@ struct OFM8InstrDlg::Geometry
 bool OFM8InstrDlg::IsArranged() const
 {
 	return std::any_of(m_patch.ops.begin(), m_patch.ops.end(), [](const auto &op) { return op.placeX == OFM8Patch::AutoPlace || op.placeY == OFM8Patch::AutoPlace; });
+}
+
+
+void OFM8InstrDlg::Snap(Geometry &geo, float &atX, float &atY, uint8 skip) const
+{
+	const auto inside = [](float value, float low, float high) { return std::max(std::min(value, high), low); };
+	const Gdiplus::PointF free(inside(atX, geo.area.X, geo.area.GetRight()), inside(atY, geo.area.Y, geo.area.GetBottom()));
+	atX = free.X;
+	atY = free.Y;
+	// С Alt — без прилипания.
+	if(::GetKeyState(VK_MENU) < 0)
+		return;
+	struct Best
+	{
+		float distance, value = 0.0f;
+		Gdiplus::PointF to;
+		bool found = false;
+		void Try(float at, float target, float low, float high, Gdiplus::PointF from)
+		{
+			if(target < low || target > high || std::abs(at - target) >= distance)
+				return;
+			distance = std::abs(at - target);
+			value = target;
+			to = from;
+			found = true;
+		}
+	};
+	const float reach = m_textHeight * 0.5f, stepX = geo.nodeW * 1.5f, stepY = geo.nodeH * 1.4f;
+	Best x{reach}, y{reach};
+	const auto tryX = [&](float target, Gdiplus::PointF from) { x.Try(free.X, target, geo.area.X, geo.area.GetRight(), from); };
+	const auto tryY = [&](float target, Gdiplus::PointF from) { y.Try(free.Y, target, geo.area.Y, geo.area.GetBottom(), from); };
+	for(int op = 0; op < Ops; op++)
+	{
+		if((skip >> op) & 1)
+			continue;
+		const auto &node = geo.node[op];
+		tryX(node.X, node);
+		tryY(node.Y, node);
+		if(std::abs(node.Y - free.Y) < geo.nodeH)
+		{
+			tryX(node.X - stepX, node);
+			tryX(node.X + stepX, node);
+		}
+		if(std::abs(node.X - free.X) < geo.nodeW)
+		{
+			tryY(node.Y - stepY, node);
+			tryY(node.Y + stepY, node);
+		}
+	}
+	const Gdiplus::PointF out(geo.out.X + geo.out.Width / 2, geo.out.Y + geo.out.Height / 2);
+	tryY(out.Y, out);
+	const Gdiplus::PointF at(x.found ? x.value : free.X, y.found ? y.value : free.Y);
+	if(x.found)
+		geo.guides.push_back({at, x.to});
+	if(y.found && !(x.found && x.to.Equals(y.to)))
+		geo.guides.push_back({at, y.to});
+	atX = at.X;
+	atY = at.Y;
 }
 
 
@@ -1279,8 +1345,13 @@ OFM8InstrDlg::Geometry OFM8InstrDlg::GetGeometry() const
 			bottom = std::max(bottom, g.node[op].Y);
 		}
 		const auto shift = [](float wanted, float low, float high) { return std::max(std::min(wanted, high), low); };
-		const float dx = shift(static_cast<float>(m_graphPoint.x - m_graphGrab.x) - g.node[m_dragOp].X, g.area.X - left, g.area.GetRight() - right);
-		const float dy = shift(static_cast<float>(m_graphPoint.y - m_graphGrab.y) - g.node[m_dragOp].Y, g.area.Y - top, g.area.GetBottom() - bottom);
+		Gdiplus::PointF wanted(static_cast<float>(m_graphPoint.x - m_graphGrab.x), static_cast<float>(m_graphPoint.y - m_graphGrab.y));
+		Snap(g, wanted.X, wanted.Y, moved);
+		const float dx = shift(wanted.X - g.node[m_dragOp].X, g.area.X - left, g.area.GetRight() - right);
+		const float dy = shift(wanted.Y - g.node[m_dragOp].Y, g.area.Y - top, g.area.GetBottom() - bottom);
+		// Группа упёрлась в край раньше — прилипания нет.
+		if(std::abs(g.node[m_dragOp].X + dx - wanted.X) > 0.5f || std::abs(g.node[m_dragOp].Y + dy - wanted.Y) > 0.5f)
+			g.guides.clear();
 		for(int op = 0; op < Ops; op++)
 		{
 			if((moved >> op) & 1)
@@ -1455,12 +1526,23 @@ OFM8InstrDlg::Cell OFM8InstrDlg::WireCell(const Geometry &geo, const Wire &wire)
 }
 
 
+struct OFM8InstrDlg::Sprout
+{
+	int op = -1;
+	Gdiplus::PointF at;
+	Wire wire;
+};
+
+
 void OFM8InstrDlg::PaintGraph(CDC &dc)
 {
 	const COLORREF back = ::GetSysColor(COLOR_WINDOW), text = ::GetSysColor(COLOR_WINDOWTEXT), dim = ::GetSysColor(COLOR_GRAYTEXT),
 		frame = ::GetSysColor(COLOR_BTNSHADOW), accent = FMAccentColor();
 	dc.FillSolidRect(m_graphRect, back);
-	const Geometry geo = GetGeometry();
+	Geometry geo = GetGeometry();
+	const Sprout sprout = GetSprout(geo);
+	if(sprout.op >= 0)
+		geo.node[sprout.op] = sprout.at;
 	const uint8 heardMask = HeardMask(), mutedMask = MutedMask(), usedMask = m_patch.UsedMask();
 	const float unit = geo.unit, halfW = geo.nodeW / 2, halfH = geo.nodeH / 2, reach = geo.port;
 	const bool wiring = m_graphDrag == Drag::Wire && m_graphMoved, framing = m_graphDrag == Drag::Frame && m_graphMoved;
@@ -1476,6 +1558,13 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 		g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
 		g.SetClip(Gdiplus::RectF(static_cast<float>(m_graphRect.left), static_cast<float>(m_graphRect.top), static_cast<float>(m_graphRect.Width()), static_cast<float>(m_graphRect.Height())));
+		if(!geo.guides.empty())
+		{
+			Gdiplus::Pen guide(GdipColor(accent, 130), unit);
+			guide.SetDashStyle(Gdiplus::DashStyleDash);
+			for(const auto &line : geo.guides)
+				g.DrawLine(&guide, line[0], line[1]);
+		}
 		for(const auto &edge : geo.edges)
 		{
 			if(wiring && m_loose == edge.wire)
@@ -1489,9 +1578,10 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 		if(wiring)
 		{
 			const Gdiplus::PointF mouse(static_cast<float>(m_graphPoint.x), static_cast<float>(m_graphPoint.y));
-			const auto curve = geo.Curve(target.from >= 0 ? geo.Output(target.from) : mouse, target.to >= -1 ? geo.Input(target.to) : mouse);
+			const Wire shown = sprout.op >= 0 ? sprout.wire : target;
+			const auto curve = geo.Curve(shown.from >= 0 ? geo.Output(shown.from) : mouse, shown.to >= -1 ? geo.Input(shown.to) : mouse);
 			Gdiplus::Pen pen(GdipColor(accent), unit * 2.2f);
-			if(!target)
+			if(!shown)
 				pen.SetDashStyle(Gdiplus::DashStyleDash);
 			g.DrawBeziers(&pen, curve.data(), static_cast<INT>(curve.size()));
 		}
@@ -1527,6 +1617,7 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 			node.hotInput = hotPort(Spot::Input, op);
 			node.hotOutput = hotPort(Spot::Output, op);
 			node.activity = m_activity[op];
+			node.envelope = m_envelopes[op].GetPicture();
 			node.level = (OFM8Patch::MaxLevel - std::min(data.level, OFM8Patch::MaxLevel)) / static_cast<float>(OFM8Patch::MaxLevel);
 			Cell cell;
 			cell.kind = Kind::Operator;
@@ -1585,9 +1676,11 @@ CString OFM8InstrDlg::GraphHintText() const
 {
 	CString text;
 	if(m_graphDrag == Drag::Wire)
-		return m_loose ? _T("Release on another operator to move the wire, on an empty place to remove it") : _T("Release on another operator or on Out to connect, on the operator's own other dot for feedback");
+		return m_loose ? _T("Release on another operator to move the wire, on an empty place to remove it") : FreeOperator() < 0
+			? _T("Release on another operator or on Out to connect, on the operator's own other dot for feedback")
+			: _T("Release on another operator or on Out to connect, on the operator's own other dot for feedback, on an empty place to put a free operator there");
 	if(m_graphDrag == Drag::Move)
-		return _T("An unconnected operator dropped on a wire is inserted into it");
+		return _T("The operator lines up with its neighbours, with Alt it moves freely. An unconnected operator dropped on a wire is inserted into it");
 	if(m_graphDrag == Drag::Copy)
 		return m_copySwap ? _T("Release on another operator: the two swap their sounds, wires stay") : _T("Release on another operator: it gets the sound of this one, wires stay");
 	if(m_graphDrag == Drag::Frame)
@@ -1706,10 +1799,50 @@ OFM8InstrDlg::Wire OFM8InstrDlg::DropWire(const Geometry &geo) const
 }
 
 
+// Первый оператор, который ни с чем не соединён и не заперт.
+int OFM8InstrDlg::FreeOperator() const
+{
+	const auto targets = Targets();
+	for(int op = 0; op < Ops; op++)
+	{
+		const auto &data = m_patch.ops[op];
+		// От кого тянут провод, тот уже занят.
+		if(op == m_dragWire.from || op == m_dragWire.to)
+			continue;
+		if(!data.output && !targets[op] && !((m_patch.locked >> op) & 1) && std::all_of(data.input.begin(), data.input.end(), [](uint8 v) { return !v; }))
+			return op;
+	}
+	return -1;
+}
+
+
+OFM8InstrDlg::Sprout OFM8InstrDlg::GetSprout(Geometry &geo) const
+{
+	// Снятый со входа провод в пустоте пропадает, как и раньше.
+	if(m_graphDrag != Drag::Wire || !m_graphMoved || m_loose || !m_graphRect.PtInRect(m_graphPoint))
+		return {};
+	const auto over = SpotAt(geo, m_graphPoint).type;
+	if((over != Spot::Nothing && over != Spot::Link) || std::abs(m_graphPoint.x - m_graphStart.x) + std::abs(m_graphPoint.y - m_graphStart.y) < geo.nodeH)
+		return {};
+	Sprout sprout;
+	sprout.op = FreeOperator();
+	if(sprout.op < 0)
+		return {};
+	// Мышь держит ту точку, к которой придёт провод.
+	const bool forward = m_dragWire.from >= 0;
+	sprout.wire = forward ? Wire{m_dragWire.from, sprout.op} : Wire{sprout.op, m_dragWire.to};
+	// Сам свободный оператор уйдёт со своего места.
+	sprout.at = Gdiplus::PointF(m_graphPoint.x + (forward ? geo.nodeW / 2 : -geo.nodeW / 2), static_cast<float>(m_graphPoint.y));
+	Snap(geo, sprout.at.X, sprout.at.Y, static_cast<uint8>(1u << sprout.op));
+	return sprout;
+}
+
+
 void OFM8InstrDlg::FinishGraphDrag(CPoint point)
 {
 	m_graphPoint = point;
-	const Geometry geo = GetGeometry();
+	Geometry geo = GetGeometry();
+	const Sprout sprout = GetSprout(geo);
 	const Drag drag = m_graphDrag;
 	const bool moved = m_graphMoved;
 	const int op = m_dragOp;
@@ -1775,6 +1908,20 @@ void OFM8InstrDlg::FinishGraphDrag(CPoint point)
 			Link(insert) = 0;
 			WakeOperator(after);
 		}
+		Commit();
+		return;
+	}
+	if(sprout.op >= 0)
+	{
+		PrepareUndo();
+		m_undoCell = {};
+		KeepPlaces();
+		geo.node[sprout.op] = sprout.at;
+		SetPlace(geo, sprout.op);
+		Link(sprout.wire) = OFM8Patch::MaxLevel;
+		WakeOperator(sprout.wire);
+		m_group = 0;
+		Select(sprout.op);
 		Commit();
 		return;
 	}
@@ -1892,11 +2039,20 @@ void OFM8InstrDlg::SetActivity(const std::array<uint8, OFM8Patch::Operators> &ac
 {
 	m_states = states;
 	m_envelope.SetState(states[m_selected]);
+	for(int op = 0; op < Ops; op++)
+		m_envelopes[op].Track(states[op]);
 	// Тридцати кадров в секунду хватает; тишина показывается сразу.
 	const DWORD now = ::GetTickCount();
-	if(activity == m_activity || (now - m_activityTime < 30 && activity != std::array<uint8, OFM8Patch::Operators>{}))
+	const bool silence = activity == std::array<uint8, OFM8Patch::Operators>{};
+	if(now - m_activityTime < 30 && !(silence && activity != m_activity))
+		return;
+	std::array<int, OFM8Patch::Operators> positions;
+	for(int op = 0; op < Ops; op++)
+		positions[op] = static_cast<int>(m_envelopes[op].GetPicture().now * m_textHeight * 8.0f);
+	if(activity == m_activity && positions == m_positions)
 		return;
 	m_activity = activity;
+	m_positions = positions;
 	m_activityTime = now;
 	InvalidateRect(m_graphRect, FALSE);
 }

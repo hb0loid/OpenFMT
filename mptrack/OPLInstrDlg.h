@@ -22,6 +22,47 @@ OPENMPT_NAMESPACE_BEGIN
 
 class CSoundFile;
 
+// Огибающая оператора: форма и где на ней звучащая нота.
+class FMEnvelopeShape
+{
+public:
+	// Возвращают true, если что-то изменилось.
+	// Регистры оператора YM2612 / YM2151: AR, D1R, D1L, D2R, RR.
+	bool SetEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm);
+	// OPL: AR, DR, SL, RR 0-15 и флаг удержания (EGT).
+	bool SetOPLEnvelope(int ar, int dr, int sl, int rr, bool sustainOn);
+	// OFM8: скорости 0-255, уровень удержания 0-127.
+	bool SetOFM8Envelope(int ar, int dr, int sl, int sr, int rr);
+	void Track(const FMOperatorState &state);
+	// Маленький рисунок во всю ширину: доли от 0 до 1, now — где нота, −1 — нет.
+	struct Picture
+	{
+		std::array<float, 5> x{}, y{};
+		float now = -1.0f;
+	};
+	Picture GetPicture() const;
+
+protected:
+	int m_ar = 31, m_d1r = 0, m_d1l = 0, m_d2r = 0, m_rr = 15;
+	bool m_opm = false, m_opl = false, m_ofm8 = false, m_sustainOn = true;
+	int MaxRate() const { return m_ofm8 ? 255 : m_opl ? 15 : 31; }
+	int MaxRelease() const { return m_ofm8 ? 255 : 15; }
+	int MaxSustain() const { return m_ofm8 ? 127 : 15; }
+	FMOperatorState m_state;
+	DWORD m_stageTime = 0;
+	uint16 m_stageStart = 0;  // ослабление в начале стадии
+	struct Layout
+	{
+		double x0 = 0, y0 = 0, y1 = 0, segment = 0, gap = 0, hold = 0, handle = 0;
+		int textHeight = 0;
+	};
+	struct Times;
+	Times GetTimes() const;
+	// Точки графика: начало, вершина атаки, конец спада, конец удержания, конец отпускания.
+	void Points(const Layout &l, double (&x)[5], double (&y)[5]) const;
+	double PositionX(const Layout &l) const;
+};
+
 // Схема алгоритма YM2612 / YM2151: какие операторы кого модулируют, какие
 // звучат (несущие) и где обратная связь.
 class FMAlgorithmView : public CWnd
@@ -59,8 +100,9 @@ public:
 	};
 	void SetTexts(std::array<NodeText, 4> texts);
 	void SetLocked(uint8 mask);
-	// Громкость операторов прямо сейчас: узлы и провода светятся.
-	void SetActivity(const std::array<uint8, 4> &activity);
+	// Что операторы делают прямо сейчас: узлы светятся, на огибающих видно место ноты.
+	void SetStates(const FMOperatorStates &states);
+	FMEnvelopeShape &Envelope(int op) { return m_envelopes[op]; }
 
 protected:
 	int m_algorithm = 0, m_feedback = 0;
@@ -70,6 +112,8 @@ protected:
 	uint8 m_muted = 0, m_locked = 0;
 	std::array<NodeText, 4> m_texts;
 	std::array<uint8, 4> m_activity{};
+	std::array<FMEnvelopeShape, 4> m_envelopes;
+	std::array<int, 4> m_positions{};  // где ноты на рисунках, в точках экрана
 	DWORD m_activityTime = 0;
 	int m_hover = -1;  // оператор под мышью
 	bool m_hoverLock = false, m_tracking = false;
@@ -124,7 +168,7 @@ protected:
 
 // Огибающая одного оператора: атака, спад до уровня удержания, удержание и
 // отпускание, с длительностями в миллисекундах по моделям чипов.
-class FMEnvelopeView : public CWnd
+class FMEnvelopeView : public CWnd, protected FMEnvelopeShape
 {
 public:
 	void Create(CWnd *parent, UINT id);
@@ -143,26 +187,13 @@ public:
 	bool DragContinues() const { return m_drag >= 0 && m_dragChanged; }
 
 protected:
-	int m_ar = 31, m_d1r = 0, m_d1l = 0, m_d2r = 0, m_rr = 15;
-	bool m_opm = false, m_opl = false, m_ofm8 = false, m_sustainOn = true;
-	int MaxRate() const { return m_ofm8 ? 255 : m_opl ? 15 : 31; }
-	int MaxRelease() const { return m_ofm8 ? 255 : 15; }
-	int MaxSustain() const { return m_ofm8 ? 127 : 15; }
 	int m_drag = -1;  // 0 атака, 1 конец спада, 2 конец удержания, 3 отпускание
 	int m_hover = -1;
 	CPoint m_grab;  // где мышь взяла точку
 	bool m_dragChanged = false;
-	FMOperatorState m_state;
-	DWORD m_stageTime = 0, m_stateShown = 0;
-	uint16 m_stageStart = 0;       // ослабление в начале стадии
+	DWORD m_stateShown = 0;
 	double m_positionX = -1.0;     // где черта, −1 — нет
-	double PositionX() const;
-	struct Layout;
-	struct Times;
-	Times GetTimes() const;
 	Layout GetLayout() const;
-	// Точки графика: начало, вершина атаки, конец спада, конец удержания, конец отпускания.
-	void Points(const Layout &l, double (&x)[5], double (&y)[5]) const;
 	void SetHover(int handle);
 	int HandleAt(CPoint point) const;
 	void DragTo(CPoint point);

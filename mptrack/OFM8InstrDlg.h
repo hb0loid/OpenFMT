@@ -110,6 +110,8 @@ protected:
 	Spot m_spot;
 	Drag m_graphDrag = Drag::None;
 	FMOperatorStates m_states;
+	std::array<FMEnvelopeShape, OFM8Patch::Operators> m_envelopes;  // рисунки в узлах
+	std::array<int, OFM8Patch::Operators> m_positions{};            // где на них ноты, в точках экрана
 	uint8 m_group = 0;       // выделенные вместе операторы
 	uint8 m_frameKeep = 0;   // Frame: к чему добавляет рамка (Shift или Ctrl)
 	bool m_copySwap = false;  // Copy: поменять местами (Shift), а не скопировать
@@ -134,6 +136,8 @@ protected:
 	void PaintCell(CDC &dc, const Cell &cell);
 	static Graph Arrange(const std::array<uint8, Ops> &targets, uint8 heard);
 	Geometry GetGeometry() const;
+	// Притянуть место оператора к ряду, столбцу или шагу соседей; skip — кого не учитывать.
+	void Snap(Geometry &geo, float &atX, float &atY, uint8 skip) const;
 	std::array<uint8, Ops> Targets() const;
 	uint8 HeardMask() const;
 	// Операторы, соединённые с выходом, даже если их громкость на нуле.
@@ -146,6 +150,10 @@ protected:
 	// Связь, в которую встанет свободный оператор, если его отпустить.
 	Wire InsertAt(const Geometry &geo) const;
 	Wire DropWire(const Geometry &geo) const;
+	// Провод отпустят на пустом месте: там встанет свободный оператор. op < 0 — не встанет.
+	struct Sprout;
+	Sprout GetSprout(Geometry &geo) const;
+	int FreeOperator() const;
 	Cell WireCell(const Geometry &geo, const Wire &wire) const;
 	uint8 &Link(const Wire &wire) { return wire.to < 0 ? m_patch.ops[wire.from].output : m_patch.ops[wire.to].input[wire.from]; }
 	uint8 Link(const Wire &wire) const { return wire.to < 0 ? m_patch.ops[wire.from].output : m_patch.ops[wire.to].input[wire.from]; }

@@ -345,19 +345,31 @@ FMAlgorithmView::Geometry FMAlgorithmView::GetGeometry() const
 }
 
 
-void FMAlgorithmView::SetActivity(const std::array<uint8, 4> &activity)
+void FMAlgorithmView::SetStates(const FMOperatorStates &states)
 {
+	std::array<uint8, 4> activity;
+	for(size_t op = 0; op < activity.size(); op++)
+	{
+		m_envelopes[op].Track(states[op]);
+		activity[op] = states[op].loudness;
+	}
 	// Тридцати кадров в секунду хватает; тишина показывается сразу.
 	const DWORD now = ::GetTickCount();
-	if(activity == m_activity || (now - m_activityTime < 30 && activity != std::array<uint8, 4>{}))
+	const bool silence = activity == std::array<uint8, 4>{};
+	if(!m_hWnd || (now - m_activityTime < 30 && !(silence && activity != m_activity)))
+		return;
+	const Geometry g = GetGeometry();
+	std::array<int, 4> positions;
+	for(size_t op = 0; op < positions.size(); op++)
+		positions[op] = static_cast<int>(m_envelopes[op].GetPicture().now * g.nodeW);
+	if(activity == m_activity && positions == m_positions)
 		return;
 	m_activity = activity;
+	m_positions = positions;
 	m_activityTime = now;
-	if(!m_hWnd)
-		return;
 	CRect nodes;
 	GetClientRect(nodes);
-	nodes.right = GetGeometry().option[0].left - 1;
+	nodes.right = g.option[0].left - 1;
 	InvalidateRect(nodes, FALSE);
 }
 
@@ -635,6 +647,7 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 			node.hotInput = !copying && target == op;
 			node.hotOutput = m_dragging && !copying && m_dragFrom == op;
 			node.activity = m_activity[op];
+			node.envelope = m_envelopes[op].GetPicture();
 			node.level = m_texts[op].level;
 			node.ratio = m_texts[op].ratio;
 			node.loudness = m_texts[op].loudness;
@@ -834,37 +847,55 @@ void FMEnvelopeView::Create(CWnd *parent, UINT id)
 }
 
 
-void FMEnvelopeView::SetOPLEnvelope(int ar, int dr, int sl, int rr, bool sustainOn)
+bool FMEnvelopeShape::SetOPLEnvelope(int ar, int dr, int sl, int rr, bool sustainOn)
 {
 	if(m_opl && ar == m_ar && dr == m_d1r && sl == m_d1l && rr == m_rr && sustainOn == m_sustainOn)
-		return;
+		return false;
 	m_opl = true;
 	m_ofm8 = false;
 	m_ar = ar; m_d1r = dr; m_d1l = sl; m_d2r = 0; m_rr = rr; m_sustainOn = sustainOn;
-	if(m_hWnd)
+	return true;
+}
+
+
+void FMEnvelopeView::SetOPLEnvelope(int ar, int dr, int sl, int rr, bool sustainOn)
+{
+	if(FMEnvelopeShape::SetOPLEnvelope(ar, dr, sl, rr, sustainOn) && m_hWnd)
 		Invalidate(FALSE);
+}
+
+
+bool FMEnvelopeShape::SetEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm)
+{
+	if(!m_opl && !m_ofm8 && ar == m_ar && d1r == m_d1r && d1l == m_d1l && d2r == m_d2r && rr == m_rr && opm == m_opm)
+		return false;
+	m_opl = m_ofm8 = false;
+	m_ar = ar; m_d1r = d1r; m_d1l = d1l; m_d2r = d2r; m_rr = rr; m_opm = opm;
+	return true;
 }
 
 
 void FMEnvelopeView::SetEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm)
 {
-	if(!m_opl && !m_ofm8 && ar == m_ar && d1r == m_d1r && d1l == m_d1l && d2r == m_d2r && rr == m_rr && opm == m_opm)
-		return;
-	m_opl = m_ofm8 = false;
-	m_ar = ar; m_d1r = d1r; m_d1l = d1l; m_d2r = d2r; m_rr = rr; m_opm = opm;
-	if(m_hWnd)
+	if(FMEnvelopeShape::SetEnvelope(ar, d1r, d1l, d2r, rr, opm) && m_hWnd)
 		Invalidate(FALSE);
+}
+
+
+bool FMEnvelopeShape::SetOFM8Envelope(int ar, int dr, int sl, int sr, int rr)
+{
+	if(m_ofm8 && ar == m_ar && dr == m_d1r && sl == m_d1l && sr == m_d2r && rr == m_rr)
+		return false;
+	m_opl = false;
+	m_ofm8 = true;
+	m_ar = ar; m_d1r = dr; m_d1l = sl; m_d2r = sr; m_rr = rr;
+	return true;
 }
 
 
 void FMEnvelopeView::SetOFM8Envelope(int ar, int dr, int sl, int sr, int rr)
 {
-	if(m_ofm8 && ar == m_ar && dr == m_d1r && sl == m_d1l && sr == m_d2r && rr == m_rr)
-		return;
-	m_opl = false;
-	m_ofm8 = true;
-	m_ar = ar; m_d1r = dr; m_d1l = sl; m_d2r = sr; m_rr = rr;
-	if(m_hWnd)
+	if(FMEnvelopeShape::SetOFM8Envelope(ar, dr, sl, sr, rr) && m_hWnd)
 		Invalidate(FALSE);
 }
 
@@ -915,10 +946,10 @@ EnvelopeTimes CalcEnvelope(int ar, int d1r, int d1l, int d2r, int rr, bool opm, 
 }  // namespace
 
 
-struct FMEnvelopeView::Times : EnvelopeTimes { };
+struct FMEnvelopeShape::Times : EnvelopeTimes { };
 
 
-FMEnvelopeView::Times FMEnvelopeView::GetTimes() const
+FMEnvelopeShape::Times FMEnvelopeShape::GetTimes() const
 {
 	if(!m_ofm8)
 		return {CalcEnvelope(m_ar, m_d1r, m_d1l, m_d2r, m_rr, m_opm, m_opl, m_sustainOn)};
@@ -950,13 +981,6 @@ CString FMEnvelopeView::Describe() const
 // точки, а так как скорости чипов идут по октавам, это и есть логарифм времени.
 // Высота — уровень удержания, тоже по шагам регистра. Поэтому каждая точка
 // меняет только свои параметры, и любое их значение достижимо мышью.
-struct FMEnvelopeView::Layout
-{
-	double x0, y0, y1, segment, gap, hold, handle;
-	int textHeight;
-};
-
-
 FMEnvelopeView::Layout FMEnvelopeView::GetLayout() const
 {
 	CRect rect;
@@ -980,7 +1004,7 @@ FMEnvelopeView::Layout FMEnvelopeView::GetLayout() const
 }
 
 
-void FMEnvelopeView::Points(const Layout &l, double (&x)[5], double (&y)[5]) const
+void FMEnvelopeShape::Points(const Layout &l, double (&x)[5], double (&y)[5]) const
 {
 	const double maxRate = MaxRate(), maxRelease = MaxRelease();
 	const double sustain = std::clamp(m_d1l, 0, MaxSustain()) / static_cast<double>(MaxSustain());
@@ -1002,21 +1026,49 @@ void FMEnvelopeView::Points(const Layout &l, double (&x)[5], double (&y)[5]) con
 }
 
 
+void FMEnvelopeShape::Track(const FMOperatorState &state)
+{
+	if(state.strike != m_state.strike || state.stage != m_state.stage)
+	{
+		m_stageTime = ::GetTickCount();
+		m_stageStart = state.envelope;
+	}
+	m_state = state;
+}
+
+
+FMEnvelopeShape::Picture FMEnvelopeShape::GetPicture() const
+{
+	Layout l;
+	l.y1 = 1.0;
+	l.segment = 0.27;
+	l.gap = 0.01;
+	l.hold = 0.17;
+	double x[5], y[5];
+	Points(l, x, y);
+	Picture picture;
+	const double width = std::max(x[4], 0.01), now = PositionX(l);
+	for(int i = 0; i < 5; i++)
+	{
+		picture.x[i] = static_cast<float>(x[i] / width);
+		picture.y[i] = static_cast<float>(y[i]);
+	}
+	if(now >= 0.0)
+		picture.now = static_cast<float>(std::clamp(now / width, 0.0, 1.0));
+	return picture;
+}
+
+
 void FMEnvelopeView::SetState(const FMOperatorState &state)
 {
 	if(!m_hWnd)
 		return;
 	const DWORD now = ::GetTickCount();
-	if(state.strike != m_state.strike || state.stage != m_state.stage)
-	{
-		m_stageTime = now;
-		m_stageStart = state.envelope;
-	}
-	m_state = state;
+	Track(state);
 	// Тридцати кадров в секунду хватает; конец звука показывается сразу.
 	if(state.stage != FMOperatorState::Idle && now - m_stateShown < 30)
 		return;
-	const double x = PositionX();
+	const double x = PositionX(GetLayout());
 	if(std::abs(x - m_positionX) < 0.5)
 		return;
 	m_positionX = x;
@@ -1027,12 +1079,12 @@ void FMEnvelopeView::SetState(const FMOperatorState &state)
 
 // Место на графике — по пройденной доле громкости стадии, ведь ширина участков
 // не время. Пока громкость стоит, черта медленно подходит к отпусканию и ждёт.
-double FMEnvelopeView::PositionX() const
+double FMEnvelopeShape::PositionX(const Layout &l) const
 {
 	if(m_state.stage == FMOperatorState::Idle)
 		return -1.0;
 	double x[5], y[5];
-	Points(GetLayout(), x, y);
+	Points(l, x, y);
 	const Times t = GetTimes();
 	const double level = m_state.envelope, silence = FMOperatorState::Silence, sustain = std::min(t.sustainDb / 0.09375, silence);
 	const auto part = [](double from, double to, double at) { return to != from ? std::clamp((at - from) / (to - from), 0.0, 1.0) : 1.0; };
@@ -1328,10 +1380,7 @@ void OPLInstrDlg::SetOperatorStates(const FMOperatorStates &states)
 	// Редактор OPL показывает одну половину голоса в четыре оператора.
 	for(int i = 0; i < (m_isOPN2 ? 4 : 2); i++)
 		m_envelopeView[i].SetState(states[i + (!m_isOPN2 && m_secondPair ? 2 : 0)]);
-	std::array<uint8, 4> activity;
-	for(size_t i = 0; i < activity.size(); i++)
-		activity[i] = states[i].loudness;
-	m_algorithmView.SetActivity(activity);
+	m_algorithmView.SetStates(states);
 }
 
 
@@ -1599,6 +1648,7 @@ void OPLInstrDlg::UpdateOPLHelp(const OPLPatch &patch)
 	{
 		const OPLPatch &half = op >= 2 ? second : first;
 		const int multiple = half[op & 1] & OPL::MULTIPLE_MASK, level = half[2 + (op & 1)] & OPL::TOTAL_LEVEL_MASK;
+		m_algorithmView.Envelope(op).SetOPLEnvelope(half[4 + (op & 1)] >> 4, half[4 + (op & 1)] & 0x0F, half[6 + (op & 1)] >> 4, half[6 + (op & 1)] & 0x0F, (half[op & 1] & OPL::SUSTAIN_ON) != 0);
 		texts[op].ratio.Format(_T("x%.4g"), multiple ? multiple : 0.5);
 		texts[op].loudness.Format(_T("%.4g"), level * -0.75 + 0.0);
 		texts[op].level = (63 - level) / 63.0f;
@@ -1719,6 +1769,7 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 	{
 		const uint8 *reg = &patch[1 + op * 7];
 		waves[op] = static_cast<uint8>(m_opzExtra ? FMWaveView::OPZWaves + (((*m_opzExtra)[op] >> 4) & 7) : 0);
+		m_algorithmView.Envelope(op).SetEnvelope(reg[2] & 31, reg[3] & 31, reg[5] >> 4, reg[4] & 31, reg[5] & 15, m_isOPM);
 		m_envelopeView[op].SetEnvelope(reg[2] & 31, reg[3] & 31, reg[5] >> 4, reg[4] & 31, reg[5] & 15, m_isOPM);
 	}
 	m_algorithmView.SetAlgorithm(algorithm, feedback);

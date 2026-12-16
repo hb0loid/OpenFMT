@@ -10,6 +10,7 @@
 #pragma once
 
 #include "openmpt/all/BuildSettings.hpp"
+#include "OPLInstrDlg.h"
 
 #include <algorithm>
 #include <vector>
@@ -95,6 +96,7 @@ struct Node
 	uint8 activity = 0;
 	float level = 0.0f;  // длина полоски громкости, 0…1
 	CString ratio, loudness;
+	FMEnvelopeShape::Picture envelope;
 };
 
 // Узел целиком. wave рисует форму волны: (g, x, y, ширина, высота, цвет, толщина).
@@ -131,6 +133,31 @@ void PaintNode(CDC &dc, Gdiplus::Graphics &g, const Node &node, COLORREF accent,
 	rounded(shape, box, round);
 	Gdiplus::SolidBrush fill(GdipColor(Blend(back, heard && !dull ? accent : text, dull ? 10 : (heard ? 60 : 30) + static_cast<int>(lit * (heard ? 110 : 80)))));
 	g.FillPath(&fill, &shape);
+	if(twoLines)
+	{
+		// Огибающая — подложкой во весь узел; пройденная часть ярче.
+		const float left = box.X + round / 2 + reach, width = box.Width - round - reach * 2, top = box.Y + unit * 3, height = box.Height - level - unit * 5;
+		std::array<Gdiplus::PointF, 6> points;
+		for(size_t i = 0; i < 5; i++)
+			points[i] = Gdiplus::PointF(left + width * node.envelope.x[i], top + height * node.envelope.y[i]);
+		points[5] = Gdiplus::PointF(points[4].X, top + height);
+		Gdiplus::SolidBrush under(GdipColor(color, dull ? 14 : 30));
+		g.FillPolygon(&under, points.data(), 6);
+		Gdiplus::Pen curve(GdipColor(color, dull ? 35 : 75), unit);
+		curve.SetLineJoin(Gdiplus::LineJoinRound);
+		g.DrawLines(&curve, points.data(), 5);
+		if(node.envelope.now >= 0.0f && !dull)
+		{
+			const float at = left + width * node.envelope.now;
+			const auto state = g.Save();
+			g.SetClip(Gdiplus::RectF(left, top - unit, at - left, height + unit * 2), Gdiplus::CombineModeIntersect);
+			Gdiplus::SolidBrush passed(GdipColor(Blend(color, RGB(255, 255, 255), 90), 45));
+			g.FillPolygon(&passed, points.data(), 6);
+			g.Restore(state);
+			Gdiplus::Pen line(GdipColor(text, 120), unit);
+			g.DrawLine(&line, at, top, at, top + height);
+		}
+	}
 	Gdiplus::Pen border(GdipColor(node.selected ? text : color), node.selected ? unit * 2.0f : unit * 1.2f);
 	if(!node.placed)
 		border.SetDashStyle(Gdiplus::DashStyleDash);
@@ -163,7 +190,7 @@ void PaintNode(CDC &dc, Gdiplus::Graphics &g, const Node &node, COLORREF accent,
 		if(twoLines)
 		{
 			line.OffsetRect(0, line.Height());
-			dc.SetTextColor(dim);
+			dc.SetTextColor(dull ? dim : Blend(dim, text, 130));
 			dc.DrawText(node.loudness, line, DT_RIGHT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
 		}
 	}
