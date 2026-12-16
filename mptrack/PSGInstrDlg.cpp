@@ -9,11 +9,12 @@
 
 #include "stdafx.h"
 #include "PSGInstrDlg.h"
+#include "RandomKind.h"
 #include "resource.h"
 #include "UpdateHints.h"
 #include "WindowMessages.h"
 #include "../soundlib/Sndfile.h"
-#include <random>
+#include <cmath>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -24,7 +25,8 @@ BEGIN_MESSAGE_MAP(PSGInstrDlg, DialogBase)
 	ON_COMMAND(IDC_PSG_EASYPITCH, &PSGInstrDlg::ParamsChanged)
 	ON_COMMAND(IDC_PSG_FURNACEPITCH, &PSGInstrDlg::ParamsChanged)
 	ON_COMMAND(IDC_PSG_PITCHREL, &PSGInstrDlg::ParamsChanged)
-	ON_COMMAND(2598, &PSGInstrDlg::Randomize)
+	ON_COMMAND(IDC_PSG_RANDOM, &PSGInstrDlg::Randomize)
+	ON_CBN_SELCHANGE(IDC_PSG_RANDOMKIND, &PSGInstrDlg::OnRandomKind)
 	ON_CBN_SELCHANGE(IDC_PSG_LANE, &PSGInstrDlg::ParamsChanged)
 	ON_CBN_SELCHANGE(IDC_PSG_AYMODE, &PSGInstrDlg::ParamsChanged)
 	ON_CBN_SELCHANGE(IDC_PSG_AYSHAPE, &PSGInstrDlg::ParamsChanged)
@@ -97,6 +99,7 @@ BOOL PSGInstrDlg::OnInitDialog()
 	for(const auto *name : lanes)
 		m_lane.AddString(name);
 	m_lane.SetCurSel(0);
+	RandomSound::FillKinds(*static_cast<CComboBox *>(GetDlgItem(IDC_PSG_RANDOMKIND)));
 	for(const auto &[mode, name] : AYModes)
 		static_cast<CComboBox *>(GetDlgItem(IDC_PSG_AYMODE))->AddString(name);
 	{
@@ -138,6 +141,8 @@ BOOL PSGInstrDlg::OnInitDialog()
 	remember(IDC_PSG_GROUP);
 	remember(IDC_PSG_PITCHREL);
 	remember(IDC_PSG_HINT);
+	remember(IDC_PSG_RANDOM);
+	remember(IDC_PSG_RANDOMKIND);
 
 	// Минимальный размер нарочно меньше нарисованного в ресурсах: вкладке
 	// сэмплов часто достаётся полоса ниже диалога, и тогда нижние строки
@@ -218,6 +223,8 @@ void PSGInstrDlg::LayoutMacros()
 	};
 	underneath(IDC_PSG_PITCHREL);
 	underneath(IDC_PSG_HINT);
+	underneath(IDC_PSG_RANDOM);
+	underneath(IDC_PSG_RANDOMKIND);
 	Invalidate(TRUE);
 }
 
@@ -300,6 +307,7 @@ void PSGInstrDlg::SetPatch(std::shared_ptr<const PSGPatch> &holder)
 	m_patch = nullptr;
 	m_working = *holder;
 
+	static_cast<CComboBox *>(GetDlgItem(IDC_PSG_RANDOMKIND))->SetCurSel(RandomSound::ChosenKind + 1);
 	ShowChip(m_working.ay);
 	m_lane.SetCurSel(std::min<int>(m_working.lane, m_working.ay ? 2 : 3));
 	if(m_working.ay)
@@ -394,12 +402,9 @@ void PSGInstrDlg::Randomize()
 {
 	if(m_patch == nullptr || !*m_patch)
 		return;
-	static std::mt19937 rng{std::random_device{}()};
-	const auto rnd = [](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
-	const bool ay = m_working.ay;
-	const bool noise = ay ? (m_working.ayDefaultMode & 3) == 2 : m_lane.GetCurSel() == 3;
-
 	PSGPatch patch = m_working;
+	if(patch.ay)
+		patch.ayMode = {};
 	for(auto &seq : patch.macros)
 	{
 		seq.values.clear();
@@ -408,6 +413,140 @@ void PSGInstrDlg::Randomize()
 		seq.delay = 0;
 		seq.relative = false;
 	}
+	auto &random = RandomSound::Random();
+	if(RandomSound::ChosenKind == RandomSound::Wild)
+	{
+		RandomizeWild(patch);
+	} else if(RandomSound::ChosenKind == RandomSound::Any && (patch.ay ? (patch.ayDefaultMode & 3) == 2 : patch.lane == 3))
+	{
+		// Вид не выбран, а канал шумовой: удар.
+		RandomizeKind(patch, random.OneIn(2) ? RandomSound::HiHat : RandomSound::Snare);
+	} else
+	{
+		RandomizeKind(patch, random.PickKind(RandomSound::ChosenKind));
+	}
+
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+	*m_patch = std::make_shared<const PSGPatch>(std::move(patch));
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+	// Показать новый патч в полях и графиках.
+	SetPatch(*m_patch);
+}
+
+
+void PSGInstrDlg::OnRandomKind()
+{
+	RandomSound::ChosenKind = static_cast<CComboBox *>(GetDlgItem(IDC_PSG_RANDOMKIND))->GetCurSel() - 1;
+}
+
+
+// Инструмент выбранного вида: макросы такой длины и формы, как у настоящих
+// инструментов SN76489 и AY.
+void PSGInstrDlg::RandomizeKind(PSGPatch &patch, int kind)
+{
+	using namespace RandomSound;
+	auto &random = RandomSound::Random();
+	// Атака и спад в тиках, уровень удержания в процентах от пика.
+	struct Shape { uint8 attackLow, attackHigh, decayLow, decayHigh, sustainLow, sustainHigh; };
+	static constexpr Shape Shapes[NumKinds] =
+	{
+		{0, 0, 2, 10, 40, 100},   // Bass
+		{0, 1, 2, 14, 50, 95},    // Lead
+		{0, 0, 10, 30, 0, 45},    // Keys
+		{0, 0, 18, 45, 0, 0},     // Bell
+		{0, 0, 5, 24, 0, 60},     // Guitar
+		{1, 3, 3, 10, 70, 90},    // Brass
+		{2, 5, 6, 12, 70, 90},    // Woodwind
+		{5, 14, 4, 10, 70, 95},   // Strings
+		{0, 0, 0, 0, 100, 100},   // Organ
+		{0, 0, 4, 12, 0, 0},      // Kick
+		{0, 0, 8, 22, 0, 0},      // Snare
+		{0, 0, 2, 16, 0, 0},      // Hi-hat
+		{0, 0, 6, 16, 0, 0},      // Percussion
+		{0, 6, 8, 40, 0, 60},     // Effect
+	};
+	const Shape &shape = Shapes[kind];
+	const bool noise = kind == Snare || kind == HiHat || (kind == Effect && random.OneIn(3));
+	if(patch.ay)
+		patch.ayDefaultMode = noise ? uint8(kind == Snare && random.OneIn(2) ? 3 : 2) : uint8(1);
+	else if(noise != (patch.lane == 3))
+		patch.lane = noise ? uint8(3) : uint8(0);
+
+	auto &vol = patch.macros[PSGPatch::Volume];
+	const int peak = random.Int(13, 15), attack = random.Int(shape.attackLow, shape.attackHigh), decay = random.Int(shape.decayLow, shape.decayHigh);
+	int sustain = peak * random.Int(shape.sustainLow, shape.sustainHigh) / 100;
+	if(sustain < 4)
+		sustain = 0;
+	for(int i = 1; i <= attack; i++)
+		vol.values.push_back(peak * i / (attack + 1));
+	// Спад у настоящих инструментов сначала быстрый, потом медленный.
+	const double curve = 1.0 + random.Int(0, 8) / 10.0;
+	for(int i = 0; i <= decay; i++)
+		vol.values.push_back(sustain + static_cast<int>(std::lround((peak - sustain) * (decay ? std::pow(1.0 - static_cast<double>(i) / decay, curve) : 1.0))));
+	if(sustain > 0)
+		vol.loop = static_cast<uint8>(vol.values.size() - 1);
+
+	auto &arp = patch.macros[PSGPatch::Arpeggio];
+	if(noise && !patch.ay)
+	{
+		if(kind != HiHat && random.OneIn(2))
+			arp.values = {random.Int(3, 7), 0};
+	} else if(kind == Kick || kind == Percussion)
+	{
+		// Высота падает.
+		const int step = kind == Kick ? random.Int(2, 5) : random.Int(1, 2);
+		for(int i = 0; i < decay; i++)
+			arp.values.push_back(-step * i);
+	} else if(kind == Snare)
+	{
+		for(int i = 0, steps = random.Int(4, 8); i < steps; i++)
+			arp.values.push_back(8 - i * 2);
+	} else if((kind == Lead && random.OneIn(3)) || (kind == Effect && random.OneIn(2)))
+	{
+		static constexpr std::array<std::array<int, 3>, 4> chords = {{{0, 4, 7}, {0, 3, 7}, {0, 7, 12}, {0, 5, 7}}};
+		const auto &chord = chords[random.Int(0, 3)];
+		arp.values.assign(chord.begin(), chord.end());
+		arp.loop = 0;
+	} else if((kind == Bell || kind == Bass || kind == Keys || kind == Guitar) && random.OneIn(3))
+	{
+		arp.values = {12, 0};
+	} else if(kind == Organ && random.OneIn(2))
+	{
+		arp.values = {0, 12};
+		arp.loop = 0;
+	}
+
+	if(noise)
+	{
+		auto &mode = patch.macros[PSGPatch::Duty];
+		if(patch.ay)
+			mode.values = {kind == HiHat ? random.Int(0, 3) : kind == Snare ? random.Int(2, 9) : random.Int(0, 31)};
+		else
+			mode.values = {kind == Effect && random.OneIn(3) ? 0 : 1};  // белый шум, у эффекта изредка периодический
+	}
+
+	auto &pitch = patch.macros[PSGPatch::Pitch];
+	if(random.HasVibrato(kind))
+	{
+		const int depth = random.Int(1, 2);
+		pitch.values = {0, depth, depth * 2, depth, 0, -depth, -depth * 2, -depth};
+		pitch.loop = 0;
+		pitch.delay = static_cast<uint8>(random.Int(8, 20));
+		pitch.relative = true;
+	} else if(kind == Effect && !noise)
+	{
+		pitch.values.assign(random.Int(6, 30), random.Int(1, 8) * (random.OneIn(2) ? 1 : -1));
+		pitch.relative = true;
+	}
+}
+
+
+// Всё случайно, вид звука не задан.
+void PSGInstrDlg::RandomizeWild(PSGPatch &patch)
+{
+	const auto rnd = [](int lo, int hi) { return RandomSound::Random().Int(lo, hi); };
+	const bool ay = patch.ay;
+	const bool noise = ay ? (patch.ayDefaultMode & 3) == 2 : patch.lane == 3;
 
 	// Громкость: короткая атака (не всегда), пик, спад к удержанию. У шума —
 	// удар без удержания, как у ударных.
@@ -467,12 +606,6 @@ void PSGInstrDlg::Randomize()
 			pitch.values.push_back(-step);
 		pitch.relative = true;
 	}
-
-	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
-	*m_patch = std::make_shared<const PSGPatch>(std::move(patch));
-	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
-	// Показать новый патч в полях и графиках.
-	SetPatch(*m_patch);
 }
 
 

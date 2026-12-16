@@ -198,6 +198,7 @@ class OPLInstrDlg : public DialogBase
 	// в ресурсах элементов для него нет, они создаются в OnInitDialog.
 	CSliderCtrl m_extraSlider[4];
 	CButton m_randomButton;
+	CComboBox m_randomKind;
 	FMAlgorithmView m_algorithmView;
 	FMEnvelopeView m_envelopeView[4];
 	// Прослушивание: мьют и соло операторов (не сохраняются в файл).
@@ -245,6 +246,9 @@ class OPLInstrDlg : public DialogBase
 	afx_msg void OnExtraClicked(UINT id);
 	void CreateExtraControls();
 	void Randomize();
+	void RandomizeWild();
+	void StoreOPLVoice(OPLPatch first, OPLPatch second);
+	void OnRandomKind();
 
 public:
 	OPLInstrDlg(CWnd &parent, const CSoundFile &sndFile, bool opn2);

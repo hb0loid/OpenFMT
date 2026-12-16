@@ -11,6 +11,7 @@
 #include <random>
 #include "OPLInstrDlg.h"
 #include "OFM8InstrDlg.h"
+#include "RandomKind.h"
 #include "Mainfrm.h"
 #include "resource.h"
 #include "UpdateHints.h"
@@ -1412,12 +1413,13 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 }
 
 
-static constexpr int YMToOPLId = 2890, FourOpId = 2891, ToOFM8Id = 2893, ToOPZId = 2894, WaveViewId = 2895, AdvancedId = 2897;
+static constexpr int YMToOPLId = 2890, FourOpId = 2891, ToOFM8Id = 2893, ToOPZId = 2894, WaveViewId = 2895, AdvancedId = 2897, RandomKindId = 2898;
 
 BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_WM_HSCROLL()
 	ON_WM_SIZE()
 	ON_COMMAND(2720, &OPLInstrDlg::Randomize)
+	ON_CBN_SELCHANGE(RandomKindId, &OPLInstrDlg::OnRandomKind)
 	ON_COMMAND(2721, &OPLInstrDlg::OnConvertChip)
 	ON_COMMAND(2722, &OPLInstrDlg::OnOPLToOPN2)
 	ON_CONTROL_RANGE(BN_CLICKED, 2760, 2767, &OPLInstrDlg::OnOperatorListen)
@@ -1593,7 +1595,8 @@ void OPLInstrDlg::LayoutOPL()
 	{
 		Placer place(*this, 90);
 		place(m_randomButton, 6, 5, 36, 13);
-		place(m_fourOpCheck, 50, 6, 84, 11);
+		place(m_randomKind, 46, 5, 62, 13, true, false, 200);
+		place(m_fourOpCheck, 118, 6, 84, 11);
 		place(m_toOPN2Button, 214, 5, 46, 13);
 		place(m_toOPMButton, 262, 5, 46, 13);
 		place(m_toOPZButton, 310, 5, 46, 13);
@@ -1666,7 +1669,8 @@ void OPLInstrDlg::LayoutOPN2()
 		Placer place(*this, 160);
 		const auto item = [this](int id) { return ::GetDlgItem(m_hWnd, id); };
 		place(m_randomButton, 6, 5, 36, 13);
-		place(item(2558), 50, 8, 90, 9);
+		place(m_randomKind, 46, 5, 62, 13, true, false, 200);
+		place(item(2558), 118, 8, 90, 9);
 		place(m_convertButton, 262, 5, 46, 13);
 		place(m_toOPLButton, 310, 5, 46, 13);
 		place(m_toOFM8Button, 358, 5, 46, 13);
@@ -1858,6 +1862,9 @@ void OPLInstrDlg::CreateExtraControls()
 	MapDialogRect(button);
 	m_randomButton.Create(_T("Random"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, button, this, RandomButtonId);
 	m_randomButton.SetFont(font);
+	m_randomKind.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, button, this, RandomKindId);
+	m_randomKind.SetFont(font);
+	RandomSound::FillKinds(m_randomKind);
 	if(m_isOPN2)
 	{
 		m_convertButton.Create(_T("To YM2151"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, button, this, ConvertButtonId);
@@ -2059,9 +2066,88 @@ void OPLInstrDlg::OnFourOperators()
 }
 
 
-// Случайный, но почти всегда звучащий патч: несущие операторы громкие,
-// модуляторы тише, атака быстрая, множители чаще маленькие.
+void OPLInstrDlg::OnRandomKind()
+{
+	RandomSound::ChosenKind = m_randomKind.GetCurSel() - 1;
+}
+
+
+// Случайный инструмент выбранного вида: числа — вокруг настоящих голосов.
 void OPLInstrDlg::Randomize()
+{
+	if(RandomSound::ChosenKind == RandomSound::Wild)
+	{
+		RandomizeWild();
+		return;
+	}
+	auto &random = RandomSound::Random();
+	const int kind = random.PickKind(RandomSound::ChosenKind);
+	if(m_isOPN2 && m_opn2Patch)
+	{
+		PrepareUndo();
+		*m_opn2Patch = random.YM(kind, m_isOPM);
+		if(m_opzTrack)
+			*m_opzTrack = {};
+		if(m_opzExtra)
+		{
+			*m_opzExtra = {};
+			// Формы волны YM2414: изредка у одного из модуляторов.
+			if(random.OneIn(3))
+				(*m_opzExtra)[random.Int(0, 2)] = static_cast<uint8>(random.Int(1, 7) << 4);
+		}
+		if(m_fmLfo)
+		{
+			(*m_fmLfo)[FMLfoAMS] = 0;
+			(*m_fmLfo)[FMLfoFMS] = static_cast<uint8>(random.HasVibrato(kind) ? random.Int(1, 3) : 0);
+			SetPatch(*m_opn2Patch, m_isOPM, *m_fmLfo, m_opMute, m_opzExtra, m_opzTrack);
+		}
+	} else if(!m_isOPN2 && m_patch)
+	{
+		const bool fourOp = m_oplPair && *m_oplPair;
+		OPLPatch patch = random.OPL2(kind, fourOp), pair{{}};
+		if(fourOp)
+		{
+			// Четыре оператора: два голоса одного вида вместе, второй тише.
+			const auto quieter = [](uint8 &level, int steps) { level = static_cast<uint8>(std::min((level & OPL::TOTAL_LEVEL_MASK) + steps, 63) | (level & OPL::KSL_MASK)); };
+			pair = random.OPL2(kind, true);
+			quieter(patch[3], 4);
+			quieter(pair[3], random.Int(5, 12));
+			pair[10] = OPL::CONNECTION_BIT;
+		}
+		StoreOPLVoice(patch, pair);
+		return;
+	} else
+	{
+		return;
+	}
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+}
+
+
+// Записать голос OPL целиком; second нужен, когда операторов четыре.
+void OPLInstrDlg::StoreOPLVoice(OPLPatch first, OPLPatch second)
+{
+	PrepareUndo();
+	{
+		CriticalSection cs;
+		first[11] = (*m_patch)[11];
+		*m_patch = first;
+		if(m_oplPair && *m_oplPair)
+		{
+			second[11] = (**m_oplPair)[11];
+			*m_oplPair = std::make_shared<OPLPatch>(second);
+		}
+		if(m_oplExtra)
+			std::fill_n(m_oplExtra->begin(), 4, OPLReleaseKeep);
+	}
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+	ShowOPLPatch();
+}
+
+
+// Всё случайно, но почти всегда слышно: несущие операторы громкие,
+// модуляторы тише, атака быстрая, множители чаще маленькие.
+void OPLInstrDlg::RandomizeWild()
 {
 	static std::mt19937 rng{std::random_device{}()};
 	const auto rnd = [](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
@@ -2100,27 +2186,30 @@ void OPLInstrDlg::Randomize()
 		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
 	} else if(!m_isOPN2 && m_patch)
 	{
-		OPLPatch patch{{}};
-		patch[11] = ShownPatch()[11];
-		const bool additive = rnd(0, 3) == 0;
-		patch[10] = static_cast<uint8>((rnd(0, 6) << 1) | (additive ? OPL::CONNECTION_BIT : 0));
-		for(int op = 0; op < 2; op++)
+		const auto make = [&]()
 		{
-			// Байт 0 — модулятор, 1 — несущий; в аддитивном режиме звучат оба.
-			const bool audible = additive || op == 1;
-			uint8 flags = static_cast<uint8>(multiplier());
-			if(rnd(0, 1)) flags |= OPL::SUSTAIN_ON;
-			if(rnd(0, 3) == 0) flags |= OPL::KSR;
-			if(rnd(0, 5) == 0) flags |= OPL::VIBRATO_ON;
-			if(rnd(0, 7) == 0) flags |= OPL::TREMOLO_ON;
-			patch[op] = flags;
-			patch[2 + op] = static_cast<uint8>((audible ? rnd(0, 10) : rnd(5, 45)) | (rnd(0, 3) << 6));
-			patch[4 + op] = static_cast<uint8>((rnd(9, 15) << 4) | rnd(1, 15));
-			patch[6 + op] = static_cast<uint8>((rnd(0, 15) << 4) | rnd(2, 12));
-			patch[8 + op] = static_cast<uint8>(rnd(0, 3) == 0 ? rnd(1, 7) : 0);
-		}
-		StorePatch(patch);
-		ShowOPLPatch();
+			OPLPatch patch{{}};
+			const bool additive = rnd(0, 3) == 0;
+			patch[10] = static_cast<uint8>((rnd(0, 6) << 1) | (additive ? OPL::CONNECTION_BIT : 0));
+			for(int op = 0; op < 2; op++)
+			{
+				// Байт 0 — модулятор, 1 — несущий; в аддитивном режиме звучат оба.
+				const bool audible = additive || op == 1;
+				uint8 flags = static_cast<uint8>(multiplier());
+				if(rnd(0, 1)) flags |= OPL::SUSTAIN_ON;
+				if(rnd(0, 3) == 0) flags |= OPL::KSR;
+				if(rnd(0, 5) == 0) flags |= OPL::VIBRATO_ON;
+				if(rnd(0, 7) == 0) flags |= OPL::TREMOLO_ON;
+				patch[op] = flags;
+				patch[2 + op] = static_cast<uint8>((audible ? rnd(0, 10) : rnd(5, 45)) | (rnd(0, 3) << 6));
+				patch[4 + op] = static_cast<uint8>((rnd(9, 15) << 4) | rnd(1, 15));
+				patch[6 + op] = static_cast<uint8>((rnd(0, 15) << 4) | rnd(2, 12));
+				patch[8 + op] = static_cast<uint8>(rnd(0, 3) == 0 ? rnd(1, 7) : 0);
+			}
+			return patch;
+		};
+		const OPLPatch first = make();
+		StoreOPLVoice(first, make());
 	}
 }
 
@@ -2213,6 +2302,7 @@ void OPLInstrDlg::SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pai
 
 void OPLInstrDlg::ShowOPLPatch()
 {
+	m_randomKind.SetCurSel(RandomSound::ChosenKind + 1);
 	const bool fourOp = m_oplPair && *m_oplPair;
 	if(!fourOp)
 		m_selectedOp &= 1;
@@ -2268,6 +2358,7 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 	m_opzExtra = opz;
 	m_opzTrack = opz ? opzTrack : nullptr;
 	ShowOperatorListen(opMute);
+	m_randomKind.SetCurSel(RandomSound::ChosenKind + 1);
 	// Ползунки при TBM_SETPOS/SetRange рисуются сразу, каждый отдельно; рисуем один раз в конце.
 	SetRedraw(FALSE);
 	SetDlgItemText(2558, opz ? _T("YM2414 / OPZ") : opm ? _T("YM2151 / OPM") : _T("YM2612 / OPN2"));
@@ -2620,6 +2711,8 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 	}
 	if(id == RandomButtonId)
 		return _T("Random patch (undo with Ctrl+Z)");
+	if(id == RandomKindId)
+		return _T("What the Random button makes. The kinds are modelled on real instruments, \"Anything goes\" is pure chance.");
 	if(id == 2722)
 		return _T("Move this OPL instrument to the YM2612 (undo with Ctrl+Z)");
 	if(id == 2723)

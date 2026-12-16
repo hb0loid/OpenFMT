@@ -145,6 +145,8 @@
 #define IDC_PSG_DELAYLABEL1             2591
 #define IDC_PSG_GROUP                   2596
 #define IDC_PSG_HINT                    2597
+#define IDC_PSG_RANDOM                  2598
+#define IDC_PSG_RANDOMKIND              2599
 #define IDC_OPN2_GROUP1                 2600
 #define IDC_OPN2_LABEL1                 2610
 #define IDC_OPN2_ALGLABEL               2650

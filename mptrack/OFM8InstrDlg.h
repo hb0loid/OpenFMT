@@ -53,7 +53,7 @@ protected:
 		VoicePitchWave, VoicePitchRate, VoicePitchDepth, VoiceAmpWave, VoiceAmpRate, VoiceAmpDepth, VoiceKeySync, VoiceLfoUnits,
 		NumVoiceRows
 	};
-	enum class Kind : uint8 { None, Operator, Voice, Input, Output, Pan, Mute, Solo, Random, Init, Advanced };
+	enum class Kind : uint8 { None, Operator, Voice, Input, Output, Pan, Mute, Solo, Random, RandomKind, Init, Advanced };
 	// Link — клетка таблицы связей, Wave — картинка формы волны.
 	enum class Style : uint8 { Button, Slider, Choice, Check, Link, Wave };
 	struct Cell
@@ -143,6 +143,8 @@ protected:
 	void FinishEdit(bool store);
 	void ApplyMute();
 	void Randomize();
+	static OFM8Patch RandomWild();
+	static OFM8Patch RandomVoice(int kind);
 
 	BOOL PreTranslateMessage(MSG *msg) override;
 	afx_msg void OnPaint();

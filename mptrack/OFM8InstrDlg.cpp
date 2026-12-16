@@ -17,6 +17,10 @@
 #include "../soundlib/OFM8.h"
 
 #include <functional>
+#include "RandomKind.h"
+#include "../soundlib/FMToOFM8.h"
+#include "../soundlib/Sndfile.h"
+
 #include <random>
 
 // GDI+
@@ -355,7 +359,9 @@ void OFM8InstrDlg::Layout()
 	};
 
 	button(Kind::Random, 6, 5, 36);
-	button(Kind::Init, 46, 5, 36);
+	button(Kind::RandomKind, 46, 5, 62);
+	m_cells.back().style = Style::Choice;
+	button(Kind::Init, 112, 5, 36);
 	m_graphRect = box(6, 23, 398, 100);
 
 	constexpr int panel = 127, left = 14, right = 208;
@@ -519,6 +525,7 @@ int OFM8InstrDlg::GetValue(const Cell &cell) const
 	const auto &op = m_patch.ops[cell.op];
 	switch(cell.kind)
 	{
+	case Kind::RandomKind: return RandomSound::ChosenKind + 1;
 	case Kind::Input: return op.input[cell.row];
 	case Kind::Output: return op.output;
 	case Kind::Pan: return op.pan;
@@ -788,6 +795,8 @@ int OFM8InstrDlg::StepValue(const Cell &cell, int steps, bool fine) const
 CString OFM8InstrDlg::ValueText(const Cell &cell) const
 {
 	const int value = GetValue(cell);
+	if(cell.kind == Kind::RandomKind)
+		return RandomSound::KindText(value);
 	for(const auto &[id, name] : Choices(cell))
 	{
 		if(id == value)
@@ -888,6 +897,7 @@ CString OFM8InstrDlg::HintText(const Cell &cell) const
 	case Kind::Solo: text.Format(_T("Hear only operator %d and other soloed ones (not saved)"), cell.op + 1); return text;
 	case Kind::Advanced: return _T("Show every setting of the operator, the settings of the whole voice and the strength of all links");
 	case Kind::Random: return _T("Random instrument (undo with Ctrl+Z)");
+	case Kind::RandomKind: return _T("What the Random button makes. The kinds are modelled on real instruments, \"Anything goes\" is pure chance.");
 	case Kind::Init: return _T("Start over with a simple voice (undo with Ctrl+Z)");
 	default: return _T("Drag a slider or turn the wheel over it, Shift: fine steps. Double-click: type a number. Right-click: reset.");
 	}
@@ -1731,6 +1741,19 @@ void OFM8InstrDlg::ApplyMute()
 
 void OFM8InstrDlg::ShowChoices(const Cell &cell)
 {
+	if(cell.kind == Kind::RandomKind)
+	{
+		CMenu menu;
+		menu.CreatePopupMenu();
+		for(int row = 0; row <= RandomSound::NumKinds + 1; row++)
+			menu.AppendMenu(MF_STRING | (row == GetValue(cell) ? MF_CHECKED : 0), row + 1, RandomSound::KindText(row));
+		CPoint point(cell.control.left, cell.control.bottom);
+		ClientToScreen(&point);
+		if(const int picked = menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RETURNCMD | TPM_NONOTIFY, point.x, point.y, this); picked > 0)
+			RandomSound::ChosenKind = picked - 2;
+		Invalidate(FALSE);
+		return;
+	}
 	CMenu menu;
 	menu.CreatePopupMenu();
 	const int current = GetValue(cell);
@@ -2080,19 +2103,84 @@ bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
 }
 
 
-// Случайный голос: от двух до четырёх веток «модуляторы → несущая» с общим
-// характером огибающей, чтобы выходило похоже на инструмент, а не на шум.
 void OFM8InstrDlg::Randomize()
 {
 	if(!m_holder)
 		return;
+	OFM8Patch patch = RandomSound::ChosenKind == RandomSound::Wild ? RandomWild() : RandomVoice(RandomSound::Random().PickKind(RandomSound::ChosenKind));
+	patch.gain = m_patch.gain;
+	PrepareUndo();
+	m_patch = patch;
+	SelectPlaced();
+	Commit();
+}
+
+
+// Голос выбранного вида — один или два четырёхоператорных слоя того же вида.
+OFM8Patch OFM8InstrDlg::RandomVoice(int kind)
+{
+	auto &random = RandomSound::Random();
+	const bool drum = kind >= RandomSound::Kick, wide = !drum && kind != RandomSound::Bass;
+	ModSample sample;
+	sample.Initialize(MOD_TYPE_MPT);
+	sample.uFlags.set(CHN_ADLIB);
+	sample.isOPN2 = true;
+	sample.opn2 = random.YM(kind, false);
+	const OFM8Patch first = FMToOFM8::FromYM(sample);
+	// Слой либо повторяет первый с расстройкой, либо другой голос того же вида.
+	const bool layered = random.OneIn(wide ? 1 : 2), chorus = layered && !drum && random.OneIn(2);
+	if(!chorus)
+		sample.opn2 = random.YM(kind, false);
+	const OFM8Patch second = FMToOFM8::FromYM(sample);
+
+	OFM8Patch patch;
+	const int detune = wide ? random.Int(150, 700) : 0, pan = wide && random.OneIn(2) ? random.Int(8, 28) : 0;
+	for(int layer = 0; layer < (layered ? 2 : 1); layer++)
+	{
+		const OFM8Patch &source = layer ? second : first;
+		for(int i = 0; i < 4; i++)
+		{
+			auto &op = patch.ops[layer * 4 + i];
+			op = source.ops[i];
+			op.input = {};
+			for(int from = 0; from < 4; from++)
+				op.input[layer * 4 + from] = source.ops[i].input[from];
+			op.flags &= static_cast<uint8>(~(OFM8Patch::OpVolume | OFM8Patch::OpCutoff));
+			op.detune = static_cast<int16>(op.detune + (layer ? detune : -detune));
+			if(!op.output)
+				continue;
+			op.pan = static_cast<int8>(layer ? pan : -pan);
+			// Два слоя вместе — не громче одного; непохожий — чуть позади.
+			if(layered)
+				op.level = static_cast<uint8>(std::min<int>(op.level + 4 + (layer && !chorus ? 4 : 0), OFM8Patch::MaxLevel));
+		}
+	}
+	// Иногда у одного из модуляторов не синус.
+	if(!drum && random.OneIn(3))
+	{
+		auto &op = patch.ops[random.Int(0, 3)];
+		if(!op.output)
+			op.wave = static_cast<uint8>(random.Int(OFM8Patch::WaveHalfSine, OFM8Patch::WaveSaw));
+	}
+	if(random.HasVibrato(kind))
+	{
+		patch.pitchLfoDepth = static_cast<uint16>(random.Int(30, 120));
+		patch.pitchLfoRate = static_cast<uint16>(random.Int(400, 650));
+	}
+	return patch;
+}
+
+
+// Всё случайно: от двух до четырёх веток «модуляторы → несущая» с общим
+// характером огибающей, чтобы выходило похоже на инструмент, а не на шум.
+OFM8Patch OFM8InstrDlg::RandomWild()
+{
 	static std::mt19937 rng{std::random_device{}()};
 	const auto rnd = [](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
 	static constexpr int Ratios[] = {512, 1024, 1024, 1024, 2048, 2048, 3072, 4096, 5120, 6144, 7168, 8192, 1434, 3584};
 	enum { Pluck, Pad, Organ };
 
 	OFM8Patch patch;
-	patch.gain = m_patch.gain;
 	const int character = rnd(Pluck, Organ), branches = rnd(2, 4);
 	for(int branch = 0, first = 0; branch < branches; branch++)
 	{
@@ -2130,10 +2218,7 @@ void OFM8InstrDlg::Randomize()
 		patch.pitchLfoDepth = static_cast<uint16>(rnd(30, 150));
 		patch.pitchLfoRate = static_cast<uint16>(rnd(400, 650));
 	}
-	PrepareUndo();
-	m_patch = patch;
-	SelectPlaced();
-	Commit();
+	return patch;
 }
 
 OPENMPT_NAMESPACE_END

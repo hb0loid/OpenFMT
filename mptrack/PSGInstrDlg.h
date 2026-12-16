@@ -77,6 +77,9 @@ protected:
 	// Случайный инструмент: огибающая громкости, иногда арпеджио, вибрато
 	// или спад высоты, у шума — режим. Отменяется через Ctrl+Z.
 	void Randomize();
+	void RandomizeKind(PSGPatch &patch, int kind);
+	void RandomizeWild(PSGPatch &patch);
+	void OnRandomKind();
 	// Обработчики диапазона получают номер элемента, а правка всегда читает
 	// все поля разом, поэтому номер здесь не нужен.
 	void OnFieldChanged(UINT) { ParamsChanged(); }
