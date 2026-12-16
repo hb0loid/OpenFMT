@@ -199,9 +199,38 @@ PATTERNINDEX CPatternUndo::Redo()
 }
 
 
+// Adding or removing channels is a chain of linked events, one per pattern, and the first event to be restored
+// changes the channel count of all patterns. All patterns must thus be stored before that happens: otherwise
+// channels which are about to vanish would be missing from all other patterns when going the opposite way.
+// Returns false if the next event is something else; it is then stored step by step.
+bool CPatternUndo::StoreChannelRearrangement(const undobuf_t &fromBuf, undobuf_t &toBuf) const
+{
+	const CSoundFile &sndFile = modDoc.GetSoundFile();
+	const size_t last = fromBuf.size() - 1;
+	size_t first = last;
+	while(first > 0 && fromBuf[first].linkToPrevious)
+		first--;
+	if(first == last || fromBuf[last].channelInfo.empty())
+		return false;
+	for(size_t i = first; i <= last; i++)
+	{
+		const UndoInfo &undo = fromBuf[i];
+		if(!sndFile.Patterns.IsValidPat(undo.pattern) || undo.numPatternRows == DELETE_PATTERN || undo.firstChannel != 0 || undo.firstRow != 0)
+			return false;
+	}
+	for(size_t i = first; i <= last; i++)
+	{
+		const UndoInfo &undo = fromBuf[i];
+		PrepareBuffer(toBuf, undo.pattern, 0, 0, sndFile.GetNumChannels(), sndFile.Patterns[undo.pattern].GetNumRows(), undo.description, i != first, i == last);
+	}
+	return true;
+}
+
+
 // Restore an undo point. Returns which pattern has been modified.
 // linkedFromPrevious is true if a connected undo event is going to be deleted (can only be called internally).
-PATTERNINDEX CPatternUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linkedFromPrevious)
+// alreadyStored is true if the current state of all linked events is already in toBuf.
+PATTERNINDEX CPatternUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linkedFromPrevious, bool alreadyStored)
 {
 	CSoundFile &sndFile = modDoc.GetSoundFile();
 
@@ -210,6 +239,9 @@ PATTERNINDEX CPatternUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linke
 	if(fromBuf.empty())
 		return PATTERNINDEX_INVALID;
 
+	if(!linkedFromPrevious)
+		alreadyStored = StoreChannelRearrangement(fromBuf, toBuf);
+
 	// Select most recent undo slot
 	const UndoInfo &undo = fromBuf.back();
 	const bool onlyChannelSettings = undo.OnlyChannelSettings();
@@ -217,7 +249,7 @@ PATTERNINDEX CPatternUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linke
 
 	// Add this action to redo buffer if the pattern exists; otherwise add a special deletion redo step later
 	const bool patternExists = sndFile.Patterns.IsValidPat(undo.pattern);
-	if(patternExists || onlyChannelSettings)
+	if(!alreadyStored && (patternExists || onlyChannelSettings))
 		PrepareBuffer(toBuf, undo.pattern, undo.firstChannel, undo.firstRow, undo.numChannels, undo.numRows, undo.description, linkedFromPrevious, !undo.channelInfo.empty());
 
 	const bool modifyChannels = !undo.channelInfo.empty();
@@ -323,7 +355,7 @@ PATTERNINDEX CPatternUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linke
 
 	if(linkToPrevious)
 	{
-		pat = Undo(fromBuf, toBuf, true);
+		pat = Undo(fromBuf, toBuf, true, alreadyStored);
 	}
 
 	return pat;

@@ -37,7 +37,8 @@ protected:
 	CModDoc &modDoc;
 
 	// Pattern undo helper functions
-	PATTERNINDEX Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linkedFromPrevious);
+	PATTERNINDEX Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linkedFromPrevious, bool alreadyStored = false);
+	bool StoreChannelRearrangement(const undobuf_t &fromBuf, undobuf_t &toBuf) const;
 
 	bool PrepareBuffer(undobuf_t &buffer, PATTERNINDEX pattern, CHANNELINDEX firstChn, ROWINDEX firstRow, CHANNELINDEX numChns, ROWINDEX numRows, const char *description, bool linkToPrevious, bool storeChannelInfo) const;
 
