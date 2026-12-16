@@ -34,7 +34,7 @@ class ScopeStabilizer
 {
 	static constexpr uint32 NumPoints = 384, NumCoarse = 48, MaxRefined = 16;
 	// Ниже этого сходства считается, что зазвучало другое, и место выбирается заново.
-	static constexpr float SameWave = 0.5f, SamePeriod = 0.7f, Unchanged = 0.99f;
+	static constexpr float SameWave = 0.5f, SamePeriod = 0.7f, Unchanged = 0.99f, NearlySame = 0.02f;
 
 	struct Candidate
 	{
@@ -248,10 +248,24 @@ public:
 				}
 				for(size_t i = 0; i < count; i++)
 					m_candidates[i].score = Similarity(m_reference, samples, m_candidates[i].at, width, NumPoints) + bonus(m_candidates[i]);
-				const auto best = std::max_element(m_candidates.begin(), m_candidates.begin() + count, byScore);
+				auto best = std::max_element(m_candidates.begin(), m_candidates.begin() + count, byScore);
 				if(best->score >= SameWave)
 				{
-					center = Refine(samples, best->at, width, half, latest);
+					// Крутой фронт ложится на отсчёты в каждом периоде по-своему, и до
+					// подгонки разница между почти равными местами случайна: сравнивать их
+					// надо уже подогнанными. Прежнее сходство решает, только если равны и они.
+					const float close = best->score - NearlySame;
+					for(size_t i = 0; i < count; i++)
+					{
+						Candidate &candidate = m_candidates[i];
+						if(candidate.score < close)
+							continue;
+						candidate.at = Refine(samples, candidate.at, width, half, latest);
+						candidate.score = candidate.score * 0.02f
+							+ Similarity(m_reference, samples, candidate.at, width, NumPoints) + bonus(candidate);
+					}
+					best = std::max_element(m_candidates.begin(), m_candidates.begin() + count, byScore);
+					center = best->at;
 					same = true;
 				}
 			}
