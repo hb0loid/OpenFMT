@@ -26,11 +26,15 @@ OPENMPT_NAMESPACE_BEGIN
 // снизу вверх, а выбирается тот, вокруг которого волна больше всего похожа на
 // прошлый кадр. Переход ставится в середину окна: если высота плывёт, края
 // расходятся вдвое меньше, чем при привязке к левому краю.
+//
+// Искать можно только в самом свежем звуке, не дальше одного периода от конца.
+// Иначе на прошлый кадр больше всего похож он сам: волна показывала бы один и
+// тот же кусок, пока тот не выйдет из запаса, то есть раз в сорок миллисекунд.
 class ScopeStabilizer
 {
 	static constexpr uint32 NumPoints = 384, NumCoarse = 48, MaxRefined = 16;
 	// Ниже этого сходства считается, что зазвучало другое, и место выбирается заново.
-	static constexpr float SameWave = 0.5f;
+	static constexpr float SameWave = 0.5f, SamePeriod = 0.7f;
 
 	struct Candidate
 	{
@@ -38,7 +42,7 @@ class ScopeStabilizer
 		float prominence, score;
 	};
 
-	std::array<float, NumPoints> m_reference{};
+	std::array<float, NumPoints> m_reference{}, m_newest{};
 	std::vector<Candidate> m_candidates;
 	float m_level = 0.0f;
 	uint32 m_span = 0;  // Ширина сравниваемого куска; 0 — сравнивать пока не с чем
@@ -69,15 +73,21 @@ class ScopeStabilizer
 		return samples[index] + (samples[index + 1] - samples[index]) * fraction;
 	}
 
-	// Сходство с прошлым кадром: 1 — та же волна, громкость не важна.
-	float Similarity(const float *samples, double center, uint32 count)
+	static void Take(std::array<float, NumPoints> &reference, const float *samples, double center, double width)
 	{
 		const auto &points = Points();
-		const double width = m_span - 2.0;
+		for(uint32 i = 0; i < NumPoints; i++)
+			reference[i] = At(samples, center + points[i] * width);
+	}
+
+	// Сходство с образцом: 1 — та же волна, громкость не важна.
+	static float Similarity(const std::array<float, NumPoints> &reference, const float *samples, double center, double width, uint32 count)
+	{
+		const auto &points = Points();
 		float sumA = 0.0f, sumB = 0.0f, squareA = 0.0f, squareB = 0.0f, cross = 0.0f;
 		for(uint32 i = 0; i < count; i++)
 		{
-			const float a = m_reference[i], b = At(samples, center + points[i] * width);
+			const float a = reference[i], b = At(samples, center + points[i] * width);
 			sumA += a;
 			sumB += b;
 			squareA += a * a;
@@ -88,6 +98,36 @@ class ScopeStabilizer
 		if(powerA <= 0.0f || powerB <= 0.0f)
 			return 0.0f;
 		return (cross - sumA * sumB / count) / std::sqrt(powerA * powerB);
+	}
+
+	// Оставляет кандидатов последнего периода. Период — наименьшее расстояние до
+	// места, которое похоже на самый свежий переход почти так же, как лучшее из
+	// всех. Звук без периода (шум, аккорд) ограничивается коротким запасом.
+	void KeepNewest(const float *samples, double width, double shortest)
+	{
+		const double newest = m_candidates.back().at;
+		Take(m_newest, samples, newest, width);
+		float best = 0.0f;
+		for(auto &candidate : m_candidates)
+		{
+			candidate.score = (newest - candidate.at >= 2.0) ? Similarity(m_newest, samples, candidate.at, width, NumCoarse) : 0.0f;
+			best = std::max(best, candidate.score);
+		}
+		double period = 0.0;
+		if(best >= SamePeriod)
+		{
+			for(auto candidate = m_candidates.rbegin(); candidate != m_candidates.rend(); ++candidate)
+			{
+				if(candidate->score >= best - 0.04f)
+				{
+					period = newest - candidate->at;
+					break;
+				}
+			}
+		}
+		const double oldest = newest - std::max(period, shortest);
+		m_candidates.erase(m_candidates.begin(), std::find_if(m_candidates.begin(), m_candidates.end(),
+			[oldest](const Candidate &candidate) { return candidate.at >= oldest; }));
 	}
 
 public:
@@ -153,8 +193,10 @@ public:
 			m_candidates.back().prominence += lobe;
 
 		double center = latest;
+		const double width = compared - 2.0;
 		if(!m_candidates.empty())
 		{
+			KeepNewest(samples, width, search / 4.0);
 			float highest = 0.0f;
 			for(const auto &candidate : m_candidates)
 				highest = std::max(highest, candidate.prominence);
@@ -169,13 +211,13 @@ public:
 				if(count > MaxRefined)
 				{
 					for(auto &candidate : m_candidates)
-						candidate.score = Similarity(samples, candidate.at, NumCoarse) + bonus(candidate);
+						candidate.score = Similarity(m_reference, samples, candidate.at, width, NumCoarse) + bonus(candidate);
 					std::nth_element(m_candidates.begin(), m_candidates.begin() + MaxRefined, m_candidates.end(),
 						[](const Candidate &a, const Candidate &b) { return a.score > b.score; });
 					count = MaxRefined;
 				}
 				for(size_t i = 0; i < count; i++)
-					m_candidates[i].score = Similarity(samples, m_candidates[i].at, NumPoints) + bonus(m_candidates[i]);
+					m_candidates[i].score = Similarity(m_reference, samples, m_candidates[i].at, width, NumPoints) + bonus(m_candidates[i]);
 				const auto best = std::max_element(m_candidates.begin(), m_candidates.begin() + count, byScore);
 				if(best->score >= SameWave)
 				{
@@ -192,9 +234,7 @@ public:
 		}
 
 		m_span = compared;
-		const auto &points = Points();
-		for(uint32 i = 0; i < NumPoints; i++)
-			m_reference[i] = At(samples, center + points[i] * (compared - 2.0));
+		Take(m_reference, samples, center, width);
 		return std::clamp(center - span * 0.5, 0.0, static_cast<double>(search));
 	}
 
