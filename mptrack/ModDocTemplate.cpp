@@ -32,6 +32,18 @@ CDocument *CModDocTemplate::OpenDocumentFile(LPCTSTR lpszPathName, BOOL addToMru
 {
 	const mpt::PathString filename = (lpszPathName ? mpt::PathString::FromCString(lpszPathName) : mpt::PathString());
 
+	// Windows даёт программе 10000 оконных объектов, песня со всеми вкладками занимает
+	// до 700. За пределом окна перестают создаваться, и программа падает вместе с
+	// несохранённой работой — поэтому новые песни не открываются заранее.
+	const HANDLE process = ::GetCurrentProcess();
+	if(std::max(::GetGuiResources(process, GR_USEROBJECTS), ::GetGuiResources(process, GR_GDIOBJECTS)) > 8000)
+	{
+		// Про файл, который не открылся, сообщает CModDocManager.
+		if(filename.empty())
+			Reporting::Error(_T("Too many songs are open. Close some of them and try again."));
+		return nullptr;
+	}
+
 	// First, remove document from MRU list.
 	if(addToMru)
 	{

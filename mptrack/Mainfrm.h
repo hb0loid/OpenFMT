@@ -221,7 +221,7 @@ public:
 	DWORD LastUserInput() const { return m_lastUserInput; }
 	// Можно заранее и скрыто готовить окна: человек 1 с ничего не трогает, песня не
 	// играет и нет модального окна (оно выключает главное).
-	bool IdleForBackgroundWork() const { return (::GetTickCount() - m_lastUserInput) >= 1000 && !IsPlaying() && !m_frameRun && IsWindowEnabled(); }
+	bool IdleForBackgroundWork() const { return (::GetTickCount() - m_lastUserInput) >= 1000 && !IsPlaying() && !m_frameRun && IsWindowEnabled() && ::GetGuiResources(::GetCurrentProcess(), GR_USEROBJECTS) < 5000; }
 	DWORD m_lastUserInput = 0;
 
 private:
