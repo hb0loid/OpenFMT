@@ -240,8 +240,40 @@ void CCtrlPatterns::LayoutScope()
 }
 
 
+// Кнопки растут точно по масштабу Windows, а поля диалога — по ширине шрифта, и на 125 %
+// последняя кнопка не помещалась. Тогда поля справа от панели сдвигаются.
+void CCtrlPatterns::FitToolBar()
+{
+	CWnd *frame = GetDlgItem(IDC_STATIC_SEQUENCE_NAME_FRAME);
+	const int buttons = m_ToolBar.m_hWnd ? m_ToolBar.GetButtonCount() : 0;
+	CRect last;
+	if(!frame || !m_OrderList.m_hWnd || buttons < 1 || !m_ToolBar.GetItemRect(buttons - 1, &last))
+		return;
+	CRect bar, frameRect, orders;
+	m_ToolBar.GetWindowRect(&bar);
+	frame->GetWindowRect(&frameRect);
+	m_OrderList.GetWindowRect(&orders);
+	if(bar.left + last.right <= bar.right)
+		return;
+	m_ToolBar.SetWindowPos(nullptr, 0, 0, last.right, bar.Height(), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+	const int shift = bar.left + last.right + HighDPISupport::ScalePixels(6, m_hWnd) - frameRect.left;
+	if(shift <= 0)
+		return;
+	for(CWnd *child = GetWindow(GW_CHILD); child; child = child->GetNextWindow())
+	{
+		CRect rect;
+		child->GetWindowRect(&rect);
+		if(child->m_hWnd == m_scope.m_hWnd || rect.left < frameRect.left || rect.top >= orders.top)
+			continue;
+		ScreenToClient(&rect);
+		child->SetWindowPos(nullptr, rect.left + shift, rect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+	}
+}
+
+
 void CCtrlPatterns::RecalcLayout()
 {
+	FitToolBar();
 	LayoutScope();
 	// Update Order List Position
 	if(m_OrderList.m_hWnd)

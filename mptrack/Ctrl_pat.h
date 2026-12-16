@@ -223,6 +223,7 @@ public:
 	// Осциллограф живёт в пустоте справа: эта панель нарисована уже окна, и
 	// место там появляется само, когда окно широкое.
 	void LayoutScope();
+	void FitToolBar();
 	ScopeCtrl m_scope;
 	void UpdateView(UpdateHint hint = UpdateHint(), CObject *pObj = nullptr) override;
 	CRuntimeClass *GetAssociatedViewClass() override;
