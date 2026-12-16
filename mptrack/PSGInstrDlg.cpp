@@ -27,6 +27,7 @@ BEGIN_MESSAGE_MAP(PSGInstrDlg, DialogBase)
 	ON_COMMAND(IDC_PSG_PITCHREL, &PSGInstrDlg::ParamsChanged)
 	ON_COMMAND(IDC_PSG_RANDOM, &PSGInstrDlg::Randomize)
 	ON_CBN_SELCHANGE(IDC_PSG_RANDOMKIND, &PSGInstrDlg::OnRandomKind)
+	ON_COMMAND(IDC_PSG_RANDOMMIX, &PSGInstrDlg::OnRandomMix)
 	ON_CBN_SELCHANGE(IDC_PSG_LANE, &PSGInstrDlg::ParamsChanged)
 	ON_CBN_SELCHANGE(IDC_PSG_AYMODE, &PSGInstrDlg::ParamsChanged)
 	ON_CBN_SELCHANGE(IDC_PSG_AYSHAPE, &PSGInstrDlg::ParamsChanged)
@@ -143,6 +144,7 @@ BOOL PSGInstrDlg::OnInitDialog()
 	remember(IDC_PSG_HINT);
 	remember(IDC_PSG_RANDOM);
 	remember(IDC_PSG_RANDOMKIND);
+	remember(IDC_PSG_RANDOMMIX);
 
 	// Минимальный размер нарочно меньше нарисованного в ресурсах: вкладке
 	// сэмплов часто достаётся полоса ниже диалога, и тогда нижние строки
@@ -225,6 +227,7 @@ void PSGInstrDlg::LayoutMacros()
 	underneath(IDC_PSG_HINT);
 	underneath(IDC_PSG_RANDOM);
 	underneath(IDC_PSG_RANDOMKIND);
+	underneath(IDC_PSG_RANDOMMIX);
 	Invalidate(TRUE);
 }
 
@@ -400,7 +403,8 @@ void PSGInstrDlg::ParamsChanged()
 
 void PSGInstrDlg::Randomize()
 {
-	if(m_patch == nullptr || !*m_patch)
+	const uint32 parts = RandomSound::PSGParts;
+	if(m_patch == nullptr || !*m_patch || !parts)
 		return;
 	PSGPatch patch = m_working;
 	if(patch.ay)
@@ -426,6 +430,22 @@ void PSGInstrDlg::Randomize()
 		RandomizeKind(patch, random.PickKind(RandomSound::ChosenKind));
 	}
 
+	// Невыбранное в меню Mix остаётся прежним.
+	if(!(parts & RandomSound::PartEnvelopes))
+		patch.macros[PSGPatch::Volume] = m_working.macros[PSGPatch::Volume];
+	if(!(parts & RandomSound::PartScheme))
+		patch.macros[PSGPatch::Arpeggio] = m_working.macros[PSGPatch::Arpeggio];
+	if(!(parts & RandomSound::PartFrequencies))
+		patch.macros[PSGPatch::Pitch] = m_working.macros[PSGPatch::Pitch];
+	if(!(parts & RandomSound::PartWaves))
+	{
+		patch.macros[PSGPatch::Duty] = m_working.macros[PSGPatch::Duty];
+		patch.macros[PSGPatch::Reset] = m_working.macros[PSGPatch::Reset];
+		patch.lane = m_working.lane;
+		patch.ayDefaultMode = m_working.ayDefaultMode;
+		patch.ayMode = m_working.ayMode;
+	}
+
 	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
 	*m_patch = std::make_shared<const PSGPatch>(std::move(patch));
 	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
@@ -437,6 +457,16 @@ void PSGInstrDlg::Randomize()
 void PSGInstrDlg::OnRandomKind()
 {
 	RandomSound::ChosenKind = static_cast<CComboBox *>(GetDlgItem(IDC_PSG_RANDOMKIND))->GetCurSel() - 1;
+	RandomSound::SaveChoices();
+}
+
+
+void PSGInstrDlg::OnRandomMix()
+{
+	CRect rect;
+	GetDlgItem(IDC_PSG_RANDOMMIX)->GetWindowRect(rect);
+	ScreenToClient(rect);
+	RandomSound::ShowMixMenu(*this, rect, 0, true);
 }
 
 

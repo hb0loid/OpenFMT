@@ -41,6 +41,32 @@ inline constexpr const char *KindNames[NumKinds] = {"Bass", "Lead", "Keys", "Bel
 // Выбор общий для всех редакторов и держится до закрытия трекера.
 inline int ChosenKind = Any;
 
+// Что меняет кнопка Random; невыбранное остаётся от прежнего инструмента.
+enum Part : uint32
+{
+	PartScheme = 1, PartFrequencies = 2, PartLevels = 4, PartEnvelopes = 8, PartWaves = 16, PartVibrato = 32,
+	AllParts = 63,
+};
+inline uint32 Parts = AllParts, PSGParts = AllParts;
+
+// Какие формы волны можно подмешивать к синусу (биты — OFM8Patch::Wave).
+inline constexpr uint32 AllWaves = (1u << OFM8Patch::NumWaves) - 2;
+// Сразу включены те, с которыми голоса, рассчитанные на синусы, остаются похожи на
+// себя, и шум: его получают только удары. Остальные меняют звук сильнее.
+inline constexpr uint32 DefaultWaves = (1u << OFM8Patch::WaveHalfSine) | (1u << OFM8Patch::WaveSine2) | (1u << OFM8Patch::WaveHalfSine2)
+	| (1u << OFM8Patch::WaveTriangle) | (1u << OFM8Patch::WaveNoise);
+inline uint32 WaveMask = DefaultWaves;
+// У OPL формы пришли вместе с голосами, в которых встретились, поэтому включены все.
+inline constexpr uint32 AllOPLWaves = 0xFE;
+inline uint32 OPLWaveMask = AllOPLWaves;
+
+// Формы волны YM2414 по порядку его регистра.
+inline constexpr uint8 OPZWaves[8] = {OFM8Patch::WaveSine, OFM8Patch::WaveSine2, OFM8Patch::WaveHalfSine, OFM8Patch::WaveHalfSine2,
+	OFM8Patch::WaveEvenSine, OFM8Patch::WaveEvenSine2, OFM8Patch::WaveEvenAbsSine, OFM8Patch::WaveEvenAbsSine2};
+
+// Операторы, которые слышны при каждом алгоритме YM (бит 0 — оператор 1).
+inline constexpr uint8 Carriers[8] = {0x08, 0x08, 0x08, 0x08, 0x0A, 0x0E, 0x0E, 0x0F};
+
 class Generator
 {
 public:
@@ -63,9 +89,13 @@ public:
 	}
 
 	// Голос YM2612 (opm = false) или YM2151. Чего на микросхеме нет, из выбора исключено.
-	OPN2Patch YM(int kind, bool opm)
+	// algorithm >= 0 — по возможности с этим алгоритмом.
+	OPN2Patch YM(int kind, bool opm, int algorithm = -1)
 	{
-		const YMGroup &group = Pick(YMGroups, kind);
+		const YMGroup *picked = &Pick(YMGroups, kind);
+		for(int tries = 0; algorithm >= 0 && picked->algorithm != algorithm && tries < 60; tries++)
+			picked = &Pick(YMGroups, kind);
+		const YMGroup &group = *picked;
 		const YMTones &tones = PickTones(group, opm);
 		const double shade = Normal() * 3.5, speed = Normal() * 0.6;
 		OPN2Patch patch{};
@@ -109,7 +139,15 @@ public:
 		const OPLGroup *group = &Pick(OPLGroups, kind);
 		for(int tries = 0; fmOnly && group->additive && tries < 50; tries++)
 			group = &Pick(OPLGroups, kind);
-		const OPLTones &tones = group->tones[Int(0, group->numTones - 1)];
+		// Сочетания с запрещённой формой волны — только если других нет.
+		const OPLTones *chosen = nullptr;
+		for(int tries = 0; tries < 40; tries++)
+		{
+			chosen = &group->tones[Int(0, group->numTones - 1)];
+			if(WaveAllowed(chosen->tone[0][1] & 7) && WaveAllowed(chosen->tone[1][1] & 7))
+				break;
+		}
+		const OPLTones &tones = *chosen;
 		const double shade = Normal() * 3.0, speed = Normal() * 0.6;
 		OPLPatch patch{{}};
 		int loudest = 63;
@@ -124,7 +162,7 @@ public:
 			patch[2 + op] = static_cast<uint8>(level);
 			patch[4 + op] = static_cast<uint8>((Vary(mean[1], spread[1], 0.0, 1, 15) << 4) | Vary(mean[2], spread[2], speed, 0, 15));
 			patch[6 + op] = static_cast<uint8>((Vary(mean[3], spread[3], 0.0, 0, 15) << 4) | Vary(mean[4], spread[4], speed, ShortestRelease(kind), 15));
-			patch[8 + op] = tones.tone[op][1] & 7;
+			patch[8 + op] = WaveAllowed(tones.tone[op][1] & 7) ? tones.tone[op][1] & 7 : 0;
 		}
 		for(int op = 0; op < 2; op++)
 		{
@@ -136,9 +174,9 @@ public:
 		return patch;
 	}
 
-	// Формы волны OFM8 для четырёхоператорного голоса, сделанного из синусов. У голоса одна
-	// форма на слышимые операторы и одна на модуляторы: так звук остаётся цельным.
-	void Waves(OFM8Patch &patch, int kind)
+	// Форма волны для оператора голоса, сделанного из синусов; heard — слышен сам.
+	// Только из разрешённых: синус (0), если выбирать не из чего.
+	uint8 PickWave(int kind, bool heard, uint32 allowed)
 	{
 		// Насколько часто форма встречается: мягкие звуки, плотные, низкие и шумные удары.
 		// Опора — настоящие голоса OPL и YM2414; треугольника, пилы и шума там нет.
@@ -153,40 +191,131 @@ public:
 		};
 		const int family = (kind == Keys || kind == Bell || kind == Woodwind || kind == Organ) ? Soft
 			: (kind == Kick || kind == Percussion) ? Thump : (kind == Snare || kind == HiHat || kind == Effect) ? Noisy : Full;
-		std::array<uint8, 2> waves;
-		for(int heard = 0; heard < 2; heard++)
+		std::array<int, OFM8Patch::NumWaves> weights{};
+		int total = 0;
+		// Если разрешено лишь то, чего у этого вида не бывает, — воля автора.
+		for(int any = 0; any < 2 && !total; any++)
 		{
-			const auto &weights = Weights[family][heard];
-			std::discrete_distribution<int> distribution(std::begin(weights), std::end(weights));
-			waves[heard] = static_cast<uint8>(distribution(m_rng));
+			for(int wave = 1; wave < OFM8Patch::NumWaves; wave++)
+				total += weights[wave] = ((allowed >> wave) & 1) ? (any ? 1 : Weights[family][heard ? 1 : 0][wave]) : 0;
 		}
+		if(!total)
+			return OFM8Patch::WaveSine;
+		int at = Int(0, total - 1), wave = 0;
+		while((at -= weights[wave]) >= 0)
+			wave++;
+		return static_cast<uint8>(wave);
+	}
+
+	// Решить, какие операторы получат не синус. У голоса одна форма на слышимые
+	// операторы и одна на модуляторы: так звук остаётся цельным.
+	struct WaveChoice
+	{
+		std::array<uint8, 2> wave{};  // модуляторы, слышимые
+		uint8 operators = 0;
+	};
+	WaveChoice ChooseWaves(int kind, uint32 allowed, uint32 heardAllowed)
+	{
+		WaveChoice choice;
+		choice.wave = {PickWave(kind, false, allowed), PickWave(kind, true, heardAllowed)};
 		// Клавиши и колокольчик держатся на чистом тоне, у них меняются в основном модуляторы.
-		const bool carriers = Int(0, 99) < ((kind == Keys || kind == Bell) ? 20 : 55), modulators = !carriers || Int(0, 99) < 60;
+		const bool heard = Int(0, 99) < ((kind == Keys || kind == Bell) ? 20 : 55), modulators = !heard || Int(0, 99) < 60;
+		if(!modulators)
+			choice.wave[0] = OFM8Patch::WaveSine;
+		if(!heard)
+			choice.wave[1] = OFM8Patch::WaveSine;
+		for(int op = 0; op < 4; op++)
+			choice.operators |= static_cast<uint8>(OneIn(4) ? 0 : 1 << op);
+		return choice;
+	}
+
+	// Богатая обертонами форма: сильная модуляция превращает её в шум.
+	static constexpr bool IsRich(uint8 wave)
+	{
+		return wave == OFM8Patch::WavePulseSine || wave == OFM8Patch::WaveEvenAbsSine || wave == OFM8Patch::WaveSquare
+			|| wave == OFM8Patch::WaveDerivedSquare || wave == OFM8Patch::WaveSaw || wave == OFM8Patch::WaveEvenAbsSine2;
+	}
+	// Тише всего этого модулятор звучать не обязан, громче — портит форму (шаги 0,75 дБ).
+	static constexpr int GentleLevel(uint8 wave)
+	{
+		return wave == OFM8Patch::WaveSine ? 0 : IsRich(wave) ? 44 : 30;
+	}
+	// Богатая форма громче синуса того же уровня.
+	static constexpr int Quieter(uint8 wave)
+	{
+		return wave == OFM8Patch::WaveSquare ? 4 : wave == OFM8Patch::WaveDerivedSquare ? 2 : wave == OFM8Patch::WaveNoise ? 4 : wave == OFM8Patch::WaveSaw ? 1 : 0;
+	}
+
+	// Формы волны OFM8 для четырёхоператорного голоса, сделанного из синусов.
+	void Waves(OFM8Patch &patch, int kind)
+	{
+		if(!(Parts & PartWaves))
+			return;
+		static constexpr uint32 Doubled = (1u << OFM8Patch::WaveAbsSine) | (1u << OFM8Patch::WavePulseSine);
+		const auto choice = ChooseWaves(kind, WaveMask, (Parts & PartFrequencies) ? WaveMask : WaveMask & ~Doubled);
+		const bool drum = kind >= Kick;
 		for(int i = 0; i < 4; i++)
 		{
 			auto &op = patch.ops[i];
-			const bool heard = op.output != 0;
-			if(!(heard ? carriers : modulators) || op.level >= OFM8Patch::MaxLevel || OneIn(4))
+			if(!((choice.operators >> i) & 1) || op.level >= OFM8Patch::MaxLevel)
 				continue;
-			const uint8 wave = waves[heard ? 1 : 0];
+			const bool heard = op.output != 0;
+			const uint8 wave = choice.wave[heard ? 1 : 0];
+			if(wave == OFM8Patch::WaveSine)
+				continue;
 			op.wave = wave;
-			// Богатая обертонами форма громче и сильнее модулирует, чем синус.
-			int quieter = 0;
-			switch(wave)
-			{
-			case OFM8Patch::WaveSquare: quieter = heard ? 4 : 7; break;
-			case OFM8Patch::WaveSaw: quieter = heard ? 1 : 5; break;
-			case OFM8Patch::WaveDerivedSquare: quieter = heard ? 2 : 4; break;
-			case OFM8Patch::WaveNoise: quieter = 4; break;
-			}
-			op.level = static_cast<uint8>(std::min<int>(op.level + quieter, OFM8Patch::MaxLevel - 1));
+			op.level = static_cast<uint8>(std::min<int>(op.level + Quieter(wave), OFM8Patch::MaxLevel - 1));
 			// Эти две формы повторяются дважды за период: без поправки голос уходит на октаву вверх.
-			if(heard && (wave == OFM8Patch::WaveAbsSine || wave == OFM8Patch::WavePulseSine))
+			if(heard && ((Doubled >> wave) & 1))
 				op.ratio = std::max<uint16>(op.ratio / 2, 1);
+		}
+		// Голос был рассчитан на синусы: под новые формы модуляция ослабляется. Удары и есть шум.
+		for(int i = 0; i < 4 && !drum; i++)
+		{
+			for(int from = 0; from < 4; from++)
+			{
+				if(!patch.ops[i].input[from])
+					continue;
+				auto &source = patch.ops[from];
+				const int gentle = std::max(GentleLevel(patch.ops[i].wave), GentleLevel(source.wave));
+				if(from == i)
+					patch.ops[i].input[i] = static_cast<uint8>(std::max(patch.ops[i].input[i] - gentle / 2, 1));
+				else if(!source.output)
+					source.level = static_cast<uint8>(std::max<int>(source.level, gentle));
+			}
+		}
+	}
+
+	// То же для голоса YM2414: у него восемь своих форм. extra — формы по операторам.
+	void WavesOPZ(OPN2Patch &patch, std::array<uint8, 4> &waves, int kind)
+	{
+		waves = {};
+		if(!(Parts & PartWaves))
+			return;
+		uint32 allowed = 0;
+		for(const uint8 wave : OPZWaves)
+			allowed |= WaveMask & (1u << wave);
+		const auto choice = ChooseWaves(kind, allowed, allowed);
+		const uint8 carriers = Carriers[patch[0] & 7];
+		int gentle = 0;
+		for(int op = 0; op < 4; op++)
+		{
+			const uint8 wave = choice.wave[(carriers >> op) & 1];
+			if(!((choice.operators >> op) & 1) || wave == OFM8Patch::WaveSine)
+				continue;
+			waves[op] = static_cast<uint8>(std::find(std::begin(OPZWaves), std::end(OPZWaves), wave) - std::begin(OPZWaves));
+			gentle = std::max(gentle, GentleLevel(wave));
+		}
+		for(int op = 0; op < 4 && kind < Kick && gentle; op++)
+		{
+			if(uint8 &level = patch[2 + op * 7]; !((carriers >> op) & 1))
+				level = static_cast<uint8>(std::max<int>(level, gentle));
 		}
 	}
 
 private:
+	static bool WaveAllowed(int wave) { return wave == 0 || ((OPLWaveMask >> wave) & 1); }
+
 	template<size_t N, typename Group>
 	const Group &Pick(const Group (&groups)[N], int kind)
 	{
@@ -232,10 +361,205 @@ private:
 		return std::clamp(static_cast<int>(std::lround(mean + spread * 0.5 * (shared + Normal() * 0.55))), lo, hi);
 	}
 
-	static constexpr uint8 Carriers[8] = {0x08, 0x08, 0x08, 0x08, 0x0A, 0x0E, 0x0E, 0x0F};
-
 	std::mt19937 m_rng{std::random_device{}()};
 };
+
+// Роль оператора: не участвует, модулирует, слышен.
+enum Role : uint8 { Unused, Modulates, Heard };
+
+// Из какого оператора другого голоса брать значения: слышимому — от слышимого,
+// модулятору — от модулятора. -1 — брать не у кого, остаётся своё.
+template<size_t N>
+std::array<int, N> MatchOperators(const std::array<Role, N> &to, const std::array<Role, N> &from)
+{
+	std::array<int, N> match{};
+	std::array<size_t, 3> next{};
+	for(size_t op = 0; op < N; op++)
+	{
+		match[op] = -1;
+		if(from[op] == to[op])
+		{
+			match[op] = static_cast<int>(op);
+			continue;
+		}
+		for(size_t step = 0, at = next[to[op]]; step < N && match[op] < 0; step++, at++)
+		{
+			if(from[at % N] != to[op])
+				continue;
+			match[op] = static_cast<int>(at % N);
+			next[to[op]] = at + 1;
+		}
+	}
+	return match;
+}
+
+// Больше слышимых операторов — каждый тише: 3 дБ на удвоение, step — шагов на 3 дБ.
+template<size_t N>
+int CountLevel(const std::array<Role, N> &to, const std::array<Role, N> &from, int step)
+{
+	const auto count = [](const auto &roles) { return std::max(1.0, static_cast<double>(std::count(roles.begin(), roles.end(), Heard))); };
+	return static_cast<int>(std::lround(std::log2(count(to) / count(from)) * step));
+}
+
+inline std::array<Role, 8> Roles(const OFM8Patch &patch)
+{
+	std::array<Role, 8> roles{};
+	const uint8 used = patch.UsedMask();
+	for(size_t op = 0; op < roles.size(); op++)
+		roles[op] = !((used >> op) & 1) ? Unused : patch.ops[op].output ? Heard : Modulates;
+	return roles;
+}
+
+inline std::array<Role, 4> RolesYM(const OPN2Patch &patch)
+{
+	std::array<Role, 4> roles{};
+	for(size_t op = 0; op < roles.size(); op++)
+		roles[op] = patch[2 + op * 7] >= 120 ? Unused : ((Carriers[patch[0] & 7] >> op) & 1) ? Heard : Modulates;
+	return roles;
+}
+
+// Соединить прежний голос с новым: выбранные части — от нового.
+inline OFM8Patch Mix(const OFM8Patch &old, const OFM8Patch &fresh, uint32 parts)
+{
+	const bool scheme = (parts & PartScheme) != 0;
+	const OFM8Patch &other = scheme ? old : fresh;
+	OFM8Patch result = scheme ? fresh : old;
+	const auto to = Roles(result), from = Roles(other);
+	const auto match = MatchOperators(to, from);
+	const int quieter = CountLevel(to, from, 4);
+	// Часть берётся у второго голоса, если основа не тот, от кого она нужна.
+	const auto foreign = [&](uint32 part) { return ((parts & part) != 0) != scheme; };
+	for(size_t i = 0; i < OFM8Patch::Operators; i++)
+	{
+		if(match[i] < 0 || to[i] == Unused)
+			continue;
+		auto &op = result.ops[i];
+		const auto &source = other.ops[match[i]];
+		if(foreign(PartFrequencies))
+		{
+			op.ratio = source.ratio;
+			op.detune = source.detune;
+			op.beat = source.beat;
+			op.fixedHz = source.fixedHz;
+			op.flags = static_cast<uint8>((op.flags & ~OFM8Patch::OpFixed) | (source.flags & OFM8Patch::OpFixed));
+		}
+		if(foreign(PartLevels))
+		{
+			op.level = static_cast<uint8>(std::clamp(source.level + (to[i] == Heard ? quieter : 0), 0, static_cast<int>(OFM8Patch::MaxLevel) - 1));
+			op.levelScale = source.levelScale;
+			op.volumeLevel = source.volumeLevel;
+			op.scaleOffset = source.scaleOffset;
+			op.pan = source.pan;
+		}
+		if(foreign(PartEnvelopes))
+		{
+			op.attack = source.attack;
+			op.decay = source.decay;
+			op.sustainRate = source.sustainRate;
+			op.release = source.release;
+			op.reverb = source.reverb;
+			op.sustain = source.sustain;
+			op.rateScale = source.rateScale;
+			op.envShape = source.envShape;
+			op.envShift = source.envShift;
+		}
+		if(foreign(PartWaves))
+			op.wave = source.wave;
+	}
+	if(foreign(PartVibrato))
+	{
+		result.pitchLfoWave = other.pitchLfoWave;
+		result.ampLfoWave = other.ampLfoWave;
+		result.pitchLfoRate = other.pitchLfoRate;
+		result.ampLfoRate = other.ampLfoRate;
+		result.pitchLfoDepth = other.pitchLfoDepth;
+		result.ampLfoDepth = other.ampLfoDepth;
+	}
+	return result;
+}
+
+// Голос YM и то, чего нет в самом патче: у YM2414 форма волны, тонкий множитель и
+// сдвиг огибающей (по два байта на оператор, как в регистрах).
+inline OPN2Patch Mix(const OPN2Patch &old, const OPN2Patch &fresh, uint32 parts, const OPZExtra &oldExtra, OPZExtra &extra)
+{
+	const bool scheme = (parts & PartScheme) != 0;
+	const OPN2Patch &other = scheme ? old : fresh;
+	OPN2Patch result = scheme ? fresh : old;
+	const OPZExtra freshExtra = extra;
+	const OPZExtra &otherExtra = scheme ? oldExtra : freshExtra;
+	if(!scheme)
+		extra = oldExtra;
+	const auto to = RolesYM(result), from = RolesYM(other);
+	const auto match = MatchOperators(to, from);
+	const int quieter = CountLevel(to, from, 4);
+	const auto foreign = [&](uint32 part) { return ((parts & part) != 0) != scheme; };
+	const auto take = [](uint8 &value, uint8 source, uint8 mask) { value = static_cast<uint8>((value & ~mask) | (source & mask)); };
+	for(int i = 0; i < 4; i++)
+	{
+		if(match[i] < 0 || to[i] == Unused)
+			continue;
+		uint8 *reg = &result[1 + i * 7];
+		const uint8 *source = &other[1 + match[i] * 7];
+		if(foreign(PartFrequencies))
+		{
+			reg[0] = source[0];
+			take(reg[4], source[4], 0xC0);
+			take(extra[i], otherExtra[match[i]], 0x0F);
+		}
+		if(foreign(PartLevels))
+			reg[1] = static_cast<uint8>(std::clamp(source[1] + (to[i] == Heard ? quieter : 0), 0, 127));
+		if(foreign(PartEnvelopes))
+		{
+			reg[2] = source[2];
+			take(reg[3], source[3], 0x1F);
+			take(reg[4], source[4], 0x3F);
+			reg[5] = source[5];
+			reg[6] = source[6];
+			extra[4 + i] = otherExtra[4 + match[i]];
+		}
+		if(foreign(PartWaves))
+			take(extra[i], otherExtra[match[i]], 0x70);
+		if(foreign(PartVibrato))
+			take(reg[3], source[3], 0x80);
+	}
+	return result;
+}
+
+// Пара операторов OPL. pair — вторая пара четырёхоператорного голоса или обе в нём:
+// бит соединения там значит другое, слышен только второй оператор.
+inline OPLPatch Mix(const OPLPatch &old, const OPLPatch &fresh, uint32 parts, bool fourOp)
+{
+	const bool scheme = (parts & PartScheme) != 0;
+	const OPLPatch &other = scheme ? old : fresh;
+	OPLPatch result = scheme ? fresh : old;
+	const auto roles = [fourOp](const OPLPatch &patch) { return std::array<Role, 2>{{!fourOp && (patch[10] & 1) ? Heard : Modulates, Heard}}; };
+	const auto to = roles(result), from = roles(other);
+	const auto match = MatchOperators(to, from);
+	const int quieter = CountLevel(to, from, 4);
+	const auto foreign = [&](uint32 part) { return ((parts & part) != 0) != scheme; };
+	const auto take = [](uint8 &value, uint8 source, uint8 mask) { value = static_cast<uint8>((value & ~mask) | (source & mask)); };
+	for(int i = 0; i < 2; i++)
+	{
+		if(match[i] < 0)
+			continue;
+		const int at = match[i];
+		if(foreign(PartFrequencies))
+			take(result[i], other[at], 0x0F);
+		if(foreign(PartLevels))
+			result[2 + i] = static_cast<uint8>((other[2 + at] & 0xC0) | std::clamp((other[2 + at] & 0x3F) + (to[i] == Heard ? quieter : 0), 0, 63));
+		if(foreign(PartEnvelopes))
+		{
+			take(result[i], other[at], 0x30);
+			result[4 + i] = other[4 + at];
+			result[6 + i] = other[6 + at];
+		}
+		if(foreign(PartWaves))
+			result[8 + i] = other[8 + at];
+		if(foreign(PartVibrato))
+			take(result[i], other[at], 0xC0);
+	}
+	return result;
+}
 
 inline Generator &Random()
 {

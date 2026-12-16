@@ -181,6 +181,7 @@ END_MESSAGE_MAP()
 OFM8InstrDlg::OFM8InstrDlg(CWnd &parent)
 	: m_parent{parent}
 {
+	RandomSound::LoadChoices();
 	const CString className = AfxRegisterWndClass(CS_DBLCLKS, ::LoadCursor(nullptr, IDC_ARROW));
 	CreateEx(WS_EX_CONTROLPARENT, className, _T("OFM8"), WS_CHILD | WS_CLIPCHILDREN, CRect(0, 0, 10, 10), &parent, 0);
 	m_edit.Create(WS_CHILD | WS_BORDER | ES_AUTOHSCROLL | ES_CENTER, CRect(0, 0, 10, 10), this, EditId);
@@ -361,7 +362,8 @@ void OFM8InstrDlg::Layout()
 	button(Kind::Random, 6, 5, 36);
 	button(Kind::RandomKind, 46, 5, 62);
 	m_cells.back().style = Style::Choice;
-	button(Kind::Init, 112, 5, 36);
+	button(Kind::RandomMix, 111, 5, 25);
+	button(Kind::Init, 141, 5, 36);
 	m_graphRect = box(6, 23, 398, 100);
 
 	constexpr int panel = 127, left = 14, right = 208;
@@ -811,6 +813,7 @@ CString OFM8InstrDlg::ValueText(const Cell &cell) const
 	case Kind::Mute: return _T("Mute");
 	case Kind::Solo: return _T("Solo");
 	case Kind::Random: return _T("Random");
+	case Kind::RandomMix: return _T("Mix");
 	case Kind::Init: return _T("Init");
 	case Kind::Advanced: return _T("Advanced");
 	case Kind::Input:
@@ -898,6 +901,7 @@ CString OFM8InstrDlg::HintText(const Cell &cell) const
 	case Kind::Advanced: return _T("Show every setting of the operator, the settings of the whole voice and the strength of all links");
 	case Kind::Random: return _T("Random instrument (undo with Ctrl+Z)");
 	case Kind::RandomKind: return _T("What the Random button makes. The kinds are modelled on real instruments, \"Anything goes\" is pure chance.");
+	case Kind::RandomMix: return RandomSound::MixTooltip;
 	case Kind::Init: return _T("Start over with a simple voice (undo with Ctrl+Z)");
 	default: return _T("Drag a slider or turn the wheel over it, Shift: fine steps. Double-click: type a number. Right-click: reset.");
 	}
@@ -1750,7 +1754,10 @@ void OFM8InstrDlg::ShowChoices(const Cell &cell)
 		CPoint point(cell.control.left, cell.control.bottom);
 		ClientToScreen(&point);
 		if(const int picked = menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RETURNCMD | TPM_NONOTIFY, point.x, point.y, this); picked > 0)
+		{
 			RandomSound::ChosenKind = picked - 2;
+			RandomSound::SaveChoices();
+		}
 		Invalidate(FALSE);
 		return;
 	}
@@ -1858,6 +1865,7 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 	{
 	case Kind::None: return;
 	case Kind::Random: Randomize(); return;
+	case Kind::RandomMix: RandomSound::ShowMixMenu(*this, cell.control, RandomSound::AllWaves, false); return;
 	case Kind::Init:
 		if(m_holder)
 		{
@@ -2105,10 +2113,11 @@ bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
 
 void OFM8InstrDlg::Randomize()
 {
-	if(!m_holder)
+	if(!m_holder || !RandomSound::Parts)
 		return;
 	OFM8Patch patch = RandomSound::ChosenKind == RandomSound::Wild ? RandomWild() : RandomVoice(RandomSound::Random().PickKind(RandomSound::ChosenKind));
 	patch.gain = m_patch.gain;
+	patch = RandomSound::Mix(m_patch, patch, RandomSound::Parts);
 	PrepareUndo();
 	m_patch = patch;
 	SelectPlaced();
@@ -2188,7 +2197,8 @@ OFM8Patch OFM8InstrDlg::RandomWild()
 		{
 			auto &op = patch.ops[i];
 			const bool heard = i == carrier;
-			op.wave = static_cast<uint8>(rnd(0, 2) ? rnd(0, OFM8Patch::WaveSaw) : OFM8Patch::WaveSine);
+			const int wave = rnd(0, 2) ? rnd(0, OFM8Patch::WaveSaw) : 0;
+			op.wave = static_cast<uint8>(((RandomSound::WaveMask >> wave) & 1) ? wave : 0);
 			op.ratio = static_cast<uint16>(heard ? (rnd(0, 3) ? 1024 : 2048) : Ratios[rnd(0, static_cast<int>(std::size(Ratios)) - 1)]);
 			op.detune = static_cast<int16>(rnd(-600, 600));
 			op.level = static_cast<uint8>(heard ? rnd(2, 10) + branches * 3 : rnd(24, 56));

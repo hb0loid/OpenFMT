@@ -199,6 +199,7 @@ class OPLInstrDlg : public DialogBase
 	CSliderCtrl m_extraSlider[4];
 	CButton m_randomButton;
 	CComboBox m_randomKind;
+	CButton m_randomMix;
 	FMAlgorithmView m_algorithmView;
 	FMEnvelopeView m_envelopeView[4];
 	// Прослушивание: мьют и соло операторов (не сохраняются в файл).
@@ -248,6 +249,8 @@ class OPLInstrDlg : public DialogBase
 	void Randomize();
 	void RandomizeWild();
 	void StoreOPLVoice(OPLPatch first, OPLPatch second);
+	void StoreYMVoice(const OPN2Patch &fresh, OPZExtra extra, uint8 vibrato);
+	void OnRandomMix();
 	void OnRandomKind();
 
 public:

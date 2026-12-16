@@ -53,7 +53,7 @@ protected:
 		VoicePitchWave, VoicePitchRate, VoicePitchDepth, VoiceAmpWave, VoiceAmpRate, VoiceAmpDepth, VoiceKeySync, VoiceLfoUnits,
 		NumVoiceRows
 	};
-	enum class Kind : uint8 { None, Operator, Voice, Input, Output, Pan, Mute, Solo, Random, RandomKind, Init, Advanced };
+	enum class Kind : uint8 { None, Operator, Voice, Input, Output, Pan, Mute, Solo, Random, RandomKind, RandomMix, Init, Advanced };
 	// Link — клетка таблицы связей, Wave — картинка формы волны.
 	enum class Style : uint8 { Button, Slider, Choice, Check, Link, Wave };
 	struct Cell

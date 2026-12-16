@@ -80,6 +80,7 @@ protected:
 	void RandomizeKind(PSGPatch &patch, int kind);
 	void RandomizeWild(PSGPatch &patch);
 	void OnRandomKind();
+	void OnRandomMix();
 	// Обработчики диапазона получают номер элемента, а правка всегда читает
 	// все поля разом, поэтому номер здесь не нужен.
 	void OnFieldChanged(UINT) { ParamsChanged(); }
