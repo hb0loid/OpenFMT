@@ -136,6 +136,56 @@ public:
 		return patch;
 	}
 
+	// Формы волны OFM8 для четырёхоператорного голоса, сделанного из синусов. У голоса одна
+	// форма на слышимые операторы и одна на модуляторы: так звук остаётся цельным.
+	void Waves(OFM8Patch &patch, int kind)
+	{
+		// Насколько часто форма встречается: мягкие звуки, плотные, низкие и шумные удары.
+		// Опора — настоящие голоса OPL и YM2414; треугольника, пилы и шума там нет.
+		enum { Soft, Full, Thump, Noisy };
+		static constexpr uint8 Weights[4][2][OFM8Patch::NumWaves] =
+		{
+			// син ½ |син| ¼ 2× |2×| квадр произв; YM2414: четыре; треуг пила шум
+			{{0, 4, 5, 1, 3, 1, 0, 0, 4, 2, 1, 1, 4, 0, 0}, {0, 3, 1, 0, 1, 0, 0, 0, 5, 1, 0, 0, 5, 0, 0}},
+			{{0, 5, 5, 2, 4, 2, 4, 1, 5, 2, 2, 2, 3, 3, 0}, {0, 4, 1, 2, 4, 2, 4, 1, 4, 3, 1, 0, 4, 5, 0}},
+			{{0, 3, 2, 1, 2, 1, 3, 1, 2, 1, 0, 0, 3, 1, 1}, {0, 2, 0, 0, 0, 0, 2, 0, 3, 0, 0, 0, 5, 0, 0}},
+			{{0, 2, 4, 0, 1, 1, 4, 1, 1, 0, 0, 0, 1, 2, 6}, {0, 1, 0, 0, 1, 0, 5, 0, 1, 0, 0, 0, 2, 0, 4}},
+		};
+		const int family = (kind == Keys || kind == Bell || kind == Woodwind || kind == Organ) ? Soft
+			: (kind == Kick || kind == Percussion) ? Thump : (kind == Snare || kind == HiHat || kind == Effect) ? Noisy : Full;
+		std::array<uint8, 2> waves;
+		for(int heard = 0; heard < 2; heard++)
+		{
+			const auto &weights = Weights[family][heard];
+			std::discrete_distribution<int> distribution(std::begin(weights), std::end(weights));
+			waves[heard] = static_cast<uint8>(distribution(m_rng));
+		}
+		// Клавиши и колокольчик держатся на чистом тоне, у них меняются в основном модуляторы.
+		const bool carriers = Int(0, 99) < ((kind == Keys || kind == Bell) ? 20 : 55), modulators = !carriers || Int(0, 99) < 60;
+		for(int i = 0; i < 4; i++)
+		{
+			auto &op = patch.ops[i];
+			const bool heard = op.output != 0;
+			if(!(heard ? carriers : modulators) || op.level >= OFM8Patch::MaxLevel || OneIn(4))
+				continue;
+			const uint8 wave = waves[heard ? 1 : 0];
+			op.wave = wave;
+			// Богатая обертонами форма громче и сильнее модулирует, чем синус.
+			int quieter = 0;
+			switch(wave)
+			{
+			case OFM8Patch::WaveSquare: quieter = heard ? 4 : 7; break;
+			case OFM8Patch::WaveSaw: quieter = heard ? 1 : 5; break;
+			case OFM8Patch::WaveDerivedSquare: quieter = heard ? 2 : 4; break;
+			case OFM8Patch::WaveNoise: quieter = 4; break;
+			}
+			op.level = static_cast<uint8>(std::min<int>(op.level + quieter, OFM8Patch::MaxLevel - 1));
+			// Эти две формы повторяются дважды за период: без поправки голос уходит на октаву вверх.
+			if(heard && (wave == OFM8Patch::WaveAbsSine || wave == OFM8Patch::WavePulseSine))
+				op.ratio = std::max<uint16>(op.ratio / 2, 1);
+		}
+	}
+
 private:
 	template<size_t N, typename Group>
 	const Group &Pick(const Group (&groups)[N], int kind)

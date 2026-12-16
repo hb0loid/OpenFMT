@@ -2126,12 +2126,17 @@ OFM8Patch OFM8InstrDlg::RandomVoice(int kind)
 	sample.uFlags.set(CHN_ADLIB);
 	sample.isOPN2 = true;
 	sample.opn2 = random.YM(kind, false);
-	const OFM8Patch first = FMToOFM8::FromYM(sample);
+	OFM8Patch first = FMToOFM8::FromYM(sample);
+	random.Waves(first, kind);
 	// Слой либо повторяет первый с расстройкой, либо другой голос того же вида.
 	const bool layered = random.OneIn(wide ? 1 : 2), chorus = layered && !drum && random.OneIn(2);
+	OFM8Patch second = first;
 	if(!chorus)
+	{
 		sample.opn2 = random.YM(kind, false);
-	const OFM8Patch second = FMToOFM8::FromYM(sample);
+		second = FMToOFM8::FromYM(sample);
+		random.Waves(second, kind);
+	}
 
 	OFM8Patch patch;
 	const int detune = wide ? random.Int(150, 700) : 0, pan = wide && random.OneIn(2) ? random.Int(8, 28) : 0;
@@ -2154,13 +2159,6 @@ OFM8Patch OFM8InstrDlg::RandomVoice(int kind)
 			if(layered)
 				op.level = static_cast<uint8>(std::min<int>(op.level + 4 + (layer && !chorus ? 4 : 0), OFM8Patch::MaxLevel));
 		}
-	}
-	// Иногда у одного из модуляторов не синус.
-	if(!drum && random.OneIn(3))
-	{
-		auto &op = patch.ops[random.Int(0, 3)];
-		if(!op.output)
-			op.wave = static_cast<uint8>(random.Int(OFM8Patch::WaveHalfSine, OFM8Patch::WaveSaw));
 	}
 	if(random.HasVibrato(kind))
 	{
@@ -2190,7 +2188,7 @@ OFM8Patch OFM8InstrDlg::RandomWild()
 		{
 			auto &op = patch.ops[i];
 			const bool heard = i == carrier;
-			op.wave = static_cast<uint8>(rnd(0, 3) ? OFM8Patch::WaveSine : rnd(0, OFM8Patch::WaveSaw));
+			op.wave = static_cast<uint8>(rnd(0, 2) ? rnd(0, OFM8Patch::WaveSaw) : OFM8Patch::WaveSine);
 			op.ratio = static_cast<uint16>(heard ? (rnd(0, 3) ? 1024 : 2048) : Ratios[rnd(0, static_cast<int>(std::size(Ratios)) - 1)]);
 			op.detune = static_cast<int16>(rnd(-600, 600));
 			op.level = static_cast<uint8>(heard ? rnd(2, 10) + branches * 3 : rnd(24, 56));
