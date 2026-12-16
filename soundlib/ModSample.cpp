@@ -135,6 +135,7 @@ void ModSample::Initialize(MODTYPE type)
 {
 	fmOplVolume = {};
 	fmOplKsl = {};
+	fmOpLock = 0;
 	fmLevelMacro.reset();
 	isOPN2 = false;
 	isOPM = false;
@@ -666,6 +667,7 @@ void ModSample::SetAdlib(bool enable, OPLPatch patch)
 {
 	fmOplVolume = {};
 	fmOplKsl = {};
+	fmOpLock = 0;
 	fmLevelMacro.reset();
 	isOPN2 = false;
 	isOPM = false;

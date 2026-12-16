@@ -274,6 +274,7 @@ inline bool Convert(ModSample &sample, const std::array<uint16, ChipKinds> &chip
 		patch.gain = GainUnits(patch.gain * 0.25 + 20.0 * std::log10(source / target));
 	const auto macros = sample.fmMacros;
 	const uint8 mute = sample.fmOpMute;
+	patch.locked = sample.fmOpLock;
 	sample.SetAdlib(true);
 	sample.fmMacros = macros;
 	sample.fmOpMute = mute;

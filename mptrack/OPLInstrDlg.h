@@ -47,13 +47,33 @@ public:
 	std::function<void(int connections)> m_connect;
 	// Правая кнопка: соло, с Shift — мьют.
 	std::function<void(int op, bool mute)> m_toggleOperator;
+	// Замок от Random; копия звука оператора другому или обмен.
+	std::function<void(int op)> m_toggleLock;
+	std::function<void(int from, int to, bool swap)> m_copy;
+	// Надписи на узле: частота, громкость и её полоска (0…1).
+	struct NodeText
+	{
+		CString ratio, loudness;
+		float level = 0.0f;
+		bool silent = false;
+	};
+	void SetTexts(std::array<NodeText, 4> texts);
+	void SetLocked(uint8 mask);
+	// Громкость операторов прямо сейчас: узлы и провода светятся.
+	void SetActivity(const std::array<uint8, 4> &activity);
 
 protected:
 	int m_algorithm = 0, m_feedback = 0;
 	bool m_opl = false, m_fourOp = false;
 	int m_selected = 0;
 	std::array<uint8, 4> m_waves{};
-	uint8 m_muted = 0;
+	uint8 m_muted = 0, m_locked = 0;
+	std::array<NodeText, 4> m_texts;
+	std::array<uint8, 4> m_activity{};
+	DWORD m_activityTime = 0;
+	int m_hover = -1;  // оператор под мышью
+	bool m_hoverLock = false, m_tracking = false;
+	bool m_copying = false, m_swapping = false;  // тянут с Ctrl или Shift
 	// Соединения, которые умеет чип.
 	int OptionCount() const;
 	const void *OptionAlgo(int index) const;
@@ -64,14 +84,16 @@ protected:
 	struct Geometry;
 	Geometry GetGeometry() const;
 	int NodeAt(const Geometry &g, CPoint point) const;
+	int LockAt(const Geometry &g, CPoint point) const;
 	int FindConnection(int from, int to) const;
-	void PaintInteractive(CDC &dc);
+	void PaintInteractive(CPaintDC &dc);
 	afx_msg void OnPaint();
 	afx_msg void OnLButtonDown(UINT flags, CPoint point);
 	afx_msg void OnRButtonUp(UINT flags, CPoint point);
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg void OnLButtonUp(UINT flags, CPoint point);
 	afx_msg void OnCaptureChanged(CWnd *wnd);
+	afx_msg void OnMouseLeave();
 	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hitTest, UINT message);
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
 	DECLARE_MESSAGE_MAP()
@@ -215,6 +237,28 @@ class OPLInstrDlg : public DialogBase
 	CButton m_opMuteButton[4], m_opSoloButton[4];
 	uint8 *m_opMute = nullptr;
 	uint8 m_muteBits = 0, m_soloBits = 0;
+	// Замок от Random, хранится в сэмпле.
+	CButton m_lockButton, m_copyButton, m_pasteButton;
+	uint8 *m_opLock = nullptr;
+	uint8 LockedOperators() const;
+	void ShowLocks();
+	void OnToggleLock(int op);
+	void OnLockButton() { OnToggleLock(m_selectedOp); }
+	// Звук одного оператора; скопированный — общий для всех открытых песен.
+	struct OperatorSound
+	{
+		enum Chip : uint8 { ChipOPL, ChipOPN2, ChipOPM, ChipOPZ } chip = ChipOPL;
+		std::array<uint8, 13> data{};  // регистры оператора, у YM2414 с дополнительными
+		bool operator==(const OperatorSound &) const = default;
+	};
+	inline static std::unique_ptr<const OperatorSound> m_copiedOPL, m_copiedYM;
+	OperatorSound GetSound(int op) const;
+	void SetSound(int op, const OperatorSound &sound);
+	void SoundChanged();
+	void OnCopyOperator();
+	void OnPasteOperator();
+	void CopyOperator(int from, int to, bool swap);
+	CString YMFrequencyText(const OPN2Patch &patch, int op) const;
 	void OnOperatorListen(UINT id);
 	void ApplyOperatorListen();
 	void ShowOperatorListen(uint8 *opMute);
@@ -267,9 +311,9 @@ public:
 	~OPLInstrDlg();
 	void SetEnabled(bool enabled);
 	// pair и release — вторая половина голоса OPL3 и скорости отпускания.
-	void SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pair, OPLVoiceExtra *release, uint8 *opMute);
+	void SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pair, OPLVoiceExtra *release, uint8 *opMute, uint8 *opLock);
 	// opz — данные YM2414, если инструмент для него (иначе nullptr).
-	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr, OPZTrack *opzTrack = nullptr);
+	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr, OPZTrack *opzTrack = nullptr, uint8 *opLock = nullptr);
 	bool IsOPN2() const { return m_isOPN2; }
 	// Где огибающие звучащей ноты.
 	void SetOperatorStates(const FMOperatorStates &states);

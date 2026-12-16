@@ -661,6 +661,42 @@ inline OPLPatch Mix(const OPLPatch &old, const OPLPatch &fresh, uint32 parts, bo
 	return result;
 }
 
+// То же с запертыми операторами (бит 0 — первый): они и соединение голоса остаются
+// как есть. Обратная связь принадлежит первому оператору.
+inline OPN2Patch MixUnlocked(const OPN2Patch &old, const OPN2Patch &fresh, uint32 parts, const OPZExtra &oldExtra, OPZExtra &extra, uint8 locked)
+{
+	if(!(locked & 0x0F))
+		return Mix(old, fresh, parts, oldExtra, extra);
+	OPN2Patch result = Mix(old, fresh, parts & ~PartScheme, oldExtra, extra);
+	if((parts & PartScheme) && !(locked & 1))
+		result[0] = static_cast<uint8>((result[0] & ~0x38) | (fresh[0] & 0x38));
+	for(size_t op = 0; op < 4; op++)
+	{
+		if(!((locked >> op) & 1))
+			continue;
+		std::copy_n(old.begin() + 1 + op * 7, 7, result.begin() + 1 + op * 7);
+		extra[op] = oldExtra[op];
+		extra[4 + op] = oldExtra[4 + op];
+	}
+	return result;
+}
+
+// Пара операторов OPL; anyLocked — в голосе заперт хоть один, пусть и в другой паре.
+inline OPLPatch MixUnlocked(const OPLPatch &old, const OPLPatch &fresh, uint32 parts, bool fourOp, uint8 locked, bool anyLocked)
+{
+	if(!anyLocked)
+		return Mix(old, fresh, parts, fourOp);
+	OPLPatch result = Mix(old, fresh, parts & ~PartScheme, fourOp);
+	if((parts & PartScheme) && !(locked & 1))
+		result[10] = static_cast<uint8>((result[10] & ~0x0E) | (fresh[10] & 0x0E));
+	for(size_t op = 0; op < 2; op++)
+	{
+		for(size_t value = op; value < 10 && ((locked >> op) & 1); value += 2)
+			result[value] = old[value];
+	}
+	return result;
+}
+
 inline Generator &Random()
 {
 	static Generator generator;

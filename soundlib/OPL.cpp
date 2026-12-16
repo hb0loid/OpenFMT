@@ -1121,13 +1121,14 @@ void OPL::GetOperatorStates(CHANNELINDEX c, FMOperatorStates &states) const
 		const Opal *opl = OplChip(voice / OPL_CHANNELS);
 		if(!opl)
 			continue;
-		int stage = 0, level = 0;
-		opl->OperatorState(voice % OPL_CHANNELS, op & 1, stage, level);
+		int stage = 0, level = 0, total = 0;
+		opl->OperatorState(voice % OPL_CHANNELS, op & 1, stage, level, total);
 		FMOperatorState state;
 		state.strike = m_strike[oplCh];
 		state.envelope = static_cast<uint16>(std::clamp(level, 0, 0x1FF) * 2);
 		if(stage >= 0)
 			state.stage = static_cast<FMOperatorState::Stage>(FMOperatorState::Attack + stage);
+		state.SetLoudness(total * 2);
 		states[op].Merge(state);
 	}
 }

@@ -60,6 +60,7 @@ class Opal {
 
             void            SetMuted(bool on) {  Muted = on;  }
             int             GetStage() const {  return EnvelopeStage;  }
+            int             GetTotal() const {  return Muted ? 0x1FF : EnvelopeLevel + OutputLevel + KeyScaleLevel;  }
             int             GetLevel() const {  return EnvelopeLevel;  }
             void            SetKeyOn(bool on);
             void            SetTremoloEnable(bool on);
@@ -183,8 +184,8 @@ class Opal {
         void                SetSampleRate(int sample_rate);
         void                Port(uint16_t reg_num, uint8_t val);
         void                Sample(int16_t *left, int16_t *right);
-        // Стадия (Env*) и ослабление огибающей оператора 0–$1FF — для редактора.
-        void                OperatorState(int ch, int op, int &stage, int &level) const {  const Operator *o = Chan[ch].GetOperator(op); stage = o->GetStage(); level = o->GetLevel();  }
+        // Стадия (Env*), ослабление огибающей оператора 0–$1FF и вместе с уровнем — для редактора.
+        void                OperatorState(int ch, int op, int &stage, int &level, int &total) const {  const Operator *o = Chan[ch].GetOperator(op); stage = o->GetStage(); level = o->GetLevel(); total = o->GetTotal();  }
         void                MuteOperator(int ch, int op, bool mute) {  Chan[ch].GetOperator(op)->SetMuted(mute);  }
         // Отсчёт одного канала в стерео, с той же интерполяцией, что и последний
         // Sample(): для канала, уведённого во вход плагина, и для осциллографов.

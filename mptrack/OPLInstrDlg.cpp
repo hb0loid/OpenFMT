@@ -30,6 +30,7 @@
 #if MPT_COMPILER_MSVC
 #pragma warning(pop)
 #endif
+#include "FMNodePaint.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -67,10 +68,7 @@ constexpr Algo opl4Algos[4] =
 };
 constexpr uint8 carriersOPL4[4] = {0x08, 0x09, 0x0A, 0x0D};
 
-Gdiplus::Color GdipColor(COLORREF c, int alpha = 255)
-{
-	return Gdiplus::Color(static_cast<BYTE>(alpha), GetRValue(c), GetGValue(c), GetBValue(c));
-}
+using FMNodes::GdipColor;
 
 }  // namespace
 
@@ -149,6 +147,7 @@ BEGIN_MESSAGE_MAP(FMAlgorithmView, CWnd)
 	ON_WM_MOUSEMOVE()
 	ON_WM_LBUTTONUP()
 	ON_WM_CAPTURECHANGED()
+	ON_WM_MOUSELEAVE()
 	ON_WM_SETCURSOR()
 END_MESSAGE_MAP()
 
@@ -229,6 +228,24 @@ void FMAlgorithmView::SetMuted(uint8 mask)
 }
 
 
+void FMAlgorithmView::SetLocked(uint8 mask)
+{
+	if(mask == m_locked)
+		return;
+	m_locked = mask;
+	if(m_hWnd)
+		Invalidate(FALSE);
+}
+
+
+void FMAlgorithmView::SetTexts(std::array<NodeText, 4> texts)
+{
+	m_texts = std::move(texts);
+	if(m_hWnd)
+		Invalidate(FALSE);
+}
+
+
 int FMAlgorithmView::OptionCount() const
 {
 	return m_fourOp ? 4 : m_opl ? 2 : 8;
@@ -254,10 +271,28 @@ struct FMAlgorithmView::Geometry
 	int textHeight = 13, numOps = 0, options = 0;
 	const Algo *algo = nullptr;
 	uint8 carriers = 0;
-	double nodeW = 0, nodeH = 0;
+	float nodeW = 0, nodeH = 0, port = 0, lock = 0, loop = 0, unit = 1;
+	float lastColumn = 0;     // правый край последнего столбца
 	Gdiplus::PointF node[4];  // середины
 	Gdiplus::RectF out;
 	CRect option[8];
+
+	// Провод от оператора к оператору; to < 0 — на выход, to == from — обратная связь.
+	std::vector<Gdiplus::PointF> Wire(int from, int to) const
+	{
+		if(to == from)
+			return FMNodes::FeedbackLoop(node[from], nodeW, nodeH, loop);
+		const Gdiplus::PointF start(node[from].X + nodeW / 2, node[from].Y);
+		const Gdiplus::PointF end = to < 0 ? Gdiplus::PointF(out.X, out.Y + out.Height / 2) : Gdiplus::PointF(node[to].X - nodeW / 2, node[to].Y);
+		// К выходу — сначала прямо, мимо следующих столбцов.
+		const Gdiplus::PointF turn(to < 0 ? std::max(start.X, lastColumn) : start.X, start.Y);
+		const float bend = (end.X - turn.X) / 2;
+		std::vector<Gdiplus::PointF> curve{start};
+		if(turn.X > start.X)
+			curve.insert(curve.end(), {start, turn, turn});
+		curve.insert(curve.end(), {Gdiplus::PointF(turn.X + bend, turn.Y), Gdiplus::PointF(end.X - bend, end.Y), end});
+		return curve;
+	}
 };
 
 
@@ -287,11 +322,15 @@ FMAlgorithmView::Geometry FMAlgorithmView::GetGeometry() const
 	// Шаги одинаковы для всех схем, чтобы операторы не меняли размер при выборе другой.
 	const double outW = g.textHeight * 3.0, left = margin, right = optionsLeft - g.textHeight * 2.0;
 	const double rows = std::max(g.algo->rows, 1.0), maxRows = g.numOps == 2 ? 2 : std::max(rows, 3.0), maxCols = g.numOps == 2 ? 2 : 4;
-	const double colStep = std::min((right - left - outW) / maxCols, g.textHeight * 9.0);
+	const double colStep = std::min((right - left - outW) / maxCols, g.textHeight * 11.0);
 	const double loop = g.textHeight * 1.2;  // место для петли обратной связи
 	const double rowStep = std::min((bottom - margin - loop) / maxRows, g.textHeight * 4.0);
-	g.nodeW = std::min(colStep * 0.62, g.textHeight * 6.0);
-	g.nodeH = std::min(rowStep * 0.7, g.textHeight * 2.4);
+	g.unit = static_cast<float>(std::max(g.textHeight / 11.0, 1.0));
+	g.nodeW = static_cast<float>(std::min(colStep * 0.72, g.textHeight * 8.0));
+	g.nodeH = static_cast<float>(std::min(rowStep * 0.8, g.textHeight * 2.5));
+	g.port = std::clamp(g.nodeH * 0.2f, g.unit * 2.2f, g.unit * 4.5f);
+	g.lock = std::min(g.textHeight * 0.52f, g.nodeH * 0.42f);
+	g.loop = g.textHeight * 0.75f;
 	const double total = colStep * maxCols + outW;
 	const double x0 = left + std::max(0.0, (right - left - total) / 2.0), midY = margin + loop + (bottom - margin - loop) / 2.0;
 	const double shift = maxCols - g.algo->cols;  // схема прижата к выходу
@@ -299,9 +338,27 @@ FMAlgorithmView::Geometry FMAlgorithmView::GetGeometry() const
 	{
 		g.node[op].X = static_cast<float>(x0 + (g.algo->pos[op].col + shift) * colStep + g.nodeW / 2);
 		g.node[op].Y = static_cast<float>(midY + (g.algo->pos[op].row - (rows - 1) / 2.0) * rowStep);
+		g.lastColumn = std::max(g.lastColumn, g.node[op].X + g.nodeW / 2);
 	}
 	g.out = Gdiplus::RectF(static_cast<float>(x0 + maxCols * colStep), static_cast<float>(midY - g.textHeight), static_cast<float>(outW), g.textHeight * 2.0f);
 	return g;
+}
+
+
+void FMAlgorithmView::SetActivity(const std::array<uint8, 4> &activity)
+{
+	// Тридцати кадров в секунду хватает; тишина показывается сразу.
+	const DWORD now = ::GetTickCount();
+	if(activity == m_activity || (now - m_activityTime < 30 && activity != std::array<uint8, 4>{}))
+		return;
+	m_activity = activity;
+	m_activityTime = now;
+	if(!m_hWnd)
+		return;
+	CRect nodes;
+	GetClientRect(nodes);
+	nodes.right = GetGeometry().option[0].left - 1;
+	InvalidateRect(nodes, FALSE);
 }
 
 
@@ -309,7 +366,19 @@ int FMAlgorithmView::NodeAt(const Geometry &g, CPoint point) const
 {
 	for(int op = 0; op < g.numOps; op++)
 	{
-		if(std::abs(point.x - g.node[op].X) <= g.nodeW / 2 && std::abs(point.y - g.node[op].Y) <= g.nodeH / 2)
+		if(std::abs(point.x - g.node[op].X) <= g.nodeW / 2 + g.port * 1.6f && std::abs(point.y - g.node[op].Y) <= g.nodeH / 2)
+			return op;
+	}
+	return -1;
+}
+
+
+// Замок на верхнем крае узла; виден у запертых и у того, кто под мышью.
+int FMAlgorithmView::LockAt(const Geometry &g, CPoint point) const
+{
+	for(int op = 0; op < g.numOps && m_toggleLock; op++)
+	{
+		if((((m_locked >> op) & 1) || m_hover == op) && std::hypot(point.x - g.node[op].X, point.y - (g.node[op].Y - g.nodeH / 2)) <= g.lock)
 			return op;
 	}
 	return -1;
@@ -355,14 +424,21 @@ void FMAlgorithmView::OnRButtonUp(UINT flags, CPoint point)
 }
 
 
-void FMAlgorithmView::OnLButtonDown(UINT, CPoint point)
+void FMAlgorithmView::OnLButtonDown(UINT flags, CPoint point)
 {
 	if(!m_selectOperator)
 		return;
 	const Geometry g = GetGeometry();
+	if(const int lock = LockAt(g, point); lock >= 0)
+	{
+		m_toggleLock(lock);
+		return;
+	}
 	m_dragFrom = NodeAt(g, point);
 	if(m_dragFrom >= 0)
 	{
+		m_copying = m_copy && (flags & MK_CONTROL);
+		m_swapping = m_copy && !m_copying && (flags & MK_SHIFT);
 		m_dragPoint = point;
 		m_dragging = false;
 		SetCapture();
@@ -381,8 +457,23 @@ void FMAlgorithmView::OnLButtonDown(UINT, CPoint point)
 
 void FMAlgorithmView::OnMouseMove(UINT, CPoint point)
 {
+	if(!m_tracking)
+	{
+		TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, m_hWnd, 0};
+		m_tracking = ::TrackMouseEvent(&track) != FALSE;
+	}
 	if(m_dragFrom < 0)
+	{
+		const Geometry g = GetGeometry();
+		const int lock = LockAt(g, point), hover = lock >= 0 ? lock : NodeAt(g, point);
+		if(hover != m_hover || (lock >= 0) != m_hoverLock)
+		{
+			m_hover = hover;
+			m_hoverLock = lock >= 0;
+			Invalidate(FALSE);
+		}
 		return;
+	}
 	m_dragPoint = point;
 	if(NodeAt(GetGeometry(), point) != m_dragFrom)
 		m_dragging = true;
@@ -391,12 +482,23 @@ void FMAlgorithmView::OnMouseMove(UINT, CPoint point)
 }
 
 
+void FMAlgorithmView::OnMouseLeave()
+{
+	m_tracking = false;
+	if(m_hover < 0)
+		return;
+	m_hover = -1;
+	m_hoverLock = false;
+	Invalidate(FALSE);
+}
+
+
 void FMAlgorithmView::OnLButtonUp(UINT, CPoint point)
 {
 	if(m_dragFrom < 0)
 		return;
 	const int from = m_dragFrom;
-	const bool dragging = m_dragging;
+	const bool dragging = m_dragging, copying = m_copying, swapping = m_swapping;
 	ReleaseCapture();
 	if(!dragging)
 	{
@@ -405,6 +507,12 @@ void FMAlgorithmView::OnLButtonUp(UINT, CPoint point)
 	}
 	const Geometry g = GetGeometry();
 	const int to = NodeAt(g, point);
+	if(copying || swapping)
+	{
+		if(to >= 0 && to != from)
+			m_copy(from, to, swapping);
+		return;
+	}
 	const bool toOut = point.x >= g.out.X && point.x < g.option[0].left - g.textHeight / 2;
 	if((to >= 0 && to != from) || toOut)
 	{
@@ -418,7 +526,7 @@ void FMAlgorithmView::OnLButtonUp(UINT, CPoint point)
 void FMAlgorithmView::OnCaptureChanged(CWnd *)
 {
 	m_dragFrom = -1;
-	m_dragging = false;
+	m_dragging = m_copying = m_swapping = false;
 	Invalidate(FALSE);
 }
 
@@ -431,7 +539,7 @@ BOOL FMAlgorithmView::OnSetCursor(CWnd *wnd, UINT hitTest, UINT message)
 		::GetCursorPos(&point);
 		ScreenToClient(&point);
 		const Geometry g = GetGeometry();
-		bool hand = m_dragFrom >= 0 || NodeAt(g, point) >= 0;
+		bool hand = m_dragFrom >= 0 || NodeAt(g, point) >= 0 || LockAt(g, point) >= 0;
 		for(int i = 0; i < g.options; i++)
 			hand |= g.option[i].PtInRect(point) != FALSE;
 		if(hand)
@@ -444,7 +552,7 @@ BOOL FMAlgorithmView::OnSetCursor(CWnd *wnd, UINT hitTest, UINT message)
 }
 
 
-void FMAlgorithmView::PaintInteractive(CDC &dc)
+void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 {
 	CRect rect;
 	GetClientRect(rect);
@@ -457,65 +565,86 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 		frame = ::GetSysColor(COLOR_BTNSHADOW), accent = FMAccentColor();
 	mem.FillSolidRect(rect, back);
 	const Geometry geo = GetGeometry();
-	const float unit = static_cast<float>(std::max(geo.textHeight / 11.0, 1.0));
+	const float unit = geo.unit;
+	// Пока играет музыка, меняются только узлы.
+	const CRect part = dc.m_ps.rcPaint;
+	const bool options = part.right >= geo.option[0].left;
+	const bool copying = m_dragging && (m_copying || m_swapping);
+	const int over = m_dragging ? NodeAt(geo, m_dragPoint) : -1, target = over != m_dragFrom ? over : -1;
+	FMNodes::PaintGrid(mem, CRect(0, 0, geo.option[0].left - geo.textHeight / 2, rect.bottom - geo.textHeight), geo.textHeight, unit);
+	auto *oldFont = mem.SelectObject(CMainFrame::GetGUIFont());
+	mem.SetBkMode(TRANSPARENT);
 	{
 		Gdiplus::Graphics g(mem.m_hDC);
 		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 		g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-		Gdiplus::Pen accentPen(GdipColor(accent), unit * 1.5f), arrowPen(GdipColor(dim), unit * 1.5f);
-		Gdiplus::AdjustableArrowCap cap(4.0f, 4.0f);
-		arrowPen.SetCustomEndCap(&cap);
-		const float halfW = static_cast<float>(geo.nodeW / 2), halfH = static_cast<float>(geo.nodeH / 2);
-		const float outY = geo.out.Y + geo.out.Height / 2;
-		// Слышные операторы — к выходу.
+		Gdiplus::Pen accentPen(GdipColor(accent), unit * 1.5f);
+		Gdiplus::SolidBrush accentFill(GdipColor(accent, 50));
+		const auto wire = [&](int from, int to)
+		{
+			const bool silent = ((m_muted >> from) & 1) || m_texts[from].silent;
+			FMNodes::PaintWire(g, geo.Wire(from, to), unit * 2.2f, unit, to < 0, silent, false, FMNodes::Light(m_activity[from]), accent);
+		};
+		uint8 inputs = 0, outputs = geo.carriers;
+		if(m_feedback)
+		{
+			wire(0, 0);
+			inputs |= 1;
+			outputs |= 1;
+		}
 		for(int op = 0; op < geo.numOps; op++)
 		{
-			if(!((geo.carriers >> op) & 1))
-				continue;
-			const float x = geo.node[op].X + halfW, bend = (geo.out.X - x) / 2;
-			g.DrawBezier(&accentPen, x, geo.node[op].Y, x + bend, geo.node[op].Y, geo.out.X - bend, outY, geo.out.X, outY);
+			if((geo.carriers >> op) & 1)
+				wire(op, -1);
 		}
 		for(int e = 0; e < geo.algo->numEdges; e++)
 		{
-			const auto &from = geo.node[geo.algo->edges[e][0]], &to = geo.node[geo.algo->edges[e][1]];
-			g.DrawLine(&arrowPen, from.X + halfW, from.Y, to.X - halfW - unit, to.Y);
+			const auto *edge = geo.algo->edges[e];
+			wire(edge[0], edge[1]);
+			outputs |= static_cast<uint8>(1u << edge[0]);
+			inputs |= static_cast<uint8>(1u << edge[1]);
 		}
-		if(m_feedback)
+		if(m_dragging && !copying)
 		{
-			const float x = geo.node[0].X, y = geo.node[0].Y - halfH, w = halfW * 0.5f, h = geo.textHeight * 1.0f, head = unit * 3.5f;
-			// Наконечник отдельно: у пера он длиннее такого короткого отрезка и заваливается.
-			const float tip = y - unit * 1.5f;
-			const Gdiplus::PointF loop[4] = {{x + w, y}, {x + w, y - h}, {x - w, y - h}, {x - w, tip - head}};
-			Gdiplus::Pen loopPen(GdipColor(dim), unit * 1.5f);
-			loopPen.SetLineJoin(Gdiplus::LineJoinRound);
-			g.DrawLines(&loopPen, loop, 4);
-			const Gdiplus::PointF arrow[3] = {{x - w, tip}, {x - w - head, tip - head * 1.4f}, {x - w + head, tip - head * 1.4f}};
-			Gdiplus::SolidBrush arrowBrush(GdipColor(dim));
-			g.FillPolygon(&arrowBrush, arrow, 3);
+			const Gdiplus::PointF from(geo.node[m_dragFrom].X + geo.nodeW / 2, geo.node[m_dragFrom].Y), to(static_cast<float>(m_dragPoint.x), static_cast<float>(m_dragPoint.y));
+			const float bend = std::abs(to.X - from.X) / 2;
+			Gdiplus::Pen dash(GdipColor(accent), unit * 2.2f);
+			dash.SetDashStyle(Gdiplus::DashStyleDash);
+			g.DrawBezier(&dash, from.X, from.Y, from.X + bend, from.Y, to.X - bend, to.Y, to.X, to.Y);
 		}
-		Gdiplus::SolidBrush backBrush(GdipColor(back)), accentFill(GdipColor(accent, 50)), plainFill(GdipColor(text, 14));
 		for(int op = 0; op < geo.numOps; op++)
 		{
-			const bool muted = (m_muted >> op) & 1, heard = ((geo.carriers >> op) & 1) && !muted, selected = op == m_selected;
-			const Gdiplus::RectF box(geo.node[op].X - halfW, geo.node[op].Y - halfH, halfW * 2, halfH * 2);
-			g.FillRectangle(&backBrush, box);
-			g.FillRectangle(heard ? &accentFill : &plainFill, box);
-			Gdiplus::Pen border(GdipColor(selected ? text : heard ? accent : dim), selected ? unit * 2.5f : unit);
-			g.DrawRectangle(&border, box);
-			DrawOPLWave(g, m_waves[op], box.X + box.Width * 0.4f, geo.node[op].Y, box.Width * 0.48f, halfH * 0.55f, muted ? frame : heard ? accent : text, unit * 1.4f);
-			if(muted)
-				g.DrawLine(&border, box.X, box.Y + box.Height, box.X + box.Width, box.Y);
+			FMNodes::Node node;
+			node.number = op + 1;
+			node.at = geo.node[op];
+			node.width = geo.nodeW;
+			node.height = geo.nodeH;
+			node.port = geo.port;
+			node.lock = geo.lock;
+			node.unit = unit;
+			node.textHeight = geo.textHeight;
+			node.heard = (geo.carriers >> op) & 1;
+			node.silent = m_texts[op].silent;
+			node.muted = (m_muted >> op) & 1;
+			node.selected = op == m_selected;
+			node.locked = (m_locked >> op) & 1;
+			node.showLock = m_toggleLock && m_dragFrom < 0 && m_hover == op;
+			node.hotLock = m_hoverLock;
+			node.inputWired = (inputs >> op) & 1;
+			node.outputWired = (outputs >> op) & 1;
+			node.hotInput = !copying && target == op;
+			node.hotOutput = m_dragging && !copying && m_dragFrom == op;
+			node.activity = m_activity[op];
+			node.level = m_texts[op].level;
+			node.ratio = m_texts[op].ratio;
+			node.loudness = m_texts[op].loudness;
+			FMNodes::PaintNode(mem, g, node, accent, [wave = m_waves[op]](Gdiplus::Graphics &to, float x, float y, float w, float h, COLORREF color, float line) { DrawOPLWave(to, wave, x, y, w, h, color, line); });
 		}
 		g.FillRectangle(&accentFill, geo.out);
 		g.DrawRectangle(&accentPen, geo.out);
-		if(m_dragging && m_dragFrom >= 0)
-		{
-			Gdiplus::Pen dash(GdipColor(accent), unit * 2.0f);
-			dash.SetDashStyle(Gdiplus::DashStyleDash);
-			g.DrawLine(&dash, geo.node[m_dragFrom].X, geo.node[m_dragFrom].Y, static_cast<float>(m_dragPoint.x), static_cast<float>(m_dragPoint.y));
-		}
+		FMNodes::PaintPort(g, Gdiplus::PointF(geo.out.X, geo.out.Y + geo.out.Height / 2), geo.port, unit, true, false, accent);
 		// Картинки соединений.
-		for(int i = 0; i < geo.options; i++)
+		for(int i = 0; i < geo.options && options; i++)
 		{
 			const Algo &a = *static_cast<const Algo *>(OptionAlgo(i));
 			const uint8 carriers = OptionCarriers(i);
@@ -547,18 +676,8 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 		}
 	}
 	mem.Draw3dRect(rect, frame, frame);
-	auto *oldFont = mem.SelectObject(CMainFrame::GetGUIFont());
-	mem.SetBkMode(TRANSPARENT);
-	for(int op = 0; op < geo.numOps; op++)
-	{
-		CString num;
-		num.Format(_T("%d"), op + 1);
-		CRect r(static_cast<int>(geo.node[op].X - geo.nodeW / 2), static_cast<int>(geo.node[op].Y - geo.nodeH / 2), static_cast<int>(geo.node[op].X - geo.nodeW * 0.14), static_cast<int>(geo.node[op].Y + geo.nodeH / 2));
-		mem.SetTextColor(((m_muted >> op) & 1) ? dim : ((geo.carriers >> op) & 1) ? accent : text);
-		mem.DrawText(num, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-	}
 	// Номера алгоритмов YM: их знают по другим редакторам.
-	for(int i = 0; i < geo.options && !m_opl; i++)
+	for(int i = 0; i < geo.options && !m_opl && options; i++)
 	{
 		CString num;
 		num.Format(_T("%d"), i);
@@ -570,9 +689,23 @@ void FMAlgorithmView::PaintInteractive(CDC &dc)
 	mem.DrawText(_T("Out"), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 	mem.SetTextColor(dim);
 	CRect hint(geo.textHeight / 2, rect.bottom - geo.textHeight - 3, rect.right - 4, rect.bottom - 1);
-	mem.DrawText(_T("Blue operators are heard, grey ones change the tone. Click one to edit it, right-click: solo, Shift + right-click: mute, drag to connect, or pick a scheme on the right."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	CString help = _T("Blue operators are heard, grey ones change the tone. Drag one onto another or onto Out to connect, or pick a scheme on the right.");
+	if(copying)
+		help = m_swapping ? _T("Release on another operator: the two swap their sounds") : _T("Release on another operator: it gets the sound of this one");
+	else if(m_hover >= 0 && m_hoverLock)
+		help.Format(((m_locked >> m_hover) & 1) ? _T("Operator %d is locked: Random leaves it and the scheme as they are. Click to unlock.") : _T("Lock operator %d: Random will leave it and the scheme as they are"), m_hover + 1);
+	else if(m_hover >= 0)
+		help.Format(_T("Operator %d: click to edit, drag to connect, right-click: solo, Shift + right-click: mute, drag onto another with Ctrl: copy, with Shift: swap"), m_hover + 1);
+	mem.DrawText(help, hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	if(copying)
+	{
+		CRect box;
+		if(target >= 0)
+			box.SetRect(static_cast<int>(geo.node[target].X - geo.nodeW / 2), static_cast<int>(geo.node[target].Y - geo.nodeH / 2), static_cast<int>(geo.node[target].X + geo.nodeW / 2), static_cast<int>(geo.node[target].Y + geo.nodeH / 2));
+		FMNodes::PaintCopy(mem, rect, m_dragPoint, geo.textHeight, unit, accent, m_swapping, m_dragFrom, target, box);
+	}
 	mem.SelectObject(oldFont);
-	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
+	dc.BitBlt(part.left, part.top, part.Width(), part.Height(), &mem, part.left, part.top, SRCCOPY);
 	mem.SelectObject(oldBitmap);
 }
 
@@ -1195,6 +1328,10 @@ void OPLInstrDlg::SetOperatorStates(const FMOperatorStates &states)
 	// Редактор OPL показывает одну половину голоса в четыре оператора.
 	for(int i = 0; i < (m_isOPN2 ? 4 : 2); i++)
 		m_envelopeView[i].SetState(states[i + (!m_isOPN2 && m_secondPair ? 2 : 0)]);
+	std::array<uint8, 4> activity;
+	for(size_t i = 0; i < activity.size(); i++)
+		activity[i] = states[i].loudness;
+	m_algorithmView.SetActivity(activity);
 }
 
 
@@ -1216,6 +1353,147 @@ void OPLInstrDlg::ShowOperatorListen(uint8 *opMute)
 	m_muteBits = opMute ? *opMute : 0;
 	m_muteBits = MutedOperators();
 	ApplyOperatorListen();
+}
+
+
+uint8 OPLInstrDlg::LockedOperators() const
+{
+	const uint8 operators = (m_isOPN2 || (m_oplPair && *m_oplPair)) ? 0x0F : 0x03;
+	return m_opLock ? static_cast<uint8>(*m_opLock & operators) : uint8(0);
+}
+
+
+void OPLInstrDlg::ShowLocks()
+{
+	m_algorithmView.SetLocked(LockedOperators());
+	m_lockButton.SetCheck(((LockedOperators() >> m_selectedOp) & 1) ? BST_CHECKED : BST_UNCHECKED);
+	m_pasteButton.EnableWindow((m_isOPN2 ? m_copiedYM : m_copiedOPL) != nullptr);
+}
+
+
+void OPLInstrDlg::OnToggleLock(int op)
+{
+	if(!m_opLock)
+		return;
+	PrepareUndo();
+	*m_opLock = static_cast<uint8>(LockedOperators() ^ (1u << op));
+	ShowLocks();
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+}
+
+
+// Звук оператора без соединений. Обратная связь — свойство голоса и не копируется.
+OPLInstrDlg::OperatorSound OPLInstrDlg::GetSound(int op) const
+{
+	OperatorSound sound;
+	if(m_isOPN2)
+	{
+		sound.chip = m_opzExtra ? OperatorSound::ChipOPZ : m_isOPM ? OperatorSound::ChipOPM : OperatorSound::ChipOPN2;
+		std::copy_n(m_opn2Patch->begin() + 1 + op * 7, 7, sound.data.begin());
+		if(m_opzExtra)
+		{
+			sound.data[7] = (*m_opzExtra)[op];
+			sound.data[8] = (*m_opzExtra)[4 + op];
+		}
+		if(m_opzTrack)
+			std::copy_n(m_opzTrack->begin() + op * 4, 4, sound.data.begin() + 9);
+		return sound;
+	}
+	const OPLPatch &patch = op >= 2 ? **m_oplPair : *m_patch;
+	for(int i = 0; i < 5; i++)
+		sound.data[i] = patch[i * 2 + (op & 1)];
+	sound.data[5] = m_oplExtra ? (*m_oplExtra)[op] : OPLReleaseKeep;
+	return sound;
+}
+
+
+void OPLInstrDlg::SetSound(int op, const OperatorSound &sound)
+{
+	CriticalSection cs;
+	if(m_isOPN2)
+	{
+		const auto chip = m_opzExtra ? OperatorSound::ChipOPZ : m_isOPM ? OperatorSound::ChipOPM : OperatorSound::ChipOPN2;
+		auto data = sound.data;
+		if(chip != sound.chip)
+		{
+			// Другой чип YM: остаётся то, что есть у обоих.
+			if(sound.chip == OperatorSound::ChipOPZ && (data[2] & 0x20))
+				data[0] = 1;  // вместо фиксированной частоты — частота ноты
+			data[2] &= ~0x20;
+			if(chip == OperatorSound::ChipOPN2 || sound.chip == OperatorSound::ChipOPN2)
+			{
+				data[4] &= 0x3F;  // Detune 2
+				data[6] = 0;      // SSG-EG
+			}
+			std::fill(data.begin() + 7, data.end(), uint8(0));
+		}
+		std::copy_n(data.begin(), 7, m_opn2Patch->begin() + 1 + op * 7);
+		if(m_opzExtra)
+		{
+			(*m_opzExtra)[op] = data[7];
+			(*m_opzExtra)[4 + op] = data[8];
+		}
+		if(m_opzTrack)
+			std::copy_n(data.begin() + 9, 4, m_opzTrack->begin() + op * 4);
+		return;
+	}
+	OPLPatch patch = op >= 2 ? **m_oplPair : *m_patch;
+	for(int i = 0; i < 5; i++)
+		patch[i * 2 + (op & 1)] = sound.data[i];
+	// Формы OPL3 в S3M не живут.
+	if(m_sndFile.GetType() == MOD_TYPE_S3M)
+		patch[8 + (op & 1)] &= 3;
+	if(op >= 2)
+		*m_oplPair = std::make_shared<OPLPatch>(patch);
+	else
+		*m_patch = patch;
+	if(m_oplExtra)
+		(*m_oplExtra)[op] = sound.data[5];
+}
+
+
+// Патч поменялся: показать и сказать документу.
+void OPLInstrDlg::SoundChanged()
+{
+	if(m_isOPN2)
+		SetPatch(*m_opn2Patch, m_isOPM, *m_fmLfo, m_opMute, m_opzExtra, m_opzTrack, m_opLock);
+	else
+		ShowOPLPatch();
+	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+}
+
+
+void OPLInstrDlg::OnCopyOperator()
+{
+	if(m_isOPN2 ? !m_opn2Patch : !m_patch)
+		return;
+	(m_isOPN2 ? m_copiedYM : m_copiedOPL) = std::make_unique<const OperatorSound>(GetSound(m_selectedOp));
+	ShowLocks();
+}
+
+
+void OPLInstrDlg::OnPasteOperator()
+{
+	const auto &copied = m_isOPN2 ? m_copiedYM : m_copiedOPL;
+	if(!copied || (m_isOPN2 ? !m_opn2Patch : !m_patch) || *copied == GetSound(m_selectedOp))
+		return;
+	PrepareUndo();
+	SetSound(m_selectedOp, *copied);
+	SoundChanged();
+}
+
+
+void OPLInstrDlg::CopyOperator(int from, int to, bool swap)
+{
+	if(m_isOPN2 ? !m_opn2Patch : !m_patch)
+		return;
+	PrepareUndo();
+	const OperatorSound first = GetSound(from), second = GetSound(to);
+	SetSound(to, first);
+	if(swap)
+		SetSound(from, second);
+	m_selectedOp = to;
+	SoundChanged();
 }
 
 
@@ -1316,6 +1594,16 @@ void OPLInstrDlg::UpdateOPLHelp(const OPLPatch &patch)
 	else
 		m_algorithmView.SetOPL(connections != 0, feedback);
 	m_algorithmView.SetSelection(m_selectedOp, waves);
+	std::array<FMAlgorithmView::NodeText, 4> texts;
+	for(int op = 0; op < (fourOp ? 4 : 2); op++)
+	{
+		const OPLPatch &half = op >= 2 ? second : first;
+		const int multiple = half[op & 1] & OPL::MULTIPLE_MASK, level = half[2 + (op & 1)] & OPL::TOTAL_LEVEL_MASK;
+		texts[op].ratio.Format(_T("x%.4g"), multiple ? multiple : 0.5);
+		texts[op].loudness.Format(_T("%.4g"), level * -0.75 + 0.0);
+		texts[op].level = (63 - level) / 63.0f;
+	}
+	m_algorithmView.SetTexts(std::move(texts));
 	const uint8 carriers = fourOp ? FMAlgorithmView::OPL4Carriers(connections) : static_cast<uint8>(connections ? 0x03 : 0x02);
 
 	for(int op = 0; op < 2; op++)
@@ -1395,6 +1683,34 @@ CString OPLInstrDlg::LfoText(int field) const
 
 
 // Схема, подписи и значения показанного оператора.
+// Частота оператора YM словами: множитель, герцы или нота.
+CString OPLInstrDlg::YMFrequencyText(const OPN2Patch &patch, int op) const
+{
+	const uint8 *reg = &patch[1 + op * 7];
+	const int mul = reg[0] & 15, fine = m_opzExtra ? ((*m_opzExtra)[op] & 15) : 0;
+	const auto mode = GetFrequencyMode(patch, m_opzTrack, op);
+	CString text;
+	if(mode == OPZFollowNote || mode == OPZFixedNote)
+	{
+		// Частоту задаёт нота: полутоны от ноты канала или сама нота.
+		const int note = static_cast<int8>((*m_opzTrack)[op * 4 + 1]);
+		static constexpr const TCHAR *names[12] = {_T("C-"), _T("C#"), _T("D-"), _T("D#"), _T("E-"), _T("F-"), _T("F#"), _T("G-"), _T("G#"), _T("A-"), _T("A#"), _T("B-")};
+		if(mode == OPZFixedNote && note >= 0)
+			text.Format(_T("%s%d"), names[note % 12], note / 12);
+		else
+			text.Format(_T("%+d"), note);
+	} else if(m_opzExtra && (reg[2] & 0x20))
+	{
+		// Фиксированная частота YM2414: (MUL·16 | тонкая) Гц, сдвинутая на диапазон (поле DT).
+		text.Format(_T("%d Hz"), ((mul ? mul << 4 : 8) | fine) << ((reg[0] >> 4) & 7));
+	} else
+	{
+		text.Format(_T("x%.4g"), (mul ? mul : 0.5) * (1.0 + fine / 16.0));
+	}
+	return text;
+}
+
+
 void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 {
 	const int algorithm = patch[0] & 7, feedback = (patch[0] >> 3) & 7;
@@ -1408,6 +1724,19 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 	m_algorithmView.SetAlgorithm(algorithm, feedback);
 	m_algorithmView.SetSelection(m_selectedOp, waves);
 	m_algorithmView.SetMuted(MutedOperators());
+	std::array<FMAlgorithmView::NodeText, 4> texts;
+	for(int i = 0; i < 4; i++)
+	{
+		const int level = patch[2 + i * 7] & 127;
+		texts[i].ratio = YMFrequencyText(patch, i);
+		if(level < 127)
+			texts[i].loudness.Format(_T("%.4g"), level * -0.75 + 0.0);
+		else
+			texts[i].loudness = _T("Off");
+		texts[i].level = (127 - level) / 127.0f;
+		texts[i].silent = level >= 127;
+	}
+	m_algorithmView.SetTexts(std::move(texts));
 	m_waveView.SetWave(waves[m_selectedOp], 8);
 
 	const int op = m_selectedOp;
@@ -1418,30 +1747,16 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 	SetTextIfChanged(m_operatorFrame[0], caption);
 
 	CString v[YMRowCount];
-	const int mul = reg[0] & 15, fine = m_opzExtra ? ((*m_opzExtra)[op] & 15) : 0;
+	const int fine = m_opzExtra ? ((*m_opzExtra)[op] & 15) : 0;
 	const auto mode = GetFrequencyMode(patch, m_opzTrack, op);
 	const bool fixed = m_opzExtra && (reg[2] & 0x20), tracked = mode == OPZFollowNote || mode == OPZFixedNote;
+	v[YMRowFrequency] = YMFrequencyText(patch, op);
 	if(tracked)
-	{
-		// Частоту задаёт нота: полутоны от ноты канала или сама нота.
-		const int note = static_cast<int8>((*m_opzTrack)[op * 4 + 1]);
-		static constexpr const TCHAR *names[12] = {_T("C-"), _T("C#"), _T("D-"), _T("D#"), _T("E-"), _T("F-"), _T("F#"), _T("G-"), _T("G#"), _T("A-"), _T("A#"), _T("B-")};
-		if(mode == OPZFixedNote && note >= 0)
-			v[YMRowFrequency].Format(_T("%s%d"), names[note % 12], note / 12);
-		else
-			v[YMRowFrequency].Format(_T("%+d"), note);
 		v[YMRowDetune].Format(_T("%+d c"), mpt::saturate_round<int>(OPZTrackPitch(*m_opzTrack, op) * 100.0 / 128.0));
-	} else if(fixed)
-	{
-		// Фиксированная частота YM2414: (MUL·16 | тонкая) Гц, сдвинутая на диапазон (поле DT).
-		const int range = (reg[0] >> 4) & 7;
-		v[YMRowFrequency].Format(_T("%d Hz"), ((mul ? mul << 4 : 8) | fine) << range);
-		v[YMRowDetune].Format(_T("x%d"), 1 << range);
-	} else
-	{
-		v[YMRowFrequency].Format(_T("x%.4g"), (mul ? mul : 0.5) * (1.0 + fine / 16.0));
+	else if(fixed)
+		v[YMRowDetune].Format(_T("x%d"), 1 << ((reg[0] >> 4) & 7));
+	else
 		v[YMRowDetune].Format(_T("%d"), YMDetune(reg[0]));
-	}
 	SetTextIfChanged(m_rowLabel[YMRowFrequency], mode == OPZFixedNote ? _T("Note") : tracked ? _T("Semitones") : _T("Frequency"));
 	SetTextIfChanged(m_rowLabel[YMRowDetune], tracked ? _T("Fine tune") : fixed ? _T("Range") : _T("Detune"));
 	SetTextIfChanged(m_rowLabel[YMRowLevel], heard ? _T("Volume") : _T("Brightness"));
@@ -1486,7 +1801,7 @@ void OPLInstrDlg::UpdateOperatorHelp(const OPN2Patch &patch)
 }
 
 
-static constexpr int YMToOPLId = 2890, FourOpId = 2891, ToOFM8Id = 2893, ToOPZId = 2894, WaveViewId = 2895, AdvancedId = 2897, RandomKindId = 2898, RandomMixId = 2899;
+static constexpr int YMToOPLId = 2890, FourOpId = 2891, ToOFM8Id = 2893, ToOPZId = 2894, WaveViewId = 2895, AdvancedId = 2897, RandomKindId = 2898, RandomMixId = 2899, LockId = 2892, CopyId = 2888, PasteId = 2889;
 
 BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_WM_HSCROLL()
@@ -1503,6 +1818,9 @@ BEGIN_MESSAGE_MAP(OPLInstrDlg, DialogBase)
 	ON_COMMAND(ToOFM8Id, &OPLInstrDlg::OnToOFM8)
 	ON_COMMAND(FourOpId, &OPLInstrDlg::OnFourOperators)
 	ON_COMMAND(AdvancedId, &OPLInstrDlg::OnAdvanced)
+	ON_COMMAND(LockId, &OPLInstrDlg::OnLockButton)
+	ON_COMMAND(CopyId, &OPLInstrDlg::OnCopyOperator)
+	ON_COMMAND(PasteId, &OPLInstrDlg::OnPasteOperator)
 	ON_CONTROL_RANGE(BN_CLICKED, 2732, 2753, &OPLInstrDlg::OnExtraClicked)
 	ON_CONTROL_RANGE(CBN_SELCHANGE, 2810, 2813, &OPLInstrDlg::OnExtraClicked)
 	ON_CONTROL_RANGE(CBN_SELCHANGE, 2850, 2853, &OPLInstrDlg::OnExtraClicked)
@@ -1697,7 +2015,7 @@ void OPLInstrDlg::LayoutOPL()
 			row(OPLRowLevel, m_volume[op], left, panel + 34, on);
 			row(OPLRowFrequency, m_freqMultiplier[op], left, panel + 49, on);
 			place(m_envelopeView[op], right, panel + 12, 188, 74, on, true);
-			place(m_sustain[op], right, panel + 90, 100, 10, on);
+			place(m_sustain[op], right, panel + 90, 88, 10, on);
 			row(OPLRowAttack, m_attackRate[op], left, panel + 108, on, more);
 			row(OPLRowDecay, m_decayRate[op], left, panel + 124, on, more);
 			row(OPLRowSustain, m_sustainLevel[op], left, panel + 140, on, more);
@@ -1710,9 +2028,12 @@ void OPLInstrDlg::LayoutOPL()
 		}
 		for(int op = 0; op < 4; op++)
 		{
-			place(m_opSoloButton[op], right + 117, panel + 88, 34, 13, op == m_selectedOp);
-			place(m_opMuteButton[op], right + 154, panel + 88, 34, 13, op == m_selectedOp);
+			place(m_opSoloButton[op], right + 92, panel + 88, 30, 13, op == m_selectedOp);
+			place(m_opMuteButton[op], right + 125, panel + 88, 30, 13, op == m_selectedOp);
 		}
+		place(m_lockButton, right + 158, panel + 88, 30, 13);
+		place(m_copyButton, left + 66, panel + 88, 36, 13);
+		place(m_pasteButton, left + 105, panel + 88, 36, 13);
 		place(m_waveView, left, panel + 12, 187, 18, true, true);
 		// Обратная связь у голоса одна, у первого оператора.
 		row(OPLRowFeedback, m_feedback, left, panel + 64, true, m_selectedOp == 0);
@@ -1757,6 +2078,9 @@ void OPLInstrDlg::LayoutOPN2()
 		place(m_operatorFrame[0], 6, panel, 398, more ? 193 : 108, true, true);
 		place(m_waveView, left, panel + 11, 187, 18, isOPZ, true);
 		place(m_advancedButton, left, panel + 89, 60, 13);
+		place(m_copyButton, left + 66, panel + 89, 36, 13);
+		place(m_pasteButton, left + 105, panel + 89, 36, 13);
+		place(m_lockButton, right + 66, panel + 89, 30, 13);
 
 		// Строка: подпись, ползунок, значение. Наверху крупно, в Advanced — три столбца.
 		const auto wide = [&](int row, HWND slider, int y, bool show = true)
@@ -1794,8 +2118,8 @@ void OPLInstrDlg::LayoutOPN2()
 					narrow(YMRowFine + k, m_opzSlider[op][k], 1, 1 + k, isOPZ);
 				place(m_amCheck[op], left + 130, panel + 106 + (isOPZ ? 4 : 1) * 12, 125, 10, more);
 				place(m_envelopeView[op], right, panel + 11, 188, 74, true, true);
-				place(m_opSoloButton[op], right, panel + 89, 34, 13);
-				place(m_opMuteButton[op], right + 37, panel + 89, 34, 13);
+				place(m_opSoloButton[op], right, panel + 89, 30, 13);
+				place(m_opMuteButton[op], right + 33, panel + 89, 30, 13);
 				place(m_opzFreqMode[op], right + 100, panel + 89, 88, 13, isOPZ, false, 100);
 			} else
 			{
@@ -1859,6 +2183,14 @@ void OPLInstrDlg::CreateExtraControls()
 		m_opSoloButton[op].Create(_T("Solo"), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, OpSoloId + op);
 		m_opSoloButton[op].SetFont(font);
 	}
+	m_lockButton.Create(_T("Lock"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, placeholder, this, LockId);
+	m_lockButton.SetFont(font);
+	m_copyButton.Create(_T("Copy"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, placeholder, this, CopyId);
+	m_copyButton.SetFont(font);
+	m_pasteButton.Create(_T("Paste"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | WS_DISABLED, placeholder, this, PasteId);
+	m_pasteButton.SetFont(font);
+	m_algorithmView.m_toggleLock = [this](int op) { OnToggleLock(op); };
+	m_algorithmView.m_copy = [this](int from, int to, bool swap) { CopyOperator(from, to, swap); };
 	m_algorithmView.m_toggleOperator = [this](int op, bool mute) { OnToggleOperator(op, mute); };
 	if(m_isOPN2)
 	{
@@ -1894,6 +2226,7 @@ void OPLInstrDlg::CreateExtraControls()
 			m_selectedOp = op;
 			if(!m_opn2Patch)
 				return;
+			ShowLocks();
 			SetRedraw(FALSE);
 			UpdateOperatorHelp(*m_opn2Patch);
 			LayoutOPN2();
@@ -2169,6 +2502,9 @@ void OPLInstrDlg::OnRandomMix()
 // Случайный инструмент выбранного вида: числа — вокруг настоящих голосов.
 void OPLInstrDlg::Randomize()
 {
+	const bool fourOps = m_isOPN2 || (m_oplPair && *m_oplPair);
+	if(LockedOperators() == (fourOps ? 0x0F : 0x03))
+		return;
 	if(RandomSound::ChosenKind == RandomSound::Wild)
 	{
 		RandomizeWild();
@@ -2178,7 +2514,7 @@ void OPLInstrDlg::Randomize()
 	const int kind = random.PickKind(RandomSound::ChosenKind);
 	if(m_isOPN2 && m_opn2Patch)
 	{
-		OPN2Patch patch = random.YM(kind, m_isOPM, (RandomSound::Parts & RandomSound::PartScheme) ? -1 : (*m_opn2Patch)[0] & 7);
+		OPN2Patch patch = random.YM(kind, m_isOPM, ((RandomSound::Parts & RandomSound::PartScheme) && !LockedOperators()) ? -1 : (*m_opn2Patch)[0] & 7);
 		OPZExtra extra{};
 		if(m_opzExtra)
 		{
@@ -2213,19 +2549,27 @@ void OPLInstrDlg::StoreYMVoice(const OPN2Patch &fresh, OPZExtra extra, uint8 vib
 	if(!parts)
 		return;
 	PrepareUndo();
-	*m_opn2Patch = RandomSound::Mix(*m_opn2Patch, fresh, parts, m_opzExtra ? *m_opzExtra : OPZExtra{}, extra);
+	const uint8 locked = LockedOperators();
+	*m_opn2Patch = RandomSound::MixUnlocked(*m_opn2Patch, fresh, parts, m_opzExtra ? *m_opzExtra : OPZExtra{}, extra, locked);
 	if(m_opzExtra)
 		*m_opzExtra = extra;
 	if(m_opzTrack && (parts & RandomSound::PartFrequencies))
-		*m_opzTrack = {};
+	{
+		for(int op = 0; op < 4; op++)
+		{
+			if(!((locked >> op) & 1))
+				std::fill_n(m_opzTrack->begin() + op * 4, 4, uint8(0));
+		}
+	}
 	if(m_fmLfo)
 	{
-		if(parts & RandomSound::PartVibrato)
+		// Вибрато и тремоло общие для голоса: запертые операторы их держат.
+		if((parts & RandomSound::PartVibrato) && !locked)
 		{
 			(*m_fmLfo)[FMLfoAMS] = 0;
 			(*m_fmLfo)[FMLfoFMS] = vibrato;
 		}
-		SetPatch(*m_opn2Patch, m_isOPM, *m_fmLfo, m_opMute, m_opzExtra, m_opzTrack);
+		SetPatch(*m_opn2Patch, m_isOPM, *m_fmLfo, m_opMute, m_opzExtra, m_opzTrack, m_opLock);
 	}
 	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
 }
@@ -2238,9 +2582,10 @@ void OPLInstrDlg::StoreOPLVoice(OPLPatch first, OPLPatch second)
 	if(!parts)
 		return;
 	const bool fourOp = m_oplPair && *m_oplPair;
-	first = RandomSound::Mix(*m_patch, first, parts, fourOp);
+	const uint8 locked = LockedOperators();
+	first = RandomSound::MixUnlocked(*m_patch, first, parts, fourOp, locked & 3, locked != 0);
 	if(fourOp)
-		second = RandomSound::Mix(**m_oplPair, second, parts, true);
+		second = RandomSound::MixUnlocked(**m_oplPair, second, parts, true, locked >> 2, locked != 0);
 	PrepareUndo();
 	{
 		CriticalSection cs;
@@ -2252,7 +2597,13 @@ void OPLInstrDlg::StoreOPLVoice(OPLPatch first, OPLPatch second)
 			*m_oplPair = std::make_shared<OPLPatch>(second);
 		}
 		if(m_oplExtra && (parts & RandomSound::PartEnvelopes))
-			std::fill_n(m_oplExtra->begin(), 4, OPLReleaseKeep);
+		{
+			for(int op = 0; op < 4; op++)
+			{
+				if(!((locked >> op) & 1))
+					(*m_oplExtra)[op] = OPLReleaseKeep;
+			}
+		}
 	}
 	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
 	ShowOPLPatch();
@@ -2399,8 +2750,9 @@ void OPLInstrDlg::SetEnabled(bool enabled)
 }
 
 
-void OPLInstrDlg::SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pair, OPLVoiceExtra *release, uint8 *opMute)
+void OPLInstrDlg::SetPatch(OPLPatch &patch, std::shared_ptr<const OPLPatch> *pair, OPLVoiceExtra *release, uint8 *opMute, uint8 *opLock)
 {
+	m_opLock = opLock;
 	// Другой инструмент: выбран последний оператор, он слышен всегда.
 	if(m_patch != &patch)
 		m_selectedOp = (pair && *pair) ? 3 : 1;
@@ -2453,6 +2805,7 @@ void OPLInstrDlg::ShowOPLPatch()
 		m_waveform[op].SetCurSel(waveform);
 	}
 	UpdateOPLHelp(patch);
+	ShowLocks();
 	if(m_layoutOp != m_selectedOp || m_layoutAdvanced != m_showAdvanced)
 	{
 		m_layoutOp = m_selectedOp;
@@ -2465,8 +2818,9 @@ void OPLInstrDlg::ShowOPLPatch()
 }
 
 
-void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute, OPZExtra *opz, OPZTrack *opzTrack)
+void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute, OPZExtra *opz, OPZTrack *opzTrack, uint8 *opLock)
 {
+	m_opLock = opLock;
 	m_opzExtra = opz;
 	m_opzTrack = opz ? opzTrack : nullptr;
 	ShowOperatorListen(opMute);
@@ -2536,6 +2890,7 @@ void OPLInstrDlg::SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute
 	m_opn2Patch = &patch;
 	UpdateLfoEnable();
 	UpdateOperatorHelp(patch);
+	ShowLocks();
 	if(m_isOPN2)
 		LayoutOPN2();
 	SetRedraw(TRUE);
@@ -2839,6 +3194,12 @@ CString OPLInstrDlg::GetToolTipText(UINT id, HWND) const
 		return _T("Move this instrument to OFM8, the eight-operator synthesizer of OpenFMT (undo with Ctrl+Z)");
 	if(id == FourOpId)
 		return _T("Play this instrument with four operators. Each OPL3 chip has six such voices.");
+	if(id == LockId)
+		return _T("Random leaves this operator and the scheme exactly as they are");
+	if(id == CopyId)
+		return _T("Copy the sound of this operator. Or drag an operator onto another with Ctrl");
+	if(id == PasteId)
+		return _T("Paste the copied sound into this operator. Works between instruments too");
 	if(id == WaveViewId)
 		return m_waveView.Describe();
 	if(id == AdvancedId)

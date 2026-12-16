@@ -423,6 +423,8 @@ public:
 	// simple getters for debugging
 	fm_channel<RegisterType> *debug_channel(uint32_t index) const { return m_channel[index].get(); }
 	fm_operator<RegisterType> *debug_operator(uint32_t index) const { return m_operator[index].get(); }
+	// OpenFMT: total level of a channel's operator in envelope units, for the editors
+	uint32_t debug_operator_level(uint32_t channel, uint32_t op) const { return m_channel[channel]->debug_operator(op)->debug_cache().total_level; }
 
 public:
 	// timer callback; called by the interface when a timer fires

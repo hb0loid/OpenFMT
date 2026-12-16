@@ -696,6 +696,9 @@ public:
 					case ymfm::EG_SUSTAIN: state.stage = FMOperatorState::Sustain; break;
 					default: state.stage = state.envelope < FMOperatorState::Silence ? FMOperatorState::Release : FMOperatorState::Idle; break;
 					}
+					// SSG-EG переворачивает огибающую; общий уровень чипа уже с громкостью канала.
+					const int envelope = source->debug_ssg_inverted() ? ((0x200 - state.envelope) & 0x3FF) : state.envelope;
+					state.SetLoudness(envelope + static_cast<int>(engine.debug_operator_level(voice, op)));
 					states[op].Merge(state);
 				};
 				if(chip.opz)

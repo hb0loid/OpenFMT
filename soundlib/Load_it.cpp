@@ -2748,6 +2748,17 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 			mpt::IO::WriteRaw(f, sample.oplExtra.data(), sample.oplExtra.size());
 		}
 	}
+	// 8 — операторы OPL и YM, запертые от Random.
+	for(SAMPLEINDEX smp = 1; smp <= GetNumSamples() && GetType() == MOD_TYPE_MPT; smp++)
+	{
+		const ModSample &sample = Samples[smp];
+		if(!sample.fmOpLock || sample.psg || sample.ofm8 || !sample.uFlags[CHN_ADLIB])
+			continue;
+		WriteModularHeader(f, MagicLE("FCSP"), 4);
+		mpt::IO::WriteIntLE<uint16>(f, smp);
+		mpt::IO::WriteIntLE<uint8>(f, 8);
+		mpt::IO::WriteIntLE<uint8>(f, sample.fmOpLock);
+	}
 	if(m_fmFnumFloor != 1024)
 		WriteModular(f, MagicLE("FCFN"), m_fmFnumFloor);
 	// Песня FamiTracker: данные драйвера кусками до 60000 байт в подряд идущих
@@ -3090,6 +3101,10 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 						OPLVoiceExtra release;
 						if(sample.uFlags[CHN_ADLIB] && !sample.psg && !sample.isOPN2 && chunk.ReadArray(release))
 							sample.oplExtra = release;
+					} else if(kind == 8)
+					{
+						if(sample.uFlags[CHN_ADLIB] && !sample.psg && !sample.ofm8)
+							sample.fmOpLock = chunk.ReadUint8() & 0x0F;
 					} else if(kind == 4)
 					{
 						// Макросы к уже прочитанному патчу OPL: сам патч не трогаем.

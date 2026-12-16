@@ -702,9 +702,9 @@ void CViewSample::UpdateOPLEditor()
 		}
 	}
 	if(sample.isOPN2)
-		m_oplEditor->SetPatch(sample.opn2, sample.isOPM, sample.fmLfo, &sample.fmOpMute, sample.isOPZ ? &sample.opz : nullptr, &sample.opzTrack);
+		m_oplEditor->SetPatch(sample.opn2, sample.isOPM, sample.fmLfo, &sample.fmOpMute, sample.isOPZ ? &sample.opz : nullptr, &sample.opzTrack, &sample.fmOpLock);
 	else
-		m_oplEditor->SetPatch(sample.adlib, &sample.oplPair, &sample.oplExtra, &sample.fmOpMute);
+		m_oplEditor->SetPatch(sample.adlib, &sample.oplPair, &sample.oplExtra, &sample.fmOpMute, &sample.fmOpLock);
 	m_oplEditor->SetEnabled(true);
 	LayoutChipEditor();
 }

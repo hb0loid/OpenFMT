@@ -33,6 +33,7 @@
 #if MPT_COMPILER_MSVC
 #pragma warning(pop)
 #endif
+#include "FMNodePaint.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -105,12 +106,6 @@ int GetVolumeMode(const OFM8Patch::Operator &op)
 	return VolumeOutput;
 }
 
-COLORREF Blend(COLORREF a, COLORREF b, int amount)  // amount 0–256
-{
-	const auto mix = [amount](int x, int y) { return (x * (256 - amount) + y * amount) / 256; };
-	return RGB(mix(GetRValue(a), GetRValue(b)), mix(GetGValue(a), GetGValue(b)), mix(GetBValue(a), GetBValue(b)));
-}
-
 CString FormatTime(double seconds)
 {
 	CString text;
@@ -123,10 +118,8 @@ CString FormatTime(double seconds)
 	return text;
 }
 
-Gdiplus::Color GdipColor(COLORREF c, int alpha = 255)
-{
-	return Gdiplus::Color(static_cast<BYTE>(alpha), GetRValue(c), GetGValue(c), GetBValue(c));
-}
+using FMNodes::Blend;
+using FMNodes::GdipColor;
 
 void DrawWave(Gdiplus::Graphics &g, uint8 wave, float x, float y, float width, float height, COLORREF color, float lineWidth)
 {
@@ -1317,11 +1310,7 @@ OFM8InstrDlg::Geometry OFM8InstrDlg::GetGeometry() const
 		if(!m_patch.ops[op].input[op])
 			continue;
 		// Обратная связь — петля над оператором.
-		const Gdiplus::PointF from = g.Output(op), to = g.Input(op);
-		const float top = from.Y - g.nodeH / 2 - loop * 0.7f, side = loop * 1.1f, middle = g.node[op].X, flat = g.nodeW * 0.2f;
-		addWire({op, op}, {from, Gdiplus::PointF(from.X + side, from.Y), Gdiplus::PointF(from.X + side, top), Gdiplus::PointF(from.X - flat, top),
-			Gdiplus::PointF(middle, top), Gdiplus::PointF(middle, top), Gdiplus::PointF(to.X + flat, top),
-			Gdiplus::PointF(to.X - side, top), Gdiplus::PointF(to.X - side, to.Y), to});
+		addWire({op, op}, FMNodes::FeedbackLoop(g.node[op], g.nodeW, g.nodeH, loop));
 	}
 	const auto targets = Targets();
 	for(int op = 0; op < Ops; op++)
@@ -1480,16 +1469,7 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 	const Wire target = wiring ? DropWire(geo) : Wire{};
 	const Wire hot = m_dragging && m_drag.style == Style::Link ? (m_drag.kind == Kind::Output ? Wire{m_drag.op, -1} : Wire{m_drag.row, m_drag.op})
 		: m_graphDrag == Drag::None ? m_spot.wire : InsertAt(geo);
-	// Свет: 0 — тише −60 дБ, 1 — полная громкость.
-	const auto light = [this](int op) { return std::clamp((m_activity[op] - 95) / 160.0f, 0.0f, 1.0f); };
-	const bool details = geo.nodeW >= m_textHeight * 5.4f, twoLines = geo.nodeH >= m_textHeight * 2.1f;
-	const float level = std::max(2.0f, unit * 2);
-	const int grid = m_textHeight * 3 / 2, dot = std::max(1, static_cast<int>(unit));
-	for(int y = m_graphRect.top + grid / 2; y < m_graphRect.bottom; y += grid)
-	{
-		for(int x = m_graphRect.left + grid / 2; x < m_graphRect.right; x += grid)
-			dc.FillSolidRect(x, y, dot, dot, Blend(back, text, 26));
-	}
+	FMNodes::PaintGrid(dc, m_graphRect, m_textHeight, unit);
 	dc.SetBkMode(TRANSPARENT);
 	{
 		Gdiplus::Graphics g(dc.m_hDC);
@@ -1503,15 +1483,8 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 			const bool silent = !((usedMask >> edge.wire.from) & 1) || ((mutedMask >> edge.wire.from) & 1), bright = hot == edge.wire;
 			// Слабая связь тоньше.
 			const float width = unit * (1.0f + 1.6f * Link(edge.wire) / OFM8Patch::MaxLevel);
-			const float lit = light(edge.wire.from) * (0.4f + 0.6f * Link(edge.wire) / OFM8Patch::MaxLevel);
-			const COLORREF calm = silent ? frame : edge.wire.to < 0 ? accent : Blend(dim, text, 80), glow = edge.wire.to < 0 ? accent : text;
-			for(int ring = 3; ring > 0 && lit > 0.02f; ring--)
-			{
-				Gdiplus::Pen halo(GdipColor(glow, static_cast<int>(lit * 48)), width + unit * 2.6f * ring);
-				g.DrawBeziers(&halo, edge.bezier.data(), static_cast<INT>(edge.bezier.size()));
-			}
-			Gdiplus::Pen pen(GdipColor(bright ? text : Blend(calm, RGB(255, 255, 255), static_cast<int>(lit * 150))), bright ? width + unit : width);
-			g.DrawBeziers(&pen, edge.bezier.data(), static_cast<INT>(edge.bezier.size()));
+			const float lit = FMNodes::Light(m_activity[edge.wire.from]) * (0.4f + 0.6f * Link(edge.wire) / OFM8Patch::MaxLevel);
+			FMNodes::PaintWire(g, edge.bezier, width, unit, edge.wire.to < 0, silent, bright, lit, accent);
 		}
 		if(wiring)
 		{
@@ -1522,14 +1495,6 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 				pen.SetDashStyle(Gdiplus::DashStyleDash);
 			g.DrawBeziers(&pen, curve.data(), static_cast<INT>(curve.size()));
 		}
-		const auto port = [&](Gdiplus::PointF at, bool wired, bool bright, COLORREF color)
-		{
-			const float radius = bright ? reach * 1.4f : reach;
-			Gdiplus::SolidBrush fill(GdipColor(bright ? text : wired ? color : back));
-			Gdiplus::Pen ring(GdipColor(bright ? text : color), unit * 1.2f);
-			g.FillEllipse(&fill, at.X - radius, at.Y - radius, radius * 2, radius * 2);
-			g.DrawEllipse(&ring, at.X - radius, at.Y - radius, radius * 2, radius * 2);
-		};
 		const auto hotPort = [&](Spot::Type type, int op)
 		{
 			if(wiring)
@@ -1539,104 +1504,45 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 		const auto targets = Targets();
 		for(int op = 0; op < Ops; op++)
 		{
-			const auto &node = geo.node[op];
 			const auto &data = m_patch.ops[op];
-			const bool placed = (geo.placed >> op) & 1, muted = (mutedMask >> op) & 1, silent = !((usedMask >> op) & 1);
-			const bool heard = ((heardMask >> op) & 1) != 0, dull = muted || silent || !placed, selected = group ? ((group >> op) & 1) != 0 : op == m_selected;
-			const COLORREF color = dull ? Blend(back, dim, 170) : heard ? accent : Blend(dim, text, 100);
-			const Gdiplus::RectF box(node.X - halfW, node.Y - halfH, halfW * 2, halfH * 2);
-			const float round = std::min(unit * 8.0f, box.Height * 0.5f), lit = light(op);
-			const auto rounded = [](Gdiplus::GraphicsPath &path, const Gdiplus::RectF &r, float size)
-			{
-				path.AddArc(r.X, r.Y, size, size, 180.0f, 90.0f);
-				path.AddArc(r.GetRight() - size, r.Y, size, size, 270.0f, 90.0f);
-				path.AddArc(r.GetRight() - size, r.GetBottom() - size, size, size, 0.0f, 90.0f);
-				path.AddArc(r.X, r.GetBottom() - size, size, size, 90.0f, 90.0f);
-				path.CloseFigure();
-			};
-			const COLORREF glow = heard ? accent : text;
-			for(int ring = 4; ring > 0 && lit > 0.02f; ring--)
-			{
-				const float grow = unit * 1.8f * ring;
-				Gdiplus::RectF around = box;
-				around.Inflate(grow, grow);
-				Gdiplus::GraphicsPath halo;
-				rounded(halo, around, round + grow * 2);
-				Gdiplus::SolidBrush haloBrush(GdipColor(glow, static_cast<int>(lit * 42)));
-				g.FillPath(&haloBrush, &halo);
-			}
-			Gdiplus::GraphicsPath shape;
-			rounded(shape, box, round);
-			Gdiplus::SolidBrush fill(GdipColor(Blend(back, heard && !dull ? accent : text, dull ? 10 : (heard ? 60 : 30) + static_cast<int>(lit * (heard ? 110 : 80)))));
-			g.FillPath(&fill, &shape);
-			Gdiplus::Pen border(GdipColor(selected ? text : color), selected ? unit * 2.0f : unit * 1.2f);
-			if(!placed)
-				border.SetDashStyle(Gdiplus::DashStyleDash);
-			g.DrawPath(&border, &shape);
-			const float wave = box.Width * (details ? 0.22f : 0.36f);
-			DrawWave(g, data.wave, box.X + box.Width * (details ? 0.25f : 0.48f), node.Y, wave, std::min(box.Height * 0.26f, wave * 0.5f), color, unit * 1.2f);
-			// Громкость оператора — полоской у нижнего края.
-			const float length = (box.Width - round) * (OFM8Patch::MaxLevel - std::min(data.level, OFM8Patch::MaxLevel)) / OFM8Patch::MaxLevel;
-			Gdiplus::SolidBrush bar(GdipColor(color, dull ? 120 : 190));
-			g.FillRectangle(&bar, box.X + round / 2, box.GetBottom() - level - unit, length, level);
-			if(m_activity[op])
-			{
-				// Поверх неё — насколько он громок сейчас.
-				Gdiplus::SolidBrush now(GdipColor(Blend(color, RGB(255, 255, 255), 170)));
-				g.FillRectangle(&now, box.X + round / 2, box.GetBottom() - level - unit, std::min(length, (box.Width - round) * m_activity[op] / 255.0f), level);
-			}
-			port(geo.Input(op), std::any_of(data.input.begin(), data.input.end(), [](uint8 v) { return v != 0; }), hotPort(Spot::Input, op), color);
-			port(geo.Output(op), heard || targets[op] || data.input[op], hotPort(Spot::Output, op), color);
-			// Надписи — сразу за своим оператором, чтобы верхний закрывал нижнего.
-			g.Flush(Gdiplus::FlushIntentionSync);
-			const int left = static_cast<int>(box.X), right = static_cast<int>(box.GetRight() - reach - unit * 2), top = static_cast<int>(box.Y), bottom = static_cast<int>(box.GetBottom());
-			CString number;
-			number.Format(_T("%d"), op + 1);
-			dc.SetTextColor(dull ? dim : heard ? accent : text);
-			dc.DrawText(number, CRect(left, top, left + static_cast<int>(box.Width * (details ? 0.27f : 0.48f)), bottom), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-			if(details)
-			{
-				Cell cell;
-				cell.kind = Kind::Operator;
-				cell.op = op;
-				cell.row = RowRatio;
-				CRect line(left + static_cast<int>(box.Width * 0.48f), top, right, twoLines ? (top + bottom) / 2 : bottom);
-				dc.DrawText(ValueText(cell), line, DT_RIGHT | (twoLines ? DT_BOTTOM : DT_VCENTER) | DT_SINGLELINE | DT_NOPREFIX);
-				if(twoLines)
-				{
-					cell.row = RowLevel;
-					line.OffsetRect(0, line.Height());
-					dc.SetTextColor(dim);
-					CString loudness = ValueText(cell);
-					loudness.Replace(_T(" dB"), _T(""));  // Целиком не влезает
-					dc.DrawText(loudness, line, DT_RIGHT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
-				}
-			}
-			if(muted)
-			{
-				Gdiplus::Pen cross(GdipColor(RGB(220, 80, 80)), unit * 1.6f);
-				g.DrawLine(&cross, box.X + round / 2, box.GetBottom() - round / 4, box.GetRight() - round / 2, box.Y + round / 4);
-			}
-			const bool locked = (m_patch.locked >> op) & 1;
-			if(locked || (m_graphDrag == Drag::None && !m_dragging && m_spot.op == op))
-			{
-				const auto at = geo.Lock(op);
-				const float size = geo.lock;
-				const COLORREF metal = locked ? RGB(232, 172, 60) : m_spot.type == Spot::Lock ? text : dim;
-				Gdiplus::SolidBrush base(GdipColor(back)), body(GdipColor(metal));
-				Gdiplus::Pen edge(GdipColor(metal), unit), shackle(GdipColor(metal), unit * 1.3f);
-				g.FillEllipse(&base, at.X - size, at.Y - size, size * 2, size * 2);
-				g.DrawEllipse(&edge, at.X - size, at.Y - size, size * 2, size * 2);
-				g.FillRectangle(&body, at.X - size * 0.42f, at.Y - size * 0.08f, size * 0.84f, size * 0.6f);
-				// Открытый замок — дужка поднята и сдвинута.
-				g.DrawArc(&shackle, at.X - size * (locked ? 0.28f : 0.02f), at.Y - size * 0.6f, size * 0.56f, size * 0.9f, 180.0f, 180.0f);
-			}
+			FMNodes::Node node;
+			node.number = op + 1;
+			node.at = geo.node[op];
+			node.width = geo.nodeW;
+			node.height = geo.nodeH;
+			node.port = geo.port;
+			node.lock = geo.lock;
+			node.unit = unit;
+			node.textHeight = m_textHeight;
+			node.placed = (geo.placed >> op) & 1;
+			node.heard = (heardMask >> op) & 1;
+			node.silent = !((usedMask >> op) & 1);
+			node.muted = (mutedMask >> op) & 1;
+			node.selected = group ? ((group >> op) & 1) != 0 : op == m_selected;
+			node.locked = (m_patch.locked >> op) & 1;
+			node.showLock = m_graphDrag == Drag::None && !m_dragging && m_spot.op == op;
+			node.hotLock = m_spot.type == Spot::Lock;
+			node.inputWired = std::any_of(data.input.begin(), data.input.end(), [](uint8 v) { return v != 0; });
+			node.outputWired = node.heard || targets[op] || data.input[op];
+			node.hotInput = hotPort(Spot::Input, op);
+			node.hotOutput = hotPort(Spot::Output, op);
+			node.activity = m_activity[op];
+			node.level = (OFM8Patch::MaxLevel - std::min(data.level, OFM8Patch::MaxLevel)) / static_cast<float>(OFM8Patch::MaxLevel);
+			Cell cell;
+			cell.kind = Kind::Operator;
+			cell.op = op;
+			cell.row = RowRatio;
+			node.ratio = ValueText(cell);
+			cell.row = RowLevel;
+			node.loudness = ValueText(cell);
+			node.loudness.Replace(_T(" dB"), _T(""));  // Целиком не влезает
+			FMNodes::PaintNode(dc, g, node, accent, [&data](Gdiplus::Graphics &to, float x, float y, float w, float h, COLORREF color, float line) { DrawWave(to, data.wave, x, y, w, h, color, line); });
 		}
 		Gdiplus::Pen accentPen(GdipColor(accent), unit * 1.5f);
 		Gdiplus::SolidBrush outFill(GdipColor(Blend(back, accent, 50)));
 		g.FillRectangle(&outFill, geo.out);
 		g.DrawRectangle(&accentPen, geo.out);
-		port(geo.Input(-1), heardMask != 0, hotPort(Spot::Input, -1), accent);
+		FMNodes::PaintPort(g, geo.Input(-1), reach, unit, heardMask != 0, hotPort(Spot::Input, -1), accent);
 		if(framing)
 		{
 			CRect rect(m_graphStart, m_graphPoint);
@@ -1655,28 +1561,10 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 	dc.DrawText(_T("Out"), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 	if(m_graphDrag == Drag::Copy && m_graphMoved)
 	{
-		// Что получится, если отпустить, — подписью у мыши; получатель обведён.
+		CRect target;
 		if(copyTo >= 0)
-		{
-			CRect box(static_cast<int>(geo.node[copyTo].X - halfW), static_cast<int>(geo.node[copyTo].Y - halfH), static_cast<int>(geo.node[copyTo].X + halfW), static_cast<int>(geo.node[copyTo].Y + halfH));
-			const int grow = static_cast<int>(unit * 4);
-			box.InflateRect(grow, grow);
-			for(int i = 0; i < std::max(2, static_cast<int>(unit * 2)); i++, box.DeflateRect(1, 1))
-				dc.Draw3dRect(box, accent, accent);
-		}
-		CString label;
-		if(copyTo >= 0)
-			label.Format(m_copySwap ? _T("Swap %d and %d") : _T("Copy %d to %d"), m_dragOp + 1, copyTo + 1);
-		else
-			label.Format(m_copySwap ? _T("Swap %d with...") : _T("Copy %d to..."), m_dragOp + 1);
-		const CSize size = dc.GetTextExtent(label);
-		CRect tag(CPoint(m_graphPoint.x + m_textHeight, m_graphPoint.y + m_textHeight), CSize(size.cx + m_textHeight, size.cy + 4));
-		tag.OffsetRect(std::min(0L, m_graphRect.right - 2 - tag.right), std::min(0L, m_graphRect.bottom - 2 - tag.bottom));
-		dc.FillSolidRect(tag, Blend(back, accent, 70));
-		dc.Draw3dRect(tag, accent, accent);
-		dc.SetBkMode(TRANSPARENT);
-		dc.SetTextColor(text);
-		dc.DrawText(label, tag, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+			target.SetRect(static_cast<int>(geo.node[copyTo].X - halfW), static_cast<int>(geo.node[copyTo].Y - halfH), static_cast<int>(geo.node[copyTo].X + halfW), static_cast<int>(geo.node[copyTo].Y + halfH));
+		FMNodes::PaintCopy(dc, m_graphRect, m_graphPoint, m_textHeight, unit, accent, m_copySwap, m_dragOp, copyTo, target);
 	}
 	// Сила связи под мышью — у самого провода.
 	if(hot && m_graphDrag == Drag::None)

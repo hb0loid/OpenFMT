@@ -60,6 +60,8 @@ struct ModSample
 	// Только на время работы, не сохраняется: операторы, заглушённые в
 	// редакторе FM для прослушивания (бит 0 — оператор 1).
 	uint8 fmOpMute = 0;
+	// Операторы OPL и YM, которых не трогает Random в редакторе; у OFM8 — в его патче.
+	uint8 fmOpLock = 0;
 	bool isOPN2 = false;  // Four-operator Yamaha patch uses the native FM mixer.
 	bool isOPM = false;
 	// YM2414 (OPZ): патч в раскладке YM2151 (isOPM тоже стоит) плюс opz.
