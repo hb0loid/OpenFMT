@@ -1544,22 +1544,35 @@ double CMainFrame::SmoothStreamPosition() const
 	// Чуть медленнее номинала: часы карты и системы расходятся на сотые доли процента,
 	// и так предсказание не убегает вперёд звука.
 	const double rate = gpSoundDevice->GetSettings().Samplerate * 0.9995;
-	if(device != m_streamSeen)
+	const double reading = device - seconds * rate;
+	// Прыжок назад или далеко вперёд (перемотка, новый запуск) — начинаем заново.
+	if(m_streamSeen < 0 || device < m_streamSeen - rate * 0.1 || device > m_streamShown + rate * 0.1)
 	{
-		// Прыжок назад или далеко вперёд (перемотка, новый запуск) — начинаем заново.
-		if(m_streamSeen < 0 || device < m_streamSeen || device > m_streamShown + rate * 0.1)
-		{
-			m_streamBase = device - seconds * rate;
-			m_streamShown = static_cast<double>(device);
-		}
-		m_streamSeen = device;
-		m_streamSeenTime = seconds;
+		m_streamBase = m_streamBest = m_streamBestPrev = reading;
+		m_streamShown = static_cast<double>(device);
+		m_streamWindowStart = m_streamUpdated = seconds;
 	}
+	m_streamSeen = device;
 	// Позиция устройства идёт ступенями и замечается с опозданием, так что каждое
 	// чтение — нижняя граница звука на этот момент. Ведём по самой точной из них:
 	// прямая с наклоном частоты дискретизации, а не догонялки от последней ступени,
 	// которые дёргали прокрутку на 1–5 пикселей каждый кадр.
-	m_streamBase = std::max(m_streamBase, device - seconds * rate);
+	// Точность ищем за последние полсекунды-секунду, не за всю игру: после запинки звука
+	// устройство отстаёт от часов, и старая прямая навсегда убежала бы вперёд — строка
+	// показывалась бы сразу докрученной до конца, без плавного хода.
+	if(seconds - m_streamWindowStart >= 0.5)
+	{
+		m_streamBestPrev = m_streamBest;
+		m_streamBest = reading;
+		m_streamWindowStart = seconds;
+	}
+	m_streamBest = std::max(m_streamBest, reading);
+	const double best = std::max(m_streamBest, m_streamBestPrev), passed = seconds - m_streamUpdated;
+	m_streamUpdated = seconds;
+	if(best >= m_streamBase)
+		m_streamBase = best;
+	else  // назад — плавно, не больше половины хода: картинка замедляется, но не стоит
+		m_streamBase -= std::min((m_streamBase - best) * std::min(passed * 4.0, 1.0), passed * rate * 0.5);
 	// Положение — на ближайший кадр монитора, а не на момент, когда до нас дошла очередь:
 	// он гуляет на пару миллисекунд, кадры показываются ровно.
 	double shownAt = seconds;
