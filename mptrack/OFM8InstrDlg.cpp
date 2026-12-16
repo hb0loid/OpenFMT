@@ -372,6 +372,8 @@ void OFM8InstrDlg::Layout()
 	wide(Kind::Operator, RowDetune, 2);
 	wide(Kind::Input, m_selected, 3);
 	button(Kind::Advanced, left, panel + 91, 60);
+	button(Kind::Copy, left + 66, panel + 91, 36);
+	button(Kind::Paste, left + 105, panel + 91, 36);
 	button(Kind::Solo, right, panel + 91, 30);
 	button(Kind::Mute, right + 33, panel + 91, 30);
 	button(Kind::Lock, right + 66, panel + 91, 30);
@@ -800,6 +802,8 @@ CString OFM8InstrDlg::ValueText(const Cell &cell) const
 	case Kind::Mute: return _T("Mute");
 	case Kind::Solo: return _T("Solo");
 	case Kind::Lock: return _T("Lock");
+	case Kind::Copy: return _T("Copy");
+	case Kind::Paste: return _T("Paste");
 	case Kind::Random: return _T("Random");
 	case Kind::RandomMix: return _T("Options");
 	case Kind::Init: return _T("Init");
@@ -892,6 +896,14 @@ CString OFM8InstrDlg::HintText(const Cell &cell) const
 	case Kind::Random: return _T("Random instrument (undo with Ctrl+Z)");
 	case Kind::RandomKind: return _T("What the Random button makes. The kinds are modelled on real instruments, \"Anything goes\" is pure chance.");
 	case Kind::RandomMix: return RandomSound::OptionsTooltip;
+	case Kind::Copy: text.Format(_T("Copy the sound of operator %d, without its wires. Or drag an operator onto another with Ctrl"), cell.op + 1); return text;
+	case Kind::Paste:
+		if(!m_copied)
+			return _T("Nothing copied yet");
+		if(GroupOf(cell.op) != (1u << cell.op))
+			return _T("Paste the copied sound into all selected operators, their wires stay");
+		text.Format(_T("Paste the copied sound into operator %d, its wires stay. Works between instruments too"), cell.op + 1);
+		return text;
 	case Kind::Arrange: return _T("Place the operators on the scheme automatically");
 	case Kind::Init: return _T("Start over with a simple voice (undo with Ctrl+Z)");
 	default: return _T("Drag a slider or turn the wheel over it, Shift: fine steps. Double-click: type a number. Right-click: reset.");
@@ -1463,6 +1475,7 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 	const uint8 heardMask = HeardMask(), mutedMask = MutedMask(), usedMask = m_patch.UsedMask();
 	const float unit = geo.unit, halfW = geo.nodeW / 2, halfH = geo.nodeH / 2, reach = geo.port;
 	const bool wiring = m_graphDrag == Drag::Wire && m_graphMoved, framing = m_graphDrag == Drag::Frame && m_graphMoved;
+	const int copyTo = CopyTarget(geo);
 	const uint8 group = framing ? FramedMask(geo) : m_group;
 	const Wire target = wiring ? DropWire(geo) : Wire{};
 	const Wire hot = m_dragging && m_drag.style == Style::Link ? (m_drag.kind == Kind::Output ? Wire{m_drag.op, -1} : Wire{m_drag.row, m_drag.op})
@@ -1640,6 +1653,31 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 	dc.SetTextColor(accent);
 	CRect out(static_cast<int>(geo.out.X + reach), static_cast<int>(geo.out.Y), static_cast<int>(geo.out.GetRight()), static_cast<int>(geo.out.GetBottom()));
 	dc.DrawText(_T("Out"), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	if(m_graphDrag == Drag::Copy && m_graphMoved)
+	{
+		// Что получится, если отпустить, — подписью у мыши; получатель обведён.
+		if(copyTo >= 0)
+		{
+			CRect box(static_cast<int>(geo.node[copyTo].X - halfW), static_cast<int>(geo.node[copyTo].Y - halfH), static_cast<int>(geo.node[copyTo].X + halfW), static_cast<int>(geo.node[copyTo].Y + halfH));
+			const int grow = static_cast<int>(unit * 4);
+			box.InflateRect(grow, grow);
+			for(int i = 0; i < std::max(2, static_cast<int>(unit * 2)); i++, box.DeflateRect(1, 1))
+				dc.Draw3dRect(box, accent, accent);
+		}
+		CString label;
+		if(copyTo >= 0)
+			label.Format(m_copySwap ? _T("Swap %d and %d") : _T("Copy %d to %d"), m_dragOp + 1, copyTo + 1);
+		else
+			label.Format(m_copySwap ? _T("Swap %d with...") : _T("Copy %d to..."), m_dragOp + 1);
+		const CSize size = dc.GetTextExtent(label);
+		CRect tag(CPoint(m_graphPoint.x + m_textHeight, m_graphPoint.y + m_textHeight), CSize(size.cx + m_textHeight, size.cy + 4));
+		tag.OffsetRect(std::min(0L, m_graphRect.right - 2 - tag.right), std::min(0L, m_graphRect.bottom - 2 - tag.bottom));
+		dc.FillSolidRect(tag, Blend(back, accent, 70));
+		dc.Draw3dRect(tag, accent, accent);
+		dc.SetBkMode(TRANSPARENT);
+		dc.SetTextColor(text);
+		dc.DrawText(label, tag, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	}
 	// Сила связи под мышью — у самого провода.
 	if(hot && m_graphDrag == Drag::None)
 	{
@@ -1662,13 +1700,15 @@ CString OFM8InstrDlg::GraphHintText() const
 		return m_loose ? _T("Release on another operator to move the wire, on an empty place to remove it") : _T("Release on another operator or on Out to connect, on the operator's own other dot for feedback");
 	if(m_graphDrag == Drag::Move)
 		return _T("An unconnected operator dropped on a wire is inserted into it");
+	if(m_graphDrag == Drag::Copy)
+		return m_copySwap ? _T("Release on another operator: the two swap their sounds, wires stay") : _T("Release on another operator: it gets the sound of this one, wires stay");
 	if(m_graphDrag == Drag::Frame)
 		return _T("Operators touched by the frame are selected together. Shift or Ctrl: add to the selection");
 	if(m_spot.type == Spot::Node && ((m_group >> m_spot.op) & 1))
 		return _T("Selected operators: drag, wheel, padlock and right-click act on all of them. Shift or Ctrl + click: take one off, click on an empty place: deselect");
 	switch(m_spot.type)
 	{
-	case Spot::Node: text.Format(_T("Operator %d: drag to move, wheel: volume, right-click: solo, Shift + right-click: mute"), m_spot.op + 1); break;
+	case Spot::Node: text.Format(_T("Operator %d: drag to move, wheel: volume, right-click: solo, Shift + right-click: mute, drag onto another with Ctrl: copy, with Shift: swap"), m_spot.op + 1); break;
 	case Spot::Lock: text.Format(((m_patch.locked >> m_spot.op) & 1) ? _T("Operator %d is locked: Random leaves it and its wires exactly as they are. Click to unlock.") : _T("Lock operator %d: Random will leave it and its wires exactly as they are"), m_spot.op + 1); break;
 	case Spot::Output: text.Format(_T("Output of operator %d: drag to another operator or to Out"), m_spot.op + 1); break;
 	case Spot::Input:
@@ -1786,11 +1826,33 @@ void OFM8InstrDlg::FinishGraphDrag(CPoint point)
 	const bool moved = m_graphMoved;
 	const int op = m_dragOp;
 	const Wire insert = InsertAt(geo), loose = m_loose, wire = DropWire(geo);
+	const int copyTo = CopyTarget(geo);
 	const uint8 framed = drag != Drag::Frame ? uint8(0) : moved ? FramedMask(geo) : m_frameKeep;
 	ReleaseCapture();
 	m_graphMoved = false;
 	if(!m_holder)
 		return;
+	if(drag == Drag::Copy)
+	{
+		if(!moved)
+		{
+			ToggleGroup(op);
+			return;
+		}
+		if(copyTo >= 0)
+		{
+			PrepareUndo();
+			m_undoCell = {};
+			const OperatorSound from = GetSound(op), to = GetSound(copyTo);
+			SetSound(copyTo, from);
+			if(m_copySwap)
+				SetSound(op, to);
+			m_group = 0;
+			Select(copyTo);
+			Commit();
+		}
+		return;
+	}
 	if(drag == Drag::Frame)
 	{
 		// Один оператор — просто выбранный, а не группа.
@@ -1862,6 +1924,67 @@ void OFM8InstrDlg::ToggleOperator(int op, bool mute)
 		m_soloBits = m_soloBits == ops ? uint8(0) : ops;
 	}
 	ApplyMute();
+}
+
+
+void OFM8InstrDlg::SetSound(int op, const OperatorSound &sound)
+{
+	const auto old = m_patch.ops[op];
+	auto &data = m_patch.ops[op];
+	data = sound.settings;
+	data.output = old.output;
+	data.input = old.input;
+	data.input[op] = sound.feedback;
+	data.placeX = old.placeX;
+	data.placeY = old.placeY;
+}
+
+
+void OFM8InstrDlg::PasteOperator()
+{
+	if(!m_holder || !m_copied)
+		return;
+	const OFM8Patch before = m_patch;
+	for(int op = 0; op < Ops; op++)
+	{
+		if((GroupOf(m_selected) >> op) & 1)
+			SetSound(op, *m_copied);
+	}
+	if(m_patch == before)
+		return;
+	PrepareUndo();
+	m_undoCell = {};
+	Commit();
+}
+
+
+// Оператор, который получит звук, если отпустить мышь здесь; −1 — никто.
+int OFM8InstrDlg::CopyTarget(const Geometry &geo) const
+{
+	if(m_graphDrag != Drag::Copy || !m_graphMoved)
+		return -1;
+	const Spot over = SpotAt(geo, m_graphPoint);
+	return over.op != m_dragOp ? over.op : -1;
+}
+
+
+// Добавить к выделенным или убрать из них.
+void OFM8InstrDlg::ToggleGroup(int op)
+{
+	m_group = static_cast<uint8>((m_group ? m_group : 1u << m_selected) ^ (1u << op));
+	if(std::popcount(m_group) < 2)
+	{
+		if(m_group)
+			Select(std::countr_zero(m_group));
+		m_group = 0;
+	} else if((m_group >> op) & 1)
+	{
+		Select(op);
+	} else if(m_selected == op)
+	{
+		Select(std::countr_zero(m_group));
+	}
+	Invalidate(FALSE);
 }
 
 
@@ -1994,7 +2117,7 @@ void OFM8InstrDlg::PaintCell(CDC &dc, const Cell &cell)
 			const bool on = cell.kind == Kind::Advanced ? m_showAdvanced : value != 0;
 			dc.FillSolidRect(cell.rect, on ? Blend(back, accent, 90) : Blend(back, label, active ? 30 : 12));
 			dc.Draw3dRect(cell.rect, on ? accent : frame, on ? accent : frame);
-			draw(ValueText(cell), cell.rect, DT_CENTER, label);
+			draw(ValueText(cell), cell.rect, DT_CENTER, cell.kind == Kind::Paste && !m_copied ? ::GetSysColor(COLOR_GRAYTEXT) : label);
 		}
 		break;
 	case Style::Wave:
@@ -2239,22 +2362,11 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 		case Spot::Node:
 			if(flags & (MK_SHIFT | MK_CONTROL))
 			{
-				// Добавить к выделенным или убрать из них.
-				m_group = static_cast<uint8>((m_group ? m_group : 1u << m_selected) ^ (1u << m_spot.op));
-				if(std::popcount(m_group) < 2)
-				{
-					if(m_group)
-						Select(std::countr_zero(m_group));
-					m_group = 0;
-				} else if((m_group >> m_spot.op) & 1)
-				{
-					Select(m_spot.op);
-				} else if(m_selected == m_spot.op)
-				{
-					Select(std::countr_zero(m_group));
-				}
-				Invalidate(FALSE);
-				return;
+				// Щелчок меняет выделение, протягивание на другой оператор копирует.
+				m_graphDrag = Drag::Copy;
+				m_dragOp = m_spot.op;
+				m_copySwap = !(flags & MK_CONTROL);
+				break;
 			}
 			if(!((m_group >> m_spot.op) & 1))
 				m_group = 0;
@@ -2321,6 +2433,12 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 	case Kind::Mute: m_muteBits ^= bit; ApplyMute(); return;
 	case Kind::Solo: m_soloBits ^= bit; ApplyMute(); return;
 	case Kind::Lock: ToggleLock(cell.op); return;
+	case Kind::Copy:
+		if(m_holder)
+			m_copied = std::make_unique<const OperatorSound>(GetSound(cell.op));
+		Invalidate(FALSE);
+		return;
+	case Kind::Paste: PasteOperator(); return;
 	case Kind::Advanced:
 		m_showAdvanced = !m_showAdvanced;
 		m_hover = {};

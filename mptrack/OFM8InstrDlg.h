@@ -56,7 +56,7 @@ protected:
 		VoicePitchWave, VoicePitchRate, VoicePitchDepth, VoiceAmpWave, VoiceAmpRate, VoiceAmpDepth, VoiceKeySync, VoiceLfoUnits,
 		NumVoiceRows
 	};
-	enum class Kind : uint8 { None, Operator, Voice, Input, Output, Pan, Mute, Solo, Lock, Random, RandomKind, RandomMix, Init, Arrange, Advanced };
+	enum class Kind : uint8 { None, Operator, Voice, Input, Output, Pan, Mute, Solo, Lock, Copy, Paste, Random, RandomKind, RandomMix, Init, Arrange, Advanced };
 	// Link — клетка таблицы связей, Wave — картинка формы волны.
 	enum class Style : uint8 { Button, Slider, Choice, Check, Link, Wave };
 	struct Cell
@@ -106,12 +106,13 @@ protected:
 		Wire wire;
 		bool operator==(const Spot &) const = default;
 	};
-	enum class Drag : uint8 { None, Move, Wire, Frame };
+	enum class Drag : uint8 { None, Move, Wire, Frame, Copy };  // Copy — с Ctrl или Shift на другой оператор
 	Spot m_spot;
 	Drag m_graphDrag = Drag::None;
 	FMOperatorStates m_states;
 	uint8 m_group = 0;       // выделенные вместе операторы
 	uint8 m_frameKeep = 0;   // Frame: к чему добавляет рамка (Shift или Ctrl)
+	bool m_copySwap = false;  // Copy: поменять местами (Shift), а не скопировать
 	bool m_graphMoved = false;  // мышь ушла с места нажатия
 	int m_dragOp = -1;          // Move: кого двигают
 	Wire m_dragWire;            // Wire: закреплённый конец
@@ -158,6 +159,18 @@ protected:
 	void SetLink(const Wire &wire, uint8 strength);
 	void ToggleOperator(int op, bool mute);
 	void ToggleLock(int op);
+	// Звук оператора без связей с другими и места на схеме.
+	struct OperatorSound
+	{
+		OFM8Patch::Operator settings;
+		uint8 feedback = 0;
+	};
+	static inline std::unique_ptr<const OperatorSound> m_copied;  // общий для всех песен
+	OperatorSound GetSound(int op) const { return {m_patch.ops[op], m_patch.ops[op].input[op]}; }
+	void SetSound(int op, const OperatorSound &sound);
+	void PasteOperator();
+	int CopyTarget(const Geometry &geo) const;
+	void ToggleGroup(int op);
 	void ShowEnvelope();
 	double SliderPosition(const Cell &cell, int value) const;
 	int SliderValue(const Cell &cell, double position, bool fine) const;
