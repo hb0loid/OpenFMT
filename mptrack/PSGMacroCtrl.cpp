@@ -286,6 +286,8 @@ void PSGMacroCtrl::OnLButtonDown(UINT, CPoint point)
 		return;
 	SetFocus();
 	SetCapture();
+	static uint32 s_strokes = 0;
+	m_stroke = ++s_strokes;
 	m_dragging = true;
 	m_lastColumn = ColumnAt(point.x);
 	const int graphHeight = GraphHeight();

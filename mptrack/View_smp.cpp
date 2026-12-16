@@ -1269,7 +1269,21 @@ LRESULT CViewSample::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 		break;
 
 	case VIEWMSG_PREPAREUNDO:
-		GetDocument()->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, m_ofm8Editor && m_ofm8Editor->IsWindowVisible() ? "Edit OFM8 Patch" : m_oplEditor && m_oplEditor->IsOPN2() ? "Edit YM2612 Patch" : "Edit OPL Patch");
+		{
+			const ModSample &sample = GetDocument()->GetSoundFile().GetSample(m_nSample);
+			const char *name = "Edit OPL Patch";
+			if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible())
+				name = "Edit OFM8 Patch";
+			else if(m_psgEditor && m_psgEditor->IsWindowVisible())
+				name = "Edit PSG Patch";
+			else if(sample.isOPZ)
+				name = "Edit YM2414 Patch";
+			else if(sample.isOPM)
+				name = "Edit YM2151 Patch";
+			else if(sample.isOPN2)
+				name = "Edit YM2612 Patch";
+			GetDocument()->GetSampleUndo().PrepareUndo(m_nSample, sundo_none, name);
+		}
 		break;
 
 	case VIEWMSG_UPDATEFM:

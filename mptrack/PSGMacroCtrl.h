@@ -34,6 +34,8 @@ public:
 	// WM_MOUSEWHEEL нельзя, необработанное колесо Windows вернёт родителю, и
 	// получится петля.
 	bool WheelStep(short delta, CPoint screenPoint);
+	// Номер штриха мышью, пока он продолжается, иначе 0: весь штрих — одна отмена.
+	uint32 GetStroke() const { return m_dragging ? m_stroke : 0; }
 
 protected:
 	PSGSequence *m_sequence = nullptr;
@@ -45,6 +47,7 @@ protected:
 	int m_hoverColumn = -1;
 	int32 m_hoverValue = 0;
 	bool m_dragging = false;
+	uint32 m_stroke = 0;
 	bool m_tracking = false;
 	std::vector<std::pair<int32, CString>> m_flags;
 	int32 m_flagMask = 0, m_newFlags = 0;

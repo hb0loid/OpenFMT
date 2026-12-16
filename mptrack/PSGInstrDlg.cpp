@@ -393,7 +393,12 @@ void PSGInstrDlg::ParamsChanged()
 		|| !std::equal(patch.macros.begin(), patch.macros.end(), current.macros.begin(), sameSequence))
 	{
 		m_applying = true;
-		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+		uint32 stroke = 0;
+		for(const auto &graph : m_graphs)
+			stroke = std::max(stroke, graph.GetStroke());
+		if(!stroke || stroke != m_undoStroke)
+			m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+		m_undoStroke = stroke;
 		*m_patch = std::make_shared<const PSGPatch>(std::move(patch));
 		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
 		m_applying = false;

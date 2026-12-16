@@ -1338,7 +1338,7 @@ void FMEnvelopeView::OnPaint()
 }
 
 
-// Перетаскивание точки огибающей — одна отмена, а не по одной на каждый шаг.
+// Перетаскивание точки огибающей или ползунка — одна отмена, а не по одной на каждый шаг.
 void OPLInstrDlg::PrepareUndo()
 {
 	for(const auto &view : m_envelopeView)
@@ -1346,6 +1346,9 @@ void OPLInstrDlg::PrepareUndo()
 		if(view.DragContinues())
 			return;
 	}
+	if(m_sliderDragged && m_sliderUndone)
+		return;
+	m_sliderUndone = m_sliderDragged;
 	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
 }
 
@@ -3154,6 +3157,16 @@ void OPLInstrDlg::OPN2ParamsChanged()
 		UpdateFrequencySliders(patch);
 	// После записи: подписи YM2414 зависят от тонкого множителя.
 	UpdateOperatorHelp(patch);
+}
+
+
+void OPLInstrDlg::OnHScroll(UINT code, UINT, CScrollBar *)
+{
+	m_sliderDragged = (code == TB_THUMBTRACK);
+	if(!m_sliderDragged)
+		m_sliderUndone = false;
+	ParamsChanged();
+	m_sliderDragged = false;
 }
 
 

@@ -221,6 +221,8 @@ class OPLInstrDlg : public DialogBase
 	OPN2Patch *m_opn2Patch = nullptr;
 	const bool m_isOPN2;
 	void PrepareUndo();
+	bool m_sliderDragged = false;   // ползунок тянут мышью
+	bool m_sliderUndone = false;    // отмена для этого движения уже записана
 	void OPN2ParamsChanged();
 	void LayoutOPN2();
 	void LayoutOPL();
@@ -361,7 +363,7 @@ protected:
 	CString GetToolTipText(UINT id, HWND hwnd) const override;
 	void OnOK() override { }
 	void OnCancel() override { }
-	void OnHScroll(UINT, UINT, CScrollBar *) { ParamsChanged(); }
+	void OnHScroll(UINT code, UINT, CScrollBar *);
 	afx_msg void OnSize(UINT type, int cx, int cy);
 	LRESULT OnDragonDropping(WPARAM wParam, LPARAM lParam);
 	DECLARE_MESSAGE_MAP()
