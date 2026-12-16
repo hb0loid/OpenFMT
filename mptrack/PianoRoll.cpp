@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "PianoRoll.h"
+#include "FrameClock.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "resource.h"
@@ -1435,27 +1436,11 @@ void CPianoRollWnd::OnSize(UINT type, int cx, int cy)
 
 void CPianoRollWnd::FrameLoop(HWND hwnd)
 {
-	// Таймер высокого разрешения (Windows 10 1803+) не меняет разрешение
-	// системного таймера для всех программ; если его нет — обычный.
-#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
-#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
-#endif
-	HANDLE timer = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-	if(!timer)
-		timer = ::CreateWaitableTimerW(nullptr, FALSE, nullptr);
+	FrameClock clock{83333};
 	int waited = 0;
 	while(m_frameRun)
 	{
-		// Кадр — по кадру монитора (DwmFlush); без композитора — 120 в секунду.
-		if(FAILED(::DwmFlush()))
-		{
-			LARGE_INTEGER due;
-			due.QuadPart = -83333;
-			if(timer && ::SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
-				::WaitForSingleObject(timer, 50);
-			else
-				::Sleep(8);
-		}
+		clock.Wait();
 		// Кадр ещё не отрисован — ждём его, а не копим сообщения. Если отрисовка
 		// не пришла (окно свёрнуто), через ~0,25 с просим кадр снова.
 		if(m_framePending && ++waited < 30)
@@ -1465,8 +1450,6 @@ void CPianoRollWnd::FrameLoop(HWND hwnd)
 		if(m_frameRun)
 			::PostMessage(hwnd, WM_PIANOROLL_FRAME, 0, 0);
 	}
-	if(timer)
-		::CloseHandle(timer);
 }
 
 

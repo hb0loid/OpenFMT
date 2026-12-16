@@ -21,6 +21,7 @@
 #include "Dlsbank.h"
 #include "FileDialog.h"
 #include "FolderScanner.h"
+#include "FrameClock.h"
 #include "GeneralConfigDlg.h"
 #include "Globals.h"
 #include "HighDPISupport.h"
@@ -1499,33 +1500,16 @@ void CMainFrame::StopNotify()
 
 void CMainFrame::FrameLoop()
 {
-#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
-#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
-#endif
-	HANDLE timer = nullptr;
+	FrameClock clock{40000};
 	const HWND hwnd = m_hWnd;
 	while(m_frameRun)
 	{
-		// DwmFlush возвращается на следующем кадре монитора. Если композитор
-		// недоступен — запасной шаг 4 мс.
-		if(FAILED(::DwmFlush()))
-		{
-			if(!timer)
-				timer = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-			LARGE_INTEGER due;
-			due.QuadPart = -40000;
-			if(timer && ::SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
-				::WaitForSingleObject(timer, 50);
-			else
-				::Sleep(4);
-		}
+		clock.Wait();
 		// Прошлый кадр ещё не обработан — новый не просим, чтобы не копить
 		// сообщения, когда окно занято.
 		if(m_frameRun && !m_framePending.exchange(true))
 			::PostMessage(hwnd, WM_MOD_DISPLAYFRAME, 0, 0);
 	}
-	if(timer)
-		::CloseHandle(timer);
 }
 
 
