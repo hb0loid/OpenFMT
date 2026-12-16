@@ -165,37 +165,58 @@ int ModChannel::FurnaceSlide::TLState::Tick()
 	}
 }
 
-static void UpdatePluginRamps(PlayState &state, const CPattern &pattern)
+// Линия параметра идёт через все каналы паттерна: точки соседних строк могут стоять
+// в разных каналах, а в одном канале — точки разных параметров.
+// live — паттерн могли поправить во время игры, поэтому каждая строка считается заново.
+static void UpdatePluginRamps(PlayState &state, const CPattern &pattern, bool live)
 {
 	const auto row = state.m_nRow;
 	const bool sameOccurrence = state.m_pluginRampPattern == state.m_nPattern && state.m_pluginRampOrder == state.m_nCurrentOrder;
 	if(sameOccurrence && row == state.m_pluginRampRow)
 		return;
-	const bool contiguous = sameOccurrence && row == state.m_pluginRampRow + 1u;
+	const bool contiguous = !live && sameOccurrence && row == state.m_pluginRampRow + 1u;
 	state.m_pluginRampPattern = state.m_nPattern;
 	state.m_pluginRampOrder = state.m_nCurrentOrder;
 	state.m_pluginRampRow = row;
-	for(CHANNELINDEX channel = 0; channel < pattern.GetNumChannels(); ++channel)
+	if(!pattern.IsValidRow(row))
 	{
-		auto &ramp = state.m_pluginRamps[channel];
-		const ModCommand &current = *pattern.GetpModCommand(row, channel);
-		if(contiguous && !current.IsPcNote())
-			continue;
-		ramp = {};
-		ROWINDEX first = row;
-		while(!contiguous && first > 0 && !pattern.GetpModCommand(first, channel)->IsPcNote())
-			--first;
-		const ModCommand &start = *pattern.GetpModCommand(first, channel);
-		if(!start.HasPluginRamp() || !start.instr || start.instr > MAX_MIXPLUGINS)
-			continue;
-		for(ROWINDEX last = first + 1; last < pattern.GetNumRows(); ++last)
+		state.m_pluginRamps.clear();
+		return;
+	}
+	const auto cells = pattern.GetRow(row);
+	if(contiguous && std::none_of(cells.begin(), cells.end(), [](const ModCommand &m) { return m.IsPcNote(); }))
+		return;
+
+	state.m_pluginRamps.clear();
+	const auto isPoint = [](const ModCommand &m) { return m.IsPcNote() && m.instr && m.instr <= MAX_MIXPLUGINS; };
+	const CHANNELINDEX channels = pattern.GetNumChannels();
+	for(ROWINDEX first = row + 1; first-- > 0;)
+	{
+		// Последний канал строки обрабатывается позже всех, его значение и остаётся.
+		for(CHANNELINDEX channel = channels; channel-- > 0;)
 		{
-			const ModCommand &end = *pattern.GetpModCommand(last, channel);
-			if(!end.IsPcNote())
+			const ModCommand &start = *pattern.GetpModCommand(first, channel);
+			if(!isPoint(start))
 				continue;
-			if(last > row && start.instr == end.instr && start.GetValueVolCol() == end.GetValueVolCol())
-				ramp = {first, last, start.instr, start.GetValueVolCol(), start.GetValueEffectCol(), end.GetValueEffectCol()};
-			break;
+			const PLUGINDEX plugin = start.instr;
+			const PlugParamIndex parameter = start.GetValueVolCol();
+			if(std::any_of(state.m_pluginRamps.begin(), state.m_pluginRamps.end(), [&](const auto &ramp) { return ramp.plugin == plugin && ramp.parameter == parameter; }))
+				continue;
+			// Точка без перехода тоже запоминается: более ранние уже не действуют.
+			PlayState::PluginRamp ramp{first, first, plugin, parameter, start.GetValueEffectCol(), start.GetValueEffectCol(), channel};
+			for(ROWINDEX last = first + 1; start.HasPluginRamp() && ramp.last == first && last < pattern.GetNumRows(); ++last)
+			{
+				for(CHANNELINDEX other = channels; other-- > 0;)
+				{
+					const ModCommand &end = *pattern.GetpModCommand(last, other);
+					if(!isPoint(end) || end.instr != plugin || end.GetValueVolCol() != parameter)
+						continue;
+					ramp.last = last;
+					ramp.to = end.GetValueEffectCol();
+					break;
+				}
+			}
+			state.m_pluginRamps.push_back(ramp);
 		}
 	}
 }
@@ -1943,11 +1964,10 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 		if(playState.m_midiMacroEvaluationResults)
 		{
 			const auto &pattern = Patterns[playState.m_nPattern];
-			UpdatePluginRamps(playState, pattern);
-			for(CHANNELINDEX channel = 0; channel < pattern.GetNumChannels(); ++channel)
+			UpdatePluginRamps(playState, pattern, false);
+			for(const auto &ramp : playState.m_pluginRamps)
 			{
-				const auto &ramp = playState.m_pluginRamps[channel];
-				if(ramp.plugin && playState.m_nRow < ramp.last)
+				if(playState.m_nRow < ramp.last)
 					playState.m_midiMacroEvaluationResults->pluginParameter[{static_cast<PLUGINDEX>(ramp.plugin - 1), ramp.parameter}] = PluginRampValue(ramp, playState.m_nRow, 1.0);
 			}
 		}
@@ -4809,15 +4829,14 @@ bool CSoundFile::ProcessEffects()
 	if(Patterns.IsValidPat(m_PlayState.m_nPattern))
 	{
 		const auto &pattern = Patterns[m_PlayState.m_nPattern];
-		UpdatePluginRamps(m_PlayState, pattern);
+		UpdatePluginRamps(m_PlayState, pattern, true);
 		const double fraction = static_cast<double>(m_PlayState.m_nTickCount) / std::max(uint32(1), m_PlayState.TicksOnRow());
-		for(CHANNELINDEX channel = 0; channel < pattern.GetNumChannels(); ++channel)
+		for(const auto &ramp : m_PlayState.m_pluginRamps)
 		{
-			const auto &ramp = m_PlayState.m_pluginRamps[channel];
-			if(!ramp.plugin || m_PlayState.m_nRow >= ramp.last)
+			if(m_PlayState.m_nRow >= ramp.last)
 				continue;
 			if(auto *plugin = m_MixPlugins[ramp.plugin - 1].pMixPlugin; plugin && ramp.parameter < plugin->GetNumParameters())
-				plugin->SetParameter(ramp.parameter, PluginRampValue(ramp, m_PlayState.m_nRow, fraction), &m_PlayState, channel);
+				plugin->SetParameter(ramp.parameter, PluginRampValue(ramp, m_PlayState.m_nRow, fraction), &m_PlayState, ramp.channel);
 		}
 	}
 

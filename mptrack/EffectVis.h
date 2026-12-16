@@ -20,6 +20,7 @@ OPENMPT_NAMESPACE_BEGIN
 class CViewPattern;
 class CModDoc;
 class CSoundFile;
+class IMixPlugin;
 
 // EffectVis dialog
 class CEffectVis : public DialogBase
@@ -59,6 +60,14 @@ protected:
 	void RefreshAutomation();
 	void EditAutomationPoint(ROWINDEX row, int y);
 	bool IsAutomationPoint(const ModCommand &m) const;
+	// Канал, в котором на этой строке стоит точка выбранного параметра.
+	CHANNELINDEX FindAutomationPoint(ROWINDEX row) const;
+	// Куда на этой строке поставить точку; CHANNELINDEX_INVALID — все каналы заняты.
+	CHANNELINDEX FindFreeChannel(ROWINDEX row, CHANNELINDEX preferred) const;
+	ROWINDEX HitAutomationPoint(CPoint point) const;
+	bool FollowPattern();
+	void FillPluginList();
+	void ShowMessage(const TCHAR *text);
 	void OnPluginChanged();
 	
 	void DrawNodes();
@@ -147,6 +156,8 @@ protected:
 	bool m_linear = false;
 	bool m_automationUndo = false;
 	ROWINDEX m_automationPoint = ROWINDEX_INVALID;
+	std::vector<const IMixPlugin *> m_listedPlugins;
+	DWORD m_messageTime = 0;  // сообщение держится, пока его не успели прочитать
 };
 
 OPENMPT_NAMESPACE_END

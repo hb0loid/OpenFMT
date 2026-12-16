@@ -64,8 +64,9 @@ public:
 		PLUGINDEX plugin = 0;
 		PlugParamIndex parameter = 0;
 		uint16 from = 0, to = 0;
+		CHANNELINDEX channel = 0;
 	};
-	std::array<PluginRamp, MAX_BASECHANNELS> m_pluginRamps{};
+	std::vector<PluginRamp> m_pluginRamps;  // переходы, идущие на текущей строке
 	PATTERNINDEX m_pluginRampPattern = PATTERNINDEX_INVALID;
 	ORDERINDEX m_pluginRampOrder = ORDERINDEX_INVALID;
 	ROWINDEX m_pluginRampRow = ROWINDEX_INVALID;

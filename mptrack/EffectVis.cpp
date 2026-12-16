@@ -70,10 +70,13 @@ void CEffectVis::OnActionChanged()
 		m_linear = m_cmbActionList.GetCurSel() == 1;
 		if(m_automationPoint != ROWINDEX_INVALID && m_SndFile.Patterns.IsValidPat(m_nPattern))
 		{
-			auto &point = *m_SndFile.Patterns[m_nPattern].GetpModCommand(m_automationPoint, m_nChan);
-			if(IsAutomationPoint(point) && (point.note != NOTE_PC || point.HasPluginRamp() != m_linear))
+			const CHANNELINDEX channel = FindAutomationPoint(m_automationPoint);
+			if(channel == CHANNELINDEX_INVALID)
+				return;
+			auto &point = *m_SndFile.Patterns[m_nPattern].GetpModCommand(m_automationPoint, channel);
+			if((point.note != NOTE_PC || point.HasPluginRamp() != m_linear))
 			{
-				m_ModDoc.GetPatternUndo().PrepareUndo(m_nPattern, m_nChan, m_automationPoint, 1, 1, "Automation transition");
+				m_ModDoc.GetPatternUndo().PrepareUndo(m_nPattern, channel, m_automationPoint, 1, 1, "Automation transition");
 				{
 					CriticalSection lock;
 					point.note = NOTE_PC;
@@ -349,7 +352,11 @@ void CEffectVis::SetPlayCursor(PATTERNINDEX nPat, ROWINDEX nRow)
 	}
 
 	if((nRow < m_startRow) || (nRow > m_endRow) || (nPat != m_nPattern))
+	{
+		if(std::exchange(m_nOldPlayPos, ROWINDEX_INVALID) != ROWINDEX_INVALID)
+			InvalidateRect(NULL, FALSE);
 		return;
+	}
 
 	int x1 = RowToScreenX(nRow);
 	m_dcPlayPos.SelectStockObject(DC_PEN);
@@ -647,6 +654,8 @@ void CEffectVis::OnSize(UINT nType, int cx, int cy)
 
 void CEffectVis::Update()
 {
+	if(m_automation && FollowPattern())
+		return;
 	DrawNodes();
 	if (::IsWindow(m_hWnd))
 	{
@@ -705,16 +714,15 @@ void CEffectVis::OnRButtonDown(UINT nFlags, CPoint point)
 {
 	if(m_automation)
 	{
-		if(m_rcDraw.PtInRect(point) && m_SndFile.Patterns.IsValidPat(m_nPattern))
+		if(m_rcDraw.PtInRect(point) && m_SndFile.Patterns.IsValidPat(m_nPattern) && !(m_dwStatus & FXVSTATUS_LDRAGGING))
 		{
-			const auto row = ScreenXToRow(point.x);
-			auto &cell = *m_SndFile.Patterns[m_nPattern].GetpModCommand(row, m_nChan);
-			if(IsAutomationPoint(cell))
+			const ROWINDEX row = HitAutomationPoint(point);
+			if(const CHANNELINDEX channel = row != ROWINDEX_INVALID ? FindAutomationPoint(row) : CHANNELINDEX_INVALID; channel != CHANNELINDEX_INVALID)
 			{
-				m_ModDoc.GetPatternUndo().PrepareUndo(m_nPattern, m_nChan, row, 1, 1, "Delete automation point");
+				m_ModDoc.GetPatternUndo().PrepareUndo(m_nPattern, channel, row, 1, 1, "Delete automation point");
 				{
 					CriticalSection lock;
-					cell.Clear();
+					m_SndFile.Patterns[m_nPattern].GetpModCommand(row, channel)->Clear();
 					m_SndFile.m_PlayState.m_pluginRampPattern = PATTERNINDEX_INVALID;
 				}
 				m_automationPoint = ROWINDEX_INVALID;
@@ -757,10 +765,16 @@ void CEffectVis::OnMouseMove(UINT nFlags, CPoint point)
 	{
 		if(m_dwStatus & FXVSTATUS_LDRAGGING)
 			EditAutomationPoint(row, point.y);
-		if(m_rcDraw.PtInRect(point))
+		if(m_rcDraw.PtInRect(point) && m_cmbEffectList.GetCurSel() != CB_ERR && ::GetTickCount() - m_messageTime > 2500)
 		{
 			CString status;
-			status.Format(_T("Channel %u   Row %u   %.1f %%   |   Drag to move, right-click to delete"), m_nChan + 1u, row, ScreenYToPCParam(point.y) * 100.0 / ModCommand::maxColumnValue);
+			CHANNELINDEX channel = FindAutomationPoint(row);
+			if(channel == CHANNELINDEX_INVALID)
+				channel = FindFreeChannel(row, m_nChan);
+			if(channel == CHANNELINDEX_INVALID)
+				status.Format(_T("Row %u has no free channel"), row);
+			else
+				status.Format(_T("Channel %u   Row %u   %.1f %%   |   Drag to move, right-click to delete"), channel + 1u, row, ScreenYToPCParam(point.y) * 100.0 / ModCommand::maxColumnValue);
 			m_edVisStatus.SetWindowText(status);
 		}
 		return;
@@ -831,29 +845,36 @@ void CEffectVis::OnLButtonDown(UINT nFlags, CPoint point)
 {
 	if(m_automation)
 	{
-		if(!m_rcDraw.PtInRect(point) || m_cmbEffectList.GetCurSel() == CB_ERR || !m_SndFile.Patterns.IsValidPat(m_nPattern))
+		if(!m_rcDraw.PtInRect(point) || !m_SndFile.Patterns.IsValidPat(m_nPattern))
 			return;
-		const auto row = ScreenXToRow(point.x);
-		const auto &cell = *m_SndFile.Patterns[m_nPattern].GetpModCommand(row, m_nChan);
-		if(!cell.IsEmpty() && !IsAutomationPoint(cell))
+		if(m_cmbEffectList.GetCurSel() == CB_ERR)
 		{
-			m_edVisStatus.SetWindowText(_T("This row is occupied. Choose an empty row or an automation channel."));
+			ShowMessage(_T("Add a plugin to a slot to automate its parameters."));
+			return;
+		}
+		const ROWINDEX hit = HitAutomationPoint(point);
+		const ROWINDEX row = hit != ROWINDEX_INVALID ? hit : ScreenXToRow(point.x);
+		const CHANNELINDEX channel = FindAutomationPoint(row);
+		if(channel == CHANNELINDEX_INVALID && FindFreeChannel(row, m_nChan) == CHANNELINDEX_INVALID)
+		{
+			ShowMessage(_T("Every channel is occupied on this row. Add a channel for automation."));
 			return;
 		}
 		SetFocus();
 		SetCapture();
 		m_dwStatus |= FXVSTATUS_LDRAGGING;
-		m_automationPoint = IsAutomationPoint(cell) ? row : ROWINDEX_INVALID;
-		if(m_automationPoint != ROWINDEX_INVALID)
-		{
-			m_linear = cell.HasPluginRamp();
-			m_cmbActionList.SetCurSel(m_linear ? 1 : 0);
-		}
+		m_automationPoint = channel != CHANNELINDEX_INVALID ? row : ROWINDEX_INVALID;
 		m_automationUndo = false;
-		if(m_automationPoint == ROWINDEX_INVALID)
-			EditAutomationPoint(row, point.y);
-		else
+		if(channel != CHANNELINDEX_INVALID)
+		{
+			m_linear = m_SndFile.Patterns[m_nPattern].GetpModCommand(row, channel)->HasPluginRamp();
+			m_cmbActionList.SetCurSel(m_linear ? 1 : 0);
 			RefreshAutomation();
+		}
+		// Щелчок точно по точке только выбирает её, мимо — переносит сюда.
+		const int radius = m_nodeSizeHalf * 2;
+		if(channel == CHANNELINDEX_INVALID || std::abs(point.y - PCParamToScreenY(m_SndFile.Patterns[m_nPattern].GetpModCommand(row, channel)->GetValueEffectCol())) > radius)
+			EditAutomationPoint(row, point.y);
 		return;
 	}
 	if (!(m_dwStatus & FXVSTATUS_RDRAGGING))
@@ -875,6 +896,8 @@ void CEffectVis::OnLButtonUp(UINT nFlags, CPoint point)
 	ReleaseCapture();
 	m_dwStatus = 0x00;
 	DialogBase::OnLButtonUp(nFlags, point);
+	if(m_automation)
+		FollowPattern();
 	m_nLastDrawnRow = ROWINDEX_INVALID;
 }
 
@@ -890,29 +913,23 @@ BOOL CEffectVis::OnInitDialog()
 		m_cmbActionList.AddString(_T("Step to next point"));
 		m_cmbActionList.AddString(_T("Linear to next point"));
 		m_cmbActionList.SetCurSel(0);
+		// Показать линию, которая в паттерне уже есть, — сперва из выбранного канала.
 		const auto &pattern = m_SndFile.Patterns[m_nPattern];
-		for(ROWINDEX row = m_startRow; row <= m_endRow; ++row)
+		bool found = false;
+		for(int any = 0; any < 2 && !found; any++)
 		{
-			const ModCommand &point = *pattern.GetpModCommand(row, m_nChan);
-			if(point.IsPcNote() && point.instr && point.instr <= MAX_MIXPLUGINS)
+			for(ROWINDEX row = m_startRow; row <= m_endRow && !found; ++row)
 			{
-				m_templatePCNote = point;
-				break;
+				for(CHANNELINDEX channel = any ? CHANNELINDEX(0) : m_nChan; channel < (any ? pattern.GetNumChannels() : CHANNELINDEX(m_nChan + 1)) && !found; ++channel)
+				{
+					const ModCommand &point = *pattern.GetpModCommand(row, channel);
+					found = point.IsPcNote() && point.instr && point.instr <= MAX_MIXPLUGINS && m_SndFile.m_MixPlugins[point.instr - 1].pMixPlugin;
+					if(found)
+						m_templatePCNote = point;
+				}
 			}
 		}
-		int selection = 0;
-		for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; ++slot)
-		{
-			const auto &plugin = m_SndFile.m_MixPlugins[slot];
-			if(!plugin.pMixPlugin || !plugin.pMixPlugin->GetNumParameters())
-				continue;
-			const int item = m_cmbPluginList.AddString(MPT_CFORMAT("{}: {}")(slot + 1, mpt::ToCString(plugin.GetName())));
-			m_cmbPluginList.SetItemData(item, slot + 1);
-			if(slot + 1 == m_templatePCNote.instr)
-				selection = item;
-		}
-		m_cmbPluginList.SetCurSel(selection);
-		OnPluginChanged();
+		FillPluginList();
 		return TRUE;
 	}
 
@@ -1109,6 +1126,129 @@ bool CEffectVis::IsAutomationPoint(const ModCommand &m) const
 	return m.IsPcNote() && m.instr == m_templatePCNote.instr && m.GetValueVolCol() == m_templatePCNote.GetValueVolCol();
 }
 
+CHANNELINDEX CEffectVis::FindAutomationPoint(ROWINDEX row) const
+{
+	if(!m_SndFile.Patterns.IsValidPat(m_nPattern) || !m_SndFile.Patterns[m_nPattern].IsValidRow(row))
+		return CHANNELINDEX_INVALID;
+	const auto &pattern = m_SndFile.Patterns[m_nPattern];
+	for(CHANNELINDEX channel = pattern.GetNumChannels(); channel-- > 0;)
+	{
+		if(IsAutomationPoint(*pattern.GetpModCommand(row, channel)))
+			return channel;
+	}
+	return CHANNELINDEX_INVALID;
+}
+
+// Канал выбирается так, чтобы не мешать нотам: прежний, тот, где линия уже идёт,
+// выбранный в паттерне, канал без нот и, наконец, любой со свободной клеткой.
+CHANNELINDEX CEffectVis::FindFreeChannel(ROWINDEX row, CHANNELINDEX preferred) const
+{
+	if(!m_SndFile.Patterns.IsValidPat(m_nPattern) || !m_SndFile.Patterns[m_nPattern].IsValidRow(row))
+		return CHANNELINDEX_INVALID;
+	const auto &pattern = m_SndFile.Patterns[m_nPattern];
+	CHANNELINDEX best = CHANNELINDEX_INVALID;
+	int bestScore = 0;
+	for(CHANNELINDEX channel = 0; channel < pattern.GetNumChannels(); ++channel)
+	{
+		if(!pattern.GetpModCommand(row, channel)->IsEmpty())
+			continue;
+		bool line = false, quiet = true;
+		for(ROWINDEX other = 0; other < pattern.GetNumRows(); ++other)
+		{
+			const auto &cell = *pattern.GetpModCommand(other, channel);
+			line |= IsAutomationPoint(cell);
+			quiet &= cell.IsEmpty() || cell.IsPcNote();
+		}
+		const int score = 1 + (quiet ? 1 : 0) + (channel == m_nChan ? 2 : 0) + (line ? 4 : 0) + (channel == preferred ? 1 : 0);
+		if(score > bestScore)
+		{
+			best = channel;
+			bestScore = score;
+		}
+	}
+	return best;
+}
+
+// Ближайшая точка под курсором; если её нет — точка на этой строке.
+ROWINDEX CEffectVis::HitAutomationPoint(CPoint point) const
+{
+	ROWINDEX best = ROWINDEX_INVALID;
+	const int radius = m_nodeSizeHalf * 3;
+	int bestDistance = radius * radius + 1;
+	for(ROWINDEX row = m_startRow; row <= m_endRow; ++row)
+	{
+		const int dx = RowToScreenX(row) - point.x;
+		if(std::abs(dx) > std::max(m_nodeSizeHalf, static_cast<int>(m_pixelsPerRow / 2)))
+			continue;
+		const CHANNELINDEX channel = FindAutomationPoint(row);
+		if(channel == CHANNELINDEX_INVALID)
+			continue;
+		const int dy = PCParamToScreenY(m_SndFile.Patterns[m_nPattern].GetpModCommand(row, channel)->GetValueEffectCol()) - point.y;
+		if(dx * dx + dy * dy < bestDistance)
+		{
+			best = row;
+			bestDistance = dx * dx + dy * dy;
+		}
+	}
+	if(best == ROWINDEX_INVALID)
+	{
+		const ROWINDEX row = ScreenXToRow(point.x);
+		if(FindAutomationPoint(row) != CHANNELINDEX_INVALID)
+			best = row;
+	}
+	return best;
+}
+
+void CEffectVis::ShowMessage(const TCHAR *text)
+{
+	m_edVisStatus.SetWindowText(text);
+	m_messageTime = ::GetTickCount();
+}
+
+// Окно показывает тот паттерн и те плагины, которые сейчас в песне.
+bool CEffectVis::FollowPattern()
+{
+	if((m_dwStatus & FXVSTATUS_LDRAGGING) || !m_hWnd || !m_cmbPluginList.GetSafeHwnd())
+		return false;
+	std::vector<const IMixPlugin *> plugins;
+	for(const auto &plugin : m_SndFile.m_MixPlugins)
+		plugins.push_back(plugin.pMixPlugin);
+	if(plugins != m_listedPlugins)
+		FillPluginList();
+	const PATTERNINDEX pattern = m_pViewPattern->GetCurrentPattern();
+	const CHANNELINDEX channel = m_pViewPattern->GetCurrentChannel();
+	if(!m_SndFile.Patterns.IsValidPat(pattern) || channel >= m_SndFile.GetNumChannels())
+		return false;
+	const ROWINDEX lastRow = m_SndFile.Patterns[pattern].GetNumRows() - 1;
+	if(pattern == m_nPattern && lastRow == m_endRow)
+	{
+		m_nChan = channel;
+		return false;
+	}
+	UpdateSelection(0, lastRow, channel, pattern);
+	return true;
+}
+
+void CEffectVis::FillPluginList()
+{
+	m_listedPlugins.clear();
+	m_cmbPluginList.ResetContent();
+	int selection = 0;
+	for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; ++slot)
+	{
+		const auto &plugin = m_SndFile.m_MixPlugins[slot];
+		m_listedPlugins.push_back(plugin.pMixPlugin);
+		if(!plugin.pMixPlugin || !plugin.pMixPlugin->GetNumParameters())
+			continue;
+		const int item = m_cmbPluginList.AddString(MPT_CFORMAT("{}: {}")(slot + 1, mpt::ToCString(plugin.GetName())));
+		m_cmbPluginList.SetItemData(item, slot + 1);
+		if(slot + 1 == m_templatePCNote.instr)
+			selection = item;
+	}
+	m_cmbPluginList.SetCurSel(selection);
+	OnPluginChanged();
+}
+
 void CEffectVis::RefreshAutomation()
 {
 	if(m_dcNodes.GetSafeHdc())
@@ -1132,16 +1272,24 @@ void CEffectVis::EditAutomationPoint(ROWINDEX row, int y)
 	if(!m_SndFile.Patterns.IsValidPat(m_nPattern))
 		return;
 	auto &pattern = m_SndFile.Patterns[m_nPattern];
-	auto &target = *pattern.GetpModCommand(row, m_nChan);
 	const ROWINDEX previous = m_automationPoint;
-	if(row != previous && !target.IsEmpty())
+	const CHANNELINDEX source = previous != ROWINDEX_INVALID ? FindAutomationPoint(previous) : CHANNELINDEX_INVALID;
+	if(previous != ROWINDEX_INVALID && source == CHANNELINDEX_INVALID)
 		return;
+	// На строке уже есть другая точка этой линии — перескочить её.
+	if(row != previous && FindAutomationPoint(row) != CHANNELINDEX_INVALID)
+		return;
+	const CHANNELINDEX channel = row == previous ? source : FindFreeChannel(row, source != CHANNELINDEX_INVALID ? source : m_nChan);
+	if(channel == CHANNELINDEX_INVALID)
+	{
+		ShowMessage(_T("Every channel is occupied on this row. Add a channel for automation."));
+		return;
+	}
+	auto &target = *pattern.GetpModCommand(row, channel);
 	ModCommand point;
 	if(previous != ROWINDEX_INVALID)
 	{
-		point = *pattern.GetpModCommand(previous, m_nChan);
-		if(!IsAutomationPoint(point))
-			return;
+		point = *pattern.GetpModCommand(previous, source);
 	} else
 	{
 		point.Set(NOTE_PC, m_templatePCNote.instr, m_templatePCNote.GetValueVolCol(), 0);
@@ -1153,7 +1301,7 @@ void CEffectVis::EditAutomationPoint(ROWINDEX row, int y)
 		return;
 	if(!m_automationUndo)
 	{
-		m_ModDoc.GetPatternUndo().PrepareUndo(m_nPattern, m_nChan, m_startRow, 1, m_endRow - m_startRow + 1, "Edit automation point");
+		m_ModDoc.GetPatternUndo().PrepareUndo(m_nPattern, 0, m_startRow, pattern.GetNumChannels(), m_endRow - m_startRow + 1, "Edit automation point");
 		m_automationUndo = true;
 	}
 	point.SetValueEffectCol(value);
@@ -1161,7 +1309,7 @@ void CEffectVis::EditAutomationPoint(ROWINDEX row, int y)
 		CriticalSection lock;
 		target = point;
 		if(previous != ROWINDEX_INVALID && row != previous)
-			pattern.GetpModCommand(previous, m_nChan)->Clear();
+			pattern.GetpModCommand(previous, source)->Clear();
 		m_SndFile.m_PlayState.m_pluginRampPattern = PATTERNINDEX_INVALID;
 	}
 	m_automationPoint = row;
@@ -1183,18 +1331,14 @@ void CEffectVis::DrawAutomation()
 	ROWINDEX previous = ROWINDEX_INVALID;
 	for(ROWINDEX row = m_startRow; row <= m_endRow; ++row)
 	{
-		const auto &point = *pattern.GetpModCommand(row, m_nChan);
-		if(!point.IsPcNote())
+		const CHANNELINDEX channel = FindAutomationPoint(row);
+		if(channel == CHANNELINDEX_INVALID)
 			continue;
-		if(!IsAutomationPoint(point))
-		{
-			previous = ROWINDEX_INVALID;
-			continue;
-		}
+		const auto &point = *pattern.GetpModCommand(row, channel);
 		const int x = RowToScreenX(row), y = PCParamToScreenY(point.GetValueEffectCol());
 		if(previous != ROWINDEX_INVALID)
 		{
-			const auto &start = *pattern.GetpModCommand(previous, m_nChan);
+			const auto &start = *pattern.GetpModCommand(previous, FindAutomationPoint(previous));
 			const int startY = PCParamToScreenY(start.GetValueEffectCol());
 			m_dcNodes.MoveTo(RowToScreenX(previous), startY);
 			if(!start.HasPluginRamp())
