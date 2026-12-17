@@ -102,7 +102,6 @@ END_MESSAGE_MAP()
 CAbstractVstEditor::CAbstractVstEditor(IMixPlugin &plugin)
 	: m_VstPlugin(plugin)
 {
-	m_Menu.LoadMenu(IDR_VSTMENU);
 	m_nInstrument = GetBestInstrumentCandidate();
 }
 
@@ -321,7 +320,17 @@ void CAbstractVstEditor::DoClose()
 void CAbstractVstEditor::SetupMenu(bool force)
 {
 	WindowSizeAdjuster adjuster(*this);
-	SetMenu(&m_Menu);
+	// IDD_PLUGINEDITOR already creates IDR_VSTMENU for the initial size calculation.
+	// Replacing that menu would orphan it and its three submenus on every open.
+	if(!m_Menu.GetSafeHmenu())
+	{
+		if(HMENU menu = ::GetMenu(m_hWnd))
+			m_Menu.Attach(menu);
+		else if(m_Menu.LoadMenu(IDR_VSTMENU))
+			SetMenu(&m_Menu);
+		else
+			return;
+	}
 	UpdatePresetMenu(force);
 	UpdateInputMenu();
 	UpdateOutputMenu();
