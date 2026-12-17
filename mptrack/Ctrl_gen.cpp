@@ -285,17 +285,31 @@ void CCtrlGeneral::LayoutMixer()
 		return;
 	const int gap = HighDPISupport::ScalePixels(6, m_hWnd);
 	const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
+	CRect client;
+	GetClientRect(&client);
+	const int meterWidth = geo.vuRight.right - geo.vuLeft.left;
+	const int minChainWidth = HighDPISupport::ScalePixels(108, m_hWnd);
+	const int volumesRight = std::max(static_cast<int>(geo.spin.right), static_cast<int>(geo.label.right)) + gap;
+	// В узком окне громкости чипов стоят теснее, чтобы эффекты и индикатор уровня
+	// остались на виду. Первая отступает от «Sample Volume» как обычно: там длинная подпись.
+	int step = geo.step;
+	const int chips = static_cast<int>(std::count(m_chipShown.begin(), m_chipShown.end(), true));
+	if(chips > 1)
+	{
+		const int others = volumesRight + geo.step + minChainWidth * 2 + meterWidth + gap * 7;
+		step = std::clamp((client.Width() - others) / (chips - 1), std::min(HighDPISupport::ScalePixels(60, m_hWnd), geo.step), geo.step);
+	}
 	int column = 0;
 	for(int chip = 0; chip < ChipKinds; chip++)
 	{
 		const bool show = m_chipShown[chip];
-		const int dx = geo.step * (column + 1);
+		const int dx = geo.step + step * column;
 		const int center = geo.label.CenterPoint().x + dx;
 		auto place = [&](CWnd &wnd, CRect r)
 		{
 			wnd.SetWindowPos(nullptr, r.left, r.top, r.Width(), r.Height(), flags | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 		};
-		place(m_chipLabel[chip], CRect(center - geo.step / 2, geo.label.top, center + geo.step / 2, geo.label.bottom));
+		place(m_chipLabel[chip], CRect(center - step / 2, geo.label.top, center + step / 2, geo.label.bottom));
 		CRect r = geo.slider; r.OffsetRect(dx, 0); place(m_chipSlider[chip], r);
 		r = geo.edit; r.OffsetRect(dx, 0); place(m_chipEdit[chip], r);
 		r = geo.spin; r.OffsetRect(dx, 0); place(m_chipSpin[chip], r);
@@ -303,7 +317,7 @@ void CCtrlGeneral::LayoutMixer()
 			column++;
 	}
 	const int right = column
-		? std::max(static_cast<int>(geo.spin.right), static_cast<int>(geo.label.right)) + geo.step * column + gap
+		? volumesRight + geo.step + step * (column - 1)
 		: static_cast<int>(geo.group.right);
 	CRect group = geo.group;
 	if(geo.groupWnd)
@@ -318,11 +332,8 @@ void CCtrlGeneral::LayoutMixer()
 	m_BtnModType.SetWindowPos(nullptr, 0, 0, contentRight - geo.modType.left, geo.modType.Height(), flags | SWP_NOMOVE);
 	m_CbnResampling.SetWindowPos(nullptr, 0, 0, contentRight - geo.resampling.left, geo.resamplingDropHeight, flags | SWP_NOMOVE);
 	const int left = contentRight + gap * 2;
-	CRect client;
-	GetClientRect(&client);
-	const int meterWidth = geo.vuRight.right - geo.vuLeft.left;
 	const int available = client.Width() - left - meterWidth - gap * 5;
-	const int width = std::clamp(available / 2, HighDPISupport::ScalePixels(108, m_hWnd), HighDPISupport::ScalePixels(150, m_hWnd));
+	const int width = std::clamp(available / 2, minChainWidth, HighDPISupport::ScalePixels(150, m_hWnd));
 	const int sendLeft = left + width + gap * 2;
 	const int addWidth = HighDPISupport::ScalePixels(24, m_hWnd);
 	m_sendBus.SetWindowPos(nullptr, sendLeft, panelTop, width - addWidth - gap, geo.songTitle.Height() * 10, flags);
