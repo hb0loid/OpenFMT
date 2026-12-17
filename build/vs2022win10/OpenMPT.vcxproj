@@ -1791,6 +1791,7 @@
     <ClInclude Include="..\..\soundlib\FMToOFM8.h" />
     <ClInclude Include="..\..\soundlib\RandomSound.h" />
     <ClInclude Include="..\..\soundlib\RandomSoundData.h" />
+    <ClInclude Include="..\..\mptrack\PatternGpu.h" />
     <ClInclude Include="..\..\mptrack\RandomKind.h" />
     <ClInclude Include="..\..\soundlib\OFM8.h" />
     <ClInclude Include="..\..\soundlib\OFM8Patch.h" />
@@ -2287,6 +2288,7 @@
     <ClCompile Include="..\..\mptrack\FTInstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PianoRoll.cpp" />
     <ClCompile Include="..\..\mptrack\PSGInstrDlg.cpp" />
+    <ClCompile Include="..\..\mptrack\PatternGpu.cpp" />
     <ClCompile Include="..\..\mptrack\RandomKind.cpp" />
     <ClCompile Include="..\..\mptrack\OFM8InstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\PSGMacroCtrl.cpp" />

@@ -198,6 +198,7 @@ public:
 	// Слышимый отсчёт и частота монитора считаются раз на кадр: всё в кадре рисуется
 	// на один и тот же момент, а спрашивать время кадра у системы на каждый канал дорого.
 	double m_heardNow = -1.0;
+	StreamClock::Reader m_heardReader;
 	int m_refreshRate = 60;
 	void BeginFrame();
 	double m_blockStarted = 0.0;  // Когда звуковой поток начал текущую порцию; трогает только он
@@ -218,11 +219,14 @@ public:
 	// Слышимое сейчас положение: тик с дробной частью, посчитанный по звуковому
 	// устройству от последнего слышного уведомления. false — песня не играет.
 	bool GetPlayPosition(ORDERINDEX &order, PATTERNINDEX &pattern, ROWINDEX &row, double &tick, uint32 &ticksOnRow) const;
+	// Где в потоке устройства началась строка игры и сколько она длится.
+	bool GetRowMotion(ORDERINDEX &order, PATTERNINDEX &pattern, ROWINDEX &row, double &start, double &length) const;
+	StreamClock &GetStreamClock() { return m_streamClock; }
 	// Во время игры виды получают WM_MOD_DISPLAYFRAME на каждом кадре монитора (а не таймер).
 	bool DisplayFramesActive() const { return m_frameRun; }
 	// Отсчёт потока устройства, который слышен сейчас; отрицательное — ничего не играет.
 	double HeardStreamPosition() const { return (m_frameRun || m_NotifyTimer) ? m_heardNow : -1.0; }
-	// В этом кадре пора обновить осциллографы каналов: их много, и каждый кадр быстрого монитора им ни к чему.
+	// В этом кадре пора обновить осциллографы каналов: их частота задаётся в меню осциллографа.
 	bool ChannelScopeFrameDue() const { return m_channelScopeDue; }
 	// Время (GetTickCount) последнего ввода с клавиатуры или мыши в окна трекера.
 	// Системный GetLastInputInfo не годится: его сбрасывает любой ввод в любой программе.

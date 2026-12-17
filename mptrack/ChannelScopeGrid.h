@@ -27,6 +27,7 @@ OPENMPT_NAMESPACE_BEGIN
 // Общее для сетки на вкладке и для шапок каналов в паттерне.
 namespace ScopePan
 {
+	COLORREF Mix(COLORREF a, COLORREF b, float weightB);
 	// Плавно ведёт показанное положение к измеренному; canJump — канал молчал,
 	// и новая нота встаёт на место сразу.
 	void Follow(float &shown, float measured, bool canJump);
@@ -34,6 +35,28 @@ namespace ScopePan
 	COLORREF Tint(COLORREF wave, float pan);
 	// Занимает низ rect под полоску и возвращает остаток для волны. Если окошко слишком низкое — не трогает.
 	CRect Draw(HDC dc, const CRect &rect, COLORREF back, COLORREF wave, float pan, bool audible, int lineWidth);
+	// То же, но закрашивает fill(область, цвет) — не обязательно на экране.
+	template <typename Fill>
+	CRect DrawTo(const Fill &fill, const CRect &rect, COLORREF back, COLORREF wave, float pan, bool audible, int lineWidth)
+	{
+		const int thickness = 3 * lineWidth, side = 3 * lineWidth;
+		if(rect.Height() < 6 * thickness || rect.Width() < 8 * side)
+			return rect;
+		const CRect track(rect.left + side, rect.bottom - thickness - lineWidth, rect.right - side, rect.bottom - lineWidth);
+		const COLORREF contrast = (GetRValue(back) * 3 + GetGValue(back) * 6 + GetBValue(back) > 1280) ? RGB(0, 0, 0) : RGB(255, 255, 255);
+		fill(track, Mix(back, contrast, 0.16f));
+		const int center = (track.left + track.right) / 2;
+		if(audible)
+		{
+			const int end = center + mpt::saturate_round<int>(std::clamp(pan, -1.0f, 1.0f) * track.Width() * 0.5f);
+			CRect bar(std::min(center, end), track.top, std::max(center, end), track.bottom);
+			if(bar.Width() > 0)
+				fill(bar & track, Tint(wave, pan));
+		}
+		// Метка середины — от неё и отсчитывается сдвиг.
+		fill(CRect(center, track.top - lineWidth, center + lineWidth, rect.bottom), Mix(back, contrast, audible ? 0.85f : 0.4f));
+		return CRect(rect.left, rect.top, rect.right, track.top - lineWidth);
+	}
 	// Сама волна текущим пером; points — рабочая память вызывающего.
 	void Wave(HDC dc, const CRect &area, const std::vector<float> &samples, double start, uint32 span, float gain, std::vector<POINT> &points);
 }  // namespace ScopePan

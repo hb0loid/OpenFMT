@@ -4087,8 +4087,69 @@ CViewPattern::DrawnState CViewPattern::CurrentDrawnState() const
 }
 
 
+bool CViewPattern::GpuWanted() const
+{
+	const CMainFrame *mainFrm = CMainFrame::GetMainFrame();
+	const FlagSet<PatternSetup> patternSetup = TrackerSettings::Instance().patternSetup;
+	return mainFrm && mainFrm->DisplayFramesActive()
+		&& patternSetup[PatternSetup::SmoothScrolling] && m_nMidRow != 0
+		&& (m_Status & (psFollowSong | psDragActive)) == psFollowSong && !m_Status[psDragnDropping]
+		&& IsLiveRecord() && m_nPattern == m_nPlayPat && static_cast<ROWINDEX>(GetYScrollPos()) == m_nPlayRow;
+}
+
+
+PatternGpu::Motion CViewPattern::GpuMotion() const
+{
+	PatternGpu::Motion motion;
+	if(!CMainFrame::GetMainFrame()->GetRowMotion(motion.order, motion.pattern, motion.row, motion.start, motion.length)
+		|| motion.pattern != m_nPlayPat || motion.row != m_nPlayRow)
+		return {};
+	if(m_nNextPlayRow + 1 == m_nPlayRow)
+		motion.direction = -1;
+	else if(m_nNextPlayRow != m_nPlayRow)
+		motion.direction = 1;
+	motion.ahead = (m_nNextPlayRow == m_nPlayRow + 1);
+	return motion;
+}
+
+
+// Обратно к обычной отрисовке.
+void CViewPattern::HideGpu()
+{
+	if(!GpuActive())
+		return;
+	m_gpu->Show(false);
+	m_drawnState.reset();
+	InvalidatePattern(true, true);
+}
+
+
 void CViewPattern::OnDisplayFrame()
 {
+	if(GpuWanted())
+	{
+		CMainFrame *mainFrm = CMainFrame::GetMainFrame();
+		if(!m_gpu)
+			m_gpu = std::make_unique<PatternGpu>();
+		if(!m_gpu->Usable())
+		{
+			HideGpu();
+		} else if(m_gpu->Start(*this, mainFrm->GetStreamClock(), mainFrm->GetChannelScopes()))
+		{
+			if(!m_gpu->IsShown())
+			{
+				m_gpu->Show(true);
+				InvalidatePattern(true, true);
+			}
+			m_drawnSmoothOffset = GetSmoothScrollOffset();
+			m_gpu->SetMotion(GpuMotion());
+			UpdateWindow();  // Новая строка — сразу, не дожидаясь очереди сообщений
+			return;
+		}
+	} else
+	{
+		HideGpu();
+	}
 	if(TrackerSettings::Instance().patternChannelScope && CMainFrame::GetMainFrame()->ChannelScopeFrameDue())
 		InvalidateChannelsHeaders();
 	const int offset = GetSmoothScrollOffset();
@@ -4242,6 +4303,8 @@ LRESULT CViewPattern::OnPlayerNotify(Notification *pnotify)
 		&& !TrackerSettings::Instance().patternChannelScope)
 	{
 		UpdateAllVUMeters(pnotify);
+		if(GpuActive())
+			InvalidateChannelsHeaders();
 	}
 
 	if(pnotify->type[Notification::Stop])
@@ -4250,6 +4313,7 @@ LRESULT CViewPattern::OnPlayerNotify(Notification *pnotify)
 		for(auto &chnState : m_chnState)
 			chnState.vuMeter = 0;
 		SetPlayCursor(PATTERNINDEX_INVALID, ROWINDEX_INVALID, 0);
+		HideGpu();
 		InvalidateChannelsHeaders();
 	}
 

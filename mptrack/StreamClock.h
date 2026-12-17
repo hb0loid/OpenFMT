@@ -36,7 +36,7 @@ class StreamClock
 
 	static constexpr size_t NumBlocks = 12;
 	static constexpr double Memory = 0.12;   // Столько секунд порция считается свежей
-	static constexpr double Step = 0.004;    // Расхождение больше этого — не дрожание, а сдвиг
+	static constexpr double Step = 0.03;     // Расхождение больше этого догоняется сразу, меньшее — плавно
 
 	mutable std::mutex m_mutex;
 	std::array<Block, NumBlocks> m_blocks{};
@@ -46,17 +46,28 @@ class StreamClock
 	uint32 m_generation = 0;  // Меняется с каждой порцией
 
 	// Только для рисования: ход, по которому показывают, и показанное место.
-	double m_base = 0.0, m_shown = 0.0;
+	double m_base = 0.0;
 	uint32 m_seen = 0;
 	bool m_running = false;
+	bool m_stalled = false;  // После запинки ход берётся заново, без сглаживания
+	uint32 m_stream = 1;  // Меняется, когда звук начался заново
 
 public:
+	// Кто рисует, помнит сам, докуда дошёл: окно и видеокарта готовят разные кадры,
+	// и общая отметка заставляла бы одного ждать другого.
+	struct Reader
+	{
+		double shown = 0.0;
+		uint32 stream = 0;
+	};
+
 	void Reset()
 	{
 		std::lock_guard<std::mutex> lock{m_mutex};
 		m_count = m_next = 0;
 		m_generation = m_seen = 0;
 		m_running = false;
+		m_stream++;
 	}
 
 	// Из звукового потока: к моменту time отдано всего frames отсчётов, из них
@@ -69,10 +80,14 @@ public:
 		{
 			m_count = 0;
 			m_running = false;
+			m_stream++;
 			last = nullptr;
 		}
 		if(last && time - last->time > std::max(0.025, 2.5 * std::max(m_blockFrames, block) / rate))
+		{
 			m_count = 0;
+			m_stalled = true;
+		}
 		m_rate = rate;
 		m_latency = last ? m_latency + (latency - m_latency) * 0.02 : latency;
 		m_blockFrames = block;
@@ -83,7 +98,7 @@ public:
 	}
 
 	// Какой отсчёт слышен в момент time. Назад не идёт. Отрицательное — звука ещё не было.
-	double Heard(double time)
+	double Heard(double time, Reader &reader)
 	{
 		std::lock_guard<std::mutex> lock{m_mutex};
 		if(!m_count)
@@ -102,16 +117,19 @@ public:
 			m_base = best;
 		} else if(m_seen != m_generation)
 		{
-			// Дрожание сглаживается, сдвиг принимается сразу.
+			// Порции приходят то раньше, то позже на несколько миллисекунд. Сразу верить
+			// каждой — прокрутка дёргалась бы на кадр вперёд и назад.
 			const double error = best - m_base;
-			m_base += (std::abs(error) > Step * m_rate) ? error : error * 0.05;
+			m_base += (m_stalled || std::abs(error) > Step * m_rate) ? error : error * 0.05;
 		}
 		m_seen = m_generation;
+		m_stalled = false;
 		// Дальше отданного звука слышать нечего: при запинке ждём вместе с ней.
 		const double heard = std::min(m_base + time * m_rate - m_latency, last.frames);
-		m_shown = m_running ? std::max(m_shown, heard) : heard;
 		m_running = true;
-		return m_shown;
+		reader.shown = (reader.stream == m_stream) ? std::max(reader.shown, heard) : heard;
+		reader.stream = m_stream;
+		return reader.shown;
 	}
 };
 

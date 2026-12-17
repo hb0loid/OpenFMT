@@ -1552,9 +1552,8 @@ void CMainFrame::DrawFrame()
 	if(m_NotifyTimer)
 		refresh = 1;  // Частоту уже задал таймер
 	const uint32 every = (wanted > 0) ? std::max(1, refresh / wanted) : 1;
-	const uint32 everyChannel = (wanted > 0) ? every : static_cast<uint32>((refresh + 89) / 90);
 	m_frameCount++;
-	m_channelScopeDue = (m_frameCount % everyChannel) == 0;
+	m_channelScopeDue = (m_frameCount % every) == 0;
 	// Положение внутри тика сдвинулось и без нового уведомления.
 	if(m_playClock.valid)
 	{
@@ -1585,7 +1584,7 @@ void CMainFrame::BeginFrame()
 		const int64 vblank = static_cast<int64>(timing.qpcVBlank), period = static_cast<int64>(timing.qpcRefreshPeriod);
 		shownAt = (counter.QuadPart <= vblank) ? vblank : vblank + ((counter.QuadPart - vblank) / period + 1) * period;
 	}
-	m_heardNow = m_streamClock.Heard(static_cast<double>(shownAt) / static_cast<double>(freq.QuadPart));
+	m_heardNow = m_streamClock.Heard(static_cast<double>(shownAt) / static_cast<double>(freq.QuadPart), m_heardReader);
 }
 
 
@@ -1606,6 +1605,20 @@ bool CMainFrame::GetPlayPosition(ORDERINDEX &order, PATTERNINDEX &pattern, ROWIN
 	order = c.order;
 	pattern = c.pattern;
 	row = c.row;
+	return true;
+}
+
+
+bool CMainFrame::GetRowMotion(ORDERINDEX &order, PATTERNINDEX &pattern, ROWINDEX &row, double &start, double &length) const
+{
+	const PlayClock &c = m_playClock;
+	if(!c.valid || !c.samplesPerTick)
+		return false;
+	order = c.order;
+	pattern = c.pattern;
+	row = c.row;
+	start = static_cast<double>(c.timestamp) - static_cast<double>(c.samplesPerTick - std::min(c.tickSamplesLeft, c.samplesPerTick)) - static_cast<double>(c.tick) * c.samplesPerTick;
+	length = static_cast<double>(std::max(c.ticksOnRow, uint32(1))) * c.samplesPerTick;
 	return true;
 }
 

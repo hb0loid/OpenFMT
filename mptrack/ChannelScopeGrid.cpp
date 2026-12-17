@@ -26,7 +26,7 @@ static constexpr UINT ID_GRID_HIDE = 2;
 namespace ScopePan
 {
 
-static COLORREF Mix(COLORREF a, COLORREF b, float weightB)
+COLORREF Mix(COLORREF a, COLORREF b, float weightB)
 {
 	const auto part = [weightB](int from, int to) { return static_cast<BYTE>(from + mpt::saturate_round<int>((to - from) * weightB)); };
 	return RGB(part(GetRValue(a), GetRValue(b)), part(GetGValue(a), GetGValue(b)), part(GetBValue(a), GetBValue(b)));
@@ -52,28 +52,11 @@ COLORREF Tint(COLORREF wave, float pan)
 
 CRect Draw(HDC dc, const CRect &rect, COLORREF back, COLORREF wave, float pan, bool audible, int lineWidth)
 {
-	const int thickness = 3 * lineWidth, side = 3 * lineWidth;
-	if(rect.Height() < 6 * thickness || rect.Width() < 8 * side)
-		return rect;
-	const auto fill = [dc](const CRect &area, COLORREF color)
+	return DrawTo([dc](const CRect &area, COLORREF color)
 	{
 		::SetDCBrushColor(dc, color);
 		::FillRect(dc, area, GetStockBrush(DC_BRUSH));
-	};
-	const CRect track(rect.left + side, rect.bottom - thickness - lineWidth, rect.right - side, rect.bottom - lineWidth);
-	const COLORREF contrast = (GetRValue(back) * 3 + GetGValue(back) * 6 + GetBValue(back) > 1280) ? RGB(0, 0, 0) : RGB(255, 255, 255);
-	fill(track, Mix(back, contrast, 0.16f));
-	const int center = (track.left + track.right) / 2;
-	if(audible)
-	{
-		const int end = center + mpt::saturate_round<int>(std::clamp(pan, -1.0f, 1.0f) * track.Width() * 0.5f);
-		CRect bar(std::min(center, end), track.top, std::max(center, end), track.bottom);
-		if(bar.Width() > 0)
-			fill(bar & track, Tint(wave, pan));
-	}
-	// Метка середины — от неё и отсчитывается сдвиг.
-	fill(CRect(center, track.top - lineWidth, center + lineWidth, rect.bottom), Mix(back, contrast, audible ? 0.85f : 0.4f));
-	return CRect(rect.left, rect.top, rect.right, track.top - lineWidth);
+	}, rect, back, wave, pan, audible, lineWidth);
 }
 
 

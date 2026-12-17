@@ -759,8 +759,23 @@ void CViewPattern::OnDraw(CDC *pDC)
 	CRect clipRect;
 	pDC->GetClipBox(clipRect);
 
+	if(GpuActive() && !GpuWanted())
+		HideGpu();
+	const bool gpu = GpuActive();
+	PatternGpu::Layout gpuLayout;
+	std::vector<PatternGpu::ScopeArea> gpuScopes;
+
 	HDC hdc;
-	if(doSmoothScroll)
+	if(gpu)
+	{
+		gpuLayout.width = rcClient.Width();
+		gpuLayout.height = rcClient.Height();
+		gpuLayout.headerHeight = m_szHeader.cy;
+		gpuLayout.rowHeight = m_szCell.cy;
+		gpuLayout.barTop = static_cast<int>(m_nMidRow) * m_szCell.cy;
+		gpuLayout.lineWidth = lineWidth;
+		hdc = nullptr;
+	} else if(doSmoothScroll)
 	{
 		if(rcClient != m_oldClient)
 		{
@@ -785,12 +800,12 @@ void CViewPattern::OnDraw(CDC *pDC)
 		}
 		hdc = pDC->m_hDC;
 	}
-	HBITMAP oldBitmap = SelectBitmap(m_offScreenDC, m_offScreenBitmap);
+	HBITMAP oldBitmap = gpu ? nullptr : SelectBitmap(m_offScreenDC, m_offScreenBitmap);
 	// В картинке в памяти рисуется только то, что ждёт перерисовки на экране: остальное
 	// на экране уже верное (кадры плавной прокрутки сдвигают его и просят только полоску).
 	bool offScreenClipped = false;
 	CRgn paintRgn;
-	if(doSmoothScroll)
+	if(doSmoothScroll && !gpu)
 	{
 		paintRgn.CreateRectRgn(0, 0, 0, 0);
 		if(::GetRandomRgn(pDC->m_hDC, paintRgn, SYSRGN) == 1)
@@ -821,7 +836,9 @@ void CViewPattern::OnDraw(CDC *pDC)
 	const CSoundFile &sndFile = pModDoc->GetSoundFile();
 	const UINT numChannels = sndFile.GetNumChannels();
 	const int allChannelsWidth = GetChannelsWidth(0, static_cast<CHANNELINDEX>(numChannels));
-	if(m_scrolledSmoothOffset)
+	if(gpu)
+		m_scrolledSmoothOffset.reset();
+	else if(m_scrolledSmoothOffset)
 		m_drawnSmoothOffset = *m_scrolledSmoothOffset;
 	else if(bodyCovered)
 		m_drawnSmoothOffset = GetSmoothScrollOffset();
@@ -830,7 +847,8 @@ void CViewPattern::OnDraw(CDC *pDC)
 		m_drawnState = state;
 	else if(m_drawnState && !(*m_drawnState == state))
 		m_drawnState.reset();
-	int ypaint = rcClient.top + m_szHeader.cy - m_drawnSmoothOffset;
+	const int bodyOffset = gpu ? 0 : m_drawnSmoothOffset;  // Слой видеокарты сдвигает строки сам
+	int ypaint = rcClient.top + m_szHeader.cy - bodyOffset;
 	const auto &order = Order();
 	const ORDERINDEX ordCount = Order().GetLength();
 
@@ -839,8 +857,19 @@ void CViewPattern::OnDraw(CDC *pDC)
 	// в секунду, и раньше заодно перерисовывались три узора целиком — чем
 	// больше каналов, тем тяжелее. Эта лишняя нагрузка на открытой вкладке
 	// и давала помехи в звуке.
-	const bool headerOnly = clipRect.bottom <= rcClient.top + m_szHeader.cy;
+	bool headerOnly = clipRect.bottom <= rcClient.top + m_szHeader.cy;
 	int xpaint = 0;
+	const CRect rcWindow = rcClient;
+	if(gpu && !headerOnly)
+	{
+		// Картинка начинается с первой строки под шапкой, и строк в ней больше, чем в окне.
+		hdc = m_gpu->BeginBody(gpuLayout);
+		if(hdc == nullptr)
+			headerOnly = true;
+		else
+			::SetViewportOrgEx(hdc, 0, -m_szHeader.cy, nullptr);
+		rcClient.bottom = m_szHeader.cy + gpuLayout.BodyHeight();
+	}
 	if(!headerOnly)
 	{
 		if (m_nMidRow)
@@ -901,7 +930,7 @@ void CViewPattern::OnDraw(CDC *pDC)
 		// При плавной прокрутке строка игры едет вверх с остальными, а на следующей строке
 		// её полоса прыгала обратно. Теперь полоса стоит на месте: строки рисуются без неё,
 		// а потом то, что сейчас проезжает под полосой, дорисовывается её цветом.
-		const bool fixedBar = FixedPlayBar();
+		const bool fixedBar = gpu || FixedPlayBar();
 		if(fixedBar)
 			m_playBar = PlayBar::Hide;
 		DrawPatternData(hdc, lineWidth, m_nPattern, true, (pMainFrm->GetModPlaying() == pModDoc),
@@ -936,23 +965,32 @@ void CViewPattern::OnDraw(CDC *pDC)
 		}
 		if(fixedBar)
 		{
-			const CRect band = FixedPlayBarRect();
+			CRect band = FixedPlayBarRect(), rcBar = rcClient;
+			ROWINDEX barRows = 2;
+			if(gpu)
+			{
+				// Строки полосы лежат отдельно, под остальными.
+				band = CRect{0, rcClient.bottom, rcClient.right, rcClient.bottom + gpuLayout.BarHeight()};
+				rcBar.bottom = band.bottom;
+				barRows = PatternGpu::SpareRows;
+				::BitBlt(hdc, band.left, band.top, band.Width(), band.Height(), hdc, 0, m_szHeader.cy + gpuLayout.barTop, SRCCOPY);
+			}
 			const int saved = ::SaveDC(hdc);
 			::IntersectClipRect(hdc, band.left, band.top, band.right, band.bottom);
 			if(::RectVisible(hdc, &band))
 			{
 				// Под полосой — нижняя часть строки игры и верх следующей.
 				const ROWINDEX barRow = static_cast<ROWINDEX>(GetYScrollPos());
-				int ybar = band.top - m_drawnSmoothOffset;
+				int ybar = band.top - bodyOffset;
 				m_playBar = PlayBar::Force;
-				DrawPatternData(hdc, lineWidth, m_nPattern, true, true, barRow, std::min(barRow + 2, static_cast<ROWINDEX>(nrows)), xofs, rcClient, &ybar);
-				if(barRow + 1 >= nrows && patternSetup[PatternSetup::ShowPrevNextPattern])
+				DrawPatternData(hdc, lineWidth, m_nPattern, true, true, barRow, std::min(barRow + barRows, static_cast<ROWINDEX>(nrows)), xofs, rcBar, &ybar);
+				if(barRow + barRows > nrows && patternSetup[PatternSetup::ShowPrevNextPattern])
 				{
 					const ORDERINDEX nextOrder = order.GetNextOrderIgnoringSkips(m_nOrder);
 					if(nextOrder != m_nOrder && m_nOrder < ordCount && nextOrder < ordCount && order[m_nOrder] == m_nPattern && sndFile.Patterns.IsValidPat(order[nextOrder]))
 					{
 						m_Dib.SetBlendMode(true);
-						DrawPatternData(hdc, lineWidth, order[nextOrder], false, false, 0, 1, xofs, rcClient, &ybar);
+						DrawPatternData(hdc, lineWidth, order[nextOrder], false, false, 0, std::min(barRow + barRows - static_cast<ROWINDEX>(nrows), sndFile.Patterns[order[nextOrder]].GetNumRows()), xofs, rcBar, &ybar);
 						m_Dib.SetBlendMode(false);
 					}
 				}
@@ -984,15 +1022,27 @@ void CViewPattern::OnDraw(CDC *pDC)
 		}
 	}
 
+	HDC headerDC = m_offScreenDC;
+	if(gpu)
+	{
+		if(hdc != nullptr)
+		{
+			::SetViewportOrgEx(hdc, 0, 0, nullptr);
+			m_gpu->EndBody(GpuMotion());
+		}
+		rcClient = clipRect = rcWindow;
+		headerDC = m_gpu->BeginHeader(gpuLayout);
+	}
+
 	const auto buttonBrush = DarkUI::Brush(COLOR_BTNFACE), blackBrush = GetStockBrush(BLACK_BRUSH);
 	rect.SetRect(0, rcClient.top, rcClient.right, rcClient.top + m_szHeader.cy);
-	if(pDC->RectVisible(rect))
+	if(gpu ? (headerDC != nullptr) : (pDC->RectVisible(rect) != FALSE))
 	{
 		sprintf(s, "#%u", m_nPattern);
 		rect.right = m_szHeader.cx;
-		if(pDC->RectVisible(rect))
+		if(gpu || pDC->RectVisible(rect))
 		{
-			DrawButtonRect(m_offScreenDC, lineWidth, rect, s, false,
+			DrawButtonRect(headerDC, lineWidth, rect, s, false,
 				m_bInItemRect && m_nDragItem.Type() == DragItem::PatternHeader);
 		}
 
@@ -1031,7 +1081,7 @@ void CViewPattern::OnDraw(CDC *pDC)
 					pszfmt = sndFile.m_bChannelMuteTogglePending[chn] ? "[Chn %u]" : "Chn %u";
 				sprintf(s, pszfmt, chn + 1, channel.szName.buf);
 				// В режиме осциллографа имя пишется поверх волны, а не кнопкой.
-				DrawButtonRect(m_offScreenDC, lineWidth, rect, channelScope ? "" : s,
+				DrawButtonRect(headerDC, lineWidth, rect, channelScope ? "" : s,
 					channel.dwFlags[CHN_MUTE],
 					m_bInItemRect && m_nDragItem.Type() == DragItem::ChannelHeader && m_nDragItem.Value() == chn,
 					recordGroup != RecordGroup::NoGroup ? DT_RIGHT : DT_CENTER, chanColorHeight);
@@ -1045,8 +1095,8 @@ void CViewPattern::OnDraw(CDC *pDC)
 					r.left = rect.left + chanColorOffset;
 					r.right = rect.right - chanColorOffset;
 
-					::SetDCBrushColor(m_offScreenDC, channel.color);
-					::FillRect(m_offScreenDC, r, dcBrush);
+					::SetDCBrushColor(headerDC, channel.color);
+					::FillRect(headerDC, r, dcBrush);
 				}
 
 				// When dragging around channel headers, mark insertion position
@@ -1062,8 +1112,8 @@ void CViewPattern::OnDraw(CDC *pDC)
 					r.left = (m_nDropItem.Value() < m_nDragItem.Value() || m_Status[psShiftDragging]) ? rect.left : rect.right - dropWidth;
 					r.right = r.left + dropWidth;
 
-					::SetDCBrushColor(m_offScreenDC, textColor);
-					::FillRect(m_offScreenDC, r, dcBrush);
+					::SetDCBrushColor(headerDC, textColor);
+					::FillRect(headerDC, r, dcBrush);
 				}
 
 				rect.bottom = rect.top + colHeight;
@@ -1073,12 +1123,12 @@ void CViewPattern::OnDraw(CDC *pDC)
 				{
 					CRect insRect;
 					insRect.SetRect(xpaint, ypaint + chanColorHeight, xpaint + nColumnWidth / 8 + recordInsX, ypaint + colHeight);
-					FrameRect(m_offScreenDC, &rect, buttonBrush);
-					InvertRect(m_offScreenDC, &rect);
+					FrameRect(headerDC, &rect, buttonBrush);
+					InvertRect(headerDC, &rect);
 					s[0] = (recordGroup == RecordGroup::Group1) ? '1' : '2';
 					s[1] = '\0';
-					DrawButtonRect(m_offScreenDC, lineWidth, insRect, s, false, false, DT_CENTER);
-					FrameRect(m_offScreenDC, &insRect, blackBrush);
+					DrawButtonRect(headerDC, lineWidth, insRect, s, false, false, DT_CENTER);
+					FrameRect(headerDC, &insRect, blackBrush);
 				}
 
 				if(channelScope)
@@ -1088,13 +1138,25 @@ void CViewPattern::OnDraw(CDC *pDC)
 					const int scopeRows = std::clamp(TrackerSettings::Instance().patternChannelScopeHeight.Get(), 1, 8);
 					CRect scopeRect = rect;
 					scopeRect.bottom += vuHeight * scopeRows;
-					DrawChannelScope(m_offScreenDC, scopeRect, static_cast<CHANNELINDEX>(chn), s);
+					if(gpu)
+					{
+						CRect inner = scopeRect;
+						inner.DeflateRect(1, 1);
+						if(inner.Width() > 2 && inner.Height() > 2)
+						{
+							gpuScopes.push_back({inner, static_cast<CHANNELINDEX>(chn)});
+							DrawScopeLabel(headerDC, inner, s, RGB(255, 255, 255), RGB(255, 255, 255), m_szHeader.cy, 2 * m_szHeader.cy);
+						}
+					} else
+					{
+						DrawChannelScope(headerDC, scopeRect, static_cast<CHANNELINDEX>(chn), s);
+					}
 					rect.top += vuHeight * scopeRows;
 					rect.bottom += vuHeight * scopeRows;
 				} else if(m_Status[psShowVUMeters])
 				{
 					m_chnState[chn].vuMeterOld = 0;
-					DrawChannelVUMeter(m_offScreenDC, rect.left, rect.bottom, chn);
+					DrawChannelVUMeter(headerDC, rect.left, rect.bottom, chn);
 					rect.top += vuHeight;
 					rect.bottom += vuHeight;
 				}
@@ -1106,7 +1168,7 @@ void CViewPattern::OnDraw(CDC *pDC)
 						sprintf(s, "%u: %s", mixPlug, (sndFile.m_MixPlugins[mixPlug - 1]).pMixPlugin ? sndFile.m_MixPlugins[mixPlug - 1].GetNameLocale() : "[empty]");
 					else
 						sprintf(s, "---");
-					DrawButtonRect(m_offScreenDC, lineWidth, rect, s, channel.dwFlags[CHN_NOFX],
+					DrawButtonRect(headerDC, lineWidth, rect, s, channel.dwFlags[CHN_NOFX],
 						m_bInItemRect && (m_nDragItem.Type() == DragItem::PluginName) && (m_nDragItem.Value() == chn), DT_CENTER);
 				}
 			} else
@@ -1120,7 +1182,18 @@ void CViewPattern::OnDraw(CDC *pDC)
 		}
 	}
 
-	if(doSmoothScroll)
+	if(gpu && headerDC != nullptr)
+	{
+		if(xpaint < rcClient.right)
+		{
+			const CRect rest{xpaint, 0, rcClient.right, m_szHeader.cy};
+			::SetDCBrushColor(headerDC, faceColor);
+			::FillRect(headerDC, &rest, dcBrush);
+		}
+		m_gpu->EndHeader(std::move(gpuScopes));
+	}
+
+	if(doSmoothScroll && !gpu)
 	{
 		// Обычно ждут перерисовки шапка сверху и полоска снизу. Их общая рамка — всё окно,
 		// и копирование по ней обходилось дороже самих кусков, поэтому копируем кусок за куском.
@@ -1145,7 +1218,8 @@ void CViewPattern::OnDraw(CDC *pDC)
 	}
 	if(offScreenClipped)
 		::SelectClipRgn(m_offScreenDC, nullptr);
-	SelectBitmap(m_offScreenDC, oldBitmap);
+	if(!gpu)
+		SelectBitmap(m_offScreenDC, oldBitmap);
 
 	if (m_pEffectVis)
 	{
@@ -1745,9 +1819,15 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 	::SelectObject(hdc, oldPen);
 	::DeleteObject(pen);
 
-	// Имя канала поверх волны: вверху, приглушённым цветом и своим шрифтом
-	// помельче. Прозрачности у GDI тут нет, поэтому «полупрозрачность» —
-	// это цвет на полпути от фона к белому плюс мягкая тень под буквами.
+	DrawScopeLabel(hdc, inner, label, RGB(0x08, 0x0A, 0x10), RGB(0x96, 0xA2, 0xB0), 0, 0);
+}
+
+
+// Имя канала поверх волны: вверху, приглушённым цветом и своим шрифтом
+// помельче. Прозрачности у GDI тут нет, поэтому «полупрозрачность» —
+// это цвет на полпути от фона к белому плюс мягкая тень под буквами.
+void CViewPattern::DrawScopeLabel(HDC hdc, const CRect &inner, const char *label, COLORREF shadowColor, COLORREF textColor, int shadowTop, int textTop)
+{
 	if(label != nullptr && label[0] != 0)
 	{
 		if(m_scopeFont.m_hObject == nullptr)
@@ -1767,7 +1847,8 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 		text.top += 1;
 		text.bottom = std::min<LONG>(text.bottom, text.top + inner.Height());
 		CRect shadow = text;
-		::OffsetRect(&shadow, 1, 1);
+		::OffsetRect(&shadow, 1, 1 + shadowTop);
+		::OffsetRect(&text, 0, textTop);
 		// Подпись рисуется каждый кадр у каждого канала. DrawText каждый раз разбирает
 		// строку через Uniscribe — это была треть всей отрисовки шапки. Обычное имя из
 		// ASCII, которое влезает, выводим напрямую; длинное или с другими буквами — как раньше,
@@ -1779,16 +1860,16 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 		{
 			const UINT oldAlign = ::SetTextAlign(hdc, TA_LEFT | TA_TOP | TA_NOUPDATECP);
 			const int x = text.left + (text.Width() - extent.cx) / 2;
-			::SetTextColor(hdc, RGB(0x08, 0x0A, 0x10));
+			::SetTextColor(hdc, shadowColor);
 			::ExtTextOutA(hdc, x + 1, shadow.top, ETO_CLIPPED | ETO_IGNORELANGUAGE, &shadow, label, length, nullptr);
-			::SetTextColor(hdc, RGB(0x96, 0xA2, 0xB0));
+			::SetTextColor(hdc, textColor);
 			::ExtTextOutA(hdc, x, text.top, ETO_CLIPPED | ETO_IGNORELANGUAGE, &text, label, length, nullptr);
 			::SetTextAlign(hdc, oldAlign);
 		} else
 		{
-			::SetTextColor(hdc, RGB(0x08, 0x0A, 0x10));
+			::SetTextColor(hdc, shadowColor);
 			::DrawTextA(hdc, label, -1, &shadow, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-			::SetTextColor(hdc, RGB(0x96, 0xA2, 0xB0));
+			::SetTextColor(hdc, textColor);
 			::DrawTextA(hdc, label, -1, &text, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 		}
 		::SetTextColor(hdc, oldColor);

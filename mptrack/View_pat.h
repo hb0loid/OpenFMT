@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "PatternGpu.h"
 #include "openmpt/all/BuildSettings.hpp"
 
 #include "Globals.h"
@@ -147,6 +148,13 @@ protected:
 		bool operator==(const DrawnState &other) const = default;
 	};
 	std::optional<DrawnState> m_drawnState;
+	// Слой видеокарты: показывает паттерн во время игры с плавной прокруткой.
+	std::unique_ptr<PatternGpu> m_gpu;
+	bool GpuWanted() const;
+	bool GpuActive() const { return m_gpu && m_gpu->IsShown(); }
+	void HideGpu();
+	PatternGpu::Motion GpuMotion() const;
+	void DrawScopeLabel(HDC hdc, const CRect &inner, const char *label, COLORREF shadowColor, COLORREF textColor, int shadowTop, int textTop);
 	DrawnState CurrentDrawnState() const;
 	PATTERNINDEX m_nPattern = 0, m_nPlayPat = 0;
 	ORDERINDEX m_nOrder = 0;
