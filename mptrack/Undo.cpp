@@ -43,6 +43,7 @@ struct CPatternUndo::UndoInfo
 		std::array<CHANNELINDEX, MaxPluginAudioOutputs> outputs;
 	};
 	std::vector<PluginRoute> pluginRoutes;
+	std::vector<int8> ftChannelMap;
 	std::vector<ModCommand> content;              // Rescued pattern content
 	const char *description;                      // Name of this undo action
 	ROWINDEX numPatternRows;                      // Original number of pattern rows (in case of resize, DELETE_PATTERN in case of deletion)
@@ -167,10 +168,13 @@ bool CPatternUndo::PrepareBuffer(undobuf_t &buffer, PATTERNINDEX pattern, CHANNE
 		undo.channelInfo.assign(sndFile.ChnSettings.begin() + firstChn, sndFile.ChnSettings.begin() + firstChn + numChns);
 		if(!onlyChannelInfo)
 		{
+			if(sndFile.m_famiTracker)
+				undo.ftChannelMap = sndFile.m_famiTracker->channelMap;
 			for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; slot++)
 			{
 				const auto &plug = sndFile.m_MixPlugins[slot];
-				if(plug.sidechainSource || (plug.pMixPlugin && (plug.pMixPlugin->HasSidechainInput() || plug.pMixPlugin->IsInstrument()))
+				// Redo must also remember a disconnected route when the plugin is unavailable.
+				if((!plug.pMixPlugin && plug.IsValidPlugin()) || plug.sidechainSource || (plug.pMixPlugin && (plug.pMixPlugin->HasSidechainInput() || plug.pMixPlugin->IsInstrument()))
 					|| std::any_of(plug.outputChannels.begin(), plug.outputChannels.end(), [](auto channel) { return channel != 0; }))
 					undo.pluginRoutes.push_back({slot, plug.Info.dwPluginId1, plug.Info.dwPluginId2, plug.sidechainSource, plug.outputChannels});
 			}
@@ -270,6 +274,15 @@ PATTERNINDEX CPatternUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linke
 		if(undo.firstChannel + undo.channelInfo.size() <= sndFile.GetNumChannels())
 		{
 			std::move(undo.channelInfo.cbegin(), undo.channelInfo.cend(), std::begin(sndFile.ChnSettings) + undo.firstChannel);
+		}
+
+		// Channel order cannot be reconstructed from the channel count. Keep later instrument edits.
+		if(sndFile.m_famiTracker && !undo.ftChannelMap.empty() && sndFile.m_famiTracker->channelMap != undo.ftChannelMap)
+		{
+			auto song = std::make_shared<FamiTracker::Song>(*sndFile.m_famiTracker);
+			song->channelMap = undo.ftChannelMap;
+			CriticalSection cs;
+			sndFile.m_famiTracker = std::move(song);
 		}
 
 		if(!undo.pluginRoutes.empty())
