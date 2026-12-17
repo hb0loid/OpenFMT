@@ -72,6 +72,40 @@ The imported Mupen64Plus code is licensed under GNU GPL version 2 or later.
 The bundled source at include/lazyusf2 retains the individual copyright and
 license notices, including the CC0 notice for the low-level RSP code.
 
+## FM random instrument generator
+
+The generator includes statistical profiles derived from the following MIT-licensed
+banks. The bank files themselves are not bundled.
+
+- [libOPNMIDI banks](https://github.com/Wohlstand/libOPNMIDI/tree/a3bfab259e8a1af61279015f25792e9b5ae911cc/fm_banks)
+  - xg.wopn — Copyright (c) 2018-2026 Vitaliy Novichkov
+  - necopn_gm.wopn — Copyright (c) 2026 Vitaliy Novichkov, 馬頭猫
+  - gs-by-papiezak-and-sneakernets.wopn — Copyright (c) 2017 Shannon Freeman
+- [libADLMIDI banks](https://github.com/Wohlstand/libADLMIDI/tree/f742a3af174e6e3758d1519d227ae792ae5c6689/fm_banks/wopl_files)
+  - DMXOPL3-by-sneakernets-GS.wopl — Copyright (c) 2017 Shannon Freeman
+  - fatman-2op.wopl and fatman-4op.wopl — Copyright (c) 1993-2025 The Fat Man (TM),
+    developed by K. Weston Phelan and George Alistair Sanger
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Bundled components
 
 | Component | License | File in `Licenses` |
