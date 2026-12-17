@@ -8,6 +8,8 @@
  */
 
 #include "stdafx.h"
+#include "../soundlib/ChipSampleIO.h"
+#include <sstream>
 #include "PSGInstrDlg.h"
 #include "RandomKind.h"
 #include "resource.h"
@@ -406,6 +408,37 @@ void PSGInstrDlg::ParamsChanged()
 }
 
 
+static RandomSound::Voice RandomPSGVoice(PSGPatch patch)
+{
+	patch.chip = 0;  // The target chip belongs to the song.
+	std::ostringstream stream;
+	WritePSGPatch(stream, patch);
+	const auto bytes = stream.str();
+	return RandomSound::Voice(bytes.begin(), bytes.end());
+}
+
+
+RandomSound::Browser PSGInstrDlg::RandomBrowser()
+{
+	using namespace RandomSound;
+	return {m_working.ay ? Engine::AY : Engine::SN, [this]()
+	{
+		return RandomPSGVoice(m_working);
+	}, [this](const Voice &data)
+	{
+		FileReader file{mpt::as_span(data)};
+		auto patch = ReadPSGPatch(file);
+		if(!m_patch || !patch || patch->ay != m_working.ay)
+			return;
+		patch->chip = m_working.chip;
+		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+		*m_patch = std::move(patch);
+		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+		SetPatch(*m_patch);
+	}};
+}
+
+
 void PSGInstrDlg::Randomize()
 {
 	using namespace RandomSound;
@@ -415,83 +448,90 @@ void PSGInstrDlg::Randomize()
 	const uint32 parts = ActiveParts(PSGParts & (PartEnvelopes | PartScheme | PartFrequencies | PartWaves));
 	if(m_patch == nullptr || !*m_patch || !parts)
 		return;
-	PSGPatch patch = m_working;
-	if(patch.ay)
-		patch.ayMode = {};
-	for(auto &seq : patch.macros)
+	Generate(RandomBrowser(), [&]
 	{
-		seq.values.clear();
-		seq.loop = seq.release = 255;
-		seq.speed = 1;
-		seq.delay = 0;
-		seq.relative = false;
-	}
-	auto &random = RandomSound::Random();
-	if(CurrentMode == Mode::Hybrid)
-	{
-		patch.macros = donor->macros;
-		patch.ayDefaultMode = donor->ayDefaultMode;
-		patch.ayMode = donor->ayMode;
-		patch.lane = donor->lane;
-	} else if(CurrentMode == Mode::Mutation)
-	{
-		patch = m_working;
-		auto &vol = patch.macros[PSGPatch::Volume];
-		if(vol.values.empty())
-			vol.values.push_back(15);
-		const int scale = Shift(100, 35, 50, 140);
-		for(auto &v : vol.values)
-			if(v > 0 && v <= 15)
-				v = std::clamp((v * scale + 50) / 100, 1, 15);
-		const int depth = Shift(100, 60, 40, 160);
-		for(auto &v : patch.macros[PSGPatch::Pitch].values)
-			if(v && v >= -127 && v <= 127)
-				v = std::clamp(static_cast<int>(std::lround(v * depth / 100.0)), -127, 127);
-		for(auto &v : patch.macros[PSGPatch::Arpeggio].values)
-			if(v && v >= -48 && v <= 48 && Chance(Strength))
-				v = Shift(v, 4, -48, 48);
-	} else
-	{
-		const bool noise = patch.ay ? (patch.ayDefaultMode & 3) == 2 : patch.lane == 3;
-		const int kind = ChosenKind == Any && noise ? (random.OneIn(2) ? HiHat : Snare) : random.PickKind(ChosenKind);
-		PSGPatch other = patch;
-		if(ChosenKind == Wild)
-			RandomizeWild(patch);
-		else
-			RandomizeKind(patch, kind);
-		if(CurrentMode == Mode::Creative)
+		PSGPatch patch = m_working;
+		if(patch.ay)
+			patch.ayMode = {};
+		for(auto &seq : patch.macros)
 		{
-			RandomizeKind(other, random.PickKind(Any));
-			patch.macros[PSGPatch::Volume] = other.macros[PSGPatch::Volume];
-		} else if(CurrentMode == Mode::Experimental)
-		{
-			RandomizeWild(other);
-			patch.macros[PSGPatch::Pitch] = other.macros[PSGPatch::Pitch];
-			patch.macros[PSGPatch::Arpeggio] = other.macros[PSGPatch::Arpeggio];
+			seq.values.clear();
+			seq.loop = seq.release = 255;
+			seq.speed = 1;
+			seq.delay = 0;
+			seq.relative = false;
 		}
-	}
+		auto &random = RandomSound::Random();
+		if(CurrentMode == Mode::Hybrid)
+		{
+			patch.macros = donor->macros;
+			patch.ayDefaultMode = donor->ayDefaultMode;
+			patch.ayMode = donor->ayMode;
+			patch.lane = donor->lane;
+		} else if(CurrentMode == Mode::Mutation)
+		{
+			patch = m_working;
+			auto &vol = patch.macros[PSGPatch::Volume];
+			if(vol.values.empty())
+				vol.values.push_back(15);
+			const int scale = Shift(100, 35, 50, 140);
+			for(auto &v : vol.values)
+				if(v > 0 && v <= 15)
+					v = std::clamp((v * scale + 50) / 100, 1, 15);
+			const int depth = Shift(100, 60, 40, 160);
+			for(auto &v : patch.macros[PSGPatch::Pitch].values)
+				if(v && v >= -127 && v <= 127)
+					v = std::clamp(static_cast<int>(std::lround(v * depth / 100.0)), -127, 127);
+			for(auto &v : patch.macros[PSGPatch::Arpeggio].values)
+				if(v && v >= -48 && v <= 48 && Chance(Strength))
+					v = Shift(v, 4, -48, 48);
+		} else
+		{
+			const bool noise = patch.ay ? (patch.ayDefaultMode & 3) == 2 : patch.lane == 3;
+			const int kind = ChosenKind == Any && noise ? (random.OneIn(2) ? HiHat : Snare) : random.PickKind(ChosenKind);
+			PSGPatch other = patch;
+			if(ChosenKind == Wild)
+				RandomizeWild(patch);
+			else
+				RandomizeKind(patch, kind);
+			if(CurrentMode == Mode::Creative)
+			{
+				RandomizeKind(other, random.PickKind(Any));
+				patch.macros[PSGPatch::Volume] = other.macros[PSGPatch::Volume];
+			} else if(CurrentMode == Mode::Experimental)
+			{
+				RandomizeWild(other);
+				patch.macros[PSGPatch::Pitch] = other.macros[PSGPatch::Pitch];
+				patch.macros[PSGPatch::Arpeggio] = other.macros[PSGPatch::Arpeggio];
+			}
+		}
 
-	// Невыбранное в настройках кнопки Random остаётся прежним.
-	if(!(parts & RandomSound::PartEnvelopes))
-		patch.macros[PSGPatch::Volume] = m_working.macros[PSGPatch::Volume];
-	if(!(parts & RandomSound::PartScheme))
-		patch.macros[PSGPatch::Arpeggio] = m_working.macros[PSGPatch::Arpeggio];
-	if(!(parts & RandomSound::PartFrequencies))
-		patch.macros[PSGPatch::Pitch] = m_working.macros[PSGPatch::Pitch];
-	if(!(parts & RandomSound::PartWaves))
-	{
-		patch.macros[PSGPatch::Duty] = m_working.macros[PSGPatch::Duty];
-		patch.macros[PSGPatch::Reset] = m_working.macros[PSGPatch::Reset];
-		patch.lane = m_working.lane;
-		patch.ayDefaultMode = m_working.ayDefaultMode;
-		patch.ayMode = m_working.ayMode;
-	}
+		// Невыбранное в настройках кнопки Random остаётся прежним.
+		if(!(parts & RandomSound::PartEnvelopes))
+			patch.macros[PSGPatch::Volume] = m_working.macros[PSGPatch::Volume];
+		if(!(parts & RandomSound::PartScheme))
+			patch.macros[PSGPatch::Arpeggio] = m_working.macros[PSGPatch::Arpeggio];
+		if(!(parts & RandomSound::PartFrequencies))
+			patch.macros[PSGPatch::Pitch] = m_working.macros[PSGPatch::Pitch];
+		if(!(parts & RandomSound::PartWaves))
+		{
+			patch.macros[PSGPatch::Duty] = m_working.macros[PSGPatch::Duty];
+			patch.macros[PSGPatch::Reset] = m_working.macros[PSGPatch::Reset];
+			patch.lane = m_working.lane;
+			patch.ayDefaultMode = m_working.ayDefaultMode;
+			patch.ayMode = m_working.ayMode;
+		}
 
-	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
-	*m_patch = std::make_shared<const PSGPatch>(std::move(patch));
-	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
-	// Показать новый патч в полях и графиках.
-	SetPatch(*m_patch);
+		const auto &volume = patch.macros[PSGPatch::Volume].values;
+		if((!volume.empty() && std::none_of(volume.begin(), volume.end(), [](int32 v) { return v > 0; }))
+			|| RandomPSGVoice(patch) == RandomPSGVoice(m_working))
+			return;
+		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_PREPAREUNDO);
+		*m_patch = std::make_shared<const PSGPatch>(std::move(patch));
+		m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
+		// Показать новый патч в полях и графиках.
+		SetPatch(*m_patch);
+	});
 }
 
 
@@ -513,7 +553,7 @@ void PSGInstrDlg::OnRandomMix()
 		if(save)
 			slot = m_working;
 		return slot.has_value();
-	});
+	}, RandomBrowser());
 }
 
 

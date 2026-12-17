@@ -2556,7 +2556,91 @@ void OPLInstrDlg::OnRandomMix()
 		if(save && m_patch)
 			slot = RandomSound::OPLVoice{*m_patch, pair ? **m_oplPair : OPLPatch{}};
 		return slot.has_value();
-	}, m_isOPN2 ? RandomSound::WaveMask : RandomSound::OPLWaveMask);
+	}, RandomBrowser(), m_isOPN2 ? RandomSound::WaveMask : RandomSound::OPLWaveMask);
+}
+
+
+RandomSound::Browser OPLInstrDlg::RandomBrowser()
+{
+	using namespace RandomSound;
+	const auto engine = m_isOPN2 ? (m_opzExtra ? Engine::OPZ : m_isOPM ? Engine::OPM : Engine::OPN)
+		: (m_oplPair && *m_oplPair ? Engine::OPL4 : Engine::OPL2);
+	return {engine, [this]()
+	{
+		Voice data;
+		const auto append = [&](const auto &a) { data.insert(data.end(), a.begin(), a.end()); };
+		if(m_isOPN2 && m_opn2Patch)
+		{
+			append(*m_opn2Patch);
+			append(m_fmLfo ? *m_fmLfo : FMLfo{});
+			if(m_opzExtra)
+			{
+				append(*m_opzExtra);
+				append(m_opzTrack ? *m_opzTrack : OPZTrack{});
+			}
+		} else if(!m_isOPN2 && m_patch)
+		{
+			append(*m_patch);
+			data.back() = 0;  // Preserve the destination's channel settings.
+			if(m_oplPair && *m_oplPair)
+			{
+				append(**m_oplPair);
+				data.back() = 0;
+			}
+			append(m_oplExtra ? *m_oplExtra : NoOPLVoiceExtra);
+		}
+		return data;
+	}, [this](const Voice &data)
+	{
+		if(data.empty() || data.size() != RandomBrowser().current().size())
+			return;
+		auto pos = data.begin();
+		const auto read = [&](auto &a) { std::copy_n(pos, a.size(), a.begin()); pos += a.size(); };
+		const uint8 locked = LockedOperators();
+		if(m_isOPN2)
+		{
+			OPN2Patch patch;
+			FMLfo lfo;
+			OPZExtra extra{};
+			OPZTrack track{};
+			read(patch);
+			read(lfo);
+			if(m_opzExtra)
+			{
+				read(extra);
+				read(track);
+			}
+			if(locked)
+				patch = MixUnlocked(*m_opn2Patch, patch, AllParts, m_opzExtra ? *m_opzExtra : OPZExtra{}, extra, locked);
+			if(locked && m_fmLfo)
+				lfo = *m_fmLfo;
+			if(m_opzTrack)
+				for(int op = 0; op < 4; op++)
+					if(locked & (1 << op))
+						std::copy_n(m_opzTrack->begin() + op * 4, 4, track.begin() + op * 4);
+			ApplyYM(patch, extra, track, lfo);
+		} else
+		{
+			const bool pair = m_oplPair && *m_oplPair;
+			OPLPatch first, second{};
+			OPLVoiceExtra extra;
+			read(first);
+			if(pair)
+				read(second);
+			read(extra);
+			if(locked)
+			{
+				first = MixUnlocked(*m_patch, first, AllParts, pair, locked & 3, true);
+				if(pair)
+					second = MixUnlocked(**m_oplPair, second, AllParts, true, locked >> 2, true);
+				if(m_oplExtra)
+					for(int op = 0; op < 4; op++)
+						if(locked & (1 << op))
+							extra[op] = (*m_oplExtra)[op];
+			}
+			ApplyOPL(first, second, extra);
+		}
+	}};
 }
 
 
@@ -2571,74 +2655,77 @@ void OPLInstrDlg::Randomize()
 	const auto &opl = OPLDonors[fourOps];
 	if(!Parts || !Ready(m_isOPN2 ? ym.has_value() : opl.has_value()))
 		return;
-	if(CurrentMode == Mode::Hybrid)
+	Generate(RandomBrowser(), [&]
 	{
-		if(m_isOPN2 && m_opn2Patch)
-			StoreYMVoice(ym->patch, ym->extra, ym->vibrato);
-		else if(!m_isOPN2 && m_patch)
-			StoreOPLVoice((*opl)[0], (*opl)[1]);
-		return;
-	}
-	if(CurrentMode == Mode::Mutation)
-	{
+		if(CurrentMode == Mode::Hybrid)
+		{
+			if(m_isOPN2 && m_opn2Patch)
+				StoreYMVoice(ym->patch, ym->extra, ym->vibrato);
+			else if(!m_isOPN2 && m_patch)
+				StoreOPLVoice((*opl)[0], (*opl)[1]);
+			return;
+		}
+		if(CurrentMode == Mode::Mutation)
+		{
+			if(m_isOPN2 && m_opn2Patch)
+			{
+				auto next = *m_opn2Patch;
+				VaryYM(next, false);
+				StoreYMVoice(next, m_opzExtra ? *m_opzExtra : OPZExtra{}, static_cast<uint8>(m_fmLfo ? (*m_fmLfo)[FMLfoFMS] : 0));
+			} else if(!m_isOPN2 && m_patch)
+			{
+				auto first = *m_patch, second = fourOps ? **m_oplPair : OPLPatch{};
+				VaryOPL(first, false);
+				if(fourOps)
+					VaryOPL(second, false);
+				StoreOPLVoice(first, second);
+			}
+			return;
+		}
+		if(ChosenKind == Wild && CurrentMode == Mode::Classic)
+		{
+			RandomizeWild();
+			return;
+		}
+		auto &random = RandomSound::Random();
+		const int kind = random.PickKind(RandomSound::ChosenKind);
 		if(m_isOPN2 && m_opn2Patch)
 		{
-			auto next = *m_opn2Patch;
-			VaryYM(next, false);
-			StoreYMVoice(next, m_opzExtra ? *m_opzExtra : OPZExtra{}, static_cast<uint8>(m_fmLfo ? (*m_fmLfo)[FMLfoFMS] : 0));
+			OPN2Patch patch = random.YM(kind, m_isOPM, ((RandomSound::Parts & RandomSound::PartScheme) && !LockedOperators()) ? -1 : (*m_opn2Patch)[0] & 7);
+			OPZExtra extra{};
+			if(m_opzExtra)
+			{
+				std::array<uint8, 4> waves;
+				random.WavesOPZ(patch, waves, kind);
+				for(size_t op = 0; op < waves.size(); op++)
+					extra[op] = static_cast<uint8>(waves[op] << 4);
+			}
+			if(CurrentMode == Mode::Creative)
+			{
+				OPZExtra otherExtra = extra;
+				patch = RandomSound::Mix(patch, random.YM(kind, m_isOPM), DrawParts(PartFrequencies | PartEnvelopes | PartLevels, 50, true), extra, otherExtra);
+				extra = otherExtra;
+			} else if(CurrentMode == Mode::Experimental)
+				VaryYM(patch, true);
+			StoreYMVoice(patch, extra, static_cast<uint8>(random.HasVibrato(kind) ? random.Int(1, 3) : 0));
 		} else if(!m_isOPN2 && m_patch)
 		{
-			auto first = *m_patch, second = fourOps ? **m_oplPair : OPLPatch{};
-			VaryOPL(first, false);
-			if(fourOps)
-				VaryOPL(second, false);
-			StoreOPLVoice(first, second);
+			auto voice = (m_oplPair && *m_oplPair) ? RandomSound::LayeredOPL(kind) : std::array<OPLPatch, 2>{random.OPL2(kind)};
+			if(CurrentMode == Mode::Creative)
+			{
+				const auto other = fourOps ? LayeredOPL(kind) : OPLVoice{random.OPL2(kind)};
+				const auto take = DrawParts(PartFrequencies | PartEnvelopes | PartLevels, 50, true);
+				for(int i = 0; i < (fourOps ? 2 : 1); i++)
+					voice[i] = RandomSound::Mix(voice[i], other[i], take, fourOps);
+			} else if(CurrentMode == Mode::Experimental)
+			{
+				VaryOPL(voice[0], true);
+				if(fourOps)
+					VaryOPL(voice[1], true);
+			}
+			StoreOPLVoice(voice[0], voice[1]);
 		}
-		return;
-	}
-	if(ChosenKind == Wild && CurrentMode == Mode::Classic)
-	{
-		RandomizeWild();
-		return;
-	}
-	auto &random = RandomSound::Random();
-	const int kind = random.PickKind(RandomSound::ChosenKind);
-	if(m_isOPN2 && m_opn2Patch)
-	{
-		OPN2Patch patch = random.YM(kind, m_isOPM, ((RandomSound::Parts & RandomSound::PartScheme) && !LockedOperators()) ? -1 : (*m_opn2Patch)[0] & 7);
-		OPZExtra extra{};
-		if(m_opzExtra)
-		{
-			std::array<uint8, 4> waves;
-			random.WavesOPZ(patch, waves, kind);
-			for(size_t op = 0; op < waves.size(); op++)
-				extra[op] = static_cast<uint8>(waves[op] << 4);
-		}
-		if(CurrentMode == Mode::Creative)
-		{
-			OPZExtra otherExtra = extra;
-			patch = RandomSound::Mix(patch, random.YM(kind, m_isOPM), DrawParts(PartFrequencies | PartEnvelopes | PartLevels, 50, true), extra, otherExtra);
-			extra = otherExtra;
-		} else if(CurrentMode == Mode::Experimental)
-			VaryYM(patch, true);
-		StoreYMVoice(patch, extra, static_cast<uint8>(random.HasVibrato(kind) ? random.Int(1, 3) : 0));
-	} else if(!m_isOPN2 && m_patch)
-	{
-		auto voice = (m_oplPair && *m_oplPair) ? RandomSound::LayeredOPL(kind) : std::array<OPLPatch, 2>{random.OPL2(kind)};
-		if(CurrentMode == Mode::Creative)
-		{
-			const auto other = fourOps ? LayeredOPL(kind) : OPLVoice{random.OPL2(kind)};
-			const auto take = DrawParts(PartFrequencies | PartEnvelopes | PartLevels, 50, true);
-			for(int i = 0; i < (fourOps ? 2 : 1); i++)
-				voice[i] = RandomSound::Mix(voice[i], other[i], take, fourOps);
-		} else if(CurrentMode == Mode::Experimental)
-		{
-			VaryOPL(voice[0], true);
-			if(fourOps)
-				VaryOPL(voice[1], true);
-		}
-		StoreOPLVoice(voice[0], voice[1]);
-	}
+	});
 }
 
 
@@ -2648,30 +2735,44 @@ void OPLInstrDlg::StoreYMVoice(const OPN2Patch &fresh, OPZExtra extra, uint8 vib
 	const uint32 parts = RandomSound::ActiveParts(RandomSound::Parts);
 	if(!parts)
 		return;
-	PrepareUndo();
 	const uint8 locked = LockedOperators();
 	auto result = RandomSound::MixUnlocked(*m_opn2Patch, fresh, parts, m_opzExtra ? *m_opzExtra : OPZExtra{}, extra, locked);
 	RandomSound::SmoothYM(*m_opn2Patch, result, parts);
-	*m_opn2Patch = result;
+	bool audible = false;
+	for(int op = 0; op < 4; op++)
+		if((RandomSound::Carriers[result[0] & 7] & (1 << op)) && (result[2 + 7 * op] & 127) < 96 && (result[3 + 7 * op] & 31))
+			audible = true;
+	if(!audible)
+		return;
+	auto track = m_opzTrack ? *m_opzTrack : OPZTrack{};
+	auto lfo = m_fmLfo ? *m_fmLfo : FMLfo{};
+	if(RandomSound::CurrentMode != RandomSound::Mode::Mutation && m_opzTrack && (parts & RandomSound::PartFrequencies))
+		for(int op = 0; op < 4; op++)
+			if(!(locked & (1 << op)))
+				std::fill_n(track.begin() + op * 4, 4, uint8(0));
+	if((parts & RandomSound::PartVibrato) && !locked)
+	{
+		if(RandomSound::CurrentMode != RandomSound::Mode::Mutation)
+			lfo[FMLfoAMS] = 0;
+		lfo[FMLfoFMS] = vibrato;
+	}
+	ApplyYM(result, extra, track, lfo);
+}
+
+
+void OPLInstrDlg::ApplyYM(const OPN2Patch &patch, const OPZExtra &extra, const OPZTrack &track, const FMLfo &lfo)
+{
+	if(*m_opn2Patch == patch && (!m_opzExtra || *m_opzExtra == extra) && (!m_opzTrack || *m_opzTrack == track) && (!m_fmLfo || *m_fmLfo == lfo))
+		return;
+	PrepareUndo();
+	*m_opn2Patch = patch;
 	if(m_opzExtra)
 		*m_opzExtra = extra;
-	if(RandomSound::CurrentMode != RandomSound::Mode::Mutation && m_opzTrack && (parts & RandomSound::PartFrequencies))
-	{
-		for(int op = 0; op < 4; op++)
-		{
-			if(!((locked >> op) & 1))
-				std::fill_n(m_opzTrack->begin() + op * 4, 4, uint8(0));
-		}
-	}
+	if(m_opzTrack)
+		*m_opzTrack = track;
 	if(m_fmLfo)
 	{
-		// Вибрато и тремоло общие для голоса: запертые операторы их держат.
-		if((parts & RandomSound::PartVibrato) && !locked)
-		{
-			if(RandomSound::CurrentMode != RandomSound::Mode::Mutation)
-				(*m_fmLfo)[FMLfoAMS] = 0;
-			(*m_fmLfo)[FMLfoFMS] = vibrato;
-		}
+		*m_fmLfo = lfo;
 		SetPatch(*m_opn2Patch, m_isOPM, *m_fmLfo, m_opMute, m_opzExtra, m_opzTrack, m_opLock);
 	}
 	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
@@ -2692,24 +2793,36 @@ void OPLInstrDlg::StoreOPLVoice(OPLPatch first, OPLPatch second)
 	RandomSound::SmoothOPL(*m_patch, first, parts);
 	if(fourOp)
 		RandomSound::SmoothOPL(**m_oplPair, second, parts);
+	const auto audible = [](const OPLPatch &p, int op) { return (p[2 + op] & 63) < 56 && (p[4 + op] >> 4); };
+	const bool a = first[10] & 1, b = second[10] & 1;
+	if(!(a && audible(first, 0)) && !((!fourOp || (!a && b)) && audible(first, 1))
+		&& !(fourOp && (audible(second, 1) || (a && b && audible(second, 0)))))
+		return;
+	auto extra = m_oplExtra ? *m_oplExtra : NoOPLVoiceExtra;
+	if(RandomSound::CurrentMode != RandomSound::Mode::Mutation && (parts & RandomSound::PartEnvelopes))
+		for(int op = 0; op < (fourOp ? 4 : 2); op++)
+			if(!(locked & (1 << op)))
+				extra[op] = OPLReleaseKeep;
+	ApplyOPL(first, second, extra);
+}
+
+
+void OPLInstrDlg::ApplyOPL(OPLPatch first, OPLPatch second, const OPLVoiceExtra &extra)
+{
+	const bool pair = m_oplPair && *m_oplPair;
+	first[11] = (*m_patch)[11];
+	if(pair)
+		second[11] = (**m_oplPair)[11];
+	if(*m_patch == first && (!pair || **m_oplPair == second) && (!m_oplExtra || *m_oplExtra == extra))
+		return;
 	PrepareUndo();
 	{
 		CriticalSection cs;
-		first[11] = (*m_patch)[11];
 		*m_patch = first;
-		if(fourOp)
-		{
-			second[11] = (**m_oplPair)[11];
+		if(pair)
 			*m_oplPair = std::make_shared<OPLPatch>(second);
-		}
-		if(RandomSound::CurrentMode != RandomSound::Mode::Mutation && m_oplExtra && (parts & RandomSound::PartEnvelopes))
-		{
-			for(int op = 0; op < 4; op++)
-			{
-				if(!((locked >> op) & 1))
-					(*m_oplExtra)[op] = OPLReleaseKeep;
-			}
-		}
+		if(m_oplExtra)
+			*m_oplExtra = extra;
 	}
 	m_parent.SendMessage(WM_MOD_VIEWMSG, VIEWMSG_SETMODIFIED, SampleHint().Data().AsLPARAM());
 	ShowOPLPatch();

@@ -74,9 +74,39 @@ inline bool Ready(bool haveDonor)
 	return false;
 }
 
-void ShowOptions(CWnd &owner, CRect button, UINT randomCommand, uint32 waves, bool psg, Capture capture, uint32 &mask = WaveMask);
+using Voice = std::vector<uint8>;
+enum class Engine { OPN, OPM, OPZ, OPL2, OPL4, OFM8, SN, AY, Count };
+struct Browser
+{
+	Engine engine;
+	std::function<Voice()> current;
+	std::function<void(const Voice &)> recall;
+};
 
-inline constexpr const TCHAR *OptionsTooltip = _T("Random mode, strength, Hybrid source and parameter locks");
+void Record(Engine engine, Voice before, Voice after);
+
+// The editor rejects silent candidates before preparing undo or publishing a patch.
+template<typename Try>
+void Generate(const Browser &browser, Try attempt)
+{
+	const auto before = browser.current();
+	if(before.empty())
+		return;
+	for(int tries = 0; tries < 6; tries++)
+	{
+		attempt();
+		const auto after = browser.current();
+		if(before != after)
+		{
+			Record(browser.engine, before, after);
+			break;
+		}
+	}
+}
+
+void ShowOptions(CWnd &owner, CRect button, UINT randomCommand, uint32 waves, bool psg, Capture capture, Browser browser, uint32 &mask = WaveMask);
+
+inline constexpr const TCHAR *OptionsTooltip = _T("Random mode, strength, history, favorites and locks");
 
 inline void FillKinds(CComboBox &box)
 {

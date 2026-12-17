@@ -22,6 +22,8 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
+namespace RandomSound { struct Browser; }
+
 class CSoundFile;
 
 // Огибающая оператора: форма и где на ней звучащая нота.
@@ -336,8 +338,11 @@ class OPLInstrDlg : public DialogBase
 	void UpdateLfoEnable();
 	afx_msg void OnExtraClicked(UINT id);
 	void CreateExtraControls();
+	RandomSound::Browser RandomBrowser();
 	void Randomize();
 	void RandomizeWild();
+	void ApplyYM(const OPN2Patch &patch, const OPZExtra &extra, const OPZTrack &track, const FMLfo &lfo);
+	void ApplyOPL(OPLPatch first, OPLPatch second, const OPLVoiceExtra &extra);
 	void StoreOPLVoice(OPLPatch first, OPLPatch second);
 	void StoreYMVoice(const OPN2Patch &fresh, OPZExtra extra, uint8 vibrato);
 	void OnRandomMix();

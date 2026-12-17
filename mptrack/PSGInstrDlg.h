@@ -17,6 +17,8 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
+namespace RandomSound { struct Browser; }
+
 class CSoundFile;
 
 class PSGInstrDlg : public DialogBase
@@ -77,6 +79,7 @@ protected:
 	void ParamsChanged();
 	// Случайный инструмент: огибающая громкости, иногда арпеджио, вибрато
 	// или спад высоты, у шума — режим. Отменяется через Ctrl+Z.
+	RandomSound::Browser RandomBrowser();
 	void Randomize();
 	void RandomizeKind(PSGPatch &patch, int kind);
 	void RandomizeWild(PSGPatch &patch);

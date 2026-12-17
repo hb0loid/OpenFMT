@@ -16,6 +16,7 @@
 
 // GDI+
 #include <atlbase.h>
+#include <fstream>
 #if MPT_COMPILER_MSVC
 #pragma warning(push)
 #pragma warning(disable : 4458)  // declaration of 'x' hides class member
@@ -29,6 +30,114 @@ OPENMPT_NAMESPACE_BEGIN
 
 namespace RandomSound
 {
+
+namespace
+{
+using Voices = std::vector<Voice>;
+
+struct Library
+{
+	Voices history, favorites;
+	size_t cursor = 0;
+	bool loaded = false;
+
+	void Append(const Voice &voice)
+	{
+		if(voice.empty() || (!history.empty() && history.back() == voice))
+			return;
+		if(history.size() >= 64)
+			history.erase(history.begin());
+		history.push_back(voice);
+		cursor = history.size() - 1;
+	}
+
+	// Remember manual edits before leaving the current sound.
+	void Visit(const Browser &browser, int delta)
+	{
+		if(history.empty())
+			return;
+		const auto now = browser.current();
+		if(history[cursor] != now)
+		{
+			if(delta > 0)
+				return;
+			Append(now);
+			cursor = history.size() - 1;
+		}
+		if(delta < 0 && cursor)
+			cursor--;
+		else if(delta > 0 && cursor + 1 < history.size())
+			cursor++;
+		if(history[cursor] != now)
+			browser.recall(history[cursor]);
+	}
+
+	static std::wstring Path(Engine engine)
+	{
+		return theApp.GetConfigPath().AsNative() + L"RandomFavorites-" + std::to_wstring(static_cast<int>(engine)) + L".bin";
+	}
+
+	// Versioned Windows-local file. Never overwrite an unreadable collection.
+	bool Load(Engine engine)
+	{
+		if(loaded)
+			return true;
+		const auto path = Path(engine);
+		std::ifstream file(path.c_str(), std::ios::binary);
+		if(!file)
+			return loaded = (::GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES && ::GetLastError() == ERROR_FILE_NOT_FOUND);
+		Voices data;
+		if(file.get() != 1 || file.get() != static_cast<int>(engine))
+			return false;
+		while(file.peek() != EOF)
+		{
+			uint32 size = 0;
+			if(!file.read(reinterpret_cast<char *>(&size), sizeof(size)) || !size || size > 16384 || data.size() >= 64)
+				return false;
+			auto &voice = data.emplace_back(size);
+			if(!file.read(reinterpret_cast<char *>(voice.data()), size))
+				return false;
+		}
+		if(file.bad())
+			return false;
+		favorites.swap(data);
+		loaded = true;
+		return true;
+	}
+
+	bool Save(Engine engine, Voices data)
+	{
+		const auto path = Path(engine), temp = path + L"." + std::to_wstring(::GetCurrentProcessId()) + L".tmp";
+		std::ofstream file(temp.c_str(), std::ios::binary);
+		file.put(1).put(static_cast<char>(engine));
+		for(const auto &voice : data)
+		{
+			const uint32 size = static_cast<uint32>(voice.size());
+			file.write(reinterpret_cast<const char *>(&size), sizeof(size));
+			file.write(reinterpret_cast<const char *>(voice.data()), size);
+		}
+		file.close();
+		if(!file || !::MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+		{
+			::DeleteFileW(temp.c_str());
+			return false;
+		}
+		favorites.swap(data);
+		return true;
+	}
+};
+
+Library libraries[static_cast<size_t>(Engine::Count)];
+}  // namespace
+
+void Record(Engine engine, Voice before, Voice after)
+{
+	if(before == after)
+		return;
+	auto &library = libraries[static_cast<size_t>(engine)];
+	library.Append(before);
+	library.Append(after);
+}
 
 namespace
 {
@@ -71,8 +180,8 @@ COLORREF Blend(COLORREF a, COLORREF b, int amount)  // 0–256
 class OptionsPanel : public CWnd
 {
 public:
-	OptionsPanel(CWnd &owner, UINT randomCommand, uint32 waves, bool psg, Capture capture, uint32 &mask)
-		: m_capture{std::move(capture)}, m_owner{owner.m_hWnd}, m_command{randomCommand}, m_waves{waves}, m_psg{psg}, m_mask{mask}, m_parts{psg ? PSGParts : Parts} { }
+	OptionsPanel(CWnd &owner, UINT randomCommand, uint32 waves, bool psg, Capture capture, Browser browser, uint32 &mask)
+		: m_capture{std::move(capture)}, m_browser{std::move(browser)}, m_owner{owner.m_hWnd}, m_command{randomCommand}, m_waves{waves}, m_psg{psg}, m_mask{mask}, m_parts{psg ? PSGParts : Parts} { }
 
 	void Open(const CRect &button);
 
@@ -80,7 +189,7 @@ public:
 	static inline HWND LastOwner = nullptr;
 
 protected:
-	enum class Action { SelectMode, Amount, Donor, Part, Wave, Gentle, AllShapes, OnlySine, Random, Everything };
+	enum class Action { SelectMode, Amount, Donor, Part, Wave, Gentle, AllShapes, OnlySine, Random, Everything, Previous, Next, Favorite, Browse };
 	struct Cell
 	{
 		Action action;
@@ -90,6 +199,8 @@ protected:
 	};
 
 	Capture m_capture;
+	Browser m_browser;
+	Library &Sounds() { return libraries[static_cast<size_t>(m_browser.engine)]; }
 	CRect m_slider, m_summary;
 	void Slide(int x)
 	{
@@ -229,6 +340,12 @@ CSize OptionsPanel::Layout()
 		y += row;
 	}
 	y += gap;
+	const int quarter = width / 4;
+	m_cells.push_back({Action::Previous, 0, CRect(gap, y, gap + quarter - 2, y + row), _T("< Previous")});
+	m_cells.push_back({Action::Next, 0, CRect(gap + quarter, y, gap + quarter * 2 - 2, y + row), _T("Next >")});
+	m_cells.push_back({Action::Favorite, 0, CRect(gap + quarter * 2, y, gap + quarter * 3 - 2, y + row), _T("+ Favorite")});
+	m_cells.push_back({Action::Browse, 0, CRect(gap + quarter * 3, y, gap + width, y + row), _T("Favorites")});
+	y += row + gap / 2;
 	const int big = m_text * 2;
 	m_cells.push_back({Action::Random, 0, CRect(gap, y, gap + width * 3 / 5, y + big), _T("Random")});
 	m_cells.push_back({Action::Everything, 0, CRect(gap + width * 3 / 5 + gap / 2, y, gap + width, y + big), _T("Change everything")});
@@ -243,6 +360,7 @@ void OptionsPanel::Open(const CRect &button)
 	const CString name = AfxRegisterWndClass(CS_DBLCLKS | CS_DROPSHADOW, ::LoadCursor(nullptr, IDC_ARROW));
 	if(!CreateEx(WS_EX_TOOLWINDOW, name, _T("Random options"), WS_POPUP, CRect(0, 0, 10, 10), CWnd::FromHandle(m_owner), 0))
 		return;
+	Sounds().Load(m_browser.engine);
 	const CSize size = Layout();
 	// Под кнопкой; не влезает вниз — над ней, и не дальше края экрана.
 	MONITORINFO monitor{sizeof(monitor)};
@@ -291,7 +409,67 @@ void OptionsPanel::Press(const Cell &cell)
 	case Action::AllShapes: m_mask |= m_waves; m_parts |= PartWaves; break;
 	case Action::OnlySine: m_mask &= ~m_waves; m_parts |= PartWaves; break;
 	case Action::Everything: m_parts = AllParts; break;
+	case Action::Previous:
+	case Action::Next:
+		Sounds().Visit(m_browser, cell.action == Action::Previous ? -1 : 1);
+		Invalidate(FALSE);
+		return;
+	case Action::Favorite:
+	case Action::Browse:
+		{
+			auto &library = Sounds();
+			if(!library.loaded)
+			{
+				AfxMessageBox(_T("Could not read Random favorites."), MB_ICONWARNING);
+				return;
+			}
+			const Voice now = m_browser.current();
+			if(now.empty() || now.size() > 16384)
+				return;
+			auto data = library.favorites;
+			if(cell.action == Action::Favorite)
+			{
+				const auto it = std::find(data.begin(), data.end(), now);
+				if(it != data.end())
+					data.erase(it);
+				else if(data.size() < 64)
+					data.push_back(now);
+				else
+				{
+					AfxMessageBox(_T("All 64 favorites are in use. Remove a favorite first."), MB_ICONINFORMATION);
+					return;
+				}
+				if(!library.Save(m_browser.engine, std::move(data)))
+				{
+					AfxMessageBox(_T("Could not save Random favorites."), MB_ICONWARNING);
+					return;
+				}
+			} else
+			{
+				CMenu menu;
+				menu.CreatePopupMenu();
+				if(data.empty())
+					menu.AppendMenu(MF_GRAYED, 0, _T("Use + Favorite to save a sound"));
+				for(size_t i = 0; i < data.size(); i++)
+				{
+					CString label;
+					label.Format(_T("Favorite %02u"), static_cast<unsigned>(i + 1));
+					menu.AppendMenu((i && i % 16 == 0 ? MF_MENUBREAK : 0) | (data[i] == now ? MF_CHECKED : 0), i + 1, label);
+				}
+				CPoint at(cell.rect.left, cell.rect.bottom);
+				ClientToScreen(&at);
+				const UINT id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, this);
+				if(id && id <= data.size() && data[id - 1] != now)
+				{
+					m_browser.recall(data[id - 1]);
+					Record(m_browser.engine, now, m_browser.current());
+				}
+			}
+			Invalidate(FALSE);
+			return;
+		}
 	case Action::Random:
+		Invalidate(FALSE);
 		if(::IsWindow(m_owner))
 			::SendMessage(m_owner, WM_COMMAND, m_command, 0);
 		return;
@@ -484,7 +662,18 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 		default:
 			dc.FillSolidRect(rect, cell.action == Action::Random ? Blend(back, accent, hover ? 110 : 80) : Blend(back, text, hover ? 40 : 14));
 			dc.Draw3dRect(rect, hover || cell.action == Action::Random ? accent : frame, hover || cell.action == Action::Random ? accent : frame);
-			draw(cell.name, rect, text, DT_CENTER);
+			CString label = cell.name;
+			auto &library = Sounds();
+			bool enabled = true;
+			if(cell.action == Action::Browse)
+				label.Format(_T("Favorites (%u)"), static_cast<unsigned>(library.favorites.size()));
+			else if(cell.action == Action::Favorite && std::find(library.favorites.begin(), library.favorites.end(), m_browser.current()) != library.favorites.end())
+				label = _T("- Favorite");
+			else if(cell.action == Action::Previous)
+				enabled = library.cursor || (!library.history.empty() && library.history.front() != m_browser.current());
+			else if(cell.action == Action::Next)
+				enabled = library.cursor + 1 < library.history.size() && library.history[library.cursor] == m_browser.current();
+			draw(label, rect, enabled ? text : gray, DT_CENTER);
 			break;
 		}
 	}
@@ -496,12 +685,12 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 }  // namespace
 
 
-void ShowOptions(CWnd &owner, CRect button, UINT randomCommand, uint32 waves, bool psg, Capture capture, uint32 &mask)
+void ShowOptions(CWnd &owner, CRect button, UINT randomCommand, uint32 waves, bool psg, Capture capture, Browser browser, uint32 &mask)
 {
 	if(OptionsPanel::LastOwner == owner.m_hWnd && ::GetTickCount() - OptionsPanel::LastClosed < 250)
 		return;
 	owner.ClientToScreen(&button);
-	auto *panel = new OptionsPanel(owner, randomCommand, waves, psg, std::move(capture), mask);
+	auto *panel = new OptionsPanel(owner, randomCommand, waves, psg, std::move(capture), std::move(browser), mask);
 	panel->Open(button);
 }
 

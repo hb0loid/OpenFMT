@@ -22,6 +22,8 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
+namespace RandomSound { struct Browser; }
+
 class OFM8InstrDlg : public CWnd
 {
 public:
@@ -205,6 +207,7 @@ protected:
 	void StartEdit(const Cell &cell);
 	void FinishEdit(bool store);
 	void ApplyMute();
+	RandomSound::Browser RandomBrowser();
 	void Randomize();
 	static OFM8Patch RandomWild();
 
