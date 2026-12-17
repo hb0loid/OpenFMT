@@ -14,6 +14,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 #include "../soundlib/Sndfile.h"
 #include <array>
+#include <algorithm>
 #include <atomic>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -34,11 +35,16 @@ private:
 	// Сколько отсчётов записано за всё время. Пишет только аудиопоток, читает
 	// только рисование, поэтому замок не нужен: хватает публикации счётчика.
 	std::atomic<uint32> m_written = 0;
+	std::atomic<int64> m_streamOffset = 0;  // Отсчёт потока минус наш счётчик
 
 public:
 	// Сколько отсчётов записано за всё время: по нему видно, как часто звуковая
 	// карта приносит новый звук, и обновляется ли вообще картинка.
 	uint32 Written() const { return m_written.load(std::memory_order_acquire); }
+
+	// Где в потоке устройства окажется следующий отсчёт: по этому рисование
+	// находит звук, который слышен сейчас, а не последний записанный.
+	void SetStreamPosition(int64 frames) { m_streamOffset.store(frames - static_cast<int64>(m_written.load(std::memory_order_relaxed)), std::memory_order_release); }
 
 	void Clear()
 	{
@@ -57,11 +63,17 @@ public:
 	// Копирует последние count отсчётов. Отдаёт false, если звука ещё не
 	// набралось или аудиопоток успел переписать начало куска прямо во время
 	// копирования: такую картинку склеило бы из двух разных мест.
-	bool ReadLatest(float *out, uint32 count) const
+	// heard — до какого отсчёта потока брать; отрицательное — самые последние.
+	bool Read(float *out, uint32 count, double heard) const
 	{
 		if(count > Size)
 			return false;
-		const uint32 at = m_written.load(std::memory_order_acquire);
+		uint32 at = m_written.load(std::memory_order_acquire);
+		if(heard >= 0.0)
+		{
+			const int64 behind = m_streamOffset.load(std::memory_order_acquire) + at - static_cast<int64>(heard);
+			at -= static_cast<uint32>(std::clamp<int64>(behind, 0, (Size - count) * 3 / 4));
+		}
 		if(at < count)
 			return false;
 		const uint32 start = at - count;

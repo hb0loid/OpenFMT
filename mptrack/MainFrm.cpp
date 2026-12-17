@@ -50,6 +50,7 @@
 #include "../common/Profiler.h"
 #include "../common/version.h"
 #include "../soundlib/AudioReadTarget.h"
+#include "ChannelScopeGrid.h"
 #include "ScopeCtrl.h"
 #include "../soundlib/Tables.h"
 #include "../soundlib/OPL.h"
@@ -762,7 +763,7 @@ void CMainFrame::OnTimerNotify()
 		currenttotalsamples = gpSoundDevice->GetStreamPosition().Frames;
 		// При кадрах монитора — то же сглаженное время, по которому идёт плавная прокрутка.
 		if(m_frameRun)
-			currenttotalsamples = std::max(currenttotalsamples, static_cast<int64>(SmoothStreamPosition()));
+			currenttotalsamples = std::max(currenttotalsamples, static_cast<int64>(m_heardNow));
 	}
 	{
 		// Уведомление описывает конец звукового буфера. Если в нём уже другая строка,
@@ -956,6 +957,12 @@ void CMainFrame::SoundCallbackLockedProcessPrepare(SoundDevice::TimeInfo timeInf
 	timingInfo.SystemTimestamp = timeInfo.SyncPointSystemTimestamp;
 	timingInfo.Speed = timeInfo.Speed;
 	m_pSndFile->m_TimingInfo = timingInfo;
+	LARGE_INTEGER freq, counter;
+	::QueryPerformanceFrequency(&freq);
+	::QueryPerformanceCounter(&counter);
+	m_blockStarted = static_cast<double>(counter.QuadPart) / static_cast<double>(freq.QuadPart);
+	m_scopeBuffer.SetStreamPosition(timeInfo.RenderStreamPositionBefore.Frames);
+	m_channelScopes.SetStreamPosition(timeInfo.RenderStreamPositionBefore.Frames);
 }
 
 
@@ -985,6 +992,11 @@ void CMainFrame::SoundCallbackLockedProcessDone(SoundDevice::TimeInfo timeInfo)
 	MPT_ASSERT((timeInfo.RenderStreamPositionAfter.Frames - timeInfo.RenderStreamPositionBefore.Frames) < std::numeric_limits<samplecount_t>::max());
 	samplecount_t framesRendered = static_cast<samplecount_t>(timeInfo.RenderStreamPositionAfter.Frames - timeInfo.RenderStreamPositionBefore.Frames);
 	int64 streamPosition = timeInfo.RenderStreamPositionAfter.Frames;
+	{
+		// Время — начала порции: сколько её потом считали, к ходу звука отношения не имеет.
+		const double latency = static_cast<double>(streamPosition - gpSoundDevice->GetStreamPosition().Frames);
+		m_streamClock.Deliver(m_blockStarted, static_cast<double>(streamPosition), static_cast<double>(framesRendered), std::max(latency, 0.0), gpSoundDevice->GetSettings().Samplerate);
+	}
 	DoNotification(framesRendered, streamPosition);
 	//m_pSndFile->m_TimingInfo = TimingInfo(); // reset
 }
@@ -1494,7 +1506,11 @@ void CMainFrame::StopNotify()
 	if(m_frameThread.joinable())
 		m_frameThread.join();
 	m_playClock.valid = false;
-	m_streamSeen = -1;
+	m_streamClock.Reset();
+	m_heardNow = -1.0;
+	// Кадров больше не будет: осциллографам — последний, уже без звука.
+	ScopeCtrl::DrawFrames();
+	ChannelScopeGrid::DrawFrames();
 }
 
 
@@ -1517,73 +1533,59 @@ LRESULT CMainFrame::OnDisplayFrame(WPARAM, LPARAM)
 {
 	if(m_frameRun && !InNotifyHandler())
 	{
+		BeginFrame();
 		OnTimerNotify();
-		// Положение внутри тика сдвинулось и без нового уведомления.
-		if(m_playClock.valid)
-		{
-			if(HWND follow = GetFollowSong())
-				::SendMessage(follow, WM_MOD_DISPLAYFRAME, 0, 0);
-		}
+		DrawFrame();
 	}
 	m_framePending = false;
 	return 0;
 }
 
 
-double CMainFrame::SmoothStreamPosition() const
+// Всё, что движется вместе со звуком, рисуется здесь, за один проход и по одним
+// часам: прокрутка паттерна, шапки каналов, осциллографы.
+void CMainFrame::DrawFrame()
 {
-	const int64 device = gpSoundDevice->GetStreamPosition().Frames;
+	int refresh = m_refreshRate;
+	// Заданная частота — не реже просимой: кадры монитора делятся только нацело.
+	const int wanted = TrackerSettings::Instance().oscilloscopeFrameRate;
+	if(m_NotifyTimer)
+		refresh = 1;  // Частоту уже задал таймер
+	const uint32 every = (wanted > 0) ? std::max(1, refresh / wanted) : 1;
+	const uint32 everyChannel = (wanted > 0) ? every : static_cast<uint32>((refresh + 89) / 90);
+	m_frameCount++;
+	m_channelScopeDue = (m_frameCount % everyChannel) == 0;
+	// Положение внутри тика сдвинулось и без нового уведомления.
+	if(m_playClock.valid)
+	{
+		if(HWND follow = GetFollowSong())
+			::SendMessage(follow, WM_MOD_DISPLAYFRAME, 0, 0);
+	}
+	if(m_frameCount % every == 0)
+		ScopeCtrl::DrawFrames();
+	if(m_channelScopeDue)
+		ChannelScopeGrid::DrawFrames();
+}
+
+
+void CMainFrame::BeginFrame()
+{
 	LARGE_INTEGER freq, counter;
 	::QueryPerformanceFrequency(&freq);
 	::QueryPerformanceCounter(&counter);
-	const double seconds = static_cast<double>(counter.QuadPart) / static_cast<double>(freq.QuadPart);
-	// Чуть медленнее номинала: часы карты и системы расходятся на сотые доли процента,
-	// и так предсказание не убегает вперёд звука.
-	const double rate = gpSoundDevice->GetSettings().Samplerate * 0.9995;
-	const double reading = device - seconds * rate;
-	// Прыжок назад или далеко вперёд (перемотка, новый запуск) — начинаем заново.
-	if(m_streamSeen < 0 || device < m_streamSeen - rate * 0.1 || device > m_streamShown + rate * 0.1)
-	{
-		m_streamBase = m_streamBest = m_streamBestPrev = reading;
-		m_streamShown = static_cast<double>(device);
-		m_streamWindowStart = m_streamUpdated = seconds;
-	}
-	m_streamSeen = device;
-	// Позиция устройства идёт ступенями и замечается с опозданием, так что каждое
-	// чтение — нижняя граница звука на этот момент. Ведём по самой точной из них:
-	// прямая с наклоном частоты дискретизации, а не догонялки от последней ступени,
-	// которые дёргали прокрутку на 1–5 пикселей каждый кадр.
-	// Точность ищем за последние полсекунды-секунду, не за всю игру: после запинки звука
-	// устройство отстаёт от часов, и старая прямая навсегда убежала бы вперёд — строка
-	// показывалась бы сразу докрученной до конца, без плавного хода.
-	if(seconds - m_streamWindowStart >= 0.5)
-	{
-		m_streamBestPrev = m_streamBest;
-		m_streamBest = reading;
-		m_streamWindowStart = seconds;
-	}
-	m_streamBest = std::max(m_streamBest, reading);
-	const double best = std::max(m_streamBest, m_streamBestPrev), passed = seconds - m_streamUpdated;
-	m_streamUpdated = seconds;
-	if(best >= m_streamBase)
-		m_streamBase = best;
-	else  // назад — плавно, не больше половины хода: картинка замедляется, но не стоит
-		m_streamBase -= std::min((m_streamBase - best) * std::min(passed * 4.0, 1.0), passed * rate * 0.5);
+	int64 shownAt = counter.QuadPart;
 	// Положение — на ближайший кадр монитора, а не на момент, когда до нас дошла очередь:
 	// он гуляет на пару миллисекунд, кадры показываются ровно.
-	double shownAt = seconds;
 	DWM_TIMING_INFO timing{};
 	timing.cbSize = sizeof(timing);
 	if(m_frameRun && SUCCEEDED(::DwmGetCompositionTimingInfo(nullptr, &timing)) && timing.qpcRefreshPeriod > 0)
 	{
+		if(timing.rateRefresh.uiDenominator)
+			m_refreshRate = std::clamp(static_cast<int>(timing.rateRefresh.uiNumerator / timing.rateRefresh.uiDenominator), 30, 1000);
 		const int64 vblank = static_cast<int64>(timing.qpcVBlank), period = static_cast<int64>(timing.qpcRefreshPeriod);
-		const int64 next = counter.QuadPart <= vblank ? vblank : vblank + ((counter.QuadPart - vblank) / period + 1) * period;
-		shownAt = static_cast<double>(next) / static_cast<double>(freq.QuadPart);
+		shownAt = (counter.QuadPart <= vblank) ? vblank : vblank + ((counter.QuadPart - vblank) / period + 1) * period;
 	}
-	// Устройство встало — дальше 100 мс от его последней ступени не уходим.
-	const double predicted = std::min(m_streamBase + shownAt * rate, m_streamSeen + 0.1 * rate);
-	m_streamShown = std::max(m_streamShown, predicted);
-	return m_streamShown;
+	m_heardNow = m_streamClock.Heard(static_cast<double>(shownAt) / static_cast<double>(freq.QuadPart));
 }
 
 
@@ -1595,7 +1597,7 @@ bool CMainFrame::GetPlayPosition(ORDERINDEX &order, PATTERNINDEX &pattern, ROWIN
 	// На момент уведомления от тика прошло samplesPerTick - tickSamplesLeft,
 	// дальше время идёт по устройству. За конец строки не заходим: следующую
 	// строку принесёт следующее уведомление.
-	const double now = SmoothStreamPosition();
+	const double now = m_heardNow;
 	const double elapsed = static_cast<double>(c.samplesPerTick - std::min(c.tickSamplesLeft, c.samplesPerTick)) + (now - static_cast<double>(c.timestamp));
 	ticksOnRow = std::max(c.ticksOnRow, uint32(1));
 	// Новую строку показываем с её начала, ещё до конца буфера: тогда elapsed бывает
@@ -2432,7 +2434,10 @@ void CMainFrame::OnTimer(UINT_PTR timerID)
 			OnTimerGUI();
 			break;
 		case TIMERID_NOTIFY:
+			BeginFrame();
 			OnTimerNotify();
+			if(m_NotifyTimer)
+				DrawFrame();
 			break;
 	}
 }

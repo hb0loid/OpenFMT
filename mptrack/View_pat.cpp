@@ -4089,6 +4089,8 @@ CViewPattern::DrawnState CViewPattern::CurrentDrawnState() const
 
 void CViewPattern::OnDisplayFrame()
 {
+	if(TrackerSettings::Instance().patternChannelScope && CMainFrame::GetMainFrame()->ChannelScopeFrameDue())
+		InvalidateChannelsHeaders();
 	const int offset = GetSmoothScrollOffset();
 	if(offset == m_drawnSmoothOffset)
 		return;
@@ -4242,22 +4244,13 @@ LRESULT CViewPattern::OnPlayerNotify(Notification *pnotify)
 		UpdateAllVUMeters(pnotify);
 	}
 
-	// Осциллограф в шапке канала живёт тем же тактом, что и столбики: своего
-	// таймера ему не нужно, звук приносит те же уведомления.
-	if(TrackerSettings::Instance().patternChannelScope && pnotify->type[Notification::VUMeters | Notification::Stop])
-	{
-		CRect headers;
-		GetClientRect(&headers);
-		headers.bottom = m_szHeader.cy;
-		InvalidateRect(&headers, FALSE);
-	}
-
 	if(pnotify->type[Notification::Stop])
 	{
 		m_baPlayingNote.reset();
 		for(auto &chnState : m_chnState)
 			chnState.vuMeter = 0;
 		SetPlayCursor(PATTERNINDEX_INVALID, ROWINDEX_INVALID, 0);
+		InvalidateChannelsHeaders();
 	}
 
 	UpdateIndicator(false);

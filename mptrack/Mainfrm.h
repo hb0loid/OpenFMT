@@ -19,6 +19,7 @@
 #include "../soundlib/AudioCriticalSection.h"
 #include "../soundlib/AudioReadTarget.h"
 #include "ScopeBuffer.h"
+#include "StreamClock.h"
 #include "../soundlib/ChannelScopes.h"
 
 #include <atomic>
@@ -179,6 +180,9 @@ public:
 	// WM_TIMER не чаще 64 раз в секунду, а мониторы бывают и 144, и 240 Гц.
 	std::thread m_frameThread;
 	std::atomic<bool> m_frameRun{false}, m_framePending{false};
+	uint32 m_frameCount = 0;
+	bool m_channelScopeDue = true;
+	void DrawFrame();
 	// Последнее уведомление, которое уже слышно, — опора для плавного положения.
 	struct PlayClock
 	{
@@ -189,14 +193,14 @@ public:
 		ORDERINDEX order = 0;
 		PATTERNINDEX pattern = 0;
 	} m_playClock;
-	// Позиция устройства приходит ступенями (раз за звуковой буфер); между ними её
-	// ведём по часам системы прямой через самое точное чтение за последние полсекунды-секунду
-	// (m_streamBase — её сдвиг, m_streamBest и m_streamBestPrev — лучшее за текущие
-	// и прошлые полсекунды), не назад и не дальше 100 мс от последней ступени.
-	mutable int64 m_streamSeen = -1;
-	mutable double m_streamShown = 0.0, m_streamBase = 0.0;
-	mutable double m_streamBest = 0.0, m_streamBestPrev = 0.0, m_streamWindowStart = 0.0, m_streamUpdated = 0.0;
-	double SmoothStreamPosition() const;
+	// Какой отсчёт сейчас слышен: по нему идут прокрутка и осциллографы.
+	mutable StreamClock m_streamClock;
+	// Слышимый отсчёт и частота монитора считаются раз на кадр: всё в кадре рисуется
+	// на один и тот же момент, а спрашивать время кадра у системы на каждый канал дорого.
+	double m_heardNow = -1.0;
+	int m_refreshRate = 60;
+	void BeginFrame();
+	double m_blockStarted = 0.0;  // Когда звуковой поток начал текущую порцию; трогает только он
 	VUMeter m_VUMeterInput;
 	VUMeter m_VUMeterOutput;
 	// Звук для осциллографа снимается там же, где уровень для индикатора.
@@ -216,6 +220,10 @@ public:
 	bool GetPlayPosition(ORDERINDEX &order, PATTERNINDEX &pattern, ROWINDEX &row, double &tick, uint32 &ticksOnRow) const;
 	// Во время игры виды получают WM_MOD_DISPLAYFRAME на каждом кадре монитора (а не таймер).
 	bool DisplayFramesActive() const { return m_frameRun; }
+	// Отсчёт потока устройства, который слышен сейчас; отрицательное — ничего не играет.
+	double HeardStreamPosition() const { return (m_frameRun || m_NotifyTimer) ? m_heardNow : -1.0; }
+	// В этом кадре пора обновить осциллографы каналов: их много, и каждый кадр быстрого монитора им ни к чему.
+	bool ChannelScopeFrameDue() const { return m_channelScopeDue; }
 	// Время (GetTickCount) последнего ввода с клавиатуры или мыши в окна трекера.
 	// Системный GetLastInputInfo не годится: его сбрасывает любой ввод в любой программе.
 	DWORD LastUserInput() const { return m_lastUserInput; }

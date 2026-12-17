@@ -16,16 +16,12 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
-static constexpr UINT WM_SCOPE_FRAME = WM_APP + 1;
-
 static std::vector<ScopeCtrl *> s_scopes;
 
 BEGIN_MESSAGE_MAP(ScopeCtrl, CWnd)
 	ON_WM_PAINT()
-	ON_WM_DESTROY()
 	ON_WM_ERASEBKGND()
 	ON_WM_RBUTTONUP()
-	ON_MESSAGE(WM_SCOPE_FRAME, &ScopeCtrl::OnFrame)
 END_MESSAGE_MAP()
 
 
@@ -64,7 +60,6 @@ namespace ScopeMenu
 
 ScopeCtrl::~ScopeCtrl()
 {
-	Stop();
 	s_scopes.erase(std::remove(s_scopes.begin(), s_scopes.end(), this), s_scopes.end());
 }
 
@@ -84,10 +79,6 @@ void ScopeCtrl::Apply()
 	const bool show = m_fits && TrackerSettings::Instance().showOscilloscope;
 	SetWindowPos(nullptr, m_place.left, m_place.top, m_place.Width(), m_place.Height(),
 		SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
-	if(show)
-		Start();
-	else
-		Stop();
 }
 
 
@@ -107,62 +98,13 @@ bool ScopeCtrl::Create(CWnd *parent, UINT id)
 }
 
 
-void ScopeCtrl::Start()
+void ScopeCtrl::DrawFrames()
 {
-	if(m_ticking || !m_hWnd)
-		return;
-	// Кадров столько, сколько показывает экран, но не больше ста двадцати:
-	// выше разницы не видно, а процессор занят.
-	int refresh = TrackerSettings::Instance().oscilloscopeFrameRate;
-	if(refresh <= 0)
+	for(ScopeCtrl *scope : s_scopes)
 	{
-		if(CDC *dc = GetDC(); dc != nullptr)
-		{
-			refresh = dc->GetDeviceCaps(VREFRESH);
-			ReleaseDC(dc);
-		}
-		if(refresh < 24 || refresh > 1000)
-			refresh = 60;
-		refresh = std::min(refresh, 120);
+		if(scope->m_hWnd && scope->IsWindowVisible())
+			scope->RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 	}
-	m_interval = std::max(1, 1000 / refresh);
-	// Без мелкого шага системного таймера сон потока округляется до
-	// пятнадцати миллисекунд, и весь смысл отдельного потока теряется.
-	m_clock = std::make_unique<Util::MultimediaClock>(1);
-	m_pending = false;
-	m_ticking = true;
-	m_ticker = std::thread([this]()
-	{
-		while(m_ticking)
-		{
-			Sleep(static_cast<DWORD>(m_interval));
-			// Пока прошлый кадр не нарисован, новый такт не нужен: иначе
-			// сообщения копятся в очереди и окно отстаёт всё сильнее.
-			if(m_ticking && !m_pending.exchange(true))
-				PostMessage(WM_SCOPE_FRAME);
-		}
-	});
-}
-
-
-void ScopeCtrl::Stop()
-{
-	if(!m_ticking)
-		return;
-	m_ticking = false;
-	if(m_ticker.joinable())
-		m_ticker.join();
-	m_clock.reset();
-}
-
-
-void ScopeCtrl::Restart()
-{
-	const bool wasTicking = m_ticking;
-	Stop();
-	if(wasTicking)
-		Start();
-	Invalidate(FALSE);
 }
 
 
@@ -268,25 +210,7 @@ void ScopeCtrl::OnRButtonUp(UINT, CPoint point)
 			return;
 		break;
 	}
-	// Частота кадров задаётся потоку при пуске, поэтому его надо перезавести;
-	// остальным настройкам хватило бы перерисовки, но лишний раз не повредит.
-	Restart();
-}
-
-
-LRESULT ScopeCtrl::OnFrame(WPARAM, LPARAM)
-{
-	m_pending = false;
-	if(IsWindowVisible())
-		Invalidate(FALSE);
-	return 0;
-}
-
-
-void ScopeCtrl::OnDestroy()
-{
-	Stop();
-	CWnd::OnDestroy();
+	Invalidate(FALSE);
 }
 
 
@@ -322,7 +246,7 @@ void ScopeCtrl::OnPaint()
 	const uint32 search = TrackerSettings::Instance().oscilloscopeTrigger
 		? MixingRate() / 25 + std::max(MixingRate() / 50, span) - span : 0;
 	m_samples.resize(span + search);
-	const bool got = m_buffer->ReadLatest(m_samples.data(), static_cast<uint32>(m_samples.size()));
+	const bool got = m_buffer->Read(m_samples.data(), static_cast<uint32>(m_samples.size()), CMainFrame::GetMainFrame()->HeardStreamPosition());
 	// Звук не прочитался — остаётся прошлый кадр: пустой мелькнул бы вспышкой.
 	if(!got && m_haveFrame)
 	{

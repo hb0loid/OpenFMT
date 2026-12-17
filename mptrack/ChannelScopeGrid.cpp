@@ -17,8 +17,8 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
-// Свой номер сообщения: такт кадра приходит из отдельного потока.
-static constexpr UINT WM_GRID_FRAME = WM_APP + 2;
+static std::vector<ChannelScopeGrid *> s_grids;  // Только видимые
+
 static constexpr UINT WM_GRID_CLOSE = WM_APP + 3;
 static constexpr UINT ID_GRID_FULLSCREEN = 1;
 static constexpr UINT ID_GRID_HIDE = 2;
@@ -104,7 +104,6 @@ void Wave(HDC dc, const CRect &area, const std::vector<float> &samples, double s
 
 
 BEGIN_MESSAGE_MAP(ChannelScopeGrid, CWnd)
-	ON_MESSAGE(WM_GRID_FRAME, &ChannelScopeGrid::OnFrame)
 	ON_MESSAGE(WM_GRID_CLOSE, &ChannelScopeGrid::OnClosePopup)
 	ON_WM_PAINT()
 	ON_WM_DESTROY()
@@ -124,64 +123,13 @@ bool ChannelScopeGrid::Create(CWnd *parent, UINT id)
 }
 
 
-// Кадры шлёт отдельный поток: таймер окна упирается в шаг системного таймера,
-// и шестидесяти кадров от него не добиться, сколько ни проси.
-void ChannelScopeGrid::StartTicker()
+void ChannelScopeGrid::DrawFrames()
 {
-	if(m_ticking || !m_hWnd)
-		return;
-	int refresh = TrackerSettings::Instance().oscilloscopeFrameRate;
-	if(refresh <= 0)
+	for(ChannelScopeGrid *grid : s_grids)
 	{
-		if(CDC *dc = GetDC(); dc != nullptr)
-		{
-			refresh = dc->GetDeviceCaps(VREFRESH);
-			ReleaseDC(dc);
-		}
-		if(refresh < 24 || refresh > 1000)
-			refresh = 60;
-		// Больше шестидесяти кадров волне не нужно, а на мониторе со
-		// стодвадцатью герцами сетка рисовала вдвое чаще и нагружала машину
-		// во время воспроизведения. Явно заданная частота остаётся как есть.
-		refresh = std::min(refresh, 60);
+		if(grid->m_hWnd && grid->IsWindowVisible())
+			grid->RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 	}
-	m_interval = std::max(1, 1000 / refresh);
-	// Без мелкого шага системного таймера сон округлится до пятнадцати
-	// миллисекунд, и смысл отдельного потока пропадёт.
-	m_clock = std::make_unique<Util::MultimediaClock>(1);
-	m_pending = false;
-	m_ticking = true;
-	m_ticker = std::thread([this]()
-	{
-		while(m_ticking)
-		{
-			Sleep(static_cast<DWORD>(m_interval));
-			// Пока прошлый кадр не нарисован, новый такт не нужен: иначе
-			// сообщения копятся в очереди и окно отстаёт всё сильнее.
-			if(m_ticking && !m_pending.exchange(true))
-				PostMessage(WM_GRID_FRAME);
-		}
-	});
-}
-
-
-void ChannelScopeGrid::StopTicker()
-{
-	if(!m_ticking)
-		return;
-	m_ticking = false;
-	if(m_ticker.joinable())
-		m_ticker.join();
-	m_clock.reset();
-}
-
-
-LRESULT ChannelScopeGrid::OnFrame(WPARAM, LPARAM)
-{
-	m_pending = false;
-	if(IsWindowVisible())
-		Invalidate(FALSE);
-	return 0;
 }
 
 
@@ -190,7 +138,7 @@ ChannelScopeGrid::~ChannelScopeGrid()
 	if(m_popup != nullptr && ::IsWindow(m_popup->m_hWnd))
 		m_popup->DestroyWindow();  // копия удаляет себя сама
 	m_popup = nullptr;
-	StopTicker();
+	std::erase(s_grids, this);
 	if(m_running && CMainFrame::GetMainFrame() != nullptr)
 		CMainFrame::GetMainFrame()->GetChannelScopes().RemoveUser();
 }
@@ -216,10 +164,9 @@ void ChannelScopeGrid::Place(const CRect &rect, bool visible)
 		else
 			main->GetChannelScopes().RemoveUser();
 	}
+	std::erase(s_grids, this);
 	if(show)
-		StartTicker();
-	else
-		StopTicker();
+		s_grids.push_back(this);
 }
 
 
@@ -351,7 +298,7 @@ void ChannelScopeGrid::OnKeyDown(UINT key, UINT repeat, UINT flags)
 
 void ChannelScopeGrid::OnDestroy()
 {
-	StopTicker();
+	std::erase(s_grids, this);
 	if(m_running)
 	{
 		if(CMainFrame *main = CMainFrame::GetMainFrame(); main != nullptr)
@@ -453,6 +400,7 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 
 	constexpr uint32 Span = ChannelScopes::ShownSpan, Search = ChannelScopes::ShownSearch;
 	m_samples.resize(Span + Search);
+	const double heard = main->HeardStreamPosition();
 	for(CHANNELINDEX chn = 0; chn < numChannels; chn++)
 	{
 		const int column = chn % columns, row = chn / columns;
@@ -463,7 +411,7 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 		dc.FillSolidRect(&cell, cellBack);
 
 		float peak = 0.0f, pan = 0.0f;
-		const bool haveData = scopes.ReadLatest(chn, m_samples.data(), Span + Search, peak, pan);
+		const bool haveData = scopes.Read(chn, m_samples.data(), Span + Search, heard, peak, pan);
 		// Усиление: быстро вниз на громком, медленно вверх на тихом.
 		float &gain = m_gain[chn];
 		const bool audible = haveData && peak > ChannelScopes::SilencePeak;

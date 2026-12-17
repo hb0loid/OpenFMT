@@ -31,7 +31,7 @@ public:
 	// а память — это Channels * Size * 8 байт (левая и правая сторона).
 	static constexpr uint32 Channels = 32;
 	// Степень двойки: обход края это маска, без деления.
-	static constexpr uint32 Size = 8192;
+	static constexpr uint32 Size = 16384;
 	static_assert((Size & (Size - 1)) == 0);
 
 private:
@@ -46,6 +46,7 @@ private:
 	// редакторе, — поэтому не флаг, а счётчик: иначе закрытие одного окна
 	// гасило бы картинку в другом.
 	std::atomic<int> m_users{0};
+	std::atomic<int64> m_streamOffset{0};  // Отсчёт потока устройства минус наш счётчик
 	// Накопитель текущего блока; трогает только аудиопоток.
 	std::array<std::array<std::array<float, 2>, 512>, Channels> m_pending{};
 	std::array<bool, Channels> m_touched{};
@@ -69,6 +70,10 @@ public:
 	// Сколько отсчётов показывает окошко канала и сколько ещё берётся про запас,
 	// чтобы подвинуть картинку и волна стояла на месте.
 	static constexpr uint32 ShownSpan = 1024, ShownSearch = 2048;
+
+	// Где в потоке устройства окажется следующий отсчёт: по этому рисование
+	// находит звук, который слышен сейчас, а не последний записанный.
+	void SetStreamPosition(int64 frames) { m_streamOffset.store(frames - static_cast<int64>(m_lanes[0].head), std::memory_order_release); }
 
 	void BeginBlock(uint32 count)
 	{
@@ -128,17 +133,23 @@ public:
 		return (channel < Channels) ? m_lanes[channel].written.load(std::memory_order_acquire) : 0;
 	}
 
-	// Последние count отсчётов канала одной волной. false, если их ещё не набралось или
+	// count отсчётов канала одной волной до слышимого сейчас отсчёта потока heard
+	// (отрицательное — самые последние). false, если их ещё не набралось или
 	// аудиопоток успел переписать начало куска прямо во время копирования.
 	// peak — пик более громкой стороны, и волна приведена к нему: канал, уведённый
 	// в одно ухо, не ниже центрального. pan — где он слышен: −1 слева, 0 по центру, 1 справа.
-	bool ReadLatest(CHANNELINDEX channel, float *out, uint32 count, float &peak, float &pan) const
+	bool Read(CHANNELINDEX channel, float *out, uint32 count, double heard, float &peak, float &pan) const
 	{
 		peak = pan = 0.0f;
 		if(!count || channel >= Channels || count > Size)
 			return false;
 		const Lane &lane = m_lanes[channel];
-		const uint32 end = lane.written.load(std::memory_order_acquire);
+		uint32 end = lane.written.load(std::memory_order_acquire);
+		if(heard >= 0.0)
+		{
+			const int64 behind = m_streamOffset.load(std::memory_order_acquire) + end - static_cast<int64>(heard);
+			end -= static_cast<uint32>(std::clamp<int64>(behind, 0, (Size - count) * 3 / 4));
+		}
 		if(end < count)
 			return false;
 		const uint32 start = end - count;

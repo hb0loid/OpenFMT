@@ -1705,7 +1705,7 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 	constexpr uint32 Span = ChannelScopes::ShownSpan, Search = ChannelScopes::ShownSearch;
 	m_scopeSamples.resize(Span + Search);
 	float peak = 0.0f, pan = 0.0f;
-	const bool audible = scopes.ReadLatest(chn, m_scopeSamples.data(), Span + Search, peak, pan) && peak > ChannelScopes::SilencePeak;
+	const bool audible = scopes.Read(chn, m_scopeSamples.data(), Span + Search, main->HeardStreamPosition(), peak, pan) && peak > ChannelScopes::SilencePeak;
 	if(chn < m_scopePan.size())
 	{
 		if(audible)

@@ -51,6 +51,8 @@ public:
 	void ToggleFullScreen();
 	bool IsFullScreen() const { return m_fullScreen || m_owner != nullptr; }
 	~ChannelScopeGrid();
+	// Следующий кадр всем видимым сеткам — от главного окна, в такт монитору.
+	static void DrawFrames();
 
 protected:
 	std::vector<float> m_samples;
@@ -65,13 +67,6 @@ protected:
 	std::array<float, ChannelScopes::Channels> m_pan{};
 	std::bitset<ChannelScopes::Channels> m_audible;
 	bool m_running = false;
-	// Кадры шлёт отдельный поток: таймер окна не умеет чаще шестидесяти раз в
-	// секунду и округляет сон до пятнадцати миллисекунд.
-	std::unique_ptr<Util::MultimediaClock> m_clock;
-	std::thread m_ticker;
-	std::atomic<bool> m_ticking{false};
-	std::atomic<bool> m_pending{false};
-	int m_interval = 16;
 	// Полный экран — отдельное окно-копия поверх всего. Сама сетка остаётся в
 	// панели: раньше её вынимали из окна и вставляли обратно, и обратно она
 	// вставала на всё окно трека.
@@ -85,12 +80,8 @@ protected:
 	CWnd *m_parent = nullptr;
 	CRect m_placed{0, 0, 0, 0};
 
-	void StartTicker();
-	void StopTicker();
-
 	void Draw(CDC &dc, const CRect &client);
 
-	afx_msg LRESULT OnFrame(WPARAM, LPARAM);
 	afx_msg void OnPaint();
 	afx_msg void OnDestroy();
 	afx_msg void OnRButtonUp(UINT flags, CPoint point);

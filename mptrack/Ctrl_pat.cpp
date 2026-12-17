@@ -197,7 +197,6 @@ BOOL CCtrlPatterns::OnInitDialog()
 
 	UpdateView(PatternHint().Names().ModType(), nullptr);
 	m_scope.Create(this, IDC_SCOPE_PATTERNS);
-	m_scope.Start();
 	RecalcLayout();
 
 	m_initialized = true;
