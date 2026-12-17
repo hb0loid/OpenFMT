@@ -93,13 +93,11 @@ public:
 	OPN2Patch YM(int kind, bool opm, int algorithm = -1, bool similar = false)
 	{
 		similar = similar && m_lastYM && m_lastYM->kind == kind;
-		const YMGroup *picked = similar ? m_lastYM : &Pick(YMGroups, kind);
-		for(int tries = 0; !similar && algorithm >= 0 && picked->algorithm != algorithm && tries < 60; tries++)
-			picked = &Pick(YMGroups, kind);
+		const YMGroup *picked = similar ? m_lastYM : &Pick(YMGroups, kind, m_recentYM, [&](const YMGroup &g) { return algorithm < 0 || g.algorithm == algorithm; });
 		m_lastYM = picked;
 		const YMGroup &group = *picked;
 		const YMTones &tones = PickTones(group, opm);
-		const double shade = Normal() * 3.5, speed = Normal() * 0.6;
+		const double shade = Normal() * 4.25, speed = Normal() * 0.7;
 		OPN2Patch patch{};
 		patch[0] = static_cast<uint8>(group.algorithm | (Vary(group.feedback, group.feedbackSpread, 0.0, 0, 7) << 3));
 		const uint8 carriers = Carriers[group.algorithm];
@@ -139,9 +137,7 @@ public:
 	OPLPatch OPL2(int kind, bool fmOnly = false, bool similar = false)
 	{
 		similar = similar && m_lastOPL && m_lastOPL->kind == kind && !(fmOnly && m_lastOPL->additive);
-		const OPLGroup *group = similar ? m_lastOPL : &Pick(OPLGroups, kind);
-		for(int tries = 0; !similar && fmOnly && group->additive && tries < 50; tries++)
-			group = &Pick(OPLGroups, kind);
+		const OPLGroup *group = similar ? m_lastOPL : &Pick(OPLGroups, kind, m_recentOPL, [&](const OPLGroup &g) { return !fmOnly || !g.additive; });
 		m_lastOPL = group;
 		// Сочетания с запрещённой формой волны — только если других нет.
 		const OPLTones *chosen = nullptr;
@@ -152,7 +148,7 @@ public:
 				break;
 		}
 		const OPLTones &tones = *chosen;
-		const double shade = Normal() * 3.0, speed = Normal() * 0.6;
+		const double shade = Normal() * 3.5, speed = Normal() * 0.7;
 		OPLPatch patch{{}};
 		int loudest = 63;
 		for(int op = 0; op < 2; op++)
@@ -270,7 +266,12 @@ public:
 	{
 		if(!(Parts & PartWaves))
 			return;
-		ApplyWaves(patch, ChooseWaves(kind, WaveMask, (Parts & PartFrequencies) ? WaveMask : WaveMask & ~Doubled), WaveTastes[kind].soften);
+		// Give metallic FM textures a chance alongside broadband noise.
+		uint32 allowed = WaveMask;
+		constexpr uint32 noise = 1u << OFM8Patch::WaveNoise;
+		if((kind == Effect || kind == HiHat) && (allowed & noise) && (allowed & ~noise) && OneIn(2))
+			allowed &= ~noise;
+		ApplyWaves(patch, ChooseWaves(kind, allowed, (Parts & PartFrequencies) ? allowed : allowed & ~Doubled), WaveTastes[kind].soften);
 	}
 
 	static void ApplyWaves(OFM8Patch &patch, const WaveChoice &choice, int soften)
@@ -338,22 +339,44 @@ public:
 private:
 	static bool WaveAllowed(int wave) { return wave == 0 || ((OPLWaveMask >> wave) & 1); }
 
-	template<size_t N, typename Group>
-	const Group &Pick(const Group (&groups)[N], int kind)
+	// Keep recent families out of the draw, separately for each instrument kind.
+	// With a locked algorithm the pool can be tiny. Prefer the oldest eligible
+	// family, relaxing the algorithm only if the bank has no match at all.
+	template<typename Group>
+	using History = std::array<std::array<const Group *, 3>, NumKinds>;
+
+	template<size_t N, typename Group, typename Matches>
+	const Group &Pick(const Group (&groups)[N], int kind, History<Group> &history, Matches matches)
 	{
-		int total = 0;
-		for(const auto &group : groups)
-			total += group.kind == kind ? group.weight + 2 : 0;
-		int at = Int(0, std::max(total - 1, 0));
+		if(kind < 0 || kind >= NumKinds)
+			return groups[0];
+		auto &recent = history[kind];
+		const auto eligible = [&](const Group &g) { return g.kind == kind && matches(g); };
+		const bool constrained = std::any_of(std::begin(groups), std::end(groups), eligible);
+		const Group *picked = nullptr;
+		int bestAge = -1, total = 0;
 		for(const auto &group : groups)
 		{
-			if(group.kind != kind)
+			if(group.kind != kind || (constrained && !matches(group)))
 				continue;
-			at -= group.weight + 2;
-			if(at < 0)
-				return group;
+			const int age = static_cast<int>(std::find(recent.begin(), recent.end(), &group) - recent.begin());
+			if(age < bestAge)
+				continue;
+			if(age > bestAge)
+			{
+				bestAge = age;
+				total = 0;
+			}
+			const int weight = group.weight + 2;
+			total += weight;
+			if(Int(1, total) <= weight)
+				picked = &group;
 		}
-		return groups[0];
+		if(!picked)
+			return groups[0];
+		std::move_backward(recent.begin(), recent.end() - 1, recent.end());
+		recent.front() = picked;
+		return *picked;
 	}
 
 	const YMTones &PickTones(const YMGroup &group, bool opm)
@@ -383,6 +406,8 @@ private:
 		return std::clamp(static_cast<int>(std::lround(mean + spread * 0.5 * (shared + Normal() * 0.55))), lo, hi);
 	}
 
+	History<YMGroup> m_recentYM{};
+	History<OPLGroup> m_recentOPL{};
 	const YMGroup *m_lastYM = nullptr;
 	const OPLGroup *m_lastOPL = nullptr;
 	std::mt19937 m_rng{std::random_device{}()};
