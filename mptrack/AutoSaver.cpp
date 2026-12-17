@@ -51,7 +51,7 @@ mpt::PathString CAutoSaver::GetPath() const
 
 uint32 CAutoSaver::GetHistoryDepth() const
 {
-	return TrackerSettings::Instance().AutosaveHistoryDepth;
+	return std::max<uint32>(1, TrackerSettings::Instance().AutosaveHistoryDepth);
 }
 
 std::chrono::minutes CAutoSaver::GetSaveInterval() const
@@ -88,6 +88,8 @@ bool CAutoSaver::DoSave()
 				CleanUpAutosaves(*modDoc);
 			} else
 			{
+				// The poll consumed the dirty flag. Retry after autosave is re-enabled.
+				modDoc->SetModified();
 				TrackerSettings::Instance().AutosaveEnabled = false;
 				Reporting::Warning("Warning: Auto Save failed and has been disabled. Please:\n- Review your Auto Save paths\n- Check available disk space and filesystem access rights");
 				success = false;
@@ -143,28 +145,79 @@ mpt::PathString CAutoSaver::GetBasePath(const CModDoc &modDoc, bool createPath) 
 
 mpt::PathString CAutoSaver::GetBaseName(const CModDoc &modDoc) const
 {
-	return mpt::PathString::FromCString(modDoc.GetTitle()).AsSanitizedComponent();
+	auto name = modDoc.GetTitle();
+	// Keep independent histories in a shared directory, even across restarts.
+	const auto path = modDoc.GetPathNameMpt();
+	// Leave room for the hash, timestamp and extension within a 255-character component.
+	const bool shorten = name.GetLength() > 202;
+	if((!GetUseOriginalPath() || shorten) && !path.empty())
+	{
+		uint64 hash = 14695981039346656037ULL;
+		for(const auto c : path.AsNative())
+			hash = (hash ^ static_cast<uint16>(c)) * 1099511628211ULL;
+		if(shorten)
+			name.Truncate(IS_HIGH_SURROGATE(name[201]) ? 201 : 202);
+		name.AppendFormat(_T(".%016llx"), static_cast<unsigned long long>(hash));
+	}
+	return mpt::PathString::FromCString(name).AsSanitizedComponent();
 }
 
 
 mpt::PathString CAutoSaver::BuildFileName(const CModDoc &modDoc) const
 {
 	mpt::PathString name = GetBasePath(modDoc, true) + GetBaseName(modDoc);
-	const CString timeStamp = CTime::GetCurrentTime().Format(_T(".AutoSave.%Y%m%d.%H%M%S."));
-	name += mpt::PathString::FromCString(timeStamp);  // Append backtup tag + timestamp
-	const auto &sndFile = modDoc.GetSoundFile();
-	name += mpt::PathString::FromUnicode(sndFile.GetModSpecifications().GetFileExtension());
-	return name;
+	name += mpt::PathString::FromCString(CTime::GetCurrentTime().Format(_T(".AutoSave.%Y%m%d.%H%M%S")));
+	const auto ext = mpt::PathString::FromUnicode(modDoc.GetSoundFile().GetModSpecifications().GetFileExtension());
+	// Reserve a new name, also for repeated saves in one second or concurrent instances.
+	for(unsigned n = 0; n < 1000; n++)
+	{
+		CString suffix;
+		suffix.Format(_T("%03u."), n);
+		const auto candidate = name + mpt::PathString::FromCString(suffix) + ext;
+		HANDLE file = CreateFile(mpt::support_long_path(candidate.AsNative()).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if(file != INVALID_HANDLE_VALUE)
+		{
+			CloseHandle(file);
+			return candidate;
+		}
+		if(GetLastError() != ERROR_FILE_EXISTS)
+			break;
+	}
+	return {};
 }
 
 
 bool CAutoSaver::SaveSingleFile(CModDoc &modDoc)
 {
-	mpt::PathString fileName = BuildFileName(modDoc);
-
-	// We are actually not going to show the log for autosaved files.
+	const auto fileName = BuildFileName(modDoc);
+	if(fileName.empty())
+		return false;
 	ScopedLogCapturer logcapturer(modDoc, _T(""), nullptr, false);
-	return modDoc.SaveFile(fileName, GetUseOriginalPath());
+	if(modDoc.SaveFile(fileName, GetUseOriginalPath()))
+		return true;
+	DeleteFile(mpt::support_long_path(fileName.AsNative()).c_str());
+	return false;
+}
+
+
+// The wildcard also matches unrelated files and backups of recovered documents.
+// Accept the original six-digit time and the new time with a three-digit counter.
+static bool IsAutosave(const mpt::PathString &file, const mpt::PathString &base = {})
+{
+	const auto name = file.GetFilename().AsNative();
+	constexpr auto marker = _T(".AutoSave.");
+	const auto pos = name.rfind(marker);
+	if(pos == name.npos || (!base.empty() && name.substr(0, pos) != base.AsNative()))
+		return false;
+	const auto stamp = name.substr(pos + _tcslen(marker));
+	const auto dot = stamp.rfind(_T('.'));
+	if((dot != 15 && dot != 18) || stamp[8] != _T('.'))
+		return false;
+	for(size_t i = 0; i < dot; ++i)
+		if(i != 8 && (stamp[i] < _T('0') || stamp[i] > _T('9')))
+			return false;
+	const auto ext = stamp.substr(dot + 1);
+	return ext == _T("mptm") || ext == _T("it") || ext == _T("xm") || ext == _T("mod") || ext == _T("s3m");
 }
 
 
@@ -172,11 +225,13 @@ void CAutoSaver::CleanUpAutosaves(const CModDoc &modDoc) const
 {
 	// Find all autosave files for this document, and delete the oldest ones if there are more than the user wants.
 	std::vector<mpt::PathString> foundfiles;
-	FolderScanner scanner(GetBasePath(modDoc, false), FolderScanner::kOnlyFiles, GetBaseName(modDoc) + P_(".AutoSave.*.*.*"));
+	const auto base = GetBaseName(modDoc);
+	FolderScanner scanner(GetBasePath(modDoc, false), FolderScanner::kOnlyFiles, base + P_(".AutoSave.*.*.*"));
 	mpt::PathString fileName;
 	while(scanner.Next(fileName))
 	{
-		foundfiles.push_back(std::move(fileName));
+		if(IsAutosave(fileName, base))
+			foundfiles.push_back(std::move(fileName));
 	}
 	std::sort(foundfiles.begin(), foundfiles.end());
 	size_t filesToDelete = std::max(static_cast<size_t>(GetHistoryDepth()), foundfiles.size()) - GetHistoryDepth();
@@ -208,7 +263,7 @@ void CAutoSaver::CleanUpAutosaves() const
 	{
 		const auto fileTime = static_cast<int64>(mpt::bit_cast<ULARGE_INTEGER>(fileInfo.ftLastWriteTime).QuadPart);
 		const auto timeDiff = std::chrono::seconds{(currentTime - fileTime) / 10000000};
-		if(timeDiff >= maxAge)
+		if(timeDiff >= maxAge && IsAutosave(fileName))
 			DeleteAutosave(fileName, deletePermanently);
 	}
 }

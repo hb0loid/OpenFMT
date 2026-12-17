@@ -226,14 +226,21 @@ bool DebugReporter::GenerateTraceLog()
 }
 
 
-static void SaveDocumentSafe(CModDoc *pModDoc, const mpt::PathString &filename)
+static bool SaveRescueCopy(CModDoc &doc, const mpt::PathString &filename)
+{
+	ScopedLogCapturer log(doc, _T(""), nullptr, false);
+	return doc.SaveFile(filename, false);
+}
+
+
+static bool SaveDocumentSafe(CModDoc *pModDoc, const mpt::PathString &filename)
 {
 	__try
 	{
-		pModDoc->OnSaveDocument(filename);
+		return SaveRescueCopy(*pModDoc, filename);
 	} __except(EXCEPTION_EXECUTE_HANDLER)
 	{
-		// nothing
+		return false;
 	}
 }
 
@@ -241,13 +248,13 @@ static void SaveDocumentSafe(CModDoc *pModDoc, const mpt::PathString &filename)
 // Rescue modified files...
 int DebugReporter::RescueFiles()
 {
-	int numFiles = 0;
+	int numFiles = 0, attempted = 0;
 	auto documents = theApp.GetOpenDocuments();
 	for(auto modDoc : documents)
 	{
 		if(modDoc->IsModified())
 		{
-			if(numFiles == 0)
+			if(attempted == 0)
 			{
 				// Show the rescue directory in Explorer...
 				CTrackApp::OpenDirectory(crashDirectory.path);
@@ -255,7 +262,7 @@ int DebugReporter::RescueFiles()
 
 			mpt::PathString filename;
 			filename += crashDirectory.path;
-			filename += mpt::PathString::FromUnicode(mpt::ufmt::val(++numFiles));
+			filename += mpt::PathString::FromUnicode(mpt::ufmt::val(++attempted));
 			filename += P_("_");
 			filename += mpt::PathString::FromCString(modDoc->GetTitle()).AsSanitizedComponent();
 			filename += P_(".");
@@ -263,7 +270,8 @@ int DebugReporter::RescueFiles()
 
 			try
 			{
-				SaveDocumentSafe(modDoc, filename);
+				if(SaveDocumentSafe(modDoc, filename))
+					numFiles++;
 			} catch(...)
 			{
 				continue;
