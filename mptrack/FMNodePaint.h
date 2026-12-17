@@ -13,6 +13,8 @@
 #include "OPLInstrDlg.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <vector>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -32,9 +34,27 @@ inline Gdiplus::Color GdipColor(COLORREF c, int alpha = 255)
 }
 
 // Свет от громкости оператора (255 — полная, шаг 0,375 дБ): 0 — тише −60 дБ, 1 — полная.
-inline float Light(uint8 activity)
+inline float Light(float activity)
 {
 	return std::clamp((activity - 95) / 160.0f, 0.0f, 1.0f);
+}
+
+// Fast attack and a short release for the level bar. A stopped operator
+// clears immediately, since the editor may get no further notifications.
+template<size_t N>
+std::array<float, N> DisplayLevels(const std::array<uint8, N> &levels, const std::array<float, N> &previous, std::chrono::steady_clock::time_point &last)
+{
+	const auto now = std::chrono::steady_clock::now();
+	const float decay = std::exp(-std::chrono::duration<float>(now - last).count() / 0.020f);
+	last = now;
+	std::array<float, N> result{};
+	for(size_t i = 0; i < N; i++)
+	{
+		const float target = levels[i];
+		const float tail = (previous[i] - target) * decay;
+		result[i] = (levels[i] && tail > 0.05f) ? target + tail : target;
+	}
+	return result;
 }
 
 // Сетка из точек под узлами.
@@ -93,7 +113,7 @@ struct Node
 	bool placed = true, heard = false, silent = false, muted = false, selected = false, locked = false;
 	bool showLock = false, hotLock = false;  // замок под мышью
 	bool inputWired = false, outputWired = false, hotInput = false, hotOutput = false;
-	uint8 activity = 0;
+	float activity = 0;
 	float level = 0.0f;  // длина полоски громкости, 0…1
 	CString ratio, loudness;
 	FMEnvelopeShape::Picture envelope;

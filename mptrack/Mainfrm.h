@@ -200,6 +200,7 @@ public:
 	double m_heardNow = -1.0;
 	StreamClock::Reader m_heardReader;
 	int m_refreshRate = 60;
+	std::atomic<int> m_secondaryRate{0};
 	uint32 m_scopeFrameEvery = 1;
 	void BeginFrame();
 	double m_blockStarted = 0.0;  // Когда звуковой поток начал текущую порцию; трогает только он

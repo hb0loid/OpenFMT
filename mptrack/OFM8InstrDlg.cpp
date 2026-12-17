@@ -2046,10 +2046,11 @@ void OFM8InstrDlg::SetActivity(const std::array<uint8, OFM8Patch::Operators> &ac
 		return;
 	std::array<int, OFM8Patch::Operators> positions;
 	for(int op = 0; op < Ops; op++)
-		positions[op] = static_cast<int>(m_envelopes[op].GetPicture().now * m_textHeight * 8.0f);
-	if(activity == m_activity && positions == m_positions)
+		positions[op] = static_cast<int>(m_envelopes[op].GetPicture().now * m_textHeight * 8.0f * 16.0f);
+	const auto levels = FMNodes::DisplayLevels(activity, m_activity, m_lastActivity);
+	if(levels == m_activity && positions == m_positions)
 		return;
-	m_activity = activity;
+	m_activity = levels;
 	m_positions = positions;
 	InvalidateRect(m_graphRect, FALSE);
 }

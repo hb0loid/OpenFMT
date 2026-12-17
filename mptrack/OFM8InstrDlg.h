@@ -14,6 +14,7 @@
 #include "OPLInstrDlg.h"
 #include "../soundlib/OFM8Patch.h"
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -78,7 +79,8 @@ protected:
 	std::shared_ptr<const OFM8Patch> *m_holder = nullptr;
 	uint8 *m_opMute = nullptr;
 	uint8 m_muteBits = 0, m_soloBits = 0;
-	std::array<uint8, OFM8Patch::Operators> m_activity{};
+	std::array<float, OFM8Patch::Operators> m_activity{};
+	std::chrono::steady_clock::time_point m_lastActivity{};
 	OFM8Patch m_patch;
 	std::vector<Cell> m_cells;
 	struct Graph;
@@ -111,7 +113,7 @@ protected:
 	FMOperatorStates m_states;
 	GpuPicture m_canvas;
 	std::array<FMEnvelopeShape, OFM8Patch::Operators> m_envelopes;  // рисунки в узлах
-	std::array<int, OFM8Patch::Operators> m_positions{};            // где на них ноты, в точках экрана
+	std::array<int, OFM8Patch::Operators> m_positions{};            // где на них ноты, в шестнадцатых долях пикселя
 	uint8 m_group = 0;       // выделенные вместе операторы
 	uint8 m_frameKeep = 0;   // Frame: к чему добавляет рамка (Shift или Ctrl)
 	bool m_copySwap = false;  // Copy: поменять местами (Shift), а не скопировать

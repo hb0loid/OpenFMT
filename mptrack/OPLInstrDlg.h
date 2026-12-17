@@ -13,6 +13,7 @@
 #include "DialogBase.h"
 #include "GpuLayer.h"
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -112,9 +113,10 @@ protected:
 	std::array<uint8, 4> m_waves{};
 	uint8 m_muted = 0, m_locked = 0;
 	std::array<NodeText, 4> m_texts;
-	std::array<uint8, 4> m_activity{};
+	std::array<float, 4> m_activity{};
+	std::chrono::steady_clock::time_point m_lastActivity{};
 	std::array<FMEnvelopeShape, 4> m_envelopes;
-	std::array<int, 4> m_positions{};  // где ноты на рисунках, в точках экрана
+	std::array<int, 4> m_positions{};  // где ноты на рисунках, в шестнадцатых долях пикселя
 	int m_hover = -1;  // оператор под мышью
 	bool m_hoverLock = false, m_tracking = false;
 	bool m_copying = false, m_swapping = false;  // тянут с Ctrl или Shift

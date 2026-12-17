@@ -1622,7 +1622,7 @@ void CMainFrame::FrameLoop()
 	const HWND hwnd = m_hWnd;
 	while(m_frameRun)
 	{
-		clock.Wait();
+		m_secondaryRate = clock.Wait(hwnd);
 		// Прошлый кадр ещё не обработан — новый не просим, чтобы не копить
 		// сообщения, когда окно занято.
 		if(m_frameRun && !m_framePending.exchange(true))
@@ -1681,7 +1681,10 @@ void CMainFrame::BeginFrame()
 	// он гуляет на пару миллисекунд, кадры показываются ровно.
 	DWM_TIMING_INFO timing{};
 	timing.cbSize = sizeof(timing);
-	if(m_frameRun && SUCCEEDED(::DwmGetCompositionTimingInfo(nullptr, &timing)) && timing.qpcRefreshPeriod > 0)
+	const int secondary = m_secondaryRate.load();
+	if(m_frameRun && secondary)
+		m_refreshRate = secondary;
+	else if(m_frameRun && SUCCEEDED(::DwmGetCompositionTimingInfo(nullptr, &timing)) && timing.qpcRefreshPeriod > 0)
 	{
 		if(timing.rateRefresh.uiDenominator)
 			m_refreshRate = std::clamp(static_cast<int>(timing.rateRefresh.uiNumerator / timing.rateRefresh.uiDenominator), 30, 1000);

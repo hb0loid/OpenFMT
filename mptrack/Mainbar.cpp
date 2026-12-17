@@ -61,7 +61,8 @@ void CToolBarEx::SetVertical()
 CSize CToolBarEx::CalcDynamicLayout(int nLength, DWORD dwMode)
 {
 	// Make the toolbar go into multiline mode when it's docked
-	if(dwMode & LM_HORZDOCK)
+	const bool docked = (dwMode & LM_HORZDOCK) != 0;
+	if(docked)
 	{
 		if(auto mainFrm = CMainFrame::GetMainFrame())
 		{
@@ -87,6 +88,20 @@ CSize CToolBarEx::CalcDynamicLayout(int nLength, DWORD dwMode)
 				SetHorizontal();
 		}
 		sizeResult = CToolBar::CalcDynamicLayout(nLength, dwMode);
+		// MFC counts embedded controls as separators. A final row containing
+		// only edits or the meter therefore contributes no height to CalcSize.
+		if(docked)
+		{
+			for(CWnd *child = GetWindow(GW_CHILD); child; child = child->GetNextWindow())
+			{
+				if(!(child->GetStyle() & WS_VISIBLE))
+					continue;
+				CRect bounds;
+				child->GetWindowRect(bounds);
+				ScreenToClient(bounds);
+				sizeResult.cy = std::max<LONG>(sizeResult.cy, bounds.bottom + m_cyBottomBorder);
+			}
+		}
 	} else
 	{
 		const bool wasVertical = m_bVertical;
@@ -247,19 +262,19 @@ static UINT MainButtons[] =
 		ID_SEPARATOR,
 	ID_SEPARATOR,  // Octave
 	ID_SEPARATOR,
-		ID_SEPARATOR,  // Divider for vertical mode
+		ID_SEPARATOR,  // Wrap between complete control groups
 	ID_SEPARATOR,  // Tempo
 	ID_SEPARATOR,
 	ID_SEPARATOR,
-		ID_SEPARATOR,  // Divider for vertical mode
+		ID_SEPARATOR,  // Wrap between complete control groups
 	ID_SEPARATOR,  // Speed
 	ID_SEPARATOR,
 	ID_SEPARATOR,
-		ID_SEPARATOR,  // Divider for vertical mode
+		ID_SEPARATOR,  // Wrap between complete control groups
 	ID_SEPARATOR,  // Rows Per Beat
 	ID_SEPARATOR,
 	ID_SEPARATOR,
-		ID_SEPARATOR,  // Divider for vertical mode
+		ID_SEPARATOR,  // Wrap between complete control groups
 	ID_SEPARATOR,  // Global Volume
 	ID_SEPARATOR,
 	ID_SEPARATOR,
@@ -541,22 +556,22 @@ void CMainToolBar::UpdateControls()
 
 	UpdateControl(visibleItems[MainToolBarItem::Octave], m_EditOctave, EDITOCTAVE_INDEX, IDC_EDIT_BASEOCTAVE);
 	UpdateControl(visibleItems[MainToolBarItem::Octave], m_SpinOctave, SPINOCTAVE_INDEX, IDC_SPIN_BASEOCTAVE);
-	SetButtonVisibility(OCTAVE_DIVIDER_INDEX, m_bVertical && visibleItems[MainToolBarItem::Octave]);
+	SetButtonVisibility(OCTAVE_DIVIDER_INDEX, visibleItems[MainToolBarItem::Octave]);
 
 	UpdateControl(visibleItems[MainToolBarItem::Tempo], m_StaticTempo, TEMPOTEXT_INDEX, IDC_TEXT_CURRENTTEMPO);
 	UpdateControl(visibleItems[MainToolBarItem::Tempo], m_EditTempo, EDITTEMPO_INDEX, IDC_EDIT_CURRENTTEMPO);
 	UpdateControl(visibleItems[MainToolBarItem::Tempo], m_SpinTempo, SPINTEMPO_INDEX, IDC_SPIN_CURRENTTEMPO);
-	SetButtonVisibility(TEMPO_DIVIDER_INDEX, m_bVertical && visibleItems[MainToolBarItem::Tempo]);
+	SetButtonVisibility(TEMPO_DIVIDER_INDEX, visibleItems[MainToolBarItem::Tempo]);
 
 	UpdateControl(visibleItems[MainToolBarItem::Speed], m_StaticSpeed, SPEEDTEXT_INDEX, IDC_TEXT_CURRENTSPEED);
 	UpdateControl(visibleItems[MainToolBarItem::Speed], m_EditSpeed, EDITSPEED_INDEX, IDC_EDIT_CURRENTSPEED);
 	UpdateControl(visibleItems[MainToolBarItem::Speed], m_SpinSpeed, SPINSPEED_INDEX, IDC_SPIN_CURRENTSPEED);
-	SetButtonVisibility(SPEED_DIVIDER_INDEX, m_bVertical && visibleItems[MainToolBarItem::Speed]);
+	SetButtonVisibility(SPEED_DIVIDER_INDEX, visibleItems[MainToolBarItem::Speed]);
 
 	UpdateControl(visibleItems[MainToolBarItem::RowsPerBeat], m_StaticRowsPerBeat, RPBTEXT_INDEX, IDC_TEXT_RPB);
 	UpdateControl(visibleItems[MainToolBarItem::RowsPerBeat], m_EditRowsPerBeat, EDITRPB_INDEX, IDC_EDIT_RPB);
 	UpdateControl(visibleItems[MainToolBarItem::RowsPerBeat], m_SpinRowsPerBeat, SPINRPB_INDEX, IDC_SPIN_RPB);
-	SetButtonVisibility(RPB_DIVIDER_INDEX, m_bVertical && visibleItems[MainToolBarItem::RowsPerBeat]);
+	SetButtonVisibility(RPB_DIVIDER_INDEX, visibleItems[MainToolBarItem::RowsPerBeat]);
 
 	UpdateControl(visibleItems[MainToolBarItem::GlobalVolume], m_StaticGlobalVolume, GLOBALVOLTEXT_INDEX, IDC_TEXT_GLOBALVOL);
 	UpdateControl(visibleItems[MainToolBarItem::GlobalVolume], m_EditGlobalVolume, EDITGLOBALVOL_INDEX, IDC_EDIT_GLOBALVOL);

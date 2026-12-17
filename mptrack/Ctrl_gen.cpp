@@ -35,6 +35,7 @@ OPENMPT_NAMESPACE_BEGIN
 BEGIN_MESSAGE_MAP(CCtrlGeneral, CModControlDlg)
 	//{{AFX_MSG_MAP(CCtrlGeneral)
 	ON_WM_VSCROLL()
+	ON_WM_HSCROLL()
 	ON_COMMAND(IDC_BUTTON1,              &CCtrlGeneral::OnTapTempo)
 	ON_COMMAND(IDC_BUTTON_MODTYPE,       &CCtrlGeneral::OnSongProperties)
 	ON_COMMAND(IDC_CHECK_LOOPSONG,       &CCtrlGeneral::OnLoopSongChanged)
@@ -46,7 +47,7 @@ BEGIN_MESSAGE_MAP(CCtrlGeneral, CModControlDlg)
 	ON_EN_CHANGE(IDC_EDIT_RESTARTPOS,    &CCtrlGeneral::OnRestartPosChanged)
 	ON_EN_CHANGE(IDC_EDIT_VSTIVOL,       &CCtrlGeneral::OnVSTiVolChanged)
 	ON_EN_CHANGE(IDC_EDIT_SAMPLEPA,      &CCtrlGeneral::OnSamplePAChanged)
-	ON_CONTROL_RANGE(EN_CHANGE, 0x4420, 0x4423, &CCtrlGeneral::OnChipVolumeEdit)
+	ON_CONTROL_RANGE(EN_CHANGE, 0x4420, 0x4420 + ChipKinds - 1, &CCtrlGeneral::OnChipVolumeEdit)
 	ON_MESSAGE(WM_MOD_UPDATEPOSITION,    &CCtrlGeneral::OnUpdatePosition)
 	ON_EN_SETFOCUS(IDC_EDIT_SONGTITLE,   &CCtrlGeneral::OnEnSetfocusEditSongtitle)
 	ON_EN_KILLFOCUS(IDC_EDIT_RESTARTPOS, &CCtrlGeneral::OnRestartPosDone)
@@ -281,8 +282,13 @@ bool CCtrlGeneral::UpdateChipsShown()
 void CCtrlGeneral::LayoutMixer()
 {
 	const MixerGeometry &geo = m_mixerGeometry;
-	if(!m_masterChain.m_hWnd)
+	if(!m_masterChain.m_hWnd || m_layoutRunning)
 		return;
+	// The saved control rectangles are in unscrolled coordinates. Changing
+	// the scrollbar visibility sends WM_SIZE synchronously.
+	m_layoutRunning = true;
+	if(m_mixerOffset)
+		ScrollWindow(m_mixerOffset, 0);
 	const int gap = HighDPISupport::ScalePixels(6, m_hWnd);
 	const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
 	CRect client;
@@ -327,7 +333,6 @@ void CCtrlGeneral::LayoutMixer()
 	}
 
 	const int panelTop = geo.songTitle.top;
-	const int panelBottom = geo.groupWnd ? static_cast<int>(group.bottom) : static_cast<int>(geo.vuLeft.bottom);
 	const int contentRight = std::max({right, static_cast<int>(geo.modType.right), static_cast<int>(geo.resampling.right)});
 	m_BtnModType.SetWindowPos(nullptr, 0, 0, contentRight - geo.modType.left, geo.modType.Height(), flags | SWP_NOMOVE);
 	m_CbnResampling.SetWindowPos(nullptr, 0, 0, contentRight - geo.resampling.left, geo.resamplingDropHeight, flags | SWP_NOMOVE);
@@ -335,6 +340,16 @@ void CCtrlGeneral::LayoutMixer()
 	const int available = client.Width() - left - meterWidth - gap * 5;
 	const int width = std::clamp(available / 2, minChainWidth, HighDPISupport::ScalePixels(150, m_hWnd));
 	const int sendLeft = left + width + gap * 2;
+	const int vuX = sendLeft + width + gap * 2;
+	const int extent = vuX + meterWidth + gap;
+	SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
+	info.nMax = extent - 1;
+	info.nPage = static_cast<UINT>(std::max(client.Width(), 1));
+	info.nPos = std::clamp(m_mixerOffset, 0, std::max(0, extent - client.Width()));
+	SetScrollInfo(SB_HORZ, &info);
+	m_mixerOffset = info.nPos;
+	GetClientRect(client);
+	const int panelBottom = std::min(geo.groupWnd ? static_cast<int>(group.bottom) : static_cast<int>(geo.vuLeft.bottom), std::max<int>(geo.edit.bottom, client.bottom - 1));
 	const int addWidth = HighDPISupport::ScalePixels(24, m_hWnd);
 	m_sendBus.SetWindowPos(nullptr, sendLeft, panelTop, width - addWidth - gap, geo.songTitle.Height() * 10, flags);
 	CRect sendBox;
@@ -349,9 +364,12 @@ void CCtrlGeneral::LayoutMixer()
 	m_sendChain.SetWindowPos(nullptr, sendLeft, listTop, width, m_sendChain.FittedHeight(), flags);
 
 	// Индикатор уровня — в конец ряда.
-	const int vuX = sendLeft + width + gap * 2;
-	m_VuMeterLeft.SetWindowPos(nullptr, vuX, geo.vuLeft.top, 0, 0, SWP_NOSIZE | flags);
-	m_VuMeterRight.SetWindowPos(nullptr, vuX + (geo.vuRight.left - geo.vuLeft.left), geo.vuRight.top, 0, 0, SWP_NOSIZE | flags);
+	const int meterHeight = std::max<int>(1, panelBottom - geo.vuLeft.top);
+	m_VuMeterLeft.SetWindowPos(nullptr, vuX, geo.vuLeft.top, geo.vuLeft.Width(), meterHeight, flags);
+	m_VuMeterRight.SetWindowPos(nullptr, vuX + (geo.vuRight.left - geo.vuLeft.left), geo.vuRight.top, geo.vuRight.Width(), meterHeight, flags);
+	if(m_mixerOffset)
+		ScrollWindow(-m_mixerOffset, 0);
+	m_layoutRunning = false;
 	Invalidate();
 }
 
@@ -667,6 +685,40 @@ void CCtrlGeneral::UpdateView(UpdateHint hint, CObject *pHint)
 		m_VuMeterRight.InvalidateRect(NULL, FALSE);
 	}
 	UnlockControls();
+}
+
+
+void CCtrlGeneral::OnHScroll(UINT code, UINT pos, CScrollBar *bar)
+{
+	if(bar)
+	{
+		CModControlDlg::OnHScroll(code, pos, bar);
+		return;
+	}
+	SCROLLINFO info{sizeof(info)};
+	if(!GetScrollInfo(SB_HORZ, &info, SIF_ALL))
+		return;
+	const int line = HighDPISupport::ScalePixels(32, m_hWnd);
+	const int page = static_cast<int>(info.nPage);
+	int next = m_mixerOffset;
+	switch(code)
+	{
+	case SB_LEFT: next = 0; break;
+	case SB_RIGHT: next = info.nMax; break;
+	case SB_LINELEFT: next -= line; break;
+	case SB_LINERIGHT: next += line; break;
+	case SB_PAGELEFT: next -= page; break;
+	case SB_PAGERIGHT: next += page; break;
+	case SB_THUMBPOSITION:
+	case SB_THUMBTRACK: next = info.nTrackPos; break;
+	default: return;
+	}
+	next = std::clamp(next, 0, std::max(0, info.nMax + 1 - page));
+	if(next == m_mixerOffset)
+		return;
+	SetScrollPos(SB_HORZ, next);
+	ScrollWindow(m_mixerOffset - next, 0);
+	m_mixerOffset = next;
 }
 
 

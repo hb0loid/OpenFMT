@@ -112,6 +112,9 @@ protected:
 	void CreateMixer();
 	void ShowChipVolumes();
 	void LayoutMixer();
+	bool m_layoutRunning = false;
+	int m_mixerOffset = 0;
+	afx_msg void OnHScroll(UINT, UINT, CScrollBar *);
 	bool UpdateChipsShown();
 	afx_msg void OnChipVolumeEdit(UINT id);
 	TEMPO TempoSliderRange() const;

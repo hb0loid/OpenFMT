@@ -33,6 +33,7 @@ public:
 			m_timer = ::CreateWaitableTimerW(nullptr, FALSE, nullptr);
 		LARGE_INTEGER freq;
 		::QueryPerformanceFrequency(&freq);
+		m_frequency = freq.QuadPart;
 		m_instant = freq.QuadPart / 2000;
 	}
 	FrameClock(const FrameClock &) = delete;
@@ -43,11 +44,54 @@ public:
 			::CloseHandle(m_timer);
 	}
 
+	// DWM composition timing follows the primary display. Use a local
+	// deadline on other outputs, without accumulating timer rounding errors.
+	int Wait(HWND hwnd)
+	{
+		const DWORD now = ::GetTickCount();
+		if(!m_monitor || now - m_lastCheck >= 200)
+		{
+			m_lastCheck = now;
+			const HMONITOR monitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+			if(monitor != m_monitor || now - m_lastMode >= 2000)
+			{
+				m_monitor = monitor;
+				m_lastMode = now;
+				MONITORINFOEXW info{};
+				info.cbSize = sizeof(info);
+				DEVMODEW mode{};
+				mode.dmSize = sizeof(mode);
+				int rate = 0;
+				if(::GetMonitorInfoW(monitor, &info) && !(info.dwFlags & MONITORINFOF_PRIMARY)
+				   && ::EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode)
+				   && mode.dmDisplayFrequency >= 24 && mode.dmDisplayFrequency <= 1000)
+					rate = static_cast<int>(mode.dmDisplayFrequency);
+				if(m_rate != rate)
+					m_deadline = 0;
+				m_rate = rate;
+			}
+		}
+		if(!m_rate)
+		{
+			WaitForComposition();
+			return 0;
+		}
+		LARGE_INTEGER counter;
+		::QueryPerformanceCounter(&counter);
+		const int64 period = m_frequency / m_rate;
+		if(!m_deadline || counter.QuadPart >= m_deadline + period)
+			m_deadline = counter.QuadPart;
+		m_deadline += period;
+		Sleep((m_deadline - counter.QuadPart) * 10000000 / m_frequency);
+		return m_rate;
+	}
+
+private:
 	// DwmFlush возвращается на следующем кадре монитора. Когда монитор спит, она
 	// возвращается успешно, но сразу же: без своего ожидания поток крутился бы
 	// тысячи раз в секунду. Один быстрый возврат бывает и при работающем мониторе
 	// (поток опоздал к кадру), поэтому ждём сами только после нескольких подряд.
-	void Wait()
+	void WaitForComposition()
 	{
 		LARGE_INTEGER before, after;
 		::QueryPerformanceCounter(&before);
@@ -63,7 +107,11 @@ public:
 			Sleep(std::max(m_fallback, int64(80000)));
 	}
 
-private:
+	HMONITOR m_monitor = nullptr;
+	DWORD m_lastCheck = 0, m_lastMode = 0;
+	int m_rate = 0;
+	int64 m_deadline = 0, m_frequency = 0;
+
 	void Sleep(int64 duration)
 	{
 		LARGE_INTEGER due;

@@ -359,10 +359,11 @@ void FMAlgorithmView::SetStates(const FMOperatorStates &states)
 	const Geometry g = GetGeometry();
 	std::array<int, 4> positions;
 	for(size_t op = 0; op < positions.size(); op++)
-		positions[op] = static_cast<int>(m_envelopes[op].GetPicture().now * g.nodeW);
-	if(activity == m_activity && positions == m_positions)
+		positions[op] = static_cast<int>(m_envelopes[op].GetPicture().now * g.nodeW * 16.0f);
+	const auto levels = FMNodes::DisplayLevels(activity, m_activity, m_lastActivity);
+	if(levels == m_activity && positions == m_positions)
 		return;
-	m_activity = activity;
+	m_activity = levels;
 	m_positions = positions;
 	CRect nodes;
 	GetClientRect(nodes);

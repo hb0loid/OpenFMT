@@ -1440,7 +1440,7 @@ void CPianoRollWnd::FrameLoop(HWND hwnd)
 	int waited = 0;
 	while(m_frameRun)
 	{
-		clock.Wait();
+		clock.Wait(hwnd);
 		// Кадр ещё не отрисован — ждём его, а не копим сообщения. Если отрисовка
 		// не пришла (окно свёрнуто), через ~0,25 с просим кадр снова.
 		if(m_framePending && ++waited < 30)
