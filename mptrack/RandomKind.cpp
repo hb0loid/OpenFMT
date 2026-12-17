@@ -71,8 +71,8 @@ COLORREF Blend(COLORREF a, COLORREF b, int amount)  // 0–256
 class OptionsPanel : public CWnd
 {
 public:
-	OptionsPanel(CWnd &owner, UINT randomCommand, uint32 waves, bool psg, uint32 &mask)
-		: m_owner{owner.m_hWnd}, m_command{randomCommand}, m_waves{waves}, m_psg{psg}, m_mask{mask}, m_parts{psg ? PSGParts : Parts} { }
+	OptionsPanel(CWnd &owner, UINT randomCommand, uint32 waves, bool psg, Capture capture, uint32 &mask)
+		: m_capture{std::move(capture)}, m_owner{owner.m_hWnd}, m_command{randomCommand}, m_waves{waves}, m_psg{psg}, m_mask{mask}, m_parts{psg ? PSGParts : Parts} { }
 
 	void Open(const CRect &button);
 
@@ -80,7 +80,7 @@ public:
 	static inline HWND LastOwner = nullptr;
 
 protected:
-	enum class Action { Part, Wave, Gentle, AllShapes, OnlySine, Random, Everything };
+	enum class Action { SelectMode, Amount, Donor, Part, Wave, Gentle, AllShapes, OnlySine, Random, Everything };
 	struct Cell
 	{
 		Action action;
@@ -89,6 +89,22 @@ protected:
 		const TCHAR *name = nullptr, *meaning = nullptr;
 	};
 
+	Capture m_capture;
+	CRect m_slider, m_summary;
+	void Slide(int x)
+	{
+		Strength = std::clamp(MulDiv(x - m_slider.left, 100, m_slider.Width()), 0, 100);
+		Invalidate(FALSE);
+	}
+	afx_msg void OnLButtonUp(UINT, CPoint point)
+	{
+		if(GetCapture() == this)
+		{
+			Slide(point.x);
+			ReleaseCapture();
+			SaveChoices();
+		}
+	}
 	HWND m_owner;
 	UINT m_command;
 	uint32 m_waves;
@@ -118,6 +134,7 @@ BEGIN_MESSAGE_MAP(OptionsPanel, CWnd)
 	ON_WM_PAINT()
 	ON_WM_ERASEBKGND()
 	ON_WM_LBUTTONDOWN()
+	ON_WM_LBUTTONUP()
 	ON_WM_LBUTTONDBLCLK()
 	ON_WM_MOUSEMOVE()
 	ON_WM_MOUSELEAVE()
@@ -145,7 +162,26 @@ CSize OptionsPanel::Layout()
 	int width = box + nameWidth + gap * 2 + meaningWidth;
 	width = std::max({width, widthOf(_T("Tick what Random may change. The rest stays as it is now.")), m_waves ? m_text * 25 : 0});
 
-	int y = gap;
+	static const TCHAR *const modes[] = {_T("Classic"), _T("Creative"), _T("Experimental"), _T("Mutation"), _T("Hybrid")};
+	int total = 0;
+	for(auto mode : modes)
+		total += widthOf(mode) + gap * 2;
+	width = std::max(width, total);
+	int y = gap, modeX = gap;
+	for(uint32 i = 0; i < std::size(modes); i++)
+	{
+		const int right = modeX + widthOf(modes[i]) + gap * 2 + (width - total) / 5;
+		m_cells.push_back({Action::SelectMode, i, CRect(modeX, y, right - 2, y + row), modes[i]});
+		modeX = right;
+	}
+	y += row + gap / 3;
+	m_summary.SetRect(gap, y, gap + width, y + row);
+	y += row;
+	const int donor = widthOf(_T("Recapture B")) + gap * 2;
+	m_cells.push_back({Action::Amount, 0, CRect(gap, y, width - donor, y + row)});
+	m_slider.SetRect(gap + widthOf(_T("Strength 100%")) + gap, y, width - donor - gap, y + row);
+	m_cells.push_back({Action::Donor, 0, CRect(gap + width - donor, y, gap + width, y + row)});
+	y += row + gap;
 	m_title.SetRect(gap, y, gap + width, y + row);
 	y += row + gap / 3;
 	for(const auto &part : parts)
@@ -234,6 +270,12 @@ void OptionsPanel::Press(const Cell &cell)
 {
 	switch(cell.action)
 	{
+	case Action::SelectMode: CurrentMode = static_cast<Mode>(cell.value); break;
+	case Action::Amount: return;
+	case Action::Donor:
+		if(::IsWindow(m_owner) && m_capture(true))
+			CurrentMode = Mode::Hybrid;
+		break;
 	case Action::Part: m_parts ^= cell.value; break;
 	case Action::Wave:
 		if(!cell.value)
@@ -262,12 +304,24 @@ void OptionsPanel::Press(const Cell &cell)
 void OptionsPanel::OnLButtonDown(UINT, CPoint point)
 {
 	if(const int at = CellAt(point); at >= 0)
-		Press(m_cells[at]);
+	{
+		if(m_cells[at].action == Action::Amount && point.x >= m_slider.left - m_text / 2)
+		{
+			SetCapture();
+			Slide(point.x);
+		} else
+			Press(m_cells[at]);
+	}
 }
 
 
 void OptionsPanel::OnMouseMove(UINT, CPoint point)
 {
+	if(GetCapture() == this)
+	{
+		Slide(point.x);
+		return;
+	}
 	const int at = CellAt(point);
 	if(at == m_hover)
 		return;
@@ -339,6 +393,14 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 	};
 	const auto color = [](COLORREF c) { Gdiplus::Color result; result.SetFromCOLORREF(c); return result; };
 
+	const bool captured = ::IsWindow(m_owner) && m_capture(false);
+	const TCHAR *const descriptions[] = {
+		_T("Generate a voice of the selected kind."),
+		_T("Combine traits from two generated voices."),
+		_T("Explore new harmonics and timbres."),
+		_T("Vary the current sound without replacing it."),
+		captured ? _T("B saved. Random crosses this sound with B.") : _T("Capture B, then select a second sound of the same type.")};
+	draw(Strength ? descriptions[static_cast<int>(CurrentMode)] : _T("Strength is zero. Random leaves the sound unchanged."), m_summary, gray);
 	draw(_T("Tick what Random may change. The rest stays as it is now."), m_title, text);
 	const bool wavesOn = (m_parts & PartWaves) != 0;
 	if(m_waves)
@@ -360,6 +422,27 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 		const bool hover = static_cast<int>(i) == m_hover;
 		switch(cell.action)
 		{
+		case Action::Amount:
+			{
+				CString label;
+				label.Format(_T("Strength %d%%"), Strength);
+				draw(label, rect, text);
+				const int y = rect.CenterPoint().y, x = m_slider.left + MulDiv(Strength, m_slider.Width(), 100);
+				dc.FillSolidRect(m_slider.left, y - 2, m_slider.Width(), 4, frame);
+				dc.FillSolidRect(m_slider.left, y - 2, x - m_slider.left, 4, accent);
+				dc.FillSolidRect(x - 3, y - m_text / 2, 6, m_text, accent);
+			}
+			break;
+		case Action::SelectMode:
+		case Action::Donor:
+			{
+				const bool active = cell.action == Action::Donor ? captured : cell.value == static_cast<uint32>(CurrentMode);
+				dc.FillSolidRect(rect, Blend(back, active ? accent : text, active ? 90 : hover ? 40 : 14));
+				if(active || hover)
+					dc.Draw3dRect(rect, accent, accent);
+				draw(cell.action == Action::Donor ? (captured ? _T("Recapture B") : _T("Capture B")) : cell.name, rect, text, DT_CENTER);
+			}
+			break;
 		case Action::Part:
 			{
 				const bool on = (m_parts & cell.value) != 0;
@@ -413,12 +496,12 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 }  // namespace
 
 
-void ShowOptions(CWnd &owner, CRect button, UINT randomCommand, uint32 waves, bool psg, uint32 &mask)
+void ShowOptions(CWnd &owner, CRect button, UINT randomCommand, uint32 waves, bool psg, Capture capture, uint32 &mask)
 {
 	if(OptionsPanel::LastOwner == owner.m_hWnd && ::GetTickCount() - OptionsPanel::LastClosed < 250)
 		return;
 	owner.ClientToScreen(&button);
-	auto *panel = new OptionsPanel(owner, randomCommand, waves, psg, mask);
+	auto *panel = new OptionsPanel(owner, randomCommand, waves, psg, std::move(capture), mask);
 	panel->Open(button);
 }
 

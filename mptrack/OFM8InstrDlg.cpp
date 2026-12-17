@@ -2451,7 +2451,12 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 	{
 	case Kind::None: return;
 	case Kind::Random: Randomize(); return;
-	case Kind::RandomMix: RandomSound::ShowOptions(*this, cell.rect, RandomCommand, RandomSound::AllWaves, false); return;
+	case Kind::RandomMix: RandomSound::ShowOptions(*this, cell.rect, RandomCommand, RandomSound::AllWaves, false, [this](bool save)
+		{
+			if(save)
+				RandomSound::OFM8Donor = m_patch;
+			return RandomSound::OFM8Donor.has_value();
+		}); return;
 	case Kind::Init:
 		if(m_holder)
 		{
@@ -2738,9 +2743,31 @@ void OFM8InstrDlg::Randomize()
 {
 	if(!m_holder || !RandomSound::Parts || m_patch.locked == 0xFF)
 		return;
-	OFM8Patch patch = RandomSound::ChosenKind == RandomSound::Wild ? RandomWild() : RandomSound::LayeredOFM8(RandomSound::Random().PickKind(RandomSound::ChosenKind));
+	using namespace RandomSound;
+	if(!Ready(OFM8Donor.has_value()))
+		return;
+	OFM8Patch patch = m_patch;
+	if(CurrentMode == Mode::Hybrid)
+		patch = *OFM8Donor;
+	else if(CurrentMode == Mode::Mutation)
+		VaryOFM8(patch, false);
+	else
+	{
+		const int kind = RandomSound::Random().PickKind(ChosenKind);
+		const auto make = [&] { return ChosenKind == Wild ? RandomWild() : LayeredOFM8(kind); };
+		patch = make();
+		if(CurrentMode == Mode::Creative)
+			patch = RandomSound::Mix(patch, make(), DrawParts(PartFrequencies | PartEnvelopes | PartLevels | PartWaves, 50, true));
+		else if(CurrentMode == Mode::Experimental)
+			VaryOFM8(patch, true);
+	}
 	patch.gain = m_patch.gain;
-	patch = RandomSound::MixUnlocked(m_patch, patch, RandomSound::Parts);
+	patch.locked = m_patch.locked;
+	const auto parts = ActiveParts(Parts);
+	patch = MixUnlocked(m_patch, patch, parts);
+	SmoothOFM8(m_patch, patch, parts);
+	if(patch == m_patch)
+		return;
 	PrepareUndo();
 	m_patch = patch;
 	SelectPlaced();

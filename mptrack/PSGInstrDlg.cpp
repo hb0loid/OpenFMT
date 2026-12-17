@@ -408,7 +408,11 @@ void PSGInstrDlg::ParamsChanged()
 
 void PSGInstrDlg::Randomize()
 {
-	const uint32 parts = RandomSound::PSGParts;
+	using namespace RandomSound;
+	const auto &donor = PSGDonors[m_working.ay];
+	if(!Ready(donor.has_value()))
+		return;
+	const uint32 parts = ActiveParts(PSGParts & (PartEnvelopes | PartScheme | PartFrequencies | PartWaves));
 	if(m_patch == nullptr || !*m_patch || !parts)
 		return;
 	PSGPatch patch = m_working;
@@ -423,16 +427,48 @@ void PSGInstrDlg::Randomize()
 		seq.relative = false;
 	}
 	auto &random = RandomSound::Random();
-	if(RandomSound::ChosenKind == RandomSound::Wild)
+	if(CurrentMode == Mode::Hybrid)
 	{
-		RandomizeWild(patch);
-	} else if(RandomSound::ChosenKind == RandomSound::Any && (patch.ay ? (patch.ayDefaultMode & 3) == 2 : patch.lane == 3))
+		patch.macros = donor->macros;
+		patch.ayDefaultMode = donor->ayDefaultMode;
+		patch.ayMode = donor->ayMode;
+		patch.lane = donor->lane;
+	} else if(CurrentMode == Mode::Mutation)
 	{
-		// Вид не выбран, а канал шумовой: удар.
-		RandomizeKind(patch, random.OneIn(2) ? RandomSound::HiHat : RandomSound::Snare);
+		patch = m_working;
+		auto &vol = patch.macros[PSGPatch::Volume];
+		if(vol.values.empty())
+			vol.values.push_back(15);
+		const int scale = Shift(100, 35, 50, 140);
+		for(auto &v : vol.values)
+			if(v > 0 && v <= 15)
+				v = std::clamp((v * scale + 50) / 100, 1, 15);
+		const int depth = Shift(100, 60, 40, 160);
+		for(auto &v : patch.macros[PSGPatch::Pitch].values)
+			if(v && v >= -127 && v <= 127)
+				v = std::clamp(static_cast<int>(std::lround(v * depth / 100.0)), -127, 127);
+		for(auto &v : patch.macros[PSGPatch::Arpeggio].values)
+			if(v && v >= -48 && v <= 48 && Chance(Strength))
+				v = Shift(v, 4, -48, 48);
 	} else
 	{
-		RandomizeKind(patch, random.PickKind(RandomSound::ChosenKind));
+		const bool noise = patch.ay ? (patch.ayDefaultMode & 3) == 2 : patch.lane == 3;
+		const int kind = ChosenKind == Any && noise ? (random.OneIn(2) ? HiHat : Snare) : random.PickKind(ChosenKind);
+		PSGPatch other = patch;
+		if(ChosenKind == Wild)
+			RandomizeWild(patch);
+		else
+			RandomizeKind(patch, kind);
+		if(CurrentMode == Mode::Creative)
+		{
+			RandomizeKind(other, random.PickKind(Any));
+			patch.macros[PSGPatch::Volume] = other.macros[PSGPatch::Volume];
+		} else if(CurrentMode == Mode::Experimental)
+		{
+			RandomizeWild(other);
+			patch.macros[PSGPatch::Pitch] = other.macros[PSGPatch::Pitch];
+			patch.macros[PSGPatch::Arpeggio] = other.macros[PSGPatch::Arpeggio];
+		}
 	}
 
 	// Невыбранное в настройках кнопки Random остаётся прежним.
@@ -471,7 +507,13 @@ void PSGInstrDlg::OnRandomMix()
 	CRect rect;
 	GetDlgItem(IDC_PSG_RANDOMMIX)->GetWindowRect(rect);
 	ScreenToClient(rect);
-	RandomSound::ShowOptions(*this, rect, IDC_PSG_RANDOM, 0, true);
+	RandomSound::ShowOptions(*this, rect, IDC_PSG_RANDOM, 0, true, [this](bool save)
+	{
+		auto &slot = RandomSound::PSGDonors[m_working.ay];
+		if(save)
+			slot = m_working;
+		return slot.has_value();
+	});
 }
 
 

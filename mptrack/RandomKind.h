@@ -13,7 +13,8 @@
 
 #include "Mptrack.h"
 #include "Settings.h"
-#include "../soundlib/RandomSound.h"
+#include "../soundlib/RandomModes.h"
+#include <functional>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -38,6 +39,8 @@ inline void LoadChoices()
 		return;
 	loaded = true;
 	auto &settings = theApp.GetSettings();
+	CurrentMode = static_cast<Mode>(std::clamp<int>(settings.Read<int32>(U_("Random"), U_("Mode"), 0), 0, static_cast<int>(Mode::Hybrid)));
+	Strength = std::clamp<int>(settings.Read<int32>(U_("Random"), U_("Strength"), 100), 0, 100);
 	ChosenKind = std::clamp(settings.Read<int32>(U_("Random"), U_("Kind"), Any), static_cast<int32>(Any), static_cast<int32>(Wild));
 	Parts = settings.Read<uint32>(U_("Random"), U_("Parts"), AllParts) & AllParts;
 	PSGParts = settings.Read<uint32>(U_("Random"), U_("PSGParts"), AllParts) & AllParts;
@@ -48,6 +51,8 @@ inline void LoadChoices()
 inline void SaveChoices()
 {
 	auto &settings = theApp.GetSettings();
+	settings.Write<int32>(U_("Random"), U_("Mode"), static_cast<int32>(CurrentMode));
+	settings.Write<int32>(U_("Random"), U_("Strength"), Strength);
 	settings.Write<int32>(U_("Random"), U_("Kind"), ChosenKind);
 	settings.Write<uint32>(U_("Random"), U_("Parts"), Parts);
 	settings.Write<uint32>(U_("Random"), U_("PSGParts"), PSGParts);
@@ -58,9 +63,20 @@ inline void SaveChoices()
 // Панель настроек кнопки Random под кнопкой button (в координатах owner): что можно
 // менять и какие формы волны брать (waves — те, что есть у синтезатора). Кнопка
 // Random на панели посылает owner команду randomCommand.
-void ShowOptions(CWnd &owner, CRect button, UINT randomCommand, uint32 waves, bool psg, uint32 &mask = WaveMask);
+using Capture = std::function<bool(bool)>;
+inline bool Ready(bool haveDonor)
+{
+	if(!Strength)
+		return false;
+	if(CurrentMode != Mode::Hybrid || haveDonor)
+		return true;
+	AfxMessageBox(_T("Hybrid needs a second instrument of the same type. Open Random options on that instrument and click Capture B."), MB_ICONINFORMATION);
+	return false;
+}
 
-inline constexpr const TCHAR *OptionsTooltip = _T("What the Random button may change, and which waveforms it may use");
+void ShowOptions(CWnd &owner, CRect button, UINT randomCommand, uint32 waves, bool psg, Capture capture, uint32 &mask = WaveMask);
+
+inline constexpr const TCHAR *OptionsTooltip = _T("Random mode, strength, Hybrid source and parameter locks");
 
 inline void FillKinds(CComboBox &box)
 {
