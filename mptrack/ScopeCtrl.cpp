@@ -8,6 +8,8 @@
 
 #include "stdafx.h"
 #include "ScopeCtrl.h"
+#include "GpuDevice.h"
+#include "GpuLayer.h"
 #include "Mainfrm.h"
 #include "TrackerSettings.h"
 #include "../common/mptStringBuffer.h"
@@ -58,8 +60,57 @@ namespace ScopeMenu
 }
 
 
+class ScopeGpu final : public GpuLayer
+{
+public:
+	explicit ScopeGpu(const ScopeBuffer &buffer) : m_buffer{buffer} { }
+	~ScopeGpu() { Stop(); }
+
+	void SetLook(const ScopePainter::Look &look)
+	{
+		FitWindow(look.size);
+		std::lock_guard<std::mutex> lock{m_mutex};
+		m_look = look;
+	}
+
+protected:
+	CSize TakeNew() override
+	{
+		std::lock_guard<std::mutex> lock{m_mutex};
+		m_shownLook = m_look;
+		return m_shownLook.size;
+	}
+
+	bool Render(GpuDevice &device, double heard) override
+	{
+		const CSize size = m_shownLook.size;
+		if(size.cx != m_picture.Width() || size.cy != m_picture.Height())
+			m_painter.Forget();
+		const HDC dc = m_picture.Prepare(size.cx, size.cy);
+		if(!dc)
+			return false;
+		const bool changed = m_painter.Paint(dc, m_shownLook, m_buffer, heard);
+		::GdiFlush();
+		if((changed || !device.pictures[0]) && !device.Upload(device.pictures[0], m_picture.Pixels(), size.cx, size.cy))
+			return false;
+		device.context->BeginDraw();
+		device.Draw(*device.pictures[0].Get(), size.cx, size.cy);
+		return SUCCEEDED(device.context->EndDraw()) && device.Present();
+	}
+
+	const ScopeBuffer &m_buffer;
+	ScopePainter::Look m_look, m_shownLook;
+	ScopePainter m_painter;
+	GpuPicture m_picture;
+};
+
+
+ScopeCtrl::ScopeCtrl() = default;
+
+
 ScopeCtrl::~ScopeCtrl()
 {
+	m_gpu.reset();
 	s_scopes.erase(std::remove(s_scopes.begin(), s_scopes.end(), this), s_scopes.end());
 }
 
@@ -102,7 +153,7 @@ void ScopeCtrl::DrawFrames()
 {
 	for(ScopeCtrl *scope : s_scopes)
 	{
-		if(scope->m_hWnd && scope->IsWindowVisible())
+		if(scope->m_hWnd && !scope->DrawOnGpu() && scope->IsWindowVisible())
 			scope->RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 	}
 }
@@ -192,7 +243,7 @@ void ScopeCtrl::OnRButtonUp(UINT, CPoint point)
 		break;
 	case ScopeMenu::AutoGain:
 		settings.oscilloscopeAutoGain = !settings.oscilloscopeAutoGain;
-		m_gain = 1.0f;
+		m_painter.ResetGain();
 		break;
 	case ScopeMenu::Level:
 		settings.oscilloscopeLevel = !settings.oscilloscopeLevel;
@@ -214,18 +265,33 @@ void ScopeCtrl::OnRButtonUp(UINT, CPoint point)
 }
 
 
+ScopePainter::Look ScopeCtrl::GetLook(CSize size) const
+{
+	const auto &settings = TrackerSettings::Instance();
+	ScopePainter::Look look;
+	look.size = size;
+	look.back = settings.rgbCustomColors[MODCOLOR_BACKSAMPLE];
+	look.wave = settings.rgbCustomColors[MODCOLOR_SAMPLE];
+	look.style = settings.oscilloscopeStyle;
+	look.thickness = std::max(1, HighDPISupport::ScalePixels(std::clamp<int>(settings.oscilloscopeThickness, 1, 8), m_hWnd));
+	look.span = Span(size.cx);
+	// Запас на сдвиг картинки — сорок миллисекунд, период ноты в 25 Гц. Короткому
+	// окну добавляется до двадцати: волна сравнивается по куску шире, чем видно.
+	look.search = settings.oscilloscopeTrigger ? MixingRate() / 25 + std::max(MixingRate() / 50, look.span) - look.span : 0;
+	look.autoGain = settings.oscilloscopeAutoGain;
+	look.level = settings.oscilloscopeLevel;
+	look.font = CMainFrame::GetGUIFont();
+	return look;
+}
+
+
 void ScopeCtrl::OnPaint()
 {
 	CPaintDC dc(this);
 	CRect rect;
 	GetClientRect(&rect);
-	if(rect.IsRectEmpty() || !m_buffer)
+	if(rect.IsRectEmpty() || !m_buffer || (m_gpu && m_gpu->IsLive()))
 		return;
-
-	const auto &colors = TrackerSettings::Instance().rgbCustomColors;
-	const COLORREF back = colors[MODCOLOR_BACKSAMPLE];
-	const COLORREF wave = colors[MODCOLOR_SAMPLE];
-	const int width = rect.Width(), height = rect.Height();
 
 	// Холст заводится один раз и переживает кадры: при шестидесяти кадрах в
 	// секунду создавать его заново значит занимать процессор впустую.
@@ -234,35 +300,67 @@ void ScopeCtrl::OnPaint()
 	if(m_offScreenSize != rect.Size())
 	{
 		m_offScreenBitmap.DeleteObject();
-		m_offScreenBitmap.CreateCompatibleBitmap(&dc, width, height);
+		m_offScreenBitmap.CreateCompatibleBitmap(&dc, rect.Width(), rect.Height());
 		m_offScreenSize = rect.Size();
 		m_offScreenDC.SelectObject(&m_offScreenBitmap);
-		m_haveFrame = false;
+		m_painter.Forget();
 	}
+	m_painter.Paint(m_offScreenDC, GetLook(rect.Size()), *m_buffer, CMainFrame::GetMainFrame()->HeardStreamPosition());
+	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &m_offScreenDC, 0, 0, SRCCOPY);
+}
 
-	const uint32 span = Span(width);
-	// Запас на сдвиг картинки — сорок миллисекунд, период ноты в 25 Гц. Короткому
-	// окну добавляется до двадцати: волна сравнивается по куску шире, чем видно.
-	const uint32 search = TrackerSettings::Instance().oscilloscopeTrigger
-		? MixingRate() / 25 + std::max(MixingRate() / 50, span) - span : 0;
-	m_samples.resize(span + search);
-	const bool got = m_buffer->Read(m_samples.data(), static_cast<uint32>(m_samples.size()), CMainFrame::GetMainFrame()->HeardStreamPosition());
+
+// Обновляет слой видеокарты; false — кадр рисует само окно.
+bool ScopeCtrl::DrawOnGpu()
+{
+	CMainFrame *main = CMainFrame::GetMainFrame();
+	CRect client;
+	GetClientRect(&client);
+	if(!main || !m_buffer || !main->DisplayFramesActive() || !IsWindowVisible() || client.IsRectEmpty())
+	{
+		if(m_gpu)
+			m_gpu->Show(false);
+		return false;
+	}
+	if(!m_gpu)
+		m_gpu = std::make_unique<ScopeGpu>(*m_buffer);
+	if(!m_gpu->Usable() || !m_gpu->Start(*this, main->GetStreamClock()))
+	{
+		m_gpu->Show(false);
+		return false;
+	}
+	m_gpu->SetEvery(main->ScopeFrameEvery());
+	m_gpu->SetLook(GetLook(client.Size()));
+	m_gpu->Show(true);
+	return m_gpu->IsLive();
+}
+
+
+bool ScopePainter::Paint(HDC dc, const Look &look, const ScopeBuffer &buffer, double heard)
+{
+	m_samples.resize(look.span + look.search);
+	const bool got = buffer.Read(m_samples.data(), static_cast<uint32>(m_samples.size()), heard);
 	// Звук не прочитался — остаётся прошлый кадр: пустой мелькнул бы вспышкой.
 	if(!got && m_haveFrame)
-	{
-		dc.BitBlt(0, 0, width, height, &m_offScreenDC, 0, 0, SRCCOPY);
-		return;
-	}
+		return false;
 	m_haveFrame = got;
-	m_offScreenDC.FillSolidRect(&rect, back);
 
-	const int middle = height / 2;
-	const int thickness = std::max(1, HighDPISupport::ScalePixels(
-		std::clamp<int>(TrackerSettings::Instance().oscilloscopeThickness, 1, 8), m_hWnd));
-	CPen zeroPen(PS_SOLID, 1, RGB(GetRValue(wave) / 3, GetGValue(wave) / 3, GetBValue(wave) / 3));
-	auto oldPen = m_offScreenDC.SelectObject(&zeroPen);
-	m_offScreenDC.MoveTo(0, middle);
-	m_offScreenDC.LineTo(width, middle);
+	const int width = look.size.cx, height = look.size.cy, middle = height / 2, thickness = look.thickness;
+	const auto fill = [dc](int x, int y, int cx, int cy, COLORREF color)
+	{
+		const RECT area{x, y, x + cx, y + cy};
+		::SetBkColor(dc, color);
+		::ExtTextOut(dc, 0, 0, ETO_OPAQUE, &area, nullptr, 0, nullptr);
+	};
+	fill(0, 0, width, height, look.back);
+	// Перо ровно в один пиксель: толстое включает в GDI совсем другой,
+	// медленный путь, и кадров выходило двадцать пять вместо сорока трёх.
+	// Толщина набирается повторной отрисовкой со сдвигом — это всё равно
+	// считанные вызовы против тысяч.
+	const HGDIOBJ oldPen = ::SelectObject(dc, ::GetStockObject(DC_PEN));
+	::SetDCPenColor(dc, RGB(GetRValue(look.wave) / 3, GetGValue(look.wave) / 3, GetBValue(look.wave) / 3));
+	::MoveToEx(dc, 0, middle, nullptr);
+	::LineTo(dc, width, middle);
 
 	if(got)
 	{
@@ -270,17 +368,16 @@ void ScopeCtrl::OnPaint()
 		for(const float value : m_samples)
 			whole = std::max(whole, std::abs(value));
 		const uint32 total = static_cast<uint32>(m_samples.size());
-		const double start = search ? m_stabilizer.Find(m_samples.data(), span, search) : 0.0;
+		const double start = look.search ? m_stabilizer.Find(m_samples.data(), look.span, look.search) : 0.0;
 
 		float peak = 0.0f;
-		for(uint32 i = 0; i < span; i++)
+		for(uint32 i = 0; i < look.span; i++)
 			peak = std::max(peak, std::abs(m_samples[std::min(static_cast<uint32>(start) + i, total - 1)]));
-		m_peak = peak;
 
 		// Громкое ужимаем сразу, тихое растягиваем не спеша: иначе картинка
 		// дёргается по высоте на каждой ноте и читать её невозможно. Пик берётся
 		// со всего куска: в коротком окне помещается не весь период.
-		if(TrackerSettings::Instance().oscilloscopeAutoGain)
+		if(look.autoGain)
 		{
 			const float target = std::clamp(whole > 0.0001f ? 0.85f / whole : 1.0f, 1.0f, 64.0f);
 			m_gain = (target < m_gain) ? target : m_gain + (target - m_gain) * 0.1f;
@@ -294,35 +391,29 @@ void ScopeCtrl::OnPaint()
 			return middle - static_cast<int>(std::clamp(value * m_gain, -1.0f, 1.0f) * (height - thickness * 2) / 2);
 		};
 
-		// Перо ровно в один пиксель: толстое включает в GDI совсем другой,
-		// медленный путь, и кадров выходило двадцать пять вместо сорока трёх.
-		// Толщина набирается повторной отрисовкой со сдвигом — это всё равно
-		// считанные вызовы против тысяч.
-		CPen wavePen(PS_SOLID, 1, wave);
-		m_offScreenDC.SelectObject(&wavePen);
-		const int style = TrackerSettings::Instance().oscilloscopeStyle;
+		::SetDCPenColor(dc, look.wave);
 		// Ломаная идёт зигзагом через верх и низ каждого столбца, поэтому она
 		// же соединяет столбцы между собой: на широком окне, где отсчётов
 		// меньше, чем столбцов, линия иначе распадается на точки. Там, где
 		// столбец вырождается в точку, вторая вершина не нужна.
 		m_points.clear();
 		m_points.reserve(static_cast<size_t>(width) * 2);
-		ScopeStabilizer::ForEachColumn(m_samples.data(), total, start, span, width, [&](int x, float low, float high)
+		ScopeStabilizer::ForEachColumn(m_samples.data(), total, start, look.span, width, [&](int x, float low, float high)
 		{
 			const int top = place(high), bottom = place(low);
-			if(style == 1)
+			if(look.style == 1)
 			{
 				// Заполненная область: столбец от нулевой линии до волны, так
 				// что тихое остаётся тонкой полоской, а громкое заливает окно.
 				const int up = std::min(top, middle), down = std::max(bottom, middle);
-				m_offScreenDC.FillSolidRect(x, up, 1, std::max(1, down - up + 1), wave);
-			} else if(style == 2)
+				fill(x, up, 1, std::max(1, down - up + 1), look.wave);
+			} else if(look.style == 2)
 			{
 				// Точки: размер берётся той же толщины, что и линия, иначе на
 				// экране с высокой плотностью их просто не видно.
-				m_offScreenDC.FillSolidRect(x, top, thickness, thickness, wave);
+				fill(x, top, thickness, thickness, look.wave);
 				if(top != bottom)
-					m_offScreenDC.FillSolidRect(x, bottom, thickness, thickness, wave);
+					fill(x, bottom, thickness, thickness, look.wave);
 			} else
 			{
 				const bool downwards = (x & 1) != 0;
@@ -333,32 +424,32 @@ void ScopeCtrl::OnPaint()
 		});
 		if(const int count = static_cast<int>(m_points.size()); count > 1)
 		{
-			m_offScreenDC.Polyline(m_points.data(), count);
+			::Polyline(dc, m_points.data(), count);
 			for(int pass = 1; pass < thickness; pass++)
 			{
 				for(CPoint &point : m_points)
 					point.y++;
-				m_offScreenDC.Polyline(m_points.data(), count);
+				::Polyline(dc, m_points.data(), count);
 			}
 		}
 
 		// Уровень подписывается настоящий, до усиления: иначе цифра врала бы.
-		if(TrackerSettings::Instance().oscilloscopeLevel)
+		if(look.level)
 		{
 			const CString text = (peak > 0.0f)
 				? mpt::cfmt::fix(20.0 * std::log10(static_cast<double>(peak)), 1) + _T(" dB")
 				: CString(_T("-inf dB"));
-			m_offScreenDC.SetBkMode(TRANSPARENT);
-			m_offScreenDC.SetTextColor(wave);
-			m_offScreenDC.SelectObject(CMainFrame::GetGUIFont());
-			CRect textRect = rect;
+			::SetBkMode(dc, TRANSPARENT);
+			::SetTextColor(dc, look.wave);
+			const HGDIOBJ oldFont = ::SelectObject(dc, look.font);
+			CRect textRect{CPoint{0, 0}, look.size};
 			textRect.DeflateRect(4, 2);
-			m_offScreenDC.DrawText(text, &textRect, DT_RIGHT | DT_BOTTOM | DT_SINGLELINE);
+			::DrawText(dc, text, text.GetLength(), &textRect, DT_RIGHT | DT_BOTTOM | DT_SINGLELINE);
+			::SelectObject(dc, oldFont);
 		}
 	}
-
-	m_offScreenDC.SelectObject(oldPen);
-	dc.BitBlt(0, 0, width, height, &m_offScreenDC, 0, 0, SRCCOPY);
+	::SelectObject(dc, oldPen);
+	return true;
 }
 
 

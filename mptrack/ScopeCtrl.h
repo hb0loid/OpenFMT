@@ -14,8 +14,46 @@
 #include "openmpt/all/BuildSettings.hpp"
 #include "ScopeBuffer.h"
 #include "ScopeStabilizer.h"
+#include <memory>
+#include <vector>
 
 OPENMPT_NAMESPACE_BEGIN
+
+class ScopeGpu;
+
+// Одна картинка осциллографа. У окна и у видеокарты — по своему рисовальщику:
+// каждый помнит усиление и место волны в своём прошлом кадре.
+class ScopePainter
+{
+public:
+	// Всё, от чего картинка зависит, кроме звука. Собирает главный поток.
+	struct Look
+	{
+		CSize size{0, 0};
+		COLORREF back = 0, wave = 0;
+		int style = 0, thickness = 1;
+		uint32 span = 0, search = 0;  // Сколько отсчётов видно и запас на сдвиг картинки
+		bool autoGain = true, level = false;
+		HFONT font = nullptr;
+	};
+
+	// false — звук не прочитался, годится прошлый кадр.
+	bool Paint(HDC dc, const Look &look, const ScopeBuffer &buffer, double heard);
+	// Холст новый: прошлого кадра на нём нет.
+	void Forget() { m_haveFrame = false; }
+	void ResetGain() { m_gain = 1.0f; }
+
+private:
+	// Усиление подбирается само: одна нота чипа тише полной шкалы в десятки раз
+	// и без этого была бы неразличимой чертой посреди экрана.
+	float m_gain = 1.0f;
+	std::vector<float> m_samples;
+	std::vector<CPoint> m_points;
+	// Выбирает начало картинки так, чтобы волна стояла на месте, а не ездила.
+	ScopeStabilizer m_stabilizer;
+	bool m_haveFrame = false;
+};
+
 
 class ScopeCtrl : public CWnd
 {
@@ -35,14 +73,16 @@ public:
 	// копия перекладывается сама: лезть за раскладкой в чужой диалог нельзя,
 	// она там не для посторонних.
 	static void RefreshAll();
+	ScopeCtrl();
 	~ScopeCtrl();
 
 protected:
 	const ScopeBuffer *m_buffer = nullptr;
-	// Усиление подбирается само: одна нота чипа тише полной шкалы в десятки раз
-	// и без этого была бы неразличимой чертой посреди экрана.
-	float m_gain = 1.0f;
-	float m_peak = 0.0f;
+	ScopePainter m_painter;
+	// Во время игры осциллограф показывает видеокарта.
+	std::unique_ptr<ScopeGpu> m_gpu;
+	bool DrawOnGpu();
+	ScopePainter::Look GetLook(CSize size) const;
 	CRect m_place;
 	bool m_fits = false;
 	void Apply();
@@ -51,16 +91,9 @@ protected:
 	CDC m_offScreenDC;
 	CBitmap m_offScreenBitmap;
 	CSize m_offScreenSize;
-	std::vector<float> m_samples;
-	std::vector<CPoint> m_points;
-
-	// Выбирает начало картинки так, чтобы волна стояла на месте, а не ездила.
-	ScopeStabilizer m_stabilizer;
-	bool m_haveFrame = false;
 	// Сколько отсчётов показывать: либо по заданному окну в миллисекундах,
 	// либо по ширине окна, как было до появления настроек.
 	uint32 Span(int width) const;
-	afx_msg void OnDestroy();
 	afx_msg void OnPaint();
 	afx_msg void OnRButtonUp(UINT flags, CPoint point);
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }

@@ -110,6 +110,7 @@ protected:
 	Spot m_spot;
 	Drag m_graphDrag = Drag::None;
 	FMOperatorStates m_states;
+	GpuPicture m_canvas;
 	std::array<FMEnvelopeShape, OFM8Patch::Operators> m_envelopes;  // рисунки в узлах
 	std::array<int, OFM8Patch::Operators> m_positions{};            // где на них ноты, в точках экрана
 	uint8 m_group = 0;       // выделенные вместе операторы

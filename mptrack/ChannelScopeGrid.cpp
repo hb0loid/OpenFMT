@@ -8,6 +8,9 @@
 
 #include "stdafx.h"
 #include "ChannelScopeGrid.h"
+#include "ChannelWaves.h"
+#include "GpuDevice.h"
+#include "GpuLayer.h"
 #include "HighDPISupport.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
@@ -86,6 +89,114 @@ void Wave(HDC dc, const CRect &area, const std::vector<float> &samples, double s
 }  // namespace ScopePan
 
 
+static constexpr COLORREF LabelColor = RGB(0x90, 0x98, 0xA8);
+
+
+// Окно рисует пустые окошки с подписями, когда те меняются; волны в них каждый кадр
+// рисует поток слоя.
+class GridGpu final : public GpuLayer
+{
+public:
+	struct Scene
+	{
+		CSize size;
+		std::vector<CRect> cells;
+		std::vector<CString> labels;
+		COLORREF back = 0, cell = 0, wave = 0, quiet = 0;
+		int lineWidth = 1;
+		bool operator==(const Scene &other) const
+		{
+			return size == other.size && labels == other.labels && back == other.back && cell == other.cell && wave == other.wave
+				&& quiet == other.quiet && lineWidth == other.lineWidth
+				&& std::equal(cells.begin(), cells.end(), other.cells.begin(), other.cells.end(), [](const CRect &a, const CRect &b) { return ::EqualRect(&a, &b) != FALSE; });
+		}
+	};
+
+	explicit GridGpu(const ChannelScopes &scopes) : m_scopes{scopes} { }
+	~GridGpu() { Stop(); }
+
+	// draw(dc, окошко, подпись, цвет) рисует одну подпись.
+	template <typename DrawLabel>
+	void SetScene(Scene &&scene, DrawLabel &&draw)
+	{
+		FitWindow(scene.size);
+		if(m_haveScene && scene == m_scene)
+			return;
+		Frame &frame = m_frames.items[m_frames.writing];
+		HDC dc = frame.picture.Prepare(scene.size.cx, scene.size.cy * 2);
+		if(!dc)
+			return;
+		const auto fill = [dc](const CRect &rect, COLORREF color)
+		{
+			::SetDCBrushColor(dc, color);
+			::FillRect(dc, &rect, GetStockBrush(DC_BRUSH));
+		};
+		fill(CRect{CPoint{0, 0}, scene.size}, scene.back);
+		fill(CRect{0, scene.size.cy, scene.size.cx, scene.size.cy * 2}, RGB(0, 0, 0));
+		frame.areas.clear();
+		for(size_t i = 0; i < scene.cells.size(); i++)
+		{
+			CRect mask = scene.cells[i];
+			mask.OffsetRect(0, scene.size.cy);
+			draw(dc, mask, scene.labels[i], RGB(255, 255, 255));
+			frame.areas.push_back({scene.cells[i], static_cast<CHANNELINDEX>(i)});
+		}
+		::GdiFlush();
+		frame.size = scene.size;
+		frame.look = {};
+		frame.look.back = scene.cell;
+		frame.look.wave = scene.wave;
+		frame.look.quiet = scene.quiet;
+		frame.look.lineWidth = frame.look.waveWidth = scene.lineWidth;
+		frame.look.labels = {LabelColor};
+		frame.look.numLabels = 1;
+		{
+			std::lock_guard<std::mutex> lock{m_mutex};
+			m_frames.Publish();
+		}
+		m_scene = std::move(scene);
+		m_haveScene = true;
+	}
+
+protected:
+	struct Frame
+	{
+		GpuPicture picture;
+		CSize size{0, 0};
+		std::vector<ChannelWaves::Area> areas;
+		ChannelWaves::Look look;
+	};
+
+	CSize TakeNew() override
+	{
+		bool fresh = false;
+		{
+			std::lock_guard<std::mutex> lock{m_mutex};
+			fresh = m_frames.Take();
+		}
+		const Frame &frame = m_frames.items[m_frames.reading];
+		if(fresh)
+			m_waves.SetPicture(frame.picture, frame.size.cy, frame.areas, frame.look);
+		return frame.size;
+	}
+
+	bool Render(GpuDevice &device, double heard) override
+	{
+		if(!m_waves.Update(device, 0, m_scopes, heard) || !device.pictures[0])
+			return false;
+		device.context->BeginDraw();
+		device.Draw(*device.pictures[0].Get(), m_waves.Width(), m_waves.Height());
+		return SUCCEEDED(device.context->EndDraw()) && device.Present();
+	}
+
+	const ChannelScopes &m_scopes;
+	GpuExchange<Frame> m_frames;
+	Scene m_scene;
+	bool m_haveScene = false;
+	ChannelWaves m_waves;
+};
+
+
 BEGIN_MESSAGE_MAP(ChannelScopeGrid, CWnd)
 	ON_MESSAGE(WM_GRID_CLOSE, &ChannelScopeGrid::OnClosePopup)
 	ON_WM_PAINT()
@@ -110,10 +221,13 @@ void ChannelScopeGrid::DrawFrames()
 {
 	for(ChannelScopeGrid *grid : s_grids)
 	{
-		if(grid->m_hWnd && grid->IsWindowVisible())
+		if(grid->m_hWnd && !grid->DrawOnGpu() && grid->IsWindowVisible())
 			grid->RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 	}
 }
+
+
+ChannelScopeGrid::ChannelScopeGrid() = default;
 
 
 ChannelScopeGrid::~ChannelScopeGrid()
@@ -150,6 +264,8 @@ void ChannelScopeGrid::Place(const CRect &rect, bool visible)
 	std::erase(s_grids, this);
 	if(show)
 		s_grids.push_back(this);
+	else if(m_gpu)
+		m_gpu->Show(false);
 }
 
 
@@ -281,6 +397,7 @@ void ChannelScopeGrid::OnKeyDown(UINT key, UINT repeat, UINT flags)
 
 void ChannelScopeGrid::OnDestroy()
 {
+	m_gpu.reset();
 	std::erase(s_grids, this);
 	if(m_running)
 	{
@@ -297,7 +414,7 @@ void ChannelScopeGrid::OnPaint()
 	CPaintDC dc(this);
 	CRect client;
 	GetClientRect(&client);
-	if(client.IsRectEmpty())
+	if(client.IsRectEmpty() || (m_gpu && m_gpu->IsLive()))
 		return;
 	if(m_offScreenSize != client.Size() || m_offScreenDC.m_hDC == nullptr)
 	{
@@ -316,14 +433,12 @@ void ChannelScopeGrid::OnPaint()
 }
 
 
-void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
+ChannelScopeGrid::Colors ChannelScopeGrid::GetColors()
 {
-	CMainFrame *main = CMainFrame::GetMainFrame();
 	// Цвета берутся из схемы (волна и фон сэмпла), как у волны в редакторе
 	// сэмплов: своя зелёная игнорировала выбранную схему.
 	const auto &colors = TrackerSettings::Instance().rgbCustomColors;
-	const COLORREF cellBack = colors[MODCOLOR_BACKSAMPLE];
-	const COLORREF wave = colors[MODCOLOR_SAMPLE];
+	const COLORREF cell = colors[MODCOLOR_BACKSAMPLE], wave = colors[MODCOLOR_SAMPLE];
 	const auto mix = [](COLORREF a, COLORREF b, int weightB)
 	{
 		return RGB((GetRValue(a) * (8 - weightB) + GetRValue(b) * weightB) / 8,
@@ -331,17 +446,20 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 			(GetBValue(a) * (8 - weightB) + GetBValue(b) * weightB) / 8);
 	};
 	// Щели между окошками чуть темнее самих окошек.
-	const COLORREF back = mix(cellBack, RGB(0, 0, 0), 3);
-	dc.FillSolidRect(&client, back);
-	if(main == nullptr)
-		return;
-	const CSoundFile *sndFile = main->GetSoundFilePlaying();
-	const ChannelScopes &scopes = main->GetChannelScopes();
+	return {mix(cell, RGB(0, 0, 0), 3), cell, wave, mix(cell, wave, 3)};
+}
+
+
+std::vector<CRect> ChannelScopeGrid::Cells(CSize client) const
+{
+	const CMainFrame *main = CMainFrame::GetMainFrame();
+	const CSoundFile *sndFile = main ? main->GetSoundFilePlaying() : nullptr;
 	const CHANNELINDEX numChannels = sndFile
 		? std::min<CHANNELINDEX>(sndFile->GetNumChannels(), ChannelScopes::Channels)
 		: 0;
+	std::vector<CRect> cells;
 	if(!numChannels)
-		return;
+		return cells;
 
 	// Раскладка. Делить окно только по ширине нельзя: на широком экране все
 	// каналы вставали в одну строку, и каждая клетка выходила высотой во всю
@@ -356,8 +474,8 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 	for(int candidate = 1; candidate <= numChannels; candidate++)
 	{
 		const int rowCount = (numChannels + candidate - 1) / candidate;
-		const double w = static_cast<double>(client.Width()) / candidate;
-		const double h = static_cast<double>(client.Height()) / rowCount;
+		const double w = static_cast<double>(client.cx) / candidate;
+		const double h = static_cast<double>(client.cy) / rowCount;
 		if(w < minWidth && candidate > 1)
 			continue;
 		// Чем ближе отношение сторон к желаемому, тем меньше оценка.
@@ -371,19 +489,9 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 		}
 	}
 	const int rows = (numChannels + columns - 1) / columns;
-	const int cellWidth = client.Width() / columns;
-	const int cellHeight = std::max(HighDPISupport::ScalePixels(20, m_hWnd), client.Height() / std::max(rows, 1));
+	const int cellWidth = client.cx / columns;
+	const int cellHeight = std::max(HighDPISupport::ScalePixels(20, m_hWnd), static_cast<int>(client.cy) / std::max(rows, 1));
 	const int margin = HighDPISupport::ScalePixels(2, m_hWnd);
-
-	HFONT font = CMainFrame::GetGUIFont();
-	HGDIOBJ oldFont = ::SelectObject(dc.m_hDC, font);
-	dc.SetBkMode(TRANSPARENT);
-	const int lineWidth = HighDPISupport::ScalePixels(1, m_hWnd);
-	CPen quietPen(PS_SOLID, lineWidth, mix(cellBack, wave, 3));
-
-	constexpr uint32 Span = ChannelScopes::ShownSpan, Search = ChannelScopes::ShownSearch;
-	m_samples.resize(Span + Search);
-	const double heard = main->HeardStreamPosition();
 	for(CHANNELINDEX chn = 0; chn < numChannels; chn++)
 	{
 		const int column = chn % columns, row = chn / columns;
@@ -391,7 +499,54 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 		cell.DeflateRect(margin, margin);
 		if(cell.Height() < HighDPISupport::ScalePixels(12, m_hWnd))
 			break;
-		dc.FillSolidRect(&cell, cellBack);
+		cells.push_back(cell);
+	}
+	return cells;
+}
+
+
+// Подпись: имя канала, а если его нет — номер.
+CString ChannelScopeGrid::Label(const CSoundFile &sndFile, CHANNELINDEX chn)
+{
+	if(!sndFile.ChnSettings[chn].szName.empty())
+		return mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.ChnSettings[chn].szName);
+	CString label;
+	label.Format(_T("%u"), static_cast<unsigned>(chn + 1));
+	return label;
+}
+
+
+void ChannelScopeGrid::DrawLabel(HDC dc, const CRect &cell, const CString &label, COLORREF color) const
+{
+	const HGDIOBJ oldFont = ::SelectObject(dc, CMainFrame::GetGUIFont());
+	::SetBkMode(dc, TRANSPARENT);
+	::SetTextColor(dc, color);
+	CRect text(cell.left + HighDPISupport::ScalePixels(2, m_hWnd), cell.top, cell.right, cell.top + HighDPISupport::ScalePixels(13, m_hWnd));
+	::DrawText(dc, label, label.GetLength(), &text, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	::SelectObject(dc, oldFont);
+}
+
+
+void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
+{
+	CMainFrame *main = CMainFrame::GetMainFrame();
+	const Colors colors = GetColors();
+	dc.FillSolidRect(&client, colors.back);
+	if(main == nullptr)
+		return;
+	const CSoundFile *sndFile = main->GetSoundFilePlaying();
+	const ChannelScopes &scopes = main->GetChannelScopes();
+	const int lineWidth = HighDPISupport::ScalePixels(1, m_hWnd);
+	CPen quietPen(PS_SOLID, lineWidth, colors.quiet);
+
+	constexpr uint32 Span = ChannelScopes::ShownSpan, Search = ChannelScopes::ShownSearch;
+	m_samples.resize(Span + Search);
+	const double heard = main->HeardStreamPosition();
+	const std::vector<CRect> cells = Cells(client.Size());
+	for(CHANNELINDEX chn = 0; chn < cells.size(); chn++)
+	{
+		const CRect &cell = cells[chn];
+		dc.FillSolidRect(&cell, colors.cell);
 
 		float peak = 0.0f, pan = 0.0f;
 		const bool haveData = scopes.Read(chn, m_samples.data(), Span + Search, heard, peak, pan);
@@ -405,11 +560,11 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 		gain = (wanted < gain) ? wanted : gain + (wanted - gain) * 0.05f;
 		gain = std::clamp(gain, 0.2f, 0.45f / ChannelScopes::SilencePeak);
 
-		const CRect area = ScopePan::Draw(dc, cell, cellBack, wave, m_pan[chn], audible, lineWidth);
+		const CRect area = ScopePan::Draw(dc, cell, colors.cell, colors.wave, m_pan[chn], audible, lineWidth);
 		const int middle = area.top + area.Height() / 2;
 		CPen wavePen;
 		if(audible)
-			wavePen.CreatePen(PS_SOLID, lineWidth, ScopePan::Tint(wave, m_pan[chn]));
+			wavePen.CreatePen(PS_SOLID, lineWidth, ScopePan::Tint(colors.wave, m_pan[chn]));
 		HGDIOBJ oldPen = ::SelectObject(dc.m_hDC, audible ? wavePen : quietPen);
 		if(!audible)
 		{
@@ -421,18 +576,46 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 			ScopePan::Wave(dc, area, m_samples, m_stabilizers[chn].Find(m_samples.data(), Span, Search), Span, gain, m_points);
 		}
 		::SelectObject(dc.m_hDC, oldPen);
-
-		// Подпись: имя канала, а если его нет — номер.
-		CString label;
-		if(sndFile != nullptr && !sndFile->ChnSettings[chn].szName.empty())
-			label = mpt::ToCString(sndFile->GetCharsetInternal(), sndFile->ChnSettings[chn].szName);
-		else
-			label.Format(_T("%u"), static_cast<unsigned>(chn + 1));
-		dc.SetTextColor(RGB(0x90, 0x98, 0xA8));
-		CRect text(cell.left + margin, cell.top, cell.right, cell.top + HighDPISupport::ScalePixels(13, m_hWnd));
-		dc.DrawText(label, &text, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+		DrawLabel(dc, cell, Label(*sndFile, chn), LabelColor);
 	}
-	::SelectObject(dc.m_hDC, oldFont);
+}
+
+
+// Обновляет слой видеокарты; false — кадр рисует само окно.
+bool ChannelScopeGrid::DrawOnGpu()
+{
+	CMainFrame *main = CMainFrame::GetMainFrame();
+	const CSoundFile *sndFile = main ? main->GetSoundFilePlaying() : nullptr;
+	CRect client;
+	GetClientRect(&client);
+	if(!sndFile || !main->DisplayFramesActive() || !IsWindowVisible() || client.IsRectEmpty())
+	{
+		if(m_gpu)
+			m_gpu->Show(false);
+		return false;
+	}
+	if(!m_gpu)
+		m_gpu = std::make_unique<GridGpu>(main->GetChannelScopes());
+	if(!m_gpu->Usable() || !m_gpu->Start(*this, main->GetStreamClock()))
+	{
+		m_gpu->Show(false);
+		return false;
+	}
+	const Colors colors = GetColors();
+	GridGpu::Scene scene;
+	scene.size = client.Size();
+	scene.cells = Cells(scene.size);
+	for(CHANNELINDEX chn = 0; chn < scene.cells.size(); chn++)
+		scene.labels.push_back(Label(*sndFile, chn));
+	scene.back = colors.back;
+	scene.cell = colors.cell;
+	scene.wave = colors.wave;
+	scene.quiet = colors.quiet;
+	scene.lineWidth = HighDPISupport::ScalePixels(1, m_hWnd);
+	m_gpu->SetEvery(main->ScopeFrameEvery());
+	m_gpu->SetScene(std::move(scene), [this](HDC dc, const CRect &cell, const CString &label, COLORREF color) { DrawLabel(dc, cell, label, color); });
+	m_gpu->Show(true);
+	return m_gpu->IsLive();
 }
 
 OPENMPT_NAMESPACE_END

@@ -200,6 +200,7 @@ public:
 	double m_heardNow = -1.0;
 	StreamClock::Reader m_heardReader;
 	int m_refreshRate = 60;
+	uint32 m_scopeFrameEvery = 1;
 	void BeginFrame();
 	double m_blockStarted = 0.0;  // Когда звуковой поток начал текущую порцию; трогает только он
 	VUMeter m_VUMeterInput;
@@ -228,6 +229,8 @@ public:
 	double HeardStreamPosition() const { return (m_frameRun || m_NotifyTimer) ? m_heardNow : -1.0; }
 	// В этом кадре пора обновить осциллографы каналов: их частота задаётся в меню осциллографа.
 	bool ChannelScopeFrameDue() const { return m_channelScopeDue; }
+	// Осциллографы показываются на каждом таком по счёту кадре монитора.
+	uint32 ScopeFrameEvery() const { return m_scopeFrameEvery; }
 	// Время (GetTickCount) последнего ввода с клавиатуры или мыши в окна трекера.
 	// Системный GetLastInputInfo не годится: его сбрасывает любой ввод в любой программе.
 	DWORD LastUserInput() const { return m_lastUserInput; }

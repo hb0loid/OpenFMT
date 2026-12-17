@@ -1552,6 +1552,7 @@ void CMainFrame::DrawFrame()
 	if(m_NotifyTimer)
 		refresh = 1;  // Частоту уже задал таймер
 	const uint32 every = (wanted > 0) ? std::max(1, refresh / wanted) : 1;
+	m_scopeFrameEvery = every;
 	m_frameCount++;
 	m_channelScopeDue = (m_frameCount % every) == 0;
 	// Положение внутри тика сдвинулось и без нового уведомления.

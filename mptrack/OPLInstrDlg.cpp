@@ -354,10 +354,10 @@ void FMAlgorithmView::SetStates(const FMOperatorStates &states)
 		m_envelopes[op].Track(states[op]);
 		activity[op] = states[op].loudness;
 	}
-	// Тридцати кадров в секунду хватает; тишина показывается сразу.
+	// Шестидесяти кадров в секунду хватает; тишина показывается сразу.
 	const DWORD now = ::GetTickCount();
 	const bool silence = activity == std::array<uint8, 4>{};
-	if(!m_hWnd || (now - m_activityTime < 30 && !(silence && activity != m_activity)))
+	if(!m_hWnd || (now - m_activityTime < 15 && !(silence && activity != m_activity)))
 		return;
 	const Geometry g = GetGeometry();
 	std::array<int, 4> positions;
@@ -569,11 +569,11 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 {
 	CRect rect;
 	GetClientRect(rect);
+	const HDC canvas = m_canvas.Prepare(rect.Width(), rect.Height());
+	if(!canvas)
+		return;
 	CDC mem;
-	mem.CreateCompatibleDC(&dc);
-	CBitmap bitmap;
-	bitmap.CreateCompatibleBitmap(&dc, rect.Width(), rect.Height());
-	CBitmap *oldBitmap = mem.SelectObject(&bitmap);
+	mem.Attach(canvas);
 	const COLORREF back = ::GetSysColor(COLOR_WINDOW), text = ::GetSysColor(COLOR_WINDOWTEXT), dim = ::GetSysColor(COLOR_GRAYTEXT),
 		frame = ::GetSysColor(COLOR_BTNSHADOW), accent = FMAccentColor();
 	mem.FillSolidRect(rect, back);
@@ -720,7 +720,7 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 	}
 	mem.SelectObject(oldFont);
 	dc.BitBlt(part.left, part.top, part.Width(), part.Height(), &mem, part.left, part.top, SRCCOPY);
-	mem.SelectObject(oldBitmap);
+	mem.Detach();
 }
 
 
@@ -792,11 +792,11 @@ void FMWaveView::OnPaint()
 	CPaintDC dc(this);
 	CRect rect;
 	GetClientRect(rect);
+	const HDC canvas = m_canvas.Prepare(rect.Width(), rect.Height());
+	if(!canvas)
+		return;
 	CDC mem;
-	mem.CreateCompatibleDC(&dc);
-	CBitmap bitmap;
-	bitmap.CreateCompatibleBitmap(&dc, rect.Width(), rect.Height());
-	CBitmap *oldBitmap = mem.SelectObject(&bitmap);
+	mem.Attach(canvas);
 	mem.FillSolidRect(rect, ::GetSysColor(COLOR_BTNFACE));
 	const COLORREF back = ::GetSysColor(COLOR_WINDOW), frame = ::GetSysColor(COLOR_BTNSHADOW), accent = FMAccentColor();
 	{
@@ -819,7 +819,7 @@ void FMWaveView::OnPaint()
 		}
 	}
 	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
-	mem.SelectObject(oldBitmap);
+	mem.Detach();
 }
 
 
@@ -1066,8 +1066,8 @@ void FMEnvelopeView::SetState(const FMOperatorState &state)
 		return;
 	const DWORD now = ::GetTickCount();
 	Track(state);
-	// Тридцати кадров в секунду хватает; конец звука показывается сразу.
-	if(state.stage != FMOperatorState::Idle && now - m_stateShown < 30)
+	// Шестидесяти кадров в секунду хватает; конец звука показывается сразу.
+	if(state.stage != FMOperatorState::Idle && now - m_stateShown < 15)
 		return;
 	const double x = PositionX(GetLayout());
 	if(std::abs(x - m_positionX) < 0.5)
@@ -1245,11 +1245,11 @@ void FMEnvelopeView::OnPaint()
 	CPaintDC dc(this);
 	CRect rect;
 	GetClientRect(rect);
+	const HDC canvas = m_canvas.Prepare(rect.Width(), rect.Height());
+	if(!canvas)
+		return;
 	CDC mem;
-	mem.CreateCompatibleDC(&dc);
-	CBitmap bitmap;
-	bitmap.CreateCompatibleBitmap(&dc, rect.Width(), rect.Height());
-	CBitmap *oldBitmap = mem.SelectObject(&bitmap);
+	mem.Attach(canvas);
 	const COLORREF back = ::GetSysColor(COLOR_WINDOW), frame = ::GetSysColor(COLOR_BTNSHADOW),
 		text = ::GetSysColor(COLOR_GRAYTEXT);
 	const Layout l = GetLayout();
@@ -1334,7 +1334,7 @@ void FMEnvelopeView::OnPaint()
 	mem.DrawText(labels[best], textRect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	mem.SelectObject(oldFont);
 	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
-	mem.SelectObject(oldBitmap);
+	mem.Detach();
 }
 
 

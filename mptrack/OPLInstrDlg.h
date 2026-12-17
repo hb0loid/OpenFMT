@@ -11,6 +11,7 @@
 
 #include "openmpt/all/BuildSettings.hpp"
 #include "DialogBase.h"
+#include "GpuLayer.h"
 #include <array>
 #include <functional>
 #include <memory>
@@ -140,6 +141,7 @@ protected:
 	afx_msg void OnMouseLeave();
 	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hitTest, UINT message);
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
+	GpuPicture m_canvas;
 	DECLARE_MESSAGE_MAP()
 };
 
@@ -163,6 +165,7 @@ protected:
 	afx_msg void OnLButtonDown(UINT flags, CPoint point);
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
+	GpuPicture m_canvas;
 	DECLARE_MESSAGE_MAP()
 };
 
@@ -205,6 +208,7 @@ protected:
 	afx_msg void OnMouseLeave();
 	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hitTest, UINT message);
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
+	GpuPicture m_canvas;
 	DECLARE_MESSAGE_MAP()
 };
 

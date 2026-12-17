@@ -62,6 +62,9 @@ namespace ScopePan
 }  // namespace ScopePan
 
 
+class CSoundFile;
+class GridGpu;
+
 class ChannelScopeGrid : public CWnd
 {
 public:
@@ -73,6 +76,7 @@ public:
 	// всего, а потом возвращается на своё место.
 	void ToggleFullScreen();
 	bool IsFullScreen() const { return m_fullScreen || m_owner != nullptr; }
+	ChannelScopeGrid();
 	~ChannelScopeGrid();
 	// Следующий кадр всем видимым сеткам — от главного окна, в такт монитору.
 	static void DrawFrames();
@@ -104,6 +108,19 @@ protected:
 	CRect m_placed{0, 0, 0, 0};
 
 	void Draw(CDC &dc, const CRect &client);
+	// Окошки каналов в окне такого размера.
+	std::vector<CRect> Cells(CSize client) const;
+	struct Colors
+	{
+		COLORREF back, cell, wave, quiet;
+	};
+	static Colors GetColors();
+	static CString Label(const CSoundFile &sndFile, CHANNELINDEX chn);
+	void DrawLabel(HDC dc, const CRect &cell, const CString &label, COLORREF color) const;
+
+	// Во время игры сетку показывает видеокарта.
+	std::unique_ptr<GridGpu> m_gpu;
+	bool DrawOnGpu();
 
 	afx_msg void OnPaint();
 	afx_msg void OnDestroy();

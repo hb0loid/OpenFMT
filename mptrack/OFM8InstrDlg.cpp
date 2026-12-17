@@ -2042,10 +2042,10 @@ void OFM8InstrDlg::SetActivity(const std::array<uint8, OFM8Patch::Operators> &ac
 	m_envelope.SetState(states[m_selected]);
 	for(int op = 0; op < Ops; op++)
 		m_envelopes[op].Track(states[op]);
-	// Тридцати кадров в секунду хватает; тишина показывается сразу.
+	// Шестидесяти кадров в секунду хватает; тишина показывается сразу.
 	const DWORD now = ::GetTickCount();
 	const bool silence = activity == std::array<uint8, OFM8Patch::Operators>{};
-	if(now - m_activityTime < 30 && !(silence && activity != m_activity))
+	if(now - m_activityTime < 15 && !(silence && activity != m_activity))
 		return;
 	std::array<int, OFM8Patch::Operators> positions;
 	for(int op = 0; op < Ops; op++)
@@ -2066,11 +2066,11 @@ void OFM8InstrDlg::OnPaint()
 	GetClientRect(client);
 	if(client.IsRectEmpty())
 		return;
+	const HDC canvas = m_canvas.Prepare(client.Width(), client.Height());
+	if(!canvas)
+		return;
 	CDC memDC;
-	memDC.CreateCompatibleDC(&dc);
-	CBitmap bitmap;
-	bitmap.CreateCompatibleBitmap(&dc, client.Width(), client.Height());
-	CBitmap *oldBitmap = memDC.SelectObject(&bitmap);
+	memDC.Attach(canvas);
 	// Пока играет музыка, меняется только схема.
 	CRect part = dc.m_ps.rcPaint;
 	if((part & m_graphRect) == part)
@@ -2083,7 +2083,7 @@ void OFM8InstrDlg::OnPaint()
 		Paint(memDC, client);
 	}
 	dc.BitBlt(part.left, part.top, part.Width(), part.Height(), &memDC, part.left, part.top, SRCCOPY);
-	memDC.SelectObject(oldBitmap);
+	memDC.Detach();
 }
 
 
