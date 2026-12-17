@@ -32,6 +32,12 @@ static LRESULT CALLBACK GpuWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
 	case WM_PAINT:
 		::ValidateRect(hwnd, nullptr);
 		return 0;
+	case WM_MOVE:
+		// Прокрутка окна под слоем (CScrollView делает её и сам, например когда следующий
+		// паттерн короче) уносит с собой дочерние окна, а место слоя всегда в углу.
+		if(lParam != 0)
+			::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+		return 0;
 	}
 	return ::DefWindowProc(hwnd, msg, wParam, lParam);
 }
@@ -150,9 +156,12 @@ void GpuLayer::Show(bool show)
 
 void GpuLayer::FitWindow(CSize size)
 {
-	CRect client;
-	m_window.GetClientRect(&client);
-	if(m_shown && client.Size() != size)
+	if(!m_shown)
+		return;
+	CRect window;
+	m_window.GetWindowRect(&window);
+	m_window.GetParent()->ScreenToClient(&window);
+	if(window != CRect{CPoint{0, 0}, size})
 		m_window.SetWindowPos(nullptr, 0, 0, size.cx, size.cy, SWP_NOACTIVATE | SWP_NOZORDER);
 }
 
