@@ -798,7 +798,7 @@ public:
 	// generate() плюс вклад каждого канала отдельно, для осциллографов.
 	// Своя версия обязательна: унаследованная от ym2612 добавляет ступеньку
 	// ЦАП, которой у YM3438 нет, и при открытых осциллографах звук менялся.
-	void generate_split(output_data *output, output_data *channels);
+	void generate_split(output_data *output, output_data *channels, std::array<int16_t, 4> *ch3_ops = nullptr);
 };
 
 

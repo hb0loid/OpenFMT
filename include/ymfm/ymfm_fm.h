@@ -284,7 +284,7 @@ public:
 
 	// specific 2-operator and 4-operator output handlers
 	void output_2op(output_data &output, uint32_t rshift, int32_t clipmax) const;
-	void output_4op(output_data &output, uint32_t rshift, int32_t clipmax) const;
+	void output_4op(output_data &output, uint32_t rshift, int32_t clipmax, std::array<int16_t, 4> *op_samples = nullptr) const;
 
 	// compute the special OPL rhythm channel outputs
 	void output_rhythm_ch6(output_data &output, uint32_t rshift, int32_t clipmax) const;
@@ -373,7 +373,8 @@ public:
 	uint32_t clock(uint32_t chanmask);
 
 	// compute sum of channel outputs
-	void output(output_data &output, uint32_t rshift, int32_t clipmax, uint32_t chanmask) const;
+	// op_samples is an optional tap for a single four-operator channel.
+	void output(output_data &output, uint32_t rshift, int32_t clipmax, uint32_t chanmask, std::array<int16_t, 4> *op_samples = nullptr) const;
 
 	// write to the OPN registers
 	void write(uint16_t regnum, uint8_t data);

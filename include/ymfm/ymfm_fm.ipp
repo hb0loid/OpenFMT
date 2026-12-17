@@ -967,7 +967,7 @@ void fm_channel<RegisterType>::output_2op(output_data &output, uint32_t rshift, 
 //-------------------------------------------------
 
 template<class RegisterType>
-void fm_channel<RegisterType>::output_4op(output_data &output, uint32_t rshift, int32_t clipmax) const
+void fm_channel<RegisterType>::output_4op(output_data &output, uint32_t rshift, int32_t clipmax, std::array<int16_t, 4> *op_samples) const
 {
 	// all 4 operators should be populated
 	assert(m_op[0] != nullptr);
@@ -1060,6 +1060,9 @@ void fm_channel<RegisterType>::output_4op(output_data &output, uint32_t rshift, 
 		opmod = opout[bitfield(algorithm_ops, 4, 3)] >> 1;
 		result = m_op[3]->compute_volume(m_op[3]->phase() + opmod, am_offset);
 	}
+	// OpenFMT: capture the modulated operators before carrier summation.
+	if (op_samples != nullptr)
+		*op_samples = {opout[1], opout[2], opout[3], int16_t(result)};
 	result >>= rshift;
 
 	// optionally add OP1, OP2, OP3
@@ -1328,7 +1331,7 @@ uint32_t fm_engine_base<RegisterType>::clock(uint32_t chanmask)
 //-------------------------------------------------
 
 template<class RegisterType>
-void fm_engine_base<RegisterType>::output(output_data &output, uint32_t rshift, int32_t clipmax, uint32_t chanmask) const
+void fm_engine_base<RegisterType>::output(output_data &output, uint32_t rshift, int32_t clipmax, uint32_t chanmask, std::array<int16_t, 4> *op_samples) const
 {
 	// mask out some channels for debug purposes
 	chanmask &= debug::GLOBAL_FM_CHANNEL_MASK;
@@ -1363,7 +1366,7 @@ void fm_engine_base<RegisterType>::output(output_data &output, uint32_t rshift, 
 				else if (chnum == 8)
 					m_channel[chnum]->output_rhythm_ch8(phase_select, output, rshift, clipmax);
 				else if (m_channel[chnum]->is4op())
-					m_channel[chnum]->output_4op(output, rshift, clipmax);
+					m_channel[chnum]->output_4op(output, rshift, clipmax, op_samples);
 				else
 					m_channel[chnum]->output_2op(output, rshift, clipmax);
 #if (YMFM_DEBUG_LOG_WAVFILES)
@@ -1381,7 +1384,7 @@ void fm_engine_base<RegisterType>::output(output_data &output, uint32_t rshift, 
 				auto reference = output;
 #endif
 				if (m_channel[chnum]->is4op())
-					m_channel[chnum]->output_4op(output, rshift, clipmax);
+					m_channel[chnum]->output_4op(output, rshift, clipmax, op_samples);
 				else
 					m_channel[chnum]->output_2op(output, rshift, clipmax);
 #if (YMFM_DEBUG_LOG_WAVFILES)

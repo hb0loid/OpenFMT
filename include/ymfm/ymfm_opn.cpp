@@ -2503,7 +2503,7 @@ void ym3438::generate(output_data *output, uint32_t numsamples)
 //  плюс вклад каждого канала, для осциллографов
 //-------------------------------------------------
 
-void ym3438::generate_split(output_data *output, output_data *channels)
+void ym3438::generate_split(output_data *output, output_data *channels, std::array<int16_t, 4> *ch3_ops)
 {
 	// Сумма — ровно как в generate(): одним вызовом, с тем же промежуточным
 	// ограничением. Сложение отдельно посчитанных каналов дало бы другой
@@ -2523,13 +2523,16 @@ void ym3438::generate_split(output_data *output, output_data *channels)
 	output->data[0] = (output->data[0] * 128) / 6;
 	output->data[1] = (output->data[1] * 128) / 6;
 
+	// An inactive channel may skip operator evaluation entirely.
+	if (ch3_ops != nullptr)
+		ch3_ops->fill(0);
 	// Каналы по отдельности — только для картинки, в звук они не идут.
 	int const last_fm_channel = m_dac_enable ? 5 : 6;
 	for (int chan = 0; chan < 6; chan++)
 	{
 		channels[chan].clear();
 		if (chan < last_fm_channel)
-			m_fm.output(channels[chan], 5, 256, 1 << chan);
+			m_fm.output(channels[chan], 5, 256, 1 << chan, chan == 2 ? ch3_ops : nullptr);
 		else
 		{
 			int32_t dacval = int16_t(m_dac_data << 7) >> 7;

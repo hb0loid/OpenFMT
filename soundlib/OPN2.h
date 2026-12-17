@@ -140,6 +140,7 @@ private:
 		bool clockStale = false;  // Чип простаивал, счётчики отстали от песни
 		// Расширенный третий канал: чей каждый оператор, его громкость, ключ.
 		bool ext = false;
+		std::array<int16, 4> extScope{};  // Hold the last chip sample between output frames.
 		std::array<const ModSample *, 4> extSample{};
 		std::array<CHANNELINDEX, 4> extOwner{CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID};
 		std::array<uint8, 4> extVolume{63, 63, 63, 63};
@@ -285,6 +286,7 @@ protected:
 			slot = Slot{};
 		chip.ext = false;
 		chip.extOwner.fill(CHANNELINDEX_INVALID);
+		chip.extScope.fill(0);
 		chip.extSample.fill(nullptr);
 		chip.extVolume.fill(63);
 		chip.extKeyDelay.fill(0);
@@ -925,6 +927,7 @@ public:
 			ExtKey(chip, op, false);
 			chip.extVolume[op] = (lfo[FMLfoFlags] & FMLfoExt3FullVolume) ? 127 : 63;
 			chip.extMuted &= ~static_cast<uint8>(1u << op);
+			chip.extScope[op] = 0;
 		}
 		chip.extOwner[op] = channel;
 		const bool instrumentChanged = chip.extSample[op] != &sample;
@@ -1556,7 +1559,7 @@ public:
 						if(split)
 						{
 							std::array<ymfm::ym2612::output_data, OPN2Channels> voices{};
-							chip.opn->generate_split(&sample, voices.data());
+							chip.opn->generate_split(&sample, voices.data(), scopes && chip.ext ? &chip.extScope : nullptr);
 							raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
 							spread(voices.data(), OPN2Channels, raw);
 						} else
@@ -1644,7 +1647,23 @@ public:
 					for(uint8 v = 0; v < chip.NumChannels(); v++)
 					{
 						const CHANNELINDEX channel = chip.slots[v].channel;
-						if(channel != CHANNELINDEX_INVALID && channel != ExtVoice)
+						if(channel == ExtVoice)
+						{
+							// CH3 has one stereo output but each tracker channel owns an
+							// operator. Use the YM3438 scale (>> 5, then * 128 / 6)
+							// without rounding quiet modulators down to zero.
+							const auto &slot = chip.slots[v];
+							const double scale = gain * (128.0 / (32 * 6 * 134217728.0));
+							for(size_t op = 0; op < chip.extOwner.size(); op++)
+							{
+								const auto owner = chip.extOwner[op];
+								if(owner == CHANNELINDEX_INVALID)
+									continue;
+								const bool muted = ((chip.extMuted | slot.opMute) & (1u << op)) != 0;
+								const float value = muted ? 0.0f : static_cast<float>(chip.extScope[op] * scale);
+								scopes->Add(owner, i, slot.panning <= 0 ? value : 0.0f, slot.panning >= 0 ? value : 0.0f);
+							}
+						} else if(channel != CHANNELINDEX_INVALID)
 						{
 							const auto &value = chip.slots[v].scopeValue;
 							scopes->Add(channel, i, static_cast<float>(value[0] * gain / 134217728.0), static_cast<float>(value[1] * gain / 134217728.0));
