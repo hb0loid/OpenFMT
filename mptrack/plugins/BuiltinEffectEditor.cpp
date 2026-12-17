@@ -12,6 +12,7 @@
 
 #include "BuiltinEffectEditor.h"
 #include "../HighDPISupport.h"
+#include "../Mainfrm.h"
 #include "../resource.h"
 #include <atlbase.h>
 #include <gdiplus.h>
@@ -21,6 +22,7 @@ OPENMPT_NAMESPACE_BEGIN
 namespace
 {
 constexpr UINT_PTR RefreshTimer = 1;
+std::vector<BuiltinEffectPanel *> panels;
 
 // Окно всегда тёмное, как у отдельных эффектов в других программах.
 const COLORREF ColorBack = RGB(36, 38, 42);
@@ -87,7 +89,8 @@ bool BuiltinEffectPanel::Create(CWnd *parent)
 	m_smallFont.CreateFontIndirect(&lf);
 	Layout();
 	Refresh();
-	SetTimer(RefreshTimer, 40, nullptr);
+	panels.push_back(this);
+	SetTimer(RefreshTimer, 40, nullptr);  // Parameter changes while playback is stopped.
 	return true;
 }
 
@@ -153,11 +156,11 @@ void BuiltinEffectPanel::Refresh(bool force)
 	for(PlugParamIndex i = 0; i < values.size(); i++)
 		values[i] = m_plugin.GetParameter(i);
 	const bool paramsChanged = values != m_values;
-	const bool tempoChanged = m_view.FollowsTempo() && ++m_ticks >= 25;
-	if(tempoChanged)
-		m_ticks = 0;
-	const uint32 delay = m_view.GraphRefreshDelay();
 	const auto now = ::GetTickCount64();
+	const bool tempoChanged = m_view.FollowsTempo() && now - m_lastTempoCheck >= 1000;
+	if(tempoChanged)
+		m_lastTempoCheck = now;
+	const uint32 delay = m_view.GraphRefreshDelay();
 	if(delay && paramsChanged && !m_values.empty())
 		m_graphDue = now + delay;
 	const bool renderGraph = (paramsChanged || force || tempoChanged || m_graphDue != 0)
@@ -184,10 +187,22 @@ void BuiltinEffectPanel::Refresh(bool force)
 		Invalidate(FALSE);
 	if(m_view.HasMeter())
 	{
-		const float meter = std::round(m_view.Meter() * 10.0f) / 10.0f;
-		if(meter != m_meter)
+		// Readout follows the measurement. The bar catches peaks immediately and
+		// releases between audio buffers with a time constant independent of FPS.
+		const float reduction = m_view.Meter();
+		const float meter = std::round(reduction * 10.0f) / 10.0f;
+		const DWORD time = timeGetTime();
+		const DWORD elapsed = time - m_meterTime;
+		m_meterTime = time;
+		float bar = reduction;
+		if(reduction > m_meterBar && elapsed < 100)
+			bar += (m_meterBar - reduction) * std::exp(-static_cast<float>(elapsed) / 12.0f);
+		if(std::abs(bar - reduction) < 0.001f)
+			bar = reduction;
+		if(meter != m_meter || bar != m_meterBar)
 		{
 			m_meter = meter;
+			m_meterBar = bar;
 			if(!changed)
 				InvalidateRect(m_meterRect, FALSE);
 		}
@@ -394,6 +409,23 @@ CString BuiltinEffectPanel::ValueText(PlugParamIndex param)
 void BuiltinEffectPanel::OnPaint()
 {
 	CPaintDC paintDC(this);
+	// A moving gain-reduction meter does not need the graph and all knobs redrawn.
+	CRect clip;
+	paintDC.GetClipBox(clip);
+	if(m_view.HasMeter() && !clip.IsRectEmpty() && (clip & m_meterRect) == clip)
+	{
+		CDC meterDC;
+		meterDC.CreateCompatibleDC(&paintDC);
+		CBitmap meterBitmap;
+		meterBitmap.CreateCompatibleBitmap(&paintDC, clip.Width(), clip.Height());
+		auto *old = meterDC.SelectObject(&meterBitmap);
+		meterDC.SetWindowOrg(clip.TopLeft());
+		meterDC.SetBkMode(TRANSPARENT);
+		DrawMeter(meterDC);
+		paintDC.BitBlt(clip.left, clip.top, clip.Width(), clip.Height(), &meterDC, clip.left, clip.top, SRCCOPY);
+		meterDC.SelectObject(old);
+		return;
+	}
 	CRect client;
 	GetClientRect(client);
 	CDC dc;
@@ -624,7 +656,7 @@ void BuiltinEffectPanel::DrawMeter(CDC &dc)
 	dc.FillSolidRect(rc, ColorGraph);
 	const CRect bar(rc.left + Px(8), rc.top + Px(20), rc.right - Px(8), rc.bottom - Px(20));
 	dc.FillSolidRect(bar, ColorKnob);
-	const int fill = static_cast<int>(std::clamp(-m_meter / 24.0f, 0.0f, 1.0f) * bar.Height());
+	const int fill = static_cast<int>(std::clamp(-m_meterBar / 24.0f, 0.0f, 1.0f) * bar.Height());
 	if(fill > 0)
 		dc.FillSolidRect(bar.left, bar.top, bar.Width(), fill, ColorMeter);
 	dc.SelectObject(&m_smallFont);
@@ -825,10 +857,21 @@ BOOL BuiltinEffectPanel::OnMouseWheel(UINT flags, short delta, CPoint pt)
 }
 
 
+void BuiltinEffectPanel::DrawFrames()
+{
+	for(auto *panel : panels)
+		if(panel->IsWindowVisible() && !::IsIconic(::GetAncestor(panel->m_hWnd, GA_ROOT)))
+			panel->Refresh();
+}
+
+
 void BuiltinEffectPanel::OnTimer(UINT_PTR id)
 {
 	if(id == RefreshTimer)
-		Refresh();
+	{
+		if(auto *main = CMainFrame::GetMainFrame(); !main || !main->DisplayFramesActive())
+			Refresh();
+	}
 	else
 		CWnd::OnTimer(id);
 }
@@ -837,6 +880,7 @@ void BuiltinEffectPanel::OnTimer(UINT_PTR id)
 void BuiltinEffectPanel::OnDestroy()
 {
 	KillTimer(RefreshTimer);
+	panels.erase(std::remove(panels.begin(), panels.end(), this), panels.end());
 	CWnd::OnDestroy();
 }
 

@@ -27,6 +27,7 @@ public:
 	bool Create(CWnd *parent);
 	CSize ContentSize() const { return m_size; }
 	void Refresh(bool force = false);
+	static void DrawFrames();
 
 protected:
 	struct Knob
@@ -52,10 +53,11 @@ protected:
 	std::array<Plot, 2> m_plots;
 	CRect m_meterRect;
 	CSize m_size;
-	int m_ticks = 0;
+	ULONGLONG m_lastTempoCheck = 0;
 	ULONGLONG m_graphDue = 0;
 	std::vector<float> m_values;
-	float m_meter = 0.0f;
+	float m_meter = 0.0f, m_meterBar = 0.0f;
+	DWORD m_meterTime = 0;
 	CFont m_font, m_boldFont, m_smallFont;
 	int m_dragKnob = -1;
 	int m_dragPoint = -1;

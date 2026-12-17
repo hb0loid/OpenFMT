@@ -354,10 +354,7 @@ void FMAlgorithmView::SetStates(const FMOperatorStates &states)
 		m_envelopes[op].Track(states[op]);
 		activity[op] = states[op].loudness;
 	}
-	// Шестидесяти кадров в секунду хватает; тишина показывается сразу.
-	const DWORD now = ::GetTickCount();
-	const bool silence = activity == std::array<uint8, 4>{};
-	if(!m_hWnd || (now - m_activityTime < 15 && !(silence && activity != m_activity)))
+	if(!m_hWnd)
 		return;
 	const Geometry g = GetGeometry();
 	std::array<int, 4> positions;
@@ -367,7 +364,6 @@ void FMAlgorithmView::SetStates(const FMOperatorStates &states)
 		return;
 	m_activity = activity;
 	m_positions = positions;
-	m_activityTime = now;
 	CRect nodes;
 	GetClientRect(nodes);
 	nodes.right = g.option[0].left - 1;
@@ -1031,7 +1027,7 @@ void FMEnvelopeShape::Track(const FMOperatorState &state)
 {
 	if(state.strike != m_state.strike || state.stage != m_state.stage)
 	{
-		m_stageTime = ::GetTickCount();
+		m_stageTime = timeGetTime();
 		m_stageStart = state.envelope;
 	}
 	m_state = state;
@@ -1064,16 +1060,11 @@ void FMEnvelopeView::SetState(const FMOperatorState &state)
 {
 	if(!m_hWnd)
 		return;
-	const DWORD now = ::GetTickCount();
 	Track(state);
-	// Шестидесяти кадров в секунду хватает; конец звука показывается сразу.
-	if(state.stage != FMOperatorState::Idle && now - m_stateShown < 15)
-		return;
 	const double x = PositionX(GetLayout());
 	if(std::abs(x - m_positionX) < 0.5)
 		return;
 	m_positionX = x;
-	m_stateShown = now;
 	Invalidate(FALSE);
 }
 
@@ -1089,7 +1080,7 @@ double FMEnvelopeShape::PositionX(const Layout &l) const
 	const Times t = GetTimes();
 	const double level = m_state.envelope, silence = FMOperatorState::Silence, sustain = std::min(t.sustainDb / 0.09375, silence);
 	const auto part = [](double from, double to, double at) { return to != from ? std::clamp((at - from) / (to - from), 0.0, 1.0) : 1.0; };
-	const double waiting = 1.0 - std::exp(-static_cast<double>(::GetTickCount() - m_stageTime) / 600.0);
+	const double waiting = 1.0 - std::exp(-static_cast<double>(timeGetTime() - m_stageTime) / 600.0);
 	switch(m_state.stage)
 	{
 	case FMOperatorState::Attack: return x[0] + (x[1] - x[0]) * (1.0 - level / silence);

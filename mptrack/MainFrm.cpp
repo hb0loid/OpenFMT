@@ -52,6 +52,7 @@
 #include "../soundlib/AudioReadTarget.h"
 #include "ChannelScopeGrid.h"
 #include "ScopeCtrl.h"
+#include "plugins/BuiltinEffectEditor.h"
 #include "../soundlib/Tables.h"
 #include "../soundlib/OPL.h"
 #include "../soundlib/PlaybackTest.h"
@@ -749,6 +750,84 @@ CMainFrame *CMainFrame::GetMainFrame() noexcept
 // CMainFrame Sound Library
 
 
+
+// Interpolate only visual values, never playback commands or note positions.
+// Show a peak on its actual notification and interpolate its fall, not the next attack.
+static void InterpolateDisplay(Notification &frame, const Notification &next, int64 now)
+{
+	const double t = static_cast<double>(now - frame.timestampSamples) / (next.timestampSamples - frame.timestampSamples);
+	const auto blend = [t](uint32 from, uint32 to)
+	{
+		return static_cast<uint32>(from * (1.0 - t) + to * t + 0.5);
+	};
+	const auto decay = [blend](uint32 from, uint32 to)
+	{
+		return blend(from, std::min(from, to));
+	};
+	for(size_t i = 0; i < frame.masterVUout.size(); i++)
+	{
+		const auto meter = [decay](uint32 from, uint32 to)
+		{
+			return (from & Notification::ClipVU) | decay(from & ~Notification::ClipVU, to & ~Notification::ClipVU);
+		};
+		frame.masterVUout[i] = meter(frame.masterVUout[i], next.masterVUout[i]);
+		frame.masterVUin[i] = meter(frame.masterVUin[i], next.masterVUin[i]);
+	}
+	if(frame.type[Notification::VUMeters] && next.type[Notification::VUMeters])
+	{
+		for(size_t i = 0; i < frame.pos.size(); i++)
+		{
+			const auto a = frame.pos[i], b = next.pos[i];
+			frame.pos[i] = (decay(a >> 8, b >> 8) << 8) | decay(a & 255u, b & 255u);
+		}
+	}
+	for(size_t i = 0; i < frame.operatorStates.size(); i++)
+	{
+		auto &op = frame.operatorStates[i];
+		const auto &target = next.operatorStates[i];
+		if(op.stage == FMOperatorState::Idle || op.strike != target.strike || op.stage != target.stage)
+			continue;
+		op.envelope = static_cast<uint16>(blend(op.envelope, target.envelope));
+		op.loudness = static_cast<uint8>(blend(op.loudness, target.loudness));
+		frame.operatorActivity[i] = static_cast<uint8>(blend(frame.operatorActivity[i], next.operatorActivity[i]));
+	}
+}
+
+
+void CMainFrame::DrawMasterMeters(const Notification &notification)
+{
+	bool duplicateMono = false;
+	if(notification.masterVUinChannels == 1 && notification.masterVUoutChannels > 1)
+	{
+		duplicateMono = true;
+	} else if(notification.masterVUoutChannels == 1 && notification.masterVUinChannels > 1)
+	{
+		duplicateMono = true;
+	}
+	uint8 countChan = 0;
+	uint32 vu[VUMeter::maxChannels * 2];
+	MemsetZero(vu);
+	std::copy(notification.masterVUin.begin(), notification.masterVUin.begin() + notification.masterVUinChannels, vu + countChan);
+
+	countChan += notification.masterVUinChannels;
+	if(notification.masterVUinChannels == 1 && duplicateMono)
+	{
+		std::copy(notification.masterVUin.begin(), notification.masterVUin.begin() + 1, vu + countChan);
+		countChan += 1;
+	}
+
+	std::copy(notification.masterVUout.begin(), notification.masterVUout.begin() + notification.masterVUoutChannels, vu + countChan);
+	countChan += notification.masterVUoutChannels;
+	if(notification.masterVUoutChannels == 1 && duplicateMono)
+	{
+		std::copy(notification.masterVUout.begin(), notification.masterVUout.begin() + 1, vu + countChan);
+		countChan += 1;
+	}
+
+	m_wndToolBar.m_VuMeter.SetVuMeter(countChan, vu, notification.type[Notification::Stop]);
+}
+
+
 void CMainFrame::OnTimerNotify()
 {
 	MPT_TRACE_SCOPE();
@@ -756,6 +835,7 @@ void CMainFrame::OnTimerNotify()
 	ASSERT(!InNotifyHandler());
 	m_InNotifyHandler = true;
 	Notification PendingNotification;
+	bool intermediate = false;
 	bool found = false;
 	int64 currenttotalsamples = 0;
 	if(gpSoundDevice)
@@ -803,9 +883,30 @@ void CMainFrame::OnTimerNotify()
 		{
 			PendingNotification = *pnotify; // copy notification so that we can free the buffer
 			found = true;
-			{
-				m_NotifyBuffer.pop();
-			}
+			m_lastDisplayData = PendingNotification;
+			m_NotifyBuffer.pop();
+		} else if(p && m_frameRun && m_playClock.valid && m_lastDisplayData.timestampSamples < currenttotalsamples
+		          && currenttotalsamples < p->timestampSamples && !p->type[Notification::Stop | Notification::EOS]
+		          && !m_lastDisplayData.type[Notification::Stop | Notification::EOS])
+		{
+			PendingNotification = *p;
+			intermediate = true;
+		}
+	}
+	if(intermediate)
+	{
+		Notification frame = m_lastDisplayData;
+		InterpolateDisplay(frame, PendingNotification, currenttotalsamples);
+		DrawMasterMeters(frame);
+		// Only refresh meters and chip editors. Never repeat a pattern position, EOS or transport event.
+		const bool chipActive = frame.item != 0 && std::any_of(frame.operatorStates.begin(), frame.operatorStates.end(),
+			[](const auto &op) { return op.stage != FMOperatorState::Idle; });
+		if((frame.type[Notification::VUMeters] || chipActive) && frame.item == PendingNotification.item
+		   && frame.type == PendingNotification.type && GetModPlaying())
+		{
+			frame.type.reset(Notification::Position);
+			if(HWND follow = GetFollowSong())
+				::SendMessage(follow, WM_MOD_UPDATEPOSITION, 0, reinterpret_cast<LPARAM>(&frame));
 		}
 	}
 	if(found)
@@ -1453,6 +1554,7 @@ void CMainFrame::ResetNotificationBuffer()
 	MPT_TRACE();
 	mpt::lock_guard<mpt::mutex> lock(m_NotificationBufferMutex);
 	m_NotifyBuffer.clear();
+	m_playClock.valid = false;
 }
 
 
@@ -1565,6 +1667,7 @@ void CMainFrame::DrawFrame()
 		ScopeCtrl::DrawFrames();
 	if(m_channelScopeDue)
 		ChannelScopeGrid::DrawFrames();
+	BuiltinEffectPanel::DrawFrames();
 }
 
 
@@ -2831,35 +2934,7 @@ LRESULT CMainFrame::OnUpdatePosition(WPARAM, LPARAM lParam)
 			OnUpdateTime(nullptr);
 		}
 
-		bool duplicateMono = false;
-		if(pnotify->masterVUinChannels == 1 && pnotify->masterVUoutChannels > 1)
-		{
-			duplicateMono = true;
-		} else if(pnotify->masterVUoutChannels == 1 && pnotify->masterVUinChannels > 1)
-		{
-			duplicateMono = true;
-		}
-		uint8 countChan = 0;
-		uint32 vu[VUMeter::maxChannels * 2];
-		MemsetZero(vu);
-		std::copy(pnotify->masterVUin.begin(), pnotify->masterVUin.begin() + pnotify->masterVUinChannels, vu + countChan);
-
-		countChan += pnotify->masterVUinChannels;
-		if(pnotify->masterVUinChannels == 1 && duplicateMono)
-		{
-			std::copy(pnotify->masterVUin.begin(), pnotify->masterVUin.begin() + 1, vu + countChan);
-			countChan += 1;
-		}
-
-		std::copy(pnotify->masterVUout.begin(), pnotify->masterVUout.begin() + pnotify->masterVUoutChannels, vu + countChan);
-		countChan += pnotify->masterVUoutChannels;
-		if(pnotify->masterVUoutChannels == 1 && duplicateMono)
-		{
-			std::copy(pnotify->masterVUout.begin(), pnotify->masterVUout.begin() + 1, vu + countChan);
-			countChan += 1;
-		}
-
-		m_wndToolBar.m_VuMeter.SetVuMeter(countChan, vu, pnotify->type[Notification::Stop]);
+		DrawMasterMeters(*pnotify);
 
 		m_wndToolBar.SetCurrentSong(m_pSndFile);
 	}

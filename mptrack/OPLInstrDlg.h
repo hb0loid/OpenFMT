@@ -115,7 +115,6 @@ protected:
 	std::array<uint8, 4> m_activity{};
 	std::array<FMEnvelopeShape, 4> m_envelopes;
 	std::array<int, 4> m_positions{};  // где ноты на рисунках, в точках экрана
-	DWORD m_activityTime = 0;
 	int m_hover = -1;  // оператор под мышью
 	bool m_hoverLock = false, m_tracking = false;
 	bool m_copying = false, m_swapping = false;  // тянут с Ctrl или Shift
@@ -194,7 +193,6 @@ protected:
 	int m_hover = -1;
 	CPoint m_grab;  // где мышь взяла точку
 	bool m_dragChanged = false;
-	DWORD m_stateShown = 0;
 	double m_positionX = -1.0;     // где черта, −1 — нет
 	Layout GetLayout() const;
 	void SetHover(int handle);

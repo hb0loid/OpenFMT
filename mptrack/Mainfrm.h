@@ -290,6 +290,8 @@ protected:
 	// Notification Buffer
 	mpt::mutex m_NotificationBufferMutex; // to avoid deadlocks, this mutex should only be taken as a innermost lock, i.e. do not block on anything while holding this mutex
 	Util::fixed_size_queue<Notification, MAX_UPDATE_HISTORY> m_NotifyBuffer;
+	Notification m_lastDisplayData;
+	void DrawMasterMeters(const Notification &notification);
 
 	// Instrument preview in tree view
 	CSoundFile m_WaveFile;

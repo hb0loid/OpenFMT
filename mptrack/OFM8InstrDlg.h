@@ -79,7 +79,6 @@ protected:
 	uint8 *m_opMute = nullptr;
 	uint8 m_muteBits = 0, m_soloBits = 0;
 	std::array<uint8, OFM8Patch::Operators> m_activity{};
-	DWORD m_activityTime = 0;
 	OFM8Patch m_patch;
 	std::vector<Cell> m_cells;
 	struct Graph;

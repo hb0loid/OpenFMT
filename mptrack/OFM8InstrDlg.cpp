@@ -2042,10 +2042,7 @@ void OFM8InstrDlg::SetActivity(const std::array<uint8, OFM8Patch::Operators> &ac
 	m_envelope.SetState(states[m_selected]);
 	for(int op = 0; op < Ops; op++)
 		m_envelopes[op].Track(states[op]);
-	// Шестидесяти кадров в секунду хватает; тишина показывается сразу.
-	const DWORD now = ::GetTickCount();
-	const bool silence = activity == std::array<uint8, OFM8Patch::Operators>{};
-	if(now - m_activityTime < 15 && !(silence && activity != m_activity))
+	if(!m_hWnd)
 		return;
 	std::array<int, OFM8Patch::Operators> positions;
 	for(int op = 0; op < Ops; op++)
@@ -2054,7 +2051,6 @@ void OFM8InstrDlg::SetActivity(const std::array<uint8, OFM8Patch::Operators> &ac
 		return;
 	m_activity = activity;
 	m_positions = positions;
-	m_activityTime = now;
 	InvalidateRect(m_graphRect, FALSE);
 }
 
