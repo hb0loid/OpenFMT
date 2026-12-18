@@ -298,7 +298,7 @@ protected:
 	CSoundFile m_WaveFile;
 	ModSample m_metronomeMeasure{}, m_metronomeBeat{};
 
-	CString m_userText, m_infoText, m_xInfoText;
+	CString m_userText, m_infoText, m_xInfoText, m_patternHelp;
 
 	mpt::heap_value<CAutoSaver> m_AutoSaver;
 	mpt::heap_value<CInputHandler> m_InputHandler;
@@ -374,6 +374,8 @@ public:
 	void SetXInfoText(const TCHAR *text);
 	void SetHelpText(const TCHAR *text);
 	CString GetHelpText() const;
+	void SetPatternHelp(const CString &text);
+	void GetMessageString(UINT id, CString &text) const override;
 	UINT GetBaseOctave() const;
 	CModDoc *GetActiveDoc() const;
 	CView *GetActiveView() const;

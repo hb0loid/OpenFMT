@@ -3436,23 +3436,48 @@ bool CSoundFile::ProcessEffects()
 		}
 
 		// Process special effects (note delay, pattern delay, pattern loop)
-		if (cmd == CMD_DELAYCUT)
+		// Задержку и обрыв ноты, задержку паттерна берём из первой колонки, где они есть:
+		// во второй колонке они должны работать так же. Параметр из памяти (S00)
+		// записывается обратно в ту же колонку, как и для первой.
+		uint8 specialSlot = 0;
+		ModCommand::COMMAND extraSpecialCmd = CMD_NONE;
+		uint32 extraSpecialParam = 0;
+		if(cmd != CMD_DELAYCUT && cmd != CMD_MODCMDEX && cmd != CMD_S3MCMDEX)
+		{
+			for(uint8 slot = 1; slot < ModCommand::Effects(); slot++)
+			{
+				const auto [slotCmd, slotParam] = chn.rowCommand.GetEffect(slot);
+				if(slotCmd == CMD_DELAYCUT || slotCmd == CMD_MODCMDEX || slotCmd == CMD_S3MCMDEX)
+				{
+					specialSlot = slot;
+					extraSpecialCmd = slotCmd;
+					extraSpecialParam = slotParam;
+					break;
+				}
+			}
+		}
+		const ModCommand::COMMAND specialCmd = specialSlot ? extraSpecialCmd : cmd;
+		uint32 &specialParam = specialSlot ? extraSpecialParam : param;
+		if (specialCmd == CMD_DELAYCUT)
 		{
 			//:xy --> note delay until tick x, note cut at tick x+y
-			nStartTick = (param & 0xF0) >> 4;
-			const uint32 cutAtTick = nStartTick + (param & 0x0F);
+			nStartTick = (specialParam & 0xF0) >> 4;
+			const uint32 cutAtTick = nStartTick + (specialParam & 0x0F);
 			NoteCut(nChn, cutAtTick, m_playBehaviour[kITSCxStopsSample]);
-		} else if ((cmd == CMD_MODCMDEX) || (cmd == CMD_S3MCMDEX))
+		} else if ((specialCmd == CMD_MODCMDEX) || (specialCmd == CMD_S3MCMDEX))
 		{
-			if ((!param) && (GetType() & (MOD_TYPE_S3M|MOD_TYPE_IT|MOD_TYPE_MPT)))
-				param = chn.nOldCmdEx;
-			else
-				chn.nOldCmdEx = static_cast<ModCommand::PARAM>(param);
+			if ((!specialParam) && (GetType() & (MOD_TYPE_S3M|MOD_TYPE_IT|MOD_TYPE_MPT)))
+			{
+				specialParam = chn.nOldCmdEx;
+				if(specialSlot)
+					chn.rowCommand.SetEffect(specialSlot, specialCmd, static_cast<ModCommand::PARAM>(specialParam));
+			} else
+				chn.nOldCmdEx = static_cast<ModCommand::PARAM>(specialParam);
 
 			// Note Delay ?
-			if ((param & 0xF0) == 0xD0)
+			if ((specialParam & 0xF0) == 0xD0)
 			{
-				nStartTick = param & 0x0F;
+				nStartTick = specialParam & 0x0F;
 				if(nStartTick == 0)
 				{
 					//IT compatibility 22. SD0 == SD1
@@ -3474,7 +3499,7 @@ bool CSoundFile::ProcessEffects()
 			} else if(m_PlayState.m_flags[SONG_FIRSTTICK])
 			{
 				// Pattern Loop ?
-				if((param & 0xF0) == 0xE0)
+				if((specialParam & 0xF0) == 0xE0)
 				{
 					// Pattern Delay
 					// In Scream Tracker 3 / Impulse Tracker, only the first delay command on this row is considered.
@@ -3482,11 +3507,11 @@ bool CSoundFile::ProcessEffects()
 					// XXX In Scream Tracker 3, the "left" channels are evaluated before the "right" channels, which is not emulated here!
 					if(!(GetType() & (MOD_TYPE_S3M | MOD_TYPE_IT | MOD_TYPE_MPT)) || !m_PlayState.m_nPatternDelay)
 					{
-						if(!(GetType() & (MOD_TYPE_S3M)) || (param & 0x0F) != 0)
+						if(!(GetType() & (MOD_TYPE_S3M)) || (specialParam & 0x0F) != 0)
 						{
 							// While Impulse Tracker *does* count S60 as a valid row delay (and thus ignores any other row delay commands on the right),
 							// Scream Tracker 3 simply ignores such commands.
-							m_PlayState.m_nPatternDelay = 1 + (param & 0x0F);
+							m_PlayState.m_nPatternDelay = 1 + (specialParam & 0x0F);
 						}
 					}
 				}
@@ -3964,11 +3989,24 @@ bool CSoundFile::ProcessEffects()
 		// IT compatibility: Various mind-boggling behaviours when combining volume colum and effect column portamentos
 		// The most crucial thing here is to initialize effect memory in the exact right order.
 		// Test cases: DoubleSlide.it, DoubleSlideCompatGxx.it
+		// Колонок эффектов может быть несколько: память заполняется из каждой по
+		// порядку, иначе портаменто во второй колонке шло бы со скоростью из памяти (0).
 		if(m_playBehaviour[kITDoublePortamentoSlides] && chn.isFirstTick)
 		{
-			const bool effectColumnTonePorta = (cmd == CMD_TONEPORTAMENTO || cmd == CMD_TONEPORTAVOL);
-			if(effectColumnTonePorta)
-				InitTonePortamento(chn, static_cast<uint16>(cmd == CMD_TONEPORTAVOL ? 0 : param));
+			const auto slotEffect = [&](uint8 slot)
+			{
+				return slot ? chn.rowCommand.GetEffect(slot) : std::pair<EffectCommand, uint8>{static_cast<EffectCommand>(cmd), static_cast<uint8>(param)};
+			};
+			bool effectColumnTonePorta = false;
+			for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+			{
+				const auto [slotCmd, slotParam] = slotEffect(slot);
+				if(slotCmd == CMD_TONEPORTAMENTO || slotCmd == CMD_TONEPORTAVOL)
+				{
+					effectColumnTonePorta = true;
+					InitTonePortamento(chn, static_cast<uint16>(slotCmd == CMD_TONEPORTAVOL ? 0 : slotParam));
+				}
+			}
 			if(volcmd == VOLCMD_TONEPORTAMENTO)
 				InitTonePortamento(chn, GetVolCmdTonePorta(chn.rowCommand, nStartTick).first);
 
@@ -3978,11 +4016,15 @@ bool CSoundFile::ProcessEffects()
 				if(!effectColumnTonePorta && TonePortamentoSharesEffectMemory())
 					chn.portamentoSlide = vol << 2;
 			}
-			if(param && (cmd == CMD_PORTAMENTOUP || cmd == CMD_PORTAMENTODOWN))
+			for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
 			{
-				chn.nOldPortaUp = chn.nOldPortaDown = static_cast<uint8>(param);
-				if(TonePortamentoSharesEffectMemory())
-					chn.portamentoSlide = static_cast<uint16>(param);
+				const auto [slotCmd, slotParam] = slotEffect(slot);
+				if(slotParam && (slotCmd == CMD_PORTAMENTOUP || slotCmd == CMD_PORTAMENTODOWN))
+				{
+					chn.nOldPortaUp = chn.nOldPortaDown = slotParam;
+					if(TonePortamentoSharesEffectMemory())
+						chn.portamentoSlide = slotParam;
+				}
 			}
 		}
 

@@ -267,7 +267,13 @@ public:
 	bool IsNoteOrEmpty() const { return note == NOTE_NONE || IsNote(); }
 	static bool IsNoteOrEmpty(NOTE note) { return note == NOTE_NONE || IsNote(note); }
 	// Returns true if any of the commands in this cell trigger a tone portamento.
-	bool IsTonePortamento() const { return command == CMD_TONEPORTAMENTO || command == CMD_TONEPORTAVOL || command == CMD_TONEPORTA_DURATION || volcmd == VOLCMD_TONEPORTAMENTO; }
+	// Смотрит все колонки эффектов: портаменто к ноте во второй колонке тоже не даёт ноте начаться заново.
+	bool IsTonePortamento() const
+	{
+		const auto isTonePorta = [](EffectCommand cmd) { return cmd == CMD_TONEPORTAMENTO || cmd == CMD_TONEPORTAVOL || cmd == CMD_TONEPORTA_DURATION; };
+		return volcmd == VOLCMD_TONEPORTAMENTO || isTonePorta(command)
+			|| std::any_of(extra.begin(), extra.end(), [&](const auto &effect) { return isTonePorta(effect.first); });
+	}
 	// Returns true if any commands in this cell trigger any sort of pitch slide / portamento.
 	bool IsAnyPitchSlide() const;
 	// Returns true if the cell contains a sliding or otherwise continuous effect command.

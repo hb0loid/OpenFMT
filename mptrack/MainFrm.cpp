@@ -2316,14 +2316,38 @@ void CMainFrame::SetXInfoText(const TCHAR *text)
 	if(text[0] || !m_xInfoText.IsEmpty())
 	{
 		m_xInfoText = text;
-		OnUpdateInfo(nullptr);
+		OnUpdateXInfo(nullptr);
 	}
 }
 
 
 void CMainFrame::SetHelpText(const TCHAR *text)
 {
-	m_wndStatusBar.SetPaneText(0, text);
+	m_wndStatusBar.SetPaneText(0, text[0] ? text : m_patternHelp.GetString());
+}
+
+
+// The left pane belongs to MFC while a menu or a toolbar command is active.
+void CMainFrame::GetMessageString(UINT id, CString &text) const
+{
+	if(id == AFX_IDS_IDLEMESSAGE && !m_patternHelp.IsEmpty())
+		text = m_patternHelp;
+	else
+		CMDIFrameWnd::GetMessageString(id, text);
+}
+
+
+void CMainFrame::SetPatternHelp(const CString &text)
+{
+	if(m_patternHelp == text)
+		return;
+	CString idle;
+	CMDIFrameWnd::GetMessageString(AFX_IDS_IDLEMESSAGE, idle);
+	const CString current = GetHelpText();
+	const bool canUpdate = current.IsEmpty() || current == idle || current == m_patternHelp;
+	m_patternHelp = text;
+	if(canUpdate)
+		m_wndStatusBar.SetPaneText(0, text.IsEmpty() ? idle : text);
 }
 
 

@@ -2345,9 +2345,15 @@ void CViewPattern::UpdateIndicator(bool updateAccessibility)
 		if(GetCurrentRow() < sndFile->Patterns[m_nPattern].GetNumRows() && m_Cursor.GetChannel() < sndFile->GetNumChannels())
 		{
 			if(!hasSelection)
-				mainFrm->SetInfoText(GetCursorDescription());
+			{
+				const CString description = GetCursorDescription();
+				mainFrm->SetInfoText(description);
+				mainFrm->SetPatternHelp(PatternCursor::IsEffectColumn(m_Cursor.GetColumnType()) ? description : CString());
+			}
 			UpdateXInfoText();
 		}
+		if(hasSelection)
+			mainFrm->SetPatternHelp(CString());
 		if(updateAccessibility)
 			mainFrm->NotifyAccessibilityUpdate(*this);
 	}

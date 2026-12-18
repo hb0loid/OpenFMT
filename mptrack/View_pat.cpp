@@ -889,6 +889,8 @@ void CViewPattern::OnKillFocus(CWnd *pNewWnd)
 	CScrollView::OnKillFocus(pNewWnd);
 
 	m_Status.reset(psCtrlDragSelect | psFocussed);
+	if(auto *mainFrm = CMainFrame::GetMainFrame())
+		mainFrm->SetPatternHelp(CString());
 	InvalidateRow();
 	HideEffectHint();
 }

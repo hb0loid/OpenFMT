@@ -322,7 +322,8 @@ struct ModChannelSettings
 	uint32 color = INVALID_COLOR;   // For pattern editor
 	// Сколько колонок эффектов канал показывает в редакторе узоров: 1..4.
 	// Только отображение: данные второго слота хранятся и играют всегда.
-	uint8 effectColumns = 2;
+	// Новый канал — одна колонка; у загруженной песни столько, сколько занято.
+	uint8 effectColumns = 1;
 #endif                              // MODPLUG_TRACKER
 	FlagSet<ChannelFlags> dwFlags;  // Channel flags
 	uint16 nPan = 128;              // Initial pan (0...256)
