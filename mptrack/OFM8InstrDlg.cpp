@@ -2901,4 +2901,127 @@ OFM8Patch OFM8InstrDlg::RandomWild()
 	return patch;
 }
 
+
+
+// Узлы целиком: со звуком, местом и связями между собой.
+void OFM8InstrDlg::CopyNodes()
+{
+	auto clip = std::make_unique<NodeClip>();
+	clip->mask = GroupOf(m_selected);
+	clip->ops = m_patch.ops;
+	m_nodeClip = std::move(clip);
+	Invalidate(FALSE);
+}
+
+
+// Выделенные операторы становятся свободными: без связей и выхода, со звуком по умолчанию.
+bool OFM8InstrDlg::DeleteNodes()
+{
+	const uint8 mask = GroupOf(m_selected) & ~m_patch.locked;
+	if(!mask)
+		return false;
+	PrepareUndo();
+	m_undoCell = {};
+	for(int op = 0; op < Ops; op++)
+	{
+		if((mask >> op) & 1)
+		{
+			m_patch.ops[op] = {};
+			continue;
+		}
+		for(int from = 0; from < Ops; from++)
+			if((mask >> from) & 1)
+				m_patch.ops[op].input[from] = 0;
+	}
+	m_group = 0;
+	Commit();
+	return true;
+}
+
+
+// Скопированные узлы ложатся на свободные операторы чуть в стороне от оригинала,
+// связи между ними сохраняются, со всем остальным — нет. Вставленное выделяется.
+bool OFM8InstrDlg::PasteNodes()
+{
+	if(!m_nodeClip || !m_nodeClip->mask)
+		return false;
+	const NodeClip &clip = *m_nodeClip;
+	std::array<int, Ops> target;
+	target.fill(-1);
+	OFM8Patch patch = m_patch;
+	uint8 used = 0;
+	for(int from = 0; from < Ops; from++)
+	{
+		if(!((clip.mask >> from) & 1))
+			continue;
+		int to = -1;
+		for(int op = 0; op < Ops && to < 0; op++)
+		{
+			const auto &data = patch.ops[op];
+			const bool targeted = std::any_of(patch.ops.begin(), patch.ops.end(), [op](const auto &other) { return other.input[op] != 0; });
+			if(!((used >> op) & 1) && !((patch.locked >> op) & 1) && !data.output && !targeted
+				&& std::all_of(data.input.begin(), data.input.end(), [](uint8 v) { return !v; }))
+				to = op;
+		}
+		if(to < 0)
+		{
+			::MessageBeep(MB_ICONWARNING);  // свободных операторов не хватает
+			return true;
+		}
+		target[from] = to;
+		used |= static_cast<uint8>(1u << to);
+	}
+	const auto shift = [](uint16 place) -> uint16
+	{
+		return place == OFM8Patch::AutoPlace ? place : static_cast<uint16>(std::min(place + 0x0C00, 0xF000));
+	};
+	for(int from = 0; from < Ops; from++)
+	{
+		if(target[from] < 0)
+			continue;
+		auto data = clip.ops[from];
+		data.placeX = shift(data.placeX);
+		data.placeY = shift(data.placeY);
+		data.input.fill(0);
+		for(int in = 0; in < Ops; in++)
+			if(target[in] >= 0)
+				data.input[target[in]] = clip.ops[from].input[in];
+		patch.ops[target[from]] = data;
+	}
+	PrepareUndo();
+	m_undoCell = {};
+	m_patch = patch;
+	m_group = std::has_single_bit(used) ? uint8(0) : used;
+	Commit();
+	Select(std::countr_zero(used));
+	Invalidate(FALSE);
+	return true;
+}
+
+
+bool OFM8InstrDlg::NodeCommand(int command)
+{
+	if(!m_holder || !IsWindowVisible())
+		return false;
+	switch(command)
+	{
+	case kcEditCopy: CopyNodes(); return true;
+	case kcEditCut: CopyNodes(); DeleteNodes(); return true;
+	case kcEditPaste: return PasteNodes();
+	case kcSampleDelete: DeleteNodes(); return true;
+	case kcEditSelectAll:
+		{
+			uint8 all = 0;
+			const auto targets = Targets();
+			for(int op = 0; op < Ops; op++)
+				if(m_patch.ops[op].output || targets[op])
+					all |= static_cast<uint8>(1u << op);
+			m_group = std::popcount(all) > 1 ? all : uint8(0);
+			Invalidate(FALSE);
+			return true;
+		}
+	}
+	return false;
+}
+
 OPENMPT_NAMESPACE_END

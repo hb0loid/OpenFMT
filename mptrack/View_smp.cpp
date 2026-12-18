@@ -4445,6 +4445,18 @@ LRESULT CViewSample::OnCustomKeyMsg(WPARAM wParam, LPARAM lParam)
 			return wParam;
 		case kcPrevInstrument:	OnPrevInstrument(); return wParam;
 		case kcNextInstrument:	OnNextInstrument(); return wParam;
+		case kcEditSelectAll:
+		case kcSampleDelete:
+		case kcEditCut:
+		case kcEditCopy:
+		case kcEditPaste:
+			// В редакторе OFM8 эти клавиши работают с узлами схемы.
+			if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible() && m_ofm8Editor->NodeCommand(static_cast<int>(wParam)))
+				return wParam;
+			break;
+		}
+		switch(wParam)
+		{
 		case kcEditSelectAll:	OnEditSelectAll(); return wParam;
 		case kcSampleDelete:	OnEditDelete(); return wParam;
 		case kcEditCut:			OnEditCut(); return wParam;

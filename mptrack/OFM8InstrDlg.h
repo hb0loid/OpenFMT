@@ -184,6 +184,19 @@ protected:
 	OperatorSound GetSound(int op) const { return {m_patch.ops[op], m_patch.ops[op].input[op]}; }
 	void SetSound(int op, const OperatorSound &sound);
 	void PasteOperator();
+public:
+	// Узлы: Ctrl+C / Ctrl+X / Ctrl+V / Delete / Ctrl+A из вида. false — не наше, пусть обработает вид.
+	bool NodeCommand(int command);
+protected:
+	struct NodeClip
+	{
+		std::array<OFM8Patch::Operator, OFM8Patch::Operators> ops{};
+		uint8 mask = 0;
+	};
+	static inline std::unique_ptr<const NodeClip> m_nodeClip;  // общий для всех песен
+	void CopyNodes();
+	bool DeleteNodes();
+	bool PasteNodes();
 	int CopyTarget(const Geometry &geo) const;
 	void ToggleGroup(int op);
 	void ShowEnvelope();
