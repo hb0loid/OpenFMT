@@ -278,7 +278,7 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 	, gbLoopSong(conf, UL_("Pattern Editor"), UL_("LoopSong"), true)
 	, gnPatternSpacing(conf, UL_("Pattern Editor"), UL_("Spacing"), 0)
 	, gbPatternVUMeters(conf, UL_("Pattern Editor"), UL_("VU-Meters"), true)
-	, patternChannelScope(conf, UL_("Pattern Editor"), UL_("ChannelScope"), false)
+	, patternChannelScope(conf, UL_("Pattern Editor"), UL_("ChannelScope"), true)
 	, patternChannelScopeHeight(conf, UL_("Pattern Editor"), UL_("ChannelScopeHeight"), 3)
 	, chipsShowScopes(conf, UL_("Pattern Editor"), UL_("ChipsShowScopes"), true)
 	, chipEditorZoom(conf, UL_("Sample Editor"), UL_("ChipEditorZoom"), 1)
@@ -296,7 +296,7 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 	, gnAutoChordWaitTime(conf, UL_("Pattern Editor"), UL_("AutoChordWaitTime"), 60)
 	, orderlistMargins(conf, UL_("Pattern Editor"), UL_("DefaultSequenceMargins"), 0)
 	, rowDisplayOffset(conf, UL_("Pattern Editor"), UL_("RowDisplayOffset"), 0)
-	, patternFont(conf, UL_("Pattern Editor"), UL_("Font"), FontSetting(PATTERNFONT_SMALL, 0))
+	, patternFont(conf, UL_("Pattern Editor"), UL_("Font"), FontSetting(PATTERNFONT_SMALL, 1, FontSetting::Bold))
 	, patternFontDot(conf, UL_("Pattern Editor"), UL_("FontDot"), UL_("."))
 	, effectVisWidth(conf, UL_("Pattern Editor"), UL_("EffectVisWidth"), -1)
 	, effectVisHeight(conf, UL_("Pattern Editor"), UL_("EffectVisHeight"), -1)
@@ -1334,53 +1334,54 @@ void TrackerSettings::FitChipEffectColours(std::array<COLORREF, MAX_MODCOLORS> &
 
 void TrackerSettings::GetDefaultColourScheme(std::array<COLORREF, MAX_MODCOLORS> &colours)
 {
-	colours[MODCOLOR_BACKNORMAL] = RGB(0xFF, 0xFF, 0xFF);
-	colours[MODCOLOR_TEXTNORMAL] = RGB(0x00, 0x00, 0x00);
-	colours[MODCOLOR_BACKCURROW] = RGB(0xC0, 0xC0, 0xC0);
-	colours[MODCOLOR_BACKRECORDROW] = RGB(0xC0, 0xC0, 0xC0);
-	colours[MODCOLOR_TEXTCURROW] = RGB(0x00, 0x00, 0x00);
-	colours[MODCOLOR_BACKSELECTED] = RGB(0x00, 0x00, 0x00);
-	colours[MODCOLOR_TEXTSELECTED] = RGB(0xFF, 0xFF, 0xFF);
-	colours[MODCOLOR_SAMPLE] = RGB(0xFF, 0x00, 0x00);
-	colours[MODCOLOR_BACKPLAYCURSOR] = RGB(0xFF, 0xFF, 0x80);
-	colours[MODCOLOR_TEXTPLAYCURSOR] = RGB(0x00, 0x00, 0x00);
-	colours[MODCOLOR_BACKHILIGHT] = RGB(0xE0, 0xE8, 0xE0);
-	// Effect Colors
-	colours[MODCOLOR_NOTE] = RGB(0x00, 0x00, 0x80);
-	colours[MODCOLOR_INSTRUMENT] = RGB(0x00, 0x80, 0x80);
-	colours[MODCOLOR_VOLUME] = RGB(0x00, 0x80, 0x00);
-	colours[MODCOLOR_PANNING] = RGB(0x00, 0x80, 0x80);
-	colours[MODCOLOR_PITCH] = RGB(0x80, 0x80, 0x00);
-	colours[MODCOLOR_GLOBALS] = RGB(0x80, 0x00, 0x00);
-	colours[MODCOLOR_FXNORMAL] = RGB(0xB0, 0x50, 0xD0);
-	colours[MODCOLOR_FXVOLUME] = RGB(0x1E, 0xA0, 0x46);
-	colours[MODCOLOR_FXCHIP_FM] = RGB(0xC0, 0x30, 0x80);
-	colours[MODCOLOR_FXCHIP_PSG] = RGB(0x20, 0x70, 0xC0);
-	colours[MODCOLOR_FXCHIP_FAMI] = RGB(0xC0, 0x60, 0x10);
-	// VU-Meters
-	colours[MODCOLOR_VUMETER_LO] = RGB(0x00, 0xC8, 0x00);
-	colours[MODCOLOR_VUMETER_MED] = RGB(0xFF, 0xC8, 0x00);
-	colours[MODCOLOR_VUMETER_HI] = RGB(0xE1, 0x00, 0x00);
-	colours[MODCOLOR_VUMETER_LO_VST] = RGB(0x18, 0x96, 0xE1);
-	colours[MODCOLOR_VUMETER_MED_VST] = RGB(0xFF, 0xC8, 0x00);
-	colours[MODCOLOR_VUMETER_HI_VST] = RGB(0xE1, 0x00, 0x00);
-	// Channel separators
-	colours[MODCOLOR_SEPSHADOW] = GetSysColor(COLOR_BTNSHADOW);
-	colours[MODCOLOR_SEPFACE] = GetSysColor(COLOR_BTNFACE);
-	colours[MODCOLOR_SEPHILITE] = GetSysColor(COLOR_BTNHIGHLIGHT);
-	// Pattern blend colour
-	colours[MODCOLOR_BLENDCOLOR] = GetSysColor(COLOR_BTNFACE);
-	// Dodgy commands
-	colours[MODCOLOR_DODGY_COMMANDS] = RGB(0xC0, 0x00, 0x00);
-	// Sample / instrument editor
-	colours[MODCOLOR_BACKSAMPLE] = RGB(0x00, 0x00, 0x00);
-	colours[MODCOLOR_SAMPLESELECTED] = RGB(0xFF, 0xFF, 0xFF);
-	colours[MODCOLOR_BACKENV] = RGB(0x00, 0x00, 0x00);
-	colours[MODCOLOR_ENVELOPES] = RGB(0x00, 0x00, 0xFF);
-	colours[MODCOLOR_ENVELOPE_RELEASE] = RGB(0xFF, 0xFF, 0x00);
-	colours[MODCOLOR_SAMPLE_LOOPMARKER] = RGB(0x30, 0xCC, 0x30);
-	colours[MODCOLOR_SAMPLE_SUSTAINMARKER] = RGB(50, 0xCC, 0xCC);
-	colours[MODCOLOR_SAMPLE_CUEPOINT] = RGB(0xFF, 0xCC, 0x30);
+	// Тёмная схема автора: новые пользователи видят трекер таким же, как на снимках.
+	// Порядок — как в ModColor (Color00 … Color40 в mptrack.ini).
+	static constexpr COLORREF scheme[] =
+	{
+		RGB(0x0C, 0x0E, 0x16),
+		RGB(0x03, 0x77, 0x81),
+		RGB(0x2A, 0x30, 0x48),
+		RGB(0xFF, 0xFF, 0xFF),
+		RGB(0x30, 0x48, 0x78),
+		RGB(0xFF, 0xFF, 0xFF),
+		RGB(0x60, 0xE8, 0x70),
+		RGB(0x44, 0x3C, 0x18),
+		RGB(0xFF, 0xF0, 0xB0),
+		RGB(0x16, 0x1A, 0x28),
+		RGB(0xE8, 0xEC, 0xF4),
+		RGB(0x78, 0xC8, 0xFF),
+		RGB(0x50, 0xE0, 0x90),
+		RGB(0x40, 0xD8, 0xD8),
+		RGB(0xFF, 0xC0, 0x40),
+		RGB(0xFF, 0x60, 0x60),
+		RGB(0x78, 0xC8, 0xFF),
+		RGB(0x30, 0xC0, 0x50),
+		RGB(0xFF, 0xC0, 0x40),
+		RGB(0xFF, 0x50, 0x50),
+		RGB(0x10, 0x12, 0x1C),
+		RGB(0x1E, 0x22, 0x32),
+		RGB(0x3A, 0x42, 0x5C),
+		RGB(0x12, 0x14, 0x1E),
+		RGB(0xFF, 0x30, 0x30),
+		RGB(0x0C, 0x0E, 0x16),
+		RGB(0xFF, 0xFF, 0xFF),
+		RGB(0x0C, 0x0E, 0x16),
+		RGB(0x40, 0xA0, 0xE0),
+		RGB(0xFF, 0xC0, 0x40),
+		RGB(0xFF, 0x50, 0x50),
+		RGB(0xFF, 0xC0, 0x40),
+		RGB(0x50, 0xE0, 0x90),
+		RGB(0x40, 0xD8, 0xD8),
+		RGB(0xFF, 0xC0, 0x40),
+		RGB(0x50, 0x22, 0x2A),
+		RGB(0xC8, 0x90, 0xFF),
+		RGB(0x60, 0xE8, 0x70),
+		RGB(0xF4, 0x48, 0xA7),
+		RGB(0x48, 0x9E, 0xF4),
+		RGB(0xF4, 0x96, 0x48),
+	};
+	static_assert(std::size(scheme) == MAX_MODCOLORS);
+	std::copy(std::begin(scheme), std::end(scheme), colours.begin());
 }
 
 

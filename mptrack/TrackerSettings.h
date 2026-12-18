@@ -143,9 +143,9 @@ enum class PatternSetup : uint32
 	LiveUpdateTreeView         = 0x40000000,  // update active sample / instr icons in treeview
 	SampleSyncOnSeek           = 0x80000000,  // sync sample positions when seeking
 
-	Default = PlayNewNotesWhileRecording | EffectHighlight
+	Default = PlayNewNotesWhileRecording | EffectHighlight | SmoothScrolling | OverflowPaste
 			| CenterActiveRow | DragNDropEdit
-			| FlatToolbarButtons | NoLoudSamplePreview | HighlightBeats
+			| NoLoudSamplePreview | HighlightBeats
 			| HighlightMeasures | ShowPrevNextPattern | ContinuousScrolling
 			| SyncMute | AutoDelayCommands | NoteFadeOnKeyUp
 			| ShowDefaultVolume | LiveUpdateTreeView | SampleSyncOnSeek
