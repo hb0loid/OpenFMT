@@ -1352,12 +1352,22 @@ void CCtrlSamples::OnTbnDropDownToolBar(NMHDR *pNMHDR, LRESULT *pResult)
 	case IDC_SAMPLE_NEW:
 		menu.CreatePopupMenu();
 		menu.AppendMenu(MF_STRING, IDC_SAMPLE_DUPLICATE, ih->GetKeyTextFromCommand(kcSampleDuplicate, m_sndFile.GetSample(m_nSample).uFlags[CHN_ADLIB] ? _T("&Duplicate Instrument") : _T("&Duplicate Sample")));
-		menu.AppendMenu(MF_STRING | (m_sndFile.SupportsOPL() ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPL, ih->GetKeyTextFromCommand(kcSampleInitializeOPL, _T("Initialize &OPL Instrument")));
-		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPN2, _T("Initialize &YM2612 Instrument"));
-		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPM, _T("Initialize Y&M2151 Instrument"));
-		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), ID_SAMPLE_INITOPZ, _T("Initialize YM241&4 Instrument"));
-		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), IDC_SAMPLE_INITPSG, _T("Initialize &PSG Instrument"));
-		menu.AppendMenu(MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED), ID_SAMPLE_INITOFM8, _T("Initialize OFM&8 Instrument"));
+		{
+			// Обычному пользователю — FM-синт OFM8 и PSG. Отдельные FM-чипы (звук
+			// конкретной приставки) убраны в подменю: в импортированных песнях они
+			// остаются как были.
+			const UINT mptOnly = MF_STRING | (m_sndFile.GetType() == MOD_TYPE_MPT ? 0 : MF_DISABLED);
+			menu.AppendMenu(mptOnly, ID_SAMPLE_INITOFM8, _T("New &FM Instrument (OFM8)"));
+			menu.AppendMenu(mptOnly, IDC_SAMPLE_INITPSG, _T("New &PSG Instrument"));
+			CMenu chips;
+			chips.CreatePopupMenu();
+			chips.AppendMenu(MF_STRING | (m_sndFile.SupportsOPL() ? 0 : MF_DISABLED), IDC_SAMPLE_INITOPL, ih->GetKeyTextFromCommand(kcSampleInitializeOPL, _T("&OPL")));
+			chips.AppendMenu(mptOnly, IDC_SAMPLE_INITOPN2, _T("&YM2612"));
+			chips.AppendMenu(mptOnly, IDC_SAMPLE_INITOPM, _T("Y&M2151"));
+			chips.AppendMenu(mptOnly, ID_SAMPLE_INITOPZ, _T("YM241&4"));
+			menu.AppendMenu(MF_SEPARATOR);
+			menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(chips.Detach()), _T("FM &Chips"));
+		}
 		menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, x, y, this);
 		menu.DestroyMenu();
 		break;
