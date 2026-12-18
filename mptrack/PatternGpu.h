@@ -69,12 +69,14 @@ protected:
 		GpuPicture picture;
 		Layout layout;
 		Motion motion;
+		uint64 generation = 0;  // при каком показе нарисована
 	};
 	struct Header
 	{
 		GpuPicture picture;
 		Layout layout;
 		std::vector<ScopeArea> scopes;
+		uint64 generation = 0;
 	};
 
 	CSize TakeNew() override;

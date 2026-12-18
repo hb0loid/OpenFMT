@@ -82,6 +82,8 @@ public:
 	void RevealPrepared();
 	bool IsShown() const { return m_shown; }
 	bool IsPreparing() const { return m_shown && m_deferred; }
+	// Номер текущего показа: растёт при каждом Show. Картинки, отданные до него, устарели.
+	uint64 Generation() const { return m_generation; }
 	bool Usable() const { return !m_failed; }
 	// Первый кадр уже на экране. До него сквозь слой видно то, что нарисовало окно под ним.
 	bool IsLive() const { return m_shown && m_live; }

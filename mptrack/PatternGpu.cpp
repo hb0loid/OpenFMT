@@ -35,6 +35,7 @@ void PatternGpu::EndBody(const Motion &motion)
 	{
 		std::lock_guard<std::mutex> lock{m_mutex};
 		m_body.items[m_body.writing].motion = motion;
+		m_body.items[m_body.writing].generation = Generation();
 		m_body.Publish();
 	}
 	FitWindow(CSize{layout.width, layout.height});
@@ -57,6 +58,7 @@ void PatternGpu::EndHeader(std::vector<ScopeArea> &&scopes)
 	::GdiFlush();
 	std::lock_guard<std::mutex> lock{m_mutex};
 	m_header.items[m_header.writing].scopes = std::move(scopes);
+	m_header.items[m_header.writing].generation = Generation();
 	m_header.Publish();
 }
 
@@ -82,6 +84,10 @@ CSize PatternGpu::TakeNew()
 		newHeader = m_header.Take();
 		const Layout &layout = m_body.items[m_body.reading].layout;
 		size = CSize{layout.width, layout.height};
+		// В начале игры в буферах ещё лежат строки и шапка прошлого показа (там, где
+		// паттерн стоял раньше). Пока окно не нарисовало новые, кадр не выводим.
+		if(m_body.items[m_body.reading].generation != Generation() || m_header.items[m_header.reading].generation != Generation())
+			size = {};
 	}
 	if(newHeader)
 	{
