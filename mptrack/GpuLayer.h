@@ -118,6 +118,9 @@ private:
 	// A hidden layer can keep its old swap chain. Reveal only a frame from the new activation.
 	std::atomic<bool> m_deferred{false};
 	std::atomic<uint64> m_generation{0}, m_presentedGeneration{0};
+	std::atomic<uint64> m_presents{0};  // кадров, ушедших на экран
+	uint64 m_peekPresents = 0;
+	bool m_peeking = false;  // окно открыто точкой, ждём свежих кадров
 
 	int64 m_lastShownAt = 0, m_lastFrame = 0;
 	double m_framePeriod = 0.0;

@@ -139,6 +139,7 @@ void GpuLayer::Show(bool show, bool defer)
 	m_shown = show;
 	++m_generation;
 	m_live = false;
+	m_peeking = false;
 	m_deferred = show && defer;
 	if(show && !defer)
 	{
@@ -173,6 +174,20 @@ void GpuLayer::RevealPrepared()
 {
 	if(!m_shown || !m_deferred || m_presentedGeneration != m_generation || !m_live)
 		return;
+	// Скрытое окно DWM не показывает: после появления на экране сперва висит
+	// последний кадр, показанный ещё в прошлый раз (где паттерн стоял тогда), пока
+	// не придёт новый. Поэтому окно сначала открывается точкой 1×1 и разворачивается,
+	// только когда в открытое окно ушли два свежих кадра.
+	if(!m_peeking)
+	{
+		m_peeking = true;
+		m_peekPresents = m_presents;
+		m_window.SetWindowPos(&CWnd::wndTop, 0, 0, 1, 1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+		return;
+	}
+	if(m_presents < m_peekPresents + 2)
+		return;
+	m_peeking = false;
 	CRect client;
 	m_window.GetParent()->GetClientRect(&client);
 	m_window.SetWindowPos(&CWnd::wndTop, 0, 0, client.Width(), client.Height(), SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -182,7 +197,7 @@ void GpuLayer::RevealPrepared()
 
 void GpuLayer::FitWindow(CSize size)
 {
-	if(!m_shown)
+	if(!m_shown || m_deferred)
 		return;
 	CRect window;
 	m_window.GetWindowRect(&window);
@@ -254,6 +269,7 @@ void GpuLayer::Run()
 		{
 			m_presentedGeneration = generation;
 			m_live = true;
+			m_presents++;
 		}
 		for(uint32 skip = m_every; skip > 1 && !m_stop; skip--)
 			::DwmFlush();
