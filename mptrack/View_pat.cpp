@@ -3187,6 +3187,64 @@ void CViewPattern::SetChannelEffectColumns(CHANNELINDEX chn, uint8 numColumns, b
 }
 
 
+// Прячет всё, что в песне не занято: колонки эффектов по каналам (по числу
+// реально занятых), колонки инструмента и громкости — если их нет нигде.
+// Занятое, наоборот, показывается. Ширины каналов — один шаг отмены.
+void CViewPattern::CompactColumns()
+{
+	CModDoc *modDoc = GetDocument();
+	if(modDoc == nullptr)
+		return;
+	CSoundFile &sndFile = modDoc->GetSoundFile();
+	const CHANNELINDEX numChannels = sndFile.GetNumChannels();
+	std::vector<uint8> used(numChannels, 0);
+	bool anyInstr = false, anyVolume = false;
+	for(const auto &pat : sndFile.Patterns)
+	{
+		if(!pat.IsValid())
+			continue;
+		for(ROWINDEX row = 0; row < pat.GetNumRows(); row++)
+		{
+			for(CHANNELINDEX chn = 0; chn < numChannels; chn++)
+			{
+				const ModCommand &m = *pat.GetpModCommand(row, chn);
+				if(m.IsPcNote())
+				{
+					anyInstr = anyVolume = true;
+					used[chn] = std::max(used[chn], uint8(1));
+					continue;
+				}
+				anyInstr |= m.instr != 0;
+				anyVolume |= m.volcmd != VOLCMD_NONE;
+				for(uint8 slot = used[chn]; slot < ModCommand::Effects(); slot++)
+				{
+					if(m.GetEffect(slot).first != CMD_NONE)
+						used[chn] = slot + 1;
+				}
+			}
+		}
+	}
+	bool changed = false;
+	for(CHANNELINDEX chn = 0; chn < numChannels; chn++)
+		changed |= sndFile.ChnSettings[chn].effectColumns != used[chn];
+	if(changed)
+	{
+		modDoc->GetPatternUndo().PrepareChannelUndo(0, numChannels, "Compact Columns");
+		for(CHANNELINDEX chn = 0; chn < numChannels; chn++)
+			sndFile.ChnSettings[chn].effectColumns = used[chn];
+		modDoc->SetModified();
+	}
+	auto visible = m_visibleColumns;
+	visible.set(PatternCursor::instrColumn, anyInstr);
+	visible.set(PatternCursor::volumeColumn, anyVolume);
+	visible.set(PatternCursor::effectColumn);
+	visible.set(PatternCursor::effectColumn2);  // число колонок решает сам канал
+	UpdateVisibileColumns(visible);
+	CheckChannelLayout();
+	modDoc->UpdateAllViews(nullptr, GeneralHint().Channels(), nullptr);
+}
+
+
 void CViewPattern::OnEffectColumns(UINT id)
 {
 	SetChannelEffectColumns(m_MenuCursor.GetChannel(), static_cast<uint8>(id - ID_PATTERN_EFFECTCOLS_1 + 1), true);
@@ -4981,6 +5039,10 @@ LRESULT CViewPattern::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 
 	case VIEWMSG_SETDETAIL:
 		UpdateVisibileColumns(lParam);
+		break;
+
+	case VIEWMSG_COMPACTCOLUMNS:
+		CompactColumns();
 		break;
 	case VIEWMSG_DOSCROLL:
 		OnMouseWheel(0, static_cast<short>(lParam), CPoint(0, 0));

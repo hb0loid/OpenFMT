@@ -1391,6 +1391,8 @@ void CCtrlPatterns::OnTbnDropDownToolBar(NMHDR *pNMHDR, LRESULT *pResult)
 
 	case ID_PATTERNDETAIL_DROPDOWN:
 		menu.CreatePopupMenu();
+		menu.AppendMenu(MF_STRING, ID_PATTERNDETAIL_DROPDOWN, _T("&Compact Columns"));
+		menu.AppendMenu(MF_SEPARATOR, 0, _T(""));
 		menu.AppendMenu(MF_STRING | (visibleColumns[PatternCursor::instrColumn] ? MF_CHECKED : 0), ID_PATTERNDETAIL_INSTR, ih->GetKeyTextFromCommand(kcToggleVisibilityInstrColumn, _T("Show &Instrument Column")));
 		menu.AppendMenu(MF_STRING | (visibleColumns[PatternCursor::volumeColumn] ? MF_CHECKED : 0), ID_PATTERNDETAIL_VOLUME, ih->GetKeyTextFromCommand(kcToggleVisibilityVolumeColumn, _T("Show &Volume Column")));
 		menu.AppendMenu(MF_STRING | (visibleColumns[PatternCursor::effectColumn] ? MF_CHECKED : 0), ID_PATTERNDETAIL_EFFECT, ih->GetKeyTextFromCommand(kcToggleVisibilityEffectColumn, _T("Show &Effect Column")));
@@ -1405,15 +1407,8 @@ void CCtrlPatterns::OnTbnDropDownToolBar(NMHDR *pNMHDR, LRESULT *pResult)
 
 void CCtrlPatterns::OnDetailSwitch()
 {
-	// Cycle through all bit combinations
-	// Перебираются только первые шесть колонок (нота..первый параметр и буква
-	// второго эффекта); остальные дополнительные колонки повторяют вторую.
-	auto visibleColumns = std::bitset<PatternCursor::numColumns>{static_cast<unsigned long>((SendViewMessage(VIEWMSG_GETDETAIL) & 0x7F) + 1)};
-	visibleColumns.set(PatternCursor::noteColumn);
-	visibleColumns.set(PatternCursor::paramColumn, visibleColumns[PatternCursor::effectColumn]);
-	for(int col = PatternCursor::paramColumn2; col <= PatternCursor::lastColumn; col++)
-		visibleColumns.set(col, visibleColumns[PatternCursor::effectColumn2]);
-	SendViewMessage(VIEWMSG_SETDETAIL, visibleColumns.to_ulong());
+	// Спрятать всё незанятое, показать занятое.
+	SendViewMessage(VIEWMSG_COMPACTCOLUMNS);
 	SwitchToViewIfMouse();
 }
 
@@ -1520,7 +1515,7 @@ CString CCtrlPatterns::GetToolTipText(UINT id, HWND) const
 	case ID_PATTERN_PROPERTIES: s = _T("Pattern Properties"); cmd = kcShowPatternProperties; break;
 	case ID_PATTERN_EXPAND: s = _T("Expand Pattern"); cmd = kcPatternExpand; break;
 	case ID_PATTERN_SHRINK: s = _T("Shrink Pattern"); cmd = kcPatternShrink; break;
-	case ID_PATTERNDETAIL_DROPDOWN: s = _T("Change Pattern Detail Level"); break;
+	case ID_PATTERNDETAIL_DROPDOWN: s = _T("Compact Columns: hide unused columns"); break;
 	case ID_OVERFLOWPASTE: s = _T("Toggle Overflow Paste"); cmd = kcToggleOverflowPaste; break;
 	case IDC_PATTERN_LOOP: s = _T("Toggle Loop Pattern"); cmd = kcChangeLoopStatus; break;
 	case IDC_PATTERN_FOLLOWSONG: s = _T("Toggle Follow Song"); cmd = kcToggleFollowSong; break;

@@ -303,6 +303,7 @@ public:
 	// скрыты, а выбрано больше одной — они снова включаются. prepareUndo:
 	// снять шаг отмены (при перетаскивании края он снимается один раз заранее).
 	void SetChannelEffectColumns(CHANNELINDEX chn, uint8 numColumns, bool prepareUndo);
+	void CompactColumns();
 	// Канал, правый край шапки которого под точкой (для перетаскивания), или CHANNELINDEX_INVALID.
 	CHANNELINDEX GetResizeEdgeChannel(CPoint point) const;
 	int GetRowHeight() const { return m_szCell.cy; }
