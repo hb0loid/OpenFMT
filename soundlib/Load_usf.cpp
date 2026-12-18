@@ -1,7 +1,7 @@
 /*
  * Load_usf.cpp
  * ------------
- * Purpose: Import Nintendo 64 USF and MiniUSF: mixer voices as channels, or stereo audio.
+ * Purpose: Import Nintendo 64 USF and MiniUSF: mixer voices laid out by instrument, or stereo audio.
  * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
  */
 
@@ -803,23 +803,81 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 		const ROWINDEX numRows = static_cast<ROWINDEX>(std::max(1.0, std::ceil(totalSeconds / rowSeconds - 1e-6)));
 		const auto semitones = [&](uint32 pitch) { return 12.0 * std::log2(pitch / 65536.0 * tracer.aiRate); };
 
-		// Каналы — голоса, в порядке первой ноты.
-		std::map<uint32, CHANNELINDEX> channelOf;
-		for(const auto &task : tracer.tasks)
+		const size_t numInstruments = std::min<size_t>(tracer.instruments.size(), MAX_SAMPLES - 1);
+		// Каналы — по инструментам: голос микшера N64 берёт любую ноту любого
+		// инструмента, поэтому ноты раскладываются заново. У каждого инструмента
+		// свои каналы (столько, сколько его нот звучит разом), нота идёт
+		// в первый свободный. Инструменты — в порядке первой ноты.
+		std::vector<CHANNELINDEX> channelOf(tracer.notes.size(), CHANNELINDEX_INVALID);
+		std::vector<size_t> channelInstrument;
+		CHANNELINDEX numChannels = 0;
 		{
-			if(task.time >= totalSeconds)
-				break;
-			for(const auto &ev : task.voices)
-				if(ev.note != SIZE_MAX && tracer.notes[ev.note].instrument != SIZE_MAX && !channelOf.count(ev.voice))
-					channelOf.emplace(ev.voice, static_cast<CHANNELINDEX>(channelOf.size()));
+			struct Span
+			{
+				double first = -1.0, last = -1.0;
+			};
+			std::vector<Span> span(tracer.notes.size());
+			std::vector<size_t> order;
+			for(const auto &task : tracer.tasks)
+			{
+				if(task.time >= totalSeconds)
+					break;
+				for(const auto &ev : task.voices)
+				{
+					if(ev.note == SIZE_MAX || tracer.notes[ev.note].instrument >= numInstruments)
+						continue;
+					Span &sp = span[ev.note];
+					if(sp.first < 0.0)
+					{
+						sp.first = task.time;
+						order.push_back(ev.note);
+					}
+					sp.last = task.time;
+				}
+			}
+			// Канал свободен, если его прошлая нота отзвучала до начала новой.
+			std::vector<std::vector<size_t>> slots(numInstruments);  // номера слотов по инструменту
+			std::vector<double> slotBusy;
+			std::vector<size_t> slotOf(tracer.notes.size(), SIZE_MAX);
+			std::vector<size_t> instrumentOrder;
+			for(const size_t n : order)
+			{
+				const size_t ins = tracer.notes[n].instrument;
+				if(slots[ins].empty())
+					instrumentOrder.push_back(ins);
+				size_t found = SIZE_MAX;
+				for(const size_t s : slots[ins])
+					if(slotBusy[s] < span[n].first)
+					{
+						found = s;
+						break;
+					}
+				if(found == SIZE_MAX)
+				{
+					found = slotBusy.size();
+					slotBusy.push_back(0.0);
+					slots[ins].push_back(found);
+				}
+				slotBusy[found] = span[n].last;
+				slotOf[n] = found;
+			}
+			if(slotBusy.empty() || slotBusy.size() > MAX_BASECHANNELS)
+				return false;
+			std::vector<CHANNELINDEX> channelOfSlot(slotBusy.size());
+			for(const size_t ins : instrumentOrder)
+				for(const size_t s : slots[ins])
+				{
+					channelOfSlot[s] = numChannels++;
+					channelInstrument.push_back(ins);
+				}
+			for(size_t n = 0; n < tracer.notes.size(); n++)
+				if(slotOf[n] != SIZE_MAX)
+					channelOf[n] = channelOfSlot[slotOf[n]];
 		}
-		if(channelOf.empty() || channelOf.size() > MAX_BASECHANNELS)
-			return false;
 
 		// Высота нот: у каждого инструмента нота до-5 выбирается так, чтобы
 		// начала нот ложились на полутоны (круговое среднее дробных частей),
 		// и как можно ближе к средней высоте его нот.
-		const size_t numInstruments = std::min<size_t>(tracer.instruments.size(), MAX_SAMPLES - 1);
 		std::vector<double> notePitch(tracer.notes.size(), std::numeric_limits<double>::quiet_NaN());
 		for(const auto &task : tracer.tasks)
 			for(const auto &ev : task.voices)
@@ -868,7 +926,6 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 				bend[ins] = std::max(bend[ins], std::abs(semitones(ev.pitch) - base));
 			}
 
-		const CHANNELINDEX numChannels = static_cast<CHANNELINDEX>(channelOf.size());
 		InitializeGlobals(MOD_TYPE_MPT, numChannels);
 		m_playBehaviour = GetDefaultPlaybackBehaviour(MOD_TYPE_MPT);
 		m_playBehaviour.set(kFurnacePersistentFinetune);
@@ -926,6 +983,8 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 			pwd[i] = std::clamp(static_cast<int>(std::ceil(bend[i] + 1e-3)), 1, 24);
 			instrument->midiPWD = static_cast<int8>(pwd[i]);
 		}
+		for(CHANNELINDEX c = 0; c < numChannels; c++)
+			ChnSettings[c].szName = m_szNames[static_cast<SAMPLEINDEX>(channelInstrument[c] + 1)];
 
 		// Строки: что поставить в клетку канала. Если в одну строку попали
 		// два кадра, начало ноты не теряется, остальное — от последнего.
@@ -959,10 +1018,9 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 			std::set<CHANNELINDEX> seen;
 			for(const auto &ev : task.voices)
 			{
-				const auto it = channelOf.find(ev.voice);
-				if(it == channelOf.end() || ev.note == SIZE_MAX)
+				if(ev.note == SIZE_MAX || channelOf[ev.note] == CHANNELINDEX_INVALID)
 					continue;
-				const CHANNELINDEX c = it->second;
+				const CHANNELINDEX c = channelOf[ev.note];
 				ChannelState &cs = chn[c];
 				const size_t ins = tracer.notes[ev.note].instrument;
 				if(ins >= numInstruments)
@@ -1011,7 +1069,7 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 					want.pan = (l + r) > 0 ? std::clamp(static_cast<int>(std::lround(r / (l + r) * 256.0)), 0, 255) : -1;
 				}
 			}
-			// Голос, пропавший из кадра, молчит.
+			// Нота, пропавшая из кадра, молчит.
 			for(CHANNELINDEX c = 0; c < numChannels; c++)
 				if(chn[c].note != SIZE_MAX && !seen.count(c))
 				{
