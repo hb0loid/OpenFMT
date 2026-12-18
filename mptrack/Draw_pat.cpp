@@ -734,6 +734,18 @@ void CViewPattern::DrawVolumeCommand(int x, int y, const ModCommand &mc, std::op
 
 void CViewPattern::OnDraw(CDC *pDC)
 {
+	if(GpuActive() && !GpuWanted())
+		HideGpu();
+	const bool gpu = GpuActive();
+	// Keep the ordinary drawing current while the first GPU frame is being prepared.
+	if(gpu && m_gpu->IsPreparing())
+		DrawPatternFrame(pDC, false);
+	DrawPatternFrame(pDC, gpu);
+}
+
+
+void CViewPattern::DrawPatternFrame(CDC *pDC, bool gpu)
+{
 	CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
 	CHAR s[256];
 	CRect rcClient, rect, rc;
@@ -759,9 +771,6 @@ void CViewPattern::OnDraw(CDC *pDC)
 	CRect clipRect;
 	pDC->GetClipBox(clipRect);
 
-	if(GpuActive() && !GpuWanted())
-		HideGpu();
-	const bool gpu = GpuActive();
 	PatternGpu::Layout gpuLayout;
 	std::vector<PatternGpu::ScopeArea> gpuScopes;
 

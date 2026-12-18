@@ -77,8 +77,11 @@ public:
 	virtual ~GpuLayer() { Stop(); }
 
 	bool Start(CWnd &parent, StreamClock &clock);
-	void Show(bool show);
+	void Show(bool show, bool defer = false);
+	void StartPrepared();
+	void RevealPrepared();
 	bool IsShown() const { return m_shown; }
+	bool IsPreparing() const { return m_shown && m_deferred; }
 	bool Usable() const { return !m_failed; }
 	// Первый кадр уже на экране. До него сквозь слой видно то, что нарисовало окно под ним.
 	bool IsLive() const { return m_shown && m_live; }
@@ -110,6 +113,9 @@ private:
 	std::atomic<bool> m_stop{false}, m_running{false}, m_failed{false}, m_live{false};
 	std::atomic<uint32> m_every{1};
 	bool m_shown = false;
+	// A hidden layer can keep its old swap chain. Reveal only a frame from the new activation.
+	std::atomic<bool> m_deferred{false};
+	std::atomic<uint64> m_generation{0}, m_presentedGeneration{0};
 
 	int64 m_lastShownAt = 0, m_lastFrame = 0;
 	double m_framePeriod = 0.0;

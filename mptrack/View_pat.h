@@ -459,6 +459,7 @@ public:
 public:
 	//{{AFX_VIRTUAL(CViewPattern)
 	void OnDraw(CDC *) override;
+	void DrawPatternFrame(CDC *pDC, bool gpu);
 	void OnInitialUpdate() override;
 	void OnDPIChanged() override;
 	BOOL OnScrollBy(CSize sizeScroll, BOOL bDoScroll = TRUE) override;

@@ -132,12 +132,15 @@ bool GpuLayer::Start(CWnd &parent, StreamClock &clock)
 }
 
 
-void GpuLayer::Show(bool show)
+void GpuLayer::Show(bool show, bool defer)
 {
 	if(show == m_shown || !m_hwnd)
 		return;
 	m_shown = show;
-	if(show)
+	++m_generation;
+	m_live = false;
+	m_deferred = show && defer;
+	if(show && !defer)
 	{
 		CRect client;
 		m_window.GetParent()->GetClientRect(&client);
@@ -148,9 +151,32 @@ void GpuLayer::Show(bool show)
 	}
 	{
 		std::lock_guard<std::mutex> lock{m_mutex};
-		m_running = show;
+		m_running = show && !defer;
 	}
 	m_wake.notify_all();
+}
+
+
+void GpuLayer::StartPrepared()
+{
+	if(!m_shown || !m_deferred)
+		return;
+	{
+		std::lock_guard<std::mutex> lock{m_mutex};
+		m_running = true;
+	}
+	m_wake.notify_all();
+}
+
+
+void GpuLayer::RevealPrepared()
+{
+	if(!m_shown || !m_deferred || m_presentedGeneration != m_generation || !m_live)
+		return;
+	CRect client;
+	m_window.GetParent()->GetClientRect(&client);
+	m_window.SetWindowPos(&CWnd::wndTop, 0, 0, client.Width(), client.Height(), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+	m_deferred = false;
 }
 
 
@@ -186,13 +212,17 @@ void GpuLayer::Run()
 		if(m_stop)
 			break;
 		// Вкладка скрыта или окно свёрнуто: показывать некому, но слой ещё может понадобиться.
-		if(device && (!::IsWindowVisible(m_hwnd) || ::IsIconic(::GetAncestor(m_hwnd, GA_ROOT))))
+		if(device && ((!m_deferred && !::IsWindowVisible(m_hwnd)) || ::IsIconic(::GetAncestor(m_hwnd, GA_ROOT))))
 		{
 			::Sleep(30);
 			continue;
 		}
-		if(device)
+		// Hidden swap chains may not signal frame latency until visible again.
+		if(device && (!m_deferred || m_presentedGeneration == m_generation))
 			::WaitForSingleObject(device->frameReady, 100);
+		const uint64 generation = m_generation;
+		if(!m_running)
+			continue;
 		const CSize size = TakeNew();
 		if(size.cx <= 0 || size.cy <= 0)
 		{
@@ -211,7 +241,11 @@ void GpuLayer::Run()
 			m_failed = true;
 			break;
 		}
-		m_live = true;
+		if(generation == m_generation && m_running)
+		{
+			m_presentedGeneration = generation;
+			m_live = true;
+		}
 		for(uint32 skip = m_every; skip > 1 && !m_stop; skip--)
 			::DwmFlush();
 	}

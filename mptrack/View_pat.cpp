@@ -4140,12 +4140,20 @@ void CViewPattern::OnDisplayFrame()
 		{
 			if(!m_gpu->IsShown())
 			{
-				m_gpu->Show(true);
+				// The hidden GPU window still owns its previous swap chain until
+				// a fresh body and header are presented.
+				m_gpu->Show(true, true);
 				InvalidatePattern(true, true);
+				UpdateWindow();
+				m_gpu->StartPrepared();
 			}
-			m_drawnSmoothOffset = GetSmoothScrollOffset();
+			const int offset = GetSmoothScrollOffset();
+			if(m_gpu->IsPreparing() && offset != m_drawnSmoothOffset)
+				InvalidatePattern(true, true);
+			m_drawnSmoothOffset = offset;
 			m_gpu->SetMotion(GpuMotion());
 			UpdateWindow();  // Новая строка — сразу, не дожидаясь очереди сообщений
+			m_gpu->RevealPrepared();
 			return;
 		}
 	} else
