@@ -217,8 +217,12 @@ void GpuLayer::Run()
 			::Sleep(30);
 			continue;
 		}
-		// Hidden swap chains may not signal frame latency until visible again.
-		if(device && (!m_deferred || m_presentedGeneration == m_generation))
+		// Скрытая цепочка кадров не сообщает о готовности, и ожидание длилось 100 мс:
+		// слой открывался с кадром, отставшим на несколько кадров, и паттерн на миг
+		// прыгал назад. Пока слой готовится, кадры идут в такт монитору без ожидания.
+		if(device && m_deferred)
+			::DwmFlush();
+		else if(device)
 			::WaitForSingleObject(device->frameReady, 100);
 		const uint64 generation = m_generation;
 		if(!m_running)
