@@ -734,13 +734,30 @@ void CViewPattern::DrawVolumeCommand(int x, int y, const ModCommand &mc, std::op
 
 void CViewPattern::OnDraw(CDC *pDC)
 {
-	if(GpuActive() && !GpuWanted())
-		HideGpu();
-	const bool gpu = GpuActive();
+	// Слой видеокарты убирается только поверх уже готовой обычной картинки:
+	// иначе после остановки на кадр открывалось то, что окно рисовало само в
+	// последний раз (в начале игры), и паттерн дёргался туда.
+	if(GpuActive() && !GpuWanted() && !m_gpuHiding)
+	{
+		m_gpuHiding = true;
+		m_gpuHidePaints = 0;
+		m_drawnState.reset();
+		InvalidatePattern(true, true);
+	}
+	const bool gpu = GpuActive() && !m_gpuHiding;
 	// Keep the ordinary drawing current while the first GPU frame is being prepared.
 	if(gpu && m_gpu->IsPreparing())
 		DrawPatternFrame(pDC, false);
 	DrawPatternFrame(pDC, gpu);
+	if(m_gpuHiding)
+	{
+		// Слой снова нужен — не прячем. Иначе прячем после перерисовки целиком,
+		// которую заказали выше (эта могла захватить только часть окна).
+		if(GpuWanted())
+			m_gpuHiding = false;
+		else if(++m_gpuHidePaints > 1)
+			FinishHideGpu();
+	}
 }
 
 

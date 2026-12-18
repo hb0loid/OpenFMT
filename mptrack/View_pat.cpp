@@ -4120,9 +4120,25 @@ void CViewPattern::HideGpu()
 {
 	if(!GpuActive())
 		return;
-	m_gpu->Show(false);
-	m_drawnState.reset();
-	InvalidatePattern(true, true);
+	if(!m_gpuHiding)
+	{
+		m_gpuHiding = true;
+		m_drawnState.reset();
+		InvalidatePattern(true, true);
+	}
+	// Сначала обычная картинка целиком под слоем, потом слой прячется.
+	m_gpuHidePaints = 1;
+	UpdateWindow();
+	if(m_gpuHiding)
+		FinishHideGpu();
+}
+
+
+void CViewPattern::FinishHideGpu()
+{
+	m_gpuHiding = false;
+	if(GpuActive())
+		m_gpu->Show(false);
 }
 
 

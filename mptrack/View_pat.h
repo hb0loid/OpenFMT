@@ -152,6 +152,9 @@ protected:
 	std::unique_ptr<PatternGpu> m_gpu;
 	bool GpuWanted() const;
 	bool GpuActive() const { return m_gpu && m_gpu->IsShown(); }
+	bool m_gpuHiding = false;
+	int m_gpuHidePaints = 0;  // слой уходит: обычная картинка рисуется под ним
+	void FinishHideGpu();
 	void HideGpu();
 	PatternGpu::Motion GpuMotion() const;
 	void DrawScopeLabel(HDC hdc, const CRect &inner, const char *label, COLORREF shadowColor, COLORREF textColor, int shadowTop, int textTop);
