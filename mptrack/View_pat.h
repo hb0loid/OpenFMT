@@ -166,6 +166,7 @@ protected:
 	int m_nXScroll = 0, m_nYScroll = 0;
 	int m_ledWidth = 0, m_ledHeight = 0;
 	int m_vuMeterBaseWidth = 0;    // По какой ширине канала построены столбики громкости
+	int m_mainEffectWidth = 0;     // Основная колонка эффектов с параметром, если видна
 	int m_effectSlotWidth = 0;     // Ширина одной пары колонок дополнительного эффекта (буква + параметр)
 	std::vector<uint8> m_channelLayout;  // Число колонок эффектов по каналам на момент последнего пересчёта
 	// Перетаскивание правого края шапки канала: меняет число колонок эффектов.
@@ -265,9 +266,13 @@ public:
 	int GetYScrollPos() const { return m_nYScroll; }
 	// Ширина канала на экране. m_szCell.cx — ширина канала со всеми четырьмя
 	// колонками эффектов; каждая недостающая колонка убирает m_effectSlotWidth.
-	int GetChannelWidth(CHANNELINDEX chn) const { return m_szCell.cx - ExtraEffectsShown() * (ModCommand::NumEffects - GetEffectColumns(chn)) * m_effectSlotWidth; }
+	int GetChannelWidth(CHANNELINDEX chn) const { return GetChannelWidthFor(GetEffectColumns(chn)); }
 	// Ширина канала с заданным числом колонок эффектов.
-	int GetChannelWidthFor(uint8 numEffects) const { return m_szCell.cx - ExtraEffectsShown() * (ModCommand::NumEffects - numEffects) * m_effectSlotWidth; }
+	// Ноль колонок прячет и основную колонку эффектов.
+	int GetChannelWidthFor(uint8 numEffects) const
+	{
+		return m_szCell.cx - ExtraEffectsShown() * (ModCommand::NumEffects - std::max(numEffects, uint8(1))) * m_effectSlotWidth - (numEffects ? 0 : m_mainEffectWidth);
+	}
 	// Показаны ли дополнительные колонки эффектов вообще (общая настройка).
 	int ExtraEffectsShown() const { return m_visibleColumns[PatternCursor::effectColumn2] ? 1 : 0; }
 	// Суммарная ширина каналов [first, last). Для first > last — со знаком минус.
@@ -277,7 +282,7 @@ public:
 	// Сколько колонок эффектов канал показывает (1..4) по своей настройке.
 	uint8 GetEffectColumns(CHANNELINDEX chn) const;
 	// Сколько их видно на самом деле: при скрытых дополнительных колонках — одна.
-	uint8 GetVisibleEffectColumns(CHANNELINDEX chn) const { return ExtraEffectsShown() ? GetEffectColumns(chn) : uint8(1); }
+	uint8 GetVisibleEffectColumns(CHANNELINDEX chn) const { return ExtraEffectsShown() ? GetEffectColumns(chn) : std::min(GetEffectColumns(chn), uint8(1)); }
 	// Видна ли колонка в данном канале: общая видимость плюс число колонок канала.
 	bool IsColumnVisible(CHANNELINDEX chn, PatternCursor::Columns column) const
 	{

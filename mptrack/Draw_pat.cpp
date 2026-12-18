@@ -206,6 +206,7 @@ bool CViewPattern::UpdateSizes()
 	// Пара колонок одного дополнительного эффекта: столько точек теряет канал
 	// за каждую колонку эффектов меньше четырёх.
 	m_effectSlotWidth = pfnt->nEltWidths[PatternCursor::effectColumn2] + pfnt->nEltWidths[PatternCursor::paramColumn2];
+	m_mainEffectWidth = m_visibleColumns[PatternCursor::effectColumn] ? pfnt->nEltWidths[PatternCursor::effectColumn] + pfnt->nEltWidths[PatternCursor::paramColumn] : 0;
 
 	m_szHeader.cx = MulDiv(m_szHeader.cx, m_dpi, 96);
 	m_szHeader.cy = MulDiv(m_szHeader.cy, m_dpi, 96);
@@ -240,7 +241,7 @@ uint8 CViewPattern::GetEffectColumns(CHANNELINDEX chn) const
 	const CSoundFile *sndFile = GetSoundFile();
 	if(sndFile == nullptr || chn >= sndFile->GetNumChannels())
 		return ModCommand::NumEffects;
-	return std::clamp(sndFile->ChnSettings[chn].effectColumns, uint8(1), ModCommand::NumEffects);
+	return std::min(sndFile->ChnSettings[chn].effectColumns, ModCommand::NumEffects);
 }
 
 
@@ -1456,7 +1457,7 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 			int x = 0, xClear = 0, bk_col, tx_col, col_sel, fx_col;
 			const UINT nColumnWidth = GetChannelWidth(static_cast<CHANNELINDEX>(col));
 			// Вторая пара колонок эффектов: видна ли она в этом канале.
-			const uint8 numEffectsShown = (m_visibleColumns[PatternCursor::effectColumn2]) ? GetEffectColumns(static_cast<CHANNELINDEX>(col)) : uint8(1);
+			const uint8 numEffectsShown = GetVisibleEffectColumns(static_cast<CHANNELINDEX>(col));
 
 			const ModCommand *m = pattern.GetpModCommand(row, static_cast<CHANNELINDEX>(col));
 
@@ -1508,7 +1509,7 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 				bk_col = MODCOLOR_BACKSELECTED;
 			}
 			// Speedup: Empty command which is either not or fully selected
-			if (m->IsEmpty() && ((!col_sel) || (col_sel == COLUMN_BITS_ALLCOLUMNS)) && allColumnsConsecutive)
+			if (m->IsEmpty() && ((!col_sel) || (col_sel == COLUMN_BITS_ALLCOLUMNS)) && allColumnsConsecutive && numEffectsShown)
 			{
 				m_Dib.SetTextColor(tx_col, bk_col);
 				// "Чистый" образец строки в картинке шрифта нарисован на пять
@@ -1617,7 +1618,7 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 			}
 			xClear += pfnt->nEltWidths[2];
 			// Command & param
-			if (m_visibleColumns[PatternCursor::effectColumn])
+			if (m_visibleColumns[PatternCursor::effectColumn] && numEffectsShown)
 			{
 				const bool isPCnote = m->IsPcNote();
 				uint16 val = m->GetValueEffectCol();

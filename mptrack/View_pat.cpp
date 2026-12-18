@@ -1887,13 +1887,17 @@ void CViewPattern::OnMouseMove(UINT nFlags, CPoint point)
 		}
 		// Число колонок — по ближайшему краю: канал с n колонками кончается
 		// на ширине канала с одной плюс (n - 1) пар колонок.
+		// Край ставится туда, где он ближе всего к мыши; ноль колонок прячет и основную.
 		const int left = GetChannelLeft(m_resizeChannel);
-		const int widthOne = ExtraEffectsShown() ? GetChannelWidthFor(1) : m_szCell.cx;
-		const int dx = point.x - left - widthOne;
-		int numColumns = 1;
-		if(dx > 0 && m_effectSlotWidth > 0)
-			numColumns = 1 + (dx + m_effectSlotWidth / 2) / m_effectSlotWidth;
-		numColumns = std::clamp(numColumns, 1, static_cast<int>(ModCommand::NumEffects));
+		const bool extra = ExtraEffectsShown() != 0;
+		int numColumns = 0;
+		for(int n = 1; n <= (extra ? ModCommand::NumEffects : 1); n++)
+		{
+			if(std::abs(left + GetChannelWidthFor(static_cast<uint8>(n)) - point.x) < std::abs(left + GetChannelWidthFor(static_cast<uint8>(numColumns)) - point.x))
+				numColumns = n;
+		}
+		if(!extra && point.x > left + GetChannelWidthFor(1) + m_effectSlotWidth / 2)
+			numColumns = 2;  // тянут дальше одной — включаются дополнительные
 		if(numColumns != GetVisibleEffectColumns(m_resizeChannel))
 			SetChannelEffectColumns(m_resizeChannel, static_cast<uint8>(numColumns), false);
 		return;
@@ -3151,7 +3155,7 @@ void CViewPattern::SetChannelEffectColumns(CHANNELINDEX chn, uint8 numColumns, b
 	CModDoc *modDoc = GetDocument();
 	if(modDoc == nullptr || chn >= modDoc->GetNumChannels())
 		return;
-	numColumns = std::clamp(numColumns, uint8(1), ModCommand::NumEffects);
+	numColumns = std::min(numColumns, ModCommand::NumEffects);
 	CSoundFile &sndFile = modDoc->GetSoundFile();
 	// Выбрано больше одной колонки, а дополнительные скрыты: их надо
 	// включить, иначе выбор ничего не покажет. Но тогда остальные каналы

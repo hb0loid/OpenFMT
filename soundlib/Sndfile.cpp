@@ -749,12 +749,12 @@ bool CSoundFile::CreateInternal(FileReader file, ModLoadingFlags loadFlags)
 
 #ifdef MODPLUG_TRACKER
 	// Ширина каналов не записана в файле: показываем столько колонок
-	// эффектов, сколько в канале реально занято (хотя бы одну).
+	// эффектов, сколько в канале реально занято (ни одной, если эффектов нет).
 	if(!m_effectColumnsFromFile)
 	{
 		for(CHANNELINDEX chn = 0; chn < GetNumChannels(); chn++)
 		{
-			uint8 used = 1;
+			uint8 used = 0;
 			for(const auto &pat : Patterns)
 			{
 				if(!pat.IsValid())

@@ -323,7 +323,7 @@ struct ModChannelSettings
 	// Сколько колонок эффектов канал показывает в редакторе узоров: 1..4.
 	// Только отображение: данные второго слота хранятся и играют всегда.
 	// Новый канал — одна колонка; у загруженной песни столько, сколько занято.
-	uint8 effectColumns = 1;
+	uint8 effectColumns = 0;  // 0 — колонка эффектов спрятана
 #endif                              // MODPLUG_TRACKER
 	FlagSet<ChannelFlags> dwFlags;  // Channel flags
 	uint16 nPan = 128;              // Initial pan (0...256)
