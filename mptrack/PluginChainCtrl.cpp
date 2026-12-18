@@ -30,6 +30,7 @@ enum MenuID : UINT
 	idWet0 = 100,    // ..idWet0+10: 0%..100%
 	idMode0 = 200,   // режимы смешивания
 	idSidechain0 = 1000,
+	idSidechainInstr0 = 60000,  // ..+MAX_INSTRUMENTS: голоса инструмента
 	idAuxOutput0 = 2000,
 	idGain0 = 300,   // усиление
 };
@@ -433,12 +434,28 @@ void PluginChainCtrl::ShowMenu(int row, CPoint screen)
 		{
 			CMenu sources;
 			sources.CreatePopupMenu();
-			sources.AppendMenu(MF_STRING | (!plug.sidechainSource ? MF_CHECKED : 0), idSidechain0, _T("Off"));
+			sources.AppendMenu(MF_STRING | (!plug.HasSidechain() ? MF_CHECKED : 0), idSidechain0, _T("Off"));
 			for(CHANNELINDEX chn = 0; chn < sndFile.GetNumChannels(); chn++)
 			{
 				const auto name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.ChnSettings[chn].szName);
 				const auto label = name.IsEmpty() ? MPT_CFORMAT("Channel {}")(chn + 1) : MPT_CFORMAT("{}  {}")(chn + 1, name);
 				sources.AppendMenu(MF_STRING | (plug.sidechainSource == chn + 1u ? MF_CHECKED : 0), idSidechain0 + chn + 1, label);
+			}
+			if(sndFile.GetNumInstruments())
+			{
+				// Голоса выбранных инструментов, на каком бы канале они ни играли; можно несколько.
+				CMenu instruments;
+				instruments.CreatePopupMenu();
+				for(INSTRUMENTINDEX ins = 1; ins <= sndFile.GetNumInstruments(); ins++)
+				{
+					const ModInstrument *instr = sndFile.Instruments[ins];
+					const auto name = instr ? mpt::ToCString(sndFile.GetCharsetInternal(), instr->name) : CString();
+					const bool on = std::find(plug.sidechainInstruments.begin(), plug.sidechainInstruments.end(), ins) != plug.sidechainInstruments.end();
+					instruments.AppendMenu(MF_STRING | (on ? MF_CHECKED : 0) | (instr ? 0 : MF_GRAYED), idSidechainInstr0 + ins,
+						name.IsEmpty() ? MPT_CFORMAT("{}")(ins) : MPT_CFORMAT("{}  {}")(ins, name));
+				}
+				sources.AppendMenu(MF_SEPARATOR);
+				sources.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(instruments.Detach()), _T("&Instruments"));
 			}
 			menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(sources.Detach()), _T("&Sidechain input"));
 		}
@@ -513,15 +530,33 @@ void PluginChainCtrl::ShowMenu(int row, CPoint screen)
 	}
 	const PLUGINDEX slot = m_chain[row];
 	SNDMIXPLUGIN &plug = sndFile.m_MixPlugins[slot];
-	if(choice >= idSidechain0 && choice - idSidechain0 <= sndFile.GetNumChannels())
+	const bool pickInstrument = choice > idSidechainInstr0 && choice - idSidechainInstr0 <= sndFile.GetNumInstruments();
+	if(pickInstrument || (choice >= idSidechain0 && choice - idSidechain0 <= sndFile.GetNumChannels()))
 	{
-		const auto source = static_cast<CHANNELINDEX>(choice - idSidechain0);
-		if(source == plug.sidechainSource || !plug.pMixPlugin)
+		// Источник — либо канал, либо набор инструментов.
+		CHANNELINDEX source = 0;
+		auto instruments = plug.sidechainInstruments;
+		if(pickInstrument)
+		{
+			const auto ins = static_cast<INSTRUMENTINDEX>(choice - idSidechainInstr0);
+			if(const auto it = std::find(instruments.begin(), instruments.end(), ins); it != instruments.end())
+				instruments.erase(it);
+			else
+				instruments.push_back(ins);
+		} else
+		{
+			source = static_cast<CHANNELINDEX>(choice - idSidechain0);
+			instruments.clear();
+		}
+		if((source == plug.sidechainSource && instruments == plug.sidechainInstruments) || !plug.pMixPlugin)
 			return;
 		CriticalSection lock;
-		const bool configured = plug.pMixPlugin->ConfigureSidechain(source != 0);
+		const bool configured = plug.pMixPlugin->ConfigureSidechain(source != 0 || !instruments.empty());
 		if(configured)
+		{
 			plug.sidechainSource = source;
+			plug.sidechainInstruments = std::move(instruments);
+		}
 		lock.Leave();
 		if(configured)
 			PluginChain::Changed(*m_doc, slot);

@@ -556,6 +556,17 @@ INSTRUMENTINDEX CModDoc::ReArrangeInstruments(const std::vector<INSTRUMENTINDEX>
 			m.instr = static_cast<ModCommand::INSTR>(newIndex[m.instr]);
 		}
 	});
+	// Сайдчейн от инструментов идёт за ними; удалённые выпадают.
+	for(auto &plug : m_SndFile.m_MixPlugins)
+	{
+		std::vector<INSTRUMENTINDEX> moved;
+		for(const INSTRUMENTINDEX ins : plug.sidechainInstruments)
+			if(ins < newIndex.size() && newIndex[ins])
+				moved.push_back(newIndex[ins]);
+		if(moved.empty() && !plug.sidechainInstruments.empty() && !plug.sidechainSource && plug.pMixPlugin)
+			plug.pMixPlugin->ConfigureSidechain(false);
+		plug.sidechainInstruments = std::move(moved);
+	}
 
 	return GetNumInstruments();
 }

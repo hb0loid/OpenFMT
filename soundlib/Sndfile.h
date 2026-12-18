@@ -556,9 +556,12 @@ public:
 		std::array<uint8, MaxSendBuses> levels{};
 		bool hasSend = false;
 		PLUGINDEX sidechain = PLUGINDEX_INVALID;
+		// Сайдчейны, которые слушают инструмент этого голоса.
+		std::array<PLUGINDEX, 4> instrumentSidechains{};
+		uint8 numInstrumentSidechains = 0;
 		explicit operator bool() const
 		{
-			return sidechain != PLUGINDEX_INVALID || hasSend;
+			return sidechain != PLUGINDEX_INVALID || hasSend || numInstrumentSidechains;
 		}
 	};
 	std::array<MixTap, MaxSendBuses> m_sendTaps{};
@@ -570,6 +573,7 @@ public:
 	};
 	std::array<SidechainTap, MAX_MIXPLUGINS> m_sidechainTaps{};
 	std::array<PLUGINDEX, MAX_BASECHANNELS> m_sidechainHeads{};
+	std::vector<PLUGINDEX> m_instrumentSidechains;  // Слоты с сайдчейном от инструментов
 	bool m_mixTapsActive = false;
 	struct ChipSend
 	{

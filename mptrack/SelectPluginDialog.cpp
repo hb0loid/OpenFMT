@@ -158,6 +158,7 @@ void CSelectPluginDlg::OnOK()
 			const auto oldOutput = m_pPlugin->GetOutputPlugin();
 			m_pPlugin->Destroy();
 			m_pPlugin->sidechainSource = 0;
+			m_pPlugin->sidechainInstruments.clear();
 			m_pPlugin->outputChannels.fill(0);
 
 			// Initialize plugin info

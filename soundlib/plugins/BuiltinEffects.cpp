@@ -510,7 +510,7 @@ void BusCompressor::Update()
 void BusCompressor::ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames)
 {
 	const float slope = 1.0f - 1.0f / m_ratio;
-	const bool useSidechain = m_pMixStruct->sidechainSource != 0;
+	const bool useSidechain = m_pMixStruct->HasSidechain();
 #ifdef MPT_INTMIXER
 	const float scale = m_SndFile.GetPlayConfig().getIntToFloat();
 #else

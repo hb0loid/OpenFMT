@@ -2345,6 +2345,7 @@ uint32 CSoundFile::SaveMixPlugins(std::ostream *file, bool updatePlugData)
 				4 + sizeof(IEEE754binary32LE) + // 4 for ID and size of dryRatio
 				4 + sizeof(int32) +             // Default Program
 				(plugin.sidechainSource ? 8 + sizeof(uint16) : 0)
+				+ (plugin.sidechainInstruments.empty() ? 0 : 8 + sizeof(uint16) * static_cast<uint32>(plugin.sidechainInstruments.size()))
 				+ (routedOutputs ? 8 + 3 * routedOutputs : 0);
 			// For each extra entity, add 4 for ID, plus 4 for size of entity, plus size of entity
 
@@ -2391,6 +2392,13 @@ uint32 CSoundFile::SaveMixPlugins(std::ostream *file, bool updatePlugData)
 					mpt::IO::WriteRaw(f, "OFSC", 4);
 					mpt::IO::WriteIntLE<uint32>(f, sizeof(uint16));
 					mpt::IO::WriteIntLE<uint16>(f, plugin.sidechainSource);
+				}
+				if(!plugin.sidechainInstruments.empty())
+				{
+					mpt::IO::WriteRaw(f, "OFSI", 4);
+					mpt::IO::WriteIntLE<uint32>(f, static_cast<uint32>(sizeof(uint16) * plugin.sidechainInstruments.size()));
+					for(const INSTRUMENTINDEX ins : plugin.sidechainInstruments)
+						mpt::IO::WriteIntLE<uint16>(f, ins);
 				}
 
 				if(routedOutputs)
@@ -2535,6 +2543,15 @@ void CSoundFile::ReadMixPluginChunk(FileReader &file, SNDMIXPLUGIN &plugin)
 				const auto source = dataChunk.ReadUint16LE();
 				if(source <= MAX_BASECHANNELS)
 					plugin.sidechainSource = source;
+			} else if(!memcmp(code, "OFSI", 4))
+			{
+				plugin.sidechainInstruments.clear();
+				while(dataChunk.CanRead(2))
+				{
+					const auto ins = dataChunk.ReadUint16LE();
+					if(ins && ins <= MAX_INSTRUMENTS && plugin.sidechainInstruments.size() < MAX_INSTRUMENTS)
+						plugin.sidechainInstruments.push_back(ins);
+				}
 			} else if(!memcmp(code, "OFOR", 4))
 			{
 				while(dataChunk.CanRead(3))

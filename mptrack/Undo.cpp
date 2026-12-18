@@ -174,7 +174,7 @@ bool CPatternUndo::PrepareBuffer(undobuf_t &buffer, PATTERNINDEX pattern, CHANNE
 			{
 				const auto &plug = sndFile.m_MixPlugins[slot];
 				// Redo must also remember a disconnected route when the plugin is unavailable.
-				if((!plug.pMixPlugin && plug.IsValidPlugin()) || plug.sidechainSource || (plug.pMixPlugin && (plug.pMixPlugin->HasSidechainInput() || plug.pMixPlugin->IsInstrument()))
+				if((!plug.pMixPlugin && plug.IsValidPlugin()) || plug.HasSidechain() || (plug.pMixPlugin && (plug.pMixPlugin->HasSidechainInput() || plug.pMixPlugin->IsInstrument()))
 					|| std::any_of(plug.outputChannels.begin(), plug.outputChannels.end(), [](auto channel) { return channel != 0; }))
 					undo.pluginRoutes.push_back({slot, plug.Info.dwPluginId1, plug.Info.dwPluginId2, plug.sidechainSource, plug.outputChannels});
 			}

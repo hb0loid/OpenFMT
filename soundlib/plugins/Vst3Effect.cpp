@@ -1015,7 +1015,7 @@ class Vst3Effect final : public IMidiPlugin
 			return false;
 
 		m_outputChannels = m_outputs[m_mainOutput].numChannels;
-		if(m_pMixStruct->sidechainSource && HasSidechainInput())
+		if(m_pMixStruct->HasSidechain() && HasSidechainInput())
 			ConfigureSidechain(true);
 		for(size_t bus = 0; bus < m_pMixStruct->outputChannels.size(); bus++)
 			if(m_pMixStruct->outputChannels[bus] && m_pMixStruct->outputChannels[bus] <= m_SndFile.GetNumChannels())

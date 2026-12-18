@@ -77,6 +77,8 @@ struct SNDMIXPLUGIN
 	float fDryRatio = 0;
 	int32 defaultProgram = 0;
 	CHANNELINDEX sidechainSource = 0; // One-based pattern channel
+	std::vector<INSTRUMENTINDEX> sidechainInstruments;  // Или голоса этих инструментов, на любых каналах
+	bool HasSidechain() const { return sidechainSource || !sidechainInstruments.empty(); }
 	std::array<CHANNELINDEX, MaxPluginAudioOutputs> outputChannels{}; // One-based channels for the additional output buses
 	int32 editorX = 0, editorY = 0;
 

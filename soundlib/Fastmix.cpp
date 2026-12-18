@@ -309,6 +309,22 @@ CSoundFile::VoiceTaps CSoundFile::GetVoiceTaps(const ModChannel &chn, CHANNELIND
 CSoundFile::VoiceTaps CSoundFile::GetPatternTaps(CHANNELINDEX pattern, const ModInstrument *instrument, const mixsample_t *dest) const
 {
 	VoiceTaps taps;
+	if(instrument)
+	{
+		for(const PLUGINDEX slot : m_instrumentSidechains)
+		{
+			if(taps.numInstrumentSidechains == taps.instrumentSidechains.size())
+				break;
+			for(const INSTRUMENTINDEX ins : m_MixPlugins[slot].sidechainInstruments)
+			{
+				if(ins && ins <= GetNumInstruments() && Instruments[ins] == instrument)
+				{
+					taps.instrumentSidechains[taps.numInstrumentSidechains++] = slot;
+					break;
+				}
+			}
+		}
+	}
 	if(pattern >= GetNumChannels())
 		return taps;
 	taps.sidechain = m_sidechainHeads[pattern];
@@ -335,6 +351,7 @@ void CSoundFile::BeginSends(int count)
 		return;
 	m_activeSendCount = 0;
 	m_sidechainHeads.fill(PLUGINDEX_INVALID);
+	m_instrumentSidechains.clear();
 	for(size_t bus = 0; bus < GetNumSendBuses(); bus++)
 	{
 		const PLUGINDEX slot = m_sendPlugins[bus];
@@ -350,12 +367,19 @@ void CSoundFile::BeginSends(int count)
 	for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; slot++)
 	{
 		auto &plug = m_MixPlugins[slot];
-		if(!plug.sidechainSource || !plug.pMixPlugin)
+		if(!plug.HasSidechain() || !plug.pMixPlugin)
 			continue;
 		mixsample_t *buffer = plug.pMixPlugin->GetSidechainBuffer();
 		if(!buffer)
 			continue;
 		std::fill_n(buffer, count * 2, mixsample_t{});
+		m_sidechainTaps[slot] = {{buffer, plug.pMixPlugin}, PLUGINDEX_INVALID};
+		if(!plug.sidechainInstruments.empty())
+		{
+			m_instrumentSidechains.push_back(slot);
+			m_mixTapsActive = true;
+			continue;
+		}
 		if(plug.sidechainSource > GetNumChannels())
 			continue;
 		auto &head = m_sidechainHeads[plug.sidechainSource - 1];
@@ -397,6 +421,8 @@ void CSoundFile::WriteMixTaps(const VoiceTaps &taps, const mixsample_t *mixed, c
 	}
 	for(PLUGINDEX slot = taps.sidechain; slot != PLUGINDEX_INVALID; slot = m_sidechainTaps[slot].next)
 		add(m_sidechainTaps[slot], 1.0f, true);
+	for(uint8 i = 0; i < taps.numInstrumentSidechains; i++)
+		add(m_sidechainTaps[taps.instrumentSidechains[i]], 1.0f, true);
 }
 
 
