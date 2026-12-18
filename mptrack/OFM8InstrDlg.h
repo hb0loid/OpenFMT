@@ -81,6 +81,9 @@ protected:
 	std::shared_ptr<const OFM8Patch> *m_holder = nullptr;
 	uint8 *m_opMute = nullptr;
 	uint8 m_muteBits = 0, m_soloBits = 0;
+	// Правая кнопка зажата после соло/мьюта узла: задетые узлы получают то же.
+	bool m_rightPaint = false, m_rightMute = false, m_rightOn = false;
+	uint8 m_rightDone = 0;
 	std::array<float, OFM8Patch::Operators> m_activity{};
 	std::chrono::steady_clock::time_point m_lastActivity{};
 	OFM8Patch m_patch;

@@ -167,6 +167,24 @@ OFM8InstrDlg::OFM8InstrDlg(CWnd &parent)
 			PrepareUndo();
 		m_undoCell = {};
 		auto &op = m_patch.ops[m_selected];
+		// Выделено несколько операторов: огибающая общая, остальные сдвигаются
+		// на столько же, сколько выбранный (атака раньше, отпускание позже и т. п.).
+		if((m_group >> m_selected) & 1)
+		{
+			const int dA = attack - op.attack, dD = decay - op.decay, dS = sustain - op.sustain, dSR = sustainRate - op.sustainRate, dR = release - op.release;
+			const auto shift = [](uint8 &value, int delta, int high) { value = static_cast<uint8>(std::clamp(value + delta, 0, high)); };
+			for(int i = 0; i < Ops; i++)
+			{
+				if(i == m_selected || !((m_group >> i) & 1))
+					continue;
+				auto &other = m_patch.ops[i];
+				shift(other.attack, dA, 255);
+				shift(other.decay, dD, 255);
+				shift(other.sustain, dS, 127);
+				shift(other.sustainRate, dSR, 255);
+				shift(other.release, dR, 255);
+			}
+		}
 		op.attack = static_cast<uint8>(attack);
 		op.decay = static_cast<uint8>(decay);
 		op.sustain = static_cast<uint8>(sustain);
@@ -1690,7 +1708,7 @@ CString OFM8InstrDlg::GraphHintText() const
 		return _T("Selected operators: drag, wheel, padlock and right-click act on all of them. Shift or Ctrl + click: take one off, click on an empty place: deselect");
 	switch(m_spot.type)
 	{
-	case Spot::Node: text.Format(_T("Operator %d: drag to move, wheel: volume, right-click: solo, Shift + right-click: mute, drag onto another with Ctrl: copy, with Shift: swap"), m_spot.op + 1); break;
+	case Spot::Node: text.Format(_T("Operator %d: drag to move, wheel: volume, Shift + wheel: frequency multiplier, right-click: solo, Shift + right-click: mute, hold the right button and sweep to catch more operators, drag onto another with Ctrl: copy, with Shift: swap"), m_spot.op + 1); break;
 	case Spot::Lock: text.Format(((m_patch.locked >> m_spot.op) & 1) ? _T("Operator %d is locked: Random leaves it and its wires exactly as they are. Click to unlock.") : _T("Lock operator %d: Random will leave it and its wires exactly as they are"), m_spot.op + 1); break;
 	case Spot::Output: text.Format(_T("Output of operator %d: drag to another operator or to Out"), m_spot.op + 1); break;
 	case Spot::Input:
@@ -2588,7 +2606,14 @@ void OFM8InstrDlg::OnRButtonDown(UINT flags, CPoint point)
 		if(spot.type == Spot::Link)
 			SetLink(spot.wire, 0);
 		else if(spot.op >= 0)
-			ToggleOperator(spot.op, (flags & MK_SHIFT) != 0);
+		{
+			const bool mute = (flags & MK_SHIFT) != 0;
+			ToggleOperator(spot.op, mute);
+			m_rightPaint = true;
+			m_rightMute = mute;
+			m_rightOn = (((mute ? MutedMask() : m_soloBits) >> spot.op) & 1) != 0;
+			m_rightDone = GroupOf(spot.op);
+		}
 		return;
 	}
 	const Cell cell = CellAt(point);
@@ -2619,6 +2644,21 @@ void OFM8InstrDlg::OnMouseMove(UINT flags, CPoint point)
 	{
 		TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, m_hWnd, 0};
 		m_tracking = ::TrackMouseEvent(&track) != FALSE;
+	}
+	if(m_rightPaint && !(flags & MK_RBUTTON))
+		m_rightPaint = false;
+	if(m_rightPaint && m_graphRect.PtInRect(point))
+	{
+		// Провели с зажатой правой кнопкой: соло или мьют как у первого узла.
+		const Spot spot = SpotAt(GetGeometry(), point);
+		if(spot.type == Spot::Node && spot.op >= 0 && !((m_rightDone >> spot.op) & 1))
+		{
+			const uint8 ops = GroupOf(spot.op);
+			m_rightDone |= ops;
+			uint8 &bits = m_rightMute ? m_muteBits : m_soloBits;
+			bits = static_cast<uint8>(m_rightOn ? bits | ops : bits & ~ops);
+			ApplyMute();
+		}
 	}
 	if(m_graphDrag != Drag::None)
 	{
@@ -2687,6 +2727,7 @@ bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
 {
 	ScreenToClient(&screenPoint);
 	Cell cell = CellAt(screenPoint);
+	bool overNode = false;
 	if(m_graphRect.PtInRect(screenPoint))
 	{
 		// Над оператором — его громкость, над проводом — сила связи.
@@ -2697,10 +2738,12 @@ bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
 			cell = WireCell(geo, spot.wire);
 		} else if(spot.op >= 0)
 		{
+			// Shift — множитель частоты вместо громкости.
 			cell.kind = Kind::Operator;
 			cell.op = spot.op;
-			cell.row = RowLevel;
+			cell.row = CInputHandler::ShiftPressed() ? RowRatio : RowLevel;
 			cell.style = Style::Slider;
+			overNode = true;
 		}
 	}
 	if(!cell.IsValue() || m_dragging || m_graphDrag != Drag::None || !delta)
@@ -2717,7 +2760,7 @@ bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
 		Change(cell, steps > 0 ? 1 : 0);
 	} else
 	{
-		const bool fine = CInputHandler::ShiftPressed();
+		const bool fine = CInputHandler::ShiftPressed() && !overNode;
 		const int value = StepValue(cell, steps, fine);
 		if(m_holder && value != GetValue(cell) && m_graphRect.PtInRect(screenPoint) && cell.kind == Kind::Operator)
 		{
