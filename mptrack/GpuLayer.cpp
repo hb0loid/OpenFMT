@@ -238,6 +238,11 @@ void GpuLayer::Run()
 		{
 			device = std::make_unique<GpuDevice>();
 			ok = device->Create(m_hwnd, size.cx, size.cy);
+			// Создание устройства занимает до сотни миллисекунд: взятая до него картинка
+			// устарела на несколько строк, и первый кадр показал бы паттерн позади.
+			// Берём свежую на следующем круге.
+			if(ok)
+				continue;
 		}
 		if(!ok || !device->Resize(size.cx, size.cy) || !Render(*device, HeardAtNextFrame()))
 		{
