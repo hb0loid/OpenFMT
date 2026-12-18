@@ -35,7 +35,7 @@ public:
 	// где их огибающие.
 	void SetActivity(const std::array<uint8, OFM8Patch::Operators> &activity, const FMOperatorStates &states);
 	// Колесо над значением меняет его; вызывает вид сэмпла, когда курсор над редактором.
-	bool WheelStep(short delta, CPoint screenPoint);
+	bool WheelStep(short delta, CPoint screenPoint, bool shift);
 	CSize GetMinimumSize() const;
 	CSize GetPreferredSize() const;
 	// Размер изменился сам (открыли или закрыли Advanced).

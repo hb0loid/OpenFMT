@@ -2596,6 +2596,7 @@ void OFM8InstrDlg::OnCaptureChanged(CWnd *wnd)
 
 void OFM8InstrDlg::OnRButtonDown(UINT flags, CPoint point)
 {
+	m_rightPaint = false;
 	if(m_dragging || m_graphDrag != Drag::None)
 		return;
 	FinishEdit(true);
@@ -2723,7 +2724,7 @@ BOOL OFM8InstrDlg::OnSetCursor(CWnd *wnd, UINT hitTest, UINT message)
 }
 
 
-bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
+bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint, bool shift)
 {
 	ScreenToClient(&screenPoint);
 	Cell cell = CellAt(screenPoint);
@@ -2741,7 +2742,7 @@ bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
 			// Shift — множитель частоты вместо громкости.
 			cell.kind = Kind::Operator;
 			cell.op = spot.op;
-			cell.row = CInputHandler::ShiftPressed() ? RowRatio : RowLevel;
+			cell.row = shift ? RowRatio : RowLevel;
 			cell.style = Style::Slider;
 			overNode = true;
 		}
@@ -2760,7 +2761,7 @@ bool OFM8InstrDlg::WheelStep(short delta, CPoint screenPoint)
 		Change(cell, steps > 0 ? 1 : 0);
 	} else
 	{
-		const bool fine = CInputHandler::ShiftPressed() && !overNode;
+		const bool fine = shift && !overNode;
 		const int value = StepValue(cell, steps, fine);
 		if(m_holder && value != GetValue(cell) && m_graphRect.PtInRect(screenPoint) && cell.kind == Kind::Operator)
 		{
