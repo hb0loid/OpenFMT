@@ -159,6 +159,23 @@ inline bool Smooth(uint32 parts)
 	return Strength < 100 && CurrentMode != Mode::Mutation && !(parts & PartScheme);
 }
 
+// A new algorithm can leave a very quiet carrier as the only output.
+// Retry instead of boosting it. Allow an already quiet voice to stay quiet.
+inline bool AudibleYM(const OPN2Patch &old, const OPN2Patch &candidate)
+{
+	const auto attenuation = [](const OPN2Patch &patch)
+	{
+		int best = 127;
+		for(int op = 0; op < 4; op++)
+			if((Carriers[patch[0] & 7] & (1 << op)) && (patch[3 + 7 * op] & 31))
+				best = std::min(best, patch[2 + 7 * op] & 127);
+		return best;
+	};
+	const int level = attenuation(candidate);
+	// 0.75 dB per step. Keep the existing absolute cutoff at 72 dB.
+	return level < 64 || (level < 96 && level <= attenuation(old) + 8);
+}
+
 inline void SmoothYM(const OPN2Patch &old, OPN2Patch &result, uint32 parts)
 {
 	if(!Smooth(parts))

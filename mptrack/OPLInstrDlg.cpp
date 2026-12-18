@@ -2738,11 +2738,7 @@ void OPLInstrDlg::StoreYMVoice(const OPN2Patch &fresh, OPZExtra extra, uint8 vib
 	const uint8 locked = LockedOperators();
 	auto result = RandomSound::MixUnlocked(*m_opn2Patch, fresh, parts, m_opzExtra ? *m_opzExtra : OPZExtra{}, extra, locked);
 	RandomSound::SmoothYM(*m_opn2Patch, result, parts);
-	bool audible = false;
-	for(int op = 0; op < 4; op++)
-		if((RandomSound::Carriers[result[0] & 7] & (1 << op)) && (result[2 + 7 * op] & 127) < 96 && (result[3 + 7 * op] & 31))
-			audible = true;
-	if(!audible)
+	if(!RandomSound::AudibleYM(*m_opn2Patch, result))
 		return;
 	auto track = m_opzTrack ? *m_opzTrack : OPZTrack{};
 	auto lfo = m_fmLfo ? *m_fmLfo : FMLfo{};
