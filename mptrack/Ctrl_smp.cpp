@@ -1366,7 +1366,7 @@ void CCtrlSamples::OnTbnDropDownToolBar(NMHDR *pNMHDR, LRESULT *pResult)
 			chips.AppendMenu(mptOnly, IDC_SAMPLE_INITOPM, _T("Y&M2151"));
 			chips.AppendMenu(mptOnly, ID_SAMPLE_INITOPZ, _T("YM241&4"));
 			menu.AppendMenu(MF_SEPARATOR);
-			menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(chips.Detach()), _T("FM &Chips"));
+			menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(chips.Detach()), _T("&Legacy FM Chips"));
 		}
 		menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, x, y, this);
 		menu.DestroyMenu();
