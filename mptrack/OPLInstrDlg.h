@@ -91,7 +91,9 @@ public:
 	std::function<void(int op)> m_selectOperator;
 	std::function<void(int connections)> m_connect;
 	// Правая кнопка: соло, с Shift — мьют.
-	std::function<void(int op, bool mute)> m_toggleOperator;
+	std::function<void(int op, bool mute, bool first)> m_toggleOperator;
+	std::function<void(int op, int step, bool shift)> m_stepOperator;
+	bool WheelStep(short delta, CPoint screenPoint, bool shift);
 	// Замок от Random; копия звука оператора другому или обмен.
 	std::function<void(int op)> m_toggleLock;
 	std::function<void(int from, int to, bool swap)> m_copy;
@@ -121,6 +123,8 @@ protected:
 	std::array<int, 4> m_positions{};  // где ноты на рисунках, в шестнадцатых долях пикселя
 	int m_hover = -1;  // оператор под мышью
 	bool m_hoverLock = false, m_tracking = false;
+	uint8 m_rightVisited = 0;
+	bool m_rightMute = false;
 	bool m_copying = false, m_swapping = false;  // тянут с Ctrl или Shift
 	// Соединения, которые умеет чип.
 	int OptionCount() const;
@@ -137,6 +141,7 @@ protected:
 	void PaintInteractive(CPaintDC &dc);
 	afx_msg void OnPaint();
 	afx_msg void OnLButtonDown(UINT flags, CPoint point);
+	afx_msg void OnRButtonDown(UINT flags, CPoint point);
 	afx_msg void OnRButtonUp(UINT flags, CPoint point);
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg void OnLButtonUp(UINT flags, CPoint point);
@@ -302,7 +307,9 @@ class OPLInstrDlg : public DialogBase
 	void ApplyOperatorListen();
 	void ShowOperatorListen(uint8 *opMute);
 	uint8 MutedOperators() const;
-	void OnToggleOperator(int op, bool mute);
+	bool m_sweepOn = false;
+	void OnToggleOperator(int op, bool mute, bool first);
+	void StepOperator(int op, int step, bool shift);
 	// Подписи рамок (несущая / модулятор) и графики огибающих по патчу.
 	void UpdateOperatorHelp(const OPN2Patch &patch);
 	void UpdateOPLHelp(const OPLPatch &patch);
@@ -357,6 +364,7 @@ public:
 	// opz — данные YM2414, если инструмент для него (иначе nullptr).
 	void SetPatch(OPN2Patch &patch, bool opm, FMLfo &lfo, uint8 *opMute = nullptr, OPZExtra *opz = nullptr, OPZTrack *opzTrack = nullptr, uint8 *opLock = nullptr);
 	bool IsOPN2() const { return m_isOPN2; }
+	bool WheelStep(short delta, CPoint screenPoint, bool shift) { return m_algorithmView.WheelStep(delta, screenPoint, shift); }
 	// Где огибающие звучащей ноты.
 	void SetOperatorStates(const FMOperatorStates &states);
 	CSize GetMinimumSize() const { return m_windowSize; }

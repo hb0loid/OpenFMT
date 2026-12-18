@@ -144,6 +144,7 @@ BEGIN_MESSAGE_MAP(FMAlgorithmView, CWnd)
 	ON_WM_PAINT()
 	ON_WM_ERASEBKGND()
 	ON_WM_LBUTTONDOWN()
+	ON_WM_RBUTTONDOWN()
 	ON_WM_RBUTTONUP()
 	ON_WM_MOUSEMOVE()
 	ON_WM_LBUTTONUP()
@@ -427,10 +428,44 @@ int FMAlgorithmView::FindConnection(int from, int to) const
 }
 
 
-void FMAlgorithmView::OnRButtonUp(UINT flags, CPoint point)
+void FMAlgorithmView::OnRButtonDown(UINT flags, CPoint point)
 {
+	m_rightVisited = 0;
 	if(const int op = NodeAt(GetGeometry(), point); op >= 0 && m_dragFrom < 0 && m_toggleOperator)
-		m_toggleOperator(op, (flags & MK_SHIFT) != 0);
+	{
+		m_rightMute = (flags & MK_SHIFT) != 0;
+		m_rightVisited = static_cast<uint8>(1u << op);
+		m_toggleOperator(op, m_rightMute, true);
+		SetCapture();
+	}
+}
+
+
+void FMAlgorithmView::OnRButtonUp(UINT, CPoint)
+{
+	if(m_rightVisited)
+	{
+		m_rightVisited = 0;
+		if(GetCapture() == this)
+			ReleaseCapture();
+	}
+}
+
+
+bool FMAlgorithmView::WheelStep(short delta, CPoint screenPoint, bool shift)
+{
+	if(!m_stepOperator || !delta || m_dragFrom >= 0 || m_rightVisited)
+		return false;
+	ScreenToClient(&screenPoint);
+	CRect rect;
+	GetClientRect(rect);
+	if(!rect.PtInRect(screenPoint))
+		return false;
+	const int op = NodeAt(GetGeometry(), screenPoint);
+	if(op < 0)
+		return false;
+	m_stepOperator(op, delta > 0 ? 1 : -1, shift);
+	return true;
 }
 
 
@@ -465,8 +500,23 @@ void FMAlgorithmView::OnLButtonDown(UINT flags, CPoint point)
 }
 
 
-void FMAlgorithmView::OnMouseMove(UINT, CPoint point)
+void FMAlgorithmView::OnMouseMove(UINT flags, CPoint point)
 {
+	if(m_rightVisited && (flags & MK_RBUTTON))
+	{
+		const int op = NodeAt(GetGeometry(), point);
+		if(op >= 0 && !(m_rightVisited & (1u << op)))
+		{
+			m_rightVisited |= static_cast<uint8>(1u << op);
+			m_toggleOperator(op, m_rightMute, false);
+		}
+	}
+	else if(m_rightVisited)
+	{
+		m_rightVisited = 0;
+		if(GetCapture() == this)
+			ReleaseCapture();
+	}
 	if(!m_tracking)
 	{
 		TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, m_hWnd, 0};
@@ -535,6 +585,7 @@ void FMAlgorithmView::OnLButtonUp(UINT, CPoint point)
 
 void FMAlgorithmView::OnCaptureChanged(CWnd *)
 {
+	m_rightVisited = 0;
 	m_dragFrom = -1;
 	m_dragging = m_copying = m_swapping = false;
 	Invalidate(FALSE);
@@ -1545,18 +1596,47 @@ void OPLInstrDlg::CopyOperator(int from, int to, bool swap)
 // Правая кнопка на схеме: соло одного оператора или снова все. С Shift оператор
 // замолкает или звучит снова; соло при этом снимается, а остальные остаются
 // такими, какими слышны сейчас.
-void OPLInstrDlg::OnToggleOperator(int op, bool mute)
+void OPLInstrDlg::OnToggleOperator(int op, bool mute, bool first)
 {
 	const uint8 bit = static_cast<uint8>(1u << op);
-	if(mute)
+	if(first)
 	{
-		m_muteBits = static_cast<uint8>(MutedOperators() ^ bit);
-		m_soloBits = 0;
+		if(mute)
+		{
+			m_muteBits = static_cast<uint8>(MutedOperators() ^ bit);
+			m_soloBits = 0;
+			m_sweepOn = (m_muteBits & bit) != 0;
+		} else
+		{
+			m_soloBits = m_soloBits == bit ? 0 : bit;
+			m_sweepOn = m_soloBits != 0;
+		}
 	} else
 	{
-		m_soloBits = m_soloBits == bit ? 0 : bit;
+		uint8 &bits = mute ? m_muteBits : m_soloBits;
+		bits = static_cast<uint8>(m_sweepOn ? bits | bit : bits & ~bit);
 	}
 	ApplyOperatorListen();
+}
+
+
+void OPLInstrDlg::StepOperator(int op, int step, bool shift)
+{
+	if(m_isOPN2 ? !m_opn2Patch : !m_patch)
+		return;
+	auto sound = GetSound(op);
+	// Both chip families store the coarse frequency multiplier in the low nibble.
+	// Total level is attenuation: positive wheel steps decrease it.
+	const int index = shift ? 0 : 1;
+	const int mask = shift ? 15 : m_isOPN2 ? 127 : OPL::TOTAL_LEVEL_MASK;
+	const int old = sound.data[index] & mask;
+	const int value = std::clamp(old + (shift ? step : -step), 0, mask);
+	if(value == old)
+		return;
+	PrepareUndo();
+	sound.data[index] = static_cast<uint8>((sound.data[index] & ~mask) | value);
+	SetSound(op, sound);
+	SoundChanged();
 }
 
 
@@ -2238,7 +2318,8 @@ void OPLInstrDlg::CreateExtraControls()
 	m_pasteButton.SetFont(font);
 	m_algorithmView.m_toggleLock = [this](int op) { OnToggleLock(op); };
 	m_algorithmView.m_copy = [this](int from, int to, bool swap) { CopyOperator(from, to, swap); };
-	m_algorithmView.m_toggleOperator = [this](int op, bool mute) { OnToggleOperator(op, mute); };
+	m_algorithmView.m_toggleOperator = [this](int op, bool mute, bool first) { OnToggleOperator(op, mute, first); };
+	m_algorithmView.m_stepOperator = [this](int op, int step, bool shift) { StepOperator(op, step, shift); };
 	if(m_isOPN2)
 	{
 		for(int op = 0; op < 4; op++)

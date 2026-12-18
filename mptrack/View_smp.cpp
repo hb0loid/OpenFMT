@@ -4815,6 +4815,8 @@ BOOL CViewSample::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 {
 	if(IsFTEditorShown() && m_ftEditor->WheelStep(zDelta, pt))
 		return TRUE;
+	if(m_oplEditor && IsOPLInstrument() && !(nFlags & MK_CONTROL) && m_oplEditor->WheelStep(zDelta, pt, (nFlags & MK_SHIFT) != 0))
+		return TRUE;
 	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible() && !(nFlags & MK_CONTROL) && m_ofm8Editor->WheelStep(zDelta, pt, (nFlags & MK_SHIFT) != 0))
 		return TRUE;
 	// Над редактором PSG колесо перебирает числа в его полях, а не прокручивает
