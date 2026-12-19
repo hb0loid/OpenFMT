@@ -240,6 +240,10 @@ protected:
 	afx_msg void OnMouseLeave();
 	afx_msg void OnCaptureChanged(CWnd *wnd);
 	afx_msg void OnEditKillFocus() { FinishEdit(true); }
+	// Скрытое поле может снова получить фокус: Windows возвращает его окну,
+	// где он был при переключении программ. Тогда клавиши (ноты, Ctrl+Z)
+	// уходили в невидимое поле. Не во время правки фокус сразу отдаётся виду.
+	afx_msg void OnEditSetFocus() { if(!m_editCell.IsValue()) m_parent.SetFocus(); }
 	DECLARE_MESSAGE_MAP()
 };
 

@@ -147,6 +147,7 @@ BEGIN_MESSAGE_MAP(OFM8InstrDlg, CWnd)
 	ON_WM_MOUSELEAVE()
 	ON_WM_CAPTURECHANGED()
 	ON_EN_KILLFOCUS(EditId, &OFM8InstrDlg::OnEditKillFocus)
+	ON_EN_SETFOCUS(EditId, &OFM8InstrDlg::OnEditSetFocus)
 	ON_COMMAND(RandomCommand, &OFM8InstrDlg::Randomize)
 END_MESSAGE_MAP()
 
