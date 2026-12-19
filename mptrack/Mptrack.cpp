@@ -2178,6 +2178,20 @@ BOOL CTrackApp::PreTranslateMessage(MSG *pMsg)
 {
 	if(pMsg->message == WM_PAINT && m_updateLockedWnd != nullptr)
 		UnlockUpdate();
+	// Клавиши пришли в невидимое окно (например, спрятанное поле ввода, которому
+	// Windows вернула фокус при переключении программ): фокус переходит к
+	// ближайшему видимому родителю, и клавиша обрабатывается уже там.
+	if((pMsg->message == WM_KEYDOWN || pMsg->message == WM_SYSKEYDOWN) && pMsg->hwnd && pMsg->hwnd == ::GetFocus() && !::IsWindowVisible(pMsg->hwnd))
+	{
+		HWND visible = ::GetParent(pMsg->hwnd);
+		while(visible && !::IsWindowVisible(visible))
+			visible = ::GetParent(visible);
+		if(visible && (::GetWindowLong(pMsg->hwnd, GWL_STYLE) & WS_CHILD))
+		{
+			::SetFocus(visible);
+			pMsg->hwnd = visible;
+		}
+	}
 	return CWinApp::PreTranslateMessage(pMsg);
 }
 
