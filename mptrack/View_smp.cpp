@@ -3164,6 +3164,8 @@ void CViewSample::OnSetSustainLoop()
 
 void CViewSample::OnEditSelectAll()
 {
+	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible() && m_ofm8Editor->NodeCommand(kcEditSelectAll))
+		return;
 	CModDoc *pModDoc = GetDocument();
 	if (pModDoc)
 	{
@@ -3176,6 +3178,8 @@ void CViewSample::OnEditSelectAll()
 
 void CViewSample::OnEditDelete()
 {
+	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible() && m_ofm8Editor->NodeCommand(kcSampleDelete))
+		return;
 	CModDoc *pModDoc = GetDocument();
 	if(!pModDoc)
 		return;
@@ -3211,6 +3215,8 @@ void CViewSample::OnEditDelete()
 
 void CViewSample::OnEditCut()
 {
+	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible() && m_ofm8Editor->NodeCommand(kcEditCut))
+		return;
 	OnEditCopy();
 	OnEditDelete();
 }
@@ -3218,6 +3224,8 @@ void CViewSample::OnEditCut()
 
 void CViewSample::OnEditCopy()
 {
+	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible() && m_ofm8Editor->NodeCommand(kcEditCopy))
+		return;
 	CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
 	if(pMainFrm == nullptr || GetDocument() == nullptr)
 	{
@@ -3321,6 +3329,8 @@ void CViewSample::OnEditCopy()
 
 void CViewSample::OnEditPaste()
 {
+	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible() && m_ofm8Editor->NodeCommand(kcEditPaste))
+		return;
 	DoPaste(PasteMode::Replace);
 }
 
