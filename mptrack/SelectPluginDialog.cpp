@@ -168,9 +168,9 @@ void CSelectPluginDlg::OnOK()
 			m_pPlugin->Info.dwPluginId1 = pFactory->pluginId1;
 			m_pPlugin->Info.dwPluginId2 = pFactory->pluginId2;
 			m_pPlugin->Info.shellPluginID = pFactory->shellPluginID;
-			if(pFactory->pluginId1 == kVst3Magic)
+			if(pFactory->IsNativeFormat())
 			{
-				const auto cid = mpt::as_span(pFactory->vst3Class);
+				const auto cid = mpt::as_span(pFactory->classID);
 				const auto bytes = mpt::as_raw_memory(cid);
 				m_pPlugin->pluginData.assign(bytes.begin(), bytes.end());
 			}
@@ -216,9 +216,9 @@ void CSelectPluginDlg::OnOK()
 					}
 				} else
 				{
-					if(pFactory->pluginId1 == kVst3Magic)
+					if(pFactory->IsNativeFormat())
 					{
-						Reporting::Notification(MPT_UFORMAT("Could not start the VST3 effect {}. Check that its main audio buses and, for instruments, note input are supported.")
+						Reporting::Notification(MPT_UFORMAT("Could not start the plugin {}. Check that its main audio inputs and outputs and, for instruments, note input are supported.")
 							(pFactory->libraryName.ToUnicode()), this);
 					}
 					MemsetZero(m_pPlugin->Info);
@@ -552,8 +552,8 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 #endif // MPT_WITH_WINDOWS10
 				;
 			// These plugins are bridged by OpenFMT itself and always get their own process.
-			const bool isVst3 = pPlug->pluginId1 == kVst3Magic;
-			if(isVst3)
+			const bool isNativeFormat = pPlug->IsNativeFormat();
+			if(isNativeFormat)
 			{
 				m_chkBridge.EnableWindow(TRUE);
 				m_chkBridge.SetCheck(pPlug->useBridge ? BST_CHECKED : BST_UNCHECKED);
@@ -569,11 +569,11 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 				m_chkBridge.SetCheck((pPlug->useBridge || !native) ? BST_CHECKED : BST_UNCHECKED);
 			}
 
-			m_chkShare.SetCheck((pPlug->shareBridgeInstance && !isVst3) ? BST_CHECKED : BST_UNCHECKED);
-			m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED && !isVst3);
+			m_chkShare.SetCheck((pPlug->shareBridgeInstance && !isNativeFormat) ? BST_CHECKED : BST_UNCHECKED);
+			m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED && !isNativeFormat);
 
-			m_chkLegacyBridge.SetCheck((!pPlug->modernBridge && !isVst3) ? BST_CHECKED : BST_UNCHECKED);
-			m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED && !isVst3);
+			m_chkLegacyBridge.SetCheck((!pPlug->modernBridge && !isNativeFormat) ? BST_CHECKED : BST_UNCHECKED);
+			m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED && !isNativeFormat);
 
 			showBoxes = true;
 		}
@@ -680,7 +680,7 @@ void CSelectPluginDlg::OnAddPlugin()
 	FileDialog dlg = OpenFileDialog()
 		.AllowMultiSelect()
 		.DefaultExtension(U_("dll"))
-		.ExtensionFilter(U_("VST Plugins|*.dll;*.vst3||"))
+		.ExtensionFilter(U_("Plugins|*.dll;*.vst3;*.clap||"))
 		.WorkingDirectory(TrackerSettings::Instance().PathPlugins.GetWorkingDir());
 	if(!dlg.Show(this)) return;
 
@@ -717,7 +717,7 @@ void CSelectPluginDlg::OnAddPlugin()
 		UpdatePluginsList(plugLib);
 	} else
 	{
-		Reporting::Error("No valid VST Plugin was selected.");
+		Reporting::Error("No valid plugin was selected.");
 	}
 }
 
@@ -727,6 +727,7 @@ namespace
 
 const auto ScanFolderSection = U_("VST Scan Folders");
 const auto ScanFolderKey = MPT_UFORMAT("Folder{}");
+const auto ScanFolderClapKey = U_("ClapFoldersAdded");
 
 void AddScanFolder(std::vector<mpt::PathString> &folders, const mpt::PathString &input)
 {
@@ -742,13 +743,6 @@ std::vector<mpt::PathString> ReadScanFolders()
 	auto &settings = theApp.GetSettings();
 	const int count = settings.Read<int32>(ScanFolderSection, U_("Count"), -1);
 	std::vector<mpt::PathString> folders;
-	if(count >= 0)
-	{
-		for(int i = 0; i < count; i++)
-			AddScanFolder(folders, settings.Read<mpt::PathString>(ScanFolderSection, ScanFolderKey(i)));
-		return folders;
-	}
-
 	const auto addDefault = [&](const wchar_t *name, const mpt::PathString &suffix)
 	{
 		wchar_t directory[512]{};
@@ -760,8 +754,24 @@ std::vector<mpt::PathString> ReadScanFolders()
 		if(attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
 			AddScanFolder(folders, path);
 	};
+	const auto addClap = [&]
+	{
+		addDefault(L"CommonProgramFiles", P_("CLAP"));
+		addDefault(L"LocalAppData", P_("Programs\\Common\\CLAP"));
+	};
+	if(count >= 0)
+	{
+		for(int i = 0; i < count; i++)
+			AddScanFolder(folders, settings.Read<mpt::PathString>(ScanFolderSection, ScanFolderKey(i)));
+		// The list may be older than the support for CLAP.
+		if(!settings.Read<bool>(ScanFolderSection, ScanFolderClapKey, false))
+			addClap();
+		return folders;
+	}
+
 	addDefault(L"CommonProgramFiles", P_("VST3"));
 	addDefault(L"LocalAppData", P_("Programs\\Common\\VST3"));
+	addClap();
 	addDefault(L"CommonProgramFiles", P_("VST2"));
 	AddScanFolder(folders, TrackerSettings::Instance().PathPlugins.GetDefaultDir());
 	return folders;
@@ -822,6 +832,7 @@ public:
 		for(int i = static_cast<int>(folders.size()); i < previous; i++)
 			settings.Remove(ScanFolderSection, ScanFolderKey(i));
 		settings.Write(ScanFolderSection, U_("Count"), static_cast<int32>(folders.size()));
+		settings.Write(ScanFolderSection, ScanFolderClapKey, true);
 		settings.Flush();
 	}
 protected:
@@ -925,7 +936,7 @@ VSTPluginLib *CSelectPluginDlg::ScanPluginFolders(mpt::span<const mpt::PathStrin
 	for(const auto &path : paths)
 	{
 		const auto root = path.WithoutTrailingSlash();
-		const bool bundle = !mpt::PathCompareNoCase(root.GetFilenameExtension(), P_(".vst3"));
+		const bool bundle = CVstPluginManager::IsNativeFormatPath(root);
 		FolderScanner scan(root, FolderScanner::kOnlyFiles | FolderScanner::kFindInSubDirectories | FolderScanner::kVst3Bundles);
 		mpt::PathString file = root;
 		bool rootPending = bundle;
@@ -937,9 +948,9 @@ VSTPluginLib *CSelectPluginDlg::ScanPluginFolders(mpt::span<const mpt::PathStrin
 				break;
 			}
 			rootPending = false;
-			const bool vst3 = !mpt::PathCompareNoCase(file.GetFilenameExtension(), P_(".vst3"));
+			const bool native = CVstPluginManager::IsNativeFormatPath(file);
 			const bool vst2 = !mpt::PathCompareNoCase(file.GetFilenameExtension(), P_(".dll"));
-			if(!vst3 && !vst2)
+			if(!native && !vst2)
 				continue;
 			if(!visited.insert(file).second)
 				continue;
@@ -962,7 +973,7 @@ VSTPluginLib *CSelectPluginDlg::ScanPluginFolders(mpt::span<const mpt::PathStrin
 				break;
 			}
 
-			for(auto *plugin : manager->AddPlugin(file, maskCrashes, vst3, nullptr, 0, true))
+			for(auto *plugin : manager->AddPlugin(file, maskCrashes, native, nullptr, 0, true))
 			{
 				if(known.count(plugin))
 					continue;
@@ -1049,7 +1060,7 @@ void CSelectPluginDlg::OnSetBridge()
 			// This has the advantage that plugins don't get force-checked when switching between 32-bit and 64-bit versions of OpenMPT.
 			plug->useBridge = m_chkBridge.GetCheck() != BST_UNCHECKED;
 		}
-		if(plug->pluginId1 != kVst3Magic)
+		if(!plug->IsNativeFormat())
 		{
 			m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
 			m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);

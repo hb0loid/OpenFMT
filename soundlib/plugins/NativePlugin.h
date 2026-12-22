@@ -175,8 +175,29 @@ bool RunPluginHostCommand();
 // This process only hosts a single plugin for the tracker
 bool IsPluginHostProcess();
 
+// Creates a plugin of any native format, in a process of its own if the user wants that
+IMixPlugin *CreateNativePlugin(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot);
 // In-process creation of the individual formats
 IMixPlugin *CreateVst3Effect(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot);
+IMixPlugin *CreateClapPlugin(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot);
+
+
+// One of the plugins in a file
+struct NativePluginClass
+{
+	decltype(VSTPluginLib::classID) id{};
+	std::string name;  // UTF-8
+	bool isInstrument = false;
+};
+// Lists the plugins in a file, or returns nothing if the file is not a valid plugin. Loads the file into the current process.
+std::optional<std::vector<NativePluginClass>> ProbeVst3Effects(const mpt::PathString &path);
+std::optional<std::vector<NativePluginClass>> ProbeClapPlugins(const mpt::PathString &path);
+// Does the same in another process, unless the result is already known
+std::vector<VSTPluginLib> ScanNativePlugins(const mpt::PathString &path, bool fromCache);
+// The application handles this command before initializing the tracker or loading settings.
+bool RunPluginScanCommand();
+// The file that contains the code of a plugin, which may be a folder
+mpt::PathString ResolveNativePluginBinary(const mpt::PathString &path);
 
 OPENMPT_NAMESPACE_END
 

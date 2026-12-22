@@ -19,14 +19,9 @@
 #include "../AudioCriticalSection.h"
 #include "../Sndfile.h"
 #include "mpt/fs/fs.hpp"
-#include "mpt/binary/hex.hpp"
-#include "../../common/mptFileTemporary.h"
-#include <filesystem>
-#include <fstream>
 #include <map>
 #include <unordered_map>
 #include <variant>
-#include <shellapi.h>
 
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/base/ipluginbase.h"
@@ -48,7 +43,7 @@ namespace
 {
 namespace SB = Steinberg;
 namespace V3 = Steinberg::Vst;
-using ClassID = std::array<char, 16>;
+using ClassID = decltype(VSTPluginLib::classID);
 
 template <typename Interface, typename Object>
 SB::IPtr<Interface> Query(Object *object, const SB::TUID iid)
@@ -538,14 +533,6 @@ public:
 			FreeLibrary(m_handle);
 	}
 };
-
-uint32 HashClass(const ClassID &cid)
-{
-	uint32 hash = 2166136261u;
-	for(char byte : cid)
-		hash = (hash ^ static_cast<uint8>(byte)) * 16777619u;
-	return hash ? hash : 1;
-}
 
 class Vst3View final : public PluginView, private HostInterface<SB::IPlugFrame>
 {
@@ -1140,7 +1127,7 @@ class Vst3Effect final : public NativePlugin
 	bool Initialize()
 	{
 		m_module.Open(ResolveVst3Binary(m_Factory.dllPath));
-		m_component = Create<V3::IComponent>(m_module.factory.get(), m_Factory.vst3Class.data(), V3::IComponent_iid);
+		m_component = Create<V3::IComponent>(m_module.factory.get(), m_Factory.classID.data(), V3::IComponent_iid);
 		if(!m_component || m_component->initialize(&GetHostApplication()) != SB::kResultOk)
 			return false;
 		m_initialized = true;
@@ -1223,8 +1210,8 @@ class Vst3Effect final : public NativePlugin
 		if(m_pMixStruct->pluginData.empty())
 		{
 			auto &data = m_pMixStruct->pluginData;
-			data.resize(m_Factory.vst3Class.size());
-			std::memcpy(data.data(), m_Factory.vst3Class.data(), data.size());
+			data.resize(m_Factory.classID.size());
+			std::memcpy(data.data(), m_Factory.classID.data(), data.size());
 		}
 		return true;
 	}
@@ -1263,11 +1250,6 @@ public:
 		m_processor.take();
 		m_component.take();
 		m_module.Abandon();
-	}
-
-	static IMixPlugin *CreateEffect(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
-	{
-		return (factory.useBridge && !IsPluginHostProcess()) ? CreateBridgedPlugin(factory, song, slot) : CreateLocal(factory, song, slot);
 	}
 
 	static IMixPlugin *CreateLocal(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
@@ -1664,13 +1646,13 @@ public:
 		const auto &previous = m_pMixStruct->pluginData;
 		if(!TryStateOperation([&] { return m_component->getState(&component); }))
 		{
-			if(previous.size() > m_Factory.vst3Class.size())
+			if(previous.size() > m_Factory.classID.size())
 				return;
 			component.data.clear();
 		}
 		if(!m_controller || !TryStateOperation([&] { return m_controller->getState(&controller); }))
 		{
-			const auto stored = ReadSlotState(mpt::as_span(previous), m_Factory.vst3Class).controller;
+			const auto stored = ReadSlotState(mpt::as_span(previous), m_Factory.classID).controller;
 			controller.data.assign(stored.begin(), stored.end());
 		}
 		uint32le componentSize{};
@@ -1679,7 +1661,7 @@ public:
 		controllerSize = static_cast<uint32>(controller.data.size());
 		auto &data = m_pMixStruct->pluginData;
 		data.resize(24 + component.data.size() + controller.data.size());
-		std::memcpy(data.data(), m_Factory.vst3Class.data(), 16);
+		std::memcpy(data.data(), m_Factory.classID.data(), 16);
 		std::memcpy(data.data() + 16, &componentSize, 4);
 		std::memcpy(data.data() + 20, &controllerSize, 4);
 		std::copy(component.data.begin(), component.data.end(), data.begin() + 24);
@@ -1688,7 +1670,7 @@ public:
 
 	void RestoreAllParameters(int32) override
 	{
-		const auto state = ReadSlotState(mpt::as_span(m_pMixStruct->pluginData), m_Factory.vst3Class);
+		const auto state = ReadSlotState(mpt::as_span(m_pMixStruct->pluginData), m_Factory.classID);
 		if(state.component.empty() && state.controller.empty())
 			return;
 		CriticalSection lock;
@@ -1727,9 +1709,9 @@ mpt::PathString ResolveVst3Binary(const mpt::PathString &path)
 	return path;
 }
 
-static std::optional<std::vector<VSTPluginLib>> ProbeVst3Effects(const mpt::PathString &path)
+std::optional<std::vector<NativePluginClass>> ProbeVst3Effects(const mpt::PathString &path)
 {
-	std::vector<VSTPluginLib> result;
+	std::vector<NativePluginClass> result;
 	Module module(ResolveVst3Binary(path));
 	if(!module.factory)
 		return std::nullopt;
@@ -1747,170 +1729,12 @@ static std::optional<std::vector<VSTPluginLib>> ProbeVst3Effects(const mpt::Path
 			if(extended->getClassInfo2(i, &info2) == SB::kResultOk)
 				instrument = std::string_view(info2.subCategories, strnlen(info2.subCategories, sizeof(info2.subCategories))).find("Instrument") != std::string_view::npos;
 		}
-		auto &plugin = result.emplace_back(&Vst3Effect::CreateEffect, false, path,
-			mpt::PathString::FromUTF8(std::string(info.name, strnlen(info.name, sizeof(info.name)))));
-		std::copy_n(info.cid, plugin.vst3Class.size(), plugin.vst3Class.begin());
-		plugin.pluginId1 = kVst3Magic;
-		plugin.pluginId2 = static_cast<int32>(HashClass(plugin.vst3Class));
-		plugin.shellPluginID = HashClass(plugin.vst3Class);
+		auto &plugin = result.emplace_back();
+		plugin.name = std::string(info.name, strnlen(info.name, sizeof(info.name)));
+		std::copy_n(info.cid, plugin.id.size(), plugin.id.begin());
 		plugin.isInstrument = instrument;
-		plugin.category = instrument ? PluginCategory::Synth : PluginCategory::Effect;
 	}
 	return result;
-}
-
-// The application handles this command before initializing the tracker or loading settings.
-bool RunVst3ScanCommand()
-{
-	int count = 0;
-	const auto args = CommandLineToArgvW(GetCommandLineW(), &count);
-	if(!args)
-		return false;
-	const bool scan = count == 4 && std::wstring_view(args[1]) == L"-openfmt-vst3-scan";
-	if(scan)
-	{
-		SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-		const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-		const auto plugins = ProbeVst3Effects(mpt::PathString::FromNative(args[2]));
-		if(plugins)
-		{
-			std::ofstream out{std::filesystem::path(args[3]), std::ios::binary | std::ios::trunc};
-			for(const auto &plugin : *plugins)
-			{
-				const auto name = plugin.libraryName.ToUTF8();
-				uint32le size{};
-				size = static_cast<uint32>(name.size());
-				out.write(plugin.vst3Class.data(), plugin.vst3Class.size());
-				out.write(reinterpret_cast<const char *>(&size), sizeof(size));
-				out.put(plugin.isInstrument ? 1 : 0);
-				out.write(name.data(), name.size());
-			}
-			out.close();
-			if(!out)
-				DeleteFileW(args[3]);
-		}
-		if(SUCCEEDED(initialized))
-			CoUninitialize();
-	}
-	LocalFree(args);
-	return scan;
-}
-
-static std::optional<std::string> ScanVst3Catalog(const mpt::PathString &path)
-{
-	wchar_t exe[32768]{};
-	const DWORD exeLength = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
-	std::error_code error;
-	const auto absolutePath = std::filesystem::absolute(std::filesystem::path(path.WithoutTrailingSlash().AsNative()), error).native();
-	if(!exeLength || exeLength >= std::size(exe) || error)
-		return std::nullopt;
-	const mpt::TempFileGuard output;
-	const auto tempFile = output.GetFilename().AsNative();
-	std::wstring command = L"\"" + std::wstring(exe) + L"\" -openfmt-vst3-scan \"" + absolutePath + L"\" \"" + tempFile + L"\"";
-	STARTUPINFOW startup{};
-	startup.cb = sizeof(startup);
-	PROCESS_INFORMATION child{};
-	if(CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child))
-	{
-		if(WaitForSingleObject(child.hProcess, 15000) != WAIT_OBJECT_0)
-		{
-			TerminateProcess(child.hProcess, 1);
-			WaitForSingleObject(child.hProcess, 1000);
-		}
-		DWORD exitCode = 1;
-		GetExitCodeProcess(child.hProcess, &exitCode);
-		CloseHandle(child.hThread);
-		CloseHandle(child.hProcess);
-		if(!exitCode)
-		{
-			constexpr size_t maxCatalogSize = 4096 * (16 + 4 + 1 + 1024);
-			const auto size = std::filesystem::file_size(std::filesystem::path(tempFile), error);
-			if(!error && size <= maxCatalogSize)
-			{
-				std::ifstream input{std::filesystem::path(tempFile), std::ios::binary};
-				std::string bytes(static_cast<size_t>(size), '\0');
-				if(input.read(bytes.data(), bytes.size()))
-					return bytes;
-			}
-		}
-	}
-	return std::nullopt;
-}
-
-static std::optional<std::vector<VSTPluginLib>> ReadVst3Catalog(const mpt::PathString &path, std::string_view bytes)
-{
-	std::vector<VSTPluginLib> result;
-	while(!bytes.empty())
-	{
-		ClassID cid{};
-		uint32le size{};
-		const size_t headerSize = cid.size() + sizeof(size) + 1;
-		if(bytes.size() < headerSize || result.size() >= 4096)
-			return std::nullopt;
-		std::memcpy(cid.data(), bytes.data(), cid.size());
-		std::memcpy(&size, bytes.data() + cid.size(), sizeof(size));
-		if(size > 1024 || size > bytes.size() - headerSize)
-			return std::nullopt;
-		const auto name = bytes.substr(headerSize, size);
-		auto &plugin = result.emplace_back(&Vst3Effect::CreateEffect, false, path, mpt::PathString::FromUTF8(std::string(name)));
-		plugin.vst3Class = cid;
-		plugin.pluginId1 = kVst3Magic;
-		plugin.pluginId2 = static_cast<int32>(HashClass(cid));
-		plugin.shellPluginID = HashClass(cid);
-		plugin.isInstrument = bytes[headerSize - 1] != 0;
-		plugin.category = plugin.isInstrument ? PluginCategory::Synth : PluginCategory::Effect;
-		bytes.remove_prefix(headerSize + size);
-	}
-	return result;
-}
-
-static mpt::ustring Vst3BinaryStamp(const mpt::PathString &path)
-{
-	WIN32_FILE_ATTRIBUTE_DATA data{};
-	if(!GetFileAttributesExW(mpt::support_long_path(ResolveVst3Binary(path).AsNative()).c_str(), GetFileExInfoStandard, &data))
-		return {};
-	return mpt::ufmt::HEX0<8>(data.ftLastWriteTime.dwHighDateTime)
-		+ mpt::ufmt::HEX0<8>(data.ftLastWriteTime.dwLowDateTime)
-		+ mpt::ufmt::HEX0<8>(data.nFileSizeHigh)
-		+ mpt::ufmt::HEX0<8>(data.nFileSizeLow) + UL_(":");
-}
-
-std::vector<VSTPluginLib> ScanVst3Effects(const mpt::PathString &path, bool fromCache)
-{
-	constexpr size_t maxCachedCatalogSize = 12000;
-	const auto section = U_("VST3 Cache v2");
-	auto &cache = theApp.GetPluginCache();
-	const auto key = path.WithoutTrailingSlash().ToUnicode();
-	const auto stamp = Vst3BinaryStamp(path);
-	if(fromCache && !stamp.empty())
-	{
-		const auto record = cache.Read<mpt::ustring>(section, key, U_(""));
-		if(record.size() <= stamp.size() + 2 * maxCachedCatalogSize && record.starts_with(stamp))
-		{
-			const auto encoded = record.substr(stamp.size());
-			const auto bytes = mpt::decode_hex(encoded);
-			if(bytes.size() * 2 == encoded.size())
-			{
-				if(auto plugins = ReadVst3Catalog(path, std::string_view(reinterpret_cast<const char *>(bytes.data()), bytes.size())))
-					return std::move(*plugins);
-			}
-		}
-	}
-
-	const auto bytes = ScanVst3Catalog(path);
-	if(bytes)
-	{
-		if(auto plugins = ReadVst3Catalog(path, *bytes))
-		{
-			if(!stamp.empty() && bytes->size() <= maxCachedCatalogSize && stamp == Vst3BinaryStamp(path))
-				cache.Write(section, key, stamp + mpt::encode_hex(mpt::as_span(*bytes)));
-			else
-				cache.Remove(section, key);
-			return std::move(*plugins);
-		}
-	}
-	cache.Remove(section, key);
-	return {};
 }
 
 OPENMPT_NAMESPACE_END

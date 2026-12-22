@@ -2750,6 +2750,12 @@
     <ClCompile Include="..\..\soundlib\plugins\NativePlugin.cpp">
       <Filter>soundlib\plugins</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\soundlib\plugins\ClapPlugin.cpp">
+      <Filter>soundlib\plugins</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\soundlib\plugins\NativePluginScan.cpp">
+      <Filter>soundlib\plugins</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\soundlib\plugins\PluginBridge.cpp">
       <Filter>soundlib\plugins</Filter>
     </ClCompile>

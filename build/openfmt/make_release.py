@@ -22,6 +22,7 @@ BIN_X86 = BIN.parent / 'x86'
 # (build/auto/update_package_template.cmd), без UnRAR и с ymfm.
 LICENSES = {
     'LICENSE.OpenMPT': 'License.OpenMPT.txt',
+    'include/clap/LICENSE.txt': 'License.CLAP.txt',
     'include/vst3/LICENSE.txt': 'License.VST3-SDK.txt',
     'include/ymfm/LICENSE': 'License.ymfm.txt',
     'include/nsfplay/README.md': 'License.nsfplay.txt',

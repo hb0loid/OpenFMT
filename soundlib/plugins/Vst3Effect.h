@@ -14,8 +14,6 @@
 #ifdef OPENFMT_WITH_VST3
 OPENMPT_NAMESPACE_BEGIN
 
-bool RunVst3ScanCommand();
-std::vector<VSTPluginLib> ScanVst3Effects(const mpt::PathString &path, bool fromCache);
 mpt::PathString ResolveVst3Binary(const mpt::PathString &path);
 
 OPENMPT_NAMESPACE_END

@@ -581,7 +581,7 @@ class BridgedPlugin final : public NativePlugin
 		writer.Value(m_Factory.pluginId1);
 		writer.Value(m_Factory.pluginId2);
 		writer.Value(m_Factory.shellPluginID);
-		writer.Value(m_Factory.vst3Class);
+		writer.Value(m_Factory.classID);
 		writer.Value<uint8>(m_Factory.isInstrument ? 1 : 0);
 		writer.Value(GetTransport());
 		writer.String(m_Factory.dllPath.AsNative());
@@ -677,7 +677,9 @@ class BridgedPlugin final : public NativePlugin
 			return true;
 		}
 		Exchange(0);
-		return Call(Command::State, {static_cast<int32>(type)}) || !m_alive;
+		// The sample rate may have changed since the last block of audio.
+		const auto transport = GetTransport();
+		return Call(Command::State, {static_cast<int32>(type)}, mpt::const_byte_span(reinterpret_cast<const std::byte *>(&transport), sizeof(transport))) || !m_alive;
 	}
 
 	void HandleEvents()
@@ -796,8 +798,8 @@ public:
 		// New slots only need the class ID. Query state when the project is saved.
 		if(slot.pluginData.empty())
 		{
-			slot.pluginData.resize(factory.vst3Class.size());
-			std::memcpy(slot.pluginData.data(), factory.vst3Class.data(), factory.vst3Class.size());
+			slot.pluginData.resize(factory.classID.size());
+			std::memcpy(slot.pluginData.data(), factory.classID.data(), factory.classID.size());
 		}
 		return plugin.release();
 	}
@@ -1194,7 +1196,7 @@ class PluginHost final : private NativePlugin::Listener
 		m_factory->pluginId1 = id1;
 		m_factory->pluginId2 = id2;
 		m_factory->shellPluginID = shellID;
-		m_factory->vst3Class = cid;
+		m_factory->classID = cid;
 		m_factory->isInstrument = isInstrument;
 		m_song = std::make_unique<CSoundFile>();
 		m_song->Create(MOD_TYPE_MPT, 4);
@@ -1202,7 +1204,7 @@ class PluginHost final : private NativePlugin::Listener
 		mixer.gdwMixingFreq = m_transport.sampleRate;
 		m_song->SetMixerSettings(mixer);
 		auto &slot = m_song->m_MixPlugins[0];
-		IMixPlugin *plugin = CreateVst3Effect(*m_factory, *m_song, slot);
+		IMixPlugin *plugin = CreateNativePlugin(*m_factory, *m_song, slot);
 		if(!plugin)
 			return false;
 		CriticalSection cs;
@@ -1246,6 +1248,9 @@ class PluginHost final : private NativePlugin::Listener
 		m_viewSize = {0, 0};
 		m_view->onResize = [this](CSize size)
 		{
+			// Do not report a size that has just been set by the tracker, as both sides would keep correcting each other.
+			if(size == m_viewSize)
+				return true;
 			if(!ResizeView(size))
 				return false;
 			Send({Event::ViewResized, 0, 0, 0.0f, size.cx, size.cy});
@@ -1273,6 +1278,11 @@ class PluginHost final : private NativePlugin::Listener
 		}
 		if(!m_plugin)
 			return 0;
+		if(command == Command::State && payload.size() >= sizeof(PluginTransport))
+		{
+			CriticalSection cs;
+			m_transport = PayloadReader(payload).Value<PluginTransport>();
+		}
 		if(command == Command::WriteData)
 		{
 			const size_t offset = block.args[0], total = block.args[1];

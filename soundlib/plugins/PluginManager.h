@@ -23,6 +23,7 @@ constexpr int32 PLUGMAGIC(char a, char b, char c, char d) noexcept
 
 //#define kBuzzMagic	PLUGMAGIC('B', 'u', 'z', 'z')
 inline constexpr int32 kVst3Magic = PLUGMAGIC('V', 'S', 'T', '3');
+inline constexpr int32 kClapMagic = PLUGMAGIC('C', 'L', 'A', 'P');
 inline constexpr int32 kDmoMagic = PLUGMAGIC('D', 'X', 'M', 'O');
 
 class CSoundFile;
@@ -70,7 +71,7 @@ public:
 #endif // MODPLUG_TRACKER
 	int32 pluginId1 = 0;                // Plugin type (kEffectMagic, kDmoMagic, ...)
 	int32 pluginId2 = 0;                // Plugin unique ID
-	std::array<char, 16> vst3Class{};
+	std::array<char, 16> classID{};     // Complete ID of VST3 and CLAP plugins
 	uint32 shellPluginID = 0;           // ID of shell child plugin
 	PluginCategory category = PluginCategory::Unknown;
 	const bool isBuiltIn : 1;
@@ -95,13 +96,17 @@ public:
 #ifdef MODPLUG_TRACKER
 		, tags(other.tags), vendor(other.vendor)
 #endif  // MODPLUG_TRACKER
-		, pluginId1(other.pluginId1), pluginId2(other.pluginId2), vst3Class(other.vst3Class), shellPluginID(other.shellPluginID)
+		, pluginId1(other.pluginId1), pluginId2(other.pluginId2), classID(other.classID), shellPluginID(other.shellPluginID)
 		, category(other.category)
 		, isBuiltIn(other.isBuiltIn), isInstrument(other.isInstrument)
 		, useBridge(other.useBridge), shareBridgeInstance(other.shareBridgeInstance), modernBridge(other.modernBridge)
 		, dllArch(other.dllArch)
 	{
 	}
+
+	// VST3 and CLAP plugins are identified by their complete class ID, which is also stored at the beginning of their state.
+	static constexpr bool IsNativeFormat(int32 magic) noexcept { return magic == kVst3Magic || magic == kClapMagic; }
+	bool IsNativeFormat() const noexcept { return IsNativeFormat(pluginId1); }
 
 #ifdef MPT_WITH_VST
 
@@ -182,6 +187,8 @@ public:
 	bool CreateMixPlugin(SNDMIXPLUGIN &, CSoundFile &);
 	void OnIdle();
 	static void ReportPlugException(const mpt::ustring &msg);
+	// File or folder with VST3 or CLAP plugins, judging by its name
+	static bool IsNativeFormatPath(const mpt::PathString &path);
 
 protected:
 	void EnumerateDirectXDMOs();

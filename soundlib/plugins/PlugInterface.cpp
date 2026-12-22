@@ -553,7 +553,7 @@ void IMixPlugin::ToggleEditor()
 		if(m_pEditor && !m_pEditor->OpenEditor(CMainFrame::GetMainFrame()))
 		{
 			CloseEditor();
-			if(m_Factory.pluginId1 == kVst3Magic)
+			if(m_Factory.IsNativeFormat())
 			{
 				m_pEditor = IMixPlugin::OpenEditor();
 				if(m_pEditor && !m_pEditor->OpenEditor(CMainFrame::GetMainFrame()))

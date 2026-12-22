@@ -2498,6 +2498,13 @@
     <ClCompile Include="..\..\soundlib\plugins\NativePlugin.cpp">
       <PreprocessorDefinitions>OPENFMT_ENABLE_VST3_HOST;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClCompile Include="..\..\soundlib\plugins\ClapPlugin.cpp">
+      <PreprocessorDefinitions>OPENFMT_ENABLE_VST3_HOST;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>..\..\include\clap;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\..\soundlib\plugins\NativePluginScan.cpp">
+      <PreprocessorDefinitions>OPENFMT_ENABLE_VST3_HOST;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="..\..\soundlib\plugins\PluginBridge.cpp">
       <PreprocessorDefinitions>OPENFMT_ENABLE_VST3_HOST;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>

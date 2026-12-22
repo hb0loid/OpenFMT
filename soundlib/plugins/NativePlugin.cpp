@@ -429,6 +429,14 @@ void NativePlugin::Process(float *left, float *right, uint32 frames)
 		ProcessMixOps(left, right, m_mixBuffer.GetInputBuffer(0), m_mixBuffer.GetInputBuffer(1), frames);
 }
 
+
+IMixPlugin *CreateNativePlugin(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
+{
+	if(factory.useBridge && !IsPluginHostProcess())
+		return CreateBridgedPlugin(factory, song, slot);
+	return factory.pluginId1 == kClapMagic ? CreateClapPlugin(factory, song, slot) : CreateVst3Effect(factory, song, slot);
+}
+
 OPENMPT_NAMESPACE_END
 
 #endif // OPENFMT_WITH_VST3
