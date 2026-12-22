@@ -112,6 +112,9 @@ public:
 	void MoveChannel(CHANNELINDEX from, CHANNELINDEX to);
 	void Reset();
 	void MuteVoice(CHANNELINDEX c, bool muted);
+	// Граф громкости таймлайна: 0..1 поверх громкости канала, одинаково слышный у любого чипа.
+	// false — голос такого не умеет (PSG), множитель надо внести в саму громкость. Вызывается перед Volume.
+	bool Fade(CHANNELINDEX c, float gain);
 	void PSGNoiseMode(CHANNELINDEX c, uint8 mode);
 	// AY/SSG: режим голоса, период шума, форма и период огибающей чипа.
 	void SSGMode(CHANNELINDEX c, uint8 mode);
@@ -212,6 +215,8 @@ protected:
 	void WriteRelease(CHANNELINDEX c, uint8 oplCh, bool released);
 	// Заглушённые операторы голоса (бит 0 — оператор 1): в редакторе и нулевой громкостью.
 	std::array<uint8, OPL_ALL_CHANNELS> m_editorMute{}, m_volumeMute{};
+	static constexpr uint8 MuteFade = 127;
+	std::array<uint8, MAX_CHANNELS> m_fade{};  // Fade, шаги TL
 	void UpdateOperatorMute(uint8 oplCh);
 	bool IsOutput(uint8 oplCh, uint8 op) const;
 	uint8 m_depth = 0;  // Биты глубины AM и вибрато регистра 0xBD

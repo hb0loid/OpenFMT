@@ -664,6 +664,21 @@ uint8 OPL::CalcVolume(uint8 trackerVol, uint8 kslVolume)
 }
 
 
+bool OPL::Fade(CHANNELINDEX c, float gain)
+{
+	if(c >= MAX_CHANNELS || (m_psg && m_psg->HasChannel(c)) || (m_ay && m_ay->HasChannel(c)))
+		return false;
+	// Шаг TL — 0,75 дБ.
+	const uint8 steps = gain > 0.0f ? static_cast<uint8>(std::clamp(std::lround(-20.0f * std::log10(gain) / 0.7525f), 0l, static_cast<long>(MuteFade))) : MuteFade;
+	m_fade[c] = steps;
+	if(m_ofm8 && m_ofm8->Fade(c, gain))
+		return true;
+	if(m_opn2)
+		m_opn2->Fade(c, steps);
+	return true;
+}
+
+
 void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 {
 	if(m_psg && m_psg->Volume(c, vol, applyToModulator))
@@ -682,7 +697,7 @@ void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 	const OPL::Register modulator = OperatorToRegister(oplCh), carrier = modulator + 3;
 	// Furnace (newVolumeScaling): ослабление громкостью прибавляется к TL оператора.
 	const bool logVolume = (patch[11] & OPLFurnaceLogVolume) && !applyToModulator;
-	const unsigned attenuation = applyToModulator ? 0 : m_release[oplCh][4];
+	const unsigned attenuation = applyToModulator ? 0 : m_release[oplCh][4] + m_fade[c];
 	const auto level = [&](uint8 kslVolume) -> uint8
 	{
 		if(!logVolume)
@@ -699,7 +714,7 @@ void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 	{
 		if(applyToModulator)
 			return;
-		const uint8 mute = vol ? uint8(0) : outputs;
+		const uint8 mute = (vol && m_fade[c] < MuteFade) ? uint8(0) : outputs;
 		if(mute == m_volumeMute[oplCh])
 			return;
 		m_volumeMute[oplCh] = mute;
@@ -1257,6 +1272,7 @@ void OPL::Reset()
 	m_voiceOverflow = false;
 	m_voicePending.fill(false);
 	m_voiceLost.fill(false);
+	m_fade.fill(0);
 	m_songFrames = 0;
 	if(m_psg)
 		m_psg->Reset();

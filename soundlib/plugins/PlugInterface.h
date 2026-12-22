@@ -75,6 +75,7 @@ protected:
 	mixsample_t m_MixBuffer[MIXBUFFERSIZE * 2 + 2];		// Stereo interleaved input (sample mixer renders here)
 
 	float m_fGain = 1.0f;
+	std::array<float, 2> m_timelineGain{{1.0f, 1.0f}}, m_timelineGainTarget{{1.0f, 1.0f}};  // графы таймлайна, левый и правый
 	PLUGINDEX m_nSlot = 0;
 
 	bool m_isSongPlaying = false;
@@ -146,7 +147,8 @@ public:
 	virtual bool ConfigureAuxOutput(size_t, bool) { return false; }
 	virtual bool HasRoutedAuxOutputs() const { return false; }
 	virtual bool RenderAuxOutputs(uint32) { return false; }
-	float GetMixGain() const { return m_fGain; }
+	float GetMixGain() const { return m_fGain * std::max(m_timelineGain[0], m_timelineGain[1]); }
+	void SetTimelineGain(float left, float right) { m_timelineGainTarget = {{left, right}}; }
 	virtual std::array<const float *, 2> GetAuxOutput(size_t) const { return {}; }
 #ifdef MODPLUG_TRACKER
 	virtual CString GetAuxOutputName(size_t) const { return {}; }

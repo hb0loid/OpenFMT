@@ -8,6 +8,7 @@
 #include "stdafx.h"
 #include "Timeline.h"
 #include "Sndfile.h"
+#include "OFM8Patch.h"
 #include "OPL.h"
 #include "plugins/PlugInterface.h"
 #include "mpt/io/io.hpp"
@@ -38,8 +39,81 @@ bool Data::UsesInstrument(INSTRUMENTINDEX instr) const
 }
 
 
+int FMLevel(const ModSample &sample, uint32 op)
+{
+	if(sample.ofm8)
+		return op < OFM8Patch::Operators ? sample.ofm8->ops[op].level : -1;
+	if(sample.isOPN2)
+		return op < 4 ? sample.opn2[1 + op * 7 + 1] & 127 : -1;
+	if(sample.psg || !sample.uFlags[CHN_ADLIB])
+		return -1;
+	if(op < 2)
+		return sample.adlib[2 + op] & 63;
+	return (op < 4 && sample.oplPair) ? (*sample.oplPair)[op] & 63 : -1;
+}
+
+
+int FMLevelRange(const ModSample &sample) { return (sample.ofm8 || sample.isOPN2) ? 127 : 63; }
+
+
+float Part::Shape(double x, float curve)
+{
+	x = std::clamp(x, 0.0, 1.0);
+	const double k = curve * 8.0;
+	return static_cast<float>(std::abs(k) < 0.01 ? x : std::expm1(k * x) / std::expm1(k));
+}
+
+
+float Part::Value(double time, bool before) const
+{
+	if(points.empty())
+		return 0.0f;
+	const auto next = before
+		? std::lower_bound(points.begin(), points.end(), time, [](const Point &p, double t) { return p.time < t; })
+		: std::upper_bound(points.begin(), points.end(), time, [](double t, const Point &p) { return t < p.time; });
+	if(next == points.begin())
+		return points.front().value;
+	const Point &a = *(next - 1);
+	if(next == points.end() || a.hold || next->time <= a.time)
+		return a.value;
+	return a.value + (next->value - a.value) * Shape((time - a.time) / (next->time - a.time), a.curve);
+}
+
+
+float Data::ClipValue(const Clip &clip, double time, bool before) const
+{
+	const Part &part = parts[clip.part];
+	double at = time - clip.start;
+	if(at >= clip.length)
+	{
+		at = clip.length;
+		before = true;
+	}
+	at = std::max(at, 0.0) + clip.offset;
+	double inside = std::fmod(at, static_cast<double>(part.length));
+	// Конец партии — это ещё её последняя точка, а не первая точка повтора.
+	if(before && inside == 0.0 && at > clip.offset)
+		inside = part.length;
+	return part.Value(inside, before);
+}
+
+
+const Clip *Data::GraphAt(const Target &target, double time) const
+{
+	const Clip *found = nullptr;
+	for(const Clip &clip : clips)
+	{
+		if(clip.start <= time && parts[clip.part].target == target && !tracks[clip.track].mute && !parts[clip.part].points.empty()
+			&& (!found || clip.start >= found->start))
+			found = &clip;
+	}
+	return found;
+}
+
+
 void Data::RemapInstruments(const std::vector<INSTRUMENTINDEX> &newIndex)
 {
+	RemapTargets(&Target::IsInstrument, [&](uint16 index) { return index >= newIndex.size() ? static_cast<int>(index) : newIndex[index] ? static_cast<int>(newIndex[index]) : -1; });
 	for(Part &part : parts)
 	{
 		if(part.instrument < newIndex.size())
@@ -84,6 +158,24 @@ void Data::Normalize()
 		}
 		std::sort(part.notes.begin(), part.notes.end(), [](const Note &a, const Note &b)
 			{ return a.start != b.start ? a.start < b.start : a.note < b.note; });
+		if(part.IsGraph())
+		{
+			const auto limit = [](float v, float low, float high, float standard) { return std::isfinite(v) ? std::clamp(v, low, high) : standard; };
+			for(Point &point : part.points)
+			{
+				point.time = std::clamp(point.time, int32(0), part.length);
+				point.value = limit(point.value, 0.0f, 1.0f, 0.0f);
+				point.curve = limit(point.curve, -1.0f, 1.0f, 0.0f);
+			}
+			std::stable_sort(part.points.begin(), part.points.end(), [](const Point &a, const Point &b) { return a.time < b.time; });
+			part.low = limit(part.low, 32.0f, 1000.0f, 60.0f);
+			part.high = std::max(part.low, limit(part.high, 32.0f, 1000.0f, 240.0f));
+			part.instrument = 0;
+			part.notes.clear();
+		} else
+		{
+			part.points.clear();
+		}
 	}
 	for(Clip &clip : clips)
 	{
@@ -137,6 +229,23 @@ void Write(std::ostream &f, const Data &data)
 			mpt::IO::WriteIntLE<int32>(r, note.length);
 			mpt::IO::WriteIntLE<uint8>(r, note.note);
 			mpt::IO::WriteIntLE<uint8>(r, note.volume);
+		}
+		if(part.IsGraph())
+		{
+			mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(part.target.type));
+			mpt::IO::WriteIntLE<uint16>(r, part.target.index);
+			mpt::IO::WriteIntLE<uint32>(r, part.target.param);
+			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{part.low}));
+			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{part.high}));
+			mpt::IO::WriteIntLE<uint32>(r, static_cast<uint32>(part.points.size()));
+			mpt::IO::WriteIntLE<uint8>(r, 13);  // байт на точку
+			for(const Point &point : part.points)
+			{
+				mpt::IO::WriteIntLE<int32>(r, point.time);
+				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{point.value}));
+				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{point.curve}));
+				mpt::IO::WriteIntLE<uint8>(r, point.hold ? 1 : 0);
+			}
 		}
 		WriteRecord(f, r.str());
 	}
@@ -213,6 +322,30 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 				note.volume = r.ReadUint8();
 				r.Skip(noteSize - 10);
 				part.notes.push_back(note);
+			}
+		}
+		if(r.CanRead(20))
+		{
+			part.target.type = static_cast<TargetType>(r.ReadUint8());
+			part.target.index = r.ReadUint16LE();
+			part.target.param = r.ReadUint32LE();
+			part.low = r.ReadFloatLE();
+			part.high = r.ReadFloatLE();
+			const uint32 points = r.ReadUint32LE();
+			const uint8 pointSize = r.ReadUint8();
+			if(pointSize >= 13 && points <= MaxNotes && r.CanRead(static_cast<size_t>(points) * pointSize))
+			{
+				part.points.reserve(points);
+				for(uint32 n = 0; n < points; n++)
+				{
+					Point point;
+					point.time = r.ReadInt32LE();
+					point.value = r.ReadFloatLE();
+					point.curve = r.ReadFloatLE();
+					point.hold = (r.ReadUint8() & 1) != 0;
+					r.Skip(pointSize - 13);
+					part.points.push_back(point);
+				}
 			}
 		}
 		data.parts.push_back(std::move(part));
@@ -351,18 +484,253 @@ void CSoundFile::StopTimelineNotes()
 }
 
 
-// Один тик: отпускает кончившиеся ноты и начинает те, что попали в него.
-void CSoundFile::ProcessTimeline()
+////////////////////////////////////////////////////////////////////////////////
+// Графы
+
+static constexpr double GraphEpsilon = 1e-6;  // в долях
+
+
+// Темп берётся раз в строку, чтобы длина песни (GetLength) считалась точно так же.
+// После конца сегмента темп остаётся, но Txx в паттерне его меняет.
+void CSoundFile::TimelineTempo(PlayState &playState) const
 {
-	constexpr double epsilon = 1e-6;
-	if(m_PlayState.m_flags[SONG_PAUSED] || m_timeline.clips.empty() || m_timelineSilent || Order.GetCurrentSequenceIndex() != 0)
-	{
-		if(!m_timelineVoices.empty())
-			StopTimelineNotes();
-		m_timelineExpected = -1.0;
+	const double time = (playState.m_timelinePos + GraphEpsilon) * Timeline::TicksPerBeat;
+	if(!(time >= 0))
 		return;
+	const Timeline::Clip *clip = m_timeline.clips.empty() ? nullptr : m_timeline.GraphAt({Timeline::TargetType::Tempo}, time);
+	if(!clip || time >= static_cast<double>(clip->start) + clip->length)
+		return;
+	const auto &part = m_timeline.parts[clip->part];
+	playState.m_nMusicTempo = TEMPO(part.low + (part.high - part.low) * m_timeline.ClipValue(*clip, time));
+}
+
+
+static bool TimelineVoiceMatches(const CSoundFile &sndFile, const ModChannel &chn, uint16 instr)
+{
+	if(sndFile.GetNumInstruments())
+		return instr >= 1 && instr <= sndFile.GetNumInstruments() && chn.pModInstrument && chn.pModInstrument == sndFile.Instruments[instr];
+	return instr >= 1 && instr <= sndFile.GetNumSamples() && chn.pModSample == &sndFile.GetSample(instr);
+}
+
+
+void CSoundFile::ReleaseTimelineGraph(const Timeline::Target &target)
+{
+	using Type = Timeline::TargetType;
+	const auto base = std::find_if(m_timelineBase.begin(), m_timelineBase.end(), [&](const auto &b) { return b.target == target; });
+	if(base != m_timelineBase.end())
+	{
+		// Плагин в слоте могли сменить посреди песни: чужое значение ему не нужно.
+		auto &slot = m_MixPlugins[target.index];
+		const bool same = slot.pMixPlugin == base->plugin;
+		if(same && target.type == Type::PluginMix)
+			slot.fDryRatio = base->value;
+		else if(same && slot.pMixPlugin && target.param < static_cast<uint32>(slot.pMixPlugin->GetNumParameters()))
+			slot.pMixPlugin->SetParameter(target.param, base->value, &m_PlayState);
+		m_timelineBase.erase(base);
 	}
-	if(std::isnan(m_PlayState.m_timelinePos))
+	if(target.type == Type::PluginVolume || target.type == Type::PluginPan || target.type == Type::InstrumentVolume || target.type == Type::InstrumentPan)
+		UpdateTimelinePluginGain();
+	if(target.type < Type::InstrumentCutoff || target.type > Type::FMLevel)
+		return;
+	for(CHANNELINDEX i = 0; i < m_PlayState.Chn.size(); i++)
+	{
+		ModChannel &chn = m_PlayState.Chn[i];
+		if(!TimelineVoiceMatches(*this, chn, target.index) || !chn.pModSample)
+			continue;
+		if(target.type == Type::FMLevel)
+		{
+			if(const int level = Timeline::FMLevel(*chn.pModSample, target.param); level >= 0 && m_opl && chn.dwFlags[CHN_ADLIB])
+				m_opl->FMOperatorLevel(i, static_cast<uint8>(target.param), static_cast<uint8>(level));
+		} else
+		{
+			const auto *ins = chn.pModInstrument;
+			chn.nCutOff = (ins && ins->IsCutoffEnabled()) ? ins->GetCutoff() : 127;
+			chn.nResonance = (ins && ins->IsResonanceEnabled()) ? ins->GetResonance() : 0;
+			UpdateTimelineFilter(chn);
+		}
+	}
+}
+
+
+void CSoundFile::UpdateTimelineFilter(ModChannel &chn) const
+{
+	if(chn.dwFlags[CHN_ADLIB])
+		return;
+	if(IsEnvelopeProcessed(chn, ENV_PITCH) && chn.PitchEnv.flags[ENV_FILTER])
+		return;  // огибающая фильтра сама возьмёт новое значение
+	if(chn.nCutOff >= 127 && !chn.nResonance)
+		chn.dwFlags.reset(CHN_FILTER);
+	else
+		SetupChannelFilter(chn, !chn.dwFlags[CHN_FILTER]);
+}
+
+
+// Громкость и панорама плагинов: их собственные графы и графы инструментов, которые играет плагин.
+void CSoundFile::UpdateTimelinePluginGain()
+{
+	using Type = Timeline::TargetType;
+	for(PLUGINDEX i = 0; i < MAX_MIXPLUGINS; i++)
+	{
+		IMixPlugin *plugin = m_MixPlugins[i].pMixPlugin;
+		if(!plugin)
+			continue;
+		float volume = 1.0f, pan = 0.0f;
+		for(const auto &graph : m_timelineGraphs)
+		{
+			const auto &t = graph.target;
+			const bool instrument = (t.type == Type::InstrumentVolume || t.type == Type::InstrumentPan) && t.index >= 1 && t.index <= GetNumInstruments()
+				&& Instruments[t.index] && Instruments[t.index]->nMixPlug == i + 1 && plugin->IsInstrument();
+			if(instrument || (t.index == i && (t.type == Type::PluginVolume || t.type == Type::PluginPan)))
+			{
+				if(t.type == Type::PluginVolume || t.type == Type::InstrumentVolume)
+					volume *= graph.Middle();
+				else
+					pan += graph.Middle() * 2.0f - 1.0f;
+			}
+		}
+		plugin->SetTimelineGain(volume * std::clamp(1.0f - pan, 0.0f, 1.0f), volume * std::clamp(1.0f + pan, 0.0f, 1.0f));
+	}
+}
+
+
+void CSoundFile::StopTimelineGraphs()
+{
+	const auto graphs = std::move(m_timelineGraphs);
+	m_timelineGraphs.clear();
+	if(m_opl && !graphs.empty())
+		for(CHANNELINDEX i = 0; i < MAX_CHANNELS; i++)
+			m_opl->Fade(i, 1.0f);
+	for(const auto &graph : graphs)
+		ReleaseTimelineGraph(graph.target);
+}
+
+
+// Значения всех графов на этот тик.
+void CSoundFile::ProcessTimelineGraphs(double now, double next, bool jumped)
+{
+	using Type = Timeline::TargetType;
+	const double from = (now + GraphEpsilon) * Timeline::TicksPerBeat, to = next * Timeline::TicksPerBeat;
+	std::vector<TimelineGraph> graphs;
+	if(from >= 0)
+	{
+		for(const auto &clip : m_timeline.clips)
+		{
+			const auto &part = m_timeline.parts[clip.part];
+			const auto &target = part.target;
+			if(!part.IsGraph() || target.type == Type::Removed || target.type == Type::Tempo || clip.start > from
+				|| (target.IsPlugin() && target.index >= MAX_MIXPLUGINS)
+				|| std::any_of(graphs.begin(), graphs.end(), [&](const auto &g) { return g.target == target; }))
+				continue;
+			if(const auto *active = m_timeline.GraphAt(target, from))
+				graphs.push_back({target, m_timeline.ClipValue(*active, from), m_timeline.ClipValue(*active, to, true)});
+		}
+	}
+	const auto old = std::exchange(m_timelineGraphs, std::move(graphs));
+	for(const auto &graph : old)
+	{
+		if(std::none_of(m_timelineGraphs.begin(), m_timelineGraphs.end(), [&](const auto &g) { return g.target == graph.target; }))
+			ReleaseTimelineGraph(graph.target);
+	}
+	if(m_timelineGraphs.empty() && !old.empty() && m_opl)
+		for(CHANNELINDEX i = 0; i < MAX_CHANNELS; i++)
+			m_opl->Fade(i, 1.0f);
+	bool pluginGain = false;
+	for(const auto &graph : m_timelineGraphs)
+	{
+		const auto &target = graph.target;
+		const auto before = std::find_if(old.begin(), old.end(), [&](const auto &g) { return g.target == target; });
+		const bool fresh = before == old.end(), changed = fresh || jumped || before->value != graph.value || graph.next != graph.value;
+		pluginGain |= changed;
+		if(target.type == Type::PluginMix)
+		{
+			auto &slot = m_MixPlugins[target.index];
+			if(fresh)
+				m_timelineBase.push_back({target, slot.pMixPlugin, slot.fDryRatio});
+			slot.fDryRatio = 1.0f - graph.value;
+		} else if(target.type == Type::PluginParam)
+		{
+			IMixPlugin *plugin = m_MixPlugins[target.index].pMixPlugin;
+			if(!plugin || target.param >= static_cast<uint32>(plugin->GetNumParameters()))
+				continue;
+			const auto base = std::find_if(m_timelineBase.begin(), m_timelineBase.end(), [&](const auto &b) { return b.target == target; });
+			if(base == m_timelineBase.end())
+				m_timelineBase.push_back({target, plugin, plugin->GetParameter(target.param)});
+			else if(base->plugin != plugin)
+				*base = {target, plugin, plugin->GetParameter(target.param)};
+			if(graph.next != graph.value)
+				plugin->SlideParameter(target.param, graph.value, graph.value, graph.next, m_PlayState, CHANNELINDEX_INVALID);
+			else if(changed)
+				plugin->SetParameter(target.param, graph.value, &m_PlayState);
+		} else if(target.type >= Type::InstrumentCutoff && target.type <= Type::FMLevel)
+		{
+			for(CHANNELINDEX i = 0; i < m_PlayState.Chn.size(); i++)
+			{
+				ModChannel &chn = m_PlayState.Chn[i];
+				if(!chn.nLength || !chn.pModSample || !TimelineVoiceMatches(*this, chn, target.index))
+					continue;
+				if(target.type == Type::FMLevel)
+				{
+					if(const int level = Timeline::FMLevel(*chn.pModSample, target.param); level >= 0 && m_opl && chn.dwFlags[CHN_ADLIB])
+					{
+						const int range = Timeline::FMLevelRange(*chn.pModSample);
+						m_opl->FMOperatorLevel(i, static_cast<uint8>(target.param), static_cast<uint8>(std::lround((1.0f - graph.value) * range)));
+					}
+				} else
+				{
+					(target.type == Type::InstrumentCutoff ? chn.nCutOff : chn.nResonance) = static_cast<uint8>(std::lround(graph.value * 127.0f));
+					UpdateTimelineFilter(chn);
+				}
+			}
+		}
+	}
+	if(pluginGain)
+		UpdateTimelinePluginGain();
+}
+
+
+// Громкость (14 бит) и панорама голоса с учётом графов.
+void CSoundFile::ApplyTimelineGraphs(ModChannel &chn, CHANNELINDEX nChn, int &vol)
+{
+	using Type = Timeline::TargetType;
+	float gain = 1.0f;
+	for(const auto &graph : m_timelineGraphs)
+	{
+		const auto &target = graph.target;
+		if(target.IsChannel())
+		{
+			if(nChn != target.index && (nChn < GetNumChannels() || chn.nMasterChn != target.index + 1))
+				continue;
+		} else if(target.type != Type::InstrumentVolume && target.type != Type::InstrumentPan)
+		{
+			continue;
+		} else if(!TimelineVoiceMatches(*this, chn, target.index))
+		{
+			continue;
+		}
+		if(target.type == Type::ChannelVolume || target.type == Type::InstrumentVolume)
+			gain *= graph.Middle();
+		else
+			chn.nRealPan = std::clamp(chn.nRealPan + static_cast<int32>(std::lround((graph.Middle() * 2.0f - 1.0f) * 128.0f)), int32(0), int32(256));
+	}
+	if(!m_opl || !chn.dwFlags[CHN_ADLIB] || !m_opl->Fade(nChn, gain))
+		vol = static_cast<int>(vol * gain + 0.5f);
+}
+
+
+// Общая громкость с учётом графа.
+int32 CSoundFile::TimelineGlobalVolume() const
+{
+	int32 volume = m_PlayState.m_nGlobalVolume;
+	for(const auto &graph : m_timelineGraphs)
+		if(graph.target.type == Timeline::TargetType::MasterVolume)
+			volume = static_cast<int32>(std::lround(volume * graph.Middle()));
+	return volume;
+}
+
+
+void CSoundFile::ResolveTimelinePos()
+{
+	if(std::isnan(m_PlayState.m_timelinePos) && !m_timeline.clips.empty() && Order.GetCurrentSequenceIndex() == 0)
 	{
 		// Песня перескочила (повтор, очередь порядка): узнаём место прогоном.
 		const auto target = GetLength(eNoAdjust, GetLengthTarget(m_PlayState.m_nCurrentOrder, m_PlayState.m_nRow)).back();
@@ -370,6 +738,22 @@ void CSoundFile::ProcessTimeline()
 		if(target.targetReached)
 			m_PlayState.m_timelinePos += static_cast<double>(m_PlayState.m_nTickCount) / (std::max(m_PlayState.m_nCurrentRowsPerBeat, ROWINDEX(1)) * m_PlayState.TicksOnRow());
 		m_PlayState.m_timelinePatternPos = target.targetReached ? target.patternBeats : Timeline::NoPosition;
+	}
+}
+
+
+// Один тик: отпускает кончившиеся ноты и начинает те, что попали в него.
+void CSoundFile::ProcessTimeline()
+{
+	constexpr double epsilon = 1e-6;
+	if(m_PlayState.m_flags[SONG_PAUSED] || m_timeline.clips.empty() || Order.GetCurrentSequenceIndex() != 0)
+	{
+		if(!m_timelineVoices.empty())
+			StopTimelineNotes();
+		if(!m_timelineGraphs.empty() && !m_PlayState.m_flags[SONG_PAUSED])
+			StopTimelineGraphs();
+		m_timelineExpected = -1.0;
+		return;
 	}
 	const double now = m_PlayState.m_timelinePos;
 	const ROWINDEX rowsPerBeat = m_PlayState.m_nCurrentRowsPerBeat ? m_PlayState.m_nCurrentRowsPerBeat : DEFAULT_ROWS_PER_BEAT;
@@ -379,6 +763,9 @@ void CSoundFile::ProcessTimeline()
 	if(jumped)
 		StopTimelineNotes();
 	m_timelineExpected = next;
+	ProcessTimelineGraphs(now, next, jumped);
+	if(m_timelineSilent)
+		return;
 
 	for(size_t i = 0; i < m_timelineVoices.size();)
 	{
@@ -399,7 +786,7 @@ void CSoundFile::ProcessTimeline()
 	for(const auto &clip : m_timeline.clips)
 	{
 		const double clipEnd = static_cast<double>(clip.start) + clip.length;
-		if(clip.start >= to - margin || clipEnd <= from + margin || !m_timeline.IsAudible(clip.track))
+		if(m_timeline.parts[clip.part].notes.empty() || clip.start >= to - margin || clipEnd <= from + margin || !m_timeline.IsAudible(clip.track))
 			continue;
 		const auto &part = m_timeline.parts[clip.part];
 		const double origin = static_cast<double>(clip.start) - clip.offset;

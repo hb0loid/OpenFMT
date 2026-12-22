@@ -889,6 +889,8 @@ bool CSoundFile::Destroy()
 	Patterns.DestroyPatterns();
 	m_timeline = {};
 	m_timelineVoices.clear();
+	m_timelineGraphs.clear();
+	m_timelineBase.clear();
 	m_timelineExpected = -1.0;
 	m_timelineFile = false;
 	m_famiTracker.reset();
@@ -973,6 +975,7 @@ double CSoundFile::GetCurrentBPM() const
 
 void CSoundFile::ResetPlayPos()
 {
+	StopTimelineGraphs();
 	const auto muteFlag = GetChannelMuteFlag();
 	for(CHANNELINDEX i = 0; i < m_PlayState.Chn.size(); i++)
 		m_PlayState.Chn[i].Reset(ModChannel::resetSetPosFull, *this, i, muteFlag);

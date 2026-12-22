@@ -683,6 +683,7 @@ public:
 	bool m_timelineSilent = false;  // экспорт отдельных каналов
 	bool NeedsFmt() const { return GetType() == MOD_TYPE_MPT && (m_timelineFile || !m_timeline.Empty()); }
 	void StopTimelineNotes();
+	void StopTimelineGraphs();
 protected:
 	std::vector<Timeline::Voice> m_timelineVoices;
 	uint32 m_timelineVoiceId = 0;
@@ -690,6 +691,30 @@ protected:
 	void ProcessTimeline();
 	void TimelineNoteOn(const Timeline::Note &note, INSTRUMENTINDEX instr, uint16 track, double end);
 	void TimelineNoteOff(const Timeline::Voice &voice);
+	// Графы, действующие на этом тике: значение в его начале и в конце.
+	struct TimelineGraph
+	{
+		Timeline::Target target;
+		float value, next;
+		float Middle() const { return (value + next) * 0.5f; }  // то, что стоит весь тик, — без опоздания на полтика
+	};
+	std::vector<TimelineGraph> m_timelineGraphs;
+	// Что стояло у плагинов до графов.
+	struct TimelineBase
+	{
+		Timeline::Target target;
+		const IMixPlugin *plugin;
+		float value;
+	};
+	std::vector<TimelineBase> m_timelineBase;
+	void ResolveTimelinePos();
+	void TimelineTempo(PlayState &playState) const;
+	void ProcessTimelineGraphs(double now, double next, bool jumped);
+	void ReleaseTimelineGraph(const Timeline::Target &target);
+	void UpdateTimelineFilter(ModChannel &chn) const;
+	void UpdateTimelinePluginGain();
+	void ApplyTimelineGraphs(ModChannel &chn, CHANNELINDEX nChn, int &vol);
+	int32 TimelineGlobalVolume() const;
 
 public:
 	// Песня FamiTracker: её каналы играет перенесённый драйвер Dn-FamiTracker.

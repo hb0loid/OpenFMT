@@ -2624,6 +2624,13 @@ bool CSoundFile::ReadNote()
 	////////////////////////////////////////////////////////////////////////////////////
 	if (m_PlayState.m_nMusicTempo.GetRaw() == 0) return false;
 
+	if(!m_PlayState.m_flags[SONG_PAUSED] && !m_timeline.clips.empty())
+	{
+		ResolveTimelinePos();
+		if(m_PlayState.m_nTickCount == 0 && Order.GetCurrentSequenceIndex() == 0 && !m_famiTracker)
+			TimelineTempo(m_PlayState);
+	}
+
 	m_PlayState.m_globalScriptState.NextTick(m_PlayState, *this);
 	m_PlayState.m_nSamplesPerTick = GetTickDuration(m_PlayState);
 	m_PlayState.m_nBufferCount = m_PlayState.m_nSamplesPerTick;
@@ -2753,6 +2760,8 @@ bool CSoundFile::ReadNote()
 			
 			if(chn.isPaused)
 				vol = 0;
+			if(!m_timelineGraphs.empty())
+				ApplyTimelineGraphs(chn, nChn, vol);
 
 			// vol is 14-bits
 			if (vol)
@@ -2770,7 +2779,7 @@ bool CSoundFile::ReadNote()
 					chn.nRealVolume = Util::muldiv(vol * MAX_GLOBAL_VOLUME, chn.nGlobalVol * insVol, 1 << 20);
 				} else
 				{
-					chn.nRealVolume = Util::muldiv(vol * m_PlayState.m_nGlobalVolume, chn.nGlobalVol * insVol, 1 << 20);
+					chn.nRealVolume = Util::muldiv(vol * TimelineGlobalVolume(), chn.nGlobalVol * insVol, 1 << 20);
 				}
 			}
 
@@ -3310,23 +3319,24 @@ MPT_ATTR_ALWAYSINLINE MPT_INLINE_FORCE void ApplyGlobalVolumeWithRamping(int32 *
 
 void CSoundFile::ProcessGlobalVolume(samplecount_t lCount)
 {
+	const int32 globalVolume = TimelineGlobalVolume();
 
 	// should we ramp?
 	if(IsGlobalVolumeUnset())
 	{
 		// do not ramp if no global volume was set before (which is the case at song start), to prevent audible glitches when default volume is > 0 and it is set to 0 in the first row
-		m_PlayState.m_nGlobalVolumeDestination = m_PlayState.m_nGlobalVolume;
+		m_PlayState.m_nGlobalVolumeDestination = globalVolume;
 		m_PlayState.m_nSamplesToGlobalVolRampDest = 0;
 		m_PlayState.m_nGlobalVolumeRampAmount = 0;
-	} else if(m_PlayState.m_nGlobalVolumeDestination != m_PlayState.m_nGlobalVolume)
+	} else if(m_PlayState.m_nGlobalVolumeDestination != globalVolume)
 	{
 		// User has provided new global volume
 
 		// m_nGlobalVolume: the last global volume which got set e.g. by a pattern command
 		// m_nGlobalVolumeDestination: the current target of the ramping algorithm
-		const bool rampUp = m_PlayState.m_nGlobalVolume > m_PlayState.m_nGlobalVolumeDestination;
+		const bool rampUp = globalVolume > m_PlayState.m_nGlobalVolumeDestination;
 
-		m_PlayState.m_nGlobalVolumeDestination = m_PlayState.m_nGlobalVolume;
+		m_PlayState.m_nGlobalVolumeDestination = globalVolume;
 		m_PlayState.m_nSamplesToGlobalVolRampDest = m_PlayState.m_nGlobalVolumeRampAmount = rampUp ? m_MixerSettings.GetVolumeRampUpSamples() : m_MixerSettings.GetVolumeRampDownSamples();
 	}
 
@@ -3359,13 +3369,13 @@ void CSoundFile::ProcessGlobalVolume(samplecount_t lCount)
 	// apply volume and ramping
 	if(m_MixerSettings.gnChannels == 1)
 	{
-		ApplyGlobalVolumeWithRamping<1>(MixSoundBuffer, MixRearBuffer, lCount, m_PlayState.m_nGlobalVolume, step, m_PlayState.m_nSamplesToGlobalVolRampDest, m_PlayState.m_lHighResRampingGlobalVolume);
+		ApplyGlobalVolumeWithRamping<1>(MixSoundBuffer, MixRearBuffer, lCount, globalVolume, step, m_PlayState.m_nSamplesToGlobalVolRampDest, m_PlayState.m_lHighResRampingGlobalVolume);
 	} else if(m_MixerSettings.gnChannels == 2)
 	{
-		ApplyGlobalVolumeWithRamping<2>(MixSoundBuffer, MixRearBuffer, lCount, m_PlayState.m_nGlobalVolume, step, m_PlayState.m_nSamplesToGlobalVolRampDest, m_PlayState.m_lHighResRampingGlobalVolume);
+		ApplyGlobalVolumeWithRamping<2>(MixSoundBuffer, MixRearBuffer, lCount, globalVolume, step, m_PlayState.m_nSamplesToGlobalVolRampDest, m_PlayState.m_lHighResRampingGlobalVolume);
 	} else if(m_MixerSettings.gnChannels == 4)
 	{
-		ApplyGlobalVolumeWithRamping<4>(MixSoundBuffer, MixRearBuffer, lCount, m_PlayState.m_nGlobalVolume, step, m_PlayState.m_nSamplesToGlobalVolRampDest, m_PlayState.m_lHighResRampingGlobalVolume);
+		ApplyGlobalVolumeWithRamping<4>(MixSoundBuffer, MixRearBuffer, lCount, globalVolume, step, m_PlayState.m_nSamplesToGlobalVolRampDest, m_PlayState.m_lHighResRampingGlobalVolume);
 	}
 
 }

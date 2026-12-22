@@ -258,6 +258,11 @@ CHANNELINDEX CModDoc::ReArrangeChannels(const std::vector<CHANNELINDEX> &newOrde
 
 	// Reverse mapping: One of the new indices of an old channel
 	std::vector<CHANNELINDEX> newIndex(oldNumChannels, CHANNELINDEX_INVALID);
+	m_SndFile.m_timeline.RemapTargets(&Timeline::Target::IsChannel, [&](uint16 channel)
+	{
+		const auto it = std::find(newOrder.begin(), newOrder.end(), channel);
+		return it == newOrder.end() ? -1 : static_cast<int>(std::distance(newOrder.begin(), it));
+	});
 	for(CHANNELINDEX chn = 0; chn < newNumChannels; chn++)
 	{
 		if(newOrder[chn] < oldNumChannels)
@@ -664,6 +669,8 @@ PLUGINDEX CModDoc::RemovePlugs(const std::vector<bool> &keepMask)
 	const PLUGINDEX maxPlug = std::min(MAX_MIXPLUGINS, static_cast<PLUGINDEX>(keepMask.size()));
 
 	CriticalSection cs;
+	m_SndFile.StopTimelineGraphs();
+	m_SndFile.m_timeline.RemapTargets(&Timeline::Target::IsPlugin, [&](uint16 slot) { return (slot < maxPlug && !keepMask[slot]) ? -1 : static_cast<int>(slot); });
 	for(PLUGINDEX nPlug = 0; nPlug < maxPlug; nPlug++)
 	{
 		SNDMIXPLUGIN &plug = m_SndFile.m_MixPlugins[nPlug];

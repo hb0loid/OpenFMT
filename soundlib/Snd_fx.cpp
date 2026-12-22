@@ -1489,6 +1489,8 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			continue;
 		}
 
+		if(sequence == 0 && !m_famiTracker)
+			TimelineTempo(playState);
 		const uint32 tickDuration = GetTickDuration(playState);
 		uint32 rowDuration = tickDuration * numTicks;
 		if(m_famiTracker)

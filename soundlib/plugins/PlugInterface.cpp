@@ -233,6 +233,19 @@ void IMixPlugin::ProcessMixOps(float * MPT_RESTRICT pOutL, float * MPT_RESTRICT 
 		return;
 	}*/
 
+	// Графы громкости и панорамы: за блок доходим до нового значения, чтобы не щёлкало.
+	if(m_timelineGain != m_timelineGainTarget || m_timelineGain[0] != 1.0f || m_timelineGain[1] != 1.0f)
+	{
+		float *out[2] = {leftPlugOutput, rightPlugOutput};
+		for(size_t side = 0; side < (leftPlugOutput == rightPlugOutput ? 1u : 2u); side++)
+		{
+			const float step = (m_timelineGainTarget[side] - m_timelineGain[side]) / static_cast<float>(numFrames);
+			for(uint32 i = 0; i < numFrames; i++)
+				out[side][i] *= m_timelineGain[side] + step * static_cast<float>(i + 1);
+		}
+		m_timelineGain = m_timelineGainTarget;
+	}
+
 	// -> mixop == 0 : normal processing
 	// -> mixop == 1 : MIX += DRY - WET * wetRatio
 	// -> mixop == 2 : MIX += WET - DRY * dryRatio
@@ -607,6 +620,7 @@ void IMixPlugin::AutomateParameter(PlugParamIndex param)
 
 	// TODO: Check if any params are actually automatable, and if there are but this one isn't, chicken out
 
+	modDoc->ParamTouched(GetSlot(), param);
 	if(m_recordAutomation)
 	{
 		// Record parameter change

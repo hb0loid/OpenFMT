@@ -105,6 +105,7 @@ private:
 		OPZExtra sourceOpz{};  // Каким инструмент был на ноте: правка в редакторе перечитывается
 		FMLfo sourceLfo = DefaultFMLfo;
 		bool keyed = false, hasPlayed = false, muted = false;
+		uint8 fade = 0;  // граф громкости таймлайна, шаги TL
 		uint32 strike = 0;
 		bool extDepthOverridden = false;
 		// Сколько отсчётов чипа осталось выждать до постановки ключа.
@@ -153,6 +154,7 @@ private:
 		std::array<const ModSample *, 4> extSample{};
 		std::array<CHANNELINDEX, 4> extOwner{CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID};
 		std::array<uint8, 4> extVolume{63, 63, 63, 63};
+		std::array<uint8, 4> extFade{};
 		std::array<uint8, 4> extKeyDelay{};
 		std::array<uint32, 4> extStrike{};
 		std::array<uint8, 4> extBlock{};
@@ -456,7 +458,7 @@ protected:
 		ExtKey(*chip, op, false);
 		chip->extOwner[op] = CHANNELINDEX_INVALID;
 		chip->extSample[op] = nullptr;
-		chip->extVolume[op] = 0;
+		chip->extVolume[op] = chip->extFade[op] = 0;
 		WriteLevels(*chip, ExtSlot);
 		for(const auto owner : chip->extOwner)
 		{
@@ -592,6 +594,7 @@ protected:
 					level = MaxLevel - ((MaxLevel - baseLevel) * volume + ((flags & FMLfoExt3CeilVolume) ? MaxLevel - 1 : 0)) / MaxLevel;
 				else
 					level = std::min<int>(MaxLevel, baseLevel + MaxLevel - volume);
+				level = static_cast<uint8>(std::min<int>(MaxLevel, level + chip.extFade[op]));
 				Write(chip, OperatorRegister(chip, channel, op, LevelRegister), level);
 			}
 			return;
@@ -623,6 +626,8 @@ protected:
 				const int quarterSteps = level * 4 + OplKslOffset(slot.oplKsl, op) + slot.kslAttenuation[op];
 				level = (std::max(0, quarterSteps) + 2) / 4;
 			}
+			if(carrier && slot.fade)
+				level = std::max(0, level) + slot.fade;
 			// Оператор, заглушённый в редакторе для прослушивания, молчит и не модулирует.
 			level = (slot.muted || (slot.opMute & (1u << op))) ? MaxLevel : std::clamp<int>(level, 0, MaxLevel);
 			Write(chip, OperatorRegister(chip, channel, op, LevelRegister), static_cast<uint8>(level));
@@ -1642,6 +1647,27 @@ public:
 		slot->opz[op] = static_cast<uint8>((slot->opz[op] & 0x70) | (value & 0x0F));
 		WriteOperator(*chip, index, op, 0);
 		WriteOPZWave(*chip, index, op);
+	}
+
+	void Fade(CHANNELINDEX channel, uint8 steps)
+	{
+		Chip *chip = nullptr;
+		uint8 index = 0;
+		if(Slot *slot = Find(channel, &chip, &index); slot)
+		{
+			if(slot->fade != steps)
+			{
+				slot->fade = steps;
+				WriteLevels(*chip, index);
+			}
+			return;
+		}
+		uint8 op = 0;
+		if(Chip *extChip = FindExt(channel, op); extChip && extChip->extFade[op] != steps)
+		{
+			extChip->extFade[op] = steps;
+			WriteLevels(*extChip, ExtSlot);
+		}
 	}
 
 	bool Volume(CHANNELINDEX channel, uint8 volume, bool applyToModulator)

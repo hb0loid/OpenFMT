@@ -127,6 +127,8 @@ void SwapContents(CSoundFile &sndFile, PLUGINDEX a, PLUGINDEX b)
 	mapper.MovePlugin(a, MAX_MIXPLUGINS);
 	mapper.MovePlugin(b, a);
 	mapper.MovePlugin(MAX_MIXPLUGINS, b);
+	sndFile.StopTimelineGraphs();
+	sndFile.m_timeline.RemapTargets(&Timeline::Target::IsPlugin, [a, b](uint16 slot) { return static_cast<int>(slot == a ? b : slot == b ? a : slot); });
 	// Ноты PC в паттернах указывают на слот: они должны и дальше управлять тем же эффектом.
 	if(sndFile.GetModSpecifications().HasNote(NOTE_PC))
 	{

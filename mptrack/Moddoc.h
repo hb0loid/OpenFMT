@@ -451,11 +451,15 @@ public:
 	void PianoRollClosed() { m_pianoRoll = nullptr; }
 	afx_msg void OnViewPianoRoll();
 	void TimelineClosed() { m_timelineWnd = nullptr; }
+	// Последний параметр, который крутили в окне плагина: его первым предлагают для графа.
+	void ParamTouched(PLUGINDEX slot, PlugParamIndex param) { m_touchedParam = (static_cast<uint64>(slot + 1u) << 32) | param; }
+	std::pair<PLUGINDEX, PlugParamIndex> TouchedParam() const { const uint64 v = m_touchedParam; return v ? std::pair{static_cast<PLUGINDEX>((v >> 32) - 1), static_cast<PlugParamIndex>(v)} : std::pair{PLUGINDEX_INVALID, PlugParamIndex(0)}; }
 	afx_msg void OnViewTimeline();
 	mpt::ustring GetSaveExtension() const;
 protected:
 	class CPianoRollWnd *m_pianoRoll = nullptr;
 	class CTimelineWnd *m_timelineWnd = nullptr;
+	std::atomic<uint64> m_touchedParam{0};
 public:
 
 // Generated message map functions

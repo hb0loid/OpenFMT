@@ -30,7 +30,7 @@ public:
 	void SongChanged() { m_rebuildIn = 24; }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect };
 	// Кубик паттерна: ширина — сколько он звучит на самом деле.
 	struct Block
 	{
@@ -59,6 +59,9 @@ protected:
 	std::set<size_t> m_clips;  // выбранные сегменты
 	int m_current = -1;        // сегмент, открытый в редакторе нот
 	std::vector<Timeline::Note> m_notes, m_noteClipboard;  // выбранные ноты (по значению)
+	std::set<size_t> m_points, m_pointsBefore;  // выбранные точки графа
+	std::vector<Timeline::Point> m_pointClipboard;
+	size_t m_dragPoint = 0;
 	std::vector<Timeline::Clip> m_clipClipboard;
 	std::vector<Timeline::Part> m_partClipboard;
 	Drag m_drag = Drag::None;
@@ -122,6 +125,36 @@ protected:
 	int YNote(int y) const;
 	CRect ClipRect(const Timeline::Clip &clip) const;
 	CRect NoteRect(const Timeline::Note &note) const;
+	// Графы
+	bool IsGraph() const { const auto *part = CurrentPart(); return part && part->IsGraph(); }
+	CRect GraphArea() const;
+	CRect HoldButton() const;
+	CRect RangeButton() const;
+	int ValueY(double value) const;
+	double YValue(int y) const;
+	CPoint PointPos(const Timeline::Point &point) const { return CPoint(NoteX(point.time), ValueY(point.value)); }
+	int PointAt(CPoint point) const;
+	int CurveAt(CPoint point) const;  // ручка изгиба посередине линии: номер её первой точки
+	bool TargetExists(const Timeline::Target &target) const;
+	CString TargetName(const Timeline::Target &target) const;
+	float TargetValue(const Timeline::Target &target) const;
+	// Концы шкалы в единицах цели: что показано при 0 и при 1.
+	struct Scale { double low = 0, high = 100; CString unit = _T("%"); };
+	Scale TargetScale(const Timeline::Part &part) const;
+	CString ValueText(const Timeline::Part &part, float value) const;
+	std::vector<Timeline::Target> AllTargets() const;
+	bool ChooseTarget(Timeline::Target &target);
+	void CreateGraph(int track, double beat, const Timeline::Target &target);
+	void ChangeTarget();
+	void AddPoint(CPoint point);
+	void MovePoints(CPoint point);
+	void NudgePoints(int32 time, float value);
+	void EditPoint(size_t index);
+	void ToggleHold();
+	void EditRange();
+	void DrawGraph(CDC &dc);
+	void DrawTimeGrid(CDC &dc, const CRect &area, int bottom);
+	void ClearSelection() { m_notes.clear(); m_points.clear(); }
 	int ClipAt(CPoint point) const;
 	int NoteAt(CPoint point) const;
 	bool NoteSelected(const Timeline::Note &note) const;

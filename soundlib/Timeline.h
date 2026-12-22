@@ -20,6 +20,8 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
+struct ModSample;
+
 namespace Timeline
 {
 
@@ -37,15 +39,71 @@ struct Note
 	bool operator==(const Note &o) const { return start == o.start && length == o.length && note == o.note && volume == o.volume; }
 };
 
-// Ноты одного инструмента. Несколько сегментов могут показывать одну партию.
+// Чем управляет граф. Числа хранятся в файле.
+enum class TargetType : uint8
+{
+	Notes = 0,       // не граф, а ноты
+	Removed = 1,     // цель удалили из песни
+	Tempo,           // значение 0..1 — от low до high, BPM
+	MasterVolume,
+	PluginParam,     // index — слот с нуля, param — номер параметра
+	PluginVolume,
+	PluginPan,
+	PluginMix,       // 1 — только обработанный звук
+	ChannelVolume,   // index — канал с нуля
+	ChannelPan,
+	InstrumentVolume,  // index — инструмент (или сэмпл) с единицы
+	InstrumentPan,
+	InstrumentCutoff,
+	InstrumentResonance,
+	FMLevel,         // param — оператор с нуля
+};
+
+struct Target
+{
+	TargetType type = TargetType::Notes;
+	uint16 index = 0;
+	uint32 param = 0;
+
+	bool operator==(const Target &o) const { return type == o.type && index == o.index && param == o.param; }
+	bool operator!=(const Target &o) const { return !(*this == o); }
+	bool IsPlugin() const { return type >= TargetType::PluginParam && type <= TargetType::PluginMix; }
+	bool IsChannel() const { return type == TargetType::ChannelVolume || type == TargetType::ChannelPan; }
+	bool IsInstrument() const { return type >= TargetType::InstrumentVolume && type <= TargetType::FMLevel; }
+};
+
+// Уровень оператора FM в самом инструменте — ослабление, как в командах 12xx–15xx; -1 — оператора нет.
+int FMLevel(const ModSample &sample, uint32 op);
+int FMLevelRange(const ModSample &sample);
+
+// Точка графа. curve и hold — про линию от неё до следующей.
+struct Point
+{
+	int32 time = 0;
+	float value = 0.0f;  // 0..1
+	float curve = 0.0f;  // -1..1: 0 — прямая, больше — медленный старт, меньше — быстрый
+	bool hold = false;   // стоять до следующей точки
+
+	bool operator==(const Point &o) const { return time == o.time && value == o.value && curve == o.curve && hold == o.hold; }
+};
+
+// Ноты одного инструмента или граф одного параметра. Несколько сегментов могут показывать одну партию.
 struct Part
 {
 	std::string name;  // UTF-8
 	INSTRUMENTINDEX instrument = 0;
 	int32 length = 4 * TicksPerBeat;
 	std::vector<Note> notes;
+	Target target;
+	std::vector<Point> points;
+	float low = 60.0f, high = 240.0f;  // BPM, только у темпа
 
-	bool operator==(const Part &o) const { return name == o.name && instrument == o.instrument && length == o.length && notes == o.notes; }
+	bool IsGraph() const { return target.type != TargetType::Notes; }
+	// Значение графа; before — сразу перед этим местом (у скачка оно другое).
+	float Value(double time, bool before = false) const;
+	static float Shape(double x, float curve);
+
+	bool operator==(const Part &o) const { return name == o.name && instrument == o.instrument && length == o.length && notes == o.notes && target == o.target && points == o.points && low == o.low && high == o.high; }
 };
 
 // Сегмент на дорожке: окно в партию, которая повторяется по своей длине.
@@ -79,6 +137,24 @@ struct Data
 	bool UsesInstrument(INSTRUMENTINDEX instr) const;
 	// newIndex[старый] = новый номер, 0 — инструмент удалён (его ноты молчат).
 	void RemapInstruments(const std::vector<INSTRUMENTINDEX> &newIndex);
+	// Меняет цели графов; fn возвращает новый номер или -1, если цели больше нет.
+	template<typename Fn>
+	void RemapTargets(bool (Target::*kind)() const, Fn fn)
+	{
+		for(Part &part : parts)
+		{
+			if(!(part.target.*kind)())
+				continue;
+			if(const int index = fn(part.target.index); index >= 0)
+				part.target.index = static_cast<uint16>(index);
+			else
+				part.target = {TargetType::Removed};
+		}
+	}
+	// Граф цели в этом месте: последний начавшийся сегмент, после конца он держит последнее значение.
+	// Дорожки с Mute не управляют ничем.
+	const Clip *GraphAt(const Target &target, double time) const;
+	float ClipValue(const Clip &clip, double time, bool before = false) const;
 	// Убирает партии без сегментов и исправляет недопустимые значения.
 	void Normalize();
 };

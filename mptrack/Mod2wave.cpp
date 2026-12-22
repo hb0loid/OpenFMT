@@ -1419,6 +1419,7 @@ void CDoWaveConvert::Run()
 		}
 	}
 	m_SndFile.m_PatternCuePoints = nullptr;
+	m_SndFile.StopTimelineGraphs();
 
 	fileEnc->WriteFinalize();
 
