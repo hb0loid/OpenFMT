@@ -328,6 +328,76 @@ void RemapOPNA(std::vector<uint8> &data, const VgmHeader &header)
 }
 
 // Одно событие потока: включение или выключение голоса, смена громкости.
+// Длина кадра драйвера в отсчётах по временам записей. Мера — насколько
+// записи собраны в одно место кадра: 1 — все в одной точке, 0 — размазаны.
+// Если чёткого кадра в логе нет, остаётся обычный.
+double FindFrameLength(std::vector<uint32> times, const double nominal)
+{
+	std::sort(times.begin(), times.end());
+	times.erase(std::unique(times.begin(), times.end()), times.end());
+	if(times.size() < 100)
+		return nominal;
+	const double span = times.back() - times.front();
+	if(span < VgmRate * 10.0)
+		return nominal;
+	const size_t stride = std::max<size_t>(1, times.size() / 3000);
+	const auto focus = [&times, stride](const double frequency, const double until)
+	{
+		constexpr double TwoPi = 2.0 * 3.14159265358979323846;
+		double sumSin = 0.0, sumCos = 0.0;
+		uint32 count = 0;
+		for(size_t i = 0; i < times.size() && times[i] - times[0] <= until; i += stride)
+		{
+			const double angle = TwoPi * std::fmod((times[i] - times[0]) * frequency, 1.0);
+			sumSin += std::sin(angle);
+			sumCos += std::cos(angle);
+			count++;
+		}
+		return std::hypot(sumSin, sumCos) / count;
+	};
+	// Лучшая частота в промежутке. Почти равные пики (драйвер пишет через тик)
+	// решаются в пользу ближайшего к обычному кадру.
+	const auto search = [&focus, nominal](const double from, const double to, const double until)
+	{
+		const double step = 0.2 / until;
+		double best = 0.0, frequency = 1.0 / nominal;
+		std::vector<std::pair<double, double>> scores;
+		for(double f = from; f <= to; f += step)
+		{
+			scores.emplace_back(f, focus(f, until));
+			best = std::max(best, scores.back().second);
+		}
+		double chosen = 0.0, distance = 1.0;
+		for(size_t i = 1; i + 1 < scores.size(); i++)
+		{
+			const auto [f, score] = scores[i];
+			if(score < best - 0.03 || score < scores[i - 1].second || score < scores[i + 1].second)
+				continue;
+			if(const double away = std::abs(f * nominal - 1.0); away < distance)
+			{
+				distance = away;
+				frequency = f;
+				chosen = score;
+			}
+		}
+		return std::make_pair(frequency, chosen);
+	};
+	const double usual = focus(1.0 / nominal, span);
+	// Сначала рядом с обычным кадром по всему логу, затем широко — по первой
+	// минуте, с уточнением по всему логу.
+	auto [frequency, score] = search(0.997 / nominal, 1.003 / nominal, span);
+	if(score < 0.85)
+	{
+		const double part = std::min(span, VgmRate * 60.0);
+		const double coarse = search(40.0 / VgmRate, 75.0 / VgmRate, part).first;
+		const auto fine = search(coarse - 0.5 / part, coarse + 0.5 / part, span);
+		if(fine.second < 0.6 || usual > 0.4)
+			return nominal;
+		return 1.0 / fine.first;
+	}
+	return (score > usual + 0.03) ? 1.0 / frequency : nominal;
+}
+
 struct VgmEvent
 {
 	uint32 sample = 0;
@@ -4670,7 +4740,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	// становится пустой строкой, иначе сетка уползала бы от лога.
 	// Кадр Game Boy — 70224 такта (59,73 Гц): 735 отсчётов уползали бы от
 	// записей драйвера на строку за 220 строк.
-	const double frameLength = header.gbClock ? VgmRate * 70224.0 / header.gbClock : static_cast<double>(samplesPerRow);
+	double frameLength = header.gbClock ? VgmRate * 70224.0 / header.gbClock : static_cast<double>(samplesPerRow);
 	double rowLength = frameLength;
 	std::vector<uint32> tickRow;
 	if(tickMedian)
@@ -5300,6 +5370,23 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	}
 	const bool timerGrid = !timerStart.empty() || !timerPieces.empty();
 	const bool tickGrid = !tickRow.empty() || timerGrid;
+	if(!tickGrid)
+	{
+		// Кадр лога не обязан быть ровно 1/60 секунды: у TG-16 это 59,92 Гц, у
+		// PC-98 и части игр Game Boy драйвер идёт по своему таймеру.
+		std::vector<uint32> times;
+		times.reserve(events.size());
+		for(const auto &event : events)
+			times.push_back(event.sample);
+		// Громкость и конец сэмпла бывают посчитаны нами (огибающая Game Boy),
+		// поэтому из чипов с волнами — только удары и высота.
+		for(const auto &event : pcmEvents)
+		{
+			if(event.what == PcmWhat::On || event.what == PcmWhat::Pitch)
+				times.push_back(event.sample);
+		}
+		rowLength = frameLength = FindFrameLength(std::move(times), frameLength);
+	}
 
 	Order().SetDefaultSpeed(1);
 	// Строка равна кадру: при скорости 1 темп задаёт число тиков в секунду.
