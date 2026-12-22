@@ -1707,7 +1707,7 @@ CString OFM8InstrDlg::GraphHintText() const
 		return _T("Selected operators: drag, wheel, padlock and right-click act on all of them. Shift or Ctrl + click: take one off, click on an empty place: deselect");
 	switch(m_spot.type)
 	{
-	case Spot::Node: text.Format(_T("Operator %d: drag to move, wheel: volume, Shift + wheel: frequency multiplier, right-click: solo, Shift + right-click: mute, hold the right button and sweep to catch more operators, drag onto another with Ctrl: copy, with Shift: swap"), m_spot.op + 1); break;
+	case Spot::Node: text.Format(_T("Operator %d: drag to move, wheel: volume, Shift + wheel: frequency multiplier, right-click: mute, Shift + right-click: add to solo or take off, hold the right button and sweep to catch more operators, drag onto another with Ctrl: copy, with Shift: swap"), m_spot.op + 1); break;
 	case Spot::Lock: text.Format(((m_patch.locked >> m_spot.op) & 1) ? _T("Operator %d is locked: Random leaves it and its wires exactly as they are. Click to unlock.") : _T("Lock operator %d: Random will leave it and its wires exactly as they are"), m_spot.op + 1); break;
 	case Spot::Output: text.Format(_T("Output of operator %d: drag to another operator or to Out"), m_spot.op + 1); break;
 	case Spot::Input:
@@ -1962,9 +1962,9 @@ void OFM8InstrDlg::FinishGraphDrag(CPoint point)
 }
 
 
-// Правая кнопка на схеме: соло оператора (или группы) или снова все. С Shift он
-// замолкает или звучит снова; соло при этом снимается, а остальные остаются
-// такими, какими слышны сейчас.
+// Правая кнопка на схеме: оператор (или группа) замолкает или звучит снова; соло
+// при этом снимается, а остальные остаются такими, какими слышны сейчас.
+// С Shift — соло вдобавок к тем, кто уже в соло, или снять его.
 void OFM8InstrDlg::ToggleOperator(int op, bool mute)
 {
 	const uint8 ops = GroupOf(op), muted = MutedMask();
@@ -1974,7 +1974,7 @@ void OFM8InstrDlg::ToggleOperator(int op, bool mute)
 		m_soloBits = 0;
 	} else
 	{
-		m_soloBits = m_soloBits == ops ? uint8(0) : ops;
+		m_soloBits = static_cast<uint8>(((m_soloBits >> op) & 1) ? m_soloBits & ~ops : m_soloBits | ops);
 	}
 	ApplyMute();
 }
@@ -2601,13 +2601,13 @@ void OFM8InstrDlg::OnRButtonDown(UINT flags, CPoint point)
 	FinishEdit(true);
 	if(m_graphRect.PtInRect(point))
 	{
-		// Соло оператора, с Shift — мьют; провод снимается.
+		// Мьют оператора, с Shift — соло; провод снимается.
 		const Spot spot = SpotAt(GetGeometry(), point);
 		if(spot.type == Spot::Link)
 			SetLink(spot.wire, 0);
 		else if(spot.op >= 0)
 		{
-			const bool mute = (flags & MK_SHIFT) != 0;
+			const bool mute = !(flags & MK_SHIFT);
 			ToggleOperator(spot.op, mute);
 			m_rightPaint = true;
 			m_rightMute = mute;

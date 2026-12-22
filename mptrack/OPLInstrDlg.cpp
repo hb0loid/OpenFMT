@@ -433,7 +433,7 @@ void FMAlgorithmView::OnRButtonDown(UINT flags, CPoint point)
 	m_rightVisited = 0;
 	if(const int op = NodeAt(GetGeometry(), point); op >= 0 && m_dragFrom < 0 && m_toggleOperator)
 	{
-		m_rightMute = (flags & MK_SHIFT) != 0;
+		m_rightMute = !(flags & MK_SHIFT);
 		m_rightVisited = static_cast<uint8>(1u << op);
 		m_toggleOperator(op, m_rightMute, true);
 		SetCapture();
@@ -757,7 +757,7 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 	else if(m_hover >= 0 && m_hoverLock)
 		help.Format(((m_locked >> m_hover) & 1) ? _T("Operator %d is locked: Random leaves it and the scheme as they are. Click to unlock.") : _T("Lock operator %d: Random will leave it and the scheme as they are"), m_hover + 1);
 	else if(m_hover >= 0)
-		help.Format(_T("Operator %d: click to edit, drag to connect, right-click: solo, Shift + right-click: mute, drag onto another with Ctrl: copy, with Shift: swap"), m_hover + 1);
+		help.Format(_T("Operator %d: click to edit, drag to connect, right-click: mute, Shift + right-click: add to solo or take off, drag onto another with Ctrl: copy, with Shift: swap"), m_hover + 1);
 	mem.DrawText(help, hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	if(copying)
 	{
@@ -1593,9 +1593,9 @@ void OPLInstrDlg::CopyOperator(int from, int to, bool swap)
 }
 
 
-// Правая кнопка на схеме: соло одного оператора или снова все. С Shift оператор
-// замолкает или звучит снова; соло при этом снимается, а остальные остаются
-// такими, какими слышны сейчас.
+// Правая кнопка на схеме: оператор замолкает или звучит снова; соло при этом
+// снимается, а остальные остаются такими, какими слышны сейчас. С Shift — соло
+// вдобавок к тем, кто уже в соло, или снять его.
 void OPLInstrDlg::OnToggleOperator(int op, bool mute, bool first)
 {
 	const uint8 bit = static_cast<uint8>(1u << op);
@@ -1608,8 +1608,8 @@ void OPLInstrDlg::OnToggleOperator(int op, bool mute, bool first)
 			m_sweepOn = (m_muteBits & bit) != 0;
 		} else
 		{
-			m_soloBits = m_soloBits == bit ? 0 : bit;
-			m_sweepOn = m_soloBits != 0;
+			m_soloBits ^= bit;
+			m_sweepOn = (m_soloBits & bit) != 0;
 		}
 	} else
 	{
