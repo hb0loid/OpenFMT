@@ -10,6 +10,7 @@
 
 #include "stdafx.h"
 #include "../soundlib/plugins/Vst3Effect.h"
+#include "../soundlib/plugins/NativePlugin.h"
 #include "DarkUI.h"
 #include "Mptrack.h"
 #include "AboutDialog.h"
@@ -1374,6 +1375,32 @@ BOOL CTrackApp::InitInstanceEarly(CMPTCommandLineInfo &cmdInfo)
 }
 
 
+// The process that hosts a single plugin always uses the default settings, and never writes any.
+class DefaultSettingsBackend final : public ISettingsBackend<SettingsBatching::Single>
+{
+public:
+	CaseSensitivity GetCaseSensitivity() const override { return CaseSensitivity::Insensitive; }
+	SettingValue ReadSetting(const SettingPath &, const SettingValue &def) const override { return def; }
+	void RemoveSection(const mpt::ustring &) override {}
+	void RemoveSetting(const SettingPath &) override {}
+	void WriteSetting(const SettingPath &, const SettingValue &) override {}
+	void Sync(std::optional<Caching>) override {}
+};
+
+
+void CTrackApp::InitPluginHost()
+{
+	m_GuiThreadId = GetCurrentThreadId();
+	m_RD = std::make_unique<mpt::random_device>();
+	mpt::set_global_random_device(m_RD.get());
+	m_PRNG = std::make_unique<mpt::thread_safe_prng<mpt::default_prng>>(mpt::make_prng<mpt::default_prng>(RandomDevice()));
+	mpt::set_global_prng(m_PRNG.get());
+	static DefaultSettingsBackend backend;
+	static SettingsContainer settings(&backend);
+	m_pTrackerSettings = std::make_unique<TrackerSettings>(settings);
+}
+
+
 BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 {
 
@@ -1704,6 +1731,7 @@ BOOL CTrackApp::InitInstance()
 #ifdef OPENFMT_WITH_VST3
 	if(RunVst3ScanCommand())
 		ExitProcess(0);
+	RunPluginHostCommand();
 #endif
 	CMPTCommandLineInfo cmdInfo;
 	if(!InitInstanceEarly(cmdInfo))

@@ -4,6 +4,7 @@
  */
 #include "stdafx.h"
 #include "Vst3Effect.h"
+#include "NativePlugin.h"
 
 #ifdef OPENFMT_WITH_VST3
 #include "PlugInterface.h"
@@ -546,34 +547,42 @@ uint32 HashClass(const ClassID &cid)
 	return hash ? hash : 1;
 }
 
-class Vst3Editor final : public CAbstractVstEditor, private HostInterface<SB::IPlugFrame>
+class Vst3View final : public PluginView, private HostInterface<SB::IPlugFrame>
 {
 	SB::IPtr<SB::IPlugView> m_view;
 	SB::IPtr<SB::IPlugViewContentScaleSupport> m_scale;
-	CStatic m_viewParent;
-	bool m_frameSet = false, m_attached = false, m_resizing = false;
-	int m_width = 0, m_height = 0;
+	bool m_frameSet = false, m_attached = false;
 
-	static bool ValidSize(int64 width, int64 height)
+	SB::tresult PLUGIN_API resizeView(SB::IPlugView *view, SB::ViewRect *rect) override
 	{
-		return width > 0 && height > 0 && width <= 16384 && height <= 16384;
+		if(!m_frameSet || view != m_view.get() || !rect || !onResize)
+			return SB::kInvalidArgument;
+		const auto width = static_cast<int64>(rect->right) - rect->left;
+		const auto height = static_cast<int64>(rect->bottom) - rect->top;
+		if(!ValidSize(width, height))
+			return SB::kInvalidArgument;
+		return onResize({static_cast<int>(width), static_cast<int>(height)}) ? SB::kResultOk : SB::kResultFalse;
 	}
 
-	CSize FrameSizeDelta() const
+public:
+	explicit Vst3View(SB::IPtr<SB::IPlugView> view)
+		: HostInterface(SB::IPlugFrame_iid), m_view(std::move(view))
 	{
-		CRect window, client;
-		GetWindowRect(&window);
-		GetClientRect(&client);
-		return {window.Width() - client.Width(), window.Height() - client.Height()};
+		m_scale = Query<SB::IPlugViewContentScaleSupport>(m_view.get(), SB::IPlugViewContentScaleSupport_iid);
+	}
+	~Vst3View() override { Detach(); }
+
+	bool Attach(HWND parent) override
+	{
+		m_frameSet = true;
+		m_view->setFrame(this);
+		if(m_view->attached(parent, SB::kPlatformTypeHWND) != SB::kResultOk)
+			return false;
+		m_attached = true;
+		return true;
 	}
 
-	bool ConstrainSize(SB::ViewRect &rect) const
-	{
-		return m_view->checkSizeConstraint(&rect) == SB::kResultOk
-			&& ValidSize(static_cast<int64>(rect.right) - rect.left, static_cast<int64>(rect.bottom) - rect.top);
-	}
-
-	void Detach()
+	void Detach() override
 	{
 		const bool frameSet = std::exchange(m_frameSet, false);
 		if(std::exchange(m_attached, false))
@@ -582,165 +591,40 @@ class Vst3Editor final : public CAbstractVstEditor, private HostInterface<SB::IP
 			m_view->setFrame(nullptr);
 	}
 
-	void NotifySize(int width, int height)
+	bool GetSize(CSize &size) override
 	{
-		if(width == m_width && height == m_height)
-			return;
-		m_width = width;
-		m_height = height;
-		SB::ViewRect rect(0, 0, width, height);
-		m_view->onSize(&rect);
-	}
-
-	SB::tresult PLUGIN_API resizeView(SB::IPlugView *view, SB::ViewRect *rect) override
-	{
-		if(!m_frameSet || view != m_view.get() || !rect || !theApp.InGuiThread())
-			return SB::kInvalidArgument;
-		const auto width = static_cast<int64>(rect->right) - rect->left;
-		const auto height = static_cast<int64>(rect->bottom) - rect->top;
-		if(!ValidSize(width, height))
-			return SB::kInvalidArgument;
-		return SetSize(static_cast<int>(width), static_cast<int>(height)) ? SB::kResultOk : SB::kResultFalse;
-	}
-
-	void UpdateScale()
-	{
-		if(m_scale)
-			m_scale->setContentScaleFactor(HighDPISupport::GetDpiForWindow(m_hWnd) / 96.0f);
-	}
-
-public:
-	Vst3Editor(IMixPlugin &plugin, SB::IPtr<SB::IPlugView> view)
-		: CAbstractVstEditor(plugin), HostInterface(SB::IPlugFrame_iid), m_view(std::move(view))
-	{
-	}
-
-	~Vst3Editor() override { Detach(); }
-
-	bool IsResizable() const override { return m_view->canResize() == SB::kResultTrue; }
-
-	bool OpenEditor(CWnd *parent) override
-	{
-		if(!Create(IDD_PLUGINEDITOR, parent))
-			return false;
-		if(IsResizable())
-			ModifyStyle(DS_MODALFRAME, WS_THICKFRAME, SWP_FRAMECHANGED);
-		ModifyStyle(0, WS_CLIPCHILDREN);
-		if(!m_viewParent.Create(nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, CRect(0, 0, 100, 100), this))
-			return false;
-		m_scale = Query<SB::IPlugViewContentScaleSupport>(m_view.get(), SB::IPlugViewContentScaleSupport_iid);
-		UpdateScale();
-		m_frameSet = true;
-		m_view->setFrame(this);
-		if(m_view->attached(m_viewParent.GetSafeHwnd(), SB::kPlatformTypeHWND) != SB::kResultOk)
-			return false;
-		m_attached = true;
 		SB::ViewRect rect{};
 		if(m_view->getSize(&rect) != SB::kResultOk
 			|| !ValidSize(static_cast<int64>(rect.right) - rect.left, static_cast<int64>(rect.bottom) - rect.top))
 			return false;
-		if(!SetSize(rect.getWidth(), rect.getHeight()))
-			return false;
-		m_resizing = true;
-		const bool opened = CAbstractVstEditor::OpenEditor(parent);
-		m_resizing = false;
-		return opened && SetSize(m_width, m_height);
-	}
-
-	bool SetSize(int width, int height) override
-	{
-		if(!ValidSize(width, height) || !m_hWnd || !m_viewParent.GetSafeHwnd())
-			return false;
-		if(m_resizing)
-			return width == m_width && height == m_height;
-		m_resizing = true;
-		const auto border = FrameSizeDelta();
-		{
-			WindowSizeAdjuster adjuster(*this);
-			SetWindowPos(nullptr, 0, 0, border.cx + width, border.cy + height, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
-		}
-		m_viewParent.SetWindowPos(nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
-		NotifySize(width, height);
-		m_resizing = false;
+		size = {rect.getWidth(), rect.getHeight()};
 		return true;
 	}
 
-	void DoClose() override
+	bool CanResize() override { return m_view->canResize() == SB::kResultTrue; }
+
+	bool Constrain(CSize &size) override
 	{
-		Detach();
-		CAbstractVstEditor::DoClose();
+		SB::ViewRect rect(0, 0, size.cx, size.cy);
+		if(m_view->checkSizeConstraint(&rect) != SB::kResultOk
+			|| !ValidSize(static_cast<int64>(rect.right) - rect.left, static_cast<int64>(rect.bottom) - rect.top))
+			return false;
+		size = {rect.getWidth(), rect.getHeight()};
+		return true;
 	}
 
-protected:
-	afx_msg void OnDestroy()
+	void SetSize(CSize size) override
 	{
-		Detach();
-		CAbstractVstEditor::OnDestroy();
+		SB::ViewRect rect(0, 0, size.cx, size.cy);
+		m_view->onSize(&rect);
 	}
 
-	afx_msg void OnSize(UINT type, int width, int height)
+	void SetDpi(int dpi) override
 	{
-		CAbstractVstEditor::OnSize(type, width, height);
-		if(!m_attached || m_resizing || m_isMinimized || type == SIZE_MINIMIZED || !ValidSize(width, height))
-			return;
-		m_viewParent.SetWindowPos(nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
-		NotifySize(width, height);
+		if(m_scale)
+			m_scale->setContentScaleFactor(dpi / 96.0f);
 	}
-
-	afx_msg void OnSizing(UINT edge, LPRECT bounds)
-	{
-		CAbstractVstEditor::OnSizing(edge, bounds);
-		if(!m_attached || !IsResizable() || m_isMinimized)
-			return;
-		const auto border = FrameSizeDelta();
-		SB::ViewRect rect(0, 0, std::max(1L, bounds->right - bounds->left - border.cx),
-			std::max(1L, bounds->bottom - bounds->top - border.cy));
-		if(!ConstrainSize(rect))
-			return;
-		const int width = rect.getWidth() + border.cx;
-		const int height = rect.getHeight() + border.cy;
-		if(edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT)
-			bounds->left = bounds->right - width;
-		else
-			bounds->right = bounds->left + width;
-		if(edge == WMSZ_TOP || edge == WMSZ_TOPLEFT || edge == WMSZ_TOPRIGHT)
-			bounds->top = bounds->bottom - height;
-		else
-			bounds->bottom = bounds->top + height;
-	}
-
-	afx_msg void OnGetMinMaxInfo(MINMAXINFO *info)
-	{
-		// The plug-in supplies the content limits instead of the dialog template.
-		DialogBase::OnGetMinMaxInfo(info);
-		if(!m_attached || m_resizing || m_isMinimized || !IsResizable())
-			return;
-		SB::ViewRect extent(0, 0, 1, 1);
-		if(ConstrainSize(extent))
-		{
-			const auto border = FrameSizeDelta();
-			info->ptMinTrackSize = {extent.getWidth() + border.cx, extent.getHeight() + border.cy};
-		}
-	}
-
-	afx_msg LRESULT OnDpiChanged(WPARAM, LPARAM position)
-	{
-		UpdateScale();
-		const auto &bounds = *reinterpret_cast<const RECT *>(position);
-		SetWindowPos(nullptr, bounds.left, bounds.top, 0, 0, SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE);
-		return 0;
-	}
-
-	DECLARE_MESSAGE_MAP()
 };
-
-BEGIN_MESSAGE_MAP(Vst3Editor, CAbstractVstEditor)
-	ON_WM_DESTROY()
-	ON_WM_SIZE()
-	ON_WM_SIZING()
-	ON_WM_GETMINMAXINFO()
-	ON_MESSAGE(WM_DPICHANGED, OnDpiChanged)
-END_MESSAGE_MAP()
 
 struct SlotState
 {
@@ -770,7 +654,7 @@ bool TryStateOperation(const Call &call)
 	return success;
 }
 
-class Vst3Effect final : public IMidiPlugin
+class Vst3Effect final : public NativePlugin
 {
 	class ComponentHandler final : public HostInterface<V3::IComponentHandler>, public V3::IComponentHandler2
 	{
@@ -789,14 +673,14 @@ class Vst3Effect final : public IMidiPlugin
 		SB::tresult PLUGIN_API setDirty(SB::TBool state) override
 		{
 			if(m_effect && state && theApp.InGuiThread())
-				m_effect->SetModified();
+				m_effect->StateChanged();
 			return SB::kResultOk;
 		}
 		SB::tresult PLUGIN_API requestOpenEditor(SB::FIDString name) override
 		{
 			if(!m_effect || (name && std::strcmp(name, V3::ViewType::kEditor)))
 				return SB::kNotImplemented;
-			m_effect->m_openEditor = true;
+			m_effect->EditorRequested();
 			return SB::kResultOk;
 		}
 		SB::tresult PLUGIN_API startGroupEdit() override { return SB::kResultOk; }
@@ -815,9 +699,9 @@ class Vst3Effect final : public IMidiPlugin
 			m_effect->QueueParameter(param->second, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
 			// Hidden parameters only have a meaning for the plug-in itself.
 			if(param->second < m_effect->GetNumParameters())
-				m_effect->AutomateParameter(param->second);
+				m_effect->ParameterEdited(param->second);
 			else
-				m_effect->SetModified();
+				m_effect->StateChanged();
 			return SB::kResultOk;
 		}
 
@@ -837,7 +721,6 @@ class Vst3Effect final : public IMidiPlugin
 		}
 	};
 	std::atomic<SB::int32> m_restartFlags{0};
-	std::atomic<bool> m_openEditor{false};
 	std::unique_ptr<ComponentHandler> m_handler = std::make_unique<ComponentHandler>(*this);
 	bool m_handlerOffered = false;
 
@@ -865,13 +748,6 @@ class Vst3Effect final : public IMidiPlugin
 	std::array<V3::Sample32 *, 64> m_inactiveChannels{};
 	std::vector<V3::AudioBusBuffers> m_inputs, m_outputs;
 	SB::int32 m_mainInput = -1, m_mainOutput = -1, m_sidechainInput = -1;
-	struct SidechainBuffer
-	{
-		std::array<mixsample_t, MIXBUFFERSIZE * 2> mix{};
-		std::array<float, MIXBUFFERSIZE> left{}, right{};
-		std::array<float *, 2> channels{left.data(), right.data()};
-	};
-	std::unique_ptr<SidechainBuffer> m_sidechain;
 	struct MidiInput
 	{
 		struct Note
@@ -889,7 +765,6 @@ class Vst3Effect final : public IMidiPlugin
 		SB::int32 bus = 0;
 		SB::int32 nextID = 1;
 		int channels = 1;
-		CHANNELINDEX trackerChannel = CHANNELINDEX_INVALID;
 		MidiInput()
 		{
 			notes.reserve(MaxNotes);
@@ -900,26 +775,11 @@ class Vst3Effect final : public IMidiPlugin
 	};
 	std::unique_ptr<MidiInput> m_midi;
 	int m_outputChannels = 2;
-	std::optional<bool> m_preparedInstrument;
-	struct OutputBuffer
-	{
-		std::array<float, MIXBUFFERSIZE> left{}, right{};
-		std::array<float *, 2> channels{left.data(), right.data()};
-	};
-	std::array<std::unique_ptr<OutputBuffer>, MaxPluginAudioOutputs> m_auxOutputs;
-	size_t m_numAuxOutputs = 0;
-
-	bool CanRouteAuxOutput(size_t bus) const
-	{
-		return IsInstrument() && m_mainInput < 0 && bus < m_outputs.size()
-			&& static_cast<SB::int32>(bus) != m_mainOutput
-			&& (m_outputs[bus].numChannels == 1 || m_outputs[bus].numChannels == 2);
-	}
 	uint32 m_sampleRate = 0;
 
 
 	Vst3Effect(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
-		: IMidiPlugin(factory, song, slot)
+		: NativePlugin(factory, song, slot)
 	{
 	}
 
@@ -935,6 +795,7 @@ class Vst3Effect final : public IMidiPlugin
 				((info.flags & (V3::ParameterInfo::kIsReadOnly | V3::ParameterInfo::kIsHidden)) ? hidden : visible).push_back(info);
 		}
 		const auto numVisible = static_cast<PlugParamIndex>(visible.size());
+		m_revision++;
 		visible.insert(visible.end(), hidden.begin(), hidden.end());
 		const bool sameSet = numVisible == m_numVisibleParameters && std::equal(visible.begin(), visible.end(), m_parameters.begin(), m_parameters.end(),
 			[](const auto &a, const auto &b) { return a.id == b.id; });
@@ -972,7 +833,7 @@ class Vst3Effect final : public IMidiPlugin
 			if(std::isfinite(value) && !(m_parameters[i].flags & V3::ParameterInfo::kIsReadOnly))
 				QueueParameter(i, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
 		}
-		SetModified();
+		StateChanged();
 	}
 
 	void ReadControllerState()
@@ -1025,12 +886,12 @@ class Vst3Effect final : public IMidiPlugin
 		m_ramps.clear();
 	}
 
-	void CollectRamps(uint32 frames)
+	void CollectRamps(uint32 frames, uint32 samplesPerTick)
 	{
 		for(auto &ramp : m_ramps)
 		{
 			if(!ramp.length)
-				ramp.length = std::max(m_SndFile.m_PlayState.m_nSamplesPerTick, uint32(1));
+				ramp.length = std::max(samplesPerTick, uint32(1));
 			const auto valueAt = [&ramp](uint32 position)
 			{
 				return ramp.from + (ramp.to - ramp.from) * (static_cast<double>(std::min(position, ramp.length)) / ramp.length);
@@ -1068,7 +929,7 @@ class Vst3Effect final : public IMidiPlugin
 		m_outputChanges.Clear();
 	}
 
-	void CollectParameterChanges(uint32 frames)
+	void CollectParameterChanges(uint32 frames, uint32 samplesPerTick)
 	{
 		m_changes.Clear();
 		// A value that was set after the ramp has been started replaces it.
@@ -1080,7 +941,7 @@ class Vst3Effect final : public IMidiPlugin
 				m_changes.Add(m_parameters[i].id, value);
 		}
 		if(frames)
-			CollectRamps(frames);
+			CollectRamps(frames, samplesPerTick);
 		if(m_midi)
 		{
 			for(const auto &[id, value] : m_midi->pending)
@@ -1150,6 +1011,7 @@ class Vst3Effect final : public IMidiPlugin
 		if(mainInput == m_mainInput && mainOutput == m_mainOutput && same(inputs, m_inputs) && same(outputs, m_outputs))
 			return true;
 
+		m_revision++;
 		const bool sidechain = m_sidechain != nullptr;
 		std::array<bool, MaxPluginAudioOutputs> routed{};
 		for(size_t bus = 0; bus < routed.size(); bus++)
@@ -1345,9 +1207,13 @@ class Vst3Effect final : public IMidiPlugin
 				return false;
 			RecalculateGain();
 		}
-		Resume();
-		if(!m_isResumed)
-			return false;
+		// In a separate process, the tracker decides when the plug-in starts.
+		if(!IsPluginHostProcess())
+		{
+			Resume();
+			if(!m_isResumed)
+				return false;
+		}
 		if(m_controller)
 		{
 			m_handlerOffered = true;
@@ -1401,6 +1267,11 @@ public:
 
 	static IMixPlugin *CreateEffect(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
 	{
+		return (factory.useBridge && !IsPluginHostProcess()) ? CreateBridgedPlugin(factory, song, slot) : CreateLocal(factory, song, slot);
+	}
+
+	static IMixPlugin *CreateLocal(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
+	{
 		auto effect = std::unique_ptr<Vst3Effect>(new Vst3Effect(factory, song, slot));
 		bool initialized = false;
 		if(Windows::SEH::TryOrError([&] { initialized = effect->Initialize(); }))
@@ -1412,16 +1283,15 @@ public:
 		return initialized ? effect.release() : nullptr;
 	}
 
-	int32 GetUID() const override { return m_Factory.pluginId2; }
-	int32 GetVersion() const override { return 1; }
 	void Idle() override
 	{
+		NativePlugin::Idle();
 		if(!m_controller || !theApp.InGuiThread())
 			return;
-		if(const auto flags = m_restartFlags.exchange(0))
+		// There is no need to interrupt the song just for a new latency. The plug-in gets restarted anyway when the song stops.
+		const SB::int32 postponed = IsSongPlaying() ? V3::kLatencyChanged : 0;
+		if(const auto flags = m_restartFlags.fetch_and(postponed) & ~postponed)
 			ApplyRestart(flags);
-		if(m_openEditor.exchange(false) && !GetEditor() && CMainFrame::GetMainFrame())
-			ToggleEditor();
 		for(size_t i = 0; i < m_parameters.size(); i++)
 		{
 			const float value = m_controllerPending[i].exchange(-1.0f, std::memory_order_relaxed);
@@ -1430,46 +1300,35 @@ public:
 		}
 	}
 	uint32 GetLatency() const override { return m_processor->getLatencySamples(); }
-	int32 GetNumPrograms() const override { return 0; }
-	int32 GetCurrentProgram() override { return 0; }
-	void SetCurrentProgram(int32) override {}
 	int GetNumInputChannels() const override { return m_mainInput >= 0 ? 2 : 0; }
 	int GetNumOutputChannels() const override { return m_outputChannels; }
-	bool IsInstrument() const override { return m_Factory.isInstrument; }
 	bool CanRecieveMidiEvents() override { return m_midi != nullptr; }
 
-	void MidiCommand(const ModInstrument &instr, uint16 note, uint16 vol, CHANNELINDEX trackChannel) override
+	void CutNotes(CHANNELINDEX trackerChannel) override
 	{
 		if(!m_midi)
 			return;
 		CriticalSection lock;
-		const auto previous = std::exchange(m_midi->trackerChannel, trackChannel);
-		if(note == NOTE_NOTECUT && trackChannel < MAX_CHANNELS)
+		std::erase_if(m_midi->notes, [&](const auto &active)
 		{
-			std::erase_if(m_midi->notes, [&](const auto &active)
-			{
-				if(active.trackerChannel != trackChannel)
-					return false;
-				auto event = NoteOff(active, 0.0f);
-				m_midi->eventList.addEvent(event);
-				return true;
-			});
-		}
-		IMidiPlugin::MidiCommand(instr, note, vol, trackChannel);
-		m_midi->trackerChannel = previous;
+			if(active.trackerChannel != trackerChannel)
+				return false;
+			auto event = NoteOff(active, 0.0f);
+			m_midi->eventList.addEvent(event);
+			return true;
+		});
 	}
 
-	void MoveChannel(CHANNELINDEX from, CHANNELINDEX to) override
+	void MoveNotes(CHANNELINDEX from, CHANNELINDEX to) override
 	{
 		if(!m_midi)
 			return;
-		IMidiPlugin::MoveChannel(from, to);
 		for(auto &note : m_midi->notes)
 			if(note.trackerChannel == from)
 				note.trackerChannel = to;
 	}
 
-	bool MidiSend(mpt::const_byte_span bytes) override
+	bool SendMidi(mpt::const_byte_span bytes, CHANNELINDEX trackerChannel) override
 	{
 		if(!m_midi || bytes.empty())
 			return false;
@@ -1501,14 +1360,14 @@ public:
 			event.noteOn.velocity = normalized;
 			if(!IsSongPlaying())
 				event.flags = V3::Event::kIsLive;
-			midi.notes.push_back({id, midi.trackerChannel, channel, key});
+			midi.notes.push_back({id, trackerChannel, channel, key});
 			midi.eventList.addEvent(event);
 		} else if(type == MIDIEvents::evNoteOff || type == MIDIEvents::evNoteOn)
 		{
 			const auto note = std::find_if(midi.notes.begin(), midi.notes.end(), [&](const auto &active)
 			{
 				return active.channel == channel && active.pitch == key
-					&& (midi.trackerChannel == CHANNELINDEX_INVALID || active.trackerChannel == midi.trackerChannel);
+					&& (trackerChannel == CHANNELINDEX_INVALID || active.trackerChannel == trackerChannel);
 			});
 			if(note != midi.notes.end())
 			{
@@ -1518,7 +1377,7 @@ public:
 			}
 		} else if(type == MIDIEvents::evControllerChange)
 		{
-			if(midi.trackerChannel == CHANNELINDEX_INVALID && (key == MIDIEvents::MIDICC_AllNotesOff || key == MIDIEvents::MIDICC_AllSoundOff))
+			if(trackerChannel == CHANNELINDEX_INVALID && (key == MIDIEvents::MIDICC_AllNotesOff || key == MIDIEvents::MIDICC_AllSoundOff))
 			{
 				std::erase_if(midi.notes, [&](const auto &note)
 				{
@@ -1529,7 +1388,7 @@ public:
 					return true;
 				});
 			}
-			if(midi.trackerChannel == CHANNELINDEX_INVALID || (key != MIDIEvents::MIDICC_AllNotesOff && key != MIDIEvents::MIDICC_AllSoundOff))
+			if(trackerChannel == CHANNELINDEX_INVALID || (key != MIDIEvents::MIDICC_AllNotesOff && key != MIDIEvents::MIDICC_AllSoundOff))
 				QueueMappedController(channel, key, normalized);
 		} else if(type == MIDIEvents::evPitchBend)
 		{
@@ -1570,13 +1429,9 @@ public:
 			m_midi->eventList.addEvent(event);
 		}
 		m_midi->notes.clear();
+		ResetMidiState(static_cast<uint8>(m_midi->channels));
 		for(uint8 channel = 0; channel < m_midi->channels; channel++)
 		{
-			auto &state = m_MidiCh[channel];
-			for(auto &key : state.noteOnMap)
-				std::fill(std::begin(key), std::end(key), 0);
-			state.ResetProgram(m_SndFile.m_playBehaviour[kPluginDefaultProgramAndBank1]);
-			state.midiPitchBendPos = EncodePitchBendParam(MIDIEvents::pitchBendCentre);
 			QueueMappedController(channel, V3::kPitchBend, 0.5f);
 			QueueMappedController(channel, MIDIEvents::MIDICC_HoldPedal_OnOff, 0.0f);
 		}
@@ -1587,17 +1442,16 @@ public:
 		}
 	}
 
-	bool ShouldProcessSilence() override { return true; }
 	bool HasEditor() const override { return m_controller != nullptr; }
-	CAbstractVstEditor *OpenEditor() override
+	std::unique_ptr<PluginView> CreateView() override
 	{
 		if(m_controller)
 		{
 			auto view = SB::owned(m_controller->createView(V3::ViewType::kEditor));
 			if(view && view->isPlatformTypeSupported(SB::kPlatformTypeHWND) == SB::kResultOk)
-				return new Vst3Editor(*this, std::move(view));
+				return std::make_unique<Vst3View>(std::move(view));
 		}
-		return IMixPlugin::OpenEditor();
+		return nullptr;
 	}
 
 	PlugParamIndex GetNumParameters() const override { return m_numVisibleParameters; }
@@ -1612,61 +1466,39 @@ public:
 	}
 	CString GetParamName(PlugParamIndex index) override { return index < GetNumParameters() ? ParameterText(m_parameters[index].title) : CString(); }
 	CString GetParamLabel(PlugParamIndex index) override { return index < GetNumParameters() ? ParameterText(m_parameters[index].units) : CString(); }
-	CString GetParamDisplay(PlugParamIndex index) override
+	CString GetDisplayOf(PlugParamIndex index, PlugParamValue value) override
 	{
 		V3::String128 text{};
-		if(index < GetNumParameters() && m_controller->getParamStringByValue(m_parameters[index].id, GetParameter(index), text) == SB::kResultOk)
+		if(index < GetNumParameters() && m_controller->getParamStringByValue(m_parameters[index].id, value, text) == SB::kResultOk)
 			return ParameterText(text);
 		return {};
 	}
-	CString GetCurrentProgramName() override { return {}; }
-	void SetCurrentProgramName(const CString &) override {}
-	CString GetProgramName(int32) override { return {}; }
-	CString GetDefaultEffectName() override { return m_Factory.libraryName.ToCString(); }
-
 	bool HasSidechainInput() const override { return m_sidechainInput >= 0; }
-	mixsample_t *GetSidechainBuffer() override { return m_sidechain ? m_sidechain->mix.data() : nullptr; }
-	bool ConfigureSidechain(bool enabled) override
+	bool ActivateSidechain(bool enabled) override
 	{
-		if(enabled == static_cast<bool>(m_sidechain))
-			return true;
-		if(!HasSidechainInput() || (enabled && HasRoutedAuxOutputs()))
-			return false;
-		std::unique_ptr<SidechainBuffer> buffer;
-		if(enabled)
+		return TryStateOperation([&] { return m_component->activateBus(V3::kAudio, V3::kInput, m_sidechainInput, enabled); });
+	}
+	bool ActivateAuxOutput(size_t bus, bool enabled) override
+	{
+		return TryStateOperation([&] { return m_component->activateBus(V3::kAudio, V3::kOutput, static_cast<SB::int32>(bus), enabled); });
+	}
+	void UpdateBuffers() override
+	{
+		if(m_sidechainInput >= 0)
 		{
-			buffer.reset(new(std::nothrow) SidechainBuffer);
-			if(!buffer)
-				return false;
-		}
-		const bool wasResumed = m_isResumed;
-		Suspend();
-		const auto activate = [&](bool state)
-		{
-			return TryStateOperation([&] { return m_component->activateBus(V3::kAudio, V3::kInput, m_sidechainInput, state); });
-		};
-		const bool activated = activate(enabled);
-		if(activated)
-		{
-			m_sidechain.swap(buffer);
 			auto &bus = m_inputs[m_sidechainInput];
 			bus.channelBuffers32 = m_sidechain ? m_sidechain->channels.data() : m_inactiveChannels.data();
 			bus.silenceFlags = 0;
 		}
-		if(wasResumed)
-		{
-			Resume();
-			if(activated && !m_isResumed)
-			{
-				activate(!enabled);
-				m_sidechain.swap(buffer);
-				auto &bus = m_inputs[m_sidechainInput];
-				bus.channelBuffers32 = m_sidechain ? m_sidechain->channels.data() : m_inactiveChannels.data();
-				Resume();
-				return false;
-			}
-		}
-		return activated;
+		for(size_t bus = 0; bus < std::min(m_outputs.size(), m_auxOutputs.size()); bus++)
+			if(static_cast<SB::int32>(bus) != m_mainOutput)
+				m_outputs[bus].channelBuffers32 = m_auxOutputs[bus] ? m_auxOutputs[bus]->channels.data() : m_inactiveChannels.data();
+	}
+	int GetAuxOutputChannels(size_t bus) const override
+	{
+		if(bus >= m_outputs.size() || static_cast<SB::int32>(bus) == m_mainOutput || m_outputs[bus].numChannels > 2)
+			return 0;
+		return m_outputs[bus].numChannels;
 	}
 
 	void Resume() override
@@ -1677,7 +1509,7 @@ public:
 		setup.processMode = V3::kRealtime;
 		setup.symbolicSampleSize = V3::kSample32;
 		setup.maxSamplesPerBlock = MIXBUFFERSIZE;
-		setup.sampleRate = m_SndFile.GetSampleRate();
+		setup.sampleRate = GetTransport().sampleRate;
 		if(m_processor->setupProcessing(setup) != SB::kResultOk || m_component->setActive(true) != SB::kResultOk)
 			return;
 		// Some plug-ins only update their latency when they are asked for it after having been activated.
@@ -1688,7 +1520,8 @@ public:
 			m_component->setActive(false);
 			return;
 		}
-		m_sampleRate = m_SndFile.GetSampleRate();
+		m_sampleRate = static_cast<uint32>(setup.sampleRate);
+		m_restartFlags &= ~V3::kLatencyChanged;
 		m_isResumed = true;
 	}
 	void Suspend() override
@@ -1708,9 +1541,10 @@ public:
 		Resume();
 	}
 
-	bool ProcessAudio(uint32 frames)
+	bool ProcessAudio(uint32 frames) override
 	{
-		if(m_sampleRate != m_SndFile.GetSampleRate())
+		const auto transport = GetTransport();
+		if(m_sampleRate != transport.sampleRate)
 		{
 			Suspend();
 			Resume();
@@ -1745,16 +1579,11 @@ public:
 		if(m_sidechain)
 		{
 			auto &side = m_inputs[m_sidechainInput];
-#ifdef MPT_INTMIXER
-			const float scale = m_SndFile.GetPlayConfig().getIntToFloat();
-#else
-			const float scale = 1.0f;
-#endif
+			PrepareSidechain(frames);
 			side.silenceFlags = (uint64(1) << side.numChannels) - 1;
 			for(uint32 i = 0; i < frames; i++)
 			{
-				const float l = static_cast<float>(m_sidechain->mix[2 * i]) * scale;
-				const float r = static_cast<float>(m_sidechain->mix[2 * i + 1]) * scale;
+				const float l = m_sidechain->left[i], r = m_sidechain->right[i];
 				if(side.numChannels == 1)
 				{
 					m_sidechain->left[i] = (l + r) * 0.5f;
@@ -1762,8 +1591,6 @@ public:
 						side.silenceFlags = 0;
 				} else
 				{
-					m_sidechain->left[i] = l;
-					m_sidechain->right[i] = r;
 					if(l != 0)
 						side.silenceFlags &= ~uint64(1);
 					if(r != 0)
@@ -1773,12 +1600,12 @@ public:
 		}
 		V3::ProcessContext context{};
 		context.sampleRate = m_sampleRate;
-		context.projectTimeSamples = m_SndFile.m_PlayState.m_lTotalSampleCount;
-		context.tempo = m_SndFile.m_PlayState.m_nMusicTempo.ToDouble();
-		context.state = V3::ProcessContext::kTempoValid | (IsSongPlaying() ? V3::ProcessContext::kPlaying : 0);
+		context.projectTimeSamples = transport.samplePosition;
+		context.tempo = transport.tempo;
+		context.state = V3::ProcessContext::kTempoValid | (transport.playing ? V3::ProcessContext::kPlaying : 0);
 		if(IsInstrument())
 		{
-			context.projectTimeMusic = m_SndFile.m_PlayState.PPQPos();
+			context.projectTimeMusic = transport.beat;
 			context.state |= V3::ProcessContext::kProjectTimeMusicValid;
 		}
 		V3::ProcessData data;
@@ -1790,7 +1617,7 @@ public:
 		data.inputs = m_inputs.empty() ? nullptr : m_inputs.data();
 		data.outputs = m_outputs.data();
 		data.processContext = &context;
-		CollectParameterChanges(frames);
+		CollectParameterChanges(frames, transport.samplesPerTick);
 		data.inputParameterChanges = &m_changes;
 		data.outputParameterChanges = &m_outputChanges;
 		data.inputEvents = m_midi ? &m_midi->eventList : nullptr;
@@ -1801,15 +1628,6 @@ public:
 		if(processed && m_outputChannels == 1)
 			std::copy_n(output.channelBuffers32[0], frames, output.channelBuffers32[1]);
 		return processed;
-	}
-
-	bool SupportsInstrumentSend() const override { return IsInstrument() && m_mainInput < 0; }
-	void RenderInstrumentSend(float *left, float *right, uint32 frames) override
-	{
-		if(!m_preparedInstrument)
-			m_preparedInstrument = ProcessAudio(frames);
-		if(*m_preparedInstrument)
-			ProcessMixOps(left, right, m_mixBuffer.GetOutputBuffer(0), m_mixBuffer.GetOutputBuffer(1), frames, false);
 	}
 
 	CString GetAuxOutputName(size_t bus) const override
@@ -1826,93 +1644,12 @@ public:
 		return MPT_CFORMAT("Output {}")(bus + 1);
 	}
 
-	bool ConfigureAuxOutput(size_t bus, bool enabled) override
-	{
-		if(!CanRouteAuxOutput(bus) || (enabled && m_sidechain))
-			return false;
-		if(static_cast<bool>(m_auxOutputs[bus]) == enabled)
-			return true;
-		std::unique_ptr<OutputBuffer> buffer;
-		if(enabled)
-		{
-			buffer.reset(new(std::nothrow) OutputBuffer);
-			if(!buffer)
-				return false;
-		}
-		const bool wasResumed = m_isResumed;
-		Suspend();
-		const auto activate = [&](bool state)
-		{
-			return TryStateOperation([&] { return m_component->activateBus(V3::kAudio, V3::kOutput, static_cast<SB::int32>(bus), state); });
-		};
-		const auto updateBuffer = [&]
-		{
-			m_auxOutputs[bus].swap(buffer);
-			m_outputs[bus].channelBuffers32 = m_auxOutputs[bus] ? m_auxOutputs[bus]->channels.data() : m_inactiveChannels.data();
-		};
-		const bool activated = activate(enabled);
-		if(activated)
-			updateBuffer();
-		if(wasResumed)
-		{
-			Resume();
-			if(activated && !m_isResumed)
-			{
-				activate(!enabled);
-				updateBuffer();
-				Resume();
-				return false;
-			}
-		}
-		if(activated)
-		{
-			if(enabled)
-			{
-				m_numAuxOutputs++;
-				ResetSilence();
-			} else
-			{
-				m_numAuxOutputs--;
-			}
-		}
-		return activated;
-	}
-
-	bool HasRoutedAuxOutputs() const override { return m_numAuxOutputs != 0; }
-	bool RenderAuxOutputs(uint32 frames) override
-	{
-		if(!HasRoutedAuxOutputs())
-			return false;
-		// The main output may be silent while a routed bus still carries audio.
-		ResetSilence();
-		m_preparedInstrument = ProcessAudio(frames);
-		return true;
-	}
-
-	std::array<const float *, 2> GetAuxOutput(size_t bus) const override
-	{
-		if(!m_preparedInstrument.value_or(false) || bus >= m_auxOutputs.size() || !m_auxOutputs[bus])
-			return {};
-		const auto &out = *m_auxOutputs[bus];
-		return {out.left.data(), m_outputs[bus].numChannels == 1 ? out.left.data() : out.right.data()};
-	}
-
-	void Process(float *left, float *right, uint32 frames) override
-	{
-		const auto prepared = std::exchange(m_preparedInstrument, std::nullopt);
-		const bool processed = prepared ? *prepared : ProcessAudio(frames);
-		if(processed)
-			ProcessMixOps(left, right, m_mixBuffer.GetOutputBuffer(0), m_mixBuffer.GetOutputBuffer(1), frames);
-		else
-			ProcessMixOps(left, right, m_mixBuffer.GetInputBuffer(0), m_mixBuffer.GetInputBuffer(1), frames);
-	}
-
 	void SaveAllParameters() override
 	{
 		CriticalSection lock;
 		if(m_isResumed)
 		{
-			CollectParameterChanges(0);
+			CollectParameterChanges(0, 0);
 			if(m_changes.getParameterCount())
 			{
 				V3::ProcessData flush;
@@ -1977,6 +1714,11 @@ public:
 	}
 };
 } // namespace
+
+IMixPlugin *CreateVst3Effect(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
+{
+	return Vst3Effect::CreateLocal(factory, song, slot);
+}
 
 mpt::PathString ResolveVst3Binary(const mpt::PathString &path)
 {

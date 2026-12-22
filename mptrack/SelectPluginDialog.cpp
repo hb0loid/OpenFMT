@@ -551,7 +551,13 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 					((pPlug->GetDllArch() == PluginArch_arm64) && IsComponentAvailable(pluginBridgeLegacy_arm64))
 #endif // MPT_WITH_WINDOWS10
 				;
-			if(TrackerSettings::Instance().bridgeAllPlugins || !isBridgeAvailable)
+			// These plugins are bridged by OpenFMT itself and always get their own process.
+			const bool isVst3 = pPlug->pluginId1 == kVst3Magic;
+			if(isVst3)
+			{
+				m_chkBridge.EnableWindow(TRUE);
+				m_chkBridge.SetCheck(pPlug->useBridge ? BST_CHECKED : BST_UNCHECKED);
+			} else if(TrackerSettings::Instance().bridgeAllPlugins || !isBridgeAvailable)
 			{
 				m_chkBridge.EnableWindow(FALSE);
 				m_chkBridge.SetCheck(isBridgeAvailable ? BST_CHECKED : BST_UNCHECKED);
@@ -563,11 +569,11 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 				m_chkBridge.SetCheck((pPlug->useBridge || !native) ? BST_CHECKED : BST_UNCHECKED);
 			}
 
-			m_chkShare.SetCheck(pPlug->shareBridgeInstance ? BST_CHECKED : BST_UNCHECKED);
-			m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
+			m_chkShare.SetCheck((pPlug->shareBridgeInstance && !isVst3) ? BST_CHECKED : BST_UNCHECKED);
+			m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED && !isVst3);
 
-			m_chkLegacyBridge.SetCheck((!pPlug->modernBridge) ? BST_CHECKED : BST_UNCHECKED);
-			m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
+			m_chkLegacyBridge.SetCheck((!pPlug->modernBridge && !isVst3) ? BST_CHECKED : BST_UNCHECKED);
+			m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED && !isVst3);
 
 			showBoxes = true;
 		}
@@ -1043,10 +1049,13 @@ void CSelectPluginDlg::OnSetBridge()
 			// This has the advantage that plugins don't get force-checked when switching between 32-bit and 64-bit versions of OpenMPT.
 			plug->useBridge = m_chkBridge.GetCheck() != BST_UNCHECKED;
 		}
-		m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
-		m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
-		plug->shareBridgeInstance = m_chkShare.GetCheck() != BST_UNCHECKED;
-		plug->modernBridge = m_chkLegacyBridge.GetCheck() == BST_UNCHECKED;
+		if(plug->pluginId1 != kVst3Magic)
+		{
+			m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
+			m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
+			plug->shareBridgeInstance = m_chkShare.GetCheck() != BST_UNCHECKED;
+			plug->modernBridge = m_chkLegacyBridge.GetCheck() == BST_UNCHECKED;
+		}
 		plug->WriteToCache();
 	}
 }

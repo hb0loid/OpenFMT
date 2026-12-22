@@ -39,6 +39,8 @@ enum
 	WM_MOD_UPDATENOTIFY,
 	WM_MOD_PLUGINDRYWETRATIOCHANGED,
 	WM_MOD_DISPLAYFRAME,  // Очередной кадр монитора во время игры
+
+	WM_MOD_BRIDGE_KEYFIRST = WM_USER + 4000,  // Must be the same as WM_BRIDGE_KEYFIRST in BridgeCommon.h
 };
 
 enum

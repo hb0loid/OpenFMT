@@ -254,6 +254,8 @@ public:
 public:
 	inline mpt::recursive_mutex_with_lock_count &GetGlobalMutexRef() { return m_GlobalMutex; }
 	bool InGuiThread() const { return GetCurrentThreadId() == m_GuiThreadId; }
+	// Prepares just what a plugin and its song need, if this process does not run the tracker itself
+	void InitPluginHost();
 	mpt::random_device &RandomDevice() { return *m_RD; }
 	mpt::thread_safe_prng<mpt::default_prng> &PRNG() { return *m_PRNG; }
 	CModDocTemplate *GetModDocTemplate() const { return m_pModTemplate; }
