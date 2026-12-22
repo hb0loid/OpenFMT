@@ -599,6 +599,10 @@ bool CModCleanupDlg::RemoveUnusedSamples()
 			samplesUsed[smp] = true;
 	}
 
+	for(const auto &part : sndFile.m_timeline.parts)
+		if(part.IsAudio() && part.target.index < samplesUsed.size())
+			samplesUsed[part.target.index] = true;
+
 	std::set<PATTERNINDEX> patternsToAnalyze;
 	for(PATTERNINDEX pat = 0; pat < sndFile.Patterns.GetNumPatterns(); pat++)
 	{
@@ -635,6 +639,8 @@ bool CModCleanupDlg::RemoveUnusedSamples()
 	const auto &timeline = sndFile.m_timeline;
 	for(const auto &part : timeline.parts)
 	{
+		if(part.IsAudio() && part.target.index < samplesUsed.size())
+			samplesUsed[part.target.index] = true;
 		if(sndFile.GetNumInstruments())
 		{
 			if(part.instrument >= 1 && part.instrument <= sndFile.GetNumInstruments() && sndFile.Instruments[part.instrument])

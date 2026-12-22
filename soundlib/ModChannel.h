@@ -222,6 +222,9 @@ struct ModChannel
 	bool isFirstTick : 1;                    // Execute tick-0 effects on this channel? (condition differs between formats due to Pattern Delay commands)
 	bool triggerNote : 1;                    // Trigger note on this tick on this channel if there is one?
 	uint32 timelineVoice = 0;                // Нота таймлайна на этом канале
+	uint16 timelineTrack = 0;                // Дорожка таймлайна с единицы: живёт, пока звук затихает
+	float timelineGain = 1.0f;               // Громкость и фейды сегмента с сэмплом
+	double timelineRate = 0.0;               // Его скорость, отсчётов сэмпла на отсчёт звука; 0 — обычный голос
 	bool isPreviewNote : 1;                  // Notes preview in editor
 	bool isPaused : 1;                       // Don't mix or increment channel position, but keep the note alive
 	bool portaTargetReached : 1;             // Tone portamento is finished

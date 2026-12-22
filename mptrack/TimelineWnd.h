@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <set>
 #include <thread>
 #include <vector>
@@ -28,9 +29,10 @@ public:
 	bool Open();
 	// Песня изменилась: пересчитать длины кубиков (не сразу, чтобы не мешать вводу).
 	void SongChanged() { m_rebuildIn = 24; }
+	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume };
 	// Кубик паттерна: ширина — сколько он звучит на самом деле.
 	struct Block
 	{
@@ -54,6 +56,15 @@ protected:
 	bool m_follow = true;
 	double m_cursor = -1, m_playFrom = 0;  // доли; m_playFrom — место начала игры
 	bool m_playing = false;
+
+	// Волна: минимум и максимум по блокам отсчётов.
+	struct Peaks
+	{
+		const void *data = nullptr;
+		SmpLength length = 0;
+		std::vector<std::pair<float, float>> blocks;
+	};
+	mutable std::map<SAMPLEINDEX, Peaks> m_peaks;
 
 	// Правка
 	std::set<size_t> m_clips;  // выбранные сегменты
@@ -154,6 +165,32 @@ protected:
 	void EditRange();
 	void DrawGraph(CDC &dc);
 	void DrawTimeGrid(CDC &dc, const CRect &area, int bottom);
+	// Сэмплы
+	bool IsAudio() const { const auto *part = CurrentPart(); return part && part->IsAudio(); }
+	const ModSample *PartSample(const Timeline::Part &part) const;
+	CString PartName(const Timeline::Part &part) const;
+	COLORREF PartColor(const Timeline::Part &part) const;
+	// Отсчёт сэмпла в этом месте сегмента (тики от его начала) и обратно.
+	double SourceAt(const Timeline::Part &part, const Timeline::Clip &clip, double ticks) const;
+	double TicksAt(const Timeline::Part &part, const Timeline::Clip &clip, double source) const;
+	std::pair<float, float> SampleRange(SAMPLEINDEX index, double from, double to) const;
+	void DrawWave(CDC &dc, const CRect &area, const Timeline::Part &part, const Timeline::Clip &clip, const std::function<double(int)> &ticks, COLORREF color) const;
+	void DrawAudio(CDC &dc);
+	CRect FitButton() const;
+	CRect PitchButton() const;
+	CRect LevelButton() const;
+	Drag AudioDragAt(CPoint point) const;
+	SAMPLEINDEX LoadSample(const mpt::PathString &path);
+	void CreateAudio(int track, double beat, SAMPLEINDEX sample);
+	void AddAudioFiles(int track, double beat, const std::vector<mpt::PathString> &files);
+	// Меняет скорость партии так, что её сегменты по-прежнему играют тот же кусок сэмпла.
+	void Retime(Timeline::Data &data, uint16 part, const std::function<void(Timeline::Part &)> &fn) const;
+	void SetPitch(double semitones);
+	void EditPitch();
+	void EditFit();
+	void EditLevel();
+	void SampleMenu();
+	void AppendSamples(CMenu &menu, UINT first, SAMPLEINDEX current) const;
 	void ClearSelection() { m_notes.clear(); m_points.clear(); }
 	int ClipAt(CPoint point) const;
 	int NoteAt(CPoint point) const;
@@ -218,6 +255,8 @@ protected:
 	afx_msg void OnMButtonUp(UINT flags, CPoint point);
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg void OnCaptureChanged(CWnd *wnd);
+	afx_msg void OnDropFiles(HDROP drop);
+	afx_msg LRESULT OnDragonDropping(WPARAM drop, LPARAM info);
 	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hit, UINT message);
 	DECLARE_MESSAGE_MAP()
 };

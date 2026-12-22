@@ -57,6 +57,14 @@ enum class TargetType : uint8
 	InstrumentCutoff,
 	InstrumentResonance,
 	FMLevel,         // param — оператор с нуля
+	Audio,           // не граф: партия — сэмпл index, param — флаги AudioFlags
+	TrackVolume,     // index — дорожка таймлайна с нуля
+	TrackPan,
+};
+
+enum AudioFlags : uint32
+{
+	AudioFit = 1,  // длина партии в долях — это весь сэмпл: скорость и высота идут за темпом
 };
 
 struct Target
@@ -70,6 +78,8 @@ struct Target
 	bool IsPlugin() const { return type >= TargetType::PluginParam && type <= TargetType::PluginMix; }
 	bool IsChannel() const { return type == TargetType::ChannelVolume || type == TargetType::ChannelPan; }
 	bool IsInstrument() const { return type >= TargetType::InstrumentVolume && type <= TargetType::FMLevel; }
+	bool IsAudio() const { return type == TargetType::Audio; }
+	bool IsTrack() const { return type == TargetType::TrackVolume || type == TargetType::TrackPan; }
 };
 
 // Уровень оператора FM в самом инструменте — ослабление, как в командах 12xx–15xx; -1 — оператора нет.
@@ -87,7 +97,7 @@ struct Point
 	bool operator==(const Point &o) const { return time == o.time && value == o.value && curve == o.curve && hold == o.hold; }
 };
 
-// Ноты одного инструмента или граф одного параметра. Несколько сегментов могут показывать одну партию.
+// Ноты одного инструмента, граф одного параметра или сэмпл. Несколько сегментов могут показывать одну партию.
 struct Part
 {
 	std::string name;  // UTF-8
@@ -97,13 +107,18 @@ struct Part
 	Target target;
 	std::vector<Point> points;
 	float low = 60.0f, high = 240.0f;  // BPM, только у темпа
+	float pitch = 0.0f;                // полутоны, только у сэмпла: меняет и скорость
 
-	bool IsGraph() const { return target.type != TargetType::Notes; }
+	bool IsGraph() const { return target.type != TargetType::Notes && target.type != TargetType::Audio; }
+	bool IsAudio() const { return target.IsAudio(); }
+	bool FitsBeats() const { return IsAudio() && (target.param & AudioFit); }
+	// Отсчётов сэмпла за секунду. secondsPerBeat нужен, когда сэмпл идёт за темпом.
+	double AudioRate(const ModSample &sample, double secondsPerBeat) const;
 	// Значение графа; before — сразу перед этим местом (у скачка оно другое).
 	float Value(double time, bool before = false) const;
 	static float Shape(double x, float curve);
 
-	bool operator==(const Part &o) const { return name == o.name && instrument == o.instrument && length == o.length && notes == o.notes && target == o.target && points == o.points && low == o.low && high == o.high; }
+	bool operator==(const Part &o) const { return name == o.name && instrument == o.instrument && length == o.length && notes == o.notes && target == o.target && points == o.points && low == o.low && high == o.high && pitch == o.pitch; }
 };
 
 // Сегмент на дорожке: окно в партию, которая повторяется по своей длине.
@@ -111,8 +126,15 @@ struct Clip
 {
 	uint16 part = 0, track = 0;
 	int32 start = 0, length = 0, offset = 0;
+	// Только у сэмплов
+	uint32 source = 0;               // с какого отсчёта играть
+	float volume = 1.0f;             // 0..1
+	int32 fadeIn = 0, fadeOut = 0;   // тики
 
-	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset; }
+	// Громкость в этом месте с учётом фейдов.
+	float Gain(double time) const;
+
+	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset && source == o.source && volume == o.volume && fadeIn == o.fadeIn && fadeOut == o.fadeOut; }
 };
 
 struct Track
@@ -135,6 +157,7 @@ struct Data
 	bool Empty() const { return tracks.empty() && parts.empty() && clips.empty(); }
 	bool IsAudible(size_t track) const;
 	bool UsesInstrument(INSTRUMENTINDEX instr) const;
+	bool UsesSample(SAMPLEINDEX sample) const;
 	// newIndex[старый] = новый номер, 0 — инструмент удалён (его ноты молчат).
 	void RemapInstruments(const std::vector<INSTRUMENTINDEX> &newIndex);
 	// Меняет цели графов; fn возвращает новый номер или -1, если цели больше нет.
@@ -169,7 +192,12 @@ struct RowPos
 	ORDERINDEX order = 0;
 	ROWINDEX row = 0;
 	ROWINDEX rowsPerBeat = 4;
+	double time = 0;  // секунды от начала песни
 };
+
+// Секунды и доли по сыгранным строкам; за концом песни темп последней строки.
+double BeatToTime(const std::vector<RowPos> &rows, double beat);
+double TimeToBeat(const std::vector<RowPos> &rows, double time);
 
 // Звучащая нота сегмента.
 struct Voice
@@ -181,6 +209,10 @@ struct Voice
 	PLUGINDEX plugin = 0;
 	uint16 track = 0;
 	uint8 midiNote = NOTE_NONE;
+	bool audio = false;  // сэмпл: чей это сегмент
+	uint16 part = 0;
+	int32 start = 0;
+	uint32 source = 0;
 };
 
 }  // namespace Timeline

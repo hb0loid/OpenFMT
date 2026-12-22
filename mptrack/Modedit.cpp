@@ -435,6 +435,7 @@ SAMPLEINDEX CModDoc::ReArrangeSamples(const std::vector<SAMPLEINDEX> &newOrder)
 	}
 
 	GetSampleUndo().RearrangeSamples(newIndex);
+	m_SndFile.m_timeline.RemapTargets(&Timeline::Target::IsAudio, [&](uint16 index) { return index >= newIndex.size() ? static_cast<int>(index) : newIndex[index] ? static_cast<int>(newIndex[index]) : -1; });
 
 	const auto muteFlag = CSoundFile::GetChannelMuteFlag();
 	for(CHANNELINDEX c = 0; c < m_SndFile.m_PlayState.Chn.size(); c++)
@@ -1355,6 +1356,8 @@ bool CModDoc::IsSampleUsed(SAMPLEINDEX sample, bool searchInMutedChannels) const
 {
 	if(!sample || sample > GetNumSamples())
 		return false;
+	if(m_SndFile.m_timeline.UsesSample(sample))
+		return true;
 	if(GetNumInstruments())
 	{
 		for(INSTRUMENTINDEX i = 1; i <= GetNumInstruments(); i++)

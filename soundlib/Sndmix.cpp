@@ -2760,7 +2760,7 @@ bool CSoundFile::ReadNote()
 			
 			if(chn.isPaused)
 				vol = 0;
-			if(!m_timelineGraphs.empty())
+			if(!m_timelineGraphs.empty() || chn.timelineRate > 0.0)
 				ApplyTimelineGraphs(chn, nChn, vol);
 
 			// vol is 14-bits
@@ -2916,6 +2916,8 @@ bool CSoundFile::ReadNote()
 			}
 
 			auto [ninc, freq] = GetChannelIncrement(chn, period, nPeriodFrac);
+			if(chn.timelineRate > 0.0)
+				ninc = SamplePosition::FromDouble(chn.timelineRate);
 #ifndef MODPLUG_TRACKER
 			ninc.MulDiv(m_nFreqFactor, 65536);
 #endif  // !MODPLUG_TRACKER

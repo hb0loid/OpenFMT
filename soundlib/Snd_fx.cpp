@@ -721,7 +721,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 		if(ignoreRow)
 			continue;
 		if(target.rows && playState.m_timelinePos >= 0)
-			target.rows->push_back({playState.m_timelinePos, playState.m_nCurrentOrder, playState.m_nRow, std::max(playState.m_nCurrentRowsPerBeat, ROWINDEX(1))});
+			target.rows->push_back({playState.m_timelinePos, playState.m_nCurrentOrder, playState.m_nRow, std::max(playState.m_nCurrentRowsPerBeat, ROWINDEX(1)), memory.elapsedTime});
 
 		// For various effects, we need to know first how many ticks there are in this row.
 		const ModCommand *p = Patterns[playState.m_nPattern].GetpModCommand(playState.m_nRow, 0);

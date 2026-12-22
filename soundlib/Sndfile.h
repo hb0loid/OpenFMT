@@ -691,6 +691,8 @@ protected:
 	void ProcessTimeline();
 	void TimelineNoteOn(const Timeline::Note &note, INSTRUMENTINDEX instr, uint16 track, double end);
 	void TimelineNoteOff(const Timeline::Voice &voice);
+	CHANNELINDEX TimelineChannel();
+	void ProcessTimelineAudio(double now, double next, bool jumped);
 	// Графы, действующие на этом тике: значение в его начале и в конце.
 	struct TimelineGraph
 	{

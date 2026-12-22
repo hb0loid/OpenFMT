@@ -56,6 +56,9 @@ void ModChannel::Reset(ResetFlags resetMask, const CSoundFile &sndFile, CHANNELI
 		triggerNote = false;
 		isPreviewNote = false;
 		timelineVoice = 0;
+		timelineTrack = 0;
+		timelineGain = 1.0f;
+		timelineRate = 0.0;
 		isPaused = false;
 		portaTargetReached = false;
 		rowCommand.Clear();
