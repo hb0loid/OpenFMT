@@ -1,3 +1,5579 @@
 # OpenFMT: Українська
 # English line, then the translation after a tab. {} stands for a number or a name; {1}, {2} change the order.
 
+The following external samples could not be found.\nDouble-click an entry to set its new file location.\nClick "Scan Folder" to search for matching filenames of all missing samples in a folder.
+	Ці зовнішні семпли не знайдено.\nДвічі клацніть рядок, щоб указати новий файл.\n«Шукати в теці» знайде всі відсутні семпли за іменами файлів.
+Scan Folder
+	Шукати в теці
+Cleanup
+	Очищення
+Cancel
+	Скасувати
+Patterns
+	Патерни
+Remove unused
+	Видалити зайві
+Remove all
+	Видалити всі
+Rearrange
+	Упорядкувати
+Remove duplicates
+	Прибрати повтори
+Orders / Sequences
+	Порядок / секвенції
+Merge sequences
+	Об'єднати секвенції
+Remove all orders
+	Видалити весь порядок
+Samples
+	Семпли
+Remove unused sample data
+	Видалити зайві дані семплів
+Instruments
+	Інструменти
+Remove all (convert to samples)
+	Видалити всі (перетворити на семпли)
+Plugins
+	Плагіни
+Miscellaneous
+	Інше
+Reset all variables
+	Скинути всі змінні
+Remove unused channels
+	Видалити зайві канали
+Presets
+	Набори
+Remove all unused stuff
+	Видалити все зайве
+Create samplepack
+	Створити набір семплів
+Keyboard Split Settings
+	Поділ клавіатури
+Split Note
+	Нота поділу
+Instrument
+	Інструмент
+Volume
+	Гучність
+Transpose
+	Транспонування
+Enabling instrument, volume or octave change will enable the keyboard split feature. These options are applied to the lower section of the keyboard.
+	Зміна інструмента, гучності або октави вмикає поділ клавіатури. Ці параметри діють на нижню частину клавіатури.
+Sample Generator
+	Генератор семплів
+Mathematical Formula
+	Формула
+Sample Parameters
+	Параметри семпла
+Sample Length
+	Довжина семпла
+Sample Frequency
+	Частота семпла
+Sample Length in Seconds
+	Довжина семпла в секундах
+Clipping Options
+	Обмеження
+Normalize - All values are accepted and normalized.
+	Нормалізувати — приймаються будь-які значення, потім нормалізуються.
+Clip - Values in [-1,1] are accepted, other values are clipped.
+	Обрізати — значення поза [-1,1] обрізаються.
+Overflow - Values in [-1,1] are accepted, other values are wrapped around.
+	Переповнення — значення поза [-1,1] загортаються.
+Sample Generator Presets
+	Набори генератора
+Name
+	Назва
+Expression
+	Вираз
+Remove
+	Видалити
+Add
+	Додати
+Mix Samples
+	Змішати семпли
+Amplify source by
+	Підсилити джерело на
+Amplify clipboard by
+	Підсилити буфер на
+Offset clipboard by
+	Зсунути буфер на
+Unit
+	Одиниця
+Sample Editor
+	Редактор семплів
+Sample Undo Buffer
+	Буфер скасування семплів
+Frequency Finetune Steps
+	Крок підлаштування частоти
+Cents
+	Центи
+Default Sample Format
+	Формат семплів за замовчуванням
+FLAC Compression Level
+	Стиснення FLAC
+Faster Encoding
+	Швидше
+Smaller Files
+	Менші файли
+Note Cuts
+	Обрив нот
+On New Note
+	За новою нотою
+On Key Release
+	За відпусканням клавіші
+Press Again
+	За повторним натисканням
+Automatic Scrolling when Zoomed-In
+	Прокрутка при наближенні
+Do not follow Play Cursor
+	Не стежити за курсором
+Follow Play Cursor
+	Стежити за курсором
+Follow Play Cursor centered
+	Тримати курсор у центрі
+Instrument Editor
+	Редактор інструментів
+Compress ITI Files
+	Стискати файли ITI
+Default Plugin Volume Command Handling
+	Команди гучності для плагінів за замовчуванням
+Common
+	Загальне
+Preview Samples / Instruments in File Browser
+	Прослуховувати семпли / інструменти в огляді файлів
+Normalize 24-/32-bit Samples on Load
+	Нормалізувати 24/32-бітні семпли під час завантаження
+Show Cursor Position in Hex
+	Позиція курсора в hex
+Module edit history
+	Історія правок модуля
+Clear
+	Очистити
+Sample Grid Size
+	Сітка семпла
+No grid
+	Без сітки
+Divide into
+	Поділити на
+Divide every
+	Поділити кожні
+grid segments
+	відрізків сітки
+Sample Crossfader
+	Кросфейд семпла
+Apply to
+	Застосувати до
+Sample Loop
+	Петля семпла
+Sustain Loop
+	Петля утримання
+Samples used for fading
+	Семплів для переходу
+Constant Volume
+	Рівна гучність
+Constant Power
+	Рівна потужність
+Post-loop fade
+	Перехід після петлі
+Update
+	Оновлення
+Enable Online Update Check
+	Перевіряти оновлення в мережі
+Check for Updates
+	Перевіряти оновлення
+Install Updates automatically
+	Встановлювати оновлення автоматично
+Automatically check on program start
+	Перевіряти під час запуску
+Check now
+	Перевірити зараз
+Privacy Settings
+	Приватність
+Allow OpenMPT to collect basic statistics about your system configuration
+	Дозволити OpenMPT збирати базову статистику про вашу систему
+<a>Show which information would be transmitted to OpenMPT...</a>
+	<a>Показати, що буде надіслано OpenMPT...</a>
+Update Channel
+	Канал оновлень
+Release: Official stable released versions only (recommended)
+	Release: лише стабільні випуски (рекомендовано)
+Next: Previews of the next official stable release
+	Next: попередні версії наступного випуску
+Development: Bleeding-edge development versions
+	Development: найсвіжіші версії розробки
+Save modified files
+	Зберегти змінені файли
+Save Selected
+	Зберегти вибрані
+Show full paths
+	Показувати повні шляхи
+Save All
+	Зберегти всі
+Save None
+	Не зберігати
+Sample Tuner
+	Налаштування семпла
+Tune sample to closest
+	Налаштувати семпл на найближчу
+Pitch reference (A)
+	Опорна висота (A)
+Channel 1
+	Канал 1
+Initial Volume
+	Поч. гучність
+Mute
+	Заглушити
+Initial Pan
+	Поч. панорама
+Surround
+	Surround
+Colour
+	Колір
+Change
+	Змінити
+Clipboard Manager
+	Диспетчер буфера обміну
+Number of clipboards
+	Кількість буферів
+Click an entry to make it the current clipboard.
+	Клацніть рядок, щоб зробити цей буфер поточним.
+Advanced
+	Додатково
+Warning:\nChanging advanced settings might cause stability problems.\nYou should only continue if you know what you are doing.
+	Увага:\nЦі налаштування можуть зробити програму нестабільною.\nЗмінюйте їх, лише якщо знаєте, що робите.
+Find
+	Знайти
+Save now
+	Зберегти зараз
+Updating Plugin Cache
+	Оновлення кешу плагінів
+Resample
+	Змінити частоту
+Upsample
+	Підвищити
+Downsample
+	Понизити
+Filter
+	Фільтр
+Adjust Offset Commands in Patterns
+	Виправити команди зміщення в патернах
+Adjust Notes in Patterns
+	Виправити ноти в патернах
+Welcome to OpenFMT!
+	Ласкаво просимо до OpenFMT!
+Please review the following settings before using this software
+	Перегляньте ці налаштування перед початком роботи
+Theme
+	Тема
+Use a big font in the pattern editor
+	Великий шрифт у редакторі патернів
+Use the following artist name in modules by default (can be changed individually per module, not supported by all formats)
+	Ім'я автора в нових модулях (можна змінити в кожному модулі, підтримують не всі формати)
+Default keyboard scheme
+	Розкладка клавіатури
+Scan for existing VST plugins in the following location
+	Шукати VST-плагіни тут
+Scan
+	Шукати
+More Settings
+	Інші налаштування
+OpenFMT Update
+	Оновлення OpenFMT
+A new version of OpenFMT has been released.
+	Вийшла нова версія OpenFMT.
+Your version
+	Ваша версія
+Current version
+	Нова версія
+Release date
+	Дата випуску
+Link
+	Посилання
+Do not remind me about this version again.
+	Більше не нагадувати про цю версію.
+Tempo Swing Settings
+	Свінг
+Use Global Settings
+	Взяти загальні налаштування
+Configure how much each row contributes to a beat
+	Скільки кожен рядок займає в долі
+Reset
+	Скинути
+Edit group
+	Група
+consecutive rows are grouped
+	рядків поспіль разом
+Playback Compatibility Settings
+	Налаштування сумісності
+Enable or disable playback quirks to remain compatible with previous versions of OpenMPT.
+	Особливості відтворення для сумісності з попередніми версіями OpenMPT.
+Find a setting
+	Знайти налаштування
+Select Defaults
+	Вибрати стандартні
+(Best compatibility with other trackers)
+	(найкраща сумісність з іншими трекерами)
+Find Range
+	Знайти діапазон
+Find parameters in range
+	Знайти параметри в діапазоні
+MIDI Input / Output
+	MIDI-вхід / вихід
+Connect an external synth, controller, or virtual MIDI port.
+	Підключення синтезатора, контролера або віртуального порту MIDI.
+MIDI Input (to OpenFMT)
+	MIDI-вхід (до OpenFMT)
+MIDI Output (from OpenFMT)
+	MIDI-вихід (з OpenFMT)
+Output Latency
+	Затримка виходу
+Send clock / transport
+	Надсилати синхронізацію
+Initial MIDI Dump (device setup / SysEx)
+	Початкові дані MIDI (налаштування пристрою / SysEx)
+Only send once
+	Надіслати один раз
+Send Now
+	Надіслати зараз
+Import Dump
+	Імпорт даних
+Parameter Macros (MIDI messages)
+	Макроси параметрів (повідомлення MIDI)
+Enable Wine native host support (requires restarting OpenFMT)
+	Підтримка Wine (потрібен перезапуск OpenFMT)
+Support for native host system audio output is EXPERIMENTAL. Consult the OpenMPT manual for more information.
+	Виведення звуку через Wine ЕКСПЕРИМЕНТАЛЬНЕ. Докладніше — у довідці OpenMPT.
+Waveform
+	Форма хвилі
+Sine
+	Синус
+Triangle
+	Трикутник
+Saw
+	Пилка
+Square
+	Меандр
+Noise
+	Шум
+Smoothed Noise
+	Згладжений шум
+Invert Polarity
+	Інвертувати
+One-Shot
+	Один раз
+Amplitude
+	Амплітуда
+Offset
+	Зміщення
+Frequency
+	Частота
+Bypass LFO
+	Вимкнути LFO
+Tempo Sync
+	За темпом
+Modulation Preview
+	Перегляд модуляції
+Modulation Target
+	Ціль модуляції
+Plugin
+	Плагін
+Editor
+	Редактор
+To Parameter
+	У параметр
+To MIDI CC
+	У MIDI CC
+On Channel
+	На каналі
+Choose a plugin and a parameter to modulate, e.g. a filter cutoff.
+	Виберіть плагін і параметр, наприклад зріз фільтра.
+Operator 1
+	Оператор 1
+Operator 2
+	Оператор 2
+Operator 3
+	Оператор 3
+Operator 4
+	Оператор 4
+New FamiTracker Song
+	Нова пісня FamiTracker
+The song always has the five 2A03 channels.
+	У пісні завжди є п'ять каналів 2A03.
+VRC6 (3 channels)
+	VRC6 (3 канали)
+VRC7 (6 FM channels)
+	VRC7 (6 каналів FM)
+MMC5 (2 channels)
+	MMC5 (2 канали)
+Sunsoft 5B (3 channels)
+	Sunsoft 5B (3 канали)
+FDS channel
+	Канал FDS
+N163 channels
+	Каналів N163
+Machine
+	Система
+Random
+	Випадково
+Options
+	Параметри
+Channel
+	Канал
+Reset noise on key
+	Скидати шум нотою
+Easy pitch
+	Проста висота
+Furnace pitch
+	Висота Furnace
+Mode
+	Режим
+Env shape
+	Форма обвідн.
+Macros
+	Макроси
+Speed
+	Швидкість
+Delay
+	Затримка
+Arpeggio
+	Арпеджіо
+Noise mode
+	Режим шуму
+Pitch
+	Висота
+Phase reset
+	Скидання фази
+Pitch macro is relative
+	Макрос висоти відносний
+Draw with the left button, right button for loop and release.
+	Малюйте лівою кнопкою, права ставить петлю та відпускання.
+Additive Synthesis
+	Адитивний синтез
+Carrier
+	Несуча
+Sustain Sound
+	Тримати звук
+Scale Envelope with Keys
+	Обвідна від ноти
+Vibrato
+	Вібрато
+Tremolo
+	Тремоло
+Modulator
+	Модулятор
+Plugins Not Found - OpenFMT
+	Плагіни не знайдено — OpenFMT
+The following plugins could not be found.\nYou can remove the checked plugins by pressing "Remove".\nPressing "OK" keeps the plugins in your library.
+	Ці плагіни не знайдено.\nКнопка «Видалити» прибирає позначені.\nКнопка «OK» залишає їх у бібліотеці.
+Embed Selected
+	Вбудувати вибрані
+The following external samples have been modified or are missing on disk.\nYou can either update the external files or choose to embed them in the module instead.\nCheck the samples to which you would like to apply this action.
+	Ці зовнішні семпли змінено або їх немає на диску.\nМожна оновити файли або вбудувати семпли в модуль.\nПозначте потрібні семпли.
+Select / Deselect All
+	Вибрати всі / жодного
+OPL Export
+	Експорт OPL
+Export Format
+	Формат експорту
+Sub Songs
+	Підпісні
+All Sub Songs (Separate Files)
+	Усі підпісні (окремі файли)
+Sub Song
+	Підпісня
+Metadata
+	Відомості
+Title
+	Назва
+Author
+	Автор
+Date
+	Дата
+Notes
+	Нотатки
+Metronome Settings
+	Метроном
+Close
+	Закрити
+Common Settings
+	Загальні налаштування
+Enable Metronome
+	Увімкнути метроном
+Measure
+	Такт
+Custom Sample
+	Свій семпл
+Browse
+	Огляд
+Beat
+	Доля
+About OpenFMT
+	Про OpenFMT
+Enable Graphic Equalizer
+	Графічний еквалайзер
+Right-click on a band to change its center frequency
+	Клацніть смугу правою кнопкою, щоб змінити її частоту
+Save
+	Зберегти
+EQ Warning Message
+	Попередження про еквалайзер
+Automatic Gain Control
+	Автоматична гучність
+Bit Crush
+	Бітність
+Bass Expansion
+	Розширення басу
+Low
+	Низ
+High
+	Верх
+Range
+	Діапазон
+Reverb Preset
+	Набір реверберації
+Pro-Logic Surround
+	Surround Pro-Logic
+Front/Rear Delay
+	Затримка перед/зад
+Export
+	Експорт
+Format
+	Формат
+Render
+	Рендер
+Player Options
+	Параметри плеєра
+Channel mode (one file per channel)
+	Канали (окремий файл на кожен)
+Instrument mode (one file per instrument)
+	Інструменти (окремий файл на кожен)
+Normalize Output
+	Нормалізувати
+Write cue points on pattern transitions
+	Мітки на межах патернів
+Plugin Quirks
+	Особливості плагінів
+Slow render (for Kontakt+DFD)
+	Повільний рендер (для Kontakt+DFD)
+Clear plugin buffers before exporting
+	Очистити буфери плагінів перед експортом
+Limit
+	Межі
+Limit song length to: (seconds)
+	Обмежити довжину: (секунд)
+Repeat
+	Повторити
+times
+	разів
+From position
+	З позиції
+Tags
+	Теги
+Include Song Information
+	Додати відомості про пісню
+Album
+	Альбом
+Genre
+	Жанр
+Year
+	Рік
+Export To
+	Експортувати в
+File
+	Файл
+Sample Slot
+	Слот семпла
+Saving File
+	Збереження файлу
+Stop
+	Стоп
+Writing file
+	Запис файлу
+Keyboard
+	Клавіатура
+Select category
+	Виберіть категорію
+Find by Name
+	Знайти за назвою
+Find by Hotkey
+	Знайти за клавішею
+Key
+	Клавіша
+Key setup for selected command
+	Клавіші вибраної команди
+Keys
+	Клавіші
+Set
+	Задати
+Restore
+	Повернути
+Delete Choice
+	Видалити
+On Key Down
+	За натисканням
+On Key Hold
+	За утримання
+On Key Up
+	За відпусканням
+No conflicts found.
+	Збігів немає.
+Repeat Note Keys on Hold
+	Повторювати ноти за утримання
+Chord detect interval (ms)
+	Час акорду (мс)
+Import Key Map
+	Імпорт розкладки
+Export Key Map
+	Експорт розкладки
+Restore default configuration
+	Стандартна розкладка
+Display
+	Вигляд
+DPI Awareness
+	Масштаб DPI
+Pattern Font
+	Шрифт патернів
+Custom
+	Свій
+Comments font
+	Шрифт коментарів
+Font
+	Шрифт
+Display accidentals as
+	Знаки альтерації
+Sharps (#)
+	Дієзи (#)
+Flats (b)
+	Бемолі (b)
+Default channel colours
+	Кольори каналів за замовчуванням
+No Colours
+	Без кольорів
+Rainbow
+	Веселка
+Enable effect highlighting
+	Підсвічувати ефекти
+Dark theme (restart required)
+	Темна тема (потрібен перезапуск)
+Remember each song's window positions
+	Пам'ятати вікна кожної пісні
+Clear Song Cache
+	Очистити кеш пісень
+Primary highlight
+	Головне підсвічування
+Rows per measure (default)
+	Рядків у такті (станд.)
+Secondary highlight
+	Друге підсвічування
+Rows per beat (default)
+	Рядків у долі (станд.)
+Always use default highlight values instead of songs' time signatures
+	Завжди стандартне підсвічування замість розміру пісні
+Colours
+	Кольори
+Select colour for
+	Колір для
+Change 1
+	Змінити 1
+Change 2
+	Змінити 2
+Change 3
+	Змінити 3
+Load
+	Завантажити
+MIDI Recording
+	Запис MIDI
+MIDI Input Device
+	Пристрій MIDI-входу
+Rename
+	Перейменувати
+Apply Octave Transpose to incoming MIDI Notes
+	Транспонувати вхідні ноти MIDI на октаву
+Respond to Play / Continue / Stop Song messages
+	Реагувати на Пуск / Продовжити / Стоп
+Continue song as soon as MIDI notes are being received
+	Продовжувати пісню за нотами MIDI
+Pass MIDI to active instrument plugin
+	Передавати MIDI плагіну інструмента
+Enable MIDI recording when OpenFMT starts
+	Увімкнути запис MIDI під час запуску OpenFMT
+MIDI Recording - Volume and Controllers
+	Запис MIDI — гучність і контролери
+Record Note Off
+	Записувати відпускання
+Record MIDI Note Velocity, amplify by
+	Записувати силу натискання, підсилити на
+Combine MIDI Volume (CC#07) to Note Velocity
+	Поєднувати гучність MIDI (CC#07) із силою натискання
+Record MIDI Controller changes as MIDI Macro changes in pattern
+	Записувати контролери MIDI як макроси в патерн
+Ignore CCs (e.g. 1,123,127)
+	Не враховувати CC (напр. 1,123,127)
+Record Aftertouch Messages
+	Записувати післядотик
+Record Pitch Bend Messages
+	Записувати колесо висоти
+MIDI File Import
+	Імпорт MIDI-файлу
+Quantize
+	Квантування
+Ticks / Row
+	Тіків / рядок
+Pattern Size
+	Розмір патерна
+Unknown file type
+	Невідомий тип файлу
+Load it as a raw sample of the following format
+	Завантажити як сирий семпл у форматі
+Auto-Detect Format
+	Визначити формат
+Signed
+	Зі знаком
+Unsigned
+	Без знака
+Delta
+	Дельта
+Float
+	Float
+Mono
+	Моно
+Stereo
+	Стерео
+Little Endian
+	Little Endian
+Big Endian
+	Big Endian
+Offset (Bytes)
+	Зміщення (байт)
+Remember these settings
+	Запам'ятати ці налаштування
+Artist
+	Автор
+Resampling
+	Ресемплінг
+Initial Tempo
+	Темп
+Tap
+	Тап
+Ticks/Row
+	Тіків/рядок
+Restart Position
+	Перезапуск з
+Loop Song
+	Повтор пісні
+Not saved in song!
+	Не зберігається в пісні!
+Initial Global Volume
+	Загальна гучність
+Synth Volume
+	Гучність синтів
+Sample Volume
+	Гучність семплів
+Song Message
+	Повідомлення пісні
+Edit Step
+	Крок
+Loop Pattern
+	Повтор патерна
+Follow Song
+	Стежити
+Pattern Name
+	Назва патерна
+Sequence
+	Секвенція
+Sample
+	Семпл
+Keep Sample Data on Disk
+	Тримати дані семпла на диску
+Default Volume
+	Гучність
+Global Volume
+	Заг. гучн.
+Set Pan
+	Панорама
+FineTune
+	Підлаштув.
+Loop
+	Петля
+Type
+	Тип
+Start
+	Початок
+End
+	Кінець
+Auto-Vibrato
+	Автовібрато
+Depth
+	Глибина
+Sweep
+	Наростання
+Rate
+	Частота
+Pitch Shifting / Time Stretching
+	Висота / розтягування за часом
+Lo-Fi Mode
+	Режим Lo-Fi
+Stretch
+	Розтягнути
+Ratio Calculator
+	Розрахунок
+Grain Size
+	Розмір зерна
+Process
+	Виконати
+General
+	Загальні
+Fade Out
+	Затухання
+Pitch/Pan Separation
+	Панорама від висоти
+Sep
+	Сила
+Centre
+	Центр
+Sample Quality
+	Якість
+Ramping
+	Плавність
+Reso
+	Резонанс
+Cutoff
+	Зріз
+Random Variation
+	Випадковий розкид
+Panning
+	Панорама
+New Note Action
+	Нова нота (NNA)
+Action
+	Дія
+Duplicate Check
+	Перевірка повтору
+Duplicate Action
+	За повтору
+Plugin / MIDI
+	Плагін / MIDI
+MIDI Channel
+	Канал MIDI
+MIDI Program
+	Програма MIDI
+MIDI Bank
+	Банк MIDI
+Pitch Bend Range
+	Діапазон колеса
+Volume Command Handling
+	Команди гучності
+Volume commands with note are Velocities
+	Гучність біля ноти — сила натискання
+Alternative Tuning
+	Інший стрій
+Pitch/Tempo Lock
+	Висота за темпом
+Loop Tempo
+	Темп петлі
+Sample Map
+	Карта семплів
+Song Properties
+	Властивості пісні
+Playback
+	Відтворення
+Linear Frequency Slides
+	Лінійні слайди частоти
+Old Effects (IT)
+	Старі ефекти (IT)
+Fast Volume Slides (S3M)
+	Швидкі слайди гучності (S3M)
+Compatible Gxx (IT)
+	Сумісний Gxx (IT)
+Extended filter range
+	Розширений фільтр
+Amiga Frequency Limits
+	Межі частот Amiga
+Extended Playback Options (OpenMPT only)
+	Додаткові параметри (лише OpenMPT)
+Mix Levels
+	Рівні міксу
+Set Defaults
+	За замовчуванням
+Edit Compatibility Settings
+	Налаштування сумісності
+Tempo
+	Темп
+Tempo Mode
+	Вид темпу
+Configure Swing
+	Свінг
+Rows per beat
+	Рядків у долі
+Rows per measure
+	Рядків у такті
+Version Info
+	Про версію
+Created with
+	Створено в
+Last saved with
+	Збережено в
+Remove Channels
+	Видалення каналів
+Channels
+	Канали
+Detected unused channels are already selected
+	Невикористані канали вже вибрано
+Search for
+	Шукати
+Note
+	Нота
+Volume Effect
+	Ефект гучності
+Volume Data
+	Дані гучності
+Effect
+	Ефект
+Effect Data
+	Дані ефекту
+Find in current pattern
+	У цьому патерні
+Find in current selection
+	У виділеному
+Find in the whole song
+	У всій пісні
+Only in channels
+	Лише в каналах
+Replace
+	Замінити
+Replace By
+	Замінити на
+Replace All (No confirmation)
+	Замінити всі (без запитань)
+Pattern Properties
+	Властивості патерна
+Pattern
+	Патерн
+Rows
+	Рядків
+Remove rows from / Add rows at
+	Прибрати рядки з / Додати рядки в
+Top of Pattern
+	Початок патерна
+Bottom of Pattern
+	Кінець патерна
+Repeat pattern contents when adding rows
+	Повторювати вміст у нових рядках
+Override song signature
+	Свій розмір замість розміру пісні
+Note Properties
+	Властивості ноти
+Volume Command
+	Команда гучності
+Value
+	Значення
+Effect Type
+	Тип ефекту
+Amplify
+	Підсилити
+Amplify by
+	Підсилити на
+Fade In from
+	Наростання з
+Fade Out to
+	Затухання до
+Fade Curve
+	Крива
+Default Artist Name
+	Ім'я автора
+Newly created files default to
+	Нові файли створюються
+Fixed format
+	У форматі
+Same format as currently open file
+	У форматі відкритого файлу
+Fixed template
+	За шаблоном
+Description
+	Опис
+Miscellaneous Options
+	Інші параметри
+Defaults
+	За замовчуванням
+Sound Card
+	Звукова карта
+Device
+	Пристрій
+Setup device
+	Налаштувати пристрій
+Show deprecated devices
+	Показувати застарілі пристрої
+Rescan device list
+	Оновити список пристроїв
+Latency
+	Затримка
+Period
+	Період
+Use device exclusively
+	Монопольний доступ
+Boost thread priority
+	Підвищити пріоритет потоку
+Hardware timing
+	Апаратний таймер
+Mapping
+	Призначення
+Front
+	Передні
+Rear
+	Задні
+Record
+	Запис
+When playback is stopped
+	Коли відтворення зупинено
+Open device at startup
+	Відкривати пристрій під час запуску
+Statistics
+	Статистика
+Zxx Macro Configuration
+	Налаштування макросів Zxx
+Set as default
+	Зробити стандартними
+Parametered Macro (Z00-Z7F)
+	Макрос із параметром (Z00-Z7F)
+Modify macro
+	Змінити макрос
+Generate Macro
+	Створити макрос
+Plugin/Param
+	Плагін/Парам.
+Fixed Macros (Z80-ZFF)
+	Сталі макроси (Z80-ZFF)
+Preset
+	Набір
+Customize
+	Налаштувати
+Macro Help
+	Довідка макросів
+Chord Editor
+	Редактор акордів
+Shortcut Key
+	Клавіша
+Base Key
+	Основна нота
+Note #1
+	Нота №1
+Note #2
+	Нота №2
+Note #3
+	Нота №3
+In "Relative" Base Key mode, all notes are relative to a previously entered note in the pattern cell where the chord is entered.
+	У режимі «Відносно» всі ноти рахуються від ноти, яка вже стоїть у клітинці.
+MIDI Conversion Setup
+	Експорт у MIDI
+MIDI Program / Percussion
+	Програма MIDI / Перкусія
+Allow instruments to overlap on same MIDI channel
+	Дозволити інструментам ділити канал MIDI
+Save EQ Preset
+	Зберегти налаштування еквалайзера
+Save As
+	Зберегти як
+Show all samples
+	Показати всі семпли
+Octaves
+	Октави
+Plugin Manager
+	Диспетчер плагінів
+Plugin Settings
+	Налаштування плагіна
+Use Plugin Bridge
+	Запускати через міст
+Share Bridge between all Instances
+	Один міст на всі екземпляри
+Increase compatibility for broken Plugins
+	Більше сумісності для проблемних плагінів
+Add to Song
+	Додати до пісні
+New Plugin
+	Новий плагін
+Scan Folders
+	Шукати в теках
+VST Scan Folders
+	Теки пошуку VST
+Scan these folders and their subfolders.
+	Шукати в цих теках і вкладених.
+Add Folder
+	Додати теку
+Scan Selected
+	Перевірити вибране
+Scan All
+	Перевірити все
+Parameter Editor
+	Редактор параметрів
+Time-Stretch Ratio Calculator
+	Розрахунок розтягування
+Original
+	Початкове
+New
+	Нове
+Ratio
+	Відношення
+Length in Samples
+	Довжина в семплах
+Length in ms at Mid-C
+	Довжина в мс на C-5
+Length in Rows at Middle-C
+	Довжина в рядках на C-5
+Paths / Auto Save
+	Шляхи / Автозбереження
+Default Directories
+	Теки за замовчуванням
+Songs
+	Пісні
+VST Plugins
+	VST-плагіни
+VST Presets
+	Набори VST
+Backup and Auto Save
+	Копії та автозбереження
+Create backup copy (*.bak) when saving module files
+	Робити копію (*.bak) під час збереження модуля
+Enable Auto Save
+	Автозбереження
+Save every
+	Зберігати кожні
+minutes
+	хвилин
+Keep up to
+	Зберігати до
+backups of each file name
+	копій кожного файлу
+Store auto save files in song's original directory.
+	Зберігати поруч із піснею.
+Store in
+	Зберігати в
+Delete auto saves older than
+	Видаляти копії, старші за
+days
+	днів
+Delete old auto saves permanently instead of moving them to the recycling bin
+	Видаляти старі копії назавжди, а не до кошика
+Filename
+	Ім'я файлу
+Go to
+	Перейти до
+Row
+	Рядок
+Order
+	Порядок
+Time
+	Час
+Add Silence / Resize
+	Додати тишу / Змінити довжину
+Add at beginning of sample
+	Додати на початок семпла
+Add at end of sample
+	Додати в кінець семпла
+Resize to
+	Довжина
+Initialize OPL Instrument
+	Створити інструмент OPL
+Mixer
+	Мікшер
+Use Amiga resampler for Amiga modules
+	Ресемплер Amiga для модулів Amiga
+Volume Ramping
+	Плавність гучності
+µs up
+	мкс вгору
+µs down
+	мкс вниз
+Reset to Defaults
+	За замовчуванням
+Behaviour
+	Поведінка
+Stereo Separation
+	Ширина стерео
+Pre-1.17RC3 mixing levels
+	Рівні міксу до 1.17RC3
+Soft Panning
+	М'яка панорама
+Sample Pre-Amp
+	Підсилення семплів
+Warning: Only samples are affected by these settings! Modifying them will change the balance between samples and plugins in songs with mix levels set to 1.17RC2 or earlier in the Song Properties!
+	Увага: ці налаштування діють лише на семпли! Їх зміна порушить баланс семплів і плагінів у піснях із рівнями міксу 1.17RC2 і раніше у властивостях пісні!
+New Module
+	Новий модуль
+Open Module
+	Відкрити модуль
+Open Selected
+	Відкрити вибрані
+OpenMPT Module
+	Модуль OpenMPT
+FamiTracker Song
+	Пісня FamiTracker
+Open
+	Відкрити
+Open template
+	Відкрити шаблон
+Append Module
+	Додати модуль
+Close All
+	Закрити всі
+Save Copy
+	Зберегти копію
+Save as Template
+	Зберегти як шаблон
+Compatibility Export
+	Експорт для сумісності
+Stream Export
+	Експорт звуку
+Export as MIDI
+	Експорт у MIDI
+Export OPL Register Dump
+	Експорт регістрів OPL
+Import MIDI Library
+	Імпорт бібліотеки MIDI
+Add Sound Bank
+	Додати банк звуків
+Recent File
+	Останній файл
+Exit
+	Вихід
+Player
+	Плеєр
+Play
+	Грати
+Play from start
+	Грати з початку
+Pause
+	Пауза
+MIDI Record
+	Запис MIDI
+Estimate song length
+	Обчислити довжину пісні
+Approx. real BPM
+	Приблизний BPM
+Edit
+	Редагування
+Undo
+	Скасувати
+Redo
+	Повернути
+Cut
+	Вирізати
+Copy
+	Копіювати
+Paste
+	Вставити
+Paste Special
+	Спеціальна вставка
+Mix Paste
+	Вставити з накладанням
+Mix Paste (IT Style)
+	Накладання (як в IT)
+Paste Flood
+	Вставити з повтором
+Push Forward Paste (Insert)
+	Вставити зі зсувом
+Select All
+	Виділити все
+Automatic Sample Trimmer
+	Автообрізання семплів
+Find Next
+	Знайти далі
+Goto
+	Перейти
+Split Keyboard Settings
+	Поділ клавіатури
+View
+	Вигляд
+Globals
+	Загальні
+Comments
+	Коментарі
+Toolbars
+	Панелі інструментів
+Main
+	Основна панель
+Setup
+	Налаштування
+Channel Manager
+	Диспетчер каналів
+MIDI Mapping
+	Прив'язка MIDI
+Edit History
+	Історія правок
+Piano Roll
+	Піаноролл
+Timeline
+	Таймлайн
+Find MPT Hacks in Song
+	Знайти особливості MPT у пісні
+Scripts
+	Скрипти
+Convert All YM2151 Instruments to YM2612
+	Усі інструменти YM2151 у YM2612
+Convert All YM2612 Instruments to YM2151
+	Усі інструменти YM2612 у YM2151
+Convert All YM Instruments to OPL3
+	Усі інструменти YM в OPL3
+Convert All OPL Instruments to YM2612
+	Усі інструменти OPL у YM2612
+Convert All OPL Instruments to YM2151
+	Усі інструменти OPL у YM2151
+Convert All OPL Instruments to YM2414
+	Усі інструменти OPL у YM2414
+Convert All YM and OPL Instruments to OFM8
+	Усі інструменти YM і OPL в OFM8
+Window
+	Вікно
+New Window
+	Нове вікно
+Cascade
+	Каскадом
+Tile Horizontal
+	Одне під одним
+Tile Vertical
+	Поруч
+Arrange Icons
+	Упорядкувати значки
+Split
+	Розділити
+Help
+	Довідка
+Report a Bug
+	Повідомити про помилку
+Example Modules
+	Приклади модулів
+Show Settings Folder
+	Тека налаштувань
+OpenMPT Website
+	Сайт OpenMPT
+Web Resources
+	Ресурси в мережі
+Envelope
+	Обвідна
+Sustain
+	Утримання
+Carry envelope
+	Перенесення обвідної
+Insert Point
+	Додати точку
+Remove Point
+	Видалити точку
+Toggle Release Node
+	Точка відпускання
+Copy envelope
+	Копіювати обвідну
+Paste envelope
+	Вставити обвідну
+Scale Envelope Points
+	Масштаб точок обвідної
+Display Channel Manager window
+	Відкрити диспетчер каналів
+Export file to standard IT/XM.
+	Зберегти у звичайному IT/XM.
+Set release node
+	Поставити точку відпускання
+Show/hide row guidelines
+	Показати лінії рядків
+Report a bug!
+	Повідомити про помилку!
+Ready
+	Готово
+Unable to open file.
+	Не вдалося відкрити файл.
+Unsupported file type
+	Непідтримуваний тип файлу
+Unable to save instrument
+	Не вдалося зберегти інструмент
+Not enough memory
+	Не вистачає пам'яті
+Too many instruments!
+	Забагато інструментів!
+Unable to save song!
+	Не вдалося зберегти пісню!
+Too many patterns!
+	Забагато патернів!
+Too many samples!
+	Забагато семплів!
+Unable to save sample
+	Не вдалося зберегти семпл
+Creates a copy of the current module not using any of OpenMPT's IT / XM add-ons
+	Копія модуля без розширень IT / XM від OpenMPT
+Configure the MIDI Mapping
+	Налаштувати прив'язку MIDI
+Create a new document
+	Створити документ
+Open an existing document
+	Відкрити документ
+Close the active document
+	Закрити документ
+Save the active document
+	Зберегти документ
+Save the active document with a new name
+	Зберегти документ під новим ім'ям
+About
+	Про програму
+Exit OpenFMT
+	Вийти з OpenFMT
+Opens Help
+	Відкрити довідку
+Help Topics
+	Розділи довідки
+List Help topics
+	Список розділів довідки
+Display instructions about how to use help
+	Як користуватися довідкою
+Display help for buttons, menus and windows
+	Довідка про кнопки, меню та вікна
+Display help for current task or command
+	Довідка про поточну команду
+Switch to the next window pane
+	До наступної області вікна
+Next Pane
+	Наступна область
+Switch back to the previous window pane
+	До попередньої області вікна
+Previous Pane
+	Попередня область
+Open another window for the active song
+	Ще одне вікно цієї пісні
+Arrange icons at the bottom of the window
+	Упорядкувати значки внизу вікна
+Arrange windows so they overlap
+	Розташувати вікна каскадом
+Cascade Windows
+	Каскадом
+Arrange windows as non-overlapping tiles
+	Розташувати вікна без перекриття
+Tile Windows
+	Мозаїкою
+Split the active window into panes
+	Розділити вікно на області
+Erase the selection
+	Стерти виділене
+Erase
+	Стерти
+Erase everything
+	Стерти все
+Erase All
+	Стерти все
+Copy the selection and put it on the Clipboard
+	Копіювати виділене в буфер обміну
+Cut the selection and put it on the Clipboard
+	Вирізати виділене в буфер обміну
+Find the specified text
+	Знайти текст
+Insert Clipboard contents
+	Вставити з буфера обміну
+Mix Clipboard contents
+	Вставити з буфера обміну з накладанням
+Repeat the last action
+	Повторити останню дію
+Replace specific text with different text
+	Замінити текст
+Select the entire document
+	Виділити весь документ
+Undo the last action
+	Скасувати останню дію
+Redo the previously undone action
+	Повернути скасовану дію
+Show or hide the main toolbar
+	Показати або сховати основну панель
+Toggle ToolBar
+	Панель інструментів
+Show or hide the status bar
+	Показати або сховати рядок стану
+Toggle StatusBar
+	Рядок стану
+Change the window size
+	Змінити розмір вікна
+Change the window position
+	Пересунути вікно
+Reduce the window to an icon
+	Згорнути вікно
+Enlarge the window to full size
+	Розгорнути вікно
+Switch to the next document window
+	До наступного документа
+Switch to the previous document window
+	До попереднього документа
+Close the active window and prompts to save the documents
+	Закрити вікно із запитом про збереження
+Restore the window to normal size
+	Повернути звичайний розмір вікна
+Activate Task List
+	Список завдань
+Activate this window
+	Активувати вікно
+Create a new ProTracker (MOD) music module
+	Створити модуль ProTracker (MOD)
+New MOD
+	Новий MOD
+Create a new FastTracker II (XM) music module
+	Створити модуль FastTracker II (XM)
+New XM
+	Новий XM
+Create a new Scream Tracker (S3M) music module
+	Створити модуль Scream Tracker (S3M)
+New S3M
+	Новий S3M
+Create a new Impulse Tracker (IT) music module
+	Створити модуль Impulse Tracker (IT)
+New IT
+	Новий IT
+Records the current file as a high-quality lossless or lossy file
+	Записати пісню у звуковий файл без втрат або зі стисненням
+Resume playing, or play the song from the selected position
+	Продовжити або грати з вибраного місця
+Play the song from the beginning
+	Грати пісню з початку
+Stop Playing
+	Зупинити
+Configure the sound device and player options
+	Налаштувати звуковий пристрій і плеєр
+Configure the audio device, keyboard layout, colors etc
+	Налаштувати звук, клавіатуру, кольори тощо
+Remove all the instruments in the song.
+	Видалити всі інструменти пісні.
+Remove all unused instruments
+	Видалити зайві інструменти
+Remove all unused samples
+	Видалити зайві семпли
+Remove unused empty patterns from the file
+	Видалити порожні зайві патерни
+Cleanup everything in the song (patterns, instruments and samples)
+	Очистити пісню від зайвого (патерни, інструменти, семпли)
+Cleanup Song
+	Очищення пісні
+Continue search
+	Продовжити пошук
+Change the current instrument for entering notes
+	Змінити інструмент для введення нот
+Active Instrument
+	Поточний інструмент
+Create a new sample
+	Створити семпл
+New Sample
+	Новий семпл
+Load sample from disk
+	Завантажити семпл із диска
+Import sample
+	Імпорт семпла
+Save the current sample to disk
+	Зберегти поточний семпл на диск
+Save sample
+	Зберегти семпл
+Normalize the current sample (full scale)
+	Нормалізувати поточний семпл
+Normalize (hold shift to normalize all samples)
+	Нормалізувати (із Shift — усі семпли)
+Amplify selection
+	Підсилити виділене
+Resample the entire sample or current selection
+	Змінити частоту семпла або виділеного
+Reverse selection
+	Перевернути виділене
+Reverse
+	Перевернути
+Changes the current zoom value
+	Змінити масштаб
+Zoom
+	Масштаб
+Play the curent pattern from the current position
+	Грати патерн із поточного місця
+Play Pattern
+	Грати патерн
+Play the current pattern from the beginning
+	Грати патерн із початку
+Replay Pattern
+	Патерн спочатку
+Stop playing
+	Зупинити
+Enables the recording of notes
+	Увімкнути запис нот
+Play a middle C using the current sample
+	Зіграти C-5 поточним семплом
+Play sample
+	Прослухати семпл
+Create a new pattern
+	Створити патерн
+Insert Pattern
+	Вставити патерн
+Shrink selection
+	Стиснути виділене
+Silence Sample
+	Заглушити семпл
+Silence
+	Тиша
+Invert phase
+	Інвертувати фазу
+Signed/Unsigned conversion
+	Зміна знака даних
+Create a new instrument
+	Створити інструмент
+New instrument (hold shift to duplicate)
+	Новий інструмент (із Shift — копія)
+Import instrument
+	Імпорт інструмента
+Save the current instrument to disk
+	Зберегти поточний інструмент на диск
+Save instrument
+	Зберегти інструмент
+Play the current instrument
+	Прослухати поточний інструмент
+Play instrument
+	Прослухати інструмент
+Remove DC Offset
+	Прибрати постійне зміщення
+Remove DC Offset and normalize (hold shift to process all samples)
+	Прибрати постійне зміщення й нормалізувати (із Shift — усі семпли)
+Enable or disable the envelope loop
+	Увімкнути або вимкнути петлю обвідної
+Enable or disable the envelope sustain
+	Увімкнути або вимкнути утримання обвідної
+Insert a new point in the envelope at the current location
+	Додати точку обвідної тут
+Remove the selected point from the envelope
+	Видалити вибрану точку обвідної
+Refresh the display
+	Оновити екран
+Refresh
+	Оновити
+Play current row
+	Грати поточний рядок
+Play Row
+	Грати рядок
+Defines the default MIDI library used when importing MIDI files
+	Бібліотека MIDI для імпорту MIDI-файлів
+Rearrange all patterns so that they are sorted in the order list
+	Розташувати патерни за порядком
+Rearrange Patterns
+	Упорядкувати патерни
+Go to row / channel / pattern / order
+	До рядка / каналу / патерна / порядку
+Reset attributes to defaults (useful for creating sample packs)
+	Скинути атрибути (для наборів семплів)
+Compo Cleanup
+	Очищення для конкурсу
+Toggle Sample Drawing
+	Малювання семпла
+Add Silence / Create Sample
+	Додати тишу / Створити семпл
+Toggle overflow paste
+	Вставка через край
+Activates the song text editor
+	Відкрити редактор тексту пісні
+Add a new DLS sound bank
+	Додати банк звуків DLS
+Insert a pattern in the order list
+	Додати патерн у порядок
+Remove a pattern from the order list
+	Прибрати патерн із порядку
+Remove Pattern
+	Прибрати патерн
+Record from an external MIDI keyboard
+	Запис із MIDI-клавіатури
+Show or hide channel VU-Meters
+	Показати або сховати індикатори каналів
+VU-Meters
+	Індикатори
+Enable or disable envelope carry
+	Увімкнути або вимкнути перенесення обвідної
+Zxx Macros
+	Макроси Zxx
+Show Volume Envelope
+	Обвідна гучності
+Show Panning Envelope
+	Обвідна панорами
+Show Pitch/Filter Envelope
+	Обвідна висоти/фільтра
+Enable or disable the volume envelope
+	Увімкнути або вимкнути обвідну гучності
+Enable or disable the panning envelope
+	Увімкнути або вимкнути обвідну панорами
+Enable or disable the pitch envelope
+	Увімкнути або вимкнути обвідну висоти
+Enable or disable the filter envelope
+	Увімкнути або вимкнути обвідну фільтра
+Expand pattern
+	Розтягнути патерн
+Expand Pattern
+	Розтягнути патерн
+Shrink Pattern
+	Стиснути патерн
+Displays the help index
+	Зміст довідки
+Help Index
+	Зміст довідки
+Visit the OpenMPT website
+	Відкрити сайт OpenMPT
+Visit our list of free web resources!
+	Відкрити список безкоштовних ресурсів!
+Show or hide the tree view
+	Показати або сховати дерево
+Delete everything except the current selection
+	Видалити все, крім виділеного
+Trim Sample
+	Обрізати семпл
+Export the current song to a standard MIDI file
+	Зберегти пісню в MIDI-файл
+Edit the sample map
+	Редагувати карту семплів
+Toggle visibility of pattern columns
+	Показати або сховати стовпці патерна
+Zoom In
+	Наблизити
+Zoom Out
+	Віддалити
+Displays the approximate song length
+	Показати приблизну довжину пісні
+Displays the channel plugins in channel headers
+	Плагіни каналів у заголовках
+Show Plugins
+	Показати плагіни
+Go to row, channel, pattern
+	До рядка, каналу, патерна
+Go to row
+	До рядка
+Static tuning serialisation failed
+	Не вдалося зберегти вбудовані строї
+Can't open keybindings file for writing.
+	Не вдалося відкрити файл розкладки для запису.
+Removing unused patterns is not available when using multiple sequences.
+	За кількох секвенцій зайві патерни видалити не можна.
+Stop all plugin and sample voices
+	Зупинити всі голоси плагінів і семплів
+Stop all hanging plugin and sample voices
+	Зупинити всі завислі голоси плагінів і семплів
+View the edit history of this module
+	Історія правок цього модуля
+Show the whole song as a piano roll
+	Уся пісня піаноролом
+Arrange patterns and piano roll segments
+	Розстановка патернів і нот піаноролу
+Configure Sample Grid
+	Налаштувати сітку семпла
+Save the active document as template module
+	Зберегти документ як шаблон
+A new OpenMPT version is available. Click the icon for details and installation.
+	Вийшла нова версія OpenMPT. Клацніть значок, щоб дізнатися більше й установити.
+A new update is available.
+	Є нове оновлення.
+Load instrument envelope from file
+	Завантажити обвідну інструмента з файлу
+Save instrument envelope to file
+	Зберегти обвідну інструмента у файл
+Open a template document
+	Відкрити шаблон
+Open template document
+	Відкрити шаблон
+Add, remove, mute and manage channels
+	Додати, видалити, заглушити й налаштувати канали
+Register plugins and add them to the current module
+	Зареєструвати плагіни й додати їх до модуля
+Edit global song properties or convert the module to another format
+	Властивості пісні та перетворення в інший формат
+Crossfade Loop Points
+	Кросфейд петлі
+Crossfade between loop start and loop end to create seamless sample loops.
+	Плавний перехід між кінцем і початком петлі.
+Tune the sample to a given note.
+	Налаштувати семпл на задану ноту.
+Global VU Meter (Click to reset clip indicator)
+	Загальний індикатор рівня (клацання скидає перевантаження)
+Change Stereo Separation
+	Змінити ширину стерео
+Change Stereo Separation / Stereo Width of the sample
+	Змінити ширину стерео семпла
+Exports all the playback data generated by OPL instruments
+	Зберегти всі дані, які інструменти OPL надсилають у чип
+Current Mapping
+	Поточна прив'язка
+Active
+	Увімк.
+Capture
+	Захоплення
+Pattern Record
+	Запис у патерн
+MIDI Learn
+	Навчання MIDI
+Event
+	Подія
+Controller
+	Контролер
+Parameter
+	Параметр
+Tuning Properties
+	Властивості строю
+Tuning
+	Стрій
+Tuning Type
+	Тип строю
+Group Size
+	Розмір групи
+Group Ratio
+	Відношення групи
+Finetune Steps
+	Кроків підлаштування
+Multiply all ratios by
+	Помножити всі відношення на
+Apply
+	Застосувати
+Select all
+	Вибрати всі
+Invert Selection
+	Обернути вибір
+Solo
+	Соло
+Store
+	Запам'ятати
+Move
+	Перемістити
+Chain
+	Ланцюг
+Node
+	Вузол
+Audio
+	Аудіо
+Automation Graph
+	Графік автоматизації
+Search
+	Пошук
+Scale envelope times (x axis) by
+	Масштаб обвідної за часом (вісь X)
+Scale envelope values (y axis) by
+	Масштаб обвідної за значенням (вісь Y)
+Offset envelope values (y axis) by
+	Зсув обвідної за значенням (вісь Y)
+Copy Preset
+	Копіювати набір
+Paste Preset
+	Вставити набір
+Load Preset / Bank
+	Завантажити набір / банк
+Save Preset / Bank
+	Зберегти набір / банк
+Go to Instrument
+	До інструмента
+Create instrument from plugin
+	Створити інструмент із плагіна
+Randomize Parameters
+	Випадкові параметри
+Rename Plugin
+	Перейменувати плагін
+Info
+	Відомості
+Inputs
+	Входи
+Outputs
+	Виходи
+Bypass Plugin
+	Вимкнути плагін
+Record Parameter Changes
+	Записувати зміни параметрів
+VST Preset Data
+	Дані набору VST
+Input parameter randomization amount (0 = no change, 100 = completely random)
+	Сила випадкової зміни параметрів (0 = без змін, 100 = повністю випадково)
+New name for this plugin instance
+	Нове ім'я цього плагіна
+New program name
+	Нове ім'я програми
+({} Bridged)
+	({} через міст)
+- Bypass
+	- Вимкнено
+You need to assign an instrument to this plugin before you can play notes from here.\nCreate a new instrument and assign this plugin to the instrument?
+	Щоб грати ноти звідси, плагіну потрібен інструмент.\nСтворити інструмент і призначити йому цей плагін?
+Go to Instrument {}
+	До інструмента {}
+Bank {} ({}-{})
+	Банк {} ({}–{})
+Chn{}: {}
+	Кан.{}: {}
+Ins{}: {}
+	Інст.{}: {}
+None
+	Немає
+Master Output
+	Загальний вихід
+Unused. Learn Param
+	Вільний. Навчити
+Record MIDI Out to Pattern Editor
+	Записувати MIDI-вихід у патерн
+Pass Keys to Plugin
+	Передавати клавіші плагіну
+Setting
+	Параметр
+Default
+	За замовчуванням
+Enter new value for
+	Нове значення
+Too many plugins!
+	Забагато плагінів!
+Too many order items!
+	Забагато позицій порядку!
+Too many channels!
+	Забагато каналів!
+Solo/Mute
+	Соло/Глуш.
+Record Select
+	Запис
+Reorder/Remove
+	Порядок/Видалити
+Channel {}
+	Канал {}
+(Muted)
+	(заглушено)
+(Unmuted)
+	(увімкнено)
+(No Record Group)
+	(без групи запису)
+(Record Group 1)
+	(група запису 1)
+(Record Group 2)
+	(група запису 2)
+(Plugins Bypassed)
+	(плагіни вимкнено)
+(Plugins Enabled)
+	(плагіни ввімкнено)
+(Marked for Removal)
+	(буде видалено)
+Instrument 1
+	Інструмент 1
+Instrument 2
+	Інструмент 2
+Enable FX
+	Увімкнути FX
+Disable FX
+	Вимкнути FX
+Cancel All
+	Скасувати все
+Full Screen	Esc
+	На весь екран	Esc
+Hide Oscilloscopes
+	Сховати осцилографи
+Remove all unused patterns and rearrange them.
+	Видалити зайві патерни й упорядкувати решту.
+Remove all patterns.
+	Видалити всі патерни.
+Number the patterns given by their order in the sequence.
+	Пронумерувати патерни за порядком у секвенції.
+Merge patterns with identical content.
+	Об'єднати однакові патерни.
+Reset the order list.
+	Очистити порядок.
+Merge multiple sequences into one.
+	Об'єднати кілька секвенцій в одну.
+Remove all samples.
+	Видалити всі семпли.
+Reorder sample list by removing empty samples.
+	Прибрати порожні місця у списку семплів.
+Remove unused data after the sample loop end.
+	Видалити дані після кінця петлі.
+Remove all instruments and convert them to samples.
+	Видалити інструменти, перетворивши їх на семпли.
+Remove all unused plugins.
+	Видалити зайві плагіни.
+Remove all plugins.
+	Видалити всі плагіни.
+Convert the module to .IT and reset song / sample / instrument variables
+	Перетворити модуль на IT і скинути параметри пісні, семплів та інструментів
+Removes all empty pattern channels.
+	Видалити порожні канали.
+Remove Duplicate Patterns
+	Прибрати повтори патернів
+{} duplicate pattern{} merged.
+	Об'єднано однакових патернів: {1}.
+Remove Unused Patterns
+	Видалити зайві патерни
+{} pattern{} removed.
+	Видалено патернів: {1}.
+Finding unused samples... {}%
+	Пошук зайвих семплів... {}%
+OpenMPT detected {} sample{} referenced by an instrument,\nbut not used in the song. Do you want to remove them?
+	Знайдено семплів, які є в інструментах, але не звучать у пісні: {1}.\nВидалити їх?
+Sample Cleanup
+	Очищення семплів
+{} unused sample{} removed
+	Видалено зайвих семплів: {1}
+{} sample{} unused data after the loop end point.
+	Семплів із зайвими даними після петлі: {1}.
+{} stereo sample{} actually mono.
+	Стереосемплів, які насправді моно: {1}.
+Do you want to optimize it and remove this unused data?
+	Прибрати зайві дані?
+Do you want to optimize them and remove this unused data?
+	Прибрати зайві дані?
+Sample Optimization
+	Оптимізація семплів
+Trim Unused Data
+	Обрізати зайві дані
+Mono Conversion
+	Перетворення в моно
+{} sample loop{} optimized
+	Обрізано петель: {1}
+{} sample{} converted to mono
+	Перетворено в моно: {1}
+Remove samples associated with unused instruments?
+	Видалити семпли зайвих інструментів?
+Removing unused instruments
+	Видалення зайвих інструментів
+Do you want to reorganize the remaining instruments?
+	Упорядкувати решту інструментів?
+{} unused instrument{} removed
+	Видалено зайвих інструментів: {1}
+{} unused plugin{} removed
+	Видалено зайвих плагінів: {1}
+OpenMPT will convert the module to IT format and reset all song, sample and instrument attributes to default values. Continue?
+	Модуль стане IT, а параметри пісні, семплів та інструментів скинуться. Продовжити?
+Resetting variables
+	Скидання змінних
+Pattern Editor
+	Редактор патернів
+Background
+	Тло
+Foreground
+	Текст
+Highlighted
+	Підсвічений
+Active Row
+	Поточний рядок
+Background (Record)
+	Тло (запис)
+Pattern Selection
+	Виділене
+Play Cursor
+	Курсор відтворення
+Note Highlight
+	Колір нот
+Effect Highlight
+	Колір ефектів
+Panning Effects
+	Ефекти панорами
+Pitch Effects
+	Ефекти висоти
+Global Effects
+	Загальні ефекти
+Effect Highlight 2
+	Колір ефектів 2
+Other Effects
+	Інші ефекти
+Volume Effects
+	Ефекти гучності
+Chip Effects
+	Ефекти чипів
+FM / OPL
+	FM / OPL
+PSG / SSG
+	PSG / SSG
+FamiTracker
+	FamiTracker
+Invalid Commands
+	Невідомі команди
+Invalid Note
+	Невідома нота
+Channel Separator
+	Роздільник каналів
+Highlight
+	Світло
+Face
+	Поверхня
+Shadow
+	Тінь
+Next/Prev Pattern
+	Сусідні патерни
+Blend Colour
+	Змішати колір
+Sample Waveform
+	Хвиля семпла
+Sample Data
+	Дані семпла
+Selection
+	Виділене
+Sample Markers
+	Мітки семпла
+Loop Marker
+	Мітка петлі
+Sustain Marker
+	Мітка утримання
+Cue Point
+	Мітка
+Envelopes
+	Обвідні
+Release Envelope
+	Відпускання
+Med
+	Сер.
+VU-Meters (Plugins)
+	Індикатори (плагіни)
+rows per beat
+	рядків у долі
+rows per measure
+	рядків у такті
+Not DPI-Aware
+	Без урахування DPI
+Not DPI-Aware; GDI upscaling
+	Без урахування DPI, збільшує GDI
+Per-Monitor DPI-Aware
+	DPI кожного монітора
+Built-in (small)
+	Вбудований (малий)
+Built-in (large)
+	Вбудований (великий)
+Built-in (small, x2)
+	Вбудований (малий, x2)
+Built-in (large, x2)
+	Вбудований (великий, x2)
+Built-in (small, x3)
+	Вбудований (малий, x3)
+Built-in (large, x3)
+	Вбудований (великий, x3)
+Choose a Colour Scheme
+	Вибрати кольорову схему
+OpenMPT (Default)
+	OpenMPT (стандартна)
+Error: Primary highlight must be greater than or equal secondary highlight.
+	Помилка: головне підсвічування має бути не менше за друге.
+You need to restart OpenMPT for the new DPI-awareness setting to take effect.
+	Щоб змінити масштаб DPI, перезапустіть OpenFMT.
+Colors
+	Кольори
+Color{}
+	Колір {}
+Colour: {}% red, {}% green, {}% blue
+	Колір: {}% червоний, {}% зелений, {}% синій
+Hex
+	Hex
+In use
+	Зайнято
+Master effects
+	Загальні ефекти
+Amiga Resampler
+	Ресемплер Amiga
+Default (
+	За замовчуванням (
+MOD (ProTracker)
+	MOD (ProTracker)
+S3M (Scream Tracker)
+	S3M (Scream Tracker)
+XM (FastTracker 2)
+	XM (FastTracker 2)
+IT (Impulse Tracker)
+	IT (Impulse Tracker)
+MPTM (OpenMPT)
+	MPTM (OpenMPT)
+{}, {} channel{}
+	{}, каналів: {}
+Use a more recent mixmode to see dB offsets.
+	Щоб бачити дБ, виберіть новіші рівні міксу.
+Feature is not available in the {} format.
+	Формат {} цього не підтримує.
+Click button multiple times to tap in the desired tempo.
+	Натисніть кілька разів у потрібному темпі.
+Send bus {}
+	Шина посилу {}
+Edit Sample
+	Редагувати семпл
+Map All Notes to Sample {}
+	Усі ноти на семпл {}
+Map All Notes to {}
+	Усі ноти на {}
+Transpose Map Up
+	Карта вгору
+Transpose Map Down
+	Карта вниз
+Map Notes
+	Призначити ноти
+Map Samples
+	Призначити семпли
+Reset Note Map
+	Скинути карту нот
+Transpose Samples
+	Транспонувати семпли
+Remove Sample Assocations
+	Прибрати семпли
+Transpose Map
+	Транспонувати карту
+Enter Instrument
+	Вибір інструмента
+Enter Note
+	Вибір ноти
+no sample
+	немає семпла
+sample {} at {}
+	семпл {} на {}
+Continue
+	Продовжити
+Disabled
+	Вимкнено
+Channel default
+	Як у каналі
+Force lowpass
+	Лише НЧ
+Force highpass
+	Лише ВЧ
+MIDI volume
+	Гучність MIDI
+Dry/Wet ratio
+	Баланс ефекту
+Mapped
+	За каналом
+Z7F (Off)
+	Z7F (вимк.)
+No Change
+	Без змін
+Instrument Import
+	Імпорт інструмента
+Replace Instrument
+	Замінити інструмент
+Create a new instrument to enable instrument mode.
+	Створіть інструмент, щоб увімкнути режим інструментів.
+Insert Instrument (Hold Shift to duplicate)
+	Вставити інструмент (із Shift — копія)
+Import Instrument
+	Імпорт інструмента
+Play Instrument
+	Прослухати інструмент
+Tempo Range: {} - {}
+	Діапазон темпу: {}–{}
+Only available in MPTM format
+	Лише у форматі MPTM
+Fade disabled
+	Затухання вимкнено
+{} ticks (Higher value <-> Faster fade out)
+	{} тіків (більше — швидше гасне)
+Only available in IT / MPTM format
+	Лише у форматах IT / MPTM
+To enable, clear Plugin volume command bug emulation flag from Song Properties
+	Щоб увімкнути, зніміть емуляцію помилки гучності плагінів у властивостях пісні
+Volume commands (vxx) next to a note are sent as note velocity instead.
+	Команди гучності (vxx) біля ноти надсилаються як сила натискання.
+Mapped: MIDI channel corresponds to pattern channel modulo 16
+	За каналом: канал MIDI = канал патерна за модулем 16
+{}{}% volume variation
+	{}{}% розкид гучності
+{}{} panning variation
+	{}{} розкид панорами
+{}{} cutoff variation
+	{}{} розкид зрізу
+{}{} resonance variation
+	{}{} розкид резонансу
+Set this to the actual Pitch Wheel Depth used in your plugin on this channel.
+	Вкажіть глибину колеса висоти, задану в плагіні на цьому каналі.
+No Plugin Loaded
+	Плагін не завантажено
+Set Name
+	Назва
+Set Filename
+	Ім'я файлу
+Set Fade Out
+	Затухання
+Set Global Volume
+	Загальна гучність
+Toggle Panning
+	Увімкнути панораму
+Some of the samples used in the instrument have "Set Pan" enabled. Sample panning overrides instrument panning for the notes associated with such samples. Do you wish to disable panning from those samples so that the instrument pan setting is effective for the whole instrument?
+	У деяких семплів інструмента ввімкнено «Панораму». Вона важливіша за панораму інструмента. Вимкнути її в цих семплів, щоб панорама інструмента діяла завжди?
+Set Panning
+	Панорама
+Set New Note Action
+	Дія за новою нотою
+Set Duplicate Check Type
+	Перевірка повтору
+Set Duplicate Check Action
+	Дія за повтору
+Set MIDI Program
+	Програма MIDI
+Set MIDI Bank
+	Банк MIDI
+Set MIDI Channel
+	Канал MIDI
+Set Resampling
+	Ресемплінг
+Set Plugin
+	Плагін
+Remove sample associations of this instrument?
+	Прибрати семпли цього інструмента?
+Set Pitch/Pan Separation
+	Панорама від висоти
+Set Pitch/Pan Center
+	Центр панорами від висоти
+Set Ramping
+	Плавність
+Toggle Cutoff
+	Увімкнути зріз
+Toggle Resonance
+	Увімкнути резонанс
+Set Filter Mode
+	Режим фільтра
+Set Volume Random Variation
+	Розкид гучності
+Set Panning Random Variation
+	Розкид панорами
+Set Cutoff Random Variation
+	Розкид зрізу
+Set Resonance Random Variation
+	Розкид резонансу
+Set Cutoff
+	Зріз
+Set Resonance
+	Резонанс
+Reset Tuning
+	Скинути стрій
+Set Tuning
+	Задати стрій
+Tuning {} was not found. Setting to default tuning.
+	Стрій {} не знайдено. Узято звичайний.
+Set Velocity Handling
+	Обробка сили натискання
+Set Volume Handling
+	Обробка гучності
+Set Pitch Wheel Depth
+	Глибина колеса висоти
+Set Pitch/Tempo Lock
+	Висота за темпом
+OpenMPT IT behaviour
+	Звичайний стрій IT
+Control Tunings
+	Налаштування строїв
+Select Previous Order
+	Попередній порядок
+Select Next Order
+	Наступний порядок
+No Instrument
+	Немає інструмента
+Pattern limit of the {} format ({} patterns) has been reached.
+	Більше патернів формат {} не вміщує ({}).
+Duplicate Patterns
+	Копіювання патернів
+There are not enough empty orders left to merge the selected patterns into.
+	Не вистачає порожніх позицій порядку, щоб об'єднати патерни.
+There are not enough empty patterns left to merge the selected patterns into.
+	Не вистачає порожніх патернів, щоб об'єднати вибрані.
+New pattern length
+	Довжина нового патерна
+There are not enough empty patterns or order lists for this operation.
+	Не вистачає порожніх патернів або списків порядку.
+Volume Bars
+	Смуги гучності
+Oscilloscope
+	Осцилограф
+Oscilloscope Height
+	Висота осцилографа
+Compact Columns
+	Компактні стовпці
+Show Instrument Column
+	Стовпець інструмента
+Show Volume Column
+	Стовпець гучності
+Show Effect Column
+	Стовпець ефекту
+Show Extra Effect Columns
+	Додаткові стовпці ефектів
+Play Pattern (Shift-click to play song from cursor)
+	Грати патерн (із Shift — пісню з курсора)
+Replay Pattern (Shift-click to play song from start of pattern)
+	Патерн спочатку (із Shift — пісню з початку патерна)
+Metronome
+	Метроном
+Compact Columns: hide unused columns
+	Компактні стовпці: сховати порожні
+Toggle Follow Song
+	Стежити за піснею
+Multiple sequences are only supported in the MPTM format.
+	Кілька секвенцій є лише у форматі MPTM.
+Position {}h of {}h
+	Позиція {}h з {}h
+Position {} of {} ({}h of {}h)
+	Позиція {} з {} ({}h з {}h)
+Order {},
+	Порядок {},
+Order selection {} to {}
+	Порядок із {} до {}
+Skip
+	Пропуск
+Pattern {}
+	Патерн {}
+Insert Patterns
+	Вставити патерни
+Remove Patterns
+	Прибрати патерни
+Copy Patterns
+	Копіювати патерни
+Cut Patterns
+	Вирізати патерни
+Paste Patterns
+	Вставити патерни
+Create New Pattern
+	Створити патерн
+Copy Pattern
+	Копіювати патерн
+Paste Pattern
+	Вставити патерн
+Sequences
+	Секвенції
+Sequence {}
+	Секвенція {}
+Duplicate current sequence
+	Копія поточної секвенції
+Create empty sequence
+	Порожня секвенція
+Delete current sequence
+	Видалити поточну секвенцію
+Split sub songs into sequences
+	Розділити підпісні на секвенції
+Transition at end of current pattern
+	Перехід у кінці патерна
+Transition at end of current measure
+	Перехід у кінці такту
+Transition at end of current beat
+	Перехід у кінці долі
+Transition at end of current row
+	Перехід у кінці рядка
+Queue Pattern
+	Патерн у чергу
+No sub songs have been found in this sequence.
+	У цій секвенції підпісень немає.
+The order list contains separator items.\nDo you want to split the sequence at the separators into multiple song sequences?
+	У порядку є роздільники.\nРозділити секвенцію за ними на кілька?
+Remove sequence {}: {}?
+	Видалити секвенцію {}: {}?
+(Copy)
+	(копія)
+Position {} of {} [{}h of {}h]
+	Позиція {} з {} [{}h з {}h]
+Auto
+	Авто
+Insert Sample
+	Вставити семпл
+Import Sample
+	Імпорт семпла
+Play Sample
+	Прослухати семпл
+Remove DC Offset and Normalize (hold shift to process all samples)
+	Прибрати постійне зміщення й нормалізувати (із Shift — усі семпли)
+Resample (hold shift to resample all samples)
+	Змінити частоту (із Shift — усі семпли)
+Invert Phase
+	Інвертувати фазу
+Signed/Unsigned Conversion
+	Зміна знака даних
+Crossfade Sample Loops
+	Кросфейд петель
+Only available in IT / MPTM / XM format
+	Лише у форматах IT / MPTM / XM
+{} ticks
+	{} тіків
+No Vibrato
+	Без вібрато
+{} cents
+	{} центів
+Stopped
+	Зупинено
+{} beats per cycle ({} ticks)
+	{} долей на період ({} тіків)
+Keep a reference to the original waveform instead of saving it in the module.
+	Зберігати посилання на файл, а не самі дані в модулі.
+Off
+	Вимк.
+Bidi
+	Туди-назад
+Freq. (Hz)
+	Частота (Гц)
+OFM8 instrument
+	Інструмент OFM8
+AY-3-8910 instrument
+	Інструмент AY-3-8910
+SN76489 instrument
+	Інструмент SN76489
+YM2151 instrument
+	Інструмент YM2151
+YM2612 instrument
+	Інструмент YM2612
+OPL instrument
+	Інструмент OPL
+{}-bit {}, len: {}
+	{} біт {}, довжина: {}
+Ramp Up
+	Пилка вгору
+Ramp Down
+	Пилка вниз
+Import YM2612 Preset
+	Імпорт патча YM2612
+New FM Instrument (OFM8)
+	Новий FM-інструмент (OFM8)
+New PSG Instrument
+	Новий PSG-інструмент
+Legacy FM Chips
+	Старі FM-чипи
+Import Raw Sample
+	Імпорт сирого семпла
+Duplicate
+	Копія
+This sample is not used by any instrument. Do you want to create a new instrument using this sample?
+	Цього семпла немає в жодному інструменті. Створити з ним інструмент?
+OPM files can only hold YM2151 instruments. Save YM2414 instruments as .fui.
+	У файлах OPM бувають лише інструменти YM2151. YM2414 зберігайте в .fui.
+Only FM instruments can be saved in this format.
+	У цьому форматі зберігаються лише FM-інструменти.
+This will normalize all samples independently. Continue?
+	Усі семпли буде нормалізовано окремо. Продовжити?
+Normalize
+	Нормалізувати
+This will process all samples independently. Continue?
+	Усі семпли буде оброблено окремо. Продовжити?
+DC Offset Removal
+	Прибирання постійного зміщення
+Removed DC offset ({}%)
+	Прибрано постійне зміщення ({}%)
+Removed DC offset from {} samples (avg {}%)
+	Прибрано постійне зміщення в семплах: {} (у середньому {}%)
+No DC offset found
+	Постійного зміщення немає
+Upsample Channel
+	Підвищити частоту каналу
+Downsample Channel
+	Понизити частоту каналу
+Resample (Adjust Offsets)
+	Зміна частоти (з виправленням зміщень)
+Pitch Shift / Time Stretch
+	Висота / розтягування за часом
+Pitch Shift / Time Stretch... {}%
+	Висота / розтягування за часом... {}%
+Stretch ratio is too low, not leaving any sample data.
+	Коефіцієнт замалий: від семпла нічого не лишиться.
+Stretch ratio is too high, exceeding maximum sample length.
+	Коефіцієнт завеликий: семпл вийде задовгим.
+Grain size too small.
+	Замалий розмір зерна.
+Sample too short.
+	Закороткий семпл.
+Out of memory.
+	Не вистачає пам'яті.
+Invert
+	Інвертувати
+Unsign
+	Змінити знак
+Set Default Volume
+	Гучність за замовчуванням
+Set Vibrato Type
+	Тип вібрато
+Set Vibrato Depth
+	Глибина вібрато
+Set Vibrato Sweep
+	Наростання вібрато
+Set Vibrato Rate
+	Частота вібрато
+Set Loop Type
+	Тип петлі
+Set Loop
+	Петля
+Set Sustain Loop Type
+	Тип петлі утримання
+Set Sustain Loop
+	Петля утримання
+Move Loop
+	Зсунути петлю
+Move Sustain Loop
+	Зсунути петлю утримання
+Crossfade requires a sample loop to work.
+	Для кросфейду потрібна петля.
+Crossfade requires the sample to have data before the loop start.
+	Для кросфейду перед петлею мають бути дані.
+Crossfade
+	Кросфейд
+Stereo separation amount\n0% = mono, 100% = no change, 200% = double separation\nNegative values swap channels
+	Ширина стерео\n0% = моно, 100% = без змін, 200% = удвічі ширше\nВід'ємні значення міняють канали місцями
+Automatic Sample Tuning
+	Автоналаштування семпла
+Initialize PSG Instrument
+	Створити інструмент PSG
+Initialize OFM8 Instrument
+	Створити інструмент OFM8
+Initialize YM2414 Instrument
+	Створити інструмент YM2414
+Initialize YM2151 Instrument
+	Створити інструмент YM2151
+Initialize YM2612 Instrument
+	Створити інструмент YM2612
+[Channel {}]
+	[Канал {}]
+[Chn {}]
+	[Кан. {}]
+Chn {}
+	Кан. {}
+[empty]
+	[порожньо]
+Columns are used as bitmasks
+	Стовпці як бітові маски
+Column bits and special bits overlap
+	Біти стовпців та особливі біти перетинаються
+Row {}, Col {}
+	Ряд. {}, кан. {}
+Selection: {} row{}, {} channel{}
+	Виділено рядків: {1}, каналів: {3}
+Parameter value: {}
+	Значення параметра: {}
+Chn:{}; Vol:{}; Mac:{}; Cut:{}{}; Res:{}; Pan:{}{}
+	Кан.:{}; Гр.:{}; Мак.:{}; Зріз:{}{}; Рез.:{}; Пан.:{}{}
+Automation transition
+	Перехід автоматизації
+Delete automation point
+	Видалити точку автоматизації
+Parameter Editor entry
+	Введення з редактора параметрів
+Row {} has no free channel
+	У рядку {} немає вільного каналу
+Channel {}   Row {}   {} %   |   Drag to move, right-click to delete
+	Канал {}   Рядок {}   {} %   |   Тягніть, щоб пересунути, права кнопка — видалити
+Param Control
+	Керування параметром
+Pat: {}\tChn: {}\tRow: {}\tVal: {} ({}) [{}]
+	Пат.: {}\tКан.: {}\tРяд.: {}\tЗнач.: {} ({}) [{}]
+Add a plugin to a slot to automate its parameters.
+	Додайте плагін у слот, щоб автоматизувати його параметри.
+Every channel is occupied on this row. Add a channel for automation.
+	У цьому рядку зайняті всі канали. Додайте канал для автоматизації.
+Plugin Automation
+	Автоматизація плагінів
+Step to next point
+	Стрибком до наступної точки
+Linear to next point
+	Плавно до наступної точки
+Overwrite with effect
+	Замінити ефектом
+Overwrite effect next to note
+	Замінити ефект біля ноти
+Fill blanks with effect
+	Заповнити порожнє ефектом
+Overwrite with PC note
+	Замінити PC-нотою
+Fill blanks with PC note
+	Заповнити порожнє PC-нотами
+Never change effect type
+	Не міняти тип ефекту
+Parameter {}
+	Параметр {}
+Edit automation point
+	Змінити точку автоматизації
+External Filename
+	Зовнішній файл
+Missing External Samples -
+	Відсутні зовнішні семпли —
+Select a folder to search for missing samples
+	Виберіть теку для пошуку відсутніх семплів
+{} sample paths were relocated.
+	Знайдено шляхів семплів: {}.
+No matching sample names found.
+	Семплів із такими іменами немає.
+Unable to load sample:
+	Не вдалося завантажити семпл:
+Status
+	Стан
+Modified External Samples -
+	Змінені зовнішні семпли —
+Embed All
+	Вбудувати всі
+Embed None
+	Не вбудовувати
+Modified Samples
+	Змінені семпли
+Tremolo (AM)
+	Тремоло (AM)
+Sustained
+	Тримати звук
+Key scale rate
+	Швидкість від ноти
+Half sine
+	Півсинус
+Multiplier
+	Множник
+Key scale level
+	Рівень від ноти
+Attack
+	Атака
+Decay
+	Спад
+Sustain level
+	Рівень утримання
+Release
+	Відпускання
+Level
+	Рівень
+Feedback
+	Зворотний зв'язок
+(custom patch)
+	(свій патч)
+Bell
+	Дзвіночок
+Guitar
+	Гітара
+Piano
+	Піаніно
+Flute
+	Флейта
+Clarinet
+	Кларнет
+Rattling Bell
+	Деренчливий дзвін
+Trumpet
+	Труба
+Reed Organ
+	Язичковий орган
+Soft Bell
+	М'який дзвін
+Xylophone
+	Ксилофон
+Vibraphone
+	Вібрафон
+Brass
+	Мідь
+Bass Guitar
+	Бас-гітара
+Synthesizer
+	Синтезатор
+Chorus
+	Хорус
+NTSC (60 Hz)
+	NTSC (60 Гц)
+PAL (50 Hz)
+	PAL (50 Гц)
+Pulse 1
+	Пульс 1
+Pulse 2
+	Пульс 2
+VRC6 Pulse 1
+	VRC6 пульс 1
+VRC6 Pulse 2
+	VRC6 пульс 2
+Sawtooth
+	Пилка
+MMC5 Pulse 1
+	MMC5 пульс 1
+MMC5 Pulse 2
+	MMC5 пульс 2
+New instrument
+	Новий інструмент
+FamiTracker instrument
+	Інструмент FamiTracker
+Load .fti
+	Завантажити .fti
+Save .fti
+	Зберегти .fti
+Hi-pitch
+	Hi-pitch
+Duty / Noise
+	Шпаруватість / шум
+Absolute
+	Абсолютний
+Fixed
+	Сталий
+Relative
+	Відносний
+Scheme
+	Схема
+16 steps
+	16 кроків
+64 steps
+	64 кроки
+Wave size
+	Розмір хвилі
+Position
+	Позиція
+Waves
+	Хвилі
+Edit wave
+	Редагування хвилі
+Wave
+	Хвиля
+Modulation table
+	Таблиця модуляції
+Mod speed
+	Швид. модул.
+Mod depth
+	Глиб. модул.
+Mod delay
+	Затр. модул.
+Delta (empty = off)
+	Дельта (порожньо = вимк.)
+Load .dmc
+	Завантажити .dmc
+Patch
+	Патч
+(not a FamiTracker instrument)
+	(не інструмент FamiTracker)
+Sunsoft 5B
+	Sunsoft 5B
+Wave index
+	Номер хвилі
+Noise / Mode
+	Шум / Режим
+Duty
+	Шпаруватість
+(none)
+	(немає)
+(missing)
+	(не знайдено)
+{} {}   pitch {}{}
+	{} {}   висота {}{}
+, loop
+	, петля
+, delta {}
+	, дельта {}
+Built-in patch: pick patch 0 to edit the registers.
+	Вбудований патч: регістри змінюються лише в патча 0.
+Tone
+	Тон
+A FamiTracker song has at most 64 instruments.
+	У пісні FamiTracker не більше 64 інструментів.
+Pick a chip to make this a FamiTracker instrument.
+	Виберіть чип, щоб зробити це інструментом FamiTracker.
+Patch 0 is the custom patch, shared by all FM channels.
+	Патч 0 — власний, спільний для всіх FM-каналів.
+Tick a macro to use it. Click the rows under Noise / Mode to switch tone, noise and envelope.
+	Позначте макрос, щоб він працював. Клацання в рядках під «Шум / Режим» вмикають тон, шум та обвідну.
+Tick a macro to use it. Draw with the left button; right button sets loop and release.
+	Позначте макрос, щоб він працював. Малюйте лівою кнопкою, права ставить петлю та відпускання.
+The song has no room left for DPCM samples (256 KB at most).
+	У пісні не лишилося місця для семплів DPCM (не більше 256 КБ).
+The song already has 64 DPCM samples.
+	У пісні вже 64 семпли DPCM.
+Could not read the DPCM sample.
+	Не вдалося прочитати семпл DPCM.
+The sample is {} bytes long; the chip plays at most {}, the rest is cut off.
+	У семплі {} байт, чип грає не більше {}, решту відрізано.
+Could not read the instrument file.
+	Не вдалося прочитати файл інструмента.
+This instrument type cannot be saved as .fti.
+	Цей вид інструмента не можна зберегти в .fti.
+Could not write the instrument file.
+	Не вдалося записати файл інструмента.
+Browse for template file
+	Вибір файлу шаблону
+Play new notes while recording
+	Чути нові ноти під час запису
+When this option is enabled, notes entered in the pattern editor will always be played (If not checked, notes won't be played in record mode).
+	Ноти, введені в редакторі патернів, звучать завжди. Якщо вимкнено, під час запису вони не звучать.
+Play whole row while recording
+	Грати весь рядок під час запису
+When this option is enabled, all notes on the current row are played when entering notes in the pattern editor.
+	Під час введення ноти в редакторі патернів звучать усі ноти рядка.
+Play whole row when navigating
+	Грати рядок під час переміщення
+When this option is enabled, all notes on the current row are played when navigating vertically in the pattern editor.
+	Під час руху патерном угору та вниз звучать усі ноти поточного рядка.
+Play notes when transposing
+	Чути ноти під час транспонування
+When transposing a single note, the new note is previewed.
+	Під час транспонування однієї ноти звучить нова.
+Always center active row
+	Тримати рядок у центрі
+Turn on this option to have the active row always centered in the pattern editor.
+	Поточний рядок завжди посередині редактора патернів.
+Smooth pattern scrolling
+	Плавна прокрутка патерна
+Scroll patterns tick by tick rather than row by row at the expense of an increased CPU load.
+	Прокрутка за тіками, а не за рядками. Більше навантажує процесор.
+Display rows / orders in hex
+	Рядки та порядок у hex
+With this option enabled, row numbers and sequence numbers will be displayed in hexadecimal.
+	Номери рядків і позицій порядку показуються в шістнадцятковому вигляді.
+Cursor wrap in pattern editor
+	Перехід курсора через край
+When this option is active, going past the end of a pattern row or channel will move the cursor to the beginning. When "Continuous scroll"-option is enabled, row wrap is disabled.
+	За кінцем рядка або каналу курсор переходить на початок. За безперервної прокрутки через край рядків не переходить.
+Drag and Drop Editing
+	Перетягування мишею
+Enable moving a selection in the pattern editor (copying if pressing shift while dragging)
+	Виділене в патерні можна перетягнути, із Shift — скопіювати.
+Flat Buttons
+	Пласкі кнопки
+Use flat buttons in toolbars
+	Пласкі кнопки на панелях інструментів.
+Single click to expand tree
+	Розкривати дерево одним клацанням
+Single-clicking in the left tree view will expand a node.
+	Одне клацання вузла в дереві ліворуч розкриває його.
+Ignored muted channels
+	Не грати заглушені канали
+Notes will not be played on muted channels (unmuting will only start on a new note).
+	Ноти на заглушених каналах не граються. Після ввімкнення канал зазвучить із нової ноти.
+No loud sample preview
+	Прослуховування не гучніше за пісню
+Disable loud playback of samples in the sample/instrument editor. Sample volume depends on the sample volume slider on the general tab when activated (if disabled, samples are previewed at 0 dB).
+	Гучність семплів у редакторах береться з повзунка на вкладці «Загальні». Якщо вимкнено, семпли звучать на 0 дБ.
+Show Prev/Next patterns
+	Сусідні патерни
+Displays grayed-out version of the previous/next patterns in the pattern editor. Does not work if "always center active row" is disabled.
+	Попередній і наступний патерни видно сірим. Не працює, якщо поточний рядок не тримається в центрі.
+Continuous scroll
+	Безперервна прокрутка
+Jumps to the next pattern when moving past the end of a pattern
+	За кінцем патерна відкривається наступний.
+Record note off
+	Записувати відпускання
+Record note off when a key is released on the PC keyboard.
+	Відпускання клавіші на клавіатурі комп'ютера записується в патерн.
+Follow Song off by default
+	Не стежити за піснею одразу
+Ensure Follow Song is off when opening or starting a new song.
+	Під час відкриття та створення пісні стеження вимкнено.
+Disable Follow Song on click
+	Клацання вимикає стеження
+Follow Song is deactivated when clicking into the pattern.
+	Клацання в патерні вимикає стеження за піснею.
+Old style pattern context menu
+	Старе меню патерна
+Check this option to hide unavailable items in the pattern editor context menu. Uncheck to grey-out unavailable items instead.
+	Недоступні пункти меню патерна сховано. Якщо вимкнено, вони сірі.
+Maintain sample sync on mute
+	Не губити місце в семплі за глушіння
+Samples continue to be processed when channels are muted (like in IT2 and FT2)
+	Семпли на заглушених каналах ідуть далі (як в IT2 і FT2).
+Maintain sample sync on seek
+	Не губити місце в семплі за переходу
+Sample that are still active from previous patterns are continued to be played after seeking.\nNote: Some pattern commands may prevent samples from being synced. This feature may slow down seeking.
+	Семпли з попередніх патернів звучать далі після переходу.\nПримітка: деякі команди цьому заважають. Перехід може стати повільнішим.
+Automatic delay commands
+	Затримка нот під час запису
+Automatically insert appropriate note-delay commands when recording notes during live playback.\nThis setting is ignored when quantization is enabled in the pattern editor.
+	Під час запису на ходу самі ставляться команди затримки ноти.\nНе діє, якщо ввімкнено квантування.
+Note fade on key up
+	Гасити ноту за відпусканням
+Enable to fade / stop notes on key up in pattern tab.
+	Відпускання клавіші на вкладці патернів гасить ноту.
+Overflow paste mode
+	Вставка через край
+Wrap pasted pattern data into next pattern. This is useful for creating echo channels.
+	Зайві рядки під час вставлення йдуть у наступний патерн. Зручно для каналів луни.
+Reset channels on loop
+	Скидати канали за повтору
+If enabled, channels will be reset to their initial state when song looping is enabled.\nNote: This does not affect manual song loops (i.e. triggered by pattern commands) and is not recommended to be enabled.
+	Коли пісня повторюється, канали повертаються до початкового стану.\nПримітка: на повтори командами патерна не діє. Вмикати не радимо.
+Update sample status in tree
+	Показувати відтворення в дереві
+If enabled, active samples and instruments will be indicated by a different icon in the treeview.
+	Семпли та інструменти, що звучать, мають у дереві інший значок.
+Disable modern close dialog
+	Старе запитання під час закриття
+When closing the main window, a confirmation window is shown for every unsaved document instead of one single window with a list of unsaved documents.
+	Під час закриття програми про кожну незбережену пісню питає окреме вікно, а не спільний список.
+Double-click to select channel
+	Подвійне клацання виділяє канал
+Instead of showing the note properties, double-clicking a pattern cell selects the whole channel.
+	Подвійне клацання в патерні виділяє весь канал, а не відкриває властивості ноти.
+Show default volume commands
+	Показувати гучність за замовчуванням
+If there is no volume command next to a note + instrument combination, the sample's default volume is shown.
+	У ноти без команди гучності видно гучність семпла за замовчуванням.
+Compact VGM import
+	Компактний імпорт VGM
+Compact 2SF import
+	Компактний імпорт 2SF
+Compact SPC import
+	Компактний імпорт SPC
+Exact PT2/PT3 import (register log)
+	Точний імпорт PT2/PT3 (за регістрами)
+Effect hints in pattern
+	Підказки ефектів у патерні
+Off (default): every frame of a VGM file is its own row. The sound is exact, the patterns are long. On: several frames go into one row for shorter, more readable patterns; note timing stays exact, but vibrato and volume changes inside a row are smoothed, so it sounds less like the original.
+	Вимк. (стандартно): кожен кадр VGM — окремий рядок. Звук точний, патерни довгі. Увімк.: у рядку кілька кадрів, патерни коротші й зрозуміліші. Початок нот точний, але вібрато та гучність усередині рядка згладжено, звук менше схожий на оригінал.
+On (default): a 2SF (Nintendo DS) sequence is imported in DS sequencer ticks, several ticks per row (1/16 or finer, chosen per song), for readable patterns; off-grid notes use note delays, vibrato and pan LFO become effects. Off: every DS frame is its own row. That is exact to the frame, but the patterns scroll very fast.
+	Увімк. (стандартно): музика 2SF (Nintendo DS) переноситься за тіками секвенсора DS, кілька тіків у рядку. Ноти поза сіткою ставляться із затримкою, вібрато та рух панорами стають ефектами. Вимк.: кожен кадр DS — окремий рядок. Точно до кадру, але патерни біжать дуже швидко.
+Off (default): keep the original SPC driver-tick grid. On: combine rows when note delays, releases and loop boundaries fit without moving them. Songs that do not fit keep the original grid. Pitch, volume and pan changes within combined rows are approximated; use Off for the closest sound. Applies when importing SPC files, not to already opened modules.
+	Вимк. (стандартно): лишається сітка тіків драйвера SPC. Увімк.: рядки об'єднуються там, де це не зсуває ноти, відпускання та петлі. Висота, гучність і панорама всередині рядка наближені. Точніше звучить «Вимк.». Діє під час імпорту, а не на вже відкриті модулі.
+Off (default): a ProTracker 3 / Vortex Tracker module is imported with its patterns, PT3 samples become AY instrument macros and ornaments become arpeggios. It can be edited, but slides and some effects are approximated. On: the module is played by a PT3 player into an AY register log, exactly as zxtune plays it; the patterns are the log, not the original.
+	Вимк. (стандартно): модуль ProTracker 3 / Vortex Tracker відкривається зі своїми патернами, семпли PT3 стають макросами AY, орнаменти — арпеджіо. Його можна редагувати, але слайди та частина ефектів наближені. Увімк.: модуль грає плеєр PT3, і записуються регістри AY, як у zxtune. У патернах тоді запис регістрів, а не оригінал.
+On (default): hovering over an effect in the pattern shows what it does with its current parameter, and so does a short hint next to the cursor after typing an effect or its parameter.
+	Увімк. (стандартно): під час наведення на ефект у патерні видно, що він робить із цим параметром. Після введення ефекту біля курсора з'являється коротка підказка.
+Open Template
+	Відкрити шаблон
+Stream Export (WAV, FLAC, MP3, etc.)
+	Експорт звуку (WAV, FLAC, MP3 тощо)
+Pause / Resume
+	Пауза / Продовжити
+Play from Start
+	Грати з початку
+Approximate Real BPM
+	Приблизний BPM
+Show Main Toolbar
+	Показати основну панель
+Show Tree View
+	Показати дерево
+Unknown Item
+	Невідомий пункт
+Shortcut
+	Дія
+Assigned Keys
+	Клавіші
+Global
+	Усюди
+General [Top]
+	Загальне [згори]
+General [Bottom]
+	Загальне [знизу]
+Pattern Editor [Top]
+	Редактор патернів [згори]
+Pattern Editor - Order List
+	Редактор патернів — порядок
+Navigation
+	Переміщення
+Pattern Entry
+	Введення
+Pattern Editor - Quick Channel Settings
+	Редактор патернів — налаштування каналів
+Pattern Editor - General
+	Редактор патернів — загальне
+Jump
+	Перехід
+Go To Column
+	До стовпця
+Order List Navigation
+	Переміщення порядком
+Scrolling
+	Прокрутка
+Clipboard
+	Буфер обміну
+Clear / Insert
+	Очищення / вставлення
+Pattern Editor - Note Column
+	Редактор патернів — стовпець ноти
+Note Entry
+	Введення нот
+Octave Entry
+	Введення октави
+Pattern Editor - Instrument Column
+	Редактор патернів — стовпець інструмента
+Instrument Entry
+	Введення інструмента
+Pattern Editor - Volume Column
+	Редактор патернів — стовпець гучності
+Volume Entry
+	Введення гучності
+Volume Command Entry
+	Введення команд гучності
+Pattern Editor - Effect Column
+	Редактор патернів — стовпець ефекту
+Effect Command Entry
+	Введення ефектів
+Pattern Editor - Effect Parameter Column
+	Редактор патернів — стовпець параметра
+Parameter Digit Entry
+	Введення параметра
+Sample [Top]
+	Семпл [згори]
+Sample Cues
+	Мітки семпла
+Note Map
+	Карта нот
+Envelope Editor
+	Редактор обвідних
+Comments [Top]
+	Коментарі [згори]
+Comments [Bottom]
+	Коментарі [знизу]
+Plugin Editor
+	Редактор плагіна
+Key setup for
+	Клавіші для
+Choice {} (of {})
+	Варіант {} (з {})
+Invalid slot.
+	Хибне місце.
+Invalid key data
+	Хибна клавіша
+You need to say to which key you'd like to map this command to.
+	Вкажіть клавішу для цієї команди.
+) has the same key combination as
+	) збігається з
+Shortcut Conflict
+	Збіг клавіш
+OpenMPT style
+	Як в OpenMPT
+Impulse Tracker style
+	Як в Impulse Tracker
+Fast Tracker style
+	Як у FastTracker 2
+Discard all custom changes and restore default key configuration?
+	Скасувати всі свої зміни й повернути стандартну розкладку?
+Controller Change
+	Контролер
+Polyphonic Aftertouch
+	Поліфонічний післядотик
+Channel Aftertouch
+	Післядотик каналу
+Event / Controller
+	Подія / Контролер
+Any
+	Будь-який
+Capt
+	Захоп
+Rec
+	Зап
+Maximum amount of MIDI Mapping directives reached.
+	Більше прив'язок MIDI додати не можна.
+The event is not passed to any further MIDI mappings or recording facilities.
+	Подія не передається іншим прив'язкам і на запис.
+The MIDI mapping is enabled and can be processed.
+	Прив'язка ввімкнена і працює.
+Parameter changes are recorded into patterns as Parameter Control events.
+	Зміни параметра записуються в патерн.
+Listens to incoming MIDI data to automatically fill in the appropriate data.
+	Чекає повідомлення MIDI й заповнює поля за ним.
+Change the processing order of the current selected MIDI mapping.
+	Змінює порядок обробки вибраної прив'язки.
+The MIDI channel to listen on for this event.
+	Канал MIDI для цієї події.
+The MIDI event to listen for.
+	Яку подію MIDI чекати.
+The MIDI controler to listen for.
+	Який контролер MIDI чекати.
+Unable to open sound device '{}': Invalid mixer settings.
+	Не вдалося відкрити пристрій «{}»: хибні налаштування мікшера.
+Unable to open sound device '{}': Could not find sound device.
+	Не вдалося відкрити пристрій «{}»: його не знайдено.
+Unable to open sound device '{}': Device not available.
+	Не вдалося відкрити пристрій «{}»: він недоступний.
+Unable to open sound device '{}'.
+	Не вдалося відкрити пристрій «{}».
+OpenFMT Setup
+	Налаштування OpenFMT
+At least one selected file was not a valid sound bank.
+	Серед вибраних файлів є не банк звуків.
+{} GHz
+	{} ГГц
+{} MHz
+	{} МГц
+{} kHz
+	{} кГц
+Tree View on Left
+	Дерево ліворуч
+Lock Toolbar
+	Закріпити панель
+File Icons
+	Значки файлів
+Edit Icons
+	Значки редагування
+Play / Record Icons
+	Значки відтворення / запису
+Base Octave
+	Базова октава
+Rows Per Beat
+	Рядків у долі
+Misc Icons
+	Інші значки
+VU Meters
+	Індикатори рівня
+Main Toolbar Items
+	Елементи основної панелі
+OpenFMT does not update itself. New versions are published on the project page.
+	OpenFMT не оновлюється сам. Нові версії виходять на сторінці проєкту.
+[Update Available]
+	[Є оновлення]
+Checking for updates
+	Перевірка оновлень
+Checking for updates... {}%
+	Перевірка оновлень... {}%
+Checking for updates... Canceled.
+	Перевірка оновлень... Скасовано.
+Checking for updates failed: {}
+	Не вдалося перевірити оновлення: {}
+Checking for updates... Done.
+	Перевірка оновлень... Готово.
+Could not find help file:
+	Файл довідки не знайдено:
+No items found
+	Нічого не знайдено
+There {} {} unsaved file{}.
+	Незбережених файлів: {2}.
+Rows/Beat
+	Рядків/доля
+Octave 9
+	Октава 9
+Octave {}
+	Октава {}
+Templates
+	Шаблони
+No MIDI input devices found
+	Немає пристроїв MIDI-входу
+Play From Start
+	Грати з початку
+Entire Song
+	Уся пісня
+Big-Endian
+	Big-Endian
+Little-Endian
+	Little-Endian
+dither
+	дизеринг
+Mixer Settings
+	Налаштування мікшера
+You only need slow render if you are experiencing dropped notes with a Kontakt based sampler with Direct-From-Disk enabled, or buggy plugins that use the system time for parameter automation.\nIt will make rendering *very* slow.\n\nAre you sure you want to enable slow render?
+	Повільний рендер потрібен, якщо зникають ноти в семплерах на Kontakt із читанням прямо з диска (Direct-From-Disk) або в плагінах, які беруть час автоматизації в системи.\nРендер стане *дуже* повільним.\n\nУвімкнути повільний рендер?
+Really enable slow render?
+	Увімкнути повільний рендер?
+Clearing plugin buffers
+	Очищення буферів плагінів
+Stretching audio... ({}%)
+	Розтягування аудіо... ({}%)
+Rendering {}... ({}mn{}s, {}mn{}s remaining)
+	Рендер {}... ({} хв {} с, лишилося {} хв {} с)
+Writing {}... ({}kB, {}mn{}s, {}mn{}s remaining)
+	Запис {}... ({} КБ, {} хв {} с, лишилося {} хв {} с)
+Normalizing... ({}%)
+	Нормалізація... ({}%)
+Too many songs are open. Close some of them and try again.
+	Відкрито забагато пісень. Закрийте частину й спробуйте знову.
+Unable to open "{}": file does not exist.
+	Не вдалося відкрити «{}»: файлу немає.
+Opening "{}" failed. This can happen if no more modules can be opened or if the file type was not recognised (currently there {} {} document{} open).
+	Не вдалося відкрити «{1}». Так буває, якщо відкрито забагато модулів або формат не розпізнано (зараз відкрито: {3}).
+Out of Memory
+	Не вистачає пам'яті
+File: {}\nLast saved with: {}, you are using OpenFMT {}
+	Файл: {}\nЗбережено в {}, у вас OpenFMT {}
+Warning: this song was last saved with a more recent version of OpenMPT or OpenFMT.\nSong saved with: v{}. Current version (OpenMPT base): v{}.
+	Увага: пісню збережено в новішій версії OpenMPT або OpenFMT.\nВерсія пісні: v{}. Поточна (основа OpenMPT): v{}.
+Some imported Compatibility Settings that are not supported by the {} format have been disabled. Verify that the module still sounds as intended.
+	Частину налаштувань сумісності формат {} не підтримує, їх вимкнено. Перевірте, чи модуль звучить як треба.
+Scripted instruments are not supported by the {} format and will not be exported.
+	Інструментів зі сценаріями формат {} не підтримує, вони не збережуться.
+Global instrument scripts are not supported by the {} format and will not be exported.
+	Загальних сценаріїв інструментів формат {} не підтримує, вони не збережуться.
+Unable to save sample {}: {}
+	Не вдалося зберегти семпл {}: {}
+Chip instruments (YM2612, YM2151, PSG) can only be saved in the OpenMPT MPTM format.
+	Інструменти чипів (YM2612, YM2151, PSG) зберігаються лише у форматі MPTM.
+Append Failures
+	Не вдалося додати
+Unable to open source file!
+	Не вдалося відкрити вихідний файл!
+channel {}
+	канал {}
+sample {}
+	семпл {}
+instrument {}
+	інструмент {}
+Could not open file for writing. Is it open in another application?
+	Не вдалося відкрити файл для запису. Можливо, його відкрито в іншій програмі?
+Error while writing file!
+	Помилка запису файлу!
+Render To Sample
+	Рендер у семпл
+Approximate song length
+	Приблизна довжина пісні
+No patterns found!
+	Патернів немає!
+Sequence {} ({})
+	Секвенція {} ({})
+{}Song {}, starting at order {}:
+	{}Пісня {}, з порядку {}:
+Song too long!
+	Пісня задовга!
+Total length:
+	Усього:
+Using alternative tempo interpretation.\n\nAssuming:\n. {} ticks per second\n. {} ticks per row\n. {} rows per beat\nthe tempo is approximately: {} BPM
+	Альтернативний темп.\n\nЗа умов:\n. {} тіків на секунду\n. {} тіків у рядку\n. {} рядків у долі\nтемп приблизно {} BPM
+Using modern tempo interpretation.\n\nThe tempo is: {} BPM
+	Сучасний темп.\n\nТемп: {} BPM
+Using standard tempo interpretation.\n\nAssuming:\n. A mod tempo (tick duration factor) of {}\n. {} ticks per row\n. {} rows per beat\nthe tempo is approximately: {} BPM
+	Звичайний темп.\n\nЗа умов:\n. темп модуля (тривалість тіка) {}\n. {} тіків у рядку\n. {} рядків у долі\nтемп приблизно {} BPM
+No hacks found.
+	Особливостей не знайдено.
+Modern tempo mode needs to be enabled in order to edit tempo swing settings.
+	Свінг налаштовується лише в сучасному темпі.
+Parameter {} can already be controlled with macro {}.
+	Параметром {} уже керує макрос {}.
+Macro exists for this parameter
+	Для цього параметра вже є макрос
+Parameter {} beyond controllable range. Use Parameter Control Events to automate this parameter.
+	Параметр {} поза діапазоном макросів. Автоматизуйте його подіями керування параметром.
+Macro not assigned for this parameter
+	Макрос не призначено
+Parameter {} can now be controlled with macro {}.
+	Параметром {} тепер керує макрос {}.
+Macro assigned for this parameter
+	Макрос призначено
+Conversion Status
+	Підсумки перетворення
+(no name)
+	(без імені)
+Sequence {}{}, Song {}\nOrder {} to {}{}
+	Секвенція {}{}, пісня {}\nПорядок із {} до {}{}
+Error: Unable to create template folder '{}'
+	Помилка: не вдалося створити теку шаблонів «{}»
+Center
+	Центр
+Left
+	Ліво
+Right
+	Право
+Convert to YM2151
+	Перетворення на YM2151
+Convert to YM2612
+	Перетворення на YM2612
+{} instrument(s) moved to the {}.
+	Перетворено інструментів: {1}, тепер це {2}.
+Frequency ratios the YM2612 does not have were approximated; sample tuning may have changed to match.
+	Відношень частот, яких немає в YM2612, узято найближчі; налаштування семпла могло змінитися.
+SSG-EG was replaced with the closest plain envelope: the YM2151 does not have it.
+	SSG-EG замінено найближчою звичайною обвідною: у YM2151 його немає.
+The song already had instruments of that chip, so LFO commands in the patterns were left as they are.
+	У пісні вже були інструменти цього чипа, тому команди LFO в патернах не змінено.
+Convert to OPL3
+	Перетворення на OPL3
+{} instrument(s) moved to the OPL3.
+	Перетворено на OPL3 інструментів: {1}.
+The OPL3 has four operator layouts instead of eight: instruments with the others were fitted to the closest sound.
+	В OPL3 чотири схеми операторів замість восьми: для решти дібрано найближчий звук.
+Frequency ratios the OPL3 does not have were approximated.
+	Відношень частот, яких немає в OPL3, узято найближчі.
+Operator detune was dropped: the OPL3 does not have it.
+	Розлад операторів прибрано: в OPL3 його немає.
+Instruments that play single operators of YM2612 channel 3 were left as they are.
+	Інструменти на окремих операторах третього каналу YM2612 не змінено.
+Convert to OFM8
+	Перетворення на OFM8
+{} instrument(s) moved to OFM8.
+	Перетворено на OFM8 інструментів: {1}.
+Convert OPL to YM2414
+	Перетворення OPL на YM2414
+Convert OPL to YM2151
+	Перетворення OPL на YM2151
+Convert OPL to YM2612
+	Перетворення OPL на YM2612
+{} OPL instrument(s) moved to the {}.
+	Перетворено інструментів OPL: {1}, тепер це {2}.
+Some operator layouts do not exist on the YM: the closest sounding ones were chosen.
+	Деяких схем операторів у YM немає: вибрано найближчі за звуком.
+The YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were approximated.
+	У YM2414 є півсинус OPL і обидві хвилі подвійної швидкості; решта хвиль OPL наближені.
+The YM2612 and YM2151 only have sine waves: other OPL waveforms were approximated.
+	У YM2612 і YM2151 лише синус: решта хвиль OPL наближені.
+Some harmonics require frequency ratios that the YM cannot represent and were approximated with the nearest available ratio.
+	Деяких відношень частот у YM немає, узято найближчі.
+Key scale level (quieter towards the top) has no counterpart: its level in the middle of the keyboard was added to the operator.
+	Спаду рівня до верхніх нот у YM немає: його значення посередині клавіатури додано до оператора.
+Convert to YM2414
+	Перетворення на YM2414
+Error: Max number of channels for this file type is {}
+	Помилка: у цьому форматі не більше {} каналів
+No channels chosen to be removed.
+	Каналів для видалення не вибрано.
+No removal done - channel number is already at minimum.
+	Нічого не видалено: каналів уже мінімум.
+Can't apply change: Number of channels should be between {} and {}.
+	Не можна застосувати: каналів має бути від {} до {}.
+Rearrange Channels
+	Порядок каналів
+Out of memory!
+	Не вистачає пам'яті!
+Cannot duplicate sample - out of memory!
+	Не можна скопіювати семпл: не вистачає пам'яті!
+Rearrange Samples
+	Порядок семплів
+Rearrange Instruments
+	Порядок інструментів
+Convert existing samples to instruments first?
+	Спершу перетворити семпли на інструменти?
+Remove samples associated with an instrument if they are unused?
+	Видалити семпли інструмента, якщо вони більше не потрібні?
+Removing instrument
+	Видалення інструмента
+Clone plugin in slot {} to the following empty slot
+	Копіювати плагін зі слота {} у порожній слот
+Clone To Slot
+	Копіювати в слот
+Clone follow-up plugin chain if possible
+	Копіювати й плагіни далі ланцюгом
+Move plugin in slot {} to the following empty slot
+	Перенести плагін зі слота {} у порожній слот
+Move To Slot
+	Перенести в слот
+Move follow-up plugin chain if possible
+	Перенести й плагіни далі ланцюгом
+No empty plugin slots are availabe.
+	Порожніх слотів для плагінів немає.
+Close driver
+	Закрити драйвер
+Pause driver
+	Призупинити драйвер
+Play silence
+	Грати тишу
+Float {} bit
+	Float {} біт
+{} Bit uint
+	{} біт без знака
+{} Bit
+	{} біт
+Unassigned
+	Не призначено
+Sound card currently not available.
+	Звукова карта зараз недоступна.
+Buffer: {}% ({}/{})
+	Буфер: {}% ({}/{})
+Buffer: {}%
+	Буфер: {}%
+Latency: {} ms (current: {} ms, {} frames)
+	Затримка: {} мс (зараз {} мс, {} кадрів)
+Period: {} ms (current: {} ms, {} frames)
+	Період: {} мс (зараз {} мс, {} кадрів)
+Device currently unavailable.
+	Пристрій зараз недоступний.
+microseconds up
+	мкс вгору
+microseconds down
+	мкс вниз
+Unfiltered
+	Без фільтра
+{} samples at {} Hz
+	{} семплів на {} Гц
+Note: This EQ is applied to any and all of the modules
+	Увага: цей еквалайзер діє на всі модулі,
+that you load in OpenMPT; its settings are stored globally,
+	які ви відкриваєте; його налаштування спільні,
+rather than in each file. This means that you should avoid
+	а не свої в кожного файлу. Тому не варто
+using it as part of your production process, and instead only
+	користуватися ним, коли пишете музику. Він потрібен,
+use it to correct deficiencies in your audio hardware.
+	щоб виправити вади вашої апаратури.
+{}.{}kHz
+	{}.{} кГц
+{}kHz
+	{} кГц
+From Cursor Position
+	З місця курсора
+From Start of Pattern
+	З початку патерна
+Do not record Aftertouch
+	Не записувати післядотик
+Record as Volume Commands
+	Записувати командами гучності
+Record as MIDI Macros
+	Записувати макросами MIDI
+Do not record Pitch Bends
+	Не записувати колесо висоти
+Record only as MIDI Macros
+	Записувати лише макросами MIDI
+Record as Finetune or MIDI Macros
+	Записувати підлаштуванням або макросами MIDI
+Record only as Finetune
+	Записувати лише підлаштуванням
+1/4th Notes
+	Чверті (1/4)
+1/6th Notes
+	1/6 ноти
+1/8th Notes
+	Восьмі (1/8)
+1/12th Notes
+	1/12 ноти
+1/16th Notes
+	Шістнадцяті (1/16)
+1/24th Notes
+	1/24 ноти
+1/32nd Notes
+	1/32 ноти
+1/48th Notes
+	1/48 ноти
+1/64th Notes
+	1/64 ноти
+1/96th Notes
+	1/96 ноти
+MIDI Input Ports
+	Порти MIDI-входу
+New name for
+	Нове ім'я для
+Enabled
+	Увімкнено
+Waveform of the operator
+	Форма хвилі оператора
+Whether the operator follows the note or stays at a fixed frequency
+	Чи йде оператор за нотою, чи стоїть на сталій частоті
+Frequency relative to the note, or the fixed frequency
+	Частота відносно ноти або стала частота
+Detune
+	Розлад
+Detune in cents: the same interval on every note
+	Розлад у центах: однаковий інтервал на будь-якій ноті
+Frequency added to the note in Hz: the same beating speed on every note
+	Додаток до частоти ноти в Гц: однакова швидкість биття на будь-якій ноті
+Operator level: loudness of an output operator, modulation strength of a modulator
+	Рівень оператора: гучність чутного, сила модуляції в модулятора
+Attack rate, 255 is instant
+	Швидкість атаки, 255 — миттєво
+Decay rate until the sustain level is reached
+	Швидкість спаду до рівня утримання
+Level where the decay ends
+	Рівень, де закінчується спад
+Fade
+	Згасання
+Fade rate while the note is held after the decay, 0 holds the level
+	Швидкість згасання, поки нота тримається після спаду; 0 — не гасне
+Fade rate after the note is released
+	Швидкість згасання після відпускання
+Slower release rate used below -18 dB, 0 turns it off
+	Повільніше відпускання нижче −18 дБ, 0 — вимкнено
+Rate scale
+	Швид. від ноти
+How much faster the envelope gets with higher notes
+	Наскільки швидша обвідна на високих нотах
+Level scale
+	Рів. від ноти
+How much quieter the operator gets with higher notes
+	Наскільки тихіший оператор на високих нотах
+Env. shape
+	Форма обвідн.
+Repeating envelope (SSG-EG), drawn by the decay
+	Повторювана обвідна (SSG-EG), її малює спад
+Env. depth
+	Глибина обв.
+Reduces the depth of the envelope
+	Зменшує глибину обвідної
+The pitch LFO acts on this operator
+	LFO висоти діє на цей оператор
+The volume LFO acts on this operator
+	LFO гучності діє на цей оператор
+Volume sets
+	Гучність змінює
+What the channel volume changes: the output of the operator or its level. Cutoff: the level follows the channel cutoff
+	Що змінює гучність каналу: вихід оператора чи його рівень. Зріз: рівень іде за зрізом каналу
+Voice gain
+	Підсилення
+Loudness of the whole voice
+	Гучність усього голосу
+Volume curve
+	Крива гучності
+How the channel volume changes the output of the operators
+	Як гучність каналу змінює вихід операторів
+Synthesis clock
+	Частота синтезу
+Affects the character of strong feedback and of very high modulators
+	Впливає на характер сильного зворотного зв'язку та дуже високих модуляторів
+Envelope steps
+	Кроки обвідної
+Envelope rates change with the note in steps, as on the chips, or smoothly
+	Швидкість обвідної змінюється з нотою сходинками, як у чипах, або плавно
+Clipping
+	Обмеження
+Limits the voice to the range of one operator, as on the YM2612
+	Обмежує голос розмахом одного оператора, як у YM2612
+Pitch LFO
+	LFO висоти
+Waveform of the pitch LFO
+	Форма хвилі LFO висоти
+Pitch rate
+	Швид. висоти
+Speed of the pitch LFO
+	Швидкість LFO висоти
+Pitch depth
+	Глиб. висоти
+Depth of the pitch LFO
+	Глибина LFO висоти
+Volume LFO
+	LFO гучності
+Waveform of the volume LFO
+	Форма хвилі LFO гучності
+Volume rate
+	Швид. гучн.
+Speed of the volume LFO
+	Швидкість LFO гучності
+Volume depth
+	Глиб. гучн.
+Depth of the volume LFO
+	Глибина LFO гучності
+LFO restart
+	Скидання LFO
+Starts both LFOs again with every note
+	Обидва LFO починаються заново з кожною нотою
+LFO commands
+	Команди LFO
+Which chip's LFO commands in the patterns act on this instrument
+	Команди LFO якого чипа в патернах діють на цей інструмент
+Half
+	Половина
+Abs
+	Модуль
+Pulse
+	Імпульс
+Even
+	Парний
+Even abs
+	Парн. мод.
+Log saw
+	Лог. пилка
+Sine ^2
+	Синус ^2
+Half ^2
+	Полов. ^2
+Even ^2
+	Парний ^2
+Even abs ^2
+	Парн. мод. ^2
+Pan
+	Панорама
+Follows the note
+	За нотою
+1.5 dB/oct
+	1,5 дБ/окт
+3 dB/oct
+	3 дБ/окт
+6 dB/oct
+	6 дБ/окт
+Full
+	Повний
+Output
+	Вихід
+Level OPL
+	Рівень OPL
+Cutoff OPL
+	Зріз OPL
+YM2612, 53.3 kHz
+	YM2612, 53,3 кГц
+YM2151, 55.9 kHz
+	YM2151, 55,9 кГц
+OPL3, 49.7 kHz
+	OPL3, 49,7 кГц
+Lock
+	Замок
+Init
+	Скинути
+Arrange
+	Розкласти
+Operator {}. {}
+	Оператор {}. {}
+Waveform: {}
+	Форма хвилі: {}
+. Rate {} of 255
+	. Швидкість {} з 255
+Feedback of operator {}
+	Зворотний зв'язок оператора {}
+Operator {} modulates operator {}
+	Оператор {} модулює оператор {}
+How loud operator {} is heard
+	Наскільки гучно чути оператор {}
+Panning of operator {}
+	Панорама оператора {}
+Mute operator {} while listening (not saved)
+	Заглушити оператор {} під час прослуховування (не зберігається)
+Hear only operator {} and other soloed ones (not saved)
+	Чути лише оператор {} та інші в соло (не зберігається)
+Random leaves operator {}, its wires and its place exactly as they are
+	Random не чіпає оператор {}, його дроти й місце
+Show every setting of the operator, the settings of the whole voice and the strength of all links
+	Показати всі налаштування оператора й голосу та силу всіх зв'язків
+Random instrument (undo with Ctrl+Z)
+	Випадковий інструмент (скасувати — Ctrl+Z)
+What the Random button makes. The kinds are modelled on real instruments, "Anything goes" is pure chance.
+	Що робить кнопка Random. Види зроблено за зразком справжніх інструментів, «Що завгодно» — чиста випадковість.
+Copy the sound of operator {}, without its wires. Or drag an operator onto another with Ctrl
+	Копіювати звук оператора {} без дротів. Або перетягніть оператор на інший із Ctrl
+Nothing copied yet
+	Ще нічого не скопійовано
+Paste the copied sound into all selected operators, their wires stay
+	Вставити скопійований звук у всі вибрані оператори, дроти лишаються
+Paste the copied sound into operator {}, its wires stay. Works between instruments too
+	Вставити скопійований звук в оператор {}, дроти лишаються. Працює й між інструментами
+Place the operators on the scheme automatically
+	Розкласти оператори на схемі автоматично
+Start over with a simple voice (undo with Ctrl+Z)
+	Почати з простого голосу (скасувати — Ctrl+Z)
+Drag a slider or turn the wheel over it, Shift: fine steps. Double-click: type a number. Right-click: reset.
+	Тягніть повзунок або крутіть над ним колесо, Shift — дрібні кроки. Подвійне клацання — ввести число. Праве клацання — скинути.
+: off
+	: вимк.
+Out
+	Вих
+Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators.
+	З'єднайте точку праворуч від оператора з точкою ліворуч в іншого або з «Вих». Проведіть рамку порожнім місцем, щоб вибрати кілька операторів.
+Release on another operator to move the wire, on an empty place to remove it
+	Відпустіть на іншому операторі, щоб перенести дріт, на порожньому місці — щоб прибрати
+Release on another operator or on Out to connect, on the operator's own other dot for feedback
+	Відпустіть на іншому операторі або на «Вих», щоб з'єднати, на другій точці того самого — для зворотного зв'язку
+Release on another operator or on Out to connect, on the operator's own other dot for feedback, on an empty place to put a free operator there
+	Відпустіть на іншому операторі або на «Вих», щоб з'єднати, на другій точці того самого — для зворотного зв'язку, на порожньому місці — щоб поставити вільний оператор
+The operator lines up with its neighbours, with Alt it moves freely. An unconnected operator dropped on a wire is inserted into it
+	Оператор рівняється за сусідами, з Alt рухається вільно. Вільний оператор, кинутий на дріт, стає в нього
+Release on another operator: the two swap their sounds, wires stay
+	Відпустіть на іншому операторі: вони обміняються звуками, дроти лишаться
+Release on another operator: it gets the sound of this one, wires stay
+	Відпустіть на іншому операторі: він отримає цей звук, дроти лишаться
+Operators touched by the frame are selected together. Shift or Ctrl: add to the selection
+	Оператори, зачеплені рамкою, вибираються разом. Shift або Ctrl — додати до вибраних
+Selected operators: drag, wheel, padlock and right-click act on all of them. Shift or Ctrl + click: take one off, click on an empty place: deselect
+	Вибрані оператори: перетягування, колесо, замок і праве клацання діють на всі. Shift або Ctrl + клацання — зняти один, клацання порожнього місця — зняти вибір
+Operator {}: drag to move, wheel: volume, Shift + wheel: frequency multiplier, right-click: mute, Shift + right-click: add to solo or take off, hold the right button and sweep to catch more operators, drag onto another with Ctrl: copy, with Shift: swap
+	Оператор {}: тягнути — рухати, колесо — гучність, Shift + колесо — множник частоти, праве клацання — заглушити, Shift + праве клацання — соло, провести з правою кнопкою — захопити кілька, тягнути на інший із Ctrl — копія, із Shift — обмін
+Operator {} is locked: Random leaves it and its wires exactly as they are. Click to unlock.
+	Оператор {} на замку: Random не чіпає його та дроти. Клацання знімає замок.
+Lock operator {}: Random will leave it and its wires exactly as they are
+	Закрити оператор {} на замок: Random не зачепить його та дроти
+Output of operator {}: drag to another operator or to Out
+	Вихід оператора {}: тягніть до іншого оператора або до «Вих»
+What is connected to Out is heard. Drag from the dot to take a wire off.
+	Чути те, що з'єднано з «Вих». Тягніть від точки, щоб зняти дріт.
+Input of operator {}: drag to connect or to take a wire off
+	Вхід оператора {}: тягніть, щоб з'єднати або зняти дріт
+. Drag up or down or turn the wheel: strength, right-click: remove
+	. Тягніть угору чи вниз або крутіть колесо — сила, праве клацання — прибрати
+Operator {}: not connected
+	Оператор {}: не з'єднаний
+Operator {}: silent
+	Оператор {}: мовчить
+Operator {}: heard
+	Оператор {}: чутний
+Operator {}: changes the tone
+	Оператор {}: змінює тембр
+Whole voice
+	Увесь голос
+Strength of links
+	Сила зв'язків
+Exporting Song {} / {}... {}:{}:{}
+	Експорт пісні {} / {}... {}:{}:{}
+Unable to write to file {}!
+	Не вдалося записати файл {}!
+This module does not use any OPL instruments.
+	У цьому модулі немає інструментів OPL.
+No OPL Instruments Found
+	Інструментів OPL не знайдено
+Half Sine
+	Півсинус
+Absolute Sine
+	Модуль синуса
+Pulse Sine
+	Імпульсний синус
+Sine (Even Periods)
+	Синус (парні періоди)
+Absolute Sine (Even Periods)
+	Модуль синуса (парні періоди)
+Derived Square
+	Похідний меандр
+Sine, squared
+	Синус у квадраті
+Half sine, squared
+	Півсинус у квадраті
+Camel
+	Верблюд
+Camel, squared
+	Верблюд у квадраті
+Blue operators are heard, grey ones change the tone. Drag one onto another or onto Out to connect, or pick a scheme on the right.
+	Сині оператори чутно, сірі змінюють тембр. Перетягніть один на інший або на «Вих», щоб з'єднати, чи виберіть схему праворуч.
+Release on another operator: the two swap their sounds
+	Відпустіть на іншому операторі: вони обміняються звуками
+Release on another operator: it gets the sound of this one
+	Відпустіть на іншому операторі: він отримає цей звук
+Operator {} is locked: Random leaves it and the scheme as they are. Click to unlock.
+	Оператор {} на замку: Random не чіпає його та схему. Клацання знімає замок.
+Lock operator {}: Random will leave it and the scheme as they are
+	Закрити оператор {} на замок: Random не зачепить його та схему
+Operator {}: click to edit, drag to connect, right-click: mute, Shift + right-click: add to solo or take off, drag onto another with Ctrl: copy, with Shift: swap
+	Оператор {}: клацання — редагувати, тягнути — з'єднати, праве клацання — заглушити, Shift + праве клацання — соло, тягнути на інший із Ctrl — копія, із Shift — обмін
+Attack {}, decay to -{} dB in {}, then {}, release {}
+	Атака {}, спад до −{} дБ за {}, потім {}, відпускання {}
+fades
+	гасне
+to silence
+	до тиші
+holds while the key is down
+	тримається, поки клавішу натиснуто
+key off
+	відпуск
+Attack {},  decay {},  sustain {},  release {}
+	Атака {},  спад {},  утримання {},  відпускання {}
+Brightness
+	Яскравість
+Semitones
+	Півтони
+Fine tune
+	Підлаштування
+mode {}
+	режим {}
+Detune 2
+	Розлад 2
+SSG-EG
+	SSG-EG
+Tremolo (LFO)
+	Тремоло (LFO)
+Fixed Hz
+	Стала Гц
+Follow note
+	За нотою
+Fixed note
+	Одна нота
+Set chip LFO
+	Задати LFO чипа
+Fine ratio
+	Дріб
+EG shift
+	Зсув обвідн.
+LFO rate
+	Частота LFO
+AM depth
+	Глибина AM
+PM depth
+	Глибина PM
+LFO wave
+	Хвиля LFO
+To OPL3
+	В OPL3
+To OFM8
+	В OFM8
+Key scaling
+	Залежність від ноти
+4 operators (OPL3)
+	4 оператори (OPL3)
+YM2151 / OPM
+	YM2151 / OPM
+1.5 dB / octave
+	1,5 дБ / октава
+3 dB / octave
+	3 дБ / октава
+6 dB / octave
+	6 дБ / октава
+//// repeat
+	//// повтор
+/___ once, then silent
+	/___ один раз і тиша
+/\\/\\ alternate
+	/\\/\\ туди-назад
+/--- hold
+	/--- тримати
+SSG-EG off
+	SSG-EG вимк.
+SSG-EG mode
+	Режим SSG-EG
+Ratio: the frequency is a multiple of the channel's note.
+	Відношення: частота кратна ноті каналу.
+Fixed Hz: the same frequency for every note.
+	Стала Гц: одна частота для всіх нот.
+Follow note: the channel's note plus semitones, taken when the note starts. Slides do not move it.
+	За нотою: нота каналу плюс півтони, береться на початку ноти. Слайди її не рухають.
+Fixed note: always plays this note.
+	Одна нота: завжди грає цю ноту.
+Random patch (undo with Ctrl+Z)
+	Випадковий патч (скасувати — Ctrl+Z)
+Move this OPL instrument to the YM2612 (undo with Ctrl+Z)
+	Перетворити цей інструмент OPL на YM2612 (скасувати — Ctrl+Z)
+Move this OPL instrument to the YM2151 (undo with Ctrl+Z)
+	Перетворити цей інструмент OPL на YM2151 (скасувати — Ctrl+Z)
+Move this OPL instrument to the YM2414: it has some of the OPL waveforms (undo with Ctrl+Z)
+	Перетворити цей інструмент OPL на YM2414: у ньому є частина хвиль OPL (скасувати — Ctrl+Z)
+Move this instrument to the OPL3 as a four-operator voice (undo with Ctrl+Z)
+	Перетворити інструмент на OPL3 чотириоператорним голосом (скасувати — Ctrl+Z)
+Move this instrument to OFM8, the eight-operator synthesizer of OpenFMT (undo with Ctrl+Z)
+	Перетворити інструмент на OFM8, восьмиоператорний синтезатор OpenFMT (скасувати — Ctrl+Z)
+Play this instrument with four operators. Each OPL3 chip has six such voices.
+	Грати цей інструмент чотирма операторами. У кожному OPL3 шість таких голосів.
+Random leaves this operator and the scheme exactly as they are
+	Random не чіпає цей оператор і схему
+Copy the sound of this operator. Or drag an operator onto another with Ctrl
+	Копіювати звук цього оператора. Або перетягніть оператор на інший із Ctrl
+Paste the copied sound into this operator. Works between instruments too
+	Вставити скопійований звук у цей оператор. Працює й між інструментами
+Envelope sliders, key scaling, vibrato and tremolo
+	Повзунки обвідної, залежність від ноти, вібрато й тремоло
+1 -> 2 -> 3 -> 4: a chain, only 4 is heard.
+	1 -> 2 -> 3 -> 4: ланцюг, чути лише 4.
+1 is heard by itself, plus the chain 2 -> 3 -> 4.
+	1 чути сам по собі та ланцюг 2 -> 3 -> 4.
+Two pairs: 1 -> 2 and 3 -> 4, both 2 and 4 are heard.
+	Дві пари: 1 -> 2 і 3 -> 4, чути 2 і 4.
+1 and 4 are heard by themselves, plus the pair 2 -> 3.
+	1 і 4 чути самі по собі та пару 2 -> 3.
+Additive: both operators are heard, added together.
+	Додавання: чути обидва оператори.
+FM: operator 1 is not heard, it changes the tone of operator 2.
+	FM: оператор 1 не чути, він змінює тембр оператора 2.
+1 -> 2 -> 3 -> 4: a chain, only 4 is heard. The brightest, harshest tones (bass, lead).
+	1 -> 2 -> 3 -> 4: ланцюг, чути лише 4. Найяскравіші й найрізкіші звуки (бас, соло).
+1 and 2 both modulate 3, which modulates 4; only 4 is heard.
+	1 і 2 модулюють 3, а він модулює 4; чути лише 4.
+1 modulates 4 directly, 2 -> 3 also into 4; only 4 is heard.
+	1 модулює 4 напряму, 2 -> 3 теж у 4; чути лише 4.
+1 -> 2 into 4, and 3 also into 4; only 4 is heard.
+	1 -> 2 у 4 і 3 теж у 4; чути лише 4.
+Two pairs: 1 -> 2 and 3 -> 4, both 2 and 4 are heard. Like two OPL voices at once.
+	Дві пари: 1 -> 2 і 3 -> 4, чути 2 і 4. Як два голоси OPL одразу.
+1 modulates 2, 3 and 4 together; 2, 3 and 4 are heard (organ-like, brass).
+	1 модулює 2, 3 і 4; чути 2, 3 і 4 (орган, мідь).
+1 -> 2, plus plain 3 and 4; 2, 3 and 4 are heard.
+	1 -> 2 і прості 3 та 4; чути 2, 3 і 4.
+All four are heard as plain sines added together (organ, no modulation).
+	Чути всі чотири простими синусами (орган, без модуляції).
+Mute this operator while listening (not saved). A muted modulator stops modulating.
+	Заглушити оператор під час прослуховування (не зберігається). Заглушений модулятор не модулює.
+Solo: hear only the soloed operators (not saved).
+	Соло: чути лише вибрані оператори (не зберігається).
+Move this instrument to the YM2612 (undo with Ctrl+Z)
+	Перетворити інструмент на YM2612 (скасувати — Ctrl+Z)
+Move this instrument to the YM2151 (undo with Ctrl+Z)
+	Перетворити інструмент на YM2151 (скасувати — Ctrl+Z)
+Tremolo depth of this voice (AMS)
+	Глибина тремоло голосу (AMS)
+Vibrato depth of this voice (FMS / PMS)
+	Глибина вібрато голосу (FMS / PMS)
+LFO speed
+	Швидкість LFO
+LFO AM depth
+	Глибина AM LFO
+LFO PM depth
+	Глибина PM LFO
+LFO waveform
+	Форма хвилі LFO
+Total Level
+	Загальний рівень
+Rate Scale
+	Залежність швидкості
+Attack Rate
+	Швидкість атаки
+Decay Rate
+	Швидкість спаду
+Sustain Rate
+	Швидкість згасання
+Sustain Level
+	Рівень утримання
+Release Rate
+	Швидкість відпускання
+When this instrument plays, it sets the chip's shared LFO. Otherwise the LFO keeps its current setting (Furnace default after reset).
+	Коли грає цей інструмент, він задає спільний LFO чипа. Інакше LFO лишається як був (після скидання — як у Furnace).
+faster <
+	швидше <
+> slower
+	> повільніше
+(the whole instrument is another
+	(весь інструмент тихіший ще на
+dB quieter)
+	дБ)
+Tone+Noise
+	Тон+шум
+Env tone
+	Обв. тон
+Env noise
+	Обв. шум
+Env tone+noise
+	Обв. тон+шум
+Env only
+	Лише обв.
+Tone 1
+	Тон 1
+Tone 2
+	Тон 2
+Tone 3
+	Тон 3
+AY-3-8910 / SSG
+	AY-3-8910 / SSG
+Noise period
+	Період шуму
+Loop from here
+	Петля звідси
+Release here
+	Відпускання тут
+No loop
+	Без петлі
+No release
+	Без відпускання
+End macro here
+	Кінець макроса тут
+Clear macro
+	Очистити макрос
+Browse for song folder
+	Тека пісень
+Browse for sample folder
+	Тека семплів
+Browse for instrument folder
+	Тека інструментів
+Browse for VST plugin folder
+	Тека VST-плагінів
+Browse for VST preset folder
+	Тека наборів VST
+Browse for auto save folder
+	Тека автозбереження
+Select a folder to store autosaved files in
+	Тека для автозбережених файлів
+Select a default folder
+	Стандартна тека
+Pattern Properties for Pattern #{}
+	Властивості патерна #{}
+Invalid time signature!
+	Хибний розмір!
+Data at the {} of pattern {} will be lost.\nDo you want to continue?
+	Дані в частині «{}» патерна {} пропадуть.\nПродовжити?
+Resize
+	Змінити розмір
+Note Properties - Row {}, Channel {}
+	Властивості ноти — рядок {}, канал {}
+No Note
+	Немає ноти
+Effect Entry
+	Введення ефекту
+Value: {}
+	Значення: {}
+Octave -{}
+	Октава -{}
+Octave +{}
+	Октава +{}
+Settings for Channel {}
+	Налаштування каналу {}
+Channel Settings
+	Налаштування каналу
+Take color from previous channel
+	Колір попереднього каналу
+Take color from next channel
+	Колір наступного каналу
+Default (Sine)
+	За замовчуванням (синус)
+Find/Replace
+	Пошук і заміна
+Replace this occurrence?
+	Замінити тут?
+Cannot find "
+	Не знайдено "
+note -1
+	нота -1
+note +1
+	нота +1
+-1 oct
+	-1 окт
++1 oct
+	+1 окт
+Plugin -1
+	Плагін -1
+Instrument -1
+	Інструмент -1
+Plugin +1
+	Плагін +1
+Instrument +1
+	Інструмент +1
+{}: Parameter {}
+	{}: Параметр {}
+Custom Transpose Amount
+	Свій зсув
+Custom Replacement Amount
+	Своя заміна
+Amount to add or subtract
+	На скільки додати або відняти
+Multiply by percentage
+	Помножити на відсоток
+Piano Roll -
+	Піаноролл —
+❚❚ Pause
+	❚❚ Пауза
+▶ Play
+	▶ Грати
+■ Stop
+	■ Стоп
+Follow
+	Стежити
+Return to start
+	На початок
+By instrument
+	За інструментами
+By channel
+	За каналами
+Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height
+	Пробіл: грати з курсора / пауза    F: стежити    Колесо: вгору/вниз    Shift: ліворуч/праворуч    Ctrl: масштаб    Alt: висота клавіш
+Unmute All
+	Увімкнути всі
+File Path
+	Шлях до файлу
+There is no free plugin slot for this effect.
+	Немає вільного слота для цього ефекту.
+Add Effect
+	Додати ефект
+There are not enough free plugin slots after the instrument.
+	Після інструмента не вистачає вільних слотів.
+Move Effects
+	Перенести ефекти
++ Add effect
+	+ Додати ефект
+Bypass
+	Вимкнути
+Dry / Wet
+	Баланс ефекту
+Sidechain input
+	Вхід сайдчейна
+→  Channel {}
+	→  Канал {}
+Audio outputs
+	Аудіовиходи
+Move Up
+	Вище
+Move Down
+	Нижче
+Wet Subtract
+	Відняти (ефект)
+Dry Subtract
+	Відняти (початковий)
+Mix Subtract
+	Відняти (суміш)
+Middle Subtract
+	Відняти (середина)
+LR Balance
+	Баланс Л/П
+Mix Mode
+	Вид змішування
+Gain
+	Підсилення
+Expand Dry/Wet
+	Розширити баланс
+Dry Mix
+	Початковий звук
+Auto-Suspend
+	Засинати в тиші
+The plugin could not switch its sidechain input.
+	Плагін не зміг перемкнути вхід сайдчейна.
+The plugin could not switch this audio output.
+	Плагін не зміг перемкнути цей аудіовихід.
+Effect name
+	Ім'я ефекту
+No Plugin
+	Немає плагіна
+Stereo Input {}
+	Стереовхід {}
+Location
+	Розташування
+Recent Files
+	Останні файли
+Remove from Recent File List
+	Прибрати з останніх
+Clear Recent File List
+	Очистити останні
+which operator shapes which, and the feedback
+	який оператор на який діє та зворотний зв'язок
+Frequencies
+	Частоти
+the overtones: metallic, hollow, pure
+	обертони: метал, порожнеча, чистота
+Levels
+	Рівні
+how bright and how loud
+	яскравість і гучність
+attack, decay and release
+	атака, спад і відпускання
+trembling of pitch and volume
+	тремтіння висоти й гучності
+Waveforms
+	Форми хвилі
+picks from the blue shapes below
+	бере із синіх нижче
+attack and fading
+	атака та згасання
+quick jumps between notes
+	швидкі стрибки між нотами
+slides and vibrato
+	слайди та вібрато
+Tone or noise
+	Тон чи шум
+which of the two it plays
+	що з них грає
+Sine: the pure tone, always in use
+	Синус: чистий тон, використовується завжди
+Half sine: soft, a little fuller
+	Півсинус: м'який, трохи повніший
+Absolute sine: an octave up, reedy
+	Модуль синуса: октавою вище, язичковий
+Pulse sine: buzzy
+	Імпульсний синус: дзижчить
+Even sine: an octave up, thin
+	Парний синус: октавою вище, тонкий
+Even absolute sine: thin and buzzy
+	Модуль парного синуса: тонкий, дзижчить
+Square: hollow and loud
+	Меандр: порожнистий і гучний
+Log saw: sharp
+	Лог. пилка: різка
+Sine, squared: close to sine
+	Синус у квадраті: майже синус
+Half sine, squared: soft
+	Півсинус у квадраті: м'який
+Even sine, squared: an octave up
+	Парний синус у квадраті: октавою вище
+Even absolute sine, squared: thin
+	Модуль парного синуса у квадраті: тонкий
+Triangle: close to sine
+	Трикутник: майже синус
+Saw: bright and sharp
+	Пилка: яскрава й різка
+Noise: for drums and effects
+	Шум: для ударних та ефектів
+Tick what Random may change. The rest stays as it is now.
+	Позначте, що Random може змінювати. Решта лишиться як зараз.
+Classic
+	Класика
+Creative
+	Творчість
+Experimental
+	Експеримент
+Mutation
+	Мутація
+Hybrid
+	Гібрид
+Recapture B
+	Оновити B
+Strength 100%
+	Сила 100%
+Gentle shapes
+	М'які хвилі
+All shapes
+	Усі хвилі
+Only sine
+	Лише синус
+Next >
+	Далі >
++ Favorite
+	+ До вибраного
+Favorites
+	Вибране
+Change everything
+	Змінювати все
+Random options
+	Налаштування Random
+Could not read Random favorites.
+	Не вдалося прочитати вибране.
+All 64 favorites are in use. Remove a favorite first.
+	Усі 64 місця у вибраному зайнято. Спершу видаліть одне.
+Could not save Random favorites.
+	Не вдалося зберегти вибране.
+Use + Favorite to save a sound
+	Кнопка «+ До вибраного» зберігає звук
+Favorite {}
+	Вибране {}
+Generate a voice of the selected kind.
+	Створити голос вибраного виду.
+Combine traits from two generated voices.
+	Поєднати риси двох створених голосів.
+Explore new harmonics and timbres.
+	Шукати нові гармоніки й тембри.
+Vary the current sound without replacing it.
+	Змінювати поточний звук, не замінюючи його.
+B saved. Random crosses this sound with B.
+	B запам'ятано. Random схрещує цей звук із B.
+Capture B, then select a second sound of the same type.
+	Запам'ятайте B, потім виберіть другий звук того самого типу.
+Strength is zero. Random leaves the sound unchanged.
+	Сила дорівнює нулю. Random не змінює звук.
+Operators
+	Оператори
+Shapes it may give to operators
+	Які хвилі можна давати операторам
+Blue shapes are allowed. The further from a sine, the harsher.
+	Сині хвилі дозволено. Що далі від синуса, то різкіше.
+Strength {}%
+	Сила {}%
+Capture B
+	Запам'ятати B
+How many operators Random uses in a voice. Mutation keeps them as they are.
+	Скільки операторів Random бере в голос. Мутація їх число не змінює.
+Favorites ({})
+	Вибране ({})
+- Favorite
+	- Вибране
+Any kind
+	Будь-який вид
+Anything goes
+	Що завгодно
+Strength
+	Сила
+Kind
+	Вид
+Parts
+	Що змінювати
+Hybrid needs a second instrument of the same type. Open Random options on that instrument and click Capture B.
+	Гібриду потрібен другий інструмент того самого типу. Відкрийте там налаштування Random і натисніть «Запам'ятати B».
+Random mode, strength, history, favorites and locks
+	Режим, сила, історія, вибране й замки Random
+Notification
+	Сповіщення
+Information
+	Відомості
+Error
+	Помилка
+- Confirmation
+	- Підтвердження
+% of physical memory (
+	% фізичної пам'яті (
+{} MiB)
+	{} МіБ)
+disabled)
+	вимкнено)
+Percent (%)
+	Відсотки (%)
+Decibels (dB)
+	Децибели (дБ)
+Exponential
+	Експонента
+Square Root
+	Корінь
+Logarithmic
+	Логарифм
+Quarter Sine
+	Чверть синуса
+Raw Import
+	Імпорт сирих даних
+Determining raw format
+	Визначення формату
+Length unit
+	Одиниця довжини
+Segment length unit
+	Одиниця відрізка
+Segment length
+	Довжина відрізка
+{}.{}% of the loop ({} samples)
+	{}.{}% петлі ({} семплів)
+Slide towards constant power for fixing badly looped samples.
+	Ближче до рівної потужності — для погано закільцьованих семплів.
+Resample Channel
+	Змінити частоту каналу
+Resample All
+	Змінити частоту всіх
+Upsample ({} Hz)
+	Підвищити ({} Гц)
+Downsample ({} Hz)
+	Понизити ({} Гц)
+r8brain (High Quality)
+	r8brain (висока якість)
+Automatic Sample Trimmer - Song {} / {}
+	Автообрізання семплів — пісня {} / {}
+Analyzing... {}:{}:{}
+	Аналіз... {}:{}:{}
+No samples can be trimmed, because all samples are played in their full length.
+	Обрізати нічого: усі семпли грають повністю.
+{} sample{} can be trimmed, saving {} byte{}.
+	Можна обрізати семплів: {1}, звільниться байтів: {3}.
+WARNING: Only partial results are available, possibly causing used sample parts to be trimmed.\nContinue anyway?
+	УВАГА: аналіз неповний, можуть зникнути потрібні частини семплів.\nУсе одно продовжити?
+Continue?
+	Продовжити?
+Automatic Sample Trimming
+	Автообрізання семплів
+By width
+	За шириною
+Line
+	Лінія
+Filled
+	Заливка
+Dots
+	Точки
+As the screen shows
+	Як в екрана
+30 fps
+	30 кадр/с
+60 fps
+	60 кадр/с
+120 fps
+	120 кадр/с
+240 fps
+	240 кадр/с
+Time window
+	Вікно часу
+Shape
+	Вигляд
+Line thickness
+	Товщина лінії
+Frame rate
+	Частота кадрів
+Standing wave
+	Нерухома хвиля
+Auto gain
+	Автопідсилення
+Show level
+	Показувати рівень
+-inf dB
+	-∞ дБ
+Row {}
+	Рядок {}
+Timeline -
+	Таймлайн —
+(no instrument)
+	(немає інструмента)
+Timeline segments need the OpenFMT song format (.fmt).\nConvert this module?
+	Сегментам таймлайна потрібен формат пісень OpenFMT (.fmt).\nПеретворити модуль?
+Snap
+	Сітка
+Beat/{}
+	Доля/{}
+Double-click a track: new segment.  Ctrl+drag: linked copy.  Drag the right edge: repeat.  Right-click: menu, automation graphs, audio.  Drop audio files here.
+	Подвійне клацання доріжки: новий сегмент.  Ctrl+тягнути: пов'язана копія.  Тягнути правий край: повтор.  Праве клацання: меню, графіки, аудіо.  Аудіофайли можна кидати сюди.
+Track {}
+	Доріжка {}
+Select a segment to edit it
+	Виберіть сегмент, щоб редагувати його
+Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Alt: no snap.
+	Клацання: додати ноту.  Права кнопка: стерти.  Ctrl+тягнути: виділити.  Shift+тягнути: копія.  Alt: без сітки.
+Pattern row
+	Рядок патерна
+Duplicate\tCtrl+D
+	Копія\tCtrl+D
+Make Unique
+	Зробити окремим
+Split Here
+	Розрізати тут
+Change Target
+	Змінити ціль
+Stretch x2
+	Розтягнути x2
+Stretch x1/2
+	Розтягнути x1/2
+Delete\tDel
+	Видалити\tDel
+Segment name
+	Ім'я сегмента
+Not through these effects
+	Повз ці ефекти
+. Click to fix the order.
+	. Клацніть, щоб виправити порядок.
+Also plays on other tracks, not through these effects
+	Звучить і на інших доріжках, повз ці ефекти
+New Segment
+	Новий сегмент
+New Empty Pattern
+	Новий порожній патерн
+New Pattern Segment
+	Новий сегмент патерна
+New Audio from File
+	Аудіо з файлу
+New Audio from Sample
+	Аудіо із семпла
+New Automation Graph
+	Графік автоматизації
+New Graph for Last Touched
+	Графік для останнього параметра
+Paste at Cursor\tCtrl+V
+	Вставити на курсор\tCtrl+V
+Effects
+	Ефекти
+Rename Track
+	Перейменувати доріжку
+Delete Track
+	Видалити доріжку
+Track name
+	Ім'я доріжки
+Insert Empty Pattern After
+	Вставити порожній патерн після
+Repeat Pattern
+	Повторити патерн
+Remove from Order
+	Прибрати з порядку
+: Volume
+	: гучність
+: Panning
+	: панорама
+: Filter Cutoff
+	: зріз фільтра
+: Filter Resonance
+	: резонанс фільтра
+: Operator {} Level
+	: рівень оператора {}
+Master Volume
+	Загальна гучність
+(removed)
+	(видалено)
+BPM
+	BPM
+Value ({} to {}{})
+	Значення (від {} до {}{})
+Lowest tempo of the graph, BPM
+	Найменший темп графіка, BPM
+Highest tempo of the graph, BPM
+	Найбільший темп графіка, BPM
+Hold
+	Сходинка
+{} - {} BPM
+	{}–{} BPM
+Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select.
+	Клацання: додати точку.  Середина лінії: вигин.  Подвійне клацання: точне значення.  Права кнопка: стерти.  Ctrl+тягнути: виділити.
+(no sample)
+	(немає семпла)
+Sample {}
+	Семпл {}
+Fit to Beats
+	Підігнати до долей
+Fit: {} beats
+	Довжина: {} долей
+Pitch: {}
+	Висота: {}
+Pitch: tempo
+	Висота: темп
+Keep Pitch
+	Тримати висоту
+High Q: {}%
+	High Q: {}%
+High Quality
+	Висока якість
+Speed: {}%
+	Швидкість: {}%
+Speed: tempo
+	Швидкість: темп
+Volume: {}%
+	Гучність: {}%
+Drag the line: volume.  Its ends: fades.  Shift+drag the right edge of the segment: stretch.
+	Тягнути лінію: гучність.  Її кінці: наростання та спад.  Shift+тягнути правий край сегмента: розтягнути.
+Cannot open the file:
+	Не вдалося відкрити файл:
+This is not an audio file the tracker can read:
+	Це не звуковий файл або його формат не підтримується:
+Pitch, semitones
+	Висота, півтони
+Pitch, semitones (changes the speed too)
+	Висота, півтони (змінює і швидкість)
+Length of the whole sample, beats\n(the speed follows the tempo)
+	Довжина всього семпла, долі\n(швидкість іде за темпом)
+Length of the whole sample, beats\n(speed and pitch follow the tempo)
+	Довжина всього семпла, долі\n(швидкість і висота йдуть за темпом)
+Speed, % (the pitch stays)
+	Швидкість, % (висота та сама)
+Volume of the segment, %
+	Гучність сегмента, %
+Too many channels: {} will not play
+	Забагато каналів: не прозвучить {}
+Double-click: open in the pattern editor.  Tempo, speed and jumps come from the main pattern track.
+	Подвійне клацання: відкрити в редакторі патернів.  Темп, швидкість і переходи беруться з основної доріжки.
+Oscilloscopes
+	Осцилографи
+Per page
+	На сторінці
+Fit window
+	За розміром вікна
+This song has no instruments.
+	У цій пісні немає інструментів.
+Send
+	Посил
+Send {}: {}%
+	Посил {}: {}%
+Instrument {}
+	Інструмент {}
+Instrument Send
+	Посил інструмента
+Toggle Envelope Flag
+	Перемкнути прапорець обвідної
+Move Envelope Point
+	Зсунути точку обвідної
+Tick {}, [{}]
+	Тік {}, [{}]
+Toggle Envelope Sustain
+	Перемкнути утримання обвідної
+Toggle Envelope Release Node
+	Перемкнути точку відпускання
+Paste Envelope
+	Вставити обвідну
+Replace Envelope
+	Замінити обвідну
+Scale Envelope
+	Масштаб обвідної
+Set Envelope Loop Start
+	Початок петлі обвідної
+Set Envelope Loop End
+	Кінець петлі обвідної
+Set Envelope Sustain Start
+	Початок утримання обвідної
+Set Envelope Sustain End
+	Кінець утримання обвідної
+Unable to save file {}
+	Не вдалося зберегти файл {}
+envelope has no points
+	обвідна без точок
+envelope, {} point{}
+	обвідна, точок: {1}
+Loop start
+	Початок петлі
+Loop end
+	Кінець петлі
+Sustain loop start
+	Початок петлі утримання
+Sustain loop end
+	Кінець петлі утримання
+at point {}, tick {}
+	на точці {}, тік {}
+Point {}, tick {}, {} {}
+	Точка {}, тік {}, {} {}
+, loop start
+	, початок петлі
+, loop end
+	, кінець петлі
+, sustain loop start
+	, початок петлі утримання
+, sustain loop end
+	, кінець петлі утримання
+, release node
+	, точка відпускання
+Grow Selection
+	Розтягнути виділене
+Shrink Selection
+	Стиснути виділене
+Clear Selection
+	Очистити виділене
+Effect Columns
+	Стовпці ефектів
+(Currently: {} Row{})
+	(зараз рядків: {1})
+Settings
+	Налаштування
+Add Channel
+	Додати канал
+Delete Rows
+	Видалити рядки
+Delete Row
+	Видалити рядок
+Insert Rows
+	Вставити рядки
+Insert Row
+	Вставити рядок
+Cursor Paste
+	Вставка біля курсора
+Interpolate Extra Effect Column
+	Інтерполювати дод. ефект
+Interpolate Note Column
+	Інтерполювати ноту
+Interpolate Instrument Column
+	Інтерполювати інструмент
+Interpolate Volume Column
+	Інтерполювати гучність
+Interpolate Effect Column
+	Інтерполювати ефект
+Reset Channel Colours
+	Скинути кольори каналів
+Enter transpose amount (affects all patterns)
+	Зсув у півтонах (для всіх патернів)
+Enter transpose amount
+	Зсув у півтонах
+Data Entry
+	Зміна значення
+Move Selection
+	Переміщення виділеного
+Copy Selection
+	Копіювання виділеного
+No channel removed - channel number already at minimum.
+	Нічого не видалено: каналів уже мінімум.
+Remove channel
+	Видалити канал
+Remove channel {}? This channel still contains note data!
+	Видалити канал {}? У ньому ще є ноти!
+This affects all patterns, proceed?
+	Це зачепить усі патерни. Продовжити?
+Automation Entry
+	Введення автоматизації
+MIDI Mapping Record
+	Запис прив'язки MIDI
+MIDI Record Entry
+	Введення запису MIDI
+is now On
+	: увімкнено
+is now Off
+	: вимкнено
+Record MIDI Note Off
+	Записувати відпускання MIDI
+Apply Octave Transpose
+	Транспонувати на октаву
+Continue Song when MIDI Note is received
+	Продовжувати пісню за нотою MIDI
+Respond to Play / Continue Song MIDI messages
+	Реагувати на MIDI Пуск / Продовжити
+Record MIDI Velocity
+	Записувати силу натискання MIDI
+Record MIDI CCs
+	Записувати контролери MIDI
+Record MIDI Pitch Bend: Record only as MIDI Macro
+	Колесо висоти: лише макроси MIDI
+Record MIDI Pitch Bend: Record as Finetune or MIDI Macro
+	Колесо висоти: підлаштування або макроси MIDI
+Record MIDI Pitch Bend: Record only as Finetune
+	Колесо висоти: лише підлаштування
+Record MIDI Pitch Bend: Do not Record
+	Колесо висоти: не записувати
+Play whole row when navigating is now enabled.
+	Рядок під час переміщення тепер звучить.
+Play whole row when navigating is now disabled.
+	Рядок під час переміщення тепер не звучить.
+Parameter Entry
+	Введення параметра
+Note Stop Entry
+	Введення відпускання
+Chord Entry
+	Введення акорду
+Aftertouch Entry
+	Введення післядотику
+Quantize amount in rows for live recording (0 to disable)
+	Квантування під час запису, рядків (0 — вимкнути)
+Mute Channel
+	Заглушити канал
+Solo Channel
+	Соло
+On Transition: Unmute
+	За переходу: увімкнути
+On Transition: Mute
+	За переходу: заглушити
+On Transition: Unmute All
+	За переходу: увімкнути всі
+On Transition: Solo
+	За переходу: соло
+Split Record Select
+	Окремий запис каналу
+{} Rows
+	Рядків: {}
+Insert
+	Вставити
+(Selection)
+	(виділене)
+(All Channels)
+	(усі канали)
+(Selection, Global)
+	(виділене, усюди)
+(All Channels, Global)
+	(усі канали, усюди)
+Delete
+	Видалити
+Show Row Play Time
+	Час цього рядка
+Split Pattern at Row {}
+	Розрізати патерн на рядку {}
+(Current: {}-{})
+	(зараз: {}–{})
+Reset Playback Lock
+	Зняти обмеження відтворення
+Select Channel
+	Виділити канал
+Select Pattern
+	Виділити патерн
+Note Column
+	Стовпець ноти
+Plugin Column
+	Стовпець плагіна
+Instrument Column
+	Стовпець інструмента
+Parameter Column
+	Стовпець параметра
+Volume Column
+	Стовпець гучності
+Value Column
+	Стовпець значення
+Effect Column
+	Стовпець ефекту
+Interpolate
+	Інтерполювати
+Visualize Effect
+	Показати ефект графіком
+Transpose +12
+	Зсув +12
+Transpose -12
+	Зсув -12
+Oscilloscope in Channel Header
+	Осцилограф у заголовку каналу
+Before this channel
+	Перед цим каналом
+After this channel
+	Після цього каналу
+Remove Channel
+	Видалити канал
+Remove this channel
+	Видалити цей канал
+Choose channels to remove...
+	Вибрати канали для видалення...
+Change Instrument
+	Змінити інструмент
+Remove Instrument
+	Прибрати інструмент
+Current Instrument
+	Поточний інструмент
+Current Instrument (only change existing)
+	Поточний інструмент (лише де вже є)
+Change Plugin
+	Змінити плагін
+Change Plugin Parameter
+	Змінити параметр плагіна
+Toggle Plugin Editor
+	Редактор плагіна
+Editing (recording) is disabled;  click here to enable it.
+	Редагування (запис) вимкнено;  клацніть тут, щоб увімкнути.
+Unable to determine the time. Possible cause: No order {}, row {} found in play sequence.
+	Час визначити не можна. Можливо, порядок {}, рядок {} не трапляються під час відтворення.
+Estimate for playback time at order {} (pattern {}), row {}: {} minute{} {} seconds.
+	Час на порядку {1} (патерн {2}), рядок {3}: {4} хв {6} с.
+Unable to determine the time: pattern at current order ({}) does not correspond to pattern in pattern view (pattern {}).
+	Час визначити не можна: патерн у поточному порядку ({}) не той, що відкритий (патерн {}).
+Set Instrument
+	Задати інструмент
+Effect 2
+	Ефект 2
+Parameter 2
+	Параметр 2
+Effect 3
+	Ефект 3
+Parameter 3
+	Параметр 3
+Effect 4
+	Ефект 4
+Parameter 4
+	Параметр 4
+Plugin Parameter
+	Параметр плагіна
+Parameter Value
+	Значення параметра
+This instrument plays a single operator of YM2612 channel 3 and cannot be moved on its own.
+	Цей інструмент грає один оператор третього каналу YM2612, окремо його перетворити не можна.
+The OPL3 does not have this operator layout: the closest sound was fitted.
+	В OPL3 немає такої схеми операторів: дібрано найближчий звук.
+The YM has no such operator layout: the closest sounding one was chosen.
+	У YM немає такої схеми операторів: вибрано найближчу за звуком.
+The YM2612 only has whole frequency multipliers: the others were approximated, and the sample tuning may have changed to match.
+	У YM2612 лише цілі множники частоти: решта наближені, налаштування семпла могло змінитися.
+The YM2151 has no SSG-EG: the operators that used it got the closest plain envelope.
+	У YM2151 немає SSG-EG: оператори з ним отримали найближчу звичайну обвідну.
+Edit FamiTracker Instrument
+	Редагувати інструмент FamiTracker
+[{}-{}{}] ({} sample{},
+	[{}-{}{}] (семплів: {4},
+, {} beats)
+	, долей: {}
+Edit OPL Patch
+	Редагувати патч OPL
+Edit OFM8 Patch
+	Редагувати патч OFM8
+Edit PSG Patch
+	Редагувати патч PSG
+Edit YM2414 Patch
+	Редагувати патч YM2414
+Edit YM2151 Patch
+	Редагувати патч YM2151
+Edit YM2612 Patch
+	Редагувати патч YM2612
+smp
+	семпл.
+Cursor: {}
+	Курсор: {}
+Offset: {}{}
+	Зміщення: {}{}
+Offset: {}{}, {}A{}
+	Зміщення: {}{}, {}A{}
+Beyond offset range
+	За межею зміщення
+Value At Cursor: {}% / {}
+	Значення біля курсора: {}% / {}
+Set Sustain Start
+	Початок утримання тут
+Set Sustain End
+	Кінець утримання тут
+Set Cue Point
+	Поставити мітку
+Draw Sample
+	Малювати семпл
+Loop Start
+	Початок петлі
+Loop End
+	Кінець петлі
+Sustain Loop Start
+	Початок петлі утримання
+Sustain Loop End
+	Кінець петлі утримання
+Cue Point {}
+	Мітка {}
+Enter new position of
+	Нове положення:
+Delete Cue Point {}
+	Видалити мітку {}
+Insert Cue Point at {}
+	Вставити мітку на {}
+Seconds
+	Секунди
+Samples (Power of 2)
+	Семпли (степені двійки)
+Set As Loop
+	Зробити петлею
+Set As Sustain Loop
+	Зробити петлею утримання
+Send to New Sample Slot
+	У новий слот семпла
+Set Loop Start to:\t{}
+	Початок петлі:\t{}
+Set Loop End to:\t{}
+	Кінець петлі:\t{}
+Convert to Unidirectional Loop
+	Зробити петлю односторонньою
+Convert to Sustain Loop
+	Перетворити на петлю утримання
+Set Sustain Start to:\t{}
+	Початок утримання:\t{}
+Set Sustain End to:\t{}
+	Кінець утримання:\t{}
+Convert to Unidirectional Sustain Loop
+	Зробити петлю утримання односторонньою
+Convert to Normal Loop
+	Перетворити на звичайну петлю
+Cue {}: {}
+	Мітка {}: {}
+Set Sample Cue to:\t{}
+	Мітка:\t{}
+Convert to 8-bit
+	Перевести у 8 біт
+Convert to 16-bit
+	Перевести у 16 біт
+Mix Channels
+	Змішати канали
+Left Channel
+	Лівий канал
+Right Channel
+	Правий канал
+Split Sample
+	Розділити семпл
+Convert to Mono
+	Перевести в моно
+Trim
+	Обрізати
+around loop points
+	навколо точок петлі
+into Left channel
+	у лівий канал
+into Right channel
+	у правий канал
+Paste (Replace)
+	Вставити (замінити)
+(Insert)
+	(вставка)
+Mix
+	Змішати
+Remove this sample?
+	Видалити цей семпл?
+Remove Sample
+	Видалити семпл
+Delete Sample
+	Видалити семпл
+Delete Selection
+	Видалити виділене
+This will convert all samples to 8-bit. Continue?
+	Усі семпли стануть 8-бітними. Продовжити?
+8-Bit Conversion
+	Перетворення у 8 біт
+16-Bit Conversion
+	Перетворення у 16 біт
+Stereo Conversion
+	Перетворення у стерео
+Convert Bidi Loop
+	Одностороння петля
+Convert Normal Loop To Sustain
+	Звичайна петля в утримання
+Convert Bidi Sustain Loop
+	Одностороння петля утримання
+Convert Sustain Loop To Normal
+	Петля утримання у звичайну
+Cannot add silence because the new sample length would exceed maximum sample length {}.
+	Тишу додати не можна: семпл стане довшим за межу {}.
+Add Silence
+	Додати тишу
+Follow Sample Play Cursor: Do not follow
+	Курсор семпла: не стежити
+Follow Sample Play Cursor: Follow
+	Курсор семпла: стежити
+Follow Sample Play Cursor: Follow centered
+	Курсор семпла: тримати в центрі
+Slice Sample
+	Нарізати семпл
+Insert Cue Point
+	Вставити мітку
+Delete Cue Point
+	Видалити мітку
+Sustain Start
+	Початок утримання
+Sustain End
+	Кінець утримання
+MIDI Library
+	Бібліотека MIDI
+Instrument Library
+	Бібліотека інструментів
+Drum Kits
+	Ударні
+Melodic Bank {}.{}
+	Мелодійний банк {}.{}
+Melodic
+	Мелодійні
+[{}h] Pattern {}
+	[{}h] Патерн {}
+[{}] Pattern {}
+	[{}] Патерн {}
+[{}] Skip
+	[{}] Пропуск
+[{}] Stop
+	[{}] Стоп
+[external]
+	[зовнішній]
+[MISSING]
+	[НЕ ЗНАЙДЕНО]
+Select a new instrument library folder
+	Нова тека бібліотеки інструментів
+Remove {} {}
+	Видалити {} {}
+plugin FX
+	плагін
+Instrument Library (
+	Бібліотека інструментів (
+Hidden
+	Прихований
+Unable to browse to "{}"
+	Не вдалося відкрити «{}»
+Replace the current orderlist?
+	Замінити поточний порядок?
+Sequence import
+	Імпорт порядку
+Open in Explorer
+	Відкрити у провіднику
+Delete from list
+	Прибрати зі списку
+Delete Pattern
+	Видалити патерн
+Rename Pattern
+	Перейменувати патерн
+Set Pattern
+	Задати патерн
+Switch to Seqeuence
+	Перейти до секвенції
+Insert Sequence
+	Вставити секвенцію
+Duplicate Sequence
+	Копіювати секвенцію
+Delete Sequence
+	Видалити секвенцію
+Rename Sequence
+	Перейменувати секвенцію
+View Sample
+	Відкрити семпл
+Rename Sample
+	Перейменувати семпл
+Mute Sample
+	Заглушити семпл
+Solo Sample
+	Соло семпла
+Unmute all
+	Увімкнути всі
+Set Path
+	Задати шлях
+Reload
+	Завантажити знову
+Reload All
+	Завантажити всі знову
+Find Missing Samples
+	Знайти відсутні семпли
+View Instrument
+	Відкрити інструмент
+Insert Instrument
+	Вставити інструмент
+Delete Instrument
+	Видалити інструмент
+Rename Instrument
+	Перейменувати інструмент
+Mute Instrument
+	Заглушити інструмент
+Solo Instrument
+	Соло інструмента
+Bypass All Plugins
+	Вимкнути всі плагіни
+Bypass All Effects
+	Вимкнути всі ефекти
+Delete Plugin
+	Видалити плагін
+Map Instrument
+	Призначити інструмент
+Unmap Instrument
+	Зняти призначення
+Export MIDI Library
+	Зберегти бібліотеку MIDI
+Close Song
+	Закрити пісню
+Go to Instrument directory
+	До теки інструментів
+Go to Sample directory
+	До теки семплів
+Browse Song
+	Відкрити пісню
+Edit Song
+	Редагувати пісню
+Play File
+	Грати файл
+Properties
+	Властивості
+Remove this bank
+	Прибрати цей банк
+Show Directories in Sample Browser
+	Теки в огляді семплів
+Show All Files
+	Усі файли
+Show Sound Files
+	Звукові файли
+Size
+	Розмір
+Sort By
+	Сортування
+Size: {}
+	Розмір: {}
+, last modified: {}
+	, змінено: {}
+Maximum number of sequences reached.
+	Більше секвенцій додати не можна.
+Maximum number of samples reached.
+	Більше семплів додати не можна.
+Maximum number of instruments reached.
+	Більше інструментів додати не можна.
+This does not appear to be a valid preset file.
+	Схоже, це не файл набору.
+This file appears to be for a different plugin.
+	Схоже, цей файл для іншого плагіна.
+The number of parameters in this file is incompatible with the current plugin.
+	Число параметрів у файлі не підходить плагіну.
+Not enough memory to load preset data.
+	Не вистачає пам'яті для завантаження набору.
+(test build)
+	(тестова збірка)
+{} Channel{}
+	Каналів: {1}
+Modern (accurate)
+	Сучасний (точний)
+Original (MPT 1.16)
+	Початковий (MPT 1.16)
+Compatible
+	Сумісний
+Compatible (FT2 Pan Law)
+	Сумісний (панорама FT2)
+Playback settings have been set to legacy compatibility mode. Click "Set Defaults" to use the recommended settings instead.
+	Увімкнено режим сумісності зі старими версіями. Кнопка «За замовчуванням» поверне рекомендовані налаштування.
+Compatibility settings are currently optimal. It is advised to not edit them.
+	Налаштування сумісності зараз оптимальні. Змінювати їх не радимо.
+Error: Rows per measure must be greater than or equal to rows per beat.
+	Помилка: рядків у такті має бути не менше, ніж у долі.
+Error: Rows per beat must be greater than 0 in modern tempo mode.
+	Помилка: у сучасному темпі в долі має бути більше 0 рядків.
+Error: Maximum number of channels for this module type is {}.
+	Помилка: у модулі цього типу не більше {} каналів.
+New module type supports less channels than currently used, and reducing channel number is required. Continue?
+	У модулі нового типу менше каналів, ніж зараз зайнято. Частину доведеться видалити. Продовжити?
+Note slides always slide the same amount, not depending on the sample frequency.
+	Слайди нот завжди однакові й не залежать від частоти семпла.
+Old Scream Tracker 3 volume slide behaviour (not recommended).
+	Старі слайди гучності Scream Tracker 3 (не рекомендовано).
+Play some effects like in early versions of Impulse Tracker (not recommended).
+	Частина ефектів як у ранніх Impulse Tracker (не рекомендовано).
+Gxx and Exx/Fxx won't share effect memory. Gxx resets instrument envelopes.
+	Gxx та Exx/Fxx пам'ятають параметри окремо. Gxx перезапускає обвідні.
+The resonant filter's frequency range is increased from about 5kHz to 10kHz.
+	Межу частоти фільтра піднято приблизно з 5 до 10 кГц.
+Enforce Amiga frequency limits, ProTracker offset bug emulation.
+	Межі частот Amiga та помилка зміщення ProTracker.
+Mixing method of sample and instrument plugin levels.
+	Як змішуються рівні семплів і плагінів.
+Tempo swing is only available in modern tempo mode.
+	Свінг працює лише в сучасному темпі.
+Swing setting
+	Свінг
+Select {} channel{} to remove
+	Виберіть канали для видалення ({1})
+Select channels to remove (the minimum number of remaining channels is {})
+	Виберіть канали для видалення (має лишитися не менше {})
+Type:
+	Тип:
+Sound Font (SF2)
+	Sound Font (SF2)
+Downloadable Sound (DLS)
+	Downloadable Sound (DLS)
+Name:
+	Назва:
+Copyright:
+	Авторські права:
+Author:
+	Автор:
+Software:
+	Програма:
+Comments:
+	Коментарі:
+- Sound Bank Information
+	- відомості про банк звуків
+0: No sample
+	0: немає семпла
+Octaves {}-{}
+	Октави {}–{}
+Region {} to {} ({} of {})
+	Область із {} до {} ({} з {})
+No active regions
+	Активних областей немає
+Loaded {}, open for {}h {}m {}s
+	Відкрито {}, працювали {} год {} хв {} с
+No information available about the previous edit history of this module.
+	Історія правок цього модуля невідома.
+Total edit time: {}h {}m {}s ({}u session{})
+	Усього редагування: {} год {} хв {} с (сеансів: {4})
+Edit History for {}
+	Історія правок {}
+Compatibility Notice
+	Про сумісність
+The first two bytes of oneshot samples are silenced for ProTracker compatibility.
+	Перші два байти семплів без петлі заглушено для сумісності з ProTracker.
+Compatibility Hint
+	Порада про сумісність
+To create IT files without OpenMPT-specific extensions included, try compatibility export from File menu.
+	Файл IT без розширень OpenMPT створює «Експорт для сумісності» в меню «Файл».
+To create XM files without OpenMPT-specific extensions included, try compatibility export from File menu.
+	Файл XM без розширень OpenMPT створює «Експорт для сумісності» в меню «Файл».
+The exported file will not contain any of OpenMPT's file format hacks.
+	У цьому файлі не буде розширень формату від OpenMPT.
+Do not show this message again
+	Більше не показувати
+Show this message again?
+	Показувати це повідомлення й далі?
+Automation For MIDI Plugin FX{}
+	Автоматизація для MIDI-плагіна FX{}
+Don't Export
+	Не зберігати
+Melodic (any)
+	Мелодія (будь-який)
+Percussions
+	Ударні
+Melodic {}
+	Мелодія {}
+No Program Change
+	Без зміни програми
+No instruments have been selected for export. Would you still like to export the file?
+	Для експорту не вибрано жодного інструмента. Усе одно зберегти файл?
+Rendering file... ({}mn{}s, {}mn{}s remaining)
+	Рендер файлу... ({} хв {} с, лишилося {} хв {} с)
+Sample Name
+	Ім'я семпла
+Num
+	№
+C-5 Freq
+	Частота C-5
+Instr
+	Інстр.
+File Name
+	Ім'я файлу
+Path
+	Шлях
+Instrument Name
+	Ім'я інструмента
+{}-bit {}
+	{} біт {}
+Vol
+	Гр.
+Copy Names
+	Копіювати імена
+Paste Names
+	Вставити імена
+Replace all {} names?
+	Замінити всі імена ({})?
+Base octave +{} chord {}
+	Базова октава +{}, акорд {}
+Base octave +{} {}
+	Базова октава +{}, {}
+Stop base octave +{} chord {}
+	Стоп: базова октава +{}, акорд {}
+Stop base octave +{} {}
+	Стоп: базова октава +{}, {}
+Base octave chord {}
+	Базова октава, акорд {}
+Base octave {}
+	Базова октава, {}
+Stop base octave chord {}
+	Стоп: базова октава, акорд {}
+Stop base octave {}
+	Стоп: базова октава, {}
+Set octave {}
+	Октава {}
+Set Octave {}
+	Октава {}
+Set volume digit {}
+	Цифра гучності {}
+Set instrument digit {}
+	Цифра інструмента {}
+Effect Parameter Digit {}
+	Цифра параметра ефекту {}
+Set Edit Step to {}
+	Крок {}
+Pattern index digit {}
+	Цифра номера патерна {}
+Wipe selection
+	Стерти виділене
+Copy pattern data
+	Копіювати дані патерна
+Cut pattern data
+	Вирізати дані патерна
+Paste pattern data
+	Вставити дані патерна
+Mix-paste pattern data
+	Вставити дані з накладанням
+Select all pattern data
+	Виділити весь патерн
+Tile Windows Horizontally
+	Вікна одне під одним
+Tile Windows Vertically
+	Вікна поруч
+Go to row/channel
+	До рядка/каналу
+Interface language
+	Мова інтерфейсу
+(restart required)
+	(потрібен перезапуск)
+Scopes
+	Осцилографи
+Undo {!}
+	Скасувати: {!}
+Redo {!}
+	Повернути: {!}
+Default ({!})
+	За замовчуванням ({!})
+Insert {!} (Selection)
+	Вставити {!} (виділене)
+Insert {!} (All Channels)
+	Вставити {!} (усі канали)
+Insert {!} (Selection, Global)
+	Вставити {!} (виділене, усюди)
+Insert {!} (All Channels, Global)
+	Вставити {!} (усі канали, усюди)
+Insert {} Rows
+	Вставити рядків: {}
+Delete {!} (Selection)
+	Видалити {!} (виділене)
+Delete {!} (All Channels)
+	Видалити {!} (усі канали)
+Delete {!} (Selection, Global)
+	Видалити {!} (виділене, усюди)
+Delete {!} (All Channels, Global)
+	Видалити {!} (усі канали, усюди)
+Delete {} Rows
+	Видалити рядків: {}
+Key setup for {!}
+	Клавіші для: {!}
+May conflict with {!} in {!}
+	Можливий збіг з {!} ({!})
+Conflicts with {!} in same context
+	Збіг з {!} у цьому ж місці
+{!} must be a modifier (Shift/Ctrl/Alt), but you chose {}
+	{!} має бути Shift, Ctrl або Alt, а вибрано {}
+New shortcut ({}) has the same key combination as {!} in {!}.\nDo you want to delete the other shortcut, only keeping the new one?
+	Нова клавіша ({}) збігається з {!} ({!}).\nВидалити стару й залишити лише нову?
+The file '{}' exists but can't be read.
+	Файл «{}» є, але його не вдається прочитати.
+The file '{}' does not exist.
+	Файлу «{}» немає.
+New name for {}:
+	Нове ім'я для {}:
+Enter new value for {}
+	Нове значення {}
+Enter new position of {!}
+	Нове положення: {!}
+Vendor: {}
+	Виробник: {}
+Missing External Samples - {}
+	Відсутні зовнішні семпли — {}
+Modified External Samples - {}
+	Змінені зовнішні семпли — {}
+{} - Sound Bank Information
+	{} — відомості про банк звуків
+{} - Confirmation
+	{} — підтвердження
+{} - Bypass
+	{} — вимкнено
+OpenMPT / Chromatic ({})
+	OpenMPT / хроматичний ({})
+Tuning '{}' is used by instruments. Remove anyway?
+	Стрій «{}» використовують інструменти. Усе одно видалити?
+Remove tuning '{}'?
+	Видалити стрій «{}»?
+Sequence: {}
+	Секвенція: {}
+{!} (No Record Group)
+	{!} (без групи запису)
+{!} (Record Group 1)
+	{!} (група запису 1)
+{!} (Record Group 2)
+	{!} (група запису 2)
+{!} (Marked for Removal)
+	{!} (буде видалено)
+Detune 2: {}
+	Розлад 2: {}
+SSG-EG mode {}: {!}
+	Режим SSG-EG {}: {!}
+faster < {} > slower
+	швидше < {} > повільніше
+{!} (the whole instrument is another {} dB quieter)
+	{!} (весь інструмент тихіший ще на {} дБ)
+fades {} to silence
+	гасне до тиші за {}
+{!}: off
+	{!}: вимк.
+{!}. Drag up or down or turn the wheel: strength, right-click: remove
+	{!}. Тягніть угору чи вниз або крутіть колесо — сила, праве клацання — прибрати
+{!} is now On
+	{!}: увімкнено
+{!} is now Off
+	{!}: вимкнено
+Trim around loop points
+	Обрізати навколо точок петлі
+{!} into Left channel
+	{!} у лівий канал
+{!} into Right channel
+	{!} у правий канал
+{!} (Insert)
+	{!} (вставка)
+{} ({} effectively)
+	{} (насправді {})
+{} rows
+	{} рядків
+{} times
+	{} разів
+{} (Center)
+	{} (центр)
+{!} (put the value in # on the next row)
+	{!} (значення — у # на наступному рядку)
+{!}, operator {} = {}
+	{!}, оператор {} = {}
+{!}, all operators = {}
+	{!}, усі оператори = {}
+{!}, operator {}
+	{!}, оператор {}
+{!}, all operators
+	{!}, усі оператори
+{!} envelope has no points
+	{!}: обвідна без точок
+{!}, sustain loop start
+	{!}, початок петлі утримання
+{!}, sustain loop end
+	{!}, кінець петлі утримання
+{!}, loop start
+	{!}, початок петлі
+{!}, loop end
+	{!}, кінець петлі
+{!}, release node
+	{!}, точка відпускання
+{!} (Multiple Patterns)
+	{!} (кілька патернів)
+{!} (Multiple Channels)
+	{!} (кілька каналів)
+Auto-saving {}...
+	Автозбереження {}...
+continue
+	продовжити
+ignore
+	не враховувати
+multiplier
+	множник
+waveform
+	форма хвилі
+attack
+	атака
+decay
+	спад
+release
+	відпускання
+feedback
+	зворотний зв'язок
+undefined
+	невідомо
+smooth
+	плавно
+semitones
+	півтони
+random
+	випадково
+unused
+	вільно
+unknown
+	невідомо
+Snap: {!}
+	Сітка: {!}
+{}-bit {!}, len: {}
+	{} біт {!}, довжина: {}
+mono
+	моно
+stereo
+	стерео
+OpenFMT would like to check for updates now, proceed?
+	Перевірити оновлення OpenFMT?
+Note: In the future, OpenFMT will check for updates {!}. If you do not want this, you can disable update checks in the setup.
+	Надалі OpenFMT перевірятиме оновлення {!}. Перевірку можна вимкнути в налаштуваннях.
+on every program start
+	під час кожного запуску
+every day
+	щодня
+every {} days
+	кожні {} дн.
+{!} ({} taps)
+	{!} (відводів: {})
+{!} + Low-Pass ({} taps)
+	{!} + ФНЧ (відводів: {})
+{!} + Low-Pass
+	{!} + ФНЧ
+Alternative
+	Альтернативний
+unchanged
+	без змін
+Chn:{}; Vol:{}; Mac:{}; Cut:{}; Res:{}; Pan:{}
+	Кан.:{}; Гр.:{}; Мак.:{}; Зріз:{}; Рез.:{}; Пан.:{}
+Bass
+	Бас
+Lead
+	Соло
+Woodwind
+	Дерев'яні
+Strings
+	Струнні
+Organ
+	Орган
+Kick
+	Бочка
+Snare
+	Малий
+Hi-hat
+	Хай-хет
+Percussion
+	Перкусія
+To YM2612
+	У YM2612
+To YM2151
+	У YM2151
+To YM2414
+	У YM2414
+OPL instruments are not supported by this format.
+	Інструменти OPL цей формат не підтримує.
+External samples are not supported.
+	Зовнішні семпли не підтримуються.
+Plugin not found: {}
+	Плагін не знайдено: {}
+Unable to load sample: {}
+	Не вдалося завантажити семпл: {}
+Unable to load sample {}: {}
+	Не вдалося завантажити семпл {}: {}
+Unable to save sample: {}
+	Не вдалося зберегти семпл: {}
+Unable to open instrument: {}
+	Не вдалося відкрити інструмент: {}
+Unknown sample format.
+	Невідомий формат семпла.
+Sample has been truncated!
+	Семпл обрізано!
+WARNING: Order list has been trimmed!
+	УВАГА: порядок обрізано!
+WARNING: Cannot merge Sequence {} (too long!)
+	УВАГА: секвенцію {} не об'єднати (задовга!)
+Skip and stop order list items (+++ and ---) are not saved in XM files.
+	Пропуски та зупинки порядку (+++ і ---) у файли XM не зберігаються.
+This instrument references too many samples, only the first {} will be exported.
+	У цьому інструменті забагато семплів, збережеться лише {}.
+Instrument {} references too many samples, only the first {} will be exported.
+	В інструменті {} забагато семплів, збережеться лише {}.
+Warning: Pattern {} was resized from {} to {} rows.
+	Увага: у патерні {} рядків було {}, стало {}.
+Too much pattern data! Writing patterns failed starting from pattern {}.
+	Забагато даних патернів! Патерни не записано, починаючи з {}.
+Too much sample data! Writing samples failed starting from sample {}.
+	Забагато даних семплів! Семпли не записано, починаючи з {}.
+Some compressed samples could not be loaded because they use an unsupported codec.
+	Частину стиснених семплів не завантажено: кодек не підтримується.
+The module contains {} patterns but only {} patterns can be loaded in this OpenMPT version.
+	У модулі {} патернів, ця версія відкриває не більше {}.
+This module has more than 16 ({}) sample channels, which is not supported by Scream Tracker 3.
+	У модулі більше 16 каналів семплів ({}), Scream Tracker 3 їх не підтримує.
+This module has more than 9 ({}) OPL channels, which is not supported by Scream Tracker 3.
+	У модулі більше 9 каналів OPL ({}), Scream Tracker 3 їх не підтримує.
+The loaded file was made with a more recent OpenMPT or OpenFMT version and this version may not be able to load all the features or play the file correctly.
+	Файл створено в новішій версії OpenMPT або OpenFMT, частина його можливостей може не працювати.
+The file informed that it is incompatible with this version of OpenMPT. Loading was terminated.
+	Файл несумісний із цією версією OpenMPT. Завантаження зупинено.
+Could not load the USF library {}. Keep it in the same folder as the song.
+	Не вдалося завантажити бібліотеку USF {}. Тримайте її в одній теці з піснею.
+2SF library not found: {}
+	Не знайдено бібліотеку 2SF: {}
+Warning: This track contains at least one pattern after the highest pattern number referred to in the sequence. Such patterns are not saved in the MOD format.
+	Увага: у пісні є патерни з номером, більшим за найбільший у порядку. У форматі MOD вони не зберігаються.
