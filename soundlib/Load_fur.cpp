@@ -129,6 +129,15 @@ struct FurFMOperator
 	uint8 am = 0, ar = 0, dr = 0, mult = 0, rr = 0, sl = 0, tl = 0, ksl = 0, sus = 0, vib = 0, ws = 0, ksr = 0, kvs = 2;
 };
 
+// Один макрос из файла инструмента. code — номер Furnace: у канала 0 — громкость,
+// 1 — арпеджио, 2 — duty и так далее, у оператора 0 — AM, 1 — AR…
+struct FurMacro
+{
+	std::vector<int32> values;
+	uint8 code = 0, loop = 255, release = 255, mode = 0, type = 0, delay = 0, speed = 1;
+	bool instantRelease = false;
+};
+
 struct FurInstrument
 {
 	std::string name;
@@ -143,9 +152,10 @@ struct FurInstrument
 	OPZExtra opz{};  // формы волны и прочее для инструмента YM2414 (тип 19)
 	OPZTrack opzTrack{};  // YM2414: операторы фиксированной частоты, идущие за нотой
 	// YM2414: флаг SUS оператора (при EGT частоту задают макросы оператора) и
-	// значения его макросов арпеджио (SSG) и высоты (SUS), если они есть.
+	// его макросы SSG и SUS — до разбора в FinishFurOPZTrack.
 	std::array<bool, 4> opzSus{};
-	std::array<std::optional<int32>, 4> opzArp, opzPitch;
+	std::array<std::array<FurMacro, 2>, 4> opzMacros;
+	std::vector<FMMacro> fmMacros;  // Макросы YM, кроме последовательностей из psg
 	bool hasFMPatch = false;
 	// Операторы, алгоритм и обратная связь как в Furnace — для OPL.
 	std::array<FurFMOperator, 4> fmOps{};
@@ -165,103 +175,126 @@ struct FurInstrument
 	PSGPatch psg;
 };
 
-void ReadMacro(FileReader file, FurInstrument &ins, size_t &unsupported)
+// Список макросов блоков MA и O1–O4 (INS2).
+std::vector<FurMacro> ReadFurMacros(FileReader file)
 {
+	std::vector<FurMacro> macros;
 	const auto headerSize = file.ReadUint16LE();
 	if(headerSize < 8)
-		return;
+		return macros;
 	while(file.CanRead(1))
 	{
-		const auto code = file.ReadUint8();
-		if(code == 255 || !file.CanRead(headerSize - 1))
+		FurMacro macro;
+		macro.code = file.ReadUint8();
+		if(macro.code == 255 || !file.CanRead(headerSize - 1))
 			break;
 		const auto length = file.ReadUint8();
-		const auto loop = file.ReadUint8(), release = file.ReadUint8();
-		const auto mode = file.ReadUint8();
-		const auto flags = file.ReadUint8(), delay = file.ReadUint8(), speed = file.ReadUint8();
+		macro.loop = file.ReadUint8();
+		macro.release = file.ReadUint8();
+		macro.mode = file.ReadUint8();
+		const auto flags = file.ReadUint8();
+		macro.type = (flags >> 1) & 3;
+		macro.instantRelease = (flags & 8) != 0;
+		macro.delay = file.ReadUint8();
+		macro.speed = std::max<uint8>(1, file.ReadUint8());
 		file.Skip(headerSize - 8);
 		const uint8 size = flags >> 6;
 		const uint8 width = size == 3 ? 4 : size == 2 ? 2 : 1;
 		if(!file.CanRead(length * width))
 			break;
-		PSGSequence *psgMacro = nullptr;
-		if(ins.type == 14)
-		{
-			// OPL: арпеджио, высота и сброс фазы ведёт движок OPL (ModSample::fmMacros).
-			switch(code)
-			{
-			case 1: psgMacro = &ins.psg.macros[PSGPatch::Arpeggio]; break;
-			case 4: psgMacro = &ins.psg.macros[PSGPatch::Pitch]; break;
-			case 14: psgMacro = &ins.psg.macros[PSGPatch::Reset]; break;
-			default: break;
-			}
-		} else if(ins.type == 0)
-		{
-			switch(code)
-			{
-			case 0: psgMacro = &ins.psg.macros[PSGPatch::Volume]; break;
-			case 1: psgMacro = &ins.psg.macros[PSGPatch::Arpeggio]; break;
-			case 2: psgMacro = &ins.psg.macros[PSGPatch::Duty]; break;
-			case 4: psgMacro = &ins.psg.macros[PSGPatch::Pitch]; break;
-			case 14: psgMacro = &ins.psg.macros[PSGPatch::Reset]; break;
-			default: break;
-			}
-		}
-		// Громкость в виде ADSR. Значения макроса тут не по тикам, а
-		// параметры огибающей; огибающую из них строит SetFurEnvelope.
-		if(code == 0 && !psgMacro && ((flags >> 1) & 3) == 1)
-		{
-			std::vector<int32> params;
-			for(size_t i = 0; i < length; i++)
-			{
-				switch(size)
-				{
-				case 0: params.push_back(file.ReadUint8()); break;
-				case 1: params.push_back(file.ReadInt8()); break;
-				case 2: params.push_back(file.ReadInt16LE()); break;
-				case 3: params.push_back(file.ReadInt32LE()); break;
-				}
-			}
-			ins.volumeADSR = true;
-			for(size_t i = 0; i < ins.adsr.size(); i++)
-				ins.adsr[i] = i < params.size() ? params[i] : 0;
-			ins.volumeStep = std::max<uint8>(1, speed);
-			ins.volumeDelay = delay;
-			continue;
-		}
-		if((code != 0 && !psgMacro) || (flags & 6) != 0)
-		{
-			if(length)
-				unsupported++;
-			file.Skip(length * width);
-			continue;
-		}
-		auto &values = psgMacro ? psgMacro->values : ins.volume;
-		if(psgMacro)
-		{
-			psgMacro->loop = loop;
-			psgMacro->release = release;
-			psgMacro->speed = std::max<uint8>(1, speed);
-			psgMacro->delay = delay;
-			psgMacro->relative = code == 4 && mode != 0;
-			psgMacro->instantRelease = (flags & 8) != 0;
-		} else
-		{
-			ins.volumeLoop = loop;
-			ins.volumeRelease = release;
-			ins.volumeStep = std::max<uint8>(1, speed);
-			ins.volumeDelay = delay;
-		}
+		macro.values.reserve(length);
 		for(size_t i = 0; i < length; i++)
-		{
-			switch(size)
-			{
-			case 0: values.push_back(file.ReadUint8()); break;
-			case 1: values.push_back(file.ReadInt8()); break;
-			case 2: values.push_back(file.ReadInt16LE()); break;
-			case 3: values.push_back(file.ReadInt32LE()); break;
-			}
-		}
+			macro.values.push_back(size == 3 ? file.ReadInt32LE() : size == 2 ? file.ReadInt16LE() : size == 1 ? file.ReadInt8() : file.ReadUint8());
+		macros.push_back(std::move(macro));
+	}
+	return macros;
+}
+
+bool IsFurFM(uint16 type) { return type == 1 || type == 33 || type == 19; }
+
+// Макрос, который у YM (или у OPL, если это арпеджио и высота) ведёт FMMacroSet.
+void AddFurFMMacro(FurInstrument &ins, uint8 target, FurMacro &&source, size_t &unsupported)
+{
+	if(source.type > FMLevelMacro::LFO || source.values.size() < FMMacro::MinLength(source.type))
+	{
+		unsupported++;
+		return;
+	}
+	FMMacro macro;
+	macro.values = std::move(source.values);
+	macro.mode = static_cast<FMLevelMacro::Mode>(source.type);
+	macro.target = target;
+	macro.loop = source.loop;
+	macro.release = source.release;
+	macro.delay = source.delay;
+	macro.speed = source.speed;
+	macro.instantRelease = source.instantRelease;
+	macro.relative = source.mode != 0 && (target == FMMacro::Pitch || (target >= FMMacro::OperatorBase && target % FMMacro::OperatorStep == FMMacro::OpPitch));
+	ins.fmMacros.push_back(std::move(macro));
+}
+
+// Есть ли такой макрос канала у чипа инструмента (tick() у genesis, arcade и tx81z).
+bool FurFMMacroExists(uint16 type, uint8 code)
+{
+	switch(type)
+	{
+	case 1: return code >= FMMacro::LfoRate && code <= FMMacro::KeyMask;
+	case 33: return code == FMMacro::Noise || code == FMMacro::LfoWave || (code >= FMMacro::LfoAMD && code <= FMMacro::KeyMask);
+	case 19: return code == FMMacro::LfoWave || (code >= FMMacro::LfoAMD && code <= FMMacro::Lfo2Wave);
+	default: return false;
+	}
+}
+
+void AddFurChannelMacro(FurInstrument &ins, FurMacro &&macro, size_t &unsupported)
+{
+	const bool fm = IsFurFM(ins.type);
+	PSGSequence *psgMacro = nullptr;
+	switch(macro.code)
+	{
+	case 0: if(ins.type == 0) psgMacro = &ins.psg.macros[PSGPatch::Volume]; break;
+	case 2: if(ins.type == 0) psgMacro = &ins.psg.macros[PSGPatch::Duty]; break;
+	// OPL, YM: арпеджио, высоту и сброс фазы ведёт движок OPL (ModSample::fmMacros).
+	case 1: if(ins.type == 0 || ins.type == 14 || fm) psgMacro = &ins.psg.macros[PSGPatch::Arpeggio]; break;
+	case 4: if(ins.type == 0 || ins.type == 14 || fm) psgMacro = &ins.psg.macros[PSGPatch::Pitch]; break;
+	case 14: if(ins.type == 0 || ins.type == 14 || fm) psgMacro = &ins.psg.macros[PSGPatch::Reset]; break;
+	}
+	// Громкость в виде ADSR. Значения макроса тут не по тикам, а
+	// параметры огибающей; огибающую из них строит SetFurEnvelope.
+	if(macro.code == 0 && !psgMacro && macro.type == 1)
+	{
+		ins.volumeADSR = true;
+		for(size_t i = 0; i < ins.adsr.size(); i++)
+			ins.adsr[i] = i < macro.values.size() ? macro.values[i] : 0;
+		ins.volumeStep = macro.speed;
+		ins.volumeDelay = macro.delay;
+		return;
+	}
+	if(psgMacro && !macro.type)
+	{
+		psgMacro->loop = macro.loop;
+		psgMacro->release = macro.release;
+		psgMacro->speed = macro.speed;
+		psgMacro->delay = macro.delay;
+		psgMacro->relative = macro.code == 4 && macro.mode != 0;
+		psgMacro->instantRelease = macro.instantRelease;
+		psgMacro->values = std::move(macro.values);
+	} else if(macro.code == 0 && !psgMacro && !macro.type)
+	{
+		ins.volumeLoop = macro.loop;
+		ins.volumeRelease = macro.release;
+		ins.volumeStep = macro.speed;
+		ins.volumeDelay = macro.delay;
+		ins.volume = std::move(macro.values);
+	} else if(macro.values.empty() || (fm && macro.code == 13))
+	{
+		// Второй панорамы (13) у YM нет, её пропускает и Furnace.
+	} else if((fm && macro.code != 14 && FurFMMacroExists(ins.type, macro.code)) || ((fm || ins.type == 14) && (macro.code == 1 || macro.code == 4)))
+	{
+		const uint8 target = macro.code;
+		AddFurFMMacro(ins, target, std::move(macro), unsupported);
+	} else
+	{
+		unsupported++;
 	}
 }
 
@@ -323,116 +356,132 @@ void ReadFurFM(FileReader file, FurInstrument &ins, uint16 version)
 	}
 }
 
-void ReadFurOperatorTL(FileReader file, std::shared_ptr<const FMLevelMacro> &target, uint16 version, size_t &unsupported)
+void AddFurOperatorMacro(FurInstrument &ins, size_t op, FurMacro &&macro, uint16 version, size_t &unsupported)
 {
-	const auto headerSize = file.ReadUint16LE();
-	if(headerSize < 8)
+	if(macro.values.empty())
 		return;
-	while(file.CanRead(1))
+	if(!IsFurFM(ins.type))
 	{
-		const auto code = file.ReadUint8();
-		if(code == 255 || !file.CanRead(headerSize - 1))
-			break;
-		const auto length = file.ReadUint8(), loop = file.ReadUint8(), release = file.ReadUint8();
-		file.Skip(1);  // mode selector is unused for TL
-		const auto flags = file.ReadUint8(), delay = file.ReadUint8(), speed = file.ReadUint8();
-		file.Skip(headerSize - 8);
-		const uint8 width = (flags >> 6) < 2 ? 1 : (flags >> 6) == 2 ? 2 : 4;
-		const uint8 mode = (flags >> 1) & 3;
-		if(!file.CanRead(length * width))
-			break;
-		if(code != 6 || mode > FMLevelMacro::LFO || length < (mode == FMLevelMacro::LFO ? 14 : mode == FMLevelMacro::ADSR ? 9 : 1))
-		{
-			unsupported += length != 0;
-			file.Skip(length * width);
-			continue;
-		}
-		auto macro = std::make_shared<FMLevelMacro>();
-		macro->mode = static_cast<FMLevelMacro::Mode>(mode);
-		macro->loop = loop;
-		macro->release = release;
-		macro->delay = delay;
-		macro->speed = std::max(uint8(1), speed);
-		macro->instantRelease = (flags & 8) != 0;
-		macro->values.reserve(length);
-		for(size_t i = 0; i < length; ++i)
-		{
-			int32 value = width == 4 ? file.ReadInt32LE() : width == 2 ? file.ReadInt16LE() : (flags & 0x40) ? static_cast<int32>(file.ReadInt8()) : file.ReadUint8();
-			if(version < 167 && (mode == FMLevelMacro::Sequence || i < 2))
-				value ^= 127;
-			macro->values.push_back(mpt::saturate_cast<uint16>(value));
-		}
-		target = std::move(macro);
-	}
-}
-
-// YM2414: макросы оператора SSG (арпеджио) и SUS (высота). Furnace их читает
-// у оператора с EGT и SUS: частота оператора — нота канала плюс арпеджио
-// (или своя нота) и высота. Последовательность сводится к одному значению:
-// к тому, где макрос останавливается (без петли), или к началу петли.
-void ReadFurOPZPitch(FileReader file, FurInstrument &ins, size_t op)
-{
-	const auto headerSize = file.ReadUint16LE();
-	if(headerSize < 8)
+		unsupported++;
 		return;
-	while(file.CanRead(1))
-	{
-		const auto code = file.ReadUint8();
-		if(code == 255 || !file.CanRead(headerSize - 1))
-			break;
-		const auto length = file.ReadUint8(), loop = file.ReadUint8();
-		file.Skip(1);
-		const auto mode = file.ReadUint8(), flags = file.ReadUint8();
-		file.Skip(headerSize - 6);
-		const uint8 size = flags >> 6;
-		const uint8 width = size == 3 ? 4 : size == 2 ? 2 : 1;
-		if(!file.CanRead(length * width))
-			break;
-		std::vector<int32> values(length);
-		for(auto &value : values)
-			value = size == 3 ? file.ReadInt32LE() : size == 2 ? file.ReadInt16LE() : size == 1 ? file.ReadInt8() : file.ReadUint8();
-		if(values.empty() || (code != 11 && code != 16))
-			continue;
-		const int32 value = values[loop < length ? loop : length - 1];
-		if(code == 11)
-			ins.opzArp[op] = value;
-		else if(mode == 0)  // режим 1 копит высоту каждый тик — это скольжение, его не переносим
-			ins.opzPitch[op] = value;
 	}
+	if(macro.code == FMMacro::TL)
+	{
+		if(version < 167)
+		{
+			for(size_t i = 0; i < (macro.type ? std::min<size_t>(macro.values.size(), 2) : macro.values.size()); i++)
+				macro.values[i] ^= 127;
+		}
+		// У операторов расширенного канала 3 YM2612 этот макрос играет отдельно.
+		if(macro.type <= FMLevelMacro::LFO && macro.values.size() >= FMMacro::MinLength(macro.type))
+		{
+			auto level = std::make_shared<FMLevelMacro>();
+			level->mode = static_cast<FMLevelMacro::Mode>(macro.type);
+			level->loop = macro.loop;
+			level->release = macro.release;
+			level->delay = macro.delay;
+			level->speed = macro.speed;
+			level->instantRelease = macro.instantRelease;
+			level->values.reserve(macro.values.size());
+			for(const int32 value : macro.values)
+				level->values.push_back(mpt::saturate_cast<uint16>(value));
+			ins.operatorTL[op] = std::move(level);
+		}
+	} else if(ins.type == 19 && (macro.code == 11 || macro.code == 16))
+	{
+		// YM2414: что меняют макросы SSG и SUS, зависит от флагов оператора.
+		ins.opzMacros[op][macro.code == 11 ? 0 : 1] = std::move(macro);
+		return;
+	} else if(macro.code > (ins.type == 1 ? FMMacro::SSG : FMMacro::D2R) || (ins.type == 1 && macro.code == FMMacro::DT2))
+	{
+		return;  // Макросы других чипов: Furnace их у YM не читает
+	}
+	AddFurFMMacro(ins, FMMacro::ForOperator(op, macro.code), std::move(macro), unsupported);
 }
 
 
-void FinishFurOPZTrack(FurInstrument &ins)
+// YM2414: макросы оператора SSG и SUS. У оператора с EGT и SUS это арпеджио
+// (или своя нота) и высота относительно ноты канала, у оператора с одним EGT —
+// диапазон фиксированной частоты и её младшие биты, у прочих Furnace их не читает.
+// Макрос из одного значения — это постоянное отношение к ноте (opzTrack).
+void FinishFurOPZTrack(FurInstrument &ins, size_t &unsupported)
 {
 	ins.opzTrack = {};
 	if(ins.type != 19)
 		return;
+	const auto channelMacro = [&ins](PSGPatch::Macro sequence, uint8 target)
+	{
+		return !ins.psg.macros[sequence].values.empty() || std::any_of(ins.fmMacros.begin(), ins.fmMacros.end(), [target](const FMMacro &macro) { return macro.target == target; });
+	};
 	for(size_t op = 0; op < 4; op++)
 	{
-		if(!ins.opzSus[op] || (!ins.opzArp[op] && !ins.opzPitch[op]))
+		auto &[arpeggio, pitch] = ins.opzMacros[op];
+		if(arpeggio.values.empty() && pitch.values.empty())
 			continue;
-		uint8 mode = OPZTrackNote;
-		int32 note = 0;
-		if(ins.opzArp[op])
+		if(!(ins.patch[1 + op * 7 + 2] & 0x20))
+			continue;
+		if(!ins.opzSus[op])
 		{
-			const int32 arp = *ins.opzArp[op];
-			// Своя нота — как calcArp у Furnace: бит 30 у положительного значения
-			// или его отсутствие у отрицательного.
-			if(arp < 0 ? !(arp & 0x40000000) : (arp & 0x40000000) != 0)
-			{
-				mode = OPZTrackFixedNote;
-				note = arp < 0 ? (arp | 0x40000000) : (arp & ~0x40000000);
-			} else
-			{
-				note = arp;
-			}
+			if(!arpeggio.values.empty())
+				AddFurFMMacro(ins, FMMacro::ForOperator(op, FMMacro::DT), std::move(arpeggio), unsupported);
+			if(!pitch.values.empty())
+				AddFurFMMacro(ins, FMMacro::ForOperator(op, FMMacro::OpFnum), std::move(pitch), unsupported);
+			continue;
 		}
-		const int32 pitch = ins.opzPitch[op].value_or(0);
+		// Значение, на котором макрос останавливается, или начало петли.
+		const auto settled = [](const FurMacro &macro) -> int32
+		{
+			return macro.values.empty() || macro.type ? 0 : macro.loop < macro.values.size() ? macro.values[macro.loop] : macro.values.back();
+		};
+		uint8 mode = OPZTrackNote;
+		int32 note = settled(arpeggio);
+		// Своя нота — как calcArp у Furnace: бит 30 у положительного значения
+		// или его отсутствие у отрицательного.
+		if((note < 0) != ((note & 0x40000000) != 0))
+		{
+			mode = OPZTrackFixedNote;
+			note ^= 0x40000000;
+		}
 		ins.opzTrack[op * 4] = mode;
-		ins.opzTrack[op * 4 + 1] = static_cast<uint8>(static_cast<int8>(std::clamp<int32>(note, -128, 127)));
-		const auto p = static_cast<uint16>(static_cast<int16>(std::clamp<int32>(pitch, -32768, 32767)));
+		ins.opzTrack[op * 4 + 1] = static_cast<uint8>(mpt::saturate_cast<int8>(note));
+		const auto p = static_cast<uint16>(mpt::saturate_cast<int16>(pitch.mode ? 0 : settled(pitch)));
 		ins.opzTrack[op * 4 + 2] = static_cast<uint8>(p & 0xFF);
 		ins.opzTrack[op * 4 + 3] = static_cast<uint8>(p >> 8);
+
+		const auto steady = [&](const FurMacro &macro, PSGPatch::Macro sequence, uint8 target)
+		{
+			return macro.values.empty() ? !channelMacro(sequence, target) : (!macro.type && !macro.mode && macro.values.size() == 1 && macro.loop);
+		};
+		if(steady(arpeggio, PSGPatch::Arpeggio, FMMacro::Arpeggio) && steady(pitch, PSGPatch::Pitch, FMMacro::Pitch))
+			continue;
+		if(!arpeggio.values.empty())
+			AddFurFMMacro(ins, FMMacro::ForOperator(op, FMMacro::OpArpeggio), std::move(arpeggio), unsupported);
+		if(!pitch.values.empty())
+			AddFurFMMacro(ins, FMMacro::ForOperator(op, FMMacro::OpPitch), std::move(pitch), unsupported);
+	}
+}
+
+
+// Макросы инструмента FM — в сэмпл.
+void SetFurMacros(const FurInstrument &ins, bool keepLevels, std::shared_ptr<const PSGPatch> &sequences, std::shared_ptr<const FMMacroSet> &set)
+{
+	const auto &macros = ins.psg.macros;
+	sequences.reset();
+	set.reset();
+	if(!macros[PSGPatch::Arpeggio].values.empty() || !macros[PSGPatch::Pitch].values.empty() || !macros[PSGPatch::Reset].values.empty())
+	{
+		auto patch = std::make_shared<PSGPatch>();
+		patch->macros[PSGPatch::Arpeggio] = macros[PSGPatch::Arpeggio];
+		patch->macros[PSGPatch::Pitch] = macros[PSGPatch::Pitch];
+		patch->macros[PSGPatch::Reset] = macros[PSGPatch::Reset];
+		sequences = std::move(patch);
+	}
+	if(!ins.fmMacros.empty())
+	{
+		auto copy = std::make_shared<FMMacroSet>();
+		copy->macros = ins.fmMacros;
+		copy->keepLevels = keepLevels;
+		set = std::move(copy);
 	}
 }
 
@@ -481,18 +530,17 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 				}
 			} else if(feature == "MA")
 			{
-				ReadMacro(data, ins, unsupported);
+				for(auto &macro : ReadFurMacros(data))
+					AddFurChannelMacro(ins, std::move(macro), unsupported);
 			} else if(feature == "O1" || feature == "O2" || feature == "O3" || feature == "O4")
 			{
 				constexpr size_t operatorOrder[] = {0, 2, 1, 3};
 				const size_t op = operatorOrder[feature[1] - '1'];
-				if(ins.type == 19)
-					ReadFurOPZPitch(data, ins, op);
-				if(!patchOnly)
-					ReadFurOperatorTL(data, ins.operatorTL[op], version, unsupported);
+				for(auto &macro : ReadFurMacros(data))
+					AddFurOperatorMacro(ins, op, std::move(macro), version, unsupported);
 			}
 		}
-		FinishFurOPZTrack(ins);
+		FinishFurOPZTrack(ins, unsupported);
 		return true;
 	}
 	if(id != "INST" || !FurString(file, ins.name) || !file.CanRead(8 + 4 * 32))
@@ -545,88 +593,143 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 		ins.patch[i + 5] = static_cast<uint8>(((r[5] & 15) << 4) | (r[4] & 15));
 		ins.patch[i + 6] = (r[11] & 16) ? (r[11] & 7) | 8 : 0;
 	}
-	if(patchOnly)
-		return true;
+	// Дальше — макросы (readInsDataOld): номера те же, что в INS2, но каждый
+	// список разложен по полям: длины, петли, значения, отпускания, скорости.
 	if(!file.CanRead(4 + 24 + 16))
-		return false;
+		return patchOnly;
 	file.Skip(4 + 24);
 	ins.sample = file.ReadInt16LE();
 	file.Skip(14);
-	if(!file.CanRead(68))
-		return true;
-	std::array<uint32, 8> counts{}, loops{};
-	for(auto &count : counts)
-		count = file.ReadUint32LE();
-	for(auto &loop : loops)
-		loop = file.ReadUint32LE();
-	const auto arpFixed = file.ReadUint8();
+	std::array<FurMacro, 20> channel;
+	std::array<std::array<FurMacro, 20>, 4> operators;
+	bool valid = true;
+	const auto readFields = [&](auto &macros, size_t from, size_t to, auto set)
+	{
+		for(size_t i = from; i < to; i++)
+			set(macros[i]);
+	};
+	const auto length = [&](FurMacro &macro)
+	{
+		const auto count = file.ReadUint32LE();
+		valid &= count <= 255;
+		macro.values.resize(count & 0xFF);
+	};
+	const auto loop = [&](FurMacro &macro) { macro.loop = static_cast<uint8>(file.ReadUint32LE()); };
+	const auto release = [&](FurMacro &macro) { macro.release = static_cast<uint8>(file.ReadUint32LE()); };
+	const auto open = [&](FurMacro &macro)
+	{
+		const auto flags = file.ReadUint8();
+		macro.type = (flags >> 1) & 3;
+		macro.instantRelease = (flags & 8) != 0;
+	};
+	const auto mode = [&](FurMacro &macro) { macro.mode = file.ReadUint8(); };
+	const auto speed = [&](FurMacro &macro) { macro.speed = std::max<uint8>(1, file.ReadUint8()); };
+	const auto delay = [&](FurMacro &macro) { macro.delay = file.ReadUint8(); };
+	const auto values = [&](FurMacro &macro)
+	{
+		for(auto &value : macro.values)
+			value = file.ReadInt32LE();
+	};
+	const auto bytes = [&](FurMacro &macro)
+	{
+		for(auto &value : macro.values)
+			value = file.ReadUint8();
+	};
+	readFields(channel, 0, 8, length);
+	readFields(channel, 0, 8, loop);
+	const bool arpFixed = file.ReadUint8() != 0;
 	file.Skip(3);
-	constexpr int macroMap[] = {PSGPatch::Volume, PSGPatch::Arpeggio, PSGPatch::Duty, -1, PSGPatch::Pitch, -1, -1, -1};
-	for(size_t macro = 0; macro < counts.size(); macro++)
+	readFields(channel, 0, 8, values);
+	readFields(channel, 8, 12, length);
+	readFields(channel, 8, 12, loop);
+	readFields(channel, 0, 12, open);
+	readFields(channel, 8, 12, values);
+	for(auto &op : operators)
 	{
-		const auto count = counts[macro];
-		if(count > 255 || !file.CanRead(count * 4))
-			return false;
-		if((ins.type == 0 && macroMap[macro] >= 0) || (ins.type == 14 && (macro == 1 || macro == 4)))
+		readFields(op, 0, 12, length);
+		readFields(op, 0, 12, loop);
+		readFields(op, 0, 12, open);
+	}
+	for(auto &op : operators)
+		readFields(op, 0, 12, bytes);
+	readFields(channel, 0, 12, release);
+	for(auto &op : operators)
+		readFields(op, 0, 12, release);
+	for(auto &op : operators)
+	{
+		readFields(op, 12, 20, length);
+		readFields(op, 12, 20, loop);
+		readFields(op, 12, 20, release);
+		readFields(op, 12, 20, open);
+	}
+	for(auto &op : operators)
+		readFields(op, 12, 20, bytes);
+	file.Skip(8);  // Частоты ударных OPL
+	if(file.ReadUint8())
+	{
+		ins.mapped = true;
+		for(size_t i = 0; i < ins.noteMap.size(); i++)
+			ins.noteMap[i].first = static_cast<int16>(version < 152 ? static_cast<int32>(i) : file.ReadInt32LE());
+		if(version < 152)
+			file.Skip(ins.noteMap.size() * 4);
+		for(auto &entry : ins.noteMap)
+			entry.second = file.ReadInt16LE();
+	}
+	file.Skip(8);  // N163
+	readFields(channel, 12, 20, length);
+	readFields(channel, 12, 20, loop);
+	readFields(channel, 12, 20, release);
+	readFields(channel, 12, 20, open);
+	readFields(channel, 12, 20, values);
+	file.Skip(44 + 2 + 17);  // FDS, второй набор FMS и AMS YM2414, смешивание волн
+	readFields(channel, 0, 1, mode);
+	readFields(channel, 2, 20, mode);
+	file.Skip(1 + 32);  // C64, MultiPCM
+	if(version >= 104)
+		file.Skip(2);  // Sound Unit
+	if(version >= 105)
+		file.Skip(file.ReadUint8() * 3u);  // Последовательность Game Boy
+	if(version >= 106)
+		file.Skip(2);
+	if(version >= 107)
+		file.Skip(13);  // ES5506
+	if(version >= 109)
+		file.Skip(7);  // SNES
+	if(version >= 111)
+	{
+		readFields(channel, 0, 20, speed);
+		readFields(channel, 0, 20, delay);
+		for(auto &op : operators)
 		{
-			auto &seq = ins.psg.macros[macroMap[macro]];
-			seq.loop = static_cast<uint8>(std::min<uint32>(loops[macro], 255));
-			for(size_t i = 0; i < count; i++)
-			{
-				auto value = file.ReadInt32LE();
-				if(macro == 1 && arpFixed)
-					value ^= 0x40000000;
-				seq.values.push_back(value);
-			}
-		} else if(macro == 0)
-		{
-			ins.volumeLoop = loops[macro];
-			for(size_t i = 0; i < count; i++)
-				ins.volume.push_back(file.ReadInt32LE());
-		} else
-		{
-			unsupported += count != 0;
-			file.Skip(count * 4);
+			readFields(op, 0, 20, speed);
+			readFields(op, 0, 20, delay);
 		}
 	}
-	if(version >= 44)
+	if(!valid)
+		return patchOnly;
+	auto &arpeggio = channel[1];
+	if(version < 112 && arpFixed)
 	{
-		std::array<uint32, 4> fmCounts{};
-		size_t fmSize = 0, opSize = 0;
-		for(auto &count : fmCounts)
+		for(auto &value : arpeggio.values)
+			value ^= 0x40000000;
+		const size_t count = arpeggio.values.size();
+		if((arpeggio.loop >= count || (arpeggio.release > arpeggio.loop && arpeggio.release < count)) && count < 255)
+			arpeggio.values.push_back(0);
+	}
+	for(size_t i = 0; i < channel.size(); i++)
+	{
+		channel[i].code = static_cast<uint8>(i);
+		AddFurChannelMacro(ins, std::move(channel[i]), unsupported);
+	}
+	for(size_t op = 0; op < operators.size(); op++)
+	{
+		for(size_t i = 0; i < operators[op].size(); i++)
 		{
-			count = file.ReadUint32LE();
-			if(count > 255)
-				return false;
-			fmSize += count * 4;
-			unsupported += count != 0;
-		}
-		if(!file.Skip(16 + 12 + fmSize))
-			return false;
-		for(size_t op = 0; op < 4; op++)
-		{
-			for(size_t macro = 0; macro < 12; macro++)
-			{
-				const auto count = file.ReadUint32LE();
-				if(count > 255)
-					return false;
-				opSize += count;
-				unsupported += count != 0;
-			}
-			if(!file.Skip(12 * 5))
-				return false;
-		}
-		if(!file.Skip(opSize) || !file.CanRead(32))
-			return false;
-		for(size_t macro = 0; macro < 8; macro++)
-		{
-			const auto release = file.ReadUint32LE();
-			if((ins.type == 0 && macroMap[macro] >= 0) || (ins.type == 14 && (macro == 1 || macro == 4)))
-				ins.psg.macros[macroMap[macro]].release = static_cast<uint8>(std::min<uint32>(release, 255));
-			else if(macro == 0)
-				ins.volumeRelease = release;
+			operators[op][i].code = static_cast<uint8>(i);
+			AddFurOperatorMacro(ins, map[op], std::move(operators[op][i]), version, unsupported);
 		}
 	}
+	FinishFurOPZTrack(ins, unsupported);
 	return true;
 }
 
@@ -1003,7 +1106,7 @@ struct FurSong
 	uint16 oplGain = ChipVolumeUnity;
 	uint8 extVolumeFlags = 0;
 	uint8 fmVolumeFlags = 0;  // Линейная громкость FM (FMLfoLinearVolume)
-	std::array<bool, 32> noEasyNoise{}, noPhaseReset{}, noExtMacros{};
+	std::array<bool, 32> noEasyNoise{}, noPhaseReset{}, noExtMacros{}, brokenPitch{};
 	std::string title, author, comment;
 	double tuningRatio = 1.0;
 	float master = 1.0f;
@@ -1238,7 +1341,8 @@ bool CSoundFile::ReadChipPresetSample(SAMPLEINDEX smp, FileReader &file)
 				return false;
 			if((ins.type == 1 || ins.type == 33 || ins.type == 19) && ins.hasFMPatch)
 			{
-				fm = YM2612Preset{ins.patch, ins.name, ins.lfo, ins.type == 33 || ins.type == 19, ins.type == 19, ins.opz};
+				fm = YM2612Preset{ins.patch, ins.name, ins.lfo, ins.type == 33 || ins.type == 19, ins.type == 19, ins.opz, ins.opzTrack};
+				SetFurMacros(ins, false, fm->sequences, fm->macros);
 				opm = fm->opm;
 			} else if(ins.type == 0)
 			{
@@ -1374,6 +1478,7 @@ std::optional<YM2612Preset> ReadYM2612Preset(FileReader file, YM2612PresetFormat
 			preset.opz = instrument.type == 19;
 			preset.opzExtra = instrument.opz;
 			preset.opzTrack = instrument.opzTrack;
+			SetFurMacros(instrument, false, preset.sequences, preset.macros);
 			preset.name = std::move(instrument.name);
 		}
 		break;
@@ -2195,10 +2300,14 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 			song.noEasyNoise[chip] = settings.find("noEasyNoise=true") != std::string::npos;
 			song.noPhaseReset[chip] = settings.find("noPhaseReset=true") != std::string::npos;
 			song.noExtMacros[chip] = settings.find("noExtMacros=true") != std::string::npos;
+			song.brokenPitch[chip] = settings.find("brokenPitch=true") != std::string::npos;
 		}
 	}
 	if(version < 125)
 		song.noExtMacros.fill(true);
+	// До версии 176 слайды и макрос высоты у YM2151 и YM2414 шли вдвое быстрее.
+	if(version < 176)
+		song.brokenPitch.fill(true);
 	if(!FurString(info, song.title) || !FurString(info, song.author) || !info.CanRead(4))
 		return false;
 	// Строй песни: частота A4. Он раньше пропускался, а у Furnace он двигает
@@ -2340,6 +2449,25 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 		if(!ReadFurInstrument(data, id, song.instruments[i], song.unsupported))
 			return false;
 	}
+	for(size_t c = 0; c < voices.size(); c++)
+	{
+		if(voices[c] != FurVoice::OPM || !song.brokenPitch[song.psgLanes[c].first])
+			continue;
+		for(auto &ins : song.instruments)
+		{
+			if(ins.type != 33 && ins.type != 19)
+				continue;
+			for(auto &value : ins.psg.macros[PSGPatch::Pitch].values)
+				value *= 2;
+			for(auto &macro : ins.fmMacros)
+			{
+				// У ADSR и LFO в единицах высоты только границы.
+				if(macro.target == FMMacro::Pitch)
+					std::transform(macro.values.begin(), macro.mode ? macro.values.begin() + 2 : macro.values.end(), macro.values.begin(), [](int32 value) { return value * 2; });
+			}
+		}
+		break;
+	}
 	if(loadPatterns)
 	{
 		for(auto offset : patternOffsets)
@@ -2445,6 +2573,44 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	const ROWINDEX rows = song.rows;
 	const ORDERINDEX orders = song.orders;
 	const uint8 arpLength = song.arpLength;
+	// Нота до первого инструмента в канале YM у Furnace играет инструментом по
+	// умолчанию (nullIns). Бывают и песни совсем без инструментов: весь тембр
+	// в них собран эффектами.
+	std::vector<int> firstInstrument(voices.size(), -1);
+	std::array<int, 3> defaultInstrument{-1, -1, -1};
+	const size_t ownInstruments = furInstruments.size();
+	for(size_t c = 0; c < voices.size(); c++)
+	{
+		if(voices[c] != FurVoice::OPN2 && voices[c] != FurVoice::OPM)
+			continue;
+		bool found = false, needed = false;
+		for(size_t order = 0; order < orders && !found && !needed; order++)
+		{
+			const auto p = patterns.find({static_cast<uint16>(c), arrangement[c * orders + order]});
+			if(p == patterns.end())
+				continue;
+			for(const auto &row : p->second)
+			{
+				found = row.instrument >= 0 && static_cast<size_t>(row.instrument) < ownInstruments;
+				needed = !found && row.note >= 0 && row.note < 180;
+				if(found || needed)
+					break;
+			}
+		}
+		if(!needed)
+			continue;
+		const size_t chip = voices[c] == FurVoice::OPN2 ? 0 : song.fmChips[2] ? 2 : 1;
+		if(defaultInstrument[chip] < 0 && furInstruments.size() < 255)
+		{
+			FurInstrument ins;
+			ins.name = "Furnace default";
+			ins.type = chip == 0 ? 1 : chip == 1 ? 33 : 19;
+			ins.hasFMPatch = true;
+			defaultInstrument[chip] = static_cast<int>(furInstruments.size());
+			furInstruments.push_back(std::move(ins));
+		}
+		firstInstrument[c] = defaultInstrument[chip];
+	}
 	const uint16 instrumentCount = static_cast<uint16>(furInstruments.size());
 	const uint16 sampleCount = static_cast<uint16>(song.samples.size());
 	const double tuningRatio = song.tuningRatio;
@@ -2708,6 +2874,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			sample.opn2 = fur.patch;
 			sample.fmLfo = fur.lfo;
 			sample.fmLfo[FMLfoFlags] |= song.fmVolumeFlags;
+			SetFurMacros(fur, song.compat[11] != 0, sample.fmMacros, sample.fmMacroSet);
 			m_szNames[mappedSample] = fur.name;
 		} else if(fur.type == 14)
 		{
@@ -2722,15 +2889,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			sample.SetAdlib(true, BuildFurOPLPatch(fur, chip, logVolume, fourOp ? 0 : -1));
 			if(fourOp)
 				sample.oplPair = std::make_shared<OPLPatch>(BuildFurOPLPatch(fur, chip, logVolume, 1));
-			const auto &macros = fur.psg.macros;
-			if(!macros[PSGPatch::Arpeggio].values.empty() || !macros[PSGPatch::Pitch].values.empty() || !macros[PSGPatch::Reset].values.empty())
-			{
-				auto fmMacros = std::make_shared<PSGPatch>();
-				fmMacros->macros[PSGPatch::Arpeggio] = macros[PSGPatch::Arpeggio];
-				fmMacros->macros[PSGPatch::Pitch] = macros[PSGPatch::Pitch];
-				fmMacros->macros[PSGPatch::Reset] = macros[PSGPatch::Reset];
-				sample.fmMacros = std::move(fmMacros);
-			}
+			SetFurMacros(fur, false, sample.fmMacros, sample.fmMacroSet);
 			sample.nC5Speed = mpt::saturate_round<uint32>(sample.nC5Speed * tuningRatio);
 			sample.uFlags.set(SMP_NODEFAULTVOLUME);
 			m_szNames[mappedSample] = fur.name;
@@ -2807,7 +2966,14 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		sample.opn2 = original.opn2;
 		sample.fmLfo = original.fmLfo;
 		if(enableMacro)
+		{
 			sample.fmLevelMacro = furInstruments[furIns].operatorTL[op];
+			sample.fmMacros = original.fmMacros;
+			sample.fmMacroSet = FilterMacros(original.fmMacroSet, [op](uint8 target)
+			{
+				return target < FMMacro::OperatorBase || ((target - FMMacro::OperatorBase) / FMMacro::OperatorStep == op && target % FMMacro::OperatorStep != FMMacro::TL);
+			});
+		}
 		sample.fmLfo[FMLfoFlags] = static_cast<uint8>((sample.fmLfo[FMLfoFlags] & ~(FMLfoExt3Mask | FMLfoLinearVolume | FMLfoCeilVolume)) | ((op + 1) << FMLfoExt3Shift) | song.extVolumeFlags);
 		m_szNames[smp] = furInstruments[furIns].name + " (OP" + std::to_string(op + 1) + ")";
 		mapped = ++m_nInstruments;
@@ -2822,6 +2988,37 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			ins->VolEnv = {};
 			SetFurEnvelope(*ins, furInstruments[furIns], 127, false, true);
 		}
+		return mapped;
+	};
+	// Шум у YM2151 один на чип, на восьмом канале. Инструмент с макросом шума на
+	// других каналах включал бы его восьмому, а у нас — себе, поэтому там он без шума.
+	std::map<int, INSTRUMENTINDEX> quietInstruments;
+	const auto withoutNoise = [&](int furIns) -> INSTRUMENTINDEX
+	{
+		const auto index = static_cast<INSTRUMENTINDEX>(furIns + 1);
+		const ModInstrument *source = Instruments[index];
+		const SAMPLEINDEX from = source ? source->Keyboard[NOTE_MIDDLEC - NOTE_MIN] : 0;
+		const auto isNoise = [](const FMMacro &macro) { return macro.target == FMMacro::Noise && std::any_of(macro.values.begin(), macro.values.end(), [](int32 value) { return value > 0; }); };
+		if(!from || !Samples[from].fmMacroSet || std::none_of(Samples[from].fmMacroSet->macros.begin(), Samples[from].fmMacroSet->macros.end(), isNoise))
+			return index;
+		auto &mapped = quietInstruments[furIns];
+		if(mapped)
+			return mapped;
+		if(m_nInstruments >= 255 || m_nSamples >= MAX_SAMPLES - 1)
+			return index;
+		const auto smp = ++m_nSamples;
+		Samples[smp] = Samples[from];
+		Samples[smp].pData.pSample = nullptr;  // Данные у копии свои
+		Samples[smp].AllocateSample();
+		Samples[smp].fmMacroSet = FilterMacros(Samples[from].fmMacroSet, [](uint8 target) { return target != FMMacro::Noise; });
+		m_szNames[smp] = furInstruments[furIns].name + " (no noise)";
+		mapped = ++m_nInstruments;
+		auto *ins = AllocateInstrument(mapped, smp);
+		if(!ins)
+			return index;
+		*ins = *source;
+		ins->Keyboard.fill(smp);
+		ins->name = m_szNames[smp];
 		return mapped;
 	};
 	const auto assignPSG = [&](CHANNELINDEX channel, int furIns) -> INSTRUMENTINDEX
@@ -2873,7 +3070,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 
 	if(flags & loadPatternData)
 	{
-		std::vector<int> currentInstrument(voices.size(), -1);
+		std::vector<int> currentInstrument = firstInstrument;
 		std::vector<unsigned> bank(voices.size(), 0);
 		std::vector<bool> legacyDAC(voices.size(), false);
 		// Текущая подстройка E5xx в канале: повтор того же значения ничего не
@@ -3005,6 +3202,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						ins = assignPSG(c, furIns);
 					if(extOpOf(c) >= 0 && (sourceRow.instrument >= 0 || cell.IsNote()))
 						ins = assignExt(furIns, extOperator, extMacros);
+					if(voice == FurVoice::OPM && ins && psgLanes[c].second != 7)
+						ins = withoutNoise(furIns);
 					const bool oplVoice = voice == FurVoice::OPL || voice == FurVoice::OPLDrum;
 					const int maxVolume = voice == FurVoice::PSG || voice == FurVoice::Noise ? 15 : voice == FurVoice::PCM ? 255 : oplVoice ? 63 : 127;
 					const bool extFullVolume = song.extVolumeFlags && extOpOf(c) >= 0;
@@ -3112,7 +3311,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							legacyDAC[c] = value != 0;
 							continue;
 						}
-						auto [command, argument] = FurEffect(fx, value);
+						const bool fastSlide = voice == FurVoice::OPM && song.brokenPitch[psgLanes[c].first] && ((fx >= 0x01 && fx <= 0x03) || fx == 0xf1 || fx == 0xf2);
+						auto [command, argument] = FurEffect(fx, fastSlide ? mpt::saturate_cast<uint8>(value * 2) : value);
 						// Скорость скольжения громкости так, как её ставит Furnace
 						// (playback.cpp): у 0A, 05 и 06 шаг (x & 15) * 64 за тик в
 						// формате 8.8, у F3/F4 — сам параметр, у FA — (x & 15) * 256.
@@ -3129,11 +3329,14 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						case 0xf2:
 							// Одиночный шаг высоты: EEx — на x, EFx — на 16x (см.
 							// FurnaceFineSlides). Другие значения в команду не входят.
-							if(!(m_furnaceArpFlags & FurnaceFineSlides) || (value > 15 && value % 16))
+						{
+							const int step = fastSlide ? value * 2 : value;
+							if(!(m_furnaceArpFlags & FurnaceFineSlides) || (step > 15 && step % 16) || step > 0xF0)
 								break;
 							command = fx == 0xf1 ? CMD_PORTAMENTOUP : CMD_PORTAMENTODOWN;
-							argument = static_cast<uint8>(value <= 15 ? 0xE0 | value : 0xF0 | (value / 16));
+							argument = static_cast<uint8>(step <= 15 ? 0xE0 | step : 0xF0 | (step / 16));
 							break;
+						}
 						case 0xf8:
 						case 0xf9:
 							// Одиночный шаг громкости и остановка скольжения. Шаг
@@ -3193,6 +3396,10 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							// 0x22), y — скорость. Выключение обнуляет счётчик LFO.
 							command = CMD_FM_LFO_SPEED;
 							argument = (value & 0x10) ? static_cast<uint8>(0x10 | (value & 7)) : uint8(0);
+						} else if(fx == 0x10 && voice == FurVoice::OPM && psgLanes[c].second == 7 && !song.fmChips[2])
+						{
+							command = CMD_FM_NOISE;
+							argument = value > 0x1F ? uint8(0x20) : value;
 						} else if(fx == 0x17 && voice == FurVoice::OPM)
 						{
 							command = CMD_FM_OPM_LFO;
@@ -3299,6 +3506,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							case CMD_ARP_SPEED:
 							case CMD_FM_LFO_SPEED:
 							case CMD_FM_OPM_LFO:
+							case CMD_FM_NOISE:
 							case CMD_FM_EXT_DECAY:
 							case CMD_FM_EXT_DECAY2:
 							case CMD_OPL:

@@ -77,6 +77,8 @@ struct ModSample
 	// Макросы Furnace у голоса OPL: арпеджио, высота, сброс фазы (из PSGPatch
 	// берутся только они). Голос остаётся голосом OPL, а не PSG.
 	std::shared_ptr<const PSGPatch> fmMacros;
+	// Остальные макросы Furnace у голоса YM: регистры операторов, LFO, шум и т. д.
+	std::shared_ptr<const FMMacroSet> fmMacroSet;
 	// Вторая пара операторов голоса OPL3 в четыре оператора (регистры второго
 	// канала пары в той же раскладке, что adlib). Пусто — голос в два оператора.
 	std::shared_ptr<const OPLPatch> oplPair;
@@ -240,6 +242,36 @@ MPT_ATTR_ALWAYSINLINE MPT_INLINE_FORCE int16 *ModSample::sample<int16>() noexcep
 {
 	MPT_ASSERT(GetElementarySampleSize() == sizeof(int16));
 	return pData.pSample16;
+}
+
+// Макросы, у которых есть смысл на другом чипе: only — какие оставить.
+template<typename TPredicate>
+std::shared_ptr<const FMMacroSet> FilterMacros(const std::shared_ptr<const FMMacroSet> &set, TPredicate &&only)
+{
+	if(!set)
+		return {};
+	auto result = std::make_shared<FMMacroSet>(*set);
+	std::erase_if(result->macros, [&only](const FMMacro &macro) { return !only(macro.target); });
+	if(result->macros.empty())
+		return {};
+	return result;
+}
+
+// Арпеджио и высота — для любого чипа.
+inline std::shared_ptr<const FMMacroSet> PitchMacros(const std::shared_ptr<const FMMacroSet> &set)
+{
+	return FilterMacros(set, [](uint8 target) { return target == FMMacro::Arpeggio || target == FMMacro::Pitch; });
+}
+
+// Между YM2612, YM2151 и YM2414: без LFO, шума и фиксированной частоты — они у чипов разные.
+inline std::shared_ptr<const FMMacroSet> PortableMacros(const std::shared_ptr<const FMMacroSet> &set)
+{
+	return FilterMacros(set, [](uint8 target)
+	{
+		if(target >= FMMacro::OperatorBase)
+			return target % FMMacro::OperatorStep != FMMacro::DT2 && target % FMMacro::OperatorStep < FMMacro::SSG;
+		return target == FMMacro::Arpeggio || target == FMMacro::Pitch || target == FMMacro::Algorithm || target == FMMacro::Feedback || target == FMMacro::Pan || target == FMMacro::KeyMask;
+	});
 }
 
 OPENMPT_NAMESPACE_END

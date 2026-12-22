@@ -368,6 +368,7 @@ inline uint8 ConvertSample(ModSample &sample, bool toOPM, bool adjustLevel = tru
 	sample.isOPZ = false;
 	sample.opz = {};
 	sample.opzTrack = {};
+	sample.fmMacroSet = PortableMacros(sample.fmMacroSet);
 	return lost;
 }
 

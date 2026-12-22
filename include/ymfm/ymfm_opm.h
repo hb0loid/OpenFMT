@@ -176,6 +176,9 @@ public:
 	uint32_t lfo_reset() const                       { return byte(0x01, 1, 1); }
 	uint32_t noise_frequency() const                 { return byte(0x0f, 0, 5) ^ 0x1f; }
 	uint32_t noise_enable() const                    { return byte(0x0f, 7, 1); }
+	// OpenFMT: the real chip plays noise on voice 8 only; our voices are allocated dynamically
+	uint32_t noise_channel() const                   { return m_noise_channel; }
+	void set_noise_channel(uint32_t channel)         { m_noise_channel = uint8_t(channel); }
 	uint32_t timer_a_value() const                   { return word(0x10, 0, 8, 0x11, 0, 2); }
 	uint32_t timer_b_value() const                   { return byte(0x12, 0, 8); }
 	uint32_t csm() const                             { return byte(0x14, 7, 1); }
@@ -235,6 +238,7 @@ protected:
 	uint8_t m_noise_counter;              // noise counter
 	uint8_t m_noise_state;                // latched noise state
 	uint8_t m_noise_lfo;                  // latched LFO noise value
+	uint8_t m_noise_channel = 7;          // OpenFMT: voice that plays noise
 	uint8_t m_lfo_am;                     // current LFO AM value
 	uint8_t m_regdata[REGISTERS];         // register data
 	int16_t m_lfo_waveform[4][LFO_WAVEFORM_LENGTH]; // LFO waveforms; AM in low 8, PM in upper 8
@@ -273,6 +277,8 @@ public:
 	void set_env_counter(uint32_t value) { m_fm.set_env_counter(value); }
 	// OpenFMT: envelope state for the editors
 	fm_engine *debug_engine() { return &m_fm; }
+	// OpenFMT: voice that plays noise
+	void set_noise_channel(uint32_t channel) { m_fm.regs().set_noise_channel(channel); }
 
 	// read access
 	uint8_t read_status();

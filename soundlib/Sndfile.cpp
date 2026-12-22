@@ -979,7 +979,7 @@ void CSoundFile::ResetPlayPos()
 	m_PlayState.m_nGlobalVolume = m_nDefaultGlobalVolume;
 	m_PlayState.m_furnaceArpSpeed = 0;
 	m_PlayState.m_fmLfoSpeed = -1;
-	m_PlayState.m_fmOpmLfo = -1;
+	m_PlayState.m_fmOpmLfo = m_PlayState.m_fmNoise = -1;
 	m_PlayState.m_fmExtSeek = {};
 	m_PlayState.m_ftReset = true;
 	m_PlayState.m_nMusicSpeed = Order().GetDefaultSpeed();

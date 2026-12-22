@@ -22,6 +22,8 @@ struct YM2612Preset
 	bool opz = false;  // инструмент YM2414 (тогда opm тоже стоит)
 	OPZExtra opzExtra{};
 	OPZTrack opzTrack{};
+	std::shared_ptr<const PSGPatch> sequences;  // ModSample::fmMacros
+	std::shared_ptr<const FMMacroSet> macros;   // ModSample::fmMacroSet
 };
 
 YM2612PresetFormat GetYM2612PresetFormat(std::string_view extension);

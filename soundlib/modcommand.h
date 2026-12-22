@@ -165,6 +165,7 @@ enum EffectCommand : uint8
 	// Параметр OPL (Furnace), всегда с продолжением #xx на следующей строке:
 	// xy — x поле (OPLParam), y оператор 1–4 (0 — все); #xx — значение.
 	CMD_OPL                = 99,
+	CMD_FM_NOISE           = 100, // шум вместо четвёртого оператора YM2151 (10xx у Furnace): 00 — выключен, 01–20 — частота
 	MAX_EFFECTS
 };
 

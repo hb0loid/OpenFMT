@@ -153,10 +153,8 @@ struct ModChannel
 		struct TLState
 		{
 			const ModSample *sample = nullptr;
-			int32 position = 0;
-			uint16 wait = 0;
-			uint8 stage = 0;
-			bool first = true, released = false;
+			FurnaceMacroState state;
+			bool released = false;
 			int Tick();
 		} tl;
 		// Когда (в секундах от начала, по счёту перемотки) на канале нажата

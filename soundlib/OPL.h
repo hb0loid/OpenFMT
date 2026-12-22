@@ -136,6 +136,8 @@ public:
 	void FMLfoSpeed(uint8 speed);
 	// Частота LFO YM2151 (LFRQ); 0 держит LFO в сбросе, как 1700 у Furnace.
 	void FMOpmLfo(uint8 rate);
+	// Шум YM2151 на канале: 0 — выключен, 1–32 — частота.
+	void FMNoise(CHANNELINDEX c, uint8 value);
 	// Фаза LFO YM2612 после перемотки: счётчик чипа и его ход за seconds.
 	void FMLfoCounter(uint32 counter);
 	// Время песни в выходных отсчётах — для общих счётчиков чипов после перемотки.
@@ -224,15 +226,20 @@ protected:
 	};
 	std::array<ChannelPatch, MAX_CHANNELS> m_chanPatch;
 
-	// Макросы Furnace у голосов OPL, по каналу трекера.
+	// Макросы Furnace у голосов OPL, YM и OFM8, по каналу трекера.
 	struct MacroVoice
 	{
 		std::shared_ptr<const PSGPatch> patch;
 		std::array<PSGMacroState, PSGPatch::Count> state{};
+		std::shared_ptr<const FMMacroSet> set;
+		std::vector<FurnaceMacroState> setState;
 		bool keyed = false, released = false;
-		int32 pitchOffset = 0;
+		int32 arpeggio = 0, pitchOffset = 0;
+		std::array<int32, 4> opArpeggio{}, opPitch{};  // Операторы YM2414 со своей высотой
+		bool Active() const { return patch || set; }
 	};
 	std::array<MacroVoice, MAX_CHANNELS> m_macros;
+	void SetMacros(CHANNELINDEX c, const ModSample &sample);
 	uint32 ApplyMacros(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool &restart);
 
 	std::array<bool, OPL_ALL_CHANNELS> m_voicePending{};

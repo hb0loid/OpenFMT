@@ -1031,6 +1031,8 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 		sample.opzTrack = preset->opzTrack;
 		sample.opn2 = preset->patch;
 		sample.fmLfo = preset->lfo;
+		sample.fmMacros = preset->sequences;
+		sample.fmMacroSet = preset->macros;
 		m_sndFile.m_szNames[m_nSample] = preset->name;
 		m_sndFile.InitOPL();
 		bOk = true;

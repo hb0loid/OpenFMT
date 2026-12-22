@@ -149,6 +149,7 @@ static constexpr MPTEffectInfo gFXInfo[] =
 	{CMD_FM_LFO_SPEED, 0, 0, 0x27, MOD_TYPE_MPT, _T("FM LFO Speed (00 = off, 1x = speed, 2x = restart)")},
 	{CMD_FM_KEYOFF, 0, 0, 0, MOD_TYPE_MPT, _T("FM Key Off (tick)")},
 	{CMD_FM_OPM_LFO, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FM YM2151 LFO Frequency (00 = stop)")},
+	{CMD_FM_NOISE, 0, 0, 0x20, MOD_TYPE_MPT, _T("FM YM2151 Noise (00 = off, 01-20 = frequency)")},
 	{CMD_FT_GROOVE, 0, 0, 0x3F, MOD_TYPE_MPT, _T("FT Groove")},
 	{CMD_FT_HALT, 0, 0, 0x00, MOD_TYPE_MPT, _T("FT Halt")},
 	{CMD_FT_VOLUME, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Length Counter / Envelope")},
@@ -332,6 +333,7 @@ EffectInfo::EffectGroup EffectInfo::GroupOfCommand(EffectCommand command)
 	case CMD_FM_LFO_SPEED:
 	case CMD_FM_KEYOFF:
 	case CMD_FM_OPM_LFO:
+	case CMD_FM_NOISE:
 		return EffectGroup::FM;
 	case CMD_FM_EXT_DECAY:
 	case CMD_FM_EXT_DECAY2:
@@ -488,7 +490,8 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 	case CMD_SSG_ENV_HI:
 	case CMD_SSG_ENV_LO: return ay;
 	case CMD_FM_LFO_SPEED: return opn;
-	case CMD_FM_OPM_LFO: return opm;
+	case CMD_FM_OPM_LFO:
+	case CMD_FM_NOISE: return opm;
 	case CMD_FM_EXT_DECAY:
 	case CMD_FM_EXT_DECAY2:
 	case CMD_FM_EXT_VOLUME:

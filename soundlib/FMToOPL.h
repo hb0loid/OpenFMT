@@ -699,9 +699,11 @@ inline double LouderDb(const ModSample &sample, const std::array<uint16, ChipKin
 inline void Apply(ModSample &sample, const Result &result)
 {
 	const auto macros = sample.fmMacros;
+	const auto pitchMacros = PitchMacros(sample.fmMacroSet);
 	sample.SetAdlib(true, result.first);
 	sample.fmOpMute = 0;  // операторы другие
 	sample.fmMacros = macros;
+	sample.fmMacroSet = pitchMacros;
 	if(result.fourOp)
 		sample.oplPair = std::make_shared<OPLPatch>(result.second);
 	sample.oplExtra = result.release;

@@ -1053,7 +1053,7 @@ void fm_channel<RegisterType>::output_4op(output_data &output, uint32_t rshift, 
 	// compute the 14-bit volume/value of operator 4; this could be a noise
 	// value on the OPM; all algorithms consume OP4 output at a minimum
 	int32_t result;
-	if (m_regs.noise_enable() && m_choffs == 7)
+	if (m_regs.noise_enable() && m_choffs == m_regs.noise_channel()) // OpenFMT: selectable voice
 		result = m_op[3]->compute_noise_volume(am_offset);
 	else
 	{

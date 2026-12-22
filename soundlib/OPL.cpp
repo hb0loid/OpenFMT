@@ -477,20 +477,23 @@ void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beating
 	if(m_ofm8 && m_ofm8->HasChannel(c))
 	{
 		bool restart = false;
-		if(m_macros[c].patch && milliHertz)
+		if(m_macros[c].Active() && milliHertz)
 			milliHertz = ApplyMacros(c, milliHertz, keyOff, restart);
 		m_ofm8->Frequency(c, milliHertz, keyOff, restart);
 		return;
 	}
 	if(m_opn2 && m_opn2->HasChannel(c))
 	{
-		// Макросы есть только у инструментов, переведённых с OPL.
 		bool restart = false;
-		if(m_macros[c].patch && milliHertz)
+		uint32 trackMilliHertz = 0;
+		if(m_macros[c].Active() && milliHertz)
+		{
+			trackMilliHertz = milliHertz;
 			milliHertz = ApplyMacros(c, milliHertz, keyOff, restart);
+		}
 		if(restart && !keyOff)
-			m_opn2->Frequency(c, milliHertz, true);
-		if(m_opn2->Frequency(c, milliHertz, keyOff))
+			m_opn2->Frequency(c, milliHertz, true, trackMilliHertz);
+		if(m_opn2->Frequency(c, milliHertz, keyOff, trackMilliHertz))
 			return;
 	}
 	uint8 oplCh = GetVoice(c);
@@ -504,7 +507,7 @@ void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beating
 	if(m_opl == nullptr) return;
 
 	bool restart = false;
-	if(m_macros[c].patch && milliHertz)
+	if(m_macros[c].Active() && milliHertz)
 		milliHertz = ApplyMacros(c, milliHertz, keyOff, restart);
 
 	m_voicePending[oplCh] = false;
@@ -554,7 +557,6 @@ void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beating
 uint32 OPL::ApplyMacros(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool &restart)
 {
 	auto &voice = m_macros[c];
-	const PSGPatch &patch = *voice.patch;
 	restart = false;
 	if(keyOff)
 		voice.released = true;
@@ -564,28 +566,91 @@ uint32 OPL::ApplyMacros(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool &re
 		voice.keyed = true;
 		voice.released = false;
 		voice.state = {};
-		for(size_t i = 0; i < PSGPatch::Count; i++)
-			voice.state[i].wait = patch.macros[i].delay;
-		voice.pitchOffset = 0;
+		voice.setState.assign(voice.set ? voice.set->macros.size() : 0, {});
+		voice.arpeggio = voice.pitchOffset = 0;
+		voice.opArpeggio.fill(0);
+		voice.opPitch.fill(0);
 	}
 	if(!voice.keyed)
 		return milliHertz;
-	static constexpr PSGPatch::Macro used[] = {PSGPatch::Arpeggio, PSGPatch::Pitch, PSGPatch::Reset};
-	std::array<bool, PSGPatch::Count> changed{};
-	for(auto i : used)
-		changed[i] = voice.state[i].Tick(patch.macros[i], voice.released);
-	if(changed[PSGPatch::Pitch])
+
+	const auto addPitch = [](int32 &pitch, int32 value, bool relative)
 	{
-		const int64 offset = voice.state[PSGPatch::Pitch].value;
-		const int64 pitch = offset + (patch.macros[PSGPatch::Pitch].relative ? voice.pitchOffset : 0);
-		voice.pitchOffset = static_cast<int32>(std::clamp<int64>(pitch, -131071, 131071));
+		pitch = static_cast<int32>(std::clamp<int64>(static_cast<int64>(value) + (relative ? pitch : 0), -131071, 131071));
+	};
+	if(voice.patch)
+	{
+		const PSGPatch &patch = *voice.patch;
+		static constexpr PSGPatch::Macro used[] = {PSGPatch::Arpeggio, PSGPatch::Pitch, PSGPatch::Reset};
+		std::array<bool, PSGPatch::Count> changed{};
+		for(auto i : used)
+		{
+			changed[i] = voice.state[i].Tick(patch.macros[i], voice.released);
+			// Задержка макроса у Furnace — это сколько тиков держится первое значение.
+			if(triggered && changed[i] && patch.macros[i].delay)
+				voice.state[i].wait = patch.macros[i].delay;
+		}
+		if(changed[PSGPatch::Arpeggio])
+			voice.arpeggio = voice.state[PSGPatch::Arpeggio].value;
+		if(changed[PSGPatch::Pitch])
+			addPitch(voice.pitchOffset, voice.state[PSGPatch::Pitch].value, patch.macros[PSGPatch::Pitch].relative);
+		restart = !triggered && changed[PSGPatch::Reset] && voice.state[PSGPatch::Reset].value == 1;
 	}
-	restart = !triggered && changed[PSGPatch::Reset] && voice.state[PSGPatch::Reset].value == 1;
-	const int32 arp = voice.state[PSGPatch::Arpeggio].value;
-	const bool fixed = ((arp < 0) != ((arp & 0x40000000) != 0));
-	const int32 semitones = std::clamp(fixed ? (arp ^ 0x40000000) : arp, -128, 180);
-	const double frequency = (fixed ? 16351.6 : static_cast<double>(milliHertz)) * std::exp2((semitones + voice.pitchOffset / 128.0) / 12.0);
-	return static_cast<uint32>(std::clamp(std::lround(frequency), 1l, 0x7FFFFFFFl));
+
+	uint8 opArpeggio = 0, opPitch = 0;  // У каких операторов в этом тике новое значение
+	for(size_t i = 0; voice.set && i < voice.setState.size() && i < voice.set->macros.size(); i++)
+	{
+		const FMMacro &macro = voice.set->macros[i];
+		int32 value = 0;
+		if(!voice.setState[i].Tick(macro, voice.released, value))
+			continue;
+		const size_t op = (macro.target - FMMacro::OperatorBase) / FMMacro::OperatorStep;
+		const uint8 what = macro.target % FMMacro::OperatorStep;
+		if(macro.target == FMMacro::Arpeggio)
+		{
+			voice.arpeggio = value;
+		} else if(macro.target == FMMacro::Pitch)
+		{
+			addPitch(voice.pitchOffset, value, macro.relative);
+		} else if(macro.target >= FMMacro::OperatorBase && op < 4 && what == FMMacro::OpArpeggio)
+		{
+			voice.opArpeggio[op] = value;
+			opArpeggio |= 1u << op;
+		} else if(macro.target >= FMMacro::OperatorBase && op < 4 && what == FMMacro::OpPitch)
+		{
+			addPitch(voice.opPitch[op], value, macro.relative);
+			opPitch |= 1u << op;
+		} else if(m_opn2)
+		{
+			// После отпускания маска операторов ключ не трогает.
+			if(macro.target != FMMacro::KeyMask || !voice.released)
+				m_opn2->ApplyMacro(c, macro.target, value, voice.set->keepLevels);
+		}
+	}
+
+	// Арпеджио — полутоны от ноты или своя нота (бит 30), высота — в 1/128 полутона.
+	const auto frequency = [milliHertz](int32 arpeggio, int32 pitch)
+	{
+		const bool fixed = ((arpeggio < 0) != ((arpeggio & 0x40000000) != 0));
+		const int32 semitones = std::clamp(fixed ? (arpeggio ^ 0x40000000) : arpeggio, -128, 180);
+		return (fixed ? 16351.6 : static_cast<double>(milliHertz)) * std::exp2((semitones + pitch / 128.0) / 12.0);
+	};
+	for(uint8 op = 0; op < 4 && m_opn2 && (opArpeggio | opPitch); op++)
+	{
+		// Чего у оператора в этом тике нет, то он берёт у канала (tx81z.cpp).
+		const uint8 bit = 1u << op;
+		if((opArpeggio | opPitch) & bit)
+			m_opn2->OperatorFrequency(c, op, frequency((opArpeggio & bit) ? voice.opArpeggio[op] : voice.arpeggio, (opPitch & bit) ? voice.opPitch[op] : voice.pitchOffset) / 1000.0);
+	}
+	return static_cast<uint32>(std::clamp(std::lround(frequency(voice.arpeggio, voice.pitchOffset)), 1l, 0x7FFFFFFFl));
+}
+
+
+void OPL::SetMacros(CHANNELINDEX c, const ModSample &sample)
+{
+	m_macros[c].patch = sample.fmMacros;
+	m_macros[c].set = sample.fmMacroSet;
+	m_macros[c].keyed = false;
 }
 
 
@@ -815,8 +880,7 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 			m_ofm8 = std::make_unique<OFM8>(m_sampleRate, m_songFrames);
 		if(!m_ofm8->HasChannel(c))
 			NoteCut(c);
-		m_macros[c].patch = sample.fmMacros;
-		m_macros[c].keyed = false;
+		SetMacros(c, sample);
 		m_ofm8->Patch(c, sample.ofm8, sample.fmOpMute);
 		return;
 	}
@@ -867,15 +931,13 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 			if(!m_opn2->HasChannel(c))
 				NoteCut(c);
 		}
-		m_macros[c].patch = sample.fmMacros;
-		m_macros[c].keyed = false;
+		SetMacros(c, sample);
 		m_opn2->Patch(c, sample);
 	} else
 	{
 		if(m_opn2)
 			m_opn2->NoteCut(c, true);
-		m_macros[c].patch = sample.fmMacros;
-		m_macros[c].keyed = false;
+		SetMacros(c, sample);
 		auto &state = m_chanPatch[c];
 		const bool fourOp = sample.oplPair != nullptr;
 		const OPLPatch pair = fourOp ? *sample.oplPair : OPLPatch{};
@@ -1055,6 +1117,16 @@ void OPL::FMOpmLfo(uint8 rate)
 	if(!m_ofm8)
 		m_ofm8 = std::make_unique<OFM8>(m_sampleRate, m_songFrames);
 	m_ofm8->OpmLfo(rate);
+}
+
+
+void OPL::FMNoise(CHANNELINDEX c, uint8 value)
+{
+	if(m_logger)
+		return;
+	if(!m_opn2)
+		m_opn2 = std::make_unique<OPN2>(m_sampleRate, m_songFrames);
+	m_opn2->Noise(c, value);
 }
 
 

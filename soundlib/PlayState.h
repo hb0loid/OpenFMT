@@ -83,6 +83,8 @@ public:
 	uint32 m_fmLfoCounter = 0;    // Счётчик LFO YM2612 по счёту перемотки на момент m_fmLfoTime
 	double m_fmLfoTime = 0.0;
 	int16 m_fmOpmLfo = -1;        // Частота LFO YM2151 после `%xx`; -1 — не менялась
+	int16 m_fmNoise = -1;         // Шум YM2151 после `@xx` и чей он; -1 — не менялся
+	CHANNELINDEX m_fmNoiseChannel = 0;
 	// Channel 3 operator effects modify one shared voice, in song order.
 	struct FMExtSeek
 	{

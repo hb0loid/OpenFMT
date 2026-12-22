@@ -146,6 +146,7 @@ void ModSample::Initialize(MODTYPE type)
 	psg.reset();
 	ofm8.reset();
 	fmMacros.reset();
+	fmMacroSet.reset();
 	oplPair.reset();
 	oplExtra = NoOPLVoiceExtra;
 	opn2 = {};
@@ -678,6 +679,7 @@ void ModSample::SetAdlib(bool enable, OPLPatch patch)
 	psg.reset();
 	ofm8.reset();
 	fmMacros.reset();
+	fmMacroSet.reset();
 	oplPair.reset();
 	oplExtra = NoOPLVoiceExtra;
 	if(!enable && uFlags[CHN_ADLIB])

@@ -18,6 +18,7 @@
 
 #include "openmpt/all/BuildSettings.hpp"
 
+#include "ModSample.h"
 #include "Snd_defs.h"
 #include "../common/FileReader.h"
 
@@ -158,6 +159,48 @@ inline bool ReadOPZExtra(FileReader &file, OPZExtra &extra, OPZTrack &track)
 	return true;
 }
 
+inline std::shared_ptr<const FMMacroSet> ReadFMMacroSet(FileReader &file)
+{
+	if(!file.ReadMagic("FMRM") || !file.CanRead(3))
+		return {};
+	auto set = std::make_shared<FMMacroSet>();
+	set->keepLevels = (file.ReadUint8() & 1) != 0;
+	const auto count = file.ReadUint16LE();
+	for(size_t n = 0; n < count && file.CanRead(8); n++)
+	{
+		const auto [target, flags, loop, release, delay, speed, width, length] = file.ReadArray<uint8, 8>();
+		if(width > 4 || !file.CanRead(length * width))
+			break;
+		const uint8 mode = flags & 3;
+		FMMacro macro;
+		macro.target = target;
+		macro.instantRelease = (flags & 4) != 0;
+		macro.relative = (flags & 8) != 0;
+		macro.loop = loop;
+		macro.release = release;
+		macro.delay = delay;
+		macro.speed = std::max(uint8(1), speed);
+		macro.values.reserve(length);
+		for(size_t i = 0; i < length; ++i)
+			macro.values.push_back(width == 1 ? file.ReadInt8() : width == 2 ? file.ReadInt16LE() : file.ReadInt32LE());
+		if(mode > FMLevelMacro::LFO || length < FMMacro::MinLength(mode))
+			continue;
+		macro.mode = static_cast<FMLevelMacro::Mode>(mode);
+		set->macros.push_back(std::move(macro));
+	}
+	if(set->macros.empty())
+		return {};
+	return set;
+}
+
+// Макросы инструмента в файле сэмпла или инструмента — с метками в конце патча.
+inline void ReadInstrumentMacros(FileReader &file, ModSample &sample)
+{
+	if(file.ReadMagic("OFMM"))
+		sample.fmMacros = ReadPSGPatch(file);
+	sample.fmMacroSet = ReadFMMacroSet(file);
+}
+
 inline bool HasOPZTrack(const OPZTrack &track)
 {
 	return track[0] || track[4] || track[8] || track[12];  // режим каждого оператора
@@ -225,6 +268,50 @@ inline size_t WritePSGPatch(std::ostream &file, const PSGPatch &patch)
 			bytes += 3 + notes * 2u;
 		}
 	}
+	return bytes;
+}
+
+inline size_t WriteFMMacroSet(std::ostream &file, const FMMacroSet &set)
+{
+	const auto count = mpt::saturate_cast<uint16>(set.macros.size());
+	mpt::IO::WriteRaw(file, "FMRM", 4);
+	mpt::IO::WriteIntLE(file, static_cast<uint8>(set.keepLevels ? 1 : 0));
+	mpt::IO::WriteIntLE(file, count);
+	size_t bytes = 7;
+	for(size_t n = 0; n < count; n++)
+	{
+		const FMMacro &macro = set.macros[n];
+		const auto length = mpt::saturate_cast<uint8>(macro.values.size());
+		uint8 width = 1;
+		for(const int32 value : macro.values)
+			width = std::max(width, static_cast<uint8>(value == static_cast<int8>(value) ? 1 : value == static_cast<int16>(value) ? 2 : 4));
+		const uint8 flags = macro.mode | (macro.instantRelease ? 4 : 0) | (macro.relative ? 8 : 0);
+		const uint8 header[] = {macro.target, flags, macro.loop, macro.release, macro.delay, macro.speed, width, length};
+		mpt::IO::WriteRaw(file, header, sizeof(header));
+		for(size_t i = 0; i < length; ++i)
+		{
+			if(width == 1)
+				mpt::IO::WriteIntLE(file, static_cast<int8>(macro.values[i]));
+			else if(width == 2)
+				mpt::IO::WriteIntLE(file, static_cast<int16>(macro.values[i]));
+			else
+				mpt::IO::WriteIntLE(file, macro.values[i]);
+		}
+		bytes += sizeof(header) + length * size_t(width);
+	}
+	return bytes;
+}
+
+inline size_t WriteInstrumentMacros(std::ostream &file, const ModSample &sample)
+{
+	size_t bytes = 0;
+	if(sample.fmMacros)
+	{
+		mpt::IO::WriteRaw(file, "OFMM", 4);
+		bytes += 4 + WritePSGPatch(file, *sample.fmMacros);
+	}
+	if(sample.fmMacroSet)
+		bytes += WriteFMMacroSet(file, *sample.fmMacroSet);
 	return bytes;
 }
 #endif

@@ -2368,9 +2368,7 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 			{
 				sample.SetAdlib(true);
 				sample.ofm8 = std::move(patch);
-				// Макросы высоты и арпеджио инструмента, переведённого с OPL.
-				if(file.ReadMagic("OFMM"))
-					sample.fmMacros = ReadPSGPatch(file);
+				ReadInstrumentMacros(file, sample);
 			}
 		} else if(chipFormat == FmtPSGSample)
 		{
@@ -2403,6 +2401,7 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 					}
 					sample.fmLevelMacro = ReadFMLevelMacro(file);
 					sample.isOPZ = sample.isOPM && ReadOPZExtra(file, sample.opz, sample.opzTrack);
+					ReadInstrumentMacros(file, sample);
 				}
 			}
 		} else
@@ -2417,6 +2416,7 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 			OPLVoiceExtra extra;
 			if(file.ReadMagic("OPLX") && file.ReadArray(extra))
 				sample.oplExtra = extra;
+			ReadInstrumentMacros(file, sample);
 		}
 		InitOPL();
 		if(!SupportsOPL())
@@ -2577,7 +2577,7 @@ static size_t WriteOPLVoice(std::ostream &f, const ModSample &sample)
 		mpt::IO::WriteRaw(f, sample.oplExtra.data(), sample.oplExtra.size());
 		written += 4 + sample.oplExtra.size();
 	}
-	return written;
+	return written + WriteInstrumentMacros(f, sample);
 }
 
 
@@ -2585,13 +2585,7 @@ static size_t WriteOFM8Voice(std::ostream &f, const ModSample &sample)
 {
 	const auto bytes = sample.ofm8->Serialize();
 	mpt::IO::WriteRaw(f, bytes.data(), bytes.size());
-	size_t written = bytes.size();
-	if(sample.fmMacros)
-	{
-		mpt::IO::WriteRaw(f, "OFMM", 4);
-		written += 4 + WritePSGPatch(f, *sample.fmMacros);
-	}
-	return written;
+	return bytes.size() + WriteInstrumentMacros(f, sample);
 }
 
 
@@ -2643,6 +2637,7 @@ bool CSoundFile::SaveITSSample(SAMPLEINDEX smp, std::ostream &f) const
 			WriteFMLevelMacro(f, *sample.fmLevelMacro);
 		if(sample.isOPZ)
 			WriteOPZExtra(f, sample.opz, sample.opzTrack);
+		WriteInstrumentMacros(f, sample);
 	}
 	else if(sample.uFlags[CHN_ADLIB])
 		WriteOPLVoice(f, sample);
@@ -2748,6 +2743,7 @@ bool CSoundFile::SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 				filePos += static_cast<uint32>(WriteFMLevelMacro(f, *chipSample.fmLevelMacro));
 			if(chipSample.isOPZ)
 				filePos += static_cast<uint32>(WriteOPZExtra(f, chipSample.opz, chipSample.opzTrack));
+			filePos += static_cast<uint32>(WriteInstrumentMacros(f, chipSample));
 		} else if(chipSample.uFlags[CHN_ADLIB])
 		{
 			filePos += static_cast<uint32>(WriteOPLVoice(f, chipSample));

@@ -77,92 +77,10 @@ int ModChannel::FurnaceSlide::TLState::Tick()
 	if(!sample || !sample->fmLevelMacro)
 		return -1;
 	const FMLevelMacro &macro = *sample->fmLevelMacro;
-	const auto &v = macro.values;
-	if(macro.mode == FMLevelMacro::Sequence)
-	{
-		if(released && macro.instantRelease && position < macro.release && macro.release < v.size())
-		{
-			position = macro.release;
-			wait = 0;
-		}
-	} else if(macro.mode == FMLevelMacro::ADSR && released && stage < 3)
-	{
-		stage = 3;
-		wait = 0;
-	}
-	if(wait)
-	{
-		--wait;
+	int32 level = 0;
+	if(!state.Tick(macro, released, level, 127))
 		return -1;
-	}
-	int32 level;
-	const bool start = first;
-	first = false;
-	wait = start && macro.delay ? macro.delay : macro.speed - 1;
-	if(macro.mode == FMLevelMacro::Sequence)
-	{
-		if(static_cast<size_t>(position) >= v.size())
-			return -1;
-		level = v[position++];
-		if(!released && position > macro.release)
-			position = macro.loop < macro.release ? macro.loop : macro.release;
-		if(static_cast<size_t>(position) == v.size() && macro.loop < v.size() && (macro.loop >= macro.release || macro.release >= v.size()))
-			position = macro.loop;
-		return level & 127;
-	}
-	// Furnace's INFO-era macros advance a normalized phase, independent of TL span.
-	const int32 low = std::min<uint16>(v[0], 127);
-	const int32 high = std::min<uint16>(v[1], 127);
-	const int32 span = std::abs(high - low) + 1;
-	const auto interpolate = [&](int32 phase, int32 range) {
-		const int32 offset = phase * span / range;
-		return std::clamp(low <= high ? low + offset : low - offset, std::min(low, high), std::max(low, high));
-	};
-	if(macro.mode == FMLevelMacro::ADSR)
-	{
-		const int32 sustain = std::min<uint16>(v[5], 255);
-		switch(stage)
-		{
-		case 0:
-			position += v[2];
-			if(position >= 255)
-			{
-				position = 255;
-				stage = 1;
-				wait = v[3];
-			}
-			break;
-		case 1:
-			position -= v[4];
-			if(position <= sustain)
-			{
-				position = sustain;
-				stage = 2;
-				wait = v[6];
-			}
-			break;
-		case 2:
-		case 3:
-			position -= v[stage == 2 ? 7 : 8];
-			if(position <= 0)
-			{
-				position = 0;
-				stage = 4;
-			}
-			break;
-		default: return -1;
-		}
-		return interpolate(position, 256);
-	}
-
-	position = ((start ? v[13] : position) + v[11]) & 1023;
-	switch(v[12] & 3)
-	{
-	case 0: return interpolate((position & 512) ? position ^ 1023 : position, 512);
-	case 1: return interpolate(position, 1024);
-	case 2: return (position & 512) ? high : low;
-	default: return -1;
-	}
+	return level & 127;
 }
 
 // Линия параметра идёт через все каналы паттерна: точки соседних строк могут стоять
@@ -301,7 +219,7 @@ public:
 		state->m_nGlobalVolume = sndFile.m_nDefaultGlobalVolume;
 		state->m_furnaceArpSpeed = 0;
 		state->m_fmLfoSpeed = -1;
-		state->m_fmOpmLfo = -1;
+		state->m_fmOpmLfo = state->m_fmNoise = -1;
 		state->m_fmExtSeek = {};
 		extSamples.fill(nullptr);
 		extChannels.fill(CHANNELINDEX_INVALID);
@@ -1439,6 +1357,10 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				} else if(chipCommand == CMD_FM_OPM_LFO)
 				{
 					playState.m_fmOpmLfo = chipParam;
+				} else if(chipCommand == CMD_FM_NOISE)
+				{
+					playState.m_fmNoise = chipParam;
+					playState.m_fmNoiseChannel = nChn;
 				} else if(chipCommand == CMD_ARP_SPEED && chipParam)
 				{
 					playState.m_furnaceArpSpeed = chipParam;
@@ -2072,7 +1994,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			m_PlayState.m_nGlobalVolume = m_nDefaultGlobalVolume;
 			m_PlayState.m_furnaceArpSpeed = 0;
 			m_PlayState.m_fmLfoSpeed = -1;
-			m_PlayState.m_fmOpmLfo = -1;
+			m_PlayState.m_fmOpmLfo = m_PlayState.m_fmNoise = -1;
 			m_PlayState.m_fmExtSeek = {};
 			m_PlayState.m_ftReset = true;
 		}
@@ -3315,6 +3237,12 @@ bool CSoundFile::ProcessEffects()
 					m_PlayState.m_fmOpmLfo = param;
 					if(m_opl)
 						m_opl->FMOpmLfo(static_cast<uint8>(param));
+				} else if(cmd == CMD_FM_NOISE)
+				{
+					m_PlayState.m_fmNoise = param;
+					m_PlayState.m_fmNoiseChannel = nChn;
+					if(m_opl)
+						m_opl->FMNoise(nChn, static_cast<uint8>(param));
 				}
 			}
 		}
@@ -4737,6 +4665,7 @@ bool CSoundFile::ProcessEffects()
 
 		case CMD_FM_LFO_SPEED:
 		case CMD_FM_OPM_LFO:
+		case CMD_FM_NOISE:
 		case CMD_ARP_SPEED:
 			// Уже учтено перед проходом по каналам.
 			break;
@@ -5112,6 +5041,8 @@ void CSoundFile::RestoreChipVoices()
 		// восстанавливается.
 		if(m_PlayState.m_fmOpmLfo >= 0)
 			m_opl->FMOpmLfo(static_cast<uint8>(m_PlayState.m_fmOpmLfo));
+		if(m_PlayState.m_fmNoise >= 0)
+			m_opl->FMNoise(m_PlayState.m_fmNoiseChannel, static_cast<uint8>(m_PlayState.m_fmNoise));
 		if(m_PlayState.m_fmLfoSpeed < 0)
 			return;
 		const auto speed = static_cast<uint8>(m_PlayState.m_fmLfoSpeed);

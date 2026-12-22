@@ -1018,6 +1018,143 @@ struct FMLevelMacro
 	uint8 loop = 255, release = 255, delay = 0, speed = 1;
 	bool instantRelease = false;
 };
+
+// Макрос инструмента YM, как у Furnace: каждый тик меняет что-то одно в голосе
+// или в чипе. Арпеджио, высота и сброс фазы в виде последовательностей живут
+// отдельно (ModSample::fmMacros), здесь — всё остальное.
+struct FMMacro
+{
+	// Макросы канала под номерами Furnace; макросы операторов 1–4 —
+	// OperatorBase + оператор * OperatorStep + Operator.
+	enum Target : uint8
+	{
+		Arpeggio = 1, Noise = 2, LfoWave = 3, Pitch = 4, LfoAMD = 5, LfoPMD = 6, LfoRate = 7,
+		Algorithm = 8, Feedback = 9, FMS = 10, AMS = 11, Pan = 12, KeyMask = 15,
+		Lfo2AMD = 16, Lfo2PMD = 17, Lfo2Rate = 18, Lfo2Wave = 19,
+		OperatorBase = 32, OperatorStep = 32,
+	};
+	// Последние три — у операторов YM2414 с фиксированной частотой: младшие
+	// биты частоты, а у идущих за нотой — своё арпеджио и своя высота.
+	enum Operator : uint8 { AM, AR, DR, MULT, RR, SL, TL, DT2, RS, DT, D2R, SSG, OpFnum = 20, OpArpeggio = 21, OpPitch = 22 };
+
+	std::vector<int32> values;
+	FMLevelMacro::Mode mode = FMLevelMacro::Sequence;
+	uint8 target = 0;
+	uint8 loop = 255, release = 255, delay = 0, speed = 1;
+	bool instantRelease = false;
+	bool relative = false;  // Высота копится от тика к тику
+
+	static constexpr uint8 ForOperator(size_t op, uint8 what) { return static_cast<uint8>(OperatorBase + op * OperatorStep + what); }
+	// Сколько значений нужно макросу такого вида.
+	static constexpr size_t MinLength(uint8 mode) { return mode == FMLevelMacro::LFO ? 14 : mode == FMLevelMacro::ADSR ? 9 : 1; }
+};
+struct FMMacroSet
+{
+	std::vector<FMMacro> macros;
+	bool keepLevels = false;  // Смена алгоритма макросом не пересчитывает уровни операторов
+};
+
+// Положение в макросе Furnace (macroInt.cpp): общий ход для макроса TL
+// третьего канала YM2612 и для макросов инструмента YM.
+struct FurnaceMacroState
+{
+	int32 position = 0;
+	uint16 wait = 0;
+	uint8 stage = 0;
+	bool first = true;
+
+	// Шаг на тик. true — у макроса новое значение. limit — потолок границ ADSR и LFO.
+	template<typename TMacro>
+	bool Tick(const TMacro &macro, bool released, int32 &value, int32 limit = int32_max)
+	{
+		const auto &v = macro.values;
+		if(macro.mode == FMLevelMacro::Sequence)
+		{
+			if(released && macro.instantRelease && position < macro.release && macro.release < v.size())
+			{
+				position = macro.release;
+				wait = 0;
+			}
+		} else if(macro.mode == FMLevelMacro::ADSR && released && stage < 3)
+		{
+			stage = 3;
+			wait = 0;
+		}
+		if(wait)
+		{
+			--wait;
+			return false;
+		}
+		const bool start = first;
+		first = false;
+		wait = start && macro.delay ? macro.delay : macro.speed - 1;
+		if(macro.mode == FMLevelMacro::Sequence)
+		{
+			if(static_cast<size_t>(position) >= v.size())
+				return false;
+			value = v[position++];
+			if(!released && position > macro.release)
+				position = macro.loop < macro.release ? macro.loop : macro.release;
+			if(static_cast<size_t>(position) == v.size() && macro.loop < v.size() && (macro.loop >= macro.release || macro.release >= v.size()))
+				position = macro.loop;
+			return true;
+		}
+		// Furnace's INFO-era macros advance a normalized phase, independent of the value span.
+		const int32 low = std::min(static_cast<int32>(v[0]), limit);
+		const int32 high = std::min(static_cast<int32>(v[1]), limit);
+		const int64 span = std::abs(static_cast<int64>(high) - low) + 1;
+		const auto interpolate = [&](int32 phase, int32 range) {
+			const int64 offset = phase * span / range;
+			value = static_cast<int32>(std::clamp<int64>(low <= high ? low + offset : low - offset, std::min(low, high), std::max(low, high)));
+			return true;
+		};
+		if(macro.mode == FMLevelMacro::ADSR)
+		{
+			const int32 sustain = std::clamp(static_cast<int32>(v[5]), 0, 255);
+			switch(stage)
+			{
+			case 0:
+				position += v[2];
+				if(position >= 255)
+				{
+					position = 255;
+					stage = 1;
+					wait = static_cast<uint16>(v[3]);
+				}
+				break;
+			case 1:
+				position -= v[4];
+				if(position <= sustain)
+				{
+					position = sustain;
+					stage = 2;
+					wait = static_cast<uint16>(v[6]);
+				}
+				break;
+			case 2:
+			case 3:
+				position -= v[stage == 2 ? 7 : 8];
+				if(position <= 0)
+				{
+					position = 0;
+					stage = 4;
+				}
+				break;
+			default: return false;
+			}
+			return interpolate(position, 256);
+		}
+
+		position = ((start ? v[13] : position) + v[11]) & 1023;
+		switch(v[12] & 3)
+		{
+		case 0: return interpolate((position & 512) ? position ^ 1023 : position, 512);
+		case 1: return interpolate(position, 1024);
+		case 2: value = (position & 512) ? high : low; return true;
+		default: return false;
+		}
+	}
+};
 using FMLfo = std::array<uint8, FMLfoFields>;
 inline constexpr FMLfo DefaultFMLfo = {0, 0, 0, 0, 0x7F, 0x7F, 0};
 inline constexpr OPN2Patch DefaultOPN2Patch = {

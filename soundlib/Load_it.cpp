@@ -1238,7 +1238,7 @@ bool CSoundFile::ReadIT(FileReader &file, ModLoadingFlags loadFlags)
 			if(chnMask[ch] & 8)
 			{
 				const auto [command, param] = patternData.ReadArray<uint8, 2>();
-				if((hasPSGHeader || GetType() == MOD_TYPE_MPT) && command >= 0x80 && command <= 0x80 + (CMD_OPL - CMD_PSG_NOISE) && command != 0x80 + (CMD_PC_RAMP - CMD_PSG_NOISE))
+				if((hasPSGHeader || GetType() == MOD_TYPE_MPT) && command >= 0x80 && command <= 0x80 + (CMD_FM_NOISE - CMD_PSG_NOISE) && command != 0x80 + (CMD_PC_RAMP - CMD_PSG_NOISE))
 				{
 					m.command = static_cast<ModCommand::COMMAND>(CMD_PSG_NOISE + command - 0x80);
 					m.param = param;
@@ -2057,7 +2057,7 @@ bool CSoundFile::SaveIT(std::ostream &f, const mpt::PathString &filename, bool c
 					// (играет так же), иначе он пропадал при сохранении.
 					const EffectCommand saveCommand = (chips && m_famiTracker && m->command == CMD_KEYOFF) ? CMD_FT_RELEASE : m->command;
 					// Команды чипов — подряд с 0x80; номер CMD_PC_RAMP (данные PC-ноты) пропускается.
-					if(chips && saveCommand >= CMD_PSG_NOISE && saveCommand <= CMD_OPL && saveCommand != CMD_PC_RAMP)
+					if(chips && saveCommand >= CMD_PSG_NOISE && saveCommand <= CMD_FM_NOISE && saveCommand != CMD_PC_RAMP)
 					{
 						command = static_cast<uint8>(0x80 + saveCommand - CMD_PSG_NOISE);
 						param = m->param;
@@ -2750,6 +2750,22 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 			mpt::IO::WriteIntLE<uint8>(f, 4);
 			mpt::IO::WriteRaw(f, data.data(), data.size());
 		}
+		// 9 — остальные макросы инструмента YM (или арпеджио и высота ADSR/LFO у других чипов).
+		for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
+		{
+			const ModSample &sample = Samples[smp];
+			if(!sample.fmMacroSet || sample.psg || !sample.uFlags[CHN_ADLIB])
+				continue;
+			std::ostringstream macros(std::ios::out | std::ios::binary);
+			WriteFMMacroSet(macros, *sample.fmMacroSet);
+			const std::string data = std::move(macros).str();
+			if(data.size() + 3 > uint16_max)
+				continue;
+			WriteModularHeader(f, MagicLE("FCSP"), static_cast<uint16>(data.size() + 3));
+			mpt::IO::WriteIntLE<uint16>(f, smp);
+			mpt::IO::WriteIntLE<uint8>(f, 9);
+			mpt::IO::WriteRaw(f, data.data(), data.size());
+		}
 		// 5 — вторая пара операторов голоса OPL3 в четыре оператора.
 		for(SAMPLEINDEX smp = 1; smp <= GetNumSamples(); smp++)
 		{
@@ -3136,6 +3152,10 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 						// Макросы к уже прочитанному патчу OPL: сам патч не трогаем.
 						if(auto patch = ReadPSGPatch(chunk); patch && sample.uFlags[CHN_ADLIB])
 							sample.fmMacros = std::move(patch);
+					} else if(kind == 9)
+					{
+						if(sample.uFlags[CHN_ADLIB] && !sample.psg)
+							sample.fmMacroSet = ReadFMMacroSet(chunk);
 					} else if(kind == 1 || kind == 2)
 					{
 						OPN2Patch patch;

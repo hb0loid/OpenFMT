@@ -273,10 +273,12 @@ inline bool Convert(ModSample &sample, const std::array<uint16, ChipKinds> &chip
 	if(source > 0.0 && target > 0.0)
 		patch.gain = GainUnits(patch.gain * 0.25 + 20.0 * std::log10(source / target));
 	const auto macros = sample.fmMacros;
+	const auto pitchMacros = PitchMacros(sample.fmMacroSet);
 	const uint8 mute = sample.fmOpMute;
 	patch.locked = sample.fmOpLock;
 	sample.SetAdlib(true);
 	sample.fmMacros = macros;
+	sample.fmMacroSet = pitchMacros;
 	sample.fmOpMute = mute;
 	sample.fmLfo = DefaultFMLfo;
 	sample.ofm8 = std::make_shared<const OFM8Patch>(patch);

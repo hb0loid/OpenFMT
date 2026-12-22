@@ -150,6 +150,7 @@ opz_registers::opz_registers() :
 		m_lfo_waveform[2][index] = am | (pm << 8);
 
 		// waveform 3 is noise; it is filled in dynamically
+		m_lfo_waveform[3][index] = 0;  // OpenFMT: первое значение читается раньше, чем пишется
 	}
 }
 

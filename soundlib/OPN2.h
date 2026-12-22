@@ -83,6 +83,7 @@ private:
 		FMOplKsl oplKsl{};
 		std::array<uint8, 4> kslAttenuation{};
 		uint32 milliHertz = 0;
+		uint32 trackMilliHertz = 0;  // Высота без макросов инструмента: за ней идут операторы YM2414
 		std::array<int16, 4> levels = {-1, -1, -1, -1};
 		CHANNELINDEX channel = CHANNELINDEX_INVALID;
 		// Последний отсчёт голоса для осциллографа по каналам.
@@ -95,6 +96,14 @@ private:
 		CHANNELINDEX lastChannel = CHANNELINDEX_INVALID;
 		uint8 volume = 63, modVolume = 63;
 		int8 panning = 0;
+		// Состояние, которое ведут макросы инструмента (FMMacro). Как у Furnace, оно
+		// живёт в канале: панорама — до смены панорамы канала, остальное — до
+		// смены инструмента.
+		int8 macroPan = -1;  // Бит 1 — левый выход, бит 0 — правый; -1 — панорама канала
+		uint8 keyMask = 0x0F;  // Какие операторы запускает нота
+		const ModSample *macroSample = nullptr;
+		OPZExtra sourceOpz{};  // Каким инструмент был на ноте: правка в редакторе перечитывается
+		FMLfo sourceLfo = DefaultFMLfo;
 		bool keyed = false, hasPlayed = false, muted = false;
 		uint32 strike = 0;
 		bool extDepthOverridden = false;
@@ -149,6 +158,12 @@ private:
 		std::array<uint8, 4> extBlock{};
 		std::array<double, 4> extPitch{};
 		uint8 extKeys = 0, extMuted = 0;
+		uint8 lfoWave = 0;  // Регистр 0x1B: форма LFO, у YM2414 в битах 2–3 — второго
+		// Шум YM2151: регистр 0x0F, чей он и какой голос его играет. Пока голос
+		// шума занят другим каналом, шум выключен.
+		uint8 noise = 0, noiseVoice = 0;
+		CHANNELINDEX noiseOwner = CHANNELINDEX_INVALID;
+		bool noiseHeld = false;
 
 		uint8 NumChannels() const { return isOPM ? OPMChannels : OPN2Channels; }
 		bool Exists() const { return opn != nullptr || opm != nullptr || opz != nullptr; }
@@ -173,6 +188,7 @@ protected:
 	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни
 	bool m_lfoRunning = false;  // Песня задала LFO командой
 	int16 m_opmLfo = -1;  // Частота LFO YM2151 после `%xx`; -1 — ведут инструменты
+	std::vector<std::pair<CHANNELINDEX, uint8>> m_pendingNoise;  // Шум, заданный до первой ноты канала
 	uint32 m_rate;
 
 	static void Write(Chip &chip, uint16 reg, uint8 value)
@@ -293,6 +309,10 @@ protected:
 		chip.extBlock.fill(0);
 		chip.extPitch.fill(0.0);
 		chip.extKeys = chip.extMuted = 0;
+		chip.lfoWave = 0;
+		chip.noise = chip.noiseVoice = 0;
+		chip.noiseOwner = CHANNELINDEX_INVALID;
+		chip.noiseHeld = false;
 		// LFO после сброса — как у Furnace: у YM2612 включён на самой медленной
 		// скорости (0x22 = 8), у YM2151 глубины AM и PM на максимуме, скорость 0,
 		// форма пила. Тогда инструмент с чувствительностью AMS/FMS качает
@@ -337,7 +357,8 @@ protected:
 			Write(chip, 0x18, lfo[FMLfoRate]);
 			Write(chip, 0x19, static_cast<uint8>(lfo[FMLfoAMD] & 0x7F));
 			Write(chip, 0x19, static_cast<uint8>(0x80 | (lfo[FMLfoPMD] & 0x7F)));
-			Write(chip, 0x1B, static_cast<uint8>(lfo[FMLfoWave] & 3));
+			chip.lfoWave = static_cast<uint8>((chip.lfoWave & 0x0C) | (lfo[FMLfoWave] & 3));
+			Write(chip, 0x1B, chip.lfoWave);
 		} else
 		{
 			Write(chip, 0x22, static_cast<uint8>(0x08 | (lfo[FMLfoRate] & 7)));
@@ -357,7 +378,8 @@ protected:
 		// uses full PMD; AMD=16 approximates the YM2612's upper AM levels.
 		Write(chip, 0x19, static_cast<uint8>(lfo[FMLfoAMD] & 127));
 		Write(chip, 0x19, static_cast<uint8>(0x80 | (lfo[FMLfoPMD] & 127)));
-		Write(chip, 0x1B, static_cast<uint8>(lfo[FMLfoWave] & 3));
+		chip.lfoWave = static_cast<uint8>((chip.lfoWave & 0x0C) | (lfo[FMLfoWave] & 3));
+		Write(chip, 0x1B, chip.lfoWave);
 	}
 
 	Slot *Find(CHANNELINDEX channel, Chip **owner = nullptr, uint8 *index = nullptr)
@@ -452,10 +474,19 @@ protected:
 
 	static void WriteKey(Chip &chip, uint8 channel, bool on)
 	{
+		const uint8 mask = on ? chip.slots[channel].keyMask : uint8(0);
 		if(chip.isOPM)
-			Write(chip, 0x08, static_cast<uint8>((on ? 0x78 : 0x00) | channel));
+			Write(chip, 0x08, static_cast<uint8>((mask << 3) | channel));
 		else
-			Write(chip, 0x28, static_cast<uint8>((on ? 0xF0 : 0x00) | (channel < 3 ? channel : (channel - 3) + 4)));
+			Write(chip, 0x28, static_cast<uint8>((mask << 4) | (channel < 3 ? channel : (channel - 3) + 4)));
+	}
+
+	// Выходы голоса: бит 1 — левый, бит 0 — правый.
+	static uint8 PanMask(const Slot &slot)
+	{
+		if(slot.macroPan >= 0)
+			return static_cast<uint8>(slot.macroPan);
+		return slot.panning < 0 ? uint8(2) : slot.panning > 0 ? uint8(1) : uint8(3);
 	}
 
 	void KeyOn(Chip &chip, uint8 channel, bool on)
@@ -499,18 +530,19 @@ protected:
 			// YM2414: бит 7 регистра 0x20 — правый выход, бит 0 регистра KF
 			// (0x30) — «оба»; без обоих звучит левый. Бит 6 занимать нельзя.
 			// Заглушённый голос молчит через уровни операторов.
-			Write(chip, ChannelRegister(chip, channel, 0x20), static_cast<uint8>(algorithmFeedback | (slot.panning >= 0 ? 0x80 : 0x00)));
+			Write(chip, ChannelRegister(chip, channel, 0x20), static_cast<uint8>(algorithmFeedback | ((PanMask(slot) & 1) ? 0x80 : 0x00)));
 			Write(chip, ChannelRegister(chip, channel, 0x30), OPZKeyFraction(slot, slot.opzKf));
 			Write(chip, ChannelRegister(chip, channel, 0x38), static_cast<uint8>(((slot.lfo[FMLfoFMS] & 7) << 4) | (slot.lfo[FMLfoAMS] & 3)));
 		} else if(chip.isOPM)
 		{
-			const uint8 outputs = slot.muted ? 0x00 : (slot.panning < 0 ? 0x40 : slot.panning > 0 ? 0x80 : 0xC0);
+			const uint8 pan = PanMask(slot);
+			const uint8 outputs = slot.muted ? uint8(0) : static_cast<uint8>(((pan & 2) << 5) | ((pan & 1) << 7));
 			Write(chip, ChannelRegister(chip, channel, 0x20), static_cast<uint8>(algorithmFeedback | outputs));
 			// Чувствительность канала к LFO: PMS в битах 4-6, AMS в битах 0-1.
 			Write(chip, ChannelRegister(chip, channel, 0x38), static_cast<uint8>(((slot.lfo[FMLfoFMS] & 7) << 4) | (slot.lfo[FMLfoAMS] & 3)));
 		} else
 		{
-			const uint8 outputs = slot.muted ? 0x00 : (slot.panning < 0 ? 0x80 : slot.panning > 0 ? 0x40 : 0xC0);
+			const uint8 outputs = slot.muted ? uint8(0) : static_cast<uint8>(PanMask(slot) << 6);
 			Write(chip, ChannelRegister(chip, channel, 0xB0), algorithmFeedback);
 			// Тот же регистр, что панорама: AMS в битах 4-5, FMS в битах 0-2.
 			Write(chip, ChannelRegister(chip, channel, 0xB4), static_cast<uint8>(outputs | ((slot.lfo[FMLfoAMS] & 3) << 4) | (slot.lfo[FMLfoFMS] & 7)));
@@ -519,7 +551,8 @@ protected:
 
 	static uint8 OPZKeyFraction(const Slot &slot, uint8 kf)
 	{
-		return static_cast<uint8>((kf & 0xFC) | (slot.panning == 0 ? 1 : 0));
+		const uint8 pan = PanMask(slot);
+		return static_cast<uint8>((kf & 0xFC) | ((pan == 0 || pan == 3) ? 1 : 0));
 	}
 
 	// The original OPL channel frequency sets KSL, not an operator harmonic.
@@ -596,6 +629,18 @@ protected:
 		}
 	}
 
+	static void WriteOperator(Chip &chip, uint8 channel, size_t op, size_t reg)
+	{
+		// У YM2414 бит 5 регистра KS/AR — фиксированная частота оператора.
+		const uint8 mask = (chip.isOPZ && reg == 2) ? uint8(0xFF) : chip.isOPM ? OPMRegisterMask[reg] : OPN2RegisterMask[reg];
+		Write(chip, OperatorRegister(chip, channel, op, reg), chip.slots[channel].patch[1 + op * 7 + reg] & mask);
+	}
+
+	static void WriteOPZWave(Chip &chip, uint8 channel, size_t op)
+	{
+		Write(chip, OperatorRegister(chip, channel, op, 0), static_cast<uint8>(0x80 | (chip.slots[channel].opz[op] & 0x7F)));
+	}
+
 	void WritePatch(Chip &chip, uint8 channel)
 	{
 		const Slot &slot = chip.slots[channel];
@@ -604,24 +649,34 @@ protected:
 		{
 			for(size_t reg = 0; reg < registers; reg++)
 			{
-				if(reg == LevelRegister)
-					continue;  // Written by WriteLevels, which folds in the channel volume
-				// У YM2414 бит 5 регистра KS/AR — фиксированная частота оператора.
-				const uint8 mask = (chip.isOPZ && reg == 2) ? uint8(0xFF) : chip.isOPM ? OPMRegisterMask[reg] : OPN2RegisterMask[reg];
-				Write(chip, OperatorRegister(chip, channel, op, reg), slot.patch[1 + op * 7 + reg] & mask);
+				if(reg != LevelRegister)  // Written by WriteLevels, which folds in the channel volume
+					WriteOperator(chip, channel, op, reg);
 			}
 			if(chip.isOPZ)
 			{
 				// Второй банк YM2414: запись в 0x40 с битом 7 — форма волны и
 				// тонкий множитель, в 0xC0 с битом 5 — сдвиг огибающей и реверб.
-				Write(chip, OperatorRegister(chip, channel, op, 0), static_cast<uint8>(0x80 | (slot.opz[op] & 0x7F)));
+				WriteOPZWave(chip, channel, op);
 				Write(chip, OperatorRegister(chip, channel, op, 4), static_cast<uint8>(0x20 | (slot.opz[4 + op] & 0xC7)));
 			}
 		}
 		WriteLevels(chip, channel);
 		WriteAlgorithmAndPanning(chip, channel);
-		if(chip.isOPZ && slot.milliHertz)
+		if(chip.isOPZ && slot.trackMilliHertz)
 			WriteOPZTrack(chip, channel, slot);
+	}
+
+	// Фиксированная частота оператора YM2414: диапазон и восемь бит частоты.
+	static std::pair<int, int> OPZFixedFrequency(double hz)
+	{
+		int value = static_cast<int>(std::clamp(std::round(hz), 0.0, 65280.0));
+		int range = 0;
+		while(value > 0xFF)
+		{
+			value >>= 1;
+			range++;
+		}
+		return range > 7 ? std::pair{7, 0xFF} : std::pair{range, value};
 	}
 
 	// YM2414: оператор с фиксированной частотой, идущий за нотой. Частота
@@ -639,22 +694,11 @@ protected:
 			double hz;
 			if(mode == OPZTrackFixedNote)
 				hz = 440.0 * std::pow(2.0, (note - 57) / 12.0 + pitch / 1536.0);
-			else if(slot.milliHertz)
-				hz = slot.milliHertz / 1000.0 * std::pow(2.0, (note * 128 + pitch) / 1536.0);
+			else if(slot.trackMilliHertz)
+				hz = slot.trackMilliHertz / 1000.0 * std::pow(2.0, (note * 128 + pitch) / 1536.0);
 			else
 				continue;
-			int value = std::clamp(static_cast<int>(std::lround(hz)), 0, 65280);
-			int range = 0;
-			while(value > 0xFF)
-			{
-				value >>= 1;
-				range++;
-			}
-			if(range > 7)
-			{
-				range = 7;
-				value = 0xFF;
-			}
+			const auto [range, value] = OPZFixedFrequency(hz);
 			Write(chip, OperatorRegister(chip, channel, op, 0), static_cast<uint8>((range << 4) | (value >> 4)));
 			Write(chip, OperatorRegister(chip, channel, op, 0), static_cast<uint8>(0x80 | (slot.opz[op] & 0x70) | (value & 0x0F)));
 		}
@@ -734,6 +778,7 @@ public:
 		m_lfoSpeed = 0x08;
 		m_lfoRunning = false;
 		m_opmLfo = -1;
+		m_pendingNoise.clear();
 		m_songFrames = 0;
 		for(auto &chip : m_chips)
 		{
@@ -845,28 +890,53 @@ public:
 			// Уровни операторов принадлежат каналу, а не голосу: если голос
 			// возвращается к тому же каналу, правки эффектами 12xx-15xx
 			// остаются в силе.
-			const bool sameChannel = slot.lastChannel == channel;
-			const auto keptSource = slot.source;
-			const auto keptOplVolume = slot.oplVolume;
-			const auto keptOplKsl = slot.oplKsl;
-			const auto keptLevels = slot.levels;
+			const Slot kept = slot;
 			slot = Slot{};
 			slot.channel = slot.lastChannel = channel;
-			if(sameChannel)
+			if(kept.lastChannel == channel)
 			{
-				slot.source = keptSource;
-				slot.oplVolume = keptOplVolume;
-				slot.oplKsl = keptOplKsl;
-				slot.levels = keptLevels;
+				slot.source = kept.source;
+				slot.oplVolume = kept.oplVolume;
+				slot.oplKsl = kept.oplKsl;
+				slot.levels = kept.levels;
+				slot.macroPan = kept.macroPan;
+				if(kept.macroSample == &sample)
+				{
+					slot.macroSample = kept.macroSample;
+					slot.sourceOpz = kept.sourceOpz;
+					slot.sourceLfo = kept.sourceLfo;
+					slot.patch = kept.patch;
+					slot.lfo = kept.lfo;
+					slot.opz = kept.opz;
+					slot.keyMask = kept.keyMask;
+				}
 			}
+			BindNoise(chip, found, channel);
 		}
 		slot.lastChannel = channel;
 		const bool sourceChanged = slot.source != patch || slot.oplVolume != oplVolume || slot.oplKsl != oplKsl;
 		slot.opMute = opMute;
-		slot.opz = sample.opz;
 		slot.opzTrack = sample.isOPZ ? sample.opzTrack : OPZTrack{};
-		slot.patch = patch;
-		slot.lfo = lfo;
+		if(sample.isOPZ && sample.fmMacroSet)
+		{
+			// Высоту этих операторов ведут макросы.
+			for(const auto &macro : sample.fmMacroSet->macros)
+			{
+				const uint8 what = macro.target % FMMacro::OperatorStep;
+				if(macro.target >= FMMacro::OperatorBase && (what == FMMacro::OpArpeggio || what == FMMacro::OpPitch))
+					slot.opzTrack[(macro.target - FMMacro::OperatorBase) / FMMacro::OperatorStep * 4] = OPZTrackOff;
+			}
+		}
+		// Как у Furnace: что записали макросы, держится в канале, пока он не
+		// сменит инструмент, — новая нота инструмент не перечитывает.
+		if(sourceChanged || !sample.fmMacroSet || slot.macroSample != &sample || slot.sourceOpz != sample.opz || slot.sourceLfo != lfo)
+		{
+			slot.opz = slot.sourceOpz = sample.opz;
+			slot.patch = patch;
+			slot.lfo = slot.sourceLfo = lfo;
+			slot.keyMask = 0x0F;
+			slot.macroSample = sample.fmMacroSet ? &sample : nullptr;
+		}
 		slot.oplVolume = oplVolume;
 		slot.oplKsl = oplKsl;
 		slot.kslAttenuation = CalcOplKsl(oplKsl, slot.milliHertz);
@@ -1289,7 +1359,8 @@ public:
 		return static_cast<uint16>((block << 11) | fnum);
 	}
 
-	bool Frequency(CHANNELINDEX channel, uint32 milliHertz, bool keyOff)
+	// trackMilliHertz — высота до макросов инструмента, 0 — макросов нет.
+	bool Frequency(CHANNELINDEX channel, uint32 milliHertz, bool keyOff, uint32 trackMilliHertz = 0)
 	{
 		Chip *chip = nullptr;
 		uint8 index = 0;
@@ -1314,6 +1385,7 @@ public:
 		if(milliHertz)
 		{
 			slot->milliHertz = milliHertz;
+			slot->trackMilliHertz = trackMilliHertz ? trackMilliHertz : milliHertz;
 			const auto attenuation = CalcOplKsl(slot->oplKsl, milliHertz);
 			if(attenuation != slot->kslAttenuation)
 			{
@@ -1346,6 +1418,230 @@ public:
 		}
 		KeyOn(*chip, index, !keyOff && milliHertz != 0);
 		return true;
+	}
+
+	// Шум YM2151: 0 — выключить, 1–32 — частота (как 10xx и макрос duty у
+	// Furnace). У настоящего чипа шум играет только восьмой голос; голоса у нас
+	// раздаются по мере нот, поэтому шум ставится на тот, что занял канал.
+	void Noise(CHANNELINDEX channel, uint8 value)
+	{
+		const uint8 reg = value ? static_cast<uint8>(0x80 | (std::min<uint8>(value, 32) - 1)) : uint8(0);
+		Chip *chip = nullptr;
+		uint8 index = 0;
+		std::erase_if(m_pendingNoise, [channel](const auto &pending) { return pending.first == channel; });
+		if(Find(channel, &chip, &index))
+		{
+			if(!chip->opm)
+				return;
+			chip->noise = reg;
+			chip->noiseOwner = reg ? channel : CHANNELINDEX_INVALID;
+			chip->noiseVoice = index;
+			chip->noiseHeld = false;
+			chip->opm->set_noise_channel(index);
+			Write(*chip, 0x0F, reg);
+			return;
+		}
+		// Канал сейчас без голоса: чип, где шум его, иначе — ждать первой ноты.
+		for(auto &other : m_chips)
+		{
+			if(!other.opm || other.noiseOwner != channel)
+				continue;
+			other.noise = reg;
+			if(!reg)
+				other.noiseOwner = CHANNELINDEX_INVALID;
+			if(!other.noiseHeld)
+				Write(other, 0x0F, reg);
+			return;
+		}
+		if(reg)
+			m_pendingNoise.emplace_back(channel, value);
+	}
+
+	// Канал занял голос: шум идёт за своим каналом, а чужому не достаётся.
+	void BindNoise(Chip &chip, uint8 index, CHANNELINDEX channel)
+	{
+		if(!chip.opm)
+			return;
+		for(const auto &[waiting, value] : m_pendingNoise)
+		{
+			if(waiting == channel)
+			{
+				Noise(channel, uint8(value));
+				return;
+			}
+		}
+		if(chip.noiseOwner == channel)
+		{
+			chip.noiseVoice = index;
+			chip.noiseHeld = false;
+			chip.opm->set_noise_channel(index);
+			Write(chip, 0x0F, chip.noise);
+		} else if(chip.noiseOwner != CHANNELINDEX_INVALID && chip.noiseVoice == index && !chip.noiseHeld)
+		{
+			chip.noiseHeld = true;
+			Write(chip, 0x0F, 0x00);
+		}
+	}
+
+	// Значение макроса инструмента (FMMacro) — в голос или в чип.
+	void ApplyMacro(CHANNELINDEX channel, uint8 target, int32 value, bool keepLevels)
+	{
+		Chip *chip = nullptr;
+		uint8 index = 0, extOp = 0;
+		Slot *slot = Find(channel, &chip, &index);
+		const bool ext = !slot;
+		if(ext)
+		{
+			chip = FindExt(channel, extOp);
+			if(!chip)
+				return;
+			index = ExtSlot;
+			slot = &chip->slots[index];
+		}
+		const auto byte = static_cast<uint8>(value);
+		if(target >= FMMacro::OperatorBase)
+		{
+			const size_t op = (target - FMMacro::OperatorBase) / FMMacro::OperatorStep;
+			if(op < 4 && (!ext || op == extOp))
+				ApplyOperatorMacro(*chip, index, op, target % FMMacro::OperatorStep, value);
+			return;
+		}
+		switch(target)
+		{
+		case FMMacro::Noise:
+			Noise(channel, static_cast<uint8>(std::clamp(value, 0, 32)));
+			break;
+		case FMMacro::LfoWave:
+		case FMMacro::Lfo2Wave:
+			if(!chip->isOPM || (target == FMMacro::Lfo2Wave && !chip->isOPZ))
+				break;
+			chip->lfoWave = (target == FMMacro::Lfo2Wave) ? static_cast<uint8>((chip->lfoWave & 0x03) | ((byte & 3) << 2)) : static_cast<uint8>((chip->lfoWave & 0x0C) | (byte & 3));
+			Write(*chip, 0x1B, chip->lfoWave);
+			break;
+		case FMMacro::LfoAMD:
+		case FMMacro::LfoPMD:
+			if(!chip->isOPM)
+				break;
+			Write(*chip, 0x19, static_cast<uint8>((target == FMMacro::LfoPMD ? 0x80 : 0x00) | (byte & 0x7F)));
+			if(chip->opm)
+				Write(*chip, 0x01, 0x00);
+			break;
+		case FMMacro::LfoRate:
+			if(chip->isOPM)
+			{
+				Write(*chip, 0x18, byte);
+				if(chip->opm)
+					Write(*chip, 0x01, 0x00);
+			} else
+			{
+				m_lfoSpeed = value > 7 ? uint8(0) : static_cast<uint8>(0x08 | (byte & 7));
+				if(!chip->lfoRestart)
+					Write(*chip, 0x22, m_lfoSpeed);
+			}
+			break;
+		case FMMacro::Lfo2AMD:
+		case FMMacro::Lfo2PMD:
+			if(chip->isOPZ)
+				Write(*chip, 0x17, static_cast<uint8>((target == FMMacro::Lfo2PMD ? 0x80 : 0x00) | (byte & 0x7F)));
+			break;
+		case FMMacro::Lfo2Rate:
+			if(chip->isOPZ)
+				Write(*chip, 0x16, byte);
+			break;
+		case FMMacro::Algorithm:
+			slot->patch[0] = static_cast<uint8>((slot->patch[0] & 0x38) | (byte & 7));
+			WriteAlgorithmAndPanning(*chip, index);
+			if(!keepLevels)
+				WriteLevels(*chip, index);
+			break;
+		case FMMacro::Feedback:
+			// У расширенного канала 3 обратная связь — у первого оператора.
+			if(ext && extOp != 0)
+				break;
+			slot->patch[0] = static_cast<uint8>((slot->patch[0] & 0x07) | ((byte & 7) << 3));
+			WriteAlgorithmAndPanning(*chip, index);
+			break;
+		case FMMacro::FMS:
+			slot->lfo[FMLfoFMS] = byte & 7;
+			WriteAlgorithmAndPanning(*chip, index);
+			break;
+		case FMMacro::AMS:
+			slot->lfo[FMLfoAMS] = byte & 3;
+			WriteAlgorithmAndPanning(*chip, index);
+			break;
+		case FMMacro::Pan:
+			slot->macroPan = static_cast<int8>(byte & 3);
+			WriteAlgorithmAndPanning(*chip, index);
+			break;
+		case FMMacro::KeyMask:
+			if(ext)
+				break;
+			slot->keyMask = byte & 0x0F;
+			if(slot->keyed)
+				WriteKey(*chip, index, true);
+			break;
+		}
+	}
+
+	void ApplyOperatorMacro(Chip &chip, uint8 channel, size_t op, uint8 what, int32 value)
+	{
+		// Расстройка в файле Furnace — от −3 до 3 подряд, в чипе — знак и величина.
+		static constexpr uint8 Detune[8] = {7, 6, 5, 0, 1, 2, 3, 4};
+		Slot &slot = chip.slots[channel];
+		uint8 *regs = &slot.patch[1 + op * 7];
+		const bool fixed = chip.isOPZ && (regs[2] & 0x20);
+		const auto set = [&](size_t reg, uint8 mask, int bits)
+		{
+			regs[reg] = static_cast<uint8>((regs[reg] & ~mask) | (bits & mask));
+			WriteOperator(chip, channel, op, reg);
+		};
+		switch(what)
+		{
+		case FMMacro::AM: set(3, 0x80, (value & 1) << 7); break;
+		case FMMacro::AR: set(2, 0x1F, value); break;
+		case FMMacro::DR: set(3, 0x1F, value); break;
+		case FMMacro::MULT: set(0, 0x0F, value); break;
+		case FMMacro::RR: set(5, 0x0F, chip.isOPZ ? std::max(value & 15, 1) : value); break;
+		case FMMacro::SL: set(5, 0xF0, (value & 15) << 4); break;
+		case FMMacro::TL:
+			regs[LevelRegister] = static_cast<uint8>(value & MaxLevel);
+			slot.levels[op] = regs[LevelRegister];
+			WriteLevels(chip, channel);
+			break;
+		case FMMacro::DT2:
+			if(chip.isOPM)
+				set(4, 0xC0, (value & 3) << 6);
+			break;
+		case FMMacro::RS: set(2, 0xC0, (value & 3) << 6); break;
+		case FMMacro::DT: set(0, 0x70, (fixed ? (value & 7) : Detune[value & 7]) << 4); break;
+		case FMMacro::D2R: set(4, 0x1F, value); break;
+		case FMMacro::SSG:
+			if(!chip.isOPM)
+				set(6, 0x0F, value);
+			break;
+		case FMMacro::OpFnum:
+			if(!fixed)
+				break;
+			set(0, 0x0F, (value >> 4) & 15);
+			slot.opz[op] = static_cast<uint8>((slot.opz[op] & 0x70) | (value & 15));
+			WriteOPZWave(chip, channel, op);
+			break;
+		}
+	}
+
+	// YM2414: частота оператора с фиксированной частотой, которую ведут макросы.
+	void OperatorFrequency(CHANNELINDEX channel, size_t op, double hz)
+	{
+		Chip *chip = nullptr;
+		uint8 index = 0;
+		Slot *slot = Find(channel, &chip, &index);
+		if(!slot || !chip->isOPZ || op >= 4 || !(slot->patch[1 + op * 7 + 2] & 0x20))
+			return;
+		const auto [range, value] = OPZFixedFrequency(hz);
+		slot->patch[1 + op * 7] = static_cast<uint8>((range << 4) | (value >> 4));
+		slot->opz[op] = static_cast<uint8>((slot->opz[op] & 0x70) | (value & 0x0F));
+		WriteOperator(*chip, index, op, 0);
+		WriteOPZWave(*chip, index, op);
 	}
 
 	bool Volume(CHANNELINDEX channel, uint8 volume, bool applyToModulator)
@@ -1415,6 +1711,7 @@ public:
 		if(slot->panning != panning)
 		{
 			slot->panning = panning;
+			slot->macroPan = -1;
 			WriteAlgorithmAndPanning(*chip, index);
 		}
 		result = panning;
