@@ -89,6 +89,7 @@ static constexpr ModFormatInfo modFormatInfo[] =
 	{ UL_("DefleMask"),                          "dmf" },
 	{ UL_("VGM register log"),                   "vgm" },
 	{ UL_("VGM register log"),                   "vgz" },
+	{ UL_("Beepola"),                            "bbsong" },
 	{ UL_("ProTracker 3"),                       "pt3" },
 	{ UL_("ProTracker 2"),                       "pt2" },
 	{ UL_("Nintendo DS Sound Format"),           "mini2sf" },

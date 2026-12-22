@@ -1734,6 +1734,7 @@
     <ClCompile Include="..\..\soundlib\Load_fc.cpp" />
     <ClCompile Include="..\..\soundlib\Load_fmt.cpp" />
     <ClCompile Include="..\..\soundlib\Load_fur.cpp" />
+    <ClCompile Include="..\..\soundlib\Load_bbsong.cpp" />
     <ClCompile Include="..\..\soundlib\Load_famitracker.cpp" />
     <ClCompile Include="..\..\soundlib\FamiTracker.cpp" />
     <ClCompile Include="..\..\include\nsfplay\xgm\devices\Sound\nes_apu.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>

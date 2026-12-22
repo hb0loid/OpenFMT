@@ -1068,6 +1068,7 @@ public:
 	static ProbeResult ProbeFileHeaderFAR(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderFC(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderFMT(MemoryFileReader file, const uint64 *pfilesize);
+	static ProbeResult ProbeFileHeaderBBSONG(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderFUR(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderFMBank(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderFamiTracker(MemoryFileReader file, const uint64 *pfilesize);
@@ -1146,6 +1147,7 @@ public:
 	bool ReadFAR(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadFC(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadFMT(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
+	bool ReadBBSONG(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadFUR(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	// Банк FM-тембров (.opm, .gyb, .wopn): песня из одних сэмплов-тембров.
 	bool ReadFMBank(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);

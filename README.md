@@ -8,7 +8,7 @@ OpenFMT is a project based on [OpenMPT](https://openmpt.org/) with major improve
 
 Unzip and run `OpenFMT.exe`. Songs are saved as `.mptm`. The original OpenMPT does not play their chip parts. Settings are kept next to the program. Delete `OpenFMT.portable` to keep them in `%APPDATA%\OpenFMT`.
 
-Supported formats: `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` and all OpenMPT formats.
+Supported formats: `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` `.bbsong` and all OpenMPT formats.
 FM patches: `.fui` `.dmp` `.tfi` `.opni` `.y12` `.vgi` `.opm` `.gyb` `.wopn`.
 
 ## License
@@ -25,7 +25,7 @@ OpenFMT — проект на базе [OpenMPT](https://openmpt.org/), со з�
 
 Распакуйте архив и запустите `OpenFMT.exe`. Песни сохраняются в `.mptm`. Оригинальный OpenMPT партии чипов в них не играет. Настройки хранятся рядом с программой. Удалите `OpenFMT.portable`, чтобы хранить их в `%APPDATA%\OpenFMT`.
 
-Поддерживаемые форматы: `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` и все форматы OpenMPT.
+Поддерживаемые форматы: `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` `.bbsong` и все форматы OpenMPT.
 FM-тембры: `.fui` `.dmp` `.tfi` `.opni` `.y12` `.vgi` `.opm` `.gyb` `.wopn`.
 
 ## Лицензия
