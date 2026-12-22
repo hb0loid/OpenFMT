@@ -515,6 +515,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 	struct GlobalChange { uint32 frame; uint8 reg, value; };
 	std::vector<GlobalChange> globals;
 	std::array<uint8, 128> regs = chip->dsp;
+	const std::array<uint8, 128> firstRegs = regs;
 	uint32 lastSound = 0, quiet = 0;
 	uint32 numFrames = 0;
 	for(uint32 f = 0; f < maxFrames; f++)
@@ -850,8 +851,49 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 	std::map<InstrumentKey, int> instrumentOf;
 	std::vector<InstrumentKey> instruments;
 	bool anyEcho = false;
-	const uint8 echoDelay = regs[0x7D] & 0x0F;
-	const bool echoAudible = (regs[0x2C] || regs[0x3C]) && !(regs[0x6C] & 0x20);
+	// Эхо по строкам: EDL, EFB, EVOL и фильтр. Драйвер меняет их и посреди песни.
+	// Пока запись в линию выключена (FLG), эха нет: так драйвер её перестраивает.
+	using EchoState = std::array<uint8, SNESEcho::kNumParameters>;
+	const auto echoOf = [](const std::array<uint8, 128> &r)
+	{
+		EchoState e{};
+		const bool on = !(r[0x6C] & 0x20);
+		e[SNESEcho::kDelay] = r[0x7D] & 0x0F;
+		e[SNESEcho::kFeedback] = r[0x0D];
+		e[SNESEcho::kVolumeL] = on ? r[0x2C] : 0;
+		e[SNESEcho::kVolumeR] = on ? r[0x3C] : 0;
+		e[SNESEcho::kMasterL] = e[SNESEcho::kMasterR] = 0;
+		for(uint8 i = 0; i < 8; i++)
+			e[SNESEcho::kFilter0 + i] = r[i * 16 + 0x0F];
+		return e;
+	};
+	EchoState firstEcho = echoOf(firstRegs);
+	std::vector<std::pair<double, EchoState>> echoChanges;
+	{
+		// Что настроено к первой ноте (и чуть после неё) — исходное состояние.
+		const double settled = notes.front().time + 0.02 * SnesSpc::SampleRate;
+		std::array<uint8, 128> r = firstRegs;
+		EchoState last = firstEcho;
+		for(size_t i = 0; i < globals.size(); i++)
+		{
+			r[globals[i].reg] = globals[i].value;
+			if(i + 1 < globals.size() && globals[i + 1].frame == globals[i].frame)
+				continue;
+			const double time = static_cast<double>(globals[i].frame) * FrameSamples;
+			if(time >= endTime)
+				break;
+			const EchoState now = echoOf(r);
+			if(now == last)
+				continue;
+			last = now;
+			if(time <= settled)
+				firstEcho = now;
+			else
+				echoChanges.emplace_back(time, now);
+		}
+	}
+	const auto audible = [](const EchoState &e) { return e[SNESEcho::kVolumeL] || e[SNESEcho::kVolumeR]; };
+	const bool echoAudible = audible(firstEcho) || std::any_of(echoChanges.begin(), echoChanges.end(), [&](const auto &change) { return audible(change.second); });
 	for(auto &n : notes)
 	{
 		if(n.time >= endTime)
@@ -961,7 +1003,52 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			break;
 		}
 	}
-	InitializeGlobals(MOD_TYPE_MPT, 8);
+	// Смены эха — параметрами плагина в отдельных каналах: сколько параметров
+	// меняется в строке, столько каналов, но не больше четырёх (фильтр, который
+	// меняют целиком, растягивается на несколько строк).
+	struct EchoCell { uint32 row; uint8 lane, parameter, value; };
+	std::vector<EchoCell> echoCells;
+	uint8 echoLanes = 0;
+	if(anyEcho && echoAudible)
+	{
+		constexpr uint8 MaxEchoLanes = 4;
+		std::array<bool, SNESEcho::kNumParameters> moves{};
+		for(const auto &change : echoChanges)
+		{
+			for(uint8 p = 0; p < change.second.size(); p++)
+				moves[p] = moves[p] || change.second[p] != firstEcho[p];
+		}
+		EchoState state = firstEcho;
+		size_t nextChange = 0;
+		std::array<int, SNESEcho::kNumParameters> written;
+		written.fill(-1);
+		for(uint32 r = 0; r < numRows; r++)
+		{
+			for(; nextChange < echoChanges.size(); nextChange++)
+			{
+				int64 row = 0;
+				uint32 sub = 0;
+				place(echoChanges[nextChange].first, row, sub);
+				if(row > r)
+					break;
+				state = echoChanges[nextChange].second;
+			}
+			uint8 lane = 0;
+			// В начале петли значения могут отличаться от её конца.
+			if(r == restartRow)
+				written.fill(-1);
+			for(uint8 p = 0; p < state.size() && lane < MaxEchoLanes; p++)
+			{
+				if(!moves[p] || written[p] == state[p])
+					continue;
+				written[p] = state[p];
+				echoCells.push_back({r, lane++, p, state[p]});
+			}
+			echoLanes = std::max(echoLanes, lane);
+		}
+	}
+	const CHANNELINDEX moduleChannels = static_cast<CHANNELINDEX>(8 + echoLanes);
+	InitializeGlobals(MOD_TYPE_MPT, moduleChannels);
 	m_playBehaviour = GetDefaultPlaybackBehaviour(MOD_TYPE_MPT);
 	m_playBehaviour.set(kFurnacePersistentFinetune);
 	m_SongFlags.set(SONG_LINEARSLIDES | SONG_IMPORTED);
@@ -997,6 +1084,8 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		ChnSettings[v].nPan = 128;
 		ChnSettings[v].szName = "Voice " + std::to_string(v + 1);
 	}
+	for(uint8 v = 0; v < echoLanes; v++)
+		ChnSettings[8 + v].szName = "Echo";
 	// Полный размах голоса: 254 (L + R) при общей громкости 127 — два канала
 	// по полной шкале. Общая громкость чипа уходит в громкость песни.
 	const int masterL = std::abs(static_cast<int8>(regs[0x0C])), masterR = std::abs(static_cast<int8>(regs[0x1C]));
@@ -1065,15 +1154,15 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		plugin.Info.szName = "SNES Echo";
 		plugin.Info.szLibraryName = "SNES Echo";
 		SNESEcho::Settings settings;
-		settings.delay = echoDelay;
-		settings.feedback = static_cast<int8>(regs[0x0D]);
+		settings.delay = firstEcho[SNESEcho::kDelay];
+		settings.feedback = static_cast<int8>(firstEcho[SNESEcho::kFeedback]);
 		// Доля эха относительно сухого звука: общая громкость у них разная.
-		settings.volumeL = static_cast<int8>(regs[0x2C]);
-		settings.volumeR = static_cast<int8>(regs[0x3C]);
+		settings.volumeL = static_cast<int8>(firstEcho[SNESEcho::kVolumeL]);
+		settings.volumeR = static_cast<int8>(firstEcho[SNESEcho::kVolumeR]);
 		settings.masterL = static_cast<int8>(regs[0x0C]);
 		settings.masterR = static_cast<int8>(regs[0x1C]);
 		for(int i = 0; i < 8; i++)
-			settings.fir[i] = static_cast<int8>(regs[i * 16 + 0x0F]);
+			settings.fir[i] = static_cast<int8>(firstEcho[SNESEcho::kFilter0 + i]);
 		plugin.pluginData = settings.Pack();
 	}
 #endif
@@ -1134,6 +1223,12 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			rowPointer[r] = Patterns[pat].GetpModCommand(r - first, 0);
 		if(first == restartRow)
 			Order().SetRestartPos(static_cast<ORDERINDEX>(p));
+	}
+
+	for(const auto &cell : echoCells)
+	{
+		const double value = (cell.parameter == SNESEcho::kDelay) ? cell.value / 15.0 : (static_cast<int8>(cell.value) + 128) / 255.0;
+		rowPointer[cell.row][8 + cell.lane].Set(NOTE_PC, 1, cell.parameter, static_cast<uint16>(std::lround(value * ModCommand::maxColumnValue)));
 	}
 
 	std::array<uint8, 8> usedColumns;
