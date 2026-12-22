@@ -18,6 +18,10 @@
  * ноты песни ложились на полутоны, а октава и нота — на настоящую высоту, если
  * у сэмпла есть петля, по которой её можно узнать. Вибрато и слайды идут
  * подстройкой +xx / *xx с глубиной инструмента.
+ *
+ * Ноты с модуляцией высоты соседним голосом (PMON) — сэмплы, снятые на своей
+ * высоте. Эхо — плагин SNES Echo; если драйвер меняет его посреди песни,
+ * изменения идут нотами параметров в каналах Echo.
  */
 
 #include "stdafx.h"
@@ -47,6 +51,8 @@ struct Frame
 	uint16 env, pitch;
 	int8 volL, volR;
 	uint8 adsr1, adsr2, gain;
+	uint8 source;
+	bool noise;
 };
 
 struct Note
@@ -63,6 +69,7 @@ struct Note
 	double deviation = 0.0;     // наибольший уход высоты от ноты
 	int instrument = -1;
 	int key = 0;                // нота модуля
+	int bake = -1;              // снятый звук: высоту модулировал соседний голос
 };
 
 struct Sample
@@ -77,6 +84,7 @@ struct Sample
 	double tuning = 0.0;        // сдвиг нот сэмпла, полутоны
 	int root = 0;               // сколько полутонов прибавить к ноте
 	SAMPLEINDEX index = 0;
+	bool baked = false;         // снят на высоте ноты вместе с модуляцией (PMON)
 };
 
 struct Tags
@@ -503,6 +511,12 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 	std::vector<SnesSpc::Write> log;
 	chip->keyOns = &keyOns;
 	chip->log = &log;
+	chip->gauss = CResampler::GaussianTable;
+	// Звук нот, пока в песне есть модуляция высоты. Снимок длиннее минуты не нужен:
+	// дальше тянется петля.
+	constexpr size_t MaxBake = SnesSpc::SampleRate * 60;
+	std::vector<std::vector<int16>> bakes;
+	std::array<uint32, 8> modulatedBefore{};
 	std::array<std::vector<Frame>, 8> frames;
 	for(auto &f : frames)
 		f.reserve(maxFrames);
@@ -522,8 +536,32 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 	{
 		keyOns.clear();
 		log.clear();
+		const uint32 frameTime = chip->time;
+		for(auto &r : chip->raw)
+			r.clear();
 		chip->Run(FrameSamples);
 		numFrames = f + 1;
+		const auto append = [&](uint8 voice, size_t from, size_t to)
+		{
+			const int bake = current[voice] >= 0 ? notes[current[voice]].bake : -1;
+			const auto &raw = chip->raw[voice];
+			to = std::min(to, raw.size());
+			if(bake >= 0 && from < to && bakes[bake].size() < MaxBake)
+				bakes[bake].insert(bakes[bake].end(), raw.begin() + from, raw.begin() + to);
+		};
+		// Звук без модуляции не понадобится.
+		const auto finish = [&](uint8 voice)
+		{
+			if(current[voice] < 0)
+				return;
+			Note &n = notes[current[voice]];
+			if(n.bake >= 0 && chip->modulated[voice] == modulatedBefore[voice])
+			{
+				bakes[n.bake] = {};
+				n.bake = -1;
+			}
+		};
+		std::array<size_t, 8> rawFrom{};
 		for(const auto &w : log)
 		{
 			const bool global = (w.reg & 0x0F) >= 0x0C && w.reg != 0x4C && w.reg != 0x5C && w.reg != 0x7C;
@@ -535,6 +573,12 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		}
 		for(const auto &k : keyOns)
 		{
+			// Пять отсчётов после нажатия голос молчит.
+			const size_t start = std::min<size_t>(k.time - frameTime + 5, chip->raw[k.voice].size());
+			append(k.voice, rawFrom[k.voice], start);
+			finish(k.voice);
+			rawFrom[k.voice] = start;
+			modulatedBefore[k.voice] = chip->modulated[k.voice];
 			if(current[k.voice] >= 0)
 				notes[current[k.voice]].to = f;
 			Note n;
@@ -575,9 +619,16 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 				}
 				n.sample = it->second;
 			}
+			if(chip->sounds && k.voice > 0 && !n.noise)
+			{
+				n.bake = static_cast<int>(bakes.size());
+				bakes.emplace_back();
+			}
 			current[k.voice] = static_cast<int>(notes.size());
 			notes.push_back(n);
 		}
+		for(uint8 v = 0; v < 8; v++)
+			append(v, rawFrom[v], chip->raw[v].size());
 		bool sounding = false;
 		for(uint8 v = 0; v < 8; v++)
 		{
@@ -591,6 +642,8 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			frame.adsr1 = r[5];
 			frame.adsr2 = r[6];
 			frame.gain = r[7];
+			frame.source = r[4];
+			frame.noise = (chip->dsp[0x3D] >> v) & 1;
 			frames[v].push_back(frame);
 			if(current[v] >= 0)
 			{
@@ -608,6 +661,11 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			break;
 		if(notes.empty() && f > 30 * FramesPerSecond)
 			break;
+	}
+	for(uint8 v = 0; v < 8; v++)
+	{
+		if(current[v] >= 0 && chip->modulated[v] == modulatedBefore[v])
+			notes[current[v]].bake = -1;
 	}
 	for(auto &n : notes)
 		n.to = std::min(n.to, numFrames);
@@ -803,11 +861,87 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		numRows = static_cast<ROWINDEX>(row + std::llround(loopLength / rowSamples));
 	}
 
+	// --- Модуляция высоты ----------------------------------------------------------
+	// PMON сдвигает высоту звуком соседнего голоса на каждом отсчёте, эффектами её
+	// не передать: такие ноты — сэмплы, снятые на своей высоте. Огибающая,
+	// громкость и панорама остаются в узоре. Одинаковые ноты (тот же сэмпл, та же
+	// высота, тот же ход соседнего голоса) делят самый длинный снимок.
+	{
+		struct Step { int pitch, other, level; };
+		struct Baked { uint16 source, sample; std::vector<Step> steps; };
+		constexpr uint32 StepFrames = 16;
+		std::vector<Baked> known;
+		std::vector<Note *> modulated;
+		for(auto &n : notes)
+		{
+			if(n.bake >= 0 && n.time < endTime && !bakes[n.bake].empty())
+				modulated.push_back(&n);
+		}
+		std::stable_sort(modulated.begin(), modulated.end(), [&](const Note *a, const Note *b) { return bakes[a->bake].size() > bakes[b->bake].size(); });
+		for(Note *n : modulated)
+		{
+			auto &sound = bakes[n->bake];
+			const uint32 until = std::min(n->to, n->off == NoFrame ? n->to : n->off);
+			std::vector<Step> steps;
+			for(uint32 f = n->from + 2; f < until; f += StepFrames)
+			{
+				const Frame &own = frames[n->voice][f], &other = frames[n->voice - 1][f];
+				const auto quarter = [&](uint16 pitch) { return static_cast<int>(std::lround(semitones(pitch) * 4.0)); };
+				steps.push_back({quarter(own.pitch), other.noise ? -1000 : quarter(other.pitch) + other.source * 1000, other.env >> 8});
+			}
+			const auto same = [&](const Baked &b)
+			{
+				if(b.source != n->sample)
+					return false;
+				const size_t count = std::min(steps.size(), b.steps.size());
+				size_t misses = 0;
+				for(size_t i = 0; i < count; i++)
+				{
+					const Step &x = steps[i], &y = b.steps[i];
+					misses += std::abs(x.pitch - y.pitch) > 1 || std::abs(x.other - y.other) > 1 || std::abs(x.level - y.level) > 1;
+				}
+				return misses * 20 <= count;
+			};
+			auto found = std::find_if(known.begin(), known.end(), same);
+			if(found == known.end())
+			{
+				Sample s;
+				s.source = samples[n->sample].source;
+				s.baked = true;
+				s.data = std::move(sound);
+				// Нота, которая тянется до конца песни или дольше снимка, идёт петлёй
+				// по последним секундам: стык сведён плавно.
+				const size_t needed = static_cast<size_t>((endTime - n->time) + 0.5);
+				const bool held = n->off == NoFrame && (static_cast<double>(n->to) * FrameSamples >= endTime || s.data.size() >= MaxBake);
+				if(s.data.size() > needed)
+					s.data.resize(std::max<size_t>(needed, 1));
+				if(held && s.data.size() > SnesSpc::SampleRate / 4)
+				{
+					const size_t loop = std::min<size_t>(s.data.size() / 2, SnesSpc::SampleRate * 8), fade = std::min<size_t>(loop / 4, SnesSpc::SampleRate / 10);
+					s.loopStart = static_cast<uint32>(s.data.size() - loop);
+					s.looped = true;
+					for(size_t i = 0; i < fade; i++)
+					{
+						const double x = (i + 0.5) / fade;
+						int16 &to = s.data[s.data.size() - fade + i];
+						to = mpt::saturate_round<int16>(to * std::sqrt(1.0 - x) + s.data[s.loopStart - fade + i] * std::sqrt(x));
+					}
+				}
+				known.push_back({n->sample, static_cast<uint16>(samples.size()), std::move(steps)});
+				samples.push_back(std::move(s));
+				found = known.end() - 1;
+			}
+			n->sample = found->sample;
+			n->pitch = 0.0;
+		}
+		bakes.clear();
+	}
+
 	// --- Строй сэмплов -------------------------------------------------------------
 	for(size_t s = 0; s < samples.size(); s++)
 	{
 		Sample &sample = samples[s];
-		if(sample.noise)
+		if(sample.noise || sample.baked)
 			continue;
 		double c = 0.0, q = 0.0;
 		double lowest = 1e9, highest = -1e9;
@@ -900,7 +1034,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			continue;
 		const Sample &sample = samples[n.sample];
 		const auto &track = frames[n.voice];
-		if(n.noise)
+		if(n.noise || sample.baked)
 		{
 			n.key = NOTE_MIDDLEC;
 		} else
@@ -1140,7 +1274,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			}
 			sample.PrecomputeLoops(*this, false);
 		}
-		m_szNames[s.index] = "SRCN " + std::to_string(s.source);
+		m_szNames[s.index] = "SRCN " + std::to_string(s.source) + (s.baked ? " PMON" : "");
 	}
 
 	// Эхо — встроенным плагином: параметры чипа, обработка на 32 кГц.
@@ -1198,6 +1332,8 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		instrument->nFadeOut = 0;
 		instrument->midiPWD = static_cast<int8>(k.depth);
 		instrument->nMixPlug = k.echo ? 1 : 0;
+		if(samples[k.sample].baked)
+			instrument->resampling = SRCMODE_SINC8LP;  // Интерполяция чипа уже в снимке
 		curves[i] = EnvelopeCurve(k.adsr1, k.adsr2, k.gain, tickSamples);
 		BuildEnvelope(instrument->VolEnv, curves[i], tickSamples);
 	}
@@ -1353,7 +1489,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			}
 			// Высота
 			// Preserve the held pitch during the short packed release tail.
-			if(!note->noise && !(compactFactor > 1 && released))
+			if(!note->noise && !samples[note->sample].baked && !(compactFactor > 1 && released))
 			{
 				const auto fineOf = [&](uint32 f)
 				{

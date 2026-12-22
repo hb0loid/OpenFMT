@@ -3,7 +3,8 @@
  * ---------
  * Назначение: звуковой процессор SNES для импорта SPC — процессор SPC700,
  * таймеры и та часть S-DSP, от которой зависит музыка (нажатия, огибающие,
- * ход BRR, эхо не считается).
+ * ход BRR; звук голосов — только в песнях с модуляцией высоты; эхо не
+ * считается).
  *
  * Файл .spc — снимок памяти звукового процессора вместе с драйвером игры.
  * Нот в нём нет, поэтому драйвер приходится исполнять: он пишет в регистры
@@ -154,6 +155,10 @@ struct Voice
 	uint32_t position = 0;    // 0x1000 — отсчёт BRR; четвёрка декодируется на 0x4000
 	uint8_t source = 0;       // номер сэмпла, с которым голос запущен
 	uint16_t startAddr = 0;   // начало BRR этого нажатия
+	// Звук считается только в песнях с модуляцией высоты (PMON).
+	std::array<int, 12> buffer{};
+	uint8_t bufferPos = 0;
+	int output = 0;           // после огибающей: им модулируется следующий голос
 };
 
 struct Write
@@ -238,6 +243,11 @@ public:
 	uint8_t TimerTarget(int timer) const { return m_timer[timer].target; }
 	bool TimerEnabled(int timer) const { return m_timer[timer].enabled; }
 	// Нажатия, дошедшие до голосов (а не записи в KON).
+	const int16_t *gauss = nullptr;  // таблица S-DSP; без неё звук голосов не считается
+	// Звук голосов до огибающей и сколько отсчётов высоту сдвигал предыдущий голос.
+	bool sounds = false;
+	std::array<std::vector<int16_t>, 8> raw;
+	std::array<uint32_t, 8> modulated{};
 	std::vector<KeyOn> *keyOns = nullptr;
 
 private:
@@ -257,6 +267,7 @@ private:
 	uint8_t m_a = 0, m_x = 0, m_y = 0, m_sp = 0xFF, m_dspAddr = 0;
 	uint8_t m_newKon = 0, m_kon = 0, m_koff = 0;
 	bool m_everyOther = true;
+	int m_noise = 0x4000;
 	// Флаги
 	bool m_n = false, m_v = false, m_p = false, m_b = false, m_h = false, m_i = false, m_z = false, m_c = false;
 
@@ -302,6 +313,9 @@ private:
 		m_counter = m_counter ? m_counter - 1 : 0x77FF;
 		const uint32_t fires = m_rateFires[m_counter];
 		m_everyOther = !m_everyOther;
+		sounds = sounds || (gauss && (dsp[0x2D] & 0xFE));
+		if((fires >> (dsp[0x6C] & 0x1F)) & 1)
+			m_noise = (((m_noise << 13) ^ (m_noise << 14)) & 0x4000) ^ (m_noise >> 1);
 		if(m_everyOther)
 		{
 			m_newKon &= ~m_kon;
@@ -313,6 +327,13 @@ private:
 			Voice &v = voices[i];
 			const uint8_t *regs = &dsp[i * 16];
 			uint32_t pitch = (regs[2] | (regs[3] << 8)) & 0x3FFF;
+			if(sounds && i > 0 && ((dsp[0x2D] >> i) & 1))
+			{
+				const int shift = voices[i - 1].output >> 5;
+				pitch += (shift * static_cast<int>(pitch)) >> 10;
+				if(shift)
+					modulated[i]++;
+			}
 			if(v.konDelay)
 			{
 				if(v.konDelay == 5)
@@ -332,6 +353,12 @@ private:
 				if(--v.konDelay & 3)
 					v.position = 0x4000;
 				pitch = 0;
+			}
+			if(sounds)
+			{
+				const int value = ((dsp[0x3D] >> i) & 1) ? static_cast<int16_t>(m_noise * 2) : Interpolate(v);
+				raw[i].push_back(static_cast<int16_t>(value));
+				v.output = ((value * v.env.level) >> 11) & ~1;
 			}
 			dsp[i * 16 + 8] = static_cast<uint8_t>(v.env.level >> 4);
 			if((dsp[0x6C] & 0x80) || (!v.konDelay && (v.header & 3) == 1))
@@ -355,6 +382,8 @@ private:
 			if(v.position >= 0x4000)
 			{
 				v.header = ram[v.addr];
+				if(sounds)
+					Decode(v);
 				if(++v.block >= 4)
 				{
 					v.block = 0;
@@ -369,6 +398,41 @@ private:
 			v.position = (v.position & 0x3FFF) + pitch;
 			if(v.position > 0x7FFF)
 				v.position = 0x7FFF;
+		}
+	}
+
+	int Interpolate(const Voice &v) const
+	{
+		const int phase = (v.position >> 4) & 0xFF;
+		const int16_t *forward = gauss + 255 - phase, *reverse = gauss + phase;
+		const auto at = [&](uint32_t i) { return v.buffer[((v.position >> 12) + v.bufferPos + i) % 12]; };
+		int out = ((forward[0] * at(0)) >> 11) + ((forward[256] * at(1)) >> 11) + ((reverse[256] * at(2)) >> 11);
+		out = static_cast<int16_t>(out);
+		out += (reverse[0] * at(3)) >> 11;
+		return (out < -32768 ? -32768 : out > 32767 ? 32767 : out) & ~1;
+	}
+
+	// Четвёрка отсчётов BRR в кольцо голоса.
+	void Decode(Voice &v) const
+	{
+		const int shift = v.header >> 4, filter = (v.header >> 2) & 3;
+		for(int i = 0; i < 4; i++)
+		{
+			const uint8_t byte = ram[static_cast<uint16_t>(v.addr + 1 + v.block * 2 + i / 2)];
+			int s = (i & 1) ? (byte & 0x0F) : (byte >> 4);
+			if(s >= 8)
+				s -= 16;
+			s = (shift <= 12) ? ((s * (1 << shift)) >> 1) : (s < 0 ? -2048 : 0);
+			const int p1 = v.buffer[(v.bufferPos + 11) % 12], p2 = v.buffer[(v.bufferPos + 10) % 12] >> 1;
+			if(filter == 1)
+				s += (p1 >> 1) + ((-p1) >> 5);
+			else if(filter == 2)
+				s += p1 - p2 + (p2 >> 4) + ((p1 * -3) >> 6);
+			else if(filter == 3)
+				s += p1 - p2 + ((p1 * -13) >> 7) + ((p2 * 3) >> 4);
+			s = s < -32768 ? -32768 : s > 32767 ? 32767 : s;
+			v.buffer[v.bufferPos] = static_cast<int16_t>(s * 2);
+			v.bufferPos = static_cast<uint8_t>((v.bufferPos + 1) % 12);
 		}
 	}
 
