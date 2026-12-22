@@ -526,6 +526,16 @@ void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beating
 
 		fnum = static_cast<uint16>(Util::muldivr_unsigned(milliHertz, 1 << (20 - block), OPL_BASERATE * 1000));
 		MPT_ASSERT(fnum < 1024);
+		// Лог YM2413: октава и F-number — как у драйвера, от них зависит скорость
+		// огибающей. Порог в единицах YM2612, у OPL число вдвое меньше.
+		if(const uint8 release = m_Patches[oplCh][11]; m_fmFnumFloor != 1024 && (release == OPLReleaseOPLL || release == OPLReleaseOPLLSustain))
+		{
+			while(fnum >= m_fmFnumFloor && block < 7)
+			{
+				block++;
+				fnum = static_cast<uint16>(Util::muldivr_unsigned(milliHertz, 1 << (20 - block), OPL_BASERATE * 1000));
+			}
+		}
 	}
 
 	// Evil CDFM hack! Composer 670 slightly detunes each note based on the OPL channel number modulo 4.

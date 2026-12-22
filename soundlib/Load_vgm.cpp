@@ -1190,6 +1190,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		uint32 frames60 = 0, frames50 = 0, lastWrite = 0, writes = 0, opmLastWrite = 0;
 		std::array<uint8, FMChannels> high{}, keys{};
 		std::array<uint16, FMChannels> pitch{};
+		std::array<uint8, OPLLChannels> opllLow{}, opllKeys{};
 		for(size_t scan = header.dataOffset; scan < data.size() && data[scan] != 0x66;)
 		{
 			const uint8 code = data[scan];
@@ -1244,6 +1245,28 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 							fnumHighest[number]++;
 					}
 					keys[channel] = value & 0xF0;
+				}
+			}
+			if(code == 0x51 && scan + 2 < data.size() && header.opllClock && !header.opn2Clock)
+			{
+				// У YM2413 F-number вчетверо меньше, чем у YM2612.
+				const uint8 reg = data[scan + 1], value = data[scan + 2], channel = reg & 0x0F;
+				if(channel < OPLLChannels && (reg & 0xF0) == 0x10)
+				{
+					opllLow[channel] = value;
+				} else if(channel < OPLLChannels && (reg & 0xF0) == 0x20)
+				{
+					const uint32 number = (opllLow[channel] | ((value & 1) << 8)) * 4;
+					if((value & 0x10) && !(opllKeys[channel] & 0x10) && number)
+					{
+						const uint8 block = (value >> 1) & 7;
+						fnumUse[number]++;
+						if(block == 0)
+							fnumLowest[number]++;
+						else if(block == 7)
+							fnumHighest[number]++;
+					}
+					opllKeys[channel] = value;
 				}
 			}
 			const bool chipWrite = code == 0x50 || code == 0x51 || code == 0x53 || code == 0x54 || code == 0xB0 || code == 0x5A || code == 0x5B || code == 0x5C || code == 0x5E || code == 0x5F || (code == 0x52 && scan + 2 < data.size() && data[scan + 1] != 0x27 && data[scan + 1] != 0x2A && data[scan + 1] != 0x2B);
@@ -1355,7 +1378,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				from--;
 			while(to < Ours && agree[to + 1] == best)
 				to++;
-			const double clockRatio = static_cast<double>(header.opn2Clock) / 7670454.0;
+			const double clockRatio = header.opn2Clock ? static_cast<double>(header.opn2Clock) / 7670454.0 : static_cast<double>(header.opllClock) / 3579545.0;
 			fnumFloor = std::clamp<uint16>(mpt::saturate_round<uint16>((from + to) / 2.0 * clockRatio), Lowest, Ours);
 		}
 	}
@@ -2778,6 +2801,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	opllSounding.fill(NOTE_NONE);
 	opllPitchNote.fill(NOTE_NONE);
 	std::array<int, OPLLChannels> opllFine, opllVolume;
+	int64 opllUserChanged = -1;
 	opllFine.fill(-1);
 	opllVolume.fill(-1);
 	std::array<int, OPLLDrums> opllDrumVolume;
@@ -3694,6 +3718,16 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			pos += 2;
 			if(reg >= 0x40 || !header.opllClock)
 				continue;
+			if(reg >= 8 && opllUserChanged >= 0)
+			{
+				// Свой тембр переписан (восемь регистров подряд), пока им играют ноты.
+				for(uint8 voice = 0; voice < OPLLChannels; voice++)
+				{
+					if(opllSounding[voice] != NOTE_NONE && !(opll[0x30 + voice] >> 4))
+						events.push_back({static_cast<decltype(sample)>(opllUserChanged), static_cast<uint8>(OPLLBase + voice), NOTE_NONE, opllChannelVolume(voice), opllPatchOf(voice)});
+				}
+				opllUserChanged = -1;
+			}
 			const uint8 old = opll[reg];
 			opll[reg] = value;
 			const bool rhythm = (opll[0x0E] & 0x20) != 0;
@@ -3718,6 +3752,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				continue;
 			}
 			const uint8 channel = reg & 0x0F;
+			if(reg < 8 && old != value && opllUserChanged < 0)
+				opllUserChanged = static_cast<int64>(sample);
 			if(reg < 0x10 || channel >= OPLLChannels)
 				continue;
 			if(rhythm && channel >= 6)
@@ -3770,7 +3806,13 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				opllPitchChanged(channel);
 			} else if(type == 0x30 && opllSounding[channel] != NOTE_NONE)
 			{
-				if(const uint8 volume = opllChannelVolume(channel); volume != opllVolume[channel])
+				const uint8 volume = opllChannelVolume(channel);
+				if((old ^ value) & 0xF0)
+				{
+					// Тембр меняется под звучащей нотой: огибающая идёт дальше.
+					events.push_back({sample, voiceIndex, NOTE_NONE, volume, opllPatchOf(channel)});
+					opllVolume[channel] = volume;
+				} else if(volume != opllVolume[channel])
 				{
 					events.push_back({sample, voiceIndex, NOTE_NONE, volume, -1});
 					opllVolume[channel] = volume;
@@ -4835,10 +4877,11 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	{
 		// YM2413 против emu2413: голоса OPL выходили на 9,6 дБ громче, снятые
 		// с emu2413 ударные при усилении 48 — на 14,7 дБ тише (синтетические
-		// логи, все тембры ПЗУ и ударные по одному).
-		m_chipVolume[ChipOPL] = 85;
+		// логи, все тембры ПЗУ и ударные по одному). libvgm играет чип ещё на
+		// 5,8 дБ громче: мелодия и ударные 40 логов MSX сходятся до 0,1 дБ.
+		m_chipVolume[ChipOPL] = 167;
 		if(std::any_of(pcmVoiceUsed.begin() + OPLLDrumBase, pcmVoiceUsed.begin() + OPLLDrumBase + OPLLDrums, [](bool b) { return b; }))
-			m_nSamplePreAmp = 260;
+			m_nSamplePreAmp = 510;
 	}
 	if(!header.oplChips.empty())
 	{
@@ -6323,6 +6366,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	// Инструменты SSG: по одному на голос, режим и форму огибающей.
 	if(!ssgKeys.empty())
 	{
+		// Рядом с YM2413 голоса AY выходили на 1,3 дБ громче, чем у libvgm.
+		const uint16 ayVolume = header.opllClock ? static_cast<uint16>(header.ssgVolume * 220 / 256) : header.ssgVolume;
 		std::vector<int> ssgInstrument(ssgKeys.size(), -1);
 		std::vector<size_t> order(ssgKeys.size());
 		for(size_t i = 0; i < order.size(); i++)
@@ -6347,7 +6392,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			patch->chip = static_cast<uint8>(voiceLane / 3);
 			patch->ayDefaultMode = mode;
 			patch->ayEnvShape = (mode & 4) && shape < 16 ? shape : uint8(0xFF);
-			patch->mixGain = pt3 ? static_cast<uint16>(header.ssgVolume * PT3Gain * zx->gain * (lane == 1 ? PT3GainB : 1.0) + 0.5) : header.ssgVolume;
+			patch->mixGain = pt3 ? static_cast<uint16>(header.ssgVolume * PT3Gain * zx->gain * (lane == 1 ? PT3GainB : 1.0) + 0.5) : ayVolume;
 			smpl.psg = std::move(patch);
 			std::string name = std::string(header.opna ? "SSG " : (voiceLane >= 3 ? "AY2 " : "AY ")) + static_cast<char>('A' + lane);
 			if(mode & 1)
@@ -6374,10 +6419,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	std::stable_sort(events.begin(), events.end(),
 		[](const VgmEvent &a, const VgmEvent &b) { return a.sample < b.sample; });
 
-	// В смешанных логах YM2413 + PSG баланс libvgm требует −6 дБ для
-	// тонов и белого шума PSG. Периодический шум уже совпадает по уровню.
+	// В смешанных логах YM2413 + PSG периодический шум PSG на 6 дБ громче
+	// своих тонов и белого шума (по балансу libvgm).
 	const bool mixedWithOPLL = header.psgClock && std::any_of(moduleChannel.begin() + OPLLBase, moduleChannel.begin() + ADPCMBBase, [](int channel) { return channel >= 0; });
-	const uint16 psgToneAndWhiteNoiseGain = mixedWithOPLL ? ChipVolumeUnity / 2 : ChipVolumeUnity;
+	const uint16 periodicNoiseGain = mixedWithOPLL ? ChipVolumeUnity * 2 : ChipVolumeUnity;
 	const INSTRUMENTINDEX firstPSG = m_nInstruments;
 	for(uint8 lane = 0; lane < PSGChannels && m_nSamples < MAX_SAMPLES - 1 && m_nInstruments < MAX_INSTRUMENTS - 1; lane++)
 	{
@@ -6389,7 +6434,6 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		auto patch = std::make_shared<PSGPatch>();
 		patch->lane = lane;
 		patch->chip = 0;
-		patch->mixGain = psgToneAndWhiteNoiseGain;
 		// Периоды мы знаем точно, поэтому фёрнейсовское отображение высоких
 		// нот здесь только мешает: с ним шум уходит ещё на две октавы вниз
 		// (проверено сверкой с логом).
@@ -6434,8 +6478,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		patch->chip = 0;
 		patch->easyPitch = false;
 		patch->fastNoise = true;
-		if(mode & 1)  // Белый шум
-			patch->mixGain = psgToneAndWhiteNoiseGain;
+		if(!(mode & 1))
+			patch->mixGain = periodicNoiseGain;
 		patch->macros[PSGPatch::Duty].values = {mode};
 		smpl.psg = std::move(patch);
 		m_szNames[smp] = std::string("PSG noise") + ((mode & 1) ? " white" : " periodic") + ((mode & 2) ? "" : " fixed");
@@ -6748,6 +6792,9 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		return 0;
 	};
 
+	// Смена тембра YM2413 под звучащей нотой: инструмент без ноты.
+	const auto toneOnly = [](const VgmEvent &event) { return event.note == NOTE_NONE && event.patch >= 0 && event.channel >= OPLLBase && event.channel < OPLLDrumBase; };
+
 	// Эффект в ячейку: тот же эффект заменяем, иначе берём свободную колонку.
 	const auto setEffect = [](ModCommand &cell, EffectCommand command, uint8 param)
 	{
@@ -6899,6 +6946,16 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 						cell.SetEffect(slot, CMD_NONE, 0);
 				}
 			}
+			if(toneOnly(event))
+			{
+				// Вместе с портаменто новый инструмент всё равно начал бы ноту заново.
+				cell.instr = static_cast<ModCommand::INSTR>(event.patch + 1);
+				for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+				{
+					if(cell.GetEffect(slot).first == CMD_TONEPORTAMENTO)
+						cell.SetEffect(slot, CMD_NONE, 0);
+				}
+			}
 			if(event.fine >= 0)
 				setEffect(cell, CMD_FINETUNE, static_cast<uint8>(event.fine));
 			if(event.ssgMode >= 0)
@@ -6971,6 +7028,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 					else if(state.noteTick > 0)
 						setFirstEffect(cell, CMD_S3MCMDEX, static_cast<uint8>(0xD0 | std::min<uint32>(state.noteTick, 15)));
 				}
+				if(state.note == NOTE_NONE && state.instr > 0)
+					cell.instr = static_cast<ModCommand::INSTR>(state.instr);
 				// Громкость строки. В ячейку влезает одно значение, а огибающие
 				// меняют её каждый кадр. Dxy не годится: в режиме слайдов Furnace
 				// он тянется через строки. Поэтому берём значение из середины
@@ -7060,6 +7119,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 						if(const int instrument = instrumentOf(event); instrument > 0)
 							state.instr = instrument;
 						state.legato = event.legato && !state.instr;
+					} else if(toneOnly(event))
+					{
+						state.instr = event.patch + 1;
+						state.legato = false;
 					}
 					if(event.volume != 255)
 					{
@@ -7132,7 +7195,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			// поместится, переезжает в следующую строку целиком.
 			// Громкость после ноты в той же строке не переезжает, а становится
 			// спадом Dxy — если нота на первом тике (с задержкой Dxy не годится).
-			if(hasRealNote && tick > state.noteTick && event.note == NOTE_NONE && event.fine < 0 && event.pan < 0
+			if(hasRealNote && tick > state.noteTick && event.note == NOTE_NONE && !toneOnly(event) && event.fine < 0 && event.pan < 0
 				&& event.volume != 255 && state.noteTick == 0)
 			{
 				state.volumes.emplace_back(tick, event.volume);
@@ -7150,7 +7213,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			}
 			const bool sameTickNote = hasRealNote && tick == state.noteTick
 				&& (realNote || event.note == NOTE_KEYOFF || event.note == NOTE_NOTECUT);
-			if(sameTickNote || (hasRealNote && tick > state.noteTick && (event.note != NOTE_NONE || event.volume != 255 || event.fine >= 0 || hasLevel)))
+			if(sameTickNote || (hasRealNote && tick > state.noteTick && (toneOnly(event) || event.note != NOTE_NONE || event.volume != 255 || event.fine >= 0 || hasLevel)))
 			{
 				state.carry.push_back(event);
 				continue;
@@ -7167,6 +7230,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				state.legato = event.legato && !state.instr;
 				if(realNote)
 					state.volumes.clear();  // громкости до удара относились к прошлой ноте
+			} else if(toneOnly(event))
+			{
+				state.instr = event.patch + 1;
+				state.legato = false;
 			}
 			if(event.volume != 255)
 			{
