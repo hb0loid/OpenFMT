@@ -30,6 +30,9 @@
 #include "hle_external.h"
 #include "hle_internal.h"
 #include "memory.h"
+#include "../usf/voice_trace.h"
+
+#define VOICE_TRACE(hle) ((const usf_voice_trace*)HleVoiceTrace((hle)->user_defined))
 
 /* various constants */
 enum { SUBFRAME_SIZE = 192 };
@@ -142,7 +145,7 @@ static void init_subframes_v1(musyx_t *musyx);
 static void init_subframes_v2(musyx_t *musyx);
 
 static uint32_t voice_stage(struct hle_t* hle, musyx_t *musyx,
-                            uint32_t voice_ptr, uint32_t last_sample_ptr);
+                            uint32_t voice_ptr, uint32_t last_sample_ptr, int has_sfx);
 
 static void dma_cat8(struct hle_t* hle, uint8_t *dst, uint32_t catsrc_ptr);
 static void dma_cat16(struct hle_t* hle, uint16_t *dst, uint32_t catsrc_ptr);
@@ -163,7 +166,8 @@ static void adpcm_predict_frame(int16_t *dst, const uint8_t *src,
 
 static void mix_voice_samples(struct hle_t* hle, musyx_t *musyx,
                               uint32_t voice_ptr, const int16_t *samples,
-                              unsigned segbase, unsigned offset, uint32_t last_sample_ptr);
+                              unsigned segbase, unsigned offset, uint32_t last_sample_ptr,
+                              int has_sfx);
 
 static void sfx_stage(struct hle_t* hle,
                       mix_sfx_with_main_subframes_t mix_sfx_with_main_subframes,
@@ -185,6 +189,18 @@ static void interleave_stage_v1(struct hle_t* hle, musyx_t *musyx,
 static void interleave_stage_v2(struct hle_t* hle, musyx_t *musyx,
                                 uint16_t mask_16, uint32_t ptr_18,
                                 uint32_t ptr_1c, uint32_t output_ptr);
+
+/* One subframe is one audio buffer. */
+static void trace_subframe(struct hle_t* hle, uint32_t output_ptr)
+{
+    const usf_voice_trace *trace = VOICE_TRACE(hle);
+    if (!trace)
+        return;
+    if (trace->save)
+        trace->save(trace->ctx, 0, output_ptr, 4 * SUBFRAME_SIZE);
+    if (trace->task_end)
+        trace->task_end(trace->ctx);
+}
 
 static int32_t dot4(const int16_t *x, const int16_t *y)
 {
@@ -234,7 +250,7 @@ void musyx_v1_task(struct hle_t* hle)
         init_subframes_v1(&musyx);
 
         /* active voices get mixed into L,R,cc0,e50 subframes (optional) */
-        output_ptr = voice_stage(hle, &musyx, voice_ptr, last_sample_ptr);
+        output_ptr = voice_stage(hle, &musyx, voice_ptr, last_sample_ptr, sfx_ptr != 0);
 
         /* apply delay-based effects (optional) */
         sfx_stage(hle, mix_sfx_with_main_subframes_v1,
@@ -242,6 +258,7 @@ void musyx_v1_task(struct hle_t* hle)
 
         /* emit interleaved L,R subframes */
         interleave_stage_v1(hle, &musyx, output_ptr);
+        trace_subframe(hle, output_ptr);
 
         --sfd_count;
         if (sfd_count == 0)
@@ -311,7 +328,7 @@ void musyx_v2_task(struct hle_t* hle)
         }
 
         /* active voices get mixed into L,R,cc0,e50 subframes (optional) */
-        output_ptr = voice_stage(hle, &musyx, voice_ptr, last_sample_ptr);
+        output_ptr = voice_stage(hle, &musyx, voice_ptr, last_sample_ptr, sfx_ptr != 0);
 
         /* apply delay-based effects (optional) */
         sfx_stage(hle, mix_sfx_with_main_subframes_v2,
@@ -328,6 +345,7 @@ void musyx_v2_task(struct hle_t* hle)
 
         if (mask_16)
             interleave_stage_v2(hle, &musyx, mask_16, ptr_18, ptr_1c, ptr_20);
+        trace_subframe(hle, ptr_20);
 
         --sfd_count;
         if (sfd_count == 0)
@@ -457,7 +475,7 @@ static void init_subframes_v2(musyx_t *musyx)
 
 /* Process voices, and returns interleaved subframe destination address */
 static uint32_t voice_stage(struct hle_t* hle, musyx_t *musyx,
-                            uint32_t voice_ptr, uint32_t last_sample_ptr)
+                            uint32_t voice_ptr, uint32_t last_sample_ptr, int has_sfx)
 {
     uint32_t output_ptr;
     int i = 0;
@@ -483,7 +501,7 @@ static uint32_t voice_stage(struct hle_t* hle, musyx_t *musyx,
 
             /* mix them with each internal subframes */
             mix_voice_samples(hle, musyx, voice_ptr, samples, segbase, offset,
-                              last_sample_ptr + i * 8);
+                              last_sample_ptr + i * 8, has_sfx);
 
             /* check break condition */
             output_ptr = *dram_u32(hle, voice_ptr + VOICE_INTERLEAVED_PTR);
@@ -669,7 +687,8 @@ static void adpcm_predict_frame(int16_t *dst, const uint8_t *src,
 
 static void mix_voice_samples(struct hle_t* hle, musyx_t *musyx,
                               uint32_t voice_ptr, const int16_t *samples,
-                              unsigned segbase, unsigned offset, uint32_t last_sample_ptr)
+                              unsigned segbase, unsigned offset, uint32_t last_sample_ptr,
+                              int has_sfx)
 {
     int i, k;
 
@@ -697,8 +716,17 @@ static void mix_voice_samples(struct hle_t* hle, musyx_t *musyx,
     int16_t *v4_dst[4];
     int16_t  v4[4];
 
+    const usf_voice_trace *trace = VOICE_TRACE(hle);
+    int wrapped = 0;
+    int32_t gain[4];
+
     dram_load_u32(hle, (uint32_t *)v4_env,      voice_ptr + VOICE_ENV_BEGIN, 4);
     dram_load_u32(hle, (uint32_t *)v4_env_step, voice_ptr + VOICE_ENV_STEP,  4);
+
+    for (k = 0; k < 4; ++k)
+        gain[k] = (int32_t)((v4_env[k] + (int64_t)v4_env_step[k] * (SUBFRAME_SIZE / 2)) >> 16);
+    if (trace && trace->wet_mute)
+        v4_env[3] = v4_env_step[3] = 0;
 
     v4_dst[0] = musyx->left;
     v4_dst[1] = musyx->right;
@@ -731,8 +759,10 @@ static void mix_voice_samples(struct hle_t* hle, musyx_t *musyx,
 
         /* handle end/restart points */
         dist = sample - sample_end;
-        if (dist >= 0)
+        if (dist >= 0) {
             sample = sample_restart + dist;
+            wrapped = 1;
+        }
 
         /* apply resample filter */
         v = clamp_s16(dot4(sample, lut));
@@ -747,6 +777,53 @@ static void mix_voice_samples(struct hle_t* hle, musyx_t *musyx,
             ++(v4_dst[k]);
             v4_env[k] += v4_env_step[k];
         }
+    }
+
+    if (trace && trace->bus && has_sfx && gain[3] != 0)
+        trace->bus(trace->ctx, musyx->left, musyx->right, musyx->e50, musyx->e50, SUBFRAME_SIZE);
+    if (trace && trace->musyx) {
+        usf_musyx_voice voice;
+        const int16_t *next = sample + (pitch_accu >> 16);
+        const uint8_t skip = *dram_u8(hle, voice_ptr + VOICE_SKIP_SAMPLES);
+        const uint8_t loop_skip = *dram_u8(hle, voice_ptr + VOICE_SKIP_SAMPLES + 1);
+
+        memset(&voice, 0, sizeof(voice));
+        if (next >= sample_end) {
+            next = sample_restart + (next - sample_end);
+            wrapped = 1;
+        }
+        voice.adpcm        = *dram_u8(hle, voice_ptr + VOICE_ADPCM_FRAMES) != 0;
+        voice.samples      = samples + segbase;
+        voice.count        = SAMPLE_BUFFER_SIZE - segbase;
+        voice.loop_samples = samples;
+        voice.dram[0]      = *dram_u32(hle, voice_ptr + VOICE_CATSRC_0 + CATSRC_PTR1);
+        voice.dram[1]      = *dram_u32(hle, voice_ptr + VOICE_CATSRC_0 + CATSRC_PTR2);
+        voice.size         = *dram_u16(hle, voice_ptr + VOICE_CATSRC_0 + CATSRC_SIZE1);
+        voice.loop_dram[0] = *dram_u32(hle, voice_ptr + VOICE_CATSRC_1 + CATSRC_PTR1);
+        voice.loop_dram[1] = *dram_u32(hle, voice_ptr + VOICE_CATSRC_1 + CATSRC_PTR2);
+        voice.loop_size    = *dram_u16(hle, voice_ptr + VOICE_CATSRC_1 + CATSRC_SIZE1);
+        if (voice.adpcm) {
+            voice.table        = *dram_u32(hle, voice_ptr + VOICE_ADPCM_TABLE_PTR);
+            voice.loop_count   = *dram_u8(hle, voice_ptr + VOICE_ADPCM_FRAMES + 1) * 32;
+            voice.skipped      = (skip >= 32) ? 32 : 0;
+            voice.loop_skipped = (loop_skip >= 32) ? 32 : 0;
+        } else if (*dram_u16(hle, voice_ptr + VOICE_U16_42) != 0) {
+            voice.loop_count   = (voice.loop_size + *dram_u16(hle, voice_ptr + VOICE_CATSRC_1 + CATSRC_SIZE2)) / 2;
+        }
+        voice.start           = offset + u16_4e;
+        voice.fraction        = pitch_q16;
+        voice.pitch           = pitch_step;
+        voice.end             = end_point;
+        voice.restart         = restart_point & 0x7fff;
+        voice.restart_in_loop = (restart_point & 0x8000) != 0;
+        voice.wrapped         = wrapped;
+        voice.next_in_loop    = wrapped && voice.restart_in_loop;
+        voice.next            = (int)(next - (voice.next_in_loop ? voice.loop_samples : voice.samples));
+        voice.next_fraction   = (uint16_t)pitch_accu;
+        voice.dry_l           = gain[0];
+        voice.dry_r           = gain[1];
+        voice.wet             = has_sfx ? gain[3] : 0;
+        trace->musyx(trace->ctx, &voice);
     }
 
     /* save last resampled sample */

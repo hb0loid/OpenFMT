@@ -183,7 +183,9 @@ uint32 ParseMilliseconds(std::string_view value, uint32 fallback)
 // состояния ADPCM, сэмпл — по происхождению сжатых байтов (ROM через PI DMA
 // или RDRAM) и по самим байтам, высота — по шагу ресэмплера, громкость — по
 // средним усилениям смесителя за кадр. Время кадра — момент, когда его
-// буфер уходит в AI. Игры с неизвестным микрокодом (его исполняет LLE)
+// буфер уходит в AI. MusyX сам ведёт голоса целиком: кадр списка сообщает
+// место в сэмпле, шаг, петлю и громкости, а нота узнаётся по тому, что место
+// и дробная часть шага продолжают прошлый кадр. Игры с неизвестным микрокодом (его исполняет LLE)
 // голосов не дают, и тогда остаётся запись одной стереодорожкой.
 
 constexpr uint64 SourceRom = uint64(1) << 32;
@@ -202,6 +204,7 @@ struct Instrument
 	std::vector<Frame> frames;
 	int32 loopStart = -1;  // в отсчётах
 	int32 loopLength = 0;
+	int32 length = 0;      // точный конец сэмпла без петли, 0 — по кадрам
 	uint32 notes = 0;
 };
 
@@ -211,13 +214,31 @@ struct NoteBuilder
 	std::vector<Frame> frames;
 	bool looped = false;
 	bool stopped = false;  // после неудачного поиска петли кадры не копим
-	int32 loopStart = -1, loopLength = 0;
+	int32 loopStart = -1, loopLength = 0, length = 0;
+};
+
+// Голос MusyX. pcm — сэмпл от начала ноты, ids — откуда взят каждый отсчёт.
+struct MusyxVoice
+{
+	uint32 voice = 0;
+	size_t note = 0;
+	size_t order = 0;        // место в списке голосов
+	size_t task = 0;         // последний кадр, где голос звучал
+	uint32 table = 0;
+	uint64 nextId = 0;       // чего ждать в следующем кадре
+	uint16 nextFraction = 0;
+	int64 position = 0;      // место следующего кадра от начала ноты
+	std::vector<int16> pcm;
+	std::vector<uint64> ids;
+	bool stopped = false, wrapped = false, loopedOn = false, audible = false;
+	int64 loopStart = -1, loopEnd = -1, end = -1;
 };
 
 struct Note
 {
 	uint32 voice = 0;
 	size_t instrument = 0;
+	SmpLength offset = 0;  // нота начинается не с начала сэмпла
 };
 
 struct VoiceEvent
@@ -282,6 +303,7 @@ public:
 		callbacks.resample = [](void *c, uint16_t dmemi, uint16_t dmemo, uint16_t bytes, uint32_t pitch) { static_cast<VoiceTracer *>(c)->Resample(dmemi, dmemo, bytes, pitch); };
 		callbacks.envmix = [](void *c, uint16_t dmemi, uint16_t out, uint16_t, int32_t dl, int32_t dr, int32_t wl, int32_t wr) { static_cast<VoiceTracer *>(c)->EnvMix(dmemi, out, dl, dr, std::abs(wl) + std::abs(wr)); };
 		callbacks.bus = [](void *c, int16_t *, int16_t *, int16_t *, int16_t *, unsigned) { auto &t = *static_cast<VoiceTracer *>(c); t.busTimes.push_back(t.aiTime); };
+		callbacks.musyx = [](void *c, const usf_musyx_voice *v) { static_cast<VoiceTracer *>(c)->Musyx(*v); };
 		callbacks.task_end = [](void *c) { static_cast<VoiceTracer *>(c)->TaskEnd(); };
 	}
 
@@ -291,6 +313,10 @@ public:
 		for(auto &[voice, builder] : active)
 			FinishNote(builder);
 		active.clear();
+		for(auto &mv : musyx)
+			FinishMusyx(mv);
+		musyx.clear();
+		MergeInstruments();
 		for(auto &task : tasks)
 			FindOffsets(task);
 		// Кадры, буфер которых не дошёл до AI, получают время по соседям.
@@ -340,6 +366,9 @@ private:
 	std::array<uint32, 0x1000> dmemVoice{};     // голос (адрес состояния + 1)
 	std::map<uint32, TaskVoice> current;
 	std::map<uint32, NoteBuilder> active;
+	std::vector<MusyxVoice> musyx;
+	size_t musyxOrder = 0;      // голосов MusyX в этом кадре
+	uint32 musyxVoices = 0;
 	struct Range { uint32 begin, end; size_t task; };
 	std::vector<Range> currentSaves, pendingSaves;
 	std::vector<Mark> currentMarks;
@@ -600,6 +629,165 @@ private:
 		return true;
 	}
 
+	// Отсчёт сжатых данных: блок MusyX ADPCM — 40 байтов на 64 отсчёта.
+	uint64 MusyxId(const usf_musyx_voice &v, bool loop, int64 position) const
+	{
+		const uint32 *dram = loop ? v.loop_dram : v.dram;
+		const uint32 size = loop ? v.loop_size : v.size;
+		const uint64 sample = static_cast<uint64>(position) + (loop ? v.loop_skipped : v.skipped);
+		const uint32 byte = static_cast<uint32>(v.adpcm ? sample / 64 * 40 : sample * 2);
+		return (SourceOf(byte < size ? dram[0] + byte : dram[1] + byte - size) << 6) | (v.adpcm ? sample % 64 : 0);
+	}
+
+	// Начало петли среди собранных отсчётов: по содержимому, а из нескольких
+	// подходящих мест — по адресу, иначе последнее.
+	int64 FindMusyxLoop(const MusyxVoice &mv, const usf_musyx_voice &v) const
+	{
+		const int16 *start = v.loop_samples + v.restart;
+		const size_t count = std::min<size_t>(v.loop_count - v.restart, 64);
+		const uint64 id = MusyxId(v, true, v.restart);
+		int64 best = -1;
+		for(size_t i = std::min<size_t>(mv.pcm.size(), static_cast<size_t>(mv.end)); i-- > 0; )
+		{
+			// Конец петли может быть ближе, чем count отсчётов.
+			if(!std::equal(start, start + std::min(count, mv.pcm.size() - i), mv.pcm.begin() + i))
+				continue;
+			if(mv.ids[i] == id)
+				return static_cast<int64>(i);
+			if(best < 0 && mv.pcm.size() - i >= 16)
+				best = static_cast<int64>(i);
+		}
+		return best;
+	}
+
+	void Musyx(const usf_musyx_voice &v)
+	{
+		const size_t order = musyxOrder++, task = tasks.size();
+		const bool startLoaded = v.start >= 0 && static_cast<unsigned>(v.start) < v.count;
+		const uint64 id = startLoaded ? MusyxId(v, false, v.start) : 0;
+		MusyxVoice *mv = nullptr;
+		size_t distance = SIZE_MAX;
+		for(auto &old : musyx)
+		{
+			const size_t d = std::max(old.order, order) - std::min(old.order, order);
+			if(old.task + 1 == task && startLoaded && old.nextId == id && old.nextFraction == v.fraction && old.table == v.table && d < distance)
+			{
+				mv = &old;
+				distance = d;
+			}
+		}
+		const bool started = !mv;
+		if(started)
+		{
+			musyx.emplace_back();
+			mv = &musyx.back();
+			mv->voice = ++musyxVoices;
+			mv->note = notes.size();
+			mv->table = v.table;
+			notes.push_back({mv->voice, 0});
+		} else if(mv->wrapped)
+		{
+			mv->loopedOn = true;
+		}
+		mv->order = order;
+		mv->task = task;
+		mv->audible |= v.dry_l || v.dry_r || v.wet;
+
+		// Новые отсчёты — вслед за уже собранными.
+		const int64 base = mv->position - v.start;
+		if(!mv->stopped && !mv->wrapped)
+		{
+			const int64 from = static_cast<int64>(mv->pcm.size()) - base;
+			if(from < 0 || mv->pcm.size() + v.count > MaxInstrumentFrames * 16)
+				mv->stopped = true;
+			else
+				for(int64 i = from; i < static_cast<int64>(v.count); i++)
+				{
+					mv->pcm.push_back(v.samples[i]);
+					mv->ids.push_back(MusyxId(v, false, i));
+				}
+		}
+		if(v.wrapped)
+		{
+			if(!mv->wrapped && !mv->stopped)
+			{
+				mv->end = base + v.end;
+				if(!v.restart_in_loop)
+				{
+					mv->loopStart = base + v.restart;
+				} else if(static_cast<unsigned>(v.restart) < v.loop_count)
+				{
+					mv->loopStart = FindMusyxLoop(*mv, v);
+				}
+				if(mv->loopStart >= 0 && mv->loopStart < mv->end)
+					mv->loopEnd = mv->end;
+				else
+					mv->loopStart = -1;
+			}
+			mv->wrapped = true;
+			mv->loopedOn |= v.restart_in_loop != 0;
+		}
+		mv->position = base + v.next;
+		mv->nextFraction = v.next_fraction;
+		const unsigned loaded = v.next_in_loop ? v.loop_count : v.count;
+		mv->nextId = (v.next >= 0 && static_cast<unsigned>(v.next) < loaded) ? MusyxId(v, v.next_in_loop != 0, v.next) : 0;
+
+		TaskVoice &tv = Voice(mv->voice);
+		tv.event.note = mv->note;
+		tv.event.noteStart = started;
+		tv.event.hasPitch = tv.event.hasGain = true;
+		tv.event.pitch = v.pitch;
+		tv.event.gain[0] = v.dry_l;
+		tv.event.gain[1] = v.dry_r;
+		tv.event.send = 2 * std::abs(v.wet);  // одна шина на обе стороны
+	}
+
+	// Собранный сэмпл — кадрами по 16 отсчётов, как у остальных голосов.
+	void FinishMusyx(MusyxVoice &mv)
+	{
+		if(!mv.audible)
+		{
+			notes[mv.note].instrument = SIZE_MAX;
+			return;
+		}
+		NoteBuilder builder;
+		builder.note = mv.note;
+		if(!mv.ids.empty())
+		{
+			// Петля в окне кадра (без отдельного буфера) неотличима от конца
+			// сэмпла, пока голос не прозвучал дальше: тогда это конец.
+			const bool looped = mv.loopEnd > 0 && mv.loopedOn;
+			const int64 end = looped ? mv.loopEnd : mv.end;
+			if(looped)
+			{
+				builder.looped = true;
+				builder.loopStart = static_cast<int32>(mv.loopStart);
+				builder.loopLength = static_cast<int32>(mv.loopEnd - mv.loopStart);
+			} else if(end > 0)
+			{
+				builder.length = static_cast<int32>(end);
+			}
+			if(end > 0 && end <= static_cast<int64>(mv.pcm.size()))
+				mv.pcm.resize(static_cast<size_t>((end + 15) / 16 * 16));
+			for(size_t i = 0; i + 16 <= mv.pcm.size(); i += 16)
+			{
+				Frame frame;
+				// Игры MusyX перекладывают сэмплы по памяти: адрес в RDRAM
+				// ничего не говорит, сэмпл узнаётся по отсчётам.
+				if(!i && (mv.ids[0] >> 6) >= SourceRom && (mv.ids[0] >> 6) < SourceRam)
+					frame.source = mv.ids[0] >> 6;
+				std::copy(mv.pcm.begin() + i, mv.pcm.begin() + i + 16, frame.pcm.begin());
+				uint64 hash = 14695981039346656037u;
+				for(const int16 s : frame.pcm)
+					hash = (hash ^ static_cast<uint16>(s)) * 1099511628211u;
+				for(size_t b = 0; b < 8; b++)
+					frame.bytes[b] = static_cast<uint8>(hash >> (b * 8));
+				builder.frames.push_back(frame);
+			}
+		}
+		FinishNote(builder);
+	}
+
 	void FinishNote(NoteBuilder &builder)
 	{
 		Note &note = notes[builder.note];
@@ -624,6 +812,8 @@ private:
 				ins.loopStart = builder.loopStart;
 				ins.loopLength = builder.loopLength;
 			}
+			if(!ins.length)
+				ins.length = builder.length;
 			ins.notes++;
 			note.instrument = i;
 			return;
@@ -635,9 +825,110 @@ private:
 			ins.loopStart = builder.loopStart;
 			ins.loopLength = builder.loopLength;
 		}
+		ins.length = builder.length;
 		ins.notes = 1;
 		note.instrument = instruments.size();
 		instruments.push_back(std::move(ins));
+	}
+
+	// Место, где сэмпл a лежит внутри b (или продолжает его), -1 — нигде.
+	static int64 FindInside(const Instrument &a, const std::vector<int16> &pcmA, const Instrument &b, const std::vector<int16> &pcmB)
+	{
+		const uint64 sourceA = a.frames[0].source, sourceB = b.frames[0].source;
+		// Сжатые данные короче отсчётов: по адресам ROM ясно, что искать негде.
+		if(sourceA && sourceB && (sourceA < sourceB || sourceA - sourceB > pcmB.size()))
+			return -1;
+		constexpr size_t enough = 512;
+		for(size_t d = 0; d < pcmB.size(); d++)
+		{
+			const size_t common = std::min(pcmA.size(), pcmB.size() - d);
+			if(common < std::min(pcmA.size(), enough))
+				return -1;
+			if(!std::equal(pcmA.begin(), pcmA.begin() + common, pcmB.begin() + d))
+				continue;
+			const int32 shift = static_cast<int32>(d);
+			if(a.loopStart >= 0 && b.loopStart >= 0 && (a.loopStart + shift != b.loopStart || a.loopLength != b.loopLength))
+				continue;
+			if(a.length && b.length && a.length + shift != b.length)
+				continue;
+			// Один с петлёй, другой её конец прошёл или кончился — разные.
+			const auto plainPastLoop = [](const Instrument &loop, int32 loopShift, const Instrument &plain, size_t plainEnd)
+			{
+				return loop.loopStart >= 0 && plain.loopStart < 0 && (plain.length || plainEnd > static_cast<size_t>(loop.loopStart + loop.loopLength + loopShift) + 64);
+			};
+			if(plainPastLoop(b, 0, a, d + pcmA.size()) || plainPastLoop(a, shift, b, pcmB.size()))
+				continue;
+			return static_cast<int64>(d);
+		}
+		return -1;
+	}
+
+	// Один сэмпл, начатый с разных мест, — один инструмент: ноты получают
+	// смещение от его начала.
+	void MergeInstruments()
+	{
+		std::vector<std::vector<int16>> pcm(instruments.size());
+		for(size_t i = 0; i < instruments.size(); i++)
+			for(const auto &frame : instruments[i].frames)
+				pcm[i].insert(pcm[i].end(), frame.pcm.begin(), frame.pcm.end());
+		std::vector<size_t> target(instruments.size());
+		std::vector<int64> shift(instruments.size(), 0);
+		for(size_t i = 0; i < target.size(); i++)
+			target[i] = i;
+		for(bool changed = true; changed; )
+		{
+			changed = false;
+			for(size_t a = 0; a < instruments.size(); a++)
+			{
+				for(size_t b = 0; b < instruments.size() && target[a] == a; b++)
+				{
+					if(a == b || target[b] != b)
+						continue;
+					const int64 d = FindInside(instruments[a], pcm[a], instruments[b], pcm[b]);
+					if(d < 0)
+						continue;
+					Instrument &from = instruments[a], &to = instruments[b];
+					if(static_cast<size_t>(d) + pcm[a].size() > pcm[b].size())
+						pcm[b].insert(pcm[b].end(), pcm[a].begin() + (pcm[b].size() - static_cast<size_t>(d)), pcm[a].end());
+					if(from.loopStart >= 0 && to.loopStart < 0)
+					{
+						to.loopStart = from.loopStart + static_cast<int32>(d);
+						to.loopLength = from.loopLength;
+					}
+					if(from.length && !to.length)
+						to.length = from.length + static_cast<int32>(d);
+					to.notes += from.notes;
+					target[a] = b;
+					shift[a] = d;
+					changed = true;
+				}
+			}
+		}
+		std::vector<size_t> index(instruments.size(), SIZE_MAX);
+		std::vector<Instrument> merged;
+		for(size_t i = 0; i < instruments.size(); i++)
+		{
+			if(target[i] != i)
+				continue;
+			index[i] = merged.size();
+			Instrument &ins = instruments[i];
+			ins.frames.resize(pcm[i].size() / 16);
+			for(size_t s = 0; s < ins.frames.size() * 16; s++)
+				ins.frames[s / 16].pcm[s % 16] = pcm[i][s];
+			merged.push_back(std::move(ins));
+		}
+		for(auto &note : notes)
+		{
+			if(note.instrument >= target.size())
+				continue;
+			int64 offset = 0;
+			size_t i = note.instrument;
+			for(; target[i] != i; i = target[i])
+				offset += shift[i];
+			note.instrument = index[i];
+			note.offset = static_cast<SmpLength>(offset);
+		}
+		instruments = std::move(merged);
 	}
 
 	void Resample(uint16 dmemi, uint16 dmemo, uint16 bytes, uint32 pitch)
@@ -692,6 +983,18 @@ private:
 
 	void TaskEnd()
 	{
+		// Голос MusyX, которого нет в списке, отзвучал.
+		musyxOrder = 0;
+		for(auto it = musyx.begin(); it != musyx.end(); )
+		{
+			if(it->task == tasks.size())
+			{
+				++it;
+				continue;
+			}
+			FinishMusyx(*it);
+			it = musyx.erase(it);
+		}
 		Task task;
 		for(auto &[voice, tv] : current)
 		{
@@ -729,8 +1032,13 @@ struct ReverbProbe
 	{
 		if(calls++ != position || !inject)
 			return;
-		for(int16 *s : {wet ? wetL : dryL, wet ? wetR : dryR})
+		int16 *const left = wet ? wetL : dryL, *const right = wet ? wetR : dryR;
+		for(int16 *s : {left, right})
+		{
 			*s = mpt::saturate_cast<int16>(*s + (wet ? WetLevel : DryLevel));
+			if(left == right)
+				break;  // шина реверба MusyX одна на обе стороны
+		}
 	}
 };
 
@@ -1038,10 +1346,12 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 	{
 		if(!tracer.aiRate || tracer.instruments.empty() || tracer.frameStep <= 0.0)
 			return false;
-		// Строка — кадр или его половина, если кадр длиннее ~17 мс; четыре
-		// тика в строке: начала нот внутри кадра ставятся задержкой SDx.
+		// Строка — кадр, его половина, если кадр длиннее ~17 мс, или несколько
+		// коротких кадров (MusyX — 4 или 9 мс); четыре тика в строке: начала
+		// нот внутри строки ставятся задержкой SDx.
 		const int rowsPerFrame = std::max(1, static_cast<int>(std::lround(tracer.frameStep / 0.0175)));
-		const double rowSeconds = tracer.frameStep / rowsPerFrame;
+		const int framesPerRow = std::max(1, static_cast<int>(std::lround(0.0175 / tracer.frameStep)));
+		const double rowSeconds = tracer.frameStep * framesPerRow / rowsPerFrame;
 		constexpr int ticksPerRow = 4;
 		const ROWINDEX numRows = static_cast<ROWINDEX>(std::max(1.0, std::ceil(totalSeconds / rowSeconds - 1e-6)));
 		const auto semitones = [&](uint32 pitch) { return 12.0 * std::log2(pitch / 65536.0 * tracer.aiRate); };
@@ -1054,6 +1364,12 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 		std::vector<CHANNELINDEX> channelOf(tracer.notes.size(), CHANNELINDEX_INVALID);
 		std::vector<size_t> channelInstrument;
 		CHANNELINDEX numChannels = 0;
+		// Немой хвост ноты канал не занимает.
+		std::vector<double> lastAudible(tracer.notes.size(), -1.0);
+		for(const auto &task : tracer.tasks)
+			for(const auto &ev : task.voices)
+				if(ev.note != SIZE_MAX && (!ev.hasGain || ev.gain[0] || ev.gain[1] || ev.send))
+					lastAudible[ev.note] = task.time;
 		{
 			struct Span
 			{
@@ -1067,7 +1383,7 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 					break;
 				for(const auto &ev : task.voices)
 				{
-					if(ev.note == SIZE_MAX || tracer.notes[ev.note].instrument >= numInstruments)
+					if(ev.note == SIZE_MAX || tracer.notes[ev.note].instrument >= numInstruments || task.time > lastAudible[ev.note])
 						continue;
 					Span &sp = span[ev.note];
 					if(sp.first < 0.0)
@@ -1200,6 +1516,9 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 				sample.nLoopEnd = static_cast<SmpLength>(src.loopStart + src.loopLength);
 				sample.uFlags.set(CHN_LOOP);
 				len = sample.nLoopEnd;
+			} else if(src.length > 0)
+			{
+				len = std::min(len, static_cast<SmpLength>(src.length));
 			}
 			sample.nLength = len;
 			const uint64 source = src.frames[0].source;
@@ -1272,6 +1591,7 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 		{
 			bool noteStart = false;
 			uint8 note = NOTE_NONE, instr = 0, delay = 0;
+			uint32 offset = 0;     // в единицах Oxx, 256 отсчётов
 			int vol = -1, cv = -1, pan = -1, fine = -1;
 		};
 		std::vector<std::map<CHANNELINDEX, Want>> rows(numRows);
@@ -1298,7 +1618,7 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 			std::set<CHANNELINDEX> seen;
 			for(const auto &ev : task.voices)
 			{
-				if(ev.note == SIZE_MAX || channelOf[ev.note] == CHANNELINDEX_INVALID)
+				if(ev.note == SIZE_MAX || channelOf[ev.note] == CHANNELINDEX_INVALID || task.time > lastAudible[ev.note])
 					continue;
 				const CHANNELINDEX c = channelOf[ev.note];
 				ChannelState &cs = chn[c];
@@ -1331,6 +1651,9 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 					want.noteStart = true;
 					want.note = static_cast<uint8>(std::clamp(NOTE_MIDDLEC + cs.base, int(NOTE_MIN), int(NOTE_MAX)));
 					want.instr = static_cast<uint8>(ins + 1);
+					want.offset = std::min<uint32>((tracer.notes[ev.note].offset + 128) / 256, 0xFFF);
+					if(want.offset && !(want.offset & 0xFF))
+						want.offset++;  // O00 повторяет прошлое смещение
 					cs.base = want.note - NOTE_MIDDLEC;
 					const int cv = std::clamp(static_cast<int>(std::ceil(notePeak[ev.note] * 64.0 / 32768.0)), 1, 64);
 					want.cv = cv;
@@ -1376,6 +1699,7 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 		struct Current
 		{
 			int vol = -1, cv = 64, pan = 128, fine = 0x80;
+			uint32 highOffset = 0;
 		};
 		std::vector<Current> cur(numChannels);
 		std::vector<uint8> used(numChannels, 1);
@@ -1395,6 +1719,15 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 				{
 					m.note = want.note;
 					m.instr = want.instr;
+					if(want.offset)
+					{
+						if(const uint32 high = want.offset >> 8; high != cc.highOffset)
+						{
+							add(CMD_S3MCMDEX, static_cast<uint8>(0xA0 | high));
+							cc.highOffset = high;
+						}
+						add(CMD_OFFSET, static_cast<uint8>(want.offset));
+					}
 					if(want.delay)
 						add(CMD_S3MCMDEX, static_cast<uint8>(0xD0 | want.delay));
 				}
