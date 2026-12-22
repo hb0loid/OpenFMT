@@ -1532,7 +1532,7 @@ void CSoundFile::ReleaseTimelineGraph(const Timeline::Target &target)
 			slot.pMixPlugin->SetParameter(target.param, base->value, &m_PlayState);
 		m_timelineBase.erase(base);
 	}
-	if(target.type == Type::PluginVolume || target.type == Type::PluginPan || target.type == Type::InstrumentVolume || target.type == Type::InstrumentPan)
+	if(target.type == Type::PluginVolume || target.type == Type::PluginPan || target.type == Type::InstrumentVolume || target.type == Type::InstrumentPan || target.IsTrack())
 		UpdateTimelinePluginGain();
 	if(target.type < Type::InstrumentCutoff || target.type > Type::FMLevel)
 		return;
@@ -1569,7 +1569,8 @@ void CSoundFile::UpdateTimelineFilter(ModChannel &chn) const
 }
 
 
-// Громкость и панорама плагинов: их собственные графы и графы инструментов, которые играет плагин.
+// Громкость и панорама плагинов: их собственные графы, графы инструментов, которые играет плагин,
+// и графы дорожки, если синт играет только на ней (звук у него один на все ноты).
 void CSoundFile::UpdateTimelinePluginGain()
 {
 	using Type = Timeline::TargetType;
@@ -1584,9 +1585,10 @@ void CSoundFile::UpdateTimelinePluginGain()
 			const auto &t = graph.target;
 			const bool instrument = (t.type == Type::InstrumentVolume || t.type == Type::InstrumentPan) && t.index >= 1 && t.index <= GetNumInstruments()
 				&& Instruments[t.index] && Instruments[t.index]->nMixPlug == i + 1 && plugin->IsInstrument();
-			if(instrument || (t.index == i && (t.type == Type::PluginVolume || t.type == Type::PluginPan)))
+			const bool track = t.IsTrack() && m_timelineSynthTrack[i] == t.index + 1;
+			if(instrument || track || (t.index == i && (t.type == Type::PluginVolume || t.type == Type::PluginPan)))
 			{
-				if(t.type == Type::PluginVolume || t.type == Type::InstrumentVolume)
+				if(t.type == Type::PluginVolume || t.type == Type::InstrumentVolume || t.type == Type::TrackVolume)
 					volume *= graph.Middle();
 				else
 					pan += graph.Middle() * 2.0f - 1.0f;
@@ -1736,7 +1738,7 @@ int32 CSoundFile::TimelineGlobalVolume() const
 }
 
 
-std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins() const
+std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins(bool all) const
 {
 	std::vector<TrackPlugin> plugins;
 	const auto add = [&](uint16 track, INSTRUMENTINDEX instrument)
@@ -1752,11 +1754,11 @@ std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins() const
 		for(PLUGINDEX next = m_MixPlugins[last].GetOutputPlugin(); next > last && next < MAX_MIXPLUGINS && m_MixPlugins[next].pMixPlugin; next = m_MixPlugins[last].GetOutputPlugin())
 		{
 			// Цепочка инструмента и так приходит в эффекты дорожки.
-			if(next + 1 == m_timeline.tracks[track].plugin)
+			if(!all && next + 1 == m_timeline.tracks[track].plugin)
 				return;
 			last = next;
 		}
-		if(last + 1 != m_timeline.tracks[track].plugin)
+		if(all || last + 1 != m_timeline.tracks[track].plugin)
 			plugins.push_back({track, static_cast<PLUGINDEX>(first - 1), last});
 	};
 	std::set<std::pair<uint16, uint16>> patterns;
@@ -1786,6 +1788,27 @@ std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins() const
 void CSoundFile::UpdateTimelineOutputs()
 {
 	m_timelineOutputs.fill(0);
+	std::array<uint16, MAX_MIXPLUGINS> synthTrack{};
+	if(std::any_of(m_timeline.parts.begin(), m_timeline.parts.end(), [](const auto &p) { return p.IsGraph() && p.target.IsTrack(); }))
+	{
+		std::bitset<MAX_MIXPLUGINS> shared;
+		for(const auto &p : TimelinePlugins(true))
+		{
+			if(!m_MixPlugins[p.instrument].pMixPlugin->IsInstrument())
+				continue;
+			if(synthTrack[p.instrument])
+				shared.set(p.instrument);
+			synthTrack[p.instrument] = static_cast<uint16>(p.track + 1);
+		}
+		for(PLUGINDEX i = 0; i < MAX_MIXPLUGINS; i++)
+			if(shared[i])
+				synthTrack[i] = 0;
+	}
+	if(synthTrack != m_timelineSynthTrack)
+	{
+		m_timelineSynthTrack = synthTrack;
+		UpdateTimelinePluginGain();
+	}
 	if(std::none_of(m_timeline.tracks.begin(), m_timeline.tracks.end(), [](const auto &t) { return t.plugin != 0; }))
 		return;
 	const auto plugins = TimelinePlugins();

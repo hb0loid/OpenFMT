@@ -1584,12 +1584,8 @@ public:
 		context.sampleRate = m_sampleRate;
 		context.projectTimeSamples = transport.samplePosition;
 		context.tempo = transport.tempo;
-		context.state = V3::ProcessContext::kTempoValid | (transport.playing ? V3::ProcessContext::kPlaying : 0);
-		if(IsInstrument())
-		{
-			context.projectTimeMusic = transport.beat;
-			context.state |= V3::ProcessContext::kProjectTimeMusicValid;
-		}
+		context.projectTimeMusic = transport.beat;
+		context.state = V3::ProcessContext::kTempoValid | V3::ProcessContext::kProjectTimeMusicValid | (transport.playing ? V3::ProcessContext::kPlaying : 0);
 		V3::ProcessData data;
 		data.processMode = V3::kRealtime;
 		data.symbolicSampleSize = V3::kSample32;

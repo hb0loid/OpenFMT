@@ -705,7 +705,8 @@ public:
 		uint16 track;
 		PLUGINDEX instrument, last;  // слоты с нуля
 	};
-	std::vector<TrackPlugin> TimelinePlugins() const;
+	// all — и те, чья цепочка сама приходит в эффекты дорожки.
+	std::vector<TrackPlugin> TimelinePlugins(bool all = false) const;
 	// Слот эффекта дорожки (с единицы), в который идёт выход этого слота; 0 — обычный путь.
 	PLUGINDEX TimelineOutput(PLUGINDEX slot) const { return slot < m_timelineOutputs.size() ? m_timelineOutputs[slot] : PLUGINDEX(0); }
 	void UpdateTimelineOutputs();
@@ -719,6 +720,7 @@ public:
 	float TimelineRenderProgress() const;
 protected:
 	std::array<PLUGINDEX, MAX_MIXPLUGINS> m_timelineOutputs{};
+	std::array<uint16, MAX_MIXPLUGINS> m_timelineSynthTrack{};  // дорожка (с единицы), на которой играет синт-плагин; 0 — ни на одной или на нескольких
 	uint32 m_timelineOutputsIn = 0;  // через сколько отсчётов пересчитать
 	std::vector<Timeline::Voice> m_timelineVoices;
 	std::vector<std::shared_ptr<Timeline::Stretcher>> m_timelineTails;  // голоса ещё затихают из этих буферов
