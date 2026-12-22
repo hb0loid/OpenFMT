@@ -29,6 +29,7 @@
 #include "PT3Import.h"
 #include "PT2Import.h"
 #include "OPLLog.h"
+#include "ChordTempo.h"
 #ifdef MODPLUG_TRACKER
 #include "../mptrack/TrackerSettings.h"
 #endif
@@ -5496,9 +5497,59 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			timerRuns.clear();
 		}
 	}
+	std::vector<uint32> chordStarts;  // Не пусто — сетка найдена по ним
+	bool chordTempo = false;          // Отрезки темпа найдены по аккордам, темп ставят команды
+	double chordFrame = 0.0;          // Один темп на весь лог
+	if(timerStart.empty() && timerPieces.empty() && tickRow.empty() && !header.oplChips.empty() && !header.opn2Clock && !header.opmClock)
+	{
+		// Драйвер, который пишет в чип без остановки (Touhou), размазывает
+		// аккорд на полкадра. Ровно по сетке идут начала аккордов.
+		constexpr uint32 ChordGap = 300;
+		uint32 last = 0;
+		for(const auto &event : events)
+		{
+			if(event.channel < OPLBase || event.channel >= OPLDrumBase || !ModCommand::IsNote(event.note) || event.legato)
+				continue;
+			if(chordStarts.empty() || event.sample > last + ChordGap)
+				chordStarts.push_back(event.sample);
+			last = event.sample;
+		}
+		std::complex<double> onFrame{};
+		for(const uint32 chord : chordStarts)
+			onFrame += std::polar(1.0, 2.0 * 3.14159265358979323846 * std::fmod(chord / frameLength, 1.0));
+		std::vector<ChordTempo::Run> runs;
+		if(std::abs(onFrame) < 0.85 * chordStarts.size())
+			runs = ChordTempo::Finder(chordStarts, VgmRate).Find();
+		double fitted = 0.0;
+		for(const auto &run : runs)
+			fitted += run.score;
+		// Аккорд тянется от своего начала вперёд, ему нужен почти весь шаг сетки.
+		constexpr double Early = 0.15;
+		if(runs.size() == 1 && fitted >= 0.6 * chordStarts.size())
+		{
+			chordFrame = runs[0].period;
+		} else if(runs.size() > 1 && fitted >= 0.6 * chordStarts.size())
+		{
+			for(const auto &run : runs)
+			{
+				const double line = run.phase - Early * run.period;
+				if(timerPieces.empty())
+				{
+					timerPieces.push_back({0, std::remainder(line + Early * run.period, run.period) - Early * run.period, run.period, 1, 0});
+					continue;
+				}
+				const TimerPiece &prev = timerPieces.back();
+				const double start = line + std::floor((chordStarts[run.first] - line) / run.period) * run.period;
+				const int32 rows = std::max(1, mpt::saturate_round<int32>((start - prev.start) / prev.period));
+				timerPieces.push_back({std::max(prev.from + 1, static_cast<uint32>(std::max(0.0, start))), start, run.period, 1, prev.rowBase + rows});
+			}
+			chordTempo = true;
+			chordStarts.clear();
+			rowLength = timerPieces.front().period;
+		}
+	}
 	const bool timerGrid = !timerStart.empty() || !timerPieces.empty();
 	const bool tickGrid = !tickRow.empty() || timerGrid;
-	std::vector<uint32> chordStarts;  // Не пусто — сетка найдена по ним
 	if(!tickGrid)
 	{
 		// Кадр лога не обязан быть ровно 1/60 секунды: у TG-16 это 59,92 Гц, у
@@ -5515,24 +5566,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				times.push_back(event.sample);
 		}
 		const double usual = frameLength;
-		if(!header.oplChips.empty() && !header.opn2Clock && !header.opmClock)
-		{
-			// Драйвер, который пишет в чип без остановки (Touhou), размазывает
-			// аккорд на полкадра. Ровно по сетке идут начала аккордов.
-			constexpr uint32 ChordGap = 300;
-			uint32 last = 0;
-			for(const auto &event : events)
-			{
-				if(event.channel < OPLBase || event.channel >= OPLDrumBase || !ModCommand::IsNote(event.note) || event.legato)
-					continue;
-				if(chordStarts.empty() || event.sample > last + ChordGap)
-					chordStarts.push_back(event.sample);
-				last = event.sample;
-			}
-			rowLength = frameLength = FindFrameLength(chordStarts, usual);
-			if(frameLength == usual)
-				chordStarts.clear();
-		}
+		if(chordFrame > 0.0)
+			rowLength = frameLength = chordFrame;
+		else
+			chordStarts.clear();
 		if(chordStarts.empty())
 			rowLength = frameLength = FindFrameLength(std::move(times), usual);
 	}
@@ -5546,7 +5583,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	m_nTempoMode = TempoMode::Classic;
 	m_nDefaultRowsPerBeat = 4;
 	m_nDefaultRowsPerMeasure = 16;
-	if(tickGrid)
+	if(tickGrid && !chordTempo)
 	{
 		// Тик короче кадра в классическом счёте обрезался бы до целых отсчётов,
 		// и песня уползала бы на полпроцента. «Современный» счёт копит остаток.
@@ -7233,6 +7270,64 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 #else
 		MPT_UNUSED(used);
 #endif
+	}
+
+	// Темп отрезков — командами T в начале отрезков и узоров. Темп там целый,
+	// поэтому каждый раз берём тот, с которым к концу куска набежавшая ошибка
+	// меньше всего.
+	if(chordTempo)
+	{
+		const auto timeOf = [&](uint32 row)
+		{
+			const int32 tick = static_cast<int32>(row * framesPerRow);
+			size_t i = timerPieces.size() - 1;
+			while(i > 0 && timerPieces[i].rowBase > tick)
+				i--;
+			return timerPieces[i].start + (tick - timerPieces[i].rowBase) * timerPieces[i].period - timerPieces[0].start;
+		};
+		std::set<uint32> starts;
+		for(uint32 row = 0; row < totalRows; row += RowsPerPattern)
+			starts.insert(row);
+		for(const TimerPiece &piece : timerPieces)
+		{
+			if(const uint32 row = (piece.rowBase + framesPerRow - 1) / framesPerRow; row < totalRows)
+				starts.insert(row);
+		}
+		int current = 0;
+		double played = 0.0;
+		for(auto it = starts.begin(); it != starts.end(); ++it)
+		{
+			const uint32 row = *it, end = (std::next(it) != starts.end()) ? *std::next(it) : static_cast<uint32>(totalRows);
+			const double tickSum = 2.5 * VgmRate * (end - row) * framesPerRow;
+			const double exact = tickSum / (timeOf(end) - timeOf(row));
+			const double wanted = tickSum / std::max(1.0, timeOf(end) - played);
+			const int tempo = std::clamp(mpt::saturate_round<int>(std::clamp(wanted, exact * 0.97, exact * 1.03)), 32, 255);
+			if(row == 0)
+			{
+				Order().SetDefaultTempo(TEMPO(static_cast<double>(tempo)));
+				current = tempo;
+			}
+			// Сначала канал, где для команды есть место без новой колонки.
+			for(int pass = 0; pass < 2 && current != tempo; pass++)
+			{
+				for(uint8 voice = OPLBase; voice < VgmChannels && current != tempo; voice++)
+				{
+					ModCommand *cell = cellAt(row, voice);
+					if(!cell)
+						continue;
+					const uint8 slot = cell->FreeEffectSlot();
+					if(slot >= (pass ? ModCommand::Effects() : 1))
+						continue;
+					cell->SetEffect(slot, CMD_TEMPO, static_cast<uint8>(tempo));
+					current = tempo;
+#ifdef MODPLUG_TRACKER
+					auto &columns = ChnSettings[moduleChannel[voice]].effectColumns;
+					columns = std::max<uint8>(columns, slot + 1);
+#endif
+				}
+			}
+			played += tickSum / current;
+		}
 	}
 
 	// Глубина тремоло и вибрато OPL — общая на чип: команда и её значение в
