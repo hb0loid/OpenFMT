@@ -160,6 +160,10 @@ CHANNELINDEX CModDoc::ReArrangeChannels(const std::vector<CHANNELINDEX> &newOrde
 
 	const CHANNELINDEX newNumChannels = static_cast<CHANNELINDEX>(newOrder.size()), oldNumChannels = GetNumChannels();
 	auto &specs = m_SndFile.GetModSpecifications();
+	{
+		CriticalSection cs;
+		m_SndFile.ClearTimelineChannels();
+	}
 
 	if(newNumChannels > specs.channelsMax || newNumChannels < specs.channelsMin)
 	{

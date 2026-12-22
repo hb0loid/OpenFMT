@@ -70,13 +70,13 @@ double PlayState::PPQPos() const noexcept
 
 mpt::span<ModChannel> PlayState::PatternChannels(const CSoundFile &sndFile) noexcept
 {
-	return mpt::as_span(Chn).subspan(0, std::min(Chn.size(), static_cast<size_t>(sndFile.GetNumChannels())));
+	return mpt::as_span(Chn).subspan(0, std::min(Chn.size(), static_cast<size_t>(sndFile.GetPlayChannels())));
 }
 
 
 mpt::span<ModChannel> PlayState::BackgroundChannels(const CSoundFile &sndFile) noexcept
 {
-	return mpt::as_span(Chn).subspan(std::min(Chn.size(), static_cast<size_t>(sndFile.GetNumChannels())));
+	return mpt::as_span(Chn).subspan(std::min(Chn.size(), static_cast<size_t>(sndFile.GetPlayChannels())));
 }
 
 

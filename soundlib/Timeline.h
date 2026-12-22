@@ -60,6 +60,7 @@ enum class TargetType : uint8
 	Audio,           // не граф: партия — сэмпл index, param — флаги AudioFlags
 	TrackVolume,     // index — дорожка таймлайна с нуля
 	TrackPan,
+	Pattern,         // не граф: партия — паттерн index целиком
 };
 
 enum AudioFlags : uint32
@@ -79,6 +80,7 @@ struct Target
 	bool IsChannel() const { return type == TargetType::ChannelVolume || type == TargetType::ChannelPan; }
 	bool IsInstrument() const { return type >= TargetType::InstrumentVolume && type <= TargetType::FMLevel; }
 	bool IsAudio() const { return type == TargetType::Audio; }
+	bool IsPattern() const { return type == TargetType::Pattern; }
 	bool IsTrack() const { return type == TargetType::TrackVolume || type == TargetType::TrackPan; }
 };
 
@@ -109,8 +111,9 @@ struct Part
 	float low = 60.0f, high = 240.0f;  // BPM, только у темпа
 	float pitch = 0.0f;                // полутоны, только у сэмпла: меняет и скорость
 
-	bool IsGraph() const { return target.type != TargetType::Notes && target.type != TargetType::Audio; }
+	bool IsGraph() const { return target.type != TargetType::Notes && target.type != TargetType::Audio && target.type != TargetType::Pattern; }
 	bool IsAudio() const { return target.IsAudio(); }
+	bool IsPattern() const { return target.IsPattern(); }
 	bool FitsBeats() const { return IsAudio() && (target.param & AudioFit); }
 	// Отсчётов сэмпла за секунду. secondsPerBeat нужен, когда сэмпл идёт за темпом.
 	double AudioRate(const ModSample &sample, double secondsPerBeat) const;
@@ -158,6 +161,8 @@ struct Data
 	bool IsAudible(size_t track) const;
 	bool UsesInstrument(INSTRUMENTINDEX instr) const;
 	bool UsesSample(SAMPLEINDEX sample) const;
+	// Паттерн-сегмент дорожки в этом месте: последний начавшийся.
+	const Clip *PatternAt(size_t track, double time) const;
 	// newIndex[старый] = новый номер, 0 — инструмент удалён (его ноты молчат).
 	void RemapInstruments(const std::vector<INSTRUMENTINDEX> &newIndex);
 	// Меняет цели графов; fn возвращает новый номер или -1, если цели больше нет.

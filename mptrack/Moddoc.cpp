@@ -859,7 +859,18 @@ void CModDoc::SendMessageToActiveView(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
 void CModDoc::ViewPattern(UINT nPat, UINT nOrd)
 {
-	SendMessageToActiveView(WM_MOD_ACTIVATEVIEW, IDD_CONTROL_PATTERNS, ((nPat+1) << 16) | nOrd);
+	// Из отдельного окна (таймлайн, пианоролл): вкладки переключаются только у активного трекера.
+	// При открытом диалоге главное окно выключено — тогда не трогаем ничего.
+	if(CMainFrame *mainFrame = CMainFrame::GetMainFrame(); mainFrame && mainFrame->IsWindowEnabled() && ::GetActiveWindow() != mainFrame->m_hWnd)
+	{
+		mainFrame->SetActiveWindow();
+		ActivateWindow();
+	}
+	// Место в порядке песни, если этот паттерн там и стоит, иначе — сам паттерн.
+	LPARAM item = nPat;
+	if(nOrd < m_SndFile.Order().size() && m_SndFile.Order()[static_cast<ORDERINDEX>(nOrd)] == nPat)
+		item = 0x80000000 | (m_SndFile.Order.GetCurrentSequenceIndex() << 16) | nOrd;
+	SendMessageToActiveView(WM_MOD_ACTIVATEVIEW, IDD_CONTROL_PATTERNS, item);
 }
 
 
@@ -1912,6 +1923,7 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 				// Was this channel actually muted? Don't process it then.
 				const bool timelinePass = i >= static_cast<int>(m_SndFile.GetNumChannels());
 				m_SndFile.m_timelineSilent = !timelinePass;
+				m_SndFile.m_timelineOnly = timelinePass;
 				if(!timelinePass && !usedChannels[i])
 					continue;
 
@@ -2077,7 +2089,7 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 	// Restore channels' flags
 	if(wsdlg.m_bChannelMode)
 	{
-		m_SndFile.m_timelineSilent = false;
+		m_SndFile.m_timelineSilent = m_SndFile.m_timelineOnly = false;
 		for(CHANNELINDEX i = 0; i < m_SndFile.GetNumChannels(); i++)
 		{
 			m_SndFile.ChnSettings[i].dwFlags = channelFlags[i];

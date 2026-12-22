@@ -227,9 +227,9 @@ public:
 		state->m_ftReset = true;
 		state->m_lastMovedChannel = CHANNELINDEX_INVALID;
 		state->m_globalScriptState.Initialize(sndFile);
-		chnSettings.assign(sndFile.GetNumChannels(), {});
+		chnSettings.assign(sndFile.GetPlayChannels(), {});
 		const auto muteFlag = CSoundFile::GetChannelMuteFlag();
-		for(CHANNELINDEX chn = 0; chn < sndFile.GetNumChannels(); chn++)
+		for(CHANNELINDEX chn = 0; chn < sndFile.GetPlayChannels(); chn++)
 		{
 			state->Chn[chn].Reset(ModChannel::resetTotal, sndFile, chn, muteFlag);
 			state->Chn[chn].nOldGlobalVolSlide = 0;
@@ -265,7 +265,7 @@ public:
 			{
 				state->m_nTickCount = i - portaStart;
 				chn.isFirstTick = (i == portaStart);
-				const ModCommand &m = *sndFile.Patterns[state->m_nPattern].GetpModCommand(state->m_nRow, channel);
+				const ModCommand &m = *sndFile.PatternCell(state->m_nPattern, state->m_nRow, channel);
 				auto command = m.command;
 				switch(m.volcmd)
 				{
@@ -495,6 +495,11 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 	if(sequence >= Order.GetNumSequences()) sequence = Order.GetCurrentSequenceIndex();
 	const ModSequence &orderList = Order(sequence);
 
+	// Перемотка ведёт и каналы паттернов таймлайна; на длину песни они не влияют.
+	if((adjustMode & eAdjust) && sequence == 0)
+		UpdateTimelineChannels(true);
+	const CHANNELINDEX seekChannels = (adjustMode & eAdjust) ? GetPlayChannels() : GetNumChannels();
+	std::vector<ModCommand> timelineRow;
 	GetLengthMemory memory(*this, sequence);
 	PlayState &playState = *memory.state;
 	// Песня FamiTracker: при перемотке драйвер и чип прогоняются от начала по
@@ -725,12 +730,17 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 
 		// For various effects, we need to know first how many ticks there are in this row.
 		const ModCommand *p = Patterns[playState.m_nPattern].GetpModCommand(playState.m_nRow, 0);
+		if(seekChannels > GetNumChannels())
+		{
+			TimelineRow(playState, p, timelineRow);
+			p = timelineRow.data();
+		}
 		const bool ignoreMutedChn = m_playBehaviour[kST3NoMutedChannels];
-		for(CHANNELINDEX nChn = 0; nChn < GetNumChannels(); nChn++, p++)
+		for(CHANNELINDEX nChn = 0; nChn < seekChannels; nChn++, p++)
 		{
 			ModChannel &chn = playState.Chn[nChn];
 			chn.isFirstTick = true;
-			if(p->IsEmpty() || (ignoreMutedChn && ChnSettings[nChn].dwFlags[CHN_MUTE]))  // not even effects are processed on muted S3M channels
+			if(p->IsEmpty() || (ignoreMutedChn && ChnSettings[SourceChannel(nChn)].dwFlags[CHN_MUTE]))  // not even effects are processed on muted S3M channels
 			{
 				chn.rowCommand.Clear();
 				continue;
@@ -830,7 +840,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 		playState.m_breakRow = ROWINDEX_INVALID;
 		playState.m_posJump = ORDERINDEX_INVALID;
 
-		for(CHANNELINDEX nChn = 0; nChn < GetNumChannels(); nChn++)
+		for(CHANNELINDEX nChn = 0; nChn < seekChannels; nChn++)
 		{
 			ModChannel &chn = playState.Chn[nChn];
 			if(chn.rowCommand.IsEmpty() && !chn.autoSlide.AnyActive())
@@ -1523,7 +1533,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 		if(adjustSamplePos)
 		{
 			// Super experimental and dirty sample seeking
-			for(CHANNELINDEX nChn = 0; nChn < GetNumChannels(); nChn++)
+			for(CHANNELINDEX nChn = 0; nChn < seekChannels; nChn++)
 			{
 				if(memory.chnSettings[nChn].ticksToRender == GetLengthMemory::IGNORE_CHANNEL)
 					continue;
@@ -1805,7 +1815,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 		// центов. Команду строки ищем во всех колонках, как при проигрывании.
 		if(m_furnaceSlides)
 		{
-			for(CHANNELINDEX nChn = 0; nChn < GetNumChannels(); nChn++)
+			for(CHANNELINDEX nChn = 0; nChn < seekChannels; nChn++)
 			{
 				ModChannel &chn = playState.Chn[nChn];
 				ModCommand::COMMAND slideCommand = CMD_NONE;
@@ -1919,7 +1929,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 	// Now advance the sample positions for sample seeking on channels that are still playing
 	if(adjustSamplePos)
 	{
-		for(CHANNELINDEX nChn = 0; nChn < GetNumChannels(); nChn++)
+		for(CHANNELINDEX nChn = 0; nChn < seekChannels; nChn++)
 		{
 			if(memory.chnSettings[nChn].ticksToRender != GetLengthMemory::IGNORE_CHANNEL)
 			{
@@ -1959,7 +1969,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			m_PlayState.m_nTickCount = TICKS_ROW_FINISHED;
 			m_PlayState.m_flags.set(SONG_POSITIONCHANGED);
 			RestoreChipVoices();
-			for(CHANNELINDEX n = 0; n < GetNumChannels(); n++)
+			for(CHANNELINDEX n = 0; n < GetPlayChannels(); n++)
 			{
 				auto &chn = m_PlayState.Chn[n];
 				if(memory.chnSettings[n].vol != 0xFF && !adjustSamplePos)
@@ -2858,7 +2868,7 @@ void CSoundFile::ApplyInstrumentPanning(ModChannel &chn, const ModInstrument *in
 CHANNELINDEX CSoundFile::GetNNAChannel(CHANNELINDEX nChn) const
 {
 	// Check for empty channel
-	for(CHANNELINDEX i = GetNumChannels(); i < m_PlayState.Chn.size(); i++)
+	for(CHANNELINDEX i = GetPlayChannels(); i < m_PlayState.Chn.size(); i++)
 	{
 		const ModChannel &c = m_PlayState.Chn[i];
 		// Sample playing?
@@ -2884,7 +2894,7 @@ CHANNELINDEX CSoundFile::GetNNAChannel(CHANNELINDEX nChn) const
 	// All channels are used: check for lowest volume
 	CHANNELINDEX result = CHANNELINDEX_INVALID;
 	uint32 envpos = 0;
-	for(CHANNELINDEX i = GetNumChannels(); i < m_PlayState.Chn.size(); i++)
+	for(CHANNELINDEX i = GetPlayChannels(); i < m_PlayState.Chn.size(); i++)
 	{
 		const ModChannel &c = m_PlayState.Chn[i];
 		// Stopped OPL channel
@@ -3009,7 +3019,7 @@ CHANNELINDEX CSoundFile::CheckNNA(CHANNELINDEX nChn, uint32 instr, int note, boo
 	for(CHANNELINDEX i = nChn; i < m_PlayState.Chn.size(); i++)
 	{
 		// Only apply to background channels, or the same pattern channel
-		if(i < GetNumChannels() && i != nChn)
+		if(i < GetPlayChannels() && i != nChn)
 			continue;
 
 		ModChannel &chn = m_PlayState.Chn[i];
@@ -3146,7 +3156,7 @@ CHANNELINDEX CSoundFile::CheckNNA(CHANNELINDEX nChn, uint32 instr, int note, boo
 	chn.dwFlags.reset(CHN_VIBRATO | CHN_TREMOLO | CHN_PORTAMENTO);
 	chn.nPanbrelloOffset = 0;
 
-	chn.nMasterChn = nChn < GetNumChannels() ? nChn + 1 : 0;
+	chn.nMasterChn = nChn < GetPlayChannels() ? nChn + 1 : 0;
 	chn.nCommand = CMD_NONE;
 	chn.nnaChannelAge = 0;
 	chn.nnaGeneration = ++srcChn.nnaGeneration;
@@ -3236,7 +3246,7 @@ bool CSoundFile::ProcessEffects()
 	// чем шагает арпеджио любого канала, — поэтому до основного прохода.
 	if(m_PlayState.m_flags[SONG_FIRSTTICK])
 	{
-		for(CHANNELINDEX nChn = 0; nChn < GetNumChannels(); nChn++)
+		for(CHANNELINDEX nChn = 0; nChn < GetPlayChannels(); nChn++)
 		{
 			for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
 			{
@@ -3265,7 +3275,7 @@ bool CSoundFile::ProcessEffects()
 		}
 	}
 
-	for(CHANNELINDEX nChn = 0; nChn < GetNumChannels(); nChn++)
+	for(CHANNELINDEX nChn = 0; nChn < GetPlayChannels(); nChn++)
 	{
 		ModChannel &chn = m_PlayState.Chn[nChn];
 		const uint32 tickCount = m_PlayState.m_nTickCount % (m_PlayState.m_nMusicSpeed + m_PlayState.m_nFrameDelay);
@@ -3917,7 +3927,7 @@ bool CSoundFile::ProcessEffects()
 			if (m_nInstruments) ProcessMidiOut(nChn);
 		}
 
-		if(m_playBehaviour[kST3NoMutedChannels] && ChnSettings[nChn].dwFlags[CHN_MUTE])	// not even effects are processed on muted S3M channels
+		if(m_playBehaviour[kST3NoMutedChannels] && ChnSettings[SourceChannel(nChn)].dwFlags[CHN_MUTE])	// not even effects are processed on muted S3M channels
 			continue;
 
 		if(!m_PlayState.m_nTickCount)
@@ -4815,7 +4825,7 @@ bool CSoundFile::ProcessEffects()
 	} // for(...) end
 	if(m_opl)
 	{
-		for(CHANNELINDEX nChn = 0; nChn < GetNumChannels(); ++nChn)
+		for(CHANNELINDEX nChn = 0; nChn < GetPlayChannels(); ++nChn)
 		{
 			auto &tl = m_PlayState.Chn[nChn].furnaceSlide.tl;
 			if(const int level = tl.Tick(); level >= 0)
@@ -4885,7 +4895,7 @@ bool CSoundFile::HandleNextRow(PlayState &state, const ModSequence &order, bool 
 		if(state.m_posJump != state.m_nCurrentOrder
 		   && !m_playBehaviour[kITPatternLoopBreak] && !m_playBehaviour[kFT2PatternLoopWithJumps] && GetType() != MOD_TYPE_MOD)
 		{
-			for(CHANNELINDEX i = 0; i < GetNumChannels(); i++)
+			for(CHANNELINDEX i = 0; i < GetPlayChannels(); i++)
 			{
 				state.Chn[i].nPatternLoopCount = 0;
 			}
@@ -4961,7 +4971,7 @@ void CSoundFile::RestoreChipVoices()
 	m_opl->Reset();
 	std::vector<std::pair<double, CHANNELINDEX>> heldNotes;
 	CHANNELINDEX extChannel = CHANNELINDEX_INVALID;
-	for(CHANNELINDEX n = 0; n < GetNumChannels(); n++)
+	for(CHANNELINDEX n = 0; n < GetPlayChannels(); n++)
 	{
 		ModChannel &chn = m_PlayState.Chn[n];
 		if(chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE] || chn.pModSample == nullptr || !chn.pModSample->uFlags[CHN_ADLIB])
@@ -5544,6 +5554,8 @@ uint32 CSoundFile::CalculateXParam(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX 
 {
 	if(extendedRows != nullptr)
 		*extendedRows = 0;
+	if(!TimelineCell(pat, row, chn))
+		return 0;
 	if(!Patterns.IsValidPat(pat))
 	{
 #ifdef MPT_BUILD_FUZZER
@@ -5962,7 +5974,7 @@ int16 CSoundFile::CalculateFinetuneTarget(PATTERNINDEX pattern, ROWINDEX row, CH
 	// всегда восьмибитное и разворачивается так же, как без продолжения.
 	if(Patterns.IsValidPat(pattern))
 	{
-		const ModCommand &m = *Patterns[pattern].GetpModCommand(row, channel);
+		const ModCommand &m = *PatternCell(pattern, row, channel);
 		if(m.command != CMD_FINETUNE && m.command != CMD_FINETUNE_SMOOTH)
 		{
 			for(uint8 i = 1; i < ModCommand::Effects(); i++)
@@ -6805,7 +6817,7 @@ void CSoundFile::ExtendedS3MCommands(CHANNELINDEX nChn, ModCommand::PARAM param)
 				case 1:
 				case 2:
 					{
-						for(CHANNELINDEX i = GetNumChannels(); i < m_PlayState.Chn.size(); i++)
+						for(CHANNELINDEX i = GetPlayChannels(); i < m_PlayState.Chn.size(); i++)
 						{
 							ModChannel &bkChn = m_PlayState.Chn[i];
 							if (bkChn.nMasterChn == nChn + 1)
@@ -7037,7 +7049,7 @@ void CSoundFile::SendMIDIData(PlayState &playState, CHANNELINDEX nChn, bool isSm
 	if(macro[0] == 0xFA || macro[0] == 0xFC || macro[0] == 0xFF)
 	{
 		// Start Song, Stop Song, MIDI Reset - both interpreted internally and sent to plugins
-		for(CHANNELINDEX chn = 0; chn < GetNumChannels(); chn++)
+		for(CHANNELINDEX chn = 0; chn < GetPlayChannels(); chn++)
 		{
 			playState.Chn[chn].nCutOff = 0x7F;
 			playState.Chn[chn].nResonance = 0x00;
@@ -7128,8 +7140,8 @@ void CSoundFile::SendMIDIData(PlayState &playState, CHANNELINDEX nChn, bool isSm
 	} else if(!localOnly)
 	{
 		// Not an internal device. Pass on to appropriate plugin.
-		const CHANNELINDEX plugChannel = (nChn < GetNumChannels()) ? nChn + 1 : chn.nMasterChn;
-		if(plugChannel > 0 && plugChannel <= GetNumChannels())	// XXX do we need this? I guess it might be relevant for previewing notes in the pattern... Or when using this mechanism for volume/panning!
+		const CHANNELINDEX plugChannel = (nChn < GetPlayChannels()) ? nChn + 1 : chn.nMasterChn;
+		if(plugChannel > 0 && plugChannel <= GetPlayChannels())	// XXX do we need this? I guess it might be relevant for previewing notes in the pattern... Or when using this mechanism for volume/panning!
 		{
 			PLUGINDEX plug = 0;
 			if(!chn.dwFlags[CHN_NOFX])
@@ -8173,6 +8185,8 @@ PLUGINDEX CSoundFile::GetChannelPlugin(const ModChannel &channel, CHANNELINDEX n
 		// This ensures we pick up the right ChnSettings.
 		if(channel.nMasterChn > 0)
 			nChn = channel.nMasterChn - 1;
+		if(nChn >= GetNumChannels() && nChn < GetPlayChannels())
+			nChn = SourceChannel(nChn);
 
 		if(nChn < ChnSettings.size())
 			plugin = ChnSettings[nChn].nMixPlugin;

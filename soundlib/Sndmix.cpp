@@ -579,11 +579,12 @@ bool CSoundFile::ProcessRow()
 							chn.dwFlags.set(CHN_NOTEFADE | CHN_KEYOFF);
 							chn.nFadeOutVol = 0;
 
-							if(i < GetNumChannels())
+							if(i < GetPlayChannels())
 							{
-								chn.nGlobalVol = ChnSettings[i].nVolume;
-								chn.nVolume = ChnSettings[i].nVolume;
-								chn.nPan = ChnSettings[i].nPan;
+								const auto &settings = ChnSettings[SourceChannel(i)];
+								chn.nGlobalVol = settings.nVolume;
+								chn.nVolume = settings.nVolume;
+								chn.nPan = settings.nPan;
 								chn.nPanSwing = chn.nVolSwing = 0;
 								chn.nCutSwing = chn.nResSwing = 0;
 								chn.nOldVolParam = 0;
@@ -593,7 +594,7 @@ bool CSoundFile::ProcessRow()
 
 								if(!chn.nLength)
 								{
-									chn.dwFlags = ChnSettings[i].dwFlags;
+									chn.dwFlags = settings.dwFlags;
 									chn.nLoopStart = 0;
 									chn.nLoopEnd = 0;
 									chn.pModInstrument = nullptr;
@@ -739,7 +740,15 @@ bool CSoundFile::ProcessRow()
 		SetupNextRow(m_PlayState, m_PlayState.m_flags[SONG_PATTERNLOOP]);
 
 		// Reset channel values
-		ModCommand *m = Patterns[m_PlayState.m_nPattern].GetpModCommand(m_PlayState.m_nRow, 0);
+		const ModCommand *m = Patterns[m_PlayState.m_nPattern].GetpModCommand(m_PlayState.m_nRow, 0);
+		if(m_timelineChannelsDirty)
+			UpdateTimelineChannels(false);
+		if(!m_timelineChannels.empty())
+		{
+			ResolveTimelinePos();
+			TimelineRow(m_PlayState, m, m_timelineRow);
+			m = m_timelineRow.data();
+		}
 		for(ModChannel &chn : m_PlayState.PatternChannels(*this))
 		{
 			// First, handle some quirks that happen after the last tick of the previous row...
@@ -841,6 +850,7 @@ bool CSoundFile::ProcessRow()
 	}
 
 	// Update Effects
+	SyncTimelineChannels();
 	return ProcessEffects();
 }
 
@@ -857,7 +867,7 @@ std::pair<bool, bool> CSoundFile::NextRow(PlayState &playState, const bool break
 	{
 		// Reset pattern loop start
 		// Test case: LoopReset.s3m
-		for(CHANNELINDEX i = 0; i < GetNumChannels(); i++)
+		for(CHANNELINDEX i = 0; i < GetPlayChannels(); i++)
 		{
 			playState.Chn[i].nPatternLoop = 0;
 		}
@@ -2680,12 +2690,12 @@ bool CSoundFile::ReadNote()
 	{
 		ModChannel &chn = m_PlayState.Chn[nChn];
 		// Increment age of NNA channels
-		if(chn.nMasterChn && nChn < GetNumChannels() && chn.nnaChannelAge < Util::MaxValueOfType(chn.nnaChannelAge))
+		if(chn.nMasterChn && nChn < GetPlayChannels() && chn.nnaChannelAge < Util::MaxValueOfType(chn.nnaChannelAge))
 			chn.nnaChannelAge++;
 		// Check for unused channel
-		if(chn.dwFlags[CHN_MUTE] || (nChn >= GetNumChannels() && !chn.nLength))
+		if(chn.dwFlags[CHN_MUTE] || (nChn >= GetPlayChannels() && !chn.nLength))
 		{
-			if(nChn < GetNumChannels())
+			if(nChn < GetPlayChannels())
 			{
 				// Process MIDI macros on channels that are currently muted.
 				ProcessMacroOnChannel(nChn);
@@ -2715,7 +2725,7 @@ bool CSoundFile::ReadNote()
 		// Also process envelopes etc. when there's a plugin on this channel, for possible fake automation using volume and pan data.
 		// We only care about master channels, though, since automation only "happens" on them.
 		const bool samplePlaying = (chn.nPeriod && chn.nLength);
-		const bool plugAssigned = (nChn < GetNumChannels()) && (ChnSettings[nChn].nMixPlugin || (chn.pModInstrument != nullptr && chn.pModInstrument->nMixPlug));
+		const bool plugAssigned = (nChn < GetPlayChannels()) && (ChnSettings[SourceChannel(nChn)].nMixPlugin || (chn.pModInstrument != nullptr && chn.pModInstrument->nMixPlug));
 		if (samplePlaying || plugAssigned)
 		{
 			int vol = chn.nVolume;
@@ -3138,7 +3148,7 @@ bool CSoundFile::ReadNote()
 			// Stop NNA channel processing if the channel is effectively muted.
 			// Required for Carry Envelope quirk to stop processing envelopes of affected channels.
 			// Test case: CarryCompatGxxPortaWithIns.it
-			if(nChn >= GetNumChannels() && !(chn.nVolume && chn.nGlobalVol && chn.nInsVol))
+			if(nChn >= GetPlayChannels() && !(chn.nVolume && chn.nGlobalVol && chn.nInsVol))
 				chn.nLength = 0;
 		} else
 		{
@@ -3166,7 +3176,7 @@ bool CSoundFile::ReadNote()
 void CSoundFile::ProcessMacroOnChannel(CHANNELINDEX nChn)
 {
 	ModChannel &chn = m_PlayState.Chn[nChn];
-	if(nChn < GetNumChannels())
+	if(nChn < GetPlayChannels())
 	{
 		// TODO evaluate per-plugin macros here
 		//ProcessMIDIMacro(m_PlayState, nChn, false, m_MidiCfg.Global[MIDIOUT_PAN]);

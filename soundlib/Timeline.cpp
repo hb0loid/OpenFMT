@@ -19,6 +19,7 @@
 #include <istream>
 #include <limits>
 #include <ostream>
+#include <set>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -126,6 +127,18 @@ bool Data::UsesSample(SAMPLEINDEX sample) const
 }
 
 
+const Clip *Data::PatternAt(size_t track, double time) const
+{
+	const Clip *found = nullptr;
+	for(const Clip &clip : clips)
+	{
+		if(clip.track == track && clip.start <= time && time < static_cast<double>(clip.start) + clip.length && parts[clip.part].IsPattern() && (!found || clip.start >= found->start))
+			found = &clip;
+	}
+	return found;
+}
+
+
 float Data::ClipValue(const Clip &clip, double time, bool before) const
 {
 	const Part &part = parts[clip.part];
@@ -218,6 +231,11 @@ void Data::Normalize()
 			part.high = std::max(part.low, limit(part.high, 32.0f, 1000.0f, 240.0f));
 			part.instrument = 0;
 			part.notes.clear();
+		} else if(part.IsPattern())
+		{
+			part.instrument = 0;
+			part.notes.clear();
+			part.points.clear();
 		} else if(part.IsAudio())
 		{
 			part.instrument = 0;
@@ -498,7 +516,7 @@ CHANNELINDEX CSoundFile::TimelineChannel()
 {
 	// Свободный канал берём с конца: с начала их занимают NNA паттернов.
 	CHANNELINDEX channel = CHANNELINDEX_INVALID;
-	for(CHANNELINDEX i = static_cast<CHANNELINDEX>(m_PlayState.Chn.size()); i-- > GetNumChannels();)
+	for(CHANNELINDEX i = static_cast<CHANNELINDEX>(m_PlayState.Chn.size()); i-- > GetPlayChannels();)
 	{
 		const ModChannel &c = m_PlayState.Chn[i];
 		if(!c.nLength && !c.timelineVoice && !c.isPreviewNote && (!c.HasMIDIOutput() || c.dwFlags[CHN_KEYOFF | CHN_NOTEFADE] || c.lastMidiNoteWithoutArp == NOTE_NONE))
@@ -509,7 +527,7 @@ CHANNELINDEX CSoundFile::TimelineChannel()
 	}
 	if(channel == CHANNELINDEX_INVALID)
 		channel = GetNNAChannel(CHANNELINDEX_INVALID);
-	if(channel == CHANNELINDEX_INVALID || channel < GetNumChannels())
+	if(channel == CHANNELINDEX_INVALID || channel < GetPlayChannels())
 		return CHANNELINDEX_INVALID;
 
 	ModChannel &chn = m_PlayState.Chn[channel];
@@ -948,7 +966,7 @@ void CSoundFile::ApplyTimelineGraphs(ModChannel &chn, CHANNELINDEX nChn, int &vo
 		const auto &target = graph.target;
 		if(target.IsChannel())
 		{
-			if(nChn != target.index && (nChn < GetNumChannels() || chn.nMasterChn != target.index + 1))
+			if(SourceChannel(nChn) != target.index)
 				continue;
 		} else if(target.IsTrack())
 		{
@@ -979,6 +997,259 @@ int32 CSoundFile::TimelineGlobalVolume() const
 		if(graph.target.type == Timeline::TargetType::MasterVolume)
 			volume = static_cast<int32>(std::lround(volume * graph.Middle()));
 	return volume;
+}
+
+
+void CSoundFile::SwapTimeline(Timeline::Data &data)
+{
+	std::swap(m_timeline, data);
+	m_timelineChannelsDirty = true;
+}
+
+
+CHANNELINDEX CSoundFile::SourceChannel(CHANNELINDEX chn) const
+{
+	if(chn >= GetPlayChannels() && chn < m_PlayState.Chn.size())
+		chn = m_PlayState.Chn[chn].nMasterChn ? static_cast<CHANNELINDEX>(m_PlayState.Chn[chn].nMasterChn - 1) : CHANNELINDEX_INVALID;
+	if(chn >= GetNumChannels() && chn < GetPlayChannels())
+		chn = m_timelineChannels[chn - GetNumChannels()].source;
+	return chn < GetNumChannels() ? chn : CHANNELINDEX_INVALID;
+}
+
+
+// Где на самом деле лежит ячейка канала таймлайна. false — он сейчас ничего не играет.
+bool CSoundFile::TimelineCell(PATTERNINDEX &pat, ROWINDEX &row, CHANNELINDEX &chn) const
+{
+	if(chn < GetNumChannels())
+		return true;
+	if(chn >= GetPlayChannels())
+		return false;
+	const auto &c = m_timelineChannels[chn - GetNumChannels()];
+	pat = c.pattern;
+	row = c.row;
+	chn = c.source;
+	return Patterns.IsValidPat(pat) && row < Patterns[pat].GetNumRows() && chn < GetNumChannels();
+}
+
+
+const ModCommand *CSoundFile::PatternCell(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX chn) const
+{
+	static const ModCommand empty;
+	return TimelineCell(pat, row, chn) ? Patterns[pat].GetpModCommand(row, chn) : &empty;
+}
+
+
+void CSoundFile::AddTimelineChannel(uint16 track, CHANNELINDEX source)
+{
+	const CHANNELINDEX index = GetPlayChannels();
+	// Здесь мог звучать хвост чужой ноты.
+	ModChannel &chn = m_PlayState.Chn[index];
+	StopOldNNA(chn, index);
+	PatternChannel channel;
+	channel.track = track;
+	channel.source = source;
+	channel.volume = ChnSettings[source].nVolume;
+	channel.pan = ChnSettings[source].nPan;
+	m_timelineChannels.push_back(channel);
+	chn.Reset(ModChannel::resetTotal, *this, index, GetChannelMuteFlag());
+	chn.nLastNote = NOTE_NONE;
+	chn.timelineTrack = static_cast<uint16>(track + 1);
+}
+
+
+// Место под фоновые ноты остаётся всегда.
+static constexpr CHANNELINDEX MaxPlayChannels = MAX_CHANNELS - 32;
+
+void CSoundFile::ClearTimelineChannels()
+{
+	m_timelineChannelsDirty = true;
+	if(!m_timelineChannels.empty())
+	{
+		const CHANNELINDEX first = GetNumChannels(), last = GetPlayChannels();
+		for(CHANNELINDEX i = first; i < m_PlayState.Chn.size(); i++)
+		{
+			ModChannel &chn = m_PlayState.Chn[i];
+			if(i >= last && (chn.nMasterChn <= first || chn.nMasterChn > last))
+				continue;
+			StopOldNNA(chn, i);
+			chn.Reset(ModChannel::resetTotal, *this, CHANNELINDEX_INVALID, CHN_MUTE);
+		}
+		m_timelineChannels.clear();
+	}
+}
+
+
+size_t CSoundFile::UpdateTimelineChannels(bool rebuild)
+{
+	if(rebuild)
+		ClearTimelineChannels();
+	m_timelineChannelsDirty = false;
+	m_timelineMissing = 0;
+	if(m_famiTracker)
+		return 0;
+	std::set<std::pair<uint16, PATTERNINDEX>> patterns;
+	for(const auto &clip : m_timeline.clips)
+		if(m_timeline.parts[clip.part].IsPattern() && Patterns.IsValidPat(m_timeline.parts[clip.part].target.index))
+			patterns.emplace(clip.track, m_timeline.parts[clip.part].target.index);
+	if(patterns.empty())
+		return 0;
+	std::set<std::pair<uint16, CHANNELINDEX>> known;
+	for(const auto &c : m_timelineChannels)
+		known.emplace(c.track, c.source);
+	for(const auto &[track, pat] : patterns)
+	{
+		std::vector<bool> used(GetNumChannels(), false);
+		const auto &pattern = Patterns[pat];
+		const CHANNELINDEX width = std::min(GetNumChannels(), pattern.GetNumChannels());
+		for(ROWINDEX row = 0; row < pattern.GetNumRows(); row++)
+		{
+			const ModCommand *m = pattern.GetpModCommand(row, 0);
+			for(CHANNELINDEX chn = 0; chn < width; chn++)
+				if(!m[chn].IsEmpty())
+					used[chn] = true;
+		}
+		for(CHANNELINDEX chn = 0; chn < width; chn++)
+		{
+			if(!used[chn] || !known.emplace(track, chn).second)
+				continue;
+			if(GetPlayChannels() < MaxPlayChannels)
+				AddTimelineChannel(track, chn);
+			else
+				m_timelineMissing++;
+		}
+	}
+	return m_timelineMissing;
+}
+
+
+// Порядок песни, скорость, темп и общая громкость принадлежат основной дорожке паттернов.
+static bool IsSongCommand(EffectCommand command, uint8 param)
+{
+	switch(command)
+	{
+	case CMD_POSITIONJUMP:
+	case CMD_PATTERNBREAK:
+	case CMD_SPEED:
+	case CMD_TEMPO:
+	case CMD_GLOBALVOLUME:
+	case CMD_GLOBALVOLSLIDE:
+	case CMD_DBMECHO:
+		return true;
+	case CMD_MODCMDEX:
+		return (param & 0xF0) == 0x60 || (param & 0xF0) == 0xE0;
+	case CMD_S3MCMDEX:
+		return (param & 0xF0) == 0x60 || (param & 0xF0) == 0xB0 || (param & 0xF0) == 0xE0;
+	default:
+		return false;
+	}
+}
+
+
+// Строка песни и строки паттернов с дорожек таймлайна, которые звучат вместе с ней.
+void CSoundFile::TimelineRow(const PlayState &playState, const ModCommand *row, std::vector<ModCommand> &cells)
+{
+	const CHANNELINDEX first = GetNumChannels();
+	const auto &pattern = Patterns[playState.m_nPattern];
+	const double rowsPerBeat = std::max(pattern.GetOverrideSignature() ? pattern.GetRowsPerBeat() : m_nDefaultRowsPerBeat, ROWINDEX(1));
+	constexpr double margin = 0.01;  // тики
+	const double time = playState.m_timelinePos * Timeline::TicksPerBeat + margin, rowTicks = Timeline::TicksPerBeat / rowsPerBeat;
+	const auto find = [&](size_t track, double at) { return at >= 0 && !m_famiTracker && (&playState != &m_PlayState || Order.GetCurrentSequenceIndex() == 0) ? m_timeline.PatternAt(track, at) : nullptr; };
+
+	// Новую ноту в пустом канале могли вписать на ходу.
+	for(size_t track = 0; track < m_timeline.tracks.size() && !m_timeline.clips.empty(); track++)
+	{
+		const auto *clip = find(track, time);
+		if(!clip)
+			continue;
+		const PATTERNINDEX pat = m_timeline.parts[clip->part].target.index;
+		if(!Patterns.IsValidPat(pat))
+			continue;
+		const ROWINDEX r = static_cast<ROWINDEX>((time - clip->start + clip->offset) / rowTicks) % Patterns[pat].GetNumRows();
+		const ModCommand *m = Patterns[pat].GetpModCommand(r, 0);
+		for(CHANNELINDEX chn = 0; chn < std::min(first, Patterns[pat].GetNumChannels()); chn++)
+		{
+			if(&playState == &m_PlayState && !m[chn].IsEmpty() && GetPlayChannels() < MaxPlayChannels
+				&& std::none_of(m_timelineChannels.begin(), m_timelineChannels.end(), [&](const auto &c) { return c.track == track && c.source == chn; }))
+				AddTimelineChannel(static_cast<uint16>(track), chn);
+		}
+	}
+
+	cells.assign(row, row + first);
+	cells.resize(GetPlayChannels());
+	for(size_t i = 0; i < m_timelineChannels.size(); i++)
+	{
+		auto &c = m_timelineChannels[i];
+		c.pattern = PATTERNINDEX_INVALID;
+		ModCommand &cell = cells[first + i];
+		const auto *clip = find(c.track, time);
+		const PATTERNINDEX pat = clip ? static_cast<PATTERNINDEX>(m_timeline.parts[clip->part].target.index) : PATTERNINDEX_INVALID;
+		if(!Patterns.IsValidPat(pat) || c.source >= first)
+		{
+			// Сегмент кончился, а следующий не начался — его ноты умолкают.
+			const ModChannel &chn = playState.Chn[first + i];
+			const bool plugin = chn.HasMIDIOutput() && chn.lastMidiNoteWithoutArp != NOTE_NONE;
+			if(chn.nLength || plugin || find(c.track, time - rowTicks))
+				cell.note = plugin ? NOTE_KEYOFF : NOTE_NOTECUT;
+			for(CHANNELINDEX v = GetPlayChannels(); &playState == &m_PlayState && v < m_PlayState.Chn.size(); v++)
+			{
+				ModChannel &tail = m_PlayState.Chn[v];
+				if(tail.nMasterChn != first + i + 1 || !tail.nFadeOutVol)
+					continue;
+				StopOldNNA(tail, v);
+				tail.nFadeOutVol = 0;
+				tail.dwFlags.set(CHN_KEYOFF | CHN_NOTEFADE | CHN_FASTVOLRAMP);
+			}
+			continue;
+		}
+		c.pattern = pat;
+		c.row = static_cast<ROWINDEX>((time - clip->start + clip->offset) / rowTicks) % Patterns[pat].GetNumRows();
+		cell = *Patterns[pat].GetpModCommand(c.row, c.source);
+		if(cell.IsPcNote())
+			continue;
+		for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+			if(const auto [command, param] = cell.GetEffect(slot); IsSongCommand(command, param))
+				cell.SetEffect(slot, CMD_NONE, 0);
+	}
+}
+
+
+// Mute, громкость и панорама — от канала песни, Mute и Solo — ещё и от дорожки.
+void CSoundFile::SyncTimelineChannels()
+{
+	for(size_t i = 0; i < m_timelineChannels.size(); i++)
+	{
+		auto &c = m_timelineChannels[i];
+		if(c.source >= GetNumChannels())
+			continue;
+		const CHANNELINDEX index = static_cast<CHANNELINDEX>(GetNumChannels() + i);
+		const auto &settings = ChnSettings[c.source];
+		ModChannel &chn = m_PlayState.Chn[index];
+		if(c.volume != settings.nVolume)
+			chn.nGlobalVol = static_cast<uint8>(c.volume = settings.nVolume);
+		if(c.pan != settings.nPan)
+			chn.nPan = c.pan = settings.nPan;
+		chn.timelineTrack = static_cast<uint16>(c.track + 1);
+		const bool mute = m_timelineSilent || (settings.dwFlags[CHN_MUTE] && !m_timelineOnly) || !m_timeline.IsAudible(c.track);
+		if(mute == chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE])
+			continue;
+		for(CHANNELINDEX v = index; v < m_PlayState.Chn.size(); v++)
+		{
+			ModChannel &voice = m_PlayState.Chn[v];
+			if(v != index && (v < GetPlayChannels() || voice.nMasterChn != index + 1))
+				continue;
+			if(mute)
+			{
+				voice.dwFlags.set(GetChannelMuteFlag());
+				if(voice.dwFlags[CHN_ADLIB] && m_opl)
+					m_opl->NoteCut(v);
+				if(voice.HasMIDIOutput() && voice.lastMidiNoteWithoutArp != NOTE_NONE)
+					SendMIDINote(v, NOTE_KEYOFF, 0);
+			} else
+			{
+				voice.dwFlags.reset(CHN_MUTE | CHN_SYNCMUTE);
+			}
+		}
+	}
 }
 
 

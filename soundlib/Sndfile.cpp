@@ -889,6 +889,8 @@ bool CSoundFile::Destroy()
 	Patterns.DestroyPatterns();
 	m_timeline = {};
 	m_timelineVoices.clear();
+	m_timelineChannels.clear();
+	m_timelineChannelsDirty = true;
 	m_timelineGraphs.clear();
 	m_timelineBase.clear();
 	m_timelineExpected = -1.0;

@@ -117,6 +117,7 @@ bool CModDoc::ChangeModType(MODTYPE nNewType)
 		m_SndFile.StopTimelineNotes();
 		m_SndFile.StopTimelineGraphs();
 		m_SndFile.m_timeline = {};
+		m_SndFile.UpdateTimelineChannels(true);
 		m_SndFile.m_timelineFile = false;
 	}
 

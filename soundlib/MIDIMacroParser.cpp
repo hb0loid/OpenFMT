@@ -199,7 +199,7 @@ MIDIMacroParser::MIDIMacroParser(const CSoundFile &sndFile, PlayState *playState
 		{
 			// Host channel number
 			if(chn)
-				data = static_cast<uint8>((nChn >= sndFile.GetNumChannels() ? (chn->nMasterChn - 1) : nChn) & 0x7F);
+				data = static_cast<uint8>((nChn >= sndFile.GetPlayChannels() ? (chn->nMasterChn - 1) : nChn >= sndFile.GetNumChannels() ? sndFile.SourceChannel(nChn) : nChn) & 0x7F);
 		} else if(macro[pos] == 'm')
 		{
 			// Loop direction (on sample channels - MIDI note on MIDI channels)

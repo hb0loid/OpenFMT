@@ -459,7 +459,7 @@ void CTimelineWnd::Live(const std::function<void(Timeline::Data &)> &fn)
 	data.Normalize();
 	{
 		CriticalSection cs;
-		std::swap(m_doc.GetSoundFile().m_timeline, data);
+		m_doc.GetSoundFile().SwapTimeline(data);
 	}
 	Redraw();
 }
@@ -492,7 +492,7 @@ void CTimelineWnd::Restore(std::vector<Timeline::Data> &from, std::vector<Timeli
 	to.push_back(Data());
 	{
 		CriticalSection cs;
-		std::swap(m_doc.GetSoundFile().m_timeline, from.back());
+		m_doc.GetSoundFile().SwapTimeline(from.back());
 	}
 	from.pop_back();
 	m_clips.clear();
@@ -665,6 +665,21 @@ void CTimelineWnd::DuplicateClips()
 
 void CTimelineWnd::MakeUnique()
 {
+	if(!EnsureFormat())
+		return;
+	// У паттерна свой — это сам паттерн, а не ссылка на него.
+	std::map<uint16, PATTERNINDEX> patterns;
+	CSoundFile &sndFile = m_doc.GetSoundFile();
+	for(size_t i : m_clips)
+	{
+		const uint16 index = Data().clips[i].part;
+		const auto &part = Data().parts[index];
+		if(!part.IsPattern() || patterns.count(index) || !sndFile.Patterns.IsValidPat(part.target.index))
+			continue;
+		CriticalSection cs;
+		if(const PATTERNINDEX pat = sndFile.Patterns.Duplicate(part.target.index, true); pat != PATTERNINDEX_INVALID)
+			patterns[index] = pat;
+	}
 	Change([&](Timeline::Data &data)
 	{
 		// Выделенные вместе копии одной партии остаются связанными между собой.
@@ -674,10 +689,16 @@ void CTimelineWnd::MakeUnique()
 			auto &clip = data.clips[i];
 			const auto [it, added] = copies.emplace(clip.part, static_cast<uint16>(data.parts.size()));
 			if(added)
+			{
 				data.parts.push_back(Timeline::Part(data.parts[clip.part]));
+				if(const auto pat = patterns.find(clip.part); pat != patterns.end())
+					data.parts.back().target.index = pat->second;
+			}
 			clip.part = it->second;
 		}
 	});
+	if(!patterns.empty())
+		m_doc.UpdateAllViews(nullptr, PatternHint().Names());
 }
 
 
@@ -718,6 +739,8 @@ void CTimelineWnd::Stretch(double factor)
 		for(uint16 index : parts)
 		{
 			auto &part = data.parts[index];
+			if(part.IsPattern())
+				continue;
 			if(part.IsAudio())
 			{
 				Retime(data, index, [&](Timeline::Part &p)
@@ -739,7 +762,7 @@ void CTimelineWnd::Stretch(double factor)
 		}
 		for(auto &clip : data.clips)
 		{
-			if(!parts.count(clip.part) || data.parts[clip.part].IsAudio())
+			if(!parts.count(clip.part) || data.parts[clip.part].IsAudio() || data.parts[clip.part].IsPattern())
 				continue;
 			clip.length = scale(clip.length);
 			clip.offset = clip.offset ? scale(clip.offset) : 0;
@@ -825,7 +848,7 @@ void CTimelineWnd::Paste()
 	if(!m_noteClipboard.empty())
 	{
 		const auto *part = CurrentPart();
-		if(!part)
+		if(!part || part->target.type != Timeline::TargetType::Notes)
 			return;
 		// После выделенных нот, иначе — после скопированных.
 		int32 first = int32_max, last = 0;
@@ -952,6 +975,25 @@ void CTimelineWnd::Rebuild()
 				m_loopTo = row.beat;
 				break;
 			}
+		}
+	}
+	// Сегмент, показывавший паттерн целиком, растёт и сжимается вместе с ним.
+	for(uint16 i = 0; i < Data().parts.size(); i++)
+	{
+		const auto &part = Data().parts[i];
+		const int32 now = part.IsPattern() ? PatternLength(part.target.index) : 0, old = part.length;
+		if(!now || now == old)
+			continue;
+		CriticalSection cs;
+		auto &data = sndFile.m_timeline;
+		data.parts[i].length = now;
+		for(auto &clip : data.clips)
+		{
+			if(clip.part != i)
+				continue;
+			if(clip.offset == 0 && clip.length == old)
+				clip.length = now;
+			clip.offset %= now;
 		}
 	}
 	if(changed && CMainFrame::GetMainFrame()->GetModPlaying() == &m_doc)
@@ -1168,6 +1210,16 @@ void CTimelineWnd::OnPaint()
 		if(!r.IsRectEmpty())
 			Frame(mem, r, RGB(220, 220, 230));
 	}
+	if(const int track = m_drag == Drag::Block ? BlockTrack(m_dragTo) : -1; track >= 0)
+	{
+		Timeline::Clip clip;
+		clip.track = static_cast<uint16>(track);
+		clip.start = static_cast<int32>(BlockBeat(m_dragTo) * Beat);
+		clip.length = PatternLength(m_dragPattern);
+		CRect r = ClipRect(clip);
+		if(r.IntersectRect(r, tracks))
+			Frame(mem, r, RGB(255, 255, 255));
+	}
 	dc.BitBlt(paint.left, paint.top, paint.Width(), paint.Height(), &mem, paint.left, paint.top, SRCCOPY);
 }
 
@@ -1261,16 +1313,8 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				continue;
 			r.right = std::max(r.right, r.left + 1);
 			const PATTERNINDEX pat = sndFile.Order(0)[block.order];
-			COLORREF color = RGB(74, 86, 108);
-			CString name;
-			name.Format(_T("%d"), pat);
-			if(sndFile.Patterns.IsValidPat(pat))
-			{
-				if(sndFile.Patterns[pat].GetColor() != CPattern::INVALID_COLOR)
-					color = Mix(sndFile.Patterns[pat].GetColor(), Back, 70);
-				if(const auto patName = sndFile.Patterns[pat].GetName(); !patName.empty())
-					name += _T(": ") + mpt::ToCString(sndFile.GetCharsetInternal(), patName);
-			}
+			const COLORREF color = Mix(PatternColor(pat), Back, 70);
+			const CString name = PatternName(pat);
 			dc.FillSolidRect(r, color);
 			dc.FillSolidRect(r.left, r.top, r.Width(), 1, Mix(color, RGB(255, 255, 255), 75));
 			if(r.Width() > S(14))
@@ -1312,10 +1356,14 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				}
 			}
 			// Ноты партии — по всей высоте под заголовком.
-			if(!part.notes.empty())
+			std::vector<Timeline::Note> patternNotes;
+			if(part.IsPattern())
+				patternNotes = PatternNotes(part.target.index);
+			const auto &notes = part.IsPattern() ? patternNotes : part.notes;
+			if(!notes.empty())
 			{
 				int low = NOTE_MAX, high = NOTE_MIN;
-				for(const auto &note : part.notes)
+				for(const auto &note : notes)
 				{
 					low = std::min<int>(low, note.note);
 					high = std::max<int>(high, note.note);
@@ -1330,7 +1378,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 					// Слишком мелкие повторы сливаются — рисовать их незачем.
 					if(part.length / Beat * m_pxPerBeat < 2)
 						break;
-					for(const auto &note : part.notes)
+					for(const auto &note : notes)
 					{
 						const double start = base + note.start;
 						if(start < 0 || start >= c.length || note.start >= part.length)
@@ -1439,6 +1487,8 @@ void CTimelineWnd::DrawEditor(CDC &dc)
 		return DrawGraph(dc);
 	if(part->IsAudio())
 		return DrawAudio(dc);
+	if(part->IsPattern())
+		return DrawPattern(dc);
 	const COLORREF color = Color(part->instrument);
 	const CRect ins = InstrumentButton();
 	dc.FillSolidRect(ins, RGB(46, 50, 59));
@@ -1620,6 +1670,21 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		StartDrag(Drag::Seek, point);
 		return SeekTo(XBeat(point.x), false);
 	}
+	if(PatternTrack().PtInRect(point))
+	{
+		const double beat = XBeat(point.x);
+		for(const auto &block : m_blocks)
+		{
+			if(beat < block.start || beat >= block.end)
+				continue;
+			m_dragPattern = m_doc.GetSoundFile().Order(0)[block.order];
+			m_dragBeat = beat - block.start;
+			if(m_doc.GetSoundFile().Patterns.IsValidPat(m_dragPattern))
+				StartDrag(Drag::Block, point);
+			return;
+		}
+		return;
+	}
 	const CRect tracks = Tracks();
 	if(point.y >= tracks.top && point.y < tracks.bottom && point.x < tracks.left)
 	{
@@ -1725,6 +1790,14 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			StartDrag(drag, point);
 		return;
 	}
+	if(part->IsPattern())
+	{
+		if(InstrumentButton().PtInRect(point))
+			PatternListMenu();
+		else if(FitButton().PtInRect(point))
+			EditPattern(*part);
+		return;
+	}
 	if(InstrumentButton().PtInRect(point))
 		return InstrumentMenu();
 	const CRect area = NoteArea();
@@ -1821,6 +1894,9 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		break;
 	case Drag::Seek:
 		SeekTo(XBeat(point.x), false);
+		break;
+	case Drag::Block:
+		InvalidateRect(Tracks(), FALSE);
 		break;
 	case Drag::ClipSelect:
 		{
@@ -2094,6 +2170,8 @@ void CTimelineWnd::OnLButtonUp(UINT, CPoint point)
 	if(drag == Drag::ClipMove || drag == Drag::ClipRight || drag == Drag::ClipLeft)
 		EnsureFormat();
 	FinishEdit();
+	if(const int track = drag == Drag::Block ? BlockTrack(point) : -1; track >= 0)
+		CreatePattern(track, BlockBeat(point), m_dragPattern);
 	UpdateScrollBar();
 }
 
@@ -2128,6 +2206,10 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 			CreateClip(track, XBeat(point.x));
 		return;
 	}
+	if(const int clip = ClipAt(point); clip >= 0 && Data().parts[Data().clips[clip].part].IsPattern())
+		return EditPattern(Data().parts[Data().clips[clip].part]);
+	if(IsPattern() && GraphArea().PtInRect(point))
+		return EditPattern(*CurrentPart());
 	if(IsAudio() && AudioDragAt(point) == Drag::ClipVolume)
 		return EditLevel();
 	if(IsGraph() && GraphArea().PtInRect(point) && !(flags & (MK_CONTROL | MK_SHIFT)))
@@ -2153,7 +2235,7 @@ void CTimelineWnd::OnRButtonDown(UINT flags, CPoint point)
 		StartDrag(Drag::PointErase, point);
 		return OnMouseMove(flags, point);
 	}
-	if(m_drag != Drag::None || !CurrentPart() || IsGraph() || IsAudio() || !NoteArea().PtInRect(point))
+	if(m_drag != Drag::None || !CurrentPart() || IsGraph() || IsAudio() || IsPattern() || !NoteArea().PtInRect(point))
 		return;
 	StartDrag(Drag::NoteErase, point);
 	OnMouseMove(flags, point);
@@ -2303,8 +2385,8 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 {
 	const auto &data = Data();
 	const auto partIndex = data.clips[index].part;
-	const bool graph = data.parts[partIndex].IsGraph();
-	const bool linked = std::count_if(data.clips.begin(), data.clips.end(), [&](const auto &c) { return c.part == partIndex; }) > 1;
+	const bool graph = data.parts[partIndex].IsGraph(), pattern = data.parts[partIndex].IsPattern();
+	const bool linked = pattern || std::count_if(data.clips.begin(), data.clips.end(), [&](const auto &c) { return c.part == partIndex; }) > 1;
 	CMenu menu;
 	menu.CreatePopupMenu();
 	menu.AppendMenu(MF_STRING, 1, _T("&Duplicate\tCtrl+D"));
@@ -2313,9 +2395,11 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	menu.AppendMenu(MF_STRING, 4, _T("&Rename..."));
 	if(graph)
 		menu.AppendMenu(MF_STRING, 8, _T("Change &Target..."));
+	if(pattern)
+		menu.AppendMenu(MF_STRING, 9, _T("&Edit Pattern"));
 	menu.AppendMenu(MF_SEPARATOR);
-	menu.AppendMenu(MF_STRING, 5, _T("Stretch x&2"));
-	menu.AppendMenu(MF_STRING, 6, _T("Stretch x&1/2"));
+	menu.AppendMenu(MF_STRING | (pattern ? MF_GRAYED : 0), 5, _T("Stretch x&2"));
+	menu.AppendMenu(MF_STRING | (pattern ? MF_GRAYED : 0), 6, _T("Stretch x&1/2"));
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING, 7, _T("D&elete\tDel"));
 	const CPoint at = ScreenPos(point);
@@ -2335,6 +2419,7 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 		SelectClip(index);
 		ChangeTarget();
 		break;
+	case 9: EditPattern(Data().parts[partIndex]); break;
 	case 5: Stretch(2.0); break;
 	case 6: Stretch(0.5); break;
 	case 7:
@@ -2351,6 +2436,13 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 	CMenu menu;
 	menu.CreatePopupMenu();
 	menu.AppendMenu(MF_STRING | (point.x < Tracks().left ? MF_GRAYED : 0), 1, _T("New &Segment"));
+	CMenu patterns;
+	patterns.CreatePopupMenu();
+	patterns.AppendMenu(MF_STRING, 8, _T("New &Empty Pattern"));
+	patterns.AppendMenu(MF_SEPARATOR);
+	AppendPatterns(patterns, 20000, PATTERNINDEX_INVALID);
+	// Песню FamiTracker играет сам чип: лишних каналов у него нет.
+	menu.AppendMenu(MF_POPUP | (m_doc.GetSoundFile().m_famiTracker ? MF_GRAYED : 0), reinterpret_cast<UINT_PTR>(patterns.m_hMenu), _T("New &Pattern Segment"));
 	menu.AppendMenu(MF_STRING, 7, _T("New &Audio from File..."));
 	CMenu samples;
 	samples.CreatePopupMenu();
@@ -2365,18 +2457,21 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 		name.Replace(_T("&"), _T("&&"));
 		menu.AppendMenu(MF_STRING, 6, _T("New Graph for &Last Touched: ") + name);
 	}
-	menu.AppendMenu(MF_STRING | (m_clipClipboard.empty() ? MF_GRAYED : 0), 2, _T("&Paste at Cursor\tCtrl+V"));
+	menu.AppendMenu(MF_STRING | (m_clipClipboard.empty() ? MF_GRAYED : 0), 2, _T("Paste at &Cursor\tCtrl+V"));
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING, 3, _T("&Rename Track..."));
 	menu.AppendMenu(MF_STRING | (exists ? 0 : MF_GRAYED), 4, _T("&Delete Track"));
 	const CPoint at = ScreenPos(point);
 	const double beat = point.x < Tracks().left ? m_playFrom : XBeat(point.x);
 	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
+	if(id >= 20000)
+		return CreatePattern(track, beat, static_cast<PATTERNINDEX>(id - 20000));
 	if(id >= 1000)
 		return CreateAudio(track, beat, static_cast<SAMPLEINDEX>(id - 1000));
 	switch(id)
 	{
 	case 1: CreateClip(track, XBeat(point.x)); break;
+	case 8: CreatePattern(track, beat, PATTERNINDEX_INVALID); break;
 	case 7:
 		{
 			FileDialog dlg = OpenFileDialog()
@@ -3195,6 +3290,8 @@ CString CTimelineWnd::PartName(const Timeline::Part &part) const
 {
 	if(part.IsGraph())
 		return TargetName(part.target);
+	if(part.IsPattern())
+		return PatternName(part.target.index);
 	if(!part.IsAudio())
 		return InstrumentName(part.instrument);
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
@@ -3209,6 +3306,8 @@ CString CTimelineWnd::PartName(const Timeline::Part &part) const
 
 COLORREF CTimelineWnd::PartColor(const Timeline::Part &part) const
 {
+	if(part.IsPattern())
+		return PatternColor(part.target.index);
 	return part.IsGraph() ? GraphColor(part.target) : Color(part.IsAudio() ? static_cast<INSTRUMENTINDEX>(part.target.index) : part.instrument);
 }
 
@@ -3491,7 +3590,8 @@ LRESULT CTimelineWnd::OnDragonDropping(WPARAM drop, LPARAM lParam)
 	const auto &info = *reinterpret_cast<const DRAGONDROP *>(lParam);
 	const bool sample = info.dropType == DRAGONDROP_SAMPLE && info.sndFile && info.dropItem >= 1 && info.dropItem <= info.sndFile->GetNumSamples()
 		&& info.sndFile->GetSample(static_cast<SAMPLEINDEX>(info.dropItem)).HasSampleData();
-	if(!sample && info.dropType != DRAGONDROP_SOUNDFILE)
+	const bool pattern = info.dropType == DRAGONDROP_PATTERN && info.sndFile == &m_doc.GetSoundFile() && info.sndFile->Patterns.IsValidPat(static_cast<PATTERNINDEX>(info.dropItem));
+	if(!sample && !pattern && info.dropType != DRAGONDROP_SOUNDFILE)
 		return FALSE;
 	if(!drop)
 		return TRUE;
@@ -3503,6 +3603,11 @@ LRESULT CTimelineWnd::OnDragonDropping(WPARAM drop, LPARAM lParam)
 		return FALSE;
 	const int track = (point.y - tracks.top + m_scrollY) / TrackHeight();
 	const double beat = XBeat(point.x);
+	if(pattern)
+	{
+		CreatePattern(track, beat, static_cast<PATTERNINDEX>(info.dropItem));
+		return TRUE;
+	}
 	if(!sample)
 	{
 		AddAudioFiles(track, beat, {info.GetPath()});
@@ -3633,6 +3738,213 @@ void CTimelineWnd::SampleMenu()
 		return;
 	const uint16 index = Data().clips[m_current].part;
 	Change([&](Timeline::Data &data) { data.parts[index].target.index = static_cast<uint16>(id); });
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Паттерны на дорожках
+
+int32 CTimelineWnd::PatternLength(PATTERNINDEX pat) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	if(!sndFile.Patterns.IsValidPat(pat))
+		return 0;
+	return std::max(int32(1), Round(sndFile.Patterns[pat].GetNumRows() * Beat / std::max(sndFile.m_nDefaultRowsPerBeat, ROWINDEX(1)), 1));
+}
+
+
+CString CTimelineWnd::PatternName(PATTERNINDEX pat) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	CString name;
+	name.Format(_T("%d"), pat);
+	if(!sndFile.Patterns.IsValidPat(pat))
+		return name;
+	if(const auto patName = sndFile.Patterns[pat].GetName(); !patName.empty())
+		name += _T(": ") + mpt::ToCString(sndFile.GetCharsetInternal(), patName);
+	return name;
+}
+
+
+COLORREF CTimelineWnd::PatternColor(PATTERNINDEX pat) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	if(sndFile.Patterns.IsValidPat(pat) && sndFile.Patterns[pat].GetColor() != CPattern::INVALID_COLOR)
+		return sndFile.Patterns[pat].GetColor();
+	return RGB(118, 140, 180);
+}
+
+
+std::vector<Timeline::Note> CTimelineWnd::PatternNotes(PATTERNINDEX pat) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	std::vector<Timeline::Note> notes;
+	if(!sndFile.Patterns.IsValidPat(pat))
+		return notes;
+	const auto &pattern = sndFile.Patterns[pat];
+	const double row = Beat / std::max(sndFile.m_nDefaultRowsPerBeat, ROWINDEX(1));
+	const auto end = static_cast<int32>(pattern.GetNumRows() * row);
+	for(CHANNELINDEX chn = 0; chn < pattern.GetNumChannels(); chn++)
+	{
+		int last = -1;  // звучащая нота канала: тянется до следующей
+		for(ROWINDEX r = 0; r < pattern.GetNumRows(); r++)
+		{
+			const ModCommand &m = *pattern.GetpModCommand(r, chn);
+			if(m.note == NOTE_NONE || m.IsPcNote())
+				continue;
+			const auto start = static_cast<int32>(r * row);
+			if(last >= 0)
+				notes[last].length = start - notes[last].start;
+			last = -1;
+			if(!m.IsNote())
+				continue;
+			last = static_cast<int>(notes.size());
+			notes.push_back({start, end - start, m.note, static_cast<uint8>(chn)});
+		}
+	}
+	return notes;
+}
+
+
+// PATTERNINDEX_INVALID — новый пустой паттерн.
+void CTimelineWnd::CreatePattern(int track, double beat, PATTERNINDEX pat)
+{
+	CSoundFile &sndFile = m_doc.GetSoundFile();
+	if(track < 0 || track >= static_cast<int>(Timeline::MaxTracks) || sndFile.m_famiTracker || !EnsureFormat())
+		return;
+	if(pat == PATTERNINDEX_INVALID)
+	{
+		{
+			CriticalSection cs;
+			pat = m_doc.InsertPattern(sndFile.m_nDefaultRowsPerMeasure ? std::max(sndFile.m_nDefaultRowsPerMeasure * 4, ROWINDEX(1)) : 64);
+		}
+		m_doc.UpdateAllViews(nullptr, PatternHint().Names());
+	}
+	Timeline::Part part;
+	part.target = {TargetType::Pattern, pat};
+	part.length = PatternLength(pat);
+	if(!part.length)
+		return;
+	Timeline::Clip clip;
+	clip.track = static_cast<uint16>(track);
+	clip.start = std::max(0, static_cast<int32>(std::floor(beat * Beat / SnapClip() + 1e-6)) * SnapClip());
+	clip.length = part.length;
+	Change([&](Timeline::Data &data)
+	{
+		if(data.parts.size() >= Timeline::MaxParts || data.clips.size() >= Timeline::MaxClips)
+			return;
+		EnsureTracks(data, track + 1);
+		// Один паттерн — одна партия, сколько бы раз он ни стоял.
+		const auto found = std::find_if(data.parts.begin(), data.parts.end(), [&](const auto &p) { return p.target == part.target; });
+		clip.part = static_cast<uint16>(std::distance(data.parts.begin(), found));
+		if(found == data.parts.end())
+			data.parts.push_back(part);
+		data.clips.push_back(clip);
+	});
+	if(!Data().clips.empty() && Data().clips.back() == clip)
+		SelectClip(static_cast<int>(Data().clips.size()) - 1);
+	UpdateScrollBar();
+}
+
+
+int CTimelineWnd::BlockTrack(CPoint point) const
+{
+	const CRect tracks = Tracks();
+	const int track = tracks.PtInRect(point) ? (point.y - tracks.top + m_scrollY) / TrackHeight() : -1;
+	return track < TrackCount() && !m_doc.GetSoundFile().m_famiTracker ? track : -1;
+}
+
+
+double CTimelineWnd::BlockBeat(CPoint point) const
+{
+	return std::max(0, Round((XBeat(point.x) - m_dragBeat) * Beat, SnapClip())) / Beat;
+}
+
+
+void CTimelineWnd::EditPattern(const Timeline::Part &part)
+{
+	if(m_doc.GetSoundFile().Patterns.IsValidPat(part.target.index))
+		m_doc.ViewPattern(part.target.index, ORDERINDEX_INVALID);
+}
+
+
+void CTimelineWnd::AppendPatterns(CMenu &menu, UINT first, PATTERNINDEX current) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	int items = 0;
+	for(PATTERNINDEX i = 0; i < sndFile.Patterns.Size(); i++)
+	{
+		if(!sndFile.Patterns.IsValidPat(i))
+			continue;
+		CString text = PatternName(i);
+		text.Replace(_T("&"), _T("&&"));
+		menu.AppendMenu(MF_STRING | (items && items % 32 == 0 ? MF_MENUBARBREAK : 0) | (i == current ? MF_CHECKED : 0), first + i, text);
+		items++;
+	}
+}
+
+
+void CTimelineWnd::PatternListMenu()
+{
+	CMenu menu;
+	menu.CreatePopupMenu();
+	AppendPatterns(menu, 1, CurrentPart()->target.index);
+	const CPoint at = ScreenPos(CPoint(InstrumentButton().left, InstrumentButton().bottom));
+	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, this);
+	if(!id)
+		return;
+	const auto pat = static_cast<PATTERNINDEX>(id - 1);
+	const uint16 index = Data().clips[m_current].part;
+	Change([&](Timeline::Data &data)
+	{
+		auto &part = data.parts[index];
+		const int32 length = PatternLength(pat);
+		for(auto &clip : data.clips)
+			if(clip.part == index && clip.offset == 0 && clip.length == part.length)
+				clip.length = length;
+		part.target.index = pat;
+		part.length = length;
+	});
+}
+
+
+void CTimelineWnd::DrawPattern(CDC &dc)
+{
+	const auto &part = *CurrentPart();
+	const CRect bar = EditorBar(), ruler = NoteRuler(), area = GraphArea(), name = InstrumentButton(), edit = FitButton();
+	dc.FillSolidRect(name, RGB(46, 50, 59));
+	dc.FillSolidRect(name.left, name.top, S(4), name.Height(), PartColor(part));
+	DrawText(dc, PartName(part), CRect(name.left + S(10), name.top, name.right - S(4), name.bottom), Text);
+	dc.FillSolidRect(edit, RGB(46, 50, 59));
+	DrawText(dc, _T("Edit Pattern"), edit, Text, DT_CENTER);
+	CRect hint = bar;
+	hint.left = edit.right + S(12);
+	hint.right -= S(8);
+	if(const size_t missing = m_doc.GetSoundFile().m_timelineMissing; missing)
+	{
+		CString text;
+		text.Format(_T("Too many channels: %d will not play"), static_cast<int>(missing));
+		DrawText(dc, text, hint, RGB(222, 110, 98), DT_RIGHT);
+	} else
+	{
+		DrawText(dc, _T("Double-click: open in the pattern editor.  Tempo, speed and jumps come from the main pattern track."), hint, Dim, DT_RIGHT);
+	}
+	dc.FillSolidRect(CRect(0, ruler.top, area.right, ruler.bottom), Panel);
+	dc.FillSolidRect(CRect(0, area.top, area.left, area.bottom), Panel);
+	dc.FillSolidRect(area, RGB(29, 31, 37));
+	Clip inner(dc, CRect(area.left, ruler.top, area.right, area.bottom));
+	DrawTimeGrid(dc, area, area.bottom);
+	const auto notes = PatternNotes(part.target.index);
+	if(notes.empty())
+		return;
+	const auto [low, high] = std::minmax_element(notes.begin(), notes.end(), [](const auto &a, const auto &b) { return a.note < b.note; });
+	const int range = std::max(high->note - low->note + 1, 12), thickness = std::clamp((area.Height() - S(12)) / range, 2, S(12));
+	for(const auto &note : notes)
+	{
+		const int x0 = NoteX(note.start), x1 = NoteX(static_cast<double>(note.start) + note.length);
+		const int y = area.top + S(6) + (high->note - note.note) * (area.Height() - S(12) - thickness) / std::max(range - 1, 1);
+		dc.FillSolidRect(x0, y, std::max(2, x1 - x0 - 1), thickness, Color(static_cast<INSTRUMENTINDEX>(note.volume + 1)));
+	}
 }
 
 

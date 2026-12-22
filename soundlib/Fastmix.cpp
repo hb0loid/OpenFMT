@@ -301,7 +301,7 @@ struct MixLoopState
 
 CSoundFile::VoiceTaps CSoundFile::GetVoiceTaps(const ModChannel &chn, CHANNELINDEX channel, const mixsample_t *dest) const
 {
-	const CHANNELINDEX pattern = channel < GetNumChannels() ? channel : (chn.nMasterChn ? chn.nMasterChn - 1 : CHANNELINDEX_INVALID);
+	const CHANNELINDEX pattern = SourceChannel(channel);
 	return GetPatternTaps(pattern, chn.pModInstrument, dest);
 }
 
@@ -617,6 +617,9 @@ bool CSoundFile::MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bo
 			scopeTap.scopes = m_channelScopes;
 			scopeTap.buffer = pbuffer;
 			scopeTap.channel = chn.nMasterChn ? static_cast<CHANNELINDEX>(chn.nMasterChn - 1) : channel;
+			// Каналы паттернов таймлайна на осциллографах каналов песни не видны.
+			if(!m_timelineChannels.empty() && scopeTap.channel >= GetNumChannels())
+				scopeTap.channel = CHANNELINDEX_INVALID;
 			scopeTap.count = count;
 			std::copy(pbuffer, pbuffer + count * 2, scopeTap.before.begin());
 		}

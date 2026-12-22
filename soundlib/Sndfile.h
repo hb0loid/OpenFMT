@@ -681,6 +681,17 @@ public:
 	Timeline::Data m_timeline;
 	bool m_timelineFile = false;    // песня открыта из .fmt с таймлайном
 	bool m_timelineSilent = false;  // экспорт отдельных каналов
+	bool m_timelineOnly = false;    // экспорт одного таймлайна: каналы песни заглушены, его паттерны — нет
+	void SwapTimeline(Timeline::Data &data);
+	// Паттерны на дорожках таймлайна играют в своих каналах сразу после каналов песни.
+	CHANNELINDEX GetPlayChannels() const { return static_cast<CHANNELINDEX>(GetNumChannels() + m_timelineChannels.size()); }
+	// Чьи настройки у этого канала: канал песни, INVALID — ничьи.
+	CHANNELINDEX SourceChannel(CHANNELINDEX chn) const;
+	const ModCommand *PatternCell(PATTERNINDEX pat, ROWINDEX row, CHANNELINDEX chn) const;
+	// rebuild — раздать каналы заново (их звук обрывается). Возвращает, скольким каналам не хватило места.
+	size_t UpdateTimelineChannels(bool rebuild);
+	void ClearTimelineChannels();
+	size_t m_timelineMissing = 0;  // каналов паттернов, которым не хватило места
 	bool NeedsFmt() const { return GetType() == MOD_TYPE_MPT && (m_timelineFile || !m_timeline.Empty()); }
 	void StopTimelineNotes();
 	void StopTimelineGraphs();
@@ -688,6 +699,21 @@ protected:
 	std::vector<Timeline::Voice> m_timelineVoices;
 	uint32 m_timelineVoiceId = 0;
 	double m_timelineExpected = -1.0;
+	struct PatternChannel
+	{
+		uint16 track = 0;
+		CHANNELINDEX source = 0;
+		uint16 volume = 0, pan = 0;                // настройки канала песни, уже переданные голосу
+		PATTERNINDEX pattern = PATTERNINDEX_INVALID;  // что играет сейчас
+		ROWINDEX row = 0;
+	};
+	std::vector<PatternChannel> m_timelineChannels;
+	std::vector<ModCommand> m_timelineRow;
+	bool m_timelineChannelsDirty = true;
+	void TimelineRow(const PlayState &playState, const ModCommand *row, std::vector<ModCommand> &cells);
+	bool TimelineCell(PATTERNINDEX &pat, ROWINDEX &row, CHANNELINDEX &chn) const;
+	void SyncTimelineChannels();
+	void AddTimelineChannel(uint16 track, CHANNELINDEX source);
 	void ProcessTimeline();
 	void TimelineNoteOn(const Timeline::Note &note, INSTRUMENTINDEX instr, uint16 track, double end);
 	void TimelineNoteOff(const Timeline::Voice &voice);

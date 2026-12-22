@@ -376,6 +376,7 @@ bool CModCleanupDlg::RemoveDuplicatePatterns()
 				}
 			}
 		}
+		sndFile.m_timeline.RemapTargets(&Timeline::Target::IsPattern, [&](uint16 pat) { return static_cast<int>(pat < numPatterns && patternMapping[pat] != PATTERNINDEX_INVALID ? patternMapping[pat] : pat); });
 	}
 
 	EndWaitCursor();
@@ -403,6 +404,10 @@ bool CModCleanupDlg::RemoveUnusedPatterns()
 			}
 		}
 	}
+
+	for(const auto &part : sndFile.m_timeline.parts)
+		if(part.IsPattern() && part.target.index < numPatterns)
+			patternUsed[part.target.index] = true;
 
 	// Remove all other patterns.
 	CriticalSection cs;
@@ -475,6 +480,7 @@ bool CModCleanupDlg::RearrangePatterns()
 	}
 
 	modDoc.GetPatternUndo().RearrangePatterns(newIndex);
+	sndFile.m_timeline.RemapTargets(&Timeline::Target::IsPattern, [&](uint16 pat) { return static_cast<int>(pat < numPatterns ? newIndex[pat] : pat); });
 
 	// Now rearrange the actual patterns
 	for(PATTERNINDEX i = 0; i < static_cast<PATTERNINDEX>(newIndex.size()); i++)

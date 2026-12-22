@@ -32,7 +32,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block };
 	// Кубик паттерна: ширина — сколько он звучит на самом деле.
 	struct Block
 	{
@@ -73,6 +73,8 @@ protected:
 	std::set<size_t> m_points, m_pointsBefore;  // выбранные точки графа
 	std::vector<Timeline::Point> m_pointClipboard;
 	size_t m_dragPoint = 0;
+	PATTERNINDEX m_dragPattern = PATTERNINDEX_INVALID;  // кубик, который тянут на дорожку
+	double m_dragBeat = 0;                              // за какую его долю взялись
 	std::vector<Timeline::Clip> m_clipClipboard;
 	std::vector<Timeline::Part> m_partClipboard;
 	Drag m_drag = Drag::None;
@@ -191,6 +193,20 @@ protected:
 	void EditLevel();
 	void SampleMenu();
 	void AppendSamples(CMenu &menu, UINT first, SAMPLEINDEX current) const;
+	// Паттерны на дорожках
+	bool IsPattern() const { const auto *part = CurrentPart(); return part && part->IsPattern(); }
+	int32 PatternLength(PATTERNINDEX pat) const;
+	CString PatternName(PATTERNINDEX pat) const;
+	COLORREF PatternColor(PATTERNINDEX pat) const;
+	// Ноты паттерна в тиках; volume — номер канала.
+	std::vector<Timeline::Note> PatternNotes(PATTERNINDEX pat) const;
+	void CreatePattern(int track, double beat, PATTERNINDEX pat);
+	int BlockTrack(CPoint point) const;  // куда ляжет кубик, -1 — мимо
+	double BlockBeat(CPoint point) const;
+	void EditPattern(const Timeline::Part &part);
+	void PatternListMenu();
+	void AppendPatterns(CMenu &menu, UINT first, PATTERNINDEX current) const;
+	void DrawPattern(CDC &dc);
 	void ClearSelection() { m_notes.clear(); m_points.clear(); }
 	int ClipAt(CPoint point) const;
 	int NoteAt(CPoint point) const;
