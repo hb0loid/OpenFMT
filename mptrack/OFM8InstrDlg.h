@@ -154,6 +154,7 @@ protected:
 	uint8 FramedMask(const Geometry &geo) const;
 	uint8 MutedMask() const { return m_soloBits ? static_cast<uint8>(~m_soloBits) : m_muteBits; }
 	Spot SpotAt(const Geometry &geo, CPoint point) const;
+	bool IsFree(int op) const;  // ни с кем не соединён, петля на себя не в счёт
 	// Связь, в которую встанет свободный оператор, если его отпустить.
 	Wire InsertAt(const Geometry &geo) const;
 	Wire DropWire(const Geometry &geo) const;

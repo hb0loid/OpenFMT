@@ -35,6 +35,7 @@
 #pragma warning(pop)
 #endif
 #include "FMNodePaint.h"
+#include "FMWireRoute.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -977,8 +978,7 @@ struct OFM8InstrDlg::Graph
 	struct Edge
 	{
 		int from = 0, to = -1;  // −1 — на выход
-		bool back = false;      // Замыкает петлю: идёт понизу
-		std::vector<double> via;  // ряды в промежуточных столбцах, от from к to
+		bool back = false;      // Замыкает петлю
 	};
 	std::array<int, Ops> column{};  // 0 — у выхода
 	std::array<double, Ops> row{};
@@ -1055,10 +1055,8 @@ OFM8InstrDlg::Graph OFM8InstrDlg::Arrange(const std::array<uint8, Ops> &allTarge
 		if(isPlaced(op))
 			columns[graph.column[op]].push_back(op);
 	}
-	std::vector<std::vector<int>> paths(graph.edges.size());
-	for(size_t i = 0; i < graph.edges.size(); i++)
+	for(const auto &edge : graph.edges)
 	{
-		const auto &edge = graph.edges[i];
 		if(edge.back)
 			continue;
 		int last = edge.from;
@@ -1067,7 +1065,6 @@ OFM8InstrDlg::Graph OFM8InstrDlg::Arrange(const std::array<uint8, Ops> &allTarge
 			const int node = static_cast<int>(nodes.size());
 			nodes.emplace_back();
 			columns[column].push_back(node);
-			paths[i].push_back(node);
 			nodes[last].right.push_back(node);
 			nodes[node].left.push_back(last);
 			last = node;
@@ -1167,11 +1164,6 @@ OFM8InstrDlg::Graph OFM8InstrDlg::Arrange(const std::array<uint8, Ops> &allTarge
 	graph.rows = bottom - top + 1.0;
 	for(int op = 0; op < Ops; op++)
 		graph.row[op] = nodes[op].row - top;
-	for(size_t i = 0; i < graph.edges.size(); i++)
-	{
-		for(const int node : paths[i])
-			graph.edges[i].via.push_back(nodes[node].row - top);
-	}
 	return graph;
 }
 
@@ -1233,12 +1225,6 @@ struct OFM8InstrDlg::Geometry
 	// Замок — на верхнем крае оператора.
 	Gdiplus::PointF Lock(int op) const { return Gdiplus::PointF(node[op].X, node[op].Y - nodeH / 2); }
 	bool OnNode(int op, CPoint point) const { return std::abs(point.x - node[op].X) <= nodeW / 2 && std::abs(point.y - node[op].Y) <= nodeH / 2; }
-	// Провод выходит вправо, входит слева.
-	std::vector<Gdiplus::PointF> Curve(Gdiplus::PointF from, Gdiplus::PointF to) const
-	{
-		const float bend = std::max(std::abs(to.X - from.X) / 2, std::min(nodeW * 0.5f, std::abs(to.Y - from.Y) / 2));
-		return {from, Gdiplus::PointF(from.X + bend, from.Y), Gdiplus::PointF(to.X - bend, to.Y), to};
-	}
 };
 
 
@@ -1325,23 +1311,20 @@ OFM8InstrDlg::Geometry OFM8InstrDlg::GetGeometry() const
 	g.area.Width = std::max(g.out.X - g.nodeW * 0.4f - g.nodeW / 2 - g.area.X, 1.0f);
 	g.area.Height = std::max(field.Height - g.nodeH, 1.0f);
 
-	const bool arranged = IsArranged();
-	std::function<float(int)> columnX;
-	std::function<float(double)> rowY;
-	if(arranged)
+	if(IsArranged())
 	{
 		// Незанятые операторы — столбцом у левого края.
 		const int unused = Ops - static_cast<int>(std::popcount(g.placed)), columns = std::max(graph.columns + (unused ? 1 : 0), 2);
-		const float stepX = std::min(g.area.Width / (columns - 1), g.nodeW * 2.4f);
-		const float right = g.area.GetRight() - std::max(0.0f, (g.area.Width - stepX * (columns - 1)) * 0.3f);
+		// Проводу, который возвращается к первому столбцу, нужно место слева.
+		const bool returns = !unused && std::any_of(graph.edges.begin(), graph.edges.end(), [](const auto &edge) { return edge.back; });
+		const float room = g.area.Width - (returns ? g.nodeW * 0.25f : 0.0f), stepX = std::min(room / (columns - 1), g.nodeW * 2.4f);
+		const float right = g.area.GetRight() - std::max(0.0f, (room - stepX * (columns - 1)) * 0.3f);
 		const auto stepY = [&g](double rows) { return static_cast<float>(std::min(g.area.Height / std::max(rows - 1.0, 1.0), g.nodeH * 2.0)); };
 		const float middle = g.area.Y + g.area.Height / 2, row = stepY(graph.rows), freeRow = stepY(unused);
-		columnX = [=](int column) { return right - column * stepX; };
-		rowY = [=, rows = graph.rows](double at) { return middle + static_cast<float>(at - (rows - 1.0) / 2.0) * row; };
 		for(int op = 0, index = 0; op < Ops; op++)
 		{
 			if((g.placed >> op) & 1)
-				g.node[op] = Gdiplus::PointF(columnX(graph.column[op]), rowY(graph.row[op]));
+				g.node[op] = Gdiplus::PointF(right - graph.column[op] * stepX, middle + static_cast<float>(graph.row[op] - (graph.rows - 1.0) / 2.0) * row);
 			else
 				g.node[op] = Gdiplus::PointF(g.area.X, middle + (index++ - (unused - 1) / 2.0f) * freeRow);
 		}
@@ -1384,11 +1367,12 @@ OFM8InstrDlg::Geometry OFM8InstrDlg::GetGeometry() const
 		Geometry::Edge edge;
 		edge.wire = wire;
 		edge.line.push_back(bezier.front());
+		const int steps = bezier.size() > 16 ? 3 : 16;
 		for(size_t i = 0; i + 3 < bezier.size(); i += 3)
 		{
-			for(int step = 1; step <= 16; step++)
+			for(int step = 1; step <= steps; step++)
 			{
-				const float b = step / 16.0f, a = 1.0f - b, w0 = a * a * a, w1 = 3 * a * a * b, w2 = 3 * a * b * b, w3 = b * b * b;
+				const float b = static_cast<float>(step) / steps, a = 1.0f - b, w0 = a * a * a, w1 = 3 * a * a * b, w2 = 3 * a * b * b, w3 = b * b * b;
 				edge.line.emplace_back(bezier[i].X * w0 + bezier[i + 1].X * w1 + bezier[i + 2].X * w2 + bezier[i + 3].X * w3,
 					bezier[i].Y * w0 + bezier[i + 1].Y * w1 + bezier[i + 2].Y * w2 + bezier[i + 3].Y * w3);
 			}
@@ -1404,37 +1388,43 @@ OFM8InstrDlg::Geometry OFM8InstrDlg::GetGeometry() const
 		addWire({op, op}, FMNodes::FeedbackLoop(g.node[op], g.nodeW, g.nodeH, loop));
 	}
 	const auto targets = Targets();
+	FMNodes::WireRouter router;
+	router.width = g.nodeW;
+	router.height = g.nodeH;
+	router.outLeft = g.out.X;
+	router.field = Gdiplus::RectF(m_graphRect.left + g.unit * 2, m_graphRect.top + g.unit * 3, m_graphRect.Width() - g.unit * 4, m_graphRect.Height() - text * 1.3f - g.unit * 3);
+	// Свободный оператор можно вставить в провод, поэтому, пока его тащат, провода его не обходят.
+	const int inserted = moved == (1u << std::max(m_dragOp, 0)) && IsFree(m_dragOp) ? m_dragOp : -1;
+	std::vector<Wire> wires;
 	for(int op = 0; op < Ops; op++)
 	{
+		const float x = g.node[op].X, y = g.node[op].Y;
+		const float above = m_patch.ops[op].input[op] ? loop * 0.7f : 0.0f;
+		if(op != inserted)
+		{
+			const bool listens = std::any_of(targets.begin(), targets.end(), [op](uint8 mask) { return (mask >> op) & 1; });
+			router.boxes.push_back({x - g.nodeW / 2, y - g.nodeH / 2 - above, x + g.nodeW / 2, y + g.nodeH / 2, op, targets[op] | (m_patch.ops[op].output ? 0x80000000u : 0u), listens});
+		}
 		for(int to = -1; to < Ops; to++)
 		{
-			if(to < 0 ? !m_patch.ops[op].output : !((targets[op] >> to) & 1))
-				continue;
-			auto bezier = g.Curve(g.Output(op), g.Input(to));
-			// Пока расставляет редактор, длинный провод обходит операторы на пути.
-			const auto routed = std::find_if(graph.edges.begin(), graph.edges.end(), [&](const auto &edge) { return edge.from == op && edge.to == to && !edge.back; });
-			const bool moving = ((moved >> op) & 1) || (to >= 0 && ((moved >> to) & 1));
-			if(arranged && !moving && routed != graph.edges.end() && !routed->via.empty())
-			{
-				bezier.clear();
-				Gdiplus::PointF at = g.Output(op);
-				const auto extend = [&](Gdiplus::PointF next)
-				{
-					const auto part = g.Curve(at, next);
-					bezier.insert(bezier.end(), part.begin() + (bezier.empty() ? 0 : 1), part.end());
-					at = next;
-				};
-				for(size_t i = 0; i < routed->via.size(); i++)
-				{
-					const float x = columnX(graph.column[op] - 1 - static_cast<int>(i)), y = rowY(routed->via[i]);
-					extend(Gdiplus::PointF(x - g.nodeW / 2, y));
-					extend(Gdiplus::PointF(x + g.nodeW / 2, y));
-				}
-				extend(g.Input(to));
-			}
-			addWire({op, to}, std::move(bezier));
+			if(to < 0 ? m_patch.ops[op].output : (targets[op] >> to) & 1)
+				wires.push_back({op, to});
 		}
 	}
+	const auto order = [&g](const Wire &wire)
+	{
+		const float length = g.Input(wire.to).X - g.Output(wire.from).X;
+		return std::make_pair(length < 0, std::abs(length));
+	};
+	std::stable_sort(wires.begin(), wires.end(), [&](const Wire &a, const Wire &b) { return order(a) < order(b); });
+	for(const auto &wire : wires)
+		addWire(wire, router.Route(g.Output(wire.from), g.Input(wire.to)));
+	// Порядок проводов не должен зависеть от того, где стоят операторы.
+	std::stable_sort(g.edges.begin(), g.edges.end(), [](const auto &a, const auto &b)
+	{
+		const auto key = [](const Wire &wire) { return wire.from == wire.to ? wire.from - Ops : wire.from * (Ops + 1) + wire.to + 1; };
+		return key(a.wire) < key(b.wire);
+	});
 	return g;
 }
 
@@ -1485,15 +1475,23 @@ OFM8InstrDlg::Spot OFM8InstrDlg::SpotAt(const Geometry &geo, CPoint point) const
 }
 
 
+bool OFM8InstrDlg::IsFree(int op) const
+{
+	if(op < 0 || m_patch.ops[op].output || Targets()[op])
+		return false;
+	for(int from = 0; from < Ops; from++)
+	{
+		if(from != op && m_patch.ops[op].input[from])
+			return false;
+	}
+	return true;
+}
+
+
 OFM8InstrDlg::Wire OFM8InstrDlg::InsertAt(const Geometry &geo) const
 {
-	if(m_graphDrag != Drag::Move || !m_graphMoved || GroupOf(m_dragOp) != (1u << m_dragOp) || m_patch.ops[m_dragOp].output || Targets()[m_dragOp])
+	if(m_graphDrag != Drag::Move || !m_graphMoved || GroupOf(m_dragOp) != (1u << m_dragOp) || !IsFree(m_dragOp))
 		return {};
-	for(int op = 0; op < Ops; op++)
-	{
-		if(op != m_dragOp && m_patch.ops[m_dragOp].input[op])
-			return {};
-	}
 	Wire wire;
 	float best = geo.nodeH * 0.5f;
 	for(const auto &edge : geo.edges)
@@ -1599,7 +1597,7 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 		{
 			const Gdiplus::PointF mouse(static_cast<float>(m_graphPoint.x), static_cast<float>(m_graphPoint.y));
 			const Wire shown = sprout.op >= 0 ? sprout.wire : target;
-			const auto curve = geo.Curve(shown.from >= 0 ? geo.Output(shown.from) : mouse, shown.to >= -1 ? geo.Input(shown.to) : mouse);
+			const auto curve = FMNodes::WireRouter::Curve(shown.from >= 0 ? geo.Output(shown.from) : mouse, shown.to >= -1 ? geo.Input(shown.to) : mouse, geo.nodeW);
 			Gdiplus::Pen pen(GdipColor(accent), unit * 2.2f);
 			if(!shown)
 				pen.SetDashStyle(Gdiplus::DashStyleDash);
