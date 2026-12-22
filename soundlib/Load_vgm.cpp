@@ -4929,6 +4929,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				volume = mpt::saturate_round<uint16>(volume * gain);
 		}
 	}
+	// Заголовок может поднять YM2413 выше обычного; libvgm тогда убавляет всю
+	// сумму, а у нас она упиралась в потолок.
+	if(header.opllClock && header.opllGain > ChipVolumeUnity)
+		m_nDefaultGlobalVolume = std::max(1u, Util::muldivr_unsigned(m_nDefaultGlobalVolume, ChipVolumeUnity, header.opllGain));
 	// Драйвер по таймеру (Tiny Toon: тик 4,3 мс): строка — его тик. Барабаны там
 	// собраны прыжками высоты на каждом тике, и в кадр попадал лишь каждый
 	// четвёртый. Берём только ровный таймер: у Thunder Force IV он служит и
