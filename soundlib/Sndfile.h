@@ -695,7 +695,21 @@ public:
 	bool NeedsFmt() const { return GetType() == MOD_TYPE_MPT && (m_timelineFile || !m_timeline.Empty()); }
 	void StopTimelineNotes();
 	void StopTimelineGraphs();
+	// Плагины инструментов, играющих на дорожке: слот — последний в цепочке инструмента.
+	// Звук такого плагина один на все ноты, поэтому в эффекты дорожки он идёт, только если дорожка у него одна.
+	struct TrackPlugin
+	{
+		uint16 track;
+		PLUGINDEX instrument, last;  // слоты с нуля
+	};
+	std::vector<TrackPlugin> TimelinePlugins() const;
+	// Слот эффекта дорожки (с единицы), в который идёт выход этого слота; 0 — обычный путь.
+	PLUGINDEX TimelineOutput(PLUGINDEX slot) const { return slot < m_timelineOutputs.size() ? m_timelineOutputs[slot] : PLUGINDEX(0); }
+	void UpdateTimelineOutputs();
+	void TimelineOutputsChanged() { m_timelineOutputsIn = 0; }
 protected:
+	std::array<PLUGINDEX, MAX_MIXPLUGINS> m_timelineOutputs{};
+	uint32 m_timelineOutputsIn = 0;  // через сколько отсчётов пересчитать
 	std::vector<Timeline::Voice> m_timelineVoices;
 	std::vector<std::shared_ptr<Timeline::Stretcher>> m_timelineTails;  // голоса ещё затихают из этих буферов
 	double TimelineVoicePlace(const Timeline::Voice &voice) const;
@@ -1558,6 +1572,8 @@ private:
 	IMixPlugin *GetChannelInstrumentPlugin(const ModChannel &chn) const;
 
 public:
+	// Куда смешивать звук канала: дорожка таймлайна идёт в свои эффекты.
+	PLUGINDEX GetMixPlugin(const ModChannel &channel, CHANNELINDEX nChn) const;
 	PLUGINDEX GetBestPlugin(const ModChannel &channel, CHANNELINDEX nChn, PluginPriority priority, PluginMutePriority respectMutes) const;
 
 #if defined(MPT_ENABLE_PLAYBACK_TRACE)

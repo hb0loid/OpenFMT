@@ -694,6 +694,9 @@ PLUGINDEX CModDoc::RemovePlugs(const std::vector<bool> &keepMask)
 		for(auto &start : m_SndFile.m_sendPlugins)
 			if(start == nPlug + 1u)
 				start = 0;
+		for(auto &track : m_SndFile.m_timeline.tracks)
+			if(track.plugin == nPlug + 1u)
+				track.plugin = 0;
 
 		for(PLUGINDEX srcPlugSlot = 0; srcPlugSlot < nPlug; srcPlugSlot++)
 		{
@@ -704,6 +707,7 @@ PLUGINDEX CModDoc::RemovePlugs(const std::vector<bool> &keepMask)
 			}
 		}
 	}
+	m_SndFile.TimelineOutputsChanged();
 	UpdateAllViews(nullptr, PluginHint().Info().Names());
 
 	if(nRemoved && m_SndFile.GetModSpecifications().supportsPlugins)

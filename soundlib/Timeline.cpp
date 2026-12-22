@@ -347,6 +347,9 @@ void Data::Normalize()
 	constexpr int32 maxTime = int32_max / 4;
 	if(tracks.size() > MaxTracks)
 		tracks.resize(MaxTracks);
+	for(Track &track : tracks)
+		if(track.plugin > MAX_MIXPLUGINS)
+			track.plugin = 0;
 	clips.erase(std::remove_if(clips.begin(), clips.end(), [&](const Clip &c)
 		{ return c.part >= parts.size() || c.track >= tracks.size() || c.length <= 0 || c.start < 0 || c.start > maxTime || c.length > maxTime; }), clips.end());
 
@@ -458,6 +461,7 @@ void Write(std::ostream &f, const Data &data)
 		std::ostringstream r;
 		mpt::IO::WriteIntLE<uint8>(r, (track.mute ? 1 : 0) | (track.solo ? 2 : 0));
 		WriteText(r, track.name);
+		mpt::IO::WriteIntLE<uint16>(r, track.plugin);
 		WriteRecord(f, r.str());
 	}
 	for(const Part &part : data.parts)
@@ -556,6 +560,8 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 		track.mute = (flags & 1) != 0;
 		track.solo = (flags & 2) != 0;
 		track.name = ReadText(r);
+		if(r.CanRead(2))
+			track.plugin = r.ReadUint16LE();
 		data.tracks.push_back(std::move(track));
 	}
 	for(uint32 i = 0; i < parts && file.CanRead(4); i++)
@@ -1269,9 +1275,74 @@ int32 CSoundFile::TimelineGlobalVolume() const
 }
 
 
+std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins() const
+{
+	std::vector<TrackPlugin> plugins;
+	const auto add = [&](uint16 track, INSTRUMENTINDEX instrument)
+	{
+		if(instrument < 1 || instrument > GetNumInstruments() || !Instruments[instrument])
+			return;
+		const PLUGINDEX first = Instruments[instrument]->nMixPlug;
+		if(first < 1 || first > MAX_MIXPLUGINS || !m_MixPlugins[first - 1].pMixPlugin)
+			return;
+		if(std::any_of(plugins.begin(), plugins.end(), [&](const auto &p) { return p.track == track && p.instrument == first - 1; }))
+			return;
+		PLUGINDEX last = first - 1;
+		for(PLUGINDEX next = m_MixPlugins[last].GetOutputPlugin(); next > last && next < MAX_MIXPLUGINS && m_MixPlugins[next].pMixPlugin; next = m_MixPlugins[last].GetOutputPlugin())
+		{
+			// Цепочка инструмента и так приходит в эффекты дорожки.
+			if(next + 1 == m_timeline.tracks[track].plugin)
+				return;
+			last = next;
+		}
+		if(last + 1 != m_timeline.tracks[track].plugin)
+			plugins.push_back({track, static_cast<PLUGINDEX>(first - 1), last});
+	};
+	std::set<std::pair<uint16, uint16>> patterns;
+	for(const auto &clip : m_timeline.clips)
+	{
+		if(clip.part >= m_timeline.parts.size() || clip.track >= m_timeline.tracks.size())
+			continue;
+		const auto &part = m_timeline.parts[clip.part];
+		if(part.target.type == Timeline::TargetType::Notes)
+		{
+			add(clip.track, part.instrument);
+		} else if(part.IsPattern() && Patterns.IsValidPat(part.target.index) && patterns.insert({clip.track, part.target.index}).second)
+		{
+			std::array<bool, 256> used{};
+			for(const auto &m : Patterns[part.target.index])
+				if(!m.IsPcNote())
+					used[m.instr] = true;
+			for(INSTRUMENTINDEX i = 1; i < used.size(); i++)
+				if(used[i])
+					add(clip.track, i);
+		}
+	}
+	return plugins;
+}
+
+
+void CSoundFile::UpdateTimelineOutputs()
+{
+	m_timelineOutputs.fill(0);
+	if(std::none_of(m_timeline.tracks.begin(), m_timeline.tracks.end(), [](const auto &t) { return t.plugin != 0; }))
+		return;
+	const auto plugins = TimelinePlugins();
+	for(const auto &p : plugins)
+	{
+		const PLUGINDEX effect = m_timeline.tracks[p.track].plugin;
+		// Звук идёт только из младшего слота в старший, мастер-эффект играет всю песню.
+		if(effect > p.last + 1 && effect <= MAX_MIXPLUGINS && m_MixPlugins[effect - 1].pMixPlugin && !m_MixPlugins[p.last].IsMasterEffect()
+			&& std::all_of(plugins.begin(), plugins.end(), [&](const auto &o) { return o.last != p.last || m_timeline.tracks[o.track].plugin == effect; }))
+			m_timelineOutputs[p.last] = effect;
+	}
+}
+
+
 void CSoundFile::SwapTimeline(Timeline::Data &data)
 {
 	std::swap(m_timeline, data);
+	m_timelineOutputsIn = 0;
 	m_timelineChannelsDirty = true;
 }
 

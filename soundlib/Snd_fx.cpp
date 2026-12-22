@@ -8173,6 +8173,20 @@ PLUGINDEX CSoundFile::GetBestPlugin(const ModChannel &channel, CHANNELINDEX nChn
 }
 
 
+PLUGINDEX CSoundFile::GetMixPlugin(const ModChannel &channel, CHANNELINDEX nChn) const
+{
+	if(channel.timelineTrack && channel.timelineTrack <= m_timeline.tracks.size() && !channel.dwFlags[CHN_MUTE | CHN_SYNCMUTE | CHN_NOFX])
+	{
+		// Свой плагин инструмента важнее; эффекты дорожки услышат его через TimelineOutput.
+		if(const PLUGINDEX plugin = GetActiveInstrumentPlugin(channel, RespectMutes); plugin && plugin <= MAX_MIXPLUGINS)
+			return plugin;
+		if(const PLUGINDEX plugin = m_timeline.tracks[channel.timelineTrack - 1].plugin; plugin && plugin <= MAX_MIXPLUGINS && m_MixPlugins[plugin - 1].pMixPlugin)
+			return plugin;
+	}
+	return GetBestPlugin(channel, nChn, PrioritiseInstrument, RespectMutes);
+}
+
+
 PLUGINDEX CSoundFile::GetChannelPlugin(const ModChannel &channel, CHANNELINDEX nChn, PluginMutePriority respectMutes) const
 {
 	PLUGINDEX plugin;

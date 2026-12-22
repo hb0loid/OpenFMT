@@ -41,6 +41,8 @@ PLUGINDEX Start(const CSoundFile &sndFile, ChainTarget target)
 		first = sndFile.Instruments[target.index]->nMixPlug;
 	else if(target.kind == ChainTarget::Send && target.index < sndFile.GetNumSendBuses())
 		first = sndFile.m_sendPlugins[target.index];
+	else if(target.kind == ChainTarget::Track && target.index < sndFile.m_timeline.tracks.size())
+		first = sndFile.m_timeline.tracks[target.index].plugin;
 	if(first < 1 || first > MAX_MIXPLUGINS)
 		return PLUGINDEX_INVALID;
 	return first - 1;
@@ -56,6 +58,12 @@ void SetStart(CSoundFile &sndFile, ChainTarget target, PLUGINDEX slot)
 		sndFile.Instruments[target.index]->nMixPlug = value;
 	else if(target.kind == ChainTarget::Send && target.index < sndFile.GetNumSendBuses())
 		sndFile.m_sendPlugins[target.index] = value;
+	else if(target.kind == ChainTarget::Track && target.index < Timeline::MaxTracks)
+	{
+		if(target.index >= sndFile.m_timeline.tracks.size())
+			sndFile.m_timeline.tracks.resize(target.index + 1);
+		sndFile.m_timeline.tracks[target.index].plugin = value;
+	}
 }
 
 
@@ -181,6 +189,8 @@ int PluginChain::Users(const CSoundFile &sndFile, PLUGINDEX slot)
 		users += contains(ChainTarget::ForInstrument(ins)) ? 1 : 0;
 	for(uint32 bus = 0; bus < sndFile.GetNumSendBuses(); bus++)
 		users += contains(ChainTarget::ForSend(bus)) ? 1 : 0;
+	for(uint32 track = 0; track < sndFile.m_timeline.tracks.size(); track++)
+		users += contains(ChainTarget::ForTrack(track)) ? 1 : 0;
 	return users;
 }
 
@@ -189,6 +199,7 @@ void PluginChain::Changed(CModDoc &doc, PLUGINDEX slot)
 {
 	if(doc.GetSoundFile().GetModSpecifications().supportsPlugins)
 		doc.SetModified();
+	doc.GetSoundFile().TimelineOutputsChanged();
 	doc.UpdateAllViews(nullptr, PluginHint(slot < MAX_MIXPLUGINS ? slot + 1 : 0).Info().Names());
 	doc.UpdateAllViews(nullptr, GeneralHint().Channels());
 	doc.UpdateAllViews(nullptr, InstrumentHint().Info());
@@ -212,6 +223,13 @@ bool PluginChain::Append(CModDoc &doc, ChainTarget target, CWnd *parent)
 	{
 		if(!chain.empty())
 			from = chain.back() + 1;
+		// Синты дорожки должны стоять раньше её эффектов.
+		if(target.kind == ChainTarget::Track && chain.empty())
+		{
+			for(const auto &p : sndFile.TimelinePlugins())
+				if(p.track == target.index && p.last < FirstMaster(sndFile))
+					from = std::max(from, static_cast<PLUGINDEX>(p.last + 1));
+		}
 		to = FirstMaster(sndFile);
 	}
 	const PLUGINDEX slot = FreeSlot(sndFile, from, to);
@@ -292,6 +310,9 @@ bool PluginChain::Remove(CModDoc &doc, ChainTarget target, size_t position)
 		for(auto &start : sndFile.m_sendPlugins)
 			if(start == slot + 1u)
 				start = (next != PLUGINDEX_INVALID) ? next + 1 : 0;
+		for(auto &track : sndFile.m_timeline.tracks)
+			if(track.plugin == slot + 1u)
+				track.plugin = (next != PLUGINDEX_INVALID) ? next + 1 : 0;
 		if(plug.IsMasterEffect() && next != PLUGINDEX_INVALID)
 			sndFile.m_MixPlugins[next].SetMasterEffect(true);
 		plug.SetOutputToMaster();
@@ -312,6 +333,91 @@ bool PluginChain::Move(CModDoc &doc, ChainTarget target, size_t position, int di
 	{
 		CriticalSection cs;
 		SwapContents(sndFile, std::min(chain[position], chain[other]), std::max(chain[position], chain[other]));
+	}
+	Changed(doc);
+	return true;
+}
+
+
+std::vector<PluginChain::Missed> PluginChain::MissedByTrack(const CSoundFile &sndFile, uint32 track)
+{
+	std::vector<Missed> missed;
+	if(Start(sndFile, ChainTarget::ForTrack(track)) == PLUGINDEX_INVALID)
+		return missed;
+	const auto plugins = sndFile.TimelinePlugins();
+	const PLUGINDEX effect = sndFile.m_timeline.tracks[track].plugin;
+	for(const auto &p : plugins)
+	{
+		if(p.track != track)
+			continue;
+		const bool blocked = sndFile.m_MixPlugins[p.last].IsMasterEffect()
+			|| std::any_of(plugins.begin(), plugins.end(), [&](const auto &o) { return o.last == p.last && sndFile.m_timeline.tracks[o.track].plugin != effect; });
+		if(blocked || effect <= p.last + 1)
+			missed.push_back({blocked ? p.instrument : p.last, blocked});
+	}
+	return missed;
+}
+
+
+bool PluginChain::MoveAfterInstruments(CModDoc &doc, uint32 track)
+{
+	CSoundFile &sndFile = doc.GetSoundFile();
+	const auto chain = Get(sndFile, ChainTarget::ForTrack(track));
+	PLUGINDEX from = 0;
+	for(const auto &missed : MissedByTrack(sndFile, track))
+		if(!missed.blocked)
+			from = std::max(from, static_cast<PLUGINDEX>(missed.slot + 1));
+	if(!from || chain.empty())
+		return false;
+	// Сначала места для всей цепочки, потом перенос: иначе она разорвалась бы на полпути.
+	std::vector<PLUGINDEX> slots;
+	for(size_t i = 0; i < chain.size(); i++)
+	{
+		if(sndFile.m_MixPlugins[chain[i]].IsMasterEffect())
+			return false;
+		const PLUGINDEX slot = FreeSlot(sndFile, from, FirstMaster(sndFile));
+		if(slot == PLUGINDEX_INVALID)
+		{
+			Reporting::Error("There are not enough free plugin slots after the instrument.", "Move Effects");
+			return false;
+		}
+		slots.push_back(slot);
+		from = slot + 1;
+	}
+	{
+		CriticalSection cs;
+		const auto moved = [&](PLUGINDEX slot)
+		{
+			const auto at = std::find(chain.begin(), chain.end(), slot);
+			return at == chain.end() ? slot : slots[at - chain.begin()];
+		};
+		const PLUGINDEX end = sndFile.m_MixPlugins[chain.back()].GetOutputPlugin();
+		for(size_t i = 0; i < chain.size(); i++)
+			SwapContents(sndFile, chain[i], slots[i]);
+		for(size_t i = 0; i < chain.size(); i++)
+		{
+			sndFile.m_MixPlugins[chain[i]].SetOutputToMaster();
+			if(i + 1 < chain.size())
+				sndFile.m_MixPlugins[slots[i]].SetOutputPlugin(slots[i + 1]);
+			else if(end < MAX_MIXPLUGINS && end > slots[i])
+				sndFile.m_MixPlugins[slots[i]].SetOutputPlugin(end);
+			else
+				sndFile.m_MixPlugins[slots[i]].SetOutputToMaster();
+		}
+		// Все, кто слал звук в эти слоты, идут за ними.
+		for(PLUGINDEX i = 0; i < MAX_MIXPLUGINS; i++)
+			if(const PLUGINDEX out = sndFile.m_MixPlugins[i].GetOutputPlugin(); out < MAX_MIXPLUGINS && std::find(slots.begin(), slots.end(), i) == slots.end() && moved(out) != out)
+				sndFile.m_MixPlugins[i].SetOutputPlugin(moved(out));
+		const auto start = [&](auto &value) { if(value >= 1 && value <= MAX_MIXPLUGINS) value = static_cast<std::remove_reference_t<decltype(value)>>(moved(static_cast<PLUGINDEX>(value - 1)) + 1); };
+		for(CHANNELINDEX chn = 0; chn < sndFile.GetNumChannels(); chn++)
+			start(sndFile.ChnSettings[chn].nMixPlugin);
+		for(INSTRUMENTINDEX ins = 1; ins <= sndFile.GetNumInstruments(); ins++)
+			if(sndFile.Instruments[ins])
+				start(sndFile.Instruments[ins]->nMixPlug);
+		for(auto &send : sndFile.m_sendPlugins)
+			start(send);
+		for(auto &t : sndFile.m_timeline.tracks)
+			start(t.plugin);
 	}
 	Changed(doc);
 	return true;

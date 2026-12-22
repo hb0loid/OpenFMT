@@ -10,6 +10,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 
 #include "../soundlib/Timeline.h"
+#include "PluginChainCtrl.h"
 
 #include <atomic>
 #include <functional>
@@ -28,7 +29,7 @@ public:
 	explicit CTimelineWnd(CModDoc &doc) : m_doc{doc} { }
 	bool Open();
 	// Песня изменилась: пересчитать длины кубиков (не сразу, чтобы не мешать вводу).
-	void SongChanged() { m_rebuildIn = 24; }
+	void SongChanged();
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
@@ -41,6 +42,10 @@ protected:
 	};
 
 	CModDoc &m_doc;
+	PluginChainCtrl m_effects;
+	int m_effectsTrack = -1;
+	CString m_effectsNote;
+	bool m_effectsMove = false;  // щелчок по подписи переносит эффекты после синтов
 
 	std::vector<Timeline::RowPos> m_rows;
 	std::vector<Block> m_blocks;
@@ -129,7 +134,13 @@ protected:
 	CRect VolumeArea() const;
 	int TrackHeight() const { return S(38); }
 	int KeyHeight() const { return S(12); }
-	int HeaderWidth() const { return S(150); }
+	int HeaderWidth() const { return S(172); }
+	// Эффекты дорожки: список открывается рядом с её заголовком.
+	void ToggleEffects(int track);
+	void CloseEffects();
+	void PlaceEffects();
+	void DrawEffects(CDC &dc);
+	CRect EffectsNote() const;
 	int BeatX(double beat) const;
 	double XBeat(int x) const;
 	int NoteX(double ticks) const;

@@ -195,7 +195,7 @@ bool CTimelineWnd::Open()
 	CMainFrame::GetMainFrame()->GetWindowRect(frame);
 	const int width = std::max(900, frame.Width() * 3 / 4), height = std::max(560, frame.Height() * 2 / 3);
 	const CRect rect(frame.left + 60, frame.top + 100, frame.left + 60 + width, frame.top + 100 + height);
-	return CreateEx(WS_EX_TOOLWINDOW, cls, _T("Timeline - ") + m_doc.GetTitle(), WS_OVERLAPPEDWINDOW | WS_HSCROLL | WS_VISIBLE, rect, CMainFrame::GetMainFrame(), 0) != FALSE;
+	return CreateEx(WS_EX_TOOLWINDOW, cls, _T("Timeline - ") + m_doc.GetTitle(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_HSCROLL | WS_VISIBLE, rect, CMainFrame::GetMainFrame(), 0) != FALSE;
 }
 
 
@@ -502,6 +502,17 @@ void CTimelineWnd::Restore(std::vector<Timeline::Data> &from, std::vector<Timeli
 	to.push_back(Data());
 	{
 		CriticalSection cs;
+		// Эффекты живут в слотах плагинов, и отмена правок таймлайна их не касается.
+		auto &tracks = from.back().tracks;
+		const auto &now = Data().tracks;
+		const auto &plugins = m_doc.GetSoundFile().m_MixPlugins;
+		for(size_t i = 0; i < tracks.size(); i++)
+		{
+			if(tracks.size() == now.size())
+				tracks[i].plugin = now[i].plugin;
+			else if(tracks[i].plugin && !plugins[tracks[i].plugin - 1].IsValidPlugin())
+				tracks[i].plugin = 0;
+		}
 		m_doc.GetSoundFile().SwapTimeline(from.back());
 	}
 	from.pop_back();
@@ -956,6 +967,18 @@ void CTimelineWnd::PreviewOff()
 ////////////////////////////////////////////////////////////////////////////////
 // Песня и игра
 
+void CTimelineWnd::SongChanged()
+{
+	m_rebuildIn = 24;
+	if(m_effectsTrack >= 0)
+	{
+		m_effects.Refresh();
+		PlaceEffects();
+		Redraw();
+	}
+}
+
+
 void CTimelineWnd::Rebuild()
 {
 	CSoundFile &sndFile = m_doc.GetSoundFile();
@@ -1266,6 +1289,7 @@ void CTimelineWnd::DrawLayer(CDC &dc)
 	DrawText(dc, _T("Double-click a track: new segment.  Ctrl+drag: linked copy.  Drag the right edge: repeat.  Right-click: menu, automation graphs, audio.  Drop audio files here."), hint, Dim, DT_RIGHT);
 	DrawTracks(dc);
 	DrawEditor(dc);
+	DrawEffects(dc);
 }
 
 
@@ -1465,10 +1489,13 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			name.Format(_T("Track %d"), t + 1);
 			if(exists && !data.tracks[t].name.empty())
 				name = mpt::ToCString(mpt::Charset::UTF8, data.tracks[t].name);
-			DrawText(dc, name, CRect(S(8), y, header.right - S(50), y + TrackHeight()), exists ? Text : Dim);
+			DrawText(dc, name, CRect(S(8), y, header.right - S(72), y + TrackHeight()), exists ? Text : Dim);
 			const CRect mute(header.right - S(46), y + S(9), header.right - S(26), y + S(29)), solo(header.right - S(24), y + S(9), header.right - S(4), y + S(29));
 			dc.FillSolidRect(mute, exists && data.tracks[t].mute ? RGB(176, 74, 66) : RGB(48, 52, 61));
 			dc.FillSolidRect(solo, exists && data.tracks[t].solo ? RGB(186, 152, 52) : RGB(48, 52, 61));
+			const CRect effects(header.right - S(68), y + S(9), header.right - S(48), y + S(29));
+			dc.FillSolidRect(effects, t == m_effectsTrack ? RGB(92, 108, 138) : exists && data.tracks[t].plugin ? RGB(58, 118, 150) : RGB(48, 52, 61));
+			DrawText(dc, _T("FX"), effects, exists ? Text : Dim, DT_CENTER);
 			DrawText(dc, _T("M"), mute, exists ? Text : Dim, DT_CENTER);
 			DrawText(dc, _T("S"), solo, exists ? Text : Dim, DT_CENTER);
 			dc.FillSolidRect(0, y + TrackHeight() - 1, header.right, 1, Line);
@@ -1614,6 +1641,7 @@ void CTimelineWnd::OnSize(UINT type, int cx, int cy)
 	if(m_noteScrollY < 0 && cy > 0)
 		ScrollToNotes();
 	UpdateScrollBar();
+	PlaceEffects();
 	Redraw();
 }
 
@@ -1678,6 +1706,7 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		m_scrollY -= static_cast<int>(steps * TrackHeight());
 	}
 	m_scrollY = std::clamp(m_scrollY, 0, std::max(0, TrackCount() * TrackHeight() - static_cast<int>(Tracks().Height())));
+	PlaceEffects();
 	m_noteScrollY = std::clamp(m_noteScrollY, 0, std::max(0, (NOTE_MAX - NOTE_MIN + 1) * KeyHeight() - static_cast<int>(NoteArea().Height())));
 	UpdateScrollBar();
 	Redraw();
@@ -1690,6 +1719,19 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 	SetFocus();
 	if(m_drag != Drag::None)
 		return;
+	if(m_effectsTrack >= 0)
+	{
+		// Щелчок мимо списка эффектов закрывает его; по кнопке FX — переключает.
+		if(EffectsNote().PtInRect(point))
+		{
+			if(m_effectsMove)
+				PluginChain::MoveAfterInstruments(m_doc, m_effectsTrack);
+			return;
+		}
+		const CRect header = Tracks();
+		if(point.x >= header.left || point.x < header.left - S(68) || point.x >= header.left - S(47))
+			CloseEffects();
+	}
 	const bool ctrl = (flags & MK_CONTROL) != 0, shift = (flags & MK_SHIFT) != 0;
 	if(Button(0).PtInRect(point))
 		return TogglePlay();
@@ -1730,6 +1772,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		// Mute и Solo.
 		const int track = (point.y - tracks.top + m_scrollY) / TrackHeight();
 		const int fromRight = tracks.left - point.x;
+		if(track < TrackCount() && fromRight > S(47) && fromRight <= S(68))
+			return ToggleEffects(track);
 		if(track < TrackCount() && fromRight <= S(46))
 		{
 			const bool solo = fromRight <= S(25);
@@ -1929,6 +1973,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 	case Drag::Pan:
 		m_scrollX = m_panX - (point.x - m_dragFrom.x);
 		m_scrollY = std::clamp(m_panY - static_cast<int>(point.y - m_dragFrom.y), 0, std::max(0, TrackCount() * TrackHeight() - static_cast<int>(Tracks().Height())));
+		PlaceEffects();
 		UpdateScrollBar();
 		Redraw();
 		break;
@@ -2506,6 +2551,84 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 }
 
 
+void CTimelineWnd::ToggleEffects(int track)
+{
+	const int open = m_effectsTrack;
+	CloseEffects();
+	if(track == open || !EnsureFormat())
+		return;
+	if(!m_effects.m_hWnd && !m_effects.Create(this, 1))
+		return;
+	m_effectsTrack = track;
+	m_effects.SetHeightLimit(S(164));
+	m_effects.SetTarget(&m_doc, ChainTarget::ForTrack(track));
+	PlaceEffects();
+	m_effects.ShowWindow(SW_SHOW);
+	Redraw();
+}
+
+
+void CTimelineWnd::CloseEffects()
+{
+	if(m_effectsTrack < 0)
+		return;
+	m_effectsTrack = -1;
+	m_effects.ShowWindow(SW_HIDE);
+	Redraw();
+}
+
+
+void CTimelineWnd::PlaceEffects()
+{
+	if(m_effectsTrack < 0)
+		return;
+	const auto &sndFile = m_doc.GetSoundFile();
+	CString before, shared;
+	m_effectsMove = false;
+	for(const auto &missed : PluginChain::MissedByTrack(sndFile, m_effectsTrack))
+	{
+		CString &text = missed.blocked ? shared : before;
+		m_effectsMove |= !missed.blocked;
+		const auto &plug = sndFile.m_MixPlugins[missed.slot];
+		const CString name = MPT_CFORMAT("FX{} ")(missed.slot + 1) + mpt::ToCString(plug.GetName().empty() ? plug.GetLibraryName() : plug.GetName());
+		text += (text.IsEmpty() ? _T("") : _T(", ")) + name;
+	}
+	m_effectsNote.Empty();
+	if(!before.IsEmpty())
+		m_effectsNote = _T("Not through these effects: ") + before + _T(". Click to fix the order.");
+	else if(!shared.IsEmpty())
+		m_effectsNote = _T("Also plays on other tracks, not through these effects: ") + shared;
+	const int width = S(250), y = Tracks().top + m_effectsTrack * TrackHeight() - m_scrollY;
+	const int height = m_effects.FittedHeight(), all = height + (m_effectsNote.IsEmpty() ? 0 : S(36));
+	const int top = std::max(static_cast<int>(Ruler().top), std::min(y, static_cast<int>(Client().bottom) - all));
+	m_effects.SetWindowPos(&CWnd::wndTop, HeaderWidth() + S(2), top, width, height, SWP_NOACTIVATE);
+	m_effects.Invalidate(FALSE);
+}
+
+
+CRect CTimelineWnd::EffectsNote() const
+{
+	if(m_effectsTrack < 0 || m_effectsNote.IsEmpty())
+		return {};
+	CRect r;
+	m_effects.GetWindowRect(r);
+	ScreenToClient(r);
+	return CRect(r.left, r.bottom, r.right, r.bottom + S(36));
+}
+
+
+void CTimelineWnd::DrawEffects(CDC &dc)
+{
+	CRect r = EffectsNote();
+	if(r.IsRectEmpty())
+		return;
+	dc.FillSolidRect(r, RGB(84, 66, 34));
+	r.DeflateRect(S(6), S(3));
+	dc.SetTextColor(RGB(240, 214, 150));
+	dc.DrawText(m_effectsNote, r, DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
+}
+
+
 void CTimelineWnd::TrackMenu(int track, CPoint point)
 {
 	const bool exists = track < static_cast<int>(Data().tracks.size());
@@ -2535,6 +2658,7 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 	}
 	menu.AppendMenu(MF_STRING | (m_clipClipboard.empty() ? MF_GRAYED : 0), 2, _T("Paste at &Cursor\tCtrl+V"));
 	menu.AppendMenu(MF_SEPARATOR);
+	menu.AppendMenu(MF_STRING, 9, _T("E&ffects..."));
 	menu.AppendMenu(MF_STRING, 3, _T("&Rename Track..."));
 	menu.AppendMenu(MF_STRING | (exists ? 0 : MF_GRAYED), 4, _T("&Delete Track"));
 	const CPoint at = ScreenPos(point);
@@ -2567,6 +2691,7 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 		break;
 	case 6: CreateGraph(track, point.x < Tracks().left ? m_playFrom : XBeat(point.x), touched); break;
 	case 2: Paste(); break;
+	case 9: ToggleEffects(track); break;
 	case 3:
 		{
 			CInputDlg dlg(this, _T("Track name:"), exists ? mpt::ToCString(mpt::Charset::UTF8, Data().tracks[track].name) : CString(), 200);
@@ -2575,6 +2700,7 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 		}
 		break;
 	case 4:
+		CloseEffects();
 		m_clips.clear();
 		ClearSelection();
 		m_current = -1;
@@ -2675,6 +2801,7 @@ bool CTimelineWnd::OnKey(UINT key)
 	case VK_DELETE: DeleteSelection(); return true;
 	case VK_HOME: SeekTo(0, true); m_scrollX = 0; UpdateScrollBar(); Redraw(); return true;
 	case VK_ESCAPE:
+		CloseEffects();
 		ClearSelection();
 		m_clips.clear();
 		Redraw();

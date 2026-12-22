@@ -971,6 +971,9 @@ bool CModCleanupDlg::RemoveUnusedPlugins()
 		if(std::find(sndFile.m_sendPlugins.begin(), sndFile.m_sendPlugins.end(), nPlug + 1u) != sndFile.m_sendPlugins.end())
 			usedmap[nPlug] = true;
 
+		if(std::any_of(sndFile.m_timeline.tracks.begin(), sndFile.m_timeline.tracks.end(), [&](const auto &track) { return track.plugin == nPlug + 1u; }))
+			usedmap[nPlug] = true;
+
 		// Is the plugin assigned to master?
 		if(sndFile.m_MixPlugins[nPlug].IsMasterEffect())
 			usedmap[nPlug] = true;

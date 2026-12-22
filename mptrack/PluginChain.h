@@ -21,7 +21,7 @@ class CSoundFile;
 
 struct ChainTarget
 {
-	enum Kind : uint8 { Channel, Instrument, Master, Send };
+	enum Kind : uint8 { Channel, Instrument, Master, Send, Track };
 	Kind kind = Channel;
 	uint32 index = 0;  // канал с нуля, инструмент с единицы; у мастера не нужен
 
@@ -29,6 +29,7 @@ struct ChainTarget
 	static ChainTarget ForInstrument(INSTRUMENTINDEX ins) { return {Instrument, ins}; }
 	static ChainTarget ForMaster() { return {Master, 0}; }
 	static ChainTarget ForSend(uint32 bus) { return {Send, bus}; }
+	static ChainTarget ForTrack(uint32 track) { return {Track, track}; }
 };
 
 namespace PluginChain
@@ -43,6 +44,15 @@ namespace PluginChain
 	bool Replace(CModDoc &doc, PLUGINDEX slot, CWnd *parent);
 	bool Remove(CModDoc &doc, ChainTarget target, size_t position);
 	bool Move(CModDoc &doc, ChainTarget target, size_t position, int direction);
+	// Плагины инструментов дорожки, чей звук проходит мимо её эффектов. blocked — тот же плагин играет и на другой дорожке.
+	struct Missed
+	{
+		PLUGINDEX slot;
+		bool blocked;
+	};
+	std::vector<Missed> MissedByTrack(const CSoundFile &sndFile, uint32 track);
+	// Перенести эффекты дорожки в слоты после этих плагинов.
+	bool MoveAfterInstruments(CModDoc &doc, uint32 track);
 	void ToggleBypass(CModDoc &doc, PLUGINDEX slot);
 	void SetWet(CModDoc &doc, PLUGINDEX slot, int percent);
 	int Wet(const CSoundFile &sndFile, PLUGINDEX slot);

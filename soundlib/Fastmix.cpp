@@ -456,7 +456,7 @@ const ChipRoute *CSoundFile::PrepareChipRoute(int count)
 		if(!chn.dwFlags[CHN_ADLIB])
 			continue;
 		int32 *dest = nullptr;
-		const PLUGINDEX plugin = GetBestPlugin(chn, c, PrioritiseInstrument, RespectMutes);
+		const PLUGINDEX plugin = GetMixPlugin(chn, c);
 		if(plugin >= 1 && plugin <= MAX_MIXPLUGINS && m_MixPlugins[plugin - 1].pMixPlugin != nullptr)
 		{
 			SNDMIXPLUGINSTATE &mixState = m_MixPlugins[plugin - 1].pMixPlugin->m_MixState;
@@ -529,7 +529,7 @@ std::pair<mixsample_t *, mixsample_t *> CSoundFile::GetChannelOffsets(const ModC
 		pOfsL = &m_surroundLOfsVol;
 	}
 	// Look for plugins associated with this implicit tracker channel.
-	const PLUGINDEX mixPlugin = GetBestPlugin(chn, channel, PrioritiseInstrument, RespectMutes);
+	const PLUGINDEX mixPlugin = GetMixPlugin(chn, channel);
 	if((mixPlugin > 0) && (mixPlugin <= MAX_MIXPLUGINS) && m_MixPlugins[mixPlugin - 1].pMixPlugin != nullptr)
 	{
 		// Render into plugin buffer instead of global buffer
@@ -571,7 +571,7 @@ bool CSoundFile::MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bo
 		}
 
 		// Look for plugins associated with this implicit tracker channel.
-		const PLUGINDEX mixPlugin = GetBestPlugin(chn, channel, PrioritiseInstrument, RespectMutes);
+		const PLUGINDEX mixPlugin = GetMixPlugin(chn, channel);
 		if((mixPlugin > 0) && (mixPlugin <= MAX_MIXPLUGINS) && m_MixPlugins[mixPlugin - 1].pMixPlugin != nullptr)
 		{
 			// Render into plugin buffer instead of global buffer
@@ -819,6 +819,14 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 #endif // MPT_INTMIXER
 
 	const bool positionChanged = HasPositionChanged();
+	if(positionChanged || m_timelineOutputsIn <= nCount)
+	{
+		UpdateTimelineOutputs();
+		m_timelineOutputsIn = m_MixerSettings.gdwMixingFreq / 2;
+	} else
+	{
+		m_timelineOutputsIn -= nCount;
+	}
 	auto *scopes = m_channelScopes && m_channelScopes->IsEnabled() ? m_channelScopes : nullptr;
 	std::bitset<MAX_MIXPLUGINS> preparedInstruments;
 	for(PLUGINDEX slot = 0; slot < MAX_MIXPLUGINS; slot++)
@@ -1044,7 +1052,7 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 				bool hasInput = false;
 				for(PLUGINDEX inPlug = 0; inPlug < plug; inPlug++)
 				{
-					if(m_MixPlugins[inPlug].GetOutputPlugin() == plug)
+					if(m_MixPlugins[inPlug].GetOutputPlugin() == plug || TimelineOutput(inPlug) == plug + 1)
 					{
 						hasInput = true;
 						break;
@@ -1070,9 +1078,9 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 			float *pOutL = pMixL;
 			float *pOutR = pMixR;
 
-			if (!plugin.IsOutputToMaster())
+			if (const PLUGINDEX trackEffect = TimelineOutput(plug); trackEffect || !plugin.IsOutputToMaster())
 			{
-				PLUGINDEX nOutput = plugin.GetOutputPlugin();
+				PLUGINDEX nOutput = trackEffect ? static_cast<PLUGINDEX>(trackEffect - 1) : plugin.GetOutputPlugin();
 				if(nOutput > plug && nOutput < MAX_MIXPLUGINS
 					&& m_MixPlugins[nOutput].pMixPlugin != nullptr)
 				{

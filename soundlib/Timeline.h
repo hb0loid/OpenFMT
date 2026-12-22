@@ -158,8 +158,9 @@ struct Track
 {
 	std::string name;  // UTF-8
 	bool mute = false, solo = false;
+	PLUGINDEX plugin = 0;  // первый эффект дорожки: слот с единицы, дальше — по связям слотов
 
-	bool operator==(const Track &o) const { return name == o.name && mute == o.mute && solo == o.solo; }
+	bool operator==(const Track &o) const { return name == o.name && mute == o.mute && solo == o.solo && plugin == o.plugin; }
 };
 
 struct Data
