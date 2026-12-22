@@ -1945,7 +1945,10 @@ uint32 CSoundFile::GetTickDuration(PlayState &playState) const
 		// Кадр FamiTracker — целое число тактов 2A03 (CSoundGen: BaseFreq / Rate),
 		// а в отсчётах он дробный: дробь копится, как в современном режиме темпа.
 		const uint32 fps = m_famiTracker->frameRate ? m_famiTracker->frameRate : 60;
-		const double cycles = static_cast<double>(FamiTracker::ClockNTSC / fps);
+		// Лог VGM с NES разложен по настоящему кадру приставки — 29780,5 такта
+		// (60,0988 Гц), а не по 60 Гц трекера: иначе песня отставала на 0,16%.
+		const bool consoleFrame = m_playBehaviour[kExactTickDuration] && fps == 60;
+		const double cycles = consoleFrame ? 29780.5 : static_cast<double>(FamiTracker::ClockNTSC / fps);
 		const double exact = m_MixerSettings.gdwMixingFreq * cycles / FamiTracker::ClockNTSC + playState.m_dBufferDiff;
 		retval = static_cast<uint32>(exact);
 		playState.m_dBufferDiff = exact - retval;

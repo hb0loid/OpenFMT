@@ -989,6 +989,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		InitializeGlobals(MOD_TYPE_MPT, NesChannels);
 		m_SongFlags.set(SONG_IMPORTED);
 		m_playBehaviour = GetDefaultPlaybackBehaviour(MOD_TYPE_MPT);
+		m_playBehaviour.set(kExactTickDuration);
 		auto song = std::make_shared<FamiTracker::Song>();
 		// Строка — кадр: скорость 1, темп 150.
 		song->frameRate = 60;
@@ -5335,6 +5336,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	m_furnaceSlides = static_cast<uint16>((tickGrid ? 64 : 4) | FurnaceStopAtTarget);
 	m_playBehaviour = GetDefaultPlaybackBehaviour(MOD_TYPE_MPT);
 	m_playBehaviour.set(kFurnacePersistentFinetune);
+	m_playBehaviour.set(kExactTickDuration);
 	if(tickMedian)
 		m_furnaceArpFlags |= FurnaceReleasedLegato;
 
