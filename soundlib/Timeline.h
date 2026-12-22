@@ -15,6 +15,7 @@
 #include "modcommand.h"
 
 #include <iosfwd>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -65,7 +66,8 @@ enum class TargetType : uint8
 
 enum AudioFlags : uint32
 {
-	AudioFit = 1,  // длина партии в долях — это весь сэмпл: скорость и высота идут за темпом
+	AudioFit = 1,      // длина партии в долях — это весь сэмпл: скорость и высота идут за темпом
+	AudioStretch = 2,  // высота не зависит от скорости: сэмпл растягивается
 };
 
 struct Target
@@ -109,19 +111,31 @@ struct Part
 	Target target;
 	std::vector<Point> points;
 	float low = 60.0f, high = 240.0f;  // BPM, только у темпа
-	float pitch = 0.0f;                // полутоны, только у сэмпла: меняет и скорость
+	float pitch = 0.0f;                // полутоны, только у сэмпла: без растяжения меняет и скорость
+	float speed = 1.0f;                // скорость растянутого сэмпла, когда он не подогнан под доли
 
 	bool IsGraph() const { return target.type != TargetType::Notes && target.type != TargetType::Audio && target.type != TargetType::Pattern; }
 	bool IsAudio() const { return target.IsAudio(); }
 	bool IsPattern() const { return target.IsPattern(); }
 	bool FitsBeats() const { return IsAudio() && (target.param & AudioFit); }
+	bool KeepsPitch() const { return IsAudio() && (target.param & AudioStretch); }
+	// Нужен ли сам алгоритм: со своей скоростью и высотой сэмпл играет как есть.
+	bool IsStretched() const { return KeepsPitch() && (FitsBeats() || pitch != 0.0f || speed != 1.0f); }
 	// Отсчётов сэмпла за секунду. secondsPerBeat нужен, когда сэмпл идёт за темпом.
 	double AudioRate(const ModSample &sample, double secondsPerBeat) const;
 	// Значение графа; before — сразу перед этим местом (у скачка оно другое).
 	float Value(double time, bool before = false) const;
 	static float Shape(double x, float curve);
 
-	bool operator==(const Part &o) const { return name == o.name && instrument == o.instrument && length == o.length && notes == o.notes && target == o.target && points == o.points && low == o.low && high == o.high && pitch == o.pitch; }
+	bool operator==(const Part &o) const { return name == o.name && instrument == o.instrument && length == o.length && notes == o.notes && target == o.target && points == o.points && low == o.low && high == o.high && pitch == o.pitch && speed == o.speed; }
+};
+
+// Наложение сэмплов на одной дорожке: один уходит, другой приходит.
+struct Crossfade
+{
+	const struct Clip *before = nullptr, *after = nullptr;  // с кем
+	double in = 0, out = 0;                                 // длина, тики
+	bool inLinear = false, outLinear = false;               // та же запись с того же места: складываются отсчёты, а не мощности
 };
 
 // Сегмент на дорожке: окно в партию, которая повторяется по своей длине.
@@ -135,7 +149,7 @@ struct Clip
 	int32 fadeIn = 0, fadeOut = 0;   // тики
 
 	// Громкость в этом месте с учётом фейдов.
-	float Gain(double time) const;
+	float Gain(double time, const Crossfade &cross) const;
 
 	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset && source == o.source && volume == o.volume && fadeIn == o.fadeIn && fadeOut == o.fadeOut; }
 };
@@ -161,6 +175,7 @@ struct Data
 	bool IsAudible(size_t track) const;
 	bool UsesInstrument(INSTRUMENTINDEX instr) const;
 	bool UsesSample(SAMPLEINDEX sample) const;
+	Crossfade CrossfadeOf(const Clip &clip) const;
 	// Паттерн-сегмент дорожки в этом месте: последний начавшийся.
 	const Clip *PatternAt(size_t track, double time) const;
 	// newIndex[старый] = новый номер, 0 — инструмент удалён (его ноты молчат).
@@ -204,6 +219,8 @@ struct RowPos
 double BeatToTime(const std::vector<RowPos> &rows, double beat);
 double TimeToBeat(const std::vector<RowPos> &rows, double time);
 
+class Stretcher;
+
 // Звучащая нота сегмента.
 struct Voice
 {
@@ -218,6 +235,8 @@ struct Voice
 	uint16 part = 0;
 	int32 start = 0;
 	uint32 source = 0;
+	double place = 0;  // с какого отсчёта начали
+	std::shared_ptr<Stretcher> stretch;
 };
 
 }  // namespace Timeline

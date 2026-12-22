@@ -389,10 +389,20 @@ int CTimelineWnd::ClipAt(CPoint point) const
 	if(!Tracks().PtInRect(point))
 		return -1;
 	const auto &clips = Data().clips;
+	int top = -1;
 	for(int i = static_cast<int>(clips.size()) - 1; i >= 0; i--)
-		if(ClipRect(clips[i]).PtInRect(point))
+	{
+		const CRect r = ClipRect(clips[i]);
+		if(!r.PtInRect(point))
+			continue;
+		// Край сегмента, лежащего под другим, тоже можно взять.
+		const int edge = std::min(S(6), static_cast<int>(r.Width()) / 4);
+		if(point.x >= r.right - edge || point.x < r.left + edge)
 			return i;
-	return -1;
+		if(top < 0)
+			top = i;
+	}
+	return top;
 }
 
 
@@ -746,7 +756,9 @@ void CTimelineWnd::Stretch(double factor)
 				Retime(data, index, [&](Timeline::Part &p)
 				{
 					p.length = scale(p.length);
-					if(!p.FitsBeats())
+					if(p.KeepsPitch() && !p.FitsBeats())
+						p.speed = static_cast<float>(p.speed / factor);
+					else if(!p.FitsBeats())
 						p.pitch -= static_cast<float>(12 * std::log2(factor));
 				});
 				continue;
@@ -1399,6 +1411,33 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			DrawText(dc, name, CRect(std::max(r.left, tracks.left) + S(3), r.top, r.right, r.top + title), !audible ? Dim : (GetRValue(head) * 299 + GetGValue(head) * 587 + GetBValue(head) * 114 > 128000 ? RGB(12, 14, 18) : RGB(255, 255, 255)));
 			Frame(dc, r, selected ? RGB(255, 255, 255) : head, 1);
 		}
+		// Наложения сэмплов: обе волны и обе кривые.
+		for(const auto &c : data.clips)
+		{
+			const auto cross = CrossfadeOf(c);
+			if(cross.in <= 0)
+				continue;
+			const auto &from = *cross.before;
+			CRect r = ClipRect(c);
+			r.right = std::min(BeatX((c.start + cross.in) / Beat), static_cast<int>(tracks.right));
+			CRect box(std::max(r.left, tracks.left), std::max(r.top + S(13), tracks.top), r.right, std::min(r.bottom - 1, tracks.bottom));
+			if(box.left >= box.right || box.top >= box.bottom)
+				continue;
+			const bool audible = data.IsAudible(c.track);
+			const auto &a = data.parts[from.part], &b = data.parts[c.part];
+			Clip inner(dc, box);
+			dc.FillSolidRect(box, Mix(PartColor(b), Back, audible ? 24 : 12));
+			const CRect wave(box.left, r.top + S(14), box.right, r.bottom - 1);
+			DrawWave(dc, wave, a, from, [&](int x) { return XBeat(x) * Beat - from.start; }, Mix(PartColor(a), Back, audible ? 60 : 30));
+			DrawWave(dc, wave, b, c, [&](int x) { return XBeat(x) * Beat - c.start; }, Mix(PartColor(b), RGB(255, 255, 255), audible ? 70 : 35));
+			const auto other = CrossfadeOf(from);
+			for(int x = box.left; x < box.right; x++)
+			{
+				const double time = XBeat(x) * Beat;
+				for(const float gain : {from.Gain(time, other), c.Gain(time, cross)})
+					dc.FillSolidRect(x, wave.bottom - S(2) - static_cast<int>(gain * (wave.Height() - S(3))), 1, 2, RGB(240, 210, 110));
+			}
+		}
 		// Конец песни: дальше сегменты не звучат.
 		const int end = BeatX(m_songEnd);
 		if(end < ruler.right)
@@ -1604,7 +1643,7 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	ScreenToClient(&point);
 	const bool editor = point.y >= Splitter().bottom;
 	const double steps = delta / static_cast<double>(WHEEL_DELTA);
-	if(IsAudio() && !CurrentPart()->FitsBeats() && PitchButton().PtInRect(point) && m_drag == Drag::None)
+	if(IsAudio() && (!CurrentPart()->FitsBeats() || CurrentPart()->KeepsPitch()) && PitchButton().PtInRect(point) && m_drag == Drag::None)
 	{
 		SetPitch(CurrentPart()->pitch + (delta > 0 ? 1 : -1));
 		return TRUE;
@@ -1715,6 +1754,12 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			return Redraw();
 		}
 		const bool wasSelected = m_clips.count(index) != 0;
+		if(const CRect r = ClipRect(Data().clips[index]); shift && Data().parts[Data().clips[index].part].IsAudio() && point.x >= r.right - std::min(S(6), static_cast<int>(r.Width()) / 4))
+		{
+			SelectClip(index);
+			StartDrag(Drag::ClipStretch, point);
+			return Redraw();
+		}
 		if(shift)
 		{
 			if(wasSelected)
@@ -1784,6 +1829,10 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			return EditFit();
 		if(PitchButton().PtInRect(point))
 			return EditPitch();
+		if(KeepButton().PtInRect(point))
+			return ToggleKeep();
+		if(SpeedButton().PtInRect(point))
+			return EditSpeed();
 		if(LevelButton().PtInRect(point))
 			return EditLevel();
 		if(const Drag drag = AudioDragAt(point); drag != Drag::None)
@@ -1909,6 +1958,33 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 				if(CRect common; common.IntersectRect(box, ClipRect(Data().clips[i])))
 					m_clips.insert(i);
 			Redraw();
+		}
+		break;
+	case Drag::ClipStretch:
+		{
+			// Правый край с Shift: тот же кусок записи за другое время, высота прежняя.
+			const auto &before = m_before.clips[m_currentBefore];
+			const double moved = (point.x - m_dragFrom.x) / m_pxPerBeat * Beat;
+			const int32 snap = SnapClip();
+			const int32 length = std::abs(point.x - m_dragFrom.x) < S(3) ? before.length : std::max(Round(before.start + before.length + moved, snap) - before.start, std::min(before.length, snap));
+			const double ratio = static_cast<double>(length) / before.length;
+			Live([&](Timeline::Data &data)
+			{
+				if(length == before.length)
+					return;
+				Retime(data, before.part, [&](Timeline::Part &p)
+				{
+					if(!p.KeepsPitch() && !p.FitsBeats())
+						p.speed = std::exp2(p.pitch / 12.0f);
+					p.target.param |= Timeline::AudioStretch;
+					if(p.FitsBeats())
+						p.length = Round(p.length * ratio, 1);
+					else
+						p.speed = std::clamp(static_cast<float>(p.speed / ratio), 1.0f / 32, 32.0f);
+				});
+				if(std::abs(data.clips[m_currentBefore].length - length) <= snap)
+					data.clips[m_currentBefore].length = length;
+			});
 		}
 		break;
 	case Drag::ClipMove:
@@ -2167,7 +2243,7 @@ void CTimelineWnd::OnLButtonUp(UINT, CPoint point)
 	PreviewOff();
 	if(drag == Drag::Seek)
 		SeekTo(XBeat(point.x), true);
-	if(drag == Drag::ClipMove || drag == Drag::ClipRight || drag == Drag::ClipLeft)
+	if(drag == Drag::ClipMove || drag == Drag::ClipStretch || drag == Drag::ClipRight || drag == Drag::ClipLeft)
 		EnsureFormat();
 	FinishEdit();
 	if(const int track = drag == Drag::Block ? BlockTrack(point) : -1; track >= 0)
@@ -3273,7 +3349,28 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 
 CRect CTimelineWnd::FitButton() const { CRect r = InstrumentButton(); r.left = r.right + S(6); r.right = r.left + S(100); return r; }
 CRect CTimelineWnd::PitchButton() const { CRect r = FitButton(); r.left = r.right + S(6); r.right = r.left + S(84); return r; }
-CRect CTimelineWnd::LevelButton() const { CRect r = PitchButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
+CRect CTimelineWnd::LevelButton() const { CRect r = SpeedButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
+CRect CTimelineWnd::KeepButton() const { CRect r = PitchButton(); r.left = r.right + S(6); r.right = r.left + S(80); return r; }
+CRect CTimelineWnd::SpeedButton() const { CRect r = KeepButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
+
+
+Timeline::Crossfade CTimelineWnd::CrossfadeOf(const Timeline::Clip &clip) const
+{
+	const auto &parts = Data().parts;
+	auto cross = Data().CrossfadeOf(clip);
+	const auto same = [&](const Timeline::Clip *a, const Timeline::Clip *b)
+	{
+		if(!a || !b)
+			return false;
+		const auto &p = parts[a->part], &q = parts[b->part];
+		const auto *sample = PartSample(p);
+		return sample && p.target == q.target && p.pitch == q.pitch && p.speed == q.speed && (!p.FitsBeats() || p.length == q.length)
+			&& std::abs(SourceAt(p, *a, b->start - a->start) - b->source) < sample->nC5Speed * 0.002;
+	};
+	cross.inLinear = same(cross.before, &clip);
+	cross.outLinear = same(&clip, cross.after);
+	return cross;
+}
 
 
 const ModSample *CTimelineWnd::PartSample(const Timeline::Part &part) const
@@ -3393,6 +3490,7 @@ void CTimelineWnd::DrawWave(CDC &dc, const CRect &area, const Timeline::Part &pa
 	const double half = area.Height() / 2.0;
 	const int right = std::min(area.right, box.right);
 	int x = std::max(area.left, box.left);
+	const auto cross = CrossfadeOf(clip);
 	double from = SourceAt(part, clip, ticks(x));
 	for(; x < right; x++)
 	{
@@ -3402,7 +3500,7 @@ void CTimelineWnd::DrawWave(CDC &dc, const CRect &area, const Timeline::Part &pa
 		if(at >= 0)
 		{
 			const auto range = SampleRange(part.target.index, from, to);
-			const double gain = clip.Gain(clip.start + at) * half;
+			const double gain = clip.Gain(clip.start + at, cross) * half;
 			const int top = middle - static_cast<int>(std::lround(range.second * gain)), bottom = middle - static_cast<int>(std::lround(range.first * gain));
 			dc.FillSolidRect(x, top, 1, std::max(1, bottom - top), color);
 		}
@@ -3430,13 +3528,17 @@ void CTimelineWnd::DrawAudio(CDC &dc)
 		text.Format(_T("Fit: %g beats"), std::round(part.length / Beat * 1000) / 1000);
 	button(FitButton(), text, part.FitsBeats());
 	text.Format(_T("Pitch: %+g"), std::round(part.pitch * 100) / 100);
-	button(PitchButton(), part.FitsBeats() ? CString(_T("Pitch: tempo")) : text, false, !part.FitsBeats());
+	const bool tempoPitch = part.FitsBeats() && !part.KeepsPitch();
+	button(PitchButton(), tempoPitch ? CString(_T("Pitch: tempo")) : text, false, !tempoPitch);
+	button(KeepButton(), _T("Keep Pitch"), part.KeepsPitch());
+	text.Format(_T("Speed: %.4g%%"), (part.KeepsPitch() ? part.speed : std::exp2(part.pitch / 12.0)) * 100);
+	button(SpeedButton(), part.FitsBeats() ? CString(_T("Speed: tempo")) : text, false, !part.FitsBeats());
 	text.Format(_T("Volume: %.0f%%"), clip.volume * 100);
 	button(LevelButton(), text, false);
 	CRect hint = bar;
 	hint.left = LevelButton().right + S(12);
 	hint.right -= S(8);
-	DrawText(dc, _T("Drag the line: volume.  Drag its ends: fades.  Wheel over Pitch: semitones."), hint, Dim, DT_RIGHT);
+	DrawText(dc, _T("Drag the line: volume.  Its ends: fades.  Shift+drag the right edge of the segment: stretch."), hint, Dim, DT_RIGHT);
 	dc.FillSolidRect(CRect(0, ruler.top, area.right, ruler.bottom), Panel);
 	dc.FillSolidRect(CRect(0, area.top, area.left, area.bottom), Panel);
 	dc.FillSolidRect(area, RGB(29, 31, 37));
@@ -3448,14 +3550,31 @@ void CTimelineWnd::DrawAudio(CDC &dc)
 		wave.DeflateRect(0, S(9));
 		DrawWave(dc, wave, part, clip, [&](int x) { return XNote(x); }, Mix(color, Back, 80));
 		// Громкость и фейды.
-		const CPoint line[] = {{NoteX(0), ValueY(clip.fadeIn ? 0.0 : clip.volume)}, {NoteX(clip.fadeIn), ValueY(clip.volume)},
-			{NoteX(clip.length - clip.fadeOut), ValueY(clip.volume)}, {NoteX(clip.length), ValueY(clip.fadeOut ? 0.0 : clip.volume)}};
+		const auto cross = CrossfadeOf(clip);
+		const CPoint handles[] = {{NoteX(clip.fadeIn), ValueY(clip.volume)}, {NoteX(clip.length - clip.fadeOut), ValueY(clip.volume)}};
+		std::vector<CPoint> line;
+		// Наложение кривое — по точкам; остальное — прямые.
+		std::set<double> times{0.0, static_cast<double>(clip.length)};
+		if(cross.in <= 0)
+			times.insert(clip.fadeIn);
+		if(cross.out <= 0)
+			times.insert(clip.length - clip.fadeOut);
+		for(int i = 0; i <= 16; i++)
+		{
+			if(cross.in > 0)
+				times.insert(cross.in * i / 16);
+			if(cross.out > 0)
+				times.insert(clip.length - cross.out * i / 16);
+		}
+		for(const double t : times)
+			line.push_back(CPoint(NoteX(t), ValueY(clip.Gain(clip.start + t, cross))));
 		CPen pen(PS_SOLID, 2, RGB(240, 210, 110));
 		auto *old = dc.SelectObject(&pen);
-		dc.Polyline(line, 4);
+		dc.Polyline(line.data(), static_cast<int>(line.size()));
 		dc.SelectObject(old);
-		for(int i = 1; i <= 2; i++)
-			dc.FillSolidRect(line[i].x - S(4), line[i].y - S(4), S(8), S(8), RGB(255, 236, 170));
+		for(int i = 0; i < 2; i++)
+			if((i ? cross.out : cross.in) <= 0)
+				dc.FillSolidRect(handles[i].x - S(4), handles[i].y - S(4), S(8), S(8), RGB(255, 236, 170));
 	}
 	for(int i = 0; i <= 2; i++)
 	{
@@ -3471,7 +3590,9 @@ CTimelineWnd::Drag CTimelineWnd::AudioDragAt(CPoint point) const
 		return Drag::None;
 	const auto &clip = Data().clips[m_current];
 	const int y = std::abs(ValueY(clip.volume) - static_cast<int>(point.y));
-	const int in = std::abs(NoteX(clip.fadeIn) - static_cast<int>(point.x)), out = std::abs(NoteX(clip.length - clip.fadeOut) - static_cast<int>(point.x));
+	// Где сегменты наложены, фейд задаёт наложение.
+	const auto cross = CrossfadeOf(clip);
+	const int in = cross.in > 0 ? INT_MAX : std::abs(NoteX(clip.fadeIn) - static_cast<int>(point.x)), out = cross.out > 0 ? INT_MAX : std::abs(NoteX(clip.length - clip.fadeOut) - static_cast<int>(point.x));
 	if(y <= S(9) && std::min(in, out) <= S(9))
 		return in <= out ? Drag::FadeIn : Drag::FadeOut;
 	if(y <= S(6) && XNote(point.x) >= clip.fadeIn && XNote(point.x) <= clip.length - clip.fadeOut)
@@ -3663,9 +3784,9 @@ void CTimelineWnd::SetPitch(double semitones)
 
 void CTimelineWnd::EditPitch()
 {
-	if(CurrentPart()->FitsBeats())
+	if(CurrentPart()->FitsBeats() && !CurrentPart()->KeepsPitch())
 		return;
-	CInputDlg dialog(this, _T("Pitch, semitones (changes the speed too):"), -60.0, 60.0, std::round(CurrentPart()->pitch * 100.0) / 100);
+	CInputDlg dialog(this, CurrentPart()->KeepsPitch() ? _T("Pitch, semitones:") : _T("Pitch, semitones (changes the speed too):"), -60.0, 60.0, std::round(CurrentPart()->pitch * 100.0) / 100);
 	if(dialog.DoModal() == IDOK)
 		SetPitch(dialog.resultAsDouble);
 }
@@ -3684,7 +3805,7 @@ void CTimelineWnd::EditFit()
 	{
 		// Предлагаем ближайшее целое число долей.
 		const double beats = (TicksAt(part, clip, sample->nLength) - TicksAt(part, clip, 0)) / Beat;
-		CInputDlg dialog(this, _T("Length of the whole sample, beats\n(speed and pitch follow the tempo):"), 0.01, 100000.0, std::max(1.0, std::round(beats)));
+		CInputDlg dialog(this, part.KeepsPitch() ? _T("Length of the whole sample, beats\n(the speed follows the tempo):") : _T("Length of the whole sample, beats\n(speed and pitch follow the tempo):"), 0.01, 100000.0, std::max(1.0, std::round(beats)));
 		if(dialog.DoModal() != IDOK)
 			return;
 		length = std::max(int32(1), Round(dialog.resultAsDouble * Beat, 1));
@@ -3695,6 +3816,45 @@ void CTimelineWnd::EditFit()
 		{
 			p.target.param ^= Timeline::AudioFit;
 			p.length = length;
+		});
+	});
+	UpdateScrollBar();
+}
+
+
+// Включение ничего не меняет на слух: скорость и высота остаются, но дальше живут отдельно.
+void CTimelineWnd::ToggleKeep()
+{
+	const uint16 index = Data().clips[m_current].part;
+	Change([&](Timeline::Data &data)
+	{
+		Retime(data, index, [&](Timeline::Part &p)
+		{
+			if(!p.KeepsPitch())
+				p.speed = p.FitsBeats() ? 1.0f : std::exp2(p.pitch / 12.0f);
+			p.target.param ^= Timeline::AudioStretch;
+		});
+	});
+	UpdateScrollBar();
+}
+
+
+void CTimelineWnd::EditSpeed()
+{
+	const auto &part = *CurrentPart();
+	if(part.FitsBeats())
+		return;
+	const double speed = part.KeepsPitch() ? part.speed : std::exp2(part.pitch / 12.0);
+	CInputDlg dialog(this, _T("Speed, % (the pitch stays):"), 4.0, 3200.0, std::round(speed * 10000) / 100);
+	if(dialog.DoModal() != IDOK)
+		return;
+	const uint16 index = Data().clips[m_current].part;
+	Change([&](Timeline::Data &data)
+	{
+		Retime(data, index, [&](Timeline::Part &p)
+		{
+			p.target.param |= Timeline::AudioStretch;
+			p.speed = static_cast<float>(dialog.resultAsDouble / 100);
 		});
 	});
 	UpdateScrollBar();

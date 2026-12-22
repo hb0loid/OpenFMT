@@ -32,7 +32,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block };
 	// Кубик паттерна: ширина — сколько он звучит на самом деле.
 	struct Block
 	{
@@ -180,7 +180,11 @@ protected:
 	void DrawAudio(CDC &dc);
 	CRect FitButton() const;
 	CRect PitchButton() const;
+	CRect KeepButton() const;
+	CRect SpeedButton() const;
 	CRect LevelButton() const;
+	// Наложение на соседей по дорожке — как его услышит движок.
+	Timeline::Crossfade CrossfadeOf(const Timeline::Clip &clip) const;
 	Drag AudioDragAt(CPoint point) const;
 	SAMPLEINDEX LoadSample(const mpt::PathString &path);
 	void CreateAudio(int track, double beat, SAMPLEINDEX sample);
@@ -190,6 +194,8 @@ protected:
 	void SetPitch(double semitones);
 	void EditPitch();
 	void EditFit();
+	void ToggleKeep();
+	void EditSpeed();
 	void EditLevel();
 	void SampleMenu();
 	void AppendSamples(CMenu &menu, UINT first, SAMPLEINDEX current) const;

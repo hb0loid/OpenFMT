@@ -883,12 +883,14 @@ bool CSoundFile::Destroy()
 		chn.pModInstrument = nullptr;
 		chn.pModSample = nullptr;
 		chn.pCurrentSample = nullptr;
+		chn.timelineBuffer = nullptr;
 		chn.nLength = 0;
 	}
 
 	Patterns.DestroyPatterns();
 	m_timeline = {};
 	m_timelineVoices.clear();
+	m_timelineTails.clear();
 	m_timelineChannels.clear();
 	m_timelineChannelsDirty = true;
 	m_timelineGraphs.clear();

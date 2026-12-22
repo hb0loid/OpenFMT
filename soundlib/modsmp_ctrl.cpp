@@ -349,7 +349,8 @@ void ReplaceSample( CSoundFile &sndFile,
 	const bool periodIsFreq = sndFile.PeriodsAreFrequencies();
 	for(auto &chn : sndFile.m_PlayState.Chn)
 	{
-		if(chn.pModSample == &sample)
+		// Растянутый звук таймлайна лежит в своём буфере и сэмпл перечитает сам.
+		if(chn.pModSample == &sample && !chn.timelineBuffer)
 		{
 			if(chn.pCurrentSample != nullptr)
 				chn.pCurrentSample = pNewSample;

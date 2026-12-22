@@ -697,6 +697,12 @@ public:
 	void StopTimelineGraphs();
 protected:
 	std::vector<Timeline::Voice> m_timelineVoices;
+	std::vector<std::shared_ptr<Timeline::Stretcher>> m_timelineTails;  // голоса ещё затихают из этих буферов
+	double TimelineVoicePlace(const Timeline::Voice &voice) const;
+public:
+	// Место в сэмпле у растянутого голоса (channel.timelineBuffer); -1 — уже затихает.
+	double TimelineSamplePosition(const ModChannel &chn) const;
+protected:
 	uint32 m_timelineVoiceId = 0;
 	double m_timelineExpected = -1.0;
 	struct PatternChannel

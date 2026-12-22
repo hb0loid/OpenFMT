@@ -12,6 +12,7 @@ include_dependency "ext-zlib.lua"
 	
 	mpt_use_mpg123()
 	mpt_use_ogg()
+	mpt_use_signalsmith_stretch()
 	mpt_use_vorbis()
 	mpt_use_zlib()
 	

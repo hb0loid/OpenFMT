@@ -1346,7 +1346,12 @@ bool CMainFrame::DoNotification(DWORD dwSamplesRead, int64 streamPosition)
 				if(chn.pModSample == &m_pSndFile->GetSample(smp) && chn.nLength != 0	// Correct sample is set up on this channel
 					&& (!chn.dwFlags[CHN_NOTEFADE] || chn.nFadeOutVol))					// And it hasn't completely faded out yet, so it's still playing
 				{
-					notification.pos[k] = chn.position.GetInt();
+					if(!chn.timelineBuffer)
+						notification.pos[k] = chn.position.GetInt();
+					else if(const double place = m_pSndFile->TimelineSamplePosition(chn); place >= 0)
+						notification.pos[k] = static_cast<SmpLength>(place);
+					else
+						notification.pos[k] = Notification::PosInvalid;
 				} else
 				{
 					notification.pos[k] = Notification::PosInvalid;
