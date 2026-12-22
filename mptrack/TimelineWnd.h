@@ -33,7 +33,17 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop };
+	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
+	enum class TrackPart { None, Name, Effects, Mute, Solo, Volume, Pan };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts };
+	struct Tool
+	{
+		int id = 0;
+		CRect rect;
+		CString text, hint;
+		bool on = false, enabled = true;
+	};
 	// Кубик паттерна: ширина — сколько он звучит на самом деле.
 	struct Block
 	{
@@ -96,6 +106,23 @@ protected:
 	uint8 m_newVolume = 100;
 	std::vector<Timeline::Data> m_undo, m_redo;
 
+	// Кнопки: раскладка считается вместе с рисованием слоя.
+	std::vector<Tool> m_tools;
+	int m_hover = 0;
+	// Список инструментов слева от нот
+	CEdit m_search;
+	bool m_palette = true;
+	int m_paletteTab = 0, m_paletteScroll = 0, m_dragItem = 0;
+	INSTRUMENTINDEX m_pen = 0;  // инструмент новых нот
+	// Ноты
+	Lane m_lane = Lane::Volume;
+	bool m_pitchMode = false, m_ghosts = true;
+	Timeline::Slide m_newSlide = Timeline::Slide::None;
+	int m_bendNote = 0, m_bendPoint = -1;
+	Timeline::Bend m_bendNow;
+	bool m_noteWasThere = false;
+	int m_dragFromTrack = 0, m_dragTrack = 0;
+
 	// Предпрослушивание
 	uint8 m_heardNote = NOTE_NONE;
 	INSTRUMENTINDEX m_heardInstr = 0;
@@ -123,7 +150,6 @@ protected:
 
 	CRect Client() const;
 	CRect Toolbar() const;
-	CRect Button(int index) const;
 	CRect Ruler() const;
 	CRect PatternTrack() const;
 	CRect Tracks() const;
@@ -133,9 +159,10 @@ protected:
 	CRect NoteRuler() const;
 	CRect NoteArea() const;
 	CRect VolumeArea() const;
-	int TrackHeight() const { return S(38); }
+	int TrackHeight() const { return S(50); }
 	int KeyHeight() const { return S(12); }
-	int HeaderWidth() const { return S(172); }
+	int HeaderWidth() const { return S(204); }
+	int EditorLeft() const { return m_palette ? HeaderWidth() : 0; }
 	// Эффекты дорожки: список открывается рядом с её заголовком.
 	void ToggleEffects(int track);
 	void CloseEffects();
@@ -252,7 +279,7 @@ protected:
 	void SetInstrument(INSTRUMENTINDEX ins);
 	void Copy();
 	void Paste();
-	void Preview(uint8 note);
+	void Preview(uint8 note, INSTRUMENTINDEX ins = 0);
 	void PreviewOff();
 
 	void Rebuild();
@@ -270,6 +297,66 @@ protected:
 	void PatternMenu(CPoint point);
 	void SnapMenu();
 	void InstrumentMenu();
+	void RenameTrack(int track);
+
+	// TimelineNotes.cpp
+	bool IsNotes() const { const auto *part = CurrentPart(); return part && part->target.type == Timeline::TargetType::Notes; }
+	void LayoutTools();
+	const Tool *ToolAt(CPoint point) const;
+	CRect ToolRect(int id) const;
+	void DrawTools(CDC &dc);
+	void DrawTime(CDC &dc);
+	bool ClickTool(CPoint point);
+	void ShowHelp();
+	void SetTempo(double bpm);
+	CRect Palette() const;
+	CRect PaletteTab(int tab) const;
+	CRect PaletteList() const;
+	int PaletteRow() const { return S(20); }
+	void PlacePalette();
+	std::vector<int> PaletteItems() const;
+	CString PaletteName(int item) const;
+	int PaletteItemAt(CPoint point) const;
+	void DrawPalette(CDC &dc);
+	INSTRUMENTINDEX PenInstrument() const;
+	void ClickPalette(CPoint point, bool twice);
+	void DropPalette(CPoint point);
+	void DropInstrument(int track, CPoint point, int item, bool sample);
+	void PaletteMenu(CPoint point);
+	CRect TrackRect(int track, TrackPart part) const;
+	TrackPart TrackHit(CPoint point, int &track) const;
+	void DrawHeaders(CDC &dc);
+	void DragTrackValue(CPoint point);
+	void DragTrackMove(CPoint point);
+	void ModifyNotes(const std::function<void(Timeline::Note &)> &fn);
+	void SetSlide(Timeline::Slide slide);
+	void EditNotes();
+	void Quantize();
+	void NoteMenu(CPoint point);
+	double LaneValue(const Timeline::Note &note) const;
+	void SetLaneValue(Timeline::Note &note, double value) const;
+	CString LaneText(const Timeline::Note &note) const;
+	static const TCHAR *LaneName(Lane lane);
+	void LaneMenu();
+	void DragLane(CPoint point);
+	double PitchY(double note) const;
+	double YPitch(int y) const;
+	std::pair<int, int> BendPointAt(CPoint point) const;  // нота и точка её кривой
+	int BendNoteAt(CPoint point) const;
+	void DragBend(CPoint point);
+	void EraseBend(CPoint point);
+	void DrawNotes(CDC &dc);
+	// Песня без паттернов
+	bool Free() const;
+	bool BuildOrder();
+	void SetFree(bool free);
+	void RestoreOrder(const Timeline::Song &was);
+	Drag MarkerAt(CPoint point) const;
+	void DragMarker(CPoint point);
+	void RulerMenu(CPoint point);
+	void PatternToNotes();
+	void ChannelToNotes(Timeline::Data &data, const std::vector<size_t> &clips, CHANNELINDEX chn, uint16 track) const;
+	void ZoomToFit(bool editor);
 	CPoint ScreenPos(CPoint point) const { ClientToScreen(&point); return point; }
 	bool OnKey(UINT key);
 
@@ -293,6 +380,7 @@ protected:
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg void OnCaptureChanged(CWnd *wnd);
 	afx_msg void OnDropFiles(HDROP drop);
+	afx_msg void OnSearch();
 	afx_msg LRESULT OnDragonDropping(WPARAM drop, LPARAM info);
 	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hit, UINT message);
 	DECLARE_MESSAGE_MAP()

@@ -111,6 +111,7 @@
 #define IDD_CONTROL_PIANOROLL           549
 #define IDD_VST_SCAN_FOLDERS            550
 #define IDD_TIMELINE_TARGET             551
+#define IDD_TIMELINE_NOTE               552
 #define IDC_NEWFT_FDS                   2657
 #define IDC_NEWFT_N163                  2658
 #define IDC_NEWFT_RATE                  2659
@@ -1429,7 +1430,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
-#define _APS_NEXT_RESOURCE_VALUE        552
+#define _APS_NEXT_RESOURCE_VALUE        553
 #define _APS_NEXT_COMMAND_VALUE         44690
 #define _APS_NEXT_CONTROL_VALUE         2673
 #define _APS_NEXT_SYMED_VALUE           901

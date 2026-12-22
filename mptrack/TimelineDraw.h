@@ -1,0 +1,63 @@
+/*
+ * TimelineDraw.h
+ * --------------
+ * Purpose: Colours and drawing helpers shared by the parts of the timeline window.
+ * Authors: OpenFMT contributors
+ */
+
+#pragma once
+
+#include "openmpt/all/BuildSettings.hpp"
+
+OPENMPT_NAMESPACE_BEGIN
+
+namespace TimelineDraw
+{
+inline constexpr COLORREF Back = RGB(22, 24, 28), Panel = RGB(32, 35, 41), Line = RGB(44, 48, 56), Bar = RGB(66, 71, 82), Text = RGB(214, 217, 224), Dim = RGB(136, 142, 154);
+inline constexpr COLORREF Button = RGB(46, 50, 59), ButtonHot = RGB(58, 63, 75), ButtonOn = RGB(66, 92, 138), Accent = RGB(240, 210, 110), White = RGB(255, 255, 255);
+inline constexpr double Beat = Timeline::TicksPerBeat;
+
+inline COLORREF Mix(COLORREF a, COLORREF b, int percent)
+{
+	const auto m = [&](int x, int y) { return static_cast<BYTE>((x * percent + y * (100 - percent)) / 100); };
+	return RGB(m(GetRValue(a), GetRValue(b)), m(GetGValue(a), GetGValue(b)), m(GetBValue(a), GetBValue(b)));
+}
+
+inline void Frame(CDC &dc, const CRect &r, COLORREF color, int width = 1)
+{
+	dc.FillSolidRect(r.left, r.top, r.Width(), width, color);
+	dc.FillSolidRect(r.left, r.bottom - width, r.Width(), width, color);
+	dc.FillSolidRect(r.left, r.top, width, r.Height(), color);
+	dc.FillSolidRect(r.right - width, r.top, width, r.Height(), color);
+}
+
+// Прямоугольник со срезанными углами: дёшево и чётко при любом размере.
+inline void Fill(CDC &dc, const CRect &r, COLORREF color)
+{
+	if(r.Width() < 6 || r.Height() < 6)
+		return dc.FillSolidRect(r, color);
+	dc.FillSolidRect(r.left + 2, r.top, r.Width() - 4, 1, color);
+	dc.FillSolidRect(r.left + 1, r.top + 1, r.Width() - 2, 1, color);
+	dc.FillSolidRect(r.left, r.top + 2, r.Width(), r.Height() - 4, color);
+	dc.FillSolidRect(r.left + 1, r.bottom - 2, r.Width() - 2, 1, color);
+	dc.FillSolidRect(r.left + 2, r.bottom - 1, r.Width() - 4, 1, color);
+}
+
+// Цвет текста, читаемый на этом фоне.
+inline COLORREF Ink(COLORREF back) { return GetRValue(back) * 299 + GetGValue(back) * 587 + GetBValue(back) * 114 > 128000 ? RGB(12, 14, 18) : White; }
+
+inline bool Key(int vk) { return (::GetKeyState(vk) & 0x8000) != 0; }
+
+// Рисование только внутри области.
+class Clip
+{
+public:
+	Clip(CDC &dc, const CRect &r) : m_dc{dc}, m_state{dc.SaveDC()} { dc.IntersectClipRect(r); }
+	~Clip() { m_dc.RestoreDC(m_state); }
+private:
+	CDC &m_dc;
+	int m_state;
+};
+}  // namespace TimelineDraw
+
+OPENMPT_NAMESPACE_END
