@@ -516,7 +516,7 @@ public:
 	};
 	uint16 m_furnaceSlides = 0;
 	// Арпеджио Furnace: скорость (тиков на ступень) и флаги совместимости.
-	enum FurnaceArpFlag : uint8
+	enum FurnaceArpFlag : uint16
 	{
 		FurnaceArpRowReset = 1 << 0,    // rowResetsArpPos
 		FurnaceArpZeroReset = 1 << 1,   // arp0Reset
@@ -532,9 +532,19 @@ public:
 		// тике, с остановкой идущего скольжения. Без флага E0–FF у Exx/Fxx —
 		// обычные быстрые скольжения Furnace.
 		FurnaceFineSlides = 1 << 5,
+		// Скольжение громкости FM и OPL идёт в единицах чипа: у FM, где колонка
+		// считает шаги TL, это вдвое быстрее. С FurnaceChipUnits в единицах чипа
+		// (периодах) скользит и высота PSG. Песни, сохранённые до появления
+		// флага, играют по-прежнему.
+		FurnaceNativeUnits = 1 << 6,
+		// newInsTriggersInPorta: смена инструмента на портаменто бьёт ноту заново.
+		FurnaceInsTriggersInPorta = 1 << 7,
+		// Когда макрос громкости PSG доиграл, новая громкость канала встаёт как
+		// есть, а не складывается с последней ступенью (volMacroLinger выключен).
+		FurnaceDirectPSGVolume = 1 << 8,
 	};
 	uint8 m_furnaceArpSpeed = 1;
-	uint8 m_furnaceArpFlags = 0;
+	uint16 m_furnaceArpFlags = 0;
 	// Громкость отдельных чипов, 8.8. Для YM2612 и YM2151 заполняется из песни
 	// Furnace при импорте. У PSG громкость микросхемы по-прежнему лежит в патче,
 	// потому что чип поддерживает до 32 экземпляров с разными уровнями, и старые

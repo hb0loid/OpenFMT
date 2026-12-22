@@ -3834,11 +3834,18 @@ bool CSoundFile::ProcessEffects()
 
 				InstrumentChange(m_PlayState, nChn, instr, bPorta, true);
 
-				if(!chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE] && chn.pModSample != nullptr && chn.pModSample->uFlags[CHN_ADLIB] && m_opl)
+				// Портаменто с тем же инструментом у Furnace макросы PSG не перезапускает.
+				const bool keepPSGMacros = bPorta && oldSample != nullptr && oldSample == chn.pModSample && oldSample->psg
+					&& (m_furnaceArpFlags & FurnaceNativeUnits) && m_opl && m_opl->IsActive(nChn);
+				if(!keepPSGMacros && !chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE] && chn.pModSample != nullptr && chn.pModSample->uFlags[CHN_ADLIB] && m_opl)
 				{
 					m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2], m_fmChipCount[3]);
 					m_opl->SetFMFnumFloor(m_fmFnumFloor);
 					m_opl->Patch(nChn, *chn.pModSample);
+					// Furnace (newInsTriggersInPorta) при смене инструмента на
+					// портаменто нажимает клавишу заново.
+					if(bPorta && oldSample != chn.pModSample && (m_furnaceArpFlags & FurnaceInsTriggersInPorta))
+						m_opl->NoteOff(nChn);
 				}
 
 				// IT compatibility: Keep new instrument number for next instrument-less note even if sample playback is stopped
@@ -5179,9 +5186,25 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 			if(sample->psg)
 				chipScale = 15;
 			else if(sample->uFlags[CHN_ADLIB])
-				chipScale = 127;
+				chipScale = !(m_furnaceArpFlags & FurnaceNativeUnits) ? 127 : !sample->isOPN2 ? 63 : IsFMLinearVolume(sample->fmLfo[FMLfoFlags]) ? 127 : 64;
 		}
-		slide.volAccum += extFullVolume ? step * 128 : step * 16384 / chipScale;
+		if((m_furnaceArpFlags & FurnaceNativeUnits) && !extFullVolume && chipScale != 255)
+		{
+			// Громкость чипа целая, дробь копится под ней и вниз отбрасывается:
+			// у PSG с его 15 ступенями округление слышно.
+			if(chn.nVolume != slide.chipVolumeSet || (newRow && chn.rowCommand.volcmd == VOLCMD_VOLUME))
+				slide.chipVolume = ((chipScale == 127) ? std::min((chn.nVolume + 1) / 2, 127) : (chn.nVolume * chipScale + 128) / 256) * 256;
+			slide.chipVolume += step * 64;
+			const int32 highest = chipScale * 256 + 255;
+			if(slide.chipVolume < 0 || slide.chipVolume > highest)
+			{
+				slide.chipVolume = std::clamp(slide.chipVolume, int32(0), highest);
+				slide.volSlide = 0;
+			}
+			const int32 level = slide.chipVolume / 256;
+			chn.nVolume = slide.chipVolumeSet = (chipScale == 127) ? level * 2 : (level * 256 + chipScale / 2) / chipScale;
+		} else
+			slide.volAccum += extFullVolume ? step * 128 : step * 16384 / chipScale;
 		const int whole = extFullVolume ? slide.volAccum >> 8 : slide.volAccum / 256;
 		if(whole)
 		{
@@ -5438,6 +5461,18 @@ void CSoundFile::AdvanceFurnaceSlide(ModChannel &chn, bool single) const
 		chn.nPeriod = static_cast<int32>(std::lround(slide.precisePeriod));
 		slide.chipPeriod = chn.nPeriod;
 		if(reached && (m_furnaceSlides & FurnaceStopAtTarget))
+			slide.mode = CMD_NONE;
+		return;
+	} else if((m_furnaceSlides & FurnaceChipUnits) && (m_furnaceArpFlags & FurnaceNativeUnits) && frequency && sample != nullptr && sample->psg)
+	{
+		// PSG в том же режиме скользит по периоду тона, на скорость за тик.
+		const double scale = sample->psg->PeriodAtOneHertz() / 261.6256 * GetPeriodFromNote(NOTE_MIDDLEC, chn.nFineTune, chn.nC5Speed);
+		const auto toChip = [&](double period) { return std::max(static_cast<int32>(std::lround(scale / period)), int32(1)); };
+		const int32 base = toChip(slide.precisePeriod), dest = toChip(target);
+		const int32 next = (dest > base) ? std::min(base + slide.speed, dest) : std::max(base - slide.speed, dest);
+		slide.precisePeriod = scale / next;
+		chn.nPeriod = static_cast<int32>(std::lround(slide.precisePeriod));
+		if(next == dest && (m_furnaceSlides & FurnaceStopAtTarget))
 			slide.mode = CMD_NONE;
 		return;
 	} else

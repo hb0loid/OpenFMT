@@ -2673,7 +2673,13 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 		WriteModular(f, MagicLE("FXTD"), uint8(1));
 	// Арпеджио Furnace: скорость и флаги совместимости.
 	if(m_furnaceArpSpeed != 1 || m_furnaceArpFlags)
-		WriteModular(f, MagicLE("FARP"), static_cast<uint16>(m_furnaceArpSpeed | (m_furnaceArpFlags << 8)));
+	{
+		const uint32 arp = m_furnaceArpSpeed | (m_furnaceArpFlags << 8);
+		if(arp <= uint16_max)
+			WriteModular(f, MagicLE("FARP"), static_cast<uint16>(arp));
+		else
+			WriteModular(f, MagicLE("FARP"), arp);
+	}
 	// Патчи чипов, по блоку на сэмпл: номер сэмпла, вид чипа (1 — YM2612,
 	// 2 — YM2151, 3 — PSG, 4 — макросы голоса OPL, 7 — OFM8), затем сам патч.
 	if(GetType() == MOD_TYPE_MPT)
@@ -3083,10 +3089,10 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 			case MagicLE("OFSV"): chunk.ReadString<mpt::String::maybeNullTerminated>(m_openFMTSavedWith, size); break;
 			case MagicLE("FARP"):
 				{
-					uint16 arp = 0;
+					uint32 arp = 0;
 					ReadField(chunk, size, arp);
-					m_furnaceArpSpeed = static_cast<uint8>(std::max(arp & 0xFF, 1));
-					m_furnaceArpFlags = static_cast<uint8>(arp >> 8);
+					m_furnaceArpSpeed = static_cast<uint8>(std::max<uint32>(arp & 0xFF, 1));
+					m_furnaceArpFlags = static_cast<uint16>(arp >> 8);
 				}
 				break;
 			case MagicLE("FCSP"):

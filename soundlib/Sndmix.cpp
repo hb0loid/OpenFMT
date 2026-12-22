@@ -2684,6 +2684,7 @@ bool CSoundFile::ReadNote()
 
 		// Calc Frequency
 		int32 period = 0;
+		int32 chipBasePeriod = 0;  // До вибрато: нужен PSG в старом режиме высоты Furnace
 
 		chn.synthState.NextTick(m_PlayState, nChn, *this);
 
@@ -2788,6 +2789,7 @@ bool CSoundFile::ReadNote()
 			}
 
 			ProcessArpeggio(nChn, period, arpeggioSteps);
+			chipBasePeriod = period;
 
 			// Preserve Amiga freq limits.
 			// In ST3, the frequency is always clamped to periods 113 to 856, while in ProTracker,
@@ -2913,15 +2915,21 @@ bool CSoundFile::ReadNote()
 
 					const bool keyOff = chn.dwFlags[CHN_KEYOFF] || (chn.dwFlags[CHN_NOTEFADE] && chn.nFadeOutVol == 0);
 					m_opl->AYPeriodSlide(nChn, chn.furnaceSlide.ayOffset);
+					if(chn.pModSample && chn.pModSample->psg)
+					{
+						const bool chipPitch = (m_furnaceSlides & FurnaceChipUnits) && (m_furnaceArpFlags & FurnaceNativeUnits) && chipBasePeriod > 0;
+						const uint32 baseFreq = chipPitch ? GetFreqFromPeriod(chipBasePeriod, chn.nC5Speed, 0) : 0;
+						m_opl->PSGFurnaceState(nChn, Util::muldivr_unsigned(baseFreq, 261625, 8363 << FREQ_FRACBITS), (m_furnaceArpFlags & FurnaceDirectPSGVolume) && !chn.furnaceSlide.volSlide);
+					}
 					if(!m_playBehaviour[kOPLNoteStopWith0Hz] || !keyOff)
 						m_opl->Frequency(nChn, milliHertz, keyOff, m_playBehaviour[kOPLBeatingOscillators]);
 				}
 				if(doProcess)
 				{
 					const auto *sample = chn.pModSample;
-					const bool extFullVolume = sample && sample->isOPN2 && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume);
+					const bool fullVolume = sample && sample->isOPN2 && ((sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume) || IsFMLinearVolume(sample->fmLfo[FMLfoFlags]));
 					const uint32 volume = chn.nCalcVolume * chn.nGlobalVol * chn.nInsVol;
-					m_opl->Volume(nChn, static_cast<uint8>(extFullVolume ? std::min<uint32>(127, volume >> 19) : Util::muldivr_unsigned(volume, 63, 1 << 26)), false);
+					m_opl->Volume(nChn, static_cast<uint8>(fullVolume ? std::min<uint32>(127, volume >> 19) : Util::muldivr_unsigned(volume, 63, 1 << 26)), false);
 					if(const int8 side = m_opl->Pan(nChn, chn.nRealPan); !m_opl->HasSmoothPan(nChn))
 						chn.nRealPan = side * 128 + 128;
 				}

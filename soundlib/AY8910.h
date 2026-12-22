@@ -24,7 +24,7 @@ OPENMPT_NAMESPACE_BEGIN
 
 class AY8910
 {
-	static constexpr uint32 DefaultClock = 1789773;  // MSX; the patch carries the real one
+	static constexpr uint32 DefaultClock = PSGPatch::AYDefaultClock;  // MSX; the patch carries the real one
 
 	// Уровни выхода по ymfm (из MAME), 0 — тишина. Амплитуда регистра n даёт
 	// уровень 2n+1, огибающая — свои 32 ступени.
@@ -63,6 +63,8 @@ class AY8910
 		int16 pitchOffset = 0;
 		int32 slideOffset = 0;  // скольжение канала в единицах периода (ayPeriodPitch)
 		int32 pan = 128;
+		// См. FurnaceDirectPSGVolume.
+		bool directVolume = false, volumeEnded = false, volumeReplaced = false;
 		uint16 level = 0;      // Текущий выход голоса, по Amplitude
 		double dc = 0;
 		Blip::Lane lane;
@@ -191,7 +193,7 @@ class AY8910
 	// Уровень голоса из громкости канала и макроса громкости.
 	static uint8 VoiceAmplitude(const Voice &voice)
 	{
-		const int level = std::clamp(voice.macros[PSGPatch::Volume].value, 0, 15);
+		const int level = voice.volumeReplaced ? 15 : std::clamp(voice.macros[PSGPatch::Volume].value, 0, 15);
 		if(const uint8 table = voice.patch->ayVolumeTable; table)
 		{
 			const int volume = std::min<int>(voice.volume, 15);
@@ -347,6 +349,12 @@ public:
 		}
 	}
 
+	void FurnaceState(CHANNELINDEX c, bool directVolume)
+	{
+		if(auto *voice = Find(c))
+			voice->directVolume = directVolume;
+	}
+
 	bool Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff)
 	{
 		auto *voice = Find(c);
@@ -372,9 +380,11 @@ public:
 				voice->macros[i].wait = patch.macros[i].delay;
 			voice->mode.wait = patch.ayMode.delay;
 			voice->pitchOffset = 0;
+			voice->volumeReplaced = false;
 		}
 
 		std::array<bool, PSGPatch::Count> changed{};
+		voice->volumeEnded = voice->macros[PSGPatch::Volume].Ended(patch.macros[PSGPatch::Volume], voice->released);
 		for(size_t i = 0; i < PSGPatch::Count; i++)
 			changed[i] = voice->macros[i].Tick(patch.macros[i], voice->released);
 		voice->mode.Tick(patch.ayMode, voice->released);
@@ -435,7 +445,10 @@ public:
 			return false;
 		if(!applyToModulator)
 		{
-			voice->volume = static_cast<uint8>((volume * 15 + 31) / 63);
+			const uint8 level = static_cast<uint8>((volume * 15 + 31) / 63);
+			if(level != voice->volume && voice->directVolume && voice->volumeEnded)
+				voice->volumeReplaced = true;
+			voice->volume = level;
 			if(voice->patch)
 				voice->amplitude = VoiceAmplitude(*voice);
 		}

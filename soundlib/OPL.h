@@ -118,6 +118,9 @@ public:
 	void SSGNoise(CHANNELINDEX c, uint8 period);
 	// Скольжение AY в единицах периода (патчи с ayPeriodPitch).
 	void AYPeriodSlide(CHANNELINDEX c, int32 offset);
+	// Высота канала PSG без вибрато и подстройки (0 — не нужна) и громкость
+	// после конца макроса, как у Furnace. Ставится перед Frequency.
+	void PSGFurnaceState(CHANNELINDEX c, uint32 baseMilliHertz, bool directVolume);
 	void SSGEnvelopeShape(CHANNELINDEX c, uint8 shape);
 	void SSGEnvelopePeriod(CHANNELINDEX c, uint8 value, bool high);
 	bool HasExtFMEffects(CHANNELINDEX c);

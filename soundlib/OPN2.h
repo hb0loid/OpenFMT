@@ -567,7 +567,10 @@ protected:
 		{
 			const uint8 baseLevel = slot.patch[1 + op * 7 + LevelRegister] & MaxLevel;
 			const bool carrier = (CarrierMask[algorithm] & (1u << op)) != 0;
-			int level = CalcLevel(baseLevel, carrier ? slot.volume : slot.modVolume);
+			const uint8 lfoFlags = slot.lfo[FMLfoFlags];
+			int level = (carrier && IsFMLinearVolume(lfoFlags))
+				? MaxLevel - ((MaxLevel - baseLevel) * slot.volume + ((lfoFlags & FMLfoCeilVolume) ? MaxLevel - 1 : 0)) / MaxLevel
+				: CalcLevel(baseLevel, carrier ? slot.volume : slot.modVolume);
 			if(HasOplVolume(slot.oplVolume) && slot.oplVolume[op + 1] <= 63)
 			{
 				const int originalTL = slot.oplVolume[op + 1];
@@ -1368,7 +1371,7 @@ public:
 		}
 		// Only converted OPL patches have a known mapping to the original
 		// modulator. Keep the existing behaviour for ordinary four-op patches.
-		const uint8 clamped = std::min<uint8>(volume, 63);
+		const uint8 clamped = std::min<uint8>(volume, (!applyToModulator && IsFMLinearVolume(slot->lfo[FMLfoFlags])) ? 127 : 63);
 		if(applyToModulator)
 		{
 			if(HasOplVolume(slot->oplVolume) && slot->modVolume != clamped)

@@ -15,7 +15,7 @@ OPENMPT_NAMESPACE_BEGIN
 
 class SN76489
 {
-	static constexpr uint32 Clock = 3579545;
+	static constexpr uint32 Clock = PSGPatch::SNClock;
 	static constexpr uint16 NoiseSeed = 0x8000;
 
 	using MacroState = PSGMacroState;
@@ -31,6 +31,10 @@ class SN76489
 		uint8 volume = 15;
 		int16 pitchOffset = 0;
 		int32 pan = 128;
+		// Песни Furnace: высота канала без вибрато и подстройки (0 — не нужна) и
+		// поведение громкости после конца макроса (см. FurnaceDirectPSGVolume).
+		uint32 baseMilliHertz = 0;
+		bool directVolume = false, volumeEnded = false, volumeReplaced = false;
 		double dc = 0;
 		// Ступеньки, ещё не дошедшие до выхода.
 		Blip::Lane lane;
@@ -276,6 +280,15 @@ public:
 		}
 	}
 
+	void FurnaceState(CHANNELINDEX c, uint32 baseMilliHertz, bool directVolume)
+	{
+		if(auto *voice = Find(c))
+		{
+			voice->baseMilliHertz = baseMilliHertz;
+			voice->directVolume = directVolume;
+		}
+	}
+
 	bool Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff)
 	{
 		auto *voice = Find(c);
@@ -298,9 +311,11 @@ public:
 			for(size_t i = 0; i < PSGPatch::Count; i++)
 				voice->macros[i].wait = patch.macros[i].delay;
 			voice->pitchOffset = 0;
+			voice->volumeReplaced = false;
 		}
 
 		std::array<bool, PSGPatch::Count> changed{};
+		voice->volumeEnded = voice->macros[PSGPatch::Volume].Ended(patch.macros[PSGPatch::Volume], voice->released);
 		for(size_t i = 0; i < PSGPatch::Count; i++)
 			changed[i] = voice->macros[i].Tick(patch.macros[i], voice->released);
 		const int32 arp = voice->macros[PSGPatch::Arpeggio].value;
@@ -320,7 +335,16 @@ public:
 		const double rawPeriod = Clock * 1000.0 / (32.0 * psgFrequency);
 		// Furnace's optional high-note shortcut uses successive hardware periods above period 16.
 		const double mappedPeriod = patch.easyPitch && rawPeriod < 16.0 ? 16.0 - 12.0 * std::log2(16.0 / rawPeriod) : rawPeriod;
-		const uint16 period = static_cast<uint16>(std::lround(std::clamp(mappedPeriod, 1.0, 1023.0)));
+		double chipPeriod = mappedPeriod;
+		if(voice->baseMilliHertz && !fixed)
+		{
+			// Старый режим высоты Furnace: период ноты целый, а вибрато и
+			// подстройка умножают его на таблицу в 1/1024 с отбрасыванием дроби.
+			const double basePeriod = std::round(patch.PeriodAtOneHertz() * 1000.0 / (voice->baseMilliHertz * std::exp2(semitones / 12.0)));
+			const double bend = std::round(1024.0 * voice->baseMilliHertz / (milliHertz * std::exp2(voice->pitchOffset / (12.0 * 128.0))));
+			chipPeriod = std::floor(basePeriod * bend / 1024.0);
+		}
+		const uint16 period = static_cast<uint16>(std::lround(std::clamp(chipPeriod, 1.0, 1023.0)));
 		const bool pitchChanged = triggered || voice->lastPeriod != period;
 		voice->lastPeriod = period;
 		if(patch.lane < 3)
@@ -351,7 +375,12 @@ public:
 		if(!voice)
 			return false;
 		if(!applyToModulator)
-			voice->volume = static_cast<uint8>((volume * 15 + 31) / 63);
+		{
+			const uint8 level = static_cast<uint8>((volume * 15 + 31) / 63);
+			if(level != voice->volume && voice->directVolume && voice->volumeEnded)
+				voice->volumeReplaced = true;
+			voice->volume = level;
+		}
 		return true;
 	}
 
@@ -380,7 +409,7 @@ public:
 				assigned = true;
 				if(!voice.gate || channels[voice.channel].dwFlags[CHN_MUTE | CHN_SYNCMUTE])
 					continue;
-				const int vol = voice.volume + std::clamp(voice.macros[PSGPatch::Volume].value, 0, 15) - 15;
+				const int vol = voice.volumeReplaced ? voice.volume : voice.volume + std::clamp(voice.macros[PSGPatch::Volume].value, 0, 15) - 15;
 				// Match the Genesis PSG level to the existing OPN2 mixer calibration.
 				// Громкость микросхемы из песни Furnace лежит в patch->mixGain,
 				// а chipVolume — поправка микшера поверх неё.

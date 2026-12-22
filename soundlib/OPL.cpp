@@ -1104,6 +1104,15 @@ void OPL::AYPeriodSlide(CHANNELINDEX c, int32 offset)
 }
 
 
+void OPL::PSGFurnaceState(CHANNELINDEX c, uint32 baseMilliHertz, bool directVolume)
+{
+	if(m_psg)
+		m_psg->FurnaceState(c, baseMilliHertz, directVolume);
+	if(m_ay)
+		m_ay->FurnaceState(c, directVolume);
+}
+
+
 void OPL::SSGNoise(CHANNELINDEX c, uint8 period)
 {
 	if(m_ay)

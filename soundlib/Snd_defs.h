@@ -808,6 +808,12 @@ struct PSGMacroState
 	uint8 wait = 0;
 	int32 value = 0;
 
+	// Макрос доиграл и держит последнее значение, без цикла и ожидания отпускания.
+	bool Ended(const PSGSequence &seq, bool released) const
+	{
+		return !seq.values.empty() && next >= seq.values.size() && (released || seq.release >= seq.values.size());
+	}
+
 	bool Tick(const PSGSequence &seq, bool released)
 	{
 		if(wait)
@@ -847,6 +853,9 @@ struct PSGPatch
 	// поднимает шкалу шума ещё на три с половиной октавы: тогда в ноты влезает
 	// весь диапазон железа, периоды от 1 до 1023, и ни один край не обрезается.
 	bool fastNoise = false;
+	static constexpr uint32 SNClock = 3579545, AYDefaultClock = 1789773;
+	// Период регистра тона при высоте канала в 1 Гц.
+	double PeriodAtOneHertz() const;
 	// AY-3-8910 / YM2149 (SSG, в том числе в YM2608). Тогда Duty — период шума
 	// (0–31), голоса 0–2, а шум и огибающая общие на чип. Режим голоса: биты
 	// 1 — тон, 2 — шум, 4 — огибающая; макрос ayMode, иначе ayDefaultMode.
@@ -885,6 +894,13 @@ struct PSGPatch
 // с обоих концов оставался запас: 38 полутонов — наименьшее, при котором
 // проходит период 1, а 44 — наибольшее, при котором проходит период 1023.
 inline constexpr int PSGFastNoiseShift = 42;
+
+inline double PSGPatch::PeriodAtOneHertz() const
+{
+	if(ay)
+		return (ayClock ? ayClock : AYDefaultClock) / (16.0 * 2.0);
+	return SNClock / (32.0 * (fastNoise ? std::exp2(PSGFastNoiseShift / 12.0) : furnacePitch ? 4.0 : 1.0));
+}
 
 // Громкость каждого чипа отдельно, 8.8 с единицей в ChipVolumeUnity. Furnace
 // хранит её для каждой микросхемы песни, поэтому у синтов больше не один общий
@@ -983,12 +999,17 @@ inline constexpr uint8 FMLfoSetChip = 0x01;
 inline constexpr uint8 FMLfoFollowOPN2 = 0x02;
 // Furnace CH3 uses a seven-bit volume before the operator's own TL.
 inline constexpr uint8 FMLfoExt3FullVolume = 0x04, FMLfoExt3LinearVolume = 0x08, FMLfoExt3CeilVolume = 0x80;
+// У обычного голоса те же биты значат «громкость множит уровень оператора»:
+// уровень = 127 - (127 - TL) * громкость / 127, как у DefleMask и у песен Furnace
+// без newVolumeScaling. Без них громкость вычитается шагами TL.
+inline constexpr uint8 FMLfoLinearVolume = FMLfoExt3LinearVolume, FMLfoCeilVolume = FMLfoExt3CeilVolume;
 // Биты 4–6: оператор расширенного канала 3 YM2612 (1–4), 0 — обычный голос.
 // Нота такого инструмента играет один оператор третьего голоса чипа (режим
 // CH3 special, как система Genesis Extended у Furnace).
 // In an FM depth command, either component can retain its current value.
 inline constexpr uint8 FMLfoKeepAMS = 0x40, FMLfoKeepFMS = 0x80;
 inline constexpr uint8 FMLfoExt3Shift = 4, FMLfoExt3Mask = 0x70;
+constexpr bool IsFMLinearVolume(uint8 flags) { return (flags & (FMLfoLinearVolume | FMLfoExt3FullVolume | FMLfoExt3Mask)) == FMLfoLinearVolume; }
 struct FMLevelMacro
 {
 	enum Mode : uint8 { Sequence, ADSR, LFO };

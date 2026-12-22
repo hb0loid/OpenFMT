@@ -1002,6 +1002,7 @@ struct FurSong
 	// Громкость первой микросхемы OPL песни, 8.8 (ChipVolumeUnity — единица).
 	uint16 oplGain = ChipVolumeUnity;
 	uint8 extVolumeFlags = 0;
+	uint8 fmVolumeFlags = 0;  // Линейная громкость FM (FMLfoLinearVolume)
 	std::array<bool, 32> noEasyNoise{}, noPhaseReset{}, noExtMacros{};
 	std::string title, author, comment;
 	double tuningRatio = 1.0;
@@ -2236,7 +2237,10 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 	info.ReadArray(song.extraCompat);
 	song.extVolumeFlags = FMLfoExt3FullVolume;
 	if(version < 99 || !song.extraCompat[16])
+	{
 		song.extVolumeFlags |= FMLfoExt3LinearVolume;
+		song.fmVolumeFlags = FMLfoLinearVolume;
+	}
 	const auto virtualNumerator = info.ReadUint16LE(), virtualDenominator = info.ReadUint16LE();
 	if(virtualNumerator && virtualDenominator)
 	{
@@ -2280,7 +2284,11 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 		if(!info.ReadArray(compat138))
 			return false;
 		if(version >= 188 && compat138[5])
+		{
 			song.extVolumeFlags |= FMLfoExt3CeilVolume;
+			if(song.fmVolumeFlags)
+				song.fmVolumeFlags |= FMLfoCeilVolume;
+		}
 	}
 	if(version >= 139)
 	{
@@ -2304,6 +2312,11 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 	// блока совместимости. Отброшенная задержка не роняет ноту: она играет на
 	// своей строке сразу, потому что Furnace просто не откладывает строку.
 	song.delayBehavior = (version >= 110) ? song.extraCompat[22] : 1;
+	// newInsTriggersInPorta появился в 66, volMacroLinger — в 99.
+	if(version < 66)
+		song.compat[18] = 0;
+	if(version < 99)
+		song.extraCompat[17] = 0;
 	// fbPortaPause и oldOctaveBoundary у старых версий Furnace включает сам.
 	if(version < 85)
 		song.extraCompat[10] = 1;
@@ -2532,7 +2545,10 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		m_furnaceArpFlags = (extraCompat[2] ? FurnaceArpRowReset : 0)
 			| (compat[19] ? FurnaceArpZeroReset : 0)
 			| (compat[7] ? FurnaceArpYieldOnNote : 0)
-			| (compat[15] ? FurnaceContinuousVibrato : 0);
+			| (compat[15] ? FurnaceContinuousVibrato : 0)
+			| (compat[18] ? FurnaceInsTriggersInPorta : 0)
+			| (extraCompat[17] ? 0 : FurnaceDirectPSGVolume)
+			| FurnaceNativeUnits;
 		if(compat[1] == 1)
 		{
 			m_furnaceSlides = 1 | FurnaceChipUnits;
@@ -2691,6 +2707,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			sample.opzTrack = fur.opzTrack;
 			sample.opn2 = fur.patch;
 			sample.fmLfo = fur.lfo;
+			sample.fmLfo[FMLfoFlags] |= song.fmVolumeFlags;
 			m_szNames[mappedSample] = fur.name;
 		} else if(fur.type == 14)
 		{
@@ -2791,7 +2808,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		sample.fmLfo = original.fmLfo;
 		if(enableMacro)
 			sample.fmLevelMacro = furInstruments[furIns].operatorTL[op];
-		sample.fmLfo[FMLfoFlags] = static_cast<uint8>((sample.fmLfo[FMLfoFlags] & ~FMLfoExt3Mask) | ((op + 1) << FMLfoExt3Shift) | song.extVolumeFlags);
+		sample.fmLfo[FMLfoFlags] = static_cast<uint8>((sample.fmLfo[FMLfoFlags] & ~(FMLfoExt3Mask | FMLfoLinearVolume | FMLfoCeilVolume)) | ((op + 1) << FMLfoExt3Shift) | song.extVolumeFlags);
 		m_szNames[smp] = furInstruments[furIns].name + " (OP" + std::to_string(op + 1) + ")";
 		mapped = ++m_nInstruments;
 		auto *ins = AllocateInstrument(mapped, smp);
@@ -3010,6 +3027,9 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							return static_cast<uint8>(std::clamp<int>(mpt::saturate_round<int>(64.0 * amplitude), value > 0 ? 1 : 0, 64));
 						} else if(!psg && voice != FurVoice::PCM && !oplVoice)
 						{
+							// При линейной громкости колонка — половина шкалы чипа.
+							if(song.fmVolumeFlags)
+								return static_cast<uint8>((value + 1) / 2);
 							// У FM шаг колонки равен шагу Total Level, 0,75 дБ, как у
 							// фёрнейсовской громкости, но значений в колонке 64 против
 							// 127. Поэтому берётся верхняя половина шкалы: громкость
@@ -3035,7 +3055,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					{
 						// Нота без громкости: проставляем ту, что набралась.
 						cell.volcmd = VOLCMD_VOLUME;
-						cell.vol = static_cast<ModCommand::VOL>(std::clamp((currentVolume[c] + 2) / 4, 0, 64));
+						cell.vol = columnVolume(furVolume[c] >> 8);
 						currentVolume[c] = cell.vol * 4;
 						volumeFraction[c] = 0;
 					}
@@ -3502,7 +3522,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						const int up = volumeSlide[c] >> 4, down = volumeSlide[c] & 0x0f;
 						const int step = up ? up : -down;
 						const int chipScale = (voice == FurVoice::PSG || voice == FurVoice::Noise) ? 15
-							: (voice == FurVoice::PCM) ? 255 : (voice == FurVoice::OPL || voice == FurVoice::OPLDrum) ? 63 : 127;
+							: (voice == FurVoice::PCM) ? 255 : (voice == FurVoice::OPL || voice == FurVoice::OPLDrum) ? 63
+							: !(m_furnaceArpFlags & FurnaceNativeUnits) ? 127 : song.fmVolumeFlags ? 128 : 64;
 						const unsigned ticks = rowTime.ticks;
 						for(unsigned tick = 0; tick < ticks; tick++)
 						{
@@ -3511,7 +3532,15 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							if(whole)
 							{
 								volumeFraction[c] -= whole * 256;
-								currentVolume[c] = std::clamp(currentVolume[c] + whole, 0, 256);
+								const int volume = currentVolume[c] + whole;
+								currentVolume[c] = std::clamp(volume, 0, 256);
+								// Выйдя за край шкалы, скольжение кончается, как в
+								// движке: дальше ноты идут с громкостью края.
+								if(volume != currentVolume[c])
+								{
+									volumeSlide[c] = 0;
+									break;
+								}
 							}
 						}
 					}
@@ -4068,6 +4097,8 @@ bool ParseDefleMask(FileReader &file, FurSong &song, bool loadPatterns)
 	extra[19] = 1;   // e1e2StopOnSameNote
 	extra[21] = 1;   // snNoLowPeriods
 	extra[22] = 0;   // delayBehavior
+	song.fmVolumeFlags = FMLfoLinearVolume;  // newVolumeScaling выключен
+	song.extVolumeFlags = FMLfoExt3FullVolume | FMLfoExt3LinearVolume;
 	song.delayBehavior = 0;
 	return true;
 }
