@@ -28,6 +28,7 @@
 #include "FamiTracker.h"
 #include "PT3Import.h"
 #include "PT2Import.h"
+#include "OPLLog.h"
 #ifdef MODPLUG_TRACKER
 #include "../mptrack/TrackerSettings.h"
 #endif
@@ -81,7 +82,10 @@ constexpr uint8 OPLLBase = GBBase + GBChannels;
 constexpr uint8 OPLLDrumBase = OPLLBase + OPLLChannels;
 // ADPCM-B YM2608 — один голос сэмплов из памяти платы.
 constexpr uint8 ADPCMBBase = OPLLDrumBase + OPLLDrums;
-constexpr uint8 VgmChannels = ADPCMBBase + 1;
+// OPL3, OPL2 и OPL: до двух чипов по 18 голосов и по пять ударных.
+constexpr uint8 OPLBase = ADPCMBBase + 1;
+constexpr uint8 OPLDrumBase = OPLBase + OPLLog::Voices;
+constexpr uint8 VgmChannels = OPLDrumBase + OPLLog::Drums;
 // Тембры ПЗУ YM2413 (из emu2413): 0 — свой тембр, 1–15 — мелодические,
 // 16–18 — ударные.
 constexpr uint8 YM2413Tones[19 * 8] =
@@ -96,6 +100,7 @@ constexpr const char *YM2413ToneNames[16] =
 // Номер тембра YM2413 в событии: отдельно от тембров FM, пока инструменты не
 // заведены.
 constexpr int OPLLPatchTag = 1 << 24;
+constexpr int OPLPatchTag = 1 << 25;
 // Коды нот YM2151 (младшие 4 бита KC) идут от до-диеза, каждый четвёртый
 // пропущен. -1 — кода нет.
 constexpr int8 OPMKeyCode[16] = {0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1};
@@ -141,6 +146,9 @@ struct VgmHeader
 	uint32 gbClock = 0;
 	// YM2413 (OPLL): SMS FM, MSX-MUSIC.
 	uint32 opllClock = 0;
+	// YMF262, YM3812 и YM3526: AdLib, Sound Blaster, аркады.
+	std::vector<OPLLogChip> oplChips;
+	uint32 oplGain = ChipVolumeUnity;
 	// AY-3-8910 / YM2149 отдельной микросхемой (ZX Spectrum, MSX, Amstrad).
 	uint32 ayClock = 0;
 	uint8 ayType = 0;
@@ -149,7 +157,7 @@ struct VgmHeader
 
 // Частоты прочих микросхем лежат дальше в заголовке. Если какая-то из них
 // задана, файл не наш: играть его было бы обманом.
-constexpr uint16 ForeignClockOffset[] = {0x38, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C, 0x60, 0x80, 0x84, 0x88, 0x8C, 0x90, 0x98, 0x9C, 0xA0, 0xA4};
+constexpr uint16 ForeignClockOffset[] = {0x38, 0x40, 0x44, 0x48, 0x4C, 0x58, 0x60, 0x80, 0x84, 0x88, 0x8C, 0x90, 0x98, 0x9C, 0xA0, 0xA4};
 
 uint32 ReadLE32(const std::vector<uint8> &data, size_t offset)
 {
@@ -190,6 +198,24 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		if(offset + 4u <= headerEnd && (ReadLE32(data, offset) & 0x3FFFFFFF))
 			header.foreignChip = true;
 	}
+	if(header.version >= 0x151)
+	{
+		static constexpr std::pair<uint8, OPLChipType> OplClocks[] = {{uint8(0x5C), OPLChipType::OPL3}, {uint8(0x50), OPLChipType::OPL2}, {uint8(0x54), OPLChipType::OPL}};
+		for(const auto &[offset, type] : OplClocks)
+		{
+			const uint32 value = (offset + 4u <= headerEnd) ? ReadLE32(data, offset) : 0;
+			const uint32 clock = value & 0x3FFFFFFF;
+			if(!clock)
+				continue;
+			// Бит 30 — чипов два, бит 31 у пары YM3812 — каждый в своей стороне.
+			const bool dual = (value & 0x40000000u) != 0, sides = dual && type == OPLChipType::OPL2 && (value & 0x80000000u);
+			for(int second = 0; second <= (dual ? 1 : 0); second++)
+			{
+				if(header.oplChips.size() < OPLLog::MaxChips)
+					header.oplChips.push_back({type, second != 0, clock, sides ? second * 255 : -1});
+			}
+		}
+	}
 	if(header.version >= 0x160 && 0x7C < headerEnd)
 	{
 		// По описанию формата: 0xC1–0xFF — отрицательные, а -63 читается как -64.
@@ -208,7 +234,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 			{
 				const size_t table = extra + 8 + volumeOffset;
 				const size_t count = std::min<size_t>(data[table], (headerEnd - table - 1) / 4);
-				bool hasPsgGain = false, hasOpllGain = false;
+				bool hasPsgGain = false, hasOpllGain = false, hasOplGain = false;
 				for(size_t i = 0; i < count; i++)
 				{
 					const size_t entry = table + 1 + 4 * i;
@@ -230,6 +256,10 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 					{
 						header.opllGain = (volume & 0x8000) ? value : value * ChipVolumeUnity / 0x200;
 						hasOpllGain = true;
+					} else if((chip == 0x09 || chip == 0x0A || chip == 0x0C) && !hasOplGain)
+					{
+						header.oplGain = (volume & 0x8000) ? value : value * ChipVolumeUnity / 0x100;
+						hasOplGain = true;
 					}
 				}
 			}
@@ -258,7 +288,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 		header.opn2Clock = opnaClock;
 		header.opna = true;
 	}
-	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock || header.hucClock || header.gbClock || header.ayClock || header.opllClock;
+	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock || header.hucClock || header.gbClock || header.ayClock || header.opllClock || !header.oplChips.empty();
 }
 
 // Длина команды VGM вместе с кодом.
@@ -1047,7 +1077,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	if(!ParseHeader(data, header))
 		return false;
 	ApplyOldClocks(data, header);
-	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock || header.hucClock || header.gbClock || header.ayClock || header.opllClock;
+	const bool otherChips = header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock || header.hucClock || header.gbClock || header.ayClock || header.opllClock || !header.oplChips.empty();
 	if(header.nesClock && !otherChips && !header.foreignChip)
 	{
 		if(loadFlags == onlyVerifyHeader)
@@ -1144,7 +1174,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	int timerB = -1;
 	bool timerBChanges = false;
 	std::vector<std::pair<uint32, uint8>> timerBWrites;  // Когда таймер B получал новое значение
-	// Начала пачек записей в YM2151. Записи таймеров в такие логи не попадают
+	// Начала пачек записей в YM2151 или OPL. Записи таймеров в такие логи не попадают
 	// (Battle Garrega), но драйвер пишет пачкой на каждом своём тике.
 	std::vector<uint32> opmBursts;
 	// F-number новых нот: по нему видно, как драйвер делит высоту на блок и F-number.
@@ -1177,7 +1207,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 					timerBResets.push_back(when);
 				}
 			}
-			if(code == 0x54)
+			const bool oplWrite = !header.oplChips.empty() && (code == 0x5A || code == 0x5B || code == 0x5E || code == 0x5F);
+			if(code == 0x54 || oplWrite)
 			{
 				constexpr uint32 BurstGap = 100;
 				static_assert(BurstGap < VgmRate / 400);
@@ -1212,7 +1243,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 					keys[channel] = value & 0xF0;
 				}
 			}
-			const bool chipWrite = code == 0x50 || code == 0x51 || code == 0x53 || code == 0x54 || code == 0xB0 || (code == 0x52 && scan + 2 < data.size() && data[scan + 1] != 0x27 && data[scan + 1] != 0x2A && data[scan + 1] != 0x2B);
+			const bool chipWrite = code == 0x50 || code == 0x51 || code == 0x53 || code == 0x54 || code == 0xB0 || code == 0x5A || code == 0x5B || code == 0x5E || code == 0x5F || (code == 0x52 && scan + 2 < data.size() && data[scan + 1] != 0x27 && data[scan + 1] != 0x2A && data[scan + 1] != 0x2B);
 			if(chipWrite)
 			{
 				// Пачка записей считается один раз, по её началу.
@@ -2794,6 +2825,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		opllPatches.push_back(voice);
 		return OPLLPatchTag + static_cast<int>(opllPatches.size() - 1);
 	};
+	OPLLog oplLog{header.oplChips};
+	// Громкость чипа из заголовка — это баланс чипов: одному OPL она ни к чему.
+	const bool oplAlone = !(header.opn2Clock || header.opmClock || header.psgClock || header.rfClock || header.pwmClock || header.okiClock || header.ymzClock
+		|| header.hucClock || header.gbClock || header.ayClock || header.opllClock);
 	const auto opllChannelVolume = [&](uint8 channel) { return volumeFromBase(static_cast<uint8>((opll[0x30 + channel] & 15) * 4)); };
 	const auto opllPitchChanged = [&](uint8 channel)
 	{
@@ -4306,6 +4341,12 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 					}
 				}
 			}
+		} else if(!header.oplChips.empty() && ((code >= 0x5A && code <= 0x5F) || (code >= 0xAA && code <= 0xAF)))
+		{
+			if(pos + 2 > data.size())
+				break;
+			oplLog.Write(sample, code, data[pos], data[pos + 1]);
+			pos += 2;
 		} else if((code >= 0x40 && code <= 0x4E) || (code >= 0x55 && code <= 0x5F) || (code >= 0xA0 && code <= 0xBF))
 		{
 			pos += 2;
@@ -4322,6 +4363,74 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	}
 
 	closeHit();
+	if(!header.oplChips.empty())
+	{
+		oplLog.Finish(sample);
+		std::array<ModCommand::NOTE, OPLLog::Voices> pitchNote{};
+		std::array<int, OPLLog::Voices> fineNow;
+		fineNow.fill(0x80);
+		for(const auto &e : oplLog.events)
+		{
+			VgmEvent event{e.sample, static_cast<uint8>(OPLBase + e.voice), NOTE_NONE, 255, -1};
+			ModCommand::NOTE &base = pitchNote[e.voice];
+			if(e.hertz > 0.0)
+			{
+				const double exact = ExactNote(e.hertz, 0);
+				const bool playable = exact >= static_cast<int>(NOTE_MIN) && exact <= static_cast<int>(NOTE_MAX);
+				if(e.what == OPLLog::What::On)
+				{
+					// Неиграемо низкая высота — голос молчит до следующего удара.
+					base = playable ? static_cast<ModCommand::NOTE>(std::lround(exact)) : ModCommand::NOTE(NOTE_NONE);
+					event.note = playable ? base : ModCommand::NOTE(NOTE_KEYOFF);
+					if(playable)
+						event.patch = OPLPatchTag + e.patch;
+				} else if(playable && base != NOTE_NONE && std::abs(exact - base) > 127.0 / 128.0)
+				{
+					event.legato = true;
+					event.note = base = static_cast<ModCommand::NOTE>(std::lround(exact));
+				}
+				if(playable && base != NOTE_NONE)
+				{
+					if(const int fine = FineFromOffset(exact - base); fine != fineNow[e.voice])
+						event.fine = fineNow[e.voice] = fine;
+				}
+			} else if(e.what == OPLLog::What::Off)
+			{
+				event.note = NOTE_KEYOFF;
+			} else if(e.what == OPLLog::What::Cut)
+			{
+				event.note = NOTE_NOTECUT;
+			}
+			if(e.volume >= 0)
+				event.volume = static_cast<uint8>(e.volume);
+			event.pan = e.pan;
+			event.level = e.level;
+			if(event.note != NOTE_NONE || event.fine >= 0 || event.volume != 255 || event.pan >= 0 || event.level != std::array<int8, 4>{-1, -1, -1, -1})
+				events.push_back(event);
+		}
+		std::stable_sort(events.begin(), events.end(), [](const VgmEvent &a, const VgmEvent &b) { return a.sample < b.sample; });
+		for(uint8 i = 0; i < OPLLog::Voices; i++)
+			opllVoiceUsed[OPLBase + i] = oplLog.voiceUsed[i];
+		for(const auto &e : oplLog.drumEvents)
+		{
+			const uint8 voice = static_cast<uint8>(OPLDrumBase + e.drum);
+			if(e.pan >= 0)
+				pcmEvents.push_back({e.sample, voice, PcmWhat::Pan, -1, 0.0, e.pan});
+			if(e.sound >= 0)
+			{
+				const double rate = header.oplChips[e.drum / OPLLog::ChipDrums].Rate();
+				std::vector<int16> drumPcm = oplLog.drumSounds[e.sound];
+				for(int16 &v : drumPcm)
+					v = oplAlone ? v : mpt::saturate_cast<int16>(Util::muldivr(v, header.oplGain, ChipVolumeUnity));
+				const int sound = addPcmSound(std::move(drumPcm), rate, uint32_max, OPLLDrumNames[e.drum % OPLLog::ChipDrums]);
+				pcmEvents.push_back({e.sample, voice, PcmWhat::On, sound, rate, e.volume});
+				pcmVoiceUsed[voice] = true;
+			} else if(e.volume >= 0)
+			{
+				pcmEvents.push_back({e.sample, voice, PcmWhat::Volume, -1, 0.0, e.volume});
+			}
+		}
+	}
 	// Частоту новой ноты драйвер ставит чуть раньше нажатия. Хвосту прежней она
 	// слышна миг, а в строке тянулась бы целый кадр, поэтому пропускаем.
 	if(tickMedian)
@@ -4699,6 +4808,16 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		if(std::any_of(pcmVoiceUsed.begin() + OPLLDrumBase, pcmVoiceUsed.begin() + OPLLDrumBase + OPLLDrums, [](bool b) { return b; }))
 			m_nSamplePreAmp = 260;
 	}
+	if(!header.oplChips.empty())
+	{
+		// OPL3 и OPL2 против libvgm: голоса выходили на 3,6 дБ громче (медиана по
+		// 51 логу), ударные при усилении 48 — на 8,3 дБ тише (синтетические логи).
+		// Двум чипам — вдвое тише, как у libvgm: иначе сумма упирается в потолок.
+		const uint16 share = header.oplChips.size() > 1 ? 2 : 1;
+		m_chipVolume[ChipOPL] = 170 / share;
+		if(std::any_of(pcmVoiceUsed.begin() + OPLDrumBase, pcmVoiceUsed.begin() + OPLDrumBase + OPLLog::Drums, [](bool b) { return b; }))
+			m_nSamplePreAmp = 125 / share;
+	}
 	if(pwmSong)
 	{
 		m_chipVolume[ChipOPN2] = ChipVolumeUnity / 2;
@@ -4715,6 +4834,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	}
 	if(header.psgClock)
 		m_chipVolume[ChipPSG] = mpt::saturate_cast<uint16>(Util::muldivr_unsigned(m_chipVolume[ChipPSG], header.psgGain, ChipVolumeUnity));
+	if(!header.oplChips.empty() && !oplAlone)
+		m_chipVolume[ChipOPL] = mpt::saturate_cast<uint16>(Util::muldivr_unsigned(m_chipVolume[ChipOPL], header.oplGain, ChipVolumeUnity));
 	if(header.opllClock)
 		m_chipVolume[ChipOPL] = mpt::saturate_cast<uint16>(Util::muldivr_unsigned(m_chipVolume[ChipOPL], header.opllGain, ChipVolumeUnity));
 	if(header.volumeModifier)
@@ -4776,7 +4897,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	int32 timerShift = 0;  // На сколько строк сдвинуть, чтобы ноты были ближе к логу
 	std::vector<std::pair<uint32, double>> timerStart;  // С какого отсчёта лога где начало тика
 	// Без YM2612 тики YM2151 видны по пачкам его записей: период — по ним же.
-	const bool opmTimer = tickRow.empty() && !header.opn2Clock && header.opmClock && opmBursts.size() >= 64;
+	const bool opmTimer = tickRow.empty() && !header.opn2Clock && (header.opmClock || !header.oplChips.empty()) && opmBursts.size() >= 64;
 	if(tickRow.empty() && ((timerB >= 0 && !timerBChanges && tickMedian) || opmTimer))
 	{
 		constexpr double TwoPi = 2.0 * 3.14159265358979323846;
@@ -4784,7 +4905,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		std::vector<uint32> strikes;
 		for(const auto &event : events)
 		{
-			const bool fm = event.channel < FMChannels || (event.channel >= OPMBase && event.channel < OPMBase + OPMChannels);
+			const bool fm = event.channel < FMChannels || (event.channel >= OPMBase && event.channel < OPMBase + OPMChannels) || (event.channel >= OPLBase && event.channel < OPLDrumBase);
 			if(fm && ModCommand::IsNote(event.note) && !event.legato)
 				strikes.push_back(event.sample);
 		}
@@ -4857,9 +4978,11 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			// Ноты, которые ложатся на кадр, идут не от таймера. Пачки YM2151 и
 			// есть записи: кадровый драйвер дал бы период кадра, а совпадение нот с
 			// кадром там — кратность тиков (367 * 2 = 735).
+			// Шаг в несколько кадров — не тик, а промежуток между аккордами.
+			const bool chordStep = !header.oplChips.empty() && period > samplesPerRow * 3.5;
 			bool steady = opmTimer || focus(strikes, samplesPerRow, uint32_max) < 0.3;
 			// Тик в кадр (выгрузка Furnace) — кадровая сетка и так верна.
-			if(opmTimer && std::abs(period - samplesPerRow) < samplesPerRow * 0.02)
+			if(opmTimer && (chordStep || std::abs(period - samplesPerRow) < samplesPerRow * 0.02))
 				steady = false;
 			// Смена темпа посреди песни (Battle Garrega, Ending: 459 -> 580) одной
 			// сетке не по силам, такие песни делятся на отрезки ниже. Короче
@@ -4878,7 +5001,9 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				std::nth_element(gaps.begin(), gaps.begin() + gaps.size() / 2, gaps.end());
 				steady = std::abs(gaps[gaps.size() / 2] - period) < period * 0.08;
 			}
-			if(sharp >= 0.5 && steady)
+			// Тик в логах OPL ровный; размытый — это драйвер, который пишет в чип
+			// без остановки, и пачки там не тики.
+			if(sharp >= (header.oplChips.empty() ? 0.5 : 0.85) && steady)
 			{
 				timerSplit = std::max<uint32>(1, static_cast<uint32>(std::ceil(period / (samplesPerRow * 1.05))));
 				rowLength = period / timerSplit;
@@ -5003,7 +5128,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		std::vector<uint32> strikes;
 		for(const auto &event : events)
 		{
-			const bool fm = event.channel < FMChannels || (event.channel >= OPMBase && event.channel < OPMBase + OPMChannels);
+			const bool fm = event.channel < FMChannels || (event.channel >= OPMBase && event.channel < OPMBase + OPMChannels) || (event.channel >= OPLBase && event.channel < OPLDrumBase);
 			if(fm && ModCommand::IsNote(event.note) && !event.legato)
 				strikes.push_back(event.sample);
 		}
@@ -5044,14 +5169,17 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				for(size_t i = 1; i < ticks.size(); i++)
 					gaps.push_back(ticks[i] - ticks[i - 1]);
 				constexpr size_t Confirm = 8;
+				// Логи OPL пишут трекеры и эмуляторы: тик там ровный, и видны мелкие
+				// шаги темпа (замедление по 2 %).
+				const double differs = header.opmClock ? 0.04 : 0.012;
 				double current = medianOf(std::vector<double>(gaps.begin(), gaps.begin() + std::min<size_t>(32, gaps.size())));
 				runs.push_back({0, current, 0});
 				for(size_t i = 1; i + Confirm < gaps.size(); i++)
 				{
-					if(std::abs(gaps[i] - current) < current * 0.04)
+					if(std::abs(gaps[i] - current) < current * differs)
 						continue;
 					const double next = medianOf(std::vector<double>(gaps.begin() + i, gaps.begin() + i + Confirm));
-					if(std::abs(next - current) < current * 0.04)
+					if(std::abs(next - current) < current * differs)
 						continue;
 					const auto agree = std::count_if(gaps.begin() + i, gaps.begin() + i + Confirm, [next](double gap) { return std::abs(gap - next) < next * 0.02; });
 					if(agree < static_cast<ptrdiff_t>(Confirm * 3 / 4))
@@ -5153,7 +5281,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		}
 		if(fits)
 		{
-			fits = focus(ticksOf[longest], runs[longest].period, uint32_max) >= 0.5
+			fits = focus(ticksOf[longest], runs[longest].period, uint32_max) >= (header.oplChips.empty() ? 0.5 : 0.85)
 				&& std::abs(runs[longest].period - samplesPerRow) >= samplesPerRow * 0.02;
 			for(const auto &run : runs)
 				fits = fits && run.period >= VgmRate / 400.0;
@@ -5370,6 +5498,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	}
 	const bool timerGrid = !timerStart.empty() || !timerPieces.empty();
 	const bool tickGrid = !tickRow.empty() || timerGrid;
+	std::vector<uint32> chordStarts;  // Не пусто — сетка найдена по ним
 	if(!tickGrid)
 	{
 		// Кадр лога не обязан быть ровно 1/60 секунды: у TG-16 это 59,92 Гц, у
@@ -5385,7 +5514,27 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			if(event.what == PcmWhat::On || event.what == PcmWhat::Pitch)
 				times.push_back(event.sample);
 		}
-		rowLength = frameLength = FindFrameLength(std::move(times), frameLength);
+		const double usual = frameLength;
+		if(!header.oplChips.empty() && !header.opn2Clock && !header.opmClock)
+		{
+			// Драйвер, который пишет в чип без остановки (Touhou), размазывает
+			// аккорд на полкадра. Ровно по сетке идут начала аккордов.
+			constexpr uint32 ChordGap = 300;
+			uint32 last = 0;
+			for(const auto &event : events)
+			{
+				if(event.channel < OPLBase || event.channel >= OPLDrumBase || !ModCommand::IsNote(event.note) || event.legato)
+					continue;
+				if(chordStarts.empty() || event.sample > last + ChordGap)
+					chordStarts.push_back(event.sample);
+				last = event.sample;
+			}
+			rowLength = frameLength = FindFrameLength(chordStarts, usual);
+			if(frameLength == usual)
+				chordStarts.clear();
+		}
+		if(chordStarts.empty())
+			rowLength = frameLength = FindFrameLength(std::move(times), usual);
 	}
 
 	Order().SetDefaultSpeed(1);
@@ -5472,11 +5621,44 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		}
 		for(auto &event : events)
 		{
-			if(event.patch < OPLLPatchTag)
+			if(event.patch < OPLLPatchTag || event.patch >= OPLPatchTag)
 				continue;
 			const size_t index = firstOPLL + static_cast<size_t>(event.patch - OPLLPatchTag);
 			event.patch = (index < m_nInstruments) ? static_cast<int>(index) : -1;
 		}
+	}
+	// Тембры OPL3, OPL2 и OPL.
+	if(!oplLog.patches.empty())
+	{
+		const INSTRUMENTINDEX firstOPL = m_nInstruments;
+		for(size_t i = 0; i < oplLog.patches.size() && m_nSamples < MAX_SAMPLES - 1 && m_nInstruments < MAX_INSTRUMENTS - 1; i++)
+		{
+			const auto &patch = oplLog.patches[i];
+			const SAMPLEINDEX smp = ++m_nSamples;
+			ModSample &smpl = Samples[smp];
+			smpl.Initialize(MOD_TYPE_MPT);
+			smpl.SetAdlib(true, patch.first);
+			if(patch.fourOp)
+				smpl.oplPair = std::make_shared<const OPLPatch>(patch.second);
+			m_szNames[smp] = std::string(header.oplChips[patch.chip].Name()) + (patch.fourOp ? " 4-op " : " ") + std::to_string(i + 1);
+			const INSTRUMENTINDEX ins = ++m_nInstruments;
+			if(auto *instrument = AllocateInstrument(ins, smp); instrument != nullptr)
+			{
+				instrument->name = m_szNames[smp];
+				instrument->midiPWD = 1;
+				instrument->nFadeOut = 0;
+			}
+		}
+		for(auto &event : events)
+		{
+			if(event.patch < OPLPatchTag)
+				continue;
+			const size_t index = firstOPL + static_cast<size_t>(event.patch - OPLPatchTag);
+			event.patch = (index < m_nInstruments) ? static_cast<int>(index) : -1;
+		}
+		// Пары каналов под четыре оператора и голоса в два не должны вытеснять друг друга.
+		if(header.oplChips.size() > 1 || std::any_of(oplLog.patches.begin(), oplLog.patches.end(), [](const auto &p) { return p.fourOp; }))
+			m_fmChipCount[3] = 2;
 	}
 	// Удары ЦАПа, записанные побайтно: одинаковые удары становятся одним
 	// сэмплом, а каждый удар — нотой на шестом канале. Одинаковость — по
@@ -6198,12 +6380,15 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		noiseInstrument[mode] = ins;
 	}
 
+	const auto oplVoiceName = [&](size_t chip) { return std::string(header.oplChips[chip].Name()) + (header.oplChips.size() > 1 ? (chip ? " B " : " A ") : " "); };
 	for(uint8 voice = 0; voice < VgmChannels; voice++)
 	{
 		if(moduleChannel[voice] < 0)
 			continue;
 		const CHANNELINDEX chn = static_cast<CHANNELINDEX>(moduleChannel[voice]);
 		ChnSettings[chn].szName = (voice < FMChannels) ? (header.opna ? "YM2608 FM " : "YM2612 ") + std::to_string(voice + 1)
+			: (voice >= OPLDrumBase) ? oplVoiceName((voice - OPLDrumBase) / OPLLog::ChipDrums) + OPLLDrumNames[(voice - OPLDrumBase) % OPLLog::ChipDrums]
+			: (voice >= OPLBase) ? oplVoiceName((voice - OPLBase) / OPLLog::ChipVoices) + std::to_string((voice - OPLBase) % OPLLog::ChipVoices + 1)
 			: (voice == ADPCMBBase) ? std::string("ADPCM-B")
 			: (voice >= OPLLDrumBase) ? std::string("OPLL ") + OPLLDrumNames[voice - OPLLDrumBase]
 			: (voice >= OPLLBase) ? "YM2413 " + std::to_string(voice - OPLLBase + 1)
@@ -6221,7 +6406,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		if(pt3 && voice >= SSGBase && voice < SSGBase + SSGChannels)
 			ChnSettings[chn].nPan = static_cast<uint16>(PT3PanA + (voice - SSGBase) % 3 * (128 - PT3PanA));
 #ifdef MODPLUG_TRACKER
-		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= OPLLDrumBase) ? 0x6A9AD0u : (voice >= OPLLBase) ? 0xD0A04Au : (voice >= GBBase) ? 0x40B090u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
+		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= OPLDrumBase) ? 0x6A9AD0u : (voice >= OPLBase) ? 0xD0A04Au : (voice >= OPLLDrumBase) ? 0x6A9AD0u : (voice >= OPLLBase) ? 0xD0A04Au : (voice >= GBBase) ? 0x40B090u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
 #endif
 	}
 
@@ -6237,6 +6422,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		std::array<std::array<int8, 4>, VgmChannels> held{};
 		for(auto &event : events)
 		{
+			if(event.channel >= OPLBase && event.channel < OPLDrumBase)
+				continue;  // Уже только отличия
 			if(event.channel >= OPMBase + OPMChannels || (event.channel >= FMChannels && event.channel < OPMBase))
 			{
 				event.level.fill(-1);
@@ -6288,24 +6475,32 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		constexpr double TwoPi = 2.0 * 3.14159265358979323846;
 		double sumSin = 0.0, sumCos = 0.0;
 		uint32 count = 0;
-		for(const auto &event : events)
+		const auto addTime = [&](uint32 time)
 		{
-			if(event.note == NOTE_NONE || event.legato)
-				continue;
-			const double angle = TwoPi * std::fmod(static_cast<double>(event.sample), frameLength) / frameLength;
+			const double angle = TwoPi * std::fmod(static_cast<double>(time), frameLength) / frameLength;
 			sumSin += std::sin(angle);
 			sumCos += std::cos(angle);
 			count++;
+		};
+		for(const uint32 time : chordStarts)
+			addTime(time);
+		for(const auto &event : events)
+		{
+			if(event.note == NOTE_NONE || event.legato || !chordStarts.empty())
+				continue;
+			addTime(event.sample);
 		}
 		// Насколько записи сбиты в одно место кадра: 1 — все в одной точке,
 		// 0 — размазаны по всему кадру.
 		const double focus = count ? std::hypot(sumSin, sumCos) / count : 0.0;
-		if(count >= 8 && focus >= 0.7)
+		// Аккорд тянется от своего начала вперёд, ему нужен почти весь кадр.
+		const double target = frameLength * (chordStarts.empty() ? 0.5 : 0.15);
+		if(count >= 8 && focus >= (chordStarts.empty() ? 0.7 : 0.6))
 		{
 			double center = std::atan2(sumSin, sumCos) / TwoPi * frameLength;
 			if(center < 0.0)
 				center += frameLength;
-			gridShift = mpt::saturate_round<int32>(frameLength / 2.0 - center);
+			gridShift = mpt::saturate_round<int32>(target - center);
 			// Строка звучит с начала кадра, а пачка теперь в его середине: при
 			// отрицательном сдвиге трек ушёл бы почти на кадр раньше лога.
 			if(gridShift < 0)
@@ -7038,6 +7233,52 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 #else
 		MPT_UNUSED(used);
 #endif
+	}
+
+	// Глубина тремоло и вибрато OPL — общая на чип: команда и её значение в
+	// следующей строке того же слота. Свободный слот ищем по каналам OPL, при
+	// тесноте — строкой-другой раньше или позже.
+	{
+		uint8 depth = 0;
+		for(const auto &change : oplLog.depths)
+		{
+			VgmEvent at{};
+			at.sample = change.sample;
+			const uint32 wanted = frameOf(at) / framesPerRow;
+			for(const uint8 bit : {uint8(2), uint8(1)})
+			{
+				if(!((change.bits ^ depth) & bit))
+					continue;
+				const uint8 what = static_cast<uint8>((bit == 2 ? OPLParamAMDepth : OPLParamVibDepth) << 4);
+				bool placed = false;
+				for(const int shift : {0, -1, 1, -2, 2, 3, 4})
+				{
+					const int64 row = static_cast<int64>(wanted) + shift;
+					for(uint8 voice = OPLBase; row >= 0 && voice < OPLDrumBase && !placed; voice++)
+					{
+						ModCommand *cell = cellAt(static_cast<uint32>(row), voice), *next = cellAt(static_cast<uint32>(row + 1), voice);
+						// Обе строки — в одном узоре.
+						if(!cell || !next || next != cell + GetNumChannels())
+							continue;
+						for(uint8 slot = 0; slot < ModCommand::Effects() && !placed; slot++)
+						{
+							if(cell->GetEffect(slot).first != CMD_NONE || next->GetEffect(slot).first != CMD_NONE)
+								continue;
+							cell->SetEffect(slot, CMD_OPL, what);
+							next->SetEffect(slot, CMD_XPARAM, (change.bits & bit) ? 1 : 0);
+							placed = true;
+#ifdef MODPLUG_TRACKER
+							auto &columns = ChnSettings[moduleChannel[voice]].effectColumns;
+							columns = std::max<uint8>(columns, slot + 1);
+#endif
+						}
+					}
+					if(placed)
+						break;
+				}
+			}
+			depth = change.bits;
+		}
 	}
 
 	m_modFormat.formatName = UL_("VGM (register log)");

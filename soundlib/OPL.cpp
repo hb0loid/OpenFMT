@@ -924,6 +924,23 @@ void OPL::FMOperatorLevel(CHANNELINDEX c, uint8 op, uint8 level)
 }
 
 
+// Слышен ли оператор голоса: его уровнем ведает громкость, а не тембр.
+bool OPL::IsOutput(uint8 oplCh, uint8 op) const
+{
+	const bool first = (m_Patches[oplCh][10] & CONNECTION_BIT) != 0;
+	if(!m_fourOp[oplCh])
+		return op == 1 || (op == 0 && first);
+	const bool second = (m_Patches[oplCh + 3][10] & CONNECTION_BIT) != 0;
+	switch(op)
+	{
+	case 0: return first;
+	case 1: return second && !first;
+	case 2: return second && first;
+	default: return true;
+	}
+}
+
+
 void OPL::OPLOperatorParam(CHANNELINDEX c, OPLField field, int8 op, uint8 value)
 {
 	if(c >= MAX_CHANNELS || !m_chanPatch[c].sample)
@@ -950,7 +967,7 @@ void OPL::OPLOperatorParam(CHANNELINDEX c, OPLField field, int8 op, uint8 value)
 		case OPLField::Vib: setBit(patch[0 + k], VIBRATO_ON, value & 1); reg = AM_VIB; index = 0; break;
 		case OPLField::Sustain: setBit(patch[0 + k], SUSTAIN_ON, value & 1); reg = AM_VIB; index = 0; break;
 		case OPLField::KSR: setBit(patch[0 + k], KSR, value & 1); reg = AM_VIB; index = 0; break;
-		// Уровень и KSL запишет следующий тик громкости.
+		// Уровень и KSL выходных операторов запишет следующий тик громкости.
 		case OPLField::KSL: patch[2 + k] = static_cast<uint8>(((value & 3) << 6) | (patch[2 + k] & TOTAL_LEVEL_MASK)); break;
 		case OPLField::Level: patch[2 + k] = static_cast<uint8>((patch[2 + k] & KSL_MASK) | (value & TOTAL_LEVEL_MASK)); break;
 		case OPLField::Attack: patch[4 + k] = static_cast<uint8>(((value & 15) << 4) | (patch[4 + k] & DECAY_MASK)); reg = ATTACK_DECAY; index = 4; break;
@@ -965,6 +982,8 @@ void OPL::OPLOperatorParam(CHANNELINDEX c, OPLField field, int8 op, uint8 value)
 		m_Patches[target] = patch;
 		if(reg)
 			Port(c, reg | (OperatorToRegister(target) + (k ? 3 : 0)), patch[index + k]);
+		else if(!IsOutput(oplCh, slot))
+			Port(c, KSL_LEVEL | (OperatorToRegister(target) + (k ? 3 : 0)), patch[2 + k]);
 	}
 }
 

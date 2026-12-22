@@ -208,6 +208,7 @@ protected:
 	// Заглушённые операторы голоса (бит 0 — оператор 1): в редакторе и нулевой громкостью.
 	std::array<uint8, OPL_ALL_CHANNELS> m_editorMute{}, m_volumeMute{};
 	void UpdateOperatorMute(uint8 oplCh);
+	bool IsOutput(uint8 oplCh, uint8 op) const;
 	uint8 m_depth = 0;  // Биты глубины AM и вибрато регистра 0xBD
 
 	// Патч голоса в канале трекера с правками эффектов. Как у Furnace, правки
