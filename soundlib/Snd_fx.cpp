@@ -1573,6 +1573,10 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				}
 			}
 			playState.m_nTickCount = 0;
+		} else if(m_playBehaviour[kExactTickDuration])
+		{
+			for(uint32 t = 1; t < numTicks; t++)
+				rowDuration += GetTickDuration(playState) - tickDuration;
 		}
 		memory.elapsedTime += static_cast<double>(rowDuration) / static_cast<double>(m_MixerSettings.gdwMixingFreq);
 		playState.m_lTotalSampleCount += rowDuration;

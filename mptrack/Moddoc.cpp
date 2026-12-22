@@ -360,7 +360,7 @@ bool CModDoc::OnSaveDocument(const mpt::PathString &filename, const bool setPath
 			// Подстройка Furnace хранится в MPTM отдельным полем. Без этой строки сохранение
 			// выключало её в открытой песне (VGM, 2SF, .fur) и пугало предупреждением.
 			if(GetModType() == MOD_TYPE_MPT)
-				supportedBehaviours.set(kFurnacePersistentFinetune);
+				supportedBehaviours.set(kFurnacePersistentFinetune).set(kExactTickDuration);
 			bool showWarning = true;
 			for(size_t i = 0; i < kMaxPlayBehaviours; i++)
 			{

@@ -629,6 +629,9 @@ enum PlayBehaviour
 	// Подстройка высоты у Furnace (E5xx) — состояние канала: она держится
 	// до следующего E5xx, а не до следующей ноты, как у IT.
 	kFurnacePersistentFinetune,
+	// Дробная часть длины тика не отбрасывается, а копится от тика к тику.
+	// Иначе песня с частотой, не кратной частоте вывода, уходит вперёд.
+	kExactTickDuration,
 
 	// Add new play behaviours here.
 

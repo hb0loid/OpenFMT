@@ -2669,6 +2669,8 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 	// версиях OpenMPT этот номер может занять их собственный флаг.
 	if(m_playBehaviour[kFurnacePersistentFinetune])
 		WriteModular(f, MagicLE("FPFT"), uint8(1));
+	if(m_playBehaviour[kExactTickDuration])
+		WriteModular(f, MagicLE("FXTD"), uint8(1));
 	// Арпеджио Furnace: скорость и флаги совместимости.
 	if(m_furnaceArpSpeed != 1 || m_furnaceArpFlags)
 		WriteModular(f, MagicLE("FARP"), static_cast<uint16>(m_furnaceArpSpeed | (m_furnaceArpFlags << 8)));
@@ -3029,7 +3031,7 @@ void ReadFieldCast(FileReader &chunk, std::size_t size, T &field)
 bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannelCount, bool *pInterpretMptMade)
 {
 	// Применяется после всех блоков: MSF. сбрасывает флаги воспроизведения.
-	bool furnaceFinetune = false;
+	bool furnaceFinetune = false, exactTickDuration = false;
 	std::string famiTrackerData;
 	if(!file.ReadMagic("STPM"))	// 'MPTS'
 	{
@@ -3076,6 +3078,7 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 			case MagicBE("VSTV"): ReadField(chunk, size, m_nVSTiVolume); break;
 			case MagicLE("FPSL"): ReadField(chunk, size, m_furnaceSlides); break;
 			case MagicLE("FPFT"): furnaceFinetune = true; break;
+			case MagicLE("FXTD"): exactTickDuration = true; break;
 			case MagicLE("OFCV"): chunk.ReadString<mpt::String::maybeNullTerminated>(m_openFMTCreatedWith, size); break;
 			case MagicLE("OFSV"): chunk.ReadString<mpt::String::maybeNullTerminated>(m_openFMTSavedWith, size); break;
 			case MagicLE("FARP"):
@@ -3348,6 +3351,8 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 
 	if(furnaceFinetune)
 		m_playBehaviour.set(kFurnacePersistentFinetune);
+	if(exactTickDuration)
+		m_playBehaviour.set(kExactTickDuration);
 	if(!famiTrackerData.empty())
 		m_famiTracker = FamiTracker::DeserializeSong(famiTrackerData);
 

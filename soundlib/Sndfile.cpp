@@ -1951,6 +1951,18 @@ uint32 CSoundFile::GetTickDuration(PlayState &playState) const
 		playState.m_dBufferDiff = exact - retval;
 		return std::max(retval, uint32(1));
 	}
+	if(m_playBehaviour[kExactTickDuration] && m_nTempoMode != TempoMode::Modern)
+	{
+		const double tempo = std::max(playState.m_nMusicTempo.ToDouble(), 1.0 / TEMPO::fractFact);
+		double exact = m_MixerSettings.gdwMixingFreq * (m_nTempoMode == TempoMode::Alternative ? 1.0 : 2.5) / tempo;
+#ifndef MODPLUG_TRACKER
+		exact *= m_nTempoFactor / 65536.0;
+#endif // !MODPLUG_TRACKER
+		exact += playState.m_dBufferDiff;
+		retval = std::max(mpt::saturate_trunc<uint32>(exact), uint32(1));
+		playState.m_dBufferDiff = std::clamp(exact - retval, 0.0, 1.0);
+		return retval;
+	}
 	switch(m_nTempoMode)
 	{
 	case TempoMode::Classic:

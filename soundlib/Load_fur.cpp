@@ -2572,8 +2572,28 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	m_playBehaviour = GetDefaultPlaybackBehaviour(MOD_TYPE_MPT);
 	// E5xx у Furnace — не разовая правка ноты, а подстройка канала.
 	m_playBehaviour.set(kFurnacePersistentFinetune);
+	m_playBehaviour.set(kExactTickDuration);
 
-	Order().SetDefaultTempo(TEMPO(std::clamp(song.tickRate * 2.5, 32.0, 512.0)));
+	// Темп в паттерне целый. Обычный темп — это 2,5 частоты тиков, и нечётные
+	// герцы Cxxx в него не попадают; в альтернативном режиме темп — сами герцы.
+	// Для песен со сменой частоты берём режим с меньшей ошибкой.
+	double tempoFactor = 2.5;
+	if(rowTiming.rateChanges)
+	{
+		const auto worstError = [&rowTiming](double factor)
+		{
+			double worst = 0.0;
+			for(const auto &row : rowTiming.rows)
+				worst = std::max(worst, std::abs(std::round(std::clamp(row.tickRate * factor, 32.0, 512.0)) / (row.tickRate * factor) - 1.0));
+			return worst;
+		};
+		if(worstError(1.0) < worstError(2.5))
+		{
+			tempoFactor = 1.0;
+			m_nTempoMode = TempoMode::Alternative;
+		}
+	}
+	Order().SetDefaultTempo(TEMPO(std::clamp(song.tickRate * tempoFactor, 32.0, 512.0)));
 	Order().SetDefaultSpeed(std::clamp<unsigned>(rowTiming.rows[0].ticks, 1, 255));
 	if(song.highlight1 && song.highlight2 >= song.highlight1)
 	{
@@ -3560,7 +3580,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					// повторяется, чтобы петля и перемотка не оставили чужой.
 					if(rowTiming.rateChanges && (!row || rowTime.tickRate != currentRate))
 					{
-						unsigned tempo = static_cast<unsigned>(std::lround(std::clamp(rowTime.tickRate * 2.5, 32.0, 512.0)));
+						unsigned tempo = static_cast<unsigned>(std::lround(std::clamp(rowTime.tickRate * tempoFactor, 32.0, 512.0)));
 						const bool extended = tempo > 255 && row + 1 < rows
 							&& rowTiming.rows[order * rows + row + 1].tickRate == rowTime.tickRate;
 						if(extended)
