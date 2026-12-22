@@ -103,7 +103,7 @@ protected:
 			slide.AddString(Lang::Tr(name));
 		if(same(&Timeline::Note::slide))
 			slide.SetCurSel(static_cast<int>(m_notes.front().slide));
-		for(const TCHAR *name : {_T("Note Off"), _T("Fade"), _T("Cut")})
+		for(const TCHAR *name : {_T("Note Off"), _T("Note Fade"), _T("Note Cut")})
 			ending.AddString(Lang::Tr(name));
 		if(same(&Timeline::Note::ending))
 			ending.SetCurSel(static_cast<int>(m_notes.front().ending));

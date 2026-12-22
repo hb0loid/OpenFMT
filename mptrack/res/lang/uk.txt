@@ -5577,3 +5577,123 @@ Could not load the USF library {}. Keep it in the same folder as the song.
 	Не знайдено бібліотеку 2SF: {}
 Warning: This track contains at least one pattern after the highest pattern number referred to in the sequence. Such patterns are not saved in the MOD format.
 	Увага: у пісні є патерни з номером, більшим за найбільший у порядку. У форматі MOD вони не зберігаються.
+{} ct
+	{} ц
+{} Hz
+	{} Гц
+2nd note
+	2-га нота
+3rd note
+	3-тя нота
+As in the segment
+	Як у сегмента
+Bar, beat and time
+	Такт, доля і час
+Beats per bar
+	Доль у такті
+Clear Pitch Curve
+	Стерти криву висоти
+Clear pitch curve
+	Стерти криву висоти
+Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.
+	Клік над нотою: нова точка.  Тягнути: зсунути.  Права кнопка: стерти.  Alt: між півтонами.  Ctrl+тягнути: виділити ноти.
+Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu.
+	Клік: нова нота.  Права кнопка: стерти.  Ctrl+тягнути: виділити.  Shift+тягнути: копія.  Ctrl+правий клік: меню.
+Convert to Notes
+	Перетворити на ноти
+Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.
+	Подвійний клік по доріжці: новий сегмент.  Інструмент, семпл чи аудіофайл можна перетягнути на доріжку.  Правий клік: меню.
+Draw pitch over the notes: click adds a point, the right button erases (P)
+	Малювати висоту поверх нот: клік ставить точку, права кнопка стирає (P)
+Edit Instrument
+	Редагувати інструмент
+End After the Last Segment
+	Кінець після останнього сегмента
+Everything about the selected notes: instrument, pan, vibrato, arpeggio (Enter)
+	Усе про виділені ноти: інструмент, панорама, вібрато, арпеджіо (Enter)
+FamiTracker songs always play their patterns.
+	Пісні FamiTracker завжди грають патерни.
+Fine Pitch
+	Підстроювання
+Fine pitch
+	Підстроювання
+Glide Time
+	Час слайду
+Glide from the Previous Note
+	Слайд від попередньої ноти
+Glide time
+	Час слайду
+Glide: new attack, slides from the previous note
+	Слайд: нова атака, їде від попередньої ноти
+Grid step. Hold Alt to ignore the grid
+	Крок сітки. З Alt сітка не діє
+How the note comes from the previous one: selected notes or new ones (S)
+	Як нота приходить від попередньої: у виділених чи в нових (S)
+Hz
+	Гц
+Legato
+	Легато
+Legato: the previous note goes on
+	Легато: попередня нота звучить далі
+Loop from This Bar
+	Повтор з цього такту
+Mouse and keys
+	Миша й клавіші
+No Slide
+	Без слайду
+No instruments yet
+	Інструментів поки немає
+No slide
+	Без слайду
+Nothing found
+	Нічого не знайдено
+Octave Down
+	На октаву нижче
+Octave Up
+	На октаву вище
+Off: the song has no patterns, its length follows the segments
+	Вимкнено: пісня без патернів, довжину задають сегменти
+Other Parts
+	Інші партії
+Pattern Track
+	Патерни
+Pitch Curve
+	Крива висоти
+Play from Here
+	Грати звідси
+Play or pause (Space)
+	Грати чи пауза (пробіл)
+Show the instrument list
+	Показати список інструментів
+Show the notes of other segments playing here (G)
+	Показувати ноти інших сегментів, що звучать тут (G)
+Slide from the Previous Note
+	Слайд від попередньої ноти
+Slide: Glide
+	Слайд: так
+Slide: Legato
+	Слайд: легато
+Slide: Off
+	Слайд: ні
+Song Ends Here
+	Пісня закінчується тут
+Step
+	Крок
+Tempo at the start of the song, BPM
+	Темп на початку пісні, BPM
+Tempo at the start of the song. The wheel changes it too
+	Темп на початку пісні. Змінюється й колесом
+The view follows the playing position (F)
+	Вигляд іде за відтворенням (F)
+Use for Selected Notes
+	Поставити виділеним нотам
+Use for the Whole Segment
+	Поставити всьому сегменту
+Vib. Speed
+	Швидк. вібр.
+beats
+	доль
+semit.
+	півт.
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	Доріжки\nПодвійний клік: новий сегмент.  Ctrl+тягнути: пов'язана копія.\nПравий край: повтор.  З Shift в аудіо: розтягування.\nДоріжку можна рухати за ім'я.  Подвійний клік по імені: перейменувати.\n\nНоти\nКлік: нова.  Права кнопка: стерти.  Ctrl+тягнути: виділити.  Shift+тягнути: копія.\nПравий край: довжина.  Стрілки: зсунути, з Shift на октаву.\nS: слайд.  L: легато.  P: крива висоти.  Q: вирівняти.  Enter: властивості.\nG: ноти інших сегментів.  Z: показати все.  Ctrl+правий клік: меню.\n\nІнструменти\nКлік: інструмент нових нот.  Подвійний клік: усього сегмента.\nНа доріжку: новий сегмент, на сегмент: заміна.\n\nКолесо: прокрутка, Shift: убік, Ctrl: масштаб.  Середня кнопка: рухати вигляд.  Alt: без сітки.
