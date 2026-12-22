@@ -240,6 +240,7 @@ struct ModChannel
 	uint32 timelineVoice = 0;                // Нота таймлайна на этом канале
 	uint16 timelineTrack = 0;                // Дорожка таймлайна с единицы: живёт, пока звук затихает
 	float timelineGain = 1.0f;               // Громкость и фейды сегмента с сэмплом
+	float timelinePitch = 0.0f;              // Сдвиг высоты ноты таймлайна, полутоны
 	const void *timelineBuffer = nullptr;    // Растянутый звук сегмента вместо самого сэмпла
 	double timelineRate = 0.0;               // Его скорость, отсчётов сэмпла на отсчёт звука; 0 — обычный голос
 	bool isPreviewNote : 1;                  // Notes preview in editor

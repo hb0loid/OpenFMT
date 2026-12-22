@@ -649,11 +649,16 @@ bool CModCleanupDlg::RemoveUnusedSamples()
 			samplesUsed[part.target.index] = true;
 		if(sndFile.GetNumInstruments())
 		{
-			if(part.instrument >= 1 && part.instrument <= sndFile.GetNumInstruments() && sndFile.Instruments[part.instrument])
-				sndFile.Instruments[part.instrument]->GetSamples(samplesUsed);
-		} else if(part.instrument < samplesUsed.size())
+			for(INSTRUMENTINDEX instr = 1; instr <= sndFile.GetNumInstruments(); instr++)
+				if(sndFile.Instruments[instr] && part.UsesInstrument(instr))
+					sndFile.Instruments[instr]->GetSamples(samplesUsed);
+		} else
 		{
-			samplesUsed[part.instrument] = true;
+			if(part.instrument < samplesUsed.size())
+				samplesUsed[part.instrument] = true;
+			for(const auto &note : part.notes)
+				if(note.instrument && note.instrument < samplesUsed.size())
+					samplesUsed[note.instrument] = true;
 		}
 	}
 	std::vector<ModCommand::INSTR> lastIns;

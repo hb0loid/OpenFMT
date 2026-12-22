@@ -31,13 +31,66 @@ inline constexpr uint8 MaxVolume = 128;
 inline constexpr double NoPosition = -1e12;  // строка вне основной песни: сегменты молчат
 inline constexpr size_t MaxTracks = 256, MaxParts = 65535, MaxClips = 65535, MaxNotes = 1000000;
 
+// Точка кривой высоты: время от начала ноты, полутоны от её высоты.
+struct Bend
+{
+	int32 time = 0;
+	float value = 0.0f;  // -MaxBend..MaxBend
+	float curve = 0.0f;  // как у точки графа
+
+	bool operator==(const Bend &o) const { return time == o.time && value == o.value && curve == o.curve; }
+};
+
+enum class Slide : uint8
+{
+	None = 0,
+	Glide,   // нота начинается заново, но подъезжает с высоты предыдущей
+	Legato,  // предыдущая нота продолжает звучать и переезжает на эту высоту
+};
+
+// Чем нота кончается.
+enum class Ending : uint8
+{
+	Off = 0,  // клавиша отпущена: у инструмента играет отпускание
+	Fade,     // только затухание инструмента (Note Fade)
+	Cut,      // сразу тишина
+};
+
+inline constexpr float MaxBend = 60.0f;
+inline constexpr size_t MaxBends = 1000;
+
 struct Note
 {
 	int32 start = 0, length = TicksPerBeat;  // в тиках от начала партии
 	uint8 note = NOTE_MIDDLEC;
 	uint8 volume = 100;                      // 0..MaxVolume
+	int8 pan = 0;                            // -64..64, 0 — как у инструмента
+	int16 fine = 0;                          // центы
+	uint16 instrument = 0;                   // 0 — инструмент партии
+	Slide slide = Slide::None;
+	int32 glide = TicksPerBeat / 4;          // сколько длится переезд
+	uint16 vibrato = 0;                      // глубина, центы
+	uint8 vibratoSpeed = 55;                 // десятые доли герца
+	int32 vibratoDelay = 0;                  // тики
+	int8 arp1 = 0, arp2 = 0;                 // полутоны; оба ноля — без арпеджио
+	uint8 arpSpeed = 1;                      // тиков песни на шаг
+	Ending ending = Ending::Off;
+	std::vector<Bend> bend;
 
-	bool operator==(const Note &o) const { return start == o.start && length == o.length && note == o.note && volume == o.volume; }
+	bool operator==(const Note &o) const
+	{
+		return start == o.start && length == o.length && note == o.note && volume == o.volume && IsLike(o);
+	}
+	// То же звучание, без учёта места, высоты и громкости.
+	bool IsLike(const Note &o) const
+	{
+		return pan == o.pan && fine == o.fine && instrument == o.instrument && slide == o.slide && glide == o.glide && vibrato == o.vibrato && vibratoSpeed == o.vibratoSpeed
+			&& vibratoDelay == o.vibratoDelay && arp1 == o.arp1 && arp2 == o.arp2 && arpSpeed == o.arpSpeed && ending == o.ending && bend == o.bend;
+	}
+	bool IsPlain() const { return IsLike(Note{}); }
+	bool HasArp() const { return arp1 != 0 || arp2 != 0; }
+	// Кривая высоты в этом месте, полутоны.
+	float BendAt(double time) const;
 };
 
 // Чем управляет граф. Числа хранятся в файле.
@@ -125,6 +178,10 @@ struct Part
 	bool IsRendered() const { return IsStretched() && (target.param & AudioHigh); }
 	// Отсчётов сэмпла за секунду. secondsPerBeat нужен, когда сэмпл идёт за темпом.
 	double AudioRate(const ModSample &sample, double secondsPerBeat) const;
+	INSTRUMENTINDEX InstrumentOf(const Note &note) const { return note.instrument ? static_cast<INSTRUMENTINDEX>(note.instrument) : instrument; }
+	bool UsesInstrument(INSTRUMENTINDEX instr) const;
+	// С какой ноты переезжает эта: последняя перед ней на том же инструменте, у аккорда — соответствующая по высоте. -1 — такой нет.
+	int Previous(size_t index) const;
 	// Значение графа; before — сразу перед этим местом (у скачка оно другое).
 	float Value(double time, bool before = false) const;
 	static float Shape(double x, float curve);
@@ -161,8 +218,24 @@ struct Track
 	std::string name;  // UTF-8
 	bool mute = false, solo = false;
 	PLUGINDEX plugin = 0;  // первый эффект дорожки: слот с единицы, дальше — по связям слотов
+	float volume = 1.0f;   // 0..MaxTrackVolume
+	float pan = 0.0f;      // -1..1
 
-	bool operator==(const Track &o) const { return name == o.name && mute == o.mute && solo == o.solo && plugin == o.plugin; }
+	bool operator==(const Track &o) const { return name == o.name && mute == o.mute && solo == o.solo && plugin == o.plugin && volume == o.volume && pan == o.pan; }
+};
+
+inline constexpr float MaxTrackVolume = 2.0f;
+
+// Песня без паттернов: порядок из пустых паттернов строится сам, по длине таймлайна.
+struct Song
+{
+	bool free = false;
+	int32 end = 0;    // тики; 0 — по последнему сегменту, до целого такта
+	int32 loop = 0;   // куда возвращается песня, тики
+	std::vector<PATTERNINDEX> order;  // прежний порядок: в файл не пишется, нужен отмене
+	ORDERINDEX restart = 0;
+
+	bool operator==(const Song &o) const { return free == o.free && end == o.end && loop == o.loop && order == o.order && restart == o.restart; }
 };
 
 struct Data
@@ -170,13 +243,16 @@ struct Data
 	std::vector<Track> tracks;
 	std::vector<Part> parts;
 	std::vector<Clip> clips;
+	Song song;
 
-	bool operator==(const Data &o) const { return tracks == o.tracks && parts == o.parts && clips == o.clips; }
+	bool operator==(const Data &o) const { return tracks == o.tracks && parts == o.parts && clips == o.clips && song == o.song; }
 	bool operator!=(const Data &o) const { return !(*this == o); }
 
-	bool Empty() const { return tracks.empty() && parts.empty() && clips.empty(); }
+	bool Empty() const { return tracks.empty() && parts.empty() && clips.empty() && !song.free; }
 	bool IsAudible(size_t track) const;
 	bool UsesInstrument(INSTRUMENTINDEX instr) const;
+	// Конец последнего звучащего сегмента, тики.
+	int32 LastEnd() const;
 	bool UsesSample(SAMPLEINDEX sample) const;
 	Crossfade CrossfadeOf(const Clip &clip) const;
 	// Паттерн-сегмент дорожки в этом месте: последний начавшийся.
@@ -254,6 +330,15 @@ struct Voice
 	int32 start = 0;
 	uint32 source = 0;
 	double place = 0;  // с какого отсчёта начали
+	// Нота: высота считается на каждом тике от той, с которой начался звук канала.
+	Note expression;
+	double begin = 0;     // начало, тики таймлайна
+	uint8 base = 0;       // нота, на которой начался звук
+	float from = 0.0f;    // откуда едет, полутоны от expression.note
+	int level = 256;      // громкость канала при полной громкости ноты
+	double phase = 0;     // вибрато, периоды
+	uint32 ticks = 0;
+	int32 bent = -1;      // последнее значение колеса у плагина
 	std::shared_ptr<Stretcher> stretch;
 };
 

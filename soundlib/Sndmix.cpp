@@ -2770,7 +2770,7 @@ bool CSoundFile::ReadNote()
 			
 			if(chn.isPaused)
 				vol = 0;
-			if(!m_timelineGraphs.empty() || chn.timelineRate > 0.0)
+			if(!m_timelineGraphs.empty() || chn.timelineTrack)
 				ApplyTimelineGraphs(chn, nChn, vol);
 
 			// vol is 14-bits
@@ -2926,8 +2926,15 @@ bool CSoundFile::ReadNote()
 			}
 
 			auto [ninc, freq] = GetChannelIncrement(chn, period, nPeriodFrac);
+			const double timelineBend = chn.timelinePitch != 0.0f ? std::exp2(chn.timelinePitch / 12.0) : 1.0;
 			if(chn.timelineRate > 0.0)
+			{
 				ninc = SamplePosition::FromDouble(chn.timelineRate);
+			} else if(timelineBend != 1.0)
+			{
+				ninc = SamplePosition::FromDouble(ninc.ToDouble() * timelineBend);
+				freq = mpt::saturate_round<uint32>(freq * timelineBend);
+			}
 #ifndef MODPLUG_TRACKER
 			ninc.MulDiv(m_nFreqFactor, 65536);
 #endif  // !MODPLUG_TRACKER
@@ -2956,7 +2963,7 @@ bool CSoundFile::ReadNote()
 					if(chn.pModSample && chn.pModSample->psg)
 					{
 						const bool chipPitch = (m_furnaceSlides & FurnaceChipUnits) && (m_furnaceArpFlags & FurnaceNativeUnits) && chipBasePeriod > 0;
-						const uint32 baseFreq = chipPitch ? GetFreqFromPeriod(chipBasePeriod, chn.nC5Speed, 0) : 0;
+						const uint32 baseFreq = chipPitch ? mpt::saturate_round<uint32>(GetFreqFromPeriod(chipBasePeriod, chn.nC5Speed, 0) * timelineBend) : 0;
 						m_opl->PSGFurnaceState(nChn, Util::muldivr_unsigned(baseFreq, 261625, 8363 << FREQ_FRACBITS), (m_furnaceArpFlags & FurnaceDirectPSGVolume) && !chn.furnaceSlide.volSlide);
 					}
 					if(!m_playBehaviour[kOPLNoteStopWith0Hz] || !keyOff)

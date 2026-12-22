@@ -686,6 +686,8 @@ public:
 	bool m_timelineSilent = false;  // экспорт отдельных каналов
 	bool m_timelineOnly = false;    // экспорт одного таймлайна: каналы песни заглушены, его паттерны — нет
 	void SwapTimeline(Timeline::Data &data);
+	// Порядок песни без паттернов по её длине. true — порядок изменился.
+	bool BuildTimelineOrder();
 	// Паттерны на дорожках таймлайна играют в своих каналах сразу после каналов песни.
 	CHANNELINDEX GetPlayChannels() const { return static_cast<CHANNELINDEX>(GetNumChannels() + m_timelineChannels.size()); }
 	// Чьи настройки у этого канала: канал песни, INVALID — ничьи.
@@ -721,6 +723,8 @@ public:
 protected:
 	std::array<PLUGINDEX, MAX_MIXPLUGINS> m_timelineOutputs{};
 	std::array<uint16, MAX_MIXPLUGINS> m_timelineSynthTrack{};  // дорожка (с единицы), на которой играет синт-плагин; 0 — ни на одной или на нескольких
+	std::vector<std::pair<float, float>> m_timelineGains;  // громкость и панорама дорожек, уже отданные синтам
+	bool m_timelineTrackGain = false;
 	uint32 m_timelineOutputsIn = 0;  // через сколько отсчётов пересчитать
 	std::vector<Timeline::Voice> m_timelineVoices;
 	std::vector<std::shared_ptr<Timeline::Stretcher>> m_timelineTails;  // голоса ещё затихают из этих буферов
@@ -753,7 +757,12 @@ protected:
 	void SyncTimelineChannels();
 	void AddTimelineChannel(uint16 track, CHANNELINDEX source);
 	void ProcessTimeline();
-	void TimelineNoteOn(const Timeline::Note &note, INSTRUMENTINDEX instr, uint16 track, double end);
+	// from — номер ноты партии, с которой переезжает эта, или -1.
+	void TimelineNoteOn(const Timeline::Clip &clip, size_t index, int from, double start, double end);
+	bool TimelineLegato(const Timeline::Clip &clip, size_t index, int from, double start, double end);
+	void ProcessTimelineNotes(double now, double next, bool jumped);
+	void UpdateTimelineNote(Timeline::Voice &voice, double now);
+	std::array<bool, MAX_MIXPLUGINS> m_timelineBent{};  // колесо высоты плагина стоит не в центре
 	void TimelineNoteOff(const Timeline::Voice &voice);
 	CHANNELINDEX TimelineChannel();
 	void ProcessTimelineAudio(double now, double next, bool jumped);

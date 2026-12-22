@@ -8,6 +8,8 @@
 #include "stdafx.h"
 #include "Timeline.h"
 #include "Sndfile.h"
+#include "mod_specifications.h"
+#include "MIDIEvents.h"
 #include "OFM8Patch.h"
 #include "OPL.h"
 #include "Nanowarp.h"
@@ -59,7 +61,69 @@ bool Data::IsAudible(size_t track) const
 
 bool Data::UsesInstrument(INSTRUMENTINDEX instr) const
 {
-	return std::any_of(parts.begin(), parts.end(), [instr](const Part &p) { return p.instrument == instr; });
+	return std::any_of(parts.begin(), parts.end(), [instr](const Part &p) { return p.UsesInstrument(instr); });
+}
+
+
+int32 Data::LastEnd() const
+{
+	int32 end = 0;
+	for(const Clip &clip : clips)
+		if(!parts[clip.part].IsGraph())
+			end = std::max(end, clip.start + clip.length);
+	return end;
+}
+
+
+float Note::BendAt(double time) const
+{
+	if(bend.empty())
+		return 0.0f;
+	const auto next = std::upper_bound(bend.begin(), bend.end(), time, [](double t, const Bend &b) { return t < b.time; });
+	if(next == bend.begin())
+	{
+		// До первой точки кривая идёт от самой ноты.
+		return next->time > 0 ? next->value * Part::Shape(time / next->time, 0.0f) : next->value;
+	}
+	const Bend &a = *(next - 1);
+	if(next == bend.end() || next->time <= a.time)
+		return a.value;
+	return a.value + (next->value - a.value) * Part::Shape((time - a.time) / (next->time - a.time), a.curve);
+}
+
+
+bool Part::UsesInstrument(INSTRUMENTINDEX instr) const
+{
+	return instrument == instr || (instr && std::any_of(notes.begin(), notes.end(), [instr](const Note &n) { return n.instrument == instr; }));
+}
+
+
+int Part::Previous(size_t index) const
+{
+	const INSTRUMENTINDEX instr = InstrumentOf(notes[index]);
+	const int32 start = notes[index].start;
+	// Какая она по высоте среди начавшихся вместе с ней.
+	size_t rank = 0, first = index;
+	while(first > 0 && notes[first - 1].start == start)
+		first--;
+	for(size_t i = first; i < index; i++)
+		if(InstrumentOf(notes[i]) == instr && notes[i].slide != Slide::None)
+			rank++;
+	int found = -1;
+	size_t group = 0;
+	for(size_t i = first; i-- > 0;)
+	{
+		if(InstrumentOf(notes[i]) != instr)
+			continue;
+		if(found >= 0 && notes[i].start != notes[found].start)
+			break;
+		found = static_cast<int>(i);
+		group++;
+	}
+	// Ноты лежат снизу вверх; found — нижняя нота предыдущего аккорда.
+	for(rank = std::min(rank, group - std::min(group, size_t(1))); rank > 0 && found >= 0; rank--)
+		do found++; while(InstrumentOf(notes[found]) != instr);
+	return found;
 }
 
 
@@ -609,6 +673,10 @@ void Data::RemapInstruments(const std::vector<INSTRUMENTINDEX> &newIndex)
 	{
 		if(part.instrument < newIndex.size())
 			part.instrument = newIndex[part.instrument];
+		// Нота с удалённым инструментом берёт инструмент партии.
+		for(Note &note : part.notes)
+			if(note.instrument < newIndex.size())
+				note.instrument = newIndex[note.instrument];
 	}
 }
 
@@ -621,6 +689,13 @@ void Data::Normalize()
 	for(Track &track : tracks)
 		if(track.plugin > MAX_MIXPLUGINS)
 			track.plugin = 0;
+	for(Track &track : tracks)
+	{
+		track.volume = std::isfinite(track.volume) ? std::clamp(track.volume, 0.0f, MaxTrackVolume) : 1.0f;
+		track.pan = std::isfinite(track.pan) ? std::clamp(track.pan, -1.0f, 1.0f) : 0.0f;
+	}
+	song.end = std::clamp(song.end, int32(0), maxTime);
+	song.loop = std::clamp(song.loop, int32(0), maxTime);
 	clips.erase(std::remove_if(clips.begin(), clips.end(), [&](const Clip &c)
 		{ return c.part >= parts.size() || c.track >= tracks.size() || c.length <= 0 || c.start < 0 || c.start > maxTime || c.length > maxTime; }), clips.end());
 
@@ -649,6 +724,28 @@ void Data::Normalize()
 		{
 			note.length = std::min(note.length, maxTime);
 			note.volume = std::min(note.volume, MaxVolume);
+			note.pan = std::clamp(note.pan, int8(-64), int8(64));
+			note.fine = std::clamp(note.fine, int16(-1200), int16(1200));
+			if(note.slide > Slide::Legato)
+				note.slide = Slide::None;
+			if(note.ending > Ending::Cut)
+				note.ending = Ending::Off;
+			note.glide = std::clamp(note.glide, int32(0), maxTime);
+			note.vibrato = std::min(note.vibrato, uint16(1200));
+			note.vibratoSpeed = std::max(note.vibratoSpeed, uint8(1));
+			note.vibratoDelay = std::clamp(note.vibratoDelay, int32(0), maxTime);
+			note.arpSpeed = std::max(note.arpSpeed, uint8(1));
+			if(note.bend.empty())
+				continue;
+			if(note.bend.size() > MaxBends)
+				note.bend.resize(MaxBends);
+			for(Bend &b : note.bend)
+			{
+				b.time = std::clamp(b.time, int32(0), maxTime);
+				b.value = std::isfinite(b.value) ? std::clamp(b.value, -MaxBend, MaxBend) : 0.0f;
+				b.curve = std::isfinite(b.curve) ? std::clamp(b.curve, -1.0f, 1.0f) : 0.0f;
+			}
+			std::stable_sort(note.bend.begin(), note.bend.end(), [](const Bend &a, const Bend &b) { return a.time < b.time; });
 		}
 		std::sort(part.notes.begin(), part.notes.end(), [](const Note &a, const Note &b)
 			{ return a.start != b.start ? a.start < b.start : a.note < b.note; });
@@ -713,6 +810,9 @@ static void WriteRecord(std::ostream &f, const std::string &record)
 }
 
 
+static constexpr uint8 NoteSize = 33;
+
+
 static void WriteText(std::ostream &f, const std::string &text)
 {
 	const uint16 length = static_cast<uint16>(std::min(text.size(), size_t(1000)));
@@ -733,6 +833,11 @@ void Write(std::ostream &f, const Data &data)
 		mpt::IO::WriteIntLE<uint8>(r, (track.mute ? 1 : 0) | (track.solo ? 2 : 0));
 		WriteText(r, track.name);
 		mpt::IO::WriteIntLE<uint16>(r, track.plugin);
+		if(track.volume != 1.0f || track.pan != 0.0f)
+		{
+			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{track.volume}));
+			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{track.pan}));
+		}
 		WriteRecord(f, r.str());
 	}
 	for(const Part &part : data.parts)
@@ -742,15 +847,32 @@ void Write(std::ostream &f, const Data &data)
 		mpt::IO::WriteIntLE<int32>(r, part.length);
 		WriteText(r, part.name);
 		mpt::IO::WriteIntLE<uint32>(r, static_cast<uint32>(part.notes.size()));
-		mpt::IO::WriteIntLE<uint8>(r, 10);  // байт на ноту
+		const bool plain = std::all_of(part.notes.begin(), part.notes.end(), [](const Note &n) { return n.IsPlain(); });
+		mpt::IO::WriteIntLE<uint8>(r, plain ? 10 : NoteSize);  // байт на ноту
 		for(const Note &note : part.notes)
 		{
 			mpt::IO::WriteIntLE<int32>(r, note.start);
 			mpt::IO::WriteIntLE<int32>(r, note.length);
 			mpt::IO::WriteIntLE<uint8>(r, note.note);
 			mpt::IO::WriteIntLE<uint8>(r, note.volume);
+			if(plain)
+				continue;
+			mpt::IO::WriteIntLE<int8>(r, note.pan);
+			mpt::IO::WriteIntLE<int16>(r, note.fine);
+			mpt::IO::WriteIntLE<uint16>(r, note.instrument);
+			mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(note.slide));
+			mpt::IO::WriteIntLE<int32>(r, note.glide);
+			mpt::IO::WriteIntLE<uint16>(r, note.vibrato);
+			mpt::IO::WriteIntLE<uint8>(r, note.vibratoSpeed);
+			mpt::IO::WriteIntLE<int32>(r, note.vibratoDelay);
+			mpt::IO::WriteIntLE<int8>(r, note.arp1);
+			mpt::IO::WriteIntLE<int8>(r, note.arp2);
+			mpt::IO::WriteIntLE<uint8>(r, note.arpSpeed);
+			mpt::IO::WriteIntLE<uint16>(r, static_cast<uint16>(note.bend.size()));
+			mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(note.ending));
 		}
-		if(part.target.type != TargetType::Notes)
+		const bool bends = std::any_of(part.notes.begin(), part.notes.end(), [](const Note &n) { return !n.bend.empty(); });
+		if(part.target.type != TargetType::Notes || bends)
 		{
 			mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(part.target.type));
 			mpt::IO::WriteIntLE<uint16>(r, part.target.index);
@@ -772,6 +894,16 @@ void Write(std::ostream &f, const Data &data)
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{part.speed}));
 			}
 		}
+		// Кривые высоты — всегда последними.
+		for(const Note &note : part.notes)
+		{
+			for(const Bend &b : note.bend)
+			{
+				mpt::IO::WriteIntLE<int32>(r, b.time);
+				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.value}));
+				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.curve}));
+			}
+		}
 		WriteRecord(f, r.str());
 	}
 	for(const Clip &clip : data.clips)
@@ -790,6 +922,14 @@ void Write(std::ostream &f, const Data &data)
 			mpt::IO::WriteIntLE<int32>(r, clip.fadeIn);
 			mpt::IO::WriteIntLE<int32>(r, clip.fadeOut);
 		}
+		WriteRecord(f, r.str());
+	}
+	if(data.song.free)
+	{
+		std::ostringstream r;
+		mpt::IO::WriteIntLE<uint8>(r, 1);  // песня без паттернов
+		mpt::IO::WriteIntLE<int32>(r, data.song.end);
+		mpt::IO::WriteIntLE<int32>(r, data.song.loop);
 		WriteRecord(f, r.str());
 	}
 }
@@ -833,6 +973,11 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 		track.name = ReadText(r);
 		if(r.CanRead(2))
 			track.plugin = r.ReadUint16LE();
+		if(r.CanRead(8))
+		{
+			track.volume = r.ReadFloatLE();
+			track.pan = r.ReadFloatLE();
+		}
 		data.tracks.push_back(std::move(track));
 	}
 	for(uint32 i = 0; i < parts && file.CanRead(4); i++)
@@ -844,6 +989,7 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 		part.name = ReadText(r);
 		const uint32 notes = r.ReadUint32LE();
 		const uint8 noteSize = r.ReadUint8();
+		std::vector<uint16> bends;
 		if(noteSize >= 10 && notes <= MaxNotes && r.CanRead(static_cast<size_t>(notes) * noteSize))
 		{
 			part.notes.reserve(notes);
@@ -854,7 +1000,23 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 				note.length = r.ReadInt32LE();
 				note.note = r.ReadUint8();
 				note.volume = r.ReadUint8();
-				r.Skip(noteSize - 10);
+				if(noteSize >= NoteSize)
+				{
+					note.pan = r.ReadInt8();
+					note.fine = r.ReadInt16LE();
+					note.instrument = r.ReadUint16LE();
+					note.slide = static_cast<Slide>(r.ReadUint8());
+					note.glide = r.ReadInt32LE();
+					note.vibrato = r.ReadUint16LE();
+					note.vibratoSpeed = r.ReadUint8();
+					note.vibratoDelay = r.ReadInt32LE();
+					note.arp1 = r.ReadInt8();
+					note.arp2 = r.ReadInt8();
+					note.arpSpeed = r.ReadUint8();
+					bends.push_back(r.ReadUint16LE());
+					note.ending = static_cast<Ending>(r.ReadUint8());
+				}
+				r.Skip(noteSize - (noteSize >= NoteSize ? NoteSize : 10));
 				part.notes.push_back(note);
 			}
 		}
@@ -885,6 +1047,19 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 				part.pitch = r.ReadFloatLE();
 			if(part.IsAudio() && r.CanRead(4))
 				part.speed = r.ReadFloatLE();
+			for(size_t n = 0; n < bends.size(); n++)
+			{
+				if(!r.CanRead(static_cast<size_t>(bends[n]) * 12))
+					break;
+				auto &bend = part.notes[n].bend;
+				bend.resize(bends[n]);
+				for(Bend &b : bend)
+				{
+					b.time = r.ReadInt32LE();
+					b.value = r.ReadFloatLE();
+					b.curve = r.ReadFloatLE();
+				}
+			}
 		}
 		data.parts.push_back(std::move(part));
 	}
@@ -907,6 +1082,13 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 			clip.fadeOut = r.ReadInt32LE();
 		}
 		data.clips.push_back(clip);
+	}
+	if(file.CanRead(4))
+	{
+		FileReader r = file.ReadChunk(file.ReadUint32LE());
+		data.song.free = (r.ReadUint8() & 1) != 0;
+		data.song.end = r.ReadInt32LE();
+		data.song.loop = r.ReadInt32LE();
 	}
 	data.Normalize();
 }
@@ -940,6 +1122,21 @@ void CSoundFile::TimelineNoteOff(const Timeline::Voice &voice)
 		return;
 	chn.timelineVoice = 0;
 	chn.lastMidiNoteWithoutArp = NOTE_NONE;
+	if(voice.expression.ending == Timeline::Ending::Cut)
+	{
+		if(chn.dwFlags[CHN_ADLIB] && m_opl)
+			m_opl->NoteCut(voice.channel);
+		chn.dwFlags.set(CHN_KEYOFF | CHN_NOTEFADE | CHN_FASTVOLRAMP);
+		chn.nFadeOutVol = 0;
+		return;
+	}
+	if(voice.expression.ending == Timeline::Ending::Fade && chn.pModInstrument)
+	{
+		chn.dwFlags.set(CHN_NOTEFADE);
+		if(!chn.pModInstrument->nFadeOut)
+			chn.nFadeOutVol = 0;
+		return;
+	}
 	KeyOff(chn);
 	// Сэмпл без петли доигрывает до конца (удары не обрываются по длине ноты),
 	// а с петлёй и без затухания иначе звучал бы вечно.
@@ -1427,8 +1624,15 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 }
 
 
-void CSoundFile::TimelineNoteOn(const Timeline::Note &note, INSTRUMENTINDEX instr, uint16 track, double end)
+// Громкость ноты умножает громкость сэмпла по умолчанию.
+static int NoteLevel(int level, uint8 volume) { return level * volume / Timeline::MaxVolume; }
+
+
+void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int from, double start, double end)
 {
+	const auto &part = m_timeline.parts[clip.part];
+	const auto &note = part.notes[index];
+	const INSTRUMENTINDEX instr = part.InstrumentOf(note);
 	const ModInstrument *ins = nullptr;
 	if(GetNumInstruments())
 	{
@@ -1440,7 +1644,40 @@ void CSoundFile::TimelineNoteOn(const Timeline::Note &note, INSTRUMENTINDEX inst
 		return;
 	}
 
-	const CHANNELINDEX channel = TimelineChannel();
+	// Инструмент с NNA «Cut» обрывает свой хвост новой нотой, как в паттерне: голосов у чипа мало.
+	CHANNELINDEX channel = CHANNELINDEX_INVALID;
+	if(!ins || (ins->nNNA == NewNoteAction::NoteCut && !(ins->HasValidMIDIChannel() && ins->nMixPlug > 0)))
+	{
+		SAMPLEINDEX smp = ins ? ins->Keyboard[note.note - NOTE_MIN] : static_cast<SAMPLEINDEX>(instr);
+		const bool chip = smp >= 1 && smp <= GetNumSamples() && GetSample(smp).uFlags[CHN_ADLIB];
+		for(CHANNELINDEX i = GetPlayChannels(); i < m_PlayState.Chn.size(); i++)
+		{
+			const ModChannel &c = m_PlayState.Chn[i];
+			if(c.timelineVoice || c.timelineBuffer || c.timelineTrack != clip.track + 1 || !c.dwFlags[CHN_KEYOFF | CHN_NOTEFADE] || !c.nLength || c.isPreviewNote)
+				continue;
+			if(ins ? c.pModInstrument == ins : c.pModSample == &GetSample(instr))
+			{
+				channel = i;
+				break;
+			}
+			// Чипу голос нужнее, чем хвост другого инструмента той же дорожки.
+			if(chip && c.dwFlags[CHN_ADLIB] && (!c.pModInstrument || c.pModInstrument->nNNA == NewNoteAction::NoteCut))
+				channel = i;
+		}
+	}
+	if(channel != CHANNELINDEX_INVALID)
+	{
+		// От прошлой ноты остаётся только звук, а не её панорама и фильтр.
+		ModChannel &c = m_PlayState.Chn[channel];
+		c.nPan = 128;
+		c.nRestorePanOnNewNote = 0;
+		c.nCutOff = 0x7F;
+		c.nResonance = 0;
+		c.dwFlags.reset(CHN_SURROUND);
+	} else
+	{
+		channel = TimelineChannel();
+	}
 	if(channel == CHANNELINDEX_INVALID)
 		return;
 	ModChannel &chn = m_PlayState.Chn[channel];
@@ -1451,21 +1688,38 @@ void CSoundFile::TimelineNoteOn(const Timeline::Note &note, INSTRUMENTINDEX inst
 	chn.nFadeOutVol = 0x10000;
 	chn.nMasterChn = 0;
 	if(chn.dwFlags[CHN_ADLIB] && chn.pModSample && m_opl)
+	{
+		m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2], m_fmChipCount[3]);
+		m_opl->SetFMFnumFloor(m_fmFnumFloor);
 		m_opl->Patch(channel, *chn.pModSample);
+	}
 	NoteChange(chn, note.note, false, true, true, channel);
-	// Громкость ноты умножает громкость сэмпла по умолчанию.
-	chn.nVolume = chn.nVolume * note.volume / Timeline::MaxVolume;
-	chn.nnaChannelAge = 0;
 
 	Timeline::Voice voice;
+	voice.level = chn.nVolume;
+	chn.nVolume = NoteLevel(voice.level, note.volume);
+	if(note.pan)
+		chn.nPan = 128 + note.pan * 2;
+	chn.nnaChannelAge = 0;
+
 	voice.end = end;
 	if(!++m_timelineVoiceId)
 		m_timelineVoiceId = 1;
 	voice.id = chn.timelineVoice = m_timelineVoiceId;
-	chn.timelineTrack = static_cast<uint16>(track + 1);
+	chn.timelineTrack = static_cast<uint16>(clip.track + 1);
 	voice.channel = channel;
 	voice.instrument = instr;
-	voice.track = track;
+	voice.track = clip.track;
+	voice.part = clip.part;
+	voice.start = clip.start;
+	voice.expression = note;
+	voice.begin = start;
+	voice.base = note.note;
+	if(from >= 0)
+	{
+		const auto &previous = part.notes[from];
+		voice.from = static_cast<float>(previous.note - note.note) + previous.BendAt(std::min(previous.length, note.start - previous.start));
+	}
 	if(ins && ins->HasValidMIDIChannel() && ins->nMixPlug > 0 && ins->nMixPlug <= MAX_MIXPLUGINS)
 	{
 		if(IMixPlugin *plugin = m_MixPlugins[ins->nMixPlug - 1].pMixPlugin; plugin)
@@ -1475,7 +1729,95 @@ void CSoundFile::TimelineNoteOn(const Timeline::Note &note, INSTRUMENTINDEX inst
 			plugin->MidiCommand(*ins, voice.midiNote, static_cast<uint16>(note.volume * 256 / Timeline::MaxVolume), channel);
 		}
 	}
-	m_timelineVoices.push_back(voice);
+	m_timelineVoices.push_back(std::move(voice));
+}
+
+
+// Предыдущая нота ещё звучит — она и продолжается на новой высоте.
+bool CSoundFile::TimelineLegato(const Timeline::Clip &clip, size_t index, int from, double start, double end)
+{
+	const auto &part = m_timeline.parts[clip.part];
+	const auto &note = part.notes[index], &previous = part.notes[from];
+	const auto voice = std::find_if(m_timelineVoices.begin(), m_timelineVoices.end(), [&](const auto &v)
+		{ return !v.audio && v.part == clip.part && v.start == clip.start && v.track == clip.track && v.expression == previous && v.begin < start && m_PlayState.Chn[v.channel].timelineVoice == v.id; });
+	if(voice == m_timelineVoices.end())
+		return false;
+	ModChannel &chn = m_PlayState.Chn[voice->channel];
+	// Фаза вибрато и шаг арпеджио идут дальше, высота — от той, что слышна сейчас.
+	voice->from = voice->base + chn.timelinePitch - note.note;
+	if(previous.vibrato || previous.HasArp())
+		voice->from = static_cast<float>(previous.note - note.note) + previous.BendAt(start - voice->begin);
+	voice->expression = note;
+	voice->begin = start;
+	voice->end = end;
+	chn.nVolume = NoteLevel(voice->level, note.volume);
+	if(note.pan)
+		chn.nPan = 128 + note.pan * 2;
+	if(voice->plugin && voice->plugin <= MAX_MIXPLUGINS && voice->instrument <= GetNumInstruments() && Instruments[voice->instrument])
+	{
+		// Синт сам решает, как связать ноты: новая приходит раньше, чем отпущена старая.
+		const ModInstrument &ins = *Instruments[voice->instrument];
+		const uint8 midiNote = ins.NoteMap[note.note - NOTE_MIN];
+		if(IMixPlugin *plugin = m_MixPlugins[voice->plugin - 1].pMixPlugin; plugin && midiNote != voice->midiNote)
+		{
+			plugin->MidiCommand(ins, midiNote, static_cast<uint16>(note.volume * 256 / Timeline::MaxVolume), voice->channel);
+			plugin->MidiCommand(ins, static_cast<uint16>(voice->midiNote | IMixPlugin::MIDI_NOTE_OFF), 0, voice->channel);
+			voice->midiNote = midiNote;
+			voice->base = note.note;
+		}
+	}
+	return true;
+}
+
+
+// Высота ноты на этом тике: переезд, кривая, подстройка, вибрато и арпеджио.
+void CSoundFile::UpdateTimelineNote(Timeline::Voice &voice, double now)
+{
+	ModChannel &chn = m_PlayState.Chn[voice.channel];
+	if(chn.timelineVoice != voice.id)
+		return;
+	const auto &note = voice.expression;
+	const double at = std::max(now * Timeline::TicksPerBeat - voice.begin, 0.0);
+	double pitch = note.note - voice.base + note.fine / 100.0 + note.BendAt(at);
+	if(note.slide != Timeline::Slide::None && voice.from != 0.0f && at < note.glide)
+		pitch += voice.from * (1.0 - at / note.glide);
+	if(note.vibrato)
+	{
+		if(at >= note.vibratoDelay)
+		{
+			pitch += std::sin(voice.phase * 6.283185307179586) * note.vibrato / 100.0;
+			voice.phase = std::fmod(voice.phase + note.vibratoSpeed / 10.0 * m_PlayState.m_nSamplesPerTick / m_MixerSettings.gdwMixingFreq, 1.0);
+		} else
+		{
+			voice.phase = 0;
+		}
+	}
+	const int step = note.HasArp() ? static_cast<int>(voice.ticks / note.arpSpeed % 3) : 0;
+	const int arp = step == 1 ? note.arp1 : step == 2 ? note.arp2 : 0;
+	voice.ticks++;
+	chn.timelinePitch = static_cast<float>(pitch + arp);
+	if(!voice.plugin || voice.plugin > MAX_MIXPLUGINS || voice.instrument > GetNumInstruments() || !Instruments[voice.instrument])
+		return;
+	const ModInstrument &ins = *Instruments[voice.instrument];
+	IMixPlugin *plugin = m_MixPlugins[voice.plugin - 1].pMixPlugin;
+	if(!plugin)
+		return;
+	// Плагину арпеджио — отдельными нотами, остальное — колесом высоты.
+	const int shifted = std::clamp(note.note + arp, static_cast<int>(NOTE_MIN), static_cast<int>(NOTE_MAX));
+	if(const uint8 midiNote = ins.NoteMap[shifted - NOTE_MIN]; note.HasArp() && midiNote != voice.midiNote)
+	{
+		plugin->MidiCommand(ins, static_cast<uint16>(voice.midiNote | IMixPlugin::MIDI_NOTE_OFF), 0, voice.channel);
+		plugin->MidiCommand(ins, midiNote, static_cast<uint16>(note.volume * 256 / Timeline::MaxVolume), voice.channel);
+		voice.midiNote = midiNote;
+	}
+	const int range = ins.midiPWD ? std::abs(static_cast<int>(ins.midiPWD)) : 2;
+	const int32 wheel = std::clamp(static_cast<int32>(std::lround(MIDIEvents::pitchBendCentre + pitch / range * MIDIEvents::pitchBendCentre)), static_cast<int32>(MIDIEvents::pitchBendMin), static_cast<int32>(MIDIEvents::pitchBendMax));
+	bool &bent = m_timelineBent[voice.plugin - 1];
+	if(wheel == voice.bent || (voice.bent < 0 && wheel == MIDIEvents::pitchBendCentre && !bent))
+		return;
+	voice.bent = wheel;
+	bent = wheel != MIDIEvents::pitchBendCentre;
+	plugin->MidiPitchBendRaw(wheel, voice.channel);
 }
 
 
@@ -1580,6 +1922,11 @@ void CSoundFile::UpdateTimelinePluginGain()
 		if(!plugin)
 			continue;
 		float volume = 1.0f, pan = 0.0f;
+		if(const uint16 own = m_timelineSynthTrack[i]; own && own <= m_timeline.tracks.size())
+		{
+			volume = m_timeline.tracks[own - 1].volume;
+			pan = m_timeline.tracks[own - 1].pan;
+		}
 		for(const auto &graph : m_timelineGraphs)
 		{
 			const auto &t = graph.target;
@@ -1699,6 +2046,13 @@ void CSoundFile::ApplyTimelineGraphs(ModChannel &chn, CHANNELINDEX nChn, int &vo
 {
 	using Type = Timeline::TargetType;
 	float gain = chn.timelineGain;
+	if(chn.timelineTrack && chn.timelineTrack <= m_timeline.tracks.size())
+	{
+		const auto &track = m_timeline.tracks[chn.timelineTrack - 1];
+		gain *= track.volume;
+		if(track.pan != 0.0f)
+			chn.nRealPan = std::clamp(chn.nRealPan + static_cast<int32>(std::lround(track.pan * 128.0f)), int32(0), int32(256));
+	}
 	for(const auto &graph : m_timelineGraphs)
 	{
 		const auto &target = graph.target;
@@ -1770,6 +2124,10 @@ std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins(bool all) const
 		if(part.target.type == Timeline::TargetType::Notes)
 		{
 			add(clip.track, part.instrument);
+			std::set<uint16> own;
+			for(const auto &note : part.notes)
+				if(note.instrument && own.insert(note.instrument).second)
+					add(clip.track, note.instrument);
 		} else if(part.IsPattern() && Patterns.IsValidPat(part.target.index) && patterns.insert({clip.track, part.target.index}).second)
 		{
 			std::array<bool, 256> used{};
@@ -1789,7 +2147,8 @@ void CSoundFile::UpdateTimelineOutputs()
 {
 	m_timelineOutputs.fill(0);
 	std::array<uint16, MAX_MIXPLUGINS> synthTrack{};
-	if(std::any_of(m_timeline.parts.begin(), m_timeline.parts.end(), [](const auto &p) { return p.IsGraph() && p.target.IsTrack(); }))
+	if(std::any_of(m_timeline.parts.begin(), m_timeline.parts.end(), [](const auto &p) { return p.IsGraph() && p.target.IsTrack(); })
+		|| std::any_of(m_timeline.tracks.begin(), m_timeline.tracks.end(), [](const auto &t) { return t.volume != 1.0f || t.pan != 0.0f; }) || m_timelineTrackGain)
 	{
 		std::bitset<MAX_MIXPLUGINS> shared;
 		for(const auto &p : TimelinePlugins(true))
@@ -1804,9 +2163,14 @@ void CSoundFile::UpdateTimelineOutputs()
 			if(shared[i])
 				synthTrack[i] = 0;
 	}
-	if(synthTrack != m_timelineSynthTrack)
+	std::vector<std::pair<float, float>> gains;
+	for(const auto &track : m_timeline.tracks)
+		gains.emplace_back(track.volume, track.pan);
+	m_timelineTrackGain = std::any_of(gains.begin(), gains.end(), [](const auto &g) { return g != std::pair{1.0f, 0.0f}; });
+	if(synthTrack != m_timelineSynthTrack || gains != m_timelineGains)
 	{
 		m_timelineSynthTrack = synthTrack;
+		m_timelineGains = std::move(gains);
 		UpdateTimelinePluginGain();
 	}
 	if(std::none_of(m_timeline.tracks.begin(), m_timeline.tracks.end(), [](const auto &t) { return t.plugin != 0; }))
@@ -2118,26 +2482,20 @@ void CSoundFile::ProcessTimeline()
 		return;
 	ProcessTimelineAudio(now, next, jumped);
 
-	for(size_t i = 0; i < m_timelineVoices.size();)
-	{
-		if(!m_timelineVoices[i].audio && (m_timelineVoices[i].end < next - epsilon || !m_timeline.IsAudible(m_timelineVoices[i].track)))
-		{
-			TimelineNoteOff(m_timelineVoices[i]);
-			m_timelineVoices.erase(m_timelineVoices.begin() + i);
-		} else
-		{
-			i++;
-		}
-	}
-	if(now < -epsilon)
-		return;
+	ProcessTimelineNotes(now, next, jumped);
+}
 
-	constexpr double beat = Timeline::TicksPerBeat;
+
+void CSoundFile::ProcessTimelineNotes(double now, double next, bool jumped)
+{
+	constexpr double epsilon = 1e-6, beat = Timeline::TicksPerBeat;
 	const double from = now * beat, to = next * beat, margin = epsilon * beat;
+	struct Start { const Timeline::Clip *clip; size_t index; int previous; double start, end; };
+	std::vector<Start> starts;
 	for(const auto &clip : m_timeline.clips)
 	{
 		const double clipEnd = static_cast<double>(clip.start) + clip.length;
-		if(m_timeline.parts[clip.part].notes.empty() || clip.start >= to - margin || clipEnd <= from + margin || !m_timeline.IsAudible(clip.track))
+		if(now < -epsilon || m_timeline.parts[clip.part].notes.empty() || clip.start >= to - margin || clipEnd <= from + margin || !m_timeline.IsAudible(clip.track))
 			continue;
 		const auto &part = m_timeline.parts[clip.part];
 		const double origin = static_cast<double>(clip.start) - clip.offset;
@@ -2154,8 +2512,9 @@ void CSoundFile::ProcessTimeline()
 		for(int64 loop = firstLoop; loop <= lastLoop; loop++)
 		{
 			const double base = origin + static_cast<double>(loop) * part.length;
-			for(const auto &note : part.notes)
+			for(size_t i = 0; i < part.notes.size(); i++)
 			{
+				const auto &note = part.notes[i];
 				if(note.start >= part.length)
 					break;
 				const double start = base + note.start;
@@ -2165,11 +2524,101 @@ void CSoundFile::ProcessTimeline()
 				if(start < clip.start - margin || start >= clipEnd - margin)
 					continue;
 				// После перехода играют и ноты, которые уже должны звучать.
-				if(start >= from - margin || (jumped && end > from + margin))
-					TimelineNoteOn(note, part.instrument, clip.track, end / beat);
+				if(start < from - margin && (!jumped || end <= from + margin))
+					continue;
+				int previous = note.slide != Timeline::Slide::None ? part.Previous(i) : -1;
+				// Слева от начала сегмента ноты не слышно, и ехать не от чего.
+				if(previous >= 0 && base + part.notes[previous].start < clip.start - margin)
+					previous = -1;
+				starts.push_back({&clip, i, previous, start, end});
 			}
 		}
 	}
+	// Связанная нота забирает голос предыдущей раньше, чем его отпустят.
+	starts.erase(std::remove_if(starts.begin(), starts.end(), [&](const Start &s)
+	{
+		return s.previous >= 0 && m_timeline.parts[s.clip->part].notes[s.index].slide == Timeline::Slide::Legato && TimelineLegato(*s.clip, s.index, s.previous, s.start, s.end / beat);
+	}), starts.end());
+
+	for(size_t i = 0; i < m_timelineVoices.size();)
+	{
+		if(!m_timelineVoices[i].audio && (m_timelineVoices[i].end < next - epsilon || !m_timeline.IsAudible(m_timelineVoices[i].track)))
+		{
+			TimelineNoteOff(m_timelineVoices[i]);
+			m_timelineVoices.erase(m_timelineVoices.begin() + i);
+		} else
+		{
+			i++;
+		}
+	}
+	for(const Start &s : starts)
+		TimelineNoteOn(*s.clip, s.index, s.previous, s.start, s.end / beat);
+	for(auto &voice : m_timelineVoices)
+		if(!voice.audio)
+			UpdateTimelineNote(voice, now);
+}
+
+
+// Порядок песни, которая не пользуется паттернами: пустые такты до её конца.
+bool CSoundFile::BuildTimelineOrder()
+{
+	auto &order = Order(0);
+	const auto &song = m_timeline.song;
+	if(!song.free)
+		return false;
+	const ROWINDEX rowsPerBeat = std::max(m_nDefaultRowsPerBeat, ROWINDEX(1)), bar = std::clamp(m_nDefaultRowsPerMeasure, rowsPerBeat, GetModSpecifications().patternRowsMax);
+	const auto toRows = [&](int32 ticks) { return static_cast<uint32>(std::ceil(static_cast<double>(ticks) * rowsPerBeat / Timeline::TicksPerBeat - 1e-6)); };
+	uint32 rows = toRows(song.end);
+	if(!rows)
+		rows = std::max((toRows(m_timeline.LastEnd()) + bar - 1) / bar, uint32(1)) * bar;
+	// Повтор может начинаться и не с начала такта: до него и после — свои целые такты.
+	const uint32 maxRows = static_cast<uint32>(GetModSpecifications().ordersMax - 4) * bar;
+	rows = std::clamp(rows, uint32(1), maxRows);
+	uint32 loopRow = toRows(song.loop);
+	if(loopRow >= rows)
+		loopRow = 0;
+	const auto fits = [&](PATTERNINDEX pat, ROWINDEX length) { return Patterns.IsValidPat(pat) && Patterns[pat].GetNumRows() == length && !Patterns[pat].GetOverrideSignature() && Patterns[pat].GetName() == "Timeline" && Patterns.IsPatternEmpty(pat); };
+	bool changed = false;
+	std::map<ROWINDEX, PATTERNINDEX> made;
+	// Свои пустые паттерны узнаются по имени: чужие пустые кто-то мог приготовить для себя.
+	const auto empty = [&](ROWINDEX length) -> PATTERNINDEX
+	{
+		const auto [it, added] = made.emplace(length, PATTERNINDEX_INVALID);
+		if(!added)
+			return it->second;
+		for(PATTERNINDEX i = 0; i < Patterns.Size(); i++)
+			if(fits(i, length))
+				return it->second = i;
+		it->second = Patterns.InsertAny(length);
+		if(it->second != PATTERNINDEX_INVALID)
+			Patterns[it->second].SetName("Timeline");
+		changed = true;
+		return it->second;
+	};
+	std::vector<PATTERNINDEX> wanted;
+	const auto fill = [&](uint32 count)
+	{
+		for(; count > 0; count -= std::min<uint32>(count, bar))
+			wanted.push_back(empty(std::min<uint32>(count, bar)));
+	};
+	fill(loopRow);
+	const ORDERINDEX restart = static_cast<ORDERINDEX>(wanted.size());
+	fill(rows - loopRow);
+	if(std::find(wanted.begin(), wanted.end(), PATTERNINDEX_INVALID) != wanted.end())
+		return changed;
+	if(!std::equal(order.begin(), order.end(), wanted.begin(), wanted.end()))
+	{
+		order.resize(0);
+		for(const PATTERNINDEX pat : wanted)
+			order.push_back(pat);
+		changed = true;
+	}
+	if(order.GetRestartPos() != restart)
+	{
+		order.SetRestartPos(restart);
+		changed = true;
+	}
+	return changed;
 }
 
 
