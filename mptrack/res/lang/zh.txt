@@ -1,3 +1,3095 @@
 # OpenFMT: 简体中文
 # English line, then the translation after a tab. {} stands for a number or a name; {1}, {2} change the order.
 
+The following external samples could not be found.\nDouble-click an entry to set its new file location.\nClick "Scan Folder" to search for matching filenames of all missing samples in a folder.
+	找不到以下外部采样。\n双击条目可指定新的文件位置。\n点击“扫描文件夹”可在文件夹中查找所有缺失采样的同名文件。
+Scan Folder
+	扫描文件夹
+Cleanup
+	清理
+Cancel
+	取消
+Patterns
+	样式
+Remove unused
+	删除未使用的
+Remove all
+	全部删除
+Rearrange
+	重新排列
+Remove duplicates
+	删除重复的
+Orders / Sequences
+	顺序表 / 序列
+Merge sequences
+	合并序列
+Remove all orders
+	删除所有顺序项
+Samples
+	采样
+Remove unused sample data
+	删除未使用的采样数据
+Instruments
+	乐器
+Remove all (convert to samples)
+	全部删除（转换为采样）
+Plugins
+	插件
+Miscellaneous
+	杂项
+Reset all variables
+	重置所有变量
+Remove unused channels
+	删除未使用的通道
+Presets
+	预设
+Remove all unused stuff
+	删除所有未使用的内容
+Create samplepack
+	创建采样包
+Keyboard Split Settings
+	键盘分割设置
+Split Note
+	分割音
+Instrument
+	乐器
+Volume
+	音量
+Transpose
+	移调
+Enabling instrument, volume or octave change will enable the keyboard split feature. These options are applied to the lower section of the keyboard.
+	更改乐器、音量或八度后会启用键盘分割。这些选项作用于键盘的低音部分。
+Sample Generator
+	采样生成器
+Mathematical Formula
+	数学公式
+Sample Parameters
+	采样参数
+Sample Length
+	采样长度
+Sample Frequency
+	采样频率
+Sample Length in Seconds
+	采样长度（秒）
+Clipping Options
+	削波选项
+Normalize - All values are accepted and normalized.
+	归一化：接受所有数值并归一化。
+Clip - Values in [-1,1] are accepted, other values are clipped.
+	截断：接受 [-1,1] 内的数值，其余截断。
+Overflow - Values in [-1,1] are accepted, other values are wrapped around.
+	溢出：接受 [-1,1] 内的数值，其余回绕。
+Sample Generator Presets
+	采样生成器预设
+Name
+	名称
+Expression
+	表达式
+Remove
+	删除
+Add
+	添加
+Mix Samples
+	混合采样
+Amplify source by
+	源增益
+Amplify clipboard by
+	剪贴板增益
+Offset clipboard by
+	剪贴板偏移
+Unit
+	单位
+Sample Editor
+	采样编辑器
+Sample Undo Buffer
+	采样撤销缓冲区
+Frequency Finetune Steps
+	频率微调步长
+Cents
+	音分
+Default Sample Format
+	默认采样格式
+FLAC Compression Level
+	FLAC 压缩级别
+Faster Encoding
+	编码更快
+Smaller Files
+	文件更小
+Note Cuts
+	音符切断
+On New Note
+	遇到新音符时
+On Key Release
+	松开按键时
+Press Again
+	再次按下时
+Automatic Scrolling when Zoomed-In
+	放大时自动滚动
+Do not follow Play Cursor
+	不跟随播放位置
+Follow Play Cursor
+	跟随播放位置
+Follow Play Cursor centered
+	居中跟随播放位置
+Instrument Editor
+	乐器编辑器
+Compress ITI Files
+	压缩 ITI 文件
+Default Plugin Volume Command Handling
+	插件音量命令的默认处理
+Common
+	通用
+Preview Samples / Instruments in File Browser
+	在文件浏览器中试听采样 / 乐器
+Normalize 24-/32-bit Samples on Load
+	载入时归一化 24/32 位采样
+Show Cursor Position in Hex
+	以十六进制显示光标位置
+Module edit history
+	模块编辑历史
+Clear
+	清除
+Sample Grid Size
+	网格大小
+No grid
+	无网格
+Divide into
+	等分为
+Divide every
+	每隔
+grid segments
+	个网格段
+Sample Crossfader
+	采样交叉淡化
+Apply to
+	应用于
+Sample Loop
+	采样循环
+Sustain Loop
+	延音循环
+Samples used for fading
+	用于淡化的采样点数
+Constant Volume
+	恒定音量
+Constant Power
+	恒定功率
+Post-loop fade
+	循环后淡化
+Update
+	更新
+Enable Online Update Check
+	启用在线更新检查
+Check for Updates
+	检查更新
+Install Updates automatically
+	自动安装更新
+Automatically check on program start
+	程序启动时自动检查
+Check now
+	立即检查
+Privacy Settings
+	隐私设置
+Allow OpenMPT to collect basic statistics about your system configuration
+	允许 OpenMPT 收集系统配置的基本统计信息
+<a>Show which information would be transmitted to OpenMPT...</a>
+	<a>显示将发送给 OpenMPT 的信息...</a>
+Update Channel
+	更新通道
+Release: Official stable released versions only (recommended)
+	Release：仅官方稳定版（推荐）
+Next: Previews of the next official stable release
+	Next：下一个稳定版的预览
+Development: Bleeding-edge development versions
+	Development：最新的开发版本
+Save modified files
+	保存已修改的文件
+Save Selected
+	保存所选
+Show full paths
+	显示完整路径
+Save All
+	全部保存
+Save None
+	全不保存
+Sample Tuner
+	采样调音器
+Tune sample to closest
+	将采样调到最接近的
+Pitch reference (A)
+	标准音高（A）
+Channel 1
+	通道 1
+Initial Volume
+	初始音量
+Mute
+	静音
+Initial Pan
+	初始声像
+Surround
+	环绕
+Colour
+	颜色
+Change
+	更改
+Clipboard Manager
+	剪贴板管理器
+Number of clipboards
+	剪贴板数量
+Click an entry to make it the current clipboard.
+	点击条目将其设为当前剪贴板。
+Advanced
+	高级
+Warning:\nChanging advanced settings might cause stability problems.\nYou should only continue if you know what you are doing.
+	警告：\n更改高级设置可能导致程序不稳定。\n请在清楚后果的情况下继续。
+Find
+	查找
+Save now
+	立即保存
+Updating Plugin Cache
+	正在更新插件缓存
+Resample
+	重采样
+Upsample
+	提高采样率
+Downsample
+	降低采样率
+Filter
+	滤波器
+Adjust Offset Commands in Patterns
+	调整样式中的偏移命令
+Adjust Notes in Patterns
+	调整样式中的音符
+Welcome to OpenFMT!
+	欢迎使用 OpenFMT！
+Please review the following settings before using this software
+	使用前请查看以下设置
+Theme
+	主题
+Use a big font in the pattern editor
+	样式编辑器使用大字体
+Use the following artist name in modules by default (can be changed individually per module, not supported by all formats)
+	模块默认使用的艺术家名（每个模块可单独更改，并非所有格式都支持）
+Default keyboard scheme
+	默认键盘方案
+Scan for existing VST plugins in the following location
+	在以下位置查找已安装的 VST 插件
+Scan
+	扫描
+More Settings
+	更多设置
+OpenFMT Update
+	OpenFMT 更新
+A new version of OpenFMT has been released.
+	OpenFMT 有新版本了。
+Your version
+	你的版本
+Current version
+	最新版本
+Release date
+	发布日期
+Link
+	链接
+Do not remind me about this version again.
+	不再提醒此版本。
+Tempo Swing Settings
+	速度摇摆设置
+Use Global Settings
+	使用全局设置
+Configure how much each row contributes to a beat
+	设置每一行在一拍中所占的比例
+Reset
+	重置
+Edit group
+	编辑分组
+consecutive rows are grouped
+	行为一组
+Playback Compatibility Settings
+	播放兼容性设置
+Enable or disable playback quirks to remain compatible with previous versions of OpenMPT.
+	启用或停用播放上的特殊行为，以兼容旧版 OpenMPT。
+Find a setting
+	查找设置
+Select Defaults
+	选择默认值
+(Best compatibility with other trackers)
+	（与其他 Tracker 兼容性最好）
+Find Range
+	查找范围
+Find parameters in range
+	在范围内查找参数
+MIDI Input / Output
+	MIDI 输入 / 输出
+Connect an external synth, controller, or virtual MIDI port.
+	连接外部合成器、控制器或虚拟 MIDI 端口。
+MIDI Input (to OpenFMT)
+	MIDI 输入（到 OpenFMT）
+MIDI Output (from OpenFMT)
+	MIDI 输出（来自 OpenFMT）
+Output Latency
+	输出延迟
+Send clock / transport
+	发送时钟 / 走带
+Initial MIDI Dump (device setup / SysEx)
+	初始 MIDI 转储（设备设置 / SysEx）
+Only send once
+	只发送一次
+Send Now
+	立即发送
+Import Dump
+	导入转储
+Parameter Macros (MIDI messages)
+	参数宏（MIDI 消息）
+Enable Wine native host support (requires restarting OpenFMT)
+	启用 Wine 原生宿主支持（需重启 OpenFMT）
+Support for native host system audio output is EXPERIMENTAL. Consult the OpenMPT manual for more information.
+	宿主系统的原生音频输出为实验性功能。详情请参阅 OpenMPT 手册。
+Waveform
+	波形
+Sine
+	正弦波
+Triangle
+	三角波
+Saw
+	锯齿波
+Square
+	方波
+Noise
+	噪声
+Smoothed Noise
+	平滑噪声
+Invert Polarity
+	反转极性
+One-Shot
+	单次
+Amplitude
+	幅度
+Offset
+	偏移
+Frequency
+	频率
+Bypass LFO
+	旁通 LFO
+Tempo Sync
+	与速度同步
+Modulation Preview
+	调制预览
+Modulation Target
+	调制目标
+Plugin
+	插件
+Editor
+	编辑器
+To Parameter
+	到参数
+To MIDI CC
+	到 MIDI CC
+On Channel
+	在通道
+Choose a plugin and a parameter to modulate, e.g. a filter cutoff.
+	选择要调制的插件和参数，例如滤波器截止频率。
+Operator 1
+	算子 1
+Operator 2
+	算子 2
+Operator 3
+	算子 3
+Operator 4
+	算子 4
+New FamiTracker Song
+	新建 FamiTracker 乐曲
+The song always has the five 2A03 channels.
+	乐曲始终包含 2A03 的五个通道。
+VRC6 (3 channels)
+	VRC6（3 个通道）
+VRC7 (6 FM channels)
+	VRC7（6 个 FM 通道）
+MMC5 (2 channels)
+	MMC5（2 个通道）
+Sunsoft 5B (3 channels)
+	Sunsoft 5B（3 个通道）
+FDS channel
+	FDS 通道
+N163 channels
+	N163 通道
+Machine
+	机型
+Random
+	随机
+Options
+	选项
+Channel
+	通道
+Reset noise on key
+	发音时重置噪声
+Easy pitch
+	简易音高
+Furnace pitch
+	Furnace 音高
+Mode
+	模式
+Env shape
+	包络形状
+Macros
+	宏
+Speed
+	速度
+Delay
+	延迟
+Arpeggio
+	琶音
+Noise mode
+	噪声模式
+Pitch
+	音高
+Phase reset
+	相位重置
+Pitch macro is relative
+	音高宏为相对值
+Draw with the left button, right button for loop and release.
+	左键绘制，右键设置循环和释放。
+Additive Synthesis
+	加法合成
+Carrier
+	载波
+Sustain Sound
+	保持发声
+Scale Envelope with Keys
+	包络随音高缩放
+Vibrato
+	颤音
+Tremolo
+	震音
+Modulator
+	调制器
+Plugins Not Found - OpenFMT
+	找不到插件 - OpenFMT
+The following plugins could not be found.\nYou can remove the checked plugins by pressing "Remove".\nPressing "OK" keeps the plugins in your library.
+	找不到以下插件。\n点击“删除”可移除勾选的插件。\n点击“确定”则保留在插件库中。
+Embed Selected
+	嵌入所选
+The following external samples have been modified or are missing on disk.\nYou can either update the external files or choose to embed them in the module instead.\nCheck the samples to which you would like to apply this action.
+	以下外部采样已被修改或在磁盘上缺失。\n可以更新外部文件，也可以改为嵌入模块。\n请勾选要处理的采样。
+Select / Deselect All
+	全选 / 全不选
+OPL Export
+	导出 OPL
+Export Format
+	导出格式
+Sub Songs
+	子乐曲
+All Sub Songs (Separate Files)
+	所有子乐曲（分别保存）
+Sub Song
+	子乐曲
+Metadata
+	元数据
+Title
+	标题
+Author
+	作者
+Date
+	日期
+Notes
+	备注
+Metronome Settings
+	节拍器设置
+Close
+	关闭
+Common Settings
+	通用设置
+Enable Metronome
+	启用节拍器
+Measure
+	小节
+Custom Sample
+	自定义采样
+Browse
+	浏览
+Beat
+	拍
+About OpenFMT
+	关于 OpenFMT
+Enable Graphic Equalizer
+	启用图形均衡器
+Right-click on a band to change its center frequency
+	右键点击频段可更改其中心频率
+Save
+	保存
+EQ Warning Message
+	均衡器警告信息
+Automatic Gain Control
+	自动增益控制
+Bit Crush
+	位深降低
+Bass Expansion
+	低音增强
+Low
+	低
+High
+	高
+Range
+	范围
+Reverb Preset
+	混响预设
+Pro-Logic Surround
+	Pro-Logic 环绕
+Front/Rear Delay
+	前/后延迟
+Export
+	导出
+Format
+	格式
+Render
+	渲染
+Player Options
+	播放器选项
+Channel mode (one file per channel)
+	按通道（每个通道一个文件）
+Instrument mode (one file per instrument)
+	按乐器（每个乐器一个文件）
+Normalize Output
+	输出归一化
+Write cue points on pattern transitions
+	在样式切换处写入提示点
+Plugin Quirks
+	插件特殊处理
+Slow render (for Kontakt+DFD)
+	慢速渲染（用于 Kontakt+DFD）
+Clear plugin buffers before exporting
+	导出前清空插件缓冲区
+Limit
+	限制
+Limit song length to: (seconds)
+	乐曲长度限制为：（秒）
+Repeat
+	重复
+times
+	次
+From position
+	从位置
+Tags
+	标签
+Include Song Information
+	包含乐曲信息
+Album
+	专辑
+Genre
+	流派
+Year
+	年份
+Export To
+	导出到
+File
+	文件
+Sample Slot
+	采样槽
+Saving File
+	正在保存文件
+Stop
+	停止
+Writing file
+	正在写入文件
+Keyboard
+	键盘
+Select category
+	选择类别
+Find by Name
+	按名称查找
+Find by Hotkey
+	按快捷键查找
+Key
+	按键
+Key setup for selected command
+	所选命令的按键设置
+Keys
+	按键
+Set
+	设置
+Restore
+	恢复
+Delete Choice
+	删除选项
+On Key Down
+	按下时
+On Key Hold
+	按住时
+On Key Up
+	松开时
+No conflicts found.
+	没有冲突。
+Repeat Note Keys on Hold
+	按住按键时重复音符
+Chord detect interval (ms)
+	和弦识别间隔（毫秒）
+Import Key Map
+	导入键位
+Export Key Map
+	导出键位
+Restore default configuration
+	恢复默认配置
+Display
+	显示
+DPI Awareness
+	DPI 支持
+Pattern Font
+	样式字体
+Custom
+	自定义
+Comments font
+	注释字体
+Font
+	字体
+Display accidentals as
+	变音记号显示为
+Sharps (#)
+	升号（#）
+Flats (b)
+	降号（b）
+Default channel colours
+	默认通道颜色
+No Colours
+	无颜色
+Rainbow
+	彩虹
+Enable effect highlighting
+	启用效果着色
+Dark theme (restart required)
+	深色主题（需重启）
+Remember each song's window positions
+	记住每首乐曲的窗口位置
+Clear Song Cache
+	清除乐曲缓存
+Primary highlight
+	主要高亮
+Rows per measure (default)
+	每小节行数（默认）
+Secondary highlight
+	次要高亮
+Rows per beat (default)
+	每拍行数（默认）
+Always use default highlight values instead of songs' time signatures
+	始终使用默认高亮值，而不用乐曲的拍号
+Colours
+	颜色
+Select colour for
+	选择颜色用于
+Change 1
+	更改 1
+Change 2
+	更改 2
+Change 3
+	更改 3
+Load
+	载入
+MIDI Recording
+	MIDI 录制
+MIDI Input Device
+	MIDI 输入设备
+Rename
+	重命名
+Apply Octave Transpose to incoming MIDI Notes
+	对传入的 MIDI 音符应用八度移调
+Respond to Play / Continue / Stop Song messages
+	响应 Play / Continue / Stop 消息
+Continue song as soon as MIDI notes are being received
+	收到 MIDI 音符时继续播放
+Pass MIDI to active instrument plugin
+	将 MIDI 传给当前乐器的插件
+Enable MIDI recording when OpenFMT starts
+	OpenFMT 启动时启用 MIDI 录制
+MIDI Recording - Volume and Controllers
+	MIDI 录制：音量和控制器
+Record Note Off
+	录制音符关
+Record MIDI Note Velocity, amplify by
+	录制音符力度，放大
+Combine MIDI Volume (CC#07) to Note Velocity
+	将 MIDI 音量（CC#07）并入力度
+Record MIDI Controller changes as MIDI Macro changes in pattern
+	将 MIDI 控制器变化录制为样式中的宏
+Ignore CCs (e.g. 1,123,127)
+	忽略的 CC（如 1,123,127）
+Record Aftertouch Messages
+	录制触后
+Record Pitch Bend Messages
+	录制弯音
+MIDI File Import
+	导入 MIDI 文件
+Quantize
+	量化
+Ticks / Row
+	Tick / 行
+Pattern Size
+	样式长度
+Unknown file type
+	未知文件类型
+Load it as a raw sample of the following format
+	按以下格式作为原始采样载入
+Auto-Detect Format
+	自动检测格式
+Signed
+	有符号
+Unsigned
+	无符号
+Delta
+	差分
+Float
+	浮点
+Mono
+	单声道
+Stereo
+	立体声
+Little Endian
+	小端
+Big Endian
+	大端
+Offset (Bytes)
+	偏移（字节）
+Remember these settings
+	记住这些设置
+Artist
+	艺术家
+Resampling
+	重采样
+Initial Tempo
+	初始速度
+Tap
+	敲击
+Ticks/Row
+	Tick/行
+Restart Position
+	重启位置
+Loop Song
+	循环播放乐曲
+Not saved in song!
+	不会保存到乐曲中！
+Initial Global Volume
+	初始全局音量
+Synth Volume
+	合成器音量
+Sample Volume
+	采样音量
+Song Message
+	乐曲消息
+Edit Step
+	编辑步长
+Loop Pattern
+	循环样式
+Follow Song
+	跟随乐曲
+Pattern Name
+	样式名称
+Sequence
+	序列
+Sample
+	采样
+Keep Sample Data on Disk
+	采样数据保留在磁盘上
+Default Volume
+	默认音量
+Global Volume
+	全局音量
+Set Pan
+	设置声像
+FineTune
+	微调
+Loop
+	循环
+Type
+	类型
+Start
+	开始
+End
+	结束
+Auto-Vibrato
+	自动颤音
+Depth
+	深度
+Sweep
+	渐入
+Rate
+	速率
+Pitch Shifting / Time Stretching
+	变调 / 时间拉伸
+Lo-Fi Mode
+	低保真模式
+Stretch
+	拉伸
+Ratio Calculator
+	比例计算器
+Grain Size
+	颗粒大小
+Process
+	处理
+General
+	常规
+Fade Out
+	淡出
+Pitch/Pan Separation
+	音高/声像分离
+Sep
+	分离
+Centre
+	中心
+Sample Quality
+	采样质量
+Ramping
+	斜坡
+Reso
+	共振
+Cutoff
+	截止
+Random Variation
+	随机变化
+Panning
+	声像
+New Note Action
+	新音符动作
+Action
+	动作
+Duplicate Check
+	重复检查
+Duplicate Action
+	重复时的动作
+Plugin / MIDI
+	插件 / MIDI
+MIDI Channel
+	MIDI 通道
+MIDI Program
+	MIDI 音色
+MIDI Bank
+	MIDI 音色库
+Pitch Bend Range
+	弯音范围
+Volume Command Handling
+	音量命令处理
+Volume commands with note are Velocities
+	带音符的音量命令视为力度
+Alternative Tuning
+	其他调律
+Pitch/Tempo Lock
+	音高/速度锁定
+Loop Tempo
+	循环速度
+Sample Map
+	采样映射
+Song Properties
+	乐曲属性
+Playback
+	播放
+Linear Frequency Slides
+	线性频率滑音
+Old Effects (IT)
+	旧式效果（IT）
+Fast Volume Slides (S3M)
+	快速音量滑动（S3M）
+Compatible Gxx (IT)
+	兼容 Gxx（IT）
+Extended filter range
+	扩展滤波范围
+Amiga Frequency Limits
+	Amiga 频率限制
+Extended Playback Options (OpenMPT only)
+	扩展播放选项（仅 OpenMPT）
+Mix Levels
+	混音电平
+Set Defaults
+	设为默认
+Edit Compatibility Settings
+	编辑兼容性设置
+Tempo
+	速度
+Tempo Mode
+	速度模式
+Configure Swing
+	设置摇摆
+Rows per beat
+	每拍行数
+Rows per measure
+	每小节行数
+Version Info
+	版本信息
+Created with
+	创建软件
+Last saved with
+	最后保存软件
+Remove Channels
+	删除通道
+Channels
+	通道
+Detected unused channels are already selected
+	检测到的未使用通道已选中
+Search for
+	查找内容
+Note
+	音符
+Volume Effect
+	音量效果
+Volume Data
+	音量数值
+Effect
+	效果
+Effect Data
+	效果数值
+Find in current pattern
+	在当前样式中查找
+Find in current selection
+	在当前选区中查找
+Find in the whole song
+	在整首乐曲中查找
+Only in channels
+	仅在通道
+Replace
+	替换
+Replace By
+	替换为
+Replace All (No confirmation)
+	全部替换（不确认）
+Pattern Properties
+	样式属性
+Pattern
+	样式
+Rows
+	行数
+Remove rows from / Add rows at
+	删除 / 添加行的位置
+Top of Pattern
+	样式开头
+Bottom of Pattern
+	样式末尾
+Repeat pattern contents when adding rows
+	添加行时重复样式内容
+Override song signature
+	使用不同于乐曲的拍号
+Note Properties
+	音符属性
+Volume Command
+	音量命令
+Value
+	数值
+Effect Type
+	效果类型
+Amplify
+	放大
+Amplify by
+	放大
+Fade In from
+	淡入起点
+Fade Out to
+	淡出终点
+Fade Curve
+	淡化曲线
+Default Artist Name
+	默认艺术家名
+Newly created files default to
+	新建文件默认使用
+Fixed format
+	固定格式
+Same format as currently open file
+	与当前打开的文件相同
+Fixed template
+	固定模板
+Description
+	说明
+Miscellaneous Options
+	其他选项
+Defaults
+	默认值
+Sound Card
+	声卡
+Device
+	设备
+Setup device
+	设置设备
+Show deprecated devices
+	显示过时的设备
+Rescan device list
+	重新扫描设备
+Latency
+	延迟
+Period
+	周期
+Use device exclusively
+	独占设备
+Boost thread priority
+	提高线程优先级
+Hardware timing
+	硬件定时
+Mapping
+	映射
+Front
+	前
+Rear
+	后
+Record
+	录制
+When playback is stopped
+	播放停止时
+Open device at startup
+	启动时打开设备
+Statistics
+	统计
+Zxx Macro Configuration
+	Zxx 宏设置
+Set as default
+	设为默认
+Parametered Macro (Z00-Z7F)
+	带参数的宏（Z00-Z7F）
+Modify macro
+	修改宏
+Generate Macro
+	生成宏
+Plugin/Param
+	插件/参数
+Fixed Macros (Z80-ZFF)
+	固定宏（Z80-ZFF）
+Preset
+	预设
+Customize
+	自定义
+Macro Help
+	宏帮助
+Chord Editor
+	和弦编辑器
+Shortcut Key
+	快捷键
+Base Key
+	基准音
+Note #1
+	音符 1
+Note #2
+	音符 2
+Note #3
+	音符 3
+In "Relative" Base Key mode, all notes are relative to a previously entered note in the pattern cell where the chord is entered.
+	基准音为“相对”时，所有音符都相对于和弦输入单元格中先前输入的音符。
+MIDI Conversion Setup
+	MIDI 转换设置
+MIDI Program / Percussion
+	MIDI 音色 / 打击乐
+Allow instruments to overlap on same MIDI channel
+	允许乐器在同一 MIDI 通道上重叠
+Save EQ Preset
+	保存均衡器预设
+Save As
+	另存为
+Show all samples
+	显示所有采样
+Octaves
+	八度
+Plugin Manager
+	插件管理器
+Plugin Settings
+	插件设置
+Use Plugin Bridge
+	使用插件桥接
+Share Bridge between all Instances
+	所有实例共用一个桥接
+Increase compatibility for broken Plugins
+	提高对有问题插件的兼容性
+Add to Song
+	添加到乐曲
+New Plugin
+	新插件
+Scan Folders
+	扫描文件夹
+VST Scan Folders
+	VST 扫描文件夹
+Scan these folders and their subfolders.
+	扫描这些文件夹及其子文件夹。
+Add Folder
+	添加文件夹
+Scan Selected
+	扫描所选
+Scan All
+	全部扫描
+Parameter Editor
+	参数编辑器
+Time-Stretch Ratio Calculator
+	时间拉伸比例计算器
+Original
+	原始
+New
+	新
+Ratio
+	比例
+Length in Samples
+	长度（采样点）
+Length in ms at Mid-C
+	C-5 时的长度（毫秒）
+Length in Rows at Middle-C
+	C-5 时的长度（行）
+Paths / Auto Save
+	路径 / 自动保存
+Default Directories
+	默认文件夹
+Songs
+	乐曲
+VST Plugins
+	VST 插件
+VST Presets
+	VST 预设
+Backup and Auto Save
+	备份和自动保存
+Create backup copy (*.bak) when saving module files
+	保存模块时创建备份（*.bak）
+Enable Auto Save
+	启用自动保存
+Save every
+	保存间隔
+minutes
+	分钟
+Keep up to
+	最多保留
+backups of each file name
+	份（每个文件名）
+Store auto save files in song's original directory.
+	将自动保存文件放在乐曲所在文件夹。
+Store in
+	保存在
+Delete auto saves older than
+	删除早于以下天数的自动保存
+days
+	天
+Delete old auto saves permanently instead of moving them to the recycling bin
+	永久删除旧的自动保存，而不移到回收站
+Filename
+	文件名
+Go to
+	转到
+Row
+	行
+Order
+	顺序
+Time
+	时间
+Add Silence / Resize
+	添加静音 / 调整长度
+Add at beginning of sample
+	添加到采样开头
+Add at end of sample
+	添加到采样末尾
+Resize to
+	调整为
+Initialize OPL Instrument
+	初始化 OPL 乐器
+Mixer
+	混音器
+Use Amiga resampler for Amiga modules
+	Amiga 模块使用 Amiga 重采样
+Volume Ramping
+	音量斜坡
+µs up
+	µs 上升
+µs down
+	µs 下降
+Reset to Defaults
+	恢复默认值
+Behaviour
+	行为
+Stereo Separation
+	立体声分离
+Pre-1.17RC3 mixing levels
+	1.17RC3 之前的混音电平
+Soft Panning
+	柔和声像
+Sample Pre-Amp
+	采样前级增益
+Warning: Only samples are affected by these settings! Modifying them will change the balance between samples and plugins in songs with mix levels set to 1.17RC2 or earlier in the Song Properties!
+	警告：这些设置只影响采样！如果乐曲的混音电平为 1.17RC2 或更早，更改后采样与插件的平衡会改变！
+New Module
+	新建模块
+Open Module
+	打开模块
+Open Selected
+	打开所选
+OpenMPT Module
+	OpenMPT 模块
+FamiTracker Song
+	FamiTracker 乐曲
+Open
+	打开
+Open template
+	打开模板
+Append Module
+	追加模块
+Close All
+	全部关闭
+Save Copy
+	保存副本
+Save as Template
+	另存为模板
+Compatibility Export
+	兼容导出
+Stream Export
+	导出音频
+Export as MIDI
+	导出为 MIDI
+Export OPL Register Dump
+	导出 OPL 寄存器
+Import MIDI Library
+	导入 MIDI 音色库
+Add Sound Bank
+	添加音色库
+Recent File
+	最近的文件
+Exit
+	退出
+Player
+	播放器
+Play
+	播放
+Play from start
+	从头播放
+Pause
+	暂停
+MIDI Record
+	MIDI 录制
+Estimate song length
+	估算乐曲长度
+Approx. real BPM
+	实际 BPM（约）
+Edit
+	编辑
+Undo
+	撤销
+Redo
+	重做
+Cut
+	剪切
+Copy
+	复制
+Paste
+	粘贴
+Paste Special
+	选择性粘贴
+Mix Paste
+	混合粘贴
+Mix Paste (IT Style)
+	混合粘贴（IT 风格）
+Paste Flood
+	填充粘贴
+Push Forward Paste (Insert)
+	插入粘贴
+Select All
+	全选
+Automatic Sample Trimmer
+	自动采样裁剪
+Find Next
+	查找下一个
+Goto
+	转到
+Split Keyboard Settings
+	键盘分割设置
+View
+	视图
+Globals
+	全局
+Comments
+	注释
+Toolbars
+	工具栏
+Main
+	主工具栏
+Setup
+	设置
+Channel Manager
+	通道管理器
+MIDI Mapping
+	MIDI 映射
+Edit History
+	编辑历史
+Piano Roll
+	钢琴卷帘
+Timeline
+	时间线
+Find MPT Hacks in Song
+	查找乐曲中的 MPT 技巧
+Scripts
+	脚本
+Convert All YM2151 Instruments to YM2612
+	将所有 YM2151 乐器转换为 YM2612
+Convert All YM2612 Instruments to YM2151
+	将所有 YM2612 乐器转换为 YM2151
+Convert All YM Instruments to OPL3
+	将所有 YM 乐器转换为 OPL3
+Convert All OPL Instruments to YM2612
+	将所有 OPL 乐器转换为 YM2612
+Convert All OPL Instruments to YM2151
+	将所有 OPL 乐器转换为 YM2151
+Convert All OPL Instruments to YM2414
+	将所有 OPL 乐器转换为 YM2414
+Convert All YM and OPL Instruments to OFM8
+	将所有 YM 和 OPL 乐器转换为 OFM8
+Window
+	窗口
+New Window
+	新建窗口
+Cascade
+	层叠
+Tile Horizontal
+	横向平铺
+Tile Vertical
+	纵向平铺
+Arrange Icons
+	排列图标
+Split
+	拆分
+Help
+	帮助
+Report a Bug
+	报告问题
+Example Modules
+	示例模块
+Show Settings Folder
+	打开设置文件夹
+OpenMPT Website
+	OpenMPT 网站
+Web Resources
+	网络资源
+Envelope
+	包络
+Sustain
+	延音
+Carry envelope
+	延续包络
+Insert Point
+	插入点
+Remove Point
+	删除点
+Toggle Release Node
+	切换释放点
+Copy envelope
+	复制包络
+Paste envelope
+	粘贴包络
+Scale Envelope Points
+	缩放包络点
+Display Channel Manager window
+	显示通道管理器
+Export file to standard IT/XM.
+	导出为标准 IT/XM。
+Set release node
+	设置释放点
+Show/hide row guidelines
+	显示/隐藏行参考线
+Report a bug!
+	报告问题！
+Ready
+	就绪
+Unable to open file.
+	无法打开文件。
+Unsupported file type
+	不支持的文件类型
+Unable to save instrument
+	无法保存乐器
+Not enough memory
+	内存不足
+Too many instruments!
+	乐器过多！
+Unable to save song!
+	无法保存乐曲！
+Too many patterns!
+	样式过多！
+Too many samples!
+	采样过多！
+Unable to save sample
+	无法保存采样
+Creates a copy of the current module not using any of OpenMPT's IT / XM add-ons
+	创建不使用 OpenMPT 的 IT / XM 扩展的模块副本
+Configure the MIDI Mapping
+	设置 MIDI 映射
+Create a new document
+	新建文档
+Open an existing document
+	打开现有文档
+Close the active document
+	关闭当前文档
+Save the active document
+	保存当前文档
+Save the active document with a new name
+	以新名称保存当前文档
+About
+	关于
+Exit OpenFMT
+	退出 OpenFMT
+Opens Help
+	打开帮助
+Help Topics
+	帮助主题
+List Help topics
+	列出帮助主题
+Display instructions about how to use help
+	显示如何使用帮助
+Display help for buttons, menus and windows
+	显示按钮、菜单和窗口的帮助
+Display help for current task or command
+	显示当前任务或命令的帮助
+Switch to the next window pane
+	切换到下一个窗格
+Next Pane
+	下一个窗格
+Switch back to the previous window pane
+	切换到上一个窗格
+Previous Pane
+	上一个窗格
+Open another window for the active song
+	为当前乐曲打开另一个窗口
+Arrange icons at the bottom of the window
+	在窗口底部排列图标
+Arrange windows so they overlap
+	使窗口重叠排列
+Cascade Windows
+	层叠窗口
+Arrange windows as non-overlapping tiles
+	不重叠地排列窗口
+Tile Windows
+	平铺窗口
+Split the active window into panes
+	将当前窗口拆分为窗格
+Erase the selection
+	清除选区
+Erase
+	清除
+Erase everything
+	全部清除
+Erase All
+	全部清除
+Copy the selection and put it on the Clipboard
+	将选区复制到剪贴板
+Cut the selection and put it on the Clipboard
+	将选区剪切到剪贴板
+Find the specified text
+	查找指定文本
+Insert Clipboard contents
+	插入剪贴板内容
+Mix Clipboard contents
+	混合剪贴板内容
+Repeat the last action
+	重复上一步操作
+Replace specific text with different text
+	替换文本
+Select the entire document
+	选择整个文档
+Undo the last action
+	撤销上一步操作
+Redo the previously undone action
+	重做已撤销的操作
+Show or hide the main toolbar
+	显示或隐藏主工具栏
+Toggle ToolBar
+	切换工具栏
+Show or hide the status bar
+	显示或隐藏状态栏
+Toggle StatusBar
+	切换状态栏
+Change the window size
+	更改窗口大小
+Change the window position
+	更改窗口位置
+Reduce the window to an icon
+	将窗口缩小为图标
+Enlarge the window to full size
+	最大化窗口
+Switch to the next document window
+	切换到下一个文档窗口
+Switch to the previous document window
+	切换到上一个文档窗口
+Close the active window and prompts to save the documents
+	关闭当前窗口并提示保存文档
+Restore the window to normal size
+	恢复窗口正常大小
+Activate Task List
+	打开任务列表
+Activate this window
+	激活此窗口
+Create a new ProTracker (MOD) music module
+	新建 ProTracker（MOD）模块
+New MOD
+	新建 MOD
+Create a new FastTracker II (XM) music module
+	新建 FastTracker II（XM）模块
+New XM
+	新建 XM
+Create a new Scream Tracker (S3M) music module
+	新建 Scream Tracker（S3M）模块
+New S3M
+	新建 S3M
+Create a new Impulse Tracker (IT) music module
+	新建 Impulse Tracker（IT）模块
+New IT
+	新建 IT
+Records the current file as a high-quality lossless or lossy file
+	以高质量录制当前文件（无损或有损）
+Resume playing, or play the song from the selected position
+	继续播放，或从所选位置播放
+Play the song from the beginning
+	从头播放乐曲
+Stop Playing
+	停止播放
+Configure the sound device and player options
+	设置声音设备和播放器
+Configure the audio device, keyboard layout, colors etc
+	设置音频设备、键盘布局、颜色等
+Remove all the instruments in the song.
+	删除乐曲中的所有乐器。
+Remove all unused instruments
+	删除所有未使用的乐器
+Remove all unused samples
+	删除所有未使用的采样
+Remove unused empty patterns from the file
+	从文件中删除未使用的空样式
+Cleanup everything in the song (patterns, instruments and samples)
+	清理整首乐曲（样式、乐器和采样）
+Cleanup Song
+	清理乐曲
+Continue search
+	继续查找
+Change the current instrument for entering notes
+	更改输入音符所用的乐器
+Active Instrument
+	当前乐器
+Create a new sample
+	新建采样
+New Sample
+	新建采样
+Load sample from disk
+	从磁盘载入采样
+Import sample
+	导入采样
+Save the current sample to disk
+	将当前采样保存到磁盘
+Save sample
+	保存采样
+Normalize the current sample (full scale)
+	归一化当前采样（满幅）
+Normalize (hold shift to normalize all samples)
+	归一化（按住 Shift 处理所有采样）
+Amplify selection
+	放大选区
+Resample the entire sample or current selection
+	重采样整个采样或当前选区
+Reverse selection
+	反转选区
+Reverse
+	倒放
+Changes the current zoom value
+	更改缩放
+Zoom
+	缩放
+Play the curent pattern from the current position
+	从当前位置播放当前样式
+Play Pattern
+	播放样式
+Play the current pattern from the beginning
+	从头播放当前样式
+Replay Pattern
+	重新播放样式
+Stop playing
+	停止播放
+Enables the recording of notes
+	启用音符录制
+Play a middle C using the current sample
+	用当前采样播放中央 C
+Play sample
+	播放采样
+Create a new pattern
+	新建样式
+Insert Pattern
+	插入样式
+Shrink selection
+	压缩选区
+Silence Sample
+	使采样静音
+Silence
+	静音
+Invert phase
+	反转相位
+Signed/Unsigned conversion
+	有符号/无符号转换
+Create a new instrument
+	新建乐器
+New instrument (hold shift to duplicate)
+	新建乐器（按住 Shift 复制）
+Import instrument
+	导入乐器
+Save the current instrument to disk
+	将当前乐器保存到磁盘
+Save instrument
+	保存乐器
+Play the current instrument
+	播放当前乐器
+Play instrument
+	播放乐器
+Remove DC Offset
+	去除直流偏移
+Remove DC Offset and normalize (hold shift to process all samples)
+	去除直流偏移并归一化（按住 Shift 处理所有采样）
+Enable or disable the envelope loop
+	启用或停用包络循环
+Enable or disable the envelope sustain
+	启用或停用包络延音
+Insert a new point in the envelope at the current location
+	在包络的当前位置插入新点
+Remove the selected point from the envelope
+	从包络中删除所选点
+Refresh the display
+	刷新显示
+Refresh
+	刷新
+Play current row
+	播放当前行
+Play Row
+	播放行
+Defines the default MIDI library used when importing MIDI files
+	设置导入 MIDI 文件时使用的默认 MIDI 音色库
+Rearrange all patterns so that they are sorted in the order list
+	按顺序表重新排列所有样式
+Rearrange Patterns
+	重新排列样式
+Go to row / channel / pattern / order
+	转到行 / 通道 / 样式 / 顺序
+Reset attributes to defaults (useful for creating sample packs)
+	将属性重置为默认值（便于制作采样包）
+Compo Cleanup
+	比赛清理
+Toggle Sample Drawing
+	切换采样手绘
+Add Silence / Create Sample
+	添加静音 / 创建采样
+Toggle overflow paste
+	切换溢出粘贴
+Activates the song text editor
+	打开乐曲文本编辑器
+Add a new DLS sound bank
+	添加新的 DLS 音色库
+Insert a pattern in the order list
+	在顺序表中插入样式
+Remove a pattern from the order list
+	从顺序表中删除样式
+Remove Pattern
+	删除样式
+Record from an external MIDI keyboard
+	从外部 MIDI 键盘录制
+Show or hide channel VU-Meters
+	显示或隐藏通道电平表
+VU-Meters
+	电平表
+Enable or disable envelope carry
+	启用或停用包络延续
+Zxx Macros
+	Zxx 宏
+Show Volume Envelope
+	显示音量包络
+Show Panning Envelope
+	显示声像包络
+Show Pitch/Filter Envelope
+	显示音高/滤波器包络
+Enable or disable the volume envelope
+	启用或停用音量包络
+Enable or disable the panning envelope
+	启用或停用声像包络
+Enable or disable the pitch envelope
+	启用或停用音高包络
+Enable or disable the filter envelope
+	启用或停用滤波器包络
+Expand pattern
+	扩展样式
+Expand Pattern
+	扩展样式
+Shrink Pattern
+	压缩样式
+Displays the help index
+	显示帮助索引
+Help Index
+	帮助索引
+Visit the OpenMPT website
+	访问 OpenMPT 网站
+Visit our list of free web resources!
+	查看我们的免费网络资源列表！
+Show or hide the tree view
+	显示或隐藏树状视图
+Delete everything except the current selection
+	删除选区以外的所有内容
+Trim Sample
+	裁剪采样
+Export the current song to a standard MIDI file
+	将当前乐曲导出为标准 MIDI 文件
+Edit the sample map
+	编辑采样映射
+Toggle visibility of pattern columns
+	切换样式列的显示
+Zoom In
+	放大
+Zoom Out
+	缩小
+Displays the approximate song length
+	显示乐曲的大致长度
+Displays the channel plugins in channel headers
+	在通道标题中显示通道插件
+Show Plugins
+	显示插件
+Go to row, channel, pattern
+	转到行、通道、样式
+Go to row
+	转到行
+Static tuning serialisation failed
+	静态调律序列化失败
+Can't open keybindings file for writing.
+	无法写入快捷键文件。
+Removing unused patterns is not available when using multiple sequences.
+	有多个序列时无法删除未使用的样式。
+Stop all plugin and sample voices
+	停止所有插件和采样的声音
+Stop all hanging plugin and sample voices
+	停止所有悬挂的插件和采样声音
+View the edit history of this module
+	查看此模块的编辑历史
+Show the whole song as a piano roll
+	以钢琴卷帘显示整首乐曲
+Arrange patterns and piano roll segments
+	排列样式和钢琴卷帘片段
+Configure Sample Grid
+	设置采样网格
+Save the active document as template module
+	将当前文档保存为模板模块
+A new OpenMPT version is available. Click the icon for details and installation.
+	OpenMPT 有新版本。点击图标查看详情并安装。
+A new update is available.
+	有新的更新。
+Load instrument envelope from file
+	从文件载入乐器包络
+Save instrument envelope to file
+	将乐器包络保存到文件
+Open a template document
+	打开模板文档
+Open template document
+	打开模板
+Add, remove, mute and manage channels
+	添加、删除、静音和管理通道
+Register plugins and add them to the current module
+	注册插件并添加到当前模块
+Edit global song properties or convert the module to another format
+	编辑乐曲全局属性或将模块转换为其他格式
+Crossfade Loop Points
+	循环点交叉淡化
+Crossfade between loop start and loop end to create seamless sample loops.
+	在循环起点和终点之间交叉淡化，形成无缝循环。
+Tune the sample to a given note.
+	将采样调到指定音符。
+Global VU Meter (Click to reset clip indicator)
+	总电平表（点击重置削波指示）
+Change Stereo Separation
+	更改立体声分离
+Change Stereo Separation / Stereo Width of the sample
+	更改采样的立体声分离 / 宽度
+Exports all the playback data generated by OPL instruments
+	导出 OPL 乐器产生的所有播放数据
+Current Mapping
+	当前映射
+Active
+	启用
+Capture
+	捕获
+Pattern Record
+	样式录制
+MIDI Learn
+	MIDI 学习
+Event
+	事件
+Controller
+	控制器
+Parameter
+	参数
+Tuning Properties
+	调律属性
+Tuning
+	调律
+Tuning Type
+	调律类型
+Group Size
+	组大小
+Group Ratio
+	组比例
+Finetune Steps
+	微调步数
+Multiply all ratios by
+	所有比例乘以
+Apply
+	应用
+Select all
+	全选
+Invert Selection
+	反转选择
+Solo
+	独奏
+Store
+	存储
+Move
+	移动
+Chain
+	链
+Node
+	节点
+Audio
+	音频
+Automation Graph
+	自动化曲线
+Search
+	搜索
+Scale envelope times (x axis) by
+	包络时间（x 轴）缩放
+Scale envelope values (y axis) by
+	包络数值（y 轴）缩放
+Offset envelope values (y axis) by
+	包络数值（y 轴）偏移
+Copy Preset
+	复制预设
+Paste Preset
+	粘贴预设
+Load Preset / Bank
+	载入预设 / 音色库
+Save Preset / Bank
+	保存预设 / 音色库
+Go to Instrument
+	转到乐器
+Create instrument from plugin
+	从插件创建乐器
+Randomize Parameters
+	随机化参数
+Rename Plugin
+	重命名插件
+Info
+	信息
+Inputs
+	输入
+Outputs
+	输出
+Bypass Plugin
+	旁通插件
+Record Parameter Changes
+	录制参数变化
+Base octave +{} chord {}
+	基准八度 +{} 和弦 {}
+Base octave +{} {}
+	基准八度 +{} {}
+Stop base octave +{} chord {}
+	停止 基准八度 +{} 和弦 {}
+Stop base octave +{} {}
+	停止 基准八度 +{} {}
+Base octave chord {}
+	基准八度 和弦 {}
+Base octave {}
+	基准八度 {}
+Stop base octave chord {}
+	停止 基准八度 和弦 {}
+Stop base octave {}
+	停止 基准八度 {}
+Set octave {}
+	设置八度 {}
+Set Octave {}
+	设置八度 {}
+Set volume digit {}
+	设置音量数字 {}
+Set instrument digit {}
+	设置乐器数字 {}
+Effect Parameter Digit {}
+	效果参数数字 {}
+Set Edit Step to {}
+	将编辑步长设为 {}
+Pattern index digit {}
+	样式编号数字 {}
+Wipe selection
+	清空选区
+Copy pattern data
+	复制样式数据
+Cut pattern data
+	剪切样式数据
+Paste pattern data
+	粘贴样式数据
+Mix-paste pattern data
+	混合粘贴样式数据
+Select all pattern data
+	选择所有样式数据
+Tile Windows Horizontally
+	横向平铺窗口
+Tile Windows Vertically
+	纵向平铺窗口
+Go to row/channel
+	转到行/通道
+Interface language
+	界面语言
+(restart required)
+	（需重启）
+Scopes
+	示波器
+Undo {!}
+	撤销 {}
+Redo {!}
+	重做 {}
+Default ({!})
+	默认（{}）
+Insert {!} (Selection)
+	插入{}（选区）
+Insert {!} (All Channels)
+	插入{}（所有通道）
+Insert {!} (Selection, Global)
+	插入{}（选区，全局）
+Insert {!} (All Channels, Global)
+	插入{}（所有通道，全局）
+Insert {} Rows
+	插入 {} 行
+Delete {!} (Selection)
+	删除{}（选区）
+Delete {!} (All Channels)
+	删除{}（所有通道）
+Delete {!} (Selection, Global)
+	删除{}（选区，全局）
+Delete {!} (All Channels, Global)
+	删除{}（所有通道，全局）
+Delete {} Rows
+	删除 {} 行
+Key setup for {!}
+	{} 的按键设置
+May conflict with {!} in {!}
+	可能与{2}中的“{1}”冲突
+Conflicts with {!} in same context
+	与同一场合的“{}”冲突
+{!} must be a modifier (Shift/Ctrl/Alt), but you chose {}
+	{} 必须是修饰键（Shift/Ctrl/Alt），但你选择了 {}
+New shortcut ({}) has the same key combination as {!} in {!}.\nDo you want to delete the other shortcut, only keeping the new one?
+	新快捷键（{1}）与{3}中的“{2}”组合相同。\n是否删除另一个快捷键，只保留新的？
+The file '{}' exists but can't be read.
+	文件“{}”存在，但无法读取。
+The file '{}' does not exist.
+	文件“{}”不存在。
+New name for {}:
+	{} 的新名称：
+Enter new value for {}
+	输入 {} 的新数值
+Enter new position of {!}
+	输入 {} 的新位置
+Vendor: {}
+	厂商：{}
+Missing External Samples - {}
+	缺失的外部采样 - {}
+Modified External Samples - {}
+	已修改的外部采样 - {}
+{} - Sound Bank Information
+	{} - 音色库信息
+{} - Confirmation
+	{} - 确认
+{} - Bypass
+	{} - 旁通
+OpenMPT / Chromatic ({})
+	OpenMPT / 半音阶（{}）
+Tuning '{}' is used by instruments. Remove anyway?
+	有乐器正在使用调律“{}”。仍要删除吗？
+Remove tuning '{}'?
+	删除调律“{}”？
+Sequence: {}
+	序列：{}
+{!} (No Record Group)
+	{}（无录制组）
+{!} (Record Group 1)
+	{}（录制组 1）
+{!} (Record Group 2)
+	{}（录制组 2）
+{!} (Marked for Removal)
+	{}（标记为删除）
+Detune 2: {}
+	失谐 2：{}
+SSG-EG mode {}: {!}
+	SSG-EG 模式 {}：{}
+faster < {} > slower
+	更快 < {} > 更慢
+{!} (the whole instrument is another {} dB quieter)
+	{}（整个乐器再降低 {} dB）
+fades {} to silence
+	在 {} 内衰减至无声
+{!}: off
+	{}：关
+{!}. Drag up or down or turn the wheel: strength, right-click: remove
+	{}。上下拖动或滚动滚轮：强度，右键：删除
+{!} is now On
+	{}已开启
+{!} is now Off
+	{}已关闭
+Trim around loop points
+	裁剪循环点以外部分
+{!} into Left channel
+	{}到左声道
+{!} into Right channel
+	{}到右声道
+{!} (Insert)
+	{}（插入）
+{} ({} effectively)
+	{}（实际为 {}）
+{} ticks
+	{} tick
+{} rows
+	{} 行
+{} times
+	{} 次
+{} (Center)
+	{}（居中）
+{!} (put the value in # on the next row)
+	{}（在下一行用 # 填写数值）
+{!}, operator {} = {}
+	{}，算子 {} = {}
+{!}, all operators = {}
+	{}，所有算子 = {}
+{!}, operator {}
+	{}，算子 {}
+{!}, all operators
+	{}，所有算子
+{!} envelope has no points
+	{}包络没有点
+{!}, sustain loop start
+	{}，延音循环起点
+{!}, sustain loop end
+	{}，延音循环终点
+{!}, loop start
+	{}，循环起点
+{!}, loop end
+	{}，循环终点
+{!}, release node
+	{}，释放点
+{!} (Multiple Patterns)
+	{}（多个样式）
+{!} (Multiple Channels)
+	{}（多个通道）
+Auto-saving {}...
+	正在自动保存 {}...
+continue
+	继续
+ignore
+	忽略
+multiplier
+	倍频
+waveform
+	波形
+attack
+	起音
+decay
+	衰减
+release
+	释放
+feedback
+	反馈
+undefined
+	未定义
+smooth
+	平滑
+semitones
+	半音
+random
+	随机
+unused
+	未使用
+unknown
+	未知
+Instrument Library
+	乐器库
+Snap: {!}
+	吸附：{}
+{}-bit {!}, len: {}
+	{} 位{}，长度：{}
+mono
+	单声道
+stereo
+	立体声
+OpenFMT would like to check for updates now, proceed?
+	OpenFMT 想立即检查更新，是否继续？
+Note: In the future, OpenFMT will check for updates {!}. If you do not want this, you can disable update checks in the setup.
+	注意：今后 OpenFMT 会{}检查更新。如不需要，可在设置中关闭。
+on every program start
+	每次启动时
+every day
+	每天
+every {} days
+	每 {} 天
+{!} ({} taps)
+	{}（{} 抽头）
+{!} + Low-Pass ({} taps)
+	{} + 低通（{} 抽头）
+{!} + Low-Pass
+	{} + 低通
+Alternative
+	备选
+unchanged
+	不变
+Parameter value: {}
+	参数值：{}
+Chn:{}; Vol:{}; Mac:{}; Cut:{}; Res:{}; Pan:{}
+	通道:{}; 音量:{}; 宏:{}; 截止:{}; 共振:{}; 声像:{}
+Bass
+	贝斯
+Lead
+	主音
+Woodwind
+	木管
+Strings
+	弦乐
+Organ
+	风琴
+Kick
+	底鼓
+Snare
+	军鼓
+Hi-hat
+	踩镲
+Percussion
+	打击乐
+To YM2612
+	转为 YM2612
+To YM2151
+	转为 YM2151
+To YM2414
+	转为 YM2414
+OPL instruments are not supported by this format.
+	此格式不支持 OPL 乐器。
+External samples are not supported.
+	不支持外部采样。
+Plugin not found: {}
+	找不到插件：{}
+Unable to load sample: {}
+	无法载入采样：{}
+Unable to load sample {}: {}
+	无法载入采样 {}：{}
+Unable to save sample: {}
+	无法保存采样：{}
+Unable to open instrument: {}
+	无法打开乐器：{}
+Unknown sample format.
+	未知的采样格式。
+Sample has been truncated!
+	采样已被截断！
+WARNING: Order list has been trimmed!
+	警告：顺序表已被缩短！
+WARNING: Cannot merge Sequence {} (too long!)
+	警告：无法合并序列 {}（过长！）
+Skip and stop order list items (+++ and ---) are not saved in XM files.
+	顺序表中的跳过和停止项（+++ 和 ---）不会保存到 XM 文件。
+This instrument references too many samples, only the first {} will be exported.
+	此乐器引用的采样过多，只会导出前 {} 个。
+Instrument {} references too many samples, only the first {} will be exported.
+	乐器 {} 引用的采样过多，只会导出前 {} 个。
+Warning: Pattern {} was resized from {} to {} rows.
+	警告：样式 {} 已从 {} 行调整为 {} 行。
+Too much pattern data! Writing patterns failed starting from pattern {}.
+	样式数据过多！从样式 {} 开始写入失败。
+Too much sample data! Writing samples failed starting from sample {}.
+	采样数据过多！从采样 {} 开始写入失败。
+Some compressed samples could not be loaded because they use an unsupported codec.
+	部分压缩采样使用了不支持的编解码器，无法载入。
+The module contains {} patterns but only {} patterns can be loaded in this OpenMPT version.
+	模块包含 {} 个样式，但此版本 OpenMPT 只能载入 {} 个。
+This module has more than 16 ({}) sample channels, which is not supported by Scream Tracker 3.
+	此模块的采样通道超过 16 个（{}），Scream Tracker 3 不支持。
+This module has more than 9 ({}) OPL channels, which is not supported by Scream Tracker 3.
+	此模块的 OPL 通道超过 9 个（{}），Scream Tracker 3 不支持。
+The loaded file was made with a more recent OpenMPT or OpenFMT version and this version may not be able to load all the features or play the file correctly.
+	文件由更新版本的 OpenMPT 或 OpenFMT 创建，当前版本可能无法载入全部功能或正确播放。
+The file informed that it is incompatible with this version of OpenMPT. Loading was terminated.
+	文件声明与此版本 OpenMPT 不兼容。已中止载入。
+Could not load the USF library {}. Keep it in the same folder as the song.
+	无法载入 USF 库 {}。请将其与乐曲放在同一文件夹。
+2SF library not found: {}
+	找不到 2SF 库：{}
+Warning: This track references sample slots higher than 31. Such samples cannot be saved in the MOD format, and thus the notes will not sound correct. Use the Cleanup tool to rearrange and remove unused samples.
+	警告：此乐曲使用了 31 以上的采样槽。MOD 格式无法保存这些采样，音符会发声不正确。请用“清理”重新排列采样并删除未使用的采样。
+Warning: This track contains at least one pattern after the highest pattern number referred to in the sequence. Such patterns are not saved in the MOD format.
+	警告：此乐曲至少有一个样式排在序列所用最大编号之后。这些样式不会保存到 MOD 格式。
+{} ct
+	{} ct
+{} Hz
+	{} Hz
+2nd note
+	第 2 音
+3rd note
+	第 3 音
+As in the segment
+	与片段相同
+Bar, beat and time
+	小节、拍和时间
+Beats per bar
+	每小节拍数
+Clear Pitch Curve
+	清除音高曲线
+Clear pitch curve
+	清除音高曲线
+Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.
+	在音符上方点击：添加点。  拖动：移动。  右键：删除。  Alt：半音之间。  Ctrl+拖动：选择音符。
+Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu.
+	点击：添加音符。  右键：删除。  Ctrl+拖动：选择。  Shift+拖动：复制。  Ctrl+右键：菜单。
+Convert to Notes
+	转换为音符
+Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.
+	双击轨道：新片段。  将乐器、采样或音频文件拖到轨道上。  右键：菜单。
+Draw pitch over the notes: click adds a point, the right button erases (P)
+	在音符上绘制音高：点击添加点，右键删除（P）
+Edit Instrument
+	编辑乐器
+End After the Last Segment
+	在最后一个片段后结束
+Everything about the selected notes: instrument, pan, vibrato, arpeggio (Enter)
+	所选音符的全部属性：乐器、声像、颤音、琶音（Enter）
+FamiTracker songs always play their patterns.
+	FamiTracker 乐曲始终播放其样式。
+Fine Pitch
+	微调
+Fine pitch
+	微调
+Glide Time
+	滑动时间
+Glide from the Previous Note
+	从前一个音符滑入
+Glide time
+	滑动时间
+Glide: new attack, slides from the previous note
+	滑音：重新起音，从前一个音符滑入
+Grid step. Hold Alt to ignore the grid
+	网格步长。按住 Alt 忽略网格
+How the note comes from the previous one: selected notes or new ones (S)
+	与前一个音符的连接方式：所选音符或新音符（S）
+Hz
+	Hz
+Legato
+	连音
+Legato: the previous note goes on
+	连音：前一个音符继续
+Loop from This Bar
+	从此小节循环
+Mouse and keys
+	鼠标和按键
+No Slide
+	无滑音
+No instruments yet
+	还没有乐器
+No slide
+	无滑音
+Nothing found
+	未找到
+Octave Down
+	降低八度
+Octave Up
+	升高八度
+Off: the song has no patterns, its length follows the segments
+	关：乐曲没有样式，长度由片段决定
+Other Parts
+	其他声部
+Pattern Track
+	样式轨道
+Pitch Curve
+	音高曲线
+Play from Here
+	从此处播放
+Play or pause (Space)
+	播放或暂停（空格）
+Show the instrument list
+	显示乐器列表
+Show the notes of other segments playing here (G)
+	显示此处其他片段的音符（G）
+Slide from the Previous Note
+	从前一个音符滑音
+Slide: Glide
+	滑音：重新起音
+Slide: Legato
+	滑音：连音
+Slide: Off
+	滑音：关
+Song Ends Here
+	乐曲在此结束
+Step
+	步长
+Tempo at the start of the song, BPM
+	乐曲开始时的速度，BPM
+Tempo at the start of the song. The wheel changes it too
+	乐曲开始时的速度，也可用滚轮更改
+The view follows the playing position (F)
+	视图跟随播放位置（F）
+Use for Selected Notes
+	用于所选音符
+Use for the Whole Segment
+	用于整个片段
+Vib. Speed
+	颤音速度
+beats
+	拍
+semit.
+	半音
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	轨道\n双击：新片段。  Ctrl+拖动：关联副本。\n拖动右边缘：重复。  音频上按 Shift 拖动：拉伸。\n拖动轨道名称：移动。  双击名称：重命名。\n\n音符\n点击：添加。  右键：删除。  Ctrl+拖动：选择。  Shift+拖动：复制。\n右边缘：长度。  方向键：移动，按 Shift 移动八度。\nS：滑音。  L：连音。  P：音高曲线。  Q：量化。  Enter：属性。\nG：其他片段的音符。  Z：显示全部。  Ctrl+右键：菜单。\n\n乐器\n点击：新音符的乐器。  双击：整个片段的乐器。\n拖到轨道：新片段，拖到片段：替换。\n\n滚轮：滚动，Shift：横向，Ctrl：缩放。  中键：平移。  Alt：不吸附。
+Method: {}%
+	算法：{}%
+Method: Fast
+	算法：快速
+Method: Smooth
+	算法：平滑
+Method: Sharp
+	算法：清晰
+Fast: while playing
+	快速：边播放边处理
+Sharp: drums, plucks
+	清晰：鼓、拨弦
+Smooth: voice, chords, mixes
+	平滑：人声、和弦、混音
+Channel {}
+	通道 {}
+Off
+	关
+Parameter {}
+	参数 {}
+Center
+	居中
+Dry / Wet
+	Dry / Wet
+Timeline -
+	时间线 -
+(no instrument)
+	（无乐器）
+Timeline segments need the OpenFMT song format (.fmt).\nConvert this module?
+	时间线片段需要 OpenFMT 乐曲格式（.fmt）。\n是否转换此模块？
+Track {}
+	轨道 {}
+Select a segment to edit it
+	选择一个片段进行编辑
+Pattern row
+	样式行
+Duplicate\tCtrl+D
+	复制一份\tCtrl+D
+Make Unique
+	设为独立
+Split Here
+	在此处拆分
+Change Target
+	更改目标
+Stretch x2
+	拉伸 2 倍
+Stretch x1/2
+	压缩一半
+Delete\tDel
+	删除\tDel
+Segment name
+	片段名称
+Not through these effects
+	不经过这些效果
+. Click to fix the order.
+	。点击可修正顺序。
+Also plays on other tracks, not through these effects
+	也在其他轨道上播放，不经过这些效果
+New Segment
+	新建片段
+New Empty Pattern
+	新建空样式
+New Pattern Segment
+	新建样式片段
+New Audio from File
+	从文件新建音频
+New Audio from Sample
+	从采样新建音频
+New Automation Graph
+	新建自动化曲线
+New Graph for Last Touched
+	为最近调整的参数新建曲线
+Paste at Cursor\tCtrl+V
+	粘贴到光标处\tCtrl+V
+Effects
+	效果
+Rename Track
+	重命名轨道
+Delete Track
+	删除轨道
+Track name
+	轨道名称
+Insert Empty Pattern After
+	在后面插入空样式
+Repeat Pattern
+	重复样式
+Remove from Order
+	从顺序表移除
+: Volume
+	：音量
+: Panning
+	：声像
+: Filter Cutoff
+	：滤波器截止
+: Filter Resonance
+	：滤波器共振
+: Operator {} Level
+	：算子 {} 电平
+Master Volume
+	总音量
+(removed)
+	（已删除）
+Value ({} to {}{})
+	数值（{} 到 {}{}）
+Lowest tempo of the graph, BPM
+	曲线的最低速度，BPM
+Highest tempo of the graph, BPM
+	曲线的最高速度，BPM
+Hold
+	保持
+{} - {} BPM
+	{} - {} BPM
+Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select.
+	点击：添加点。  线段中间：弯曲。  双击：精确数值。  右键：删除。  Ctrl+拖动：选择。
+(no sample)
+	（无采样）
+Sample {}
+	采样 {}
+Fit to Beats
+	对齐到拍
+Fit: {} beats
+	对齐：{} 拍
+Pitch: {}
+	音高：{}
+Pitch: tempo
+	音高：随速度
+Keep Pitch
+	保持音高
+Speed: {}%
+	速度：{}%
+Speed: tempo
+	速度：随乐曲
+Volume: {}%
+	音量：{}%
+Drag the line: volume.  Its ends: fades.  Shift+drag the right edge of the segment: stretch.
+	拖动线条：音量。  两端：淡化。  Shift+拖动片段右边缘：拉伸。
+Cannot open the file:
+	无法打开文件：
+This is not an audio file the tracker can read:
+	无法识别的音频文件：
+Pitch, semitones
+	音高，半音
+Pitch, semitones (changes the speed too)
+	音高，半音（同时改变速度）
+Length of the whole sample, beats\n(the speed follows the tempo)
+	整个采样的长度，拍\n（播放速度跟随乐曲速度）
+Length of the whole sample, beats\n(speed and pitch follow the tempo)
+	整个采样的长度，拍\n（播放速度和音高跟随乐曲速度）
+Speed, % (the pitch stays)
+	速度，%（音高不变）
+Volume of the segment, %
+	片段音量，%
+Too many channels: {} will not play
+	通道过多：{} 不会发声
+Double-click: open in the pattern editor.  Tempo, speed and jumps come from the main pattern track.
+	双击：在样式编辑器中打开。  速度和跳转由主样式轨道决定。
+Edit Pattern
+	编辑样式
+Pan
+	声像
+Follow
+	跟随
+Snap
+	吸附
+Beat/{}
+	1/{} 拍
+Note Cut
+	音符切断
+Note Off
+	音符关
+Note Fade
+	音符淡出
+Master effects
+	总线效果
+Use a more recent mixmode to see dB offsets.
+	使用较新的混音模式才能显示 dB。
+Feature is not available in the {} format.
+	{} 格式不支持此功能。
+Click button multiple times to tap in the desired tempo.
+	多次点击按钮以敲出所需速度。
+Send bus {}
+	发送总线 {}
+Default
+	默认
+Add Effect
+	添加效果
++ Add effect
+	+ 效果
+Bypass
+	旁通
+Sidechain input
+	侧链输入
+→  Channel {}
+	→  通道 {}
+Audio outputs
+	音频输出
+Move Up
+	上移
+Move Down
+	下移
+Wet Subtract
+	减去 Wet
+Dry Subtract
+	减去 Dry
+Mix Subtract
+	减去混合
+Middle Subtract
+	减去中央
+LR Balance
+	左右平衡
+Mix Mode
+	混合模式
+Gain
+	增益
+Expand Dry/Wet
+	扩展 Dry/Wet
+Dry Mix
+	Dry 混合
+Auto-Suspend
+	自动挂起
+The plugin could not switch its sidechain input.
+	插件无法切换其侧链输入。
+The plugin could not switch this audio output.
+	插件无法切换此音频输出。
+Effect name
+	效果名称
+There is no free plugin slot for this effect.
+	没有可用于此效果的空插槽。
+There are not enough free plugin slots after the instrument.
+	乐器之后的空插槽不足。
+Move Effects
+	移动效果
+Rows/Beat
+	行/拍
+Octave 9
+	八度 9
+Octave {}
+	八度 {}
+Templates
+	模板
+No MIDI input devices found
+	未找到 MIDI 输入设备
+Play From Start
+	从头播放
+Channel Settings
+	通道设置
+Per page
+	每页
+Fit window
+	适合窗口
+This song has no instruments.
+	此乐曲没有乐器。
+Send
+	发送
+Send {}: {}%
+	发送 {}：{}%
+Instrument {}
+	乐器 {}
+Instrument Send
+	乐器发送
+By width
+	按宽度
+Line
+	线条
+Filled
+	填充
+Dots
+	点
+As the screen shows
+	与屏幕一致
+Time window
+	时间窗口
+Shape
+	形状
+Line thickness
+	线条粗细
+Frame rate
+	帧率
+Standing wave
+	稳定波形
+Auto gain
+	自动增益
+Show level
+	显示电平
+Full Screen	Esc
+	全屏\tEsc
+Hide Oscilloscopes
+	隐藏示波器
+None
+	无
+Edit Sample
+	编辑采样
+Map All Notes to Sample {}
+	所有音符映射到采样 {}
+Map All Notes to {}
+	所有音符映射到 {}
+Transpose Map Up
+	映射上移
+Transpose Map Down
+	映射下移
+Map Notes
+	映射音符
+Map Samples
+	映射采样
+Reset Note Map
+	重置音符映射
+Transpose Samples
+	移调采样
+Remove Sample Assocations
+	删除采样关联
+Transpose Map
+	移调映射
+Enter Instrument
+	输入乐器
+Enter Note
+	输入音符
+no sample
+	无采样
+sample {} at {}
+	采样 {}，{}
+Continue
+	继续
+Disabled
+	停用
+Channel default
+	按通道
+Force lowpass
+	强制低通
+Force highpass
+	强制高通
+MIDI volume
+	MIDI 音量
+Dry/Wet ratio
+	Dry/Wet 比例
+Mapped
+	映射
+No Change
+	不更改
+Instrument Import
+	导入乐器
+Replace Instrument
+	替换乐器
+Create a new instrument to enable instrument mode.
+	新建乐器以启用乐器模式。
+Insert Instrument (Hold Shift to duplicate)
+	插入乐器（按住 Shift 复制）
+Import Instrument
+	导入乐器
+Play Instrument
+	播放乐器
+Tempo Range: {} - {}
+	速度范围：{} - {}
+Only available in MPTM format
+	仅限 MPTM 格式
+{} ticks (Higher value <-> Faster fade out)
+	{} tick（数值越大，淡出越快）
+Only available in IT / MPTM format
+	仅限 IT / MPTM 格式
+To enable, clear Plugin volume command bug emulation flag from Song Properties
+	要启用，请在乐曲属性中关闭插件音量命令错误模拟
+{}{}% volume variation
+	音量变化 {}{}%
+{}{} panning variation
+	声像变化 {}{}
+{}{} cutoff variation
+	截止变化 {}{}
+{}{} resonance variation
+	共振变化 {}{}
+No Plugin Loaded
+	未载入插件
+Set Name
+	设置名称
+Set Filename
+	设置文件名
+Set Fade Out
+	设置淡出
+Set Global Volume
+	设置全局音量
+Toggle Panning
+	切换声像
+Set Panning
+	设置声像
+Set New Note Action
+	设置新音符动作
+Set Duplicate Check Type
+	设置重复检查
+Set Duplicate Check Action
+	设置重复时的动作
+Set MIDI Program
+	设置 MIDI 音色
+Set MIDI Bank
+	设置 MIDI 音色库
+Set MIDI Channel
+	设置 MIDI 通道
+Set Resampling
+	设置重采样
+Set Plugin
+	设置插件
+Remove sample associations of this instrument?
+	删除此乐器的采样关联？
+Set Pitch/Pan Separation
+	设置音高/声像分离
+Set Pitch/Pan Center
+	设置音高/声像中心
+Set Ramping
+	设置斜坡
+Toggle Cutoff
+	切换截止
+Toggle Resonance
+	切换共振
+Set Filter Mode
+	设置滤波模式
+Set Volume Random Variation
+	设置音量随机变化
+Set Panning Random Variation
+	设置声像随机变化
+Set Cutoff Random Variation
+	设置截止随机变化
+Set Resonance Random Variation
+	设置共振随机变化
+Set Cutoff
+	设置截止
+Set Resonance
+	设置共振
+Reset Tuning
+	重置调律
+Set Tuning
+	设置调律
+Set Velocity Handling
+	设置力度处理
+Set Volume Handling
+	设置音量处理
+Set Pitch Wheel Depth
+	设置弯音轮范围
+Set Pitch/Tempo Lock
+	设置音高/速度锁定
+Control Tunings
+	管理调律
+Save Instrument
+	保存乐器
+Reset Note Mapping
+	重置音符映射
+Edit Sample Map
+	编辑采样映射
+Duplicate Instrument
+	复制乐器
+Remove All Samples
+	移除所有采样
+Transpose Samples / Reset Map
+	移调采样 / 重置映射
+Half sine
+	半正弦
+Multiplier
+	倍频
+Attack
+	起音
+Decay
+	衰减
+Sustain level
+	延音电平
+Release
+	释放
+Feedback
+	反馈
+Detune
+	失谐
+Fade
+	淡出
+Rate scale
+	速率缩放
+Lock
+	锁定
+Out
+	输出
+Operator {}: heard
+	算子 {}：可听见
+Operator {}: changes the tone
+	算子 {}：改变音色
+fades
+	渐弱
+to silence
+	直到无声
+holds while the key is down
+	按住按键时保持
+key off
+	松开按键
+Attack {},  decay {},  sustain {},  release {}
+	起音 {}，  衰减 {}，  延音 {}，  释放 {}
+Brightness
+	亮度
+Semitones
+	半音
+Fine tune
+	微调
+mode {}
+	模式 {}
+Detune 2
+	失谐 2
+Tremolo (LFO)
+	震音（LFO）
+Fixed Hz
+	固定 Hz
+Follow note
+	跟随音符
+Fixed note
+	固定音符
+Set chip LFO
+	设置芯片 LFO
+Fine ratio
+	精细比例
+EG shift
+	EG 偏移
+LFO rate
+	LFO 速率
+AM depth
+	AM 深度
+PM depth
+	PM 深度
+LFO wave
+	LFO 波形
+To OPL3
+	转为 OPL3
+To OFM8
+	转为 OFM8
+Key scaling
+	键盘缩放
+Random leaves this operator and the scheme exactly as they are
+	随机时保持此算子和算法不变
+Copy the sound of this operator. Or drag an operator onto another with Ctrl
+	复制此算子的声音。也可按住 Ctrl 将算子拖到另一个上
+Paste the copied sound into this operator. Works between instruments too
+	将复制的声音粘贴到此算子，也可跨乐器使用
+Envelope sliders, key scaling, vibrato and tremolo
+	包络、键盘缩放、颤音和震音
+Total Level
+	总电平
+Rate Scale
+	速率缩放
+Attack Rate
+	起音速率
+Decay Rate
+	衰减速率
+Sustain Rate
+	延音速率
+Sustain Level
+	延音电平
+Release Rate
+	释放速率
+Tone
+	音调
+Tone+Noise
+	音调+噪声
+Env tone
+	包络音调
+Env noise
+	包络噪声
+Env tone+noise
+	包络音调+噪声
+Env only
+	仅包络
+Tone 1
+	音调 1
+Tone 2
+	音调 2
+Tone 3
+	音调 3
+Noise period
+	噪声周期
+Loop from here
+	从此处循环
+Release here
+	在此处释放
+No loop
+	无循环
+No release
+	无释放
+End macro here
+	宏在此结束
+Clear macro
+	清除宏
+{} cents
+	{} 音分
+Level
+	电平
+Volume sets
+	音量控制
+Voice gain
+	声部增益
+Loudness of the whole voice
+	整个声部的响度
+Volume curve
+	音量曲线
+Clipping
+	削波
+Whole voice
+	整个声部
+Strength of links
+	连接强度
+Linear
+	线性
+Select Previous Order
+	选择上一个顺序项
+Select Next Order
+	选择下一个顺序项
+No Instrument
+	无乐器
+Pattern limit of the {} format ({} patterns) has been reached.
+	已达到 {} 格式的上限（{} 个样式）。
+Duplicate Patterns
+	复制样式
+There are not enough empty orders left to merge the selected patterns into.
+	空的顺序项不足，无法合并所选样式。
+There are not enough empty patterns left to merge the selected patterns into.
+	空的样式不足，无法合并所选样式。
+New pattern length
+	新样式长度
+There are not enough empty patterns or order lists for this operation.
+	空的样式或顺序表不足，无法执行此操作。
+Volume Bars
+	音量条
+Oscilloscope
+	示波器
+Oscilloscope Height
+	示波器高度
+Compact Columns
+	紧凑列
+Show Instrument Column
+	显示乐器列
+Show Volume Column
+	显示音量列
+Show Effect Column
+	显示效果列
+Show Extra Effect Columns
+	显示额外效果列
+Play Pattern (Shift-click to play song from cursor)
+	播放样式（按 Shift 从光标处播放乐曲）
+Replay Pattern (Shift-click to play song from start of pattern)
+	重新播放样式（按 Shift 从样式开头播放乐曲）
+Metronome
+	节拍器
+Compact Columns: hide unused columns
+	紧凑列：隐藏未使用的列
+Next Pattern
+	下一个样式
+Previous Pattern
+	上一个样式
+Toggle Loop Pattern
+	切换样式循环
+Toggle Overflow Paste
+	切换溢出粘贴
+Duplicate Pattern
+	复制样式
+Merge Patterns
+	合并样式
+Order {},
+	顺序 {}，
+Order selection {} to {}
+	已选顺序 {} 到 {}
+Skip
+	跳过
+Pattern {}
+	样式 {}
+Insert Patterns
+	插入样式
+Remove Patterns
+	删除样式
+Copy Patterns
+	复制样式
+Cut Patterns
+	剪切样式
+Paste Patterns
+	粘贴样式
+Create New Pattern
+	新建样式
+Copy Pattern
+	复制样式
+Paste Pattern
+	粘贴样式
+Sequences
+	序列
+Sequence {}
+	序列 {}
+Duplicate current sequence
+	复制当前序列
+Create empty sequence
+	新建空序列
+Delete current sequence
+	删除当前序列
+Split sub songs into sequences
+	将子乐曲拆分为序列
+Transition at end of current pattern
+	在当前样式结束时切换
+Transition at end of current measure
+	在当前小节结束时切换
+Transition at end of current beat
+	在当前拍结束时切换
+Transition at end of current row
+	在当前行结束时切换
+Queue Pattern
+	将样式加入队列
+No sub songs have been found in this sequence.
+	此序列中没有子乐曲。
+The order list contains separator items.\nDo you want to split the sequence at the separators into multiple song sequences?
+	顺序表包含分隔项。\n是否在分隔处将序列拆分为多个序列？
+Remove sequence {}: {}?
+	删除序列 {}：{}？
+(Copy)
+	（副本）
+Lock Playback to Selection
+	仅在选区内播放
+Unlock Playback
+	取消播放锁定
+Copy Orders
+	复制顺序项
+Insert Separator
+	插入分隔项
+Auto
+	自动
+Bidi
+	往返
+Freq. (Hz)
+	频率（Hz）
+Ramp Up
+	上升斜坡
+Ramp Down
+	下降斜坡
+Open Template
+	打开模板
+Stream Export (WAV, FLAC, MP3, etc.)
+	导出音频（WAV、FLAC、MP3 等）
+Pause / Resume
+	暂停 / 继续
+Play from Start
+	从头播放
+Approximate Real BPM
+	实际 BPM（约）
+Show Main Toolbar
+	显示主工具栏
+Show Tree View
+	显示树状视图
+Tree View on Left
+	树状视图在左侧
+Lock Toolbar
+	锁定工具栏
+File Icons
+	文件图标
+Edit Icons
+	编辑图标
+Play / Record Icons
+	播放 / 录制图标
+Base Octave
+	基准八度
+Rows Per Beat
+	每拍行数
+Misc Icons
+	其他图标
+VU Meters
+	电平表
+Main Toolbar Items
+	主工具栏项目
+No items found
+	未找到
+No Plugin
+	无插件
+Modern (accurate)
+	现代（精确）
+Compatible
+	兼容
+Find / Replace
+	查找 / 替换
+Estimate Song Length
+	估算乐曲长度

@@ -1,3 +1,3095 @@
 # OpenFMT: Deutsch
 # English line, then the translation after a tab. {} stands for a number or a name; {1}, {2} change the order.
 
+The following external samples could not be found.\nDouble-click an entry to set its new file location.\nClick "Scan Folder" to search for matching filenames of all missing samples in a folder.
+	Die folgenden externen Samples wurden nicht gefunden.\nDoppelklick auf einen Eintrag legt den neuen Speicherort fest.\n„Ordner durchsuchen“ sucht in einem Ordner nach passenden Dateinamen aller fehlenden Samples.
+Scan Folder
+	Ordner durchsuchen
+Cleanup
+	Aufräumen
+Cancel
+	Abbrechen
+Patterns
+	Patterns
+Remove unused
+	Unbenutzte entfernen
+Remove all
+	Alle entfernen
+Rearrange
+	Neu ordnen
+Remove duplicates
+	Duplikate entfernen
+Orders / Sequences
+	Orders / Sequenzen
+Merge sequences
+	Sequenzen zusammenführen
+Remove all orders
+	Alle Orders entfernen
+Samples
+	Samples
+Remove unused sample data
+	Unbenutzte Sampledaten entfernen
+Instruments
+	Instrumente
+Remove all (convert to samples)
+	Alle entfernen (in Samples umwandeln)
+Plugins
+	Plugins
+Miscellaneous
+	Verschiedenes
+Reset all variables
+	Alle Variablen zurücksetzen
+Remove unused channels
+	Unbenutzte Kanäle entfernen
+Presets
+	Presets
+Remove all unused stuff
+	Alles Unbenutzte entfernen
+Create samplepack
+	Samplepaket erstellen
+Keyboard Split Settings
+	Einstellungen für geteilte Tastatur
+Split Note
+	Trennnote
+Instrument
+	Instrument
+Volume
+	Lautstärke
+Transpose
+	Transponieren
+Enabling instrument, volume or octave change will enable the keyboard split feature. These options are applied to the lower section of the keyboard.
+	Eine Änderung von Instrument, Lautstärke oder Oktave schaltet die Tastaturteilung ein. Diese Einstellungen gelten für den unteren Teil der Tastatur.
+Sample Generator
+	Sample-Generator
+Mathematical Formula
+	Mathematische Formel
+Sample Parameters
+	Sample-Parameter
+Sample Length
+	Sample-Länge
+Sample Frequency
+	Sample-Frequenz
+Sample Length in Seconds
+	Sample-Länge in Sekunden
+Clipping Options
+	Übersteuerung
+Normalize - All values are accepted and normalized.
+	Normalisieren – alle Werte sind erlaubt und werden normalisiert.
+Clip - Values in [-1,1] are accepted, other values are clipped.
+	Abschneiden – Werte in [-1,1] sind erlaubt, andere werden abgeschnitten.
+Overflow - Values in [-1,1] are accepted, other values are wrapped around.
+	Überlauf – Werte in [-1,1] sind erlaubt, andere laufen um.
+Sample Generator Presets
+	Voreinstellungen des Sample-Generators
+Name
+	Name
+Expression
+	Ausdruck
+Remove
+	Entfernen
+Add
+	Hinzufügen
+Mix Samples
+	Samples mischen
+Amplify source by
+	Quelle verstärken um
+Amplify clipboard by
+	Zwischenablage verstärken um
+Offset clipboard by
+	Zwischenablage verschieben um
+Unit
+	Einheit
+Sample Editor
+	Sample-Editor
+Sample Undo Buffer
+	Rückgängig-Puffer für Samples
+Frequency Finetune Steps
+	Schritte der Frequenz-Feinstimmung
+Cents
+	Cent
+Default Sample Format
+	Standard-Sampleformat
+FLAC Compression Level
+	FLAC-Kompressionsstufe
+Faster Encoding
+	Schnelleres Kodieren
+Smaller Files
+	Kleinere Dateien
+Note Cuts
+	Notenabbruch
+On New Note
+	Bei neuer Note
+On Key Release
+	Beim Loslassen
+Press Again
+	Erneut drücken
+Automatic Scrolling when Zoomed-In
+	Automatisches Scrollen bei Vergrößerung
+Do not follow Play Cursor
+	Abspielposition nicht folgen
+Follow Play Cursor
+	Abspielposition folgen
+Follow Play Cursor centered
+	Abspielposition zentriert folgen
+Instrument Editor
+	Instrument-Editor
+Compress ITI Files
+	ITI-Dateien komprimieren
+Default Plugin Volume Command Handling
+	Standardbehandlung der Lautstärkebefehle für Plugins
+Common
+	Allgemein
+Preview Samples / Instruments in File Browser
+	Samples / Instrumente im Dateibrowser vorhören
+Normalize 24-/32-bit Samples on Load
+	24-/32-Bit-Samples beim Laden normalisieren
+Show Cursor Position in Hex
+	Cursorposition hexadezimal anzeigen
+Module edit history
+	Bearbeitungsverlauf des Moduls
+Clear
+	Leeren
+Sample Grid Size
+	Rastergröße
+No grid
+	Kein Raster
+Divide into
+	Teilen in
+Divide every
+	Teilen alle
+grid segments
+	Rastersegmente
+Sample Crossfader
+	Sample-Crossfader
+Apply to
+	Anwenden auf
+Sample Loop
+	Sample-Schleife
+Sustain Loop
+	Sustain-Schleife
+Samples used for fading
+	Samples zum Überblenden
+Constant Volume
+	Konstante Lautstärke
+Constant Power
+	Konstante Leistung
+Post-loop fade
+	Überblenden nach der Schleife
+Update
+	Aktualisierung
+Enable Online Update Check
+	Online-Suche nach Updates einschalten
+Check for Updates
+	Nach Updates suchen
+Install Updates automatically
+	Updates automatisch installieren
+Automatically check on program start
+	Beim Programmstart automatisch suchen
+Check now
+	Jetzt suchen
+Privacy Settings
+	Datenschutz
+Allow OpenMPT to collect basic statistics about your system configuration
+	OpenMPT darf grundlegende Statistiken über die Systemkonfiguration sammeln
+<a>Show which information would be transmitted to OpenMPT...</a>
+	<a>Zeigen, welche Informationen an OpenMPT übertragen würden...</a>
+Update Channel
+	Update-Kanal
+Release: Official stable released versions only (recommended)
+	Release: nur offizielle stabile Versionen (empfohlen)
+Next: Previews of the next official stable release
+	Next: Vorschau auf die nächste stabile Version
+Development: Bleeding-edge development versions
+	Development: allerneueste Entwicklungsversionen
+Save modified files
+	Geänderte Dateien speichern
+Save Selected
+	Auswahl speichern
+Show full paths
+	Vollständige Pfade anzeigen
+Save All
+	Alle speichern
+Save None
+	Keine speichern
+Sample Tuner
+	Sample-Stimmgerät
+Tune sample to closest
+	Sample auf nächstes stimmen
+Pitch reference (A)
+	Kammerton (A)
+Channel 1
+	Kanal 1
+Initial Volume
+	Anfangslautstärke
+Mute
+	Stumm
+Initial Pan
+	Anfangspanorama
+Surround
+	Surround
+Colour
+	Farbe
+Change
+	Ändern
+Clipboard Manager
+	Zwischenablagen
+Number of clipboards
+	Anzahl der Zwischenablagen
+Click an entry to make it the current clipboard.
+	Ein Klick macht den Eintrag zur aktuellen Zwischenablage.
+Advanced
+	Erweitert
+Warning:\nChanging advanced settings might cause stability problems.\nYou should only continue if you know what you are doing.
+	Warnung:\nÄnderungen an erweiterten Einstellungen können zu Stabilitätsproblemen führen.\nNur fortfahren, wenn Sie wissen, was Sie tun.
+Find
+	Suchen
+Save now
+	Jetzt speichern
+Updating Plugin Cache
+	Plugin-Cache wird aktualisiert
+Resample
+	Resampling
+Upsample
+	Hochrechnen
+Downsample
+	Herunterrechnen
+Filter
+	Filter
+Adjust Offset Commands in Patterns
+	Offset-Befehle in Patterns anpassen
+Adjust Notes in Patterns
+	Noten in Patterns anpassen
+Welcome to OpenFMT!
+	Willkommen bei OpenFMT!
+Please review the following settings before using this software
+	Bitte prüfen Sie vor der Benutzung die folgenden Einstellungen
+Theme
+	Design
+Use a big font in the pattern editor
+	Große Schrift im Pattern-Editor
+Use the following artist name in modules by default (can be changed individually per module, not supported by all formats)
+	Folgenden Künstlernamen standardmäßig in Modulen verwenden (je Modul änderbar, nicht in allen Formaten möglich)
+Default keyboard scheme
+	Standard-Tastaturbelegung
+Scan for existing VST plugins in the following location
+	Folgenden Ort nach vorhandenen VST-Plugins durchsuchen
+Scan
+	Suchen
+More Settings
+	Weitere Einstellungen
+OpenFMT Update
+	OpenFMT-Update
+A new version of OpenFMT has been released.
+	Eine neue Version von OpenFMT ist erschienen.
+Your version
+	Ihre Version
+Current version
+	Aktuelle Version
+Release date
+	Erscheinungsdatum
+Link
+	Link
+Do not remind me about this version again.
+	Nicht mehr an diese Version erinnern.
+Tempo Swing Settings
+	Tempo-Swing
+Use Global Settings
+	Globale Einstellungen
+Configure how much each row contributes to a beat
+	Legt fest, wie viel jede Zeile zum Schlag beiträgt
+Reset
+	Zurücksetzen
+Edit group
+	Gruppe bearbeiten
+consecutive rows are grouped
+	aufeinanderfolgende Zeilen gehören zusammen
+Playback Compatibility Settings
+	Kompatibilität der Wiedergabe
+Enable or disable playback quirks to remain compatible with previous versions of OpenMPT.
+	Schaltet Eigenheiten der Wiedergabe ein oder aus, um mit älteren OpenMPT-Versionen kompatibel zu bleiben.
+Find a setting
+	Einstellung suchen
+Select Defaults
+	Standard auswählen
+(Best compatibility with other trackers)
+	(Beste Kompatibilität mit anderen Trackern)
+Find Range
+	Bereich suchen
+Find parameters in range
+	Parameter im Bereich suchen
+MIDI Input / Output
+	MIDI-Eingang / -Ausgang
+Connect an external synth, controller, or virtual MIDI port.
+	Externen Synthesizer, Controller oder virtuellen MIDI-Port verbinden.
+MIDI Input (to OpenFMT)
+	MIDI-Eingang (zu OpenFMT)
+MIDI Output (from OpenFMT)
+	MIDI-Ausgang (von OpenFMT)
+Output Latency
+	Ausgabelatenz
+Send clock / transport
+	Clock / Transport senden
+Initial MIDI Dump (device setup / SysEx)
+	Anfänglicher MIDI-Dump (Geräteeinrichtung / SysEx)
+Only send once
+	Nur einmal senden
+Send Now
+	Jetzt senden
+Import Dump
+	Dump importieren
+Parameter Macros (MIDI messages)
+	Parametermakros (MIDI-Nachrichten)
+Enable Wine native host support (requires restarting OpenFMT)
+	Native Wine-Unterstützung einschalten (Neustart von OpenFMT nötig)
+Support for native host system audio output is EXPERIMENTAL. Consult the OpenMPT manual for more information.
+	Die native Audioausgabe des Hostsystems ist EXPERIMENTELL. Weitere Informationen im OpenMPT-Handbuch.
+Waveform
+	Wellenform
+Sine
+	Sinus
+Triangle
+	Dreieck
+Saw
+	Sägezahn
+Square
+	Rechteck
+Noise
+	Rauschen
+Smoothed Noise
+	Geglättetes Rauschen
+Invert Polarity
+	Polarität umkehren
+One-Shot
+	Einmalig
+Amplitude
+	Amplitude
+Offset
+	Versatz
+Frequency
+	Frequenz
+Bypass LFO
+	LFO umgehen
+Tempo Sync
+	Temposynchron
+Modulation Preview
+	Modulationsvorschau
+Modulation Target
+	Modulationsziel
+Plugin
+	Plugin
+Editor
+	Editor
+To Parameter
+	Auf Parameter
+To MIDI CC
+	Auf MIDI CC
+On Channel
+	Auf Kanal
+Choose a plugin and a parameter to modulate, e.g. a filter cutoff.
+	Plugin und Parameter für die Modulation wählen, z. B. eine Filterfrequenz.
+Operator 1
+	Operator 1
+Operator 2
+	Operator 2
+Operator 3
+	Operator 3
+Operator 4
+	Operator 4
+New FamiTracker Song
+	Neuer FamiTracker-Song
+The song always has the five 2A03 channels.
+	Der Song hat immer die fünf 2A03-Kanäle.
+VRC6 (3 channels)
+	VRC6 (3 Kanäle)
+VRC7 (6 FM channels)
+	VRC7 (6 FM-Kanäle)
+MMC5 (2 channels)
+	MMC5 (2 Kanäle)
+Sunsoft 5B (3 channels)
+	Sunsoft 5B (3 Kanäle)
+FDS channel
+	FDS-Kanal
+N163 channels
+	N163-Kanäle
+Machine
+	Gerät
+Random
+	Zufall
+Options
+	Optionen
+Channel
+	Kanal
+Reset noise on key
+	Rauschen neu bei Anschlag
+Easy pitch
+	Einfache Tonhöhe
+Furnace pitch
+	Furnace-Tonhöhe
+Mode
+	Modus
+Env shape
+	Hüllkurvenform
+Macros
+	Makros
+Speed
+	Geschw.
+Delay
+	Warten
+Arpeggio
+	Arpeggio
+Noise mode
+	Rauschmodus
+Pitch
+	Tonhöhe
+Phase reset
+	Phasen-Reset
+Pitch macro is relative
+	Tonhöhenmakro ist relativ
+Draw with the left button, right button for loop and release.
+	Linke Taste zeichnet, rechte Taste setzt Schleife und Release.
+Additive Synthesis
+	Additive Synthese
+Carrier
+	Träger
+Sustain Sound
+	Ton halten
+Scale Envelope with Keys
+	Hüllkurve mit Tonhöhe skalieren
+Vibrato
+	Vibrato
+Tremolo
+	Tremolo
+Modulator
+	Modulator
+Plugins Not Found - OpenFMT
+	Plugins nicht gefunden – OpenFMT
+The following plugins could not be found.\nYou can remove the checked plugins by pressing "Remove".\nPressing "OK" keeps the plugins in your library.
+	Die folgenden Plugins wurden nicht gefunden.\n„Entfernen“ löscht die angehakten Plugins.\n„OK“ behält die Plugins in der Bibliothek.
+Embed Selected
+	Auswahl einbetten
+The following external samples have been modified or are missing on disk.\nYou can either update the external files or choose to embed them in the module instead.\nCheck the samples to which you would like to apply this action.
+	Die folgenden externen Samples wurden geändert oder fehlen auf der Festplatte.\nSie können die externen Dateien aktualisieren oder die Samples ins Modul einbetten.\nHaken Sie die Samples an, für die das gelten soll.
+Select / Deselect All
+	Alle aus-/abwählen
+OPL Export
+	OPL-Export
+Export Format
+	Exportformat
+Sub Songs
+	Teilsongs
+All Sub Songs (Separate Files)
+	Alle Teilsongs (einzelne Dateien)
+Sub Song
+	Teilsong
+Metadata
+	Metadaten
+Title
+	Titel
+Author
+	Autor
+Date
+	Datum
+Notes
+	Notizen
+Metronome Settings
+	Metronom
+Close
+	Schließen
+Common Settings
+	Allgemeine Einstellungen
+Enable Metronome
+	Metronom einschalten
+Measure
+	Takt
+Custom Sample
+	Eigenes Sample
+Browse
+	Durchsuchen
+Beat
+	Schlag
+About OpenFMT
+	Über OpenFMT
+Enable Graphic Equalizer
+	Grafischen Equalizer einschalten
+Right-click on a band to change its center frequency
+	Rechtsklick auf ein Band ändert seine Mittenfrequenz
+Save
+	Speichern
+EQ Warning Message
+	EQ-Warnung
+Automatic Gain Control
+	Automatische Verstärkung
+Bit Crush
+	Bit Crush
+Bass Expansion
+	Bassverstärkung
+Low
+	Tief
+High
+	Hoch
+Range
+	Bereich
+Reverb Preset
+	Hall-Voreinstellung
+Pro-Logic Surround
+	Pro-Logic Surround
+Front/Rear Delay
+	Verzögerung vorn/hinten
+Export
+	Exportieren
+Format
+	Format
+Render
+	Rendern
+Player Options
+	Player-Optionen
+Channel mode (one file per channel)
+	Kanalmodus (eine Datei pro Kanal)
+Instrument mode (one file per instrument)
+	Instrumentmodus (eine Datei pro Instrument)
+Normalize Output
+	Ausgabe normalisieren
+Write cue points on pattern transitions
+	Cue-Punkte an Patternwechseln schreiben
+Plugin Quirks
+	Plugin-Eigenheiten
+Slow render (for Kontakt+DFD)
+	Langsames Rendern (für Kontakt+DFD)
+Clear plugin buffers before exporting
+	Plugin-Puffer vor dem Export leeren
+Limit
+	Begrenzung
+Limit song length to: (seconds)
+	Songlänge begrenzen auf: (Sekunden)
+Repeat
+	Wiederholen
+times
+	mal
+From position
+	Ab Position
+Tags
+	Tags
+Include Song Information
+	Songinformationen einfügen
+Album
+	Album
+Genre
+	Genre
+Year
+	Jahr
+Export To
+	Exportieren nach
+File
+	Datei
+Sample Slot
+	Sample-Slot
+Saving File
+	Datei wird gespeichert
+Stop
+	Stopp
+Writing file
+	Datei wird geschrieben
+Keyboard
+	Tastatur
+Select category
+	Kategorie wählen
+Find by Name
+	Nach Name suchen
+Find by Hotkey
+	Nach Taste suchen
+Key
+	Taste
+Key setup for selected command
+	Tasten für den gewählten Befehl
+Keys
+	Tasten
+Set
+	Setzen
+Restore
+	Wiederherstellen
+Delete Choice
+	Auswahl löschen
+On Key Down
+	Beim Drücken
+On Key Hold
+	Beim Halten
+On Key Up
+	Beim Loslassen
+No conflicts found.
+	Keine Konflikte gefunden.
+Repeat Note Keys on Hold
+	Notentasten beim Halten wiederholen
+Chord detect interval (ms)
+	Intervall der Akkorderkennung (ms)
+Import Key Map
+	Tastenbelegung importieren
+Export Key Map
+	Tastenbelegung exportieren
+Restore default configuration
+	Standardbelegung wiederherstellen
+Display
+	Anzeige
+DPI Awareness
+	DPI-Unterstützung
+Pattern Font
+	Pattern-Schrift
+Custom
+	Eigene
+Comments font
+	Schrift der Kommentare
+Font
+	Schrift
+Display accidentals as
+	Vorzeichen anzeigen als
+Sharps (#)
+	Kreuze (#)
+Flats (b)
+	Be (b)
+Default channel colours
+	Standardfarben der Kanäle
+No Colours
+	Keine Farben
+Rainbow
+	Regenbogen
+Enable effect highlighting
+	Effekte farbig hervorheben
+Dark theme (restart required)
+	Dunkles Design (Neustart nötig)
+Remember each song's window positions
+	Fensterpositionen jedes Songs merken
+Clear Song Cache
+	Song-Cache leeren
+Primary highlight
+	Erste Hervorhebung
+Rows per measure (default)
+	Zeilen pro Takt (Standard)
+Secondary highlight
+	Zweite Hervorhebung
+Rows per beat (default)
+	Zeilen pro Schlag (Standard)
+Always use default highlight values instead of songs' time signatures
+	Immer die Standardwerte statt der Taktart des Songs verwenden
+Colours
+	Farben
+Select colour for
+	Farbe wählen für
+Change 1
+	Ändern 1
+Change 2
+	Ändern 2
+Change 3
+	Ändern 3
+Load
+	Laden
+MIDI Recording
+	MIDI-Aufnahme
+MIDI Input Device
+	MIDI-Eingabegerät
+Rename
+	Umbenennen
+Apply Octave Transpose to incoming MIDI Notes
+	Oktavtransponierung auf eingehende MIDI-Noten anwenden
+Respond to Play / Continue / Stop Song messages
+	Auf Play / Continue / Stop reagieren
+Continue song as soon as MIDI notes are being received
+	Song fortsetzen, sobald MIDI-Noten eintreffen
+Pass MIDI to active instrument plugin
+	MIDI an das aktive Instrument-Plugin weitergeben
+Enable MIDI recording when OpenFMT starts
+	MIDI-Aufnahme beim Start von OpenFMT einschalten
+MIDI Recording - Volume and Controllers
+	MIDI-Aufnahme – Lautstärke und Controller
+Record Note Off
+	Note Off aufnehmen
+Record MIDI Note Velocity, amplify by
+	MIDI-Anschlagstärke aufnehmen, verstärken um
+Combine MIDI Volume (CC#07) to Note Velocity
+	MIDI-Lautstärke (CC#07) mit Anschlagstärke verrechnen
+Record MIDI Controller changes as MIDI Macro changes in pattern
+	MIDI-Controller als MIDI-Makros im Pattern aufnehmen
+Ignore CCs (e.g. 1,123,127)
+	CCs ignorieren (z. B. 1,123,127)
+Record Aftertouch Messages
+	Aftertouch aufnehmen
+Record Pitch Bend Messages
+	Pitch Bend aufnehmen
+MIDI File Import
+	Import von MIDI-Dateien
+Quantize
+	Quantisieren
+Ticks / Row
+	Ticks / Zeile
+Pattern Size
+	Patternlänge
+Unknown file type
+	Unbekannter Dateityp
+Load it as a raw sample of the following format
+	Als rohes Sample in folgendem Format laden
+Auto-Detect Format
+	Format automatisch erkennen
+Signed
+	Mit Vorzeichen
+Unsigned
+	Vorzeichenlos
+Delta
+	Delta
+Float
+	Fließkomma
+Mono
+	Mono
+Stereo
+	Stereo
+Little Endian
+	Little Endian
+Big Endian
+	Big Endian
+Offset (Bytes)
+	Versatz (Bytes)
+Remember these settings
+	Diese Einstellungen merken
+Artist
+	Künstler
+Resampling
+	Resampling
+Initial Tempo
+	Anfangstempo
+Tap
+	Tippen
+Ticks/Row
+	Ticks/Zeile
+Restart Position
+	Neustartposition
+Loop Song
+	Song wiederholen
+Not saved in song!
+	Nicht gespeichert!
+Initial Global Volume
+	Globale Anfangslautstärke
+Synth Volume
+	Synth-Lautstärke
+Sample Volume
+	Sample-Lautstärke
+Song Message
+	Songtext
+Edit Step
+	Schrittweite
+Loop Pattern
+	Pattern wiederholen
+Follow Song
+	Song folgen
+Pattern Name
+	Patternname
+Sequence
+	Sequenz
+Sample
+	Sample
+Keep Sample Data on Disk
+	Sampledaten auf der Festplatte lassen
+Default Volume
+	Standardlautstärke
+Global Volume
+	Globale Lautstärke
+Set Pan
+	Panorama setzen
+FineTune
+	Feinstimmung
+Loop
+	Schleife
+Type
+	Typ
+Start
+	Anfang
+End
+	Ende
+Auto-Vibrato
+	Auto-Vibrato
+Depth
+	Tiefe
+Sweep
+	Einschwingen
+Rate
+	Rate
+Pitch Shifting / Time Stretching
+	Tonhöhe ändern / Zeit dehnen
+Lo-Fi Mode
+	Lo-Fi-Modus
+Stretch
+	Dehnen
+Ratio Calculator
+	Verhältnisrechner
+Grain Size
+	Korngröße
+Process
+	Ausführen
+General
+	Allgemein
+Fade Out
+	Ausklang
+Pitch/Pan Separation
+	Trennung Tonhöhe/Panorama
+Sep
+	Trenn.
+Centre
+	Mitte
+Sample Quality
+	Sample-Qualität
+Ramping
+	Rampe
+Reso
+	Reso
+Cutoff
+	Cutoff
+Random Variation
+	Zufällige Abweichung
+Panning
+	Panorama
+New Note Action
+	Aktion bei neuer Note
+Action
+	Aktion
+Duplicate Check
+	Duplikatprüfung
+Duplicate Action
+	Aktion bei Duplikat
+Plugin / MIDI
+	Plugin / MIDI
+MIDI Channel
+	MIDI-Kanal
+MIDI Program
+	MIDI-Programm
+MIDI Bank
+	MIDI-Bank
+Pitch Bend Range
+	Pitch-Bend-Bereich
+Volume Command Handling
+	Behandlung der Lautstärkebefehle
+Volume commands with note are Velocities
+	Lautstärkebefehle mit Note sind Anschlagstärken
+Alternative Tuning
+	Alternative Stimmung
+Pitch/Tempo Lock
+	Tonhöhe/Tempo koppeln
+Loop Tempo
+	Schleifentempo
+Sample Map
+	Sample-Zuordnung
+Song Properties
+	Songeigenschaften
+Playback
+	Wiedergabe
+Linear Frequency Slides
+	Lineare Frequenzslides
+Old Effects (IT)
+	Alte Effekte (IT)
+Fast Volume Slides (S3M)
+	Schnelle Lautstärkeslides (S3M)
+Compatible Gxx (IT)
+	Kompatibles Gxx (IT)
+Extended filter range
+	Erweiterter Filterbereich
+Amiga Frequency Limits
+	Amiga-Frequenzgrenzen
+Extended Playback Options (OpenMPT only)
+	Erweiterte Wiedergabeoptionen (nur OpenMPT)
+Mix Levels
+	Mischpegel
+Set Defaults
+	Standard setzen
+Edit Compatibility Settings
+	Kompatibilität bearbeiten
+Tempo
+	Tempo
+Tempo Mode
+	Tempomodus
+Configure Swing
+	Swing einstellen
+Rows per beat
+	Zeilen pro Schlag
+Rows per measure
+	Zeilen pro Takt
+Version Info
+	Versionsinfo
+Created with
+	Erstellt mit
+Last saved with
+	Zuletzt gespeichert mit
+Remove Channels
+	Kanäle entfernen
+Channels
+	Kanäle
+Detected unused channels are already selected
+	Erkannte unbenutzte Kanäle sind bereits ausgewählt
+Search for
+	Suchen nach
+Note
+	Note
+Volume Effect
+	Lautstärkeeffekt
+Volume Data
+	Lautstärkewert
+Effect
+	Effekt
+Effect Data
+	Effektwert
+Find in current pattern
+	Im aktuellen Pattern suchen
+Find in current selection
+	In der aktuellen Auswahl suchen
+Find in the whole song
+	Im ganzen Song suchen
+Only in channels
+	Nur in Kanälen
+Replace
+	Ersetzen
+Replace By
+	Ersetzen durch
+Replace All (No confirmation)
+	Alle ersetzen (ohne Nachfrage)
+Pattern Properties
+	Patterneigenschaften
+Pattern
+	Pattern
+Rows
+	Zeilen
+Remove rows from / Add rows at
+	Zeilen entfernen / hinzufügen
+Top of Pattern
+	Am Anfang des Patterns
+Bottom of Pattern
+	Am Ende des Patterns
+Repeat pattern contents when adding rows
+	Patterninhalt beim Hinzufügen wiederholen
+Override song signature
+	Eigene Taktart statt der des Songs
+Note Properties
+	Noteneigenschaften
+Volume Command
+	Lautstärkebefehl
+Value
+	Wert
+Effect Type
+	Effekttyp
+Amplify
+	Verstärken
+Amplify by
+	Verstärken um
+Fade In from
+	Einblenden von
+Fade Out to
+	Ausblenden bis
+Fade Curve
+	Blendkurve
+Default Artist Name
+	Standardname des Künstlers
+Newly created files default to
+	Format neuer Dateien
+Fixed format
+	Festes Format
+Same format as currently open file
+	Format der aktuell offenen Datei
+Fixed template
+	Feste Vorlage
+Description
+	Beschreibung
+Miscellaneous Options
+	Verschiedene Optionen
+Defaults
+	Standard
+Sound Card
+	Soundkarte
+Device
+	Gerät
+Setup device
+	Gerät einrichten
+Show deprecated devices
+	Veraltete Geräte anzeigen
+Rescan device list
+	Geräteliste neu einlesen
+Latency
+	Latenz
+Period
+	Periode
+Use device exclusively
+	Gerät exklusiv verwenden
+Boost thread priority
+	Thread-Priorität erhöhen
+Hardware timing
+	Hardware-Timing
+Mapping
+	Zuordnung
+Front
+	Vorn
+Rear
+	Hinten
+Record
+	Aufnahme
+When playback is stopped
+	Bei gestoppter Wiedergabe
+Open device at startup
+	Gerät beim Start öffnen
+Statistics
+	Statistik
+Zxx Macro Configuration
+	Zxx-Makros
+Set as default
+	Als Standard setzen
+Parametered Macro (Z00-Z7F)
+	Parametrisches Makro (Z00-Z7F)
+Modify macro
+	Makro bearbeiten
+Generate Macro
+	Makro erzeugen
+Plugin/Param
+	Plugin/Param.
+Fixed Macros (Z80-ZFF)
+	Feste Makros (Z80-ZFF)
+Preset
+	Voreinstellung
+Customize
+	Anpassen
+Macro Help
+	Hilfe zu Makros
+Chord Editor
+	Akkord-Editor
+Shortcut Key
+	Tastenkürzel
+Base Key
+	Grundton
+Note #1
+	Note #1
+Note #2
+	Note #2
+Note #3
+	Note #3
+In "Relative" Base Key mode, all notes are relative to a previously entered note in the pattern cell where the chord is entered.
+	Im Grundtonmodus „Relativ“ sind alle Noten relativ zur zuvor eingegebenen Note in der Zelle, in die der Akkord kommt.
+MIDI Conversion Setup
+	MIDI-Umwandlung einrichten
+MIDI Program / Percussion
+	MIDI-Programm / Schlagzeug
+Allow instruments to overlap on same MIDI channel
+	Instrumente dürfen sich auf einem MIDI-Kanal überlappen
+Save EQ Preset
+	EQ-Voreinstellung speichern
+Save As
+	Speichern unter
+Show all samples
+	Alle Samples anzeigen
+Octaves
+	Oktaven
+Plugin Manager
+	Plugin-Verwaltung
+Plugin Settings
+	Plugin-Einstellungen
+Use Plugin Bridge
+	Plugin-Bridge verwenden
+Share Bridge between all Instances
+	Eine Bridge für alle Instanzen
+Increase compatibility for broken Plugins
+	Kompatibilität für fehlerhafte Plugins erhöhen
+Add to Song
+	Zum Song hinzufügen
+New Plugin
+	Neues Plugin
+Scan Folders
+	Ordner durchsuchen
+VST Scan Folders
+	VST-Suchordner
+Scan these folders and their subfolders.
+	Diese Ordner und ihre Unterordner durchsuchen.
+Add Folder
+	Ordner hinzufügen
+Scan Selected
+	Auswahl durchsuchen
+Scan All
+	Alle durchsuchen
+Parameter Editor
+	Parameter-Editor
+Time-Stretch Ratio Calculator
+	Rechner für Zeitdehnung
+Original
+	Original
+New
+	Neu
+Ratio
+	Verhältnis
+Length in Samples
+	Länge in Samples
+Length in ms at Mid-C
+	Länge in ms bei C-5
+Length in Rows at Middle-C
+	Länge in Zeilen bei C-5
+Paths / Auto Save
+	Pfade / Autospeichern
+Default Directories
+	Standardordner
+Songs
+	Songs
+VST Plugins
+	VST-Plugins
+VST Presets
+	VST-Presets
+Backup and Auto Save
+	Sicherung und Autospeichern
+Create backup copy (*.bak) when saving module files
+	Beim Speichern Sicherungskopie (*.bak) anlegen
+Enable Auto Save
+	Autospeichern einschalten
+Save every
+	Speichern alle
+minutes
+	Minuten
+Keep up to
+	Behalten bis zu
+backups of each file name
+	Sicherungen je Dateiname
+Store auto save files in song's original directory.
+	Automatische Sicherungen im Ordner des Songs ablegen.
+Store in
+	Ablegen in
+Delete auto saves older than
+	Sicherungen löschen, älter als
+days
+	Tage
+Delete old auto saves permanently instead of moving them to the recycling bin
+	Alte Sicherungen endgültig löschen statt in den Papierkorb zu verschieben
+Filename
+	Dateiname
+Go to
+	Gehe zu
+Row
+	Zeile
+Order
+	Order
+Time
+	Zeit
+Add Silence / Resize
+	Stille hinzufügen / Größe ändern
+Add at beginning of sample
+	Am Anfang des Samples hinzufügen
+Add at end of sample
+	Am Ende des Samples hinzufügen
+Resize to
+	Größe ändern auf
+Initialize OPL Instrument
+	OPL-Instrument initialisieren
+Mixer
+	Mixer
+Use Amiga resampler for Amiga modules
+	Amiga-Resampler für Amiga-Module verwenden
+Volume Ramping
+	Lautstärkerampe
+µs up
+	µs aufwärts
+µs down
+	µs abwärts
+Reset to Defaults
+	Standard wiederherstellen
+Behaviour
+	Verhalten
+Stereo Separation
+	Stereotrennung
+Pre-1.17RC3 mixing levels
+	Mischpegel vor 1.17RC3
+Soft Panning
+	Weiches Panorama
+Sample Pre-Amp
+	Sample-Vorverstärkung
+Warning: Only samples are affected by these settings! Modifying them will change the balance between samples and plugins in songs with mix levels set to 1.17RC2 or earlier in the Song Properties!
+	Warnung: Diese Einstellungen betreffen nur Samples! Eine Änderung verschiebt das Gleichgewicht zwischen Samples und Plugins in Songs, deren Mischpegel in den Songeigenschaften auf 1.17RC2 oder früher stehen!
+New Module
+	Neues Modul
+Open Module
+	Modul öffnen
+Open Selected
+	Auswahl öffnen
+OpenMPT Module
+	OpenMPT-Modul
+FamiTracker Song
+	FamiTracker-Song
+Open
+	Öffnen
+Open template
+	Vorlage öffnen
+Append Module
+	Modul anhängen
+Close All
+	Alle schließen
+Save Copy
+	Kopie speichern
+Save as Template
+	Als Vorlage speichern
+Compatibility Export
+	Kompatibler Export
+Stream Export
+	Audio exportieren
+Export as MIDI
+	Als MIDI exportieren
+Export OPL Register Dump
+	OPL-Registerdump exportieren
+Import MIDI Library
+	MIDI-Bibliothek importieren
+Add Sound Bank
+	Soundbank hinzufügen
+Recent File
+	Zuletzt geöffnete Datei
+Exit
+	Beenden
+Player
+	Player
+Play
+	Wiedergabe
+Play from start
+	Von Anfang an abspielen
+Pause
+	Pause
+MIDI Record
+	MIDI-Aufnahme
+Estimate song length
+	Songlänge schätzen
+Approx. real BPM
+	Ungefähre echte BPM
+Edit
+	Bearbeiten
+Undo
+	Rückgängig
+Redo
+	Wiederholen
+Cut
+	Ausschneiden
+Copy
+	Kopieren
+Paste
+	Einfügen
+Paste Special
+	Spezielles Einfügen
+Mix Paste
+	Mischend einfügen
+Mix Paste (IT Style)
+	Mischend einfügen (IT-Stil)
+Paste Flood
+	Füllend einfügen
+Push Forward Paste (Insert)
+	Schiebend einfügen
+Select All
+	Alles auswählen
+Automatic Sample Trimmer
+	Automatischer Sample-Trimmer
+Find Next
+	Weitersuchen
+Goto
+	Gehe zu
+Split Keyboard Settings
+	Geteilte Tastatur
+View
+	Ansicht
+Globals
+	Global
+Comments
+	Kommentare
+Toolbars
+	Symbolleisten
+Main
+	Haupt
+Setup
+	Einrichtung
+Channel Manager
+	Kanalverwaltung
+MIDI Mapping
+	MIDI-Zuordnung
+Edit History
+	Bearbeitungsverlauf
+Piano Roll
+	Pianorolle
+Timeline
+	Timeline
+Find MPT Hacks in Song
+	MPT-Hacks im Song suchen
+Scripts
+	Skripte
+Convert All YM2151 Instruments to YM2612
+	Alle YM2151-Instrumente in YM2612 umwandeln
+Convert All YM2612 Instruments to YM2151
+	Alle YM2612-Instrumente in YM2151 umwandeln
+Convert All YM Instruments to OPL3
+	Alle YM-Instrumente in OPL3 umwandeln
+Convert All OPL Instruments to YM2612
+	Alle OPL-Instrumente in YM2612 umwandeln
+Convert All OPL Instruments to YM2151
+	Alle OPL-Instrumente in YM2151 umwandeln
+Convert All OPL Instruments to YM2414
+	Alle OPL-Instrumente in YM2414 umwandeln
+Convert All YM and OPL Instruments to OFM8
+	Alle YM- und OPL-Instrumente in OFM8 umwandeln
+Window
+	Fenster
+New Window
+	Neues Fenster
+Cascade
+	Überlappend
+Tile Horizontal
+	Nebeneinander
+Tile Vertical
+	Übereinander
+Arrange Icons
+	Symbole anordnen
+Split
+	Teilen
+Help
+	Hilfe
+Report a Bug
+	Fehler melden
+Example Modules
+	Beispielmodule
+Show Settings Folder
+	Einstellungsordner anzeigen
+OpenMPT Website
+	OpenMPT-Website
+Web Resources
+	Webressourcen
+Envelope
+	Hüllkurve
+Sustain
+	Sustain
+Carry envelope
+	Hüllkurve weiterführen
+Insert Point
+	Punkt einfügen
+Remove Point
+	Punkt entfernen
+Toggle Release Node
+	Release-Punkt umschalten
+Copy envelope
+	Hüllkurve kopieren
+Paste envelope
+	Hüllkurve einfügen
+Scale Envelope Points
+	Hüllkurvenpunkte skalieren
+Display Channel Manager window
+	Fenster der Kanalverwaltung anzeigen
+Export file to standard IT/XM.
+	Datei als Standard-IT/XM exportieren.
+Set release node
+	Release-Punkt setzen
+Show/hide row guidelines
+	Zeilenhilfslinien ein-/ausblenden
+Report a bug!
+	Fehler melden!
+Ready
+	Bereit
+Unable to open file.
+	Datei kann nicht geöffnet werden.
+Unsupported file type
+	Nicht unterstützter Dateityp
+Unable to save instrument
+	Instrument kann nicht gespeichert werden
+Not enough memory
+	Nicht genug Speicher
+Too many instruments!
+	Zu viele Instrumente!
+Unable to save song!
+	Song kann nicht gespeichert werden!
+Too many patterns!
+	Zu viele Patterns!
+Too many samples!
+	Zu viele Samples!
+Unable to save sample
+	Sample kann nicht gespeichert werden
+Creates a copy of the current module not using any of OpenMPT's IT / XM add-ons
+	Erstellt eine Kopie des Moduls ohne die IT-/XM-Erweiterungen von OpenMPT
+Configure the MIDI Mapping
+	MIDI-Zuordnung einstellen
+Create a new document
+	Neues Dokument erstellen
+Open an existing document
+	Vorhandenes Dokument öffnen
+Close the active document
+	Aktives Dokument schließen
+Save the active document
+	Aktives Dokument speichern
+Save the active document with a new name
+	Aktives Dokument unter neuem Namen speichern
+About
+	Über
+Exit OpenFMT
+	OpenFMT beenden
+Opens Help
+	Öffnet die Hilfe
+Help Topics
+	Hilfethemen
+List Help topics
+	Hilfethemen auflisten
+Display instructions about how to use help
+	Anleitung zur Benutzung der Hilfe anzeigen
+Display help for buttons, menus and windows
+	Hilfe zu Schaltflächen, Menüs und Fenstern anzeigen
+Display help for current task or command
+	Hilfe zur aktuellen Aufgabe oder zum Befehl anzeigen
+Switch to the next window pane
+	Zum nächsten Fensterbereich wechseln
+Next Pane
+	Nächster Bereich
+Switch back to the previous window pane
+	Zum vorherigen Fensterbereich wechseln
+Previous Pane
+	Vorheriger Bereich
+Open another window for the active song
+	Weiteres Fenster für den aktiven Song öffnen
+Arrange icons at the bottom of the window
+	Symbole am unteren Fensterrand anordnen
+Arrange windows so they overlap
+	Fenster überlappend anordnen
+Cascade Windows
+	Fenster überlappen
+Arrange windows as non-overlapping tiles
+	Fenster ohne Überlappung anordnen
+Tile Windows
+	Fenster kacheln
+Split the active window into panes
+	Aktives Fenster in Bereiche teilen
+Erase the selection
+	Auswahl löschen
+Erase
+	Löschen
+Erase everything
+	Alles löschen
+Erase All
+	Alles löschen
+Copy the selection and put it on the Clipboard
+	Auswahl in die Zwischenablage kopieren
+Cut the selection and put it on the Clipboard
+	Auswahl in die Zwischenablage ausschneiden
+Find the specified text
+	Angegebenen Text suchen
+Insert Clipboard contents
+	Inhalt der Zwischenablage einfügen
+Mix Clipboard contents
+	Inhalt der Zwischenablage zumischen
+Repeat the last action
+	Letzte Aktion wiederholen
+Replace specific text with different text
+	Text durch anderen Text ersetzen
+Select the entire document
+	Ganzes Dokument auswählen
+Undo the last action
+	Letzte Aktion rückgängig machen
+Redo the previously undone action
+	Rückgängig gemachte Aktion wiederholen
+Show or hide the main toolbar
+	Hauptsymbolleiste ein-/ausblenden
+Toggle ToolBar
+	Symbolleiste umschalten
+Show or hide the status bar
+	Statusleiste ein-/ausblenden
+Toggle StatusBar
+	Statusleiste umschalten
+Change the window size
+	Fenstergröße ändern
+Change the window position
+	Fensterposition ändern
+Reduce the window to an icon
+	Fenster zum Symbol verkleinern
+Enlarge the window to full size
+	Fenster maximieren
+Switch to the next document window
+	Zum nächsten Dokumentfenster wechseln
+Switch to the previous document window
+	Zum vorherigen Dokumentfenster wechseln
+Close the active window and prompts to save the documents
+	Aktives Fenster schließen und Dokumente speichern
+Restore the window to normal size
+	Fenster in Normalgröße wiederherstellen
+Activate Task List
+	Taskliste aktivieren
+Activate this window
+	Dieses Fenster aktivieren
+Create a new ProTracker (MOD) music module
+	Neues ProTracker-Modul (MOD) erstellen
+New MOD
+	Neues MOD
+Create a new FastTracker II (XM) music module
+	Neues FastTracker-II-Modul (XM) erstellen
+New XM
+	Neues XM
+Create a new Scream Tracker (S3M) music module
+	Neues Scream-Tracker-Modul (S3M) erstellen
+New S3M
+	Neues S3M
+Create a new Impulse Tracker (IT) music module
+	Neues Impulse-Tracker-Modul (IT) erstellen
+New IT
+	Neues IT
+Records the current file as a high-quality lossless or lossy file
+	Aktuelle Datei verlustfrei oder verlustbehaftet in hoher Qualität aufnehmen
+Resume playing, or play the song from the selected position
+	Wiedergabe fortsetzen oder ab der gewählten Position abspielen
+Play the song from the beginning
+	Song von Anfang an abspielen
+Stop Playing
+	Wiedergabe stoppen
+Configure the sound device and player options
+	Audiogerät und Player einrichten
+Configure the audio device, keyboard layout, colors etc
+	Audiogerät, Tastaturbelegung, Farben usw. einrichten
+Remove all the instruments in the song.
+	Alle Instrumente im Song entfernen.
+Remove all unused instruments
+	Alle unbenutzten Instrumente entfernen
+Remove all unused samples
+	Alle unbenutzten Samples entfernen
+Remove unused empty patterns from the file
+	Unbenutzte leere Patterns aus der Datei entfernen
+Cleanup everything in the song (patterns, instruments and samples)
+	Alles im Song aufräumen (Patterns, Instrumente und Samples)
+Cleanup Song
+	Song aufräumen
+Continue search
+	Suche fortsetzen
+Change the current instrument for entering notes
+	Aktuelles Instrument für die Noteneingabe ändern
+Active Instrument
+	Aktives Instrument
+Create a new sample
+	Neues Sample erstellen
+New Sample
+	Neues Sample
+Load sample from disk
+	Sample von der Festplatte laden
+Import sample
+	Sample importieren
+Save the current sample to disk
+	Aktuelles Sample auf die Festplatte speichern
+Save sample
+	Sample speichern
+Normalize the current sample (full scale)
+	Aktuelles Sample normalisieren (Vollaussteuerung)
+Normalize (hold shift to normalize all samples)
+	Normalisieren (mit Umschalt alle Samples)
+Amplify selection
+	Auswahl verstärken
+Resample the entire sample or current selection
+	Resampling des ganzen Samples oder der Auswahl
+Reverse selection
+	Auswahl umkehren
+Reverse
+	Umkehren
+Changes the current zoom value
+	Zoomfaktor ändern
+Zoom
+	Zoom
+Play the curent pattern from the current position
+	Aktuelles Pattern ab der aktuellen Position abspielen
+Play Pattern
+	Pattern abspielen
+Play the current pattern from the beginning
+	Aktuelles Pattern von Anfang an abspielen
+Replay Pattern
+	Pattern erneut abspielen
+Stop playing
+	Wiedergabe stoppen
+Enables the recording of notes
+	Notenaufnahme einschalten
+Play a middle C using the current sample
+	Mittleres C mit dem aktuellen Sample spielen
+Play sample
+	Sample abspielen
+Create a new pattern
+	Neues Pattern erstellen
+Insert Pattern
+	Pattern einfügen
+Shrink selection
+	Auswahl verkleinern
+Silence Sample
+	Sample stummschalten
+Silence
+	Stille
+Invert phase
+	Phase umkehren
+Signed/Unsigned conversion
+	Mit/ohne Vorzeichen umwandeln
+Create a new instrument
+	Neues Instrument erstellen
+New instrument (hold shift to duplicate)
+	Neues Instrument (mit Umschalt duplizieren)
+Import instrument
+	Instrument importieren
+Save the current instrument to disk
+	Aktuelles Instrument auf die Festplatte speichern
+Save instrument
+	Instrument speichern
+Play the current instrument
+	Aktuelles Instrument spielen
+Play instrument
+	Instrument spielen
+Remove DC Offset
+	Gleichspannungsanteil entfernen
+Remove DC Offset and normalize (hold shift to process all samples)
+	Gleichspannungsanteil entfernen und normalisieren (mit Umschalt alle Samples)
+Enable or disable the envelope loop
+	Hüllkurvenschleife ein-/ausschalten
+Enable or disable the envelope sustain
+	Hüllkurven-Sustain ein-/ausschalten
+Insert a new point in the envelope at the current location
+	Neuen Punkt an der aktuellen Stelle der Hüllkurve einfügen
+Remove the selected point from the envelope
+	Gewählten Punkt aus der Hüllkurve entfernen
+Refresh the display
+	Anzeige aktualisieren
+Refresh
+	Aktualisieren
+Play current row
+	Aktuelle Zeile abspielen
+Play Row
+	Zeile abspielen
+Defines the default MIDI library used when importing MIDI files
+	Legt die Standard-MIDI-Bibliothek für den Import von MIDI-Dateien fest
+Rearrange all patterns so that they are sorted in the order list
+	Patterns nach ihrer Reihenfolge in der Orderliste sortieren
+Rearrange Patterns
+	Patterns neu ordnen
+Go to row / channel / pattern / order
+	Zu Zeile / Kanal / Pattern / Order gehen
+Reset attributes to defaults (useful for creating sample packs)
+	Attribute zurücksetzen (nützlich für Samplepakete)
+Compo Cleanup
+	Aufräumen für Wettbewerbe
+Toggle Sample Drawing
+	Zeichnen im Sample umschalten
+Add Silence / Create Sample
+	Stille hinzufügen / Sample erstellen
+Toggle overflow paste
+	Einfügen mit Überlauf umschalten
+Activates the song text editor
+	Aktiviert den Songtext-Editor
+Add a new DLS sound bank
+	Neue DLS-Soundbank hinzufügen
+Insert a pattern in the order list
+	Pattern in die Orderliste einfügen
+Remove a pattern from the order list
+	Pattern aus der Orderliste entfernen
+Remove Pattern
+	Pattern entfernen
+Record from an external MIDI keyboard
+	Von externer MIDI-Tastatur aufnehmen
+Show or hide channel VU-Meters
+	Pegelanzeigen der Kanäle ein-/ausblenden
+VU-Meters
+	Pegelanzeigen
+Enable or disable envelope carry
+	Weiterführen der Hüllkurve ein-/ausschalten
+Zxx Macros
+	Zxx-Makros
+Show Volume Envelope
+	Lautstärkehüllkurve anzeigen
+Show Panning Envelope
+	Panoramahüllkurve anzeigen
+Show Pitch/Filter Envelope
+	Tonhöhen-/Filterhüllkurve anzeigen
+Enable or disable the volume envelope
+	Lautstärkehüllkurve ein-/ausschalten
+Enable or disable the panning envelope
+	Panoramahüllkurve ein-/ausschalten
+Enable or disable the pitch envelope
+	Tonhöhenhüllkurve ein-/ausschalten
+Enable or disable the filter envelope
+	Filterhüllkurve ein-/ausschalten
+Expand pattern
+	Pattern dehnen
+Expand Pattern
+	Pattern dehnen
+Shrink Pattern
+	Pattern stauchen
+Displays the help index
+	Zeigt das Hilfeverzeichnis an
+Help Index
+	Hilfeverzeichnis
+Visit the OpenMPT website
+	OpenMPT-Website besuchen
+Visit our list of free web resources!
+	Unsere Liste freier Webressourcen besuchen!
+Show or hide the tree view
+	Baumansicht ein-/ausblenden
+Delete everything except the current selection
+	Alles außer der Auswahl löschen
+Trim Sample
+	Sample zuschneiden
+Export the current song to a standard MIDI file
+	Aktuellen Song als Standard-MIDI-Datei exportieren
+Edit the sample map
+	Sample-Zuordnung bearbeiten
+Toggle visibility of pattern columns
+	Sichtbarkeit der Patternspalten umschalten
+Zoom In
+	Vergrößern
+Zoom Out
+	Verkleinern
+Displays the approximate song length
+	Zeigt die ungefähre Songlänge an
+Displays the channel plugins in channel headers
+	Zeigt Kanal-Plugins in den Kanalköpfen an
+Show Plugins
+	Plugins anzeigen
+Go to row, channel, pattern
+	Zu Zeile, Kanal, Pattern gehen
+Go to row
+	Zu Zeile gehen
+Static tuning serialisation failed
+	Serialisierung der statischen Stimmung fehlgeschlagen
+Can't open keybindings file for writing.
+	Datei für Tastenbelegung kann nicht zum Schreiben geöffnet werden.
+Removing unused patterns is not available when using multiple sequences.
+	Unbenutzte Patterns lassen sich bei mehreren Sequenzen nicht entfernen.
+Stop all plugin and sample voices
+	Alle Plugin- und Sample-Stimmen stoppen
+Stop all hanging plugin and sample voices
+	Alle hängenden Plugin- und Sample-Stimmen stoppen
+View the edit history of this module
+	Bearbeitungsverlauf dieses Moduls ansehen
+Show the whole song as a piano roll
+	Ganzen Song als Pianorolle anzeigen
+Arrange patterns and piano roll segments
+	Patterns und Pianorollen-Segmente anordnen
+Configure Sample Grid
+	Sample-Raster einstellen
+Save the active document as template module
+	Aktives Dokument als Vorlagenmodul speichern
+A new OpenMPT version is available. Click the icon for details and installation.
+	Eine neue OpenMPT-Version ist verfügbar. Details und Installation per Klick auf das Symbol.
+A new update is available.
+	Ein neues Update ist verfügbar.
+Load instrument envelope from file
+	Instrumenthüllkurve aus Datei laden
+Save instrument envelope to file
+	Instrumenthüllkurve in Datei speichern
+Open a template document
+	Vorlagendokument öffnen
+Open template document
+	Vorlage öffnen
+Add, remove, mute and manage channels
+	Kanäle hinzufügen, entfernen, stummschalten und verwalten
+Register plugins and add them to the current module
+	Plugins registrieren und zum Modul hinzufügen
+Edit global song properties or convert the module to another format
+	Songeigenschaften bearbeiten oder Modul in ein anderes Format umwandeln
+Crossfade Loop Points
+	Schleifenpunkte überblenden
+Crossfade between loop start and loop end to create seamless sample loops.
+	Schleifenanfang und -ende überblenden, um nahtlose Schleifen zu erzeugen.
+Tune the sample to a given note.
+	Sample auf eine bestimmte Note stimmen.
+Global VU Meter (Click to reset clip indicator)
+	Gesamtpegel (Klick setzt die Übersteuerungsanzeige zurück)
+Change Stereo Separation
+	Stereotrennung ändern
+Change Stereo Separation / Stereo Width of the sample
+	Stereotrennung / Stereobreite des Samples ändern
+Exports all the playback data generated by OPL instruments
+	Exportiert alle Wiedergabedaten der OPL-Instrumente
+Current Mapping
+	Aktuelle Zuordnung
+Active
+	Aktiv
+Capture
+	Lernen
+Pattern Record
+	Patternaufnahme
+MIDI Learn
+	MIDI Learn
+Event
+	Ereignis
+Controller
+	Controller
+Parameter
+	Parameter
+Tuning Properties
+	Eigenschaften der Stimmung
+Tuning
+	Stimmung
+Tuning Type
+	Art der Stimmung
+Group Size
+	Gruppengröße
+Group Ratio
+	Gruppenverhältnis
+Finetune Steps
+	Feinstimmschritte
+Multiply all ratios by
+	Alle Verhältnisse multiplizieren mit
+Apply
+	Übernehmen
+Select all
+	Alle auswählen
+Invert Selection
+	Auswahl umkehren
+Solo
+	Solo
+Store
+	Merken
+Move
+	Verschieben
+Chain
+	Kette
+Node
+	Knoten
+Audio
+	Audio
+Automation Graph
+	Automationskurve
+Search
+	Suchen
+Scale envelope times (x axis) by
+	Hüllkurvenzeiten (x-Achse) skalieren um
+Scale envelope values (y axis) by
+	Hüllkurvenwerte (y-Achse) skalieren um
+Offset envelope values (y axis) by
+	Hüllkurvenwerte (y-Achse) verschieben um
+Copy Preset
+	Preset kopieren
+Paste Preset
+	Preset einfügen
+Load Preset / Bank
+	Preset / Bank laden
+Save Preset / Bank
+	Preset / Bank speichern
+Go to Instrument
+	Zum Instrument gehen
+Create instrument from plugin
+	Instrument aus Plugin erstellen
+Randomize Parameters
+	Parameter zufällig setzen
+Rename Plugin
+	Plugin umbenennen
+Info
+	Info
+Inputs
+	Eingänge
+Outputs
+	Ausgänge
+Bypass Plugin
+	Plugin umgehen
+Record Parameter Changes
+	Parameteränderungen aufnehmen
+Base octave +{} chord {}
+	Grundoktave +{} Akkord {}
+Base octave +{} {}
+	Grundoktave +{} {}
+Stop base octave +{} chord {}
+	Stopp Grundoktave +{} Akkord {}
+Stop base octave +{} {}
+	Stopp Grundoktave +{} {}
+Base octave chord {}
+	Grundoktave Akkord {}
+Base octave {}
+	Grundoktave {}
+Stop base octave chord {}
+	Stopp Grundoktave Akkord {}
+Stop base octave {}
+	Stopp Grundoktave {}
+Set octave {}
+	Oktave {} setzen
+Set Octave {}
+	Oktave {} setzen
+Set volume digit {}
+	Lautstärkeziffer {} setzen
+Set instrument digit {}
+	Instrumentziffer {} setzen
+Effect Parameter Digit {}
+	Effektparameter-Ziffer {}
+Set Edit Step to {}
+	Schrittweite auf {} setzen
+Pattern index digit {}
+	Patternindex-Ziffer {}
+Wipe selection
+	Auswahl leeren
+Copy pattern data
+	Patterndaten kopieren
+Cut pattern data
+	Patterndaten ausschneiden
+Paste pattern data
+	Patterndaten einfügen
+Mix-paste pattern data
+	Patterndaten mischend einfügen
+Select all pattern data
+	Alle Patterndaten auswählen
+Tile Windows Horizontally
+	Fenster übereinander anordnen
+Tile Windows Vertically
+	Fenster nebeneinander anordnen
+Go to row/channel
+	Zu Zeile/Kanal gehen
+Interface language
+	Sprache der Oberfläche
+(restart required)
+	(Neustart nötig)
+Scopes
+	Oszilloskope
+Undo {!}
+	Rückgängig: {}
+Redo {!}
+	Wiederholen: {}
+Default ({!})
+	Standard ({})
+Insert {!} (Selection)
+	{} einfügen (Auswahl)
+Insert {!} (All Channels)
+	{} einfügen (alle Kanäle)
+Insert {!} (Selection, Global)
+	{} einfügen (Auswahl, global)
+Insert {!} (All Channels, Global)
+	{} einfügen (alle Kanäle, global)
+Insert {} Rows
+	{} Zeilen einfügen
+Delete {!} (Selection)
+	{} löschen (Auswahl)
+Delete {!} (All Channels)
+	{} löschen (alle Kanäle)
+Delete {!} (Selection, Global)
+	{} löschen (Auswahl, global)
+Delete {!} (All Channels, Global)
+	{} löschen (alle Kanäle, global)
+Delete {} Rows
+	{} Zeilen löschen
+Key setup for {!}
+	Tasten für {}
+May conflict with {!} in {!}
+	Möglicher Konflikt mit {} in {}
+Conflicts with {!} in same context
+	Konflikt mit {} im selben Kontext
+{!} must be a modifier (Shift/Ctrl/Alt), but you chose {}
+	{} muss eine Umschalttaste sein (Shift/Strg/Alt), gewählt wurde {}
+New shortcut ({}) has the same key combination as {!} in {!}.\nDo you want to delete the other shortcut, only keeping the new one?
+	Das neue Kürzel ({}) hat dieselbe Tastenkombination wie {} in {}.\nSoll das andere Kürzel gelöscht werden und nur das neue bleiben?
+The file '{}' exists but can't be read.
+	Die Datei „{}“ existiert, kann aber nicht gelesen werden.
+The file '{}' does not exist.
+	Die Datei „{}“ existiert nicht.
+New name for {}:
+	Neuer Name für {}:
+Enter new value for {}
+	Neuer Wert für {}
+Enter new position of {!}
+	Neue Position von {}
+Vendor: {}
+	Hersteller: {}
+Missing External Samples - {}
+	Fehlende externe Samples – {}
+Modified External Samples - {}
+	Geänderte externe Samples – {}
+{} - Sound Bank Information
+	{} – Informationen zur Soundbank
+{} - Confirmation
+	{} – Bestätigung
+{} - Bypass
+	{} – Umgehen
+OpenMPT / Chromatic ({})
+	OpenMPT / Chromatisch ({})
+Tuning '{}' is used by instruments. Remove anyway?
+	Stimmung „{}“ wird von Instrumenten benutzt. Trotzdem entfernen?
+Remove tuning '{}'?
+	Stimmung „{}“ entfernen?
+Sequence: {}
+	Sequenz: {}
+{!} (No Record Group)
+	{} (keine Aufnahmegruppe)
+{!} (Record Group 1)
+	{} (Aufnahmegruppe 1)
+{!} (Record Group 2)
+	{} (Aufnahmegruppe 2)
+{!} (Marked for Removal)
+	{} (zum Entfernen markiert)
+Detune 2: {}
+	Detune 2: {}
+SSG-EG mode {}: {!}
+	SSG-EG-Modus {}: {}
+faster < {} > slower
+	schneller < {} > langsamer
+{!} (the whole instrument is another {} dB quieter)
+	{} (das ganze Instrument ist um weitere {} dB leiser)
+fades {} to silence
+	klingt {} lang bis zur Stille aus
+{!}: off
+	{}: aus
+{!}. Drag up or down or turn the wheel: strength, right-click: remove
+	{}. Nach oben/unten ziehen oder Rad drehen: Stärke, Rechtsklick: entfernen
+{!} is now On
+	{} ist jetzt an
+{!} is now Off
+	{} ist jetzt aus
+Trim around loop points
+	Um die Schleifenpunkte zuschneiden
+{!} into Left channel
+	{} in linken Kanal
+{!} into Right channel
+	{} in rechten Kanal
+{!} (Insert)
+	{} (Einfügen)
+{} ({} effectively)
+	{} (effektiv {})
+{} ticks
+	{} Ticks
+{} rows
+	{} Zeilen
+{} times
+	{}-mal
+{} (Center)
+	{} (Mitte)
+{!} (put the value in # on the next row)
+	{} (Wert in # der nächsten Zeile)
+{!}, operator {} = {}
+	{}, Operator {} = {}
+{!}, all operators = {}
+	{}, alle Operatoren = {}
+{!}, operator {}
+	{}, Operator {}
+{!}, all operators
+	{}, alle Operatoren
+{!} envelope has no points
+	Hüllkurve „{}“ hat keine Punkte
+{!}, sustain loop start
+	{}, Anfang der Sustain-Schleife
+{!}, sustain loop end
+	{}, Ende der Sustain-Schleife
+{!}, loop start
+	{}, Schleifenanfang
+{!}, loop end
+	{}, Schleifenende
+{!}, release node
+	{}, Release-Punkt
+{!} (Multiple Patterns)
+	{} (mehrere Patterns)
+{!} (Multiple Channels)
+	{} (mehrere Kanäle)
+Auto-saving {}...
+	Autospeichern: {}...
+continue
+	fortsetzen
+ignore
+	ignorieren
+multiplier
+	Multiplikator
+waveform
+	Wellenform
+attack
+	Attack
+decay
+	Decay
+release
+	Release
+feedback
+	Rückkopplung
+undefined
+	undefiniert
+smooth
+	glatt
+semitones
+	Halbtöne
+random
+	zufällig
+unused
+	unbenutzt
+unknown
+	unbekannt
+Instrument Library
+	Instrumentbibliothek
+Snap: {!}
+	Raster: {}
+{}-bit {!}, len: {}
+	{}-Bit {}, Länge: {}
+mono
+	mono
+stereo
+	stereo
+OpenFMT would like to check for updates now, proceed?
+	OpenFMT möchte jetzt nach Updates suchen. Fortfahren?
+Note: In the future, OpenFMT will check for updates {!}. If you do not want this, you can disable update checks in the setup.
+	Hinweis: OpenFMT sucht künftig {} nach Updates. Das lässt sich in den Einstellungen abschalten.
+on every program start
+	bei jedem Programmstart
+every day
+	jeden Tag
+every {} days
+	alle {} Tage
+{!} ({} taps)
+	{} ({} Taps)
+{!} + Low-Pass ({} taps)
+	{} + Tiefpass ({} Taps)
+{!} + Low-Pass
+	{} + Tiefpass
+Alternative
+	Alternative
+unchanged
+	unverändert
+Parameter value: {}
+	Parameterwert: {}
+Chn:{}; Vol:{}; Mac:{}; Cut:{}; Res:{}; Pan:{}
+	Knl:{}; Lst:{}; Mak:{}; Cut:{}; Res:{}; Pan:{}
+Bass
+	Bass
+Lead
+	Lead
+Woodwind
+	Holzbläser
+Strings
+	Streicher
+Organ
+	Orgel
+Kick
+	Kick
+Snare
+	Snare
+Hi-hat
+	Hi-Hat
+Percussion
+	Percussion
+To YM2612
+	In YM2612
+To YM2151
+	In YM2151
+To YM2414
+	In YM2414
+OPL instruments are not supported by this format.
+	OPL-Instrumente werden von diesem Format nicht unterstützt.
+External samples are not supported.
+	Externe Samples werden nicht unterstützt.
+Plugin not found: {}
+	Plugin nicht gefunden: {}
+Unable to load sample: {}
+	Sample kann nicht geladen werden: {}
+Unable to load sample {}: {}
+	Sample {} kann nicht geladen werden: {}
+Unable to save sample: {}
+	Sample kann nicht gespeichert werden: {}
+Unable to open instrument: {}
+	Instrument kann nicht geöffnet werden: {}
+Unknown sample format.
+	Unbekanntes Sampleformat.
+Sample has been truncated!
+	Das Sample wurde gekürzt!
+WARNING: Order list has been trimmed!
+	WARNUNG: Die Orderliste wurde gekürzt!
+WARNING: Cannot merge Sequence {} (too long!)
+	WARNUNG: Sequenz {} kann nicht zusammengeführt werden (zu lang!)
+Skip and stop order list items (+++ and ---) are not saved in XM files.
+	Überspringen und Stopp in der Orderliste (+++ und ---) werden in XM-Dateien nicht gespeichert.
+This instrument references too many samples, only the first {} will be exported.
+	Dieses Instrument verweist auf zu viele Samples, nur die ersten {} werden exportiert.
+Instrument {} references too many samples, only the first {} will be exported.
+	Instrument {} verweist auf zu viele Samples, nur die ersten {} werden exportiert.
+Warning: Pattern {} was resized from {} to {} rows.
+	Warnung: Pattern {} wurde von {} auf {} Zeilen geändert.
+Too much pattern data! Writing patterns failed starting from pattern {}.
+	Zu viele Patterndaten! Das Schreiben ist ab Pattern {} fehlgeschlagen.
+Too much sample data! Writing samples failed starting from sample {}.
+	Zu viele Sampledaten! Das Schreiben ist ab Sample {} fehlgeschlagen.
+Some compressed samples could not be loaded because they use an unsupported codec.
+	Einige komprimierte Samples konnten nicht geladen werden, weil ihr Codec nicht unterstützt wird.
+The module contains {} patterns but only {} patterns can be loaded in this OpenMPT version.
+	Das Modul enthält {} Patterns, diese OpenMPT-Version kann aber nur {} laden.
+This module has more than 16 ({}) sample channels, which is not supported by Scream Tracker 3.
+	Dieses Modul hat mehr als 16 ({}) Samplekanäle, das unterstützt Scream Tracker 3 nicht.
+This module has more than 9 ({}) OPL channels, which is not supported by Scream Tracker 3.
+	Dieses Modul hat mehr als 9 ({}) OPL-Kanäle, das unterstützt Scream Tracker 3 nicht.
+The loaded file was made with a more recent OpenMPT or OpenFMT version and this version may not be able to load all the features or play the file correctly.
+	Die Datei stammt aus einer neueren OpenMPT- oder OpenFMT-Version. Eventuell werden nicht alle Funktionen geladen oder richtig wiedergegeben.
+The file informed that it is incompatible with this version of OpenMPT. Loading was terminated.
+	Die Datei meldet, dass sie mit dieser OpenMPT-Version nicht kompatibel ist. Das Laden wurde abgebrochen.
+Could not load the USF library {}. Keep it in the same folder as the song.
+	Die USF-Bibliothek {} konnte nicht geladen werden. Sie muss im selben Ordner wie der Song liegen.
+2SF library not found: {}
+	2SF-Bibliothek nicht gefunden: {}
+Warning: This track references sample slots higher than 31. Such samples cannot be saved in the MOD format, and thus the notes will not sound correct. Use the Cleanup tool to rearrange and remove unused samples.
+	Warnung: Dieser Song benutzt Sample-Slots über 31. Solche Samples lassen sich nicht im MOD-Format speichern, die Noten klingen dann falsch. Mit „Aufräumen“ Samples neu ordnen und unbenutzte entfernen.
+Warning: This track contains at least one pattern after the highest pattern number referred to in the sequence. Such patterns are not saved in the MOD format.
+	Warnung: Dieser Song enthält mindestens ein Pattern nach der höchsten Patternnummer der Sequenz. Solche Patterns werden im MOD-Format nicht gespeichert.
+{} ct
+	{} ct
+{} Hz
+	{} Hz
+2nd note
+	2. Note
+3rd note
+	3. Note
+As in the segment
+	Wie im Segment
+Bar, beat and time
+	Takt, Schlag und Zeit
+Beats per bar
+	Schläge pro Takt
+Clear Pitch Curve
+	Tonhöhenkurve löschen
+Clear pitch curve
+	Tonhöhenkurve löschen
+Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.
+	Klick über einer Note: Punkt setzen.  Ziehen: verschieben.  Rechte Taste: löschen.  Alt: zwischen Halbtönen.  Strg+Ziehen: Noten wählen.
+Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu.
+	Klick: Note setzen.  Rechte Taste: löschen.  Strg+Ziehen: auswählen.  Umschalt+Ziehen: kopieren.  Strg+Rechtsklick: Menü.
+Convert to Notes
+	In Noten umwandeln
+Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.
+	Doppelklick auf eine Spur: neues Segment.  Instrument, Sample oder Audiodatei auf eine Spur ziehen.  Rechtsklick: Menü.
+Draw pitch over the notes: click adds a point, the right button erases (P)
+	Tonhöhe über den Noten zeichnen: Klick setzt einen Punkt, rechte Taste löscht (P)
+Edit Instrument
+	Instrument bearbeiten
+End After the Last Segment
+	Ende nach dem letzten Segment
+Everything about the selected notes: instrument, pan, vibrato, arpeggio (Enter)
+	Alles zu den gewählten Noten: Instrument, Panorama, Vibrato, Arpeggio (Enter)
+FamiTracker songs always play their patterns.
+	FamiTracker-Songs spielen immer ihre Patterns.
+Fine Pitch
+	Feinstimmung
+Fine pitch
+	Feinstimmung
+Glide Time
+	Gleitzeit
+Glide from the Previous Note
+	Von der vorigen Note gleiten
+Glide time
+	Gleitzeit
+Glide: new attack, slides from the previous note
+	Glide: neuer Anschlag, gleitet von der vorigen Note
+Grid step. Hold Alt to ignore the grid
+	Rasterschritt. Alt gedrückt halten: ohne Raster
+How the note comes from the previous one: selected notes or new ones (S)
+	Übergang von der vorigen Note: für gewählte oder neue Noten (S)
+Hz
+	Hz
+Legato
+	Legato
+Legato: the previous note goes on
+	Legato: die vorige Note klingt weiter
+Loop from This Bar
+	Schleife ab diesem Takt
+Mouse and keys
+	Maus und Tasten
+No Slide
+	Kein Slide
+No instruments yet
+	Noch keine Instrumente
+No slide
+	Kein Slide
+Nothing found
+	Nichts gefunden
+Octave Down
+	Oktave tiefer
+Octave Up
+	Oktave höher
+Off: the song has no patterns, its length follows the segments
+	Aus: Der Song hat keine Patterns, seine Länge folgt den Segmenten
+Other Parts
+	Andere Stimmen
+Pattern Track
+	Patternspur
+Pitch Curve
+	Tonhöhenkurve
+Play from Here
+	Ab hier abspielen
+Play or pause (Space)
+	Wiedergabe oder Pause (Leertaste)
+Show the instrument list
+	Instrumentliste anzeigen
+Show the notes of other segments playing here (G)
+	Noten anderer Segmente an dieser Stelle anzeigen (G)
+Slide from the Previous Note
+	Slide von der vorigen Note
+Slide: Glide
+	Slide: Glide
+Slide: Legato
+	Slide: Legato
+Slide: Off
+	Slide: aus
+Song Ends Here
+	Song endet hier
+Step
+	Schritt
+Tempo at the start of the song, BPM
+	Tempo am Songanfang, BPM
+Tempo at the start of the song. The wheel changes it too
+	Tempo am Songanfang. Auch mit dem Mausrad änderbar
+The view follows the playing position (F)
+	Die Ansicht folgt der Abspielposition (F)
+Use for Selected Notes
+	Für gewählte Noten verwenden
+Use for the Whole Segment
+	Für das ganze Segment verwenden
+Vib. Speed
+	Vib.-Tempo
+beats
+	Schläge
+semit.
+	Halbt.
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	Spuren\nDoppelklick: neues Segment.  Strg+Ziehen: verknüpfte Kopie.\nRechten Rand ziehen: wiederholen.  Bei Audio mit Umschalt: dehnen.\nSpur am Namen ziehen: verschieben.  Doppelklick auf den Namen: umbenennen.\n\nNoten\nKlick: setzen.  Rechte Taste: löschen.  Strg+Ziehen: auswählen.  Umschalt+Ziehen: kopieren.\nRechter Rand: Länge.  Pfeile: verschieben, mit Umschalt um eine Oktave.\nS: Slide.  L: Legato.  P: Tonhöhenkurve.  Q: quantisieren.  Enter: Eigenschaften.\nG: Noten anderer Segmente.  Z: alles zeigen.  Strg+Rechtsklick: Menü.\n\nInstrumente\nKlick: Instrument neuer Noten.  Doppelklick: für das ganze Segment.\nAuf eine Spur ziehen: neues Segment, auf ein Segment: ersetzen.\n\nMausrad: scrollen, Umschalt: seitwärts, Strg: Zoom.  Mittlere Taste: verschieben.  Alt: ohne Raster.
+Method: {}%
+	Methode: {}%
+Method: Fast
+	Methode: schnell
+Method: Smooth
+	Methode: glatt
+Method: Sharp
+	Methode: scharf
+Fast: while playing
+	Schnell: beim Abspielen
+Sharp: drums, plucks
+	Scharf: Schlagzeug, Gezupftes
+Smooth: voice, chords, mixes
+	Glatt: Stimme, Akkorde, Mixe
+Channel {}
+	Kanal {}
+Off
+	Aus
+Parameter {}
+	Parameter {}
+Center
+	Mitte
+Dry / Wet
+	Dry / Wet
+Timeline -
+	Timeline -
+(no instrument)
+	(kein Instrument)
+Timeline segments need the OpenFMT song format (.fmt).\nConvert this module?
+	Timeline-Segmente brauchen das OpenFMT-Format (.fmt).\nDieses Modul umwandeln?
+Track {}
+	Spur {}
+Select a segment to edit it
+	Segment zum Bearbeiten wählen
+Pattern row
+	Patternzeile
+Duplicate\tCtrl+D
+	Duplizieren\tCtrl+D
+Make Unique
+	Eigenständig machen
+Split Here
+	Hier teilen
+Change Target
+	Ziel ändern
+Stretch x2
+	Dehnen x2
+Stretch x1/2
+	Dehnen x1/2
+Delete\tDel
+	Löschen\tDel
+Segment name
+	Name des Segments
+Not through these effects
+	Nicht durch diese Effekte
+. Click to fix the order.
+	. Klick korrigiert die Reihenfolge.
+Also plays on other tracks, not through these effects
+	Spielt auch auf anderen Spuren, nicht durch diese Effekte
+New Segment
+	Neues Segment
+New Empty Pattern
+	Neues leeres Pattern
+New Pattern Segment
+	Neues Patternsegment
+New Audio from File
+	Neues Audio aus Datei
+New Audio from Sample
+	Neues Audio aus Sample
+New Automation Graph
+	Neue Automationskurve
+New Graph for Last Touched
+	Neue Kurve für zuletzt Berührtes
+Paste at Cursor\tCtrl+V
+	Am Cursor einfügen\tCtrl+V
+Effects
+	Effekte
+Rename Track
+	Spur umbenennen
+Delete Track
+	Spur löschen
+Track name
+	Name der Spur
+Insert Empty Pattern After
+	Leeres Pattern danach einfügen
+Repeat Pattern
+	Pattern wiederholen
+Remove from Order
+	Aus der Reihenfolge entfernen
+: Volume
+	: Lautstärke
+: Panning
+	: Panorama
+: Filter Cutoff
+	: Filterfrequenz
+: Filter Resonance
+	: Filterresonanz
+: Operator {} Level
+	: Pegel von Operator {}
+Master Volume
+	Gesamtlautstärke
+(removed)
+	(entfernt)
+Value ({} to {}{})
+	Wert ({} bis {}{})
+Lowest tempo of the graph, BPM
+	Niedrigstes Tempo der Kurve, BPM
+Highest tempo of the graph, BPM
+	Höchstes Tempo der Kurve, BPM
+Hold
+	Halten
+{} - {} BPM
+	{} - {} BPM
+Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select.
+	Klick: Punkt setzen.  Linienmitte: biegen.  Doppelklick: genauer Wert.  Rechte Taste: löschen.  Strg+Ziehen: auswählen.
+(no sample)
+	(kein Sample)
+Sample {}
+	Sample {}
+Fit to Beats
+	An Schläge anpassen
+Fit: {} beats
+	Passend: {} Schläge
+Pitch: {}
+	Tonhöhe: {}
+Pitch: tempo
+	Tonhöhe: Tempo
+Keep Pitch
+	Tonhöhe halten
+Speed: {}%
+	Tempo: {}%
+Speed: tempo
+	Tempo: Song
+Volume: {}%
+	Lautst.: {}%
+Drag the line: volume.  Its ends: fades.  Shift+drag the right edge of the segment: stretch.
+	Linie ziehen: Lautstärke.  Ihre Enden: Blenden.  Umschalt+rechten Rand des Segments ziehen: dehnen.
+Cannot open the file:
+	Datei kann nicht geöffnet werden:
+This is not an audio file the tracker can read:
+	Keine lesbare Audiodatei:
+Pitch, semitones
+	Tonhöhe, Halbtöne
+Pitch, semitones (changes the speed too)
+	Tonhöhe, Halbtöne (ändert auch das Tempo)
+Length of the whole sample, beats\n(the speed follows the tempo)
+	Länge des ganzen Samples, Schläge\n(die Geschwindigkeit folgt dem Tempo)
+Length of the whole sample, beats\n(speed and pitch follow the tempo)
+	Länge des ganzen Samples, Schläge\n(Geschwindigkeit und Tonhöhe folgen dem Tempo)
+Speed, % (the pitch stays)
+	Geschwindigkeit, % (die Tonhöhe bleibt)
+Volume of the segment, %
+	Lautstärke des Segments, %
+Too many channels: {} will not play
+	Zu viele Kanäle: {} spielt nicht
+Double-click: open in the pattern editor.  Tempo, speed and jumps come from the main pattern track.
+	Doppelklick: im Pattern-Editor öffnen.  Tempo, Geschwindigkeit und Sprünge kommen von der Haupt-Patternspur.
+Edit Pattern
+	Pattern bearbeiten
+Pan
+	Pan
+Follow
+	Folgen
+Snap
+	Raster
+Beat/{}
+	Schlag/{}
+Note Cut
+	Note Cut
+Note Off
+	Note Off
+Note Fade
+	Note Fade
+Master effects
+	Master-Effekte
+Use a more recent mixmode to see dB offsets.
+	Dezibel-Werte gibt es nur mit einem neueren Mischmodus.
+Feature is not available in the {} format.
+	Funktion im Format {} nicht verfügbar.
+Click button multiple times to tap in the desired tempo.
+	Mehrmals klicken, um das Tempo zu tippen.
+Send bus {}
+	Send-Bus {}
+Default
+	Standard
+Add Effect
+	Effekt hinzufügen
++ Add effect
+	+ Effekt
+Bypass
+	Umgehen
+Sidechain input
+	Sidechain-Eingang
+→  Channel {}
+	→  Kanal {}
+Audio outputs
+	Audioausgänge
+Move Up
+	Nach oben
+Move Down
+	Nach unten
+Wet Subtract
+	Wet abziehen
+Dry Subtract
+	Dry abziehen
+Mix Subtract
+	Mix abziehen
+Middle Subtract
+	Mitte abziehen
+LR Balance
+	LR-Balance
+Mix Mode
+	Mischmodus
+Gain
+	Verstärkung
+Expand Dry/Wet
+	Dry/Wet erweitern
+Dry Mix
+	Dry-Mix
+Auto-Suspend
+	Auto-Suspend
+The plugin could not switch its sidechain input.
+	Das Plugin konnte seinen Sidechain-Eingang nicht umschalten.
+The plugin could not switch this audio output.
+	Das Plugin konnte diesen Audioausgang nicht umschalten.
+Effect name
+	Name des Effekts
+There is no free plugin slot for this effect.
+	Kein freier Plugin-Slot für diesen Effekt.
+There are not enough free plugin slots after the instrument.
+	Nicht genug freie Plugin-Slots nach dem Instrument.
+Move Effects
+	Effekte verschieben
+Rows/Beat
+	Zeilen/Schlag
+Octave 9
+	Oktave 9
+Octave {}
+	Oktave {}
+Templates
+	Vorlagen
+No MIDI input devices found
+	Keine MIDI-Eingabegeräte gefunden
+Play From Start
+	Von Anfang an abspielen
+Channel Settings
+	Kanaleinstellungen
+Per page
+	Pro Seite
+Fit window
+	Fensterbreite
+This song has no instruments.
+	Dieser Song hat keine Instrumente.
+Send
+	Send
+Send {}: {}%
+	Send {}: {}%
+Instrument {}
+	Instrument {}
+Instrument Send
+	Instrument-Send
+By width
+	Nach Breite
+Line
+	Linie
+Filled
+	Gefüllt
+Dots
+	Punkte
+As the screen shows
+	Wie der Bildschirm
+Time window
+	Zeitfenster
+Shape
+	Form
+Line thickness
+	Liniendicke
+Frame rate
+	Bildrate
+Standing wave
+	Stehende Welle
+Auto gain
+	Auto-Pegel
+Show level
+	Pegel anzeigen
+Full Screen	Esc
+	Vollbild\tEsc
+Hide Oscilloscopes
+	Oszilloskope ausblenden
+None
+	Keine
+Edit Sample
+	Sample bearbeiten
+Map All Notes to Sample {}
+	Alle Noten auf Sample {}
+Map All Notes to {}
+	Alle Noten auf {}
+Transpose Map Up
+	Zuordnung höher
+Transpose Map Down
+	Zuordnung tiefer
+Map Notes
+	Noten zuordnen
+Map Samples
+	Samples zuordnen
+Reset Note Map
+	Notenzuordnung zurücksetzen
+Transpose Samples
+	Samples transponieren
+Remove Sample Assocations
+	Samplezuordnungen entfernen
+Transpose Map
+	Zuordnung transponieren
+Enter Instrument
+	Instrument eingeben
+Enter Note
+	Note eingeben
+no sample
+	kein Sample
+sample {} at {}
+	Sample {} bei {}
+Continue
+	Weiter
+Disabled
+	Aus
+Channel default
+	Wie Kanal
+Force lowpass
+	Tiefpass erzwingen
+Force highpass
+	Hochpass erzwingen
+MIDI volume
+	MIDI-Lautstärke
+Dry/Wet ratio
+	Dry/Wet-Verhältnis
+Mapped
+	Zugeordnet
+No Change
+	Keine Änderung
+Instrument Import
+	Instrumentimport
+Replace Instrument
+	Instrument ersetzen
+Create a new instrument to enable instrument mode.
+	Neues Instrument anlegen, um den Instrumentmodus einzuschalten.
+Insert Instrument (Hold Shift to duplicate)
+	Instrument einfügen (mit Umschalt duplizieren)
+Import Instrument
+	Instrument importieren
+Play Instrument
+	Instrument spielen
+Tempo Range: {} - {}
+	Tempobereich: {} - {}
+Only available in MPTM format
+	Nur im MPTM-Format
+{} ticks (Higher value <-> Faster fade out)
+	{} Ticks (höherer Wert <-> schnelleres Ausklingen)
+Only available in IT / MPTM format
+	Nur im IT-/MPTM-Format
+To enable, clear Plugin volume command bug emulation flag from Song Properties
+	Zum Einschalten in den Songeigenschaften die Nachbildung des Fehlers der Plugin-Lautstärkebefehle abschalten
+{}{}% volume variation
+	{}{}% Lautstärkeabweichung
+{}{} panning variation
+	{}{} Panoramaabweichung
+{}{} cutoff variation
+	{}{} Cutoff-Abweichung
+{}{} resonance variation
+	{}{} Resonanzabweichung
+No Plugin Loaded
+	Kein Plugin geladen
+Set Name
+	Name setzen
+Set Filename
+	Dateiname setzen
+Set Fade Out
+	Ausklang setzen
+Set Global Volume
+	Globale Lautstärke setzen
+Toggle Panning
+	Panorama umschalten
+Set Panning
+	Panorama setzen
+Set New Note Action
+	Aktion bei neuer Note setzen
+Set Duplicate Check Type
+	Duplikatprüfung setzen
+Set Duplicate Check Action
+	Aktion bei Duplikat setzen
+Set MIDI Program
+	MIDI-Programm setzen
+Set MIDI Bank
+	MIDI-Bank setzen
+Set MIDI Channel
+	MIDI-Kanal setzen
+Set Resampling
+	Resampling setzen
+Set Plugin
+	Plugin setzen
+Remove sample associations of this instrument?
+	Samplezuordnungen dieses Instruments entfernen?
+Set Pitch/Pan Separation
+	Trennung Tonhöhe/Panorama setzen
+Set Pitch/Pan Center
+	Mitte Tonhöhe/Panorama setzen
+Set Ramping
+	Rampe setzen
+Toggle Cutoff
+	Cutoff umschalten
+Toggle Resonance
+	Resonanz umschalten
+Set Filter Mode
+	Filtermodus setzen
+Set Volume Random Variation
+	Zufällige Lautstärkeabweichung setzen
+Set Panning Random Variation
+	Zufällige Panoramaabweichung setzen
+Set Cutoff Random Variation
+	Zufällige Cutoff-Abweichung setzen
+Set Resonance Random Variation
+	Zufällige Resonanzabweichung setzen
+Set Cutoff
+	Cutoff setzen
+Set Resonance
+	Resonanz setzen
+Reset Tuning
+	Stimmung zurücksetzen
+Set Tuning
+	Stimmung setzen
+Set Velocity Handling
+	Anschlagbehandlung setzen
+Set Volume Handling
+	Lautstärkebehandlung setzen
+Set Pitch Wheel Depth
+	Pitch-Wheel-Tiefe setzen
+Set Pitch/Tempo Lock
+	Kopplung Tonhöhe/Tempo setzen
+Control Tunings
+	Stimmungen verwalten
+Save Instrument
+	Instrument speichern
+Reset Note Mapping
+	Notenzuordnung zurücksetzen
+Edit Sample Map
+	Sample-Zuordnung bearbeiten
+Duplicate Instrument
+	Instrument duplizieren
+Remove All Samples
+	Alle Samples entfernen
+Transpose Samples / Reset Map
+	Samples transponieren / Zuordnung zurücksetzen
+Half sine
+	Halber Sinus
+Multiplier
+	Multiplikator
+Attack
+	Attack
+Decay
+	Decay
+Sustain level
+	Sustain-Pegel
+Release
+	Release
+Feedback
+	Rückkopplung
+Detune
+	Verstimmung
+Fade
+	Ausklang
+Rate scale
+	Ratenskalierung
+Lock
+	Sperren
+Out
+	Aus
+Operator {}: heard
+	Operator {}: hörbar
+Operator {}: changes the tone
+	Operator {}: ändert den Klang
+fades
+	klingt aus
+to silence
+	bis zur Stille
+holds while the key is down
+	hält, solange die Taste gedrückt ist
+key off
+	Taste los
+Attack {},  decay {},  sustain {},  release {}
+	Attack {},  Decay {},  Sustain {},  Release {}
+Brightness
+	Helligkeit
+Semitones
+	Halbtöne
+Fine tune
+	Feinstimmung
+mode {}
+	Modus {}
+Detune 2
+	Detune 2
+Tremolo (LFO)
+	Tremolo (LFO)
+Fixed Hz
+	Feste Hz
+Follow note
+	Folgt der Note
+Fixed note
+	Feste Note
+Set chip LFO
+	Chip-LFO setzen
+Fine ratio
+	Feinverhältnis
+EG shift
+	EG-Verschiebung
+LFO rate
+	LFO-Rate
+AM depth
+	AM-Tiefe
+PM depth
+	PM-Tiefe
+LFO wave
+	LFO-Welle
+To OPL3
+	In OPL3
+To OFM8
+	In OFM8
+Key scaling
+	Tastenskalierung
+Random leaves this operator and the scheme exactly as they are
+	Zufall lässt diesen Operator und das Schema unverändert
+Copy the sound of this operator. Or drag an operator onto another with Ctrl
+	Klang dieses Operators kopieren. Oder Operator mit Strg auf einen anderen ziehen
+Paste the copied sound into this operator. Works between instruments too
+	Kopierten Klang in diesen Operator einfügen. Geht auch zwischen Instrumenten
+Envelope sliders, key scaling, vibrato and tremolo
+	Hüllkurvenregler, Tastenskalierung, Vibrato und Tremolo
+Total Level
+	Gesamtpegel
+Rate Scale
+	Ratenskalierung
+Attack Rate
+	Attack-Rate
+Decay Rate
+	Decay-Rate
+Sustain Rate
+	Sustain-Rate
+Sustain Level
+	Sustain-Pegel
+Release Rate
+	Release-Rate
+Tone
+	Ton
+Tone+Noise
+	Ton+Rauschen
+Env tone
+	Hüllk.-Ton
+Env noise
+	Hüllk.-Rauschen
+Env tone+noise
+	Hüllk.-Ton+Rauschen
+Env only
+	Nur Hüllkurve
+Tone 1
+	Ton 1
+Tone 2
+	Ton 2
+Tone 3
+	Ton 3
+Noise period
+	Rauschperiode
+Loop from here
+	Schleife ab hier
+Release here
+	Release hier
+No loop
+	Keine Schleife
+No release
+	Kein Release
+End macro here
+	Makro endet hier
+Clear macro
+	Makro leeren
+{} cents
+	{} Cent
+Level
+	Pegel
+Volume sets
+	Lautst. steuert
+Voice gain
+	Stimmpegel
+Loudness of the whole voice
+	Lautstärke der ganzen Stimme
+Volume curve
+	Lautstärkekurve
+Clipping
+	Begrenzung
+Whole voice
+	Ganze Stimme
+Strength of links
+	Stärke der Verbindungen
+Linear
+	Linear
+Select Previous Order
+	Vorige Order wählen
+Select Next Order
+	Nächste Order wählen
+No Instrument
+	Kein Instrument
+Pattern limit of the {} format ({} patterns) has been reached.
+	Patterngrenze des Formats {} ({} Patterns) ist erreicht.
+Duplicate Patterns
+	Patterns duplizieren
+There are not enough empty orders left to merge the selected patterns into.
+	Nicht genug freie Orders, um die gewählten Patterns zusammenzuführen.
+There are not enough empty patterns left to merge the selected patterns into.
+	Nicht genug leere Patterns, um die gewählten Patterns zusammenzuführen.
+New pattern length
+	Neue Patternlänge
+There are not enough empty patterns or order lists for this operation.
+	Nicht genug leere Patterns oder Orderlisten für diesen Vorgang.
+Volume Bars
+	Lautstärkebalken
+Oscilloscope
+	Oszilloskop
+Oscilloscope Height
+	Höhe des Oszilloskops
+Compact Columns
+	Kompakte Spalten
+Show Instrument Column
+	Instrumentspalte zeigen
+Show Volume Column
+	Lautstärkespalte zeigen
+Show Effect Column
+	Effektspalte zeigen
+Show Extra Effect Columns
+	Weitere Effektspalten zeigen
+Play Pattern (Shift-click to play song from cursor)
+	Pattern abspielen (mit Umschalt: Song ab Cursor)
+Replay Pattern (Shift-click to play song from start of pattern)
+	Pattern erneut abspielen (mit Umschalt: Song ab Patternanfang)
+Metronome
+	Metronom
+Compact Columns: hide unused columns
+	Kompakte Spalten: unbenutzte Spalten ausblenden
+Next Pattern
+	Nächstes Pattern
+Previous Pattern
+	Voriges Pattern
+Toggle Loop Pattern
+	Pattern-Schleife umschalten
+Toggle Overflow Paste
+	Einfügen mit Überlauf umschalten
+Duplicate Pattern
+	Pattern duplizieren
+Merge Patterns
+	Patterns zusammenführen
+Order {},
+	Order {},
+Order selection {} to {}
+	Order-Auswahl {} bis {}
+Skip
+	Überspringen
+Pattern {}
+	Pattern {}
+Insert Patterns
+	Patterns einfügen
+Remove Patterns
+	Patterns entfernen
+Copy Patterns
+	Patterns kopieren
+Cut Patterns
+	Patterns ausschneiden
+Paste Patterns
+	Patterns einfügen
+Create New Pattern
+	Neues Pattern erstellen
+Copy Pattern
+	Pattern kopieren
+Paste Pattern
+	Pattern einfügen
+Sequences
+	Sequenzen
+Sequence {}
+	Sequenz {}
+Duplicate current sequence
+	Aktuelle Sequenz duplizieren
+Create empty sequence
+	Leere Sequenz erstellen
+Delete current sequence
+	Aktuelle Sequenz löschen
+Split sub songs into sequences
+	Teilsongs in Sequenzen aufteilen
+Transition at end of current pattern
+	Übergang am Ende des Patterns
+Transition at end of current measure
+	Übergang am Ende des Taktes
+Transition at end of current beat
+	Übergang am Ende des Schlags
+Transition at end of current row
+	Übergang am Ende der Zeile
+Queue Pattern
+	Pattern einreihen
+No sub songs have been found in this sequence.
+	In dieser Sequenz wurden keine Teilsongs gefunden.
+The order list contains separator items.\nDo you want to split the sequence at the separators into multiple song sequences?
+	Die Orderliste enthält Trenner.\nSoll die Sequenz an den Trennern in mehrere Sequenzen aufgeteilt werden?
+Remove sequence {}: {}?
+	Sequenz {} entfernen: {}?
+(Copy)
+	(Kopie)
+Lock Playback to Selection
+	Wiedergabe auf Auswahl beschränken
+Unlock Playback
+	Wiedergabe freigeben
+Copy Orders
+	Orders kopieren
+Insert Separator
+	Trenner einfügen
+Auto
+	Auto
+Bidi
+	Bidi
+Freq. (Hz)
+	Freq. (Hz)
+Ramp Up
+	Rampe auf
+Ramp Down
+	Rampe ab
+Open Template
+	Vorlage öffnen
+Stream Export (WAV, FLAC, MP3, etc.)
+	Audio exportieren (WAV, FLAC, MP3 usw.)
+Pause / Resume
+	Pause / Fortsetzen
+Play from Start
+	Von Anfang an abspielen
+Approximate Real BPM
+	Ungefähre echte BPM
+Show Main Toolbar
+	Hauptsymbolleiste zeigen
+Show Tree View
+	Baumansicht zeigen
+Tree View on Left
+	Baumansicht links
+Lock Toolbar
+	Symbolleiste sperren
+File Icons
+	Dateisymbole
+Edit Icons
+	Bearbeitungssymbole
+Play / Record Icons
+	Wiedergabe- / Aufnahmesymbole
+Base Octave
+	Grundoktave
+Rows Per Beat
+	Zeilen pro Schlag
+Misc Icons
+	Weitere Symbole
+VU Meters
+	Pegelanzeigen
+Main Toolbar Items
+	Elemente der Hauptsymbolleiste
+No items found
+	Keine Einträge gefunden
+No Plugin
+	Kein Plugin
+Modern (accurate)
+	Modern (genau)
+Compatible
+	Kompatibel
+Find / Replace
+	Suchen / Ersetzen
+Estimate Song Length
+	Songlänge schätzen

@@ -432,7 +432,7 @@ Env shape
 Macros
 	Макроси
 Speed
-	Швидкість
+	Швидк.
 Delay
 	Затримка
 Arpeggio
@@ -1032,7 +1032,7 @@ Statistics
 Zxx Macro Configuration
 	Налаштування макросів Zxx
 Set as default
-	Зробити стандартними
+	Стандартними
 Parametered Macro (Z00-Z7F)
 	Макрос із параметром (Z00-Z7F)
 Modify macro
@@ -5308,41 +5308,41 @@ Interface language
 Scopes
 	Осцилографи
 Undo {!}
-	Скасувати: {!}
+	Скасувати: {}
 Redo {!}
-	Повернути: {!}
+	Повернути: {}
 Default ({!})
-	За замовчуванням ({!})
+	За замовчуванням ({})
 Insert {!} (Selection)
-	Вставити {!} (виділене)
+	Вставити {} (виділене)
 Insert {!} (All Channels)
-	Вставити {!} (усі канали)
+	Вставити {} (усі канали)
 Insert {!} (Selection, Global)
-	Вставити {!} (виділене, усюди)
+	Вставити {} (виділене, усюди)
 Insert {!} (All Channels, Global)
-	Вставити {!} (усі канали, усюди)
+	Вставити {} (усі канали, усюди)
 Insert {} Rows
 	Вставити рядків: {}
 Delete {!} (Selection)
-	Видалити {!} (виділене)
+	Видалити {} (виділене)
 Delete {!} (All Channels)
-	Видалити {!} (усі канали)
+	Видалити {} (усі канали)
 Delete {!} (Selection, Global)
-	Видалити {!} (виділене, усюди)
+	Видалити {} (виділене, усюди)
 Delete {!} (All Channels, Global)
-	Видалити {!} (усі канали, усюди)
+	Видалити {} (усі канали, усюди)
 Delete {} Rows
 	Видалити рядків: {}
 Key setup for {!}
-	Клавіші для: {!}
+	Клавіші для: {}
 May conflict with {!} in {!}
-	Можливий збіг з {!} ({!})
+	Можливий збіг з {} ({})
 Conflicts with {!} in same context
-	Збіг з {!} у цьому ж місці
+	Збіг з {} у цьому ж місці
 {!} must be a modifier (Shift/Ctrl/Alt), but you chose {}
-	{!} має бути Shift, Ctrl або Alt, а вибрано {}
+	{} має бути Shift, Ctrl або Alt, а вибрано {}
 New shortcut ({}) has the same key combination as {!} in {!}.\nDo you want to delete the other shortcut, only keeping the new one?
-	Нова клавіша ({}) збігається з {!} ({!}).\nВидалити стару й залишити лише нову?
+	Нова клавіша ({}) збігається з {} ({}).\nВидалити стару й залишити лише нову?
 The file '{}' exists but can't be read.
 	Файл «{}» є, але його не вдається прочитати.
 The file '{}' does not exist.
@@ -5352,7 +5352,7 @@ New name for {}:
 Enter new value for {}
 	Нове значення {}
 Enter new position of {!}
-	Нове положення: {!}
+	Нове положення: {}
 Vendor: {}
 	Виробник: {}
 Missing External Samples - {}
@@ -5374,39 +5374,39 @@ Remove tuning '{}'?
 Sequence: {}
 	Секвенція: {}
 {!} (No Record Group)
-	{!} (без групи запису)
+	{} (без групи запису)
 {!} (Record Group 1)
-	{!} (група запису 1)
+	{} (група запису 1)
 {!} (Record Group 2)
-	{!} (група запису 2)
+	{} (група запису 2)
 {!} (Marked for Removal)
-	{!} (буде видалено)
+	{} (буде видалено)
 Detune 2: {}
 	Розлад 2: {}
 SSG-EG mode {}: {!}
-	Режим SSG-EG {}: {!}
+	Режим SSG-EG {}: {}
 faster < {} > slower
 	швидше < {} > повільніше
 {!} (the whole instrument is another {} dB quieter)
-	{!} (весь інструмент тихіший ще на {} дБ)
+	{} (весь інструмент тихіший ще на {} дБ)
 fades {} to silence
 	гасне до тиші за {}
 {!}: off
-	{!}: вимк.
+	{}: вимк.
 {!}. Drag up or down or turn the wheel: strength, right-click: remove
-	{!}. Тягніть угору чи вниз або крутіть колесо — сила, праве клацання — прибрати
+	{}. Тягніть угору чи вниз або крутіть колесо — сила, праве клацання — прибрати
 {!} is now On
-	{!}: увімкнено
+	{}: увімкнено
 {!} is now Off
-	{!}: вимкнено
+	{}: вимкнено
 Trim around loop points
 	Обрізати навколо точок петлі
 {!} into Left channel
-	{!} у лівий канал
+	{} у лівий канал
 {!} into Right channel
-	{!} у правий канал
+	{} у правий канал
 {!} (Insert)
-	{!} (вставка)
+	{} (вставка)
 {} ({} effectively)
 	{} (насправді {})
 {} rows
@@ -5416,31 +5416,31 @@ Trim around loop points
 {} (Center)
 	{} (центр)
 {!} (put the value in # on the next row)
-	{!} (значення — у # на наступному рядку)
+	{} (значення — у # на наступному рядку)
 {!}, operator {} = {}
-	{!}, оператор {} = {}
+	{}, оператор {} = {}
 {!}, all operators = {}
-	{!}, усі оператори = {}
+	{}, усі оператори = {}
 {!}, operator {}
-	{!}, оператор {}
+	{}, оператор {}
 {!}, all operators
-	{!}, усі оператори
+	{}, усі оператори
 {!} envelope has no points
-	{!}: обвідна без точок
+	{}: обвідна без точок
 {!}, sustain loop start
-	{!}, початок петлі утримання
+	{}, початок петлі утримання
 {!}, sustain loop end
-	{!}, кінець петлі утримання
+	{}, кінець петлі утримання
 {!}, loop start
-	{!}, початок петлі
+	{}, початок петлі
 {!}, loop end
-	{!}, кінець петлі
+	{}, кінець петлі
 {!}, release node
-	{!}, точка відпускання
+	{}, точка відпускання
 {!} (Multiple Patterns)
-	{!} (кілька патернів)
+	{} (кілька патернів)
 {!} (Multiple Channels)
-	{!} (кілька каналів)
+	{} (кілька каналів)
 Auto-saving {}...
 	Автозбереження {}...
 continue
@@ -5472,9 +5472,9 @@ unused
 unknown
 	невідомо
 Snap: {!}
-	Сітка: {!}
+	Сітка: {}
 {}-bit {!}, len: {}
-	{} біт {!}, довжина: {}
+	{} біт {}, довжина: {}
 mono
 	моно
 stereo
@@ -5482,7 +5482,7 @@ stereo
 OpenFMT would like to check for updates now, proceed?
 	Перевірити оновлення OpenFMT?
 Note: In the future, OpenFMT will check for updates {!}. If you do not want this, you can disable update checks in the setup.
-	Надалі OpenFMT перевірятиме оновлення {!}. Перевірку можна вимкнути в налаштуваннях.
+	Надалі OpenFMT перевірятиме оновлення {}. Перевірку можна вимкнути в налаштуваннях.
 on every program start
 	під час кожного запуску
 every day
@@ -5490,11 +5490,11 @@ every day
 every {} days
 	кожні {} дн.
 {!} ({} taps)
-	{!} (відводів: {})
+	{} (відводів: {})
 {!} + Low-Pass ({} taps)
-	{!} + ФНЧ (відводів: {})
+	{} + ФНЧ (відводів: {})
 {!} + Low-Pass
-	{!} + ФНЧ
+	{} + ФНЧ
 Alternative
 	Альтернативний
 unchanged
