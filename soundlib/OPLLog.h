@@ -1,7 +1,8 @@
 /*
  * OPLLog.h
  * --------
- * Назначение: разбор записей YMF262 (OPL3), YM3812 (OPL2) и YM3526 (OPL) из лога VGM.
+ * Назначение: разбор записей YMF262 (OPL3), YM3812 (OPL2), YM3526 (OPL) и FM-части
+ * Y8950 (OPL и голос ADPCM, его играет Load_vgm.cpp) из лога VGM.
  *
  * Драйвер пишет тембр, громкость и панораму когда до нажатия ноты, когда сразу
  * после него, поэтому голос смотрим не в момент записи, а когда закончилась вся
@@ -34,7 +35,7 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
-enum class OPLChipType : uint8 { OPL, OPL2, OPL3 };
+enum class OPLChipType : uint8 { OPL, OPL2, OPL3, Y8950 };
 
 struct OPLLogChip
 {
@@ -44,7 +45,8 @@ struct OPLLogChip
 	int side = -1;        // Весь чип в одной стороне (две OPL2 у Sound Blaster Pro), -1 — нет
 
 	double Rate() const { return clock / (type == OPLChipType::OPL3 ? 288.0 : 72.0); }
-	const char *Name() const { return type == OPLChipType::OPL3 ? "YMF262" : type == OPLChipType::OPL2 ? "YM3812" : "YM3526"; }
+	const char *Name() const { return type == OPLChipType::OPL3 ? "YMF262" : type == OPLChipType::OPL2 ? "YM3812" : type == OPLChipType::Y8950 ? "Y8950" : "YM3526"; }
+	bool SineOnly() const { return type == OPLChipType::OPL || type == OPLChipType::Y8950; }
 };
 
 class OPLLog
@@ -106,7 +108,7 @@ public:
 			if(chip.second != second)
 				continue;
 			const bool ours = (chip.type == OPLChipType::OPL3) ? (base == 0x5E || base == 0x5F)
-				: (base == (chip.type == OPLChipType::OPL2 ? 0x5A : 0x5B));
+				: (base == (chip.type == OPLChipType::OPL2 ? 0x5A : chip.type == OPLChipType::Y8950 ? 0x5C : 0x5B));
 			if(!ours)
 				continue;
 			Settle(sample, false);
@@ -365,7 +367,7 @@ private:
 	{
 		OPLPatch p{};
 		uint8 waves = 7;
-		if(m_chips[chip].type == OPLChipType::OPL)
+		if(m_chips[chip].SineOnly())
 			waves = 0;
 		else if(m_chips[chip].type == OPLChipType::OPL2)
 			waves = (m_state[chip].regs[0][1] & 0x20) ? 3 : 0;
@@ -681,7 +683,7 @@ private:
 				value &= 0xC0;  // Громкость удара — в колонке
 			else if(reg >= 0xB0 && reg < 0xC0)
 				value &= 0x1F;
-			else if(m_chips[chip].type == OPLChipType::OPL && reg >= 0xE0)
+			else if(m_chips[chip].SineOnly() && reg >= 0xE0)
 				value = 0;
 			write(static_cast<uint8>(reg), value);
 		}

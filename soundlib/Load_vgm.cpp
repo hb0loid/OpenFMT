@@ -194,6 +194,8 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 			continue;  // YM2151, YMZ280B и OKIM6295 у нас есть
 		if(offset == 0x48 && !header.opn2Clock)
 			continue;  // YM2608 без YM2612: его FM займёт голоса YM2612
+		if(offset == 0x58)
+			continue;  // Y8950: разбирается вместе с OPL
 		if(offset == 0x80 || offset == 0x84 || offset == 0xA4)
 			continue;  // Game Boy, NES и HuC6280: см. ниже
 		if(offset + 4u <= headerEnd && (ReadLE32(data, offset) & 0x3FFFFFFF))
@@ -201,7 +203,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 	}
 	if(header.version >= 0x151)
 	{
-		static constexpr std::pair<uint8, OPLChipType> OplClocks[] = {{uint8(0x5C), OPLChipType::OPL3}, {uint8(0x50), OPLChipType::OPL2}, {uint8(0x54), OPLChipType::OPL}};
+		static constexpr std::pair<uint8, OPLChipType> OplClocks[] = {{uint8(0x5C), OPLChipType::OPL3}, {uint8(0x50), OPLChipType::OPL2}, {uint8(0x54), OPLChipType::OPL}, {uint8(0x58), OPLChipType::Y8950}};
 		for(const auto &[offset, type] : OplClocks)
 		{
 			const uint32 value = (offset + 4u <= headerEnd) ? ReadLE32(data, offset) : 0;
@@ -257,7 +259,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 					{
 						header.opllGain = (volume & 0x8000) ? value : value * ChipVolumeUnity / 0x200;
 						hasOpllGain = true;
-					} else if((chip == 0x09 || chip == 0x0A || chip == 0x0C) && !hasOplGain)
+					} else if((chip == 0x09 || chip == 0x0A || chip == 0x0B || chip == 0x0C) && !hasOplGain)
 					{
 						header.oplGain = (volume & 0x8000) ? value : value * ChipVolumeUnity / 0x100;
 						hasOplGain = true;
@@ -1208,7 +1210,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 					timerBResets.push_back(when);
 				}
 			}
-			const bool oplWrite = !header.oplChips.empty() && (code == 0x5A || code == 0x5B || code == 0x5E || code == 0x5F);
+			const bool oplWrite = !header.oplChips.empty() && (code == 0x5A || code == 0x5B || code == 0x5C || code == 0x5E || code == 0x5F);
 			if(code == 0x54 || oplWrite)
 			{
 				constexpr uint32 BurstGap = 100;
@@ -1244,7 +1246,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 					keys[channel] = value & 0xF0;
 				}
 			}
-			const bool chipWrite = code == 0x50 || code == 0x51 || code == 0x53 || code == 0x54 || code == 0xB0 || code == 0x5A || code == 0x5B || code == 0x5E || code == 0x5F || (code == 0x52 && scan + 2 < data.size() && data[scan + 1] != 0x27 && data[scan + 1] != 0x2A && data[scan + 1] != 0x2B);
+			const bool chipWrite = code == 0x50 || code == 0x51 || code == 0x53 || code == 0x54 || code == 0xB0 || code == 0x5A || code == 0x5B || code == 0x5C || code == 0x5E || code == 0x5F || (code == 0x52 && scan + 2 < data.size() && data[scan + 1] != 0x27 && data[scan + 1] != 0x2A && data[scan + 1] != 0x2B);
 			if(chipWrite)
 			{
 				// Пачка записей считается один раз, по её началу.
@@ -2939,17 +2941,24 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		pcmEvents.push_back({sample, voice, PcmWhat::On, sound, opllRate, opllDrumVolume[drum]});
 	};
 
-	// ADPCM-B YM2608 (как в ymfm): память из блоков 0x81, регистры порта 1
-	// 0x00–0x0D. Звук — кусок памяти от начала до конца, разжатый дельта-T;
-	// голос читает его со скоростью delta-N / 65536 от частоты FM (clock / 144).
+	// ADPCM-B YM2608 и Y8950 (как в ymfm): память из блоков 0x81 и 0x88 или
+	// записанная через регистр данных, регистры порта 1 0x00–0x0D (у Y8950 —
+	// 0x07–0x12). Звук — кусок памяти от начала до конца, разжатый дельта-T;
+	// голос читает его со скоростью delta-N / 65536 от частоты FM.
 	// Повтор начинает тот же звук заново, поэтому петля — весь звук.
+	const auto y8950 = std::find_if(header.oplChips.begin(), header.oplChips.end(), [](const OPLLogChip &chip) { return chip.type == OPLChipType::Y8950 && !chip.second; });
+	const bool adpcmY8950 = !header.opna && y8950 != header.oplChips.end();
+	const double adpcmClock = adpcmY8950 ? y8950->Rate() : header.opn2Clock / 144.0;
 	std::vector<uint8> adpcmMemory;
+	uint32 adpcmWriteAt = 0;
 	std::array<uint8, 0x10> adpcmReg{};
+	if(adpcmY8950)
+		adpcmReg[0x01] = 0xC0;
 	std::map<uint64, int> adpcmSounds;
 	bool adpcmPlaying = false;
 	int adpcmVolume = -1, adpcmPan = -1;
 	double adpcmNoteRate = 0.0;
-	const auto adpcmRate = [&]() { return (adpcmReg[0x09] | (adpcmReg[0x0A] << 8)) * (header.opn2Clock / 144.0) / 65536.0; };
+	const auto adpcmRate = [&]() { return (adpcmReg[0x09] | (adpcmReg[0x0A] << 8)) * adpcmClock / 65536.0; };
 	// Громкость — level / 4, данные × 0,735: так звук ADPCM-B стоит к ударным
 	// ритма (они сверены раньше) как в ymfm (синтетический лог, удар и звук по
 	// очереди). Один выход — вдвое тише, как у ритма (центр у нас на 6 дБ тише
@@ -2962,9 +2971,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		return static_cast<int>(std::lround(adpcmReg[0x0B] / 4.0 * ((sides == 0xC0) ? 1.0 : 0.5)));
 	};
 	const auto adpcmPanning = [&]() { const uint8 sides = adpcmReg[0x01] & 0xC0; return (sides == 0x80) ? 0 : (sides == 0x40) ? 255 : 128; };
+	const auto adpcmShift = [&]() -> uint8 { return (adpcmReg[0x01] & 0x03) ? 5 : 2; };
 	const auto adpcmStart = [&]()
 	{
-		const uint8 shift = (adpcmReg[0x01] & 0x03) ? 5 : 2;
+		const uint8 shift = adpcmShift();
 		const uint32 first = static_cast<uint32>(adpcmReg[0x02] | (adpcmReg[0x03] << 8)) << shift;
 		const uint32 last = ((static_cast<uint32>(adpcmReg[0x04] | (adpcmReg[0x05] << 8)) + 1) << shift) - 1;
 		const bool repeat = (adpcmReg[0x00] & 0x10) != 0;
@@ -2993,7 +3003,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 						delta = -delta;
 					accumulator = std::clamp(accumulator + delta, -32768, 32767);
 					step = std::clamp(step * StepScale[nibble & 7] / 64, 127, 24576);
-					pcm.push_back(static_cast<int16>(accumulator * 47 / 64));
+					pcm.push_back(static_cast<int16>(accumulator * (adpcmY8950 ? 16 : 47) / 64));
 				}
 			}
 			sound = addPcmSound(std::move(pcm), rate, repeat ? 0 : uint32_max, "ADPCM-B");
@@ -3009,6 +3019,54 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		adpcmNoteRate = rate;
 		pcmEvents.push_back({sample, voice, PcmWhat::On, sound, rate, adpcmVolume});
 		adpcmPlaying = true;
+	};
+	const auto adpcmWrite = [&](uint8 reg, uint8 value)
+	{
+		adpcmReg[reg] = value;
+		const uint8 voice = ADPCMBBase;
+		if(reg == 0x08)
+		{
+			// Запись в память сэмплов через чип: не исполнение, запись, внешняя память.
+			if((adpcmReg[0x00] & 0xE0) != 0x60 || adpcmWriteAt >= (256u << 10))
+				return;
+			if(adpcmMemory.size() <= adpcmWriteAt)
+				adpcmMemory.resize(256u << 10);
+			if(adpcmMemory[adpcmWriteAt] != value)
+			{
+				adpcmMemory[adpcmWriteAt] = value;
+				adpcmSounds.clear();
+			}
+			adpcmWriteAt++;
+		} else if(reg == 0x00)
+		{
+			if((value & 0xE0) == 0x60)
+				adpcmWriteAt = static_cast<uint32>(adpcmReg[0x02] | (adpcmReg[0x03] << 8)) << adpcmShift();
+			// Старт: исполнение, внешняя память, не запись. Иначе — стоп.
+			if((value & 0xE0) == 0xA0 && !(value & 0x01))
+			{
+				adpcmStart();
+			} else if(adpcmPlaying)
+			{
+				pcmEvents.push_back({sample, voice, PcmWhat::Off});
+				adpcmPlaying = false;
+			}
+		} else if(!adpcmPlaying)
+		{
+			return;
+		} else if(reg == 0x09 || reg == 0x0A)
+		{
+			if(const double rate = adpcmRate(); rate > 0.0 && rate != adpcmNoteRate)
+			{
+				pcmEvents.push_back({sample, voice, PcmWhat::Pitch, -1, rate});
+				adpcmNoteRate = rate;
+			}
+		} else if(reg == 0x01 || reg == 0x0B)
+		{
+			if(const int volume = adpcmGain(); volume != adpcmVolume)
+				pcmEvents.push_back({sample, voice, PcmWhat::Volume, -1, 0.0, adpcmVolume = volume});
+			if(const int pan = adpcmPanning(); pan != adpcmPan)
+				pcmEvents.push_back({sample, voice, PcmWhat::Pan, -1, 0.0, adpcmPan = pan});
+		}
 	};
 
 	while(pos < data.size())
@@ -3380,9 +3438,9 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				break;
 			const uint8 blockType = data[pos + 1];
 			const uint32 size = ReadLE32(data, pos + 2) & 0x7FFFFFFF;
-			if(blockType == 0x81 && size > 8 && pos + 6 + size <= data.size())
+			if((blockType == 0x81 || (blockType == 0x88 && adpcmY8950)) && size > 8 && pos + 6 + size <= data.size())
 			{
-				// Память ADPCM-B YM2608: полный размер, адрес начала, данные.
+				// Память ADPCM-B: полный размер, адрес начала, данные.
 				const uint32 total = std::min<uint32>(ReadLE32(data, pos + 6), 16u << 20);
 				const uint32 at = ReadLE32(data, pos + 10);
 				if(adpcmMemory.size() < total)
@@ -4127,38 +4185,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				break;
 			const uint8 reg = data[pos], value = data[pos + 1];
 			pos += 2;
-			if(reg >= 0x10)
-				continue;
-			adpcmReg[reg] = value;
-			const uint8 voice = ADPCMBBase;
-			if(reg == 0x00)
-			{
-				// Старт: исполнение, внешняя память, не запись. Иначе — стоп.
-				if((value & 0xE0) == 0xA0 && !(value & 0x01))
-				{
-					adpcmStart();
-				} else if(adpcmPlaying)
-				{
-					pcmEvents.push_back({sample, voice, PcmWhat::Off});
-					adpcmPlaying = false;
-				}
-			} else if(!adpcmPlaying)
-			{
-				continue;
-			} else if(reg == 0x09 || reg == 0x0A)
-			{
-				if(const double rate = adpcmRate(); rate > 0.0 && rate != adpcmNoteRate)
-				{
-					pcmEvents.push_back({sample, voice, PcmWhat::Pitch, -1, rate});
-					adpcmNoteRate = rate;
-				}
-			} else if(reg == 0x01 || reg == 0x0B)
-			{
-				if(const int volume = adpcmGain(); volume != adpcmVolume)
-					pcmEvents.push_back({sample, voice, PcmWhat::Volume, -1, 0.0, adpcmVolume = volume});
-				if(const int pan = adpcmPanning(); pan != adpcmPan)
-					pcmEvents.push_back({sample, voice, PcmWhat::Pan, -1, 0.0, adpcmPan = pan});
-			}
+			if(reg < 0x10)
+				adpcmWrite(reg, value);
 		} else if((code == 0x56 && header.opna) || (code == 0xA0 && header.ayClock && !header.opna))
 		{
 			if(pos + 2 > data.size())
@@ -4346,7 +4374,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		{
 			if(pos + 2 > data.size())
 				break;
-			oplLog.Write(sample, code, data[pos], data[pos + 1]);
+			if(code == 0x5C && adpcmY8950 && data[pos] >= 0x07 && data[pos] <= 0x12)
+				adpcmWrite(data[pos] - 0x07, (data[pos] == 0x08) ? static_cast<uint8>((data[pos + 1] & 0x0F) | 0xC0) : data[pos + 1]);
+			else
+				oplLog.Write(sample, code, data[pos], data[pos + 1]);
 			pos += 2;
 		} else if((code >= 0x40 && code <= 0x4E) || (code >= 0x55 && code <= 0x5F) || (code >= 0xA0 && code <= 0xBF))
 		{
@@ -4816,7 +4847,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		// Двум чипам — вдвое тише, как у libvgm: иначе сумма упирается в потолок.
 		const uint16 share = header.oplChips.size() > 1 ? 2 : 1;
 		m_chipVolume[ChipOPL] = 170 / share;
-		if(std::any_of(pcmVoiceUsed.begin() + OPLDrumBase, pcmVoiceUsed.begin() + OPLDrumBase + OPLLog::Drums, [](bool b) { return b; }))
+		if(std::any_of(pcmVoiceUsed.begin() + OPLDrumBase, pcmVoiceUsed.begin() + OPLDrumBase + OPLLog::Drums, [](bool b) { return b; }) || (adpcmY8950 && pcmVoiceUsed[ADPCMBBase]))
 			m_nSamplePreAmp = 125 / share;
 	}
 	if(pwmSong)
