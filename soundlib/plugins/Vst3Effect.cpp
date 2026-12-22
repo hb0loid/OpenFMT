@@ -11,6 +11,7 @@
 #include "../../mptrack/ExceptionHandler.h"
 #include "../../misc/mptOSException.h"
 #include "../../mptrack/HighDPISupport.h"
+#include "../../mptrack/Mainfrm.h"
 #include "../../mptrack/Mptrack.h"
 #include "../../mptrack/resource.h"
 #include "../../mptrack/Settings.h"
@@ -22,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <unordered_map>
 #include <variant>
 #include <shellapi.h>
 
@@ -36,6 +38,7 @@
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/vst/ivstmessage.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
+#include "pluginterfaces/vst/ivstpluginterfacesupport.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -215,10 +218,29 @@ public:
 	V3::IAttributeList *PLUGIN_API getAttributes() override { return m_attributes.get(); }
 };
 
-class HostApplication final : public HostInterface<V3::IHostApplication>
+class HostApplication final : public HostInterface<V3::IHostApplication>, public V3::IPlugInterfaceSupport
 {
 public:
 	HostApplication() : HostInterface(V3::IHostApplication_iid) {}
+	SB::tresult PLUGIN_API queryInterface(const SB::TUID iid, void **object) override
+	{
+		if(std::memcmp(iid, V3::IPlugInterfaceSupport_iid, sizeof(SB::TUID)))
+			return HostInterface::queryInterface(iid, object);
+		*object = static_cast<V3::IPlugInterfaceSupport *>(this);
+		return SB::kResultOk;
+	}
+	SB::uint32 PLUGIN_API addRef() override { return HostInterface::addRef(); }
+	SB::uint32 PLUGIN_API release() override { return HostInterface::release(); }
+	SB::tresult PLUGIN_API isPlugInterfaceSupported(const SB::TUID iid) override
+	{
+		const char *const supported[] =
+		{
+			V3::IComponent_iid, V3::IAudioProcessor_iid, V3::IEditController_iid, V3::IConnectionPoint_iid,
+			V3::IMidiMapping_iid, SB::IPlugView_iid, SB::IPlugViewContentScaleSupport_iid,
+		};
+		return std::any_of(std::begin(supported), std::end(supported), [iid](const char *known) { return !std::memcmp(iid, known, sizeof(SB::TUID)); })
+			? SB::kResultTrue : SB::kResultFalse;
+	}
 	SB::tresult PLUGIN_API getName(V3::String128 name) override
 	{
 		constexpr char16_t host[] = u"OpenFMT";
@@ -245,7 +267,7 @@ public:
 	}
 };
 
-HostApplication &GetHostApplication()
+V3::IHostApplication &GetHostApplication()
 {
 	static HostApplication host;
 	return host;
@@ -253,29 +275,51 @@ HostApplication &GetHostApplication()
 
 class ParameterQueue final : public HostInterface<V3::IParamValueQueue>
 {
+	struct Point
+	{
+		SB::int32 offset;
+		V3::ParamValue value;
+	};
+	std::array<Point, 4> m_points{};
 public:
 	V3::ParamID id = 0;
-	V3::ParamValue value = 0;
-	SB::int32 offset = 0, count = 0;
+	SB::int32 count = 0;
 	ParameterQueue() : HostInterface(V3::IParamValueQueue_iid) {}
 	V3::ParamID PLUGIN_API getParameterId() override { return id; }
 	SB::int32 PLUGIN_API getPointCount() override { return count; }
 	SB::tresult PLUGIN_API getPoint(SB::int32 index, SB::int32 &position, V3::ParamValue &paramValue) override
 	{
-		if(index != 0 || count != 1)
+		if(index < 0 || index >= count)
 			return SB::kInvalidArgument;
-		position = offset;
-		paramValue = value;
+		position = m_points[index].offset;
+		paramValue = m_points[index].value;
 		return SB::kResultOk;
 	}
 	SB::tresult PLUGIN_API addPoint(SB::int32 position, V3::ParamValue paramValue, SB::int32 &index) override
 	{
-		offset = position;
-		value = paramValue;
-		count = 1;
-		index = 0;
+		// Points are sorted by offset, and there is only one per offset.
+		const auto end = m_points.begin() + count;
+		const auto at = std::lower_bound(m_points.begin(), end, position, [](const Point &point, SB::int32 offset) { return point.offset < offset; });
+		if(at == end || at->offset != position)
+		{
+			if(count == static_cast<SB::int32>(m_points.size()))
+			{
+				// Plug-ins may report more points than the host needs: keep the latest ones.
+				if(at == m_points.begin())
+					return SB::kResultFalse;
+				std::move(m_points.begin() + 1, at, m_points.begin());
+				m_points[at - m_points.begin() - 1] = {position, paramValue};
+				index = static_cast<SB::int32>(at - m_points.begin()) - 1;
+				return SB::kResultOk;
+			}
+			std::move_backward(at, end, end + 1);
+			count++;
+		}
+		*at = {position, paramValue};
+		index = static_cast<SB::int32>(at - m_points.begin());
 		return SB::kResultOk;
 	}
+	V3::ParamValue Last() const { return count ? m_points[count - 1].value : 0.0; }
 };
 
 class ParameterChanges final : public HostInterface<V3::IParameterChanges>
@@ -313,9 +357,9 @@ public:
 		// The caller adds at most one point for each parameter, in index order.
 		auto &queue = queues[m_count++];
 		queue.id = id;
-		queue.offset = 0;
-		queue.value = value;
-		queue.count = 1;
+		queue.count = 0;
+		SB::int32 index = 0;
+		queue.addPoint(0, value, index);
 	}
 };
 
@@ -728,11 +772,35 @@ bool TryStateOperation(const Call &call)
 
 class Vst3Effect final : public IMidiPlugin
 {
-	class ComponentHandler final : public HostInterface<V3::IComponentHandler>
+	class ComponentHandler final : public HostInterface<V3::IComponentHandler>, public V3::IComponentHandler2
 	{
 		Vst3Effect *m_effect;
 	public:
 		explicit ComponentHandler(Vst3Effect &effect) : HostInterface(V3::IComponentHandler_iid), m_effect(&effect) {}
+		SB::tresult PLUGIN_API queryInterface(const SB::TUID iid, void **object) override
+		{
+			if(std::memcmp(iid, V3::IComponentHandler2_iid, sizeof(SB::TUID)))
+				return HostInterface::queryInterface(iid, object);
+			*object = static_cast<V3::IComponentHandler2 *>(this);
+			return SB::kResultOk;
+		}
+		SB::uint32 PLUGIN_API addRef() override { return HostInterface::addRef(); }
+		SB::uint32 PLUGIN_API release() override { return HostInterface::release(); }
+		SB::tresult PLUGIN_API setDirty(SB::TBool state) override
+		{
+			if(m_effect && state && theApp.InGuiThread())
+				m_effect->SetModified();
+			return SB::kResultOk;
+		}
+		SB::tresult PLUGIN_API requestOpenEditor(SB::FIDString name) override
+		{
+			if(!m_effect || (name && std::strcmp(name, V3::ViewType::kEditor)))
+				return SB::kNotImplemented;
+			m_effect->m_openEditor = true;
+			return SB::kResultOk;
+		}
+		SB::tresult PLUGIN_API startGroupEdit() override { return SB::kResultOk; }
+		SB::tresult PLUGIN_API finishGroupEdit() override { return SB::kResultOk; }
 		void Detach() { m_effect = nullptr; }
 		SB::tresult PLUGIN_API beginEdit(V3::ParamID) override { return SB::kResultOk; }
 		SB::tresult PLUGIN_API endEdit(V3::ParamID) override { return SB::kResultOk; }
@@ -741,33 +809,35 @@ class Vst3Effect final : public IMidiPlugin
 		{
 			if(!m_effect || !theApp.InGuiThread() || !std::isfinite(value))
 				return SB::kInvalidArgument;
-			const auto param = std::find_if(m_effect->m_parameters.begin(), m_effect->m_parameters.end(),
-				[id](const auto &info) { return id == info.id; });
-			if(param == m_effect->m_parameters.end())
+			const auto param = m_effect->m_parameterIndex.find(id);
+			if(param == m_effect->m_parameterIndex.end())
 				return SB::kResultFalse;
-			const auto index = static_cast<PlugParamIndex>(param - m_effect->m_parameters.begin());
-			m_effect->QueueParameter(index, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
-			m_effect->AutomateParameter(index);
+			m_effect->QueueParameter(param->second, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
+			// Hidden parameters only have a meaning for the plug-in itself.
+			if(param->second < m_effect->GetNumParameters())
+				m_effect->AutomateParameter(param->second);
+			else
+				m_effect->SetModified();
 			return SB::kResultOk;
 		}
 
 		SB::tresult PLUGIN_API restartComponent(SB::int32 flags) override
 		{
-			if(!m_effect || !theApp.InGuiThread() || !m_effect->m_controller)
+			if(!m_effect || !m_effect->m_controller)
 				return SB::kResultFalse;
-			if(flags & V3::kParamValuesChanged)
+			if((flags & V3::kParamValuesChanged) && theApp.InGuiThread())
 			{
-				for(PlugParamIndex i = 0; i < m_effect->m_parameters.size(); i++)
-				{
-					const auto value = m_effect->m_controller->getParamNormalized(m_effect->m_parameters[i].id);
-					if(std::isfinite(value))
-						m_effect->QueueParameter(i, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
-				}
-				m_effect->SetModified();
+				m_effect->ReadChangedValues();
+				flags &= ~V3::kParamValuesChanged;
 			}
-			return (flags & ~V3::kParamValuesChanged) ? SB::kNotImplemented : SB::kResultOk;
+			// The plug-in may still be in the middle of its own call, so everything that
+			// stops or queries it again has to wait for the next idle time.
+			m_effect->m_restartFlags |= flags;
+			return SB::kResultOk;
 		}
 	};
+	std::atomic<SB::int32> m_restartFlags{0};
+	std::atomic<bool> m_openEditor{false};
 	std::unique_ptr<ComponentHandler> m_handler = std::make_unique<ComponentHandler>(*this);
 	bool m_handlerOffered = false;
 
@@ -777,9 +847,20 @@ class Vst3Effect final : public IMidiPlugin
 	SB::IPtr<V3::IEditController> m_controller;
 	SB::IPtr<V3::IConnectionPoint> m_componentConnection, m_controllerConnection;
 	bool m_initialized = false, m_separateController = false, m_controllerInitialized = false;
+	// Automatable parameters come first, followed by hidden and read-only ones.
 	std::vector<V3::ParameterInfo> m_parameters;
+	std::unordered_map<V3::ParamID, PlugParamIndex> m_parameterIndex;
+	PlugParamIndex m_numVisibleParameters = 0;
 	std::unique_ptr<std::atomic<float>[]> m_values, m_pending, m_controllerPending;
-	ParameterChanges m_changes;
+	ParameterChanges m_changes, m_outputChanges;
+	// Parameters that move during the current tick, only used by the audio thread.
+	struct Ramp
+	{
+		PlugParamIndex index;
+		float from, to;
+		uint32 position, length;  // In samples. The length is only known once the tick is being rendered.
+	};
+	std::vector<Ramp> m_ramps;
 	// Inactive buses preserve their declared channel counts with null sample buffers.
 	std::array<V3::Sample32 *, 64> m_inactiveChannels{};
 	std::vector<V3::AudioBusBuffers> m_inputs, m_outputs;
@@ -842,8 +923,61 @@ class Vst3Effect final : public IMidiPlugin
 	{
 	}
 
+	// The set of parameters is fixed in most plug-ins, but some of them can change it at any time.
+	void ReadParameters()
+	{
+		std::vector<V3::ParameterInfo> visible, hidden;
+		const auto count = std::min<SB::int32>(m_controller->getParameterCount(), 32768);
+		for(SB::int32 i = 0; i < count; i++)
+		{
+			V3::ParameterInfo info{};
+			if(m_controller->getParameterInfo(i, info) == SB::kResultOk)
+				((info.flags & (V3::ParameterInfo::kIsReadOnly | V3::ParameterInfo::kIsHidden)) ? hidden : visible).push_back(info);
+		}
+		const auto numVisible = static_cast<PlugParamIndex>(visible.size());
+		visible.insert(visible.end(), hidden.begin(), hidden.end());
+		const bool sameSet = numVisible == m_numVisibleParameters && std::equal(visible.begin(), visible.end(), m_parameters.begin(), m_parameters.end(),
+			[](const auto &a, const auto &b) { return a.id == b.id; });
+		if(sameSet)
+		{
+			m_parameters = std::move(visible);
+			return;
+		}
+		std::unordered_map<V3::ParamID, PlugParamIndex> index;
+		for(PlugParamIndex i = 0; i < visible.size(); i++)
+			index.emplace(visible[i].id, i);
+		auto values = std::make_unique<std::atomic<float>[]>(visible.size());
+		auto pending = std::make_unique<std::atomic<float>[]>(visible.size());
+		auto controllerPending = std::make_unique<std::atomic<float>[]>(visible.size());
+		m_changes.Clear();
+		m_changes.queues.resize(visible.size());
+		m_outputChanges.Clear();
+		m_outputChanges.queues.resize(visible.size());
+		m_ramps.clear();
+		m_ramps.reserve(std::min<size_t>(visible.size(), 256));
+		m_values = std::move(values);
+		m_pending = std::move(pending);
+		m_controllerPending = std::move(controllerPending);
+		m_parameters = std::move(visible);
+		m_parameterIndex = std::move(index);
+		m_numVisibleParameters = numVisible;
+		ReadControllerState();
+	}
+
+	void ReadChangedValues()
+	{
+		for(PlugParamIndex i = 0; i < m_parameters.size(); i++)
+		{
+			const auto value = m_controller->getParamNormalized(m_parameters[i].id);
+			if(std::isfinite(value) && !(m_parameters[i].flags & V3::ParameterInfo::kIsReadOnly))
+				QueueParameter(i, static_cast<float>(std::clamp(value, 0.0, 1.0)), true);
+		}
+		SetModified();
+	}
+
 	void ReadControllerState()
 	{
+		m_ramps.clear();
 		for(size_t i = 0; i < m_parameters.size(); i++)
 		{
 			m_values[i].store(static_cast<float>(m_controller->getParamNormalized(m_parameters[i].id)), std::memory_order_relaxed);
@@ -859,15 +993,94 @@ class Vst3Effect final : public IMidiPlugin
 		m_controllerPending[index].store(fromController ? -1.0f : value, std::memory_order_relaxed);
 	}
 
-	void CollectParameterChanges()
+	void SlideParameter(PlugParamIndex index, PlugParamValue value, PlugParamValue from, PlugParamValue to, PlayState &playState, CHANNELINDEX chn) override
+	{
+		if(index >= GetNumParameters() || !std::isfinite(from) || !std::isfinite(to))
+			return;
+		const auto ramp = std::find_if(m_ramps.begin(), m_ramps.end(), [index](const Ramp &other) { return other.index == index; });
+		// Switches and lists have nothing between their values.
+		if(from == to || m_parameters[index].stepCount || (ramp == m_ramps.end() && m_ramps.size() == m_ramps.capacity()))
+		{
+			SetParameter(index, value, &playState, chn);
+			return;
+		}
+		const Ramp slide{index, std::clamp(from, 0.0f, 1.0f), std::clamp(to, 0.0f, 1.0f), 0, 0};
+		if(ramp == m_ramps.end())
+			m_ramps.push_back(slide);
+		else
+			*ramp = slide;
+		m_values[index].store(slide.to, std::memory_order_relaxed);
+		m_pending[index].store(-1.0f, std::memory_order_relaxed);
+		m_controllerPending[index].store(slide.to, std::memory_order_relaxed);
+	}
+
+	// Ramps end early if playback continues somewhere else.
+	void FinishRamps()
+	{
+		for(const auto &ramp : m_ramps)
+		{
+			float expected = -1.0f;
+			m_pending[ramp.index].compare_exchange_strong(expected, ramp.to, std::memory_order_relaxed);
+		}
+		m_ramps.clear();
+	}
+
+	void CollectRamps(uint32 frames)
+	{
+		for(auto &ramp : m_ramps)
+		{
+			if(!ramp.length)
+				ramp.length = std::max(m_SndFile.m_PlayState.m_nSamplesPerTick, uint32(1));
+			const auto valueAt = [&ramp](uint32 position)
+			{
+				return ramp.from + (ramp.to - ramp.from) * (static_cast<double>(std::min(position, ramp.length)) / ramp.length);
+			};
+			SB::int32 queueIndex = 0, pointIndex = 0;
+			if(auto *queue = m_changes.addParameterData(m_parameters[ramp.index].id, queueIndex))
+			{
+				// Plug-ins interpolate between the points.
+				queue->addPoint(0, valueAt(ramp.position + 1), pointIndex);
+				const uint32 last = std::min(frames, ramp.length - ramp.position);
+				if(last > 1)
+					queue->addPoint(static_cast<SB::int32>(last - 1), valueAt(ramp.position + last), pointIndex);
+			}
+			ramp.position += frames;
+		}
+		std::erase_if(m_ramps, [](const Ramp &ramp) { return ramp.position >= ramp.length; });
+	}
+
+	// Values that the plug-in calculates itself, for example its meters.
+	void ForwardOutputChanges()
+	{
+		for(SB::int32 i = 0; i < m_outputChanges.getParameterCount(); i++)
+		{
+			const auto &queue = m_outputChanges.queues[i];
+			const auto param = m_parameterIndex.find(queue.id);
+			if(!queue.count || param == m_parameterIndex.end() || !std::isfinite(queue.Last()))
+				continue;
+			// A newer value is already on its way to the plug-in.
+			if(m_pending[param->second].load(std::memory_order_relaxed) >= 0.0f)
+				continue;
+			const auto value = static_cast<float>(std::clamp(queue.Last(), 0.0, 1.0));
+			m_values[param->second].store(value, std::memory_order_relaxed);
+			m_controllerPending[param->second].store(value, std::memory_order_relaxed);
+		}
+		m_outputChanges.Clear();
+	}
+
+	void CollectParameterChanges(uint32 frames)
 	{
 		m_changes.Clear();
+		// A value that was set after the ramp has been started replaces it.
+		std::erase_if(m_ramps, [this](const Ramp &ramp) { return m_pending[ramp.index].load(std::memory_order_relaxed) >= 0.0f; });
 		for(size_t i = 0; i < m_parameters.size(); i++)
 		{
 			const float value = m_pending[i].exchange(-1.0f, std::memory_order_relaxed);
 			if(value >= 0.0f)
 				m_changes.Add(m_parameters[i].id, value);
 		}
+		if(frames)
+			CollectRamps(frames);
 		if(m_midi)
 		{
 			for(const auto &[id, value] : m_midi->pending)
@@ -895,26 +1108,97 @@ class Vst3Effect final : public IMidiPlugin
 			m_midi = std::make_unique<MidiInput>();
 			m_midi->bus = bus;
 			m_midi->channels = std::min<int>(info.channelCount, static_cast<int>(m_midi->mapping.size()));
-			if(auto mapping = Query<V3::IMidiMapping>(m_controller.get(), V3::IMidiMapping_iid))
-			{
-				size_t assignments = 0;
-				for(SB::int16 ch = 0; ch < m_midi->channels; ch++)
-				{
-					for(V3::CtrlNumber ctl = 0; ctl <= V3::kCtrlProgramChange; ctl++)
-					{
-						V3::ParamID id = V3::kNoParamId;
-						if(mapping->getMidiControllerAssignment(bus, ch, ctl, id) == SB::kResultOk && id != V3::kNoParamId)
-						{
-							m_midi->mapping[ch][ctl] = id;
-							assignments++;
-						}
-					}
-				}
-				m_changes.queues.resize(m_parameters.size() + assignments);
-			}
+			ReadMidiMapping();
 			return true;
 		}
 		return false;
+	}
+
+	void ReadMidiMapping()
+	{
+		m_midi->pending.clear();
+		size_t assignments = 0;
+		const auto mapping = Query<V3::IMidiMapping>(m_controller.get(), V3::IMidiMapping_iid);
+		for(SB::int16 ch = 0; ch < m_midi->channels; ch++)
+		{
+			for(V3::CtrlNumber ctl = 0; ctl <= V3::kCtrlProgramChange; ctl++)
+			{
+				V3::ParamID id = V3::kNoParamId;
+				if(mapping && mapping->getMidiControllerAssignment(m_midi->bus, ch, ctl, id) == SB::kResultOk && id != V3::kNoParamId)
+					assignments++;
+				else
+					id = V3::kNoParamId;
+				m_midi->mapping[ch][ctl] = id;
+			}
+		}
+		m_changes.Clear();
+		m_changes.queues.resize(m_parameters.size() + assignments);
+	}
+
+	// Returns false if the plug-in can no longer be used with a stereo signal.
+	bool RefreshAudioBuses()
+	{
+		std::vector<V3::SpeakerArrangement> inputs, outputs;
+		SB::int32 mainInput = -1, mainOutput = -1;
+		if(!ReadAudioBuses(V3::kInput, inputs, mainInput) || !ReadAudioBuses(V3::kOutput, outputs, mainOutput))
+			return false;
+		const auto same = [](const auto &arrangements, const auto &buses)
+		{
+			return std::equal(arrangements.begin(), arrangements.end(), buses.begin(), buses.end(),
+				[](const auto arrangement, const auto &bus) { return V3::SpeakerArr::getChannelCount(arrangement) == bus.numChannels; });
+		};
+		if(mainInput == m_mainInput && mainOutput == m_mainOutput && same(inputs, m_inputs) && same(outputs, m_outputs))
+			return true;
+
+		const bool sidechain = m_sidechain != nullptr;
+		std::array<bool, MaxPluginAudioOutputs> routed{};
+		for(size_t bus = 0; bus < routed.size(); bus++)
+			routed[bus] = m_auxOutputs[bus] != nullptr;
+		m_sidechain.reset();
+		m_sidechainInput = -1;
+		for(auto &buffer : m_auxOutputs)
+			buffer.reset();
+		m_numAuxOutputs = 0;
+		m_mainInput = mainInput;
+		m_mainOutput = mainOutput;
+		if(m_mainInput >= 0)
+			inputs[m_mainInput] = V3::SpeakerArr::kStereo;
+		outputs[m_mainOutput] = V3::SpeakerArr::kStereo;
+		m_processor->setBusArrangements(inputs.data(), static_cast<SB::int32>(inputs.size()), outputs.data(), static_cast<SB::int32>(outputs.size()));
+		if(!ConfigureAudioBuses(V3::kInput, inputs.size(), m_mainInput, m_inputs)
+			|| !ConfigureAudioBuses(V3::kOutput, outputs.size(), m_mainOutput, m_outputs))
+			return false;
+		m_outputChannels = m_outputs[m_mainOutput].numChannels;
+		if(sidechain && HasSidechainInput())
+			ConfigureSidechain(true);
+		for(size_t bus = 0; bus < routed.size(); bus++)
+			if(routed[bus])
+				ConfigureAuxOutput(bus, true);
+		return true;
+	}
+
+	// The plug-in has asked for something that is only allowed while it is stopped.
+	void ApplyRestart(SB::int32 flags)
+	{
+		constexpr SB::int32 stop = V3::kReloadComponent | V3::kIoChanged | V3::kLatencyChanged;
+		CriticalSection lock;
+		const bool resumed = m_isResumed && (flags & stop);
+		if(resumed)
+			Suspend();
+		if(flags & (V3::kReloadComponent | V3::kParamTitlesChanged))
+		{
+			ReadParameters();
+			if(m_midi)
+				ReadMidiMapping();
+		} else if(m_midi && (flags & V3::kMidiCCAssignmentChanged))
+		{
+			ReadMidiMapping();
+		}
+		const bool usable = !(flags & (V3::kReloadComponent | V3::kIoChanged)) || RefreshAudioBuses();
+		if(resumed && usable)
+			Resume();
+		if(flags & (V3::kReloadComponent | V3::kParamValuesChanged))
+			ReadChangedValues();
 	}
 
 	void QueueMappedController(uint8 channel, V3::CtrlNumber controller, float value)
@@ -1045,17 +1329,7 @@ class Vst3Effect final : public IMidiPlugin
 
 		if(m_controller)
 		{
-			const auto count = std::min<SB::int32>(m_controller->getParameterCount(), 32768);
-			for(SB::int32 i = 0; i < count; i++)
-			{
-				V3::ParameterInfo info{};
-				if(m_controller->getParameterInfo(i, info) == SB::kResultOk && !(info.flags & (V3::ParameterInfo::kIsReadOnly | V3::ParameterInfo::kIsHidden)))
-					m_parameters.push_back(info);
-			}
-			m_values = std::make_unique<std::atomic<float>[]>(m_parameters.size());
-			m_pending = std::make_unique<std::atomic<float>[]>(m_parameters.size());
-			m_controllerPending = std::make_unique<std::atomic<float>[]>(m_parameters.size());
-			m_changes.queues.resize(m_parameters.size());
+			ReadParameters();
 			StateStream state;
 			if(TryStateOperation([&] { return m_component->getState(&state); }))
 			{
@@ -1144,6 +1418,10 @@ public:
 	{
 		if(!m_controller || !theApp.InGuiThread())
 			return;
+		if(const auto flags = m_restartFlags.exchange(0))
+			ApplyRestart(flags);
+		if(m_openEditor.exchange(false) && !GetEditor() && CMainFrame::GetMainFrame())
+			ToggleEditor();
 		for(size_t i = 0; i < m_parameters.size(); i++)
 		{
 			const float value = m_controllerPending[i].exchange(-1.0f, std::memory_order_relaxed);
@@ -1322,22 +1600,22 @@ public:
 		return IMixPlugin::OpenEditor();
 	}
 
-	PlugParamIndex GetNumParameters() const override { return static_cast<PlugParamIndex>(m_parameters.size()); }
+	PlugParamIndex GetNumParameters() const override { return m_numVisibleParameters; }
 	PlugParamValue GetParameter(PlugParamIndex index) override
 	{
-		return index < m_parameters.size() ? m_values[index].load(std::memory_order_relaxed) : 0.f;
+		return index < GetNumParameters() ? m_values[index].load(std::memory_order_relaxed) : 0.f;
 	}
 	void SetParameter(PlugParamIndex index, PlugParamValue value, PlayState *, CHANNELINDEX) override
 	{
-		if(index < m_parameters.size() && std::isfinite(value))
+		if(index < GetNumParameters() && std::isfinite(value))
 			QueueParameter(index, std::clamp(value, 0.f, 1.f), false);
 	}
-	CString GetParamName(PlugParamIndex index) override { return index < m_parameters.size() ? ParameterText(m_parameters[index].title) : CString(); }
-	CString GetParamLabel(PlugParamIndex index) override { return index < m_parameters.size() ? ParameterText(m_parameters[index].units) : CString(); }
+	CString GetParamName(PlugParamIndex index) override { return index < GetNumParameters() ? ParameterText(m_parameters[index].title) : CString(); }
+	CString GetParamLabel(PlugParamIndex index) override { return index < GetNumParameters() ? ParameterText(m_parameters[index].units) : CString(); }
 	CString GetParamDisplay(PlugParamIndex index) override
 	{
 		V3::String128 text{};
-		if(index < m_parameters.size() && m_controller->getParamStringByValue(m_parameters[index].id, GetParameter(index), text) == SB::kResultOk)
+		if(index < GetNumParameters() && m_controller->getParamStringByValue(m_parameters[index].id, GetParameter(index), text) == SB::kResultOk)
 			return ParameterText(text);
 		return {};
 	}
@@ -1402,6 +1680,8 @@ public:
 		setup.sampleRate = m_SndFile.GetSampleRate();
 		if(m_processor->setupProcessing(setup) != SB::kResultOk || m_component->setActive(true) != SB::kResultOk)
 			return;
+		// Some plug-ins only update their latency when they are asked for it after having been activated.
+		m_processor->getLatencySamples();
 		const auto processing = m_processor->setProcessing(true);
 		if(processing != SB::kResultOk && processing != SB::kNotImplemented)
 		{
@@ -1421,6 +1701,7 @@ public:
 	}
 	void PositionChanged() override
 	{
+		FinishRamps();
 		if(!m_isResumed)
 			return;
 		Suspend();
@@ -1509,10 +1790,12 @@ public:
 		data.inputs = m_inputs.empty() ? nullptr : m_inputs.data();
 		data.outputs = m_outputs.data();
 		data.processContext = &context;
-		CollectParameterChanges();
+		CollectParameterChanges(frames);
 		data.inputParameterChanges = &m_changes;
+		data.outputParameterChanges = &m_outputChanges;
 		data.inputEvents = m_midi ? &m_midi->eventList : nullptr;
 		const bool processed = m_processor->process(data) == SB::kResultOk;
+		ForwardOutputChanges();
 		if(m_midi)
 			m_midi->eventList.events.clear();
 		if(processed && m_outputChannels == 1)
@@ -1629,7 +1912,7 @@ public:
 		CriticalSection lock;
 		if(m_isResumed)
 		{
-			CollectParameterChanges();
+			CollectParameterChanges(0);
 			if(m_changes.getParameterCount())
 			{
 				V3::ProcessData flush;

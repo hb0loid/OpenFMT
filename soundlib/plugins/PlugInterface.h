@@ -177,6 +177,12 @@ public:
 
 	// Modify parameter by given amount. Only needs to be re-implemented if plugin architecture allows this to be performed atomically.
 	virtual void ModifyParameter(PlugParamIndex nIndex, PlugParamValue diff, PlayState &playState, CHANNELINDEX chn);
+	// Parameter that moves during the tick which is about to be rendered. Plugins that support it reach every value between from and to,
+	// all others just receive value at the beginning of the tick.
+	virtual void SlideParameter(PlugParamIndex nIndex, PlugParamValue value, PlugParamValue /*from*/, PlugParamValue /*to*/, PlayState &playState, CHANNELINDEX chn)
+	{
+		SetParameter(nIndex, value, &playState, chn);
+	}
 	virtual void NotifySongPlaying(bool playing)
 	{
 		m_isSongPlaying = playing;

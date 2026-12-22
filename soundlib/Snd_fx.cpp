@@ -3386,12 +3386,13 @@ bool CSoundFile::ProcessEffects()
 					chn.m_plugParamTargetValue = targetvalue;
 					chn.m_plugParamValueStep = (targetvalue - m_MixPlugins[plugin - 1].pMixPlugin->GetParameter(plugparam)) / PlugParamValue(m_PlayState.TicksOnRow());
 				}
-				if(m_PlayState.m_nTickCount + 1 == m_PlayState.TicksOnRow())
-				{	// On last tick, set parameter exactly to target value.
-					m_MixPlugins[plugin - 1].pMixPlugin->SetParameter(plugparam, chn.m_plugParamTargetValue, &m_PlayState, nChn);
-				}
-				else
-					m_MixPlugins[plugin - 1].pMixPlugin->ModifyParameter(plugparam, chn.m_plugParamValueStep, m_PlayState, nChn);
+				IMixPlugin &mixPlugin = *m_MixPlugins[plugin - 1].pMixPlugin;
+				const PlugParamValue from = mixPlugin.GetParameter(plugparam);
+				// On last tick, set parameter exactly to target value.
+				const PlugParamValue to = (m_PlayState.m_nTickCount + 1 == m_PlayState.TicksOnRow())
+					? chn.m_plugParamTargetValue
+					: std::clamp(from + chn.m_plugParamValueStep, PlugParamValue(0), PlugParamValue(1));
+				mixPlugin.SlideParameter(plugparam, to, from, to, m_PlayState, nChn);
 			}
 		}
 
@@ -4883,13 +4884,17 @@ bool CSoundFile::ProcessEffects()
 	{
 		const auto &pattern = Patterns[m_PlayState.m_nPattern];
 		UpdatePluginRamps(m_PlayState, pattern, true);
-		const double fraction = static_cast<double>(m_PlayState.m_nTickCount) / std::max(uint32(1), m_PlayState.TicksOnRow());
+		const double ticks = std::max(uint32(1), m_PlayState.TicksOnRow());
 		for(const auto &ramp : m_PlayState.m_pluginRamps)
 		{
 			if(m_PlayState.m_nRow >= ramp.last)
 				continue;
 			if(auto *plugin = m_MixPlugins[ramp.plugin - 1].pMixPlugin; plugin && ramp.parameter < plugin->GetNumParameters())
-				plugin->SetParameter(ramp.parameter, PluginRampValue(ramp, m_PlayState.m_nRow, fraction), &m_PlayState, ramp.channel);
+			{
+				const auto from = PluginRampValue(ramp, m_PlayState.m_nRow, m_PlayState.m_nTickCount / ticks);
+				const auto to = PluginRampValue(ramp, m_PlayState.m_nRow, (m_PlayState.m_nTickCount + 1) / ticks);
+				plugin->SlideParameter(ramp.parameter, from, from, to, m_PlayState, ramp.channel);
+			}
 		}
 	}
 
@@ -7165,7 +7170,10 @@ void CSoundFile::SendMIDIData(PlayState &playState, CHANNELINDEX nChn, bool isSm
 					else if(!isSmooth)
 						pPlugin->SetParameter(plugParam, value, &playState, nChn);
 					else
-						pPlugin->SetParameter(plugParam, CalculateSmoothParamChange(playState, pPlugin->GetParameter(plugParam), value), &playState, nChn);
+					{
+						const PlugParamValue from = pPlugin->GetParameter(plugParam), to = CalculateSmoothParamChange(playState, from, value);
+						pPlugin->SlideParameter(plugParam, to, from, to, playState, nChn);
+					}
 				}
 			}
 		}
