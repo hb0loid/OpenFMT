@@ -1,6 +1,7 @@
 
 include_dependency "ext-mpg123.lua"
 include_dependency "ext-ogg.lua"
+include_dependency "../../build/premake/ext-SignalsmithStretch.lua"
 include_dependency "ext-vorbis.lua"
 include_dependency "ext-zlib.lua"
 
