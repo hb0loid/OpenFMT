@@ -37,7 +37,7 @@ protected:
 	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Name, Effects, Mute, Solo, Volume, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys };
 	struct Tool
 	{
 		int id = 0;
@@ -128,6 +128,19 @@ protected:
 	uint8 m_heardNote = NOTE_NONE;
 	INSTRUMENTINDEX m_heardInstr = 0;
 	CHANNELINDEX m_heardChannel = CHANNELINDEX_INVALID;
+
+	// Ввод с клавиатуры: буквы — пианино, раскладка нот та же, что в паттернах.
+	struct Held
+	{
+		uint8 note = NOTE_NONE, volume = 0;
+		INSTRUMENTINDEX instrument = 0;
+		CHANNELINDEX channel = CHANNELINDEX_INVALID;
+		double beat = -1;  // где песня играла при нажатии, -1 — стояла
+	};
+	bool m_keys = false, m_chord = false;  // m_chord — шаг ждёт, пока отпустят весь аккорд
+	int32 m_chordLength = 0;
+	std::map<int, Held> m_held;            // код клавиши, от 256 — нота MIDI
+	HWND m_midiBefore = nullptr;
 
 	// Отрисовка: слой без курсора перерисовывается только при изменениях.
 	bool m_dirty = true;
@@ -282,6 +295,15 @@ protected:
 	void Paste();
 	void Preview(uint8 note, INSTRUMENTINDEX ins = 0);
 	void PreviewOff();
+	void SetKeys(bool on);
+	int KeyNote(UINT key) const;
+	void KeyDown(int id, uint8 note, int volume);
+	void KeyUp(int id);
+	void ReleaseKeys();
+	bool AddNote(int32 at, int32 length, const Held &key);
+	void StepBack();
+	void LengthenChord();
+	void MoveCursor(int32 ticks);
 
 	void Rebuild();
 	double PlayBeat() const;
@@ -383,6 +405,8 @@ protected:
 	afx_msg void OnCaptureChanged(CWnd *wnd);
 	afx_msg void OnDropFiles(HDROP drop);
 	afx_msg void OnSearch();
+	afx_msg void OnActivate(UINT state, CWnd *other, BOOL minimized);
+	afx_msg LRESULT OnMidiMsg(WPARAM midiData, LPARAM);
 	afx_msg LRESULT OnDragonDropping(WPARAM drop, LPARAM info);
 	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hit, UINT message);
 	DECLARE_MESSAGE_MAP()

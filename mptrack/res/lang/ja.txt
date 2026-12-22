@@ -2319,8 +2319,8 @@ beats
 	拍
 semit.
 	半音
-Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
-	トラック\nダブルクリック：新しいセグメント。  Ctrl+ドラッグ：連動するコピー。\n右端をドラッグ：繰り返し。  音声で Shift+ドラッグ：伸縮。\nトラック名をドラッグ：移動。  名前をダブルクリック：名前の変更。\n\nノート\nクリック：追加。  右ボタン：消す。  Ctrl+ドラッグ：選択。  Shift+ドラッグ：コピー。\n右端：長さ。  矢印：移動、Shift で 1 オクターブ。\nS：スライド。  L：レガート。  P：ピッチカーブ。  Q：クオンタイズ。  Enter：プロパティ。\nG：ほかのセグメントのノート。  Z：全体を表示。  Ctrl+右クリック：メニュー。\n\nインストゥルメント\nクリック：新しいノートに使う。  ダブルクリック：セグメント全体に使う。\nトラックへドラッグ：新しいセグメント、セグメントへ：置き換え。\n\nホイール：スクロール、Shift：横、Ctrl：拡大。  中ボタン：表示を動かす。  Alt：スナップなし。
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	トラック\nダブルクリック：新しいセグメント。  Ctrl+ドラッグ：連動するコピー。\n右端をドラッグ：繰り返し。  音声で Shift+ドラッグ：伸縮。\nトラック名をドラッグ：移動。  名前をダブルクリック：名前の変更。\n\nノート\nクリック：追加。  右ボタン：消す。  Ctrl+ドラッグ：選択。  Shift+ドラッグ：コピー。\n右端：長さ。  矢印：移動、Shift で 1 オクターブ。\nS：スライド。  L：レガート。  P：ピッチカーブ。  Q：クオンタイズ。  Enter：プロパティ。\nG：ほかのセグメントのノート。  Z：全体を表示。  Ctrl+右クリック：メニュー。\nK：文字キーで演奏し、カーソル位置に入力。  キーを押したまま右矢印：長くする。  Backspace：1 ステップ戻る。\n\nインストゥルメント\nクリック：新しいノートに使う。  ダブルクリック：セグメント全体に使う。\nトラックへドラッグ：新しいセグメント、セグメントへ：置き換え。\n\nホイール：スクロール、Shift：横、Ctrl：拡大。  中ボタン：表示を動かす。  Alt：スナップなし。
 Method: {}%
 	方式：{}%
 Method: Fast
@@ -2335,6 +2335,8 @@ Sharp: drums, plucks
 	くっきり：ドラム、撥弦
 Smooth: voice, chords, mixes
 	なめらか：声、和音、ミックス
+Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
+	文字キーと MIDI キーでノート入力：停止中はステップ、再生中はリアルタイム（K、Esc）
 Channel {}
 	チャンネル {}
 Off

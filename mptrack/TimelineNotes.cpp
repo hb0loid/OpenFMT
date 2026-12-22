@@ -10,6 +10,7 @@
 #include "TimelineDraw.h"
 #include "dlg_misc.h"
 #include "HighDPISupport.h"
+#include "InputHandler.h"
 #include "Lang.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
@@ -17,6 +18,7 @@
 #include "Reporting.h"
 #include "resource.h"
 #include "UpdateHints.h"
+#include "../soundlib/MIDIEvents.h"
 #include "../soundlib/mod_specifications.h"
 
 #include <algorithm>
@@ -206,6 +208,7 @@ void CTimelineWnd::LayoutTools()
 	x += S(6);
 	add(ToolInstruments, _T("Instruments"), _T("Show the instrument list"), m_palette);
 	add(ToolPatterns, _T("Pattern Track"), _T("Off: the song has no patterns, its length follows the segments"), !Free());
+	add(ToolKeys, _T("Keyboard"), _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), m_keys);
 	add(ToolHelp, _T("?"), _T("Mouse and keys"), false, 26);
 
 	if(IsNotes())
@@ -280,6 +283,8 @@ void CTimelineWnd::DrawTools(CDC &dc)
 			text = &tool.hint;
 	if(text)
 		DrawText(dc, *text, hint, Text, DT_RIGHT);
+	else if(m_keys)
+		DrawText(dc, _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), hint, Dim, DT_RIGHT);
 	else
 		DrawText(dc, _T("Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu."), hint, Dim, DT_RIGHT);
 }
@@ -350,6 +355,7 @@ bool CTimelineWnd::ClickTool(CPoint point)
 		PlacePalette();
 		break;
 	case ToolHelp: ShowHelp(); break;
+	case ToolKeys: SetKeys(!m_keys); break;
 	case ToolSlide:
 		SetSlide(static_cast<Slide>((static_cast<int>(m_notes.empty() ? m_newSlide : m_notes.front().slide) + 1) % 3));
 		break;
@@ -376,6 +382,7 @@ void CTimelineWnd::ShowHelp()
 		"Right edge: length.  Arrows: move, with Shift by an octave.\n"
 		"S: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\n"
 		"G: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\n"
+		"K: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\n"
 		"\n"
 		"Instruments\n"
 		"Click: instrument of new notes.  Double-click: of the whole segment.\n"
@@ -1342,6 +1349,255 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		Fill(dc, r, RGB(12, 13, 16));
 		DrawText(dc, text, r, White, DT_CENTER);
 	}
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Ноты с клавиатуры и MIDI
+
+void CTimelineWnd::SetKeys(bool on)
+{
+	ReleaseKeys();
+	m_keys = on;
+	m_chord = false;
+	if(on)
+		ClearSelection();
+	Redraw();
+}
+
+
+// Нота этой клавиши в раскладке редактора паттернов.
+int CTimelineWnd::KeyNote(UINT key) const
+{
+	const auto &commands = *CMainFrame::GetInputHandler()->m_activeCommandSet;
+	for(int i = 0; i <= kcCommandSetNumNotes; i++)
+	{
+		const auto command = static_cast<CommandID>(kcVPStartNotes + i);
+		for(int k = 0; k < commands.GetKeyListSize(command); k++)
+			if(const auto combination = commands.GetKey(command, k); combination.KeyCode() == key && combination.Modifier() == ModNone)
+				return std::clamp(static_cast<int>(m_doc.GetNoteWithBaseOctave(i, DefaultInstrument())), static_cast<int>(NOTE_MIN), static_cast<int>(NOTE_MAX));
+	}
+	return NOTE_NONE;
+}
+
+
+// volume: 0..256, -1 — громкость новых нот.
+void CTimelineWnd::KeyDown(int id, uint8 note, int volume)
+{
+	Held key;
+	key.note = note;
+	key.instrument = DefaultInstrument();
+	key.volume = volume < 0 ? m_newVolume : static_cast<uint8>(std::clamp((volume * 100 + 128) / 256, 1, 100));
+	if(!key.instrument || m_held.count(id))
+		return;
+	PlayNoteParam params{note};
+	if(m_doc.GetNumInstruments())
+		params.Instrument(key.instrument);
+	else
+		params.Sample(static_cast<SAMPLEINDEX>(key.instrument));
+	if(volume >= 0)
+		params.Volume(volume);
+	key.channel = m_doc.PlayNote(params);
+	key.beat = m_keys ? PlayBeat() : -1;
+	if(m_keys && key.beat < 0 && m_drag == Drag::None)
+	{
+		if(!m_chord)
+			m_chordLength = Snap();
+		m_chord |= AddNote(Round(m_playFrom * Beat, 1), m_chordLength, key);
+	}
+	m_held.emplace(id, key);
+}
+
+
+void CTimelineWnd::KeyUp(int id)
+{
+	const auto it = m_held.find(id);
+	if(it == m_held.end())
+		return;
+	const Held key = it->second;
+	m_held.erase(it);
+	m_doc.NoteOff(key.note, false, key.instrument, key.channel);
+	if(m_keys && key.beat >= 0 && m_drag == Drag::None)
+	{
+		// Живая запись: начало и длина — по сетке.
+		const int32 snap = Snap();
+		const double end = PlayBeat();
+		AddNote(Round(key.beat * Beat, snap), std::max(snap, Round((end - key.beat) * Beat, snap)), key);
+	}
+	if(m_chord && m_held.empty())
+	{
+		m_chord = false;
+		m_playFrom += (m_chordLength - Snap()) / static_cast<double>(Beat);
+		MoveCursor(Snap());
+	}
+}
+
+
+void CTimelineWnd::ReleaseKeys()
+{
+	for(const auto &[id, key] : m_held)
+		m_doc.NoteOff(key.note, false, key.instrument, key.channel);
+	m_held.clear();
+	m_chord = false;
+}
+
+
+// Нота ложится в открытый сегмент; если место не его — рядом появляется новый.
+bool CTimelineWnd::AddNote(int32 at, int32 length, const Held &key)
+{
+	if(!EnsureFormat())
+		return false;
+	ClearSelection();
+	const int32 bar = Round(BeatsPerBar() * Beat, 1);
+	at = std::max(at, 0);
+	const auto fits = [&]
+	{
+		if(!IsNotes())
+			return false;
+		const auto &clip = Data().clips[m_current];
+		return at >= clip.start && at < clip.start + clip.length + (clip.length == CurrentPart()->length && clip.offset == 0 ? bar : 0);
+	};
+	if(!fits())
+	{
+		int track = 0;
+		if(IsNotes())
+			track = Data().clips[m_current].track;
+		else
+			while(std::any_of(Data().clips.begin(), Data().clips.end(), [&](const auto &clip) { return clip.track == track; }))
+				track++;
+		// Сегмент этой же дорожки, который уже лежит в этом месте.
+		const auto &clips = Data().clips;
+		const auto here = std::find_if(clips.begin(), clips.end(), [&](const auto &clip) { return clip.track == track && at >= clip.start && at < clip.start + clip.length && Data().parts[clip.part].target.type == Timeline::TargetType::Notes; });
+		const INSTRUMENTINDEX pen = m_pen;
+		if(here != clips.end())
+			SelectClip(static_cast<int>(std::distance(clips.begin(), here)));
+		else if(track < static_cast<int>(Timeline::MaxTracks))
+			CreateClip(track, static_cast<double>(at / bar * bar) / Beat);
+		m_pen = pen;
+		if(!fits())
+			return false;
+	}
+	const auto &clip = Data().clips[m_current];
+	const uint16 index = clip.part;
+	const auto &part = Data().parts[index];
+	Timeline::Note note;
+	note.start = at - clip.start + clip.offset;
+	if(at < clip.start + clip.length)
+		note.start %= part.length;
+	note.length = length;
+	note.note = key.note;
+	note.volume = key.volume;
+	note.slide = m_newSlide;
+	if(part.instrument && part.instrument != key.instrument)
+		note.instrument = key.instrument;
+	Change([&](Timeline::Data &data)
+	{
+		auto &target = data.parts[index];
+		if(!target.instrument)
+			target.instrument = key.instrument;
+		auto &notes = target.notes;
+		notes.erase(std::remove_if(notes.begin(), notes.end(), [&](const auto &n) { return n.start == note.start && n.note == note.note; }), notes.end());
+		notes.push_back(note);
+		GrowPart(data, index, bar);
+	});
+	// Новая нота всегда на виду.
+	const CRect area = NoteArea();
+	if(const int y = NoteY(note.note); y < area.top || y + KeyHeight() > area.bottom)
+		m_noteScrollY = std::clamp((NOTE_MAX - note.note) * KeyHeight() - static_cast<int>(area.Height()) / 2, 0, std::max(0, (NOTE_MAX - NOTE_MIN + 1) * KeyHeight() - static_cast<int>(area.Height())));
+	if(const int x = NoteX(note.start); x < area.left || x > area.right - S(40))
+		m_noteScrollX = std::max(0, m_noteScrollX + x - static_cast<int>(area.left) - static_cast<int>(area.Width()) / 4);
+	Redraw();
+	return true;
+}
+
+
+// Пока аккорд держат, стрелка вправо удлиняет его ещё на шаг.
+void CTimelineWnd::LengthenChord()
+{
+	if(!IsNotes())
+		return;
+	m_chordLength += Snap();
+	const auto &clip = Data().clips[m_current];
+	const uint16 index = clip.part;
+	const int32 start = (Round(m_playFrom * Beat, 1) - clip.start + clip.offset) % Data().parts[index].length;
+	Change([&](Timeline::Data &data)
+	{
+		for(auto &note : data.parts[index].notes)
+			if(note.start == start && std::any_of(m_held.begin(), m_held.end(), [&](const auto &held) { return held.second.note == note.note; }))
+				note.length = m_chordLength;
+	});
+}
+
+
+// Шаг назад стирает то, что на нём введено.
+void CTimelineWnd::StepBack()
+{
+	if(!m_keys || m_cursor >= 0)
+		return;
+	const int32 end = Round(m_playFrom * Beat, 1);
+	MoveCursor(-Snap());
+	if(!IsNotes())
+		return;
+	const auto &clip = Data().clips[m_current];
+	const uint16 index = clip.part;
+	const int32 length = Data().parts[index].length, from = Round(m_playFrom * Beat, 1) - clip.start;
+	if(from < 0 || from >= clip.length)
+		return;
+	const int32 start = (from + clip.offset) % length, stop = start + end - clip.start - from;
+	Change([&](Timeline::Data &data)
+	{
+		auto &notes = data.parts[index].notes;
+		notes.erase(std::remove_if(notes.begin(), notes.end(), [&](const auto &n) { return n.start >= start && n.start < stop; }), notes.end());
+	});
+}
+
+
+void CTimelineWnd::MoveCursor(int32 ticks)
+{
+	const int32 step = std::max(std::abs(ticks), 1), now = Round(m_playFrom * Beat, 1);
+	// Курсор не на сетке сначала встаёт на неё.
+	const int32 to = ticks > 0 ? (now / step + 1) * step : (now + step - 1) / step * step - step;
+	m_playFrom = std::max(to, 0) / static_cast<double>(Beat);
+	const CRect tracks = Tracks();
+	if(const int x = BeatX(m_playFrom); x < tracks.left || x > tracks.right - S(20))
+	{
+		m_scrollX = std::max(0, m_scrollX + x - static_cast<int>(tracks.left) - static_cast<int>(tracks.Width()) / 3);
+		UpdateScrollBar();
+	}
+	Redraw();
+}
+
+
+void CTimelineWnd::OnActivate(UINT state, CWnd *other, BOOL minimized)
+{
+	CWnd::OnActivate(state, other, minimized);
+	auto *mainFrame = CMainFrame::GetMainFrame();
+	if(state == WA_INACTIVE)
+	{
+		ReleaseKeys();
+		if(mainFrame->GetMidiRecordWnd() == m_hWnd)
+			mainFrame->SetMidiRecordWnd(::IsWindow(m_midiBefore) ? m_midiBefore : nullptr);
+	} else if(mainFrame->GetMidiRecordWnd() != m_hWnd)
+	{
+		m_midiBefore = mainFrame->GetMidiRecordWnd();
+		mainFrame->SetMidiRecordWnd(m_hWnd);
+	}
+}
+
+
+LRESULT CTimelineWnd::OnMidiMsg(WPARAM midiData, LPARAM)
+{
+	const uint32 data = static_cast<uint32>(midiData);
+	if(CMainFrame::GetInputHandler()->HandleMIDIMessage(kCtxAllContexts, data) != kcNull)
+		return 1;
+	const auto event = MIDIEvents::GetTypeFromEvent(data);
+	if(event != MIDIEvents::evNoteOn && event != MIDIEvents::evNoteOff)
+		return 0;
+	const uint8 key = MIDIEvents::GetDataByte1FromEvent(data);
+	KeyUp(256 + key);
+	if(event == MIDIEvents::evNoteOn && MIDIEvents::GetDataByte2FromEvent(data))
+		KeyDown(256 + key, static_cast<uint8>(std::min(key + NOTE_MIN, static_cast<int>(NOTE_MAX))), CMainFrame::ApplyVolumeRelatedSettings(data, 127));
+	return 1;
 }
 
 

@@ -159,6 +159,8 @@ BEGIN_MESSAGE_MAP(CTimelineWnd, CWnd)
 	ON_WM_CAPTURECHANGED()
 	ON_WM_SETCURSOR()
 	ON_WM_DROPFILES()
+	ON_WM_ACTIVATE()
+	ON_MESSAGE(WM_MOD_MIDIMSG, &CTimelineWnd::OnMidiMsg)
 	ON_EN_CHANGE(0x51, &CTimelineWnd::OnSearch)
 	ON_MESSAGE(WM_MOD_DRAGONDROPPING, &CTimelineWnd::OnDragonDropping)
 END_MESSAGE_MAP()
@@ -216,6 +218,9 @@ int CTimelineWnd::OnCreate(LPCREATESTRUCT cs)
 void CTimelineWnd::OnDestroy()
 {
 	PreviewOff();
+	ReleaseKeys();
+	if(auto *mainFrame = CMainFrame::GetMainFrame(); mainFrame && mainFrame->GetMidiRecordWnd() == m_hWnd)
+		mainFrame->SetMidiRecordWnd(m_midiBefore);
 	m_frameRun = false;
 	if(m_frameThread.joinable())
 		m_frameThread.join();
@@ -1240,16 +1245,16 @@ void CTimelineWnd::OnPaint()
 	if(m_cursor >= 0)
 		cursorLine(m_cursor, RGB(255, 255, 255));
 
-	// То же место внутри открытой партии.
-	if(const auto *part = CurrentPart(); part && m_cursor >= 0)
+	// То же место внутри открытой партии; у стоящей песни — там, куда лягут ноты с клавиатуры.
+	if(const auto *part = CurrentPart(); part && (m_cursor >= 0 || IsNotes()))
 	{
 		const auto &clip = Data().clips[m_current];
-		const double at = m_cursor * Beat - clip.start;
-		if(at >= 0 && at < clip.length)
+		const double at = (m_cursor >= 0 ? m_cursor : m_playFrom) * Beat - clip.start;
+		if(at >= 0 && (at < clip.length || (m_cursor < 0 && m_keys && at < clip.length + 1)))
 		{
-			const int x = NoteX(part->IsAudio() ? at : std::fmod(at + clip.offset, part->length));
+			const int x = NoteX(part->IsAudio() || at >= clip.length ? at : std::fmod(at + clip.offset, part->length));
 			if(x >= NoteRuler().left && x < NoteRuler().right)
-				mem.FillSolidRect(x, NoteRuler().top, 2, client.bottom - NoteRuler().top, RGB(255, 255, 255));
+				mem.FillSolidRect(x, NoteRuler().top, 2, client.bottom - NoteRuler().top, m_cursor >= 0 ? RGB(255, 255, 255) : RGB(240, 210, 110));
 		}
 	}
 	if(m_drag == Drag::ClipSelect || m_drag == Drag::NoteSelect || m_drag == Drag::PointSelect)
@@ -2833,6 +2838,11 @@ bool CTimelineWnd::OnKey(UINT key)
 	case VK_DELETE: DeleteSelection(); return true;
 	case VK_HOME: SeekTo(0, true); m_scrollX = 0; UpdateScrollBar(); Redraw(); return true;
 	case VK_ESCAPE:
+		if(m_keys)
+		{
+			SetKeys(false);
+			return true;
+		}
 		CloseEffects();
 		ClearSelection();
 		m_clips.clear();
@@ -2858,6 +2868,8 @@ bool CTimelineWnd::OnKey(UINT key)
 	case 'P': m_pitchMode = !m_pitchMode; Redraw(); return true;
 	case 'G': m_ghosts = !m_ghosts; Redraw(); return true;
 	case 'Q': Quantize(); return true;
+	case 'K': SetKeys(true); return true;
+	case VK_BACK: StepBack(); return true;
 	case VK_RETURN: EditNotes(); return true;
 	case VK_UP:
 	case VK_DOWN:
@@ -2866,6 +2878,11 @@ bool CTimelineWnd::OnKey(UINT key)
 		if(IsGraph() && !m_points.empty())
 		{
 			NudgePoints(key == VK_RIGHT ? Snap() : key == VK_LEFT ? -Snap() : 0, (key == VK_UP ? 0.01f : key == VK_DOWN ? -0.01f : 0.0f) * (shift ? 10 : 1));
+			return true;
+		}
+		if(m_chord && key == VK_RIGHT)
+		{
+			LengthenChord();
 			return true;
 		}
 		// Выделенные ноты: полутон (с Shift — октава) и шаг сетки.
@@ -2896,6 +2913,9 @@ bool CTimelineWnd::OnKey(UINT key)
 			});
 			m_notes = std::move(result);
 			Redraw();
+		} else if(key == VK_LEFT || key == VK_RIGHT)
+		{
+			MoveCursor(key == VK_RIGHT ? Snap() : -Snap());
 		}
 		return true;
 	}
@@ -2910,10 +2930,19 @@ BOOL CTimelineWnd::PreTranslateMessage(MSG *msg)
 		const bool repeat = (msg->lParam & (1 << 30)) != 0;
 		if(m_drag != Drag::None)
 			return TRUE;
-		if(repeat && (msg->wParam == VK_SPACE || msg->wParam == 'F'))
+		if(const int note = m_keys && !Key(VK_CONTROL) ? KeyNote(static_cast<UINT>(msg->wParam)) : NOTE_NONE; note != NOTE_NONE)
+		{
+			if(!repeat)
+				KeyDown(static_cast<int>(msg->wParam), static_cast<uint8>(note), -1);
+			return TRUE;
+		}
+		if(repeat && (msg->wParam == VK_SPACE || msg->wParam == 'F' || msg->wParam == 'K'))
 			return TRUE;
 		if(OnKey(static_cast<UINT>(msg->wParam)))
 			return TRUE;
+	} else if(msg->message == WM_KEYUP || msg->message == WM_SYSKEYUP)
+	{
+		KeyUp(static_cast<int>(msg->wParam));
 	}
 	return CWnd::PreTranslateMessage(msg);
 }

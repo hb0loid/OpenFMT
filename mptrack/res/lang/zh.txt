@@ -2319,8 +2319,8 @@ beats
 	拍
 semit.
 	半音
-Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
-	轨道\n双击：新片段。  Ctrl+拖动：关联副本。\n拖动右边缘：重复。  音频上按 Shift 拖动：拉伸。\n拖动轨道名称：移动。  双击名称：重命名。\n\n音符\n点击：添加。  右键：删除。  Ctrl+拖动：选择。  Shift+拖动：复制。\n右边缘：长度。  方向键：移动，按 Shift 移动八度。\nS：滑音。  L：连音。  P：音高曲线。  Q：量化。  Enter：属性。\nG：其他片段的音符。  Z：显示全部。  Ctrl+右键：菜单。\n\n乐器\n点击：新音符的乐器。  双击：整个片段的乐器。\n拖到轨道：新片段，拖到片段：替换。\n\n滚轮：滚动，Shift：横向，Ctrl：缩放。  中键：平移。  Alt：不吸附。
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	轨道\n双击：新片段。  Ctrl+拖动：关联副本。\n拖动右边缘：重复。  音频上按 Shift 拖动：拉伸。\n拖动轨道名称：移动。  双击名称：重命名。\n\n音符\n点击：添加。  右键：删除。  Ctrl+拖动：选择。  Shift+拖动：复制。\n右边缘：长度。  方向键：移动，按 Shift 移动八度。\nS：滑音。  L：连音。  P：音高曲线。  Q：量化。  Enter：属性。\nG：其他片段的音符。  Z：显示全部。  Ctrl+右键：菜单。\nK：字母键演奏并在光标处输入音符。  按住琴键再按右方向键：加长。  Backspace：后退一步。\n\n乐器\n点击：新音符的乐器。  双击：整个片段的乐器。\n拖到轨道：新片段，拖到片段：替换。\n\n滚轮：滚动，Shift：横向，Ctrl：缩放。  中键：平移。  Alt：不吸附。
 Method: {}%
 	算法：{}%
 Method: Fast
@@ -2335,6 +2335,8 @@ Sharp: drums, plucks
 	清晰：鼓、拨弦
 Smooth: voice, chords, mixes
 	平滑：人声、和弦、混音
+Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
+	字母键和 MIDI 键输入音符：停止时逐步输入，播放时实时录制（K、Esc）
 Channel {}
 	通道 {}
 Off

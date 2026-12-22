@@ -2319,8 +2319,8 @@ beats
 	temps
 semit.
 	demi-t.
-Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
-	Pistes\nDouble-clic : nouveau segment.  Ctrl+glisser : copie liée.\nGlisser le bord droit : répéter.  Avec Maj sur l'audio : étirer.\nGlisser une piste par son nom : déplacer.  Double-clic sur le nom : renommer.\n\nNotes\nClic : ajouter.  Bouton droit : effacer.  Ctrl+glisser : choisir.  Maj+glisser : copier.\nBord droit : durée.  Flèches : déplacer, avec Maj d'une octave.\nS : slide.  L : legato.  P : courbe de hauteur.  Q : quantifier.  Entrée : propriétés.\nG : notes des autres segments.  Z : tout montrer.  Ctrl+clic droit : menu.\n\nInstruments\nClic : instrument des nouvelles notes.  Double-clic : de tout le segment.\nGlisser sur une piste : nouveau segment, sur un segment : remplacer.\n\nMolette : défiler, Maj : de côté, Ctrl : zoom.  Bouton du milieu : déplacer la vue.  Alt : sans grille.
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	Pistes\nDouble-clic : nouveau segment.  Ctrl+glisser : copie liée.\nGlisser le bord droit : répéter.  Avec Maj sur l'audio : étirer.\nGlisser une piste par son nom : déplacer.  Double-clic sur le nom : renommer.\n\nNotes\nClic : ajouter.  Bouton droit : effacer.  Ctrl+glisser : choisir.  Maj+glisser : copier.\nBord droit : durée.  Flèches : déplacer, avec Maj d'une octave.\nS : slide.  L : legato.  P : courbe de hauteur.  Q : quantifier.  Entrée : propriétés.\nG : notes des autres segments.  Z : tout montrer.  Ctrl+clic droit : menu.\nK : les lettres jouent et saisissent des notes au curseur.  Flèche droite, touches enfoncées : plus long.  Retour arrière : un pas en arrière.\n\nInstruments\nClic : instrument des nouvelles notes.  Double-clic : de tout le segment.\nGlisser sur une piste : nouveau segment, sur un segment : remplacer.\n\nMolette : défiler, Maj : de côté, Ctrl : zoom.  Bouton du milieu : déplacer la vue.  Alt : sans grille.
 Method: {}%
 	Méthode : {}%
 Method: Fast
@@ -2335,6 +2335,8 @@ Sharp: drums, plucks
 	Nette : batterie, cordes pincées
 Smooth: voice, chords, mixes
 	Lisse : voix, accords, mixages
+Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
+	Les lettres et les touches MIDI saisissent des notes : pas à pas ou en direct pendant la lecture (K, Échap)
 Channel {}
 	Canal {}
 Off
