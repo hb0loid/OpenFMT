@@ -1435,8 +1435,11 @@ bool CSoundFile::ReadChipPresetSample(SAMPLEINDEX smp, FileReader &file)
 		sample.isOPM = opm;
 		sample.isOPZ = fm->opz;
 		sample.opz = fm->opzExtra;
+		sample.opzTrack = fm->opzTrack;
 		sample.opn2 = fm->patch;
 		sample.fmLfo = fm->lfo;
+		sample.fmMacros = fm->sequences;
+		sample.fmMacroSet = fm->macros;
 	} else
 	{
 		sample.psg = std::move(psg);
@@ -1679,29 +1682,91 @@ bool SaveFMPreset(std::ostream &f, const ModSample &sample, const std::string &n
 				put((opz ? (sample.opz[op] & 15) << 4 : 0) | (sample.isOPM ? 0 : reg[6] & 15));
 				put((opz ? (sample.opz[4 + op] & 7) << 5 : 0) | (sample.isOPM ? ((reg[4] >> 6) & 3) << 3 : 0) | (opz ? (sample.opz[op] >> 4) & 7 : 0));
 			}
-			// O1–O4: операторы YM2414, идущие за нотой, обратное ReadFurOPZPitch и
-			// FinishFurOPZTrack. Макрос SSG — арпеджио, SUS — высота, по одному
-			// 32-битному значению; своя нота отмечается битом 30.
-			for(size_t k = 0; opz && k < 4; k++)
+			// MA и O1–O4: макросы канала и операторов, обратное ReadFurMacros.
+			using Values = std::vector<int32>;
+			const auto putMacro = [&put](uint8 code, const Values &values, uint8 mode, bool relative, bool instantRelease, uint8 loop, uint8 release, uint8 delay, uint8 speed)
 			{
-				const size_t op = registerOrder[k];
-				const auto track = &sample.opzTrack[op * 4];
-				if(track[0] == OPZTrackOff || !(patch[1 + op * 7 + 2] & 0x20))
-					continue;
-				int32 note = static_cast<int8>(track[1]);
-				if(track[0] == OPZTrackFixedNote)
-					note ^= 0x40000000;
-				const int32 pitch = static_cast<int16>(track[2] | (track[3] << 8));
-				put('O'); put('1' + k); put(2 + 2 * 12 + 1); put(0);
+				const size_t length = std::min<size_t>(values.size(), 255);
+				const auto [low, high] = std::minmax_element(values.begin(), values.begin() + length);
+				const uint8 size = (*low >= 0 && *high <= 255) ? 0 : (*low >= -128 && *high <= 127) ? 1 : (*low >= int16_min && *high <= int16_max) ? 2 : 3;
+				put(code); put(length); put(loop); put(release); put(relative ? 1 : 0);
+				put((size << 6) | (instantRelease ? 8 : 0) | (mode << 1));
+				put(delay); put(speed);
+				const int width = size == 3 ? 4 : size == 2 ? 2 : 1;
+				for(size_t i = 0; i < length; i++)
+					for(int byte = 0; byte < width; byte++)
+						put(static_cast<uint32>(values[i]) >> (byte * 8));
+			};
+			const auto putFMMacro = [&putMacro](uint8 code, const FMMacro &macro)
+			{
+				if(!macro.values.empty())
+					putMacro(code, macro.values, static_cast<uint8>(macro.mode), macro.relative, macro.instantRelease, macro.loop, macro.release, macro.delay, macro.speed);
+			};
+			// Блок из заголовка, списка макросов и конца; пустой не пишется.
+			const auto putBlock = [&](char name1, char name2, auto &&content)
+			{
+				const size_t start = out.size();
+				put(name1); put(name2); put(0); put(0);
 				put(8); put(0);  // размер заголовка макроса
-				for(const auto &[code, value] : {std::make_pair(11, note), std::make_pair(16, pitch)})
+				const size_t empty = out.size();
+				content();
+				if(out.size() == empty)
 				{
-					put(code); put(1); put(255); put(255);  // длина 1, без петли и точки отпускания
-					put(0); put(3 << 6); put(0); put(1);    // режим, тип int32, задержка, скорость
-					for(int shift = 0; shift < 32; shift += 8)
-						put(static_cast<uint32>(value) >> shift);
+					out.resize(start);
+					return;
 				}
 				put(255);
+				const size_t length = out.size() - start - 4;
+				out[start + 2] = static_cast<uint8>(length);
+				out[start + 3] = static_cast<uint8>(length >> 8);
+			};
+			putBlock('M', 'A', [&]
+			{
+				for(const auto &[index, code] : {std::make_pair(PSGPatch::Arpeggio, 1), std::make_pair(PSGPatch::Pitch, 4), std::make_pair(PSGPatch::Reset, 14)})
+				{
+					if(!sample.fmMacros || sample.fmMacros->macros[index].values.empty())
+						continue;
+					const auto &macro = sample.fmMacros->macros[index];
+					putMacro(static_cast<uint8>(code), macro.values, 0, macro.relative, macro.instantRelease, macro.loop, macro.release, macro.delay, macro.speed);
+				}
+				if(sample.fmMacroSet)
+					for(const auto &macro : sample.fmMacroSet->macros)
+						if(macro.target < FMMacro::OperatorBase)
+							putFMMacro(macro.target, macro);
+			});
+			for(size_t k = 0; k < 4; k++)
+			{
+				const size_t op = registerOrder[k];
+				const bool fixed = opz && (patch[1 + op * 7 + 2] & 0x20);
+				const auto track = &sample.opzTrack[op * 4];
+				const bool tracking = fixed && track[0] != OPZTrackOff;
+				putBlock('O', static_cast<char>('1' + k), [&]
+				{
+					// У операторов YM2414 фиксированной частоты её ведут макросы SSG и SUS:
+					// у идущих за нотой это арпеджио и высота, у прочих — диапазон и младшие биты.
+					bool moving = false;
+					if(sample.fmMacroSet)
+					{
+						for(const auto &macro : sample.fmMacroSet->macros)
+						{
+							if(macro.target < FMMacro::OperatorBase || (macro.target - FMMacro::OperatorBase) / FMMacro::OperatorStep != static_cast<int>(op))
+								continue;
+							const uint8 what = macro.target % FMMacro::OperatorStep;
+							const bool first = what == FMMacro::OpArpeggio || (fixed && !tracking && what == FMMacro::DT);
+							const bool second = what == FMMacro::OpPitch || what == FMMacro::OpFnum;
+							moving |= what == FMMacro::OpArpeggio || what == FMMacro::OpPitch;
+							putFMMacro(first ? uint8(11) : second ? uint8(16) : what, macro);
+						}
+					}
+					if(!tracking || moving)
+						return;
+					// Постоянное отношение к ноте: по одному значению, своя нота — бит 30.
+					int32 note = static_cast<int8>(track[1]);
+					if(track[0] == OPZTrackFixedNote)
+						note ^= 0x40000000;
+					putMacro(11, Values{note}, 0, false, false, 255, 255, 0, 1);
+					putMacro(16, Values{static_cast<int16>(track[2] | (track[3] << 8))}, 0, false, false, 255, 255, 0, 1);
+				});
 			}
 		}
 		break;
