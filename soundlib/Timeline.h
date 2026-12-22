@@ -237,8 +237,9 @@ struct Song
 	int32 loop = 0;   // куда возвращается песня, тики
 	std::vector<PATTERNINDEX> order;  // прежний порядок: в файл не пишется, нужен отмене
 	ORDERINDEX restart = 0;
+	int32 volume = -1, volumeBefore = -1;  // общая громкость песни без паттернов и прежняя — тоже для отмены
 
-	bool operator==(const Song &o) const { return free == o.free && end == o.end && loop == o.loop && order == o.order && restart == o.restart; }
+	bool operator==(const Song &o) const { return free == o.free && end == o.end && loop == o.loop && order == o.order && restart == o.restart && volume == o.volume && volumeBefore == o.volumeBefore; }
 };
 
 struct Data
@@ -295,6 +296,7 @@ struct RowPos
 	ROWINDEX row = 0;
 	ROWINDEX rowsPerBeat = 4;
 	double time = 0;  // секунды от начала песни
+	int32 volume = -1, volumeEnd = -1;  // общая громкость в начале и в конце строки, 0..256; -1 — не считалась
 };
 
 // Секунды и доли по сыгранным строкам; за концом песни темп последней строки.

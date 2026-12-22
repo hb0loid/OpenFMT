@@ -729,7 +729,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 		if(ignoreRow)
 			continue;
 		if(target.rows && playState.m_timelinePos >= 0)
-			target.rows->push_back({playState.m_timelinePos, playState.m_nCurrentOrder, playState.m_nRow, std::max(playState.m_nCurrentRowsPerBeat, ROWINDEX(1)), memory.elapsedTime});
+			target.rows->push_back({playState.m_timelinePos, playState.m_nCurrentOrder, playState.m_nRow, std::max(playState.m_nCurrentRowsPerBeat, ROWINDEX(1)), memory.elapsedTime, playState.m_nGlobalVolume, playState.m_nGlobalVolume});
 
 		// For various effects, we need to know first how many ticks there are in this row.
 		const ModCommand *p = Patterns[playState.m_nPattern].GetpModCommand(playState.m_nRow, 0);
@@ -1009,7 +1009,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 
 			// The following calculations are not interesting if we just want to get the song length...
 			// ...unless we're playing a Face The Music module with scripts that may modify the speed or tempo based on some volume or pitch variable (see schlendering.ftm)
-			if(!(adjustMode & eAdjust) && m_globalScript.empty())
+			if(!(adjustMode & eAdjust) && m_globalScript.empty() && !target.globalVolume)
 				continue;
 
 			ResetAutoSlides(chn);
@@ -1078,6 +1078,8 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				{
 					playState.m_nGlobalVolume = 256;
 				}
+				if(target.globalVolume && target.rows && !target.rows->empty())
+					target.rows->back().volume = playState.m_nGlobalVolume;
 				playState.Chn[m_playBehaviour[kPerChannelGlobalVolSlide] ? nChn : 0].autoSlide.SetActive(AutoSlideCommand::GlobalVolumeSlide, false);
 				break;
 			// Global Volume Slide
@@ -1546,6 +1548,8 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				rowDuration += GetTickDuration(playState) - tickDuration;
 		}
 		memory.elapsedTime += static_cast<double>(rowDuration) / static_cast<double>(m_MixerSettings.gdwMixingFreq);
+		if(target.rows && !target.rows->empty() && target.rows->back().order == playState.m_nCurrentOrder && target.rows->back().row == playState.m_nRow)
+			target.rows->back().volumeEnd = playState.m_nGlobalVolume;
 		playState.m_lTotalSampleCount += rowDuration;
 		const ROWINDEX rowsPerBeat = playState.m_nCurrentRowsPerBeat ? playState.m_nCurrentRowsPerBeat : DEFAULT_ROWS_PER_BEAT;
 		playState.m_ppqPosFract += 1.0 / rowsPerBeat;

@@ -3601,6 +3601,15 @@ void CModDoc::OnViewPianoRoll()
 }
 
 
+// Песня сменила имя: заголовки её отдельных окон меняются вместе с ней.
+void CModDoc::SetTitle(LPCTSTR title)
+{
+	CDocument::SetTitle(title);
+	if(m_timelineWnd && ::IsWindow(m_timelineWnd->m_hWnd))
+		m_timelineWnd->SetWindowText(m_timelineWnd->Title());
+}
+
+
 // Таймлайн: дорожка паттернов и сегменты пианоролла (View > Timeline, Alt+T).
 void CModDoc::OnViewTimeline()
 {

@@ -398,6 +398,7 @@ public:
 		return DoSave(lpszPathName ? mpt::PathString::FromCString(lpszPathName) : mpt::PathString());
 	}
 	BOOL DoSave(const mpt::PathString &filename, bool setPath = true);
+	void SetTitle(LPCTSTR title) override;
 	void DeleteContents() override;
 	//}}AFX_VIRTUAL
 

@@ -1384,6 +1384,15 @@ void CTimelineWnd::SetFree(bool free)
 	Rebuild();
 	const auto blocks = m_blocks;
 	const auto rows = m_rows;
+	const Timeline::Song was = Data().song;
+	std::vector<Timeline::RowPos> volumes;
+	{
+		GetLengthTarget target;
+		target.sequence = 0;
+		target.rows = &volumes;
+		target.globalVolume = true;
+		sndFile.GetLength(eNoAdjust, target);
+	}
 	Change([&](Timeline::Data &data)
 	{
 		data.song.free = free;
@@ -1436,6 +1445,64 @@ void CTimelineWnd::SetFree(bool free)
 		data.song.end = last;
 		if(m_loopTo > 0)
 			data.song.loop = Round(m_loopTo * Beat, 1);
+		// Общая громкость из команд — тоже граф. Громкость песни поднимается до самой громкой команды: граф только убавляет.
+		int32 loudest = static_cast<int32>(sndFile.m_nDefaultGlobalVolume);
+		bool moves = false;
+		for(const auto &row : volumes)
+		{
+			moves |= row.volume != static_cast<int32>(sndFile.m_nDefaultGlobalVolume) || row.volumeEnd != row.volume;
+			loudest = std::max({loudest, row.volume, row.volumeEnd});
+		}
+		if(moves && loudest > 0 && data.parts.size() < Timeline::MaxParts && data.clips.size() < Timeline::MaxClips && data.tracks.size() < Timeline::MaxTracks
+		   && std::none_of(data.parts.begin(), data.parts.end(), [](const auto &p) { return p.target.type == Timeline::TargetType::MasterVolume; }))
+		{
+			Timeline::Part part;
+			part.target = {Timeline::TargetType::MasterVolume, 0};
+			part.length = last;
+			int32 level = -1;
+			const auto add = [&](double beat, int32 volume, bool hold)
+			{
+				const int32 time = std::min(Round(beat * Beat, 1), last - 1);
+				if(!part.points.empty() && part.points.back().time == time)
+					part.points.pop_back();
+				Timeline::Point point;
+				point.time = time;
+				point.value = static_cast<float>(volume) / loudest;
+				point.hold = hold;
+				part.points.push_back(point);
+			};
+			for(size_t i = 0; i < volumes.size(); i++)
+			{
+				const auto &row = volumes[i];
+				const bool slides = row.volumeEnd != row.volume;
+				if(row.volume != level || slides || (i && volumes[i - 1].volumeEnd != volumes[i - 1].volume))
+					add(row.beat, row.volume, !slides);
+				level = row.volumeEnd;
+				if(slides && i + 1 == volumes.size())
+					add(row.beat + 1.0 / row.rowsPerBeat, level, true);
+			}
+			// Точки на прямой между соседями ничего не меняют.
+			for(size_t i = 1; i + 1 < part.points.size();)
+			{
+				const auto &a = part.points[i - 1], &b = part.points[i], &c = part.points[i + 1];
+				if(!a.hold && !b.hold && std::abs(a.value + (c.value - a.value) * (b.time - a.time) / (c.time - a.time) - b.value) < 1e-4f)
+					part.points.erase(part.points.begin() + i);
+				else
+					i++;
+			}
+			if(part.points.size() <= Timeline::MaxNotes)
+			{
+				Timeline::Clip clip;
+				clip.part = static_cast<uint16>(data.parts.size());
+				clip.track = static_cast<uint16>(data.tracks.size());
+				clip.length = last;
+				data.tracks.push_back({});
+				data.parts.push_back(part);
+				data.clips.push_back(clip);
+				data.song.volume = loudest;
+				data.song.volumeBefore = sndFile.m_nDefaultGlobalVolume;
+			}
+		}
 		// Смены темпа и скорости становятся графом темпа.
 		if(std::any_of(data.parts.begin(), data.parts.end(), [](const auto &p) { return p.target.type == Timeline::TargetType::Tempo; }) || rows.size() < 2)
 			return;
@@ -1448,7 +1515,7 @@ void CTimelineWnd::SetFree(bool free)
 			if(beats <= 0 || seconds <= 0)
 				continue;
 			const double bpm = tempo * beat * beats / seconds;
-			if(tempos.empty() || std::abs(bpm / tempos.back().second - 1) > 0.004)
+			if(tempos.empty() || std::abs(bpm / tempos.back().second - 1) > 0.0005)
 				tempos.emplace_back(Round(rows[i].beat * Beat, 1), bpm);
 		}
 		if(tempos.empty() || (tempos.size() == 1 && std::abs(tempos.front().second / tempo - 1) < 0.004) || data.parts.size() >= Timeline::MaxParts || data.clips.size() >= Timeline::MaxClips || data.tracks.size() >= Timeline::MaxTracks)
@@ -1475,16 +1542,37 @@ void CTimelineWnd::SetFree(bool free)
 		data.parts.push_back(part);
 		data.clips.push_back(clip);
 	});
+	RestoreVolume(was);
 	Rebuild();
 	PlacePalette();
 	PlaceEffects();
 }
 
 
+// Громкость песни меняется вместе с графом, в который ушли её команды.
+void CTimelineWnd::RestoreVolume(const Timeline::Song &was)
+{
+	CSoundFile &sndFile = m_doc.GetSoundFile();
+	const Timeline::Song &now = Data().song;
+	if(now.volume == was.volume)
+		return;
+	const int32 volume = now.volume >= 0 ? now.volume : was.volumeBefore;
+	if(volume < 0 || volume == static_cast<int32>(sndFile.m_nDefaultGlobalVolume))
+		return;
+	{
+		CriticalSection cs;
+		sndFile.m_nDefaultGlobalVolume = volume;
+		sndFile.m_PlayState.m_nGlobalVolume = volume;
+	}
+	m_doc.UpdateAllViews(nullptr, GeneralHint().General());
+}
+
+
 // Отмена и возврат переключают и порядок песни.
 void CTimelineWnd::RestoreOrder(const Timeline::Song &was)
 {
-	if(was.free && !Free())
+	// Прежний порядок нужен, только если отменяется сам перевод: иначе паттерны уже лежат на дорожке и зазвучали бы дважды.
+	if(was.free && !Free() && !was.order.empty() && was.order != Data().song.order)
 	{
 		CSoundFile &sndFile = m_doc.GetSoundFile();
 		{
@@ -1497,6 +1585,7 @@ void CTimelineWnd::RestoreOrder(const Timeline::Song &was)
 		}
 		m_doc.UpdateAllViews(nullptr, SequenceHint().Data());
 	}
+	RestoreVolume(was);
 	if(was.free || Free())
 		Rebuild();
 	PlacePalette();

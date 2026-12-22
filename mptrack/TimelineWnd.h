@@ -28,6 +28,7 @@ class CTimelineWnd : public CWnd
 public:
 	explicit CTimelineWnd(CModDoc &doc) : m_doc{doc} { }
 	bool Open();
+	CString Title() const;
 	// Песня изменилась: пересчитать длины кубиков (не сразу, чтобы не мешать вводу).
 	void SongChanged();
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
@@ -351,6 +352,7 @@ protected:
 	bool BuildOrder();
 	void SetFree(bool free);
 	void RestoreOrder(const Timeline::Song &was);
+	void RestoreVolume(const Timeline::Song &was);
 	Drag MarkerAt(CPoint point) const;
 	void DragMarker(CPoint point);
 	void RulerMenu(CPoint point);

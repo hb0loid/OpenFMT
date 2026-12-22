@@ -164,6 +164,9 @@ BEGIN_MESSAGE_MAP(CTimelineWnd, CWnd)
 END_MESSAGE_MAP()
 
 
+CString CTimelineWnd::Title() const { return Lang::Tr(_T("Timeline - ")) + m_doc.GetTitle(); }
+
+
 bool CTimelineWnd::Open()
 {
 	const CString cls = AfxRegisterWndClass(CS_DBLCLKS, nullptr, nullptr, AfxGetApp()->LoadIcon(IDR_MAINFRAME));
@@ -171,7 +174,7 @@ bool CTimelineWnd::Open()
 	CMainFrame::GetMainFrame()->GetWindowRect(frame);
 	const int width = std::max(1100, frame.Width() * 4 / 5), height = std::max(680, frame.Height() * 3 / 4);
 	const CRect rect(frame.left + 60, frame.top + 100, frame.left + 60 + width, frame.top + 100 + height);
-	return CreateEx(WS_EX_TOOLWINDOW, cls, Lang::Tr(_T("Timeline - ")) + m_doc.GetTitle(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_HSCROLL | WS_VISIBLE, rect, CMainFrame::GetMainFrame(), 0) != FALSE;
+	return CreateEx(WS_EX_TOOLWINDOW, cls, Title(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_HSCROLL | WS_VISIBLE, rect, CMainFrame::GetMainFrame(), 0) != FALSE;
 }
 
 

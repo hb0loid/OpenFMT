@@ -128,6 +128,7 @@ struct GetLengthTarget
 	ORDERINDEX startOrder;
 	SEQUENCEINDEX sequence;
 	std::vector<Timeline::RowPos> *rows = nullptr;  // Collects the timeline positions of all played rows
+	bool globalVolume = false;  // ...and their global volume
 	
 	struct pos_type
 	{
