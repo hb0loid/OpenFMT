@@ -266,7 +266,7 @@ int DebugReporter::RescueFiles()
 			filename += P_("_");
 			filename += mpt::PathString::FromCString(modDoc->GetTitle()).AsSanitizedComponent();
 			filename += P_(".");
-			filename += mpt::PathString::FromUnicode(modDoc->GetSoundFile().GetModSpecifications().GetFileExtension());
+			filename += mpt::PathString::FromUnicode(modDoc->GetSaveExtension());
 
 			try
 			{

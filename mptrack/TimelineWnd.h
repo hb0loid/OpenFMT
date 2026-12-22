@@ -1,0 +1,192 @@
+/*
+ * TimelineWnd.h
+ * -------------
+ * Purpose: Timeline window: the pattern track, piano roll segments and their note editor.
+ * Authors: OpenFMT contributors
+ */
+
+#pragma once
+
+#include "openmpt/all/BuildSettings.hpp"
+
+#include "../soundlib/Timeline.h"
+
+#include <atomic>
+#include <functional>
+#include <set>
+#include <thread>
+#include <vector>
+
+OPENMPT_NAMESPACE_BEGIN
+
+class CModDoc;
+
+class CTimelineWnd : public CWnd
+{
+public:
+	explicit CTimelineWnd(CModDoc &doc) : m_doc{doc} { }
+	bool Open();
+	// Песня изменилась: пересчитать длины кубиков (не сразу, чтобы не мешать вводу).
+	void SongChanged() { m_rebuildIn = 24; }
+
+protected:
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys };
+	// Кубик паттерна: ширина — сколько он звучит на самом деле.
+	struct Block
+	{
+		ORDERINDEX order = 0;
+		double start = 0, end = 0;
+	};
+
+	CModDoc &m_doc;
+
+	std::vector<Timeline::RowPos> m_rows;
+	std::vector<Block> m_blocks;
+	double m_songEnd = 0;      // в долях
+	double m_loopTo = -1;      // куда возвращается песня, -1 — просто конец
+	int m_rebuildIn = 0;
+
+	// Вид
+	double m_pxPerBeat = 24, m_notePxPerBeat = 96;
+	int m_scrollX = 0, m_scrollY = 0, m_noteScrollX = 0, m_noteScrollY = -1;
+	int m_split = -1;          // высота верхней части
+	int32 m_snap = 0;          // тики; 0 — строка паттерна, 1 — свободно
+	bool m_follow = true;
+	double m_cursor = -1, m_playFrom = 0;  // доли; m_playFrom — место начала игры
+	bool m_playing = false;
+
+	// Правка
+	std::set<size_t> m_clips;  // выбранные сегменты
+	int m_current = -1;        // сегмент, открытый в редакторе нот
+	std::vector<Timeline::Note> m_notes, m_noteClipboard;  // выбранные ноты (по значению)
+	std::vector<Timeline::Clip> m_clipClipboard;
+	std::vector<Timeline::Part> m_partClipboard;
+	Drag m_drag = Drag::None;
+	CPoint m_dragFrom, m_dragTo;
+	int m_panX = 0, m_panY = 0;
+	bool m_dragCopy = false;
+	Timeline::Data m_before;
+	std::set<size_t> m_clipsBefore;
+	std::vector<Timeline::Note> m_notesBefore;
+	int m_currentBefore = -1;
+	Timeline::Note m_dragNote;
+	int32 m_newLength = 0;
+	uint8 m_newVolume = 100;
+	std::vector<Timeline::Data> m_undo, m_redo;
+
+	// Предпрослушивание
+	uint8 m_heardNote = NOTE_NONE;
+	INSTRUMENTINDEX m_heardInstr = 0;
+	CHANNELINDEX m_heardChannel = CHANNELINDEX_INVALID;
+
+	// Отрисовка: слой без курсора перерисовывается только при изменениях.
+	bool m_dirty = true;
+	CBitmap m_layer, m_frame;
+	CDC m_layerDC, m_frameDC;
+	CSize m_bufferSize;
+	std::thread m_frameThread;
+	std::atomic<bool> m_frameRun{false}, m_framePending{false};
+
+	const Timeline::Data &Data() const;
+	const Timeline::Part *CurrentPart() const;
+	int S(int pixels) const;
+	int32 Snap() const;
+	int32 SnapClip() const;
+	static int32 Round(double ticks, int32 step);
+	double BeatsPerBar() const;
+	int TrackCount() const;
+	CString InstrumentName(INSTRUMENTINDEX ins) const;
+	INSTRUMENTINDEX DefaultInstrument() const;
+	static COLORREF Color(INSTRUMENTINDEX ins);
+
+	CRect Client() const;
+	CRect Toolbar() const;
+	CRect Button(int index) const;
+	CRect Ruler() const;
+	CRect PatternTrack() const;
+	CRect Tracks() const;
+	CRect Splitter() const;
+	CRect EditorBar() const;
+	CRect InstrumentButton() const;
+	CRect NoteRuler() const;
+	CRect NoteArea() const;
+	CRect VolumeArea() const;
+	int TrackHeight() const { return S(38); }
+	int KeyHeight() const { return S(12); }
+	int HeaderWidth() const { return S(150); }
+	int BeatX(double beat) const;
+	double XBeat(int x) const;
+	int NoteX(double ticks) const;
+	double XNote(int x) const;
+	int NoteY(int note) const;
+	int YNote(int y) const;
+	CRect ClipRect(const Timeline::Clip &clip) const;
+	CRect NoteRect(const Timeline::Note &note) const;
+	int ClipAt(CPoint point) const;
+	int NoteAt(CPoint point) const;
+	bool NoteSelected(const Timeline::Note &note) const;
+
+	bool EnsureFormat();
+	void Change(const std::function<void(Timeline::Data &)> &fn);
+	void StartDrag(Drag drag, CPoint point);
+	void Live(const std::function<void(Timeline::Data &)> &fn);
+	void FinishEdit();
+	void Restore(std::vector<Timeline::Data> &from, std::vector<Timeline::Data> &to);
+	static void EnsureTracks(Timeline::Data &data, size_t count);
+	static void GrowPart(Timeline::Data &data, uint16 part, int32 bar);
+	void SelectClip(int index);
+	void ScrollToNotes();
+	void CreateClip(int track, double beat);
+	void DeleteSelection();
+	void DuplicateClips();
+	void MakeUnique();
+	void SplitClips(double beat);
+	void Stretch(double factor);
+	void SetInstrument(INSTRUMENTINDEX ins);
+	void Copy();
+	void Paste();
+	void Preview(uint8 note);
+	void PreviewOff();
+
+	void Rebuild();
+	double PlayBeat() const;
+	void SeekTo(double beat, bool play);
+	void TogglePlay();
+	void UpdateScrollBar();
+	void Redraw() { m_dirty = true; Invalidate(FALSE); }
+	void DrawLayer(CDC &dc);
+	void DrawTracks(CDC &dc);
+	void DrawEditor(CDC &dc);
+	void DrawText(CDC &dc, const CString &text, CRect rect, COLORREF color, UINT align = DT_LEFT);
+	void ClipMenu(int clip, CPoint point);
+	void TrackMenu(int track, CPoint point);
+	void PatternMenu(CPoint point);
+	void SnapMenu();
+	void InstrumentMenu();
+	CPoint ScreenPos(CPoint point) const { ClientToScreen(&point); return point; }
+	bool OnKey(UINT key);
+
+	BOOL PreTranslateMessage(MSG *msg) override;
+	void PostNcDestroy() override;
+	afx_msg int OnCreate(LPCREATESTRUCT cs);
+	afx_msg void OnDestroy();
+	afx_msg LRESULT OnFrame(WPARAM, LPARAM);
+	afx_msg void OnPaint();
+	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
+	afx_msg void OnSize(UINT type, int cx, int cy);
+	afx_msg void OnHScroll(UINT code, UINT pos, CScrollBar *bar);
+	afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint point);
+	afx_msg void OnLButtonDown(UINT flags, CPoint point);
+	afx_msg void OnLButtonDblClk(UINT flags, CPoint point);
+	afx_msg void OnLButtonUp(UINT flags, CPoint point);
+	afx_msg void OnRButtonDown(UINT flags, CPoint point);
+	afx_msg void OnRButtonUp(UINT flags, CPoint point);
+	afx_msg void OnMButtonDown(UINT flags, CPoint point);
+	afx_msg void OnMButtonUp(UINT flags, CPoint point);
+	afx_msg void OnMouseMove(UINT flags, CPoint point);
+	afx_msg void OnCaptureChanged(CWnd *wnd);
+	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hit, UINT message);
+	DECLARE_MESSAGE_MAP()
+};
+
+OPENMPT_NAMESPACE_END

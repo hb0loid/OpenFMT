@@ -33,6 +33,8 @@ protected:
 public:
 	double m_ppqPosFract = 0.0;  // Fractional PPQ position within current measure
 	uint32 m_ppqPosBeat = 0;     // PPQ position of the last start of measure
+	// Сыгранные доли без округления до такта. NaN — место узнаётся при игре.
+	double m_timelinePos = 0.0, m_timelinePatternPos = 0.0;
 	uint32 m_nTickCount = 0;     // Current tick being processed
 protected:
 	uint32 m_nPatternDelay = 0;  // Pattern delay (rows)

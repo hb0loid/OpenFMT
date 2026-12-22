@@ -47,6 +47,7 @@
 #include "ModInstrument.h"
 #include "ModSample.h"
 #include "ModSequence.h"
+#include "Timeline.h"
 #include "pattern.h"
 #include "patternContainer.h"
 #include "PlayState.h"
@@ -106,6 +107,7 @@ struct GetLengthType
 	ORDERINDEX restartOrder = ORDERINDEX_INVALID;  // First row to play after module loops (see restartRow remark)
 	ORDERINDEX endOrder = ORDERINDEX_INVALID;      // Last order played before module loops (UNDEFINED if a target is specified)
 	ORDERINDEX startOrder = 0;                     // First order of parsed subsong
+	double     beats = 0.0, patternBeats = 0.0;    // Timeline position of the last parsed row and of its pattern
 	bool       targetReached = false;              // True if the specified order/row combination or duration has been reached while going through the module
 };
 
@@ -125,6 +127,7 @@ struct GetLengthTarget
 	ROWINDEX startRow;
 	ORDERINDEX startOrder;
 	SEQUENCEINDEX sequence;
+	std::vector<Timeline::RowPos> *rows = nullptr;  // Collects the timeline positions of all played rows
 	
 	struct pos_type
 	{
@@ -672,6 +675,21 @@ public:
 #endif // MODPLUG_TRACKER
 
 	std::unique_ptr<OPL> m_opl;
+
+	// Таймлайн: сегменты пианоролла рядом с дорожкой паттернов (первой последовательностью).
+	// Менять только под CriticalSection.
+	Timeline::Data m_timeline;
+	bool m_timelineFile = false;    // песня открыта из .fmt с таймлайном
+	bool m_timelineSilent = false;  // экспорт отдельных каналов
+	bool NeedsFmt() const { return GetType() == MOD_TYPE_MPT && (m_timelineFile || !m_timeline.Empty()); }
+	void StopTimelineNotes();
+protected:
+	std::vector<Timeline::Voice> m_timelineVoices;
+	uint32 m_timelineVoiceId = 0;
+	double m_timelineExpected = -1.0;
+	void ProcessTimeline();
+	void TimelineNoteOn(const Timeline::Note &note, INSTRUMENTINDEX instr, uint16 track, double end);
+	void TimelineNoteOff(const Timeline::Voice &voice);
 
 public:
 	// Песня FamiTracker: её каналы играет перенесённый драйвер Dn-FamiTracker.

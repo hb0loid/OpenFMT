@@ -450,8 +450,12 @@ public:
 	// Окно пианоролла этой песни (закрывается вместе с ней).
 	void PianoRollClosed() { m_pianoRoll = nullptr; }
 	afx_msg void OnViewPianoRoll();
+	void TimelineClosed() { m_timelineWnd = nullptr; }
+	afx_msg void OnViewTimeline();
+	mpt::ustring GetSaveExtension() const;
 protected:
 	class CPianoRollWnd *m_pianoRoll = nullptr;
+	class CTimelineWnd *m_timelineWnd = nullptr;
 public:
 
 // Generated message map functions

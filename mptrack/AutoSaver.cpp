@@ -167,7 +167,7 @@ mpt::PathString CAutoSaver::BuildFileName(const CModDoc &modDoc) const
 {
 	mpt::PathString name = GetBasePath(modDoc, true) + GetBaseName(modDoc);
 	name += mpt::PathString::FromCString(CTime::GetCurrentTime().Format(_T(".AutoSave.%Y%m%d.%H%M%S")));
-	const auto ext = mpt::PathString::FromUnicode(modDoc.GetSoundFile().GetModSpecifications().GetFileExtension());
+	const auto ext = mpt::PathString::FromUnicode(modDoc.GetSaveExtension());
 	// Reserve a new name, also for repeated saves in one second or concurrent instances.
 	for(unsigned n = 0; n < 1000; n++)
 	{
@@ -217,7 +217,7 @@ static bool IsAutosave(const mpt::PathString &file, const mpt::PathString &base 
 		if(i != 8 && (stamp[i] < _T('0') || stamp[i] > _T('9')))
 			return false;
 	const auto ext = stamp.substr(dot + 1);
-	return ext == _T("mptm") || ext == _T("it") || ext == _T("xm") || ext == _T("mod") || ext == _T("s3m");
+	return ext == _T("mptm") || ext == _T("fmt") || ext == _T("it") || ext == _T("xm") || ext == _T("mod") || ext == _T("s3m");
 }
 
 

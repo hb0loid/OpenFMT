@@ -480,6 +480,7 @@ SAMPLEINDEX CModDoc::ReArrangeSamples(const std::vector<SAMPLEINDEX> &newOrder)
 				m.instr = static_cast<ModCommand::INSTR>(newIndex[m.instr]);
 			}
 		});
+		m_SndFile.m_timeline.RemapInstruments(std::vector<INSTRUMENTINDEX>(newIndex.begin(), newIndex.end()));
 	}
 
 	return GetNumSamples();
@@ -556,6 +557,7 @@ INSTRUMENTINDEX CModDoc::ReArrangeInstruments(const std::vector<INSTRUMENTINDEX>
 			m.instr = static_cast<ModCommand::INSTR>(newIndex[m.instr]);
 		}
 	});
+	m_SndFile.m_timeline.RemapInstruments(newIndex);
 	// Сайдчейн от инструментов идёт за ними; удалённые выпадают.
 	for(auto &plug : m_SndFile.m_MixPlugins)
 	{
@@ -1355,6 +1357,8 @@ bool CModDoc::IsSampleUsed(SAMPLEINDEX sample, bool searchInMutedChannels) const
 		}
 	} else
 	{
+		if(m_SndFile.m_timeline.UsesInstrument(sample))
+			return true;
 		for(const auto &pattern : m_SndFile.Patterns)
 		{
 			if(!pattern.IsValid())
@@ -1381,6 +1385,8 @@ bool CModDoc::IsInstrumentUsed(INSTRUMENTINDEX instr, bool searchInMutedChannels
 {
 	if(instr < 1 || instr > GetNumInstruments())
 		return false;
+	if(m_SndFile.m_timeline.UsesInstrument(instr))
+		return true;
 	for(const auto &pattern : m_SndFile.Patterns)
 	{
 		if(!pattern.IsValid())

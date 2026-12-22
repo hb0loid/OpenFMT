@@ -65,6 +65,7 @@ constexpr DefaultKeybinding DefaultKeybindings[] =
 	{kcViewPattern,                            'P',                ModAlt,             kKeyEventDown,                   MPT_V("1.31")},
 	{kcViewSamples,                            'S',                ModAlt,             kKeyEventDown,                   MPT_V("1.31")},
 	{kcViewInstruments,                        'N',                ModAlt,             kKeyEventDown,                   MPT_V("1.31")},
+	{kcViewTimeline,                           'T',                ModAlt,             kKeyEventDown,                   MPT_V("1.33.00.28")},
 	{kcViewPianoRoll,                          'R',                ModAlt,             kKeyEventDown,                   MPT_V("1.33.00.28")},
 	{kcViewComments,                           VK_F9,              ModShift,           kKeyEventDown,                   MPT_V("1.31")},
 	{kcViewComments,                           'C',                ModAlt,             kKeyEventDown,                   MPT_V("1.31")},

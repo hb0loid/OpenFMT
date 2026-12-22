@@ -1847,6 +1847,8 @@ bool CMainFrame::PlayMod(CModDoc *pModDoc)
 	if(!bPatLoop && bPaused) sndFile.m_PlayState.m_flags.set(SONG_PAUSED);
 	sndFile.SetRepeatCount((TrackerSettings::Instance().gbLoopSong) ? -1 : 0);
 
+	// Место на таймлайне узнаётся заново: играть могли начать с любой строки.
+	sndFile.m_PlayState.m_timelinePos = std::numeric_limits<double>::quiet_NaN();
 	sndFile.InitPlayer(true);
 	sndFile.ResumePlugins();
 
@@ -3178,6 +3180,7 @@ LRESULT CMainFrame::OnCustomKeyMsg(WPARAM wParam, LPARAM lParam)
 		case kcViewMIDImapping:
 		case kcViewEditHistory:
 		case kcViewPianoRoll:
+		case kcViewTimeline:
 		case kcViewChannelManager:
 		case kcPlayPatternFromCursor:
 		case kcPlayPatternFromStart:

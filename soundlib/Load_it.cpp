@@ -413,12 +413,15 @@ static constexpr char FmtSignature[] = "OPN1";
 static constexpr char FmtOPMSignature[] = "FMP2";
 static constexpr char FmtPSGSignature[] = "FMP3";
 static constexpr char FmtFurnaceSignature[] = "FMP4";
+// Песня с таймлайном (.fmt): тот же MPTM, но со своей подписью, чтобы программы
+// без таймлайна не открывали её молча без части нот.
+static constexpr char FmtTimelineSignature[] = "OFMT";
 
 
 
 static bool ValidateHeader(const ITFileHeader &fileHeader)
 {
-	if((std::memcmp(fileHeader.id, "IMPM", 4) && std::memcmp(fileHeader.id, "tpm.", 4) && std::memcmp(fileHeader.id, FmtSignature, 4) && std::memcmp(fileHeader.id, FmtOPMSignature, 4) && std::memcmp(fileHeader.id, FmtPSGSignature, 4) && std::memcmp(fileHeader.id, FmtFurnaceSignature, 4))
+	if((std::memcmp(fileHeader.id, "IMPM", 4) && std::memcmp(fileHeader.id, "tpm.", 4) && std::memcmp(fileHeader.id, FmtSignature, 4) && std::memcmp(fileHeader.id, FmtOPMSignature, 4) && std::memcmp(fileHeader.id, FmtPSGSignature, 4) && std::memcmp(fileHeader.id, FmtFurnaceSignature, 4) && std::memcmp(fileHeader.id, FmtTimelineSignature, 4))
 		|| fileHeader.insnum > 0xFF
 		|| fileHeader.smpnum >= MAX_SAMPLES
 		)
@@ -547,8 +550,10 @@ bool CSoundFile::ReadIT(FileReader &file, ModLoadingFlags loadFlags)
 		}
 	}
 
-	if(isFmt && GetType() != MOD_TYPE_MPT)
+	const bool isTimelineFile = !std::memcmp(fileHeader.id, FmtTimelineSignature, 4);
+	if((isFmt || isTimelineFile) && GetType() != MOD_TYPE_MPT)
 		return false;
+	m_timelineFile = isTimelineFile;
 
 	m_SongFlags.set(SONG_LINEARSLIDES, (fileHeader.flags & ITFileHeader::linearSlides) != 0);
 	m_SongFlags.set(SONG_ITOLDEFFECTS, (fileHeader.flags & ITFileHeader::itOldEffects) != 0);
@@ -1489,8 +1494,8 @@ bool CSoundFile::ReadIT(FileReader &file, ModLoadingFlags loadFlags)
 		}
 	}
 
-	m_modFormat.formatName = isFmt ? U_("OpenMPT Chip FMT") : (GetType() == MOD_TYPE_MPT) ? U_("OpenMPT MPTM") : MPT_UFORMAT("Impulse Tracker {}.{}")(fileHeader.cmwt >> 8, mpt::ufmt::hex0<2>(fileHeader.cmwt & 0xFF));
-	m_modFormat.type = isFmt ? U_("fmt") : (GetType() == MOD_TYPE_MPT) ? U_("mptm") : U_("it");
+	m_modFormat.formatName = isTimelineFile ? U_("OpenFMT Song") : isFmt ? U_("OpenMPT Chip FMT") : (GetType() == MOD_TYPE_MPT) ? U_("OpenMPT MPTM") : MPT_UFORMAT("Impulse Tracker {}.{}")(fileHeader.cmwt >> 8, mpt::ufmt::hex0<2>(fileHeader.cmwt & 0xFF));
+	m_modFormat.type = (isFmt || isTimelineFile) ? U_("fmt") : (GetType() == MOD_TYPE_MPT) ? U_("mptm") : U_("it");
 	// Сохранён в OpenFMT — так и подписываем, а не номером OpenMPT внутри файла.
 	if(!m_openFMTSavedWith.empty())
 		madeWithTracker = UL_("OpenFMT ") + mpt::ToUnicode(mpt::Charset::UTF8, m_openFMTSavedWith);
@@ -1531,6 +1536,7 @@ void CSoundFile::LoadMPTMProperties(FileReader &file, uint16 cwtv)
 		ssb.ReadItem(Patterns, FileIdPatterns, &ReadModPatterns);
 		mpt::Charset sequenceDefaultCharset = GetCharsetInternal();
 		ssb.ReadItem(Order, FileIdSequences, [sequenceDefaultCharset](std::istream &iStrm, ModSequenceSet &seq, std::size_t nSize){ return ReadModSequences(iStrm, seq, nSize, sequenceDefaultCharset); });
+		ssb.ReadItem(m_timeline, "TL", &Timeline::Read);
 
 		if(ssb.HasFailed())
 		{
@@ -1620,8 +1626,8 @@ bool CSoundFile::SaveIT(std::ostream &f, const mpt::PathString &filename, bool c
 	// Чипы (YM2612, YM2151, PSG) хранятся в обычном MPTM: патчи — в блоке
 	// расширений FCSP, эффекты — байтами 0x80+. Обычный OpenMPT и то и другое
 	// пропускает, сэмплы чипов у него просто пустые. Отдельный файл .fmt со
-	// своей сигнатурой больше не пишется, но по-прежнему читается.
-	MPT_UNREFERENCED_PARAMETER(fmt);
+	// старыми сигнатурами больше не пишется, но по-прежнему читается; подпись
+	// OFMT получает только песня с таймлайном.
 	const bool chips = GetType() == MOD_TYPE_MPT && !compatibilityExport;
 	if(HasNativeChipSamples() && !chips)
 		return false;
@@ -1636,7 +1642,7 @@ bool CSoundFile::SaveIT(std::ostream &f, const mpt::PathString &filename, bool c
 	// Writing Header
 	MemsetZero(itHeader);
 	dwChnNamLen = 0;
-	const char *signature = "IMPM";
+	const char *signature = (fmt && GetType() == MOD_TYPE_MPT && !compatibilityExport) ? FmtTimelineSignature : "IMPM";
 	memcpy(itHeader.id, signature, 4);
 	mpt::String::WriteBuf(mpt::String::nullTerminated, itHeader.songname) = m_songName;
 
@@ -2294,6 +2300,8 @@ bool CSoundFile::SaveIT(std::ostream &f, const mpt::PathString &filename, bool c
 	if(needsMptPatSave)
 		ssb.WriteItem(Patterns, FileIdPatterns, &WriteModPatterns);
 	ssb.WriteItem(Order, FileIdSequences, &WriteModSequences);
+	if(!m_timeline.Empty())
+		ssb.WriteItem(m_timeline, "TL", &Timeline::Write);
 
 	ssb.FinishWrite();
 

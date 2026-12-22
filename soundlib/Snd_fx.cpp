@@ -216,6 +216,7 @@ public:
 		state->m_nMusicTempo = sndFile.Order(m_sequence).GetDefaultTempo();
 		state->m_ppqPosFract = 0.0;
 		state->m_ppqPosBeat = 0;
+		state->m_timelinePos = state->m_timelinePatternPos = 0.0;
 		state->m_nGlobalVolume = sndFile.m_nDefaultGlobalVolume;
 		state->m_furnaceArpSpeed = 0;
 		state->m_fmLfoSpeed = -1;
@@ -517,6 +518,10 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 	}
 	retval.startRow = playState.m_nNextRow = playState.m_nRow = target.startRow;
 	retval.startOrder = playState.m_nNextOrder = playState.m_nCurrentOrder = target.startOrder;
+	// Таймлайн — только у основной песни; скрытые подпесни вне его.
+	const auto leaveTimeline = [&playState]() { playState.m_timelinePos = playState.m_timelinePatternPos = Timeline::NoPosition; };
+	if(target.startRow != 0 || std::any_of(orderList.begin(), orderList.begin() + std::min<size_t>(target.startOrder, orderList.size()), [&](PATTERNINDEX pat) { return Patterns.IsValidPat(pat); }))
+		leaveTimeline();
 
 	// Fast LUTs for commands that are too weird / complicated / whatever to emulate in sample position adjust mode.
 	std::bitset<MAX_EFFECTS> forbiddenCommands;
@@ -553,7 +558,9 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 
 	for (;;)
 	{
-		const bool ignoreRow = NextRow(playState, breakToRow).first;
+		const auto [ignoreRow, patternTransition] = NextRow(playState, breakToRow);
+		if(patternTransition)
+			playState.m_timelinePatternPos = playState.m_timelinePos;
 
 		// Time target reached.
 		if(target.mode == GetLengthTarget::SeekSeconds && memory.elapsedTime >= target.time)
@@ -607,6 +614,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					retval.startRow = playState.m_nRow;
 					retval.startOrder = playState.m_nNextOrder;
 					memory.Reset();
+					leaveTimeline();
 
 					playState.m_nCurrentOrder = playState.m_nNextOrder;
 					playState.m_nPattern = orderList[playState.m_nCurrentOrder];
@@ -639,6 +647,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					retval.startRow = playState.m_nRow;
 					retval.startOrder = playState.m_nNextOrder;
 					memory.Reset();
+					leaveTimeline();
 					playState.m_nNextRow = playState.m_nRow;
 					continue;
 				}
@@ -688,6 +697,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				retval.startRow = playState.m_nRow;
 				retval.startOrder = playState.m_nNextOrder;
 				memory.Reset();
+				leaveTimeline();
 				playState.m_nNextRow = playState.m_nRow;
 				continue;
 			}
@@ -710,6 +720,8 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 
 		if(ignoreRow)
 			continue;
+		if(target.rows && playState.m_timelinePos >= 0)
+			target.rows->push_back({playState.m_timelinePos, playState.m_nCurrentOrder, playState.m_nRow, std::max(playState.m_nCurrentRowsPerBeat, ROWINDEX(1))});
 
 		// For various effects, we need to know first how many ticks there are in this row.
 		const ModCommand *p = Patterns[playState.m_nPattern].GetpModCommand(playState.m_nRow, 0);
@@ -1504,6 +1516,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 		playState.m_lTotalSampleCount += rowDuration;
 		const ROWINDEX rowsPerBeat = playState.m_nCurrentRowsPerBeat ? playState.m_nCurrentRowsPerBeat : DEFAULT_ROWS_PER_BEAT;
 		playState.m_ppqPosFract += 1.0 / rowsPerBeat;
+		playState.m_timelinePos += 1.0 / rowsPerBeat;
 
 		if(adjustSamplePos)
 		{
@@ -1919,6 +1932,8 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 		retval.restartRow = playState.m_nRow;
 	}
 	retval.duration = memory.elapsedTime;
+	retval.beats = playState.m_timelinePos;
+	retval.patternBeats = playState.m_timelinePatternPos;
 	results.push_back(retval);
 
 	// Store final variables

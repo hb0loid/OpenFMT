@@ -410,7 +410,10 @@ samplecount_t CSoundFile::Read(samplecount_t count, IAudioTarget &target, IAudio
 		m_PlayState.m_lTotalSampleCount += countChunk;
 		const ROWINDEX rowsPerBeat = m_PlayState.m_nCurrentRowsPerBeat ? m_PlayState.m_nCurrentRowsPerBeat : DEFAULT_ROWS_PER_BEAT;
 		if(!m_PlayState.m_nBufferCount && !m_PlayState.m_flags[SONG_PAUSED])
+		{
 			m_PlayState.m_ppqPosFract += 1.0 / (rowsPerBeat * m_PlayState.TicksOnRow());
+			m_PlayState.m_timelinePos += 1.0 / (rowsPerBeat * m_PlayState.TicksOnRow());
+		}
 
 #ifdef MODPLUG_TRACKER
 		if(IsRenderingToDisc())
@@ -489,6 +492,8 @@ bool CSoundFile::ProcessRow()
 		const auto [ignoreRow, patternTransition] = NextRow(m_PlayState, m_PlayState.m_flags[SONG_BREAKTOROW]);
 
 #ifdef MODPLUG_TRACKER
+		const ORDERINDEX normalOrder = m_PlayState.m_nCurrentOrder;
+		const ROWINDEX normalRow = m_PlayState.m_nRow;
 		HandleRowTransitionEvents(patternTransition);
 		// "Lock row" editing feature
 		if(m_lockRowStart != ROWINDEX_INVALID && (m_PlayState.m_nRow < m_lockRowStart || m_PlayState.m_nRow > m_lockRowEnd) && !IsRenderingToDisc())
@@ -500,7 +505,17 @@ bool CSoundFile::ProcessRow()
 		{
 			m_PlayState.m_nCurrentOrder = m_lockOrderStart;
 		}
+		if(m_PlayState.m_nCurrentOrder != normalOrder || m_PlayState.m_nRow != normalRow)
+			m_PlayState.m_timelinePos = std::numeric_limits<double>::quiet_NaN();
 #endif // MODPLUG_TRACKER
+		if(patternTransition)
+		{
+			// Повтор одного паттерна (режим редактора) возвращает таймлайн к его началу.
+			if(m_PlayState.m_flags[SONG_PATTERNLOOP] && m_PlayState.m_lTotalSampleCount > 0)
+				m_PlayState.m_timelinePos = m_PlayState.m_timelinePatternPos;
+			else
+				m_PlayState.m_timelinePatternPos = m_PlayState.m_timelinePos;
+		}
 
 		m_PlayState.UpdatePPQ(patternTransition);
 
@@ -639,6 +654,7 @@ bool CSoundFile::ProcessRow()
 				{
 					m_nRepeatCount--;
 				}
+				m_PlayState.m_timelinePos = std::numeric_limits<double>::quiet_NaN();
 				// Forget all but the current row.
 				m_visitedRows.Initialize(true);
 				m_visitedRows.Visit(m_PlayState.m_nCurrentOrder, m_PlayState.m_nRow, m_PlayState.Chn, ignoreRow);
@@ -2611,6 +2627,7 @@ bool CSoundFile::ReadNote()
 	m_PlayState.m_globalScriptState.NextTick(m_PlayState, *this);
 	m_PlayState.m_nSamplesPerTick = GetTickDuration(m_PlayState);
 	m_PlayState.m_nBufferCount = m_PlayState.m_nSamplesPerTick;
+	ProcessTimeline();
 
 	// Master Volume + Pre-Amplification / Attenuation setup
 	uint32 nMasterVol;

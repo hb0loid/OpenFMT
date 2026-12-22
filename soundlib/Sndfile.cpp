@@ -887,6 +887,10 @@ bool CSoundFile::Destroy()
 	}
 
 	Patterns.DestroyPatterns();
+	m_timeline = {};
+	m_timelineVoices.clear();
+	m_timelineExpected = -1.0;
+	m_timelineFile = false;
 	m_famiTracker.reset();
 	m_famiChip.reset();
 
@@ -999,6 +1003,7 @@ void CSoundFile::ResetPlayPos()
 	m_PlayState.m_lTotalSampleCount = 0;
 	m_PlayState.m_ppqPosFract = 0.0;
 	m_PlayState.m_ppqPosBeat = 0;
+	m_PlayState.m_timelinePos = m_PlayState.m_timelinePatternPos = 0.0;
 	m_PlayState.m_lastMovedChannel = CHANNELINDEX_INVALID;
 	m_PlayState.m_globalScriptState.Initialize(*this);
 }
@@ -1039,6 +1044,7 @@ void CSoundFile::SetCurrentOrder(ORDERINDEX nOrder)
 	} else
 	{
 		m_PlayState.m_nNextOrder = nOrder;
+		m_PlayState.m_timelinePos = std::numeric_limits<double>::quiet_NaN();
 		m_PlayState.m_nRow = m_PlayState.m_nNextRow = 0;
 		m_PlayState.m_nPattern = 0;
 		m_PlayState.m_nTickCount = TICKS_ROW_FINISHED;

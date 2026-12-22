@@ -632,6 +632,18 @@ bool CModCleanupDlg::RemoveUnusedSamples()
 
 	// Instrument mode: For patterns that were not played, just do basic checks
 	// Sample mode: The heart of the unused sample detection
+	const auto &timeline = sndFile.m_timeline;
+	for(const auto &part : timeline.parts)
+	{
+		if(sndFile.GetNumInstruments())
+		{
+			if(part.instrument >= 1 && part.instrument <= sndFile.GetNumInstruments() && sndFile.Instruments[part.instrument])
+				sndFile.Instruments[part.instrument]->GetSamples(samplesUsed);
+		} else if(part.instrument < samplesUsed.size())
+		{
+			samplesUsed[part.instrument] = true;
+		}
+	}
 	std::vector<ModCommand::INSTR> lastIns;
 	for(PATTERNINDEX pat : patternsToAnalyze)
 	{

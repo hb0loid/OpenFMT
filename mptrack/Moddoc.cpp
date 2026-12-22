@@ -12,6 +12,7 @@
 #include "OpenFMTVersion.h"
 #include "Moddoc.h"
 #include "PianoRoll.h"
+#include "TimelineWnd.h"
 #include "ChannelManagerDlg.h"
 #include "Childfrm.h"
 #include "CleanupSong.h"
@@ -78,6 +79,7 @@ const TCHAR FileFilterXM[]	= _T("FastTracker Modules (*.xm)|*.xm||");
 const TCHAR FileFilterS3M[] = _T("Scream Tracker Modules (*.s3m)|*.s3m||");
 const TCHAR FileFilterIT[]	= _T("Impulse Tracker Modules (*.it)|*.it||");
 const TCHAR FileFilterMPT[] = _T("OpenMPT Modules (*.mptm)|*.mptm||");
+const TCHAR FileFilterFMT[] = _T("OpenFMT Songs (*.fmt)|*.fmt||");
 const TCHAR FileFilterNone[] = _T("");
 
 static bool IsFMTPath(const mpt::PathString &filename)
@@ -95,7 +97,7 @@ const CString ModTypeToFilter(const CSoundFile& sndFile)
 		case MOD_TYPE_XM: return FileFilterXM;
 		case MOD_TYPE_S3M: return FileFilterS3M;
 		case MOD_TYPE_IT: return FileFilterIT;
-		case MOD_TYPE_MPT: return FileFilterMPT;
+		case MOD_TYPE_MPT: return sndFile.NeedsFmt() ? FileFilterFMT : FileFilterMPT;
 		default: return FileFilterNone;
 	}
 }
@@ -126,6 +128,7 @@ BEGIN_MESSAGE_MAP(CModDoc, CDocument)
 	ON_COMMAND(ID_VIEW_COMMENTS,		&CModDoc::OnEditComments)
 	ON_COMMAND(ID_VIEW_EDITHISTORY,		&CModDoc::OnViewEditHistory)
 	ON_COMMAND(ID_VIEW_PIANOROLL,		&CModDoc::OnViewPianoRoll)
+	ON_COMMAND(ID_VIEW_TIMELINE,		&CModDoc::OnViewTimeline)
 	ON_COMMAND(ID_VIEW_MIDIMAPPING,		&CModDoc::OnViewMIDIMapping)
 	ON_COMMAND(ID_VIEW_MPTHACKS,		&CModDoc::OnViewMPTHacks)
 	ON_COMMAND(ID_EDIT_CLEANUP,			&CModDoc::OnShowCleanup)
@@ -183,6 +186,9 @@ CModDoc::~CModDoc()
 	if(m_pianoRoll && ::IsWindow(m_pianoRoll->m_hWnd))
 		m_pianoRoll->DestroyWindow();
 	m_pianoRoll = nullptr;
+	if(m_timelineWnd && ::IsWindow(m_timelineWnd->m_hWnd))
+		m_timelineWnd->DestroyWindow();
+	m_timelineWnd = nullptr;
 	ClearLog();
 }
 
@@ -410,10 +416,16 @@ bool CModDoc::OnSaveDocument(const mpt::PathString &filename, const bool setPath
 }
 
 
+mpt::ustring CModDoc::GetSaveExtension() const
+{
+	return m_SndFile.NeedsFmt() ? U_("fmt") : m_SndFile.GetModSpecifications().GetFileExtension();
+}
+
+
 bool CModDoc::SaveFile(const mpt::PathString &filename, bool allowRelativeSamplePaths)
 {
-	// Чипы живут только в MPTM (в любом файле, хоть .mptm, хоть старом .fmt).
-	const bool fmt = IsFMTPath(filename);
+	// Чипы живут только в MPTM. Подпись .fmt получает только песня с таймлайном.
+	const bool fmt = m_SndFile.NeedsFmt();
 	if(m_SndFile.HasNativeChipSamples() && m_SndFile.GetType() != MOD_TYPE_MPT)
 		return false;
 	try
@@ -533,9 +545,10 @@ BOOL CModDoc::DoSave(const mpt::PathString &filename, bool setPath)
 	const mpt::PathString docFileName = GetPathNameMpt();
 	const bool hasNativeChips = m_SndFile.HasNativeChipSamples();
 	const bool isMPT = m_SndFile.GetType() == MOD_TYPE_MPT;
-	// Модули с чипами — обычный MPTM. Старый .fmt открывается, но сохраняется
-	// уже как .mptm: при сохранении такого документа спрашиваем имя.
-	const mpt::ustring defaultExtension = m_SndFile.GetModSpecifications().GetFileExtension();
+	// Песня с таймлайном — .fmt, остальные модули (и с чипами) — обычный MPTM.
+	// Старый .fmt открывается, но сохраняется уже как .mptm; когда расширение
+	// документа меняется, спрашиваем имя.
+	const mpt::ustring defaultExtension = GetSaveExtension();
 
 	switch(m_SndFile.GetBestSaveFormat())
 	{
@@ -561,7 +574,7 @@ BOOL CModDoc::DoSave(const mpt::PathString &filename, bool setPath)
 
 	mpt::PathString saveFileName;
 
-	if(filename.empty() || m_ShowSavedialog || IsFMTPath(filename) || (hasNativeChips && !isMPT))
+	if(filename.empty() || m_ShowSavedialog || (isMPT && IsFMTPath(filename) != m_SndFile.NeedsFmt()) || (hasNativeChips && !isMPT))
 	{
 		mpt::PathString drive = docFileName.GetDrive();
 		mpt::PathString dir = docFileName.GetDirectory();
@@ -1714,6 +1727,8 @@ void CModDoc::UpdateAllViews(CView *pSender, UpdateHint hint, CObject *pHint)
 {
 	// Tunnel our UpdateHint into an LPARAM
 	CDocument::UpdateAllViews(pSender, hint.AsLPARAM(), pHint);
+	if(m_timelineWnd && ::IsWindow(m_timelineWnd->m_hWnd))
+		m_timelineWnd->SongChanged();
 	CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
 	if (pMainFrm) pMainFrm->UpdateTree(this, hint, pHint);
 	
@@ -1812,6 +1827,10 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 
 		nRenderPasses = m_SndFile.GetNumChannels();
 		channelFlags.resize(nRenderPasses, ChannelFlags(0));
+		// Сегменты таймлайна — отдельным файлом после каналов.
+		m_SndFile.m_timelineSilent = true;
+		if(!m_SndFile.m_timeline.clips.empty())
+			nRenderPasses++;
 		for(CHANNELINDEX i = 0; i < m_SndFile.GetNumChannels(); i++)
 		{
 			// Save channels' flags
@@ -1887,11 +1906,17 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 					m_SndFile.ChnSettings[i - 1].dwFlags.set(muteFlag);
 
 				// Was this channel actually muted? Don't process it then.
-				if(!usedChannels[i])
+				const bool timelinePass = i >= static_cast<int>(m_SndFile.GetNumChannels());
+				m_SndFile.m_timelineSilent = !timelinePass;
+				if(!timelinePass && !usedChannels[i])
 					continue;
 
 				// Add channel number & name (if available) to path string
-				if(!m_SndFile.ChnSettings[i].szName.empty())
+				if(timelinePass)
+				{
+					fileNameAdd += U_("-timeline");
+					caption = _T("timeline");
+				} else if(!m_SndFile.ChnSettings[i].szName.empty())
 				{
 					fileNameAdd += MPT_UFORMAT("-{}_{}")(mpt::ufmt::dec0<3>(i + 1), mpt::ToUnicode(m_SndFile.GetCharsetInternal(), m_SndFile.ChnSettings[i].szName));
 					caption = MPT_CFORMAT("{}: {}")(i + 1, mpt::ToCString(m_SndFile.GetCharsetInternal(), m_SndFile.ChnSettings[i].szName));
@@ -1901,7 +1926,8 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 					caption = MPT_CFORMAT("channel {}")(i + 1);
 				}
 				// Unmute channel to process
-				m_SndFile.ChnSettings[i].dwFlags.reset(muteFlag);
+				if(!timelinePass)
+					m_SndFile.ChnSettings[i].dwFlags.reset(muteFlag);
 			}
 			// Instrument mode
 			if(wsdlg.m_bInstrumentMode)
@@ -2047,6 +2073,7 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 	// Restore channels' flags
 	if(wsdlg.m_bChannelMode)
 	{
+		m_SndFile.m_timelineSilent = false;
 		for(CHANNELINDEX i = 0; i < m_SndFile.GetNumChannels(); i++)
 		{
 			m_SndFile.ChnSettings[i].dwFlags = channelFlags[i];
@@ -2793,6 +2820,7 @@ LRESULT CModDoc::OnCustomKeyMsg(WPARAM wParam, LPARAM /*lParam*/)
 		case kcViewInstruments: OnEditInstruments(); break;
 		case kcViewComments: OnEditComments(); break;
 		case kcViewPianoRoll: OnViewPianoRoll(); break;
+		case kcViewTimeline: OnViewTimeline(); break;
 		case kcViewSongProperties: OnSongProperties(); break;
 		case kcViewTempoSwing: OnViewTempoSwingSettings(); break;
 		case kcShowMacroConfig:	OnSetupZxxMacros(); break;
@@ -3213,14 +3241,14 @@ void CModDoc::OnSaveTemplateModule()
 	for(size_t i = 0; i < 1000; ++i)
 	{
 		sName += P_("newTemplate") + mpt::PathString::FromUnicode(mpt::ufmt::val(i));
-		sName += P_(".") + mpt::PathString::FromUnicode(m_SndFile.GetModSpecifications().GetFileExtension());
+		sName += P_(".") + mpt::PathString::FromUnicode(GetSaveExtension());
 		if (!mpt::native_fs{}.exists(templateFolder + sName))
 			break;
 	}
 
 	// Ask file name from user.
 	FileDialog dlg = SaveFileDialog()
-		.DefaultExtension(m_SndFile.GetModSpecifications().GetFileExtension())
+		.DefaultExtension(GetSaveExtension())
 		.DefaultFilename(sName)
 		.ExtensionFilter(ModTypeToFilter(m_SndFile))
 		.WorkingDirectory(templateFolder);
@@ -3552,6 +3580,25 @@ void CModDoc::OnViewPianoRoll()
 		return;
 	}
 	m_pianoRoll = wnd;
+}
+
+
+// Таймлайн: дорожка паттернов и сегменты пианоролла (View > Timeline, Alt+T).
+void CModDoc::OnViewTimeline()
+{
+	if(m_timelineWnd && ::IsWindow(m_timelineWnd->m_hWnd))
+	{
+		m_timelineWnd->ShowWindow(m_timelineWnd->IsIconic() ? SW_RESTORE : SW_SHOW);
+		m_timelineWnd->SetForegroundWindow();
+		return;
+	}
+	auto *wnd = new CTimelineWnd(*this);
+	if(!wnd->Open())
+	{
+		delete wnd;
+		return;
+	}
+	m_timelineWnd = wnd;
 }
 
 

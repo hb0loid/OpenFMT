@@ -108,6 +108,17 @@ bool CModDoc::ChangeModType(MODTYPE nNewType)
 
 	const CModSpecifications &specs = m_SndFile.GetModSpecifications(nNewType);
 
+	if(oldTypeIsMPT && !m_SndFile.m_timeline.clips.empty()
+		&& Reporting::Confirm("This format has no timeline. All piano roll segments will be removed.\nDo you want to continue?", "Warning") != cnfYes)
+		return false;
+	if(oldTypeIsMPT)
+	{
+		CriticalSection cs;
+		m_SndFile.StopTimelineNotes();
+		m_SndFile.m_timeline = {};
+		m_SndFile.m_timelineFile = false;
+	}
+
 	// Check if conversion to 64 rows is necessary
 	for(const auto &pat : m_SndFile.Patterns)
 	{

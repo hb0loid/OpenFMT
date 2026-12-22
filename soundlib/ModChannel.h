@@ -221,6 +221,7 @@ struct ModChannel
 	uint8 lastZxxParam;                      // Memory for \xx slides
 	bool isFirstTick : 1;                    // Execute tick-0 effects on this channel? (condition differs between formats due to Pattern Delay commands)
 	bool triggerNote : 1;                    // Trigger note on this tick on this channel if there is one?
+	uint32 timelineVoice = 0;                // Нота таймлайна на этом канале
 	bool isPreviewNote : 1;                  // Notes preview in editor
 	bool isPaused : 1;                       // Don't mix or increment channel position, but keep the note alive
 	bool portaTargetReached : 1;             // Tone portamento is finished

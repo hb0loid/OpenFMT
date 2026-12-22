@@ -2841,6 +2841,7 @@ BEGIN
         MENUITEM "&MIDI Mapping",               ID_VIEW_MIDIMAPPING
         MENUITEM "Edit &History",               ID_VIEW_EDITHISTORY
         MENUITEM "Piano R&oll",                 ID_VIEW_PIANOROLL
+        MENUITEM "&Timeline",                   ID_VIEW_TIMELINE
         MENUITEM "&Find MPT Hacks in Song",     ID_VIEW_MPTHACKS
     END
     POPUP "&Scripts"
@@ -3264,6 +3265,7 @@ BEGIN
     ID_PANIC                "Stop all plugin and sample voices\nStop all hanging plugin and sample voices"
     ID_VIEW_EDITHISTORY     "View the edit history of this module"
     ID_VIEW_PIANOROLL       "Show the whole song as a piano roll"
+    ID_VIEW_TIMELINE        "Arrange patterns and piano roll segments"
     ID_SAMPLE_GRID          "Configure Sample Grid"
     ID_FILE_SAVEASTEMPLATE  "Save the active document as template module\nSave as Template"
 END
