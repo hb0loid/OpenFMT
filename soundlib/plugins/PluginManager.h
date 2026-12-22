@@ -126,6 +126,12 @@ public:
 #endif // MPT_WITH_VST
 
 	void WriteToCache() const;
+#ifdef MODPLUG_TRACKER
+	// VST3 and CLAP plugins keep the rest of their information in the scan cache.
+	void ReadBridgeSetting();
+	// Returns the plugin's path and its identifier in the plugin cache
+	std::pair<mpt::ustring, mpt::ustring> GetCacheKeys() const;
+#endif // MODPLUG_TRACKER
 
 	uint32 EncodeCacheFlags() const
 	{

@@ -197,10 +197,8 @@ bool VSTPluginLib::IsNativeFromCache() const
 // <ID1><ID2><CRC32>.Vendor = Plugin Vendor String.
 
 #ifdef MODPLUG_TRACKER
-void VSTPluginLib::WriteToCache() const
+std::pair<mpt::ustring, mpt::ustring> VSTPluginLib::GetCacheKeys() const
 {
-	SettingsContainer &cacheFile = theApp.GetPluginCache();
-
 	mpt::ustring pathStr;
 	if(theApp.IsPortableMode())
 		pathStr = theApp.PathAbsoluteToInstallRelative(dllPath).ToUnicode();
@@ -214,10 +212,24 @@ void VSTPluginLib::WriteToCache() const
 	const std::string crcName = mpt::ToCharset(mpt::Charset::UTF8, pathStr);
 	const mpt::crc32 crc(crcName);
 	const mpt::ustring IDs = mpt::ufmt::HEX0<8>(static_cast<uint32>(pluginId1)) + mpt::ufmt::HEX0<8>(static_cast<uint32>(pluginId2)) + mpt::ufmt::HEX0<8>(crc.result());
+	return {std::move(pathStr), IDs};
+}
+
+
+void VSTPluginLib::WriteToCache() const
+{
+	SettingsContainer &cacheFile = theApp.GetPluginCache();
+	const auto [pathStr, IDs] = GetCacheKeys();
 
 	cacheFile.Write<mpt::ustring>(cacheSection, pathStr, IDs);
 	cacheFile.Write<CString>(cacheSection, IDs + U_(".Vendor"), vendor);
 	cacheFile.Write<int32>(cacheSection, IDs + U_(".Flags"), EncodeCacheFlags());
+}
+
+
+void VSTPluginLib::ReadBridgeSetting()
+{
+	useBridge = (theApp.GetPluginCache().Read<int32>(cacheSection, GetCacheKeys().second + U_(".Flags"), 0) & 0x100) != 0;
 }
 #endif // MODPLUG_TRACKER
 
@@ -505,9 +517,13 @@ std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &
 					&& !mpt::PathCompareNoCase(plugin->dllPath, candidate.dllPath);
 			});
 			if(existing != pluginList.end())
+			{
 				result.push_back(existing->get());
-			else
-				result.push_back(pluginList.emplace_back(std::make_unique<VSTPluginLib>(std::move(candidate))).get());
+				continue;
+			}
+			auto &plugin = pluginList.emplace_back(std::make_unique<VSTPluginLib>(std::move(candidate)));
+			plugin->ReadBridgeSetting();
+			result.push_back(plugin.get());
 		}
 		return result;
 	}
