@@ -73,6 +73,7 @@ inline OFM8Patch LayeredOFM8(int kind)
 			auto &op = patch.ops[layer * 4 + i];
 			op = source.ops[i];
 			op.input = {};
+			op.envShape = 0;
 			for(int from = 0; from < 4; from++)
 				op.input[layer * 4 + from] = source.ops[i].input[from];
 			op.flags &= static_cast<uint8>(~(OFM8Patch::OpVolume | OFM8Patch::OpCutoff));

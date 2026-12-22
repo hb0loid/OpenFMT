@@ -24,7 +24,7 @@ namespace RandomSound
 
 enum Route : int
 {
-	RouteFan, RouteTower, RouteRing, RouteDrift, RouteWah, RouteMorph, RouteFormant, RouteStrike, RouteBeat, RoutePulse, RouteCross, RouteMetal, RouteZap,
+	RouteFan, RouteTower, RouteRing, RouteDrift, RouteWah, RouteMorph, RouteFormant, RouteStrike, RouteBeat, RouteCross, RouteMetal, RouteZap,
 	NumRoutes
 };
 
@@ -163,34 +163,34 @@ public:
 	// Сколько свободных операторов нужно приёму.
 	static constexpr int Needs(int route)
 	{
-		constexpr int needs[NumRoutes] = {2, 1, 2, 1, 0, 2, 3, 1, 1, 1, 4, 2, 1};
+		constexpr int needs[NumRoutes] = {2, 1, 2, 1, 0, 2, 3, 1, 1, 4, 2, 1};
 		return needs[route];
 	}
 	// Меняет звук по ходу ноты; остальные меняют само устройство голоса.
 	static constexpr bool Moves(int route)
 	{
-		return route == RouteDrift || route == RouteWah || route == RouteMorph || route == RouteBeat || route == RoutePulse || route == RouteZap;
+		return route == RouteDrift || route == RouteWah || route == RouteMorph || route == RouteBeat || route == RouteZap;
 	}
 	// Как часто приём достаётся виду.
 	static constexpr int Weight(int kind, int route)
 	{
 		constexpr uint8 weights[NumKinds][NumRoutes] =
 		{
-			// веер башня кольцо фаза вау смена форм удар биения пульс крест металл выстрел
-			{3, 5, 5, 3, 5, 2, 4, 4, 4, 3, 4, 0, 1},  // Bass
-			{4, 4, 5, 4, 5, 4, 5, 2, 5, 4, 4, 0, 1},  // Lead
-			{5, 3, 2, 4, 2, 4, 3, 6, 5, 1, 4, 1, 0},  // Keys
-			{5, 3, 3, 4, 2, 4, 3, 5, 6, 1, 3, 5, 0},  // Bell
-			{4, 4, 4, 4, 4, 2, 4, 6, 4, 1, 4, 0, 1},  // Guitar
-			{4, 4, 3, 3, 4, 5, 5, 2, 4, 2, 4, 0, 0},  // Brass
-			{4, 2, 2, 4, 2, 4, 5, 5, 5, 1, 3, 0, 0},  // Woodwind
-			{4, 3, 3, 6, 4, 6, 4, 2, 6, 3, 4, 0, 0},  // Strings
-			{6, 2, 3, 5, 3, 3, 5, 4, 5, 2, 3, 0, 0},  // Organ
-			{0, 3, 3, 1, 0, 0, 0, 5, 0, 0, 3, 1, 7},  // Kick
-			{1, 3, 4, 1, 0, 0, 0, 5, 0, 2, 4, 4, 5},  // Snare
-			{1, 3, 5, 1, 0, 0, 0, 3, 1, 3, 4, 7, 1},  // Hi-hat
-			{2, 4, 4, 1, 1, 0, 2, 5, 2, 2, 4, 5, 5},  // Percussion
-			{2, 5, 6, 6, 6, 5, 3, 4, 4, 6, 5, 5, 6},  // Effect
+			// веер башня кольцо фаза вау смена форм удар биения крест металл выстрел
+			{3, 5, 5, 3, 5, 2, 4, 4, 4, 4, 0, 1},  // Bass
+			{4, 4, 5, 4, 5, 4, 5, 2, 5, 4, 0, 1},  // Lead
+			{5, 3, 2, 4, 2, 4, 3, 6, 5, 4, 1, 0},  // Keys
+			{5, 3, 3, 4, 2, 4, 3, 5, 6, 3, 5, 0},  // Bell
+			{4, 4, 4, 4, 4, 2, 4, 6, 4, 4, 0, 1},  // Guitar
+			{4, 4, 3, 3, 4, 5, 5, 2, 4, 4, 0, 0},  // Brass
+			{4, 2, 2, 4, 2, 4, 5, 5, 5, 3, 0, 0},  // Woodwind
+			{4, 3, 3, 6, 4, 6, 4, 2, 6, 4, 0, 0},  // Strings
+			{6, 2, 3, 5, 3, 3, 5, 4, 5, 3, 0, 0},  // Organ
+			{0, 3, 3, 1, 0, 0, 0, 5, 0, 3, 1, 7},  // Kick
+			{1, 3, 4, 1, 0, 0, 0, 5, 0, 4, 4, 5},  // Snare
+			{1, 3, 5, 1, 0, 0, 0, 3, 1, 4, 7, 1},  // Hi-hat
+			{2, 4, 4, 1, 1, 0, 2, 5, 2, 4, 5, 5},  // Percussion
+			{2, 5, 6, 6, 6, 5, 3, 4, 4, 5, 5, 6},  // Effect
 		};
 		return weights[kind][route];
 	}
@@ -208,7 +208,6 @@ public:
 		case RouteFormant: Formant(); break;
 		case RouteStrike: Strike(); break;
 		case RouteBeat: Beat(); break;
-		case RoutePulse: Pulse(); break;
 		case RouteCross: Cross(); break;
 		case RouteMetal: Metal(); break;
 		case RouteZap: Zap(); break;
@@ -264,7 +263,10 @@ private:
 		OFM8Patch voice = FMToOFM8::FromYM(sample);
 		m_random.Waves(voice, m_kind);
 		for(auto &op : voice.ops)
-			op.flags &= static_cast<uint8>(~(OFM8Patch::OpVolume | OFM8Patch::OpCutoff));
+		{
+				op.flags &= static_cast<uint8>(~(OFM8Patch::OpVolume | OFM8Patch::OpCutoff));
+			op.envShape = 0;  // Повторы огибающей портят случайный звук: их ставит только человек
+		}
 		return voice;
 	}
 
@@ -559,22 +561,6 @@ private:
 						Connect(op, to, m_patch.ops[to].input[source]);
 			}
 		}
-	}
-
-	// Повторяющаяся огибающая у модулятора: ритм внутри ноты.
-	void Pulse()
-	{
-		const int lead = Lead(), op = Spawn(lead, LowMultiple());
-		auto &pulse = m_patch.ops[op];
-		static constexpr uint8 shapes[] = {8, 10, 12, 14, 8};
-		pulse.envShape = shapes[m_random.Int(0, 4)];
-		pulse.attack = OFM8Patch::InstantRate;
-		pulse.decay = pulse.sustainRate = static_cast<uint8>(IsDrum() ? m_random.Int(126, 150) : m_random.Int(92, 132));
-		pulse.sustain = 0;
-		pulse.rateScale = 0;
-		pulse.level = static_cast<uint8>(Attenuation(Real(1.0, 3.6)));
-		pulse.wave = NoiseAllowed() && m_kind >= Snare && m_random.OneIn(2) ? static_cast<uint8>(OFM8Patch::WaveNoise) : SoftWave();
-		Connect(op, m_random.OneIn(3) ? PickOperator([op](int i) { return i < op; }) : lead);
 	}
 
 	// Второй голос того же вида, и слышимый оператор одного раскачивает другого.
