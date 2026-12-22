@@ -130,6 +130,7 @@ SOFTWARE.
 | RtAudio, RtMidi | MIT-style | License.RtAudio.txt, License.RtMidi.txt |
 | RealtimeKit header | MIT | License.RealtimeKit.txt |
 | nanowarp (C++ port, changed) | Apache 2.0 | License.nanowarp.txt |
+| Rubber Band Library (Particular Programs Ltd.) | GPL 2 or later | License.RubberBand.txt |
 | Signalsmith Stretch | MIT | License.SignalsmithStretch.txt |
 | zlib, minizip | zlib / Info-ZIP | License.zlib.txt, License.minizip.txt |
 

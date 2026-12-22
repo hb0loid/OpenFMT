@@ -7655,3 +7655,17 @@ semit.
 	полут.
 Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
 	Дорожки\nДвойной щелчок: новый сегмент.  Ctrl+тянуть: связанная копия.\nПравый край: повтор.  С Shift у аудио: растяжение.\nДорожку можно двигать за имя.  Двойной щелчок по имени: переименовать.\n\nНоты\nЩелчок: новая.  Правая кнопка: стереть.  Ctrl+тянуть: выделить.  Shift+тянуть: копия.\nПравый край: длина.  Стрелки: сдвинуть, с Shift на октаву.\nS: слайд.  L: легато.  P: кривая высоты.  Q: выровнять.  Enter: свойства.\nG: ноты других сегментов.  Z: показать всё.  Ctrl+правый щелчок: меню.\n\nИнструменты\nЩелчок: инструмент новых нот.  Двойной щелчок: всего сегмента.\nНа дорожку: новый сегмент, на сегмент: замена.\n\nКолесо: прокрутка, Shift: вбок, Ctrl: масштаб.  Средняя кнопка: двигать вид.  Alt: без сетки.
+Method: {}%
+	Способ: {}%
+Method: Fast
+	Способ: быстрый
+Method: Smooth
+	Способ: ровный
+Method: Sharp
+	Способ: чёткий
+Fast: while playing
+	Быстрый: прямо на ходу
+Sharp: drums, plucks
+	Чёткий: ударные, щипки
+Smooth: voice, chords, mixes
+	Ровный: голос, аккорды, миксы

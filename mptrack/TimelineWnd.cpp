@@ -1836,8 +1836,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			return EditPitch();
 		if(KeepButton().PtInRect(point))
 			return ToggleKeep();
-		if(HighButton().PtInRect(point))
-			return ToggleHigh();
+		if(MethodButton().PtInRect(point))
+			return MethodMenu();
 		if(SpeedButton().PtInRect(point))
 			return EditSpeed();
 		if(LevelButton().PtInRect(point))
@@ -3527,8 +3527,8 @@ CRect CTimelineWnd::FitButton() const { CRect r = InstrumentButton(); r.left = r
 CRect CTimelineWnd::PitchButton() const { CRect r = FitButton(); r.left = r.right + S(6); r.right = r.left + S(84); return r; }
 CRect CTimelineWnd::LevelButton() const { CRect r = SpeedButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
 CRect CTimelineWnd::KeepButton() const { CRect r = PitchButton(); r.left = r.right + S(6); r.right = r.left + S(80); return r; }
-CRect CTimelineWnd::HighButton() const { CRect r = KeepButton(); r.left = r.right + S(6); r.right = r.left + S(84); return r; }
-CRect CTimelineWnd::SpeedButton() const { CRect r = HighButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
+CRect CTimelineWnd::MethodButton() const { CRect r = KeepButton(); r.left = r.right + S(6); r.right = r.left + S(104); return r; }
+CRect CTimelineWnd::SpeedButton() const { CRect r = MethodButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
 
 
 Timeline::Crossfade CTimelineWnd::CrossfadeOf(const Timeline::Clip &clip) const
@@ -3708,13 +3708,13 @@ void CTimelineWnd::DrawAudio(CDC &dc)
 	const bool tempoPitch = part.FitsBeats() && !part.KeepsPitch();
 	button(PitchButton(), tempoPitch ? CString(_T("Pitch: tempo")) : text, false, !tempoPitch);
 	button(KeepButton(), _T("Keep Pitch"), part.KeepsPitch());
-	const bool high = part.KeepsPitch() && (part.target.param & Timeline::AudioHigh);
+	const bool high = part.KeepsPitch() && (part.target.param & Timeline::AudioMethods);
 	const float ready = high ? m_doc.GetSoundFile().TimelineRenderProgress(clip) : -1.0f;
 	if(ready >= 0 && ready < 1)
-		text.Format(_T("High Q: %d%%"), static_cast<int>(ready * 100));
+		text.Format(_T("Method: %d%%"), static_cast<int>(ready * 100));
 	else
-		text = _T("High Quality");
-	button(HighButton(), text, high, part.KeepsPitch());
+		text = !high ? _T("Method: Fast") : part.IsSmooth() ? _T("Method: Smooth") : _T("Method: Sharp");
+	button(MethodButton(), text, high, part.KeepsPitch());
 	text.Format(_T("Speed: %.4g%%"), (part.KeepsPitch() ? part.speed : std::exp2(part.pitch / 12.0)) * 100);
 	button(SpeedButton(), part.FitsBeats() ? CString(_T("Speed: tempo")) : text, false, !part.FitsBeats());
 	text.Format(_T("Volume: %.0f%%"), clip.volume * 100);
@@ -4044,13 +4044,24 @@ void CTimelineWnd::ToggleKeep()
 }
 
 
-// Медленный, но более чёткий алгоритм: считается в фоне, до готовности играет обычный.
-void CTimelineWnd::ToggleHigh()
+// Чем растягивать. Медленные алгоритмы считаются в фоне, до готовности играет обычный.
+void CTimelineWnd::MethodMenu()
 {
 	if(!CurrentPart()->KeepsPitch())
 		return;
 	const uint16 index = Data().clips[m_current].part;
-	Change([&](Timeline::Data &data) { data.parts[index].target.param ^= Timeline::AudioHigh; });
+	const uint32 now = CurrentPart()->target.param & Timeline::AudioMethods;
+	constexpr uint32 methods[] = {0, Timeline::AudioHigh, Timeline::AudioSmooth};
+	const TCHAR *const names[] = {_T("Fast: while playing"), _T("Sharp: drums, plucks"), _T("Smooth: voice, chords, mixes")};
+	CMenu menu;
+	menu.CreatePopupMenu();
+	for(int i = 0; i < 3; i++)
+		menu.AppendMenu(MF_STRING | (now == methods[i] ? MF_CHECKED : 0), i + 1, names[i]);
+	const CPoint at = ScreenPos(CPoint(MethodButton().left, MethodButton().bottom));
+	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, this);
+	if(id < 1 || methods[id - 1] == now)
+		return;
+	Change([&](Timeline::Data &data) { auto &param = data.parts[index].target.param; param = (param & ~Timeline::AudioMethods) | methods[id - 1]; });
 }
 
 

@@ -13,6 +13,7 @@
 #include "OFM8Patch.h"
 #include "OPL.h"
 #include "Nanowarp.h"
+#include "RubberBand.h"
 #include "plugins/PlugInterface.h"
 #include "mpt/io/io.hpp"
 #include "mpt/io/io_stdstream.hpp"
@@ -181,11 +182,12 @@ public:
 	const uint32 rate;
 	const int channels;
 	const bool wide;     // 16 бит
+	const bool smooth;   // считает Rubber Band, а не Nanowarp
 	const uint64 print;  // отпечаток содержимого
 	const std::vector<Nanowarp::Point> map;
 
-	Render(const ModSample &smp, uint64 print, std::vector<Nanowarp::Point> &&points)
-		: sample{smp.samplev()}, length{smp.nLength}, rate{smp.nC5Speed}, channels{smp.GetNumChannels()}, wide{smp.uFlags[CHN_16BIT]}, print{print}, map{std::move(points)}
+	Render(const ModSample &smp, bool smooth, uint64 print, std::vector<Nanowarp::Point> &&points)
+		: sample{smp.samplev()}, length{smp.nLength}, rate{smp.nC5Speed}, channels{smp.GetNumChannels()}, wide{smp.uFlags[CHN_16BIT]}, smooth{smooth}, print{print}, map{std::move(points)}
 		, m_source(static_cast<const std::byte *>(smp.samplev()), static_cast<const std::byte *>(smp.samplev()) + smp.GetSampleSizeInBytes())
 	{
 	}
@@ -246,7 +248,7 @@ public:
 				for(int i = 0; i < count * channels; i++)
 					m_data.push_back(mpt::saturate_round<int16>(data[i] * 16384.0f));
 			};
-			ok = Nanowarp::Stretch(channels, std::clamp(rate, uint32(8000), uint32(192000)), map, read, write, m_progress, m_abort);
+			ok = (smooth ? RubberBandStretch::Stretch : Nanowarp::Stretch)(channels, std::clamp(rate, uint32(8000), uint32(192000)), map, read, write, m_progress, m_abort);
 			m_data.resize(m_data.size() + static_cast<size_t>(Ahead) * channels, 0);
 		} catch(...)
 		{
@@ -1218,7 +1220,7 @@ const Timeline::RenderUse *CSoundFile::TimelineRender(const Timeline::Clip &clip
 	const double origin = fit ? clip.start - static_cast<double>(clip.source) * part.length / std::max(sample.nLength, SmpLength(1)) : 0.0;
 	for(const auto &use : m_timelineRenders)
 	{
-		if(use.sample != part.target.index || use.fit != fit || use.pitch != part.pitch || !use.render || !use.render->Matches(sample))
+		if(use.sample != part.target.index || use.fit != fit || use.pitch != part.pitch || use.smooth != part.IsSmooth() || !use.render || !use.render->Matches(sample))
 			continue;
 		if(fit ? (use.length == part.length && (use.steady || std::abs(use.origin - origin) < 1.0)) : use.speed == part.speed)
 			return &use;
@@ -1276,6 +1278,7 @@ void CSoundFile::UpdateTimelineRenders(const std::vector<Timeline::RowPos> *rows
 		use.sample = part.target.index;
 		use.fit = part.FitsBeats();
 		use.pitch = part.pitch;
+		use.smooth = part.IsSmooth();
 		use.speed = part.speed;
 		use.length = part.length;
 		const double factor = std::exp2(part.pitch / 12.0), length = sample.nLength;
@@ -1316,7 +1319,7 @@ void CSoundFile::UpdateTimelineRenders(const std::vector<Timeline::RowPos> *rows
 		if(print == prints.end())
 			print = prints.emplace(use.sample, Timeline::Render::Print(sample)).first;
 		const auto cached = std::find_if(m_timelineRenderCache.begin(), m_timelineRenderCache.end(), [&](const auto &r)
-			{ return r->Matches(sample) && r->print == print->second && r->Near(map); });
+			{ return r->smooth == use.smooth && r->Matches(sample) && r->print == print->second && r->Near(map); });
 		if(cached != m_timelineRenderCache.end())
 		{
 			use.render = *cached;
@@ -1324,7 +1327,7 @@ void CSoundFile::UpdateTimelineRenders(const std::vector<Timeline::RowPos> *rows
 			std::rotate(cached, cached + 1, m_timelineRenderCache.end());
 		} else
 		{
-			use.render = std::make_shared<Timeline::Render>(sample, print->second, std::move(map));
+			use.render = std::make_shared<Timeline::Render>(sample, use.smooth, print->second, std::move(map));
 			m_timelineRenderCache.push_back(use.render);
 #ifdef MODPLUG_TRACKER
 			if(!m_timelineRenderer)

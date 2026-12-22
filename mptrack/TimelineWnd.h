@@ -221,7 +221,7 @@ protected:
 	CRect PitchButton() const;
 	CRect KeepButton() const;
 	CRect SpeedButton() const;
-	CRect HighButton() const;
+	CRect MethodButton() const;
 	CRect LevelButton() const;
 	// Наложение на соседей по дорожке — как его услышит движок.
 	Timeline::Crossfade CrossfadeOf(const Timeline::Clip &clip) const;
@@ -235,7 +235,7 @@ protected:
 	void EditPitch();
 	void EditFit();
 	void ToggleKeep();
-	void ToggleHigh();
+	void MethodMenu();
 	uint32 RenderState() const;
 	void EditSpeed();
 	void EditLevel();

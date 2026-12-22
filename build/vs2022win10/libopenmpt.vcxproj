@@ -1443,6 +1443,7 @@
     <ClInclude Include="..\..\soundlib\ModSampleCopy.h" />
     <ClInclude Include="..\..\soundlib\ModSequence.h" />
     <ClInclude Include="..\..\soundlib\Nanowarp.h" />
+    <ClInclude Include="..\..\soundlib\RubberBand.h" />
     <ClInclude Include="..\..\soundlib\Timeline.h" />
     <ClInclude Include="..\..\soundlib\OPL.h" />
     <ClInclude Include="..\..\soundlib\OggStream.h" />
@@ -1797,6 +1798,7 @@
     <ClCompile Include="..\..\soundlib\ModSample.cpp" />
     <ClCompile Include="..\..\soundlib\ModSequence.cpp" />
     <ClCompile Include="..\..\soundlib\Nanowarp.cpp" />
+    <ClCompile Include="..\..\soundlib\RubberBand.cpp" />
     <ClCompile Include="..\..\soundlib\Timeline.cpp" />
     <ClCompile Include="..\..\soundlib\OPL.cpp" />
     <ClCompile Include="..\..\include\ymfm\ymfm_opn.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>

@@ -1,0 +1,5 @@
+Rubber Band Library: audio time stretching and pitch shifting, commit da48b9ac0961c3ce31b85ee3f51473e1300a86fa (2026-12-09)
+https://github.com/breakfastquay/rubberband
+GNU GPL, version 2 or any later version.
+Unneeded files have been removed.
+Built by soundlib/RubberBand.cpp.
