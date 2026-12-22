@@ -10,6 +10,7 @@
 #include "stdafx.h"
 #include <random>
 #include "OPLInstrDlg.h"
+#include "Lang.h"
 #include "OFM8InstrDlg.h"
 #include "RandomKind.h"
 #include "Mainfrm.h"
@@ -744,11 +745,11 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 		CString num;
 		num.Format(_T("%d"), i);
 		mem.SetTextColor(i == m_algorithm ? accent : dim);
-		mem.TextOut(geo.option[i].left + 4, geo.option[i].top + 2, num);
+		mem.TextOut(geo.option[i].left + 4, geo.option[i].top + 2, Lang::Tr(num));
 	}
 	mem.SetTextColor(accent);
 	CRect out(static_cast<int>(geo.out.X), static_cast<int>(geo.out.Y), static_cast<int>(geo.out.GetRight()), static_cast<int>(geo.out.GetBottom()));
-	mem.DrawText(_T("Out"), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	mem.DrawText(Lang::Tr(_T("Out")), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 	mem.SetTextColor(dim);
 	CRect hint(geo.textHeight / 2, rect.bottom - geo.textHeight - 3, rect.right - 4, rect.bottom - 1);
 	CString help = _T("Blue operators are heard, grey ones change the tone. Drag one onto another or onto Out to connect, or pick a scheme on the right.");
@@ -758,7 +759,7 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 		help.Format(((m_locked >> m_hover) & 1) ? _T("Operator %d is locked: Random leaves it and the scheme as they are. Click to unlock.") : _T("Lock operator %d: Random will leave it and the scheme as they are"), m_hover + 1);
 	else if(m_hover >= 0)
 		help.Format(_T("Operator %d: click to edit, drag to connect, right-click: mute, Shift + right-click: add to solo or take off, drag onto another with Ctrl: copy, with Shift: swap"), m_hover + 1);
-	mem.DrawText(help, hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	mem.DrawText(Lang::Tr(help), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	if(copying)
 	{
 		CRect box;
@@ -1350,9 +1351,9 @@ void FMEnvelopeView::OnPaint()
 	mem.SetBkMode(TRANSPARENT);
 	mem.SetTextColor(text);
 	// Слева от черты внизу: там под полкой удержания пусто.
-	const int labelWidth = mem.GetTextExtent(_T("key off")).cx;
+	const int labelWidth = mem.GetTextExtent(Lang::Tr(_T("key off"))).cx;
 	if(labelWidth + 6 < l.hold && l.y1 - y[3] > l.textHeight + 3)
-		mem.TextOut(static_cast<int>(x[3]) - labelWidth - 3, static_cast<int>(l.y1) - l.textHeight - 2, _T("key off"));
+		mem.TextOut(static_cast<int>(x[3]) - labelWidth - 3, static_cast<int>(l.y1) - l.textHeight - 2, Lang::Tr(_T("key off")));
 
 	// Подпись: самая подробная из тех, что помещаются.
 	const Times t = GetTimes();
@@ -1372,9 +1373,9 @@ void FMEnvelopeView::OnPaint()
 	labels[2].Format(_T("A %s  D %s  R %s"), a.GetString(), d.GetString(), r.GetString());
 	CRect textRect(rect.left + 4, rect.bottom - l.textHeight - 2, rect.right - 4, rect.bottom - 1);
 	int best = 0;
-	while(best < 2 && mem.GetTextExtent(labels[best]).cx > textRect.Width())
+	while(best < 2 && mem.GetTextExtent(Lang::Tr(labels[best])).cx > textRect.Width())
 		best++;
-	mem.DrawText(labels[best], textRect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	mem.DrawText(Lang::Tr(labels[best]), textRect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	mem.SelectObject(oldFont);
 	dc.BitBlt(0, 0, rect.Width(), rect.Height(), &mem, 0, 0, SRCCOPY);
 	mem.Detach();

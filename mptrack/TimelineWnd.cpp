@@ -7,6 +7,7 @@
 
 #include "stdafx.h"
 #include "TimelineWnd.h"
+#include "Lang.h"
 #include "DarkUI.h"
 #include "dlg_misc.h"
 #include "FileDialog.h"
@@ -195,7 +196,7 @@ bool CTimelineWnd::Open()
 	CMainFrame::GetMainFrame()->GetWindowRect(frame);
 	const int width = std::max(900, frame.Width() * 3 / 4), height = std::max(560, frame.Height() * 2 / 3);
 	const CRect rect(frame.left + 60, frame.top + 100, frame.left + 60 + width, frame.top + 100 + height);
-	return CreateEx(WS_EX_TOOLWINDOW, cls, _T("Timeline - ") + m_doc.GetTitle(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_HSCROLL | WS_VISIBLE, rect, CMainFrame::GetMainFrame(), 0) != FALSE;
+	return CreateEx(WS_EX_TOOLWINDOW, cls, Lang::Tr(_T("Timeline - ")) + m_doc.GetTitle(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_HSCROLL | WS_VISIBLE, rect, CMainFrame::GetMainFrame(), 0) != FALSE;
 }
 
 
@@ -1182,7 +1183,7 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 void CTimelineWnd::DrawText(CDC &dc, const CString &text, CRect rect, COLORREF color, UINT align)
 {
 	dc.SetTextColor(color);
-	dc.DrawText(text, rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	dc.DrawText(Lang::Tr(text), rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
 
@@ -2638,7 +2639,7 @@ void CTimelineWnd::DrawEffects(CDC &dc)
 	dc.FillSolidRect(r, RGB(84, 66, 34));
 	r.DeflateRect(S(6), S(3));
 	dc.SetTextColor(RGB(240, 214, 150));
-	dc.DrawText(m_effectsNote, r, DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
+	dc.DrawText(Lang::Tr(m_effectsNote), r, DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
 

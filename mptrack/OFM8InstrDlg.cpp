@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "OFM8InstrDlg.h"
+#include "Lang.h"
 #include "HighDPISupport.h"
 #include "InputHandler.h"
 #include "Mainfrm.h"
@@ -1667,7 +1668,7 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 	dc.SetBkMode(TRANSPARENT);
 	dc.SetTextColor(accent);
 	CRect out(static_cast<int>(geo.out.X + reach), static_cast<int>(geo.out.Y), static_cast<int>(geo.out.GetRight()), static_cast<int>(geo.out.GetBottom()));
-	dc.DrawText(_T("Out"), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	dc.DrawText(Lang::Tr(_T("Out")), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 	if(m_graphDrag == Drag::Copy && m_graphMoved)
 	{
 		CRect target;
@@ -1682,11 +1683,11 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 		dc.FillSolidRect(cell.rect, Blend(back, accent, 70));
 		dc.SetBkMode(TRANSPARENT);
 		dc.SetTextColor(text);
-		dc.DrawText(ValueText(cell), cell.rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+		dc.DrawText(Lang::Tr(ValueText(cell)), cell.rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 	}
 	dc.SetTextColor(dim);
 	CRect hint(m_graphRect.left + m_textHeight / 2, m_graphRect.bottom - m_textHeight - 3, m_graphRect.right - 4, m_graphRect.bottom - 1);
-	dc.DrawText(_T("Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators."), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	dc.DrawText(Lang::Tr(_T("Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators.")), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
 
@@ -2112,12 +2113,12 @@ void OFM8InstrDlg::Paint(CDC &dc, const CRect &client)
 	{
 		rect.top += m_textHeight / 2;
 		dc.Draw3dRect(rect, shadow, shadow);
-		const CSize size = dc.GetTextExtent(caption);
+		const CSize size = dc.GetTextExtent(Lang::Tr(caption));
 		const CRect text(CPoint(rect.left + m_textHeight / 2, rect.top - m_textHeight / 2), CSize(size.cx + 6, size.cy));
 		dc.FillSolidRect(text, back);
 		dc.SetBkMode(TRANSPARENT);
 		dc.SetTextColor(label);
-		dc.TextOut(text.left + 3, text.top, caption);
+		dc.TextOut(text.left + 3, text.top, Lang::Tr(caption));
 	};
 	const uint8 used = m_patch.UsedMask(), bit = static_cast<uint8>(1u << m_selected);
 	CString caption;
@@ -2152,7 +2153,7 @@ void OFM8InstrDlg::Paint(CDC &dc, const CRect &client)
 
 	const Cell &active = m_dragging ? m_drag : m_hover;
 	dc.SetTextColor(gray);
-	dc.DrawText((m_spot.type != Spot::Nothing || m_graphDrag != Drag::None) && !m_dragging ? GraphHintText() : HintText(active), m_hintRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	dc.DrawText(Lang::Tr((m_spot.type != Spot::Nothing || m_graphDrag != Drag::None) && !m_dragging ? GraphHintText() : HintText(active)), m_hintRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	dc.SelectObject(oldFont);
 }
 
@@ -2167,7 +2168,7 @@ void OFM8InstrDlg::PaintCell(CDC &dc, const Cell &cell)
 	{
 		dc.SetBkMode(TRANSPARENT);
 		dc.SetTextColor(color);
-		dc.DrawText(string, rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+		dc.DrawText(Lang::Tr(string), rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	};
 	switch(cell.style)
 	{

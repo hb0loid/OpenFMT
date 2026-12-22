@@ -1728,6 +1728,8 @@
     <ClInclude Include="..\..\mptrack\ChannelManagerDlg.h" />
     <ClInclude Include="..\..\mptrack\Childfrm.h" />
     <ClInclude Include="..\..\mptrack\DarkUI.h" />
+    <ClInclude Include="..\..\mptrack\Lang.h" />
+    <ClInclude Include="..\..\mptrack\ImportPatch.h" />
     <ClInclude Include="..\..\mptrack\CleanupSong.h" />
     <ClInclude Include="..\..\mptrack\Clipboard.h" />
     <ClInclude Include="..\..\mptrack\CloseMainDialog.h" />
@@ -2233,6 +2235,7 @@
     <ClCompile Include="..\..\mptrack\ChannelManagerDlg.cpp" />
     <ClCompile Include="..\..\mptrack\Childfrm.cpp" />
     <ClCompile Include="..\..\mptrack\DarkUI.cpp" />
+    <ClCompile Include="..\..\mptrack\Lang.cpp" />
     <ClCompile Include="..\..\mptrack\CleanupSong.cpp" />
     <ClCompile Include="..\..\mptrack\CloseMainDialog.cpp" />
     <ClCompile Include="..\..\mptrack\ColorConfigDlg.cpp" />

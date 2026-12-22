@@ -10,6 +10,7 @@
 
 #include "stdafx.h"
 #include "GeneralConfigDlg.h"
+#include "Lang.h"
 #include "FileDialog.h"
 #include "FolderScanner.h"
 #include "Mainfrm.h"
@@ -30,6 +31,7 @@ BEGIN_MESSAGE_MAP(COptionsGeneral, CPropertyPage)
 	ON_COMMAND(IDC_RADIO3,        &COptionsGeneral::OnSettingsChanged)
 	ON_EN_CHANGE(IDC_EDIT1,       &COptionsGeneral::OnSettingsChanged)
 	ON_CBN_SELCHANGE(IDC_COMBO1,  &COptionsGeneral::OnDefaultTypeChanged)
+	ON_CBN_SELCHANGE(IDC_COMBO_LANGUAGE, &COptionsGeneral::OnSettingsChanged)
 	ON_CBN_SELCHANGE(IDC_COMBO2,  &COptionsGeneral::OnTemplateChanged)
 	ON_CBN_EDITCHANGE(IDC_COMBO2, &COptionsGeneral::OnTemplateChanged)
 	ON_COMMAND(IDC_BUTTON1,       &COptionsGeneral::OnBrowseTemplate)
@@ -139,6 +141,15 @@ BOOL COptionsGeneral::OnInitDialog()
 	}
 	m_defaultTemplate.SetWindowText(file.AsNative().c_str());
 
+	auto &language = *static_cast<CComboBox *>(GetDlgItem(IDC_COMBO_LANGUAGE));
+	language.SetCurSel(0);
+	for(const auto &entry : Lang::Languages())
+	{
+		const int index = language.AddString(entry.name);
+		if(TrackerSettings::Instance().interfaceLanguage.Get() == mpt::ToUnicode(CString{entry.code}) || index == 0)
+			language.SetCurSel(index);
+	}
+
 	CheckRadioButton(IDC_RADIO1, IDC_RADIO3, IDC_RADIO1 + TrackerSettings::Instance().defaultNewFileAction);
 
 	const FlagSet<PatternSetup> patternSetup = TrackerSettings::Instance().patternSetup;
@@ -167,6 +178,9 @@ void COptionsGeneral::OnOK()
 	TrackerSettings::Instance().defaultArtist = mpt::ToUnicode(GetWindowTextString(m_defaultArtist));
 	TrackerSettings::Instance().defaultModType = static_cast<MODTYPE>(m_defaultFormat.GetItemData(m_defaultFormat.GetCurSel()));
 	TrackerSettings::Instance().defaultTemplateFile = mpt::PathString::FromCString(GetWindowTextString(m_defaultTemplate));
+
+	if(const int language = static_cast<CComboBox *>(GetDlgItem(IDC_COMBO_LANGUAGE))->GetCurSel(); language >= 0 && language < static_cast<int>(Lang::Languages().size()))
+		TrackerSettings::Instance().interfaceLanguage = mpt::ToUnicode(CString{Lang::Languages()[language].code});
 
 	NewFileAction action = nfDefaultFormat;
 	int newActionRadio = GetCheckedRadioButton(IDC_RADIO1, IDC_RADIO3);

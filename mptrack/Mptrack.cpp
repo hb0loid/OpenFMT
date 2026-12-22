@@ -11,6 +11,7 @@
 #include "stdafx.h"
 #include "../soundlib/plugins/NativePlugin.h"
 #include "DarkUI.h"
+#include "Lang.h"
 #include "Mptrack.h"
 #include "AboutDialog.h"
 #include "AutoSaver.h"
@@ -1456,6 +1457,7 @@ BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 	m_pDebugSettings = std::make_unique<DebugSettings>(*m_pSettings);
 
 	m_pTrackerSettings = std::make_unique<TrackerSettings>(*m_pSettings);
+	Lang::Initialize(mpt::ToCString(TrackerSettings::Instance().interfaceLanguage.Get()));
 	DarkUI::Initialize(m_pSettings->Read<bool>(UL_("Display"), UL_("DarkInterface"), true));
 
 	MPT_LOG_GLOBAL(LogInformation, "", U_("OpenMPT settings initialized."));

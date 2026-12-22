@@ -16,6 +16,7 @@
 #include "FolderScanner.h"
 #include "HighDPISupport.h"
 #include "ImageLists.h"
+#include "Lang.h"
 #include "InputHandler.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
@@ -329,11 +330,11 @@ void CSelectPluginDlg::UpdatePluginsList(const VSTPluginLib *forceSelect)
 	m_treePlugins.SetRedraw(FALSE);
 	m_treePlugins.DeleteAllItems();
 
-	const HTREEITEM noPlug = AddTreeItem(_T("No plugin (empty slot)"), IMAGE_NOPLUGIN, false);
+	const HTREEITEM noPlug = AddTreeItem(Lang::Tr(_T("No plugin (empty slot)")), IMAGE_NOPLUGIN, false);
 	HTREEITEM currentPlug = noPlug;
 
-	const HTREEITEM builtIn = AddTreeItem(_T("Built-in Plugins"), IMAGE_FOLDER, false);
-	const HTREEITEM external = AddTreeItem(_T("Third-party Plugins"), IMAGE_FOLDER, false);
+	const HTREEITEM builtIn = AddTreeItem(Lang::Tr(_T("Built-in Plugins")), IMAGE_FOLDER, false);
+	const HTREEITEM external = AddTreeItem(Lang::Tr(_T("Third-party Plugins")), IMAGE_FOLDER, false);
 
 	enum PlugMatchQuality
 	{

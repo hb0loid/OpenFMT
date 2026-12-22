@@ -1,0 +1,3 @@
+# OpenFMT: Українська
+# English line, then the translation after a tab. {} stands for a number or a name; {1}, {2} change the order.
+

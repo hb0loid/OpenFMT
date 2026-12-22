@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "PianoRoll.h"
+#include "Lang.h"
 #include "FrameClock.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
@@ -63,7 +64,7 @@ END_MESSAGE_MAP()
 bool CPianoRollWnd::Open()
 {
 	const CString cls = AfxRegisterWndClass(CS_DBLCLKS, ::LoadCursor(nullptr, IDC_ARROW), nullptr, AfxGetApp()->LoadIcon(IDR_MAINFRAME));
-	CString title = _T("Piano Roll - ") + m_doc.GetTitle();
+	CString title = Lang::Tr(_T("Piano Roll - ")) + m_doc.GetTitle();
 	CRect frame;
 	CMainFrame::GetMainFrame()->GetWindowRect(frame);
 	const CRect rect(frame.left + 60, frame.top + 120, frame.left + 60 + std::max(800, frame.Width() * 3 / 4), frame.top + 120 + 420);
@@ -1356,7 +1357,7 @@ void CPianoRollWnd::OnPaint()
 		mem.FillSolidRect(panel, RGB(28, 30, 34));
 		mem.FillSolidRect(panel.left, panel.top, 1, panel.Height(), RGB(50, 52, 60));
 		mem.SetTextColor(text);
-		mem.TextOut(panel.left + 8, panel.top + 2, m_byInstrument ? _T("Instruments") : _T("Channels"));
+		mem.TextOut(panel.left + 8, panel.top + 2, Lang::Tr(m_byInstrument ? _T("Instruments") : _T("Channels")));
 		const CSoundFile &sndFile = m_doc.GetSoundFile();
 		for(int i = m_channelScroll; i < ItemCount(); i++)
 		{
@@ -1398,7 +1399,7 @@ void CPianoRollWnd::OnPaint()
 			mem.Draw3dRect(r, RGB(64, 66, 76), RGB(30, 32, 36));
 			mem.SetTextColor(on ? RGB(255, 255, 255) : RGB(210, 210, 220));
 			CRect tr = r;
-			mem.DrawText(label, -1, tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+			mem.DrawText(Lang::Tr(label), tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 		};
 		button(0, playing ? _T("\x275A\x275A Pause") : _T("\x25B6 Play"), playing);
 		button(1, _T("\x25A0 Stop"), false);
@@ -1407,7 +1408,7 @@ void CPianoRollWnd::OnPaint()
 		button(4, m_byInstrument ? _T("By instrument") : _T("By channel"), m_byInstrument);
 		mem.SetTextColor(RGB(120, 122, 132));
 		CRect hint(ToolbarButton(4).right + 12, client.top, client.right - 8, client.top + ToolbarHeight());
-		mem.DrawText(_T("Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height"), -1, hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		mem.DrawText(Lang::Tr(_T("Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height")), hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 	}
 	mem.SelectObject(oldFont);
 	dc.BitBlt(paintRect.left, paintRect.top, paintRect.Width(), paintRect.Height(), &mem, paintRect.left, paintRect.top, SRCCOPY);

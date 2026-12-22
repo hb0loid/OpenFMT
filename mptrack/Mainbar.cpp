@@ -14,6 +14,7 @@
 #include "HighDPISupport.h"
 #include "ImageLists.h"
 #include "InputHandler.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
@@ -446,7 +447,7 @@ void CMainToolBar::UpdateSizes()
 	for(auto &info : TextWnds)
 	{
 		info.wnd.SetFont(&m_font, FALSE);
-		const auto size = dc->GetTextExtent(info.measureText);
+		const auto size = dc->GetTextExtent(Lang::Tr(info.measureText));
 		const int width = size.cx + textPaddingX;
 		const int height = std::max(static_cast<int>(size.cy) + textPaddingY, textMinHeight);
 		// For some reason, DeferWindowPos doesn't work here
@@ -615,7 +616,7 @@ void CMainToolBar::SetBaseOctave(UINT octave)
 	m_currentOctave = octave;
 	TCHAR s[32];
 	wsprintf(s, _T("Octave %d"), octave);
-	m_EditOctave.SetWindowText(s);
+	m_EditOctave.SetWindowText(Lang::Tr(s));
 	m_SpinOctave.SetPos(octave);
 }
 

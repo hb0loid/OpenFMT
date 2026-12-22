@@ -10,6 +10,7 @@
 
 #include "stdafx.h"
 #include "EffectInfo.h"
+#include "Lang.h"
 #include "Mptrack.h"	// for szHexChar
 #include "../soundlib/Sndfile.h"
 #include "../soundlib/mod_specifications.h"
@@ -796,7 +797,7 @@ bool EffectInfo::GetEffectNameEx(CString &pszName, const ModCommand &m, uint32 p
 
 	if(ndx < 0 || static_cast<std::size_t>(ndx) >= std::size(gFXInfo) || !gFXInfo[ndx].name)
 		return false;
-	pszName = CString{gFXInfo[ndx].name} + _T(": ");
+	pszName = Lang::Tr(gFXInfo[ndx].name) + _T(": ");
 
 	// for effects that don't have effect memory in MOD format.
 	if(sndFile.GetType() == MOD_TYPE_MOD)
@@ -1319,7 +1320,7 @@ bool EffectInfo::GetEffectNameEx(CString &pszName, const ModCommand &m, uint32 p
 			s.Format(_T("%u"), param);
 		}
 	}
-	pszName += s;
+	pszName += Lang::Tr(s);
 	return true;
 }
 
@@ -1389,7 +1390,7 @@ bool EffectInfo::GetVolCmdInfo(UINT ndx, CString *s, ModCommand::VOL *prangeMin,
 	if(ndx >= std::size(gVolCmdInfo))
 		return false;
 	if(s)
-		s->Format(_T("%c: %s"), sndFile.GetModSpecifications().GetVolEffectLetter(GetVolCmdFromIndex(ndx)), gVolCmdInfo[ndx].name);
+		s->Format(_T("%c: %s"), sndFile.GetModSpecifications().GetVolEffectLetter(GetVolCmdFromIndex(ndx)), Lang::Tr(gVolCmdInfo[ndx].name).GetString());
 	if(prangeMin && prangeMax)
 	{
 		switch(gVolCmdInfo[ndx].volCmd)

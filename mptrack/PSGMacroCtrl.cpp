@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "PSGMacroCtrl.h"
+#include "Lang.h"
 #include "resource.h"
 #include "Mainfrm.h"
 
@@ -227,7 +228,7 @@ void PSGMacroCtrl::OnPaint()
 			if(laneHeight >= 10)
 			{
 				CRect textRect(rect.right - 80, y, rect.right - 4, y + laneHeight);
-				memDC.DrawText(m_flags[lane].second, textRect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+				memDC.DrawText(Lang::Tr(m_flags[lane].second), textRect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 			}
 		}
 		memDC.SelectObject(oldFont);

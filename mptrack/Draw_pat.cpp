@@ -16,6 +16,7 @@
 #include "EffectVis.h"
 #include "Globals.h"
 #include "HighDPISupport.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "DarkUI.h"
 #include "Moddoc.h"
@@ -2474,7 +2475,7 @@ CString CViewPattern::GetCursorDescription() const
 			s += _T(": ");
 			CString tmp;
 			effectInfo.GetVolCmdParamInfo(*m, &tmp, TrackerSettings::Instance().patternVolColHex);
-			s += tmp;
+			s += Lang::Tr(tmp);
 		}
 		break;
 

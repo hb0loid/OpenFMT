@@ -1410,6 +1410,16 @@
 #define ID_RENAME_PLUGIN                44653
 #define ID_FILE_SAVEOPL                 44654
 #define ID_CONVERT_NORMAL_TO_SUSTAIN    44655
+#define IDC_COMBO_LANGUAGE              2672
+#define IDR_LANG_RU                       620
+#define IDR_LANG_UK                       621
+#define IDR_LANG_DE                       622
+#define IDR_LANG_ES                       623
+#define IDR_LANG_FR                       624
+#define IDR_LANG_PL                       625
+#define IDR_LANG_PT                       626
+#define IDR_LANG_JA                       627
+#define IDR_LANG_ZH                       628
 #define ID_CONVERT_SUSTAIN_TO_NORMAL    44656
 
 #define IDC_LFO_PREVIEW                 2670
@@ -1421,7 +1431,7 @@
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        552
 #define _APS_NEXT_COMMAND_VALUE         44690
-#define _APS_NEXT_CONTROL_VALUE         2672
+#define _APS_NEXT_CONTROL_VALUE         2673
 #define _APS_NEXT_SYMED_VALUE           901
 #endif
 #endif

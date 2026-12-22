@@ -135,6 +135,7 @@ public:
 	CModControlView *GetModControlView() const { return reinterpret_cast<CModControlView *>(m_wndSplitter.GetPane(0, 0)); }
 	BOOL ChangeViewClass(CRuntimeClass *pNewViewClass, CCreateContext *pContext = nullptr);
 	void ForceRefresh();
+	void GetMessageString(UINT id, CString &text) const override;
 	void SavePosition(bool exit = false);
 	LRESULT SendCtrlMessage(UINT uMsg, LPARAM lParam = 0) const;
 	LRESULT SendViewMessage(UINT uMsg, LPARAM lParam = 0) const;

@@ -10,6 +10,7 @@
 
 #include "stdafx.h"
 #include "KeyConfigDlg.h"
+#include "Lang.h"
 #include "CListCtrl.h"
 #include "FileDialog.h"
 #include "Mainfrm.h"
@@ -496,7 +497,8 @@ void COptionsKeyboard::UpdateShortcutList(int category)
 {
 	CString findString;
 	m_eFind.GetWindowText(findString);
-	findString.MakeLower();
+	::CharLower(findString.GetBuffer());
+	findString.ReleaseBuffer();
 
 	const bool searchByName = !findString.IsEmpty(), searchByKey = m_eFindHotKey.HasKey();
 	const bool doSearch = (searchByName || searchByKey);
@@ -549,7 +551,10 @@ void COptionsKeyboard::UpdateShortcutList(int category)
 				}
 				if(searchByName && addKey)
 				{
-					addKey = (cmdText.MakeLower().Find(findString) >= 0);
+					CString translated = Lang::Tr(cmdText);
+					::CharLower(translated.GetBuffer());
+					translated.ReleaseBuffer();
+					addKey = (cmdText.MakeLower().Find(findString) >= 0) || (translated.Find(findString) >= 0);
 				}
 
 				if(!addKey)
@@ -573,7 +578,7 @@ void COptionsKeyboard::UpdateShortcutList(int category)
 				{
 					if(m_listGrouped)
 					{
-						InsertGroup(range.name, ++currentGroup);
+						InsertGroup(Lang::Tr(range.name), ++currentGroup);
 					} else
 					{
 						lvi.iItem = ++itemID;
@@ -582,7 +587,7 @@ void COptionsKeyboard::UpdateShortcutList(int category)
 						if(range.name.IsEmpty())
 							catName = const_cast<TCHAR *>(_T("------------------------------------------------------"));
 						else
-							catName = _T("------ ") + range.name + _T(" ------");
+							catName = _T("------ ") + Lang::Tr(range.name) + _T(" ------");
 						lvi.pszText = const_cast<TCHAR *>(catName.GetString());
 						m_lbnCommandKeys.InsertItem(&lvi);
 						if(itemToSelect == -1)
@@ -596,10 +601,10 @@ void COptionsKeyboard::UpdateShortcutList(int category)
 					{
 						if(m_listGrouped)
 						{
-							InsertGroup(CString{commandCategories[cat].name}.TrimLeft(), ++currentGroup);
+							InsertGroup(Lang::Tr(CString{commandCategories[cat].name}.TrimLeft()), ++currentGroup);
 						} else
 						{
-							const CString catName = _T("------ ") + CString{commandCategories[cat].name}.TrimLeft() + _T(" ------");
+							const CString catName = _T("------ ") + Lang::Tr(CString{commandCategories[cat].name}.TrimLeft()) + _T(" ------");
 							lvi.iItem = ++itemID;
 							lvi.lParam = kcNull;
 							lvi.pszText = const_cast<TCHAR *>(catName.GetString());
@@ -611,7 +616,7 @@ void COptionsKeyboard::UpdateShortcutList(int category)
 						InsertGroup(_T(""), ++currentGroup);
 					}
 
-					const CString text = m_localCmdSet->GetCommandText(com);
+					const CString text = Lang::Tr(m_localCmdSet->GetCommandText(com));
 					lvi.iItem = ++itemID;
 					lvi.lParam = static_cast<LPARAM>(com);
 					lvi.pszText = const_cast<TCHAR *>(text.GetString());

@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "PluginChainCtrl.h"
+#include "Lang.h"
 #include "AbstractVstEditor.h"
 #include "DarkUI.h"
 #include "dlg_misc.h"
@@ -182,7 +183,7 @@ void PluginChainCtrl::OnPaint()
 		CBrush outline(border);
 		dc.FrameRect(action, &outline);
 		dc.SetTextColor(text);
-		dc.DrawText(_T("+ Add effect"), action, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+		dc.DrawText(Lang::Tr(_T("+ Add effect")), action, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 	} else if(m_doc)
 	{
 		const CSoundFile &sndFile = m_doc->GetSoundFile();
@@ -199,7 +200,7 @@ void PluginChainCtrl::OnPaint()
 				dc.SetTextColor(grey);
 				CRect textRect = r;
 				textRect.left += pad;
-				dc.DrawText(_T("+ Add effect"), textRect, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+				dc.DrawText(Lang::Tr(_T("+ Add effect")), textRect, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
 				continue;
 			}
 			const PLUGINDEX slot = m_chain[row];
@@ -227,7 +228,7 @@ void PluginChainCtrl::OnPaint()
 			textRect.right -= pad;
 			dc.SetTextColor(grey);
 			CSize rightSize = dc.GetTextExtent(right);
-			dc.DrawText(right, textRect, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
+			dc.DrawText(Lang::Tr(right), textRect, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
 			textRect.right -= rightSize.cx + pad;
 			CString name = mpt::ToCString(plug.GetName());
 			if(name.IsEmpty())

@@ -10,6 +10,7 @@
 
 #include "stdafx.h"
 #include "DarkUI.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "AdvancedConfigDlg.h"
 #include "AutoSaver.h"
@@ -2302,7 +2303,7 @@ void CMainFrame::SetUserText(const TCHAR *text)
 {
 	if(text[0] || !m_userText.IsEmpty())
 	{
-		m_userText = text;
+		m_userText = Lang::Tr(text);
 		OnUpdateUser(nullptr);
 	}
 }
@@ -2312,7 +2313,7 @@ void CMainFrame::SetInfoText(const TCHAR *text)
 {
 	if(text[0] || !m_infoText.IsEmpty())
 	{
-		m_infoText = text;
+		m_infoText = Lang::Tr(text);
 		OnUpdateInfo(nullptr);
 	}
 }
@@ -2322,7 +2323,7 @@ void CMainFrame::SetXInfoText(const TCHAR *text)
 {
 	if(text[0] || !m_xInfoText.IsEmpty())
 	{
-		m_xInfoText = text;
+		m_xInfoText = Lang::Tr(text);
 		OnUpdateXInfo(nullptr);
 	}
 }
@@ -2330,7 +2331,7 @@ void CMainFrame::SetXInfoText(const TCHAR *text)
 
 void CMainFrame::SetHelpText(const TCHAR *text)
 {
-	m_wndStatusBar.SetPaneText(0, text[0] ? text : m_patternHelp.GetString());
+	m_wndStatusBar.SetPaneText(0, text[0] ? Lang::Tr(text) : m_patternHelp);
 }
 
 
@@ -2340,7 +2341,10 @@ void CMainFrame::GetMessageString(UINT id, CString &text) const
 	if(id == AFX_IDS_IDLEMESSAGE && !m_patternHelp.IsEmpty())
 		text = m_patternHelp;
 	else
+	{
 		CMDIFrameWnd::GetMessageString(id, text);
+		text = Lang::Tr(text);
+	}
 }
 
 
@@ -2350,6 +2354,7 @@ void CMainFrame::SetPatternHelp(const CString &text)
 		return;
 	CString idle;
 	CMDIFrameWnd::GetMessageString(AFX_IDS_IDLEMESSAGE, idle);
+	idle = Lang::Tr(idle);
 	const CString current = GetHelpText();
 	const bool canUpdate = current.IsEmpty() || current == idle || current == m_patternHelp;
 	m_patternHelp = text;

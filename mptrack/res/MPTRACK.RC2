@@ -12,6 +12,16 @@
 
 #pragma code_page(65001)
 
+IDR_LANG_RU RCDATA "res\\lang\\ru.txt"
+IDR_LANG_UK RCDATA "res\\lang\\uk.txt"
+IDR_LANG_DE RCDATA "res\\lang\\de.txt"
+IDR_LANG_ES RCDATA "res\\lang\\es.txt"
+IDR_LANG_FR RCDATA "res\\lang\\fr.txt"
+IDR_LANG_PL RCDATA "res\\lang\\pl.txt"
+IDR_LANG_PT RCDATA "res\\lang\\pt.txt"
+IDR_LANG_JA RCDATA "res\\lang\\ja.txt"
+IDR_LANG_ZH RCDATA "res\\lang\\zh.txt"
+
 #include "../common/versionNumber.h"
 #include <winver.h>
 

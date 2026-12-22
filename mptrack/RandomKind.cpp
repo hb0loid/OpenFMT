@@ -10,6 +10,7 @@
 
 #include "stdafx.h"
 #include "RandomKind.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "OPLInstrDlg.h"
 #include "../soundlib/OFM8.h"
@@ -260,7 +261,7 @@ CSize OptionsPanel::Layout()
 	CClientDC dc(this);
 	CFont *oldFont = dc.SelectObject(CFont::FromHandle(CMainFrame::GetGUIFont()));
 	m_text = dc.GetTextExtent(_T("Ag")).cy;
-	const auto widthOf = [&dc](const TCHAR *text) { return static_cast<int>(dc.GetTextExtent(text, static_cast<int>(_tcslen(text))).cx); };
+	const auto widthOf = [&dc](const TCHAR *text) { return static_cast<int>(dc.GetTextExtent(Lang::Tr(text)).cx); };
 	const int gap = m_text * 3 / 4, row = m_text * 8 / 5, box = m_text * 3 / 2;
 	const mpt::span<const PartText> parts = m_psg ? mpt::span<const PartText>(PSGPartTexts) : mpt::span<const PartText>(FMParts);
 
@@ -582,7 +583,7 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 	const auto draw = [&dc](const TCHAR *string, CRect rect, COLORREF color, UINT align = DT_LEFT)
 	{
 		dc.SetTextColor(color);
-		dc.DrawText(string, -1, rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+		dc.DrawText(Lang::Tr(string), rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	};
 	const auto color = [](COLORREF c) { Gdiplus::Color result; result.SetFromCOLORREF(c); return result; };
 
@@ -605,7 +606,7 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 	for(const auto &cell : m_cells)
 	{
 		if(cell.action == Action::Part)
-			nameWidth = std::max(nameWidth, static_cast<int>(dc.GetTextExtent(cell.name, static_cast<int>(_tcslen(cell.name))).cx));
+			nameWidth = std::max(nameWidth, static_cast<int>(dc.GetTextExtent(Lang::Tr(cell.name)).cx));
 	}
 
 	Gdiplus::Graphics g(dc.m_hDC);

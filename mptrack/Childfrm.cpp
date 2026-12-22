@@ -17,6 +17,7 @@
 #include "Ctrl_smp.h"
 #include "Globals.h"
 #include "HighDPISupport.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
@@ -212,6 +213,13 @@ LRESULT CChildFrame::OnDPIChangedAfterParent(WPARAM, LPARAM)
 	}
 	m_dpi = newDPI;
 	return result;
+}
+
+
+void CChildFrame::GetMessageString(UINT id, CString &text) const
+{
+	CMDIChildWnd::GetMessageString(id, text);
+	text = Lang::Tr(text);
 }
 
 

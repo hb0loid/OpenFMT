@@ -13,6 +13,7 @@
 
 #include "stdafx.h"
 #include "View_tre.h"
+#include "Lang.h"
 #include "dlg_misc.h"
 #include "Dlsbank.h"
 #include "ExternalSamples.h"
@@ -248,13 +249,13 @@ void CModTree::Init()
 	if(!IsSampleBrowser())
 	{
 		// Create Midi Library
-		m_hMidiLib = InsertItem(_T("MIDI Library"), IMAGE_FOLDER, IMAGE_FOLDER, TVI_ROOT, TVI_LAST);
+		m_hMidiLib = InsertItem(Lang::Tr(_T("MIDI Library")), IMAGE_FOLDER, IMAGE_FOLDER, TVI_ROOT, TVI_LAST);
 		for(UINT iMidGrp = 0; iMidGrp < 17; iMidGrp++)
 		{
-			InsertItem(TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM, mpt::ToCString(mpt::Charset::ASCII, szMidiGroupNames[iMidGrp]), IMAGE_FOLDER, IMAGE_FOLDER, 0, 0, (MODITEM_HDR_MIDIGROUP << MIDILIB_SHIFT) | iMidGrp, m_hMidiLib, TVI_LAST);
+			InsertItem(TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM, Lang::Tr(mpt::ToCString(mpt::Charset::ASCII, szMidiGroupNames[iMidGrp])), IMAGE_FOLDER, IMAGE_FOLDER, 0, 0, (MODITEM_HDR_MIDIGROUP << MIDILIB_SHIFT) | iMidGrp, m_hMidiLib, TVI_LAST);
 		}
 	}
-	m_hInsLib = InsertItem(_T("Instrument Library"), IMAGE_FOLDER, IMAGE_FOLDER, TVI_ROOT, TVI_LAST);
+	m_hInsLib = InsertItem(Lang::Tr(_T("Instrument Library")), IMAGE_FOLDER, IMAGE_FOLDER, TVI_ROOT, TVI_LAST);
 	RefreshMidiLibrary();
 	RefreshDlsBanks();
 	RefreshInstrumentLibrary();
@@ -693,7 +694,7 @@ void CModTree::RefreshDlsBanks()
 					if(!hKit)
 					{
 						if(!hDrums)
-							hDrums = InsertItem(TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM, _T("Drum Kits"), IMAGE_FOLDER, IMAGE_FOLDER, 0, 0, DLS_DRUM_FOLDER_LPARAM, m_tiDLS[iDls], TVI_LAST);
+							hDrums = InsertItem(TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM, Lang::Tr(_T("Drum Kits")), IMAGE_FOLDER, IMAGE_FOLDER, 0, 0, DLS_DRUM_FOLDER_LPARAM, m_tiDLS[iDls], TVI_LAST);
 
 						wsprintf(szName, _T("%u: %s"), pDlsIns->ulInstrument & 0x7F, mpt::ToWin(charset, pDlsIns->szName).c_str());
 						hKit = InsertItem(TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM, szName, IMAGE_FOLDER, IMAGE_FOLDER, 0, 0, lParamInstr, hDrums, TVI_FIRST);
@@ -801,9 +802,9 @@ void CModTree::UpdateView(ModTreeDocInfo &info, UpdateHint hint)
 		if(!info.hSong)
 		{
 			info.hSong = InsertItem(TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM, name, IMAGE_FOLDER, IMAGE_FOLDER, 0, 0, reinterpret_cast<LPARAM>(&info.modDoc), TVI_ROOT, TVI_FIRST);
-			info.hOrders = InsertItem(_T("Sequence"), IMAGE_FOLDER, IMAGE_FOLDER, info.hSong, TVI_LAST);
-			info.hPatterns = InsertItem(_T("Patterns"), IMAGE_FOLDER, IMAGE_FOLDER, info.hSong, TVI_LAST);
-			info.hSamples = InsertItem(_T("Samples"), IMAGE_FOLDER, IMAGE_FOLDER, info.hSong, TVI_LAST);
+			info.hOrders = InsertItem(Lang::Tr(_T("Sequence")), IMAGE_FOLDER, IMAGE_FOLDER, info.hSong, TVI_LAST);
+			info.hPatterns = InsertItem(Lang::Tr(_T("Patterns")), IMAGE_FOLDER, IMAGE_FOLDER, info.hSong, TVI_LAST);
+			info.hSamples = InsertItem(Lang::Tr(_T("Samples")), IMAGE_FOLDER, IMAGE_FOLDER, info.hSong, TVI_LAST);
 		} else if(generalHint.GetType()[HINT_MODGENERAL | HINT_MODTYPE])
 		{
 			if(name != GetItemText(info.hSong))
@@ -816,7 +817,7 @@ void CModTree::UpdateView(ModTreeDocInfo &info, UpdateHint hint)
 	if(sndFile.GetModSpecifications().instrumentsMax > 0)
 	{
 		if(!info.hInstruments)
-			info.hInstruments = InsertItem(_T("Instruments"), IMAGE_FOLDER, IMAGE_FOLDER, info.hSong, info.hSamples);
+			info.hInstruments = InsertItem(Lang::Tr(_T("Instruments")), IMAGE_FOLDER, IMAGE_FOLDER, info.hSong, info.hSamples);
 	} else
 	{
 		if(info.hInstruments)
@@ -826,7 +827,7 @@ void CModTree::UpdateView(ModTreeDocInfo &info, UpdateHint hint)
 		}
 	}
 	if(!info.hComments)
-		info.hComments = InsertItem(_T("Comments"), IMAGE_COMMENTS, IMAGE_COMMENTS, info.hSong, TVI_LAST);
+		info.hComments = InsertItem(Lang::Tr(_T("Comments")), IMAGE_COMMENTS, IMAGE_COMMENTS, info.hSong, TVI_LAST);
 	// Add effects
 	const PluginHint pluginHint = hint.ToType<PluginHint>();
 	if(pluginHint.GetType()[HINT_MODTYPE | HINT_PLUGINNAMES])
@@ -850,7 +851,7 @@ void CModTree::UpdateView(ModTreeDocInfo &info, UpdateHint hint)
 				// Now we can be sure that we want to create this folder.
 				if(!info.hEffects)
 				{
-					info.hEffects = InsertItem(_T("Plugins"), IMAGE_FOLDER, IMAGE_FOLDER, info.hSong, info.hInstruments ? info.hInstruments : info.hSamples);
+					info.hEffects = InsertItem(Lang::Tr(_T("Plugins")), IMAGE_FOLDER, IMAGE_FOLDER, info.hSong, info.hInstruments ? info.hInstruments : info.hSamples);
 				}
 
 				CString s = MPT_CFORMAT("FX{}: {}")(i + 1, mpt::ToCString(plugin.GetName()));
@@ -1946,7 +1947,7 @@ void CModTree::FillInstrumentLibrary(const TCHAR *selectedItem)
 	{
 		if(!IsSampleBrowser())
 		{
-			SetItemText(m_hInsLib, _T("Instrument Library (") + m_InstrLibPath.ToCString() + _T(")"));
+			SetItemText(m_hInsLib, Lang::Tr(_T("Instrument Library")) + _T(" (") + m_InstrLibPath.ToCString() + _T(")"));
 		}
 
 		// Enumerating Drives...
