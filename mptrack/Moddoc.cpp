@@ -1738,6 +1738,8 @@ void CModDoc::UpdateAllViews(CView *pSender, UpdateHint hint, CObject *pHint)
 {
 	// Tunnel our UpdateHint into an LPARAM
 	CDocument::UpdateAllViews(pSender, hint.AsLPARAM(), pHint);
+	if(hint.GetType()[HINT_SAMPLEDATA | HINT_SAMPLEINFO | HINT_MODTYPE])
+		m_SndFile.TimelineSamplesChanged();
 	if(m_timelineWnd && ::IsWindow(m_timelineWnd->m_hWnd))
 	{
 		m_timelineWnd->SongChanged();

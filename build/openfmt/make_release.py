@@ -48,6 +48,7 @@ LICENSES = {
     'include/rtkit/rtkit.h': 'License.RealtimeKit.txt',
     'include/rtmidi/LICENSE': 'License.RtMidi.txt',
     'include/SignalsmithStretch/SignalsmithStretch/LICENSE.txt': 'License.SignalsmithStretch.txt',
+    'soundlib/Nanowarp.LICENSE.txt': 'License.nanowarp.txt',
     'include/vorbis/COPYING': 'License.Vorbis.txt',
     'include/zlib/LICENSE': 'License.zlib.txt',
     'include/zlib/contrib/minizip/LICENSE.Info-Zip': 'License.minizip.txt',

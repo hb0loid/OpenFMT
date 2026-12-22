@@ -891,6 +891,10 @@ bool CSoundFile::Destroy()
 	m_timeline = {};
 	m_timelineVoices.clear();
 	m_timelineTails.clear();
+	m_timelineRenders.clear();
+	m_timelineRenderCache.clear();
+	m_timelineRenderer.reset();
+	m_timelineRendersDirty = true;
 	m_timelineChannels.clear();
 	m_timelineChannelsDirty = true;
 	m_timelineGraphs.clear();

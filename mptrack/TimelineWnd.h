@@ -52,6 +52,7 @@ protected:
 	double m_songEnd = 0;      // в долях
 	double m_loopTo = -1;      // куда возвращается песня, -1 — просто конец
 	int m_rebuildIn = 0;
+	uint32 m_renderState = 0;
 
 	// Вид
 	double m_pxPerBeat = 24, m_notePxPerBeat = 96;
@@ -193,6 +194,7 @@ protected:
 	CRect PitchButton() const;
 	CRect KeepButton() const;
 	CRect SpeedButton() const;
+	CRect HighButton() const;
 	CRect LevelButton() const;
 	// Наложение на соседей по дорожке — как его услышит движок.
 	Timeline::Crossfade CrossfadeOf(const Timeline::Clip &clip) const;
@@ -206,6 +208,8 @@ protected:
 	void EditPitch();
 	void EditFit();
 	void ToggleKeep();
+	void ToggleHigh();
+	uint32 RenderState() const;
 	void EditSpeed();
 	void EditLevel();
 	void SampleMenu();

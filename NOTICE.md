@@ -129,6 +129,7 @@ SOFTWARE.
 | r8brain-free-src | MIT | License.R8Brain.txt |
 | RtAudio, RtMidi | MIT-style | License.RtAudio.txt, License.RtMidi.txt |
 | RealtimeKit header | MIT | License.RealtimeKit.txt |
+| nanowarp (C++ port, changed) | Apache 2.0 | License.nanowarp.txt |
 | Signalsmith Stretch | MIT | License.SignalsmithStretch.txt |
 | zlib, minizip | zlib / Info-ZIP | License.zlib.txt, License.minizip.txt |
 

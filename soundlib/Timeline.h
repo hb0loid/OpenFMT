@@ -68,6 +68,7 @@ enum AudioFlags : uint32
 {
 	AudioFit = 1,      // длина партии в долях — это весь сэмпл: скорость и высота идут за темпом
 	AudioStretch = 2,  // высота не зависит от скорости: сэмпл растягивается
+	AudioHigh = 4,     // растягивает медленный, но более чёткий алгоритм: считается заранее
 };
 
 struct Target
@@ -121,6 +122,7 @@ struct Part
 	bool KeepsPitch() const { return IsAudio() && (target.param & AudioStretch); }
 	// Нужен ли сам алгоритм: со своей скоростью и высотой сэмпл играет как есть.
 	bool IsStretched() const { return KeepsPitch() && (FitsBeats() || pitch != 0.0f || speed != 1.0f); }
+	bool IsRendered() const { return IsStretched() && (target.param & AudioHigh); }
 	// Отсчётов сэмпла за секунду. secondsPerBeat нужен, когда сэмпл идёт за темпом.
 	double AudioRate(const ModSample &sample, double secondsPerBeat) const;
 	// Значение графа; before — сразу перед этим местом (у скачка оно другое).
@@ -221,6 +223,21 @@ double BeatToTime(const std::vector<RowPos> &rows, double beat);
 double TimeToBeat(const std::vector<RowPos> &rows, double time);
 
 class Stretcher;
+class Render;
+class Renderer;
+
+// Сегменты одной записи с одинаковой скоростью и высотой играют из одного готового растяжения.
+struct RenderUse
+{
+	SAMPLEINDEX sample = 0;
+	bool fit = false;
+	float pitch = 0, speed = 1;
+	int32 length = 0;      // доли всей записи, только у fit
+	double origin = 0;     // тик, на который попадает начало записи
+	bool steady = true;    // темп на всём протяжении один, и место в песне не важно
+	bool stale = false;    // песня играет не с тем темпом, на который рассчитано
+	std::shared_ptr<Render> render;
+};
 
 // Звучащая нота сегмента.
 struct Voice

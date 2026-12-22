@@ -707,12 +707,25 @@ public:
 	PLUGINDEX TimelineOutput(PLUGINDEX slot) const { return slot < m_timelineOutputs.size() ? m_timelineOutputs[slot] : PLUGINDEX(0); }
 	void UpdateTimelineOutputs();
 	void TimelineOutputsChanged() { m_timelineOutputsIn = 0; }
+	// Растяжения высокого качества: что нужно песне сейчас. rows — если уже посчитаны.
+	void UpdateTimelineRenders(const std::vector<Timeline::RowPos> *rows = nullptr);
+	void TimelineSamplesChanged() { m_timelineRendersDirty = true; }
+	// Готовность 0..1; больше 1 — сегмент играет обычным способом, меньше 0 — ему это не нужно.
+	float TimelineRenderProgress(const Timeline::Clip &clip) const;
+	// Готовность всех, 1 — ждать нечего.
+	float TimelineRenderProgress() const;
 protected:
 	std::array<PLUGINDEX, MAX_MIXPLUGINS> m_timelineOutputs{};
 	uint32 m_timelineOutputsIn = 0;  // через сколько отсчётов пересчитать
 	std::vector<Timeline::Voice> m_timelineVoices;
 	std::vector<std::shared_ptr<Timeline::Stretcher>> m_timelineTails;  // голоса ещё затихают из этих буферов
 	double TimelineVoicePlace(const Timeline::Voice &voice) const;
+	std::vector<Timeline::RenderUse> m_timelineRenders;
+	std::vector<std::shared_ptr<Timeline::Render>> m_timelineRenderCache;  // и недавние, которые могут вернуться
+	std::shared_ptr<Timeline::Renderer> m_timelineRenderer;
+	bool m_timelineRendersDirty = true;
+	uint32 m_timelineRendersIn = 0;  // через сколько отсчётов можно пересчитать
+	const Timeline::RenderUse *TimelineRender(const Timeline::Clip &clip) const;
 public:
 	// Место в сэмпле у растянутого голоса (channel.timelineBuffer); -1 — уже затихает.
 	double TimelineSamplePosition(const ModChannel &chn) const;

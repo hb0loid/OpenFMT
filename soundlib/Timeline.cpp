@@ -10,16 +10,26 @@
 #include "Sndfile.h"
 #include "OFM8Patch.h"
 #include "OPL.h"
+#include "Nanowarp.h"
 #include "plugins/PlugInterface.h"
 #include "mpt/io/io.hpp"
 #include "mpt/io/io_stdstream.hpp"
 #include "../common/FileReader.h"
 
+#include <atomic>
 #include <cmath>
 #include <istream>
 #include <limits>
+#include <map>
+#include <optional>
 #include <ostream>
 #include <set>
+#ifdef MODPLUG_TRACKER
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+#endif
 
 // Без библиотеки в путях сборки сэмпл просто меняет высоту вместе со скоростью.
 #if __has_include(<SignalsmithStretch/signalsmith-stretch.h>)
@@ -94,16 +104,236 @@ float Part::Value(double time, bool before) const
 }
 
 
+// Целая запись, растянутая заранее. map связывает её отсчёты с отсчётами результата; высоту потом
+// задаёт микшер шагом по буферу, поэтому она уже учтена в длине.
+class Render
+{
+public:
+	static constexpr int Back = 32, Ahead = 64;  // тишина по краям для интерполяции
+	static constexpr double MaxFrames = 1 << 27;
+
+	const void *const sample;
+	const SmpLength length;
+	const uint32 rate;
+	const int channels;
+	const bool wide;     // 16 бит
+	const uint64 print;  // отпечаток содержимого
+	const std::vector<Nanowarp::Point> map;
+
+	Render(const ModSample &smp, uint64 print, std::vector<Nanowarp::Point> &&points)
+		: sample{smp.samplev()}, length{smp.nLength}, rate{smp.nC5Speed}, channels{smp.GetNumChannels()}, wide{smp.uFlags[CHN_16BIT]}, print{print}, map{std::move(points)}
+		, m_source(static_cast<const std::byte *>(smp.samplev()), static_cast<const std::byte *>(smp.samplev()) + smp.GetSampleSizeInBytes())
+	{
+	}
+
+	static uint64 Print(const ModSample &smp)
+	{
+		const auto *data = static_cast<const uint8 *>(smp.samplev());
+		const size_t size = smp.GetSampleSizeInBytes(), step = std::max(size_t(1), size / 65521);
+		uint64 hash = 14695981039346656037ull;
+		for(size_t i = 0; i < size; i += step)
+			hash = (hash ^ data[i]) * 1099511628211ull;
+		return hash;
+	}
+
+	bool Matches(const ModSample &smp) const
+	{
+		return sample == smp.samplev() && length == smp.nLength && rate == smp.nC5Speed && channels == smp.GetNumChannels() && wide == smp.uFlags[CHN_16BIT];
+	}
+
+	// Карты расходятся меньше, чем на пару миллисекунд.
+	bool Near(const std::vector<Nanowarp::Point> &other) const
+	{
+		const double limit = rate * 0.003;
+		return std::all_of(other.begin(), other.end(), [&](const auto &p) { return std::abs(Convert(map, p.in, true) - p.out) < limit; })
+			&& std::all_of(map.begin(), map.end(), [&](const auto &p) { return std::abs(Convert(other, p.in, true) - p.out) < limit; });
+	}
+
+	double In(double out) const { return Convert(map, out, false); }
+	double Out(double in) const { return Convert(map, in, true); }
+
+	void Run()
+	{
+		State expected = State::Waiting;
+		if(!m_state.compare_exchange_strong(expected, State::Running))
+			return;
+		bool ok = false;
+		if(!m_abort) try
+		{
+			const size_t frames = static_cast<size_t>(std::llround(map.back().out));
+			m_data.reserve((frames + Back + Ahead) * channels);
+			m_data.assign(static_cast<size_t>(Back) * channels, 0);
+			const auto *data8 = reinterpret_cast<const int8 *>(m_source.data());
+			const auto *data16 = reinterpret_cast<const int16 *>(m_source.data());
+			const auto read = [&](int channel, int64 from, int count, float *out)
+			{
+				for(int i = 0; i < count; i++)
+				{
+					const int64 at = from + i;
+					if(at < 0 || at >= static_cast<int64>(length))
+						out[i] = 0;
+					else
+						out[i] = wide ? data16[at * channels + channel] / 32768.0f : data8[at * channels + channel] / 128.0f;
+				}
+			};
+			// Половина шкалы — запас, как и у растяжения на ходу.
+			const auto write = [&](const float *data, int count)
+			{
+				for(int i = 0; i < count * channels; i++)
+					m_data.push_back(mpt::saturate_round<int16>(data[i] * 16384.0f));
+			};
+			ok = Nanowarp::Stretch(channels, std::clamp(rate, uint32(8000), uint32(192000)), map, read, write, m_progress, m_abort);
+			m_data.resize(m_data.size() + static_cast<size_t>(Ahead) * channels, 0);
+		} catch(...)
+		{
+		}
+		if(!ok)
+			m_data = {};
+		m_source = {};
+		m_state = ok ? State::Done : State::Failed;
+	}
+
+	// Ждёт готовности; если за дело ещё не взялись — считает сам.
+	void Wait()
+	{
+		Run();
+#ifdef MODPLUG_TRACKER
+		while(m_state == State::Running)
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+#endif
+	}
+
+	void Abort() { m_abort = true; }
+	bool Ready() const { return m_state == State::Done; }
+	bool Failed() const { return m_state == State::Failed; }
+	float Progress() const { return m_progress; }
+	const int16 *Data() const { return m_data.data(); }
+	SmpLength Length() const { return static_cast<SmpLength>(m_data.size() / channels) - Ahead; }
+
+private:
+	enum class State { Waiting, Running, Done, Failed };
+
+	std::vector<std::byte> m_source;
+	std::vector<int16> m_data;
+	std::atomic<State> m_state{State::Waiting};
+	std::atomic<float> m_progress{0.0f};
+	std::atomic<bool> m_abort{false};
+
+	static double Convert(const std::vector<Nanowarp::Point> &map, double at, bool forward)
+	{
+		const auto from = [&](const Nanowarp::Point &p) { return forward ? p.in : p.out; };
+		const auto to = [&](const Nanowarp::Point &p) { return forward ? p.out : p.in; };
+		size_t i = 1;
+		while(i + 1 < map.size() && from(map[i]) <= at)
+			i++;
+		const auto &a = map[i - 1], &b = map[i];
+		return to(a) + (at - from(a)) * (to(b) - to(a)) / (from(b) - from(a));
+	}
+};
+
+
+#ifdef MODPLUG_TRACKER
+
+// Считает растяжения по очереди в своём потоке.
+class Renderer
+{
+public:
+	~Renderer()
+	{
+		{
+			std::lock_guard<std::mutex> lock{m_mutex};
+			m_stop = true;
+			for(auto &render : m_queue)
+				render->Abort();
+			if(m_current)
+				m_current->Abort();
+		}
+		m_wake.notify_all();
+		if(m_thread.joinable())
+			m_thread.join();
+	}
+
+	void Add(const std::shared_ptr<Render> &render)
+	{
+		{
+			std::lock_guard<std::mutex> lock{m_mutex};
+			m_queue.push_back(render);
+		}
+		if(!m_thread.joinable())
+			m_thread = std::thread{[this] { Work(); }};
+		m_wake.notify_all();
+	}
+
+private:
+	std::mutex m_mutex;
+	std::condition_variable m_wake;
+	std::deque<std::shared_ptr<Render>> m_queue;
+	std::shared_ptr<Render> m_current;
+	std::thread m_thread;
+	bool m_stop = false;
+
+	void Work()
+	{
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+		std::unique_lock<std::mutex> lock{m_mutex};
+		while(true)
+		{
+			m_wake.wait(lock, [this] { return m_stop || !m_queue.empty(); });
+			if(m_stop)
+				return;
+			m_current = std::move(m_queue.front());
+			m_queue.pop_front();
+			lock.unlock();
+			m_current->Run();
+			lock.lock();
+			m_current.reset();
+		}
+	}
+};
+
+#else
+
+class Renderer { };
+
+#endif
+
+
+// Лишние точки убираем, пока отклонение не больше tolerance по оси результата.
+static void Simplify(const std::vector<Nanowarp::Point> &points, size_t from, size_t to, double tolerance, std::vector<Nanowarp::Point> &out)
+{
+	const auto &a = points[from], &b = points[to];
+	double worst = tolerance;
+	size_t split = 0;
+	for(size_t i = from + 1; i < to; i++)
+	{
+		const double off = std::abs(a.out + (points[i].in - a.in) * (b.out - a.out) / (b.in - a.in) - points[i].out);
+		if(off > worst)
+		{
+			worst = off;
+			split = i;
+		}
+	}
+	if(split)
+	{
+		Simplify(points, from, split, tolerance, out);
+		Simplify(points, split, to, tolerance, out);
+	} else
+	{
+		out.push_back(b);
+	}
+}
+
+
 #ifdef TIMELINE_STRETCH
 
 // Растяжение одного голоса на ходу. Библиотека меняет только время, на частоте самого сэмпла; высоту
 // точно задаёт микшер шагом по готовому буферу. На каждом тике в буфер добавляется ровно столько,
 // сколько микшер сыграл, поэтому скорость может меняться от тика к тику.
-class Stretcher
+class LiveStretcher
 {
 public:
 	// rate — отсчётов сэмпла на отсчёт звука, step — во сколько раз высота сэмпла выше частоты микшера.
-	Stretcher(const ModSample &sample, double place, double rate, double step)
+	LiveStretcher(const ModSample &sample, double place, double rate, double step)
 		: m_stretch{1}, m_channels{sample.GetNumChannels()}
 		, m_place{place}
 	{
@@ -195,10 +425,10 @@ private:
 
 #else
 
-class Stretcher
+class LiveStretcher
 {
 public:
-	Stretcher(const ModSample &, double, double, double) { }
+	LiveStretcher(const ModSample &, double, double, double) { }
 	double Start() const { return 0; }
 	double Step() const { return 1; }
 	void Render(const ModSample &, int, double, double) { }
@@ -209,6 +439,47 @@ public:
 };
 
 #endif
+
+
+// Растянутый звук одного голоса: считается на ходу или берётся готовый.
+class Stretcher
+{
+public:
+	Stretcher(const ModSample &sample, double place, double rate, double step)
+		: m_live{std::in_place, sample, place, rate, step} { }
+	Stretcher(std::shared_ptr<Timeline::Render> render, double place)
+		: m_render{std::move(render)}, m_place{place}
+	{
+		m_next = m_start = std::max(0.0, m_render->Out(place));
+	}
+
+	void Render(const ModSample &sample, int frames, double rate, double step)
+	{
+		if(m_live)
+			return m_live->Render(sample, frames, rate, step);
+		m_step = step;
+		m_start = m_next;
+		m_next = std::min(m_start + frames * step, static_cast<double>(m_render->Length() - Timeline::Render::Back));
+		m_place = m_render->In(m_next);
+	}
+
+	// Откуда микшеру играть этот тик и с каким шагом.
+	double Start() const { return m_live ? m_live->Start() : Timeline::Render::Back + m_start; }
+	double Step() const { return m_live ? m_live->Step() : m_step; }
+	const int16 *Data() const { return m_live ? m_live->Data() : m_render->Data(); }
+	int Channels() const { return m_live ? m_live->Channels() : m_render->channels; }
+	SmpLength Length() const { return m_live ? m_live->Length() : m_render->Length(); }
+	// Место в сэмпле на конец последнего тика.
+	double Place() const { return m_live ? m_live->Place() : m_place; }
+	const Timeline::Render *Source() const { return m_render.get(); }
+	// Где на самом деле играет готовый звук к концу последнего тика, в его отсчётах.
+	double Reached() const { return m_next; }
+
+private:
+	std::optional<LiveStretcher> m_live;
+	std::shared_ptr<Timeline::Render> m_render;
+	double m_place = 0, m_start = 0, m_next = 0, m_step = 1;
+};
 
 double Part::AudioRate(const ModSample &sample, double secondsPerBeat) const
 {
@@ -740,6 +1011,148 @@ double CSoundFile::TimelineSamplePosition(const ModChannel &chn) const
 }
 
 
+const Timeline::RenderUse *CSoundFile::TimelineRender(const Timeline::Clip &clip) const
+{
+	const auto &part = m_timeline.parts[clip.part];
+	if(!part.IsRendered() || part.target.index < 1 || part.target.index > GetNumSamples())
+		return nullptr;
+	const ModSample &sample = GetSample(part.target.index);
+	const bool fit = part.FitsBeats();
+	const double origin = fit ? clip.start - static_cast<double>(clip.source) * part.length / std::max(sample.nLength, SmpLength(1)) : 0.0;
+	for(const auto &use : m_timelineRenders)
+	{
+		if(use.sample != part.target.index || use.fit != fit || use.pitch != part.pitch || !use.render || !use.render->Matches(sample))
+			continue;
+		if(fit ? (use.length == part.length && (use.steady || std::abs(use.origin - origin) < 1.0)) : use.speed == part.speed)
+			return &use;
+	}
+	return nullptr;
+}
+
+
+float CSoundFile::TimelineRenderProgress(const Timeline::Clip &clip) const
+{
+	if(!m_timeline.parts[clip.part].IsRendered())
+		return -1.0f;
+	const auto *use = TimelineRender(clip);
+	if(!use)
+		return 0.0f;
+	if(use->stale || use->render->Failed())
+		return 2.0f;
+	return use->render->Ready() ? 1.0f : std::min(use->render->Progress(), 0.99f);
+}
+
+
+float CSoundFile::TimelineRenderProgress() const
+{
+	double done = 0, total = 0;
+	bool ready = true;
+	for(const auto &use : m_timelineRenders)
+	{
+		const double size = use.render->map.back().out;
+		const bool finished = use.render->Ready() || use.render->Failed();
+		ready &= finished;
+		total += size;
+		done += size * (finished ? 1.0 : use.render->Progress());
+	}
+	return ready ? 1.0f : static_cast<float>(std::min(done / total, 0.99));
+}
+
+
+void CSoundFile::UpdateTimelineRenders(const std::vector<Timeline::RowPos> *rows)
+{
+	constexpr double beat = Timeline::TicksPerBeat;
+	m_timelineRendersDirty = false;
+	std::vector<Timeline::RenderUse> before;
+	std::swap(before, m_timelineRenders);
+	std::vector<Timeline::RowPos> ownRows;
+	std::map<SAMPLEINDEX, uint64> prints;
+	for(const auto &clip : m_timeline.clips)
+	{
+		const auto &part = m_timeline.parts[clip.part];
+		if(!part.IsRendered() || part.target.index < 1 || part.target.index > GetNumSamples() || TimelineRender(clip))
+			continue;
+		const ModSample &sample = GetSample(part.target.index);
+		if(!sample.HasSampleData() || !sample.nC5Speed)
+			continue;
+		Timeline::RenderUse use;
+		use.sample = part.target.index;
+		use.fit = part.FitsBeats();
+		use.pitch = part.pitch;
+		use.speed = part.speed;
+		use.length = part.length;
+		const double factor = std::exp2(part.pitch / 12.0), length = sample.nLength;
+		std::vector<Nanowarp::Point> map{{0.0, 0.0}};
+		if(use.fit)
+		{
+			// Запись идёт за темпом песни: он известен на каждой строке.
+			if(!rows)
+			{
+				GetLengthTarget target;
+				target.sequence = 0;
+				target.rows = &ownRows;
+				GetLength(eNoAdjust, target);
+				rows = &ownRows;
+			}
+			use.origin = clip.start - static_cast<double>(clip.source) * part.length / length;
+			const double from = use.origin / beat, beats = part.length / beat, start = Timeline::BeatToTime(*rows, from), scale = sample.nC5Speed * factor;
+			std::vector<Nanowarp::Point> all = map;
+			for(const auto &row : *rows)
+			{
+				const Nanowarp::Point p{(row.beat - from) / beats * length, (row.time - start) * scale};
+				if(p.in > all.back().in + 1 && p.in < length - 1 && p.out > all.back().out + 1)
+					all.push_back(p);
+			}
+			const Nanowarp::Point end{length, (Timeline::BeatToTime(*rows, from + beats) - start) * scale};
+			while(all.size() > 1 && all.back().out >= end.out)
+				all.pop_back();
+			all.push_back(end);
+			Timeline::Simplify(all, 0, all.size() - 1, sample.nC5Speed * 0.002, map);
+			use.steady = map.size() == 2;
+		} else
+		{
+			map.push_back({length, length * factor / part.speed});
+		}
+		if(!(map.back().out >= 1.0) || map.back().out * sample.GetNumChannels() > Timeline::Render::MaxFrames)
+			continue;
+		auto print = prints.find(use.sample);
+		if(print == prints.end())
+			print = prints.emplace(use.sample, Timeline::Render::Print(sample)).first;
+		const auto cached = std::find_if(m_timelineRenderCache.begin(), m_timelineRenderCache.end(), [&](const auto &r)
+			{ return r->Matches(sample) && r->print == print->second && r->Near(map); });
+		if(cached != m_timelineRenderCache.end())
+		{
+			use.render = *cached;
+			use.stale = std::any_of(before.begin(), before.end(), [&](const auto &b) { return b.stale && b.render == use.render; });
+			std::rotate(cached, cached + 1, m_timelineRenderCache.end());
+		} else
+		{
+			use.render = std::make_shared<Timeline::Render>(sample, print->second, std::move(map));
+			m_timelineRenderCache.push_back(use.render);
+#ifdef MODPLUG_TRACKER
+			if(!m_timelineRenderer)
+				m_timelineRenderer = std::make_shared<Timeline::Renderer>();
+			m_timelineRenderer->Add(use.render);
+#endif
+		}
+		m_timelineRenders.push_back(std::move(use));
+	}
+	// Готовые остаются на случай отмены правки или сравнения, остальные больше не нужны.
+	size_t spare = 0, size = 0;
+	for(size_t i = m_timelineRenderCache.size(); i-- > 0;)
+	{
+		auto &render = m_timelineRenderCache[i];
+		if(std::any_of(m_timelineRenders.begin(), m_timelineRenders.end(), [&](const auto &use) { return use.render == render; }))
+			continue;
+		const size_t bytes = static_cast<size_t>(render->map.back().out) * render->channels * sizeof(int16);
+		if(render->Ready() && ++spare <= 6 && (size += bytes) < (size_t(1) << 28))
+			continue;
+		render->Abort();
+		m_timelineRenderCache.erase(m_timelineRenderCache.begin() + i);
+	}
+}
+
+
 // Сэмплы: на каждом тике звучат ровно те сегменты, что стоят под курсором, поэтому
 // перемотка, Mute и правка на ходу подхватывают их с нужного места.
 void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
@@ -805,6 +1218,22 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 	}
 	if(from < 0)
 		return;
+#ifdef MODPLUG_TRACKER
+	const bool wait = IsRenderingToDisc();
+#else
+	constexpr bool wait = true;
+#endif
+	if(jumped)
+	{
+		for(auto &use : m_timelineRenders)
+			use.stale = false;
+	}
+	m_timelineRendersIn -= std::min(m_timelineRendersIn, m_PlayState.m_nSamplesPerTick);
+	if(m_timelineRendersDirty && (wait || !m_timelineRendersIn) && std::any_of(m_timeline.parts.begin(), m_timeline.parts.end(), [](const auto &p) { return p.IsRendered(); }))
+	{
+		UpdateTimelineRenders();
+		m_timelineRendersIn = m_MixerSettings.gdwMixingFreq / 2;
+	}
 	std::vector<Timeline::RowPos> rows;
 	for(const auto &clip : m_timeline.clips)
 	{
@@ -819,11 +1248,41 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 			continue;
 		const double rate = part.AudioRate(sample, secondsPerBeat);
 		auto voice = std::find_if(m_timelineVoices.begin(), m_timelineVoices.end(), [&](const auto &v) { return matches(v, clip); });
+		// Готовое растяжение этого сегмента. Когда оно появляется или перестаёт подходить, голос меняется на ходу.
+		std::shared_ptr<Timeline::Render> render;
+		double handover = -1;
+		if(auto *use = const_cast<Timeline::RenderUse *>(TimelineRender(clip)); use && !use->stale)
+		{
+			if(wait)
+				use->render->Wait();
+			if(use->render->Ready())
+				render = use->render;
+			if(render && part.FitsBeats() && voice != m_timelineVoices.end() && voice->stretch && voice->stretch->Source() == render.get())
+			{
+				const double place = clip.source + (now * beat - clip.start) / part.length * sample.nLength;
+				if(place < sample.nLength && std::abs(render->Out(place) - voice->stretch->Reached()) > sample.nC5Speed * std::exp2(part.pitch / 12.0) * 0.015)
+				{
+					// Темп песни уже не тот, на который рассчитано.
+					use->stale = m_timelineRendersDirty = true;
+					render.reset();
+				}
+			}
+		}
+		if(voice != m_timelineVoices.end() && voice->stretch && voice->stretch->Source() != render.get() && voice->channel != CHANNELINDEX_INVALID && m_PlayState.Chn[voice->channel].timelineVoice == voice->id)
+		{
+			handover = voice->stretch->Place();
+			TimelineNoteOff(*voice);
+			m_timelineVoices.erase(voice);
+			voice = m_timelineVoices.end();
+		}
 		if(voice == m_timelineVoices.end())
 		{
 			// Сколько сэмпла уже прошло. Тик мог начаться чуть раньше сегмента: тогда и сэмпл — чуть раньше.
 			double passed = now - clip.start / beat, position = clip.source;
-			if(part.FitsBeats())
+			if(handover >= 0)
+			{
+				position = handover;
+			} else if(part.FitsBeats())
 			{
 				position += passed * beat / part.length * sample.nLength;
 			} else
@@ -902,12 +1361,14 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 			}
 			const int frames = static_cast<int>(m_PlayState.m_nSamplesPerTick);
 			bool rendered = false;
+			if(!voice->stretch && render)
+				voice->stretch = std::make_shared<Timeline::Stretcher>(render, voice->place);
 			if(!voice->stretch)
 			{
 				// Ту же запись с того же места уже растягивает сосед: его состояние даёт точно такой же звук, и наложение не слышно.
 				for(const auto &other : m_timelineVoices)
 				{
-					if(!other.stretch || other.track != voice->track || other.instrument != index || m_timeline.parts[other.part].pitch != part.pitch
+					if(!other.stretch || other.stretch->Source() || other.track != voice->track || other.instrument != index || m_timeline.parts[other.part].pitch != part.pitch
 						|| std::abs(m_timeline.parts[other.part].AudioRate(sample, secondsPerBeat) - rate) > rate * 0.001)
 						continue;
 					const double ahead = std::abs(other.stretch->Place() - frames * speed - voice->place), level = std::abs(other.stretch->Place() - voice->place);
@@ -1344,6 +1805,7 @@ void CSoundFile::SwapTimeline(Timeline::Data &data)
 	std::swap(m_timeline, data);
 	m_timelineOutputsIn = 0;
 	m_timelineChannelsDirty = true;
+	m_timelineRendersDirty = true;
 }
 
 

@@ -1124,6 +1124,18 @@ void CDoWaveConvert::Run()
 
 	mainFrame->InitRenderer(&m_SndFile);
 
+	// Растяжения высокого качества считаются в фоне; без них запись ждала бы, не отвечая.
+	{
+		CriticalSection cs;
+		m_SndFile.UpdateTimelineRenders();
+	}
+	for(float ready = 0; !m_abort && (ready = m_SndFile.TimelineRenderProgress()) < 1.0f;)
+	{
+		SetText(MPT_CFORMAT("Stretching audio... ({}%)")(static_cast<int>(ready * 100)));
+		ProcessMessages();
+		::Sleep(20);
+	}
+
 	// For calculating the remaining time
 	auto dwStartTime = timeGetTime(), prevTime = dwStartTime;
 	uint32 timeRemaining = 0;

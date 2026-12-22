@@ -991,6 +991,10 @@ void CTimelineWnd::Rebuild()
 	const bool changed = rows.size() != m_rows.size() || !std::equal(rows.begin(), rows.end(), m_rows.begin(), [](const auto &a, const auto &b)
 		{ return a.beat == b.beat && a.order == b.order && a.row == b.row; });
 	m_rows = std::move(rows);
+	{
+		CriticalSection cs;
+		sndFile.UpdateTimelineRenders(&m_rows);
+	}
 	m_blocks.clear();
 	for(size_t i = 0; i < m_rows.size(); i++)
 	{
@@ -1131,6 +1135,11 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 		return 0;
 	if(m_rebuildIn > 0 && m_drag == Drag::None && --m_rebuildIn == 0)
 		Rebuild();
+	if(const uint32 state = RenderState(); state != m_renderState)
+	{
+		m_renderState = state;
+		Redraw();
+	}
 	const double cursor = PlayBeat();
 	if(cursor == m_cursor)
 		return 0;
@@ -1432,6 +1441,8 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			CString name = part.name.empty() ? PartName(part) : mpt::ToCString(mpt::Charset::UTF8, part.name);
 			if(links > 1)
 				name.AppendFormat(_T("  (x%d)"), static_cast<int>(links));
+			if(const float ready = part.IsAudio() ? m_doc.GetSoundFile().TimelineRenderProgress(c) : -1.0f; ready >= 0 && ready < 1)
+				name.Insert(0, MPT_CFORMAT("{}%  ")(static_cast<int>(ready * 100)));
 			DrawText(dc, name, CRect(std::max(r.left, tracks.left) + S(3), r.top, r.right, r.top + title), !audible ? Dim : (GetRValue(head) * 299 + GetGValue(head) * 587 + GetBValue(head) * 114 > 128000 ? RGB(12, 14, 18) : RGB(255, 255, 255)));
 			Frame(dc, r, selected ? RGB(255, 255, 255) : head, 1);
 		}
@@ -1875,6 +1886,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			return EditPitch();
 		if(KeepButton().PtInRect(point))
 			return ToggleKeep();
+		if(HighButton().PtInRect(point))
+			return ToggleHigh();
 		if(SpeedButton().PtInRect(point))
 			return EditSpeed();
 		if(LevelButton().PtInRect(point))
@@ -3478,7 +3491,8 @@ CRect CTimelineWnd::FitButton() const { CRect r = InstrumentButton(); r.left = r
 CRect CTimelineWnd::PitchButton() const { CRect r = FitButton(); r.left = r.right + S(6); r.right = r.left + S(84); return r; }
 CRect CTimelineWnd::LevelButton() const { CRect r = SpeedButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
 CRect CTimelineWnd::KeepButton() const { CRect r = PitchButton(); r.left = r.right + S(6); r.right = r.left + S(80); return r; }
-CRect CTimelineWnd::SpeedButton() const { CRect r = KeepButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
+CRect CTimelineWnd::HighButton() const { CRect r = KeepButton(); r.left = r.right + S(6); r.right = r.left + S(84); return r; }
+CRect CTimelineWnd::SpeedButton() const { CRect r = HighButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
 
 
 Timeline::Crossfade CTimelineWnd::CrossfadeOf(const Timeline::Clip &clip) const
@@ -3658,6 +3672,13 @@ void CTimelineWnd::DrawAudio(CDC &dc)
 	const bool tempoPitch = part.FitsBeats() && !part.KeepsPitch();
 	button(PitchButton(), tempoPitch ? CString(_T("Pitch: tempo")) : text, false, !tempoPitch);
 	button(KeepButton(), _T("Keep Pitch"), part.KeepsPitch());
+	const bool high = part.KeepsPitch() && (part.target.param & Timeline::AudioHigh);
+	const float ready = high ? m_doc.GetSoundFile().TimelineRenderProgress(clip) : -1.0f;
+	if(ready >= 0 && ready < 1)
+		text.Format(_T("High Q: %d%%"), static_cast<int>(ready * 100));
+	else
+		text = _T("High Quality");
+	button(HighButton(), text, high, part.KeepsPitch());
 	text.Format(_T("Speed: %.4g%%"), (part.KeepsPitch() ? part.speed : std::exp2(part.pitch / 12.0)) * 100);
 	button(SpeedButton(), part.FitsBeats() ? CString(_T("Speed: tempo")) : text, false, !part.FitsBeats());
 	text.Format(_T("Volume: %.0f%%"), clip.volume * 100);
@@ -3963,6 +3984,27 @@ void CTimelineWnd::ToggleKeep()
 		});
 	});
 	UpdateScrollBar();
+}
+
+
+// Медленный, но более чёткий алгоритм: считается в фоне, до готовности играет обычный.
+void CTimelineWnd::ToggleHigh()
+{
+	if(!CurrentPart()->KeepsPitch())
+		return;
+	const uint16 index = Data().clips[m_current].part;
+	Change([&](Timeline::Data &data) { data.parts[index].target.param ^= Timeline::AudioHigh; });
+}
+
+
+// Меняется, когда на экране должны измениться проценты готовности.
+uint32 CTimelineWnd::RenderState() const
+{
+	uint32 state = 0;
+	for(const auto &clip : Data().clips)
+		if(Data().parts[clip.part].IsRendered())
+			state = state * 7 + 1 + static_cast<int>(m_doc.GetSoundFile().TimelineRenderProgress(clip) * 100);
+	return state;
 }
 
 
