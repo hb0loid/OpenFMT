@@ -41,6 +41,11 @@ typedef struct usf_voice_trace
        the audio frame the voice is mixed). */
     void (*envmix)(void *ctx, uint16_t dmemi, uint16_t dmem_out, uint16_t bytes,
                    int32_t dry_l, int32_t dry_r, int32_t wet_l, int32_t wet_r);
+    /* Reverb probing. With wet_mute set, voices are not sent to the wet bus.
+       bus is called after each mixed voice that has a wet send, with the
+       samples of the dry and wet buses it was mixed into (word-swapped order). */
+    int wet_mute;
+    void (*bus)(void *ctx, int16_t *dry_l, int16_t *dry_r, int16_t *wet_l, int16_t *wet_r, unsigned samples);
     /* End of one audio list. */
     void (*task_end)(void *ctx);
 } usf_voice_trace;

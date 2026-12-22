@@ -8,6 +8,7 @@
 #include "stdafx.h"
 #include "Loaders.h"
 #include "mpt/base/numbers.hpp"
+#include "plugins/BuiltinEffects.h"
 #include "../include/lazyusf2/usf/usf.h"
 #include "../include/lazyusf2/usf/voice_trace.h"
 
@@ -227,6 +228,7 @@ struct VoiceEvent
 	bool hasPitch = false, hasGain = false;
 	uint32 pitch = 0;      // Q16.16, отсчётов сэмпла на отсчёт вывода
 	int32 gain[2]{};       // Q15, сухой сигнал L/R
+	int32 send = 0;        // Q15, посылка в реверб L+R
 	// Где в кадре голос впервые смешан (для начала ноты внутри кадра).
 	bool hasMixPos = false;
 	uint64 mixSeq = 0;
@@ -260,6 +262,7 @@ public:
 	std::vector<Instrument> instruments;
 	uint32 aiRate = 0;
 	double aiTime = 0.0;
+	std::vector<double> busTimes;  // время каждого смешивания с посылкой в реверб
 
 	VoiceTracer()
 		: ramToRom(1u << 20, 0)
@@ -277,7 +280,8 @@ public:
 			static_cast<VoiceTracer *>(c)->Adpcm(init != 0, loop != 0, twoBit != 0, state, dmemo, bytes, history, frames, frameDmem, frameBytes, samples);
 		};
 		callbacks.resample = [](void *c, uint16_t dmemi, uint16_t dmemo, uint16_t bytes, uint32_t pitch) { static_cast<VoiceTracer *>(c)->Resample(dmemi, dmemo, bytes, pitch); };
-		callbacks.envmix = [](void *c, uint16_t dmemi, uint16_t out, uint16_t, int32_t dl, int32_t dr, int32_t, int32_t) { static_cast<VoiceTracer *>(c)->EnvMix(dmemi, out, dl, dr); };
+		callbacks.envmix = [](void *c, uint16_t dmemi, uint16_t out, uint16_t, int32_t dl, int32_t dr, int32_t wl, int32_t wr) { static_cast<VoiceTracer *>(c)->EnvMix(dmemi, out, dl, dr, std::abs(wl) + std::abs(wr)); };
+		callbacks.bus = [](void *c, int16_t *, int16_t *, int16_t *, int16_t *, unsigned) { auto &t = *static_cast<VoiceTracer *>(c); t.busTimes.push_back(t.aiTime); };
 		callbacks.task_end = [](void *c) { static_cast<VoiceTracer *>(c)->TaskEnd(); };
 	}
 
@@ -327,7 +331,7 @@ private:
 		bool seen = false;
 		bool wantMixPos = false;
 		VoiceEvent event;
-		int64 gainSum[2]{};
+		int64 gainSum[2]{}, sendSum = 0;
 		uint32 gainCount = 0;
 	};
 
@@ -658,7 +662,7 @@ private:
 		currentMarks.push_back(m);
 	}
 
-	void EnvMix(uint16 dmemi, uint16 out, int32 dl, int32 dr)
+	void EnvMix(uint16 dmemi, uint16 out, int32 dl, int32 dr, int32 send)
 	{
 		const uint32 voice = dmemVoice[dmemi & 0xFFF];
 		Mark m;
@@ -678,10 +682,12 @@ private:
 		// Несколько проходов смесителя за кадр (по кускам буфера) — среднее.
 		tv.gainSum[0] += dl;
 		tv.gainSum[1] += dr;
+		tv.sendSum += send;
 		tv.gainCount++;
 		tv.event.hasGain = true;
 		tv.event.gain[0] = static_cast<int32>(tv.gainSum[0] / tv.gainCount);
 		tv.event.gain[1] = static_cast<int32>(tv.gainSum[1] / tv.gainCount);
+		tv.event.send = static_cast<int32>(tv.sendSum / tv.gainCount);
 	}
 
 	void TaskEnd()
@@ -707,6 +713,201 @@ private:
 	}
 };
 
+// Реверб игры — линейная обработка шины посылок. Три коротких прогона без
+// посылок голосов (без импульса, с импульсом в прямой шине и в шине реверба)
+// дают его отклик относительно прямого звука.
+struct ReverbProbe
+{
+	usf_voice_trace callbacks{};
+	size_t position = 0, calls = 0;
+	bool wet = false, inject = false;
+
+	// Импульс сразу в обе стороны: партии чаще всего стоят у середины.
+	// Шина реверба в прогоне пуста, поэтому там импульс больше.
+	static constexpr int DryLevel = 12000, WetLevel = 30000;
+	void Inject(int16 *dryL, int16 *dryR, int16 *wetL, int16 *wetR)
+	{
+		if(calls++ != position || !inject)
+			return;
+		for(int16 *s : {wet ? wetL : dryL, wet ? wetR : dryR})
+			*s = mpt::saturate_cast<int16>(*s + (wet ? WetLevel : DryLevel));
+	}
+};
+
+struct ReverbShape
+{
+	bool valid = false;
+	double delay = 0.0;    // секунды, за которые приходит первая десятая энергии
+	double energy = 0.0;   // энергия относительно посылки
+	double decay = 0.0;    // секунды на 60 дБ
+	double decayHF = 1.0;  // то же для верха, доля
+	double width = 0.0;    // 0 — моно
+};
+
+// Полосы ниже 1,5 кГц и выше 4 кГц (фильтры второго порядка).
+std::vector<double> ReverbBand(const std::vector<double> &in, bool high)
+{
+	const double w = 2.0 * mpt::numbers::pi * (high ? 4000.0 : 1500.0) / ImportRate, cs = std::cos(w), alpha = std::sin(w) / std::sqrt(2.0);
+	const double a0 = 1.0 + alpha, b1 = (high ? -(1.0 + cs) : (1.0 - cs)) / a0, b0 = std::abs(b1) / 2.0, a1 = -2.0 * cs / a0, a2 = (1.0 - alpha) / a0;
+	std::vector<double> out(in.size());
+	double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+	for(size_t i = 0; i < in.size(); i++)
+	{
+		const double y = b0 * in[i] + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+		x2 = x1; x1 = in[i]; y2 = y1; y1 = y;
+		out[i] = y;
+	}
+	return out;
+}
+
+double Energy(const std::vector<double> &x, size_t from, size_t to)
+{
+	double sum = 0.0;
+	for(size_t i = from; i < std::min(to, x.size()); i++)
+		sum += x[i] * x[i];
+	return sum;
+}
+
+// Время спада на 60 дБ — прямая по энергии отрезков в 50 мс от самого
+// громкого до уровня шума округления; 0, если спада не видно.
+double DecaySeconds(const std::vector<double> &left, const std::vector<double> &right)
+{
+	constexpr size_t block = ImportRate / 20;
+	std::vector<double> level;
+	for(size_t i = 0; i + block <= left.size(); i += block)
+		level.push_back(10.0 * std::log10(Energy(left, i, i + block) + Energy(right, i, i + block) + 1e-12));
+	if(level.size() < 12)
+		return 0.0;
+	const size_t first = std::max_element(level.begin(), level.end()) - level.begin();
+	std::vector<double> tail(level.end() - 10, level.end());
+	std::nth_element(tail.begin(), tail.begin() + 5, tail.end());
+	const double floor = std::max(tail[5] + 6.0, level[first] - 45.0);
+	size_t last = first;
+	for(size_t i = first; i < std::min(level.size(), last + 4); i++)
+		if(level[i] > floor)
+			last = i;
+	double sx = 0, sy = 0, sxx = 0, sxy = 0, n = 0;
+	for(size_t i = first; i <= last; i++)
+	{
+		const double x = static_cast<double>(i - first);
+		sx += x; sy += level[i]; sxx += x * x; sxy += x * level[i]; n += 1.0;
+	}
+	if(n < 3.0)
+		return 0.0;
+	const double slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);  // дБ на отрезок
+	return (slope < -0.05) ? -60.0 / slope * 0.05 : 0.0;
+}
+
+// base, dry, wet — стереозаписи трёх прогонов.
+ReverbShape MeasureReverb(const std::vector<int16> &base, const std::vector<int16> &dry, const std::vector<int16> &wet)
+{
+	ReverbShape shape;
+	const size_t length = base.size() / 2;
+	size_t peak = 0;
+	int best = 0;
+	for(size_t i = 0; i < length; i++)
+	{
+		const int d = std::max(std::abs(dry[i * 2] - base[i * 2]), std::abs(dry[i * 2 + 1] - base[i * 2 + 1]));
+		if(d > best)
+		{
+			best = d;
+			peak = i;
+		}
+	}
+	constexpr size_t margin = 64;
+	if(best < 1000 || peak < margin || peak + ImportRate > length)
+		return shape;
+	std::vector<double> impulse[2], side[2];
+	for(size_t i = peak - margin; i < length; i++)
+	{
+		for(size_t s = 0; s < 2; s++)
+		{
+			if(i < peak + margin)
+				impulse[s].push_back(double(dry[i * 2 + s] - base[i * 2 + s]) * ReverbProbe::WetLevel / ReverbProbe::DryLevel);
+			side[s].push_back(double(wet[i * 2 + s] - base[i * 2 + s]));
+		}
+	}
+	double loudest = 0.0;
+	for(const auto &s : side)
+		for(const double x : s)
+			loudest = std::max(loudest, std::abs(x));
+	if(loudest < 16.0)
+		return shape;
+	size_t onset = 0;
+	while(std::max(std::abs(side[0][onset]), std::abs(side[1][onset])) < loudest * 0.1)
+		onset++;
+	shape.decay = DecaySeconds(side[0], side[1]);
+	if(shape.decay <= 0.0)
+		return shape;
+	// Хвост ниже шума округления не считаем.
+	const size_t end = std::min(side[0].size(), onset + static_cast<size_t>(std::max(0.3, shape.decay * 0.6) * ImportRate));
+	double band[2]{}, reference[2]{}, decay[2]{};
+	for(size_t b = 0; b < 2; b++)
+	{
+		const auto l = ReverbBand(side[0], b != 0), r = ReverbBand(side[1], b != 0), dl = ReverbBand(impulse[0], b != 0), dr = ReverbBand(impulse[1], b != 0);
+		// Шум округления: последние полсекунды прогона.
+		const size_t noiseStart = l.size() - ImportRate / 2;
+		const double noise = (Energy(l, noiseStart, l.size()) + Energy(r, noiseStart, r.size())) / (ImportRate / 2);
+		const auto energy = [&](size_t from, size_t to) { return std::max(0.0, Energy(l, from, to) + Energy(r, from, to) - noise * static_cast<double>(to - from)); };
+		band[b] = energy(onset, end);
+		reference[b] = Energy(dl, 0, dl.size()) + Energy(dr, 0, dr.size());
+		if(!b && reference[0] > 0.0)
+		{
+			// Громкость и ширина — по низу, верх глушит спад.
+			shape.energy = band[0] / reference[0];
+			double sum = 0.0, difference = 0.0;
+			for(size_t i = onset; i < end; i++)
+			{
+				sum += (l[i] + r[i]) * (l[i] + r[i]);
+				difference += (l[i] - r[i]) * (l[i] - r[i]);
+			}
+			shape.width = std::min(1.0, std::sqrt(difference / std::max(sum, 1.0)));
+			const double total = Energy(l, onset, end) + Energy(r, onset, end);
+			size_t arrival = onset;
+			for(double seen = 0.0; arrival < end && seen < total * 0.1; arrival++)
+				seen += l[arrival] * l[arrival] + r[arrival] * r[arrival];
+			shape.delay = (arrival > margin) ? static_cast<double>(arrival - margin) / ImportRate : 0.0;
+		}
+		decay[b] = DecaySeconds(l, r);
+	}
+	if(decay[0] > 0.0 && decay[1] > 0.0)
+		shape.decayHF = decay[1] / decay[0];
+	shape.valid = shape.energy > 0.0;
+	return shape;
+}
+
+#ifndef NO_PLUGINS
+// Встроенный Room Reverb с такими же спадом, задержкой, шириной и громкостью.
+// send — посылка относительно прямого звука.
+void SetReverbPlugin(SNDMIXPLUGIN &plugin, const ReverbShape &shape, double send, const mpt::ustring &name)
+{
+	mpt::reconstruct(plugin);
+	plugin.Info.dwPluginId1 = BuiltinEffect::PluginMagic;
+	plugin.Info.dwPluginId2 = RoomReverb::PluginID;
+	plugin.Info.gain = 10;
+	plugin.Info.szName = mpt::ToCharset(mpt::Charset::Windows1252, name);
+	plugin.Info.szLibraryName = "Room Reverb";
+	// Гребёнки схемы Freeverb: в среднем 31 мс на круг, обратная связь 0,7–0,98.
+	constexpr double loop = 0.0312;
+	const double feedback = std::clamp(std::pow(10.0, -3.0 * loop / shape.decay), 0.7, 0.98);
+	const double highLoss = std::pow(feedback, 1.0 / std::clamp(shape.decayHF, 0.1, 1.0) - 1.0);
+	// Энергия хвоста при Wet = 1: восемь гребёнок и четыре фазовых звена.
+	const double unitEnergy = 0.96 / (1.0 - feedback * feedback);
+	std::array<double, RoomReverb::kNumParameters> params{};
+	params[RoomReverb::kRoomSize] = (feedback - 0.7) / 0.28;
+	params[RoomReverb::kDamping] = (1.0 - highLoss) / (1.0 + highLoss) / 0.4;
+	params[RoomReverb::kWidth] = shape.width;
+	params[RoomReverb::kPreDelay] = (shape.delay - loop) / 0.2;
+	params[RoomReverb::kDry] = 1.0;
+	params[RoomReverb::kWet] = send * std::sqrt(shape.energy / unitEnergy);
+	std::array<float32le, 1 + RoomReverb::kNumParameters> data{};
+	for(size_t i = 0; i < params.size(); i++)
+		data[i + 1] = static_cast<float>(std::clamp(params[i], 0.0, 1.0));
+	plugin.pluginData.resize(sizeof(data));
+	memcpy(plugin.pluginData.data(), data.data(), sizeof(data));
+}
+#endif
+
 } // namespace
 
 
@@ -731,22 +932,30 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 		return true;
 	file.Rewind();
 
-	UsfState state(std::malloc(usf_get_state_size()), [](void *s) { usf_shutdown(s); std::free(s); });
-	if(!state)
-		return false;
-	usf_clear(state.get());
 	Tags tags;
 	std::string failedLibrary;
-	if(!ReadLayers(file, state.get(), tags, failedLibrary, 0))
+	const auto openState = [&](Tags &stateTags) -> UsfState
+	{
+		UsfState newState(std::malloc(usf_get_state_size()), [](void *s) { usf_shutdown(s); std::free(s); });
+		if(!newState)
+			return newState;
+		usf_clear(newState.get());
+		file.Rewind();
+		if(!ReadLayers(file, newState.get(), stateTags, failedLibrary, 0))
+			return UsfState(nullptr, [](void *) { });
+		usf_set_compare(newState.get(), !GetTag(stateTags, "_enablecompare").empty());
+		usf_set_fifo_full(newState.get(), !GetTag(stateTags, "_enablefifofull").empty());
+		usf_set_hle_audio(newState.get(), 1);
+		return newState;
+	};
+	UsfState state = openState(tags);
+	if(!state)
 	{
 		if(!failedLibrary.empty())
 			AddToLog(LogError, MPT_UFORMAT("Could not load the USF library {}. Keep it in the same folder as the song.")(mpt::ToUnicode(mpt::Charset::UTF8, failedLibrary)));
 		return false;
 	}
 
-	usf_set_compare(state.get(), !GetTag(tags, "_enablecompare").empty());
-	usf_set_fifo_full(state.get(), !GetTag(tags, "_enablefifofull").empty());
-	usf_set_hle_audio(state.get(), 1);
 	const uint32 duration = std::max(1u, ParseMilliseconds(GetTag(tags, "length"), 150000));
 	const uint32 fade = ParseMilliseconds(GetTag(tags, "fade"), 5000);
 	const auto frames = [](uint32 ms) { return static_cast<SmpLength>(static_cast<uint64>(ms) * ImportRate / 1000); };
@@ -786,6 +995,40 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 	}
 	usf_set_voice_trace(state.get(), nullptr);
 	tracer.Finish();
+
+	// Отклик реверба снимается там, где песня им уже пользуется.
+	const auto probeReverb = [&]() -> ReverbShape
+	{
+#ifndef NO_PLUGINS
+		if(tracer.busTimes.empty())
+			return {};
+		const size_t position = std::min<size_t>(tracer.busTimes.size() / 2, 400);
+		const SmpLength probeLength = static_cast<SmpLength>((tracer.busTimes[position] + 3.5) * ImportRate);
+		std::vector<int16> renders[3];
+		for(int pass = 0; pass < 3; pass++)
+		{
+			ReverbProbe probe;
+			probe.position = position;
+			probe.inject = pass > 0;
+			probe.wet = pass == 2;
+			probe.callbacks.ctx = &probe;
+			probe.callbacks.wet_mute = 1;
+			probe.callbacks.bus = [](void *c, int16_t *dl, int16_t *dr, int16_t *wl, int16_t *wr, unsigned) { static_cast<ReverbProbe *>(c)->Inject(dl, dr, wl, wr); };
+			Tags probeTags;
+			UsfState probeState = openState(probeTags);
+			if(!probeState)
+				return {};
+			usf_set_voice_trace(probeState.get(), &probe.callbacks);
+			renders[pass].resize(static_cast<size_t>(probeLength) * 2);
+			const RoundingGuard roundingGuard;
+			if(usf_render_resampled(probeState.get(), renders[pass].data(), probeLength, ImportRate))
+				return {};
+		}
+		return MeasureReverb(renders[0], renders[1], renders[2]);
+#else
+		return {};
+#endif
+	};
 
 	const double totalSeconds = static_cast<double>(length) / ImportRate;
 	const double fadeSeconds = static_cast<double>(fadeStart) / ImportRate;
@@ -980,9 +1223,46 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 			instrument->name = name;
 			instrument->nNNA = NewNoteAction::NoteCut;
 			instrument->nFadeOut = 0;
+			// Ресэмплер N64 — четыре точки, верх он приглушает почти как
+			// линейная интерполяция.
+			instrument->resampling = SRCMODE_LINEAR;
 			pwd[i] = std::clamp(static_cast<int>(std::ceil(bend[i] + 1e-3)), 1, 24);
 			instrument->midiPWD = static_cast<int8>(pwd[i]);
 		}
+#ifndef NO_PLUGINS
+		// Посылка в реверб — своя у каждого инструмента, шагами по 3 дБ:
+		// на каждый шаг свой плагин с одним и тем же ревербом.
+		if(const ReverbShape shape = probeReverb(); shape.valid)
+		{
+			std::vector<double> dry(numInstruments), wet(numInstruments);
+			for(const auto &task : tracer.tasks)
+				for(const auto &ev : task.voices)
+					if(ev.note != SIZE_MAX && ev.hasGain && tracer.notes[ev.note].instrument < numInstruments)
+					{
+						// По энергии: громкие кадры важнее хвостов.
+						const double level = std::abs(ev.gain[0]) + std::abs(ev.gain[1]);
+						dry[tracer.notes[ev.note].instrument] += level * level;
+						wet[tracer.notes[ev.note].instrument] += level * ev.send;
+					}
+			double strongest = 0.0;
+			for(size_t i = 0; i < numInstruments; i++)
+				if(dry[i] > 0.0)
+					strongest = std::max(strongest, wet[i] / dry[i]);
+			std::map<int, std::vector<size_t>> steps;
+			for(size_t i = 0; i < numInstruments; i++)
+				if(dry[i] > 0.0 && wet[i] > 0.0)
+					if(const int step = static_cast<int>(std::lround(-20.0 * std::log10(wet[i] / dry[i] / strongest) / 3.0)); step <= 10)
+						steps[step].push_back(i);
+			PLUGINDEX plug = 0;
+			for(const auto &[step, users] : steps)
+			{
+				SetReverbPlugin(m_MixPlugins[plug], shape, strongest * std::pow(10.0, -3.0 * step / 20.0), step ? MPT_UFORMAT("N64 Reverb -{} dB")(step * 3) : UL_("N64 Reverb"));
+				plug++;
+				for(const size_t i : users)
+					Instruments[static_cast<INSTRUMENTINDEX>(i + 1)]->nMixPlug = static_cast<PLUGINDEX>(plug);
+			}
+		}
+#endif
 		for(CHANNELINDEX c = 0; c < numChannels; c++)
 			ChnSettings[c].szName = m_szNames[static_cast<SAMPLEINDEX>(channelInstrument[c] + 1)];
 

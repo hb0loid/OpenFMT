@@ -60,6 +60,42 @@ static void gain_acc_add(struct gain_acc *acc, int32_t dl, int32_t dr, int32_t w
     acc->n += n;
 }
 
+/* The wet bus before a voice is mixed into it. */
+struct wet_backup
+{
+    int16_t left[0x800], right[0x800];
+};
+
+static uint16_t wet_bytes(uint16_t dmem, uint16_t bytes)
+{
+    return (dmem + bytes <= 0x1000) ? bytes : (dmem < 0x1000) ? (uint16_t)(0x1000 - dmem) : 0;
+}
+
+static void wet_save(struct hle_t *hle, struct wet_backup *backup, uint16_t dmem_wl, uint16_t dmem_wr, uint16_t bytes)
+{
+    const usf_voice_trace *trace = VOICE_TRACE(hle);
+    if (!trace || !trace->wet_mute)
+        return;
+    memcpy(backup->left, hle->alist_buffer + dmem_wl, wet_bytes(dmem_wl, bytes));
+    memcpy(backup->right, hle->alist_buffer + dmem_wr, wet_bytes(dmem_wr, bytes));
+}
+
+static void wet_report(struct hle_t *hle, const struct wet_backup *backup, const struct gain_acc *acc,
+    uint16_t dmem_dl, uint16_t dmem_dr, uint16_t dmem_wl, uint16_t dmem_wr, uint16_t bytes)
+{
+    const usf_voice_trace *trace = VOICE_TRACE(hle);
+    if (!trace)
+        return;
+    if (trace->wet_mute) {
+        memcpy(hle->alist_buffer + dmem_wl, backup->left, wet_bytes(dmem_wl, bytes));
+        memcpy(hle->alist_buffer + dmem_wr, backup->right, wet_bytes(dmem_wr, bytes));
+    }
+    if (trace->bus && (acc->sum[2] || acc->sum[3]) && wet_bytes(dmem_dl, bytes) == bytes && wet_bytes(dmem_dr, bytes) == bytes
+        && wet_bytes(dmem_wl, bytes) == bytes && wet_bytes(dmem_wr, bytes) == bytes)
+        trace->bus(trace->ctx, (int16_t*)(hle->alist_buffer + dmem_dl), (int16_t*)(hle->alist_buffer + dmem_dr),
+            (int16_t*)(hle->alist_buffer + dmem_wl), (int16_t*)(hle->alist_buffer + dmem_wr), bytes / 2);
+}
+
 static void gain_acc_report(struct hle_t *hle, const struct gain_acc *acc, uint16_t dmemi, uint16_t dmem_out, uint16_t bytes)
 {
     const usf_voice_trace *trace = VOICE_TRACE(hle);
@@ -327,6 +363,8 @@ void alist_envmix_exp(
 {
     struct gain_acc acc = {{0, 0, 0, 0}, 0};
     const uint16_t trace_dmemi = dmemi, trace_count = count;
+    struct wet_backup trace_wet;
+    wet_save(hle, &trace_wet, dmem_wl, dmem_wr, trace_count);
     size_t n = (aux) ? 4 : 2;
 
     const int16_t* const in = (int16_t*)(hle->alist_buffer + dmemi);
@@ -418,6 +456,7 @@ void alist_envmix_exp(
     *(int32_t *)(save_buffer + 18) = (int32_t)ramps[1].value;    /* 14-15 */
     memcpy(hle->dram + address, (uint8_t *)save_buffer, sizeof(save_buffer));
     gain_acc_report(hle, &acc, trace_dmemi, dmem_dl, trace_count);
+    wet_report(hle, &trace_wet, &acc, dmem_dl, dmem_dr, dmem_wl, dmem_wr, trace_count);
 }
 
 void alist_envmix_ge(
@@ -435,6 +474,8 @@ void alist_envmix_ge(
 {
     struct gain_acc acc = {{0, 0, 0, 0}, 0};
     const uint16_t trace_dmemi = dmemi, trace_count = count;
+    struct wet_backup trace_wet;
+    wet_save(hle, &trace_wet, dmem_wl, dmem_wr, trace_count);
     unsigned k;
     size_t n = (aux) ? 4 : 2;
 
@@ -501,6 +542,7 @@ void alist_envmix_ge(
     *(int32_t *)(save_buffer + 18) = (int32_t)ramps[1].value;    /* 14-15 */
     memcpy(hle->dram + address, (uint8_t *)save_buffer, 80);
     gain_acc_report(hle, &acc, trace_dmemi, dmem_dl, trace_count);
+    wet_report(hle, &trace_wet, &acc, dmem_dl, dmem_dr, dmem_wl, dmem_wr, trace_count);
 }
 
 void alist_envmix_lin(
@@ -517,6 +559,8 @@ void alist_envmix_lin(
 {
     struct gain_acc acc = {{0, 0, 0, 0}, 0};
     const uint16_t trace_dmemi = dmemi, trace_count = count;
+    struct wet_backup trace_wet;
+    wet_save(hle, &trace_wet, dmem_wl, dmem_wr, trace_count);
     size_t k;
     struct ramp_t ramps[2];
     int16_t save_buffer[40];
@@ -578,6 +622,7 @@ void alist_envmix_lin(
     *(int32_t *)(save_buffer + 18) = (int32_t)ramps[1].value; /* 18-19 */
     memcpy(hle->dram + address, (uint8_t *)save_buffer, 80);
     gain_acc_report(hle, &acc, trace_dmemi, dmem_dl, trace_count);
+    wet_report(hle, &trace_wet, &acc, dmem_dl, dmem_dr, dmem_wl, dmem_wr, trace_count);
 }
 
 void alist_envmix_nead(
@@ -604,6 +649,8 @@ void alist_envmix_nead(
 
     struct gain_acc acc = {{0, 0, 0, 0}, 0};
     const uint16_t trace_dmemi = dmemi, trace_count = (uint16_t)(count * 2);
+    struct wet_backup trace_wet;
+    wet_save(hle, &trace_wet, dmem_wl, dmem_wr, trace_count);
 
     if (swap_wet_LR)
         swap(&wl, &wr);
@@ -638,6 +685,7 @@ void alist_envmix_nead(
     }
 
     gain_acc_report(hle, &acc, trace_dmemi, dmem_dl, trace_count);
+    wet_report(hle, &trace_wet, &acc, dmem_dl, dmem_dr, dmem_wl, dmem_wr, trace_count);
 }
 
 
