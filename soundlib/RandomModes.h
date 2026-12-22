@@ -12,6 +12,8 @@ namespace RandomSound
 enum class Mode { Classic, Creative, Experimental, Mutation, Hybrid };
 inline Mode CurrentMode = Mode::Classic;
 inline int Strength = 100;
+// Сколько операторов занимает голос OFM8, 0 — сколько выйдет.
+inline int ChosenOperators = 0;
 
 // One independent, value-owned donor per compatible chip layout.
 struct YMVoice

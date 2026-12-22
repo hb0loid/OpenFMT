@@ -484,6 +484,10 @@ inline OFM8Patch Mix(const OFM8Patch &old, const OFM8Patch &fresh, uint32 parts)
 			continue;
 		auto &op = result.ops[i];
 		const auto &source = other.ops[match[i]];
+		// Оператор с постоянной частотой живёт только целиком: его уровень рассчитан
+		// на неё, и по отдельности они дают шум.
+		if((op.flags | source.flags) & OFM8Patch::OpFixed)
+			continue;
 		if(foreign(PartFrequencies))
 		{
 			op.ratio = source.ratio;

@@ -19,7 +19,7 @@
 #include <functional>
 #include "RandomKind.h"
 #include "../soundlib/FMToOFM8.h"
-#include "../soundlib/RandomLayers.h"
+#include "../soundlib/RandomPick.h"
 #include "../soundlib/Sndfile.h"
 
 #include <random>
@@ -2820,26 +2820,39 @@ void OFM8InstrDlg::Randomize()
 		return;
 	Generate(RandomBrowser(), [&]
 	{
+		// Новый голос и то, что оставлено от прежнего, — вместе.
+		const auto join = [this](OFM8Patch patch)
+		{
+			patch.gain = m_patch.gain;
+			patch.locked = m_patch.locked;
+			const auto parts = ActiveParts(Parts);
+			patch = MixUnlocked(m_patch, patch, parts);
+			SmoothOFM8(m_patch, patch, parts);
+			if((Parts & PartScheme) && CurrentMode != Mode::Mutation)
+				FitOperators(patch, ChosenOperators);
+			return patch;
+		};
 		OFM8Patch patch = m_patch;
 		if(CurrentMode == Mode::Hybrid)
-			patch = *OFM8Donor;
+			patch = join(*OFM8Donor);
 		else if(CurrentMode == Mode::Mutation)
-			VaryOFM8(patch, false);
-		else
 		{
-			const int kind = RandomSound::Random().PickKind(ChosenKind);
-			const auto make = [&] { return ChosenKind == Wild ? RandomWild() : LayeredOFM8(kind); };
-			patch = make();
-			if(CurrentMode == Mode::Creative)
-				patch = RandomSound::Mix(patch, make(), DrawParts(PartFrequencies | PartEnvelopes | PartLevels | PartWaves, 50, true));
-			else if(CurrentMode == Mode::Experimental)
-				VaryOFM8(patch, true);
+			VaryOFM8(patch, false);
+			VaryLinks(patch);
+			patch = join(patch);
+		} else
+		{
+			static Chooser chooser;
+			const bool wild = ChosenKind == Wild;
+			const int kind = wild ? Wild : RandomSound::Random().PickKind(ChosenKind);
+			patch = chooser.Pick(kind, [&]
+			{
+				if(!wild)
+					return join(FreshOFM8(kind));
+				auto &random = RandomSound::Random();
+				return join(random.OneIn(2) ? RandomWild() : WovenOFM8(random.Int(0, NumKinds - 1), 3, ChosenOperators));
+			}, [](const OFM8Patch &voice) { return voice; });
 		}
-		patch.gain = m_patch.gain;
-		patch.locked = m_patch.locked;
-		const auto parts = ActiveParts(Parts);
-		patch = MixUnlocked(m_patch, patch, parts);
-		SmoothOFM8(m_patch, patch, parts);
 		if(patch == m_patch || std::none_of(patch.ops.begin(), patch.ops.end(), [](const auto &op)
 			{ return op.output && op.level < 110 && op.attack; }))
 			return;

@@ -783,6 +783,12 @@
     <ClInclude Include="..\..\mptrack\OFM8InstrDlg.h">
       <Filter>mptrack</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\soundlib\RandomPick.h">
+      <Filter>soundlib</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\soundlib\RandomRoutes.h">
+      <Filter>soundlib</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\soundlib\RandomSound.h">
       <Filter>soundlib</Filter>
     </ClInclude>

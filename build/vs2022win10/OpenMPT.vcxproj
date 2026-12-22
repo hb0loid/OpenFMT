@@ -1789,6 +1789,8 @@
     <ClInclude Include="..\..\soundlib\FMVoice.h" />
     <ClInclude Include="..\..\soundlib\FMToOPL.h" />
     <ClInclude Include="..\..\soundlib\FMToOFM8.h" />
+    <ClInclude Include="..\..\soundlib\RandomPick.h" />
+    <ClInclude Include="..\..\soundlib\RandomRoutes.h" />
     <ClInclude Include="..\..\soundlib\RandomSound.h" />
     <ClInclude Include="..\..\soundlib\RandomSoundData.h" />
     <ClInclude Include="..\..\mptrack\ChannelWaves.h" />

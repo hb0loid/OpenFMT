@@ -41,6 +41,7 @@ inline void LoadChoices()
 	auto &settings = theApp.GetSettings();
 	CurrentMode = static_cast<Mode>(std::clamp<int>(settings.Read<int32>(U_("Random"), U_("Mode"), 0), 0, static_cast<int>(Mode::Hybrid)));
 	Strength = std::clamp<int>(settings.Read<int32>(U_("Random"), U_("Strength"), 100), 0, 100);
+	ChosenOperators = std::clamp<int>(settings.Read<int32>(U_("Random"), U_("Operators"), 0), 0, static_cast<int>(OFM8Patch::Operators));
 	ChosenKind = std::clamp(settings.Read<int32>(U_("Random"), U_("Kind"), Any), static_cast<int32>(Any), static_cast<int32>(Wild));
 	Parts = settings.Read<uint32>(U_("Random"), U_("Parts"), AllParts) & AllParts;
 	PSGParts = settings.Read<uint32>(U_("Random"), U_("PSGParts"), AllParts) & AllParts;
@@ -53,6 +54,7 @@ inline void SaveChoices()
 	auto &settings = theApp.GetSettings();
 	settings.Write<int32>(U_("Random"), U_("Mode"), static_cast<int32>(CurrentMode));
 	settings.Write<int32>(U_("Random"), U_("Strength"), Strength);
+	settings.Write<int32>(U_("Random"), U_("Operators"), ChosenOperators);
 	settings.Write<int32>(U_("Random"), U_("Kind"), ChosenKind);
 	settings.Write<uint32>(U_("Random"), U_("Parts"), Parts);
 	settings.Write<uint32>(U_("Random"), U_("PSGParts"), PSGParts);

@@ -18,7 +18,7 @@
 #include "WindowMessages.h"
 #include "../soundlib/OPL.h"
 #include "../soundlib/FMVoice.h"
-#include "../soundlib/RandomLayers.h"
+#include "../soundlib/RandomPick.h"
 #include "../soundlib/Sndfile.h"
 
 // GDI+
@@ -2772,38 +2772,70 @@ void OPLInstrDlg::Randomize()
 		const int kind = random.PickKind(RandomSound::ChosenKind);
 		if(m_isOPN2 && m_opn2Patch)
 		{
-			OPN2Patch patch = random.YM(kind, m_isOPM, ((RandomSound::Parts & RandomSound::PartScheme) && !LockedOperators()) ? -1 : (*m_opn2Patch)[0] & 7);
-			OPZExtra extra{};
-			if(m_opzExtra)
+			const auto make = [&]
 			{
-				std::array<uint8, 4> waves;
-				random.WavesOPZ(patch, waves, kind);
-				for(size_t op = 0; op < waves.size(); op++)
-					extra[op] = static_cast<uint8>(waves[op] << 4);
-			}
-			if(CurrentMode == Mode::Creative)
+				OPN2Patch patch = random.YM(kind, m_isOPM, ((RandomSound::Parts & RandomSound::PartScheme) && !LockedOperators()) ? -1 : (*m_opn2Patch)[0] & 7);
+				OPZExtra extra{};
+				if(m_opzExtra)
+				{
+					std::array<uint8, 4> waves;
+					random.WavesOPZ(patch, waves, kind);
+					for(size_t op = 0; op < waves.size(); op++)
+						extra[op] = static_cast<uint8>(waves[op] << 4);
+				}
+				if(CurrentMode == Mode::Creative)
+				{
+					OPZExtra otherExtra = extra;
+					patch = RandomSound::Mix(patch, random.YM(kind, m_isOPM), DrawParts(PartFrequencies | PartEnvelopes | PartLevels, 50, true), extra, otherExtra);
+					extra = otherExtra;
+				} else if(CurrentMode == Mode::Experimental)
+					VaryYM(patch, true);
+				return std::make_pair(patch, extra);
+			};
+			static Chooser choosers[3];
+			const auto [patch, extra] = choosers[m_opzExtra ? 2 : m_isOPM ? 1 : 0].Pick(kind, make, [this](const auto &voice)
 			{
-				OPZExtra otherExtra = extra;
-				patch = RandomSound::Mix(patch, random.YM(kind, m_isOPM), DrawParts(PartFrequencies | PartEnvelopes | PartLevels, 50, true), extra, otherExtra);
-				extra = otherExtra;
-			} else if(CurrentMode == Mode::Experimental)
-				VaryYM(patch, true);
+				ModSample sample;
+				sample.Initialize(MOD_TYPE_MPT);
+				sample.uFlags.set(CHN_ADLIB);
+				sample.isOPN2 = true;
+				sample.isOPM = m_isOPM;
+				sample.isOPZ = m_opzExtra != nullptr;
+				sample.opn2 = voice.first;
+				sample.opz = voice.second;
+				return FMToOFM8::FromYM(sample);
+			});
 			StoreYMVoice(patch, extra, static_cast<uint8>(random.HasVibrato(kind) ? random.Int(1, 3) : 0));
 		} else if(!m_isOPN2 && m_patch)
 		{
-			auto voice = (m_oplPair && *m_oplPair) ? RandomSound::LayeredOPL(kind) : std::array<OPLPatch, 2>{random.OPL2(kind)};
-			if(CurrentMode == Mode::Creative)
+			const auto make = [&]
 			{
-				const auto other = fourOps ? LayeredOPL(kind) : OPLVoice{random.OPL2(kind)};
-				const auto take = DrawParts(PartFrequencies | PartEnvelopes | PartLevels, 50, true);
-				for(int i = 0; i < (fourOps ? 2 : 1); i++)
-					voice[i] = RandomSound::Mix(voice[i], other[i], take, fourOps);
-			} else if(CurrentMode == Mode::Experimental)
+				auto voice = fourOps ? LayeredOPL(kind) : OPLVoice{random.OPL2(kind)};
+				if(CurrentMode == Mode::Creative)
+				{
+					const auto other = fourOps ? LayeredOPL(kind) : OPLVoice{random.OPL2(kind)};
+					const auto take = DrawParts(PartFrequencies | PartEnvelopes | PartLevels, 50, true);
+					for(int i = 0; i < (fourOps ? 2 : 1); i++)
+						voice[i] = RandomSound::Mix(voice[i], other[i], take, fourOps);
+				} else if(CurrentMode == Mode::Experimental)
+				{
+					VaryOPL(voice[0], true);
+					if(fourOps)
+						VaryOPL(voice[1], true);
+				}
+				return voice;
+			};
+			static Chooser choosers[2];
+			const auto voice = choosers[fourOps].Pick(kind, make, [fourOps](const OPLVoice &regs)
 			{
-				VaryOPL(voice[0], true);
+				ModSample sample;
+				sample.Initialize(MOD_TYPE_MPT);
+				sample.uFlags.set(CHN_ADLIB);
+				sample.adlib = regs[0];
 				if(fourOps)
-					VaryOPL(voice[1], true);
-			}
+					sample.oplPair = std::make_shared<OPLPatch>(regs[1]);
+				return FMToOFM8::FromOPL(sample);
+			});
 			StoreOPLVoice(voice[0], voice[1]);
 		}
 	});

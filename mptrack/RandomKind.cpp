@@ -189,7 +189,7 @@ public:
 	static inline HWND LastOwner = nullptr;
 
 protected:
-	enum class Action { SelectMode, Amount, Donor, Part, Wave, Gentle, AllShapes, OnlySine, Random, Everything, Previous, Next, Favorite, Browse };
+	enum class Action { SelectMode, Amount, Operators, Donor, Part, Wave, Gentle, AllShapes, OnlySine, Random, Everything, Previous, Next, Favorite, Browse };
 	struct Cell
 	{
 		Action action;
@@ -201,7 +201,7 @@ protected:
 	Capture m_capture;
 	Browser m_browser;
 	Library &Sounds() { return libraries[static_cast<size_t>(m_browser.engine)]; }
-	CRect m_slider, m_summary;
+	CRect m_slider, m_summary, m_operators;
 	void Slide(int x)
 	{
 		Strength = std::clamp(MulDiv(x - m_slider.left, 100, m_slider.Width()), 0, 100);
@@ -292,6 +292,16 @@ CSize OptionsPanel::Layout()
 	m_cells.push_back({Action::Amount, 0, CRect(gap, y, width - donor, y + row)});
 	m_slider.SetRect(gap + widthOf(_T("Strength 100%")) + gap, y, width - donor - gap, y + row);
 	m_cells.push_back({Action::Donor, 0, CRect(gap + width - donor, y, gap + width, y + row)});
+	m_operators.SetRectEmpty();
+	if(m_browser.engine == Engine::OFM8)
+	{
+		static const TCHAR *const counts[] = {_T("Any"), _T("1"), _T("2"), _T("3"), _T("4"), _T("5"), _T("6"), _T("7"), _T("8")};
+		y += row + gap / 2;
+		m_operators.SetRect(gap, y, gap + width, y + row);
+		const int first = m_slider.left, step = (gap + width - first) / static_cast<int>(std::size(counts));
+		for(uint32 i = 0; i < std::size(counts); i++)
+			m_cells.push_back({Action::Operators, i, CRect(first + step * i, y, first + step * (i + 1) - 2, y + row), counts[i]});
+	}
 	y += row + gap;
 	m_title.SetRect(gap, y, gap + width, y + row);
 	y += row + gap / 3;
@@ -390,6 +400,11 @@ void OptionsPanel::Press(const Cell &cell)
 	{
 	case Action::SelectMode: CurrentMode = static_cast<Mode>(cell.value); break;
 	case Action::Amount: return;
+	case Action::Operators:
+		// Число операторов — часть схемы.
+		ChosenOperators = static_cast<int>(cell.value);
+		m_parts |= PartScheme;
+		break;
 	case Action::Donor:
 		if(::IsWindow(m_owner) && m_capture(true))
 			CurrentMode = Mode::Hybrid;
@@ -580,6 +595,9 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 		captured ? _T("B saved. Random crosses this sound with B.") : _T("Capture B, then select a second sound of the same type.")};
 	draw(Strength ? descriptions[static_cast<int>(CurrentMode)] : _T("Strength is zero. Random leaves the sound unchanged."), m_summary, gray);
 	draw(_T("Tick what Random may change. The rest stays as it is now."), m_title, text);
+	const bool counted = (m_parts & PartScheme) && CurrentMode != Mode::Mutation;
+	if(!m_operators.IsRectEmpty())
+		draw(_T("Operators"), m_operators, counted ? text : gray);
 	const bool wavesOn = (m_parts & PartWaves) != 0;
 	if(m_waves)
 		draw(_T("Shapes it may give to operators:"), m_wavesTitle, wavesOn ? text : gray);
@@ -613,12 +631,16 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 			break;
 		case Action::SelectMode:
 		case Action::Donor:
+		case Action::Operators:
 			{
-				const bool active = cell.action == Action::Donor ? captured : cell.value == static_cast<uint32>(CurrentMode);
+				const bool operators = cell.action == Action::Operators;
+				const bool active = operators ? counted && cell.value == static_cast<uint32>(ChosenOperators) : cell.action == Action::Donor ? captured : cell.value == static_cast<uint32>(CurrentMode);
 				dc.FillSolidRect(rect, Blend(back, active ? accent : text, active ? 90 : hover ? 40 : 14));
 				if(active || hover)
 					dc.Draw3dRect(rect, accent, accent);
-				draw(cell.action == Action::Donor ? (captured ? _T("Recapture B") : _T("Capture B")) : cell.name, rect, text, DT_CENTER);
+				draw(cell.action == Action::Donor ? (captured ? _T("Recapture B") : _T("Capture B")) : cell.name, rect, operators && !counted ? gray : text, DT_CENTER);
+				if(operators && hover)
+					note = _T("How many operators Random uses in a voice. Mutation keeps them as they are.");
 			}
 			break;
 		case Action::Part:
