@@ -162,7 +162,7 @@ enum EffectCommand : uint8
 	CMD_FM_EXT_VOLUME      = 96, // YM2612 CH3: Furnace channel volume 0–127
 	CMD_FM_EXT_MACRO_RELEASE = 97, // Release the operator TL macro without changing the FM key
 	CMD_PC_RAMP            = 98, // Extra data on a PC note: interpolate towards the next matching point
-	// Параметр OPL (Furnace), всегда с продолжением #xx на следующей строке:
+	// Параметр голоса чипа — OPL, YM2612, YM2151, YM2414 (Furnace), всегда с продолжением #xx на следующей строке:
 	// xy — x поле (OPLParam), y оператор 1–4 (0 — все); #xx — значение.
 	CMD_OPL                = 99,
 	CMD_FM_NOISE           = 100, // шум вместо четвёртого оператора YM2151 (10xx у Furnace): 00 — выключен, 01–20 — частота
@@ -178,6 +178,11 @@ enum OPLParam : uint8
 	OPLParamAMDepth = 0xB,   // глубина тремоло, общая на чип
 	OPLParamVibDepth = 0xC,  // глубина вибрато, общая на чип
 	OPLParamFeedback = 0xD,  // обратная связь канала
+	// У голосов YM поля значат своё: 7 — расстройка (3 — ноль), 8 — второй спад,
+	// A — DT2 или SSG-EG, B и C — глубина тремоло и вибрато LFO чипа YM2151,
+	// D: оператор 0 — обратная связь, 1 — алгоритм, 2 — маска операторов,
+	// 3 — FMS, 4 — AMS.
+	FMParamHardReset = 0xE,  // новая нота начинается с тишины
 };
 
 

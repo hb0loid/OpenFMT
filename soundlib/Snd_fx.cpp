@@ -67,6 +67,9 @@ static int GetExtFMOperator(const ModSample &sample)
 	return op >= 1 && op <= 4 ? op - 1 : -1;
 }
 
+static bool HasFurnaceLegato(const ModChannel &chn, const ModCommand &m);
+
+
 static bool UsesFurnaceExtVolume(const ModSample *sample)
 {
 	return sample && GetExtFMOperator(*sample) >= 0 && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume);
@@ -1301,9 +1304,27 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					if(state.opLevelsOwner != chn.pModSample)
 					{
 						state.opLevels.fill(-1);
+						state.chipParams = state.MakeChipParams();
 						state.opLevelsOwner = chn.pModSample;
 					}
 					state.opLevels[chipCommand - CMD_FM_LEVEL1] = static_cast<int16>(chipParam & 127);
+				} else if(chipCommand == CMD_OPL)
+				{
+					uint32 extRows = 0;
+					const uint32 full = CalculateXParam(playState.m_nPattern, playState.m_nRow, nChn, &extRows, slot);
+					const uint8 field = chipParam >> 4, op = chipParam & 15;
+					if(!extRows || op > 4)
+						continue;
+					auto &state = chn.furnaceSlide;
+					if(state.opLevelsOwner != chn.pModSample)
+					{
+						state.opLevels.fill(-1);
+						state.chipParams = state.MakeChipParams();
+						state.opLevelsOwner = chn.pModSample;
+					}
+					if(!op && field < OPLParamAMDepth)
+						state.chipParams[field].fill(-1);
+					state.chipParams[field][op] = static_cast<int16>(full & 0xFF);
 				} else if(chipCommand == CMD_FM_EXT_VOLUME)
 				{
 					chn.nVolume = chn.furnaceSlide.extVolume = (chipParam & 127) * 2;
@@ -1866,6 +1887,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					if(useVirtual)
 					{
 						fs.seekPeriod = chn.nPeriod;
+						fs.seekNote = chn.nNote;
 						chn.nPeriod = 0;
 						chn.nNote = oldNote;
 						chn.nC5Speed = oldC5Speed;
@@ -3876,7 +3898,8 @@ bool CSoundFile::ProcessEffects()
 				}
 
 				// Легато отпущенной ноты (FurnaceReleasedLegato) клавишу не нажимает.
-				const bool stayReleased = bPorta && !instr && ModCommand::IsNote(note) && chn.dwFlags[CHN_KEYOFF] && (m_furnaceArpFlags & FurnaceReleasedLegato);
+				const bool stayReleased = bPorta && ModCommand::IsNote(note) && chn.dwFlags[CHN_KEYOFF]
+					&& ((!instr && (m_furnaceArpFlags & FurnaceReleasedLegato)) || (m_furnaceSlides && HasFurnaceLegato(chn, chn.rowCommand)));
 				NoteChange(chn, note, bPorta, !(GetType() & (MOD_TYPE_XM | MOD_TYPE_MT2)), false, nChn);
 				if(ModCommand::IsNote(note) && !bPorta)
 				{
@@ -4653,6 +4676,8 @@ bool CSoundFile::ProcessEffects()
 				const uint8 what = static_cast<uint8>(full >> 8), value = static_cast<uint8>(full & 0xFF);
 				const uint8 field = what >> 4, op = what & 15;
 				static_assert(static_cast<uint8>(OPL::OPLField::KSL) == OPLParamKSL);
+				if(m_opl->FMVoiceParam(nChn, field, op, value))
+					break;
 				if(field <= static_cast<uint8>(OPL::OPLField::KSL) && op <= 4)
 					m_opl->OPLOperatorParam(nChn, static_cast<OPL::OPLField>(field), static_cast<int8>(op - 1), value);
 				else if(field >= OPLParamAMDepth && field <= OPLParamFeedback)
@@ -4933,12 +4958,39 @@ bool CSoundFile::HandleNextRow(PlayState &state, const ModSequence &order, bool 
 }
 
 
+// Команды смены ноты Furnace: E1xy/E2xy лежат в CMD_FT_SLIDEUP/DOWN, легато EAxx и
+// отложенная смена E8xy/E9xy — в CMD_FT_TRANSPOSE (x0 — легато, иначе как у FamiTracker).
+static bool IsFurnaceShortSlide(ModCommand::COMMAND command)
+{
+	return command == CMD_FT_SLIDEUP || command == CMD_FT_SLIDEDOWN;
+}
+
+
+static bool HasFurnaceLegato(const ModChannel &chn, const ModCommand &m)
+{
+	bool legato = chn.furnaceSlide.legato;
+	for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+	{
+		if(const auto [command, param] = m.GetEffect(slot); command == CMD_FT_TRANSPOSE && !(param & 0x0F))
+			legato = param != 0;
+	}
+	return legato;
+}
+
+
 bool CSoundFile::IsFurnaceTonePorta(const ModChannel &chn, const ModCommand &m) const
 {
 	if(m.volcmd == VOLCMD_TONEPORTAMENTO)
 		return true;
 	if(!chn.nPeriod)
 		return false;
+	if(HasFurnaceLegato(chn, m))
+		return true;
+	for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+	{
+		if(IsFurnaceShortSlide(m.GetEffect(slot).first))
+			return false;
+	}
 	if(chn.dwFlags[CHN_KEYOFF])
 		return (m_furnaceArpFlags & FurnaceReleasedLegato) && m.command == CMD_TONEPORTAMENTO && m.param && !m.instr;
 	switch(m.command)
@@ -5005,6 +5057,14 @@ void CSoundFile::RestoreChipVoices()
 			{
 				if(state.opLevels[op] >= 0)
 					m_opl->FMOperatorLevel(n, op, static_cast<uint8>(state.opLevels[op]));
+			}
+			for(uint8 field = 0; field < state.chipParams.size(); field++)
+			{
+				for(uint8 op = 0; op < 5; op++)
+				{
+					if(state.chipParams[field][op] >= 0)
+						m_opl->FMVoiceParam(n, field, op, static_cast<uint8>(state.chipParams[field][op]));
+				}
 			}
 		}
 		if(state.psgNoise >= 0)
@@ -5205,6 +5265,9 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 	uint8 singleSpeed = 0;
 	if(newRow)
 	{
+		const auto isPitchSlide = [](ModCommand::COMMAND c) { return c == CMD_PORTAMENTOUP || c == CMD_PORTAMENTODOWN || c == CMD_TONEPORTAMENTO || c == CMD_TONEPORTAVOL; };
+		if(isPitchSlide(cmd) || chn.rowCommand.IsNote())
+			slide.shortNote = 0;
 		switch(cmd)
 		{
 		case CMD_PORTAMENTOUP:
@@ -5235,6 +5298,44 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 			}
 			break;
 		}
+		for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+		{
+			const auto [command, value] = chn.rowCommand.GetEffect(slot);
+			const int notes = value & 0x0F;
+			if(command == CMD_FT_TRANSPOSE)
+			{
+				if(notes)
+				{
+					slide.legatoDelay = static_cast<uint8>(((value >> 4) & 7) + 1);
+					slide.legatoNotes = static_cast<int8>((value & 0x80) ? -notes : notes);
+				} else
+				{
+					slide.legato = value != 0;
+				}
+			} else if(IsFurnaceShortSlide(command))
+			{
+				// Как 03xx к ноте на y полутонов выше или ниже, но сама нота строки звучит.
+				const bool fast = (m_furnaceArpFlags & FurnaceFastShortSlides) && chn.pModSample && chn.pModSample->isOPM;
+				slide.speed = static_cast<uint8>((value >> 4) * (fast ? 8 : 4));
+				slide.mode = (slide.speed && notes) ? CMD_TONEPORTAMENTO : CMD_NONE;
+				if(slide.mode != CMD_NONE)
+				{
+					slide.shortNote = static_cast<uint8>(std::clamp(static_cast<int>(chn.nNote) + (command == CMD_FT_SLIDEUP ? notes : -notes), static_cast<int>(NOTE_MIN), static_cast<int>(NOTE_MAX)));
+					slide.target = GetPeriodFromNote(slide.shortNote, chn.nFineTune, chn.nC5Speed);
+				} else
+				{
+					slide.shortNote = 0;
+				}
+			}
+		}
+		// Легато меняет высоту сразу и ноту заново не бьёт.
+		if(slide.legato && chn.rowCommand.IsNote() && slide.mode != CMD_TONEPORTAMENTO && chn.nPortamentoDest > 0 && chn.nPeriod > 0)
+			chn.nPeriod = chn.nPortamentoDest;
+	}
+	if(slide.legatoDelay && !--slide.legatoDelay && chn.nPeriod > 0)
+	{
+		chn.nNote = static_cast<uint8>(std::clamp(chn.nNote + slide.legatoNotes, static_cast<int>(NOTE_MIN), static_cast<int>(NOTE_MAX)));
+		chn.nPeriod = GetPeriodFromNote(chn.nNote, chn.nFineTune, chn.nC5Speed);
 	}
 
 	if(singleMode != CMD_NONE)
@@ -5243,6 +5344,11 @@ void CSoundFile::ProcessFurnaceSlide(ModChannel &chn, ModCommand::COMMAND cmd, u
 		slide.speed = singleSpeed;
 	}
 	AdvanceFurnaceSlide(chn, singleMode != CMD_NONE);
+	if(slide.shortNote && slide.mode == CMD_NONE)
+	{
+		chn.nNote = slide.shortNote;
+		slide.shortNote = 0;
+	}
 	if(singleMode != CMD_NONE)
 	{
 		slide.mode = CMD_NONE;

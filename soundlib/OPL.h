@@ -133,6 +133,8 @@ public:
 	enum class OPLField : uint8 { Mult, Wave, Attack, Decay, SustainLevel, Release, AM, Vib, Sustain, KSR, KSL, Level };
 	void OPLOperatorParam(CHANNELINDEX c, OPLField field, int8 op, uint8 value);
 	// 0 — глубина AM, 1 — глубина вибрато (общие на чип), 2 — обратная связь.
+	// То же для голоса YM2612, YM2151 и YM2414 (см. OPLParam). false — голос не YM.
+	bool FMVoiceParam(CHANNELINDEX c, uint8 field, uint8 op, uint8 value);
 	void OPLChannelParam(CHANNELINDEX c, uint8 what, uint8 value);
 	void FMExtOperatorDecay(CHANNELINDEX c, uint8 op, uint8 rate, bool second);
 	void FMLfoDepth(CHANNELINDEX c, uint8 depth);

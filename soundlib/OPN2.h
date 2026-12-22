@@ -101,6 +101,8 @@ private:
 		// смены инструмента.
 		int8 macroPan = -1;  // Бит 1 — левый выход, бит 0 — правый; -1 — панорама канала
 		uint8 keyMask = 0x0F;  // Какие операторы запускает нота
+		bool edited = false;  // Голос правили эффекты: до смены инструмента нота его не перечитывает
+		bool hardReset = false;  // Нота начинается с тишины, а не с остатка прошлой
 		const ModSample *macroSample = nullptr;
 		OPZExtra sourceOpz{};  // Каким инструмент был на ноте: правка в редакторе перечитывается
 		FMLfo sourceLfo = DefaultFMLfo;
@@ -517,6 +519,13 @@ protected:
 		// выглядит освободившимся, и соседний канал его отбирает: в аккорде
 		// часть нот просто пропадает.
 		slot.keyOnDelay = 1;
+		if(slot.hardReset)
+		{
+			// Как у Furnace: самое быстрое затухание, пауза, потом свои значения и ключ.
+			for(size_t op = 0; op < 4; op++)
+				Write(chip, OperatorRegister(chip, channel, op, 5), 0x0F);
+			slot.keyOnDelay = 6;
+		}
 		slot.strike = ++m_strikes;
 		chip.keyPending = true;
 	}
@@ -905,6 +914,7 @@ public:
 				slot.oplKsl = kept.oplKsl;
 				slot.levels = kept.levels;
 				slot.macroPan = kept.macroPan;
+				slot.hardReset = kept.hardReset;
 				if(kept.macroSample == &sample)
 				{
 					slot.macroSample = kept.macroSample;
@@ -914,6 +924,7 @@ public:
 					slot.lfo = kept.lfo;
 					slot.opz = kept.opz;
 					slot.keyMask = kept.keyMask;
+					slot.edited = kept.edited;
 				}
 			}
 			BindNoise(chip, found, channel);
@@ -934,13 +945,14 @@ public:
 		}
 		// Как у Furnace: что записали макросы, держится в канале, пока он не
 		// сменит инструмент, — новая нота инструмент не перечитывает.
-		if(sourceChanged || !sample.fmMacroSet || slot.macroSample != &sample || slot.sourceOpz != sample.opz || slot.sourceLfo != lfo)
+		if(sourceChanged || (!sample.fmMacroSet && !slot.edited) || slot.macroSample != &sample || slot.sourceOpz != sample.opz || slot.sourceLfo != lfo)
 		{
 			slot.opz = slot.sourceOpz = sample.opz;
 			slot.patch = patch;
 			slot.lfo = slot.sourceLfo = lfo;
 			slot.keyMask = 0x0F;
-			slot.macroSample = sample.fmMacroSet ? &sample : nullptr;
+			slot.macroSample = &sample;
+			slot.edited = false;
 		}
 		slot.oplVolume = oplVolume;
 		slot.oplKsl = oplKsl;
@@ -1588,6 +1600,52 @@ public:
 		}
 	}
 
+	// Эффект, меняющий голос (поле и оператор — см. OPLParam). Держится, пока канал
+	// не сменит инструмент.
+	void VoiceParam(CHANNELINDEX channel, uint8 field, uint8 op, uint8 value)
+	{
+		Chip *chip = nullptr;
+		uint8 index = 0;
+		Slot *slot = Find(channel, &chip, &index);
+		if(field == FMParamHardReset)
+		{
+			if(slot)
+				slot->hardReset = value != 0;
+			return;
+		}
+		if(op > 4)
+			return;
+		if(slot)
+			slot->edited = true;
+		static constexpr uint8 Operators[] = {FMMacro::MULT, 0, FMMacro::AR, FMMacro::DR, FMMacro::SL, FMMacro::RR, FMMacro::AM, FMMacro::DT, FMMacro::D2R, FMMacro::RS, FMMacro::DT2};
+		static constexpr uint8 Voice[] = {FMMacro::Feedback, FMMacro::Algorithm, FMMacro::KeyMask, FMMacro::FMS, FMMacro::AMS};
+		if(field == OPLParamAMDepth || field == OPLParamVibDepth)
+		{
+			ApplyMacro(channel, field == OPLParamAMDepth ? FMMacro::LfoAMD : FMMacro::LfoPMD, value, false);
+		} else if(field == OPLParamFeedback)
+		{
+			ApplyMacro(channel, Voice[op], value, false);
+		} else if(field < std::size(Operators))
+		{
+			for(uint8 i = 0; i < 4; i++)
+			{
+				if(op && i != op - 1)
+					continue;
+				if(field == OPLParamWave)
+				{
+					if(slot && chip->isOPZ)
+					{
+						slot->opz[i] = static_cast<uint8>((slot->opz[i] & 0x0F) | ((value & 7) << 4));
+						WriteOPZWave(*chip, index, i);
+					}
+					continue;
+				}
+				const uint8 what = (field == OPLParamKSL && slot && !chip->isOPM) ? uint8(FMMacro::SSG) : Operators[field];
+				ApplyMacro(channel, FMMacro::ForOperator(i, what), value, false);
+			}
+		}
+	}
+
 	void ApplyOperatorMacro(Chip &chip, uint8 channel, size_t op, uint8 what, int32 value)
 	{
 		// Расстройка в файле Furnace — от −3 до 3 подряд, в чипе — знак и величина.
@@ -1950,6 +2008,11 @@ public:
 								continue;
 							if(--chip.slots[slot].keyOnDelay == 0)
 							{
+								if(chip.slots[slot].hardReset)
+								{
+									for(size_t op = 0; op < 4; op++)
+										WriteOperator(chip, slot, op, 5);
+								}
 								WriteKey(chip, slot, true);
 								chip.slots[slot].keyed = true;
 								chip.slots[slot].hasPlayed = true;

@@ -807,6 +807,106 @@ bool ReadFurPattern(FileReader file, bool packed, std::vector<FurRow> &data, uin
 	return true;
 }
 
+// Эффекты голоса YM (fmOPNPostEffectHandlerMap и другие в sysDef.cpp) полями OPLParam.
+struct FurVoiceChange { uint8 field, op, value; };
+
+// Тембр канала с тем, что поменяли эффекты: у Furnace правки живут до смены инструмента.
+struct FurVoiceState
+{
+	static constexpr uint8 Level = 0xFF;
+	bool valid = false;
+	bool edited = false;  // Канал правили команды узора
+	bool lost = false;    // Не всем правкам хватило места в строке
+	INSTRUMENTINDEX base = 0, instrument = 0;
+	OPN2Patch patch{};
+	FMLfo lfo{};
+	OPZExtra opz{};
+
+	// Есть ли такое поле в тембре инструмента.
+	static bool Holds(uint8 field, uint8 op)
+	{
+		return field == Level || field <= OPLParamKSL || (field == OPLParamFeedback && op != 2);
+	}
+
+	bool Apply(const FurVoiceChange &change, bool opm)
+	{
+		const auto [field, op, value] = change;
+		if(!Holds(field, op))
+			return false;
+		if(field == OPLParamFeedback)
+		{
+			switch(op)
+			{
+			case 0: patch[0] = static_cast<uint8>((patch[0] & 0x07) | (value << 3)); break;
+			case 1: patch[0] = static_cast<uint8>((patch[0] & 0x38) | value); break;
+			case 3: lfo[FMLfoFMS] = value; break;
+			case 4: lfo[FMLfoAMS] = value; break;
+			}
+			return true;
+		}
+		static constexpr uint8 Detune[8] = {7, 6, 5, 0, 1, 2, 3, 4};
+		for(uint8 i = 0; i < 4; i++)
+		{
+			if(op && i != op - 1)
+				continue;
+			uint8 *regs = &patch[1 + i * 7];
+			const auto set = [&](size_t reg, uint8 mask, int bits) { regs[reg] = static_cast<uint8>((regs[reg] & ~mask) | (bits & mask)); };
+			switch(field)
+			{
+			case Level: regs[1] = value; break;
+			case OPLParamMult: set(0, 0x0F, value); break;
+			case OPLParamWave: opz[i] = static_cast<uint8>((opz[i] & 0x0F) | (value << 4)); break;
+			case OPLParamAttack: set(2, 0x1F, value); break;
+			case OPLParamDecay: set(3, 0x1F, value); break;
+			case OPLParamSustainLevel: set(5, 0xF0, value << 4); break;
+			case OPLParamRelease: set(5, 0x0F, value); break;
+			case OPLParamAM: set(3, 0x80, value << 7); break;
+			case OPLParamVib: set(0, 0x70, Detune[value] << 4); break;
+			case OPLParamSustain: set(4, 0x1F, value); break;
+			case OPLParamKSR: set(2, 0xC0, value << 6); break;
+			case OPLParamKSL: opm ? set(4, 0xC0, value << 6) : set(6, 0x0F, value); break;
+			}
+		}
+		return true;
+	}
+};
+
+std::optional<FurVoiceChange> FurVoiceEffect(int fx, uint8 value, bool opm, bool opz)
+{
+	const uint8 x = value >> 4, y = value & 15;
+	const auto change = [](int field, int op, int v) -> std::optional<FurVoiceChange>
+	{
+		if(op > 4)
+			return std::nullopt;
+		return FurVoiceChange{static_cast<uint8>(field), static_cast<uint8>(op), static_cast<uint8>(v)};
+	};
+	switch(fx)
+	{
+	case 0x11: return change(OPLParamFeedback, 0, value & 7);
+	case 0x61: return change(OPLParamFeedback, 1, value & 7);
+	case 0x60: return change(OPLParamFeedback, 2, y);
+	case 0x62: return change(OPLParamFeedback, 3, value & 7);
+	case 0x63: return change(OPLParamFeedback, 4, value & 3);
+	case 0x12: case 0x13: case 0x14: case 0x15: return change(FurVoiceState::Level, fx - 0x11, std::min<int>(value, 127));
+	case 0x16: return x ? change(OPLParamMult, x, y) : std::nullopt;
+	case 0x19: case 0x1a: case 0x1b: case 0x1c: case 0x1d: return change(OPLParamAttack, fx - 0x19, value & 31);
+	case 0x1e: return opm ? change(OPLParamAMDepth, 0, value & 127) : std::nullopt;
+	case 0x1f: return opm ? change(OPLParamVibDepth, 0, value & 127) : std::nullopt;
+	case 0x2a: return opz ? change(OPLParamWave, x, y & 7) : std::nullopt;
+	case 0x2f: return opz ? change(FMParamHardReset, 0, value != 0) : std::nullopt;
+	case 0x30: return !opz ? change(FMParamHardReset, 0, value != 0) : std::nullopt;
+	case 0x50: return change(OPLParamAM, x, y & 1);
+	case 0x51: return change(OPLParamSustainLevel, x, y);
+	case 0x52: return change(OPLParamRelease, x, y);
+	case 0x53: return change(OPLParamVib, x, y & 7);
+	case 0x54: return change(OPLParamKSR, x, y & 3);
+	case 0x55: return change(OPLParamKSL, x, opm ? (y & 3) : (y ^ 8));  // Включение SSG-EG записано наоборот
+	case 0x56: case 0x57: case 0x58: case 0x59: case 0x5a: return change(OPLParamDecay, fx - 0x56, value & 31);
+	case 0x5b: case 0x5c: case 0x5d: case 0x5e: case 0x5f: return change(OPLParamSustain, fx - 0x5b, value & 31);
+	default: return std::nullopt;
+	}
+}
+
 // Нулевой параметр у Furnace и у OpenMPT значит противоположное. В Furnace
 // эффект держится сам по себе, пока его не остановят, и `0A00`, `0400`, `0100`
 // именно останавливают: `playback.cpp` на нуле обнуляет `volSpeed`, глубину
@@ -2815,6 +2915,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		}
 		if(singleSlides && !fastSlides)
 			m_furnaceArpFlags |= FurnaceFineSlides;
+		if(std::any_of(song.brokenPitch.begin(), song.brokenPitch.end(), [](bool broken) { return broken; }))
+			m_furnaceArpFlags |= FurnaceFastShortSlides;
 	}
 	m_playBehaviour = GetDefaultPlaybackBehaviour(MOD_TYPE_MPT);
 	// E5xx у Furnace — не разовая правка ноты, а подстройка канала.
@@ -3086,6 +3188,52 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		ins->name = m_szNames[smp];
 		return mapped;
 	};
+	// Песни меняют тембр эффектами 11, 16, 19–1D, 50–5F, бывает — весь сразу. Столько
+	// команд в строку не помещается, поэтому такой ноте даётся свой инструмент:
+	// исходный со всем, что эффекты в канале уже поменяли.
+	std::map<std::tuple<INSTRUMENTINDEX, OPN2Patch, FMLfo, OPZExtra, bool>, INSTRUMENTINDEX> voiceVariants;
+	const auto assignVariant = [&](INSTRUMENTINDEX index, const FurVoiceState &state) -> INSTRUMENTINDEX
+	{
+		const ModInstrument *source = Instruments[index];
+		const SAMPLEINDEX from = source ? source->Keyboard[NOTE_MIDDLEC - NOTE_MIN] : 0;
+		if(!from)
+			return 0;
+		// Тот же номер инструмента движок не перечитывает: если канал с тех пор
+		// правили команды, нужен двойник с другим номером.
+		bool twin = false;
+		if(Samples[from].opn2 == state.patch && Samples[from].fmLfo == state.lfo && Samples[from].opz == state.opz)
+		{
+			if(state.instrument != index || !state.edited)
+				return index;
+		} else if(const auto known = voiceVariants.find({index, state.patch, state.lfo, state.opz, false}); known != voiceVariants.end())
+		{
+			if(state.instrument != known->second || !state.edited)
+				return known->second;
+			twin = true;
+		}
+		auto &mapped = voiceVariants[{index, state.patch, state.lfo, state.opz, twin}];
+		if(mapped)
+			return mapped;
+		if(m_nInstruments >= 255 || m_nSamples >= MAX_SAMPLES - 1)
+			return 0;
+		const auto smp = ++m_nSamples;
+		Samples[smp] = Samples[from];
+		Samples[smp].pData.pSample = nullptr;  // Данные у копии свои
+		Samples[smp].AllocateSample();
+		Samples[smp].opn2 = state.patch;
+		Samples[smp].fmLfo = state.lfo;
+		Samples[smp].opz = state.opz;
+		m_szNames[smp] = std::string(m_szNames[from]) + " (" + std::to_string(voiceVariants.size()) + ")";
+		const auto created = static_cast<INSTRUMENTINDEX>(m_nInstruments + 1);
+		auto *ins = AllocateInstrument(created, smp);
+		if(!ins)
+			return 0;
+		mapped = m_nInstruments = created;
+		*ins = *Instruments[index];
+		ins->Keyboard.fill(smp);
+		ins->name = m_szNames[smp];
+		return mapped;
+	};
 	const auto assignPSG = [&](CHANNELINDEX channel, int furIns) -> INSTRUMENTINDEX
 	{
 		auto &mapped = psgInstruments[{channel, furIns}];
@@ -3143,6 +3291,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		// треках на каждой второй строке, и узор пестрел бессмысленными +80.
 		std::vector<uint8> finePitch(voices.size(), 0x80);
 		std::vector<int> lastInstrument(voices.size(), 0);
+		// Тембр канала FM с правками эффектов и инструмент, которым он сейчас играет.
+		std::vector<FurVoiceState> voiceState(voices.size());
 		// Громкость канала в Furnace живёт сама по себе: note on её не трогает,
 		// нота звучит тем уровнем, что стоит на канале сейчас, а меняют его
 		// отдельные строки с одной только громкостью. OpenMPT же на каждой новой
@@ -3269,6 +3419,48 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						ins = assignExt(furIns, extOperator, extMacros);
 					if(voice == FurVoice::OPM && ins && psgLanes[c].second != 7)
 						ins = withoutNoise(furIns);
+					bool absorbVoiceEffects = false;
+					if((voice == FurVoice::OPN2 || voice == FurVoice::OPM) && extOperator < 0 && !dacNote && ins && Instruments[ins] != nullptr)
+					{
+						auto &state = voiceState[c];
+						if(state.base != ins)
+						{
+							const SAMPLEINDEX smp = Instruments[ins]->Keyboard[NOTE_MIDDLEC - NOTE_MIN];
+							state = {};
+							state.base = state.instrument = ins;
+							if(smp && Samples[smp].isOPN2)
+							{
+								state.valid = true;
+								state.patch = Samples[smp].opn2;
+								state.lfo = Samples[smp].fmLfo;
+								state.opz = Samples[smp].opz;
+							}
+						}
+						if(state.valid)
+						{
+							int params = 0, levels = 0;
+							bool porta = false;
+							for(const auto &[fx, param] : sourceRow.effects)
+							{
+								porta |= fx == 0x03 || fx == 0x06 || fx == 0xea;
+								if(const auto change = FurVoiceEffect(fx, static_cast<uint8>(std::max<int16>(0, param)), voice == FurVoice::OPM, voice == FurVoice::OPM && song.fmChips[2] != 0))
+								{
+									if(state.Apply(*change, voice == FurVoice::OPM))
+										(change->field == FurVoiceState::Level ? levels : params)++;
+								}
+							}
+							if(cell.IsNote() && !porta && (params >= 2 || params + levels >= 3 || state.lost || (params + levels > 0 && sourceRow.effects.size() > ModCommand::Effects())))
+							{
+								if(const auto variant = assignVariant(ins, state))
+								{
+									state.instrument = variant;
+									state.edited = state.lost = false;
+									absorbVoiceEffects = true;
+								}
+							}
+							ins = state.instrument;
+						}
+					}
 					const bool oplVoice = voice == FurVoice::OPL || voice == FurVoice::OPLDrum;
 					const int maxVolume = voice == FurVoice::PSG || voice == FurVoice::Noise ? 15 : voice == FurVoice::PCM ? 255 : oplVoice ? 63 : 127;
 					const bool extFullVolume = song.extVolumeFlags && extOpOf(c) >= 0;
@@ -3328,6 +3520,10 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						if(fx < 0) continue;
 						const auto value = static_cast<uint8>(std::max<int16>(0, param));
 						int pendingOplValue = -1;
+						const auto voiceChange = (voice == FurVoice::OPN2 || voice == FurVoice::OPM)
+							? FurVoiceEffect(fx, value, voice == FurVoice::OPM, voice == FurVoice::OPM && song.fmChips[2] != 0) : std::nullopt;
+						if(absorbVoiceEffects && voiceChange && FurVoiceState::Holds(voiceChange->field, voiceChange->op))
+							continue;
 						// Повтор той подстройки, что уже стоит в канале, ничего не меняет.
 						// Что стоит, считаем по самому узору (ниже, после строки): если
 						// запоминать сразу, а эффект потом проиграет борьбу за слот, то
@@ -3435,6 +3631,29 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							importedVolumeSlide[c] = stopEngineSlide = true;
 							continue;
 						}
+						case 0xe1:
+						case 0xe2:
+							// Скольжение на y полутонов, нота строки при этом звучит.
+							if(!m_furnaceSlides)
+								break;
+							command = fx == 0xe1 ? CMD_FT_SLIDEUP : CMD_FT_SLIDEDOWN;
+							argument = value;
+							break;
+						case 0xe6:
+						case 0xe8:
+						case 0xe9:
+							// Смена ноты через x тиков. В команду входит до семи.
+							if(!m_furnaceSlides || !(value & 15) || (fx != 0xe6 && value >= 0x80))
+								break;
+							command = CMD_FT_TRANSPOSE;
+							argument = static_cast<uint8>(value | (fx == 0xe9 ? 0x80 : 0));
+							break;
+						case 0xea:
+							if(!m_furnaceSlides)
+								break;
+							command = CMD_FT_TRANSPOSE;
+							argument = value ? uint8(0x10) : uint8(0);
+							break;
 						case 0xfc:
 							// Отложенное отпускание ноты: `===` с задержкой, ниже.
 							releaseDelay = value;
@@ -3528,6 +3747,12 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 								continue;
 							pendingOplValue = oplValue;
 						}
+						if(command == CMD_NONE && voiceChange && voiceChange->field != FurVoiceState::Level)
+						{
+							command = CMD_OPL;
+							argument = static_cast<uint8>((voiceChange->field << 4) | voiceChange->op);
+							pendingOplValue = voiceChange->value;
+						}
 						if(fx == 0x09 || fx == 0x0f || (fx >= 0xc0 && fx <= 0xc3) || fx == 0xf0 || fx == 0xfd || fx == 0xfe)
 						{
 							// Скорость и темп ведёт служебный канал (WalkFurTiming).
@@ -3561,7 +3786,10 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							case CMD_PORTAMENTODOWN:
 							case CMD_TONEPORTAMENTO:
 							case CMD_TONEPORTAVOL:
+							case CMD_FT_SLIDEUP:
+							case CMD_FT_SLIDEDOWN:
 								return 4;
+							case CMD_FT_TRANSPOSE:
 							case CMD_PSG_NOISE:
 							case CMD_FM_LEVEL1:
 							case CMD_FM_LEVEL2:
@@ -3591,13 +3819,50 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						{
 							if((effect.first == CMD_VIBRATO || effect.first == CMD_ARPEGGIO) && effect.second == 0)
 								return 5;
+							// Остальные правки голоса догонит инструмент следующей ноты, эти — нет.
+							if(effect.first == CMD_OPL && (voice == FurVoice::OPN2 || voice == FurVoice::OPM)
+							   && !FurVoiceState::Holds(effect.second >> 4, effect.second & 0x0F))
+								return 6;
 							return priority(effect.first);
 						};
+						// Команда #xx правки голоса с прошлой строки занимает слот и здесь.
+						const bool fmVoice = voice == FurVoice::OPN2 || voice == FurVoice::OPM;
+						const auto continued = [&](uint8 slot) { return fmVoice && row > 0 && oplValues.count({row - 1, c, slot}) != 0; };
+						const auto freeSlot = [&]() -> uint8
+						{
+							for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+							{
+								if(cell.GetEffect(slot).first == CMD_NONE && !continued(slot))
+									return slot;
+							}
+							return ModCommand::Effects();
+						};
+						const auto voiceLost = [&](ModCommand::COMMAND lostCommand)
+						{
+							if(lostCommand == CMD_OPL || (lostCommand >= CMD_FM_LEVEL1 && lostCommand <= CMD_FM_LEVEL4))
+								voiceState[c].lost = true;
+						};
+						if(voiceChange)
+							voiceState[c].edited = true;
+						if(command == CMD_OPL && voiceChange && FurVoiceState::Holds(voiceChange->field, voiceChange->op))
+						{
+							// Половина слотов остаётся скольжениям и прочему. На последней строке
+							// продолжению места нет вовсе.
+							int used = 0;
+							for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+								used += continued(slot) + (cell.GetEffect(slot).first == CMD_OPL);
+							if(used >= ModCommand::Effects() / 2 || row + 1 >= rows)
+							{
+								unsupported++;
+								voiceLost(command);
+								continue;
+							}
+						}
 						if(command == CMD_NONE)
 						{
 							if(fx != 0 || value)
 								unsupported++;
-						} else if(const uint8 slot = cell.FreeEffectSlot(); slot < ModCommand::Effects())
+						} else if(const uint8 slot = freeSlot(); slot < ModCommand::Effects())
 						{
 							// Свободный слот есть — эффект сохраняется целиком,
 							// бороться за колонку не нужно.
@@ -3612,7 +3877,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							uint8 weakest = 0;
 							for(uint8 i = 1; i < ModCommand::Effects(); i++)
 							{
-								if(weight(cell.GetEffect(i)) < weight(cell.GetEffect(weakest)))
+								if(continued(weakest) || (!continued(i) && weight(cell.GetEffect(i)) < weight(cell.GetEffect(weakest))))
 									weakest = i;
 							}
 							const auto [loserCommand, loserParam] = cell.GetEffect(weakest);
@@ -3625,6 +3890,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 								} else
 								{
 									unsupported++;
+									voiceLost(loserCommand);
 								}
 								if(loserCommand == CMD_OPL)
 									oplValues.erase({row, c, weakest});
@@ -3634,6 +3900,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							} else
 							{
 								unsupported++;
+								voiceLost(command);
 							}
 						}
 					}
@@ -3892,17 +4159,40 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					}
 				}
 			}
-			// Перенесённая нота встаёт только на пустое место: занятую строку
-			// она бы затёрла, а это уже не перенос, а потеря другой ноты.
+			// Перенесённая нота встаёт только туда, где нет другой ноты,
+			// инструмента и громкости; эффекты той строки остаются.
 			// Исходную строку очищаем здесь же, и только если нота доехала:
 			// очистка сразу при переносе теряла ноту всякий раз, когда место
 			// оказывалось занято.
 			for(const auto &[from, to, c, moved] : delayed)
 			{
+				decltype(oplValues) movedValues;
 				auto &target = *pattern.GetpModCommand(to, c);
-				if(!target.IsEmpty())
+				if(target.note != NOTE_NONE || target.instr || target.volcmd != VOLCMD_NONE)
 					continue;
+				const ModCommand own = target;
 				target = moved;
+				for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+				{
+					const auto [command, param] = own.GetEffect(slot);
+					if(command == CMD_NONE)
+						continue;
+					uint8 place = slot;
+					if(target.GetEffect(place).first != CMD_NONE)
+						place = target.FreeEffectSlot();
+					const auto value = oplValues.find({to, c, slot});
+					const auto kept = value != oplValues.end() ? std::optional<uint8>{value->second} : std::nullopt;
+					if(kept)
+						oplValues.erase(value);
+					if(place >= ModCommand::Effects())
+					{
+						unsupported++;
+						continue;
+					}
+					target.SetEffect(place, command, param);
+					if(kept)
+						movedValues[{to, c, place}] = *kept;
+				}
 				pattern.GetpModCommand(from, c)->Clear();
 				for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
 				{
@@ -3913,6 +4203,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						oplValues[{to, c, slot}] = v;
 					}
 				}
+				oplValues.merge(movedValues);
 			}
 			// Отпускание — CMD_FM_KEYOFF с тиком строки: оно, как и у Furnace,
 			// отпускает и ноту, начатую на этой же строке (FCxx на строке с

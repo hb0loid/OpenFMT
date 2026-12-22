@@ -545,6 +545,9 @@ public:
 		// Когда макрос громкости PSG доиграл, новая громкость канала встаёт как
 		// есть, а не складывается с последней ступенью (volMacroLinger выключен).
 		FurnaceDirectPSGVolume = 1 << 8,
+		// Скольжения E1xy/E2xy на YM2151 и YM2414 идут вдвое быстрее (файлы
+		// Furnace до версии 176; у 01–03 скорость удваивает сам импорт).
+		FurnaceFastShortSlides = 1 << 9,
 	};
 	uint8 m_furnaceArpSpeed = 1;
 	uint16 m_furnaceArpFlags = 0;

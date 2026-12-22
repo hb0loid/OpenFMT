@@ -137,6 +137,22 @@ struct ModChannel
 		// их голосу. Уровни относятся к инструменту: сменился он — они ничьи.
 		std::array<int16, 4> opLevels{-1, -1, -1, -1};
 		const ModSample *opLevelsOwner = nullptr;
+		// Параметры операторов и голоса, заданные CMD_OPL: поле (OPLParam) и оператор; -1 — не заданы.
+		std::array<std::array<int16, 5>, 16> chipParams = MakeChipParams();
+		static constexpr std::array<std::array<int16, 5>, 16> MakeChipParams()
+		{
+			std::array<std::array<int16, 5>, 16> params{};
+			for(auto &field : params)
+				for(auto &value : field)
+					value = -1;
+			return params;
+		}
+		// Скольжение на y полутонов (E1xy/E2xy Furnace): нота, которой канал станет, дойдя до цели.
+		uint8 shortNote = 0;
+		// Легато (EAxx) и отложенная смена ноты (E8xy/E9xy): тики до неё и полутоны.
+		bool legato = false;
+		uint8 legatoDelay = 0;
+		int8 legatoNotes = 0;
 		int8 psgNoise = -1;
 		// AY/SSG: режим голоса после последней ноты, шум и огибающая чипа.
 		int8 ssgMode = -1, ssgNoise = -1, ssgShape = -1;

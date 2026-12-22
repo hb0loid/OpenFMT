@@ -1065,6 +1065,15 @@ void OPL::OPLOperatorParam(CHANNELINDEX c, OPLField field, int8 op, uint8 value)
 }
 
 
+bool OPL::FMVoiceParam(CHANNELINDEX c, uint8 field, uint8 op, uint8 value)
+{
+	if(!m_opn2 || !m_opn2->HasChannel(c))
+		return false;
+	m_opn2->VoiceParam(c, field, op, value);
+	return true;
+}
+
+
 void OPL::OPLChannelParam(CHANNELINDEX c, uint8 what, uint8 value)
 {
 	if(what < 2)

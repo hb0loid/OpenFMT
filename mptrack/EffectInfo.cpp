@@ -160,10 +160,10 @@ static constexpr MPTEffectInfo gFXInfo[] =
 	{CMD_FT_DAC, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT DAC / N163 Wave Buffer / FDS Bias")},
 	{CMD_FT_DUTY, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Duty Cycle")},
 	{CMD_FT_NOTECUT, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Note Cut")},
-	{CMD_FT_SLIDEUP, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Note Slide Up")},
-	{CMD_FT_SLIDEDOWN, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Note Slide Down")},
+	{CMD_FT_SLIDEUP, 0, 0, 0xFF, MOD_TYPE_MPT, _T("Note Slide Up (x = speed, y = semitones)")},
+	{CMD_FT_SLIDEDOWN, 0, 0, 0xFF, MOD_TYPE_MPT, _T("Note Slide Down (x = speed, y = semitones)")},
 	{CMD_FT_DELAYVOL, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Delayed Volume")},
-	{CMD_FT_TRANSPOSE, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Delayed Transpose")},
+	{CMD_FT_TRANSPOSE, 0, 0, 0xFF, MOD_TYPE_MPT, _T("Delayed Note Change")},
 	{CMD_FT_DPCMPITCH, 0, 0, 0x0F, MOD_TYPE_MPT, _T("FT DPCM Pitch")},
 	{CMD_FT_TARGETVOL, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Target Volume Slide")},
 	{CMD_FT_HARMONIC, 0, 0, 0xFF, MOD_TYPE_MPT, _T("FT Harmonic")},
@@ -178,7 +178,7 @@ static constexpr MPTEffectInfo gFXInfo[] =
 	{CMD_FM_EXT_DECAY2, 0, 0, 0x9F, MOD_TYPE_MPT, _T("YM2612 CH3 Second Decay Rate")},
 	{CMD_FM_EXT_VOLUME, 0, 0, 0x7F, MOD_TYPE_MPT, _T("YM2612 CH3 Operator Volume")},
 	{CMD_FM_EXT_MACRO_RELEASE, 0, 0, 0, MOD_TYPE_MPT, _T("YM2612 CH3 Release Operator Macro")},
-	{CMD_OPL, 0, 0, 0xD4, MOD_TYPE_MPT, _T("OPL Operator Parameter (value in # below)")},
+	{CMD_OPL, 0, 0, 0xE0, MOD_TYPE_MPT, _T("FM / OPL Voice Parameter (value in # below)")},
 };
 
 
@@ -453,6 +453,8 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 		return FamiTracker::LetterOfEffect(effect) != 0 && gFXInfo[ndx].paramMask == 0;
 	if(!(sndFile.GetType() & gFXInfo[ndx].supportedFormats))
 		return false;
+	if(sndFile.m_furnaceSlides && (effect == CMD_FT_SLIDEUP || effect == CMD_FT_SLIDEDOWN || effect == CMD_FT_TRANSPOSE))
+		return true;
 	if(effect >= CMD_FT_SPEED && effect <= CMD_FT_PITCH)
 		return false;
 	if(effect < CMD_PSG_NOISE)
@@ -480,7 +482,7 @@ bool EffectInfo::IsEffectAvailable(UINT ndx) const
 			opl = true;
 	}
 	if(effect == CMD_OPL)
-		return opl;
+		return opl || opn || opm;
 	switch(effect)
 	{
 	case CMD_PSG_NOISE: return psg;
@@ -812,17 +814,20 @@ bool EffectInfo::GetEffectNameEx(CString &pszName, const ModCommand &m, uint32 p
 			static constexpr const TCHAR *Fields[] =
 			{
 				_T("multiplier"), _T("waveform"), _T("attack"), _T("decay"), _T("sustain level"), _T("release"),
-				_T("tremolo (AM)"), _T("vibrato (VIB)"), _T("sustain (EG)"), _T("key scale rate (KSR)"), _T("key scale level (KSL)"),
-				_T("tremolo depth (chip)"), _T("vibrato depth (chip)"), _T("feedback"),
+				_T("tremolo (AM)"), _T("vibrato / YM detune (3 = none)"), _T("sustain / YM second decay"), _T("key scale rate (KSR)"), _T("key scale level / DT2 / SSG-EG"),
+				_T("tremolo depth (chip)"), _T("vibrato depth (chip)"), _T("feedback"), _T("start notes from silence (YM)"),
 			};
+			static constexpr const TCHAR *VoiceFields[] = {_T("feedback"), _T("algorithm (YM)"), _T("operator mask (YM)"), _T("LFO vibrato, FMS (YM)"), _T("LFO tremolo, AMS (YM)")};
 			const bool extended = param > 0xFF;
 			const uint8 what = static_cast<uint8>(extended ? (param >> 8) : param), field = what >> 4, op = what & 0x0F;
 			if(field >= std::size(Fields))
 			{
-				s = _T("x = parameter 0-D, y = operator 1-4 (0 = all)");
+				s = _T("x = parameter 0-E, y = operator 1-4 (0 = all)");
 				break;
 			}
 			s = Fields[field];
+			if(field == OPLParamFeedback && op < std::size(VoiceFields))
+				s = VoiceFields[op];
 			if(field < OPLParamAMDepth)
 				s += op ? MPT_CFORMAT(", operator {}")(op) : CString(_T(", all operators"));
 			if(extended)
