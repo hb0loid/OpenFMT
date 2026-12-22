@@ -19,6 +19,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <vector>
 
@@ -1360,7 +1361,10 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 		// Каналы — по инструментам: голос микшера N64 берёт любую ноту любого
 		// инструмента, поэтому ноты раскладываются заново. У каждого инструмента
 		// свои каналы (столько, сколько его нот звучит разом), нота идёт
-		// в первый свободный. Инструменты — в порядке первой ноты.
+		// в первый свободный. Инструменты — в порядке первой ноты. Если каналов
+		// выходит слишком много, своими остаются самые занятые, а остальные
+		// ноты делят общие каналы.
+		constexpr size_t MaxOwnedLayout = 64;
 		std::vector<CHANNELINDEX> channelOf(tracer.notes.size(), CHANNELINDEX_INVALID);
 		std::vector<size_t> channelInstrument;
 		CHANNELINDEX numChannels = 0;
@@ -1420,15 +1424,62 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 				slotBusy[found] = span[n].last;
 				slotOf[n] = found;
 			}
-			if(slotBusy.empty() || slotBusy.size() > MAX_BASECHANNELS)
-				return false;
-			std::vector<CHANNELINDEX> channelOfSlot(slotBusy.size());
+			std::vector<uint8> shared(slotBusy.size(), 0);
+			size_t numShared = 0;
+			if(slotBusy.size() > MaxOwnedLayout)
+			{
+				std::vector<size_t> slotNotes(slotBusy.size(), 0);
+				for(const size_t n : order)
+					slotNotes[slotOf[n]]++;
+				std::vector<size_t> rare(slotBusy.size());
+				std::iota(rare.begin(), rare.end(), size_t(0));
+				std::stable_sort(rare.begin(), rare.end(), [&](size_t a, size_t b) { return slotNotes[a] < slotNotes[b]; });
+				std::vector<double> busy;
+				std::vector<size_t> sharedOf(tracer.notes.size(), SIZE_MAX);
+				size_t owned = slotBusy.size();
+				for(const size_t s : rare)
+				{
+					shared[s] = 1;
+					owned--;
+					// Ноты общих каналов раскладываются заново по времени.
+					busy.clear();
+					for(const size_t n : order)
+					{
+						if(!shared[slotOf[n]])
+							continue;
+						size_t found = 0;
+						while(found < busy.size() && busy[found] >= span[n].first)
+							found++;
+						if(found == busy.size())
+							busy.push_back(0.0);
+						busy[found] = span[n].last;
+						sharedOf[n] = found;
+					}
+					if(owned + busy.size() <= MaxOwnedLayout)
+						break;
+				}
+				numShared = busy.size();
+				for(const size_t n : order)
+					if(shared[slotOf[n]])
+						slotOf[n] = slotBusy.size() + sharedOf[n];
+			}
+			std::vector<CHANNELINDEX> channelOfSlot(slotBusy.size() + numShared, CHANNELINDEX_INVALID);
 			for(const size_t ins : instrumentOrder)
 				for(const size_t s : slots[ins])
 				{
-					channelOfSlot[s] = numChannels++;
+					if(shared[s])
+						continue;
+					channelOfSlot[s] = static_cast<CHANNELINDEX>(channelInstrument.size());
 					channelInstrument.push_back(ins);
 				}
+			for(size_t s = 0; s < numShared; s++)
+			{
+				channelOfSlot[slotBusy.size() + s] = static_cast<CHANNELINDEX>(channelInstrument.size());
+				channelInstrument.push_back(SIZE_MAX);
+			}
+			if(channelInstrument.empty() || channelInstrument.size() > MAX_BASECHANNELS)
+				return false;
+			numChannels = static_cast<CHANNELINDEX>(channelInstrument.size());
 			for(size_t n = 0; n < tracer.notes.size(); n++)
 				if(slotOf[n] != SIZE_MAX)
 					channelOf[n] = channelOfSlot[slotOf[n]];
@@ -1583,7 +1634,12 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 		}
 #endif
 		for(CHANNELINDEX c = 0; c < numChannels; c++)
-			ChnSettings[c].szName = m_szNames[static_cast<SAMPLEINDEX>(channelInstrument[c] + 1)];
+		{
+			if(channelInstrument[c] == SIZE_MAX)
+				ChnSettings[c].szName = "Shared";
+			else
+				ChnSettings[c].szName = m_szNames[static_cast<SAMPLEINDEX>(channelInstrument[c] + 1)];
+		}
 
 		// Строки: что поставить в клетку канала. Если в одну строку попали
 		// два кадра, начало ноты не теряется, остальное — от последнего.
@@ -1698,7 +1754,7 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 
 		struct Current
 		{
-			int vol = -1, cv = 64, pan = 128, fine = 0x80;
+			int vol = -1, cv = 64, pan = 128, fine = 0x80, range = 0;
 			uint32 highOffset = 0;
 		};
 		std::vector<Current> cur(numChannels);
@@ -1719,6 +1775,13 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 				{
 					m.note = want.note;
 					m.instr = want.instr;
+					// Подстройка — в долях диапазона инструмента.
+					if(const int range = pwd[want.instr - 1]; range != cc.range)
+					{
+						if(cc.range && cc.fine != 0x80)
+							cc.fine = -1;
+						cc.range = range;
+					}
 					if(want.offset)
 					{
 						if(const uint32 high = want.offset >> 8; high != cc.highOffset)
