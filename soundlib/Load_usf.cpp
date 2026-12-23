@@ -7,6 +7,11 @@
 
 #include "stdafx.h"
 #include "Loaders.h"
+#ifdef MPT_EXTERNAL_SAMPLES
+#include "../common/mptFileIO.h"
+#include "mpt/io_file/inputfile.hpp"
+#include "mpt/io_file_read/inputfile_filecursor.hpp"
+#endif // MPT_EXTERNAL_SAMPLES
 #include "mpt/base/numbers.hpp"
 #include "plugins/BuiltinEffects.h"
 #include "../include/lazyusf2/usf/usf.h"
@@ -110,7 +115,7 @@ bool ReadLayers(FileReader file, void *state, Tags &metadata, std::string &faile
 		if(filename && depth < MaxLibraryDepth && name != "." && name != ".."
 			&& name.find_first_of("/\\:") == std::string_view::npos && name.find('\0') == std::string_view::npos)
 		{
-			const auto path = filename->GetDirectoryWithDrive() + mpt::PathString::FromUnicode(mpt::ToUnicode(mpt::Charset::UTF8, name));
+			const auto path = mpt::FindStoredPath(filename->GetDirectoryWithDrive() + mpt::PathString::FromUnicode(mpt::ToUnicode(mpt::Charset::UTF8, name)));
 			mpt::IO::InputFile input{path, SettingCacheCompleteFileBeforeLoading()};
 			if(input.IsValid() && ReadLayers(GetFileReader(input), state, metadata, failedLibrary, depth + 1))
 				return true;

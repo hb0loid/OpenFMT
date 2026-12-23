@@ -1,0 +1,9 @@
+# OpenFMT (Qt)
+All Files
+	すべてのファイル
+Drop a song here or press Ctrl+O
+	ここに曲をドロップするか、Ctrl+O を押してください
+Recent Files
+	最近使ったファイル
+Song
+	曲

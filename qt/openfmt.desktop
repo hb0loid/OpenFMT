@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenFMT
+Comment=Chip music player
+Comment[ru]=Плеер чиптюна
+Exec=openfmt %f
+Icon=openfmt
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=audio/x-openfmt;audio/x-mod;audio/x-it;audio/x-xm;audio/x-s3m;audio/x-stm;audio/x-mo3;

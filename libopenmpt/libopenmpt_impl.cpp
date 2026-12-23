@@ -881,6 +881,11 @@ int module_impl::probe_file_header( std::uint64_t flags, callback_stream_wrapper
 	}
 	return result;
 }
+module_impl::module_impl( const OpenMPT::FileCursor & file, std::unique_ptr<log_interface> log, const std::map< std::string, std::string > & ctls ) : m_Log(std::move(log)) {
+	ctor( ctls );
+	load( file, ctls );
+	apply_libopenmpt_defaults();
+}
 module_impl::module_impl( callback_stream_wrapper stream, std::unique_ptr<log_interface> log, const std::map< std::string, std::string > & ctls ) : m_Log(std::move(log)) {
 	ctor( ctls );
 	mpt::IO::CallbackStream fstream;

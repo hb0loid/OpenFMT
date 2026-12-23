@@ -72,6 +72,22 @@ inline mpt::ustring ToUString(const T &x)
 
 
 
+#if defined(MPT_EXTERNAL_SAMPLES)
+
+// Файлы, на которые ссылается модуль (сэмплы, библиотеки _lib), записаны в нём
+// так, как их понимает Windows: с обратными чертами и без различия больших и
+// малых букв. Здесь такое имя находится на диске; не нашлось — вернётся как есть.
+#if MPT_OS_WINDOWS
+inline mpt::PathString FindStoredPath(mpt::PathString path) { return path; }
+#else
+mpt::PathString FindStoredPath(const mpt::PathString &path);
+mpt::PathString RelativePathToAbsolute(const mpt::PathString &path, const mpt::PathString &relativeTo);
+#endif // MPT_OS_WINDOWS
+
+#endif // MPT_EXTERNAL_SAMPLES
+
+
+
 #if defined(MODPLUG_TRACKER)
 
 

@@ -969,6 +969,8 @@
 /pluginBridge/*.suo
 /pluginBridge/*.user
 /pluginBridge/ipch
+/qt/*.d
+/qt/*.o
 /sounddsp/*.d
 /sounddsp/*.o
 /soundlib/*.d

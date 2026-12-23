@@ -1,0 +1,23 @@
+<RCC>
+	<qresource prefix="/">
+		<file alias="openfmt.ico">../mptrack/res/MPTRACK.ICO</file>
+		<file alias="lang/de.txt">../mptrack/res/lang/de.txt</file>
+		<file alias="lang/qt/de.txt">lang/de.txt</file>
+		<file alias="lang/es.txt">../mptrack/res/lang/es.txt</file>
+		<file alias="lang/qt/es.txt">lang/es.txt</file>
+		<file alias="lang/fr.txt">../mptrack/res/lang/fr.txt</file>
+		<file alias="lang/qt/fr.txt">lang/fr.txt</file>
+		<file alias="lang/ja.txt">../mptrack/res/lang/ja.txt</file>
+		<file alias="lang/qt/ja.txt">lang/ja.txt</file>
+		<file alias="lang/pl.txt">../mptrack/res/lang/pl.txt</file>
+		<file alias="lang/qt/pl.txt">lang/pl.txt</file>
+		<file alias="lang/pt.txt">../mptrack/res/lang/pt.txt</file>
+		<file alias="lang/qt/pt.txt">lang/pt.txt</file>
+		<file alias="lang/ru.txt">../mptrack/res/lang/ru.txt</file>
+		<file alias="lang/qt/ru.txt">lang/ru.txt</file>
+		<file alias="lang/uk.txt">../mptrack/res/lang/uk.txt</file>
+		<file alias="lang/qt/uk.txt">lang/uk.txt</file>
+		<file alias="lang/zh.txt">../mptrack/res/lang/zh.txt</file>
+		<file alias="lang/qt/zh.txt">lang/zh.txt</file>
+	</qresource>
+</RCC>

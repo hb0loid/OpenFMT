@@ -1,0 +1,9 @@
+# OpenFMT (Qt)
+All Files
+	Todos os ficheiros
+Drop a song here or press Ctrl+O
+	Largue uma música aqui ou prima Ctrl+O
+Recent Files
+	Ficheiros recentes
+Song
+	Música

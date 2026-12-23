@@ -12,6 +12,9 @@
 
 #if MPT_OS_WINDOWS
 #include <vector>
+#elif !defined(MPT_COMPILER_QUIRK_NO_FILESYSTEM)
+#include <filesystem>
+#include <system_error>
 #endif // MPT_OS_WINDOWS
 
 #if MPT_OS_WINDOWS
@@ -143,6 +146,77 @@ public:
 			return false;
 		}
 		return true;
+	}
+
+}; // class fs
+
+
+
+using native_fs = fs<mpt::native_path>;
+
+
+
+#elif !defined(MPT_COMPILER_QUIRK_NO_FILESYSTEM)
+
+
+
+template <>
+class fs<mpt::native_path> {
+
+
+
+private:
+
+	static std::filesystem::path to_std(const mpt::native_path & path) {
+		return std::filesystem::path(path.AsNative().c_str());
+	}
+
+
+
+public:
+
+	// Verify if this path represents a valid directory on the file system.
+	bool is_directory(const mpt::native_path & path) {
+		std::error_code ec;
+		return std::filesystem::is_directory(to_std(path), ec);
+	}
+
+	// Verify if this path exists and is a file on the file system.
+	bool is_file(const mpt::native_path & path) {
+		std::error_code ec;
+		const std::filesystem::file_status status = std::filesystem::status(to_std(path), ec);
+		return std::filesystem::exists(status) && !std::filesystem::is_directory(status);
+	}
+
+	// Verify that a path exists (no matter what type)
+	bool exists(const mpt::native_path & path) {
+		std::error_code ec;
+		return std::filesystem::exists(to_std(path), ec);
+	}
+
+	mpt::native_path absolute(const mpt::native_path & path) {
+		std::error_code ec;
+		const std::filesystem::path result = std::filesystem::absolute(to_std(path), ec);
+		return ec ? path : mpt::native_path::FromNative(mpt::native_path::raw_path_type(result.native().begin(), result.native().end()));
+	}
+
+	// Deletes a complete directory tree. Handle with EXTREME care.
+	// Returns false if any file could not be removed and aborts as soon as it
+	// encounters any error. path must be absolute.
+	bool delete_tree(mpt::native_path path) {
+		const std::filesystem::path directory = to_std(path);
+		if (!directory.is_absolute()) {
+			return false;
+		}
+		if (!exists(path)) {
+			return true;
+		}
+		if (!is_directory(path)) {
+			return false;
+		}
+		std::error_code ec;
+		std::filesystem::remove_all(directory, ec);
+		return !ec;
 	}
 
 }; // class fs

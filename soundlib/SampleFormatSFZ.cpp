@@ -12,10 +12,13 @@
 #include "Sndfile.h"
 #ifdef MODPLUG_TRACKER
 #include "../mptrack/TrackerSettings.h"
+#endif // MODPLUG_TRACKER
+#ifdef MPT_EXTERNAL_SAMPLES
 #include "mpt/io_file/inputfile.hpp"
 #include "mpt/io_file_read/inputfile_filecursor.hpp"
+#include "../common/FileReader.h"
 #include "../common/mptFileIO.h"
-#endif // MODPLUG_TRACKER
+#endif // MPT_EXTERNAL_SAMPLES
 #ifndef MODPLUG_NO_FILESAVE
 #include "mpt/io_file/outputfile.hpp"
 #include "../common/mptFileIO.h"
@@ -27,6 +30,7 @@
 #include "mpt/base/numbers.hpp"
 #include "mpt/parse/parse.hpp"
 
+#include <cfloat>
 #include <functional>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -658,7 +662,7 @@ bool CSoundFile::ReadSFZInstrument(INSTRUMENTINDEX nInstr, FileReader &file)
 				{
 					if(filenameU8.find(':') == std::string::npos)
 						filename = file.GetOptionalFileName().value_or(P_("")).GetDirectoryWithDrive() + filename;
-					filename = filename.Simplify();
+					filename = mpt::FindStoredPath(filename.Simplify());
 					// Avoid recursive #include
 					if(std::find_if(files.begin(), files.end(), [&filename](const SFZInputFile &f) { return f.file.GetOptionalFileName().value_or(P_("")) == filename; }) == files.end())
 					{
@@ -832,7 +836,7 @@ bool CSoundFile::ReadSFZInstrument(INSTRUMENTINDEX nInstr, FileReader &file)
 			{
 				filename = file.GetOptionalFileName().value_or(P_("")).GetDirectoryWithDrive() + filename;
 			}
-			filename = filename.Simplify();
+			filename = mpt::FindStoredPath(filename.Simplify());
 			SetSamplePath(smp, filename);
 			mpt::IO::InputFile f(filename, SettingCacheCompleteFileBeforeLoading());
 			FileReader smpFile = GetFileReader(f);

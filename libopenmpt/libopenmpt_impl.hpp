@@ -163,6 +163,7 @@ protected:
 	bool has_subsongs_inited() const;
 	void ctor( const std::map< std::string, std::string > & ctls );
 	void load( const OpenMPT::FileCursor & file, const std::map< std::string, std::string > & ctls );
+	module_impl( const OpenMPT::FileCursor & file, std::unique_ptr<log_interface> log, const std::map< std::string, std::string > & ctls );
 	bool is_loaded() const;
 	std::size_t read_wrapper( std::size_t count, std::int16_t * left, std::int16_t * right, std::int16_t * rear_left, std::int16_t * rear_right );
 	std::size_t read_wrapper( std::size_t count, float * left, float * right, float * rear_left, float * rear_right );

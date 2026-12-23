@@ -10,6 +10,12 @@
 
 #include "stdafx.h"
 #include "Loaders.h"
+#ifdef MPT_EXTERNAL_SAMPLES
+#include "../common/mptFileIO.h"
+#include "mpt/fs/fs.hpp"
+#include "mpt/io_file/inputfile.hpp"
+#include "mpt/io_file_read/inputfile_filecursor.hpp"
+#endif // MPT_EXTERNAL_SAMPLES
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -147,7 +153,7 @@ bool CSoundFile::ReadFTM(FileReader &file, ModLoadingFlags loadFlags)
 			if(const auto moduleFilename = file.GetOptionalFileName())
 			{
 				// Try to load the sample directly, so that we can retain IFF loop points, octave selection and raw samples
-				mpt::IO::InputFile f(moduleFilename->GetDirectoryWithDrive() + filename, SettingCacheCompleteFileBeforeLoading());
+				mpt::IO::InputFile f(mpt::FindStoredPath(moduleFilename->GetDirectoryWithDrive() + filename), SettingCacheCompleteFileBeforeLoading());
 				if(f.IsValid())
 				{
 					FileReader sampleFile = GetFileReader(f);

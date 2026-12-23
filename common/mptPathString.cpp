@@ -12,6 +12,13 @@
 
 #include <vector>
 
+#if defined(MPT_EXTERNAL_SAMPLES) && !MPT_OS_WINDOWS
+#include <algorithm>
+#include <cwctype>
+#include <filesystem>
+#include <system_error>
+#endif
+
 #if defined(MODPLUG_TRACKER) && MPT_OS_WINDOWS
 #include <tchar.h>
 #endif
@@ -89,6 +96,77 @@ mpt::PathString RelativePathToAbsolute(const mpt::PathString &path, const mpt::P
 
 
 #endif // MODPLUG_TRACKER && MPT_OS_WINDOWS
+
+
+
+#if defined(MPT_EXTERNAL_SAMPLES) && !MPT_OS_WINDOWS
+
+
+
+static bool SameNameNoCase(const std::string &a, const std::string &b)
+{
+	const std::wstring wideA = mpt::ToWide(mpt::Charset::UTF8, a), wideB = mpt::ToWide(mpt::Charset::UTF8, b);
+	return std::equal(wideA.begin(), wideA.end(), wideB.begin(), wideB.end(), [](wchar_t x, wchar_t y) { return x == y || std::towlower(x) == std::towlower(y); });
+}
+
+
+static mpt::PathString PathFromStd(const std::string &path)
+{
+	return mpt::PathString::FromNative(RawPathString(path.begin(), path.end()));
+}
+
+
+mpt::PathString FindStoredPath(const mpt::PathString &path)
+{
+	std::error_code ec;
+	std::string native = path.AsNative().c_str();
+	if(native.empty() || std::filesystem::exists(native, ec))
+		return path;
+	std::replace(native.begin(), native.end(), '\\', '/');
+	if(std::filesystem::exists(native, ec))
+		return PathFromStd(native);
+
+	// Спускаемся по одной папке: точное имя, а без него — такое же с другими буквами.
+	std::filesystem::path found;
+	for(const std::filesystem::path &part : std::filesystem::path(native))
+	{
+		const std::filesystem::path next = found / part;
+		if(std::filesystem::exists(next, ec))
+		{
+			found = next;
+			continue;
+		}
+		std::filesystem::path match;
+		for(std::filesystem::directory_iterator it(found.empty() ? std::filesystem::path(".") : found, ec), end; !ec && it != end; it.increment(ec))
+		{
+			// Из нескольких подходящих — первое по алфавиту: порядок на диске случаен.
+			const std::filesystem::path name = it->path().filename();
+			if(SameNameNoCase(name.native(), part.native()) && (match.empty() || name < match))
+				match = name;
+		}
+		if(match.empty())
+			return path;
+		found /= match;
+	}
+	return PathFromStd(found.native());
+}
+
+
+// Convert a path that is relative to "&relativeTo" to an absolute path.
+mpt::PathString RelativePathToAbsolute(const mpt::PathString &path, const mpt::PathString &relativeTo)
+{
+	const RawPathString &native = path.AsNative();
+	if(native.empty() || relativeTo.empty() || native[0] == '/')
+		return path;
+	// Paths with a drive letter or a leading backslash have no counterpart here.
+	if(native[0] == '\\' || (native.length() >= 2 && native[1] == ':'))
+		return path;
+	return FindStoredPath(relativeTo + path);
+}
+
+
+
+#endif // MPT_EXTERNAL_SAMPLES && !MPT_OS_WINDOWS
 
 
 

@@ -160,6 +160,12 @@
 #if defined(LIBOPENMPT_BUILD_TEST)
 #define ENABLE_TESTS
 #define MPT_ENABLE_PLAYBACK_TRACE
+#elif defined(OPENFMT_QT)
+// OpenFMT: движок для окна на Qt (папка qt) — с доступом к файлам, как у трекера.
+// Сохранения в этом окне пока нет.
+#define MPT_EXTERNAL_SAMPLES
+#define MPT_ENABLE_CHARSET_LOCALE
+#define MODPLUG_NO_FILESAVE
 #else
 #define MODPLUG_NO_FILESAVE
 #endif

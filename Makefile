@@ -100,6 +100,12 @@
 #
 #  USE_ALLEGRO42=1  Use liballegro 4.2 (DJGPP only)
 #
+# Build flags for OpenFMT for Linux (provide on each `make` invocation)
+#  (defaults are 0):
+#
+#  QT=1             Build bin/openfmt, the native window (needs Qt 6 and PulseAudio);
+#                   `make QT=1 install-openfmt` installs it with its icon and file types
+#
 # Build flags for libopenmpt examples and openmpt123
 #  (provide on each `make` invocation)
 #  (defaults are 0):
@@ -1421,6 +1427,14 @@ LDLIBS_OPENMPT123   += $(LDLIBS_SDL2) $(LDLIBS_PORTAUDIO) $(LDLIBS_PULSEAUDIO) $
 	$(VERYSILENT)$(CC) -DLIBOPENMPT_BUILD_TEST $(CFLAGS) $(CPPFLAGS) $(TARGET_ARCH) -M -MT$@ $< > $*.test$(FLAVOUR_O).d
 	$(SILENT)$(COMPILE.c) -DLIBOPENMPT_BUILD_TEST $(OUTPUT_OPTION) $<
 
+%.qt$(FLAVOUR_O).o: %.cpp
+	$(INFO) [CXX] openfmt: $<
+	$(SILENT)$(COMPILE.cc) -DOPENFMT_QT $(CPPFLAGS_QT) -MMD -MT$@ -MF$*.qt$(FLAVOUR_O).d $(OUTPUT_OPTION) $<
+
+%.qt$(FLAVOUR_O).o: %.c
+	$(INFO) [CC] openfmt: $<
+	$(SILENT)$(COMPILE.c) -DOPENFMT_QT -MMD -MT$@ -MF$*.qt$(FLAVOUR_O).d $(OUTPUT_OPTION) $<
+
 %.openmpt123$(FLAVOUR_O).o: %.cpp
 	$(INFO) [CXX] openmpt123: $<
 	$(VERYSILENT)$(CXX) $(CXXFLAGS) $(CPPFLAGS) $(CPPFLAGS_OPENMPT123) $(TARGET_ARCH) -M -MT$@ $< > $*.openmpt123$(FLAVOUR_O).d
@@ -1732,6 +1746,27 @@ endif
 endif
 endif
 
+# OpenFMT for Linux: the engine is compiled a second time, with file access
+# (external samples, libraries next to the song), and linked into the program.
+ifeq ($(QT),1)
+ifneq ($(shell $(PKG_CONFIG)$(TOOLCHAIN_SUFFIX) --exists Qt6Widgets libpulse && echo yes),yes)
+$(error QT=1 needs Qt 6 (Qt6Widgets) and PulseAudio (libpulse))
+endif
+QT_TOOLS := $(shell $(PKG_CONFIG)$(TOOLCHAIN_SUFFIX) --variable=libexecdir Qt6Core)
+CPPFLAGS_QT := $(patsubst -I%,-isystem %,$(shell $(PKG_CONFIG)$(TOOLCHAIN_SUFFIX) --cflags Qt6Widgets libpulse)) -DQT_NO_KEYWORDS
+LDLIBS_QT := $(shell $(PKG_CONFIG)$(TOOLCHAIN_SUFFIX) --libs Qt6Widgets libpulse)
+QT_BUILD := bin/$(FLAVOUR_DIR)qt
+QT_GENERATED := $(patsubst qt/%.h,$(QT_BUILD)/moc_%.cpp,$(shell grep -l Q_OBJECT qt/*.h)) $(QT_BUILD)/qrc_openfmt.cpp
+QT_OBJECTS := $(LIBOPENMPT_OBJECTS)
+QT_CXX_SOURCES := $(sort $(wildcard qt/*.cpp)) $(QT_GENERATED) $(LIBOPENMPT_CXX_SOURCES)
+QT_C_SOURCES := $(LIBOPENMPT_C_SOURCES)
+QT_OBJECTS += $(QT_CXX_SOURCES:.cpp=.qt$(FLAVOUR_O).o) $(QT_C_SOURCES:.c=.qt$(FLAVOUR_O).o)
+$(QT_C_SOURCES:.c=.qt$(FLAVOUR_O).o) : CFLAGS+=$(CFLAGS_SILENT)
+ALL_OBJECTS += $(QT_OBJECTS)
+ALL_DEPENDS += $(QT_OBJECTS:$(FLAVOUR_O).o=$(FLAVOUR_O).d)
+MISC_OUTPUTS += $(QT_GENERATED)
+endif
+
 LIBOPENMPT_OBJECTS += $(LIBOPENMPT_CXX_SOURCES:.cpp=$(FLAVOUR_O).o) $(LIBOPENMPT_C_SOURCES:.c=$(FLAVOUR_O).o)
 LIBOPENMPT_DEPENDS = $(LIBOPENMPT_OBJECTS:$(FLAVOUR_O).o=$(FLAVOUR_O).d)
 ALL_OBJECTS += $(LIBOPENMPT_OBJECTS)
@@ -1863,6 +1898,9 @@ OUTPUTS += bin/$(FLAVOUR_DIR)xmp-openmpt$(SOSUFFIX)
 endif
 ifeq ($(OPENMPT123),1)
 OUTPUTS += bin/$(FLAVOUR_DIR)openmpt123$(EXESUFFIX)
+endif
+ifeq ($(QT),1)
+OUTPUTS += bin/$(FLAVOUR_DIR)openfmt$(EXESUFFIX)
 endif
 ifeq ($(EXAMPLES),1)
 ifeq ($(NO_PORTAUDIO),1)
@@ -2024,6 +2062,18 @@ bin/$(FLAVOUR_DIR)libopenmpt.pc:
 	$(VERYSILENT)echo 'Libs.private: $(PC_LIBS_PRIVATE)' >> $@.tmp
 	$(VERYSILENT)echo 'Cflags: -I$${includedir}' >> $@.tmp
 	$(VERYSILENT)mv $@.tmp $@
+
+ifeq ($(QT),1)
+.PHONY: install-openfmt
+install-openfmt: bin/$(FLAVOUR_DIR)openfmt$(EXESUFFIX)
+	$(INSTALL_MAKE_DIR) $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/share/applications $(DESTDIR)$(PREFIX)/share/mime/packages $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps
+	$(INSTALL_PROGRAM) bin/$(FLAVOUR_DIR)openfmt$(EXESUFFIX) $(DESTDIR)$(PREFIX)/bin/openfmt$(EXESUFFIX)
+	sed 's|^Exec=openfmt|Exec=$(PREFIX)/bin/openfmt|' qt/openfmt.desktop > $(DESTDIR)$(PREFIX)/share/applications/openfmt.desktop
+	$(INSTALL_DATA) qt/openfmt-mime.xml $(DESTDIR)$(PREFIX)/share/mime/packages/openfmt.xml
+	$(INSTALL_DATA) qt/openfmt.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/openfmt.png
+	-update-mime-database $(DESTDIR)$(PREFIX)/share/mime
+	-update-desktop-database $(DESTDIR)$(PREFIX)/share/applications
+endif
 
 .PHONY: install
 install: $(OUTPUTS)
@@ -2551,6 +2601,22 @@ endif
 	#cp bin/$(FLAVOUR_DIR)in_openmpt.dll                 bin/$(FLAVOUR_DIR)dist-retro-win95/libopenmpt-$(DIST_LIBOPENMPT_VERSION)/Winamp5/in_openmpt.dll
 	#cp bin/$(FLAVOUR_DIR)in_openmpt_wa2.dll             bin/$(FLAVOUR_DIR)dist-retro-win95/libopenmpt-$(DIST_LIBOPENMPT_VERSION)/Winamp2/in_openmpt_wa2.dll
 	cd bin/$(FLAVOUR_DIR)dist-retro-win95/libopenmpt-$(DIST_LIBOPENMPT_VERSION)/ && 7z a -tzip -mx=9 ../libopenmpt-$(DIST_LIBOPENMPT_VERSION).bin.retro.win95.zip *
+
+ifeq ($(QT),1)
+$(QT_BUILD)/moc_%.cpp: qt/%.h
+	$(INFO) [MOC] $<
+	$(SILENT)mkdir -p $(QT_BUILD)
+	$(SILENT)$(QT_TOOLS)/moc $(CPPFLAGS) -DQT_NO_KEYWORDS $< -o $@
+
+$(QT_BUILD)/qrc_openfmt.cpp: qt/openfmt.qrc $(wildcard mptrack/res/lang/*.txt) $(wildcard qt/lang/*.txt) mptrack/res/MPTRACK.ICO
+	$(INFO) [RCC] $<
+	$(SILENT)mkdir -p $(QT_BUILD)
+	$(SILENT)$(QT_TOOLS)/rcc --name openfmt $< -o $@
+
+bin/$(FLAVOUR_DIR)openfmt$(EXESUFFIX): $(QT_OBJECTS) $(LIBOPENMPT_LIBS)
+	$(INFO) [LD] $@
+	$(SILENT)$(LINK.cc) $(BIN_LDFLAGS) $(QT_OBJECTS) $(LIBOPENMPT_LIBS) $(LOADLIBES) $(LDLIBS) $(LDLIBS_QT) -o $@
+endif
 
 bin/$(FLAVOUR_DIR)libopenmpt.a: $(LIBOPENMPT_OBJECTS) $(LIBOPENMPT_LIBS)
 	$(INFO) [AR] $@

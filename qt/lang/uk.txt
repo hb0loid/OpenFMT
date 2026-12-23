@@ -1,0 +1,7 @@
+# OpenFMT (Qt)
+All Files
+	Усі файли
+Drop a song here or press Ctrl+O
+	Перетягніть пісню сюди або натисніть Ctrl+O
+Song
+	Пісня

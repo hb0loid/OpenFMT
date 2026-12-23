@@ -29,6 +29,12 @@
 
 #include "stdafx.h"
 #include "Loaders.h"
+#ifdef MPT_EXTERNAL_SAMPLES
+#include "../common/mptFileIO.h"
+#include "mpt/fs/fs.hpp"
+#include "mpt/io_file/inputfile.hpp"
+#include "mpt/io_file_read/inputfile_filecursor.hpp"
+#endif // MPT_EXTERNAL_SAMPLES
 #ifdef MPT_WITH_ZLIB
 #include "../common/zlib_helper.h"
 #include <zlib.h>
@@ -1393,7 +1399,7 @@ bool CSoundFile::Read2SF(FileReader &file, ModLoadingFlags loadFlags)
 		{
 			if(depth > 4)
 				return false;
-			const mpt::PathString path = dir + mpt::PathString::FromUnicode(mpt::ToUnicode(mpt::Charset::UTF8, name));
+			const mpt::PathString path = mpt::FindStoredPath(dir + mpt::PathString::FromUnicode(mpt::ToUnicode(mpt::Charset::UTF8, name)));
 			if(!mpt::native_fs{}.is_file(path))
 				return false;
 			mpt::IO::InputFile f{path, SettingCacheCompleteFileBeforeLoading()};

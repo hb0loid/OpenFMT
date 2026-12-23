@@ -27,6 +27,7 @@
 #include "mpt/io_file/inputfile.hpp"
 #include "mpt/io_file_read/inputfile_filecursor.hpp"
 #include "../common/mptPathString.h"
+#include "../common/mptFileIO.h"
 #endif  // MPT_EXTERNAL_SAMPLES
 
 OPENMPT_NAMESPACE_BEGIN

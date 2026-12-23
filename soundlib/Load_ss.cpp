@@ -12,6 +12,12 @@
 
 #include "stdafx.h"
 #include "Loaders.h"
+#ifdef MPT_EXTERNAL_SAMPLES
+#include "../common/mptFileIO.h"
+#include "mpt/fs/fs.hpp"
+#include "mpt/io_file/inputfile.hpp"
+#include "mpt/io_file_read/inputfile_filecursor.hpp"
+#endif // MPT_EXTERNAL_SAMPLES
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -391,7 +397,7 @@ bool CSoundFile::ReadSS(FileReader &file, ModLoadingFlags loadFlags)
 		if(m_szNames[smp].empty())
 			continue;
 
-		const mpt::PathString instrPath = baseDir + mpt::PathString::FromUnicode(mpt::ToUnicode(m_modFormat.charset, m_szNames[smp]));
+		const mpt::PathString instrPath = mpt::FindStoredPath(baseDir + mpt::PathString::FromUnicode(mpt::ToUnicode(m_modFormat.charset, m_szNames[smp])));
 		if(!mpt::native_fs{}.is_file(instrPath))
 			continue;
 

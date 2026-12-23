@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+	<mime-type type="audio/x-openfmt">
+		<comment>Tracker or chip music</comment>
+		<comment xml:lang="ru">Трекерная или чиповая музыка</comment>
+		<magic priority="60">
+			<match type="string" offset="0" value="SNES-SPC700 Sound File Data"/>
+		</magic>
+		<glob pattern="*.fmt"/>
+		<glob pattern="*.fur"/>
+		<glob pattern="*.dmf"/>
+		<glob pattern="*.ftm"/>
+		<glob pattern="*.0cc"/>
+		<glob pattern="*.mptm"/>
+		<glob pattern="*.vgm"/>
+		<glob pattern="*.vgz"/>
+		<glob pattern="*.usf"/>
+		<glob pattern="*.miniusf"/>
+		<glob pattern="*.2sf"/>
+		<glob pattern="*.mini2sf"/>
+		<glob pattern="*.spc" weight="60"/>
+	</mime-type>
+</mime-info>
