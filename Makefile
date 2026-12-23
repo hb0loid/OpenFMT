@@ -2608,7 +2608,7 @@ $(QT_BUILD)/moc_%.cpp: qt/%.h
 	$(SILENT)mkdir -p $(QT_BUILD)
 	$(SILENT)$(QT_TOOLS)/moc $(CPPFLAGS) -DQT_NO_KEYWORDS $< -o $@
 
-$(QT_BUILD)/qrc_openfmt.cpp: qt/openfmt.qrc $(wildcard mptrack/res/lang/*.txt) $(wildcard qt/lang/*.txt) mptrack/res/MPTRACK.ICO
+$(QT_BUILD)/qrc_openfmt.cpp: qt/openfmt.qrc $(wildcard mptrack/res/lang/*.txt) $(wildcard qt/lang/*.txt) mptrack/res/MPTRACK.ICO mptrack/res/view_pat.bmp
 	$(INFO) [RCC] $<
 	$(SILENT)mkdir -p $(QT_BUILD)
 	$(SILENT)$(QT_TOOLS)/rcc --name openfmt $< -o $@

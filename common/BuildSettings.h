@@ -23,6 +23,11 @@
 
 
 
+// OpenFMT: вид каналов в паттерне (цвет и ширина) нужен трекеру и окну на Qt.
+#if defined(MODPLUG_TRACKER) || defined(OPENFMT_QT)
+#define OPENFMT_CHANNEL_LOOK
+#endif
+
 #if defined(MODPLUG_TRACKER) && defined(LIBOPENMPT_BUILD)
 #error "either MODPLUG_TRACKER or LIBOPENMPT_BUILD has to be defined"
 #elif defined(MODPLUG_TRACKER)

@@ -751,7 +751,7 @@ bool CSoundFile::CreateInternal(FileReader file, ModLoadingFlags loadFlags)
 
 	m_pModSpecs = &GetModSpecifications(GetBestSaveFormat());
 
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 	// Ширина каналов не записана в файле: показываем столько колонок
 	// эффектов, сколько в канале реально занято (ни одной, если эффектов нет).
 	if(!m_effectColumnsFromFile)

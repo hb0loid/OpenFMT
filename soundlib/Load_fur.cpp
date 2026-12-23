@@ -3943,7 +3943,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		// Чётное: в файле модуля громкость хранится с половинной точностью.
 		m_nDefaultGlobalVolume = static_cast<uint16>(std::lround(std::clamp(song.master, 0.0f, 1.0f) * (MAX_GLOBAL_VOLUME / 2)) * 2);
 	}
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 	// Цвет шапки канала по микросхеме. Радужная раскладка OpenMPT красит каналы
 	// по именам, а у нас все имена разные, поэтому получался бледный градиент,
 	// в котором соседние чипы не отличить. Здесь каждое семейство берёт свой
@@ -3976,7 +3976,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		if(timing)
 			ChnSettings[static_cast<CHANNELINDEX>(voices.size())].color = 0x909090;
 	}
-#endif  // MODPLUG_TRACKER
+#endif  // OPENFMT_CHANNEL_LOOK
 	for(CHANNELINDEX c = 0; c < voices.size(); c++)
 		ChnSettings[c].szName = channelNames[c];
 	if(timing)

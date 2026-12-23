@@ -13,6 +13,8 @@
 #include "../libopenmpt/libopenmpt_internal.h"
 #include "../libopenmpt/libopenmpt.hpp"
 #include "../libopenmpt/libopenmpt_impl.hpp"
+#include "../mptrack/PatternColors.h"
+#include "../soundlib/OPL.h"
 #include "../soundlib/Sndfile.h"
 
 #include <algorithm>
@@ -46,6 +48,67 @@ public:
 
 	Engine::CSoundFile &Module() { return *m_sndFile; }
 
+	// Поставить песню на строку. Счёт до неё идёт с начала подпесни и у длинных
+	// песен заметен, поэтому обычно он один. Возвращает, сменилась ли подпесня.
+	bool MoveTo(int order, int row)
+	{
+		// Время строки от начала подпесни, −1 — подпесня до неё не доходит. Движок
+		// тогда ищет строку в остальных и начинает счёт заново: ответ не один. Подпесня
+		// может и сама перейти в другую, но это уже за её концом.
+		const auto count = [&](const subsong_data &subsong, Engine::enmGetLengthResetMode mode)
+		{
+			const auto lengths = m_sndFile->GetLength(mode, Engine::GetLengthTarget(static_cast<Engine::ORDERINDEX>(order), static_cast<Engine::ROWINDEX>(row)).StartPos(static_cast<Engine::SEQUENCEINDEX>(subsong.sequence), static_cast<Engine::ORDERINDEX>(subsong.start_order), static_cast<Engine::ROWINDEX>(subsong.start_row)));
+			return (lengths.size() == 1 && lengths.back().targetReached && lengths.back().duration <= subsong.duration) ? lengths.back().duration : -1.0;
+		};
+		const auto place = [&](const subsong_data &subsong)
+		{
+			m_sndFile->SetCurrentOrder(static_cast<Engine::ORDERINDEX>(order));
+			const double seconds = count(subsong, m_ctl_seek_sync_samples ? Engine::eAdjustSamplePositions : Engine::eAdjust);  // Тянущиеся ноты звучат и после перехода
+			m_sndFile->m_PlayState.m_nCurrentOrder = m_sndFile->m_PlayState.m_nNextOrder = static_cast<Engine::ORDERINDEX>(order);
+			m_sndFile->m_PlayState.m_nNextRow = static_cast<Engine::ROWINDEX>(row);
+			m_sndFile->m_PlayState.m_nTickCount = Engine::CSoundFile::TICKS_ROW_FINISHED;
+			m_currentPositionSeconds = std::max(0.0, seconds);
+			return seconds >= 0.0;
+		};
+		// Сперва выбранная подпесня, потом остальные с тем же списком порядков.
+		const int selected = std::max(0, static_cast<int>(m_current_subsong)), sequence = m_sndFile->Order.GetCurrentSequenceIndex();
+		if(place(m_subsongs[selected]))
+			return false;
+		for(int i = 0; i < static_cast<int>(m_subsongs.size()); i++)
+		{
+			if(i == selected || m_subsongs[i].sequence != sequence || count(m_subsongs[i], Engine::eNoAdjust) < 0.0)
+				continue;
+			select_subsong(i);
+			place(m_subsongs[i]);
+			return true;
+		}
+		// Сама песня сюда не доходит, времени у этой строки нет.
+		return false;
+	}
+
+	void Mute(int channel, bool mute)
+	{
+		const auto set = [&](Engine::CHANNELINDEX voice)
+		{
+			auto &flags = m_sndFile->m_PlayState.Chn[voice].dwFlags;
+			flags.reset(Engine::CHN_MUTE | Engine::CHN_SYNCMUTE);
+			if(!mute)
+				return;
+			flags.set(Engine::CSoundFile::GetChannelMuteFlag());
+			if(m_sndFile->m_opl)
+				m_sndFile->m_opl->NoteCut(voice);
+		};
+		const auto index = static_cast<Engine::CHANNELINDEX>(channel);
+		m_sndFile->ChnSettings[index].dwFlags.set(Engine::CHN_MUTE, mute);
+		set(index);
+		// И ноты, оставшиеся от прежних инструментов канала.
+		for(Engine::CHANNELINDEX voice = m_sndFile->GetNumChannels(); voice < Engine::MAX_CHANNELS; voice++)
+		{
+			if(m_sndFile->m_PlayState.Chn[voice].nMasterChn == index + 1u)
+				set(voice);
+		}
+	}
+
 	double LoopStart()
 	{
 		const auto subsong = get_selected_subsong();
@@ -78,7 +141,9 @@ std::shared_ptr<Song> Player::Load(const std::string &path, SongInfo &info, std:
 			return nullptr;
 		}
 		auto song = std::make_shared<Song>(Engine::GetFileReader(input));
-		const Engine::CSoundFile &engine = song->Module();
+		Engine::CSoundFile &engine = song->Module();
+		if(auto &channels = engine.ChnSettings; std::none_of(channels.begin(), channels.end(), [](const auto &settings) { return settings.color != Engine::ModChannelSettings::INVALID_COLOR; }))
+			Engine::AssignChannelColors(channels, 0, channels.size(), false);
 		const auto text = [&engine](const std::string &from) { return Engine::mpt::ToCharset(Engine::mpt::Charset::UTF8, engine.GetCharsetInternal(), from); };
 		info = {};
 		info.title = song->get_metadata("title");
@@ -131,8 +196,7 @@ void Player::SetSong(std::shared_ptr<Song> song)
 		{
 			m_song->Module().m_channelScopes = m_scopes.get();
 			m_song->set_repeat_count(m_loop ? -1 : 0);
-			m_duration = m_song->get_duration_seconds();
-			m_loopStart = m_song->LoopStart();
+			ReadLength();
 		}
 		AfterMove();
 	}
@@ -140,9 +204,24 @@ void Player::SetSong(std::shared_ptr<Song> song)
 }
 
 
+SongPatterns Player::Patterns() const
+{
+	return m_song ? SongPatterns(&m_song->Module()) : SongPatterns();
+}
+
+
+// Замок уже взят.
+void Player::ReadLength()
+{
+	m_duration = m_song->get_duration_seconds();
+	m_loopStart = m_song->LoopStart();
+}
+
+
 // Замок уже взят.
 void Player::AfterMove()
 {
+	m_moves++;
 	m_placed = {};
 	if(m_song)
 	{
@@ -202,6 +281,31 @@ void Player::Seek(double seconds)
 }
 
 
+void Player::Seek(int order, int row)
+{
+	std::lock_guard lock(m_mutex);
+	if(!m_song || row < 0 || row >= Patterns().Rows(Patterns().PatternAt(order)))
+		return;
+	m_finished.store(false);
+	if(m_song->MoveTo(order, row))
+		ReadLength();
+	m_gain = 0.0f;
+	AfterMove();
+	// До первого звука оттуда движок ещё не знает, что стоит на новой строке.
+	m_placed.order = order;
+	m_placed.pattern = Patterns().PatternAt(order);
+	m_placed.row = row;
+}
+
+
+void Player::Mute(int channel, bool mute)
+{
+	std::lock_guard lock(m_mutex);
+	if(m_song && channel >= 0 && channel < Patterns().Channels())
+		m_song->Mute(channel, mute);
+}
+
+
 void Player::SelectSubsong(int subsong)
 {
 	Pause();
@@ -210,8 +314,7 @@ void Player::SelectSubsong(int subsong)
 	if(!m_song || subsong < 0 || subsong >= m_song->get_num_subsongs())
 		return;
 	m_song->select_subsong(subsong);
-	m_duration = m_song->get_duration_seconds();
-	m_loopStart = m_song->LoopStart();
+	ReadLength();
 	m_scopes->Clear();
 	AfterMove();
 }
@@ -239,32 +342,45 @@ double Player::Wrap(double seconds) const
 Player::Place Player::Heard() const
 {
 	const uint32_t count = m_numMarks.load(std::memory_order_acquire);
-	const double heard = m_output.HeardFrame();
-	for(uint32_t back = 1; back < NumMarks && back <= count; back++)
+	double heard = m_output.HeardFrame();
+	const Mark *chunk = nullptr, *row = nullptr;
+	for(uint32_t back = 1; back < NumMarks && back <= count && !row; back++)
 	{
 		const uint32_t index = count - back;
 		if(static_cast<int32_t>(index - m_placedAt) < 0)
 			break;
 		const Mark &mark = m_marks[index % NumMarks];
-		const int64_t frame = mark.frame.load(std::memory_order_acquire);
-		if(frame > heard)
-			continue;
-		Place place;
-		const double since = std::min((heard - static_cast<double>(frame)) / AudioOutput::SampleRate, static_cast<double>(Chunk) / AudioOutput::SampleRate);
-		place.seconds = Wrap(mark.seconds.load(std::memory_order_relaxed) + std::max(0.0, since));
-		place.order = mark.order.load(std::memory_order_relaxed);
-		place.pattern = mark.pattern.load(std::memory_order_relaxed);
-		place.row = mark.row.load(std::memory_order_relaxed);
-		place.speed = mark.speed.load(std::memory_order_relaxed);
-		place.tempo = mark.tempo.load(std::memory_order_relaxed);
-		if(IsPlaying())
+		if(!chunk)
 		{
-			place.left = mark.left.load(std::memory_order_relaxed);
-			place.right = mark.right.load(std::memory_order_relaxed);
+			const auto start = static_cast<double>(mark.frame.load(std::memory_order_acquire));
+			if(start > heard)
+				continue;
+			chunk = &mark;
+			heard = std::min(heard, start + static_cast<double>(Chunk));  // Дальше этого куска — тишина паузы
 		}
-		return place;
+		// Место записано на конец куска. Если строка сменилась внутри него и
+		// начало новой ещё не прозвучало, слышна прежняя.
+		if(mark.rowStart.load(std::memory_order_relaxed) <= heard)
+			row = &mark;
 	}
-	return m_placed;
+	if(!chunk)
+		return m_placed;
+	if(!row)
+		row = chunk;
+	Place place;
+	place.seconds = Wrap(chunk->seconds.load(std::memory_order_relaxed) + (heard - static_cast<double>(chunk->frame.load(std::memory_order_relaxed))) / AudioOutput::SampleRate);
+	place.order = row->order.load(std::memory_order_relaxed);
+	place.pattern = row->pattern.load(std::memory_order_relaxed);
+	place.row = row->row.load(std::memory_order_relaxed);
+	place.rowPart = std::clamp((heard - row->rowStart.load(std::memory_order_relaxed)) / row->rowLength.load(std::memory_order_relaxed), 0.0, 1.0);
+	place.speed = row->speed.load(std::memory_order_relaxed);
+	place.tempo = row->tempo.load(std::memory_order_relaxed);
+	if(IsPlaying())
+	{
+		place.left = chunk->left.load(std::memory_order_relaxed);
+		place.right = chunk->right.load(std::memory_order_relaxed);
+	}
+	return place;
 }
 
 
@@ -316,6 +432,11 @@ void Player::Render(float *out, size_t frames, int64_t at)
 			mark.row.store(m_song->get_current_row(), std::memory_order_relaxed);
 			mark.speed.store(m_song->get_current_speed(), std::memory_order_relaxed);
 			mark.tempo.store(static_cast<float>(m_song->get_current_tempo2()), std::memory_order_relaxed);
+			// Начало строки — от её тиков, как CMainFrame::GetPlayPosition в трекере.
+			const Engine::PlayState &state = m_song->Module().m_PlayState;
+			const double tick = state.m_nSamplesPerTick, inRow = (state.m_nTickCount + 1.0) * tick - static_cast<double>(state.SamplesLeftInTick());
+			mark.rowStart.store(static_cast<double>(at + static_cast<int64_t>(done + read)) - inRow, std::memory_order_relaxed);
+			mark.rowLength.store(std::max(1.0, tick * state.TicksOnRow()), std::memory_order_relaxed);
 			mark.left.store(left, std::memory_order_relaxed);
 			mark.right.store(right, std::memory_order_relaxed);
 			m_numMarks.store(index + 1, std::memory_order_release);

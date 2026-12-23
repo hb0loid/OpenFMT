@@ -780,46 +780,17 @@ bool CModDoc::SetDefaultChannelColors(CHANNELINDEX minChannel, CHANNELINDEX maxC
 	LimitMax(maxChannel, GetNumChannels());
 	if(maxChannel < minChannel)
 		std::swap(minChannel, maxChannel);
+	const DefaultChannelColors colors = TrackerSettings::Instance().defaultRainbowChannelColors;
+	if(colors != DefaultChannelColors::NoColors)
+		return AssignChannelColors(m_SndFile.ChnSettings, minChannel, maxChannel, colors == DefaultChannelColors::Rainbow);
+
 	bool modified = false;
-	if(TrackerSettings::Instance().defaultRainbowChannelColors != DefaultChannelColors::NoColors)
+	for(CHANNELINDEX i = minChannel; i < maxChannel; i++)
 	{
-		const bool rainbow = TrackerSettings::Instance().defaultRainbowChannelColors == DefaultChannelColors::Rainbow;
-		CHANNELINDEX numGroups = 0;
-		if(rainbow)
+		if(m_SndFile.ChnSettings[i].color != ModChannelSettings::INVALID_COLOR)
 		{
-			for(CHANNELINDEX i = minChannel + 1u; i < maxChannel; i++)
-			{
-				if(m_SndFile.ChnSettings[i].szName.empty() || m_SndFile.ChnSettings[i].szName != m_SndFile.ChnSettings[i - 1].szName)
-					numGroups++;
-			}
-		}
-		const double hueFactor = rainbow ? (1.5 * mpt::numbers::pi) / std::max(1, numGroups - 1) : 1000.0;  // Three quarters of the color wheel, red to purple
-		for(CHANNELINDEX i = minChannel, group = minChannel; i < maxChannel; i++)
-		{
-			if(i > minChannel && (m_SndFile.ChnSettings[i].szName.empty() || m_SndFile.ChnSettings[i].szName != m_SndFile.ChnSettings[i - 1].szName))
-				group++;
-			const double hue = group * hueFactor;  // 0...2pi
-			const double saturation = 0.3;         // 0...2/3
-			const double brightness = 1.2;         // 0...4/3
-			const double r = brightness * (1 + saturation * (std::cos(hue) - 1.0));
-			const double g = brightness * (1 + saturation * (std::cos(hue - 2.09439) - 1.0));
-			const double b = brightness * (1 + saturation * (std::cos(hue + 2.09439) - 1.0));
-			const auto color = RGB(mpt::saturate_round<uint8>(r * 255), mpt::saturate_round<uint8>(g * 255), mpt::saturate_round<uint8>(b * 255));
-			if(m_SndFile.ChnSettings[i].color != color)
-			{
-				m_SndFile.ChnSettings[i].color = color;
-				modified = true;
-			}
-		}
-	} else
-	{
-		for(CHANNELINDEX i = minChannel; i < maxChannel; i++)
-		{
-			if(m_SndFile.ChnSettings[i].color != ModChannelSettings::INVALID_COLOR)
-			{
-				m_SndFile.ChnSettings[i].color = ModChannelSettings::INVALID_COLOR;
-				modified = true;
-			}
+			m_SndFile.ChnSettings[i].color = ModChannelSettings::INVALID_COLOR;
+			modified = true;
 		}
 	}
 	return modified;

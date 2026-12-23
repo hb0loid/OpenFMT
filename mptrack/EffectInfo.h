@@ -12,6 +12,7 @@
 
 #include "openmpt/all/BuildSettings.hpp"
 
+#include "EffectGroups.h"
 #include "modcommand.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -46,16 +47,9 @@ public:
 	// Check whether an effect is extended (with parameter nibbles)
 	bool IsExtendedEffect(UINT ndx) const;
 
-	// Разделы списка эффектов: в окнах эффекты идут по ним, а не одной кучей.
-	enum class EffectGroup : uint8
-	{
-		Pitch, Volume, Notes, Song, Control, Macros,
-		PSG, SSG, FM, FMExt, OPL, FamiTracker,
-		Other,
-		NumGroups
-	};
+	using EffectGroup = EffectGroups::EffectGroup;
 	EffectGroup GetEffectGroup(UINT ndx) const;
-	static EffectGroup GroupOfCommand(EffectCommand command);
+	static EffectGroup GroupOfCommand(EffectCommand command) { return EffectGroups::GroupOfCommand(command); }
 	static const TCHAR *GetEffectGroupName(EffectGroup group);
 	// Данные строки-заголовка раздела в выпадающем списке эффектов.
 	static constexpr DWORD_PTR GroupHeaderItem = static_cast<DWORD_PTR>(-2);

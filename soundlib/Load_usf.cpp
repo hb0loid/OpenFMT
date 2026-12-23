@@ -1843,7 +1843,7 @@ bool CSoundFile::ReadUSF(FileReader &file, ModLoadingFlags loadFlags)
 				}
 			}
 		}
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 		for(CHANNELINDEX c = 0; c < numChannels; c++)
 			ChnSettings[c].effectColumns = std::max<uint8>(used[c], 2);
 #else

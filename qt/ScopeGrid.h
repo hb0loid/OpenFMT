@@ -6,13 +6,9 @@
 
 #pragma once
 
-#include "../common/stdafx.h"
-#include "../mptrack/ScopeStabilizer.h"
-#include "../soundlib/ChannelScopes.h"
+#include "ScopePainter.h"
 
 #include <QWidget>
-#include <array>
-#include <bitset>
 #include <vector>
 
 class Player;
@@ -32,25 +28,20 @@ public:
 
 Q_SIGNALS:
 	void DoubleClicked();
+	void ChannelMenu(int channel, const QPoint &place);
 
 protected:
 	void paintEvent(QPaintEvent *) override;
 	void mouseDoubleClickEvent(QMouseEvent *) override { Q_EMIT DoubleClicked(); }
+	void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
-	static constexpr int MaxChannels = OPENMPT_NAMESPACE::ChannelScopes::Channels;
-
 	const Player &m_player;
 	std::vector<QString> m_labels;
 	QString m_hint;
-	std::vector<float> m_samples;
-	std::vector<QPoint> m_points;
-	std::array<OPENMPT_NAMESPACE::ScopeStabilizer, MaxChannels> m_stabilizers;
-	std::array<float, MaxChannels> m_gain{}, m_pan{};
-	std::bitset<MaxChannels> m_audible;
+	ScopePainter m_painter;
 	unsigned m_frames = 0;
 	double m_paintSeconds = 0.0;
 
 	std::vector<QRect> Cells(QSize client, double scale) const;
-	void DrawChannel(QPainter &painter, int channel, const QRect &cell, double heard, int lineWidth);
 };

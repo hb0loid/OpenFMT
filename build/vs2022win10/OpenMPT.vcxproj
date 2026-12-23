@@ -1754,6 +1754,7 @@
     <ClInclude Include="..\..\mptrack\DefaultKeyBindings.h" />
     <ClInclude Include="..\..\mptrack\DefaultVstEditor.h" />
     <ClInclude Include="..\..\mptrack\DialogBase.h" />
+    <ClInclude Include="..\..\mptrack\EffectGroups.h" />
     <ClInclude Include="..\..\mptrack\EffectInfo.h" />
     <ClInclude Include="..\..\mptrack\EffectVis.h" />
     <ClInclude Include="..\..\mptrack\ExceptionHandler.h" />
@@ -1817,6 +1818,8 @@
     <ClInclude Include="..\..\mptrack\PatternEditorDialogs.h" />
     <ClInclude Include="..\..\mptrack\PatternFindReplace.h" />
     <ClInclude Include="..\..\mptrack\PatternFindReplaceDlg.h" />
+    <ClInclude Include="..\..\mptrack\PatternColors.h" />
+    <ClInclude Include="..\..\mptrack\PatternFontLayout.h" />
     <ClInclude Include="..\..\mptrack\PatternFont.h" />
     <ClInclude Include="..\..\mptrack\PatternGotoDialog.h" />
     <ClInclude Include="..\..\mptrack\PlugNotFoundDlg.h" />

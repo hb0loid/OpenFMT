@@ -1,11 +1,13 @@
 /*
  * MainWindow.cpp
  * --------------
- * Назначение: главное окно: песня, проигрывание, осциллографы.
+ * Назначение: главное окно: песня, проигрывание, паттерны, осциллографы.
  */
 
 #include "MainWindow.h"
 #include "Language.h"
+#include "OrderList.h"
+#include "PatternView.h"
 #include "ScopeGrid.h"
 #include "Theme.h"
 
@@ -27,7 +29,9 @@
 #include <QPointer>
 #include <QScreen>
 #include <QSlider>
+#include <QStackedWidget>
 #include <QStyle>
+#include <QTabBar>
 #include <QThreadPool>
 #include <QToolButton>
 #include <cmath>
@@ -44,7 +48,7 @@ static QString Time(double seconds)
 
 
 // Значки рисуются здесь: наборы значков в разных системах разные, а на тёмном фоне часть из них не видна.
-enum class Glyph { Open, Play, Pause, Stop, Loop, Volume };
+enum class Glyph { Open, Play, Pause, Stop, Loop, Volume, Follow };
 
 static QIcon MakeIcon(Glyph glyph)
 {
@@ -92,6 +96,13 @@ static QIcon MakeIcon(Glyph glyph)
 			p.setPen(line);
 			p.drawArc(QRectF(8, 6, 7, 8), -55 * 16, 110 * 16);
 			p.drawArc(QRectF(7, 3, 11, 14), -55 * 16, 110 * 16);
+			break;
+		case Glyph::Follow:
+			// Строки паттерна и стрелка, которая их ведёт.
+			p.drawRect(QRectF(9, 3, 9, 2));
+			p.drawRect(QRectF(9, 9, 9, 2));
+			p.drawRect(QRectF(9, 15, 9, 2));
+			p.drawPolygon(QPolygonF{{1.5, 5.5}, {7, 10}, {1.5, 14.5}});
 			break;
 		}
 		icon.addPixmap(picture);
@@ -239,12 +250,18 @@ MainWindow::MainWindow(bool stats)
 		resize(1180, 760);
 	m_volume->setValue(std::clamp(m_settings.value(QStringLiteral("Player/Volume"), 100).toInt(), 0, 100));
 	m_loop->setChecked(m_settings.value(QStringLiteral("Player/Loop"), true).toBool());
+	m_pattern->SetZoom(m_settings.value(QStringLiteral("Patterns/Zoom"), 0).toInt());
+	m_follow->setChecked(m_settings.value(QStringLiteral("Patterns/Follow"), true).toBool());
+	m_tabs->setCurrentIndex(std::clamp(m_settings.value(QStringLiteral("Window/Page"), 0).toInt(), 0, m_tabs->count() - 1));
+	ShowPage(m_tabs->currentIndex());
 	SetVolume(m_volume->value());
 	m_player.SetLoop(m_loop->isChecked());
 	ShowSong();
 
 	m_frame.setTimerType(Qt::PreciseTimer);
 	connect(&m_frame, &QTimer::timeout, this, &MainWindow::Tick);
+	m_moveTimer.setInterval(0);
+	connect(&m_moveTimer, &QTimer::timeout, this, &MainWindow::FinishMove);
 	m_statsTimer.start();
 }
 
@@ -272,12 +289,35 @@ void MainWindow::BuildMenu()
 	m_loop->setCheckable(true);
 	m_loop->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
 	connect(m_loop, &QAction::toggled, this, [this](bool on) { m_player.SetLoop(on); });
+	m_playFromStart = new QAction(this);
+	m_playFromStart->setShortcut(QKeySequence(Qt::Key_F6));
+	connect(m_playFromStart, &QAction::triggered, this, [this]
+	{
+		m_player.Seek(0.0);
+		Play();
+	});
+	m_playFromCursor = new QAction(this);
+	m_playFromCursor->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F6));
+	connect(m_playFromCursor, &QAction::triggered, this, [this] { PlayFrom(m_pattern->Order(), m_pattern->Row()); });
+	m_follow = new QAction(MakeIcon(Glyph::Follow), QString(), this);
+	m_follow->setCheckable(true);
+	m_follow->setChecked(true);
+	m_follow->setShortcut(QKeySequence(Qt::Key_ScrollLock));
+	connect(m_follow, &QAction::toggled, this, [this](bool) { ShowPlace(m_player.Heard(), false); });
+	m_unmute = new QAction(this);
+	connect(m_unmute, &QAction::triggered, this, &MainWindow::UnmuteAll);
+	m_zoomIn = new QAction(this);
+	m_zoomIn->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Plus), QKeySequence(Qt::CTRL | Qt::Key_Equal)});
+	connect(m_zoomIn, &QAction::triggered, this, [this] { m_pattern->ZoomBy(1); });
+	m_zoomOut = new QAction(this);
+	m_zoomOut->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Minus));
+	connect(m_zoomOut, &QAction::triggered, this, [this] { m_pattern->ZoomBy(-1); });
 	m_fullScreen = new QAction(this);
 	m_fullScreen->setCheckable(true);
 	m_fullScreen->setShortcut(QKeySequence(Qt::Key_F11));
 	connect(m_fullScreen, &QAction::triggered, this, &MainWindow::ToggleFullScreen);
 	// Во весь экран меню нет, а клавиши должны работать.
-	addActions({m_open, m_play, m_stop, m_loop, m_fullScreen});
+	addActions({m_open, m_play, m_playFromStart, m_playFromCursor, m_stop, m_loop, m_follow, m_unmute, m_zoomIn, m_zoomOut, m_fullScreen});
 }
 
 
@@ -286,7 +326,15 @@ void MainWindow::Retranslate()
 	m_open->setText(Text("Open"));
 	m_stop->setText(Text("Stop"));
 	m_loop->setText(Text("Loop Song"));
+	m_playFromStart->setText(Text("Play Song from Start"));
+	m_playFromCursor->setText(Text("Play Song from Cursor"));
+	m_follow->setText(Text("Follow Song"));
+	m_unmute->setText(Text("Unmute All"));
+	m_zoomIn->setText(Text("Zoom In"));
+	m_zoomOut->setText(Text("Zoom Out"));
 	m_fullScreen->setText(Text("Full Screen"));
+	m_tabs->setTabText(PatternPage, Text("Patterns"));
+	m_tabs->setTabText(ScopePage, Text("Scopes"));
 	ShowPlaying();
 
 	for(QMenu *old : menuBar()->findChildren<QMenu *>(QString(), Qt::FindDirectChildrenOnly))
@@ -299,11 +347,11 @@ void MainWindow::Retranslate()
 	file->addSeparator();
 	file->addAction(Text("Exit"), QKeySequence::Quit, this, &QWidget::close);
 	QMenu *player = menuBar()->addMenu(Text("Player"));
-	player->addActions({m_play, m_stop});
+	player->addActions({m_play, m_playFromStart, m_playFromCursor, m_stop});
 	player->addSeparator();
-	player->addAction(m_loop);
+	player->addActions({m_loop, m_follow, m_unmute});
 	QMenu *view = menuBar()->addMenu(Text("View"));
-	view->addAction(m_fullScreen);
+	view->addActions({m_zoomIn, m_zoomOut, m_fullScreen});
 	QMenu *languages = view->addMenu(Text("Interface language"));
 	auto *group = new QActionGroup(languages);
 	for(const auto &[code, name] : Language::List())
@@ -323,6 +371,7 @@ void MainWindow::Retranslate()
 	m_openButton->setToolTip(Text("Open"));
 	m_stopButton->setToolTip(Text("Stop"));
 	m_loopButton->setToolTip(Text("Loop Song"));
+	m_followButton->setToolTip(Text("Follow Song"));
 	m_volume->setToolTip(Text("Volume"));
 	m_scopes->SetHint(Text("Drop a song here or press Ctrl+O"));
 	ShowSong();
@@ -358,7 +407,8 @@ void MainWindow::BuildWindow()
 		m_player.SelectSubsong(index);
 		ShowPlaying();
 		if(playing)
-			PlayPause();
+			Play();
+		ShowPlace(m_player.Heard(), true);
 		Tick();
 	});
 	header->addWidget(m_subsongs);
@@ -371,7 +421,47 @@ void MainWindow::BuildWindow()
 	header->addLayout(right);
 	column->addWidget(m_header);
 
+	const auto toolButton = [](QAction *action)
+	{
+		auto *widget = new QToolButton;
+		widget->setDefaultAction(action);
+		widget->setToolButtonStyle(Qt::ToolButtonIconOnly);
+		widget->setIconSize(QSize(20, 20));
+		widget->setFocusPolicy(Qt::NoFocus);
+		return widget;
+	};
+
+	m_tabRow = new QWidget;
+	auto *tabRow = new QHBoxLayout(m_tabRow);
+	tabRow->setContentsMargins(8, 0, 12, 0);
+	m_tabs = new QTabBar;
+	m_tabs->setDrawBase(false);
+	m_tabs->setExpanding(false);
+	m_tabs->setFocusPolicy(Qt::NoFocus);
+	m_tabs->addTab(QString());
+	m_tabs->addTab(QString());
+	connect(m_tabs, &QTabBar::currentChanged, this, &MainWindow::ShowPage);
+	tabRow->addWidget(m_tabs, 0, Qt::AlignBottom);
+	tabRow->addStretch(1);
+	tabRow->addWidget(m_followButton = toolButton(m_follow));
+	column->addWidget(m_tabRow);
+
+	auto *patterns = new QWidget;
+	auto *patternColumn = new QVBoxLayout(patterns);
+	patternColumn->setContentsMargins(0, 0, 0, 0);
+	patternColumn->setSpacing(0);
+	m_orders = new OrderList;
+	connect(m_orders, &OrderList::Selected, this, [this](int order) { MoveTo(order, 0); });
+	m_pattern = new PatternView(m_player);
+	connect(m_pattern, &PatternView::Moved, this, &MainWindow::MoveTo);
+	connect(m_pattern, &PatternView::ToggleMute, this, &MainWindow::ToggleMute);
+	connect(m_pattern, &PatternView::ToggleSolo, this, &MainWindow::ToggleSolo);
+	connect(m_pattern, &PatternView::ChannelMenu, this, &MainWindow::ShowChannelMenu);
+	patternColumn->addWidget(m_orders);
+	patternColumn->addWidget(m_pattern, 1);
+
 	m_scopes = new ScopeGrid(m_player);
+	connect(m_scopes, &ScopeGrid::ChannelMenu, this, &MainWindow::ShowChannelMenu);
 	connect(m_scopes, &ScopeGrid::DoubleClicked, this, [this]
 	{
 		if(m_player.HasSong())
@@ -379,18 +469,17 @@ void MainWindow::BuildWindow()
 		else
 			ChooseFile();
 	});
-	column->addWidget(m_scopes, 1);
+	m_pages = new QStackedWidget;
+	m_pages->addWidget(patterns);
+	m_pages->addWidget(m_scopes);
+	column->addWidget(m_pages, 1);
 
 	m_controls = new QWidget;
 	auto *controls = new QHBoxLayout(m_controls);
 	controls->setContentsMargins(10, 6, 12, 6);
 	const auto button = [&](QAction *action)
 	{
-		auto *widget = new QToolButton;
-		widget->setDefaultAction(action);
-		widget->setToolButtonStyle(Qt::ToolButtonIconOnly);
-		widget->setIconSize(QSize(20, 20));
-		widget->setFocusPolicy(Qt::NoFocus);
+		QToolButton *widget = toolButton(action);
 		controls->addWidget(widget);
 		return widget;
 	};
@@ -414,6 +503,7 @@ void MainWindow::BuildWindow()
 	connect(m_seek, &QSlider::sliderReleased, this, [this]
 	{
 		m_player.Seek(m_player.Duration() * m_seek->value() / m_seek->maximum());
+		ShowPlace(m_player.Heard(), true);
 		Tick();
 	});
 	connect(m_seek, &QSlider::sliderMoved, this, [this](int value) { m_time->setText(Time(m_player.Duration() * value / m_seek->maximum())); });
@@ -514,11 +604,16 @@ void MainWindow::ShowRecent()
 void MainWindow::ShowSong()
 {
 	const bool has = m_player.HasSong();
-	for(QAction *action : {m_play, m_stop})
+	for(QAction *action : {m_play, m_playFromStart, m_playFromCursor, m_stop, m_unmute})
 		action->setEnabled(has);
 	m_seek->setEnabled(has);
 	m_subsongs->clear();
 	m_place->clear();
+	// Без песни вместо пустого паттерна — подсказка.
+	m_tabRow->setVisible(has && !isFullScreen());
+	ShowPage(m_tabs->currentIndex());
+	m_orders->SetSong(m_player.Patterns());
+	m_pattern->SongChanged();
 	if(!has)
 	{
 		m_title->setText(QStringLiteral("OpenFMT"));
@@ -557,20 +652,131 @@ void MainWindow::ShowSong()
 		labels.push_back(name.isEmpty() ? QString::number(i + 1) : name);
 	}
 	m_scopes->SetChannels(std::move(labels));
+	ShowPlace(m_player.Heard(), true);
 	Tick();
 }
 
 
 void MainWindow::PlayPause()
 {
-	if(m_player.IsPlaying())
-	{
-		m_player.Pause();
-	} else if(std::string error; m_player.HasSong() && !m_player.Play(error))
-	{
-		QMessageBox::warning(this, QStringLiteral("OpenFMT"), Text("Unable to open sound device '{}'.", QStringLiteral("PulseAudio")) + QStringLiteral("\n\n") + QString::fromStdString(error));
-	}
+	if(!m_player.IsPlaying())
+		return Play();
+	m_player.Pause();
 	ShowPlaying();
+	ShowPlace(m_player.Heard(), true);
+}
+
+
+void MainWindow::Play()
+{
+	FinishMove();
+	if(std::string error; m_player.HasSong() && !m_player.IsPlaying() && !m_player.Play(error))
+		QMessageBox::warning(this, QStringLiteral("OpenFMT"), Text("Unable to open sound device '{}'.", QStringLiteral("PulseAudio")) + QStringLiteral("\n\n") + QString::fromStdString(error));
+	ShowPlaying();
+}
+
+
+void MainWindow::PlayFrom(int order, int row)
+{
+	m_player.Seek(order, row);
+	m_subsongs->setCurrentIndex(m_player.Subsong());
+	Play();
+}
+
+
+// Пользователь ушёл на другое место паттерна. Пока включено следование, игра идёт за ним, как в трекере.
+void MainWindow::MoveTo(int order, int row)
+{
+	m_pattern->Show(order, m_player.Patterns().PatternAt(order), row, 0.0, false);
+	if(m_follow->isChecked())
+	{
+		m_move = {order, row, m_player.Moves()};
+		m_moveTimer.start();
+	}
+	ShowPlace(m_player.Heard(), false);
+}
+
+
+// Перестановка в длинной песне длится дольше, чем повторяется нажатая клавиша.
+// Поэтому игра переходит сразу на последнее место, когда все нажатия разобраны.
+void MainWindow::FinishMove()
+{
+	if(!m_moveTimer.isActive())
+		return;
+	m_moveTimer.stop();
+	if(m_move.after != m_player.Moves())
+		return;  // Песню с тех пор переставили иначе
+	m_player.Seek(m_move.order, m_move.row);
+	m_subsongs->setCurrentIndex(m_player.Subsong());
+	Tick();
+}
+
+
+void MainWindow::ShowPage(int page)
+{
+	const bool patterns = (page == PatternPage && m_player.HasSong());
+	m_pages->setCurrentIndex(patterns ? PatternPage : ScopePage);
+	m_followButton->setVisible(patterns);
+	for(QAction *action : {m_zoomIn, m_zoomOut})
+		action->setEnabled(patterns);
+	if(patterns)
+		m_pattern->setFocus();
+	else
+		setFocus();
+}
+
+
+// jumped — место сменила не сама игра: перемотка, остановка, новая песня.
+void MainWindow::ShowPlace(const Player::Place &place, bool jumped)
+{
+	const bool playing = m_player.IsPlaying(), leaving = m_moveTimer.isActive() && m_move.after == m_player.Moves();
+	if(m_follow->isChecked() && (playing || jumped) && !leaving)
+		m_pattern->Show(place.order, place.pattern, place.row, place.rowPart, playing);
+	else
+		m_pattern->ShowPlaying(playing ? place.pattern : -1, place.row);
+	m_orders->Show(m_pattern->Order(), playing ? place.order : -1);
+}
+
+
+void MainWindow::ToggleMute(int channel)
+{
+	m_player.Mute(channel, !m_player.Patterns().IsMuted(channel));
+	m_pages->currentWidget()->update();
+	m_pattern->viewport()->update();
+}
+
+
+void MainWindow::ToggleSolo(int channel)
+{
+	const SongPatterns song = m_player.Patterns();
+	bool already = true;
+	for(int i = 0; i < song.Channels(); i++)
+		already = already && song.IsMuted(i) == (i != channel);
+	for(int i = 0; i < song.Channels(); i++)
+		m_player.Mute(i, !already && i != channel);
+	m_pages->currentWidget()->update();
+	m_pattern->viewport()->update();
+}
+
+
+void MainWindow::UnmuteAll()
+{
+	for(int i = 0; i < m_player.Patterns().Channels(); i++)
+		m_player.Mute(i, false);
+	m_pages->currentWidget()->update();
+	m_pattern->viewport()->update();
+}
+
+
+void MainWindow::ShowChannelMenu(int channel, const QPoint &place)
+{
+	QMenu menu;
+	QAction *mute = menu.addAction(Text("Mute Channel"), this, [this, channel] { ToggleMute(channel); });
+	mute->setCheckable(true);
+	mute->setChecked(m_player.Patterns().IsMuted(channel));
+	menu.addAction(Text("Solo Channel"), this, [this, channel] { ToggleSolo(channel); });
+	menu.addAction(m_unmute);
+	menu.exec(place);
 }
 
 
@@ -578,6 +784,7 @@ void MainWindow::Stop()
 {
 	m_player.Stop();
 	ShowPlaying();
+	ShowPlace(m_player.Heard(), true);
 	Tick();
 	m_scopes->update();
 }
@@ -602,6 +809,7 @@ void MainWindow::Tick()
 	{
 		m_player.Stop();
 		ShowPlaying();
+		ShowPlace(m_player.Heard(), true);
 		m_scopes->update();
 	}
 	// Сервер звука перезапустили: песня стоит на месте, продолжить можно кнопкой.
@@ -628,8 +836,13 @@ void MainWindow::Tick()
 	m_meter->Set(place.left, place.right);
 
 	const bool active = m_player.IsPlaying() || m_player.Output().IsRunning();
+	if(m_player.IsPlaying())
+		ShowPlace(place, false);
 	if(m_frame.isActive() && isVisible() && !isMinimized())
+	{
 		m_scopes->update();
+		m_pattern->viewport()->update();
+	}
 	if(!active)
 	{
 		m_frame.stop();
@@ -643,6 +856,7 @@ void MainWindow::Tick()
 void MainWindow::SkipBy(double seconds)
 {
 	m_player.Seek(m_player.Heard().seconds + seconds);
+	ShowPlace(m_player.Heard(), true);
 	Tick();
 }
 
@@ -658,7 +872,7 @@ void MainWindow::SetVolume(int percent)
 void MainWindow::ToggleFullScreen()
 {
 	const bool on = !isFullScreen();
-	for(QWidget *widget : std::initializer_list<QWidget *>{menuBar(), m_header, m_controls})
+	for(QWidget *widget : std::initializer_list<QWidget *>{menuBar(), m_header, m_tabRow, m_controls})
 		widget->setVisible(!on);
 	setWindowState(windowState() ^ Qt::WindowFullScreen);
 	m_fullScreen->setChecked(on);
@@ -669,9 +883,17 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
 {
 	switch(event->key())
 	{
+	case Qt::Key_ScrollLock:  // Сочетанием эта клавиша в X11 не срабатывает
+		m_follow->toggle();
+		break;
 	case Qt::Key_Escape:
 		if(isFullScreen())
 			ToggleFullScreen();
+		break;
+	case Qt::Key_F10:
+		// Каналы глушатся там, где виден курсор.
+		if(m_pages->currentIndex() == PatternPage)
+			(event->modifiers() & Qt::ControlModifier) ? ToggleSolo(m_pattern->Channel()) : ToggleMute(m_pattern->Channel());
 		break;
 	case Qt::Key_Left: SkipBy(-5.0); break;
 	case Qt::Key_Right: SkipBy(5.0); break;
@@ -720,6 +942,9 @@ void MainWindow::closeEvent(QCloseEvent *event)
 	m_settings.setValue(QStringLiteral("Window/Geometry"), saveGeometry());
 	m_settings.setValue(QStringLiteral("Player/Volume"), m_volume->value());
 	m_settings.setValue(QStringLiteral("Player/Loop"), m_loop->isChecked());
+	m_settings.setValue(QStringLiteral("Patterns/Zoom"), m_pattern->Zoom());
+	m_settings.setValue(QStringLiteral("Patterns/Follow"), m_follow->isChecked());
+	m_settings.setValue(QStringLiteral("Window/Page"), m_tabs->currentIndex());
 	event->accept();
 }
 
@@ -727,8 +952,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
 void MainWindow::PrintStats()
 {
 	const double seconds = static_cast<double>(m_statsTimer.restart()) / 1000.0;
-	const unsigned frames = m_scopes->Frames() - m_statsFrames;
-	const double paint = m_scopes->PaintSeconds() - m_statsPaint;
+	const unsigned frames = m_scopes->Frames() + m_pattern->Frames() - m_statsFrames;
+	const double paint = m_scopes->PaintSeconds() + m_pattern->PaintSeconds() - m_statsPaint;
 	std::printf("frames %.1f/s  paint %.2f ms  latency %.1f ms  underruns %u  position %.3f s\n", frames / seconds, frames ? paint * 1000.0 / frames : 0.0,
 		m_player.Output().LatencySeconds() * 1000.0, m_player.Output().Underruns(), m_player.Heard().seconds);
 	std::fflush(stdout);

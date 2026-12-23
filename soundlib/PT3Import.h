@@ -299,7 +299,7 @@ bool CSoundFile::ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlag
 	{
 		ChnSettings[c].szName = std::string(c >= 3 ? "AY2 " : "AY ") + static_cast<char>('A' + c % 3);
 		ChnSettings[c].nPan = static_cast<uint16>(c % 3 * 128);
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 		ChnSettings[c].color = 0x7AC86Au;
 		ChnSettings[c].effectColumns = 2;
 #endif

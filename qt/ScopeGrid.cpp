@@ -2,41 +2,21 @@
  * ScopeGrid.cpp
  * -------------
  * Назначение: осциллографы каналов, как на вкладке Scopes трекера.
- *
- * Данные, удержание волны на месте, раскладка и цвета — те же, что в
- * mptrack/ChannelScopeGrid.cpp; здесь только рисование средствами Qt.
  */
 
 #include "ScopeGrid.h"
 #include "Player.h"
 #include "Theme.h"
 
+#include <QContextMenuEvent>
 #include <QElapsedTimer>
 #include <QPainter>
 #include <cmath>
 
-using OPENMPT_NAMESPACE::ChannelScopes;
-using OPENMPT_NAMESPACE::ScopeStabilizer;
-
-
-static QColor Mix(const QColor &a, const QColor &b, float weightB)
-{
-	const auto part = [weightB](int from, int to) { return from + static_cast<int>(std::lround(static_cast<float>(to - from) * weightB)); };
-	return QColor(part(a.red(), b.red()), part(a.green(), b.green()), part(a.blue(), b.blue()));
-}
-
-
-// Цвет волны: слева синеет, справа желтеет, по центру свой.
-static QColor Tint(const QColor &wave, float pan)
-{
-	return Mix(wave, (pan < 0.0f) ? QColor(90, 170, 255) : QColor(255, 165, 80), std::min(std::fabs(pan), 1.0f));
-}
-
-
 ScopeGrid::ScopeGrid(const Player &player, QWidget *parent)
 	: QWidget(parent)
 	, m_player(player)
-	, m_samples(ChannelScopes::ShownSpan + ChannelScopes::ShownSearch)
+	, m_painter({QColor(Theme::ScopeBack), QColor(Theme::ScopeWave), ScopePainter::Mix(QColor(Theme::ScopeBack), QColor(Theme::ScopeWave), 3.0f / 8.0f), 0.05f})
 {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 	setMinimumSize(320, 160);
@@ -46,12 +26,9 @@ ScopeGrid::ScopeGrid(const Player &player, QWidget *parent)
 void ScopeGrid::SetChannels(std::vector<QString> labels)
 {
 	m_labels = std::move(labels);
-	if(m_labels.size() > MaxChannels)
-		m_labels.resize(MaxChannels);
-	for(auto &stabilizer : m_stabilizers)
-		stabilizer.Reset();
-	m_gain.fill(1.0f);
-	m_audible.reset();
+	if(m_labels.size() > ScopePainter::MaxChannels)
+		m_labels.resize(ScopePainter::MaxChannels);
+	m_painter.Reset();
 	update();
 }
 
@@ -100,70 +77,16 @@ std::vector<QRect> ScopeGrid::Cells(QSize client, double scale) const
 }
 
 
-void ScopeGrid::DrawChannel(QPainter &painter, int channel, const QRect &cell, double heard, int lineWidth)
+void ScopeGrid::contextMenuEvent(QContextMenuEvent *event)
 {
-	constexpr auto Span = ChannelScopes::ShownSpan, Search = ChannelScopes::ShownSearch;
-	const QColor back(Theme::ScopeBack), wave(Theme::ScopeWave);
-	painter.fillRect(cell, back);
-
-	float peak = 0.0f, pan = 0.0f;
-	const auto lane = static_cast<OPENMPT_NAMESPACE::CHANNELINDEX>(channel);
-	const bool audible = m_player.Scopes().Read(lane, m_samples.data(), Span + Search, heard, peak, pan) && peak > ChannelScopes::SilencePeak;
-	float &shownPan = m_pan[channel], &gain = m_gain[channel];
-	if(audible)
+	const double ratio = devicePixelRatioF();
+	const std::vector<QRect> cells = Cells((QSizeF(size()) * ratio).toSize(), ratio);
+	const QPoint point = (QPointF(event->pos()) * ratio).toPoint();
+	for(size_t channel = 0; channel < cells.size(); channel++)
 	{
-		// Настоящий скачок панорамы виден сразу, дрожание сглаживается.
-		if(!m_audible[channel] || std::fabs(pan - shownPan) > 0.5f)
-			shownPan = pan;
-		else
-			shownPan += (pan - shownPan) * 0.35f;
+		if(cells[channel].contains(point))
+			Q_EMIT ChannelMenu(static_cast<int>(channel), event->globalPos());
 	}
-	m_audible[channel] = audible;
-	// Усиление: быстро вниз на громком, медленно вверх на тихом.
-	const float wanted = audible ? 0.45f / peak : gain;
-	gain = std::clamp((wanted < gain) ? wanted : gain + (wanted - gain) * 0.05f, 0.2f, 0.45f / ChannelScopes::SilencePeak);
-
-	// Полоска панорамы внизу окошка.
-	QRect area = cell;
-	const int thickness = 3 * lineWidth;
-	if(cell.height() >= 6 * thickness && cell.width() >= 8 * thickness)
-	{
-		const QRect track(cell.left() + thickness, cell.bottom() + 1 - thickness - lineWidth, cell.width() - 2 * thickness, thickness);
-		painter.fillRect(track, Mix(back, Qt::white, 0.16f));
-		const int center = track.left() + track.width() / 2;
-		if(audible)
-		{
-			const int end = center + static_cast<int>(std::lround(std::clamp(shownPan, -1.0f, 1.0f) * static_cast<float>(track.width()) * 0.5f));
-			if(end != center)
-				painter.fillRect(QRect(std::min(center, end), track.top(), std::abs(end - center), thickness) & track, Tint(wave, shownPan));
-		}
-		painter.fillRect(QRect(center, track.top() - lineWidth, lineWidth, cell.bottom() + 1 - track.top() + lineWidth), Mix(back, Qt::white, audible ? 0.85f : 0.4f));
-		area.setBottom(track.top() - lineWidth - 1);
-	}
-
-	const int middle = area.top() + area.height() / 2;
-	if(!audible)
-	{
-		m_stabilizers[channel].Reset();
-		painter.fillRect(QRect(cell.left(), middle, cell.width(), lineWidth), Mix(back, wave, 3.0f / 8.0f));
-		return;
-	}
-	const double start = m_stabilizers[channel].Find(m_samples.data(), Span, Search);
-	const float height = gain * static_cast<float>(area.height()) * 0.5f;
-	const auto place = [&](float value) { return std::clamp(middle - static_cast<int>(value * height), area.top(), area.bottom()); };
-	// Через верх и низ каждого столбца: одна точка на столбец у высокой ноты
-	// попадала бы то на гребень, то на впадину, и волна мерцала бы.
-	m_points.clear();
-	ScopeStabilizer::ForEachColumn(m_samples.data(), Span + Search, start, Span, area.width(), [&](int x, float low, float high)
-	{
-		const int top = place(high), bottom = place(low);
-		const bool downwards = (x & 1) != 0;
-		m_points.emplace_back(area.left() + x, downwards ? top : bottom);
-		if(top != bottom)
-			m_points.emplace_back(area.left() + x, downwards ? bottom : top);
-	});
-	painter.setPen(QPen(Tint(wave, shownPan), lineWidth));
-	painter.drawPolyline(m_points.data(), static_cast<int>(m_points.size()));
 }
 
 
@@ -176,7 +99,7 @@ void ScopeGrid::paintEvent(QPaintEvent *)
 	const QSize client = (QSizeF(size()) * ratio).toSize();
 	QPainter painter(this);
 	painter.scale(1.0 / ratio, 1.0 / ratio);
-	painter.fillRect(QRect(QPoint(0, 0), client), Mix(QColor(Theme::ScopeBack), Qt::black, 3.0f / 8.0f));
+	painter.fillRect(QRect(QPoint(0, 0), client), ScopePainter::Mix(QColor(Theme::ScopeBack), Qt::black, 3.0f / 8.0f));
 
 	if(m_labels.empty())
 	{
@@ -200,8 +123,12 @@ void ScopeGrid::paintEvent(QPaintEvent *)
 	for(int channel = 0; channel < static_cast<int>(cells.size()); channel++)
 	{
 		const QRect &cell = cells[channel];
-		DrawChannel(painter, channel, cell, heard, lineWidth);
-		painter.setPen(QColor(Theme::ScopeLabel));
+		m_painter.Draw(painter, m_player.Scopes(), channel, cell, heard, lineWidth);
+		// Имя заглушенного канала зачёркнуто.
+		const bool muted = m_player.Patterns().IsMuted(channel);
+		painter.setPen(QColor(muted ? Theme::Muted : Theme::ScopeLabel));
+		font.setStrikeOut(muted);
+		painter.setFont(font);
 		const int inset = static_cast<int>(std::lround(4 * ratio));
 		painter.drawText(QRect(cell.left() + inset, cell.top() + inset / 2, cell.width() - 2 * inset, labelHeight), Qt::AlignLeft | Qt::TextSingleLine, m_labels[channel]);
 	}

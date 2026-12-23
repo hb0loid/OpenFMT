@@ -3,7 +3,5 @@ All Files
 	Tous les fichiers
 Drop a song here or press Ctrl+O
 	Déposez un morceau ici ou appuyez sur Ctrl+O
-Recent Files
-	Fichiers récents
 Song
 	Morceau

@@ -601,7 +601,7 @@ public:
 	};
 	std::vector<ChipSend> m_chipSends;
 	size_t m_chipSendsUsed = 0;
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 	// Ширина каналов (число колонок эффектов) записана в самом файле (OFEC).
 	// Если нет — после загрузки она подгоняется под то, что в каналах занято.
 	bool m_effectColumnsFromFile = false;

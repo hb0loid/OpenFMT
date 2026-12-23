@@ -3,7 +3,5 @@ All Files
 	所有文件
 Drop a song here or press Ctrl+O
 	将歌曲拖到此处，或按 Ctrl+O
-Recent Files
-	最近打开的文件
 Song
 	歌曲

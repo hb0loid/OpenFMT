@@ -10,6 +10,7 @@
 #pragma once
 
 #include "AudioOutput.h"
+#include "SongPatterns.h"
 
 #include "../common/stdafx.h"
 #include "../soundlib/ChannelScopes.h"
@@ -40,6 +41,7 @@ public:
 	{
 		double seconds = 0.0;
 		int order = 0, pattern = 0, row = 0, speed = 0;
+		double rowPart = 0.0;  // Сколько строки уже прозвучало, 0..1
 		float tempo = 0.0f, left = 0.0f, right = 0.0f;
 	};
 
@@ -51,18 +53,23 @@ public:
 	static std::vector<std::string> Extensions();
 	void SetSong(std::shared_ptr<Song> song);
 	bool HasSong() const { return m_song != nullptr; }
+	SongPatterns Patterns() const;
 
 	bool Play(std::string &error);
 	void Pause() { m_playing.store(false, std::memory_order_release); }
 	void Stop();
 	void Seek(double seconds);
+	// На начало строки. Если до порядка доходит только другая подпесня, выбирает её.
+	void Seek(int order, int row);
 	void SelectSubsong(int subsong);
 	int Subsong() const;
+	void Mute(int channel, bool mute);
 	void SetLoop(bool loop);
 	void SetVolume(float gain) { m_volume.store(gain, std::memory_order_relaxed); }
 
 	bool IsPlaying() const { return m_playing.load(std::memory_order_acquire); }
 	double Duration() const { return m_duration; }
+	unsigned Moves() const { return m_moves; }  // Сколько раз песню переставляли
 	Place Heard() const;
 	double HeardFrame() const { return m_output.HeardFrame(); }
 	const OPENMPT_NAMESPACE::ChannelScopes &Scopes() const { return *m_scopes; }
@@ -78,6 +85,7 @@ private:
 		std::atomic<int64_t> frame{-1};
 		std::atomic<double> seconds{0.0};
 		std::atomic<int> order{0}, pattern{0}, row{0}, speed{0};
+		std::atomic<double> rowStart{0.0}, rowLength{1.0};  // Когда строка началась и сколько длится, в кадрах
 		std::atomic<float> tempo{0.0f}, left{0.0f}, right{0.0f};
 	};
 	static constexpr uint32_t NumMarks = 256;
@@ -97,10 +105,12 @@ private:
 	double m_duration = 0.0, m_loopStart = 0.0;
 	// После перестановки показывается новое место, пока не послышится звук оттуда.
 	Place m_placed;
+	unsigned m_moves = 0;
 	uint32_t m_placedAt = 0;
 
 	void Render(float *out, size_t frames, int64_t at);
 	void AfterMove();
+	void ReadLength();
 	void WaitSilent() const;
 	double Wrap(double seconds) const;
 };

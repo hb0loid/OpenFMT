@@ -1,6 +1,7 @@
 <RCC>
 	<qresource prefix="/">
 		<file alias="openfmt.ico">../mptrack/res/MPTRACK.ICO</file>
+		<file alias="view_pat.bmp">../mptrack/res/view_pat.bmp</file>
 		<file alias="lang/de.txt">../mptrack/res/lang/de.txt</file>
 		<file alias="lang/qt/de.txt">lang/de.txt</file>
 		<file alias="lang/es.txt">../mptrack/res/lang/es.txt</file>

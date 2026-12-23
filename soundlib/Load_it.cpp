@@ -3266,7 +3266,9 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 				break;
 #ifdef MODPLUG_TRACKER
 			case MagicBE("MIMA"): GetMIDIMapper().Deserialize(chunk); break;
+#endif
 
+#ifdef OPENFMT_CHANNEL_LOOK
 			case MagicLE("CCOL"):
 				// Channel colors
 				{

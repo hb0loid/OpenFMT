@@ -2102,7 +2102,7 @@ bool CSoundFile::Read2SF(FileReader &file, ModLoadingFlags loadFlags)
 			}
 		}
 	}
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 	for(CHANNELINDEX c = 0; c < numChannels; c++)
 		ChnSettings[c].effectColumns = used[c];
 #endif

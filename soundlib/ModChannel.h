@@ -340,14 +340,14 @@ struct ModChannel
 // Default pattern channel settings
 struct ModChannelSettings
 {
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 	static constexpr uint32 INVALID_COLOR = 0xFFFFFFFF;
 	uint32 color = INVALID_COLOR;   // For pattern editor
 	// Сколько колонок эффектов канал показывает в редакторе узоров: 1..4.
 	// Только отображение: данные второго слота хранятся и играют всегда.
 	// Новый канал — одна колонка; у загруженной песни столько, сколько занято.
 	uint8 effectColumns = 0;  // 0 — колонка эффектов спрятана
-#endif                              // MODPLUG_TRACKER
+#endif                              // OPENFMT_CHANNEL_LOOK
 	FlagSet<ChannelFlags> dwFlags;  // Channel flags
 	uint16 nPan = 128;              // Initial pan (0...256)
 	uint8 nVolume = 64;             // Initial channel volume (0...64)

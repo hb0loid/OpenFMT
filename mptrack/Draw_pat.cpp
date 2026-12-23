@@ -71,80 +71,8 @@ static_assert(!(COLUMN_BITS_ALLCOLUMNS & (COLUMN_BITS_SKIP | COLUMN_BITS_INVISIB
 /////////////////////////////////////////////////////////////////////////////
 // Effect colour codes
 
-// EffectType => ModColor mapping
-static constexpr int effectColors[] =
-{
-	0,
-	MODCOLOR_GLOBALS,
-	MODCOLOR_VOLUME,
-	MODCOLOR_PANNING,
-	MODCOLOR_PITCH,
-};
-
-static_assert(std::size(effectColors) == static_cast<size_t>(EffectType::NumTypes));
-
-// То же для колонки эффектов. Там обычным и громкостным командам даны свои
-// цвета: иначе арпеджио, ретригер и смещение сливаются с текстом строки, а
-// скольжение громкости — с колонкой громкости.
-static constexpr int commandColors[] =
-{
-	MODCOLOR_FXNORMAL,
-	MODCOLOR_GLOBALS,
-	MODCOLOR_FXVOLUME,
-	MODCOLOR_PANNING,
-	MODCOLOR_PITCH,
-};
-
-static_assert(std::size(commandColors) == static_cast<size_t>(EffectType::NumTypes));
-
-// Цвет буквы эффекта: команды чипов — цветом своего семейства (по разделам
-// списка эффектов), остальные — по типу действия, как раньше.
-static int EffectLetterColor(EffectCommand command, uint8 param)
-{
-	static const auto chipColors = []
-	{
-		std::array<uint8, MAX_EFFECTS> colors{};
-		for(size_t c = 0; c < MAX_EFFECTS; c++)
-		{
-			switch(EffectInfo::GroupOfCommand(static_cast<EffectCommand>(c)))
-			{
-			case EffectInfo::EffectGroup::FM:
-			case EffectInfo::EffectGroup::FMExt:
-			case EffectInfo::EffectGroup::OPL:
-				colors[c] = MODCOLOR_FXCHIP_FM;
-				break;
-			case EffectInfo::EffectGroup::PSG:
-			case EffectInfo::EffectGroup::SSG:
-				colors[c] = MODCOLOR_FXCHIP_PSG;
-				break;
-			case EffectInfo::EffectGroup::FamiTracker:
-				colors[c] = MODCOLOR_FXCHIP_FAMI;
-				break;
-			default:
-				break;
-			}
-		}
-		return colors;
-	}();
-	if(command < MAX_EFFECTS && chipColors[command])
-		return chipColors[command];
-	ModCommand probe;
-	probe.command = command;
-	probe.param = param;
-	return commandColors[static_cast<size_t>(probe.GetEffectType())];
-}
-
 /////////////////////////////////////////////////////////////////////////////
 // CViewPattern Drawing Implementation
-
-static uint8 HighlightColor(int c0, int c1)
-{
-	int cf0 = 0xC0 - (c1 >> 2) - (c0 >> 3);
-	Limit(cf0, 0x40, 0xC0);
-	int cf1 = 0x100 - cf0;
-	return static_cast<uint8>((c0 * cf0 + c1 * cf1) >> 8);
-}
-
 
 static void MixColors(CFastBitmap &dib, ModColor target, ModColor src1, ModColor src2)
 {

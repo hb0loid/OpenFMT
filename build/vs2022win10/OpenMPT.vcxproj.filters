@@ -678,6 +678,9 @@
     <ClInclude Include="..\..\mptrack\DialogBase.h">
       <Filter>mptrack</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\mptrack\EffectGroups.h">
+      <Filter>mptrack</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\mptrack\EffectInfo.h">
       <Filter>mptrack</Filter>
     </ClInclude>
@@ -829,6 +832,12 @@
       <Filter>mptrack</Filter>
     </ClInclude>
     <ClInclude Include="..\..\mptrack\PatternFindReplaceDlg.h">
+      <Filter>mptrack</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\mptrack\PatternColors.h">
+      <Filter>mptrack</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\mptrack\PatternFontLayout.h">
       <Filter>mptrack</Filter>
     </ClInclude>
     <ClInclude Include="..\..\mptrack\PatternFont.h">

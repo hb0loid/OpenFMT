@@ -13,6 +13,21 @@
 #include <QSettings>
 #include <QUrl>
 #include <clocale>
+#include <langinfo.h>
+#include <locale.h>
+#include <string_view>
+
+// Имена файлов движок переводит по правилам языка системы. Если этот язык в
+// системе не установлен или он не в UTF-8, песни не открывались бы.
+static void EnsureLocale()
+{
+	const locale_t locale = newlocale(LC_ALL_MASK, "", nullptr);
+	if(!locale || std::string_view(nl_langinfo_l(CODESET, locale)) != "UTF-8")
+		qputenv("LC_ALL", "C.UTF-8");
+	if(locale)
+		freelocale(locale);
+}
+
 
 int main(int argc, char *argv[])
 {
@@ -33,6 +48,7 @@ int main(int argc, char *argv[])
 
 	Theme::Apply(app);
 	Language::Select(QSettings().value(QStringLiteral("Window/Language")).toString());
+	EnsureLocale();  // После выбора языка окна: он берётся из тех же настроек системы
 	MainWindow window(parser.isSet(stats));
 	window.show();
 	if(const QStringList songs = parser.positionalArguments(); !songs.isEmpty())

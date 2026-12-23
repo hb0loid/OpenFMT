@@ -1517,7 +1517,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			}
 		}
 	}
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 	for(uint8 v = 0; v < 8; v++)
 		ChnSettings[v].effectColumns = usedColumns[v];
 #endif

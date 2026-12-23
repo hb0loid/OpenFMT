@@ -13,6 +13,8 @@
 
 #include "openmpt/all/BuildSettings.hpp"
 
+#include "PatternColors.h"
+
 #include "mpt/uuid/uuid.hpp"
 
 #include "../common/Logging.h"
@@ -46,63 +48,6 @@ namespace Tuning {
 class CTuningCollection;
 } // namespace Tuning
 using CTuningCollection = Tuning::CTuningCollection;
-
-
-// User-defined colors
-enum ModColor : uint8
-{
-	MODCOLOR_BACKNORMAL = 0,
-	MODCOLOR_TEXTNORMAL,
-	MODCOLOR_BACKCURROW,
-	MODCOLOR_TEXTCURROW,
-	MODCOLOR_BACKSELECTED,
-	MODCOLOR_TEXTSELECTED,
-	MODCOLOR_SAMPLE,
-	MODCOLOR_BACKPLAYCURSOR,
-	MODCOLOR_TEXTPLAYCURSOR,
-	MODCOLOR_BACKHILIGHT,
-	MODCOLOR_NOTE,
-	MODCOLOR_INSTRUMENT,
-	MODCOLOR_VOLUME,
-	MODCOLOR_PANNING,
-	MODCOLOR_PITCH,
-	MODCOLOR_GLOBALS,
-	MODCOLOR_ENVELOPES,
-	MODCOLOR_VUMETER_LO,
-	MODCOLOR_VUMETER_MED,
-	MODCOLOR_VUMETER_HI,
-	MODCOLOR_SEPSHADOW,
-	MODCOLOR_SEPFACE,
-	MODCOLOR_SEPHILITE,
-	MODCOLOR_BLENDCOLOR,
-	MODCOLOR_DODGY_COMMANDS,
-	MODCOLOR_BACKSAMPLE,
-	MODCOLOR_SAMPLESELECTED,
-	MODCOLOR_BACKENV,
-	MODCOLOR_VUMETER_LO_VST,
-	MODCOLOR_VUMETER_MED_VST,
-	MODCOLOR_VUMETER_HI_VST,
-	MODCOLOR_ENVELOPE_RELEASE,
-	MODCOLOR_SAMPLE_LOOPMARKER,
-	MODCOLOR_SAMPLE_SUSTAINMARKER,
-	MODCOLOR_SAMPLE_CUEPOINT,
-	MODCOLOR_BACKRECORDROW,
-	// Свои цвета для остальных типов эффектов: без них обычные команды берут
-	// цвет строки, а громкостные — цвет колонки громкости, и половина эффектов
-	// в строке выглядит одинаково.
-	MODCOLOR_FXNORMAL,
-	MODCOLOR_FXVOLUME,
-	// Команды отдельных чипов: FM (OPN, OPM, OPL), PSG/SSG и FamiTracker.
-	MODCOLOR_FXCHIP_FM,
-	MODCOLOR_FXCHIP_PSG,
-	MODCOLOR_FXCHIP_FAMI,
-	MAX_MODCOLORS,
-	// Internal color codes (not saved to color preset files)
-	MODCOLOR_2NDHIGHLIGHT,
-	MODCOLOR_DEFAULTVOLUME,
-	MODCOLOR_DUMMYCOMMAND,
-	MAX_MODPALETTECOLORS
-};
 
 
 // Pattern Setup (contains also non-pattern related settings)

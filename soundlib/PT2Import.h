@@ -152,7 +152,7 @@ bool CSoundFile::ReadPT2Structure(const std::vector<uint8> &data, ModLoadingFlag
 	{
 		ChnSettings[c].szName = std::string("AY ") + static_cast<char>('A' + c);
 		ChnSettings[c].nPan = static_cast<uint16>(c * 128);
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 		ChnSettings[c].color = 0x7AC86Au;
 		ChnSettings[c].effectColumns = 2;
 #endif

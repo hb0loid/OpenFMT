@@ -3,7 +3,5 @@ All Files
 	Alle Dateien
 Drop a song here or press Ctrl+O
 	Song hierher ziehen oder Strg+O drücken
-Recent Files
-	Zuletzt geöffnete Dateien
 Song
 	Song

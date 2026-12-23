@@ -1210,7 +1210,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		for(CHANNELINDEX c = 0; c < NesChannels; c++)
 		{
 			ChnSettings[c].szName = Names[c];
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 			ChnSettings[c].effectColumns = (c < 2) ? 2 : 1;
 #endif
 		}
@@ -6751,7 +6751,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		// Раскладка ABC, как у zxtune по умолчанию.
 		if(pt3 && voice >= SSGBase && voice < SSGBase + SSGChannels)
 			ChnSettings[chn].nPan = static_cast<uint16>(PT3PanA + (voice - SSGBase) % 3 * (128 - PT3PanA));
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 		ChnSettings[chn].color = IsOPN2Voice(voice) ? 0x5A6AE0u : (voice >= OPLDrumBase) ? 0x6A9AD0u : (voice >= OPLBase) ? 0xD0A04Au : (voice >= OPLLDrumBase) ? 0x6A9AD0u : (voice >= OPLLBase) ? 0xD0A04Au : (voice >= GBBase) ? 0x40B090u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
 #endif
 	}
@@ -7597,7 +7597,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				}
 			}
 		}
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 		ChnSettings[chn].effectColumns = used;
 #else
 		MPT_UNUSED(used);
@@ -7652,7 +7652,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 						continue;
 					cell->SetEffect(slot, CMD_TEMPO, static_cast<uint8>(tempo));
 					current = tempo;
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 					auto &columns = ChnSettings[moduleChannel[voice]].effectColumns;
 					columns = std::max<uint8>(columns, slot + 1);
 #endif
@@ -7694,7 +7694,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 							cell->SetEffect(slot, CMD_OPL, what);
 							next->SetEffect(slot, CMD_XPARAM, (change.bits & bit) ? 1 : 0);
 							placed = true;
-#ifdef MODPLUG_TRACKER
+#ifdef OPENFMT_CHANNEL_LOOK
 							auto &columns = ChnSettings[moduleChannel[voice]].effectColumns;
 							columns = std::max<uint8>(columns, slot + 1);
 #endif
