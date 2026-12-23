@@ -687,7 +687,6 @@ public:
 	bool m_timelineFile = false;    // песня хранится в .fmt и без таймлайна
 	bool m_timelineSilent = false;  // экспорт отдельных каналов
 	bool m_timelineOnly = false;    // экспорт одного таймлайна: каналы песни заглушены, его паттерны — нет
-	void TransposeTimelineVoices(const Timeline::Clip &clip, int cents, const std::vector<Timeline::Note> *only);
 	void SwapTimeline(Timeline::Data &data);
 	// Порядок песни без паттернов по её длине. true — порядок изменился.
 	bool BuildTimelineOrder();
@@ -764,6 +763,8 @@ protected:
 	// from — номер ноты партии, с которой переезжает эта, или -1.
 	void TimelineNoteOn(const Timeline::Clip &clip, size_t index, int from, double start, double end);
 	bool TimelineLegato(const Timeline::Clip &clip, size_t index, int from, double start, double end);
+	void TimelinePluginNote(Timeline::Voice &voice);
+	void FollowTimelineNotes();
 	void ProcessTimelineNotes(double now, double next, bool jumped);
 	void UpdateTimelineNote(Timeline::Voice &voice, double now);
 	std::array<bool, MAX_MIXPLUGINS> m_timelineBent{};  // колесо высоты плагина стоит не в центре

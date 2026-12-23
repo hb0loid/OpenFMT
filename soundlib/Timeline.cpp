@@ -1852,20 +1852,28 @@ bool CSoundFile::TimelineLegato(const Timeline::Clip &clip, size_t index, int fr
 	chn.nVolume = NoteLevel(voice->level, note.volume);
 	if(note.pan)
 		chn.nPan = 128 + note.pan * 2;
-	if(voice->plugin && voice->plugin <= MAX_MIXPLUGINS && voice->instrument <= GetNumInstruments() && Instruments[voice->instrument])
-	{
-		// Синт сам решает, как связать ноты: новая приходит раньше, чем отпущена старая.
-		const ModInstrument &ins = *Instruments[voice->instrument];
-		const uint8 midiNote = ins.NoteMap[note.note - NOTE_MIN];
-		if(IMixPlugin *plugin = m_MixPlugins[voice->plugin - 1].pMixPlugin; plugin && midiNote != voice->midiNote)
-		{
-			plugin->MidiCommand(ins, midiNote, static_cast<uint16>(note.volume * 256 / Timeline::MaxVolume), voice->channel);
-			plugin->MidiCommand(ins, static_cast<uint16>(voice->midiNote | IMixPlugin::MIDI_NOTE_OFF), 0, voice->channel);
-			voice->midiNote = midiNote;
-			voice->base = note.note;
-		}
-	}
+	TimelinePluginNote(*voice);
 	return true;
+}
+
+
+// Плагин играет ту ноту, которая теперь у голоса.
+void CSoundFile::TimelinePluginNote(Timeline::Voice &voice)
+{
+	if(!voice.plugin || voice.plugin > MAX_MIXPLUGINS || voice.instrument > GetNumInstruments() || !Instruments[voice.instrument])
+		return;
+	// Синт сам решает, как связать ноты: новая приходит раньше, чем отпущена старая.
+	const ModInstrument &ins = *Instruments[voice.instrument];
+	const uint8 midiNote = ins.NoteMap[voice.expression.note - NOTE_MIN];
+	IMixPlugin *plugin = m_MixPlugins[voice.plugin - 1].pMixPlugin;
+	if(!plugin)
+		return;
+	voice.base = voice.expression.note;
+	if(midiNote == voice.midiNote)
+		return;
+	plugin->MidiCommand(ins, midiNote, static_cast<uint16>(voice.expression.volume * 256 / Timeline::MaxVolume), voice.channel);
+	plugin->MidiCommand(ins, static_cast<uint16>(voice.midiNote | IMixPlugin::MIDI_NOTE_OFF), 0, voice.channel);
+	voice.midiNote = midiNote;
 }
 
 
@@ -1920,19 +1928,46 @@ void CSoundFile::UpdateTimelineNote(Timeline::Voice &voice, double now)
 }
 
 
-// Ноты сегмента сдвинули, пока они звучат: звук едет следом, не начинаясь заново.
-void CSoundFile::TransposeTimelineVoices(const Timeline::Clip &clip, int cents, const std::vector<Timeline::Note> *only)
+// Ноты поменяли, пока они звучат: звук едет следом, не начинаясь заново.
+void CSoundFile::FollowTimelineNotes()
 {
-	const bool drums = !m_timeline.parts[clip.part].drums.empty();
-	for(auto &voice : m_timelineVoices)
+	const auto pitch = [](const Timeline::Note &note) { return note.note * 100 + note.fine; };
+	std::set<uint32> done;
+	for(const auto &first : m_timelineVoices)
 	{
-		if(voice.audio || voice.track != clip.track || voice.start != clip.start || (only && std::find(only->begin(), only->end(), voice.expression) == only->end()))
+		if(first.audio || done.count(first.id))
 			continue;
-		auto note = voice.expression;
-		voice.part = clip.part;
-		// Плагину новую ноту колесом высоты не передать: он сыграет её со следующего удара.
-		if(note.Transpose(cents, drums) && (!voice.plugin || note.note == voice.expression.note))
-			voice.expression = note;
+		const auto clip = std::find_if(m_timeline.clips.begin(), m_timeline.clips.end(), [&](const auto &c) { return c.track == first.track && c.start == first.start; });
+		if(clip == m_timeline.clips.end())
+			continue;
+		// Аккорд узнаём по месту и длине: сколько его нот звучит, столько должно быть и в сегменте.
+		const Timeline::Note was = first.expression;
+		const double begin = first.begin;
+		const auto same = [&](const Timeline::Note &note) { return note.start == was.start && note.length == was.length && note.instrument == was.instrument; };
+		std::vector<Timeline::Voice *> voices;
+		for(auto &voice : m_timelineVoices)
+		{
+			if(voice.audio || voice.track != clip->track || voice.start != clip->start || voice.begin != begin || !same(voice.expression))
+				continue;
+			voices.push_back(&voice);
+			done.insert(voice.id);
+		}
+		std::vector<const Timeline::Note *> notes;
+		for(const auto &note : m_timeline.parts[clip->part].notes)
+			if(same(note))
+				notes.push_back(&note);
+		if(notes.size() != voices.size())
+			continue;
+		std::stable_sort(voices.begin(), voices.end(), [&](const auto *a, const auto *b) { return pitch(a->expression) < pitch(b->expression); });
+		std::stable_sort(notes.begin(), notes.end(), [&](const auto *a, const auto *b) { return pitch(*a) < pitch(*b); });
+		for(size_t i = 0; i < voices.size(); i++)
+		{
+			const bool moved = voices[i]->expression.note != notes[i]->note;
+			voices[i]->part = clip->part;
+			voices[i]->expression = *notes[i];
+			if(moved)
+				TimelinePluginNote(*voices[i]);
+		}
 	}
 }
 
@@ -2306,6 +2341,7 @@ void CSoundFile::UpdateTimelineOutputs()
 void CSoundFile::SwapTimeline(Timeline::Data &data)
 {
 	std::swap(m_timeline, data);
+	FollowTimelineNotes();
 	m_timelineOutputsIn = 0;
 	m_timelineChannelsDirty = true;
 	m_timelineRendersDirty = true;

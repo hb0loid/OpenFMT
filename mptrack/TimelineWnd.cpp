@@ -4674,7 +4674,6 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 		return;
 	Timeline::Data result = Data();
 	auto selected = m_notes;
-	std::vector<size_t> changed;  // сегменты с нотами: их уже звучащие ноты едут следом
 	bool fits = true;
 	const auto shift = [&](std::vector<Timeline::Note> &list, bool drums)
 	{
@@ -4683,15 +4682,10 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 	};
 	if(notes)
 	{
-		const uint16 index = result.clips[m_current].part;
-		auto &part = result.parts[index];
-		for(auto &note : part.notes)
+		for(auto &note : result.parts[result.clips[m_current].part].notes)
 			if(NoteSelected(note))
 				fits = note.Transpose(cents, IsDrums()) && fits;
 		shift(selected, IsDrums());
-		for(size_t i = 0; i < result.clips.size(); i++)
-			if(result.clips[i].part == index)
-				changed.push_back(i);
 	} else
 	{
 		std::map<uint16, std::vector<size_t>> parts;
@@ -4744,7 +4738,6 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 				if(cents % 100 == 0 && note.Transpose(cents))
 					row.note = note.note;
 			}
-			changed.insert(changed.end(), clips.begin(), clips.end());
 			if(m_clips.count(m_current) && result.clips[m_current].part == own)
 				shift(selected, drums);
 		}
@@ -4754,13 +4747,7 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 
 	const uint64 now = ::GetTickCount64();
 	const bool merge = m_transposed && now - m_transposed < 800 && !m_undo.empty();
-	const auto before = m_notes;
 	Change([&](Timeline::Data &data) { data = std::move(result); });
-	{
-		CriticalSection cs;
-		for(size_t i : changed)
-			m_doc.GetSoundFile().TransposeTimelineVoices(Data().clips[i], cents, notes ? &before : nullptr);
-	}
 	if(merge && m_undo.size() > 1)
 	{
 		m_undo.pop_back();
