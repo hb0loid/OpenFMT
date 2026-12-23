@@ -459,6 +459,7 @@ Noise mode
 	Режим шума
 Pitch
 	Высота
+		Выс.
 Phase reset
 	Сброс фазы
 Pitch macro is relative
@@ -2748,6 +2749,7 @@ Level
 	Уровень
 Feedback
 	Обратная связь
+		Обр. связь
 (custom patch)
 	(свой патч)
 Bell
@@ -3671,7 +3673,7 @@ Even abs ^2
 Pan
 	Панорама
 		Панор.
-Follows the note
+Follows note
 	За нотой
 1.5 dB/oct
 	1,5 дБ/окт
@@ -3743,8 +3745,8 @@ Drag a slider or turn the wheel over it, Shift: fine steps. Double-click: type a
 	: выкл.
 Out
 	Вых
-Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators.
-	Соедините точку справа от оператора с точкой слева у другого или с «Вых». Проведите рамку по пустому месту, чтобы выбрать несколько операторов.
+Drag from a right dot to a left dot or Out to connect. Drag over an empty place to select.
+	Соедините правую точку с левой точкой другого или с «Вых». Рамка по пустому месту выделяет.
 Release on another operator to move the wire, on an empty place to remove it
 	Отпустите на другом операторе, чтобы перенести провод, на пустом месте — чтобы убрать
 Release on another operator or on Out to connect, on the operator's own other dot for feedback
@@ -3815,8 +3817,8 @@ Camel
 	Верблюд
 Camel, squared
 	Верблюд в квадрате
-Blue operators are heard, grey ones change the tone. Drag one onto another or onto Out to connect, or pick a scheme on the right.
-	Синие операторы слышны, серые меняют тембр. Перетащите один на другой или на «Вых», чтобы соединить, или выберите схему справа.
+Blue operators are heard, grey ones change the tone. Drag onto another or Out to connect.
+	Синие слышны, серые меняют тембр. Перетащите на другой или на «Вых», чтобы соединить.
 Release on another operator: the two swap their sounds
 	Отпустите на другом операторе: они поменяются звуками
 Release on another operator: it gets the sound of this one
@@ -3825,8 +3827,8 @@ Operator {} is locked: Random leaves it and the scheme as they are. Click to unl
 	Оператор {} закрыт на замок: Random не трогает его и схему. Щелчок снимает замок.
 Lock operator {}: Random will leave it and the scheme as they are
 	Закрыть оператор {} на замок: Random не тронет его и схему
-Operator {}: click to edit, drag to connect, right-click: mute, Shift + right-click: add to solo or take off, drag onto another with Ctrl: copy, with Shift: swap
-	Оператор {}: щелчок — правка, тянуть — соединить, правый щелчок — заглушить, Shift + правый щелчок — соло, тянуть на другой с Ctrl — копия, с Shift — обмен
+Operator {}: drag: connect, with Ctrl: copy, with Shift: swap. Right-click: mute, Shift: solo
+	Оператор {}: тянуть — соединить, с Ctrl — копия, с Shift — обмен. Правый щелчок — мьют, с Shift — соло
 Attack {}, decay to -{} dB in {}, then {}, release {}
 	Атака {}, спад до −{} дБ за {}, затем {}, отпускание {}
 fades
@@ -3879,7 +3881,7 @@ To OFM8
 	В OFM8
 Key scaling
 	Зависимость от ноты
-4 operators (OPL3)
+4 operators
 	4 оператора (OPL3)
 		4 опер.
 YM2151 / OPM
@@ -7867,3 +7869,7 @@ Default ({})
 	По умолчанию ({})
 auto
 	авто
+full
+	полный
+silent
+	тишина

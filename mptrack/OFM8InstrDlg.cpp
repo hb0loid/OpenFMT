@@ -724,7 +724,7 @@ OFM8InstrDlg::ChoiceList OFM8InstrDlg::Choices(const Cell &cell)
 					list.emplace_back(i, WaveNames[i]);
 				return list;
 			}
-		case RowFreqMode: return {{0, _T("Follows the note")}, {1, _T("Fixed")}};
+		case RowFreqMode: return {{0, _T("Follows note")}, {1, _T("Fixed")}};
 		case RowLevelScale: return {{0, _T("Off")}, {2, _T("1.5 dB/oct")}, {1, _T("3 dB/oct")}, {3, _T("6 dB/oct")}};
 		case RowEnvShape: return {{0, _T("Off")}, {8, _T("\\\\\\\\")}, {9, _T("\\___")}, {10, _T("\\/\\/")}, {11, _T("\\---")}, {12, _T("////")}, {13, _T("/---")}, {14, _T("/\\/\\")}, {15, _T("/___")}};
 		case RowEnvShift: return {{0, _T("Full")}, {1, _T("1/2")}, {2, _T("1/4")}, {3, _T("1/8")}};
@@ -1687,7 +1687,7 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 	}
 	dc.SetTextColor(dim);
 	CRect hint(m_graphRect.left + m_textHeight / 2, m_graphRect.bottom - m_textHeight - 3, m_graphRect.right - 4, m_graphRect.bottom - 1);
-	dc.DrawText(Lang::Tr(_T("Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators.")), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	dc.DrawText(Lang::Tr(_T("Drag from a right dot to a left dot or Out to connect. Drag over an empty place to select.")), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
 

@@ -752,13 +752,13 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 	mem.DrawText(Lang::Tr(_T("Out")), out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 	mem.SetTextColor(dim);
 	CRect hint(geo.textHeight / 2, rect.bottom - geo.textHeight - 3, rect.right - 4, rect.bottom - 1);
-	CString help = _T("Blue operators are heard, grey ones change the tone. Drag one onto another or onto Out to connect, or pick a scheme on the right.");
+	CString help = _T("Blue operators are heard, grey ones change the tone. Drag onto another or Out to connect.");
 	if(copying)
 		help = m_swapping ? _T("Release on another operator: the two swap their sounds") : _T("Release on another operator: it gets the sound of this one");
 	else if(m_hover >= 0 && m_hoverLock)
 		help.Format(((m_locked >> m_hover) & 1) ? _T("Operator %d is locked: Random leaves it and the scheme as they are. Click to unlock.") : _T("Lock operator %d: Random will leave it and the scheme as they are"), m_hover + 1);
 	else if(m_hover >= 0)
-		help.Format(_T("Operator %d: click to edit, drag to connect, right-click: mute, Shift + right-click: add to solo or take off, drag onto another with Ctrl: copy, with Shift: swap"), m_hover + 1);
+		help.Format(_T("Operator %d: drag: connect, with Ctrl: copy, with Shift: swap. Right-click: mute, Shift: solo"), m_hover + 1);
 	mem.DrawText(Lang::Tr(help), hint, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	if(copying)
 	{
@@ -1357,12 +1357,12 @@ void FMEnvelopeView::OnPaint()
 
 	// Подпись: самая подробная из тех, что помещаются.
 	const Times t = GetTimes();
-	const CString a = FormatTime(t.attack), d = FormatTime(m_d1r > 0 ? t.decay : FMVoice::Infinite), r = FormatTime(t.release);
+	const CString a = Lang::Tr(FormatTime(t.attack)), d = Lang::Tr(FormatTime(m_d1r > 0 ? t.decay : FMVoice::Infinite)), r = Lang::Tr(FormatTime(t.release));
 	CString sustain;
 	if(m_d1l <= 0)
-		sustain = _T("full");
+		sustain = Lang::Tr(_T("full"));
 	else if(m_d1l >= MaxSustain())
-		sustain = _T("silent");
+		sustain = Lang::Tr(_T("silent"));
 	else if(m_ofm8)
 		sustain.Format(_T("-%.4g dB"), t.sustainDb);
 	else
@@ -2453,7 +2453,7 @@ void OPLInstrDlg::CreateExtraControls()
 		};
 		static constexpr const TCHAR *rowNames[OPLRowCount] = {_T("Volume"), _T("Frequency"), _T("Feedback"), _T("Attack"), _T("Decay"), _T("Sustain level"), _T("Release"), _T("Key scaling")};
 		CreateRows(rowNames, OPLRowCount);
-		m_fourOpCheck.Create(_T("4 operators (OPL3)"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_CHECKBOX | enabled, placeholder, this, FourOpId);
+		m_fourOpCheck.Create(_T("4 operators"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_CHECKBOX | enabled, placeholder, this, FourOpId);
 		m_fourOpCheck.SetFont(font);
 		for(CWnd *child = GetWindow(GW_CHILD); child != nullptr; child = child->GetWindow(GW_HWNDNEXT))
 		{

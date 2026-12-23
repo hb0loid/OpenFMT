@@ -926,8 +926,26 @@ void TranslateWindow(HWND window)
 }
 
 
+// Кнопки окна со вкладками создаёт comctl32 на языке Windows: возвращаем им английский исходник
+void ResetSheetButtons(HWND dialog)
+{
+	constexpr int applyNow = 0x3021, tabControl = 0x3020;
+	const HWND apply = ::GetDlgItem(dialog, applyNow), tabs = ::GetDlgItem(dialog, tabControl);
+	if(!apply || !tabs || KindOf(apply) != Control::Button || KindOf(tabs) != Control::Tabs)
+		return;
+	realSetWindowText(apply, L"&Apply");
+	if(const HWND cancel = ::GetDlgItem(dialog, IDCANCEL))
+		realSetWindowText(cancel, L"Cancel");
+	if(const HWND help = ::GetDlgItem(dialog, IDHELP))
+		realSetWindowText(help, L"Help");
+}
+
+
 void TranslateDialog(HWND dialog)
 {
+	ResetSheetButtons(dialog);
+	if(!active)
+		return;
 	TranslateWindow(dialog);
 	::EnumChildWindows(dialog, [](HWND child, LPARAM) -> BOOL { TranslateWindow(child); return TRUE; }, 0);
 	::EnumChildWindows(dialog, [](HWND child, LPARAM) -> BOOL { Fit(child, true); return TRUE; }, 0);
@@ -942,6 +960,9 @@ LRESULT CALLBACK OnMessageDone(int code, WPARAM wParam, LPARAM lParam)
 		if(message.message == WM_INITDIALOG)
 		{
 			TranslateDialog(message.hwnd);
+		} else if(!active)
+		{
+			// Английский: дальше переводить нечего
 		} else if(message.message == WM_SETTEXT || message.message == WM_SETFONT || message.message == WM_SIZE)
 		{
 			// Надписи вне диалогов и те, что меняются на ходу
@@ -1068,10 +1089,10 @@ void Initialize(const CString &code)
 		if(!code.CompareNoCase(language.code))
 			resource = language.resource;
 	}
-	if(!resource || !Load(resource))
-		return;
+	active = resource && Load(resource);
 	windowHook = ::SetWindowsHookExW(WH_CALLWNDPROCRET, OnMessageDone, nullptr, ::GetCurrentThreadId());
-	active = true;
+	if(!active)
+		return;
 	const auto patch = [](const char *function, auto hook, auto &original) { PatchImport("user32.dll", function, reinterpret_cast<void *>(hook), original); };
 	patch("SetWindowTextW", HookSetWindowText, realSetWindowText);
 	patch("SetDlgItemTextW", HookSetDlgItemText, realSetDlgItemText);

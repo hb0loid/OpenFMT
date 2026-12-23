@@ -450,6 +450,7 @@ Noise mode
 	Tryb szumu
 Pitch
 	Wysokość
+		Wys.
 Phase reset
 	Zerowanie fazy
 Pitch macro is relative
@@ -2873,8 +2874,7 @@ Rate scale
 	Skala szybkości
 Lock
 	Zablokuj
-Out
-	Wyjście
+		Blok.
 Operator {}: heard
 	Operator {}: słychać
 Operator {}: changes the tone
@@ -3536,8 +3536,8 @@ Enabled
 	Włączone
 Error!
 	Błąd!
-Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators.
-	Połącz kropkę po prawej stronie operatora z kropką po lewej stronie innego albo z Out. Przeciągnij po pustym miejscu, aby zaznaczyć kilka operatorów.
+Drag from a right dot to a left dot or Out to connect. Drag over an empty place to select.
+	Przeciągnij z prawej kropki na lewą lub na Out: połącz. Po pustym miejscu: zaznacz.
 Unable to write to file {}!
 	Nie można zapisać do pliku {}!
 This module does not use any OPL instruments.
@@ -3976,3 +3976,3768 @@ Cue Point {}
 	Znacznik {}
 Paste (Replace)
 	Wklej (zastąp)
+VST Preset Data
+	Dane ustawień VST
+Input parameter randomization amount (0 = no change, 100 = completely random)
+	Siła losowej zmiany (0 = brak, 100 = całkiem losowo)
+New name for this plugin instance
+	Nowa nazwa tej kopii wtyczki
+New program name
+	Nowa nazwa programu
+({} Bridged)
+	({} przez mostek)
+- Bypass
+	- Bypass
+Go to Instrument {}
+	Przejdź do instrumentu {}
+Bank {} ({}-{})
+	Bank {} ({}-{})
+Master Output
+	Wyjście główne
+Unused. Learn Param
+	Wolne. Ucz parametru
+Record MIDI Out to Pattern Editor
+	Nagrywaj wyjście MIDI do patternu
+Pass Keys to Plugin
+	Przekazuj klawisze do wtyczki
+Setting
+	Ustawienie
+Enter new value for
+	Nowa wartość dla
+Too many plugins!
+	Za dużo wtyczek!
+Too many order items!
+	Za dużo pozycji!
+Too many channels!
+	Za dużo kanałów!
+Solo/Mute
+	Solo/Wyciszenie
+Reorder/Remove
+	Kolejność/Usuwanie
+(Muted)
+	(Wyciszony)
+(Unmuted)
+	(Słyszalny)
+(No Record Group)
+	(Bez grupy nagrywania)
+(Record Group 1)
+	(Grupa nagrywania 1)
+(Record Group 2)
+	(Grupa nagrywania 2)
+(Plugins Bypassed)
+	(Wtyczki pominięte)
+(Plugins Enabled)
+	(Wtyczki włączone)
+(Marked for Removal)
+	(Zostanie usunięty)
+Instrument 1
+	Instrument 1
+Instrument 2
+	Instrument 2
+Remove all unused patterns and rearrange them.
+	Usuń nieużywane patterny i uporządkuj resztę.
+Remove all patterns.
+	Usuń wszystkie patterny.
+Number the patterns given by their order in the sequence.
+	Ponumeruj patterny według kolejności w sekwencji.
+Merge patterns with identical content.
+	Połącz patterny o tej samej treści.
+Reset the order list.
+	Zresetuj listę kolejności.
+Merge multiple sequences into one.
+	Połącz kilka sekwencji w jedną.
+Remove all samples.
+	Usuń wszystkie sample.
+Reorder sample list by removing empty samples.
+	Usuń puste sample i uporządkuj listę.
+Remove unused data after the sample loop end.
+	Usuń nieużywane dane za końcem pętli.
+Remove all instruments and convert them to samples.
+	Usuń wszystkie instrumenty i zamień je na sample.
+Remove all unused plugins.
+	Usuń nieużywane wtyczki.
+Remove all plugins.
+	Usuń wszystkie wtyczki.
+Convert the module to .IT and reset song / sample / instrument variables
+	Zamień na IT i zresetuj wartości utworu, sampli i instrumentów
+Removes all empty pattern channels.
+	Usuń wszystkie puste kanały.
+Remove Duplicate Patterns
+	Usuń powtórzone patterny
+{} duplicate pattern{} merged.
+	Połączone powtórzone patterny: {1}.
+Remove Unused Patterns
+	Usuń nieużywane patterny
+{} pattern{} removed.
+	Usunięte patterny: {1}.
+Finding unused samples... {}%
+	Szukanie nieużywanych sampli... {}%
+OpenMPT detected {} sample{} referenced by an instrument,\nbut not used in the song. Do you want to remove them?
+	Sample przypisane do instrumentu,\nale nieużywane w utworze: {1}. Usunąć?
+Sample Cleanup
+	Porządkowanie sampli
+{} unused sample{} removed
+	Usunięte nieużywane sample: {1}
+{} sample{} unused data after the loop end point.
+	Sample z nieużywanymi danymi za końcem pętli: {1}.
+{} stereo sample{} actually mono.
+	Sample stereo, które są w istocie mono: {1}.
+Do you want to optimize it and remove this unused data?
+	Zoptymalizować i usunąć te dane?
+Do you want to optimize them and remove this unused data?
+	Zoptymalizować i usunąć te dane?
+Sample Optimization
+	Optymalizacja sampli
+Trim Unused Data
+	Przytnij nieużywane dane
+Mono Conversion
+	Zamiana na mono
+{} sample loop{} optimized
+	Zoptymalizowane pętle sampli: {1}
+{} sample{} converted to mono
+	Sample zamienione na mono: {1}
+{} unused instrument{} removed
+	Usunięte nieużywane instrumenty: {1}
+{} unused plugin{} removed
+	Usunięte nieużywane wtyczki: {1}
+Pattern Editor
+	Edytor patternów
+Background
+	Tło
+Foreground
+	Tekst
+Highlighted
+	Wyróżnienie
+Active Row
+	Aktywny wiersz
+Background (Record)
+	Tło (nagrywanie)
+Pattern Selection
+	Zaznaczenie patternu
+Play Cursor
+	Kursor odtwarzania
+Note Highlight
+	Kolor nut
+Effect Highlight
+	Kolor efektów
+Panning Effects
+	Efekty panoramy
+Pitch Effects
+	Efekty wysokości
+Global Effects
+	Efekty globalne
+Effect Highlight 2
+	Kolor efektów 2
+Other Effects
+	Inne efekty
+Volume Effects
+	Efekty głośności
+Chip Effects
+	Efekty układu
+Invalid Commands
+	Błędne polecenia
+Invalid Note
+	Błędna nuta
+Channel Separator
+	Separator kanałów
+Highlight
+	Połysk
+Face
+	Lico
+Shadow
+	Cień
+Next/Prev Pattern
+	Następny/poprzedni pattern
+Blend Colour
+	Kolor mieszania
+Sample Waveform
+	Fala sampla
+Sample Data
+	Dane sampla
+Selection
+	Zaznaczenie
+Sample Markers
+	Znaczniki sampla
+Loop Marker
+	Znacznik pętli
+Sustain Marker
+	Znacznik podtrzymania
+Cue Point
+	Znacznik
+Envelopes
+	Obwiednie
+Release Envelope
+	Obwiednia wybrzmiewania
+Med
+	Średnie
+VU-Meters (Plugins)
+	Poziomy (wtyczki)
+rows per beat
+	wierszy na uderzenie
+rows per measure
+	wierszy na takt
+Not DPI-Aware
+	Bez obsługi DPI
+Not DPI-Aware; GDI upscaling
+	Bez obsługi DPI, skalowanie GDI
+Per-Monitor DPI-Aware
+	DPI osobno dla monitorów
+Colors
+	Kolory
+Color{}
+	Kolor{}
+In use
+	Używany
+Amiga Resampler
+	Resampler Amigi
+Default (
+	Domyślnie (
+Z7F (Off)
+	Z7F (wył.)
+Fade disabled
+	Wygaszanie wyłączone
+Volume commands (vxx) next to a note are sent as note velocity instead.
+	Polecenia głośności (vxx) przy nucie są wysyłane jako siła uderzenia.
+Mapped: MIDI channel corresponds to pattern channel modulo 16
+	Przypisane: kanał MIDI = kanał patternu modulo 16
+Set this to the actual Pitch Wheel Depth used in your plugin on this channel.
+	Ustaw zakres pitch bend, którego wtyczka używa na tym kanale.
+Some of the samples used in the instrument have "Set Pan" enabled. Sample panning overrides instrument panning for the notes associated with such samples. Do you wish to disable panning from those samples so that the instrument pan setting is effective for the whole instrument?
+	Niektóre sample instrumentu mają włączone „Ustaw panoramę”. Przy ich nutach panorama sampla ma pierwszeństwo przed instrumentem. Wyłączyć ją w tych samplach, aby panorama instrumentu działała wszędzie?
+Toggle Follow Song
+	Podążanie za utworem wł./wył.
+Multiple sequences are only supported in the MPTM format.
+	Kilka sekwencji obsługuje tylko format MPTM.
+Position {}h of {}h
+	Pozycja {}h z {}h
+Position {} of {} ({}h of {}h)
+	Pozycja {} z {} ({}h z {}h)
+Position {} of {} [{}h of {}h]
+	Pozycja {} z {} [{}h z {}h]
+effectively)
+	efektywnie)
+Remove DC Offset and Normalize (hold shift to process all samples)
+	Usuń składową stałą i normalizuj (Shift: wszystkie sample)
+Resample (hold shift to resample all samples)
+	Przepróbkuj (Shift: wszystkie sample)
+Invert Phase
+	Odwróć fazę
+Signed/Unsigned Conversion
+	Zamiana ze znakiem / bez znaku
+Crossfade Sample Loops
+	Przenikanie pętli sampli
+Only available in IT / MPTM / XM format
+	Tylko w IT / MPTM / XM
+No Vibrato
+	Bez vibrato
+Stopped
+	Zatrzymane
+{} beats per cycle ({} ticks)
+	{} uderzeń na cykl ({} ticków)
+Keep a reference to the original waveform instead of saving it in the module.
+	Zachowaj odnośnik do oryginalnego pliku zamiast zapisywać go w module.
+OFM8 instrument
+	Instrument OFM8
+AY-3-8910 instrument
+	Instrument AY-3-8910
+SN76489 instrument
+	Instrument SN76489
+YM2151 instrument
+	Instrument YM2151
+YM2612 instrument
+	Instrument YM2612
+OPL instrument
+	Instrument OPL
+{}-bit {}, len: {}
+	{} bit {}, dł.: {}
+Import YM2612 Preset
+	Wczytaj ustawienie YM2612
+OPM files can only hold YM2151 instruments. Save YM2414 instruments as .fui.
+	Pliki OPM przyjmują tylko instrumenty YM2151. YM2414 zapisz jako .fui.
+Only FM instruments can be saved in this format.
+	W tym formacie można zapisać tylko instrumenty FM.
+Removed DC offset ({}%)
+	Usunięto składową stałą ({}%)
+Removed DC offset from {} samples (avg {}%)
+	Usunięto składową stałą z sampli: {} (średnio {}%)
+No DC offset found
+	Brak składowej stałej
+Upsample Channel
+	Zwiększ częstotliwość kanału
+Downsample Channel
+	Zmniejsz częstotliwość kanału
+Resample (Adjust Offsets)
+	Przepróbkuj (popraw offsety)
+Pitch Shift / Time Stretch
+	Wysokość / rozciąganie
+Pitch Shift / Time Stretch... {}%
+	Wysokość / rozciąganie... {}%
+Stretch ratio is too low, not leaving any sample data.
+	Za mała proporcja, z sampla nic by nie zostało.
+Stretch ratio is too high, exceeding maximum sample length.
+	Za duża proporcja, sampel byłby za długi.
+Grain size too small.
+	Za małe ziarno.
+Sample too short.
+	Za krótki sampel.
+Out of memory.
+	Za mało pamięci.
+Invert
+	Odwróć
+Unsign
+	Znak
+Set Default Volume
+	Ustaw domyślną głośność
+Set Vibrato Type
+	Ustaw rodzaj vibrato
+Set Vibrato Depth
+	Ustaw głębokość vibrato
+Set Vibrato Sweep
+	Ustaw narastanie vibrato
+Set Vibrato Rate
+	Ustaw szybkość vibrato
+Set Loop Type
+	Ustaw rodzaj pętli
+Set Loop
+	Ustaw pętlę
+Set Sustain Loop Type
+	Ustaw rodzaj pętli podtrzymania
+Set Sustain Loop
+	Ustaw pętlę podtrzymania
+Move Loop
+	Przesuń pętlę
+Move Sustain Loop
+	Przesuń pętlę podtrzymania
+Crossfade
+	Przenikanie
+Stereo separation amount\n0% = mono, 100% = no change, 200% = double separation\nNegative values swap channels
+	Rozdzielenie stereo\n0% = mono, 100% = bez zmian, 200% = podwójne\nWartości ujemne zamieniają kanały
+Automatic Sample Tuning
+	Automatyczne strojenie sampli
+Initialize PSG Instrument
+	Utwórz instrument PSG
+Initialize OFM8 Instrument
+	Utwórz instrument OFM8
+Initialize YM2414 Instrument
+	Utwórz instrument YM2414
+Initialize YM2151 Instrument
+	Utwórz instrument YM2151
+Initialize YM2612 Instrument
+	Utwórz instrument YM2612
+[Channel {}]
+	[Kanał {}]
+[Chn {}]
+	[Kan. {}]
+Chn {}
+	Kan. {}
+[empty]
+	[pusty]
+Automation transition
+	Przejście automatyki
+Delete automation point
+	Usuń punkt automatyki
+Parameter Editor entry
+	Wpis w edytorze parametrów
+Channel {}   Row {}   {} %   |   Drag to move, right-click to delete
+	Kanał {}   Wiersz {}   {} %   |   Przeciąganie: przesuń, prawy przycisk: usuń
+Param Control
+	Sterowanie parametrem
+Every channel is occupied on this row. Add a channel for automation.
+	W tym wierszu wszystkie kanały są zajęte. Dodaj kanał dla automatyki.
+Edit automation point
+	Edytuj punkt automatyki
+External Filename
+	Nazwa pliku zewnętrznego
+Missing External Samples -
+	Brakujące sample zewnętrzne -
+Select a folder to search for missing samples
+	Folder, w którym szukać brakujących sampli
+Unable to load sample:
+	Nie można wczytać sampla:
+Status
+	Stan
+Modified External Samples -
+	Zmienione sample zewnętrzne -
+Embed All
+	Dołącz wszystkie
+Embed None
+	Nie dołączaj żadnego
+Modified Samples
+	Zmienione sample
+Tremolo (AM)
+	Tremolo (AM)
+Sustained
+	Podtrzymany
+Key scale rate
+	Skalowanie szybkości od klawisza
+Key scale level
+	Skalowanie poziomu od klawisza
+(custom patch)
+	(własny dźwięk)
+Bell
+	Dzwon
+Guitar
+	Gitara
+Piano
+	Fortepian
+Flute
+	Flet
+Clarinet
+	Klarnet
+Rattling Bell
+	Dzwonek wibrujący
+Trumpet
+	Trąbka
+Reed Organ
+	Fisharmonia
+Soft Bell
+	Miękki dzwon
+Xylophone
+	Ksylofon
+Vibraphone
+	Wibrafon
+Brass
+	Blacha
+Bass Guitar
+	Gitara basowa
+Synthesizer
+	Syntezator
+Chorus
+	Chorus
+Pulse 1
+	Impuls 1
+Pulse 2
+	Impuls 2
+VRC6 Pulse 1
+	VRC6 impuls 1
+VRC6 Pulse 2
+	VRC6 impuls 2
+Sawtooth
+	Piła
+MMC5 Pulse 1
+	MMC5 impuls 1
+MMC5 Pulse 2
+	MMC5 impuls 2
+New instrument
+	Nowy instrument
+FamiTracker instrument
+	Instrument FamiTracker
+Load .fti
+	Wczytaj .fti
+Save .fti
+	Zapisz .fti
+Duty / Noise
+	Duty / szum
+Absolute
+	Bezwzględnie
+Fixed
+	Stałe
+Scheme
+	Schemat
+16 steps
+	16 kroków
+64 steps
+	64 kroki
+Wave size
+	Rozmiar fali
+Position
+	Położenie
+Waves
+	Fale
+Edit wave
+	Edytuj falę
+Wave
+	Fala
+Modulation table
+	Tablica modulacji
+Mod speed
+	Szybkość mod.
+Mod depth
+	Głębokość mod.
+Mod delay
+	Opóźn. mod.
+Delta (empty = off)
+	Delta (puste = wył.)
+Load .dmc
+	Wczytaj .dmc
+Patch
+	Dźwięk
+(not a FamiTracker instrument)
+	(to nie instrument FamiTracker)
+Wave index
+	Numer fali
+Noise / Mode
+	Szum / tryb
+Duty
+	Duty
+(missing)
+	(brak)
+{} {}   pitch {}{}
+	{} {}   wysokość {}{}
+, loop
+	, pętla
+, delta {}
+	, delta {}
+A FamiTracker song has at most 64 instruments.
+	Utwór FamiTracker ma najwyżej 64 instrumenty.
+Pick a chip to make this a FamiTracker instrument.
+	Wybierz układ, aby zrobić z tego instrument FamiTracker.
+Patch 0 is the custom patch, shared by all FM channels.
+	Dźwięk 0 to dźwięk własny, wspólny dla wszystkich kanałów FM.
+Tick a macro to use it. Click the rows under Noise / Mode to switch tone, noise and envelope.
+	Zaznacz makro, aby go użyć. Klikanie pod „Szum / tryb” przełącza ton, szum i obwiednię.
+Tick a macro to use it. Draw with the left button; right button sets loop and release.
+	Zaznacz makro, aby go użyć. Lewy przycisk rysuje, prawy ustawia pętlę i wybrzmiewanie.
+The song has no room left for DPCM samples (256 KB at most).
+	Nie ma już miejsca na sample DPCM (najwyżej 256 KB).
+The song already has 64 DPCM samples.
+	Utwór ma już 64 sample DPCM.
+Browse for template file
+	Wybierz plik szablonu
+Play new notes while recording
+	Odtwarzaj nowe nuty przy nagrywaniu
+Play whole row while recording
+	Odtwarzaj cały wiersz przy nagrywaniu
+When this option is enabled, all notes on the current row are played when entering notes in the pattern editor.
+	Po wpisaniu nuty w patternie słychać wszystkie nuty wiersza.
+Play whole row when navigating
+	Odtwarzaj cały wiersz przy poruszaniu się
+When this option is enabled, all notes on the current row are played when navigating vertically in the pattern editor.
+	Przy ruchu w pionie po patternie słychać wszystkie nuty wiersza.
+Play notes when transposing
+	Odtwarzaj nuty przy transpozycji
+When transposing a single note, the new note is previewed.
+	Przy transpozycji jednej nuty słychać nową.
+Always center active row
+	Aktywny wiersz zawsze pośrodku
+Turn on this option to have the active row always centered in the pattern editor.
+	Aktywny wiersz zawsze jest pośrodku edytora patternów.
+Smooth pattern scrolling
+	Płynne przewijanie
+Scroll patterns tick by tick rather than row by row at the expense of an increased CPU load.
+	Patterny przesuwają się tick po ticku, a nie wiersz po wierszu; obciąża to bardziej procesor.
+Display rows / orders in hex
+	Wiersze / kolejność w hex
+With this option enabled, row numbers and sequence numbers will be displayed in hexadecimal.
+	Numery wierszy i pozycji są szesnastkowe.
+Cursor wrap in pattern editor
+	Kursor przechodzi za krawędź
+When this option is active, going past the end of a pattern row or channel will move the cursor to the beginning. When "Continuous scroll"-option is enabled, row wrap is disabled.
+	Za końcem wiersza lub kanału kursor wraca na początek. Przy „Przewijaniu ciągłym” nie dotyczy to wierszy.
+Drag and Drop Editing
+	Przeciąganie myszą
+Enable moving a selection in the pattern editor (copying if pressing shift while dragging)
+	Przesuwanie zaznaczenia patternu myszą (Shift: kopiowanie)
+Flat Buttons
+	Płaskie przyciski
+Use flat buttons in toolbars
+	Płaskie przyciski na paskach narzędzi
+Single click to expand tree
+	Otwieraj drzewo jednym kliknięciem
+Single-clicking in the left tree view will expand a node.
+	Jedno kliknięcie rozwija element drzewa.
+Ignored muted channels
+	Nie odtwarzaj wyciszonych kanałów
+Notes will not be played on muted channels (unmuting will only start on a new note).
+	Nuty wyciszonych kanałów nie są odtwarzane (wrócą z następną nutą).
+No loud sample preview
+	Odsłuch nie głośniejszy od utworu
+Disable loud playback of samples in the sample/instrument editor. Sample volume depends on the sample volume slider on the general tab when activated (if disabled, samples are previewed at 0 dB).
+	Sample słychać z głośnością suwaka „Sample” z karty Ogólne, inaczej z 0 dB.
+Show Prev/Next patterns
+	Pokaż sąsiednie patterny
+Displays grayed-out version of the previous/next patterns in the pattern editor. Does not work if "always center active row" is disabled.
+	Pokazuje na szaro poprzedni i następny pattern. Tylko z „Aktywnym wierszem zawsze pośrodku”.
+Continuous scroll
+	Przewijanie ciągłe
+Jumps to the next pattern when moving past the end of a pattern
+	Za końcem patternu przechodzi do następnego
+Record note off
+	Nagrywaj Note Off
+Record note off when a key is released on the PC keyboard.
+	Puszczenie klawisza jest nagrywane jako Note Off.
+Follow Song off by default
+	Na starcie bez podążania
+Ensure Follow Song is off when opening or starting a new song.
+	„Podążaj za utworem” jest wyłączone po otwarciu i w nowych utworach.
+Disable Follow Song on click
+	Kliknięcie wyłącza podążanie
+Follow Song is deactivated when clicking into the pattern.
+	Kliknięcie w patternie wyłącza „Podążaj za utworem”.
+Maintain sample sync on mute
+	Synchronizuj sample po wyciszeniu
+Samples continue to be processed when channels are muted (like in IT2 and FT2)
+	Sample wyciszonych kanałów grają dalej (jak w IT2 i FT2)
+Maintain sample sync on seek
+	Synchronizuj sample po skoku
+Sample that are still active from previous patterns are continued to be played after seeking.\nNote: Some pattern commands may prevent samples from being synced. This feature may slow down seeking.
+	Po skoku sample z wcześniejszych patternów grają dalej.\nNiektóre polecenia to uniemożliwiają. Skok może trwać dłużej.
+Automatic delay commands
+	Automatyczne opóźnienia
+Automatically insert appropriate note-delay commands when recording notes during live playback.\nThis setting is ignored when quantization is enabled in the pattern editor.
+	Wstawia potrzebne opóźnienia nut przy nagrywaniu w trakcie odtwarzania.\nNie działa przy włączonej kwantyzacji.
+Note fade on key up
+	Note Fade po puszczeniu klawisza
+Enable to fade / stop notes on key up in pattern tab.
+	Puszczenie klawisza w patternie wygasza lub zatrzymuje nutę.
+Overflow paste mode
+	Wklejanie z przejściem dalej
+Wrap pasted pattern data into next pattern. This is useful for creating echo channels.
+	Nadmiar trafia do następnego patternu. Przydatne dla kanałów echa.
+Reset channels on loop
+	Resetuj kanały przy zapętleniu
+If enabled, channels will be reset to their initial state when song looping is enabled.\nNote: This does not affect manual song loops (i.e. triggered by pattern commands) and is not recommended to be enabled.
+	Kanały są resetowane, gdy utwór się zapętla.\nNie dotyczy pętli z poleceń patternu. Niezalecane.
+Update sample status in tree
+	Stan sampli w drzewie
+If enabled, active samples and instruments will be indicated by a different icon in the treeview.
+	Grające sample i instrumenty mają w drzewie inną ikonę.
+Disable modern close dialog
+	Stare okno przy zamykaniu
+When closing the main window, a confirmation window is shown for every unsaved document instead of one single window with a list of unsaved documents.
+	Przy zamykaniu pyta osobno o każdy niezapisany utwór zamiast pokazać jedną listę.
+Double-click to select channel
+	Dwuklik wybiera kanał
+Instead of showing the note properties, double-clicking a pattern cell selects the whole channel.
+	Dwuklik w komórkę zaznacza cały kanał zamiast otwierać właściwości nuty.
+Show default volume commands
+	Pokaż domyślną głośność
+If there is no volume command next to a note + instrument combination, the sample's default volume is shown.
+	Gdy przy nucie z instrumentem nie ma polecenia głośności, pokazuje domyślną głośność sampla.
+Off (default): every frame of a VGM file is its own row. The sound is exact, the patterns are long. On: several frames go into one row for shorter, more readable patterns; note timing stays exact, but vibrato and volume changes inside a row are smoothed, so it sounds less like the original.
+	Wył. (domyślnie): każda klatka VGM to osobny wiersz. Dźwięk jest dokładny, patterny długie. Wł.: kilka klatek w wierszu, patterny krótsze i czytelniejsze; nuty zostają dokładnie na miejscu, ale vibrato i głośność wewnątrz wiersza są wygładzone.
+On (default): a 2SF (Nintendo DS) sequence is imported in DS sequencer ticks, several ticks per row (1/16 or finer, chosen per song), for readable patterns; off-grid notes use note delays, vibrato and pan LFO become effects. Off: every DS frame is its own row. That is exact to the frame, but the patterns scroll very fast.
+	Wł. (domyślnie): sekwencja 2SF (Nintendo DS) jest wczytywana w tickach sekwencera DS, po kilka w wierszu (1/16 lub drobniej, zależnie od utworu); nuty poza siatką dostają opóźnienia, a vibrato i LFO panoramy stają się efektami. Wył.: każda klatka DS to osobny wiersz. To dokładne, ale patterny biegną bardzo szybko.
+Off (default): keep the original SPC driver-tick grid. On: combine rows when note delays, releases and loop boundaries fit without moving them. Songs that do not fit keep the original grid. Pitch, volume and pan changes within combined rows are approximated; use Off for the closest sound. Applies when importing SPC files, not to already opened modules.
+	Wył. (domyślnie): zostaje siatka ticków sterownika SPC. Wł.: wiersze są łączone, gdy opóźnienia, wybrzmiewanie i pętle pasują bez przesuwania; inaczej siatka zostaje. Wysokość, głośność i panorama wewnątrz wierszy są wtedy przybliżone. Dotyczy importu SPC, nie modułów już otwartych.
+Off (default): a ProTracker 3 / Vortex Tracker module is imported with its patterns, PT3 samples become AY instrument macros and ornaments become arpeggios. It can be edited, but slides and some effects are approximated. On: the module is played by a PT3 player into an AY register log, exactly as zxtune plays it; the patterns are the log, not the original.
+	Wył. (domyślnie): moduł ProTracker 3 / Vortex Tracker zachowuje swoje patterny, sample PT3 stają się makrami AY, a ornamenty arpeggiami. Można go edytować, ale slajdy i część efektów są przybliżone. Wł.: odtwarzacz PT3 tworzy zapis rejestrów AY, dokładnie jak zxtune; patterny są zapisem, a nie oryginałem.
+On (default): hovering over an effect in the pattern shows what it does with its current parameter, and so does a short hint next to the cursor after typing an effect or its parameter.
+	Wł. (domyślnie): wskazanie efektu w patternie pokazuje, co robi z danym parametrem; krótka podpowiedź pojawia się też przy kursorze po wpisaniu.
+Unknown Item
+	Nieznany element
+Shortcut
+	Skrót
+Assigned Keys
+	Przypisane klawisze
+Global
+	Globalne
+General [Top]
+	Ogólne [góra]
+General [Bottom]
+	Ogólne [dół]
+Pattern Editor [Top]
+	Edytor patternów [góra]
+Pattern Editor - Order List
+	Edytor patternów - Lista kolejności
+Navigation
+	Ruch
+Pattern Entry
+	Wpisywanie do patternu
+Pattern Editor - Quick Channel Settings
+	Edytor patternów - Szybkie ustawienia kanału
+Pattern Editor - General
+	Edytor patternów - Ogólne
+Jump
+	Skok
+Go To Column
+	Przejdź do kolumny
+Order List Navigation
+	Ruch po liście kolejności
+Scrolling
+	Przewijanie
+Clipboard
+	Schowek
+Clear / Insert
+	Czyszczenie / Wstawianie
+Pattern Editor - Note Column
+	Edytor patternów - Kolumna nut
+Note Entry
+	Wpisywanie nut
+Octave Entry
+	Wpisywanie oktawy
+Pattern Editor - Instrument Column
+	Edytor patternów - Kolumna instrumentu
+Instrument Entry
+	Wpisywanie instrumentu
+Pattern Editor - Volume Column
+	Edytor patternów - Kolumna głośności
+Volume Entry
+	Wpisywanie głośności
+Volume Command Entry
+	Wpisywanie poleceń głośności
+Pattern Editor - Effect Column
+	Edytor patternów - Kolumna efektu
+Effect Command Entry
+	Wpisywanie efektu
+Pattern Editor - Effect Parameter Column
+	Edytor patternów - Kolumna parametru
+Parameter Digit Entry
+	Wpisywanie cyfry
+Sample [Top]
+	Sample [góra]
+Sample Cues
+	Znaczniki sampla
+Note Map
+	Mapa nut
+Envelope Editor
+	Edytor obwiedni
+Comments [Top]
+	Komentarze [góra]
+Comments [Bottom]
+	Komentarze [dół]
+Plugin Editor
+	Edytor wtyczki
+Key setup for
+	Klawisze dla
+Choice {} (of {})
+	Wybór {} (z {})
+must be a modifier (Shift/Ctrl/Alt), but you chose
+	musi być klawiszem modyfikującym (Shift/Ctrl/Alt), a wybrano
+New shortcut (
+	Nowy skrót (
+) has the same key combination as
+	) używa tych samych klawiszy co
+.\nDo you want to delete the other shortcut, only keeping the new one?
+	.\nUsunąć tamten skrót i zostawić nowy?
+Channel Aftertouch
+	Aftertouch kanału
+Event / Controller
+	Zdarzenie / kontroler
+Any
+	Dowolny
+Capt
+	Przech.
+Rec
+	Nagr.
+The event is not passed to any further MIDI mappings or recording facilities.
+	Zdarzenie nie trafia do innych przypisań MIDI ani do nagrania.
+The MIDI mapping is enabled and can be processed.
+	Przypisanie MIDI jest aktywne.
+Parameter changes are recorded into patterns as Parameter Control events.
+	Zmiany są nagrywane w patternach jako sterowanie parametrem.
+Listens to incoming MIDI data to automatically fill in the appropriate data.
+	Nasłuchuje MIDI i sam wypełnia pola.
+Change the processing order of the current selected MIDI mapping.
+	Zmień kolejność wybranego przypisania MIDI.
+The MIDI channel to listen on for this event.
+	Kanał MIDI nasłuchiwany dla tego zdarzenia.
+The MIDI event to listen for.
+	Nasłuchiwane zdarzenie MIDI.
+The MIDI controler to listen for.
+	Nasłuchiwany kontroler MIDI.
+OpenFMT Setup
+	Ustawienia OpenFMT
+The file '
+	Plik '
+exists but can't be read.
+	istnieje, ale nie da się go odczytać.
+does not exist.
+	nie istnieje.
+Checking for updates
+	Sprawdzanie aktualizacji
+Checking for updates... {}%
+	Sprawdzanie aktualizacji... {}%
+Checking for updates... Canceled.
+	Sprawdzanie aktualizacji... Przerwano.
+Checking for updates failed: {}
+	Błąd sprawdzania aktualizacji: {}
+Could not find help file:
+	Nie znaleziono pliku pomocy:
+There {} {} unsaved file{}.
+	Niezapisane pliki: {2}.
+dither
+	dither
+Mixer Settings
+	Ustawienia miksera
+Really enable slow render?
+	Na pewno włączyć powolne renderowanie?
+Clearing plugin buffers
+	Opróżnianie buforów wtyczek
+Stretching audio... ({}%)
+	Rozciąganie dźwięku... ({}%)
+Rendering {}... ({}mn{}s, {}mn{}s remaining)
+	Renderowanie: {}... ({} min {} s, zostało {} min {} s)
+Writing {}... ({}kB, {}mn{}s, {}mn{}s remaining)
+	Zapis: {}... ({} KB, {} min {} s, zostało {} min {} s)
+Normalizing... ({}%)
+	Normalizacja... ({}%)
+Unable to open "{}": file does not exist.
+	Nie można otworzyć „{}”: plik nie istnieje.
+Opening "{}" failed. This can happen if no more modules can be opened or if the file type was not recognised (currently there {} {} document{} open).
+	Nie udało się otworzyć „{}”. Otwarto za dużo modułów albo typ pliku jest nieznany (otwarte dokumenty: {3}).
+Out of Memory
+	Za mało pamięci
+File: {}\nLast saved with: {}, you are using OpenFMT {}
+	Plik: {}\nZapisany w: {}, używasz OpenFMT {}
+Warning: this song was last saved with a more recent version of OpenMPT or OpenFMT.\nSong saved with: v{}. Current version (OpenMPT base): v{}.
+	Uwaga: utwór zapisano w nowszej wersji OpenMPT lub OpenFMT.\nWersja utworu: {}. Twoja wersja (baza OpenMPT): {}.
+Some imported Compatibility Settings that are not supported by the {} format have been disabled. Verify that the module still sounds as intended.
+	Niektórych ustawień zgodności nie ma w {} i zostały wyłączone. Sprawdź, czy moduł nadal brzmi dobrze.
+Scripted instruments are not supported by the {} format and will not be exported.
+	{} nie obsługuje instrumentów ze skryptem; nie zostaną wyeksportowane.
+Global instrument scripts are not supported by the {} format and will not be exported.
+	{} nie obsługuje globalnych skryptów instrumentów; nie zostaną wyeksportowane.
+Unable to save sample {}: {}
+	Nie można zapisać sampla {}: {}
+Append Failures
+	Błędy dołączania
+Unable to open source file!
+	Nie można otworzyć pliku źródłowego!
+channel {}
+	kanał {}
+sample {}
+	sampel {}
+instrument {}
+	instrument {}
+Render To Sample
+	Renderuj do sampla
+Approximate song length
+	Przybliżona długość utworu
+Sequence {} ({})
+	Sekwencja {} ({})
+{}Song {}, starting at order {}:
+	{}Utwór {}, od pozycji {}:
+Song too long!
+	Utwór za długi!
+Total length:
+	Łączny czas:
+Using alternative tempo interpretation.\n\nAssuming:\n. {} ticks per second\n. {} ticks per row\n. {} rows per beat\nthe tempo is approximately: {} BPM
+	Alternatywne liczenie tempa.\n\nZałożenia:\n. {} ticków na sekundę\n. {} ticków na wiersz\n. {} wierszy na uderzenie\ntempo w przybliżeniu: {} BPM
+Using modern tempo interpretation.\n\nThe tempo is: {} BPM
+	Nowoczesne liczenie tempa.\n\nTempo: {} BPM
+Using standard tempo interpretation.\n\nAssuming:\n. A mod tempo (tick duration factor) of {}\n. {} ticks per row\n. {} rows per beat\nthe tempo is approximately: {} BPM
+	Klasyczne liczenie tempa.\n\nZałożenia:\n. Tempo mod (współczynnik długości ticku) {}\n. {} ticków na wiersz\n. {} wierszy na uderzenie\ntempo w przybliżeniu: {} BPM
+No hacks found.
+	Nie znaleziono hacków.
+Parameter {} can already be controlled with macro {}.
+	Parametrem {} steruje już makro {}.
+Parameter {} beyond controllable range. Use Parameter Control Events to automate this parameter.
+	Parametr {} jest poza zakresem. Do automatyzacji użyj sterowania parametrem.
+Parameter {} can now be controlled with macro {}.
+	Parametrem {} steruje teraz makro {}.
+Conversion Status
+	Wynik konwersji
+(no name)
+	(bez nazwy)
+Sequence {}{}, Song {}\nOrder {} to {}{}
+	Sekwencja {}{}, utwór {}\nPozycje {} do {}{}
+Left
+	Lewy
+Right
+	Prawy
+{} instrument(s) moved to the {}.
+	Instrumenty przeniesione na {2}: {1}.
+Frequency ratios the YM2612 does not have were approximated; sample tuning may have changed to match.
+	Proporcje częstotliwości, których YM2612 nie ma, przybliżono; strój sampli mógł się zmienić.
+SSG-EG was replaced with the closest plain envelope: the YM2151 does not have it.
+	SSG-EG zastąpiono najbliższą zwykłą obwiednią: YM2151 go nie ma.
+The song already had instruments of that chip, so LFO commands in the patterns were left as they are.
+	Utwór miał już instrumenty tego układu, więc polecenia LFO w patternach zostały bez zmian.
+{} instrument(s) moved to the OPL3.
+	Instrumenty przeniesione na OPL3: {}.
+The OPL3 has four operator layouts instead of eight: instruments with the others were fitted to the closest sound.
+	OPL3 ma cztery schematy operatorów, a nie osiem: resztę dopasowano do najbliższego brzmienia.
+Frequency ratios the OPL3 does not have were approximated.
+	Proporcje częstotliwości, których OPL3 nie ma, przybliżono.
+Operator detune was dropped: the OPL3 does not have it.
+	Usunięto rozstrojenie operatorów: OPL3 go nie ma.
+Instruments that play single operators of YM2612 channel 3 were left as they are.
+	Instrumenty pojedynczych operatorów kanału 3 YM2612 zostały bez zmian.
+{} instrument(s) moved to OFM8.
+	Instrumenty przeniesione na OFM8: {}.
+Convert OPL to YM2414
+	Zamień OPL na YM2414
+Convert OPL to YM2151
+	Zamień OPL na YM2151
+Convert OPL to YM2612
+	Zamień OPL na YM2612
+{} OPL instrument(s) moved to the {}.
+	Instrumenty OPL przeniesione na {2}: {1}.
+Some operator layouts do not exist on the YM: the closest sounding ones were chosen.
+	Niektórych schematów operatorów YM nie ma: wybrano najbliższe.
+The YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were approximated.
+	YM2414 ma półsinus i obie fale OPL o podwójnej szybkości; pozostałe przybliżono.
+The YM2612 and YM2151 only have sine waves: other OPL waveforms were approximated.
+	YM2612 i YM2151 mają tylko sinus: inne fale OPL przybliżono.
+Some harmonics require frequency ratios that the YM cannot represent and were approximated with the nearest available ratio.
+	Niektóre składowe wymagają proporcji, których YM nie ma; wzięto najbliższą.
+Key scale level (quieter towards the top) has no counterpart: its level in the middle of the keyboard was added to the operator.
+	Skalowania poziomu od klawisza (ciszej w górze) nie ma: jego wartość ze środka klawiatury dodano do operatora.
+Error: Max number of channels for this file type is {}
+	Błąd: ten typ pliku ma najwyżej {} kanałów
+No channels chosen to be removed.
+	Nie wybrano kanałów do usunięcia.
+No removal done - channel number is already at minimum.
+	Nic nie usunięto: jest już najmniejsza liczba kanałów.
+Can't apply change: Number of channels should be between {} and {}.
+	Nie można: liczba kanałów musi być od {} do {}.
+Rearrange Samples
+	Uporządkuj sample
+Rearrange Instruments
+	Uporządkuj instrumenty
+Clone plugin in slot {} to the following empty slot
+	Skopiuj wtyczkę ze slotu {} do tego pustego slotu
+Clone To Slot
+	Kopiuj do slotu
+Clone follow-up plugin chain if possible
+	W miarę możliwości kopiuj też łańcuch wtyczek
+Move plugin in slot {} to the following empty slot
+	Przenieś wtyczkę ze slotu {} do tego pustego slotu
+Move To Slot
+	Przenieś do slotu
+Move follow-up plugin chain if possible
+	W miarę możliwości przenieś też łańcuch wtyczek
+Float {} bit
+	Zmiennoprzecinkowe {} bit
+{} Bit uint
+	{} bit bez znaku
+{} Bit
+	{} bit
+Buffer: {}% ({}/{})
+	Bufor: {}% ({}/{})
+Buffer: {}%
+	Bufor: {}%
+Latency: {} ms (current: {} ms, {} frames)
+	Opóźnienie: {} ms (teraz: {} ms, {} próbek)
+Period: {} ms (current: {} ms, {} frames)
+	Okres: {} ms (teraz: {} ms, {} próbek)
+microseconds up
+	mikrosekund narastania
+microseconds down
+	mikrosekund opadania
+Unfiltered
+	Bez filtra
+{} samples at {} Hz
+	{} próbek przy {} Hz
+Note: This EQ is applied to any and all of the modules
+	Uwaga: ten korektor działa na wszystkie moduły
+that you load in OpenMPT; its settings are stored globally,
+	otwarte w OpenFMT; jego ustawienia są wspólne
+rather than in each file. This means that you should avoid
+	i nie są zapisywane w plikach. Nie używaj go
+using it as part of your production process, and instead only
+	więc do produkcji: ma tylko wyrównywać wady
+use it to correct deficiencies in your audio hardware.
+	Twojego sprzętu audio.
+Do not record Aftertouch
+	Nie nagrywaj aftertouch
+Record as Volume Commands
+	Nagrywaj jako polecenia głośności
+Record as MIDI Macros
+	Nagrywaj jako makra MIDI
+Do not record Pitch Bends
+	Nie nagrywaj pitch bend
+Record only as MIDI Macros
+	Nagrywaj tylko jako makra MIDI
+Record as Finetune or MIDI Macros
+	Nagrywaj jako dostrojenie lub makra MIDI
+Record only as Finetune
+	Nagrywaj tylko jako dostrojenie
+1/4th Notes
+	nuty 1/4
+1/6th Notes
+	nuty 1/6
+1/8th Notes
+	nuty 1/8
+1/12th Notes
+	nuty 1/12
+1/16th Notes
+	nuty 1/16
+1/24th Notes
+	nuty 1/24
+1/32nd Notes
+	nuty 1/32
+1/48th Notes
+	nuty 1/48
+1/64th Notes
+	nuty 1/64
+1/96th Notes
+	nuty 1/96
+MIDI Input Ports
+	Wejścia MIDI
+New name for
+	Nowa nazwa dla
+Waveform of the operator
+	Kształt fali operatora
+Whether the operator follows the note or stays at a fixed frequency
+	Czy operator podąża za nutą, czy ma stałą częstotliwość
+Frequency relative to the note, or the fixed frequency
+	Częstotliwość względem nuty albo stała częstotliwość
+Detune in cents: the same interval on every note
+	Rozstrojenie w centach: ten sam interwał przy każdej nucie
+Frequency added to the note in Hz: the same beating speed on every note
+	Częstotliwość dodana do nuty w Hz: to samo dudnienie przy każdej nucie
+Operator level: loudness of an output operator, modulation strength of a modulator
+	Poziom: głośność operatora wyjściowego, siła modulacji modulatora
+Attack rate, 255 is instant
+	Szybkość ataku, 255 to natychmiast
+Decay rate until the sustain level is reached
+	Szybkość opadania do poziomu podtrzymania
+Level where the decay ends
+	Poziom, na którym kończy się opadanie
+Fade rate while the note is held after the decay, 0 holds the level
+	Szybkość wygasania trzymanej nuty po opadaniu, 0 trzyma poziom
+Fade rate after the note is released
+	Szybkość wygasania po puszczeniu
+Slower release rate used below -18 dB, 0 turns it off
+	Wolniejsze wybrzmiewanie poniżej -18 dB, 0 wyłącza
+How much faster the envelope gets with higher notes
+	O ile szybsza jest obwiednia przy wysokich nutach
+Level scale
+	Skala poz.
+How much quieter the operator gets with higher notes
+	O ile cichszy jest operator przy wysokich nutach
+Env. shape
+	Kształt obw.
+Repeating envelope (SSG-EG), drawn by the decay
+	Powtarzana obwiednia (SSG-EG), rysowana przez opadanie
+Env. depth
+	Głęb. obw.
+Reduces the depth of the envelope
+	Zmniejsza głębokość obwiedni
+The pitch LFO acts on this operator
+	LFO wysokości działa na ten operator
+The volume LFO acts on this operator
+	LFO głośności działa na ten operator
+What the channel volume changes: the output of the operator or its level. Cutoff: the level follows the channel cutoff
+	Co zmienia głośność kanału: wyjście operatora czy jego poziom. Odcięcie: poziom podąża za odcięciem kanału
+How the channel volume changes the output of the operators
+	Jak głośność kanału zmienia wyjście operatorów
+Synthesis clock
+	Zegar syntezy
+Affects the character of strong feedback and of very high modulators
+	Nadaje charakter silnemu sprzężeniu i bardzo wysokim modulatorom
+Envelope steps
+	Kroki obw.
+Envelope rates change with the note in steps, as on the chips, or smoothly
+	Szybkości obwiedni zmieniają się z nutą skokami, jak w układach, albo płynnie
+Limits the voice to the range of one operator, as on the YM2612
+	Ogranicza głos do zakresu jednego operatora, jak w YM2612
+Pitch LFO
+	LFO wysokości
+Waveform of the pitch LFO
+	Kształt fali LFO wysokości
+Pitch rate
+	Szybk. wys.
+Speed of the pitch LFO
+	Szybkość LFO wysokości
+Pitch depth
+	Głęb. wys.
+Depth of the pitch LFO
+	Głębokość LFO wysokości
+Volume LFO
+	LFO głośności
+Waveform of the volume LFO
+	Kształt fali LFO głośności
+Volume rate
+	Szybk. głośn.
+Speed of the volume LFO
+	Szybkość LFO głośności
+Volume depth
+	Głęb. głośn.
+Depth of the volume LFO
+	Głębokość LFO głośności
+LFO restart
+	Restart LFO
+Starts both LFOs again with every note
+	Restartuje oba LFO z każdą nutą
+LFO commands
+	Polecenia LFO
+Which chip's LFO commands in the patterns act on this instrument
+	Polecenia LFO którego układu z patternów działają na ten instrument
+Half
+	Pół
+Abs
+	Abs
+Pulse
+	Impuls
+Even
+	Parzysty
+Even abs
+	Parz. abs
+Log saw
+	Piła log
+Sine ^2
+	Sinus ^2
+Half ^2
+	Pół ^2
+Even ^2
+	Parz. ^2
+Even abs ^2
+	P. abs ^2
+Follows note
+	Za nutą
+1.5 dB/oct
+	1,5 dB/okt
+3 dB/oct
+	3 dB/okt
+6 dB/oct
+	6 dB/okt
+Full
+	Pełny
+Output
+	Wyjście
+Level OPL
+	Poziom OPL
+Cutoff OPL
+	Odcięcie OPL
+YM2612, 53.3 kHz
+	YM2612, 53,3 kHz
+YM2151, 55.9 kHz
+	YM2151, 55,9 kHz
+OPL3, 49.7 kHz
+	OPL3, 49,7 kHz
+Init
+	Od nowa
+Arrange
+	Ułóż
+Operator {}. {}
+	Operator {}. {}
+Waveform: {}
+	Kształt fali: {}
+. Rate {} of 255
+	. Szybkość {} z 255
+Feedback of operator {}
+	Sprzężenie operatora {}
+Operator {} modulates operator {}
+	Operator {} moduluje operator {}
+How loud operator {} is heard
+	Jak głośno słychać operator {}
+Panning of operator {}
+	Panorama operatora {}
+Mute operator {} while listening (not saved)
+	Wycisz operator {} na czas słuchania (nie jest zapisywane)
+Hear only operator {} and other soloed ones (not saved)
+	Słuchaj tylko operatora {} i innych na solo (nie jest zapisywane)
+Random leaves operator {}, its wires and its place exactly as they are
+	Losowanie nie zmienia operatora {}, jego kabli i miejsca
+Show every setting of the operator, the settings of the whole voice and the strength of all links
+	Pokaż wszystkie ustawienia operatora i głosu oraz siłę każdego połączenia
+Random instrument (undo with Ctrl+Z)
+	Losowy instrument (Ctrl+Z cofa)
+What the Random button makes. The kinds are modelled on real instruments, "Anything goes" is pure chance.
+	Co tworzy przycisk losowania. Rodzaje naśladują prawdziwe instrumenty, „Wszystko wolno” to czysty przypadek.
+Copy the sound of operator {}, without its wires. Or drag an operator onto another with Ctrl
+	Kopiuj brzmienie operatora {} bez kabli. Albo przeciągnij operator na inny z Ctrl
+Nothing copied yet
+	Nic jeszcze nie skopiowano
+Paste the copied sound into all selected operators, their wires stay
+	Wklej skopiowane brzmienie do wybranych operatorów, kable zostają
+Paste the copied sound into operator {}, its wires stay. Works between instruments too
+	Wklej skopiowane brzmienie do operatora {}, kable zostają. Działa też między instrumentami
+Place the operators on the scheme automatically
+	Rozmieść operatory automatycznie
+Start over with a simple voice (undo with Ctrl+Z)
+	Zacznij od prostego głosu (Ctrl+Z cofa)
+Drag a slider or turn the wheel over it, Shift: fine steps. Double-click: type a number. Right-click: reset.
+	Przeciągnij suwak lub obróć kółko, Shift: dokładniej. Dwuklik: wpisz liczbę. Prawy przycisk: resetuj.
+: off
+	: wył.
+Release on another operator to move the wire, on an empty place to remove it
+	Puść na innym operatorze, aby przełożyć kabel, w pustym miejscu, aby go usunąć
+Release on another operator or on Out to connect, on the operator's own other dot for feedback
+	Puść na innym operatorze lub na Out, aby połączyć, na drugiej kropce tego samego: sprzężenie
+Release on another operator or on Out to connect, on the operator's own other dot for feedback, on an empty place to put a free operator there
+	Puść na innym operatorze lub na Out, aby połączyć, na drugiej kropce tego samego: sprzężenie, w pustym miejscu: nowy wolny operator
+The operator lines up with its neighbours, with Alt it moves freely. An unconnected operator dropped on a wire is inserted into it
+	Operator wyrównuje się do sąsiadów, z Alt porusza się swobodnie. Niepodłączony operator puszczony na kabel zostaje w niego wstawiony
+Release on another operator: the two swap their sounds, wires stay
+	Puść na innym operatorze: oba zamienią się brzmieniem, kable zostają
+Release on another operator: it gets the sound of this one, wires stay
+	Puść na innym operatorze: dostanie to brzmienie, kable zostają
+Operators touched by the frame are selected together. Shift or Ctrl: add to the selection
+	Wybrane zostaną operatory dotknięte ramką. Shift lub Ctrl: dodaj do wyboru
+Selected operators: drag, wheel, padlock and right-click act on all of them. Shift or Ctrl + click: take one off, click on an empty place: deselect
+	Wybrane operatory: przeciąganie, kółko, kłódka i prawy przycisk działają na wszystkie. Shift lub Ctrl + klik: usuń jeden z wyboru, klik w puste miejsce: usuń wszystkie
+Operator {}: drag to move, wheel: volume, Shift + wheel: frequency multiplier, right-click: mute, Shift + right-click: add to solo or take off, hold the right button and sweep to catch more operators, drag onto another with Ctrl: copy, with Shift: swap
+	Operator {}: przeciąganie: przesuń, kółko: głośność, Shift + kółko: mnożnik, prawy przycisk: wycisz, Shift + prawy przycisk: solo wł./wył., przytrzymaj prawy i przesuń po innych: weź więcej operatorów, przeciąganie na inny z Ctrl: kopiuj, z Shift: zamień
+Operator {} is locked: Random leaves it and its wires exactly as they are. Click to unlock.
+	Operator {} jest zablokowany: losowanie nie zmienia go ani jego kabli. Kliknij, aby odblokować.
+Lock operator {}: Random will leave it and its wires exactly as they are
+	Zablokuj operator {}: losowanie nie zmieni go ani jego kabli
+Output of operator {}: drag to another operator or to Out
+	Wyjście operatora {}: przeciągnij na inny operator lub na Out
+What is connected to Out is heard. Drag from the dot to take a wire off.
+	Co jest podłączone do Out, to słychać. Przeciągnij od kropki, aby odłączyć kabel.
+Input of operator {}: drag to connect or to take a wire off
+	Wejście operatora {}: przeciągnij, aby połączyć lub odłączyć kabel
+. Drag up or down or turn the wheel: strength, right-click: remove
+	. Przeciąganie góra/dół lub kółko: siła, prawy przycisk: usuń
+Operator {}: not connected
+	Operator {}: niepodłączony
+Operator {}: silent
+	Operator {}: cisza
+Exporting Song {} / {}... {}:{}:{}
+	Eksport: utwór {} / {}... {}:{}:{}
+Half Sine
+	Półsinus
+Absolute Sine
+	Sinus bezwzględny
+Pulse Sine
+	Sinus impulsowy
+Sine (Even Periods)
+	Sinus (parzyste okresy)
+Absolute Sine (Even Periods)
+	Sinus bezwzględny (parzyste okresy)
+Derived Square
+	Pochodna prostokąta
+Sine, squared
+	Sinus do kwadratu
+Half sine, squared
+	Półsinus do kwadratu
+Camel
+	Wielbłąd
+Camel, squared
+	Wielbłąd do kwadratu
+Blue operators are heard, grey ones change the tone. Drag onto another or Out to connect.
+	Niebieskie słychać, szare zmieniają barwę. Przeciągnij na inny lub na Out, aby połączyć.
+Release on another operator: the two swap their sounds
+	Puść na innym operatorze: oba zamienią się brzmieniem
+Release on another operator: it gets the sound of this one
+	Puść na innym operatorze: dostanie to brzmienie
+Operator {} is locked: Random leaves it and the scheme as they are. Click to unlock.
+	Operator {} jest zablokowany: losowanie nie zmienia go ani schematu. Kliknij, aby odblokować.
+Lock operator {}: Random will leave it and the scheme as they are
+	Zablokuj operator {}: losowanie nie zmieni go ani schematu
+Operator {}: drag: connect, with Ctrl: copy, with Shift: swap. Right-click: mute, Shift: solo
+	Operator {}: przeciąganie: połącz, Ctrl: kopiuj, Shift: zamień. Prawy klik: wycisz, Shift: solo
+Attack {}, decay to -{} dB in {}, then {}, release {}
+	Atak {}, opadanie do -{} dB w {}, potem {}, wybrzmiewanie {}
+4 operators
+	4 operatory (OPL3)
+		4 oper.
+1.5 dB / octave
+	1,5 dB / oktawę
+3 dB / octave
+	3 dB / oktawę
+6 dB / octave
+	6 dB / oktawę
+//// repeat
+	//// powtarzane
+/___ once, then silent
+	/___ raz, potem cisza
+/\\/\\ alternate
+	/\\/\\ na przemian
+/--- hold
+	/--- trzymane
+SSG-EG off
+	SSG-EG wył.
+SSG-EG mode
+	Tryb SSG-EG
+Ratio: the frequency is a multiple of the channel's note.
+	Proporcja: częstotliwość jest wielokrotnością nuty kanału.
+Fixed Hz: the same frequency for every note.
+	Stałe Hz: ta sama częstotliwość przy każdej nucie.
+Follow note: the channel's note plus semitones, taken when the note starts. Slides do not move it.
+	Za nutą: nuta kanału plus półtony, pobrana na początku nuty. Slajdy jej nie przesuwają.
+Fixed note: always plays this note.
+	Stała nuta: zawsze gra tę nutę.
+Random patch (undo with Ctrl+Z)
+	Losowe brzmienie (Ctrl+Z cofa)
+Move this OPL instrument to the YM2612 (undo with Ctrl+Z)
+	Przenieś ten instrument OPL na YM2612 (Ctrl+Z cofa)
+Move this OPL instrument to the YM2151 (undo with Ctrl+Z)
+	Przenieś ten instrument OPL na YM2151 (Ctrl+Z cofa)
+Move this OPL instrument to the YM2414: it has some of the OPL waveforms (undo with Ctrl+Z)
+	Przenieś ten instrument OPL na YM2414: ma część fal OPL (Ctrl+Z cofa)
+Move this instrument to the OPL3 as a four-operator voice (undo with Ctrl+Z)
+	Przenieś ten instrument na OPL3 jako głos czterooperatorowy (Ctrl+Z cofa)
+Move this instrument to OFM8, the eight-operator synthesizer of OpenFMT (undo with Ctrl+Z)
+	Przenieś ten instrument na OFM8, ośmiooperatorowy syntezator OpenFMT (Ctrl+Z cofa)
+Play this instrument with four operators. Each OPL3 chip has six such voices.
+	Graj ten instrument czterema operatorami. Każdy OPL3 ma sześć takich głosów.
+1 -> 2 -> 3 -> 4: a chain, only 4 is heard.
+	1 -> 2 -> 3 -> 4: łańcuch, słychać tylko 4.
+1 is heard by itself, plus the chain 2 -> 3 -> 4.
+	1 słychać osobno, do tego łańcuch 2 -> 3 -> 4.
+Two pairs: 1 -> 2 and 3 -> 4, both 2 and 4 are heard.
+	Dwie pary: 1 -> 2 i 3 -> 4, słychać 2 i 4.
+1 and 4 are heard by themselves, plus the pair 2 -> 3.
+	1 i 4 słychać osobno, do tego parę 2 -> 3.
+Additive: both operators are heard, added together.
+	Addytywnie: słychać oba operatory razem.
+FM: operator 1 is not heard, it changes the tone of operator 2.
+	FM: operatora 1 nie słychać, zmienia on barwę operatora 2.
+1 -> 2 -> 3 -> 4: a chain, only 4 is heard. The brightest, harshest tones (bass, lead).
+	1 -> 2 -> 3 -> 4: łańcuch, słychać tylko 4. Najjaśniejsze, najtwardsze brzmienia (bas, lead).
+1 and 2 both modulate 3, which modulates 4; only 4 is heard.
+	1 i 2 modulują 3, a ten 4; słychać tylko 4.
+1 modulates 4 directly, 2 -> 3 also into 4; only 4 is heard.
+	1 moduluje 4 bezpośrednio, 2 -> 3 także idzie do 4; słychać tylko 4.
+1 -> 2 into 4, and 3 also into 4; only 4 is heard.
+	1 -> 2 idzie do 4, 3 także do 4; słychać tylko 4.
+Two pairs: 1 -> 2 and 3 -> 4, both 2 and 4 are heard. Like two OPL voices at once.
+	Dwie pary: 1 -> 2 i 3 -> 4, słychać 2 i 4. Jak dwa głosy OPL naraz.
+1 modulates 2, 3 and 4 together; 2, 3 and 4 are heard (organ-like, brass).
+	1 moduluje 2, 3 i 4; słychać 2, 3 i 4 (organy, blacha).
+1 -> 2, plus plain 3 and 4; 2, 3 and 4 are heard.
+	1 -> 2 oraz zwykłe 3 i 4; słychać 2, 3 i 4.
+All four are heard as plain sines added together (organ, no modulation).
+	Wszystkie cztery słychać jako zwykłe sinusy (organy, bez modulacji).
+Mute this operator while listening (not saved). A muted modulator stops modulating.
+	Wycisz ten operator na czas słuchania (nie jest zapisywane). Wyciszony modulator nie moduluje.
+Solo: hear only the soloed operators (not saved).
+	Solo: słuchaj tylko operatorów na solo (nie jest zapisywane).
+Move this instrument to the YM2612 (undo with Ctrl+Z)
+	Przenieś ten instrument na YM2612 (Ctrl+Z cofa)
+Move this instrument to the YM2151 (undo with Ctrl+Z)
+	Przenieś ten instrument na YM2151 (Ctrl+Z cofa)
+Tremolo depth of this voice (AMS)
+	Głębokość tremolo tego głosu (AMS)
+Vibrato depth of this voice (FMS / PMS)
+	Głębokość vibrato tego głosu (FMS / PMS)
+LFO speed
+	Szybkość LFO
+LFO AM depth
+	Głębokość AM LFO
+LFO PM depth
+	Głębokość PM LFO
+LFO waveform
+	Kształt fali LFO
+When this instrument plays, it sets the chip's shared LFO. Otherwise the LFO keeps its current setting (Furnace default after reset).
+	Grając, ten instrument ustawia wspólne LFO układu. Inaczej LFO zachowuje swoje ustawienie (po resecie to z Furnace).
+faster <
+	szybciej <
+> slower
+	> wolniej
+(the whole instrument is another
+	(cały instrument jeszcze o
+dB quieter)
+	dB ciszej)
+Browse for song folder
+	Folder utworów
+Browse for sample folder
+	Folder sampli
+Browse for instrument folder
+	Folder instrumentów
+Browse for VST plugin folder
+	Folder wtyczek VST
+Browse for VST preset folder
+	Folder ustawień VST
+Browse for auto save folder
+	Folder autozapisu
+Select a folder to store autosaved files in
+	Wybierz folder plików autozapisu
+Select a default folder
+	Wybierz folder domyślny
+Pattern Properties for Pattern #{}
+	Właściwości patternu #{}
+Data at the {} of pattern {} will be lost.\nDo you want to continue?
+	Dane w miejscu {} patternu {} zostaną utracone.\nKontynuować?
+Resize
+	Zmień rozmiar
+Effect Entry
+	Wpis efektu
+Value: {}
+	Wartość: {}
+Octave -{}
+	Oktawa -{}
+Octave +{}
+	Oktawa +{}
+Take color from previous channel
+	Weź kolor poprzedniego kanału
+Take color from next channel
+	Weź kolor następnego kanału
+Default (Sine)
+	Domyślnie (sinus)
+Cannot find "
+	Nie znaleziono: "
+{}: Parameter {}
+	{}: parametr {}
+Custom Transpose Amount
+	Własna transpozycja
+Custom Replacement Amount
+	Własna wartość zamiany
+Amount to add or subtract
+	Wartość do dodania lub odjęcia
+Multiply by percentage
+	Pomnóż przez procent
+Piano Roll -
+	Pianoroll -
+❚❚ Pause
+	❚❚ Pauza
+▶ Play
+	▶ Graj
+■ Stop
+	■ Stop
+Return to start
+	Na początek
+By instrument
+	Według instrumentu
+By channel
+	Według kanału
+File Path
+	Ścieżka pliku
+Stereo Input {}
+	Wejście stereo {}
+Location
+	Położenie
+Recent Files
+	Ostatnie pliki
+which operator shapes which, and the feedback
+	który operator kształtuje który, i sprzężenie
+Frequencies
+	Częstotliwości
+the overtones: metallic, hollow, pure
+	składowe: metaliczne, puste, czyste
+Levels
+	Poziomy
+how bright and how loud
+	jasność i głośność
+attack, decay and release
+	atak, opadanie i wybrzmiewanie
+trembling of pitch and volume
+	drganie wysokości i głośności
+Waveforms
+	Kształty fal
+picks from the blue shapes below
+	wybiera z niebieskich kształtów poniżej
+attack and fading
+	atak i wygasanie
+quick jumps between notes
+	szybkie skoki między nutami
+slides and vibrato
+	slajdy i vibrato
+Tone or noise
+	Ton czy szum
+which of the two it plays
+	co z tych dwóch gra
+Sine: the pure tone, always in use
+	Sinus: czysty dźwięk, zawsze używany
+Half sine: soft, a little fuller
+	Półsinus: miękki, trochę pełniejszy
+Absolute sine: an octave up, reedy
+	Sinus bezwzględny: oktawę wyżej, nosowy
+Pulse sine: buzzy
+	Sinus impulsowy: brzęczący
+Even sine: an octave up, thin
+	Sinus parzysty: oktawę wyżej, cienki
+Even absolute sine: thin and buzzy
+	Sinus bezwzględny parzysty: cienki i brzęczący
+Square: hollow and loud
+	Prostokąt: pusty i głośny
+Log saw: sharp
+	Piła log: ostra
+Sine, squared: close to sine
+	Sinus do kwadratu: bliski sinusowi
+Half sine, squared: soft
+	Półsinus do kwadratu: miękki
+Even sine, squared: an octave up
+	Sinus parzysty do kwadratu: oktawę wyżej
+Even absolute sine, squared: thin
+	Sinus bezwzględny parzysty do kwadratu: cienki
+Triangle: close to sine
+	Trójkąt: bliski sinusowi
+Saw: bright and sharp
+	Piła: jasna i ostra
+Noise: for drums and effects
+	Szum: do perkusji i efektów
+Tick what Random may change. The rest stays as it is now.
+	Zaznacz, co losowanie może zmieniać. Reszta zostaje bez zmian.
+Creative
+	Kreatywnie
+Experimental
+	Eksperyment
+Mutation
+	Mutacja
+Hybrid
+	Hybryda
+Recapture B
+	Zapamiętaj B od nowa
+Strength 100%
+	Siła 100%
+Gentle shapes
+	Łagodne kształty
+All shapes
+	Wszystkie kształty
+Only sine
+	Tylko sinus
+Next >
+	Dalej >
++ Favorite
+	+ Ulubione
+Favorites
+	Ulubione
+Change everything
+	Zmieniaj wszystko
+Random options
+	Opcje losowania
+Could not read Random favorites.
+	Nie można odczytać ulubionych losowania.
+All 64 favorites are in use. Remove a favorite first.
+	Wszystkie 64 miejsca ulubionych są zajęte. Najpierw usuń jedno.
+Could not save Random favorites.
+	Nie można zapisać ulubionych losowania.
+Favorite {}
+	Ulubione {}
+Generate a voice of the selected kind.
+	Tworzy głos wybranego rodzaju.
+Combine traits from two generated voices.
+	Miesza cechy dwóch utworzonych głosów.
+Explore new harmonics and timbres.
+	Szuka nowych składowych i barw.
+Vary the current sound without replacing it.
+	Zmienia obecne brzmienie, nie zastępując go.
+B saved. Random crosses this sound with B.
+	B zapamiętane. Losowanie krzyżuje to brzmienie z B.
+Capture B, then select a second sound of the same type.
+	Zapamiętaj B, potem wybierz drugie brzmienie tego samego typu.
+Strength is zero. Random leaves the sound unchanged.
+	Siła wynosi zero. Losowanie nic nie zmieni.
+Operators
+	Operatory
+Shapes it may give to operators
+	Kształty, które mogą dostać operatory
+Blue shapes are allowed. The further from a sine, the harsher.
+	Niebieskie kształty są dozwolone. Im dalej od sinusa, tym ostrzej.
+Strength {}%
+	Siła {}%
+Capture B
+	Zapamiętaj B
+How many operators Random uses in a voice. Mutation keeps them as they are.
+	Ilu operatorów losowanie używa w głosie. Mutacja zachowuje obecną liczbę.
+Favorites ({})
+	Ulubione ({})
+- Favorite
+	- Ulubione
+Any kind
+	Dowolny
+Anything goes
+	Wszystko wolno
+Strength
+	Siła
+Kind
+	Rodzaj
+Parts
+	Części
+Hybrid needs a second instrument of the same type. Open Random options on that instrument and click Capture B.
+	Hybryda wymaga drugiego instrumentu tego samego typu. Otwórz jego opcje losowania i kliknij „Zapamiętaj B”.
+Random mode, strength, history, favorites and locks
+	Losowanie: tryb, siła, historia, ulubione i blokady
+Notification
+	Uwaga
+Information
+	Informacja
+Error
+	Błąd
+- Confirmation
+	- Potwierdzenie
+% of physical memory (
+	% pamięci (
+{} MiB)
+	{} MiB)
+disabled)
+	wył.)
+Exponential
+	Wykładniczo
+Square Root
+	Pierwiastek kwadratowy
+Logarithmic
+	Logarytmicznie
+Quarter Sine
+	Ćwierć sinusa
+Raw Import
+	Import surowych danych
+Determining raw format
+	Wykrywanie formatu danych
+Length unit
+	Jednostka długości
+Segment length unit
+	Jednostka segmentu
+Segment length
+	Długość segmentu
+{}.{}% of the loop ({} samples)
+	{}.{}% pętli ({} próbek)
+Slide towards constant power for fixing badly looped samples.
+	Przechodzi do stałej mocy, naprawia źle zapętlone sample.
+Resample Channel
+	Przepróbkowanie kanału
+Resample All
+	Przepróbkowanie wszystkich
+Upsample ({} Hz)
+	Zwiększ częstotliwość ({} Hz)
+Downsample ({} Hz)
+	Zmniejsz częstotliwość ({} Hz)
+r8brain (High Quality)
+	r8brain (wysoka jakość)
+Analyzing... {}:{}:{}
+	Analiza... {}:{}:{}
+{} sample{} can be trimmed, saving {} byte{}.
+	Sample do przycięcia: {1}, oszczędność: {3} B.
+WARNING: Only partial results are available, possibly causing used sample parts to be trimmed.\nContinue anyway?
+	UWAGA: wyniki są częściowe, można stracić używane fragmenty.\nKontynuować mimo to?
+Continue?
+	Kontynuować?
+Automatic Sample Trimming
+	Automatyczne przycinanie sampli
+Row {}
+	Wiersz {}
+Double-click a track: new segment.  Ctrl+drag: linked copy.  Drag the right edge: repeat.  Right-click: menu, automation graphs, audio.  Drop audio files here.
+	Dwuklik na ścieżce: nowy segment.  Ctrl+przeciąganie: powiązana kopia.  Prawa krawędź: powtarzanie.  Prawy przycisk: menu, automatyka, dźwięk.  Upuść tu pliki dźwiękowe.
+Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Alt: no snap.
+	Klik: dodaj nutę.  Prawy przycisk: usuń.  Ctrl+przeciąganie: zaznacz.  Shift+przeciąganie: kopiuj.  Alt: bez siatki.
+High Quality
+	Wysoka jakość
+Toggle Envelope Flag
+	Opcja obwiedni wł./wył.
+Move Envelope Point
+	Przesuń punkt obwiedni
+Tick {}, [{}]
+	Tick {}, [{}]
+Toggle Envelope Sustain
+	Podtrzymanie obwiedni wł./wył.
+Toggle Envelope Release Node
+	Punkt wybrzmiewania wł./wył.
+Paste Envelope
+	Wklej obwiednię
+Replace Envelope
+	Zastąp obwiednię
+Scale Envelope
+	Skaluj obwiednię
+Set Envelope Loop Start
+	Ustaw początek pętli obwiedni
+Set Envelope Loop End
+	Ustaw koniec pętli obwiedni
+Set Envelope Sustain Start
+	Ustaw początek podtrzymania obwiedni
+Set Envelope Sustain End
+	Ustaw koniec podtrzymania obwiedni
+envelope has no points
+	obwiednia nie ma punktów
+envelope, {} point{}
+	obwiednia, punkty: {1}
+Loop start
+	Początek pętli
+Loop end
+	Koniec pętli
+Sustain loop start
+	Początek pętli podtrzymania
+Sustain loop end
+	Koniec pętli podtrzymania
+at point {}, tick {}
+	w punkcie {}, tick {}
+Point {}, tick {}, {} {}
+	Punkt {}, tick {}, {} {}
+, loop start
+	, początek pętli
+, loop end
+	, koniec pętli
+, sustain loop start
+	, początek podtrzymania
+, sustain loop end
+	, koniec podtrzymania
+, release node
+	, punkt wybrzmiewania
+Grow Selection
+	Rozciągnij zaznaczenie
+Shrink Selection
+	Ściśnij zaznaczenie
+(Currently: {} Row{})
+	(Teraz: {1} wierszy)
+Settings
+	Ustawienia
+Cursor Paste
+	Wklej przy kursorze
+Interpolate Extra Effect Column
+	Interpoluj dodatkową kolumnę efektu
+Interpolate Note Column
+	Interpoluj kolumnę nut
+Interpolate Instrument Column
+	Interpoluj kolumnę instrumentu
+Interpolate Volume Column
+	Interpoluj kolumnę głośności
+Interpolate Effect Column
+	Interpoluj kolumnę efektu
+Enter transpose amount (affects all patterns)
+	Transpozycja (wszystkie patterny)
+Enter transpose amount
+	Transpozycja
+Data Entry
+	Wpis danych
+Move Selection
+	Przenieś zaznaczenie
+Copy Selection
+	Kopiuj zaznaczenie
+Remove channel {}? This channel still contains note data!
+	Usunąć kanał {}? Są w nim jeszcze nuty!
+Automation Entry
+	Wpis automatyki
+MIDI Mapping Record
+	Nagranie z przypisania MIDI
+MIDI Record Entry
+	Wejście MIDI
+is now On
+	włączone
+is now Off
+	wyłączone
+Record MIDI Note Off
+	Nagrywaj Note Off z MIDI
+Apply Octave Transpose
+	Stosuj transpozycję oktawową
+Continue Song when MIDI Note is received
+	Wznawiaj utwór po nucie MIDI
+Respond to Play / Continue Song MIDI messages
+	Reaguj na Graj/Wznów z MIDI
+Record MIDI Velocity
+	Nagrywaj siłę uderzenia MIDI
+Record MIDI CCs
+	Nagrywaj MIDI CC
+Record MIDI Pitch Bend: Record only as MIDI Macro
+	Pitch bend MIDI: nagrywaj tylko jako makro MIDI
+Record MIDI Pitch Bend: Record as Finetune or MIDI Macro
+	Pitch bend MIDI: nagrywaj jako dostrojenie lub makro MIDI
+Record MIDI Pitch Bend: Record only as Finetune
+	Pitch bend MIDI: nagrywaj tylko jako dostrojenie
+Record MIDI Pitch Bend: Do not Record
+	Pitch bend MIDI: nie nagrywaj
+Play whole row when navigating is now enabled.
+	Odtwarzanie całego wiersza przy ruchu: wł.
+Play whole row when navigating is now disabled.
+	Odtwarzanie całego wiersza przy ruchu: wył.
+Parameter Entry
+	Wpis parametru
+Note Stop Entry
+	Wpis zatrzymania nuty
+Chord Entry
+	Wpis akordu
+Aftertouch Entry
+	Wpis aftertouch
+Quantize amount in rows for live recording (0 to disable)
+	Kwantyzacja nagrywania na żywo w wierszach (0 = wył.)
+{} Rows
+	Wiersze: {}
+Insert
+	Wstaw
+(Selection)
+	(Zaznaczenie)
+(All Channels)
+	(Wszystkie kanały)
+(Selection, Global)
+	(Zaznaczenie, globalnie)
+(All Channels, Global)
+	(Wszystkie kanały, globalnie)
+(Current: {}-{})
+	(Teraz: {}-{})
+Reset Playback Lock
+	Zdejmij ograniczenie odtwarzania
+Instrument Column
+	Kolumna instrumentu
+Parameter Column
+	Kolumna parametru
+Choose channels to remove...
+	Wybierz kanały do usunięcia...
+Unable to determine the time. Possible cause: No order {}, row {} found in play sequence.
+	Nie można ustalić czasu. Możliwa przyczyna: pozycji {}, wiersza {} nie ma w sekwencji.
+Estimate for playback time at order {} (pattern {}), row {}: {} minute{} {} seconds.
+	Szacowany czas przy pozycji {1} (pattern {2}), wiersz {3}: {4} min {6} s.
+Unable to determine the time: pattern at current order ({}) does not correspond to pattern in pattern view (pattern {}).
+	Nie można ustalić czasu: pattern bieżącej pozycji ({}) nie jest tym na ekranie (pattern {}).
+Set Instrument
+	Ustaw instrument
+Effect 2
+	Efekt 2
+Parameter 2
+	Parametr 2
+Effect 3
+	Efekt 3
+Parameter 3
+	Parametr 3
+Effect 4
+	Efekt 4
+Parameter 4
+	Parametr 4
+Plugin Parameter
+	Parametr wtyczki
+Parameter Value
+	Wartość parametru
+The OPL3 does not have this operator layout: the closest sound was fitted.
+	OPL3 nie ma tego schematu operatorów: dopasowano najbliższe brzmienie.
+The YM has no such operator layout: the closest sounding one was chosen.
+	YM nie ma tego schematu operatorów: wybrano najbliższy.
+Edit FamiTracker Instrument
+	Edytuj instrument FamiTracker
+[{}-{}{}] ({} sample{},
+	[{1}-{2}{3}] ({4} próbek,
+, {} beats)
+	, {} uderzeń)
+Edit OPL Patch
+	Edytuj brzmienie OPL
+Edit OFM8 Patch
+	Edytuj brzmienie OFM8
+Edit PSG Patch
+	Edytuj brzmienie PSG
+Edit YM2414 Patch
+	Edytuj brzmienie YM2414
+Edit YM2151 Patch
+	Edytuj brzmienie YM2151
+Edit YM2612 Patch
+	Edytuj brzmienie YM2612
+Cursor: {}
+	Kursor: {}
+Offset: {}{}
+	Offset: {}{}
+Offset: {}{}, {}A{}
+	Offset: {}{}, {}A{}
+Beyond offset range
+	Poza zakresem offsetu
+Value At Cursor: {}% / {}
+	Wartość przy kursorze: {}% / {}
+Set Sustain Start
+	Ustaw początek podtrzymania
+Set Sustain End
+	Ustaw koniec podtrzymania
+Set Cue Point
+	Ustaw znacznik
+Draw Sample
+	Rysuj sampel
+Loop Start
+	Początek pętli
+Loop End
+	Koniec pętli
+Sustain Loop Start
+	Początek pętli podtrzymania
+Sustain Loop End
+	Koniec pętli podtrzymania
+Enter new position of
+	Nowe położenie
+Samples (Power of 2)
+	Próbki (potęga 2)
+around loop points
+	wokół punktów pętli
+into Left channel
+	do lewego kanału
+into Right channel
+	do prawego kanału
+(Insert)
+	(Wstaw)
+Mix
+	Miksuj
+Delete Selection
+	Usuń zaznaczenie
+16-Bit Conversion
+	Zamiana na 16 bitów
+Stereo Conversion
+	Zamiana na stereo
+Convert Bidi Loop
+	Zamień pętlę bidi
+Convert Normal Loop To Sustain
+	Zamień pętlę na podtrzymanie
+Convert Bidi Sustain Loop
+	Zamień podtrzymanie bidi
+Convert Sustain Loop To Normal
+	Zamień podtrzymanie na pętlę
+Cannot add silence because the new sample length would exceed maximum sample length {}.
+	Nie można dodać ciszy: sampel przekroczyłby największą długość {}.
+Add Silence
+	Dodaj ciszę
+Follow Sample Play Cursor: Do not follow
+	Podążaj za kursorem odtwarzania: nie
+Follow Sample Play Cursor: Follow
+	Podążaj za kursorem odtwarzania: tak
+Follow Sample Play Cursor: Follow centered
+	Podążaj za kursorem odtwarzania: pośrodku
+Slice Sample
+	Potnij sampel
+Insert Cue Point
+	Wstaw znacznik
+Delete Cue Point
+	Usuń znacznik
+Sustain Start
+	Początek podtrzymania
+Sustain End
+	Koniec podtrzymania
+Melodic Bank {}.{}
+	Bank melodyczny {}.{}
+Melodic
+	Melodyczny
+[{}] Skip
+	[{}] Pomiń
+[{}] Stop
+	[{}] Stop
+[external]
+	[zewn.]
+[MISSING]
+	[BRAK]
+Select a new instrument library folder
+	Wybierz folder biblioteki instrumentów
+Remove {} {}
+	Usuń {} {}
+Instrument Library (
+	Biblioteka instrumentów (
+Hidden
+	Ukryty
+Sequence import
+	Import sekwencji
+Delete from list
+	Usuń z listy
+Delete Pattern
+	Usuń pattern
+Size: {}
+	Rozmiar: {}
+, last modified: {}
+	, zmieniono: {}
+This does not appear to be a valid preset file.
+	To chyba nie jest poprawny plik ustawień.
+This file appears to be for a different plugin.
+	Ten plik jest chyba od innej wtyczki.
+The number of parameters in this file is incompatible with the current plugin.
+	Liczba parametrów w pliku nie pasuje do wtyczki.
+Not enough memory to load preset data.
+	Za mało pamięci na dane ustawienia.
+(test build)
+	(wersja testowa)
+Compatible (FT2 Pan Law)
+	Zgodnie (panorama FT2)
+Compatibility settings are currently optimal. It is advised to not edit them.
+	Ustawienia zgodności są optymalne. Lepiej ich nie zmieniać.
+Error: Maximum number of channels for this module type is {}.
+	Błąd: ten typ modułu ma najwyżej {} kanałów.
+Note slides always slide the same amount, not depending on the sample frequency.
+	Slajdy przesuwają zawsze tak samo, niezależnie od częstotliwości sampla.
+Old Scream Tracker 3 volume slide behaviour (not recommended).
+	Stare slajdy głośności ze Scream Tracker 3 (niezalecane).
+Play some effects like in early versions of Impulse Tracker (not recommended).
+	Niektóre efekty jak we wczesnych wersjach Impulse Trackera (niezalecane).
+Gxx and Exx/Fxx won't share effect memory. Gxx resets instrument envelopes.
+	Gxx nie dzieli pamięci z Exx/Fxx. Gxx restartuje obwiednie.
+The resonant filter's frequency range is increased from about 5kHz to 10kHz.
+	Zakres filtra rezonansowego rośnie z ok. 5 kHz do 10 kHz.
+Enforce Amiga frequency limits, ProTracker offset bug emulation.
+	Granice częstotliwości Amigi, błąd offsetu z ProTrackera.
+Mixing method of sample and instrument plugin levels.
+	Sposób miksowania poziomów sampli i wtyczek instrumentów.
+Tempo swing is only available in modern tempo mode.
+	Swing tempa jest tylko w nowoczesnym trybie tempa.
+Swing setting
+	Ustawienie swingu
+Select {} channel{} to remove
+	Kanały do usunięcia: wybierz {1}
+Select channels to remove (the minimum number of remaining channels is {})
+	Wybierz kanały do usunięcia (musi zostać co najmniej {})
+Type:
+	Typ:
+Name:
+	Nazwa:
+Copyright:
+	Copyright:
+Author:
+	Autor:
+Software:
+	Program:
+Comments:
+	Komentarze:
+- Sound Bank Information
+	- Informacje o banku dźwięków
+Octaves {}-{}
+	Oktawy {}-{}
+Loaded {}, open for {}h {}m {}s
+	Wczytano {}, otwarty przez {} h {} min {} s
+No information available about the previous edit history of this module.
+	Brak informacji o wcześniejszych edycjach tego modułu.
+Total edit time: {}h {}m {}s ({}u session{})
+	Czas pracy: {1} h {2} min {3} s (sesje: {4})
+Edit History for {}
+	Historia edycji {}
+Compatibility Notice
+	Uwaga o zgodności
+The first two bytes of oneshot samples are silenced for ProTracker compatibility.
+	Pierwsze dwa bajty sampli bez pętli zostaną wyciszone dla ProTrackera.
+Compatibility Hint
+	Wskazówka o zgodności
+To create IT files without OpenMPT-specific extensions included, try compatibility export from File menu.
+	IT bez rozszerzeń OpenMPT daje eksport zgodny z menu Plik.
+To create XM files without OpenMPT-specific extensions included, try compatibility export from File menu.
+	XM bez rozszerzeń OpenMPT daje eksport zgodny z menu Plik.
+The exported file will not contain any of OpenMPT's file format hacks.
+	Eksportowany plik nie będzie miał rozszerzeń formatu OpenMPT.
+Do not show this message again
+	Nie pokazuj więcej
+Automation For MIDI Plugin FX{}
+	Automatyka wtyczki MIDI FX{}
+Melodic {}
+	Melodyczny {}
+Rendering file... ({}mn{}s, {}mn{}s remaining)
+	Renderowanie... ({} min {} s, zostało {} min {} s)
+Sample Name
+	Nazwa sampla
+Num
+	Nr
+C-5 Freq
+	Częst. C-5
+Instr
+	Instr
+File Name
+	Nazwa pliku
+Path
+	Ścieżka
+Instrument Name
+	Nazwa instrumentu
+{}-bit {}
+	{} bit {}
+Vol
+	Gł.
+Enable Recording
+	Włącz nagrywanie
+Quick Copy
+	Szybkie kopiowanie
+Quick Paste
+	Szybkie wklejanie
+Mute Current Channel
+	Wycisz bieżący kanał
+Solo Current Channel
+	Bieżący kanał solo
+Transpose +1 Octave
+	Oktawę wyżej
+Transpose -1 Octave
+	Oktawę niżej
+Select Channel / Select All
+	Zaznacz kanał / wszystko
+Amplify Selection
+	Wzmocnij zaznaczenie
+Apply current instrument
+	Zastosuj bieżący instrument
+Interpolate Volume
+	Interpoluj głośność
+Interpolate Effect
+	Interpoluj efekt
+Open Effect Visualizer
+	Otwórz wykres efektu
+Jump down by measure
+	Takt w dół
+Jump up by measure
+	Takt w górę
+Snap down to measure
+	W dół do taktu
+Snap up to measure
+	W górę do taktu
+View General
+	Pokaż Ogólne
+View Pattern
+	Pokaż Patterny
+View Samples
+	Pokaż Sample
+View Instruments
+	Pokaż Instrumenty
+Play Pattern from Cursor
+	Graj pattern od kursora
+Play Pattern from Start
+	Graj pattern od początku
+Play Song from Cursor
+	Graj utwór od kursora
+Play Song from Start
+	Graj utwór od początku
+Play Song / Pause Song
+	Graj / Pauza
+Pause Song
+	Pauza
+Previous Instrument
+	Poprzedni instrument
+Next Instrument
+	Następny instrument
+Previous Order
+	Poprzednia pozycja
+Next Order
+	Następna pozycja
+Previous Octave
+	Poprzednia oktawa
+Next Octave
+	Następna oktawa
+Navigate down by 1 row
+	1 wiersz w dół
+Navigate up by 1 row
+	1 wiersz w górę
+Navigate left
+	W lewo
+Navigate right
+	W prawo
+Navigate to next channel
+	Następny kanał
+Navigate to previous channel
+	Poprzedni kanał
+Go to first channel
+	Pierwszy kanał
+Go to first row
+	Pierwszy wiersz
+Go to first row of first channel
+	Pierwszy wiersz pierwszego kanału
+Go to last channel
+	Ostatni kanał
+Go to last row
+	Ostatni wiersz
+Go to last row of last channel
+	Ostatni wiersz ostatniego kanału
+Selection key
+	Klawisz zaznaczania
+Copy select key
+	Klawisz kopiuj i zaznacz
+Deselect
+	Usuń zaznaczenie
+Copy deselect key
+	Klawisz kopiuj i usuń zaznaczenie
+Clear Row
+	Wyczyść wiersz
+Clear Field
+	Wyczyść pole
+Clear Row and Step
+	Wyczyść wiersz i dalej
+Clear Field and Step
+	Wyczyść pole i dalej
+Delete Row(s)
+	Usuń wiersze
+Show Note Properties
+	Pokaż właściwości nuty
+FX Pattern Jump
+	FX Skok patternu
+FX Break To Row
+	FX Skok do wiersza
+FX Retrigger
+	FX Retrigger
+FX Extended MOD Commands
+	FX Rozszerzone polecenia MOD
+FX Extended S3M Commands
+	FX Rozszerzone polecenia S3M
+FX Set Global Volume
+	FX Głośność globalna
+FX Key Off (XM)
+	FX Key Off (XM)
+FX Extended XM Commands
+	FX Rozszerzone polecenia XM
+FX Pan Slide
+	FX Slajd panoramy
+FX Set Envelope Position (XM)
+	FX Pozycja obwiedni (XM)
+FX Dummy
+	FX Puste
+Smooth MIDI Macro Slide
+	Płynny slajd makra MIDI
+Combined Note Delay and Note Cut
+	Opóźnienie razem z Note Cut
+Jump down by measure select
+	Zaznacz takt w dół
+Jump up by measure select
+	Zaznacz takt w górę
+Snap down to measure select
+	Zaznacz w dół do taktu
+Snap up to measure select
+	Zaznacz w górę do taktu
+Select to Down
+	Zaznacz w dół
+Select to Up
+	Zaznacz w górę
+Select to Left
+	Zaznacz w lewo
+Select to Right
+	Zaznacz w prawo
+Select to Next Channel
+	Zaznacz do następnego kanału
+Select to Previous Channel
+	Zaznacz do poprzedniego kanału
+Select to First Channel
+	Zaznacz do pierwszego kanału
+Select to First Row
+	Zaznacz do pierwszego wiersza
+Selecto to First Row / Channel
+	Zaznacz do pierwszego wiersza / kanału
+Select to Last Channel
+	Zaznacz do ostatniego kanału
+Select to Last Row
+	Zaznacz do ostatniego wiersza
+Select to Last Row /channel
+	Zaznacz do ostatniego wiersza / kanału
+Chord Modifier
+	Klawisz akordu
+Edit Step Modifier
+	Klawisz kroku edycji
+Jump down by beat
+	Uderzenie w dół
+Jump up by beat
+	Uderzenie w górę
+Snap down to beat
+	W dół do uderzenia
+Snap up to beat
+	W górę do uderzenia
+Jump down by beat select
+	Zaznacz uderzenie w dół
+Jump up by beat select
+	Zaznacz uderzenie w górę
+Snap down to beat select
+	Zaznacz w dół do uderzenia
+Snap up to beat select
+	Zaznacz w górę do uderzenia
+Toggle Main Toolbar
+	Pasek główny wł./wył.
+Toggle Tree View
+	Drzewo wł./wył.
+View Options
+	Otwórz ustawienia
+Stop Song
+	Zatrzymaj utwór
+Toggle MIDI Record
+	Nagrywanie MIDI wł./wył.
+Delete Row(s) (All Channels)
+	Usuń wiersze (wszystkie kanały)
+Insert Row(s)
+	Wstaw wiersze
+Insert Row(s) (All Channels)
+	Wstaw wiersze (wszystkie kanały)
+Trim sample around loop points
+	Przytnij sampel do pętli
+Reverse Sample
+	Odwróć sampel
+Delete Sample Selection
+	Usuń zaznaczenie sampla
+Silence Sample Selection
+	Wycisz zaznaczenie sampla
+Normalize Sample
+	Normalizuj sampel
+Amplify Sample
+	Wzmocnij sampel
+Toggle channel's plugin editor
+	Edytor wtyczki kanału wł./wył.
+Toggle follow song
+	Podążanie za utworem wł./wył.
+Clear Field (IT Style)
+	Wyczyść pole (jak IT)
+Clear Field and Step (IT Style)
+	Wyczyść pole i dalej (jak IT)
+Parameter Extension Command
+	Rozszerzenie parametru
+View Plugin Manager
+	Pokaż menedżer wtyczek
+View Channel Manager
+	Pokaż menedżer kanałów
+Copy and lose selection
+	Kopiuj i usuń zaznaczenie
+Insert New Pattern
+	Wstaw nowy pattern
+Load Sample
+	Wczytaj sampel
+Save Sample
+	Zapisz sampel
+Load Instrument
+	Wczytaj instrument
+New Instrument
+	Nowy instrument
+Switch to Order List
+	Przejdź do listy kolejności
+Show approx. real BPM
+	Pokaż przybliżone prawdziwe BPM
+Up-By-Spacing-Select
+	Zaznacz o krok w górę
+Down-By-Spacing-Select
+	Zaznacz o krok w dół
+Navigate down by spacing
+	O krok w dół
+Navigate up by spacing
+	O krok w górę
+Previous Document
+	Poprzedni dokument
+Next Document
+	Następny dokument
+Previous Plugin Preset
+	Poprzednie ustawienie wtyczki
+Next Plugin Preset
+	Następne ustawienie wtyczki
+Randomize Plugin Parameters
+	Losuj parametry wtyczki
+Go to row/channel/
+	Przejdź do wiersza/kanału/
+Pattern Randomizer
+	Losowanie w patternie
+Interpolate Note
+	Interpoluj nutę
+View Graph
+	Pokaż wykres
+(Un)mute channel on pattern transition
+	Kanał wycisz/włącz przy zmianie patternu
+Unmute all channels
+	Włącz wszystkie kanały
+Show Pattern Properties
+	Pokaż właściwości patternu
+View Zxx Macro Configuration
+	Pokaż makra Zxx
+View Song Properties
+	Pokaż właściwości utworu
+File/Compatibility Export
+	Plik/Eksport zgodny
+Unmute all channels on pattern transition
+	Włącz wszystkie kanały przy zmianie patternu
+Solo channel on pattern transition
+	Solo kanału przy zmianie patternu
+Show playback time at current row
+	Pokaż czas w tym wierszu
+View MIDI Mapping
+	Pokaż przypisania MIDI
+Plugin Preset -10
+	Ustawienie wtyczki -10
+Plugin Preset +10
+	Ustawienie wtyczki +10
+Invert Sample Phase
+	Odwróć fazę sampla
+Signed / Unsigned Conversion
+	Zamiana ze znakiem / bez znaku
+Parameter Control
+	Sterowanie parametrem
+Parameter Control (smooth)
+	Sterowanie parametrem (płynne)
+First Order
+	Pierwsza pozycja
+Last Order
+	Ostatnia pozycja
+Left-Select
+	Zaznacz w lewo
+Right-Select
+	Zaznacz w prawo
+First-Select
+	Zaznacz do początku
+Last-Select
+	Zaznacz do końca
+Delete Order
+	Usuń pozycję
+Insert Order
+	Wstaw pozycję
+Switch to pattern editor
+	Przejdź do edytora patternów
+Increase Pattern Index
+	Zwiększ numer patternu
+Decrease Pattern Index
+	Zmniejsz numer patternu
+Split Keyboard Settings dialog
+	Ustawienia podziału klawiatury
+Move Envelope Point Left
+	Punkt obwiedni w lewo
+Move Envelope Point Right
+	Punkt obwiedni w prawo
+Move envelope Point Up
+	Punkt obwiedni w górę
+Move Envelope Point Down
+	Punkt obwiedni w dół
+Select Previous Envelope Point
+	Poprzedni punkt obwiedni
+Select Next Envelope Point
+	Następny punkt obwiedni
+Insert Envelope Point
+	Wstaw punkt obwiedni
+Remove Envelope Point
+	Usuń punkt obwiedni
+Set Loop Start
+	Ustaw początek pętli
+Set Loop End
+	Ustaw koniec pętli
+Set Sustain Loop Start
+	Ustaw początek pętli podtrzymania
+Set Sustain Loop End
+	Ustaw koniec pętli podtrzymania
+Toggle Release Mode
+	Tryb wybrzmiewania wł./wył.
+Move Envelope Point Up (Coarse)
+	Punkt obwiedni w górę (duży krok)
+Move Envelope Point Down (Coarse)
+	Punkt obwiedni w dół (duży krok)
+Toggle PC Event/Instrument Plugin Editor
+	Edytor zdarzenia PC/wtyczki instrumentu wł./wył.
+Toggle Parameter Recording
+	Nagrywanie parametrów wł./wył.
+Pass Key Presses to Plugin
+	Przekazuj klawisze do wtyczki
+Transpose -1 (Note Map)
+	Transpozycja -1 (mapa nut)
+Transpose +1 (Note Map)
+	Transpozycja +1 (mapa nut)
+Transpose -1 Octave (Note Map)
+	Oktawę niżej (mapa nut)
+Transpose +1 Octave (Note Map)
+	Oktawę wyżej (mapa nut)
+Map all notes to selected note
+	Przypisz wszystkie nuty do wybranej
+Map all notes to selected sample
+	Przypisz wszystkie nuty do wybranego sampla
+Edit Current Sample
+	Edytuj bieżący sampel
+Panic
+	Panika
+Separator (+++) Index
+	Separator (+++)
+Stop (---) Index
+	Stop (---)
+View Edit History
+	Pokaż historię edycji
+View Piano Roll
+	Pokaż pianoroll
+View Timeline
+	Pokaż oś czasu
+Crossfade Sample Loop
+	Przenikanie pętli sampla
+Select Beat
+	Zaznacz uderzenie
+Select Measure
+	Zaznacz takt
+File/Save As Template
+	Plik/Zapisz jako szablon
+Increase Edit Step
+	Zwiększ krok edycji
+Decrease Edit Step
+	Zmniejsz krok edycji
+Tune Sample to given Note
+	Nastrój sampel do nuty
+File/Close All
+	Plik/Zamknij wszystko
+Quick Channel Settings
+	Szybkie ustawienia kanału
+Previous Channel
+	Poprzedni kanał
+Next Channel
+	Następny kanał
+Switch to Pattern Editor
+	Przejdź do edytora patternów
+Transpose Custom
+	Własna transpozycja
+Zoom into Selection
+	Powiększ do zaznaczenia
+Channel Record Select
+	Wybierz kanał do nagrywania
+Channel Split Record Select
+	Wybierz kanał do nagrywania dzielonego
+Data Entry +1
+	Wpis +1
+Data Entry -1
+	Wpis -1
+Convert to 8-bit / 16-bit
+	Zamień na 8 / 16 bitów
+Convert to Mono (Mix)
+	Zamień na mono (miks)
+Convert to Mono (Left Channel)
+	Zamień na mono (lewy kanał)
+Convert to Mono (Right Channel)
+	Zamień na mono (prawy kanał)
+Convert to Mono (Split Sample)
+	Zamień na mono (rozdziel sampel)
+Data Entry Up (Coarse)
+	Wpis w górę (duży krok)
+Data Entry Down (Coarse)
+	Wpis w dół (duży krok)
+Toggle Note Off record (PC keyboard)
+	Nagrywanie Note Off wł./wył. (klawiatura PC)
+Toggle Note Off record (MIDI)
+	Nagrywanie Note Off wł./wył. (MIDI)
+Pick up nearest instrument number
+	Weź najbliższy numer instrumentu
+Play Song from Pattern Start
+	Graj utwór od początku patternu
+Toggle Clipboard Manager
+	Menedżer schowków wł./wył.
+Cycle to Previous Clipboard
+	Poprzedni schowek
+Cycle to Next Clipboard
+	Następny schowek
+Select Row
+	Zaznacz wiersz
+Select Event
+	Zaznacz zdarzenie
+File/Append Module
+	Plik/Dołącz moduł
+Interpolate Instrument
+	Interpoluj instrument
+Dummy Shortcut
+	Pusty skrót
+Center loop start in view
+	Wyśrodkuj początek pętli
+Center loop end in view
+	Wyśrodkuj koniec pętli
+Center sustain loop start in view
+	Wyśrodkuj początek podtrzymania
+Center sustain loop end in view
+	Wyśrodkuj koniec podtrzymania
+Load Envelope
+	Wczytaj obwiednię
+Save Envelope
+	Zapisz obwiednię
+Stop sample preview
+	Zatrzymaj odsłuch sampla
+Select Envelope Loop Start
+	Wybierz początek pętli obwiedni
+Select Envelope Loop End
+	Wybierz koniec pętli obwiedni
+Select Envelope Sustain Start
+	Wybierz początek podtrzymania obwiedni
+Select Envelope Sustain End
+	Wybierz koniec podtrzymania obwiedni
+Move envelope point left (Coarse)
+	Punkt obwiedni w lewo (duży krok)
+Move envelope point right (Coarse)
+	Punkt obwiedni w prawo (duży krok)
+Zoom into sample start
+	Powiększ początek sampla
+Zoom into sample end
+	Powiększ koniec sampla
+Trim to loop end
+	Przytnij do końca pętli
+Lock Playback to Rows
+	Ogranicz odtwarzanie do wierszy
+Switch To Instrument Library
+	Przejdź do biblioteki instrumentów
+Apply current instrument to existing only
+	Bieżący instrument tylko na istniejące
+Select Column
+	Zaznacz kolumnę
+Transpose Custom (Quick)
+	Własna transpozycja (szybko)
+Jump to previous entry in column
+	Poprzedni wpis w kolumnie
+Jump to next entry in column
+	Następny wpis w kolumnie
+View Global Tempo Swing Settings
+	Pokaż globalny swing tempa
+Show Chord Editor
+	Pokaż edytor akordów
+Toggle Loop Song
+	Zapętlenie utworu wł./wył.
+Switch to Volume Envelope
+	Przejdź do obwiedni głośności
+Switch to Panning Envelope
+	Przejdź do obwiedni panoramy
+Switch to Pitch / Filter Envelope
+	Przejdź do obwiedni wysokości / filtra
+Toggle Volume Envelope
+	Obwiednia głośności wł./wył.
+Toggle Panning Envelope
+	Obwiednia panoramy wł./wył.
+Toggle Pitch Envelope
+	Obwiednia wysokości wł./wył.
+Toggle Filter Envelope
+	Obwiednia filtra wł./wył.
+Toggle Envelope Loop
+	Pętla obwiedni wł./wył.
+Toggle Envelope Sustain Loop
+	Podtrzymanie obwiedni wł./wył.
+Toggle Envelope Carry
+	Ciągłość obwiedni wł./wył.
+File/Save Copy
+	Plik/Zapisz kopię
+Lose Selection
+	Odznacz
+Cut to Pattern Channel Clipboard
+	Wytnij do schowka kanału
+Cut to Pattern Clipboard
+	Wytnij do schowka patternu
+Copy to Pattern Channel Clipboard
+	Kopiuj do schowka kanału
+Copy to Pattern Clipboard
+	Kopiuj do schowka patternu
+Paste from Pattern Channel Clipboard
+	Wklej ze schowka kanału
+Paste from Pattern Clipboard
+	Wklej ze schowka patternu
+Toggle between lists
+	Przełącz między listami
+Open item in editor
+	Otwórz element w edytorze
+Delete Row(s) (Global)
+	Usuń wiersze (globalnie)
+Delete Row(s) (All Channels, Global)
+	Usuń wiersze (wszystkie kanały, globalnie)
+Insert Row(s) (Global)
+	Wstaw wiersze (globalnie)
+Insert Row(s) (All Channels, Global)
+	Wstaw wiersze (wszystkie kanały, globalnie)
+Previous Sequence
+	Poprzednia sekwencja
+Next Sequence
+	Następna sekwencja
+Pick Color from Previous Channel
+	Weź kolor poprzedniego kanału
+Pick Color from Next Channel
+	Weź kolor następnego kanału
+Move Channels to Left
+	Przesuń kanały w lewo
+Move Channels to Right
+	Przesuń kanały w prawo
+Convert Ping-Pong Loop to Unidirectional
+	Zamień pętlę ping-pong na zwykłą
+Convert Ping-Pong Sustain Loop to Unidirectional
+	Zamień podtrzymanie ping-pong na zwykłe
+Add Channel Before Current
+	Dodaj kanał przed
+Add Channel After Current
+	Dodaj kanał po
+Finetune (Smooth)
+	Dostrojenie (płynne)
+Increase Tempo
+	Zwiększ tempo
+Decrease Tempo
+	Zmniejsz tempo
+Increase Tempo (Fine)
+	Zwiększ tempo (dokładnie)
+Decrease Tempo (Fine)
+	Zmniejsz tempo (dokładnie)
+Increase Ticks per Row
+	Więcej ticków na wiersz
+Decrease Ticks per Row
+	Mniej ticków na wiersz
+Rename Item
+	Zmień nazwę elementu
+Toggle Between Upper / Lower View
+	Górny / dolny widok
+File/Export OPL Register Dump
+	Plik/Eksportuj rejestry OPL
+Load Raw Sample
+	Wczytaj surowy sampel
+Toggle Row Playback when Navigating
+	Odtwarzanie wiersza przy ruchu wł./wył.
+Select to previous entry in column
+	Zaznacz do poprzedniego wpisu
+Select to next entry in column
+	Zaznacz do następnego wpisu
+Open / View Item
+	Otwórz / pokaż element
+Play Item
+	Odtwórz element
+Insert Item
+	Wstaw element
+Duplicate Item
+	Powiel element
+Delete Item
+	Usuń element
+Rename Item / Send To Editor
+	Zmień nazwę elementu / wyślij do edytora
+Find in Instrument Library
+	Szukaj w bibliotece instrumentów
+Sort Instrument Library By Name
+	Sortuj bibliotekę według nazwy
+Sort Instrument Library By Date
+	Sortuj bibliotekę według daty
+Sort Instrument Library By Size
+	Sortuj bibliotekę według rozmiaru
+Send To Editor (Insert New)
+	Wyślij do edytora (wstaw nowy)
+Play Song / Stop Song
+	Graj / zatrzymaj utwór
+Delete Item Permanently
+	Usuń element na stałe
+Toggle Follow Sample Play Cursor
+	Podążanie za kursorem odtwarzania wł./wył.
+Scroll Left
+	Przewiń w lewo
+Scroll Right
+	Przewiń w prawo
+Scroll Up
+	Przewiń w górę
+Scroll Down
+	Przewiń w dół
+Play Song from Cursor / Pause
+	Graj od kursora / Pauza
+Play Song from Pattern Start / Pause
+	Graj od początku patternu / Pauza
+Increment Finetune
+	Dostrojenie w górę
+Decrement Finetune
+	Dostrojenie w dół
+Switch between Upper / Lower Tree View
+	Górne / dolne drzewo
+Go to Parent Folder
+	Przejdź do folderu nadrzędnego
+Previous Order (Transition at end of current measure)
+	Poprzednia pozycja (na końcu taktu)
+Next Order (Transition at end of current measure)
+	Następna pozycja (na końcu taktu)
+Previous Order (Transition at end of current beat)
+	Poprzednia pozycja (na końcu uderzenia)
+Next Order (Transition at end of current beat)
+	Następna pozycja (na końcu uderzenia)
+Previous Order (Transition at end of current row)
+	Poprzednia pozycja (na końcu wiersza)
+Next Order (Transition at end of current row)
+	Następna pozycja (na końcu wiersza)
+Queue Pattern (Transition at end of current pattern)
+	Pattern do kolejki (na końcu patternu)
+Queue Pattern (Transition at end of current measure)
+	Pattern do kolejki (na końcu taktu)
+Queue Pattern (Transition at end of current beat)
+	Pattern do kolejki (na końcu uderzenia)
+Queue Pattern (Transition at end of current row)
+	Pattern do kolejki (na końcu wiersza)
+Convert Normal Loop to Sustain Loop
+	Zamień pętlę na pętlę podtrzymania
+Convert Sustain Loop to Normal Loop
+	Zamień pętlę podtrzymania na pętlę
+Go to note column
+	Przejdź do kolumny nut
+Go to instrument column
+	Przejdź do kolumny instrumentu
+Go to volume effect column
+	Przejdź do kolumny głośności
+Go to effect command column
+	Przejdź do kolumny efektu
+Go to effect parameter column
+	Przejdź do kolumny parametru
+Toggle Instrument Column Visibility
+	Kolumna instrumentu wł./wył.
+Toggle Volume Column Visibility
+	Kolumna głośności wł./wył.
+Toggle Effect Column Visibility
+	Kolumna efektu wł./wył.
+File/Open Template
+	Plik/Otwórz szablon
+Toggle Apply Octave Transpose to incoming MIDI Notes
+	Transpozycja oktawowa nut MIDI wł./wył.
+Toggle Continue Song when MIDI Note is received
+	Wznawianie utworu nutą MIDI wł./wył.
+Toggle Respond to Play / Continue / Stop Song MIDI messages
+	Reakcja na Graj/Wznów/Stop z MIDI wł./wył.
+Toggle Record MIDI Velocity
+	Nagrywanie siły uderzenia MIDI wł./wył.
+Toggle Record MIDI Pitch Bend
+	Nagrywanie pitch bend MIDI wł./wył.
+Toggle Record MIDI CCs
+	Nagrywanie MIDI CC wł./wył.
+Toggle Metronome
+	Metronom wł./wył.
+Toggle Loop
+	Pętla wł./wył.
+Toggle Sustain Loop
+	Pętla podtrzymania wł./wył.
+Send Selection to New Sample Slot
+	Zaznaczenie do nowego sampla
+Move Item Up
+	Element w górę
+Move Item Down
+	Element w dół
+Normalize All Samples
+	Normalizuj wszystkie sample
+Remove DC Offset from All Samples
+	Usuń składową stałą ze wszystkich sampli
+Resample All Samples
+	Przepróbkowanie wszystkich sampli
+Convert All Samples to 8-Bit
+	Zamień wszystkie sample na 8 bitów
+Preview / Set Sample Cue {}
+	Odsłuchaj / ustaw znacznik {}
+Duplicate or unset command UID: {}
+	Powtórzony lub brakujący numer polecenia: {}
+May conflict with
+	Możliwa kolizja z
+Conflicts with
+	Kolizja z
+in same context
+	w tym samym miejscu
+Keymap was saved with OpenMPT {}, but you are running OpenFMT based on OpenMPT {}.
+	Klawisze są z OpenMPT {}, ten OpenFMT opiera się na OpenMPT {}.
+Line {} was not understood.
+	Niezrozumiała linia {}.
+Line {} contained an unknown command.
+	Linia {} ma nieznane polecenie.
+Too many errors detected, not reporting any more.
+	Za dużo błędów, dalsze nie będą pokazane.
+Global Context
+	Wszędzie
+General Context [bottom]
+	Ogólne [dół]
+Pattern Context [bottom]
+	Pattern [dół]
+Pattern Context [bottom] - Note Col
+	Pattern [dół] - Nuty
+Pattern Context [bottom] - Ins Col
+	Pattern [dół] - Instr.
+Pattern Context [bottom] - Vol Col
+	Pattern [dół] - Głośn.
+Pattern Context [bottom] - FX Col
+	Pattern [dół] - Efekty
+Pattern Context [bottom] - Param Col
+	Pattern [dół] - Param.
+Sample Context [bottom]
+	Sampel [dół]
+Instrument Context [bottom]
+	Instrument [dół]
+Comments Context [bottom]
+	Komentarze [dół]
+Tree View
+	Drzewo
+General Context [top]
+	Ogólne [góra]
+Pattern Context [top]
+	Pattern [góra]
+Sample Context [top]
+	Sampel [góra]
+Instrument Context [top]
+	Instrument [góra]
+Comments Context [top]
+	Komentarze [góra]
+Orderlist
+	Lista kolejności
+Plugin GUI Context
+	Okno wtyczki
+Quick Channel Settings Context
+	Szybkie ustawienia kanału
+Instrument Note Map
+	Mapa nut
+Unknown Context
+	Nieznane miejsce
+Portamento Up
+	Portamento w górę
+Portamento Down
+	Portamento w dół
+Tone Portamento
+	Portamento do nuty
+Volslide+Toneporta
+	Slajd głośn.+porta do nuty
+VolSlide+Vibrato
+	Slajd głośn.+vibrato
+Set Offset
+	Ustaw offset
+Volume Slide
+	Slajd głośności
+Position Jump
+	Skok do pozycji
+Set Volume
+	Ustaw głośność
+Pattern Break
+	Koniec patternu
+Retrigger Note
+	Powtórz atak nuty
+Set Speed
+	Ustaw szybkość
+Set Tempo
+	Ustaw tempo
+Set Channel Volume
+	Ustaw głośność kanału
+Channel Volume Slide
+	Slajd głośn. kanału
+Global Volume Slide
+	Slajd głośn. globalnej
+Fine Vibrato
+	Dokładne vibrato
+Panning Slide
+	Slajd panoramy
+Envelope position
+	Pozycja obwiedni
+MIDI Macro
+	Makro MIDI
+Smooth MIDI Macro
+	Płynne makro MIDI
+Set Filter
+	Ustaw filtr
+Fine Porta Up
+	Dokł. porta w górę
+Fine Porta Down
+	Dokł. porta w dół
+Glissando Control
+	Sterowanie glissando
+Vibrato Waveform
+	Kształt vibrato
+Set Finetune
+	Ustaw dostrojenie
+Pattern Loop
+	Pętla patternu
+Tremolo Waveform
+	Kształt tremolo
+Fine Volslide Up
+	Dokł. slajd głośn. w górę
+Fine Volslide Down
+	Dokł. slajd głośn. w dół
+Note Delay
+	Opóźnienie nuty
+Pattern Delay
+	Opóźnienie patternu
+Set Active Macro
+	Ustaw aktywne makro
+Invert Loop
+	Odwróć pętlę
+Panbrello Waveform
+	Kształt panbrello
+Fine Pattern Delay
+	Dokł. opóźn. patternu
+Set High Offset
+	Ustaw wysoki offset
+Extra Fine Porta Up
+	B. dokł. porta w górę
+Extra Fine Porta Down
+	B. dokł. porta w dół
+Sound Control
+	Sterowanie dźwiękiem
+Instr. Control
+	Sterowanie instr.
+Note Delay and Cut
+	Opóźnienie i Note Cut
+Parameter Extension
+	Rozszerzenie parametru
+Note Slide Up
+	Slajd nuty w górę
+Note Slide Down
+	Slajd nuty w dół
+Note Slide Up + Retrigger Note
+	Slajd nuty w górę + retrigger
+Note Slide Down + Retrigger Note
+	Slajd nuty w dół + retrigger
+Revert Sample + Offset
+	Odwrócony sampel + offset
+Echo Enable
+	Włącz echo
+Offset (Percentage)
+	Offset (procent)
+Empty
+	Puste
+Set 8-bit Volume
+	Ustaw głośność 8-bitową
+His Master's Noise Mega-Arpeggio
+	His Master's Noise: megaarpeggio
+Synth Jump / MIDI Panning
+	Skok syntezatora / panorama MIDI
+Automatic Volume Slide
+	Automatyczny slajd głośności
+Automatic Portamento Up
+	Automatyczne portamento w górę
+Automatic Portamento Down
+	Automatyczne portamento w dół
+Automatic Fine Portamento Up
+	Automatyczne dokładne portamento w górę
+Automatic Fine Portamento Down
+	Automatyczne dokładne portamento w dół
+Automatic Portamento (Future Composer)
+	Automatyczne portamento (Future Composer)
+Tone Portamento with Duration
+	Portamento do nuty z czasem trwania
+Channel Volume Down with Duration
+	Ściszanie kanału z czasem trwania
+ETX Volume Slide Down
+	ETX: slajd głośności w dół
+SN76489 Noise Mode
+	SN76489: tryb szumu
+FM Operator 1 Level
+	FM: poziom operatora 1
+FM Operator 2 Level
+	FM: poziom operatora 2
+FM Operator 3 Level
+	FM: poziom operatora 3
+FM Operator 4 Level
+	FM: poziom operatora 4
+Arpeggio Speed (ticks per step)
+	Szybkość arpeggio (ticków na krok)
+FM LFO Depth (x = tremolo, y = vibrato)
+	FM: głębokość LFO (x = tremolo, y = vibrato)
+FM LFO Speed (00 = off, 1x = speed, 2x = restart)
+	FM: szybkość LFO (00 = wył., 1x = szybkość, 2x = restart)
+FM Key Off (tick)
+	FM: Key Off (tick)
+FM YM2151 LFO Frequency (00 = stop)
+	FM: częstotliwość LFO YM2151 (00 = stop)
+FM YM2151 Noise (00 = off, 01-20 = frequency)
+	FM: szum YM2151 (00 = wył., 01-20 = częstotliwość)
+FT Groove
+	FT: groove
+FT Halt
+	FT: stop
+FT Length Counter / Envelope
+	FT: licznik długości / obwiednia
+FT Sweep Up / FDS Mod Depth
+	FT: sweep w górę / głęb. mod. FDS
+FT Sweep Down / FDS Mod Speed Hi
+	FT: sweep w dół / szybk. mod. FDS starsza
+FT FDS Mod Speed Lo
+	FT: szybk. mod. FDS młodsza
+FT Note Delay
+	FT: opóźnienie nuty
+FT DAC / N163 Wave Buffer / FDS Bias
+	FT: DAC / bufor N163 / bias FDS
+FT Duty Cycle
+	FT: duty cycle
+FT Note Cut
+	FT: Note Cut
+Note Slide Up (x = speed, y = semitones)
+	Slajd nuty w górę (x = szybkość, y = półtony)
+Note Slide Down (x = speed, y = semitones)
+	Slajd nuty w dół (x = szybkość, y = półtony)
+FT Delayed Volume
+	FT: opóźniona głośność
+Delayed Note Change
+	Opóźniona zmiana nuty
+FT DPCM Pitch
+	FT: wysokość DPCM
+FT Target Volume Slide
+	FT: slajd do głośności
+FT Harmonic
+	FT: składowa harmoniczna
+FT Phase Reset
+	FT: resetuj fazę
+FT Fine Pitch
+	FT: dokładna wysokość
+SSG Mode (1 = tone, 2 = noise, 4 = envelope)
+	SSG: tryb (1 = ton, 2 = szum, 4 = obwiednia)
+SSG Noise Period
+	SSG: okres szumu
+SSG Envelope Shape (restarts envelope)
+	SSG: kształt obwiedni (restartuje obwiednię)
+SSG Envelope Period High Byte
+	SSG: okres obwiedni, starszy bajt
+SSG Envelope Period Low Byte
+	SSG: okres obwiedni, młodszy bajt
+YM2612 CH3 Decay Rate
+	YM2612 K3: szybkość opadania
+YM2612 CH3 Second Decay Rate
+	YM2612 K3: drugie opadanie
+YM2612 CH3 Operator Volume
+	YM2612 K3: głośność operatora
+YM2612 CH3 Release Operator Macro
+	YM2612 K3: puść makro operatora
+FM / OPL Voice Parameter (value in # below)
+	FM / OPL: parametr głosu (wartość w # poniżej)
+(Center)
+	(Środek)
+Volume and panning
+	Głośność i panorama
+Notes, offsets and retriggers
+	Nuty, offsety i retriggery
+Speed, tempo and song flow
+	Szybkość, tempo i kolejność
+Waveforms and sound control
+	Fale i sterowanie dźwiękiem
+MIDI and macros
+	MIDI i makra
+YM2612 channel 3 operators
+	Operatory kanału 3 YM2612
+sustain level
+	poziom podtrzymania
+tremolo (AM)
+	tremolo (AM)
+vibrato / YM detune (3 = none)
+	vibrato / rozstrojenie YM (3 = brak)
+sustain / YM second decay
+	podtrzymanie / drugie opadanie YM
+key scale rate (KSR)
+	skalowanie szybkości od klawisza (KSR)
+key scale level / DT2 / SSG-EG
+	skalowanie poziomu od klawisza / DT2 / SSG-EG
+tremolo depth (chip)
+	głębokość tremolo (układ)
+vibrato depth (chip)
+	głębokość vibrato (układ)
+start notes from silence (YM)
+	start nut od ciszy (YM)
+algorithm (YM)
+	algorytm (YM)
+operator mask (YM)
+	maska operatorów (YM)
+LFO vibrato, FMS (YM)
+	vibrato LFO, FMS (YM)
+LFO tremolo, AMS (YM)
+	tremolo LFO, AMS (YM)
+x = parameter 0-E, y = operator 1-4 (0 = all)
+	x = parametr 0-E, y = operator 1-4 (0 = wszystkie)
+, operator {}
+	, operator {}
+, all operators
+	, wszystkie operatory
+(put the value in # on the next row)
+	(wartość w # w następnym wierszu)
+all operators
+	wszystkie operatory
+operator {}
+	operator {}
+note+{} note+{}
+	nuta+{} nuta+{}
+fine {}{}
+	dokł. {}{}
+extra fine {}{}
+	b. dokł. {}{}
+speed {}
+	szybk. {}
+speed=continue depth={}
+	szybk.=dalej głęb.={}
+speed={} depth=continue
+	szybk.={} głęb.=dalej
+speed={} depth={}
+	szybk.={} głęb.={}
+{} ticks/row
+	{} ticków/wiersz
+-{} bpm (slower)
+	-{} BPM (wolniej)
++{} bpm (faster)
+	+{} BPM (szybciej)
+vol *1
+	głośn. *1
+vol -1
+	głośn. -1
+vol -2
+	głośn. -2
+vol -4
+	głośn. -4
+vol -8
+	głośn. -8
+vol -16
+	głośn. -16
+vol *0.66
+	głośn. *0,66
+vol *0.5
+	głośn. *0,5
+vol +1
+	głośn. +1
+vol +2
+	głośn. +2
+vol +4
+	głośn. +4
+vol +8
+	głośn. +8
+vol +16
+	głośn. +16
+vol *1.5
+	głośn. *1,5
+vol *2
+	głośn. *2
+Break to row {}
+	Skok do wiersza {}
+Jump to position {}
+	Skok do pozycji {}
+Percentage: {}%
+	Procent: {}%
+Set Offset to {}
+	Offset na {}
+ontime {}, offtime {}
+	wł. {}, wył. {}
+Tick {}
+	Tick {}
+SFx MIDI Macro z={} (SF{}: {})
+	Makro MIDI SFx z={} (SF{}: {})
+SFx MIDI Macro z={} ({})
+	Makro MIDI SFx z={} ({})
+Fixed Macro Z{}
+	Stałe makro Z{}
+Note delay: {}, cut after {} ticks
+	Opóźnienie nuty: {}, cięcie po {} tickach
+cents
+	centów
+Finetune{}: {}{}{}
+	Dostrojenie{}: {}{}{}
+(Smooth)
+	(Płynnie)
+90: Surround Off
+	90: surround wył.
+91: Surround On
+	91: surround wł.
+98: Reverb Off
+	98: pogłos wył.
+99: Reverb On
+	99: pogłos wł.
+9A: Center surround
+	9A: surround środek
+9B: Quad surround
+	9B: surround quad
+9C: Global filters
+	9C: filtry globalne
+9D: Local filters
+	9D: filtry lokalne
+9E: Play Forward
+	9E: do przodu
+9F: Play Backward
+	9F: do tyłu
+{}: undefined
+	{}: nieokreślone
+70: Past note cut
+	70: stare nuty: Cut
+71: Past note off
+	71: stare nuty: Off
+72: Past note fade
+	72: stare nuty: Fade
+73: NNA note cut
+	73: NNA Note Cut
+74: NNA continue
+	74: NNA dalej
+75: NNA note off
+	75: NNA Note Off
+76: NNA note fade
+	76: NNA Note Fade
+77: Volume Env Off
+	77: obw. głośności wył.
+78: Volume Env On
+	78: obw. głośności wł.
+79: Pan Env Off
+	79: obw. panoramy wył.
+7A: Pan Env On
+	7A: obw. panoramy wł.
+7B: Pitch Env Off
+	7B: obw. wysokości wył.
+7C: Pitch Env On
+	7C: obw. wysokości wł.
+7D: Force Pitch Env
+	7D: wymuś obw. wysokości
+7E: Force Filter Env
+	7E: wymuś obw. filtra
+sine wave
+	sinus
+ramp down
+	piła w dół
+square wave
+	prostokąt
+sine wave (cont.)
+	sinus (dalej)
+ramp down (cont.)
+	piła w dół (dalej)
+square wave (cont.)
+	prostokąt (dalej)
+random (cont.)
+	losowo (dalej)
+ticks
+	ticki
++ {} samples
+	+ {} próbek
+loop start
+	początek pętli
+1 tick
+	1 tick
+rows
+	wiersze
+LED Filter Off
+	Filtr LED wył.
+LED Filter On
+	Filtr LED wł.
+Speed {} ({})
+	Szybkość {} ({})
+Volume slide up
+	Slajd głośności w górę
+Volume slide down
+	Slajd głośności w dół
+Fine volume up
+	Dokł. głośność w górę
+Fine volume down
+	Dokł. głośność w dół
+Vibrato speed
+	Szybkość vibrato
+Vibrato depth
+	Głębokość vibrato
+Pan slide left
+	Slajd panoramy w lewo
+Pan slide right
+	Slajd panoramy w prawo
+Tone portamento
+	Portamento do nuty
+Portamento up
+	Portamento w górę
+Portamento down
+	Portamento w dół
+Play Control
+	Sterowanie odtwarzaniem
+Sample Cue
+	Znacznik sampla
+Cue {}
+	Znacznik {}
+Pause Playback
+	Wstrzymaj odtwarzanie
+Continue Playback
+	Wznów odtwarzanie
+Play Forward
+	Graj do przodu
+Play Backward
+	Graj do tyłu
+Switch Play Direction
+	Odwróć kierunek
+Store Offset
+	Zapamiętaj offset
+Play From Offset
+	Graj od offsetu
+Show All
+	Pokaż wszystko
+Control Plugin Param {}
+	Steruj parametrem {} wtyczki
+Valid characters in macros:\n\n0-9, A-F - Raw hex data (4-Bit value)\nc - MIDI channel (4-Bit value)\nn - Note value\n\nv - Note velocity\nu - Computed note volume (including envelopes)\n\nx - Note panning\ny - Computed panning (including envelopes)\n\na - High byte of bank select\nb - Low byte of bank select\np - Program select\n\nh - Pattern channel\nm - Sample loop direction\no - Last sample offset (Oxx / 9xx)\ns - SysEx checksum (Roland)\n\nz - Zxx parameter (00-7F)\n\nMacros can be up to 31 characters long and contain multiple MIDI messages. SysEx messages are automatically terminated if not specified by the user.
+	Dozwolone znaki w makrach:\n\n0-9, A-F - dane szesnastkowe (4 bity)\nc - kanał MIDI (4 bity)\nn - wartość nuty\n\nv - siła uderzenia\nu - obliczona głośność (z obwiedniami)\n\nx - panorama nuty\ny - obliczona panorama (z obwiedniami)\n\na - bank, starszy bajt\nb - bank, młodszy bajt\np - program\n\nh - kanał patternu\nm - kierunek pętli sampla\no - ostatni offset (Oxx / 9xx)\ns - suma kontrolna SysEx (Roland)\n\nz - parametr Zxx (00-7F)\n\nMakro ma do 31 znaków i może zawierać kilka komunikatów MIDI. Komunikaty SysEx są w razie potrzeby kończone automatycznie.
+OpenMPT MIDI Macro quick reference
+	Makra MIDI OpenMPT: krótka pomoc
+These are the parameters that can be controlled by macro SF{}:
+	Parametry, którymi może sterować makro SF{}:
+This operation will convert all instruments to samples,\nand resize all patterns to 64 rows.\nDo you want to continue?
+	Wszystkie instrumenty zamienią się w sample,\na wszystkie patterny dostaną 64 wiersze.\nKontynuować?
+Song Conversion
+	Zamiana utworu
+{} patterns have been resized to 64 rows
+	Patterny zmienione na 64 wiersze: {}
+Restart position is not supported by the new format.
+	Nowy format nie ma pozycji restartu.
+Pattern-specific time signatures are not supported by the new format.
+	Nowy format nie ma osobnego metrum patternów.
+Channel volume and surround are not supported by the new format.
+	Nowy format nie ma głośności kanału ani surround.
+Channel panning is not supported by the new format.
+	Nowy format nie ma panoramy kanału.
+Sample bidi loops are not supported by the new format.
+	Nowy format nie ma pętli bidi.
+New format doesn't support sample sustain loops.
+	Nowy format nie ma pętli podtrzymania w samplach.
+New format doesn't support sample autovibrato.
+	Nowy format nie ma autovibrato sampli.
+Sample C-5 frequencies will be lost.
+	Częstotliwości C-5 sampli zostaną utracone.
+Samples above 31 will be lost when saving as MOD. Consider rearranging samples if there are unused slots available.
+	Sample od 32 przepadną w MOD. Jeśli są wolne sloty, uporządkuj je.
+All instruments have been converted to samples.
+	Wszystkie instrumenty zamieniono na sample.
+Instrument envelopes have been shortened.
+	Obwiednie instrumentów skrócono.
+Sustain loops were converted to sustain points.
+	Pętle podtrzymania zamieniono na punkty podtrzymania.
+Instrument tunings will be lost.
+	Stroje instrumentów zostaną utracone.
+Pitch / Tempo Lock instrument property is not supported by the new format.
+	Nowy format nie ma wiązania wysokości z tempem.
+Instrument Note Mapping is not supported by the new format.
+	Nowy format nie ma mapy nut.
+Instrument envelope release nodes are not supported by the new format.
+	Nowy format nie ma punktów wybrzmiewania.
+Random filter variation is not supported by the new format.
+	Nowy format nie ma losowych odchyleń filtra.
+Default speed, tempo and global volume will be lost.
+	Początkowa szybkość, tempo i głośność globalna zostaną utracone.
+Linear Frequency Slides not supported by the new format.
+	Nowy format nie ma liniowych slajdów częstotliwości.
+Edit history will not be saved in the new format.
+	Historia edycji nie jest zapisywana w nowym formacie.
+Consider setting the mix levels to "Compatible" in the song properties when working with legacy formats.
+	Dla starych formatów wybierz poziomy miksu „Zgodnie” we właściwościach utworu.
+Fasttracker 2 compatible super soft volume ramping gets lost when converting XM files to another type.
+	Bardzo łagodna rampa głośności Fasttracker 2 przepada przy zamianie XM.
+Default global volume is not supported by the new format.
+	Nowy format nie ma początkowej głośności globalnej.
+Song-specific resampling mode is not supported by the new format.
+	Nowy format nie ma przepróbkowania ustawianego w utworze.
+Fractional tempo is not supported by the new format.
+	Nowy format nie ma ułamkowego tempa.
+Param Control (Smooth)
+	Sterowanie parametrem (płynne)
+You are about to replace the current MIDI library:\nDo you want to replace only the missing instruments? (recommended)
+	Obecna biblioteka MIDI zostanie zastąpiona:\nZastąpić tylko brakujące instrumenty? (zalecane)
+Midi Library
+	Biblioteka MIDI
+Melodic Patches
+	Dźwięki melodyczne
+Drum Patches
+	Dźwięki perkusyjne
+Melodic Bank 0
+	Bank melodyczny 0
+Drum Bank 0
+	Bank perkusyjny 0
+DLS Banks
+	Banki DLS
+Restart
+	Uruchom ponownie
+Paths
+	Ścieżki
+Continue starting OpenMPT anyway?
+	Uruchomić OpenFMT mimo to?
+You have currently selected a sound device which is deprecated. MME/WaveOut support may be removed in a future version.
+	Wybrane urządzenie audio jest przestarzałe. MME/WaveOut może zniknąć w przyszłej wersji.
+The recommended sound device type is WASAPI.
+	Zalecane jest WASAPI.
+Do you want to change your sound device settings now?
+	Zmienić ustawienia audio teraz?
+OpenMPT - Deprecated sound device
+	OpenFMT - Przestarzałe urządzenie audio
+Scanning Plugin {} / {}...\n{}
+	Sprawdzanie wtyczki {} / {}...\n{}
+The following plugin has previously crashed OpenMPT during initialisation:\n\n{}\n\nDo you still want to load it?
+	Ta wtyczka już zawiesiła OpenFMT przy starcie:\n\n{}\n\nWczytać ją mimo to?
+SNES Gaussian
+	Gauss SNES
++ Low-Pass
+	+ dolnoprzepustowy
+MIDI Output Ports
+	Wyjścia MIDI
+Wave Files (*.wav)
+	Pliki Wave (*.wav)
+FLAC Files (*.flac,*.oga)
+	Pliki FLAC (*.flac,*.oga)
+Opus Files (*.opus,*.oga)
+	Pliki Opus (*.opus,*.oga)
+Ogg Vorbis Files (*.ogg,*.oga)
+	Pliki Ogg Vorbis (*.ogg,*.oga)
+MPEG Files (*.mp1,*.mp2,*.mp3)
+	Pliki MPEG (*.mp1,*.mp2,*.mp3)
+XI Samples (*.xi)
+	Sample XI (*.xi)
+Impulse Tracker Samples (*.its)
+	Sample Impulse Tracker (*.its)
+Scream Tracker Samples (*.s3i,*.smp)
+	Sample Scream Tracker (*.s3i,*.smp)
+OPL Instruments (*.sb0,*.sb2,*.sbi)
+	Instrumenty OPL (*.sb0,*.sb2,*.sbi)
+FM Presets (*.fui,*.dmp,*.tfi,*.opni,*.y12,*.vgi)
+	Ustawienia FM (*.fui,*.dmp,*.tfi,*.opni,*.y12,*.vgi)
+GF1 Patches (*.pat)
+	Dźwięki GF1 (*.pat)
+Wave64 Files (*.w64)
+	Pliki Wave64 (*.w64)
+CAF Files (*.wav)
+	Pliki CAF (*.wav)
+AIFF Files (*.aiff,*.8svx)
+	Pliki AIFF (*.aiff,*.8svx)
+SNES BRR Files (*.brr)
+	Pliki SNES BRR (*.brr)
+No plugin (empty slot)
+	Bez wtyczki (pusty slot)
+Built-in Plugins
+	Wtyczki wbudowane
+Third-party Plugins
+	Wtyczki innych firm
+Vendor
+	Producent
+* Old versions of this plugin can crash OpenMPT.\nEnsure that you have the latest version of this plugin.
+	* Stare wersje tej wtyczki mogą zawieszać OpenFMT.\nUżyj najnowszej wersji.
+* This plugin can cause OpenMPT to freeze if being used in a combination with various other plugins.\nIt is recommended to use V2 only through the Plugin Bridge.
+	* Razem z innymi wtyczkami ta może zablokować OpenFMT.\nLepiej używać V2 tylko przez mostek wtyczek.
+* The MIDI Input / Output plugin is now built right into OpenMPT and should not be loaded from an external file.
+	* Wtyczka MIDI Input / Output jest już wbudowana w OpenFMT i nie należy wczytywać jej z pliku.
+WARNING: This plugin has been identified as {},\nwhich is known to have the following problem with OpenMPT:\n\n{}\n\nWould you still like to add this plugin to the library?
+	UWAGA: ta wtyczka to {}.\nZnany problem z OpenFMT:\n\n{}\n\nDodać ją mimo to do biblioteki?
+Choose a folder to add to VST scanning
+	Wybierz folder, w którym szukać VST
+Tunings
+	Stroje
+loaded
+	wczytany
+Unnamed
+	Bez nazwy
+Tuning files (*
+	Pliki strojów (*
+The Scala SCL file format does not contain enough information to represent General Tunings without data loss.\n\nOpenMPT exported as much information as possible, but other software as well as OpenMPT itself will not be able to re-import the just exported Scala SCL in a way that resembles the original data completely.\n\nPlease consider additionally exporting the Tuning as an OpenMPT .tun file.
+	Format Scala SCL nie zapisze ogólnego stroju bez strat.\n\nOpenFMT wyeksportował, ile się dało, ale ani on, ani inny program nie odtworzy w pełni oryginalnych danych.\n\nWyeksportuj strój także jako plik .tun OpenMPT.
+Multiple Tuning files (
+	Kilka plików strojów (
+- Tuning Collection with a Tuning file extension (.tun) detected. It only contains a single Tuning, importing the file as a Tuning.
+	- Zbiór strojów z rozszerzeniem .tun. Ma tylko jeden strój i jest wczytywany jako strój.
+- Tuning Collection with a Tuning file extension (.tun) detected. It only contains multiple Tunings, importing the file as a Tuning Collection.
+	- Zbiór strojów z rozszerzeniem .tun. Ma kilka strojów i jest wczytywany jako zbiór.
+- Failed to load file "{}": maximum number({}) of temporary tunings is already open.
+	- „{}” niewczytany: otwarto już najwięcej ({}) strojów tymczasowych.
+- Unable to import file "{}": unknown reason.
+	- „{}” niezaimportowany: przyczyna nieznana.
+- Unable to load "{}": unrecognized file format.
+	- „{}” niewczytany: nieznany format pliku.
+Tuning '
+	Strój '
+' is used by instruments. Remove anyway?
+	' jest używany przez instrumenty. Usunąć mimo to?
+Remove tuning '
+	Usuń strój '
+OpenMPT supports importing scl-files with at most {} notes
+	Pliki scl są importowane z najwyżej {} nutami
+Invalid numerator or denominator
+	Błędny licznik lub mianownik
+Zero denominator
+	Mianownik równy zero
+Negative ratio
+	Ujemna proporcja
+Note count error
+	Zła liczba nut
+Unknown tuning creation error
+	Nieznany błąd tworzenia stroju
+Can't add tuning to tuning collection
+	Nie można dodać stroju do zbioru
+{} notes: {}:{}
+	{} nut: {}:{}
+OpenMPT Plugin Bridge
+	Mostek wtyczek OpenMPT
+The following error occurred while trying to load\n{}\n\n{}\n\nDo you want to try to load the plugin natively?
+	Błąd wczytywania\n{}\n\n{}\n\nSpróbować wczytać wtyczkę bez mostka?
+VST Plugin: {}
+	Wtyczka VST: {}
+Plugin initialization failed. This may be caused by loading too many plugins.\nTry activating the Plugin Bridge for this plugin.
+	Wtyczka się nie uruchomiła. Może wczytano za dużo wtyczek.\nSpróbuj włączyć mostek dla tej wtyczki.
+Warning: encountered problem when loading plugin dll. Error {}: {}
+	Uwaga: problem z wczytaniem DLL wtyczki. Błąd {}: {}
+The plugin threw an exception ({}) in {}. It has automatically been set to "Bypass".
+	Wtyczka zgłosiła wyjątek ({}) w {}. Jest teraz w trybie „Bypass”.
+{} (Plugin: {})
+	{} (wtyczka: {})
+OpenMPT / Chromatic (Default)
+	OpenMPT / Chromatyczny (domyślnie)
+German
+	Niemiecki
+Spanish
+	Hiszpański
+French
+	Francuski
+Norwegian
+	Norweski
+OpenMPT / Chromatic (
+	OpenMPT / Chromatyczny (
+Welcome to
+	Witaj w
+OpenMPT 1.17 compatible random variation behaviour for instruments
+	Losowe odchylenia instrumentów jak w OpenMPT 1.17
+Plugin volume MIDI CC bug emulation
+	Naśladuj błąd MIDI CC głośności wtyczek
+Old Pitch Wheel behaviour for instrument plugins
+	Stary pitch bend wtyczek instrumentów
+Use smooth Fasttracker 2 volume ramping
+	Łagodna rampa głośności Fasttracker 2
+VBlank timing: F20 and above sets speed instead of tempo
+	VBlank: F20 i wyżej ustawia szybkość, a nie tempo
+Execute regular portamento slides at speed 1
+	Zwykłe portamento także przy szybkości 1
+Compute note frequency in Hertz rather than periods
+	Częstotliwość nut w hercach, a nie w okresach
+Clamp tempo to 32-255 range
+	Ogranicz tempo do 32-255
+Global volume slide memory is per-channel
+	Pamięć slajdu głośności globalnej osobno dla kanałów
+Panning commands override surround and random pan variation
+	Polecenia panoramy przed surround i losową panoramą
+Retrigger instrument envelopes on instrument change
+	Restartuj obwiednie przy zmianie instrumentu
+Volume column portamento never does fine portamento
+	Portamento w kolumnie głośności nigdy nie jest dokładne
+IT arpeggio algorithm
+	Arpeggio jak w IT
+Out-of-range delay commands queue new instrument
+	Za długie opóźnienie stawia nowy instrument w kolejce
+Gxx shares memory with Exx and Fxx
+	Gxx dzieli pamięć z Exx i Fxx
+After finishing a pattern loop, set the pattern loop target to the next row
+	Po pętli patternu jej cel przechodzi na następny wiersz
+Nested pattern loop behaviour
+	Zagnieżdżone pętle patternu
+Do not reset ping pong direction with instrument numbers
+	Numer instrumentu nie zmienia kierunku ping-pong
+IT envelope reset behaviour
+	Reset obwiedni jak w IT
+Forget the previous note after cutting it
+	Zapominaj poprzednią nutę po jej ucięciu
+More IT-like Vibrato, Tremolo and Panbrello handling
+	Vibrato, tremolo i panbrello bliższe IT
+Ixx behaves like in IT
+	Ixx jak w IT
+Qxx behaves like in IT
+	Qxx jak w IT
+Properly update C-5 frequency when changing note in multisampled instrument
+	Poprawna częstotliwość C-5 przy zmianie nuty w instrumentach z wieloma samplami
+Clear portamento target after it has been reached
+	Kasuj cel portamento po jego osiągnięciu
+Do not reset loop count on pattern break
+	Nie zeruj licznika pętli przy końcu patternu
+Offset after sample end is treated like in IT
+	Offset za końcem sampla jak w IT
+Volume and panning random variation work more like in IT
+	Losowe odchylenia głośności i panoramy bliższe IT
+NNA is reset on every note change, not every instrument change
+	NNA jest resetowane z każdą nutą, a nie z każdym instrumentem
+SCx really stops the sample and does not just mute it
+	SCx naprawdę zatrzymuje sampel, zamiast go wyciszać
+IT-style envelope position advance + enable/disable behaviour
+	Przesuw i włączanie obwiedni jak w IT
+More compatible instrument change + portamento
+	Zgodniejsza zmiana instrumentu z portamento
+Do not repeat last sample point in ping pong loop, like IT's software mixer
+	Nie powtarzaj ostatniego punktu pętli ping-pong, jak mikser programowy IT
+Use triggered note rather than translated note for PPS and DNA note check
+	Sprawdzaj PPS i DNA według granej, a nie przypisanej nuty
+SAx does not apply an offset effect to a note next to it
+	SAx nie daje offsetu nucie obok
+User IT's filter coefficients (unless extended filter range is used) and behaviour
+	Współczynniki i działanie filtra z IT (poza filtrem rozszerzonym)
+Panning modulation is disabled on surround channels
+	Bez modulacji panoramy na kanałach surround
+Do not retrigger already stopped channels
+	Nie uderzaj ponownie w zatrzymane kanały
+Do not apply any portamento if no previous note is playing
+	Bez portamento, gdy nie gra poprzednia nuta
+Reset note-off on portamento if there is an instrument number
+	Portamento z numerem instrumentu znosi Note Off
+Reset note-off on portamento if there is an instrument number in Compatible Gxx mode
+	Portamento z numerem instrumentu znosi Note Off (zgodne Gxx)
+Volume column effects share their memory with the effect column
+	Efekty kolumny głośności dzielą pamięć z kolumną efektu
+Portamento with sample swap plays the new sample from the beginning
+	Portamento ze zmianą sampla: graj nowy od początku
+Ignore instrument note map entries with no note completely
+	Pomijaj całkiem przypisania bez nuty
+IT-style first tick handling
+	Pierwszy tick jak w IT
+IT-style samplehold panbrello waveform
+	Losowa fala panbrello jak w IT
+New notes reset portamento target in IT
+	Nowe nuty resetują cel portamento w IT
+Do not reset panbrello effect until next note or panning effect
+	Trzymaj panbrello do następnej nuty lub polecenia panoramy
+Sample and instrument panning is only applied on note change, not instrument change
+	Panorama sampla i instrumentu tylko z nową nutą, nie z nowym instrumentem
+Bxx on the same row as SBx terminates the loop in IT
+	Bxx w wierszu SBx kończy pętlę w IT
+Instrument number with note-off recalls default volume
+	Numer instrumentu z Note Off przywraca domyślną głośność
+FT2 arpeggio algorithm
+	Arpeggio jak w FT2
+Rxx behaves like in FT2
+	Rxx jak w FT2
+Vibrato speed in volume column does not actually execute the vibrato effect
+	Szybkość vibrato w kolumnie głośności nie włącza vibrato
+Do not play portamento-ed note if no previous note is playing
+	Nie graj nut z portamento bez poprzedniej nuty
+FT2-style Kxx handling
+	Kxx jak w FT2
+Volume-column pan slides are finer
+	Slajdy panoramy w kolumnie głośności są dokładniejsze
+Offset past sample end stops the note
+	Offset za końcem sampla zatrzymuje nutę
+Do not allow ModPlug extensions to X command
+	Nie przyjmuj rozszerzeń ModPlug polecenia X
+Retrigger envelopes if there is a note delay with no note
+	Restartuj obwiednie przy opóźnieniu bez nuty
+Lxx only sets the pan envelope position if the volume envelope's sustain flag is set
+	Lxx ustawia panoramę tylko przy podtrzymaniu w obwiedni głośności
+Portamento with instrument number applies volume settings of new sample, but not the new sample itself
+	Portamento z instrumentem: głośność nowego sampla, ale nie sampel
+No volume column memory
+	Kolumna głośności bez pamięci
+Next pattern starts on the same row as the last E60 command
+	Następny pattern zaczyna się w wierszu ostatniego E60
+Keep processing faded channels for later portamento pickup
+	Zachowuj wygasłe kanały dla późniejszego portamento
+Reload sample settings even if a note-off is placed next to an instrument number
+	Wczytuj ustawienia sampla także przy Note Off obok instrumentu
+Portamento with note delay next to it is ignored
+	Pomijaj portamento obok opóźnienia nuty
+Ignore out-of-range transposed notes
+	Pomijaj transponowane nuty spoza zakresu
+Bxx or Dxx on the same row as E6x terminates the loop
+	Bxx lub Dxx w wierszu E6x kończy pętlę
+Portamento target is not reset with new notes
+	Nowe nuty zachowują cel portamento
+Sustain point at end of envelope loop stops the loop after release
+	Podtrzymanie na końcu pętli obwiedni kończy ją po puszczeniu
+Txx behaves like in FT2
+	Txx jak w FT2
+Do not trigger notes with out-of-range note delay
+	Nie graj nut ze zbyt długim opóźnieniem
+Use FT2's broken period handling
+	Używaj błędnych okresów z FT2
+Panning command with delayed note-off is ignored
+	Pomijaj polecenie panoramy z opóźnionym Note Off
+FT2-style volume column handling if there is a note delay
+	Kolumna głośności jak w FT2 przy opóźnieniu nuty
+Round sample finetune to multiples of 8
+	Zaokrąglaj dostrojenie sampli do wielokrotności 8
+Fade instrument on note-off when there is no volume envelope; instrument numbers reset note-off status
+	Bez obwiedni głośności Note Off wygasza; numer instrumentu znosi Note Off
+Lone instrument number after portamento within multi-sampled instrument sets the target sample's settings
+	Sam numer instrumentu po portamento ustawia wartości sampla docelowego (wiele sampli)
+Note delays next to a row delay are repeated on every row repetition
+	Opóźnienie nuty obok opóźnienia wiersza powtarza się przy każdym powtórzeniu
+Emulate FT2/ProTracker tremolo ramp down / triangle waveform
+	Fale tremolo piła i trójkąt jak w FT2/ProTrackerze
+Portamento Up and Down have separate effect memory
+	Portamento w górę i w dół z osobną pamięcią
+Do not process any effects on muted S3M channels
+	Bez efektów na wyciszonych kanałach S3M
+Most effects share the same memory
+	Większość efektów dzieli jedną pamięć
+Portamento with instrument number applies volume settings of new sample, but not the new sample itself (GUS)
+	Portamento z instrumentem: głośność nowego sampla, ale nie sampel (GUS)
+Do not remember vibrato type in effect memory
+	Nie zapamiętuj rodzaju vibrato
+Stop note when reaching the format's maximum note frequency
+	Zatrzymaj nutę na najwyższej częstotliwości formatu
+Portamento immediately following an arpeggio effect continues at the last arpeggiated note
+	Portamento tuż po arpeggio zaczyna od jego ostatniej nuty
+ProTracker one-shot loops
+	Pętle one-shot z ProTrackera
+Ignore panning commands
+	Pomijaj polecenia panoramy
+Enable on-the-fly sample swapping
+	Zmiana sampla w trakcie nuty
+Out-of-range note delay is played on next row
+	Zbyt długie opóźnienie gra nutę w następnym wierszu
+Tempo changes are handled on second tick instead of first
+	Tempo zmienia się w drugim ticku, a nie w pierwszym
+If the sustain point of the panning envelope is reached before key-off, it is never released
+	Podtrzymanie panoramy osiągnięte przed Note Off nigdy nie puszcza
+Old volume envelope release node scaling behaviour
+	Stare skalowanie punktu wybrzmiewania głośności
+Beating OPL oscillators
+	Dudniące oscylatory OPL
+Notes without instrument use the previous note's sample offset
+	Nuty bez instrumentu biorą offset poprzedniej nuty
+Broken release node after sustain end behaviour
+	Błędny punkt wybrzmiewania za końcem podtrzymania
+Delayed instrument-less notes should not recall volume and panning
+	Opóźnione nuty bez instrumentu nie przywracają głośności ani panoramy
+Full control over OPL notes after note-off
+	Pełne sterowanie nutami OPL po Note Off
+Instrument number with note-off retriggers envelopes with Old Effects enabled
+	Instrument z Note Off restartuje obwiednie (Old Effects)
+Reset VST volume on note-off
+	Resetuj głośność VST przy Note Off
+Instruments / samples with forced panning do not override channel panning for following instruments / samples
+	Wymuszona panorama instrumentu / sampla nie zmienia panoramy kanału dla następnych
+Bxx right of SBx terminates the loop in IT
+	Bxx na prawo od SBx kończy pętlę w IT
+Duplicate Sample Check requires same instrument, Duplicate Note Check uses pattern notes for comparison
+	Duplikat według sampla wymaga tego samego instrumentu, według nuty porównuje nuty patternu
+New Note Action / Duplicate Note Action set to Note Off and Note Fade affect OPL notes like samples
+	NNA / DNA Note Off i Note Fade działają na OPL jak na sample
+Notes cannot be retriggered after they have been cut
+	Uciętych nut nie można uderzyć ponownie
+Enable on-the-fly sample swapping (SoundBlaster driver)
+	Zmiana sampla w trakcie nuty (sterownik SoundBlaster)
+Retrigger (Qxy) affects OPL notes
+	Retrigger (Qxy) działa na nuty OPL
+Do not reset OPL channel status at end of envelopes
+	Nie resetuj kanału OPL na końcu obwiedni
+OPL key-off sets note frequency to 0 Hz
+	Key Off OPL ustawia częstotliwość 0 Hz
+Send OPL key-off when triggering notes
+	Wysyłaj Key Off OPL przy uderzeniu nuty
+Tone Portamento direction resets after reaching portamento target from below
+	Resetuj kierunek portamento po osiągnięciu celu od dołu
+Apply lower frequency limit
+	Stosuj dolną granicę częstotliwości
+Offset commands work without a note next to them
+	Offset działa także bez nuty obok
+Pitch / Pan Separation can be overridden by panning commands
+	Polecenia panoramy przed rozdzieleniem wysokość/panorama
+Use old imprecise ping-pong loop end calculation
+	Stare, niedokładne liczenie końca ping-pong
+Ignore tone portamento and fine pitch slides for instrument plugins
+	Pomijaj portamento do nuty i dokładne slajdy wtyczek instrumentów
+Ignore tone portamento for instrument plugins
+	Pomijaj portamento do nuty wtyczek instrumentów
+OPL notes with Tone Portamento are delayed until the next row
+	Nuty OPL z portamento do nuty opóźnione do następnego wiersza
+Reset filter on portamento if new note plays a different sample
+	Resetuj filtr, gdy portamento zmienia sampel
+Initial Last Note Memory of each channel is C-0 instead of No Note
+	Ostatnia nuta każdego kanału to na początku C-0, a nie brak nuty
+Assume initial plugin MIDI program and bank number is 1
+	Zakładaj na początku program i bank MIDI 1 we wtyczce
+Portamento after note-off does not re-enable sample sustain loop
+	Portamento po Note Off nie włącza ponownie pętli podtrzymania
+Ignore pattern cell completely when trying to play unmapped instrument note
+	Pomijaj całą komórkę, gdy nuta nie ma przypisanego sampla
+Offset command with instrument number recalls offset with last note
+	Offset z numerem instrumentu przywraca offset ostatniej nuty
+New note without instrument number does not play looped samples from the start
+	Nowa nuta bez instrumentu nie gra zapętlonych sampli od początku
+MIDI notes can be sent to channel plugins
+	Nuty MIDI trafiają też do wtyczek kanału
+Parameters of conflicting volume and effect column portamento commands may overwrite each other
+	Portamento z kolumn głośności i efektu mogą się nadpisywać
+Ignore combined fine slides (Kxy / Lxy)
+	Pomijaj łączone dokładne slajdy (Kxy / Lxy)
+Key-off before auto-vibrato sweep-in is complete resets auto-vibrato depth
+	Key Off przed końcem narastania zeruje głębokość autovibrato
+Report inaccurate PPQ position to VST plugins (like OpenMPT 1.31 and older)
+	Podawaj VST niedokładną pozycję PPQ (jak OpenMPT 1.31 i starsze)
+Plugin notes with New Note Action set to Continue are affected by note-offs (like OpenMPT 1.31 and older)
+	Nuty wtyczek z NNA „Dalej” reagują na Note Off (jak OpenMPT 1.31 i starsze)
+Note-Off status does not influence Envelope Carry behaviour
+	Note Off nie wpływa na ciągłość obwiedni
+Offset effect memory is only updated when the command is next to a note
+	Pamięć offsetu zmienia się tylko obok nuty
+Note Cut (SCx) resets note pitch and interacts with tone portamento + row delay
+	Note Cut (SCx) resetuje wysokość i działa na portamento + opóźnienie wiersza
+Do not propagate volume column volume slide memory to regular effect column
+	Nie przekazuj pamięci slajdu głośności do kolumny efektu
+Stopped filter envelope is still applied even if its first tick has not been processed yet
+	Zatrzymana obwiednia filtra działa nawet przed pierwszym tickiem
+Envelope Carry quirk in Compatible Gxx mode with portamento and instrument number
+	Osobliwość obwiedni w zgodnym Gxx z portamento i numerem instrumentu
+full
+	pełny
+silent
+	cisza

@@ -423,6 +423,7 @@ Random
 	ランダム
 Options
 	オプション
+		設定
 Channel
 	チャンネル
 Reset noise on key
@@ -2861,8 +2862,6 @@ Rate scale
 	レートスケール
 Lock
 	ロック
-Out
-	出力
 Operator {}: heard
 	オペレーター {}：聞こえる
 Operator {}: changes the tone
@@ -3268,7 +3267,7 @@ Delete Row
 Delete Rows
 	行を削除
 Trim
-	切り取り
+	トリミング
 You need to assign an instrument to this plugin before you can play notes from here.\nCreate a new instrument and assign this plugin to the instrument?
 	ここからノートを鳴らすには、このプラグインにインストゥルメントを割り当てる必要があります。\n新しいインストゥルメントを作って割り当てますか？
 Enable FX
@@ -3523,8 +3522,8 @@ Enabled
 	オン
 Error!
 	エラー！
-Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators.
-	オペレーター右側の点を、別のオペレーター左側の点か Out につなぎます。空いた場所をドラッグすると複数選択できます。
+Drag from a right dot to a left dot or Out to connect. Drag over an empty place to select.
+	右の点から別の左の点か Out へドラッグで接続。空いた場所をドラッグで選択。
 Unable to write to file {}!
 	ファイル {} に書き込めません！
 This module does not use any OPL instruments.
@@ -3967,3 +3966,3775 @@ Cue Point {}
 	キュー {}
 Paste (Replace)
 	貼り付け（置換）
+VST Preset Data
+	VST プリセットデータ
+Input parameter randomization amount (0 = no change, 100 = completely random)
+	ランダム変更の強さ（0 = なし、100 = 完全にランダム）
+New name for this plugin instance
+	このプラグインの新しい名前
+New program name
+	新しいプログラム名
+({} Bridged)
+	({}、ブリッジ経由)
+- Bypass
+	- バイパス
+Go to Instrument {}
+	インストゥルメント {} へ移動
+Bank {} ({}-{})
+	バンク {} ({}-{})
+Master Output
+	メイン出力
+Unused. Learn Param
+	空き。パラメーターを学習
+Record MIDI Out to Pattern Editor
+	MIDI 出力をパターンに録音
+Pass Keys to Plugin
+	キー入力をプラグインへ渡す
+Setting
+	設定
+Enter new value for
+	新しい値：
+Too many plugins!
+	プラグインが多すぎます！
+Too many order items!
+	オーダーが多すぎます！
+Too many channels!
+	チャンネルが多すぎます！
+Solo/Mute
+	ソロ/ミュート
+Reorder/Remove
+	並べ替え/削除
+(Muted)
+	(ミュート)
+(Unmuted)
+	(再生)
+(No Record Group)
+	(録音グループなし)
+(Record Group 1)
+	(録音グループ 1)
+(Record Group 2)
+	(録音グループ 2)
+(Plugins Bypassed)
+	(プラグインをバイパス)
+(Plugins Enabled)
+	(プラグイン有効)
+(Marked for Removal)
+	(削除予定)
+Instrument 1
+	インストゥルメント 1
+Instrument 2
+	インストゥルメント 2
+Remove all unused patterns and rearrange them.
+	未使用のパターンを削除し、残りを並べ直します。
+Remove all patterns.
+	すべてのパターンを削除します。
+Number the patterns given by their order in the sequence.
+	シーケンスの順にパターン番号を付け直します。
+Merge patterns with identical content.
+	同じ内容のパターンをまとめます。
+Reset the order list.
+	オーダーリストをリセットします。
+Merge multiple sequences into one.
+	複数のシーケンスを一つにまとめます。
+Remove all samples.
+	すべてのサンプルを削除します。
+Reorder sample list by removing empty samples.
+	空のサンプルを除き、リストを並べ直します。
+Remove unused data after the sample loop end.
+	ループ終端より後の未使用データを削除します。
+Remove all instruments and convert them to samples.
+	すべてのインストゥルメントを削除し、サンプルに変換します。
+Remove all unused plugins.
+	未使用のプラグインを削除します。
+Remove all plugins.
+	すべてのプラグインを削除します。
+Convert the module to .IT and reset song / sample / instrument variables
+	IT に変換し、曲・サンプル・インストゥルメントの値をリセットします
+Removes all empty pattern channels.
+	空のチャンネルをすべて削除します。
+Remove Duplicate Patterns
+	重複パターンを削除
+{} duplicate pattern{} merged.
+	重複パターンを {1} 個まとめました。
+Remove Unused Patterns
+	未使用のパターンを削除
+{} pattern{} removed.
+	パターンを {1} 個削除しました。
+Finding unused samples... {}%
+	未使用のサンプルを検索中... {}%
+OpenMPT detected {} sample{} referenced by an instrument,\nbut not used in the song. Do you want to remove them?
+	{1} 個のサンプルはインストゥルメントに割り当て済みですが、\n曲では使われていません。削除しますか？
+Sample Cleanup
+	サンプルの整理
+{} unused sample{} removed
+	未使用のサンプルを {1} 個削除しました
+{} sample{} unused data after the loop end point.
+	ループ終端より後に未使用データがあるサンプル：{1} 個。
+{} stereo sample{} actually mono.
+	実際はモノラルのステレオサンプル：{1} 個。
+Do you want to optimize it and remove this unused data?
+	最適化して未使用データを削除しますか？
+Do you want to optimize them and remove this unused data?
+	最適化して未使用データを削除しますか？
+Sample Optimization
+	サンプルの最適化
+Trim Unused Data
+	未使用データを切り詰め
+Mono Conversion
+	モノラルに変換
+{} sample loop{} optimized
+	最適化したサンプルループ：{1} 個
+{} sample{} converted to mono
+	モノラルにしたサンプル：{1} 個
+{} unused instrument{} removed
+	未使用のインストゥルメントを {1} 個削除しました
+{} unused plugin{} removed
+	未使用のプラグインを {1} 個削除しました
+Pattern Editor
+	パターンエディター
+Background
+	背景
+Foreground
+	文字
+Highlighted
+	強調表示
+Active Row
+	現在の行
+Background (Record)
+	背景（録音中）
+Pattern Selection
+	パターンの選択範囲
+Play Cursor
+	再生カーソル
+Note Highlight
+	ノートの色
+Effect Highlight
+	エフェクトの色
+Panning Effects
+	パンのエフェクト
+Pitch Effects
+	ピッチのエフェクト
+Global Effects
+	全体のエフェクト
+Effect Highlight 2
+	エフェクトの色 2
+Other Effects
+	その他のエフェクト
+Volume Effects
+	音量のエフェクト
+Chip Effects
+	チップのエフェクト
+Invalid Commands
+	無効なコマンド
+Invalid Note
+	無効なノート
+Channel Separator
+	チャンネルの区切り
+Highlight
+	ハイライト
+Face
+	表面
+Shadow
+	影
+Next/Prev Pattern
+	前/次のパターン
+Blend Colour
+	混合色
+Sample Waveform
+	サンプルの波形
+Sample Data
+	サンプルデータ
+Selection
+	選択範囲
+Sample Markers
+	サンプルの目印
+Loop Marker
+	ループの目印
+Sustain Marker
+	サステインの目印
+Cue Point
+	目印
+Envelopes
+	エンベロープ
+Release Envelope
+	リリースエンベロープ
+Med
+	中間
+VU-Meters (Plugins)
+	レベル（プラグイン）
+rows per beat
+	行/拍
+rows per measure
+	行/小節
+Not DPI-Aware
+	DPI 非対応
+Not DPI-Aware; GDI upscaling
+	DPI 非対応、GDI 拡大
+Per-Monitor DPI-Aware
+	モニターごとの DPI
+Colors
+	色
+Color{}
+	色 {}
+In use
+	使用中
+Amiga Resampler
+	Amiga リサンプラー
+Default (
+	既定 (
+Z7F (Off)
+	Z7F（オフ）
+Fade disabled
+	フェードアウト無効
+Volume commands (vxx) next to a note are sent as note velocity instead.
+	ノートと並ぶ音量コマンド（vxx）はベロシティとして送られます。
+Mapped: MIDI channel corresponds to pattern channel modulo 16
+	割り当て済み：MIDI チャンネル = パターンチャンネルを 16 で割った余り
+Set this to the actual Pitch Wheel Depth used in your plugin on this channel.
+	このチャンネルでプラグインが使うピッチベンド幅に合わせます。
+Some of the samples used in the instrument have "Set Pan" enabled. Sample panning overrides instrument panning for the notes associated with such samples. Do you wish to disable panning from those samples so that the instrument pan setting is effective for the whole instrument?
+	一部のサンプルで「パンを設定」が有効です。その音ではインストゥルメントよりサンプルのパンが優先されます。インストゥルメントのパンが常に効くよう、サンプル側を無効にしますか？
+Toggle Follow Song
+	曲を追う オン/オフ
+Multiple sequences are only supported in the MPTM format.
+	複数のシーケンスに対応するのは MPTM 形式だけです。
+Position {}h of {}h
+	位置 {}h / {}h
+Position {} of {} ({}h of {}h)
+	位置 {} / {} ({}h / {}h)
+Position {} of {} [{}h of {}h]
+	位置 {} / {} [{}h / {}h]
+effectively)
+	実効)
+Remove DC Offset and Normalize (hold shift to process all samples)
+	直流成分を除いて正規化（Shift：全サンプル）
+Resample (hold shift to resample all samples)
+	リサンプル（Shift：全サンプル）
+Invert Phase
+	位相を反転
+Signed/Unsigned Conversion
+	符号あり/なし変換
+Crossfade Sample Loops
+	サンプルループのクロスフェード
+Only available in IT / MPTM / XM format
+	IT / MPTM / XM のみ
+No Vibrato
+	ビブラートなし
+Stopped
+	停止
+{} beats per cycle ({} ticks)
+	1 周 {} 拍（{} ティック）
+Keep a reference to the original waveform instead of saving it in the module.
+	モジュールに保存せず、元のファイルへのリンクを保ちます。
+OFM8 instrument
+	OFM8 インストゥルメント
+AY-3-8910 instrument
+	AY-3-8910 インストゥルメント
+SN76489 instrument
+	SN76489 インストゥルメント
+YM2151 instrument
+	YM2151 インストゥルメント
+YM2612 instrument
+	YM2612 インストゥルメント
+OPL instrument
+	OPL インストゥルメント
+{}-bit {}, len: {}
+	{} ビット {}、長さ：{}
+Import YM2612 Preset
+	YM2612 プリセットを読み込む
+OPM files can only hold YM2151 instruments. Save YM2414 instruments as .fui.
+	OPM ファイルに入るのは YM2151 インストゥルメントだけです。YM2414 は .fui で保存してください。
+Only FM instruments can be saved in this format.
+	この形式で保存できるのは FM インストゥルメントだけです。
+Removed DC offset ({}%)
+	直流成分を除きました（{}%）
+Removed DC offset from {} samples (avg {}%)
+	{} 個のサンプルから直流成分を除きました（平均 {}%）
+No DC offset found
+	直流成分はありません
+Upsample Channel
+	チャンネルのレートを上げる
+Downsample Channel
+	チャンネルのレートを下げる
+Resample (Adjust Offsets)
+	リサンプル（オフセット調整）
+Pitch Shift / Time Stretch
+	ピッチ変更/タイムストレッチ
+Pitch Shift / Time Stretch... {}%
+	ピッチ変更/タイムストレッチ... {}%
+Stretch ratio is too low, not leaving any sample data.
+	比率が小さすぎ、サンプルが残りません。
+Stretch ratio is too high, exceeding maximum sample length.
+	比率が大きすぎ、サンプルが長くなりすぎます。
+Grain size too small.
+	グレインが小さすぎます。
+Sample too short.
+	サンプルが短すぎます。
+Out of memory.
+	メモリが足りません。
+Invert
+	反転
+Unsign
+	符号
+Set Default Volume
+	既定の音量を設定
+Set Vibrato Type
+	ビブラートの種類を設定
+Set Vibrato Depth
+	ビブラートの深さを設定
+Set Vibrato Sweep
+	ビブラートの立ち上がりを設定
+Set Vibrato Rate
+	ビブラートの速さを設定
+Set Loop Type
+	ループの種類を設定
+Set Loop
+	ループを設定
+Set Sustain Loop Type
+	サステインループの種類を設定
+Set Sustain Loop
+	サステインループを設定
+Move Loop
+	ループを移動
+Move Sustain Loop
+	サステインループを移動
+Crossfade
+	クロスフェード
+Stereo separation amount\n0% = mono, 100% = no change, 200% = double separation\nNegative values swap channels
+	ステレオの広がり\n0% = モノラル、100% = そのまま、200% = 2 倍\n負の値は左右を入れ替えます
+Automatic Sample Tuning
+	サンプルの自動調律
+Initialize PSG Instrument
+	PSG インストゥルメントを作成
+Initialize OFM8 Instrument
+	OFM8 インストゥルメントを作成
+Initialize YM2414 Instrument
+	YM2414 インストゥルメントを作成
+Initialize YM2151 Instrument
+	YM2151 インストゥルメントを作成
+Initialize YM2612 Instrument
+	YM2612 インストゥルメントを作成
+[Channel {}]
+	[チャンネル {}]
+[Chn {}]
+	[ch {}]
+Chn {}
+	ch {}
+[empty]
+	[空]
+Automation transition
+	オートメーションの遷移
+Delete automation point
+	オートメーションの点を削除
+Parameter Editor entry
+	パラメーターエディターでの入力
+Channel {}   Row {}   {} %   |   Drag to move, right-click to delete
+	チャンネル {}   行 {}   {} %   |   ドラッグ：移動、右クリック：削除
+Param Control
+	パラメーター制御
+Every channel is occupied on this row. Add a channel for automation.
+	この行ではすべてのチャンネルが使用中です。オートメーション用のチャンネルを追加してください。
+Edit automation point
+	オートメーションの点を編集
+External Filename
+	外部ファイル名
+Missing External Samples -
+	外部サンプルが見つかりません -
+Select a folder to search for missing samples
+	見つからないサンプルを探すフォルダー
+Unable to load sample:
+	サンプルを読み込めません：
+Status
+	状態
+Modified External Samples -
+	変更された外部サンプル -
+Embed All
+	すべて埋め込む
+Embed None
+	何も埋め込まない
+Modified Samples
+	変更されたサンプル
+Tremolo (AM)
+	トレモロ（AM）
+Sustained
+	持続音
+Key scale rate
+	レートのキースケール
+Key scale level
+	レベルのキースケール
+(custom patch)
+	(ユーザー音色)
+Bell
+	ベル
+Guitar
+	ギター
+Piano
+	ピアノ
+Flute
+	フルート
+Clarinet
+	クラリネット
+Rattling Bell
+	ラトルベル
+Trumpet
+	トランペット
+Reed Organ
+	リードオルガン
+Soft Bell
+	柔らかいベル
+Xylophone
+	シロフォン
+Vibraphone
+	ビブラフォン
+Brass
+	ブラス
+Bass Guitar
+	ベースギター
+Synthesizer
+	シンセサイザー
+Chorus
+	コーラス
+Pulse 1
+	パルス 1
+Pulse 2
+	パルス 2
+VRC6 Pulse 1
+	VRC6 パルス 1
+VRC6 Pulse 2
+	VRC6 パルス 2
+Sawtooth
+	のこぎり波
+MMC5 Pulse 1
+	MMC5 パルス 1
+MMC5 Pulse 2
+	MMC5 パルス 2
+New instrument
+	新しいインストゥルメント
+FamiTracker instrument
+	FamiTracker インストゥルメント
+Load .fti
+	.fti を開く
+Save .fti
+	.fti を保存
+Duty / Noise
+	デューティ/ノイズ
+Absolute
+	絶対
+Fixed
+	固定
+Scheme
+	方式
+16 steps
+	16 段階
+64 steps
+	64 段階
+Wave size
+	波形のサイズ
+Position
+	位置
+Waves
+	波形
+Edit wave
+	波形を編集
+Wave
+	波形
+Modulation table
+	モジュレーション表
+Mod speed
+	変調の速さ
+Mod depth
+	変調の深さ
+Mod delay
+	変調の遅延
+Delta (empty = off)
+	デルタ（空 = オフ）
+Load .dmc
+	.dmc を開く
+Patch
+	音色
+(not a FamiTracker instrument)
+	(FamiTracker インストゥルメントではありません)
+Wave index
+	波形番号
+Noise / Mode
+	ノイズ/モード
+Duty
+	デューティ
+(missing)
+	(なし)
+{} {}   pitch {}{}
+	{} {}   ピッチ {}{}
+, loop
+	、ループ
+, delta {}
+	、デルタ {}
+A FamiTracker song has at most 64 instruments.
+	FamiTracker の曲に入るインストゥルメントは 64 個までです。
+Pick a chip to make this a FamiTracker instrument.
+	チップを選ぶと FamiTracker インストゥルメントになります。
+Patch 0 is the custom patch, shared by all FM channels.
+	音色 0 はユーザー音色で、全 FM チャンネル共通です。
+Tick a macro to use it. Click the rows under Noise / Mode to switch tone, noise and envelope.
+	マクロは印を付けると使われます。「ノイズ/モード」の行をクリックするとトーン・ノイズ・エンベロープが切り替わります。
+Tick a macro to use it. Draw with the left button; right button sets loop and release.
+	マクロは印を付けると使われます。左ボタンで描き、右ボタンでループとリリースを置きます。
+The song has no room left for DPCM samples (256 KB at most).
+	DPCM サンプルの空きがありません（最大 256 KB）。
+The song already has 64 DPCM samples.
+	曲にはすでに DPCM サンプルが 64 個あります。
+Browse for template file
+	テンプレートファイルを選択
+Play new notes while recording
+	録音中に新しい音を鳴らす
+Play whole row while recording
+	録音中に行全体を鳴らす
+When this option is enabled, all notes on the current row are played when entering notes in the pattern editor.
+	パターンにノートを入れると、その行の音がすべて鳴ります。
+Play whole row when navigating
+	移動時に行全体を鳴らす
+When this option is enabled, all notes on the current row are played when navigating vertically in the pattern editor.
+	パターンを上下に移動すると、その行の音がすべて鳴ります。
+Play notes when transposing
+	移調時に音を鳴らす
+When transposing a single note, the new note is previewed.
+	ノートを一つだけ移調すると、新しい音が鳴ります。
+Always center active row
+	現在の行を常に中央に
+Turn on this option to have the active row always centered in the pattern editor.
+	現在の行を常にパターンエディターの中央に置きます。
+Smooth pattern scrolling
+	なめらかなスクロール
+Scroll patterns tick by tick rather than row by row at the expense of an increased CPU load.
+	行単位でなくティック単位で流れます。CPU の負荷は増えます。
+Display rows / orders in hex
+	行/オーダーを 16 進で
+With this option enabled, row numbers and sequence numbers will be displayed in hexadecimal.
+	行番号とオーダー番号を 16 進数で表示します。
+Cursor wrap in pattern editor
+	カーソルを端で折り返す
+When this option is active, going past the end of a pattern row or channel will move the cursor to the beginning. When "Continuous scroll"-option is enabled, row wrap is disabled.
+	行やチャンネルの終わりを越えると先頭に戻ります。「連続スクロール」では行には効きません。
+Drag and Drop Editing
+	ドラッグ＆ドロップ
+Enable moving a selection in the pattern editor (copying if pressing shift while dragging)
+	パターンの選択範囲をマウスで移動します（Shift でコピー）
+Flat Buttons
+	平らなボタン
+Use flat buttons in toolbars
+	ツールバーのボタンを平らにします
+Single click to expand tree
+	ワンクリックでツリーを開く
+Single-clicking in the left tree view will expand a node.
+	一度のクリックでツリーの項目を開きます。
+Ignored muted channels
+	ミュート中は発音しない
+Notes will not be played on muted channels (unmuting will only start on a new note).
+	ミュート中のチャンネルの音は鳴らしません（解除後は次の音から）。
+No loud sample preview
+	試聴を曲より大きくしない
+Disable loud playback of samples in the sample/instrument editor. Sample volume depends on the sample volume slider on the general tab when activated (if disabled, samples are previewed at 0 dB).
+	試聴は「全般」の「サンプル」スライダーの音量になります。オフなら 0 dB です。
+Show Prev/Next patterns
+	前後のパターンを表示
+Displays grayed-out version of the previous/next patterns in the pattern editor. Does not work if "always center active row" is disabled.
+	前後のパターンを灰色で表示します。「現在の行を常に中央に」と併用します。
+Continuous scroll
+	連続スクロール
+Jumps to the next pattern when moving past the end of a pattern
+	パターンの終わりで次のパターンへ進みます
+Record note off
+	ノートオフを録音
+Record note off when a key is released on the PC keyboard.
+	キーを離すとノートオフとして録音します。
+Follow Song off by default
+	最初は曲を追わない
+Ensure Follow Song is off when opening or starting a new song.
+	曲を開いたときと新しい曲では「曲を追う」がオフになります。
+Disable Follow Song on click
+	クリックで追従を止める
+Follow Song is deactivated when clicking into the pattern.
+	パターンをクリックすると「曲を追う」がオフになります。
+Maintain sample sync on mute
+	ミュート中もサンプルを進める
+Samples continue to be processed when channels are muted (like in IT2 and FT2)
+	ミュート中もサンプルは進みます（IT2 や FT2 と同じ）
+Maintain sample sync on seek
+	移動後もサンプルを続ける
+Sample that are still active from previous patterns are continued to be played after seeking.\nNote: Some pattern commands may prevent samples from being synced. This feature may slow down seeking.
+	位置を変えても前のパターンのサンプルが鳴り続けます。\n一部のコマンドでは効きません。移動が遅くなることがあります。
+Automatic delay commands
+	遅延コマンドを自動挿入
+Automatically insert appropriate note-delay commands when recording notes during live playback.\nThis setting is ignored when quantization is enabled in the pattern editor.
+	再生しながらの録音で必要なノートディレイを入れます。\nクオンタイズ中は効きません。
+Note fade on key up
+	キーを離すとノートフェード
+Enable to fade / stop notes on key up in pattern tab.
+	パターンでキーを離すと音が消えていくか止まります。
+Overflow paste mode
+	はみ出し貼り付け
+Wrap pasted pattern data into next pattern. This is useful for creating echo channels.
+	余りを次のパターンに貼り付けます。エコー用チャンネルに便利です。
+Reset channels on loop
+	ループ時にチャンネルをリセット
+If enabled, channels will be reset to their initial state when song looping is enabled.\nNote: This does not affect manual song loops (i.e. triggered by pattern commands) and is not recommended to be enabled.
+	曲がループするとチャンネルをリセットします。\nパターンコマンドのループには効きません。非推奨です。
+Update sample status in tree
+	ツリーにサンプルの状態を表示
+If enabled, active samples and instruments will be indicated by a different icon in the treeview.
+	鳴っているサンプルとインストゥルメントのアイコンが変わります。
+Disable modern close dialog
+	以前の終了ダイアログ
+When closing the main window, a confirmation window is shown for every unsaved document instead of one single window with a list of unsaved documents.
+	終了時、一覧でなく未保存の曲ごとに確認します。
+Double-click to select channel
+	ダブルクリックでチャンネル選択
+Instead of showing the note properties, double-clicking a pattern cell selects the whole channel.
+	セルをダブルクリックすると、ノートの設定でなくチャンネル全体を選びます。
+Show default volume commands
+	既定の音量を表示
+If there is no volume command next to a note + instrument combination, the sample's default volume is shown.
+	ノートとインストゥルメントに音量コマンドがなければ、サンプルの既定の音量を表示します。
+Off (default): every frame of a VGM file is its own row. The sound is exact, the patterns are long. On: several frames go into one row for shorter, more readable patterns; note timing stays exact, but vibrato and volume changes inside a row are smoothed, so it sounds less like the original.
+	オフ（既定）：VGM の 1 フレームが 1 行になります。音は正確ですがパターンは長くなります。オン：複数フレームを 1 行にまとめ、短く読みやすくします。ノートの位置は正確ですが、行の中のビブラートと音量は平均化されます。
+On (default): a 2SF (Nintendo DS) sequence is imported in DS sequencer ticks, several ticks per row (1/16 or finer, chosen per song), for readable patterns; off-grid notes use note delays, vibrato and pan LFO become effects. Off: every DS frame is its own row. That is exact to the frame, but the patterns scroll very fast.
+	オン（既定）：2SF（ニンテンドー DS）を DS シーケンサのティックで読み込み、1 行に複数ティックを入れます（曲により 1/16 以上の細かさ）。ずれた音はディレイになり、ビブラートとパン LFO はエフェクトになります。オフ：DS の 1 フレームが 1 行です。正確ですがパターンはとても速く流れます。
+Off (default): keep the original SPC driver-tick grid. On: combine rows when note delays, releases and loop boundaries fit without moving them. Songs that do not fit keep the original grid. Pitch, volume and pan changes within combined rows are approximated; use Off for the closest sound. Applies when importing SPC files, not to already opened modules.
+	オフ（既定）：SPC ドライバのティックをそのまま使います。オン：ディレイ・リリース・ループ位置がずれずに収まる場合だけ行をまとめます。行の中のピッチ・音量・パンは近似になります。SPC の読み込み時だけ有効で、開いたモジュールには影響しません。
+Off (default): a ProTracker 3 / Vortex Tracker module is imported with its patterns, PT3 samples become AY instrument macros and ornaments become arpeggios. It can be edited, but slides and some effects are approximated. On: the module is played by a PT3 player into an AY register log, exactly as zxtune plays it; the patterns are the log, not the original.
+	オフ（既定）：ProTracker 3 / Vortex Tracker のパターンをそのまま読み込み、PT3 サンプルは AY マクロに、オーナメントはアルペジオになります。編集できますが、スライドなど一部は近似です。オン：PT3 プレーヤーが AY レジスタのログに変換します。zxtune と同じ音ですが、パターンは元のものではなくログになります。
+On (default): hovering over an effect in the pattern shows what it does with its current parameter, and so does a short hint next to the cursor after typing an effect or its parameter.
+	オン（既定）：エフェクトを指すと、そのパラメーターでの動作を表示します。入力直後にもカーソルのそばに短い説明が出ます。
+Unknown Item
+	不明な項目
+Shortcut
+	ショートカット
+Assigned Keys
+	割り当てたキー
+Global
+	グローバル
+General [Top]
+	全般 [上]
+General [Bottom]
+	全般 [下]
+Pattern Editor [Top]
+	パターンエディター [上]
+Pattern Editor - Order List
+	パターンエディター - オーダーリスト
+Navigation
+	移動
+Pattern Entry
+	パターン入力
+Pattern Editor - Quick Channel Settings
+	パターンエディター - チャンネルのクイック設定
+Pattern Editor - General
+	パターンエディター - 全般
+Jump
+	ジャンプ
+Go To Column
+	列へ移動
+Order List Navigation
+	オーダーリスト内の移動
+Scrolling
+	スクロール
+Clipboard
+	クリップボード
+Clear / Insert
+	消去/挿入
+Pattern Editor - Note Column
+	パターンエディター - ノート列
+Note Entry
+	ノート入力
+Octave Entry
+	オクターブ入力
+Pattern Editor - Instrument Column
+	パターンエディター - インストゥルメント列
+Instrument Entry
+	インストゥルメント入力
+Pattern Editor - Volume Column
+	パターンエディター - 音量列
+Volume Entry
+	音量入力
+Volume Command Entry
+	音量コマンド入力
+Pattern Editor - Effect Column
+	パターンエディター - エフェクト列
+Effect Command Entry
+	エフェクト入力
+Pattern Editor - Effect Parameter Column
+	パターンエディター - パラメーター列
+Parameter Digit Entry
+	パラメーターの数字入力
+Sample [Top]
+	サンプル [上]
+Sample Cues
+	サンプルの目印
+Note Map
+	ノートマップ
+Envelope Editor
+	エンベロープエディター
+Comments [Top]
+	コメント [上]
+Comments [Bottom]
+	コメント [下]
+Plugin Editor
+	プラグインエディター
+Key setup for
+	キー設定：
+Choice {} (of {})
+	{} 番目（全 {}）
+must be a modifier (Shift/Ctrl/Alt), but you chose
+	には修飾キー（Shift/Ctrl/Alt）が必要ですが、選ばれたのは
+New shortcut (
+	新しいショートカット (
+) has the same key combination as
+	) は次と同じキーです：
+.\nDo you want to delete the other shortcut, only keeping the new one?
+	。\n古い方を削除して新しい方だけ残しますか？
+Channel Aftertouch
+	チャンネルアフタータッチ
+Event / Controller
+	イベント/コントローラ
+Any
+	すべて
+Capt
+	占有
+Rec
+	録音
+The event is not passed to any further MIDI mappings or recording facilities.
+	このイベントを他の MIDI 割り当てや録音に渡しません。
+The MIDI mapping is enabled and can be processed.
+	MIDI 割り当てが有効です。
+Parameter changes are recorded into patterns as Parameter Control events.
+	パラメーターの変化をパラメーター制御としてパターンに録音します。
+Listens to incoming MIDI data to automatically fill in the appropriate data.
+	MIDI 入力を待ち、欄を自動で埋めます。
+Change the processing order of the current selected MIDI mapping.
+	選んだ MIDI 割り当ての順番を変えます。
+The MIDI channel to listen on for this event.
+	このイベントを受ける MIDI チャンネル。
+The MIDI event to listen for.
+	待ち受ける MIDI イベント。
+The MIDI controler to listen for.
+	待ち受ける MIDI コントローラ。
+OpenFMT Setup
+	OpenFMT の設定
+The file '
+	ファイル '
+exists but can't be read.
+	はありますが読めません。
+does not exist.
+	がありません。
+Checking for updates
+	更新の確認
+Checking for updates... {}%
+	更新を確認中... {}%
+Checking for updates... Canceled.
+	更新の確認... 中止しました。
+Checking for updates failed: {}
+	更新の確認に失敗しました：{}
+Could not find help file:
+	ヘルプファイルが見つかりません：
+There {} {} unsaved file{}.
+	未保存のファイル：{2}。
+dither
+	ディザ
+Mixer Settings
+	ミキサーの設定
+Really enable slow render?
+	本当に低速レンダリングを使いますか？
+Clearing plugin buffers
+	プラグインのバッファを空にしています
+Stretching audio... ({}%)
+	音声を伸縮中... ({}%)
+Rendering {}... ({}mn{}s, {}mn{}s remaining)
+	レンダリング中：{}...（{} 分 {} 秒、残り {} 分 {} 秒）
+Writing {}... ({}kB, {}mn{}s, {}mn{}s remaining)
+	書き込み中：{}...（{} KB、{} 分 {} 秒、残り {} 分 {} 秒）
+Normalizing... ({}%)
+	正規化中... ({}%)
+Unable to open "{}": file does not exist.
+	「{}」を開けません：ファイルがありません。
+Opening "{}" failed. This can happen if no more modules can be opened or if the file type was not recognised (currently there {} {} document{} open).
+	「{}」を開けませんでした。開いているモジュールが多すぎるか、未知の形式です（開いている文書：{3}）。
+Out of Memory
+	メモリが足りません
+File: {}\nLast saved with: {}, you are using OpenFMT {}
+	ファイル：{}\n最後に保存：{}、現在は OpenFMT {}
+Warning: this song was last saved with a more recent version of OpenMPT or OpenFMT.\nSong saved with: v{}. Current version (OpenMPT base): v{}.
+	注意：この曲はより新しい OpenMPT または OpenFMT で保存されています。\n曲のバージョン：{}。お使いのバージョン（OpenMPT ベース）：{}。
+Some imported Compatibility Settings that are not supported by the {} format have been disabled. Verify that the module still sounds as intended.
+	一部の互換設定は {} 形式にないため無効にしました。モジュールが正しく鳴るか確かめてください。
+Scripted instruments are not supported by the {} format and will not be exported.
+	{} 形式はスクリプト付きインストゥルメントに対応せず、書き出されません。
+Global instrument scripts are not supported by the {} format and will not be exported.
+	{} 形式は全体のインストゥルメントスクリプトに対応せず、書き出されません。
+Unable to save sample {}: {}
+	サンプル {} を保存できません：{}
+Append Failures
+	追加時のエラー
+Unable to open source file!
+	元のファイルを開けません！
+channel {}
+	チャンネル {}
+sample {}
+	サンプル {}
+instrument {}
+	インストゥルメント {}
+Render To Sample
+	サンプルにレンダリング
+Approximate song length
+	曲のおよその長さ
+Sequence {} ({})
+	シーケンス {} ({})
+{}Song {}, starting at order {}:
+	{} 曲 {}、オーダー {} から：
+Song too long!
+	曲が長すぎます！
+Total length:
+	合計の長さ：
+Using alternative tempo interpretation.\n\nAssuming:\n. {} ticks per second\n. {} ticks per row\n. {} rows per beat\nthe tempo is approximately: {} BPM
+	代替テンポ計算。\n\n前提：\n. 1 秒 {} ティック\n. 1 行 {} ティック\n. 1 拍 {} 行\nテンポはおよそ：{} BPM
+Using modern tempo interpretation.\n\nThe tempo is: {} BPM
+	現代式テンポ計算。\n\nテンポ：{} BPM
+Using standard tempo interpretation.\n\nAssuming:\n. A mod tempo (tick duration factor) of {}\n. {} ticks per row\n. {} rows per beat\nthe tempo is approximately: {} BPM
+	クラシックテンポ計算。\n\n前提：\n. MOD テンポ（ティック長の係数） {}\n. 1 行 {} ティック\n. 1 拍 {} 行\nテンポはおよそ：{} BPM
+No hacks found.
+	ハックは見つかりませんでした。
+Parameter {} can already be controlled with macro {}.
+	パラメーター {} はすでにマクロ {} が制御しています。
+Parameter {} beyond controllable range. Use Parameter Control Events to automate this parameter.
+	パラメーター {} は制御できる範囲の外です。オートメーションにはパラメーター制御を使ってください。
+Parameter {} can now be controlled with macro {}.
+	パラメーター {} をマクロ {} で制御します。
+Conversion Status
+	変換の結果
+(no name)
+	(名前なし)
+Sequence {}{}, Song {}\nOrder {} to {}{}
+	シーケンス {}{}、曲 {}\nオーダー {} から {}{}
+Left
+	左
+Right
+	右
+{} instrument(s) moved to the {}.
+	{2} に移したインストゥルメント：{1} 個。
+Frequency ratios the YM2612 does not have were approximated; sample tuning may have changed to match.
+	YM2612 にない周波数比は近い値にしました。サンプルの音程が変わった可能性があります。
+SSG-EG was replaced with the closest plain envelope: the YM2151 does not have it.
+	SSG-EG は最も近い通常のエンベロープに置き換えました（YM2151 にはありません）。
+The song already had instruments of that chip, so LFO commands in the patterns were left as they are.
+	曲にはすでにこのチップのインストゥルメントがあるため、パターンの LFO コマンドは変えていません。
+{} instrument(s) moved to the OPL3.
+	OPL3 に移したインストゥルメント：{} 個。
+The OPL3 has four operator layouts instead of eight: instruments with the others were fitted to the closest sound.
+	OPL3 の接続は 8 種でなく 4 種です。残りは最も近い音に合わせました。
+Frequency ratios the OPL3 does not have were approximated.
+	OPL3 にない周波数比は近い値にしました。
+Operator detune was dropped: the OPL3 does not have it.
+	オペレーターのデチューンは外しました（OPL3 にはありません）。
+Instruments that play single operators of YM2612 channel 3 were left as they are.
+	YM2612 チャンネル 3 の単独オペレーターのインストゥルメントは変えていません。
+{} instrument(s) moved to OFM8.
+	OFM8 に移したインストゥルメント：{} 個。
+Convert OPL to YM2414
+	OPL を YM2414 に変換
+Convert OPL to YM2151
+	OPL を YM2151 に変換
+Convert OPL to YM2612
+	OPL を YM2612 に変換
+{} OPL instrument(s) moved to the {}.
+	{2} に移した OPL インストゥルメント：{1} 個。
+Some operator layouts do not exist on the YM: the closest sounding ones were chosen.
+	YM にない接続は最も近いものを選びました。
+The YM2414 has the OPL half sine and both double-speed waveforms; the other OPL waveforms were approximated.
+	YM2414 には半波サインと倍速の 2 波形があります。残りは近い形にしました。
+The YM2612 and YM2151 only have sine waves: other OPL waveforms were approximated.
+	YM2612 と YM2151 の波形はサインだけです。他の OPL 波形は近い音にしました。
+Some harmonics require frequency ratios that the YM cannot represent and were approximated with the nearest available ratio.
+	YM にない周波数比が必要な倍音は、最も近い比にしました。
+Key scale level (quieter towards the top) has no counterpart: its level in the middle of the keyboard was added to the operator.
+	レベルのキースケール（高音ほど小さく）はないため、鍵盤中央での値をオペレーターに足しました。
+Error: Max number of channels for this file type is {}
+	エラー：この形式のチャンネルは {} 本までです
+No channels chosen to be removed.
+	削除するチャンネルが選ばれていません。
+No removal done - channel number is already at minimum.
+	削除しませんでした：すでに最少のチャンネル数です。
+Can't apply change: Number of channels should be between {} and {}.
+	できません：チャンネル数は {} から {} までです。
+Rearrange Samples
+	サンプルを並べ直す
+Rearrange Instruments
+	インストゥルメントを並べ直す
+Clone plugin in slot {} to the following empty slot
+	スロット {} のプラグインをこの空きスロットにコピー
+Clone To Slot
+	スロットにコピー
+Clone follow-up plugin chain if possible
+	続くプラグインのつながりも可能ならコピー
+Move plugin in slot {} to the following empty slot
+	スロット {} のプラグインをこの空きスロットに移動
+Move To Slot
+	スロットに移動
+Move follow-up plugin chain if possible
+	続くプラグインのつながりも可能なら移動
+Float {} bit
+	浮動小数点 {} ビット
+{} Bit uint
+	{} ビット符号なし
+{} Bit
+	{} ビット
+Buffer: {}% ({}/{})
+	バッファ：{}% ({}/{})
+Buffer: {}%
+	バッファ：{}%
+Latency: {} ms (current: {} ms, {} frames)
+	遅延：{} ms（現在：{} ms、{} サンプル）
+Period: {} ms (current: {} ms, {} frames)
+	周期：{} ms（現在：{} ms、{} サンプル）
+microseconds up
+	マイクロ秒（上昇）
+microseconds down
+	マイクロ秒（下降）
+Unfiltered
+	フィルターなし
+{} samples at {} Hz
+	{} サンプル、{} Hz
+Note: This EQ is applied to any and all of the modules
+	注意：このイコライザーは OpenFMT で開いた
+that you load in OpenMPT; its settings are stored globally,
+	すべてのモジュールに効きます。設定は全体で
+rather than in each file. This means that you should avoid
+	共通で、ファイルには保存されません。制作には
+using it as part of your production process, and instead only
+	使わず、お使いの再生環境のくせを
+use it to correct deficiencies in your audio hardware.
+	補正するためだけに使ってください。
+Do not record Aftertouch
+	アフタータッチを録音しない
+Record as Volume Commands
+	音量コマンドとして録音
+Record as MIDI Macros
+	MIDI マクロとして録音
+Do not record Pitch Bends
+	ピッチベンドを録音しない
+Record only as MIDI Macros
+	MIDI マクロとしてのみ録音
+Record as Finetune or MIDI Macros
+	微調律または MIDI マクロとして録音
+Record only as Finetune
+	微調律としてのみ録音
+1/4th Notes
+	1/4 音符
+1/6th Notes
+	1/6 音符
+1/8th Notes
+	1/8 音符
+1/12th Notes
+	1/12 音符
+1/16th Notes
+	1/16 音符
+1/24th Notes
+	1/24 音符
+1/32nd Notes
+	1/32 音符
+1/48th Notes
+	1/48 音符
+1/64th Notes
+	1/64 音符
+1/96th Notes
+	1/96 音符
+MIDI Input Ports
+	MIDI 入力
+New name for
+	新しい名前：
+Waveform of the operator
+	オペレーターの波形
+Whether the operator follows the note or stays at a fixed frequency
+	ノートに追従するか、固定周波数か
+Frequency relative to the note, or the fixed frequency
+	ノートに対する周波数比、または固定周波数
+Detune in cents: the same interval on every note
+	デチューン（セント）：どの音でも同じ音程差
+Frequency added to the note in Hz: the same beating speed on every note
+	ノートに足す周波数（Hz）：どの音でも同じうなり
+Operator level: loudness of an output operator, modulation strength of a modulator
+	レベル：出力オペレーターの音量、変調オペレーターの変調の強さ
+Attack rate, 255 is instant
+	アタックの速さ、255 は瞬時
+Decay rate until the sustain level is reached
+	サステインレベルまでのディケイの速さ
+Level where the decay ends
+	ディケイが終わるレベル
+Fade rate while the note is held after the decay, 0 holds the level
+	ディケイ後、押している間に減衰する速さ。0 は保持
+Fade rate after the note is released
+	キーを離した後の減衰の速さ
+Slower release rate used below -18 dB, 0 turns it off
+	-18 dB 以下でリリースを遅くします。0 で無効
+How much faster the envelope gets with higher notes
+	高い音ほどエンベロープが速くなる量
+Level scale
+	レベル KS
+How much quieter the operator gets with higher notes
+	高い音ほどオペレーターが小さくなる量
+Env. shape
+	EG 形
+Repeating envelope (SSG-EG), drawn by the decay
+	ディケイで描く繰り返しエンベロープ（SSG-EG）
+Env. depth
+	EG 深さ
+Reduces the depth of the envelope
+	エンベロープの深さを減らします
+The pitch LFO acts on this operator
+	ピッチ LFO をこのオペレーターにかけます
+The volume LFO acts on this operator
+	音量 LFO をこのオペレーターにかけます
+What the channel volume changes: the output of the operator or its level. Cutoff: the level follows the channel cutoff
+	チャンネル音量が変えるもの：オペレーターの出力かレベル。カットオフ：チャンネルのカットオフにレベルが従います
+How the channel volume changes the output of the operators
+	チャンネル音量がオペレーターの出力をどう変えるか
+Synthesis clock
+	合成クロック
+Affects the character of strong feedback and of very high modulators
+	強いフィードバックと非常に高い変調の音色を決めます
+Envelope steps
+	EG 段階
+Envelope rates change with the note in steps, as on the chips, or smoothly
+	エンベロープの速さを、チップのように段階的に変えるか、なめらかに変えるか
+Limits the voice to the range of one operator, as on the YM2612
+	YM2612 のように、音の振幅をオペレーター 1 つ分に制限します
+Pitch LFO
+	ピッチ LFO
+Waveform of the pitch LFO
+	ピッチ LFO の波形
+Pitch rate
+	ピッチ速さ
+Speed of the pitch LFO
+	ピッチ LFO の速さ
+Pitch depth
+	ピッチ深さ
+Depth of the pitch LFO
+	ピッチ LFO の深さ
+Volume LFO
+	音量 LFO
+Waveform of the volume LFO
+	音量 LFO の波形
+Volume rate
+	音量速さ
+Speed of the volume LFO
+	音量 LFO の速さ
+Volume depth
+	音量深さ
+Depth of the volume LFO
+	音量 LFO の深さ
+LFO restart
+	LFO 再始動
+Starts both LFOs again with every note
+	ノートごとに両方の LFO を始め直します
+LFO commands
+	LFO コマンド
+Which chip's LFO commands in the patterns act on this instrument
+	どのチップの LFO コマンドをこのインストゥルメントに効かせるか
+Half
+	半波
+Abs
+	絶対値
+Pulse
+	パルス
+Even
+	偶数
+Even abs
+	偶数絶対
+Log saw
+	対数鋸
+Sine ^2
+	サイン²
+Half ^2
+	半波²
+Even ^2
+	偶数²
+Even abs ^2
+	偶絶²
+Follows note
+	ノートに追従
+1.5 dB/oct
+	1.5 dB/oct
+3 dB/oct
+	3 dB/oct
+6 dB/oct
+	6 dB/oct
+Full
+	全体
+Output
+	出力
+Level OPL
+	OPL レベル
+Cutoff OPL
+	OPL カットオフ
+YM2612, 53.3 kHz
+	YM2612、53.3 kHz
+YM2151, 55.9 kHz
+	YM2151、55.9 kHz
+OPL3, 49.7 kHz
+	OPL3、49.7 kHz
+Init
+	初期化
+Arrange
+	整列
+Operator {}. {}
+	オペレーター {}。{}
+Waveform: {}
+	波形：{}
+. Rate {} of 255
+	。レート {} / 255
+Feedback of operator {}
+	オペレーター {} のフィードバック
+Operator {} modulates operator {}
+	オペレーター {} がオペレーター {} を変調
+How loud operator {} is heard
+	オペレーター {} が聞こえる大きさ
+Panning of operator {}
+	オペレーター {} のパン
+Mute operator {} while listening (not saved)
+	試聴時にオペレーター {} をミュート（保存されません）
+Hear only operator {} and other soloed ones (not saved)
+	オペレーター {} とソロのものだけを聞く（保存されません）
+Random leaves operator {}, its wires and its place exactly as they are
+	ランダムはオペレーター {} とその配線、位置を変えません
+Show every setting of the operator, the settings of the whole voice and the strength of all links
+	オペレーターと音色の全設定、各接続の強さを表示
+Random instrument (undo with Ctrl+Z)
+	ランダムなインストゥルメント（Ctrl+Z で戻す）
+What the Random button makes. The kinds are modelled on real instruments, "Anything goes" is pure chance.
+	ランダムボタンが作るもの。種類は実際の楽器に似せ、「何でもあり」は完全な偶然です。
+Copy the sound of operator {}, without its wires. Or drag an operator onto another with Ctrl
+	オペレーター {} の音を配線なしでコピー。Ctrl を押して別のオペレーターへドラッグしても同じです
+Nothing copied yet
+	まだ何もコピーしていません
+Paste the copied sound into all selected operators, their wires stay
+	コピーした音を選んだオペレーターに貼り付け。配線はそのまま
+Paste the copied sound into operator {}, its wires stay. Works between instruments too
+	コピーした音をオペレーター {} に貼り付け。配線はそのまま。別の音色の間でも使えます
+Place the operators on the scheme automatically
+	オペレーターを自動で配置
+Start over with a simple voice (undo with Ctrl+Z)
+	単純な音色から始める（Ctrl+Z で戻す）
+Drag a slider or turn the wheel over it, Shift: fine steps. Double-click: type a number. Right-click: reset.
+	つまみをドラッグするかホイールを回します。Shift：細かく。ダブルクリック：数値入力。右クリック：リセット。
+: off
+	: オフ
+Release on another operator to move the wire, on an empty place to remove it
+	別のオペレーターで離すと配線を移し、何もない所で離すと外します
+Release on another operator or on Out to connect, on the operator's own other dot for feedback
+	別のオペレーターか Out で離すと接続、同じオペレーターの反対の点で離すとフィードバック
+Release on another operator or on Out to connect, on the operator's own other dot for feedback, on an empty place to put a free operator there
+	別のオペレーターか Out で離すと接続、同じオペレーターの反対の点でフィードバック、何もない所で空きオペレーターを置きます
+The operator lines up with its neighbours, with Alt it moves freely. An unconnected operator dropped on a wire is inserted into it
+	隣にそろいます。Alt で自由に動かせます。未接続のオペレーターを配線の上に置くと間に入ります
+Release on another operator: the two swap their sounds, wires stay
+	別のオペレーターで離すと音を入れ替えます。配線はそのまま
+Release on another operator: it gets the sound of this one, wires stay
+	別のオペレーターで離すとこの音をコピーします。配線はそのまま
+Operators touched by the frame are selected together. Shift or Ctrl: add to the selection
+	枠に触れたオペレーターを選びます。Shift か Ctrl：選択に追加
+Selected operators: drag, wheel, padlock and right-click act on all of them. Shift or Ctrl + click: take one off, click on an empty place: deselect
+	選んだオペレーター：ドラッグ・ホイール・錠・右クリックは全部に効きます。Shift か Ctrl+クリック：一つ外す、何もない所をクリック：全部外す
+Operator {}: drag to move, wheel: volume, Shift + wheel: frequency multiplier, right-click: mute, Shift + right-click: add to solo or take off, hold the right button and sweep to catch more operators, drag onto another with Ctrl: copy, with Shift: swap
+	オペレーター {}: ドラッグ：移動、ホイール：音量、Shift+ホイール：倍率、右クリック：ミュート、Shift+右クリック：ソロ切替、右ボタンを押したままなぞる：続けて選択、Ctrl で別のものへドラッグ：コピー、Shift で：入れ替え
+Operator {} is locked: Random leaves it and its wires exactly as they are. Click to unlock.
+	オペレーター {} は固定中です。ランダムはこれと配線を変えません。クリックで解除。
+Lock operator {}: Random will leave it and its wires exactly as they are
+	オペレーター {} を固定：ランダムはこれと配線を変えません
+Output of operator {}: drag to another operator or to Out
+	オペレーター {} の出力：別のオペレーターか Out へドラッグ
+What is connected to Out is heard. Drag from the dot to take a wire off.
+	Out につないだものが聞こえます。点からドラッグすると配線を外せます。
+Input of operator {}: drag to connect or to take a wire off
+	オペレーター {} の入力：ドラッグで接続、または配線を外す
+. Drag up or down or turn the wheel: strength, right-click: remove
+	。上下ドラッグかホイール：強さ、右クリック：外す
+Operator {}: not connected
+	オペレーター {}: 未接続
+Operator {}: silent
+	オペレーター {}: 無音
+Exporting Song {} / {}... {}:{}:{}
+	書き出し：曲 {} / {}... {}:{}:{}
+Half Sine
+	半波サイン
+Absolute Sine
+	絶対値サイン
+Pulse Sine
+	パルスサイン
+Sine (Even Periods)
+	サイン（偶数周期）
+Absolute Sine (Even Periods)
+	絶対値サイン（偶数周期）
+Derived Square
+	矩形の派生波
+Sine, squared
+	サインの 2 乗
+Half sine, squared
+	半波サインの 2 乗
+Camel
+	キャメル
+Camel, squared
+	キャメルの 2 乗
+Blue operators are heard, grey ones change the tone. Drag onto another or Out to connect.
+	青は聞こえ、灰色は音色を変えます。別のオペレーターか Out へドラッグして接続。
+Release on another operator: the two swap their sounds
+	別のオペレーターで離すと音を入れ替えます
+Release on another operator: it gets the sound of this one
+	別のオペレーターで離すとこの音をコピーします
+Operator {} is locked: Random leaves it and the scheme as they are. Click to unlock.
+	オペレーター {} は固定中です。ランダムはこれと接続を変えません。クリックで解除。
+Lock operator {}: Random will leave it and the scheme as they are
+	オペレーター {} を固定：ランダムはこれと接続を変えません
+Operator {}: drag: connect, with Ctrl: copy, with Shift: swap. Right-click: mute, Shift: solo
+	オペレーター {}：ドラッグ：接続、Ctrl：コピー、Shift：交換。右クリック：ミュート、Shift：ソロ
+Attack {}, decay to -{} dB in {}, then {}, release {}
+	アタック {}、-{} dB まで {} でディケイ、続いて {}、リリース {}
+4 operators
+	4 オペレーター（OPL3）
+		4 OP
+1.5 dB / octave
+	1.5 dB / オクターブ
+3 dB / octave
+	3 dB / オクターブ
+6 dB / octave
+	6 dB / オクターブ
+//// repeat
+	//// 繰り返し
+/___ once, then silent
+	/___ 一度だけ、後は無音
+/\\/\\ alternate
+	/\\/\\ 往復
+/--- hold
+	/--- 保持
+SSG-EG off
+	SSG-EG オフ
+SSG-EG mode
+	SSG-EG モード
+Ratio: the frequency is a multiple of the channel's note.
+	比率：周波数はチャンネルのノートの倍数です。
+Fixed Hz: the same frequency for every note.
+	固定 Hz：どのノートでも同じ周波数です。
+Follow note: the channel's note plus semitones, taken when the note starts. Slides do not move it.
+	ノートに追従：発音時のチャンネルのノートに半音を足したもの。スライドでは動きません。
+Fixed note: always plays this note.
+	固定音：常にこの音を鳴らします。
+Random patch (undo with Ctrl+Z)
+	ランダムな音（Ctrl+Z で戻す）
+Move this OPL instrument to the YM2612 (undo with Ctrl+Z)
+	この OPL インストゥルメントを YM2612 に移す（Ctrl+Z で戻す）
+Move this OPL instrument to the YM2151 (undo with Ctrl+Z)
+	この OPL インストゥルメントを YM2151 に移す（Ctrl+Z で戻す）
+Move this OPL instrument to the YM2414: it has some of the OPL waveforms (undo with Ctrl+Z)
+	この OPL インストゥルメントを YM2414 に移す：OPL の波形の一部があります（Ctrl+Z で戻す）
+Move this instrument to the OPL3 as a four-operator voice (undo with Ctrl+Z)
+	この音色を 4 オペレーターの音として OPL3 に移す（Ctrl+Z で戻す）
+Move this instrument to OFM8, the eight-operator synthesizer of OpenFMT (undo with Ctrl+Z)
+	このインストゥルメントを OFM8（OpenFMT の 8 オペレーターシンセ）に移す（Ctrl+Z で戻す）
+Play this instrument with four operators. Each OPL3 chip has six such voices.
+	この音色を 4 オペレーターで鳴らします。OPL3 1 個につき 6 音までです。
+1 -> 2 -> 3 -> 4: a chain, only 4 is heard.
+	1 -> 2 -> 3 -> 4: 一列、聞こえるのは 4 だけ。
+1 is heard by itself, plus the chain 2 -> 3 -> 4.
+	1 は単独で聞こえ、さらに 2 -> 3 -> 4 の列。
+Two pairs: 1 -> 2 and 3 -> 4, both 2 and 4 are heard.
+	2 組：1 -> 2 と 3 -> 4、聞こえるのは 2 と 4。
+1 and 4 are heard by themselves, plus the pair 2 -> 3.
+	1 と 4 は単独で聞こえ、さらに 2 -> 3 の組。
+Additive: both operators are heard, added together.
+	加算：両方のオペレーターが聞こえます。
+FM: operator 1 is not heard, it changes the tone of operator 2.
+	FM：オペレーター 1 は聞こえず、オペレーター 2 の音色を変えます。
+1 -> 2 -> 3 -> 4: a chain, only 4 is heard. The brightest, harshest tones (bass, lead).
+	1 -> 2 -> 3 -> 4: 一列、聞こえるのは 4 だけ。最も明るく硬い音（ベース、リード）。
+1 and 2 both modulate 3, which modulates 4; only 4 is heard.
+	1 と 2 が 3 を変調し、3 が 4 を変調。聞こえるのは 4 だけ。
+1 modulates 4 directly, 2 -> 3 also into 4; only 4 is heard.
+	1 が 4 を直接変調し、2 -> 3 も 4 へ。聞こえるのは 4 だけ。
+1 -> 2 into 4, and 3 also into 4; only 4 is heard.
+	1 -> 2 が 4 へ、3 も 4 へ。聞こえるのは 4 だけ。
+Two pairs: 1 -> 2 and 3 -> 4, both 2 and 4 are heard. Like two OPL voices at once.
+	2 組：1 -> 2 と 3 -> 4、聞こえるのは 2 と 4。OPL の 2 音を重ねた形です。
+1 modulates 2, 3 and 4 together; 2, 3 and 4 are heard (organ-like, brass).
+	1 が 2 ・ 3 ・ 4 を変調。聞こえるのは 2 ・ 3 ・ 4（オルガン、ブラス）。
+1 -> 2, plus plain 3 and 4; 2, 3 and 4 are heard.
+	1 -> 2 と、そのままの 3 と 4。聞こえるのは 2 ・ 3 ・ 4。
+All four are heard as plain sines added together (organ, no modulation).
+	4 つとも単純なサインとして聞こえます（オルガン、変調なし）。
+Mute this operator while listening (not saved). A muted modulator stops modulating.
+	試聴時にこのオペレーターをミュート（保存されません）。ミュートした変調オペレーターは変調しません。
+Solo: hear only the soloed operators (not saved).
+	ソロ：ソロのオペレーターだけを聞く（保存されません）。
+Move this instrument to the YM2612 (undo with Ctrl+Z)
+	このインストゥルメントを YM2612 に移す（Ctrl+Z で戻す）
+Move this instrument to the YM2151 (undo with Ctrl+Z)
+	このインストゥルメントを YM2151 に移す（Ctrl+Z で戻す）
+Tremolo depth of this voice (AMS)
+	この音色のトレモロの深さ（AMS）
+Vibrato depth of this voice (FMS / PMS)
+	この音色のビブラートの深さ（FMS / PMS）
+LFO speed
+	LFO の速さ
+LFO AM depth
+	LFO の AM 深さ
+LFO PM depth
+	LFO の PM 深さ
+LFO waveform
+	LFO の波形
+When this instrument plays, it sets the chip's shared LFO. Otherwise the LFO keeps its current setting (Furnace default after reset).
+	鳴らすとき、このインストゥルメントがチップ共通の LFO を設定します。オフなら LFO は今の設定のままです（リセット後は Furnace と同じ）。
+faster <
+	速い <
+> slower
+	> 遅い
+(the whole instrument is another
+	(インストゥルメント全体がさらに
+dB quieter)
+	dB 小さい)
+Browse for song folder
+	曲のフォルダーを選択
+Browse for sample folder
+	サンプルのフォルダーを選択
+Browse for instrument folder
+	インストゥルメントのフォルダーを選択
+Browse for VST plugin folder
+	VST プラグインのフォルダーを選択
+Browse for VST preset folder
+	VST プリセットのフォルダーを選択
+Browse for auto save folder
+	自動保存のフォルダーを選択
+Select a folder to store autosaved files in
+	自動保存ファイルのフォルダーを選択
+Select a default folder
+	既定のフォルダーを選択
+Pattern Properties for Pattern #{}
+	パターン #{} の設定
+Data at the {} of pattern {} will be lost.\nDo you want to continue?
+	パターン {2} の {1} にあるデータが失われます。\n続けますか？
+Resize
+	サイズ変更
+Effect Entry
+	エフェクト入力
+Value: {}
+	値：{}
+Octave -{}
+	オクターブ -{}
+Octave +{}
+	オクターブ +{}
+Take color from previous channel
+	前のチャンネルの色にする
+Take color from next channel
+	次のチャンネルの色にする
+Default (Sine)
+	既定（サイン）
+Cannot find "
+	見つかりません："
+{}: Parameter {}
+	{}: パラメーター {}
+Custom Transpose Amount
+	任意の移調
+Custom Replacement Amount
+	置換の任意値
+Amount to add or subtract
+	足すか引く値
+Multiply by percentage
+	百分率で掛ける
+Piano Roll -
+	ピアノロール -
+❚❚ Pause
+	❚❚ 一時停止
+▶ Play
+	▶ 再生
+■ Stop
+	■ 停止
+Return to start
+	先頭へ戻る
+By instrument
+	インストゥルメント別
+By channel
+	チャンネル別
+File Path
+	ファイルのパス
+Stereo Input {}
+	ステレオ入力 {}
+Location
+	場所
+Recent Files
+	最近のファイル
+which operator shapes which, and the feedback
+	どのオペレーターがどれを変えるか、とフィードバック
+Frequencies
+	周波数
+the overtones: metallic, hollow, pure
+	倍音：金属的、空洞、純音
+Levels
+	レベル
+how bright and how loud
+	明るさと音量
+attack, decay and release
+	アタック、ディケイ、リリース
+trembling of pitch and volume
+	音程と音量の揺れ
+Waveforms
+	波形
+picks from the blue shapes below
+	下の青い波形から選びます
+attack and fading
+	アタックと減衰
+quick jumps between notes
+	ノート間の速い跳躍
+slides and vibrato
+	スライドとビブラート
+Tone or noise
+	トーンかノイズ
+which of the two it plays
+	どちらを鳴らすか
+Sine: the pure tone, always in use
+	サイン：純音。常に使われます
+Half sine: soft, a little fuller
+	半波サイン：柔らかく、少し太い
+Absolute sine: an octave up, reedy
+	絶対値サイン：1 オクターブ上、鼻にかかった音
+Pulse sine: buzzy
+	パルスサイン：ブザー状
+Even sine: an octave up, thin
+	偶数サイン：1 オクターブ上、細い
+Even absolute sine: thin and buzzy
+	偶数絶対値サイン：細くブザー状
+Square: hollow and loud
+	矩形：空洞で大きい
+Log saw: sharp
+	対数のこぎり：鋭い
+Sine, squared: close to sine
+	サインの 2 乗：サインに近い
+Half sine, squared: soft
+	半波サインの 2 乗：柔らかい
+Even sine, squared: an octave up
+	偶数サインの 2 乗：1 オクターブ上
+Even absolute sine, squared: thin
+	偶数絶対値サインの 2 乗：細い
+Triangle: close to sine
+	三角：サインに近い
+Saw: bright and sharp
+	のこぎり：明るく鋭い
+Noise: for drums and effects
+	ノイズ：打楽器と効果音向け
+Tick what Random may change. The rest stays as it is now.
+	ランダムが変えてよいものに印を付けます。残りは変わりません。
+Creative
+	創造
+Experimental
+	実験
+Mutation
+	変異
+Hybrid
+	混合
+Recapture B
+	B を取り直す
+Strength 100%
+	強さ 100%
+Gentle shapes
+	柔らかい波形
+All shapes
+	すべての波形
+Only sine
+	サインのみ
+Next >
+	次 >
++ Favorite
+	+ お気に入り
+Favorites
+	お気に入り
+Change everything
+	すべて変える
+Random options
+	ランダムの設定
+Could not read Random favorites.
+	ランダムのお気に入りを読めません。
+All 64 favorites are in use. Remove a favorite first.
+	お気に入り 64 個がすべて埋まっています。先に一つ外してください。
+Could not save Random favorites.
+	ランダムのお気に入りを保存できません。
+Favorite {}
+	お気に入り {}
+Generate a voice of the selected kind.
+	選んだ種類の音を作ります。
+Combine traits from two generated voices.
+	作った 2 つの音の特徴を混ぜます。
+Explore new harmonics and timbres.
+	新しい倍音と音色を探します。
+Vary the current sound without replacing it.
+	今の音を置き換えずに少し変えます。
+B saved. Random crosses this sound with B.
+	B を記憶しました。ランダムはこの音と B を混ぜます。
+Capture B, then select a second sound of the same type.
+	B を記憶し、同じ種類の別の音を選んでください。
+Strength is zero. Random leaves the sound unchanged.
+	強さが 0 です。ランダムは何も変えません。
+Operators
+	オペレーター
+Shapes it may give to operators
+	オペレーターに使ってよい波形
+Blue shapes are allowed. The further from a sine, the harsher.
+	青い波形を使います。サインから離れるほど硬くなります。
+Strength {}%
+	強さ {}%
+Capture B
+	B を記憶
+How many operators Random uses in a voice. Mutation keeps them as they are.
+	ランダムが使うオペレーターの数。変異では今の数のままです。
+Favorites ({})
+	お気に入り（{}）
+- Favorite
+	- お気に入り
+Any kind
+	種類を問わず
+Anything goes
+	何でもあり
+Strength
+	強さ
+Kind
+	種類
+Parts
+	対象
+Hybrid needs a second instrument of the same type. Open Random options on that instrument and click Capture B.
+	混合には同じ種類のインストゥルメントがもう一つ必要です。そのランダム設定を開き「B を記憶」を押してください。
+Random mode, strength, history, favorites and locks
+	ランダム：モード、強さ、履歴、お気に入り、固定
+Notification
+	お知らせ
+Information
+	情報
+Error
+	エラー
+- Confirmation
+	- 確認
+% of physical memory (
+	% (メモリ、
+{} MiB)
+	{} MiB)
+disabled)
+	オフ)
+Exponential
+	指数
+Square Root
+	平方根
+Logarithmic
+	対数
+Quarter Sine
+	1/4 サイン
+Raw Import
+	生データの読み込み
+Determining raw format
+	生データの形式を判定中
+Length unit
+	長さの単位
+Segment length unit
+	区間の長さの単位
+Segment length
+	区間の長さ
+{}.{}% of the loop ({} samples)
+	ループの {}.{}%（{} サンプル）
+Slide towards constant power for fixing badly looped samples.
+	一定パワーへ滑らかに移ります。ループの悪いサンプルに有効です。
+Resample Channel
+	チャンネルのリサンプル
+Resample All
+	全体のリサンプル
+Upsample ({} Hz)
+	レートを上げる（{} Hz）
+Downsample ({} Hz)
+	レートを下げる（{} Hz）
+r8brain (High Quality)
+	r8brain（高品質）
+Analyzing... {}:{}:{}
+	解析中... {}:{}:{}
+{} sample{} can be trimmed, saving {} byte{}.
+	切り詰められるサンプル：{1} 個、節約：{3} バイト。
+WARNING: Only partial results are available, possibly causing used sample parts to be trimmed.\nContinue anyway?
+	警告：結果は途中までです。使用中の部分が消えることがあります。\nそれでも続けますか？
+Continue?
+	続けますか？
+Automatic Sample Trimming
+	サンプルの自動切り詰め
+Row {}
+	行 {}
+Double-click a track: new segment.  Ctrl+drag: linked copy.  Drag the right edge: repeat.  Right-click: menu, automation graphs, audio.  Drop audio files here.
+	トラックをダブルクリック：新しいセグメント。  Ctrl+ドラッグ：リンクしたコピー。  右端をドラッグ：繰り返し。  右クリック：メニュー、オートメーション、オーディオ。  オーディオファイルをここに置けます。
+Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Alt: no snap.
+	クリック：ノートを追加。  右ボタン：消去。  Ctrl+ドラッグ：選択。  Shift+ドラッグ：コピー。  Alt：グリッドなし。
+High Quality
+	高品質
+Toggle Envelope Flag
+	エンベロープの設定を切替
+Move Envelope Point
+	エンベロープの点を移動
+Tick {}, [{}]
+	ティック {}、[{}]
+Toggle Envelope Sustain
+	エンベロープのサステイン切替
+Toggle Envelope Release Node
+	リリース点の切替
+Paste Envelope
+	エンベロープを貼り付け
+Replace Envelope
+	エンベロープを置換
+Scale Envelope
+	エンベロープを伸縮
+Set Envelope Loop Start
+	エンベロープのループ始点を設定
+Set Envelope Loop End
+	エンベロープのループ終点を設定
+Set Envelope Sustain Start
+	エンベロープのサステイン始点を設定
+Set Envelope Sustain End
+	エンベロープのサステイン終点を設定
+envelope has no points
+	エンベロープに点がありません
+envelope, {} point{}
+	エンベロープ、点：{1} 個
+Loop start
+	ループ始点
+Loop end
+	ループ終点
+Sustain loop start
+	サステインループ始点
+Sustain loop end
+	サステインループ終点
+at point {}, tick {}
+	点 {}、ティック {}
+Point {}, tick {}, {} {}
+	点 {}、ティック {}、{} {}
+, loop start
+	、ループ始点
+, loop end
+	、ループ終点
+, sustain loop start
+	、サステイン始点
+, sustain loop end
+	、サステイン終点
+, release node
+	、リリース点
+Grow Selection
+	選択範囲を伸ばす
+Shrink Selection
+	選択範囲を縮める
+(Currently: {} Row{})
+	(現在：{1} 行)
+Settings
+	設定
+Cursor Paste
+	カーソル位置に貼り付け
+Interpolate Extra Effect Column
+	追加エフェクト列を補間
+Interpolate Note Column
+	ノート列を補間
+Interpolate Instrument Column
+	インストゥルメント列を補間
+Interpolate Volume Column
+	音量列を補間
+Interpolate Effect Column
+	エフェクト列を補間
+Enter transpose amount (affects all patterns)
+	移調量を入力（全パターン）
+Enter transpose amount
+	移調量を入力
+Data Entry
+	データ入力
+Move Selection
+	選択範囲を移動
+Copy Selection
+	選択範囲をコピー
+Remove channel {}? This channel still contains note data!
+	チャンネル {} を削除しますか？まだノートがあります！
+Automation Entry
+	オートメーション入力
+MIDI Mapping Record
+	MIDI 割り当てからの録音
+MIDI Record Entry
+	MIDI 入力
+is now On
+	はオンです
+is now Off
+	はオフです
+Record MIDI Note Off
+	MIDI のノートオフを録音
+Apply Octave Transpose
+	オクターブ移調を適用
+Continue Song when MIDI Note is received
+	MIDI ノートの受信で曲を再開
+Respond to Play / Continue Song MIDI messages
+	MIDI の再生/再開に反応
+Record MIDI Velocity
+	MIDI ベロシティを録音
+Record MIDI CCs
+	MIDI CC を録音
+Record MIDI Pitch Bend: Record only as MIDI Macro
+	MIDI ピッチベンド：MIDI マクロとしてのみ録音
+Record MIDI Pitch Bend: Record as Finetune or MIDI Macro
+	MIDI ピッチベンド：微調律または MIDI マクロとして録音
+Record MIDI Pitch Bend: Record only as Finetune
+	MIDI ピッチベンド：微調律としてのみ録音
+Record MIDI Pitch Bend: Do not Record
+	MIDI ピッチベンド：録音しない
+Play whole row when navigating is now enabled.
+	移動時に行全体を鳴らす：オン。
+Play whole row when navigating is now disabled.
+	移動時に行全体を鳴らす：オフ。
+Parameter Entry
+	パラメーター入力
+Note Stop Entry
+	ノートストップ入力
+Chord Entry
+	和音入力
+Aftertouch Entry
+	アフタータッチ入力
+Quantize amount in rows for live recording (0 to disable)
+	ライブ録音のクオンタイズ（行数、0 = オフ）
+{} Rows
+	{} 行
+Insert
+	挿入
+(Selection)
+	(選択範囲)
+(All Channels)
+	(全チャンネル)
+(Selection, Global)
+	(選択範囲、全体)
+(All Channels, Global)
+	(全チャンネル、全体)
+(Current: {}-{})
+	(現在：{}-{})
+Reset Playback Lock
+	再生範囲の制限を解除
+Instrument Column
+	インストゥルメント列
+Parameter Column
+	パラメーター列
+Choose channels to remove...
+	削除するチャンネルを選択...
+Unable to determine the time. Possible cause: No order {}, row {} found in play sequence.
+	時間を求められません。オーダー {}、行 {} がシーケンスにない可能性があります。
+Estimate for playback time at order {} (pattern {}), row {}: {} minute{} {} seconds.
+	オーダー {1}（パターン {2}）、行 {3} の推定時間：{4} 分 {6} 秒。
+Unable to determine the time: pattern at current order ({}) does not correspond to pattern in pattern view (pattern {}).
+	時間を求められません：現在のオーダーのパターン（{}）が表示中のもの（パターン {}）と違います。
+Set Instrument
+	インストゥルメントを設定
+Effect 2
+	エフェクト 2
+Parameter 2
+	パラメーター 2
+Effect 3
+	エフェクト 3
+Parameter 3
+	パラメーター 3
+Effect 4
+	エフェクト 4
+Parameter 4
+	パラメーター 4
+Plugin Parameter
+	プラグインパラメーター
+Parameter Value
+	パラメーターの値
+The OPL3 does not have this operator layout: the closest sound was fitted.
+	OPL3 にはこの接続がないため、最も近い音に合わせました。
+The YM has no such operator layout: the closest sounding one was chosen.
+	YM にはこの接続がないため、最も近いものを選びました。
+Edit FamiTracker Instrument
+	FamiTracker インストゥルメントを編集
+[{}-{}{}] ({} sample{},
+	[{1}-{2}{3}] ({4} サンプル、
+, {} beats)
+	、{} 拍)
+Edit OPL Patch
+	OPL の音を編集
+Edit OFM8 Patch
+	OFM8 の音を編集
+Edit PSG Patch
+	PSG の音を編集
+Edit YM2414 Patch
+	YM2414 の音を編集
+Edit YM2151 Patch
+	YM2151 の音を編集
+Edit YM2612 Patch
+	YM2612 の音を編集
+Cursor: {}
+	カーソル：{}
+Offset: {}{}
+	オフセット：{}{}
+Offset: {}{}, {}A{}
+	オフセット：{}{}、{}A{}
+Beyond offset range
+	オフセットの範囲外
+Value At Cursor: {}% / {}
+	カーソルの値：{}% / {}
+Set Sustain Start
+	サステイン始点を設定
+Set Sustain End
+	サステイン終点を設定
+Set Cue Point
+	目印を設定
+Draw Sample
+	サンプルを描く
+Loop Start
+	ループ始点
+Loop End
+	ループ終点
+Sustain Loop Start
+	サステインループ始点
+Sustain Loop End
+	サステインループ終点
+Enter new position of
+	新しい位置：
+Samples (Power of 2)
+	サンプル（2 のべき乗）
+around loop points
+	ループ点の前後
+into Left channel
+	左チャンネルへ
+into Right channel
+	右チャンネルへ
+(Insert)
+	(挿入)
+Mix
+	混ぜる
+Delete Selection
+	選択範囲を削除
+16-Bit Conversion
+	16 ビットに変換
+Stereo Conversion
+	ステレオに変換
+Convert Bidi Loop
+	往復ループを変換
+Convert Normal Loop To Sustain
+	ループをサステインに変換
+Convert Bidi Sustain Loop
+	往復サステインを変換
+Convert Sustain Loop To Normal
+	サステインをループに変換
+Cannot add silence because the new sample length would exceed maximum sample length {}.
+	無音を加えられません：サンプルが最大長 {} を超えます。
+Add Silence
+	無音を追加
+Follow Sample Play Cursor: Do not follow
+	再生カーソルを追う：いいえ
+Follow Sample Play Cursor: Follow
+	再生カーソルを追う：はい
+Follow Sample Play Cursor: Follow centered
+	再生カーソルを追う：中央
+Slice Sample
+	サンプルを切り分け
+Insert Cue Point
+	目印を挿入
+Delete Cue Point
+	目印を削除
+Sustain Start
+	サステイン始点
+Sustain End
+	サステイン終点
+Melodic Bank {}.{}
+	メロディバンク {}.{}
+Melodic
+	メロディ
+[{}] Skip
+	[{}] 飛ばす
+[{}] Stop
+	[{}] 停止
+[external]
+	[外部]
+[MISSING]
+	[なし]
+Select a new instrument library folder
+	インストゥルメントライブラリのフォルダーを選択
+Remove {} {}
+	{} {} を削除
+Instrument Library (
+	インストゥルメントライブラリ (
+Hidden
+	非表示
+Sequence import
+	シーケンスの読み込み
+Delete from list
+	リストから外す
+Delete Pattern
+	パターンを削除
+Size: {}
+	サイズ：{}
+, last modified: {}
+	、更新：{}
+This does not appear to be a valid preset file.
+	正しいプリセットファイルではないようです。
+This file appears to be for a different plugin.
+	別のプラグイン用のファイルのようです。
+The number of parameters in this file is incompatible with the current plugin.
+	ファイルのパラメーター数がプラグインと合いません。
+Not enough memory to load preset data.
+	プリセットを読むメモリが足りません。
+(test build)
+	(テスト版)
+Compatible (FT2 Pan Law)
+	互換（FT2 パン）
+Compatibility settings are currently optimal. It is advised to not edit them.
+	互換設定は最適です。変えないことをお勧めします。
+Error: Maximum number of channels for this module type is {}.
+	エラー：この形式のチャンネルは {} 本までです。
+Note slides always slide the same amount, not depending on the sample frequency.
+	サンプルの周波数に関係なく、スライドの幅が常に同じになります。
+Old Scream Tracker 3 volume slide behaviour (not recommended).
+	Scream Tracker 3 の古い音量スライド（非推奨）。
+Play some effects like in early versions of Impulse Tracker (not recommended).
+	一部のエフェクトが初期の Impulse Tracker と同じになります（非推奨）。
+Gxx and Exx/Fxx won't share effect memory. Gxx resets instrument envelopes.
+	Gxx は Exx/Fxx とメモリを共有せず、エンベロープを始め直します。
+The resonant filter's frequency range is increased from about 5kHz to 10kHz.
+	レゾナンスフィルターの範囲が約 5 kHz から 10 kHz になります。
+Enforce Amiga frequency limits, ProTracker offset bug emulation.
+	Amiga の周波数限界と ProTracker のオフセットの誤り。
+Mixing method of sample and instrument plugin levels.
+	サンプルとインストゥルメントプラグインの音量の混ぜ方。
+Tempo swing is only available in modern tempo mode.
+	テンポスイングは現代式テンポでのみ使えます。
+Swing setting
+	スイングの設定
+Select {} channel{} to remove
+	削除するチャンネルを {1} 本選択
+Select channels to remove (the minimum number of remaining channels is {})
+	削除するチャンネルを選択（最低 {} 本は残します）
+Type:
+	種類：
+Name:
+	名前：
+Copyright:
+	著作権：
+Author:
+	作者：
+Software:
+	ソフトウェア：
+Comments:
+	コメント：
+- Sound Bank Information
+	- 音色バンクの情報
+Octaves {}-{}
+	オクターブ {}-{}
+Loaded {}, open for {}h {}m {}s
+	読み込み {}、開いていた時間 {} 時間 {} 分 {} 秒
+No information available about the previous edit history of this module.
+	このモジュールの以前の編集記録はありません。
+Total edit time: {}h {}m {}s ({}u session{})
+	作業時間：{1} 時間 {2} 分 {3} 秒（セッション：{4}）
+Edit History for {}
+	{} の編集履歴
+Compatibility Notice
+	互換性のお知らせ
+The first two bytes of oneshot samples are silenced for ProTracker compatibility.
+	ProTracker 向けに、ループしないサンプルの先頭 2 バイトを無音にします。
+Compatibility Hint
+	互換性のヒント
+To create IT files without OpenMPT-specific extensions included, try compatibility export from File menu.
+	OpenMPT 拡張なしの IT は「ファイル」メニューの互換書き出しで作れます。
+To create XM files without OpenMPT-specific extensions included, try compatibility export from File menu.
+	OpenMPT 拡張なしの XM は「ファイル」メニューの互換書き出しで作れます。
+The exported file will not contain any of OpenMPT's file format hacks.
+	書き出したファイルに OpenMPT の形式拡張は入りません。
+Do not show this message again
+	今後表示しない
+Automation For MIDI Plugin FX{}
+	MIDI プラグイン FX{} のオートメーション
+Melodic {}
+	メロディ {}
+Rendering file... ({}mn{}s, {}mn{}s remaining)
+	レンダリング中...（{} 分 {} 秒、残り {} 分 {} 秒）
+Sample Name
+	サンプル名
+Num
+	番号
+C-5 Freq
+	C-5 周波数
+Instr
+	音色
+File Name
+	ファイル名
+Path
+	パス
+Instrument Name
+	インストゥルメント名
+{}-bit {}
+	{} ビット {}
+Vol
+	音量
+Enable Recording
+	録音をオンにする
+Quick Copy
+	すばやくコピー
+Quick Paste
+	すばやく貼り付け
+Mute Current Channel
+	現在のチャンネルをミュート
+Solo Current Channel
+	現在のチャンネルをソロ
+Transpose +1 Octave
+	1 オクターブ上
+Transpose -1 Octave
+	1 オクターブ下
+Select Channel / Select All
+	チャンネル選択 / すべて選択
+Amplify Selection
+	選択範囲を増幅
+Apply current instrument
+	現在のインストゥルメントを適用
+Interpolate Volume
+	音量を補間
+Interpolate Effect
+	エフェクトを補間
+Open Effect Visualizer
+	エフェクトをグラフで開く
+Jump down by measure
+	1 小節下へ
+Jump up by measure
+	1 小節上へ
+Snap down to measure
+	小節の頭まで下へ
+Snap up to measure
+	小節の頭まで上へ
+View General
+	「全般」を表示
+View Pattern
+	「パターン」を表示
+View Samples
+	「サンプル」を表示
+View Instruments
+	「インストゥルメント」を表示
+Play Pattern from Cursor
+	カーソルからパターンを再生
+Play Pattern from Start
+	先頭からパターンを再生
+Play Song from Cursor
+	カーソルから曲を再生
+Play Song from Start
+	先頭から曲を再生
+Play Song / Pause Song
+	再生 / 一時停止
+Pause Song
+	一時停止
+Previous Instrument
+	前のインストゥルメント
+Next Instrument
+	次のインストゥルメント
+Previous Order
+	前のオーダー
+Next Order
+	次のオーダー
+Previous Octave
+	前のオクターブ
+Next Octave
+	次のオクターブ
+Navigate down by 1 row
+	1 行下へ
+Navigate up by 1 row
+	1 行上へ
+Navigate left
+	左へ
+Navigate right
+	右へ
+Navigate to next channel
+	次のチャンネルへ
+Navigate to previous channel
+	前のチャンネルへ
+Go to first channel
+	最初のチャンネルへ
+Go to first row
+	最初の行へ
+Go to first row of first channel
+	最初のチャンネルの最初の行へ
+Go to last channel
+	最後のチャンネルへ
+Go to last row
+	最後の行へ
+Go to last row of last channel
+	最後のチャンネルの最後の行へ
+Selection key
+	選択キー
+Copy select key
+	コピー＋選択キー
+Deselect
+	選択を解除
+Copy deselect key
+	コピー＋選択解除キー
+Clear Row
+	行を消去
+Clear Field
+	欄を消去
+Clear Row and Step
+	行を消去して進む
+Clear Field and Step
+	欄を消去して進む
+Delete Row(s)
+	行を削除
+Show Note Properties
+	ノートの設定を表示
+FX Pattern Jump
+	FX パターンジャンプ
+FX Break To Row
+	FX 行へジャンプ
+FX Retrigger
+	FX リトリガー
+FX Extended MOD Commands
+	FX MOD 拡張コマンド
+FX Extended S3M Commands
+	FX S3M 拡張コマンド
+FX Set Global Volume
+	FX 全体音量
+FX Key Off (XM)
+	FX キーオフ（XM）
+FX Extended XM Commands
+	FX XM 拡張コマンド
+FX Pan Slide
+	FX パンスライド
+FX Set Envelope Position (XM)
+	FX エンベロープ位置（XM）
+FX Dummy
+	FX 空
+Smooth MIDI Macro Slide
+	滑らかな MIDI マクロスライド
+Combined Note Delay and Note Cut
+	ディレイとノートカットの併用
+Jump down by measure select
+	1 小節下まで選択
+Jump up by measure select
+	1 小節上まで選択
+Snap down to measure select
+	小節の頭まで下へ選択
+Snap up to measure select
+	小節の頭まで上へ選択
+Select to Down
+	下へ選択
+Select to Up
+	上へ選択
+Select to Left
+	左へ選択
+Select to Right
+	右へ選択
+Select to Next Channel
+	次のチャンネルまで選択
+Select to Previous Channel
+	前のチャンネルまで選択
+Select to First Channel
+	最初のチャンネルまで選択
+Select to First Row
+	最初の行まで選択
+Selecto to First Row / Channel
+	最初の行 / チャンネルまで選択
+Select to Last Channel
+	最後のチャンネルまで選択
+Select to Last Row
+	最後の行まで選択
+Select to Last Row /channel
+	最後の行 / チャンネルまで選択
+Chord Modifier
+	和音キー
+Edit Step Modifier
+	編集ステップキー
+Jump down by beat
+	1 拍下へ
+Jump up by beat
+	1 拍上へ
+Snap down to beat
+	拍の頭まで下へ
+Snap up to beat
+	拍の頭まで上へ
+Jump down by beat select
+	1 拍下まで選択
+Jump up by beat select
+	1 拍上まで選択
+Snap down to beat select
+	拍の頭まで下へ選択
+Snap up to beat select
+	拍の頭まで上へ選択
+Toggle Main Toolbar
+	メインバーの表示切替
+Toggle Tree View
+	ツリーの表示切替
+View Options
+	設定を開く
+Stop Song
+	曲を停止
+Toggle MIDI Record
+	MIDI 録音の切替
+Delete Row(s) (All Channels)
+	行を削除（全チャンネル）
+Insert Row(s)
+	行を挿入
+Insert Row(s) (All Channels)
+	行を挿入（全チャンネル）
+Trim sample around loop points
+	ループに合わせてサンプルを切る
+Reverse Sample
+	サンプルを逆順に
+Delete Sample Selection
+	サンプルの選択範囲を削除
+Silence Sample Selection
+	サンプルの選択範囲を無音に
+Normalize Sample
+	サンプルを正規化
+Amplify Sample
+	サンプルを増幅
+Toggle channel's plugin editor
+	チャンネルプラグインのエディター切替
+Toggle follow song
+	曲を追うの切替
+Clear Field (IT Style)
+	欄を消去（IT 風）
+Clear Field and Step (IT Style)
+	欄を消去して進む（IT 風）
+Parameter Extension Command
+	パラメーター拡張
+View Plugin Manager
+	プラグイン管理を開く
+View Channel Manager
+	チャンネル管理を開く
+Copy and lose selection
+	コピーして選択を解除
+Insert New Pattern
+	新しいパターンを挿入
+Load Sample
+	サンプルを開く
+Save Sample
+	サンプルを保存
+Load Instrument
+	インストゥルメントを開く
+New Instrument
+	新しいインストゥルメント
+Switch to Order List
+	オーダーリストへ移動
+Show approx. real BPM
+	おおよその実 BPM を表示
+Up-By-Spacing-Select
+	編集ステップ分上へ選択
+Down-By-Spacing-Select
+	編集ステップ分下へ選択
+Navigate down by spacing
+	編集ステップ分下へ
+Navigate up by spacing
+	編集ステップ分上へ
+Previous Document
+	前の文書
+Next Document
+	次の文書
+Previous Plugin Preset
+	前のプラグインプリセット
+Next Plugin Preset
+	次のプラグインプリセット
+Randomize Plugin Parameters
+	プラグインパラメーターをランダムに
+Go to row/channel/
+	行/チャンネルへ移動/
+Pattern Randomizer
+	パターンのランダム化
+Interpolate Note
+	ノートを補間
+View Graph
+	グラフを表示
+(Un)mute channel on pattern transition
+	パターンの変わり目でミュート切替
+Unmute all channels
+	全チャンネルのミュート解除
+Show Pattern Properties
+	パターンの設定を表示
+View Zxx Macro Configuration
+	Zxx マクロを開く
+View Song Properties
+	曲の設定を開く
+File/Compatibility Export
+	ファイル/互換書き出し
+Unmute all channels on pattern transition
+	パターンの変わり目で全ミュート解除
+Solo channel on pattern transition
+	パターンの変わり目でソロ
+Show playback time at current row
+	この行の再生時間を表示
+View MIDI Mapping
+	MIDI 割り当てを開く
+Plugin Preset -10
+	プラグインプリセット -10
+Plugin Preset +10
+	プラグインプリセット +10
+Invert Sample Phase
+	サンプルの位相を反転
+Signed / Unsigned Conversion
+	符号あり / なし変換
+Parameter Control
+	パラメーター制御
+Parameter Control (smooth)
+	パラメーター制御（滑らか）
+First Order
+	最初のオーダー
+Last Order
+	最後のオーダー
+Left-Select
+	左を選択
+Right-Select
+	右を選択
+First-Select
+	先頭まで選択
+Last-Select
+	末尾まで選択
+Delete Order
+	オーダーを削除
+Insert Order
+	オーダーを挿入
+Switch to pattern editor
+	パターンエディターへ移動
+Increase Pattern Index
+	パターン番号を増やす
+Decrease Pattern Index
+	パターン番号を減らす
+Split Keyboard Settings dialog
+	キーボード分割の設定
+Move Envelope Point Left
+	エンベロープの点を左へ
+Move Envelope Point Right
+	エンベロープの点を右へ
+Move envelope Point Up
+	エンベロープの点を上へ
+Move Envelope Point Down
+	エンベロープの点を下へ
+Select Previous Envelope Point
+	前のエンベロープの点
+Select Next Envelope Point
+	次のエンベロープの点
+Insert Envelope Point
+	エンベロープの点を挿入
+Remove Envelope Point
+	エンベロープの点を削除
+Set Loop Start
+	ループ始点を設定
+Set Loop End
+	ループ終点を設定
+Set Sustain Loop Start
+	サステインループ始点を設定
+Set Sustain Loop End
+	サステインループ終点を設定
+Toggle Release Mode
+	リリースモードの切替
+Move Envelope Point Up (Coarse)
+	エンベロープの点を上へ（大きく）
+Move Envelope Point Down (Coarse)
+	エンベロープの点を下へ（大きく）
+Toggle PC Event/Instrument Plugin Editor
+	PC イベント/インストゥルメントプラグインのエディター切替
+Toggle Parameter Recording
+	パラメーター録音の切替
+Pass Key Presses to Plugin
+	キー入力をプラグインへ渡す
+Transpose -1 (Note Map)
+	移調 -1（ノートマップ）
+Transpose +1 (Note Map)
+	移調 +1（ノートマップ）
+Transpose -1 Octave (Note Map)
+	1 オクターブ下（ノートマップ）
+Transpose +1 Octave (Note Map)
+	1 オクターブ上（ノートマップ）
+Map all notes to selected note
+	すべてを選んだノートに割り当て
+Map all notes to selected sample
+	すべてを選んだサンプルに割り当て
+Edit Current Sample
+	現在のサンプルを編集
+Panic
+	全音停止
+Separator (+++) Index
+	区切り（+++）
+Stop (---) Index
+	停止（---）
+View Edit History
+	編集履歴を開く
+View Piano Roll
+	ピアノロールを開く
+View Timeline
+	タイムラインを開く
+Crossfade Sample Loop
+	サンプルループのクロスフェード
+Select Beat
+	拍を選択
+Select Measure
+	小節を選択
+File/Save As Template
+	ファイル/テンプレートとして保存
+Increase Edit Step
+	編集ステップを増やす
+Decrease Edit Step
+	編集ステップを減らす
+Tune Sample to given Note
+	サンプルをノートに合わせて調律
+File/Close All
+	ファイル/すべて閉じる
+Quick Channel Settings
+	チャンネルのクイック設定
+Previous Channel
+	前のチャンネル
+Next Channel
+	次のチャンネル
+Switch to Pattern Editor
+	パターンエディターへ移動
+Transpose Custom
+	任意の移調
+Zoom into Selection
+	選択範囲に拡大
+Channel Record Select
+	録音するチャンネルを選択
+Channel Split Record Select
+	分割録音のチャンネルを選択
+Data Entry +1
+	値 +1
+Data Entry -1
+	値 -1
+Convert to 8-bit / 16-bit
+	8 ビット / 16 ビットに変換
+Convert to Mono (Mix)
+	モノラルに変換（混合）
+Convert to Mono (Left Channel)
+	モノラルに変換（左）
+Convert to Mono (Right Channel)
+	モノラルに変換（右）
+Convert to Mono (Split Sample)
+	モノラルに変換（分割）
+Data Entry Up (Coarse)
+	値を上へ（大きく）
+Data Entry Down (Coarse)
+	値を下へ（大きく）
+Toggle Note Off record (PC keyboard)
+	ノートオフ録音の切替（PC キーボード）
+Toggle Note Off record (MIDI)
+	ノートオフ録音の切替（MIDI）
+Pick up nearest instrument number
+	最も近いインストゥルメント番号を取得
+Play Song from Pattern Start
+	パターンの先頭から曲を再生
+Toggle Clipboard Manager
+	クリップボード管理の切替
+Cycle to Previous Clipboard
+	前のクリップボード
+Cycle to Next Clipboard
+	次のクリップボード
+Select Row
+	行を選択
+Select Event
+	イベントを選択
+File/Append Module
+	ファイル/モジュールを追加
+Interpolate Instrument
+	インストゥルメントを補間
+Dummy Shortcut
+	空のショートカット
+Center loop start in view
+	ループ始点を中央に
+Center loop end in view
+	ループ終点を中央に
+Center sustain loop start in view
+	サステイン始点を中央に
+Center sustain loop end in view
+	サステイン終点を中央に
+Load Envelope
+	エンベロープを開く
+Save Envelope
+	エンベロープを保存
+Stop sample preview
+	サンプルの試聴を停止
+Select Envelope Loop Start
+	エンベロープのループ始点を選択
+Select Envelope Loop End
+	エンベロープのループ終点を選択
+Select Envelope Sustain Start
+	エンベロープのサステイン始点を選択
+Select Envelope Sustain End
+	エンベロープのサステイン終点を選択
+Move envelope point left (Coarse)
+	エンベロープの点を左へ（大きく）
+Move envelope point right (Coarse)
+	エンベロープの点を右へ（大きく）
+Zoom into sample start
+	サンプルの先頭に拡大
+Zoom into sample end
+	サンプルの末尾に拡大
+Trim to loop end
+	ループ終点まで切り詰め
+Lock Playback to Rows
+	再生を行の範囲に制限
+Switch To Instrument Library
+	インストゥルメントライブラリへ移動
+Apply current instrument to existing only
+	既存の番号だけを現在のインストゥルメントに
+Select Column
+	列を選択
+Transpose Custom (Quick)
+	任意の移調（すばやく）
+Jump to previous entry in column
+	列の前の入力へ
+Jump to next entry in column
+	列の次の入力へ
+View Global Tempo Swing Settings
+	全体のテンポスイングを開く
+Show Chord Editor
+	和音エディターを表示
+Toggle Loop Song
+	曲ループの切替
+Switch to Volume Envelope
+	音量エンベロープへ
+Switch to Panning Envelope
+	パンエンベロープへ
+Switch to Pitch / Filter Envelope
+	ピッチ/フィルターエンベロープへ
+Toggle Volume Envelope
+	音量エンベロープの切替
+Toggle Panning Envelope
+	パンエンベロープの切替
+Toggle Pitch Envelope
+	ピッチエンベロープの切替
+Toggle Filter Envelope
+	フィルターエンベロープの切替
+Toggle Envelope Loop
+	エンベロープループの切替
+Toggle Envelope Sustain Loop
+	エンベロープサステインの切替
+Toggle Envelope Carry
+	エンベロープ継続の切替
+File/Save Copy
+	ファイル/コピーを保存
+Lose Selection
+	選択を解除
+Cut to Pattern Channel Clipboard
+	チャンネル用クリップボードへ切り取り
+Cut to Pattern Clipboard
+	パターン用クリップボードへ切り取り
+Copy to Pattern Channel Clipboard
+	チャンネル用クリップボードへコピー
+Copy to Pattern Clipboard
+	パターン用クリップボードへコピー
+Paste from Pattern Channel Clipboard
+	チャンネル用クリップボードから貼り付け
+Paste from Pattern Clipboard
+	パターン用クリップボードから貼り付け
+Toggle between lists
+	リストを切り替え
+Open item in editor
+	項目をエディターで開く
+Delete Row(s) (Global)
+	行を削除（全体）
+Delete Row(s) (All Channels, Global)
+	行を削除（全チャンネル、全体）
+Insert Row(s) (Global)
+	行を挿入（全体）
+Insert Row(s) (All Channels, Global)
+	行を挿入（全チャンネル、全体）
+Previous Sequence
+	前のシーケンス
+Next Sequence
+	次のシーケンス
+Pick Color from Previous Channel
+	前のチャンネルの色にする
+Pick Color from Next Channel
+	次のチャンネルの色にする
+Move Channels to Left
+	チャンネルを左へ移動
+Move Channels to Right
+	チャンネルを右へ移動
+Convert Ping-Pong Loop to Unidirectional
+	往復ループを片方向に変換
+Convert Ping-Pong Sustain Loop to Unidirectional
+	往復サステインを片方向に変換
+Add Channel Before Current
+	チャンネルを前に追加
+Add Channel After Current
+	チャンネルを後ろに追加
+Finetune (Smooth)
+	微調律（滑らか）
+Increase Tempo
+	テンポを上げる
+Decrease Tempo
+	テンポを下げる
+Increase Tempo (Fine)
+	テンポを上げる（細かく）
+Decrease Tempo (Fine)
+	テンポを下げる（細かく）
+Increase Ticks per Row
+	1 行のティックを増やす
+Decrease Ticks per Row
+	1 行のティックを減らす
+Rename Item
+	項目の名前を変更
+Toggle Between Upper / Lower View
+	上 / 下の表示を切替
+File/Export OPL Register Dump
+	ファイル/OPL レジスタを書き出し
+Load Raw Sample
+	生データのサンプルを開く
+Toggle Row Playback when Navigating
+	移動時の行再生の切替
+Select to previous entry in column
+	前の入力まで選択
+Select to next entry in column
+	次の入力まで選択
+Open / View Item
+	項目を開く / 表示
+Play Item
+	項目を再生
+Insert Item
+	項目を挿入
+Duplicate Item
+	項目を複製
+Delete Item
+	項目を削除
+Rename Item / Send To Editor
+	項目の名前を変更 / エディターへ送る
+Find in Instrument Library
+	インストゥルメントライブラリを検索
+Sort Instrument Library By Name
+	インストゥルメントライブラリを名前順に
+Sort Instrument Library By Date
+	インストゥルメントライブラリを日付順に
+Sort Instrument Library By Size
+	インストゥルメントライブラリをサイズ順に
+Send To Editor (Insert New)
+	エディターへ送る（新規挿入）
+Play Song / Stop Song
+	曲の再生 / 停止
+Delete Item Permanently
+	項目を完全に削除
+Toggle Follow Sample Play Cursor
+	再生カーソル追従の切替
+Scroll Left
+	左へスクロール
+Scroll Right
+	右へスクロール
+Scroll Up
+	上へスクロール
+Scroll Down
+	下へスクロール
+Play Song from Cursor / Pause
+	カーソルから再生 / 一時停止
+Play Song from Pattern Start / Pause
+	パターン先頭から再生 / 一時停止
+Increment Finetune
+	微調律を上げる
+Decrement Finetune
+	微調律を下げる
+Switch between Upper / Lower Tree View
+	上 / 下のツリーを切替
+Go to Parent Folder
+	上のフォルダーへ
+Previous Order (Transition at end of current measure)
+	前のオーダー（小節の終わりで）
+Next Order (Transition at end of current measure)
+	次のオーダー（小節の終わりで）
+Previous Order (Transition at end of current beat)
+	前のオーダー（拍の終わりで）
+Next Order (Transition at end of current beat)
+	次のオーダー（拍の終わりで）
+Previous Order (Transition at end of current row)
+	前のオーダー（行の終わりで）
+Next Order (Transition at end of current row)
+	次のオーダー（行の終わりで）
+Queue Pattern (Transition at end of current pattern)
+	パターンを予約（パターンの終わりで）
+Queue Pattern (Transition at end of current measure)
+	パターンを予約（小節の終わりで）
+Queue Pattern (Transition at end of current beat)
+	パターンを予約（拍の終わりで）
+Queue Pattern (Transition at end of current row)
+	パターンを予約（行の終わりで）
+Convert Normal Loop to Sustain Loop
+	ループをサステインループに変換
+Convert Sustain Loop to Normal Loop
+	サステインループをループに変換
+Go to note column
+	ノート列へ
+Go to instrument column
+	インストゥルメント列へ
+Go to volume effect column
+	音量列へ
+Go to effect command column
+	エフェクト列へ
+Go to effect parameter column
+	パラメーター列へ
+Toggle Instrument Column Visibility
+	インストゥルメント列の切替
+Toggle Volume Column Visibility
+	音量列の切替
+Toggle Effect Column Visibility
+	エフェクト列の切替
+File/Open Template
+	ファイル/テンプレートを開く
+Toggle Apply Octave Transpose to incoming MIDI Notes
+	MIDI ノートのオクターブ移調の切替
+Toggle Continue Song when MIDI Note is received
+	MIDI ノートでの曲再開の切替
+Toggle Respond to Play / Continue / Stop Song MIDI messages
+	MIDI 再生/再開/停止への反応の切替
+Toggle Record MIDI Velocity
+	MIDI ベロシティ録音の切替
+Toggle Record MIDI Pitch Bend
+	MIDI ピッチベンド録音の切替
+Toggle Record MIDI CCs
+	MIDI CC 録音の切替
+Toggle Metronome
+	メトロノームの切替
+Toggle Loop
+	ループの切替
+Toggle Sustain Loop
+	サステインループの切替
+Send Selection to New Sample Slot
+	選択範囲を新しいサンプルへ
+Move Item Up
+	項目を上へ移動
+Move Item Down
+	項目を下へ移動
+Normalize All Samples
+	全サンプルを正規化
+Remove DC Offset from All Samples
+	全サンプルの直流成分を除く
+Resample All Samples
+	全サンプルをリサンプル
+Convert All Samples to 8-Bit
+	全サンプルを 8 ビットに変換
+Preview / Set Sample Cue {}
+	サンプルの目印 {} を試聴 / 設定
+Duplicate or unset command UID: {}
+	コマンド ID の重複または不足：{}
+May conflict with
+	重なる可能性：
+Conflicts with
+	重なり：
+in same context
+	(同じ場面)
+Keymap was saved with OpenMPT {}, but you are running OpenFMT based on OpenMPT {}.
+	キー設定は OpenMPT {} のもので、この OpenFMT は OpenMPT {} が基です。
+Line {} was not understood.
+	{} 行目を読み取れません。
+Line {} contained an unknown command.
+	{} 行目に未知のコマンドがあります。
+Too many errors detected, not reporting any more.
+	エラーが多すぎるため、以降は表示しません。
+Global Context
+	どこでも
+General Context [bottom]
+	全般 [下]
+Pattern Context [bottom]
+	パターン [下]
+Pattern Context [bottom] - Note Col
+	パターン [下] - ノート
+Pattern Context [bottom] - Ins Col
+	パターン [下] - 音色
+Pattern Context [bottom] - Vol Col
+	パターン [下] - 音量
+Pattern Context [bottom] - FX Col
+	パターン [下] - エフェクト
+Pattern Context [bottom] - Param Col
+	パターン [下] - パラメーター
+Sample Context [bottom]
+	サンプル [下]
+Instrument Context [bottom]
+	インストゥルメント [下]
+Comments Context [bottom]
+	コメント [下]
+Tree View
+	ツリー
+General Context [top]
+	全般 [上]
+Pattern Context [top]
+	パターン [上]
+Sample Context [top]
+	サンプル [上]
+Instrument Context [top]
+	インストゥルメント [上]
+Comments Context [top]
+	コメント [上]
+Orderlist
+	オーダーリスト
+Plugin GUI Context
+	プラグインウィンドウ
+Quick Channel Settings Context
+	チャンネルのクイック設定
+Instrument Note Map
+	ノートマップ
+Unknown Context
+	不明な場面
+Portamento Up
+	ポルタメント上
+Portamento Down
+	ポルタメント下
+Tone Portamento
+	トーンポルタメント
+Volslide+Toneporta
+	音量スライド +トーンポルタ
+VolSlide+Vibrato
+	音量スライド +ビブラート
+Set Offset
+	オフセットを設定
+Volume Slide
+	音量スライド
+Position Jump
+	位置ジャンプ
+Set Volume
+	音量を設定
+Pattern Break
+	パターンブレイク
+Retrigger Note
+	ノートを打ち直す
+Set Speed
+	速さを設定
+Set Tempo
+	テンポを設定
+Tremor
+	トレモア
+Set Channel Volume
+	チャンネル音量を設定
+Channel Volume Slide
+	チャンネル音量スライド
+Global Volume Slide
+	全体音量スライド
+Key Off
+	パンブレロ
+Fine Vibrato
+	細かいビブラート
+Panbrello
+	レゾナンス
+		共鳴
+Panning Slide
+	パンスライド
+Envelope position
+	エンベロープ位置
+MIDI Macro
+	MIDI マクロ
+Smooth MIDI Macro
+	滑らかな MIDI マクロ
+Set Filter
+	フィルターを設定
+Fine Porta Up
+	細かいポルタ上
+Fine Porta Down
+	細かいポルタ下
+Glissando Control
+	グリッサンド制御
+Vibrato Waveform
+	ビブラート波形
+Set Finetune
+	微調律を設定
+Pattern Loop
+	パターンループ
+Tremolo Waveform
+	トレモロ波形
+Fine Volslide Up
+	細かい音量スライド上
+Fine Volslide Down
+	細かい音量スライド下
+Note Delay
+	ノートディレイ
+Pattern Delay
+	パターンディレイ
+Set Active Macro
+	使用マクロを設定
+Invert Loop
+	ループを反転
+Panbrello Waveform
+	パンブレロ波形
+Fine Pattern Delay
+	細かいパターンディレイ
+Set High Offset
+	上位オフセットを設定
+Extra Fine Porta Up
+	極細ポルタ上
+Extra Fine Porta Down
+	極細ポルタ下
+Sound Control
+	サウンド制御
+Instr. Control
+	音色制御
+Note Delay and Cut
+	ディレイとノートカット
+Parameter Extension
+	パラメーター拡張
+Note Slide Up
+	ノートスライド上
+Note Slide Down
+	ノートスライド下
+Note Slide Up + Retrigger Note
+	ノートスライド上 +リトリガー
+Note Slide Down + Retrigger Note
+	ノートスライド下 +リトリガー
+Revert Sample + Offset
+	逆再生 +オフセット
+Echo Enable
+	エコーを有効に
+Offset (Percentage)
+	オフセット（百分率）
+Empty
+	空
+Set 8-bit Volume
+	8 ビット音量を設定
+His Master's Noise Mega-Arpeggio
+	His Master's Noise：メガアルペジオ
+Synth Jump / MIDI Panning
+	シンセジャンプ / MIDI パン
+Automatic Volume Slide
+	自動音量スライド
+Automatic Portamento Up
+	自動ポルタメント上
+Automatic Portamento Down
+	自動ポルタメント下
+Automatic Fine Portamento Up
+	自動の細かいポルタメント上
+Automatic Fine Portamento Down
+	自動の細かいポルタメント下
+Automatic Portamento (Future Composer)
+	自動ポルタメント（Future Composer）
+Tone Portamento with Duration
+	長さ付きトーンポルタメント
+Channel Volume Down with Duration
+	長さ付きチャンネル音量下げ
+ETX Volume Slide Down
+	ETX：音量スライド下
+SN76489 Noise Mode
+	SN76489: ノイズモード
+FM Operator 1 Level
+	FM：オペレーター 1 のレベル
+FM Operator 2 Level
+	FM：オペレーター 2 のレベル
+FM Operator 3 Level
+	FM：オペレーター 3 のレベル
+FM Operator 4 Level
+	FM：オペレーター 4 のレベル
+Arpeggio Speed (ticks per step)
+	アルペジオの速さ（1 段のティック数）
+FM LFO Depth (x = tremolo, y = vibrato)
+	FM: LFO の深さ（x = トレモロ、y = ビブラート）
+FM LFO Speed (00 = off, 1x = speed, 2x = restart)
+	FM: LFO の速さ（00 = オフ、1x = 速さ、2x = 再始動）
+FM Key Off (tick)
+	FM：キーオフ（ティック）
+FM YM2151 LFO Frequency (00 = stop)
+	FM: YM2151 LFO 周波数（00 = 停止）
+FM YM2151 Noise (00 = off, 01-20 = frequency)
+	FM: YM2151 ノイズ（00 = オフ、01-20 = 周波数）
+FT Groove
+	FT：グルーブ
+FT Halt
+	FT：停止
+FT Length Counter / Envelope
+	FT：長さカウンタ / エンベロープ
+FT Sweep Up / FDS Mod Depth
+	FT：スイープ上 / FDS 変調の深さ
+FT Sweep Down / FDS Mod Speed Hi
+	FT：スイープ下 / FDS 変調速度 上位
+FT FDS Mod Speed Lo
+	FT: FDS 変調速度 下位
+FT Note Delay
+	FT：ノートディレイ
+FT DAC / N163 Wave Buffer / FDS Bias
+	FT: DAC / N163 波形バッファ / FDS バイアス
+FT Duty Cycle
+	FT：デューティ比
+FT Note Cut
+	FT：ノートカット
+Note Slide Up (x = speed, y = semitones)
+	ノートスライド上（x = 速さ、y = 半音）
+Note Slide Down (x = speed, y = semitones)
+	ノートスライド下（x = 速さ、y = 半音）
+FT Delayed Volume
+	FT：遅らせた音量
+Delayed Note Change
+	遅らせたノートの変更
+FT DPCM Pitch
+	FT: DPCM ピッチ
+FT Target Volume Slide
+	FT：目標音量へスライド
+FT Harmonic
+	FT：倍音
+FT Phase Reset
+	FT：位相をリセット
+FT Fine Pitch
+	FT：細かいピッチ
+SSG Mode (1 = tone, 2 = noise, 4 = envelope)
+	SSG：モード（1 = トーン、2 = ノイズ、4 = エンベロープ）
+SSG Noise Period
+	SSG：ノイズ周期
+SSG Envelope Shape (restarts envelope)
+	SSG：エンベロープ形状（始め直します）
+SSG Envelope Period High Byte
+	SSG：エンベロープ周期、上位バイト
+SSG Envelope Period Low Byte
+	SSG：エンベロープ周期、下位バイト
+YM2612 CH3 Decay Rate
+	YM2612 ch3: ディケイレート
+YM2612 CH3 Second Decay Rate
+	YM2612 ch3: 第 2 ディケイレート
+YM2612 CH3 Operator Volume
+	YM2612 ch3: オペレーターの音量
+YM2612 CH3 Release Operator Macro
+	YM2612 ch3: オペレーターマクロを離す
+FM / OPL Voice Parameter (value in # below)
+	FM / OPL：音色パラメーター（値は下の #）
+(Center)
+	(中央)
+Volume and panning
+	音量とパン
+Notes, offsets and retriggers
+	ノート、オフセット、リトリガー
+Speed, tempo and song flow
+	速さ、テンポ、順序
+Waveforms and sound control
+	波形とサウンド制御
+MIDI and macros
+	MIDI とマクロ
+YM2612 channel 3 operators
+	YM2612 チャンネル 3 のオペレーター
+sustain level
+	サステインレベル
+tremolo (AM)
+	トレモロ（AM）
+vibrato / YM detune (3 = none)
+	ビブラート / YM デチューン（3 = なし）
+sustain / YM second decay
+	サステイン / YM 第 2 ディケイ
+key scale rate (KSR)
+	レートのキースケール（KSR）
+key scale level / DT2 / SSG-EG
+	レベルのキースケール / DT2 / SSG-EG
+tremolo depth (chip)
+	トレモロの深さ（チップ）
+vibrato depth (chip)
+	ビブラートの深さ（チップ）
+start notes from silence (YM)
+	無音から発音（YM）
+algorithm (YM)
+	アルゴリズム（YM）
+operator mask (YM)
+	オペレーターマスク（YM）
+LFO vibrato, FMS (YM)
+	LFO ビブラート、FMS (YM)
+LFO tremolo, AMS (YM)
+	LFO トレモロ、AMS (YM)
+x = parameter 0-E, y = operator 1-4 (0 = all)
+	x = パラメーター 0-E、y = オペレーター 1-4（0 = 全部）
+, operator {}
+	、オペレーター {}
+, all operators
+	、全オペレーター
+(put the value in # on the next row)
+	(値は次の行の #)
+all operators
+	全オペレーター
+operator {}
+	オペレーター {}
+note+{} note+{}
+	ノート +{} ノート +{}
+fine {}{}
+	細 {}{}
+extra fine {}{}
+	極細 {}{}
+speed {}
+	速さ {}
+speed=continue depth={}
+	速さ=継続 深さ={}
+speed={} depth=continue
+	速さ={} 深さ=継続
+speed={} depth={}
+	速さ={} 深さ={}
+{} ticks/row
+	{} ティック/行
+-{} bpm (slower)
+	-{} BPM（遅く）
++{} bpm (faster)
+	+{} BPM（速く）
+vol *1
+	音量 *1
+vol -1
+	音量 -1
+vol -2
+	音量 -2
+vol -4
+	音量 -4
+vol -8
+	音量 -8
+vol -16
+	音量 -16
+vol *0.66
+	音量 *0.66
+vol *0.5
+	音量 *0.5
+vol +1
+	音量 +1
+vol +2
+	音量 +2
+vol +4
+	音量 +4
+vol +8
+	音量 +8
+vol +16
+	音量 +16
+vol *1.5
+	音量 *1.5
+vol *2
+	音量 *2
+Break to row {}
+	次は行 {} から
+Jump to position {}
+	位置 {} へジャンプ
+Percentage: {}%
+	百分率：{}%
+Set Offset to {}
+	オフセット {} へ
+ontime {}, offtime {}
+	オン {}、オフ {}
+Tick {}
+	ティック {}
+SFx MIDI Macro z={} (SF{}: {})
+	SFx MIDI マクロ z={} (SF{}: {})
+SFx MIDI Macro z={} ({})
+	SFx MIDI マクロ z={} ({})
+Fixed Macro Z{}
+	固定マクロ Z{}
+Note delay: {}, cut after {} ticks
+	ディレイ：{}、{} ティック後にカット
+cents
+	セント
+Finetune{}: {}{}{}
+	微調律 {}: {}{}{}
+(Smooth)
+	(滑らか)
+90: Surround Off
+	90: サラウンド オフ
+91: Surround On
+	91: サラウンド オン
+98: Reverb Off
+	98: リバーブ オフ
+99: Reverb On
+	99: リバーブ オン
+9A: Center surround
+	9A: サラウンド 中央
+9B: Quad surround
+	9B: サラウンド 4ch
+9C: Global filters
+	9C: 全体フィルター
+9D: Local filters
+	9D: 個別フィルター
+9E: Play Forward
+	9E: 順再生
+9F: Play Backward
+	9F: 逆再生
+{}: undefined
+	{}: 未定義
+70: Past note cut
+	70: 前の音：カット
+71: Past note off
+	71: 前の音：オフ
+72: Past note fade
+	72: 前の音：フェード
+73: NNA note cut
+	73: NNA ノートカット
+74: NNA continue
+	74: NNA 継続
+75: NNA note off
+	75: NNA ノートオフ
+76: NNA note fade
+	76: NNA ノートフェード
+77: Volume Env Off
+	77: 音量 EG オフ
+78: Volume Env On
+	78: 音量 EG オン
+79: Pan Env Off
+	79: パン EG オフ
+7A: Pan Env On
+	7A: パン EG オン
+7B: Pitch Env Off
+	7B: ピッチ EG オフ
+7C: Pitch Env On
+	7C: ピッチ EG オン
+7D: Force Pitch Env
+	7D: ピッチ EG を強制
+7E: Force Filter Env
+	7E: フィルター EG を強制
+sine wave
+	サイン
+ramp down
+	下降波
+square wave
+	矩形
+sine wave (cont.)
+	サイン（継続）
+ramp down (cont.)
+	下降波（継続）
+square wave (cont.)
+	矩形（継続）
+random (cont.)
+	ランダム（継続）
+ticks
+	ティック
++ {} samples
+	+ {} サンプル
+loop start
+	ループ始点
+1 tick
+	1 ティック
+rows
+	行
+LED Filter Off
+	LED フィルター オフ
+LED Filter On
+	LED フィルター オン
+Speed {} ({})
+	速さ {} ({})
+Volume slide up
+	音量スライド上
+Volume slide down
+	音量スライド下
+Fine volume up
+	細かい音量上げ
+Fine volume down
+	細かい音量下げ
+Vibrato speed
+	ビブラートの速さ
+Vibrato depth
+	ビブラートの深さ
+Pan slide left
+	パンスライド左
+Pan slide right
+	パンスライド右
+Tone portamento
+	トーンポルタメント
+Portamento up
+	ポルタメント上
+Portamento down
+	ポルタメント下
+Play Control
+	再生制御
+Sample Cue
+	サンプルの目印
+Cue {}
+	目印 {}
+Pause Playback
+	再生を一時停止
+Continue Playback
+	再生を再開
+Play Forward
+	順方向に再生
+Play Backward
+	逆方向に再生
+Switch Play Direction
+	向きを反転
+Store Offset
+	オフセットを記憶
+Play From Offset
+	オフセットから再生
+Show All
+	すべて表示
+Control Plugin Param {}
+	プラグインのパラメーター {} を制御
+Valid characters in macros:\n\n0-9, A-F - Raw hex data (4-Bit value)\nc - MIDI channel (4-Bit value)\nn - Note value\n\nv - Note velocity\nu - Computed note volume (including envelopes)\n\nx - Note panning\ny - Computed panning (including envelopes)\n\na - High byte of bank select\nb - Low byte of bank select\np - Program select\n\nh - Pattern channel\nm - Sample loop direction\no - Last sample offset (Oxx / 9xx)\ns - SysEx checksum (Roland)\n\nz - Zxx parameter (00-7F)\n\nMacros can be up to 31 characters long and contain multiple MIDI messages. SysEx messages are automatically terminated if not specified by the user.
+	マクロで使える文字：\n\n0-9, A-F - 16 進データ（4 ビット）\nc - MIDI チャンネル（4 ビット）\nn - ノートの値\n\nv - ベロシティ\nu - 計算後の音量（エンベロープ込み）\n\nx - ノートのパン\ny - 計算後のパン（エンベロープ込み）\n\na - バンク、上位バイト\nb - バンク、下位バイト\np - プログラム\n\nh - パターンチャンネル\nm - サンプルループの向き\no - 最後のオフセット（Oxx / 9xx）\ns - SysEx チェックサム（Roland）\n\nz - Zxx のパラメーター（00-7F）\n\nマクロは 31 文字までで、複数の MIDI メッセージを入れられます。SysEx は必要なら自動で終端されます。
+OpenMPT MIDI Macro quick reference
+	OpenMPT MIDI マクロの簡単な説明
+These are the parameters that can be controlled by macro SF{}:
+	マクロ SF{} で制御できるパラメーター：
+This operation will convert all instruments to samples,\nand resize all patterns to 64 rows.\nDo you want to continue?
+	すべてのインストゥルメントがサンプルになり、\nすべてのパターンが 64 行になります。\n続けますか？
+Song Conversion
+	曲の変換
+{} patterns have been resized to 64 rows
+	{} 個のパターンを 64 行にしました
+Restart position is not supported by the new format.
+	新しい形式に再開位置はありません。
+Pattern-specific time signatures are not supported by the new format.
+	新しい形式にパターンごとの拍子はありません。
+Channel volume and surround are not supported by the new format.
+	新しい形式にチャンネル音量とサラウンドはありません。
+Channel panning is not supported by the new format.
+	新しい形式にチャンネルのパンはありません。
+Sample bidi loops are not supported by the new format.
+	新しい形式に往復ループはありません。
+New format doesn't support sample sustain loops.
+	新しい形式にサンプルのサステインループはありません。
+New format doesn't support sample autovibrato.
+	新しい形式にサンプルの自動ビブラートはありません。
+Sample C-5 frequencies will be lost.
+	サンプルの C-5 周波数は失われます。
+Samples above 31 will be lost when saving as MOD. Consider rearranging samples if there are unused slots available.
+	MOD で保存すると 32 番以降のサンプルは失われます。空きがあれば並べ直してください。
+All instruments have been converted to samples.
+	すべてのインストゥルメントをサンプルに変換しました。
+Instrument envelopes have been shortened.
+	インストゥルメントのエンベロープを短くしました。
+Sustain loops were converted to sustain points.
+	サステインループをサステイン点に変換しました。
+Instrument tunings will be lost.
+	インストゥルメントの音律は失われます。
+Pitch / Tempo Lock instrument property is not supported by the new format.
+	新しい形式にピッチとテンポの連動はありません。
+Instrument Note Mapping is not supported by the new format.
+	新しい形式にノートマップはありません。
+Instrument envelope release nodes are not supported by the new format.
+	新しい形式にエンベロープのリリース点はありません。
+Random filter variation is not supported by the new format.
+	新しい形式にフィルターのランダム変化はありません。
+Default speed, tempo and global volume will be lost.
+	初期の速さ・テンポ・全体音量は失われます。
+Linear Frequency Slides not supported by the new format.
+	新しい形式に直線的な周波数スライドはありません。
+Edit history will not be saved in the new format.
+	編集履歴は新しい形式には保存されません。
+Consider setting the mix levels to "Compatible" in the song properties when working with legacy formats.
+	古い形式では、曲の設定で音量の混ぜ方を「互換」にすることをお勧めします。
+Fasttracker 2 compatible super soft volume ramping gets lost when converting XM files to another type.
+	Fasttracker 2 の特に滑らかな音量変化は、XM の変換で失われます。
+Default global volume is not supported by the new format.
+	新しい形式に初期の全体音量はありません。
+Song-specific resampling mode is not supported by the new format.
+	新しい形式に曲ごとのリサンプル設定はありません。
+Fractional tempo is not supported by the new format.
+	新しい形式に小数のテンポはありません。
+Param Control (Smooth)
+	パラメーター制御（滑らか）
+You are about to replace the current MIDI library:\nDo you want to replace only the missing instruments? (recommended)
+	現在の MIDI ライブラリを置き換えます：\n足りないインストゥルメントだけを置き換えますか？（推奨）
+Midi Library
+	MIDI ライブラリ
+Melodic Patches
+	メロディ音色
+Drum Patches
+	打楽器音色
+Melodic Bank 0
+	メロディバンク 0
+Drum Bank 0
+	打楽器バンク 0
+DLS Banks
+	DLS バンク
+Restart
+	再起動
+Paths
+	パス
+Continue starting OpenMPT anyway?
+	それでも OpenFMT を起動しますか？
+You have currently selected a sound device which is deprecated. MME/WaveOut support may be removed in a future version.
+	選んだオーディオデバイスは旧式です。MME/WaveOut は今後の版でなくなるかもしれません。
+The recommended sound device type is WASAPI.
+	WASAPI をお勧めします。
+Do you want to change your sound device settings now?
+	今オーディオの設定を変えますか？
+OpenMPT - Deprecated sound device
+	OpenFMT - 旧式のオーディオデバイス
+Scanning Plugin {} / {}...\n{}
+	プラグイン {} / {} を調べています...\n{}
+The following plugin has previously crashed OpenMPT during initialisation:\n\n{}\n\nDo you still want to load it?
+	このプラグインは以前の起動時に OpenFMT を異常終了させました：\n\n{}\n\nそれでも読み込みますか？
+SNES Gaussian
+	SNES ガウス
++ Low-Pass
+	+ ローパス
+MIDI Output Ports
+	MIDI 出力
+Wave Files (*.wav)
+	Wave ファイル (*.wav)
+FLAC Files (*.flac,*.oga)
+	FLAC ファイル (*.flac,*.oga)
+Opus Files (*.opus,*.oga)
+	Opus ファイル (*.opus,*.oga)
+Ogg Vorbis Files (*.ogg,*.oga)
+	Ogg Vorbis ファイル (*.ogg,*.oga)
+MPEG Files (*.mp1,*.mp2,*.mp3)
+	MPEG ファイル (*.mp1,*.mp2,*.mp3)
+XI Samples (*.xi)
+	XI サンプル (*.xi)
+Impulse Tracker Samples (*.its)
+	Impulse Tracker サンプル (*.its)
+Scream Tracker Samples (*.s3i,*.smp)
+	Scream Tracker サンプル (*.s3i,*.smp)
+OPL Instruments (*.sb0,*.sb2,*.sbi)
+	OPL インストゥルメント (*.sb0,*.sb2,*.sbi)
+FM Presets (*.fui,*.dmp,*.tfi,*.opni,*.y12,*.vgi)
+	FM プリセット (*.fui,*.dmp,*.tfi,*.opni,*.y12,*.vgi)
+GF1 Patches (*.pat)
+	GF1 音色 (*.pat)
+Wave64 Files (*.w64)
+	Wave64 ファイル (*.w64)
+CAF Files (*.wav)
+	CAF ファイル (*.wav)
+AIFF Files (*.aiff,*.8svx)
+	AIFF ファイル (*.aiff,*.8svx)
+SNES BRR Files (*.brr)
+	SNES BRR ファイル (*.brr)
+No plugin (empty slot)
+	プラグインなし（空きスロット）
+Built-in Plugins
+	内蔵プラグイン
+Third-party Plugins
+	外部プラグイン
+Vendor
+	開発元
+* Old versions of this plugin can crash OpenMPT.\nEnsure that you have the latest version of this plugin.
+	* このプラグインの古い版は OpenFMT を異常終了させることがあります。\n最新版を使ってください。
+* This plugin can cause OpenMPT to freeze if being used in a combination with various other plugins.\nIt is recommended to use V2 only through the Plugin Bridge.
+	* 他のプラグインと一緒に使うと OpenFMT が固まることがあります。\nV2 はプラグインブリッジ経由での使用をお勧めします。
+* The MIDI Input / Output plugin is now built right into OpenMPT and should not be loaded from an external file.
+	* MIDI Input / Output プラグインは OpenFMT に内蔵されており、ファイルから読み込まないでください。
+WARNING: This plugin has been identified as {},\nwhich is known to have the following problem with OpenMPT:\n\n{}\n\nWould you still like to add this plugin to the library?
+	警告：これは {} です。\nOpenFMT での既知の問題：\n\n{}\n\nそれでもライブラリに追加しますか？
+Choose a folder to add to VST scanning
+	VST を探すフォルダーを追加
+Tunings
+	音律
+loaded
+	読み込み済み
+Unnamed
+	名前なし
+Tuning files (*
+	音律ファイル (*
+The Scala SCL file format does not contain enough information to represent General Tunings without data loss.\n\nOpenMPT exported as much information as possible, but other software as well as OpenMPT itself will not be able to re-import the just exported Scala SCL in a way that resembles the original data completely.\n\nPlease consider additionally exporting the Tuning as an OpenMPT .tun file.
+	Scala SCL 形式では一般の音律を完全には保存できません。\n\nOpenFMT はできる範囲で書き出しましたが、これから元のデータを完全に戻すことは OpenFMT でも他のソフトでもできません。\n\nOpenMPT の .tun 形式でも書き出してください。
+Multiple Tuning files (
+	複数の音律ファイル (
+- Tuning Collection with a Tuning file extension (.tun) detected. It only contains a single Tuning, importing the file as a Tuning.
+	- 拡張子 .tun の音律集です。音律は一つだけなので音律として読み込みます。
+- Tuning Collection with a Tuning file extension (.tun) detected. It only contains multiple Tunings, importing the file as a Tuning Collection.
+	- 拡張子 .tun の音律集です。複数の音律があるので音律集として読み込みます。
+- Failed to load file "{}": maximum number({}) of temporary tunings is already open.
+	- 「{}」は読み込めません：一時的な音律が上限（{}）に達しています。
+- Unable to import file "{}": unknown reason.
+	- 「{}」は読み込めません：原因不明です。
+- Unable to load "{}": unrecognized file format.
+	- 「{}」は読み込めません：未知の形式です。
+Tuning '
+	音律 '
+' is used by instruments. Remove anyway?
+	' は使用中です。それでも削除しますか？
+Remove tuning '
+	音律を削除 '
+OpenMPT supports importing scl-files with at most {} notes
+	SCL ファイルの音数は最大 {} です
+Invalid numerator or denominator
+	分子または分母が正しくありません
+Zero denominator
+	分母が 0 です
+Negative ratio
+	比が負です
+Note count error
+	音数が正しくありません
+Unknown tuning creation error
+	音律の作成で不明なエラーが起きました
+Can't add tuning to tuning collection
+	音律集に音律を追加できません
+{} notes: {}:{}
+	{} 音：{}:{}
+OpenMPT Plugin Bridge
+	OpenMPT プラグインブリッジ
+The following error occurred while trying to load\n{}\n\n{}\n\nDo you want to try to load the plugin natively?
+	読み込みエラー\n{}\n\n{}\n\nブリッジなしで読み込みますか？
+VST Plugin: {}
+	VST プラグイン：{}
+Plugin initialization failed. This may be caused by loading too many plugins.\nTry activating the Plugin Bridge for this plugin.
+	プラグインを起動できません。読み込みすぎかもしれません。\nこのプラグインでブリッジを有効にしてみてください。
+Warning: encountered problem when loading plugin dll. Error {}: {}
+	注意：プラグイン DLL の読み込みで問題が起きました。エラー {}: {}
+The plugin threw an exception ({}) in {}. It has automatically been set to "Bypass".
+	プラグインが例外（{}）を {} で起こしました。「バイパス」に切り替えました。
+{} (Plugin: {})
+	{}（プラグイン：{}）
+OpenMPT / Chromatic (Default)
+	OpenMPT / 半音階（既定）
+German
+	ドイツ語
+Spanish
+	スペイン語
+French
+	フランス語
+Norwegian
+	ノルウェー語
+OpenMPT / Chromatic (
+	OpenMPT / 半音階 (
+Welcome to
+	ようこそ：
+OpenMPT 1.17 compatible random variation behaviour for instruments
+	OpenMPT 1.17 と同じインストゥルメントのランダム変化
+Plugin volume MIDI CC bug emulation
+	プラグイン音量の MIDI CC の不具合を再現
+Old Pitch Wheel behaviour for instrument plugins
+	インストゥルメントプラグインの古いピッチベンド
+Use smooth Fasttracker 2 volume ramping
+	Fasttracker 2 の滑らかな音量変化
+VBlank timing: F20 and above sets speed instead of tempo
+	VBlank: F20 以上はテンポでなく速さを設定
+Execute regular portamento slides at speed 1
+	速さ 1 でも通常のポルタメントが効く
+Compute note frequency in Hertz rather than periods
+	ノートの周波数を周期でなくヘルツで計算
+Clamp tempo to 32-255 range
+	テンポを 32-255 に制限
+Global volume slide memory is per-channel
+	全体音量スライドのメモリをチャンネル別に
+Panning commands override surround and random pan variation
+	パンコマンドをサラウンドとランダムパンより優先
+Retrigger instrument envelopes on instrument change
+	インストゥルメントが変わるとエンベロープを始め直す
+Volume column portamento never does fine portamento
+	音量列のポルタメントは常に通常幅
+IT arpeggio algorithm
+	IT と同じアルペジオ
+Out-of-range delay commands queue new instrument
+	範囲外のディレイは新しいインストゥルメントを予約
+Gxx shares memory with Exx and Fxx
+	Gxx は Exx ・ Fxx とメモリを共有
+After finishing a pattern loop, set the pattern loop target to the next row
+	パターンループ後、戻り先は次の行になる
+Nested pattern loop behaviour
+	入れ子のパターンループ
+Do not reset ping pong direction with instrument numbers
+	インストゥルメント番号で往復の向きは変わらない
+IT envelope reset behaviour
+	IT と同じエンベロープのリセット
+Forget the previous note after cutting it
+	ノートカット後に前の音を忘れる
+More IT-like Vibrato, Tremolo and Panbrello handling
+	ビブラート・トレモロ・パンブレロを IT に近づける
+Ixx behaves like in IT
+	IT と同じ Ixx
+Qxx behaves like in IT
+	IT と同じ Qxx
+Properly update C-5 frequency when changing note in multisampled instrument
+	複数サンプルのインストゥルメントでノートが変わるとき C-5 周波数を正しく合わせる
+Clear portamento target after it has been reached
+	到達後にポルタメントの目標を消す
+Do not reset loop count on pattern break
+	パターンブレイクでループカウンタを戻さない
+Offset after sample end is treated like in IT
+	サンプル終端を越えるオフセットを IT と同じに
+Volume and panning random variation work more like in IT
+	音量とパンのランダム変化を IT に近づける
+NNA is reset on every note change, not every instrument change
+	NNA はインストゥルメントごとでなくノートごとに戻る
+SCx really stops the sample and does not just mute it
+	SCx は無音にするのでなく実際に止める
+IT-style envelope position advance + enable/disable behaviour
+	エンベロープの進み方とオン/オフを IT と同じに
+More compatible instrument change + portamento
+	インストゥルメント変更 +ポルタメントの互換性を高める
+Do not repeat last sample point in ping pong loop, like IT's software mixer
+	往復ループの最後の点を繰り返さない（IT のソフトウェアミキサー）
+Use triggered note rather than translated note for PPS and DNA note check
+	PPS と DNA を変換後でなく実際のノートで判定
+SAx does not apply an offset effect to a note next to it
+	SAx は隣のノートにオフセットを適用しない
+User IT's filter coefficients (unless extended filter range is used) and behaviour
+	IT のフィルター係数と動作（拡張フィルターを除く）
+Panning modulation is disabled on surround channels
+	サラウンドのチャンネルではパン変調を切る
+Do not retrigger already stopped channels
+	止まったチャンネルを打ち直さない
+Do not apply any portamento if no previous note is playing
+	前の音がなければポルタメントしない
+Reset note-off on portamento if there is an instrument number
+	インストゥルメント番号付きポルタメントでノートオフを取り消す
+Reset note-off on portamento if there is an instrument number in Compatible Gxx mode
+	インストゥルメント番号付きポルタメントでノートオフを取り消す（互換 Gxx）
+Volume column effects share their memory with the effect column
+	音量列のエフェクトはエフェクト列とメモリを共有
+Portamento with sample swap plays the new sample from the beginning
+	サンプルが変わるポルタメントは新しいサンプルを先頭から
+Ignore instrument note map entries with no note completely
+	ノートのない割り当ては完全に無視
+IT-style first tick handling
+	IT と同じ最初のティック
+IT-style samplehold panbrello waveform
+	IT と同じランダム波形のパンブレロ
+New notes reset portamento target in IT
+	新しいノートは IT でポルタメントの目標を戻す
+Do not reset panbrello effect until next note or panning effect
+	パンブレロを次のノートかパンコマンドまで保持
+Sample and instrument panning is only applied on note change, not instrument change
+	サンプルとインストゥルメントのパンは新しいノートでのみ適用
+Bxx on the same row as SBx terminates the loop in IT
+	IT では SBx の行の Bxx がループを終える
+Instrument number with note-off recalls default volume
+	ノートオフとインストゥルメント番号で既定の音量に戻す
+FT2 arpeggio algorithm
+	FT2 と同じアルペジオ
+Rxx behaves like in FT2
+	FT2 と同じ Rxx
+Vibrato speed in volume column does not actually execute the vibrato effect
+	音量列のビブラート速度はビブラートを始めない
+Do not play portamento-ed note if no previous note is playing
+	前の音がないポルタメント付きノートは鳴らさない
+FT2-style Kxx handling
+	FT2 と同じ Kxx
+Volume-column pan slides are finer
+	音量列のパンスライドはより細かい
+Offset past sample end stops the note
+	サンプル終端を越えるオフセットで音を止める
+Do not allow ModPlug extensions to X command
+	X コマンドの ModPlug 拡張を受け付けない
+Retrigger envelopes if there is a note delay with no note
+	ノートのないディレイでエンベロープを始め直す
+Lxx only sets the pan envelope position if the volume envelope's sustain flag is set
+	音量エンベロープにサステインがあるときだけ Lxx がパンを設定
+Portamento with instrument number applies volume settings of new sample, but not the new sample itself
+	インストゥルメント番号付きポルタメントは新サンプルの音量だけを使う
+No volume column memory
+	音量列にメモリなし
+Next pattern starts on the same row as the last E60 command
+	次のパターンは最後の E60 の行から始まる
+Keep processing faded channels for later portamento pickup
+	後のポルタメントのため消えたチャンネルを保つ
+Reload sample settings even if a note-off is placed next to an instrument number
+	インストゥルメント番号の隣がノートオフでもサンプル設定を読み直す
+Portamento with note delay next to it is ignored
+	ノートディレイの隣のポルタメントは無視
+Ignore out-of-range transposed notes
+	範囲外に移調されたノートを無視
+Bxx or Dxx on the same row as E6x terminates the loop
+	E6x の行の Bxx ・ Dxx はループを終える
+Portamento target is not reset with new notes
+	新しいノートはポルタメントの目標を保つ
+Sustain point at end of envelope loop stops the loop after release
+	ループ末尾のサステイン点は離した後にループを終える
+Txx behaves like in FT2
+	FT2 と同じ Txx
+Do not trigger notes with out-of-range note delay
+	ディレイが長すぎるノートは鳴らさない
+Use FT2's broken period handling
+	FT2 の誤った周期を使う
+Panning command with delayed note-off is ignored
+	遅らせたノートオフ付きのパンコマンドを無視
+FT2-style volume column handling if there is a note delay
+	ノートディレイ時の音量列を FT2 と同じに
+Round sample finetune to multiples of 8
+	サンプルの微調律を 8 の倍数に丸める
+Fade instrument on note-off when there is no volume envelope; instrument numbers reset note-off status
+	音量エンベロープがなければノートオフで減衰、インストゥルメント番号はノートオフを取り消す
+Lone instrument number after portamento within multi-sampled instrument sets the target sample's settings
+	ポルタメント後の単独のインストゥルメント番号は目標サンプルの設定を使う（複数サンプル）
+Note delays next to a row delay are repeated on every row repetition
+	行ディレイの隣のノートディレイは繰り返しごとに働く
+Emulate FT2/ProTracker tremolo ramp down / triangle waveform
+	トレモロの下降波と三角波を FT2/ProTracker と同じに
+Portamento Up and Down have separate effect memory
+	ポルタメント上と下のメモリを分ける
+Do not process any effects on muted S3M channels
+	ミュートした S3M チャンネルではエフェクトなし
+Most effects share the same memory
+	多くのエフェクトが一つのメモリを共有
+Portamento with instrument number applies volume settings of new sample, but not the new sample itself (GUS)
+	インストゥルメント番号付きポルタメントは新サンプルの音量だけを使う（GUS）
+Do not remember vibrato type in effect memory
+	ビブラートの種類をメモリに残さない
+Stop note when reaching the format's maximum note frequency
+	形式の最高周波数で音を止める
+Portamento immediately following an arpeggio effect continues at the last arpeggiated note
+	アルペジオ直後のポルタメントはその最後の音から始まる
+ProTracker one-shot loops
+	ProTracker のワンショットループ
+Ignore panning commands
+	パンコマンドを無視
+Enable on-the-fly sample swapping
+	鳴っている途中のサンプル切替
+Out-of-range note delay is played on next row
+	長すぎるノートディレイは次の行で鳴る
+Tempo changes are handled on second tick instead of first
+	テンポは最初でなく 2 番目のティックで変わる
+If the sustain point of the panning envelope is reached before key-off, it is never released
+	離す前に達したパンのサステイン点は解除されない
+Old volume envelope release node scaling behaviour
+	音量のリリース点の古い計算
+Beating OPL oscillators
+	OPL のうなりオシレーター
+Notes without instrument use the previous note's sample offset
+	インストゥルメント番号のないノートは前のノートのオフセットを使う
+Broken release node after sustain end behaviour
+	サステイン終点後のリリース点の不具合
+Delayed instrument-less notes should not recall volume and panning
+	遅らせたノートはインストゥルメント番号がなければ音量とパンを戻さない
+Full control over OPL notes after note-off
+	ノートオフ後も OPL の音を完全に制御
+Instrument number with note-off retriggers envelopes with Old Effects enabled
+	ノートオフ付きのインストゥルメント番号でエンベロープを始め直す（Old Effects）
+Reset VST volume on note-off
+	ノートオフで VST の音量を戻す
+Instruments / samples with forced panning do not override channel panning for following instruments / samples
+	インストゥルメント / サンプルの強制パンを後の音に引き継がない
+Bxx right of SBx terminates the loop in IT
+	IT では SBx より右の Bxx がループを終える
+Duplicate Sample Check requires same instrument, Duplicate Note Check uses pattern notes for comparison
+	サンプル重複判定は同じインストゥルメントが条件、ノート重複判定はパターンのノートを比べる
+New Note Action / Duplicate Note Action set to Note Off and Note Fade affect OPL notes like samples
+	NNA / DNA のノートオフとフェードが OPL にもサンプルと同様に効く
+Notes cannot be retriggered after they have been cut
+	カットした音は打ち直せない
+Enable on-the-fly sample swapping (SoundBlaster driver)
+	鳴っている途中のサンプル切替（SoundBlaster ドライバ）
+Retrigger (Qxy) affects OPL notes
+	リトリガー（Qxy）が OPL の音にも効く
+Do not reset OPL channel status at end of envelopes
+	エンベロープの終わりで OPL チャンネルをリセットしない
+OPL key-off sets note frequency to 0 Hz
+	OPL のキーオフは周波数を 0 Hz にする
+Send OPL key-off when triggering notes
+	発音時に OPL のキーオフを送る
+Tone Portamento direction resets after reaching portamento target from below
+	下から目標に達したらトーンポルタメントの向きを戻す
+Apply lower frequency limit
+	周波数の下限を適用
+Offset commands work without a note next to them
+	隣にノートがなくてもオフセットが効く
+Pitch / Pan Separation can be overridden by panning commands
+	パンコマンドをピッチ/パン分離より優先
+Use old imprecise ping-pong loop end calculation
+	往復ループ終端の古い不正確な計算
+Ignore tone portamento and fine pitch slides for instrument plugins
+	インストゥルメントプラグインのトーンポルタメントと細かいスライドを無視
+Ignore tone portamento for instrument plugins
+	インストゥルメントプラグインのトーンポルタメントを無視
+OPL notes with Tone Portamento are delayed until the next row
+	トーンポルタメント付きの OPL ノートを次の行まで遅らせる
+Reset filter on portamento if new note plays a different sample
+	ポルタメントでサンプルが変わるとフィルターを戻す
+Initial Last Note Memory of each channel is C-0 instead of No Note
+	各チャンネルの前の音の初期値を「なし」でなく C-0 にする
+Assume initial plugin MIDI program and bank number is 1
+	プラグインの初期 MIDI プログラムとバンクを 1 とみなす
+Portamento after note-off does not re-enable sample sustain loop
+	ノートオフ後のポルタメントでサステインループを再開しない
+Ignore pattern cell completely when trying to play unmapped instrument note
+	サンプルに割り当てのないノートならセル全体を無視
+Offset command with instrument number recalls offset with last note
+	インストゥルメント番号付きオフセットは前のノートの値を呼び出す
+New note without instrument number does not play looped samples from the start
+	インストゥルメント番号のない新しいノートはループするサンプルを先頭から鳴らさない
+MIDI notes can be sent to channel plugins
+	MIDI ノートをチャンネルのプラグインにも送る
+Parameters of conflicting volume and effect column portamento commands may overwrite each other
+	音量列とエフェクト列のポルタメントは互いに上書きできる
+Ignore combined fine slides (Kxy / Lxy)
+	組み合わせた細かいスライド（Kxy / Lxy）を無視
+Key-off before auto-vibrato sweep-in is complete resets auto-vibrato depth
+	立ち上がり終了前のキーオフで自動ビブラートの深さを戻す
+Report inaccurate PPQ position to VST plugins (like OpenMPT 1.31 and older)
+	VST に不正確な PPQ 位置を渡す（OpenMPT 1.31 以前と同じ）
+Plugin notes with New Note Action set to Continue are affected by note-offs (like OpenMPT 1.31 and older)
+	NNA「継続」のプラグイン音がノートオフに反応（OpenMPT 1.31 以前と同じ）
+Note-Off status does not influence Envelope Carry behaviour
+	ノートオフはエンベロープの継続に影響しない
+Offset effect memory is only updated when the command is next to a note
+	オフセットのメモリはノートの隣でだけ変わる
+Note Cut (SCx) resets note pitch and interacts with tone portamento + row delay
+	ノートカット（SCx）はピッチを戻し、ポルタメント +行ディレイにも効く
+Do not propagate volume column volume slide memory to regular effect column
+	音量スライドのメモリをエフェクト列に渡さない
+Stopped filter envelope is still applied even if its first tick has not been processed yet
+	止めたフィルターエンベロープを最初のティックの前でも適用
+Envelope Carry quirk in Compatible Gxx mode with portamento and instrument number
+	互換 Gxx のポルタメント +インストゥルメント番号でのエンベロープの癖
+full
+	最大
+silent
+	無音
