@@ -2953,8 +2953,8 @@ struct APU::Core
 	{
 		const DSample *sample = nullptr;
 		void Reset() override {}
-		bool Write(UINT32, UINT32, UINT32) override { return false; }
-		bool Read(UINT32 adr, UINT32 &val, UINT32) override
+		bool Write(xgm::UINT32, xgm::UINT32, xgm::UINT32) override { return false; }
+		bool Read(xgm::UINT32 adr, xgm::UINT32 &val, xgm::UINT32) override
 		{
 			const uint32 offset = (adr & 0xFFFF) - 0xC000;
 			val = (sample && offset < sample->data.size()) ? sample->data[offset] : 0;

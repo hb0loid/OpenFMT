@@ -95,6 +95,7 @@
 #
 #  NO_MINIZ=1       Do not fallback to miniz
 #  NO_MINIMP3=1     Do not fallback to minimp3
+#  NO_LAZYUSF2=1    Build without USF (Nintendo 64) support
 #  NO_STBVORBIS=1   Do not fallback to stb_vorbis
 #
 #  USE_ALLEGRO42=1  Use liballegro 4.2 (DJGPP only)
@@ -1562,6 +1563,86 @@ SOUNDLIB_TEST_CXX_SOURCES += \
 
 ifeq ($(HACK_ARCHIVE_SUPPORT),1)
 SOUNDLIB_CXX_SOURCES += $(sort $(wildcard unarchiver/*.cpp))
+endif
+
+include/emu2413/emu2413$(FLAVOUR_O).o : CFLAGS+=$(CFLAGS_SILENT)
+include/emu2413/emu2413.test$(FLAVOUR_O).o : CFLAGS+=$(CFLAGS_SILENT)
+SOUNDLIB_CXX_SOURCES += \
+ include/nsfplay/xgm/devices/Sound/nes_apu.cpp \
+ include/nsfplay/xgm/devices/Sound/nes_dmc.cpp \
+ include/ymfm/ymfm_adpcm.cpp \
+ include/ymfm/ymfm_opl.cpp \
+ include/ymfm/ymfm_opm.cpp \
+ include/ymfm/ymfm_opn.cpp \
+ include/ymfm/ymfm_opz.cpp \
+ include/ymfm/ymfm_pcm.cpp \
+ include/ymfm/ymfm_ssg.cpp \
+ 
+LIBOPENMPT_C_SOURCES += include/emu2413/emu2413.c
+LIBOPENMPTTEST_C_SOURCES += include/emu2413/emu2413.c
+
+# Same file list as build/lazyusf2.targets
+ifeq ($(NO_LAZYUSF2),1)
+SOUNDLIB_CXX_SOURCES := $(filter-out soundlib/Load_usf.cpp,$(SOUNDLIB_CXX_SOURCES))
+else
+include/lazyusf2/%$(FLAVOUR_O).o : CFLAGS+=$(CFLAGS_SILENT)
+include/lazyusf2/%$(FLAVOUR_O).o : CPPFLAGS+=-Iinclude/lazyusf2
+LAZYUSF2_C_SOURCES += \
+ include/lazyusf2/ai/ai_controller.c \
+ include/lazyusf2/api/callbacks.c \
+ include/lazyusf2/main/main.c \
+ include/lazyusf2/main/rom.c \
+ include/lazyusf2/main/savestates.c \
+ include/lazyusf2/main/util.c \
+ include/lazyusf2/memory/memory.c \
+ include/lazyusf2/pi/cart_rom.c \
+ include/lazyusf2/pi/pi_controller.c \
+ include/lazyusf2/r4300/cached_interp.c \
+ include/lazyusf2/r4300/cp0.c \
+ include/lazyusf2/r4300/cp1.c \
+ include/lazyusf2/r4300/empty_dynarec.c \
+ include/lazyusf2/r4300/exception.c \
+ include/lazyusf2/r4300/interupt.c \
+ include/lazyusf2/r4300/mi_controller.c \
+ include/lazyusf2/r4300/pure_interp.c \
+ include/lazyusf2/r4300/r4300.c \
+ include/lazyusf2/r4300/r4300_core.c \
+ include/lazyusf2/r4300/recomp.c \
+ include/lazyusf2/r4300/reset.c \
+ include/lazyusf2/r4300/tlb.c \
+ include/lazyusf2/rdp/rdp_core.c \
+ include/lazyusf2/ri/rdram.c \
+ include/lazyusf2/ri/rdram_detection_hack.c \
+ include/lazyusf2/ri/ri_controller.c \
+ include/lazyusf2/rsp/rsp_core.c \
+ include/lazyusf2/rsp_hle/alist.c \
+ include/lazyusf2/rsp_hle/alist_audio.c \
+ include/lazyusf2/rsp_hle/alist_naudio.c \
+ include/lazyusf2/rsp_hle/alist_nead.c \
+ include/lazyusf2/rsp_hle/audio.c \
+ include/lazyusf2/rsp_hle/cicx105.c \
+ include/lazyusf2/rsp_hle/hle.c \
+ include/lazyusf2/rsp_hle/hvqm.c \
+ include/lazyusf2/rsp_hle/jpeg.c \
+ include/lazyusf2/rsp_hle/memory.c \
+ include/lazyusf2/rsp_hle/mp3.c \
+ include/lazyusf2/rsp_hle/musyx.c \
+ include/lazyusf2/rsp_hle/plugin.c \
+ include/lazyusf2/rsp_hle/re2.c \
+ include/lazyusf2/rsp_lle/rsp.c \
+ include/lazyusf2/si/cic.c \
+ include/lazyusf2/si/game_controller.c \
+ include/lazyusf2/si/n64_cic_nus_6105.c \
+ include/lazyusf2/si/pif.c \
+ include/lazyusf2/si/si_controller.c \
+ include/lazyusf2/usf/barray.c \
+ include/lazyusf2/usf/resampler.c \
+ include/lazyusf2/usf/usf.c \
+ include/lazyusf2/vi/vi_controller.c \
+ 
+LIBOPENMPT_C_SOURCES += $(LAZYUSF2_C_SOURCES)
+LIBOPENMPTTEST_C_SOURCES += $(LAZYUSF2_C_SOURCES)
+CPPFLAGS += -DMPT_WITH_LAZYUSF2
 endif
 
 LIBOPENMPT_CXX_SOURCES += \
