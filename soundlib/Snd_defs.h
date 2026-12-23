@@ -114,6 +114,7 @@ enum MODTYPE
 	MOD_TYPE_SFX  = 0x20000000,
 
 	MOD_TYPE_MOD_PC = MOD_TYPE_MOD | MOD_TYPE_XM,
+	MOD_TYPE_FMT = MOD_TYPE_MPT | MOD_TYPE_XM,  // OpenFMT song: MPTM inside (GetType() stays MOD_TYPE_MPT), only for choosing the format
 };
 DECLARE_FLAGSET(MODTYPE)
 

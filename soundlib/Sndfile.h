@@ -684,7 +684,7 @@ public:
 	// Таймлайн: сегменты пианоролла рядом с дорожкой паттернов (первой последовательностью).
 	// Менять только под CriticalSection.
 	Timeline::Data m_timeline;
-	bool m_timelineFile = false;    // песня открыта из .fmt с таймлайном
+	bool m_timelineFile = false;    // песня хранится в .fmt и без таймлайна
 	bool m_timelineSilent = false;  // экспорт отдельных каналов
 	bool m_timelineOnly = false;    // экспорт одного таймлайна: каналы песни заглушены, его паттерны — нет
 	void SwapTimeline(Timeline::Data &data);

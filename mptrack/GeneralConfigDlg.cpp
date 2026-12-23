@@ -107,6 +107,7 @@ BOOL COptionsGeneral::OnInitDialog()
 		const TCHAR *str;
 	} formats[] =
 	{
+		{ MOD_TYPE_FMT, _T("FMT") },
 		{ MOD_TYPE_MOD, _T("MOD (Amiga)") },
 		{ MOD_TYPE_MOD_PC, _T("MOD (PC)")},
 		{ MOD_TYPE_XM, _T("XM") },

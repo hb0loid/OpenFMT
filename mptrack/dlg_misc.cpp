@@ -82,6 +82,7 @@ BOOL CModTypeDlg::OnInitDialog()
 {
 	DialogBase::OnInitDialog();
 	m_nType = sndFile.GetBestSaveFormat();
+	m_fmt = sndFile.NeedsFmt();
 	m_nChannels = sndFile.GetNumChannels();
 	m_tempoSwing = sndFile.m_tempoSwing;
 	m_playBehaviour = sndFile.m_playBehaviour;
@@ -94,12 +95,13 @@ BOOL CModTypeDlg::OnInitDialog()
 	m_TypeBox.SetItemData(m_TypeBox.AddString(_T("FastTracker XM")), MOD_TYPE_XM);
 	m_TypeBox.SetItemData(m_TypeBox.AddString(_T("Impulse Tracker IT")), MOD_TYPE_IT);
 	m_TypeBox.SetItemData(m_TypeBox.AddString(_T("OpenMPT MPTM")), MOD_TYPE_MPT);
+	m_TypeBox.SetItemData(m_TypeBox.AddString(_T("OpenFMT FMT")), MOD_TYPE_FMT);
 	switch(m_nType)
 	{
 	case MOD_TYPE_S3M:	m_TypeBox.SetCurSel(1); break;
 	case MOD_TYPE_XM:	m_TypeBox.SetCurSel(2); break;
 	case MOD_TYPE_IT:	m_TypeBox.SetCurSel(3); break;
-	case MOD_TYPE_MPT:	m_TypeBox.SetCurSel(4); break;
+	case MOD_TYPE_MPT:	m_TypeBox.SetCurSel(m_fmt ? 5 : 4); break;
 	default:			m_TypeBox.SetCurSel(0); break;
 	}
 
@@ -154,9 +156,16 @@ CString CModTypeDlg::FormatVersionNumber(Version version)
 }
 
 
+MODTYPE CModTypeDlg::SelectedType() const
+{
+	const auto type = static_cast<MODTYPE>(m_TypeBox.GetItemData(m_TypeBox.GetCurSel()));
+	return type == MOD_TYPE_FMT ? MOD_TYPE_MPT : type;
+}
+
+
 void CModTypeDlg::UpdateChannelCBox()
 {
-	const MODTYPE type = static_cast<MODTYPE>(m_TypeBox.GetItemData(m_TypeBox.GetCurSel()));
+	const MODTYPE type = SelectedType();
 	CHANNELINDEX currChanSel = static_cast<CHANNELINDEX>(m_ChannelsBox.GetItemData(m_ChannelsBox.GetCurSel()));
 	const CHANNELINDEX minChans = CSoundFile::GetModSpecifications(type).channelsMin;
 	const CHANNELINDEX maxChans = CSoundFile::GetModSpecifications(type).channelsMax;
@@ -184,7 +193,7 @@ void CModTypeDlg::UpdateChannelCBox()
 
 void CModTypeDlg::UpdateDialog()
 {
-	m_nType = static_cast<MODTYPE>(m_TypeBox.GetItemData(m_TypeBox.GetCurSel()));
+	m_nType = SelectedType();
 
 	UpdateChannelCBox();
 
@@ -388,7 +397,7 @@ bool CModTypeDlg::VerifyData()
 	}
 
 	int sel = static_cast<int>(m_ChannelsBox.GetItemData(m_ChannelsBox.GetCurSel()));
-	MODTYPE type = static_cast<MODTYPE>(m_TypeBox.GetItemData(m_TypeBox.GetCurSel()));
+	MODTYPE type = SelectedType();
 
 	CHANNELINDEX maxChans = CSoundFile::GetModSpecifications(type).channelsMax;
 
@@ -418,7 +427,8 @@ void CModTypeDlg::OnOK()
 	int sel = m_TypeBox.GetCurSel();
 	if (sel >= 0)
 	{
-		m_nType = static_cast<MODTYPE>(m_TypeBox.GetItemData(sel));
+		m_nType = SelectedType();
+		m_fmt = static_cast<MODTYPE>(m_TypeBox.GetItemData(sel)) == MOD_TYPE_FMT;
 	}
 	const auto &newModSpecs = sndFile.GetModSpecifications(m_nType);
 

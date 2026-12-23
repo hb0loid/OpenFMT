@@ -92,7 +92,11 @@ bool CModDoc::ChangeModType(MODTYPE nNewType)
 
 	const MODTYPE nOldType = m_SndFile.GetType();
 	
-	if(nNewType == nOldType)
+	// .fmt — это MPTM внутри: ноты и инструменты не меняются, только сам файл.
+	const bool toFmt = (nNewType == MOD_TYPE_FMT);
+	if(toFmt)
+		nNewType = MOD_TYPE_MPT;
+	if(nNewType == nOldType && (nNewType != MOD_TYPE_MPT || toFmt == m_SndFile.NeedsFmt()))
 		return true;
 
 	const bool oldTypeIsXM = (nOldType == MOD_TYPE_XM),
@@ -108,10 +112,10 @@ bool CModDoc::ChangeModType(MODTYPE nNewType)
 
 	const CModSpecifications &specs = m_SndFile.GetModSpecifications(nNewType);
 
-	if(oldTypeIsMPT && !m_SndFile.m_timeline.clips.empty()
+	if(oldTypeIsMPT && !toFmt && !m_SndFile.m_timeline.clips.empty()
 		&& Reporting::Confirm("This format has no timeline. All timeline segments and graphs will be removed.\nDo you want to continue?", "Warning") != cnfYes)
 		return false;
-	if(oldTypeIsMPT)
+	if(oldTypeIsMPT && !toFmt)
 	{
 		CriticalSection cs;
 		m_SndFile.StopTimelineNotes();
@@ -119,6 +123,14 @@ bool CModDoc::ChangeModType(MODTYPE nNewType)
 		m_SndFile.m_timeline = {};
 		m_SndFile.UpdateTimelineChannels(true);
 		m_SndFile.m_timelineFile = false;
+	}
+	if(nNewType == nOldType)
+	{
+		m_SndFile.m_timelineFile = toFmt;
+		ChangeFileExtension();
+		SetModified();
+		UpdateAllViews(nullptr, GeneralHint().General().ModType());
+		return true;
 	}
 
 	// Check if conversion to 64 rows is necessary
@@ -604,7 +616,8 @@ bool CModDoc::ChangeModType(MODTYPE nNewType)
 		order.SetDefaultSpeed(Clamp(order.GetDefaultSpeed(), specs.speedMin, specs.speedMax));
 	}
 
-	ChangeFileExtension(nNewType);
+	m_SndFile.m_timelineFile = toFmt;
+	ChangeFileExtension();
 
 	for(INSTRUMENTINDEX i = 1; i <= m_SndFile.GetNumInstruments(); i++) if(m_SndFile.Instruments[i] != nullptr)
 	{

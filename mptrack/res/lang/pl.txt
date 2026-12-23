@@ -772,6 +772,7 @@ Resampling
 		Resampling
 Initial Tempo
 	Tempo początkowe
+		Tempo
 Tap
 	Wystukaj
 Ticks/Row
@@ -7759,3 +7760,5 @@ Sharp
 	Ostry
 Fade In
 	&Narastanie
+OpenFMT Song
+	Utwór OpenFMT

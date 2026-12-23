@@ -7752,3 +7752,5 @@ Sharp
 	Raide
 Fade In
 	&Apparition
+OpenFMT Song
+	Morceau OpenFMT

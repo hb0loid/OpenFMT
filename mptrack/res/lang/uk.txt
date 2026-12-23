@@ -7877,3 +7877,5 @@ Sharp
 	Різка
 Fade In
 	&Наростання
+OpenFMT Song
+	Пісня OpenFMT

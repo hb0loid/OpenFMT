@@ -83,6 +83,8 @@ mpt::ustring SettingsModTypeToString(MODTYPE modtype)
 {
 	if(modtype == MOD_TYPE_MOD_PC)
 		return UL_("mod-pc");
+	else if(modtype == MOD_TYPE_FMT)
+		return UL_("fmt");
 	else
 		return CSoundFile::GetModSpecifications(modtype).GetFileExtension();
 }
@@ -91,6 +93,8 @@ MODTYPE SettingsStringToModType(const mpt::ustring &str)
 {
 	if(str == UL_("mod-pc"))
 		return MOD_TYPE_MOD_PC;
+	else if(str == UL_("fmt"))
+		return MOD_TYPE_FMT;
 	else
 		return CModSpecifications::ExtensionToType(str);
 }
@@ -215,7 +219,7 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 	, oscilloscopeLevel(conf, UL_("Display"), UL_("OscilloscopeLevel"), true)
 	, quickStartGroupsCollapsed(conf, UL_("Display"), UL_("QuickStartGroupsExpanded"), 0)
 	// Misc
-	, defaultModType(conf, UL_("Misc"), UL_("DefaultModType"), MOD_TYPE_IT)
+	, defaultModType(conf, UL_("Misc"), UL_("DefaultModType"), MOD_TYPE_FMT)
 	, defaultNewFileAction(conf, UL_("Misc"), UL_("DefaultNewFileAction"), nfDefaultFormat)
 	, DefaultPlugVolumeHandling(conf, UL_("Misc"), UL_("DefaultPlugVolumeHandling"), PLUGIN_VOLUMEHANDLING_IGNORE)
 	, autoApplySmoothFT2Ramping(conf, UL_("Misc"), UL_("SmoothFT2Ramping"), false)
@@ -670,7 +674,7 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 	// Misc
 	if(defaultModType == MOD_TYPE_NONE)
 	{
-		defaultModType = MOD_TYPE_IT;
+		defaultModType = MOD_TYPE_FMT;
 	}
 
 	// MIDI Settings

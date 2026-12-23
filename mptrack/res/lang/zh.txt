@@ -7730,3 +7730,5 @@ Sharp
 	陡峭
 Fade In
 	淡入(&I)
+OpenFMT Song
+	OpenFMT 歌曲

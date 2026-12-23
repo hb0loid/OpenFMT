@@ -226,7 +226,7 @@ public:
 
 // operations
 public:
-	bool ChangeModType(MODTYPE wType);
+	bool ChangeModType(MODTYPE wType);  // MOD_TYPE_FMT — песня OpenFMT, MOD_TYPE_MPT — обычный MPTM
 
 	bool ChangeNumChannels(CHANNELINDEX nNewChannels, const bool showCancelInRemoveDlg = true);
 	bool RemoveChannels(const std::vector<bool> &keepMask, bool verbose = false);
@@ -518,7 +518,7 @@ public:
 	DECLARE_MESSAGE_MAP()
 private:
 
-	void ChangeFileExtension(MODTYPE nNewType);
+	void ChangeFileExtension();
 	CHANNELINDEX FindAvailableChannel() const;
 };
 

@@ -1366,6 +1366,7 @@
 #define ID_VIEW_EDITHISTORY             44452
 #define ID_VIEW_PIANOROLL               44681
 #define ID_VIEW_TIMELINE                44689
+#define ID_NEW_FMT                      44690
 #define ID_SAMPLE_GRID                  44453
 #define ID_SAMPLE_QUICKFADE             44454
 #define ID_EDIT_MIXPASTE_ITSTYLE        44455
@@ -1431,7 +1432,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        553
-#define _APS_NEXT_COMMAND_VALUE         44690
+#define _APS_NEXT_COMMAND_VALUE         44691
 #define _APS_NEXT_CONTROL_VALUE         2673
 #define _APS_NEXT_SYMED_VALUE           901
 #endif

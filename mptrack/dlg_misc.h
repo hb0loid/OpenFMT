@@ -35,12 +35,14 @@ public:
 	TempoSwing m_tempoSwing;
 	PlayBehaviourSet m_playBehaviour;
 	CHANNELINDEX m_nChannels = 0;
-	MODTYPE m_nType = MOD_TYPE_NONE;
+	MODTYPE m_nType = MOD_TYPE_NONE;  // у песни OpenFMT — MOD_TYPE_MPT
+	bool m_fmt = false;
 	bool m_showWarning = false;
 	bool m_initialized = false;
 
 public:
 	CModTypeDlg(CSoundFile &sf, CWnd *parent);
+	MODTYPE ChosenFormat() const { return m_fmt ? MOD_TYPE_FMT : m_nType; }
 	bool VerifyData();
 	void UpdateDialog();
 	void OnPTModeChanged();
@@ -50,6 +52,7 @@ public:
 	void OnDefaultBehaviour();
 
 protected:
+	MODTYPE SelectedType() const;
 	void UpdateChannelCBox();
 	CString FormatVersionNumber(Version version);
 

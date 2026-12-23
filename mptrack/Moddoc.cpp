@@ -424,7 +424,7 @@ mpt::ustring CModDoc::GetSaveExtension() const
 
 bool CModDoc::SaveFile(const mpt::PathString &filename, bool allowRelativeSamplePaths)
 {
-	// Чипы живут только в MPTM. Подпись .fmt получает только песня с таймлайном.
+	// Чипы живут только в MPTM.
 	const bool fmt = m_SndFile.NeedsFmt();
 	if(m_SndFile.HasNativeChipSamples() && m_SndFile.GetType() != MOD_TYPE_MPT)
 		return false;
@@ -545,8 +545,8 @@ BOOL CModDoc::DoSave(const mpt::PathString &filename, bool setPath)
 	const mpt::PathString docFileName = GetPathNameMpt();
 	const bool hasNativeChips = m_SndFile.HasNativeChipSamples();
 	const bool isMPT = m_SndFile.GetType() == MOD_TYPE_MPT;
-	// Песня с таймлайном — .fmt, остальные модули (и с чипами) — обычный MPTM.
-	// Старый .fmt открывается, но сохраняется уже как .mptm; когда расширение
+	// Песня OpenFMT и любая песня с таймлайном — .fmt, остальные модули (и с чипами) — обычный MPTM.
+	// Старый .fmt (до таймлайна) открывается, но сохраняется уже как .mptm; когда расширение
 	// документа меняется, спрашиваем имя.
 	const mpt::ustring defaultExtension = GetSaveExtension();
 
@@ -684,7 +684,8 @@ void CModDoc::OnAppendModule()
 void CModDoc::InitializeMod()
 {
 	const auto defaultType = CTrackApp::GetDefaultDocType();
-	m_SndFile.ChangeModTypeTo((defaultType == MOD_TYPE_MOD_PC) ? MOD_TYPE_MOD : defaultType);
+	m_SndFile.ChangeModTypeTo((defaultType == MOD_TYPE_MOD_PC) ? MOD_TYPE_MOD : (defaultType == MOD_TYPE_FMT) ? MOD_TYPE_MPT : defaultType);
+	m_SndFile.m_timelineFile = (defaultType == MOD_TYPE_FMT);
 
 	theApp.GetDefaultMidiMacro(m_SndFile.m_MidiCfg);
 	m_SndFile.m_SongFlags.set(SONG_LINEARSLIDES & m_SndFile.GetModSpecifications().songFlags);
@@ -695,6 +696,7 @@ void CModDoc::InitializeMod()
 		m_SndFile.ChnSettings.resize(4);
 		break;
 	case MOD_TYPE_MOD_PC:
+	case MOD_TYPE_FMT:
 		m_SndFile.ChnSettings.resize(8);
 		break;
 	case MOD_TYPE_S3M:
@@ -758,6 +760,7 @@ void CModDoc::InitializeMod()
 	}
 
 	m_SndFile.m_songArtist = TrackerSettings::Instance().defaultArtist;
+	m_SndFile.m_openFMTCreatedWith = OPENFMT_VERSION_A;
 
 	m_SndFile.ResetPlayPos();
 }
@@ -2936,7 +2939,7 @@ void CModDoc::SetLoopSong(bool loop)
 }
 
 
-void CModDoc::ChangeFileExtension(MODTYPE nNewType)
+void CModDoc::ChangeFileExtension()
 {
 	//Not making path if path is empty(case only(?) for new file)
 	if(!GetPathNameMpt().empty())
@@ -2958,7 +2961,7 @@ void CModDoc::ChangeFileExtension(MODTYPE nNewType)
 			newPath += fname;
 		}
 
-		newPath += P_(".") + mpt::PathString::FromUnicode(CSoundFile::GetModSpecifications(nNewType).GetFileExtension());
+		newPath += P_(".") + mpt::PathString::FromUnicode(GetSaveExtension());
 
 		// Forcing save dialog to appear after extension change - otherwise unnotified file overwriting may occur.
 		m_ShowSavedialog = true;
@@ -3030,11 +3033,8 @@ void CModDoc::OnSongProperties()
 	{
 		UpdateAllViews(nullptr, GeneralHint().General());
 		ScopedLogCapturer logcapturer(*this, _T("Conversion Status"));
-		if(dlg.m_nType != GetModType())
-		{
-			if(!ChangeModType(dlg.m_nType))
-				return;
-		}
+		if(!ChangeModType(dlg.ChosenFormat()))
+			return;
 
 		CHANNELINDEX newChannels = Clamp(dlg.m_nChannels, m_SndFile.GetModSpecifications().channelsMin, m_SndFile.GetModSpecifications().channelsMax);
 		if(newChannels != GetNumChannels())

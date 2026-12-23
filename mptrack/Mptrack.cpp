@@ -663,7 +663,7 @@ size_t CTrackApp::AddScannedDLSBanks()
 /////////////////////////////////////////////////////////////////////////////
 // CTrackApp
 
-MODTYPE CTrackApp::m_nDefaultDocType = MOD_TYPE_IT;
+MODTYPE CTrackApp::m_nDefaultDocType = MOD_TYPE_FMT;
 
 BEGIN_MESSAGE_MAP(CTrackApp, CWinApp)
 	//{{AFX_MSG_MAP(CTrackApp)
@@ -673,6 +673,7 @@ BEGIN_MESSAGE_MAP(CTrackApp, CWinApp)
 	ON_COMMAND(ID_FILE_NEWS3M,    &CTrackApp::OnFileNewS3M)
 	ON_COMMAND(ID_FILE_NEWXM,     &CTrackApp::OnFileNewXM)
 	ON_COMMAND(ID_FILE_NEWIT,     &CTrackApp::OnFileNewIT)
+	ON_COMMAND(ID_NEW_FMT,        &CTrackApp::OnFileNewFMT)
 	ON_COMMAND(ID_NEW_MPT,        &CTrackApp::OnFileNewMPT)
 	ON_COMMAND(ID_NEW_FAMITRACKER, &CTrackApp::OnFileNewFamiTracker)
 	ON_COMMAND(ID_FILE_OPEN,      &CTrackApp::OnFileOpen)
@@ -1902,7 +1903,7 @@ void CTrackApp::OnFileNewFamiTracker()
 	NewFamiTrackerSong song;
 	if(!AskNewFamiTrackerSong(CMainFrame::GetMainFrame(), song))
 		return;
-	if(CModDoc *modDoc = NewDocument(MOD_TYPE_MPT))
+	if(CModDoc *modDoc = NewDocument(MOD_TYPE_FMT))
 		SetupFamiTrackerSong(*modDoc, song);
 }
 
@@ -1937,7 +1938,7 @@ CModDoc *CTrackApp::NewDocument(MODTYPE newType)
 		CModDoc *pModDoc = CMainFrame::GetMainFrame()->GetActiveDoc();
 		if(pModDoc != nullptr && TrackerSettings::Instance().defaultNewFileAction == nfSameAsCurrent)
 		{
-			newType = pModDoc->GetSoundFile().GetBestSaveFormat();
+			newType = pModDoc->GetSoundFile().NeedsFmt() ? MOD_TYPE_FMT : pModDoc->GetSoundFile().GetBestSaveFormat();
 		}
 	}
 

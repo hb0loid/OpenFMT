@@ -495,7 +495,7 @@ bool CTimelineWnd::EnsureFormat()
 		return true;
 	if(Reporting::Confirm(_T("Timeline segments need the OpenFMT song format (.fmt).\nConvert this module?"), _T("Timeline"), false, false, this) != cnfYes)
 		return false;
-	if(!m_doc.ChangeModType(MOD_TYPE_MPT))
+	if(!m_doc.ChangeModType(MOD_TYPE_FMT))
 		return false;
 	Rebuild();
 	return true;

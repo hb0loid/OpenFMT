@@ -687,6 +687,61 @@ void PaintMessageBoxFooter(HWND window)
 	ReleaseDC(window, dc);
 }
 
+// Отключённую надпись Windows рисует «вдавленной»: белая тень со сдвигом на
+// пиксель. На тёмном фоне буквы сливаются. Рисуем её сами, просто приглушённой.
+bool IsDisabledLabel(HWND window)
+{
+	if(IsWindowEnabled(window))
+		return false;
+	switch(GetWindowLongPtrW(window, GWL_STYLE) & SS_TYPEMASK)
+	{
+	case SS_LEFT:
+	case SS_CENTER:
+	case SS_RIGHT:
+	case SS_SIMPLE:
+	case SS_LEFTNOWORDWRAP:
+		return true;
+	default:
+		return false;
+	}
+}
+
+void DrawDisabledLabel(HWND window, HDC dc)
+{
+	RECT rect{};
+	GetClientRect(window, &rect);
+	const int saved = SaveDC(dc);
+	if(const auto font = reinterpret_cast<HFONT>(SendMessageW(window, WM_GETFONT, 0, 0)))
+		SelectObject(dc, font);
+	const auto background = reinterpret_cast<HBRUSH>(SendMessageW(GetParent(window), WM_CTLCOLORSTATIC, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(window)));
+	FillRect(dc, &rect, background ? background : Brush(COLOR_BTNFACE));
+	SetBkMode(dc, TRANSPARENT);
+	SetTextColor(dc, Muted);
+	std::wstring text(static_cast<size_t>(GetWindowTextLengthW(window)) + 1, L'\0');
+	GetWindowTextW(window, text.data(), static_cast<int>(text.size()));
+	const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+	const LONG_PTR type = style & SS_TYPEMASK;
+	UINT format = DT_EXPANDTABS;
+	if(type == SS_CENTER)
+		format |= DT_CENTER;
+	else if(type == SS_RIGHT)
+		format |= DT_RIGHT;
+	if(type == SS_SIMPLE)
+		format |= DT_SINGLELINE;
+	else if(type != SS_LEFTNOWORDWRAP)
+		format |= DT_WORDBREAK;
+	if(style & SS_CENTERIMAGE)
+		format |= DT_SINGLELINE | DT_VCENTER;
+	if(style & SS_ELLIPSISMASK)
+		format |= DT_SINGLELINE | DT_END_ELLIPSIS;
+	if(style & SS_NOPREFIX)
+		format |= DT_NOPREFIX;
+	else if(SendMessageW(window, WM_QUERYUISTATE, 0, 0) & UISF_HIDEACCEL)
+		format |= DT_HIDEPREFIX;
+	DrawTextW(dc, text.c_str(), -1, &rect, format);
+	RestoreDC(dc, saved);
+}
+
 void DrawUpDown(HWND window, HDC dc)
 {
 	RECT client{};
@@ -1208,6 +1263,15 @@ LRESULT CALLBACK DarkProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam, U
 				DrawComboFrame(window);
 			return result;
 		}
+		if(kind == 10 && IsDisabledLabel(window))
+		{
+			PAINTSTRUCT paint{};
+			const HDC dc = msg == WM_PAINT ? BeginPaint(window, &paint) : reinterpret_cast<HDC>(wParam);
+			DrawDisabledLabel(window, dc);
+			if(msg == WM_PAINT)
+				EndPaint(window, &paint);
+			return 0;
+		}
 		if(kind == 7)
 		{
 			PAINTSTRUCT paint{};
@@ -1479,6 +1543,9 @@ LRESULT CALLBACK DarkProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam, U
 	}
 	if((kind == 7 || kind == 9) && (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_MOUSEMOVE || msg == WM_MOUSELEAVE || msg == WM_ENABLE || msg == WM_SETFOCUS || msg == WM_KILLFOCUS))
 		InvalidateRect(window, nullptr, FALSE);
+	// Новый текст и выключение надпись рисует сразу, мимо WM_PAINT.
+	if(kind == 10 && (msg == WM_ENABLE || msg == WM_SETTEXT || msg == WM_SETFONT) && IsDisabledLabel(window))
+		InvalidateRect(window, nullptr, FALSE);
 	if((kind == 2 || kind == 7 || kind == 9) && msg == WM_MOUSEMOVE)
 	{
 		TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0};
@@ -1524,6 +1591,8 @@ void Apply(HWND window)
 		kind = 8;
 	else if(ClassIs(window, L"ComboBox"))
 		kind = 9;
+	else if(ClassIs(window, L"Static"))
+		kind = 10;
 	else if(ClassIs(window, L"#32770") || ClassIs(window, L"ReBarWindow32")
 		|| (GetDlgCtrlID(window) >= AFX_IDW_DOCKBAR_TOP && GetDlgCtrlID(window) <= AFX_IDW_DOCKBAR_RIGHT))
 		kind = 4;

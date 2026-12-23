@@ -7746,3 +7746,5 @@ Sharp
 	Brusca
 Fade In
 	Fade &in
+OpenFMT Song
+	Música do OpenFMT
