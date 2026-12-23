@@ -1577,6 +1577,9 @@ void Apply(HWND window)
 		// Полосы прокрутки окна берут его тему: самодельные окна (список
 		// паттернов, редакторы) и вложенные диалоги (вкладка General).
 		SetWindowTheme(window, L"DarkMode_Explorer", nullptr);
+	} else if(ClassIs(window, TOOLTIPS_CLASSW))
+	{
+		SetWindowTheme(window, L"DarkMode_Explorer", nullptr);
 	} else if(ClassIs(window, L"ReBarWindow32"))
 	{
 		SetWindowTheme(window, L"", L"");

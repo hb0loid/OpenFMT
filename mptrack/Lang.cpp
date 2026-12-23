@@ -164,7 +164,8 @@ bool LookupExact(const std::wstring &text, std::wstring &result)
 }
 
 
-bool LookupTemplate(const std::wstring &text, std::wstring &result)
+// brackets: только шаблоны, в которых скобка — часть самой записи.
+bool LookupTemplate(const std::wstring &text, std::wstring &result, bool brackets = false)
 {
 	for(const wchar_t key : {text.front(), L'\0'})
 	{
@@ -172,6 +173,8 @@ bool LookupTemplate(const std::wstring &text, std::wstring &result)
 		{
 			for(const auto &tmpl : found->second)
 			{
+				if(brackets && std::none_of(tmpl.parts.begin(), tmpl.parts.end(), [](const auto &part) { return part.find(L'(') != part.npos; }))
+					continue;
 				result.clear();
 				if(MatchTemplate(tmpl, text, result))
 					return true;
@@ -226,10 +229,11 @@ bool Translate(std::wstring_view source, std::wstring &result)
 		result.append(text, tail + 1);
 		return true;
 	}
-	if(LookupTemplate(text, result))
+	if(LookupTemplate(text, result, true))
 		return true;
 
-	// Подсказка с сочетанием клавиш в скобках
+	// Подсказка с сочетанием клавиш в скобках. До остальных шаблонов: «Pattern {}»
+	// забрал бы и «Pattern Properties (Shift+Alt+P)».
 	if(const size_t bracket = text.rfind(L" ("); bracket != std::wstring::npos && bracket > begin && text[end - 1] == L')'
 		&& LookupExact(text.substr(begin, bracket - begin), result))
 	{
@@ -237,6 +241,8 @@ bool Translate(std::wstring_view source, std::wstring &result)
 		result.append(text, bracket);
 		return true;
 	}
+	if(LookupTemplate(text, result))
+		return true;
 
 	// Сообщение, собранное из нескольких строк
 	if(text.find(L'\n') == std::wstring::npos)
