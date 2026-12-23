@@ -6020,6 +6020,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		smpl.Initialize(MOD_TYPE_MPT);
 		smpl.nLength = length;
 		smpl.nC5Speed = std::clamp<uint32>(rate, 1000, 96000);
+		// Панорама ЦАПа только отключает сторону, другая громче не становится.
+		// На центре chipPanning вдвое громче обычной панорамы — отсюда половина.
+		smpl.chipPanning = true;
+		smpl.nGlobalVol = 32;
 		if(loop)
 		{
 			smpl.nLoopStart = 0;

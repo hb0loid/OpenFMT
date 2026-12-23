@@ -4911,9 +4911,9 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							// панорама (00 — лево, 80 — центр, FF — право).
 							const unsigned l = value >> 4, r = value & 15;
 							auto pan = static_cast<uint8>(fx == 0x80 ? value : (l || r) ? (r * 255 + (l + r) / 2) / (l + r) : 128);
-							if(voice == FurVoice::OPL || voice == FurVoice::OPLDrum)
+							if(voice == FurVoice::OPL || voice == FurVoice::OPLDrum || song.IsDAC(c))
 							{
-								// OPL3 знает только «левая есть / правая есть» (opl.cpp,
+								// OPL3 (и ЦАП YM2612) знает только «левая есть / правая есть» (opl.cpp,
 								// DIV_CMD_PANNING): 08F1 у Furnace звучит в обе стороны, а
 								// 80xx уходит в одну сторону лишь на 00 и FF.
 								const bool left = fx == 0x80 ? value < 255 : (l > 0 || !r);
@@ -5732,6 +5732,31 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 				{
 					if(smp > 0 && smp <= GetNumSamples())
 						Samples[smp].chipPanning = true;
+				}
+			}
+		}
+	}
+	// Панорама ЦАПа YM2612 только отключает сторону, другая громче не становится.
+	// На центре chipPanning вдвое громче обычной панорамы — отсюда половина.
+	for(CHANNELINDEX c = 0; c < voices.size(); c++)
+	{
+		if(!song.IsDAC(c))
+			continue;
+		for(PATTERNINDEX pat = 0; pat < Patterns.Size(); pat++)
+		{
+			if(!Patterns.IsValidPat(pat) || c >= Patterns[pat].GetNumChannels())
+				continue;
+			for(ROWINDEX row = 0; row < Patterns[pat].GetNumRows(); row++)
+			{
+				const ModCommand &m = *Patterns[pat].GetpModCommand(row, c);
+				if(!m.instr || m.instr > GetNumInstruments() || Instruments[m.instr] == nullptr)
+					continue;
+				for(SAMPLEINDEX smp : Instruments[m.instr]->Keyboard)
+				{
+					if(!smp || smp > GetNumSamples() || Samples[smp].uFlags[CHN_ADLIB] || Samples[smp].chipPanning)
+						continue;
+					Samples[smp].chipPanning = true;
+					Samples[smp].nGlobalVol = (Samples[smp].nGlobalVol + 1) / 2;
 				}
 			}
 		}
