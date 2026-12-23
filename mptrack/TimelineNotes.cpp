@@ -18,6 +18,7 @@
 #include "Reporting.h"
 #include "resource.h"
 #include "UpdateHints.h"
+#include "../soundlib/FamiTracker.h"
 #include "../soundlib/MIDIEvents.h"
 #include "../soundlib/mod_specifications.h"
 
@@ -1162,7 +1163,10 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	CRect hint = bar;
 	hint.left = ToolRect(ToolGhosts).right + S(12);
 	hint.right -= S(8);
-	DrawText(dc, m_pitchMode ? _T("Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.")
+	if(NeedsPatterns(part.instrument))
+		DrawText(dc, _T("FamiTracker instruments sound only in patterns. Pick another instrument or a sample."), hint, RGB(222, 110, 98), DT_RIGHT);
+	else
+		DrawText(dc, m_pitchMode ? _T("Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.")
 		: _T("Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu."), hint, Dim, DT_RIGHT);
 
 	const int keys = ruler.left, left = EditorLeft();
@@ -1366,6 +1370,23 @@ void CTimelineWnd::SetKeys(bool on)
 }
 
 
+// Инструменты FamiTracker играет сам чип по паттернам: нотам таймлайна он голосов не даёт.
+bool CTimelineWnd::NeedsPatterns(INSTRUMENTINDEX instrument) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	if(!sndFile.m_famiTracker || !instrument)
+		return false;
+	SAMPLEINDEX sample = instrument;
+	if(sndFile.GetNumInstruments())
+	{
+		if(instrument > sndFile.GetNumInstruments() || !sndFile.Instruments[instrument])
+			return false;
+		sample = sndFile.Instruments[instrument]->Keyboard[NOTE_MIDDLEC - NOTE_MIN];
+	}
+	return sample >= 1 && sample <= FamiTracker::MaxInstruments && sndFile.m_famiTracker->instruments[sample - 1];
+}
+
+
 // Нота этой клавиши в раскладке редактора паттернов.
 int CTimelineWnd::KeyNote(UINT key) const
 {
@@ -1398,7 +1419,7 @@ void CTimelineWnd::KeyDown(int id, uint8 note, int volume)
 	if(volume >= 0)
 		params.Volume(volume);
 	key.channel = m_doc.PlayNote(params);
-	key.beat = m_keys ? PlayBeat() : -1;
+	key.beat = key.last = m_keys ? PlayBeat() : -1;
 	if(m_keys && key.beat < 0 && m_drag == Drag::None)
 	{
 		if(!m_chord)
@@ -1414,15 +1435,13 @@ void CTimelineWnd::KeyUp(int id)
 	const auto it = m_held.find(id);
 	if(it == m_held.end())
 		return;
-	const Held key = it->second;
+	Held key = it->second;
 	m_held.erase(it);
 	m_doc.NoteOff(key.note, false, key.instrument, key.channel);
-	if(m_keys && key.beat >= 0 && m_drag == Drag::None)
+	if(key.beat >= 0)
 	{
-		// Живая запись: начало и длина — по сетке.
-		const int32 snap = Snap();
-		const double end = PlayBeat();
-		AddNote(Round(key.beat * Beat, snap), std::max(snap, Round((end - key.beat) * Beat, snap)), key);
+		key.last = std::max(key.last, PlayBeat());
+		RecordNote(key);
 	}
 	if(m_chord && m_held.empty())
 	{
@@ -1430,6 +1449,37 @@ void CTimelineWnd::KeyUp(int id)
 		m_playFrom += (m_chordLength - Snap()) / static_cast<double>(Beat);
 		MoveCursor(Snap());
 	}
+}
+
+
+// Живая запись: начало и длина — по сетке.
+void CTimelineWnd::RecordNote(const Held &key)
+{
+	if(!m_keys || m_drag != Drag::None)
+		return;
+	const int32 snap = Snap();
+	AddNote(Round(key.beat * Beat, snap), std::max(snap, Round((key.last - key.beat) * Beat, snap)), key);
+}
+
+
+// Песня прыгнула назад по петле или остановилась: зажатая нота кончается там, где это случилось.
+void CTimelineWnd::FollowKeys(double cursor)
+{
+	std::vector<Held> ended;
+	for(auto &[id, key] : m_held)
+	{
+		if(key.beat < 0)
+			continue;
+		if(cursor >= key.last - 0.25)
+		{
+			key.last = std::max(key.last, cursor);
+			continue;
+		}
+		ended.push_back(key);
+		key.beat = -1;
+	}
+	for(const Held &key : ended)
+		RecordNote(key);
 }
 
 
@@ -1499,6 +1549,7 @@ bool CTimelineWnd::AddNote(int32 at, int32 length, const Held &key)
 		notes.erase(std::remove_if(notes.begin(), notes.end(), [&](const auto &n) { return n.start == note.start && n.note == note.note; }), notes.end());
 		notes.push_back(note);
 		GrowPart(data, index, bar);
+		GrowTail(data, index, note.start + note.length, bar);
 	});
 	// Новая нота всегда на виду.
 	const CRect area = NoteArea();
@@ -1525,6 +1576,7 @@ void CTimelineWnd::LengthenChord()
 		for(auto &note : data.parts[index].notes)
 			if(note.start == start && std::any_of(m_held.begin(), m_held.end(), [&](const auto &held) { return held.second.note == note.note; }))
 				note.length = m_chordLength;
+		GrowTail(data, index, start + m_chordLength, Round(BeatsPerBar() * Beat, 1));
 	});
 }
 

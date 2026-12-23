@@ -2337,6 +2337,8 @@ Smooth: voice, chords, mixes
 	Glatt: Stimme, Akkorde, Mixe
 Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
 	Buchstaben und MIDI-Tasten geben Noten ein: schrittweise, beim Abspielen live (K, Esc)
+FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
+	FamiTracker-Instrumente klingen nur in Patterns. Anderes Instrument oder Sample wählen.
 Channel {}
 	Kanal {}
 Off

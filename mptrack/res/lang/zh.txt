@@ -2337,6 +2337,8 @@ Smooth: voice, chords, mixes
 	平滑：人声、和弦、混音
 Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
 	字母键和 MIDI 键输入音符：停止时逐步输入，播放时实时录制（K、Esc）
+FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
+	FamiTracker 乐器只在样式中发声。请选择其他乐器或采样。
 Channel {}
 	通道 {}
 Off

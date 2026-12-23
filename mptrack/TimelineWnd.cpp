@@ -545,6 +545,32 @@ void CTimelineWnd::GrowPart(Timeline::Data &data, uint16 index, int32 bar)
 }
 
 
+// Конец сыгранной ноты: сегмент растёт и до него, но не заходит на соседей по дорожке.
+void CTimelineWnd::GrowTail(Timeline::Data &data, uint16 index, int32 end, int32 bar)
+{
+	auto &part = data.parts[index];
+	if(end <= part.length)
+		return;
+	int32 length = (end + bar - 1) / bar * bar;
+	for(const auto &clip : data.clips)
+	{
+		if(clip.part != index)
+			continue;
+		if(clip.offset != 0 || clip.length != part.length)
+			return;  // партия где-то повторяется или обрезана: её длина задана нарочно
+		for(const auto &next : data.clips)
+			if(&next != &clip && next.track == clip.track && next.start >= clip.start + clip.length)
+				length = std::min(length, next.start - clip.start);
+	}
+	if(length <= part.length)
+		return;
+	for(auto &clip : data.clips)
+		if(clip.part == index && clip.offset == 0 && clip.length == part.length)
+			clip.length = length;
+	part.length = length;
+}
+
+
 void CTimelineWnd::SelectClip(int index)
 {
 	m_clips.clear();
@@ -1152,6 +1178,7 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 	const double cursor = PlayBeat();
 	if(cursor == m_cursor)
 		return 0;
+	FollowKeys(cursor);
 	const double old = std::exchange(m_cursor, cursor);
 	const bool playing = cursor >= 0;
 	if(playing != m_playing)
@@ -2182,6 +2209,13 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 				}
 				notes.insert(notes.end(), result.begin(), result.end());
 				GrowPart(data, p, bar);
+				if(dl > 0)
+				{
+					int32 end = 0;
+					for(const auto &n : result)
+						end = std::max(end, n.start + n.length);
+					GrowTail(data, p, end, bar);
+				}
 			});
 			m_notes = std::move(result);
 			if(dl)

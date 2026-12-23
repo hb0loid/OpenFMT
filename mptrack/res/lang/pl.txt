@@ -2337,6 +2337,8 @@ Smooth: voice, chords, mixes
 	Gładka: głos, akordy, miksy
 Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
 	Litery i klawisze MIDI wpisują nuty: krokowo, a podczas odtwarzania na żywo (K, Esc)
+FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
+	Instrumenty FamiTracker brzmią tylko w patternach. Wybierz inny instrument lub sampel.
 Channel {}
 	Kanał {}
 Off

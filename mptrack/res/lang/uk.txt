@@ -5709,6 +5709,8 @@ Smooth: voice, chords, mixes
 	Рівний: голос, акорди, мікси
 Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
 	Літери й MIDI-клавіші вводять ноти: по кроках, а під час гри пісні — наживо (K, Esc)
+FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
+	Інструменти FamiTracker звучать лише в патернах. Виберіть інший інструмент або семпл.
 Insert Row (Selection)
 	Вставити рядок (виділення)
 Insert Row (All Channels)

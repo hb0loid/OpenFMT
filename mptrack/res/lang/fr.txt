@@ -2337,6 +2337,8 @@ Smooth: voice, chords, mixes
 	Lisse : voix, accords, mixages
 Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
 	Les lettres et les touches MIDI saisissent des notes : pas à pas ou en direct pendant la lecture (K, Échap)
+FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
+	Les instruments FamiTracker ne jouent que dans les patterns. Choisissez un autre instrument ou un sample.
 Channel {}
 	Canal {}
 Off

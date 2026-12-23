@@ -2337,6 +2337,8 @@ Smooth: voice, chords, mixes
 	なめらか：声、和音、ミックス
 Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
 	文字キーと MIDI キーでノート入力：停止中はステップ、再生中はリアルタイム（K、Esc）
+FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
+	FamiTracker のインストゥルメントはパターンでのみ鳴ります。別のインストゥルメントかサンプルを選んでください。
 Channel {}
 	チャンネル {}
 Off

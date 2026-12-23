@@ -136,6 +136,7 @@ protected:
 		INSTRUMENTINDEX instrument = 0;
 		CHANNELINDEX channel = CHANNELINDEX_INVALID;
 		double beat = -1;  // где песня играла при нажатии, -1 — стояла
+		double last = -1;  // докуда доиграла с тех пор
 	};
 	bool m_keys = false, m_chord = false;  // m_chord — шаг ждёт, пока отпустят весь аккорд
 	int32 m_chordLength = 0;
@@ -282,6 +283,7 @@ protected:
 	void Restore(std::vector<Timeline::Data> &from, std::vector<Timeline::Data> &to);
 	static void EnsureTracks(Timeline::Data &data, size_t count);
 	static void GrowPart(Timeline::Data &data, uint16 part, int32 bar);
+	static void GrowTail(Timeline::Data &data, uint16 part, int32 end, int32 bar);
 	void SelectClip(int index);
 	void ScrollToNotes();
 	void CreateClip(int track, double beat);
@@ -299,6 +301,9 @@ protected:
 	int KeyNote(UINT key) const;
 	void KeyDown(int id, uint8 note, int volume);
 	void KeyUp(int id);
+	bool NeedsPatterns(INSTRUMENTINDEX instrument) const;
+	void RecordNote(const Held &key);
+	void FollowKeys(double cursor);
 	void ReleaseKeys();
 	bool AddNote(int32 at, int32 length, const Held &key);
 	void StepBack();
