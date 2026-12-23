@@ -6028,3 +6028,19 @@ Edit Pattern
 	Редагувати патерн
 Default ({})
 	Стандартно ({})
+Find / Replace
+	Знайти / замінити
+Estimate Song Length
+	Розрахувати довжину пісні
+No Interpolation
+	Без інтерполяції
+Cubic
+	Кубічна
+Gauss
+	Гаус
+({} tap{})
+	({1} точ.)
+Put in FX{}
+	Поставити у FX{}
+auto
+	авто

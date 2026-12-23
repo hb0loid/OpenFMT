@@ -3934,3 +3934,45 @@ Quantize Settings
 	Ustawienia kwantyzacji
 Split Pattern at Row {}
 	Podziel pattern przy wierszu {}
+{}, {} channel{}
+	{1}, kanały: {2}
+{} Channel{}
+	Kanały: {1}
+Row {}, Col {}
+	Wiersz {}, kan. {}
+Selection: {} row{}, {} channel{}
+	Zaznaczenie: wiersze {1}, kanały {3}
+Row {} has no free channel
+	Wiersz {} nie ma wolnego kanału
+No Interpolation
+	Bez interpolacji
+Cubic
+	Sześcienna
+Gauss
+	Gauss
+({} tap{})
+	({1} pkt)
+Put in FX{}
+	Wstaw do FX{}
+Playback settings have been set to legacy compatibility mode. Click "Set Defaults" to use the recommended settings instead.
+	Włączony jest tryb zgodności ze starymi wersjami. „Ustaw domyślne” przywraca zalecane ustawienia.
+When this option is enabled, notes entered in the pattern editor will always be played (If not checked, notes won't be played in record mode).
+	Nuty wpisane w edytorze patternów zawsze brzmią. Gdy wyłączone, przy nagrywaniu ich nie słychać.
+auto
+	auto
+Set Loop Start to:
+	Początek pętli:
+Set Loop End to:
+	Koniec pętli:
+Set Sustain Start to:
+	Początek podtrzymania:
+Set Sustain End to:
+	Koniec podtrzymania:
+Set Sample Cue to:
+	Znacznik:
+Cue {}: {}
+	Znacznik {}: {}
+Cue Point {}
+	Znacznik {}
+Paste (Replace)
+	Wklej (zastąp)

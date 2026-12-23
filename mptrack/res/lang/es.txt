@@ -894,7 +894,7 @@ MIDI Program
 MIDI Bank
 	Banco MIDI
 Pitch Bend Range
-	Rango de pitch bend
+	Rango pitch bend
 Volume Command Handling
 	Comandos de volumen
 Volume commands with note are Velocities
@@ -3234,7 +3234,7 @@ default
 Some of the samples used in the instrument have "Set Pan" enabled.
 	Algunos samples del instrumento tienen panorama propio.
 none
-	ninguno
+	no
 TFI files can only hold YM2612 instruments.
 	Los archivos TFI solo pueden guardar instrumentos YM2612.
 <new>
@@ -3948,3 +3948,45 @@ Quantize Settings
 	Ajustes de cuantización
 Split Pattern at Row {}
 	Dividir patrón en la fila {}
+{}, {} channel{}
+	{1}, canales: {2}
+{} Channel{}
+	Canales: {1}
+Row {}, Col {}
+	Fila {}, canal {}
+Selection: {} row{}, {} channel{}
+	Selección: {1} filas, {3} canales
+Row {} has no free channel
+	La fila {} no tiene canales libres
+No Interpolation
+	Sin interpolación
+Cubic
+	Cúbica
+Gauss
+	Gauss
+({} tap{})
+	({1} puntos)
+Put in FX{}
+	Poner en FX{}
+Playback settings have been set to legacy compatibility mode. Click "Set Defaults" to use the recommended settings instead.
+	Está activo el modo de compatibilidad con versiones antiguas. «Poner por defecto» recupera los ajustes recomendados.
+When this option is enabled, notes entered in the pattern editor will always be played (If not checked, notes won't be played in record mode).
+	Las notas escritas en el editor de patrones suenan siempre. Si está desactivado, no suenan al grabar.
+auto
+	auto
+Set Loop Start to:
+	Inicio del bucle:
+Set Loop End to:
+	Fin del bucle:
+Set Sustain Start to:
+	Inicio del sustain:
+Set Sustain End to:
+	Fin del sustain:
+Set Sample Cue to:
+	Marca:
+Cue {}: {}
+	Marca {}: {}
+Cue Point {}
+	Marca {}
+Paste (Replace)
+	Pegar (reemplazar)

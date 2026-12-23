@@ -663,7 +663,7 @@ Custom
 	Другой
 Comments font
 	Шрифт комментариев
-		Шрифт коммент.
+		Шрифт комм.
 Font
 	Шрифт
 Display accidentals as
@@ -788,7 +788,8 @@ Ticks/Row
 	Тиков/строку
 		Тик./стр.
 Restart Position
-	Перезапуск с
+	Позиция перезапуска
+		Перезапуск с
 Loop Song
 	Повтор песни
 Not saved in song!
@@ -2396,7 +2397,7 @@ No Instrument
 Pattern limit of the {} format ({} patterns) has been reached.
 	Достигнут предел паттернов формата {} ({}).
 Duplicate Patterns
-	Копировать паттерны
+	Дублировать паттерны
 There are not enough empty orders left to merge the selected patterns into.
 	Не хватает свободного порядка, чтобы объединить паттерны.
 There are not enough empty patterns left to merge the selected patterns into.
@@ -5681,7 +5682,7 @@ Edit Pattern
 Switch to pattern editor
 	Перейти к паттернам
 Duplicate Pattern
-	Копировать паттерн
+	Дублировать паттерн
 Increase Pattern Index
 	Следующий номер паттерна
 Decrease Pattern Index
@@ -7514,7 +7515,7 @@ every {} days
 Alternative
 	Другой
 unchanged
-	без изменений
+	как есть
 Chn:{}; Vol:{}; Mac:{}; Cut:{}; Res:{}; Pan:{}
 	Кан.:{}; Гр.:{}; Мак.:{}; Срез:{}; Рез.:{}; Пан.:{}
 Bass
@@ -7864,3 +7865,5 @@ never
 	никогда
 Default ({})
 	По умолчанию ({})
+auto
+	авто

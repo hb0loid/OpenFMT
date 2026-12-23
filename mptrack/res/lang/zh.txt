@@ -3898,3 +3898,45 @@ Quantize Settings
 	量化设置
 Split Pattern at Row {}
 	在行 {} 处拆分样式
+{}, {} channel{}
+	{1}，{2} 个通道
+{} Channel{}
+	{1} 个通道
+Row {}, Col {}
+	行 {}，通道 {}
+Selection: {} row{}, {} channel{}
+	已选: {1} 行，{3} 个通道
+Row {} has no free channel
+	第 {} 行没有空闲通道
+No Interpolation
+	无插值
+Cubic
+	三次
+Gauss
+	高斯
+({} tap{})
+	({1} 点)
+Put in FX{}
+	放入 FX{}
+Playback settings have been set to legacy compatibility mode. Click "Set Defaults" to use the recommended settings instead.
+	当前为旧版本兼容模式。点击“设为默认”可恢复推荐设置。
+When this option is enabled, notes entered in the pattern editor will always be played (If not checked, notes won't be played in record mode).
+	在模式编辑器中输入的音符始终发声。关闭后，录制时不发声。
+auto
+	自动
+Set Loop Start to:
+	循环起点:
+Set Loop End to:
+	循环终点:
+Set Sustain Start to:
+	延音起点:
+Set Sustain End to:
+	延音终点:
+Set Sample Cue to:
+	标记:
+Cue {}: {}
+	标记 {}: {}
+Cue Point {}
+	标记 {}
+Paste (Replace)
+	粘贴（替换）

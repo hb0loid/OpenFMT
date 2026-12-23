@@ -897,7 +897,7 @@ MIDI Program
 MIDI Bank
 	Banque MIDI
 Pitch Bend Range
-	Plage de pitch bend
+	Plage pitch bend
 Volume Command Handling
 	Commandes de volume
 Volume commands with note are Velocities
@@ -3951,3 +3951,45 @@ Quantize Settings
 	Réglages de quantification
 Split Pattern at Row {}
 	Diviser le pattern à la ligne {}
+{}, {} channel{}
+	{1}, canaux : {2}
+{} Channel{}
+	Canaux : {1}
+Row {}, Col {}
+	Ligne {}, canal {}
+Selection: {} row{}, {} channel{}
+	Sélection : {1} lignes, {3} canaux
+Row {} has no free channel
+	Aucun canal libre à la ligne {}
+No Interpolation
+	Sans interpolation
+Cubic
+	Cubique
+Gauss
+	Gauss
+({} tap{})
+	({1} points)
+Put in FX{}
+	Mettre dans FX{}
+Playback settings have been set to legacy compatibility mode. Click "Set Defaults" to use the recommended settings instead.
+	Le mode de compatibilité avec les anciennes versions est actif. « Mettre par défaut » rétablit les réglages conseillés.
+When this option is enabled, notes entered in the pattern editor will always be played (If not checked, notes won't be played in record mode).
+	Les notes saisies dans l'éditeur de patterns sont toujours jouées. Sinon, elles restent muettes pendant l'enregistrement.
+auto
+	auto
+Set Loop Start to:
+	Début de boucle :
+Set Loop End to:
+	Fin de boucle :
+Set Sustain Start to:
+	Début de sustain :
+Set Sustain End to:
+	Fin de sustain :
+Set Sample Cue to:
+	Repère :
+Cue {}: {}
+	Repère {} : {}
+Cue Point {}
+	Repère {}
+Paste (Replace)
+	Coller (remplacer)

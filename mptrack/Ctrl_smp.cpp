@@ -11,6 +11,7 @@
 
 #include "stdafx.h"
 #include "Ctrl_smp.h"
+#include "Lang.h"
 #include "Autotune.h"
 #include "Childfrm.h"
 #include "dlg_misc.h"
@@ -822,7 +823,7 @@ void CCtrlSamples::UpdateView(UpdateHint hint, CObject *pObj)
 		if(isOPL)
 			s = sample.ofm8 ? _T("OFM8 instrument") : sample.psg ? (sample.psg->ay ? _T("AY-3-8910 instrument") : _T("SN76489 instrument")) : sample.isOPZ ? _T("YM2414 instrument") : sample.isOPM ? _T("YM2151 instrument") : sample.isOPN2 ? _T("YM2612 instrument") : _T("OPL instrument");
 		else
-			s = MPT_CFORMAT("{}-bit {}, len: {}")(sample.GetElementarySampleSize() * 8, CString(sample.uFlags[CHN_STEREO] ? _T("stereo") : _T("mono")), mpt::cfmt::dec(3, _T(","), sample.nLength));
+			s = MPT_CFORMAT("{}-bit {}, len: {}")(sample.GetElementarySampleSize() * 8, Lang::Tr(sample.uFlags[CHN_STEREO] ? _T("stereo") : _T("mono")), mpt::cfmt::dec(3, _T(","), sample.nLength));
 		SetDlgItemText(IDC_TEXT5, s);
 		// File Name
 		s = mpt::ToCString(m_sndFile.GetCharsetInternal(), sample.filename);
@@ -830,7 +831,7 @@ void CCtrlSamples::UpdateView(UpdateHint hint, CObject *pObj)
 		SetDlgItemText(IDC_SAMPLE_FILENAME, s);
 		// Volume
 		if(sample.uFlags[SMP_NODEFAULTVOLUME])
-			SetDlgItemText(IDC_EDIT7, _T("none"));
+			SetDlgItemText(IDC_EDIT7, Lang::Tr(_T("none")));
 		else
 			SetDlgItemInt(IDC_EDIT7, sample.nVolume / 4u);
 		// Global Volume

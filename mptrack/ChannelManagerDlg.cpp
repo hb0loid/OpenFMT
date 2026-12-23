@@ -671,9 +671,18 @@ void CChannelManagerDlg::OnPaint()
 		const bool activate = state.select;
 		const bool enable = !state.removed;
 		auto btnAdjusted = btn;  // Without border
-		::DrawEdge(dc, btnAdjusted, enable ? EDGE_RAISED : EDGE_SUNKEN, BF_RECT | BF_MIDDLE | BF_ADJUST);
-		if(activate)
-			::FillRect(dc, btnAdjusted, DarkUI::Brush(COLOR_WINDOW));
+		if(DarkUI::Enabled())
+		{
+			// DrawEdge знает только системные светлые цвета
+			::FrameRect(dc, btnAdjusted, DarkUI::Brush(enable ? COLOR_BTNSHADOW : COLOR_3DDKSHADOW));
+			btnAdjusted.DeflateRect(1, 1);
+			::FillRect(dc, btnAdjusted, DarkUI::Brush(activate ? COLOR_WINDOW : COLOR_BTNFACE));
+		} else
+		{
+			::DrawEdge(dc, btnAdjusted, enable ? EDGE_RAISED : EDGE_SUNKEN, BF_RECT | BF_MIDDLE | BF_ADJUST);
+			if(activate)
+				::FillRect(dc, btnAdjusted, DarkUI::Brush(COLOR_WINDOW));
+		}
 
 		if(chnSettings.color != ModChannelSettings::INVALID_COLOR)
 		{

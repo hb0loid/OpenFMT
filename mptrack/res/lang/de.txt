@@ -2,7 +2,7 @@
 # English line, then the translation after a tab. {} stands for a number or a name; {1}, {2} change the order.
 
 The following external samples could not be found.\nDouble-click an entry to set its new file location.\nClick "Scan Folder" to search for matching filenames of all missing samples in a folder.
-	Die folgenden externen Samples wurden nicht gefunden.\nDoppelklick auf einen Eintrag legt den neuen Speicherort fest.\n„Ordner durchsuchen“ sucht in einem Ordner nach passenden Dateinamen aller fehlenden Samples.
+	Die folgenden externen Samples wurden nicht gefunden.\nDoppelklick auf einen Eintrag legt den neuen Speicherort fest.\n„Ordner durchsuchen“ sucht alle fehlenden Samples in einem Ordner.
 Scan Folder
 	Ordner durchsuchen
 		Suchen
@@ -249,7 +249,7 @@ Click an entry to make it the current clipboard.
 Advanced
 	Erweitert
 Warning:\nChanging advanced settings might cause stability problems.\nYou should only continue if you know what you are doing.
-	Warnung:\nÄnderungen an erweiterten Einstellungen können zu Stabilitätsproblemen führen.\nNur fortfahren, wenn Sie wissen, was Sie tun.
+	Warnung:\nFalsche Werte können OpenFMT instabil machen.\nNur fortfahren, wenn Sie wissen, was Sie tun.
 Find
 	Suchen
 Save now
@@ -2188,7 +2188,7 @@ every {} days
 Alternative
 	Alternative
 unchanged
-	unverändert
+	gleich
 Parameter value: {}
 	Parameterwert: {}
 Chn:{}; Vol:{}; Mac:{}; Cut:{}; Res:{}; Pan:{}
@@ -3964,3 +3964,45 @@ Quantize Settings
 	Quantisierung einstellen
 Split Pattern at Row {}
 	Pattern bei Zeile {} teilen
+{}, {} channel{}
+	{1}, Kanäle: {2}
+{} Channel{}
+	Kanäle: {1}
+Row {}, Col {}
+	Zeile {}, Kan. {}
+Selection: {} row{}, {} channel{}
+	Auswahl: {1} Zeilen, {3} Kanäle
+Row {} has no free channel
+	Zeile {} hat keinen freien Kanal
+No Interpolation
+	Keine Interpolation
+Cubic
+	Kubisch
+Gauss
+	Gauß
+({} tap{})
+	({1} Punkte)
+Put in FX{}
+	In FX{} laden
+Playback settings have been set to legacy compatibility mode. Click "Set Defaults" to use the recommended settings instead.
+	Der Song läuft im Kompatibilitätsmodus für alte Versionen. „Standard setzen“ stellt die empfohlenen Einstellungen wieder her.
+When this option is enabled, notes entered in the pattern editor will always be played (If not checked, notes won't be played in record mode).
+	Im Pattern-Editor eingegebene Noten werden immer gespielt. Wenn aus, sind sie bei der Aufnahme nicht zu hören.
+auto
+	auto
+Set Loop Start to:
+	Schleifenanfang:
+Set Loop End to:
+	Schleifenende:
+Set Sustain Start to:
+	Sustain-Anfang:
+Set Sustain End to:
+	Sustain-Ende:
+Set Sample Cue to:
+	Marke:
+Cue {}: {}
+	Marke {}: {}
+Cue Point {}
+	Marke {}
+Paste (Replace)
+	Einfügen (ersetzen)

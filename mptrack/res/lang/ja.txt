@@ -3925,3 +3925,45 @@ Quantize Settings
 	クオンタイズ設定
 Split Pattern at Row {}
 	行 {} でパターンを分割
+{}, {} channel{}
+	{1}、{2} チャンネル
+{} Channel{}
+	{1} チャンネル
+Row {}, Col {}
+	行 {}、チャンネル {}
+Selection: {} row{}, {} channel{}
+	選択: {1} 行、{3} チャンネル
+Row {} has no free channel
+	行 {} に空きチャンネルがありません
+No Interpolation
+	補間なし
+Cubic
+	キュービック
+Gauss
+	ガウス
+({} tap{})
+	({1} 点)
+Put in FX{}
+	FX{} に入れる
+Playback settings have been set to legacy compatibility mode. Click "Set Defaults" to use the recommended settings instead.
+	旧バージョン互換モードになっています。「標準に設定」で推奨設定に戻ります。
+When this option is enabled, notes entered in the pattern editor will always be played (If not checked, notes won't be played in record mode).
+	パターンエディターで入力したノートを常に鳴らします。オフの場合、録音中は鳴りません。
+auto
+	自動
+Set Loop Start to:
+	ループ開始:
+Set Loop End to:
+	ループ終了:
+Set Sustain Start to:
+	サステイン開始:
+Set Sustain End to:
+	サステイン終了:
+Set Sample Cue to:
+	キュー:
+Cue {}: {}
+	キュー {}: {}
+Cue Point {}
+	キュー {}
+Paste (Replace)
+	貼り付け（置換）

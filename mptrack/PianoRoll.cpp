@@ -10,6 +10,7 @@
 #include "stdafx.h"
 #include "PianoRoll.h"
 #include "Lang.h"
+#include "DarkUI.h"
 #include "FrameClock.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
@@ -20,6 +21,7 @@
 #include "../soundlib/Sndfile.h"
 #include <atlbase.h>
 #include <dwmapi.h>
+#include <uxtheme.h>
 #if MPT_COMPILER_MSVC
 #pragma warning(push)
 #pragma warning(disable : 4458)  // declaration of 'x' hides class member
@@ -95,6 +97,8 @@ int CPianoRollWnd::OnCreate(LPCREATESTRUCT cs)
 {
 	if(CWnd::OnCreate(cs) == -1)
 		return -1;
+	if(DarkUI::Enabled())
+		SetWindowTheme(m_hWnd, L"DarkMode_Explorer", nullptr);  // полосы прокрутки
 	Rebuild();
 	m_frameRun = true;
 	m_frameThread = std::thread([this, hwnd = m_hWnd] { FrameLoop(hwnd); });

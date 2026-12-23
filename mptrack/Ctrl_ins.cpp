@@ -12,6 +12,7 @@
 #include "stdafx.h"
 #include "DarkUI.h"
 #include "Ctrl_ins.h"
+#include "Lang.h"
 #include "Childfrm.h"
 #include "dlg_misc.h"
 #include "Dlsbank.h"
@@ -1547,7 +1548,7 @@ void CCtrlInstruments::UpdateView(UpdateHint hint, CObject *pObj)
 			// Volume ramping (attack)
 			int n = pIns->nVolRampUp; //? MAX_ATTACK_LENGTH - pIns->nVolRampUp : 0;
 			m_SliderAttack.SetPos(n);
-			if(n == 0) SetDlgItemText(IDC_EDIT2, _T("default"));
+			if(n == 0) SetDlgItemText(IDC_EDIT2, Lang::Tr(_T("auto")));
 			else SetDlgItemInt(IDC_EDIT2,n);
 
 			UpdateTuningComboBox();
@@ -2776,7 +2777,7 @@ void CCtrlInstruments::OnAttackChanged()
 		if(CSpinButtonCtrl *spin = (CSpinButtonCtrl *)GetDlgItem(IDC_SPIN1))
 			spin->SetPos(n);
 		LockControls();
-		if (n == 0) SetDlgItemText(IDC_EDIT2, _T("default"));
+		if (n == 0) SetDlgItemText(IDC_EDIT2, Lang::Tr(_T("auto")));
 		UnlockControls();
 	}
 }
