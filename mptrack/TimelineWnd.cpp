@@ -2771,11 +2771,11 @@ void CTimelineWnd::PatternMenu(CPoint point)
 	menu.AppendMenu(MF_STRING | (edit ? 0 : MF_GRAYED), 2, _T("&Insert Empty Pattern After"));
 	menu.AppendMenu(MF_STRING | (edit ? 0 : MF_GRAYED), 3, _T("&Repeat Pattern"));
 	menu.AppendMenu(MF_STRING | (edit && m_blocks.size() > 1 ? 0 : MF_GRAYED), 4, _T("Remove from &Order"));
+	const ORDERINDEX order = block ? block->order : ORDERINDEX_INVALID;
 	const CPoint at = ScreenPos(point);
 	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
-	if(!id || !block)
+	if(!id || order >= sndFile.Order(0).size())
 		return;
-	const ORDERINDEX order = block->order;
 	const PATTERNINDEX pattern = sndFile.Order(0)[order];
 	if(id == 1)
 		return m_doc.ViewPattern(pattern, order);

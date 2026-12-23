@@ -1593,6 +1593,14 @@ LRESULT CTimelineWnd::OnMidiMsg(WPARAM midiData, LPARAM)
 	const auto event = MIDIEvents::GetTypeFromEvent(data);
 	if(event != MIDIEvents::evNoteOn && event != MIDIEvents::evNoteOff)
 		return 0;
+	// Пока открыто меню или диалог, ноты не должны менять то, с чем они работают.
+	GUITHREADINFO info{};
+	info.cbSize = sizeof(info);
+	if(!IsWindowEnabled() || (::GetGUIThreadInfo(::GetCurrentThreadId(), &info) && (info.flags & GUI_INMENUMODE)))
+	{
+		ReleaseKeys();
+		return 0;
+	}
 	const uint8 key = MIDIEvents::GetDataByte1FromEvent(data);
 	KeyUp(256 + key);
 	if(event == MIDIEvents::evNoteOn && MIDIEvents::GetDataByte2FromEvent(data))
