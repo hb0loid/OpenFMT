@@ -166,6 +166,7 @@ public:
 	std::array<const ModSample *, 4> extSamples{};
 	std::array<CHANNELINDEX, 4> extChannels{};
 	double elapsedTime;
+	uint32 elapsedTicks;
 	const SEQUENCEINDEX m_sequence;
 	static constexpr uint32 IGNORE_CHANNEL = uint32_max;
 
@@ -214,6 +215,7 @@ public:
 		if(state->m_midiMacroEvaluationResults)
 			state->m_midiMacroEvaluationResults.emplace();
 		elapsedTime = 0.0;
+		elapsedTicks = 0;
 		state->m_lTotalSampleCount = 0;
 		state->m_nMusicSpeed = sndFile.Order(m_sequence).GetDefaultSpeed();
 		state->m_nMusicTempo = sndFile.Order(m_sequence).GetDefaultTempo();
@@ -1547,7 +1549,10 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			for(uint32 t = 1; t < numTicks; t++)
 				rowDuration += GetTickDuration(playState) - tickDuration;
 		}
+		const double rowTime = memory.elapsedTime;
+		const uint32 rowTick = memory.elapsedTicks;
 		memory.elapsedTime += static_cast<double>(rowDuration) / static_cast<double>(m_MixerSettings.gdwMixingFreq);
+		memory.elapsedTicks += numTicks;
 		if(target.rows && !target.rows->empty() && target.rows->back().order == playState.m_nCurrentOrder && target.rows->back().row == playState.m_nRow)
 			target.rows->back().volumeEnd = playState.m_nGlobalVolume;
 		playState.m_lTotalSampleCount += rowDuration;
@@ -1584,24 +1589,31 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					int32 setPan = chn.nPan;
 					if(chn.nNewIns != 0) InstrumentChange(playState, nChn, chn.nNewIns, porta);
 					NoteChange(chn, m.note, porta);
-					if(!porta)
-						chn.furnaceSlide.noteTime = memory.elapsedTime;
 					HandleNoteChangeFilter(chn);
 					HandleDigiSamplePlayDirection(playState, nChn);
 					memory.chnSettings[nChn].incChanged = true;
 
-					if((m.command == CMD_MODCMDEX || m.command == CMD_S3MCMDEX) && (m.param & 0xF0) == 0xD0 && paramLo < numTicks)
+					for(uint8 slot = 0; slot < ModCommand::Effects() && !startTick; slot++)
 					{
-						startTick = paramLo;
-					} else if(m.command == CMD_DELAYCUT && paramHi < numTicks)
-					{
-						startTick = paramHi;
+						const auto [slotCmd, slotParam] = m.GetEffect(slot);
+						if((slotCmd == CMD_MODCMDEX || slotCmd == CMD_S3MCMDEX) && (slotParam & 0xF0) == 0xD0 && (slotParam & 0x0Fu) < numTicks)
+							startTick = slotParam & 0x0F;
+						else if(slotCmd == CMD_DELAYCUT && static_cast<uint32>(slotParam >> 4) < numTicks)
+							startTick = slotParam >> 4;
 					}
 					if(playState.m_nPatternDelay > 1 && startTick != 0 && (GetType() & (MOD_TYPE_S3M | MOD_TYPE_IT | MOD_TYPE_MPT)))
 					{
 						startTick += (playState.m_nMusicSpeed + playState.m_nFrameDelay) * (playState.m_nPatternDelay - 1);
 					}
-					if(!porta) memory.chnSettings[nChn].ticksToRender = 0;
+					if(!porta)
+					{
+						memory.chnSettings[nChn].ticksToRender = 0;
+						const uint32 delay = std::min(startTick, numTicks);
+						chn.furnaceSlide.noteTime = rowTime + static_cast<double>(delay * tickDuration) / static_cast<double>(m_MixerSettings.gdwMixingFreq);
+						chn.furnaceSlide.noteTick = rowTick + delay;
+						if(chn.pModSample && chn.pModSample->oplPair)
+							chn.furnaceSlide.oplPairSample = chn.pModSample;
+					}
 
 					// Panning commands have to be re-applied after a note change with potential pan change.
 					if(m.command == CMD_PANNING8
@@ -1992,6 +2004,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			playState.m_midiMacroEvaluationResults.reset();
 			// Target found, or there is no target (i.e. play whole song)...
 			playState.m_chipSeekTime = memory.elapsedTime;
+			playState.m_chipSeekTick = memory.elapsedTicks;
 			m_PlayState = std::move(playState);
 			if(ftChip)
 			{
@@ -5036,20 +5049,41 @@ void CSoundFile::RestoreChipVoices()
 	if(m_opl == nullptr)
 		return;
 	m_opl->Reset();
-	std::vector<std::pair<double, CHANNELINDEX>> heldNotes;
-	CHANNELINDEX extChannel = CHANNELINDEX_INVALID;
+	m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2], m_fmChipCount[3]);
+	m_opl->SetFMFnumFloor(m_fmFnumFloor);
+
+	// Кто за кем берёт голоса: отпущенные ноты — первыми, их голоса отойдут
+	// держащимся, если на всех не хватит. Каналы, где звучали инструменты
+	// OPL3 на четыре оператора, ещё раньше занимают свои пары, а потерявшие
+	// их к точке старта расстаются с ними последними: иначе половины пар
+	// разошлись бы по голосам на два оператора, и следующая такая нота до
+	// конца песни оставалась бы без своей второй половины.
+	enum class Turn { Released, Held, SplitPair };
+	std::vector<std::pair<Turn, CHANNELINDEX>> voices;
+	// Нота, которая к точке старта ещё держится, звучит дальше (ниже).
+	// Раньше глушили всё подряд, и длинные ноты, взятые до точки старта,
+	// молчали до следующей ноты канала — в hidden palace по 1–4 секунды.
+	const auto isHeld = [](const ModChannel &chn) { return ModCommand::IsNote(chn.nNote) && !chn.dwFlags[CHN_KEYOFF | CHN_NOTEFADE] && chn.nLength != 0; };
 	for(CHANNELINDEX n = 0; n < GetPlayChannels(); n++)
 	{
-		ModChannel &chn = m_PlayState.Chn[n];
+		const ModChannel &chn = m_PlayState.Chn[n];
 		if(chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE] || chn.pModSample == nullptr || !chn.pModSample->uFlags[CHN_ADLIB])
 			continue;
-		m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2], m_fmChipCount[3]);
-		m_opl->SetFMFnumFloor(m_fmFnumFloor);
+		const ModSample *pair = chn.furnaceSlide.oplPairSample;
+		const bool hadPair = pair && pair->oplPair;
+		if(hadPair)
+			m_opl->Patch(n, *pair);
+		voices.emplace_back(hadPair && !chn.pModSample->oplPair ? Turn::SplitPair : isHeld(chn) ? Turn::Held : Turn::Released, n);
+	}
+	std::sort(voices.begin(), voices.end());
+
+	std::vector<std::pair<double, CHANNELINDEX>> heldNotes;
+	CHANNELINDEX extChannel = CHANNELINDEX_INVALID;
+	for(const auto &[turn, n] : voices)
+	{
+		ModChannel &chn = m_PlayState.Chn[n];
 		m_opl->Patch(n, *chn.pModSample);
-		// Нота, которая к точке старта ещё держится, звучит дальше (ниже).
-		// Раньше глушили всё подряд, и длинные ноты, взятые до точки старта,
-		// молчали до следующей ноты канала — в hidden palace по 1–4 секунды.
-		const bool held = ModCommand::IsNote(chn.nNote) && !chn.dwFlags[CHN_KEYOFF | CHN_NOTEFADE] && chn.nLength != 0;
+		const bool held = isHeld(chn);
 		if(held)
 			heldNotes.emplace_back(chn.furnaceSlide.noteTime, n);
 		else
@@ -5112,31 +5146,28 @@ void CSoundFile::RestoreChipVoices()
 			m_opl->FMLfoDepth(extChannel, static_cast<uint8>(ext.depth));
 	}
 	// Держащиеся ноты: нажимаем заново в том же порядке, в каком они были
-	// взяты, и между нажатиями прогоняем чип вхолостую. Тогда огибающая FM к
-	// точке старта стоит там же, где при игре с начала, а не начинается с
-	// атаки: иначе давно затухшая нота звучала на 5–9 дБ громче. Прогон не
-	// длиннее 10 секунд — огибающие к тому времени давно установились.
+	// взяты, и каждую сразу переставляем на столько, сколько она уже звучит.
+	// Тогда огибающая FM и макросы к точке старта стоят там же, где при игре с
+	// начала, а не начинаются с атаки: иначе давно затухшая нота звучала на
+	// 5–17 дБ громче. Раньше чипы ради этого прогонялись вхолостую от самой старой
+	// ноты: окно редактора замирало до двух секунд, а голоса шли на полной
+	// громкости, и старт с середины песни был с громким броском.
 	const double now = m_PlayState.m_chipSeekTime;
-	constexpr double MaxRewind = 10.0;
 	for(auto &[time, n] : heldNotes)
 	{
 		if(now < 0.0 || time < 0.0 || time > now)
-			time = now < 0.0 ? 0.0 : now;
-		time = std::max(time, now - MaxRewind);
+			time = std::max(now, 0.0);
 	}
 	std::stable_sort(heldNotes.begin(), heldNotes.end());
 
-	// Общие счётчики чипов — к началу прогона, прогон доведёт их до точки старта.
+	// Время — в выходных отсчётах от начала песни, целыми: иначе общие
+	// счётчики чипов и ноты расходились бы на дробь отсчёта.
+	const auto frameAt = [&](double seconds) { return static_cast<uint64>(std::max(0.0, seconds) * m_MixerSettings.gdwMixingFreq + 0.5); };
 	if(now >= 0.0)
-	{
-		const double rollStart = heldNotes.empty() ? now : heldNotes.front().first;
-		m_opl->FMSongClock(static_cast<uint64>(std::max(0.0, rollStart) * m_MixerSettings.gdwMixingFreq + 0.5));
-	}
+		m_opl->FMSongClock(frameAt(now));
 
-	// Патчи могли задать LFO чипа сами, а эффект был позже них. Фазу LFO
-	// ставим ту, что к точке старта, уже после прогона: перезапуск LFO мог
-	// быть посреди прогона, а прогон идёт без строк. Перезапуск из эффекта тут
-	// не нужен, он уже в счётчике.
+	// Патчи могли задать LFO чипа сами, а эффект был позже них. Перезапуск из
+	// эффекта тут не нужен, он уже в счётчике.
 	const auto restoreLfo = [&]()
 	{
 		// LFO YM2151: только частота, фаза его счётчика после перемотки не
@@ -5157,42 +5188,19 @@ void CSoundFile::RestoreChipVoices()
 		m_opl->FMLfoCounter(OPL::FMLfoAdvance(m_PlayState.m_fmLfoCounter, speed, now - m_PlayState.m_fmLfoTime));
 	};
 
-	if(heldNotes.empty())
-	{
-		restoreLfo();
-		return;
-	}
-	std::vector<int32> scratch;
-	// Отсчёты прогона считаем от начала песни целыми: дробь, отброшенная на
-	// каждой ноте, сдвигала бы общие счётчики чипа.
-	const auto frameAt = [&](double seconds) { return static_cast<int64>(std::max(0.0, seconds) * m_MixerSettings.gdwMixingFreq + 0.5); };
-	const auto advance = [&](double from, double to)
-	{
-		auto frames = static_cast<size_t>(std::max(int64(0), frameAt(to) - frameAt(from)));
-		constexpr size_t Chunk = 1024;
-		scratch.assign(Chunk * 2, 0);
-		while(frames)
-		{
-			const size_t count = std::min(frames, Chunk);
-			std::fill(scratch.begin(), scratch.end(), 0);
-			m_opl->Mix(scratch.data(), count, m_OPLVolumeFactor * m_nVSTiVolume / 48, m_PlayState.Chn.data(), m_chipVolume.data(), nullptr);
-			frames -= count;
-		}
-	};
-	double clock = heldNotes.front().first;
+	restoreLfo();
+
 	for(const auto &[time, n] : heldNotes)
 	{
-		advance(clock, time);
-		clock = time;
 		const ModChannel &chn = m_PlayState.Chn[n];
 		const uint32 freq = GetChannelIncrement(chn, chn.nPeriod, 0).second;
 		const uint32 milliHertz = Util::muldivr_unsigned(freq, 261625, 8363 << FREQ_FRACBITS);
-		if(milliHertz)
-			m_opl->Frequency(n, milliHertz, false, m_playBehaviour[kOPLBeatingOscillators]);
+		if(!milliHertz)
+			continue;
+		m_opl->Frequency(n, milliHertz, false, m_playBehaviour[kOPLBeatingOscillators]);
+		if(const uint64 from = frameAt(time), to = frameAt(now); to > from)
+			m_opl->SkipAhead(n, milliHertz, m_playBehaviour[kOPLBeatingOscillators], to - from, m_PlayState.m_chipSeekTick - chn.furnaceSlide.noteTick);
 	}
-	if(now > clock)
-		advance(clock, now);
-	restoreLfo();
 }
 
 

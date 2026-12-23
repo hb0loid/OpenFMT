@@ -57,6 +57,9 @@ class Opal {
             void            SetChannel(Channel *chan) {  Chan = chan;  }
 
             int16_t         Output(uint16_t keyscalenum, uint32_t phase_step, int16_t vibrato, int16_t mod = 0, int16_t fbshift = 0);
+            bool            StepEnvelope(uint16_t clock);
+            void            SkipEnvelope(uint32_t count);
+            void            SkipPhase(uint32_t count, uint32_t phase_step, const int16_t (&vibrato)[8]);
 
             void            SetMuted(bool on) {  Muted = on;  }
             int             GetStage() const {  return EnvelopeStage;  }
@@ -137,6 +140,7 @@ class Opal {
             }
 
             void            Output(int16_t &left, int16_t &right);
+            void            Skip(uint32_t count);
             void            SetEnable(bool on) {  Enable = on;  }
             Operator *      GetOperator(int op) const {  return Op[op];  }
             void            SetChannelPair(Channel *pair) {  ChannelPair = pair;  }
@@ -160,6 +164,7 @@ class Opal {
 
         protected:
             void            ComputePhaseStep();
+            int16_t         GetVibrato(uint16_t clock) const;
 
             Operator *      Op[4];
 
@@ -184,6 +189,11 @@ class Opal {
         void                SetSampleRate(int sample_rate);
         void                Port(uint16_t reg_num, uint8_t val);
         void                Sample(int16_t *left, int16_t *right);
+        // Общие счётчики чипа — такие, будто он отработал clock своих отсчётов с начала песни.
+        void                SetClock(uint64_t clock);
+        // Голос, который звучит уже count отсчётов чипа (после перемотки): огибающие и
+        // фазы встают на место сразу, без расчёта звука.
+        void                SkipChannel(int ch, uint32_t count) {  Chan[ch].Skip(count);  }
         // Стадия (Env*), ослабление огибающей оператора 0–$1FF и вместе с уровнем — для редактора.
         void                OperatorState(int ch, int op, int &stage, int &level, int &total) const {  const Operator *o = Chan[ch].GetOperator(op); stage = o->GetStage(); level = o->GetLevel(); total = o->GetTotal();  }
         void                MuteOperator(int ch, int op, bool mute) {  Chan[ch].GetOperator(op)->SetMuted(mute);  }
@@ -197,6 +207,7 @@ class Opal {
     protected:
         void                Init(int sample_rate);
         void                Output(int16_t &left, int16_t &right);
+        void                UpdateTremolo();
 
         int32_t             SampleRate;
         int32_t             SampleAccum;
@@ -643,9 +654,7 @@ void Opal::Output(int16_t &left, int16_t &right) {
     // with a peak at 26 and a trough at 0 and is simply added to the logarithmic level accumulator
     //      http://forums.submarine.org.uk/phpBB/viewtopic.php?f=9&t=1171
     TremoloClock = (TremoloClock + 1) % 13440;
-    TremoloLevel = ((TremoloClock < 13440 / 2) ? TremoloClock : 13440 - TremoloClock) / 256;
-    if (!TremoloDepth)
-        TremoloLevel >>= 2;
+    UpdateTremolo();
 
     // Vibrato.  This appears to be a 8 sample long triangle wave with a magnitude of the three
     // high bits of the channel frequency, positive and negative, divided by two if the vibrato
@@ -655,6 +664,32 @@ void Opal::Output(int16_t &left, int16_t &right) {
         VibratoTick = 0;
         VibratoClock = (VibratoClock + 1) & 7;
     }
+}
+
+
+
+//==================================================================================================
+// Current tremolo attenuation.
+//==================================================================================================
+void Opal::UpdateTremolo() {
+
+    TremoloLevel = ((TremoloClock < 13440 / 2) ? TremoloClock : 13440 - TremoloClock) / 256;
+    if (!TremoloDepth)
+        TremoloLevel >>= 2;
+}
+
+
+
+//==================================================================================================
+// Set the free-running counters to what they are after the given number of OPL3 samples.
+//==================================================================================================
+void Opal::SetClock(uint64_t clock) {
+
+    Clock = static_cast<uint16_t>(clock);
+    TremoloClock = static_cast<uint16_t>(clock % 13440);
+    UpdateTremolo();
+    VibratoTick = clock % 1024;
+    VibratoClock = (clock / 1024) & 7;
 }
 
 
@@ -691,23 +726,7 @@ void Opal::Channel::Output(int16_t &left, int16_t &right) {
         return;
     }
 
-    int16_t vibrato = (Freq >> 7) & 7;
-    if (!Master->VibratoDepth)
-        vibrato >>= 1;
-
-    // 0  3  7  3  0  -3  -7  -3
-    uint16_t clk = Master->VibratoClock;
-    if (!(clk & 3))
-        vibrato = 0;                // Position 0 and 4 is zero
-    else {
-        if (clk & 1)
-            vibrato >>= 1;          // Odd positions are half the magnitude
-
-        vibrato <<= Octave;
-
-        if (clk & 4)
-            vibrato = -vibrato;     // The second half positions are negative
-    }
+    const int16_t vibrato = GetVibrato(Master->VibratoClock);
 
     // Combine individual operator outputs
     int16_t out, acc;
@@ -775,6 +794,52 @@ void Opal::Channel::Output(int16_t &left, int16_t &right) {
 
     left = LeftEnable ? out : 0;
     right = RightEnable ? out : 0;
+}
+
+
+
+//==================================================================================================
+// Vibrato of the channel at the given position of the vibrato cycle.
+//==================================================================================================
+MPT_ATTR_ALWAYSINLINE MPT_INLINE_FORCE int16_t Opal::Channel::GetVibrato(uint16_t clk) const {
+
+    int16_t vibrato = (Freq >> 7) & 7;
+    if (!Master->VibratoDepth)
+        vibrato >>= 1;
+
+    // 0  3  7  3  0  -3  -7  -3
+    if (!(clk & 3))
+        return 0;                   // Position 0 and 4 is zero
+
+    if (clk & 1)
+        vibrato >>= 1;              // Odd positions are half the magnitude
+
+    vibrato <<= Octave;
+
+    if (clk & 4)
+        vibrato = -vibrato;         // The second half positions are negative
+
+    return vibrato;
+}
+
+
+
+//==================================================================================================
+// Advance the operators by a number of samples that end at the current position of the chip,
+// without computing their output.
+//==================================================================================================
+void Opal::Channel::Skip(uint32_t count) {
+
+    int16_t vibrato[8];
+    for (uint16_t i = 0; i < 8; i++)
+        vibrato[i] = GetVibrato(i);
+
+    // The secondary channel of a 4-op voice lends its operators to the primary one
+    const int num_ops = ChannelPair ? 4 : 2;
+    for (int i = 0; i < num_ops; i++) {
+        Op[i]->SkipPhase(count, PhaseStep, vibrato);
+        Op[i]->SkipEnvelope(count);
+    }
 }
 
 
@@ -929,25 +994,18 @@ Opal::Operator::Operator() {
 
 
 //==================================================================================================
-// Produce output from operator.
+// Advance the envelope by one sample.  Returns false when the operator is not running.
 //==================================================================================================
-int16_t Opal::Operator::Output(uint16_t /*keyscalenum*/, uint32_t phase_step, int16_t vibrato, int16_t mod, int16_t fbshift) {
-
-    // Advance wave phase
-    if (VibratoEnable)
-        phase_step += vibrato;
-    Phase += (phase_step * FreqMultTimes2) / 2;
-
-    uint16_t level = (EnvelopeLevel + OutputLevel + KeyScaleLevel + (TremoloEnable ? Master->TremoloLevel : 0)) << 3;
+MPT_ATTR_ALWAYSINLINE MPT_INLINE_FORCE bool Opal::Operator::StepEnvelope(uint16_t clock) {
 
     switch (EnvelopeStage) {
 
         // Attack stage
         case EnvAtt: {
-            uint16_t add = ((AttackAdd >> AttackTab[Master->Clock >> AttackShift & 7]) * ~EnvelopeLevel) >> 3;
+            uint16_t add = ((AttackAdd >> AttackTab[clock >> AttackShift & 7]) * ~EnvelopeLevel) >> 3;
             if (AttackRate == 0)
                 add = 0;
-            if (AttackMask && (Master->Clock & AttackMask))
+            if (AttackMask && (clock & AttackMask))
                 add = 0;
             EnvelopeLevel += add;
             if (EnvelopeLevel <= 0) {
@@ -959,10 +1017,10 @@ int16_t Opal::Operator::Output(uint16_t /*keyscalenum*/, uint32_t phase_step, in
 
         // Decay stage
         case EnvDec: {
-            uint16_t add = DecayAdd >> DecayTab[Master->Clock >> DecayShift & 7];
+            uint16_t add = DecayAdd >> DecayTab[clock >> DecayShift & 7];
             if (DecayRate == 0)
                 add = 0;
-            if (DecayMask && (Master->Clock & DecayMask))
+            if (DecayMask && (clock & DecayMask))
                 add = 0;
             EnvelopeLevel += add;
             if (EnvelopeLevel >= SustainLevel) {
@@ -984,25 +1042,129 @@ int16_t Opal::Operator::Output(uint16_t /*keyscalenum*/, uint32_t phase_step, in
 
         // Release stage
         case EnvRel: {
-            uint16_t add = ReleaseAdd >> ReleaseTab[Master->Clock >> ReleaseShift & 7];
+            uint16_t add = ReleaseAdd >> ReleaseTab[clock >> ReleaseShift & 7];
             if (ReleaseRate == 0)
                 add = 0;
-            if (ReleaseMask && (Master->Clock & ReleaseMask))
+            if (ReleaseMask && (clock & ReleaseMask))
                 add = 0;
             EnvelopeLevel += add;
             if (EnvelopeLevel >= 0x1FF) {
                 EnvelopeLevel = 0x1FF;
                 EnvelopeStage = EnvOff;
-                Out[0] = Out[1] = 0;
-                return 0;
+                return false;
             }
             break;
         }
 
         // Envelope, and therefore the operator, is not running
         default:
-            Out[0] = Out[1] = 0;
-            return 0;
+            return false;
+    }
+
+    return true;
+}
+
+
+
+//==================================================================================================
+// Advance the envelope by a number of samples that end at the current clock.  Between two steps
+// of its rate the level does not change, so that only the steps are gone through.
+//==================================================================================================
+void Opal::Operator::SkipEnvelope(uint32_t count) {
+
+    uint16_t clock = static_cast<uint16_t>(Master->Clock - count);
+    while (count) {
+
+        uint16_t mask = 0;
+        switch (EnvelopeStage) {
+
+            case EnvAtt:
+                if (EnvelopeLevel > 0) {
+                    if (AttackRate == 0)
+                        return;
+                    mask = AttackMask;
+                }
+                break;
+
+            case EnvDec:
+                if (EnvelopeLevel < SustainLevel) {
+                    if (DecayRate == 0)
+                        return;
+                    mask = DecayMask;
+                }
+                break;
+
+            case EnvSus:
+            case EnvRel:
+                if (EnvelopeStage == EnvSus && SustainMode)
+                    return;
+                if (EnvelopeLevel < 0x1FF) {
+                    if (ReleaseRate == 0)
+                        return;
+                    mask = ReleaseMask;
+                }
+                break;
+
+            default:
+                return;
+        }
+
+        const uint32_t idle = static_cast<uint16_t>(-clock) & mask;
+        if (idle >= count)
+            return;
+        clock = static_cast<uint16_t>(clock + idle);
+        count -= idle;
+        StepEnvelope(clock++);
+        count--;
+    }
+}
+
+
+
+//==================================================================================================
+// Advance the phase by a number of samples that end at the current position of the vibrato.
+//==================================================================================================
+void Opal::Operator::SkipPhase(uint32_t count, uint32_t phase_step, const int16_t (&vibrato)[8]) {
+
+    if (!VibratoEnable) {
+        Phase += (phase_step * FreqMultTimes2) / 2 * count;
+        return;
+    }
+
+    // Vibrato repeats every 8 * 1024 samples
+    uint32_t steps[8], cycle = 0;
+    for (int i = 0; i < 8; i++) {
+        steps[i] = ((phase_step + vibrato[i]) * FreqMultTimes2) / 2;
+        cycle += steps[i] * 1024;
+    }
+    uint32_t pos = (Master->VibratoClock * 1024 + Master->VibratoTick - count) & 8191;
+    Phase += cycle * (count / 8192);
+    count &= 8191;
+    while (count) {
+        const uint32_t left = 1024 - (pos & 1023), len = (count < left) ? count : left;
+        Phase += steps[pos >> 10] * len;
+        pos = (pos + len) & 8191;
+        count -= len;
+    }
+}
+
+
+
+//==================================================================================================
+// Produce output from operator.
+//==================================================================================================
+int16_t Opal::Operator::Output(uint16_t /*keyscalenum*/, uint32_t phase_step, int16_t vibrato, int16_t mod, int16_t fbshift) {
+
+    // Advance wave phase
+    if (VibratoEnable)
+        phase_step += vibrato;
+    Phase += (phase_step * FreqMultTimes2) / 2;
+
+    uint16_t level = (EnvelopeLevel + OutputLevel + KeyScaleLevel + (TremoloEnable ? Master->TremoloLevel : 0)) << 3;
+
+    if (!StepEnvelope(Master->Clock)) {
+        Out[0] = Out[1] = 0;
+        return 0;
     }
 
     // Feedback?  In that case we modulate by a blend of the last two samples

@@ -149,6 +149,7 @@ private:
 		bool isOPZ = false;
 		bool lfoRestart = false;  // LFO выключен на один отсчёт ради сброса фазы
 		bool keyPending = false;  // Хоть у одного голоса ключ ждёт постановки
+		bool settle = false;  // Голоса переставлены перемоткой: постоянная составляющая ещё не известна
 		bool clockStale = false;  // Чип простаивал, счётчики отстали от песни
 		// Расширенный третий канал: чей каждый оператор, его громкость, ключ.
 		bool ext = false;
@@ -291,6 +292,7 @@ protected:
 		}
 		chip.phase = 0;
 		chip.clockStale = false;
+		chip.settle = false;
 		chip.previous.fill(0.0);
 		chip.current.fill(0.0);
 		chip.dc.fill(0.0);
@@ -483,6 +485,58 @@ protected:
 			Write(chip, 0x08, static_cast<uint8>((mask << 3) | channel));
 		else
 			Write(chip, 0x28, static_cast<uint8>((mask << 4) | (channel < 3 ? channel : (channel - 3) + 4)));
+	}
+
+	// Ключ голоса, который ждал своего отсчёта (keyOnDelay).
+	static void StrikeKey(Chip &chip, uint8 channel)
+	{
+		if(chip.slots[channel].hardReset)
+		{
+			for(size_t op = 0; op < 4; op++)
+				WriteOperator(chip, channel, op, 5);
+		}
+		WriteKey(chip, channel, true);
+		chip.slots[channel].keyed = true;
+		chip.slots[channel].hasPlayed = true;
+	}
+
+	// Постоянная составляющая чипа, голоса которого звучат не с начала нот: среднее за
+	// ближайшие 40 мс, generate считает один отсчёт. Иначе фильтр вычитал бы её столько
+	// же, и старт был бы с толчком. Сам чип остаётся на том же месте.
+	template<typename F>
+	static void Settle(Chip &chip, F &&generate)
+	{
+		std::vector<uint8_t> buffer;
+		const auto state = [&](bool saving)
+		{
+			ymfm::ymfm_saved_state saved(buffer, saving);
+			if(chip.opz)
+				chip.opz->save_restore(saved);
+			else if(chip.opm)
+				chip.opm->save_restore(saved);
+			else
+				chip.opn->save_restore(saved);
+		};
+		state(true);
+		chip.dc.fill(0.0);
+		for(auto &out : chip.routes)
+			out.dc.fill(0.0);
+		const uint32 count = chip.rate / 25;
+		double weights = 0.0;
+		for(uint32 i = 0; i < count; i++)
+			weights += (i + 1.0) * (count - i);
+		for(uint32 i = 0; i < count; i++)
+		{
+			const std::array<double, 2> raw = generate();
+			const double weight = (i + 1.0) * (count - i) / weights;  // Края глуше: периодов не целое число
+			for(size_t ch = 0; ch < 2; ch++)
+			{
+				chip.dc[ch] += raw[ch] * weight;
+				for(auto &out : chip.routes)
+					out.dc[ch] += out.raw[ch] * weight;
+			}
+		}
+		state(false);
 	}
 
 	// Выходы голоса: бит 1 — левый, бит 0 — правый.
@@ -1253,6 +1307,51 @@ public:
 		}
 	}
 
+	// После перемотки: нота канала звучит уже frames выходных отсчётов. Огибающие и фазы
+	// операторов встают на свои места сразу, без расчёта звука. Время песни (SongClock) к
+	// этому моменту уже то, куда перемотали.
+	bool SkipAhead(CHANNELINDEX channel, uint64 frames)
+	{
+		Chip *chip = nullptr;
+		uint8 index = 0, extOp = 0;
+		Slot *slot = Find(channel, &chip, &index);
+		if(!slot)
+		{
+			chip = FindExt(channel, extOp);
+			if(!chip)
+				return false;
+			index = ExtSlot;
+		}
+		const auto samplesAt = [&](uint64 frame) { return frame * chip->rate / m_rate; };
+		if(!chip->rate || !m_rate)
+			return true;
+		const uint64 total = samplesAt(m_songFrames) - samplesAt(m_songFrames - std::min(frames, m_songFrames));
+		// Первые отсчёты ноты ключ ещё снят, см. KeyOn.
+		uint8 &delay = slot ? slot->keyOnDelay : chip->extKeyDelay[extOp];
+		if(!delay || total <= delay)
+			return true;
+		const auto samples = static_cast<uint32>(std::min<uint64>(total - delay, int32_max));
+		delay = 0;
+		uint8 ops = 0x0F;
+		if(slot)
+		{
+			StrikeKey(*chip, index);
+		} else
+		{
+			ops = static_cast<uint8>(1u << extOp);
+			chip->extKeys |= ops;
+			WriteExtKeys(*chip);
+		}
+		if(chip->opz)
+			chip->opz->skip_channel(index, samples, ops);
+		else if(chip->opm)
+			chip->opm->skip_channel(index, samples, ops);
+		else
+			chip->opn->skip_channel(index, samples, ops);
+		chip->settle = true;
+		return true;
+	}
+
 	void LfoCounter(uint32 counter)
 	{
 		for(auto &chip : m_chips)
@@ -1897,6 +1996,67 @@ public:
 					}
 				}
 			};
+			// Один отсчёт микросхемы: общий выход и, в chip.routes, выходы плагинов.
+			// Параметр — чтобы у цикла ниже был свой экземпляр: с единственным вызовом
+			// компилятор встраивает его, а общий на двоих звал бы на каждый отсчёт.
+			const auto generate = [&](auto /*settling*/)
+			{
+				std::array<double, 2> raw{};
+				if(chip.opz)
+				{
+					ymfm::ym2414::output_data sample;
+					if(split)
+					{
+						std::array<ymfm::ym2414::output_data, OPMChannels> voices{};
+						chip.opz->generate_split(&sample, voices.data());
+						raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
+						spread(voices.data(), OPMChannels, raw);
+					} else
+					{
+						chip.opz->generate(&sample);
+						raw[0] = sample.data[0];
+						raw[1] = sample.data[1];
+					}
+				} else if(chip.opm)
+				{
+					ymfm::ym2151::output_data sample;
+					if(split)
+					{
+						// ymfm и так считает каналы по отдельности,
+						// generate() их только складывает.
+						std::array<ymfm::ym2151::output_data, OPMChannels> voices{};
+						chip.opm->generate_split(&sample, voices.data());
+						raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
+						spread(voices.data(), OPMChannels, raw);
+					} else
+					{
+						chip.opm->generate(&sample);
+						raw[0] = sample.data[0];
+						raw[1] = sample.data[1];
+					}
+				} else
+				{
+					ymfm::ym2612::output_data sample;
+					if(split)
+					{
+						std::array<ymfm::ym2612::output_data, OPN2Channels> voices{};
+						chip.opn->generate_split(&sample, voices.data(), scopes && chip.ext ? &chip.extScope : nullptr);
+						raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
+						spread(voices.data(), OPN2Channels, raw);
+					} else
+					{
+						chip.opn->generate(&sample);
+						raw[0] = sample.data[0];
+						raw[1] = sample.data[1];
+					}
+				}
+				return raw;
+			};
+			if(chip.settle)
+			{
+				chip.settle = false;
+				Settle(chip, [&]() { return generate(std::true_type{}); });
+			}
 			for(size_t i = 0; i < count; i++)
 			{
 				chip.phase += chip.rate;
@@ -1904,55 +2064,7 @@ public:
 				{
 					chip.phase -= m_rate;
 					chip.previous = chip.current;
-					std::array<double, 2> raw{};
-					if(chip.opz)
-					{
-						ymfm::ym2414::output_data sample;
-						if(split)
-						{
-							std::array<ymfm::ym2414::output_data, OPMChannels> voices{};
-							chip.opz->generate_split(&sample, voices.data());
-							raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
-							spread(voices.data(), OPMChannels, raw);
-						} else
-						{
-							chip.opz->generate(&sample);
-							raw[0] = sample.data[0];
-							raw[1] = sample.data[1];
-						}
-					} else if(chip.opm)
-					{
-						ymfm::ym2151::output_data sample;
-						if(split)
-						{
-							// ymfm и так считает каналы по отдельности,
-							// generate() их только складывает.
-							std::array<ymfm::ym2151::output_data, OPMChannels> voices{};
-							chip.opm->generate_split(&sample, voices.data());
-							raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
-							spread(voices.data(), OPMChannels, raw);
-						} else
-						{
-							chip.opm->generate(&sample);
-							raw[0] = sample.data[0];
-							raw[1] = sample.data[1];
-						}
-					} else
-					{
-						ymfm::ym2612::output_data sample;
-						if(split)
-						{
-							std::array<ymfm::ym2612::output_data, OPN2Channels> voices{};
-							chip.opn->generate_split(&sample, voices.data(), scopes && chip.ext ? &chip.extScope : nullptr);
-							raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
-							spread(voices.data(), OPN2Channels, raw);
-						} else
-						{
-							chip.opn->generate(&sample);
-							raw[0] = sample.data[0];
-							raw[1] = sample.data[1];
-						}
-					}
+					const std::array<double, 2> raw = generate(std::false_type{});
 					for(size_t ch = 0; ch < 2; ch++)
 					{
 						// Remove the DAC's idle offset without changing the waveform.
@@ -2007,16 +2119,8 @@ public:
 							if(!chip.slots[slot].keyOnDelay)
 								continue;
 							if(--chip.slots[slot].keyOnDelay == 0)
-							{
-								if(chip.slots[slot].hardReset)
-								{
-									for(size_t op = 0; op < 4; op++)
-										WriteOperator(chip, slot, op, 5);
-								}
-								WriteKey(chip, slot, true);
-								chip.slots[slot].keyed = true;
-								chip.slots[slot].hasPlayed = true;
-							} else
+								StrikeKey(chip, slot);
+							else
 								pending = true;
 						}
 						chip.keyPending = pending;

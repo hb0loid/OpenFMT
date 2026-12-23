@@ -604,7 +604,7 @@ uint32 OPL::ApplyMacros(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool &re
 			voice.arpeggio = voice.state[PSGPatch::Arpeggio].value;
 		if(changed[PSGPatch::Pitch])
 			addPitch(voice.pitchOffset, voice.state[PSGPatch::Pitch].value, patch.macros[PSGPatch::Pitch].relative);
-		restart = !triggered && changed[PSGPatch::Reset] && voice.state[PSGPatch::Reset].value == 1;
+		restart = voice.restarted = !triggered && changed[PSGPatch::Reset] && voice.state[PSGPatch::Reset].value == 1;
 	}
 
 	uint8 opArpeggio = 0, opPitch = 0;  // У каких операторов в этом тике новое значение
@@ -1171,6 +1171,42 @@ void OPL::FMSongClock(uint64 frames)
 		m_opn2->SongClock(frames);
 	if(m_ofm8)
 		m_ofm8->SongClock(frames);
+	for(size_t chip = 0; chip < OPL_MAX_CHIPS && OplChip(chip); chip++)
+		OplChip(chip)->SetClock(frames * OPL_BASERATE / m_sampleRate);
+}
+
+
+void OPL::SkipAhead(CHANNELINDEX c, uint32 milliHertz, bool beatingOscillators, uint64 frames, uint32 ticks)
+{
+	if(m_logger)
+		return;
+	// Макросы шагают раз в тик. Нажатие ноты уже сделало первый шаг, а тот, что придётся
+	// на первый тик игры, сделает он сам. Через минуту макросы или доиграли, или ходят по кругу.
+	if(m_macros[c].Active() || (m_psg && m_psg->HasChannel(c)) || (m_ay && m_ay->HasChannel(c)))
+	{
+		constexpr uint32 MaxTicks = 4096;
+		uint32 strike = 0;  // Тик последней атаки: макрос может повторить её посреди ноты
+		for(uint32 tick = 1; tick < std::min(ticks, MaxTicks); tick++)
+		{
+			m_macros[c].restarted = false;
+			Frequency(c, milliHertz, false, beatingOscillators);
+			if(m_macros[c].restarted)
+				strike = tick;
+		}
+		if(strike)
+			frames = frames * (ticks - strike) / ticks;
+	}
+
+	if((m_psg && m_psg->SkipAhead(c, frames)) || (m_ay && m_ay->SkipAhead(c, frames))
+		|| (m_ofm8 && m_ofm8->SkipAhead(c, frames)) || (m_opn2 && m_opn2->SkipAhead(c, frames)))
+		return;
+	const uint8 oplCh = GetVoice(c);
+	if(oplCh == OPL_CHANNEL_INVALID)
+		return;
+	const auto samplesAt = [this](uint64 frame) { return frame * OPL_BASERATE / m_sampleRate; };
+	const uint64 samples = samplesAt(m_songFrames) - samplesAt(m_songFrames - std::min(frames, m_songFrames));
+	if(Opal *opl = OplChip(oplCh / OPL_CHANNELS))
+		opl->SkipChannel(oplCh % OPL_CHANNELS, static_cast<uint32>(std::min<uint64>(samples, uint32_max)));
 }
 
 

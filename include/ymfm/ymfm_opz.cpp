@@ -747,6 +747,18 @@ void ym2414::write(uint32_t offset, uint8_t data)
 //-------------------------------------------------
 
 //-------------------------------------------------
+//  skip_channel - OpenFMT: put the operators of a
+//  channel where they are count samples after
+//  their key on, without computing the sound
+//-------------------------------------------------
+
+void ym2414::skip_channel(uint32_t chnum, uint32_t count, uint32_t opmask)
+{
+	m_fm.skip_channel(chnum, count, opmask);
+}
+
+
+//-------------------------------------------------
 //  generate_split - OpenFMT: like generate(), also returns each
 //  channel's contribution (per-channel scopes and plugin routing)
 //-------------------------------------------------

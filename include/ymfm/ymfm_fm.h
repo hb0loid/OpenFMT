@@ -191,6 +191,10 @@ public:
 	// master clocking function
 	void clock(uint32_t env_counter, int32_t lfo_raw_pm);
 
+	// OpenFMT: clock count samples at once, the last of them at the given envelope counter.
+	// Nothing is output: this puts a note that is held across a seek in place.
+	void skip(uint32_t env_counter, uint32_t count);
+
 	// return the current phase value
 	uint32_t phase() const { return m_phase >> 10; }
 
@@ -227,6 +231,10 @@ private:
 
 	// return effective attenuation of the envelope
 	uint32_t envelope_attenuation(uint32_t am_offset) const;
+
+	// OpenFMT: helpers for skip()
+	uint32_t idle_samples(uint64_t sample) const;
+	void skip_phase(uint32_t count);
 
 	// internal state
 	uint32_t m_choffs;                     // channel offset in registers
@@ -282,6 +290,9 @@ public:
 
 	// master clocking function
 	void clock(uint32_t env_counter, int32_t lfo_raw_pm);
+
+	// OpenFMT: skip samples for the operators in the mask, see fm_operator::skip()
+	void skip(uint32_t env_counter, uint32_t count, uint32_t opmask);
 
 	// specific 2-operator and 4-operator output handlers
 	void output_2op(output_data &output, uint32_t rshift, int32_t clipmax) const;
@@ -418,6 +429,9 @@ public:
 
 	// OpenFMT: envelope counter, to restore it after seeking
 	void set_env_counter(uint32_t value) { m_env_counter = value; }
+
+	// OpenFMT: advance the operators of a channel to where they are count samples after their key on
+	void skip_channel(uint32_t chnum, uint32_t count, uint32_t opmask);
 
 	// invalidate any caches
 	void invalidate_caches() { m_modified_channels = RegisterType::ALL_CHANNELS; }

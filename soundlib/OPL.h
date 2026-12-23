@@ -147,6 +147,10 @@ public:
 	void FMLfoCounter(uint32 counter);
 	// Время песни в выходных отсчётах — для общих счётчиков чипов после перемотки.
 	void FMSongClock(uint64 frames);
+	// Нота канала, только что нажатая после перемотки, звучит уже frames выходных отсчётов
+	// и ticks тиков: макросы, огибающие и фазы голоса встают на свои места сразу, без
+	// расчёта звука.
+	void SkipAhead(CHANNELINDEX c, uint32 milliHertz, bool beatingOscillators, uint64 frames, uint32 ticks);
 	static uint32 FMLfoAdvance(uint32 counter, uint8 speed, double seconds);
 	bool HasChipVoiceOverflow() const;
 	// Громкость операторов голоса OFM8 на канале, см. OFM8::GetActivity.
@@ -241,6 +245,7 @@ protected:
 		std::shared_ptr<const FMMacroSet> set;
 		std::vector<FurnaceMacroState> setState;
 		bool keyed = false, released = false;
+		bool restarted = false;  // На этом тике макрос начал ноту заново
 		int32 arpeggio = 0, pitchOffset = 0;
 		std::array<int32, 4> opArpeggio{}, opPitch{};  // Операторы YM2414 со своей высотой
 		bool Active() const { return patch || set; }

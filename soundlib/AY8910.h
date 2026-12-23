@@ -68,6 +68,7 @@ class AY8910
 		int32 pan = 128;
 		// См. FurnaceDirectPSGVolume.
 		bool directVolume = false, volumeEnded = false, volumeReplaced = false;
+		bool volumeUnknown = false;  // После перемотки: первая громкость — не смена громкости
 		uint16 level = 0;      // Текущий выход голоса, по Amplitude
 		double dc = 0;
 		Blip::Lane lane;
@@ -86,6 +87,13 @@ class AY8910
 		uint16 envPeriod = 0, envCount = 0;
 		uint8 envShape = 0, envState = 0;
 		bool envWritten = false;  // Макрос формы пишет в чип только изменения
+		bool envSkipped = false;  // Огибающая уже переставлена после перемотки (SkipAhead)
+
+		void RestartEnvelope()
+		{
+			envState = 0;
+			envSkipped = false;
+		}
 
 		uint8 EnvelopeLevel()
 		{
@@ -343,7 +351,7 @@ public:
 		{
 			auto &chip = ChipOf(voice);
 			chip.envShape = shape & 15;
-			chip.envState = 0;
+			chip.RestartEnvelope();
 		}
 	}
 	void EnvelopePeriod(CHANNELINDEX c, uint8 value, bool high)
@@ -393,6 +401,7 @@ public:
 			voice->autoPeriod = 0;
 			voice->pitchOffset = 0;
 			voice->volumeReplaced = false;
+			voice->volumeUnknown = false;
 		}
 
 		std::array<bool, PSGPatch::Count> changed{};
@@ -406,7 +415,7 @@ public:
 		if(triggered && (voice->mix & 4) && patch.ayEnvShape < 16)
 		{
 			chip.envShape = patch.ayEnvShape;
-			chip.envState = 0;
+			chip.RestartEnvelope();
 		}
 		std::array<bool, PSGPatch::EnvCount> envChanged{};
 		for(size_t i = 0; i < PSGPatch::EnvCount; i++)
@@ -414,7 +423,7 @@ public:
 		if(changed[PSGPatch::Reset] && voice->macros[PSGPatch::Reset].value == 1)
 		{
 			chip.envWritten = false;
-			chip.envState = 0;
+			chip.RestartEnvelope();
 		}
 		if(envChanged[PSGPatch::EnvShape])
 		{
@@ -422,7 +431,7 @@ public:
 			if(!chip.envWritten || chip.envShape != shape)
 			{
 				chip.envShape = shape;
-				chip.envState = 0;
+				chip.RestartEnvelope();
 				chip.envWritten = true;
 			}
 		}
@@ -490,6 +499,43 @@ public:
 		return true;
 	}
 
+	// После перемотки: голос звучит уже frames выходных отсчётов. Меандр и огибающая
+	// чипа встают на свои места сразу, без расчёта звука; фаза шума не слышна.
+	bool SkipAhead(CHANNELINDEX c, uint64 frames)
+	{
+		auto *voice = Find(c);
+		if(!voice)
+			return false;
+		voice->volumeUnknown = true;
+		auto &chip = ChipOf(voice);
+		const uint64 ticks = frames * (chip.clock / 8u) / m_rate;
+		const uint64 period = std::max<uint16>(voice->period, 1);
+		const uint64 first = (voice->counter < period) ? period - voice->counter : 1;
+		if(ticks < first)
+		{
+			voice->counter = static_cast<uint16>(voice->counter + ticks);
+		} else
+		{
+			const uint64 rest = ticks - first;
+			voice->counter = static_cast<uint16>(rest % period);
+			if((rest / period) % 2 == 0)
+				voice->high = !voice->high;
+		}
+		// Огибающая у чипа одна: её ведёт нота, которая запустила её последней.
+		if(!chip.envSkipped)
+		{
+			chip.envSkipped = true;
+			const uint64 envPeriod = std::max<uint16>(chip.envPeriod, 1);
+			const uint64 total = chip.envCount + ticks, steps = total / envPeriod;
+			chip.envCount = static_cast<uint16>(total % envPeriod);
+			if((chip.envShape & 8) && !(chip.envShape & 1))
+				chip.envState = static_cast<uint8>((chip.envState + steps) & 63);
+			else
+				chip.envState = static_cast<uint8>(std::min<uint64>(chip.envState + steps, 32));
+		}
+		return true;
+	}
+
 	bool Volume(CHANNELINDEX c, uint8 volume, bool applyToModulator)
 	{
 		auto *voice = Find(c);
@@ -498,8 +544,9 @@ public:
 		if(!applyToModulator)
 		{
 			const uint8 level = static_cast<uint8>((volume * 15 + 31) / 63);
-			if(level != voice->volume && voice->directVolume && voice->volumeEnded)
+			if(level != voice->volume && voice->directVolume && voice->volumeEnded && !voice->volumeUnknown)
 				voice->volumeReplaced = true;
+			voice->volumeUnknown = false;
 			voice->volume = level;
 			if(voice->patch)
 				voice->amplitude = VoiceAmplitude(*voice);

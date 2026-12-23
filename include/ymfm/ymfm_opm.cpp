@@ -521,6 +521,18 @@ void ym2151::write(uint32_t offset, uint8_t data)
 //-------------------------------------------------
 
 //-------------------------------------------------
+//  skip_channel - OpenFMT: put the operators of a
+//  channel where they are count samples after
+//  their key on, without computing the sound
+//-------------------------------------------------
+
+void ym2151::skip_channel(uint32_t chnum, uint32_t count, uint32_t opmask)
+{
+	m_fm.skip_channel(chnum, count, opmask);
+}
+
+
+//-------------------------------------------------
 //  generate_split - как generate(), но ещё отдаёт
 //  вклад каждого канала (осциллограф OpenMPT)
 //-------------------------------------------------

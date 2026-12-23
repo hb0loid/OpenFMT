@@ -35,6 +35,7 @@ class SN76489
 		// поведение громкости после конца макроса (см. FurnaceDirectPSGVolume).
 		uint32 baseMilliHertz = 0;
 		bool directVolume = false, volumeEnded = false, volumeReplaced = false;
+		bool volumeUnknown = false;  // После перемотки: первая громкость — не смена громкости
 		double dc = 0;
 		// Ступеньки, ещё не дошедшие до выхода.
 		Blip::Lane lane;
@@ -312,6 +313,7 @@ public:
 				voice->macros[i].wait = patch.macros[i].delay;
 			voice->pitchOffset = 0;
 			voice->volumeReplaced = false;
+			voice->volumeUnknown = false;
 		}
 
 		std::array<bool, PSGPatch::Count> changed{};
@@ -369,6 +371,33 @@ public:
 		return true;
 	}
 
+	// После перемотки: голос звучит уже frames выходных отсчётов. Меандр встаёт на
+	// своё место сразу, без расчёта звука; фаза шума не слышна.
+	bool SkipAhead(CHANNELINDEX c, uint64 frames)
+	{
+		auto *voice = Find(c);
+		if(!voice)
+			return false;
+		voice->volumeUnknown = true;
+		const auto lane = voice - ChipOf(voice).voices.data();
+		const uint64 ticks = frames * Clock / (uint64(m_rate) * 16);
+		if(lane >= 3)
+			return true;
+		if(ticks < voice->counter)
+		{
+			voice->counter = static_cast<uint16>(voice->counter - ticks);
+			return true;
+		}
+		const uint64 rest = ticks - voice->counter, period = std::max<uint16>(voice->period, 1);
+		voice->counter = static_cast<uint16>(period - rest % period);
+		if((rest / period) % 2 == 0)
+		{
+			voice->high = !voice->high;
+			voice->lane.Add(voice->high ? 1 : -1, 0.0);
+		}
+		return true;
+	}
+
 	bool Volume(CHANNELINDEX c, uint8 volume, bool applyToModulator)
 	{
 		auto *voice = Find(c);
@@ -377,8 +406,9 @@ public:
 		if(!applyToModulator)
 		{
 			const uint8 level = static_cast<uint8>((volume * 15 + 31) / 63);
-			if(level != voice->volume && voice->directVolume && voice->volumeEnded)
+			if(level != voice->volume && voice->directVolume && voice->volumeEnded && !voice->volumeUnknown)
 				voice->volumeReplaced = true;
+			voice->volumeUnknown = false;
 			voice->volume = level;
 		}
 		return true;

@@ -173,11 +173,13 @@ struct ModChannel
 			bool released = false;
 			int Tick();
 		} tl;
-		// Когда (в секундах от начала, по счёту перемотки) на канале нажата
-		// последняя нота чипа; -1 — неизвестно. Нужно, чтобы после перемотки
-		// нажать держащуюся ноту заново и прогнать чип до того же места её
-		// огибающей.
+		// Когда (в секундах и тиках от начала, по счёту перемотки) на канале
+		// нажата последняя нота чипа; -1 — неизвестно. Нужно, чтобы после
+		// перемотки нажать держащуюся ноту заново и переставить её на то же
+		// место огибающей и макросов.
 		double noteTime = -1.0;
+		uint32 noteTick = 0;
+		const ModSample *oplPairSample = nullptr;  // Последний инструмент OPL3 на четыре оператора, по тому же счёту
 	} furnaceSlide;
 	int32 cachedPeriod, glissandoPeriod;
 	int32 nCalcVolume;                 // Calculated channel volume, 14-Bit (without global volume, pre-amp etc applied) - for MIDI macros

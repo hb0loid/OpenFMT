@@ -461,6 +461,149 @@ void fm_operator<RegisterType>::clock(uint32_t env_counter, int32_t lfo_raw_pm)
 
 
 //-------------------------------------------------
+//  idle_samples - OpenFMT: the number of samples,
+//  from the given one on, in which clock() would
+//  not touch the envelope
+//-------------------------------------------------
+
+template<class RegisterType>
+uint32_t fm_operator<RegisterType>::idle_samples(uint64_t sample) const
+{
+	constexpr uint32_t divider = RegisterType::EG_CLOCK_DIVIDER;
+	constexpr uint32_t forever = 0x7fffffff;
+
+	// past the midpoint the SSG-EG logic ends the cycle at once, unless it holds a final level;
+	// skip() takes care of what it does during the attack
+	bool held = false;
+	if (!m_regs.op_ssg_eg_enable(m_opoffs))
+	{
+		if (m_ssg_inverted)
+			return 0;
+	}
+	else if (bitfield(m_env_attenuation, 9) && m_env_state != EG_ATTACK)
+	{
+		uint32_t const mode = m_regs.op_ssg_eg_mode(m_opoffs);
+		uint32_t const inverted = bitfield(mode, 2) ^ bitfield(mode, 1);
+		held = bitfield(mode, 0) && (m_env_state == EG_DECAY || m_env_state == EG_SUSTAIN)
+			&& m_ssg_inverted == inverted && m_env_attenuation == (inverted ? 0x200 : 0x3ff);
+		if (!held)
+			return 0;
+	}
+
+	// the envelope is clocked once in several samples; state changes do not wait for the rate
+	uint32_t const phase = uint32_t(sample % divider);
+	uint32_t const wait = (phase != 0) ? divider - phase : 0;
+	if ((m_env_state == EG_ATTACK && m_env_attenuation == 0) || (m_env_state == EG_DECAY && m_env_attenuation >= m_cache.eg_sustain))
+		return wait;
+
+	// rates that never step and levels that have reached the end
+	uint32_t const rate = m_cache.eg_rate[m_env_state];
+	if (rate < 2 || held)
+		return forever;
+	if (m_env_state == EG_ATTACK ? (rate >= 62) : (m_env_attenuation == 0x3ff && m_env_state != EG_DEPRESS && !(RegisterType::EG_HAS_REVERB && m_env_state == EG_RELEASE)))
+		return forever;
+
+	// a slow rate only steps when the low bits of the envelope counter are clear
+	uint32_t const rate_shift = rate >> 2;
+	uint64_t const period = (rate_shift < 11) ? (uint64_t(1) << (11 - rate_shift)) : 1;
+	uint64_t const tick = (sample + wait) / divider;
+	uint64_t const next = (tick + period - 1) & ~(period - 1);
+	return wait + uint32_t((next - tick) * divider);
+}
+
+
+//-------------------------------------------------
+//  skip_phase - OpenFMT: advance the phase only
+//-------------------------------------------------
+
+template<class RegisterType>
+void fm_operator<RegisterType>::skip_phase(uint32_t count)
+{
+	if (m_cache.phase_step != opdata_cache::PHASE_STEP_DYNAMIC)
+	{
+		m_phase += m_cache.phase_step * count;
+		return;
+	}
+
+	// The LFO is left out: vibrato shifts all operators of a voice together. The remainder
+	// that the OPZ keeps for fixed frequencies repeats every four samples.
+	if (count >= 4)
+	{
+		uint32_t step = 0;
+		for (int i = 0; i < 4; i++)
+			step += m_regs.compute_phase_step(m_choffs, m_opoffs, m_cache, 0);
+		m_phase += step * (count / 4);
+	}
+	for (uint32_t i = 0; i < count % 4; i++)
+		m_phase += m_regs.compute_phase_step(m_choffs, m_opoffs, m_cache, 0);
+}
+
+
+//-------------------------------------------------
+//  skip - OpenFMT: clock many samples at once by
+//  jumping from one envelope step to the next
+//-------------------------------------------------
+
+template<class RegisterType>
+void fm_operator<RegisterType>::skip(uint32_t env_counter, uint32_t count)
+{
+	constexpr uint32_t divider = RegisterType::EG_CLOCK_DIVIDER;
+
+	// a repeating SSG-EG envelope never settles; once it has gone around many times,
+	// the further whole rounds are left out
+	constexpr uint32_t many_rounds = 64;
+	uint32_t rounds = 0;
+	uint64_t first_round = 0;
+
+	// linear number of the first sample; the offset is a multiple of the envelope pattern
+	uint64_t sample = uint64_t(env_counter >> 2) * divider + (env_counter & 3) + (uint64_t(divider) << 32) + 1 - count;
+	while (count != 0)
+	{
+		uint32_t const idle = std::min(idle_samples(sample), count);
+		skip_phase(idle);
+		if (idle != 0 && m_env_state == EG_ATTACK && bitfield(m_env_attenuation, 9) && m_regs.op_ssg_eg_enable(m_opoffs))
+		{
+			// see clock_ssg_eg_state(), which runs on every sample here
+			uint32_t const mode = m_regs.op_ssg_eg_mode(m_opoffs);
+			if (bitfield(mode, 0))
+				m_ssg_inverted = bitfield(mode, 2) ^ bitfield(mode, 1);
+			else
+				m_ssg_inverted ^= bitfield(mode, 1) & idle;
+			if (bitfield(mode, 0, 2) == 0)
+			{
+				m_phase = 0;
+				skip_phase(1);
+			}
+		}
+		sample += idle;
+		count -= idle;
+		if (count == 0)
+			break;
+
+		envelope_state const last_state = m_env_state;
+		clock(uint32_t(((sample / divider) << 2) | (sample % divider)), 0);
+		sample++;
+		count--;
+
+		if (last_state == EG_ATTACK || m_env_state != EG_ATTACK)
+			continue;
+		if (rounds++ == 0)
+			first_round = sample;
+		else if (rounds == many_rounds + 1)
+		{
+			// keep the pattern in which fast rates step
+			constexpr uint32_t pattern = divider * 8;
+			uint32_t const length = (uint32_t(sample - first_round) + pattern - 1) / pattern * pattern;
+			uint32_t const omit = count / length * length;
+			skip_phase(omit);
+			sample += omit;
+			count -= omit;
+		}
+	}
+}
+
+
+//-------------------------------------------------
 //  compute_volume - compute the 14-bit signed
 //  volume of this operator, given a phase
 //  modulation and an AM LFO offset
@@ -905,6 +1048,20 @@ printf(" -- ");
 
 
 //-------------------------------------------------
+//  skip - OpenFMT: clock many samples at once
+//  without computing any output
+//-------------------------------------------------
+
+template<class RegisterType>
+void fm_channel<RegisterType>::skip(uint32_t env_counter, uint32_t count, uint32_t opmask)
+{
+	for (uint32_t opnum = 0; opnum < m_op.size(); opnum++)
+		if (bitfield(opmask, opnum) && m_op[opnum] != nullptr)
+			m_op[opnum]->skip(env_counter, count);
+}
+
+
+//-------------------------------------------------
 //  output_2op - combine 4 operators according to
 //  the specified algorithm, returning a sum
 //  according to the rshift and clipmax parameters,
@@ -1322,6 +1479,21 @@ uint32_t fm_engine_base<RegisterType>::clock(uint32_t chanmask)
 
 	// return the envelope counter as it is used to clock ADPCM-A
 	return m_env_counter;
+}
+
+
+//-------------------------------------------------
+//  skip_channel - OpenFMT: advance some operators
+//  of a channel by count samples that end at the
+//  current envelope counter
+//-------------------------------------------------
+
+template<class RegisterType>
+void fm_engine_base<RegisterType>::skip_channel(uint32_t chnum, uint32_t count, uint32_t opmask)
+{
+	// pick up pending register writes and key on; the next clock does so again
+	m_channel[chnum]->prepare();
+	m_channel[chnum]->skip(m_env_counter, count, opmask);
 }
 
 

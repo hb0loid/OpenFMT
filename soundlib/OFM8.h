@@ -99,6 +99,7 @@ private:
 		std::array<double, 2> dc{}, current{}, last{};
 		std::array<Blip::Lane, 2> lanes;
 		uint32 idle = 0;
+		bool settle = false;  // Голос переставлен перемоткой: постоянную составляющую ещё не знает
 	};
 
 	std::array<std::unique_ptr<Voice>, MAX_CHANNELS> m_voices;
@@ -336,6 +337,7 @@ private:
 		if(!v.active)
 			SyncLfo(v);
 		v.keyed = v.active = true;
+		v.settle = false;
 		v.strike = ++m_strikes;
 		v.idle = 0;
 		if(v.work.flags & OFM8Patch::LfoKeySync)
@@ -420,6 +422,174 @@ private:
 		op.envelope = std::min(op.envelope, Silence);
 		if(op.stage == Stage::Release && p.reverb && op.envelope >= 192.0)
 			op.stage = Stage::Reverb;
+	}
+
+	// Сколько шагов подряд огибающая идёт по одной формуле. Шаг, на котором меняется
+	// стадия или вступает форма SSG-EG, остаётся за ClockEnvelope и ClockShape.
+	static uint64 StraightSteps(const Operator &op, const OFM8Patch::Operator &p)
+	{
+		constexpr double Endless = 1e15;
+		const double speed = op.speed[static_cast<size_t>(op.stage)];
+		double steps = Endless;
+		if(op.stage == Stage::Attack)
+		{
+			const double end = (p.envShape && op.envelope >= 512.0) ? 512.0 : 0.0;
+			if(op.envelope <= end)
+				return 0;
+			if(speed > 0.0)
+				steps = std::log((op.envelope + 8.5) / (end + 8.5)) * 16.0 / speed;
+		} else
+		{
+			double limit = p.envShape ? 512.0 : Endless;
+			if(op.stage == Stage::Decay)
+				limit = std::min(limit, p.sustain * 8.0);
+			else if(op.stage == Stage::Release && p.reverb)
+				limit = std::min(limit, 192.0);
+			if(op.envelope >= limit)
+				return 0;
+			if(speed > 0.0 && limit < Endless)
+				steps = (limit - op.envelope) / (p.envShape ? 4.0 * speed : speed);
+		}
+		return static_cast<uint64>(std::max(0.0, std::ceil(std::min(steps, Endless)) - 1.0));
+	}
+
+	static void MakeSteps(Operator &op, const OFM8Patch::Operator &p, uint64 steps)
+	{
+		const double way = op.speed[static_cast<size_t>(op.stage)] * steps;
+		if(op.stage == Stage::Attack)
+			op.envelope = std::max(0.0, (op.envelope + 8.5) * std::exp(-way / 16.0) - 8.5);
+		else
+			op.envelope = std::min(op.envelope + (p.envShape ? 4.0 * way : way), Silence);
+	}
+
+	// Голос на samples своих отсчётов вперёд, минуя звук: огибающие и фазы считаются сразу.
+	void Skip(Voice &v, uint64 samples)
+	{
+		// Огибающие и LFO шагают на отсчётах first, first + spacing, …
+		const uint64 first = v.divider, spacing = v.envelopeDivider;
+		const uint64 steps = samples > first ? (samples - first - 1) / spacing + 1 : 0;
+		v.divider = static_cast<uint32>(samples > first ? (spacing - (samples - first) % spacing) % spacing : first - samples);
+
+		// LFO, привязанный к ноте, начал с неё; общий уже стоит на месте (SyncLfo).
+		const bool sync = (v.work.flags & OFM8Patch::LfoKeySync) != 0;
+		const double seconds = static_cast<double>(steps * spacing) / v.rate;
+		double vibrato = 1.0;  // Средний множитель высоты за это время
+		v.vibrato = 1.0;
+		UpdateSteps(v);
+		if(v.work.pitchLfoDepth)
+		{
+			const double way = PitchLfoHz(v) * seconds, from = sync ? v.pitchLfo : v.pitchLfo - way;
+			const auto factor = [&](double phase) { return std::exp2(Lfo(v.work.pitchLfoWave, phase, false) * v.work.pitchLfoDepth / 12000.0); };
+			constexpr uint32 Points = 256;
+			vibrato = 0.0;
+			for(uint32 i = 0; i < Points; i++)
+				vibrato += factor(from + way * (i + 0.5) / Points) / Points;
+			v.pitchLfo = from + way;
+			v.vibrato = factor(v.pitchLfo);
+		}
+		if(v.work.ampLfoDepth)
+		{
+			if(sync)
+				v.ampLfo += AmpLfoHz(v) * seconds;
+			v.tremolo = Lfo(v.work.ampLfoWave, v.ampLfo, true) * v.work.ampLfoDepth / 100.0;
+		}
+
+		for(size_t i = 0; i < Ops; i++)
+		{
+			if(!(v.used & (1u << i)))
+				continue;
+			auto &op = v.ops[i];
+			const auto &p = v.work.ops[i];
+			uint64 start = 0;  // С какого отсчёта идёт фаза: повтор SSG-EG начинает её с нуля
+			// Форма проверяется каждый отсчёт, но между шагами огибающей меняет её один раз.
+			const auto clockShape = [&](uint64 from, uint64 to)
+			{
+				for(; from < to && ClockShape(op, p); from++)
+				{
+					if(!(p.envShape & 3))
+						start = from;
+				}
+			};
+			if(p.envShape)
+				clockShape(0, std::min(first, samples));
+			// Повторы SSG-EG не кончаются: пройдя их много, остальные целые круги пропускаем.
+			constexpr uint32 ManyRounds = 64;
+			uint32 rounds = 0;
+			uint64 firstRound = 0;
+			for(uint64 step = 0; step < steps;)
+			{
+				const uint64 at = first + step * spacing;
+				if(const uint64 straight = std::min(StraightSteps(op, p), steps - step); straight > 1)
+				{
+					MakeSteps(op, p, straight);
+					step += straight;
+					if(p.envShape && op.envelope >= 512.0)
+					{
+						// Атака выше середины: форма срабатывает на каждом отсчёте.
+						const uint64 to = std::min(at + straight * spacing, samples);
+						if((p.envShape & 3) != 2 || ((to - at) & 1))
+							ClockShape(op, p);
+						if(!(p.envShape & 3))
+							start = to - 1;
+					}
+					continue;
+				}
+				ClockEnvelope(op, p);
+				if(p.envShape)
+				{
+					const bool attack = op.stage == Stage::Attack;
+					clockShape(at, std::min(at + spacing, samples));
+					if((p.envShape & 1) && op.envelope >= 512.0 && op.stage != Stage::Attack && (op.stage != Stage::Decay || op.envelope < p.sustain * 8.0))
+						break;  // Доиграла и держит последний уровень
+					if(!attack && op.stage == Stage::Attack)
+					{
+						if(!rounds++)
+						{
+							firstRound = step;
+						} else if(rounds == ManyRounds + 1)
+						{
+							const uint64 length = step - firstRound, omit = (steps - step - 1) / length * length;
+							step += omit;
+							if(start)
+								start += omit * spacing;
+						}
+					}
+				}
+				step++;
+			}
+			op.phase += op.step * ((p.flags & OFM8Patch::OpVibrato) ? vibrato : 1.0) * static_cast<double>(samples - start);
+			op.phase -= std::floor(op.phase);
+		}
+		UpdateSteps(v);
+		for(size_t i = 0; i < Ops; i++)
+			UpdateAmplitude(v, i);
+	}
+
+	// Постоянная составляющая голоса, который звучит не с начала ноты: среднее по
+	// ближайшим периодам. Иначе фильтр вычитал бы её 30 мс, и старт был бы с толчком.
+	// Сам голос с места не двигается, берёт только память обратной связи.
+	void Settle(Voice &v)
+	{
+		auto probe = std::make_unique<Voice>(v);
+		const double periods = 4.0 * v.rate / std::max(v.milliHertz / 1000.0, 1.0);
+		const auto count = static_cast<uint32>(std::clamp(periods, v.rate / 200.0, v.rate / 25.0));
+		std::array<double, 2> sum{};
+		double weights = 0.0;
+		for(uint32 i = 0; i < count; i++)
+		{
+			std::array<double, 2> raw;
+			Clock(*probe, raw[0], raw[1]);
+			if(!i)
+				v.last = raw;
+			const double weight = (i + 1.0) * (count - i);  // Края глуше: периодов не целое число
+			weights += weight;
+			for(size_t ch = 0; ch < 2; ch++)
+				sum[ch] += raw[ch] * weight;
+		}
+		for(size_t ch = 0; ch < 2; ch++)
+			v.dc[ch] = sum[ch] / weights * OperatorPeak;
+		for(size_t i = 0; i < Ops; i++)
+			v.ops[i].history = probe->ops[i].history;
 	}
 
 	void Clock(Voice &v, double &left, double &right)
@@ -691,6 +861,23 @@ public:
 		return true;
 	}
 
+	// После перемотки: нота канала звучит уже frames выходных отсчётов. Голос встаёт
+	// на своё место сразу, без расчёта звука.
+	bool SkipAhead(CHANNELINDEX c, uint64 frames)
+	{
+		auto *voice = Find(c);
+		if(!voice)
+			return false;
+		if(voice->keyed && m_rate)
+		{
+			const uint64 total = voice->phase + frames * voice->rate;
+			voice->phase = total % m_rate;
+			Skip(*voice, total / m_rate);
+			voice->settle = true;
+		}
+		return true;
+	}
+
 	bool Volume(CHANNELINDEX c, uint8 volume, bool applyToModulator)
 	{
 		auto *voice = Find(c);
@@ -790,6 +977,12 @@ public:
 			Voice &v = *pointer;
 			const bool muted = channels[v.channel].dwFlags[CHN_MUTE | CHN_SYNCMUTE];
 			int32 *dest = route ? route->For(v.channel) : target;
+			if(v.settle)
+			{
+				v.settle = false;
+				if(!muted)
+					Settle(v);
+			}
 			for(size_t i = 0; i < count; i++)
 			{
 				v.phase += v.rate;
