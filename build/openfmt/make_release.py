@@ -64,7 +64,21 @@ def version():
     return re.search(r'#define OPENFMT_VERSION_A "([^"]+)"', text).group(1)
 
 
+def documents(out):
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / 'README.md', out / 'README.md')
+    shutil.copy2(ROOT / 'COPYING', out / 'COPYING.txt')
+    shutil.copy2(ROOT / 'NOTICE.md', out / 'NOTICE.md')
+    licenses = out / 'Licenses'
+    licenses.mkdir()
+    for source, dest in LICENSES.items():
+        shutil.copy2(ROOT / source, licenses / dest)
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--documents':  # для make_deb.sh
+        documents(Path(sys.argv[2]))
+        return
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent.parent / 'release'
     name = f'OpenFMT-{version()}-win64'
     out = target / name
@@ -82,13 +96,7 @@ def main():
         shutil.copy2(BIN_X86 / file, out / file)
     shutil.copytree(ROOT / 'packageTemplate/extraKeymaps', out / 'extraKeymaps')
     (out / 'OpenFMT.portable').write_bytes(b'')
-    shutil.copy2(ROOT / 'README.md', out / 'README.md')
-    shutil.copy2(ROOT / 'COPYING', out / 'COPYING.txt')
-    shutil.copy2(ROOT / 'NOTICE.md', out / 'NOTICE.md')
-    licenses = out / 'Licenses'
-    licenses.mkdir()
-    for source, dest in LICENSES.items():
-        shutil.copy2(ROOT / source, licenses / dest)
+    documents(out)
 
     archive = target / f'{name}.zip'
     if archive.exists():
