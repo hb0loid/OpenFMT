@@ -40,7 +40,6 @@ using namespace TimelineDraw;
 
 namespace
 {
-constexpr UINT WM_TIMELINE_FRAME = WM_APP + 0x372;
 constexpr size_t MaxUndo = 200;
 
 // Цвет графа не зависит от инструментов, но у каждой цели свой.

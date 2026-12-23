@@ -21,6 +21,7 @@
 #include "ExceptionHandler.h"
 #include "FileDialog.h"
 #include "FolderScanner.h"
+#include "FrameClock.h"
 #include "Globals.h"
 #include "Image.h"
 #include "InputHandler.h"
@@ -2243,6 +2244,13 @@ void CTrackApp::UnlockUpdate()
 	// нарисованным, поэтому всё окно с потомками и рамками перерисовывается заново, разом.
 	if(::IsWindow(wnd))
 		::RedrawWindow(wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+}
+
+
+// Кадр таймлайна или пианоролла не меняет ни кнопок, ни меню: обход всех окон после него не нужен.
+BOOL CTrackApp::IsIdleMessage(MSG *msg)
+{
+	return !IsFrameMessage(msg->message) && CWinApp::IsIdleMessage(msg);
 }
 
 

@@ -16,6 +16,10 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
+// Кадры окон, которые рисуют себя сами.
+inline constexpr UINT WM_PIANOROLL_FRAME = WM_APP + 0x371, WM_TIMELINE_FRAME = WM_APP + 0x372;
+inline bool IsFrameMessage(UINT message) { return message == WM_PIANOROLL_FRAME || message == WM_TIMELINE_FRAME; }
+
 class FrameClock
 {
 public:
