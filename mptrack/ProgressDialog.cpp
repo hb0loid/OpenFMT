@@ -112,6 +112,13 @@ void CProgressDialog::ProcessMessages()
 	MSG msg;
 	while(::PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
 	{
+		if(msg.message == WM_QUIT)
+		{
+			// Программу закрыли: прерываем работу и оставляем WM_QUIT основному циклу, иначе процесс не завершится.
+			m_abort = true;
+			::PostQuitMessage(static_cast<int>(msg.wParam));
+			return;
+		}
 		::TranslateMessage(&msg);
 		::DispatchMessage(&msg);
 	}

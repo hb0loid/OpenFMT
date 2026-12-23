@@ -3524,7 +3524,7 @@ LRESULT CMainFrame::OnUpdateCheckFailure(WPARAM wparam, LPARAM lparam)
 {
 	m_updateCheckResult.reset();
 	const bool isAutoUpdate = CUpdateCheck::IsAutoUpdateFromMessage(wparam, lparam);
-	const CUpdateCheck::Error &error = CUpdateCheck::MessageAsError(wparam, lparam);
+	const CUpdateCheck::Error error = CUpdateCheck::MessageAsError(wparam, lparam);
 	CString updateText = MPT_CFORMAT("Checking for updates failed: {}")(mpt::get_exception_text<mpt::ustring>(error));
 	if(isAutoUpdate)
 	{
@@ -3541,11 +3541,15 @@ LRESULT CMainFrame::OnUpdateCheckFailure(WPARAM wparam, LPARAM lparam)
 			g_UpdateCheckProgressDialog = nullptr;
 		}
 	}
-	CUpdateCheck::ShowFailureGUI(isAutoUpdate, error);
 	if(isAutoUpdate)
 	{
 		SetHelpText(_T(""));
 	}
+	// Отпускаем поток проверки до показа окна: выход из программы ждёт этот поток,
+	// а он ждал бы, пока окно закроют. После окна главного окна может уже не быть.
+	::ReplyMessage(TRUE);
+	if(!m_cancelUpdateCheck)
+		CUpdateCheck::ShowFailureGUI(isAutoUpdate, error);
 	return TRUE;
 }
 
@@ -3554,7 +3558,7 @@ LRESULT CMainFrame::OnUpdateCheckSuccess(WPARAM wparam, LPARAM lparam)
 {
 	m_updateCheckResult.reset();
 	const bool isAutoUpdate = CUpdateCheck::IsAutoUpdateFromMessage(wparam, lparam);
-	const UpdateCheckResult &result = CUpdateCheck::MessageAsResult(wparam, lparam);
+	const UpdateCheckResult result = CUpdateCheck::MessageAsResult(wparam, lparam);
 	CUpdateCheck::AcknowledgeSuccess(result);
 	if(result.CheckTime != mpt::chrono::default_system_clock::time_point{})
 	{
@@ -3575,11 +3579,14 @@ LRESULT CMainFrame::OnUpdateCheckSuccess(WPARAM wparam, LPARAM lparam)
 			SetHelpText(_T(""));
 		}
 	}
-	CUpdateCheck::ShowSuccessGUI(isAutoUpdate, result);
 	if(isAutoUpdate)
 	{
 		SetHelpText(_T(""));
 	}
+	// Как в OnUpdateCheckFailure: поток проверки не должен ждать, пока закроют окно.
+	::ReplyMessage(TRUE);
+	if(!m_cancelUpdateCheck)
+		CUpdateCheck::ShowSuccessGUI(isAutoUpdate, result);
 	return TRUE;
 }
 

@@ -622,7 +622,6 @@ void CUpdateCheck::StartUpdateCheckAsync(bool isAutoUpdate)
 		// Never ran update checks before, so we notify the user of automatic update checks.
 		if(TrackerSettings::Instance().UpdateShowUpdateHint)
 		{
-			TrackerSettings::Instance().UpdateShowUpdateHint = false;
 			const auto checkIntervalDays = TrackerSettings::Instance().UpdateIntervalDays.Get();
 			CString msg = MPT_CFORMAT("OpenFMT would like to check for updates now, proceed?\n\nNote: In the future, OpenFMT will check for updates {}. If you do not want this, you can disable update checks in the setup.")
 				(
@@ -630,7 +629,12 @@ void CUpdateCheck::StartUpdateCheckAsync(bool isAutoUpdate)
 					checkIntervalDays == 1 ? CString(_T("every day")) :
 					MPT_CFORMAT("every {} days")(checkIntervalDays)
 				);
-			if(Reporting::Confirm(msg, _T("OpenFMT Update")) == cnfNo)
+			const ConfirmAnswer answer = Reporting::Confirm(msg, _T("OpenFMT Update"));
+			// Программу закрыли, не ответив на вопрос: главного окна уже нет. Спросим в следующий раз.
+			if(CMainFrame::GetMainFrame() == nullptr)
+				return;
+			TrackerSettings::Instance().UpdateShowUpdateHint = false;
+			if(answer == cnfNo)
 			{
 				TrackerSettings::Instance().UpdateLastUpdateCheck = now;
 				return;
