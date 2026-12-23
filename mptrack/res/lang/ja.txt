@@ -2406,8 +2406,8 @@ Replace Old Notes
 	古いノートを置き換える
 Extend the Song While Recording
 	録音中に曲を延長
-Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
-	トラック\nダブルクリック：新しいセグメント。  Ctrl+ドラッグ：連動するコピー。\n右端をドラッグ：繰り返し。  音声で Shift+ドラッグ：伸縮。\nトラック名をドラッグ：移動。  名前をダブルクリック：名前の変更。\n\nノート\nクリック：追加。  右ボタン：消す。  Ctrl+ドラッグ：選択。  Shift+ドラッグ：コピー。\n右端：長さ。  矢印：移動、Shift で 1 オクターブ。\nS：スライド。  L：レガート。  P：ピッチカーブ。  Q：クオンタイズ。  Enter：プロパティ。\nD: ドラムごとの行。インストゥルメントをダブルクリックするか、ここへドラッグすると行を追加。\nG：ほかのセグメントのノート。  Z：全体を表示。  Ctrl+右クリック：メニュー。\nK：文字キーで演奏し、カーソル位置に入力。  キーを押したまま右矢印：長くする。  Backspace：1 ステップ戻る。\nCtrl+R: カーソルから録音。録音ボタンを右クリック: カウントイン、メトロノーム、古いノートの置き換え。\n\nインストゥルメント\nクリック：新しいノートに使う。  ダブルクリック：セグメント全体に使う。\nトラックへドラッグ：新しいセグメント、セグメントへ：置き換え。\n\nホイール：スクロール、Shift：横、Ctrl：拡大。  中ボタン：表示を動かす。  Alt：スナップなし。
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor.  A click moves the cursor.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom, Alt: height.  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap.
+	トラック\nダブルクリック：新しいセグメント。  Ctrl+ドラッグ：連動するコピー。\n右端をドラッグ：繰り返し。  端を Ctrl+ドラッグ：伸縮。\nS：カーソル位置で分割。  クリック：カーソルを置く。\n音声：上の角をドラッグしてフェード、フェードやクロスフェードを右クリックして形を選ぶ。\nトラック名をドラッグ：移動。  名前をダブルクリック：名前の変更。\n\nノート\nクリック：追加。  右ボタン：消す。  Ctrl+ドラッグ：選択。  Shift+ドラッグ：コピー。\n右端：長さ。  矢印：移動、Shift で 1 オクターブ。\nS：スライド。  L：レガート。  P：ピッチカーブ。  Q：クオンタイズ。  Enter：プロパティ。\nD: ドラムごとの行。インストゥルメントをダブルクリックするか、ここへドラッグすると行を追加。\nG：ほかのセグメントのノート。  Ctrl+右クリック：メニュー。\nK：文字キーで演奏し、カーソル位置に入力。  キーを押したまま右矢印：長くする。  Backspace：1 ステップ戻る。\nCtrl+R: カーソルから録音。録音ボタンを右クリック: カウントイン、メトロノーム、古いノートの置き換え。\n\nインストゥルメント\nクリック：新しいノートに使う。  ダブルクリック：セグメント全体に使う。\nトラックへドラッグ：新しいセグメント、セグメントへ：置き換え。\n\nホイール：スクロール、Shift：横、Ctrl：拡大、Alt：高さ。  中ボタン：表示を動かす。\n上下矢印：拡大、Ctrl で高さ。  Z：全体を表示。  ドラッグ中の Alt：スナップなし。
 Channel {}
 	チャンネル {}
 Off
@@ -7740,3 +7740,19 @@ silent
 	無音
 The new language will be applied after restarting OpenFMT.
 	新しい言語は OpenFMT の再起動後に適用されます。
+Drag the line: volume.  Its ends: fades.  Ctrl+drag an edge of the segment: stretch.
+	線をドラッグ：音量。  両端：フェード。  Ctrl+セグメントの端をドラッグ：伸縮。
+Split at Cursor
+	カーソル位置で分割(&C)
+Automatic
+	自動
+Fast
+	速い
+Slow
+	遅い
+Smooth
+	なめらか
+Sharp
+	鋭い
+Fade In
+	フェードイン(&I)

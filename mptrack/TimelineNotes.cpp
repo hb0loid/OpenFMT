@@ -391,7 +391,9 @@ void CTimelineWnd::ShowHelp()
 	Reporting::Information(_T(
 		"Tracks\n"
 		"Double-click: new segment.  Ctrl+drag: linked copy.\n"
-		"Drag the right edge: repeat.  Shift+drag it on audio: stretch.\n"
+		"Drag the right edge: repeat.  Ctrl+drag an edge: stretch.\n"
+		"S: split at the cursor.  A click moves the cursor.\n"
+		"Audio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.\n"
 		"Drag a track by its name: move it.  Double-click the name: rename.\n"
 		"\n"
 		"Notes\n"
@@ -399,7 +401,7 @@ void CTimelineWnd::ShowHelp()
 		"Right edge: length.  Arrows: move, with Shift by an octave.\n"
 		"S: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\n"
 		"D: a row for every drum.  Double-click an instrument or drag it here to add a row.\n"
-		"G: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\n"
+		"G: notes of other segments.  Ctrl+right-click: menu.\n"
 		"K: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\n"
 		"Ctrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n"
 		"\n"
@@ -407,7 +409,8 @@ void CTimelineWnd::ShowHelp()
 		"Click: instrument of new notes.  Double-click: of the whole segment.\n"
 		"Drag onto a track: new segment, onto a segment: replace.\n"
 		"\n"
-		"Wheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap."), _T("Timeline"), this);
+		"Wheel: scroll, Shift: sideways, Ctrl: zoom, Alt: height.  Middle button: pan.\n"
+		"Up, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap."), _T("Timeline"), this);
 }
 
 
@@ -681,16 +684,20 @@ void CTimelineWnd::PaletteMenu(CPoint point)
 
 CRect CTimelineWnd::TrackRect(int track, TrackPart part) const
 {
-	const int y = Tracks().top + track * TrackHeight() - m_scrollY, right = HeaderWidth();
+	const int all = TrackHeight(), y = Tracks().top + track * all - m_scrollY, right = HeaderWidth();
+	// На низкой дорожке кнопки стоят посередине, а громкость и панорама не помещаются.
+	const int row = all >= S(46) ? y + S(6) : y + (all - S(18)) / 2;
+	if(all < S(46) && (part == TrackPart::Volume || part == TrackPart::Pan))
+		return {};
 	switch(part)
 	{
-	case TrackPart::Name: return CRect(S(10), y + S(4), right - S(74), y + S(26));
-	case TrackPart::Effects: return CRect(right - S(70), y + S(6), right - S(49), y + S(24));
-	case TrackPart::Mute: return CRect(right - S(47), y + S(6), right - S(27), y + S(24));
-	case TrackPart::Solo: return CRect(right - S(25), y + S(6), right - S(5), y + S(24));
+	case TrackPart::Name: return CRect(S(10), row - S(2), right - S(74), row + S(20));
+	case TrackPart::Effects: return CRect(right - S(70), row, right - S(49), row + S(18));
+	case TrackPart::Mute: return CRect(right - S(47), row, right - S(27), row + S(18));
+	case TrackPart::Solo: return CRect(right - S(25), row, right - S(5), row + S(18));
 	case TrackPart::Volume: return CRect(S(10), y + S(30), S(122), y + S(44));
 	case TrackPart::Pan: return CRect(S(128), y + S(30), right - S(5), y + S(44));
-	default: return CRect(0, y, right, y + TrackHeight());
+	default: return CRect(0, y, right, y + all);
 	}
 }
 
@@ -753,7 +760,10 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 			button(TrackPart::Effects, _T("FX"), t == m_effectsTrack ? RGB(92, 108, 138) : track.plugin ? RGB(58, 118, 150) : 0);
 			button(TrackPart::Mute, _T("M"), track.mute ? RGB(176, 74, 66) : 0);
 			button(TrackPart::Solo, _T("S"), track.solo ? RGB(186, 152, 52) : 0);
+			dc.FillSolidRect(0, all.bottom - 1, header.right, 1, Line);
 			const CRect volume = TrackRect(t, TrackPart::Volume), pan = TrackRect(t, TrackPart::Pan);
+			if(volume.IsRectEmpty())
+				continue;
 			const COLORREF level = exists ? RGB(58, 92, 122) : RGB(52, 58, 68);
 			Fill(dc, volume, RGB(24, 26, 31));
 			dc.FillSolidRect(volume.left + 1, volume.top + 1, static_cast<int>((volume.Width() - 2) * track.volume / Timeline::MaxTrackVolume), volume.Height() - 2, level);
@@ -772,7 +782,6 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 					text.Format(side < 0 ? _T("L%d") : _T("R%d"), std::abs(side));
 				DrawText(dc, side ? text : CString(_T("C")), pan, side ? Text : Dim, DT_CENTER);
 			}
-			dc.FillSolidRect(0, all.bottom - 1, header.right, 1, Line);
 		}
 	}
 	dc.FillSolidRect(header.right - 1, header.top, 1, header.Height(), Bar);
@@ -1372,7 +1381,7 @@ void CTimelineWnd::DrawKeys(CDC &dc)
 			dc.FillSolidRect(left, y, (keys - left) * 3 / 5, KeyHeight(), lit ? own : RGB(34, 36, 42));
 		if(pc == 0 || pc == 5)
 			dc.FillSolidRect(left, y + KeyHeight() - 1, keys - left, 1, RGB(120, 120, 128));
-		if(pc == 0)
+		if(pc == 0 && KeyHeight() >= S(7))
 			DrawText(dc, mpt::ToCString(m_doc.GetSoundFile().GetNoteName(static_cast<ModCommand::NOTE>(n))), CRect(left, y, keys - S(3), y + KeyHeight()), RGB(60, 60, 70), DT_RIGHT);
 	}
 }
@@ -2802,7 +2811,7 @@ void CTimelineWnd::ZoomToFit(bool editor)
 	if(editor && CurrentPart())
 	{
 		const double beats = (IsAudio() ? Data().clips[m_current].length : CurrentPart()->length) / Beat;
-		m_notePxPerBeat = std::clamp(NoteRuler().Width() / std::max(beats * 1.03, 0.1), 4.0, 2000.0);
+		m_notePxPerBeat = std::clamp(NoteRuler().Width() / std::max(beats * 1.03, 0.1), 4.0, 4000.0);
 		m_noteScrollX = 0;
 		ScrollToNotes();
 	} else

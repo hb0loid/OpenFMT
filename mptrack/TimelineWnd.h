@@ -34,7 +34,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Name, Effects, Mute, Solo, Volume, Pan };
 	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums };
@@ -69,6 +69,7 @@ protected:
 	double m_pxPerBeat = 24, m_notePxPerBeat = 96;
 	int m_scrollX = 0, m_scrollY = 0, m_noteScrollX = 0, m_noteScrollY = -1;
 	int m_split = -1;          // высота верхней части
+	double m_trackHeight = 50, m_keyHeight = 12, m_drumHeight = 20;  // до масштаба экрана
 	int32 m_snap = 0;          // тики; 0 — строка паттерна, 1 — свободно
 	bool m_follow = true;
 	double m_cursor = -1, m_playFrom = 0;  // доли; m_playFrom — место начала игры
@@ -97,7 +98,7 @@ protected:
 	Drag m_drag = Drag::None;
 	CPoint m_dragFrom, m_dragTo;
 	int m_panX = 0, m_panY = 0;
-	bool m_dragCopy = false;
+	bool m_dragCopy = false, m_stretchLeft = false;
 	Timeline::Data m_before;
 	std::set<size_t> m_clipsBefore;
 	std::vector<Timeline::Note> m_notesBefore;
@@ -186,8 +187,9 @@ protected:
 	CRect NoteRuler() const;
 	CRect NoteArea() const;
 	CRect VolumeArea() const;
-	int TrackHeight() const { return S(50); }
-	int KeyHeight() const { return S(IsDrums() ? 20 : 12); }
+	int TrackHeight() const { return S(static_cast<int>(std::lround(m_trackHeight))); }
+	int KeyHeight() const { return S(static_cast<int>(std::lround(IsDrums() ? m_drumHeight : m_keyHeight))); }
+	bool HasRows() const { return IsNotes(); }  // есть ли в редакторе что прокручивать вверх и вниз
 	int KeysWidth() const { return S(IsDrums() ? 150 : 60); }
 	int HeaderWidth() const { return S(204); }
 	int EditorLeft() const { return m_palette ? HeaderWidth() : 0; }
@@ -263,6 +265,11 @@ protected:
 	// Наложение на соседей по дорожке — как его услышит движок.
 	Timeline::Crossfade CrossfadeOf(const Timeline::Clip &clip) const;
 	Drag AudioDragAt(CPoint point) const;
+	Drag ClipFadeAt(size_t index, CPoint point) const;  // ручка фейда на верхнем углу сегмента
+	// Кривые под мышью: спад левого сегмента и нарастание правого, -1 — нет.
+	struct FadeSpot { int out = -1, in = -1; };
+	FadeSpot FadeAt(CPoint point) const;
+	void FadeMenu(const FadeSpot &spot, CPoint point);
 	SAMPLEINDEX LoadSample(const mpt::PathString &path);
 	void CreateAudio(int track, double beat, SAMPLEINDEX sample);
 	void AddAudioFiles(int track, double beat, const std::vector<mpt::PathString> &files);
@@ -312,7 +319,9 @@ protected:
 	void DeleteSelection();
 	void DuplicateClips();
 	void MakeUnique();
-	void SplitClips(double beat);
+	void SplitClips(const std::set<size_t> &clips, int32 at);
+	void SplitAtCursor();
+	void StretchClip(Timeline::Data &data, size_t index, double ratio) const;
 	void Stretch(double factor);
 	void SetInstrument(INSTRUMENTINDEX ins);
 	void Copy();
@@ -338,6 +347,10 @@ protected:
 	void StepBack();
 	void LengthenChord();
 	void MoveCursor(int32 ticks);
+	bool OverEditor() const;
+	void ZoomTime(bool editor, int x, double steps);
+	void ZoomHeight(bool editor, int y, double steps);
+	void ClampScroll();
 
 	void Rebuild();
 	double PlayBeat() const;

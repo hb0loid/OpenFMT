@@ -572,19 +572,34 @@ double Part::AudioRate(const ModSample &sample, double secondsPerBeat) const
 }
 
 
+double FadeCurve(double x, FadeShape shape)
+{
+	constexpr double pi = 3.14159265358979323846;
+	x = std::clamp(x, 0.0, 1.0);
+	switch(shape)
+	{
+	case FadeShape::Fast: return std::sin(x * pi / 2);
+	case FadeShape::Slow: return 1.0 - std::cos(x * pi / 2);
+	case FadeShape::Smooth: return 0.5 - 0.5 * std::cos(x * pi);
+	case FadeShape::Sharp: return 0.5 + 4.0 * (x - 0.5) * (x - 0.5) * (x - 0.5);
+	default: return x;
+	}
+}
+
+
 float Clip::Gain(double time, const Crossfade &cross) const
 {
 	double gain = volume;
-	const auto curve = [](double x, bool linear) { x = std::clamp(x, 0.0, 1.0); return linear ? x : std::sin(x * 1.5707963267948966); };
+	const auto curve = [](double x, FadeShape shape, bool linear) { return FadeCurve(x, shape != FadeShape::Auto ? shape : linear ? FadeShape::Linear : FadeShape::Fast); };
 	// Наложение заменяет свой фейд на этом краю.
 	if(cross.in > 0)
-		gain *= curve((time - start) / cross.in, cross.inLinear);
+		gain *= curve((time - start) / cross.in, inShape, cross.inLinear);
 	else if(fadeIn > 0)
-		gain *= std::clamp((time - start) / fadeIn, 0.0, 1.0);
+		gain *= FadeCurve((time - start) / fadeIn, inShape);
 	if(cross.out > 0)
-		gain *= curve((static_cast<double>(start) + length - time) / cross.out, cross.outLinear);
+		gain *= curve((static_cast<double>(start) + length - time) / cross.out, outShape, cross.outLinear);
 	else if(fadeOut > 0)
-		gain *= std::clamp((static_cast<double>(start) + length - time) / fadeOut, 0.0, 1.0);
+		gain *= FadeCurve((static_cast<double>(start) + length - time) / fadeOut, outShape);
 	return static_cast<float>(gain);
 }
 
@@ -819,11 +834,15 @@ void Data::Normalize()
 			clip.volume = std::isfinite(clip.volume) ? std::clamp(clip.volume, 0.0f, 1.0f) : 1.0f;
 			clip.fadeIn = std::clamp(clip.fadeIn, int32(0), clip.length);
 			clip.fadeOut = std::clamp(clip.fadeOut, int32(0), clip.length);
+			for(FadeShape *shape : {&clip.inShape, &clip.outShape})
+				if(*shape >= FadeShape::Count)
+					*shape = FadeShape::Auto;
 		} else
 		{
 			clip.source = 0;
 			clip.volume = 1.0f;
 			clip.fadeIn = clip.fadeOut = 0;
+			clip.inShape = clip.outShape = FadeShape::Auto;
 		}
 	}
 }
@@ -959,6 +978,11 @@ void Write(std::ostream &f, const Data &data)
 			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{clip.volume}));
 			mpt::IO::WriteIntLE<int32>(r, clip.fadeIn);
 			mpt::IO::WriteIntLE<int32>(r, clip.fadeOut);
+			if(clip.inShape != FadeShape::Auto || clip.outShape != FadeShape::Auto)
+			{
+				mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(clip.inShape));
+				mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(clip.outShape));
+			}
 		}
 		WriteRecord(f, r.str());
 	}
@@ -1127,6 +1151,11 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 			clip.volume = r.ReadFloatLE();
 			clip.fadeIn = r.ReadInt32LE();
 			clip.fadeOut = r.ReadInt32LE();
+			if(r.CanRead(2))
+			{
+				clip.inShape = static_cast<FadeShape>(r.ReadUint8());
+				clip.outShape = static_cast<FadeShape>(r.ReadUint8());
+			}
 		}
 		data.clips.push_back(clip);
 	}

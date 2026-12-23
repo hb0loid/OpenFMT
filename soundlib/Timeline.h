@@ -214,6 +214,20 @@ struct Crossfade
 	bool inLinear = false, outLinear = false;               // та же запись с того же места: складываются отсчёты, а не мощности
 };
 
+// Форма нарастания; спад — она же задом наперёд.
+enum class FadeShape : uint8
+{
+	Auto,    // свой фейд — прямая, наложение — по тому, что наложено
+	Linear,
+	Fast,
+	Slow,
+	Smooth,
+	Sharp,
+	Count
+};
+
+double FadeCurve(double x, FadeShape shape);
+
 // Сегмент на дорожке: окно в партию, которая повторяется по своей длине.
 struct Clip
 {
@@ -223,11 +237,12 @@ struct Clip
 	uint32 source = 0;               // с какого отсчёта играть
 	float volume = 1.0f;             // 0..1
 	int32 fadeIn = 0, fadeOut = 0;   // тики
+	FadeShape inShape = FadeShape::Auto, outShape = FadeShape::Auto;  // и у фейда, и у наложения на этом краю
 
 	// Громкость в этом месте с учётом фейдов.
 	float Gain(double time, const Crossfade &cross) const;
 
-	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset && source == o.source && volume == o.volume && fadeIn == o.fadeIn && fadeOut == o.fadeOut; }
+	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset && source == o.source && volume == o.volume && fadeIn == o.fadeIn && fadeOut == o.fadeOut && inShape == o.inShape && outShape == o.outShape; }
 };
 
 struct Track
