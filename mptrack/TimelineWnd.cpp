@@ -54,88 +54,6 @@ COLORREF GraphColor(const Timeline::Target &target)
 	return RGB(channel(5), channel(3), channel(1));
 }
 
-// Чем управлять: все цели песни одним списком с поиском.
-class TargetDialog : public DialogBase
-{
-public:
-	using Item = std::pair<CString, Timeline::Target>;
-	TargetDialog(CWnd *parent, std::vector<Item> items, const Timeline::Target &selected)
-		: DialogBase{IDD_TIMELINE_TARGET, parent}, m_items{std::move(items)}, m_target{selected} { }
-
-	Timeline::Target m_target;
-
-protected:
-	BOOL OnInitDialog() override
-	{
-		DialogBase::OnInitDialog();
-		m_list.SubclassDlgItem(IDC_LIST1, this);
-		Fill();
-		GetDlgItem(IDC_EDIT1)->SetFocus();
-		return FALSE;
-	}
-
-	void Fill()
-	{
-		// Все слова поиска в любом порядке.
-		std::vector<CString> words;
-		CString text;
-		GetDlgItemText(IDC_EDIT1, text);
-		text.MakeLower();
-		int from = 0;
-		for(CString word = text.Tokenize(_T(" "), from); from >= 0; word = text.Tokenize(_T(" "), from))
-			words.push_back(word);
-		m_list.SetRedraw(FALSE);
-		m_list.ResetContent();
-		m_list.InitStorage(static_cast<int>(m_items.size()), 64);
-		int select = 0;
-		for(size_t i = 0; i < m_items.size(); i++)
-		{
-			CString name = m_items[i].first;
-			name.MakeLower();
-			if(!std::all_of(words.begin(), words.end(), [&](const CString &word) { return name.Find(word) >= 0; }))
-				continue;
-			const int row = m_list.AddString(m_items[i].first);
-			m_list.SetItemData(row, i);
-			if(m_items[i].second == m_target && !select)
-				select = row;
-		}
-		m_list.SetCurSel(select);
-		m_list.SetRedraw(TRUE);
-		m_list.Invalidate();
-	}
-
-	void OnOK() override
-	{
-		const int row = m_list.GetCurSel();
-		if(row < 0)
-			return;
-		m_target = m_items[m_list.GetItemData(row)].second;
-		DialogBase::OnOK();
-	}
-
-	BOOL PreTranslateMessage(MSG *msg) override
-	{
-		// Стрелки ходят по списку и из поля поиска.
-		if(msg->message == WM_KEYDOWN && (msg->wParam == VK_UP || msg->wParam == VK_DOWN || msg->wParam == VK_PRIOR || msg->wParam == VK_NEXT) && msg->hwnd != m_list.m_hWnd)
-		{
-			m_list.SendMessage(WM_KEYDOWN, msg->wParam, msg->lParam);
-			return TRUE;
-		}
-		return DialogBase::PreTranslateMessage(msg);
-	}
-
-	afx_msg void OnFilter() { Fill(); }
-	afx_msg void OnPick() { OnOK(); }
-	DECLARE_MESSAGE_MAP()
-
-	std::vector<Item> m_items;
-	CListBox m_list;
-};
-
-BEGIN_MESSAGE_MAP(TargetDialog, DialogBase)
-	ON_EN_CHANGE(IDC_EDIT1, &TargetDialog::OnFilter)
-	ON_LBN_DBLCLK(IDC_LIST1, &TargetDialog::OnPick)
-END_MESSAGE_MAP()
 }  // namespace
 
 
@@ -162,6 +80,7 @@ BEGIN_MESSAGE_MAP(CTimelineWnd, CWnd)
 	ON_WM_KILLFOCUS()
 	ON_MESSAGE(WM_MOD_MIDIMSG, &CTimelineWnd::OnMidiMsg)
 	ON_EN_CHANGE(0x51, &CTimelineWnd::OnSearch)
+	ON_EN_KILLFOCUS(0x52, &CTimelineWnd::OnRenameDone)
 	ON_MESSAGE(WM_MOD_DRAGONDROPPING, &CTimelineWnd::OnDragonDropping)
 END_MESSAGE_MAP()
 
@@ -324,7 +243,7 @@ CString CTimelineWnd::InstrumentName(INSTRUMENTINDEX ins) const
 {
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
 	if(!ins || ins > std::max<int>(sndFile.GetNumInstruments(), sndFile.GetNumInstruments() ? 0 : sndFile.GetNumSamples()))
-		return _T("(no instrument)");
+		return Lang::Tr(_T("(no instrument)"));
 	CString s;
 	s.Format(_T("%02d: "), ins);
 	CString name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.GetNumInstruments() ? sndFile.GetInstrumentName(ins) : sndFile.GetSampleName(static_cast<SAMPLEINDEX>(ins)));
@@ -411,7 +330,6 @@ CRect CTimelineWnd::Client() const
 }
 
 CRect CTimelineWnd::Toolbar() const { CRect r = Client(); r.bottom = r.top + S(34); return r; }
-CRect CTimelineWnd::Ruler() const { CRect r = Client(); r.top = Toolbar().bottom; r.bottom = r.top + S(22); r.left += HeaderWidth(); return r; }
 CRect CTimelineWnd::PatternTrack() const { CRect r = Ruler(); r.top = r.bottom; r.bottom = r.top + (Free() ? 0 : S(44)); return r; }
 CRect CTimelineWnd::Splitter() const
 {
@@ -807,6 +725,7 @@ void CTimelineWnd::DuplicateClips()
 			clip.start += last - first;
 			data.clips.push_back(clip);
 		}
+		data.Regroup(old);
 	});
 	m_clips.clear();
 	for(size_t i = old; i < Data().clips.size(); i++)
@@ -863,6 +782,7 @@ void CTimelineWnd::SplitClips(const std::set<size_t> &clips, int32 at)
 	int current = m_current;
 	Change([&](Timeline::Data &data)
 	{
+		std::map<uint16, uint16> groups;
 		for(size_t i : clips)
 		{
 			if(data.clips.size() >= Timeline::MaxClips)
@@ -881,12 +801,22 @@ void CTimelineWnd::SplitClips(const std::set<size_t> &clips, int32 at)
 			right.start = at;
 			right.length -= cut;
 			right.offset = (right.offset + cut) % data.parts[right.part].length;
+			if(right.group)
+				groups.emplace(right.group, uint16(0));
 			// Выделенной остаётся правая часть: по ней режут дальше.
 			if(selected.erase(i))
 				selected.insert(data.clips.size());
 			if(current == static_cast<int>(i))
 				current = static_cast<int>(data.clips.size());
 			data.clips.push_back(right);
+		}
+		// Группа делится там же: всё, что правее разреза, — уже другая.
+		for(auto &[group, other] : groups)
+		{
+			other = data.NewGroup();
+			for(auto &clip : data.clips)
+				if(clip.group == group && clip.start >= at)
+					clip.group = other;
 		}
 	});
 	if(Data().clips.size() == old)
@@ -1141,6 +1071,7 @@ void CTimelineWnd::Paste()
 				EnsureTracks(data, clip.track + 1);
 				data.clips.push_back(clip);
 			}
+			data.Regroup(old);
 		});
 		m_clips.clear();
 		for(size_t i = old; i < Data().clips.size(); i++)
@@ -1262,6 +1193,8 @@ void CTimelineWnd::Rebuild()
 		CriticalSection cs;
 		sndFile.m_PlayState.m_timelinePos = std::numeric_limits<double>::quiet_NaN();
 	}
+	if(const auto loop = sndFile.m_timelineLoop; loop.Exists())
+		SetLoop(loop.from, loop.to, loop.on);
 	UpdateScrollBar();
 	Redraw();
 }
@@ -1306,12 +1239,17 @@ void CTimelineWnd::SeekTo(double beat, bool play)
 	if(it != m_rows.begin())
 		--it;
 	m_playFrom = it->beat;
+	const double row = 1.0 / it->rowsPerBeat, inside = Free() ? std::clamp(beat - it->beat, 0.0, row) : 0.0;
+	if(inside > 1e-6)
+		m_playFrom += inside;
 	Invalidate(FALSE);
 	if(!play)
 		return;
 	CMainFrame::GetMainFrame()->ResetNotificationBuffer();
 	CriticalSection cs;
 	m_doc.SetElapsedTime(it->order, it->row, true);
+	if(inside > 1e-6)
+		m_doc.GetSoundFile().m_timelineSkip = inside / row;
 }
 
 
@@ -1336,6 +1274,8 @@ void CTimelineWnd::UpdateScrollBar()
 	double end = m_songEnd;
 	for(const auto &clip : Data().clips)
 		end = std::max(end, (static_cast<double>(clip.start) + clip.length) / Beat);
+	if(!Data().markers.empty())
+		end = std::max(end, Data().markers.back().time / Beat);
 	SCROLLINFO si{sizeof(si), SIF_PAGE | SIF_POS | SIF_RANGE};
 	si.nPage = std::max(1, Ruler().Width());
 	si.nMax = static_cast<int>(std::min((end + BeatsPerBar() * 8) * m_pxPerBeat, 1e9)) + si.nPage / 2;
@@ -1404,7 +1344,7 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 	}
 	if(m_follow && m_drag == Drag::None)
 	{
-		const int target = std::max(0, static_cast<int>(cursor * m_pxPerBeat) - Ruler().Width() / 3);
+		const int target = FollowScroll(cursor);
 		if(target != m_scrollX)
 		{
 			const int before = m_scrollX;
@@ -1433,8 +1373,30 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 
 void CTimelineWnd::DrawText(CDC &dc, const CString &text, CRect rect, COLORREF color, UINT align)
 {
+	DrawName(dc, Lang::Tr(text), rect, color, align);
+}
+
+
+// Имена из песни не переводятся, даже если такое слово есть в словаре.
+void CTimelineWnd::DrawName(CDC &dc, const CString &text, CRect rect, COLORREF color, UINT align)
+{
 	dc.SetTextColor(color);
-	dc.DrawText(Lang::Tr(text), rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	dc.DrawText(text, rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+}
+
+
+// Подсказка из нескольких фраз: в узком окне остаются те, что видны целиком.
+void CTimelineWnd::DrawHint(CDC &dc, const CString &text, const CRect &rect, COLORREF color)
+{
+	CString hint = Lang::Tr(text);
+	while(!hint.IsEmpty() && TextWidth(hint) > rect.Width())
+	{
+		int cut = 0;
+		for(int at = 0; (at = hint.Find(_T("  "), at)) >= 0; at += 2)
+			cut = at;
+		hint.Truncate(cut);
+	}
+	DrawName(dc, hint, rect, color, DT_RIGHT);
 }
 
 
@@ -1544,7 +1506,7 @@ void CTimelineWnd::OnPaint()
 		const CRect label(m_dragTo.x + S(12), m_dragTo.y + S(8), m_dragTo.x + S(28) + mem.GetTextExtent(text).cx, m_dragTo.y + S(28));
 		Fill(mem, label, RGB(14, 15, 18));
 		mem.FillSolidRect(label.left, label.top + 2, S(4), label.Height() - 4, color);
-		DrawText(mem, text, CRect(label.left + S(8), label.top, label.right, label.bottom), White);
+		DrawName(mem, text, CRect(label.left + S(8), label.top, label.right, label.bottom), White);
 		mem.SelectObject(oldFont);
 	}
 	dc.BitBlt(paint.left, paint.top, paint.Width(), paint.Height(), &mem, paint.left, paint.top, SRCCOPY);
@@ -1571,6 +1533,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 	const CRect ruler = Ruler(), patterns = PatternTrack(), tracks = Tracks();
 	const double barBeats = BeatsPerBar();
 	dc.FillSolidRect(ruler, Panel);
+	DrawLoop(dc, true);
 
 	// Сетка: такты от начала каждого паттерна, за концом песни — дальше ровно.
 	struct Mark { double beat; int number; };
@@ -1588,7 +1551,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 	addBars(m_songEnd, std::max(to, m_songEnd));
 
 	{
-		Clip clip(dc, CRect(ruler.left, ruler.top, ruler.right, tracks.bottom));
+		Clip clip(dc, CRect(ruler.left, Marks().top, ruler.right, tracks.bottom));
 		for(int t = 0; t < TrackCount(); t++)
 		{
 			const int y = tracks.top + t * TrackHeight() - m_scrollY;
@@ -1663,7 +1626,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				CRect label = r;
 				label.bottom = r.top + title;
 				label.left = std::max(label.left, ruler.left) + S(4);
-				DrawText(dc, name, label, Text);
+				DrawName(dc, name, label, Text);
 			}
 		}
 		// Сегменты.
@@ -1747,12 +1710,15 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			CString name = part.name.empty() ? PartName(part) : mpt::ToCString(mpt::Charset::UTF8, part.name);
 			if(part.IsAudio() && std::abs(part.pitch) >= 0.005f && (part.KeepsPitch() || !part.FitsBeats()))
 				name.AppendFormat(_T("  %+g"), std::round(part.pitch * 100) / 100);
+			if(part.IsReversed())
+				name.Insert(0, _T("\x2190 "));
 			if(links > 1)
 				name.AppendFormat(_T("  (x%d)"), static_cast<int>(links));
 			if(const float ready = part.IsAudio() ? m_doc.GetSoundFile().TimelineRenderProgress(c) : -1.0f; ready >= 0 && ready < 1)
 				name.Insert(0, MPT_CFORMAT("{}%  ")(static_cast<int>(ready * 100)));
 			if(r.Width() > S(26))
-				DrawText(dc, name, CRect(std::max(r.left, tracks.left) + S(3), r.top, r.right, r.top + title), !audible ? Dim : Ink(head));
+				DrawName(dc, name, CRect(std::max(r.left, tracks.left) + S(3), r.top, r.right, r.top + title), !audible ? Dim : Ink(head));
+			DrawGroup(dc, r, c.group);
 			if(selected)
 			{
 				CPen pen(PS_SOLID, S(1), White);
@@ -1835,9 +1801,8 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			for(int x = std::max<int>(end, ruler.left); x < ruler.right; x += 3)
 				dc.FillSolidRect(x, patterns.top, 1, tracks.bottom - patterns.top, RGB(12, 13, 16));
 			dc.FillSolidRect(end, ruler.top, 2, tracks.bottom - ruler.top, RGB(214, 96, 84));
-			const CRect flag(end, ruler.top + S(2), end + S(34), ruler.top + S(17));
-			dc.FillSolidRect(flag, RGB(214, 96, 84));
-			DrawText(dc, m_loopTo >= 0 ? _T("Loop") : _T("End"), flag, RGB(20, 12, 12), DT_CENTER);
+			dc.FillSolidRect(EndFlag(), RGB(214, 96, 84));
+			DrawName(dc, EndText(), EndFlag(), RGB(20, 12, 12), DT_CENTER);
 		}
 		if(m_loopTo > 0 || (Free() && m_loopTo >= 0))
 		{
@@ -1846,6 +1811,8 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				dc.FillSolidRect(x + i, ruler.bottom - S(1) - (S(8) - i), 1, S(8) - i, RGB(214, 96, 84));
 			dc.FillSolidRect(x, ruler.top + S(4), 2, ruler.Height() - S(4), RGB(214, 96, 84));
 		}
+		DrawLoop(dc, false);
+		DrawMarks(dc);
 	}
 
 	DrawHeaders(dc);
@@ -1951,6 +1918,7 @@ void CTimelineWnd::OnHScroll(UINT code, UINT, CScrollBar *)
 BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 {
 	ScreenToClient(&point);
+	FinishRename(true);
 	const bool editor = point.y >= Splitter().bottom;
 	const double steps = delta / static_cast<double>(WHEEL_DELTA);
 	if(m_palette && Palette().PtInRect(point))
@@ -1970,7 +1938,7 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		SetPitch(CurrentPart()->pitch + (delta > 0 ? 1 : -1));
 		return TRUE;
 	}
-	const bool rulers = Ruler().PtInRect(point) || NoteRuler().PtInRect(point);
+	const bool rulers = Ruler().PtInRect(point) || Marks().PtInRect(point) || NoteRuler().PtInRect(point);
 	if(Key(VK_MENU) && !(flags & (MK_CONTROL | MK_SHIFT)) && !rulers)
 		return ZoomHeight(editor, point.y, steps), TRUE;
 	// Простое колесо меняет масштаб, с Ctrl листает вверх и вниз. Над названиями
@@ -2095,13 +2063,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		return ClickPalette(point, false);
 	if(Splitter().PtInRect(point))
 		return StartDrag(Drag::Split, point);
-	if(Ruler().PtInRect(point))
-	{
-		if(const Drag marker = MarkerAt(point); marker != Drag::None)
-			return StartDrag(marker, point);
-		StartDrag(Drag::Seek, point);
-		return SeekTo(XBeat(point.x), false);
-	}
+	if(Ruler().PtInRect(point) || Marks().PtInRect(point))
+		return ClickRuler(point);
 	if(PatternTrack().PtInRect(point))
 	{
 		const double beat = XBeat(point.x);
@@ -2173,15 +2136,22 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		}
 		if(shift)
 		{
-			if(wasSelected)
-				m_clips.erase(index);
-			else
-				m_clips.insert(index);
+			const uint16 group = Data().clips[index].group;
+			for(size_t i = 0; i < Data().clips.size(); i++)
+			{
+				if(i != static_cast<size_t>(index) && (!group || Data().clips[i].group != group))
+					continue;
+				if(wasSelected)
+					m_clips.erase(i);
+				else
+					m_clips.insert(i);
+			}
 			return Redraw();
 		}
 		if(!wasSelected)
 		{
 			SelectClip(index);
+			SelectGroups();
 		} else if(m_current != index)
 		{
 			const auto keep = m_clips;
@@ -2190,6 +2160,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		}
 		m_dragCopy = ctrl;
 		StartDrag(!ctrl && right ? Drag::ClipRight : !ctrl && left ? Drag::ClipLeft : Drag::ClipMove, point);
+		if(m_drag != Drag::ClipMove)
+			LimitToEdge(index, m_drag == Drag::ClipLeft);
 		return Redraw();
 	}
 	const auto *part = CurrentPart();
@@ -2254,7 +2226,7 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 	{
 		if(InstrumentButton().PtInRect(point))
 			PatternListMenu();
-		else if(FitButton().PtInRect(point))
+		else if(PatternButton().PtInRect(point))
 			EditPattern(*part);
 		return;
 	}
@@ -2362,7 +2334,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 	if(m_drag == Drag::None)
 	{
 		const auto *tool = ToolAt(point);
-		if(const int hover = tool ? tool->id : 0; hover != m_hover)
+		if(const int hover = tool ? tool->id : CanLoop() && (Marks().PtInRect(point) || Ruler().PtInRect(point)) ? static_cast<int>(ToolRuler) : 0; hover != m_hover)
 		{
 			m_hover = hover;
 			Redraw();
@@ -2392,7 +2364,16 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		Redraw();
 		break;
 	case Drag::Seek:
-		SeekTo(XBeat(point.x), false);
+		SeekTo(CursorBeat(point.x), false);
+		break;
+	case Drag::LoopNew:
+	case Drag::LoopFrom:
+	case Drag::LoopTo:
+	case Drag::LoopMove:
+		DragLoop(point);
+		break;
+	case Drag::MarkMove:
+		DragMark(point);
 		break;
 	case Drag::Block:
 		InvalidateRect(Tracks(), FALSE);
@@ -2430,6 +2411,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			for(size_t i = 0; i < Data().clips.size(); i++)
 				if(CRect common; common.IntersectRect(box, ClipRect(Data().clips[i])))
 					m_clips.insert(i);
+			SelectGroups();
 			Redraw();
 		}
 		break;
@@ -2504,6 +2486,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 				Live([&](Timeline::Data &data)
 				{
 					EnsureTracks(data, bottom + dy + 1);
+					const size_t old = data.clips.size();
 					for(size_t i : m_clipsBefore)
 					{
 						if(m_dragCopy)
@@ -2511,6 +2494,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 						data.clips[i].start += dx;
 						data.clips[i].track = static_cast<uint16>(data.clips[i].track + dy);
 					}
+					data.Regroup(old);
 				});
 			} else
 			{
@@ -2522,25 +2506,11 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 						if(m_drag == Drag::ClipRight)
 						{
 							const int32 delta = Round(grabbed.start + grabbed.length + moved, snap) - grabbed.start - grabbed.length;
-							int32 length = std::max(clip.length + delta, std::min(clip.length, snap));
-							// Дальше конца записи тянуть незачем.
-							const auto &part = data.parts[clip.part];
-							if(const auto *sample = part.IsAudio() ? PartSample(part) : nullptr; sample && length > clip.length)
-								length = std::max(clip.length, static_cast<int32>(std::min<double>(length, std::ceil(TicksAt(part, clip, sample->nLength)))));
-							clip.length = length;
+							MoveEnd(data.parts[clip.part], clip, std::max(clip.length + delta, std::min(clip.length, snap)));
 						} else
 						{
-							int32 delta = Round(grabbed.start + moved, snap) - grabbed.start;
-							delta = std::clamp(delta, -clip.start, std::max(0, clip.length - std::min(clip.length, snap)));
-							if(const auto &part = data.parts[clip.part]; part.IsAudio())
-							{
-								delta = std::max(delta, std::min(int32(0), static_cast<int32>(std::ceil(TicksAt(part, clip, 0)))));
-								clip.source = static_cast<uint32>(std::llround(std::clamp(SourceAt(part, clip, delta), 0.0, 4e9)));
-							}
-							clip.start += delta;
-							clip.length -= delta;
-							const int32 length = data.parts[clip.part].length;
-							clip.offset = ((clip.offset + delta) % length + length) % length;
+							const int32 delta = Round(grabbed.start + moved, snap) - grabbed.start;
+							MoveStart(data.parts[clip.part], clip, std::min(delta, std::max(0, clip.length - std::min(clip.length, snap))));
 						}
 					}
 				});
@@ -2708,12 +2678,16 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 	ReleaseCapture();
 	PreviewOff();
 	if(drag == Drag::Seek)
-		SeekTo(XBeat(point.x), true);
+		SeekTo(CursorBeat(point.x), true);
+	if(drag == Drag::LoopNew || drag == Drag::LoopFrom || drag == Drag::LoopTo || drag == Drag::LoopMove)
+		FinishLoop(drag, point);
 	if(drag == Drag::ClipMove || drag == Drag::ClipStretch || drag == Drag::ClipRight || drag == Drag::ClipLeft || drag == Drag::ClipFadeIn || drag == Drag::ClipFadeOut)
 		EnsureFormat();
 	// Щелчок без движения ставит туда и курсор, как в монтажных программах.
 	const bool click = std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4) && Data() == m_before;
 	FinishEdit();
+	if(drag == Drag::MarkMove && click)
+		GoToMark(m_mark);
 	if(click && (drag == Drag::ClipMove || drag == Drag::ClipSelect || drag == Drag::ClipLeft || drag == Drag::ClipRight) && !(flags & (MK_CONTROL | MK_SHIFT)))
 	{
 		m_playFrom = std::max(Round(XBeat(point.x) * Beat, SnapClip()), int32(0)) / Beat;
@@ -2733,6 +2707,7 @@ void CTimelineWnd::OnCaptureChanged(CWnd *wnd)
 	if(wnd != this && m_drag != Drag::None)
 	{
 		m_drag = Drag::None;
+		m_loopDragged = false;
 		PreviewOff();
 		FinishEdit();
 	}
@@ -2775,6 +2750,11 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 	}
 	if(const int clip = ClipAt(point); clip >= 0 && Data().parts[Data().clips[clip].part].IsPattern())
 		return EditPattern(Data().parts[Data().clips[clip].part]);
+	// Один сегмент из группы.
+	else if(clip >= 0 && Data().clips[clip].group)
+		return SelectClip(clip);
+	if(const int mark = MarkAt(point); mark >= 0)
+		return RenameMark(mark);
 	if(IsPattern() && GraphArea().PtInRect(point))
 		return EditPattern(*CurrentPart());
 	if(IsAudio() && AudioDragAt(point) == Drag::ClipVolume)
@@ -2836,7 +2816,9 @@ void CTimelineWnd::OnRButtonUp(UINT, CPoint point)
 		return DrumMenu(point);
 	if(IsNotes() && NoteArea().PtInRect(point) && Key(VK_CONTROL))
 		return NoteMenu(point);
-	if(Ruler().PtInRect(point))
+	if(const int mark = MarkAt(point); mark >= 0)
+		return MarkMenu(mark, point);
+	if(Ruler().PtInRect(point) || Marks().PtInRect(point))
 		return RulerMenu(point);
 	if(PatternTrack().PtInRect(point))
 		return PatternMenu(point);
@@ -2848,7 +2830,10 @@ void CTimelineWnd::OnRButtonUp(UINT, CPoint point)
 	if(const int clip = ClipAt(point); clip >= 0)
 	{
 		if(!m_clips.count(clip))
+		{
 			SelectClip(clip);
+			SelectGroups();
+		}
 		ClipMenu(clip, point);
 	} else if(track < TrackCount())
 	{
@@ -2890,9 +2875,12 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 	if(Splitter().PtInRect(point))
 	{
 		cursor = IDC_SIZENS;
-	} else if(MarkerAt(point) != Drag::None)
+	} else if(MarkAt(point) >= 0)
 	{
-		cursor = IDC_SIZEWE;
+		cursor = IDC_HAND;
+	} else if(const Drag loop = LoopAt(point); MarkerAt(point) != Drag::None || loop != Drag::None)
+	{
+		cursor = MarkerAt(point) == Drag::None && loop == Drag::LoopMove ? IDC_SIZEALL : IDC_SIZEWE;
 	} else if(PitchMode() && IsNotes() && NoteArea().PtInRect(point))
 	{
 		cursor = BendPointAt(point).first >= 0 ? IDC_SIZEALL : IDC_CROSS;
@@ -2986,6 +2974,7 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	const auto &data = Data();
 	const auto partIndex = data.clips[index].part;
 	const bool graph = data.parts[partIndex].IsGraph(), pattern = data.parts[partIndex].IsPattern();
+	const bool reversed = data.parts[partIndex].IsReversed(), normalized = data.clips[index].boost != 1.0f;
 	const bool linked = pattern || std::count_if(data.clips.begin(), data.clips.end(), [&](const auto &c) { return c.part == partIndex; }) > 1;
 	CMenu menu;
 	menu.CreatePopupMenu();
@@ -2993,6 +2982,8 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	menu.AppendMenu(MF_STRING | (linked ? 0 : MF_GRAYED), 2, _T("&Make Unique"));
 	menu.AppendMenu(MF_STRING, 3, _T("&Split Here"));
 	menu.AppendMenu(MF_STRING, 11, _T("Split at &Cursor\tS"));
+	menu.AppendMenu(MF_STRING, 12, _T("Start at Cursor\t["));
+	menu.AppendMenu(MF_STRING, 13, _T("End at Cursor\t]"));
 	menu.AppendMenu(MF_STRING, 4, _T("&Rename..."));
 	if(graph)
 		menu.AppendMenu(MF_STRING, 8, _T("Change &Target..."));
@@ -3004,6 +2995,17 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | (pattern ? MF_GRAYED : 0), 5, _T("Stretch x&2"));
 	menu.AppendMenu(MF_STRING | (pattern ? MF_GRAYED : 0), 6, _T("Stretch x&1/2"));
+	if(PartSample(data.parts[partIndex]))
+	{
+		menu.AppendMenu(MF_STRING | (reversed ? MF_CHECKED : 0), 16, _T("Re&verse"));
+		CString text = _T("N&ormalize");
+		if(normalized)
+			text.AppendFormat(_T("\t%+.1f dB"), 20 * std::log10(data.clips[index].boost));
+		menu.AppendMenu(MF_STRING | (normalized ? MF_CHECKED : 0), 17, text);
+	}
+	menu.AppendMenu(MF_SEPARATOR);
+	menu.AppendMenu(MF_STRING | (m_clips.size() < 2 ? MF_GRAYED : 0), 14, _T("&Group\tCtrl+G"));
+	menu.AppendMenu(MF_STRING | (data.clips[index].group ? 0 : MF_GRAYED), 15, _T("&Ungroup\tCtrl+U"));
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING, 7, _T("D&elete\tDel"));
 	const CPoint at = ScreenPos(point);
@@ -3013,6 +3015,12 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	case 2: MakeUnique(); break;
 	case 3: SplitClips(m_clips, Round(XBeat(point.x) * Beat, SnapClip())); break;
 	case 11: SplitAtCursor(); break;
+	case 12: TrimToCursor(true); break;
+	case 13: TrimToCursor(false); break;
+	case 14: GroupClips(true); break;
+	case 15: GroupClips(false); break;
+	case 16: ReverseClips(!reversed); break;
+	case 17: NormalizeClips(!normalized); break;
 	case 4:
 		{
 			CInputDlg dlg(this, _T("Segment name:"), mpt::ToCString(mpt::Charset::UTF8, Data().parts[partIndex].name), 200);
@@ -3171,7 +3179,7 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 		}
 		break;
 	case 5:
-		if(Timeline::Target target; ChooseTarget(target))
+		if(Timeline::Target target{Timeline::TargetType::TrackVolume, static_cast<uint16>(track)}; ChooseTarget(target, track))
 			CreateGraph(track, point.x < Tracks().left ? m_playFrom : XBeat(point.x), target);
 		break;
 	case 6: CreateGraph(track, point.x < Tracks().left ? m_playFrom : XBeat(point.x), touched); break;
@@ -3199,9 +3207,10 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 
 void CTimelineWnd::RenameTrack(int track)
 {
-	const bool exists = track < static_cast<int>(Data().tracks.size());
-	CInputDlg dlg(this, _T("Track name:"), exists ? mpt::ToCString(mpt::Charset::UTF8, Data().tracks[track].name) : CString(), 200);
-	if(dlg.DoModal() == IDOK)
+	const bool named = track < static_cast<int>(Data().tracks.size()) && !Data().tracks[track].name.empty();
+	const CString name = named ? TrackName(track) : CString();
+	CInputDlg dlg(this, _T("Track name:"), name, 200);
+	if(dlg.DoModal() == IDOK && dlg.resultAsString != name)
 		Change([&](Timeline::Data &d) { EnsureTracks(d, track + 1); d.tracks[track].name = mpt::ToCharset(mpt::Charset::UTF8, dlg.resultAsString); });
 }
 
@@ -3284,6 +3293,11 @@ bool CTimelineWnd::OnKey(UINT key)
 		case 'V': Paste(); return true;
 		case 'B':
 		case 'D': DuplicateClips(); return true;
+		case 'L': m_clips.empty() ? ToggleLoop() : LoopSelection(); return true;
+		case 'G': GroupClips(true); return true;
+		case 'U': GroupClips(false); return true;
+		case VK_LEFT: NextMark(false); return true;
+		case VK_RIGHT: NextMark(true); return true;
 		case VK_UP:
 		case VK_DOWN:
 			{
@@ -3337,7 +3351,15 @@ bool CTimelineWnd::OnKey(UINT key)
 	case 'D': ToggleDrums(); return true;
 	case 'P': m_pitchMode = !m_pitchMode; Redraw(); return true;
 	case 'G': m_ghosts = !m_ghosts; Redraw(); return true;
-	case 'Q': Quantize(); return true;
+	case 'Q': m_notes.empty() ? ToggleLoop() : Quantize(); return true;
+	case 'I': LoopEdge(true); return true;
+	case 'O': LoopEdge(false); return true;
+	case 'M': AddMark(-1, true); return true;
+	case '1': case '2': case '3': case '4': case '5': case '6': case '7': case '8': case '9':
+		GoToMark(static_cast<int>(key - '1'));
+		return true;
+	case VK_OEM_4: TrimToCursor(true); return true;
+	case VK_OEM_6: TrimToCursor(false); return true;
 	case 'K': SetKeys(true); return true;
 	case VK_BACK: StepBack(); return true;
 	case VK_RETURN: EditNotes(); return true;
@@ -3421,13 +3443,17 @@ BOOL CTimelineWnd::PreTranslateMessage(MSG *msg)
 				KeyDown(static_cast<int>(msg->wParam), static_cast<uint8>(note), -1);
 			return TRUE;
 		}
-		if(repeat && (msg->wParam == VK_SPACE || msg->wParam == 'F' || msg->wParam == 'K'))
+		if(repeat && (msg->wParam == VK_SPACE || msg->wParam == 'F' || msg->wParam == 'K' || msg->wParam == 'Q' || msg->wParam == 'M'))
 			return TRUE;
 		if(OnKey(static_cast<UINT>(msg->wParam)))
 			return TRUE;
 	} else if(msg->message == WM_KEYUP || msg->message == WM_SYSKEYUP)
 	{
 		KeyUp(static_cast<int>(msg->wParam));
+	} else if(msg->message == WM_KEYDOWN && m_renaming >= 0 && msg->hwnd == m_rename.m_hWnd && (msg->wParam == VK_RETURN || msg->wParam == VK_ESCAPE))
+	{
+		FinishRename(msg->wParam == VK_RETURN);
+		return TRUE;
 	}
 	// Alt — это «без сетки» и высота дорожек, а не вызов меню окна.
 	if((msg->message == WM_SYSKEYDOWN || msg->message == WM_SYSKEYUP) && msg->wParam == VK_MENU && msg->hwnd == m_hWnd)
@@ -3442,8 +3468,34 @@ BOOL CTimelineWnd::PreTranslateMessage(MSG *msg)
 using Timeline::TargetType;
 
 CRect CTimelineWnd::GraphArea() const { CRect r = NoteArea(); r.bottom = VolumeArea().bottom; return r; }
-CRect CTimelineWnd::HoldButton() const { CRect r = InstrumentButton(); r.left = r.right + S(6); r.right = r.left + S(54); return r; }
-CRect CTimelineWnd::RangeButton() const { CRect r = HoldButton(); r.left = r.right + S(6); r.right = r.left + S(110); return r; }
+CRect CTimelineWnd::HoldButton() const { return GraphButton(0); }
+CRect CTimelineWnd::RangeButton() const { return GraphButton(1); }
+CRect CTimelineWnd::GraphButton(size_t index) const { return EditorButton({{_T("Hold")}, {_T("888 - 888 BPM")}}, index); }
+
+
+// Кнопки после названия стоят в ряд. Ширина — по самой длинной надписи: соседние не прыгают вслед
+// за числом. Не помещаются — сжимаются поровну.
+CRect CTimelineWnd::EditorButton(const std::vector<std::vector<const TCHAR *>> &buttons, size_t index) const
+{
+	std::vector<int> widths;
+	int all = 0;
+	for(const auto &texts : buttons)
+	{
+		int width = 0;
+		for(const TCHAR *text : texts)
+			width = std::max(width, TextWidth(Lang::Tr(text)) + S(16));
+		widths.push_back(width);
+		all += width;
+	}
+	CRect r = InstrumentButton();
+	const int gap = S(6), room = std::max<int>(EditorBar().right - r.right - gap * static_cast<int>(widths.size() + 1), S(20));
+	for(size_t i = 0; i <= index && i < widths.size(); i++)
+	{
+		r.left = r.right + gap;
+		r.right = r.left + (all > room ? widths[i] * room / all : widths[i]);
+	}
+	return r;
+}
 
 
 int CTimelineWnd::ValueY(double value) const
@@ -3501,104 +3553,6 @@ int CTimelineWnd::CurveAt(CPoint point) const
 }
 
 
-// Инструмент или сэмпл цели.
-static const ModSample *TargetSample(const CSoundFile &sndFile, uint16 index)
-{
-	SAMPLEINDEX sample = index;
-	if(sndFile.GetNumInstruments())
-	{
-		const ModInstrument *ins = index <= sndFile.GetNumInstruments() ? sndFile.Instruments[index] : nullptr;
-		sample = ins ? ins->Keyboard[NOTE_MIDDLEC - NOTE_MIN] : SAMPLEINDEX(0);
-	}
-	return (sample >= 1 && sample <= sndFile.GetNumSamples()) ? &sndFile.GetSample(sample) : nullptr;
-}
-
-
-bool CTimelineWnd::TargetExists(const Timeline::Target &target) const
-{
-	const CSoundFile &sndFile = m_doc.GetSoundFile();
-	if(target.type == TargetType::Tempo || target.type == TargetType::MasterVolume)
-		return true;
-	if(target.IsPlugin())
-	{
-		const auto *plugin = target.index < MAX_MIXPLUGINS ? sndFile.m_MixPlugins[target.index].pMixPlugin : nullptr;
-		return plugin && (target.type != TargetType::PluginParam || target.param < static_cast<uint32>(plugin->GetNumParameters()));
-	}
-	if(target.IsChannel())
-		return target.index < sndFile.GetNumChannels();
-	if(target.IsTrack())
-		return target.index < Data().tracks.size();
-	if(target.IsInstrument())
-	{
-		const int count = sndFile.GetNumInstruments() ? sndFile.GetNumInstruments() : sndFile.GetNumSamples();
-		if(target.index < 1 || target.index > count)
-			return false;
-		if(target.type != TargetType::FMLevel)
-			return true;
-		const auto *sample = TargetSample(sndFile, target.index);
-		return sample && Timeline::FMLevel(*sample, target.param) >= 0;
-	}
-	return false;
-}
-
-
-CString CTimelineWnd::TargetName(const Timeline::Target &target) const
-{
-	CSoundFile &sndFile = m_doc.GetSoundFile();
-	CString name;
-	if(target.IsPlugin())
-	{
-		name.Format(_T("FX%d"), target.index + 1);
-		IMixPlugin *plugin = target.index < MAX_MIXPLUGINS ? sndFile.m_MixPlugins[target.index].pMixPlugin : nullptr;
-		if(target.index < MAX_MIXPLUGINS && sndFile.m_MixPlugins[target.index].IsValidPlugin())
-			name += _T(" ") + mpt::ToCString(sndFile.m_MixPlugins[target.index].GetName());
-		name += _T(": ");
-		if(target.type == TargetType::PluginVolume)
-			return name + _T("Volume");
-		if(target.type == TargetType::PluginPan)
-			return name + _T("Panning");
-		if(target.type == TargetType::PluginMix)
-			return name + _T("Dry / Wet");
-		if(plugin && target.param < static_cast<uint32>(plugin->GetNumParameters()))
-			return name + plugin->GetFormattedParamName(target.param);
-		name.AppendFormat(_T("Parameter %u"), target.param);
-		return name;
-	}
-	if(target.IsChannel())
-	{
-		name.Format(_T("Channel %d"), target.index + 1);
-		if(target.index < sndFile.GetNumChannels() && !sndFile.ChnSettings[target.index].szName.empty())
-			name += _T(" (") + mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.ChnSettings[target.index].szName) + _T(")");
-		return name + (target.type == TargetType::ChannelVolume ? _T(": Volume") : _T(": Panning"));
-	}
-	if(target.IsInstrument())
-	{
-		name = InstrumentName(target.index);
-		switch(target.type)
-		{
-		case TargetType::InstrumentVolume: return name + _T(": Volume");
-		case TargetType::InstrumentPan: return name + _T(": Panning");
-		case TargetType::InstrumentCutoff: return name + _T(": Filter Cutoff");
-		case TargetType::InstrumentResonance: return name + _T(": Filter Resonance");
-		default: name.AppendFormat(_T(": Operator %u Level"), target.param + 1); return name;
-		}
-	}
-	if(target.IsTrack())
-	{
-		if(target.index < Data().tracks.size() && !Data().tracks[target.index].name.empty())
-			name = mpt::ToCString(mpt::Charset::UTF8, Data().tracks[target.index].name);
-		else
-			name.Format(_T("Track %d"), target.index + 1);
-		return name + (target.type == TargetType::TrackVolume ? _T(": Volume") : _T(": Panning"));
-	}
-	if(target.type == TargetType::Tempo)
-		return _T("Tempo");
-	if(target.type == TargetType::MasterVolume)
-		return _T("Master Volume");
-	return _T("(removed)");
-}
-
-
 // То, что стоит сейчас: новый граф начинается отсюда и ничего не меняет, пока его не нарисуют.
 float CTimelineWnd::TargetValue(const Timeline::Target &target) const
 {
@@ -3618,7 +3572,7 @@ float CTimelineWnd::TargetValue(const Timeline::Target &target) const
 	case TargetType::InstrumentCutoff: return (ins && ins->IsCutoffEnabled()) ? ins->GetCutoff() / 127.0f : 1.0f;
 	case TargetType::InstrumentResonance: return (ins && ins->IsResonanceEnabled()) ? ins->GetResonance() / 127.0f : 0.0f;
 	case TargetType::FMLevel:
-		if(const auto *sample = TargetSample(sndFile, target.index); sample)
+		if(const auto *sample = TargetSample(target.index); sample)
 			return 1.0f - std::max(0, Timeline::FMLevel(*sample, target.param)) / static_cast<float>(Timeline::FMLevelRange(*sample));
 		return 1.0f;
 	default: return 1.0f;
@@ -3640,7 +3594,7 @@ CTimelineWnd::Scale CTimelineWnd::TargetScale(const Timeline::Part &part) const
 	case TargetType::FMLevel:
 		{
 			// Как в редакторе инструмента: ослабление, 0 — громче всего.
-			const auto *sample = TargetSample(m_doc.GetSoundFile(), part.target.index);
+			const auto *sample = TargetSample(part.target.index);
 			return {sample ? static_cast<double>(Timeline::FMLevelRange(*sample)) : 127.0, 0, _T("")};
 		}
 	default: return {};
@@ -3664,70 +3618,6 @@ CString CTimelineWnd::ValueText(const Timeline::Part &part, float value) const
 	}
 	text.Format(part.target.type == TargetType::Tempo || scale.unit == _T("%") ? _T("%.1f") : _T("%.0f"), shown);
 	return text + scale.unit;
-}
-
-
-std::vector<Timeline::Target> CTimelineWnd::AllTargets() const
-{
-	const CSoundFile &sndFile = m_doc.GetSoundFile();
-	std::vector<Timeline::Target> targets;
-	const auto [slot, param] = m_doc.TouchedParam();
-	if(const Timeline::Target touched{TargetType::PluginParam, static_cast<uint16>(slot), param}; slot != PLUGINDEX_INVALID && TargetExists(touched))
-		targets.push_back(touched);
-	targets.push_back({TargetType::Tempo});
-	targets.push_back({TargetType::MasterVolume});
-	for(size_t i = 0; i < Data().tracks.size(); i++)
-		for(const auto type : {TargetType::TrackVolume, TargetType::TrackPan})
-			targets.push_back({type, static_cast<uint16>(i)});
-	for(CHANNELINDEX i = 0; i < sndFile.GetNumChannels(); i++)
-		for(const auto type : {TargetType::ChannelVolume, TargetType::ChannelPan})
-			targets.push_back({type, i});
-	const int count = sndFile.GetNumInstruments() ? sndFile.GetNumInstruments() : sndFile.GetNumSamples();
-	for(int i = 1; i <= count; i++)
-	{
-		const uint16 index = static_cast<uint16>(i);
-		const auto *sample = TargetSample(sndFile, index);
-		const ModInstrument *ins = sndFile.GetNumInstruments() ? sndFile.Instruments[i] : nullptr;
-		if(sndFile.GetNumInstruments() ? !ins : (!sample || (!sample->HasSampleData() && !sample->uFlags[CHN_ADLIB])))
-			continue;
-		targets.push_back({TargetType::InstrumentVolume, index});
-		targets.push_back({TargetType::InstrumentPan, index});
-		if(sample && sample->HasSampleData())
-		{
-			targets.push_back({TargetType::InstrumentCutoff, index});
-			targets.push_back({TargetType::InstrumentResonance, index});
-		}
-		for(uint32 op = 0; sample && op < 8; op++)
-			if(const Timeline::Target level{TargetType::FMLevel, index, op}; TargetExists(level))
-				targets.push_back(level);
-	}
-	for(PLUGINDEX i = 0; i < MAX_MIXPLUGINS; i++)
-	{
-		IMixPlugin *plugin = sndFile.m_MixPlugins[i].pMixPlugin;
-		if(!plugin)
-			continue;
-		for(const auto type : {TargetType::PluginVolume, TargetType::PluginPan, TargetType::PluginMix})
-			targets.push_back({type, i});
-		for(PlugParamIndex p = 0; p < static_cast<PlugParamIndex>(plugin->GetNumParameters()); p++)
-			targets.push_back({TargetType::PluginParam, i, p});
-	}
-	return targets;
-}
-
-
-bool CTimelineWnd::ChooseTarget(Timeline::Target &target)
-{
-	std::vector<TargetDialog::Item> items;
-	{
-		CWaitCursor wait;
-		for(const auto &t : AllTargets())
-			items.emplace_back(TargetName(t), t);
-	}
-	TargetDialog dialog(this, std::move(items), target);
-	if(dialog.DoModal() != IDOK)
-		return false;
-	target = dialog.m_target;
-	return true;
 }
 
 
@@ -3948,7 +3838,7 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 	};
 	Fill(dc, name, Button);
 	dc.FillSolidRect(name.left, name.top + 1, S(4), name.Height() - 2, color);
-	DrawText(dc, TargetName(part.target), CRect(name.left + S(10), name.top, name.right - S(4), name.bottom), TargetExists(part.target) ? Text : RGB(222, 110, 98));
+	DrawName(dc, TargetName(part.target), CRect(name.left + S(10), name.top, name.right - S(4), name.bottom), TargetExists(part.target) ? Text : RGB(222, 110, 98));
 	button(hold, _T("Hold"), !m_points.empty() && *m_points.begin() < part.points.size() && part.points[*m_points.begin()].hold, !m_points.empty());
 	CRect hint = bar;
 	hint.left = hold.right + S(12);
@@ -3960,7 +3850,7 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 		hint.left = range.right + S(12);
 	}
 	hint.right -= S(8);
-	DrawText(dc, _T("Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select."), hint, Dim, DT_RIGHT);
+	DrawHint(dc, _T("Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select."), hint, Dim);
 	dc.FillSolidRect(CRect(EditorLeft(), ruler.top, area.right, ruler.bottom), Panel);
 	dc.FillSolidRect(CRect(EditorLeft(), area.top, area.left, area.bottom), Panel);
 	dc.FillSolidRect(area, RGB(29, 31, 37));
@@ -4043,12 +3933,22 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 ////////////////////////////////////////////////////////////////////////////////
 // Сэмплы на дорожках
 
-CRect CTimelineWnd::FitButton() const { CRect r = InstrumentButton(); r.left = r.right + S(6); r.right = r.left + S(100); return r; }
-CRect CTimelineWnd::PitchButton() const { CRect r = FitButton(); r.left = r.right + S(6); r.right = r.left + S(84); return r; }
-CRect CTimelineWnd::LevelButton() const { CRect r = SpeedButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
-CRect CTimelineWnd::KeepButton() const { CRect r = PitchButton(); r.left = r.right + S(6); r.right = r.left + S(80); return r; }
-CRect CTimelineWnd::MethodButton() const { CRect r = KeepButton(); r.left = r.right + S(6); r.right = r.left + S(104); return r; }
-CRect CTimelineWnd::SpeedButton() const { CRect r = MethodButton(); r.left = r.right + S(6); r.right = r.left + S(92); return r; }
+CRect CTimelineWnd::FitButton() const { return AudioButton(0); }
+CRect CTimelineWnd::PitchButton() const { return AudioButton(1); }
+CRect CTimelineWnd::KeepButton() const { return AudioButton(2); }
+CRect CTimelineWnd::MethodButton() const { return AudioButton(3); }
+CRect CTimelineWnd::SpeedButton() const { return AudioButton(4); }
+CRect CTimelineWnd::LevelButton() const { return AudioButton(5); }
+CRect CTimelineWnd::AudioButton(size_t index) const
+{
+	return EditorButton({
+		{_T("Fit to Beats"), _T("Fit: 88.88 beats")},
+		{_T("Pitch: +88.88"), _T("Pitch: tempo")},
+		{_T("Keep Pitch")},
+		{_T("Method: Fast"), _T("Method: Smooth"), _T("Method: Sharp")},
+		{_T("Speed: 88.88%"), _T("Speed: tempo")},
+		{_T("Volume: 888%")}}, index);
+}
 
 
 Timeline::Crossfade CTimelineWnd::CrossfadeOf(const Timeline::Clip &clip) const
@@ -4090,10 +3990,10 @@ CString CTimelineWnd::PartName(const Timeline::Part &part) const
 		return InstrumentName(part.instrument);
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
 	if(!PartSample(part))
-		return _T("(no sample)");
+		return Lang::Tr(_T("(no sample)"));
 	CString name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.GetSampleName(part.target.index));
 	if(name.IsEmpty())
-		name.Format(_T("Sample %d"), part.target.index);
+		name = Lang::Tr(MPT_CFORMAT("Sample {}")(part.target.index));
 	return name;
 }
 
@@ -4188,6 +4088,7 @@ void CTimelineWnd::DrawWave(CDC &dc, const CRect &area, const Timeline::Part &pa
 	const int right = std::min(area.right, box.right);
 	int x = std::max(area.left, box.left);
 	const auto cross = CrossfadeOf(clip);
+	const double length = PartSample(part)->nLength;
 	double from = SourceAt(part, clip, ticks(x));
 	for(; x < right; x++)
 	{
@@ -4196,9 +4097,10 @@ void CTimelineWnd::DrawWave(CDC &dc, const CRect &area, const Timeline::Part &pa
 			break;
 		if(at >= 0)
 		{
-			const auto range = SampleRange(part.target.index, from, to);
+			const auto range = part.IsReversed() ? SampleRange(part.target.index, length - to, length - from) : SampleRange(part.target.index, from, to);
 			const double gain = clip.Gain(clip.start + at, cross) * half;
-			const int top = middle - static_cast<int>(std::lround(range.second * gain)), bottom = middle - static_cast<int>(std::lround(range.first * gain));
+			const auto y = [&](float value) { return middle - static_cast<int>(std::lround(std::clamp(value * clip.boost, -1.0f, 1.0f) * gain)); };
+			const int top = y(range.second), bottom = y(range.first);
 			dc.FillSolidRect(x, top, 1, std::max(1, bottom - top), color);
 		}
 		from = to;
@@ -4219,7 +4121,7 @@ void CTimelineWnd::DrawAudio(CDC &dc)
 	};
 	Fill(dc, name, Button);
 	dc.FillSolidRect(name.left, name.top + 1, S(4), name.Height() - 2, color);
-	DrawText(dc, PartName(part), CRect(name.left + S(10), name.top, name.right - S(4), name.bottom), PartSample(part) ? Text : RGB(222, 110, 98));
+	DrawName(dc, PartName(part), CRect(name.left + S(10), name.top, name.right - S(4), name.bottom), PartSample(part) ? Text : RGB(222, 110, 98));
 	CString text = _T("Fit to Beats");
 	if(part.FitsBeats())
 		text.Format(_T("Fit: %g beats"), std::round(part.length / Beat * 1000) / 1000);
@@ -4242,7 +4144,7 @@ void CTimelineWnd::DrawAudio(CDC &dc)
 	CRect hint = bar;
 	hint.left = LevelButton().right + S(12);
 	hint.right -= S(8);
-	DrawText(dc, _T("Drag the line: volume.  Its ends: fades.  Ctrl+drag an edge of the segment: stretch."), hint, Dim, DT_RIGHT);
+	DrawHint(dc, _T("Drag the line: volume.  Its ends: fades.  Ctrl+drag an edge of the segment: stretch."), hint, Dim);
 	dc.FillSolidRect(CRect(EditorLeft(), ruler.top, area.right, ruler.bottom), Panel);
 	dc.FillSolidRect(CRect(EditorLeft(), area.top, area.left, area.bottom), Panel);
 	dc.FillSolidRect(area, RGB(29, 31, 37));
@@ -4853,7 +4755,9 @@ uint32 CTimelineWnd::RenderState() const
 	for(const auto &clip : Data().clips)
 		if(Data().parts[clip.part].IsRendered())
 			state = state * 7 + 1 + static_cast<int>(m_doc.GetSoundFile().TimelineRenderProgress(clip) * 100);
-	return state;
+	// Участок общий у всех окон песни.
+	const auto &loop = m_doc.GetSoundFile().m_timelineLoop;
+	return state * 31 + loop.from + loop.to * 3 + (loop.on ? 1 : 0);
 }
 
 
@@ -5086,13 +4990,16 @@ void CTimelineWnd::PatternListMenu()
 }
 
 
+CRect CTimelineWnd::PatternButton() const { return EditorButton({{_T("Edit Pattern")}}, 0); }
+
+
 void CTimelineWnd::DrawPattern(CDC &dc)
 {
 	const auto &part = *CurrentPart();
-	const CRect bar = EditorBar(), ruler = NoteRuler(), area = GraphArea(), name = InstrumentButton(), edit = FitButton();
+	const CRect bar = EditorBar(), ruler = NoteRuler(), area = GraphArea(), name = InstrumentButton(), edit = PatternButton();
 	Fill(dc, name, Button);
 	dc.FillSolidRect(name.left, name.top + 1, S(4), name.Height() - 2, PartColor(part));
-	DrawText(dc, PartName(part), CRect(name.left + S(10), name.top, name.right - S(4), name.bottom), Text);
+	DrawName(dc, PartName(part), CRect(name.left + S(10), name.top, name.right - S(4), name.bottom), Text);
 	Fill(dc, edit, Button);
 	DrawText(dc, _T("Edit Pattern"), edit, Text, DT_CENTER);
 	CRect hint = bar;
@@ -5105,7 +5012,7 @@ void CTimelineWnd::DrawPattern(CDC &dc)
 		DrawText(dc, text, hint, RGB(222, 110, 98), DT_RIGHT);
 	} else
 	{
-		DrawText(dc, _T("Double-click: open in the pattern editor.  Tempo, speed and jumps come from the main pattern track."), hint, Dim, DT_RIGHT);
+		DrawHint(dc, _T("Double-click: open in the pattern editor.  Tempo, speed and jumps come from the main pattern track."), hint, Dim);
 	}
 	dc.FillSolidRect(CRect(EditorLeft(), ruler.top, area.right, ruler.bottom), Panel);
 	dc.FillSolidRect(CRect(EditorLeft(), area.top, area.left, area.bottom), Panel);

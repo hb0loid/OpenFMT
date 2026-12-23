@@ -2348,7 +2348,7 @@ FamiTracker instruments sound only in patterns. Pick another instrument or a sam
 A row for every drum instead of piano keys (D)
 	每个鼓一行，代替钢琴键 (D)
 Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.
-	单击：添加鼓点。右键：擦除。右击名称：乐器、音高和位置。
+	单击：添加鼓点。  右键：擦除。  右击名称：乐器、音高和位置。
 Drums
 	鼓
 + Add a drum
@@ -2381,8 +2381,8 @@ Replace Old Notes
 	替换旧音符
 Extend the Song While Recording
 	录制时延长乐曲
-Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor.  A click moves the cursor.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\n+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: a semitone.\nWheel: zoom, Ctrl with nothing selected: up and down, Shift: sideways, Alt: height.  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap.
-	轨道\n双击：新片段。  Ctrl+拖动：关联副本。\n拖动右边缘：重复。  按 Ctrl 拖动边缘：拉伸。\nS：在光标处切开。  点击放置光标。\n音频：拖动上角设置淡化，右击淡化或交叉淡化选择形状。\n拖动轨道名称：移动。  双击名称：重命名。\n\n音符\n点击：添加。  右键：删除。  Ctrl+拖动：选择。  Shift+拖动：复制。\n右边缘：长度。  方向键：移动，按 Shift 移动八度。\nS：滑音。  L：连音。  P：音高曲线。  Q：量化。  Enter：属性。\nD：每个鼓一行。双击乐器或拖到此处可添加一行。\nG：其他片段的音符。  Ctrl+右键：菜单。\nK：字母键演奏并在光标处输入音符。  按住琴键再按右方向键：加长。  Backspace：后退一步。\nCtrl+R：从光标处录制。右击录制按钮：预备拍、节拍器、替换旧音符。\n\n乐器\n点击：新音符的乐器。  双击：整个片段的乐器。\n拖到轨道：新片段，拖到片段：替换。\n\n+ 和 -：所选音符或片段的音高升降半音，加 Shift：一个八度，加 Ctrl：一音分。  Ctrl+滚轮：半音。\n滚轮：缩放，未选择时 Ctrl：上下，Shift：横向，Alt：高度。  中键：平移。\n上、下：缩放，加 Ctrl：高度。  Z：显示全部。  拖动时按 Alt：不吸附。
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor.  [ and ]: start or end at the cursor.  Click: move the cursor.\nCtrl+G: group.  Ctrl+U: ungroup.  Double-click a grouped segment: select only it.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nRuler\nDrag: loop this part.  Q: loop on or off.  I, O: start and end of the loop at the cursor.  Ctrl+L: loop the selected segments.\nM: marker at the cursor.  Double-click a marker: name.  1 to 9: go to a marker.  Ctrl+Left, Ctrl+Right: previous, next marker.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here: add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: instrument of the whole segment.\nDrag onto a track: new segment.  Drag onto a segment: replace.\n\nEverywhere\n+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: the same by a semitone.\nWheel: zoom.  Ctrl+wheel, nothing selected: up and down.  Shift+wheel: sideways.  Alt+wheel: height.  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap.
+	轨道\n双击：新片段。  Ctrl+拖动：关联副本。\n拖动右边缘：重复。  按 Ctrl 拖动边缘：拉伸。\nS：在光标处切开。  [ 和 ]：从光标处开始、在光标处结束。  点击：放置光标。\nCtrl+G：编组。  Ctrl+U：取消编组。  双击组中的片段：只选它。\n音频：拖动上角设置淡化，右击淡化或交叉淡化选择形状。  倒放、归一化：右击片段。\n拖动轨道名称：移动。  双击名称：重命名。\n\n标尺\n拖动：循环播放这一段。  Q：开关循环。  I、O：把循环的开头、结尾放到光标处。  Ctrl+L：循环播放所选片段。\nM：在光标处加标记。  双击标记：命名。  1 到 9：跳到标记。  Ctrl+左、Ctrl+右：上一个、下一个。\n\n音符\n点击：添加。  右键：删除。  Ctrl+拖动：选择。  Shift+拖动：复制。\n右边缘：长度。  方向键：移动，按 Shift 移动八度。\nS：滑音。  L：连音。  P：音高曲线。  Q：量化。  Enter：属性。\nD：每个鼓一行。  双击乐器或拖到此处：添加一行。\nG：其他片段的音符。  Ctrl+右键：菜单。\nK：字母键演奏并在光标处输入音符。  按住琴键再按右方向键：加长。  Backspace：后退一步。\nCtrl+R：从光标处录制。  右击录制按钮：预备拍、节拍器、替换旧音符。\n\n乐器\n点击：新音符的乐器。  双击：整个片段的乐器。\n拖到轨道：新片段。  拖到片段：替换。\n\n通用\n+ 和 -：所选音符或片段的音高升降半音，加 Shift：一个八度，加 Ctrl：一音分。  Ctrl+滚轮：同上，半音。\n滚轮：缩放。  未选择时 Ctrl+滚轮：上下。  Shift+滚轮：横向。  Alt+滚轮：高度。  中键：平移。\n上、下：缩放，加 Ctrl：高度。  Z：显示全部。  拖动时按 Alt：不吸附。
 Channel {}
 	通道 {}
 Off
@@ -7717,7 +7717,7 @@ The new language will be applied after restarting OpenFMT.
 Drag the line: volume.  Its ends: fades.  Ctrl+drag an edge of the segment: stretch.
 	拖动线条：音量。  两端：淡化。  Ctrl+拖动片段边缘：拉伸。
 Split at Cursor
-	在光标处切开(&C)
+	在光标处切开
 Automatic
 	自动
 Fast
@@ -7732,3 +7732,55 @@ Fade In
 	淡入(&I)
 OpenFMT Song
 	OpenFMT 歌曲
+Loop playback: drag along the ruler to choose the part (Q)
+	循环播放：在标尺上拖动来选择范围（Q）
+Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu.
+	拖动：循环播放这一段。  M：在光标处加标记。  双击标记：命名。  右击：菜单。
+Loop Playback
+	循环播放
+Loop the Selected Segments
+	循环播放所选片段
+Remove the Loop
+	取消循环
+Add a Marker Here
+	在此处加标记
+Song Repeats from This Bar
+	乐曲从此小节重复
+Repeats
+	重复
+Loop to the Next Marker
+	循环到下一个标记
+Delete Marker
+	删除标记
+Delete All Markers
+	删除所有标记
+Start at Cursor
+	从光标处开始
+End at Cursor
+	在光标处结束
+Group
+	编组
+Ungroup
+	取消编组
+What to control:
+	控制对象：
+What to change:
+	更改项目：
+Song
+	乐曲
+Tracks
+	轨道
+Last Touched
+	最近调整的参数
+Pattern Channels
+	样式通道
+has a graph
+	已有曲线
+Filter Cutoff
+	滤波器截止
+Filter Resonance
+	滤波器共振
+Operator {} Level
+	算子 {} 电平
+Value ({} to {}{}):
+	数值（{} 到 {}{}）：

@@ -2624,6 +2624,9 @@ bool CSoundFile::ReadNote()
 	} else
 #endif // MODPLUG_TRACKER
 	{
+#ifdef MODPLUG_TRACKER
+		ProcessTimelineStart();
+#endif // MODPLUG_TRACKER
 		if(!ProcessRow())
 			return false;
 		if(m_famiTracker && !FamiTrackerTick())
@@ -2636,6 +2639,9 @@ bool CSoundFile::ReadNote()
 	////////////////////////////////////////////////////////////////////////////////////
 	if (m_PlayState.m_nMusicTempo.GetRaw() == 0) return false;
 
+#ifdef MODPLUG_TRACKER
+	UpdateTimelineLoop();
+#endif // MODPLUG_TRACKER
 	if(!m_PlayState.m_flags[SONG_PAUSED] && !m_timeline.clips.empty())
 	{
 		ResolveTimelinePos();

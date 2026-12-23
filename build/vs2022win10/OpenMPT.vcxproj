@@ -2460,8 +2460,12 @@
     <ClCompile Include="..\..\soundlib\Nanowarp.cpp" />
     <ClCompile Include="..\..\soundlib\RubberBand.cpp" />
     <ClCompile Include="..\..\soundlib\Timeline.cpp" />
+    <ClCompile Include="..\..\mptrack\TimelineClips.cpp" />
+    <ClCompile Include="..\..\mptrack\TimelineMarks.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineNotes.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineTab.cpp" />
+    <ClCompile Include="..\..\mptrack\TimelineHelp.cpp" />
+    <ClCompile Include="..\..\mptrack\TimelineTargets.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineWnd.cpp" />
     <ClCompile Include="..\..\soundlib\OPL.cpp" />
     <ClCompile Include="..\..\include\ymfm\ymfm_opn.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>

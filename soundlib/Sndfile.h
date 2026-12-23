@@ -109,6 +109,11 @@ struct GetLengthType
 	ORDERINDEX endOrder = ORDERINDEX_INVALID;      // Last order played before module loops (UNDEFINED if a target is specified)
 	ORDERINDEX startOrder = 0;                     // First order of parsed subsong
 	double     beats = 0.0, patternBeats = 0.0;    // Timeline position of the last parsed row and of its pattern
+	// Speed, tempo, global volume and position within the measure at that row
+	uint32     speed = 0, ppqBeat = 0;
+	TEMPO      tempo;
+	int32      globalVolume = 0;
+	double     ppqFract = 0.0;
 	bool       targetReached = false;              // True if the specified order/row combination or duration has been reached while going through the module
 };
 
@@ -703,6 +708,11 @@ public:
 	bool NeedsFmt() const { return GetType() == MOD_TYPE_MPT && (m_timelineFile || !m_timeline.Empty()); }
 	void StopTimelineNotes();
 	void StopTimelineGraphs();
+#ifdef MODPLUG_TRACKER
+	Timeline::Region m_timelineLoop;
+	double m_timelineSkip = 0;  // какую часть первой строки пропустить: песня без паттернов начинается с любого места
+	void SetTimelineLoop(int32 from, int32 to, bool on, const std::vector<Timeline::RowPos> &rows);
+#endif  // MODPLUG_TRACKER
 	// Плагины инструментов, играющих на дорожке: слот — последний в цепочке инструмента.
 	// Звук такого плагина один на все ноты, поэтому в эффекты дорожки он идёт, только если дорожка у него одна.
 	struct TrackPlugin
@@ -744,6 +754,13 @@ public:
 protected:
 	uint32 m_timelineVoiceId = 0;
 	double m_timelineExpected = -1.0;
+#ifdef MODPLUG_TRACKER
+	bool m_timelineInLoop = false;  // песня идёт по участку m_timelineLoop и от его конца вернётся к началу
+	void ProcessTimelineStart();
+	bool RestartTimelineLoop();
+	void UpdateTimelineLoop();
+	void ReleasePatternNotes();
+#endif  // MODPLUG_TRACKER
 	struct PatternChannel
 	{
 		uint16 track = 0;

@@ -1,13 +1,16 @@
 /*
  * TimelineDraw.h
  * --------------
- * Purpose: Colours and drawing helpers shared by the parts of the timeline window.
+ * Purpose: Colours, drawing and search shared by the parts of the timeline window.
  * Authors: OpenFMT contributors
  */
 
 #pragma once
 
 #include "openmpt/all/BuildSettings.hpp"
+
+#include <algorithm>
+#include <vector>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -45,6 +48,36 @@ inline void Fill(CDC &dc, const CRect &r, COLORREF color)
 
 // Цвет текста, читаемый на этом фоне.
 inline COLORREF Ink(COLORREF back) { return GetRValue(back) * 299 + GetGValue(back) * 587 + GetBValue(back) * 114 > 128000 ? RGB(12, 14, 18) : White; }
+
+// Поиск: все слова в любом порядке, большие буквы — те же, что маленькие, на любом языке.
+class Search
+{
+public:
+	Search() = default;
+	explicit Search(const CString &text)
+	{
+		const CString lower = Lower(text);
+		int from = 0;
+		for(CString word = lower.Tokenize(_T(" "), from); from >= 0; word = lower.Tokenize(_T(" "), from))
+			m_words.push_back(word);
+	}
+	bool Finds(const CString &name) const
+	{
+		const CString lower = Lower(name);
+		return std::all_of(m_words.begin(), m_words.end(), [&](const CString &word) { return lower.Find(word) >= 0; });
+	}
+private:
+	static CString Lower(CString s)
+	{
+		if(const int length = s.GetLength(); length > 0)
+		{
+			::CharLowerBuff(s.GetBuffer(), length);
+			s.ReleaseBufferSetLength(length);
+		}
+		return s;
+	}
+	std::vector<CString> m_words;
+};
 
 inline bool Key(int vk) { return (::GetKeyState(vk) & 0x8000) != 0; }
 

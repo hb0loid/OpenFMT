@@ -2373,7 +2373,7 @@ FamiTracker instruments sound only in patterns. Pick another instrument or a sam
 A row for every drum instead of piano keys (D)
 	ピアノの鍵盤の代わりにドラムごとの行を表示 (D)
 Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.
-	クリック: 打点を追加。右ボタン: 消去。名前を右クリック: 音色、音高、位置。
+	クリック: 打点を追加。  右ボタン: 消去。  名前を右クリック: 音色、音高、位置。
 Drums
 	ドラム
 + Add a drum
@@ -2406,8 +2406,8 @@ Replace Old Notes
 	古いノートを置き換える
 Extend the Song While Recording
 	録音中に曲を延長
-Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor.  A click moves the cursor.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\n+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: a semitone.\nWheel: zoom, Ctrl with nothing selected: up and down, Shift: sideways, Alt: height.  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap.
-	トラック\nダブルクリック：新しいセグメント。  Ctrl+ドラッグ：連動するコピー。\n右端をドラッグ：繰り返し。  端を Ctrl+ドラッグ：伸縮。\nS：カーソル位置で分割。  クリック：カーソルを置く。\n音声：上の角をドラッグしてフェード、フェードやクロスフェードを右クリックして形を選ぶ。\nトラック名をドラッグ：移動。  名前をダブルクリック：名前の変更。\n\nノート\nクリック：追加。  右ボタン：消す。  Ctrl+ドラッグ：選択。  Shift+ドラッグ：コピー。\n右端：長さ。  矢印：移動、Shift で 1 オクターブ。\nS：スライド。  L：レガート。  P：ピッチカーブ。  Q：クオンタイズ。  Enter：プロパティ。\nD: ドラムごとの行。インストゥルメントをダブルクリックするか、ここへドラッグすると行を追加。\nG：ほかのセグメントのノート。  Ctrl+右クリック：メニュー。\nK：文字キーで演奏し、カーソル位置に入力。  キーを押したまま右矢印：長くする。  Backspace：1 ステップ戻る。\nCtrl+R: カーソルから録音。録音ボタンを右クリック: カウントイン、メトロノーム、古いノートの置き換え。\n\nインストゥルメント\nクリック：新しいノートに使う。  ダブルクリック：セグメント全体に使う。\nトラックへドラッグ：新しいセグメント、セグメントへ：置き換え。\n\n+ と -：選択したノートやセグメントの音程を半音、Shift で 1 オクターブ、Ctrl で 1 セント。  Ctrl+ホイール：半音。\nホイール：拡大、選択なしの Ctrl：上下、Shift：横、Alt：高さ。  中ボタン：表示を動かす。\n上下矢印：拡大、Ctrl で高さ。  Z：全体を表示。  ドラッグ中の Alt：スナップなし。
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor.  [ and ]: start or end at the cursor.  Click: move the cursor.\nCtrl+G: group.  Ctrl+U: ungroup.  Double-click a grouped segment: select only it.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nRuler\nDrag: loop this part.  Q: loop on or off.  I, O: start and end of the loop at the cursor.  Ctrl+L: loop the selected segments.\nM: marker at the cursor.  Double-click a marker: name.  1 to 9: go to a marker.  Ctrl+Left, Ctrl+Right: previous, next marker.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here: add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: instrument of the whole segment.\nDrag onto a track: new segment.  Drag onto a segment: replace.\n\nEverywhere\n+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: the same by a semitone.\nWheel: zoom.  Ctrl+wheel, nothing selected: up and down.  Shift+wheel: sideways.  Alt+wheel: height.  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap.
+	トラック\nダブルクリック：新しいセグメント。  Ctrl+ドラッグ：連動するコピー。\n右端をドラッグ：繰り返し。  端を Ctrl+ドラッグ：伸縮。\nS：カーソル位置で分割。  [ と ]：カーソル位置を始まり、終わりに。  クリック：カーソルを置く。\nCtrl+G：グループ化。  Ctrl+U：グループ解除。  グループ内のセグメントをダブルクリック：それだけを選ぶ。\n音声：上の角をドラッグしてフェード、フェードやクロスフェードを右クリックして形を選ぶ。  逆再生、正規化：セグメントを右クリック。\nトラック名をドラッグ：移動。  名前をダブルクリック：名前の変更。\n\nルーラー\nドラッグ：この範囲をループ。  Q：ループのオン、オフ。  I、O：カーソル位置をループの始まり、終わりに。  Ctrl+L：選択したセグメントをループ。\nM：カーソル位置にマーカー。  マーカーをダブルクリック：名前。  1～9：マーカーへ移動。  Ctrl+左、Ctrl+右：前、次のマーカー。\n\nノート\nクリック：追加。  右ボタン：消す。  Ctrl+ドラッグ：選択。  Shift+ドラッグ：コピー。\n右端：長さ。  矢印：移動、Shift で 1 オクターブ。\nS：スライド。  L：レガート。  P：ピッチカーブ。  Q：クオンタイズ。  Enter：プロパティ。\nD：ドラムごとの行。  インストゥルメントをダブルクリック、またはここへドラッグ：行を追加。\nG：ほかのセグメントのノート。  Ctrl+右クリック：メニュー。\nK：文字キーで演奏し、カーソル位置に入力。  キーを押したまま右矢印：長くする。  Backspace：1 ステップ戻る。\nCtrl+R：カーソルから録音。  録音ボタンを右クリック：カウントイン、メトロノーム、古いノートの置き換え。\n\nインストゥルメント\nクリック：新しいノートに使う。  ダブルクリック：セグメント全体に使う。\nトラックへドラッグ：新しいセグメント。  セグメントへドラッグ：置き換え。\n\n全体\n+ と -：選択したノートやセグメントの音程を半音、Shift で 1 オクターブ、Ctrl で 1 セント。  Ctrl+ホイール：同じく半音。\nホイール：拡大。  選択なしで Ctrl+ホイール：上下。  Shift+ホイール：横。  Alt+ホイール：高さ。  中ボタン：表示を動かす。\n上下矢印：拡大、Ctrl で高さ。  Z：全体を表示。  ドラッグ中の Alt：スナップなし。
 Channel {}
 	チャンネル {}
 Off
@@ -7743,7 +7743,7 @@ The new language will be applied after restarting OpenFMT.
 Drag the line: volume.  Its ends: fades.  Ctrl+drag an edge of the segment: stretch.
 	線をドラッグ：音量。  両端：フェード。  Ctrl+セグメントの端をドラッグ：伸縮。
 Split at Cursor
-	カーソル位置で分割(&C)
+	カーソル位置で分割
 Automatic
 	自動
 Fast
@@ -7758,3 +7758,55 @@ Fade In
 	フェードイン(&I)
 OpenFMT Song
 	OpenFMT ソング
+Loop playback: drag along the ruler to choose the part (Q)
+	ループ：ルーラーをドラッグして範囲を選ぶ（Q）
+Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu.
+	ドラッグ：この範囲をループ。  M：カーソル位置にマーカー。  マーカーをダブルクリック：名前。  右クリック：メニュー。
+Loop Playback
+	ループ再生
+Loop the Selected Segments
+	選択したセグメントをループ
+Remove the Loop
+	ループを解除
+Add a Marker Here
+	ここにマーカーを置く
+Song Repeats from This Bar
+	曲はこの小節から繰り返す
+Repeats
+	繰り返し
+Loop to the Next Marker
+	次のマーカーまでループ
+Delete Marker
+	マーカーを削除
+Delete All Markers
+	すべてのマーカーを削除
+Start at Cursor
+	カーソル位置を始まりに
+End at Cursor
+	カーソル位置を終わりに
+Group
+	グループ化
+Ungroup
+	グループ解除
+What to control:
+	操作する対象：
+What to change:
+	変える項目：
+Song
+	曲
+Tracks
+	トラック
+Last Touched
+	最後に触った項目
+Pattern Channels
+	パターンのチャンネル
+has a graph
+	グラフあり
+Filter Cutoff
+	フィルターのカットオフ
+Filter Resonance
+	フィルターのレゾナンス
+Operator {} Level
+	オペレーター {} のレベル
+Value ({} to {}{}):
+	値（{} ～ {}{}）：

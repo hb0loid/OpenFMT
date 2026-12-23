@@ -750,9 +750,9 @@ bool CModCleanupDlg::OptimizeSamples()
 	{
 		const ModSample &sample = sndFile.GetSample(smp);
 
-		// Determine how much of the sample will be played
+		// Determine how much of the sample will be played (timeline segments ignore the loops)
 		SmpLength loopLength = sample.nLength;
-		if(sample.uFlags[CHN_LOOP])
+		if(sample.uFlags[CHN_LOOP] && !sndFile.m_timeline.UsesSample(smp))
 		{
 			loopLength = sample.nLoopEnd;
 			if(sample.uFlags[CHN_SUSTAINLOOP])
@@ -804,7 +804,7 @@ bool CModCleanupDlg::OptimizeSamples()
 
 		// Determine how much of the sample will be played
 		SmpLength loopLength = sample.nLength;
-		if(sample.uFlags[CHN_LOOP])
+		if(sample.uFlags[CHN_LOOP] && !sndFile.m_timeline.UsesSample(smp))
 		{
 			loopLength = sample.nLoopEnd;
 

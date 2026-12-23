@@ -127,6 +127,7 @@ enum AudioFlags : uint32
 	AudioHigh = 4,     // растягивает медленный, но более чёткий алгоритм: считается заранее
 	AudioSmooth = 8,   // то же, но ровный: без провалов и грязи, атаки мягче
 	AudioMethods = AudioHigh | AudioSmooth,
+	AudioReverse = 16,  // задом наперёд: место в записи отсчитывается от её конца
 };
 
 struct Target
@@ -193,6 +194,7 @@ struct Part
 	bool IsStretched() const { return KeepsPitch() && (FitsBeats() || pitch != 0.0f || speed != 1.0f); }
 	bool IsRendered() const { return IsStretched() && (target.param & AudioMethods); }
 	bool IsSmooth() const { return (target.param & AudioMethods) == AudioSmooth; }
+	bool IsReversed() const { return IsAudio() && (target.param & AudioReverse); }
 	// Отсчётов сэмпла за секунду. secondsPerBeat нужен, когда сэмпл идёт за темпом.
 	double AudioRate(const ModSample &sample, double secondsPerBeat) const;
 	DrumRow RowOf(const Note &note) const { return {InstrumentOf(note), note.note}; }
@@ -231,6 +233,8 @@ enum class FadeShape : uint8
 
 double FadeCurve(double x, FadeShape shape);
 
+inline constexpr float MaxBoost = 1000.0f;
+
 // Сегмент на дорожке: окно в партию, которая повторяется по своей длине.
 struct Clip
 {
@@ -239,13 +243,15 @@ struct Clip
 	// Только у сэмплов
 	uint32 source = 0;               // с какого отсчёта играть
 	float volume = 1.0f;             // 0..1
+	float boost = 1.0f;              // нормализация: во сколько раз громче самой записи, 1..MaxBoost
 	int32 fadeIn = 0, fadeOut = 0;   // тики
 	FadeShape inShape = FadeShape::Auto, outShape = FadeShape::Auto;  // и у фейда, и у наложения на этом краю
+	uint16 group = 0;                // сегменты одной группы редактор выделяет вместе; 0 — сам по себе
 
 	// Громкость в этом месте с учётом фейдов.
 	float Gain(double time, const Crossfade &cross) const;
 
-	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset && source == o.source && volume == o.volume && fadeIn == o.fadeIn && fadeOut == o.fadeOut && inShape == o.inShape && outShape == o.outShape; }
+	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset && source == o.source && volume == o.volume && boost == o.boost && fadeIn == o.fadeIn && fadeOut == o.fadeOut && inShape == o.inShape && outShape == o.outShape && group == o.group; }
 };
 
 struct Track
@@ -274,17 +280,43 @@ struct Song
 	bool operator==(const Song &o) const { return free == o.free && end == o.end && loop == o.loop && order == o.order && restart == o.restart && volume == o.volume && volumeBefore == o.volumeBefore; }
 };
 
+// Метка на линейке: место в песне и его имя.
+struct Marker
+{
+	int32 time = 0;    // тики
+	std::string name;  // UTF-8, бывает пустым
+
+	bool operator==(const Marker &o) const { return time == o.time && name == o.name; }
+};
+
+inline constexpr size_t MaxMarkers = 1000;
+
+// Участок, который редактор играет по кругу. Живёт, пока песня открыта: ни файл, ни экспорт, ни отмена о нём не знают.
+struct Region
+{
+	int32 from = 0, to = 0;  // тики; to <= from — участка нет
+	bool on = false;
+	// Где он в песне: строка, с которой песня продолжается, и его границы в долях. INVALID — играть нечего.
+	ORDERINDEX order = ORDERINDEX_INVALID;
+	ROWINDEX row = 0;
+	double start = 0, end = 0;
+
+	bool Exists() const { return to > from; }
+	bool IsPlayable() const { return on && order != ORDERINDEX_INVALID && end > start; }
+};
+
 struct Data
 {
 	std::vector<Track> tracks;
 	std::vector<Part> parts;
 	std::vector<Clip> clips;
+	std::vector<Marker> markers;  // по порядку
 	Song song;
 
-	bool operator==(const Data &o) const { return tracks == o.tracks && parts == o.parts && clips == o.clips && song == o.song; }
+	bool operator==(const Data &o) const { return tracks == o.tracks && parts == o.parts && clips == o.clips && markers == o.markers && song == o.song; }
 	bool operator!=(const Data &o) const { return !(*this == o); }
 
-	bool Empty() const { return tracks.empty() && parts.empty() && clips.empty() && !song.free; }
+	bool Empty() const { return tracks.empty() && parts.empty() && clips.empty() && markers.empty() && !song.free; }
 	bool IsAudible(size_t track) const;
 	bool UsesInstrument(INSTRUMENTINDEX instr) const;
 	// Конец последнего звучащего сегмента, тики.
@@ -313,6 +345,9 @@ struct Data
 	// Дорожки с Mute не управляют ничем.
 	const Clip *GraphAt(const Target &target, double time) const;
 	float ClipValue(const Clip &clip, double time, bool before = false) const;
+	uint16 NewGroup() const;
+	// Копии — сегменты с этого номера — становятся своими группами.
+	void Regroup(size_t from);
 	// Убирает партии без сегментов и исправляет недопустимые значения.
 	void Normalize();
 };
@@ -345,12 +380,21 @@ struct RenderUse
 	SAMPLEINDEX sample = 0;
 	bool fit = false;
 	bool smooth = false;   // алгоритм
+	bool reverse = false;
 	float pitch = 0, speed = 1;
 	int32 length = 0;      // доли всей записи, только у fit
 	double origin = 0;     // тик, на который попадает начало записи
 	bool steady = true;    // темп на всём протяжении один, и место в песне не важно
 	bool stale = false;    // песня играет не с тем темпом, на который рассчитано
 	std::shared_ptr<Render> render;
+};
+
+// Как голос читает запись.
+enum class Reading : uint8
+{
+	Direct,     // прямо из сэмпла
+	Window,     // через буфер на один тик: задом наперёд или громче
+	Stretched,
 };
 
 // Звучащая нота сегмента.
@@ -368,6 +412,9 @@ struct Voice
 	int32 start = 0;
 	uint32 source = 0;
 	double place = 0;  // с какого отсчёта начали
+	Reading reading = Reading::Direct;
+	bool reverse = false;
+	float boost = 1.0f;
 	// Нота: высота считается на каждом тике от той, с которой начался звук канала.
 	Note expression;
 	double begin = 0;     // начало, тики таймлайна

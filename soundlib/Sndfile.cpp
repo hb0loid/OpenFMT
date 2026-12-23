@@ -906,6 +906,11 @@ bool CSoundFile::Destroy()
 	m_timelineGraphs.clear();
 	m_timelineBase.clear();
 	m_timelineExpected = -1.0;
+#ifdef MODPLUG_TRACKER
+	m_timelineLoop = {};
+	m_timelineInLoop = false;
+	m_timelineSkip = 0;
+#endif  // MODPLUG_TRACKER
 	m_timelineFile = false;
 	m_famiTracker.reset();
 	m_famiChip.reset();
@@ -1054,6 +1059,10 @@ void CSoundFile::SetCurrentOrder(ORDERINDEX nOrder)
 
 	// Stop hanging notes from VST instruments as well
 	StopAllVsti();
+#ifdef MODPLUG_TRACKER
+	m_timelineInLoop = false;
+	m_timelineSkip = 0;
+#endif  // MODPLUG_TRACKER
 
 	if (!nOrder)
 	{

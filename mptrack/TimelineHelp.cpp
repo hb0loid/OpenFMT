@@ -1,0 +1,259 @@
+/*
+ * TimelineHelp.cpp
+ * ----------------
+ * Purpose: Timeline window: the sheet of mouse and keyboard actions.
+ * Notes  : Текст — обычные строки «чем: что делает.  чем: что делает.», разделы через пустую строку.
+ *          Окно само раскладывает его таблицей, поэтому переводится он как любой другой текст.
+ * Authors: OpenFMT contributors
+ */
+
+#include "stdafx.h"
+#include "TimelineWnd.h"
+#include "DarkUI.h"
+#include "DialogBase.h"
+#include "HighDPISupport.h"
+#include "Lang.h"
+#include "resource.h"
+
+#include <algorithm>
+#include <array>
+
+OPENMPT_NAMESPACE_BEGIN
+
+namespace
+{
+class HelpDialog : public DialogBase
+{
+public:
+	HelpDialog(CWnd *parent, const CString &text)
+		: DialogBase{IDD_INFO_BOX, parent}
+	{
+		m_sections.emplace_back();
+		for(int from = 0; from <= text.GetLength();)
+		{
+			const int found = text.Find(_T('\n'), from), end = found < 0 ? text.GetLength() : found;
+			AddLine(text.Mid(from, end - from).Trim());
+			from = end + 1;
+		}
+	}
+
+private:
+	struct Row
+	{
+		CString key, action;
+		CRect keyRect, actionRect;
+	};
+
+	struct Section
+	{
+		CString title;
+		std::vector<Row> rows;
+		CRect titleRect;
+	};
+
+	std::vector<Section> m_sections;
+	CFont m_bold;
+
+	int S(int pixels) const { return HighDPISupport::ScalePixels(pixels, m_hWnd); }
+
+	void AddLine(const CString &line)
+	{
+		if(line.IsEmpty())
+		{
+			m_sections.emplace_back();
+			return;
+		}
+		auto &section = m_sections.back();
+		for(int from = 0; from < line.GetLength();)
+		{
+			const int found = line.Find(_T("  "), from), end = found < 0 ? line.GetLength() : found;
+			const CString item = line.Mid(from, end - from).Trim();
+			from = end + 2;
+			const int colon = item.FindOneOf(_T(":\xFF1A"));
+			if(colon < 0 && section.rows.empty() && section.title.IsEmpty())
+				section.title = item;
+			else if(!item.IsEmpty())
+				section.rows.push_back({item.Left(std::max(colon, 0)).Trim(), item.Mid(colon + 1).Trim().TrimRight(_T(".\x3002"))});
+		}
+	}
+
+	// Перенос по словам в разы дороже одной строки, когда буквы берутся из другого шрифта (японский, китайский).
+	static void Draw(CDC &dc, const CString &text, CRect r)
+	{
+		dc.DrawText(text, r, DT_NOPREFIX | (dc.GetTextExtent(text).cx <= r.Width() ? DT_SINGLELINE : DT_WORDBREAK));
+	}
+
+	static int Height(CDC &dc, const CString &text, int width)
+	{
+		CRect r(0, 0, width, 0);
+		dc.DrawText(text, r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+		return r.Height();
+	}
+
+	// Разделы идут в ту колонку, что сейчас короче. Возвращает размер всей таблицы.
+	CSize Place(CDC &dc, int keyWidth, int actionWidth)
+	{
+		const int gap = S(12), between = S(28);
+		std::array<int, 2> bottom{};
+		for(auto &section : m_sections)
+		{
+			const size_t column = bottom[1] < bottom[0] ? 1 : 0;
+			const int x = static_cast<int>(column) * (keyWidth + gap + actionWidth + between);
+			int &y = bottom[column];
+			if(y)
+				y += S(14);
+			dc.SelectObject(&m_bold);
+			section.titleRect = CRect(x, y, x + keyWidth + gap + actionWidth, y + Height(dc, section.title, keyWidth + gap + actionWidth));
+			dc.SelectObject(GetFont());
+			y = section.titleRect.bottom + S(7);
+			for(auto &row : section.rows)
+			{
+				const int height = std::max(Height(dc, row.key, keyWidth), Height(dc, row.action, actionWidth));
+				row.keyRect = CRect(x, y, x + keyWidth, y + height);
+				row.actionRect = CRect(x + keyWidth + gap, y, x + keyWidth + gap + actionWidth, y + height);
+				y += height + S(3);
+			}
+		}
+		return {2 * (keyWidth + gap + actionWidth) + between, std::max(bottom[0], bottom[1])};
+	}
+
+	void Arrange()
+	{
+		LOGFONT font;
+		GetFont()->GetLogFont(&font);
+		font.lfWeight = FW_BOLD;
+		m_bold.DeleteObject();
+		m_bold.CreateFontIndirect(&font);
+
+		CClientDC dc(this);
+		auto *oldFont = dc.SelectObject(GetFont());
+		int keyWidth = 0;
+		for(const auto &section : m_sections)
+			for(const auto &row : section.rows)
+				keyWidth = std::max(keyWidth, static_cast<int>(dc.GetTextExtent(row.key).cx));
+		keyWidth = std::min(keyWidth, S(180));
+
+		MONITORINFO monitor{sizeof(monitor)};
+		::GetMonitorInfo(::MonitorFromWindow(GetParent()->GetSafeHwnd(), MONITOR_DEFAULTTONEAREST), &monitor);
+		const CRect screen = monitor.rcWork;
+		CWnd *button = GetDlgItem(IDOK);
+		CRect window, client, close;
+		GetWindowRect(window);
+		GetClientRect(client);
+		button->GetClientRect(close);
+		const int margin = S(16);
+		const CSize extra = window.Size() - client.Size() + CSize(2 * margin, 3 * margin + close.Height());
+		// Уже — легче читать, но окно должно поместиться на экран по высоте.
+		CSize size;
+		for(int width = S(230); width <= S(530); width += S(30))
+		{
+			if(size.cx && 2 * (keyWidth + width) + S(52) + extra.cx > screen.Width())
+				break;
+			size = Place(dc, keyWidth, width);
+			if(size.cy + extra.cy <= screen.Height() * 4 / 5)
+				break;
+		}
+		dc.SelectObject(oldFont);
+		for(auto &section : m_sections)
+		{
+			section.titleRect.OffsetRect(margin, margin);
+			for(auto &row : section.rows)
+			{
+				row.keyRect.OffsetRect(margin, margin);
+				row.actionRect.OffsetRect(margin, margin);
+			}
+		}
+		SetWindowPos(nullptr, 0, 0, size.cx + extra.cx, size.cy + extra.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		button->SetWindowPos(nullptr, margin + size.cx - close.Width(), 2 * margin + size.cy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+		CenterWindow();
+		Invalidate();
+	}
+
+	BOOL OnInitDialog() override
+	{
+		DialogBase::OnInitDialog();
+		SetWindowText(Lang::Tr(_T("Timeline")));
+		ModifyStyle(WS_THICKFRAME, 0, SWP_FRAMECHANGED);
+		GetDlgItem(IDC_EDIT1)->ShowWindow(SW_HIDE);
+		Arrange();
+		return TRUE;
+	}
+
+	void OnDPIChanged() override
+	{
+		DialogBase::OnDPIChanged();
+		Arrange();
+	}
+
+	void OnPaint()
+	{
+		CPaintDC dc(this);
+		dc.SetBkMode(TRANSPARENT);
+		auto *oldFont = dc.SelectObject(&m_bold);
+		dc.SetTextColor(DarkUI::Color(COLOR_BTNTEXT));
+		for(auto &section : m_sections)
+		{
+			Draw(dc, section.title, section.titleRect);
+			dc.FillSolidRect(section.titleRect.left, section.titleRect.bottom + S(2), section.titleRect.Width(), 1, DarkUI::Color(COLOR_BTNSHADOW));
+			dc.SetBkMode(TRANSPARENT);
+		}
+		dc.SelectObject(GetFont());
+		for(auto &section : m_sections)
+		{
+			for(auto &row : section.rows)
+			{
+				dc.SetTextColor(DarkUI::Color(COLOR_HOTLIGHT));
+				Draw(dc, row.key, row.keyRect);
+				dc.SetTextColor(DarkUI::Color(COLOR_BTNTEXT));
+				Draw(dc, row.action, row.actionRect);
+			}
+		}
+		dc.SelectObject(oldFont);
+	}
+
+	DECLARE_MESSAGE_MAP()
+};
+
+
+BEGIN_MESSAGE_MAP(HelpDialog, DialogBase)
+	ON_WM_PAINT()
+END_MESSAGE_MAP()
+}  // namespace
+
+
+void CTimelineWnd::ShowHelp()
+{
+	HelpDialog(this, Lang::Tr(_T(
+		"Tracks\n"
+		"Double-click: new segment.  Ctrl+drag: linked copy.\n"
+		"Drag the right edge: repeat.  Ctrl+drag an edge: stretch.\n"
+		"S: split at the cursor.  [ and ]: start or end at the cursor.  Click: move the cursor.\n"
+		"Ctrl+G: group.  Ctrl+U: ungroup.  Double-click a grouped segment: select only it.\n"
+		"Audio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\n"
+		"Drag a track by its name: move it.  Double-click the name: rename.\n"
+		"\n"
+		"Ruler\n"
+		"Drag: loop this part.  Q: loop on or off.  I, O: start and end of the loop at the cursor.  Ctrl+L: loop the selected segments.\n"
+		"M: marker at the cursor.  Double-click a marker: name.  1 to 9: go to a marker.  Ctrl+Left, Ctrl+Right: previous, next marker.\n"
+		"\n"
+		"Notes\n"
+		"Click: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\n"
+		"Right edge: length.  Arrows: move, with Shift by an octave.\n"
+		"S: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\n"
+		"D: a row for every drum.  Double-click an instrument or drag it here: add a row.\n"
+		"G: notes of other segments.  Ctrl+right-click: menu.\n"
+		"K: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\n"
+		"Ctrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n"
+		"\n"
+		"Instruments\n"
+		"Click: instrument of new notes.  Double-click: instrument of the whole segment.\n"
+		"Drag onto a track: new segment.  Drag onto a segment: replace.\n"
+		"\n"
+		"Everywhere\n"
+		"+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: the same by a semitone.\n"
+		"Wheel: zoom.  Ctrl+wheel, nothing selected: up and down.  Shift+wheel: sideways.  Alt+wheel: height.  Middle button: pan.\n"
+		"Up, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap."))).DoModal();
+}
+
+
+OPENMPT_NAMESPACE_END

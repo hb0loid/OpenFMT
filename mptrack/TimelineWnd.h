@@ -37,10 +37,10 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Name, Effects, Mute, Solo, Volume, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolRuler };
 	struct Tool
 	{
 		int id = 0;
@@ -110,6 +110,11 @@ protected:
 	int32 m_newLength = 0;
 	uint8 m_newVolume = 100;
 	std::vector<Timeline::Data> m_undo, m_redo;
+	Timeline::Region m_newLoop, m_loopBefore;  // участок для петли, пока его тянут, и каким он был
+	bool m_loopDragged = false;
+	int m_mark = -1;       // метка, которую тянут
+	int m_renaming = -1;   // метка, которой пишут имя
+	CEdit m_rename;
 	uint64 m_transposed = 0;   // когда сдвигали высоту: быстрые нажатия подряд — одна отмена
 	int m_pitchWheel = 0;      // недокрученный щелчок колеса
 
@@ -182,6 +187,7 @@ protected:
 
 	CRect Client() const;
 	CRect Toolbar() const;
+	CRect Marks() const;
 	CRect Ruler() const;
 	CRect PatternTrack() const;
 	CRect Tracks() const;
@@ -225,20 +231,25 @@ protected:
 	CRect GraphArea() const;
 	CRect HoldButton() const;
 	CRect RangeButton() const;
+	CRect GraphButton(size_t index) const;
+	CRect EditorButton(const std::vector<std::vector<const TCHAR *>> &buttons, size_t index) const;
 	int ValueY(double value) const;
 	double YValue(int y) const;
 	CPoint PointPos(const Timeline::Point &point) const { return CPoint(NoteX(point.time), ValueY(point.value)); }
 	int PointAt(CPoint point) const;
 	int CurveAt(CPoint point) const;  // ручка изгиба посередине линии: номер её первой точки
 	bool TargetExists(const Timeline::Target &target) const;
+	const ModSample *TargetSample(uint16 index) const;
+	CString TrackName(size_t index) const;
+	CString TargetObjectName(const Timeline::Target &target) const;
+	CString TargetParamName(const Timeline::Target &target) const;
 	CString TargetName(const Timeline::Target &target) const;
 	float TargetValue(const Timeline::Target &target) const;
 	// Концы шкалы в единицах цели: что показано при 0 и при 1.
 	struct Scale { double low = 0, high = 100; CString unit = _T("%"); };
 	Scale TargetScale(const Timeline::Part &part) const;
 	CString ValueText(const Timeline::Part &part, float value) const;
-	std::vector<Timeline::Target> AllTargets() const;
-	bool ChooseTarget(Timeline::Target &target);
+	bool ChooseTarget(Timeline::Target &target, int track = -1);
 	void CreateGraph(int track, double beat, const Timeline::Target &target);
 	void ChangeTarget();
 	void AddPoint(CPoint point);
@@ -266,6 +277,7 @@ protected:
 	CRect SpeedButton() const;
 	CRect MethodButton() const;
 	CRect LevelButton() const;
+	CRect AudioButton(size_t index) const;
 	// Наложение на соседей по дорожке — как его услышит движок.
 	Timeline::Crossfade CrossfadeOf(const Timeline::Clip &clip) const;
 	Drag AudioDragAt(CPoint point) const;
@@ -296,6 +308,7 @@ protected:
 	bool IsPattern() const { const auto *part = CurrentPart(); return part && part->IsPattern(); }
 	int32 PatternLength(PATTERNINDEX pat) const;
 	CString PatternName(PATTERNINDEX pat) const;
+	CRect PatternButton() const;
 	COLORREF PatternColor(PATTERNINDEX pat) const;
 	// Ноты паттерна в тиках; volume — номер канала.
 	std::vector<Timeline::Note> PatternNotes(PATTERNINDEX pat) const;
@@ -354,6 +367,7 @@ protected:
 	void StepBack();
 	void LengthenChord();
 	void MoveCursor(int32 ticks);
+	void ShowCursor(double beat);
 	bool OverEditor() const;
 	void ZoomTime(bool editor, int x, double steps);
 	void ZoomHeight(bool editor, int y, double steps);
@@ -369,6 +383,8 @@ protected:
 	void DrawTracks(CDC &dc);
 	void DrawEditor(CDC &dc);
 	void DrawText(CDC &dc, const CString &text, CRect rect, COLORREF color, UINT align = DT_LEFT);
+	void DrawName(CDC &dc, const CString &text, CRect rect, COLORREF color, UINT align = DT_LEFT);
+	void DrawHint(CDC &dc, const CString &text, const CRect &rect, COLORREF color);
 	void ClipMenu(int clip, CPoint point);
 	void TrackMenu(int track, CPoint point);
 	void PatternMenu(CPoint point);
@@ -438,9 +454,53 @@ protected:
 	void SetFree(bool free);
 	void RestoreOrder(const Timeline::Song &was);
 	void RestoreVolume(const Timeline::Song &was);
+	// TimelineMarks.cpp: линейка и петля по участку
+	bool CanLoop() const;
+	double CursorBeat(int x) const;
+	void ClickRuler(CPoint point);
 	Drag MarkerAt(CPoint point) const;
 	void DragMarker(CPoint point);
 	void RulerMenu(CPoint point);
+	const Timeline::Region &Loop() const;
+	Drag LoopAt(CPoint point) const;
+	void DragLoop(CPoint point);
+	void FinishLoop(Drag drag, CPoint point);
+	void SetLoop(int32 from, int32 to, bool on);
+	void GoToLoop();
+	void ToggleLoop();
+	void LoopSelection();
+	void LoopEdge(bool start);
+	int FollowScroll(double cursor) const;
+	void DrawLoop(CDC &dc, bool behind);
+	CRect MarkRect(size_t index) const;
+	CString EndText() const;
+	CRect EndFlag() const;
+	int TextWidth(const CString &text) const;
+	mutable std::map<CString, int> m_textWidths;
+	mutable int m_textWidthsAt = 0;
+	CString MarkText(size_t index) const;
+	int MarkAt(CPoint point) const;
+	void AddMark(int32 time, bool rename);
+	void DragMark(CPoint point);
+	void GoToMark(int index);
+	void NextMark(bool forward);
+	void RenameMark(int index);
+	void PlaceRename();
+	void FinishRename(bool keep);
+	afx_msg void OnRenameDone() { FinishRename(true); }
+	void MarkMenu(int index, CPoint point);
+	void DrawMarks(CDC &dc);
+	// TimelineClips.cpp: края сегментов и группы
+	void MoveStart(const Timeline::Part &part, Timeline::Clip &clip, int32 delta) const;
+	void MoveEnd(const Timeline::Part &part, Timeline::Clip &clip, int32 length) const;
+	void TrimToCursor(bool start);
+	void ReverseClips(bool reverse);
+	float ClipPeak(const Timeline::Part &part, const Timeline::Clip &clip) const;
+	void NormalizeClips(bool normalize);
+	void SelectGroups();
+	void GroupClips(bool group);
+	void LimitToEdge(int index, bool left);
+	void DrawGroup(CDC &dc, const CRect &r, uint16 group) const;
 	void PatternToNotes();
 	void ChannelToNotes(Timeline::Data &data, const std::vector<size_t> &clips, CHANNELINDEX chn, uint16 track) const;
 	void ZoomToFit(bool editor);

@@ -222,11 +222,12 @@ public:
 	const int channels;
 	const bool wide;     // 16 бит
 	const bool smooth;   // считает Rubber Band, а не Nanowarp
+	const bool reverse;  // задом наперёд
 	const uint64 print;  // отпечаток содержимого
 	const std::vector<Nanowarp::Point> map;
 
-	Render(const ModSample &smp, bool smooth, uint64 print, std::vector<Nanowarp::Point> &&points)
-		: sample{smp.samplev()}, length{smp.nLength}, rate{smp.nC5Speed}, channels{smp.GetNumChannels()}, wide{smp.uFlags[CHN_16BIT]}, smooth{smooth}, print{print}, map{std::move(points)}
+	Render(const ModSample &smp, bool smooth, bool reverse, uint64 print, std::vector<Nanowarp::Point> &&points)
+		: sample{smp.samplev()}, length{smp.nLength}, rate{smp.nC5Speed}, channels{smp.GetNumChannels()}, wide{smp.uFlags[CHN_16BIT]}, smooth{smooth}, reverse{reverse}, print{print}, map{std::move(points)}
 		, m_source(static_cast<const std::byte *>(smp.samplev()), static_cast<const std::byte *>(smp.samplev()) + smp.GetSampleSizeInBytes())
 	{
 	}
@@ -274,7 +275,7 @@ public:
 			{
 				for(int i = 0; i < count; i++)
 				{
-					const int64 at = from + i;
+					const int64 at = reverse ? length - 1 - from - i : from + i;
 					if(at < 0 || at >= static_cast<int64>(length))
 						out[i] = 0;
 					else
@@ -438,9 +439,9 @@ class LiveStretcher
 {
 public:
 	// rate — отсчётов сэмпла на отсчёт звука, step — во сколько раз высота сэмпла выше частоты микшера.
-	LiveStretcher(const ModSample &sample, double place, double rate, double step)
+	LiveStretcher(const ModSample &sample, double place, double rate, double step, bool reverse, float boost)
 		: m_stretch{1}, m_channels{sample.GetNumChannels()}
-		, m_place{place}
+		, m_place{place}, m_level{16384.0f * boost}, m_reverse{reverse}
 	{
 		Tune(step);
 		m_ahead = static_cast<int>(1024 * std::max(1.0, m_step)) + Back;
@@ -486,6 +487,9 @@ private:
 	int m_channels, m_played = 0, m_ahead = 0;  // m_ahead — запас справа: интерполяция и затухание после конца сегмента
 	double m_place, m_step = 1, m_start = 0, m_offset = 0;
 	int64 m_fed = 0;
+	// Половина шкалы — запас: после растяжения пики бывают выше исходных.
+	float m_level;
+	bool m_reverse;
 
 	// Сильный подъём микшером потребовал бы растягивать во много раз больше звука: остаток поднимает библиотека.
 	void Tune(double step)
@@ -503,7 +507,7 @@ private:
 			const int64 first = std::max(int64(0), -from), last = std::min(int64(count), static_cast<int64>(sample.nLength) - from);
 			for(int64 i = first; i < last; i++)
 			{
-				const size_t at = static_cast<size_t>((from + i) * m_channels + c);
+				const size_t at = static_cast<size_t>((m_reverse ? sample.nLength - 1 - from - i : from + i) * m_channels + c);
 				m_in[c][static_cast<size_t>(i)] = scale * (sample.uFlags[CHN_16BIT] ? sample.sample16()[at] : sample.sample8()[at]);
 			}
 		}
@@ -521,10 +525,9 @@ private:
 		m_stretch.process(m_in, count, m_out, frames);
 		const size_t start = m_data.size();
 		m_data.resize(start + static_cast<size_t>(frames) * m_channels);
-		// Половина шкалы — запас: после растяжения пики бывают выше исходных.
 		for(int c = 0; c < m_channels; c++)
 			for(int i = 0; i < frames; i++)
-				m_data[start + static_cast<size_t>(i) * m_channels + c] = mpt::saturate_round<int16>(m_out[c][i] * 16384.0f);
+				m_data[start + static_cast<size_t>(i) * m_channels + c] = mpt::saturate_round<int16>(m_out[c][i] * m_level);
 	}
 };
 
@@ -533,7 +536,7 @@ private:
 class LiveStretcher
 {
 public:
-	LiveStretcher(const ModSample &, double, double, double) { }
+	LiveStretcher(const ModSample &, double, double, double, bool, float) { }
 	double Start() const { return 0; }
 	double Step() const { return 1; }
 	void Render(const ModSample &, int, double, double) { }
@@ -546,36 +549,97 @@ public:
 #endif
 
 
-// Растянутый звук одного голоса: считается на ходу или берётся готовый.
+// Кусок звука на один тик: задом наперёд или громче исходного. Пики выше шкалы срезаются здесь —
+// микшер от такой громкости переполнился бы.
+class Window
+{
+public:
+	static constexpr int Ahead = 1024;  // отсчётов звука после тика: голос затихает
+
+	// place — откуда играет тик, span — сколько отсчётов займёт. За краями записи держится её крайний отсчёт, как в самом сэмпле.
+	void Fill(const void *source, bool wide, int channels, SmpLength length, bool reverse, float gain, double place, double span)
+	{
+		const int64 from = static_cast<int64>(place) - Back, end = static_cast<int64>(std::min(place + span, static_cast<double>(length)));
+		m_channels = channels;
+		m_start = place - from;
+		m_length = static_cast<SmpLength>(std::max(end - from, int64(0)));
+		m_data.resize(static_cast<size_t>(m_length + Back) * channels);
+		auto *out = m_data.data();
+		for(int64 i = from; i < from + m_length + Back; i++)
+		{
+			const int64 inside = std::clamp(i, int64(0), static_cast<int64>(length) - 1);
+			const size_t at = static_cast<size_t>(reverse ? length - 1 - inside : inside) * channels;
+			for(int c = 0; c < channels; c++)
+				*out++ = mpt::saturate_round<int16>((wide ? static_cast<const int16 *>(source)[at + c] : static_cast<const int8 *>(source)[at + c] * 256) * gain);
+		}
+	}
+
+	double Start() const { return m_start; }
+	SmpLength Length() const { return m_length; }
+	int Channels() const { return m_channels; }
+	const int16 *Data() const { return m_data.data(); }
+
+private:
+	static constexpr int Back = 32;  // запас для интерполяции
+
+	std::vector<int16> m_data;
+	double m_start = 0;
+	SmpLength m_length = 0;
+	int m_channels = 0;
+};
+
+
+// Звук одного голоса, которого нет в самом сэмпле: растянутый на ходу или заранее, задом наперёд, нормализованный.
 class Stretcher
 {
 public:
-	Stretcher(const ModSample &sample, double place, double rate, double step)
-		: m_live{std::in_place, sample, place, rate, step} { }
-	Stretcher(std::shared_ptr<Timeline::Render> render, double place)
-		: m_render{std::move(render)}, m_place{place}
+	Stretcher(const ModSample &sample, double place, double rate, double step, bool reverse, float boost)
+		: m_live{std::in_place, sample, place, rate, step, reverse, boost} { }
+	Stretcher(std::shared_ptr<Timeline::Render> render, double place, float boost)
+		: m_render{std::move(render)}, m_place{place}, m_boost{boost}
 	{
 		m_next = m_start = std::max(0.0, m_render->Out(place));
+		if(boost != 1.0f)
+			m_window.emplace();
 	}
+	// Без растяжения.
+	Stretcher(double place, bool reverse, float boost)
+		: m_window{std::in_place}, m_place{place}, m_at{SamplePosition::FromDouble(place)}, m_boost{boost}, m_reverse{reverse} { }
 
 	void Render(const ModSample &sample, int frames, double rate, double step)
 	{
 		if(m_live)
 			return m_live->Render(sample, frames, rate, step);
+		if(!m_render)
+		{
+			// Место считается так же, как у микшера.
+			m_step = rate;
+			m_start = m_at.ToDouble();
+			m_window->Fill(sample.samplev(), sample.uFlags[CHN_16BIT], sample.GetNumChannels(), sample.nLength, m_reverse, m_boost, m_start, (frames + Window::Ahead) * rate);
+			m_at += SamplePosition::FromDouble(rate) * frames;
+			m_place = m_at.ToDouble();
+			return;
+		}
 		m_step = step;
 		m_start = m_next;
 		m_next = std::min(m_start + frames * step, static_cast<double>(m_render->Length() - Timeline::Render::Back));
 		m_place = m_render->In(m_next);
+		if(m_window)
+			m_window->Fill(m_render->Data(), true, m_render->channels, m_render->Length(), false, m_boost, Timeline::Render::Back + m_start, (frames + Window::Ahead) * step);
 	}
 
 	// Откуда микшеру играть этот тик и с каким шагом.
-	double Start() const { return m_live ? m_live->Start() : Timeline::Render::Back + m_start; }
+	double Start() const { return m_live ? m_live->Start() : m_window ? m_window->Start() : Timeline::Render::Back + m_start; }
 	double Step() const { return m_live ? m_live->Step() : m_step; }
-	const int16 *Data() const { return m_live ? m_live->Data() : m_render->Data(); }
-	int Channels() const { return m_live ? m_live->Channels() : m_render->channels; }
-	SmpLength Length() const { return m_live ? m_live->Length() : m_render->Length(); }
+	const int16 *Data() const { return m_live ? m_live->Data() : m_window ? m_window->Data() : m_render->Data(); }
+	int Channels() const { return m_live ? m_live->Channels() : m_window ? m_window->Channels() : m_render->channels; }
+	SmpLength Length() const { return m_live ? m_live->Length() : m_window ? m_window->Length() : m_render->Length(); }
+	// У растянутого звука половина шкалы — запас.
+	float Level() const { return m_live || m_render ? 2.0f : 1.0f; }
 	// Место в сэмпле на конец последнего тика.
 	double Place() const { return m_live ? m_live->Place() : m_place; }
+	// И на его начало; только без растяжения.
+	double From() const { return m_start; }
 	const Timeline::Render *Source() const { return m_render.get(); }
 	// Где на самом деле играет готовый звук к концу последнего тика, в его отсчётах.
 	double Reached() const { return m_next; }
@@ -583,7 +647,11 @@ public:
 private:
 	std::optional<LiveStretcher> m_live;
 	std::shared_ptr<Timeline::Render> m_render;
+	std::optional<Window> m_window;
 	double m_place = 0, m_start = 0, m_next = 0, m_step = 1;
+	SamplePosition m_at;
+	float m_boost = 1.0f;
+	bool m_reverse = false;
 };
 
 double Part::AudioRate(const ModSample &sample, double secondsPerBeat) const
@@ -756,6 +824,11 @@ void Data::Normalize()
 		track.volume = std::isfinite(track.volume) ? std::clamp(track.volume, 0.0f, MaxTrackVolume) : 1.0f;
 		track.pan = std::isfinite(track.pan) ? std::clamp(track.pan, -1.0f, 1.0f) : 0.0f;
 	}
+	if(markers.size() > MaxMarkers)
+		markers.resize(MaxMarkers);
+	for(Marker &marker : markers)
+		marker.time = std::clamp(marker.time, int32(0), maxTime);
+	std::stable_sort(markers.begin(), markers.end(), [](const Marker &a, const Marker &b) { return a.time < b.time; });
 	song.end = std::clamp(song.end, int32(0), maxTime);
 	song.loop = std::clamp(song.loop, int32(0), maxTime);
 	clips.erase(std::remove_if(clips.begin(), clips.end(), [&](const Clip &c)
@@ -854,6 +927,7 @@ void Data::Normalize()
 			clip.offset = 0;
 			clip.source = std::min(clip.source, uint32(MAX_SAMPLE_LENGTH));
 			clip.volume = std::isfinite(clip.volume) ? std::clamp(clip.volume, 0.0f, 1.0f) : 1.0f;
+			clip.boost = std::isfinite(clip.boost) ? std::clamp(clip.boost, 1.0f, MaxBoost) : 1.0f;
 			clip.fadeIn = std::clamp(clip.fadeIn, int32(0), clip.length);
 			clip.fadeOut = std::clamp(clip.fadeOut, int32(0), clip.length);
 			for(FadeShape *shape : {&clip.inShape, &clip.outShape})
@@ -862,10 +936,50 @@ void Data::Normalize()
 		} else
 		{
 			clip.source = 0;
-			clip.volume = 1.0f;
+			clip.volume = clip.boost = 1.0f;
 			clip.fadeIn = clip.fadeOut = 0;
 			clip.inShape = clip.outShape = FadeShape::Auto;
 		}
+	}
+	// Группа, от которой остался один сегмент, — уже не группа.
+	std::map<uint16, Clip *> groups;
+	for(Clip &clip : clips)
+	{
+		if(!clip.group)
+			continue;
+		const auto [first, added] = groups.emplace(clip.group, &clip);
+		if(!added)
+			first->second = nullptr;
+	}
+	for(const auto &[id, alone] : groups)
+		if(alone)
+			alone->group = 0;
+}
+
+
+uint16 Data::NewGroup() const
+{
+	std::set<uint16> used;
+	for(const Clip &clip : clips)
+		used.insert(clip.group);
+	uint16 id = 1;
+	while(used.count(id))
+		id++;
+	return id;
+}
+
+
+void Data::Regroup(size_t from)
+{
+	std::map<uint16, uint16> ids;
+	for(size_t i = from; i < clips.size(); i++)
+	{
+		if(!clips[i].group)
+			continue;
+		auto it = ids.find(clips[i].group);
+		if(it == ids.end())
+			it = ids.emplace(clips[i].group, NewGroup()).first;
+		clips[i].group = it->second;
 	}
 }
 
@@ -994,26 +1108,44 @@ void Write(std::ostream &f, const Data &data)
 		mpt::IO::WriteIntLE<int32>(r, clip.start);
 		mpt::IO::WriteIntLE<int32>(r, clip.length);
 		mpt::IO::WriteIntLE<int32>(r, clip.offset);
-		if(data.parts[clip.part].IsAudio())
+		// Поля идут по порядку, и последние есть только там, где они нужны.
+		const bool shapes = clip.inShape != FadeShape::Auto || clip.outShape != FadeShape::Auto;
+		if(data.parts[clip.part].IsAudio() || clip.group)
 		{
 			mpt::IO::WriteIntLE<uint32>(r, clip.source);
 			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{clip.volume}));
 			mpt::IO::WriteIntLE<int32>(r, clip.fadeIn);
 			mpt::IO::WriteIntLE<int32>(r, clip.fadeOut);
-			if(clip.inShape != FadeShape::Auto || clip.outShape != FadeShape::Auto)
+			if(shapes || clip.group || clip.boost != 1.0f)
 			{
 				mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(clip.inShape));
 				mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(clip.outShape));
 			}
+			if(clip.group || clip.boost != 1.0f)
+				mpt::IO::WriteIntLE<uint16>(r, clip.group);
+			if(clip.boost != 1.0f)
+				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{clip.boost}));
 		}
 		WriteRecord(f, r.str());
 	}
-	if(data.song.free)
+	if(data.song.free || !data.markers.empty())
 	{
 		std::ostringstream r;
-		mpt::IO::WriteIntLE<uint8>(r, 1);  // песня без паттернов
+		mpt::IO::WriteIntLE<uint8>(r, data.song.free ? 1 : 0);  // песня без паттернов
 		mpt::IO::WriteIntLE<int32>(r, data.song.end);
 		mpt::IO::WriteIntLE<int32>(r, data.song.loop);
+		WriteRecord(f, r.str());
+	}
+	if(!data.markers.empty())
+	{
+		std::ostringstream r;
+		const uint16 count = static_cast<uint16>(std::min(data.markers.size(), MaxMarkers));
+		mpt::IO::WriteIntLE<uint16>(r, count);
+		for(uint16 i = 0; i < count; i++)
+		{
+			mpt::IO::WriteIntLE<int32>(r, data.markers[i].time);
+			WriteText(r, data.markers[i].name);
+		}
 		WriteRecord(f, r.str());
 	}
 }
@@ -1178,6 +1310,10 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 				clip.inShape = static_cast<FadeShape>(r.ReadUint8());
 				clip.outShape = static_cast<FadeShape>(r.ReadUint8());
 			}
+			if(r.CanRead(2))
+				clip.group = r.ReadUint16LE();
+			if(r.CanRead(4))
+				clip.boost = r.ReadFloatLE();
 		}
 		data.clips.push_back(clip);
 	}
@@ -1187,6 +1323,18 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 		data.song.free = (r.ReadUint8() & 1) != 0;
 		data.song.end = r.ReadInt32LE();
 		data.song.loop = r.ReadInt32LE();
+	}
+	if(file.CanRead(4))
+	{
+		FileReader r = file.ReadChunk(file.ReadUint32LE());
+		const uint16 count = r.ReadUint16LE();
+		for(uint16 i = 0; i < count && i < MaxMarkers && r.CanRead(6); i++)
+		{
+			Marker marker;
+			marker.time = r.ReadInt32LE();
+			marker.name = ReadText(r);
+			data.markers.push_back(std::move(marker));
+		}
 	}
 	data.Normalize();
 }
@@ -1302,7 +1450,9 @@ double CSoundFile::TimelineVoicePlace(const Timeline::Voice &voice) const
 double CSoundFile::TimelineSamplePosition(const ModChannel &chn) const
 {
 	const auto voice = std::find_if(m_timelineVoices.begin(), m_timelineVoices.end(), [&](const auto &v) { return v.id == chn.timelineVoice; });
-	return voice != m_timelineVoices.end() && voice->stretch ? voice->stretch->Place() : -1.0;
+	if(voice == m_timelineVoices.end() || !voice->stretch)
+		return -1.0;
+	return voice->reverse && chn.pModSample ? std::max(chn.pModSample->nLength - 1.0 - voice->stretch->Place(), 0.0) : voice->stretch->Place();
 }
 
 
@@ -1316,7 +1466,7 @@ const Timeline::RenderUse *CSoundFile::TimelineRender(const Timeline::Clip &clip
 	const double origin = fit ? clip.start - static_cast<double>(clip.source) * part.length / std::max(sample.nLength, SmpLength(1)) : 0.0;
 	for(const auto &use : m_timelineRenders)
 	{
-		if(use.sample != part.target.index || use.fit != fit || use.pitch != part.pitch || use.smooth != part.IsSmooth() || !use.render || !use.render->Matches(sample))
+		if(use.sample != part.target.index || use.fit != fit || use.pitch != part.pitch || use.smooth != part.IsSmooth() || use.reverse != part.IsReversed() || !use.render || !use.render->Matches(sample))
 			continue;
 		if(fit ? (use.length == part.length && (use.steady || std::abs(use.origin - origin) < 1.0)) : use.speed == part.speed)
 			return &use;
@@ -1375,6 +1525,7 @@ void CSoundFile::UpdateTimelineRenders(const std::vector<Timeline::RowPos> *rows
 		use.fit = part.FitsBeats();
 		use.pitch = part.pitch;
 		use.smooth = part.IsSmooth();
+		use.reverse = part.IsReversed();
 		use.speed = part.speed;
 		use.length = part.length;
 		const double factor = std::exp2(part.pitch / 12.0), length = sample.nLength;
@@ -1415,7 +1566,7 @@ void CSoundFile::UpdateTimelineRenders(const std::vector<Timeline::RowPos> *rows
 		if(print == prints.end())
 			print = prints.emplace(use.sample, Timeline::Render::Print(sample)).first;
 		const auto cached = std::find_if(m_timelineRenderCache.begin(), m_timelineRenderCache.end(), [&](const auto &r)
-			{ return r->smooth == use.smooth && r->Matches(sample) && r->print == print->second && r->Near(map); });
+			{ return r->smooth == use.smooth && r->reverse == use.reverse && r->Matches(sample) && r->print == print->second && r->Near(map); });
 		if(cached != m_timelineRenderCache.end())
 		{
 			use.render = *cached;
@@ -1423,7 +1574,7 @@ void CSoundFile::UpdateTimelineRenders(const std::vector<Timeline::RowPos> *rows
 			std::rotate(cached, cached + 1, m_timelineRenderCache.end());
 		} else
 		{
-			use.render = std::make_shared<Timeline::Render>(sample, use.smooth, print->second, std::move(map));
+			use.render = std::make_shared<Timeline::Render>(sample, use.smooth, use.reverse, print->second, std::move(map));
 			m_timelineRenderCache.push_back(use.render);
 #ifdef MODPLUG_TRACKER
 			if(!m_timelineRenderer)
@@ -1471,9 +1622,20 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 		}
 		return !used;
 	}), m_timelineTails.end());
-	const auto matches = [this](const Timeline::Voice &v, const Timeline::Clip &c)
+	using Timeline::Reading;
+	const auto reading = [this](const Timeline::Clip &c)
 	{
-		return v.audio && v.part == c.part && v.track == c.track && v.start == c.start && v.source == c.source && v.instrument == m_timeline.parts[c.part].target.index && (v.channel == CHANNELINDEX_INVALID || !v.stretch == !m_timeline.parts[c.part].IsStretched());
+		const auto &part = m_timeline.parts[c.part];
+#ifdef TIMELINE_STRETCH
+		if(part.IsStretched())
+			return Reading::Stretched;
+#endif
+		return part.IsReversed() || c.boost != 1.0f ? Reading::Window : Reading::Direct;
+	};
+	const auto matches = [&](const Timeline::Voice &v, const Timeline::Clip &c)
+	{
+		const auto &part = m_timeline.parts[c.part];
+		return v.audio && v.part == c.part && v.track == c.track && v.start == c.start && v.source == c.source && v.instrument == part.target.index && v.reverse == part.IsReversed() && (v.channel == CHANNELINDEX_INVALID || (v.reading == reading(c) && v.boost == c.boost));
 	};
 	const auto active = [&](const Timeline::Clip &c)
 	{
@@ -1491,7 +1653,7 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 				if(voice.channel == CHANNELINDEX_INVALID || m_PlayState.Chn[voice.channel].timelineVoice != voice.id || c.track != voice.track || !active(c) || c.start < now * beat - 1 || c.start <= voice.start)
 					return false;
 				const auto &part = m_timeline.parts[c.part];
-				if(part.target.index != voice.instrument || voice.instrument > GetNumSamples() || part.IsStretched() != (voice.stretch != nullptr) || (voice.stretch && part.pitch != m_timeline.parts[voice.part].pitch))
+				if(part.target.index != voice.instrument || voice.instrument > GetNumSamples() || reading(c) != voice.reading || part.IsReversed() != voice.reverse || c.boost != voice.boost || (part.IsStretched() && part.pitch != m_timeline.parts[voice.part].pitch))
 					return false;
 				const double rate = part.AudioRate(GetSample(voice.instrument), secondsPerBeat);
 				const double place = c.source + (now - c.start / beat) * secondsPerBeat * rate;
@@ -1609,6 +1771,9 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 			v.instrument = index;
 			v.channel = channel;
 			v.place = position;
+			v.reading = reading(clip);
+			v.reverse = part.IsReversed();
+			v.boost = clip.boost;
 			if(!++m_timelineVoiceId)
 				m_timelineVoiceId = 1;
 			v.id = m_timelineVoiceId;
@@ -1646,7 +1811,10 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 			continue;
 		ModChannel &chn = m_PlayState.Chn[voice->channel];
 		chn.timelineRate = rate / m_MixerSettings.gdwMixingFreq;
-		if(part.IsStretched())
+		// Запись уже кончилась.
+		if(voice->reading == Reading::Window && !chn.nLength)
+			continue;
+		if(voice->reading != Reading::Direct)
 		{
 			const double mixRate = m_MixerSettings.gdwMixingFreq, speed = std::min(chn.timelineRate, 64.0), step = std::exp2(part.pitch / 12.0) * sample.nC5Speed / mixRate;
 			if(voice->stretch && voice->stretch->Data() && voice->stretch->Channels() != sample.GetNumChannels())
@@ -1657,14 +1825,17 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 			}
 			const int frames = static_cast<int>(m_PlayState.m_nSamplesPerTick);
 			bool rendered = false;
+			if(!voice->stretch && voice->reading == Reading::Window)
+				voice->stretch = std::make_shared<Timeline::Stretcher>(voice->place, voice->reverse, voice->boost);
 			if(!voice->stretch && render)
-				voice->stretch = std::make_shared<Timeline::Stretcher>(render, voice->place);
+				voice->stretch = std::make_shared<Timeline::Stretcher>(render, voice->place, voice->boost);
 			if(!voice->stretch)
 			{
 				// Ту же запись с того же места уже растягивает сосед: его состояние даёт точно такой же звук, и наложение не слышно.
 				for(const auto &other : m_timelineVoices)
 				{
 					if(!other.stretch || other.stretch->Source() || other.track != voice->track || other.instrument != index || m_timeline.parts[other.part].pitch != part.pitch
+						|| other.reading != voice->reading || other.reverse != voice->reverse || other.boost != voice->boost
 						|| std::abs(m_timeline.parts[other.part].AudioRate(sample, secondsPerBeat) - rate) > rate * 0.001)
 						continue;
 					const double ahead = std::abs(other.stretch->Place() - frames * speed - voice->place), level = std::abs(other.stretch->Place() - voice->place);
@@ -1676,9 +1847,9 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 				}
 			}
 			if(!voice->stretch)
-				voice->stretch = std::make_shared<Timeline::Stretcher>(sample, voice->place, speed, step);
+				voice->stretch = std::make_shared<Timeline::Stretcher>(sample, voice->place, speed, step, voice->reverse, voice->boost);
 			if(!rendered)
-				voice->stretch->Render(sample, frames, speed, step);
+				voice->stretch->Render(sample, frames, voice->reading == Reading::Window ? chn.timelineRate : speed, step);
 			if(const int16 *data = voice->stretch->Data())
 			{
 				chn.pCurrentSample = chn.timelineBuffer = data;
@@ -1708,17 +1879,18 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 		const auto same = [&](const Timeline::Clip *c)
 		{
 			const auto *other = c ? find(*c) : nullptr;
-			if(!other || other->instrument != voice->instrument || !other->stretch != !voice->stretch)
+			if(!other || other->instrument != voice->instrument || (other->reading == Reading::Stretched) != (voice->reading == Reading::Stretched) || other->reverse != voice->reverse)
 				return false;
 			const auto &a = m_timeline.parts[clip.part], &b = m_timeline.parts[c->part];
 			const double rate = a.AudioRate(sample, secondsPerBeat);
-			return a.pitch == b.pitch && std::abs(rate - b.AudioRate(sample, secondsPerBeat)) < rate * 0.001 && std::abs(TimelineVoicePlace(*voice) - TimelineVoicePlace(*other)) < rate * 0.002;
+			// Буфер уже ушёл на тик вперёд, а сам сэмпл микшер ещё не играл.
+			const auto place = [this](const Timeline::Voice &v) { return v.reading == Reading::Window && v.stretch ? v.stretch->From() : TimelineVoicePlace(v); };
+			return a.pitch == b.pitch && std::abs(rate - b.AudioRate(sample, secondsPerBeat)) < rate * 0.001 && std::abs(place(*voice) - place(*other)) < rate * 0.002;
 		};
 		auto cross = m_timeline.CrossfadeOf(clip);
 		cross.inLinear = same(cross.before);
 		cross.outLinear = same(cross.after);
-		const bool half = voice->stretch && voice->stretch->Data();
-		m_PlayState.Chn[voice->channel].timelineGain = clip.Gain((from + to) / 2, cross) * (half ? 2.0f : 1.0f);
+		m_PlayState.Chn[voice->channel].timelineGain = clip.Gain((from + to) / 2, cross) * (voice->stretch && voice->stretch->Data() ? voice->stretch->Level() : 1.0f);
 	}
 }
 
@@ -2596,7 +2768,12 @@ void CSoundFile::SyncTimelineChannels()
 
 void CSoundFile::ResolveTimelinePos()
 {
-	if(std::isnan(m_PlayState.m_timelinePos) && !m_timeline.clips.empty() && Order.GetCurrentSequenceIndex() == 0)
+#ifdef MODPLUG_TRACKER
+	const bool needed = !m_timeline.clips.empty() || m_timelineLoop.on;
+#else
+	const bool needed = !m_timeline.clips.empty();
+#endif  // MODPLUG_TRACKER
+	if(std::isnan(m_PlayState.m_timelinePos) && needed && Order.GetCurrentSequenceIndex() == 0)
 	{
 		// Песня перескочила (повтор, очередь порядка): узнаём место прогоном.
 		const auto target = GetLength(eNoAdjust, GetLengthTarget(m_PlayState.m_nCurrentOrder, m_PlayState.m_nRow)).back();
@@ -2606,6 +2783,148 @@ void CSoundFile::ResolveTimelinePos()
 		m_PlayState.m_timelinePatternPos = target.targetReached ? target.patternBeats : Timeline::NoPosition;
 	}
 }
+
+
+#ifdef MODPLUG_TRACKER
+
+////////////////////////////////////////////////////////////////////////////////
+// Участок, который редактор играет по кругу
+
+// Где песня относительно участка. Вызывается, когда строка тика уже известна.
+void CSoundFile::UpdateTimelineLoop()
+{
+	constexpr double epsilon = 1e-6;
+	const auto &loop = m_timelineLoop;
+	if(!loop.IsPlayable() || m_famiTracker || IsRenderingToDisc() || m_PlayState.m_flags[SONG_PAUSED | SONG_STEP | SONG_PATTERNLOOP] || Order.GetCurrentSequenceIndex() != 0)
+	{
+		m_timelineInLoop = false;
+		return;
+	}
+	if(std::isnan(m_PlayState.m_timelinePos))
+	{
+		m_timelineInLoop = false;
+		ResolveTimelinePos();
+	}
+	const double now = m_PlayState.m_timelinePos;
+	const bool before = m_timelineInLoop;
+	// Конец участка могли передвинуть под играющей песней: тогда она вернётся к началу.
+	m_timelineInLoop = now >= loop.start - epsilon && (before || now < loop.end - epsilon);
+	if(m_timelineInLoop && !before)
+		for(ModChannel &chn : m_PlayState.PatternChannels(*this))
+			chn.timelineHeld = true;
+}
+
+
+// Тики песни ложатся на её строки: rows — песня от начала до конца, как её выдаёт GetLength.
+void CSoundFile::SetTimelineLoop(int32 from, int32 to, bool on, const std::vector<Timeline::RowPos> &rows)
+{
+	Timeline::Region loop;
+	loop.from = from;
+	loop.to = to;
+	loop.on = on;
+	if(loop.Exists() && !rows.empty() && !m_famiTracker)
+	{
+		const double start = from / static_cast<double>(Timeline::TicksPerBeat);
+		auto row = std::upper_bound(rows.begin(), rows.end(), start + 1e-6, [](double beat, const auto &r) { return beat < r.beat; });
+		if(row != rows.begin())
+			--row;
+		loop.order = row->order;
+		loop.row = row->row;
+		// Паттерн играет строками, а в песне без паттернов начать можно с любого тика.
+		loop.start = m_timeline.song.free ? std::max(start, row->beat) : row->beat;
+		loop.end = std::min(to / static_cast<double>(Timeline::TicksPerBeat), rows.back().beat + 1.0 / rows.back().rowsPerBeat);
+	}
+	m_timelineLoop = loop;
+}
+
+
+// Песня дошла до конца участка: дальше она играет с его начала.
+bool CSoundFile::RestartTimelineLoop()
+{
+	const auto &loop = m_timelineLoop;
+	const double rowsPerBeat = m_PlayState.m_nCurrentRowsPerBeat ? m_PlayState.m_nCurrentRowsPerBeat : DEFAULT_ROWS_PER_BEAT;
+	const double tick = 1.0 / (rowsPerBeat * std::max(m_PlayState.TicksOnRow(), uint32(1)));
+	if(!m_timelineInLoop || !loop.IsPlayable() || !(m_PlayState.m_timelinePos + tick / 2 >= loop.end))
+		return false;
+	// Скорость, темп и громкость — какими они бывают в этом месте. Сам звук не перематывается: это долго, а хвосты нот обрывались бы.
+	const auto target = GetLength(eAdjustOnlyVisitedRows, GetLengthTarget(loop.order, loop.row).StartPos(0, 0, 0)).back();
+	m_timelineInLoop = false;
+	if(!target.targetReached)
+		return false;
+	ReleasePatternNotes();
+	auto &state = m_PlayState;
+	state.m_nCurrentOrder = state.m_nNextOrder = loop.order;
+	state.m_nRow = state.m_nNextRow = loop.row;
+	state.m_nextPatStartRow = 0;
+	state.m_nTickCount = TICKS_ROW_FINISHED;
+	state.m_nPatternDelay = state.m_nFrameDelay = 0;
+	state.m_nMusicSpeed = target.speed;
+	state.m_nMusicTempo = target.tempo;
+	state.m_nGlobalVolume = target.globalVolume;
+	state.m_lTotalSampleCount = mpt::saturate_round<samplecount_t>(std::max(target.duration, 0.0) * m_MixerSettings.gdwMixingFreq);
+	state.m_ppqPosBeat = target.ppqBeat;
+	state.m_ppqPosFract = target.ppqFract;
+	state.m_timelinePos = target.beats;
+	state.m_timelinePatternPos = target.patternBeats;
+	state.m_flags.reset(SONG_BREAKTOROW);
+	state.m_flags.set(SONG_POSITIONCHANGED);
+	for(ModChannel &chn : state.PatternChannels(*this))
+		chn.nPatternLoop = chn.nPatternLoopCount = 0;
+	m_timelineSkip = (loop.start - target.beats) * std::max(m_nDefaultRowsPerBeat, ROWINDEX(1));
+	return true;
+}
+
+
+// Перед строкой нового тика: петля и начало посреди строки.
+void CSoundFile::ProcessTimelineStart()
+{
+	RestartTimelineLoop();
+	const double skip = std::exchange(m_timelineSkip, 0.0);
+	if(!(skip > 0) || !m_timeline.song.free || m_PlayState.m_nTickCount != TICKS_ROW_FINISHED)
+		return;
+	const uint32 speed = std::max(m_PlayState.m_nMusicSpeed, uint32(1)), ticks = static_cast<uint32>(std::lround(std::min(skip * speed, speed - 1.0)));
+	if(!ticks || !ProcessRow())
+		return;
+	// Строка пустая, так что пропускать в ней нечего, кроме времени.
+	ResolveTimelinePos();
+	TimelineTempo(m_PlayState);
+	const double beats = ticks / (static_cast<double>(std::max(m_nDefaultRowsPerBeat, ROWINDEX(1))) * speed);
+	m_PlayState.m_nTickCount = ticks - 1;
+	m_PlayState.m_timelinePos += beats;
+	m_PlayState.m_ppqPosFract += beats;
+}
+
+
+// Ноты паттернов на конце участка. Те, что тянутся ещё с его начала, звучат дальше.
+void CSoundFile::ReleasePatternNotes()
+{
+	for(CHANNELINDEX i = 0; i < m_PlayState.Chn.size(); i++)
+	{
+		ModChannel &chn = m_PlayState.Chn[i];
+		if(chn.timelineVoice || chn.isPreviewNote || (chn.timelineHeld && i < GetPlayChannels()))
+			continue;
+		if(chn.HasMIDIOutput() && (i < GetPlayChannels() || chn.lastMidiNoteWithoutArp != NOTE_NONE))
+			SendMIDINote(i, NOTE_KEYOFF, 0);
+		if(!chn.nLength || chn.dwFlags[CHN_KEYOFF | CHN_NOTEFADE])
+			continue;
+		KeyOff(chn);
+		if(chn.dwFlags[CHN_ADLIB])
+		{
+			if(m_opl)
+				m_opl->NoteOff(i);
+			continue;
+		}
+		// Удары доигрывают сами, а сэмпл с петлёй и без затухания звучал бы вечно.
+		if(!chn.dwFlags[CHN_LOOP])
+			continue;
+		if(const auto *ins = chn.pModInstrument; ins && (ins->nFadeOut || (chn.VolEnv.flags[ENV_ENABLED] && !chn.VolEnv.flags[ENV_LOOP] && !ins->VolEnv.empty() && !ins->VolEnv.back().value)))
+			continue;
+		chn.dwFlags.set(CHN_NOTEFADE);
+		chn.nFadeOutVol = 0;
+	}
+}
+
+#endif  // MODPLUG_TRACKER
 
 
 // Один тик: отпускает кончившиеся ноты и начинает те, что попали в него.

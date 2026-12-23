@@ -1625,15 +1625,12 @@ void Apply(HWND window)
 	} else if(ClassIs(window, L"Edit") && (style & ES_MULTILINE))
 	{
 		SetWindowTheme(window, L"DarkMode_Explorer", nullptr);
-	} else if(ClassIs(window, L"ComboLBox"))
+	} else if(ClassIs(window, L"ComboLBox") || ClassIs(window, L"ListBox"))
 	{
+		// Тёмная полоса прокрутки. А в списке с галочками (настройки) MFC рисует их темой «Button» этого окна:
+		// тёмная она тоже только у темы Explorer.
 		SetWindowTheme(window, L"DarkMode_Explorer", nullptr);
-	} else if(ClassIs(window, L"ListBox") && (style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE)))
-	{
-		// Список с галочками (настройки): MFC рисует галочки темой «Button»
-		// этого окна, а тёмная она только у темы Explorer.
-		SetWindowTheme(window, L"DarkMode_Explorer", nullptr);
-	} else if(ClassIs(window, L"Edit") || ClassIs(window, L"ComboBox") || ClassIs(window, L"ListBox"))
+	} else if(ClassIs(window, L"Edit") || ClassIs(window, L"ComboBox"))
 	{
 		SetWindowTheme(window, L"DarkMode_CFD", nullptr);
 	} else if(ClassIs(window, L"Button") || ClassIs(window, L"ToolbarWindow32")

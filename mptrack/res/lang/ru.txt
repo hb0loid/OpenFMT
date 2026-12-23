@@ -7765,8 +7765,8 @@ Replace Old Notes
 	Заменять старые ноты
 Extend the Song While Recording
 	Удлинять песню при записи
-Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor.  A click moves the cursor.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\n+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: a semitone.\nWheel: zoom, Ctrl with nothing selected: up and down, Shift: sideways, Alt: height.  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap.
-	Дорожки\nДвойной щелчок: новый сегмент.  Ctrl+тянуть: связанная копия.\nПравый край: повтор.  Край с Ctrl: растяжение.\nS: разрезать на курсоре.  Щелчок ставит курсор.\nАудио: верхние углы тянут фейды, правый щелчок по фейду или кроссфейду меняет форму.\nДорожку можно двигать за имя.  Двойной щелчок по имени: переименовать.\n\nНоты\nЩелчок: новая.  Правая кнопка: стереть.  Ctrl+тянуть: выделить.  Shift+тянуть: копия.\nПравый край: длина.  Стрелки: сдвинуть, с Shift на октаву.\nS: слайд.  L: легато.  P: кривая высоты.  Q: выровнять.  Enter: свойства.\nD: строка на каждый барабан.  Двойной щелчок по инструменту или перетаскивание сюда добавляет строку.\nG: ноты других сегментов.  Ctrl+правый щелчок: меню.\nK: буквы играют и вводят ноты на курсоре.  Стрелка вправо при зажатых клавишах: длиннее.  Backspace: шаг назад.\nCtrl+R: запись от курсора.  Правый щелчок по кнопке записи: отсчёт, метроном, замена старых нот.\n\nИнструменты\nЩелчок: инструмент новых нот.  Двойной щелчок: всего сегмента.\nНа дорожку: новый сегмент, на сегмент: замена.\n\n+ и -: высота выделенных нот или сегментов на полутон, с Shift: на октаву, с Ctrl: на цент.  Ctrl+колесо: на полутон.\nКолесо: масштаб, Ctrl без выделения: вверх и вниз, Shift: вбок, Alt: высота.  Средняя кнопка: двигать вид.\nВверх, вниз: масштаб, с Ctrl: высота.  Z: показать всё.  Alt при перетаскивании: без сетки.
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor.  [ and ]: start or end at the cursor.  Click: move the cursor.\nCtrl+G: group.  Ctrl+U: ungroup.  Double-click a grouped segment: select only it.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nRuler\nDrag: loop this part.  Q: loop on or off.  I, O: start and end of the loop at the cursor.  Ctrl+L: loop the selected segments.\nM: marker at the cursor.  Double-click a marker: name.  1 to 9: go to a marker.  Ctrl+Left, Ctrl+Right: previous, next marker.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here: add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: instrument of the whole segment.\nDrag onto a track: new segment.  Drag onto a segment: replace.\n\nEverywhere\n+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: the same by a semitone.\nWheel: zoom.  Ctrl+wheel, nothing selected: up and down.  Shift+wheel: sideways.  Alt+wheel: height.  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap.
+	Дорожки\nДвойной щелчок: новый сегмент.  Ctrl+тянуть: связанная копия.\nПравый край: повтор.  Край с Ctrl: растяжение.\nS: разрезать на курсоре.  [ и ]: начало и конец по курсору.  Щелчок: поставить курсор.\nCtrl+G: сгруппировать.  Ctrl+U: разгруппировать.  Двойной щелчок по сегменту группы: выделить только его.\nАудио: верхние углы тянут фейды, правый щелчок по фейду или кроссфейду меняет форму.  Перевернуть, нормализовать: правый щелчок по сегменту.\nТянуть дорожку за имя: передвинуть.  Двойной щелчок по имени: переименовать.\n\nЛинейка\nТянуть: петля на этом участке.  Q: включить или выключить петлю.  I, O: начало и конец петли по курсору.  Ctrl+L: петля по выделенным сегментам.\nM: метка на курсоре.  Двойной щелчок по метке: имя.  1–9: перейти к метке.  Ctrl+влево, Ctrl+вправо: предыдущая, следующая метка.\n\nНоты\nЩелчок: новая.  Правая кнопка: стереть.  Ctrl+тянуть: выделить.  Shift+тянуть: копия.\nПравый край: длина.  Стрелки: сдвинуть, с Shift на октаву.\nS: слайд.  L: легато.  P: кривая высоты.  Q: выровнять.  Enter: свойства.\nD: строка на каждый барабан.  Двойной щелчок по инструменту или перетаскивание сюда: добавить строку.\nG: ноты других сегментов.  Ctrl+правый щелчок: меню.\nK: буквы играют и вводят ноты на курсоре.  Стрелка вправо при зажатых клавишах: длиннее.  Backspace: шаг назад.\nCtrl+R: запись от курсора.  Правый щелчок по кнопке записи: отсчёт, метроном, замена старых нот.\n\nИнструменты\nЩелчок: инструмент новых нот.  Двойной щелчок: инструмент всего сегмента.\nТянуть на дорожку: новый сегмент.  Тянуть на сегмент: замена.\n\nВезде\n+ и -: высота выделенных нот или сегментов на полутон, с Shift: на октаву, с Ctrl: на цент.  Ctrl+колесо: то же на полутон.\nКолесо: масштаб.  Ctrl+колесо без выделения: вверх и вниз.  Shift+колесо: вбок.  Alt+колесо: высота.  Средняя кнопка: двигать вид.\nВверх, вниз: масштаб, с Ctrl: высота.  Z: показать всё.  Alt при перетаскивании: без сетки.
 Insert Row (Selection)
 	Вставить строку (выделение)
 Insert Row (All Channels)
@@ -7893,3 +7893,55 @@ Fade In
 	&Нарастание
 OpenFMT Song
 	Песня OpenFMT
+Loop playback: drag along the ruler to choose the part (Q)
+	Петля: потяните по линейке, чтобы выбрать участок (Q)
+Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu.
+	Тянуть: петля на этом участке.  M: метка на курсоре.  Двойной щелчок по метке: имя.  Правый щелчок: меню.
+Loop Playback
+	Играть петлёй
+Loop the Selected Segments
+	Петля по выделенным сегментам
+Remove the Loop
+	Убрать петлю
+Add a Marker Here
+	Поставить метку здесь
+Song Repeats from This Bar
+	Песня повторяется с этого такта
+Repeats
+	Повтор
+Loop to the Next Marker
+	Петля до следующей метки
+Delete Marker
+	Удалить метку
+Delete All Markers
+	Удалить все метки
+Start at Cursor
+	Начало по курсору
+End at Cursor
+	Конец по курсору
+Group
+	Сгруппировать
+Ungroup
+	Разгруппировать
+What to control:
+	Чем управлять:
+What to change:
+	Что менять:
+Song
+	Песня
+Tracks
+	Дорожки
+Last Touched
+	Последний изменённый
+Pattern Channels
+	Каналы паттернов
+has a graph
+	есть график
+Filter Cutoff
+	Срез фильтра
+Filter Resonance
+	Резонанс фильтра
+Operator {} Level
+	Уровень оператора {}
+Value ({} to {}{}):
+	Значение (от {} до {}{}):

@@ -2422,8 +2422,8 @@ Replace Old Notes
 	Substituir notas antigas
 Extend the Song While Recording
 	Alongar a música ao gravar
-Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor.  A click moves the cursor.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\n+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: a semitone.\nWheel: zoom, Ctrl with nothing selected: up and down, Shift: sideways, Alt: height.  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap.
-	Trilhas\nDuplo clique: novo segmento.  Ctrl+arrastar: cópia vinculada.\nArrastar a borda direita: repetir.  Uma borda com Ctrl: esticar.\nS: cortar no cursor.  Um clique move o cursor.\nÁudio: arrastar os cantos superiores para os fades, clique direito em um fade ou crossfade para mudar a forma.\nArrastar uma trilha pelo nome: mover.  Duplo clique no nome: renomear.\n\nNotas\nClique: pôr.  Botão direito: apagar.  Ctrl+arrastar: escolher.  Shift+arrastar: copiar.\nBorda direita: duração.  Setas: mover, com Shift uma oitava.\nS: slide.  L: legato.  P: curva de altura.  Q: quantizar.  Enter: propriedades.\nD: uma linha por percussão.  Clique duplo em um instrumento ou arraste-o aqui para adicionar uma linha.\nG: notas de outros segmentos.  Ctrl+botão direito: menu.\nK: as letras tocam e inserem notas no cursor.  Seta direita com teclas pressionadas: mais longas.  Backspace: passo atrás.\nCtrl+R: gravar a partir do cursor.  Botão direito no botão de gravar: contagem, metrônomo, substituir notas.\n\nInstrumentos\nClique: instrumento das notas novas.  Duplo clique: do segmento todo.\nArrastar para uma trilha: novo segmento, para um segmento: trocar.\n\n+ e -: altura das notas ou segmentos selecionados em um semitom, com Shift: uma oitava, com Ctrl: um cent.  Ctrl+roda: um semitom.\nRoda: zoom, Ctrl sem seleção: para cima e para baixo, Shift: para o lado, Alt: altura.  Botão do meio: mover a vista.\nCima, baixo: zoom, com Ctrl: altura.  Z: mostrar tudo.  Alt ao arrastar: sem grade.
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor.  [ and ]: start or end at the cursor.  Click: move the cursor.\nCtrl+G: group.  Ctrl+U: ungroup.  Double-click a grouped segment: select only it.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nRuler\nDrag: loop this part.  Q: loop on or off.  I, O: start and end of the loop at the cursor.  Ctrl+L: loop the selected segments.\nM: marker at the cursor.  Double-click a marker: name.  1 to 9: go to a marker.  Ctrl+Left, Ctrl+Right: previous, next marker.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here: add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: instrument of the whole segment.\nDrag onto a track: new segment.  Drag onto a segment: replace.\n\nEverywhere\n+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: the same by a semitone.\nWheel: zoom.  Ctrl+wheel, nothing selected: up and down.  Shift+wheel: sideways.  Alt+wheel: height.  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap.
+	Trilhas\nDuplo clique: novo segmento.  Ctrl+arrastar: cópia vinculada.\nArrastar a borda direita: repetir.  Uma borda com Ctrl: esticar.\nS: cortar no cursor.  [ e ]: começar ou terminar no cursor.  Clique: mover o cursor.\nCtrl+G: agrupar.  Ctrl+U: desagrupar.  Duplo clique em um segmento do grupo: escolher só ele.\nÁudio: arrastar os cantos superiores para os fades, clique direito em um fade ou crossfade para mudar a forma.  De trás para frente, Normalizar: clique direito no segmento.\nArrastar uma trilha pelo nome: mover.  Duplo clique no nome: renomear.\n\nRégua\nArrastar: loop neste trecho.  Q: loop sim ou não.  I, O: começo e fim do loop no cursor.  Ctrl+L: loop nos segmentos selecionados.\nM: marcador no cursor.  Duplo clique em um marcador: nome.  1 a 9: ir a um marcador.  Ctrl+Esquerda, Ctrl+Direita: marcador anterior, próximo.\n\nNotas\nClique: pôr.  Botão direito: apagar.  Ctrl+arrastar: escolher.  Shift+arrastar: copiar.\nBorda direita: duração.  Setas: mover, com Shift uma oitava.\nS: slide.  L: legato.  P: curva de altura.  Q: quantizar.  Enter: propriedades.\nD: uma linha por percussão.  Duplo clique em um instrumento ou arrastá-lo aqui: adicionar uma linha.\nG: notas de outros segmentos.  Ctrl+botão direito: menu.\nK: as letras tocam e inserem notas no cursor.  Seta direita com teclas pressionadas: mais longas.  Backspace: passo atrás.\nCtrl+R: gravar a partir do cursor.  Botão direito no botão de gravar: contagem, metrônomo, substituir notas.\n\nInstrumentos\nClique: instrumento das notas novas.  Duplo clique: instrumento do segmento todo.\nArrastar para uma trilha: novo segmento.  Arrastar para um segmento: trocar.\n\nEm todo lugar\n+ e -: altura das notas ou segmentos selecionados em um semitom, com Shift: uma oitava, com Ctrl: um cent.  Ctrl+roda: o mesmo em um semitom.\nRoda: zoom.  Ctrl+roda sem seleção: para cima e para baixo.  Shift+roda: para o lado.  Alt+roda: altura.  Botão do meio: mover a vista.\nCima, baixo: zoom, com Ctrl: altura.  Z: mostrar tudo.  Alt ao arrastar: sem grade.
 Channel {}
 	Canal {}
 Off
@@ -7748,3 +7748,55 @@ Fade In
 	Fade &in
 OpenFMT Song
 	Música do OpenFMT
+Loop playback: drag along the ruler to choose the part (Q)
+	Loop: arraste na régua para escolher o trecho (Q)
+Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu.
+	Arrastar: loop neste trecho.  M: marcador no cursor.  Duplo clique em um marcador: nome.  Clique direito: menu.
+Loop Playback
+	Reproduzir em loop
+Loop the Selected Segments
+	Loop nos segmentos selecionados
+Remove the Loop
+	Remover o loop
+Add a Marker Here
+	Pôr um marcador aqui
+Song Repeats from This Bar
+	A música repete a partir deste compasso
+Repeats
+	Repete
+Loop to the Next Marker
+	Loop até o próximo marcador
+Delete Marker
+	Excluir o marcador
+Delete All Markers
+	Excluir todos os marcadores
+Start at Cursor
+	Começar no cursor
+End at Cursor
+	Terminar no cursor
+Group
+	Agrupar
+Ungroup
+	Desagrupar
+What to control:
+	O que controlar:
+What to change:
+	O que mudar:
+Song
+	Música
+Tracks
+	Trilhas
+Last Touched
+	Último controle mexido
+Pattern Channels
+	Canais dos patterns
+has a graph
+	tem curva
+Filter Cutoff
+	Corte do filtro
+Filter Resonance
+	Ressonância do filtro
+Operator {} Level
+	Nível do operador {}
+Value ({} to {}{}):
+	Valor ({} a {}{}):

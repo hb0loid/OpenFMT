@@ -243,6 +243,7 @@ struct ModChannel
 	float timelinePitch = 0.0f;              // Сдвиг высоты ноты таймлайна, полутоны
 	const void *timelineBuffer = nullptr;    // Растянутый звук сегмента вместо самого сэмпла
 	double timelineRate = 0.0;               // Его скорость, отсчётов сэмпла на отсчёт звука; 0 — обычный голос
+	bool timelineHeld : 1;                   // Нота тянется с начала участка, который играет по кругу
 	bool isPreviewNote : 1;                  // Notes preview in editor
 	bool isPaused : 1;                       // Don't mix or increment channel position, but keep the note alive
 	bool portaTargetReached : 1;             // Tone portamento is finished

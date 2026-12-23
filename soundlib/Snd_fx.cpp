@@ -1972,11 +1972,20 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 	retval.duration = memory.elapsedTime;
 	retval.beats = playState.m_timelinePos;
 	retval.patternBeats = playState.m_timelinePatternPos;
+	retval.speed = playState.m_nMusicSpeed;
+	retval.tempo = playState.m_nMusicTempo;
+	retval.globalVolume = playState.m_nGlobalVolume;
+	retval.ppqBeat = playState.m_ppqPosBeat;
+	retval.ppqFract = playState.m_ppqPosFract;
 	results.push_back(retval);
 
 	// Store final variables
 	if(adjustMode & eAdjust)
 	{
+#ifdef MODPLUG_TRACKER
+		m_timelineInLoop = false;
+		m_timelineSkip = 0;
+#endif  // MODPLUG_TRACKER
 		if(retval.targetReached || target.mode == GetLengthTarget::NoTarget)
 		{
 			const auto midiMacroEvaluationResults = std::move(playState.m_midiMacroEvaluationResults);
@@ -2611,6 +2620,8 @@ void CSoundFile::NoteChange(ModChannel &chn, int note, bool bPorta, bool bResetE
 	}
 	chn.m_CalculateFreq = true;
 	chn.isPaused = false;
+	if(!bPorta)
+		chn.timelineHeld = false;
 
 	if ((!bPorta) || (GetType() & (MOD_TYPE_S3M|MOD_TYPE_IT|MOD_TYPE_MPT)))
 		chn.swapSampleIndex = chn.nNewIns = 0;

@@ -200,6 +200,8 @@ void CTimelineWnd::LayoutTools()
 	add(ToolPlay, {}, _T("Play or pause (Space)"), m_playing || m_countShown > 0, 36);
 	add(ToolStop, {}, _T("Stop"), false, 32);
 	add(ToolRecord, {}, _T("Record from the keyboard or MIDI (Ctrl+R). Right-click: count-in and options"), m_recording, 32);
+	if(CanLoop())
+		add(ToolLoop, {}, _T("Loop playback: drag along the ruler to choose the part (Q)"), Loop().Exists() && Loop().on, 32);
 	add(ToolTime, {}, _T("Bar, beat and time"), false, 124);
 	x += S(6);
 	add(ToolFollow, _T("Follow"), _T("The view follows the playing position (F)"), m_follow);
@@ -278,6 +280,18 @@ void CTimelineWnd::DrawTools(CDC &dc)
 			g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 			const Gdiplus::SolidBrush brush(tool.on ? Gdiplus::Color(255, 255, 255) : Gdiplus::Color(222, 90, 80));
 			g.FillEllipse(&brush, static_cast<int>(c.x) - S(6), static_cast<int>(c.y) - S(6), S(12), S(12));
+		} else if(tool.id == ToolLoop)
+		{
+			// Круг со стрелкой.
+			Gdiplus::Graphics g(dc);
+			g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+			const Gdiplus::Color color = tool.on ? Gdiplus::Color(255, 255, 255) : Gdiplus::Color(GetRValue(Text), GetGValue(Text), GetBValue(Text));
+			const Gdiplus::Pen pen(color, static_cast<float>(S(2)));
+			const Gdiplus::SolidBrush brush(color);
+			const float x = static_cast<float>(c.x), y = static_cast<float>(c.y), r1 = static_cast<float>(S(6)), a1 = static_cast<float>(S(4));
+			g.DrawArc(&pen, x - r1, y - r1, r1 * 2, r1 * 2, -30.0f, 290.0f);
+			const Gdiplus::PointF tip[]{{x - a1 * 0.2f, y - r1 - a1}, {x + a1, y - r1}, {x - a1 * 0.2f, y - r1 + a1}};
+			g.FillPolygon(&brush, tip, 3);
 		} else
 		{
 			DrawText(dc, tool.text, r, tool.enabled ? Text : Dim, DT_CENTER);
@@ -293,10 +307,12 @@ void CTimelineWnd::DrawTools(CDC &dc)
 			text = &tool.hint;
 	if(text)
 		DrawText(dc, *text, hint, Text, DT_RIGHT);
+	else if(m_hover == ToolRuler)
+		DrawHint(dc, _T("Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu."), hint, Text);
 	else if(m_keys)
 		DrawText(dc, _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), hint, Dim, DT_RIGHT);
 	else
-		DrawText(dc, _T("Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu."), hint, Dim, DT_RIGHT);
+		DrawHint(dc, _T("Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu."), hint, Dim);
 }
 
 
@@ -336,6 +352,7 @@ bool CTimelineWnd::ClickTool(CPoint point)
 		StopRecording();
 		break;
 	case ToolRecord: Record(); break;
+	case ToolLoop: ToggleLoop(); break;
 	case ToolFollow: m_follow = !m_follow; break;
 	case ToolSnap: SnapMenu(); break;
 	case ToolTempo:
@@ -383,35 +400,6 @@ bool CTimelineWnd::ClickTool(CPoint point)
 	if(m_hWnd)
 		Redraw();
 	return true;
-}
-
-
-void CTimelineWnd::ShowHelp()
-{
-	Reporting::Information(_T(
-		"Tracks\n"
-		"Double-click: new segment.  Ctrl+drag: linked copy.\n"
-		"Drag the right edge: repeat.  Ctrl+drag an edge: stretch.\n"
-		"S: split at the cursor.  A click moves the cursor.\n"
-		"Audio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.\n"
-		"Drag a track by its name: move it.  Double-click the name: rename.\n"
-		"\n"
-		"Notes\n"
-		"Click: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\n"
-		"Right edge: length.  Arrows: move, with Shift by an octave.\n"
-		"S: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\n"
-		"D: a row for every drum.  Double-click an instrument or drag it here to add a row.\n"
-		"G: notes of other segments.  Ctrl+right-click: menu.\n"
-		"K: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\n"
-		"Ctrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n"
-		"\n"
-		"Instruments\n"
-		"Click: instrument of new notes.  Double-click: of the whole segment.\n"
-		"Drag onto a track: new segment, onto a segment: replace.\n"
-		"\n"
-		"+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: a semitone.\n"
-		"Wheel: zoom, Ctrl with nothing selected: up and down, Shift: sideways, Alt: height.  Middle button: pan.\n"
-		"Up, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap."), _T("Timeline"), this);
 }
 
 
@@ -479,23 +467,17 @@ std::vector<int> CTimelineWnd::PaletteItems() const
 {
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
 	const bool samples = m_paletteTab == 1 || !sndFile.GetNumInstruments();
-	std::vector<CString> words;
 	CString text;
 	if(m_search.m_hWnd)
 		m_search.GetWindowText(text);
-	text.MakeLower();
-	int from = 0;
-	for(CString word = text.Tokenize(_T(" "), from); from >= 0; word = text.Tokenize(_T(" "), from))
-		words.push_back(word);
+	const Search search{text};
 	std::vector<int> items;
 	const int count = samples ? sndFile.GetNumSamples() : sndFile.GetNumInstruments();
 	for(int i = 1; i <= count; i++)
 	{
 		if(samples ? (!sndFile.GetSample(static_cast<SAMPLEINDEX>(i)).HasSampleData() && !sndFile.GetSample(static_cast<SAMPLEINDEX>(i)).uFlags[CHN_ADLIB]) : !sndFile.Instruments[i])
 			continue;
-		CString name = PaletteName(i);
-		name.MakeLower();
-		if(std::all_of(words.begin(), words.end(), [&](const CString &word) { return name.Find(word) >= 0; }))
+		if(search.Finds(PaletteName(i)))
 			items.push_back(i);
 	}
 	return items;
@@ -561,7 +543,7 @@ void CTimelineWnd::DrawPalette(CDC &dc)
 			dc.FillSolidRect(r, Mix(color, Back, 34));
 		dc.FillSolidRect(r.left, r.top + 1, selected ? S(7) : S(4), r.Height() - 2, color);
 		const bool plugin = instruments && item <= sndFile.GetNumInstruments() && sndFile.Instruments[item]->nMixPlug;
-		DrawText(dc, PaletteName(item), CRect(r.left + S(12), r.top, r.right - (plugin ? S(26) : S(4)), r.bottom), selected ? White : Text);
+		DrawName(dc, PaletteName(item), CRect(r.left + S(12), r.top, r.right - (plugin ? S(26) : S(4)), r.bottom), selected ? White : Text);
 		if(plugin)
 			DrawText(dc, _T("FX"), CRect(r.right - S(24), r.top, r.right - S(6), r.bottom), RGB(110, 176, 208), DT_RIGHT);
 	}
@@ -719,10 +701,22 @@ CTimelineWnd::TrackPart CTimelineWnd::TrackHit(CPoint point, int &track) const
 }
 
 
+// Имя от пользователя не переводится. Данное самой программой лежит в песне по-английски, а видно на языке окна.
+CString CTimelineWnd::TrackName(size_t index) const
+{
+	const auto &tracks = Data().tracks;
+	if(index >= tracks.size() || tracks[index].name.empty())
+		return Lang::Tr(MPT_CFORMAT("Track {}")(index + 1));
+	const CString name = mpt::ToCString(mpt::Charset::UTF8, tracks[index].name), number = name.Left(8) == _T("Channel ") ? name.Mid(8) : CString{};
+	const bool own = name == _T("Patterns") || (!number.IsEmpty() && number.SpanIncluding(_T("0123456789")) == number);
+	return own ? Lang::Tr(name) : name;
+}
+
+
 void CTimelineWnd::DrawHeaders(CDC &dc)
 {
 	const auto &data = Data();
-	const CRect ruler = Ruler(), patterns = PatternTrack(), tracks = Tracks(), header(0, ruler.top, HeaderWidth(), tracks.bottom);
+	const CRect patterns = PatternTrack(), tracks = Tracks(), header(0, Marks().top, HeaderWidth(), tracks.bottom);
 	dc.FillSolidRect(header, Panel);
 	if(!Free())
 		DrawText(dc, _T("Patterns"), CRect(S(10), patterns.top, header.right, patterns.bottom), Text);
@@ -735,10 +729,6 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 				continue;
 			const bool exists = t < static_cast<int>(data.tracks.size());
 			const Timeline::Track track = exists ? data.tracks[t] : Timeline::Track{};
-			CString name;
-			name.Format(_T("Track %d"), t + 1);
-			if(!track.name.empty())
-				name = mpt::ToCString(mpt::Charset::UTF8, track.name);
 			const bool moving = m_drag == Drag::TrackMove && m_dragTrack == t && m_dragTrack != m_dragFromTrack;
 			if(moving)
 				dc.FillSolidRect(all, RGB(50, 56, 68));
@@ -751,7 +741,7 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 					break;
 				}
 			}
-			DrawText(dc, name, TrackRect(t, TrackPart::Name), exists ? Text : Dim);
+			DrawName(dc, TrackName(t), TrackRect(t, TrackPart::Name), exists ? Text : Dim);
 			const auto button = [&](TrackPart part, const TCHAR *text, COLORREF color)
 			{
 				const CRect r = TrackRect(t, part);
@@ -1365,7 +1355,7 @@ void CTimelineWnd::DrawKeys(CDC &dc)
 			const bool lit = rows[i].note == m_heardNote && rows[i].instrument == m_heardInstr;
 			dc.FillSolidRect(r, lit ? ButtonOn : Button);
 			dc.FillSolidRect(r.left, r.top, S(4), r.Height(), Color(rows[i].instrument));
-			DrawText(dc, DrumName(rows[i]), CRect(r.left + S(9), r.top, r.right - S(3), r.bottom), Text);
+			DrawName(dc, DrumName(rows[i]), CRect(r.left + S(9), r.top, r.right - S(3), r.bottom), Text);
 		}
 		DrawText(dc, _T("+ Add a drum"), CRect(left + S(9), RowY(RowCount()), keys - S(3), RowY(RowCount() + 1)), Dim);
 		return;
@@ -1397,16 +1387,16 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	const COLORREF own = Color(part.instrument);
 	Fill(dc, ins, Button);
 	dc.FillSolidRect(ins.left, ins.top + 1, S(4), ins.Height() - 2, own);
-	DrawText(dc, InstrumentName(part.instrument), CRect(ins.left + S(10), ins.top, ins.right - S(4), ins.bottom), Text);
+	DrawName(dc, InstrumentName(part.instrument), CRect(ins.left + S(10), ins.top, ins.right - S(4), ins.bottom), Text);
 	CRect hint = bar;
 	hint.left = ToolRect(ToolDrums).right + S(12);
 	hint.right -= S(8);
 	if(NeedsPatterns(part.instrument))
 		DrawText(dc, _T("FamiTracker instruments sound only in patterns. Pick another instrument or a sample."), hint, RGB(222, 110, 98), DT_RIGHT);
 	else
-		DrawText(dc, PitchMode() ? _T("Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.")
+		DrawHint(dc, PitchMode() ? _T("Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.")
 : IsDrums() ? _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.")
-		: _T("Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu."), hint, Dim, DT_RIGHT);
+		: _T("Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu."), hint, Dim);
 
 	const int keys = ruler.left, left = EditorLeft();
 	dc.FillSolidRect(ruler, Panel);
@@ -1971,8 +1961,15 @@ void CTimelineWnd::MoveCursor(int32 ticks)
 	// Курсор не на сетке сначала встаёт на неё.
 	const int32 to = ticks > 0 ? (now / step + 1) * step : (now + step - 1) / step * step - step;
 	m_playFrom = std::max(to, 0) / static_cast<double>(Beat);
+	ShowCursor(m_playFrom);
+}
+
+
+// Место, которого не видно, въезжает в окно.
+void CTimelineWnd::ShowCursor(double beat)
+{
 	const CRect tracks = Tracks();
-	if(const int x = BeatX(m_playFrom); x < tracks.left || x > tracks.right - S(20))
+	if(const int x = BeatX(beat); x < tracks.left || x > tracks.right - S(20))
 	{
 		m_scrollX = std::max(0, m_scrollX + x - static_cast<int>(tracks.left) - static_cast<int>(tracks.Width()) / 3);
 		UpdateScrollBar();
@@ -2266,66 +2263,6 @@ void CTimelineWnd::RestoreOrder(const Timeline::Song &was)
 	if(was.free || Free())
 		Rebuild();
 	PlacePalette();
-}
-
-
-// Метки конца и повтора на линейке — только у песни без паттернов.
-CTimelineWnd::Drag CTimelineWnd::MarkerAt(CPoint point) const
-{
-	const CRect ruler = Ruler();
-	if(!Free() || !ruler.PtInRect(point))
-		return Drag::None;
-	// Метку можно брать и за подпись.
-	if(point.x - BeatX(m_songEnd) >= -S(6) && point.x - BeatX(m_songEnd) <= S(34))
-		return Drag::SongEnd;
-	if(point.y >= ruler.CenterPoint().y && m_loopTo >= 0 && point.x - BeatX(m_loopTo) >= -S(3) && point.x - BeatX(m_loopTo) <= S(9))
-		return Drag::SongLoop;
-	return Drag::None;
-}
-
-
-void CTimelineWnd::DragMarker(CPoint point)
-{
-	if(std::abs(point.x - m_dragFrom.x) < S(3) && Data() == m_before)
-		return;
-	const int32 bar = Round(BeatsPerBar() * Beat, 1);
-	const double at = XBeat(point.x) * Beat;
-	Live([&](Timeline::Data &data)
-	{
-		if(m_drag == Drag::SongEnd)
-			data.song.end = std::max(SnapClip(), Round(at, SnapClip()));
-		else
-			data.song.loop = std::clamp(Round(at, bar), int32(0), Round(std::max(0.0, m_songEnd * Beat - 1), 1) / bar * bar);
-	});
-	if(m_drag == Drag::SongEnd)
-		m_songEnd = Data().song.end / Beat;
-	else
-		m_loopTo = Data().song.loop / Beat;
-}
-
-
-void CTimelineWnd::RulerMenu(CPoint point)
-{
-	const int32 bar = Round(BeatsPerBar() * Beat, 1), at = std::max(0, Round(XBeat(point.x) * Beat, SnapClip()));
-	CMenu menu;
-	menu.CreatePopupMenu();
-	menu.AppendMenu(MF_STRING, 1, _T("&Play from Here"));
-	menu.AppendMenu(MF_SEPARATOR);
-	menu.AppendMenu(MF_STRING | (Free() && at > 0 ? 0 : MF_GRAYED), 2, _T("Song &Ends Here"));
-	menu.AppendMenu(MF_STRING | (Free() ? 0 : MF_GRAYED) | (Free() && !Data().song.end ? MF_CHECKED : 0), 3, _T("End After the &Last Segment"));
-	menu.AppendMenu(MF_STRING | (Free() ? 0 : MF_GRAYED), 4, _T("&Loop from This Bar"));
-	const CPoint pos = ScreenPos(point);
-	switch(menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pos.x, pos.y, this))
-	{
-	case 1:
-		SeekTo(XBeat(point.x), true);
-		if(!m_playing)
-			TogglePlay();
-		break;
-	case 2: Change([&](Timeline::Data &data) { data.song.end = at; }); break;
-	case 3: Change([&](Timeline::Data &data) { data.song.end = 0; }); break;
-	case 4: Change([&](Timeline::Data &data) { data.song.loop = at / bar * bar; }); break;
-	}
 }
 
 

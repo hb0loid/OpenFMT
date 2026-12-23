@@ -1426,6 +1426,7 @@
 #define ID_CONVERT_SUSTAIN_TO_NORMAL    44656
 
 #define IDC_LFO_PREVIEW                 2670
+#define IDC_LIST2                       2673
 
 // Next default values for new objects
 // 
@@ -1434,7 +1435,7 @@
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        554
 #define _APS_NEXT_COMMAND_VALUE         44691
-#define _APS_NEXT_CONTROL_VALUE         2673
+#define _APS_NEXT_CONTROL_VALUE         2674
 #define _APS_NEXT_SYMED_VALUE           901
 #endif
 #endif
