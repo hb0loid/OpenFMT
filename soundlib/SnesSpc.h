@@ -155,6 +155,7 @@ struct Voice
 	uint32_t position = 0;    // 0x1000 — отсчёт BRR; четвёрка декодируется на 0x4000
 	uint8_t source = 0;       // номер сэмпла, с которым голос запущен
 	uint16_t startAddr = 0;   // начало BRR этого нажатия
+	uint16_t loopAddr = 0;    // куда ведёт петля звучащего сэмпла
 	// Звук считается только в песнях с модуляцией высоты (PMON).
 	std::array<int, 12> buffer{};
 	uint8_t bufferPos = 0;
@@ -173,6 +174,7 @@ struct KeyOn
 	uint8_t voice;
 	uint8_t source;
 	uint16_t start, loop;
+	bool swapped = false;  // нажатия не было: петля увела голос в другой сэмпл
 };
 
 class Chip
@@ -340,12 +342,13 @@ private:
 				{
 					v.source = regs[4];
 					v.startAddr = v.addr = Directory(v.source, 0);
+					v.loopAddr = Directory(v.source, 1);
 					v.block = 0;
 					v.header = 0;
 					v.silenced = false;
 					dsp[0x7C] &= ~(1 << i);
 					if(keyOns)
-						keyOns->push_back({time, static_cast<uint8_t>(i), v.source, v.startAddr, Directory(v.source, 1)});
+						keyOns->push_back({time, static_cast<uint8_t>(i), v.source, v.startAddr, v.loopAddr});
 				}
 				v.env.level = 0;
 				v.env.hidden = 0;
@@ -390,7 +393,16 @@ private:
 					v.addr = static_cast<uint16_t>(v.addr + 9);
 					if(v.header & 1)
 					{
+						// Номер сэмпла читается на каждом круге петли: сменив его
+						// посреди ноты, драйвер меняет и звук.
 						v.addr = Directory(regs[4], 1);
+						if((v.header & 2) && !v.silenced && !v.konDelay && v.addr != v.loopAddr && v.env.mode != EnvMode::Release)
+						{
+							v.source = regs[4];
+							v.loopAddr = v.addr;
+							if(keyOns)
+								keyOns->push_back({time, static_cast<uint8_t>(i), v.source, v.addr, v.addr, true});
+						}
 						dsp[0x7C] |= (1 << i);
 					}
 				}

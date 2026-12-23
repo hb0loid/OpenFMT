@@ -70,6 +70,9 @@ struct Note
 	int instrument = -1;
 	int key = 0;                // нота модуля
 	int bake = -1;              // снятый звук: высоту модулировал соседний голос
+	bool legato = false;        // смена ноты без нажатия: огибающая идёт дальше
+	bool swapped = false;       // сэмпл сменили на ходу, нажатия не было
+	bool flat = false;          // огибающую ведёт драйвер: она в колонке громкости
 };
 
 struct Sample
@@ -574,7 +577,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		for(const auto &k : keyOns)
 		{
 			// Пять отсчётов после нажатия голос молчит.
-			const size_t start = std::min<size_t>(k.time - frameTime + 5, chip->raw[k.voice].size());
+			const size_t start = std::min<size_t>(k.time - frameTime + (k.swapped ? 0 : 5), chip->raw[k.voice].size());
 			append(k.voice, rawFrom[k.voice], start);
 			finish(k.voice);
 			rawFrom[k.voice] = start;
@@ -586,6 +589,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			n.from = f;
 			n.to = maxFrames;
 			n.voice = k.voice;
+			n.swapped = k.swapped;
 			n.echo = (chip->dsp[0x4D] >> k.voice) & 1;
 			n.noise = (chip->dsp[0x3D] >> k.voice) & 1;
 			if(n.noise)
@@ -680,10 +684,31 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		const auto &track = frames[n.voice];
 		const uint32 settled = std::min(n.from + 2, std::max(n.to, n.from + 1) - 1);
 		const Frame &at = track[settled];
+		// Голос могут запустить заранее, с нулевой высотой.
+		uint32 tuned = settled;
+		while(tuned + 1 < n.to && !track[tuned].pitch)
+			tuned++;
 		n.adsr1 = at.adsr1;
 		n.adsr2 = at.adsr2;
 		n.gain = at.gain;
-		n.pitch = semitones(at.pitch);
+		n.pitch = semitones(track[tuned].pitch);
+	}
+	// Номер сэмпла следующей ноты драйвер может записать чуть раньше её нажатия:
+	// такая подмена — не нота.
+	{
+		std::array<Note *, 8> previous{};
+		for(auto &n : notes)
+		{
+			Note *&before = previous[n.voice];
+			if(n.swapped && before && std::min(n.to, n.off) < n.from + 20)
+			{
+				before->to = n.to;
+				before->off = n.off;
+				n.to = n.from;
+				continue;
+			}
+			before = &n;
+		}
 	}
 	notes.erase(std::remove_if(notes.begin(), notes.end(), [&](const Note &n)
 	{
@@ -698,23 +723,78 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 	}), notes.end());
 	if(notes.empty())
 		return false;
+	// Мелодия без новых нажатий: драйвер меняет одну высоту звучащего голоса.
+	// Скачок, после которого высота держится, — новая нота легато. Скольжения,
+	// быстрые переборы и беспорядочные скачки остаются изгибом высоты.
+	{
+		constexpr double Jump = 0.8, Same = 0.5;  // полутоны
+		constexpr uint32 Hold = 25;               // кадры
+		std::vector<Note> split;
+		split.reserve(notes.size());
+		for(const auto &n : notes)
+		{
+			split.push_back(n);
+			if(n.noise || n.bake >= 0)
+				continue;
+			const auto &track = frames[n.voice];
+			const uint32 last = std::min(n.to, n.off);
+			const size_t whole = split.size() - 1;
+			double held = n.pitch;
+			uint32 jumps = 0;
+			for(uint32 f = n.from + 3; f + Hold <= last; f++)
+			{
+				if(track[f].pitch == track[f - 1].pitch || !track[f].pitch)
+					continue;
+				const double pitch = semitones(track[f].pitch);
+				if(!track[f - 1].pitch || std::abs(pitch - semitones(track[f - 1].pitch)) < Jump)
+					continue;
+				jumps++;
+				if(std::abs(pitch - held) < Jump)
+					continue;
+				bool stays = true;
+				for(uint32 k = f + 1; k < f + Hold && stays; k++)
+					stays = track[k].pitch && std::abs(semitones(track[k].pitch) - pitch) < Same;
+				if(!stays)
+					continue;
+				Note next = split.back();
+				split.back().to = f;
+				split.back().off = NoFrame;
+				next.time = f * FrameSamples;
+				next.from = f;
+				next.pitch = held = pitch;
+				next.legato = true;
+				split.push_back(next);
+			}
+			if((split.size() - 1 - whole) * 2 < jumps)
+			{
+				split.resize(whole);
+				split.push_back(n);
+			}
+		}
+		std::stable_sort(split.begin(), split.end(), [](const Note &a, const Note &b) { return a.time < b.time; });
+		notes = std::move(split);
+	}
 
 	// --- Петля -----------------------------------------------------------------
 	// Ищем наименьший период, на который конец записи повторяет сам себя.
-	std::vector<std::array<int, 3>> events;
-	for(const auto &n : notes)
-		events.push_back({n.voice, n.sample, static_cast<int>(std::lround(n.pitch * 4.0))});
-	uint32 loopFrom = NoFrame;      // номер ноты, с которой начинается петля
-	double loopLength = 0.0;        // отсчёты
+	uint32 loopStartTime = 0;
+	double loopLength = 0.0;  // отсчёты; 0 — петля не найдена
+	constexpr double Slack = 0.06 * SnesSpc::SampleRate;
+	const auto findLoop = [&](const std::vector<const Note *> &sequence)
 	{
 		// Фраза в конце песни может повториться и сама по себе, поэтому из
 		// всех периодов берём тот, что тянется дальше всего назад, к началу.
-		const size_t count = events.size();
-		constexpr double Slack = 0.06 * SnesSpc::SampleRate;
+		const size_t count = sequence.size();
+		std::vector<std::array<int, 3>> events;
+		for(const Note *n : sequence)
+			events.push_back({n->voice, n->sample, static_cast<int>(std::lround(n->pitch * 4.0))});
+		const auto timeOf = [&](size_t i) { return static_cast<double>(sequence[i]->time); };
 		size_t earliest = count;
+		loopLength = 0.0;
+		loopStartTime = 0;
 		for(size_t p = 4; p * 2 <= count; p++)
 		{
-			const double length = static_cast<double>(notes[count - 1].time) - notes[count - 1 - p].time;
+			const double length = timeOf(count - 1) - timeOf(count - 1 - p);
 			if(length < 1.5 * SnesSpc::SampleRate)
 				continue;
 			// Порядок и время нот на повторе могут чуть разойтись: редкие
@@ -722,7 +802,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			size_t misses = 0, first = count, run = 0;
 			for(size_t i = count; i > p; i--)
 			{
-				const bool same = events[i - 1] == events[i - 1 - p] && std::abs(notes[i - 1].time - static_cast<double>(notes[i - 1 - p].time) - length) < Slack;
+				const bool same = events[i - 1] == events[i - 1 - p] && std::abs(timeOf(i - 1) - timeOf(i - 1 - p) - length) < Slack;
 				if(same)
 				{
 					if(++run >= 3)
@@ -740,23 +820,22 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			if(first - p + 4 < earliest)
 			{
 				earliest = first - p;
-				loopFrom = static_cast<uint32>(first - p);
 				loopLength = length;
 			}
 		}
-	}
-	// Точная длина петли — среднее по совпавшим нотам.
-	if(loopFrom != NoFrame)
-	{
+		if(loopLength <= 0.0)
+			return false;
+		loopStartTime = sequence[earliest]->time;
+		// Точная длина петли — среднее по совпавшим нотам.
 		size_t p = 0;
-		while(loopFrom + p < notes.size() && notes[loopFrom + p].time + 0.06 * SnesSpc::SampleRate < notes[loopFrom].time + loopLength)
+		while(earliest + p < count && timeOf(earliest + p) + Slack < loopStartTime + loopLength)
 			p++;
 		double sum = 0.0;
 		size_t used = 0;
-		for(size_t i = loopFrom; i + p < notes.size(); i++)
+		for(size_t i = earliest; i + p < count; i++)
 		{
-			const double d = static_cast<double>(notes[i + p].time) - notes[i].time;
-			if(events[i] == events[i + p] && std::abs(d - loopLength) < 0.06 * SnesSpc::SampleRate)
+			const double d = timeOf(i + p) - timeOf(i);
+			if(events[i] == events[i + p] && std::abs(d - loopLength) < Slack)
 			{
 				sum += d;
 				used++;
@@ -764,11 +843,45 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		}
 		if(used)
 			loopLength = sum / static_cast<double>(used);
+		return true;
+	};
+	{
+		// Сначала по нажатиям: их время точное. Но голос может вести мелодию и без
+		// нажатий, тогда петля должна повторять и её.
+		std::vector<const Note *> all, struck;
+		std::array<std::vector<const Note *>, 8> byVoice;
+		for(const auto &n : notes)
+		{
+			all.push_back(&n);
+			if(!n.legato && !n.swapped)
+				struck.push_back(&n);
+			byVoice[n.voice].push_back(&n);
+		}
+		const auto confirmed = [&]()
+		{
+			size_t checked = 0, missed = 0;
+			for(const auto &n : notes)
+			{
+				const double before = n.time - loopLength;
+				if((!n.legato && !n.swapped) || before < loopStartTime)
+					continue;
+				checked++;
+				const auto &mine = byVoice[n.voice];
+				auto it = std::lower_bound(mine.begin(), mine.end(), before - Slack, [](const Note *a, double time) { return a->time < time; });
+				bool found = false;
+				for(; it != mine.end() && (*it)->time < before + Slack && !found; ++it)
+					found = (*it)->sample == n.sample && std::abs((*it)->pitch - n.pitch) < 0.5;
+				missed += !found;
+			}
+			return missed <= std::max(checked * 15 / 100, all.size() / 50);
+		};
+		if((!findLoop(struck) || !confirmed()) && struck.size() < all.size())
+			findLoop(all);
 	}
-	const uint32 loopStartTime = loopFrom != NoFrame ? notes[loopFrom].time : 0;
+	const bool hasLoop = loopLength > 0.0;
 	// Конец песни, отсчёты.
 	double endTime = 0.0;
-	if(loopFrom != NoFrame)
+	if(hasLoop)
 		endTime = loopStartTime + loopLength;
 	else if(tags.length > 0.0)
 		endTime = std::min<double>((tags.length + tags.fade) * SnesSpc::SampleRate, static_cast<double>(lastSound + 300) * FrameSamples);
@@ -779,13 +892,13 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 	std::vector<double> onsets;
 	for(const auto &n : notes)
 	{
-		if(n.time < endTime && (onsets.empty() || n.time - onsets.back() > 0.004 * SnesSpc::SampleRate))
+		if(!n.legato && !n.swapped && n.time < endTime && (onsets.empty() || n.time - onsets.back() > 0.004 * SnesSpc::SampleRate))
 			onsets.push_back(n.time);
 	}
 	double rowSamples = FindTick(onsets);
 	if(rowSamples <= 0.0)
 		rowSamples = SnesSpc::SampleRate / 60.0;
-	if(loopFrom != NoFrame)
+	if(hasLoop)
 		rowSamples = loopLength / std::max(1.0, std::round(loopLength / rowSamples));
 	uint32 speed = std::max<uint32>(1, static_cast<uint32>(std::ceil(rowSamples / (MaxTickSeconds * SnesSpc::SampleRate))));
 	const double tickSamples = rowSamples / speed;
@@ -852,7 +965,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 	};
 	ROWINDEX numRows = static_cast<ROWINDEX>(std::max<int64>(1, std::llround((endTime - origin) / rowSamples)));
 	ROWINDEX restartRow = ROWINDEX_INVALID;
-	if(loopFrom != NoFrame)
+	if(hasLoop)
 	{
 		int64 row = 0;
 		uint32 sub = 0;
@@ -1027,11 +1140,58 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		}
 	}
 	const auto audible = [](const EchoState &e) { return e[SNESEcho::kVolumeL] || e[SNESEcho::kVolumeR]; };
+	// Ход огибающей по тикам для каждого набора регистров.
+	std::map<std::array<uint8, 3>, std::vector<double>> envelopes;
+	const auto envelopeOf = [&](uint8 adsr1, uint8 adsr2, uint8 gain) -> const std::vector<double> &
+	{
+		const bool adsr = (adsr1 & 0x80) != 0;
+		const std::array<uint8, 3> key{adsr ? adsr1 : uint8(0), adsr ? adsr2 : uint8(0), adsr ? uint8(0) : gain};
+		auto [it, added] = envelopes.try_emplace(key);
+		if(added)
+			it->second = EnvelopeCurve(key[0], key[1], key[2], tickSamples);
+		return it->second;
+	};
+	// Огибающую, которую драйвер пишет в GAIN сам, инструмент не повторит: он
+	// знает только первое значение (часто ноль). Такая нота берёт ровную
+	// огибающую, а уровень идёт в колонку громкости. Так же — нота, у которой
+	// смена ADSR поднимает уровень выше ожидаемого: ослабить громкость можно,
+	// поднять выше полной нельзя.
+	const auto driven = [&](const Note &n, uint32 attack)
+	{
+		if(n.swapped)
+			return true;  // огибающая идёт дальше, а не с начала
+		if(n.noise && (n.adsr1 & 0x80))
+			return false;
+		const auto &track = frames[n.voice];
+		const uint32 last = std::min({n.to, n.off, numFrames});
+		const auto &curve = envelopeOf(n.adsr1, n.adsr2, n.gain);
+		const bool direct = !(n.adsr1 & 0x80) && !(n.gain & 0x80);
+		for(uint32 f = n.from + 3; f < last; f++)
+		{
+			const Frame &at = track[f];
+			const bool adsr = (at.adsr1 & 0x80) != 0;
+			if(adsr == ((n.adsr1 & 0x80) != 0) && (adsr ? (at.adsr1 == n.adsr1 && at.adsr2 == n.adsr2) : at.gain == n.gain))
+				continue;
+			if(direct)
+				return true;
+			const double age = std::max(0.0, (static_cast<double>(f) * FrameSamples - attack) / tickSamples);
+			if(at.env / 32.0 > curve[std::min(static_cast<size_t>(age), curve.size() - 1)] * 1.1 + 2.0)
+				return true;
+		}
+		return false;
+	};
 	const bool echoAudible = audible(firstEcho) || std::any_of(echoChanges.begin(), echoChanges.end(), [&](const auto &change) { return audible(change.second); });
+	// Ноты легато звучат на инструменте своего нажатия, поэтому запас изгиба и
+	// вид огибающей у них общие.
+	std::array<Note *, 8> struck{};
 	for(auto &n : notes)
 	{
 		if(n.time >= endTime)
 			continue;
+		if(!n.legato)
+			struck[n.voice] = &n;
+		Note &owner = *struck[n.voice];
+		owner.flat = owner.flat || driven(n, owner.time);
 		const Sample &sample = samples[n.sample];
 		const auto &track = frames[n.voice];
 		if(n.noise || sample.baked)
@@ -1046,14 +1206,31 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			for(uint32 f = std::min(n.from + 2, n.to); f < last; f++)
 			{
 				if(track[f].pitch && track[f].env)
-					n.deviation = std::max(n.deviation, std::abs(semitones(track[f].pitch) - base));
+					owner.deviation = std::max(owner.deviation, std::abs(semitones(track[f].pitch) - base));
 			}
 		}
+	}
+	for(auto &n : notes)
+	{
+		if(n.time >= endTime)
+			continue;
+		if(n.legato)
+		{
+			n.instrument = struck[n.voice]->instrument;
+			n.flat = struck[n.voice]->flat;
+			continue;
+		}
+		struck[n.voice] = &n;
 		InstrumentKey key{};
 		key.sample = n.sample;
 		key.adsr1 = (n.adsr1 & 0x80) ? n.adsr1 : 0;
 		key.adsr2 = (n.adsr1 & 0x80) ? n.adsr2 : 0;
 		key.gain = (n.adsr1 & 0x80) ? 0 : n.gain;
+		if(n.flat)
+		{
+			key.adsr1 = key.adsr2 = 0;
+			key.gain = 0x7F;
+		}
 		key.echo = n.echo && echoAudible;
 		anyEcho = anyEcho || key.echo;
 		key.depth = n.deviation < 1.98 ? 2 : n.deviation < 11.9 ? 12 : n.deviation < 23.9 ? 24 : 48;
@@ -1197,6 +1374,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 
 	// Громкость: L + R — громкость канала, доля R — панорама (у OpenMPT она
 	// линейная). Каждый канал растянут на свой наибольший уровень.
+	constexpr double FullLevel = 0x7F0;  // GAIN 0x7F: ровная огибающая
 	std::array<int, 8> channelMax{};
 	for(const auto &n : notes)
 	{
@@ -1206,7 +1384,10 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		{
 			const Frame &frame = frames[n.voice][f];
 			if(frame.env)
-				channelMax[n.voice] = std::max(channelMax[n.voice], std::abs(frame.volL) + std::abs(frame.volR));
+			{
+				const double level = (std::abs(frame.volL) + std::abs(frame.volR)) * (n.flat ? frame.env / FullLevel : 1.0);
+				channelMax[n.voice] = std::max(channelMax[n.voice], static_cast<int>(std::ceil(level)));
+			}
 		}
 	}
 	const int songMax = std::max(1, *std::max_element(channelMax.begin(), channelMax.end()));
@@ -1334,7 +1515,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		instrument->nMixPlug = k.echo ? 1 : 0;
 		if(samples[k.sample].baked)
 			instrument->resampling = SRCMODE_SINC8LP;  // Интерполяция чипа уже в снимке
-		curves[i] = EnvelopeCurve(k.adsr1, k.adsr2, k.gain, tickSamples);
+		curves[i] = envelopeOf(k.adsr1, k.adsr2, k.gain);
 		BuildEnvelope(instrument->VolEnv, curves[i], tickSamples);
 	}
 
@@ -1398,6 +1579,7 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 		int64 noteRow = 0;
 		int writtenVolume = -1, writtenPan = -1, writtenFine = 0x80;
 		bool released = true;
+		uint32 attack = 0;
 		double base = 0.0, depth = 2.0;
 		for(ROWINDEX r = 0; r < numRows; r++)
 		{
@@ -1418,8 +1600,11 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 				delay = placed[next].sub;
 				strike = true;
 				released = false;
+				if(!note->legato)
+					attack = note->time;
 				m.note = static_cast<ModCommand::NOTE>(note->key);
-				m.instr = static_cast<ModCommand::INSTR>(note->instrument + 1);
+				if(!note->legato)
+					m.instr = static_cast<ModCommand::INSTR>(note->instrument + 1);
 				base = note->key - NOTE_MIDDLEC - samples[note->sample].root + samples[note->sample].tuning;
 				depth = instruments[note->instrument].depth;
 				next++;
@@ -1433,6 +1618,8 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 					m.SetEffect(slot++, command, param);
 				usedColumns[v] = std::max(usedColumns[v], slot);
 			};
+			if(strike && note->legato)
+				effect(CMD_TONEPORTAMENTO, 0xFF);
 			// Отпускание
 			if(!released && !strike && note->off != NoFrame)
 			{
@@ -1462,10 +1649,12 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 				double total = left + right;
 				// ADSR сменили посреди ноты: поправка к огибающей инструмента.
 				const auto &curve = curves[note->instrument];
-				const bool changed = !note->noise && ((f.adsr1 & 0x80) != (note->adsr1 & 0x80) || ((f.adsr1 & 0x80) ? (f.adsr1 != note->adsr1 || f.adsr2 != note->adsr2) : f.gain != note->gain));
-				if(changed && !released && !strike)
+				const bool changed = !note->flat && !note->noise && ((f.adsr1 & 0x80) != (note->adsr1 & 0x80) || ((f.adsr1 & 0x80) ? (f.adsr1 != note->adsr1 || f.adsr2 != note->adsr2) : f.gain != note->gain));
+				if(note->flat)
+					total *= track[released ? std::clamp(note->off, note->from + 1, lastFrame + 1) - 1 : strike ? begin : middle].env / FullLevel;
+				if(changed && !released && (!strike || note->legato))
 				{
-					const double age = std::max(0.0, (static_cast<double>(strike ? begin : middle) * FrameSamples - note->time) / tickSamples);
+					const double age = std::max(0.0, (static_cast<double>(strike ? begin : middle) * FrameSamples - attack) / tickSamples);
 					const double expected = curve[std::min(static_cast<size_t>(age), curve.size() - 1)];
 					if(expected >= 0.5)
 						total *= std::clamp(f.env / 32.0 / expected, 0.0, 4.0);
