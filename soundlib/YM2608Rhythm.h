@@ -10,6 +10,9 @@
 #pragma once
 
 #include "openmpt/all/BuildSettings.hpp"
+#include "mpt/base/span.hpp"
+#include <algorithm>
+#include <vector>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -533,5 +536,34 @@ inline constexpr uint8 YM2608RhythmROM[0x2000] =
 	0x1C, 0x00, 0xB2, 0x48, 0xB9, 0x94, 0xA3, 0x19, 0x4F, 0x19, 0xB2, 0x32, 0x90, 0xBA, 0x01, 0xE6,
 	0x91, 0x80, 0xC1, 0xA4, 0x2A, 0x08, 0xA1, 0xB1, 0x25, 0xD2, 0x88, 0x99, 0x21, 0x80, 0x88, 0x80,
 };
+
+// ADPCM-A (ритм YM2608, голоса YM2610) как в ymfm: 12-битный сигнал с
+// переполнением, старший полубайт первый.
+inline std::vector<int16> DecodeADPCMA(mpt::span<const uint8> adpcm)
+{
+	static constexpr uint16 Steps[49] =
+	{
+		16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
+		118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544,
+		598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552
+	};
+	static constexpr int8 StepChange[8] = {-1, -1, -1, -1, 2, 5, 7, 9};
+	std::vector<int16> out;
+	int32 accumulator = 0, step = 0;
+	for(const uint8 byte : adpcm)
+	{
+		for(int half = 0; half < 2; half++)
+		{
+			const uint8 nibble = half ? (byte & 0x0F) : (byte >> 4);
+			int32 delta = (2 * (nibble & 7) + 1) * Steps[step] / 8;
+			if(nibble & 8)
+				delta = -delta;
+			accumulator = (accumulator + delta) & 0xFFF;
+			step = std::clamp(step + StepChange[nibble & 7], 0, 48);
+			out.push_back(static_cast<int16>(static_cast<uint16>(accumulator << 4)));
+		}
+	}
+	return out;
+}
 
 OPENMPT_NAMESPACE_END

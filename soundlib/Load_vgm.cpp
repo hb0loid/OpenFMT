@@ -130,8 +130,24 @@ struct VgmHeader
 	uint32 rfClock = 0, pwmClock = 0, okiClock = 0;
 	bool okiPin7 = false;
 	bool foreignChip = false;
-	// YM2608 (PC-98): FM-часть идёт голосами YM2612, тогда opn2Clock — его частота.
-	bool opna = false;
+	// Семейство OPN: YM2608 (PC-98), YM2203 (аркады, PC-88) и YM2610 (Neo Geo).
+	// FM-часть идёт голосами YM2612, тогда opn2Clock — частота этого чипа.
+	enum class OPNChip : uint8 { None, YM2608, YM2203, YM2610, YM2610B };
+	OPNChip opnChip = OPNChip::None;
+	bool opna = false;  // Есть любой из них
+	bool opnDual = false;  // Два YM2203: голоса второго — FM 4–6 и вторая SSG
+	const char *OPNName() const
+	{
+		switch(opnChip)
+		{
+		case OPNChip::YM2608: return "YM2608";
+		case OPNChip::YM2203: return "YM2203";
+		case OPNChip::YM2610: return "YM2610";
+		case OPNChip::YM2610B: return "YM2610B";
+		default: return "YM2612";
+		}
+	}
+	bool IsOPNB() const { return opnChip == OPNChip::YM2610 || opnChip == OPNChip::YM2610B; }
 	// Общая громкость лога (0x7C): 2^(n/32), n от -63 до 192.
 	int volumeModifier = 0;
 	// Громкость SSG YM2608 из доп. заголовка (1.70), 256 — как есть.
@@ -188,12 +204,15 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 	header.pwmClock = (0x70 + 4 <= headerEnd) ? (ReadLE32(data, 0x70) & 0x3FFFFFFF) : 0;
 	header.okiClock = (0x98 + 4 <= headerEnd) ? (ReadLE32(data, 0x98) & 0x3FFFFFFF) : 0;
 	header.okiPin7 = (0x98 + 4 <= headerEnd) && (ReadLE32(data, 0x98) & 0x80000000u);
+	int opnChips = 0;
+	for(const uint16 offset : {0x44, 0x48, 0x4C})
+		opnChips += offset + 4u <= headerEnd && (ReadLE32(data, offset) & 0x3FFFFFFF);
 	for(uint16 offset : ForeignClockOffset)
 	{
 		if(offset == 0x30 || offset == 0x68 || offset == 0x98)
 			continue;  // YM2151, YMZ280B и OKIM6295 у нас есть
-		if(offset == 0x48 && !header.opn2Clock)
-			continue;  // YM2608 без YM2612: его FM займёт голоса YM2612
+		if((offset == 0x44 || offset == 0x48 || offset == 0x4C) && !header.opn2Clock && opnChips <= 1)
+			continue;  // Чип OPN без YM2612: его FM займёт голоса YM2612
 		if(offset == 0x58)
 			continue;  // Y8950: разбирается вместе с OPL
 		if(offset == 0x80 || offset == 0x84 || offset == 0xA4)
@@ -238,6 +257,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 				const size_t table = extra + 8 + volumeOffset;
 				const size_t count = std::min<size_t>(data[table], (headerEnd - table - 1) / 4);
 				bool hasPsgGain = false, hasOpllGain = false, hasOplGain = false;
+				uint32 ssgGain = 256, opnGain = 256;
 				for(size_t i = 0; i < count; i++)
 				{
 					const size_t entry = table + 1 + 4 * i;
@@ -245,8 +265,12 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 					const uint8 flags = data[entry + 1];
 					const uint16 volume = static_cast<uint16>(data[entry + 2] | (data[entry + 3] << 8));
 					const uint32 value = volume & 0x7FFF;
-					if(chip == 0x87 && value)
-						header.ssgVolume = static_cast<uint16>(std::min(value, 512u));
+					// SSG чипов OPN и сам чип: слышно их отношение. Значение без бита 15 —
+					// от громкости проигрывателя: 0x100 у FM YM2203, 0x80 у остальных.
+					if(chip >= 0x86 && chip <= 0x88 && value)
+						ssgGain = (volume & 0x8000) ? value : value * 2;
+					else if(chip >= 0x06 && chip <= 0x08 && value && !(flags & 1))
+						opnGain = (volume & 0x8000) ? value : value * ((chip == 0x06) ? 1 : 2);
 					if(flags & 1)
 						continue;  // Only the first instance of PSG or YM2413 is imported.
 					// Bit 15 selects a relative 8.8 multiplier. Absolute values are
@@ -265,6 +289,7 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 						hasOplGain = true;
 					}
 				}
+				header.ssgVolume = static_cast<uint16>(std::min(ssgGain * 256 / opnGain, 512u));
 			}
 		}
 	}
@@ -283,13 +308,33 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 	}
 	if(header.version >= 0x161 && 0x80 + 4 <= headerEnd)
 		header.gbClock = ReadLE32(data, 0x80) & 0x3FFFFFFF;
-	const uint32 opnaClock = (0x48 + 4 <= headerEnd) ? (ReadLE32(data, 0x48) & 0x3FFFFFFF) : 0;
-	if(opnaClock && !header.opn2Clock)
+	if(!header.opn2Clock && opnChips == 1)
 	{
 		// Предделитель YM2608 после сброса — 1/6, тогда частоты и таймеры
-		// считаются по той же формуле, что у YM2612 (clock / 144).
-		header.opn2Clock = opnaClock;
-		header.opna = true;
+		// считаются по той же формуле, что у YM2612 (clock / 144). У YM2203
+		// делитель вдвое меньше: он звучит как YM2608 на удвоенной частоте.
+		for(const uint16 offset : {0x44, 0x48, 0x4C})
+		{
+			const uint32 value = (offset + 4u <= headerEnd) ? ReadLE32(data, offset) : 0;
+			const uint32 clock = value & 0x3FFFFFFF;
+			if(!clock)
+				continue;
+			header.opna = true;
+			header.opn2Clock = clock;
+			if(offset == 0x44)
+			{
+				header.opnChip = VgmHeader::OPNChip::YM2203;
+				header.opn2Clock = clock * 2;
+				header.opnDual = (value & 0x40000000u) != 0;
+				header.ssgVolume /= header.opnDual ? 4 : 2;  // У YM2203 она вдвое тише FM; двум чипам — ещё вдвое
+			} else if(offset == 0x48)
+			{
+				header.opnChip = VgmHeader::OPNChip::YM2608;
+			} else
+			{
+				header.opnChip = (value & 0x80000000u) ? VgmHeader::OPNChip::YM2610B : VgmHeader::OPNChip::YM2610;
+			}
+		}
 	}
 	return header.psgClock || header.opn2Clock || header.opmClock || header.rfClock || header.pwmClock || header.okiClock || header.nesClock || header.hucClock || header.gbClock || header.ayClock || header.opllClock || !header.oplChips.empty();
 }
@@ -347,8 +392,41 @@ void ApplyOldClocks(const std::vector<uint8> &data, VgmHeader &header)
 // переписываются в команды YM2612 — дальше их разбирает общий путь. SSG
 // (порт 0, 0x00–0x0F), ритм (0x10–0x1D), предделитель (0x2D–0x2F) и ADPCM
 // (порт 1, 0x00–0x10) остаются командами YM2608.
+// YM2203 и YM2610 сначала приводятся к тем же командам. У YM2203 нет ни
+// панорамы (0xB4), ни LFO; FM второго чипа занимает порт 1.
+// У YM2610 ADPCM-B лежит на порту 0 с 0x10, ADPCM-A — на порту 1 (0x00–0x2F),
+// они остаются командами 0x58 и 0x59.
 void RemapOPNA(std::vector<uint8> &data, const VgmHeader &header)
 {
+	constexpr uint8 Unused = 0x20;  // Такого регистра у YM2608 нет
+	const bool opnb = header.IsOPNB(), opn = header.opnChip == VgmHeader::OPNChip::YM2203;
+	for(size_t pos = header.dataOffset; (opnb || opn) && pos + 2 < data.size() && data[pos] != 0x66; pos += VgmCommandSize(data, pos))
+	{
+		uint8 &code = data[pos], &reg = data[pos + 1], &value = data[pos + 2];
+		if(opn && (code == 0x55 || (code == 0xA5 && header.opnDual)))
+		{
+			const bool second = code == 0xA5;
+			if(second && reg < 0x10)
+				continue;  // Вторая SSG остаётся командой 0xA5
+			code = 0x56;
+			if(reg == 0x28)
+				value = static_cast<uint8>((value & 0xF3) | (second ? 4 : 0));
+			else if(reg >= 0xB4 || reg == 0x22)
+				reg = Unused;
+			else if(second && reg >= 0x30)
+				code = 0x57;
+			else if(second)
+				reg = Unused;
+		} else if(opnb && (code == 0x58 || code == 0x59))
+		{
+			// У YM2610 без буквы нет первого канала каждой тройки.
+			const bool missing = header.opnChip == VgmHeader::OPNChip::YM2610 && ((reg == 0x28 && code == 0x58) ? !(value & 3) : (reg >= 0x30 && !(reg & 3) && !(reg >= 0xA8 && reg <= 0xAF)));
+			if(missing)
+				reg = Unused;
+			if(reg >= 0x30 || (code == 0x58 && (reg < 0x10 || reg >= 0x20)))
+				code -= 2;
+		}
+	}
 	for(size_t pos = header.dataOffset; pos + 2 < data.size() && data[pos] != 0x66; pos += VgmCommandSize(data, pos))
 	{
 		const uint8 code = data[pos], reg = data[pos + 1];
@@ -2160,29 +2238,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	};
 	const auto rhythmDecode = [](uint8 drum)
 	{
-		static constexpr uint16 Steps[49] =
-		{
-			16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
-			118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544,
-			598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552
-		};
-		static constexpr int8 StepChange[8] = {-1, -1, -1, -1, 2, 5, 7, 9};
-		std::vector<int16> out;
-		int32 accumulator = 0, step = 0;
-		for(uint32 at = YM2608RhythmStart[drum]; at <= YM2608RhythmEnd[drum]; at++)
-		{
-			for(int half = 0; half < 2; half++)
-			{
-				const uint8 nibble = half ? (YM2608RhythmROM[at] & 0x0F) : (YM2608RhythmROM[at] >> 4);
-				int32 delta = (2 * (nibble & 7) + 1) * Steps[step] / 8;
-				if(nibble & 8)
-					delta = -delta;
-				accumulator = (accumulator + delta) & 0xFFF;
-				step = std::clamp(step + StepChange[nibble & 7], 0, 48);
-				out.push_back(static_cast<int16>(static_cast<uint16>(accumulator << 4)));
-			}
-		}
-		return out;
+		return DecodeADPCMA(mpt::as_span(YM2608RhythmROM).subspan(YM2608RhythmStart[drum], YM2608RhythmEnd[drum] + 1 - YM2608RhythmStart[drum]));
 	};
 	// Громкость 0–64 из общего уровня и уровня ударного: шаг 0,75 дБ, как в ymfm.
 	// Левый и правый выходы у чипа — независимые ключи: в центре звук идёт в оба
@@ -2995,7 +3051,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		return static_cast<int>(std::lround(adpcmReg[0x0B] / 4.0 * ((sides == 0xC0) ? 1.0 : 0.5)));
 	};
 	const auto adpcmPanning = [&]() { const uint8 sides = adpcmReg[0x01] & 0xC0; return (sides == 0x80) ? 0 : (sides == 0x40) ? 255 : 128; };
-	const auto adpcmShift = [&]() -> uint8 { return (adpcmReg[0x01] & 0x03) ? 5 : 2; };
+	const auto adpcmShift = [&]() -> uint8 { return header.IsOPNB() ? 8 : (adpcmReg[0x01] & 0x03) ? 5 : 2; };
 	const auto adpcmStart = [&]()
 	{
 		const uint8 shift = adpcmShift();
@@ -3091,6 +3147,24 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			if(const int pan = adpcmPanning(); pan != adpcmPan)
 				pcmEvents.push_back({sample, voice, PcmWhat::Pan, -1, 0.0, adpcmPan = pan});
 		}
+	};
+
+	// ADPCM-A YM2610 — тот же узел, что ритм YM2608, но звуки берутся из ПЗУ
+	// картриджа (блок 0x82) по адресам начала и конца (шаг 256 байт).
+	std::vector<uint8> adpcmAMemory;
+	std::array<uint8, 0x30> adpcmAReg{};
+	std::map<uint32, int> adpcmASounds;
+	const double adpcmARate = header.opn2Clock / 432.0;
+	const auto adpcmASound = [&](uint8 drum) -> int
+	{
+		const uint32 first = adpcmAReg[0x10 + drum] | (adpcmAReg[0x18 + drum] << 8), last = adpcmAReg[0x20 + drum] | (adpcmAReg[0x28 + drum] << 8);
+		const size_t from = static_cast<size_t>(first) << 8, to = std::min((static_cast<size_t>(last) + 1) << 8, adpcmAMemory.size());
+		if(from >= to)
+			return -1;
+		const auto [known, added] = adpcmASounds.try_emplace((first << 16) | last, -1);
+		if(added)
+			known->second = addPcmSound(DecodeADPCMA(mpt::as_span(adpcmAMemory).subspan(from, to - from)), adpcmARate, uint32_max, "ADPCM-A");
+		return known->second;
 	};
 
 	while(pos < data.size())
@@ -3462,7 +3536,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				break;
 			const uint8 blockType = data[pos + 1];
 			const uint32 size = ReadLE32(data, pos + 2) & 0x7FFFFFFF;
-			if((blockType == 0x81 || (blockType == 0x88 && adpcmY8950)) && size > 8 && pos + 6 + size <= data.size())
+			if((blockType == (header.IsOPNB() ? 0x83 : 0x81) || (blockType == 0x88 && adpcmY8950)) && size > 8 && pos + 6 + size <= data.size())
 			{
 				// Память ADPCM-B: полный размер, адрес начала, данные.
 				const uint32 total = std::min<uint32>(ReadLE32(data, pos + 6), 16u << 20);
@@ -3473,6 +3547,15 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				if(at < adpcmMemory.size())
 					std::copy(data.begin() + pos + 14, data.begin() + pos + 14 + std::min<size_t>(count, adpcmMemory.size() - at), adpcmMemory.begin() + at);
 				adpcmSounds.clear();
+			} else if(blockType == 0x82 && header.IsOPNB() && size > 8 && pos + 6 + size <= data.size())
+			{
+				const uint32 total = std::min<uint32>(ReadLE32(data, pos + 6), 16u << 20);
+				const uint32 at = ReadLE32(data, pos + 10);
+				if(adpcmAMemory.size() < total)
+					adpcmAMemory.resize(total);
+				if(at < adpcmAMemory.size())
+					std::copy(data.begin() + pos + 14, data.begin() + pos + 14 + std::min<size_t>(size - 8, adpcmAMemory.size() - at), adpcmAMemory.begin() + at);
+				adpcmASounds.clear();
 			} else if(blockType >= 0x01 && blockType <= 0x3F && pos + 6 + size <= data.size())
 			{
 				streamBlocks[blockType].push_back({static_cast<uint32>(streamData[blockType].size()), size});
@@ -4229,7 +4312,16 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			pos += 2;
 			if(reg < 0x10)
 				adpcmWrite(reg, value);
-		} else if((code == 0x56 && header.opna) || (code == 0xA0 && header.ayClock && !header.opna))
+		} else if(code == 0x58 && header.IsOPNB())
+		{
+			if(pos + 2 > data.size())
+				break;
+			// ADPCM-B: порядок регистров как у YM2608, память всегда внешняя.
+			const uint8 reg = data[pos], value = data[pos + 1];
+			pos += 2;
+			if(reg >= 0x10 && reg < 0x1C)
+				adpcmWrite(reg - 0x10, (reg == 0x10) ? static_cast<uint8>((value & 0x91) | 0x20) : value);
+		} else if((code == 0x56 && header.opna) || (code == 0xA5 && header.opnDual) || (code == 0x59 && header.IsOPNB()) || (code == 0xA0 && header.ayClock && !header.opna))
 		{
 			if(pos + 2 > data.size())
 				break;
@@ -4237,11 +4329,26 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			const uint8 value = data[pos + 1];
 			pos += 2;
 			// Второй AY (TurboSound) — регистры с битом 7, голоса 4–6.
-			const uint8 ssgChip = (code == 0xA0 && header.ayDual && (reg & 0x80)) ? 1 : 0;
-			if(ssgChip)
+			const uint8 ssgChip = (code == 0xA5 || (code == 0xA0 && header.ayDual && (reg & 0x80))) ? 1 : 0;
+			if(ssgChip && code == 0xA0)
 				reg &= 0x7F;
 			if(code == 0xA0 && reg >= 0x10)
 				continue;
+			if(code == 0x59)
+			{
+				// ADPCM-A: нажатие, общий уровень, уровень и сторона голоса — как у ритма.
+				if(reg >= adpcmAReg.size())
+					continue;
+				adpcmAReg[reg] = value;
+				if(reg == 0x00)
+					reg = 0x10;
+				else if(reg == 0x01)
+					reg = 0x11;
+				else if(reg >= 0x08 && reg <= 0x0D)
+					reg += 0x10;
+				else
+					continue;
+			}
 			if(reg < 0x10)
 			{
 				SsgChip &chipState = ssgChips[ssgChip];
@@ -4376,10 +4483,17 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 						pcmEvents.push_back({sample, voice, PcmWhat::Off});
 						continue;
 					}
-					if(rhythmSound[drum] < 0)
+					double rhythmRate = header.opn2Clock / (drum < 4 ? 432.0 : 864.0);
+					if(header.IsOPNB())
+					{
+						rhythmRate = adpcmARate;
+						rhythmSound[drum] = adpcmASound(drum);
+						if(rhythmSound[drum] < 0)
+							continue;
+					} else if(rhythmSound[drum] < 0)
 					{
 						static constexpr const char *Names[RhythmChannels] = {"Bass Drum", "Snare", "Top Cymbal", "Hi-Hat", "Tom", "Rim Shot"};
-						rhythmSound[drum] = addPcmSound(rhythmDecode(drum), header.opn2Clock / (drum < 4 ? 432.0 : 864.0), uint32_max, Names[drum]);
+						rhythmSound[drum] = addPcmSound(rhythmDecode(drum), rhythmRate, uint32_max, Names[drum]);
 					}
 					pcmVoiceUsed[voice] = true;
 					const int pan = rhythmPanning(drum);
@@ -4387,7 +4501,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 						pcmEvents.push_back({sample, voice, PcmWhat::Pan, -1, 0.0, pan});
 					rhythmPan[drum] = pan;
 					rhythmVolume[drum] = rhythmGain(drum);
-					pcmEvents.push_back({sample, voice, PcmWhat::On, rhythmSound[drum], header.opn2Clock / (drum < 4 ? 432.0 : 864.0), rhythmVolume[drum]});
+					pcmEvents.push_back({sample, voice, PcmWhat::On, rhythmSound[drum], rhythmRate, rhythmVolume[drum]});
 				}
 			} else if(reg == 0x11 || (reg >= 0x18 && reg <= 0x1D))
 			{
@@ -4866,6 +4980,9 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		// Ритм YM2608 против FM как у libvgm (ядро MAME): сверено синтетическим
 		// логом с каждым ударным, разница 13,9 дБ при усилении 48.
 		m_nSamplePreAmp = 238;
+		// Двум чипам — вдвое тише, как у libvgm.
+		if(header.opnDual)
+			m_chipVolume[ChipOPN2] = ChipVolumeUnity / 2;
 	}
 	if(header.hucClock)
 	{
@@ -6398,7 +6515,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			patch->ayEnvShape = (mode & 4) && shape < 16 ? shape : uint8(0xFF);
 			patch->mixGain = pt3 ? static_cast<uint16>(header.ssgVolume * PT3Gain * zx->gain * (lane == 1 ? PT3GainB : 1.0) + 0.5) : ayVolume;
 			smpl.psg = std::move(patch);
-			std::string name = std::string(header.opna ? "SSG " : (voiceLane >= 3 ? "AY2 " : "AY ")) + static_cast<char>('A' + lane);
+			std::string name = std::string(voiceLane >= 3 ? (header.opna ? "SSG2 " : "AY2 ") : (header.opna ? "SSG " : "AY ")) + static_cast<char>('A' + lane);
 			if(mode & 1)
 				name += " tone";
 			if(mode & 2)
@@ -6502,7 +6619,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		if(moduleChannel[voice] < 0)
 			continue;
 		const CHANNELINDEX chn = static_cast<CHANNELINDEX>(moduleChannel[voice]);
-		ChnSettings[chn].szName = (voice < FMChannels) ? (header.opna ? "YM2608 FM " : "YM2612 ") + std::to_string(voice + 1)
+		ChnSettings[chn].szName = (voice < FMChannels) ? header.OPNName() + std::string(header.opna ? " FM " : " ") + std::to_string(voice + 1)
 			: (voice >= OPLDrumBase) ? oplVoiceName((voice - OPLDrumBase) / OPLLog::ChipDrums) + OPLLDrumNames[(voice - OPLDrumBase) % OPLLog::ChipDrums]
 			: (voice >= OPLBase) ? oplVoiceName((voice - OPLBase) / OPLLog::ChipVoices) + std::to_string((voice - OPLBase) % OPLLog::ChipVoices + 1)
 			: (voice == ADPCMBBase) ? std::string("ADPCM-B")
@@ -6510,8 +6627,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			: (voice >= OPLLBase) ? "YM2413 " + std::to_string(voice - OPLLBase + 1)
 			: (voice >= GBBase) ? std::string((voice == GBBase + 3) ? "GB Noise" : (voice == GBBase + 2) ? "GB Wave" : (voice == GBBase) ? "GB Pulse 1" : "GB Pulse 2")
 			: (voice >= HuCBase) ? "HuC6280 " + std::to_string(voice - HuCBase + 1)
-			: (voice >= SSGBase) ? std::string(header.opna ? "SSG " : (voice >= SSGBase + 3 ? "AY2 " : "AY ")) + static_cast<char>('A' + (voice - SSGBase) % 3)
-			: (voice >= RhythmBase) ? "Rhythm " + std::to_string(voice - RhythmBase + 1)
+			: (voice >= SSGBase) ? std::string(voice >= SSGBase + 3 ? (header.opna ? "SSG2 " : "AY2 ") : (header.opna ? "SSG " : "AY ")) + static_cast<char>('A' + (voice - SSGBase) % 3)
+			: (voice >= RhythmBase) ? (header.IsOPNB() ? "ADPCM-A " : "Rhythm ") + std::to_string(voice - RhythmBase + 1)
 			: (voice >= OKIBase) ? "OKIM6295 " + std::to_string(voice - OKIBase + 1)
 			: (voice >= PWMBase) ? std::string((voice == PWMBase) ? "PWM L" : "PWM R")
 			: (voice >= RFBase) ? "RF5C164 " + std::to_string(voice - RFBase + 1)
