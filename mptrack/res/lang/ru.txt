@@ -56,7 +56,7 @@ Instrument
 Volume
 	Громкость
 Transpose
-	Транспонирование
+	Транспозиция
 Enabling instrument, volume or octave change will enable the keyboard split feature. These options are applied to the lower section of the keyboard.
 	Смена инструмента, громкости или октавы включает разделение клавиатуры. Эти параметры действуют на нижнюю часть клавиатуры.
 Sample Generator
@@ -1943,8 +1943,8 @@ Disable FX
 	Отключить эффекты
 Cancel All
 	Отменить всё
-Full Screen	Esc
-	Во весь экран\tEsc
+Full Screen
+	Во весь экран
 Hide Oscilloscopes
 	Скрыть осциллографы
 Remove all unused patterns and rearrange them.
@@ -4403,8 +4403,6 @@ Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy. 
 	Щелчок: добавить ноту.  Правая кнопка: стереть.  Ctrl+тянуть: выделить.  Shift+тянуть: копия.  Alt: без сетки.
 Pattern row
 	Строка паттерна
-Duplicate\tCtrl+D
-	Копия\tCtrl+D
 Make Unique
 	Сделать отдельным
 Split Here
@@ -4415,8 +4413,8 @@ Stretch x2
 	Растянуть x2
 Stretch x1/2
 	Растянуть x1/2
-Delete\tDel
-	Удалить\tDel
+Delete
+	Удалить
 Segment name
 	Имя сегмента
 Not through these effects
@@ -4439,8 +4437,8 @@ New Automation Graph
 	График автоматизации
 New Graph for Last Touched
 	График для последнего параметра
-Paste at Cursor\tCtrl+V
-	Вставить на курсор\tCtrl+V
+Paste at Cursor
+	Вставить на курсор
 Effects
 	Эффекты
 Rename Track
@@ -4721,8 +4719,6 @@ Insert
 	(выделение, везде)
 (All Channels, Global)
 	(все каналы, везде)
-Delete
-	Удалить
 Show Row Play Time
 	Время этой строки
 Split Pattern at Row {}
@@ -4883,26 +4879,26 @@ Set As Sustain Loop
 	Сделать петлёй удержания
 Send to New Sample Slot
 	В новый слот сэмпла
-Set Loop Start to:\t{}
-	Начало петли:\t{}
-Set Loop End to:\t{}
-	Конец петли:\t{}
+Set Loop Start to:
+	Начало петли:
+Set Loop End to:
+	Конец петли:
 Convert to Unidirectional Loop
 	Сделать петлю односторонней
 Convert to Sustain Loop
 	Превратить в петлю удержания
-Set Sustain Start to:\t{}
-	Начало удержания:\t{}
-Set Sustain End to:\t{}
-	Конец удержания:\t{}
+Set Sustain Start to:
+	Начало удержания:
+Set Sustain End to:
+	Конец удержания:
 Convert to Unidirectional Sustain Loop
 	Сделать петлю удержания односторонней
 Convert to Normal Loop
 	Превратить в обычную петлю
 Cue {}: {}
 	Метка {}: {}
-Set Sample Cue to:\t{}
-	Метка:\t{}
+Set Sample Cue to:
+	Метка:
 Convert to 8-bit
 	Перевести в 8 бит
 Convert to 16-bit
@@ -7671,3 +7667,103 @@ Smooth: voice, chords, mixes
 	Ровный: голос, аккорды, миксы
 Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
 	Буквы и MIDI-клавиши вводят ноты: по шагам, а при игре песни — вживую (K, Esc)
+Insert Row (Selection)
+	Вставить строку (выделение)
+Insert Row (All Channels)
+	Вставить строку (все каналы)
+Insert Row (Selection, Global)
+	Вставить строку (выделение, везде)
+Insert Row (All Channels, Global)
+	Вставить строку (все каналы, везде)
+Insert Rows (Selection)
+	Вставить строки (выделение)
+Insert Rows (All Channels)
+	Вставить строки (все каналы)
+Insert Rows (Selection, Global)
+	Вставить строки (выделение, везде)
+Insert Rows (All Channels, Global)
+	Вставить строки (все каналы, везде)
+Delete Row (Selection)
+	Удалить строку (выделение)
+Delete Row (All Channels)
+	Удалить строку (все каналы)
+Delete Row (Selection, Global)
+	Удалить строку (выделение, везде)
+Delete Row (All Channels, Global)
+	Удалить строку (все каналы, везде)
+Delete Rows (Selection)
+	Удалить строки (выделение)
+Delete Rows (All Channels)
+	Удалить строки (все каналы)
+Delete Rows (Selection, Global)
+	Удалить строки (выделение, везде)
+Delete Rows (All Channels, Global)
+	Удалить строки (все каналы, везде)
+Components
+	Компоненты
+Credits
+	Авторы
+License
+	Лицензия
+Resources
+	Ресурсы
+Warning: Auto Save failed and has been disabled. Please:\n- Review your Auto Save paths\n- Check available disk space and filesystem access rights
+	Автосохранение не удалось и выключено. Проверьте:\n- пути автосохранения\n- место на диске и права доступа
+default
+	по умолчанию
+Some of the samples used in the instrument have "Set Pan" enabled.
+	У некоторых сэмплов инструмента включена своя панорама.
+none
+	нет
+TFI files can only hold YM2612 instruments.
+	В TFI сохраняются только инструменты YM2612.
+<new>
+	<новый>
+Valid characters in macros
+	Допустимые символы макросов
+Done.
+	Готово.
+Scanned {} files, {} failed
+	Проверено файлов: {}, с ошибкой: {}
+<empty slot>
+	<пустой слот>
+off
+	выкл.
+You are about to replace the current MIDI library
+	Текущая библиотека MIDI будет заменена
+keep
+	не менять
+any
+	любая
+Manage
+	Управление
+Add current
+	Добавить текущий
+Please save all modified modules before updating OpenFMT.
+	Сохраните изменённые песни перед обновлением OpenFMT.
+Update Check is disabled. Do you want to check anyway?
+	Проверка обновлений выключена. Всё равно проверить?
+Not enough memory to install update.
+	Не хватает памяти для установки обновления.
+OpenFMT Update Error
+	Ошибка обновления OpenFMT
+Error installing update: {}
+	Ошибка установки обновления: {}
+Error installing update.
+	Ошибка установки обновления.
+Could not understand the release information from GitHub.
+	Не удалось разобрать сведения о выпуске с GitHub.
+You already have the latest version of OpenFMT.
+	Установлена последняя версия OpenFMT.
+always
+	всегда
+daily
+	раз в день
+weekly
+	раз в неделю
+monthly
+	раз в месяц
+never
+	никогда
+Default ({})
+	По умолчанию ({})

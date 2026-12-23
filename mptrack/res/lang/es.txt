@@ -2359,8 +2359,8 @@ Select a segment to edit it
 	Elige un segmento para editarlo
 Pattern row
 	Fila del patrón
-Duplicate\tCtrl+D
-	Duplicar\tCtrl+D
+Duplicate
+	Duplicar
 Make Unique
 	Hacer independiente
 Split Here
@@ -2371,8 +2371,8 @@ Stretch x2
 	Estirar x2
 Stretch x1/2
 	Estirar x1/2
-Delete\tDel
-	Borrar\tDel
+Delete
+	Borrar
 Segment name
 	Nombre del segmento
 Not through these effects
@@ -2395,8 +2395,8 @@ New Automation Graph
 	Curva de automatización nueva
 New Graph for Last Touched
 	Curva nueva de lo último tocado
-Paste at Cursor\tCtrl+V
-	Pegar en el cursor\tCtrl+V
+Paste at Cursor
+	Pegar en el cursor
 Effects
 	Efectos
 Rename Track
@@ -2607,8 +2607,8 @@ Auto gain
 	Ganancia automática
 Show level
 	Mostrar nivel
-Full Screen	Esc
-	Pantalla completa\tEsc
+Full Screen
+	Pantalla completa
 Hide Oscilloscopes
 	Ocultar osciloscopios
 None
@@ -3095,3 +3095,765 @@ Find / Replace
 	Buscar / reemplazar
 Estimate Song Length
 	Calcular la duración
+Insert Row (Selection)
+	Insertar fila (selección)
+Insert Row (All Channels)
+	Insertar fila (todos los canales)
+Insert Row (Selection, Global)
+	Insertar fila (selección, global)
+Insert Row (All Channels, Global)
+	Insertar fila (todos los canales, global)
+Insert Rows (Selection)
+	Insertar filas (selección)
+Insert Rows (All Channels)
+	Insertar filas (todos los canales)
+Insert Rows (Selection, Global)
+	Insertar filas (selección, global)
+Insert Rows (All Channels, Global)
+	Insertar filas (todos los canales, global)
+Delete Row (Selection)
+	Borrar fila (selección)
+Delete Row (All Channels)
+	Borrar fila (todos los canales)
+Delete Row (Selection, Global)
+	Borrar fila (selección, global)
+Delete Row (All Channels, Global)
+	Borrar fila (todos los canales, global)
+Delete Rows (Selection)
+	Borrar filas (selección)
+Delete Rows (All Channels)
+	Borrar filas (todos los canales)
+Delete Rows (Selection, Global)
+	Borrar filas (selección, global)
+Delete Rows (All Channels, Global)
+	Borrar filas (todos los canales, global)
+Editing (recording) is disabled;  click here to enable it.
+	La edición (grabación) está desactivada; haz clic aquí para activarla.
+Components
+	Componentes
+Credits
+	Créditos
+License
+	Licencia
+Resources
+	Recursos
+Warning: Auto Save failed and has been disabled. Please:\n- Review your Auto Save paths\n- Check available disk space and filesystem access rights
+	El guardado automático falló y se ha desactivado. Comprueba:\n- las rutas del guardado automático\n- el espacio en disco y los permisos de acceso
+default
+	predeterminado
+Some of the samples used in the instrument have "Set Pan" enabled.
+	Algunos samples del instrumento tienen panorama propio.
+none
+	ninguno
+TFI files can only hold YM2612 instruments.
+	Los archivos TFI solo pueden guardar instrumentos YM2612.
+<new>
+	<nuevo>
+Valid characters in macros
+	Caracteres válidos en macros
+Done.
+	Listo.
+Scanned {} files, {} failed
+	{} archivos examinados, {} con error
+<empty slot>
+	<slot vacío>
+off
+	no
+You are about to replace the current MIDI library
+	Se va a reemplazar la biblioteca MIDI actual
+keep
+	mantener
+any
+	cualquiera
+Manage
+	Gestionar
+Add current
+	Añadir actual
+Please save all modified modules before updating OpenFMT.
+	Guarda todas las canciones modificadas antes de actualizar OpenFMT.
+Update Check is disabled. Do you want to check anyway?
+	La búsqueda de actualizaciones está desactivada. ¿Buscar de todos modos?
+Not enough memory to install update.
+	No hay memoria suficiente para instalar la actualización.
+OpenFMT Update Error
+	Error de actualización de OpenFMT
+Error installing update: {}
+	Error al instalar la actualización: {}
+Error installing update.
+	Error al instalar la actualización.
+Could not understand the release information from GitHub.
+	No se pudo interpretar la información de la versión de GitHub.
+You already have the latest version of OpenFMT.
+	Ya tienes la última versión de OpenFMT.
+always
+	siempre
+daily
+	cada día
+weekly
+	cada semana
+monthly
+	cada mes
+never
+	nunca
+Insert Row
+	Insertar fila
+Insert Rows
+	Insertar filas
+Delete Row
+	Borrar fila
+Delete Rows
+	Borrar filas
+Trim
+	Recortar
+You need to assign an instrument to this plugin before you can play notes from here.\nCreate a new instrument and assign this plugin to the instrument?
+	Hay que asignar un instrumento a este plugin para tocar notas desde aquí.\n¿Crear un instrumento nuevo y asignarle el plugin?
+Enable FX
+	Activar FX
+Disable FX
+	Desactivar FX
+Cancel All
+	Cancelar todo
+Remove samples associated with unused instruments?
+	¿Quitar los samples de los instrumentos no usados?
+Removing unused instruments
+	Quitar instrumentos no usados
+Do you want to reorganize the remaining instruments?
+	¿Reordenar los instrumentos restantes?
+OpenMPT will convert the module to IT format and reset all song, sample and instrument attributes to default values. Continue?
+	La canción se convertirá al formato IT y todos los atributos de canción, samples e instrumentos volverán a sus valores predeterminados. ¿Continuar?
+Resetting variables
+	Restablecer variables
+Built-in (small)
+	Integrada (pequeña)
+Built-in (large)
+	Integrada (grande)
+Built-in (small, x2)
+	Integrada (pequeña, x2)
+Built-in (large, x2)
+	Integrada (grande, x2)
+Built-in (small, x3)
+	Integrada (pequeña, x3)
+Built-in (large, x3)
+	Integrada (grande, x3)
+Choose a Colour Scheme
+	Elegir esquema de colores
+OpenMPT (Default)
+	OpenMPT (predeterminado)
+Error: Primary highlight must be greater than or equal secondary highlight.
+	Error: el resaltado principal debe ser mayor o igual que el secundario.
+You need to restart OpenMPT for the new DPI-awareness setting to take effect.
+	Reinicia OpenFMT para aplicar el nuevo ajuste de DPI.
+Colour: {}% red, {}% green, {}% blue
+	Color: {}% rojo, {}% verde, {}% azul
+Show Context (Right-Click) Menu
+	Mostrar menú contextual (clic derecho)
+Show Channel Context (Right-Click) Menu
+	Mostrar menú contextual del canal (clic derecho)
+Show Channel Plugin Context (Right-Click) Menu
+	Mostrar menú contextual del plugin del canal (clic derecho)
+Open Context Menu
+	Abrir menú contextual
+The following problems have been encountered while trying to load the key binding file {}:\n{}
+	Hubo problemas al cargar el archivo de atajos {}:\n{}
+Can't open key bindings file {} for reading. Default key bindings will be used.
+	No se puede leer el archivo de atajos {}. Se usarán los predeterminados.
+Tuning {} was not found. Setting to default tuning.
+	No se encontró la afinación {}. Se usa la predeterminada.
+OpenMPT IT behaviour
+	Comportamiento IT de OpenMPT
+Finetune
+	Afinación fina
+Duplicate Sample
+	Duplicar sample
+New FM Instrument (OFM8)
+	Nuevo instrumento FM (OFM8)
+New PSG Instrument
+	Nuevo instrumento PSG
+Legacy FM Chips
+	Chips FM antiguos
+Import Sample
+	Importar sample
+Import Raw Sample
+	Importar sample sin formato
+This sample is not used by any instrument. Do you want to create a new instrument using this sample?
+	Ningún instrumento usa este sample. ¿Crear un instrumento nuevo con él?
+This will normalize all samples independently. Continue?
+	Se normalizarán todos los samples por separado. ¿Continuar?
+Normalize
+	Normalizar
+This will process all samples independently. Continue?
+	Se procesarán todos los samples por separado. ¿Continuar?
+DC Offset Removal
+	Quitar componente continua
+Crossfade requires a sample loop to work.
+	El fundido cruzado necesita un bucle en el sample.
+Crossfade requires the sample to have data before the loop start.
+	El fundido cruzado necesita datos antes del inicio del bucle.
+Plugin Automation
+	Automatización de plugins
+Step to next point
+	Salto al punto siguiente
+Linear to next point
+	Lineal hasta el punto siguiente
+Overwrite with effect
+	Sobrescribir con efecto
+Overwrite effect next to note
+	Sobrescribir el efecto junto a la nota
+Fill blanks with effect
+	Rellenar huecos con efecto
+Overwrite with PC note
+	Sobrescribir con nota PC
+Fill blanks with PC note
+	Rellenar huecos con nota PC
+Never change effect type
+	No cambiar nunca el tipo de efecto
+Add a plugin to a slot to automate its parameters.
+	Añade un plugin a un slot para automatizar sus parámetros.
+{} sample paths were relocated.
+	Se corrigieron {} rutas de samples.
+No matching sample names found.
+	No se encontraron nombres de sample coincidentes.
+Unable to load sample
+	No se puede cargar el sample
+(none)
+	(ninguno)
+Built-in patch: pick patch 0 to edit the registers.
+	Parche integrado: elige el parche 0 para editar los registros.
+Could not read the DPCM sample.
+	No se pudo leer el sample DPCM.
+The sample is {} bytes long; the chip plays at most {}, the rest is cut off.
+	El sample ocupa {} bytes; el chip reproduce {} como máximo y el resto se corta.
+Could not read the instrument file.
+	No se pudo leer el archivo de instrumento.
+This instrument type cannot be saved as .fti.
+	Este tipo de instrumento no se puede guardar como .fti.
+Could not write the instrument file.
+	No se pudo escribir el archivo de instrumento.
+Old style pattern context menu
+	Menú contextual de patrones clásico
+Check this option to hide unavailable items in the pattern editor context menu. Uncheck to grey-out unavailable items instead.
+	Oculta los elementos no disponibles del menú contextual del editor de patrones. Sin marcar, se muestran en gris.
+Compact VGM import
+	Importación VGM compacta
+Compact 2SF import
+	Importación 2SF compacta
+Compact SPC import
+	Importación SPC compacta
+Exact PT2/PT3 import (register log)
+	Importación PT2/PT3 exacta (registro del chip)
+Effect hints in pattern
+	Ayuda de efectos en el patrón
+Invalid slot.
+	Slot no válido.
+Invalid key data
+	Datos de tecla no válidos
+You need to say to which key you'd like to map this command to.
+	Indica la tecla a la que quieres asignar este comando.
+Shortcut Conflict
+	Conflicto de atajos
+OpenMPT style
+	Estilo OpenMPT
+Impulse Tracker style
+	Estilo Impulse Tracker
+Fast Tracker style
+	Estilo Fast Tracker
+Discard all custom changes and restore default key configuration?
+	¿Descartar todos los cambios y restaurar los atajos predeterminados?
+Macro -> Parameters
+	Macro -> Parámetros
+Only parameters 0 to 383 can be controlled using MIDI Macros. Use Parameter Control Events to automate higher parameters.
+	Las macros MIDI solo controlan los parámetros 0 a 383. Usa eventos de control de parámetros para los superiores.
+Controller Change
+	Cambio de controlador
+Polyphonic Aftertouch
+	Aftertouch polifónico
+Maximum amount of MIDI Mapping directives reached.
+	Se alcanzó el máximo de asignaciones MIDI.
+Unable to open sound device '{}': Invalid mixer settings.
+	No se puede abrir el dispositivo de sonido '{}': ajustes del mezclador no válidos.
+Unable to open sound device '{}': Could not find sound device.
+	No se puede abrir el dispositivo de sonido '{}': no se encontró.
+Unable to open sound device '{}': Device not available.
+	No se puede abrir el dispositivo de sonido '{}': no está disponible.
+Unable to open sound device '{}'.
+	No se puede abrir el dispositivo de sonido '{}'.
+At least one selected file was not a valid sound bank.
+	Al menos uno de los archivos no es un banco de sonidos válido.
+OpenFMT does not update itself. New versions are published on the project page.
+	OpenFMT no se actualiza solo. Las versiones nuevas se publican en la página del proyecto.
+[Update Available]
+	[Actualización disponible]
+Checking for updates... Done.
+	Buscando actualizaciones... Listo.
+Could not find help file
+	No se encontró el archivo de ayuda
+Entire Song
+	Toda la canción
+You only need slow render if you are experiencing dropped notes with a Kontakt based sampler with Direct-From-Disk enabled, or buggy plugins that use the system time for parameter automation.\nIt will make rendering *very* slow.\n\nAre you sure you want to enable slow render?
+	El renderizado lento solo hace falta si se pierden notas con un sampler Kontakt en modo Direct-From-Disk o con plugins defectuosos que usan la hora del sistema para la automatización.\nEl renderizado será *muy* lento.\n\n¿Seguro que quieres activarlo?
+This format has no timeline. All timeline segments and graphs will be removed.\nDo you want to continue?
+	Este formato no tiene línea de tiempo. Se quitarán todos sus segmentos y gráficos.\n¿Continuar?
+Warning
+	Advertencia
+Too many songs are open. Close some of them and try again.
+	Hay demasiadas canciones abiertas. Cierra algunas e inténtalo de nuevo.
+Chip instruments (YM2612, YM2151, PSG) can only be saved in the OpenMPT MPTM format.
+	Los instrumentos de chip (YM2612, YM2151, PSG) solo se guardan en el formato MPTM de OpenMPT.
+Could not open file for writing. Is it open in another application?
+	No se pudo abrir el archivo para escribir. ¿Está abierto en otra aplicación?
+Error while writing file!
+	¡Error al escribir el archivo!
+No patterns found!
+	¡No se encontraron patrones!
+Modern tempo mode needs to be enabled in order to edit tempo swing settings.
+	El swing de tempo solo se edita en el modo de tempo moderno.
+Macro exists for this parameter
+	Hay una macro para este parámetro
+Macro not assigned for this parameter
+	Sin macro para este parámetro
+Macro assigned for this parameter
+	Macro asignada a este parámetro
+Error: Unable to create template folder '{}'
+	Error: no se puede crear la carpeta de plantillas '{}'
+Convert to YM2151
+	Convertir a YM2151
+Convert to YM2612
+	Convertir a YM2612
+Convert to OPL3
+	Convertir a OPL3
+Convert to OFM8
+	Convertir a OFM8
+Convert to YM2414
+	Convertir a YM2414
+Rearrange Channels
+	Reordenar canales
+Out of memory!
+	¡Memoria insuficiente!
+Cannot duplicate sample - out of memory!
+	No se puede duplicar el sample: ¡memoria insuficiente!
+Convert existing samples to instruments first?
+	¿Convertir antes los samples existentes en instrumentos?
+Remove samples associated with an instrument if they are unused?
+	¿Quitar los samples del instrumento si no se usan?
+Removing instrument
+	Quitar instrumento
+No empty plugin slots are availabe.
+	No hay slots de plugin libres.
+Close driver
+	Cerrar el controlador
+Pause driver
+	Pausar el controlador
+Play silence
+	Reproducir silencio
+Unassigned
+	Sin asignar
+Sound card currently not available.
+	La tarjeta de sonido no está disponible ahora.
+Device currently unavailable.
+	El dispositivo no está disponible ahora.
+From Cursor Position
+	Desde el cursor
+From Start of Pattern
+	Desde el inicio del patrón
+Enabled
+	Activado
+Error!
+	¡Error!
+Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators.
+	Une el punto derecho de un operador con un punto izquierdo de otro o con Out. Arrastra sobre un lugar vacío para seleccionar varios operadores.
+Unable to write to file {}!
+	¡No se puede escribir en el archivo {}!
+This module does not use any OPL instruments.
+	Esta canción no usa instrumentos OPL.
+No OPL Instruments Found
+	No hay instrumentos OPL
+Invalid time signature!
+	¡Compás no válido!
+Note Properties - Row {}, Channel {}
+	Propiedades de la nota: fila {}, canal {}
+No Note
+	Sin nota
+Relative
+	Relativo
+Settings for Channel {}
+	Ajustes del canal {}
+Replace this occurrence?
+	¿Reemplazar esta aparición?
+Find/Replace
+	Buscar/Reemplazar
+note -1
+	nota -1
+note +1
+	nota +1
+-1 oct
+	-1 oct.
++1 oct
+	+1 oct.
+Other
+	Otros
+Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height
+	Espacio: tocar/pausa desde el cursor    F: seguir    Rueda: arriba/abajo    Mayús: izquierda/derecha    Ctrl: zoom    Alt: altura de teclas
+Unmute All
+	Activar todos
+Remove from Recent File List
+	Quitar de la lista de recientes
+Clear Recent File List
+	Vaciar la lista de recientes
+Use + Favorite to save a sound
+	Usa + Favorite para guardar un sonido
+Percent (%)
+	Porcentaje (%)
+Decibels (dB)
+	Decibelios (dB)
+Automatic Sample Trimmer - Song {} / {}
+	Recorte automático de samples: canción {} / {}
+No samples can be trimmed, because all samples are played in their full length.
+	No hay nada que recortar: todos los samples suenan enteros.
+Could not start the plugin {}. Check that its main audio inputs and outputs and, for instruments, note input are supported.
+	No se pudo iniciar el plugin {}. Comprueba que sus entradas y salidas de audio principales y, en los instrumentos, la entrada de notas sean compatibles.
+Built-in plugin
+	Plugin integrado
+No valid plugin was selected.
+	No se eligió ningún plugin válido.
+Scanning plugin...\n{}
+	Examinando plugin...\n{}
+Added {} new plugin{}.
+	Plugins nuevos añadidos: {1}.
+Properties
+	Propiedades
+Geometric
+	Geométrica
+Dialog encountered an error and needs to close
+	El diálogo encontró un error y se cerrará
+No tuning collection chosen
+	No se eligió ninguna colección de afinaciones
+Add tuning failed
+	No se pudo añadir la afinación
+Add GroupGeometric tuning
+	Añadir afinación geométrica por grupos
+Add Geometric tuning
+	Añadir afinación geométrica
+Add General tuning
+	Añadir afinación general
+Operation failed - No tuning file selected.
+	Error: no se eligió ningún archivo de afinación.
+Tuning - Incompatible export
+	Afinación: exportación incompatible
+Export failed
+	Error al exportar
+Unload tuning collection
+	Descargar colección de afinaciones
+For the time being Drag and Drop is only supported for tuning instances.
+	Por ahora solo se pueden arrastrar afinaciones sueltas.
+Copy here
+	Copiar aquí
+Oscilloscopes
+	Osciloscopios
+Unable to save file {}
+	No se puede guardar el archivo {}
+Add Channel
+	Añadir canal
+Split Pattern
+	Dividir patrón
+Transpose Channel
+	Transponer canal
+No channel removed - channel number already at minimum.
+	No se quitó ningún canal: ya está el mínimo.
+Remove channel
+	Quitar canal
+This affects all patterns, proceed?
+	Afecta a todos los patrones. ¿Continuar?
+Duplicate Channel
+	Duplicar canal
+Mute Channel
+	Silenciar canal
+Solo Channel
+	Solo del canal
+On Transition: Unmute
+	En la transición: activar
+On Transition: Mute
+	En la transición: silenciar
+On Transition: Unmute All
+	En la transición: activar todos
+On Transition: Solo
+	En la transición: solo
+Reset Channel
+	Restablecer canal
+Record Select
+	Elegir para grabar
+Split Record Select
+	Elegir para grabación dividida
+Show Row Play Time
+	Mostrar tiempo de la fila
+Select Channel
+	Seleccionar canal
+Select Pattern
+	Seleccionar patrón
+Grow selection
+	Ampliar selección
+Note Column
+	Columna de notas
+Plugin Column
+	Columna de plugin
+Volume Column
+	Columna de volumen
+Value Column
+	Columna de valor
+Effect Column
+	Columna de efectos
+Interpolate
+	Interpolar
+Clear Selection
+	Borrar selección
+Visualize Effect
+	Ver efecto en gráfico
+Transpose +1
+	Transponer +1
+Transpose -1
+	Transponer -1
+Transpose +12
+	Transponer +12
+Transpose -12
+	Transponer -12
+Effect Columns
+	Columnas de efectos
+Before this channel
+	Antes de este canal
+After this channel
+	Después de este canal
+Remove Channel
+	Quitar canal
+Remove this channel
+	Quitar este canal
+Choose channels to remove
+	Elegir canales para quitar
+Reset Channel Colours
+	Restablecer colores de canales
+Change Instrument
+	Cambiar instrumento
+Remove Instrument
+	Quitar instrumento
+Current Instrument
+	Instrumento actual
+Current Instrument (only change existing)
+	Instrumento actual (solo cambiar existentes)
+Change Plugin
+	Cambiar plugin
+Change Plugin Parameter
+	Cambiar parámetro del plugin
+Toggle Plugin Editor
+	Abrir/cerrar editor del plugin
+This instrument plays a single operator of YM2612 channel 3 and cannot be moved on its own.
+	Este instrumento toca un solo operador del canal 3 del YM2612 y no se puede pasar por separado.
+The YM2612 only has whole frequency multipliers: the others were approximated, and the sample tuning may have changed to match.
+	El YM2612 solo tiene multiplicadores de frecuencia enteros: los demás se aproximaron y la afinación del sample puede haber cambiado.
+The YM2151 has no SSG-EG: the operators that used it got the closest plain envelope.
+	El YM2151 no tiene SSG-EG: los operadores que lo usaban recibieron la envolvente simple más parecida.
+Delete Cue Point {}
+	Borrar marca {}
+Insert Cue Point at {}
+	Poner marca en {}
+Seconds
+	Segundos
+Set As Loop
+	Fijar como bucle
+Set As Sustain Loop
+	Fijar como bucle de sustain
+Send to New Sample Slot
+	Enviar a un slot nuevo
+Convert to Unidirectional Loop
+	Convertir en bucle unidireccional
+Convert to Sustain Loop
+	Convertir en bucle de sustain
+Convert to Unidirectional Sustain Loop
+	Convertir en bucle de sustain unidireccional
+Convert to Normal Loop
+	Convertir en bucle normal
+Slice at cue points
+	Cortar en las marcas
+Slice at grid
+	Cortar por la rejilla
+Convert to 8-bit
+	Convertir a 8 bits
+Convert to 16-bit
+	Convertir a 16 bits
+Mix Channels
+	Mezclar canales
+Left Channel
+	Canal izquierdo
+Right Channel
+	Canal derecho
+Split Sample
+	Dividir sample
+Convert to Mono
+	Convertir a mono
+Convert to Stereo
+	Convertir a estéreo
+Quick Fade
+	Fundido rápido
+Remove this sample?
+	¿Quitar este sample?
+Remove Sample
+	Quitar sample
+This will convert all samples to 8-bit. Continue?
+	Se convertirán todos los samples a 8 bits. ¿Continuar?
+8-Bit Conversion
+	Conversión a 8 bits
+MIDI Library
+	Biblioteca MIDI
+Drum Kits
+	Kits de batería
+plugin FX
+	FX del plugin
+Unable to browse to "{}"
+	No se puede abrir "{}"
+Replace the current orderlist?
+	¿Reemplazar la lista de orden actual?
+Open in Explorer
+	Abrir en el Explorador
+View Comments
+	Ver comentarios
+Rename Pattern
+	Renombrar patrón
+Set Pattern
+	Poner patrón
+Switch to Seqeuence
+	Cambiar a la secuencia
+Insert Sequence
+	Insertar secuencia
+Duplicate Sequence
+	Duplicar secuencia
+Delete Sequence
+	Eliminar secuencia
+Rename Sequence
+	Renombrar secuencia
+View Sample
+	Ver sample
+Play Sample
+	Reproducir sample
+Insert Sample
+	Insertar sample
+Delete Sample
+	Eliminar sample
+Rename Sample
+	Renombrar sample
+Mute Sample
+	Silenciar sample
+Solo Sample
+	Solo del sample
+Unmute all
+	Activar todos
+Set Path
+	Definir ruta
+Reload
+	Recargar
+Reload All
+	Recargar todo
+Find Missing Samples
+	Buscar samples que faltan
+View Instrument
+	Ver instrumento
+Insert Instrument
+	Insertar instrumento
+Delete Instrument
+	Eliminar instrumento
+Rename Instrument
+	Renombrar instrumento
+Mute Instrument
+	Silenciar instrumento
+Solo Instrument
+	Solo del instrumento
+Bypass All Plugins
+	Omitir todos los plugins
+Bypass All Effects
+	Omitir todos los efectos
+Delete Plugin
+	Eliminar plugin
+Map Instrument
+	Asignar instrumento
+Unmap Instrument
+	Quitar asignación
+Export MIDI Library
+	Exportar biblioteca MIDI
+Close Song
+	Cerrar canción
+Go to Instrument directory
+	Ir a la carpeta de instrumentos
+Go to Sample directory
+	Ir a la carpeta de samples
+Browse Song
+	Explorar canción
+Edit Song
+	Editar canción
+Play File
+	Reproducir archivo
+Remove this bank
+	Quitar este banco
+Show Directories in Sample Browser
+	Mostrar carpetas en el explorador de samples
+Show All Files
+	Mostrar todos los archivos
+Show Sound Files
+	Mostrar archivos de sonido
+Size
+	Tamaño
+Sort By
+	Ordenar por
+Maximum number of sequences reached.
+	Se alcanzó el máximo de secuencias.
+Maximum number of samples reached.
+	Se alcanzó el máximo de samples.
+Maximum number of instruments reached.
+	Se alcanzó el máximo de instrumentos.
+Could not locate the plugin bridge executable, which is required for running non-native plugins.
+	No se encontró el puente de plugins, necesario para los plugins de otra arquitectura.
+The shell plugin "{}" does not contain "{}".
+	El plugin contenedor "{}" no contiene "{}".
+No plugin path found!
+	¡No se encontró la ruta de plugins!
+Dark
+	Oscuro
+Light (Windows)
+	Claro (Windows)
+The new theme will be applied after restarting OpenFMT.
+	El tema nuevo se aplicará al reiniciar OpenFMT.
+Classic
+	Clásico
+Error: Rows per measure must be greater than or equal to rows per beat.
+	Error: las filas por compás deben ser iguales o más que las filas por pulso.
+Error: Rows per beat must be greater than 0 in modern tempo mode.
+	Error: las filas por pulso deben ser más de 0 en el modo de tempo moderno.
+New module type supports less channels than currently used, and reducing channel number is required. Continue?
+	El formato nuevo admite menos canales de los que se usan; hay que reducirlos. ¿Continuar?
+0: No sample
+	0: Sin sample
+Region {} to {} ({} of {})
+	Región {} a {} ({} de {})
+No active regions
+	Sin regiones activas
+Show this message again?
+	¿Volver a mostrar este mensaje?
+Don't Export
+	No exportar
+Melodic (any)
+	Melódico (cualquiera)
+Percussions
+	Percusión
+No Program Change
+	Sin cambio de programa
+No instruments have been selected for export. Would you still like to export the file?
+	No hay instrumentos elegidos para exportar. ¿Exportar el archivo de todos modos?
+Copy Names
+	Copiar nombres
+Paste Names
+	Pegar nombres
+Replace all {} names?
+	¿Reemplazar los {} nombres?
+Default ({})
+	Predeterminado ({})
+Oscilloscope in Channel Header
+	Osciloscopio en la cabecera del canal
+Quantize Settings
+	Ajustes de cuantización
+Split Pattern at Row {}
+	Dividir patrón en la fila {}

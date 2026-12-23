@@ -2359,8 +2359,8 @@ Select a segment to edit it
 	編集するセグメントを選んでください
 Pattern row
 	パターンの行
-Duplicate\tCtrl+D
-	複製\tCtrl+D
+Duplicate
+	複製
 Make Unique
 	独立させる
 Split Here
@@ -2371,8 +2371,8 @@ Stretch x2
 	2 倍に伸ばす
 Stretch x1/2
 	半分に縮める
-Delete\tDel
-	削除\tDel
+Delete
+	削除
 Segment name
 	セグメント名
 Not through these effects
@@ -2395,8 +2395,8 @@ New Automation Graph
 	新しいオートメーショングラフ
 New Graph for Last Touched
 	最後に触った項目のグラフ
-Paste at Cursor\tCtrl+V
-	カーソル位置に貼り付け\tCtrl+V
+Paste at Cursor
+	カーソル位置に貼り付け
 Effects
 	エフェクト
 Rename Track
@@ -2607,8 +2607,8 @@ Auto gain
 	自動ゲイン
 Show level
 	レベルを表示
-Full Screen	Esc
-	全画面\tEsc
+Full Screen
+	全画面
 Hide Oscilloscopes
 	スコープを隠す
 None
@@ -3095,3 +3095,769 @@ Find / Replace
 	検索 / 置換
 Estimate Song Length
 	曲の長さを計算
+Insert Row (Selection)
+	行を挿入（選択範囲）
+Insert Row (All Channels)
+	行を挿入（全チャンネル）
+Insert Row (Selection, Global)
+	行を挿入（選択範囲、全体）
+Insert Row (All Channels, Global)
+	行を挿入（全チャンネル、全体）
+Insert Rows (Selection)
+	行を挿入（選択範囲）
+Insert Rows (All Channels)
+	行を挿入（全チャンネル）
+Insert Rows (Selection, Global)
+	行を挿入（選択範囲、全体）
+Insert Rows (All Channels, Global)
+	行を挿入（全チャンネル、全体）
+Delete Row (Selection)
+	行を削除（選択範囲）
+Delete Row (All Channels)
+	行を削除（全チャンネル）
+Delete Row (Selection, Global)
+	行を削除（選択範囲、全体）
+Delete Row (All Channels, Global)
+	行を削除（全チャンネル、全体）
+Delete Rows (Selection)
+	行を削除（選択範囲）
+Delete Rows (All Channels)
+	行を削除（全チャンネル）
+Delete Rows (Selection, Global)
+	行を削除（選択範囲、全体）
+Delete Rows (All Channels, Global)
+	行を削除（全チャンネル、全体）
+Editing (recording) is disabled;  click here to enable it.
+	編集（録音）はオフです。ここをクリックするとオンになります。
+Components
+	コンポーネント
+Credits
+	クレジット
+License
+	ライセンス
+Resources
+	リソース
+Warning: Auto Save failed and has been disabled. Please:\n- Review your Auto Save paths\n- Check available disk space and filesystem access rights
+	自動保存に失敗したため、オフにしました。次を確認してください：\n- 自動保存の保存先\n- ディスクの空き容量とアクセス権
+default
+	既定
+Some of the samples used in the instrument have "Set Pan" enabled.
+	このインストゥルメントのサンプルには、独自のパンを持つものがあります。
+none
+	なし
+TFI files can only hold YM2612 instruments.
+	TFI ファイルに保存できるのは YM2612 インストゥルメントだけです。
+<new>
+	<新規>
+Valid characters in macros
+	マクロで使える文字
+Done.
+	完了。
+Scanned {} files, {} failed
+	{} ファイルを確認、{} 件失敗
+<empty slot>
+	<空きスロット>
+off
+	オフ
+You are about to replace the current MIDI library
+	現在の MIDI ライブラリを置き換えます
+keep
+	そのまま
+any
+	任意
+Manage
+	管理
+Add current
+	現在のものを追加
+Please save all modified modules before updating OpenFMT.
+	OpenFMT を更新する前に、変更した曲をすべて保存してください。
+Update Check is disabled. Do you want to check anyway?
+	更新の確認はオフです。それでも確認しますか？
+Not enough memory to install update.
+	更新をインストールするメモリが足りません。
+OpenFMT Update Error
+	OpenFMT 更新エラー
+Error installing update: {}
+	更新のインストール中にエラー：{}
+Error installing update.
+	更新のインストール中にエラーが発生しました。
+Could not understand the release information from GitHub.
+	GitHub のリリース情報を読み取れませんでした。
+You already have the latest version of OpenFMT.
+	OpenFMT は最新版です。
+always
+	常に
+daily
+	毎日
+weekly
+	毎週
+monthly
+	毎月
+never
+	しない
+Insert Row
+	行を挿入
+Insert Rows
+	行を挿入
+Delete Row
+	行を削除
+Delete Rows
+	行を削除
+Trim
+	切り取り
+You need to assign an instrument to this plugin before you can play notes from here.\nCreate a new instrument and assign this plugin to the instrument?
+	ここからノートを鳴らすには、このプラグインにインストゥルメントを割り当てる必要があります。\n新しいインストゥルメントを作って割り当てますか？
+Enable FX
+	FX をオン
+Disable FX
+	FX をオフ
+Cancel All
+	すべてキャンセル
+Remove samples associated with unused instruments?
+	未使用インストゥルメントのサンプルを削除しますか？
+Removing unused instruments
+	未使用インストゥルメントの削除
+Do you want to reorganize the remaining instruments?
+	残りのインストゥルメントを並べ直しますか？
+OpenMPT will convert the module to IT format and reset all song, sample and instrument attributes to default values. Continue?
+	曲を IT 形式に変換し、曲・サンプル・インストゥルメントの属性をすべて既定値に戻します。続けますか？
+Resetting variables
+	変数のリセット
+Built-in (small)
+	内蔵（小）
+Built-in (large)
+	内蔵（大）
+Built-in (small, x2)
+	内蔵（小、x2）
+Built-in (large, x2)
+	内蔵（大、x2）
+Built-in (small, x3)
+	内蔵（小、x3）
+Built-in (large, x3)
+	内蔵（大、x3）
+Choose a Colour Scheme
+	配色を選択
+OpenMPT (Default)
+	OpenMPT（既定）
+Error: Primary highlight must be greater than or equal secondary highlight.
+	エラー：主強調は副強調以上でなければなりません。
+You need to restart OpenMPT for the new DPI-awareness setting to take effect.
+	新しい DPI 設定は OpenFMT の再起動後に有効になります。
+Colour: {}% red, {}% green, {}% blue
+	色：赤 {}%、緑 {}%、青 {}%
+Show Context (Right-Click) Menu
+	コンテキストメニューを表示（右クリック）
+Show Channel Context (Right-Click) Menu
+	チャンネルのコンテキストメニューを表示（右クリック）
+Show Channel Plugin Context (Right-Click) Menu
+	チャンネルプラグインのコンテキストメニューを表示（右クリック）
+Open Context Menu
+	コンテキストメニューを開く
+The following problems have been encountered while trying to load the key binding file {}:\n{}
+	キー割り当てファイル {} の読み込みで問題が見つかりました：\n{}
+Can't open key bindings file {} for reading. Default key bindings will be used.
+	キー割り当てファイル {} を読めません。既定の割り当てを使います。
+Tuning {} was not found. Setting to default tuning.
+	音律 {} が見つかりません。既定の音律を使います。
+OpenMPT IT behaviour
+	OpenMPT の IT 動作
+Finetune
+	微調律
+Duplicate Sample
+	サンプルを複製
+New FM Instrument (OFM8)
+	新しい FM インストゥルメント (OFM8)
+New PSG Instrument
+	新しい PSG インストゥルメント
+Legacy FM Chips
+	旧 FM チップ
+Import Sample
+	サンプルをインポート
+Import Raw Sample
+	RAW サンプルをインポート
+This sample is not used by any instrument. Do you want to create a new instrument using this sample?
+	このサンプルはどのインストゥルメントでも使われていません。これで新しいインストゥルメントを作りますか？
+This will normalize all samples independently. Continue?
+	すべてのサンプルを個別に正規化します。続けますか？
+Normalize
+	正規化
+This will process all samples independently. Continue?
+	すべてのサンプルを個別に処理します。続けますか？
+DC Offset Removal
+	DC オフセットの除去
+Crossfade requires a sample loop to work.
+	クロスフェードにはサンプルのループが必要です。
+Crossfade requires the sample to have data before the loop start.
+	クロスフェードにはループ開始前のデータが必要です。
+Plugin Automation
+	プラグインのオートメーション
+Step to next point
+	次の点へジャンプ
+Linear to next point
+	次の点まで直線
+Overwrite with effect
+	エフェクトで上書き
+Overwrite effect next to note
+	ノート横のエフェクトを上書き
+Fill blanks with effect
+	空きをエフェクトで埋める
+Overwrite with PC note
+	PC ノートで上書き
+Fill blanks with PC note
+	空きを PC ノートで埋める
+Never change effect type
+	エフェクトの種類を変えない
+Add a plugin to a slot to automate its parameters.
+	パラメーターを自動化するには、スロットにプラグインを追加してください。
+{} sample paths were relocated.
+	{} 個のサンプルのパスを修正しました。
+No matching sample names found.
+	一致するサンプル名がありません。
+Unable to load sample
+	サンプルを読み込めません
+(none)
+	（なし）
+Built-in patch: pick patch 0 to edit the registers.
+	内蔵パッチ：レジスターを編集するにはパッチ 0 を選んでください。
+Could not read the DPCM sample.
+	DPCM サンプルを読み込めませんでした。
+The sample is {} bytes long; the chip plays at most {}, the rest is cut off.
+	サンプルは {} バイトですが、チップが鳴らせるのは最大 {} バイトで、残りは切り捨てられます。
+Could not read the instrument file.
+	インストゥルメントファイルを読み込めませんでした。
+This instrument type cannot be saved as .fti.
+	この種類のインストゥルメントは .fti で保存できません。
+Could not write the instrument file.
+	インストゥルメントファイルを書き込めませんでした。
+Old style pattern context menu
+	旧式のパターンコンテキストメニュー
+Check this option to hide unavailable items in the pattern editor context menu. Uncheck to grey-out unavailable items instead.
+	パターンエディターのコンテキストメニューで、使えない項目を隠します。オフのときは灰色で表示します。
+Compact VGM import
+	VGM の簡潔インポート
+Compact 2SF import
+	2SF の簡潔インポート
+Compact SPC import
+	SPC の簡潔インポート
+Exact PT2/PT3 import (register log)
+	PT2/PT3 の正確インポート（レジスターログ）
+Effect hints in pattern
+	パターン内のエフェクト説明
+Invalid slot.
+	無効なスロットです。
+Invalid key data
+	無効なキーデータ
+You need to say to which key you'd like to map this command to.
+	このコマンドを割り当てるキーを指定してください。
+Shortcut Conflict
+	ショートカットの重複
+OpenMPT style
+	OpenMPT 風
+Impulse Tracker style
+	Impulse Tracker 風
+Fast Tracker style
+	Fast Tracker 風
+Discard all custom changes and restore default key configuration?
+	変更をすべて破棄し、既定のキー割り当てに戻しますか？
+Macro -> Parameters
+	マクロ -> パラメーター
+Only parameters 0 to 383 can be controlled using MIDI Macros. Use Parameter Control Events to automate higher parameters.
+	MIDI マクロで操作できるのはパラメーター 0～383 だけです。それ以上はパラメーターコントロールイベントを使ってください。
+Controller Change
+	コントロールチェンジ
+Polyphonic Aftertouch
+	ポリフォニックアフタータッチ
+Maximum amount of MIDI Mapping directives reached.
+	MIDI マッピングが上限に達しました。
+Unable to open sound device '{}': Invalid mixer settings.
+	サウンドデバイス「{}」を開けません：ミキサー設定が無効です。
+Unable to open sound device '{}': Could not find sound device.
+	サウンドデバイス「{}」を開けません：デバイスが見つかりません。
+Unable to open sound device '{}': Device not available.
+	サウンドデバイス「{}」を開けません：デバイスを使用できません。
+Unable to open sound device '{}'.
+	サウンドデバイス「{}」を開けません。
+At least one selected file was not a valid sound bank.
+	選んだファイルに有効なサウンドバンクでないものがあります。
+OpenFMT does not update itself. New versions are published on the project page.
+	OpenFMT は自動更新しません。新しい版はプロジェクトのページで公開されます。
+[Update Available]
+	[更新あり]
+Checking for updates... Done.
+	更新の確認... 完了。
+Could not find help file
+	ヘルプファイルが見つかりません
+Entire Song
+	曲全体
+You only need slow render if you are experiencing dropped notes with a Kontakt based sampler with Direct-From-Disk enabled, or buggy plugins that use the system time for parameter automation.\nIt will make rendering *very* slow.\n\nAre you sure you want to enable slow render?
+	低速レンダリングが必要なのは、Direct-From-Disk を使う Kontakt 系サンプラーでノートが抜ける場合や、オートメーションにシステム時刻を使う不具合のあるプラグインの場合だけです。\nレンダリングは*非常に*遅くなります。\n\n本当にオンにしますか？
+This format has no timeline. All timeline segments and graphs will be removed.\nDo you want to continue?
+	この形式にはタイムラインがありません。タイムラインのセグメントとグラフはすべて削除されます。\n続けますか？
+Warning
+	警告
+Too many songs are open. Close some of them and try again.
+	開いている曲が多すぎます。いくつか閉じてからやり直してください。
+Chip instruments (YM2612, YM2151, PSG) can only be saved in the OpenMPT MPTM format.
+	チップのインストゥルメント（YM2612、YM2151、PSG）は OpenMPT の MPTM 形式でのみ保存できます。
+Could not open file for writing. Is it open in another application?
+	書き込み用にファイルを開けませんでした。ほかのアプリで開いていませんか？
+Error while writing file!
+	ファイルの書き込みエラー！
+No patterns found!
+	パターンが見つかりません！
+Modern tempo mode needs to be enabled in order to edit tempo swing settings.
+	テンポスイングはモダンテンポモードでのみ編集できます。
+Macro exists for this parameter
+	このパラメーターのマクロがあります
+Macro not assigned for this parameter
+	このパラメーターのマクロはありません
+Macro assigned for this parameter
+	このパラメーターにマクロを割り当てました
+Error: Unable to create template folder '{}'
+	エラー：テンプレートフォルダー「{}」を作れません
+Convert to YM2151
+	YM2151 に変換
+Convert to YM2612
+	YM2612 に変換
+Convert to OPL3
+	OPL3 に変換
+Convert to OFM8
+	OFM8 に変換
+Convert to YM2414
+	YM2414 に変換
+Rearrange Channels
+	チャンネルの並べ替え
+Out of memory!
+	メモリが足りません！
+Cannot duplicate sample - out of memory!
+	サンプルを複製できません：メモリ不足です！
+Convert existing samples to instruments first?
+	先に既存のサンプルをインストゥルメントに変換しますか？
+Remove samples associated with an instrument if they are unused?
+	インストゥルメントのサンプルが未使用なら削除しますか？
+Removing instrument
+	インストゥルメントの削除
+No empty plugin slots are availabe.
+	空きプラグインスロットがありません。
+Close driver
+	ドライバーを閉じる
+Pause driver
+	ドライバーを一時停止
+Play silence
+	無音を再生
+Unassigned
+	未割り当て
+Sound card currently not available.
+	サウンドカードは現在使用できません。
+Device currently unavailable.
+	デバイスは現在使用できません。
+From Cursor Position
+	カーソル位置から
+From Start of Pattern
+	パターンの先頭から
+Enabled
+	オン
+Error!
+	エラー！
+Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators.
+	オペレーター右側の点を、別のオペレーター左側の点か Out につなぎます。空いた場所をドラッグすると複数選択できます。
+Unable to write to file {}!
+	ファイル {} に書き込めません！
+This module does not use any OPL instruments.
+	この曲は OPL インストゥルメントを使っていません。
+No OPL Instruments Found
+	OPL インストゥルメントなし
+Invalid time signature!
+	拍子が無効です！
+Note Properties - Row {}, Channel {}
+	ノートのプロパティ - 行 {}、チャンネル {}
+No Note
+	ノートなし
+Relative
+	相対
+Settings for Channel {}
+	チャンネル {} の設定
+Replace this occurrence?
+	この箇所を置換しますか？
+Find/Replace
+	検索と置換
+note -1
+	ノート -1
+note +1
+	ノート +1
+-1 oct
+	-1 オクターブ
++1 oct
+	+1 オクターブ
+Plugin -1
+	プラグイン -1
+Plugin +1
+	プラグイン +1
+Other
+	その他
+Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height
+	Space：カーソルから再生/一時停止    F：追従    ホイール：上下    Shift：左右    Ctrl：拡大縮小    Alt：鍵盤の高さ
+Unmute All
+	すべてのミュートを解除
+Remove from Recent File List
+	最近使ったファイルから削除
+Clear Recent File List
+	最近使ったファイルの一覧を消去
+Use + Favorite to save a sound
+	+ Favorite で音色を保存できます
+Percent (%)
+	パーセント (%)
+Decibels (dB)
+	デシベル (dB)
+Automatic Sample Trimmer - Song {} / {}
+	サンプルの自動切り取り - 曲 {} / {}
+No samples can be trimmed, because all samples are played in their full length.
+	すべてのサンプルが全長で鳴るため、切り取れるものはありません。
+Could not start the plugin {}. Check that its main audio inputs and outputs and, for instruments, note input are supported.
+	プラグイン {} を起動できませんでした。メインの音声入出力と、音源の場合はノート入力に対応しているか確認してください。
+Built-in plugin
+	内蔵プラグイン
+No valid plugin was selected.
+	有効なプラグインが選ばれていません。
+Scanning plugin...\n{}
+	プラグインを確認中...\n{}
+Added {} new plugin{}.
+	新しいプラグインを {1} 個追加しました。
+Properties
+	プロパティ
+Geometric
+	等比
+Dialog encountered an error and needs to close
+	ダイアログでエラーが起きたため閉じます
+No tuning collection chosen
+	音律コレクションが選ばれていません
+Add tuning failed
+	音律を追加できませんでした
+Add GroupGeometric tuning
+	グループ等比音律を追加
+Add Geometric tuning
+	等比音律を追加
+Add General tuning
+	一般音律を追加
+Operation failed - No tuning file selected.
+	失敗しました：音律ファイルが選ばれていません。
+Tuning - Incompatible export
+	音律 - 互換性のない書き出し
+Export failed
+	書き出しに失敗しました
+Unload tuning collection
+	音律コレクションを閉じる
+For the time being Drag and Drop is only supported for tuning instances.
+	今のところドラッグできるのは個々の音律だけです。
+Copy here
+	ここにコピー
+Oscilloscopes
+	オシロスコープ
+Unable to save file {}
+	ファイル {} を保存できません
+Add Channel
+	チャンネルを追加
+Split Pattern
+	パターンを分割
+Transpose Channel
+	チャンネルを移調
+No channel removed - channel number already at minimum.
+	チャンネルは削除されませんでした：すでに最小数です。
+Remove channel
+	チャンネルを削除
+This affects all patterns, proceed?
+	すべてのパターンに影響します。続けますか？
+Duplicate Channel
+	チャンネルを複製
+Mute Channel
+	チャンネルをミュート
+Solo Channel
+	チャンネルをソロ
+On Transition: Unmute
+	切り替え時：ミュート解除
+On Transition: Mute
+	切り替え時：ミュート
+On Transition: Unmute All
+	切り替え時：すべてミュート解除
+On Transition: Solo
+	切り替え時：ソロ
+Reset Channel
+	チャンネルをリセット
+Record Select
+	録音対象にする
+Split Record Select
+	分割録音の対象にする
+Show Row Play Time
+	行の再生時刻を表示
+Select Channel
+	チャンネルを選択
+Select Pattern
+	パターンを選択
+Grow selection
+	選択範囲を伸ばす
+Note Column
+	ノート列
+Plugin Column
+	プラグイン列
+Volume Column
+	音量列
+Value Column
+	値の列
+Effect Column
+	エフェクト列
+Interpolate
+	補間
+Clear Selection
+	選択範囲を消去
+Visualize Effect
+	エフェクトをグラフで表示
+Transpose +1
+	移調 +1
+Transpose -1
+	移調 -1
+Transpose +12
+	移調 +12
+Transpose -12
+	移調 -12
+Effect Columns
+	エフェクト列の数
+Before this channel
+	このチャンネルの前
+After this channel
+	このチャンネルの後
+Remove Channel
+	チャンネルを削除
+Remove this channel
+	このチャンネルを削除
+Choose channels to remove
+	削除するチャンネルを選択
+Reset Channel Colours
+	チャンネルの色をリセット
+Change Instrument
+	インストゥルメントを変更
+Remove Instrument
+	インストゥルメントを外す
+Current Instrument
+	現在のインストゥルメント
+Current Instrument (only change existing)
+	現在のインストゥルメント（既存のみ変更）
+Change Plugin
+	プラグインを変更
+Change Plugin Parameter
+	プラグインのパラメーターを変更
+Toggle Plugin Editor
+	プラグインエディターの表示切り替え
+This instrument plays a single operator of YM2612 channel 3 and cannot be moved on its own.
+	このインストゥルメントは YM2612 チャンネル 3 の 1 オペレーターだけを鳴らすため、単独では移せません。
+The YM2612 only has whole frequency multipliers: the others were approximated, and the sample tuning may have changed to match.
+	YM2612 の周波数倍率は整数だけです。ほかの値は近い値になり、サンプルの調律も変わった可能性があります。
+The YM2151 has no SSG-EG: the operators that used it got the closest plain envelope.
+	YM2151 には SSG-EG がありません。使っていたオペレーターには最も近い通常のエンベロープを設定しました。
+Delete Cue Point {}
+	キューポイント {} を削除
+Insert Cue Point at {}
+	{} にキューポイントを挿入
+Seconds
+	秒
+Set As Loop
+	ループに設定
+Set As Sustain Loop
+	サステインループに設定
+Send to New Sample Slot
+	新しいサンプルスロットへ送る
+Convert to Unidirectional Loop
+	一方向ループに変換
+Convert to Sustain Loop
+	サステインループに変換
+Convert to Unidirectional Sustain Loop
+	一方向サステインループに変換
+Convert to Normal Loop
+	通常ループに変換
+Slice at cue points
+	キューポイントで分割
+Slice at grid
+	グリッドで分割
+Convert to 8-bit
+	8 ビットに変換
+Convert to 16-bit
+	16 ビットに変換
+Mix Channels
+	チャンネルをミックス
+Left Channel
+	左チャンネル
+Right Channel
+	右チャンネル
+Split Sample
+	サンプルを分割
+Convert to Mono
+	モノラルに変換
+Convert to Stereo
+	ステレオに変換
+Quick Fade
+	クイックフェード
+Remove this sample?
+	このサンプルを削除しますか？
+Remove Sample
+	サンプルを削除
+This will convert all samples to 8-bit. Continue?
+	すべてのサンプルを 8 ビットに変換します。続けますか？
+8-Bit Conversion
+	8 ビット変換
+MIDI Library
+	MIDI ライブラリ
+Drum Kits
+	ドラムキット
+plugin FX
+	プラグイン FX
+Unable to browse to "{}"
+	「{}」を開けません
+Replace the current orderlist?
+	現在のオーダーリストを置き換えますか？
+Open in Explorer
+	エクスプローラーで開く
+View Comments
+	コメントを表示
+Rename Pattern
+	パターン名を変更
+Set Pattern
+	パターンを設定
+Switch to Seqeuence
+	シーケンスに切り替え
+Insert Sequence
+	シーケンスを挿入
+Duplicate Sequence
+	シーケンスを複製
+Delete Sequence
+	シーケンスを削除
+Rename Sequence
+	シーケンス名を変更
+View Sample
+	サンプルを表示
+Play Sample
+	サンプルを再生
+Insert Sample
+	サンプルを挿入
+Delete Sample
+	サンプルを削除
+Rename Sample
+	サンプル名を変更
+Mute Sample
+	サンプルをミュート
+Solo Sample
+	サンプルをソロ
+Unmute all
+	すべてのミュートを解除
+Set Path
+	パスを設定
+Reload
+	再読み込み
+Reload All
+	すべて再読み込み
+Find Missing Samples
+	見つからないサンプルを探す
+View Instrument
+	インストゥルメントを表示
+Insert Instrument
+	インストゥルメントを挿入
+Delete Instrument
+	インストゥルメントを削除
+Rename Instrument
+	インストゥルメント名を変更
+Mute Instrument
+	インストゥルメントをミュート
+Solo Instrument
+	インストゥルメントをソロ
+Bypass All Plugins
+	すべてのプラグインをバイパス
+Bypass All Effects
+	すべてのエフェクトをバイパス
+Delete Plugin
+	プラグインを削除
+Map Instrument
+	インストゥルメントを割り当て
+Unmap Instrument
+	割り当てを解除
+Export MIDI Library
+	MIDI ライブラリを書き出す
+Close Song
+	曲を閉じる
+Go to Instrument directory
+	インストゥルメントのフォルダーへ
+Go to Sample directory
+	サンプルのフォルダーへ
+Browse Song
+	曲の中身を見る
+Edit Song
+	曲を編集
+Play File
+	ファイルを再生
+Remove this bank
+	このバンクを削除
+Show Directories in Sample Browser
+	サンプルブラウザーにフォルダーを表示
+Show All Files
+	すべてのファイルを表示
+Show Sound Files
+	音声ファイルを表示
+Size
+	サイズ
+Sort By
+	並べ替え
+Maximum number of sequences reached.
+	シーケンス数が上限に達しました。
+Maximum number of samples reached.
+	サンプル数が上限に達しました。
+Maximum number of instruments reached.
+	インストゥルメント数が上限に達しました。
+Could not locate the plugin bridge executable, which is required for running non-native plugins.
+	プラグインブリッジが見つかりません。別アーキテクチャのプラグインに必要です。
+The shell plugin "{}" does not contain "{}".
+	シェルプラグイン「{}」に「{}」は含まれていません。
+No plugin path found!
+	プラグインのパスが見つかりません！
+Dark
+	ダーク
+Light (Windows)
+	ライト (Windows)
+The new theme will be applied after restarting OpenFMT.
+	新しいテーマは OpenFMT の再起動後に適用されます。
+Classic
+	クラシック
+Error: Rows per measure must be greater than or equal to rows per beat.
+	エラー：小節あたりの行数は拍あたりの行数以上でなければなりません。
+Error: Rows per beat must be greater than 0 in modern tempo mode.
+	エラー：モダンテンポモードでは拍あたりの行数を 1 以上にしてください。
+New module type supports less channels than currently used, and reducing channel number is required. Continue?
+	新しい形式のチャンネル数は現在の使用数より少ないため、チャンネルを減らす必要があります。続けますか？
+0: No sample
+	0：サンプルなし
+Region {} to {} ({} of {})
+	範囲 {}～{}（{} / {}）
+No active regions
+	有効な範囲なし
+Show this message again?
+	このメッセージを次回も表示しますか？
+Don't Export
+	書き出さない
+Melodic (any)
+	メロディー（任意）
+Percussions
+	打楽器
+No Program Change
+	プログラムチェンジなし
+No instruments have been selected for export. Would you still like to export the file?
+	書き出すインストゥルメントが選ばれていません。それでもファイルを書き出しますか？
+Copy Names
+	名前をコピー
+Paste Names
+	名前を貼り付け
+Replace all {} names?
+	{} 個の名前をすべて置き換えますか？
+Default ({})
+	既定（{}）
+Oscilloscope in Channel Header
+	チャンネルヘッダーにオシロスコープ
+Quantize Settings
+	クオンタイズ設定
+Split Pattern at Row {}
+	行 {} でパターンを分割

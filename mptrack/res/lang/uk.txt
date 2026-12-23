@@ -1947,8 +1947,8 @@ Disable FX
 	Вимкнути FX
 Cancel All
 	Скасувати все
-Full Screen	Esc
-	На весь екран	Esc
+Full Screen
+	На весь екран
 Hide Oscilloscopes
 	Сховати осцилографи
 Remove all unused patterns and rearrange them.
@@ -2627,8 +2627,8 @@ Channel {}   Row {}   {} %   |   Drag to move, right-click to delete
 	Канал {}   Рядок {}   {} %   |   Тягніть, щоб пересунути, права кнопка — видалити
 Param Control
 	Керування параметром
-Pat: {}\tChn: {}\tRow: {}\tVal: {} ({}) [{}]
-	Пат.: {}\tКан.: {}\tРяд.: {}\tЗнач.: {} ({}) [{}]
+Pat: {}
+	Пат.: {}
 Add a plugin to a slot to automate its parameters.
 	Додайте плагін у слот, щоб автоматизувати його параметри.
 Every channel is occupied on this row. Add a channel for automation.
@@ -4401,8 +4401,6 @@ Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy. 
 	Клацання: додати ноту.  Права кнопка: стерти.  Ctrl+тягнути: виділити.  Shift+тягнути: копія.  Alt: без сітки.
 Pattern row
 	Рядок патерна
-Duplicate\tCtrl+D
-	Копія\tCtrl+D
 Make Unique
 	Зробити окремим
 Split Here
@@ -4413,8 +4411,8 @@ Stretch x2
 	Розтягнути x2
 Stretch x1/2
 	Розтягнути x1/2
-Delete\tDel
-	Видалити\tDel
+Delete
+	Видалити
 Segment name
 	Ім'я сегмента
 Not through these effects
@@ -4437,8 +4435,8 @@ New Automation Graph
 	Графік автоматизації
 New Graph for Last Touched
 	Графік для останнього параметра
-Paste at Cursor\tCtrl+V
-	Вставити на курсор\tCtrl+V
+Paste at Cursor
+	Вставити на курсор
 Effects
 	Ефекти
 Rename Track
@@ -4719,8 +4717,6 @@ Insert
 	(виділене, усюди)
 (All Channels, Global)
 	(усі канали, усюди)
-Delete
-	Видалити
 Show Row Play Time
 	Час цього рядка
 Split Pattern at Row {}
@@ -4881,26 +4877,26 @@ Set As Sustain Loop
 	Зробити петлею утримання
 Send to New Sample Slot
 	У новий слот семпла
-Set Loop Start to:\t{}
-	Початок петлі:\t{}
-Set Loop End to:\t{}
-	Кінець петлі:\t{}
+Set Loop Start to:
+	Початок петлі:
+Set Loop End to:
+	Кінець петлі:
 Convert to Unidirectional Loop
 	Зробити петлю односторонньою
 Convert to Sustain Loop
 	Перетворити на петлю утримання
-Set Sustain Start to:\t{}
-	Початок утримання:\t{}
-Set Sustain End to:\t{}
-	Кінець утримання:\t{}
+Set Sustain Start to:
+	Початок утримання:
+Set Sustain End to:
+	Кінець утримання:
 Convert to Unidirectional Sustain Loop
 	Зробити петлю утримання односторонньою
 Convert to Normal Loop
 	Перетворити на звичайну петлю
 Cue {}: {}
 	Мітка {}: {}
-Set Sample Cue to:\t{}
-	Мітка:\t{}
+Set Sample Cue to:
+	Мітка:
 Convert to 8-bit
 	Перевести у 8 біт
 Convert to 16-bit
@@ -5713,3 +5709,227 @@ Smooth: voice, chords, mixes
 	Рівний: голос, акорди, мікси
 Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)
 	Літери й MIDI-клавіші вводять ноти: по кроках, а під час гри пісні — наживо (K, Esc)
+Insert Row (Selection)
+	Вставити рядок (виділення)
+Insert Row (All Channels)
+	Вставити рядок (усі канали)
+Insert Row (Selection, Global)
+	Вставити рядок (виділення, скрізь)
+Insert Row (All Channels, Global)
+	Вставити рядок (усі канали, скрізь)
+Insert Rows (Selection)
+	Вставити рядки (виділення)
+Insert Rows (All Channels)
+	Вставити рядки (усі канали)
+Insert Rows (Selection, Global)
+	Вставити рядки (виділення, скрізь)
+Insert Rows (All Channels, Global)
+	Вставити рядки (усі канали, скрізь)
+Delete Row (Selection)
+	Видалити рядок (виділення)
+Delete Row (All Channels)
+	Видалити рядок (усі канали)
+Delete Row (Selection, Global)
+	Видалити рядок (виділення, скрізь)
+Delete Row (All Channels, Global)
+	Видалити рядок (усі канали, скрізь)
+Delete Rows (Selection)
+	Видалити рядки (виділення)
+Delete Rows (All Channels)
+	Видалити рядки (усі канали)
+Delete Rows (Selection, Global)
+	Видалити рядки (виділення, скрізь)
+Delete Rows (All Channels, Global)
+	Видалити рядки (усі канали, скрізь)
+Components
+	Компоненти
+Credits
+	Автори
+License
+	Ліцензія
+Resources
+	Ресурси
+Warning: Auto Save failed and has been disabled. Please:\n- Review your Auto Save paths\n- Check available disk space and filesystem access rights
+	Автозбереження не вдалося й вимкнено. Перевірте:\n- шляхи автозбереження\n- місце на диску та права доступу
+default
+	за замовчуванням
+Some of the samples used in the instrument have "Set Pan" enabled.
+	У деяких семплів інструмента ввімкнено власну панораму.
+none
+	немає
+TFI files can only hold YM2612 instruments.
+	У TFI зберігаються лише інструменти YM2612.
+<new>
+	<новий>
+Valid characters in macros
+	Допустимі символи макросів
+Done.
+	Готово.
+Scanned {} files, {} failed
+	Перевірено файлів: {}, з помилкою: {}
+<empty slot>
+	<порожній слот>
+off
+	вимк.
+You are about to replace the current MIDI library
+	Поточну бібліотеку MIDI буде замінено
+keep
+	не змінювати
+any
+	будь-яка
+Manage
+	Керування
+Add current
+	Додати поточний
+Please save all modified modules before updating OpenFMT.
+	Збережіть змінені пісні перед оновленням OpenFMT.
+Update Check is disabled. Do you want to check anyway?
+	Перевірку оновлень вимкнено. Усе одно перевірити?
+Not enough memory to install update.
+	Не вистачає пам'яті для встановлення оновлення.
+OpenFMT Update Error
+	Помилка оновлення OpenFMT
+Error installing update: {}
+	Помилка встановлення оновлення: {}
+Error installing update.
+	Помилка встановлення оновлення.
+Could not understand the release information from GitHub.
+	Не вдалося розібрати відомості про випуск із GitHub.
+You already have the latest version of OpenFMT.
+	Встановлено останню версію OpenFMT.
+always
+	завжди
+daily
+	щодня
+weekly
+	щотижня
+monthly
+	щомісяця
+never
+	ніколи
+Show Context (Right-Click) Menu
+	Показати контекстне меню (правий клац)
+Open Context Menu
+	Відкрити контекстне меню
+The following problems have been encountered while trying to load the key binding file {}:\n{}
+	Під час завантаження файлу клавіш {} виникли проблеми:\n{}
+Can't open key bindings file {} for reading. Default key bindings will be used.
+	Не вдалося прочитати файл клавіш {}. Буде використано стандартні клавіші.
+Finetune
+	Підлаштування
+Duplicate Sample
+	Дублювати семпл
+Unable to load sample
+	Не вдалося завантажити семпл
+Macro -> Parameters
+	Макрос -> Параметри
+Only parameters 0 to 383 can be controlled using MIDI Macros. Use Parameter Control Events to automate higher parameters.
+	MIDI-макроси керують лише параметрами 0–383. Для вищих використовуйте події керування параметром.
+Could not find help file
+	Не знайдено файл довідки
+This format has no timeline. All timeline segments and graphs will be removed.\nDo you want to continue?
+	У цьому форматі немає таймлайна. Усі його сегменти та графіки буде видалено.\nПродовжити?
+Warning
+	Попередження
+Error!
+	Помилка!
+Other
+	Інше
+Could not start the plugin {}. Check that its main audio inputs and outputs and, for instruments, note input are supported.
+	Не вдалося запустити плагін {}. Перевірте, чи підтримуються його основні аудіовходи й виходи, а для інструментів — введення нот.
+Built-in plugin
+	Вбудований плагін
+No valid plugin was selected.
+	Не вибрано придатного плагіна.
+Scanning plugin...\n{}
+	Перевірка плагіна...\n{}
+Added {} new plugin{}.
+	Додано нових плагінів: {1}.
+Geometric
+	Геометричний
+Dialog encountered an error and needs to close
+	У вікні сталася помилка, його буде закрито
+No tuning collection chosen
+	Не вибрано колекцію строїв
+Add tuning failed
+	Не вдалося додати стрій
+Add GroupGeometric tuning
+	Додати груповий геометричний стрій
+Add Geometric tuning
+	Додати геометричний стрій
+Add General tuning
+	Додати загальний стрій
+Operation failed - No tuning file selected.
+	Не вдалося: не вибрано файл строю.
+Tuning - Incompatible export
+	Стрій — несумісний експорт
+Export failed
+	Експорт не вдався
+Unload tuning collection
+	Вивантажити колекцію строїв
+For the time being Drag and Drop is only supported for tuning instances.
+	Поки що перетягувати можна лише окремі строї.
+Copy here
+	Копіювати сюди
+Split Pattern
+	Розділити патерн
+Grow selection
+	Розтягнути виділення
+Transpose +1
+	Транспонувати +1
+Transpose -1
+	Транспонувати -1
+Choose channels to remove
+	Вибрати канали для видалення
+Slice at cue points
+	Розрізати за мітками
+Slice at grid
+	Розрізати за сіткою
+Convert to Stereo
+	Перетворити на стерео
+Quick Fade
+	Швидке згасання
+View Comments
+	Показати коментарі
+Could not locate the plugin bridge executable, which is required for running non-native plugins.
+	Не знайдено міст плагінів; без нього плагіни іншої архітектури не працюють.
+The shell plugin "{}" does not contain "{}".
+	Плагін-контейнер «{}» не містить «{}».
+No plugin path found!
+	Не знайдено шлях до плагінів!
+Dark
+	Темна
+Light (Windows)
+	Світла (Windows)
+The new theme will be applied after restarting OpenFMT.
+	Нова тема з’явиться після перезапуску OpenFMT.
+Edit Sample Map
+	Редагувати карту семплів
+Reset Note Mapping
+	Скинути карту нот
+Transpose Samples / Reset Map
+	Транспонувати семпли / скинути карту
+Duplicate Instrument
+	Дублювати інструмент
+Note Cut
+	Обрив ноти
+Note Off
+	Зняття ноти
+Note Fade
+	Згасання ноти
+Merge Patterns
+	Об’єднати патерни
+Duplicate Pattern
+	Дублювати патерн
+Copy Orders
+	Копіювати порядок
+Insert Separator
+	Вставити роздільник
+Lock Playback to Selection
+	Грати лише виділене
+Unlock Playback
+	Грати все
+Edit Pattern
+	Редагувати патерн
+Default ({})
+	Стандартно ({})

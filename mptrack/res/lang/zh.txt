@@ -2359,8 +2359,8 @@ Select a segment to edit it
 	选择一个片段进行编辑
 Pattern row
 	样式行
-Duplicate\tCtrl+D
-	复制一份\tCtrl+D
+Duplicate
+	复制一份
 Make Unique
 	设为独立
 Split Here
@@ -2371,8 +2371,8 @@ Stretch x2
 	拉伸 2 倍
 Stretch x1/2
 	压缩一半
-Delete\tDel
-	删除\tDel
+Delete
+	删除
 Segment name
 	片段名称
 Not through these effects
@@ -2395,8 +2395,8 @@ New Automation Graph
 	新建自动化曲线
 New Graph for Last Touched
 	为最近调整的参数新建曲线
-Paste at Cursor\tCtrl+V
-	粘贴到光标处\tCtrl+V
+Paste at Cursor
+	粘贴到光标处
 Effects
 	效果
 Rename Track
@@ -2607,8 +2607,8 @@ Auto gain
 	自动增益
 Show level
 	显示电平
-Full Screen	Esc
-	全屏\tEsc
+Full Screen
+	全屏
 Hide Oscilloscopes
 	隐藏示波器
 None
@@ -3095,3 +3095,769 @@ Find / Replace
 	查找 / 替换
 Estimate Song Length
 	估算乐曲长度
+Insert Row (Selection)
+	插入行（选区）
+Insert Row (All Channels)
+	插入行（所有通道）
+Insert Row (Selection, Global)
+	插入行（选区，全局）
+Insert Row (All Channels, Global)
+	插入行（所有通道，全局）
+Insert Rows (Selection)
+	插入行（选区）
+Insert Rows (All Channels)
+	插入行（所有通道）
+Insert Rows (Selection, Global)
+	插入行（选区，全局）
+Insert Rows (All Channels, Global)
+	插入行（所有通道，全局）
+Delete Row (Selection)
+	删除行（选区）
+Delete Row (All Channels)
+	删除行（所有通道）
+Delete Row (Selection, Global)
+	删除行（选区，全局）
+Delete Row (All Channels, Global)
+	删除行（所有通道，全局）
+Delete Rows (Selection)
+	删除行（选区）
+Delete Rows (All Channels)
+	删除行（所有通道）
+Delete Rows (Selection, Global)
+	删除行（选区，全局）
+Delete Rows (All Channels, Global)
+	删除行（所有通道，全局）
+Editing (recording) is disabled;  click here to enable it.
+	编辑（录制）已关闭；点击此处开启。
+Components
+	组件
+Credits
+	致谢
+License
+	许可证
+Resources
+	资源
+Warning: Auto Save failed and has been disabled. Please:\n- Review your Auto Save paths\n- Check available disk space and filesystem access rights
+	自动保存失败，已关闭。请检查：\n- 自动保存路径\n- 磁盘空间和访问权限
+default
+	默认
+Some of the samples used in the instrument have "Set Pan" enabled.
+	该乐器的部分采样带有自己的声像。
+none
+	无
+TFI files can only hold YM2612 instruments.
+	TFI 文件只能保存 YM2612 乐器。
+<new>
+	<新建>
+Valid characters in macros
+	宏中可用的字符
+Done.
+	完成。
+Scanned {} files, {} failed
+	已检查 {} 个文件，{} 个失败
+<empty slot>
+	<空插槽>
+off
+	关
+You are about to replace the current MIDI library
+	即将替换当前 MIDI 库
+keep
+	保持
+any
+	任意
+Manage
+	管理
+Add current
+	添加当前
+Please save all modified modules before updating OpenFMT.
+	更新 OpenFMT 前请保存所有已修改的歌曲。
+Update Check is disabled. Do you want to check anyway?
+	更新检查已关闭。仍要检查吗？
+Not enough memory to install update.
+	内存不足，无法安装更新。
+OpenFMT Update Error
+	OpenFMT 更新错误
+Error installing update: {}
+	安装更新出错：{}
+Error installing update.
+	安装更新出错。
+Could not understand the release information from GitHub.
+	无法解析 GitHub 上的版本信息。
+You already have the latest version of OpenFMT.
+	OpenFMT 已是最新版本。
+always
+	总是
+daily
+	每天
+weekly
+	每周
+monthly
+	每月
+never
+	从不
+Insert Row
+	插入行
+Insert Rows
+	插入行
+Delete Row
+	删除行
+Delete Rows
+	删除行
+Trim
+	裁剪
+You need to assign an instrument to this plugin before you can play notes from here.\nCreate a new instrument and assign this plugin to the instrument?
+	要在此处弹奏音符，需先为该插件指定乐器。\n新建乐器并指定该插件吗？
+Enable FX
+	启用 FX
+Disable FX
+	停用 FX
+Cancel All
+	全部取消
+Remove samples associated with unused instruments?
+	删除未使用乐器的采样吗？
+Removing unused instruments
+	正在删除未使用的乐器
+Do you want to reorganize the remaining instruments?
+	重新整理剩余乐器吗？
+OpenMPT will convert the module to IT format and reset all song, sample and instrument attributes to default values. Continue?
+	歌曲将转换为 IT 格式，歌曲、采样和乐器的所有属性将恢复默认值。继续吗？
+Resetting variables
+	正在重置变量
+Built-in (small)
+	内置（小）
+Built-in (large)
+	内置（大）
+Built-in (small, x2)
+	内置（小，x2）
+Built-in (large, x2)
+	内置（大，x2）
+Built-in (small, x3)
+	内置（小，x3）
+Built-in (large, x3)
+	内置（大，x3）
+Choose a Colour Scheme
+	选择配色方案
+OpenMPT (Default)
+	OpenMPT（默认）
+Error: Primary highlight must be greater than or equal secondary highlight.
+	错误：主高亮必须大于或等于次高亮。
+You need to restart OpenMPT for the new DPI-awareness setting to take effect.
+	重新启动 OpenFMT 后，新的 DPI 设置才会生效。
+Colour: {}% red, {}% green, {}% blue
+	颜色：红 {}%，绿 {}%，蓝 {}%
+Show Context (Right-Click) Menu
+	显示右键菜单
+Show Channel Context (Right-Click) Menu
+	显示通道右键菜单
+Show Channel Plugin Context (Right-Click) Menu
+	显示通道插件右键菜单
+Open Context Menu
+	打开右键菜单
+The following problems have been encountered while trying to load the key binding file {}:\n{}
+	载入快捷键文件 {} 时出现问题：\n{}
+Can't open key bindings file {} for reading. Default key bindings will be used.
+	无法读取快捷键文件 {}，将使用默认快捷键。
+Tuning {} was not found. Setting to default tuning.
+	找不到音律 {}，将使用默认音律。
+OpenMPT IT behaviour
+	OpenMPT 的 IT 行为
+Finetune
+	微调
+Duplicate Sample
+	复制采样
+New FM Instrument (OFM8)
+	新建 FM 乐器 (OFM8)
+New PSG Instrument
+	新建 PSG 乐器
+Legacy FM Chips
+	旧式 FM 芯片
+Import Sample
+	导入采样
+Import Raw Sample
+	导入原始采样
+This sample is not used by any instrument. Do you want to create a new instrument using this sample?
+	没有乐器使用此采样。用它新建一个乐器吗？
+This will normalize all samples independently. Continue?
+	将分别归一化所有采样。继续吗？
+Normalize
+	归一化
+This will process all samples independently. Continue?
+	将分别处理所有采样。继续吗？
+DC Offset Removal
+	去除直流偏移
+Crossfade requires a sample loop to work.
+	交叉淡化需要采样循环。
+Crossfade requires the sample to have data before the loop start.
+	交叉淡化需要循环起点之前有数据。
+Plugin Automation
+	插件自动化
+Step to next point
+	跳到下一点
+Linear to next point
+	线性到下一点
+Overwrite with effect
+	用效果覆盖
+Overwrite effect next to note
+	覆盖音符旁的效果
+Fill blanks with effect
+	用效果填充空位
+Overwrite with PC note
+	用 PC 音符覆盖
+Fill blanks with PC note
+	用 PC 音符填充空位
+Never change effect type
+	从不更改效果类型
+Add a plugin to a slot to automate its parameters.
+	在插槽中添加插件即可自动化其参数。
+{} sample paths were relocated.
+	已修正 {} 个采样路径。
+No matching sample names found.
+	找不到匹配的采样名。
+Unable to load sample
+	无法载入采样
+(none)
+	（无）
+Built-in patch: pick patch 0 to edit the registers.
+	内置音色：选择音色 0 可编辑寄存器。
+Could not read the DPCM sample.
+	无法读取 DPCM 采样。
+The sample is {} bytes long; the chip plays at most {}, the rest is cut off.
+	采样长 {} 字节；芯片最多播放 {} 字节，其余会被截掉。
+Could not read the instrument file.
+	无法读取乐器文件。
+This instrument type cannot be saved as .fti.
+	此类乐器无法保存为 .fti。
+Could not write the instrument file.
+	无法写入乐器文件。
+Old style pattern context menu
+	旧式样式右键菜单
+Check this option to hide unavailable items in the pattern editor context menu. Uncheck to grey-out unavailable items instead.
+	隐藏样式编辑器右键菜单中不可用的项目。不勾选时显示为灰色。
+Compact VGM import
+	紧凑 VGM 导入
+Compact 2SF import
+	紧凑 2SF 导入
+Compact SPC import
+	紧凑 SPC 导入
+Exact PT2/PT3 import (register log)
+	精确 PT2/PT3 导入（寄存器日志）
+Effect hints in pattern
+	样式中的效果提示
+Invalid slot.
+	无效插槽。
+Invalid key data
+	无效的按键数据
+You need to say to which key you'd like to map this command to.
+	请指定要映射到此命令的按键。
+Shortcut Conflict
+	快捷键冲突
+OpenMPT style
+	OpenMPT 风格
+Impulse Tracker style
+	Impulse Tracker 风格
+Fast Tracker style
+	Fast Tracker 风格
+Discard all custom changes and restore default key configuration?
+	放弃所有自定义更改并恢复默认快捷键吗？
+Macro -> Parameters
+	宏 -> 参数
+Only parameters 0 to 383 can be controlled using MIDI Macros. Use Parameter Control Events to automate higher parameters.
+	MIDI 宏只能控制参数 0 到 383。更高的参数请使用参数控制事件。
+Controller Change
+	控制器变化
+Polyphonic Aftertouch
+	复音触后
+Maximum amount of MIDI Mapping directives reached.
+	MIDI 映射数量已达上限。
+Unable to open sound device '{}': Invalid mixer settings.
+	无法打开声音设备“{}”：混音器设置无效。
+Unable to open sound device '{}': Could not find sound device.
+	无法打开声音设备“{}”：找不到设备。
+Unable to open sound device '{}': Device not available.
+	无法打开声音设备“{}”：设备不可用。
+Unable to open sound device '{}'.
+	无法打开声音设备“{}”。
+At least one selected file was not a valid sound bank.
+	所选文件中至少有一个不是有效的音色库。
+OpenFMT does not update itself. New versions are published on the project page.
+	OpenFMT 不会自动更新。新版本发布在项目页面上。
+[Update Available]
+	[有可用更新]
+Checking for updates... Done.
+	正在检查更新... 完成。
+Could not find help file
+	找不到帮助文件
+Entire Song
+	整首歌曲
+You only need slow render if you are experiencing dropped notes with a Kontakt based sampler with Direct-From-Disk enabled, or buggy plugins that use the system time for parameter automation.\nIt will make rendering *very* slow.\n\nAre you sure you want to enable slow render?
+	只有在使用 Direct-From-Disk 的 Kontakt 类采样器丢音，或有缺陷的插件用系统时间做自动化时，才需要慢速渲染。\n渲染会变得*非常*慢。\n\n确定要启用慢速渲染吗？
+This format has no timeline. All timeline segments and graphs will be removed.\nDo you want to continue?
+	此格式没有时间线。时间线的所有片段和曲线都会被删除。\n继续吗？
+Warning
+	警告
+Too many songs are open. Close some of them and try again.
+	打开的歌曲太多。请关闭一些后重试。
+Chip instruments (YM2612, YM2151, PSG) can only be saved in the OpenMPT MPTM format.
+	芯片乐器（YM2612、YM2151、PSG）只能保存为 OpenMPT 的 MPTM 格式。
+Could not open file for writing. Is it open in another application?
+	无法打开文件进行写入。它是否已在其他程序中打开？
+Error while writing file!
+	写入文件出错！
+No patterns found!
+	找不到样式！
+Modern tempo mode needs to be enabled in order to edit tempo swing settings.
+	只有在现代速度模式下才能编辑速度摇摆。
+Macro exists for this parameter
+	此参数已有宏
+Macro not assigned for this parameter
+	此参数没有宏
+Macro assigned for this parameter
+	已为此参数指定宏
+Error: Unable to create template folder '{}'
+	错误：无法创建模板文件夹“{}”
+Convert to YM2151
+	转换为 YM2151
+Convert to YM2612
+	转换为 YM2612
+Convert to OPL3
+	转换为 OPL3
+Convert to OFM8
+	转换为 OFM8
+Convert to YM2414
+	转换为 YM2414
+Rearrange Channels
+	重新排列通道
+Out of memory!
+	内存不足！
+Cannot duplicate sample - out of memory!
+	无法复制采样：内存不足！
+Convert existing samples to instruments first?
+	先把现有采样转换为乐器吗？
+Remove samples associated with an instrument if they are unused?
+	如果乐器的采样未被使用，是否一并删除？
+Removing instrument
+	正在删除乐器
+No empty plugin slots are availabe.
+	没有空闲的插件插槽。
+Close driver
+	关闭驱动
+Pause driver
+	暂停驱动
+Play silence
+	播放静音
+Unassigned
+	未指定
+Sound card currently not available.
+	声卡目前不可用。
+Device currently unavailable.
+	设备目前不可用。
+From Cursor Position
+	从光标处
+From Start of Pattern
+	从样式开头
+Enabled
+	已启用
+Error!
+	错误！
+Connect the dot on the right of an operator to a dot on the left of another or to Out. Drag over an empty place to select several operators.
+	将算子右侧的点连到另一个算子左侧的点或 Out。在空白处拖动可选择多个算子。
+Unable to write to file {}!
+	无法写入文件 {}！
+This module does not use any OPL instruments.
+	这首歌曲没有使用 OPL 乐器。
+No OPL Instruments Found
+	没有 OPL 乐器
+Invalid time signature!
+	拍号无效！
+Note Properties - Row {}, Channel {}
+	音符属性 - 行 {}，通道 {}
+No Note
+	无音符
+Relative
+	相对
+Settings for Channel {}
+	通道 {} 设置
+Replace this occurrence?
+	替换此处吗？
+Find/Replace
+	查找/替换
+note -1
+	音符 -1
+note +1
+	音符 +1
+-1 oct
+	-1 八度
++1 oct
+	+1 八度
+Plugin -1
+	插件 -1
+Plugin +1
+	插件 +1
+Other
+	其他
+Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height
+	空格：从光标播放/暂停    F：跟随    滚轮：上/下    Shift：左/右    Ctrl：缩放    Alt：琴键高度
+Unmute All
+	全部取消静音
+Remove from Recent File List
+	从最近文件列表中移除
+Clear Recent File List
+	清空最近文件列表
+Use + Favorite to save a sound
+	用 + Favorite 保存音色
+Percent (%)
+	百分比 (%)
+Decibels (dB)
+	分贝 (dB)
+Automatic Sample Trimmer - Song {} / {}
+	自动裁剪采样 - 歌曲 {} / {}
+No samples can be trimmed, because all samples are played in their full length.
+	没有可裁剪的采样：所有采样都会完整播放。
+Could not start the plugin {}. Check that its main audio inputs and outputs and, for instruments, note input are supported.
+	无法启动插件 {}。请检查是否支持它的主音频输入输出，以及乐器插件的音符输入。
+Built-in plugin
+	内置插件
+No valid plugin was selected.
+	未选择有效插件。
+Scanning plugin...\n{}
+	正在扫描插件...\n{}
+Added {} new plugin{}.
+	已添加 {1} 个新插件。
+Properties
+	属性
+Geometric
+	等比
+Dialog encountered an error and needs to close
+	对话框出错，即将关闭
+No tuning collection chosen
+	未选择音律集
+Add tuning failed
+	添加音律失败
+Add GroupGeometric tuning
+	添加分组等比音律
+Add Geometric tuning
+	添加等比音律
+Add General tuning
+	添加一般音律
+Operation failed - No tuning file selected.
+	操作失败：未选择音律文件。
+Tuning - Incompatible export
+	音律 - 不兼容的导出
+Export failed
+	导出失败
+Unload tuning collection
+	卸载音律集
+For the time being Drag and Drop is only supported for tuning instances.
+	目前只能拖放单个音律。
+Copy here
+	复制到此处
+Oscilloscopes
+	示波器
+Unable to save file {}
+	无法保存文件 {}
+Add Channel
+	添加通道
+Split Pattern
+	拆分样式
+Transpose Channel
+	通道移调
+No channel removed - channel number already at minimum.
+	未删除通道：已是最少数量。
+Remove channel
+	删除通道
+This affects all patterns, proceed?
+	这会影响所有样式，继续吗？
+Duplicate Channel
+	复制通道
+Mute Channel
+	通道静音
+Solo Channel
+	通道独奏
+On Transition: Unmute
+	切换时：取消静音
+On Transition: Mute
+	切换时：静音
+On Transition: Unmute All
+	切换时：全部取消静音
+On Transition: Solo
+	切换时：独奏
+Reset Channel
+	重置通道
+Record Select
+	选为录制通道
+Split Record Select
+	选为分离录制通道
+Show Row Play Time
+	显示行播放时间
+Select Channel
+	选择通道
+Select Pattern
+	选择样式
+Grow selection
+	扩展选区
+Note Column
+	音符列
+Plugin Column
+	插件列
+Volume Column
+	音量列
+Value Column
+	数值列
+Effect Column
+	效果列
+Interpolate
+	插值
+Clear Selection
+	清除选区
+Visualize Effect
+	以图形显示效果
+Transpose +1
+	移调 +1
+Transpose -1
+	移调 -1
+Transpose +12
+	移调 +12
+Transpose -12
+	移调 -12
+Effect Columns
+	效果列数
+Before this channel
+	在此通道之前
+After this channel
+	在此通道之后
+Remove Channel
+	删除通道
+Remove this channel
+	删除此通道
+Choose channels to remove
+	选择要删除的通道
+Reset Channel Colours
+	重置通道颜色
+Change Instrument
+	更改乐器
+Remove Instrument
+	移除乐器
+Current Instrument
+	当前乐器
+Current Instrument (only change existing)
+	当前乐器（只更改已有的）
+Change Plugin
+	更改插件
+Change Plugin Parameter
+	更改插件参数
+Toggle Plugin Editor
+	打开/关闭插件编辑器
+This instrument plays a single operator of YM2612 channel 3 and cannot be moved on its own.
+	此乐器只演奏 YM2612 通道 3 的一个算子，无法单独转换。
+The YM2612 only has whole frequency multipliers: the others were approximated, and the sample tuning may have changed to match.
+	YM2612 只有整数频率倍数：其他值已取近似，采样音高可能也随之改变。
+The YM2151 has no SSG-EG: the operators that used it got the closest plain envelope.
+	YM2151 没有 SSG-EG：使用它的算子改用最接近的普通包络。
+Delete Cue Point {}
+	删除标记点 {}
+Insert Cue Point at {}
+	在 {} 处插入标记点
+Seconds
+	秒
+Set As Loop
+	设为循环
+Set As Sustain Loop
+	设为延音循环
+Send to New Sample Slot
+	发送到新采样插槽
+Convert to Unidirectional Loop
+	转换为单向循环
+Convert to Sustain Loop
+	转换为延音循环
+Convert to Unidirectional Sustain Loop
+	转换为单向延音循环
+Convert to Normal Loop
+	转换为普通循环
+Slice at cue points
+	按标记点切片
+Slice at grid
+	按网格切片
+Convert to 8-bit
+	转换为 8 位
+Convert to 16-bit
+	转换为 16 位
+Mix Channels
+	混合声道
+Left Channel
+	左声道
+Right Channel
+	右声道
+Split Sample
+	拆分采样
+Convert to Mono
+	转换为单声道
+Convert to Stereo
+	转换为立体声
+Quick Fade
+	快速淡化
+Remove this sample?
+	删除此采样吗？
+Remove Sample
+	删除采样
+This will convert all samples to 8-bit. Continue?
+	所有采样将转换为 8 位。继续吗？
+8-Bit Conversion
+	8 位转换
+MIDI Library
+	MIDI 库
+Drum Kits
+	鼓组
+plugin FX
+	插件 FX
+Unable to browse to "{}"
+	无法打开“{}”
+Replace the current orderlist?
+	替换当前顺序表吗？
+Open in Explorer
+	在资源管理器中打开
+View Comments
+	查看注释
+Rename Pattern
+	重命名样式
+Set Pattern
+	设置样式
+Switch to Seqeuence
+	切换到序列
+Insert Sequence
+	插入序列
+Duplicate Sequence
+	复制序列
+Delete Sequence
+	删除序列
+Rename Sequence
+	重命名序列
+View Sample
+	查看采样
+Play Sample
+	播放采样
+Insert Sample
+	插入采样
+Delete Sample
+	删除采样
+Rename Sample
+	重命名采样
+Mute Sample
+	采样静音
+Solo Sample
+	采样独奏
+Unmute all
+	全部取消静音
+Set Path
+	设置路径
+Reload
+	重新载入
+Reload All
+	全部重新载入
+Find Missing Samples
+	查找缺失的采样
+View Instrument
+	查看乐器
+Insert Instrument
+	插入乐器
+Delete Instrument
+	删除乐器
+Rename Instrument
+	重命名乐器
+Mute Instrument
+	乐器静音
+Solo Instrument
+	乐器独奏
+Bypass All Plugins
+	旁通所有插件
+Bypass All Effects
+	旁通所有效果
+Delete Plugin
+	删除插件
+Map Instrument
+	映射乐器
+Unmap Instrument
+	取消映射
+Export MIDI Library
+	导出 MIDI 库
+Close Song
+	关闭歌曲
+Go to Instrument directory
+	转到乐器文件夹
+Go to Sample directory
+	转到采样文件夹
+Browse Song
+	浏览歌曲
+Edit Song
+	编辑歌曲
+Play File
+	播放文件
+Remove this bank
+	移除此音色库
+Show Directories in Sample Browser
+	在采样浏览器中显示文件夹
+Show All Files
+	显示所有文件
+Show Sound Files
+	显示声音文件
+Size
+	大小
+Sort By
+	排序方式
+Maximum number of sequences reached.
+	序列数量已达上限。
+Maximum number of samples reached.
+	采样数量已达上限。
+Maximum number of instruments reached.
+	乐器数量已达上限。
+Could not locate the plugin bridge executable, which is required for running non-native plugins.
+	找不到插件桥接程序；运行其他架构的插件需要它。
+The shell plugin "{}" does not contain "{}".
+	外壳插件“{}”不包含“{}”。
+No plugin path found!
+	找不到插件路径！
+Dark
+	深色
+Light (Windows)
+	浅色 (Windows)
+The new theme will be applied after restarting OpenFMT.
+	重新启动 OpenFMT 后应用新主题。
+Classic
+	经典
+Error: Rows per measure must be greater than or equal to rows per beat.
+	错误：每小节行数必须大于或等于每拍行数。
+Error: Rows per beat must be greater than 0 in modern tempo mode.
+	错误：现代速度模式下每拍行数必须大于 0。
+New module type supports less channels than currently used, and reducing channel number is required. Continue?
+	新格式支持的通道比当前使用的少，需要减少通道数。继续吗？
+0: No sample
+	0：无采样
+Region {} to {} ({} of {})
+	区域 {} 到 {}（{} / {}）
+No active regions
+	没有活动区域
+Show this message again?
+	下次仍显示此消息吗？
+Don't Export
+	不导出
+Melodic (any)
+	旋律（任意）
+Percussions
+	打击乐器
+No Program Change
+	无音色切换
+No instruments have been selected for export. Would you still like to export the file?
+	未选择要导出的乐器。仍要导出文件吗？
+Copy Names
+	复制名称
+Paste Names
+	粘贴名称
+Replace all {} names?
+	替换全部 {} 个名称吗？
+Default ({})
+	默认（{}）
+Oscilloscope in Channel Header
+	通道标题中显示示波器
+Quantize Settings
+	量化设置
+Split Pattern at Row {}
+	在行 {} 处拆分样式
