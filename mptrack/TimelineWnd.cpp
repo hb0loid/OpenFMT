@@ -1939,9 +1939,12 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	const bool rulers = Ruler().PtInRect(point) || NoteRuler().PtInRect(point);
 	if(Key(VK_MENU) && !(flags & (MK_CONTROL | MK_SHIFT)) && !rulers)
 		return ZoomHeight(editor, point.y, steps), TRUE;
-	// Где вверх и вниз листать нечего, простое колесо тоже меняет масштаб.
-	if((flags & MK_CONTROL) || rulers || (editor && !(flags & MK_SHIFT) && CurrentPart() && !HasRows()))
-		return ZoomTime(editor, point.x, steps), TRUE;
+	// Простое колесо меняет масштаб, с Ctrl листает вверх и вниз. Над названиями
+	// дорожек и клавишами масштабировать нечего, там оно листает и без Ctrl.
+	const bool names = point.x < (editor ? NoteRuler().left : Ruler().left);
+	const bool scrolls = ((flags & MK_CONTROL) || names) && (!editor || HasRows());
+	if(rulers || (!scrolls && !(flags & MK_SHIFT)))
+		return ZoomTime(editor, std::max<int>(point.x, editor ? NoteRuler().left : Ruler().left), steps), TRUE;
 	if(flags & MK_SHIFT)
 	{
 		if(editor)

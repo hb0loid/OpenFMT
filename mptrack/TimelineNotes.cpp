@@ -409,7 +409,7 @@ void CTimelineWnd::ShowHelp()
 		"Click: instrument of new notes.  Double-click: of the whole segment.\n"
 		"Drag onto a track: new segment, onto a segment: replace.\n"
 		"\n"
-		"Wheel: scroll, Shift: sideways, Ctrl: zoom, Alt: height.  Middle button: pan.\n"
+		"Wheel: zoom, Ctrl: up and down, Shift: sideways, Alt: height.  Middle button: pan.\n"
 		"Up, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap."), _T("Timeline"), this);
 }
 
