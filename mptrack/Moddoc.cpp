@@ -3572,31 +3572,29 @@ void CModDoc::OnViewPianoRoll()
 }
 
 
-// Песня сменила имя: заголовки её отдельных окон меняются вместе с ней.
-void CModDoc::SetTitle(LPCTSTR title)
+// Вкладка «Таймлайн» (View > Timeline, Alt+T).
+void CModDoc::OnViewTimeline()
 {
-	CDocument::SetTitle(title);
-	if(m_timelineWnd && ::IsWindow(m_timelineWnd->m_hWnd))
-		m_timelineWnd->SetWindowText(m_timelineWnd->Title());
+	SendMessageToActiveView(WM_MOD_ACTIVATEVIEW, IDD_CONTROL_TIMELINE);
 }
 
 
-// Таймлайн: дорожка паттернов и сегменты пианоролла (View > Timeline, Alt+T).
-void CModDoc::OnViewTimeline()
+CTimelineWnd *CModDoc::TimelineIn(CWnd &parent)
 {
 	if(m_timelineWnd && ::IsWindow(m_timelineWnd->m_hWnd))
 	{
-		m_timelineWnd->ShowWindow(m_timelineWnd->IsIconic() ? SW_RESTORE : SW_SHOW);
-		m_timelineWnd->SetForegroundWindow();
-		return;
+		if(m_timelineWnd->GetParent() != &parent)
+			m_timelineWnd->SetParent(&parent);
+		return m_timelineWnd;
 	}
 	auto *wnd = new CTimelineWnd(*this);
-	if(!wnd->Open())
+	if(!wnd->Open(parent))
 	{
 		delete wnd;
-		return;
+		return nullptr;
 	}
 	m_timelineWnd = wnd;
+	return wnd;
 }
 
 

@@ -398,7 +398,6 @@ public:
 		return DoSave(lpszPathName ? mpt::PathString::FromCString(lpszPathName) : mpt::PathString());
 	}
 	BOOL DoSave(const mpt::PathString &filename, bool setPath = true);
-	void SetTitle(LPCTSTR title) override;
 	void DeleteContents() override;
 	//}}AFX_VIRTUAL
 
@@ -452,6 +451,8 @@ public:
 	void PianoRollClosed() { m_pianoRoll = nullptr; }
 	afx_msg void OnViewPianoRoll();
 	void TimelineClosed() { m_timelineWnd = nullptr; }
+	class CTimelineWnd *GetTimelineWnd() const { return m_timelineWnd; }
+	CTimelineWnd *TimelineIn(CWnd &parent);  // таймлайн песни переходит в это окно, при первом вызове создаётся
 	// Последний параметр, который крутили в окне плагина: его первым предлагают для графа.
 	void ParamTouched(PLUGINDEX slot, PlugParamIndex param) { m_touchedParam = (static_cast<uint64>(slot + 1u) << 32) | param; }
 	std::pair<PLUGINDEX, PlugParamIndex> TouchedParam() const { const uint64 v = m_touchedParam; return v ? std::pair{static_cast<PLUGINDEX>((v >> 32) - 1), static_cast<PlugParamIndex>(v)} : std::pair{PLUGINDEX_INVALID, PlugParamIndex(0)}; }
@@ -459,7 +460,7 @@ public:
 	mpt::ustring GetSaveExtension() const;
 protected:
 	class CPianoRollWnd *m_pianoRoll = nullptr;
-	class CTimelineWnd *m_timelineWnd = nullptr;
+	CTimelineWnd *m_timelineWnd = nullptr;
 	std::atomic<uint64> m_touchedParam{0};
 public:
 

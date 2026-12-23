@@ -27,6 +27,7 @@
 #include "View_ins.h"
 #include "View_chips.h"
 #include "View_pianoroll.h"
+#include "TimelineTab.h"
 #include "View_pat.h"
 #include "View_smp.h"
 #include "WindowMessages.h"
@@ -48,8 +49,13 @@ void CChildFrame::Splitter::OnDrawSplitter(CDC *dc, ESplitType type, const CRect
 		return;
 	}
 	if(type == splitBorder)
+	{
+		// Рамка вокруг панели — два пикселя: внутренний сам не закрашивается и оставался белым.
+		CRect inner = rect;
+		inner.DeflateRect(1, 1);
 		dc->Draw3dRect(rect, DarkUI::Color(COLOR_BTNSHADOW), DarkUI::Color(COLOR_BTNSHADOW));
-	else
+		dc->Draw3dRect(inner, DarkUI::Color(COLOR_BTNFACE), DarkUI::Color(COLOR_BTNFACE));
+	} else
 		dc->FillSolidRect(rect, DarkUI::Color(COLOR_BTNFACE));
 }
 
@@ -334,10 +340,12 @@ BOOL CChildFrame::ChangeViewClass(CRuntimeClass* pViewClass, CCreateContext* pCo
 	if (pViewClass->m_lpszClassName == m_currentViewClassName) return TRUE;
 	// Виды General и Samples создаются по 70–190 мс (полоски микшера, редакторы
 	// чипов), поэтому при уходе с вкладки их только прячут. Остальные создаются
-	// быстро, их по-прежнему пересоздаём.
+	// быстро, их по-прежнему пересоздаём. Таймлайн прячут, чтобы не терять масштаб,
+	// выделение и отмену.
 	const auto keepAlive = [](const std::string &name)
 	{
-		return name == CViewGlobals::classCViewGlobals.m_lpszClassName || name == CViewSample::classCViewSample.m_lpszClassName;
+		return name == CViewGlobals::classCViewGlobals.m_lpszClassName || name == CViewSample::classCViewSample.m_lpszClassName
+			|| name == CViewTimeline::classCViewTimeline.m_lpszClassName;
 	};
 	const int paneID = m_wndSplitter.IdFromRowCol(1, 0);
 	if ((m_hWndView) && (pMainFrm))
@@ -390,7 +398,7 @@ BOOL CChildFrame::ChangeViewClass(CRuntimeClass* pViewClass, CCreateContext* pCo
 	// Get 2nd window handle
 	if ((pWnd = m_wndSplitter.GetPane(1, 0)) != NULL) m_hWndView = pWnd->m_hWnd;
 	m_currentViewClassName = pViewClass->m_lpszClassName;
-	m_wndSplitter.m_locked = (pViewClass == RUNTIME_CLASS(CViewPianoRoll) || pViewClass == RUNTIME_CLASS(CViewChips));
+	m_wndSplitter.m_locked = (pViewClass == RUNTIME_CLASS(CViewPianoRoll) || pViewClass == RUNTIME_CLASS(CViewChips) || pViewClass == RUNTIME_CLASS(CViewTimeline));
 	m_wndSplitter.RecalcLayout();
 	if ((m_hWndView) && (m_hWndCtrl))
 	{
@@ -608,6 +616,9 @@ void CChildFrame::DeserializeView(FileReader &file)
 		break;
 	case CModControlView::Page::Comments:
 		pageDlg = IDD_CONTROL_COMMENTS;
+		break;
+	case CModControlView::Page::Timeline:
+		pageDlg = IDD_CONTROL_TIMELINE;
 		break;
 	case CModControlView::Page::Unknown:
 	case CModControlView::Page::NumPages:

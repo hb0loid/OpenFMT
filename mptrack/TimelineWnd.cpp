@@ -160,24 +160,55 @@ BEGIN_MESSAGE_MAP(CTimelineWnd, CWnd)
 	ON_WM_CAPTURECHANGED()
 	ON_WM_SETCURSOR()
 	ON_WM_DROPFILES()
-	ON_WM_ACTIVATE()
+	ON_WM_KILLFOCUS()
 	ON_MESSAGE(WM_MOD_MIDIMSG, &CTimelineWnd::OnMidiMsg)
 	ON_EN_CHANGE(0x51, &CTimelineWnd::OnSearch)
 	ON_MESSAGE(WM_MOD_DRAGONDROPPING, &CTimelineWnd::OnDragonDropping)
 END_MESSAGE_MAP()
 
 
-CString CTimelineWnd::Title() const { return Lang::Tr(_T("Timeline - ")) + m_doc.GetTitle(); }
-
-
-bool CTimelineWnd::Open()
+bool CTimelineWnd::Open(CWnd &parent)
 {
-	const CString cls = AfxRegisterWndClass(CS_DBLCLKS, nullptr, nullptr, AfxGetApp()->LoadIcon(IDR_MAINFRAME));
-	CRect frame;
-	CMainFrame::GetMainFrame()->GetWindowRect(frame);
-	const int width = std::max(1100, frame.Width() * 4 / 5), height = std::max(680, frame.Height() * 3 / 4);
-	const CRect rect(frame.left + 60, frame.top + 100, frame.left + 60 + width, frame.top + 100 + height);
-	return CreateEx(WS_EX_TOOLWINDOW, cls, Title(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_HSCROLL | WS_VISIBLE, rect, CMainFrame::GetMainFrame(), 0) != FALSE;
+	const CString cls = AfxRegisterWndClass(CS_DBLCLKS);
+	CRect rect;
+	parent.GetClientRect(rect);
+	return Create(cls, _T("Timeline"), WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_HSCROLL | WS_TABSTOP | WS_VISIBLE, rect, &parent, 1) != FALSE;
+}
+
+
+void CTimelineWnd::TabHidden()
+{
+	if(m_drag != Drag::None)
+		ReleaseCapture();
+	StopRecording();
+	PreviewOff();
+	ReleaseKeys();
+}
+
+
+void CTimelineWnd::TabShown()
+{
+	if(m_rebuildIn > 0 && m_drag == Drag::None)
+	{
+		m_rebuildIn = 0;
+		Rebuild();
+	}
+}
+
+
+void CTimelineWnd::EditCommand(UINT id)
+{
+	if(m_drag != Drag::None)
+		return;
+	switch(id)
+	{
+	case ID_EDIT_UNDO: Restore(m_undo, m_redo); break;
+	case ID_EDIT_REDO: Restore(m_redo, m_undo); break;
+	case ID_EDIT_CUT: Copy(); DeleteSelection(); break;
+	case ID_EDIT_COPY: Copy(); break;
+	case ID_EDIT_PASTE: Paste(); break;
+	case ID_EDIT_SELECT_ALL: SelectAll(OverEditor()); break;
+	}
 }
 
 
@@ -225,8 +256,6 @@ void CTimelineWnd::OnDestroy()
 		CriticalSection cs;
 		sndFile.BuildTimelineOrder();
 	}
-	if(auto *mainFrame = CMainFrame::GetMainFrame(); mainFrame && mainFrame->GetMidiRecordWnd() == m_hWnd)
-		mainFrame->SetMidiRecordWnd(m_midiBefore);
 	m_frameRun = false;
 	if(m_frameThread.joinable())
 		m_frameThread.join();
@@ -3196,6 +3225,23 @@ void CTimelineWnd::PatternMenu(CPoint point)
 }
 
 
+void CTimelineWnd::SelectAll(bool notes)
+{
+	ClearSelection();
+	if(const auto *part = CurrentPart(); part && notes)
+	{
+		m_notes = part->notes;
+		for(size_t i = 0; i < part->points.size(); i++)
+			m_points.insert(i);
+	} else
+	{
+		for(size_t i = 0; i < Data().clips.size(); i++)
+			m_clips.insert(i);
+	}
+	Redraw();
+}
+
+
 bool CTimelineWnd::OnKey(UINT key)
 {
 	const bool ctrl = Key(VK_CONTROL), shift = Key(VK_SHIFT);
@@ -3221,23 +3267,7 @@ bool CTimelineWnd::OnKey(UINT key)
 			return true;
 		case 'A':
 			// Что выделять, решает мышь: над редактором — ноты, иначе — сегменты.
-			{
-				CPoint point;
-				::GetCursorPos(&point);
-				ScreenToClient(&point);
-				ClearSelection();
-				if(const auto *part = CurrentPart(); part && point.y >= Splitter().bottom)
-				{
-					m_notes = part->notes;
-					for(size_t i = 0; i < part->points.size(); i++)
-						m_points.insert(i);
-				} else
-				{
-					for(size_t i = 0; i < Data().clips.size(); i++)
-						m_clips.insert(i);
-				}
-				Redraw();
-			}
+			SelectAll(OverEditor());
 			return true;
 		}
 		return false;
@@ -4495,7 +4525,7 @@ void CTimelineWnd::OnDropFiles(HDROP drop)
 	const CRect tracks = Tracks();
 	if(m_drag != Drag::None || !tracks.PtInRect(point))
 		return;
-	SetForegroundWindow();
+	GetTopLevelParent()->SetForegroundWindow();
 	AddAudioFiles((point.y - tracks.top + m_scrollY) / TrackHeight(), XBeat(point.x), files);
 }
 

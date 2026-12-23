@@ -128,6 +128,7 @@ public:
 		// настройках окна, и вставка в середину сдвинула бы сохранённые.
 		Chips,
 		PianoRoll,
+		Timeline,
 		NumPages
 	};
 

@@ -1905,6 +1905,7 @@
     <ClInclude Include="..\..\soundlib\RubberBand.h" />
     <ClInclude Include="..\..\soundlib\Timeline.h" />
     <ClInclude Include="..\..\mptrack\TimelineDraw.h" />
+    <ClInclude Include="..\..\mptrack\TimelineTab.h" />
     <ClInclude Include="..\..\mptrack\TimelineWnd.h" />
     <ClInclude Include="..\..\soundlib\OPL.h" />
     <ClInclude Include="..\..\soundlib\OggStream.h" />
@@ -2460,6 +2461,7 @@
     <ClCompile Include="..\..\soundlib\RubberBand.cpp" />
     <ClCompile Include="..\..\soundlib\Timeline.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineNotes.cpp" />
+    <ClCompile Include="..\..\mptrack\TimelineTab.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineWnd.cpp" />
     <ClCompile Include="..\..\soundlib\OPL.cpp" />
     <ClCompile Include="..\..\include\ymfm\ymfm_opn.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>

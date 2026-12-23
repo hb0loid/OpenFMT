@@ -1980,20 +1980,11 @@ void CTimelineWnd::MoveCursor(int32 ticks)
 }
 
 
-void CTimelineWnd::OnActivate(UINT state, CWnd *other, BOOL minimized)
+void CTimelineWnd::OnKillFocus(CWnd *next)
 {
-	CWnd::OnActivate(state, other, minimized);
-	auto *mainFrame = CMainFrame::GetMainFrame();
-	if(state == WA_INACTIVE)
-	{
+	CWnd::OnKillFocus(next);
+	if(!next || !IsChild(next))
 		ReleaseKeys();
-		if(mainFrame->GetMidiRecordWnd() == m_hWnd)
-			mainFrame->SetMidiRecordWnd(::IsWindow(m_midiBefore) ? m_midiBefore : nullptr);
-	} else if(mainFrame->GetMidiRecordWnd() != m_hWnd)
-	{
-		m_midiBefore = mainFrame->GetMidiRecordWnd();
-		mainFrame->SetMidiRecordWnd(m_hWnd);
-	}
 }
 
 
@@ -2008,7 +1999,7 @@ LRESULT CTimelineWnd::OnMidiMsg(WPARAM midiData, LPARAM)
 	// Пока открыто меню или диалог, ноты не должны менять то, с чем они работают.
 	GUITHREADINFO info{};
 	info.cbSize = sizeof(info);
-	if(!IsWindowEnabled() || (::GetGUIThreadInfo(::GetCurrentThreadId(), &info) && (info.flags & GUI_INMENUMODE)))
+	if(!GetTopLevelParent()->IsWindowEnabled() || (::GetGUIThreadInfo(::GetCurrentThreadId(), &info) && (info.flags & GUI_INMENUMODE)))
 	{
 		ReleaseKeys();
 		return 0;

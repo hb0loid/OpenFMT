@@ -1,7 +1,7 @@
 /*
  * TimelineWnd.h
  * -------------
- * Purpose: Timeline window: the pattern track, piano roll segments and their note editor.
+ * Purpose: The timeline (Timeline tab of a song): the pattern track, piano roll segments and their note editor.
  * Authors: OpenFMT contributors
  */
 
@@ -27,8 +27,11 @@ class CTimelineWnd : public CWnd
 {
 public:
 	explicit CTimelineWnd(CModDoc &doc) : m_doc{doc} { }
-	bool Open();
-	CString Title() const;
+	bool Open(CWnd &parent);
+	// Вкладку закрыли: запись, предпрослушивание и нажатые клавиши отпускаются.
+	void TabHidden();
+	void TabShown();  // песню могли менять на других вкладках
+	void EditCommand(UINT id);  // команды меню «Правка»
 	// Песня изменилась: пересчитать длины кубиков (не сразу, чтобы не мешать вводу).
 	void SongChanged();
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
@@ -142,7 +145,6 @@ protected:
 	bool m_keys = false, m_chord = false;  // m_chord — шаг ждёт, пока отпустят весь аккорд
 	int32 m_chordLength = 0;
 	std::map<int, Held> m_held;            // код клавиши, от 256 — нота MIDI
-	HWND m_midiBefore = nullptr;
 
 	// Запись: отсчёт, новые ноты поверх старых или вместо них.
 	struct Take
@@ -439,6 +441,7 @@ protected:
 	void ZoomToFit(bool editor);
 	CPoint ScreenPos(CPoint point) const { ClientToScreen(&point); return point; }
 	bool OnKey(UINT key);
+	void SelectAll(bool notes);
 
 	BOOL PreTranslateMessage(MSG *msg) override;
 	void PostNcDestroy() override;
@@ -461,7 +464,7 @@ protected:
 	afx_msg void OnCaptureChanged(CWnd *wnd);
 	afx_msg void OnDropFiles(HDROP drop);
 	afx_msg void OnSearch();
-	afx_msg void OnActivate(UINT state, CWnd *other, BOOL minimized);
+	afx_msg void OnKillFocus(CWnd *next);
 	afx_msg LRESULT OnMidiMsg(WPARAM midiData, LPARAM);
 	afx_msg LRESULT OnDragonDropping(WPARAM drop, LPARAM info);
 	afx_msg BOOL OnSetCursor(CWnd *wnd, UINT hit, UINT message);

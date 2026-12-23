@@ -16,6 +16,7 @@
 #include "Ctrl_com.h"
 #include "Ctrl_chips.h"
 #include "Ctrl_pianoroll.h"
+#include "TimelineTab.h"
 #include "Ctrl_gen.h"
 #include "Ctrl_ins.h"
 #include "Ctrl_pat.h"
@@ -328,7 +329,7 @@ void CModControlView::ForceRefresh()
 {
 	// SetActivePage ждёт номер вкладки, а порядок вкладок не совпадает с порядком страниц:
 	// ищем вкладку текущей страницы по её диалогу.
-	const UINT pageIDs[] = {IDD_CONTROL_GLOBALS, IDD_CONTROL_PATTERNS, IDD_CONTROL_SAMPLES, IDD_CONTROL_INSTRUMENTS, IDD_CONTROL_COMMENTS, IDD_CONTROL_CHIPS, IDD_CONTROL_PIANOROLL};
+	const UINT pageIDs[] = {IDD_CONTROL_GLOBALS, IDD_CONTROL_PATTERNS, IDD_CONTROL_SAMPLES, IDD_CONTROL_INSTRUMENTS, IDD_CONTROL_COMMENTS, IDD_CONTROL_CHIPS, IDD_CONTROL_PIANOROLL, IDD_CONTROL_TIMELINE};
 	static_assert(std::size(pageIDs) == static_cast<size_t>(Page::NumPages));
 	const Page page = GetActivePage();
 	if(page >= Page::First && page < Page::NumPages)
@@ -389,6 +390,9 @@ bool CModControlView::SetActivePage(Page page, LPARAM lParam)
 			break;
 		case IDD_CONTROL_PIANOROLL:
 			page = Page::PianoRoll;
+			break;
+		case IDD_CONTROL_TIMELINE:
+			page = Page::Timeline;
 			break;
 		default:
 			return false;
@@ -468,6 +472,9 @@ CModControlDlg *CModControlView::CreatePage(UINT nID)
 		break;
 	case IDD_CONTROL_PIANOROLL:
 		pDlg = new CCtrlPianoRoll(*this, *GetDocument());
+		break;
+	case IDD_CONTROL_TIMELINE:
+		pDlg = new CCtrlTimeline(*this, *GetDocument());
 		break;
 	default:
 		return nullptr;
@@ -562,9 +569,9 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 			//mask |= 32; //rewbs.graph
 			nCount++;
 		}
-		// Осциллографы каналов есть у любой песни.
-		mask |= 64;
-		nCount++;
+		// Таймлайн и осциллографы каналов есть у любой песни.
+		mask |= 64 | 256;
+		nCount += 2;
 		// Пианоролл открывается отдельным окном (View > Piano Roll), вкладки у него нет.
 		if (nCount != (UINT)m_TabCtrl.GetItemCount())
 		{
@@ -575,6 +582,7 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 			m_TabCtrl.DeleteAllItems();
 			if (mask & 1) m_TabCtrl.InsertItem(count++, _T("General"), IDD_CONTROL_GLOBALS, IMAGE_GENERAL);
 			if (mask & 2) m_TabCtrl.InsertItem(count++, _T("Patterns"), IDD_CONTROL_PATTERNS, IMAGE_PATTERNS);
+			if (mask & 256) m_TabCtrl.InsertItem(count++, _T("Timeline"), IDD_CONTROL_TIMELINE, IMAGE_TIMELINE);
 			if (mask & 4) m_TabCtrl.InsertItem(count++, _T("Samples"), IDD_CONTROL_SAMPLES, IMAGE_SAMPLES);
 			if (mask & 8) m_TabCtrl.InsertItem(count++, _T("Instruments"), IDD_CONTROL_INSTRUMENTS, IMAGE_INSTRUMENTS);
 			//if (mask & 32) m_TabCtrl.InsertItem(count++, _T("Graph"), IDD_CONTROL_GRAPH, IMAGE_GRAPH); //rewbs.graph
