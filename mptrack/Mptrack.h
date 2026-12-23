@@ -375,6 +375,7 @@ protected:
 	int ExitInstanceImpl();
 	BOOL OnIdle(LONG lCount) override;
 	BOOL IsIdleMessage(MSG *msg) override;
+	void IdlePlugins();
 	BOOL PreTranslateMessage(MSG *pMsg) override;
 	//}}AFX_VIRTUAL
 

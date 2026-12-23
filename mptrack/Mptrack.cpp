@@ -2248,9 +2248,29 @@ void CTrackApp::UnlockUpdate()
 
 
 // Кадр таймлайна или пианоролла не меняет ни кнопок, ни меню: обход всех окон после него не нужен.
+// Окнам плагинов кадры по-прежнему дают время, но не из цикла диалога: там плагин могут как раз удалять.
 BOOL CTrackApp::IsIdleMessage(MSG *msg)
 {
-	return !IsFrameMessage(msg->message) && CWinApp::IsIdleMessage(msg);
+	if(!IsFrameMessage(msg->message))
+		return CWinApp::IsIdleMessage(msg);
+	if(m_pMainWnd && m_pMainWnd->IsWindowEnabled())
+		IdlePlugins();
+	return FALSE;
+}
+
+
+// Call plugins idle routine for open editor
+void CTrackApp::IdlePlugins()
+{
+	if(!m_pPluginManager)
+		return;
+	const DWORD curTime = timeGetTime();
+	//rewbs.vstCompliance: call @ 50Hz
+	if(curTime - m_dwLastPluginIdleCall > 20 || curTime < m_dwLastPluginIdleCall)
+	{
+		m_pPluginManager->OnIdle();
+		m_dwLastPluginIdleCall = curTime;
+	}
 }
 
 
@@ -2302,17 +2322,7 @@ BOOL CTrackApp::OnIdle(LONG lCount)
 		}
 	}
 
-	// Call plugins idle routine for open editor
-	if (m_pPluginManager)
-	{
-		DWORD curTime = timeGetTime();
-		//rewbs.vstCompliance: call @ 50Hz
-		if (curTime - m_dwLastPluginIdleCall > 20 || curTime < m_dwLastPluginIdleCall)
-		{
-			m_pPluginManager->OnIdle();
-			m_dwLastPluginIdleCall = curTime;
-		}
-	}
+	IdlePlugins();
 
 	return b;
 }
