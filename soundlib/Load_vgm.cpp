@@ -86,7 +86,11 @@ constexpr uint8 ADPCMBBase = OPLLDrumBase + OPLLDrums;
 // OPL3, OPL2 и OPL: до двух чипов по 18 голосов и по пять ударных.
 constexpr uint8 OPLBase = ADPCMBBase + 1;
 constexpr uint8 OPLDrumBase = OPLBase + OPLLog::Voices;
-constexpr uint8 VgmChannels = OPLDrumBase + OPLLog::Drums;
+// Операторы канала 3 YM2612, если лог играет их порознь.
+constexpr uint8 ExtChannel = 2;
+constexpr uint8 ExtBase = OPLDrumBase + OPLLog::Drums;
+constexpr uint8 VgmChannels = ExtBase + 4;
+constexpr bool IsOPN2Voice(uint8 voice) { return voice < FMChannels || voice >= ExtBase; }
 constexpr const char *YM2413ToneNames[16] =
 {
 	"User", "Violin", "Guitar", "Piano", "Flute", "Clarinet", "Oboe", "Trumpet",
@@ -334,6 +338,32 @@ bool ParseHeader(const std::vector<uint8> &data, VgmHeader &header)
 }
 
 // Длина команды VGM вместе с кодом.
+size_t VgmCommandSize(const std::vector<uint8> &data, size_t pos);
+
+// Играет ли лог операторы канала 3 порознь: своими клавишами или в особом
+// режиме (регистр 0x27) своими высотами.
+bool HasSplitChannel3(const std::vector<uint8> &data, size_t pos)
+{
+	std::array<uint8, 256> regs{};
+	for(; pos + 2 < data.size() && data[pos] != 0x66; pos += std::max<size_t>(VgmCommandSize(data, pos), 1))
+	{
+		if(data[pos] != 0x52)
+			continue;
+		const uint8 reg = data[pos + 1], value = data[pos + 2];
+		regs[reg] = value;
+		if(reg != 0x28 || (value & 7) != ExtChannel || !(value & 0xF0))
+			continue;
+		if((value & 0xF0) != 0xF0)
+			return true;
+		for(uint8 op = 0; op < 3 && (regs[0x27] & 0xC0); op++)
+		{
+			if(regs[0xA8 + op] != regs[0xA2] || ((regs[0xAC + op] ^ regs[0xA6]) & 0x3F))
+				return true;
+		}
+	}
+	return false;
+}
+
 size_t VgmCommandSize(const std::vector<uint8> &data, size_t pos)
 {
 	const uint8 code = data[pos];
@@ -2670,6 +2700,92 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	};
 	std::vector<VgmEvent> events;
 	uint32 sample = 0;
+	// Канал 3, разложенный на операторы: у каждого свои высота, клавиша и канал модуля.
+	const bool splitChannel3 = header.opn2Clock && HasSplitChannel3(data, header.dataOffset);
+	struct ExtOperator
+	{
+		ModCommand::NOTE sounding = NOTE_NONE, pitchNote = NOTE_NONE;
+		int fine = 0x80;
+	};
+	std::array<ExtOperator, 4> extOps;
+	uint8 extKeys = 0;
+	const auto extHertz = [&](uint8 op)
+	{
+		static constexpr uint8 Low[4] = {0xA9, 0xAA, 0xA8, 0xA2}, High[4] = {0xAD, 0xAE, 0xAC, 0xA6};
+		const size_t source = (registers[0][0x27] & 0xC0) ? op : 3;
+		const uint8 high = registers[0][High[source]];
+		const int number = ((high & 7) << 8) | registers[0][Low[source]];
+		return number * static_cast<double>(header.opn2Clock) / (144.0 * std::pow(2.0, 20 - ((high >> 3) & 7)));
+	};
+	// Тембр оператора: алгоритм (обратная связь — у первого) и его регистры.
+	// Уровень ведут эффекты 12xx–15xx, поэтому тембров он не плодит.
+	const auto extPatch = [&](uint8 op) -> int
+	{
+		FMVoice voice;
+		voice.patch[0] = registers[0][0xB0 + ExtChannel] & (op ? 0x07 : 0x3F);
+		for(uint8 r = 0; r < 7; r++)
+			voice.patch[1 + op * 7 + r] = registers[0][OperatorRegister[r] + OperatorOffset[op] + ExtChannel] & RegisterMask[r];
+		const uint8 b4 = registers[0][0xB4 + ExtChannel];
+		voice.lfo[FMLfoAMS] = (b4 >> 4) & 3;
+		voice.lfo[FMLfoFMS] = b4 & 7;
+		voice.lfo[FMLfoFlags] = static_cast<uint8>(((op + 1) << FMLfoExt3Shift) | FMLfoExt3FullVolume);
+		if((registers[0][0x22] & 0x08) && (b4 & 0x37))
+		{
+			voice.lfo[FMLfoFlags] |= FMLfoSetChip;
+			voice.lfo[FMLfoRate] = registers[0][0x22] & 7;
+		}
+		const size_t level = 1 + op * 7 + 1;
+		for(size_t i = 0; i < patches.size(); i++)
+		{
+			voice.patch[level] = patches[i].patch[level];
+			if(patches[i] == voice)
+				return static_cast<int>(i);
+		}
+		voice.patch[level] = registers[0][0x40 + OperatorOffset[op] + ExtChannel] & 0x7F;
+		patches.push_back(voice);
+		return static_cast<int>(patches.size() - 1);
+	};
+	const auto extPitch = [&](uint8 op)
+	{
+		ExtOperator &state = extOps[op];
+		const double hertz = extHertz(op);
+		if(state.pitchNote == NOTE_NONE || NoteFromFrequency(hertz) == NOTE_NONE)
+			return;
+		VgmEvent event{sample, static_cast<uint8>(ExtBase + op), NOTE_NONE, 255, -1};
+		const double exact = ExactNote(hertz);
+		const bool keyed = state.sounding != NOTE_NONE;
+		if(std::abs(exact - state.pitchNote) > 127.0 / 128.0 && (keyed || tickMedian))
+		{
+			event.note = NoteFromFrequency(hertz);
+			event.legato = true;
+			event.released = !keyed;
+			if(keyed)
+				state.sounding = event.note;
+			state.pitchNote = event.note;
+		}
+		if(const int fine = FineFromOffset(exact - state.pitchNote); fine != state.fine)
+			event.fine = state.fine = fine;
+		if(event.legato || event.fine >= 0)
+			events.push_back(event);
+	};
+	const auto extLevel = [&](uint8 op)
+	{
+		std::array<int8, 4> level{-1, -1, -1, -1};
+		level[op] = static_cast<int8>(registers[0][0x40 + OperatorOffset[op] + ExtChannel] & 0x7F);
+		return level;
+	};
+	const auto extStrike = [&](uint8 op)
+	{
+		const double hertz = extHertz(op);
+		const auto note = NoteFromFrequency(hertz);
+		if(note == NOTE_NONE)
+			return;
+		ExtOperator &state = extOps[op];
+		const int fine = FineFromOffset(ExactNote(hertz) - note);
+		events.push_back({sample, static_cast<uint8>(ExtBase + op), note, 255, extPatch(op), -1, false, fine != state.fine ? fine : -1, extLevel(op)});
+		state.fine = fine;
+		state.sounding = state.pitchNote = note;
+	};
 	// LFO посреди ноты: драйверы Tiny Toon и Thunder Force IV ведут глубину
 	// вибрато (0xB4) и скорость LFO (0x22), пока нота звучит. Глубину канала
 	// ставит нота (из инструмента), дальше её меняют эффекты. Скорость — общая,
@@ -3164,6 +3280,24 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				const uint8 channel = static_cast<uint8>((value & 3) + ((value & 4) ? 3 : 0));
 				if(channel >= FMChannels)
 					continue;
+				if(splitChannel3 && channel == ExtChannel)
+				{
+					const uint8 keys = value >> 4;
+					for(uint8 op = 0; op < 4; op++)
+					{
+						const uint8 bit = static_cast<uint8>(1u << op);
+						if((keys & bit) && !(extKeys & bit))
+							extStrike(op);
+						else if(!(keys & bit) && extOps[op].sounding != NOTE_NONE)
+						{
+							events.push_back({sample, static_cast<uint8>(ExtBase + op), NOTE_KEYOFF, 255, -1});
+							extOps[op].sounding = NOTE_NONE;
+						}
+					}
+					engineLfoDepth[ExtChannel] = registers[0][0xB4 + ExtChannel] & 0x37;
+					extKeys = keys;
+					continue;
+				}
 				// Под ЦАПом шестой канал играет сэмплы, а не ноты FM.
 				if(channel == 5 && dacEnabled)
 					continue;
@@ -3228,10 +3362,35 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 				{
 					fmPan[channel] = sides;
 					const int pan = (sides == 1) ? 255 : ((sides == 2) ? 0 : 128);
-					events.push_back({sample, channel, NOTE_NONE, 255, -1, pan});
+					if(splitChannel3 && channel == ExtChannel)
+					{
+						for(uint8 op = 0; op < 4; op++)
+							events.push_back({sample, static_cast<uint8>(ExtBase + op), NOTE_NONE, 255, -1, pan});
+					} else
+					{
+						events.push_back({sample, channel, NOTE_NONE, 255, -1, pan});
+					}
 				}
 				if(fmPitchNote[channel] != NOTE_NONE && !(channel == 5 && dacEnabled))
 					followLfo(channel);
+			} else if(splitChannel3 && !port && ((reg >= 0xA8 && reg <= 0xAA) || reg == 0xA0 + ExtChannel || reg == 0x27))
+			{
+				// Младшие биты высоты — момент её смены, а смена режима меняет
+				// высоту первых трёх операторов.
+				static constexpr uint8 Low[4] = {0xA9, 0xAA, 0xA8, 0xA2};
+				for(uint8 op = 0; op < 4; op++)
+				{
+					const bool own = (registers[0][0x27] & 0xC0) != 0;
+					if(reg == 0x27 || reg == (own ? Low[op] : Low[3]))
+						extPitch(op);
+				}
+			} else if(splitChannel3 && !port && reg >= 0x40 && reg <= 0x4E && (reg & 3) == ExtChannel)
+			{
+				for(uint8 op = 0; op < 4; op++)
+				{
+					if(reg == 0x40 + OperatorOffset[op] + ExtChannel && extOps[op].sounding != NOTE_NONE)
+						events.push_back({sample, static_cast<uint8>(ExtBase + op), NOTE_NONE, 255, -1, -1, false, -1, extLevel(op)});
+				}
 			} else if(reg >= 0x40 && reg <= 0x4E)
 			{
 				// Ведение уровня по ходу ноты. Драйвер плавно двигает уровень
@@ -4599,7 +4758,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	}
 	if(lfoFollowed)
 	{
-		const auto first = std::find_if(events.begin(), events.end(), [](const VgmEvent &e) { return e.channel < FMChannels && ModCommand::IsNote(e.note) && !e.legato; });
+		const auto first = std::find_if(events.begin(), events.end(), [](const VgmEvent &e) { return IsOPN2Voice(e.channel) && ModCommand::IsNote(e.note) && !e.legato; });
 		const uint8 channel = (first != events.end()) ? first->channel : uint8(0);
 		std::vector<VgmEvent> speeds;
 		for(const auto &[when, speed] : lfoSpeeds)
@@ -4894,6 +5053,12 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			: (voice < YMZBase) ? (header.opmClock != 0)
 			: (voice < RFBase) ? (header.ymzClock != 0 && !ymzRom.empty() && voice - YMZBase < ymzVoicesUsed)
 			: pcmVoiceUsed[voice] || opllVoiceUsed[voice];
+		if(voice == ExtChannel && splitChannel3)
+		{
+			for(uint8 op = 0; op < 4; op++)
+				moduleChannel[ExtBase + op] = usedChannels++;
+			continue;
+		}
 		if(present)
 			moduleChannel[voice] = usedChannels++;
 	}
@@ -5043,7 +5208,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		std::vector<uint32> strikes;
 		for(const auto &event : events)
 		{
-			const bool fm = event.channel < FMChannels || (event.channel >= OPMBase && event.channel < OPMBase + OPMChannels) || (event.channel >= OPLBase && event.channel < OPLDrumBase);
+			const bool fm = IsOPN2Voice(event.channel) || (event.channel >= OPMBase && event.channel < OPMBase + OPMChannels) || (event.channel >= OPLBase && event.channel < OPLDrumBase);
 			if(fm && ModCommand::IsNote(event.note) && !event.legato)
 				strikes.push_back(event.sample);
 		}
@@ -5266,7 +5431,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		std::vector<uint32> strikes;
 		for(const auto &event : events)
 		{
-			const bool fm = event.channel < FMChannels || (event.channel >= OPMBase && event.channel < OPMBase + OPMChannels) || (event.channel >= OPLBase && event.channel < OPLDrumBase);
+			const bool fm = IsOPN2Voice(event.channel) || (event.channel >= OPMBase && event.channel < OPMBase + OPMChannels) || (event.channel >= OPLBase && event.channel < OPLDrumBase);
 			if(fm && ModCommand::IsNote(event.note) && !event.legato)
 				strikes.push_back(event.sample);
 		}
@@ -5763,7 +5928,8 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		// SMP_NODEFAULTVOLUME не нужен: пустая строка должна звучать полно.
 		smpl.opn2 = patches[i].patch;
 		smpl.fmLfo = patches[i].lfo;
-		m_szNames[smp] = (patches[i].opm ? "OPM " : "FM ") + std::to_string(i + 1);
+		const int extOp = patches[i].opm ? 0 : (patches[i].lfo[FMLfoFlags] & FMLfoExt3Mask) >> FMLfoExt3Shift;
+		m_szNames[smp] = (patches[i].opm ? "OPM " : "FM ") + std::to_string(i + 1) + (extOp ? " (OP" + std::to_string(extOp) + ")" : "");
 		const INSTRUMENTINDEX ins = ++m_nInstruments;
 		if(auto *instrument = AllocateInstrument(ins, smp); instrument != nullptr)
 		{
@@ -6566,6 +6732,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			continue;
 		const CHANNELINDEX chn = static_cast<CHANNELINDEX>(moduleChannel[voice]);
 		ChnSettings[chn].szName = (voice < FMChannels) ? header.OPNName() + std::string(header.opna ? " FM " : " ") + std::to_string(voice + 1)
+			: (voice >= ExtBase) ? header.OPNName() + std::string(header.opna ? " FM " : " ") + std::to_string(ExtChannel + 1) + " OP" + std::to_string(voice - ExtBase + 1)
 			: (voice >= OPLDrumBase) ? oplVoiceName((voice - OPLDrumBase) / OPLLog::ChipDrums) + OPLLDrumNames[(voice - OPLDrumBase) % OPLLog::ChipDrums]
 			: (voice >= OPLBase) ? oplVoiceName((voice - OPLBase) / OPLLog::ChipVoices) + std::to_string((voice - OPLBase) % OPLLog::ChipVoices + 1)
 			: (voice == ADPCMBBase) ? std::string("ADPCM-B")
@@ -6585,7 +6752,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		if(pt3 && voice >= SSGBase && voice < SSGBase + SSGChannels)
 			ChnSettings[chn].nPan = static_cast<uint16>(PT3PanA + (voice - SSGBase) % 3 * (128 - PT3PanA));
 #ifdef MODPLUG_TRACKER
-		ChnSettings[chn].color = (voice < FMChannels) ? 0x5A6AE0u : (voice >= OPLDrumBase) ? 0x6A9AD0u : (voice >= OPLBase) ? 0xD0A04Au : (voice >= OPLLDrumBase) ? 0x6A9AD0u : (voice >= OPLLBase) ? 0xD0A04Au : (voice >= GBBase) ? 0x40B090u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
+		ChnSettings[chn].color = IsOPN2Voice(voice) ? 0x5A6AE0u : (voice >= OPLDrumBase) ? 0x6A9AD0u : (voice >= OPLBase) ? 0xD0A04Au : (voice >= OPLLDrumBase) ? 0x6A9AD0u : (voice >= OPLLBase) ? 0xD0A04Au : (voice >= GBBase) ? 0x40B090u : (voice >= HuCBase) ? 0xD08A4Au : (voice >= SSGBase) ? 0x7AC86Au : (voice >= YMZBase) ? 0xB070C0u : (voice >= OPMBase) ? 0xC0806Au : 0x7AC86Au;
 #endif
 	}
 
@@ -6603,7 +6770,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 		{
 			if(event.channel >= OPLBase && event.channel < OPLDrumBase)
 				continue;  // Уже только отличия
-			if(event.channel >= OPMBase + OPMChannels || (event.channel >= FMChannels && event.channel < OPMBase))
+			if((event.channel >= OPMBase + OPMChannels && !IsOPN2Voice(event.channel)) || (event.channel >= FMChannels && event.channel < OPMBase))
 			{
 				event.level.fill(-1);
 				continue;
@@ -6974,7 +7141,7 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			ModCommand &cell = *found;
 			// Отпускание и сдвиг высоты затухания в одной строке, в любом порядке:
 			// нота остаётся высотой, а отпускание становится командой.
-			if(tickMedian && event.channel < FMChannels)
+			if(tickMedian && IsOPN2Voice(event.channel))
 			{
 				const bool pitchCell = ModCommand::IsNote(cell.note) && !cell.instr;
 				if(event.released && (cell.note == NOTE_KEYOFF || cell.note == NOTE_NOTECUT))
