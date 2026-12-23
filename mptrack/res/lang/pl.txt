@@ -5,6 +5,7 @@ The following external samples could not be found.\nDouble-click an entry to set
 	Nie znaleziono następujących sampli zewnętrznych.\nKliknij wpis dwukrotnie, aby wskazać nowe miejsce.\n„Przeszukaj folder” szuka w folderze plików wszystkich brakujących sampli.
 Scan Folder
 	Przeszukaj folder
+		Przeszukaj
 Cleanup
 	Porządki
 Cancel
@@ -39,6 +40,7 @@ Miscellaneous
 	Różne
 Reset all variables
 	Wyzeruj wszystkie zmienne
+		Wyzeruj zmienne
 Remove unused channels
 	Usuń nieużywane kanały
 Presets
@@ -113,6 +115,7 @@ FLAC Compression Level
 	Poziom kompresji FLAC
 Faster Encoding
 	Szybsze kodowanie
+		Szybciej
 Smaller Files
 	Mniejsze pliki
 Note Cuts
@@ -301,6 +304,7 @@ Reset
 	Resetuj
 Edit group
 	Edytuj grupę
+		Grupa
 consecutive rows are grouped
 	kolejne wiersze są zgrupowane
 Playback Compatibility Settings
@@ -327,6 +331,7 @@ MIDI Output (from OpenFMT)
 	Wyjście MIDI (z OpenFMT)
 Output Latency
 	Opóźnienie wyjścia
+		Opóźnienie
 Send clock / transport
 	Wysyłaj zegar / transport
 Initial MIDI Dump (device setup / SysEx)
@@ -359,6 +364,7 @@ Smoothed Noise
 	Szum wygładzony
 Invert Polarity
 	Odwróć polaryzację
+		Odwróć
 One-Shot
 	Jednorazowo
 Amplitude
@@ -423,6 +429,7 @@ Reset noise on key
 	Zeruj szum przy nucie
 Easy pitch
 	Prosta wysokość
+		Prosta
 Furnace pitch
 	Wysokość jak w Furnace
 Mode
@@ -433,8 +440,10 @@ Macros
 	Makra
 Speed
 	Szybkość
+		Szybk.
 Delay
 	Opóźn.
+		Opóź.
 Arpeggio
 	Arpeggio
 Noise mode
@@ -445,6 +454,7 @@ Phase reset
 	Zerowanie fazy
 Pitch macro is relative
 	Makro wysokości jest względne
+		Wysokość względna
 Draw with the left button, right button for loop and release.
 	Lewy przycisk rysuje, prawy ustawia pętlę i wybrzmiewanie.
 Additive Synthesis
@@ -525,6 +535,7 @@ Bass Expansion
 	Podbicie basu
 Low
 	Nisko
+		Dół
 High
 	Wysoko
 Range
@@ -597,6 +608,7 @@ Find by Name
 	Szukaj po nazwie
 Find by Hotkey
 	Szukaj po klawiszu
+		Po klawiszu
 Key
 	Klawisz
 Key setup for selected command
@@ -637,10 +649,12 @@ Custom
 	Własne
 Comments font
 	Czcionka komentarzy
+		Czcionka kom.
 Font
 	Czcionka
 Display accidentals as
 	Pokazuj znaki chromatyczne jako
+		Znaki chromatyczne
 Sharps (#)
 	Krzyżyki (#)
 Flats (b)
@@ -655,6 +669,7 @@ Enable effect highlighting
 	Koloruj efekty
 Dark theme (restart required)
 	Ciemny motyw (wymaga ponownego uruchomienia)
+		Ciemny motyw (po restarcie)
 Remember each song's window positions
 	Pamiętaj położenie okien każdego utworu
 Clear Song Cache
@@ -729,12 +744,14 @@ Auto-Detect Format
 	Wykryj format
 Signed
 	Ze znakiem
+		Signed
 Unsigned
 	Bez znaku
 Delta
 	Delta
 Float
 	Zmiennoprzec.
+		Float
 Mono
 	Mono
 Stereo
@@ -751,6 +768,7 @@ Artist
 	Artysta
 Resampling
 	Przepróbkowanie
+		Resampling
 Initial Tempo
 	Tempo początkowe
 Tap
@@ -765,18 +783,23 @@ Not saved in song!
 	Nie zapisuje się!
 Initial Global Volume
 	Początkowa głośność globalna
+		Głośność globalna
 Synth Volume
 	Głośność syntezatorów
+		Syntezatory
 Sample Volume
 	Głośność sampli
+		Sample
 Song Message
 	Tekst utworu
 Edit Step
 	Krok edycji
+		Krok
 Loop Pattern
 	Zapętl pattern
 Follow Song
 	Podążaj za utworem
+		Podążaj
 Pattern Name
 	Nazwa patternu
 Sequence
@@ -787,8 +810,10 @@ Keep Sample Data on Disk
 	Trzymaj dane na dysku
 Default Volume
 	Głośność domyślna
+		Głośn. dom.
 Global Volume
 	Głośność globalna
+		Głośn. glob.
 Set Pan
 	Ustaw pan.
 FineTune
@@ -809,6 +834,7 @@ Sweep
 	Narastanie
 Rate
 	Szybkość
+		Szybk.
 Pitch Shifting / Time Stretching
 	Zmiana wysokości / rozciąganie w czasie
 Lo-Fi Mode
@@ -819,6 +845,7 @@ Ratio Calculator
 	Kalkulator proporcji
 Grain Size
 	Wielkość ziarna
+		Ziarno
 Process
 	Wykonaj
 General
@@ -829,6 +856,7 @@ Pitch/Pan Separation
 	Rozrzut wysokość/panorama
 Sep
 	Rozrz.
+		Roz.
 Centre
 	Środek
 Sample Quality
@@ -839,6 +867,7 @@ Reso
 	Rezo
 Cutoff
 	Odcięcie
+		Cięcie
 Random Variation
 	Losowe odchylenie
 Panning
@@ -849,8 +878,10 @@ Action
 	Działanie
 Duplicate Check
 	Wykrywanie powtórzeń
+		Powtórzenia
 Duplicate Action
 	Działanie przy powtórzeniu
+		Przy powtórzeniu
 Plugin / MIDI
 	Wtyczka / MIDI
 MIDI Channel
@@ -913,6 +944,7 @@ Created with
 	Utworzono w
 Last saved with
 	Ostatnio zapisano w
+		Zapisano w
 Remove Channels
 	Usuń kanały
 Channels
@@ -961,6 +993,7 @@ Repeat pattern contents when adding rows
 	Powtarzaj treść przy dodawaniu wierszy
 Override song signature
 	Własne metrum zamiast metrum utworu
+		Własne metrum
 Note Properties
 	Właściwości nuty
 Volume Command
@@ -1017,6 +1050,7 @@ Hardware timing
 	Taktowanie sprzętowe
 Mapping
 	Przypisanie
+		Przypisz
 Front
 	Przód
 Rear
@@ -1033,6 +1067,7 @@ Zxx Macro Configuration
 	Makra Zxx
 Set as default
 	Ustaw jako domyślne
+		Domyślne
 Parametered Macro (Z00-Z7F)
 	Makro z parametrem (Z00-Z7F)
 Modify macro
@@ -1049,12 +1084,14 @@ Customize
 	Dostosuj
 Macro Help
 	Pomoc o makrach
+		Pomoc
 Chord Editor
 	Edytor akordów
 Shortcut Key
 	Skrót
 Base Key
 	Nuta podstawowa
+		Nuta bazowa
 Note #1
 	Nuta 1
 Note #2
@@ -1075,6 +1112,7 @@ Save As
 	Zapisz jako
 Show all samples
 	Pokaż wszystkie sample
+		Wszystkie sample
 Octaves
 	Oktawy
 Plugin Manager
@@ -1083,6 +1121,7 @@ Plugin Settings
 	Ustawienia wtyczki
 Use Plugin Bridge
 	Użyj mostka wtyczek
+		Użyj mostka
 Share Bridge between all Instances
 	Jeden mostek dla wszystkich kopii
 Increase compatibility for broken Plugins
@@ -1093,6 +1132,7 @@ New Plugin
 	Nowa wtyczka
 Scan Folders
 	Przeszukaj foldery
+		Przeszukaj
 VST Scan Folders
 	Foldery VST
 Scan these folders and their subfolders.
@@ -1103,6 +1143,7 @@ Scan Selected
 	Przeszukaj wybrane
 Scan All
 	Przeszukaj wszystkie
+		Wszystkie
 Parameter Editor
 	Edytor parametrów
 Time-Stretch Ratio Calculator
@@ -2339,6 +2380,44 @@ Letters and MIDI keys enter notes: step by step, or live while the song plays (K
 	Litery i klawisze MIDI wpisują nuty: krokowo, a podczas odtwarzania na żywo (K, Esc)
 FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
 	Instrumenty FamiTracker brzmią tylko w patternach. Wybierz inny instrument lub sampel.
+A row for every drum instead of piano keys (D)
+	Wiersz na każdy bęben zamiast klawiszy pianina (D)
+Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.
+	Kliknięcie: uderzenie.  Prawy przycisk: usuń.  Prawy klik na nazwie: instrument, wysokość i miejsce.
+Drums
+	Perkusja
++ Add a drum
+	+ Dodaj bęben
+Change Instrument...
+	Zmień instrument...
+Semitone Up
+	Pół tonu wyżej
+Semitone Down
+	Pół tonu niżej
+Move Up
+	W górę
+Move Down
+	W dół
+Select Notes
+	Zaznacz nuty
+Delete the Row and Its Notes
+	Usuń wiersz i jego nuty
+Record from the keyboard or MIDI (Ctrl+R). Right-click: count-in and options
+	Nagrywanie z klawiatury lub MIDI (Ctrl+R). Prawy klik: odliczanie i opcje
+No Count-In
+	Bez odliczania
+Count-In: 1 Bar
+	Odliczanie: 1 takt
+Count-In: 2 Bars
+	Odliczanie: 2 takty
+Metronome
+	Metronom
+Replace Old Notes
+	Zastępuj stare nuty
+Extend the Song While Recording
+	Wydłużaj utwór podczas nagrywania
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	Ścieżki\nDwuklik: nowy segment.  Ctrl+przeciąganie: połączona kopia.\nPrzeciąganie prawej krawędzi: powtarzanie.  Z Shift na audio: rozciąganie.\nPrzeciąganie ścieżki za nazwę: przeniesienie.  Dwuklik na nazwie: zmiana nazwy.\n\nNuty\nKlik: dodaj.  Prawy przycisk: usuń.  Ctrl+przeciąganie: wybierz.  Shift+przeciąganie: kopiuj.\nPrawa krawędź: długość.  Strzałki: przesuń, z Shift o oktawę.\nS: slajd.  L: legato.  P: krzywa wysokości.  Q: kwantyzacja.  Enter: właściwości.\nD: wiersz na każdy bęben.  Dwuklik na instrumencie lub przeciągnięcie tutaj dodaje wiersz.\nG: nuty innych segmentów.  Z: pokaż wszystko.  Ctrl+prawy klik: menu.\nK: litery grają i wpisują nuty przy kursorze.  Strzałka w prawo z wciśniętymi klawiszami: dłużej.  Backspace: krok wstecz.\nCtrl+R: nagrywanie od kursora.  Prawy klik na przycisku nagrywania: odliczanie, metronom, zastępowanie nut.\n\nInstrumenty\nKlik: instrument nowych nut.  Dwuklik: całego segmentu.\nPrzeciągnięcie na ścieżkę: nowy segment, na segment: zamiana.\n\nKółko: przewijanie, Shift: w bok, Ctrl: powiększenie.  Środkowy przycisk: przesuwanie widoku.  Alt: bez siatki.
 Channel {}
 	Kanał {}
 Off
@@ -2521,10 +2600,6 @@ Sidechain input
 	→  Kanał {}
 Audio outputs
 	Wyjścia audio
-Move Up
-	W górę
-Move Down
-	W dół
 Wet Subtract
 	Odejmij Wet
 Dry Subtract
@@ -2649,6 +2724,7 @@ Continue
 	Dalej
 Disabled
 	Wyłączone
+		Wył.
 Channel default
 	Jak w kanale
 Force lowpass
@@ -2963,8 +3039,6 @@ Play Pattern (Shift-click to play song from cursor)
 	Odtwarzaj pattern (z Shift: utwór od kursora)
 Replay Pattern (Shift-click to play song from start of pattern)
 	Pattern od początku (z Shift: utwór od początku patternu)
-Metronome
-	Metronom
 Compact Columns: hide unused columns
 	Zwarte kolumny: ukryj nieużywane
 Next Pattern
@@ -3263,6 +3337,7 @@ Tuning {} was not found. Setting to default tuning.
 	Nie znaleziono stroju {}. Użyto domyślnego.
 OpenMPT IT behaviour
 	Zachowanie IT jak w OpenMPT
+		IT jak w OpenMPT
 Finetune
 	Dostrojenie
 Duplicate Sample

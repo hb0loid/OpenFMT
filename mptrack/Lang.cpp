@@ -19,7 +19,6 @@
 #include "Lang.h"
 #include "ImportPatch.h"
 #include "resource.h"
-#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -59,8 +58,11 @@ HHOOK windowHook = nullptr;
 std::unordered_map<std::wstring, std::wstring> dictionary;
 // Строки с {} — по первому символу; начинающиеся с {} лежат под нулём.
 std::unordered_map<wchar_t, std::vector<Template>> templates;
-// Выданные переводы: только их можно сужать при рисовании (имена песен и сэмплов — нет).
+// Выданные переводы: место ищется только им (имена песен и сэмплов остаются как есть).
 std::unordered_set<std::wstring> drawnTexts;
+
+// Короткий вариант перевода — для мест, где полный не помещается
+std::unordered_map<std::wstring, std::wstring> shortForms;
 
 void Remember(const std::wstring &translation)
 {
@@ -329,9 +331,9 @@ using SendMessageFn = LRESULT (WINAPI *)(HWND, UINT, WPARAM, LPARAM);
 using AppendMenuFn = BOOL (WINAPI *)(HMENU, UINT, UINT_PTR, LPCWSTR);
 using InsertMenuFn = BOOL (WINAPI *)(HMENU, UINT, UINT, UINT_PTR, LPCWSTR);
 using MenuItemInfoFn = BOOL (WINAPI *)(HMENU, UINT, BOOL, LPCMENUITEMINFOW);
+using DrawTextFn = int (WINAPI *)(HDC, LPCWSTR, int, LPRECT, UINT);
 using LoadMenuFn = HMENU (WINAPI *)(HINSTANCE, LPCWSTR);
 using MessageBoxFn = int (WINAPI *)(HWND, LPCWSTR, LPCWSTR, UINT);
-using DrawTextFn = int (WINAPI *)(HDC, LPCWSTR, int, LPRECT, UINT);
 using CreateWindowExFn = HWND (WINAPI *)(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, LPVOID);
 
 SetWindowTextFn realSetWindowText = ::SetWindowTextW;
@@ -343,9 +345,9 @@ InsertMenuFn realModifyMenu = ::ModifyMenuW;
 MenuItemInfoFn realInsertMenuItem = ::InsertMenuItemW;
 MenuItemInfoFn realSetMenuItemInfo = ::SetMenuItemInfoW;
 LoadMenuFn realLoadMenu = ::LoadMenuW;
+DrawTextFn realDrawText = ::DrawTextW;
 MessageBoxFn realMessageBox = ::MessageBoxW;
 CreateWindowExFn realCreateWindowEx = ::CreateWindowExW;
-DrawTextFn realDrawText = ::DrawTextW;
 
 
 bool HasCaption(HWND window)
@@ -554,198 +556,340 @@ SIZE MeasureCaption(HWND window, const wchar_t *text, HFONT font, int wrapWidth 
 }
 
 
-// Перевод часто длиннее: однострочная надпись или галочка занимает пустое место справа
-// (прижатая вправо — слева), пока не упрётся в соседа, рамку группы или край окна.
-void Widen(HWND window)
+// Перевод часто длиннее английского текста. Шрифт при этом не меняется: место берётся
+// у соседей. Порядок: пустое место рядом, поле ввода справа (вся его колонка сразу),
+// вторая строка. Что не вошло и так, сокращается в словаре.
+struct Caption
 {
+	enum Kind { None, Label, Box, Push, Group } kind = None;
+	int extra = 0;         // Ширина галочки или полей кнопки
+	bool toLeft = false;   // Прижата вправо: растёт влево
+	bool canWrap = false;
+};
+
+Caption CaptionOf(HWND window)
+{
+	Caption caption;
 	const Control kind = KindOf(window);
 	const auto style = ::GetWindowLongW(window, GWL_STYLE);
-	bool toLeft = false;
-	int extra = 0;
-	if(kind == Control::Label)
-	{
-		const auto type = style & SS_TYPEMASK;
-		if(type != SS_LEFT && type != SS_RIGHT && type != SS_LEFTNOWORDWRAP && type != SS_SIMPLE)
-			return;
-		toLeft = type == SS_RIGHT;
-	} else if(kind == Control::Button)
-	{
-		const auto type = style & BS_TYPEMASK;
-		if((type != BS_AUTOCHECKBOX && type != BS_CHECKBOX && type != BS_AUTORADIOBUTTON && type != BS_RADIOBUTTON && type != BS_AUTO3STATE && type != BS_3STATE) || (style & BS_PUSHLIKE))
-			return;
-		extra = ::GetSystemMetrics(SM_CXMENUCHECK) + 6;
-	} else
-	{
-		return;
-	}
-	wchar_t text[512] = {};
-	::GetWindowTextW(window, text, static_cast<int>(std::size(text)));
-	const HWND parent = ::GetParent(window);
-	RECT rect{}, client{};
-	::GetWindowRect(window, &rect);
-	::MapWindowPoints(nullptr, parent, reinterpret_cast<POINT *>(&rect), 2);
-	::GetClientRect(parent, &client);
-	const SIZE size = MeasureCaption(window, text, reinterpret_cast<HFONT>(realSendMessage(window, WM_GETFONT, 0, 0)));
-	const int need = size.cx + extra + 2;
-	if(need <= rect.right - rect.left || rect.bottom - rect.top >= size.cy * 2)
-		return;
-	int left = client.left + 2, right = client.right - 2;
-	for(HWND other = ::GetWindow(parent, GW_CHILD); other; other = ::GetWindow(other, GW_HWNDNEXT))
-	{
-		if(other == window || !(::GetWindowLongW(other, GWL_STYLE) & WS_VISIBLE))
-			continue;
-		RECT r{};
-		::GetWindowRect(other, &r);
-		::MapWindowPoints(nullptr, parent, reinterpret_cast<POINT *>(&r), 2);
-		if(r.bottom <= rect.top || r.top >= rect.bottom)
-			continue;
-		if(r.left <= rect.left && r.right >= rect.right && r.top <= rect.top && r.bottom >= rect.bottom)
-		{
-			// Рамка группы вокруг
-			left = std::max(left, static_cast<int>(r.left) + 4);
-			right = std::min(right, static_cast<int>(r.right) - 4);
-		} else if(r.left >= rect.right - 1)
-		{
-			right = std::min(right, static_cast<int>(r.left) - 2);
-		} else if(r.right <= rect.left + 1)
-		{
-			left = std::max(left, static_cast<int>(r.right) + 2);
-		}
-	}
-	if(toLeft)
-		rect.left = std::min(static_cast<int>(rect.left), std::max(left, static_cast<int>(rect.right) - need));
-	else
-		rect.right = std::max(static_cast<int>(rect.right), std::min(right, static_cast<int>(rect.left) + need));
-	::SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
-}
-
-
-// Тот же шрифт, но у́же. Шрифтов единицы, живут до выхода.
-std::map<std::pair<HFONT, int>, HFONT> condensedFonts;
-
-HFONT Uncondensed(HFONT font)
-{
-	for(const auto &[key, condensed] : condensedFonts)
-	{
-		if(condensed == font)
-			return key.first;
-	}
-	return font;
-}
-
-HFONT Condensed(HFONT font, int percent)
-{
-	HFONT &result = condensedFonts[{font, percent}];
-	if(!result)
-	{
-		LOGFONTW info{};
-		TEXTMETRICW metrics{};
-		const HDC dc = ::GetDC(nullptr);
-		const HGDIOBJ old = ::SelectObject(dc, font);
-		::GetTextMetricsW(dc, &metrics);
-		::SelectObject(dc, old);
-		::ReleaseDC(nullptr, dc);
-		if(!::GetObjectW(font, sizeof(info), &info))
-			return font;
-		// При дробном сжатии ширина символа округляется: берём растровое сглаживание без неё
-		info.lfWidth = std::max(1, static_cast<int>(metrics.tmAveCharWidth) * percent / 100);
-		info.lfQuality = CLEARTYPE_NATURAL_QUALITY;
-		result = ::CreateFontIndirectW(&info);
-	}
-	return result ? result : font;
-}
-
-
-// Место не нашлось: шрифт надписи сужается, пока она не войдёт (не более чем на треть).
-void SqueezeCaption(HWND window)
-{
-	const Control kind = KindOf(window);
-	const auto style = ::GetWindowLongW(window, GWL_STYLE);
-	int extra = 0;
-	bool wrap = false;
 	if(kind == Control::Label)
 	{
 		const auto type = style & SS_TYPEMASK;
 		if(type != SS_LEFT && type != SS_RIGHT && type != SS_CENTER && type != SS_LEFTNOWORDWRAP && type != SS_SIMPLE)
-			return;
-		wrap = type == SS_LEFT || type == SS_RIGHT || type == SS_CENTER;
+			return caption;
+		caption.kind = Caption::Label;
+		caption.extra = 1;
+		caption.toLeft = type == SS_RIGHT;
+		caption.canWrap = type == SS_LEFT || type == SS_RIGHT || type == SS_CENTER;
 	} else if(kind == Control::Button)
 	{
 		const auto type = style & BS_TYPEMASK;
 		if(type == BS_OWNERDRAW || (style & (BS_ICON | BS_BITMAP)))
-			return;
+			return caption;
 		if(type == BS_GROUPBOX)
-			extra = 14;
-		else if(type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON || (style & BS_PUSHLIKE))
-			extra = 6;
-		else
-			extra = ::GetSystemMetrics(SM_CXMENUCHECK) + 4;
-		wrap = (style & BS_MULTILINE) != 0;
-	} else
-	{
-		return;
+		{
+			caption.kind = Caption::Group;
+			caption.extra = 14;
+		} else if(type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON || (style & BS_PUSHLIKE))
+		{
+			caption.kind = Caption::Push;
+			caption.extra = 10;
+		} else
+		{
+			caption.kind = Caption::Box;
+			caption.extra = ::GetSystemMetrics(SM_CXMENUCHECK) + 6;
+		}
 	}
-	wchar_t text[1024] = {};
-	if(!::GetWindowTextW(window, text, static_cast<int>(std::size(text))))
-		return;
+	return caption;
+}
+
+RECT PlaceOf(HWND window, HWND parent)
+{
+	RECT rect{};
+	::GetWindowRect(window, &rect);
+	::MapWindowPoints(nullptr, parent, reinterpret_cast<POINT *>(&rect), 2);
+	return rect;
+}
+
+void Place(HWND window, const RECT &rect)
+{
+	::SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+bool SameRow(const RECT &a, const RECT &b) { return a.bottom > b.top + 1 && a.top < b.bottom - 1; }
+
+// Соседи надписи: что стоит вокруг неё в том же окне.
+struct Space
+{
+	int left = 0, right = 0, bottom = 0;
+	HWND next = nullptr;  // Ближайшее окно справа в той же строке
+};
+
+Space SpaceAround(HWND window, HWND parent, const RECT &rect)
+{
 	RECT client{};
-	::GetClientRect(window, &client);
-	const int width = client.right - extra;
-	const HFONT current = reinterpret_cast<HFONT>(realSendMessage(window, WM_GETFONT, 0, 0));
-	const HFONT original = Uncondensed(current);
-	if(!original || width < 8)
-		return;
-	const int line = MeasureCaption(window, L"Ag", original).cy;
-	wrap = wrap && client.bottom >= line * 2;
-	const auto fits = [&](HFONT font)
+	::GetClientRect(parent, &client);
+	Space space{client.left + 2, client.right - 2, client.bottom - 2, nullptr};
+	for(HWND other = ::GetWindow(parent, GW_CHILD); other; other = ::GetWindow(other, GW_HWNDNEXT))
 	{
-		const SIZE size = MeasureCaption(window, text, font, wrap ? width : 0);
-		return size.cx <= width && (!wrap || size.cy <= client.bottom + 1);
-	};
-	HFONT font = original;
-	for(int percent = 94; percent >= 64 && !fits(font); percent -= 6)
-	{
-		font = Condensed(original, percent);
+		if(other == window || !(::GetWindowLongW(other, GWL_STYLE) & WS_VISIBLE))
+			continue;
+		const RECT r = PlaceOf(other, parent);
+		if(r.left <= rect.left && r.right >= rect.right && r.top <= rect.top && r.bottom >= rect.bottom)
+		{
+			// Рамка группы вокруг
+			space.left = std::max(space.left, static_cast<int>(r.left) + 4);
+			space.right = std::min(space.right, static_cast<int>(r.right) - 4);
+			space.bottom = std::min(space.bottom, static_cast<int>(r.bottom) - 3);
+			continue;
+		}
+		if(SameRow(r, rect))
+		{
+			// Соседи иногда немного перекрываются уже в ресурсах
+			const int overlap = (rect.right - rect.left) / 4;
+			if(r.left >= rect.right - overlap)
+			{
+				if(r.left - 2 < space.right)
+				{
+					space.right = r.left - 2;
+					space.next = other;
+				}
+			} else if(r.right <= rect.left + overlap)
+			{
+				space.left = std::max(space.left, static_cast<int>(r.right) + 2);
+			}
+		} else if(r.top >= rect.bottom - 1 && r.left < rect.right && r.right > rect.left)
+		{
+			space.bottom = std::min(space.bottom, static_cast<int>(r.top) - 1);
+		}
 	}
-	if(font != current)
-		realSendMessage(window, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+	return space;
+}
+
+bool IsField(HWND window)
+{
+	wchar_t name[32] = {};
+	::GetClassNameW(window, name, static_cast<int>(std::size(name)));
+	return !lstrcmpiW(name, L"Edit") || !lstrcmpiW(name, L"ComboBox") || !lstrcmpiW(name, TRACKBAR_CLASSW);
+}
+
+// Поле справа уступает место: левый край сдвигается у всей колонки полей.
+int ShiftFields(HWND field, HWND parent, int wanted)
+{
+	const int edge = PlaceOf(field, parent).left;
+	std::vector<HWND> column;
+	for(HWND other = ::GetWindow(parent, GW_CHILD); other; other = ::GetWindow(other, GW_HWNDNEXT))
+	{
+		if(!(::GetWindowLongW(other, GWL_STYLE) & WS_VISIBLE) || !IsField(other))
+			continue;
+		const RECT r = PlaceOf(other, parent);
+		if(std::abs(static_cast<int>(r.left) - edge) > 1)
+			continue;
+		const int width = r.right - r.left;
+		wanted = std::min(wanted, std::max(0, std::min(width / 3, width - 40)));
+		column.push_back(other);
+	}
+	if(wanted <= 0)
+		return 0;
+	for(const HWND other : column)
+	{
+		RECT r = PlaceOf(other, parent);
+		// Высота выпадающего списка задаётся вместе с самим списком
+		if(RECT dropped{}; KindOf(other) == Control::Combo && realSendMessage(other, CB_GETDROPPEDCONTROLRECT, 0, reinterpret_cast<LPARAM>(&dropped)))
+			r.bottom = r.top + std::max(r.bottom - r.top, dropped.bottom - dropped.top);
+		r.left += wanted;
+		Place(other, r);
+	}
+	return wanted;
+}
+
+// Двоеточие и многоточие в конце могли прийти из программы, а не из словаря.
+bool ShortForm(const std::wstring &text, std::wstring &result)
+{
+	const size_t end = text.find_last_not_of(L".: ") + 1;
+	for(const size_t length : {text.size(), end})
+	{
+		if(const auto found = shortForms.find(text.substr(0, length)); found != shortForms.end())
+		{
+			result = found->second + text.substr(length);
+			return true;
+		}
+	}
+	return false;
 }
 
 
-// Сама смена шрифта снова приходит в OnMessageDone.
-void Squeeze(HWND window)
+// true — надпись поместилась
+bool FitCaption(HWND window, bool moveNeighbours, bool wrap)
+{
+	const Caption caption = CaptionOf(window);
+	if(caption.kind == Caption::None)
+		return true;
+	wchar_t text[1024] = {};
+	if(!::GetWindowTextW(window, text, static_cast<int>(std::size(text))) || !drawnTexts.count(text))
+		return true;
+	const HWND parent = ::GetParent(window);
+	const HFONT font = reinterpret_cast<HFONT>(realSendMessage(window, WM_GETFONT, 0, 0));
+	const SIZE size = MeasureCaption(window, text, font);
+	const int need = size.cx + caption.extra, line = size.cy;
+	RECT rect = PlaceOf(window, parent);
+	const auto width = [&]() { return static_cast<int>(rect.right - rect.left); };
+	if(caption.kind == Caption::Group)
+		return need <= width();
+	const int seen = std::min(width(), SpaceAround(window, parent, rect).right + 2 - static_cast<int>(rect.left));
+	if(need <= seen)
+		return true;
+	if(rect.bottom - rect.top >= line * 2 && caption.kind != Caption::Push)
+	{
+		// Уже многострочная: не хватает только высоты
+		const int height = MeasureCaption(window, text, font, width() - caption.extra).cy;
+		if(height <= rect.bottom - rect.top || !caption.canWrap)
+			return true;
+		rect.bottom = std::max(static_cast<int>(rect.bottom), std::min(static_cast<int>(rect.top) + height, SpaceAround(window, parent, rect).bottom));
+		Place(window, rect);
+		return rect.bottom - rect.top >= height;
+	}
+	Space space = SpaceAround(window, parent, rect);
+	if(caption.kind == Caption::Push)
+	{
+		// Кнопки одной колонки остаются одной ширины
+		std::vector<HWND> column;
+		int left = space.left, right = space.right;
+		for(HWND other = ::GetWindow(parent, GW_CHILD); other; other = ::GetWindow(other, GW_HWNDNEXT))
+		{
+			if(!(::GetWindowLongW(other, GWL_STYLE) & WS_VISIBLE) || CaptionOf(other).kind != Caption::Push)
+				continue;
+			const RECT r = PlaceOf(other, parent);
+			if(r.left != rect.left || r.right != rect.right)
+				continue;
+			Space around = SpaceAround(other, parent, r);
+			if(const int lacking = need + 4 - (around.right - static_cast<int>(r.left)); moveNeighbours && lacking > 0 && around.next && IsField(around.next))
+				around.right += ShiftFields(around.next, parent, lacking);
+			left = std::max(left, around.left);
+			right = std::min(right, around.right);
+			column.push_back(other);
+		}
+		// Между кнопками и у края окна остаётся просвет
+		left = std::min(left + 4, static_cast<int>(rect.left));
+		right = std::max(right - 4, static_cast<int>(rect.right));
+		const int missing = need - width();
+		const int toRight = std::min(missing, right - static_cast<int>(rect.right));
+		const int toLeft = std::min(missing - toRight, static_cast<int>(rect.left) - left);
+		for(const HWND other : column)
+		{
+			RECT r = PlaceOf(other, parent);
+			r.left -= toLeft;
+			r.right += toRight;
+			Place(other, r);
+		}
+		return missing <= toLeft + toRight + 4;
+	}
+	if(caption.toLeft)
+	{
+		rect.left = std::min(static_cast<int>(rect.left), std::max(space.left, static_cast<int>(rect.right) - need));
+	} else
+	{
+		if(moveNeighbours && space.next && space.right - rect.left < need && IsField(space.next))
+			space.right += ShiftFields(space.next, parent, need - (space.right - rect.left));
+		rect.right = std::max(static_cast<int>(rect.right), std::min(space.right, static_cast<int>(rect.left) + need));
+	}
+	if(wrap && need > width() && caption.canWrap && std::wcschr(text, L' '))
+	{
+		// Вторая строка: вниз, пока есть место, остальное вверх
+		const int height = MeasureCaption(window, text, font, width() - caption.extra).cy;
+		const Space around = SpaceAround(window, parent, rect);
+		if(rect.top + height < around.bottom)
+		{
+			rect.bottom = rect.top + height;
+			Place(window, rect);
+			return true;
+		}
+	}
+	Place(window, rect);
+	return need <= std::min(width(), space.right + 2 - static_cast<int>(rect.left)) + 1;
+}
+
+
+// Надпись, которой размер задал код окна: ничего не двигаем, только выбираем вариант.
+std::unordered_map<HWND, std::pair<std::wstring, std::wstring>> shortened;  // Окно: полный и короткий тексты
+
+void ChooseForm(HWND window)
+{
+	const Caption caption = CaptionOf(window);
+	RECT client{};
+	::GetClientRect(window, &client);
+	if(caption.kind == Caption::None || client.right < 8)
+		return;
+	wchar_t text[1024] = {};
+	if(!::GetWindowTextW(window, text, static_cast<int>(std::size(text))) || !drawnTexts.count(text))
+		return;
+	std::wstring full = text, brief;
+	const auto old = shortened.find(window);
+	if(old != shortened.end() && old->second.second == full)
+		full = old->second.first;
+	if(!ShortForm(full, brief))
+		return;
+	const HFONT font = reinterpret_cast<HFONT>(realSendMessage(window, WM_GETFONT, 0, 0));
+	const SIZE size = MeasureCaption(window, full.c_str(), font);
+	const bool fits = size.cx + (caption.kind == Caption::Push ? 6 : caption.extra) <= client.right
+		|| (caption.canWrap && client.bottom >= size.cy * 2);
+	const std::wstring &wanted = fits ? full : brief;
+	if(!fits)
+	{
+		Remember(brief);
+		if(shortened.size() < 4096)
+			shortened.insert_or_assign(window, std::make_pair(full, brief));
+	}
+	if(wanted != text)
+		realSetWindowText(window, wanted.c_str());
+}
+
+
+// Перемещение и смена текста снова приходят в OnMessageDone.
+void Fit(HWND window, bool inDialog)
 {
 	static bool busy = false;
 	if(busy)
 		return;
 	busy = true;
-	SqueezeCaption(window);
+	// Сначала место рядом, потом короткий вариант, потом вторая строка
+	if(!inDialog)
+	{
+		ChooseForm(window);
+	} else if(!FitCaption(window, true, false))
+	{
+		wchar_t text[1024] = {};
+		::GetWindowTextW(window, text, static_cast<int>(std::size(text)));
+		if(std::wstring brief; ShortForm(text, brief))
+		{
+			Remember(brief);
+			realSetWindowText(window, brief.c_str());
+			FitCaption(window, true, true);
+		} else
+		{
+			FitCaption(window, false, true);
+		}
+	}
 	busy = false;
 }
 
 
-// Переведённый текст, который окно рисует само: вместо «…» — шрифт у́же.
+// Текст, который окно рисует само: вместо «…» — короткий вариант перевода.
 int WINAPI HookDrawText(HDC dc, LPCWSTR text, int length, LPRECT rect, UINT format)
 {
-	if(!text || !rect || !(format & DT_END_ELLIPSIS) || !(format & DT_SINGLELINE) || (format & (DT_CALCRECT | DT_MODIFYSTRING)))
-		return realDrawText(dc, text, length, rect, format);
-	const std::wstring string = (length < 0) ? std::wstring(text) : std::wstring(text, length);
-	if(!drawnTexts.count(string))
-		return realDrawText(dc, text, length, rect, format);
-	const auto fits = [&]()
+	if(text && rect && (format & DT_END_ELLIPSIS) && (format & DT_SINGLELINE) && !(format & (DT_CALCRECT | DT_MODIFYSTRING)))
 	{
-		RECT size{0, 0, 0, 0};
-		realDrawText(dc, text, length, &size, (format & DT_NOPREFIX) | DT_CALCRECT | DT_SINGLELINE);
-		return size.right <= rect->right - rect->left;
-	};
-	const HFONT original = static_cast<HFONT>(::GetCurrentObject(dc, OBJ_FONT));
-	for(int percent = 94; percent >= 64 && !fits(); percent -= 6)
-	{
-		::SelectObject(dc, Condensed(original, percent));
+		const std::wstring string = (length < 0) ? std::wstring(text) : std::wstring(text, length);
+		std::wstring brief;
+		if(drawnTexts.count(string) && ShortForm(string, brief))
+		{
+			RECT size{};
+			realDrawText(dc, text, length, &size, (format & DT_NOPREFIX) | DT_CALCRECT | DT_SINGLELINE);
+			if(size.right > rect->right - rect->left)
+				return realDrawText(dc, brief.c_str(), static_cast<int>(brief.size()), rect, format);
+		}
 	}
-	const int result = realDrawText(dc, text, length, rect, format);
-	::SelectObject(dc, original);
-	return result;
+	return realDrawText(dc, text, length, rect, format);
 }
 
 
@@ -774,7 +918,10 @@ void TranslateWindow(HWND window)
 	if(::GetWindowTextW(window, text, static_cast<int>(std::size(text))))
 	{
 		if(const Text translated(text); translated.Changed())
+		{
+			Remember(std::wstring(static_cast<const wchar_t *>(translated)));
 			realSetWindowText(window, translated);
+		}
 	}
 }
 
@@ -783,7 +930,7 @@ void TranslateDialog(HWND dialog)
 {
 	TranslateWindow(dialog);
 	::EnumChildWindows(dialog, [](HWND child, LPARAM) -> BOOL { TranslateWindow(child); return TRUE; }, 0);
-	::EnumChildWindows(dialog, [](HWND child, LPARAM) -> BOOL { Widen(child); Squeeze(child); return TRUE; }, 0);
+	::EnumChildWindows(dialog, [](HWND child, LPARAM) -> BOOL { Fit(child, true); return TRUE; }, 0);
 }
 
 
@@ -795,10 +942,13 @@ LRESULT CALLBACK OnMessageDone(int code, WPARAM wParam, LPARAM lParam)
 		if(message.message == WM_INITDIALOG)
 		{
 			TranslateDialog(message.hwnd);
-		} else if(message.message == WM_SIZE || message.message == WM_SETTEXT || message.message == WM_SETFONT)
+		} else if(message.message == WM_SETTEXT || message.message == WM_SETFONT || message.message == WM_SIZE)
 		{
 			// Надписи вне диалогов и те, что меняются на ходу
-			Squeeze(message.hwnd);
+			Fit(message.hwnd, false);
+		} else if(message.message == WM_NCDESTROY && !shortened.empty())
+		{
+			shortened.erase(message.hwnd);
 		} else if(message.message == WM_NOTIFY && message.lParam && reinterpret_cast<const NMHDR *>(message.lParam)->code == TTN_GETDISPINFOW)
 		{
 			auto &info = *reinterpret_cast<NMTTDISPINFOW *>(message.lParam);
@@ -878,9 +1028,16 @@ bool Load(WORD resource)
 		if(line.empty() || line.front() == L'#')
 			continue;
 		if(line.front() != L'\t')
+		{
 			source = Unescape(line);
-		else if(!source.empty())
+		} else if(line.size() > 1 && line[1] == L'\t')
+		{
+			if(const auto full = dictionary.find(source); full != dictionary.end())
+				shortForms.insert_or_assign(full->second, Unescape(line.substr(2)));
+		} else if(!source.empty())
+		{
 			AddEntry(source, Unescape(line.substr(1)));
+		}
 	}
 	// Из подходящих шаблонов нужен самый подробный
 	for(auto &[key, list] : templates)

@@ -5,6 +5,7 @@ The following external samples could not be found.\nDouble-click an entry to set
 	次の外部サンプルが見つかりません。\n項目をダブルクリックすると新しい場所を指定できます。\n「フォルダーを検索」は、足りないサンプルすべてのファイルをフォルダー内で探します。
 Scan Folder
 	フォルダーを検索
+		検索
 Cleanup
 	整理
 Cancel
@@ -31,6 +32,7 @@ Remove unused sample data
 	未使用のサンプルデータを削除
 Instruments
 	インストゥルメント
+		音色
 Remove all (convert to samples)
 	すべて削除（サンプルに変換）
 Plugins
@@ -53,6 +55,7 @@ Split Note
 	分割する音
 Instrument
 	インストゥルメント
+		音色
 Volume
 	音量
 Transpose
@@ -205,6 +208,7 @@ Save modified files
 	変更したファイルを保存
 Save Selected
 	選択したものを保存
+		保存
 Show full paths
 	フルパスを表示
 Save All
@@ -237,6 +241,7 @@ Number of clipboards
 	クリップボードの数
 Click an entry to make it the current clipboard.
 	項目をクリックすると、それが現在のクリップボードになります。
+		項目をクリックすると現在の内容になります。
 Advanced
 	詳細
 Warning:\nChanging advanced settings might cause stability problems.\nYou should only continue if you know what you are doing.
@@ -301,6 +306,7 @@ Reset
 	リセット
 Edit group
 	グループを編集
+		グループ
 consecutive rows are grouped
 	行をひとまとめにする
 Playback Compatibility Settings
@@ -421,6 +427,7 @@ Channel
 	チャンネル
 Reset noise on key
 	発音時にノイズをリセット
+		ノイズをリセット
 Easy pitch
 	簡易ピッチ
 Furnace pitch
@@ -467,6 +474,7 @@ The following plugins could not be found.\nYou can remove the checked plugins by
 	次のプラグインが見つかりません。\n「削除」でチェックしたプラグインを取り除きます。\n「OK」ならライブラリに残します。
 Embed Selected
 	選択したものを埋め込む
+		埋め込む
 The following external samples have been modified or are missing on disk.\nYou can either update the external files or choose to embed them in the module instead.\nCheck the samples to which you would like to apply this action.
 	次の外部サンプルは変更されたか、ディスク上にありません。\n外部ファイルを更新するか、モジュールに埋め込むことができます。\n対象のサンプルにチェックを入れてください。
 Select / Deselect All
@@ -521,6 +529,7 @@ Automatic Gain Control
 	自動ゲイン調整
 Bit Crush
 	ビットクラッシュ
+		クラッシュ
 Bass Expansion
 	低音の強調
 Low
@@ -581,6 +590,7 @@ Export To
 	書き出し先
 File
 	ファイル
+		読込
 Sample Slot
 	サンプルスロット
 Saving File
@@ -735,14 +745,17 @@ Delta
 	デルタ
 Float
 	浮動小数点
+		浮動小数
 Mono
 	モノラル
 Stereo
 	ステレオ
 Little Endian
 	リトルエンディアン
+		リトル
 Big Endian
 	ビッグエンディアン
+		ビッグ
 Offset (Bytes)
 	オフセット（バイト）
 Remember these settings
@@ -751,6 +764,7 @@ Artist
 	アーティスト
 Resampling
 	リサンプリング
+		補間
 Initial Tempo
 	初期テンポ
 Tap
@@ -763,6 +777,7 @@ Loop Song
 	曲をループ
 Not saved in song!
 	曲には保存されません！
+		保存されません！
 Initial Global Volume
 	初期の全体音量
 Synth Volume
@@ -773,8 +788,10 @@ Song Message
 	曲のメッセージ
 Edit Step
 	編集の刻み
+		刻み
 Loop Pattern
 	パターンをループ
+		ループ
 Follow Song
 	曲を追う
 Pattern Name
@@ -819,6 +836,7 @@ Ratio Calculator
 	比率の計算
 Grain Size
 	グレインの大きさ
+		グレイン
 Process
 	実行
 General
@@ -837,8 +855,10 @@ Ramping
 	ランプ
 Reso
 	レゾナンス
+		共鳴
 Cutoff
 	カットオフ
+		遮断
 Random Variation
 	ランダムなばらつき
 Panning
@@ -871,6 +891,7 @@ Pitch/Tempo Lock
 	ピッチとテンポを連動
 Loop Tempo
 	ループのテンポ
+		テンポ
 Sample Map
 	サンプルマップ
 Song Properties
@@ -913,6 +934,7 @@ Created with
 	作成したソフト
 Last saved with
 	最後に保存したソフト
+		保存ソフト
 Remove Channels
 	チャンネルを削除
 Channels
@@ -975,8 +997,10 @@ Amplify by
 	増幅量
 Fade In from
 	フェードインの開始値
+		インの開始値
 Fade Out to
 	フェードアウトの終了値
+		アウトの終了値
 Fade Curve
 	フェードカーブ
 Default Artist Name
@@ -1073,8 +1097,10 @@ Save EQ Preset
 	EQ プリセットを保存
 Save As
 	名前を付けて保存
+		別名保存
 Show all samples
 	すべてのサンプルを表示
+		全サンプルを表示
 Octaves
 	オクターブ
 Plugin Manager
@@ -1083,6 +1109,7 @@ Plugin Settings
 	プラグインの設定
 Use Plugin Bridge
 	プラグインブリッジを使う
+		ブリッジを使う
 Share Bridge between all Instances
 	すべてのインスタンスでブリッジを共有
 Increase compatibility for broken Plugins
@@ -1091,8 +1118,10 @@ Add to Song
 	曲に追加
 New Plugin
 	新しいプラグイン
+		新規
 Scan Folders
 	フォルダーを検索
+		検索
 VST Scan Folders
 	VST の検索フォルダー
 Scan these folders and their subfolders.
@@ -1149,6 +1178,7 @@ Store in
 	保存先
 Delete auto saves older than
 	次の日数より古い自動保存を削除
+		古い自動保存を削除
 days
 	日
 Delete old auto saves permanently instead of moving them to the recycling bin
@@ -2339,6 +2369,44 @@ Letters and MIDI keys enter notes: step by step, or live while the song plays (K
 	文字キーと MIDI キーでノート入力：停止中はステップ、再生中はリアルタイム（K、Esc）
 FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
 	FamiTracker のインストゥルメントはパターンでのみ鳴ります。別のインストゥルメントかサンプルを選んでください。
+A row for every drum instead of piano keys (D)
+	ピアノの鍵盤の代わりにドラムごとの行を表示 (D)
+Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.
+	クリック: 打点を追加。右ボタン: 消去。名前を右クリック: 音色、音高、位置。
+Drums
+	ドラム
++ Add a drum
+	+ ドラムを追加
+Change Instrument...
+	インストゥルメントを変更...
+Semitone Up
+	半音上げる
+Semitone Down
+	半音下げる
+Move Up
+	上へ
+Move Down
+	下へ
+Select Notes
+	ノートを選択
+Delete the Row and Its Notes
+	行とそのノートを削除
+Record from the keyboard or MIDI (Ctrl+R). Right-click: count-in and options
+	キーボードまたは MIDI から録音 (Ctrl+R)。右クリック: カウントインと設定
+No Count-In
+	カウントインなし
+Count-In: 1 Bar
+	カウントイン: 1 小節
+Count-In: 2 Bars
+	カウントイン: 2 小節
+Metronome
+	メトロノーム
+Replace Old Notes
+	古いノートを置き換える
+Extend the Song While Recording
+	録音中に曲を延長
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	トラック\nダブルクリック：新しいセグメント。  Ctrl+ドラッグ：連動するコピー。\n右端をドラッグ：繰り返し。  音声で Shift+ドラッグ：伸縮。\nトラック名をドラッグ：移動。  名前をダブルクリック：名前の変更。\n\nノート\nクリック：追加。  右ボタン：消す。  Ctrl+ドラッグ：選択。  Shift+ドラッグ：コピー。\n右端：長さ。  矢印：移動、Shift で 1 オクターブ。\nS：スライド。  L：レガート。  P：ピッチカーブ。  Q：クオンタイズ。  Enter：プロパティ。\nD: ドラムごとの行。インストゥルメントをダブルクリックするか、ここへドラッグすると行を追加。\nG：ほかのセグメントのノート。  Z：全体を表示。  Ctrl+右クリック：メニュー。\nK：文字キーで演奏し、カーソル位置に入力。  キーを押したまま右矢印：長くする。  Backspace：1 ステップ戻る。\nCtrl+R: カーソルから録音。録音ボタンを右クリック: カウントイン、メトロノーム、古いノートの置き換え。\n\nインストゥルメント\nクリック：新しいノートに使う。  ダブルクリック：セグメント全体に使う。\nトラックへドラッグ：新しいセグメント、セグメントへ：置き換え。\n\nホイール：スクロール、Shift：横、Ctrl：拡大。  中ボタン：表示を動かす。  Alt：スナップなし。
 Channel {}
 	チャンネル {}
 Off
@@ -2521,10 +2589,6 @@ Sidechain input
 	→  チャンネル {}
 Audio outputs
 	音声出力
-Move Up
-	上へ
-Move Down
-	下へ
 Wet Subtract
 	Wet を引く
 Dry Subtract
@@ -2963,8 +3027,6 @@ Play Pattern (Shift-click to play song from cursor)
 	パターンを再生（Shift：カーソルから曲を再生）
 Replay Pattern (Shift-click to play song from start of pattern)
 	パターンを最初から再生（Shift：パターンの先頭から曲を再生）
-Metronome
-	メトロノーム
 Compact Columns: hide unused columns
 	列を詰める：未使用の列を隠す
 Next Pattern

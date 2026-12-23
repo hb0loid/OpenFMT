@@ -135,7 +135,17 @@ CRect PluginChainCtrl::PanelAddRect() const
 	CRect client;
 	GetClientRect(client);
 	const int pad = HighDPISupport::ScalePixels(8, m_hWnd);
-	const int preferredWidth = HighDPISupport::ScalePixels(102, m_hWnd);
+	int preferredWidth = HighDPISupport::ScalePixels(102, m_hWnd);
+	if(const HDC dc = ::GetDC(m_hWnd))
+	{
+		const HGDIOBJ old = ::SelectObject(dc, CMainFrame::GetGUIFont());
+		const CString text = Lang::Tr(_T("+ Add effect"));
+		SIZE size{};
+		::GetTextExtentPoint32(dc, text, text.GetLength(), &size);
+		::SelectObject(dc, old);
+		::ReleaseDC(m_hWnd, dc);
+		preferredWidth = std::max(preferredWidth, static_cast<int>(size.cx) + HighDPISupport::ScalePixels(20, m_hWnd));
+	}
 	const int width = std::min(preferredWidth, std::max(0, client.Width() - pad * 2));
 	const int height = std::min(HighDPISupport::ScalePixels(28, m_hWnd), static_cast<int>(client.Height() - 2));
 	const CPoint center = client.CenterPoint();

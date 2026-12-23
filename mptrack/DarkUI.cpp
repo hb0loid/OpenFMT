@@ -1603,6 +1603,38 @@ LRESULT CALLBACK OnCreated(int code, WPARAM wParam, LPARAM lParam)
 }
 }
 
+namespace
+{
+constexpr UINT SetMenuHandle = 0x01E2;  // MN_SETHMENU: в окно меню положили список пунктов
+
+void CALLBACK RedrawMenus(HWND, UINT, UINT_PTR timer, DWORD)
+{
+	KillTimer(nullptr, timer);
+	EnumThreadWindows(GetCurrentThreadId(), [](HWND window, LPARAM) -> BOOL
+	{
+		if(IsWindowVisible(window) && ClassIs(window, L"#32768"))
+			RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+		return TRUE;
+	}, 0);
+}
+
+// Тёмное меню порой появляется на экране пустым: видны только пункты, по которым прошла
+// мышь. Поэтому после открытия оно перерисовывается целиком: сразу и после плавного появления.
+LRESULT CALLBACK OnMenuOpened(int code, WPARAM wParam, LPARAM lParam)
+{
+	if(code >= 0)
+	{
+		const auto &message = *reinterpret_cast<const CWPSTRUCT *>(lParam);
+		if(message.message == SetMenuHandle && ClassIs(message.hwnd, L"#32768"))
+		{
+			for(const UINT delay : {10u, 100u, 300u})
+				SetTimer(nullptr, 0, delay, RedrawMenus);
+		}
+	}
+	return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+}
+
 void Initialize(bool enabled)
 {
 	HIGHCONTRASTW contrast{sizeof(contrast)};
@@ -1626,6 +1658,7 @@ void Initialize(bool enabled)
 	active = windowHook != nullptr;
 	if(active)
 	{
+		SetWindowsHookExW(WH_CALLWNDPROC, OnMenuOpened, nullptr, GetCurrentThreadId());
 		PatchImport("user32.dll", "GetSysColor", reinterpret_cast<void *>(HookGetSysColor), realGetSysColor);
 		PatchImport("user32.dll", "GetSysColorBrush", reinterpret_cast<void *>(HookGetSysColorBrush), realGetSysColorBrush);
 	}

@@ -60,8 +60,8 @@ CAbstractVstEditor::WindowSizeAdjuster::~WindowSizeAdjuster()
 	}
 }
 
-#define PRESETS_PER_COLUMN 32
-#define PRESETS_PER_GROUP 128
+// Группа помещается в одну колонку: меню с колонками Windows рисует светлым и в тёмном режиме
+#define PRESETS_PER_GROUP 32
 
 UINT CAbstractVstEditor::m_clipboardFormat = RegisterClipboardFormat(_T("VST Preset Data"));
 
@@ -697,7 +697,6 @@ void CAbstractVstEditor::UpdatePresetMenu(bool force)
 			CString label;
 			label.Format(_T("Bank %d (%d-%d)"), bank + 1, prog + 1, std::min(prog + PRESETS_PER_GROUP, numProgs));
 			m_PresetMenu.AppendMenu(MF_POPUP
-				| (bank % 32 == 0 ? MF_MENUBREAK : 0)
 				| (curProg >= prog && curProg < prog + PRESETS_PER_GROUP ? MF_CHECKED : MF_UNCHECKED),
 				reinterpret_cast<UINT_PTR>(m_presetMenuGroup[bank]->m_hMenu), label);
 		}
@@ -721,20 +720,11 @@ void CAbstractVstEditor::GeneratePresetMenu(int32 offset, CMenu &parent)
 	}
 
 	m_VstPlugin.CacheProgramNames(offset, endProg);
-	for(int32 p = offset, row = 0, id = 0; p < endProg; p++, row++, id++)
+	for(int32 p = offset, id = 0; p < endProg; p++, id++)
 	{
 		CString programName = m_VstPlugin.GetFormattedProgramName(p);
 		programName.Replace(_T("&"), _T("&&"));
-		UINT splitMenuFlag = 0;
-
-		if(row == PRESETS_PER_COLUMN)
-		{
-			// Advance to next menu column
-			row = 0;
-			splitMenuFlag = MF_MENUBARBREAK;
-		}
-
-		parent.AppendMenu(MF_STRING | (p == curProg ? MF_CHECKED : MF_UNCHECKED) | splitMenuFlag, ID_PRESET_SET + id, programName);
+		parent.AppendMenu(MF_STRING | (p == curProg ? MF_CHECKED : MF_UNCHECKED), ID_PRESET_SET + id, programName);
 	}
 }
 

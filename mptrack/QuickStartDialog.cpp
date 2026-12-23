@@ -12,6 +12,7 @@
 #include "QuickStartDialog.h"
 #include "Image.h"
 #include "ImageLists.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "Mptrack.h"
 #include "MPTrackUtil.h"
@@ -78,7 +79,8 @@ QuickStartDlg::QuickStartDlg(const std::vector<mpt::PathString> &templates, cons
 #endif
 			group.mask = LVGF_HEADER | LVGF_GROUPID;
 #if defined(UNICODE)
-			group.pszHeader = const_cast<TCHAR *>(PathGroups[groupId].second);
+			const CString title = Lang::Tr(PathGroups[groupId].second);
+			group.pszHeader = const_cast<TCHAR *>(title.GetString());
 #else
 			std::wstring titlew = mpt::ToWide(mpt::winstring(PathGroups[groupId].second));
 			group.pszHeader = const_cast<WCHAR *>(titlew.c_str());

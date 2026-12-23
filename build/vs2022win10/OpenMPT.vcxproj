@@ -1728,6 +1728,7 @@
     <ClInclude Include="..\..\mptrack\ChannelManagerDlg.h" />
     <ClInclude Include="..\..\mptrack\Childfrm.h" />
     <ClInclude Include="..\..\mptrack\DarkUI.h" />
+    <ClInclude Include="..\..\mptrack\LongMenu.h" />
     <ClInclude Include="..\..\mptrack\Lang.h" />
     <ClInclude Include="..\..\mptrack\ImportPatch.h" />
     <ClInclude Include="..\..\mptrack\CleanupSong.h" />

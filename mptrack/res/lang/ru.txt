@@ -31,6 +31,7 @@ Remove unused sample data
 	Обрезать лишние данные
 Instruments
 	Инструменты
+		Инстр.
 Remove all (convert to samples)
 	Удалить все (в сэмплы)
 Plugins
@@ -39,6 +40,7 @@ Miscellaneous
 	Разное
 Reset all variables
 	Сбросить все параметры
+		Сбросить параметры
 Remove unused channels
 	Удалить пустые каналы
 Presets
@@ -55,6 +57,7 @@ Instrument
 	Инструмент
 Volume
 	Громкость
+		Громк.
 Transpose
 	Транспозиция
 Enabling instrument, volume or octave change will enable the keyboard split feature. These options are applied to the lower section of the keyboard.
@@ -79,10 +82,12 @@ Clip - Values in [-1,1] are accepted, other values are clipped.
 	Обрезка — принимаются значения [-1,1], остальные обрезаются.
 Overflow - Values in [-1,1] are accepted, other values are wrapped around.
 	Переполнение — принимаются значения [-1,1], остальные переходят через край.
+		Переполнение: значения вне [-1,1] переходят через край.
 Sample Generator Presets
 	Заготовки генератора сэмплов
 Name
 	Название
+		Имя
 Expression
 	Выражение
 Remove
@@ -205,6 +210,7 @@ Save modified files
 	Сохранить изменённые файлы
 Save Selected
 	Сохранить выбранные
+		Сохранить
 Show full paths
 	Показывать полные пути
 Save All
@@ -223,6 +229,7 @@ Initial Volume
 	Нач. громкость
 Mute
 	Заглушить
+		Мьют
 Initial Pan
 	Нач. панорама
 Surround
@@ -239,6 +246,7 @@ Click an entry to make it the current clipboard.
 	Щёлкните по записи, чтобы сделать её текущей.
 Advanced
 	Дополнительно
+		Ещё
 Warning:\nChanging advanced settings might cause stability problems.\nYou should only continue if you know what you are doing.
 	Внимание!\nИзменение этих настроек может привести к нестабильной работе.\nПродолжайте, только если понимаете, что делаете.
 Find
@@ -301,6 +309,7 @@ Reset
 	Сброс
 Edit group
 	Править группу
+		Группа
 consecutive rows are grouped
 	строк подряд сгруппированы
 Playback Compatibility Settings
@@ -321,14 +330,17 @@ MIDI Input / Output
 	MIDI-вход / выход
 Connect an external synth, controller, or virtual MIDI port.
 	Подключение внешнего синтезатора, контроллера или виртуального MIDI-порта.
+		Внешний синтезатор, контроллер или виртуальный MIDI-порт.
 MIDI Input (to OpenFMT)
 	MIDI-вход (в OpenFMT)
 MIDI Output (from OpenFMT)
 	MIDI-выход (из OpenFMT)
 Output Latency
 	Задержка выхода
+		Задержка
 Send clock / transport
 	Передавать темп и транспорт
+		Темп и транспорт
 Initial MIDI Dump (device setup / SysEx)
 	Начальный MIDI-дамп (настройка устройства / SysEx)
 Only send once
@@ -379,6 +391,7 @@ Plugin
 	Плагин
 Editor
 	Редактор
+		Редакт.
 To Parameter
 	В параметр
 To MIDI CC
@@ -415,14 +428,17 @@ Machine
 	Система
 Random
 	Случайно
+		Случ.
 Options
 	Параметры
+		Парам.
 Channel
 	Канал
 Reset noise on key
 	Сброс шума на ноте
 Easy pitch
 	Простая высота
+		Просто
 Furnace pitch
 	Высота Furnace
 Mode
@@ -433,8 +449,10 @@ Macros
 	Макросы
 Speed
 	Скорость
+		Скор.
 Delay
 	Задержка
+		Пауза
 Arpeggio
 	Арпеджио
 Noise mode
@@ -445,8 +463,10 @@ Phase reset
 	Сброс фазы
 Pitch macro is relative
 	Макрос высоты относительный
+		Высота относительная
 Draw with the left button, right button for loop and release.
 	Рисуйте левой кнопкой, правая ставит петлю и отпускание.
+		Левая кнопка рисует, правая: петля и отпускание.
 Additive Synthesis
 	Сложение
 Carrier
@@ -467,6 +487,7 @@ The following plugins could not be found.\nYou can remove the checked plugins by
 	Эти плагины не найдены.\nКнопка «Удалить» убирает отмеченные плагины.\nКнопка «ОК» оставляет плагины в библиотеке.
 Embed Selected
 	Встроить выбранные
+		Встроить
 The following external samples have been modified or are missing on disk.\nYou can either update the external files or choose to embed them in the module instead.\nCheck the samples to which you would like to apply this action.
 	Эти внешние сэмплы изменены или отсутствуют на диске.\nМожно обновить внешние файлы или встроить их в модуль.\nОтметьте сэмплы, к которым применить действие.
 Select / Deselect All
@@ -485,6 +506,7 @@ Metadata
 	Сведения
 Title
 	Название
+		Имя
 Author
 	Автор
 Date
@@ -519,6 +541,7 @@ EQ Warning Message
 	Предупреждение об эквалайзере
 Automatic Gain Control
 	Автоматическая регулировка громкости
+		Авторегулировка громкости
 Bit Crush
 	Bit Crush
 Bass Expansion
@@ -543,6 +566,7 @@ Render
 	Рендер
 Player Options
 	Параметры
+		Парам.
 Channel mode (one file per channel)
 	По каналам (файл на канал)
 Instrument mode (one file per instrument)
@@ -563,6 +587,7 @@ Limit song length to: (seconds)
 	Ограничить длину: (секунд)
 Repeat
 	Повторить
+		Повтор
 times
 	раз
 From position
@@ -625,6 +650,7 @@ Import Key Map
 	Загрузить раскладку
 Export Key Map
 	Сохранить раскладку
+		Сохр. раскладку
 Restore default configuration
 	Настройки по умолчанию
 Display
@@ -637,6 +663,7 @@ Custom
 	Другой
 Comments font
 	Шрифт комментариев
+		Шрифт коммент.
 Font
 	Шрифт
 Display accidentals as
@@ -647,6 +674,7 @@ Flats (b)
 	Бемоли (b)
 Default channel colours
 	Цвета каналов по умолчанию
+		Цвета каналов
 No Colours
 	Без цвета
 Rainbow
@@ -681,6 +709,7 @@ Change 3
 	Цвет 3
 Load
 	Загрузить
+		Открыть
 MIDI Recording
 	Запись MIDI
 MIDI Input Device
@@ -757,40 +786,48 @@ Tap
 	Тап
 Ticks/Row
 	Тиков/строку
+		Тик./стр.
 Restart Position
 	Перезапуск с
 Loop Song
 	Повтор песни
 Not saved in song!
 	Не сохраняется в песне!
+		Не сохраняется!
 Initial Global Volume
 	Общая громкость
 Synth Volume
 	Громкость синтов
+		Синты
 Sample Volume
 	Громкость сэмплов
+		Сэмплы
 Song Message
 	Сообщение песни
 Edit Step
 	Шаг
 Loop Pattern
 	Повтор паттерна
+		Повтор патт.
 Follow Song
 	Следовать
 Pattern Name
 	Имя паттерна
 Sequence
 	Секвенция
+		Секвенц.
 Sample
 	Сэмпл
 Keep Sample Data on Disk
 	Хранить данные сэмпла на диске
 Default Volume
 	Громкость
+		Громк.
 Global Volume
 	Общ. громк.
 Set Pan
 	Панорама
+		Панор.
 FineTune
 	Подстройка
 Loop
@@ -837,18 +874,21 @@ Ramping
 	Плавность
 Reso
 	Резонанс
+		Резон.
 Cutoff
 	Срез
 Random Variation
 	Случайный разброс
 Panning
 	Панорама
+		Панор.
 New Note Action
 	Новая нота (NNA)
 Action
 	Действие
 Duplicate Check
 	Проверка повтора
+		Повторы
 Duplicate Action
 	При повторе
 Plugin / MIDI
@@ -883,6 +923,7 @@ Old Effects (IT)
 	Старые эффекты (IT)
 Fast Volume Slides (S3M)
 	Быстрые слайды громкости (S3M)
+		Быстрые слайды (S3M)
 Compatible Gxx (IT)
 	Совместимый Gxx (IT)
 Extended filter range
@@ -927,10 +968,12 @@ Volume Effect
 	Эффект громкости
 Volume Data
 	Значение громкости
+		Знач. громк.
 Effect
 	Эффект
 Effect Data
 	Параметр эффекта
+		Парам. эфф.
 Find in current pattern
 	В текущем паттерне
 Find in current selection
@@ -1007,6 +1050,7 @@ Rescan device list
 	Обновить список
 Latency
 	Задержка
+		Пауза
 Period
 	Период
 Use device exclusively
@@ -1027,16 +1071,19 @@ When playback is stopped
 	Когда остановлено
 Open device at startup
 	Открывать устройство при запуске
+		Открывать при запуске
 Statistics
 	Состояние
 Zxx Macro Configuration
 	Настройка макросов Zxx
 Set as default
 	Сделать основным
+		Основной
 Parametered Macro (Z00-Z7F)
 	Макрос с параметром (Z00-Z7F)
 Modify macro
 	Изменить макрос
+		Макрос
 Generate Macro
 	Создать макрос
 Plugin/Param
@@ -1073,8 +1120,10 @@ Save EQ Preset
 	Сохранить настройку эквалайзера
 Save As
 	Сохранить как
+		Сохр. как
 Show all samples
 	Показать все сэмплы
+		Все сэмплы
 Octaves
 	Октавы
 Plugin Manager
@@ -1083,6 +1132,7 @@ Plugin Settings
 	Настройки плагина
 Use Plugin Bridge
 	Запускать через мост
+		Через мост
 Share Bridge between all Instances
 	Один мост на все экземпляры
 Increase compatibility for broken Plugins
@@ -1093,6 +1143,7 @@ New Plugin
 	Новый плагин
 Scan Folders
 	Искать в папках
+		Поиск в папках
 VST Scan Folders
 	Папки VST для поиска
 Scan these folders and their subfolders.
@@ -1113,10 +1164,12 @@ New
 	Новое
 Ratio
 	Отношение
+		Соотн.
 Length in Samples
 	Длина в сэмплах
 Length in ms at Mid-C
 	Длина в мс на ноте C-5
+		Длина в мс (C-5)
 Length in Rows at Middle-C
 	Длина в строках на ноте C-5
 Paths / Auto Save
@@ -1203,6 +1256,7 @@ Open Module
 	Открыть модуль
 Open Selected
 	Открыть выбранное
+		Открыть
 OpenMPT Module
 	Модуль OpenMPT
 FamiTracker Song
@@ -1259,6 +1313,7 @@ Cut
 	Вырезать
 Copy
 	Копировать
+		Копия
 Paste
 	Вставить
 Paste Special
@@ -1817,6 +1872,7 @@ Multiply all ratios by
 	Умножить все отношения на
 Apply
 	Применить
+		Примен.
 Select all
 	Выбрать все
 Invert Selection
@@ -3613,6 +3669,7 @@ Even abs ^2
 	Чётн. мод. ^2
 Pan
 	Панорама
+		Панор.
 Follows the note
 	За нотой
 1.5 dB/oct
@@ -3823,6 +3880,7 @@ Key scaling
 	Зависимость от ноты
 4 operators (OPL3)
 	4 оператора (OPL3)
+		4 опер.
 YM2151 / OPM
 	YM2151 / OPM
 1.5 dB / octave
@@ -5181,6 +5239,7 @@ Downloadable Sound (DLS)
 	Downloadable Sound (DLS)
 Name:
 	Название:
+		Имя:
 Copyright:
 	Авторские права:
 Author:
@@ -5387,6 +5446,7 @@ Show Context (Right-Click) Menu
 	Меню правой кнопки
 Note Cut
 	Обрыв ноты
+		Обрыв
 Note Off
 	Отпускание ноты
 FX Pattern Jump
@@ -5571,6 +5631,7 @@ View Song Properties
 	Открыть свойства песни
 Toggle Loop Pattern
 	Повтор паттерна
+		Повтор патт.
 File/Compatibility Export
 	Файл: экспорт для совместимости
 Unmute all channels on pattern transition
@@ -6207,6 +6268,7 @@ Set Finetune
 	Подстройка
 Pattern Loop
 	Повтор паттерна
+		Повтор патт.
 Tremolo Waveform
 	Форма тремоло
 Fine Volslide Up
@@ -7557,6 +7619,7 @@ Convert to Notes
 	Перевести в ноты
 Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.
 	Двойной щелчок по дорожке: новый сегмент.  Инструмент, сэмпл или аудиофайл можно перетащить на дорожку.  Правый щелчок: меню.
+		Двойной щелчок: новый сегмент.  Инструмент, сэмпл или файл: перетащить.  Правый щелчок: меню.
 Draw pitch over the notes: click adds a point, the right button erases (P)
 	Рисовать высоту поверх нот: щелчок ставит точку, правая кнопка стирает (P)
 Edit Instrument
@@ -7669,6 +7732,38 @@ Letters and MIDI keys enter notes: step by step, or live while the song plays (K
 	Буквы и MIDI-клавиши вводят ноты: по шагам, а при игре песни — вживую (K, Esc)
 FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
 	Инструменты FamiTracker звучат только в паттернах. Выберите другой инструмент или сэмпл.
+A row for every drum instead of piano keys (D)
+	Строка на каждый барабан вместо клавиш пианино (D)
+Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.
+	Щелчок: удар.  Правая кнопка: стереть.  Правый щелчок по имени: инструмент, высота и место.
+Drums
+	Барабаны
++ Add a drum
+	+ Добавить барабан
+Change Instrument...
+	Сменить инструмент...
+Semitone Up
+	На полтона выше
+Semitone Down
+	На полтона ниже
+Select Notes
+	Выделить ноты
+Delete the Row and Its Notes
+	Удалить строку и её ноты
+Record from the keyboard or MIDI (Ctrl+R). Right-click: count-in and options
+	Запись с клавиатуры или MIDI (Ctrl+R). Правый щелчок: отсчёт и настройки
+No Count-In
+	Без отсчёта
+Count-In: 1 Bar
+	Отсчёт: 1 такт
+Count-In: 2 Bars
+	Отсчёт: 2 такта
+Replace Old Notes
+	Заменять старые ноты
+Extend the Song While Recording
+	Удлинять песню при записи
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	Дорожки\nДвойной щелчок: новый сегмент.  Ctrl+тянуть: связанная копия.\nПравый край: повтор.  С Shift у аудио: растяжение.\nДорожку можно двигать за имя.  Двойной щелчок по имени: переименовать.\n\nНоты\nЩелчок: новая.  Правая кнопка: стереть.  Ctrl+тянуть: выделить.  Shift+тянуть: копия.\nПравый край: длина.  Стрелки: сдвинуть, с Shift на октаву.\nS: слайд.  L: легато.  P: кривая высоты.  Q: выровнять.  Enter: свойства.\nD: строка на каждый барабан.  Двойной щелчок по инструменту или перетаскивание сюда добавляет строку.\nG: ноты других сегментов.  Z: показать всё.  Ctrl+правый щелчок: меню.\nK: буквы играют и вводят ноты на курсоре.  Стрелка вправо при зажатых клавишах: длиннее.  Backspace: шаг назад.\nCtrl+R: запись от курсора.  Правый щелчок по кнопке записи: отсчёт, метроном, замена старых нот.\n\nИнструменты\nЩелчок: инструмент новых нот.  Двойной щелчок: всего сегмента.\nНа дорожку: новый сегмент, на сегмент: замена.\n\nКолесо: прокрутка, Shift: вбок, Ctrl: масштаб.  Средняя кнопка: двигать вид.  Alt: без сетки.
 Insert Row (Selection)
 	Вставить строку (выделение)
 Insert Row (All Channels)

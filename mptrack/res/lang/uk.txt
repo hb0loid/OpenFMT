@@ -57,6 +57,7 @@ Volume
 	Гучність
 Transpose
 	Транспонування
+		Транспон.
 Enabling instrument, volume or octave change will enable the keyboard split feature. These options are applied to the lower section of the keyboard.
 	Зміна інструмента, гучності або октави вмикає поділ клавіатури. Ці параметри діють на нижню частину клавіатури.
 Sample Generator
@@ -205,6 +206,7 @@ Save modified files
 	Зберегти змінені файли
 Save Selected
 	Зберегти вибрані
+		Зберегти
 Show full paths
 	Показувати повні шляхи
 Save All
@@ -223,6 +225,7 @@ Initial Volume
 	Поч. гучність
 Mute
 	Заглушити
+		М’ют
 Initial Pan
 	Поч. панорама
 Surround
@@ -239,6 +242,7 @@ Click an entry to make it the current clipboard.
 	Клацніть рядок, щоб зробити цей буфер поточним.
 Advanced
 	Додатково
+		Ще
 Warning:\nChanging advanced settings might cause stability problems.\nYou should only continue if you know what you are doing.
 	Увага:\nЦі налаштування можуть зробити програму нестабільною.\nЗмінюйте їх, лише якщо знаєте, що робите.
 Find
@@ -311,6 +315,7 @@ Find a setting
 	Знайти налаштування
 Select Defaults
 	Вибрати стандартні
+		Стандартні
 (Best compatibility with other trackers)
 	(найкраща сумісність з іншими трекерами)
 Find Range
@@ -327,6 +332,7 @@ MIDI Output (from OpenFMT)
 	MIDI-вихід (з OpenFMT)
 Output Latency
 	Затримка виходу
+		Затримка
 Send clock / transport
 	Надсилати синхронізацію
 Initial MIDI Dump (device setup / SysEx)
@@ -379,6 +385,7 @@ Plugin
 	Плагін
 Editor
 	Редактор
+		Редакт.
 To Parameter
 	У параметр
 To MIDI CC
@@ -415,14 +422,17 @@ Machine
 	Система
 Random
 	Випадково
+		Випадк.
 Options
 	Параметри
+		Парам.
 Channel
 	Канал
 Reset noise on key
 	Скидати шум нотою
 Easy pitch
 	Проста висота
+		Просто
 Furnace pitch
 	Висота Furnace
 Mode
@@ -433,8 +443,10 @@ Macros
 	Макроси
 Speed
 	Швидк.
+		Швид.
 Delay
 	Затримка
+		Затр.
 Arpeggio
 	Арпеджіо
 Noise mode
@@ -447,6 +459,7 @@ Pitch macro is relative
 	Макрос висоти відносний
 Draw with the left button, right button for loop and release.
 	Малюйте лівою кнопкою, права ставить петлю та відпускання.
+		Ліва кнопка малює, права: петля та відпускання.
 Additive Synthesis
 	Адитивний синтез
 Carrier
@@ -467,6 +480,7 @@ The following plugins could not be found.\nYou can remove the checked plugins by
 	Ці плагіни не знайдено.\nКнопка «Видалити» прибирає позначені.\nКнопка «OK» залишає їх у бібліотеці.
 Embed Selected
 	Вбудувати вибрані
+		Вбудувати
 The following external samples have been modified or are missing on disk.\nYou can either update the external files or choose to embed them in the module instead.\nCheck the samples to which you would like to apply this action.
 	Ці зовнішні семпли змінено або їх немає на диску.\nМожна оновити файли або вбудувати семпли в модуль.\nПозначте потрібні семпли.
 Select / Deselect All
@@ -563,6 +577,7 @@ Limit song length to: (seconds)
 	Обмежити довжину: (секунд)
 Repeat
 	Повторити
+		Повтор
 times
 	разів
 From position
@@ -597,6 +612,7 @@ Find by Name
 	Знайти за назвою
 Find by Hotkey
 	Знайти за клавішею
+		За клавішею
 Key
 	Клавіша
 Key setup for selected command
@@ -637,6 +653,7 @@ Custom
 	Свій
 Comments font
 	Шрифт коментарів
+		Шрифт комент.
 Font
 	Шрифт
 Display accidentals as
@@ -647,6 +664,7 @@ Flats (b)
 	Бемолі (b)
 Default channel colours
 	Кольори каналів за замовчуванням
+		Кольори каналів
 No Colours
 	Без кольорів
 Rainbow
@@ -661,6 +679,7 @@ Clear Song Cache
 	Очистити кеш пісень
 Primary highlight
 	Головне підсвічування
+		Головне підсвіч.
 Rows per measure (default)
 	Рядків у такті (станд.)
 Secondary highlight
@@ -681,6 +700,7 @@ Change 3
 	Змінити 3
 Load
 	Завантажити
+		Відкрити
 MIDI Recording
 	Запис MIDI
 MIDI Input Device
@@ -703,6 +723,7 @@ Record Note Off
 	Записувати відпускання
 Record MIDI Note Velocity, amplify by
 	Записувати силу натискання, підсилити на
+		Записувати силу натиску, підсилити
 Combine MIDI Volume (CC#07) to Note Velocity
 	Поєднувати гучність MIDI (CC#07) із силою натискання
 Record MIDI Controller changes as MIDI Macro changes in pattern
@@ -763,18 +784,22 @@ Loop Song
 	Повтор пісні
 Not saved in song!
 	Не зберігається в пісні!
+		Не зберігається!
 Initial Global Volume
 	Загальна гучність
 Synth Volume
 	Гучність синтів
+		Синти
 Sample Volume
 	Гучність семплів
+		Семпли
 Song Message
 	Повідомлення пісні
 Edit Step
 	Крок
 Loop Pattern
 	Повтор патерна
+		Повтор пат.
 Follow Song
 	Стежити
 Pattern Name
@@ -791,6 +816,7 @@ Global Volume
 	Заг. гучн.
 Set Pan
 	Панорама
+		Панор.
 FineTune
 	Підлаштув.
 Loop
@@ -837,18 +863,21 @@ Ramping
 	Плавність
 Reso
 	Резонанс
+		Резон.
 Cutoff
 	Зріз
 Random Variation
 	Випадковий розкид
 Panning
 	Панорама
+		Панор.
 New Note Action
 	Нова нота (NNA)
 Action
 	Дія
 Duplicate Check
 	Перевірка повтору
+		Повтори
 Duplicate Action
 	За повтору
 Plugin / MIDI
@@ -883,6 +912,7 @@ Old Effects (IT)
 	Старі ефекти (IT)
 Fast Volume Slides (S3M)
 	Швидкі слайди гучності (S3M)
+		Швидкі слайди (S3M)
 Compatible Gxx (IT)
 	Сумісний Gxx (IT)
 Extended filter range
@@ -895,6 +925,7 @@ Mix Levels
 	Рівні міксу
 Set Defaults
 	За замовчуванням
+		Типово
 Edit Compatibility Settings
 	Налаштування сумісності
 Tempo
@@ -961,6 +992,7 @@ Repeat pattern contents when adding rows
 	Повторювати вміст у нових рядках
 Override song signature
 	Свій розмір замість розміру пісні
+		Свій розмір
 Note Properties
 	Властивості ноти
 Volume Command
@@ -995,30 +1027,37 @@ Miscellaneous Options
 	Інші параметри
 Defaults
 	За замовчуванням
+		Типово
 Sound Card
 	Звукова карта
 Device
 	Пристрій
 Setup device
 	Налаштувати пристрій
+		Налаштувати
 Show deprecated devices
 	Показувати застарілі пристрої
 Rescan device list
 	Оновити список пристроїв
+		Оновити список
 Latency
 	Затримка
+		Затр.
 Period
 	Період
 Use device exclusively
 	Монопольний доступ
 Boost thread priority
 	Підвищити пріоритет потоку
+		Вищий пріоритет
 Hardware timing
 	Апаратний таймер
 Mapping
 	Призначення
+		Призн.
 Front
 	Передні
+		Перед.
 Rear
 	Задні
 Record
@@ -1027,6 +1066,7 @@ When playback is stopped
 	Коли відтворення зупинено
 Open device at startup
 	Відкривати пристрій під час запуску
+		Відкривати під час запуску
 Statistics
 	Статистика
 Zxx Macro Configuration
@@ -1047,8 +1087,10 @@ Preset
 	Набір
 Customize
 	Налаштувати
+		Налашт.
 Macro Help
 	Довідка макросів
+		Довідка
 Chord Editor
 	Редактор акордів
 Shortcut Key
@@ -1073,8 +1115,10 @@ Save EQ Preset
 	Зберегти налаштування еквалайзера
 Save As
 	Зберегти як
+		Збер. як
 Show all samples
 	Показати всі семпли
+		Усі семпли
 Octaves
 	Октави
 Plugin Manager
@@ -1083,6 +1127,7 @@ Plugin Settings
 	Налаштування плагіна
 Use Plugin Bridge
 	Запускати через міст
+		Через міст
 Share Bridge between all Instances
 	Один міст на всі екземпляри
 Increase compatibility for broken Plugins
@@ -1093,6 +1138,7 @@ New Plugin
 	Новий плагін
 Scan Folders
 	Шукати в теках
+		Пошук
 VST Scan Folders
 	Теки пошуку VST
 Scan these folders and their subfolders.
@@ -1109,10 +1155,12 @@ Time-Stretch Ratio Calculator
 	Розрахунок розтягування
 Original
 	Початкове
+		Почат.
 New
 	Нове
 Ratio
 	Відношення
+		Співвідн.
 Length in Samples
 	Довжина в семплах
 Length in ms at Mid-C
@@ -1141,6 +1189,7 @@ minutes
 	хвилин
 Keep up to
 	Зберігати до
+		Не більше
 backups of each file name
 	копій кожного файлу
 Store auto save files in song's original directory.
@@ -1185,6 +1234,7 @@ Volume Ramping
 	мкс вниз
 Reset to Defaults
 	За замовчуванням
+		Типово
 Behaviour
 	Поведінка
 Stereo Separation
@@ -1259,6 +1309,7 @@ Cut
 	Вирізати
 Copy
 	Копіювати
+		Копія
 Paste
 	Вставити
 Paste Special
@@ -1791,6 +1842,7 @@ Active
 	Увімк.
 Capture
 	Захоплення
+		Захопл.
 Pattern Record
 	Запис у патерн
 MIDI Learn
@@ -1817,6 +1869,7 @@ Multiply all ratios by
 	Помножити всі відношення на
 Apply
 	Застосувати
+		Застос.
 Select all
 	Вибрати всі
 Invert Selection
@@ -1905,6 +1958,7 @@ Setting
 	Параметр
 Default
 	За замовчуванням
+		Типово
 Enter new value for
 	Нове значення
 Too many plugins!
@@ -2275,10 +2329,12 @@ Some of the samples used in the instrument have "Set Pan" enabled. Sample pannin
 	У деяких семплів інструмента ввімкнено «Панораму». Вона важливіша за панораму інструмента. Вимкнути її в цих семплів, щоб панорама інструмента діяла завжди?
 Set Panning
 	Панорама
+		Панор.
 Set New Note Action
 	Дія за новою нотою
 Set Duplicate Check Type
 	Перевірка повтору
+		Повтори
 Set Duplicate Check Action
 	Дія за повтору
 Set MIDI Program
@@ -2317,6 +2373,7 @@ Set Cutoff
 	Зріз
 Set Resonance
 	Резонанс
+		Резон.
 Reset Tuning
 	Скинути стрій
 Set Tuning
@@ -3611,6 +3668,7 @@ Even abs ^2
 	Парн. мод. ^2
 Pan
 	Панорама
+		Панор.
 Follows the note
 	За нотою
 1.5 dB/oct
@@ -3821,6 +3879,7 @@ Key scaling
 	Залежність від ноти
 4 operators (OPL3)
 	4 оператори (OPL3)
+		4 опер.
 YM2151 / OPM
 	YM2151 / OPM
 1.5 dB / octave
@@ -5599,6 +5658,7 @@ Convert to Notes
 	Перетворити на ноти
 Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.
 	Подвійний клік по доріжці: новий сегмент.  Інструмент, семпл чи аудіофайл можна перетягнути на доріжку.  Правий клік: меню.
+		Подвійний клік: новий сегмент.  Інструмент, семпл чи файл: перетягнути.  Правий клік: меню.
 Draw pitch over the notes: click adds a point, the right button erases (P)
 	Малювати висоту поверх нот: клік ставить точку, права кнопка стирає (P)
 Edit Instrument
@@ -5711,6 +5771,38 @@ Letters and MIDI keys enter notes: step by step, or live while the song plays (K
 	Літери й MIDI-клавіші вводять ноти: по кроках, а під час гри пісні — наживо (K, Esc)
 FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
 	Інструменти FamiTracker звучать лише в патернах. Виберіть інший інструмент або семпл.
+A row for every drum instead of piano keys (D)
+	Рядок на кожен барабан замість клавіш піаніно (D)
+Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.
+	Клік: удар.  Права кнопка: стерти.  Правий клік по назві: інструмент, висота та місце.
+Drums
+	Барабани
++ Add a drum
+	+ Додати барабан
+Change Instrument...
+	Змінити інструмент...
+Semitone Up
+	На півтона вище
+Semitone Down
+	На півтона нижче
+Select Notes
+	Виділити ноти
+Delete the Row and Its Notes
+	Видалити рядок і його ноти
+Record from the keyboard or MIDI (Ctrl+R). Right-click: count-in and options
+	Запис із клавіатури або MIDI (Ctrl+R). Правий клік: відлік і налаштування
+No Count-In
+	Без відліку
+Count-In: 1 Bar
+	Відлік: 1 такт
+Count-In: 2 Bars
+	Відлік: 2 такти
+Replace Old Notes
+	Замінювати старі ноти
+Extend the Song While Recording
+	Подовжувати пісню під час запису
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	Доріжки\nПодвійний клік: новий сегмент.  Ctrl+тягнути: пов'язана копія.\nПравий край: повтор.  З Shift в аудіо: розтягування.\nДоріжку можна рухати за ім'я.  Подвійний клік по імені: перейменувати.\n\nНоти\nКлік: нова.  Права кнопка: стерти.  Ctrl+тягнути: виділити.  Shift+тягнути: копія.\nПравий край: довжина.  Стрілки: зсунути, з Shift на октаву.\nS: слайд.  L: легато.  P: крива висоти.  Q: вирівняти.  Enter: властивості.\nD: рядок на кожен барабан.  Подвійний клік по інструменту або перетягування сюди додає рядок.\nG: ноти інших сегментів.  Z: показати все.  Ctrl+правий клік: меню.\nK: літери грають і вводять ноти на курсорі.  Стрілка вправо із затиснутими клавішами: довше.  Backspace: крок назад.\nCtrl+R: запис від курсора.  Правий клік по кнопці запису: відлік, метроном, заміна старих нот.\n\nІнструменти\nКлік: інструмент нових нот.  Подвійний клік: усього сегмента.\nНа доріжку: новий сегмент, на сегмент: заміна.\n\nКолесо: прокрутка, Shift: убік, Ctrl: масштаб.  Середня кнопка: рухати вигляд.  Alt: без сітки.
 Insert Row (Selection)
 	Вставити рядок (виділення)
 Insert Row (All Channels)
@@ -5915,6 +6007,7 @@ Duplicate Instrument
 	Дублювати інструмент
 Note Cut
 	Обрив ноти
+		Обрив
 Note Off
 	Зняття ноти
 Note Fade

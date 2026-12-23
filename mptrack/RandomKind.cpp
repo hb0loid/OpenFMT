@@ -11,6 +11,7 @@
 #include "stdafx.h"
 #include "RandomKind.h"
 #include "Lang.h"
+#include "LongMenu.h"
 #include "Mainfrm.h"
 #include "OPLInstrDlg.h"
 #include "../soundlib/OFM8.h"
@@ -466,12 +467,14 @@ void OptionsPanel::Press(const Cell &cell)
 				menu.CreatePopupMenu();
 				if(data.empty())
 					menu.AppendMenu(MF_GRAYED, 0, _T("Use + Favorite to save a sound"));
+				std::vector<LongMenuItem> items;
 				for(size_t i = 0; i < data.size(); i++)
 				{
 					CString label;
 					label.Format(_T("Favorite %02u"), static_cast<unsigned>(i + 1));
-					menu.AppendMenu((i && i % 16 == 0 ? MF_MENUBREAK : 0) | (data[i] == now ? MF_CHECKED : 0), i + 1, label);
+					items.push_back({static_cast<UINT>(i + 1), static_cast<int>(i + 1), label, data[i] == now});
 				}
+				AppendLongMenu(menu, items, 16);
 				CPoint at(cell.rect.left, cell.rect.bottom);
 				ClientToScreen(&at);
 				const UINT id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, this);

@@ -16,6 +16,7 @@
 #include "DarkUI.h"
 #include "HighDPISupport.h"
 #include "InputHandler.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
@@ -144,6 +145,20 @@ uint32 CViewGlobals::ItemCount() const
 }
 
 
+// Ширина надписи окна в его шрифте: переводы бывают длиннее английского текста.
+static int CaptionWidth(CWnd &wnd, const CString &text = {})
+{
+	CString caption = text;
+	if(caption.IsEmpty())
+		wnd.GetWindowText(caption);
+	CClientDC dc(&wnd);
+	CFont *old = dc.SelectObject(wnd.GetFont());
+	const int width = dc.GetTextExtent(caption).cx;
+	dc.SelectObject(old);
+	return width;
+}
+
+
 int CViewGlobals::StripWidth() const
 {
 	return HighDPISupport::ScalePixels(150, m_hWnd);
@@ -225,10 +240,20 @@ void CViewGlobals::Layout(bool refill)
 	const int offsetY = -GetScrollPosition().y;
 	const int headerY = margin + offsetY;
 
-	m_showChannels.SetWindowPos(nullptr, margin, headerY, px(80), buttonHeight, layoutFlags);
-	m_showInstruments.SetWindowPos(nullptr, margin + px(82), headerY, px(80), buttonHeight, layoutFlags);
-	m_perPageLabel.SetWindowPos(nullptr, margin + px(170), headerY, px(60), buttonHeight, layoutFlags);
-	m_perPage.SetWindowPos(nullptr, margin + px(234), headerY, px(90), px(200), layoutFlags);
+	const int modeWidth = std::max({px(80), CaptionWidth(m_showChannels) + px(16), CaptionWidth(m_showInstruments) + px(16)});
+	const int perPageWidth = std::max(px(60), CaptionWidth(m_perPageLabel) + px(4));
+	CString fitWindow;
+	m_perPage.GetLBText(0, fitWindow);
+	int headerX = margin;
+	const auto header = [&](CWnd &wnd, int headerWidth, int height, int space)
+	{
+		wnd.SetWindowPos(nullptr, headerX, headerY, headerWidth, height, layoutFlags);
+		headerX += headerWidth + space;
+	};
+	header(m_showChannels, modeWidth, buttonHeight, px(2));
+	header(m_showInstruments, modeWidth, buttonHeight, px(8));
+	header(m_perPageLabel, perPageWidth, buttonHeight, px(4));
+	header(m_perPage, std::max(px(90), CaptionWidth(m_perPage, fitWindow) + px(30)), px(200), 0);
 	m_emptyText.SetWindowPos(nullptr, margin, headerY + buttonHeight + px(10), px(300), px(20), layoutFlags);
 
 	const size_t wanted = std::min(fits, static_cast<size_t>(std::max(count, uint32(1))));
@@ -289,7 +314,8 @@ void CViewGlobals::Layout(bool refill)
 		y += lineHeight + px(4);
 		strip.meter.SetRect(x, y, x + w, y + px(9));
 		y += px(9) + px(8);
-		const int labelWidth = px(56), editWidth = w - labelWidth;
+		const int labelWidth = std::clamp(std::max(CaptionWidth(strip.volumeLabel), CaptionWidth(strip.panLabel)) + px(4), px(56), w - px(56));
+		const int editWidth = w - labelWidth;
 		place(strip.volumeLabel, x, y, labelWidth, lineHeight);
 		place(strip.volume, x + labelWidth, y, editWidth, lineHeight);
 		y += lineHeight + px(2);
@@ -303,8 +329,10 @@ void CViewGlobals::Layout(bool refill)
 		place(strip.mute, x, y, w / 2 - px(2), px(22));
 		place(strip.surround, x + w / 2 + px(2), y, w - w / 2 - px(2), px(22));
 		y += px(28);
-		place(strip.sendLabel, x, y, px(64), lineHeight);
-		place(strip.sendSlider, x + px(60), y, w - px(58), lineHeight);
+		// Место под самое длинное значение, чтобы ползунок не ездил
+		const int sendWidth = std::clamp(CaptionWidth(strip.sendLabel, Lang::Tr(_T("Send 9: 100%"))) + px(2), px(60), w - px(50));
+		place(strip.sendLabel, x, y, sendWidth, lineHeight);
+		place(strip.sendSlider, x + sendWidth, y, w - sendWidth + px(2), lineHeight);
 		y += lineHeight + px(6);
 		place(strip.effectsLabel, x, y, w, px(16));
 		y += px(18);

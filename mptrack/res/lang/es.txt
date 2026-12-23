@@ -5,6 +5,7 @@ The following external samples could not be found.\nDouble-click an entry to set
 	No se encontraron los siguientes samples externos.\nHaz doble clic en una entrada para indicar su nueva ubicación.\n«Examinar carpeta» busca en una carpeta los archivos de todos los samples que faltan.
 Scan Folder
 	Examinar carpeta
+		Examinar
 Cleanup
 	Limpieza
 Cancel
@@ -39,6 +40,7 @@ Miscellaneous
 	Varios
 Reset all variables
 	Restablecer todas las variables
+		Restablecer todo
 Remove unused channels
 	Quitar canales no usados
 Presets
@@ -113,6 +115,7 @@ FLAC Compression Level
 	Nivel de compresión FLAC
 Faster Encoding
 	Codificación más rápida
+		Más rápida
 Smaller Files
 	Archivos más pequeños
 Note Cuts
@@ -205,6 +208,7 @@ Save modified files
 	Guardar archivos modificados
 Save Selected
 	Guardar los elegidos
+		Guardar
 Show full paths
 	Mostrar rutas completas
 Save All
@@ -237,6 +241,7 @@ Number of clipboards
 	Número de portapapeles
 Click an entry to make it the current clipboard.
 	Haz clic en una entrada para usarla como portapapeles actual.
+		Haz clic en una entrada para usarla.
 Advanced
 	Avanzado
 Warning:\nChanging advanced settings might cause stability problems.\nYou should only continue if you know what you are doing.
@@ -421,6 +426,7 @@ Channel
 	Canal
 Reset noise on key
 	Reiniciar el ruido con la nota
+		Reiniciar el ruido
 Easy pitch
 	Tono sencillo
 Furnace pitch
@@ -433,8 +439,10 @@ Macros
 	Macros
 Speed
 	Velocidad
+		Vel.
 Delay
 	Retardo
+		Ret.
 Arpeggio
 	Arpegio
 Noise mode
@@ -447,6 +455,7 @@ Pitch macro is relative
 	La macro de tono es relativa
 Draw with the left button, right button for loop and release.
 	Dibuja con el botón izquierdo, el derecho pone el bucle y la liberación.
+		Botón izquierdo: dibujar; derecho: bucle y liberación.
 Additive Synthesis
 	Síntesis aditiva
 Carrier
@@ -467,6 +476,7 @@ The following plugins could not be found.\nYou can remove the checked plugins by
 	No se encontraron los siguientes plugins.\n«Quitar» elimina los plugins marcados.\n«Aceptar» los conserva en la biblioteca.
 Embed Selected
 	Incrustar los elegidos
+		Incrustar
 The following external samples have been modified or are missing on disk.\nYou can either update the external files or choose to embed them in the module instead.\nCheck the samples to which you would like to apply this action.
 	Los siguientes samples externos han cambiado o faltan en el disco.\nPuedes actualizar los archivos externos o incrustar los samples en el módulo.\nMarca los samples a los que quieras aplicarlo.
 Select / Deselect All
@@ -479,6 +489,7 @@ Sub Songs
 	Subcanciones
 All Sub Songs (Separate Files)
 	Todas las subcanciones (archivos separados)
+		Todas las subcanciones
 Sub Song
 	Subcanción
 Metadata
@@ -581,6 +592,7 @@ Export To
 	Exportar a
 File
 	Archivo
+		Arch.
 Sample Slot
 	Ranura de sample
 Saving File
@@ -621,6 +633,7 @@ Repeat Note Keys on Hold
 	Repetir las notas al mantener la tecla
 Chord detect interval (ms)
 	Intervalo para detectar acordes (ms)
+		Detección de acordes (ms)
 Import Key Map
 	Importar teclas
 Export Key Map
@@ -637,6 +650,7 @@ Custom
 	Propia
 Comments font
 	Letra de los comentarios
+		Letra de coment.
 Font
 	Letra
 Display accidentals as
@@ -647,6 +661,7 @@ Flats (b)
 	Bemoles (b)
 Default channel colours
 	Colores de canal por defecto
+		Colores de canal
 No Colours
 	Sin colores
 Rainbow
@@ -657,6 +672,7 @@ Dark theme (restart required)
 	Tema oscuro (hay que reiniciar)
 Remember each song's window positions
 	Recordar la posición de las ventanas de cada canción
+		Recordar ventanas de cada canción
 Clear Song Cache
 	Vaciar caché de canciones
 Primary highlight
@@ -703,6 +719,7 @@ Record Note Off
 	Grabar Note Off
 Record MIDI Note Velocity, amplify by
 	Grabar la velocidad de las notas, amplificar
+		Grabar velocidad, amplificar
 Combine MIDI Volume (CC#07) to Note Velocity
 	Combinar el volumen MIDI (CC#07) con la velocidad
 Record MIDI Controller changes as MIDI Macro changes in pattern
@@ -735,6 +752,7 @@ Delta
 	Delta
 Float
 	Coma flotante
+		Flotante
 Mono
 	Mono
 Stereo
@@ -751,6 +769,7 @@ Artist
 	Artista
 Resampling
 	Remuestreo
+		Remuestr.
 Initial Tempo
 	Tempo inicial
 Tap
@@ -761,22 +780,29 @@ Restart Position
 	Posición de reinicio
 Loop Song
 	Repetir la canción
+		Repetir
 Not saved in song!
 	¡No se guarda en la canción!
+		¡No se guarda!
 Initial Global Volume
 	Volumen global inicial
 Synth Volume
 	Volumen de sintes
+		Sintes
 Sample Volume
 	Volumen de samples
+		Samples
 Song Message
 	Mensaje de la canción
 Edit Step
 	Paso edic.
+		Paso
 Loop Pattern
 	Repetir patrón
+		Repetir
 Follow Song
 	Seguir la canción
+		Seguir
 Pattern Name
 	Nombre del patrón
 Sequence
@@ -787,6 +813,7 @@ Keep Sample Data on Disk
 	Dejar los datos en el disco
 Default Volume
 	Volumen por defecto
+		Vol. inicial
 Global Volume
 	Volumen global
 Set Pan
@@ -803,12 +830,15 @@ End
 	Fin
 Auto-Vibrato
 	Vibrato automático
+		Autovibrato
 Depth
 	Profundidad
+		Profund.
 Sweep
 	Entrada
 Rate
 	Velocidad
+		Vel.
 Pitch Shifting / Time Stretching
 	Cambiar tono / estirar tiempo
 Lo-Fi Mode
@@ -817,8 +847,10 @@ Stretch
 	Estirar
 Ratio Calculator
 	Calculadora de proporción
+		Calcular
 Grain Size
 	Tamaño de grano
+		Grano
 Process
 	Procesar
 General
@@ -849,8 +881,10 @@ Action
 	Acción
 Duplicate Check
 	Control de duplicados
+		Duplicados
 Duplicate Action
 	Acción con duplicados
+		Acción duplic.
 Plugin / MIDI
 	Plugin / MIDI
 MIDI Channel
@@ -871,8 +905,10 @@ Pitch/Tempo Lock
 	Unir tono y tempo
 Loop Tempo
 	Tempo del bucle
+		Tempo
 Sample Map
 	Mapa de samples
+		Samples
 Song Properties
 	Propiedades de la canción
 Playback
@@ -883,6 +919,7 @@ Old Effects (IT)
 	Efectos antiguos (IT)
 Fast Volume Slides (S3M)
 	Slides de volumen rápidos (S3M)
+		Slides rápidos (S3M)
 Compatible Gxx (IT)
 	Gxx compatible (IT)
 Extended filter range
@@ -961,6 +998,7 @@ Repeat pattern contents when adding rows
 	Repetir el contenido al añadir filas
 Override song signature
 	Compás propio en vez del de la canción
+		Compás propio
 Note Properties
 	Propiedades de la nota
 Volume Command
@@ -975,8 +1013,10 @@ Amplify by
 	Amplificar
 Fade In from
 	Fundido de entrada desde
+		Entrada desde
 Fade Out to
 	Fundido de salida hasta
+		Salida hasta
 Fade Curve
 	Curva del fundido
 Default Artist Name
@@ -1017,8 +1057,10 @@ Hardware timing
 	Temporización por hardware
 Mapping
 	Asignación
+		Asignar
 Front
 	Delante
+		Frente
 Rear
 	Detrás
 Record
@@ -1033,6 +1075,7 @@ Zxx Macro Configuration
 	Macros Zxx
 Set as default
 	Usar por defecto
+		Por defecto
 Parametered Macro (Z00-Z7F)
 	Macro con parámetro (Z00-Z7F)
 Modify macro
@@ -1047,8 +1090,10 @@ Preset
 	Ajuste
 Customize
 	Personalizar
+		Ajustar
 Macro Help
 	Ayuda de macros
+		Ayuda
 Chord Editor
 	Editor de acordes
 Shortcut Key
@@ -1073,8 +1118,10 @@ Save EQ Preset
 	Guardar ajuste del ecualizador
 Save As
 	Guardar como
+		Guardar
 Show all samples
 	Mostrar todos los samples
+		Todos los samples
 Octaves
 	Octavas
 Plugin Manager
@@ -1083,6 +1130,7 @@ Plugin Settings
 	Ajustes del plugin
 Use Plugin Bridge
 	Usar puente de plugins
+		Usar puente
 Share Bridge between all Instances
 	Compartir el puente entre instancias
 Increase compatibility for broken Plugins
@@ -1093,6 +1141,7 @@ New Plugin
 	Plugin nuevo
 Scan Folders
 	Buscar en carpetas
+		Buscar
 VST Scan Folders
 	Carpetas de VST
 Scan these folders and their subfolders.
@@ -1113,6 +1162,7 @@ New
 	Nuevo
 Ratio
 	Proporción
+		Proporc.
 Length in Samples
 	Longitud en muestras
 Length in ms at Mid-C
@@ -1141,6 +1191,7 @@ minutes
 	minutos
 Keep up to
 	Conservar hasta
+		Máximo
 backups of each file name
 	copias por nombre de archivo
 Store auto save files in song's original directory.
@@ -1155,6 +1206,7 @@ Delete old auto saves permanently instead of moving them to the recycling bin
 	Borrar las copias viejas del todo en vez de mandarlas a la papelera
 Filename
 	Archivo
+		Arch.
 Go to
 	Ir a
 Row
@@ -2227,6 +2279,7 @@ Convert to Notes
 	Convertir en notas
 Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.
 	Doble clic en una pista: segmento nuevo.  Arrastra un instrumento, un sample o un archivo de audio a una pista.  Clic derecho: menú.
+		Doble clic: segmento nuevo.  Instrumento, sample o archivo: arrastrar.  Clic derecho: menú.
 Draw pitch over the notes: click adds a point, the right button erases (P)
 	Dibujar el tono sobre las notas: clic añade un punto, botón derecho borra (P)
 Edit Instrument
@@ -2339,6 +2392,44 @@ Letters and MIDI keys enter notes: step by step, or live while the song plays (K
 	Las letras y las teclas MIDI introducen notas: por pasos o en vivo durante la reproducción (K, Esc)
 FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
 	Los instrumentos de FamiTracker solo suenan en patrones. Elige otro instrumento o un sample.
+A row for every drum instead of piano keys (D)
+	Una fila por percusión en vez de teclas de piano (D)
+Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.
+	Clic: golpe.  Botón derecho: borrar.  Clic derecho en el nombre: instrumento, altura y lugar.
+Drums
+	Batería
++ Add a drum
+	+ Añadir percusión
+Change Instrument...
+	Cambiar instrumento...
+Semitone Up
+	Un semitono arriba
+Semitone Down
+	Un semitono abajo
+Move Up
+	Subir
+Move Down
+	Bajar
+Select Notes
+	Seleccionar notas
+Delete the Row and Its Notes
+	Borrar la fila y sus notas
+Record from the keyboard or MIDI (Ctrl+R). Right-click: count-in and options
+	Grabar desde el teclado o MIDI (Ctrl+R). Clic derecho: cuenta previa y opciones
+No Count-In
+	Sin cuenta previa
+Count-In: 1 Bar
+	Cuenta previa: 1 compás
+Count-In: 2 Bars
+	Cuenta previa: 2 compases
+Metronome
+	Metrónomo
+Replace Old Notes
+	Reemplazar notas anteriores
+Extend the Song While Recording
+	Alargar la canción al grabar
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	Pistas\nDoble clic: segmento nuevo.  Ctrl+arrastrar: copia vinculada.\nArrastrar el borde derecho: repetir.  En audio con Mayús: estirar.\nArrastrar una pista por su nombre: mover.  Doble clic en el nombre: renombrar.\n\nNotas\nClic: añadir.  Botón derecho: borrar.  Ctrl+arrastrar: elegir.  Mayús+arrastrar: copiar.\nBorde derecho: duración.  Flechas: mover, con Mayús una octava.\nS: slide.  L: legato.  P: curva de tono.  Q: cuantizar.  Intro: propiedades.\nD: una fila por percusión.  Doble clic en un instrumento o arrástralo aquí para añadir una fila.\nG: notas de otros segmentos.  Z: mostrar todo.  Ctrl+clic derecho: menú.\nK: las letras tocan e introducen notas en el cursor.  Flecha derecha con teclas pulsadas: más largas.  Retroceso: paso atrás.\nCtrl+R: grabar desde el cursor.  Clic derecho en el botón de grabar: cuenta previa, metrónomo, reemplazar notas.\n\nInstrumentos\nClic: instrumento de las notas nuevas.  Doble clic: de todo el segmento.\nArrastrar a una pista: segmento nuevo; a un segmento: reemplazar.\n\nRueda: desplazar, Mayús: de lado, Ctrl: zoom.  Botón central: mover la vista.  Alt: sin cuadrícula.
 Channel {}
 	Canal {}
 Off
@@ -2411,6 +2502,7 @@ Insert Empty Pattern After
 	Insertar patrón vacío después
 Repeat Pattern
 	Repetir patrón
+		Repetir
 Remove from Order
 	Quitar del orden
 : Volume
@@ -2521,10 +2613,6 @@ Sidechain input
 	→  Canal {}
 Audio outputs
 	Salidas de audio
-Move Up
-	Subir
-Move Down
-	Bajar
 Wet Subtract
 	Restar Wet
 Dry Subtract
@@ -2615,6 +2703,7 @@ Hide Oscilloscopes
 	Ocultar osciloscopios
 None
 	Ninguno
+		No
 Edit Sample
 	Editar sample
 Map All Notes to Sample {}
@@ -2649,6 +2738,7 @@ Continue
 	Continuar
 Disabled
 	Desactivado
+		No
 Channel default
 	Como el canal
 Force lowpass
@@ -2963,8 +3053,6 @@ Play Pattern (Shift-click to play song from cursor)
 	Reproducir patrón (con Mayús: la canción desde el cursor)
 Replay Pattern (Shift-click to play song from start of pattern)
 	Repetir patrón (con Mayús: la canción desde el inicio del patrón)
-Metronome
-	Metrónomo
 Compact Columns: hide unused columns
 	Columnas compactas: ocultar las no usadas
 Next Pattern
@@ -3263,6 +3351,7 @@ Tuning {} was not found. Setting to default tuning.
 	No se encontró la afinación {}. Se usa la predeterminada.
 OpenMPT IT behaviour
 	Comportamiento IT de OpenMPT
+		IT de OpenMPT
 Finetune
 	Afinación fina
 Duplicate Sample

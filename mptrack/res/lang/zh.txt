@@ -761,8 +761,10 @@ Restart Position
 	重启位置
 Loop Song
 	循环播放乐曲
+		循环乐曲
 Not saved in song!
 	不会保存到乐曲中！
+		不会保存！
 Initial Global Volume
 	初始全局音量
 Synth Volume
@@ -773,6 +775,7 @@ Song Message
 	乐曲消息
 Edit Step
 	编辑步长
+		步长
 Loop Pattern
 	循环样式
 Follow Song
@@ -2339,6 +2342,44 @@ Letters and MIDI keys enter notes: step by step, or live while the song plays (K
 	字母键和 MIDI 键输入音符：停止时逐步输入，播放时实时录制（K、Esc）
 FamiTracker instruments sound only in patterns. Pick another instrument or a sample.
 	FamiTracker 乐器只在样式中发声。请选择其他乐器或采样。
+A row for every drum instead of piano keys (D)
+	每个鼓一行，代替钢琴键 (D)
+Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.
+	单击：添加鼓点。右键：擦除。右击名称：乐器、音高和位置。
+Drums
+	鼓
++ Add a drum
+	+ 添加鼓
+Change Instrument...
+	更换乐器...
+Semitone Up
+	升半音
+Semitone Down
+	降半音
+Move Up
+	上移
+Move Down
+	下移
+Select Notes
+	选择音符
+Delete the Row and Its Notes
+	删除该行及其音符
+Record from the keyboard or MIDI (Ctrl+R). Right-click: count-in and options
+	从键盘或 MIDI 录制 (Ctrl+R)。右击：预备拍和选项
+No Count-In
+	无预备拍
+Count-In: 1 Bar
+	预备拍：1 小节
+Count-In: 2 Bars
+	预备拍：2 小节
+Metronome
+	节拍器
+Replace Old Notes
+	替换旧音符
+Extend the Song While Recording
+	录制时延长乐曲
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Shift+drag it on audio: stretch.\nDrag a track by its name: move it.  Double-click the name: rename.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\nD: a row for every drum.  Double-click an instrument or drag it here to add a row.\nG: notes of other segments.  Z: show everything.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes.\n\nInstruments\nClick: instrument of new notes.  Double-click: of the whole segment.\nDrag onto a track: new segment, onto a segment: replace.\n\nWheel: scroll, Shift: sideways, Ctrl: zoom.  Middle button: pan.  Alt: no snap.
+	轨道\n双击：新片段。  Ctrl+拖动：关联副本。\n拖动右边缘：重复。  音频上按 Shift 拖动：拉伸。\n拖动轨道名称：移动。  双击名称：重命名。\n\n音符\n点击：添加。  右键：删除。  Ctrl+拖动：选择。  Shift+拖动：复制。\n右边缘：长度。  方向键：移动，按 Shift 移动八度。\nS：滑音。  L：连音。  P：音高曲线。  Q：量化。  Enter：属性。\nD：每个鼓一行。双击乐器或拖到此处可添加一行。\nG：其他片段的音符。  Z：显示全部。  Ctrl+右键：菜单。\nK：字母键演奏并在光标处输入音符。  按住琴键再按右方向键：加长。  Backspace：后退一步。\nCtrl+R：从光标处录制。右击录制按钮：预备拍、节拍器、替换旧音符。\n\n乐器\n点击：新音符的乐器。  双击：整个片段的乐器。\n拖到轨道：新片段，拖到片段：替换。\n\n滚轮：滚动，Shift：横向，Ctrl：缩放。  中键：平移。  Alt：不吸附。
 Channel {}
 	通道 {}
 Off
@@ -2521,10 +2562,6 @@ Sidechain input
 	→  通道 {}
 Audio outputs
 	音频输出
-Move Up
-	上移
-Move Down
-	下移
 Wet Subtract
 	减去 Wet
 Dry Subtract
@@ -2963,8 +3000,6 @@ Play Pattern (Shift-click to play song from cursor)
 	播放样式（按 Shift 从光标处播放乐曲）
 Replay Pattern (Shift-click to play song from start of pattern)
 	重新播放样式（按 Shift 从样式开头播放乐曲）
-Metronome
-	节拍器
 Compact Columns: hide unused columns
 	紧凑列：隐藏未使用的列
 Next Pattern
