@@ -395,10 +395,10 @@ void OPL::NoteOff(CHANNELINDEX c)
 	m_voicePending[oplCh] = false;
 	if(!(m_KeyOnBlock[oplCh] & KEYON_BIT))
 		return;
-	if(const auto &patch = m_Patches[oplCh]; patch[11] == OPLReleaseOPLL || patch[11] == OPLReleaseOPLLSustain)
+	if(const auto &patch = m_Patches[oplCh]; patch[11] & OPLReleaseOPLL)
 	{
 		const OPL::Register modulator = OperatorToRegister(oplCh), carrier = modulator + 3;
-		const uint8 rate = (patch[11] == OPLReleaseOPLLSustain) ? 5 : ((patch[1] & 0x20) ? (patch[7] & 0x0F) : 7);
+		const uint8 rate = ((patch[11] & OPLReleaseOPLLSustain) == OPLReleaseOPLLSustain) ? 5 : ((patch[1] & 0x20) ? (patch[7] & 0x0F) : 7);
 		Port(c, SUSTAIN_RELEASE | modulator, patch[6] & 0xF0);
 		Port(c, SUSTAIN_RELEASE | carrier, static_cast<uint8>((patch[7] & 0xF0) | rate));
 	}
@@ -528,7 +528,7 @@ void OPL::Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beating
 		MPT_ASSERT(fnum < 1024);
 		// Лог YM2413: октава и F-number — как у драйвера, от них зависит скорость
 		// огибающей. Порог в единицах YM2612, у OPL число вдвое меньше.
-		if(const uint8 release = m_Patches[oplCh][11]; m_fmFnumFloor != 1024 && (release == OPLReleaseOPLL || release == OPLReleaseOPLLSustain))
+		if(const uint8 release = m_Patches[oplCh][11]; m_fmFnumFloor != 1024 && (release & OPLReleaseOPLL))
 		{
 			while(fnum >= m_fmFnumFloor && block < 7)
 			{

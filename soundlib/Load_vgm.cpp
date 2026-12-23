@@ -25,6 +25,7 @@
 #include <functional>
 #include "Loaders.h"
 #include "YM2608Rhythm.h"
+#include "YM2413.h"
 #include "FamiTracker.h"
 #include "PT3Import.h"
 #include "PT2Import.h"
@@ -38,7 +39,6 @@
 #include "../common/zlib_helper.h"
 #include <zlib.h>
 #endif
-#include "../include/emu2413/emu2413.h"
 #include <cmath>
 #include <map>
 #include <set>
@@ -87,12 +87,6 @@ constexpr uint8 ADPCMBBase = OPLLDrumBase + OPLLDrums;
 constexpr uint8 OPLBase = ADPCMBBase + 1;
 constexpr uint8 OPLDrumBase = OPLBase + OPLLog::Voices;
 constexpr uint8 VgmChannels = OPLDrumBase + OPLLog::Drums;
-// Тембры ПЗУ YM2413 (из emu2413): 0 — свой тембр, 1–15 — мелодические,
-// 16–18 — ударные.
-constexpr uint8 YM2413Tones[19 * 8] =
-{
-#include "../include/emu2413/2413tone.h"
-};
 constexpr const char *YM2413ToneNames[16] =
 {
 	"User", "Violin", "Guitar", "Piano", "Flute", "Clarinet", "Oboe", "Trumpet",
@@ -2880,26 +2874,10 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 	{
 		const uint8 tone = opll[0x30 + channel] >> 4;
 		const uint8 *r = tone ? &YM2413Tones[tone * 8] : opll.data();
-		// Масштаб уровня по клавиатуре: у OPLL 1 — 1,5 дБ на октаву, 2 — 3 дБ,
-		// у OPL эти два значения переставлены.
-		const auto ksl = [](uint8 v) { return static_cast<uint8>(((v & 0x80) >> 1) | ((v & 0x40) << 1) | (v & 0x3F)); };
 		OPLLVoice voice;
 		voice.tone = tone;
-		OPLPatch &p = voice.patch;
-		p[0] = r[0];
-		p[1] = r[1];
-		p[2] = ksl(r[2]);
-		p[3] = ksl(r[3] & 0xC0);  // уровень несущей — громкость канала
-		p[4] = r[4];
-		p[5] = r[5];
-		p[6] = r[6];
-		p[7] = r[7];
-		// Отпускание — по правилам YM2413, с флагом SUS канала или без.
-		p[11] = (opll[0x20 + channel] & 0x20) ? OPLReleaseOPLLSustain : OPLReleaseOPLL;
-		// Выпрямленная синусоида OPLL — полусинусоида OPL (волна 1).
-		p[8] = (r[3] & 0x08) ? 1 : 0;
-		p[9] = (r[3] & 0x10) ? 1 : 0;
-		p[10] = static_cast<uint8>((r[3] & 7) << 1);
+		voice.patch = YM2413ToneToOPL(r, (opll[0x20 + channel] & 0x20) != 0);
+		const OPLPatch &p = voice.patch;
 		for(size_t i = 0; i < opllPatches.size(); i++)
 		{
 			if(opllPatches[i].patch == p)
@@ -2965,50 +2943,14 @@ bool CSoundFile::ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags
 			sound = found->second;
 		} else
 		{
-			// Звук ударного на полной громкости: тембры ударных у OPLL
-			// затухающие, нота доигрывает сама.
-			OPLL *chip = OPLL_new(header.opllClock, static_cast<uint32_t>(std::lround(opllRate)));
-			std::vector<int16> pcm;
-			if(chip)
+			std::array<uint16, 3> frequency{};
+			for(uint8 channel = 0; channel < 3; channel++)
+				frequency[channel] = static_cast<uint16>(opll[0x16 + channel] | ((opll[0x26 + channel] & 0x0F) << 8));
+			auto pcm = RenderYM2413Drum(header.opllClock, drum, frequency);
+			if(header.opllGain != ChipVolumeUnity)
 			{
-				// Набор тембров 7 — YM2413 (0–6 у этой сборки emu2413 — VRC7).
-				OPLL_resetPatch(chip, 7);
-				OPLL_reset(chip);
-				for(uint8 channel = 6; channel < 9; channel++)
-				{
-					OPLL_writeReg(chip, 0x10 + channel, opll[0x10 + channel]);
-					OPLL_writeReg(chip, 0x20 + channel, opll[0x20 + channel] & 0x0F);
-				}
-				static constexpr uint8 Reg[OPLLDrums] = {0x36, 0x37, 0x38, 0x38, 0x37};
-				static constexpr uint8 Mask[OPLLDrums] = {0x0F, 0x0F, 0xF0, 0x0F, 0xF0};
-				OPLL_writeReg(chip, 0x36, 0xFF);
-				OPLL_writeReg(chip, 0x37, 0xFF);
-				OPLL_writeReg(chip, 0x38, 0xFF);
-				OPLL_writeReg(chip, Reg[drum], static_cast<uint8>(0xFF & ~Mask[drum]));
-				OPLL_writeReg(chip, 0x0E, 0x20);
-				OPLL_writeReg(chip, 0x0E, static_cast<uint8>(0x20 | (0x10 >> drum)));
-				const size_t maxLength = static_cast<size_t>(opllRate * 2.0);
-				size_t quiet = 0, lastLoud = 0;
-				for(size_t i = 0; i < maxLength && quiet < static_cast<size_t>(opllRate / 20.0); i++)
-				{
-					const int16 v = OPLL_calc(chip);
-					pcm.push_back(v);
-					if(std::abs(v) > 2)
-					{
-						quiet = 0;
-						lastLoud = i + 1;
-					} else if(i > static_cast<size_t>(opllRate / 50.0))
-					{
-						quiet++;
-					}
-				}
-				pcm.resize(lastLoud);
-				if(header.opllGain != ChipVolumeUnity)
-				{
-					for(int16 &v : pcm)
-						v = mpt::saturate_cast<int16>(Util::muldivr(v, header.opllGain, ChipVolumeUnity));
-				}
-				OPLL_delete(chip);
+				for(int16 &v : pcm)
+					v = mpt::saturate_cast<int16>(Util::muldivr(v, header.opllGain, ChipVolumeUnity));
 			}
 			sound = addPcmSound(std::move(pcm), opllRate, uint32_max, OPLLDrumNames[drum]);
 			opllDrumSound[key] = sound;
