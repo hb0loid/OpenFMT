@@ -10,8 +10,6 @@ Unzip and run `OpenFMT.exe`. New songs and songs with a timeline are saved as `.
 
 The interface language is set on the first start and in Options > General: English, Russian, Ukrainian, German, Spanish, French, Polish, Portuguese, Japanese, Chinese.
 
-On Linux, install `openfmt_*_amd64.deb` (Linux Mint 27, Ubuntu 26.04 or newer). This is a player with patterns and oscilloscopes, without editing. On other systems build it: `make CONFIG=gcc QT=1 install-openfmt`. It needs g++, Qt 6, PulseAudio, mpg123, vorbis and zlib development packages.
-
 Supported formats: `.fmt` `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` `.bbsong` and all OpenMPT formats.
 FM patches: `.fui` `.dmp` `.tfi` `.opni` `.y12` `.vgi` `.opm` `.gyb` `.wopn`.
 
@@ -30,8 +28,6 @@ OpenFMT — проект на базе [OpenMPT](https://openmpt.org/), со з�
 Распакуйте архив и запустите `OpenFMT.exe`. Новые песни и песни с таймлайном сохраняются в `.fmt`, импортированные — в `.mptm`. Оригинальный OpenMPT партии чипов в них не играет. Настройки хранятся рядом с программой. Удалите `OpenFMT.portable`, чтобы хранить их в `%APPDATA%\OpenFMT`.
 
 Язык интерфейса выбирается при первом запуске и в Options > General: английский, русский, украинский, немецкий, испанский, французский, польский, португальский, японский, китайский.
-
-В Linux установите `openfmt_*_amd64.deb` (Linux Mint 27, Ubuntu 26.04 или новее). Это плеер с паттернами и осциллографами, без редактирования. В других системах его можно собрать: `make CONFIG=gcc QT=1 install-openfmt`. Нужны g++ и пакеты для разработки Qt 6, PulseAudio, mpg123, vorbis и zlib.
 
 Поддерживаемые форматы: `.fmt` `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` `.bbsong` и все форматы OpenMPT.
 FM-тембры: `.fui` `.dmp` `.tfi` `.opni` `.y12` `.vgi` `.opm` `.gyb` `.wopn`.
