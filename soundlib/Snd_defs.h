@@ -864,6 +864,18 @@ struct PSGPatch
 	uint8 ayDefaultMode = 1;
 	uint8 ayEnvShape = 0xFF;  // Форма огибающей на ноте; 0xFF — нота её не трогает
 	PSGSequence ayMode;
+	// Огибающая так, как её ведёт Furnace: макросы формы, числителя и знаменателя
+	// авто-периода (период огибающей = период тона * знаменатель / числитель / 16)
+	// и самого периода. ayAuto — авто-период, пока макросов нет; ayFullEnvelope —
+	// на огибающей громкость канала не слышна, как у самого чипа.
+	enum AYEnvelopeMacro { EnvShape, EnvNumerator, EnvDenominator, EnvPeriod, EnvCount };
+	std::array<PSGSequence, EnvCount> ayEnvelope;
+	uint8 ayAutoNum = 0, ayAutoDen = 0;
+	bool ayFullEnvelope = false;
+	bool AYEnvelopes() const
+	{
+		return ayAutoNum || ayAutoDen || ayFullEnvelope || std::any_of(ayEnvelope.begin(), ayEnvelope.end(), [](const PSGSequence &seq) { return !seq.values.empty(); });
+	}
 	// Поведение трекеров ZX (Vortex Tracker / ProTracker 3):
 	// ayVolumeTable — громкость канала и макроса не складываются, а берутся из
 	//   таблицы громкость×уровень: 0 — сложение (Furnace), 1 — PT 3.3–3.4, 2 — PT 3.5+, 3 — PT 2;

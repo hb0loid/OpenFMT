@@ -392,6 +392,9 @@ void PSGInstrDlg::ParamsChanged()
 		|| patch.ayEnvShape != current.ayEnvShape
 		|| patch.ayYM != current.ayYM
 		|| !sameSequence(patch.ayMode, current.ayMode)
+		|| patch.ayAutoNum != current.ayAutoNum
+		|| patch.ayAutoDen != current.ayAutoDen
+		|| !std::equal(patch.ayEnvelope.begin(), patch.ayEnvelope.end(), current.ayEnvelope.begin(), sameSequence)
 		|| !std::equal(patch.macros.begin(), patch.macros.end(), current.macros.begin(), sameSequence))
 	{
 		m_applying = true;
@@ -452,7 +455,11 @@ void PSGInstrDlg::Randomize()
 	{
 		PSGPatch patch = m_working;
 		if(patch.ay)
+		{
 			patch.ayMode = {};
+			patch.ayEnvelope = {};
+			patch.ayAutoNum = patch.ayAutoDen = 0;
+		}
 		for(auto &seq : patch.macros)
 		{
 			seq.values.clear();
@@ -467,6 +474,9 @@ void PSGInstrDlg::Randomize()
 			patch.macros = donor->macros;
 			patch.ayDefaultMode = donor->ayDefaultMode;
 			patch.ayMode = donor->ayMode;
+			patch.ayEnvelope = (*donor).ayEnvelope;
+			patch.ayAutoNum = (*donor).ayAutoNum;
+			patch.ayAutoDen = (*donor).ayAutoDen;
 			patch.lane = donor->lane;
 		} else if(CurrentMode == Mode::Mutation)
 		{
@@ -520,6 +530,9 @@ void PSGInstrDlg::Randomize()
 			patch.lane = m_working.lane;
 			patch.ayDefaultMode = m_working.ayDefaultMode;
 			patch.ayMode = m_working.ayMode;
+			patch.ayEnvelope = m_working.ayEnvelope;
+			patch.ayAutoNum = m_working.ayAutoNum;
+			patch.ayAutoDen = m_working.ayAutoDen;
 		}
 
 		const auto &volume = patch.macros[PSGPatch::Volume].values;

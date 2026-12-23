@@ -58,6 +58,9 @@ class AY8910
 		uint8 mix = 1;           // Биты: 1 тон, 2 шум, 4 огибающая
 		uint16 period = 1, counter = 0, lastPeriod = 0;
 		bool high = false;
+		std::array<MacroState, PSGPatch::EnvCount> envelope{};
+		int32 autoNum = 0, autoDen = 0;
+		uint32 autoPeriod = 0;  // Какой период огибающей записан последним
 		uint8 volume = 15;     // Громкость трекера, 0–15
 		uint8 amplitude = 0;   // Что сейчас в регистре амплитуды, 0–15
 		int16 pitchOffset = 0;
@@ -82,6 +85,7 @@ class AY8910
 		uint8 noiseBase = 0;  // Период из команды шума: к нему прибавляют макросы ayNoiseRelative
 		uint16 envPeriod = 0, envCount = 0;
 		uint8 envShape = 0, envState = 0;
+		bool envWritten = false;  // Макрос формы пишет в чип только изменения
 
 		uint8 EnvelopeLevel()
 		{
@@ -293,6 +297,8 @@ public:
 		for(size_t i = 0; i < PSGPatch::Count; i++)
 			release(patch.macros[i], voice->macros[i]);
 		release(patch.ayMode, voice->mode);
+		for(size_t i = 0; i < PSGPatch::EnvCount; i++)
+			release(patch.ayEnvelope[i], voice->envelope[i]);
 		return true;
 	}
 
@@ -379,6 +385,12 @@ public:
 			for(size_t i = 0; i < PSGPatch::Count; i++)
 				voice->macros[i].wait = patch.macros[i].delay;
 			voice->mode.wait = patch.ayMode.delay;
+			voice->envelope = {};
+			for(size_t i = 0; i < PSGPatch::EnvCount; i++)
+				voice->envelope[i].wait = patch.ayEnvelope[i].delay;
+			voice->autoNum = patch.ayAutoNum;
+			voice->autoDen = patch.ayAutoDen;
+			voice->autoPeriod = 0;
 			voice->pitchOffset = 0;
 			voice->volumeReplaced = false;
 		}
@@ -396,6 +408,38 @@ public:
 			chip.envShape = patch.ayEnvShape;
 			chip.envState = 0;
 		}
+		std::array<bool, PSGPatch::EnvCount> envChanged{};
+		for(size_t i = 0; i < PSGPatch::EnvCount; i++)
+			envChanged[i] = voice->envelope[i].Tick(patch.ayEnvelope[i], voice->released);
+		if(changed[PSGPatch::Reset] && voice->macros[PSGPatch::Reset].value == 1)
+		{
+			chip.envWritten = false;
+			chip.envState = 0;
+		}
+		if(envChanged[PSGPatch::EnvShape])
+		{
+			const uint8 shape = static_cast<uint8>(voice->envelope[PSGPatch::EnvShape].value & 15);
+			if(!chip.envWritten || chip.envShape != shape)
+			{
+				chip.envShape = shape;
+				chip.envState = 0;
+				chip.envWritten = true;
+			}
+		}
+		if(envChanged[PSGPatch::EnvNumerator])
+		{
+			voice->autoNum = voice->envelope[PSGPatch::EnvNumerator].value;
+			if(patch.ayEnvelope[PSGPatch::EnvDenominator].values.empty())
+				voice->autoDen = 1;
+		}
+		if(envChanged[PSGPatch::EnvDenominator])
+		{
+			voice->autoDen = voice->envelope[PSGPatch::EnvDenominator].value;
+			if(patch.ayEnvelope[PSGPatch::EnvNumerator].values.empty())
+				voice->autoNum = 1;
+		}
+		if(envChanged[PSGPatch::EnvPeriod])
+			chip.envPeriod = static_cast<uint16>(voice->envelope[PSGPatch::EnvPeriod].value);
 		if(patch.ayNoiseRelative)
 		{
 			// Как у трекеров ZX: шум чипа — база из команды плюс смещение
@@ -434,6 +478,14 @@ public:
 		if(triggered || voice->lastPeriod != period)
 			voice->period = period;
 		voice->lastPeriod = period;
+		if(voice->autoNum > 0 && voice->autoDen > 0)
+		{
+			// Как у Furnace: пишется, когда меняются частота или отношение.
+			const uint32 envelope = static_cast<uint32>(static_cast<int64>(period) * voice->autoDen / voice->autoNum) >> 4;
+			if(envelope + 1 != voice->autoPeriod)
+				chip.envPeriod = static_cast<uint16>(std::min<uint32>(envelope, 0xFFFF));
+			voice->autoPeriod = envelope + 1;
+		}
 		voice->amplitude = VoiceAmplitude(*voice);
 		return true;
 	}
@@ -483,7 +535,7 @@ public:
 				// Огибающая громкость регистра не читает, а трекер её задаёт:
 				// на огибающей громкость канала — множитель поверх.
 				// (У трекеров ZX громкость канала огибающую не трогает.)
-				const double trackerGain = ((voice.mix & 4) && !voice.patch->ayVolumeTable) ? std::clamp(voice.volume, uint8(0), uint8(15)) / 15.0 : 1.0;
+				const double trackerGain = ((voice.mix & 4) && !voice.patch->ayVolumeTable && !voice.patch->ayFullEnvelope) ? std::clamp(voice.volume, uint8(0), uint8(15)) / 15.0 : 1.0;
 				// Уровень — как SSG против FM в YM2608 у libvgm: сверено по 15 трекам
 				// PC-98 без FM и ритма, у всех расхождение одно и то же.
 				const double gain = trackerGain * (33800000.0 / (65536.0 * 256.0)) * factor

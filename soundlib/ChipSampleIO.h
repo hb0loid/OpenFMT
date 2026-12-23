@@ -138,6 +138,20 @@ inline std::shared_ptr<PSGPatch> ReadPSGPatch(FileReader &file)
 			for(size_t i = 0; i < notes; i++)
 				patch->ayNoteTable.push_back(file.ReadUint16LE());
 		}
+		// Макросы огибающей — последними, под флагом 0x40.
+		if(chipFlags & 0x40)
+		{
+			if(!file.CanRead(3))
+				return {};
+			patch->ayAutoNum = file.ReadUint8();
+			patch->ayAutoDen = file.ReadUint8();
+			patch->ayFullEnvelope = (file.ReadUint8() & 1) != 0;
+			for(auto &macro : patch->ayEnvelope)
+			{
+				if(!readMacro(macro))
+					return {};
+			}
+		}
 	}
 	return patch;
 }
@@ -234,7 +248,7 @@ inline size_t WritePSGPatch(std::ostream &file, const PSGPatch &patch)
 {
 	mpt::IO::WriteIntLE(file, patch.lane);
 	mpt::IO::WriteIntLE(file, patch.chip);
-	mpt::IO::WriteIntLE(file, static_cast<uint8>((patch.easyPitch ? 1 : 0) | (patch.resetNoise ? 2 : 0) | (patch.furnacePitch ? 4 : 0) | (patch.fastNoise ? 8 : 0) | (patch.ay ? 0x10 : 0) | ((patch.ay && patch.AYExtended()) ? 0x20 : 0)));
+	mpt::IO::WriteIntLE(file, static_cast<uint8>((patch.easyPitch ? 1 : 0) | (patch.resetNoise ? 2 : 0) | (patch.furnacePitch ? 4 : 0) | (patch.fastNoise ? 8 : 0) | (patch.ay ? 0x10 : 0) | ((patch.ay && patch.AYExtended()) ? 0x20 : 0) | ((patch.ay && patch.AYEnvelopes()) ? 0x40 : 0)));
 	mpt::IO::WriteIntLE(file, patch.mixGain);
 	size_t bytes = 5;
 	const auto writeMacro = [&](const PSGSequence &macro)
@@ -266,6 +280,15 @@ inline size_t WritePSGPatch(std::ostream &file, const PSGPatch &patch)
 			for(size_t i = 0; i < notes; i++)
 				mpt::IO::WriteIntLE(file, patch.ayNoteTable[i]);
 			bytes += 3 + notes * 2u;
+		}
+		if(patch.AYEnvelopes())
+		{
+			mpt::IO::WriteIntLE(file, patch.ayAutoNum);
+			mpt::IO::WriteIntLE(file, patch.ayAutoDen);
+			mpt::IO::WriteIntLE(file, static_cast<uint8>(patch.ayFullEnvelope ? 1 : 0));
+			bytes += 3;
+			for(const auto &macro : patch.ayEnvelope)
+				writeMacro(macro);
 		}
 	}
 	return bytes;
