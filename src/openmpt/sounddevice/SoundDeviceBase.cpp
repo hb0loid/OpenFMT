@@ -22,6 +22,8 @@
 
 #include <cassert>
 #include <cstddef>
+#include <cstdlib>
+#include <type_traits>
 
 
 OPENMPT_NAMESPACE_BEGIN
@@ -231,6 +233,15 @@ void Base::CallbackLockedAudioProcessImpl(Tsample *buffer, const Tsample *inputB
 	if(m_Callback)
 	{
 		m_Callback->SoundCallbackLockedProcess(GetBufferFormat(), numFrames, buffer, inputBuffer);
+		// Automated tests of the program must never reach the speakers.
+		static const bool silent = std::getenv("OPENFMT_PERF_SILENT") != nullptr;
+		if(silent)
+		{
+			if constexpr(std::is_same_v<Tsample, uint8>)
+				std::fill_n(buffer, numFrames * m_Settings.Channels.GetNumHostChannels(), uint8(0x80));
+			else
+				std::fill_n(buffer, numFrames * m_Settings.Channels.GetNumHostChannels(), Tsample(0));
+		}
 	}
 }
 
