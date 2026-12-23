@@ -6,7 +6,7 @@ OpenFMT is a project based on [OpenMPT](https://openmpt.org/) with major improve
 
 ## Running
 
-Unzip and run `OpenFMT.exe`. Songs are saved as `.mptm`, songs with a timeline as `.fmt`. The original OpenMPT does not play their chip parts. Settings are kept next to the program. Delete `OpenFMT.portable` to keep them in `%APPDATA%\OpenFMT`.
+Unzip and run `OpenFMT.exe`. New songs and songs with a timeline are saved as `.fmt`, imported ones as `.mptm`. The original OpenMPT does not play their chip parts. Settings are kept next to the program. Delete `OpenFMT.portable` to keep them in `%APPDATA%\OpenFMT`.
 
 The interface language is set on the first start and in Options > General: English, Russian, Ukrainian, German, Spanish, French, Polish, Portuguese, Japanese, Chinese.
 
@@ -27,7 +27,7 @@ OpenFMT — проект на базе [OpenMPT](https://openmpt.org/), со з�
 
 ## Запуск
 
-Распакуйте архив и запустите `OpenFMT.exe`. Песни сохраняются в `.mptm`, с таймлайном — в `.fmt`. Оригинальный OpenMPT партии чипов в них не играет. Настройки хранятся рядом с программой. Удалите `OpenFMT.portable`, чтобы хранить их в `%APPDATA%\OpenFMT`.
+Распакуйте архив и запустите `OpenFMT.exe`. Новые песни и песни с таймлайном сохраняются в `.fmt`, импортированные — в `.mptm`. Оригинальный OpenMPT партии чипов в них не играет. Настройки хранятся рядом с программой. Удалите `OpenFMT.portable`, чтобы хранить их в `%APPDATA%\OpenFMT`.
 
 Язык интерфейса выбирается при первом запуске и в Options > General: английский, русский, украинский, немецкий, испанский, французский, польский, португальский, японский, китайский.
 
