@@ -687,6 +687,7 @@ public:
 	bool m_timelineFile = false;    // песня хранится в .fmt и без таймлайна
 	bool m_timelineSilent = false;  // экспорт отдельных каналов
 	bool m_timelineOnly = false;    // экспорт одного таймлайна: каналы песни заглушены, его паттерны — нет
+	void TransposeTimelineVoices(const Timeline::Clip &clip, int cents, const std::vector<Timeline::Note> *only);
 	void SwapTimeline(Timeline::Data &data);
 	// Порядок песни без паттернов по её длине. true — порядок изменился.
 	bool BuildTimelineOrder();

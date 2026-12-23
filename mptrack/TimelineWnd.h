@@ -110,6 +110,8 @@ protected:
 	int32 m_newLength = 0;
 	uint8 m_newVolume = 100;
 	std::vector<Timeline::Data> m_undo, m_redo;
+	uint64 m_transposed = 0;   // когда сдвигали высоту: быстрые нажатия подряд — одна отмена
+	int m_pitchWheel = 0;      // недокрученный щелчок колеса
 
 	// Кнопки: раскладка считается вместе с рисованием слоя.
 	std::vector<Tool> m_tools;
@@ -278,6 +280,9 @@ protected:
 	// Меняет скорость партии так, что её сегменты по-прежнему играют тот же кусок сэмпла.
 	void Retime(Timeline::Data &data, uint16 part, const std::function<void(Timeline::Part &)> &fn) const;
 	void SetPitch(double semitones);
+	// Высота выделенного: нот редактора или целых сегментов. Своей высоты у графов и паттернов нет.
+	bool CanTranspose(bool notes) const;
+	void Transpose(int cents, bool notes);
 	void EditPitch();
 	void EditFit();
 	void ToggleKeep();

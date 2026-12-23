@@ -91,6 +91,9 @@ struct Note
 	bool HasArp() const { return arp1 != 0 || arp2 != 0; }
 	// Кривая высоты в этом месте, полутоны.
 	float BendAt(double time) const;
+	// Сдвиг высоты в центах. keepNote: подстройка не переходит в соседнюю ноту (у барабана нота — это его строка).
+	// false — такой высоты нет, нота не изменилась.
+	bool Transpose(int cents, bool keepNote = false);
 };
 
 // Чем управляет граф. Числа хранятся в файле.

@@ -570,6 +570,7 @@ void CTimelineWnd::Live(const std::function<void(Timeline::Data &)> &fn)
 
 void CTimelineWnd::FinishEdit()
 {
+	m_transposed = 0;
 	if(Data() != m_before)
 	{
 		m_undo.push_back(std::move(m_before));
@@ -594,6 +595,7 @@ void CTimelineWnd::Restore(std::vector<Timeline::Data> &from, std::vector<Timeli
 {
 	if(from.empty() || m_drag != Drag::None)
 		return;
+	m_transposed = 0;
 	to.push_back(Data());
 	const Timeline::Song was = Data().song;
 	{
@@ -612,7 +614,9 @@ void CTimelineWnd::Restore(std::vector<Timeline::Data> &from, std::vector<Timeli
 		m_doc.GetSoundFile().SwapTimeline(from.back());
 	}
 	from.pop_back();
-	m_clips.clear();
+	// Сегменты на своих местах — выделение остаётся.
+	if(Data().clips.size() != to.back().clips.size())
+		m_clips.clear();
 	ClearSelection();
 	if(m_current >= static_cast<int>(Data().clips.size()))
 		m_current = -1;
@@ -1742,6 +1746,8 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			}
 			const auto links = std::count_if(data.clips.begin(), data.clips.end(), [&](const auto &o) { return o.part == c.part; });
 			CString name = part.name.empty() ? PartName(part) : mpt::ToCString(mpt::Charset::UTF8, part.name);
+			if(part.IsAudio() && std::abs(part.pitch) >= 0.005f && (part.KeepsPitch() || !part.FitsBeats()))
+				name.AppendFormat(_T("  %+g"), std::round(part.pitch * 100) / 100);
 			if(links > 1)
 				name.AppendFormat(_T("  (x%d)"), static_cast<int>(links));
 			if(const float ready = part.IsAudio() ? m_doc.GetSoundFile().TimelineRenderProgress(c) : -1.0f; ready >= 0 && ready < 1)
@@ -1971,6 +1977,21 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	// Простое колесо меняет масштаб, с Ctrl листает вверх и вниз. Над названиями
 	// дорожек и клавишами масштабировать нечего, там оно листает и без Ctrl.
 	const bool names = point.x < (editor ? NoteRuler().left : Ruler().left);
+	// С выделенными нотами или сегментами Ctrl меняет их высоту, как в паттернах.
+	if((flags & MK_CONTROL) && !names && !rulers && CanTranspose(editor))
+	{
+		if(m_drag != Drag::None)
+			return TRUE;
+		if((m_pitchWheel > 0) != (delta > 0))
+			m_pitchWheel = 0;
+		m_pitchWheel += delta;
+		if(const int clicks = m_pitchWheel / WHEEL_DELTA; clicks)
+		{
+			m_pitchWheel -= clicks * WHEEL_DELTA;
+			Transpose(clicks * ((flags & MK_SHIFT) ? 1200 : 100), editor);
+		}
+		return TRUE;
+	}
 	const bool scrolls = ((flags & MK_CONTROL) || names) && (!editor || HasRows());
 	if(rulers || (!scrolls && !(flags & MK_SHIFT)))
 		return ZoomTime(editor, std::max<int>(point.x, editor ? NoteRuler().left : Ruler().left), steps), TRUE;
@@ -2052,6 +2073,7 @@ bool CTimelineWnd::OverEditor() const
 void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 {
 	SetFocus();
+	m_transposed = 0;
 	if(m_drag != Drag::None)
 		return;
 	if(m_effectsTrack >= 0)
@@ -3245,6 +3267,12 @@ void CTimelineWnd::SelectAll(bool notes)
 bool CTimelineWnd::OnKey(UINT key)
 {
 	const bool ctrl = Key(VK_CONTROL), shift = Key(VK_SHIFT);
+	if(key == VK_ADD || key == VK_OEM_PLUS || key == VK_SUBTRACT || key == VK_OEM_MINUS)
+	{
+		const int step = ctrl ? (shift ? 10 : 1) : (shift ? 1200 : 100);
+		Transpose(key == VK_ADD || key == VK_OEM_PLUS ? step : -step, !m_notes.empty());
+		return true;
+	}
 	if(ctrl)
 	{
 		switch(key)
@@ -4625,6 +4653,132 @@ void CTimelineWnd::SetPitch(double semitones)
 	const uint16 index = Data().clips[m_current].part;
 	Change([&](Timeline::Data &data) { Retime(data, index, [&](Timeline::Part &p) { p.pitch = static_cast<float>(semitones); }); });
 	UpdateScrollBar();
+}
+
+
+bool CTimelineWnd::CanTranspose(bool notes) const
+{
+	if(notes)
+		return IsNotes() && !m_notes.empty();
+	return std::any_of(m_clips.begin(), m_clips.end(), [this](size_t i)
+	{
+		const auto &part = Data().parts[Data().clips[i].part];
+		return !part.IsGraph() && !part.IsPattern();
+	});
+}
+
+
+void CTimelineWnd::Transpose(int cents, bool notes)
+{
+	if(m_drag != Drag::None || !CanTranspose(notes) || !EnsureFormat())
+		return;
+	Timeline::Data result = Data();
+	auto selected = m_notes;
+	std::vector<size_t> changed;  // сегменты с нотами: их уже звучащие ноты едут следом
+	bool fits = true;
+	const auto shift = [&](std::vector<Timeline::Note> &list, bool drums)
+	{
+		for(auto &note : list)
+			fits = note.Transpose(cents, drums) && fits;
+	};
+	if(notes)
+	{
+		const uint16 index = result.clips[m_current].part;
+		auto &part = result.parts[index];
+		for(auto &note : part.notes)
+			if(NoteSelected(note))
+				fits = note.Transpose(cents, IsDrums()) && fits;
+		shift(selected, IsDrums());
+		for(size_t i = 0; i < result.clips.size(); i++)
+			if(result.clips[i].part == index)
+				changed.push_back(i);
+	} else
+	{
+		std::map<uint16, std::vector<size_t>> parts;
+		for(size_t i : m_clips)
+			parts[result.clips[i].part].push_back(i);
+		for(const auto &[old, clips] : parts)
+		{
+			if(result.parts[old].IsGraph() || result.parts[old].IsPattern())
+				continue;
+			// Невыделенные копии остаются при своей высоте.
+			uint16 own = old;
+			if(static_cast<size_t>(std::count_if(result.clips.begin(), result.clips.end(), [old = old](const auto &c) { return c.part == old; })) > clips.size())
+			{
+				if(result.parts.size() >= Timeline::MaxParts)
+					return;
+				own = static_cast<uint16>(result.parts.size());
+				result.parts.push_back(Timeline::Part(result.parts[old]));
+				for(size_t i : clips)
+					result.clips[i].part = own;
+			}
+			auto &part = result.parts[own];
+			if(part.IsAudio())
+			{
+				if(!part.KeepsPitch())
+				{
+					// Длина не меняется: дальше скорость живёт отдельно, и на слух сдвигается только высота.
+					const auto *sample = PartSample(part);
+					if(part.FitsBeats() && sample && sample->nC5Speed)
+					{
+						const double beat = result.clips[clips.front()].start / Beat, second = Timeline::BeatToTime(m_rows, beat + 1) - Timeline::BeatToTime(m_rows, beat);
+						part.pitch = second > 0 ? static_cast<float>(12 * std::log2(part.AudioRate(*sample, second) / sample->nC5Speed)) : 0.0f;
+						part.speed = 1.0f;
+					} else
+					{
+						part.speed = std::exp2(part.pitch / 12.0f);
+					}
+					part.target.param |= Timeline::AudioStretch;
+				}
+				part.pitch = static_cast<float>(std::round((part.pitch + cents / 100.0) * 100) / 100);
+				fits = fits && std::abs(part.pitch) <= 60.0f;
+				continue;
+			}
+			const bool drums = !part.drums.empty();
+			shift(part.notes, drums);
+			// Строки барабанов едут вместе с нотами.
+			for(auto &row : part.drums)
+			{
+				Timeline::Note note;
+				note.note = row.note;
+				if(cents % 100 == 0 && note.Transpose(cents))
+					row.note = note.note;
+			}
+			changed.insert(changed.end(), clips.begin(), clips.end());
+			if(m_clips.count(m_current) && result.clips[m_current].part == own)
+				shift(selected, drums);
+		}
+	}
+	if(!fits)
+		return;
+
+	const uint64 now = ::GetTickCount64();
+	const bool merge = m_transposed && now - m_transposed < 800 && !m_undo.empty();
+	const auto before = m_notes;
+	Change([&](Timeline::Data &data) { data = std::move(result); });
+	{
+		CriticalSection cs;
+		for(size_t i : changed)
+			m_doc.GetSoundFile().TransposeTimelineVoices(Data().clips[i], cents, notes ? &before : nullptr);
+	}
+	if(merge && m_undo.size() > 1)
+	{
+		m_undo.pop_back();
+		if(m_undo.back() == Data())
+			m_undo.pop_back();
+	}
+	m_transposed = m_undo.empty() ? 0 : now;
+	m_notes = std::move(selected);
+	// Ушли за край редактора — показываем, куда.
+	if(const auto *part = CurrentPart(); IsNotes() && !IsDrums() && (notes || m_clips.count(m_current)))
+	{
+		const auto &shown = notes ? m_notes : part->notes;
+		const CRect area = NoteArea();
+		if(!shown.empty() && std::none_of(shown.begin(), shown.end(), [&](const auto &n) { const int y = RowY(RowOf(n)); return y + KeyHeight() > area.top && y < area.bottom; }))
+			ScrollToNotes();
+	}
+	UpdateScrollBar();
+	Redraw();
 }
 
 

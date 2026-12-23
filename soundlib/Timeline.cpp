@@ -100,6 +100,28 @@ bool Part::UsesInstrument(INSTRUMENTINDEX instr) const
 
 
 // Строки без повторов, и у каждой ноты — своя.
+bool Note::Transpose(int cents, bool keepNote)
+{
+	int key = note + cents / 100, tune = fine;
+	if(const int rest = cents % 100; rest)
+	{
+		tune += rest;
+		if(!keepNote)
+		{
+			// Дальше половины полутона ближе соседняя нота.
+			const int carry = tune > 50 ? (tune + 49) / 100 : tune < -50 ? -((49 - tune) / 100) : 0;
+			key += carry;
+			tune -= carry * 100;
+		}
+	}
+	if(key < NOTE_MIN || key > NOTE_MAX || tune < -1200 || tune > 1200)
+		return false;
+	note = static_cast<uint8>(key);
+	fine = static_cast<int16>(tune);
+	return true;
+}
+
+
 void Part::CompleteDrums()
 {
 	if(drums.empty())
@@ -1895,6 +1917,23 @@ void CSoundFile::UpdateTimelineNote(Timeline::Voice &voice, double now)
 	voice.bent = wheel;
 	bent = wheel != MIDIEvents::pitchBendCentre;
 	plugin->MidiPitchBendRaw(wheel, voice.channel);
+}
+
+
+// Ноты сегмента сдвинули, пока они звучат: звук едет следом, не начинаясь заново.
+void CSoundFile::TransposeTimelineVoices(const Timeline::Clip &clip, int cents, const std::vector<Timeline::Note> *only)
+{
+	const bool drums = !m_timeline.parts[clip.part].drums.empty();
+	for(auto &voice : m_timelineVoices)
+	{
+		if(voice.audio || voice.track != clip.track || voice.start != clip.start || (only && std::find(only->begin(), only->end(), voice.expression) == only->end()))
+			continue;
+		auto note = voice.expression;
+		voice.part = clip.part;
+		// Плагину новую ноту колесом высоты не передать: он сыграет её со следующего удара.
+		if(note.Transpose(cents, drums) && (!voice.plugin || note.note == voice.expression.note))
+			voice.expression = note;
+	}
 }
 
 

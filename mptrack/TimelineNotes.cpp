@@ -409,7 +409,8 @@ void CTimelineWnd::ShowHelp()
 		"Click: instrument of new notes.  Double-click: of the whole segment.\n"
 		"Drag onto a track: new segment, onto a segment: replace.\n"
 		"\n"
-		"Wheel: zoom, Ctrl: up and down, Shift: sideways, Alt: height.  Middle button: pan.\n"
+		"+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: a semitone.\n"
+		"Wheel: zoom, Ctrl with nothing selected: up and down, Shift: sideways, Alt: height.  Middle button: pan.\n"
 		"Up, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap."), _T("Timeline"), this);
 }
 
