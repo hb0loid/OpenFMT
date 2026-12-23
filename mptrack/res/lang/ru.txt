@@ -7873,3 +7873,5 @@ full
 	полный
 silent
 	тишина
+The new language will be applied after restarting OpenFMT.
+	Язык сменится после перезапуска OpenFMT.

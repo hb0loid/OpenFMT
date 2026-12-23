@@ -505,7 +505,12 @@ CString CTimelineWnd::PaletteName(int item) const
 	{
 		CString s;
 		s.Format(_T("%02d: "), item);
-		return s + mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.GetSampleName(static_cast<SAMPLEINDEX>(item)));
+		CString name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.GetSampleName(static_cast<SAMPLEINDEX>(item)));
+		if(name.Trim().IsEmpty() && !sndFile.GetNumInstruments())
+			name = InstrumentKind(static_cast<INSTRUMENTINDEX>(item));
+		else if(name.IsEmpty())
+			name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.GetSample(static_cast<SAMPLEINDEX>(item)).filename);
+		return s + name;
 	}
 	return InstrumentName(static_cast<INSTRUMENTINDEX>(item));
 }
@@ -749,7 +754,7 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 			button(TrackPart::Mute, _T("M"), track.mute ? RGB(176, 74, 66) : 0);
 			button(TrackPart::Solo, _T("S"), track.solo ? RGB(186, 152, 52) : 0);
 			const CRect volume = TrackRect(t, TrackPart::Volume), pan = TrackRect(t, TrackPart::Pan);
-			const COLORREF level = exists ? RGB(74, 116, 150) : RGB(52, 58, 68);
+			const COLORREF level = exists ? RGB(58, 92, 122) : RGB(52, 58, 68);
 			Fill(dc, volume, RGB(24, 26, 31));
 			dc.FillSolidRect(volume.left + 1, volume.top + 1, static_cast<int>((volume.Width() - 2) * track.volume / Timeline::MaxTrackVolume), volume.Height() - 2, level);
 			dc.FillSolidRect(volume.CenterPoint().x, volume.top + 1, 1, volume.Height() - 2, RGB(90, 98, 112));
@@ -761,7 +766,7 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 			{
 				CString text;
 				text.Format(_T("%d%%"), static_cast<int>(std::lround(track.volume * 100)));
-				DrawText(dc, text, volume, track.volume == 1.0f ? Dim : Text, DT_CENTER);
+				DrawText(dc, text, volume, Text, DT_CENTER);
 				const int side = static_cast<int>(std::lround(track.pan * 100));
 				if(side)
 					text.Format(side < 0 ? _T("L%d") : _T("R%d"), std::abs(side));

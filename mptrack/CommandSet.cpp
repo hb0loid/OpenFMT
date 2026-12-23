@@ -1685,6 +1685,18 @@ void CCommandSet::Copy(const CCommandSet &source)
 
 // Export
 
+// Файл раскладки помечается версией, новее которой ничего добавлять не нужно.
+// Свои сочетания OpenFMT помечены следующей версией OpenMPT: с пометкой текущей
+// убранное сочетание возвращалось бы при каждом запуске.
+static Version KeymapVersion()
+{
+	Version version = Version::Current();
+	for(const auto &kb : DefaultKeybindings)
+		version = std::max(version, kb.addedInVersion);
+	return version;
+}
+
+
 bool CCommandSet::SaveFile(const mpt::PathString &filename)
 {
 
@@ -1708,7 +1720,7 @@ ctx:UID:Description:Modifier:Key:EventMask
 	     "//- Format is:                                                         -\n"
 	     "//- Context:Command ID:Modifiers:Key:KeypressEventType     //Comments  -\n"
 	     "//----------------------------------------------------------------------\n"
-	     "version:" << mpt::ToCharset(mpt::Charset::ASCII, Version::Current().ToUString()) << "\n";
+	     "version:" << mpt::ToCharset(mpt::Charset::ASCII, KeymapVersion().ToUString()) << "\n";
 
 	const std::vector<HKL> layouts = GetKeyboardLayouts();
 
@@ -1795,7 +1807,7 @@ bool CCommandSet::LoadFile(std::istream &iStrm, const mpt::ustring &filenameDesc
 		{
 			// This line indicates the version of this keymap file (e.g. "version:1" on older versions, in newer version the OpenMPT version that was used to save the file)
 			keymapVersion = Version::Parse(mpt::ToUnicode(mpt::Charset::ASCII, tokens[1]));
-			if(keymapVersion > Version::Current())
+			if(keymapVersion > KeymapVersion())
 			{
 				errText += MPT_CFORMAT("Keymap was saved with OpenMPT {}, but you are running OpenFMT based on OpenMPT {}.\n")(keymapVersion, Version::Current());
 			}

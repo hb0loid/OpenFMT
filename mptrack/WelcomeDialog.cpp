@@ -18,6 +18,7 @@
 #include "resource.h"
 #include "SelectPluginDialog.h"
 #include "TrackerSettings.h"
+#include "Lang.h"
 #include "UpdateCheck.h"
 #include "WindowMessages.h"
 #include "../common/mptStringBuffer.h"
@@ -146,6 +147,15 @@ BOOL WelcomeDlg::OnInitDialog()
 		theme->AddString(_T("Light (Windows)"));
 		theme->SetCurSel(TrackerSettings::Instance().darkInterface ? 0 : 1);
 	}
+	if(CComboBox *language = static_cast<CComboBox *>(GetDlgItem(IDC_COMBO_LANGUAGE)); language != nullptr)
+	{
+		for(const auto &entry : Lang::Languages())
+		{
+			const int index = language->AddString(entry.name);
+			if(TrackerSettings::Instance().interfaceLanguage.Get() == mpt::ToUnicode(CString{entry.code}) || index == 0)
+				language->SetCurSel(index);
+		}
+	}
 
 	ShowWindow(SW_SHOW);
 
@@ -174,6 +184,12 @@ void WelcomeDlg::OnOK()
 	bool dark = true;
 	if(CComboBox *theme = static_cast<CComboBox *>(GetDlgItem(IDC_COMBO_THEME)); theme != nullptr)
 		dark = theme->GetCurSel() != 1;
+	mpt::ustring language = TrackerSettings::Instance().interfaceLanguage;
+	if(CComboBox *combo = static_cast<CComboBox *>(GetDlgItem(IDC_COMBO_LANGUAGE)); combo != nullptr)
+	{
+		if(const int sel = combo->GetCurSel(); sel >= 0 && sel < static_cast<int>(Lang::Languages().size()))
+			language = mpt::ToUnicode(CString{Lang::Languages()[sel].code});
+	}
 	CString artistName;
 	GetDlgItemText(IDC_EDIT2, artistName);
 
@@ -184,6 +200,8 @@ void WelcomeDlg::OnOK()
 	TrackerSettings::Instance().defaultArtist = mpt::ToUnicode(artistName);
 	const bool wasDark = TrackerSettings::Instance().darkInterface;
 	TrackerSettings::Instance().darkInterface = dark;
+	const bool newLanguage = language != TrackerSettings::Instance().interfaceLanguage.Get();
+	TrackerSettings::Instance().interfaceLanguage = language;
 	if(dark)
 	{
 		if(const ColorScheme *scheme = FindColorScheme(_T("OpenFMT (Dark)")); scheme != nullptr)
@@ -241,7 +259,9 @@ void WelcomeDlg::OnOK()
 
 	CMainFrame::GetMainFrame()->PostMessage(WM_MOD_INVALIDATEPATTERNS, HINT_MPTOPTIONS);
 
-	if(dark != wasDark)
+	if(newLanguage)
+		Reporting::Information(_T("The new language will be applied after restarting OpenFMT."), _T("OpenFMT"));
+	else if(dark != wasDark)
 		Reporting::Information(_T("The new theme will be applied after restarting OpenFMT."), _T("OpenFMT"));
 
 	DestroyWindow();

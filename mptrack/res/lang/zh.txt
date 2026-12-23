@@ -7712,3 +7712,5 @@ full
 	最大
 silent
 	无声
+The new language will be applied after restarting OpenFMT.
+	重新启动 OpenFMT 后应用新语言。

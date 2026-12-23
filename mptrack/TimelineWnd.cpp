@@ -301,9 +301,52 @@ CString CTimelineWnd::InstrumentName(INSTRUMENTINDEX ins) const
 	CString name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.GetNumInstruments() ? sndFile.GetInstrumentName(ins) : sndFile.GetSampleName(static_cast<SAMPLEINDEX>(ins)));
 	// Инструмент без имени узнаётся по своему сэмплу.
 	if(name.Trim().IsEmpty() && sndFile.GetNumInstruments() && sndFile.Instruments[ins])
-		if(const SAMPLEINDEX smp = sndFile.Instruments[ins]->Keyboard[NOTE_MIDDLEC - NOTE_MIN]; smp && smp <= sndFile.GetNumSamples())
+		if(const SAMPLEINDEX smp = InstrumentSample(ins))
 			name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.GetSampleName(smp));
-	return s + name;
+	return s + (name.Trim().IsEmpty() ? InstrumentKind(ins) : name);
+}
+
+
+// Сэмпл средней октавы, а если там пусто — первый назначенный. 0 — нет ни одного.
+SAMPLEINDEX CTimelineWnd::InstrumentSample(INSTRUMENTINDEX ins) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	if(!sndFile.GetNumInstruments())
+		return ins <= sndFile.GetNumSamples() ? static_cast<SAMPLEINDEX>(ins) : SAMPLEINDEX(0);
+	const ModInstrument *instrument = sndFile.Instruments[ins];
+	if(!instrument)
+		return 0;
+	const auto valid = [&](SAMPLEINDEX smp) { return smp && smp <= sndFile.GetNumSamples(); };
+	if(const SAMPLEINDEX smp = instrument->Keyboard[NOTE_MIDDLEC - NOTE_MIN]; valid(smp))
+		return smp;
+	const auto found = std::find_if(instrument->Keyboard.begin(), instrument->Keyboard.end(), valid);
+	return found != instrument->Keyboard.end() ? *found : SAMPLEINDEX(0);
+}
+
+
+// Чем звучит инструмент без имени: плагин, чип или файл сэмпла.
+CString CTimelineWnd::InstrumentKind(INSTRUMENTINDEX ins) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	if(const ModInstrument *instrument = sndFile.GetNumInstruments() ? sndFile.Instruments[ins] : nullptr)
+		if(const PLUGINDEX plugin = instrument->nMixPlug; plugin && plugin <= MAX_MIXPLUGINS && sndFile.m_MixPlugins[plugin - 1].IsValidPlugin())
+			return mpt::ToCString(sndFile.m_MixPlugins[plugin - 1].GetName());
+	const SAMPLEINDEX smp = InstrumentSample(ins);
+	if(!smp)
+		return {};
+	const ModSample &sample = sndFile.GetSample(smp);
+	if(sample.isOPN2)
+		return sample.isOPZ ? _T("YM2414") : sample.isOPM ? _T("YM2151") : _T("YM2612");
+	if(sample.psg)
+		return sample.psg->ay ? _T("AY") : _T("SN76489");
+	if(sample.ofm8)
+		return _T("OFM8");
+	if(sample.uFlags[CHN_ADLIB])
+		return _T("OPL");
+	CString name = mpt::ToCString(sndFile.GetCharsetInternal(), sample.filename);
+	if(name.Trim().IsEmpty())
+		name = Lang::Tr(MPT_CFORMAT("Sample {}")(smp));
+	return name;
 }
 
 
@@ -340,7 +383,7 @@ CRect CTimelineWnd::Client() const
 
 CRect CTimelineWnd::Toolbar() const { CRect r = Client(); r.bottom = r.top + S(34); return r; }
 CRect CTimelineWnd::Ruler() const { CRect r = Client(); r.top = Toolbar().bottom; r.bottom = r.top + S(22); r.left += HeaderWidth(); return r; }
-CRect CTimelineWnd::PatternTrack() const { CRect r = Ruler(); r.top = r.bottom; r.bottom = r.top + (Free() ? 0 : S(34)); return r; }
+CRect CTimelineWnd::PatternTrack() const { CRect r = Ruler(); r.top = r.bottom; r.bottom = r.top + (Free() ? 0 : S(44)); return r; }
 CRect CTimelineWnd::Splitter() const
 {
 	const CRect client = Client();
@@ -1470,10 +1513,32 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			const PATTERNINDEX pat = sndFile.Order(0)[block.order];
 			const COLORREF color = Mix(PatternColor(pat), Back, 70);
 			const CString name = PatternName(pat);
-			Fill(dc, r, color);
+			const int title = S(14);
+			Fill(dc, r, Mix(PatternColor(pat), Back, 32));
+			// Ноты паттерна, цвет — канал.
+			if(const auto notes = PatternNotes(pat); !notes.empty() && r.Width() > S(6))
+			{
+				Clip inner(dc, CRect(std::max(r.left, ruler.left), r.top + title, std::min(r.right, ruler.right), r.bottom));
+				const auto [low, high] = std::minmax_element(notes.begin(), notes.end(), [](const auto &a, const auto &b) { return a.note < b.note; });
+				const int area = std::max(1, static_cast<int>(r.Height()) - title - 4), range = std::max(high->note - low->note + 1, 8);
+				const int thickness = std::clamp(area / range, S(1), S(5));
+				for(const auto &note : notes)
+				{
+					const int x0 = BeatX(block.start + note.start / Beat), x1 = BeatX(block.start + (static_cast<double>(note.start) + note.length) / Beat);
+					if(x1 < ruler.left || x0 >= std::min(r.right, ruler.right))
+						continue;
+					const int y = r.top + title + 2 + (high->note - note.note) * (area - thickness) / std::max(range - 1, 1);
+					dc.FillSolidRect(x0, y, std::max(1, x1 - x0 - 1), thickness, Color(static_cast<INSTRUMENTINDEX>(note.volume + 1)));
+				}
+			}
+			{
+				Clip top(dc, CRect(r.left, r.top, r.right, r.top + title));
+				Fill(dc, r, color);
+			}
 			if(r.Width() > S(14))
 			{
 				CRect label = r;
+				label.bottom = r.top + title;
 				label.left = std::max(label.left, ruler.left) + S(4);
 				DrawText(dc, name, label, Text);
 			}
@@ -1545,7 +1610,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 							continue;
 						const int x0 = BeatX((c.start + start) / Beat), x1 = BeatX((c.start + std::min(start + note.length, static_cast<double>(c.length))) / Beat);
 						const int y = r.top + title + 2 + (high - height(note)) * (area - thickness) / std::max(range - 1, 1);
-						dc.FillSolidRect(x0, y, std::max(1, x1 - x0 - 1), thickness, Mix(color, RGB(255, 255, 255), audible ? 70 : 35));
+						dc.FillSolidRect(x0, y, std::max(1, x1 - x0 - 1), thickness, part.IsPattern() ? Mix(Color(static_cast<INSTRUMENTINDEX>(note.volume + 1)), Back, audible ? 100 : 35) : Mix(color, RGB(255, 255, 255), audible ? 70 : 35));
 					}
 					if(loop > firstLoop || base > 0)
 						dc.FillSolidRect(BeatX((c.start + base) / Beat), r.top + title, 1, r.Height() - title, head);
@@ -1561,7 +1626,8 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				name.AppendFormat(_T("  (x%d)"), static_cast<int>(links));
 			if(const float ready = part.IsAudio() ? m_doc.GetSoundFile().TimelineRenderProgress(c) : -1.0f; ready >= 0 && ready < 1)
 				name.Insert(0, MPT_CFORMAT("{}%  ")(static_cast<int>(ready * 100)));
-			DrawText(dc, name, CRect(std::max(r.left, tracks.left) + S(3), r.top, r.right, r.top + title), !audible ? Dim : Ink(head));
+			if(r.Width() > S(26))
+				DrawText(dc, name, CRect(std::max(r.left, tracks.left) + S(3), r.top, r.right, r.top + title), !audible ? Dim : Ink(head));
 			if(selected)
 			{
 				CPen pen(PS_SOLID, S(1), White);

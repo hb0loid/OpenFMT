@@ -170,6 +170,8 @@ protected:
 	double BeatsPerBar() const;
 	int TrackCount() const;
 	CString InstrumentName(INSTRUMENTINDEX ins) const;
+	CString InstrumentKind(INSTRUMENTINDEX ins) const;
+	SAMPLEINDEX InstrumentSample(INSTRUMENTINDEX ins) const;
 	INSTRUMENTINDEX DefaultInstrument() const;
 	static COLORREF Color(INSTRUMENTINDEX ins);
 

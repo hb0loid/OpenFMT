@@ -7736,3 +7736,5 @@ full
 	pleno
 silent
 	mudo
+The new language will be applied after restarting OpenFMT.
+	El idioma nuevo se aplicará al reiniciar OpenFMT.

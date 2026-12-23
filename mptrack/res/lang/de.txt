@@ -7765,3 +7765,5 @@ full
 	voll
 silent
 	still
+The new language will be applied after restarting OpenFMT.
+	Die neue Sprache gilt nach einem Neustart von OpenFMT.

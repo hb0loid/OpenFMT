@@ -7738,3 +7738,5 @@ full
 	最大
 silent
 	無音
+The new language will be applied after restarting OpenFMT.
+	新しい言語は OpenFMT の再起動後に適用されます。

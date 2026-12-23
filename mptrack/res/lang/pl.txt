@@ -7741,3 +7741,5 @@ full
 	pełny
 silent
 	cisza
+The new language will be applied after restarting OpenFMT.
+	Nowy język zadziała po ponownym uruchomieniu OpenFMT.

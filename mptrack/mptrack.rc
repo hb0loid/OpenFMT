@@ -400,25 +400,27 @@ BEGIN
     CONTROL         "Adjust &Notes in Patterns",IDC_CHECK2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,6,105,94,10
 END
 
-IDD_WECLOME DIALOGEX 0, 0, 257, 176
+IDD_WECLOME DIALOGEX 0, 0, 257, 194
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Welcome to OpenFMT!"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    DEFPUSHBUTTON   "&OK",IDOK,198,158,50,14
+    DEFPUSHBUTTON   "&OK",IDOK,198,176,50,14
     LTEXT           "Please review the following settings before using this software:",IDC_STATIC,6,6,246,8
     LTEXT           "&Theme:",IDC_STATIC,6,26,108,8
     COMBOBOX        IDC_COMBO_THEME,114,24,132,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Interface &language:",IDC_STATIC,6,44,108,8
+    COMBOBOX        IDC_COMBO_LANGUAGE,114,42,132,200,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "&Use a big font in the pattern editor",IDC_CHECK2,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,6,46,246,10
-    LTEXT           "Use the following artist &name in modules by default (can be changed individually per module, not supported by all formats):",IDC_STATIC,6,64,240,18
-    EDITTEXT        IDC_EDIT2,6,82,240,12,ES_AUTOHSCROLL
-    LTEXT           "&Default keyboard scheme:",IDC_STATIC,6,104,108,8
-    COMBOBOX        IDC_COMBO1,114,102,132,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Scan for existing VST plugins in the following location:",IDC_STATIC,6,124,172,8
-    PUSHBUTTON      "&Scan",IDC_BUTTON2,198,120,50,14
-    EDITTEXT        IDC_EDIT1,6,136,240,12,ES_AUTOHSCROLL | ES_READONLY | NOT WS_BORDER
-    PUSHBUTTON      "&More Settings",IDC_BUTTON1,6,158,60,14
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,6,64,246,10
+    LTEXT           "Use the following artist &name in modules by default (can be changed individually per module, not supported by all formats):",IDC_STATIC,6,82,240,18
+    EDITTEXT        IDC_EDIT2,6,100,240,12,ES_AUTOHSCROLL
+    LTEXT           "&Default keyboard scheme:",IDC_STATIC,6,122,108,8
+    COMBOBOX        IDC_COMBO1,114,120,132,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Scan for existing VST plugins in the following location:",IDC_STATIC,6,142,172,8
+    PUSHBUTTON      "&Scan",IDC_BUTTON2,198,138,50,14
+    EDITTEXT        IDC_EDIT1,6,154,240,12,ES_AUTOHSCROLL | ES_READONLY | NOT WS_BORDER
+    PUSHBUTTON      "&More Settings",IDC_BUTTON1,6,176,60,14
 END
 
 IDD_UPDATE DIALOGEX 0, 0, 196, 138
