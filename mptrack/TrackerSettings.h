@@ -927,6 +927,9 @@ public:
 	Setting<float> metronomeVolume;
 	Setting<mpt::PathString> metronomeSampleMeasure;
 	Setting<mpt::PathString> metronomeSampleBeat;
+	Setting<int32> timelineCountIn;      // тактов отсчёта перед записью
+	Setting<bool> timelineReplaceNotes;  // запись стирает старые ноты под новыми
+	Setting<bool> timelineExtendSong;    // песня без паттернов растёт, пока идёт запись
 
 	// Sample Editor
 

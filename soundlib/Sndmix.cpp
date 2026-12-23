@@ -385,7 +385,7 @@ samplecount_t CSoundFile::Read(samplecount_t count, IAudioTarget &target, IAudio
 #ifdef MODPLUG_TRACKER
 		// Metronome needs to be mixed last, so that it is not affected by global volume, plugins, DSP effects, etc...
 		// It will still be visible on VU Meters though, which is not optimal.
-		if(IsMetronomeEnabled())
+		if(IsMetronomeEnabled() || m_countInLeft >= 0)
 		{
 			MixChannel(countChunk, m_metronomeChn, CHANNELINDEX_INVALID, true);
 		}
@@ -2613,6 +2613,8 @@ void CSoundFile::FamiTrackerChannels(PlayState &playState, FamiTracker::Chip &ch
 bool CSoundFile::ReadNote()
 {
 #ifdef MODPLUG_TRACKER
+	if(m_countInLeft >= 0)
+		ProcessCountIn();
 	// Checking end of row ?
 	if(m_PlayState.m_flags[SONG_PAUSED])
 	{
@@ -2644,6 +2646,14 @@ bool CSoundFile::ReadNote()
 	m_PlayState.m_globalScriptState.NextTick(m_PlayState, *this);
 	m_PlayState.m_nSamplesPerTick = GetTickDuration(m_PlayState);
 	m_PlayState.m_nBufferCount = m_PlayState.m_nSamplesPerTick;
+#ifdef MODPLUG_TRACKER
+	if(m_countInLeft >= 0)
+	{
+		// Щелчок и начало песни приходятся точно на границу буфера.
+		m_PlayState.m_nBufferCount = std::clamp(static_cast<uint32>(m_countInSamples), uint32(1), std::max(m_PlayState.m_nBufferCount, uint32(1)));
+		m_countInSamples -= m_PlayState.m_nBufferCount;
+	}
+#endif // MODPLUG_TRACKER
 	ProcessTimeline();
 
 	// Master Volume + Pre-Amplification / Attenuation setup

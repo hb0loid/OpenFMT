@@ -99,6 +99,23 @@ bool Part::UsesInstrument(INSTRUMENTINDEX instr) const
 }
 
 
+// Строки без повторов, и у каждой ноты — своя.
+void Part::CompleteDrums()
+{
+	if(drums.empty())
+		return;
+	std::vector<DrumRow> rows;
+	const auto add = [&](const DrumRow &row) { if(row.instrument && row.note >= NOTE_MIN && row.note <= NOTE_MAX && std::find(rows.begin(), rows.end(), row) == rows.end()) rows.push_back(row); };
+	for(const DrumRow &row : drums)
+		add(row);
+	const auto own = static_cast<std::ptrdiff_t>(rows.size());
+	for(const Note &note : notes)
+		add(RowOf(note));
+	std::sort(rows.begin() + own, rows.end(), [](const DrumRow &a, const DrumRow &b) { return a.instrument != b.instrument ? a.instrument < b.instrument : a.note < b.note; });
+	drums = std::move(rows);
+}
+
+
 int Part::Previous(size_t index) const
 {
 	const INSTRUMENTINDEX instr = InstrumentOf(notes[index]);
@@ -679,6 +696,12 @@ void Data::RemapInstruments(const std::vector<INSTRUMENTINDEX> &newIndex)
 		for(Note &note : part.notes)
 			if(note.instrument < newIndex.size())
 				note.instrument = newIndex[note.instrument];
+		if(part.drums.empty())
+			continue;
+		for(DrumRow &row : part.drums)
+			if(row.instrument < newIndex.size())
+				row.instrument = newIndex[row.instrument];
+		part.CompleteDrums();
 	}
 }
 
@@ -751,6 +774,9 @@ void Data::Normalize()
 		}
 		std::sort(part.notes.begin(), part.notes.end(), [](const Note &a, const Note &b)
 			{ return a.start != b.start ? a.start < b.start : a.note < b.note; });
+		if(part.target.type != TargetType::Notes)
+			part.drums.clear();
+		part.CompleteDrums();
 		if(part.IsGraph())
 		{
 			const auto limit = [](float v, float low, float high, float standard) { return std::isfinite(v) ? std::clamp(v, low, high) : standard; };
@@ -813,6 +839,7 @@ static void WriteRecord(std::ostream &f, const std::string &record)
 
 
 static constexpr uint8 NoteSize = 33;
+static constexpr size_t MaxDrumRows = 1000;
 
 
 static void WriteText(std::ostream &f, const std::string &text)
@@ -874,7 +901,7 @@ void Write(std::ostream &f, const Data &data)
 			mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(note.ending));
 		}
 		const bool bends = std::any_of(part.notes.begin(), part.notes.end(), [](const Note &n) { return !n.bend.empty(); });
-		if(part.target.type != TargetType::Notes || bends)
+		if(part.target.type != TargetType::Notes || bends || !part.drums.empty())
 		{
 			mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(part.target.type));
 			mpt::IO::WriteIntLE<uint16>(r, part.target.index);
@@ -896,7 +923,7 @@ void Write(std::ostream &f, const Data &data)
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{part.speed}));
 			}
 		}
-		// Кривые высоты — всегда последними.
+		// Кривые высоты, за ними — строки барабанов.
 		for(const Note &note : part.notes)
 		{
 			for(const Bend &b : note.bend)
@@ -904,6 +931,15 @@ void Write(std::ostream &f, const Data &data)
 				mpt::IO::WriteIntLE<int32>(r, b.time);
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.value}));
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.curve}));
+			}
+		}
+		if(!part.drums.empty())
+		{
+			mpt::IO::WriteIntLE<uint16>(r, static_cast<uint16>(std::min(part.drums.size(), MaxDrumRows)));
+			for(size_t i = 0; i < std::min(part.drums.size(), MaxDrumRows); i++)
+			{
+				mpt::IO::WriteIntLE<uint16>(r, part.drums[i].instrument);
+				mpt::IO::WriteIntLE<uint8>(r, part.drums[i].note);
 			}
 		}
 		WriteRecord(f, r.str());
@@ -1060,6 +1096,15 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 					b.time = r.ReadInt32LE();
 					b.value = r.ReadFloatLE();
 					b.curve = r.ReadFloatLE();
+				}
+			}
+			if(const uint16 rows = r.CanRead(2) ? r.ReadUint16LE() : uint16(0); rows && rows <= MaxDrumRows && r.CanRead(size_t(rows) * 3))
+			{
+				part.drums.resize(rows);
+				for(DrumRow &row : part.drums)
+				{
+					row.instrument = r.ReadUint16LE();
+					row.note = r.ReadUint8();
 				}
 			}
 		}
@@ -2573,7 +2618,7 @@ bool CSoundFile::BuildTimelineOrder()
 	const auto toRows = [&](int32 ticks) { return static_cast<uint32>(std::ceil(static_cast<double>(ticks) * rowsPerBeat / Timeline::TicksPerBeat - 1e-6)); };
 	uint32 rows = toRows(song.end);
 	if(!rows)
-		rows = std::max((toRows(m_timeline.LastEnd()) + bar - 1) / bar, uint32(1)) * bar;
+		rows = std::max({(toRows(m_timeline.LastEnd()) + bar - 1) / bar, (toRows(m_timelineRecordEnd) + bar - 1) / bar, uint32(1)}) * bar;
 	// Повтор может начинаться и не с начала такта: до него и после — свои целые такты.
 	const uint32 maxRows = static_cast<uint32>(GetModSpecifications().ordersMax - 4) * bar;
 	rows = std::clamp(rows, uint32(1), maxRows);

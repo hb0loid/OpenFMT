@@ -59,6 +59,7 @@
 
 #include "../common/FileReaderFwd.h"
 
+#include <atomic>
 #include <vector>
 #include <bitset>
 #include <set>
@@ -697,6 +698,7 @@ public:
 	// rebuild — раздать каналы заново (их звук обрывается). Возвращает, скольким каналам не хватило места.
 	size_t UpdateTimelineChannels(bool rebuild);
 	void ClearTimelineChannels();
+	int32 m_timelineRecordEnd = 0;  // песня без паттернов на время записи длится хотя бы досюда
 	size_t m_timelineMissing = 0;  // каналов паттернов, которым не хватило места
 	bool NeedsFmt() const { return GetType() == MOD_TYPE_MPT && (m_timelineFile || !m_timeline.Empty()); }
 	void StopTimelineNotes();
@@ -1013,6 +1015,31 @@ public:
 		m_metronomeChn.pCurrentSample = nullptr;
 	}
 	constexpr bool IsMetronomeEnabled() const noexcept { return m_metronomeMeasure || m_metronomeBeat; }
+
+	// Отсчёт перед записью: песня стоит на своём месте, щёлкает метроном, потом она начинает играть.
+	struct CountIn
+	{
+		int beats = 0;           // сколько долей щёлкнуть
+		int first = 0;           // место первой в такте
+		int perBar = 4;
+		double seconds = 0.5;    // длина доли
+		const ModSample *measure = nullptr, *beat = nullptr;
+	};
+	void StartCountIn(const CountIn &countIn);
+	void CancelCountIn() { m_countInLeft = -1.0; }
+	// Сколько долей осталось до начала, -1 — отсчёта нет.
+	double GetCountIn() const { return m_countInLeft; }
+
+protected:
+	CountIn m_countIn;
+	std::atomic<double> m_countInLeft{-1.0};
+	double m_countInSamples = 0;  // до следующего щелчка
+	int m_countInNext = 0;
+	uint32 m_countInTick = 0;
+	void ProcessCountIn();
+	void TriggerMetronome(const ModSample &sample);
+
+public:
 #endif  // MODPLUG_TRACKER
 
 public:

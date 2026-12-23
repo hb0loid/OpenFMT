@@ -1788,6 +1788,7 @@ void CMainFrame::UnsetPlaybackSoundFile()
 	{
 		CriticalSection cs;
 		m_pSndFile->SuspendPlugins();
+		m_pSndFile->CancelCountIn();
 		m_pSndFile->m_PlayState.m_flags.reset(SONG_PAUSED);
 		if(m_pSndFile == &m_WaveFile)
 		{
@@ -1868,6 +1869,12 @@ bool CMainFrame::PlayMod(CModDoc *pModDoc)
 	sndFile.m_channelScopes = &m_channelScopes;
 
 	UpdateMetronomeSamples();
+	if(auto countIn = std::exchange(m_countIn, CSoundFile::CountIn{}); countIn.beats > 0)
+	{
+		countIn.measure = &m_metronomeMeasure;
+		countIn.beat = &m_metronomeBeat;
+		sndFile.StartCountIn(countIn);
+	}
 
 	if(!StartPlayback())
 	{

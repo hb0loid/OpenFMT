@@ -37,7 +37,7 @@ protected:
 	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Name, Effects, Mute, Solo, Volume, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums };
 	struct Tool
 	{
 		int id = 0;
@@ -143,6 +143,16 @@ protected:
 	std::map<int, Held> m_held;            // код клавиши, от 256 — нота MIDI
 	HWND m_midiBefore = nullptr;
 
+	// Запись: отсчёт, новые ноты поверх старых или вместо них.
+	struct Take
+	{
+		int32 start = -1;                            // начало первой ноты этого прохода, тики песни
+		std::vector<std::pair<int32, Timeline::DrumRow>> notes;  // что в нём сыграно
+	};
+	bool m_recording = false;
+	int m_countShown = 0;      // доля отсчёта на часах
+	Take m_take;
+
 	// Отрисовка: слой без курсора перерисовывается только при изменениях.
 	bool m_dirty = true;
 	CBitmap m_layer, m_frame;
@@ -175,7 +185,8 @@ protected:
 	CRect NoteArea() const;
 	CRect VolumeArea() const;
 	int TrackHeight() const { return S(50); }
-	int KeyHeight() const { return S(12); }
+	int KeyHeight() const { return S(IsDrums() ? 20 : 12); }
+	int KeysWidth() const { return S(IsDrums() ? 150 : 60); }
 	int HeaderWidth() const { return S(204); }
 	int EditorLeft() const { return m_palette ? HeaderWidth() : 0; }
 	// Эффекты дорожки: список открывается рядом с её заголовком.
@@ -188,6 +199,15 @@ protected:
 	double XBeat(int x) const;
 	int NoteX(double ticks) const;
 	double XNote(int x) const;
+	// Строки сверху вниз: клавиши пианино или барабаны.
+	bool IsDrums() const { return IsNotes() && !CurrentPart()->drums.empty(); }
+	bool PitchMode() const { return m_pitchMode && !IsDrums(); }
+	int RowCount() const;
+	int RowOf(const Timeline::Note &note) const;
+	void SetRow(Timeline::Note &note, int row) const;
+	int RowAt(int y) const;                       // не выходит за крайние
+	int RowY(int row) const;
+	int MaxNoteScroll() const;
 	int NoteY(int note) const;
 	int YNote(int y) const;
 	CRect ClipRect(const Timeline::Clip &clip) const;
@@ -299,13 +319,20 @@ protected:
 	void PreviewOff();
 	void SetKeys(bool on);
 	int KeyNote(UINT key) const;
-	void KeyDown(int id, uint8 note, int volume);
+	int KeyIndex(UINT key) const;  // какая по счёту клавиша пианино, -1 — не она
+	void KeyDown(int id, uint8 note, int volume, INSTRUMENTINDEX instrument = 0);
 	void KeyUp(int id);
 	bool NeedsPatterns(INSTRUMENTINDEX instrument) const;
 	void RecordNote(const Held &key);
 	void FollowKeys(double cursor);
 	void ReleaseKeys();
-	bool AddNote(int32 at, int32 length, const Held &key);
+	bool AddNote(int32 at, int32 length, const Held &key, bool live = false);
+	double PressBeat() const;
+	double CountIn() const;
+	void Record();
+	void StopRecording();
+	void ExtendSong(double beat);
+	void RecordMenu();
 	void StepBack();
 	void LengthenChord();
 	void MoveCursor(int32 ticks);
@@ -374,6 +401,15 @@ protected:
 	void DragBend(CPoint point);
 	void EraseBend(CPoint point);
 	void DrawNotes(CDC &dc);
+	void DrawKeys(CDC &dc);
+	// Вид для барабанов
+	std::vector<Timeline::DrumRow> KitRows(INSTRUMENTINDEX instrument) const;
+	CString DrumName(const Timeline::DrumRow &row) const;
+	void ToggleDrums();
+	void AddDrums(INSTRUMENTINDEX instrument);
+	void DrumMenu(CPoint point);
+	void PreviewRow(int row);
+	int ChooseInstrument(CPoint at, INSTRUMENTINDEX current);
 	// Песня без паттернов
 	bool Free() const;
 	bool BuildOrder();

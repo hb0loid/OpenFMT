@@ -8422,21 +8422,57 @@ void CSoundFile::HandleRowTransitionEvents(bool nextPattern)
 		else if(!(m_PlayState.m_nRow % rpm % rpb))
 			sample = m_metronomeBeat;
 		if(sample)
-		{
-			m_metronomeChn.pModSample = sample;
-			m_metronomeChn.pCurrentSample = sample->samplev();
-			m_metronomeChn.dwFlags = (sample->uFlags & CHN_SAMPLEFLAGS) | CHN_NOREVERB;
-			m_metronomeChn.position.Set(0);
-			m_metronomeChn.increment = SamplePosition::Ratio(sample->nC5Speed, m_MixerSettings.gdwMixingFreq);
-			m_metronomeChn.rampLeftVol = m_metronomeChn.rampRightVol = m_metronomeChn.leftVol = m_metronomeChn.rightVol = sample->nVolume * 16;
-			m_metronomeChn.leftRamp = m_metronomeChn.rightRamp = 0;
-			m_metronomeChn.nLength = m_metronomeChn.pModSample->nLength;
-			m_metronomeChn.resamplingMode = m_Resampler.m_Settings.SrcMode;
-		}
+			TriggerMetronome(*sample);
 	} else
 	{
 		m_metronomeChn.pCurrentSample = nullptr;
 	}
+}
+
+
+void CSoundFile::TriggerMetronome(const ModSample &sample)
+{
+	m_metronomeChn.pModSample = &sample;
+	m_metronomeChn.pCurrentSample = sample.samplev();
+	m_metronomeChn.dwFlags = (sample.uFlags & CHN_SAMPLEFLAGS) | CHN_NOREVERB;
+	m_metronomeChn.position.Set(0);
+	m_metronomeChn.increment = SamplePosition::Ratio(sample.nC5Speed, m_MixerSettings.gdwMixingFreq);
+	m_metronomeChn.rampLeftVol = m_metronomeChn.rampRightVol = m_metronomeChn.leftVol = m_metronomeChn.rightVol = sample.nVolume * 16;
+	m_metronomeChn.leftRamp = m_metronomeChn.rightRamp = 0;
+	m_metronomeChn.nLength = sample.nLength;
+	m_metronomeChn.resamplingMode = m_Resampler.m_Settings.SrcMode;
+}
+
+
+void CSoundFile::StartCountIn(const CountIn &countIn)
+{
+	m_countIn = countIn;
+	m_countInSamples = 0;
+	m_countInNext = 0;
+	m_countInTick = m_PlayState.m_nTickCount;
+	m_countInLeft = countIn.beats > 0 && countIn.seconds > 0 ? static_cast<double>(countIn.beats) : -1.0;
+}
+
+
+// В начале каждого тика, пока идёт отсчёт.
+void CSoundFile::ProcessCountIn()
+{
+	if(m_countInSamples < 1.0)
+	{
+		if(m_countInNext >= m_countIn.beats)
+		{
+			m_countInLeft = -1.0;
+			m_PlayState.m_flags.reset(SONG_PAUSED);
+			m_PlayState.m_nTickCount = m_countInTick;
+			return;
+		}
+		const int beat = m_countIn.first + m_countInNext++;
+		if(const ModSample *sample = beat % std::max(m_countIn.perBar, 1) ? m_countIn.beat : m_countIn.measure; sample && sample->HasSampleData())
+			TriggerMetronome(*sample);
+		m_countInSamples += m_countIn.seconds * m_MixerSettings.gdwMixingFreq;
+	}
+	m_countInLeft = m_countIn.beats - m_countInNext + m_countInSamples / (m_countIn.seconds * m_MixerSettings.gdwMixingFreq);
+	m_PlayState.m_flags.set(SONG_PAUSED);
 }
 #endif // MODPLUG_TRACKER
 

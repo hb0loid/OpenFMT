@@ -297,6 +297,7 @@ protected:
 	// Instrument preview in tree view
 	CSoundFile m_WaveFile;
 	ModSample m_metronomeMeasure{}, m_metronomeBeat{};
+	CSoundFile::CountIn m_countIn;
 
 	CString m_userText, m_infoText, m_xInfoText, m_patternHelp;
 
@@ -354,6 +355,8 @@ public:
 	void LoadMetronomeSamples();
 	void UpdateMetronomeSamples();
 	void UpdateMetronomeVolume();
+	// Отсчёт перед следующим запуском песни; звуки щелчков — метронома.
+	void SetCountIn(const CSoundFile::CountIn &countIn) { m_countIn = countIn; }
 
 	static int ApplyVolumeRelatedSettings(const DWORD &dwParam1, const uint8 midivolume);
 
