@@ -297,6 +297,10 @@ void GpuLayer::Run()
 			m_live = true;
 			m_presents++;
 		}
+		// Экран заблокирован или открыт другой рабочий стол: Windows такт монитора больше
+		// не держит, и кадры шли бы без остановки, занимая целое ядро.
+		if(device->occluded && !m_deferred)
+			::Sleep(30);
 		for(uint32 skip = m_every; skip > 1 && !m_stop; skip--)
 			::DwmFlush();
 	}

@@ -133,7 +133,14 @@ struct GpuDevice
 		context->DrawBitmap(&bitmap, D2D1::RectF(0.0f, 0.0f, static_cast<float>(width_), static_cast<float>(height_)), 1.0f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
 	}
 
-	bool Present() { return SUCCEEDED(chain->Present(1, 0)); }
+	bool Present()
+	{
+		const HRESULT result = chain->Present(1, 0);
+		occluded = (result == DXGI_STATUS_OCCLUDED);
+		return SUCCEEDED(result);
+	}
+
+	bool occluded = false;  // Последний кадр никому не виден
 };
 
 OPENMPT_NAMESPACE_END
