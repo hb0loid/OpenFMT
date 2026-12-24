@@ -151,7 +151,7 @@ QCursor CursorOf(HCURSOR cursor)
 	static QHash<HCURSOR, QCursor> cache;
 	if(cache.isEmpty())
 	{
-		static constexpr struct
+		static const struct
 		{
 			LPCWSTR id;
 			Qt::CursorShape shape;
@@ -234,9 +234,13 @@ QColor Mix(const QColor &a, const QColor &b, int percent)
 
 const Palette &Colors()
 {
-	if(paletteKnown)
+	// Тёмная тема подменяет системные цвета на ходу
+	static COLORREF known[2] = {CLR_INVALID, CLR_INVALID};
+	const COLORREF now[2] = {::GetSysColor(COLOR_BTNFACE), ::GetSysColor(COLOR_WINDOW)};
+	if(known[0] == now[0] && known[1] == now[1])
 		return palette;
-	paletteKnown = true;
+	known[0] = now[0];
+	known[1] = now[1];
 	Palette &c = palette;
 	c.face = SysColor(COLOR_BTNFACE);
 	c.field = SysColor(COLOR_WINDOW);
@@ -273,8 +277,6 @@ const Palette &Colors()
 	}
 	return c;
 }
-
-void ForgetColors() { paletteKnown = false; }
 
 bool ShowCues()
 {
@@ -486,7 +488,8 @@ public:
 	{
 		switch(hint)
 		{
-		case SH_Menu_FadeEffect: case SH_UnderlineShortcut: return hint == SH_UnderlineShortcut ? ShowCues() : 0;
+		case SH_UnderlineShortcut: return ShowCues();
+		case SH_Menu_FlashTriggeredItem: case SH_Menu_FadeOutOnHide: return 0;
 		case SH_Menu_SubMenuPopupDelay:
 		{
 			DWORD delay = 400;
@@ -512,6 +515,12 @@ public:
 				return size;
 			if(item->menuItemType == QStyleOptionMenuItem::Separator)
 				return QSize(Scale(10), Scale(7));
+			if(item->text.startsWith(QLatin1Char('\x01')))
+			{
+				// Размер назвала программа, которая рисует этот пункт
+				const qsizetype comma = item->text.indexOf(QLatin1Char(','));
+				return QSize(item->text.mid(1, comma - 1).toInt(), item->text.mid(comma + 1).toInt());
+			}
 			const QFontMetrics metrics(item->font);
 			const qsizetype tab = item->text.indexOf(QLatin1Char('\t'));
 			int width = metrics.size(Qt::TextSingleLine | Qt::TextShowMnemonic, tab >= 0 ? item->text.left(tab) : item->text).width();

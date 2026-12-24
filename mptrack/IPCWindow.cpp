@@ -17,6 +17,16 @@
 
 #include "../common/version.h"
 
+#ifdef OPENFMT_QT
+// Это окно ищут другие копии программы, поэтому оно должно быть настоящим
+#undef RegisterClass
+#undef RegisterClassW
+#undef CreateWindow
+#undef CreateWindowExW
+#define RegisterClass RegisterClassW
+#define CreateWindow(cls, text, style, x, y, cx, cy, parent, menu, instance, param) ::CreateWindowExW(0, cls, text, style, x, y, cx, cy, parent, menu, instance, param)
+#endif
+
 
 OPENMPT_NAMESPACE_BEGIN
 

@@ -13,6 +13,7 @@
 #include "InputHandler.h"
 #include "Mainfrm.h"
 #include "Mptrack.h"
+#include "NativeWindow.h"
 #include "TrackerSettings.h"
 #include "mpt/fs/fs.hpp"
 
@@ -257,7 +258,7 @@ bool BrowseForFolder::Show(CWnd *parent)
 
 	TCHAR path[MAX_PATH];
 	BROWSEINFO bi{};
-	bi.hwndOwner = (parent != nullptr ? parent : theApp.m_pMainWnd)->m_hWnd;
+	bi.hwndOwner = NativeWindow((parent != nullptr ? parent : theApp.m_pMainWnd)->m_hWnd);
 	if(!m_caption.IsEmpty())
 		bi.lpszTitle = m_caption;
 	bi.pszDisplayName = path;

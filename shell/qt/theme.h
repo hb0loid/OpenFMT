@@ -21,7 +21,6 @@ struct Palette
 };
 
 const Palette &Colors();
-void ForgetColors();        // тема или системные цвета сменились
 
 // Текст. Флаги — как у DrawText (DT_LEFT, DT_CENTER, DT_VCENTER, DT_WORDBREAK, DT_END_ELLIPSIS, DT_NOPREFIX…)
 void DrawLabel(QPainter &p, const QRect &rect, const std::wstring &text, UINT flags, const QColor &color);

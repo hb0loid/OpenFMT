@@ -64,10 +64,23 @@ public:
 			Control::Proc(message, wParam, lParam);
 			if(!OwnerDraw())
 				m_height = TextHeight();
+			if(Whole() && win.outer && WholeHeight(win.rect.height()) != win.rect.height())
+				QS_SetWindowPos(win.hwnd, nullptr, 0, 0, win.rect.width(), win.rect.height(), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 			UpdateScroll();
 			return 0;
+		case WM_WINDOWPOSCHANGING:
+		{
+			auto &pos = *reinterpret_cast<WINDOWPOS *>(lParam);
+			if(!(pos.flags & SWP_NOSIZE) && Whole())
+				pos.cy = WholeHeight(pos.cy);
+			return 0;
+		}
+		case WM_CREATE:
+			if(Whole() && WholeHeight(win.rect.height()) != win.rect.height())
+				QS_SetWindowPos(win.hwnd, nullptr, 0, 0, win.rect.width(), win.rect.height(), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+			return 0;
 		case WM_NCCREATE:
-			m_height = TextHeight();
+			m_height = 16;  // до назначения шрифта строки меряются системным
 			if(win.style & LBS_OWNERDRAWFIXED)
 			{
 				MEASUREITEMSTRUCT measure{ODT_LISTBOX, static_cast<UINT>(win.id), 0, 0, static_cast<UINT>(m_height), 0};
@@ -317,6 +330,13 @@ private:
 	}
 	int Top() const { return m_top; }
 	int PageRows() const { return std::max(1, Size().height() / HeightOf(0)); }
+
+	bool Whole() const { return !(win.style & (LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWVARIABLE)); }
+	int WholeHeight(int height) const
+	{
+		const int frame = win.rect.height() - win.client.height(), rows = (height - frame) / std::max(1, m_height);
+		return height > frame && rows > 0 ? frame + rows * m_height : height;
+	}
 
 	LRESULT Insert(int place, LPARAM lParam)
 	{
@@ -970,7 +990,7 @@ protected:
 	{
 		if(!m_edit || !win.outer)
 			return;
-		const QRect rect = Rect().adjusted(Scale(3), Scale(2), -ButtonRect().width(), -Scale(2));
+		const QRect rect = Rect().adjusted(3, 3, -Scale(20), -3);
 		QS_SetWindowPos(m_edit, nullptr, rect.x(), rect.y(), rect.width(), rect.height(), SWP_NOZORDER | SWP_NOACTIVATE);
 	}
 
@@ -1187,7 +1207,7 @@ void ComboPopup::paintEvent(QPaintEvent *)
 		state.high = count - 1;
 		state.page = static_cast<UINT>(m_combo.PageRows());
 		state.pos = top;
-		ScrollBar::Paint(p, track, state, true, 0, m_drag ? SB_THUMBTRACK : 0);
+		ScrollBar::Paint(p, track, state, true, 0, m_drag ? SB_THUMBTRACK + 1 : 0);
 	}
 	p.setPen(c.border);
 	p.setBrush(Qt::NoBrush);
@@ -1398,7 +1418,7 @@ BOOL WINAPI QS_GetComboBoxInfo(HWND combo, PCOMBOBOXINFO info)
 	if(!win)
 		return IsFake(combo) ? FALSE : ::GetComboBoxInfo(combo, info);
 	const int button = std::min(Scale(17), win->client.width());
-	info->rcItem = R(QRect(Scale(3), Scale(2), win->client.width() - button - Scale(3), win->client.height() - 2 * Scale(2)));
+	info->rcItem = R(QRect(3, 3, win->client.width() - Scale(20) - 3, win->client.height() - 6));
 	info->rcButton = R(QRect(win->client.width() - button, 0, button, win->client.height()));
 	info->stateButton = 0;
 	info->hwndCombo = combo;

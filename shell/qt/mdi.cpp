@@ -403,7 +403,7 @@ LRESULT WINAPI QS_DefFrameProc(HWND frame, HWND mdiClient, UINT message, WPARAM 
 		case WM_COMMAND:
 		{
 			const UINT id = LOWORD(wParam);
-			if(id >= data->firstChild && id < 0xF000 + 0x0F00)
+			if(id >= data->firstChild)
 			{
 				if(HWND child = QS_GetDlgItem(mdiClient, id))
 				{

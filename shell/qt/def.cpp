@@ -643,4 +643,6 @@ void WINAPI QS_NotifyWinEvent(DWORD event, HWND wnd, LONG object, LONG child)
 
 HRESULT WINAPI QS_SetWindowTheme(HWND wnd, LPCWSTR app, LPCWSTR ids) { return IsFake(wnd) ? S_OK : ::SetWindowTheme(wnd, app, ids); }
 
+BOOL WINAPI QS_MessageBeep(UINT type) { Beep(type); return TRUE; }
+
 HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes) { return ::OpenThemeData(IsFake(wnd) ? nullptr : wnd, classes); }

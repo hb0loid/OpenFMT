@@ -184,6 +184,20 @@ BOOL WINAPI QS_ShutdownBlockReasonDestroy(HWND wnd);
 void WINAPI QS_NotifyWinEvent(DWORD event, HWND wnd, LONG object, LONG child);
 HRESULT WINAPI QS_SetWindowTheme(HWND wnd, LPCWSTR app, LPCWSTR ids);
 HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes);
+BOOL WINAPI QS_MessageBeep(UINT type);
+
+// связь с настоящими окнами
+HWND WINAPI QS_NativeWindow(HWND wnd);   // окно верхнего уровня, внутри которого лежит наше
+HWND WINAPI QS_NativeArea(HWND wnd);     // настоящее дочернее окно на месте нашего
+void WINAPI QS_SetPreTranslate(BOOL (*filter)(MSG *msg));   // кто первым видит сообщения
+
+// Вызовы, которые программа перехватывает для перевода надписей, идут через указатели
+extern decltype(&QS_CreateWindowEx) qsCreateWindowEx;
+extern decltype(&QS_SetWindowText) qsSetWindowText;
+extern decltype(&QS_SetDlgItemText) qsSetDlgItemText;
+extern decltype(&QS_SendMessage) qsSendMessage;
+extern decltype(&QS_MessageBox) qsMessageBox;
+bool WINAPI QS_HookFunction(const char *name, void *hook, void **original);
 
 #undef CreateDialogIndirect
 #undef CreateWindow
@@ -191,9 +205,9 @@ HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes);
 
 // окна
 #undef CreateWindowEx
-#define CreateWindowEx QS_CreateWindowEx
+#define CreateWindowEx qsCreateWindowEx
 #undef CreateWindowExW
-#define CreateWindowExW QS_CreateWindowEx
+#define CreateWindowExW qsCreateWindowEx
 #undef DestroyWindow
 #define DestroyWindow QS_DestroyWindow
 #undef DefWindowProc
@@ -329,9 +343,9 @@ HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes);
 #undef EnumThreadWindows
 #define EnumThreadWindows QS_EnumThreadWindows
 #undef SetWindowText
-#define SetWindowText QS_SetWindowText
+#define SetWindowText qsSetWindowText
 #undef SetWindowTextW
-#define SetWindowTextW QS_SetWindowText
+#define SetWindowTextW qsSetWindowText
 #undef GetWindowText
 #define GetWindowText QS_GetWindowText
 #undef GetWindowTextW
@@ -393,9 +407,9 @@ HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes);
 
 // сообщения
 #undef SendMessage
-#define SendMessage QS_SendMessage
+#define SendMessage qsSendMessage
 #undef SendMessageW
-#define SendMessageW QS_SendMessage
+#define SendMessageW qsSendMessage
 #undef PostMessage
 #define PostMessage QS_PostMessage
 #undef PostMessageW
@@ -527,9 +541,9 @@ HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes);
 #undef GetDlgItemTextW
 #define GetDlgItemTextW QS_GetDlgItemText
 #undef SetDlgItemText
-#define SetDlgItemText QS_SetDlgItemText
+#define SetDlgItemText qsSetDlgItemText
 #undef SetDlgItemTextW
-#define SetDlgItemTextW QS_SetDlgItemText
+#define SetDlgItemTextW qsSetDlgItemText
 #undef CheckDlgButton
 #define CheckDlgButton QS_CheckDlgButton
 #undef IsDlgButtonChecked
@@ -543,9 +557,9 @@ HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes);
 #undef MapDialogRect
 #define MapDialogRect QS_MapDialogRect
 #undef MessageBox
-#define MessageBox QS_MessageBox
+#define MessageBox qsMessageBox
 #undef MessageBoxW
-#define MessageBoxW QS_MessageBox
+#define MessageBoxW qsMessageBox
 #undef GetComboBoxInfo
 #define GetComboBoxInfo QS_GetComboBoxInfo
 
@@ -592,7 +606,9 @@ HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes);
 #define SetWindowTheme QS_SetWindowTheme
 #undef OpenThemeData
 #define OpenThemeData QS_OpenThemeData
+#undef MessageBeep
+#define MessageBeep QS_MessageBeep
 
-#define CreateWindow(cls, text, style, x, y, cx, cy, parent, menu, instance, param) QS_CreateWindowEx(0, cls, text, style, x, y, cx, cy, parent, menu, instance, param)
+#define CreateWindow(cls, text, style, x, y, cx, cy, parent, menu, instance, param) qsCreateWindowEx(0, cls, text, style, x, y, cx, cy, parent, menu, instance, param)
 #define CreateDialogIndirect(instance, source, parent, proc) QS_CreateDialogIndirectParam(instance, source, parent, proc, 0)
 #endif

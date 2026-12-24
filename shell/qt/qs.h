@@ -265,6 +265,11 @@ bool TrackFrame(Win &win, UINT message, WPARAM hit, LPARAM pos);  // перет�
 LRESULT SysCommand(Win &win, WPARAM command, LPARAM lParam);
 Win *FromWidget(const QWidget *widget);
 Win *HitTest(Win *root, QPoint screen, bool skipDisabled);
+void NativeReady(Win &win);         // у окна верхнего уровня появилось (или сменилось) настоящее
+void ThemeTitle(Win &win);
+int OpenMenus();                    // сколько меню сейчас открыто
+void OpenBridge();                  // окно для проверок; в обычной работе его нет
+void Log(const char *format, ...);  // пишет только в проверках, в файл shell.log
 
 // Меню
 void ShowMenuBar(Win &win);

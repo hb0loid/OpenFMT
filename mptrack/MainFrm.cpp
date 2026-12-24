@@ -34,6 +34,7 @@
 #include "ModDocTemplate.h"
 #include "Mpdlgs.h"
 #include "Mptrack.h"
+#include "NativeWindow.h"
 #include "PathConfigDlg.h"
 #include "PatternClipboard.h"
 #include "PatternFont.h"
@@ -348,7 +349,7 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 #pragma warning(push)
 #pragma warning(disable:6387) // '_Param_(2)' could be '0':  this does not adhere to the specification for the function 'HtmlHelpW'
 #endif
-	::HtmlHelp(m_hWnd, nullptr, HH_INITIALIZE, reinterpret_cast<DWORD_PTR>(&m_helpCookie));
+	::HtmlHelp(NativeWindow(m_hWnd), nullptr, HH_INITIALIZE, reinterpret_cast<DWORD_PTR>(&m_helpCookie));
 #if MPT_COMPILER_MSVC
 #pragma warning(pop)
 #endif
@@ -426,7 +427,7 @@ BOOL CMainFrame::DestroyWindow()
 #pragma warning(push)
 #pragma warning(disable:6387) // '_Param_(2)' could be '0':  this does not adhere to the specification for the function 'HtmlHelpW'
 #endif
-	::HtmlHelp(m_hWnd, nullptr, HH_UNINITIALIZE, reinterpret_cast<DWORD_PTR>(&m_helpCookie));
+	::HtmlHelp(NativeWindow(m_hWnd), nullptr, HH_UNINITIALIZE, reinterpret_cast<DWORD_PTR>(&m_helpCookie));
 #if MPT_COMPILER_MSVC
 #pragma warning(pop)
 #endif
@@ -3679,7 +3680,7 @@ void CMainFrame::OnHelp()
 		return;
 	}
 	const mpt::PathString helpFile = theApp.GetInstallPath() + P_("OpenMPT Manual.chm") + mpt::PathString::FromUTF8(page) + P_(">OpenMPT");
-	if(!::HtmlHelp(m_hWnd, helpFile.AsNative().c_str(), strcmp(page, "") ? HH_DISPLAY_TOC : HH_DISPLAY_TOPIC, NULL))
+	if(!::HtmlHelp(NativeWindow(m_hWnd), helpFile.AsNative().c_str(), strcmp(page, "") ? HH_DISPLAY_TOC : HH_DISPLAY_TOPIC, NULL))
 	{
 		Reporting::Error(_T("Could not find help file:\n") + helpFile.ToCString());
 		return;

@@ -15,6 +15,7 @@
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
+#include "NativeWindow.h"
 #include "Reporting.h"
 #include "resource.h"
 #include "TrackerSettings.h"
@@ -277,7 +278,7 @@ void CAutoSaver::DeleteAutosave(const mpt::PathString &fileName, bool deletePerm
 	// will go to the recycling bin until it is full.
 	mpt::winstring path = fileName.AsNative() + _T('\0');
 	SHFILEOPSTRUCT fos{};
-	fos.hwnd = CMainFrame::GetMainFrame()->m_hWnd;
+	fos.hwnd = NativeWindow(CMainFrame::GetMainFrame()->m_hWnd);
 	fos.wFunc = FO_DELETE;
 	fos.pFrom = path.c_str();
 	fos.fFlags = (deletePermanently ? 0 : FOF_ALLOWUNDO) | FOF_NO_UI;

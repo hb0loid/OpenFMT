@@ -13,6 +13,7 @@
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QMenuBar>
+#include <QtWidgets/QStyleOption>
 #include <QtWidgets/QToolButton>
 
 #include <algorithm>
@@ -71,7 +72,7 @@ public:
 	void Build()
 	{
 		clear();
-		qDeleteAll(findChildren<Popup *>(Qt::FindDirectChildrenOnly));
+		qDeleteAll(findChildren<QMenu *>(Qt::FindDirectChildrenOnly));
 		m_draw.clear();
 		const int count = ::GetMenuItemCount(m_handle);
 		for(int i = 0; i < count; i++)
@@ -126,6 +127,15 @@ public:
 			if(info.fType & MFT_OWNERDRAW)
 				OwnerDraw(*action, info);
 		}
+	}
+
+protected:
+	// Размер пункта, который рисует программа, называет она сама; остальное — стиль
+	void initStyleOption(QStyleOptionMenuItem *option, const QAction *action) const override
+	{
+		QMenu::initStyleOption(option, action);
+		if(const QVariant size = action->property("qsSize"); size.isValid())
+			option->text = QString::fromLatin1("\x01%1,%2").arg(size.toSize().width()).arg(size.toSize().height());
 	}
 
 private:
@@ -223,7 +233,7 @@ public:
 		if(!win)
 			return;
 		clear();
-		qDeleteAll(findChildren<Popup *>(Qt::FindDirectChildrenOnly));
+		qDeleteAll(findChildren<QMenu *>(Qt::FindDirectChildrenOnly));
 		const int count = win->menu ? ::GetMenuItemCount(win->menu) : 0;
 		const auto session = std::make_shared<Session>();
 		session->wnd = m_wnd;
@@ -414,6 +424,8 @@ private:
 MenuBar *BarOf(const Win &win) { return static_cast<MenuBar *>(win.menuBar); }
 
 }  // namespace
+
+int OpenMenus() { return menuDepth; }
 
 void ShowMenuBar(Win &win)
 {

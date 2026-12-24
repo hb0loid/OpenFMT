@@ -1,0 +1,223 @@
+/*
+ * bridge.cpp
+ * ----------
+ * Purpose: Lets the test scripts see and drive windows of the layer from another process. Off in normal use.
+ * Authors: OpenFMT
+ */
+
+#include "qs.h"
+#include "widgets.h"
+
+#include <QtGui/QKeyEvent>
+#include <QtGui/QWheelEvent>
+
+#include <cstdarg>
+#include <cstdio>
+#include <share.h>
+
+namespace qs
+{
+
+namespace
+{
+
+constexpr size_t MemorySize = 48 * 1024 * 1024;
+
+// Команда лежит в общей памяти; указатели внутри неё — смещения от её начала
+struct Request
+{
+	quint64 wnd, wParam, lParam;
+	qint64 result;
+	quint32 op, message, flags, length;   // flags: 1 — wParam, 2 — lParam есть смещение
+	qint32 x, y, button, delta;
+	wchar_t text[64];
+};
+
+enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState };
+
+BYTE *memory = nullptr;
+
+void Describe(const Win &win, QString &out)
+{
+	const QPoint outer = win.OuterOrigin(), inner = win.Origin();
+	out += QStringLiteral("%1\t%2\t%3\t%4\t%5\t%6\t%7\t%8,%9,%10,%11\t%12,%13,%14,%15\t%16\n")
+		.arg(reinterpret_cast<quint64>(win.hwnd)).arg(reinterpret_cast<quint64>(win.Child() ? (win.parent ? win.parent->hwnd : nullptr) : nullptr)).arg(static_cast<quint32>(win.id))
+		.arg(win.style).arg(win.exStyle).arg(win.Shown() ? 1 : 0).arg(S(win.cls->name))
+		.arg(outer.x()).arg(outer.y()).arg(outer.x() + win.rect.width()).arg(outer.y() + win.rect.height())
+		.arg(inner.x()).arg(inner.y()).arg(inner.x() + win.client.width()).arg(inner.y() + win.client.height())
+		.arg(S(win.text).left(400).replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('\n'), QLatin1String("\\n")).replace(QLatin1Char('\r'), QString()).replace(QLatin1Char('\t'), QLatin1String("\\t")));
+	for(const Win *child : win.children)
+		Describe(*child, out);
+}
+
+QWidget *WidgetAt(QPoint screen)
+{
+	if(QWidget *popup = QApplication::activePopupWidget())
+	{
+		QWidget *child = popup->childAt(popup->mapFromGlobal(screen));
+		return child ? child : popup;
+	}
+	for(const Win *top : G().tops)
+	{
+		if(!top->Visible() || !top->outer || !top->outer->frameGeometry().contains(screen) || top->outer->testAttribute(Qt::WA_TransparentForMouseEvents) || top->outer->windowFlags().testFlag(Qt::WindowTransparentForInput))
+			continue;
+		QWidget *child = top->outer->childAt(top->outer->mapFromGlobal(screen));
+		return child ? child : top->outer;
+	}
+	return nullptr;
+}
+
+QPointer<QWidget> pressed;
+Qt::MouseButtons buttons;
+
+void Mouse(const Request &request)
+{
+	const QPoint screen(request.x, request.y);
+	const auto button = static_cast<Qt::MouseButton>(request.button);
+	const auto modifiers = static_cast<Qt::KeyboardModifiers>(static_cast<int>(request.flags));
+	QWidget *widget = QWidget::mouseGrabber() ? QWidget::mouseGrabber() : pressed ? pressed.data() : WidgetAt(screen);
+	if(!widget)
+		return;
+	// 0 — движение, 1 — нажатие, 2 — отпускание, 3 — двойной щелчок
+	static constexpr QEvent::Type types[] = {QEvent::MouseMove, QEvent::MouseButtonPress, QEvent::MouseButtonRelease, QEvent::MouseButtonDblClick};
+	const quint32 kind = request.message & 3;
+	if(kind == 1 || kind == 3)
+	{
+		buttons |= button;
+		if(!pressed)
+			pressed = widget;
+	} else if(kind == 2)
+	{
+		buttons &= ~Qt::MouseButtons(button);
+	}
+	QMouseEvent event(types[kind], widget->mapFromGlobal(QPointF(screen)), QPointF(screen), kind ? button : Qt::NoButton, buttons, modifiers);
+	event.setTimestamp(::GetTickCount());
+	if(kind == 2 && !buttons)
+		pressed = nullptr;
+	QCoreApplication::sendEvent(widget, &event);
+}
+
+void Key(const Request &request)
+{
+	Win *target = G().focus ? G().focus : G().active;
+	QWidget *widget = QApplication::activePopupWidget() ? QApplication::activePopupWidget() : target ? target->area : nullptr;
+	if(!widget)
+		return;
+	const auto modifiers = static_cast<Qt::KeyboardModifiers>(static_cast<int>(request.flags));
+	const quint32 scan = ::MapVirtualKeyW(request.message, MAPVK_VK_TO_VSC);
+	QKeyEvent event(request.button ? QEvent::KeyRelease : QEvent::KeyPress, request.delta, modifiers, scan, request.message, 0, QString::fromWCharArray(request.text), false);
+	QCoreApplication::sendEvent(widget, &event);
+}
+
+void Wheel(const Request &request)
+{
+	const QPoint screen(request.x, request.y);
+	QWidget *widget = WidgetAt(screen);
+	if(!widget)
+		return;
+	QWheelEvent event(widget->mapFromGlobal(QPointF(screen)), QPointF(screen), QPoint(), QPoint(0, request.delta), buttons, static_cast<Qt::KeyboardModifiers>(static_cast<int>(request.flags)), Qt::NoScrollPhase, false);
+	QCoreApplication::sendEvent(widget, &event);
+}
+
+LRESULT Run(Request &request)
+{
+	const Depth depth;
+	switch(request.op)
+	{
+	case OpTree:
+	{
+		QString out;
+		for(const Win *top : G().tops)
+			Describe(*top, out);
+		const std::wstring text = WS(out);
+		const size_t length = std::min(text.size(), (MemorySize - sizeof(Request)) / sizeof(wchar_t) - 1);
+		memcpy(memory + sizeof(Request), text.data(), length * sizeof(wchar_t));
+		return static_cast<LRESULT>(length);
+	}
+	case OpSend: case OpPost:
+	{
+		const HWND wnd = reinterpret_cast<HWND>(request.wnd);
+		const WPARAM wParam = (request.flags & 1) ? reinterpret_cast<WPARAM>(memory + request.wParam) : request.wParam;
+		const LPARAM lParam = (request.flags & 2) ? reinterpret_cast<LPARAM>(memory + request.lParam) : static_cast<LPARAM>(request.lParam);
+		return request.op == OpPost ? QS_PostMessage(wnd, request.message, wParam, lParam) : QS_SendMessage(wnd, request.message, wParam, lParam);
+	}
+	case OpMouse: Mouse(request); return 0;
+	case OpKey: Key(request); return 0;
+	case OpWheel: Wheel(request); return 0;
+	case OpPicture:
+	{
+		QWidget *widget = nullptr;
+		if(const Win *win = W(reinterpret_cast<HWND>(request.wnd)))
+			widget = win->outer;
+		else if(!request.wnd)
+			widget = QApplication::activePopupWidget();
+		if(!widget)
+			return 0;
+		const QImage image = widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+		if(image.sizeInBytes() > static_cast<qsizetype>(MemorySize - sizeof(Request)))
+			return 0;
+		for(int y = 0; y < image.height(); y++)
+			memcpy(memory + sizeof(Request) + y * image.width() * 4, image.constScanLine(y), static_cast<size_t>(image.width()) * 4);
+		return MAKELRESULT(image.width(), image.height());
+	}
+	case OpState:
+		request.wnd = reinterpret_cast<quint64>(G().focus ? G().focus->hwnd : nullptr);
+		request.wParam = reinterpret_cast<quint64>(G().active ? G().active->hwnd : nullptr);
+		request.lParam = reinterpret_cast<quint64>(G().capture ? G().capture->hwnd : nullptr);
+		return OpenMenus();
+	}
+	return -1;
+}
+
+LRESULT CALLBACK BridgeProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+	if((message != WM_APP && message != WM_APP + 1) || !memory)
+		return ::DefWindowProcW(wnd, message, wParam, lParam);
+	Request &request = *reinterpret_cast<Request *>(memory);
+	if(message == WM_APP + 1)
+	{
+		// Не ждать конца: щелчок может открыть диалог
+		QMetaObject::invokeMethod(G().pump, [copy = request]() mutable { Run(copy); }, Qt::QueuedConnection);
+		return 1;
+	}
+	const LRESULT result = Run(request);
+	request.result = result;
+	return result;
+}
+
+}  // namespace
+
+void Log(const char *format, ...)
+{
+	if(!G().quiet)
+		return;
+	static FILE *file = _wfsopen(L"shell.log", L"w", _SH_DENYNO);
+	if(!file)
+		return;
+	va_list args;
+	va_start(args, format);
+	vfprintf(file, format, args);
+	va_end(args);
+	fputc('\n', file);
+	fflush(file);
+}
+
+void OpenBridge()
+{
+	if(!::GetEnvironmentVariableW(L"OPENFMT_PERF_SILENT", nullptr, 0))
+		return;
+	G().quiet = true;
+	const std::wstring name = L"OpenFMTShell-" + std::to_wstring(::GetCurrentProcessId());
+	const HANDLE mapping = ::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(MemorySize), name.c_str());
+	if(!mapping)
+		return;
+	memory = static_cast<BYTE *>(::MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, MemorySize));
+	WNDCLASSW cls{};
+	cls.lpfnWndProc = BridgeProc;
+	cls.hInstance = ::GetModuleHandleW(nullptr);
+	cls.lpszClassName = L"OpenFMTShellBridge";
+	::RegisterClassW(&cls);
+	::CreateWindowExW(0, cls.lpszClassName, name.c_str(), WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, cls.hInstance, nullptr);
+}
+
+}  // namespace qs

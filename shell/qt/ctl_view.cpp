@@ -256,7 +256,7 @@ public:
 		for(int i = 0; i < static_cast<int>(columns.size()); i++)
 		{
 			const QRect rect = ColumnRect(i);
-			const bool clickable = clicked != nullptr && !(win.style & HDS_NOSIZING & 0) && (win.style & HDS_BUTTONS);
+			const bool clickable = clicked != nullptr && (win.style & HDS_BUTTONS);
 			if(clickable && (m_down == i || (Hot(win) && rect.contains(mouse))))
 				p.fillRect(rect, m_down == i ? c.buttonDown : c.buttonHot);
 			p.fillRect(QRect(rect.right(), rect.y() + 3, 1, rect.height() - 6), c.border);
@@ -544,7 +544,7 @@ public:
 			Reveal(index);
 			return TRUE;
 		case LVM_SCROLL:
-			SetOffset(m_offset + static_cast<int>(lParam) + (index ? 0 : 0));
+			SetOffset(m_offset + static_cast<int>(lParam));
 			if(index)
 				SetShift(ShiftX() + index);
 			return TRUE;
@@ -685,7 +685,7 @@ private:
 
 	Header *Head() const { return static_cast<Header *>(W(m_header)->control.get()); }
 	int HeaderHeight() const { return (win.style & LVS_NOCOLUMNHEADER) ? 0 : TextHeight() + Scale(11); }
-	int RowHeight() const { return std::max(TextHeight() + Scale(5), m_images ? ListImageSize(m_images).height() + 2 : 0); }
+	int RowHeight() const { return std::max(TextHeight() + Scale(4), m_images ? ListImageSize(m_images).height() + 1 : 0); }
 	int GroupHeight() const { return TextHeight() + Scale(14); }
 	int ViewHeight() const { return std::max(0, Size().height() - HeaderHeight()); }
 	int ShiftX() const { return (win.style & WS_HSCROLL) ? m_shift : 0; }
@@ -760,14 +760,14 @@ private:
 		return QRect(x, row.y(), columns.empty() ? row.width() : columns[column].width, row.height());
 	}
 
-	int BoxWidth() const { return (m_extended & LVS_EX_CHECKBOXES) ? CheckBoxSize() + Scale(7) : (m_stateImages ? ListImageSize(m_stateImages).width() : 0); }
+	int BoxWidth() const { return (m_extended & LVS_EX_CHECKBOXES) ? Scale(16) : (m_stateImages ? ListImageSize(m_stateImages).width() : 0); }
 
 	QRect CellPart(int item, int column, int part) const
 	{
 		QRect rect = CellRect(item, column);
 		if(column == 0)
 		{
-			int left = BoxWidth() + m_items[item].indent * (m_images ? ListImageSize(m_images).width() : 0);
+			int left = 4 + BoxWidth() + m_items[item].indent * (m_images ? ListImageSize(m_images).width() : 0);
 			const int image = m_images ? ListImageSize(m_images).width() + 2 : 0;
 			if(part == LVIR_ICON)
 				return QRect(rect.x() + left, rect.y(), image, rect.height());
@@ -793,7 +793,7 @@ private:
 		int width = 0;
 		for(int i = 0; i < static_cast<int>(m_items.size()); i++)
 			width = std::max(width, LabelSize(font, TextAt(i, column), DT_SINGLELINE | DT_NOPREFIX).width());
-		width += Scale(12);
+		width += Scale(column ? 12 : 8);
 		if(column == 0)
 			width += BoxWidth() + (m_images ? ListImageSize(m_images).width() + 2 : 0);
 		if(header)
@@ -1442,7 +1442,7 @@ private:
 				if(selected && !full)
 					p.fillRect(CellPart(index, 0, LVIR_SELECTBOUNDS), fill);
 			}
-			text.adjust(i == 0 ? Scale(3) : Scale(6), 0, -Scale(4), 0);
+			text.adjust(i == 0 ? 2 : 6, 0, -Scale(4), 0);
 			if(cellFont != font)
 				p.setFont(FontOf(cellFont));
 			const int format = columns[i].format & HDF_JUSTIFYMASK;
@@ -1695,7 +1695,7 @@ private:
 
 	int Indent() const { return m_indent > 0 ? m_indent : Scale(19); }
 	int LevelX(const Node *node) const { return (Level(node) + ((win.style & TVS_LINESATROOT) ? 1 : 0)) * Indent() - m_shift; }
-	int RowHeight() const { return m_height > 0 ? m_height : std::max(TextHeight() + Scale(5), m_images ? ListImageSize(m_images).height() + 2 : 0); }
+	int RowHeight() const { return m_height > 0 ? m_height : ((std::max(TextHeight() + 3, m_images ? ListImageSize(m_images).height() : 0) + 1) & ~1); }
 	int Page() const { return std::max(1, Size().height() / RowHeight()); }
 	static bool HasChildren(const Node *node) { return !node->children.empty() || node->hasChildren > 0; }
 	UINT StateOf(const Node *node) const { return (node->state & ~(TVIS_SELECTED | TVIS_DROPHILITED)) | (node == m_selected ? TVIS_SELECTED : 0) | (node == m_drop ? TVIS_DROPHILITED : 0); }
@@ -1723,8 +1723,8 @@ private:
 		if(node->state & TVIS_BOLD)
 			font.setBold(true);
 		const int width = QFontMetrics(font).horizontalAdvance(S(TextOf(const_cast<Node *>(node))));
-		const int left = LevelX(node) + (m_images ? ListImageSize(m_images).width() + Scale(3) : 0);
-		return QRect(left, (row - m_top) * RowHeight(), width + Scale(5), RowHeight());
+		const int left = LevelX(node) + 3 + (m_images ? ListImageSize(m_images).width() + 3 : 0);
+		return QRect(left, (row - m_top) * RowHeight(), width + 4, RowHeight());
 	}
 
 	// Показанные строки: раскрытые ветви по порядку

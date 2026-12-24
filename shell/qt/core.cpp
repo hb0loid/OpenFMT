@@ -29,7 +29,14 @@ struct Slot
 
 std::vector<Slot> &Slots()
 {
-	static std::vector<Slot> slots(1);  // нулевой не выдаётся
+	// Место сразу под все: другие потоки проверяют номера, пока главный создаёт окна
+	static std::vector<Slot> slots = []
+	{
+		std::vector<Slot> list;
+		list.reserve(0x10000);
+		list.emplace_back();  // нулевой не выдаётся
+		return list;
+	}();
 	return slots;
 }
 
@@ -298,6 +305,8 @@ void Restack(Win &win)
 
 Qt::WindowFlags TopFlags(const Win &win)
 {
+	if(ClassIs(&win, TOOLTIPS_CLASSW))
+		return Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus | ((win.style & (TTS_BALLOON | TTS_CLOSE)) ? Qt::WindowFlags() : Qt::WindowTransparentForInput);
 	Qt::WindowFlags flags = (win.exStyle & WS_EX_TOOLWINDOW) ? Qt::Tool : (win.owner ? Qt::Dialog : Qt::Window);
 	if((win.style & WS_CAPTION) != WS_CAPTION)
 	{
@@ -345,6 +354,7 @@ void MakeWidgets(Win &win)
 		win.outer = MakeOuter(win, owner ? owner->outer : nullptr, TopFlags(win));
 		win.outer->winId();  // настоящее окно нужно сразу: по нему считаются рамка и место
 		win.outer->setGeometry(wanted.marginsRemoved(win.outer->windowHandle()->frameMargins()));
+		NativeReady(win);
 		win.area = MakeArea(win, win.outer);
 		win.area->show();
 		if(!win.text.empty())
@@ -366,11 +376,17 @@ HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DW
 	Init();
 	Class *cls = FindClass(className);
 	if(!cls)
+	{
+		Log("unknown class: %ls", IS_INTRESOURCE(className) ? L"(atom)" : className);
 		return nullptr;
+	}
 	Win *parent = W(parentWnd);
 	const bool child = (style & WS_CHILD) != 0;
 	if(child && !parent)
+	{
+		Log("no parent for a child of class %ls", cls->name.c_str());
 		return nullptr;
+	}
 
 	Win *win = new Win;
 	win->hwnd = NewHandle(win);
@@ -1358,6 +1374,8 @@ BOOL WINAPI QS_GetGUIThreadInfo(DWORD thread, PGUITHREADINFO info)
 		return FALSE;
 	if(thread == 0 || thread == G().thread)
 	{
+		if(OpenMenus() > 0)
+			info->flags |= GUI_INMENUMODE | GUI_POPUPMENUMODE;
 		info->hwndActive = QS_GetActiveWindow();
 		info->hwndFocus = QS_GetFocus();
 		info->hwndCapture = QS_GetCapture();

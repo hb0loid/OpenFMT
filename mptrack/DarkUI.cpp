@@ -1723,11 +1723,17 @@ void Initialize(bool enabled)
 		if(preferredMode)
 			preferredMode(2); // ForceDark, local to this process.
 	}
+#ifdef OPENFMT_QT
+	active = true;  // окна рисует слой на Qt, от темы ему нужны только цвета
+#else
 	windowHook = SetWindowsHookExW(WH_CALLWNDPROCRET, OnCreated, nullptr, GetCurrentThreadId());
 	active = windowHook != nullptr;
+#endif
 	if(active)
 	{
+#ifndef OPENFMT_QT
 		SetWindowsHookExW(WH_CALLWNDPROC, OnMenuOpened, nullptr, GetCurrentThreadId());
+#endif
 		PatchImport("user32.dll", "GetSysColor", reinterpret_cast<void *>(HookGetSysColor), realGetSysColor);
 		PatchImport("user32.dll", "GetSysColorBrush", reinterpret_cast<void *>(HookGetSysColorBrush), realGetSysColorBrush);
 	}

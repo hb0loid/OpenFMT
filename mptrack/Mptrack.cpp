@@ -27,6 +27,7 @@
 #include "InputHandler.h"
 #include "IPCWindow.h"
 #include "Mainfrm.h"
+#include "NativeWindow.h"
 #include "Moddoc.h"
 #include "ModDocTemplate.h"
 #include "MPTrackUtil.h"
@@ -1576,7 +1577,7 @@ BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 	SoundDevice::SysInfo sysInfo = GetSysInfo();
 	SoundDevice::AppInfo appInfo;
 	appInfo.SetName(U_("OpenMPT"));
-	appInfo.SetHWND(*m_pMainWnd);
+	appInfo.SetHWND(NativeWindow(*m_pMainWnd));
 	appInfo.BoostedThreadPriorityXP = TrackerSettings::Instance().SoundBoostedThreadPriority;
 	appInfo.BoostedThreadMMCSSClassVista = TrackerSettings::Instance().SoundBoostedThreadMMCSSClass;
 	appInfo.BoostedThreadRealtimePosix = TrackerSettings::Instance().SoundBoostedThreadRealtimePosix;

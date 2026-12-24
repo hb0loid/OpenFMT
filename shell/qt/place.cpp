@@ -259,6 +259,7 @@ void DropCapture(Win *next)
 	{
 		if(QWidget *grabber = QWidget::mouseGrabber(); grabber && FromWidget(grabber) == old)
 			grabber->releaseMouse();
+		TrackFrame(*old, WM_CAPTURECHANGED, 0, 0);
 		Send(old, WM_CAPTURECHANGED, 0, reinterpret_cast<LPARAM>(next ? next->hwnd : nullptr));
 	}
 }

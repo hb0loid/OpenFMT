@@ -11,6 +11,7 @@
 #include "stdafx.h"
 #include "ProgressDialog.h"
 #include "Mptrack.h"
+#include "NativeWindow.h"
 #include "resource.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -28,7 +29,7 @@ CProgressDialog::~CProgressDialog()
 {
 	if(m_taskBarList)
 	{
-		m_taskBarList->SetProgressState(*theApp.m_pMainWnd, TBPF_NOPROGRESS);
+		m_taskBarList->SetProgressState(NativeWindow(*theApp.m_pMainWnd), TBPF_NOPROGRESS);
 		m_taskBarList->Release();
 	}
 
@@ -89,7 +90,7 @@ void CProgressDialog::SetProgress(uint64 progress)
 	::SendMessage(::GetDlgItem(m_hWnd, IDC_PROGRESS1), PBM_SETPOS, static_cast<uint32>(progress >> m_shift), 0);
 	if(m_taskBarList != nullptr)
 	{
-		m_taskBarList->SetProgressValue(*theApp.m_pMainWnd, progress - m_min, m_max - m_min);
+		m_taskBarList->SetProgressValue(NativeWindow(*theApp.m_pMainWnd), progress - m_min, m_max - m_min);
 	}
 }
 
@@ -102,7 +103,7 @@ void CProgressDialog::EnableTaskbarProgress()
 	}
 	if(m_taskBarList != nullptr)
 	{
-		m_taskBarList->SetProgressState(*theApp.m_pMainWnd, TBPF_NORMAL);
+		m_taskBarList->SetProgressState(NativeWindow(*theApp.m_pMainWnd), TBPF_NORMAL);
 	}
 }
 

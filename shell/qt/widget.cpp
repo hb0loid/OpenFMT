@@ -9,8 +9,6 @@
 #include "theme.h"
 #include "widgets.h"
 
-#include <QtGui/QClipboard>
-#include <QtGui/QDragEnterEvent>
 #include <QtGui/QInputMethodEvent>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QWheelEvent>
@@ -693,6 +691,12 @@ void TrackMouse(Win *now)
 	if(g.mouse == now)
 		return;
 	Win *old = std::exchange(g.mouse, now);
+	// Элементы под указателем и рядом с ним выглядят иначе
+	for(Win *win : {old, now})
+	{
+		if(win && win->control)
+			win->control->Refresh();
+	}
 	if(old && old->trackLeave)
 	{
 		old->trackLeave = false;
@@ -797,6 +801,9 @@ bool MouseEvent(Win *win, QWidget *widget, QMouseEvent *event, const std::functi
 		msg.wParam = hit;
 		msg.lParam = Pack(screen);
 	}
+	// Рамку дочернего окна тянет сам слой
+	if(g.capture && TrackFrame(*target, message, 0, Pack(screen)))
+		return true;
 	NativeCall call{target, event, target == win ? base : std::function<bool(QEvent *)>(), msg};
 	call.outer = currentCall;
 	currentCall = &call;
@@ -885,189 +892,6 @@ bool KeyEvent(Win *win, QKeyEvent *event, const std::function<bool(QEvent *)> &b
 	return true;
 }
 
-/////////////////////////////////////////////////////////////////////////////
-// Files dragged into a window
-
-class DroppedData : public IDataObject
-{
-public:
-	explicit DroppedData(const QMimeData *data)
-	{
-		QStringList files;
-		for(const QUrl &url : data->urls())
-		{
-			if(url.isLocalFile())
-				files.push_back(QDir::toNativeSeparators(url.toLocalFile()));
-		}
-		if(files.isEmpty())
-			return;
-		size_t length = 1;
-		for(const QString &file : files)
-			length += file.size() + 1;
-		m_memory = ::GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + length * sizeof(wchar_t));
-		auto *drop = static_cast<DROPFILES *>(::GlobalLock(m_memory));
-		drop->pFiles = sizeof(DROPFILES);
-		drop->fWide = TRUE;
-		auto *text = reinterpret_cast<wchar_t *>(drop + 1);
-		for(const QString &file : files)
-			text += file.toWCharArray(text) + 1;
-		::GlobalUnlock(m_memory);
-	}
-	HGLOBAL Copy(QPoint point) const
-	{
-		if(!m_memory)
-			return nullptr;
-		const SIZE_T size = ::GlobalSize(m_memory);
-		const HGLOBAL copy = ::GlobalAlloc(GMEM_MOVEABLE, size);
-		void *to = ::GlobalLock(copy);
-		memcpy(to, ::GlobalLock(m_memory), size);
-		static_cast<DROPFILES *>(to)->pt = {point.x(), point.y()};
-		::GlobalUnlock(m_memory);
-		::GlobalUnlock(copy);
-		return copy;
-	}
-	bool HasFiles() const { return m_memory != nullptr; }
-
-	STDMETHOD(QueryInterface)(REFIID id, void **object) override
-	{
-		if(id != IID_IUnknown && id != IID_IDataObject)
-			return *object = nullptr, E_NOINTERFACE;
-		*object = this;
-		AddRef();
-		return S_OK;
-	}
-	STDMETHOD_(ULONG, AddRef)() override { return ++m_count; }
-	STDMETHOD_(ULONG, Release)() override
-	{
-		const ULONG count = --m_count;
-		if(!count)
-			delete this;
-		return count;
-	}
-	STDMETHOD(GetData)(FORMATETC *format, STGMEDIUM *medium) override
-	{
-		if(QueryGetData(format) != S_OK)
-			return DV_E_FORMATETC;
-		*medium = {};
-		medium->tymed = TYMED_HGLOBAL;
-		medium->hGlobal = Copy({});
-		return S_OK;
-	}
-	STDMETHOD(GetDataHere)(FORMATETC *, STGMEDIUM *) override { return E_NOTIMPL; }
-	STDMETHOD(QueryGetData)(FORMATETC *format) override { return (m_memory && format->cfFormat == CF_HDROP && (format->tymed & TYMED_HGLOBAL)) ? S_OK : DV_E_FORMATETC; }
-	STDMETHOD(GetCanonicalFormatEtc)(FORMATETC *, FORMATETC *out) override { return out->ptd = nullptr, E_NOTIMPL; }
-	STDMETHOD(SetData)(FORMATETC *, STGMEDIUM *, BOOL) override { return E_NOTIMPL; }
-	STDMETHOD(EnumFormatEtc)(DWORD direction, IEnumFORMATETC **list) override
-	{
-		if(direction != DATADIR_GET)
-			return E_NOTIMPL;
-		FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-		return ::SHCreateStdEnumFmtEtc(m_memory ? 1 : 0, &format, list);
-	}
-	STDMETHOD(DAdvise)(FORMATETC *, DWORD, IAdviseSink *, DWORD *) override { return OLE_E_ADVISENOTSUPPORTED; }
-	STDMETHOD(DUnadvise)(DWORD) override { return OLE_E_ADVISENOTSUPPORTED; }
-	STDMETHOD(EnumDAdvise)(IEnumSTATDATA **) override { return OLE_E_ADVISENOTSUPPORTED; }
-
-private:
-	virtual ~DroppedData()
-	{
-		if(m_memory)
-			::GlobalFree(m_memory);
-	}
-	HGLOBAL m_memory = nullptr;
-	std::atomic<ULONG> m_count{1};
-};
-
-struct DragState
-{
-	DroppedData *data = nullptr;
-	HWND over = nullptr;
-} dragging;
-
-void EndDrag()
-{
-	if(dragging.data)
-		std::exchange(dragging.data, nullptr)->Release();
-	dragging.over = nullptr;
-}
-
-bool DragEvent(Win *win, QEvent *event)
-{
-	const Depth depth;
-	if(event->type() == QEvent::DragLeave)
-	{
-		if(Win *over = W(dragging.over); over && over->dropTarget)
-			over->dropTarget->DragLeave();
-		EndDrag();
-		return true;
-	}
-	auto *drop = static_cast<QDropEvent *>(event);
-	if(event->type() == QEvent::DragEnter)
-	{
-		EndDrag();
-		dragging.data = new DroppedData(drop->mimeData());
-	}
-	if(!dragging.data)
-		dragging.data = new DroppedData(drop->mimeData());
-	const QPoint screen = static_cast<QWidget *>(win->Top()->outer)->mapToGlobal(QPoint()) + (win->Top()->outer->mapFromGlobal(QCursor::pos()));
-	const POINTL point{screen.x(), screen.y()};
-	// Ближайшее вверх окно, которое принимает перетаскиваемое
-	Win *under = HitTest(win->Top(), screen, false);
-	Win *target = under ? under : win;
-	while(target && !target->dropTarget && !target->acceptFiles)
-		target = target->Child() ? target->parent : target->owner;
-	const HWND wnd = target ? target->hwnd : nullptr;
-	if(dragging.over != wnd)
-	{
-		if(Win *old = W(dragging.over); old && old->dropTarget)
-			old->dropTarget->DragLeave();
-		dragging.over = wnd;
-		if(target && target->dropTarget && event->type() != QEvent::Drop)
-		{
-			DWORD effect = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
-			target->dropTarget->DragEnter(dragging.data, MK_LBUTTON, point, &effect);
-		}
-	}
-	const DWORD keys = static_cast<DWORD>(MouseKeys(drop->buttons(), drop->modifiers()));
-	DWORD effect = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
-	if(!target || !W(wnd))
-	{
-		event->ignore();
-		return true;
-	}
-	if(event->type() == QEvent::Drop)
-	{
-		if(target->dropTarget)
-		{
-			target->dropTarget->Drop(dragging.data, keys, point, &effect);
-		} else if(dragging.data->HasFiles())
-		{
-			// Место, где отпустили, программа читает из этого же блока памяти
-			QS_PostMessage(wnd, WM_DROPFILES, reinterpret_cast<WPARAM>(dragging.data->Copy(screen - target->Origin())), 0);
-		}
-		drop->acceptProposedAction();
-		EndDrag();
-		return true;
-	}
-	if(target->dropTarget)
-		target->dropTarget->DragOver(keys, point, &effect);
-	else
-		effect = dragging.data->HasFiles() ? DROPEFFECT_COPY : DROPEFFECT_NONE;
-	if(effect == DROPEFFECT_NONE)
-	{
-		// Вид курсора меняется, но события продолжают приходить
-		drop->setDropAction(Qt::IgnoreAction);
-		drop->ignore();
-		if(event->type() == QEvent::DragEnter)
-			drop->accept();
-	} else
-	{
-		drop->setDropAction((effect & DROPEFFECT_COPY) ? Qt::CopyAction : (effect & DROPEFFECT_MOVE) ? Qt::MoveAction : Qt::LinkAction);
-		drop->accept();
-	}
-	return true;
-}
-
 }  // namespace
 
 bool HandleEvent(Win *win, QWidget *widget, QEvent *event, const std::function<bool(QEvent *)> &base)
@@ -1114,8 +938,6 @@ bool HandleEvent(Win *win, QWidget *widget, QEvent *event, const std::function<b
 	case QEvent::ContextMenu: case QEvent::ToolTip: case QEvent::StatusTip: case QEvent::WhatsThis:
 		event->accept();
 		return true;
-	case QEvent::DragEnter: case QEvent::DragMove: case QEvent::DragLeave: case QEvent::Drop:
-		return DragEvent(win, event);
 	case QEvent::Resize: case QEvent::Move: case QEvent::WindowStateChange:
 	{
 		const bool result = base(event);
@@ -1177,45 +999,4 @@ HCURSOR WINAPI QS_SetCursor(HCURSOR cursor)
 	}
 	::SetCursor(cursor);
 	return previous;
-}
-
-HRESULT WINAPI QS_RegisterDragDrop(HWND wnd, LPDROPTARGET target)
-{
-	Win *win = W(wnd);
-	if(!win)
-		return IsFake(wnd) ? DRAGDROP_E_INVALIDHWND : ::RegisterDragDrop(wnd, target);
-	if(win->dropTarget)
-		return DRAGDROP_E_ALREADYREGISTERED;
-	target->AddRef();
-	win->dropTarget = target;
-	if(win->Top()->outer)
-		win->Top()->outer->setAcceptDrops(true);
-	if(win->area)
-		win->area->setAcceptDrops(true);
-	return S_OK;
-}
-
-HRESULT WINAPI QS_RevokeDragDrop(HWND wnd)
-{
-	Win *win = W(wnd);
-	if(!win)
-		return IsFake(wnd) ? DRAGDROP_E_INVALIDHWND : ::RevokeDragDrop(wnd);
-	if(!win->dropTarget)
-		return DRAGDROP_E_NOTREGISTERED;
-	std::exchange(win->dropTarget, nullptr)->Release();
-	return S_OK;
-}
-
-void WINAPI QS_DragAcceptFiles(HWND wnd, BOOL accept)
-{
-	Win *win = W(wnd);
-	if(!win)
-	{
-		if(!IsFake(wnd))
-			::DragAcceptFiles(wnd, accept);
-		return;
-	}
-	win->acceptFiles = accept != FALSE;
-	if(win->Top()->outer)
-		win->Top()->outer->setAcceptDrops(true);
 }

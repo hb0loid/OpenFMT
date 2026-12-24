@@ -16,6 +16,14 @@ OPENMPT_NAMESPACE_BEGIN
 template<typename T>
 bool PatchImport(const char *dll, const char *function, void *hook, T &original)
 {
+#ifdef OPENFMT_QT
+	// Вызовы оконных функций ведут в слой на Qt, у него своя таблица
+	if(void *previous = nullptr; QS_HookFunction(function, hook, &previous))
+	{
+		original = reinterpret_cast<T>(previous);
+		return true;
+	}
+#endif
 	auto base = reinterpret_cast<BYTE *>(GetModuleHandleW(nullptr));
 	const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
 	const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);

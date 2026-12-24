@@ -125,6 +125,9 @@ void HighDPISupport::SetDPIAwareness(Mode mode)
 
 uint32 HighDPISupport::GetDpiForWindow(HWND hwnd)
 {
+#ifdef OPENFMT_QT
+	return ::GetDpiForWindow(hwnd);
+#endif
 	if(auto instance = GetHighDPISupportData(); instance->m_GetDpiForWindow)
 		return instance->m_GetDpiForWindow(hwnd);
 
@@ -209,17 +212,21 @@ bool HighDPISupport::GetWindowPlacement(HWND hwnd, WINDOWPLACEMENT &wpl)
 }
 
 
-HighDPISupport::DPIAwarenessBypass::DPIAwarenessBypass(Mode forceMode)
+HighDPISupport::DPIAwarenessBypass::DPIAwarenessBypass([[maybe_unused]] Mode forceMode)
 {
+#ifndef OPENFMT_QT  // слой на Qt всегда считает в настоящих пикселях
 	if(auto instance = GetHighDPISupportData(); instance->m_SetThreadDpiAwarenessContext)
 		m_previous = instance->m_SetThreadDpiAwarenessContext(DPIModeToContext(forceMode));
+#endif
 }
 
 
 HighDPISupport::DPIAwarenessBypass::~DPIAwarenessBypass()
 {
+#ifndef OPENFMT_QT
 	if(auto instance = GetHighDPISupportData(); instance->m_SetThreadDpiAwarenessContext)
 		instance->m_SetThreadDpiAwarenessContext(m_previous);
+#endif
 }
 
 

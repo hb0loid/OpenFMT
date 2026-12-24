@@ -152,6 +152,9 @@ int AFXAPI AfxWinMain(HINSTANCE instance, HINSTANCE, LPTSTR cmdLine, int cmdShow
 	app->m_lpCmdLine = cmdLine;
 	app->m_nCmdShow = cmdShow;
 	app->ShellSetNames();
+#ifdef OPENFMT_QT
+	QS_SetPreTranslate(AfxPreTranslateMessage);
+#endif
 	if(!app->InitApplication())
 		return -1;
 	if(!app->InitInstance())

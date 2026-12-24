@@ -78,7 +78,14 @@ bool UnhookCreate()
 	return std::exchange(state.creating, nullptr) == nullptr;
 }
 
-HWND NativeWindow(HWND wnd) { return wnd; }
+HWND NativeWindow(HWND wnd)
+{
+#ifdef OPENFMT_QT
+	return QS_NativeWindow(wnd);
+#else
+	return wnd;
+#endif
+}
 
 HWND SafeOwner(HWND parent, HWND *disabledTop)
 {

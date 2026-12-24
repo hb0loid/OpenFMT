@@ -184,7 +184,7 @@ def generate(mode, env):
     if mode == 'qt':
         lines += [f'moc = "{os.path.join(QT, "bin", "moc.exe")}"']
         shell_sources += [os.path.join(shell_dir, 'qt', f) for f in sorted(os.listdir(os.path.join(shell_dir, 'qt'))) if f.endswith('.cpp')]
-    qt_inc = ' '.join(f'/I"{os.path.join(QT, "include", d)}"' for d in ('', 'QtCore', 'QtGui', 'QtWidgets'))
+    qt_inc = ' '.join(f'/I"{os.path.normpath(os.path.join(QT, "include", d))}"' for d in ('', 'QtCore', 'QtGui', 'QtWidgets'))
     for path in shell_sources:
         rel = os.path.relpath(path, ROOT)
         o = os.path.join(obj, os.path.splitext(rel)[0] + '.obj')

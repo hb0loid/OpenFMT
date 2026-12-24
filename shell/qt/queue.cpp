@@ -275,7 +275,6 @@ void Init()
 	static char *argv[] = {name, option, platform, nullptr};
 	QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
 	QCoreApplication::setAttribute(Qt::AA_CompressHighFrequencyEvents);
-	QCoreApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
 	QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
 	new QApplication(argc, argv);
 	QGuiApplication::setQuitOnLastWindowClosed(false);
@@ -325,6 +324,7 @@ void Init()
 	});
 	sinceEvents.start();
 	RegisterControls();
+	OpenBridge();
 }
 
 }  // namespace qs

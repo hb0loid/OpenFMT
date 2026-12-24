@@ -105,6 +105,9 @@ void GpuLayer::Stop()
 
 bool GpuLayer::Start(CWnd &parent, StreamClock &clock)
 {
+#ifdef OPENFMT_QT
+	m_failed = true;  // окно без видеокарты рисует себя само
+#endif
 	if(m_failed)
 		return false;
 	if(m_hwnd)
