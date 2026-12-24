@@ -632,8 +632,9 @@ void CFrameWnd::RemoveControlBar(CControlBar *bar) { m_bars.erase(std::remove(m_
 void CFrameWnd::DockControlBar(CControlBar *bar, UINT, LPCRECT)
 {
 	AddControlBar(bar);
-	// Нижний край панели — это уже край соседа, своей линии там нет
-	bar->SetBarStyle((bar->GetBarStyle() & ~CBRS_BORDER_BOTTOM) | CBRS_BORDER_TOP | CBRS_BORDER_LEFT | CBRS_BORDER_RIGHT | CBRS_BORDER_3D);
+	// Панель во всю ширину окна: свои линии ей не нужны, от меню её отделяет рамка окна
+	bar->m_docked = true;
+	bar->SetBarStyle(bar->GetBarStyle() & ~(CBRS_BORDER_ANY | CBRS_BORDER_3D));
 	RecalcLayout();
 }
 
@@ -749,6 +750,7 @@ void CFrameWnd::PlaceChild(HWND child, const CRect &rect, HDWP &defer)
 // Сначала панели сверху, затем снизу, затем по бокам. Что осталось, занимает рабочая область.
 void CFrameWnd::LayoutBars(CRect &rect, HDWP &defer)
 {
+	CRect line;
 	for(const DWORD side : {CBRS_ALIGN_TOP, CBRS_ALIGN_BOTTOM, CBRS_ALIGN_LEFT, CBRS_ALIGN_RIGHT})
 	{
 		const bool horz = side == CBRS_ALIGN_TOP || side == CBRS_ALIGN_BOTTOM;
@@ -760,6 +762,11 @@ void CFrameWnd::LayoutBars(CRect &rect, HDWP &defer)
 			if(!bar->IsVisible())
 				continue;
 			const CSize size = bar->CalcDynamicLayout(-1, LM_STRETCH | (horz ? (LM_HORZ | LM_HORZDOCK) : LM_VERTDOCK));
+			if(bar->m_docked && side == CBRS_ALIGN_TOP && line.IsRectEmpty())
+			{
+				line = CRect(rect.left, rect.top, rect.right, rect.top + 2);
+				rect.top = line.bottom;
+			}
 			CRect place = rect;
 			switch(side)
 			{
@@ -770,6 +777,12 @@ void CFrameWnd::LayoutBars(CRect &rect, HDWP &defer)
 			}
 			PlaceChild(bar->m_hWnd, place, defer);
 		}
+	}
+	if(line != m_dockLine)
+	{
+		InvalidateRect(m_dockLine);
+		m_dockLine = line;
+		InvalidateRect(m_dockLine);
 	}
 }
 
@@ -800,7 +813,17 @@ void CFrameWnd::OnSize(UINT type, int cx, int cy)
 		RecalcLayout();
 }
 
-BOOL CFrameWnd::OnEraseBkgnd(CDC *dc) { return m_pViewActive != nullptr ? TRUE : CWnd::OnEraseBkgnd(dc); }
+BOOL CFrameWnd::OnEraseBkgnd(CDC *dc)
+{
+	if(m_pViewActive == nullptr)
+		CWnd::OnEraseBkgnd(dc);
+	if(!m_dockLine.IsRectEmpty())
+	{
+		dc->FillSolidRect(m_dockLine.left, m_dockLine.top, m_dockLine.Width(), 1, ::GetSysColor(COLOR_BTNSHADOW));
+		dc->FillSolidRect(m_dockLine.left, m_dockLine.top + 1, m_dockLine.Width(), 1, ::GetSysColor(COLOR_BTNHIGHLIGHT));
+	}
+	return TRUE;
+}
 
 void CFrameWnd::OnDropFiles(HDROP drop)
 {

@@ -60,6 +60,20 @@ struct CtlColorInfo
 
 }  // namespace shell
 
+// Раскладка элементов диалога из ресурса AFX_DIALOG_LAYOUT
+struct ShellDialogLayout
+{
+	struct Item
+	{
+		HWND wnd;
+		CRect rect;
+		CMFCDynamicLayout::MoveSettings move;
+		CMFCDynamicLayout::SizeSettings size;
+	};
+	CSize client;
+	std::vector<Item> items;
+};
+
 #ifndef WM_CTLCOLOR
 #define WM_CTLCOLOR 0x0019
 #endif

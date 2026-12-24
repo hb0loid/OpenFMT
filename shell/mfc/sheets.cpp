@@ -154,7 +154,7 @@ CPropertySheet *CPropertyPage::GetParentSheet() const { return m_sheet; }
 
 void CPropertyPage::SetModified(BOOL changed)
 {
-	if(m_hWnd == nullptr)
+	if(m_hWnd == nullptr || m_creating)  // пока страница заполняет поля, это ещё не правки
 		return;
 	m_modified = changed != FALSE;
 	if(m_sheet != nullptr)
@@ -379,10 +379,12 @@ bool CPropertySheet::CreatePage(CPropertyPage &page)
 		return false;
 	PreparePage(data, nullptr);
 	page.m_shown = page.m_modified = false;
+	page.m_creating = true;
 	shell::HookCreate(&page);
 	const HWND created = ::CreateDialogIndirect(AfxGetInstanceHandle(), reinterpret_cast<const DLGTEMPLATE *>(data.data()), m_hWnd, PageProc);
 	if(!shell::UnhookCreate())
 		ShellWndAccess::NcDestroy(&page);
+	page.m_creating = false;
 	if(created == nullptr)
 		return false;
 	::SetWindowPos(created, nullptr, m_pageRect.left, m_pageRect.top, m_pageRect.Width(), m_pageRect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);

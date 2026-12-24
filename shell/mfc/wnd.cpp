@@ -423,6 +423,9 @@ BOOL CWnd::OnWndMsg(UINT message, WPARAM wParam, LPARAM lParam, LRESULT *result)
 	case WM_ACTIVATE:
 		NotifyTopLevel(this, wParam, reinterpret_cast<HWND>(lParam));
 		break;
+	case WM_SIZE:
+		ResizeDynamicLayout();
+		break;
 	case WM_SETCURSOR:
 		if(RaiseModalPopup(this, LOWORD(lParam), HIWORD(lParam)))
 		{

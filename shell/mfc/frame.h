@@ -521,6 +521,7 @@ public:
 	DWORD m_dwStyle = 0;
 	DWORD m_dwDockStyle = 0;
 	CFrameWnd *m_pDockSite = nullptr;
+	bool m_docked = false;  // прижата к краю окна: рамка отделяет её линией
 	BOOL m_bAutoDelete = FALSE;
 	enum StateFlags { delayHide = 1, delayShow = 2, tempHide = 4, statusSet = 8 };
 	UINT m_nStateFlags = 0;
@@ -839,6 +840,7 @@ protected:
 
 	CView *m_pViewActive = nullptr;
 	std::vector<CControlBar *> m_bars;
+	CRect m_dockLine;
 	BOOL m_bInRecalcLayout = FALSE;
 	UINT m_nIdleFlags = 0;
 	UINT m_nIDHelp = 0;

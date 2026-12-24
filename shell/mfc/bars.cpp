@@ -226,9 +226,8 @@ void CControlBar::EraseNonClient()
 	client.OffsetRect(-window.left, -window.top);
 	window.OffsetRect(-window.left, -window.top);
 	dc.ExcludeClipRect(client);
-	DrawBorders(&dc, window);
-	dc.IntersectClipRect(window);
 	SendMessage(WM_ERASEBKGND, reinterpret_cast<WPARAM>(dc.m_hDC));
+	DrawBorders(&dc, window);
 }
 
 LRESULT CControlBar::OnWindowPosChanging(WPARAM wParam, LPARAM lParam)

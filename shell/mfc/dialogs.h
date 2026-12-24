@@ -36,6 +36,7 @@ protected:
 	CPropertySheet *m_sheet = nullptr;
 	bool m_modified = false;
 	bool m_shown = false;
+	bool m_creating = false;
 	DECLARE_MESSAGE_MAP()
 };
 

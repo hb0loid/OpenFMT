@@ -194,7 +194,10 @@ LRESULT CDialog::HandleSetFont(WPARAM wParam, LPARAM)
 BOOL CDialog::OnInitDialog()
 {
 	if(m_lpszTemplateName != nullptr)
+	{
 		ExecuteDlgInit(m_lpszTemplateName);
+		LoadDynamicLayoutResource(m_lpszTemplateName);
+	}
 	if(!UpdateData(FALSE))
 	{
 		EndDialog(-1);

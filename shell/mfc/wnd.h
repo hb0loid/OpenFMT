@@ -25,6 +25,7 @@ struct CCreateContext
 class CGestureConfig;
 class COleDropTarget;
 class CMFCDynamicLayout;
+struct ShellDialogLayout;
 
 LRESULT AFXAPI AfxCallWndProc(CWnd *wnd, HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
 
@@ -34,7 +35,7 @@ class CWnd : public CCmdTarget
 public:
 	HWND m_hWnd = nullptr;
 
-	CWnd() = default;
+	CWnd();
 	~CWnd() override;
 	static const CWnd wndTop, wndBottom, wndTopMost, wndNoTopMost;
 
@@ -221,7 +222,7 @@ public:
 	void EnableActiveAccessibility() {}
 	void NotifyWinEvent(DWORD event, LONG object, LONG child) { ::NotifyWinEvent(event, m_hWnd, object, child); }
 	BOOL EnableDynamicLayout(BOOL enable = TRUE);
-	virtual void ResizeDynamicLayout() {}
+	virtual void ResizeDynamicLayout();
 	virtual HRESULT get_accName(VARIANT varChild, BSTR *name);
 	virtual HRESULT get_accValue(VARIANT varChild, BSTR *value);
 	virtual HRESULT get_accDescription(VARIANT varChild, BSTR *description);
@@ -235,6 +236,7 @@ public:
 	static BOOL PASCAL ModifyStyle(HWND wnd, int offset, DWORD remove, DWORD add, UINT flags);
 
 protected:
+	BOOL LoadDynamicLayoutResource(LPCTSTR templateName);
 	virtual BOOL OnWndMsg(UINT message, WPARAM wParam, LPARAM lParam, LRESULT *result);
 	virtual BOOL OnCommand(WPARAM wParam, LPARAM lParam);
 	virtual BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT *result);
@@ -326,6 +328,7 @@ public:
 	int m_nModalResult = 0;
 	WNDPROC m_pfnSuper = nullptr;
 	HWND m_hWndOwner = nullptr;
+	std::shared_ptr<ShellDialogLayout> m_layout;  // как элементы следуют за размером окна
 	COleDropTarget *m_dropTarget = nullptr;
 	bool m_temporary = false;
 
@@ -566,6 +569,8 @@ protected:
 	afx_msg void OnLButtonDblClk(UINT flags, CPoint point) { OnLButtonDown(flags, point); }
 	afx_msg void OnKeyDown(UINT key, UINT repeat, UINT flags);
 	CRect CheckRect(const CRect &item) const;
+	int BoxSize() const;
+	int TextHeight() const;
 	int RowHeight() const;
 	void Toggle(int index);
 	std::vector<Item> m_items;

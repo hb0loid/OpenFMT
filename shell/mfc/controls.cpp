@@ -105,11 +105,27 @@ END_MESSAGE_MAP()
 void CCheckListBox::PreSubclassWindow()
 {
 	CListBox::PreSubclassWindow();
-	if(::IsWindow(m_hWnd))
-		m_items.resize(static_cast<size_t>(std::max<LRESULT>(::SendMessage(m_hWnd, LB_GETCOUNT, 0, 0), 0)));
+	if(!::IsWindow(m_hWnd))
+		return;
+	m_items.resize(static_cast<size_t>(std::max<LRESULT>(::SendMessage(m_hWnd, LB_GETCOUNT, 0, 0), 0)));
+	// Высоту строки Windows спросила у диалога ещё до того, как список стал нашим
+	::SendMessage(m_hWnd, LB_SETITEMHEIGHT, 0, RowHeight());
 }
 
-int CCheckListBox::RowHeight() const
+int CCheckListBox::BoxSize() const
+{
+	SIZE size{};
+	if(HTHEME theme = ::OpenThemeData(m_hWnd, L"Button"))
+	{
+		HDC dc = ::GetDC(m_hWnd);
+		::GetThemePartSize(theme, dc, BP_CHECKBOX, CBS_CHECKEDNORMAL, nullptr, TS_TRUE, &size);
+		::ReleaseDC(m_hWnd, dc);
+		::CloseThemeData(theme);
+	}
+	return size.cy > 0 ? size.cy : ::GetSystemMetrics(SM_CYMENUCHECK) - 2;
+}
+
+int CCheckListBox::TextHeight() const
 {
 	HDC dc = ::GetDC(m_hWnd);
 	HGDIOBJ old = ::SelectObject(dc, reinterpret_cast<HFONT>(::SendMessage(m_hWnd, WM_GETFONT, 0, 0)));
@@ -117,13 +133,15 @@ int CCheckListBox::RowHeight() const
 	::GetTextMetrics(dc, &metrics);
 	::SelectObject(dc, old);
 	::ReleaseDC(m_hWnd, dc);
-	return std::max<int>(metrics.tmHeight + metrics.tmExternalLeading, ::GetSystemMetrics(SM_CYMENUCHECK) - 1);
+	return metrics.tmHeight + metrics.tmExternalLeading;
 }
+
+int CCheckListBox::RowHeight() const { return std::max(TextHeight(), BoxSize() + 1); }
 
 CRect CCheckListBox::CheckRect(const CRect &item) const
 {
-	const int size = std::min<int>(item.Height(), ::GetSystemMetrics(SM_CXMENUCHECK));
-	return CRect(CPoint(item.left + 1, item.top + (item.Height() - size) / 2), CSize(size, size));
+	const int size = BoxSize();
+	return CRect(CPoint(item.left + 1, item.top + 1 + std::max<int>(item.Height() - size, 0) / 2), CSize(size, size));
 }
 
 LRESULT CCheckListBox::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
@@ -211,7 +229,7 @@ void CCheckListBox::DrawItem(LPDRAWITEMSTRUCT dis)
 		const COLORREF oldText = dc.SetTextColor(front), oldBack = dc.SetBkColor(back);
 		CString string;
 		GetText(static_cast<int>(dis->itemID), string);
-		dc.ExtTextOut(text.left, text.top + std::max<int>(0, (text.Height() - RowHeight()) / 2), ETO_OPAQUE, text, string, nullptr);
+		dc.ExtTextOut(text.left, text.top + std::max<int>(0, (text.Height() - TextHeight()) / 2), ETO_OPAQUE, text, string, nullptr);
 		dc.SetTextColor(oldText);
 		dc.SetBkColor(oldBack);
 	}
@@ -605,7 +623,86 @@ HTREEITEM CTreeCtrl::HitTest(CPoint point, UINT *flags) const
 /////////////////////////////////////////////////////////////////////////////
 // Resource data describing how the controls follow the size of the dialog
 
-BOOL CWnd::EnableDynamicLayout(BOOL) { return TRUE; }
+namespace
+{
+
+class LayoutReader : public CMFCDynamicLayoutData
+{
+public:
+	std::vector<ShellDialogLayout::Item> Items(const CWnd &dialog) const
+	{
+		std::vector<ShellDialogLayout::Item> items;
+		HWND child = ::GetWindow(dialog.m_hWnd, GW_CHILD);
+		for(POSITION pos = m_listCtrls.GetHeadPosition(); pos != nullptr && child != nullptr; child = ::GetWindow(child, GW_HWNDNEXT))
+		{
+			const Item &source = m_listCtrls.GetNext(pos);
+			if(source.m_moveSettings.IsNone() && source.m_sizeSettings.IsNone())
+				continue;
+			CRect rect;
+			::GetWindowRect(child, rect);
+			dialog.ScreenToClient(rect);
+			items.push_back({child, rect, source.m_moveSettings, source.m_sizeSettings});
+		}
+		return items;
+	}
+};
+
+}  // namespace
+
+CWnd::CWnd() = default;
+
+BOOL CWnd::EnableDynamicLayout(BOOL enable)
+{
+	m_layout.reset();
+	if(enable)
+		m_layout = std::make_shared<ShellDialogLayout>();
+	return TRUE;
+}
+
+BOOL CWnd::LoadDynamicLayoutResource(LPCTSTR templateName)
+{
+	HINSTANCE instance = AfxGetResourceHandle();
+	HRSRC resource = ::FindResource(instance, templateName, RT_DIALOG_LAYOUT);
+	LayoutReader reader;
+	if(resource == nullptr || !reader.ReadResource(::LockResource(::LoadResource(instance, resource)), ::SizeofResource(instance, resource)))
+		return FALSE;
+	std::vector<ShellDialogLayout::Item> items = reader.Items(*this);
+	if(items.empty())
+		return FALSE;
+	CRect client;
+	GetClientRect(client);
+	if(!(GetStyle() & WS_CHILD))
+	{
+		// Окно, элементы которого следуют за размером, само должно растягиваться
+		ModifyStyle(DS_MODALFRAME, WS_POPUP | WS_THICKFRAME);
+		CRect window = client;
+		::AdjustWindowRectEx(window, GetStyle(), ::GetMenu(m_hWnd) != nullptr, GetExStyle());
+		SetWindowPos(nullptr, 0, 0, window.Width(), window.Height(), SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+	}
+	EnableDynamicLayout();
+	m_layout->client = client.Size();
+	m_layout->items = std::move(items);
+	return TRUE;
+}
+
+void CWnd::ResizeDynamicLayout()
+{
+	if(m_layout == nullptr || m_layout->items.empty() || IsIconic())
+		return;
+	CRect client;
+	GetClientRect(client);
+	// Меньше исходного размера элементы не сжимаются
+	const int dx = std::max(client.Width() - static_cast<int>(m_layout->client.cx), 0), dy = std::max(client.Height() - static_cast<int>(m_layout->client.cy), 0);
+	HDWP defer = ::BeginDeferWindowPos(static_cast<int>(m_layout->items.size()));
+	for(const auto &item : m_layout->items)
+	{
+		if(::IsWindow(item.wnd) && defer != nullptr)
+			defer = ::DeferWindowPos(defer, item.wnd, nullptr, item.rect.left + dx * item.move.m_nXRatio / 100, item.rect.top + dy * item.move.m_nYRatio / 100,
+				item.rect.Width() + dx * item.size.m_nXRatio / 100, item.rect.Height() + dy * item.size.m_nYRatio / 100, SWP_NOZORDER | SWP_NOREPOSITION | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+	}
+	if(defer != nullptr)
+		::EndDeferWindowPos(defer);
+}
 
 BOOL CMFCDynamicLayoutData::ReadResource(LPVOID resource, UINT size)
 {
