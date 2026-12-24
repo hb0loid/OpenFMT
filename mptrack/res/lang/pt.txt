@@ -776,7 +776,7 @@ Tap
 Ticks/Row
 	Ticks/linha
 Restart Position
-	Posição de retorno
+	Pos. de retorno
 Loop Song
 	Repetir a música
 		Repetir
@@ -892,7 +892,7 @@ Pitch Bend Range
 Volume Command Handling
 	Comandos de volume
 Volume commands with note are Velocities
-	Comandos de volume com nota são velocidades
+	Volume com nota = velocidade
 Alternative Tuning
 	Outra afinação
 Pitch/Tempo Lock

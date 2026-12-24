@@ -913,7 +913,7 @@ Volume Command Handling
 	Behandlung der Lautstärkebefehle
 		Lautstärkebefehle
 Volume commands with note are Velocities
-	Lautstärkebefehle mit Note sind Anschlagstärken
+	Lautstärke bei Note = Anschlagstärke
 Alternative Tuning
 	Alternative Stimmung
 Pitch/Tempo Lock

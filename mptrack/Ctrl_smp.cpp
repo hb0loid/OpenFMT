@@ -345,6 +345,12 @@ void CCtrlSamples::RecalcLayout()
 		return;
 	CRect rightRect, client;
 	right->GetWindowRect(&rightRect);
+	if(const CWnd *group = GetDlgItem(IDC_GROUPBOX_PITCH_TIME))
+	{
+		CRect rect;
+		group->GetWindowRect(&rect);
+		rightRect.right = std::max(rightRect.right, rect.right);
+	}
 	ScreenToClient(&rightRect);
 	GetClientRect(&client);
 	const int margin = HighDPISupport::ScalePixels(6, m_hWnd);

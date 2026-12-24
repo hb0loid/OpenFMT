@@ -786,7 +786,7 @@ Tap
 Ticks/Row
 	Ticks/ligne
 Restart Position
-	Position de reprise
+	Pos. de reprise
 Loop Song
 	Boucler le morceau
 		En boucle
@@ -902,7 +902,7 @@ Pitch Bend Range
 Volume Command Handling
 	Commandes de volume
 Volume commands with note are Velocities
-	Les commandes de volume avec note sont des vélocités
+	Volume avec note = vélocité
 Alternative Tuning
 	Autre accordage
 Pitch/Tempo Lock
@@ -2756,7 +2756,7 @@ Dry/Wet ratio
 Mapped
 	Affecté
 No Change
-	Pas de changement
+	Inchangé
 Instrument Import
 	Import d'instrument
 Replace Instrument

@@ -897,7 +897,7 @@ Pitch Bend Range
 Volume Command Handling
 	Obsługa poleceń głośności
 Volume commands with note are Velocities
-	Polecenia głośności z nutą to siła uderzenia
+	Głośność z nutą = siła uderzenia
 Alternative Tuning
 	Inny strój
 Pitch/Tempo Lock
