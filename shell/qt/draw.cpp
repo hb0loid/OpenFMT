@@ -1211,6 +1211,112 @@ void WINAPI QS_DrawCurve(HDC dc, const float *points, int count, float thickness
 	WithQt(*d, true, [&](QPainter &p) { p.setPen(pen); p.setBrush(Qt::NoBrush); p.drawPolyline(line); });
 }
 
+namespace
+{
+
+// Фигуры одной строки значка; сетка 16 на 16
+QPainterPath IconShapes(const QByteArray &text)
+{
+	QPainterPath path;
+	path.setFillRule(Qt::WindingFill);
+	if(text.startsWith('T'))
+	{
+		const auto part = text.split(' ');
+		QFont font(QStringLiteral("Segoe UI"));
+		font.setWeight(QFont::DemiBold);
+		font.setHintingPreference(QFont::PreferNoHinting);
+		font.setPixelSize(100);
+		const QFontMetricsF metrics(font);
+		const QString label = QString::fromLatin1(part[1]);
+		QPainterPath letters;
+		letters.addText(-metrics.horizontalAdvance(label) / 2, (metrics.ascent() - metrics.descent()) / 2, font, label);
+		const double size = part[4].toDouble() / 100;
+		return QTransform(size, 0, 0, size, part[2].toDouble(), part[3].toDouble()).map(letters);
+	}
+	const char *at = text.constData(), *const end = at + text.size();
+	while(at < end)
+	{
+		const char op = *at++;
+		double v[5] = {};
+		for(int n = 0; at < end && !(*at >= 'A' && *at <= 'Z');)
+		{
+			if(*at == ' ')
+			{
+				at++;
+				continue;
+			}
+			const char *const from = at;
+			while(at < end && *at != ' ' && !(*at >= 'A' && *at <= 'Z'))
+				at++;
+			if(n < 5)
+				v[n++] = QByteArray(from, at - from).toDouble();
+		}
+		const QPointF now = path.currentPosition();
+		switch(op)
+		{
+		case 'M': path.moveTo(v[0], v[1]); break;
+		case 'L': path.lineTo(v[0], v[1]); break;
+		case 'H': path.lineTo(v[0], now.y()); break;
+		case 'V': path.lineTo(now.x(), v[0]); break;
+		case 'Q': path.quadTo(v[0], v[1], v[2], v[3]); break;
+		case 'Z': path.closeSubpath(); break;
+		case 'O': path.addEllipse(QPointF(v[0], v[1]), v[2], v[2]); break;
+		case 'R': path.addRoundedRect(QRectF(v[0], v[1], v[2], v[3]), v[4], v[4]); break;
+		}
+	}
+	return path;
+}
+
+QColor IconColor(char name, bool dark)
+{
+	switch(name)
+	{
+	case 'm': return dark ? QColor(118, 124, 134) : QColor(150, 155, 164);
+	case 'b': return dark ? QColor(92, 170, 255) : QColor(28, 108, 208);
+	case 'r': return dark ? QColor(255, 104, 104) : QColor(208, 52, 52);
+	case 'g': return dark ? QColor(88, 206, 132) : QColor(28, 150, 80);
+	case 'y': return dark ? QColor(238, 182, 76) : QColor(190, 124, 14);
+	}
+	return dark ? QColor(205, 209, 216) : QColor(58, 65, 76);
+}
+
+}  // namespace
+
+void WINAPI QS_DrawIcons(DWORD *pixels, int cx, int cy, const char *const *icons, int count, BOOL dark)
+{
+	QImage strip(cx * count, cy, QImage::Format_ARGB32_Premultiplied);
+	strip.fill(Qt::transparent);
+	QPainter p(&strip);
+	p.setRenderHint(QPainter::Antialiasing);
+	// Высокие кнопки (20 на 18) держат те же 16 точек посередине
+	const double scale = cy >= cx ? cx / 16.0 : cx / 20.0;
+	for(int i = 0; i < count; i++)
+	{
+		p.setClipRect(i * cx, 0, cx, cy);
+		for(const QByteArray &line : QByteArray(icons[i]).split('\n'))
+		{
+			const char mode = line[1];
+			p.setTransform(QTransform(scale, 0, 0, scale, i * cx + (cx - 16 * scale) / 2, (cy - 16 * scale) / 2));
+			p.setCompositionMode(line[0] == 'x' ? QPainter::CompositionMode_DestinationOut : QPainter::CompositionMode_SourceOver);
+			QColor color = IconColor(line[0], dark != FALSE);
+			const QPainterPath path = IconShapes(line.mid(3));
+			if(mode == 's' || mode == 't')
+			{
+				p.strokePath(path, QPen(color, mode == 's' ? 1.3 : 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+				continue;
+			}
+			if(mode == 'w')
+				color.setAlphaF(0.3f);
+			p.fillPath(path, color);
+		}
+		p.resetTransform();
+	}
+	p.end();
+	strip.convertTo(QImage::Format_ARGB32);
+	for(int y = 0; y < cy; y++)
+		std::memcpy(pixels + y * strip.width(), strip.constScanLine(y), strip.width() * sizeof(DWORD));
+}
+
 BOOL WINAPI QS_PolyPolyline(HDC dc, const POINT *points, const DWORD *counts, DWORD count)
 {
 	if(!ContextOf(dc))

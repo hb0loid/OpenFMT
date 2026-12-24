@@ -10,6 +10,7 @@
 
 #include "stdafx.h"
 #include "QuickStartDialog.h"
+#include "DarkUI.h"
 #include "Image.h"
 #include "ImageLists.h"
 #include "Lang.h"
@@ -17,6 +18,7 @@
 #include "Mptrack.h"
 #include "MPTrackUtil.h"
 #include "resource.h"
+#include "VectorIcons.h"
 #include "TrackerSettings.h"
 
 
@@ -147,8 +149,12 @@ void QuickStartDlg::OnDPIChanged()
 	std::unique_ptr<RawGDIDIB> bitmapNew, bitmapOpen;
 	try
 	{
-		bitmapNew = LoadPixelImage(GetResource(MAKEINTRESOURCE(IDB_NEW_BIG), _T("PNG")), scaling);
-		bitmapOpen = LoadPixelImage(GetResource(MAKEINTRESOURCE(IDB_OPEN_BIG), _T("PNG")), scaling);
+		bitmapNew = VectorIcons::Load(IDB_NEW_BIG, 32, 32, scaling, DarkUI::Enabled());
+		if(!bitmapNew)
+			bitmapNew = LoadPixelImage(GetResource(MAKEINTRESOURCE(IDB_NEW_BIG), _T("PNG")), scaling);
+		bitmapOpen = VectorIcons::Load(IDB_OPEN_BIG, 32, 32, scaling, DarkUI::Enabled());
+		if(!bitmapOpen)
+			bitmapOpen = LoadPixelImage(GetResource(MAKEINTRESOURCE(IDB_OPEN_BIG), _T("PNG")), scaling);
 	} catch(...)
 	{
 		return;

@@ -330,6 +330,8 @@ void WINAPI QS_DrawFrame(HDC dc, const RECT *rect, COLORREF outside, COLORREF bo
 void WINAPI QS_DrawWave(HDC dc, int x, const float *edges, int columns, float thickness, COLORREF color);
 // Сглаженная ломаная: x и y каждой точки
 void WINAPI QS_DrawCurve(HDC dc, const float *points, int count, float thickness, COLORREF color);
+// Значки из фигур (описание — в VectorIcons.h) рядом друг с другом, каждый cx на cy; картинка B G R A
+void WINAPI QS_DrawIcons(DWORD *pixels, int cx, int cy, const char *const *icons, int count, BOOL dark);
 void WINAPI QS_DrawToolButton(HDC dc, const RECT *rect, BOOL enabled, BOOL hot, BOOL pressed, BOOL checked);
 
 #undef CreateDialogIndirect

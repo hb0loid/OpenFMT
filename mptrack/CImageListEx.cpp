@@ -12,6 +12,7 @@
 #include "CImageListEx.h"
 #include "Image.h"
 #include "MPTrackUtil.h"
+#include "VectorIcons.h"
 #include "../misc/mptColor.h"
 
 #include "Mptrack.h"
@@ -21,10 +22,14 @@ OPENMPT_NAMESPACE_BEGIN
 
 bool CImageListEx::Create(UINT resourceID, int cx, int cy, int nInitial, int nGrow, CDC *dc, double scaling, bool disabled, const mpt::span<const int> invertImages)
 {
-	std::unique_ptr<RawGDIDIB> bitmap;
+	const RawGDIDIB::Pixel buttonColor = DarkUI::Color(COLOR_BTNFACE);
+	const bool isDark = mpt::Color::GetLuma(buttonColor.r, buttonColor.g, buttonColor.b) < 128;
+	std::unique_ptr<RawGDIDIB> bitmap = VectorIcons::Load(resourceID, cx, cy, scaling, isDark);
+	const bool isVector = bitmap != nullptr;
 	try
 	{
-		bitmap = LoadPixelImage(GetResource(MAKEINTRESOURCE(resourceID), _T("PNG")), scaling, cx, cy);
+		if(!isVector)
+			bitmap = LoadPixelImage(GetResource(MAKEINTRESOURCE(resourceID), _T("PNG")), scaling, cx, cy);
 		cx = mpt::saturate_round<int>(cx * scaling);
 		cy = mpt::saturate_round<int>(cy * scaling);
 	} catch(...)
@@ -32,9 +37,7 @@ bool CImageListEx::Create(UINT resourceID, int cx, int cy, int nInitial, int nGr
 		return false;
 	}
 
-	const RawGDIDIB::Pixel buttonColor = DarkUI::Color(COLOR_BTNFACE);
-	const bool isDark = mpt::Color::GetLuma(buttonColor.r, buttonColor.g, buttonColor.b) < 128;
-	if(isDark)
+	if(isDark && !isVector)
 	{
 		// Invert brightness of icons on dark themes
 		for(const int img : invertImages)
