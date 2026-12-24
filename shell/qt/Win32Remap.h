@@ -235,6 +235,7 @@ bool WINAPI QS_HookFunction(const char *name, void *hook, void **original);
 void WINAPI QS_SetShortForm(int (*shorter)(const wchar_t *text, wchar_t *out, int size));
 // Скруглённая рамка и кнопка панели в картинке программы — того же вида, что у элементов
 void WINAPI QS_DrawPanel(HDC dc, const RECT *rect, COLORREF fill, COLORREF border);
+void WINAPI QS_DrawFrame(HDC dc, const RECT *rect, COLORREF outside, COLORREF border);
 void WINAPI QS_DrawToolButton(HDC dc, const RECT *rect, BOOL enabled, BOOL hot, BOOL pressed, BOOL checked);
 
 #undef CreateDialogIndirect

@@ -240,9 +240,15 @@ void CNoteMapWnd::OnPaint()
 			FillRect(dc, &rect, highlight ? highlightBrush : windowBrush);
 			if(nPos == (int)m_nNote && !m_bIns)
 			{
-				rect.InflateRect(-1, -1);
-				dc.DrawFocusRect(&rect);
-				rect.InflateRect(1, 1);
+				if(DarkUI::Enabled())
+				{
+					DarkUI::Panel(dc, rect, CLR_NONE, DarkUI::Color(COLOR_GRAYTEXT));
+				} else
+				{
+					rect.InflateRect(-1, -1);
+					dc.DrawFocusRect(&rect);
+					rect.InflateRect(1, 1);
+				}
 			}
 			dc.SetTextColor(highlight ? colorTextSel : colorText);
 			dc.DrawText(s.c_str(), -1, &rect, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
@@ -258,9 +264,15 @@ void CNoteMapWnd::OnPaint()
 			FillRect(dc, &rect, highlight ? highlightBrush : windowBrush);
 			if((nPos == (int)m_nNote) && (m_bIns))
 			{
-				rect.InflateRect(-1, -1);
-				dc.DrawFocusRect(&rect);
-				rect.InflateRect(1, 1);
+				if(DarkUI::Enabled())
+				{
+					DarkUI::Panel(dc, rect, CLR_NONE, DarkUI::Color(COLOR_GRAYTEXT));
+				} else
+				{
+					rect.InflateRect(-1, -1);
+					dc.DrawFocusRect(&rect);
+					rect.InflateRect(1, 1);
+				}
 			}
 			dc.SetTextColor((highlight) ? colorTextSel : colorText);
 			dc.DrawText(s.c_str(), -1, &rect, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);

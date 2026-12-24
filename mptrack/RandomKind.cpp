@@ -10,6 +10,7 @@
 
 #include "stdafx.h"
 #include "RandomKind.h"
+#include "DarkUI.h"
 #include "Lang.h"
 #include "LongMenu.h"
 #include "Mainfrm.h"
@@ -639,9 +640,8 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 			{
 				const bool operators = cell.action == Action::Operators;
 				const bool active = operators ? counted && cell.value == static_cast<uint32>(ChosenOperators) : cell.action == Action::Donor ? captured : cell.value == static_cast<uint32>(CurrentMode);
-				dc.FillSolidRect(rect, Blend(back, active ? accent : text, active ? 90 : hover ? 40 : 14));
-				if(active || hover)
-					dc.Draw3dRect(rect, accent, accent);
+				const COLORREF fill = Blend(back, active ? accent : text, active ? 90 : hover ? 40 : 14);
+				DarkUI::Panel(dc, rect, fill, active || hover ? accent : fill);
 				draw(cell.action == Action::Donor ? (captured ? _T("Recapture B") : _T("Capture B")) : cell.name, rect, operators && !counted ? gray : text, DT_CENTER);
 				if(operators && hover)
 					note = _T("How many operators Random uses in a voice. Mutation keeps them as they are.");
@@ -652,8 +652,7 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 				const bool on = (m_parts & cell.value) != 0;
 				const int size = m_text * 7 / 8, middle = rect.CenterPoint().y, left = rect.left;
 				const CRect box(CPoint(left, middle - size / 2), CSize(size, size));
-				dc.FillSolidRect(box, on ? Blend(window, accent, 150) : window);
-				dc.Draw3dRect(box, hover || on ? accent : frame, hover || on ? accent : frame);
+				DarkUI::Panel(dc, box, on ? Blend(window, accent, 150) : window, hover || on ? accent : frame);
 				if(on)
 				{
 					Gdiplus::Pen pen(color(text), std::max(size / 7.0f, 1.2f));
@@ -669,9 +668,8 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 		case Action::Wave:
 			{
 				const bool sine = cell.value == 0, on = sine || ((m_mask >> cell.value) & 1), lit = on && wavesOn;
-				dc.FillSolidRect(rect, lit ? Blend(window, accent, sine ? 25 : 60) : window);
 				const COLORREF border = hover && !sine ? text : lit && !sine ? accent : frame;
-				dc.Draw3dRect(rect, border, border);
+				DarkUI::Panel(dc, rect, lit ? Blend(window, accent, sine ? 25 : 60) : window, border);
 				std::array<Gdiplus::PointF, 65> points;
 				for(int at = 0; at <= 64; at++)
 				{
@@ -686,8 +684,7 @@ void OptionsPanel::Paint(CDC &dc, const CRect &client)
 			}
 			break;
 		default:
-			dc.FillSolidRect(rect, cell.action == Action::Random ? Blend(back, accent, hover ? 110 : 80) : Blend(back, text, hover ? 40 : 14));
-			dc.Draw3dRect(rect, hover || cell.action == Action::Random ? accent : frame, hover || cell.action == Action::Random ? accent : frame);
+			DarkUI::Panel(dc, rect, cell.action == Action::Random ? Blend(back, accent, hover ? 110 : 80) : Blend(back, text, hover ? 40 : 14), hover || cell.action == Action::Random ? accent : frame);
 			CString label = cell.name;
 			auto &library = Sounds();
 			bool enabled = true;

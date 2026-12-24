@@ -851,20 +851,28 @@ void COrderList::OnPaint()
 			{
 				dc.SetBkColor(RGB(0, 0, 0));
 				dc.SetTextColor(RGB(255, 255, 255));
-				rect.InflateRect(-1, -1);
 				if(DarkUI::Enabled())
 				{
-					CBrush focus(DarkUI::Color(COLOR_GRAYTEXT));
-					dc.FrameRect(&rect, &focus);
+					DarkUI::Panel(dc, rect, CLR_NONE, DarkUI::Color(COLOR_GRAYTEXT));
 				} else
 				{
+					rect.InflateRect(-1, -1);
 					dc.DrawFocusRect(&rect);
+					rect.InflateRect(1, 1);
 				}
-				rect.InflateRect(1, 1);
 			}
 
-			MoveToEx(dc, rect.right, rect.top, nullptr);
-			LineTo(dc, rect.right, rect.bottom);
+			if(DarkUI::Enabled())
+			{
+				// Короткая черта между номерами вместо сплошной сетки
+				const int inset = rect.Height() / 4;
+				dc.FillSolidRect(rect.right, rect.top, 1, rect.Height(), windowColor);
+				dc.FillSolidRect(rect.right, rect.top + inset, 1, rect.Height() - inset * 2, separatorColor);
+			} else
+			{
+				MoveToEx(dc, rect.right, rect.top, nullptr);
+				LineTo(dc, rect.right, rect.bottom);
+			}
 
 			// Drawing the 'ctrl-transition' indicator
 			if(ord == sndFile.m_PlayState.m_nSeqOverride && sndFile.m_PlayState.m_nSeqOverride != ORDERINDEX_INVALID)

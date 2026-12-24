@@ -626,8 +626,8 @@ void CChannelManagerDlg::OnPaint()
 	{
 		const auto bgIntersected = client & pDC.rcPaint;  // In case of partial redraws, FillRect may still draw into areas that are not part of the redraw area and thus make some buttons disappear
 		::FillRect(dc, &pDC.rcPaint, DarkUI::Brush(COLOR_BTNFACE));
-		::FillRect(dc, &bgIntersected, DarkUI::Brush(COLOR_HIGHLIGHT));
-		::SetDCBrushColor(dc, RGB(20, 20, 20));
+		::FillRect(dc, &bgIntersected, DarkUI::Brush(DarkUI::Enabled() ? COLOR_WINDOW : COLOR_HIGHLIGHT));
+		::SetDCBrushColor(dc, DarkUI::Enabled() ? DarkUI::Color(COLOR_BTNSHADOW) : RGB(20, 20, 20));
 		::FrameRect(dc, &client, dcBrush);
 	}
 
@@ -636,7 +636,7 @@ void CChannelManagerDlg::OnPaint()
 	const COLORREF highlight = DarkUI::Color(COLOR_HIGHLIGHT), red = RGB(192, 96, 96), green = RGB(96, 192, 96), redBright = RGB(218, 163, 163), greenBright = RGB(163, 218, 163);
 	const COLORREF brushColors[] = { highlight, green, red };
 	const COLORREF brushColorsBright[] = { highlight, greenBright, redBright };
-	const auto buttonFaceColor = DarkUI::Color(COLOR_BTNFACE), windowColor = DarkUI::Color(COLOR_WINDOW);
+	const auto buttonFaceColor = DarkUI::Color(COLOR_BTNFACE), windowColor = DarkUI::Color(DarkUI::Enabled() ? COLOR_HIGHLIGHT : COLOR_WINDOW);  // цвет выделенного канала
 
 	uint32 col = 0, row = 0;
 	const CSoundFile &sndFile = m_ModDoc->GetSoundFile();
@@ -674,9 +674,8 @@ void CChannelManagerDlg::OnPaint()
 		if(DarkUI::Enabled())
 		{
 			// DrawEdge знает только системные светлые цвета
-			::FrameRect(dc, btnAdjusted, DarkUI::Brush(enable ? COLOR_BTNSHADOW : COLOR_3DDKSHADOW));
+			DarkUI::Panel(dc, btnAdjusted, activate ? windowColor : buttonFaceColor, DarkUI::Color(enable ? COLOR_BTNSHADOW : COLOR_3DDKSHADOW));
 			btnAdjusted.DeflateRect(1, 1);
-			::FillRect(dc, btnAdjusted, DarkUI::Brush(activate ? COLOR_WINDOW : COLOR_BTNFACE));
 		} else
 		{
 			::DrawEdge(dc, btnAdjusted, enable ? EDGE_RAISED : EDGE_SUNKEN, BF_RECT | BF_MIDDLE | BF_ADJUST);
@@ -705,6 +704,10 @@ void CChannelManagerDlg::OnPaint()
 				rect.right++;
 			}
 		}
+
+		// Полоска цвета закрашивает углы справа
+		if(DarkUI::Enabled())
+			DarkUI::Frame(dc, btn, DarkUI::Color(COLOR_WINDOW), DarkUI::Color(COLOR_BTNSHADOW));
 
 		// Text
 		{

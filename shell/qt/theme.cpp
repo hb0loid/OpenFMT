@@ -934,6 +934,20 @@ void WINAPI QS_DrawPanel(HDC dc, const RECT *rect, COLORREF fill, COLORREF borde
 	DrawOver(dc, *rect, [&](QPainter &p, const QRect &all) { qs::FillPanel(p, all, color(fill), color(border), 3); });
 }
 
+void WINAPI QS_DrawFrame(HDC dc, const RECT *rect, COLORREF outside, COLORREF border)
+{
+	DrawOver(dc, *rect, [&](QPainter &p, const QRect &all)
+	{
+		const qreal round = qs::Scale(3.0);
+		QPainterPath corners;
+		corners.addRect(all);
+		corners.addRoundedRect(QRectF(all).adjusted(0.5, 0.5, -0.5, -0.5), round, round);
+		p.setRenderHint(QPainter::Antialiasing);
+		p.fillPath(corners, qs::ColorOf(outside));
+		qs::FillPanel(p, all, QColor(), qs::ColorOf(border), 3);
+	});
+}
+
 void WINAPI QS_DrawToolButton(HDC dc, const RECT *rect, BOOL enabled, BOOL hot, BOOL pressed, BOOL checked)
 {
 	DrawOver(dc, *rect, [&](QPainter &p, const QRect &all)

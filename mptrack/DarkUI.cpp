@@ -1759,6 +1759,15 @@ void Panel(HDC dc, const RECT &rect, COLORREF fill, COLORREF border)
 #endif
 }
 
+void Frame(HDC dc, const RECT &rect, [[maybe_unused]] COLORREF outside, COLORREF border)
+{
+#ifdef OPENFMT_QT
+	QS_DrawFrame(dc, &rect, outside, border);
+#else
+	Panel(dc, rect, CLR_NONE, border);
+#endif
+}
+
 bool ToolButton([[maybe_unused]] HDC dc, [[maybe_unused]] const RECT &rect, [[maybe_unused]] bool enabled, [[maybe_unused]] bool hot, [[maybe_unused]] bool pressed, [[maybe_unused]] bool checked)
 {
 #ifdef OPENFMT_QT

@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "OFM8InstrDlg.h"
+#include "DarkUI.h"
 #include "Lang.h"
 #include "HighDPISupport.h"
 #include "InputHandler.h"
@@ -1650,8 +1651,7 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 		}
 		Gdiplus::Pen accentPen(GdipColor(accent), unit * 1.5f);
 		Gdiplus::SolidBrush outFill(GdipColor(Blend(back, accent, 50)));
-		g.FillRectangle(&outFill, geo.out);
-		g.DrawRectangle(&accentPen, geo.out);
+		FMNodes::PaintBox(g, geo.out, unit * 4, &outFill, accentPen);
 		FMNodes::PaintPort(g, geo.Input(-1), reach, unit, heardMask != 0, hotPort(Spot::Input, -1), accent);
 		if(framing)
 		{
@@ -1664,7 +1664,7 @@ void OFM8InstrDlg::PaintGraph(CDC &dc)
 			g.DrawRectangle(&edge, box);
 		}
 	}
-	dc.Draw3dRect(m_graphRect, frame, frame);
+	DarkUI::Frame(dc, m_graphRect, ::GetSysColor(COLOR_BTNFACE), frame);
 	dc.SetBkMode(TRANSPARENT);
 	dc.SetTextColor(accent);
 	CRect out(static_cast<int>(geo.out.X + reach), static_cast<int>(geo.out.Y), static_cast<int>(geo.out.GetRight()), static_cast<int>(geo.out.GetBottom()));
@@ -2112,7 +2112,7 @@ void OFM8InstrDlg::Paint(CDC &dc, const CRect &client)
 	const auto frame = [&](CRect rect, const CString &caption)
 	{
 		rect.top += m_textHeight / 2;
-		dc.Draw3dRect(rect, shadow, shadow);
+		DarkUI::Panel(dc, rect, CLR_NONE, shadow);
 		const CSize size = dc.GetTextExtent(Lang::Tr(caption));
 		const CRect text(CPoint(rect.left + m_textHeight / 2, rect.top - m_textHeight / 2), CSize(size.cx + 6, size.cy));
 		dc.FillSolidRect(text, back);
@@ -2175,16 +2175,14 @@ void OFM8InstrDlg::PaintCell(CDC &dc, const Cell &cell)
 	case Style::Button:
 		{
 			const bool on = cell.kind == Kind::Advanced ? m_showAdvanced : value != 0;
-			dc.FillSolidRect(cell.rect, on ? Blend(back, accent, 90) : Blend(back, label, active ? 30 : 12));
-			dc.Draw3dRect(cell.rect, on ? accent : frame, on ? accent : frame);
+			DarkUI::Panel(dc, cell.rect, on ? Blend(back, accent, 90) : Blend(back, label, active ? 30 : 12), on ? accent : frame);
 			draw(ValueText(cell), cell.rect, DT_CENTER, cell.kind == Kind::Paste && !m_copied ? ::GetSysColor(COLOR_GRAYTEXT) : label);
 		}
 		break;
 	case Style::Wave:
 		{
 			const bool current = cell.wave == value;
-			dc.FillSolidRect(cell.rect, current ? Blend(window, accent, 50) : window);
-			dc.Draw3dRect(cell.rect, current || active ? accent : frame, current || active ? accent : frame);
+			DarkUI::Panel(dc, cell.rect, current ? Blend(window, accent, 50) : window, current || active ? accent : frame);
 			Gdiplus::Graphics g(dc.m_hDC);
 			g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 			const CRect &r = cell.rect;
@@ -2197,7 +2195,7 @@ void OFM8InstrDlg::PaintCell(CDC &dc, const Cell &cell)
 			// Чем сильнее связь, тем гуще цвет.
 			dc.FillSolidRect(cell.rect, value ? Blend(window, accent, 30 + value * 110 / OFM8Patch::MaxLevel) : own ? Blend(window, back, 160) : window);
 			if(active)
-				dc.Draw3dRect(cell.rect, accent, accent);
+				DarkUI::Panel(dc, cell.rect, CLR_NONE, accent);
 			draw(ValueText(cell), cell.rect, DT_CENTER, text);
 		}
 		break;
@@ -2205,8 +2203,7 @@ void OFM8InstrDlg::PaintCell(CDC &dc, const Cell &cell)
 		{
 			const int size = m_textHeight * 3 / 4, middle = cell.rect.CenterPoint().y;
 			const CRect box(CPoint(cell.rect.left, middle - size / 2), CSize(size, size));
-			dc.FillSolidRect(box, value ? Blend(window, accent, 150) : window);
-			dc.Draw3dRect(box, active || value ? accent : frame, active || value ? accent : frame);
+			DarkUI::Panel(dc, box, value ? Blend(window, accent, 150) : window, active || value ? accent : frame);
 			if(value)
 			{
 				Gdiplus::Graphics g(dc.m_hDC);
@@ -2222,8 +2219,7 @@ void OFM8InstrDlg::PaintCell(CDC &dc, const Cell &cell)
 	case Style::Choice:
 		{
 			draw(cell.label, CRect(cell.rect.left, cell.rect.top, cell.control.left, cell.rect.bottom), DT_LEFT, label);
-			dc.FillSolidRect(cell.control, window);
-			dc.Draw3dRect(cell.control, active ? accent : frame, active ? accent : frame);
+			DarkUI::Panel(dc, cell.control, window, active ? accent : frame);
 			const int arrow = m_textHeight / 4;
 			CRect inner = cell.control;
 			inner.DeflateRect(4, 0, arrow * 3 + 2, 0);

@@ -22,6 +22,21 @@ OPENMPT_NAMESPACE_BEGIN
 namespace FMNodes
 {
 
+// Прямоугольник со скруглёнными углами: выход схемы и картинки соединений
+inline void PaintBox(Gdiplus::Graphics &g, const Gdiplus::RectF &box, float radius, const Gdiplus::Brush *fill, const Gdiplus::Pen &border)
+{
+	const float size = std::min({radius * 2, box.Width, box.Height});
+	Gdiplus::GraphicsPath path;
+	path.AddArc(box.X, box.Y, size, size, 180.0f, 90.0f);
+	path.AddArc(box.GetRight() - size, box.Y, size, size, 270.0f, 90.0f);
+	path.AddArc(box.GetRight() - size, box.GetBottom() - size, size, size, 0.0f, 90.0f);
+	path.AddArc(box.X, box.GetBottom() - size, size, size, 90.0f, 90.0f);
+	path.CloseFigure();
+	if(fill)
+		g.FillPath(fill, &path);
+	g.DrawPath(&border, &path);
+}
+
 inline COLORREF Blend(COLORREF a, COLORREF b, int amount)  // amount 0–256
 {
 	const auto mix = [amount](int x, int y) { return (x * (256 - amount) + y * amount) / 256; };

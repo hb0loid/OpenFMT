@@ -2394,6 +2394,13 @@ static void DrawButtonRectImpl(HDC hdc, int lineWidth, HFONT font, CRect rect, c
 {
 	if(DarkUI::Enabled())
 	{
+#ifdef OPENFMT_QT
+		// Ячейки без выпуклых краёв: заливка и тонкая черта справа
+		::FillRect(hdc, rect, DarkUI::Brush(COLOR_BTNFACE));
+		if(pushed)
+			DarkUI::Panel(hdc, CRect(rect.left, rect.top, rect.right - lineWidth, rect.bottom), DarkUI::Color(COLOR_3DLIGHT), DarkUI::Color(COLOR_BTNSHADOW));
+		::FillRect(hdc, CRect(rect.right - lineWidth, rect.top, rect.right, rect.bottom), DarkUI::Brush(COLOR_BTNSHADOW));
+#else
 		// Windows draws "real" buttons only in the light system colours
 		const auto light = DarkUI::Brush(pushed ? COLOR_BTNSHADOW : COLOR_BTNHIGHLIGHT), shadow = DarkUI::Brush(pushed ? COLOR_BTNHIGHLIGHT : COLOR_BTNSHADOW);
 		::FillRect(hdc, rect, DarkUI::Brush(COLOR_BTNFACE));
@@ -2401,6 +2408,7 @@ static void DrawButtonRectImpl(HDC hdc, int lineWidth, HFONT font, CRect rect, c
 		::FillRect(hdc, CRect(rect.left, rect.top, rect.left + lineWidth, rect.bottom), light);
 		::FillRect(hdc, CRect(rect.right - lineWidth, rect.top, rect.right, rect.bottom), shadow);
 		::FillRect(hdc, CRect(rect.left + lineWidth, rect.bottom - lineWidth, rect.right, rect.bottom), shadow);
+#endif
 	} else if(lineWidth != 1)
 	{
 		// Draw "real" buttons in Hi-DPI mode

@@ -10,6 +10,7 @@
 #include "stdafx.h"
 #include <random>
 #include "OPLInstrDlg.h"
+#include "DarkUI.h"
 #include "Lang.h"
 #include "OFM8InstrDlg.h"
 #include "RandomKind.h"
@@ -703,8 +704,7 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 			node.loudness = m_texts[op].loudness;
 			FMNodes::PaintNode(mem, g, node, accent, [wave = m_waves[op]](Gdiplus::Graphics &to, float x, float y, float w, float h, COLORREF color, float line) { DrawOPLWave(to, wave, x, y, w, h, color, line); });
 		}
-		g.FillRectangle(&accentFill, geo.out);
-		g.DrawRectangle(&accentPen, geo.out);
+		FMNodes::PaintBox(g, geo.out, unit * 4, &accentFill, accentPen);
 		FMNodes::PaintPort(g, Gdiplus::PointF(geo.out.X, geo.out.Y + geo.out.Height / 2), geo.port, unit, true, false, accent);
 		// Картинки соединений.
 		for(int i = 0; i < geo.options && options; i++)
@@ -714,10 +714,8 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 			const CRect &cell = geo.option[i];
 			const bool current = i == m_algorithm;
 			const Gdiplus::RectF box(static_cast<float>(cell.left), static_cast<float>(cell.top), static_cast<float>(cell.Width()), static_cast<float>(cell.Height()));
-			if(current)
-				g.FillRectangle(&accentFill, box);
 			Gdiplus::Pen border(GdipColor(current ? accent : frame), unit);
-			g.DrawRectangle(&border, box);
+			FMNodes::PaintBox(g, box, unit * 4, current ? &accentFill : nullptr, border);
 			const float stepX = box.Width / (a.cols + 1.0f), stepY = box.Height / (static_cast<float>(a.rows) + 0.6f), radius = std::min(box.Height, box.Width) * 0.07f + unit;
 			const auto at = [&](int op)
 			{
@@ -738,7 +736,7 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 			}
 		}
 	}
-	mem.Draw3dRect(rect, frame, frame);
+	DarkUI::Frame(mem, rect, ::GetSysColor(COLOR_BTNFACE), frame);
 	// Номера алгоритмов YM: их знают по другим редакторам.
 	for(int i = 0; i < geo.options && !m_opl && options; i++)
 	{
@@ -848,6 +846,9 @@ void FMWaveView::OnPaint()
 	mem.Attach(canvas);
 	mem.FillSolidRect(rect, ::GetSysColor(COLOR_BTNFACE));
 	const COLORREF back = ::GetSysColor(COLOR_WINDOW), frame = ::GetSysColor(COLOR_BTNSHADOW), accent = FMAccentColor();
+	// Рамки — до Graphics: он держит контекст у себя
+	for(int i = 0; i < m_count; i++)
+		DarkUI::Panel(mem, Cell(i), i == (m_wave & 7) ? FMNodes::Blend(back, accent, 50) : back, i == (m_wave & 7) ? accent : frame);
 	{
 		Gdiplus::Graphics g(mem.m_hDC);
 		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -858,12 +859,6 @@ void FMWaveView::OnPaint()
 			const CRect cell = Cell(i);
 			const bool current = i == (m_wave & 7);
 			const Gdiplus::RectF box(cell.left + 0.5f, cell.top + 0.5f, cell.Width() - 1.0f, cell.Height() - 1.0f);
-			Gdiplus::SolidBrush fill(GdipColor(back)), accentFill(GdipColor(accent, 50));
-			g.FillRectangle(&fill, box);
-			if(current)
-				g.FillRectangle(&accentFill, box);
-			Gdiplus::Pen border(GdipColor(current ? accent : frame), unit);
-			g.DrawRectangle(&border, box);
 			DrawOPLWave(g, i | (m_wave & OPZWaves), box.X + box.Width * 0.15f, box.Y + box.Height / 2, box.Width * 0.7f, box.Height * 0.3f, current ? accent : ::GetSysColor(COLOR_WINDOWTEXT), unit * 1.2f);
 		}
 	}
@@ -1345,7 +1340,7 @@ void FMEnvelopeView::OnPaint()
 			g.FillEllipse(&solid, pts[h + 1].X - r, pts[h + 1].Y - r, r * 2, r * 2);
 		}
 	}
-	mem.Draw3dRect(rect, frame, frame);
+	DarkUI::Frame(mem, rect, ::GetSysColor(COLOR_BTNFACE), frame);
 
 	auto *oldFont = mem.SelectObject(CMainFrame::GetGUIFont());
 	mem.SetBkMode(TRANSPARENT);

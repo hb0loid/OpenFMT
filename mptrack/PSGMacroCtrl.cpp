@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "PSGMacroCtrl.h"
+#include "DarkUI.h"
 #include "Lang.h"
 #include "resource.h"
 #include "Mainfrm.h"
@@ -268,7 +269,7 @@ void PSGMacroCtrl::OnPaint()
 		memDC.SelectObject(oldFont);
 	}
 
-	memDC.Draw3dRect(rect, frame, frame);
+	DarkUI::Frame(memDC, rect, GetSysColor(COLOR_BTNFACE), frame);
 	if(GetFocus() == this)
 	{
 		CRect focusRect = rect;
