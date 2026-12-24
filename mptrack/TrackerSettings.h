@@ -687,6 +687,7 @@ public:
 	// Display
 
 	Setting<bool> m_ShowSplashScreen;
+	Setting<mpt::ustring> moduleTabOrder;  // Порядок вкладок окна песни, имена через запятую
 	Setting<bool> gbMdiMaximize;
 	Setting<DPIAwarenessMode> dpiAwareness;
 	Setting<LONG> glTreeSplitRatio;

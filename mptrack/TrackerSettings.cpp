@@ -217,6 +217,7 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 	, oscilloscopeTrigger(conf, UL_("Display"), UL_("OscilloscopeStandingWave"), true)
 	, oscilloscopeAutoGain(conf, UL_("Display"), UL_("OscilloscopeAutoGain"), true)
 	, oscilloscopeLevel(conf, UL_("Display"), UL_("OscilloscopeLevel"), true)
+	, moduleTabOrder(conf, UL_("Display"), UL_("ModuleTabOrder"), mpt::ustring())
 	, quickStartGroupsCollapsed(conf, UL_("Display"), UL_("QuickStartGroupsExpanded"), 0)
 	// Misc
 	, defaultModType(conf, UL_("Misc"), UL_("DefaultModType"), MOD_TYPE_FMT)

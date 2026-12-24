@@ -209,6 +209,212 @@ void CModTabCtrl::OnDPIChanged()
 }
 
 
+// Вкладки в обычном порядке; имена записываются в настройки.
+static constexpr std::pair<UINT, const char *> ModuleTabs[] =
+{
+	{IDD_CONTROL_GLOBALS, "General"},
+	{IDD_CONTROL_PATTERNS, "Patterns"},
+	{IDD_CONTROL_TIMELINE, "Timeline"},
+	{IDD_CONTROL_SAMPLES, "Samples"},
+	{IDD_CONTROL_INSTRUMENTS, "Instruments"},
+	{IDD_CONTROL_PIANOROLL, "PianoRoll"},
+	{IDD_CONTROL_CHIPS, "Scopes"},
+	{IDD_CONTROL_COMMENTS, "Comments"},
+};
+
+
+// Добавляет в список недостающие вкладки: каждую сразу после той, за которой она стоит в reference.
+static void AddMissingTabs(std::vector<LPARAM> &order, const std::vector<LPARAM> &reference)
+{
+	for(size_t i = 0; i < reference.size(); i++)
+	{
+		if(mpt::contains(order, reference[i]))
+			continue;
+		auto place = order.begin();
+		if(i > 0)
+			place = std::find(order.begin(), order.end(), reference[i - 1]) + 1;
+		order.insert(place, reference[i]);
+	}
+}
+
+
+static std::vector<LPARAM> GetTabOrder()
+{
+	std::vector<LPARAM> order, standard;
+	for(const auto &tab : ModuleTabs)
+		standard.push_back(tab.first);
+	for(const auto &name : mpt::split(mpt::ToCharset(mpt::Charset::ASCII, TrackerSettings::Instance().moduleTabOrder.Get()), std::string(",")))
+	{
+		for(const auto &[id, tabName] : ModuleTabs)
+		{
+			if(name == tabName && !mpt::contains(order, static_cast<LPARAM>(id)))
+				order.push_back(id);
+		}
+	}
+	AddMissingTabs(order, standard);
+	return order;
+}
+
+
+int CModTabCtrl::FindItemData(LPARAM data)
+{
+	for(int i = 0; i < GetItemCount(); i++)
+	{
+		if(GetItemData(i) == data)
+			return i;
+	}
+	return -1;
+}
+
+
+void CModTabCtrl::SwapItems(int first, int second)
+{
+	TCHAR text[2][256] = {};
+	TCITEM items[2] = {};
+	for(int i = 0; i < 2; i++)
+	{
+		items[i].mask = TCIF_TEXT | TCIF_PARAM | TCIF_IMAGE;
+		items[i].pszText = text[i];
+		items[i].cchTextMax = static_cast<int>(std::size(text[i]));
+		if(!GetItem(i ? second : first, &items[i]))
+			return;
+	}
+	const int selected = GetCurSel();
+	SetItem(first, &items[1]);
+	SetItem(second, &items[0]);
+	if(selected == first)
+		SetCurSel(second);
+	else if(selected == second)
+		SetCurSel(first);
+}
+
+
+void CModTabCtrl::ApplyOrder()
+{
+	int place = 0;
+	for(const LPARAM id : GetTabOrder())
+	{
+		int from = FindItemData(id);
+		if(from < 0)
+			continue;
+		for(; from > place; from--)
+			SwapItems(from - 1, from);
+		place++;
+	}
+}
+
+
+void CModTabCtrl::SaveOrder()
+{
+	std::vector<LPARAM> order;
+	for(int i = 0; i < GetItemCount(); i++)
+		order.push_back(GetItemData(i));
+	// У песни может не быть части вкладок (Instruments): их место сохраняется.
+	AddMissingTabs(order, GetTabOrder());
+	mpt::ustring names;
+	for(const LPARAM id : order)
+	{
+		for(const auto &[tabID, tabName] : ModuleTabs)
+		{
+			if(static_cast<LPARAM>(tabID) == id)
+				names += (names.empty() ? mpt::ustring{} : mpt::ustring(UL_(","))) + mpt::ToUnicode(mpt::Charset::ASCII, tabName);
+		}
+	}
+	TrackerSettings::Instance().moduleTabOrder = names;
+	// Остальные открытые песни
+	for(CModDoc *modDoc : theApp.GetOpenDocuments())
+	{
+		POSITION pos = modDoc->GetFirstViewPosition();
+		while(pos != nullptr)
+		{
+			CView *view = modDoc->GetNextView(pos);
+			if(view && view->IsKindOf(RUNTIME_CLASS(CModControlView)))
+				static_cast<CModControlView *>(view)->ApplyTabOrder();
+		}
+	}
+}
+
+
+void CModTabCtrl::DragTo(int x)
+{
+	if(!m_dragging && std::abs(x - m_dragStart) <= std::max(4, GetSystemMetrics(SM_CXDRAG)))
+		return;
+	m_dragging = true;
+	for(int item = FindItemData(m_dragItem), count = GetItemCount(); item >= 0;)
+	{
+		CRect own, other;
+		GetItemRect(item, &own);
+		// Меняемся местами, когда мышь за серединой соседа и после обмена останется над своей вкладкой.
+		if(item + 1 < count && GetItemRect(item + 1, &other) && x > std::max(static_cast<int>(other.CenterPoint().x), static_cast<int>(other.right - own.Width())))
+		{
+			SwapItems(item, item + 1);
+			item++;
+		} else if(item > 0 && GetItemRect(item - 1, &other) && x < std::min(static_cast<int>(other.CenterPoint().x), static_cast<int>(other.left + own.Width())))
+		{
+			SwapItems(item - 1, item);
+			item--;
+		} else
+		{
+			break;
+		}
+		m_orderChanged = true;
+	}
+}
+
+
+void CModTabCtrl::EndDrag()
+{
+	m_dragItem = 0;
+	m_dragging = false;
+	if(std::exchange(m_orderChanged, false))
+		SaveOrder();
+}
+
+
+LRESULT CModTabCtrl::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
+{
+	const CPoint point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+	switch(message)
+	{
+	case WM_LBUTTONDOWN:
+	case WM_LBUTTONDBLCLK:
+	{
+		TCHITTESTINFO hit{};
+		hit.pt = point;
+		const int item = HitTest(&hit);
+		const LPARAM data = (item >= 0) ? GetItemData(item) : 0;
+		const HWND window = m_hWnd;
+		const LRESULT result = CTabCtrl::WindowProc(message, wParam, lParam);
+		if(data && ::IsWindow(window) && GetItemData(GetCurSel()) == data)
+		{
+			m_dragItem = data;
+			m_dragStart = point.x;
+			SetCapture();
+		}
+		return result;
+	}
+	case WM_MOUSEMOVE:
+		if(m_dragItem)
+		{
+			if(wParam & MK_LBUTTON)
+				DragTo(point.x);
+			else
+				ReleaseCapture();
+		}
+		break;
+	case WM_LBUTTONUP:
+		if(m_dragItem)
+			ReleaseCapture();
+		break;
+	case WM_CAPTURECHANGED:
+		if(m_dragItem)
+			EndDrag();
+		break;
+	}
+	return CTabCtrl::WindowProc(message, wParam, lParam);
+}
+
+
 /////////////////////////////////////////////////////////////////////////////////
 // CModControlView
 
@@ -248,7 +454,9 @@ void CModControlView::OnInitialUpdate() // called first time after construct
 	GetClientRect(&rect);
 	m_TabCtrl.Create(WS_CHILD|WS_VISIBLE|TCS_FOCUSNEVER|TCS_FORCELABELLEFT, rect, this, IDC_TABCTRL1);
 	UpdateView(UpdateHint().ModType());
-	SetActivePage(Page::First);
+	// Новая песня открывается на General, где бы ни стояла эта вкладка
+	m_TabCtrl.SetCurSel(std::max(0, m_TabCtrl.FindItemData(IDD_CONTROL_GLOBALS)));
+	SetActivePage();
 }
 
 
@@ -325,18 +533,21 @@ void CModControlView::OnUpdate(CView *, LPARAM lHint, CObject *pHint)
 }
 
 
+// Диалоги страниц в порядке CModControlView::Page
+static constexpr UINT PageDialogs[] = {IDD_CONTROL_GLOBALS, IDD_CONTROL_PATTERNS, IDD_CONTROL_SAMPLES, IDD_CONTROL_INSTRUMENTS, IDD_CONTROL_COMMENTS, IDD_CONTROL_CHIPS, IDD_CONTROL_PIANOROLL, IDD_CONTROL_TIMELINE};
+static_assert(std::size(PageDialogs) == static_cast<size_t>(CModControlView::Page::NumPages));
+
+
 void CModControlView::ForceRefresh()
 {
 	// SetActivePage ждёт номер вкладки, а порядок вкладок не совпадает с порядком страниц:
 	// ищем вкладку текущей страницы по её диалогу.
-	const UINT pageIDs[] = {IDD_CONTROL_GLOBALS, IDD_CONTROL_PATTERNS, IDD_CONTROL_SAMPLES, IDD_CONTROL_INSTRUMENTS, IDD_CONTROL_COMMENTS, IDD_CONTROL_CHIPS, IDD_CONTROL_PIANOROLL, IDD_CONTROL_TIMELINE};
-	static_assert(std::size(pageIDs) == static_cast<size_t>(Page::NumPages));
 	const Page page = GetActivePage();
 	if(page >= Page::First && page < Page::NumPages)
 	{
 		for(int i = 0; i < m_TabCtrl.GetItemCount(); i++)
 		{
-			if(m_TabCtrl.GetItemData(i) == pageIDs[static_cast<size_t>(page)])
+			if(m_TabCtrl.GetItemData(i) == PageDialogs[static_cast<size_t>(page)])
 			{
 				SetActivePage(static_cast<Page>(i));
 				return;
@@ -590,6 +801,13 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 			if (mask & 64) m_TabCtrl.InsertItem(count++, _T("Scopes"), IDD_CONTROL_CHIPS, IMAGE_CHIP);
 			// Комментарии — последней вкладкой.
 			if (mask & 16) m_TabCtrl.InsertItem(count++, _T("Comments"), IDD_CONTROL_COMMENTS, IMAGE_COMMENTS);
+			m_TabCtrl.ApplyOrder();
+			// Список вкладок собран заново: выделить открытую
+			for(size_t i = 0; i < m_Pages.size(); i++)
+			{
+				if(pActiveDlg && m_Pages[i] == pActiveDlg)
+					m_TabCtrl.SetCurSel(std::max(0, m_TabCtrl.FindItemData(PageDialogs[i])));
+			}
 		}
 	}
 	// Update child dialogs

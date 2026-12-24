@@ -593,7 +593,7 @@ void CChildFrame::DeserializeView(FileReader &file)
 	if(!file.ReadVarInt(page) || page >= static_cast<uint32>(CModControlView::Page::NumPages))
 		return;
 
-	UINT pageDlg = 0;
+	UINT pageDlg = IDD_CONTROL_GLOBALS;
 	switch(static_cast<CModControlView::Page>(page))
 	{
 	case CModControlView::Page::Globals:
@@ -619,6 +619,9 @@ void CChildFrame::DeserializeView(FileReader &file)
 		break;
 	case CModControlView::Page::Timeline:
 		pageDlg = IDD_CONTROL_TIMELINE;
+		break;
+	case CModControlView::Page::Chips:
+		pageDlg = IDD_CONTROL_CHIPS;
 		break;
 	case CModControlView::Page::Unknown:
 	case CModControlView::Page::NumPages:

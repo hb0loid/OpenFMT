@@ -108,6 +108,22 @@ public:
 	BOOL Create(DWORD dwStyle, const RECT& rect, CWnd* pParentWnd, UINT nID);
 	LPARAM GetItemData(int nIndex);
 	void OnDPIChanged();
+	int FindItemData(LPARAM data);
+	// Расставляет вкладки в порядке, который выбрал пользователь; выбранная вкладка остаётся выбранной.
+	void ApplyOrder();
+
+protected:
+	LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override;
+
+private:
+	void SwapItems(int first, int second);
+	void DragTo(int x);
+	void EndDrag();
+	void SaveOrder();
+
+	LPARAM m_dragItem = 0;  // Вкладка, которую держат мышью
+	int m_dragStart = 0;
+	bool m_dragging = false, m_orderChanged = false;
 };
 
 
@@ -152,6 +168,7 @@ public:
 	void SetMDIParentFrame(HWND hwnd) { m_hWndMDI = hwnd; }
 	void ForceRefresh();
 	CModControlDlg *GetCurrentControlDlg() const;
+	void ApplyTabOrder() { m_TabCtrl.ApplyOrder(); }
 
 protected:
 	void RecalcLayout();
