@@ -109,7 +109,7 @@ private:
 		Win *win = HitTest(top, QPoint(point.x, point.y), false);
 		if(!win)
 			win = top;
-		while(win && !win->dropTarget && !(win->acceptFiles && m_files))
+		while(win && !win->dropTarget && !((win->exStyle & WS_EX_ACCEPTFILES) && m_files))
 			win = win->Child() ? win->parent : nullptr;
 		return win;
 	}
@@ -238,7 +238,7 @@ HRESULT WINAPI QS_RevokeDragDrop(HWND wnd)
 void WINAPI QS_DragAcceptFiles(HWND wnd, BOOL accept)
 {
 	if(Win *win = W(wnd))
-		win->acceptFiles = accept != FALSE;
+		win->exStyle = accept ? (win->exStyle | WS_EX_ACCEPTFILES) : (win->exStyle & ~WS_EX_ACCEPTFILES);
 	else if(!IsFake(wnd))
 		::DragAcceptFiles(wnd, accept);
 }
@@ -300,21 +300,34 @@ QPoint qs::CursorPos()
 UINT WINAPI QS_SendInput(UINT count, LPINPUT input, int size) { return G().quiet ? count : ::SendInput(count, input, size); }
 
 /////////////////////////////////////////////////////////////////////////////
-// Буфер обмена. На проверках у каждой копии он свой: буфер автора не трогаем.
+// Буфер обмена
 
 namespace
 {
 
 std::map<UINT, HANDLE> ownClipboard;
 
+// На проверках буфер у каждой копии свой: буфер автора не трогаем.
+// В отдельной станции окон он и так отдельный, там проверяется настоящий
+bool PrivateClipboard()
+{
+	static const bool own = []
+	{
+		wchar_t station[64]{};
+		::GetUserObjectInformationW(::GetProcessWindowStation(), UOI_NAME, station, sizeof(station), nullptr);
+		return G().quiet && (!station[0] || !_wcsicmp(station, L"WinSta0"));
+	}();
+	return own;
+}
+
 }  // namespace
 
-BOOL WINAPI QS_OpenClipboard(HWND owner) { return G().quiet || ::OpenClipboard(QS_NativeWindow(owner)); }
-BOOL WINAPI QS_CloseClipboard() { return G().quiet || ::CloseClipboard(); }
+BOOL WINAPI QS_OpenClipboard(HWND owner) { return PrivateClipboard() || ::OpenClipboard(QS_NativeWindow(owner)); }
+BOOL WINAPI QS_CloseClipboard() { return PrivateClipboard() || ::CloseClipboard(); }
 
 BOOL WINAPI QS_EmptyClipboard()
 {
-	if(!G().quiet)
+	if(!PrivateClipboard())
 		return ::EmptyClipboard();
 	for(const auto &[format, data] : ownClipboard)
 		::GlobalFree(data);
@@ -324,7 +337,7 @@ BOOL WINAPI QS_EmptyClipboard()
 
 HANDLE WINAPI QS_SetClipboardData(UINT format, HANDLE data)
 {
-	if(!G().quiet)
+	if(!PrivateClipboard())
 		return ::SetClipboardData(format, data);
 	if(const auto old = ownClipboard.find(format); old != ownClipboard.end() && old->second != data)
 		::GlobalFree(old->second);
@@ -334,7 +347,7 @@ HANDLE WINAPI QS_SetClipboardData(UINT format, HANDLE data)
 
 HANDLE WINAPI QS_GetClipboardData(UINT format)
 {
-	if(!G().quiet)
+	if(!PrivateClipboard())
 		return ::GetClipboardData(format);
 	if(const auto found = ownClipboard.find(format); found != ownClipboard.end())
 		return found->second;
@@ -362,7 +375,7 @@ HANDLE WINAPI QS_GetClipboardData(UINT format)
 
 BOOL WINAPI QS_IsClipboardFormatAvailable(UINT format)
 {
-	if(!G().quiet)
+	if(!PrivateClipboard())
 		return ::IsClipboardFormatAvailable(format);
 	return ownClipboard.count(format) || ((format == CF_TEXT || format == CF_UNICODETEXT) && (ownClipboard.count(CF_TEXT) || ownClipboard.count(CF_UNICODETEXT)));
 }

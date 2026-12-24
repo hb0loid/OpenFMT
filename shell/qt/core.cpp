@@ -606,7 +606,12 @@ BOOL WINAPI QS_DestroyWindow(HWND wnd)
 			if(win->Child())
 				QS_ShowWindow(wnd, SW_HIDE);
 			else
-				QS_SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+				QS_SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER);
+			if(!W(wnd))
+				return TRUE;
+		} else if(G().active == win)
+		{
+			ActivateNext(win);
 			if(!W(wnd))
 				return TRUE;
 		}

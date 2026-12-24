@@ -222,8 +222,13 @@ LRESULT Drop(const Request &request)
 	IDataObject *data = nullptr;
 	if(!target || FAILED(::SHParseDisplayName(path, nullptr, &item, 0, nullptr)))
 		return -1;
-	PCIDLIST_ABSOLUTE items[] = {item};
-	::SHCreateDataObject(nullptr, 1, items, nullptr, IID_IDataObject, reinterpret_cast<void **>(&data));
+	IShellFolder *folder = nullptr;
+	PCUITEMID_CHILD child = nullptr;
+	if(SUCCEEDED(::SHBindToParent(item, IID_IShellFolder, reinterpret_cast<void **>(&folder), &child)))
+	{
+		folder->GetUIObjectOf(nullptr, 1, &child, IID_IDataObject, nullptr, reinterpret_cast<void **>(&data));
+		folder->Release();
+	}
 	::CoTaskMemFree(item);
 	if(!data)
 		return -2;

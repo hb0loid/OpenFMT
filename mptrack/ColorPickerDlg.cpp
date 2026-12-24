@@ -88,7 +88,7 @@ constexpr COLORREF Palette[] =
 	RGB(90, 75, 175), RGB(138, 69, 163), RGB(168, 74, 130), RGB(122, 106, 78), RGB(78, 122, 104), RGB(106, 114, 130),
 };
 constexpr int PaletteColumns = 12;
-constexpr int MaxUsed = 15;
+constexpr int MaxUsed = 14;
 constexpr int IdcHex = 1001;
 
 class Dialog : public CDialog

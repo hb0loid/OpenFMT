@@ -146,7 +146,6 @@ struct Win
 	QPainter *painter = nullptr;    // пока идёт WM_PAINT или WM_NCPAINT элемента, который рисует Qt
 	IDropTarget *dropTarget = nullptr;
 	WINDOWPLACEMENT placement{};    // обычное место дочернего окна с заголовком, пока оно развёрнуто
-	bool acceptFiles = false;
 	bool raised = false;            // программа сама подняла окно над соседями
 	HWND lastFocus = nullptr;       // у диалогов: куда вернуть фокус
 	HFONT font = nullptr;
@@ -277,6 +276,7 @@ int HitTestFrame(Win &win, QPoint screen);
 void Beep(UINT type = MB_OK);       // в проверках молчит
 void ChangeFocus(Win *win);
 void Activate(Win *top, bool mouse, bool native);
+void ActivateNext(Win *win);  // активность уходящего окна берёт владелец или следующее окно
 void DropCapture(Win *win);
 bool TrackFrame(Win &win, UINT message, WPARAM hit, LPARAM pos);  // перетаскивание рамки дочернего окна
 LRESULT SysCommand(Win &win, WPARAM command, LPARAM lParam);

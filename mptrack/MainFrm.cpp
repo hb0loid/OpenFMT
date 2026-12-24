@@ -3081,7 +3081,9 @@ void CMainFrame::AddToolBarMenuEntries(CMenu &menu) const
 	menu.AppendMenu(MF_STRING, ID_VIEW_TOOLBAR, m_InputHandler->GetMenuText(ID_VIEW_TOOLBAR));
 	menu.AppendMenu(MF_STRING, IDD_TREEVIEW, m_InputHandler->GetMenuText(IDD_TREEVIEW));
 	menu.AppendMenu(MF_STRING | (TrackerSettings::Instance().treeViewOnLeft ? MF_CHECKED : 0), ID_TREEVIEW_ON_LEFT, _T("Tree View on &Left"));
+#ifndef OPENFMT_QT  // в новой оболочке панель всегда на своём месте
 	menu.AppendMenu(MF_STRING | (TrackerSettings::Instance().lockMainToolBar ? MF_CHECKED : 0), ID_MAINBAR_LOCK, _T("Loc&k Toolbar"));
+#endif
 
 	const FlagSet<MainToolBarItem> visibleItems = TrackerSettings::Instance().mainToolBarVisibleItems.Get();
 

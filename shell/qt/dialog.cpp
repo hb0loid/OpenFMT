@@ -336,7 +336,7 @@ BOOL WINAPI QS_EndDialog(HWND dialog, INT_PTR)
 	// Сначала включить владельца, иначе система отдаст активность чужой программе
 	if(win->owner && !win->owner->Enabled())
 		QS_EnableWindow(win->owner->hwnd, TRUE);
-	QS_SetWindowPos(dialog, nullptr, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+	QS_SetWindowPos(dialog, nullptr, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
 	QS_PostMessage(dialog, WM_NULL, 0, 0);
 	return TRUE;
 }

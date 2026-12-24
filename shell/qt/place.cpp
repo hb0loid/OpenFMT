@@ -319,6 +319,19 @@ void Activate(Win *top, bool mouse, bool native)
 	}
 }
 
+void ActivateNext(Win *win)
+{
+	Win *next = win->owner && win->owner->Visible() && win->owner->Enabled() ? win->owner : nullptr;
+	if(!next)
+	{
+		const auto &tops = G().tops;
+		const auto found = std::find_if(tops.begin(), tops.end(), [win](const Win *top) { return top != win && top->Visible() && top->Enabled() && !(top->exStyle & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)); });
+		if(found != tops.end())
+			next = *found;
+	}
+	Activate(next, false, next != nullptr);
+}
+
 void DropCapture(Win *next)
 {
 	Win *old = std::exchange(G().capture, next);
@@ -573,22 +586,17 @@ BOOL WINAPI QS_SetWindowPos(HWND wnd, HWND after, int x, int y, int cx, int cy, 
 		win->style &= ~WS_VISIBLE;
 		if(!win->Child() && G().active == win)
 		{
-			// Активность уходит владельцу или следующему окну
-			Win *next = win->owner && win->owner->Visible() && win->owner->Enabled() ? win->owner : nullptr;
-			if(!next)
+			if(!(pos.flags & SWP_NOACTIVATE))
 			{
-				for(Win *top : G().tops)
-				{
-					if(top != win && top->Visible() && top->Enabled() && !(top->exStyle & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)))
-					{
-						next = top;
-						break;
-					}
-				}
+				ActivateNext(win);
+				if(!W(wnd))
+					return TRUE;
+			} else if(win->Native())
+			{
+				// Окно прячется, оставаясь активным: программа сейчас сама включит владельца и передаст активность ему.
+				// Обычное скрытие отдало бы её соседу, а пока владелец выключен, это окно чужой программы
+				::SetWindowPos(win->Native(), nullptr, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
 			}
-			Activate(next, false, next != nullptr);
-			if(!W(wnd))
-				return TRUE;
 		}
 		SyncVisible(*win);
 	}
@@ -773,7 +781,7 @@ BOOL WINAPI QS_ShowWindow(HWND wnd, int command)
 			return FALSE;
 		Send(win, WM_SHOWWINDOW, FALSE, 0);
 		if(W(wnd))
-			QS_SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+			QS_SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | (win->Child() ? SWP_NOACTIVATE : 0));
 		return TRUE;
 	}
 	if(command == SW_SHOWDEFAULT)
