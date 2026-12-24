@@ -340,6 +340,7 @@ public:
 	void StartRecordGroupDragging(const DragItem source);
 	void ResetRecordGroupDragging() { m_initialDragRecordStatus.clear(); }
 	bool IsDraggingRecordGroup() const { return !m_initialDragRecordStatus.empty(); }
+	void CancelHeaderPress();
 
 	ROWINDEX GetRowsPerBeat() const;
 	ROWINDEX GetRowsPerMeasure() const;

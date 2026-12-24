@@ -3069,7 +3069,10 @@ void OPLInstrDlg::SetEnabled(bool enabled)
 	if(!shown)
 		ShowWindow(SW_SHOW);
 
-	if(enabled && !IsChild(GetFocus()))
+	// Берём фокус у вида и у рамок вокруг него (смена вкладки), но не у соседних полей:
+	// номер сэмпла листают колесом, и поле не должно его терять.
+	const HWND focus = ::GetFocus(), view = ::GetParent(m_hWnd);
+	if(focus == nullptr || focus == view || ::IsChild(focus, view) || (::IsChild(view, focus) && !::IsChild(m_hWnd, focus)))
 	{
 		if(::IsChild(m_hWnd, m_lastFocusItem))
 			::SetFocus(m_lastFocusItem);

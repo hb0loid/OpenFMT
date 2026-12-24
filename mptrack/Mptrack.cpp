@@ -2391,7 +2391,16 @@ int DrawTextT(HDC hdc, const char *lpchText, int cchText, LPRECT lprc, UINT form
 template<typename Tchar>
 static void DrawButtonRectImpl(HDC hdc, int lineWidth, HFONT font, CRect rect, const Tchar *text, bool disabled, bool pushed, DWORD textFlags, uint32 topMargin)
 {
-	if(lineWidth != 1)
+	if(DarkUI::Enabled())
+	{
+		// Windows draws "real" buttons only in the light system colours
+		const auto light = DarkUI::Brush(pushed ? COLOR_BTNSHADOW : COLOR_BTNHIGHLIGHT), shadow = DarkUI::Brush(pushed ? COLOR_BTNHIGHLIGHT : COLOR_BTNSHADOW);
+		::FillRect(hdc, rect, DarkUI::Brush(COLOR_BTNFACE));
+		::FillRect(hdc, CRect(rect.left, rect.top, rect.right, rect.top + lineWidth), light);
+		::FillRect(hdc, CRect(rect.left, rect.top, rect.left + lineWidth, rect.bottom), light);
+		::FillRect(hdc, CRect(rect.right - lineWidth, rect.top, rect.right, rect.bottom), shadow);
+		::FillRect(hdc, CRect(rect.left + lineWidth, rect.bottom - lineWidth, rect.right, rect.bottom), shadow);
+	} else if(lineWidth != 1)
 	{
 		// Draw "real" buttons in Hi-DPI mode
 		DrawFrameControl(hdc, rect, DFC_BUTTON, pushed ? (DFCS_PUSHED | DFCS_BUTTONPUSH) : DFCS_BUTTONPUSH);

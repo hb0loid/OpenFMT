@@ -633,16 +633,11 @@ void CViewSample::UpdateOPLEditor()
 	UpdateFTEditor();
 	if(!IsOPLInstrument())
 	{
+		// Фокус из скрываемого редактора уводит сам SetEnabled, чужой не трогаем.
 		if(m_oplEditor && m_oplEditor->IsWindowVisible())
-		{
 			m_oplEditor->SetEnabled(false);
-			SetFocus();
-		}
 		if(m_psgEditor && m_psgEditor->IsWindowVisible())
-		{
 			m_psgEditor->SetEnabled(false);
-			SetFocus();
-		}
 		if(m_ofm8Editor)
 			m_ofm8Editor->SetEnabled(false);
 		return;

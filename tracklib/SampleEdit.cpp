@@ -403,6 +403,8 @@ SmpLength ResizeSample(ModSample &smp, const SmpLength newLength, CSoundFile &sn
 		return InsertSilence(smp, newLength - smp.nLength, smp.nLength, SampleChannelSelection::Both, sndFile);
 
 	// Else: Shrink sample
+	if(!smp.HasSampleData())
+		return smp.nLength; //Nothing to shrink, e.g. a missing external sample.
 
 	const SmpLength newSmpBytes = newLength * smp.GetBytesPerSample();
 

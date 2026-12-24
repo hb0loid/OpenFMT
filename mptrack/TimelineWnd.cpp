@@ -1357,11 +1357,11 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 			}
 		}
 	}
-	// Окно стоит: обновляем полосы курсора.
+	// Окно стоит: обновляем полосы курсора шириной с его треугольник.
 	const CRect ruler = Ruler(), tracks = Tracks();
 	InvalidateRect(ToolRect(ToolTime), FALSE);
 	for(const double beat : {old, cursor})
-		InvalidateRect(CRect(BeatX(beat) - 3, ruler.top, BeatX(beat) + 5, tracks.bottom), FALSE);
+		InvalidateRect(CRect(BeatX(beat) - 4, ruler.top, BeatX(beat) + 7, tracks.bottom), FALSE);
 	if(CurrentPart())
 		InvalidateRect(CRect(NoteRuler().left, NoteRuler().top, Client().right, Client().bottom), FALSE);
 	return 0;

@@ -56,7 +56,7 @@ END_MESSAGE_MAP()
 
 bool PluginChainCtrl::Create(CWnd *parent, UINT id)
 {
-	const CString cls = AfxRegisterWndClass(CS_DBLCLKS, ::LoadCursor(nullptr, IDC_ARROW));
+	const CString cls = AfxRegisterWndClass(CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW, ::LoadCursor(nullptr, IDC_ARROW));
 	return CWnd::Create(cls, _T(""), WS_CHILD | WS_VISIBLE, CRect(0, 0, 0, 0), parent, id) != FALSE;
 }
 

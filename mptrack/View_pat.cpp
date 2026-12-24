@@ -458,6 +458,9 @@ void CViewPattern::SetModified(bool updateAllViews)
 	{
 		pModDoc->SetModified();
 		pModDoc->UpdateAllViews(this, PatternHint(m_nPattern).Data(), updateAllViews ? nullptr : this);
+		// Тот же паттерн может идти в песне следом и быть виден рядом тусклой копией: правка ячейки её не обновляет.
+		if((TrackerSettings::Instance().patternSetup & PatternSetup::ShowPrevNextPattern) && (m_nPattern == GetPrevPattern() || m_nPattern == GetNextPattern()))
+			InvalidatePattern();
 	}
 	CMainFrame::GetMainFrame()->NotifyAccessibilityUpdate(*this);
 }
@@ -1325,6 +1328,20 @@ void CViewPattern::StartRecordGroupDragging(const DragItem source)
 }
 
 
+// Нажатие на шапке кончилось без своего отпускания: кнопку отпустили в стороне или над углом, где меню нет.
+void CViewPattern::CancelHeaderPress()
+{
+	ResetRecordGroupDragging();
+	m_Status.reset(psShiftDragging);
+	m_bInItemRect = false;
+	if(m_nDragItem.IsValid())
+	{
+		m_nDragItem = {};
+		InvalidateRect(&m_rcDragItem, FALSE);
+	}
+}
+
+
 void CViewPattern::OnLButtonDown(UINT nFlags, CPoint point)
 {
 	const auto *modDoc = GetDocument();
@@ -1660,6 +1677,7 @@ void CViewPattern::OnRButtonDown(UINT flags, CPoint pt)
 		StartRecordGroupDragging(GetDragItem(pt, m_rcDragItem));
 		m_Status.set(psShiftDragging, (flags & MK_SHIFT) != 0);
 		m_bInItemRect = true;
+		InvalidateRect(&m_rcDragItem, FALSE);
 	}
 }
 
@@ -1670,7 +1688,10 @@ void CViewPattern::OnRButtonUp(UINT flags, CPoint pt)
 
 	// Too far left to get a ctx menu:
 	if(!modDoc || pt.x < m_szHeader.cx)
+	{
+		CancelHeaderPress();
 		return;
+	}
 
 	ResetRecordGroupDragging();
 	const CHANNELINDEX sourceChn = static_cast<CHANNELINDEX>(m_nDragItem.Value());
@@ -1906,6 +1927,11 @@ void CViewPattern::OnMouseMove(UINT nFlags, CPoint point)
 	const bool isDraggingRecordGroup = IsDraggingRecordGroup();
 	if(!m_Status[psDragging] && !isDraggingRecordGroup)
 		return;
+	if(isDraggingRecordGroup && !(nFlags & (MK_LBUTTON | MK_RBUTTON)))
+	{
+		CancelHeaderPress();
+		return;
+	}
 
 	// Drag&Drop actions
 	if(m_nDragItem.IsValid())
@@ -4402,6 +4428,7 @@ LRESULT CViewPattern::OnPlayerNotify(Notification *pnotify)
 			chnState.vuMeter = 0;
 		SetPlayCursor(PATTERNINDEX_INVALID, ROWINDEX_INVALID, 0);
 		HideGpu();
+		InvalidateRow();  // Без фокуса строка курсора подсвечена как играющая
 		InvalidateChannelsHeaders();
 	}
 
@@ -7017,7 +7044,7 @@ PATTERNINDEX CViewPattern::GetPrevPattern() const
 	{
 		const auto &order = Order();
 		const ORDERINDEX curOrder = GetCurrentOrder();
-		if(curOrder > 0 && m_nPattern == order[curOrder])
+		if(curOrder > 0 && curOrder < order.size() && m_nPattern == order[curOrder])
 		{
 			const ORDERINDEX nextOrder = order.GetPreviousOrderIgnoringSkips(curOrder);
 			const PATTERNINDEX nextPat = order[nextOrder];

@@ -476,7 +476,14 @@ void COptionsColors::OnDrawItem(int nIdCtl, LPDRAWITEMSTRUCT lpdis)
 
 	CRect rect = lpdis->rcItem;
 	HDC hdc = lpdis->hDC;
-	::DrawEdge(hdc, rect, BDR_SUNKENINNER, BF_RECT | BF_ADJUST);
+	if(DarkUI::Enabled())
+	{
+		::FrameRect(hdc, rect, DarkUI::Brush(COLOR_BTNSHADOW));
+		rect.DeflateRect(1, 1);
+	} else
+	{
+		::DrawEdge(hdc, rect, BDR_SUNKENINNER, BF_RECT | BF_ADJUST);
+	}
 	StretchDIBits(	hdc,
 					rect.left,
 					rect.top,
