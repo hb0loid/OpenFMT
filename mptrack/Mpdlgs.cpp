@@ -13,6 +13,7 @@
 #include "DialogBase.h"
 #include "dlg_misc.h"
 #include "ImageLists.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
@@ -1167,9 +1168,9 @@ void COptionsMixer::UpdateRamping()
 	m_CEditRampDown.GetWindowText(s);
 	settings.SetVolumeRampDownMicroseconds(mpt::parse<int32>(s));
 	s.Format(_T("%i samples at %i Hz"), (int)settings.GetVolumeRampUpSamples(), (int)settings.gdwMixingFreq);
-	m_CInfoRampUp.SetWindowText(s);
+	m_CInfoRampUp.SetWindowText(Lang::Tr(s));
 	s.Format(_T("%i samples at %i Hz"), (int)settings.GetVolumeRampDownSamples(), (int)settings.gdwMixingFreq);
-	m_CInfoRampDown.SetWindowText(s);
+	m_CInfoRampDown.SetWindowText(Lang::Tr(s));
 }
 
 

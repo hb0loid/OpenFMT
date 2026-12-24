@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "PianoRoll.h"
+#include "HighDPISupport.h"
 #include "Lang.h"
 #include "DarkUI.h"
 #include "FrameClock.h"
@@ -68,7 +69,8 @@ bool CPianoRollWnd::Open()
 	CString title = Lang::Tr(_T("Piano Roll - ")) + m_doc.GetTitle();
 	CRect frame;
 	CMainFrame::GetMainFrame()->GetWindowRect(frame);
-	const CRect rect(frame.left + 60, frame.top + 120, frame.left + 60 + std::max(800, frame.Width() * 3 / 4), frame.top + 120 + 420);
+	const auto scale = [](int size) { return HighDPISupport::ScalePixels(size, CMainFrame::GetMainFrame()->m_hWnd); };
+	const CRect rect(CPoint(frame.left + scale(60), frame.top + scale(120)), CSize(std::max(scale(800), frame.Width() * 3 / 4), scale(420)));
 	return CreateEx(WS_EX_TOOLWINDOW, cls, title, WS_OVERLAPPEDWINDOW | WS_HSCROLL | WS_VSCROLL | WS_VISIBLE, rect, CMainFrame::GetMainFrame(), 0) != FALSE;
 }
 

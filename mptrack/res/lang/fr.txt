@@ -7806,3 +7806,37 @@ Operator {} Level
 	Niveau de l'opérateur {}
 Value ({} to {}{}):
 	Valeur ({} à {}{}) :
+to
+	à
+Note: This EQ is applied to any and all of the modules that you load in OpenMPT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
+	Note : cet égaliseur agit sur tous les modules ouverts dans OpenFMT ; ses réglages sont globaux et non dans chaque fichier. Évitez donc de vous en servir pour produire : il ne doit corriger que les défauts de votre matériel audio.
+% of physical memory ({} MiB)
+	% de la mémoire ({} Mio)
+% of physical memory (disabled)
+	% de la mémoire (désactivé)
+no dither
+	sans dithering
+default dither
+	dithering par défaut
+{} bit dither
+	dithering {} bit
+A500 Filter
+	Filtre A500
+A1200 Filter
+	Filtre A1200
+User 1
+	Perso 1
+User 2
+	Perso 2
+User 3
+	Perso 3
+User 4
+	Perso 4
+(example: mySong.it.AutoSave.20050327.2343.it)
+	(exemple: mySong.it.AutoSave.20050327.2343.it)
+Flat
+	Plat
+{} Bit Floating Point PCM
+	{} bits, virgule flottante
+Reverb
+	Réverbération

@@ -7945,3 +7945,43 @@ Operator {} Level
 	Уровень оператора {}
 Value ({} to {}{}):
 	Значение (от {} до {}{}):
+to
+	по
+Note: This EQ is applied to any and all of the modules that you load in OpenMPT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
+	Внимание: этот эквалайзер действует на все модули, которые вы открываете; его настройки общие, а не свои у каждого файла. Поэтому не стоит пользоваться им при написании музыки. Он нужен, чтобы исправить недостатки вашей аппаратуры.
+% of physical memory ({} MiB)
+	% физической памяти ({} МиБ)
+% of physical memory (disabled)
+	% физической памяти (выключено)
+no dither
+	без дизеринга
+default dither
+	обычный дизеринг
+{} bit dither
+	дизеринг {} бита
+A500 Filter
+	Фильтр A500
+A1200 Filter
+	Фильтр A1200
+User 1
+	Свой 1
+User 2
+	Свой 2
+User 3
+	Свой 3
+User 4
+	Свой 4
+(example: mySong.it.AutoSave.20050327.2343.it)
+	(пример: mySong.it.AutoSave.20050327.2343.it)
+Flat
+	Ровно
+{} Bit Floating Point PCM
+	{} бита с плавающей точкой
+Reverb
+	Реверберация
+{}Hz
+	{} Гц
+{}kHz
+	{} кГц
+{}ms
+	{} мс

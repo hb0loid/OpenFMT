@@ -7837,3 +7837,37 @@ Operator {} Level
 	Pegel von Operator {}
 Value ({} to {}{}):
 	Wert ({} bis {}{}):
+to
+	bis
+Note: This EQ is applied to any and all of the modules that you load in OpenMPT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
+	Achtung: Dieser EQ wirkt auf alle Module, die in OpenFMT geladen werden. Er wird global gespeichert, nicht in der Datei. Er gehört also nicht in die Produktion, sondern soll nur Schwächen der eigenen Anlage ausgleichen.
+% of physical memory ({} MiB)
+	% des Arbeitsspeichers ({} MiB)
+% of physical memory (disabled)
+	% des Arbeitsspeichers (aus)
+no dither
+	kein Dithering
+default dither
+	Standard-Dithering
+{} bit dither
+	Dithering {} Bit
+A500 Filter
+	A500-Filter
+A1200 Filter
+	A1200-Filter
+User 1
+	Eigene 1
+User 2
+	Eigene 2
+User 3
+	Eigene 3
+User 4
+	Eigene 4
+(example: mySong.it.AutoSave.20050327.2343.it)
+	(Beispiel: mySong.it.AutoSave.20050327.2343.it)
+Flat
+	Linear
+{} Bit Floating Point PCM
+	{} Bit Gleitkomma
+Reverb
+	Hall

@@ -17,6 +17,7 @@
 #include "Mptrack.h"
 #include "Reporting.h"
 #include "resource.h"
+#include "Lang.h"
 #include "TempoSwingDialog.h"
 #include "TrackerSettings.h"
 #include "WindowMessages.h"
@@ -1579,7 +1580,7 @@ BOOL CEditHistoryDlg::OnInitDialog()
 	{
 		s = _T("No information available about the previous edit history of this module.");
 	}
-	SetDlgItemText(IDC_EDIT_HISTORY, s);
+	SetDlgItemText(IDC_EDIT_HISTORY, Lang::Tr(s));
 
 	// Total edit time
 	s.Empty();
