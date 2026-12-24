@@ -4402,6 +4402,7 @@ LRESULT CViewPattern::OnPlayerNotify(Notification *pnotify)
 			chnState.vuMeter = 0;
 		SetPlayCursor(PATTERNINDEX_INVALID, ROWINDEX_INVALID, 0);
 		HideGpu();
+		InvalidateRow();  // Без фокуса строка курсора подсвечена как играющая
 		InvalidateChannelsHeaders();
 	}
 

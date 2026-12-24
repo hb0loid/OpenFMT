@@ -11,6 +11,7 @@
 
 #include <QtGui/QInputMethodEvent>
 #include <QtGui/QKeyEvent>
+#include <QtGui/QPaintEngine>
 #include <QtGui/QWheelEvent>
 
 #include <algorithm>
@@ -180,6 +181,35 @@ void Blit(QPainter &p, QPoint at, const QImage &image, const QRect &part)
 	p.drawImage(at + place.topLeft() - part.topLeft(), image, place);
 }
 
+// Полотно окна на экран. Область даёт paintEvent, она уже обрезана по соседям, поэтому точки копируются прямо в картинку окна.
+static void ShowCanvas(QPainter &p, const QImage &image, const QRegion &region)
+{
+	QPaintEngine *engine = p.paintEngine();
+	QPaintDevice *device = engine && engine->type() == QPaintEngine::Raster ? engine->paintDevice() : nullptr;
+	const QTransform &matrix = p.deviceTransform();
+	const QImage *target = device && device->devType() == QInternal::Image && matrix.type() <= QTransform::TxTranslate ? static_cast<const QImage *>(device) : nullptr;
+	if(target && target->format() != QImage::Format_RGB32 && target->format() != QImage::Format_ARGB32_Premultiplied)
+		target = nullptr;
+	const QPoint shift(qRound(matrix.dx()), qRound(matrix.dy()));
+	for(const QRect &rect : region)
+	{
+		if(!target)
+		{
+			Blit(p, rect.topLeft(), image, rect);
+			continue;
+		}
+		const QRect to = (rect & image.rect()).translated(shift) & target->rect();
+		const int width = to.width();
+		for(int y = to.top(); y <= to.bottom(); y++)
+		{
+			const quint32 *from = reinterpret_cast<const quint32 *>(image.constScanLine(y - shift.y())) + (to.left() - shift.x());
+			quint32 *line = reinterpret_cast<quint32 *>(const_cast<uchar *>(target->constScanLine(y))) + to.left();
+			for(int x = 0; x < width; x++)
+				line[x] = from[x] | 0xFF000000u;
+		}
+	}
+}
+
 HDC MeasureDC()
 {
 	static ScratchDC *scratch = new ScratchDC(QSize(1, 1));
@@ -270,22 +300,24 @@ void Area::paintEvent(QPaintEvent *event)
 			return;
 		win->painter = nullptr;
 		if(win->canvas.Valid())
-			Blit(p, event->rect().topLeft(), win->canvas.Image(), event->rect());
+			ShowCanvas(p, win->canvas.Image(), exposed);
 		win->painting = false;
 		return;
 	}
 	if(!win->update.isEmpty())
 	{
+		win->begun = false;
 		Send(win, WM_PAINT);
 		if(!W(m_wnd))
 			return;
-		win->update = {};
+		// BeginPaint забрал старую область; что появилось после него, попросили во время рисования — это уже следующий раз
+		if(!win->begun)
+			win->update = {};
 	}
 	QPainter p(this);
 	if(win->canvas.Valid())
 	{
-		for(const QRect &rect : exposed)
-			Blit(p, rect.topLeft(), win->canvas.Image(), rect);
+		ShowCanvas(p, win->canvas.Image(), exposed);
 	} else
 	{
 		p.fillRect(event->rect(), SysColor(COLOR_BTNFACE));
@@ -316,10 +348,130 @@ void Outer::paintEvent(QPaintEvent *event)
 	{
 		QRegion frame(rect());
 		frame -= win->client;
-		for(const QRect &part : frame & event->region())
-			Blit(p, part.topLeft(), win->frameCanvas.Image(), part);
+		ShowCanvas(p, win->frameCanvas.Image(), frame & event->region());
 	}
 	win->painting = false;
+}
+
+// Qt выводит на экран один прямоугольник вокруг всего, что изменилось: индикатор вверху и строка состояния внизу
+// стоили бы целого окна на каждый кадр. Поэтому, как и в Windows, далёкие друг от друга окна рисуются порознь.
+namespace
+{
+
+struct Waiting
+{
+	QPointer<QWidget> widget;
+	QRegion region;
+};
+std::vector<Waiting> waiting;
+bool passPosted = false;
+constexpr auto PaintPass = static_cast<QEvent::Type>(QEvent::User + 2);
+
+qint64 AreaOf(const QRect &rect) { return static_cast<qint64>(rect.width()) * rect.height(); }
+
+}  // namespace
+
+void PaintNow()
+{
+	const std::vector<Waiting> list = std::exchange(waiting, {});
+	struct Group
+	{
+		QWidget *window;
+		QRect bounds;
+		qint64 area;
+		std::vector<size_t> items;
+	};
+	constexpr qint64 Slack = 60000;  // столько лишних точек стоят не дороже отдельного вывода
+	std::vector<Group> groups;
+	for(size_t i = 0; i < list.size(); i++)
+	{
+		QWidget *widget = list[i].widget;
+		if(!widget || !widget->isVisible())
+			continue;
+		QWidget *window = widget->window();
+		const QRect bounds = list[i].region.boundingRect().translated(widget->mapTo(window, QPoint()));
+		Group group{window, bounds, AreaOf(bounds), {i}};
+		for(size_t k = 0; k < groups.size();)
+		{
+			Group &other = groups[k];
+			const QRect both = other.bounds | group.bounds;
+			if(other.window != window || AreaOf(both) > other.area + group.area + Slack)
+			{
+				k++;
+				continue;
+			}
+			group.items.insert(group.items.begin(), other.items.begin(), other.items.end());
+			group.area = std::min(AreaOf(both), other.area + group.area);
+			group.bounds = both;
+			groups.erase(groups.begin() + k);
+			k = 0;
+		}
+		groups.push_back(std::move(group));
+	}
+	for(const Group &group : groups)
+	{
+		for(const size_t i : group.items)
+		{
+			QWidget *widget = list[i].widget;
+			if(!widget)
+				continue;
+			if(i == group.items.back())
+				widget->repaint(list[i].region);
+			else
+				widget->update(list[i].region);
+		}
+	}
+}
+
+namespace
+{
+
+class PaintPump : public QObject
+{
+protected:
+	void customEvent(QEvent *event) override
+	{
+		if(event->type() != PaintPass)
+			return;
+		passPosted = false;
+		PaintNow();
+	}
+};
+
+// Нарисованное заодно с соседями второй раз не нужно
+void Painted(QWidget *widget, const QRegion &region)
+{
+	for(size_t i = 0; i < waiting.size(); i++)
+	{
+		if(waiting[i].widget != widget)
+			continue;
+		waiting[i].region -= region;
+		if(waiting[i].region.isEmpty())
+			waiting.erase(waiting.begin() + i);
+		return;
+	}
+}
+
+}  // namespace
+
+void Repaint(QWidget *widget, const QRegion &region)
+{
+	// Спрятанное при показе рисуется целиком
+	if(!widget || !widget->isVisible())
+		return;
+	const QRegion part = region & widget->rect();
+	if(part.isEmpty())
+		return;
+	const auto entry = std::find_if(waiting.begin(), waiting.end(), [widget](const Waiting &other) { return other.widget == widget; });
+	if(entry != waiting.end())
+		entry->region += part;
+	else
+		waiting.push_back({widget, part});
+	if(passPosted)
+		return;
+	passPosted = true;
+	static PaintPump *pump = new PaintPump;
+	QCoreApplication::postEvent(pump, new QEvent(PaintPass), Qt::LowEventPriority);
 }
 
 void Invalidate(Win &win, const QRegion &region, bool erase)
@@ -332,14 +484,14 @@ void Invalidate(Win &win, const QRegion &region, bool erase)
 	win.update += part;
 	if(erase)
 		win.erase = true;
-	win.area->update(part);
+	Repaint(win.area, part);
 }
 
 void InvalidateAll(Win &win, bool erase, bool deep)
 {
 	Invalidate(win, QRect(QPoint(), win.client.size()), erase);
 	if(win.outer && win.outer != win.area)
-		win.outer->update();
+		Repaint(win.outer, win.outer->rect());
 	if(!deep)
 		return;
 	for(Win *child : win.children)
@@ -352,11 +504,11 @@ void InvalidateAll(Win &win, bool erase, bool deep)
 void RefreshFrame(Win &win)
 {
 	if(win.outer && win.outer != win.area)
-		win.outer->update();
+		Repaint(win.outer, win.outer->rect());
 	for(const ScrollState &state : win.scroll)
 	{
 		if(state.bar)
-			state.bar->update();
+			Repaint(state.bar, state.bar->rect());
 	}
 }
 
@@ -455,7 +607,7 @@ int WINAPI QS_ReleaseDC(HWND wnd, HDC dc)
 		const QRect drawn = (entry.frame ? win->frameCanvas : win->canvas).End();
 		QWidget *widget = entry.frame ? win->outer : win->area;
 		if(!drawn.isEmpty() && widget && !win->painting)
-			widget->update(drawn);
+			Repaint(widget, drawn);
 		return 1;
 	}
 	return IsFake(wnd) ? 0 : ::ReleaseDC(wnd, dc);
@@ -477,11 +629,17 @@ HDC WINAPI QS_BeginPaint(HWND wnd, LPPAINTSTRUCT paint)
 	if(!win)
 		return IsFake(wnd) ? nullptr : ::BeginPaint(wnd, paint);
 	*paint = {};
+	win->begun = true;
 	QRegion region = std::exchange(win->update, {});
 	const bool erase = std::exchange(win->erase, false);
 	const QRect all(QPoint(), win->client.size());
 	if(win->control)
-		region = all;  // элемент, который программа рисует сама
+	{
+		// Элемент, который программа рисует сама: полотно закрывает его целиком, и то, что под ним, рисовать незачем
+		region = all;
+		if(win->area && !win->area->testAttribute(Qt::WA_OpaquePaintEvent))
+			win->area->setAttribute(Qt::WA_OpaquePaintEvent);
+	}
 	win->canvas.Fit(win->client.size());
 	paint->hdc = win->canvas.Begin();
 	lent.push_back({wnd, paint->hdc, false, true, false, 0, region});
@@ -516,7 +674,7 @@ BOOL WINAPI QS_EndPaint(HWND wnd, const PAINTSTRUCT *paint)
 		{
 			const QRect drawn = win->canvas.End();
 			if(!win->painting && win->area && !drawn.isEmpty())
-				win->area->update(drawn);
+				Repaint(win->area, drawn);
 		}
 		return TRUE;
 	}
@@ -657,7 +815,7 @@ int WINAPI QS_ScrollWindowEx(HWND wnd, int dx, int dy, const RECT *rect, const R
 		win->update += waiting.translated(dx, dy) & bounds;
 	}
 	if(win->area)
-		win->area->update(bounds);
+		Repaint(win->area, bounds);
 	if(flags & SW_SCROLLCHILDREN)
 	{
 		const std::vector<Win *> children = win->children;
@@ -951,6 +1109,9 @@ bool HandleEvent(Win *win, QWidget *widget, QEvent *event, const std::function<b
 	Shared &g = G();
 	switch(event->type())
 	{
+	case QEvent::Paint:
+		Painted(widget, static_cast<QPaintEvent *>(event)->region());
+		return base(event);
 	case QEvent::MouseButtonPress: case QEvent::MouseButtonRelease: case QEvent::MouseButtonDblClick:
 		g.inputSeen = true;
 		event->accept();

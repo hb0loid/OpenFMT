@@ -345,7 +345,11 @@ public:
 	}
 
 	void StyleChanged(DWORD) override { ApplyStyle(); }
-	void EnabledChanged() override { UpdateColors(); }
+	void EnabledChanged() override
+	{
+		UpdateColors();
+		RefreshFrame(win);  // поля вокруг текста того же цвета
+	}
 
 	// Цвета спрашиваем у программы перед каждым рисованием: поле может сменить их в любой момент
 	void UpdateColors()
@@ -486,7 +490,7 @@ private:
 			state.pos = own->value();
 			state.enabled = own->maximum() > 0;
 			if(state.bar)
-				state.bar->update();
+				Repaint(state.bar, state.bar->rect());
 		};
 		if(m_wantScroll & WS_VSCROLL)
 			sync(SB_VERT, m_sheet->verticalScrollBar(), std::max(1, m_sheet->verticalScrollBar()->pageStep()));

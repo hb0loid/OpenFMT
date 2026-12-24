@@ -133,6 +133,7 @@ struct Win
 	bool alive = true;
 	bool captionActive = false;
 	bool painting = false;          // внутри paintEvent
+	bool begun = false;             // этот WM_PAINT дошёл до BeginPaint
 	bool erasing = false;
 	bool trackLeave = false;
 	bool subclassBusy = false;
@@ -259,6 +260,9 @@ void EnsureFrame(Win &win);
 QMargins NativeFrame(const Win &win);   // настоящая рамка окна верхнего уровня, вместе с невидимыми краями
 void CalcFrame(Win &win, bool messages);
 void Arrange(Win &win);             // виджеты — по местам
+void AddNativeArea(Win &win);       // область окна стала настоящим окном Windows
+void Repaint(QWidget *widget, const QRegion &region);  // вместо QWidget::update()
+void PaintNow();                    // всё, что ждёт перерисовки
 void TopResized(Win &win);
 void Invalidate(Win &win, const QRegion &region, bool erase);
 void InvalidateAll(Win &win, bool erase, bool deep);
@@ -337,6 +341,6 @@ private:
 	HGDIOBJ m_old = nullptr;
 };
 HDC MeasureDC();
-void Blit(QPainter &p, QPoint at, const QImage &image, const QRect &part);  // полотно GDI на экран
+void Blit(QPainter &p, QPoint at, const QImage &image, const QRect &part);  // картинка GDI в любое место
 
 }  // namespace qs

@@ -1592,6 +1592,9 @@ private:
 				return 0;
 			}
 			break;
+		case WM_ENABLE:
+			self->Refresh();  // заливка — как у поля
+			break;
 		case WM_NCDESTROY:
 			self->m_buddy = nullptr;
 			QS_RemoveWindowSubclass(wnd, BuddyProc, id);

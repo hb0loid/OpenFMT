@@ -106,6 +106,46 @@ void CalcFrame(Win &win, bool messages)
 		EnsureFrame(win);
 }
 
+// Настоящие окна внутри нарисованных (видеокарта, редакторы плагинов). Qt двигает такое окно
+// только вместе с ним самим, а сдвиг любого из родителей до него не доходит.
+static std::vector<HWND> nativeAreas;
+
+static void PlaceNative(const Win &win)
+{
+	QWindow *window = win.area ? win.area->windowHandle() : nullptr;
+	const QWidget *parent = window ? win.area->nativeParentWidget() : nullptr;
+	if(!parent)
+		return;
+	const QRect wanted(win.area->mapTo(parent, QPoint()), win.area->size());
+	if(!wanted.isEmpty() && window->geometry() != wanted)
+		window->setGeometry(wanted);
+}
+
+void AddNativeArea(Win &win)
+{
+	if(std::find(nativeAreas.begin(), nativeAreas.end(), win.hwnd) == nativeAreas.end())
+		nativeAreas.push_back(win.hwnd);
+	PlaceNative(win);
+}
+
+static void SyncNative(const Win &moved)
+{
+	for(size_t i = nativeAreas.size(); i-- > 0;)
+	{
+		const Win *win = W(nativeAreas[i]);
+		if(!win)
+		{
+			nativeAreas.erase(nativeAreas.begin() + i);
+			continue;
+		}
+		const Win *up = win;
+		while(up && up != &moved)
+			up = up->Child() ? up->parent : nullptr;
+		if(up)
+			PlaceNative(*win);
+	}
+}
+
 void Arrange(Win &win)
 {
 	if(!win.outer)
@@ -137,6 +177,8 @@ void Arrange(Win &win)
 		state.bar->raise();
 	}
 	LayoutMenuBar(win);
+	if(!nativeAreas.empty())
+		SyncNative(win);
 	if(win.control)
 		win.control->Resized();
 }
@@ -187,7 +229,15 @@ void TopResized(Win &win)
 	if(!moved)
 		pos.flags |= SWP_NOMOVE | NoClientMove;
 	if(newState)
+	{
 		pos.flags |= StateChanged;
+		// Уголок для мыши в строке состояния есть только у неразвёрнутого окна
+		for(const Win *child : win.children)
+		{
+			if(child->control && ClassIs(child, STATUSCLASSNAMEW))
+				child->control->Refresh();
+		}
+	}
 	Send(&win, WM_WINDOWPOSCHANGED, 0, reinterpret_cast<LPARAM>(&pos));
 }
 
@@ -218,6 +268,12 @@ void ChangeFocus(Win *win)
 		Send(old, WM_KILLFOCUS, reinterpret_cast<WPARAM>(newWnd));
 	if(win && g.focus == win && W(newWnd))
 		Send(win, WM_SETFOCUS, reinterpret_cast<WPARAM>(W(oldWnd) ? oldWnd : nullptr));
+	// Рамка поля с фокусом другого цвета
+	for(const HWND wnd : {oldWnd, newWnd})
+	{
+		if(Win *changed = W(wnd); changed && changed->control)
+			RefreshFrame(*changed);
+	}
 }
 
 void Activate(Win *top, bool mouse, bool native)
@@ -891,7 +947,7 @@ void RefreshBar(Win *win, int bar, const ScrollState &state)
 			win->control->Refresh();
 	} else if(state.bar)
 	{
-		state.bar->update();
+		Repaint(state.bar, state.bar->rect());
 	}
 }
 
@@ -1039,7 +1095,7 @@ BOOL WINAPI QS_EnableScrollBar(HWND wnd, UINT bar, UINT arrows)
 			continue;
 		win->scroll[which].enabled = arrows != ESB_DISABLE_BOTH;
 		if(win->scroll[which].bar)
-			win->scroll[which].bar->update();
+			Repaint(win->scroll[which].bar, win->scroll[which].bar->rect());
 	}
 	return TRUE;
 }

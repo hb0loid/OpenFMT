@@ -29,13 +29,13 @@ bool Control::Focused() const
 void Control::Refresh()
 {
 	if(win.area && win.redraw)
-		win.area->update();
+		Repaint(win.area, win.area->rect());
 }
 
 void Control::Refresh(const QRect &rect)
 {
 	if(win.area && win.redraw)
-		win.area->update(rect);
+		Repaint(win.area, rect);
 }
 
 LRESULT Control::Command(UINT code) const

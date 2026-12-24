@@ -9,11 +9,23 @@
 #include "stdafx.h"
 #include "GpuLayer.h"
 #include "GpuDevice.h"
+#include "NativeWindow.h"
 #include <dwmapi.h>
 
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxguid.lib")
+
+#ifdef OPENFMT_QT
+// Кадры слоя показывает видеокарта, поэтому его окно — настоящее, и спрашивает о нём другой поток
+#undef RegisterClass
+#undef RegisterClassW
+#undef CreateWindowExW
+#undef IsWindowVisible
+#undef IsIconic
+#undef GetAncestor
+#define RegisterClass RegisterClassW
+#endif
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -98,6 +110,9 @@ void GpuLayer::Stop()
 		m_thread.join();
 	if(m_window.m_hWnd)
 		m_window.DestroyWindow();
+#ifdef OPENFMT_QT
+	m_window.Detach();
+#endif
 	m_hwnd = nullptr;
 	m_shown = false;
 }
@@ -105,9 +120,6 @@ void GpuLayer::Stop()
 
 bool GpuLayer::Start(CWnd &parent, StreamClock &clock)
 {
-#ifdef OPENFMT_QT
-	m_failed = true;  // окно без видеокарты рисует себя само
-#endif
 	if(m_failed)
 		return false;
 	if(m_hwnd)
@@ -123,7 +135,12 @@ bool GpuLayer::Start(CWnd &parent, StreamClock &clock)
 	}();
 	CRect client;
 	parent.GetClientRect(&client);
-	if(!windowClass || !m_window.CreateEx(0, WindowClass, _T(""), WS_CHILD, client, &parent, 0))
+#ifdef OPENFMT_QT
+	const bool created = windowClass && m_window.Attach(::CreateWindowExW(WS_EX_NOPARENTNOTIFY, WindowClass, _T(""), WS_CHILD, 0, 0, client.Width(), client.Height(), NativeArea(parent.m_hWnd), nullptr, AfxGetInstanceHandle(), nullptr));
+#else
+	const bool created = windowClass && m_window.CreateEx(0, WindowClass, _T(""), WS_CHILD, client, &parent, 0);
+#endif
+	if(!created)
 	{
 		m_failed = true;
 		return false;
@@ -151,7 +168,13 @@ void GpuLayer::Show(bool show, bool defer)
 		m_window.SetWindowPos(&CWnd::wndTop, 0, 0, client.Width(), client.Height(), SWP_NOACTIVATE | SWP_SHOWWINDOW);
 	} else
 	{
+#ifdef OPENFMT_QT
+		// Открывшееся под настоящим окном Windows просит перерисовать сама, а под нарисованным — некому
+		if(m_window.ShowWindow(SW_HIDE))
+			m_window.GetParent()->Invalidate(FALSE);
+#else
 		m_window.ShowWindow(SW_HIDE);
+#endif
 	}
 	{
 		std::lock_guard<std::mutex> lock{m_mutex};

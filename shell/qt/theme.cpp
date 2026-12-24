@@ -383,6 +383,8 @@ void SetCues(bool show)
 				if(const Win *win = FromWidget(widget); win && win->control)
 					widget->update();
 			}
+			if(top->menuBar)
+				top->menuBar->update();
 		}
 	}
 }

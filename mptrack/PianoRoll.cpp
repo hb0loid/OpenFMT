@@ -1855,6 +1855,7 @@ void CPianoRollWnd::OnKeyDown(UINT ch, UINT rep, UINT flags)
 	if(ch == 'F')
 	{
 		m_follow = !m_follow;
+		Invalidate(FALSE);
 		return;
 	}
 	CWnd::OnKeyDown(ch, rep, flags);

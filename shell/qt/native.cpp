@@ -415,7 +415,9 @@ HWND WINAPI QS_NativeArea(HWND wnd)
 		return IsFake(wnd) ? nullptr : wnd;
 	win->area->setAttribute(Qt::WA_DontCreateNativeAncestors);
 	win->area->setAttribute(Qt::WA_NativeWindow);
-	return reinterpret_cast<HWND>(win->area->winId());
+	const HWND native = reinterpret_cast<HWND>(win->area->winId());
+	AddNativeArea(*win);
+	return native;
 }
 
 decltype(&QS_CreateWindowEx) qsCreateWindowEx = QS_CreateWindowEx;

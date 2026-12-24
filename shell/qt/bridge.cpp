@@ -8,6 +8,7 @@
 #include "qs.h"
 #include "widgets.h"
 
+#include <QtGui/QBackingStore>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QWheelEvent>
 
@@ -38,7 +39,7 @@ struct Request
 	wchar_t text[64];
 };
 
-enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate, OpNativeKey };
+enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate, OpNativeKey, OpStale };
 
 BYTE *memory = nullptr;
 
@@ -180,6 +181,36 @@ void Wheel(const Request &request)
 	QCoreApplication::sendEvent(widget, &event);
 }
 
+// Что нарисовано сейчас и что получается после полной перерисовки: разница — место, которое забыли обновить
+LRESULT Stale(Win *win)
+{
+	if(!win || win->Child() || !win->outer || !win->outer->isVisible())
+		return 0;
+	const HWND wnd = win->hwnd;
+	const auto settle = [] { PaintNow(); QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest); };
+	const auto copy = [wnd](size_t part) -> LRESULT
+	{
+		const Win *win = W(wnd);
+		QBackingStore *store = win && win->outer ? win->outer->backingStore() : nullptr;
+		QPaintDevice *device = store ? store->paintDevice() : nullptr;
+		if(!device || device->devType() != QInternal::Image)
+			return 0;
+		const QImage &image = *static_cast<const QImage *>(device);
+		const size_t line = static_cast<size_t>(image.width()) * 4, size = line * image.height();
+		if(image.depth() != 32 || size * 2 > MemorySize - sizeof(Request))
+			return 0;
+		for(int y = 0; y < image.height(); y++)
+			memcpy(memory + sizeof(Request) + part * size + y * line, image.constScanLine(y), line);
+		return MAKELRESULT(image.width(), image.height());
+	};
+	settle();
+	if(!copy(0))
+		return 0;
+	QS_RedrawWindow(wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+	settle();
+	return copy(1);
+}
+
 LRESULT Run(Request &request)
 {
 	const Depth depth;
@@ -206,6 +237,7 @@ LRESULT Run(Request &request)
 	case OpKey: Key(request); return 0;
 	case OpWheel: Wheel(request); return 0;
 	case OpNativeKey: NativeKey(request); return 0;
+	case OpStale: return Stale(W(reinterpret_cast<HWND>(request.wnd)));
 	case OpPicture:
 	{
 		QWidget *widget = nullptr;
