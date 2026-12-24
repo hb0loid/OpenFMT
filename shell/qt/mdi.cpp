@@ -531,12 +531,12 @@ BOOL WINAPI QS_TranslateMDISysAccel(HWND mdiClient, LPMSG msg)
 	ClientData *data = DataOf(mdiClient);
 	if(!data || !data->active || (msg->message != WM_KEYDOWN && msg->message != WM_SYSKEYDOWN) || !QS_IsWindowEnabled(data->active))
 		return FALSE;
-	if(::GetKeyState(VK_CONTROL) >= 0 || ::GetKeyState(VK_MENU) < 0)
+	if(QS_GetKeyState(VK_CONTROL) >= 0 || QS_GetKeyState(VK_MENU) < 0)
 		return FALSE;
 	WPARAM command = 0;
 	switch(msg->wParam)
 	{
-	case VK_F6: case VK_TAB: command = ::GetKeyState(VK_SHIFT) < 0 ? SC_PREVWINDOW : SC_NEXTWINDOW; break;
+	case VK_F6: case VK_TAB: command = QS_GetKeyState(VK_SHIFT) < 0 ? SC_PREVWINDOW : SC_NEXTWINDOW; break;
 	case VK_F4: case VK_RBUTTON:
 		if(!(QS_GetWindowLong(data->active, GWL_STYLE) & WS_SYSMENU))
 			return FALSE;

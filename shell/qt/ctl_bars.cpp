@@ -182,7 +182,7 @@ void ScrollBar::Press(QPoint point)
 		return;
 	const QRect thumb = Thumb(rect(), state, m_bar == SB_VERT);
 	// С Shift бегунок сразу прыгает под указатель
-	const bool jump = (part == SB_PAGEUP || part == SB_PAGEDOWN) && ::GetKeyState(VK_SHIFT) < 0;
+	const bool jump = (part == SB_PAGEUP || part == SB_PAGEDOWN) && QS_GetKeyState(VK_SHIFT) < 0;
 	if(jump)
 		part = SB_THUMBTRACK;
 	m_last = point;

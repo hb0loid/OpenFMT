@@ -38,7 +38,7 @@ struct Request
 	wchar_t text[64];
 };
 
-enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState };
+enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate };
 
 BYTE *memory = nullptr;
 
@@ -75,11 +75,30 @@ QWidget *WidgetAt(QPoint screen)
 QPointer<QWidget> pressed;
 Qt::MouseButtons buttons;
 
+// Что программа увидит, если спросит о клавишах сама
+Qt::KeyboardModifiers HoldKeys(const Request &request)
+{
+	const auto modifiers = static_cast<Qt::KeyboardModifiers>(static_cast<int>(request.flags));
+	BYTE *keys = G().keys;
+	keys[VK_SHIFT] = keys[VK_LSHIFT] = modifiers & Qt::ShiftModifier ? 0x80 : 0;
+	keys[VK_CONTROL] = keys[VK_LCONTROL] = modifiers & Qt::ControlModifier ? 0x80 : 0;
+	keys[VK_MENU] = keys[VK_LMENU] = modifiers & Qt::AltModifier ? 0x80 : 0;
+	return modifiers;
+}
+
+void HoldButtons()
+{
+	G().keys[VK_LBUTTON] = buttons & Qt::LeftButton ? 0x80 : 0;
+	G().keys[VK_RBUTTON] = buttons & Qt::RightButton ? 0x80 : 0;
+	G().keys[VK_MBUTTON] = buttons & Qt::MiddleButton ? 0x80 : 0;
+}
+
 void Mouse(const Request &request)
 {
 	const QPoint screen(request.x, request.y);
 	const auto button = static_cast<Qt::MouseButton>(request.button);
-	const auto modifiers = static_cast<Qt::KeyboardModifiers>(static_cast<int>(request.flags));
+	const Qt::KeyboardModifiers modifiers = HoldKeys(request);
+	G().cursor = {request.x, request.y};
 	QWidget *widget = QWidget::mouseGrabber() ? QWidget::mouseGrabber() : pressed ? pressed.data() : WidgetAt(screen);
 	if(!widget)
 		return;
@@ -95,6 +114,7 @@ void Mouse(const Request &request)
 	{
 		buttons &= ~Qt::MouseButtons(button);
 	}
+	HoldButtons();
 	QMouseEvent event(types[kind], widget->mapFromGlobal(QPointF(screen)), QPointF(screen), kind ? button : Qt::NoButton, buttons, modifiers);
 	event.setTimestamp(::GetTickCount());
 	if(kind == 2 && !buttons)
@@ -108,7 +128,8 @@ void Key(const Request &request)
 	QWidget *widget = QApplication::activePopupWidget() ? QApplication::activePopupWidget() : target ? target->area : nullptr;
 	if(!widget)
 		return;
-	const auto modifiers = static_cast<Qt::KeyboardModifiers>(static_cast<int>(request.flags));
+	const Qt::KeyboardModifiers modifiers = HoldKeys(request);
+	G().keys[request.message & 0xFF] = request.button ? 0 : 0x80;
 	const quint32 scan = ::MapVirtualKeyW(request.message, MAPVK_VK_TO_VSC);
 	QKeyEvent event(request.button ? QEvent::KeyRelease : QEvent::KeyPress, request.delta, modifiers, scan, request.message, 0, QString::fromWCharArray(request.text), false);
 	QCoreApplication::sendEvent(widget, &event);
@@ -117,10 +138,12 @@ void Key(const Request &request)
 void Wheel(const Request &request)
 {
 	const QPoint screen(request.x, request.y);
+	const Qt::KeyboardModifiers modifiers = HoldKeys(request);
+	G().cursor = {request.x, request.y};
 	QWidget *widget = WidgetAt(screen);
 	if(!widget)
 		return;
-	QWheelEvent event(widget->mapFromGlobal(QPointF(screen)), QPointF(screen), QPoint(), QPoint(0, request.delta), buttons, static_cast<Qt::KeyboardModifiers>(static_cast<int>(request.flags)), Qt::NoScrollPhase, false);
+	QWheelEvent event(widget->mapFromGlobal(QPointF(screen)), QPointF(screen), QPoint(), QPoint(0, request.delta), buttons, modifiers, Qt::NoScrollPhase, false);
 	QCoreApplication::sendEvent(widget, &event);
 }
 
@@ -165,10 +188,22 @@ LRESULT Run(Request &request)
 			memcpy(memory + sizeof(Request) + y * image.width() * 4, image.constScanLine(y), static_cast<size_t>(image.width()) * 4);
 		return MAKELRESULT(image.width(), image.height());
 	}
+	case OpActivate: return QS_SetForegroundWindow(reinterpret_cast<HWND>(request.wnd));
 	case OpState:
 		request.wnd = reinterpret_cast<quint64>(G().focus ? G().focus->hwnd : nullptr);
 		request.wParam = reinterpret_cast<quint64>(G().active ? G().active->hwnd : nullptr);
 		request.lParam = reinterpret_cast<quint64>(G().capture ? G().capture->hwnd : nullptr);
+		if(const QWidget *popup = QApplication::activePopupWidget())
+		{
+			const QPoint corner = popup->mapToGlobal(QPoint());
+			request.x = corner.x();
+			request.y = corner.y();
+			request.button = popup->width();
+			request.delta = popup->height();
+		} else
+		{
+			request.x = request.y = request.button = request.delta = 0;
+		}
 		return OpenMenus();
 	}
 	return -1;

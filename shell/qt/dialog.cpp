@@ -212,7 +212,7 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 		{
 			// Под указателем, но целиком на его экране
 			POINT mouse{};
-			::GetCursorPos(&mouse);
+			QS_GetCursorPos(&mouse);
 			::GetMonitorInfoW(::MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST), &monitor);
 			place.x = std::max(work.left, std::min<LONG>(mouse.x - width / 2, work.right - width));
 			place.y = std::max(work.top, std::min<LONG>(mouse.y - height / 2, work.bottom - height));
@@ -842,10 +842,10 @@ BOOL WINAPI QS_IsDialogMessage(HWND dialog, LPMSG msg)
 		case VK_TAB:
 			if(code & DLGC_WANTTAB)
 				break;
-			if(::GetKeyState(VK_CONTROL) < 0)
+			if(QS_GetKeyState(VK_CONTROL) < 0)
 				break;
 			SetCues(true);
-			QS_SendMessage(dialog, WM_NEXTDLGCTL, ::GetKeyState(VK_SHIFT) < 0, 0);
+			QS_SendMessage(dialog, WM_NEXTDLGCTL, QS_GetKeyState(VK_SHIFT) < 0, 0);
 			return TRUE;
 		case VK_RIGHT: case VK_DOWN: case VK_LEFT: case VK_UP:
 			if(!(code & DLGC_WANTARROWS))
@@ -1069,7 +1069,7 @@ int WINAPI QS_MessageBox(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type)
 	bool quit = false;
 	while(!state.done && QS_IsWindow(wnd))
 	{
-		if(!QS_GetMessage(&msg, nullptr, 0, 0))
+		if(!NextMessage(msg, wnd))
 		{
 			quit = true;
 			break;

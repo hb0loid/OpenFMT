@@ -67,10 +67,31 @@ bool Matches(const MSG &msg, HWND wnd, UINT first, UINT last)
 	return (!first && !last) || (msg.message >= first && msg.message <= last);
 }
 
+// Кто смотрит сообщение раньше окна: программа, а в окне-вопросе — только обход его кнопок
+bool Filtered(MSG &msg)
+{
+	const Shared &g = G();
+	if(g.systemLoop)
+		return g.loopDialog && QS_IsDialogMessage(g.loopDialog, &msg);
+	return g.preTranslate && g.preTranslate(&msg);
+}
+
+struct LoopScope
+{
+	LoopScope(bool system, HWND dialog) : oldSystem(std::exchange(G().systemLoop, system)), oldDialog(std::exchange(G().loopDialog, dialog)) {}
+	~LoopScope()
+	{
+		G().systemLoop = oldSystem;
+		G().loopDialog = oldDialog;
+	}
+	bool oldSystem;
+	HWND oldDialog;
+};
+
 void Dispatch(MSG &msg)
 {
 	const Depth depth;
-	if(G().preTranslate && msg.hwnd && G().preTranslate(&msg))
+	if(msg.hwnd && Filtered(msg))
 		return;
 	QS_TranslateMessage(&msg);
 	QS_DispatchMessage(&msg);
@@ -111,7 +132,7 @@ public:
 		if(type != "windows_generic_MSG")
 			return false;
 		MSG *msg = static_cast<MSG *>(message);
-		if(msg->message < WM_KEYFIRST || msg->message > WM_KEYLAST || !G().preTranslate || QWidget::find(reinterpret_cast<WId>(msg->hwnd)) || busy)
+		if(msg->message < WM_KEYFIRST || msg->message > WM_KEYLAST || !G().preTranslate || G().systemLoop || QWidget::find(reinterpret_cast<WId>(msg->hwnd)) || busy)
 			return false;
 		busy = true;
 		MSG copy = *msg;
@@ -152,7 +173,7 @@ bool TakeTimer(MSG &msg, HWND wnd, UINT first, UINT last, bool remove)
 		if(remove)
 			timer->due = false;
 		found.time = ::GetTickCount();
-		::GetCursorPos(&found.pt);
+		QS_GetCursorPos(&found.pt);
 		msg = found;
 		return true;
 	}
@@ -241,7 +262,7 @@ void Deliver(MSG &msg)
 	const QKeyEvent *savedKey = currentKey;
 	if(key && currentCall && currentCall->event && (currentCall->event->type() == QEvent::KeyPress || currentCall->event->type() == QEvent::KeyRelease))
 		currentKey = static_cast<const QKeyEvent *>(currentCall->event);
-	if(!G().preTranslate || !G().preTranslate(&msg))
+	if(!Filtered(msg))
 	{
 		QS_TranslateMessage(&msg);
 		QS_DispatchMessage(&msg);
@@ -294,7 +315,8 @@ void Init()
 			return;  // окно самого Qt: меню или список
 		if(!window)
 		{
-			if(QApplication::activePopupWidget())
+			// На скрытом столе Windows отнимает активность когда попало, проверкам это ни к чему
+			if(QApplication::activePopupWidget() || G().quiet)
 				return;
 			// Клавиатуру могло забрать окно плагина внутри нашего
 			for(HWND real = ::GetFocus(); real; real = ::GetParent(real))
@@ -361,7 +383,7 @@ BOOL WINAPI QS_PostMessage(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam)
 	msg.wParam = wParam;
 	msg.lParam = lParam;
 	msg.time = ::GetTickCount();
-	::GetCursorPos(&msg.pt);
+	QS_GetCursorPos(&msg.pt);
 	{
 		const std::lock_guard lock(queueLock);
 		if(queue.size() > 100000)
@@ -449,6 +471,7 @@ BOOL WINAPI QS_PeekMessage(LPMSG msg, HWND wnd, UINT first, UINT last, UINT remo
 {
 	if((wnd && !IsFake(wnd)) || ::GetCurrentThreadId() != G().thread)
 		return ::PeekMessageW(msg, wnd, first, last, remove);
+	const LoopScope scope(false, nullptr);
 	// Поиск определённого сообщения не должен запускать обработку ввода
 	const bool narrow = wnd || first || last || (HIWORD(remove) & QS_POSTMESSAGE);
 	if(!narrow && sinceEvents.elapsed() > 8)
@@ -464,10 +487,11 @@ BOOL WINAPI QS_PeekMessage(LPMSG msg, HWND wnd, UINT first, UINT last, UINT remo
 	return TakeTimer(*msg, wnd, first, last, (remove & PM_REMOVE) != 0);
 }
 
-BOOL WINAPI QS_GetMessage(LPMSG msg, HWND wnd, UINT first, UINT last)
+namespace
 {
-	if((wnd && !IsFake(wnd)) || ::GetCurrentThreadId() != G().thread)
-		return ::GetMessageW(msg, wnd, first, last);
+
+BOOL WaitMessage(LPMSG msg, HWND wnd, UINT first, UINT last)
+{
 	Shared &g = G();
 	if(sinceEvents.elapsed() > 8)
 		ProcessEvents(QEventLoop::AllEvents);
@@ -492,6 +516,22 @@ BOOL WINAPI QS_GetMessage(LPMSG msg, HWND wnd, UINT first, UINT last)
 			return TRUE;
 		}
 	}
+}
+
+}  // namespace
+
+bool qs::NextMessage(MSG &msg, HWND dialog)
+{
+	const LoopScope scope(true, dialog);
+	return WaitMessage(&msg, nullptr, 0, 0) != FALSE;
+}
+
+BOOL WINAPI QS_GetMessage(LPMSG msg, HWND wnd, UINT first, UINT last)
+{
+	if((wnd && !IsFake(wnd)) || ::GetCurrentThreadId() != G().thread)
+		return ::GetMessageW(msg, wnd, first, last);
+	const LoopScope scope(false, nullptr);
+	return WaitMessage(msg, wnd, first, last);
 }
 
 LRESULT WINAPI QS_DispatchMessage(const MSG *msg)
@@ -522,7 +562,7 @@ BOOL WINAPI QS_TranslateMessage(const MSG *msg)
 	} else
 	{
 		BYTE keys[256]{};
-		::GetKeyboardState(keys);
+		QS_GetKeyboardState(keys);
 		wchar_t buffer[8]{};
 		// Флаг 4: не трогать состояние мёртвых клавиш
 		const int count = ::ToUnicodeEx(static_cast<UINT>(msg->wParam), (msg->lParam >> 16) & 0xFF, keys, buffer, 8, 4, ::GetKeyboardLayout(0));
@@ -550,7 +590,7 @@ int WINAPI QS_TranslateAccelerator(HWND wnd, HACCEL table, LPMSG msg)
 		return 0;
 	std::vector<ACCEL> list(::CopyAcceleratorTableW(table, nullptr, 0));
 	::CopyAcceleratorTableW(table, list.data(), static_cast<int>(list.size()));
-	const BYTE modifiers = static_cast<BYTE>((::GetKeyState(VK_CONTROL) < 0 ? FCONTROL : 0) | (::GetKeyState(VK_MENU) < 0 ? FALT : 0) | (::GetKeyState(VK_SHIFT) < 0 ? FSHIFT : 0));
+	const BYTE modifiers = static_cast<BYTE>((QS_GetKeyState(VK_CONTROL) < 0 ? FCONTROL : 0) | (QS_GetKeyState(VK_MENU) < 0 ? FALT : 0) | (QS_GetKeyState(VK_SHIFT) < 0 ? FSHIFT : 0));
 	for(const ACCEL &entry : list)
 	{
 		const bool keyDown = msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN;

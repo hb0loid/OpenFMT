@@ -173,7 +173,19 @@ BOOL WINAPI QS_GetMenuItemRect(HWND wnd, HMENU menu, UINT item, LPRECT rect);
 // мышь и прочее
 BOOL WINAPI QS_TrackMouseEvent(LPTRACKMOUSEEVENT track);
 HCURSOR WINAPI QS_SetCursor(HCURSOR cursor);
+HINSTANCE WINAPI QS_ShellExecute(HWND wnd, LPCWSTR verb, LPCWSTR file, LPCWSTR parameters, LPCWSTR directory, int show);
+int WINAPI QS_SHFileOperation(LPSHFILEOPSTRUCTW operation);
+SHORT WINAPI QS_GetKeyState(int key);
+SHORT WINAPI QS_GetAsyncKeyState(int key);
+BOOL WINAPI QS_GetKeyboardState(PBYTE state);
+BOOL WINAPI QS_GetCursorPos(LPPOINT point);
+UINT WINAPI QS_SendInput(UINT count, LPINPUT input, int size);
 BOOL WINAPI QS_OpenClipboard(HWND owner);
+BOOL WINAPI QS_CloseClipboard();
+BOOL WINAPI QS_EmptyClipboard();
+HANDLE WINAPI QS_SetClipboardData(UINT format, HANDLE data);
+HANDLE WINAPI QS_GetClipboardData(UINT format);
+BOOL WINAPI QS_IsClipboardFormatAvailable(UINT format);
 HRESULT WINAPI QS_RegisterDragDrop(HWND wnd, LPDROPTARGET target);
 HRESULT WINAPI QS_RevokeDragDrop(HWND wnd);
 void WINAPI QS_DragAcceptFiles(HWND wnd, BOOL accept);
@@ -588,8 +600,36 @@ bool WINAPI QS_HookFunction(const char *name, void *hook, void **original);
 #define TrackMouseEvent QS_TrackMouseEvent
 #undef SetCursor
 #define SetCursor QS_SetCursor
+#undef ShellExecute
+#define ShellExecute QS_ShellExecute
+#undef ShellExecuteW
+#define ShellExecuteW QS_ShellExecute
+#undef SHFileOperation
+#define SHFileOperation QS_SHFileOperation
+#undef SHFileOperationW
+#define SHFileOperationW QS_SHFileOperation
+#undef GetKeyState
+#define GetKeyState QS_GetKeyState
+#undef GetAsyncKeyState
+#define GetAsyncKeyState QS_GetAsyncKeyState
+#undef GetKeyboardState
+#define GetKeyboardState QS_GetKeyboardState
+#undef GetCursorPos
+#define GetCursorPos QS_GetCursorPos
+#undef SendInput
+#define SendInput QS_SendInput
 #undef OpenClipboard
 #define OpenClipboard QS_OpenClipboard
+#undef CloseClipboard
+#define CloseClipboard QS_CloseClipboard
+#undef EmptyClipboard
+#define EmptyClipboard QS_EmptyClipboard
+#undef SetClipboardData
+#define SetClipboardData QS_SetClipboardData
+#undef GetClipboardData
+#define GetClipboardData QS_GetClipboardData
+#undef IsClipboardFormatAvailable
+#define IsClipboardFormatAvailable QS_IsClipboardFormatAvailable
 #undef RegisterDragDrop
 #define RegisterDragDrop QS_RegisterDragDrop
 #undef RevokeDragDrop

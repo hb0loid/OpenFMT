@@ -212,7 +212,11 @@ struct Shared
 	int modal = 0;                  // вложенность системных диалогов
 	bool inputSeen = false;
 	BOOL (*preTranslate)(MSG *) = nullptr;
+	bool systemLoop = false;        // сообщения разбирает цикл окна-вопроса, а не программа: её клавиши молчат
+	HWND loopDialog = nullptr;      // чьё это окно
 	bool quiet = false;             // проверки: ни одного окна на экране автора
+	POINT cursor{};                 // на проверках мышь и клавиши свои, настоящими занят автор
+	BYTE keys[256] = {};
 };
 
 Shared &G();
@@ -228,6 +232,7 @@ bool ClassIs(const Win *win, const wchar_t *name);
 LRESULT Send(Win *win, UINT message, WPARAM wParam = 0, LPARAM lParam = 0);
 void Deliver(MSG &msg);             // ввод от Qt: фильтры программы, затем окно
 bool TakeMessage(MSG &msg, HWND wnd, UINT first, UINT last, bool remove);
+bool NextMessage(MSG &msg, HWND dialog);   // для циклов, которые в Windows крутит она сама
 void DrainQueue();
 void PurgeQueue(HWND wnd);
 void ReleaseDead();
@@ -276,6 +281,8 @@ void NativeReady(Win &win);         // у окна верхнего уровня
 void ThemeTitle(Win &win);
 int OpenMenus();                    // сколько меню сейчас открыто
 void OpenBridge();                  // окно для проверок; в обычной работе его нет
+void SetClipboardText(HWND owner, const std::wstring &text);
+std::wstring ClipboardText(HWND owner);
 void Log(const char *format, ...);  // пишет только в проверках, в файл shell.log
 
 // Меню

@@ -928,7 +928,7 @@ bool KeyEvent(Win *win, QKeyEvent *event, const std::function<bool(QEvent *)> &b
 		flags |= KF_REPEAT << 16;
 	msg.lParam = static_cast<LPARAM>(flags);
 	msg.time = static_cast<DWORD>(event->timestamp());
-	::GetCursorPos(&msg.pt);
+	QS_GetCursorPos(&msg.pt);
 	NativeCall call{target, event, target == win ? base : std::function<bool(QEvent *)>(), msg};
 	call.outer = currentCall;
 	currentCall = &call;

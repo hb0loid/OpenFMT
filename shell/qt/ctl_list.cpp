@@ -473,7 +473,7 @@ private:
 		}
 		m_drag = true;
 		QS_SetCapture(win.hwnd);
-		const bool shift = ::GetKeyState(VK_SHIFT) < 0, ctrl = ::GetKeyState(VK_CONTROL) < 0;
+		const bool shift = QS_GetKeyState(VK_SHIFT) < 0, ctrl = QS_GetKeyState(VK_CONTROL) < 0;
 		if(Extended())
 		{
 			if(shift)
@@ -552,7 +552,7 @@ private:
 				return;
 			}
 		}
-		const bool shift = ::GetKeyState(VK_SHIFT) < 0;
+		const bool shift = QS_GetKeyState(VK_SHIFT) < 0;
 		const int current = std::max(0, m_current);
 		switch(key)
 		{

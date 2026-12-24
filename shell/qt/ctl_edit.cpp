@@ -9,9 +9,9 @@
 
 #include "controls.h"
 
-#include <QtGui/QClipboard>
 #include <QtGui/QTextBlock>
 #include <QtGui/QTextDocument>
+#include <QtGui/QTextDocumentFragment>
 #include <QtGui/QTextDocumentFragment>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
@@ -131,7 +131,7 @@ public:
 			{
 				// Все клавиши — тексту, кроме тех, которыми пользуются в диалоге: Tab, Esc и ненужный полю Enter
 				const auto *msg = reinterpret_cast<const MSG *>(lParam);
-				const bool dialogs = msg && msg->message == WM_KEYDOWN && (msg->wParam == VK_ESCAPE || (msg->wParam == VK_TAB && ::GetKeyState(VK_CONTROL) >= 0) || (msg->wParam == VK_RETURN && !(win.style & ES_WANTRETURN)));
+				const bool dialogs = msg && msg->message == WM_KEYDOWN && (msg->wParam == VK_ESCAPE || (msg->wParam == VK_TAB && QS_GetKeyState(VK_CONTROL) >= 0) || (msg->wParam == VK_RETURN && !(win.style & ES_WANTRETURN)));
 				if(!dialogs)
 					code |= DLGC_WANTALLKEYS;
 			}
@@ -214,7 +214,7 @@ public:
 		case WM_COPY: Copy(); return 0;
 		case WM_PASTE:
 			if(!ReadOnly())
-				Insert(WS(QGuiApplication::clipboard()->text()));
+				Insert(ClipboardText(win.hwnd));
 			return 0;
 		case WM_CLEAR: if(!ReadOnly()) Replace(L"", true); return 0;
 		case WM_UNDO: case EM_UNDO:
@@ -618,17 +618,17 @@ private:
 	void Copy() const
 	{
 		if(m_line && m_line->hasSelectedText() && m_line->echoMode() == QLineEdit::Normal)
-			m_line->copy();
-		else if(m_sheet)
-			m_sheet->copy();
+			SetClipboardText(win.hwnd, WS(m_line->selectedText()));
+		else if(m_sheet && m_sheet->textCursor().hasSelection())
+			SetClipboardText(win.hwnd, WS(m_sheet->textCursor().selection().toPlainText().replace(QLatin1Char('\n'), QLatin1String("\r\n"))));
 	}
 
 	static Qt::KeyboardModifiers Modifiers()
 	{
 		Qt::KeyboardModifiers modifiers;
-		if(::GetKeyState(VK_SHIFT) < 0) modifiers |= Qt::ShiftModifier;
-		if(::GetKeyState(VK_CONTROL) < 0) modifiers |= Qt::ControlModifier;
-		if(::GetKeyState(VK_MENU) < 0) modifiers |= Qt::AltModifier;
+		if(QS_GetKeyState(VK_SHIFT) < 0) modifiers |= Qt::ShiftModifier;
+		if(QS_GetKeyState(VK_CONTROL) < 0) modifiers |= Qt::ControlModifier;
+		if(QS_GetKeyState(VK_MENU) < 0) modifiers |= Qt::AltModifier;
 		return modifiers;
 	}
 
@@ -657,10 +657,10 @@ private:
 		case VK_NEXT: code = Qt::Key_PageDown; break;
 		case VK_DELETE: code = Qt::Key_Delete; break;
 		case VK_INSERT:
-			if(::GetKeyState(VK_SHIFT) < 0)
-				Proc(WM_PASTE, 0, 0);
-			else if(::GetKeyState(VK_CONTROL) < 0)
-				Proc(WM_COPY, 0, 0);
+			if(QS_GetKeyState(VK_SHIFT) < 0)
+				QS_SendMessage(win.hwnd, WM_PASTE, 0, 0);
+			else if(QS_GetKeyState(VK_CONTROL) < 0)
+				QS_SendMessage(win.hwnd, WM_COPY, 0, 0);
 			return;
 		default: return;
 		}
@@ -671,7 +671,7 @@ private:
 		const Qt::KeyboardModifiers modifiers = Modifiers();
 		if(code == Qt::Key_Delete && (modifiers & Qt::ShiftModifier))
 		{
-			Proc(WM_CUT, 0, 0);
+			QS_SendMessage(win.hwnd, WM_CUT, 0, 0);
 			return;
 		}
 		QKeyEvent event(QEvent::KeyPress, code, modifiers);
@@ -683,10 +683,10 @@ private:
 		switch(c)
 		{
 		case 1: Select(0, -1); return;               // Ctrl+A
-		case 3: Proc(WM_COPY, 0, 0); return;
-		case 22: Proc(WM_PASTE, 0, 0); return;
-		case 24: Proc(WM_CUT, 0, 0); return;
-		case 26: Proc(WM_UNDO, 0, 0); return;
+		case 3: QS_SendMessage(win.hwnd, WM_COPY, 0, 0); return;
+		case 22: QS_SendMessage(win.hwnd, WM_PASTE, 0, 0); return;
+		case 24: QS_SendMessage(win.hwnd, WM_CUT, 0, 0); return;
+		case 26: QS_SendMessage(win.hwnd, WM_UNDO, 0, 0); return;
 		case 25:
 			if(m_line)
 				m_line->redo();
@@ -740,7 +740,7 @@ private:
 		::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 		add(2, L"Cu&t\tCtrl+X", L"&Вырезать\tCtrl+X", editable && selected);
 		add(3, L"&Copy\tCtrl+C", L"&Копировать\tCtrl+C", selected);
-		add(4, L"&Paste\tCtrl+V", L"Вст&авить\tCtrl+V", editable && ::IsClipboardFormatAvailable(CF_UNICODETEXT));
+		add(4, L"&Paste\tCtrl+V", L"Вст&авить\tCtrl+V", editable && QS_IsClipboardFormatAvailable(CF_UNICODETEXT));
 		add(5, L"&Delete", L"&Удалить", editable && selected);
 		::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 		add(6, L"Select &All\tCtrl+A", L"В&ыделить всё\tCtrl+A", !Text().empty());

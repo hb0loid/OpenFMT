@@ -591,10 +591,10 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 			Send(win, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(wnd), -1);
 		return 0;
 	case WM_SYSKEYDOWN:
-		altAlone = (wParam == VK_MENU || (wParam == VK_F10 && ::GetKeyState(VK_SHIFT) >= 0)) && !(HIWORD(lParam) & KF_REPEAT);
-		if(wParam == VK_F4 && ::GetKeyState(VK_MENU) < 0)
+		altAlone = (wParam == VK_MENU || (wParam == VK_F10 && QS_GetKeyState(VK_SHIFT) >= 0)) && !(HIWORD(lParam) & KF_REPEAT);
+		if(wParam == VK_F4 && QS_GetKeyState(VK_MENU) < 0)
 			QS_PostMessage(win->Top()->hwnd, WM_SYSCOMMAND, SC_CLOSE, 0);
-		else if(wParam == VK_F10 && ::GetKeyState(VK_SHIFT) < 0)
+		else if(wParam == VK_F10 && QS_GetKeyState(VK_SHIFT) < 0)
 			Send(win, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(wnd), -1);
 		else if(wParam == VK_ESCAPE || wParam == VK_TAB)
 			altAlone = false;

@@ -243,7 +243,155 @@ void WINAPI QS_DragAcceptFiles(HWND wnd, BOOL accept)
 		::DragAcceptFiles(wnd, accept);
 }
 
-BOOL WINAPI QS_OpenClipboard(HWND owner) { return ::OpenClipboard(QS_NativeWindow(owner)); }
+// На проверках ни чужих программ, ни действий с файлами: рядом работает автор
+HINSTANCE WINAPI QS_ShellExecute(HWND wnd, LPCWSTR verb, LPCWSTR file, LPCWSTR parameters, LPCWSTR directory, int show)
+{
+	if(G().quiet)
+	{
+		Log("ShellExecute %ls %ls", file ? file : L"", parameters ? parameters : L"");
+		return reinterpret_cast<HINSTANCE>(static_cast<INT_PTR>(42));
+	}
+	return ::ShellExecuteW(QS_NativeWindow(wnd), verb, file, parameters, directory, show);
+}
+
+int WINAPI QS_SHFileOperation(LPSHFILEOPSTRUCTW operation)
+{
+	SHFILEOPSTRUCTW own = *operation;
+	own.hwnd = QS_NativeWindow(own.hwnd);
+	if(G().quiet)
+	{
+		Log("SHFileOperation %u %ls", own.wFunc, own.pFrom ? own.pFrom : L"");
+		return ERROR_CANCELLED;
+	}
+	const int result = ::SHFileOperationW(&own);
+	operation->fAnyOperationsAborted = own.fAnyOperationsAborted;
+	return result;
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Клавиши и мышь. На проверках их нажимает мост (bridge.cpp).
+
+SHORT WINAPI QS_GetKeyState(int key) { return G().quiet ? static_cast<SHORT>(G().keys[key & 0xFF] & 0x80 ? 0x8000 : 0) : ::GetKeyState(key); }
+SHORT WINAPI QS_GetAsyncKeyState(int key) { return G().quiet ? QS_GetKeyState(key) : ::GetAsyncKeyState(key); }
+
+BOOL WINAPI QS_GetKeyboardState(PBYTE state)
+{
+	if(!G().quiet)
+		return ::GetKeyboardState(state);
+	std::copy(std::begin(G().keys), std::end(G().keys), state);
+	return TRUE;
+}
+
+BOOL WINAPI QS_GetCursorPos(LPPOINT point)
+{
+	if(!G().quiet)
+		return ::GetCursorPos(point);
+	*point = G().cursor;
+	return TRUE;
+}
+
+UINT WINAPI QS_SendInput(UINT count, LPINPUT input, int size) { return G().quiet ? count : ::SendInput(count, input, size); }
+
+/////////////////////////////////////////////////////////////////////////////
+// Буфер обмена. На проверках у каждой копии он свой: буфер автора не трогаем.
+
+namespace
+{
+
+std::map<UINT, HANDLE> ownClipboard;
+
+}  // namespace
+
+BOOL WINAPI QS_OpenClipboard(HWND owner) { return G().quiet || ::OpenClipboard(QS_NativeWindow(owner)); }
+BOOL WINAPI QS_CloseClipboard() { return G().quiet || ::CloseClipboard(); }
+
+BOOL WINAPI QS_EmptyClipboard()
+{
+	if(!G().quiet)
+		return ::EmptyClipboard();
+	for(const auto &[format, data] : ownClipboard)
+		::GlobalFree(data);
+	ownClipboard.clear();
+	return TRUE;
+}
+
+HANDLE WINAPI QS_SetClipboardData(UINT format, HANDLE data)
+{
+	if(!G().quiet)
+		return ::SetClipboardData(format, data);
+	if(const auto old = ownClipboard.find(format); old != ownClipboard.end() && old->second != data)
+		::GlobalFree(old->second);
+	ownClipboard[format] = data;
+	return data;
+}
+
+HANDLE WINAPI QS_GetClipboardData(UINT format)
+{
+	if(!G().quiet)
+		return ::GetClipboardData(format);
+	if(const auto found = ownClipboard.find(format); found != ownClipboard.end())
+		return found->second;
+	// Текст одного вида Windows сама переводит в другой
+	const auto other = ownClipboard.find(format == CF_UNICODETEXT ? CF_TEXT : CF_UNICODETEXT);
+	if((format != CF_TEXT && format != CF_UNICODETEXT) || other == ownClipboard.end())
+		return nullptr;
+	const void *source = ::GlobalLock(other->second);
+	HGLOBAL made = nullptr;
+	if(format == CF_UNICODETEXT)
+	{
+		const int size = ::MultiByteToWideChar(CP_ACP, 0, static_cast<const char *>(source), -1, nullptr, 0);
+		made = ::GlobalAlloc(GMEM_MOVEABLE, static_cast<size_t>(size) * sizeof(wchar_t));
+		::MultiByteToWideChar(CP_ACP, 0, static_cast<const char *>(source), -1, static_cast<wchar_t *>(::GlobalLock(made)), size);
+	} else
+	{
+		const int size = ::WideCharToMultiByte(CP_ACP, 0, static_cast<const wchar_t *>(source), -1, nullptr, 0, nullptr, nullptr);
+		made = ::GlobalAlloc(GMEM_MOVEABLE, static_cast<size_t>(size));
+		::WideCharToMultiByte(CP_ACP, 0, static_cast<const wchar_t *>(source), -1, static_cast<char *>(::GlobalLock(made)), size, nullptr, nullptr);
+	}
+	::GlobalUnlock(made);
+	::GlobalUnlock(other->second);
+	return ownClipboard[format] = made;
+}
+
+BOOL WINAPI QS_IsClipboardFormatAvailable(UINT format)
+{
+	if(!G().quiet)
+		return ::IsClipboardFormatAvailable(format);
+	return ownClipboard.count(format) || ((format == CF_TEXT || format == CF_UNICODETEXT) && (ownClipboard.count(CF_TEXT) || ownClipboard.count(CF_UNICODETEXT)));
+}
+
+namespace qs
+{
+
+void SetClipboardText(HWND owner, const std::wstring &text)
+{
+	if(!QS_OpenClipboard(owner))
+		return;
+	QS_EmptyClipboard();
+	const size_t size = (text.size() + 1) * sizeof(wchar_t);
+	const HGLOBAL data = ::GlobalAlloc(GMEM_MOVEABLE, size);
+	std::memcpy(::GlobalLock(data), text.c_str(), size);
+	::GlobalUnlock(data);
+	QS_SetClipboardData(CF_UNICODETEXT, data);
+	QS_CloseClipboard();
+}
+
+std::wstring ClipboardText(HWND owner)
+{
+	std::wstring text;
+	if(!QS_OpenClipboard(owner))
+		return text;
+	if(const HANDLE data = QS_GetClipboardData(CF_UNICODETEXT))
+	{
+		if(const auto *source = static_cast<const wchar_t *>(::GlobalLock(data)))
+			text.assign(source, ::wcsnlen(source, ::GlobalSize(data) / sizeof(wchar_t)));
+		::GlobalUnlock(data);
+	}
+	QS_CloseClipboard();
+	return text;
+}
+
+}  // namespace qs
 
 // Настоящее окно верхнего уровня, внутри которого лежит наше
 HWND WINAPI QS_NativeWindow(HWND wnd)

@@ -1208,7 +1208,7 @@ private:
 				SendClick(twice ? NM_DBLCLK : NM_CLICK, point);
 			return;
 		}
-		const bool shift = ::GetKeyState(VK_SHIFT) < 0, ctrl = ::GetKeyState(VK_CONTROL) < 0, multi = !(win.style & LVS_SINGLESEL);
+		const bool shift = QS_GetKeyState(VK_SHIFT) < 0, ctrl = QS_GetKeyState(VK_CONTROL) < 0, multi = !(win.style & LVS_SINGLESEL);
 		const bool wasSelected = item >= 0 && (m_items[item].state & LVIS_SELECTED), wasFocus = item >= 0 && item == m_focus;
 		if(item < 0)
 		{
@@ -1242,7 +1242,7 @@ private:
 		{
 			QTimer::singleShot(static_cast<int>(::GetDoubleClickTime()), G().pump, [wnd, item, asked = ++m_editAsked]
 			{
-				if(Win *target = W(wnd); target && G().focus == target && ::GetKeyState(VK_LBUTTON) >= 0)
+				if(Win *target = W(wnd); target && G().focus == target && QS_GetKeyState(VK_LBUTTON) >= 0)
 				{
 					auto *self = static_cast<ListView *>(target->control.get());
 					if(self->m_editAsked == asked && self->m_focus == item && !self->m_edit.edit)
@@ -1264,7 +1264,7 @@ private:
 			return;
 		item = std::clamp(item, 0, static_cast<int>(m_items.size()) - 1);
 		const HWND wnd = win.hwnd;
-		if(!(win.style & LVS_SINGLESEL) && ::GetKeyState(VK_SHIFT) < 0)
+		if(!(win.style & LVS_SINGLESEL) && QS_GetKeyState(VK_SHIFT) < 0)
 		{
 			SelectRange(std::max(0, m_mark), item);
 		} else
