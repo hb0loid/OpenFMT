@@ -1,0 +1,673 @@
+/*
+ * theme.cpp
+ * ---------
+ * Purpose: Colours, fonts, pictures and shapes shared by all controls of the layer.
+ * Authors: OpenFMT
+ */
+
+#include "theme.h"
+
+#include <QtGui/QFontMetrics>
+#include <QtGui/QPixmapCache>
+#include <QtWidgets/QProxyStyle>
+#include <QtWidgets/QStyleFactory>
+#include <QtWidgets/QStyleOption>
+#include <QtWidgets/QMenu>
+
+#include <algorithm>
+
+namespace qs
+{
+
+/////////////////////////////////////////////////////////////////////////////
+// Conversions
+
+QColor ColorOf(COLORREF color) { return QColor(GetRValue(color), GetGValue(color), GetBValue(color)); }
+
+QColor SysColor(int index) { return ColorOf(::GetSysColor(index)); }
+
+QRegion RegionOf(HRGN region)
+{
+	const DWORD size = ::GetRegionData(region, 0, nullptr);
+	if(!size)
+		return {};
+	std::vector<BYTE> buffer(size);
+	auto *data = reinterpret_cast<RGNDATA *>(buffer.data());
+	::GetRegionData(region, size, data);
+	const RECT *rects = reinterpret_cast<const RECT *>(data->Buffer);
+	QList<QRect> list;
+	list.reserve(data->rdh.nCount);
+	for(DWORD i = 0; i < data->rdh.nCount; i++)
+		list.push_back(Q(rects[i]));
+	QRegion result;
+	result.setRects(list);
+	return result;
+}
+
+HRGN MakeRgn(const QRegion &region)
+{
+	const HRGN result = ::CreateRectRgn(0, 0, 0, 0);
+	for(const QRect &rect : region)
+	{
+		const HRGN part = ::CreateRectRgn(rect.left(), rect.top(), rect.left() + rect.width(), rect.top() + rect.height());
+		::CombineRgn(result, result, part, RGN_OR);
+		::DeleteObject(part);
+	}
+	return result;
+}
+
+namespace
+{
+
+struct FontInfo
+{
+	QFont font;
+	int height = 0;
+};
+
+const FontInfo &InfoOf(HFONT font)
+{
+	static std::map<std::string, FontInfo> cache;
+	LOGFONTW log{};
+	if(!font || !::GetObjectW(font, sizeof(log), &log))
+	{
+		font = static_cast<HFONT>(::GetStockObject(DEFAULT_GUI_FONT));
+		::GetObjectW(font, sizeof(log), &log);
+	}
+	// Хвост имени после нуля — мусор, в ключ он попасть не должен
+	const int length = ::lstrlenW(log.lfFaceName);
+	std::fill(log.lfFaceName + length, log.lfFaceName + LF_FACESIZE, L'\0');
+	FontInfo &info = cache[std::string(reinterpret_cast<const char *>(&log), sizeof(log))];
+	if(info.height)
+		return info;
+	const HDC dc = MeasureDC();
+	const HGDIOBJ old = ::SelectObject(dc, font);
+	TEXTMETRICW metrics{};
+	::GetTextMetricsW(dc, &metrics);
+	wchar_t face[LF_FACESIZE + 1]{};
+	::GetTextFaceW(dc, LF_FACESIZE, face);
+	::SelectObject(dc, old);
+	info.height = std::max<int>(metrics.tmHeight, 1);
+	info.font = QFont(S(face));
+	info.font.setPixelSize(std::max<int>(metrics.tmHeight - metrics.tmInternalLeading, 1));
+	info.font.setWeight(static_cast<QFont::Weight>(std::clamp<int>(metrics.tmWeight, 1, 1000)));
+	info.font.setItalic(metrics.tmItalic != 0);
+	info.font.setUnderline(log.lfUnderline != 0);
+	info.font.setStrikeOut(log.lfStrikeOut != 0);
+	info.font.setKerning(false);
+	info.font.setHintingPreference(QFont::PreferFullHinting);
+	return info;
+}
+
+}  // namespace
+
+QFont FontOf(HFONT font) { return InfoOf(font).font; }
+int FontHeight(HFONT font) { return InfoOf(font).height; }
+
+QImage ImageOf(HICON icon) { return icon ? QImage::fromHICON(icon) : QImage(); }
+
+QImage ImageOf(HBITMAP bitmap)
+{
+	if(!bitmap)
+		return {};
+	QImage image = QImage::fromHBITMAP(bitmap);
+	// 32 бита без прозрачности: альфа вся нулевая, а не «всё прозрачно»
+	if(image.hasAlphaChannel())
+	{
+		bool any = false;
+		for(int y = 0; y < image.height() && !any; y++)
+		{
+			const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+			any = std::any_of(line, line + image.width(), [](QRgb pixel) { return qAlpha(pixel) != 0; });
+		}
+		if(!any)
+			image.reinterpretAsFormat(QImage::Format_RGB32);
+	}
+	return image;
+}
+
+QSize ListImageSize(HIMAGELIST list)
+{
+	int width = 0, height = 0;
+	if(list)
+		::ImageList_GetIconSize(list, &width, &height);
+	return QSize(width, height);
+}
+
+QImage ListImage(HIMAGELIST list, int index)
+{
+	if(!list || index < 0)
+		return {};
+	const HICON icon = ::ImageList_GetIcon(list, index, ILD_TRANSPARENT);
+	if(!icon)
+		return {};
+	QImage image = QImage::fromHICON(icon);
+	::DestroyIcon(icon);
+	return image;
+}
+
+QCursor CursorOf(HCURSOR cursor)
+{
+	static QHash<HCURSOR, QCursor> cache;
+	if(cache.isEmpty())
+	{
+		static constexpr struct
+		{
+			LPCWSTR id;
+			Qt::CursorShape shape;
+		} known[] = {
+			{IDC_ARROW, Qt::ArrowCursor}, {IDC_IBEAM, Qt::IBeamCursor}, {IDC_WAIT, Qt::WaitCursor}, {IDC_CROSS, Qt::CrossCursor}, {IDC_UPARROW, Qt::UpArrowCursor},
+			{IDC_SIZENWSE, Qt::SizeFDiagCursor}, {IDC_SIZENESW, Qt::SizeBDiagCursor}, {IDC_SIZEWE, Qt::SizeHorCursor}, {IDC_SIZENS, Qt::SizeVerCursor},
+			{IDC_SIZEALL, Qt::SizeAllCursor}, {IDC_NO, Qt::ForbiddenCursor}, {IDC_HAND, Qt::PointingHandCursor}, {IDC_APPSTARTING, Qt::BusyCursor}, {IDC_HELP, Qt::WhatsThisCursor}};
+		for(const auto &entry : known)
+			cache.insert(::LoadCursorW(nullptr, entry.id), QCursor(entry.shape));
+	}
+	if(!cursor)
+		return QCursor(Qt::BlankCursor);
+	const auto found = cache.constFind(cursor);
+	if(found != cache.constEnd())
+		return *found;
+	QCursor result(Qt::ArrowCursor);
+	ICONINFO info{};
+	if(::GetIconInfo(cursor, &info))
+	{
+		const QImage image = QImage::fromHICON(cursor);
+		if(!image.isNull())
+			result = QCursor(QPixmap::fromImage(image), info.xHotspot, info.yHotspot);
+		if(info.hbmMask)
+			::DeleteObject(info.hbmMask);
+		if(info.hbmColor)
+			::DeleteObject(info.hbmColor);
+	}
+	cache.insert(cursor, result);
+	return result;
+}
+
+std::wstring StripMnemonic(const std::wstring &text)
+{
+	std::wstring result;
+	for(size_t i = 0; i < text.size(); i++)
+	{
+		if(text[i] == L'&' && ++i == text.size())
+			break;
+		result += text[i];
+	}
+	return result;
+}
+
+wchar_t MnemonicOf(const std::wstring &text)
+{
+	for(size_t i = 0; i + 1 < text.size(); i++)
+	{
+		if(text[i] != L'&')
+			continue;
+		if(text[i + 1] != L'&')
+			return static_cast<wchar_t>(reinterpret_cast<UINT_PTR>(::CharUpperW(reinterpret_cast<LPWSTR>(static_cast<UINT_PTR>(text[i + 1])))));
+		i++;
+	}
+	return 0;
+}
+
+int Scale(int value)
+{
+	static const UINT dpi = ::GetDpiForSystem();
+	return ::MulDiv(value, dpi ? static_cast<int>(dpi) : 96, 96);
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Colours
+
+namespace
+{
+
+Palette palette;
+bool paletteKnown = false;
+int cues = -1;
+
+QColor Mix(const QColor &a, const QColor &b, int percent)
+{
+	const auto part = [percent](int x, int y) { return x + (y - x) * percent / 100; };
+	return QColor(part(a.red(), b.red()), part(a.green(), b.green()), part(a.blue(), b.blue()));
+}
+
+}  // namespace
+
+const Palette &Colors()
+{
+	if(paletteKnown)
+		return palette;
+	paletteKnown = true;
+	Palette &c = palette;
+	c.face = SysColor(COLOR_BTNFACE);
+	c.field = SysColor(COLOR_WINDOW);
+	c.text = SysColor(COLOR_BTNTEXT);
+	c.border = SysColor(COLOR_BTNSHADOW);
+	c.selection = SysColor(COLOR_HIGHLIGHT);
+	c.selectionText = SysColor(COLOR_HIGHLIGHTTEXT);
+	c.muted = SysColor(COLOR_GRAYTEXT);
+	c.link = SysColor(COLOR_HOTLIGHT);
+	c.tip = SysColor(COLOR_INFOBK);
+	c.tipText = SysColor(COLOR_INFOTEXT);
+	c.dark = c.face.lightness() < 128;
+	if(c.dark)
+	{
+		c.button = QColor(38, 41, 46);
+		c.buttonHot = QColor(48, 52, 59);
+		c.buttonDown = c.selection;
+		c.buttonBorder = QColor(60, 64, 72);
+		c.accent = QColor(86, 118, 156);
+		c.accentHot = QColor(108, 142, 182);
+		c.track = QColor(50, 54, 60);
+		c.tick = QColor(66, 70, 78);
+	} else
+	{
+		c.border = Mix(c.face, Qt::black, 28);
+		c.button = Mix(c.face, Qt::white, 70);
+		c.buttonHot = QColor(229, 241, 251);
+		c.buttonDown = QColor(204, 228, 247);
+		c.buttonBorder = Mix(c.face, Qt::black, 26);
+		c.accent = QColor(0, 103, 192);
+		c.accentHot = QColor(26, 125, 212);
+		c.track = Mix(c.face, Qt::black, 18);
+		c.tick = Mix(c.face, Qt::black, 34);
+	}
+	return c;
+}
+
+void ForgetColors() { paletteKnown = false; }
+
+bool ShowCues()
+{
+	if(cues < 0)
+	{
+		BOOL always = FALSE;
+		::SystemParametersInfoW(SPI_GETKEYBOARDCUES, 0, &always, 0);
+		cues = always ? 1 : 0;
+	}
+	return cues > 0;
+}
+
+void SetCues(bool show)
+{
+	if(ShowCues() == show)
+		return;
+	cues = show ? 1 : 0;
+	const auto tops = G().tops;
+	for(Win *top : tops)
+	{
+		if(top->outer && top->Visible())
+		{
+			const auto widgets = top->outer->findChildren<QWidget *>();
+			for(QWidget *widget : widgets)
+			{
+				if(const Win *win = FromWidget(widget); win && win->control)
+					widget->update();
+			}
+		}
+	}
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Text
+
+QSize LabelSize(HFONT font, const std::wstring &text, UINT flags, int width)
+{
+	const HDC dc = MeasureDC();
+	const HGDIOBJ old = ::SelectObject(dc, font ? font : ::GetStockObject(DEFAULT_GUI_FONT));
+	RECT rect{0, 0, width, 0};
+	::DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, flags | DT_CALCRECT);
+	::SelectObject(dc, old);
+	return QSize(rect.right, rect.bottom);
+}
+
+void DrawLabel(QPainter &p, const QRect &rect, const std::wstring &source, UINT flags, const QColor &color)
+{
+	if(source.empty() || rect.isEmpty())
+		return;
+	QString text = S(source);
+	int qt = (flags & DT_CENTER) ? Qt::AlignHCenter : (flags & DT_RIGHT) ? Qt::AlignRight : Qt::AlignLeft;
+	if(flags & DT_SINGLELINE)
+	{
+		qt |= Qt::TextSingleLine;
+		qt |= (flags & DT_VCENTER) ? Qt::AlignVCenter : (flags & DT_BOTTOM) ? Qt::AlignBottom : Qt::AlignTop;
+	} else
+	{
+		qt |= Qt::AlignTop;
+		text.replace(QLatin1String("\r\n"), QLatin1String("\n"));
+	}
+	if(flags & DT_WORDBREAK)
+		qt |= Qt::TextWordWrap;
+	if(flags & DT_EXPANDTABS)
+		qt |= Qt::TextExpandTabs;
+	if(!(flags & DT_NOPREFIX))
+	{
+		// Хвостовой одиночный & GDI не показывает
+		if(text.contains(QLatin1Char('&')))
+			qt |= (ShowCues() && !(flags & DT_HIDEPREFIX)) ? Qt::TextShowMnemonic : (Qt::TextShowMnemonic | Qt::TextHideMnemonic);
+	}
+	p.setPen(color);
+	if((flags & (DT_END_ELLIPSIS | DT_PATH_ELLIPSIS | DT_WORD_ELLIPSIS)) && !(flags & DT_WORDBREAK))
+	{
+		const QFontMetrics metrics(p.font());
+		const int full = metrics.size(qt & ~(Qt::AlignHorizontal_Mask | Qt::AlignVertical_Mask), text).width();
+		if(full > rect.width())
+			text = metrics.elidedText(text, (flags & DT_PATH_ELLIPSIS) ? Qt::ElideMiddle : Qt::ElideRight, rect.width(), qt & (Qt::TextShowMnemonic | Qt::TextHideMnemonic));
+	}
+	if(flags & DT_NOCLIP)
+		qt |= Qt::TextDontClip;
+	p.drawText(rect, qt, text);
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Shapes
+
+void FillPanel(QPainter &p, const QRect &rect, const QColor &fill, const QColor &border, int radius)
+{
+	p.save();
+	p.setRenderHint(QPainter::Antialiasing, radius > 0);
+	p.setPen(border.isValid() ? QPen(border) : Qt::NoPen);
+	p.setBrush(fill.isValid() ? QBrush(fill) : Qt::NoBrush);
+	const QRectF shape = QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5);
+	if(radius > 0)
+		p.drawRoundedRect(shape, radius, radius);
+	else if(border.isValid())
+		p.drawRect(rect.adjusted(0, 0, -1, -1));
+	else
+		p.fillRect(rect, fill);
+	p.restore();
+}
+
+void PaintButtonFace(QPainter &p, const QRect &rect, bool enabled, bool hot, bool pressed, bool strong)
+{
+	const Palette &c = Colors();
+	const QColor fill = !enabled ? (pressed ? Mix(c.face, c.buttonDown, 45) : c.face) : pressed ? c.buttonDown : hot ? c.buttonHot : c.button;
+	const QColor border = !enabled ? c.track : (strong || (pressed && !c.dark)) ? c.accent : (hot && c.dark) ? Mix(c.buttonBorder, c.accent, 40) : hot ? c.accent : c.buttonBorder;
+	FillPanel(p, rect, fill, border, 3);
+}
+
+int CheckBoxSize() { return Scale(13); }
+
+void PaintCheckMark(QPainter &p, const QRect &box, int state, bool radio, bool enabled, bool hot)
+{
+	const Palette &c = Colors();
+	const bool on = state != BST_UNCHECKED;
+	const QColor border = !enabled ? c.track : hot ? c.accentHot : (on ? c.accent : (c.dark ? QColor(88, 94, 104) : c.muted));
+	const QColor fill = !enabled ? (on ? c.track : c.face) : on && !(radio && !c.dark) ? (hot ? c.accentHot : c.accent) : c.field;
+	const QColor mark = !enabled ? c.muted : (c.dark ? QColor(240, 243, 247) : (radio ? c.accent : QColor(Qt::white)));
+	p.save();
+	p.setRenderHint(QPainter::Antialiasing);
+	p.setPen(border);
+	p.setBrush(fill);
+	const QRectF shape = QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5);
+	if(radio)
+	{
+		p.drawEllipse(shape);
+		if(on)
+		{
+			p.setPen(Qt::NoPen);
+			p.setBrush(mark);
+			const qreal inset = box.width() * 0.31;
+			p.drawEllipse(QRectF(box).adjusted(inset, inset, -inset, -inset));
+		}
+	} else
+	{
+		p.drawRoundedRect(shape, 2, 2);
+		if(state == BST_CHECKED)
+		{
+			const qreal u = box.width() / 13.0;
+			QPen pen(mark, 1.7 * u, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+			p.setPen(pen);
+			p.setBrush(Qt::NoBrush);
+			p.drawPolyline(QPolygonF{QPointF(box.x() + 3.3 * u, box.y() + 6.7 * u), QPointF(box.x() + 5.6 * u, box.y() + 9.1 * u), QPointF(box.x() + 9.9 * u, box.y() + 4.1 * u)});
+		} else if(state == BST_INDETERMINATE)
+		{
+			p.setPen(Qt::NoPen);
+			p.setBrush(mark);
+			const qreal inset = box.width() * 0.28;
+			p.drawRect(QRectF(box).adjusted(inset, inset, -inset, -inset));
+		}
+	}
+	p.restore();
+}
+
+void PaintChevron(QPainter &p, const QRect &rect, int direction, const QColor &color, int size)
+{
+	const qreal half = size > 0 ? size / 2.0 : std::max(2.5, std::min(rect.width(), rect.height()) * 0.22);
+	const QPointF center = QRectF(rect).center();
+	QPolygonF line;
+	switch(direction)
+	{
+	case 0: line << center + QPointF(-half, -half / 2) << center + QPointF(0, half / 2) << center + QPointF(half, -half / 2); break;
+	case 1: line << center + QPointF(-half, half / 2) << center + QPointF(0, -half / 2) << center + QPointF(half, half / 2); break;
+	case 2: line << center + QPointF(half / 2, -half) << center + QPointF(-half / 2, 0) << center + QPointF(half / 2, half); break;
+	default: line << center + QPointF(-half / 2, -half) << center + QPointF(half / 2, 0) << center + QPointF(-half / 2, half); break;
+	}
+	p.save();
+	p.setRenderHint(QPainter::Antialiasing);
+	p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+	p.setBrush(Qt::NoBrush);
+	p.drawPolyline(line);
+	p.restore();
+}
+
+void PaintFocus(QPainter &p, const QRect &rect)
+{
+	FillPanel(p, rect, QColor(), Colors().accentHot, 2);
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Menus, tips and everything Qt draws by itself
+
+namespace
+{
+
+class Style : public QProxyStyle
+{
+public:
+	Style() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
+
+	int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+	{
+		switch(metric)
+		{
+		case PM_MenuPanelWidth: return 1;
+		case PM_MenuHMargin: return 0;
+		case PM_MenuVMargin: return Scale(3);
+		case PM_MenuBarItemSpacing: case PM_MenuBarHMargin: case PM_MenuBarVMargin: case PM_MenuBarPanelWidth: return 0;
+		case PM_SmallIconSize: return Scale(16);
+		case PM_SubMenuOverlap: return -1;
+		case PM_LayoutHorizontalSpacing: return -1;
+		case PM_ToolTipLabelFrameWidth: return 1;
+		default: return QProxyStyle::pixelMetric(metric, option, widget);
+		}
+	}
+
+	int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget, QStyleHintReturn *data) const override
+	{
+		switch(hint)
+		{
+		case SH_Menu_FadeEffect: case SH_UnderlineShortcut: return hint == SH_UnderlineShortcut ? ShowCues() : 0;
+		case SH_Menu_SubMenuPopupDelay:
+		{
+			DWORD delay = 400;
+			::SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0);
+			return static_cast<int>(std::min<DWORD>(delay, 400));
+		}
+		case SH_Menu_MouseTracking: case SH_MenuBar_MouseTracking: return 1;
+		case SH_Menu_Scrollable: return 1;
+		case SH_MenuBar_AltKeyNavigation: return 0;  // Alt ведёт оконная процедура
+		case SH_Menu_SelectionWrap: return 1;
+		case SH_Widget_Animation_Duration: return 0;
+		case SH_EtchDisabledText: return 0;
+		default: return QProxyStyle::styleHint(hint, option, widget, data);
+		}
+	}
+
+	QSize sizeFromContents(ContentsType type, const QStyleOption *option, const QSize &size, const QWidget *widget) const override
+	{
+		if(type == CT_MenuItem)
+		{
+			const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
+			if(!item)
+				return size;
+			if(item->menuItemType == QStyleOptionMenuItem::Separator)
+				return QSize(Scale(10), Scale(7));
+			const QFontMetrics metrics(item->font);
+			const qsizetype tab = item->text.indexOf(QLatin1Char('\t'));
+			int width = metrics.size(Qt::TextSingleLine | Qt::TextShowMnemonic, tab >= 0 ? item->text.left(tab) : item->text).width();
+			if(tab >= 0 || item->reservedShortcutWidth > 0)
+				width += Scale(24) + (tab >= 0 ? metrics.horizontalAdvance(item->text.mid(tab + 1)) : item->reservedShortcutWidth);
+			return QSize(width + Scale(28) + Scale(24), std::max(metrics.height() + Scale(8), Scale(22)));
+		}
+		if(type == CT_MenuBarItem)
+		{
+			const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
+			const QFontMetrics metrics(widget ? widget->font() : QFont());
+			const int width = item ? metrics.size(Qt::TextSingleLine | Qt::TextShowMnemonic, item->text).width() : size.width();
+			return QSize(width + Scale(14), ::GetSystemMetrics(SM_CYMENU));
+		}
+		return QProxyStyle::sizeFromContents(type, option, size, widget);
+	}
+
+	void drawControl(ControlElement element, const QStyleOption *option, QPainter *p, const QWidget *widget) const override
+	{
+		const Palette &c = Colors();
+		if(element == CE_MenuItem)
+		{
+			const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
+			if(!item)
+				return;
+			const QRect rect = item->rect;
+			if(item->menuItemType == QStyleOptionMenuItem::Separator)
+			{
+				p->fillRect(QRect(rect.x() + Scale(6), rect.center().y(), rect.width() - Scale(12), 1), c.buttonBorder);
+				return;
+			}
+			// Пункт, который рисует владелец меню
+			if(const auto *menu = qobject_cast<const QMenu *>(widget))
+			{
+				if(const QAction *action = menu->actionAt(rect.center()))
+				{
+					if(auto *draw = static_cast<const std::function<void(QPainter *, const QRect &, bool)> *>(action->property("qsDraw").value<void *>()))
+					{
+						(*draw)(p, rect, (item->state & State_Selected) != 0);
+						return;
+					}
+				}
+			}
+			const bool enabled = (item->state & State_Enabled) != 0, selected = (item->state & State_Selected) != 0;
+			if(selected)
+				FillPanel(*p, rect.adjusted(Scale(2), 0, -Scale(2), 0), enabled ? c.selection : Mix(c.face, c.selection, 40), QColor(), 3);
+			const QColor text = !enabled ? c.muted : selected ? c.selectionText : SysColor(COLOR_MENUTEXT);
+			const QRect gutter(rect.x() + Scale(3), rect.y(), Scale(22), rect.height());
+			if(item->checked)
+			{
+				if(!item->icon.isNull())
+					FillPanel(*p, QRect(0, 0, Scale(20), Scale(20)).translated(gutter.center() - QPoint(Scale(10), Scale(10))), Mix(c.face, c.accent, 35), c.accent, 2);
+				else if(item->checkType == QStyleOptionMenuItem::Exclusive)
+				{
+					p->save();
+					p->setRenderHint(QPainter::Antialiasing);
+					p->setPen(Qt::NoPen);
+					p->setBrush(text);
+					p->drawEllipse(QRectF(gutter).center() + QPointF(0.5, 0.5), Scale(3), Scale(3));
+					p->restore();
+				} else
+				{
+					const QPointF center = QRectF(gutter).center();
+					const qreal u = Scale(13) / 13.0;
+					p->save();
+					p->setRenderHint(QPainter::Antialiasing);
+					p->setPen(QPen(text, 1.6 * u, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+					p->drawPolyline(QPolygonF{center + QPointF(-4, 0) * u, center + QPointF(-1.2, 2.8) * u, center + QPointF(4, -3.2) * u});
+					p->restore();
+				}
+			}
+			if(!item->icon.isNull())
+			{
+				const int size = Scale(16);
+				const QPixmap pixmap = item->icon.pixmap(QSize(size, size), enabled ? QIcon::Normal : QIcon::Disabled);
+				p->drawPixmap(gutter.center() - QPoint(pixmap.width() / 2, pixmap.height() / 2), pixmap);
+			}
+			p->setFont(item->font);
+			p->setPen(text);
+			const QRect label = rect.adjusted(Scale(28), 0, -Scale(20), 0);
+			const qsizetype tab = item->text.indexOf(QLatin1Char('\t'));
+			const int flags = Qt::AlignVCenter | Qt::TextSingleLine | (ShowCues() ? Qt::TextShowMnemonic : (Qt::TextShowMnemonic | Qt::TextHideMnemonic));
+			p->drawText(label, flags | Qt::AlignLeft, tab >= 0 ? item->text.left(tab) : item->text);
+			if(tab >= 0)
+			{
+				p->setPen(enabled ? (selected ? text : c.muted) : c.muted);
+				p->drawText(label, Qt::AlignVCenter | Qt::TextSingleLine | Qt::AlignRight, item->text.mid(tab + 1));
+			}
+			if(item->menuItemType == QStyleOptionMenuItem::SubMenu)
+				PaintChevron(*p, QRect(rect.right() - Scale(18), rect.y(), Scale(14), rect.height()), 3, text, Scale(7));
+			return;
+		}
+		if(element == CE_MenuBarItem)
+		{
+			const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
+			if(!item)
+				return;
+			const bool enabled = (item->state & State_Enabled) != 0, selected = (item->state & State_Selected) != 0, down = (item->state & State_Sunken) != 0;
+			p->fillRect(item->rect, SysColor(COLOR_MENUBAR));
+			if(selected || down)
+				FillPanel(*p, item->rect.adjusted(1, 1, -1, -1), down ? c.selection : c.buttonHot, QColor(), 3);
+			p->setPen(enabled ? (down ? c.selectionText : SysColor(COLOR_MENUTEXT)) : c.muted);
+			p->drawText(item->rect, Qt::AlignCenter | Qt::TextSingleLine | (ShowCues() ? Qt::TextShowMnemonic : (Qt::TextShowMnemonic | Qt::TextHideMnemonic)), item->text);
+			return;
+		}
+		if(element == CE_MenuBarEmptyArea)
+		{
+			p->fillRect(option->rect, SysColor(COLOR_MENUBAR));
+			return;
+		}
+		if(element == CE_MenuEmptyArea)
+			return;
+		QProxyStyle::drawControl(element, option, p, widget);
+	}
+
+	void drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *p, const QWidget *widget) const override
+	{
+		const Palette &c = Colors();
+		if(element == PE_PanelMenu)
+		{
+			p->fillRect(option->rect, SysColor(COLOR_MENU));
+			return;
+		}
+		if(element == PE_FrameMenu)
+		{
+			p->setPen(c.border);
+			p->setBrush(Qt::NoBrush);
+			p->drawRect(option->rect.adjusted(0, 0, -1, -1));
+			return;
+		}
+		if(element == PE_PanelMenuBar || element == PE_FrameFocusRect || element == PE_PanelLineEdit || element == PE_FrameLineEdit)
+			return;
+		if(element == PE_PanelTipLabel)
+		{
+			p->fillRect(option->rect, c.tip);
+			p->setPen(c.border);
+			p->drawRect(option->rect.adjusted(0, 0, -1, -1));
+			return;
+		}
+		QProxyStyle::drawPrimitive(element, option, p, widget);
+	}
+};
+
+}  // namespace
+
+void InstallStyle()
+{
+	QApplication::setStyle(new Style);
+	NONCLIENTMETRICSW metrics{sizeof(metrics)};
+	::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0);
+	const HFONT menu = ::CreateFontIndirectW(&metrics.lfMenuFont), text = ::CreateFontIndirectW(&metrics.lfMessageFont);
+	QApplication::setFont(FontOf(text));
+	QApplication::setFont(FontOf(menu), "QMenu");
+	QApplication::setFont(FontOf(menu), "QMenuBar");
+	::DeleteObject(menu);
+	::DeleteObject(text);
+}
+
+}  // namespace qs

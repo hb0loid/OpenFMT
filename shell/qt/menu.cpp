@@ -1,0 +1,601 @@
+/*
+ * menu.cpp
+ * --------
+ * Purpose: Menus. The program keeps its HMENU; Qt shows what is in it at the moment of opening.
+ * Authors: OpenFMT
+ */
+
+#include "qs.h"
+#include "theme.h"
+#include "widgets.h"
+
+#include <QtGui/QActionGroup>
+#include <QtWidgets/QHBoxLayout>
+#include <QtWidgets/QMenu>
+#include <QtWidgets/QMenuBar>
+#include <QtWidgets/QToolButton>
+
+#include <algorithm>
+
+namespace qs
+{
+
+namespace
+{
+
+// Кто получит команду и извещения этого меню
+struct Session
+{
+	HWND wnd = nullptr;
+	UINT flags = 0;
+	UINT_PTR chosen = 0;
+	bool any = false;
+};
+
+using DrawItem = std::function<void(QPainter *, const QRect &, bool)>;
+
+class Popup : public QMenu
+{
+public:
+	Popup(HMENU handle, std::shared_ptr<Session> session, int position, bool system, QWidget *parent)
+		: QMenu(parent), m_handle(handle), m_session(std::move(session)), m_position(position), m_system(system)
+	{
+		setProperty("qsMenu", static_cast<qulonglong>(reinterpret_cast<UINT_PTR>(handle)));
+		QObject::connect(this, &QMenu::aboutToShow, this, [this] { Fill(); });
+		QObject::connect(this, &QMenu::aboutToHide, this, [this]
+		{
+			if(std::exchange(m_open, false) && !(m_session->flags & TPM_NONOTIFY))
+				QS_SendMessage(m_session->wnd, WM_UNINITMENUPOPUP, reinterpret_cast<WPARAM>(m_handle), 0);
+		});
+		QObject::connect(this, &QMenu::hovered, this, [this](QAction *action) { Hover(action); });
+		QObject::connect(this, &QMenu::triggered, this, [this](QAction *action)
+		{
+			// Сигнал приходит и от вложенных меню; команду отдаёт только то, где пункт лежит
+			if(!actions().contains(action))
+				return;
+			m_session->any = true;
+			m_session->chosen = static_cast<UINT_PTR>(action->property("qsId").toULongLong());
+		});
+	}
+	~Popup() override { m_draw.clear(); }
+
+	void Fill()
+	{
+		const Depth depth;
+		if(!(m_session->flags & TPM_NONOTIFY))
+			QS_SendMessage(m_session->wnd, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(m_handle), MAKELPARAM(m_position, m_system ? TRUE : FALSE));
+		m_open = true;
+		Build();
+	}
+
+	void Build()
+	{
+		clear();
+		qDeleteAll(findChildren<Popup *>(Qt::FindDirectChildrenOnly));
+		m_draw.clear();
+		const int count = ::GetMenuItemCount(m_handle);
+		for(int i = 0; i < count; i++)
+		{
+			wchar_t text[512]{};
+			MENUITEMINFOW info{sizeof(info)};
+			info.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU | MIIM_STRING | MIIM_BITMAP | MIIM_DATA | MIIM_CHECKMARKS;
+			info.dwTypeData = text;
+			info.cch = static_cast<UINT>(std::size(text));
+			if(!::GetMenuItemInfoW(m_handle, i, TRUE, &info))
+				continue;
+			if((info.fType & (MFT_MENUBREAK | MFT_MENUBARBREAK)) && i > 0 && !(info.fType & MFT_SEPARATOR) && !actions().isEmpty() && !actions().back()->isSeparator())
+				addSeparator();
+			if(info.fType & MFT_SEPARATOR)
+			{
+				addSeparator();
+				continue;
+			}
+			const bool enabled = !(info.fState & (MFS_DISABLED | MFS_GRAYED));
+			QAction *action = nullptr;
+			if(info.hSubMenu)
+			{
+				auto *sub = new Popup(info.hSubMenu, m_session, i, false, this);
+				sub->setTitle(S(text));
+				action = addMenu(sub);
+			} else
+			{
+				action = addAction(S(text));
+			}
+			action->setEnabled(enabled);
+			action->setProperty("qsId", static_cast<qulonglong>(info.wID));
+			action->setProperty("qsPos", i);
+			if(info.fState & MFS_CHECKED)
+			{
+				action->setCheckable(true);
+				action->setChecked(true);
+				if(info.fType & MFT_RADIOCHECK)
+					(new QActionGroup(action))->addAction(action);
+			}
+			if(info.fState & MFS_DEFAULT)
+			{
+				QFont bold = QApplication::font("QMenu");
+				bold.setBold(true);
+				action->setFont(bold);
+			}
+			HBITMAP picture = info.hbmpItem;
+			if(!picture)
+				picture = (info.fState & MFS_CHECKED) ? info.hbmpChecked : info.hbmpUnchecked;
+			// Значения до 11 — заготовки Windows (HBMMENU_…), своей картинки у них нет
+			if(picture && reinterpret_cast<UINT_PTR>(picture) > 11)
+				action->setIcon(QIcon(QPixmap::fromImage(ImageOf(picture))));
+			if(info.fType & MFT_OWNERDRAW)
+				OwnerDraw(*action, info);
+		}
+	}
+
+private:
+	void OwnerDraw(QAction &action, const MENUITEMINFOW &info)
+	{
+		MEASUREITEMSTRUCT measure{};
+		measure.CtlType = ODT_MENU;
+		measure.itemID = info.wID;
+		measure.itemData = info.dwItemData;
+		QS_SendMessage(m_session->wnd, WM_MEASUREITEM, 0, reinterpret_cast<LPARAM>(&measure));
+		const UINT id = info.wID, state = info.fState;
+		const ULONG_PTR data = info.dwItemData;
+		const HMENU handle = m_handle;
+		const auto session = m_session;
+		auto draw = std::make_unique<DrawItem>([=](QPainter *p, const QRect &rect, bool selected)
+		{
+			ScratchDC scratch(rect.size());
+			RECT area{0, 0, rect.width(), rect.height()};
+			::FillRect(scratch.dc, &area, ::GetSysColorBrush(COLOR_MENU));
+			DRAWITEMSTRUCT item{};
+			item.CtlType = ODT_MENU;
+			item.itemID = id;
+			item.itemAction = ODA_DRAWENTIRE;
+			item.itemState = (selected ? ODS_SELECTED : 0) | ((state & MFS_CHECKED) ? ODS_CHECKED : 0) | ((state & (MFS_DISABLED | MFS_GRAYED)) ? (ODS_DISABLED | ODS_GRAYED) : 0);
+			item.hwndItem = reinterpret_cast<HWND>(handle);
+			item.hDC = scratch.dc;
+			item.rcItem = area;
+			item.itemData = data;
+			NONCLIENTMETRICSW metrics{sizeof(metrics)};
+			::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0);
+			const HFONT font = ::CreateFontIndirectW(&metrics.lfMenuFont);
+			const HGDIOBJ old = ::SelectObject(scratch.dc, font);
+			QS_SendMessage(session->wnd, WM_DRAWITEM, 0, reinterpret_cast<LPARAM>(&item));
+			::SelectObject(scratch.dc, old);
+			::DeleteObject(font);
+			::GdiFlush();
+			p->drawImage(rect.topLeft(), scratch.image);
+		});
+		action.setProperty("qsDraw", QVariant::fromValue(static_cast<void *>(draw.get())));
+		action.setProperty("qsSize", QSize(static_cast<int>(measure.itemWidth) + ::GetSystemMetrics(SM_CXMENUCHECK), static_cast<int>(measure.itemHeight)));
+		m_draw.push_back(std::move(draw));
+	}
+
+	void Hover(QAction *action)
+	{
+		if(!actions().contains(action) || (m_session->flags & TPM_NONOTIFY))
+			return;
+		const int position = action->property("qsPos").toInt();
+		UINT flags = MF_HILITE | (action->isEnabled() ? 0 : MF_GRAYED) | (action->isChecked() ? MF_CHECKED : 0);
+		if(action->menu())
+			flags |= MF_POPUP;
+		QS_SendMessage(m_session->wnd, WM_MENUSELECT, MAKEWPARAM(action->menu() ? position : action->property("qsId").toUInt(), flags), reinterpret_cast<LPARAM>(m_handle));
+	}
+
+	HMENU m_handle;
+	std::shared_ptr<Session> m_session;
+	int m_position;
+	bool m_system, m_open = false;
+	std::vector<std::unique_ptr<DrawItem>> m_draw;
+};
+
+int menuDepth = 0;
+
+void BeginLoop(HWND wnd, bool popup)
+{
+	if(menuDepth++ == 0)
+		QS_SendMessage(wnd, WM_ENTERMENULOOP, popup, 0);
+}
+
+void EndLoop(HWND wnd, bool popup)
+{
+	if(--menuDepth == 0)
+	{
+		QS_SendMessage(wnd, WM_MENUSELECT, MAKEWPARAM(0, 0xFFFF), 0);
+		QS_SendMessage(wnd, WM_EXITMENULOOP, popup, 0);
+	}
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Menu bar
+
+class MenuBar : public QMenuBar
+{
+public:
+	MenuBar(Win &win, QWidget *parent) : QMenuBar(parent), m_wnd(win.hwnd)
+	{
+		setNativeMenuBar(false);
+		setAutoFillBackground(false);
+		setFocusPolicy(Qt::NoFocus);
+	}
+
+	void Build()
+	{
+		Win *win = W(m_wnd);
+		if(!win)
+			return;
+		clear();
+		qDeleteAll(findChildren<Popup *>(Qt::FindDirectChildrenOnly));
+		const int count = win->menu ? ::GetMenuItemCount(win->menu) : 0;
+		const auto session = std::make_shared<Session>();
+		session->wnd = m_wnd;
+		bool buttons = false;
+		for(int i = 0; i < count; i++)
+		{
+			wchar_t text[256]{};
+			MENUITEMINFOW info{sizeof(info)};
+			info.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU | MIIM_STRING | MIIM_BITMAP;
+			info.dwTypeData = text;
+			info.cch = static_cast<UINT>(std::size(text));
+			if(!::GetMenuItemInfoW(win->menu, i, TRUE, &info))
+				continue;
+			// Значок и кнопки развёрнутого окна песни — отдельно
+			if((info.wID & 0xF000) == 0xF000 || (!text[0] && info.hSubMenu))
+			{
+				buttons = true;
+				continue;
+			}
+			QAction *action = nullptr;
+			if(info.hSubMenu)
+			{
+				auto *popup = new Popup(info.hSubMenu, session, i, false, this);
+				popup->setTitle(S(text));
+				action = addMenu(popup);
+				QObject::connect(popup, &QMenu::aboutToShow, this, [this] { Opened(); });
+				QObject::connect(popup, &QMenu::aboutToHide, this, [this] { QTimer::singleShot(0, this, [this] { Closed(); }); });
+			} else
+			{
+				action = addAction(S(text));
+				QObject::connect(action, &QAction::triggered, this, [this, id = info.wID] { QS_PostMessage(m_wnd, WM_COMMAND, id, 0); });
+			}
+			action->setEnabled(!(info.fState & (MFS_DISABLED | MFS_GRAYED)));
+			action->setProperty("qsPos", i);
+		}
+		m_session = session;
+		ShowButtons(buttons);
+	}
+
+	bool Key(wchar_t letter)
+	{
+		if(!letter)
+		{
+			if(actions().isEmpty())
+				return false;
+			SetCues(true);
+			setActiveAction(actions().front());
+			return true;
+		}
+		for(QAction *action : actions())
+		{
+			const wchar_t mnemonic = MnemonicOf(WS(action->text()));
+			if(!mnemonic || !action->isEnabled())
+				continue;
+			if(mnemonic == Upper(letter) || SameKey(mnemonic, letter))
+			{
+				SetCues(true);
+				setActiveAction(action);
+				if(action->menu() && !action->menu()->isVisible())
+				{
+					const QRect rect = actionGeometry(action);
+					action->menu()->popup(mapToGlobal(rect.bottomLeft() + QPoint(0, 1)));
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
+protected:
+	void paintEvent(QPaintEvent *event) override
+	{
+		{
+			QPainter p(this);
+			p.fillRect(event->rect(), SysColor(COLOR_MENUBAR));
+		}
+		QMenuBar::paintEvent(event);
+	}
+
+private:
+	static wchar_t Upper(wchar_t c) { return static_cast<wchar_t>(reinterpret_cast<UINT_PTR>(::CharUpperW(reinterpret_cast<LPWSTR>(static_cast<UINT_PTR>(c))))); }
+	static bool SameKey(wchar_t mnemonic, wchar_t typed)
+	{
+		const SHORT key = ::VkKeyScanW(typed);
+		static const HKL english = ::LoadKeyboardLayoutW(L"00000409", KLF_NOTELLSHELL | KLF_SUBSTITUTE_OK);
+		return key != -1 && ::MapVirtualKeyExW(LOBYTE(key), MAPVK_VK_TO_CHAR, english) == static_cast<UINT>(mnemonic);
+	}
+
+	void Opened()
+	{
+		if(!std::exchange(m_open, true))
+		{
+			m_session->any = false;
+			BeginLoop(m_wnd, false);
+		}
+	}
+
+	void Closed()
+	{
+		// Переход к соседнему меню тоже закрывает прежнее
+		for(const QAction *action : actions())
+		{
+			if(action->menu() && action->menu()->isVisible())
+				return;
+		}
+		if(!std::exchange(m_open, false))
+			return;
+		SetCues(false);
+		EndLoop(m_wnd, false);
+		if(std::exchange(m_session->any, false))
+			QS_PostMessage(m_wnd, WM_COMMAND, m_session->chosen, 0);
+	}
+
+	void ShowButtons(bool show)
+	{
+		if(!show)
+		{
+			if(m_buttons)
+				setCornerWidget(nullptr);
+			delete m_buttons;
+			m_buttons = nullptr;
+			return;
+		}
+		if(m_buttons)
+			return;
+		m_buttons = new QWidget(this);
+		auto *layout = new QHBoxLayout(m_buttons);
+		layout->setContentsMargins(0, 0, 0, 0);
+		layout->setSpacing(0);
+		static constexpr UINT commands[] = {SC_MINIMIZE, SC_RESTORE, SC_CLOSE};
+		for(const UINT command : commands)
+			layout->addWidget(new CaptionButton(m_buttons, m_wnd, command));
+		setCornerWidget(m_buttons, Qt::TopRightCorner);
+		m_buttons->show();
+	}
+
+	class CaptionButton : public QWidget
+	{
+	public:
+		CaptionButton(QWidget *parent, HWND wnd, UINT command) : QWidget(parent), m_wnd(wnd), m_command(command) { setFixedSize(Scale(28), ::GetSystemMetrics(SM_CYMENU)); setAttribute(Qt::WA_Hover); }
+
+	protected:
+		void mousePressEvent(QMouseEvent *) override { m_down = true, update(); }
+		void mouseReleaseEvent(QMouseEvent *event) override
+		{
+			const bool click = std::exchange(m_down, false) && rect().contains(event->position().toPoint());
+			update();
+			if(click)
+				QS_PostMessage(m_wnd, WM_COMMAND, m_command, 0);
+		}
+		void paintEvent(QPaintEvent *) override
+		{
+			const Palette &c = Colors();
+			QPainter p(this);
+			const bool hot = underMouse(), close = m_command == SC_CLOSE;
+			p.fillRect(rect(), hot ? (close ? QColor(196, 43, 28) : c.buttonHot) : SysColor(COLOR_MENUBAR));
+			p.setPen(QPen(hot && close ? QColor(Qt::white) : c.text, 1));
+			const QPoint center = rect().center();
+			const int half = Scale(4);
+			if(close)
+			{
+				p.setRenderHint(QPainter::Antialiasing);
+				p.drawLine(center + QPoint(-half, -half), center + QPoint(half, half));
+				p.drawLine(center + QPoint(half, -half), center + QPoint(-half, half));
+			} else if(m_command == SC_MINIMIZE)
+			{
+				p.drawLine(center + QPoint(-half, half / 2), center + QPoint(half, half / 2));
+			} else
+			{
+				const int shift = Scale(2);
+				p.drawRect(QRect(center + QPoint(-half, -half + shift), QSize(half * 2 - shift, half * 2 - shift)));
+				p.drawPolyline(QPolygon{center + QPoint(-half + shift, -half + shift), center + QPoint(-half + shift, -half), center + QPoint(half, -half), center + QPoint(half, half - shift), center + QPoint(half - shift, half - shift)});
+			}
+		}
+
+	private:
+		HWND m_wnd;
+		UINT m_command;
+		bool m_down = false;
+	};
+
+	HWND m_wnd;
+	std::shared_ptr<Session> m_session = std::make_shared<Session>();
+	QWidget *m_buttons = nullptr;
+	bool m_open = false;
+};
+
+MenuBar *BarOf(const Win &win) { return static_cast<MenuBar *>(win.menuBar); }
+
+}  // namespace
+
+void ShowMenuBar(Win &win)
+{
+	if(win.Child() || !win.outer)
+		return;
+	if(!win.menu)
+	{
+		if(win.menuBar)
+		{
+			win.menuBar->hide();
+			win.menuBar->deleteLater();
+			win.menuBar = nullptr;
+		}
+		return;
+	}
+	if(!win.menuBar)
+	{
+		win.menuBar = new MenuBar(win, win.outer);
+		win.menuBar->show();
+	}
+	BarOf(win)->Build();
+	LayoutMenuBar(win);
+}
+
+int MenuBarHeight(const Win &win, int width)
+{
+	if(win.Child() || !win.menu)
+		return 0;
+	const int row = ::GetSystemMetrics(SM_CYMENU);
+	if(!win.menuBar)
+		return row;
+	const int height = win.menuBar->heightForWidth(std::max(width, 1));
+	return height > 0 ? std::max(height, row) : row;
+}
+
+void LayoutMenuBar(Win &win)
+{
+	if(!win.menuBar || !win.outer)
+		return;
+	const QRect wanted(0, 0, win.outer->width(), std::max(win.client.y(), 1));
+	if(win.menuBar->geometry() != wanted)
+		win.menuBar->setGeometry(wanted);
+}
+
+bool MenuBarKey(Win &win, wchar_t key)
+{
+	if(!win.menuBar)
+		return false;
+	return BarOf(win)->Key(key == L' ' ? 0 : key);
+}
+
+}  // namespace qs
+
+using namespace qs;
+
+HMENU WINAPI QS_GetMenu(HWND wnd)
+{
+	const Win *win = W(wnd);
+	return win ? (win->Child() ? nullptr : win->menu) : (IsFake(wnd) ? nullptr : ::GetMenu(wnd));
+}
+
+BOOL WINAPI QS_SetMenu(HWND wnd, HMENU menu)
+{
+	Win *win = W(wnd);
+	if(!win)
+		return IsFake(wnd) ? FALSE : ::SetMenu(wnd, menu);
+	if(win->Child())
+		return FALSE;
+	const bool changed = win->menu != menu;
+	win->menu = menu;
+	ShowMenuBar(*win);
+	if(changed)
+		QS_SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+	return TRUE;
+}
+
+BOOL WINAPI QS_DrawMenuBar(HWND wnd)
+{
+	Win *win = W(wnd);
+	if(!win)
+		return IsFake(wnd) ? FALSE : ::DrawMenuBar(wnd);
+	ShowMenuBar(*win);
+	if(!win->Child() && win->client.y() != MenuBarHeight(*win, win->outer ? win->outer->width() : 0))
+		QS_SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+	return TRUE;
+}
+
+BOOL WINAPI QS_TrackPopupMenuEx(HMENU menu, UINT flags, int x, int y, HWND wnd, LPTPMPARAMS params)
+{
+	Win *win = W(wnd);
+	if(!win)
+		return IsFake(wnd) ? FALSE : ::TrackPopupMenuEx(menu, flags, x, y, wnd, params);
+	if(::GetMenuItemCount(menu) <= 0)
+		return FALSE;
+	const Depth depth;
+	QS_ReleaseCapture();
+	const auto session = std::make_shared<Session>();
+	session->wnd = wnd;
+	session->flags = flags;
+	BeginLoop(wnd, true);
+	if(!W(wnd))
+		return FALSE;
+	QPointer<Popup> popup = new Popup(menu, session, 0, false, win->Top()->outer);
+	{
+		const ModalScope modal;
+		QPoint place(x, y);
+		// Первое заполнение — до измерения: место зависит от размера
+		popup->Fill();
+		const QSize size = popup->sizeHint();
+		if(flags & TPM_RIGHTALIGN)
+			place.rx() -= size.width();
+		else if(flags & TPM_CENTERALIGN)
+			place.rx() -= size.width() / 2;
+		if(flags & TPM_BOTTOMALIGN)
+			place.ry() -= size.height();
+		else if(flags & TPM_VCENTERALIGN)
+			place.ry() -= size.height() / 2;
+		if(params)
+		{
+			// Меню не должно закрыть кнопку, из которой открыто
+			MONITORINFO monitor{};
+			monitor.cbSize = sizeof(monitor);
+			::GetMonitorInfoW(::MonitorFromPoint({x, y}, MONITOR_DEFAULTTONEAREST), &monitor);
+			const QRect exclude = Q(params->rcExclude);
+			if(place.y() + size.height() > monitor.rcWork.bottom && exclude.top() - size.height() >= monitor.rcWork.top)
+				place.setY(exclude.top() - size.height());
+		}
+		popup->exec(place);
+	}
+	if(popup)
+		popup->deleteLater();
+	if(W(wnd))
+		EndLoop(wnd, true);
+	else
+		menuDepth = std::max(0, menuDepth - 1);
+	SetCues(false);
+	if(flags & TPM_RETURNCMD)
+		return session->any ? static_cast<BOOL>(session->chosen) : 0;
+	if(session->any && session->chosen)
+		QS_PostMessage(wnd, WM_COMMAND, session->chosen, 0);
+	return TRUE;
+}
+
+BOOL WINAPI QS_TrackPopupMenu(HMENU menu, UINT flags, int x, int y, int reserved, HWND wnd, const RECT *rect)
+{
+	if(!IsFake(wnd))
+		return ::TrackPopupMenu(menu, flags, x, y, reserved, wnd, rect);
+	return QS_TrackPopupMenuEx(menu, flags, x, y, wnd, nullptr);
+}
+
+BOOL WINAPI QS_GetMenuItemRect(HWND wnd, HMENU menu, UINT item, LPRECT rect)
+{
+	const Win *win = W(wnd);
+	if(!win)
+		return IsFake(wnd) ? FALSE : ::GetMenuItemRect(wnd, menu, item, rect);
+	if(win->menuBar && menu == win->menu)
+	{
+		const auto *bar = static_cast<const QMenuBar *>(win->menuBar);
+		for(QAction *action : bar->actions())
+		{
+			if(action->property("qsPos").toUInt() == item)
+			{
+				*rect = R(bar->actionGeometry(action).translated(win->OuterOrigin()));
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+BOOL WINAPI QS_GetMenuBarInfo(HWND wnd, LONG object, LONG item, PMENUBARINFO info)
+{
+	const Win *win = W(wnd);
+	if(!win)
+		return IsFake(wnd) ? FALSE : ::GetMenuBarInfo(wnd, object, item, info);
+	info->hMenu = win->menu;
+	info->hwndMenu = nullptr;
+	info->fBarFocused = info->fFocused = FALSE;
+	if(!win->menuBar)
+		return FALSE;
+	if(item > 0)
+		return QS_GetMenuItemRect(wnd, win->menu, item - 1, &info->rcBar);
+	info->rcBar = R(QRect(win->OuterOrigin(), win->menuBar->size()));
+	return TRUE;
+}

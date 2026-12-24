@@ -1,0 +1,313 @@
+/*
+ * qs.h
+ * ----
+ * Purpose: Inside of the window layer on Qt: what a window consists of and who may touch what.
+ * Notes  : Only files of shell/qt include this. The tracker sees nothing but Win32Remap.h.
+ *          Every window lives in the main thread; other threads may only post and send messages.
+ * Authors: OpenFMT
+ */
+
+#pragma once
+
+#ifndef OPENFMT_QT_LAYER
+#define OPENFMT_QT_LAYER
+#endif
+
+#include <winsock2.h>
+#include <windows.h>
+#include <windowsx.h>
+#include "Win32Remap.h"
+
+#define QT_NO_KEYWORDS
+#include <QtCore/QBasicTimer>
+#include <QtCore/QCoreApplication>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QEvent>
+#include <QtCore/QHash>
+#include <QtCore/QPointer>
+#include <QtCore/QThread>
+#include <QtCore/QTimer>
+#include <QtGui/QIcon>
+#include <QtGui/QImage>
+#include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
+#include <QtGui/QPainterPath>
+#include <QtGui/QPixmap>
+#include <QtGui/QWindow>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QWidget>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace qs
+{
+
+struct Win;
+class Control;
+class ScrollBar;
+
+struct Class
+{
+	std::wstring name;
+	UINT style = 0;
+	WNDPROC proc = nullptr;
+	int classExtra = 0, wndExtra = 0;
+	HINSTANCE instance = nullptr;
+	HICON icon = nullptr, smallIcon = nullptr;
+	HCURSOR cursor = nullptr;
+	HBRUSH brush = nullptr;
+	std::wstring menu;
+	ATOM atom = 0;
+	std::unique_ptr<Control> (*control)(Win &win) = nullptr;  // у системных классов
+};
+
+// Полотно. Окно, которое рисует себя средствами GDI, рисует сюда; Qt показывает готовую картинку.
+class Canvas
+{
+public:
+	~Canvas() { Free(); }
+	bool Fit(QSize size);     // содержимое сохраняется
+	bool Valid() const { return m_dc != nullptr; }
+	HDC Begin();              // контекст с настройками по умолчанию; вызовы вкладываются
+	QRect End();              // что нарисовано с последнего Begin
+	HDC Handle() const { return m_dc; }
+	const QImage &Image() const { return m_image; }
+	QSize Size() const { return m_size; }
+	void Free();
+
+private:
+	HDC m_dc = nullptr;
+	HBITMAP m_bitmap = nullptr;
+	HGDIOBJ m_old = nullptr;
+	QImage m_image;
+	QSize m_size;
+	std::vector<int> m_saved;
+};
+
+struct ScrollState
+{
+	int low = 0, high = 100, pos = 0, track = 0;
+	UINT page = 0;
+	bool enabled = true, tracking = false;
+	ScrollBar *bar = nullptr;
+
+	int Limit() const { return page > 0 ? std::max(low, high - static_cast<int>(page) + 1) : high; }
+};
+
+struct Subclass
+{
+	SUBCLASSPROC proc;
+	UINT_PTR id;
+	DWORD_PTR data;
+};
+
+struct Win
+{
+	HWND hwnd = nullptr;
+	Class *cls = nullptr;
+	WNDPROC proc = nullptr;
+	DWORD style = 0, exStyle = 0;
+	UINT_PTR id = 0;
+	HMENU menu = nullptr;
+	LONG_PTR userData = 0;
+	HINSTANCE instance = nullptr;
+	std::vector<BYTE> extra;
+	Win *parent = nullptr;          // у дочерних
+	Win *owner = nullptr;           // у окон верхнего уровня
+	std::vector<Win *> children;    // сверху вниз
+	std::wstring text;
+	QRect rect;                     // в рабочей области родителя; у окон верхнего уровня её знает Windows
+	QRect client;                   // рабочая область внутри outer
+	QWidget *outer = nullptr;       // всё окно
+	QWidget *area = nullptr;        // рабочая область; если рамки нет, это тот же виджет
+	Canvas canvas, frameCanvas;
+	QRegion update;                 // что ждёт WM_PAINT
+	bool erase = false;
+	bool frameDrawn = false;        // рамку рисует сама программа (в frameCanvas)
+	bool redraw = true;
+	bool destroying = false;
+	bool alive = true;
+	bool captionActive = false;
+	bool painting = false;          // внутри paintEvent
+	bool erasing = false;
+	bool trackLeave = false;
+	bool subclassBusy = false;
+	std::unique_ptr<Control> control;
+	std::map<std::wstring, HANDLE> props;
+	std::vector<Subclass> subclasses;
+	ScrollState scroll[2];          // SB_HORZ, SB_VERT
+	HICON icon[2] = {};
+	QWidget *menuBar = nullptr;
+	QPainter *painter = nullptr;    // пока идёт WM_PAINT или WM_NCPAINT элемента, который рисует Qt
+	IDropTarget *dropTarget = nullptr;
+	WINDOWPLACEMENT placement{};    // обычное место дочернего окна с заголовком, пока оно развёрнуто
+	bool acceptFiles = false;
+	HWND lastFocus = nullptr;       // у диалогов: куда вернуть фокус
+	HFONT font = nullptr;
+	HWND sheetDefault = nullptr;
+
+	bool Child() const { return (style & WS_CHILD) != 0; }
+	bool Visible() const { return (style & WS_VISIBLE) != 0; }
+	bool Shown() const;             // видно ли вместе со всеми родителями
+	bool Enabled() const { return !(style & WS_DISABLED); }
+	Win *Top();
+	HWND Native() const;            // настоящее окно; только у верхнего уровня
+	QPoint Origin() const;          // угол рабочей области на экране
+	QPoint OuterOrigin() const;
+	QSize ClientSize() const { return client.size(); }
+	bool Contains(const Win *other) const;
+	int ScrollWidth(int bar) const;
+};
+
+// Элемент управления. Рисует себя через Qt, остальное ведёт себя как в Windows.
+class Control
+{
+public:
+	explicit Control(Win &win) : win(win) {}
+	virtual ~Control() = default;
+	virtual LRESULT Proc(UINT message, WPARAM wParam, LPARAM lParam);
+	virtual void Paint(QPainter &p) { Q_UNUSED(p); }
+	virtual QWidget *MakeArea(QWidget *parent) { Q_UNUSED(parent); return nullptr; }
+	virtual void Created() {}
+	virtual void StyleChanged(DWORD old) { Q_UNUSED(old); Refresh(); }
+	virtual void Resized() {}
+	virtual void EnabledChanged() { Refresh(); }
+	virtual bool Transparent() const { return false; }     // под элементом виден фон родителя
+	virtual bool MouseTransparent() const { return false; }
+
+	HWND Handle() const { return win.hwnd; }
+	QSize Size() const { return win.client.size(); }
+	QRect Rect() const { return QRect(QPoint(), win.client.size()); }
+	bool Focused() const;
+	void Refresh();
+	void Refresh(const QRect &rect);
+	LRESULT Command(UINT code) const;                      // WM_COMMAND родителю
+	LRESULT Notify(NMHDR &header, UINT code) const;        // WM_NOTIFY родителю
+	LRESULT Notify(UINT code) const;
+	LRESULT Default(UINT message, WPARAM wParam, LPARAM lParam) const;
+	QFont Font() const;
+	int TextHeight() const;
+
+	Win &win;
+	HFONT font = nullptr;
+};
+
+struct Shared
+{
+	DWORD thread = 0;
+	Win *focus = nullptr, *active = nullptr, *capture = nullptr, *mouse = nullptr;
+	std::vector<Win *> tops;        // окна верхнего уровня, сверху вниз
+	int depth = 0;                  // вложенность вызовов оконных процедур
+	std::vector<Win *> dead;        // освобождаются, когда вызовов не осталось
+	QObject *pump = nullptr;
+	HWND lockedUpdate = nullptr;
+	QWidget *cursorTarget = nullptr;
+	int modal = 0;                  // вложенность системных диалогов
+	bool inputSeen = false;
+	BOOL (*preTranslate)(MSG *) = nullptr;
+	bool quiet = false;             // проверки: ни одного окна на экране автора
+};
+
+Shared &G();
+void Init();
+bool IsFake(HWND wnd);
+Win *W(HWND wnd);
+Class *FindClass(LPCWSTR name);
+Class *AddClass(const Class &cls);
+void RegisterControls();
+bool ClassIs(const Win *win, const wchar_t *name);
+
+// Сообщения
+LRESULT Send(Win *win, UINT message, WPARAM wParam = 0, LPARAM lParam = 0);
+void Deliver(MSG &msg);             // ввод от Qt: фильтры программы, затем окно
+bool TakeMessage(MSG &msg, HWND wnd, UINT first, UINT last, bool remove);
+void DrainQueue();
+void PurgeQueue(HWND wnd);
+void ReleaseDead();
+LRESULT CallHooks(int kind, int code, WPARAM wParam, LPARAM lParam);
+bool HasHooks(int kind);
+
+struct Depth
+{
+	Depth() { G().depth++; }
+	~Depth() { G().depth--; }
+};
+// Пока открыт системный диалог или меню Qt, очередь разбирает не наш цикл
+struct ModalScope
+{
+	ModalScope() { G().modal++; }
+	~ModalScope() { G().modal--; }
+};
+
+// Окна
+QWidget *MakeOuter(Win &win, QWidget *parent, Qt::WindowFlags flags);
+QWidget *MakeArea(Win &win, QWidget *parent);
+void EnsureFrame(Win &win);
+void CalcFrame(Win &win, bool messages);
+void Arrange(Win &win);             // виджеты — по местам
+void TopResized(Win &win);
+void Invalidate(Win &win, const QRegion &region, bool erase);
+void InvalidateAll(Win &win, bool erase, bool deep);
+void RefreshFrame(Win &win);
+void SyncVisible(Win &win);
+void SetTitle(Win &win);
+void PaintFrame(Win &win, QPainter &p);
+int HitTestFrame(Win &win, QPoint screen);
+void Beep(UINT type = MB_OK);       // в проверках молчит
+void ChangeFocus(Win *win);
+void Activate(Win *top, bool mouse, bool native);
+void DropCapture(Win *win);
+bool TrackFrame(Win &win, UINT message, WPARAM hit, LPARAM pos);  // перетаскивание рамки дочернего окна
+LRESULT SysCommand(Win &win, WPARAM command, LPARAM lParam);
+Win *FromWidget(const QWidget *widget);
+Win *HitTest(Win *root, QPoint screen, bool skipDisabled);
+
+// Меню
+void ShowMenuBar(Win &win);
+int MenuBarHeight(const Win &win, int width);
+bool MenuBarKey(Win &win, wchar_t key);
+void LayoutMenuBar(Win &win);
+
+// Перевод между мирами
+inline QRect Q(const RECT &r) { return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top); }
+inline RECT R(const QRect &r) { return {r.left(), r.top(), r.left() + r.width(), r.top() + r.height()}; }
+inline QPoint Q(POINT p) { return QPoint(p.x, p.y); }
+inline LPARAM Pack(QPoint p) { return MAKELPARAM(static_cast<WORD>(p.x()), static_cast<WORD>(p.y())); }
+inline QPoint Unpack(LPARAM l) { return QPoint(GET_X_LPARAM(l), GET_Y_LPARAM(l)); }
+inline QString S(const std::wstring &s) { return QString::fromWCharArray(s.c_str(), static_cast<int>(s.size())); }
+inline QString S(const wchar_t *s) { return s ? QString::fromWCharArray(s) : QString(); }
+inline std::wstring WS(const QString &s) { return s.toStdWString(); }
+QRegion RegionOf(HRGN region);
+HRGN MakeRgn(const QRegion &region);
+QFont FontOf(HFONT font);
+int FontHeight(HFONT font);
+QCursor CursorOf(HCURSOR cursor);
+QImage ImageOf(HICON icon);
+QImage ImageOf(HBITMAP bitmap);
+QImage ListImage(HIMAGELIST list, int index);
+QSize ListImageSize(HIMAGELIST list);
+QColor SysColor(int index);
+QColor ColorOf(COLORREF color);
+std::wstring StripMnemonic(const std::wstring &text);
+wchar_t MnemonicOf(const std::wstring &text);
+
+// Временное полотно для элементов, которые рисует владелец
+class ScratchDC
+{
+public:
+	explicit ScratchDC(QSize size);
+	~ScratchDC();
+	HDC dc = nullptr;
+	QImage image;
+
+private:
+	HBITMAP m_bitmap = nullptr;
+	HGDIOBJ m_old = nullptr;
+};
+HDC MeasureDC();
+
+}  // namespace qs

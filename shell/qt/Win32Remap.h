@@ -1,0 +1,598 @@
+/*
+ * Win32Remap.h
+ * ------------
+ * Purpose: Sends every window function of the tracker to its replacement on Qt.
+ * Notes  : Same signatures as in the Windows SDK. Handles of the replacement never collide with real ones;
+ *          a real window (a plugin editor, for example) passed to any of these functions goes on to Windows.
+ *          Made by a script from one table: the declaration and the macro of a function always match.
+ * Authors: OpenFMT
+ */
+
+#pragma once
+
+#include <commctrl.h>
+#include <shellapi.h>
+#include <ole2.h>
+#include <uxtheme.h>
+
+// окна
+HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DWORD style, int x, int y, int cx, int cy, HWND parent, HMENU menuOrID, HINSTANCE instance, LPVOID param);
+BOOL WINAPI QS_DestroyWindow(HWND wnd);
+LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam);
+LRESULT WINAPI QS_CallWindowProc(WNDPROC proc, HWND wnd, UINT message, WPARAM wParam, LPARAM lParam);
+LRESULT WINAPI QS_DefFrameProc(HWND frame, HWND mdiClient, UINT message, WPARAM wParam, LPARAM lParam);
+LRESULT WINAPI QS_DefMDIChildProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam);
+LRESULT WINAPI QS_DefDlgProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam);
+ATOM WINAPI QS_RegisterClass(const WNDCLASSW *cls);
+ATOM WINAPI QS_RegisterClassEx(const WNDCLASSEXW *cls);
+BOOL WINAPI QS_UnregisterClass(LPCWSTR name, HINSTANCE instance);
+BOOL WINAPI QS_GetClassInfo(HINSTANCE instance, LPCWSTR name, LPWNDCLASSW cls);
+int WINAPI QS_GetClassName(HWND wnd, LPWSTR name, int size);
+ULONG_PTR WINAPI QS_GetClassLongPtr(HWND wnd, int index);
+ULONG_PTR WINAPI QS_SetClassLongPtr(HWND wnd, int index, LONG_PTR value);
+LONG WINAPI QS_GetWindowLong(HWND wnd, int index);
+LONG WINAPI QS_SetWindowLong(HWND wnd, int index, LONG value);
+LONG_PTR WINAPI QS_GetWindowLongPtr(HWND wnd, int index);
+LONG_PTR WINAPI QS_SetWindowLongPtr(HWND wnd, int index, LONG_PTR value);
+BOOL WINAPI QS_IsWindow(HWND wnd);
+BOOL WINAPI QS_IsChild(HWND parent, HWND wnd);
+BOOL WINAPI QS_IsWindowVisible(HWND wnd);
+BOOL WINAPI QS_IsWindowEnabled(HWND wnd);
+BOOL WINAPI QS_IsIconic(HWND wnd);
+BOOL WINAPI QS_IsZoomed(HWND wnd);
+BOOL WINAPI QS_EnableWindow(HWND wnd, BOOL enable);
+BOOL WINAPI QS_ShowWindow(HWND wnd, int command);
+BOOL WINAPI QS_ShowOwnedPopups(HWND wnd, BOOL show);
+BOOL WINAPI QS_SetWindowPos(HWND wnd, HWND after, int x, int y, int cx, int cy, UINT flags);
+BOOL WINAPI QS_MoveWindow(HWND wnd, int x, int y, int cx, int cy, BOOL repaint);
+BOOL WINAPI QS_BringWindowToTop(HWND wnd);
+HDWP WINAPI QS_BeginDeferWindowPos(int count);
+HDWP WINAPI QS_DeferWindowPos(HDWP info, HWND wnd, HWND after, int x, int y, int cx, int cy, UINT flags);
+BOOL WINAPI QS_EndDeferWindowPos(HDWP info);
+BOOL WINAPI QS_GetWindowPlacement(HWND wnd, WINDOWPLACEMENT *placement);
+BOOL WINAPI QS_SetWindowPlacement(HWND wnd, const WINDOWPLACEMENT *placement);
+BOOL WINAPI QS_GetWindowRect(HWND wnd, LPRECT rect);
+BOOL WINAPI QS_GetClientRect(HWND wnd, LPRECT rect);
+BOOL WINAPI QS_ClientToScreen(HWND wnd, LPPOINT point);
+BOOL WINAPI QS_ScreenToClient(HWND wnd, LPPOINT point);
+int WINAPI QS_MapWindowPoints(HWND from, HWND to, LPPOINT points, UINT count);
+HWND WINAPI QS_GetParent(HWND wnd);
+HWND WINAPI QS_SetParent(HWND wnd, HWND parent);
+HWND WINAPI QS_GetWindow(HWND wnd, UINT command);
+HWND WINAPI QS_GetTopWindow(HWND wnd);
+HWND WINAPI QS_GetAncestor(HWND wnd, UINT flags);
+HWND WINAPI QS_GetLastActivePopup(HWND wnd);
+HWND WINAPI QS_ChildWindowFromPoint(HWND parent, POINT point);
+HWND WINAPI QS_ChildWindowFromPointEx(HWND parent, POINT point, UINT flags);
+HWND WINAPI QS_WindowFromPoint(POINT point);
+HWND WINAPI QS_WindowFromDC(HDC dc);
+BOOL WINAPI QS_EnumChildWindows(HWND parent, WNDENUMPROC proc, LPARAM lParam);
+BOOL WINAPI QS_EnumThreadWindows(DWORD thread, WNDENUMPROC proc, LPARAM lParam);
+BOOL WINAPI QS_SetWindowText(HWND wnd, LPCWSTR text);
+int WINAPI QS_GetWindowText(HWND wnd, LPWSTR text, int size);
+int WINAPI QS_GetWindowTextLength(HWND wnd);
+int WINAPI QS_GetWindowTextA(HWND wnd, LPSTR text, int size);
+int WINAPI QS_GetWindowTextLengthA(HWND wnd);
+BOOL WINAPI QS_SetWindowTextA(HWND wnd, LPCSTR text);
+BOOL WINAPI QS_SetProp(HWND wnd, LPCWSTR name, HANDLE data);
+HANDLE WINAPI QS_GetProp(HWND wnd, LPCWSTR name);
+HANDLE WINAPI QS_RemoveProp(HWND wnd, LPCWSTR name);
+DWORD WINAPI QS_GetWindowThreadProcessId(HWND wnd, LPDWORD process);
+BOOL WINAPI QS_SetWindowSubclass(HWND wnd, SUBCLASSPROC proc, UINT_PTR id, DWORD_PTR data);
+LRESULT WINAPI QS_DefSubclassProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam);
+BOOL WINAPI QS_RemoveWindowSubclass(HWND wnd, SUBCLASSPROC proc, UINT_PTR id);
+BOOL WINAPI QS_LockWindowUpdate(HWND wnd);
+BOOL WINAPI QS_SetForegroundWindow(HWND wnd);
+HWND WINAPI QS_GetForegroundWindow(void);
+HWND WINAPI QS_SetActiveWindow(HWND wnd);
+HWND WINAPI QS_GetActiveWindow(void);
+HWND WINAPI QS_SetFocus(HWND wnd);
+HWND WINAPI QS_GetFocus(void);
+HWND WINAPI QS_SetCapture(HWND wnd);
+HWND WINAPI QS_GetCapture(void);
+BOOL WINAPI QS_ReleaseCapture(void);
+int WINAPI QS_SetWindowRgn(HWND wnd, HRGN region, BOOL redraw);
+BOOL WINAPI QS_GetGUIThreadInfo(DWORD thread, PGUITHREADINFO info);
+
+// сообщения
+LRESULT WINAPI QS_SendMessage(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam);
+BOOL WINAPI QS_PostMessage(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam);
+LRESULT WINAPI QS_SendMessageTimeout(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam, UINT flags, UINT timeout, PDWORD_PTR result);
+BOOL WINAPI QS_SendNotifyMessage(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam);
+LRESULT WINAPI QS_SendDlgItemMessage(HWND dialog, int id, UINT message, WPARAM wParam, LPARAM lParam);
+BOOL WINAPI QS_PeekMessage(LPMSG msg, HWND wnd, UINT first, UINT last, UINT remove);
+BOOL WINAPI QS_GetMessage(LPMSG msg, HWND wnd, UINT first, UINT last);
+LRESULT WINAPI QS_DispatchMessage(const MSG *msg);
+BOOL WINAPI QS_TranslateMessage(const MSG *msg);
+void WINAPI QS_PostQuitMessage(int code);
+BOOL WINAPI QS_PostThreadMessage(DWORD thread, UINT message, WPARAM wParam, LPARAM lParam);
+BOOL WINAPI QS_ReplyMessage(LRESULT result);
+DWORD WINAPI QS_MsgWaitForMultipleObjects(DWORD count, const HANDLE *handles, BOOL waitAll, DWORD timeout, DWORD wakeMask);
+UINT_PTR WINAPI QS_SetTimer(HWND wnd, UINT_PTR id, UINT elapse, TIMERPROC proc);
+BOOL WINAPI QS_KillTimer(HWND wnd, UINT_PTR id);
+BOOL WINAPI QS_IsDialogMessage(HWND dialog, LPMSG msg);
+BOOL WINAPI QS_TranslateMDISysAccel(HWND mdiClient, LPMSG msg);
+int WINAPI QS_TranslateAccelerator(HWND wnd, HACCEL table, LPMSG msg);
+HHOOK WINAPI QS_SetWindowsHookEx(int kind, HOOKPROC proc, HINSTANCE module, DWORD thread);
+BOOL WINAPI QS_UnhookWindowsHookEx(HHOOK hook);
+LRESULT WINAPI QS_CallNextHookEx(HHOOK hook, int code, WPARAM wParam, LPARAM lParam);
+
+// рисование
+HDC WINAPI QS_BeginPaint(HWND wnd, LPPAINTSTRUCT paint);
+BOOL WINAPI QS_EndPaint(HWND wnd, const PAINTSTRUCT *paint);
+HDC WINAPI QS_GetDC(HWND wnd);
+HDC WINAPI QS_GetWindowDC(HWND wnd);
+int WINAPI QS_ReleaseDC(HWND wnd, HDC dc);
+BOOL WINAPI QS_InvalidateRect(HWND wnd, const RECT *rect, BOOL erase);
+BOOL WINAPI QS_InvalidateRgn(HWND wnd, HRGN region, BOOL erase);
+BOOL WINAPI QS_ValidateRect(HWND wnd, const RECT *rect);
+BOOL WINAPI QS_UpdateWindow(HWND wnd);
+BOOL WINAPI QS_RedrawWindow(HWND wnd, const RECT *rect, HRGN region, UINT flags);
+BOOL WINAPI QS_GetUpdateRect(HWND wnd, LPRECT rect, BOOL erase);
+int WINAPI QS_GetUpdateRgn(HWND wnd, HRGN region, BOOL erase);
+BOOL WINAPI QS_ScrollWindow(HWND wnd, int dx, int dy, const RECT *rect, const RECT *clip);
+int WINAPI QS_ScrollWindowEx(HWND wnd, int dx, int dy, const RECT *rect, const RECT *clip, HRGN updateRegion, LPRECT updateRect, UINT flags);
+
+// полосы прокрутки
+int WINAPI QS_SetScrollInfo(HWND wnd, int bar, LPCSCROLLINFO info, BOOL redraw);
+BOOL WINAPI QS_GetScrollInfo(HWND wnd, int bar, LPSCROLLINFO info);
+int WINAPI QS_SetScrollPos(HWND wnd, int bar, int pos, BOOL redraw);
+int WINAPI QS_GetScrollPos(HWND wnd, int bar);
+BOOL WINAPI QS_SetScrollRange(HWND wnd, int bar, int minPos, int maxPos, BOOL redraw);
+BOOL WINAPI QS_GetScrollRange(HWND wnd, int bar, LPINT minPos, LPINT maxPos);
+BOOL WINAPI QS_ShowScrollBar(HWND wnd, int bar, BOOL show);
+BOOL WINAPI QS_EnableScrollBar(HWND wnd, UINT bar, UINT arrows);
+
+// диалоги
+HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW source, HWND parent, DLGPROC proc, LPARAM param);
+BOOL WINAPI QS_EndDialog(HWND dialog, INT_PTR result);
+HWND WINAPI QS_GetDlgItem(HWND dialog, int id);
+int WINAPI QS_GetDlgCtrlID(HWND wnd);
+UINT WINAPI QS_GetDlgItemInt(HWND dialog, int id, BOOL *translated, BOOL isSigned);
+BOOL WINAPI QS_SetDlgItemInt(HWND dialog, int id, UINT value, BOOL isSigned);
+UINT WINAPI QS_GetDlgItemText(HWND dialog, int id, LPWSTR text, int size);
+BOOL WINAPI QS_SetDlgItemText(HWND dialog, int id, LPCWSTR text);
+BOOL WINAPI QS_CheckDlgButton(HWND dialog, int id, UINT check);
+UINT WINAPI QS_IsDlgButtonChecked(HWND dialog, int id);
+BOOL WINAPI QS_CheckRadioButton(HWND dialog, int first, int last, int check);
+HWND WINAPI QS_GetNextDlgTabItem(HWND dialog, HWND ctrl, BOOL previous);
+HWND WINAPI QS_GetNextDlgGroupItem(HWND dialog, HWND ctrl, BOOL previous);
+BOOL WINAPI QS_MapDialogRect(HWND dialog, LPRECT rect);
+int WINAPI QS_MessageBox(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type);
+BOOL WINAPI QS_GetComboBoxInfo(HWND combo, PCOMBOBOXINFO info);
+
+// меню
+HMENU WINAPI QS_GetMenu(HWND wnd);
+BOOL WINAPI QS_SetMenu(HWND wnd, HMENU menu);
+BOOL WINAPI QS_DrawMenuBar(HWND wnd);
+BOOL WINAPI QS_TrackPopupMenu(HMENU menu, UINT flags, int x, int y, int reserved, HWND wnd, const RECT *rect);
+BOOL WINAPI QS_TrackPopupMenuEx(HMENU menu, UINT flags, int x, int y, HWND wnd, LPTPMPARAMS params);
+BOOL WINAPI QS_GetMenuBarInfo(HWND wnd, LONG object, LONG item, PMENUBARINFO info);
+BOOL WINAPI QS_GetMenuItemRect(HWND wnd, HMENU menu, UINT item, LPRECT rect);
+
+// мышь и прочее
+BOOL WINAPI QS_TrackMouseEvent(LPTRACKMOUSEEVENT track);
+HCURSOR WINAPI QS_SetCursor(HCURSOR cursor);
+BOOL WINAPI QS_OpenClipboard(HWND owner);
+HRESULT WINAPI QS_RegisterDragDrop(HWND wnd, LPDROPTARGET target);
+HRESULT WINAPI QS_RevokeDragDrop(HWND wnd);
+void WINAPI QS_DragAcceptFiles(HWND wnd, BOOL accept);
+HMONITOR WINAPI QS_MonitorFromWindow(HWND wnd, DWORD flags);
+UINT WINAPI QS_GetDpiForWindow(HWND wnd);
+BOOL WINAPI QS_ShutdownBlockReasonCreate(HWND wnd, LPCWSTR reason);
+BOOL WINAPI QS_ShutdownBlockReasonDestroy(HWND wnd);
+void WINAPI QS_NotifyWinEvent(DWORD event, HWND wnd, LONG object, LONG child);
+HRESULT WINAPI QS_SetWindowTheme(HWND wnd, LPCWSTR app, LPCWSTR ids);
+HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes);
+
+#undef CreateDialogIndirect
+#undef CreateWindow
+#ifndef OPENFMT_QT_LAYER
+
+// окна
+#undef CreateWindowEx
+#define CreateWindowEx QS_CreateWindowEx
+#undef CreateWindowExW
+#define CreateWindowExW QS_CreateWindowEx
+#undef DestroyWindow
+#define DestroyWindow QS_DestroyWindow
+#undef DefWindowProc
+#define DefWindowProc QS_DefWindowProc
+#undef DefWindowProcW
+#define DefWindowProcW QS_DefWindowProc
+#undef CallWindowProc
+#define CallWindowProc QS_CallWindowProc
+#undef CallWindowProcW
+#define CallWindowProcW QS_CallWindowProc
+#undef DefFrameProc
+#define DefFrameProc QS_DefFrameProc
+#undef DefFrameProcW
+#define DefFrameProcW QS_DefFrameProc
+#undef DefMDIChildProc
+#define DefMDIChildProc QS_DefMDIChildProc
+#undef DefMDIChildProcW
+#define DefMDIChildProcW QS_DefMDIChildProc
+#undef DefDlgProc
+#define DefDlgProc QS_DefDlgProc
+#undef DefDlgProcW
+#define DefDlgProcW QS_DefDlgProc
+#undef RegisterClass
+#define RegisterClass QS_RegisterClass
+#undef RegisterClassW
+#define RegisterClassW QS_RegisterClass
+#undef RegisterClassEx
+#define RegisterClassEx QS_RegisterClassEx
+#undef RegisterClassExW
+#define RegisterClassExW QS_RegisterClassEx
+#undef UnregisterClass
+#define UnregisterClass QS_UnregisterClass
+#undef UnregisterClassW
+#define UnregisterClassW QS_UnregisterClass
+#undef GetClassInfo
+#define GetClassInfo QS_GetClassInfo
+#undef GetClassInfoW
+#define GetClassInfoW QS_GetClassInfo
+#undef GetClassName
+#define GetClassName QS_GetClassName
+#undef GetClassNameW
+#define GetClassNameW QS_GetClassName
+#undef GetClassLongPtr
+#define GetClassLongPtr QS_GetClassLongPtr
+#undef GetClassLongPtrW
+#define GetClassLongPtrW QS_GetClassLongPtr
+#undef SetClassLongPtr
+#define SetClassLongPtr QS_SetClassLongPtr
+#undef SetClassLongPtrW
+#define SetClassLongPtrW QS_SetClassLongPtr
+#undef GetWindowLong
+#define GetWindowLong QS_GetWindowLong
+#undef GetWindowLongW
+#define GetWindowLongW QS_GetWindowLong
+#undef SetWindowLong
+#define SetWindowLong QS_SetWindowLong
+#undef SetWindowLongW
+#define SetWindowLongW QS_SetWindowLong
+#undef GetWindowLongPtr
+#define GetWindowLongPtr QS_GetWindowLongPtr
+#undef GetWindowLongPtrW
+#define GetWindowLongPtrW QS_GetWindowLongPtr
+#undef SetWindowLongPtr
+#define SetWindowLongPtr QS_SetWindowLongPtr
+#undef SetWindowLongPtrW
+#define SetWindowLongPtrW QS_SetWindowLongPtr
+#undef IsWindow
+#define IsWindow QS_IsWindow
+#undef IsChild
+#define IsChild QS_IsChild
+#undef IsWindowVisible
+#define IsWindowVisible QS_IsWindowVisible
+#undef IsWindowEnabled
+#define IsWindowEnabled QS_IsWindowEnabled
+#undef IsIconic
+#define IsIconic QS_IsIconic
+#undef IsZoomed
+#define IsZoomed QS_IsZoomed
+#undef EnableWindow
+#define EnableWindow QS_EnableWindow
+#undef ShowWindow
+#define ShowWindow QS_ShowWindow
+#undef ShowOwnedPopups
+#define ShowOwnedPopups QS_ShowOwnedPopups
+#undef SetWindowPos
+#define SetWindowPos QS_SetWindowPos
+#undef MoveWindow
+#define MoveWindow QS_MoveWindow
+#undef BringWindowToTop
+#define BringWindowToTop QS_BringWindowToTop
+#undef BeginDeferWindowPos
+#define BeginDeferWindowPos QS_BeginDeferWindowPos
+#undef DeferWindowPos
+#define DeferWindowPos QS_DeferWindowPos
+#undef EndDeferWindowPos
+#define EndDeferWindowPos QS_EndDeferWindowPos
+#undef GetWindowPlacement
+#define GetWindowPlacement QS_GetWindowPlacement
+#undef SetWindowPlacement
+#define SetWindowPlacement QS_SetWindowPlacement
+#undef GetWindowRect
+#define GetWindowRect QS_GetWindowRect
+#undef GetClientRect
+#define GetClientRect QS_GetClientRect
+#undef ClientToScreen
+#define ClientToScreen QS_ClientToScreen
+#undef ScreenToClient
+#define ScreenToClient QS_ScreenToClient
+#undef MapWindowPoints
+#define MapWindowPoints QS_MapWindowPoints
+#undef GetParent
+#define GetParent QS_GetParent
+#undef SetParent
+#define SetParent QS_SetParent
+#undef GetWindow
+#define GetWindow QS_GetWindow
+#undef GetTopWindow
+#define GetTopWindow QS_GetTopWindow
+#undef GetAncestor
+#define GetAncestor QS_GetAncestor
+#undef GetLastActivePopup
+#define GetLastActivePopup QS_GetLastActivePopup
+#undef ChildWindowFromPoint
+#define ChildWindowFromPoint QS_ChildWindowFromPoint
+#undef ChildWindowFromPointEx
+#define ChildWindowFromPointEx QS_ChildWindowFromPointEx
+#undef WindowFromPoint
+#define WindowFromPoint QS_WindowFromPoint
+#undef WindowFromDC
+#define WindowFromDC QS_WindowFromDC
+#undef EnumChildWindows
+#define EnumChildWindows QS_EnumChildWindows
+#undef EnumThreadWindows
+#define EnumThreadWindows QS_EnumThreadWindows
+#undef SetWindowText
+#define SetWindowText QS_SetWindowText
+#undef SetWindowTextW
+#define SetWindowTextW QS_SetWindowText
+#undef GetWindowText
+#define GetWindowText QS_GetWindowText
+#undef GetWindowTextW
+#define GetWindowTextW QS_GetWindowText
+#undef GetWindowTextLength
+#define GetWindowTextLength QS_GetWindowTextLength
+#undef GetWindowTextLengthW
+#define GetWindowTextLengthW QS_GetWindowTextLength
+#undef GetWindowTextA
+#define GetWindowTextA QS_GetWindowTextA
+#undef GetWindowTextLengthA
+#define GetWindowTextLengthA QS_GetWindowTextLengthA
+#undef SetWindowTextA
+#define SetWindowTextA QS_SetWindowTextA
+#undef SetProp
+#define SetProp QS_SetProp
+#undef SetPropW
+#define SetPropW QS_SetProp
+#undef GetProp
+#define GetProp QS_GetProp
+#undef GetPropW
+#define GetPropW QS_GetProp
+#undef RemoveProp
+#define RemoveProp QS_RemoveProp
+#undef RemovePropW
+#define RemovePropW QS_RemoveProp
+#undef GetWindowThreadProcessId
+#define GetWindowThreadProcessId QS_GetWindowThreadProcessId
+#undef SetWindowSubclass
+#define SetWindowSubclass QS_SetWindowSubclass
+#undef DefSubclassProc
+#define DefSubclassProc QS_DefSubclassProc
+#undef RemoveWindowSubclass
+#define RemoveWindowSubclass QS_RemoveWindowSubclass
+#undef LockWindowUpdate
+#define LockWindowUpdate QS_LockWindowUpdate
+#undef SetForegroundWindow
+#define SetForegroundWindow QS_SetForegroundWindow
+#undef GetForegroundWindow
+#define GetForegroundWindow QS_GetForegroundWindow
+#undef SetActiveWindow
+#define SetActiveWindow QS_SetActiveWindow
+#undef GetActiveWindow
+#define GetActiveWindow QS_GetActiveWindow
+#undef SetFocus
+#define SetFocus QS_SetFocus
+#undef GetFocus
+#define GetFocus QS_GetFocus
+#undef SetCapture
+#define SetCapture QS_SetCapture
+#undef GetCapture
+#define GetCapture QS_GetCapture
+#undef ReleaseCapture
+#define ReleaseCapture QS_ReleaseCapture
+#undef SetWindowRgn
+#define SetWindowRgn QS_SetWindowRgn
+#undef GetGUIThreadInfo
+#define GetGUIThreadInfo QS_GetGUIThreadInfo
+
+// сообщения
+#undef SendMessage
+#define SendMessage QS_SendMessage
+#undef SendMessageW
+#define SendMessageW QS_SendMessage
+#undef PostMessage
+#define PostMessage QS_PostMessage
+#undef PostMessageW
+#define PostMessageW QS_PostMessage
+#undef SendMessageTimeout
+#define SendMessageTimeout QS_SendMessageTimeout
+#undef SendMessageTimeoutW
+#define SendMessageTimeoutW QS_SendMessageTimeout
+#undef SendNotifyMessage
+#define SendNotifyMessage QS_SendNotifyMessage
+#undef SendNotifyMessageW
+#define SendNotifyMessageW QS_SendNotifyMessage
+#undef SendDlgItemMessage
+#define SendDlgItemMessage QS_SendDlgItemMessage
+#undef SendDlgItemMessageW
+#define SendDlgItemMessageW QS_SendDlgItemMessage
+#undef PeekMessage
+#define PeekMessage QS_PeekMessage
+#undef PeekMessageW
+#define PeekMessageW QS_PeekMessage
+#undef GetMessage
+#define GetMessage QS_GetMessage
+#undef GetMessageW
+#define GetMessageW QS_GetMessage
+#undef DispatchMessage
+#define DispatchMessage QS_DispatchMessage
+#undef DispatchMessageW
+#define DispatchMessageW QS_DispatchMessage
+#undef TranslateMessage
+#define TranslateMessage QS_TranslateMessage
+#undef PostQuitMessage
+#define PostQuitMessage QS_PostQuitMessage
+#undef PostThreadMessage
+#define PostThreadMessage QS_PostThreadMessage
+#undef PostThreadMessageW
+#define PostThreadMessageW QS_PostThreadMessage
+#undef ReplyMessage
+#define ReplyMessage QS_ReplyMessage
+#undef MsgWaitForMultipleObjects
+#define MsgWaitForMultipleObjects QS_MsgWaitForMultipleObjects
+#undef SetTimer
+#define SetTimer QS_SetTimer
+#undef KillTimer
+#define KillTimer QS_KillTimer
+#undef IsDialogMessage
+#define IsDialogMessage QS_IsDialogMessage
+#undef IsDialogMessageW
+#define IsDialogMessageW QS_IsDialogMessage
+#undef TranslateMDISysAccel
+#define TranslateMDISysAccel QS_TranslateMDISysAccel
+#undef TranslateAccelerator
+#define TranslateAccelerator QS_TranslateAccelerator
+#undef TranslateAcceleratorW
+#define TranslateAcceleratorW QS_TranslateAccelerator
+#undef SetWindowsHookEx
+#define SetWindowsHookEx QS_SetWindowsHookEx
+#undef SetWindowsHookExW
+#define SetWindowsHookExW QS_SetWindowsHookEx
+#undef UnhookWindowsHookEx
+#define UnhookWindowsHookEx QS_UnhookWindowsHookEx
+#undef CallNextHookEx
+#define CallNextHookEx QS_CallNextHookEx
+
+// рисование
+#undef BeginPaint
+#define BeginPaint QS_BeginPaint
+#undef EndPaint
+#define EndPaint QS_EndPaint
+#undef GetDC
+#define GetDC QS_GetDC
+#undef GetWindowDC
+#define GetWindowDC QS_GetWindowDC
+#undef ReleaseDC
+#define ReleaseDC QS_ReleaseDC
+#undef InvalidateRect
+#define InvalidateRect QS_InvalidateRect
+#undef InvalidateRgn
+#define InvalidateRgn QS_InvalidateRgn
+#undef ValidateRect
+#define ValidateRect QS_ValidateRect
+#undef UpdateWindow
+#define UpdateWindow QS_UpdateWindow
+#undef RedrawWindow
+#define RedrawWindow QS_RedrawWindow
+#undef GetUpdateRect
+#define GetUpdateRect QS_GetUpdateRect
+#undef GetUpdateRgn
+#define GetUpdateRgn QS_GetUpdateRgn
+#undef ScrollWindow
+#define ScrollWindow QS_ScrollWindow
+#undef ScrollWindowEx
+#define ScrollWindowEx QS_ScrollWindowEx
+
+// полосы прокрутки
+#undef SetScrollInfo
+#define SetScrollInfo QS_SetScrollInfo
+#undef GetScrollInfo
+#define GetScrollInfo QS_GetScrollInfo
+#undef SetScrollPos
+#define SetScrollPos QS_SetScrollPos
+#undef GetScrollPos
+#define GetScrollPos QS_GetScrollPos
+#undef SetScrollRange
+#define SetScrollRange QS_SetScrollRange
+#undef GetScrollRange
+#define GetScrollRange QS_GetScrollRange
+#undef ShowScrollBar
+#define ShowScrollBar QS_ShowScrollBar
+#undef EnableScrollBar
+#define EnableScrollBar QS_EnableScrollBar
+
+// диалоги
+#undef CreateDialogIndirectParam
+#define CreateDialogIndirectParam QS_CreateDialogIndirectParam
+#undef CreateDialogIndirectParamW
+#define CreateDialogIndirectParamW QS_CreateDialogIndirectParam
+#undef EndDialog
+#define EndDialog QS_EndDialog
+#undef GetDlgItem
+#define GetDlgItem QS_GetDlgItem
+#undef GetDlgCtrlID
+#define GetDlgCtrlID QS_GetDlgCtrlID
+#undef GetDlgItemInt
+#define GetDlgItemInt QS_GetDlgItemInt
+#undef SetDlgItemInt
+#define SetDlgItemInt QS_SetDlgItemInt
+#undef GetDlgItemText
+#define GetDlgItemText QS_GetDlgItemText
+#undef GetDlgItemTextW
+#define GetDlgItemTextW QS_GetDlgItemText
+#undef SetDlgItemText
+#define SetDlgItemText QS_SetDlgItemText
+#undef SetDlgItemTextW
+#define SetDlgItemTextW QS_SetDlgItemText
+#undef CheckDlgButton
+#define CheckDlgButton QS_CheckDlgButton
+#undef IsDlgButtonChecked
+#define IsDlgButtonChecked QS_IsDlgButtonChecked
+#undef CheckRadioButton
+#define CheckRadioButton QS_CheckRadioButton
+#undef GetNextDlgTabItem
+#define GetNextDlgTabItem QS_GetNextDlgTabItem
+#undef GetNextDlgGroupItem
+#define GetNextDlgGroupItem QS_GetNextDlgGroupItem
+#undef MapDialogRect
+#define MapDialogRect QS_MapDialogRect
+#undef MessageBox
+#define MessageBox QS_MessageBox
+#undef MessageBoxW
+#define MessageBoxW QS_MessageBox
+#undef GetComboBoxInfo
+#define GetComboBoxInfo QS_GetComboBoxInfo
+
+// меню
+#undef GetMenu
+#define GetMenu QS_GetMenu
+#undef SetMenu
+#define SetMenu QS_SetMenu
+#undef DrawMenuBar
+#define DrawMenuBar QS_DrawMenuBar
+#undef TrackPopupMenu
+#define TrackPopupMenu QS_TrackPopupMenu
+#undef TrackPopupMenuEx
+#define TrackPopupMenuEx QS_TrackPopupMenuEx
+#undef GetMenuBarInfo
+#define GetMenuBarInfo QS_GetMenuBarInfo
+#undef GetMenuItemRect
+#define GetMenuItemRect QS_GetMenuItemRect
+
+// мышь и прочее
+#undef TrackMouseEvent
+#define TrackMouseEvent QS_TrackMouseEvent
+#undef SetCursor
+#define SetCursor QS_SetCursor
+#undef OpenClipboard
+#define OpenClipboard QS_OpenClipboard
+#undef RegisterDragDrop
+#define RegisterDragDrop QS_RegisterDragDrop
+#undef RevokeDragDrop
+#define RevokeDragDrop QS_RevokeDragDrop
+#undef DragAcceptFiles
+#define DragAcceptFiles QS_DragAcceptFiles
+#undef MonitorFromWindow
+#define MonitorFromWindow QS_MonitorFromWindow
+#undef GetDpiForWindow
+#define GetDpiForWindow QS_GetDpiForWindow
+#undef ShutdownBlockReasonCreate
+#define ShutdownBlockReasonCreate QS_ShutdownBlockReasonCreate
+#undef ShutdownBlockReasonDestroy
+#define ShutdownBlockReasonDestroy QS_ShutdownBlockReasonDestroy
+#undef NotifyWinEvent
+#define NotifyWinEvent QS_NotifyWinEvent
+#undef SetWindowTheme
+#define SetWindowTheme QS_SetWindowTheme
+#undef OpenThemeData
+#define OpenThemeData QS_OpenThemeData
+
+#define CreateWindow(cls, text, style, x, y, cx, cy, parent, menu, instance, param) QS_CreateWindowEx(0, cls, text, style, x, y, cx, cy, parent, menu, instance, param)
+#define CreateDialogIndirect(instance, source, parent, proc) QS_CreateDialogIndirectParam(instance, source, parent, proc, 0)
+#endif
