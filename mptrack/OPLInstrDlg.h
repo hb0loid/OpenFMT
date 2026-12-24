@@ -224,7 +224,8 @@ class OPLInstrDlg : public DialogBase
 	CButton m_additive, m_sustain[2], m_scaleEnv[2], m_vibrato[2], m_tremolo[2];
 	CSliderCtrl m_feedback, m_attackRate[2], m_decayRate[2], m_sustainLevel[2], m_releaseRate[2], m_volume[2], m_levelScaling[2], m_freqMultiplier[2];
 	CComboBox m_waveform[2];
-	CSize m_windowSize;
+	CSize m_windowSize;                    // размер из ресурсов при нынешнем масштабе экрана
+	CSize m_createdSize, m_createdUnits;  // он же и единицы диалога при создании
 	CWnd &m_parent;
 	HWND m_lastFocusItem = nullptr;
 	const CSoundFile &m_sndFile;
@@ -237,6 +238,7 @@ class OPLInstrDlg : public DialogBase
 	void OPN2ParamsChanged();
 	void LayoutOPN2();
 	void LayoutOPL();
+	void OnDPIChanged() override;
 	void OnConvertChip();
 	void OnOPLToOPN2();
 	void OnOPLToOPM();

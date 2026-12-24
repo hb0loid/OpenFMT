@@ -145,13 +145,44 @@ BOOL PSGInstrDlg::OnInitDialog()
 	remember(IDC_PSG_PITCHREL);
 	remember(IDC_PSG_HINT);
 
+	m_createdSize = m_designed;
+	m_createdRects = m_designedRects;
+	CRect units(0, 0, 400, 800);
+	MapDialogRect(units);
+	m_createdUnits = units.Size();
+	UpdateMinimumHeight();
+	return TRUE;
+}
+
+
+// Окно перешло на экран с другим масштабом: места из ресурсов растут вместе с диалогом.
+void PSGInstrDlg::OnDPIChanged()
+{
+	CRect units(0, 0, 400, 800);
+	MapDialogRect(units);
+	if(!m_createdRects.empty() && m_createdUnits.cx > 0 && m_createdUnits.cy > 0 && units.Width() > 0 && units.Height() > 0)
+	{
+		const auto x = [&](int value) { return MulDiv(value, units.Width(), m_createdUnits.cx); };
+		const auto y = [&](int value) { return MulDiv(value, units.Height(), m_createdUnits.cy); };
+		for(const auto &[id, rect] : m_createdRects)
+			m_designedRects[id] = CRect(x(rect.left), y(rect.top), x(rect.right), y(rect.bottom));
+		m_designed = m_windowSize = CSize(x(m_createdSize.cx), y(m_createdSize.cy));
+		UpdateMinimumHeight();
+		LayoutMacros();
+	}
+	DialogBase::OnDPIChanged();
+	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CHIPEDITORSIZE);
+}
+
+
+void PSGInstrDlg::UpdateMinimumHeight()
+{
 	// Минимальный размер нарочно меньше нарисованного в ресурсах: вкладке
 	// сэмплов часто достаётся полоса ниже диалога, и тогда нижние строки
 	// уезжали за край. Со сжатыми строками видны все пять, а лишнюю высоту
 	// раскладка всё равно раздаёт.
 	const int footerHeight = m_designed.cy - m_designedRects[IDC_PSG_PITCHREL].top;
 	m_minimumHeight = m_designedRects[IDC_PSG_SEQ1].top + MinRowHeight * PSGPatch::Count + footerHeight + 8;
-	return TRUE;
 }
 
 

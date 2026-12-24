@@ -73,6 +73,11 @@ protected:
 	// потому что после первой же раскладки настоящие размеры уже другие.
 	CSize m_designed;
 	std::map<int, CRect> m_designedRects;
+	// То же при создании: отсюда размеры пересчитываются для другого масштаба экрана.
+	CSize m_createdUnits, m_createdSize;
+	std::map<int, CRect> m_createdRects;
+	void UpdateMinimumHeight();
+	void OnDPIChanged() override;
 	int m_minimumHeight = 0;
 
 	void LayoutMacros();
