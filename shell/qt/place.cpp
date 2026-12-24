@@ -432,7 +432,8 @@ void Reorder(Win *win, HWND after)
 		}
 		place = std::min(place, list.size());
 		list.insert(list.begin() + place, win);
-		if(static_cast<size_t>(old) == place || !win->outer)
+		const bool raised = std::exchange(win->raised, after == HWND_TOP);
+		if((static_cast<size_t>(old) == place && raised == win->raised) || !win->outer)
 			return;
 		Restack(*win);
 		return;

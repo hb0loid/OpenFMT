@@ -1480,7 +1480,7 @@ private:
 				if(selected && !full)
 					p.fillRect(CellPart(index, 0, LVIR_SELECTBOUNDS), fill);
 			}
-			text.adjust(i == 0 ? 2 : 6, 0, -Scale(4), 0);
+			text.adjust(i == 0 ? 2 : 6, 0, -Scale(i == 0 ? 4 : 8), 0);
 			if(cellFont != font)
 				p.setFont(FontOf(cellFont));
 			const int format = columns[i].format & HDF_JUSTIFYMASK;

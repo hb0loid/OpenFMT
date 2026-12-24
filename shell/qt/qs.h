@@ -146,6 +146,7 @@ struct Win
 	IDropTarget *dropTarget = nullptr;
 	WINDOWPLACEMENT placement{};    // обычное место дочернего окна с заголовком, пока оно развёрнуто
 	bool acceptFiles = false;
+	bool raised = false;            // программа сама подняла окно над соседями
 	HWND lastFocus = nullptr;       // у диалогов: куда вернуть фокус
 	HFONT font = nullptr;
 	HWND sheetDefault = nullptr;

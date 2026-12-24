@@ -414,7 +414,9 @@ private:
 	class SongIcon : public QWidget
 	{
 	public:
-		SongIcon(QWidget *parent, HWND wnd) : QWidget(parent), m_wnd(wnd) { setFixedSize(::GetSystemMetrics(SM_CXSMICON) + Scale(7), ::GetSystemMetrics(SM_CYMENU)); }
+		SongIcon(QWidget *parent, HWND wnd) : QWidget(parent), m_wnd(wnd) { setFixedSize(sizeHint()); }
+		// По этому размеру строка меню отступает от значка
+		QSize sizeHint() const override { return QSize(::GetSystemMetrics(SM_CXSMICON) + Scale(7), ::GetSystemMetrics(SM_CYMENU)); }
 
 	protected:
 		void mousePressEvent(QMouseEvent *event) override

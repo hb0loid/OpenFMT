@@ -772,7 +772,7 @@ bool MouseEvent(Win *win, QWidget *widget, QMouseEvent *event, const std::functi
 		}
 		if(!target)
 			return true;
-		for(;;)
+		for(std::vector<Win *> passed;;)
 		{
 			const HWND wnd = target->hwnd;
 			hit = static_cast<int>(Send(target, WM_NCHITTEST, 0, Pack(screen)));
@@ -780,7 +780,17 @@ bool MouseEvent(Win *win, QWidget *widget, QMouseEvent *event, const std::functi
 				return true;
 			if(hit != HTTRANSPARENT || !target->Child())
 				break;
-			target = target->parent;
+			// Прозрачное для мыши окно уступает соседям под ним, а если их нет — родителю
+			passed.push_back(target);
+			Win *next = nullptr;
+			for(Win *other : target->parent->children)
+			{
+				if(std::find(passed.begin(), passed.end(), other) != passed.end())
+					continue;
+				if((next = HitTest(other, screen, true)))
+					break;
+			}
+			target = next ? next : target->parent;
 		}
 		TrackMouse(target);
 	}

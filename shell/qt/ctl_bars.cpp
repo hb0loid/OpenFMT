@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace qs
 {
@@ -1297,7 +1298,10 @@ public:
 		{
 		case WM_CREATE:
 			if(win.style & UDS_AUTOBUDDY)
+			{
 				SetBuddy(QS_GetWindow(win.hwnd, GW_HWNDPREV));
+				ShowText();
+			}
 			return 0;
 		case UDM_SETBUDDY: { const HWND old = m_buddy; SetBuddy(reinterpret_cast<HWND>(wParam)); return reinterpret_cast<LRESULT>(old); }
 		case UDM_GETBUDDY: return reinterpret_cast<LRESULT>(m_buddy);
@@ -1310,6 +1314,7 @@ public:
 			return 0;
 		case UDM_SETPOS: case UDM_SETPOS32:
 		{
+			ReadText();
 			const int old = m_pos;
 			m_pos = Bound(message == UDM_SETPOS ? static_cast<short>(LOWORD(lParam)) : static_cast<int>(lParam));
 			ShowText();
@@ -1475,26 +1480,38 @@ private:
 			QS_SetWindowText(m_buddy, text);
 	}
 
+	// Положение берётся из поля: пустое поле — ноль, число вне пределов подтягивается к ближайшему краю,
+	// а непонятный текст оставляет всё как было. Ответ — годилось ли то, что в поле.
 	bool ReadText()
 	{
 		if(!(win.style & UDS_SETBUDDYINT) || !W(m_buddy))
-			return true;
-		wchar_t text[64]{};
-		QS_GetWindowText(m_buddy, text, static_cast<int>(std::size(text)));
-		std::wstring digits;
-		wchar_t separator[8]{};
-		::GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_STHOUSAND, separator, static_cast<int>(std::size(separator)));
-		for(const wchar_t *c = text; *c; c++)
-		{
-			if(*c != separator[0] && *c != L' ' && *c != L'\x00A0')
-				digits += *c;
-		}
-		wchar_t *end = nullptr;
-		const long value = std::wcstol(digits.c_str(), &end, m_base);
-		if(digits.empty() || *end || value < std::min(m_low, m_high) || value > std::max(m_low, m_high))
 			return false;
-		m_pos = static_cast<int>(value);
-		return true;
+		wchar_t text[64]{}, separator[8]{};
+		QS_GetWindowText(m_buddy, text, static_cast<int>(std::size(text)));
+		::GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_STHOUSAND, separator, static_cast<int>(std::size(separator)));
+		const wchar_t *c = text;
+		const bool negative = m_base == 10 && *c == L'-';
+		if(negative)
+			c++;
+		if(m_base == 16)
+		{
+			if(*c == L'0' && (c[1] == L'x' || c[1] == L'X'))
+				c++;
+			if(*c == L'x' || *c == L'X')
+				c++;
+		}
+		long long value = 0;
+		for(; *c; c++)
+		{
+			if(m_base == 10 && separator[0] && *c == separator[0])
+				continue;
+			const int digit = (*c >= L'0' && *c <= L'9') ? *c - L'0' : (m_base == 16 && *c >= L'a' && *c <= L'f') ? *c - L'a' + 10 : (m_base == 16 && *c >= L'A' && *c <= L'F') ? *c - L'A' + 10 : -1;
+			if(digit < 0)
+				return false;
+			value = std::min<long long>(value * m_base + digit, std::numeric_limits<int>::max());
+		}
+		m_pos = Bound(static_cast<int>(negative ? -value : value));
+		return m_pos == (negative ? -value : value);
 	}
 
 	void Tell(UINT code) const

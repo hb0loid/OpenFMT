@@ -459,17 +459,10 @@ public:
 			flags |= DT_NOPREFIX;
 		if(const DWORD ellipsis = win.style & SS_ELLIPSISMASK)
 			flags = (flags & ~(DT_WORDBREAK | DT_EXPANDTABS)) | DT_SINGLELINE | (ellipsis == SS_ENDELLIPSIS ? DT_END_ELLIPSIS : ellipsis == SS_PATHELLIPSIS ? DT_PATH_ELLIPSIS : DT_WORD_ELLIPSIS);
-		QRect text = rect;
-		if(win.style & SS_CENTERIMAGE)
-		{
-			// По середине высоты; многострочная подпись остаётся многострочной
-			const int height = LabelSize(font, win.text, flags, rect.width()).height();
-			if(height <= TextHeight() + 2)
-				flags = (flags & ~DT_WORDBREAK) | DT_SINGLELINE | DT_VCENTER;
-			else
-				text.setTop(std::max(0, (rect.height() - height) / 2));
-		}
-		DrawLabel(p, text, win.text, flags, win.Enabled() ? given.text : c.muted);
+		// По середине высоты — всегда одной строкой
+		if((win.style & SS_CENTERIMAGE) && type != SS_SIMPLE)
+			flags = (flags & ~DT_WORDBREAK) | DT_SINGLELINE | DT_VCENTER;
+		DrawLabel(p, rect, win.text, flags, win.Enabled() ? given.text : c.muted);
 	}
 
 private:

@@ -69,24 +69,27 @@ void FreeHandle(HWND wnd)
 	freeSlots.push_back(static_cast<WORD>(index));
 }
 
-// 2 — обычный порядок окон, ниже подписи (1) и рамки групп (0)
-int LayerOf(const Win &win) { return (win.control && !(win.style & WS_CLIPSIBLINGS)) ? win.control->Layer() : 2; }
+// Место среди соседей, больше — выше. Windows рисует соседей от верхнего к нижнему, и тот, кто не велит себя
+// обходить (WS_CLIPSIBLINGS), ложится поверх уже нарисованных: у таких выше последний, у остальных — первый.
+// Рамки групп всегда внизу, подписи — под элементами управления, а поднятые самой программой — выше всех.
+std::pair<int, int> PlaceOf(const Win &win, int index)
+{
+	const int layer = win.control ? win.control->Layer() : 2;
+	if(win.raised)
+		return {4, -index};
+	if(layer == 0)
+		return {0, index};
+	return (win.style & WS_CLIPSIBLINGS) ? std::pair(1, -index) : std::pair(layer + 1, index);
+}
 
 }  // namespace
 
-// Окна лежат в том же порядке, что и в списке: верхние в начале. Подписи и рамки диалогов друг друга
-// не обходят, а рисуются в Windows сверху вниз, так что поверх оказывается последняя.
 void Restack(Win &win)
 {
 	if(!win.outer || !win.Child() || !win.parent)
 		return;
-	const auto key = [](const Win &one, int index)
-	{
-		const int layer = LayerOf(one);
-		return std::pair(-layer, layer == 2 ? index : -index);
-	};
 	const auto &list = win.parent->children;
-	const auto own = key(win, static_cast<int>(std::find(list.begin(), list.end(), &win) - list.begin()));
+	const auto own = PlaceOf(win, static_cast<int>(std::find(list.begin(), list.end(), &win) - list.begin()));
 	const Win *above = nullptr;
 	std::pair<int, int> nearest;
 	for(int i = 0; i < static_cast<int>(list.size()); i++)
@@ -94,7 +97,7 @@ void Restack(Win &win)
 		const Win *other = list[i];
 		if(other == &win || !other->outer || other->outer->parentWidget() != win.outer->parentWidget())
 			continue;
-		if(const auto place = key(*other, i); place < own && (!above || place > nearest))
+		if(const auto place = PlaceOf(*other, i); place > own && (!above || place < nearest))
 		{
 			above = other;
 			nearest = place;
@@ -975,6 +978,7 @@ HWND WINAPI QS_SetParent(HWND wnd, HWND parentWnd)
 	Unlink(*win);
 	win->parent = parent;
 	Link(*win, true);
+	win->raised = true;
 	win->outer->setParent(parent->area);
 	win->outer->setGeometry(win->rect);
 	Restack(*win);

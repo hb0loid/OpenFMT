@@ -68,7 +68,11 @@ public:
 		viewport()->setAcceptDrops(false);
 	}
 	bool Native(QEvent *event) { return QPlainTextEdit::event(event); }
-	void SetMargins(int left, int right) { setViewportMargins(left, 0, right, 0); }
+	void SetMargins(int left, int right, int inset)
+	{
+		document()->setDocumentMargin(inset);
+		setViewportMargins(left, 0, right, 0);
+	}
 	bool NativeView(QEvent *event) { return QPlainTextEdit::viewportEvent(event); }
 	QPoint Offset() const { return contentOffset().toPoint(); }
 
@@ -125,12 +129,11 @@ public:
 			LRESULT code = DLGC_HASSETSEL | DLGC_WANTCHARS | DLGC_WANTARROWS;
 			if(win.style & ES_MULTILINE)
 			{
-				code |= DLGC_WANTTAB;
+				// Все клавиши — тексту, кроме тех, которыми пользуются в диалоге: Tab, Esc и ненужный полю Enter
 				const auto *msg = reinterpret_cast<const MSG *>(lParam);
-				if(msg && msg->message == WM_KEYDOWN && msg->wParam == VK_RETURN && (win.style & ES_WANTRETURN))
-					code |= DLGC_WANTMESSAGE;
-				if(!(win.style & ES_WANTRETURN) || !msg)
-					code |= DLGC_WANTALLKEYS & (msg && (msg->wParam == VK_ESCAPE || msg->wParam == VK_RETURN) ? 0 : DLGC_WANTALLKEYS);
+				const bool dialogs = msg && msg->message == WM_KEYDOWN && (msg->wParam == VK_ESCAPE || (msg->wParam == VK_TAB && ::GetKeyState(VK_CONTROL) >= 0) || (msg->wParam == VK_RETURN && !(win.style & ES_WANTRETURN)));
+				if(!dialogs)
+					code |= DLGC_WANTALLKEYS;
 			}
 			return code;
 		}
@@ -138,7 +141,7 @@ public:
 			font = reinterpret_cast<HFONT>(wParam);
 			if(m_area)
 				m_area->setFont(Font());
-			m_margin[0] = m_margin[1] = FontMargin();
+			FontMargins(m_margin);
 			PlaceText();
 			return 0;
 		case WM_SETTEXT:
@@ -256,10 +259,12 @@ public:
 				m_line->setEchoMode(wParam ? QLineEdit::Password : QLineEdit::Normal);
 			return 0;
 		case EM_SETMARGINS:
+			int own[2];
+			FontMargins(own);
 			if(wParam & EC_LEFTMARGIN)
-				m_margin[0] = LOWORD(lParam) == EC_USEFONTINFO ? FontMargin() : LOWORD(lParam);
+				m_margin[0] = LOWORD(lParam) == EC_USEFONTINFO ? own[0] : LOWORD(lParam);
 			if(wParam & EC_RIGHTMARGIN)
-				m_margin[1] = HIWORD(lParam) == EC_USEFONTINFO ? FontMargin() : HIWORD(lParam);
+				m_margin[1] = HIWORD(lParam) == EC_USEFONTINFO ? own[1] : HIWORD(lParam);
 			PlaceText();
 			return 0;
 		case EM_GETMARGINS: return MAKELRESULT(m_margin[0], m_margin[1]);
@@ -323,7 +328,7 @@ public:
 		case EM_POSFROMCHAR:
 		{
 			if(m_line)
-				return MAKELRESULT(1 + m_margin[0] + LabelSize(font, Text().substr(0, std::min<size_t>(wParam, Text().size())), DT_SINGLELINE | DT_NOPREFIX).width(), 1);
+				return MAKELRESULT(Inset() + m_margin[0] + LabelSize(font, Text().substr(0, std::min<size_t>(wParam, Text().size())), DT_SINGLELINE | DT_NOPREFIX).width(), Inset());
 			QTextCursor cursor(m_sheet->document());
 			cursor.setPosition(std::clamp(FromWindows(static_cast<int>(wParam)), 0, m_sheet->document()->characterCount() - 1));
 			const QRect rect = m_sheet->cursorRect(cursor);
@@ -353,14 +358,17 @@ public:
 		const Palette &c = Colors();
 		QPalette palette = m_area->palette();
 		const QColor text = win.Enabled() ? given.text : c.muted;
-		if(palette.color(QPalette::Text) != text || palette.color(QPalette::Base) != given.back || palette.color(QPalette::Highlight) != c.selection)
+		// Без фокуса выделение не показывается, если программа не велела иначе
+		const bool show = m_focused || (win.style & ES_NOHIDESEL);
+		const QColor selection = show ? c.selection : given.back;
+		if(palette.color(QPalette::Text) != text || palette.color(QPalette::Base) != given.back || palette.color(QPalette::Highlight) != selection)
 		{
 			palette.setColor(QPalette::Text, text);
 			palette.setColor(QPalette::WindowText, text);
 			palette.setColor(QPalette::Base, given.back);
 			palette.setColor(QPalette::Window, given.back);
-			palette.setColor(QPalette::Highlight, c.selection);
-			palette.setColor(QPalette::HighlightedText, c.selectionText);
+			palette.setColor(QPalette::Highlight, selection);
+			palette.setColor(QPalette::HighlightedText, show ? c.selectionText : text);
 			palette.setColor(QPalette::PlaceholderText, c.muted);
 			m_area->setPalette(palette);
 			m_area->setAutoFillBackground(true);
@@ -409,20 +417,45 @@ private:
 			Command(EN_CHANGE);
 	}
 
-	// Поля по ширине буквы; в слишком узком поле ввода их нет
-	int FontMargin() const
+	// Поля оставляют место буквам, которые выступают за свою ширину: сколько — сказано в самом шрифте,
+	// но не больше половины буквы. В слишком узком поле ввода их нет.
+	void FontMargins(int (&margins)[2]) const
 	{
+		margins[0] = margins[1] = 0;
+		const HDC dc = MeasureDC();
+		const HGDIOBJ old = ::SelectObject(dc, font ? font : ::GetStockObject(SYSTEM_FONT));
 		const int letter = BaseWidth(font);
-		return win.client.width() >= letter * 3 ? letter / 2 : 0;
+		TEXTMETRICW metrics{};
+		::GetTextMetricsW(dc, &metrics);
+		wchar_t face[LF_FACESIZE] = {};
+		::GetTextFaceW(dc, LF_FACESIZE, face);
+		::SelectObject(dc, font ? font : ::GetStockObject(SYSTEM_FONT));
+		BYTE side[4]{}, units[2]{};
+		constexpr DWORD hhea = 0x61656868, head = 0x64616568;
+		if((metrics.tmPitchAndFamily & TMPF_TRUETYPE) && ::lstrcmpiW(face, L"Microsoft Sans Serif") && ::GetFontData(dc, hhea, 12, side, 4) == 4 && ::GetFontData(dc, head, 18, units, 2) == 2)
+		{
+			const int em = std::max(1, units[0] << 8 | units[1]), size = metrics.tmHeight - metrics.tmInternalLeading;
+			for(int i = 0; i < 2; i++)
+			{
+				const int out = -static_cast<short>(side[i * 2] << 8 | side[i * 2 + 1]) * size;
+				margins[i] = std::clamp((out * 2 + em - 1) / (em * 2), 0, letter / 2);
+			}
+		}
+		::SelectObject(dc, old);
+		if(win.client.width() - margins[0] - margins[1] < letter * 2)
+			margins[0] = margins[1] = 0;
 	}
+
+	// Поле в рамке отступает от неё ещё на точку
+	int Inset() const { return (win.style & WS_BORDER) || (win.exStyle & WS_EX_CLIENTEDGE) ? 1 : 0; }
 
 	// Текст — на точку правее и ниже края вместе с полями, строка — по меркам GDI
 	void PlaceText()
 	{
 		if(m_line)
-			m_line->setTextMargins(m_margin[0] - 1, LinesOf(m_line->font()).ascent - QFontMetrics(m_line->font()).ascent(), m_margin[1] - 1, 0);
+			m_line->setTextMargins(m_margin[0] + Inset() - 2, LinesOf(m_line->font()).ascent - QFontMetrics(m_line->font()).ascent() + Inset() - 1, m_margin[1] + Inset() - 2, 0);
 		else if(m_sheet)
-			m_sheet->SetMargins(m_margin[0], m_margin[1]);
+			m_sheet->SetMargins(m_margin[0], m_margin[1], Inset());
 	}
 
 	void ApplyStyle()
@@ -687,8 +720,11 @@ private:
 	{
 		if(!m_area)
 			return;
-		QFocusEvent event(show ? QEvent::FocusIn : QEvent::FocusOut, Qt::OtherFocusReason);
+		// Причина «активация окна»: иначе Qt снимет выделение
+		QFocusEvent event(show ? QEvent::FocusIn : QEvent::FocusOut, Qt::ActiveWindowFocusReason);
 		Native(event);
+		m_focused = show;
+		UpdateColors();
 	}
 
 	void ContextMenu(LPARAM lParam)
@@ -728,6 +764,7 @@ private:
 	QWidget *m_area = nullptr;
 	size_t m_limit = 30000;
 	int m_margin[2] = {};
+	bool m_focused = false;
 	DWORD m_wantScroll = 0;
 	bool m_modified = false, m_setting = false, m_quiet = false, m_coloring = false, m_syncing = false;
 };
