@@ -844,6 +844,9 @@ BOOL WINAPI QS_TrackPopupMenuEx(HMENU menu, UINT flags, int x, int y, HWND wnd, 
 	else
 		menuDepth = std::max(0, menuDepth - 1);
 	SetCues(false);
+	// Окно закрылось, пока меню было открыто: как в Windows, ничего не выбрано — выбор достался бы удалённому объекту
+	if(!W(wnd))
+		return FALSE;
 	if(flags & TPM_RETURNCMD)
 		return session->any ? static_cast<BOOL>(session->chosen) : 0;
 	if(session->any && session->chosen)
