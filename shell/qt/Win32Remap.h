@@ -208,6 +208,94 @@ int WINAPI QS_GetRandomRgn(HDC dc, HRGN region, INT code);
 HBITMAP WINAPI QS_CreateCompatibleBitmap(HDC dc, int width, int height);
 HRESULT WINAPI QS_EnableThemeDialogTexture(HWND wnd, DWORD flags);
 
+// точки, линии, текст
+HDC WINAPI QS_CreateCompatibleDC(HDC dc);
+BOOL WINAPI QS_DeleteDC(HDC dc);
+int WINAPI QS_SaveDC(HDC dc);
+BOOL WINAPI QS_RestoreDC(HDC dc, int index);
+HGDIOBJ WINAPI QS_SelectObject(HDC dc, HGDIOBJ object);
+BOOL WINAPI QS_DeleteObject(HGDIOBJ object);
+HGDIOBJ WINAPI QS_GetCurrentObject(HDC dc, UINT type);
+DWORD WINAPI QS_GetObjectType(HGDIOBJ object);
+HBITMAP WINAPI QS_CreateDIBSection(HDC dc, const BITMAPINFO *info, UINT usage, void **bits, HANDLE section, DWORD offset);
+int WINAPI QS_SetDIBits(HDC dc, HBITMAP bitmap, UINT start, UINT lines, const void *bits, const BITMAPINFO *info, UINT usage);
+int WINAPI QS_GetDIBits(HDC dc, HBITMAP bitmap, UINT start, UINT lines, LPVOID bits, LPBITMAPINFO info, UINT usage);
+BOOL WINAPI QS_GdiFlush();
+COLORREF WINAPI QS_SetTextColor(HDC dc, COLORREF color);
+COLORREF WINAPI QS_SetBkColor(HDC dc, COLORREF color);
+COLORREF WINAPI QS_SetDCPenColor(HDC dc, COLORREF color);
+COLORREF WINAPI QS_SetDCBrushColor(HDC dc, COLORREF color);
+int WINAPI QS_SetBkMode(HDC dc, int mode);
+int WINAPI QS_SetROP2(HDC dc, int mode);
+int WINAPI QS_SetStretchBltMode(HDC dc, int mode);
+int WINAPI QS_SetPolyFillMode(HDC dc, int mode);
+UINT WINAPI QS_SetTextAlign(HDC dc, UINT align);
+COLORREF WINAPI QS_GetTextColor(HDC dc);
+COLORREF WINAPI QS_GetBkColor(HDC dc);
+COLORREF WINAPI QS_GetDCPenColor(HDC dc);
+COLORREF WINAPI QS_GetDCBrushColor(HDC dc);
+int WINAPI QS_GetBkMode(HDC dc);
+UINT WINAPI QS_GetTextAlign(HDC dc);
+int WINAPI QS_SetMapMode(HDC dc, int mode);
+int WINAPI QS_SetGraphicsMode(HDC dc, int mode);
+DWORD WINAPI QS_GetLayout(HDC dc);
+BOOL WINAPI QS_SetViewportOrgEx(HDC dc, int x, int y, LPPOINT old);
+BOOL WINAPI QS_SetWindowOrgEx(HDC dc, int x, int y, LPPOINT old);
+BOOL WINAPI QS_GetViewportOrgEx(HDC dc, LPPOINT point);
+BOOL WINAPI QS_SetBrushOrgEx(HDC dc, int x, int y, LPPOINT old);
+BOOL WINAPI QS_DPtoLP(HDC dc, LPPOINT points, int count);
+BOOL WINAPI QS_LPtoDP(HDC dc, LPPOINT points, int count);
+int WINAPI QS_GetClipBox(HDC dc, LPRECT rect);
+int WINAPI QS_SelectClipRgn(HDC dc, HRGN region);
+int WINAPI QS_ExtSelectClipRgn(HDC dc, HRGN region, int mode);
+int WINAPI QS_ExcludeClipRect(HDC dc, int x1, int y1, int x2, int y2);
+int WINAPI QS_IntersectClipRect(HDC dc, int x1, int y1, int x2, int y2);
+BOOL WINAPI QS_RectVisible(HDC dc, const RECT *rect);
+BOOL WINAPI QS_PtVisible(HDC dc, int x, int y);
+int WINAPI QS_FillRect(HDC dc, const RECT *rect, HBRUSH brush);
+int WINAPI QS_FrameRect(HDC dc, const RECT *rect, HBRUSH brush);
+BOOL WINAPI QS_InvertRect(HDC dc, const RECT *rect);
+BOOL WINAPI QS_DrawFocusRect(HDC dc, const RECT *rect);
+BOOL WINAPI QS_DrawEdge(HDC dc, LPRECT rect, UINT edge, UINT flags);
+BOOL WINAPI QS_DrawFrameControl(HDC dc, LPRECT rect, UINT type, UINT state);
+BOOL WINAPI QS_GradientFill(HDC dc, PTRIVERTEX vertices, ULONG vertexCount, PVOID mesh, ULONG meshCount, ULONG mode);
+BOOL WINAPI QS_MoveToEx(HDC dc, int x, int y, LPPOINT old);
+BOOL WINAPI QS_LineTo(HDC dc, int x, int y);
+BOOL WINAPI QS_Polyline(HDC dc, const POINT *points, int count);
+BOOL WINAPI QS_PolyPolyline(HDC dc, const POINT *points, const DWORD *counts, DWORD count);
+BOOL WINAPI QS_PolyBezier(HDC dc, const POINT *points, DWORD count);
+BOOL WINAPI QS_Polygon(HDC dc, const POINT *points, int count);
+BOOL WINAPI QS_PolyPolygon(HDC dc, const POINT *points, const INT *counts, int count);
+BOOL WINAPI QS_Rectangle(HDC dc, int x1, int y1, int x2, int y2);
+BOOL WINAPI QS_RoundRect(HDC dc, int x1, int y1, int x2, int y2, int width, int height);
+BOOL WINAPI QS_Ellipse(HDC dc, int x1, int y1, int x2, int y2);
+BOOL WINAPI QS_Arc(HDC dc, int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4);
+COLORREF WINAPI QS_GetPixel(HDC dc, int x, int y);
+COLORREF WINAPI QS_SetPixel(HDC dc, int x, int y, COLORREF color);
+BOOL WINAPI QS_SetPixelV(HDC dc, int x, int y, COLORREF color);
+BOOL WINAPI QS_PatBlt(HDC dc, int x, int y, int width, int height, DWORD rop);
+BOOL WINAPI QS_BitBlt(HDC dc, int x, int y, int width, int height, HDC source, int sx, int sy, DWORD rop);
+BOOL WINAPI QS_StretchBlt(HDC dc, int x, int y, int width, int height, HDC source, int sx, int sy, int swidth, int sheight, DWORD rop);
+BOOL WINAPI QS_TransparentBlt(HDC dc, int x, int y, int width, int height, HDC source, int sx, int sy, int swidth, int sheight, UINT color);
+BOOL WINAPI QS_AlphaBlend(HDC dc, int x, int y, int width, int height, HDC source, int sx, int sy, int swidth, int sheight, BLENDFUNCTION blend);
+int WINAPI QS_SetDIBitsToDevice(HDC dc, int x, int y, DWORD width, DWORD height, int sx, int sy, UINT start, UINT lines, const void *bits, const BITMAPINFO *info, UINT usage);
+int WINAPI QS_StretchDIBits(HDC dc, int x, int y, int width, int height, int sx, int sy, int swidth, int sheight, const void *bits, const BITMAPINFO *info, UINT usage, DWORD rop);
+BOOL WINAPI QS_DrawIcon(HDC dc, int x, int y, HICON icon);
+BOOL WINAPI QS_DrawIconEx(HDC dc, int x, int y, HICON icon, int width, int height, UINT frame, HBRUSH brush, UINT flags);
+BOOL WINAPI QS_ImageList_Draw(HIMAGELIST list, int index, HDC dc, int x, int y, UINT style);
+BOOL WINAPI QS_ImageList_DrawEx(HIMAGELIST list, int index, HDC dc, int x, int y, int width, int height, COLORREF back, COLORREF fore, UINT style);
+BOOL WINAPI QS_ImageList_DrawIndirect(IMAGELISTDRAWPARAMS *params);
+int WINAPI QS_DrawText(HDC dc, LPCWSTR text, int length, LPRECT rect, UINT flags);
+BOOL WINAPI QS_ExtTextOut(HDC dc, int x, int y, UINT options, const RECT *rect, LPCWSTR text, UINT length, const INT *dx);
+BOOL WINAPI QS_TextOut(HDC dc, int x, int y, LPCWSTR text, int length);
+BOOL WINAPI QS_GetTextExtentPoint32(HDC dc, LPCWSTR text, int length, LPSIZE size);
+BOOL WINAPI QS_GetTextMetrics(HDC dc, LPTEXTMETRICW metrics);
+int WINAPI QS_GetTextFace(HDC dc, int size, LPWSTR name);
+BOOL WINAPI QS_GetCharWidth32(HDC dc, UINT first, UINT last, LPINT widths);
+int WINAPI QS_DrawTextA(HDC dc, LPCSTR text, int length, LPRECT rect, UINT flags);
+BOOL WINAPI QS_ExtTextOutA(HDC dc, int x, int y, UINT options, const RECT *rect, LPCSTR text, UINT length, const INT *dx);
+BOOL WINAPI QS_GetTextExtentPoint32A(HDC dc, LPCSTR text, int length, LPSIZE size);
+
 // списки значков: слой хранит их готовыми картинками и должен знать, когда они изменились
 HIMAGELIST WINAPI QS_ImageList_Create(int cx, int cy, UINT flags, int initial, int grow);
 BOOL WINAPI QS_ImageList_Destroy(HIMAGELIST list);
@@ -230,9 +318,11 @@ extern decltype(&QS_SetWindowText) qsSetWindowText;
 extern decltype(&QS_SetDlgItemText) qsSetDlgItemText;
 extern decltype(&QS_SendMessage) qsSendMessage;
 extern decltype(&QS_MessageBox) qsMessageBox;
+extern decltype(&QS_DrawText) qsDrawText;
 bool WINAPI QS_HookFunction(const char *name, void *hook, void **original);
 // Короткий вариант текста, который не поместился в список, шапку или ярлык; 0 — такого нет
 void WINAPI QS_SetShortForm(int (*shorter)(const wchar_t *text, wchar_t *out, int size));
+HDC WINAPI QS_SystemDC(HDC dc);   // контекст Windows на той же картинке, для чужих средств рисования
 // Скруглённая рамка и кнопка панели в картинке программы — того же вида, что у элементов
 void WINAPI QS_DrawPanel(HDC dc, const RECT *rect, COLORREF fill, COLORREF border);
 void WINAPI QS_DrawFrame(HDC dc, const RECT *rect, COLORREF outside, COLORREF border);
@@ -697,6 +787,194 @@ void WINAPI QS_DrawToolButton(HDC dc, const RECT *rect, BOOL enabled, BOOL hot, 
 #define CreateCompatibleBitmap QS_CreateCompatibleBitmap
 #undef EnableThemeDialogTexture
 #define EnableThemeDialogTexture QS_EnableThemeDialogTexture
+
+// точки, линии, текст
+#undef CreateCompatibleDC
+#define CreateCompatibleDC QS_CreateCompatibleDC
+#undef DeleteDC
+#define DeleteDC QS_DeleteDC
+#undef SaveDC
+#define SaveDC QS_SaveDC
+#undef RestoreDC
+#define RestoreDC QS_RestoreDC
+#undef SelectObject
+#define SelectObject QS_SelectObject
+#undef DeleteObject
+#define DeleteObject QS_DeleteObject
+#undef GetCurrentObject
+#define GetCurrentObject QS_GetCurrentObject
+#undef GetObjectType
+#define GetObjectType QS_GetObjectType
+#undef CreateDIBSection
+#define CreateDIBSection QS_CreateDIBSection
+#undef SetDIBits
+#define SetDIBits QS_SetDIBits
+#undef GetDIBits
+#define GetDIBits QS_GetDIBits
+#undef GdiFlush
+#define GdiFlush QS_GdiFlush
+#undef SetTextColor
+#define SetTextColor QS_SetTextColor
+#undef SetBkColor
+#define SetBkColor QS_SetBkColor
+#undef SetDCPenColor
+#define SetDCPenColor QS_SetDCPenColor
+#undef SetDCBrushColor
+#define SetDCBrushColor QS_SetDCBrushColor
+#undef SetBkMode
+#define SetBkMode QS_SetBkMode
+#undef SetROP2
+#define SetROP2 QS_SetROP2
+#undef SetStretchBltMode
+#define SetStretchBltMode QS_SetStretchBltMode
+#undef SetPolyFillMode
+#define SetPolyFillMode QS_SetPolyFillMode
+#undef SetTextAlign
+#define SetTextAlign QS_SetTextAlign
+#undef GetTextColor
+#define GetTextColor QS_GetTextColor
+#undef GetBkColor
+#define GetBkColor QS_GetBkColor
+#undef GetDCPenColor
+#define GetDCPenColor QS_GetDCPenColor
+#undef GetDCBrushColor
+#define GetDCBrushColor QS_GetDCBrushColor
+#undef GetBkMode
+#define GetBkMode QS_GetBkMode
+#undef GetTextAlign
+#define GetTextAlign QS_GetTextAlign
+#undef SetMapMode
+#define SetMapMode QS_SetMapMode
+#undef SetGraphicsMode
+#define SetGraphicsMode QS_SetGraphicsMode
+#undef GetLayout
+#define GetLayout QS_GetLayout
+#undef SetViewportOrgEx
+#define SetViewportOrgEx QS_SetViewportOrgEx
+#undef SetWindowOrgEx
+#define SetWindowOrgEx QS_SetWindowOrgEx
+#undef GetViewportOrgEx
+#define GetViewportOrgEx QS_GetViewportOrgEx
+#undef SetBrushOrgEx
+#define SetBrushOrgEx QS_SetBrushOrgEx
+#undef DPtoLP
+#define DPtoLP QS_DPtoLP
+#undef LPtoDP
+#define LPtoDP QS_LPtoDP
+#undef GetClipBox
+#define GetClipBox QS_GetClipBox
+#undef SelectClipRgn
+#define SelectClipRgn QS_SelectClipRgn
+#undef ExtSelectClipRgn
+#define ExtSelectClipRgn QS_ExtSelectClipRgn
+#undef ExcludeClipRect
+#define ExcludeClipRect QS_ExcludeClipRect
+#undef IntersectClipRect
+#define IntersectClipRect QS_IntersectClipRect
+#undef RectVisible
+#define RectVisible QS_RectVisible
+#undef PtVisible
+#define PtVisible QS_PtVisible
+#undef FillRect
+#define FillRect QS_FillRect
+#undef FrameRect
+#define FrameRect QS_FrameRect
+#undef InvertRect
+#define InvertRect QS_InvertRect
+#undef DrawFocusRect
+#define DrawFocusRect QS_DrawFocusRect
+#undef DrawEdge
+#define DrawEdge QS_DrawEdge
+#undef DrawFrameControl
+#define DrawFrameControl QS_DrawFrameControl
+#undef GradientFill
+#define GradientFill QS_GradientFill
+#undef MoveToEx
+#define MoveToEx QS_MoveToEx
+#undef LineTo
+#define LineTo QS_LineTo
+#undef Polyline
+#define Polyline QS_Polyline
+#undef PolyPolyline
+#define PolyPolyline QS_PolyPolyline
+#undef PolyBezier
+#define PolyBezier QS_PolyBezier
+#undef Polygon
+#define Polygon QS_Polygon
+#undef PolyPolygon
+#define PolyPolygon QS_PolyPolygon
+#undef Rectangle
+#define Rectangle QS_Rectangle
+#undef RoundRect
+#define RoundRect QS_RoundRect
+#undef Ellipse
+#define Ellipse QS_Ellipse
+#undef Arc
+#define Arc QS_Arc
+#undef GetPixel
+#define GetPixel QS_GetPixel
+#undef SetPixel
+#define SetPixel QS_SetPixel
+#undef SetPixelV
+#define SetPixelV QS_SetPixelV
+#undef PatBlt
+#define PatBlt QS_PatBlt
+#undef BitBlt
+#define BitBlt QS_BitBlt
+#undef StretchBlt
+#define StretchBlt QS_StretchBlt
+#undef TransparentBlt
+#define TransparentBlt QS_TransparentBlt
+#undef AlphaBlend
+#define AlphaBlend QS_AlphaBlend
+#undef SetDIBitsToDevice
+#define SetDIBitsToDevice QS_SetDIBitsToDevice
+#undef StretchDIBits
+#define StretchDIBits QS_StretchDIBits
+#undef DrawIcon
+#define DrawIcon QS_DrawIcon
+#undef DrawIconEx
+#define DrawIconEx QS_DrawIconEx
+#undef ImageList_Draw
+#define ImageList_Draw QS_ImageList_Draw
+#undef ImageList_DrawEx
+#define ImageList_DrawEx QS_ImageList_DrawEx
+#undef ImageList_DrawIndirect
+#define ImageList_DrawIndirect QS_ImageList_DrawIndirect
+#undef DrawText
+#define DrawText qsDrawText
+#undef DrawTextW
+#define DrawTextW qsDrawText
+#undef ExtTextOut
+#define ExtTextOut QS_ExtTextOut
+#undef ExtTextOutW
+#define ExtTextOutW QS_ExtTextOut
+#undef TextOut
+#define TextOut QS_TextOut
+#undef TextOutW
+#define TextOutW QS_TextOut
+#undef GetTextExtentPoint32
+#define GetTextExtentPoint32 QS_GetTextExtentPoint32
+#undef GetTextExtentPoint32W
+#define GetTextExtentPoint32W QS_GetTextExtentPoint32
+#undef GetTextMetrics
+#define GetTextMetrics QS_GetTextMetrics
+#undef GetTextMetricsW
+#define GetTextMetricsW QS_GetTextMetrics
+#undef GetTextFace
+#define GetTextFace QS_GetTextFace
+#undef GetTextFaceW
+#define GetTextFaceW QS_GetTextFace
+#undef GetCharWidth32
+#define GetCharWidth32 QS_GetCharWidth32
+#undef GetCharWidth32W
+#define GetCharWidth32W QS_GetCharWidth32
+#undef DrawTextA
+#define DrawTextA QS_DrawTextA
+#undef ExtTextOutA
+#define ExtTextOutA QS_ExtTextOutA
+#undef GetTextExtentPoint32A
+#define GetTextExtentPoint32A QS_GetTextExtentPoint32A
 
 // списки значков: слой хранит их готовыми картинками и должен знать, когда они изменились
 #undef ImageList_Create

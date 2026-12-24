@@ -271,8 +271,8 @@ namespace
 void FillFace(HDC dc)
 {
 	RECT rect{};
-	if(::GetClipBox(dc, &rect) != ERROR)
-		::FillRect(dc, &rect, ::GetSysColorBrush(COLOR_BTNFACE));
+	if(QS_GetClipBox(dc, &rect) != ERROR)
+		QS_FillRect(dc, &rect, ::GetSysColorBrush(COLOR_BTNFACE));
 }
 
 class ScrollControl : public Control

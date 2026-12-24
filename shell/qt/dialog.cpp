@@ -737,8 +737,8 @@ LRESULT WINAPI QS_DefDlgProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lPara
 		const HDC dc = reinterpret_cast<HDC>(wParam);
 		const auto brush = reinterpret_cast<HBRUSH>(Send(win, WM_CTLCOLORDLG, wParam, reinterpret_cast<LPARAM>(wnd)));
 		RECT clip{};
-		::GetClipBox(dc, &clip);
-		::FillRect(dc, &clip, brush ? brush : ::GetSysColorBrush(COLOR_3DFACE));
+		QS_GetClipBox(dc, &clip);
+		QS_FillRect(dc, &clip, brush ? brush : ::GetSysColorBrush(COLOR_3DFACE));
 		return 1;
 	}
 	case WM_NCDESTROY:

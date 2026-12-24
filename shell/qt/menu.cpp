@@ -169,7 +169,7 @@ private:
 		{
 			ScratchDC scratch(rect.size());
 			RECT area{0, 0, rect.width(), rect.height()};
-			::FillRect(scratch.dc, &area, ::GetSysColorBrush(COLOR_MENU));
+			QS_FillRect(scratch.dc, &area, ::GetSysColorBrush(COLOR_MENU));
 			DRAWITEMSTRUCT item{};
 			item.CtlType = ODT_MENU;
 			item.itemID = id;
@@ -179,9 +179,9 @@ private:
 			item.hDC = scratch.dc;
 			item.rcItem = area;
 			item.itemData = data;
-			const HGDIOBJ old = ::SelectObject(scratch.dc, FontFor(SystemFont::Menu));
+			const HGDIOBJ old = QS_SelectObject(scratch.dc, FontFor(SystemFont::Menu));
 			QS_SendMessage(session->wnd, WM_DRAWITEM, 0, reinterpret_cast<LPARAM>(&item));
-			::SelectObject(scratch.dc, old);
+			QS_SelectObject(scratch.dc, old);
 			::GdiFlush();
 			Blit(*p, rect.topLeft(), scratch.image, scratch.image.rect());
 		});

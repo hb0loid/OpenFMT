@@ -6,6 +6,7 @@
  */
 
 #include "qs.h"
+#include "draw.h"
 #include "theme.h"
 
 #include <algorithm>
@@ -258,6 +259,8 @@ BOOL WINAPI QS_AdjustWindowRectEx(LPRECT rect, DWORD style, BOOL menu, DWORD exS
 
 int WINAPI QS_GetDeviceCaps(HDC dc, int index)
 {
+	if(ContextOf(dc))
+		dc = MeasureDC();
 	if((index == LOGPIXELSX || index == LOGPIXELSY) && ::GetDeviceCaps(dc, TECHNOLOGY) == DT_RASDISPLAY)
 		return Dpi();
 	return ::GetDeviceCaps(dc, index);

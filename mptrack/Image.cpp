@@ -293,7 +293,11 @@ bool CopyToCompatibleBitmap(CBitmap &dst, CDC &dc, Gdiplus::Image &src)
 		return false;
 	}
 	memdc.SelectObject(dst);
+#ifdef OPENFMT_QT
+	Gdiplus::Graphics gfx(QS_SystemDC(memdc));
+#else
 	Gdiplus::Graphics gfx(memdc);
+#endif
 	if(gfx.DrawImage(&src, 0, 0) != Gdiplus::Ok)
 	{
 		return false;

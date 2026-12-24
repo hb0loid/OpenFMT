@@ -95,7 +95,7 @@ LRESULT Control::Proc(UINT message, WPARAM wParam, LPARAM lParam)
 			p.setFont(Font());
 			Paint(p);
 		}
-		::BitBlt(reinterpret_cast<HDC>(wParam), 0, 0, Size().width(), Size().height(), scratch.dc, 0, 0, SRCCOPY);
+		QS_BitBlt(reinterpret_cast<HDC>(wParam), 0, 0, Size().width(), Size().height(), scratch.dc, 0, 0, SRCCOPY);
 		return 0;
 	}
 	case WM_ERASEBKGND: return 1;
@@ -112,25 +112,25 @@ GivenColors AskColors(const Win &win, UINT message)
 {
 	static ScratchDC *scratch = new ScratchDC(QSize(1, 1));
 	const HDC dc = scratch->dc;
-	const int saved = ::SaveDC(dc);
+	const int saved = QS_SaveDC(dc);
 	const bool field = message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX;
-	::SetTextColor(dc, ::GetSysColor(COLOR_WINDOWTEXT));
-	::SetBkColor(dc, ::GetSysColor(field ? COLOR_WINDOW : COLOR_3DFACE));
-	::SetBkMode(dc, OPAQUE);
+	QS_SetTextColor(dc, ::GetSysColor(COLOR_WINDOWTEXT));
+	QS_SetBkColor(dc, ::GetSysColor(field ? COLOR_WINDOW : COLOR_3DFACE));
+	QS_SetBkMode(dc, OPAQUE);
 	// Тёмная тема своих цветов у окон не спрашивает: они подобраны под светлую
 	const auto ask = [&] { return Colors().dark ? QS_DefWindowProc(win.parent->hwnd, message, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(win.hwnd)) : Send(win.parent, message, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(win.hwnd)); };
 	const auto brush = win.parent ? reinterpret_cast<HBRUSH>(ask()) : nullptr;
 	GivenColors colors;
-	colors.text = ColorOf(::GetTextColor(dc));
-	colors.back = ColorOf(::GetBkColor(dc));
+	colors.text = ColorOf(QS_GetTextColor(dc));
+	colors.back = ColorOf(QS_GetBkColor(dc));
 	LOGBRUSH info{};
 	if(brush && ::GetObjectW(brush, sizeof(info), &info) && info.lbStyle == BS_SOLID)
 	{
-		const COLORREF color = brush == ::GetStockObject(DC_BRUSH) ? ::GetDCBrushColor(dc) : info.lbColor;
+		const COLORREF color = brush == ::GetStockObject(DC_BRUSH) ? QS_GetDCBrushColor(dc) : info.lbColor;
 		colors.back = ColorOf(color);
 		colors.fill = true;
 	}
-	::RestoreDC(dc, saved);
+	QS_RestoreDC(dc, saved);
 	return colors;
 }
 
@@ -162,15 +162,15 @@ void DrawByOwner(const Win &win, QPainter &p, const QRect &rect, DRAWITEMSTRUCT 
 		back.fillRect(scratch.image.rect(), Colors().face);
 	}
 	// Координаты у владельца — от угла элемента, а не строки
-	::SetViewportOrgEx(scratch.dc, -rect.x(), -rect.y(), nullptr);
-	const HGDIOBJ old = win.control && win.control->font ? ::SelectObject(scratch.dc, win.control->font) : nullptr;
+	QS_SetViewportOrgEx(scratch.dc, -rect.x(), -rect.y(), nullptr);
+	const HGDIOBJ old = win.control && win.control->font ? QS_SelectObject(scratch.dc, win.control->font) : nullptr;
 	item.hwndItem = win.hwnd;
 	item.CtlID = static_cast<UINT>(win.id);
 	item.hDC = scratch.dc;
 	item.rcItem = R(rect);
 	Send(win.parent, WM_DRAWITEM, win.id, reinterpret_cast<LPARAM>(&item));
 	if(old)
-		::SelectObject(scratch.dc, old);
+		QS_SelectObject(scratch.dc, old);
 	::GdiFlush();
 	Blit(p, rect.topLeft(), scratch.image, scratch.image.rect());
 }

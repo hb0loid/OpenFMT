@@ -7,6 +7,7 @@
 
 #include "qs.h"
 #include "theme.h"
+#include "draw.h"
 #include "widgets.h"
 
 #include <algorithm>
@@ -451,8 +452,8 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 		if(!brush)
 			return 0;
 		RECT clip{};
-		::GetClipBox(reinterpret_cast<HDC>(wParam), &clip);
-		::FillRect(reinterpret_cast<HDC>(wParam), &clip, brush);
+		QS_GetClipBox(reinterpret_cast<HDC>(wParam), &clip);
+		QS_FillRect(reinterpret_cast<HDC>(wParam), &clip, brush);
 		return 1;
 	}
 	case WM_PAINT:
@@ -646,16 +647,16 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 		if(win->page && Colors().page != Colors().face)
 		{
 			static const HBRUSH brush = ::CreateSolidBrush(RGB(Colors().page.red(), Colors().page.green(), Colors().page.blue()));
-			::SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
-			::SetBkMode(reinterpret_cast<HDC>(wParam), TRANSPARENT);
+			QS_SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
+			QS_SetBkMode(reinterpret_cast<HDC>(wParam), TRANSPARENT);
 			return reinterpret_cast<LRESULT>(brush);
 		}
-		::SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
-		::SetBkColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_3DFACE));
+		QS_SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
+		QS_SetBkColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_3DFACE));
 		return reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_3DFACE));
 	case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX:
-		::SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
-		::SetBkColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOW));
+		QS_SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
+		QS_SetBkColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOW));
 		return reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_WINDOW));
 	case WM_CTLCOLORSCROLLBAR: return reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_SCROLLBAR));
 	case WM_SHOWWINDOW:
@@ -668,7 +669,7 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 		if(win->canvas.Valid())
 		{
 			const QSize size = win->ClientSize();
-			::BitBlt(reinterpret_cast<HDC>(wParam), 0, 0, size.width(), size.height(), win->canvas.Handle(), 0, 0, SRCCOPY);
+			QS_BitBlt(reinterpret_cast<HDC>(wParam), 0, 0, size.width(), size.height(), win->canvas.Handle(), 0, 0, SRCCOPY);
 		}
 		return 0;
 	case WM_QUERYOPEN: case WM_QUERYENDSESSION: return TRUE;
@@ -732,7 +733,7 @@ HRESULT WINAPI QS_CloseThemeData(HTHEME theme) { return theme == ButtonTheme ? S
 HRESULT WINAPI QS_GetThemePartSize(HTHEME theme, HDC dc, int part, int state, LPCRECT rect, THEMESIZE kind, SIZE *size)
 {
 	if(theme != ButtonTheme)
-		return ::GetThemePartSize(theme, dc, part, state, rect, kind, size);
+		return ::GetThemePartSize(theme, nullptr, part, state, rect, kind, size);
 	size->cx = size->cy = CheckBoxSize();
 	return S_OK;
 }
@@ -740,22 +741,21 @@ HRESULT WINAPI QS_GetThemePartSize(HTHEME theme, HDC dc, int part, int state, LP
 HRESULT WINAPI QS_DrawThemeBackground(HTHEME theme, HDC dc, int part, int state, LPCRECT rect, LPCRECT clip)
 {
 	if(theme != ButtonTheme)
-		return ::DrawThemeBackground(theme, dc, part, state, rect, clip);
+		return ::DrawThemeBackground(theme, QS_SystemDC(dc), part, state, rect, clip);
 	if(part != BP_CHECKBOX && part != BP_RADIOBUTTON)
 		return E_NOTIMPL;
 	const QRect place = Q(*rect);
 	if(place.isEmpty())
 		return S_OK;
-	ScratchDC picture(place.size());
-	::BitBlt(picture.dc, 0, 0, place.width(), place.height(), dc, place.x(), place.y(), SRCCOPY);
-	::GdiFlush();
-	{
-		// Состояния идут четвёрками: обычное, под указателем, нажатое, недоступное
-		const int mode = (std::max(state, 1) - 1) % 4, value = (std::max(state, 1) - 1) / 4;
-		QImage image(picture.image.bits(), place.width(), place.height(), picture.image.bytesPerLine(), QImage::Format_RGB32);
-		QPainter p(&image);
-		PaintCheckMark(p, image.rect(), value == 0 ? BST_UNCHECKED : value == 1 ? BST_CHECKED : BST_INDETERMINATE, part == BP_RADIOBUTTON, mode != 3, mode == 1 || mode == 2);
-	}
-	::BitBlt(dc, place.x(), place.y(), place.width(), place.height(), picture.dc, 0, 0, SRCCOPY);
+	DrawContext *d = ContextOf(dc);
+	if(!d || !d->Drawable())
+		return E_NOTIMPL;
+	// Состояния идут четвёрками: обычное, под указателем, нажатое, недоступное
+	const int mode = (std::max(state, 1) - 1) % 4, value = (std::max(state, 1) - 1) / 4;
+	QPainter &p = d->Painter();
+	p.save();
+	PaintCheckMark(p, place.translated(d->Shift()), value == 0 ? BST_UNCHECKED : value == 1 ? BST_CHECKED : BST_INDETERMINATE, part == BP_RADIOBUTTON, mode != 3, mode == 1 || mode == 2);
+	p.restore();
+	d->Touch(place.translated(d->Shift()));
 	return S_OK;
 }

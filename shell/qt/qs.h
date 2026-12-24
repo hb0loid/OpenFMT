@@ -65,16 +65,19 @@ struct Class
 	std::unique_ptr<Control> (*control)(Win &win) = nullptr;  // у системных классов
 };
 
+class DrawContext;
+
 // Полотно. Окно, которое рисует себя средствами GDI, рисует сюда; Qt показывает готовую картинку.
 class Canvas
 {
 public:
-	~Canvas() { Free(); }
+	Canvas();
+	~Canvas();
 	bool Fit(QSize size);     // содержимое сохраняется
 	bool Valid() const { return m_dc != nullptr; }
 	HDC Begin();              // контекст с настройками по умолчанию; вызовы вкладываются
 	QRect End();              // что нарисовано с последнего Begin
-	HDC Handle() const { return m_dc; }
+	HDC Handle() const;
 	const QImage &Image() const { return m_image; }
 	QSize Size() const { return m_size; }
 	void Free();
@@ -84,9 +87,10 @@ private:
 	HDC m_dc = nullptr;
 	HBITMAP m_bitmap = nullptr;
 	HGDIOBJ m_old = nullptr;
+	std::unique_ptr<DrawContext> m_draw;
 	QImage m_image;
 	QSize m_size;
-	std::vector<int> m_saved;
+	std::vector<size_t> m_saved;
 };
 
 struct ScrollState
@@ -404,14 +408,16 @@ class ScratchDC
 public:
 	explicit ScratchDC(QSize size);
 	~ScratchDC();
-	HDC dc = nullptr;
+	HDC dc = nullptr;       // для программы
+	HDC system = nullptr;   // той же картинки, для GDI
 	QImage image;
 
 private:
+	std::unique_ptr<DrawContext> m_draw;
 	HBITMAP m_bitmap = nullptr;
 	HGDIOBJ m_old = nullptr;
 };
-HDC MeasureDC();
+HDC MeasureDC();   // контекст Windows: мерки шрифтов
 void Blit(QPainter &p, QPoint at, const QImage &image, const QRect &part);  // картинка GDI в любое место
 
 }  // namespace qs

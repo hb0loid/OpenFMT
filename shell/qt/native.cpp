@@ -442,6 +442,7 @@ decltype(&QS_SetWindowText) qsSetWindowText = QS_SetWindowText;
 decltype(&QS_SetDlgItemText) qsSetDlgItemText = QS_SetDlgItemText;
 decltype(&QS_SendMessage) qsSendMessage = QS_SendMessage;
 decltype(&QS_MessageBox) qsMessageBox = QS_MessageBox;
+decltype(&QS_DrawText) qsDrawText = QS_DrawText;
 
 bool WINAPI QS_HookFunction(const char *name, void *hook, void **original)
 {
@@ -454,7 +455,8 @@ bool WINAPI QS_HookFunction(const char *name, void *hook, void **original)
 		{"SetWindowTextW", reinterpret_cast<void **>(&qsSetWindowText)},
 		{"SetDlgItemTextW", reinterpret_cast<void **>(&qsSetDlgItemText)},
 		{"SendMessageW", reinterpret_cast<void **>(&qsSendMessage)},
-		{"MessageBoxW", reinterpret_cast<void **>(&qsMessageBox)}};
+		{"MessageBoxW", reinterpret_cast<void **>(&qsMessageBox)},
+		{"DrawTextW", reinterpret_cast<void **>(&qsDrawText)}};
 	for(const auto &entry : table)
 	{
 		if(::lstrcmpA(entry.name, name))

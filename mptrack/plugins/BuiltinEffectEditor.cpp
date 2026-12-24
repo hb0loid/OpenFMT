@@ -15,7 +15,11 @@
 #include "../Mainfrm.h"
 #include "../resource.h"
 #include <atlbase.h>
+#ifdef OPENFMT_QT
+#include "../../shell/qt/vector.h"
+#else
 #include <gdiplus.h>
+#endif
 
 OPENMPT_NAMESPACE_BEGIN
 

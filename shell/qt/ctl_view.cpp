@@ -1396,10 +1396,10 @@ private:
 			draw.nmcd.rc = R(column >= 0 ? CellRect(item, column) : RowRect(item));
 		}
 		if(cellFont)
-			::SelectObject(scratch->dc, *cellFont ? *cellFont : ::GetStockObject(DEFAULT_GUI_FONT));
+			QS_SelectObject(scratch->dc, *cellFont ? *cellFont : ::GetStockObject(DEFAULT_GUI_FONT));
 		const DWORD result = static_cast<DWORD>(Notify(draw.nmcd.hdr, NM_CUSTOMDRAW));
 		if(cellFont)
-			*cellFont = static_cast<HFONT>(::GetCurrentObject(scratch->dc, OBJ_FONT));
+			*cellFont = static_cast<HFONT>(QS_GetCurrentObject(scratch->dc, OBJ_FONT));
 		return result;
 	}
 

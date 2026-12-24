@@ -6,6 +6,7 @@
  */
 
 #include "qs.h"
+#include "draw.h"
 #include "theme.h"
 #include "widgets.h"
 
@@ -78,6 +79,7 @@ bool Canvas::Fit(QSize size)
 	if(m_dc && size.width() <= have.width() && size.height() <= have.height() && have.width() - size.width() < 512 && have.height() - size.height() < 512)
 	{
 		m_size = size;
+		m_draw->SetPicture(m_image.bits(), m_image.bytesPerLine(), m_size, m_dc);
 		return true;
 	}
 	const QSize wanted = m_dc ? QSize((size.width() + 127) & ~127, (size.height() + 127) & ~127) : size;
@@ -92,6 +94,10 @@ bool Canvas::Fit(QSize size)
 	const HBITMAP bitmap = ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
 	if(!bitmap)
 		return m_dc != nullptr;
+	if(m_draw)
+		m_draw->Stop();
+	else
+		m_draw = std::make_unique<DrawContext>();
 	if(!m_dc)
 	{
 		m_dc = ::CreateCompatibleDC(nullptr);
@@ -117,54 +123,44 @@ bool Canvas::Fit(QSize size)
 	if(m_image.sizeInBytes() >= LargePicture)
 		FreeCoveredLater();
 	m_size = size;
-	::SetBoundsRect(m_dc, nullptr, DCB_ENABLE | DCB_RESET);
+	m_draw->SetPicture(static_cast<uchar *>(bits), m_image.bytesPerLine(), m_size, m_dc);
 	return true;
 }
+
+Canvas::Canvas() = default;
+Canvas::~Canvas() { Free(); }
+HDC Canvas::Handle() const { return m_draw ? m_draw->handle : nullptr; }
 
 HDC Canvas::Begin()
 {
 	if(!m_dc)
 		return nullptr;
-	m_saved.push_back(::SaveDC(m_dc));
-	if(m_saved.size() > 1)
-	{
-		// Вложенный контекст начинает с чистого листа, как новый
-		::SelectObject(m_dc, ::GetStockObject(SYSTEM_FONT));
-		::SelectObject(m_dc, ::GetStockObject(BLACK_PEN));
-		::SelectObject(m_dc, ::GetStockObject(WHITE_BRUSH));
-		::SetTextColor(m_dc, 0);
-		::SetBkColor(m_dc, RGB(255, 255, 255));
-		::SetBkMode(m_dc, OPAQUE);
-		::SetTextAlign(m_dc, 0);
-		::SetROP2(m_dc, R2_COPYPEN);
-		::SetStretchBltMode(m_dc, BLACKONWHITE);
-		::SetPolyFillMode(m_dc, ALTERNATE);
-		::SetMapMode(m_dc, MM_TEXT);
-		::SetViewportOrgEx(m_dc, 0, 0, nullptr);
-		::SetWindowOrgEx(m_dc, 0, 0, nullptr);
-	}
-	::SelectClipRgn(m_dc, nullptr);
-	if(m_image.size() != m_size)
-		::IntersectClipRect(m_dc, 0, 0, m_size.width(), m_size.height());
-	return m_dc;
+	// Вложенный контекст начинает с чистого листа, как новый
+	m_draw->saved.push_back(m_draw->s);
+	m_saved.push_back(m_draw->saved.size());
+	m_draw->Reset();
+	return m_draw->handle;
 }
 
 QRect Canvas::End()
 {
 	if(m_saved.empty())
 		return {};
-	::RestoreDC(m_dc, m_saved.back());
+	const size_t index = m_saved.back() - 1;
 	m_saved.pop_back();
-	::GdiFlush();
-	RECT bounds{};
-	const UINT flags = ::GetBoundsRect(m_dc, &bounds, DCB_RESET);
-	return (flags & DCB_SET) == DCB_SET ? Q(bounds) : QRect();
+	m_draw->s = m_draw->saved[index];
+	m_draw->saved.resize(index);
+	m_draw->ClipChanged();
+	if(m_saved.empty())
+		m_draw->Stop();
+	return std::exchange(m_draw->m_drawn, QRect()) & QRect(QPoint(), m_size);
 }
 
 void Canvas::Free()
 {
 	if(!m_dc)
 		return;
+	m_draw.reset();
 	::SelectObject(m_dc, m_old);
 	::DeleteDC(m_dc);
 	m_image = QImage();
@@ -186,16 +182,20 @@ ScratchDC::ScratchDC(QSize size)
 	info.bmiHeader.biBitCount = 32;
 	void *bits = nullptr;
 	m_bitmap = ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-	dc = ::CreateCompatibleDC(nullptr);
-	m_old = ::SelectObject(dc, m_bitmap);
+	system = ::CreateCompatibleDC(nullptr);
+	m_old = ::SelectObject(system, m_bitmap);
 	image = QImage(static_cast<uchar *>(bits), size.width(), size.height(), size.width() * 4, QImage::Format_RGB32);
+	m_draw = std::make_unique<DrawContext>();
+	m_draw->SetPicture(static_cast<uchar *>(bits), size.width() * 4, size, system);
+	dc = m_draw->handle;
 }
 
 ScratchDC::~ScratchDC()
 {
 	image = QImage();
-	::SelectObject(dc, m_old);
-	::DeleteDC(dc);
+	m_draw.reset();
+	::SelectObject(system, m_old);
+	::DeleteDC(system);
 	::DeleteObject(m_bitmap);
 }
 
@@ -246,7 +246,7 @@ static void ShowCanvas(QPainter &p, const QImage &image, const QRegion &region)
 HDC MeasureDC()
 {
 	static ScratchDC *scratch = new ScratchDC(QSize(1, 1));
-	return scratch->dc;
+	return scratch->system;
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -616,8 +616,10 @@ HDC WINAPI QS_GetDC(HWND wnd)
 	if(!win->canvas.Valid() && (win->control || !win->Shown()))
 	{
 		// На элементах, которые рисует Qt, и в спрятанных окнах программа только измеряет текст
-		const HDC dc = MeasureDC();
-		lent.push_back({wnd, dc, false, false, true, ::SaveDC(dc)});
+		static DrawContext *measure = new DrawContext;
+		const HDC dc = measure->handle;
+		lent.push_back({wnd, dc, false, false, true, QS_SaveDC(dc)});
+		measure->Reset();
 		return dc;
 	}
 	const bool fresh = !win->canvas.Valid();
@@ -664,20 +666,7 @@ int WINAPI QS_GetRandomRgn(HDC dc, HRGN region, INT code)
 		::DeleteObject(source);
 		return 1;
 	}
-	return ::GetRandomRgn(dc, region, code);
-}
-
-// «Такой же, как у окна» битмап с нашего полотна вышел бы DIB, а на нём GDI каждую мелочь рисует отдельным вызовом ядра.
-// Программа ждёт битмап экрана, какой дало бы настоящее окно.
-HBITMAP WINAPI QS_CreateCompatibleBitmap(HDC dc, int width, int height)
-{
-	DIBSECTION section{};
-	if(::GetObjectType(dc) != OBJ_MEMDC || ::GetObjectW(::GetCurrentObject(dc, OBJ_BITMAP), sizeof(section), &section) != sizeof(section))
-		return ::CreateCompatibleBitmap(dc, width, height);
-	const HDC screen = ::GetDC(nullptr);
-	const HBITMAP bitmap = ::CreateCompatibleBitmap(screen, width, height);
-	::ReleaseDC(nullptr, screen);
-	return bitmap;
+	return ContextOf(dc) ? 0 : ::GetRandomRgn(dc, region, code);
 }
 
 int WINAPI QS_ReleaseDC(HWND wnd, HDC dc)
@@ -690,7 +679,7 @@ int WINAPI QS_ReleaseDC(HWND wnd, HDC dc)
 		lent.erase(lent.begin() + i);
 		if(entry.measure)
 		{
-			::RestoreDC(dc, entry.saved);
+			QS_RestoreDC(dc, entry.saved);
 			return 1;
 		}
 		Win *win = W(entry.wnd);
@@ -712,7 +701,7 @@ HWND WINAPI QS_WindowFromDC(HDC dc)
 		if(lent[i].dc == dc)
 			return lent[i].wnd;
 	}
-	return ::WindowFromDC(dc);
+	return ContextOf(dc) ? nullptr : ::WindowFromDC(dc);
 }
 
 HDC WINAPI QS_BeginPaint(HWND wnd, LPPAINTSTRUCT paint)
@@ -738,7 +727,7 @@ HDC WINAPI QS_BeginPaint(HWND wnd, LPPAINTSTRUCT paint)
 	if(region != QRegion(all))
 	{
 		const HRGN clip = MakeRgn(region);
-		::SelectClipRgn(paint->hdc, clip);
+		QS_SelectClipRgn(paint->hdc, clip);
 		::DeleteObject(clip);
 	}
 	paint->rcPaint = R(region.boundingRect());
@@ -905,7 +894,7 @@ int WINAPI QS_ScrollWindowEx(HWND wnd, int dx, int dy, const RECT *rect, const R
 	if(win->canvas.Valid() && !target.isEmpty())
 	{
 		const HDC dc = win->canvas.Begin();
-		::BitBlt(dc, target.x(), target.y(), target.width(), target.height(), dc, target.x() - dx, target.y() - dy, SRCCOPY);
+		QS_BitBlt(dc, target.x(), target.y(), target.width(), target.height(), dc, target.x() - dx, target.y() - dy, SRCCOPY);
 		win->canvas.End();
 	}
 	// Ещё не нарисованное едет вместе с картинкой

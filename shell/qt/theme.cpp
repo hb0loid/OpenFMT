@@ -6,6 +6,7 @@
  */
 
 #include "theme.h"
+#include "draw.h"
 
 #include <QPainterPath>
 #include <QtGui/QFontMetrics>
@@ -60,12 +61,6 @@ HRGN MakeRgn(const QRegion &region)
 namespace
 {
 
-struct FontInfo
-{
-	QFont font;
-	int height = 0;
-};
-
 // Мерки GDI для шрифтов, которые отдаются Qt
 std::map<QString, FontLines> &KnownLines()
 {
@@ -73,9 +68,9 @@ std::map<QString, FontLines> &KnownLines()
 	return known;
 }
 
-const FontInfo &InfoOf(HFONT font)
+FontFace &InfoOf(HFONT font)
 {
-	static std::map<std::string, FontInfo> cache;
+	static std::map<std::string, FontFace> cache;
 	LOGFONTW log{};
 	if(!font || !::GetObjectW(font, sizeof(log), &log))
 	{
@@ -85,7 +80,7 @@ const FontInfo &InfoOf(HFONT font)
 	// Хвост имени после нуля — мусор, в ключ он попасть не должен
 	const int length = ::lstrlenW(log.lfFaceName);
 	std::fill(log.lfFaceName + length, log.lfFaceName + LF_FACESIZE, L'\0');
-	FontInfo &info = cache[std::string(reinterpret_cast<const char *>(&log), sizeof(log))];
+	FontFace &info = cache[std::string(reinterpret_cast<const char *>(&log), sizeof(log))];
 	if(info.height)
 		return info;
 	const HDC dc = MeasureDC();
@@ -105,7 +100,8 @@ const FontInfo &InfoOf(HFONT font)
 	}
 	::SelectObject(dc, old);
 	info.height = std::max<int>(metrics.tmHeight, 1);
-	info.font = QFont(family);
+	// Знаки, которых в шрифте нет (▶ и подобные), GDI берёт отсюда же
+	info.font = QFont(QStringList{family, QStringLiteral("Segoe UI Symbol")});
 	info.font.setPixelSize(std::max<int>(metrics.tmHeight - metrics.tmInternalLeading, 1));
 	info.font.setWeight(static_cast<QFont::Weight>(std::clamp<int>(metrics.tmWeight, 1, 1000)));
 	info.font.setItalic(metrics.tmItalic != 0);
@@ -113,12 +109,17 @@ const FontInfo &InfoOf(HFONT font)
 	info.font.setStrikeOut(log.lfStrikeOut != 0);
 	info.font.setKerning(false);
 	info.font.setHintingPreference(QFont::PreferFullHinting);
+	info.ascent = metrics.tmAscent;
+	info.system = metrics;
+	info.metrics = std::make_unique<QFontMetrics>(info.font);
+	info.narrow.fill(-1);
 	KnownLines()[info.font.key()] = {static_cast<int>(metrics.tmHeight), static_cast<int>(metrics.tmAscent)};
 	return info;
 }
 
 }  // namespace
 
+FontFace &FaceOf(HFONT font) { return InfoOf(font); }
 QFont FontOf(HFONT font) { return InfoOf(font).font; }
 int FontHeight(HFONT font) { return InfoOf(font).height; }
 
@@ -914,18 +915,16 @@ BOOL WINAPI QS_ImageList_SetImageCount(HIMAGELIST list, UINT count) { listImages
 template<typename Draw>
 static void DrawOver(HDC dc, const RECT &place, const Draw &draw)
 {
-	const QSize size = qs::Q(place).size();
-	if(size.isEmpty())
+	qs::DrawContext *d = qs::ContextOf(dc);
+	const QRect rect = qs::Q(place);
+	if(!d || !d->Drawable() || rect.isEmpty())
 		return;
 	// Сглаженный край смешивается с тем, что уже нарисовано
-	qs::ScratchDC scratch(size);
-	::BitBlt(scratch.dc, 0, 0, size.width(), size.height(), dc, place.left, place.top, SRCCOPY);
-	::GdiFlush();
-	{
-		QPainter p(&scratch.image);
-		draw(p, QRect(QPoint(), size));
-	}
-	::BitBlt(dc, place.left, place.top, size.width(), size.height(), scratch.dc, 0, 0, SRCCOPY);
+	QPainter &p = d->Painter();
+	p.save();
+	draw(p, rect.translated(d->Shift()));
+	p.restore();
+	d->Touch(rect.translated(d->Shift()));
 }
 
 void WINAPI QS_DrawPanel(HDC dc, const RECT *rect, COLORREF fill, COLORREF border)

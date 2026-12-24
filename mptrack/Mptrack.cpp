@@ -2049,7 +2049,11 @@ CSplashScreen::~CSplashScreen()
 void CSplashScreen::OnPaint()
 {
 	CPaintDC dc(this);
+#ifdef OPENFMT_QT
+	Gdiplus::Graphics gfx(QS_SystemDC(dc));
+#else
 	Gdiplus::Graphics gfx(dc);
+#endif
 
 	CRect rect;
 	GetClientRect(&rect);

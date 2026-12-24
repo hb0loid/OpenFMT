@@ -32,7 +32,11 @@
 #pragma warning(push)
 #pragma warning(disable : 4458)  // declaration of 'x' hides class member
 #endif
+#ifdef OPENFMT_QT
+#include "../shell/qt/vector.h"
+#else
 #include <gdiplus.h>
+#endif
 #if MPT_COMPILER_MSVC
 #pragma warning(pop)
 #endif
