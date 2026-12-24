@@ -1790,6 +1790,7 @@ void CViewInstrument::OnRButtonUp(UINT flags, CPoint pt)
 		if(pSubMenu != nullptr)
 		{
 			m_nDragItem = ScreenToPoint(pt.x, pt.y) + 1;
+			InvalidateRect(nullptr, FALSE);  // Выбранная точка другая: переносим подсветку
 			const uint32 maxPoint = (sndFile.GetType() == MOD_TYPE_XM) ? 11 : 24;
 			const uint32 lastpoint = EnvGetLastPoint();
 			const bool forceRelease = !sndFile.GetModSpecifications().hasReleaseNode && (EnvGetReleaseNode() != ENV_RELEASE_NODE_UNSET);
