@@ -2171,7 +2171,8 @@ void CViewSample::DrawNcButton(CDC *pDC, UINT nBtn)
 		button.InflateRect(1, 1);
 		if(DarkUI::ToolButton(*pDC, button, !(dwStyle & NCBTNS_DISABLED), (dwStyle & NCBTNS_MOUSEOVER) != 0, (dwStyle & NCBTNS_PUSHED) != 0, (dwStyle & NCBTNS_CHECKED) != 0))
 		{
-			CMainFrame::GetMainFrame()->m_SampleIcons.Draw(pDC, nImage, CPoint(rect.left + 1, rect.top + 1), ILD_NORMAL);
+			// Выключенная кнопка бледнее
+			::ImageList_DrawEx(CMainFrame::GetMainFrame()->m_SampleIcons.GetSafeHandle(), nImage, *pDC, rect.left + 1, rect.top + 1, 0, 0, CLR_NONE, crFc, (dwStyle & NCBTNS_DISABLED) ? ILD_BLEND50 : ILD_NORMAL);
 			return;
 		}
 		pDC->Draw3dRect(rect.left-1, rect.top-1, SMP_LEFTBAR_CXBTN+2, SMP_LEFTBAR_CYBTN+2, c3, c4);
