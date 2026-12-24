@@ -13,6 +13,7 @@
 #include "../../mptrack/HighDPISupport.h"
 #include "../../mptrack/Mainfrm.h"
 #include "../../mptrack/Mptrack.h"
+#include "../../mptrack/NativeWindow.h"
 #include "../../mptrack/resource.h"
 #include "../../mptrack/WindowMessages.h"
 #include "../AudioCriticalSection.h"
@@ -83,7 +84,7 @@ public:
 		UpdateScale();
 		m_attached = true;
 		CSize size;
-		if(!m_view->Attach(m_viewParent.GetSafeHwnd()) || !m_view->GetSize(size) || !PluginView::ValidSize(size.cx, size.cy))
+		if(!m_view->Attach(NativeArea(m_viewParent.GetSafeHwnd())) || !m_view->GetSize(size) || !PluginView::ValidSize(size.cx, size.cy))
 			return false;
 		if(!SetSize(size.cx, size.cy))
 			return false;

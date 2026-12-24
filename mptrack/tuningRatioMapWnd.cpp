@@ -143,7 +143,7 @@ void CTuningRatioMapWnd::OnKillFocus(CWnd *pNewWnd)
 BOOL CTuningRatioMapWnd::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 {
 	NOTEINDEXTYPE note = static_cast<NOTEINDEXTYPE>(m_nNote - mpt::signum(zDelta));
-	if(m_pTuning->IsValidNote(note - m_nNoteCentre))
+	if(m_pTuning && m_pTuning->IsValidNote(note - m_nNoteCentre))
 	{
 		m_nNote = note;
 		InvalidateRect(NULL, FALSE);
@@ -172,7 +172,7 @@ void CTuningRatioMapWnd::OnLButtonDown(UINT, CPoint pt)
 		int nNotes = (rcClient.bottom + m_cyFont - 1) / m_cyFont;
 		const int n = (pt.y / m_cyFont) + m_nNote - (nNotes/2);
 		const NOTEINDEXTYPE note = static_cast<NOTEINDEXTYPE>(n - m_nNoteCentre);
-		if(m_pTuning->IsValidNote(note))
+		if(m_pTuning && m_pTuning->IsValidNote(note))
 		{
 			m_nNote = static_cast<NOTEINDEXTYPE>(n);
 			InvalidateRect(NULL, FALSE);

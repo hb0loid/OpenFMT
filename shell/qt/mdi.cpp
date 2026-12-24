@@ -135,8 +135,8 @@ void ActivateChild(HWND client, HWND child)
 	const Depth depth;
 	const HWND old = data->active;
 	Win *next = W(child);
-	if(next && !next->Enabled())
-		return;
+	if(next && (!next->Enabled() || !IsMdiChild(next)))
+		return;  // внутри области могут лежать и обычные окна, например диалог быстрого старта
 	const Win *previous = W(old);
 	const bool maximize = previous && (previous->style & WS_MAXIMIZE) && next && (next->style & WS_MAXIMIZEBOX);
 	data->active = child;
@@ -192,7 +192,7 @@ HWND NextChild(const Win *client, HWND from, bool previous)
 	std::vector<HWND> list;
 	for(const Win *child : client->children)
 	{
-		if(child->Visible() && child->Enabled())
+		if(child->Visible() && child->Enabled() && IsMdiChild(child))
 			list.push_back(child->hwnd);
 	}
 	if(list.empty())
@@ -211,7 +211,7 @@ void Cascade(Win *client)
 	std::vector<HWND> list;
 	for(size_t i = client->children.size(); i-- > 0;)
 	{
-		if(client->children[i]->Visible() && !(client->children[i]->style & WS_MINIMIZE))
+		if(client->children[i]->Visible() && !(client->children[i]->style & WS_MINIMIZE) && IsMdiChild(client->children[i]))
 			list.push_back(client->children[i]->hwnd);
 	}
 	int index = 0;
@@ -230,7 +230,7 @@ void Tile(Win *client, bool horizontal)
 	std::vector<HWND> list;
 	for(const Win *child : client->children)
 	{
-		if(child->Visible() && !(child->style & WS_MINIMIZE))
+		if(child->Visible() && !(child->style & WS_MINIMIZE) && IsMdiChild(child))
 			list.push_back(child->hwnd);
 	}
 	const int count = static_cast<int>(list.size());

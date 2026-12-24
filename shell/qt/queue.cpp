@@ -132,6 +132,21 @@ public:
 		if(type != "windows_generic_MSG")
 			return false;
 		MSG *msg = static_cast<MSG *>(message);
+		if(msg->message >= WM_USER && msg->message < 0xC000)
+		{
+			// Своё сообщение, присланное настоящему окну: редактор плагина в чужом процессе знает только его
+			for(Win *top : G().tops)
+			{
+				if(top->Native() != msg->hwnd)
+					continue;
+				const Depth depth;
+				const LRESULT answer = Send(top, msg->message, msg->wParam, msg->lParam);
+				if(result)
+					*result = answer;
+				return true;
+			}
+			return false;
+		}
 		if(msg->message < WM_KEYFIRST || msg->message > WM_KEYLAST || !G().preTranslate || G().systemLoop || QWidget::find(reinterpret_cast<WId>(msg->hwnd)) || busy)
 			return false;
 		busy = true;

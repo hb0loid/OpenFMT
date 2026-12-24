@@ -290,6 +290,13 @@ BOOL WINAPI QS_GetCursorPos(LPPOINT point)
 	return TRUE;
 }
 
+QPoint qs::CursorPos()
+{
+	POINT point{};
+	QS_GetCursorPos(&point);
+	return Q(point);
+}
+
 UINT WINAPI QS_SendInput(UINT count, LPINPUT input, int size) { return G().quiet ? count : ::SendInput(count, input, size); }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -438,5 +445,7 @@ bool WINAPI QS_HookFunction(const char *name, void *hook, void **original)
 	}
 	return false;
 }
+
+void WINAPI QS_SetShortForm(int (*shorter)(const wchar_t *text, wchar_t *out, int size)) { G().shortForm = shorter; }
 
 void WINAPI QS_SetPreTranslate(BOOL (*filter)(MSG *msg)) { G().preTranslate = filter; }

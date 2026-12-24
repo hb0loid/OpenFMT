@@ -38,7 +38,7 @@ struct Request
 	wchar_t text[64];
 };
 
-enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate };
+enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate, OpNativeKey };
 
 BYTE *memory = nullptr;
 
@@ -72,6 +72,13 @@ QWidget *WidgetAt(QPoint screen)
 	return nullptr;
 }
 
+// Пока открыто системное окно (выбор файла и т. п.), наше окно под ним ввода не получает
+bool Reachable(const QWidget *widget)
+{
+	const HWND native = reinterpret_cast<HWND>(widget->window()->internalWinId());
+	return !native || QApplication::activePopupWidget() || ::IsWindowEnabled(native);
+}
+
 QPointer<QWidget> pressed;
 Qt::MouseButtons buttons;
 
@@ -100,7 +107,7 @@ void Mouse(const Request &request)
 	const Qt::KeyboardModifiers modifiers = HoldKeys(request);
 	G().cursor = {request.x, request.y};
 	QWidget *widget = QWidget::mouseGrabber() ? QWidget::mouseGrabber() : pressed ? pressed.data() : WidgetAt(screen);
-	if(!widget)
+	if(!widget || !Reachable(widget))
 		return;
 	// 0 — движение, 1 — нажатие, 2 — отпускание, 3 — двойной щелчок
 	static constexpr QEvent::Type types[] = {QEvent::MouseMove, QEvent::MouseButtonPress, QEvent::MouseButtonRelease, QEvent::MouseButtonDblClick};
@@ -126,7 +133,7 @@ void Key(const Request &request)
 {
 	Win *target = G().focus ? G().focus : G().active;
 	QWidget *widget = QApplication::activePopupWidget() ? QApplication::activePopupWidget() : target ? target->area : nullptr;
-	if(!widget)
+	if(!widget || !Reachable(widget))
 		return;
 	const Qt::KeyboardModifiers modifiers = HoldKeys(request);
 	G().keys[request.message & 0xFF] = request.button ? 0 : 0x80;
@@ -135,13 +142,39 @@ void Key(const Request &request)
 	QCoreApplication::sendEvent(widget, &event);
 }
 
+// Тот же путь, что у настоящей клавиатуры: сообщение Windows, перевод его в Qt и дальше
+void NativeKey(const Request &request)
+{
+	const Win *target = G().focus ? G().focus->Top() : G().active;
+	const HWND native = target ? target->Native() : nullptr;
+	if(!native || !::IsWindowEnabled(native))
+		return;
+	const UINT key = request.message & 0xFF;
+	const bool up = request.button != 0;
+	HoldKeys(request);
+	BYTE *keys = G().keys;
+	keys[key] = up ? 0 : 0x80;
+	::SetKeyboardState(keys);
+	const bool alt = (keys[VK_MENU] & 0x80) != 0, control = (keys[VK_CONTROL] & 0x80) != 0;
+	const bool system = (alt && !control) || key == VK_F10 || key == VK_MENU;
+	static constexpr BYTE extended[] = {VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END, VK_INSERT, VK_DELETE, VK_APPS, VK_DIVIDE, VK_NUMLOCK, VK_RCONTROL, VK_RMENU};
+	LPARAM flags = 1 | (static_cast<LPARAM>(::MapVirtualKeyW(key, MAPVK_VK_TO_VSC)) << 16);
+	if(std::find(std::begin(extended), std::end(extended), key) != std::end(extended))
+		flags |= static_cast<LPARAM>(KF_EXTENDED) << 16;
+	if(system && alt)
+		flags |= static_cast<LPARAM>(KF_ALTDOWN) << 16;
+	if(up)
+		flags |= static_cast<LPARAM>(KF_UP | KF_REPEAT) << 16;
+	::PostMessageW(native, up ? (system ? WM_SYSKEYUP : WM_KEYUP) : (system ? WM_SYSKEYDOWN : WM_KEYDOWN), key, flags);
+}
+
 void Wheel(const Request &request)
 {
 	const QPoint screen(request.x, request.y);
 	const Qt::KeyboardModifiers modifiers = HoldKeys(request);
 	G().cursor = {request.x, request.y};
 	QWidget *widget = WidgetAt(screen);
-	if(!widget)
+	if(!widget || !Reachable(widget))
 		return;
 	QWheelEvent event(widget->mapFromGlobal(QPointF(screen)), QPointF(screen), QPoint(), QPoint(0, request.delta), buttons, modifiers, Qt::NoScrollPhase, false);
 	QCoreApplication::sendEvent(widget, &event);
@@ -172,6 +205,7 @@ LRESULT Run(Request &request)
 	case OpMouse: Mouse(request); return 0;
 	case OpKey: Key(request); return 0;
 	case OpWheel: Wheel(request); return 0;
+	case OpNativeKey: NativeKey(request); return 0;
 	case OpPicture:
 	{
 		QWidget *widget = nullptr;

@@ -280,7 +280,12 @@ class ScrollControl : public Control
 public:
 	using Control::Control;
 
-	QWidget *MakeArea(QWidget *parent) override { return new ScrollBar(win, (win.style & SBS_VERT) ? SB_VERT : SB_HORZ, parent); }
+	QWidget *MakeArea(QWidget *parent) override
+	{
+		const int bar = (win.style & SBS_VERT) ? SB_VERT : SB_HORZ;
+		win.scroll[bar].high = 0;  // у отдельной прокрутки, в отличие от прокрутки окна, начальный диапазон пустой
+		return new ScrollBar(win, bar, parent);
+	}
 
 	LRESULT Proc(UINT message, WPARAM wParam, LPARAM lParam) override
 	{
@@ -1356,7 +1361,7 @@ public:
 			if(m_pressed)
 			{
 				QS_SetTimer(win.hwnd, 1, 50, nullptr);
-				if(PartAt(QCursor::pos() - win.Origin()) == m_pressed || G().quiet)
+				if(PartAt(CursorPos() - win.Origin()) == m_pressed || G().quiet)
 					Step(m_pressed, true);
 				return 0;
 			}
@@ -1396,7 +1401,7 @@ public:
 		// Рядом с полем счётчик выглядит его продолжением: та же заливка, без отдельной рамки
 		const Win *buddy = W(m_buddy);
 		const QRect rect = Rect();
-		const QPoint mouse = QCursor::pos() - win.Origin();
+		const QPoint mouse = CursorPos() - win.Origin();
 		const int hot = Hot(win) && enabled ? PartAt(mouse) : 0;
 		if(buddy)
 		{
@@ -2054,7 +2059,7 @@ public:
 		case WM_SIZE: Flow(); return 0;
 		case WM_GETDLGCODE: return DLGC_WANTCHARS;
 		case WM_SETCURSOR:
-			QS_SetCursor(::LoadCursorW(nullptr, At(QCursor::pos() - win.Origin()) >= 0 ? IDC_HAND : IDC_ARROW));
+			QS_SetCursor(::LoadCursorW(nullptr, At(CursorPos() - win.Origin()) >= 0 ? IDC_HAND : IDC_ARROW));
 			return TRUE;
 		case WM_LBUTTONDOWN: m_down = At(Unpack(lParam)); return 0;
 		case WM_LBUTTONUP:

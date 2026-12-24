@@ -252,7 +252,7 @@ public:
 	{
 		const Palette &c = Colors();
 		p.fillRect(Rect(), c.face);
-		const QPoint mouse = QCursor::pos() - win.Origin();
+		const QPoint mouse = CursorPos() - win.Origin();
 		for(int i = 0; i < static_cast<int>(columns.size()); i++)
 		{
 			const QRect rect = ColumnRect(i);

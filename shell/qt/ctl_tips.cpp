@@ -181,7 +181,7 @@ public:
 		case WM_NCHITTEST: return (win.style & (TTS_BALLOON | TTS_CLOSE)) ? HTCLIENT : HTTRANSPARENT;
 		case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
 		case WM_SETCURSOR:
-			QS_SetCursor(::LoadCursorW(nullptr, m_linkRect.contains(QCursor::pos() - win.Origin()) ? IDC_HAND : IDC_ARROW));
+			QS_SetCursor(::LoadCursorW(nullptr, m_linkRect.contains(CursorPos() - win.Origin()) ? IDC_HAND : IDC_ARROW));
 			return TRUE;
 		case WM_MOUSEMOVE: Refresh(); return 0;
 		case WM_LBUTTONUP:
@@ -220,7 +220,7 @@ public:
 			const QRect cross = m_closeRect.adjusted(Scale(4), Scale(4), -Scale(4), -Scale(4));
 			p.save();
 			p.setRenderHint(QPainter::Antialiasing);
-			p.setPen(QPen(m_closeRect.contains(QCursor::pos() - win.Origin()) ? text : c.muted, 1.3));
+			p.setPen(QPen(m_closeRect.contains(CursorPos() - win.Origin()) ? text : c.muted, 1.3));
 			p.drawLine(cross.topLeft(), cross.bottomRight());
 			p.drawLine(cross.topRight(), cross.bottomLeft());
 			p.restore();
@@ -323,7 +323,7 @@ private:
 		const Win *target = W(WindowOf(tool));
 		if(!target || !target->Shown())
 			return false;
-		const QPoint point = QCursor::pos() - target->Origin();
+		const QPoint point = CursorPos() - target->Origin();
 		return (tool.flags & TTF_IDISHWND) ? QRect(QPoint(), target->ClientSize()).contains(point) : tool.rect.contains(point);
 	}
 
@@ -423,7 +423,7 @@ private:
 		if(rect.x() < screen.x())
 			rect.moveLeft(screen.x());
 		if(rect.bottom() > screen.bottom())
-			rect.moveBottom(((tool.flags & TTF_TRACK) ? rect.y() : QCursor::pos().y()) - Scale(4));
+			rect.moveBottom(((tool.flags & TTF_TRACK) ? rect.y() : CursorPos().y()) - Scale(4));
 		QS_SetWindowPos(self, HWND_TOPMOST, rect.x(), rect.y(), rect.width(), rect.height(), SWP_NOACTIVATE);
 		if(!W(self))
 			return;
@@ -445,7 +445,7 @@ private:
 		if(tool.flags & TTF_TRACK)
 			return (tool.flags & TTF_ABSOLUTE) || !(win.style & TTS_BALLOON) ? m_track : m_track - QPoint(size.width() / 2, 0);
 		// Под указателем, с учётом его собственной высоты
-		return QCursor::pos() + QPoint(0, ::GetSystemMetrics(SM_CYCURSOR) * 2 / 3);
+		return CursorPos() + QPoint(0, ::GetSystemMetrics(SM_CYCURSOR) * 2 / 3);
 	}
 
 	QSize Measure(const Tool &tool)

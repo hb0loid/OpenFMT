@@ -747,6 +747,8 @@ bool MouseEvent(Win *win, QWidget *widget, QMouseEvent *event, const std::functi
 	const QEvent::Type type = event->type();
 	const bool press = type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick;
 	const QPoint screen = event->globalPosition().toPoint();
+	if(press)
+		LeaveMenuMode();
 	Win *target = win;
 	int hit = HTCLIENT;
 	if(g.capture)
@@ -902,6 +904,8 @@ bool KeyEvent(Win *win, QKeyEvent *event, const std::function<bool(QEvent *)> &b
 	const Depth depth;
 	const bool press = event->type() == QEvent::KeyPress;
 	UINT key = event->nativeVirtualKey();
+	if(MenuModeKey(key, event->text(), press))
+		return true;
 	if(key == 0)
 	{
 		// Событие без кода Windows (ввод собранного символа)
@@ -1018,13 +1022,13 @@ BOOL WINAPI QS_TrackMouseEvent(LPTRACKMOUSEEVENT track)
 	if((track->dwFlags & TME_HOVER) && !(track->dwFlags & TME_CANCEL))
 	{
 		const HWND wnd = win->hwnd;
-		const QPoint start = QCursor::pos();
+		const QPoint start = CursorPos();
 		const DWORD time = (track->dwHoverTime == HOVER_DEFAULT || !track->dwHoverTime) ? 400 : track->dwHoverTime;
 		QTimer::singleShot(static_cast<int>(time), G().pump, [wnd, start]
 		{
 			Win *target = W(wnd);
-			if(target && G().mouse == target && (QCursor::pos() - start).manhattanLength() <= 4)
-				QS_PostMessage(wnd, WM_MOUSEHOVER, 0, Pack(QCursor::pos() - target->Origin()));
+			if(target && G().mouse == target && (CursorPos() - start).manhattanLength() <= 4)
+				QS_PostMessage(wnd, WM_MOUSEHOVER, 0, Pack(CursorPos() - target->Origin()));
 		});
 	}
 	return TRUE;

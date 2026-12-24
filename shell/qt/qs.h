@@ -212,6 +212,7 @@ struct Shared
 	int modal = 0;                  // вложенность системных диалогов
 	bool inputSeen = false;
 	BOOL (*preTranslate)(MSG *) = nullptr;
+	int (*shortForm)(const wchar_t *, wchar_t *, int) = nullptr;
 	bool systemLoop = false;        // сообщения разбирает цикл окна-вопроса, а не программа: её клавиши молчат
 	HWND loopDialog = nullptr;      // чьё это окно
 	bool quiet = false;             // проверки: ни одного окна на экране автора
@@ -289,6 +290,8 @@ void Log(const char *format, ...);  // пишет только в проверк
 void ShowMenuBar(Win &win);
 int MenuBarHeight(const Win &win, int width);
 bool MenuBarKey(Win &win, wchar_t key);
+bool MenuModeKey(UINT key, const QString &text, bool press);  // строка меню ждёт выбора с клавиатуры
+void LeaveMenuMode();
 void LayoutMenuBar(Win &win);
 
 // Перевод между мирами
@@ -297,6 +300,7 @@ inline RECT R(const QRect &r) { return {r.left(), r.top(), r.left() + r.width(),
 inline QPoint Q(POINT p) { return QPoint(p.x, p.y); }
 inline LPARAM Pack(QPoint p) { return MAKELPARAM(static_cast<WORD>(p.x()), static_cast<WORD>(p.y())); }
 inline QPoint Unpack(LPARAM l) { return QPoint(GET_X_LPARAM(l), GET_Y_LPARAM(l)); }
+QPoint CursorPos();
 inline QString S(const std::wstring &s) { return QString::fromWCharArray(s.c_str(), static_cast<int>(s.size())); }
 inline QString S(const wchar_t *s) { return s ? QString::fromWCharArray(s) : QString(); }
 inline std::wstring WS(const QString &s) { return s.toStdWString(); }

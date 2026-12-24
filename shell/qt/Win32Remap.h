@@ -214,6 +214,8 @@ extern decltype(&QS_SetDlgItemText) qsSetDlgItemText;
 extern decltype(&QS_SendMessage) qsSendMessage;
 extern decltype(&QS_MessageBox) qsMessageBox;
 bool WINAPI QS_HookFunction(const char *name, void *hook, void **original);
+// Короткий вариант текста, который не поместился в список, шапку или ярлык; 0 — такого нет
+void WINAPI QS_SetShortForm(int (*shorter)(const wchar_t *text, wchar_t *out, int size));
 
 #undef CreateDialogIndirect
 #undef CreateWindow

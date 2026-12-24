@@ -10,6 +10,7 @@
 
 #include "stdafx.h"
 #include "VSTEditor.h"
+#include "NativeWindow.h"
 #include "resource.h"
 #include "Vstplug.h"
 
@@ -46,9 +47,8 @@ void COwnerVstEditor::OnPaint()
 		CRect rect;
 		if(m_plugWindow.GetUpdateRect(&rect, FALSE))
 		{
-			CWnd *child = m_plugWindow.GetWindow(GW_CHILD | GW_HWNDFIRST);
-			if(child)
-				child->RedrawWindow(&rect, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+			if(const HWND child = ::GetWindow(NativeArea(m_plugWindow.m_hWnd), GW_CHILD))
+				::RedrawWindow(child, &rect, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 		}
 	} else
 	{
@@ -83,7 +83,7 @@ bool COwnerVstEditor::OpenEditor(CWnd *parent)
 	CVstPlugin &vstPlug = static_cast<CVstPlugin &>(m_VstPlugin);
 	vstPlug.Dispatch(Vst::effEditGetRect, 0, 0, &pRect, 0);
 	if(pRect) rect = *pRect;
-	vstPlug.Dispatch(Vst::effEditOpen, 0, 0, m_plugWindow.m_hWnd, 0);
+	vstPlug.Dispatch(Vst::effEditOpen, 0, 0, NativeArea(m_plugWindow.m_hWnd), 0);
 	vstPlug.Dispatch(Vst::effEditGetRect, 0, 0, &pRect, 0);
 	if(pRect) rect = *pRect;
 	if(rect.right > rect.left && rect.bottom > rect.top)

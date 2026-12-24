@@ -31,6 +31,7 @@ struct Session
 	UINT flags = 0;
 	UINT_PTR chosen = 0;
 	bool any = false;
+	int back = -1;  // пункт строки меню, к которому вернул Esc
 };
 
 using DrawItem = std::function<void(QPainter *, const QRect &, bool)>;
@@ -130,6 +131,18 @@ public:
 	}
 
 protected:
+	// Esc в меню, раскрытом из строки, возвращает в строку, а не закрывает всё сразу
+	void keyPressEvent(QKeyEvent *event) override
+	{
+		if(event->key() == Qt::Key_Escape && qobject_cast<QMenuBar *>(parentWidget()))
+		{
+			m_session->back = m_position;
+			close();
+			return;
+		}
+		QMenu::keyPressEvent(event);
+	}
+
 	// Размер пункта, который рисует программа, называет она сама; остальное — стиль
 	void initStyleOption(QStyleOptionMenuItem *option, const QAction *action) const override
 	{
@@ -246,9 +259,19 @@ void ShowSystemMenu(HWND child, QPoint place)
 /////////////////////////////////////////////////////////////////////////////
 // Menu bar
 
+HWND menuMode = nullptr;  // чья строка меню ждёт выбора с клавиатуры
+
 class MenuBar : public QMenuBar
 {
 public:
+	~MenuBar() override
+	{
+		if(menuMode == m_wnd)
+			menuMode = nullptr;
+		if(m_open)
+			menuDepth--;
+	}
+
 	MenuBar(Win &win, QWidget *parent) : QMenuBar(parent), m_wnd(win.hwnd)
 	{
 		setNativeMenuBar(false);
@@ -305,13 +328,7 @@ public:
 	bool Key(wchar_t letter)
 	{
 		if(!letter)
-		{
-			if(actions().isEmpty())
-				return false;
-			SetCues(true);
-			setActiveAction(actions().front());
-			return true;
-		}
+			return Enter(Next(-1, 1));
 		for(QAction *action : actions())
 		{
 			const wchar_t mnemonic = MnemonicOf(WS(action->text()));
@@ -319,20 +336,72 @@ public:
 				continue;
 			if(mnemonic == Upper(letter) || SameKey(mnemonic, letter))
 			{
-				SetCues(true);
-				setActiveAction(action);
-				if(action->menu() && !action->menu()->isVisible())
-				{
-					const QRect rect = actionGeometry(action);
-					action->menu()->popup(mapToGlobal(rect.bottomLeft() + QPoint(0, 1)));
-				}
+				Choose(action);
 				return true;
 			}
 		}
 		return false;
 	}
 
+	// Режим выбора: пункт подсвечен, но ничего не раскрыто (Alt, F10, первый Esc)
+	void KeyInMode(UINT key, const QString &text)
+	{
+		switch(key)
+		{
+		case VK_ESCAPE: case VK_MENU: case VK_F10: Leave(); break;
+		case VK_LEFT: Enter(Next(m_current, -1)); break;
+		case VK_RIGHT: Enter(Next(m_current, 1)); break;
+		case VK_UP: case VK_DOWN: case VK_RETURN: Choose(actions().value(m_current)); break;
+		default:
+			if(!text.isEmpty() && text[0].isPrint() && !Key(static_cast<wchar_t>(text[0].unicode())))
+				Beep();
+			break;
+		}
+	}
+
+	bool Enter(int index)
+	{
+		if(index < 0 || index >= actions().size())
+			return false;
+		m_current = index;
+		menuMode = m_wnd;
+		SetCues(true);
+		if(!std::exchange(m_open, true))
+		{
+			m_session->any = false;
+			BeginLoop(m_wnd, false);
+		}
+		update();
+		if(const Win *win = W(m_wnd))
+			QS_SendMessage(m_wnd, WM_MENUSELECT, MAKEWPARAM(actions()[index]->property("qsPos").toInt(), MF_HILITE | (actions()[index]->menu() ? MF_POPUP : 0)), reinterpret_cast<LPARAM>(win->menu));
+		return true;
+	}
+
+	void Leave()
+	{
+		Calm();
+		SetCues(false);
+		if(std::exchange(m_open, false))
+			EndLoop(m_wnd, false);
+	}
+
 protected:
+	void initStyleOption(QStyleOptionMenuItem *option, const QAction *action) const override
+	{
+		QMenuBar::initStyleOption(option, action);
+		if(m_current >= 0 && action == actions().value(m_current))
+			option->state |= QStyle::State_Selected;
+	}
+
+	void mousePressEvent(QMouseEvent *event) override
+	{
+		if(menuMode == m_wnd)
+			Leave();
+		else
+			LeaveMenuMode();
+		QMenuBar::mousePressEvent(event);
+	}
+
 	void paintEvent(QPaintEvent *event) override
 	{
 		{
@@ -351,8 +420,46 @@ private:
 		return key != -1 && ::MapVirtualKeyExW(LOBYTE(key), MAPVK_VK_TO_CHAR, english) == static_cast<UINT>(mnemonic);
 	}
 
+	int Next(int from, int step) const
+	{
+		const int count = static_cast<int>(actions().size());
+		for(int i = 1; i <= count; i++)
+		{
+			const int index = ((from < 0 && step > 0 ? -1 : from) + step * i + count * (i + 1)) % count;
+			if(actions()[index]->isEnabled())
+				return index;
+		}
+		return -1;
+	}
+
+	void Calm()
+	{
+		m_current = -1;
+		if(menuMode == m_wnd)
+			menuMode = nullptr;
+		update();
+	}
+
+	void Choose(QAction *action)
+	{
+		if(!action)
+			return;
+		if(!action->menu())
+		{
+			Leave();
+			action->trigger();
+			return;
+		}
+		Calm();
+		SetCues(true);
+		setActiveAction(action);
+		if(!action->menu()->isVisible())
+			action->menu()->popup(mapToGlobal(actionGeometry(action).bottomLeft() + QPoint(0, 1)));
+	}
+
 	void Opened()
 	{
+		Calm();
 		if(!std::exchange(m_open, true))
 		{
 			m_session->any = false;
@@ -368,8 +475,17 @@ private:
 			if(action->menu() && action->menu()->isVisible())
 				return;
 		}
-		if(!std::exchange(m_open, false))
+		if(!m_open || menuMode == m_wnd)
 			return;
+		if(const int back = std::exchange(m_session->back, -1); back >= 0)
+		{
+			for(int i = 0; i < actions().size(); i++)
+			{
+				if(actions()[i]->property("qsPos").toInt() == back && Enter(i))
+					return;
+			}
+		}
+		m_open = false;
 		SetCues(false);
 		EndLoop(m_wnd, false);
 		if(std::exchange(m_session->any, false))
@@ -497,6 +613,7 @@ private:
 	HWND m_wnd;
 	std::shared_ptr<Session> m_session = std::make_shared<Session>();
 	QWidget *m_buttons = nullptr, *m_icon = nullptr;
+	int m_current = -1;
 	bool m_open = false;
 };
 
@@ -554,6 +671,23 @@ bool MenuBarKey(Win &win, wchar_t key)
 	if(!win.menuBar)
 		return false;
 	return BarOf(win)->Key(key == L' ' ? 0 : key);
+}
+
+bool MenuModeKey(UINT key, const QString &text, bool press)
+{
+	const Win *win = W(menuMode);
+	if(!win || !win->menuBar)
+		return false;
+	if(press)
+		BarOf(*win)->KeyInMode(key, text);
+	return true;
+}
+
+void LeaveMenuMode()
+{
+	if(const Win *win = W(menuMode); win && win->menuBar)
+		BarOf(*win)->Leave();
+	menuMode = nullptr;
 }
 
 }  // namespace qs

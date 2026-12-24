@@ -487,6 +487,9 @@ void DrawLabel(QPainter &p, const QRect &rect, const std::wstring &source, UINT 
 	std::vector<TextLine> list;
 	if(flags & DT_SINGLELINE)
 	{
+		// Вместо «…» — короткий вариант перевода, если он есть
+		if(wchar_t brief[256] = {}; (flags & DT_END_ELLIPSIS) && G().shortForm && layout.Width(text) > rect.width() && G().shortForm(source.c_str(), brief, static_cast<int>(std::size(brief))))
+			text = QString::fromWCharArray(brief), underline = -1;
 		list.push_back({text, 0});
 	} else
 	{

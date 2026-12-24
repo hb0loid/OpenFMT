@@ -592,6 +592,9 @@ BOOL CSplitterWnd::CreateView(int row, int col, CRuntimeClass *viewClass, SIZE s
 	if(context == nullptr)
 	{
 		CWnd *active = GetActivePane();
+		// Активного вида может и не быть, например если он сейчас спрятан
+		for(int i = 0; i < m_nRows * m_nCols && (active == nullptr || !active->IsKindOf(RUNTIME_CLASS(CView))); i++)
+			active = GetPane(i / m_nCols, i % m_nCols);
 		if(active != nullptr && active->IsKindOf(RUNTIME_CLASS(CView)))
 		{
 			own.m_pLastView = static_cast<CView *>(active);

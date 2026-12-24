@@ -237,6 +237,7 @@ void Activate(Win *top, bool mouse, bool native)
 	if(old == top)
 		return;
 	const Depth depth;
+	LeaveMenuMode();
 	g.active = top;
 	if(old)
 	{
@@ -782,7 +783,16 @@ BOOL WINAPI QS_GetWindowPlacement(HWND wnd, WINDOWPLACEMENT *placement)
 		const UINT command = placement->showCmd;
 		::GetWindowPlacement(native, placement);
 		if(!win->Visible())
+		{
 			placement->showCmd = command;
+			// Настоящее окно до первого показа ещё не знает своих места и размера
+			if(command == SW_SHOWNORMAL && QS_GetWindowRect(wnd, &placement->rcNormalPosition) && !(win->exStyle & WS_EX_TOOLWINDOW))
+			{
+				MONITORINFO info{sizeof(info)};
+				if(::GetMonitorInfoW(::MonitorFromRect(&placement->rcNormalPosition, MONITOR_DEFAULTTONEAREST), &info))
+					::OffsetRect(&placement->rcNormalPosition, info.rcMonitor.left - info.rcWork.left, info.rcMonitor.top - info.rcWork.top);
+			}
+		}
 		return TRUE;
 	}
 	placement->rcNormalPosition = R(win->rect);
@@ -902,7 +912,8 @@ int WINAPI QS_SetScrollInfo(HWND wnd, int bar, LPCSCROLLINFO info, BOOL redraw)
 		state->high = std::max(info->nMin, info->nMax);
 	}
 	if(info->fMask & SIF_PAGE)
-		state->page = std::min<UINT>(info->nPage, static_cast<UINT>(state->high - state->low + 1));
+		state->page = info->nPage;
+	state->page = std::min<UINT>(state->page, static_cast<UINT>(state->high - state->low + 1));
 	if(info->fMask & SIF_POS)
 		state->pos = info->nPos;
 	state->pos = std::clamp(state->pos, state->low, std::max(state->low, state->Limit()));

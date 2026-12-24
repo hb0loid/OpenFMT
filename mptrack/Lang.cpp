@@ -1112,6 +1112,17 @@ void Initialize(const CString &code)
 	patch("MessageBoxW", HookMessageBox, realMessageBox);
 	patch("CreateWindowExW", HookCreateWindowEx, realCreateWindowEx);
 	patch("DrawTextW", HookDrawText, realDrawText);
+#ifdef OPENFMT_QT
+	// Списки и шапки таблиц новая оболочка рисует сама
+	QS_SetShortForm([](const wchar_t *text, wchar_t *out, int size) -> int
+	{
+		std::wstring brief;
+		if(!drawnTexts.count(text) || !ShortForm(text, brief) || brief.size() >= static_cast<size_t>(size))
+			return 0;
+		::lstrcpynW(out, brief.c_str(), size);
+		return static_cast<int>(brief.size());
+	});
+#endif
 #else
 	MPT_UNREFERENCED_PARAMETER(code);
 #endif
