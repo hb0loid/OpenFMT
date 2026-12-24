@@ -157,6 +157,32 @@ int HitTestFrame(Win &win, QPoint screen)
 	return inside.y() < win.client.y() ? HTCAPTION : HTBORDER;
 }
 
+int FreeCorners(const Win &win)
+{
+	int corners = 15;
+	if(!win.Child() || !win.parent)
+		return corners;
+	const QRect &own = win.rect;
+	for(const Win *other : win.parent->children)
+	{
+		if(other == &win || !(other->style & WS_VISIBLE) || !other->control)
+			continue;
+		const QRect &beside = other->rect;
+		if(std::min(own.bottom(), beside.bottom()) - std::max(own.top(), beside.top()) < own.height() / 2)
+			continue;
+		const bool spin = ClassIs(other, UPDOWN_CLASSW), framed = other->client.x() > 0;
+		if(!spin && !framed)
+			continue;
+		// Счётчик заходит на поле, соседние рамки стоят вплотную
+		const int slack = spin ? 3 : 1;
+		if(std::abs(beside.left() - own.right() - 1) <= slack)
+			corners &= ~6;
+		else if(std::abs(own.left() - beside.right() - 1) <= slack)
+			corners &= ~9;
+	}
+	return corners;
+}
+
 void PaintFrame(Win &win, QPainter &p)
 {
 	const Palette &c = Colors();
@@ -227,13 +253,11 @@ void PaintFrame(Win &win, QPainter &p)
 			p.fillRect(all, c.face);
 			const bool focused = win.control->Focused();
 			const QColor own = win.control->Backdrop();
-			FillPanel(p, all, own.isValid() ? own : win.Enabled() ? inside : c.off, focused ? c.accent : win.Enabled() ? c.border : c.offBorder, 0);
+			FillPanel(p, all, own.isValid() ? own : win.Enabled() ? inside : c.off, focused ? c.accent : win.Enabled() ? c.border : c.offBorder, win.Child() ? 3 : 0, FreeCorners(win));
 		} else
 		{
-			p.fillRect(all, inside);
-			p.setPen(c.border);
-			p.setBrush(Qt::NoBrush);
-			p.drawRect(all.adjusted(0, 0, -1, -1));
+			p.fillRect(all, win.control ? c.face : inside);
+			FillPanel(p, all, inside, c.border, win.control && win.Child() ? 3 : 0, win.control ? FreeCorners(win) : 0);
 		}
 	}
 	// Угол между полосами прокрутки

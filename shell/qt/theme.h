@@ -30,7 +30,8 @@ bool ShowCues();            // подчёркивать буквы и рамку
 void SetCues(bool show);
 
 // Формы
-void FillPanel(QPainter &p, const QRect &rect, const QColor &fill, const QColor &border, int radius = 2);
+void FillPanel(QPainter &p, const QRect &rect, const QColor &fill, const QColor &border, int radius = 2, int corners = 15);  // углы: 1 — слева сверху и дальше по часовой, 2, 4, 8
+int FreeCorners(const Win &win);  // какие углы рамки не прижаты к соседнему полю
 void PaintButtonFace(QPainter &p, const QRect &rect, bool enabled, bool hot, bool pressed, bool strong);
 void PaintCheckMark(QPainter &p, const QRect &box, int state, bool radio, bool enabled, bool hot);
 void PaintChevron(QPainter &p, const QRect &rect, int direction, const QColor &color, int size = 0);  // 0 вниз, 1 вверх, 2 влево, 3 вправо

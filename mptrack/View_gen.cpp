@@ -875,7 +875,6 @@ BOOL CViewGlobals::OnEraseBkgnd(CDC *dc)
 void CViewGlobals::OnDraw(CDC *dc)
 {
 	dc->SetViewportOrg(0, 0);  // места полосок уже учитывают прокрутку вида
-	CBrush frame(DarkUI::Color(COLOR_BTNSHADOW));
 	for(const auto &strip : m_strips)
 	{
 		if(strip->item != uint32_max)
@@ -884,7 +883,7 @@ void CViewGlobals::OnDraw(CDC *dc)
 			strip->chain.GetWindowRect(&chain);
 			ScreenToClient(&chain);
 			outline.bottom = chain.bottom + HighDPISupport::ScalePixels(6, m_hWnd);
-			dc->FrameRect(outline, &frame);
+			DarkUI::Panel(*dc, outline, CLR_NONE, DarkUI::Color(COLOR_BTNSHADOW));
 			DrawMeter(*dc, *strip);
 		}
 	}

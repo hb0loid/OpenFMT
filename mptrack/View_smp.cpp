@@ -2167,6 +2167,13 @@ void CViewSample::DrawNcButton(CDC *pDC, UINT nBtn)
 		case ID_SAMPLE_ADDSILENCE:	nImage = SIMAGE_RESIZE; break;
 		case ID_SAMPLE_GRID:		nImage = SIMAGE_GRID; break;
 		}
+		CRect button = rect;
+		button.InflateRect(1, 1);
+		if(DarkUI::ToolButton(*pDC, button, !(dwStyle & NCBTNS_DISABLED), (dwStyle & NCBTNS_MOUSEOVER) != 0, (dwStyle & NCBTNS_PUSHED) != 0, (dwStyle & NCBTNS_CHECKED) != 0))
+		{
+			CMainFrame::GetMainFrame()->m_SampleIcons.Draw(pDC, nImage, CPoint(rect.left + 1, rect.top + 1), ILD_NORMAL);
+			return;
+		}
 		pDC->Draw3dRect(rect.left-1, rect.top-1, SMP_LEFTBAR_CXBTN+2, SMP_LEFTBAR_CYBTN+2, c3, c4);
 		pDC->Draw3dRect(rect.left, rect.top, SMP_LEFTBAR_CXBTN, SMP_LEFTBAR_CYBTN, c1, c2);
 		rect.DeflateRect(1, 1);

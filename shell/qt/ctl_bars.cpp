@@ -1413,9 +1413,12 @@ public:
 		if(buddy)
 		{
 			const bool live = enabled && buddy->Enabled(), focused = buddy->control && buddy->control->Focused();
-			const QColor own = live && buddy->control ? buddy->control->Backdrop() : QColor();
-			p.fillRect(rect, focused ? c.accent : buddy->Enabled() ? c.border : c.offBorder);
-			p.fillRect(rect.adjusted(0, 1, -1, -1), own.isValid() ? own : live ? c.field : c.off);
+			const QColor own = buddy->control ? buddy->control->Backdrop() : QColor();
+			p.save();
+			p.fillRect(rect, c.face);
+			p.setClipRect(rect);
+			FillPanel(p, rect.adjusted(-Scale(8), 0, 0, 0), own.isValid() ? own : live ? c.field : c.off, focused ? c.accent : buddy->Enabled() ? c.border : c.offBorder, 3, 6);
+			p.restore();
 		} else
 		{
 			FillPanel(p, rect, enabled ? c.button : c.off, enabled ? c.buttonBorder : c.offBorder, 2);

@@ -183,15 +183,14 @@ void PluginChainCtrl::OnPaint()
 
 	const COLORREF back = DarkUI::Color(COLOR_WINDOW), text = DarkUI::Color(COLOR_WINDOWTEXT), grey = DarkUI::Color(COLOR_GRAYTEXT);
 	const COLORREF hover = DarkUI::Color(COLOR_3DLIGHT), border = DarkUI::Color(COLOR_BTNSHADOW);
-	dc.FillSolidRect(client, back);
+	dc.FillSolidRect(client, DarkUI::Color(COLOR_BTNFACE));
+	DarkUI::Panel(dc, client, back, border);
 	dc.SetBkMode(TRANSPARENT);
 
 	if(m_doc && m_fillHeight && m_chain.empty())
 	{
 		CRect action = PanelAddRect();
-		dc.FillSolidRect(action, m_hover == 0 ? hover : DarkUI::Color(COLOR_BTNFACE));
-		CBrush outline(border);
-		dc.FrameRect(action, &outline);
+		DarkUI::Panel(dc, action, m_hover == 0 ? hover : DarkUI::Color(COLOR_BTNFACE), border);
 		dc.SetTextColor(text);
 		dc.DrawText(Lang::Tr(_T("+ Add effect")), action, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 	} else if(m_doc)
@@ -256,8 +255,6 @@ void PluginChainCtrl::OnPaint()
 			dc.FillSolidRect(CRect(r.left, y - 1, r.right, y + 1), DarkUI::Color(COLOR_HIGHLIGHT));
 		}
 	}
-	CBrush frame(border);
-	dc.FrameRect(client, &frame);
 
 	paintDC.BitBlt(0, 0, client.Width(), client.Height(), &dc, 0, 0, SRCCOPY);
 	::SelectObject(dc.m_hDC, oldFont);

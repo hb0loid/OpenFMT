@@ -1312,6 +1312,13 @@ void CViewInstrument::DrawNcButton(CDC *pDC, UINT nBtn)
 		case ID_ENVELOPE_LOAD:		nImage = IIMAGE_LOAD; break;
 		case ID_ENVELOPE_SAVE:		nImage = IIMAGE_SAVE; break;
 		}
+		CRect button = rect;
+		button.InflateRect(1, 1);
+		if(DarkUI::ToolButton(*pDC, button, !(dwStyle & NCBTNS_DISABLED), (dwStyle & NCBTNS_MOUSEOVER) != 0, (dwStyle & NCBTNS_PUSHED) != 0, (dwStyle & NCBTNS_CHECKED) != 0))
+		{
+			CMainFrame::GetMainFrame()->m_EnvelopeIcons.Draw(pDC, nImage, CPoint(rect.left + 1, rect.top + 1), ILD_NORMAL);
+			return;
+		}
 		pDC->Draw3dRect(rect.left - 1, rect.top - 1, ENV_LEFTBAR_CXBTN + 2, ENV_LEFTBAR_CYBTN + 2, c3, c4);
 		pDC->Draw3dRect(rect.left, rect.top, ENV_LEFTBAR_CXBTN, ENV_LEFTBAR_CYBTN, c1, c2);
 		rect.DeflateRect(1, 1);

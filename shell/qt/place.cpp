@@ -146,6 +146,36 @@ static void SyncNative(const Win &moved)
 	}
 }
 
+// Содержимое поля с тонкой рамкой закрыло бы её скруглённые углы: эти точки у него вырезаны
+static void RoundArea(Win &win)
+{
+	const int edge = std::min(win.client.x(), win.client.y());
+	const int corner = win.control && win.Child() && edge > 0 ? static_cast<int>(std::ceil(Scale(3.0))) - edge : 0;
+	if(corner <= 0 || win.client.width() <= corner * 2 || win.client.height() <= corner * 2)
+	{
+		if(!win.area->mask().isEmpty())
+			win.area->clearMask();
+		return;
+	}
+	const qreal center = Scale(3.0) + 0.5, inner = Scale(3.0) - 1;
+	const QSize size = win.client.size();
+	QRegion region(QRect(QPoint(), size));
+	for(int y = 0; y < corner; y++)
+	{
+		int width = 0;
+		for(int x = 0; x < corner; x++)
+		{
+			const qreal dx = center - (x + edge + 0.5), dy = center - (y + edge + 0.5);
+			if(dx > 0 && dy > 0 && dx * dx + dy * dy > inner * inner)
+				width = x + 1;
+		}
+		for(const int row : {y, size.height() - 1 - y})
+			region -= QRegion(0, row, width, 1) + QRegion(size.width() - width, row, width, 1);
+	}
+	if(win.area->mask() != region)
+		win.area->setMask(region);
+}
+
 void Arrange(Win &win)
 {
 	if(!win.outer)
@@ -154,6 +184,8 @@ void Arrange(Win &win)
 		win.outer->setGeometry(win.rect);
 	if(win.area && win.area != win.outer && win.area->geometry() != win.client)
 		win.area->setGeometry(win.client);
+	if(win.area && win.area != win.outer)
+		RoundArea(win);
 	if(win.canvas.Valid())
 		win.canvas.Fit(win.client.size());
 	for(const int bar : {SB_HORZ, SB_VERT})

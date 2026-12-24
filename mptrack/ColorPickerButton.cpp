@@ -97,17 +97,27 @@ void ColorPickerButton::DrawItem(DRAWITEMSTRUCT *dis)
 	if(dis == nullptr)
 		return;
 	HDC hdc = dis->hDC;
+#ifdef OPENFMT_QT
+	const bool panel = true;
+#else
+	const bool panel = DarkUI::Enabled();
+#endif
 	CRect rect = dis->rcItem;
-	if(DarkUI::Enabled())
+	if(panel)
 	{
 		// Объёмный край Windows рисует системными (светлыми) цветами.
-		::FrameRect(hdc, rect, DarkUI::Brush(COLOR_BTNSHADOW));
+		const bool empty = m_color == ModChannelSettings::INVALID_COLOR || (dis->itemState & ODS_DISABLED);
+		::FillRect(hdc, rect, DarkUI::Brush(COLOR_BTNFACE));
+		DarkUI::Panel(hdc, rect, empty ? DarkUI::Color(COLOR_BTNFACE) : m_color, DarkUI::Color(COLOR_BTNSHADOW));
 		rect.DeflateRect(1, 1);
 	} else
 	{
 		::DrawEdge(hdc, rect, (dis->itemState & ODS_SELECTED) ? BDR_SUNKENINNER : BDR_RAISEDINNER, BF_RECT | BF_ADJUST);
 	}
-	if(m_color == ModChannelSettings::INVALID_COLOR || (dis->itemState & ODS_DISABLED))
+	if(panel)
+	{
+		// Нарисовано вместе с рамкой
+	} else if(m_color == ModChannelSettings::INVALID_COLOR || (dis->itemState & ODS_DISABLED))
 	{
 		::FillRect(hdc, rect, DarkUI::Brush(COLOR_BTNFACE));
 	} else

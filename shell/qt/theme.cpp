@@ -7,6 +7,7 @@
 
 #include "theme.h"
 
+#include <QPainterPath>
 #include <QtGui/QFontMetrics>
 #include <QtGui/QPixmapCache>
 #include <QtWidgets/QProxyStyle>
@@ -556,7 +557,7 @@ void DrawLabel(QPainter &p, const QRect &rect, const std::wstring &source, UINT 
 /////////////////////////////////////////////////////////////////////////////
 // Shapes
 
-void FillPanel(QPainter &p, const QRect &rect, const QColor &fill, const QColor &border, int radius)
+void FillPanel(QPainter &p, const QRect &rect, const QColor &fill, const QColor &border, int radius, int corners)
 {
 	p.save();
 	p.setRenderHint(QPainter::Antialiasing, radius > 0);
@@ -564,8 +565,26 @@ void FillPanel(QPainter &p, const QRect &rect, const QColor &fill, const QColor 
 	p.setBrush(fill.isValid() ? QBrush(fill) : Qt::NoBrush);
 	const QRectF shape = QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5);
 	const qreal round = Scale(static_cast<qreal>(radius));
-	if(radius > 0)
+	if(radius > 0 && corners == 15)
+	{
 		p.drawRoundedRect(shape, round, round);
+	} else if(radius > 0)
+	{
+		// Угол, прижатый к соседнему полю, остаётся прямым
+		const qreal two = round * 2;
+		QPainterPath path;
+		path.moveTo(shape.left() + ((corners & 1) ? round : 0), shape.top());
+		path.lineTo(shape.right() - ((corners & 2) ? round : 0), shape.top());
+		if(corners & 2) path.arcTo(QRectF(shape.right() - two, shape.top(), two, two), 90, -90);
+		path.lineTo(shape.right(), shape.bottom() - ((corners & 4) ? round : 0));
+		if(corners & 4) path.arcTo(QRectF(shape.right() - two, shape.bottom() - two, two, two), 0, -90);
+		path.lineTo(shape.left() + ((corners & 8) ? round : 0), shape.bottom());
+		if(corners & 8) path.arcTo(QRectF(shape.left(), shape.bottom() - two, two, two), 270, -90);
+		path.lineTo(shape.left(), shape.top() + ((corners & 1) ? round : 0));
+		if(corners & 1) path.arcTo(QRectF(shape.left(), shape.top(), two, two), 180, -90);
+		path.closeSubpath();
+		p.drawPath(path);
+	}
 	else if(border.isValid())
 		p.drawRect(rect.adjusted(0, 0, -1, -1));
 	else
@@ -888,3 +907,39 @@ int WINAPI QS_ImageList_ReplaceIcon(HIMAGELIST list, int index, HICON icon) { li
 BOOL WINAPI QS_ImageList_Remove(HIMAGELIST list, int index) { listImages.remove(list); return ::ImageList_Remove(list, index); }
 BOOL WINAPI QS_ImageList_SetIconSize(HIMAGELIST list, int cx, int cy) { listImages.remove(list); return ::ImageList_SetIconSize(list, cx, cy); }
 BOOL WINAPI QS_ImageList_SetImageCount(HIMAGELIST list, UINT count) { listImages.remove(list); return ::ImageList_SetImageCount(list, count); }
+
+/////////////////////////////////////////////////////////////////////////////
+// The same shapes for windows that the program draws itself
+
+template<typename Draw>
+static void DrawOver(HDC dc, const RECT &place, const Draw &draw)
+{
+	const QSize size = qs::Q(place).size();
+	if(size.isEmpty())
+		return;
+	// Сглаженный край смешивается с тем, что уже нарисовано
+	qs::ScratchDC scratch(size);
+	::BitBlt(scratch.dc, 0, 0, size.width(), size.height(), dc, place.left, place.top, SRCCOPY);
+	::GdiFlush();
+	{
+		QPainter p(&scratch.image);
+		draw(p, QRect(QPoint(), size));
+	}
+	::BitBlt(dc, place.left, place.top, size.width(), size.height(), scratch.dc, 0, 0, SRCCOPY);
+}
+
+void WINAPI QS_DrawPanel(HDC dc, const RECT *rect, COLORREF fill, COLORREF border)
+{
+	const auto color = [](COLORREF value) { return value == CLR_NONE ? QColor() : qs::ColorOf(value); };
+	DrawOver(dc, *rect, [&](QPainter &p, const QRect &all) { qs::FillPanel(p, all, color(fill), color(border), 3); });
+}
+
+void WINAPI QS_DrawToolButton(HDC dc, const RECT *rect, BOOL enabled, BOOL hot, BOOL pressed, BOOL checked)
+{
+	DrawOver(dc, *rect, [&](QPainter &p, const QRect &all)
+	{
+		p.fillRect(all, qs::Colors().face);
+		if(hot || pressed || checked)
+			qs::PaintButtonFace(p, all, enabled != FALSE, hot != FALSE, pressed || checked, checked != FALSE);
+	});
+}

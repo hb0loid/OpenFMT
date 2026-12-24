@@ -1741,6 +1741,34 @@ void Initialize(bool enabled)
 
 bool Enabled() { return active; }
 
+void Panel(HDC dc, const RECT &rect, COLORREF fill, COLORREF border)
+{
+#ifdef OPENFMT_QT
+	QS_DrawPanel(dc, &rect, fill, border);
+#else
+	const HBRUSH brush = static_cast<HBRUSH>(::GetStockObject(DC_BRUSH));
+	const COLORREF old = ::GetDCBrushColor(dc);
+	if(fill != CLR_NONE)
+	{
+		::SetDCBrushColor(dc, fill);
+		::FillRect(dc, &rect, brush);
+	}
+	::SetDCBrushColor(dc, border);
+	::FrameRect(dc, &rect, brush);
+	::SetDCBrushColor(dc, old);
+#endif
+}
+
+bool ToolButton([[maybe_unused]] HDC dc, [[maybe_unused]] const RECT &rect, [[maybe_unused]] bool enabled, [[maybe_unused]] bool hot, [[maybe_unused]] bool pressed, [[maybe_unused]] bool checked)
+{
+#ifdef OPENFMT_QT
+	QS_DrawToolButton(dc, &rect, enabled, hot, pressed, checked);
+	return true;
+#else
+	return false;
+#endif
+}
+
 COLORREF Color(int index)
 {
 	if(!active)
