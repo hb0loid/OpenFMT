@@ -43,12 +43,12 @@ protected:
 
 private:
 	void LoadDynamicLayout(const TCHAR *lpszResourceName);
+	CSize DialogUnits() const;
 	CRect AdjustItemRect(const DynamicItem &item, const CSize windowSize) const;
 
 	std::vector<DynamicItem> m_dynamicItems;
-	CPoint m_minSize;
 	CSize m_originalClientSize;
-	int m_originalDPI = 0;
+	CSize m_originalUnits;
 	bool m_enableAutoLayout = true;
 };
 

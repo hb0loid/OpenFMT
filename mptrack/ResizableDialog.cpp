@@ -66,14 +66,11 @@ BOOL ResizableDialog::OnInitDialog()
 	// Take our original measurements before MFC tries to load the dynamic layout in OnInitDialog(),
 	// as it may modify the window dimensions (especially in mixed-DPI contexts) and cause some controls to be misplaced.
 	CRect rect;
-	GetWindowRect(rect);
-	m_minSize = rect.Size();
-
 	GetClientRect(rect);
 	m_originalClientSize = rect.Size();
 
 	UpdateDPI();
-	m_originalDPI = GetDPI();
+	m_originalUnits = DialogUnits();
 
 	DialogBase::OnInitDialog();
 	LoadDynamicLayout(m_lpszTemplateName);
@@ -90,7 +87,7 @@ void ResizableDialog::PostNcDestroy()
 {
 	// In case the dialog object gets reused (e.g. pattern clipboard dialog)
 	m_dynamicItems.clear();
-	m_minSize = {};
+	m_originalUnits = {};
 	DialogBase::PostNcDestroy();
 }
 
@@ -111,11 +108,20 @@ void ResizableDialog::LoadDynamicLayout(const TCHAR *lpszResourceName)
 }
 
 
+// Элементы диалога следуют за размером шрифта, а он растёт не ровно во столько раз, во сколько разрешение экрана
+CSize ResizableDialog::DialogUnits() const
+{
+	CRect rect(0, 0, 4 * 256, 8 * 256);
+	::MapDialogRect(m_hWnd, rect);
+	return rect.Size();
+}
+
+
 CRect ResizableDialog::AdjustItemRect(const DynamicItem &item, const CSize windowSize) const
 {
-	const double scale = static_cast<double>(m_originalDPI) / GetDPI();
-	const double ratioX = 0.01 * (windowSize.cx * scale - m_originalClientSize.cx);
-	const double ratioY = 0.01 * (windowSize.cy * scale - m_originalClientSize.cy);
+	const CSize units = DialogUnits();
+	const double ratioX = 0.01 * (static_cast<double>(windowSize.cx) * m_originalUnits.cx / units.cx - m_originalClientSize.cx);
+	const double ratioY = 0.01 * (static_cast<double>(windowSize.cy) * m_originalUnits.cy / units.cy - m_originalClientSize.cy);
 
 	CPoint move;
 	if(item.moveSettings.IsHorizontal())
@@ -131,12 +137,12 @@ CRect ResizableDialog::AdjustItemRect(const DynamicItem &item, const CSize windo
 
 	auto itemPoint = item.initialPoint + move;
 	auto itemSize = item.initialSize + size;
-	if(GetDPI() != m_originalDPI)
+	if(units != m_originalUnits)
 	{
-		itemPoint.x = MulDiv(itemPoint.x, GetDPI(), m_originalDPI);
-		itemPoint.y = MulDiv(itemPoint.y, GetDPI(), m_originalDPI);
-		itemSize.cx = MulDiv(itemSize.cx, GetDPI(), m_originalDPI);
-		itemSize.cy = MulDiv(itemSize.cy, GetDPI(), m_originalDPI);
+		itemPoint.x = MulDiv(itemPoint.x, units.cx, m_originalUnits.cx);
+		itemPoint.y = MulDiv(itemPoint.y, units.cy, m_originalUnits.cy);
+		itemSize.cx = MulDiv(itemSize.cx, units.cx, m_originalUnits.cx);
+		itemSize.cy = MulDiv(itemSize.cy, units.cy, m_originalUnits.cy);
 	}
 
 	return CRect{itemPoint, itemSize};
@@ -166,15 +172,14 @@ void ResizableDialog::ResizeDynamicLayout()
 
 void ResizableDialog::OnGetMinMaxInfo(MINMAXINFO *mmi)
 {
-	if(m_enableAutoLayout)
+	if(m_enableAutoLayout && m_originalUnits.cx > 0 && m_originalUnits.cy > 0 && !IsIconic())
 	{
-		auto size = m_minSize;
-		if(GetDPI() != m_originalDPI)
-		{
-			size.x = MulDiv(size.x, GetDPI(), m_originalDPI);
-			size.y = MulDiv(size.y, GetDPI(), m_originalDPI);
-		}
-		mmi->ptMinTrackSize = size;
+		const CSize units = DialogUnits();
+		CRect window, client;
+		GetWindowRect(window);
+		GetClientRect(client);
+		const CSize frame = window.Size() - client.Size();
+		mmi->ptMinTrackSize = CPoint(MulDiv(m_originalClientSize.cx, units.cx, m_originalUnits.cx) + frame.cx, MulDiv(m_originalClientSize.cy, units.cy, m_originalUnits.cy) + frame.cy);
 	}
 	DialogBase::OnGetMinMaxInfo(mmi);
 }
