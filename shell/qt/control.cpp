@@ -114,8 +114,8 @@ GivenColors AskColors(const Win &win, UINT message)
 	const HDC dc = scratch->dc;
 	const int saved = QS_SaveDC(dc);
 	const bool field = message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX;
-	QS_SetTextColor(dc, ::GetSysColor(COLOR_WINDOWTEXT));
-	QS_SetBkColor(dc, ::GetSysColor(field ? COLOR_WINDOW : COLOR_3DFACE));
+	QS_SetTextColor(dc, qsGetSysColor(COLOR_WINDOWTEXT));
+	QS_SetBkColor(dc, qsGetSysColor(field ? COLOR_WINDOW : COLOR_3DFACE));
 	QS_SetBkMode(dc, OPAQUE);
 	// Тёмная тема своих цветов у окон не спрашивает: они подобраны под светлую
 	const auto ask = [&] { return Colors().dark ? QS_DefWindowProc(win.parent->hwnd, message, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(win.hwnd)) : Send(win.parent, message, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(win.hwnd)); };
@@ -124,9 +124,9 @@ GivenColors AskColors(const Win &win, UINT message)
 	colors.text = ColorOf(QS_GetTextColor(dc));
 	colors.back = ColorOf(QS_GetBkColor(dc));
 	LOGBRUSH info{};
-	if(brush && ::GetObjectW(brush, sizeof(info), &info) && info.lbStyle == BS_SOLID)
+	if(brush && QS_GetObject(brush, sizeof(info), &info) && info.lbStyle == BS_SOLID)
 	{
-		const COLORREF color = brush == ::GetStockObject(DC_BRUSH) ? QS_GetDCBrushColor(dc) : info.lbColor;
+		const COLORREF color = brush == QS_GetStockObject(DC_BRUSH) ? QS_GetDCBrushColor(dc) : info.lbColor;
 		colors.back = ColorOf(color);
 		colors.fill = true;
 	}
@@ -171,7 +171,7 @@ void DrawByOwner(const Win &win, QPainter &p, const QRect &rect, DRAWITEMSTRUCT 
 	Send(win.parent, WM_DRAWITEM, win.id, reinterpret_cast<LPARAM>(&item));
 	if(old)
 		QS_SelectObject(scratch.dc, old);
-	::GdiFlush();
+	QS_GdiFlush();
 	Blit(p, rect.topLeft(), scratch.image, scratch.image.rect());
 }
 
@@ -231,7 +231,7 @@ void RegisterControls()
 	dialog.style = CS_DBLCLKS | CS_GLOBALCLASS;
 	dialog.proc = [](HWND wnd, UINT message, WPARAM wParam, LPARAM lParam) { return QS_DefDlgProc(wnd, message, wParam, lParam); };
 	dialog.wndExtra = 64;
-	dialog.cursor = ::LoadCursorW(nullptr, IDC_ARROW);
+	dialog.cursor = QS_LoadCursor(nullptr, IDC_ARROW);
 	dialog.brush = reinterpret_cast<HBRUSH>(COLOR_3DFACE + 1);
 	AddClass(dialog);
 	RegisterButtons();

@@ -13,6 +13,7 @@
 #include "../common/FileReader.h"
 #include "../common/ComponentManager.h"
 
+#ifndef OPENFMT_QT
 // GDI+
 #include <atlbase.h>
 #if MPT_MSVC_BEFORE(2019, 11)  // really < Windows 10 SDK 2104 (10.0.20348.0)
@@ -31,11 +32,13 @@
 #undef min
 #undef max
 #endif
+#endif // !OPENFMT_QT
 
 
 OPENMPT_NAMESPACE_BEGIN
 
 
+#ifndef OPENFMT_QT
 GdiplusRAII::GdiplusRAII()
 {
 	Gdiplus::GdiplusStartupInput gdiplusStartupInput;
@@ -48,6 +51,7 @@ GdiplusRAII::~GdiplusRAII()
 	Gdiplus::GdiplusShutdown(gdiplusToken);
 	gdiplusToken = 0;
 }
+#endif // !OPENFMT_QT
 
 
 RawGDIDIB::RawGDIDIB(uint32 width, uint32 height)
@@ -59,6 +63,29 @@ RawGDIDIB::RawGDIDIB(uint32 width, uint32 height)
 	MPT_ASSERT(height > 0);
 }
 
+
+#ifdef OPENFMT_QT
+
+std::unique_ptr<RawGDIDIB> LoadPixelImage(mpt::const_byte_span file, double scaling, int spriteWidth, int spriteHeight)
+{
+	int width = 0, height = 0;
+	std::vector<DWORD> points;
+	if(!QS_ReadImage(file.data(), file.size(), scaling, spriteWidth, spriteHeight, width, height, points))
+		throw bad_image();
+	auto result = std::make_unique<RawGDIDIB>(width, height);
+	static_assert(sizeof(RawGDIDIB::Pixel) == sizeof(DWORD));
+	std::memcpy(result->Pixels().data(), points.data(), points.size() * sizeof(DWORD));
+	return result;
+}
+
+
+std::unique_ptr<RawGDIDIB> LoadPixelImage(FileReader file, double scaling, int spriteWidth, int spriteHeight)
+{
+	FileReader::PinnedView view = file.GetPinnedView();
+	return LoadPixelImage(view.span(), scaling, spriteWidth, spriteHeight);
+}
+
+#else
 
 namespace GDIP
 {
@@ -257,6 +284,9 @@ std::unique_ptr<RawGDIDIB> LoadPixelImage(FileReader file, double scaling, int s
 }
 
 
+#endif // OPENFMT_QT
+
+
 // Create a DIB for the current device from our PNG.
 bool CopyToCompatibleBitmap(CBitmap &dst, CDC &dc, const RawGDIDIB &src)
 {
@@ -281,6 +311,7 @@ bool CopyToCompatibleBitmap(CBitmap &dst, CDC &dc, const RawGDIDIB &src)
 }
 
 
+#ifndef OPENFMT_QT
 bool CopyToCompatibleBitmap(CBitmap &dst, CDC &dc, Gdiplus::Image &src)
 {
 	if(!dst.CreateCompatibleBitmap(&dc, src.GetWidth(), src.GetHeight()))
@@ -293,17 +324,14 @@ bool CopyToCompatibleBitmap(CBitmap &dst, CDC &dc, Gdiplus::Image &src)
 		return false;
 	}
 	memdc.SelectObject(dst);
-#ifdef OPENFMT_QT
-	Gdiplus::Graphics gfx(QS_SystemDC(memdc));
-#else
 	Gdiplus::Graphics gfx(memdc);
-#endif
 	if(gfx.DrawImage(&src, 0, 0) != Gdiplus::Ok)
 	{
 		return false;
 	}
 	return true;
 }
+#endif // !OPENFMT_QT
 
 
 
@@ -311,7 +339,7 @@ bool LoadCompatibleBitmapFromPixelImage(CBitmap &dst, CDC &dc, mpt::const_byte_s
 {
 	try
 	{
-		std::unique_ptr<Gdiplus::Bitmap> pBitmap = GDIP::LoadPixelImage(file);
+		const auto pBitmap = LoadPixelImage(file);
 		if(!CopyToCompatibleBitmap(dst, dc, *pBitmap))
 		{
 			return false;
@@ -328,7 +356,7 @@ bool LoadCompatibleBitmapFromPixelImage(CBitmap &dst, CDC &dc, FileReader file)
 {
 	try
 	{
-		std::unique_ptr<Gdiplus::Bitmap> pBitmap = GDIP::LoadPixelImage(file);
+		const auto pBitmap = LoadPixelImage(file);
 		if(!CopyToCompatibleBitmap(dst, dc, *pBitmap))
 		{
 			return false;

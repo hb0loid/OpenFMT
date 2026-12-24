@@ -426,7 +426,7 @@ public:
 		const DWORD type = win.style & SS_TYPEMASK;
 		switch(type)
 		{
-		case SS_BLACKRECT: p.fillRect(rect, ColorOf(::GetSysColor(COLOR_3DDKSHADOW))); return;
+		case SS_BLACKRECT: p.fillRect(rect, ColorOf(qsGetSysColor(COLOR_3DDKSHADOW))); return;
 		case SS_GRAYRECT: p.fillRect(rect, c.border); return;
 		case SS_WHITERECT: p.fillRect(rect, c.field); return;
 		case SS_BLACKFRAME: case SS_GRAYFRAME: case SS_WHITEFRAME: case SS_ETCHEDFRAME: FillPanel(p, rect, QColor(), c.border, type == SS_ETCHEDFRAME ? 3 : 0); return;
@@ -475,9 +475,9 @@ private:
 	{
 		const DWORD type = win.style & SS_TYPEMASK;
 		if(type == SS_ICON)
-			SetPicture(nullptr, ::LoadIconW(instance, name));
+			SetPicture(nullptr, QS_LoadIcon(instance, name));
 		else if(type == SS_BITMAP)
-			SetPicture(::LoadBitmapW(instance, name), nullptr);
+			SetPicture(QS_LoadBitmap(instance, name), nullptr);
 	}
 
 	void SetPicture(HBITMAP bitmap, HICON icon)

@@ -14,6 +14,7 @@
 #include <shellapi.h>
 #include <ole2.h>
 #include <uxtheme.h>
+#include <vector>
 
 // окна
 HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DWORD style, int x, int y, int cx, int cy, HWND parent, HMENU menuOrID, HINSTANCE instance, LPVOID param);
@@ -215,6 +216,35 @@ int WINAPI QS_SaveDC(HDC dc);
 BOOL WINAPI QS_RestoreDC(HDC dc, int index);
 HGDIOBJ WINAPI QS_SelectObject(HDC dc, HGDIOBJ object);
 BOOL WINAPI QS_DeleteObject(HGDIOBJ object);
+int WINAPI QS_GetObject(HANDLE handle, int size, LPVOID data);
+HGDIOBJ WINAPI QS_GetStockObject(int index);
+HPEN WINAPI QS_CreatePen(int style, int width, COLORREF color);
+HPEN WINAPI QS_ExtCreatePen(DWORD style, DWORD width, const LOGBRUSH *brush, DWORD count, const DWORD *dashes);
+HBRUSH WINAPI QS_CreateSolidBrush(COLORREF color);
+HBRUSH WINAPI QS_CreateHatchBrush(int hatch, COLORREF color);
+HBRUSH WINAPI QS_CreatePatternBrush(HBITMAP bitmap);
+HFONT WINAPI QS_CreateFontIndirect(const LOGFONTW *log);
+HFONT WINAPI QS_CreateFont(int height, int width, int escapement, int orientation, int weight, DWORD italic, DWORD underline, DWORD strikeOut, DWORD charSet, DWORD outPrecision, DWORD clipPrecision, DWORD quality, DWORD pitch, LPCWSTR face);
+DWORD WINAPI QS_GetSysColor(int index);
+HBRUSH WINAPI QS_GetSysColorBrush(int index);
+HRGN WINAPI QS_CreateRectRgn(int x1, int y1, int x2, int y2);
+HRGN WINAPI QS_CreateRectRgnIndirect(const RECT *rect);
+HRGN WINAPI QS_CreatePolygonRgn(const POINT *points, int count, int mode);
+BOOL WINAPI QS_SetRectRgn(HRGN region, int x1, int y1, int x2, int y2);
+int WINAPI QS_CombineRgn(HRGN target, HRGN a, HRGN b, int mode);
+int WINAPI QS_OffsetRgn(HRGN region, int x, int y);
+int WINAPI QS_GetRgnBox(HRGN region, LPRECT rect);
+BOOL WINAPI QS_PtInRegion(HRGN region, int x, int y);
+BOOL WINAPI QS_EqualRgn(HRGN a, HRGN b);
+DWORD WINAPI QS_GetRegionData(HRGN region, DWORD size, LPRGNDATA data);
+HBITMAP WINAPI QS_CreateBitmap(int width, int height, UINT planes, UINT depth, const void *data);
+LONG WINAPI QS_GetBitmapBits(HBITMAP bitmap, LONG size, LPVOID data);
+HBITMAP WINAPI QS_LoadBitmap(HINSTANCE instance, LPCWSTR name);
+HICON WINAPI QS_LoadIcon(HINSTANCE instance, LPCWSTR name);
+HCURSOR WINAPI QS_LoadCursor(HINSTANCE instance, LPCWSTR name);
+HANDLE WINAPI QS_LoadImage(HINSTANCE instance, LPCWSTR name, UINT type, int width, int height, UINT flags);
+BOOL WINAPI QS_DestroyIcon(HICON icon);
+BOOL WINAPI QS_GetIconInfo(HICON icon, PICONINFO info);
 HGDIOBJ WINAPI QS_GetCurrentObject(HDC dc, UINT type);
 DWORD WINAPI QS_GetObjectType(HGDIOBJ object);
 HBITMAP WINAPI QS_CreateDIBSection(HDC dc, const BITMAPINFO *info, UINT usage, void **bits, HANDLE section, DWORD offset);
@@ -296,7 +326,7 @@ int WINAPI QS_DrawTextA(HDC dc, LPCSTR text, int length, LPRECT rect, UINT flags
 BOOL WINAPI QS_ExtTextOutA(HDC dc, int x, int y, UINT options, const RECT *rect, LPCSTR text, UINT length, const INT *dx);
 BOOL WINAPI QS_GetTextExtentPoint32A(HDC dc, LPCSTR text, int length, LPSIZE size);
 
-// списки значков: слой хранит их готовыми картинками и должен знать, когда они изменились
+// списки значков
 HIMAGELIST WINAPI QS_ImageList_Create(int cx, int cy, UINT flags, int initial, int grow);
 BOOL WINAPI QS_ImageList_Destroy(HIMAGELIST list);
 int WINAPI QS_ImageList_Add(HIMAGELIST list, HBITMAP image, HBITMAP mask);
@@ -306,6 +336,13 @@ int WINAPI QS_ImageList_ReplaceIcon(HIMAGELIST list, int index, HICON icon);
 BOOL WINAPI QS_ImageList_Remove(HIMAGELIST list, int index);
 BOOL WINAPI QS_ImageList_SetIconSize(HIMAGELIST list, int cx, int cy);
 BOOL WINAPI QS_ImageList_SetImageCount(HIMAGELIST list, UINT count);
+int WINAPI QS_ImageList_GetImageCount(HIMAGELIST list);
+BOOL WINAPI QS_ImageList_GetIconSize(HIMAGELIST list, int *width, int *height);
+COLORREF WINAPI QS_ImageList_SetBkColor(HIMAGELIST list, COLORREF color);
+COLORREF WINAPI QS_ImageList_GetBkColor(HIMAGELIST list);
+BOOL WINAPI QS_ImageList_SetOverlayImage(HIMAGELIST list, int image, int overlay);
+HICON WINAPI QS_ImageList_GetIcon(HIMAGELIST list, int index, UINT flags);
+BOOL WINAPI QS_ImageList_GetImageInfo(HIMAGELIST list, int index, IMAGEINFO *info);
 
 // связь с настоящими окнами
 HWND WINAPI QS_NativeWindow(HWND wnd);   // окно верхнего уровня, внутри которого лежит наше
@@ -319,10 +356,14 @@ extern decltype(&QS_SetDlgItemText) qsSetDlgItemText;
 extern decltype(&QS_SendMessage) qsSendMessage;
 extern decltype(&QS_MessageBox) qsMessageBox;
 extern decltype(&QS_DrawText) qsDrawText;
+extern decltype(&QS_GetSysColor) qsGetSysColor;
+extern decltype(&QS_GetSysColorBrush) qsGetSysColorBrush;
 bool WINAPI QS_HookFunction(const char *name, void *hook, void **original);
 // Короткий вариант текста, который не поместился в список, шапку или ярлык; 0 — такого нет
 void WINAPI QS_SetShortForm(int (*shorter)(const wchar_t *text, wchar_t *out, int size));
-HDC WINAPI QS_SystemDC(HDC dc);   // контекст Windows на той же картинке, для чужих средств рисования
+// Картинка PNG: points — B G R A сверху вниз. Мелкие картинки spriteWidth на spriteHeight (0 — нет таких) меняют размер порознь
+bool WINAPI QS_ReadImage(const void *data, size_t size, double scaling, int spriteWidth, int spriteHeight, int &width, int &height, std::vector<DWORD> &points);
+void WINAPI QS_DrawImage(HDC dc, const RECT *rect, const DWORD *points, int width, int height);
 // Скруглённая рамка и кнопка панели в картинке программы — того же вида, что у элементов
 void WINAPI QS_DrawPanel(HDC dc, const RECT *rect, COLORREF fill, COLORREF border);
 void WINAPI QS_DrawFrame(HDC dc, const RECT *rect, COLORREF outside, COLORREF border);
@@ -807,6 +848,78 @@ void WINAPI QS_DrawToolButton(HDC dc, const RECT *rect, BOOL enabled, BOOL hot, 
 #define SelectObject QS_SelectObject
 #undef DeleteObject
 #define DeleteObject QS_DeleteObject
+#undef GetObject
+#define GetObject QS_GetObject
+#undef GetObjectW
+#define GetObjectW QS_GetObject
+#undef GetStockObject
+#define GetStockObject QS_GetStockObject
+#undef CreatePen
+#define CreatePen QS_CreatePen
+#undef ExtCreatePen
+#define ExtCreatePen QS_ExtCreatePen
+#undef CreateSolidBrush
+#define CreateSolidBrush QS_CreateSolidBrush
+#undef CreateHatchBrush
+#define CreateHatchBrush QS_CreateHatchBrush
+#undef CreatePatternBrush
+#define CreatePatternBrush QS_CreatePatternBrush
+#undef CreateFontIndirect
+#define CreateFontIndirect QS_CreateFontIndirect
+#undef CreateFontIndirectW
+#define CreateFontIndirectW QS_CreateFontIndirect
+#undef CreateFont
+#define CreateFont QS_CreateFont
+#undef CreateFontW
+#define CreateFontW QS_CreateFont
+#undef GetSysColor
+#define GetSysColor qsGetSysColor
+#undef GetSysColorBrush
+#define GetSysColorBrush qsGetSysColorBrush
+#undef CreateRectRgn
+#define CreateRectRgn QS_CreateRectRgn
+#undef CreateRectRgnIndirect
+#define CreateRectRgnIndirect QS_CreateRectRgnIndirect
+#undef CreatePolygonRgn
+#define CreatePolygonRgn QS_CreatePolygonRgn
+#undef SetRectRgn
+#define SetRectRgn QS_SetRectRgn
+#undef CombineRgn
+#define CombineRgn QS_CombineRgn
+#undef OffsetRgn
+#define OffsetRgn QS_OffsetRgn
+#undef GetRgnBox
+#define GetRgnBox QS_GetRgnBox
+#undef PtInRegion
+#define PtInRegion QS_PtInRegion
+#undef EqualRgn
+#define EqualRgn QS_EqualRgn
+#undef GetRegionData
+#define GetRegionData QS_GetRegionData
+#undef CreateBitmap
+#define CreateBitmap QS_CreateBitmap
+#undef GetBitmapBits
+#define GetBitmapBits QS_GetBitmapBits
+#undef LoadBitmap
+#define LoadBitmap QS_LoadBitmap
+#undef LoadBitmapW
+#define LoadBitmapW QS_LoadBitmap
+#undef LoadIcon
+#define LoadIcon QS_LoadIcon
+#undef LoadIconW
+#define LoadIconW QS_LoadIcon
+#undef LoadCursor
+#define LoadCursor QS_LoadCursor
+#undef LoadCursorW
+#define LoadCursorW QS_LoadCursor
+#undef LoadImage
+#define LoadImage QS_LoadImage
+#undef LoadImageW
+#define LoadImageW QS_LoadImage
+#undef DestroyIcon
+#define DestroyIcon QS_DestroyIcon
+#undef GetIconInfo
+#define GetIconInfo QS_GetIconInfo
 #undef GetCurrentObject
 #define GetCurrentObject QS_GetCurrentObject
 #undef GetObjectType
@@ -982,7 +1095,7 @@ void WINAPI QS_DrawToolButton(HDC dc, const RECT *rect, BOOL enabled, BOOL hot, 
 #undef GetTextExtentPoint32A
 #define GetTextExtentPoint32A QS_GetTextExtentPoint32A
 
-// списки значков: слой хранит их готовыми картинками и должен знать, когда они изменились
+// списки значков
 #undef ImageList_Create
 #define ImageList_Create QS_ImageList_Create
 #undef ImageList_Destroy
@@ -1001,6 +1114,20 @@ void WINAPI QS_DrawToolButton(HDC dc, const RECT *rect, BOOL enabled, BOOL hot, 
 #define ImageList_SetIconSize QS_ImageList_SetIconSize
 #undef ImageList_SetImageCount
 #define ImageList_SetImageCount QS_ImageList_SetImageCount
+#undef ImageList_GetImageCount
+#define ImageList_GetImageCount QS_ImageList_GetImageCount
+#undef ImageList_GetIconSize
+#define ImageList_GetIconSize QS_ImageList_GetIconSize
+#undef ImageList_SetBkColor
+#define ImageList_SetBkColor QS_ImageList_SetBkColor
+#undef ImageList_GetBkColor
+#define ImageList_GetBkColor QS_ImageList_GetBkColor
+#undef ImageList_SetOverlayImage
+#define ImageList_SetOverlayImage QS_ImageList_SetOverlayImage
+#undef ImageList_GetIcon
+#define ImageList_GetIcon QS_ImageList_GetIcon
+#undef ImageList_GetImageInfo
+#define ImageList_GetImageInfo QS_ImageList_GetImageInfo
 
 #define CreateWindow(cls, text, style, x, y, cx, cy, parent, menu, instance, param) qsCreateWindowEx(0, cls, text, style, x, y, cx, cy, parent, menu, instance, param)
 #define CreateDialogIndirect(instance, source, parent, proc) QS_CreateDialogIndirectParam(instance, source, parent, proc, 0)

@@ -74,7 +74,7 @@ public:
 	Canvas();
 	~Canvas();
 	bool Fit(QSize size);     // содержимое сохраняется
-	bool Valid() const { return m_dc != nullptr; }
+	bool Valid() const { return m_draw != nullptr; }
 	HDC Begin();              // контекст с настройками по умолчанию; вызовы вкладываются
 	QRect End();              // что нарисовано с последнего Begin
 	HDC Handle() const;
@@ -84,9 +84,6 @@ public:
 	bool Lent() const { return !m_saved.empty(); }  // контекст сейчас у программы
 
 private:
-	HDC m_dc = nullptr;
-	HBITMAP m_bitmap = nullptr;
-	HGDIOBJ m_old = nullptr;
 	std::unique_ptr<DrawContext> m_draw;
 	QImage m_image;
 	QSize m_size;
@@ -391,7 +388,7 @@ QFont FontOf(HFONT font);
 int FontHeight(HFONT font);
 struct FontLines { int height, ascent; };
 int BaseWidth(HFONT font);              // средняя ширина буквы — единица размеров диалогов
-FontLines LinesOf(const QFont &font);  // высота строки и линия букв, как их считает GDI
+FontLines LinesOf(const QFont &font);  // высота строки и линия букв, как у программы
 QCursor CursorOf(HCURSOR cursor);
 QImage ImageOf(HICON icon);
 QImage ImageOf(HBITMAP bitmap);
@@ -408,16 +405,13 @@ class ScratchDC
 public:
 	explicit ScratchDC(QSize size);
 	~ScratchDC();
-	HDC dc = nullptr;       // для программы
-	HDC system = nullptr;   // той же картинки, для GDI
+	HDC dc = nullptr;
 	QImage image;
 
 private:
 	std::unique_ptr<DrawContext> m_draw;
-	HBITMAP m_bitmap = nullptr;
-	HGDIOBJ m_old = nullptr;
 };
-HDC MeasureDC();   // контекст Windows: мерки шрифтов
-void Blit(QPainter &p, QPoint at, const QImage &image, const QRect &part);  // картинка GDI в любое место
+HDC MeasureDC();   // контекст без картинки: мерки шрифтов
+void Blit(QPainter &p, QPoint at, const QImage &image, const QRect &part);
 
 }  // namespace qs

@@ -25,7 +25,7 @@ void AddControl(const wchar_t *name, UINT style = CS_DBLCLKS, HCURSOR cursor = n
 	cls.name = name;
 	cls.style = style | CS_GLOBALCLASS;
 	cls.proc = ControlProc;
-	cls.cursor = cursor ? cursor : ::LoadCursorW(nullptr, IDC_ARROW);
+	cls.cursor = cursor ? cursor : QS_LoadCursor(nullptr, IDC_ARROW);
 	cls.control = [](Win &win) -> std::unique_ptr<Control> { return std::make_unique<T>(win); };
 	AddClass(cls);
 }

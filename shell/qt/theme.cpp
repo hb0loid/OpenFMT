@@ -26,223 +26,7 @@ namespace qs
 
 QColor ColorOf(COLORREF color) { return QColor(GetRValue(color), GetGValue(color), GetBValue(color)); }
 
-QColor SysColor(int index) { return ColorOf(::GetSysColor(index)); }
-
-QRegion RegionOf(HRGN region)
-{
-	const DWORD size = ::GetRegionData(region, 0, nullptr);
-	if(!size)
-		return {};
-	std::vector<BYTE> buffer(size);
-	auto *data = reinterpret_cast<RGNDATA *>(buffer.data());
-	::GetRegionData(region, size, data);
-	const RECT *rects = reinterpret_cast<const RECT *>(data->Buffer);
-	QList<QRect> list;
-	list.reserve(data->rdh.nCount);
-	for(DWORD i = 0; i < data->rdh.nCount; i++)
-		list.push_back(Q(rects[i]));
-	QRegion result;
-	result.setRects(list);
-	return result;
-}
-
-HRGN MakeRgn(const QRegion &region)
-{
-	const HRGN result = ::CreateRectRgn(0, 0, 0, 0);
-	for(const QRect &rect : region)
-	{
-		const HRGN part = ::CreateRectRgn(rect.left(), rect.top(), rect.left() + rect.width(), rect.top() + rect.height());
-		::CombineRgn(result, result, part, RGN_OR);
-		::DeleteObject(part);
-	}
-	return result;
-}
-
-namespace
-{
-
-// Мерки GDI для шрифтов, которые отдаются Qt
-std::map<QString, FontLines> &KnownLines()
-{
-	static std::map<QString, FontLines> known;
-	return known;
-}
-
-FontFace &InfoOf(HFONT font)
-{
-	static std::map<std::string, FontFace> cache;
-	LOGFONTW log{};
-	if(!font || !::GetObjectW(font, sizeof(log), &log))
-	{
-		font = static_cast<HFONT>(::GetStockObject(DEFAULT_GUI_FONT));
-		::GetObjectW(font, sizeof(log), &log);
-	}
-	// Хвост имени после нуля — мусор, в ключ он попасть не должен
-	const int length = ::lstrlenW(log.lfFaceName);
-	std::fill(log.lfFaceName + length, log.lfFaceName + LF_FACESIZE, L'\0');
-	FontFace &info = cache[std::string(reinterpret_cast<const char *>(&log), sizeof(log))];
-	if(info.height)
-		return info;
-	const HDC dc = MeasureDC();
-	const HGDIOBJ old = ::SelectObject(dc, font);
-	TEXTMETRICW metrics{};
-	::GetTextMetricsW(dc, &metrics);
-	wchar_t face[LF_FACESIZE + 1]{};
-	::GetTextFaceW(dc, LF_FACESIZE, face);
-	QString family = S(face);
-	// У подставных имён («MS Shell Dlg») настоящее знает только сам шрифт
-	if(const UINT size = ::GetOutlineTextMetricsW(dc, 0, nullptr))
-	{
-		std::vector<char> data(size);
-		auto *outline = reinterpret_cast<OUTLINETEXTMETRICW *>(data.data());
-		if(::GetOutlineTextMetricsW(dc, size, outline) && outline->otmpFamilyName)
-			family = S(reinterpret_cast<const wchar_t *>(data.data() + reinterpret_cast<size_t>(outline->otmpFamilyName)));
-	}
-	::SelectObject(dc, old);
-	info.height = std::max<int>(metrics.tmHeight, 1);
-	// Знаки, которых в шрифте нет (▶ и подобные), GDI берёт отсюда же
-	info.font = QFont(QStringList{family, QStringLiteral("Segoe UI Symbol")});
-	info.font.setPixelSize(std::max<int>(metrics.tmHeight - metrics.tmInternalLeading, 1));
-	info.font.setWeight(static_cast<QFont::Weight>(std::clamp<int>(metrics.tmWeight, 1, 1000)));
-	info.font.setItalic(metrics.tmItalic != 0);
-	info.font.setUnderline(log.lfUnderline != 0);
-	info.font.setStrikeOut(log.lfStrikeOut != 0);
-	info.font.setKerning(false);
-	info.font.setHintingPreference(QFont::PreferFullHinting);
-	info.ascent = metrics.tmAscent;
-	info.system = metrics;
-	info.metrics = std::make_unique<QFontMetrics>(info.font);
-	info.narrow.fill(-1);
-	KnownLines()[info.font.key()] = {static_cast<int>(metrics.tmHeight), static_cast<int>(metrics.tmAscent)};
-	return info;
-}
-
-}  // namespace
-
-FontFace &FaceOf(HFONT font) { return InfoOf(font); }
-QFont FontOf(HFONT font) { return InfoOf(font).font; }
-int FontHeight(HFONT font) { return InfoOf(font).height; }
-
-int BaseWidth(HFONT font)
-{
-	const HDC dc = MeasureDC();
-	const HGDIOBJ old = ::SelectObject(dc, font ? font : ::GetStockObject(SYSTEM_FONT));
-	SIZE extent{};
-	::GetTextExtentPoint32W(dc, L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 52, &extent);
-	::SelectObject(dc, old);
-	return (extent.cx / 26 + 1) / 2;
-}
-
-FontLines LinesOf(const QFont &font)
-{
-	const auto found = KnownLines().find(font.key());
-	if(found != KnownLines().end())
-		return found->second;
-	const QFontMetrics metrics(font);
-	return {metrics.height(), metrics.ascent()};
-}
-
-QImage ImageOf(HICON icon) { return icon ? QImage::fromHICON(icon) : QImage(); }
-
-QImage ImageOf(HBITMAP bitmap)
-{
-	if(!bitmap)
-		return {};
-	BITMAP info{};
-	if(!::GetObjectW(bitmap, sizeof(info), &info) || info.bmWidth <= 0 || info.bmHeight == 0)
-		return {};
-	QImage image(info.bmWidth, std::abs(info.bmHeight), QImage::Format_ARGB32_Premultiplied);
-	BITMAPINFO target{};
-	target.bmiHeader.biSize = sizeof(target.bmiHeader);
-	target.bmiHeader.biWidth = image.width();
-	target.bmiHeader.biHeight = -image.height();
-	target.bmiHeader.biPlanes = 1;
-	target.bmiHeader.biBitCount = 32;
-	if(!::GetDIBits(MeasureDC(), bitmap, 0, image.height(), image.bits(), &target, DIB_RGB_COLORS))
-		return {};
-	// Есть ли прозрачность и умножены ли на неё цвета, битмап не говорит: видно только по точкам
-	bool alpha = false, straight = false;
-	for(int y = 0; y < image.height() && info.bmBitsPixel == 32 && !straight; y++)
-	{
-		const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
-		for(int x = 0; x < image.width(); x++)
-		{
-			const int a = qAlpha(line[x]);
-			alpha |= a != 0;
-			straight |= a != 0 && (qRed(line[x]) > a || qGreen(line[x]) > a || qBlue(line[x]) > a);
-		}
-	}
-	if(!alpha)
-		image.reinterpretAsFormat(QImage::Format_RGB32);
-	else if(straight)
-		image.reinterpretAsFormat(QImage::Format_ARGB32);
-	return image;
-}
-
-QSize ListImageSize(HIMAGELIST list)
-{
-	int width = 0, height = 0;
-	if(list)
-		::ImageList_GetIconSize(list, &width, &height);
-	return QSize(width, height);
-}
-
-// Перевод значка в картинку дороже всего остального рисования списка, поэтому он делается один раз.
-// О переменах говорят сами вызовы ImageList_*: у программы они идут через слой
-static QHash<HIMAGELIST, QHash<int, QImage>> listImages;
-
-QImage ListImage(HIMAGELIST list, int index)
-{
-	if(!list || index < 0)
-		return {};
-	auto &known = listImages[list];
-	if(const auto found = known.constFind(index); found != known.constEnd())
-		return *found;
-	const HICON icon = ::ImageList_GetIcon(list, index, ILD_TRANSPARENT);
-	if(!icon)
-		return {};
-	const QImage image = QImage::fromHICON(icon);
-	::DestroyIcon(icon);
-	known.insert(index, image);
-	return image;
-}
-
-QCursor CursorOf(HCURSOR cursor)
-{
-	static QHash<HCURSOR, QCursor> cache;
-	if(cache.isEmpty())
-	{
-		static const struct
-		{
-			LPCWSTR id;
-			Qt::CursorShape shape;
-		} known[] = {
-			{IDC_ARROW, Qt::ArrowCursor}, {IDC_IBEAM, Qt::IBeamCursor}, {IDC_WAIT, Qt::WaitCursor}, {IDC_CROSS, Qt::CrossCursor}, {IDC_UPARROW, Qt::UpArrowCursor},
-			{IDC_SIZENWSE, Qt::SizeFDiagCursor}, {IDC_SIZENESW, Qt::SizeBDiagCursor}, {IDC_SIZEWE, Qt::SizeHorCursor}, {IDC_SIZENS, Qt::SizeVerCursor},
-			{IDC_SIZEALL, Qt::SizeAllCursor}, {IDC_NO, Qt::ForbiddenCursor}, {IDC_HAND, Qt::PointingHandCursor}, {IDC_APPSTARTING, Qt::BusyCursor}, {IDC_HELP, Qt::WhatsThisCursor}};
-		for(const auto &entry : known)
-			cache.insert(::LoadCursorW(nullptr, entry.id), QCursor(entry.shape));
-	}
-	if(!cursor)
-		return QCursor(Qt::BlankCursor);
-	const auto found = cache.constFind(cursor);
-	if(found != cache.constEnd())
-		return *found;
-	QCursor result(Qt::ArrowCursor);
-	ICONINFO info{};
-	if(::GetIconInfo(cursor, &info))
-	{
-		const QImage image = QImage::fromHICON(cursor);
-		if(!image.isNull())
-			result = QCursor(QPixmap::fromImage(image), info.xHotspot, info.yHotspot);
-		if(info.hbmMask)
-			::DeleteObject(info.hbmMask);
-		if(info.hbmColor)
-			::DeleteObject(info.hbmColor);
-	}
-	cache.insert(cursor, result);
-	return result;
-}
+QColor SysColor(int index) { return ColorOf(qsGetSysColor(index)); }
 
 std::wstring StripMnemonic(const std::wstring &text)
 {
@@ -290,7 +74,7 @@ const Palette &Colors()
 {
 	// Тёмная тема подменяет системные цвета на ходу
 	static COLORREF known[2] = {CLR_INVALID, CLR_INVALID};
-	const COLORREF now[2] = {::GetSysColor(COLOR_BTNFACE), ::GetSysColor(COLOR_WINDOW)};
+	const COLORREF now[2] = {qsGetSysColor(COLOR_BTNFACE), qsGetSysColor(COLOR_WINDOW)};
 	if(known[0] == now[0] && known[1] == now[1])
 		return palette;
 	known[0] = now[0];
@@ -400,10 +184,10 @@ size_t NextWord(const wchar_t *text, size_t at, size_t end)
 QSize LabelSize(HFONT font, const std::wstring &text, UINT flags, int width)
 {
 	const HDC dc = MeasureDC();
-	const HGDIOBJ old = ::SelectObject(dc, font ? font : ::GetStockObject(DEFAULT_GUI_FONT));
+	const HGDIOBJ old = QS_SelectObject(dc, font ? font : QS_GetStockObject(DEFAULT_GUI_FONT));
 	RECT rect{0, 0, width, 0};
-	::DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, flags | DT_CALCRECT);
-	::SelectObject(dc, old);
+	QS_DrawText(dc, text.c_str(), static_cast<int>(text.size()), &rect, flags | DT_CALCRECT);
+	QS_SelectObject(dc, old);
 	return QSize(rect.right, rect.bottom);
 }
 
@@ -900,25 +684,7 @@ void InstallStyle()
 
 }  // namespace qs
 
-/////////////////////////////////////////////////////////////////////////////
-// Списки значков
-
 using namespace qs;
-
-HIMAGELIST WINAPI QS_ImageList_Create(int cx, int cy, UINT flags, int initial, int grow)
-{
-	const HIMAGELIST list = ::ImageList_Create(cx, cy, flags, initial, grow);
-	listImages.remove(list);
-	return list;
-}
-BOOL WINAPI QS_ImageList_Destroy(HIMAGELIST list) { listImages.remove(list); return ::ImageList_Destroy(list); }
-int WINAPI QS_ImageList_Add(HIMAGELIST list, HBITMAP image, HBITMAP mask) { listImages.remove(list); return ::ImageList_Add(list, image, mask); }
-int WINAPI QS_ImageList_AddMasked(HIMAGELIST list, HBITMAP image, COLORREF mask) { listImages.remove(list); return ::ImageList_AddMasked(list, image, mask); }
-BOOL WINAPI QS_ImageList_Replace(HIMAGELIST list, int index, HBITMAP image, HBITMAP mask) { listImages.remove(list); return ::ImageList_Replace(list, index, image, mask); }
-int WINAPI QS_ImageList_ReplaceIcon(HIMAGELIST list, int index, HICON icon) { listImages.remove(list); return ::ImageList_ReplaceIcon(list, index, icon); }
-BOOL WINAPI QS_ImageList_Remove(HIMAGELIST list, int index) { listImages.remove(list); return ::ImageList_Remove(list, index); }
-BOOL WINAPI QS_ImageList_SetIconSize(HIMAGELIST list, int cx, int cy) { listImages.remove(list); return ::ImageList_SetIconSize(list, cx, cy); }
-BOOL WINAPI QS_ImageList_SetImageCount(HIMAGELIST list, UINT count) { listImages.remove(list); return ::ImageList_SetImageCount(list, count); }
 
 /////////////////////////////////////////////////////////////////////////////
 // The same shapes for windows that the program draws itself

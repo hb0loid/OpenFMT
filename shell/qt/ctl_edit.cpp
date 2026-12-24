@@ -7,6 +7,7 @@
  * Authors: OpenFMT
  */
 
+#include "draw.h"
 #include "controls.h"
 
 #include <QtGui/QTextBlock>
@@ -430,26 +431,10 @@ private:
 	void FontMargins(int (&margins)[2]) const
 	{
 		margins[0] = margins[1] = 0;
-		const HDC dc = MeasureDC();
-		const HGDIOBJ old = ::SelectObject(dc, font ? font : ::GetStockObject(SYSTEM_FONT));
 		const int letter = BaseWidth(font);
-		TEXTMETRICW metrics{};
-		::GetTextMetricsW(dc, &metrics);
-		wchar_t face[LF_FACESIZE] = {};
-		::GetTextFaceW(dc, LF_FACESIZE, face);
-		::SelectObject(dc, font ? font : ::GetStockObject(SYSTEM_FONT));
-		BYTE side[4]{}, units[2]{};
-		constexpr DWORD hhea = 0x61656868, head = 0x64616568;
-		if((metrics.tmPitchAndFamily & TMPF_TRUETYPE) && ::lstrcmpiW(face, L"Microsoft Sans Serif") && ::GetFontData(dc, hhea, 12, side, 4) == 4 && ::GetFontData(dc, head, 18, units, 2) == 2)
-		{
-			const int em = std::max(1, units[0] << 8 | units[1]), size = metrics.tmHeight - metrics.tmInternalLeading;
-			for(int i = 0; i < 2; i++)
-			{
-				const int out = -static_cast<short>(side[i * 2] << 8 | side[i * 2 + 1]) * size;
-				margins[i] = std::clamp((out * 2 + em - 1) / (em * 2), 0, letter / 2);
-			}
-		}
-		::SelectObject(dc, old);
+		const FontFace &face = FaceOf(font);
+		for(int i = 0; i < 2 && face.family != QLatin1String("Microsoft Sans Serif"); i++)
+			margins[i] = std::clamp(static_cast<int>(std::lround(-face.sides[i])), 0, letter / 2);
 		if(win.client.width() - margins[0] - margins[1] < letter * 2)
 			margins[0] = margins[1] = 0;
 	}
@@ -813,6 +798,6 @@ bool Sheet::viewportEvent(QEvent *event)
 
 }  // namespace
 
-void RegisterEdits() { AddControl<Edit>(WC_EDITW, CS_DBLCLKS, ::LoadCursorW(nullptr, IDC_IBEAM)); }
+void RegisterEdits() { AddControl<Edit>(WC_EDITW, CS_DBLCLKS, QS_LoadCursor(nullptr, IDC_IBEAM)); }
 
 }  // namespace qs

@@ -2,15 +2,16 @@
  * draw.cpp
  * --------
  * Purpose: GDI calls of the program carried out on a picture in memory: solid areas, lines and copies directly, text and curves by Qt.
- * Notes  : Pens, brushes, fonts, regions and bitmaps are still objects of Windows, but only as a description.
- *          What has no replacement yet goes to GDI, which draws into the very same picture (DrawContext::System).
+ * Notes  : Nothing here asks Windows to draw. Bitmaps that are not made of 32-bit points are drawn on a copy and written back.
  * Authors: OpenFMT
  */
 
 #include "draw.h"
+#include "objects.h"
 #include "theme.h"
 #include <QtGui/QPainterPath>
-#include <unordered_set>
+#include <atomic>
+#include <mutex>
 
 namespace qs
 {
@@ -22,37 +23,23 @@ namespace
 {
 
 constexpr quintptr HandleMark = 0x51DC00000000;
-std::vector<DrawContext *> contexts;
+std::array<std::atomic<DrawContext *>, 0x10000> contexts;
+size_t usedContexts = 0;
 std::vector<size_t> freeContexts;
-std::map<std::string, int> systemCalls;
-
-// Битмапы, которые сейчас выбраны в контекстах. Удалённый программой живёт, пока его не отпустят
-struct Held { int users = 0; bool dropped = false; };
-std::unordered_map<HBITMAP, Held> held;
-std::unordered_set<HBITMAP> bottomUp;   // у готового битмапа порядок строк уже не узнать
-
 inline quint32 Point(COLORREF color) { return 0xFF000000u | (GetRValue(color) << 16) | (GetGValue(color) << 8) | GetBValue(color); }
 inline COLORREF ColorAt(quint32 point) { return RGB(point >> 16, point >> 8, point); }
 inline QRect Sorted(int x1, int y1, int x2, int y2) { return QRect(std::min(x1, x2), std::min(y1, y2), std::abs(x2 - x1), std::abs(y2 - y1)); }
 
+// Битмап нового контекста: одна точка, рисовать в него нечего
 HGDIOBJ EmptyBitmap()
 {
-	static const HGDIOBJ bitmap = ::CreateBitmap(1, 1, 1, 1, nullptr);
-	return bitmap;
-}
-
-void Release(HBITMAP bitmap)
-{
-	const auto found = held.find(bitmap);
-	if(found == held.end() || --found->second.users)
-		return;
-	const bool dropped = found->second.dropped;
-	held.erase(found);
-	if(dropped)
+	static const HGDIOBJ bitmap = []
 	{
-		bottomUp.erase(bitmap);
-		::DeleteObject(bitmap);
-	}
+		const HBITMAP made = QS_CreateBitmap(1, 1, 1, 1, nullptr);
+		ObjectOf(made)->keep = true;
+		return made;
+	}();
+	return bitmap;
 }
 
 }  // namespace
@@ -63,19 +50,22 @@ DrawContext *ContextOf(HDC dc)
 	if((value & ~quintptr(0xFFFFFF)) != HandleMark)
 		return nullptr;
 	const size_t index = (value & 0xFFFFFF) >> 4;
-	return index < contexts.size() ? contexts[index] : nullptr;
+	return index < contexts.size() ? contexts[index].load() : nullptr;
 }
 
 DrawContext::DrawContext()
 {
-	size_t index = contexts.size();
-	if(freeContexts.empty())
+	size_t index = 0;
 	{
-		contexts.push_back(this);
-	} else
-	{
-		index = freeContexts.back();
-		freeContexts.pop_back();
+		const std::lock_guard<std::recursive_mutex> lock(Tables());
+		if(freeContexts.empty())
+		{
+			index = std::min(usedContexts++, contexts.size() - 1);
+		} else
+		{
+			index = freeContexts.back();
+			freeContexts.pop_back();
+		}
 		contexts[index] = this;
 	}
 	handle = reinterpret_cast<HDC>(HandleMark | (index << 4));
@@ -84,12 +74,12 @@ DrawContext::DrawContext()
 
 DrawContext::~DrawContext()
 {
+	WriteBack();
 	Stop();
-	if(m_ownSystem)
-		::DeleteDC(m_system);
 	if(bitmap)
 		Release(bitmap);
 	const size_t index = (reinterpret_cast<quintptr>(handle) & 0xFFFFFF) >> 4;
+	const std::lock_guard<std::recursive_mutex> lock(Tables());
 	contexts[index] = nullptr;
 	freeContexts.push_back(index);
 }
@@ -97,9 +87,9 @@ DrawContext::~DrawContext()
 void DrawContext::Reset()
 {
 	s = {};
-	s.pen = static_cast<HPEN>(::GetStockObject(BLACK_PEN));
-	s.brush = static_cast<HBRUSH>(::GetStockObject(WHITE_BRUSH));
-	s.font = static_cast<HFONT>(::GetStockObject(SYSTEM_FONT));
+	s.pen = static_cast<HPEN>(QS_GetStockObject(BLACK_PEN));
+	s.brush = static_cast<HBRUSH>(QS_GetStockObject(WHITE_BRUSH));
+	s.font = static_cast<HFONT>(QS_GetStockObject(SYSTEM_FONT));
 	m_clipFresh = false;
 }
 
@@ -110,57 +100,56 @@ void DrawContext::Stop()
 	m_clipFresh = false;
 }
 
-void DrawContext::SetPicture(uchar *bits, qsizetype stride, QSize size, HDC system)
+void DrawContext::SetPicture(uchar *bits, qsizetype stride, QSize size)
 {
 	Stop();
 	m_bits = bits;
 	m_stride = stride;
 	m_size = QRect(QPoint(), size);
 	m_area = m_size;
-	m_native = false;
-	if(system)
-	{
-		m_system = system;
-		m_ownSystem = false;
-	}
 }
 
 void DrawContext::PickBitmap(HBITMAP wanted)
 {
 	if(wanted == bitmap)
 		return;
+	WriteBack();
 	Stop();
-	if(m_system && m_ownSystem)
-		::SelectObject(m_system, wanted ? wanted : EmptyBitmap());
+	const auto *picture = Get<BitmapObject>(wanted);
+	if(wanted)
+		Hold(wanted);
 	if(bitmap)
 		Release(bitmap);
 	bitmap = wanted;
 	m_bits = nullptr;
-	m_native = false;
+	m_copy = QImage();
 	m_size = QRect(0, 0, 1, 1);
-	if(wanted)
+	if(picture)
 	{
-		held[wanted].users++;
-		DIBSECTION section{};
-		const int size = ::GetObjectW(wanted, sizeof(section), &section);
-		m_size = QRect(0, 0, section.dsBm.bmWidth, std::abs(section.dsBm.bmHeight));
-		if(size == sizeof(section) && section.dsBm.bmBitsPixel == 32 && section.dsBm.bmBits)
+		m_size = QRect(QPoint(), picture->size);
+		if(picture->Direct())
 		{
-			m_bits = static_cast<uchar *>(section.dsBm.bmBits);
-			m_stride = section.dsBm.bmWidthBytes;
-			if(bottomUp.count(wanted))
-			{
-				m_bits += m_stride * (m_size.height() - 1);
-				m_stride = -m_stride;
-			}
-			::GdiFlush();
+			m_bits = picture->Row(0);
+			m_stride = picture->upward ? -picture->stride : picture->stride;
 		} else
 		{
-			m_native = true;
+			m_copy = picture->Picture();
+			m_bits = m_copy.bits();
+			m_stride = m_copy.bytesPerLine();
 		}
 	}
 	m_area = m_size;
 	m_clipFresh = false;
+}
+
+void DrawContext::WriteBack()
+{
+	auto *picture = m_copy.isNull() || m_drawn.isEmpty() ? nullptr : Get<BitmapObject>(bitmap);
+	if(!picture)
+		return;
+	// Своя обёртка тех же точек: рисование поверх не должно отделить копию
+	picture->Put(QImage(m_bits, m_size.width(), m_size.height(), m_stride, QImage::Format_ARGB32), m_drawn);
+	m_drawn = QRect();
 }
 
 QPainter &DrawContext::Painter()
@@ -184,81 +173,8 @@ QPainter &DrawContext::Painter()
 	return *m_painter;
 }
 
-HDC DrawContext::System(const char *who)
-{
-	systemCalls[who]++;
-	if(!m_system)
-	{
-		m_system = ::CreateCompatibleDC(nullptr);
-		m_ownSystem = true;
-		if(bitmap)
-			::SelectObject(m_system, bitmap);
-	}
-	::SelectObject(m_system, s.pen);
-	::SelectObject(m_system, s.brush);
-	::SelectObject(m_system, s.font);
-	::SetTextColor(m_system, s.text);
-	::SetBkColor(m_system, s.back);
-	::SetDCPenColor(m_system, s.dcPen);
-	::SetDCBrushColor(m_system, s.dcBrush);
-	::SetBkMode(m_system, s.backMode);
-	::SetROP2(m_system, s.rop);
-	::SetStretchBltMode(m_system, s.stretch);
-	::SetPolyFillMode(m_system, s.polyFill);
-	::SetTextAlign(m_system, s.align);
-	::SetViewportOrgEx(m_system, s.view.x(), s.view.y(), nullptr);
-	::SetWindowOrgEx(m_system, s.origin.x(), s.origin.y(), nullptr);
-	::MoveToEx(m_system, s.pos.x(), s.pos.y(), nullptr);
-	const HRGN region = MakeRgn(Clip());
-	::SelectClipRgn(m_system, region);
-	::DeleteObject(region);
-	if(m_bits)
-		Touch(Clip().boundingRect());
-	return m_system;
-}
-
-// GDI оставляет в байте прозрачности ноль, и текст поверх Qt сгладил бы без цвета
-void DrawContext::Finish()
-{
-	::GdiFlush();
-	if(!Drawable())
-		return;
-	for(const QRect &rect : Clip())
-	{
-		for(int y = rect.top(); y <= rect.bottom(); y++)
-		{
-			quint32 *line = Line(y);
-			for(int x = rect.left(); x <= rect.right(); x++)
-				line[x] |= 0xFF000000u;
-		}
-	}
-}
-
-void DrawReport()
-{
-	std::string line;
-	for(const auto &[name, count] : systemCalls)
-		line += " " + name + "=" + std::to_string(count);
-	Log("gdi:%s", line.c_str());
-}
-
 namespace
 {
-
-// Вызов GDI в той же картинке: пока GDI не закончит, точки трогать нельзя
-class ByGdi
-{
-public:
-	ByGdi(DrawContext &context, const char *who) : m_context(context), m_dc(context.System(who)) {}
-	~ByGdi() { m_context.Finish(); }
-	operator HDC() const { return m_dc; }
-
-private:
-	DrawContext &m_context;
-	HDC m_dc;
-};
-
-#define BY_GDI(context) ByGdi(context, __func__)
 
 /////////////////////////////////////////////////////////////////////////////
 // Points
@@ -306,7 +222,69 @@ void Change(DrawContext &d, const QRect &place, const F &f)
 	});
 }
 
-struct Brush { bool solid = false, empty = false; COLORREF color = 0; };
+// Действия пера с точкой, которая уже есть (SetROP2)
+quint32 Mixed(int mode, quint32 pen, quint32 old)
+{
+	switch(mode)
+	{
+	case R2_BLACK: return 0;
+	case R2_NOTMERGEPEN: return ~(pen | old);
+	case R2_MASKNOTPEN: return ~pen & old;
+	case R2_NOTCOPYPEN: return ~pen;
+	case R2_MASKPENNOT: return pen & ~old;
+	case R2_NOT: return ~old;
+	case R2_XORPEN: return pen ^ old;
+	case R2_NOTMASKPEN: return ~(pen & old);
+	case R2_MASKPEN: return pen & old;
+	case R2_NOTXORPEN: return ~(pen ^ old);
+	case R2_NOP: return old;
+	case R2_MERGENOTPEN: return ~pen | old;
+	case R2_MERGEPENNOT: return pen | ~old;
+	case R2_MERGEPEN: return pen | old;
+	case R2_WHITE: return ~0u;
+	default: return pen;
+	}
+}
+
+// Действие с кистью, источником и точкой, которая уже есть (третий байт кода BitBlt — таблица на восемь случаев)
+quint32 Combined(quint32 code, quint32 brush, quint32 source, quint32 old)
+{
+	quint32 result = 0;
+	for(int i = 0; i < 8; i++)
+	{
+		if(code >> (16 + i) & 1)
+			result |= (i & 4 ? brush : ~brush) & (i & 2 ? source : ~source) & (i & 1 ? old : ~old);
+	}
+	return result;
+}
+
+struct Brush
+{
+	bool solid = false, empty = false;
+	COLORREF color = 0;
+	const BrushObject *pattern = nullptr;
+	quint32 zero = 0, one = 0;    // цвета чёрно-белого узора
+	bool holes = false;           // вместо второго цвета видно то, что было
+
+	// Цвет точки картинки; false — точка остаётся как есть
+	bool At(int x, int y, quint32 &point) const
+	{
+		if(solid)
+		{
+			point = Point(color);
+			return true;
+		}
+		if(!pattern || pattern->pattern.isNull())
+			return false;
+		const QImage &tile = pattern->pattern;
+		point = reinterpret_cast<const quint32 *>(tile.constScanLine(y % tile.height()))[x % tile.width()];
+		if(!pattern->mono)
+			return true;
+		const bool second = point != 0;
+		point = second ? one : zero;
+		return !second || !holes;
+	}
+};
 
 Brush BrushOf(const DrawContext &d, HBRUSH brush)
 {
@@ -316,44 +294,75 @@ Brush BrushOf(const DrawContext &d, HBRUSH brush)
 		// Вместо кисти можно дать номер системного цвета плюс один
 		result.solid = brush != nullptr;
 		result.empty = !result.solid;
-		result.color = ::GetSysColor(static_cast<int>(reinterpret_cast<quintptr>(brush)) - 1);
+		result.color = result.solid ? qsGetSysColor(static_cast<int>(reinterpret_cast<quintptr>(brush)) - 1) : 0;
 		return result;
 	}
-	static const HGDIOBJ own = ::GetStockObject(DC_BRUSH);
+	static const HGDIOBJ own = QS_GetStockObject(DC_BRUSH);
 	if(brush == own)
-		return {true, false, d.s.dcBrush};
-	LOGBRUSH info{};
-	::GetObjectW(brush, sizeof(info), &info);
-	result.solid = info.lbStyle == BS_SOLID;
-	result.empty = info.lbStyle == BS_NULL;
-	result.color = info.lbColor;
+	{
+		result.solid = true;
+		result.color = d.s.dcBrush;
+		return result;
+	}
+	const auto *object = Get<BrushObject>(brush);
+	result.solid = object && object->style == BS_SOLID;
+	result.empty = !object || object->style == BS_NULL;
+	result.color = object ? object->color : 0;
+	if(!result.solid && !result.empty)
+	{
+		result.pattern = object;
+		result.zero = Point(object->style == BS_HATCHED ? object->color : d.s.text);
+		result.one = Point(d.s.back);
+		result.holes = object->style == BS_HATCHED && d.s.backMode == TRANSPARENT;
+	}
 	return result;
+}
+
+void Paint(DrawContext &d, const QRect &place, const Brush &brush, int rop = R2_COPYPEN)
+{
+	if(brush.empty)
+		return;
+	if(brush.solid && rop == R2_COPYPEN)
+		return Fill(d, place, brush.color);
+	Change(d, place, [&](quint32 old, int x, int y)
+	{
+		quint32 point = 0;
+		return brush.At(x, y, point) ? Mixed(rop, point, old) : old;
+	});
+}
+
+QBrush Tiled(const Brush &brush)
+{
+	if(brush.empty)
+		return Qt::NoBrush;
+	if(brush.solid)
+		return ColorOf(brush.color);
+	QImage tile(brush.pattern->pattern.size(), QImage::Format_ARGB32_Premultiplied);
+	for(int y = 0; y < tile.height(); y++)
+	{
+		for(int x = 0; x < tile.width(); x++)
+		{
+			quint32 point = 0;
+			tile.setPixel(x, y, brush.At(x, y, point) ? point | 0xFF000000u : 0);
+		}
+	}
+	return QBrush(tile);
 }
 
 struct Pen { bool empty = false; int width = 1; COLORREF color = 0; UINT style = PS_SOLID; };
 
 Pen PenOf(const DrawContext &d)
 {
-	static const HGDIOBJ own = ::GetStockObject(DC_PEN);
+	static const HGDIOBJ own = QS_GetStockObject(DC_PEN);
 	if(d.s.pen == own)
 		return {false, 1, d.s.dcPen};
+	const auto *object = Get<PenObject>(d.s.pen);
+	if(!object)
+		return {true};
 	Pen result;
-	if(::GetObjectType(d.s.pen) == OBJ_EXTPEN)
-	{
-		alignas(EXTLOGPEN) char buffer[256]{};
-		::GetObjectW(d.s.pen, sizeof(buffer), buffer);
-		const auto &info = *reinterpret_cast<const EXTLOGPEN *>(buffer);
-		result.style = info.elpPenStyle & PS_STYLE_MASK;
-		result.width = (info.elpPenStyle & PS_TYPE_MASK) == PS_GEOMETRIC ? std::max<int>(1, info.elpWidth) : 1;
-		result.color = info.elpColor;
-	} else
-	{
-		LOGPEN info{};
-		::GetObjectW(d.s.pen, sizeof(info), &info);
-		result.style = info.lopnStyle;
-		result.width = std::max<int>(1, info.lopnWidth.x);
-		result.color = info.lopnColor;
-	}
+	result.style = object->style & PS_STYLE_MASK;
+	result.width = object->extended && (object->style & PS_TYPE_MASK) != PS_GEOMETRIC ? 1 : std::max(1, object->width);
+	result.color = object->color;
 	if(result.width > 1 && result.style != PS_INSIDEFRAME)
 		result.style = result.style == PS_NULL ? PS_NULL : PS_SOLID;
 	result.empty = result.style == PS_NULL;
@@ -384,11 +393,12 @@ void ThinLine(DrawContext &d, QPoint a, QPoint b, const Pen &pen, qint64 &step)
 {
 	const qint64 dx = qint64(b.x()) - a.x(), dy = qint64(b.y()) - a.y(), length = std::max(std::abs(dx), std::abs(dy));
 	const bool dashed = pen.style != PS_SOLID && pen.style != PS_INSIDEFRAME;
+	const int rop = d.s.rop;
 	const qint64 start = step;
 	step += length;
 	if(!length)
 		return;
-	if(!dashed && (!dx || !dy))
+	if(!dashed && rop == R2_COPYPEN && (!dx || !dy))
 	{
 		const int x = dx < 0 ? b.x() + 1 : a.x(), y = dy < 0 ? b.y() + 1 : a.y();
 		Fill(d, QRect(x, y, dx ? static_cast<int>(length) : 1, dy ? static_cast<int>(length) : 1), pen.color);
@@ -410,7 +420,7 @@ void ThinLine(DrawContext &d, QPoint a, QPoint b, const Pen &pen, qint64 &step)
 			if(x < rect.left() || x > rect.right() || y < rect.top() || y > rect.bottom())
 				continue;
 			if(!dashed || DashAt(pen.style, start + i))
-				d.Line(y)[x] = point;
+				d.Line(y)[x] = rop == R2_COPYPEN ? point : Mixed(rop, point, d.Line(y)[x]) | 0xFF000000u;
 			else if(d.s.backMode == OPAQUE)
 				d.Line(y)[x] = gap;
 		}
@@ -430,10 +440,22 @@ template<typename F>
 void WithQt(DrawContext &d, bool smooth, const F &draw)
 {
 	QPainter &p = d.Painter();
+	static constexpr struct { int rop; QPainter::CompositionMode mode; } modes[] = {
+		{R2_XORPEN, QPainter::RasterOp_SourceXorDestination}, {R2_NOT, QPainter::RasterOp_NotDestination}, {R2_MASKPEN, QPainter::RasterOp_SourceAndDestination},
+		{R2_MERGEPEN, QPainter::RasterOp_SourceOrDestination}, {R2_NOTXORPEN, QPainter::RasterOp_NotSourceXorDestination}, {R2_NOTCOPYPEN, QPainter::RasterOp_NotSource}};
+	for(const auto &known : modes)
+	{
+		if(known.rop == d.s.rop)
+		{
+			p.setCompositionMode(known.mode);
+			smooth = false;
+		}
+	}
 	p.setRenderHint(QPainter::Antialiasing, smooth);
 	p.translate(d.Shift().x() + 0.5, d.Shift().y() + 0.5);
 	draw(p);
 	p.resetTransform();
+	p.setCompositionMode(QPainter::CompositionMode_SourceOver);
 	p.setRenderHint(QPainter::Antialiasing, false);
 	d.Touch(d.Clip().boundingRect());
 }
@@ -473,7 +495,7 @@ void Shape(DrawContext &d, const QRect &rect, double roundX, double roundY)
 	{
 		p.translate(-0.5, -0.5);
 		p.setPen(pen.empty ? QPen(Qt::NoPen) : WidePen(pen));
-		p.setBrush(brush.empty ? QBrush(Qt::NoBrush) : QBrush(ColorOf(brush.color)));
+		p.setBrush(Tiled(brush));
 		const QRectF box = QRectF(rect).adjusted(inset, inset, -inset, -inset);
 		if(roundX < 0)
 			p.drawEllipse(box);
@@ -720,7 +742,7 @@ BOOL WINAPI QS_DeleteDC(HDC dc)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::DeleteDC(dc);
+		return 0;
 	delete d;
 	return TRUE;
 }
@@ -729,7 +751,7 @@ int WINAPI QS_SaveDC(HDC dc)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::SaveDC(dc);
+		return 0;
 	d->saved.push_back(d->s);
 	return static_cast<int>(d->saved.size());
 }
@@ -738,7 +760,7 @@ BOOL WINAPI QS_RestoreDC(HDC dc, int index)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::RestoreDC(dc, index);
+		return 0;
 	const int count = static_cast<int>(d->saved.size()), wanted = index < 0 ? count + index : index - 1;
 	if(wanted < 0 || wanted >= count)
 		return FALSE;
@@ -751,11 +773,10 @@ BOOL WINAPI QS_RestoreDC(HDC dc, int index)
 HGDIOBJ WINAPI QS_SelectObject(HDC dc, HGDIOBJ object)
 {
 	DrawContext *d = ContextOf(dc);
-	if(!d)
-		return ::SelectObject(dc, object);
-	switch(::GetObjectType(object))
+	const Object *given = d ? ObjectOf(object) : nullptr;
+	switch(given ? given->type : 0)
 	{
-	case OBJ_PEN: case OBJ_EXTPEN: return std::exchange(d->s.pen, static_cast<HPEN>(object));
+	case OBJ_PEN: return std::exchange(d->s.pen, static_cast<HPEN>(object));
 	case OBJ_BRUSH: return std::exchange(d->s.brush, static_cast<HBRUSH>(object));
 	case OBJ_FONT:
 		if(object != d->s.font)
@@ -772,26 +793,11 @@ HGDIOBJ WINAPI QS_SelectObject(HDC dc, HGDIOBJ object)
 	}
 }
 
-BOOL WINAPI QS_DeleteObject(HGDIOBJ object)
-{
-	if(::GetObjectType(object) == OBJ_BITMAP)
-	{
-		const auto bitmap = static_cast<HBITMAP>(object);
-		if(const auto found = held.find(bitmap); found != held.end())
-		{
-			found->second.dropped = true;
-			return TRUE;
-		}
-		bottomUp.erase(bitmap);
-	}
-	return ::DeleteObject(object);
-}
-
 HGDIOBJ WINAPI QS_GetCurrentObject(HDC dc, UINT type)
 {
 	const DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::GetCurrentObject(dc, type);
+		return 0;
 	switch(type)
 	{
 	case OBJ_PEN: return d->s.pen;
@@ -802,45 +808,15 @@ HGDIOBJ WINAPI QS_GetCurrentObject(HDC dc, UINT type)
 	}
 }
 
-DWORD WINAPI QS_GetObjectType(HGDIOBJ object) { return ContextOf(static_cast<HDC>(object)) ? OBJ_MEMDC : ::GetObjectType(object); }
-
-HBITMAP WINAPI QS_CreateDIBSection(HDC, const BITMAPINFO *info, UINT usage, void **bits, HANDLE section, DWORD offset)
+BOOL WINAPI QS_GdiFlush()
 {
-	const HBITMAP bitmap = ::CreateDIBSection(nullptr, info, usage, bits, section, offset);
-	if(bitmap && info->bmiHeader.biHeight > 0)
-		bottomUp.insert(bitmap);
-	return bitmap;
+	for(DrawContext *context : contexts)
+	{
+		if(context)
+			context->WriteBack();
+	}
+	return TRUE;
 }
-
-// Всё, что программа готовит про запас, лежит в таких же картинках
-HBITMAP WINAPI QS_CreateCompatibleBitmap(HDC, int width, int height)
-{
-	BITMAPINFO info{};
-	info.bmiHeader.biSize = sizeof(info.bmiHeader);
-	info.bmiHeader.biWidth = std::max(1, std::abs(width));
-	info.bmiHeader.biHeight = -std::max(1, std::abs(height));
-	info.bmiHeader.biPlanes = 1;
-	info.bmiHeader.biBitCount = 32;
-	void *bits = nullptr;
-	return ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-}
-
-int WINAPI QS_SetDIBits(HDC dc, HBITMAP bitmap, UINT start, UINT lines, const void *bits, const BITMAPINFO *info, UINT usage)
-{
-	const int result = ::SetDIBits(ContextOf(dc) ? MeasureDC() : dc, bitmap, start, lines, bits, info, usage);
-	::GdiFlush();
-	return result;
-}
-
-int WINAPI QS_GetDIBits(HDC dc, HBITMAP bitmap, UINT start, UINT lines, LPVOID bits, LPBITMAPINFO info, UINT usage) { return ::GetDIBits(ContextOf(dc) ? MeasureDC() : dc, bitmap, start, lines, bits, info, usage); }
-
-HDC WINAPI QS_SystemDC(HDC dc)
-{
-	DrawContext *d = ContextOf(dc);
-	return d ? d->System(__func__) : dc;
-}
-
-BOOL WINAPI QS_GdiFlush() { return ::GdiFlush(); }
 
 /////////////////////////////////////////////////////////////////////////////
 // State
@@ -849,13 +825,13 @@ BOOL WINAPI QS_GdiFlush() { return ::GdiFlush(); }
 	Type WINAPI QS_##Set(HDC dc, Type value) \
 	{ \
 		DrawContext *d = ContextOf(dc); \
-		return d ? std::exchange(d->s.field, value) : ::Set(dc, value); \
+		return d ? std::exchange(d->s.field, value) : Type();  \
 	}
 #define VALUE(Type, Get, field) \
 	Type WINAPI QS_##Get(HDC dc) \
 	{ \
 		const DrawContext *d = ContextOf(dc); \
-		return d ? d->s.field : ::Get(dc); \
+		return d ? d->s.field : Type(); \
 	}
 SETTING(COLORREF, SetTextColor, text)
 SETTING(COLORREF, SetBkColor, back)
@@ -873,9 +849,9 @@ VALUE(COLORREF, GetDCBrushColor, dcBrush)
 VALUE(int, GetBkMode, backMode)
 VALUE(UINT, GetTextAlign, align)
 
-int WINAPI QS_SetMapMode(HDC dc, int mode) { return ContextOf(dc) ? MM_TEXT : ::SetMapMode(dc, mode); }
-int WINAPI QS_SetGraphicsMode(HDC dc, int mode) { return ContextOf(dc) ? GM_COMPATIBLE : ::SetGraphicsMode(dc, mode); }
-DWORD WINAPI QS_GetLayout(HDC dc) { return ContextOf(dc) ? 0 : ::GetLayout(dc); }
+int WINAPI QS_SetMapMode(HDC dc, int) { return ContextOf(dc) ? MM_TEXT : 0; }
+int WINAPI QS_SetGraphicsMode(HDC dc, int) { return ContextOf(dc) ? GM_COMPATIBLE : 0; }
+DWORD WINAPI QS_GetLayout(HDC dc) { return ContextOf(dc) ? 0 : GDI_ERROR; }
 
 static BOOL MoveOrigin(QPoint &origin, int x, int y, LPPOINT old)
 {
@@ -888,25 +864,25 @@ static BOOL MoveOrigin(QPoint &origin, int x, int y, LPPOINT old)
 BOOL WINAPI QS_SetViewportOrgEx(HDC dc, int x, int y, LPPOINT old)
 {
 	DrawContext *d = ContextOf(dc);
-	return d ? MoveOrigin(d->s.view, x, y, old) : ::SetViewportOrgEx(dc, x, y, old);
+	return d ? MoveOrigin(d->s.view, x, y, old) : 0;
 }
 
 BOOL WINAPI QS_SetWindowOrgEx(HDC dc, int x, int y, LPPOINT old)
 {
 	DrawContext *d = ContextOf(dc);
-	return d ? MoveOrigin(d->s.origin, x, y, old) : ::SetWindowOrgEx(dc, x, y, old);
+	return d ? MoveOrigin(d->s.origin, x, y, old) : 0;
 }
 
 BOOL WINAPI QS_GetViewportOrgEx(HDC dc, LPPOINT point)
 {
 	const DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::GetViewportOrgEx(dc, point);
+		return 0;
 	*point = {d->s.view.x(), d->s.view.y()};
 	return TRUE;
 }
 
-BOOL WINAPI QS_SetBrushOrgEx(HDC dc, int x, int y, LPPOINT old) { return ContextOf(dc) ? TRUE : ::SetBrushOrgEx(dc, x, y, old); }
+BOOL WINAPI QS_SetBrushOrgEx(HDC dc, int, int, LPPOINT) { return ContextOf(dc) != nullptr; }
 
 static BOOL Convert(HDC dc, LPPOINT points, int count, int sign)
 {
@@ -919,36 +895,34 @@ static BOOL Convert(HDC dc, LPPOINT points, int count, int sign)
 	return TRUE;
 }
 
-BOOL WINAPI QS_DPtoLP(HDC dc, LPPOINT points, int count) { return ContextOf(dc) ? Convert(dc, points, count, -1) : ::DPtoLP(dc, points, count); }
-BOOL WINAPI QS_LPtoDP(HDC dc, LPPOINT points, int count) { return ContextOf(dc) ? Convert(dc, points, count, 1) : ::LPtoDP(dc, points, count); }
+BOOL WINAPI QS_DPtoLP(HDC dc, LPPOINT points, int count) { return ContextOf(dc) ? Convert(dc, points, count, -1) : 0; }
+BOOL WINAPI QS_LPtoDP(HDC dc, LPPOINT points, int count) { return ContextOf(dc) ? Convert(dc, points, count, 1) : 0; }
 
 /////////////////////////////////////////////////////////////////////////////
 // Clipping
-
-static int Kind(const QRegion &region) { return region.isEmpty() ? NULLREGION : region.rectCount() == 1 ? SIMPLEREGION : COMPLEXREGION; }
 
 static int SetClip(DrawContext &d, const QRegion &clip)
 {
 	d.s.clip = clip & d.Area();
 	d.s.clipped = true;
 	d.ClipChanged();
-	return Kind(d.s.clip);
+	return RegionKind(d.s.clip);
 }
 
 int WINAPI QS_GetClipBox(HDC dc, LPRECT rect)
 {
 	const DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::GetClipBox(dc, rect);
+		return 0;
 	*rect = d->Clip().isEmpty() ? RECT{} : R(d->Clip().boundingRect().translated(-d->Shift()));
-	return Kind(d->Clip());
+	return RegionKind(d->Clip());
 }
 
 int WINAPI QS_ExtSelectClipRgn(HDC dc, HRGN region, int mode)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::ExtSelectClipRgn(dc, region, mode);
+		return 0;
 	if(!region)
 	{
 		d->s.clipped = false;
@@ -967,30 +941,30 @@ int WINAPI QS_ExtSelectClipRgn(HDC dc, HRGN region, int mode)
 	}
 }
 
-int WINAPI QS_SelectClipRgn(HDC dc, HRGN region) { return ContextOf(dc) ? QS_ExtSelectClipRgn(dc, region, RGN_COPY) : ::SelectClipRgn(dc, region); }
+int WINAPI QS_SelectClipRgn(HDC dc, HRGN region) { return ContextOf(dc) ? QS_ExtSelectClipRgn(dc, region, RGN_COPY) : 0; }
 
 int WINAPI QS_ExcludeClipRect(HDC dc, int x1, int y1, int x2, int y2)
 {
 	DrawContext *d = ContextOf(dc);
-	return d ? SetClip(*d, d->Clip() - Sorted(x1, y1, x2, y2).translated(d->Shift())) : ::ExcludeClipRect(dc, x1, y1, x2, y2);
+	return d ? SetClip(*d, d->Clip() - Sorted(x1, y1, x2, y2).translated(d->Shift())) : 0;
 }
 
 int WINAPI QS_IntersectClipRect(HDC dc, int x1, int y1, int x2, int y2)
 {
 	DrawContext *d = ContextOf(dc);
-	return d ? SetClip(*d, d->Clip() & Sorted(x1, y1, x2, y2).translated(d->Shift())) : ::IntersectClipRect(dc, x1, y1, x2, y2);
+	return d ? SetClip(*d, d->Clip() & Sorted(x1, y1, x2, y2).translated(d->Shift())) : 0;
 }
 
 BOOL WINAPI QS_RectVisible(HDC dc, const RECT *rect)
 {
 	const DrawContext *d = ContextOf(dc);
-	return d ? d->Clip().intersects(Sorted(rect->left, rect->top, rect->right, rect->bottom).translated(d->Shift())) : ::RectVisible(dc, rect);
+	return d ? d->Clip().intersects(Sorted(rect->left, rect->top, rect->right, rect->bottom).translated(d->Shift())) : 0;
 }
 
 BOOL WINAPI QS_PtVisible(HDC dc, int x, int y)
 {
 	const DrawContext *d = ContextOf(dc);
-	return d ? d->Clip().contains(QPoint(x, y) + d->Shift()) : ::PtVisible(dc, x, y);
+	return d ? d->Clip().contains(QPoint(x, y) + d->Shift()) : 0;
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1000,13 +974,12 @@ int WINAPI QS_FillRect(HDC dc, const RECT *rect, HBRUSH brush)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::FillRect(dc, rect, brush);
+		return 0;
 	const Brush info = BrushOf(*d, brush);
 	if(info.empty)
 		return TRUE;
-	if(!info.solid || !d->Drawable())
-		return ::FillRect(BY_GDI(*d), rect, brush);
-	Fill(*d, Q(*rect).translated(d->Shift()), info.color);
+	if(d->Drawable())
+		Paint(*d, Q(*rect).translated(d->Shift()), info);
 	return TRUE;
 }
 
@@ -1014,17 +987,15 @@ int WINAPI QS_FrameRect(HDC dc, const RECT *rect, HBRUSH brush)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::FrameRect(dc, rect, brush);
+		return 0;
 	const Brush info = BrushOf(*d, brush);
-	if(!info.solid || !d->Drawable())
-		return ::FrameRect(BY_GDI(*d), rect, brush);
 	const QRect r = Q(*rect).translated(d->Shift());
-	if(r.isEmpty())
+	if(r.isEmpty() || !d->Drawable())
 		return FALSE;
-	Fill(*d, QRect(r.left(), r.top(), r.width(), 1), info.color);
-	Fill(*d, QRect(r.left(), r.bottom(), r.width(), 1), info.color);
-	Fill(*d, QRect(r.left(), r.top(), 1, r.height()), info.color);
-	Fill(*d, QRect(r.right(), r.top(), 1, r.height()), info.color);
+	Paint(*d, QRect(r.left(), r.top(), r.width(), 1), info);
+	Paint(*d, QRect(r.left(), r.bottom(), r.width(), 1), info);
+	Paint(*d, QRect(r.left(), r.top(), 1, r.height()), info);
+	Paint(*d, QRect(r.right(), r.top(), 1, r.height()), info);
 	return TRUE;
 }
 
@@ -1032,9 +1003,9 @@ BOOL WINAPI QS_InvertRect(HDC dc, const RECT *rect)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::InvertRect(dc, rect);
+		return 0;
 	if(!d->Drawable())
-		return ::InvertRect(BY_GDI(*d), rect);
+		return FALSE;
 	Change(*d, Q(*rect).translated(d->Shift()), [](quint32 point, int, int) { return ~point; });
 	return TRUE;
 }
@@ -1043,9 +1014,9 @@ BOOL WINAPI QS_DrawFocusRect(HDC dc, const RECT *rect)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::DrawFocusRect(dc, rect);
+		return 0;
 	if(!d->Drawable())
-		return ::DrawFocusRect(BY_GDI(*d), rect);
+		return FALSE;
 	const QRect r = Q(*rect).translated(d->Shift());
 	const auto dots = [](quint32 point, int x, int y) { return (x + y) & 1 ? point : ~point; };
 	if(r.isEmpty())
@@ -1063,9 +1034,10 @@ BOOL WINAPI QS_DrawEdge(HDC dc, LPRECT rect, UINT edge, UINT flags)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::DrawEdge(dc, rect, edge, flags);
-	if(!d->Drawable() || (flags & (BF_DIAGONAL | BF_SOFT | BF_FLAT | BF_MONO)))
-		return ::DrawEdge(BY_GDI(*d), rect, edge, flags);
+		return 0;
+	if(!d->Drawable())
+		return FALSE;
+	const bool flat = (flags & (BF_FLAT | BF_MONO)) != 0;
 	static constexpr struct { UINT kind; int light, shade; } layers[] = {
 		{BDR_RAISEDOUTER, COLOR_3DLIGHT, COLOR_3DDKSHADOW}, {BDR_SUNKENOUTER, COLOR_3DSHADOW, COLOR_3DHIGHLIGHT},
 		{BDR_RAISEDINNER, COLOR_3DHIGHLIGHT, COLOR_3DSHADOW}, {BDR_SUNKENINNER, COLOR_3DDKSHADOW, COLOR_3DLIGHT}};
@@ -1074,7 +1046,7 @@ BOOL WINAPI QS_DrawEdge(HDC dc, LPRECT rect, UINT edge, UINT flags)
 	{
 		if(!(edge & layer.kind) || r.isEmpty())
 			continue;
-		const COLORREF light = ::GetSysColor(layer.light), shade = ::GetSysColor(layer.shade);
+		const COLORREF light = qsGetSysColor(flat ? COLOR_3DSHADOW : layer.light), shade = qsGetSysColor(flat ? COLOR_3DSHADOW : layer.shade);
 		if(flags & BF_LEFT)
 			Fill(*d, QRect(r.left(), r.top(), 1, r.height()), light);
 		if(flags & BF_TOP)
@@ -1086,7 +1058,7 @@ BOOL WINAPI QS_DrawEdge(HDC dc, LPRECT rect, UINT edge, UINT flags)
 		r.adjust(flags & BF_LEFT ? 1 : 0, flags & BF_TOP ? 1 : 0, flags & BF_RIGHT ? -1 : 0, flags & BF_BOTTOM ? -1 : 0);
 	}
 	if(flags & BF_MIDDLE)
-		Fill(*d, r, ::GetSysColor(COLOR_BTNFACE));
+		Fill(*d, r, qsGetSysColor(COLOR_BTNFACE));
 	if(flags & BF_ADJUST)
 		*rect = R(r.translated(-d->Shift()));
 	return TRUE;
@@ -1095,30 +1067,64 @@ BOOL WINAPI QS_DrawEdge(HDC dc, LPRECT rect, UINT edge, UINT flags)
 BOOL WINAPI QS_DrawFrameControl(HDC dc, LPRECT rect, UINT type, UINT state)
 {
 	DrawContext *d = ContextOf(dc);
-	return d ? ::DrawFrameControl(BY_GDI(*d), rect, type, state) : ::DrawFrameControl(dc, rect, type, state);
+	if(!d || !d->Drawable())
+		return FALSE;
+	const QRect place = Q(*rect).translated(d->Shift());
+	const bool enabled = !(state & DFCS_INACTIVE), pressed = (state & DFCS_PUSHED) != 0, hot = (state & DFCS_HOT) != 0;
+	const UINT kind = state & 0xFF;
+	QPainter &p = d->Painter();
+	p.save();
+	if(type == DFC_BUTTON && !(kind & DFCS_BUTTONPUSH))
+	{
+		PaintCheckMark(p, place, !(state & DFCS_CHECKED) ? BST_UNCHECKED : kind & DFCS_BUTTON3STATE ? BST_INDETERMINATE : BST_CHECKED, (kind & DFCS_BUTTONRADIO) != 0, enabled, pressed || hot);
+	} else
+	{
+		PaintButtonFace(p, place, enabled, hot, pressed, false);
+		if(type == DFC_SCROLL)
+			PaintChevron(p, place, kind == DFCS_SCROLLUP ? 1 : kind == DFCS_SCROLLLEFT ? 2 : kind == DFCS_SCROLLRIGHT ? 3 : 0, enabled ? Colors().arrow : Colors().arrowOff);
+	}
+	p.restore();
+	d->Touch(place);
+	return TRUE;
 }
 
 BOOL WINAPI QS_GradientFill(HDC dc, PTRIVERTEX vertices, ULONG vertexCount, PVOID mesh, ULONG meshCount, ULONG mode)
 {
 	DrawContext *d = ContextOf(dc);
-	return ::GradientFill(d ? static_cast<HDC>(BY_GDI(*d)) : dc, vertices, vertexCount, mesh, meshCount, mode);
+	if(!d || mode == GRADIENT_FILL_TRIANGLE)
+		return FALSE;
+	const auto *parts = static_cast<const GRADIENT_RECT *>(mesh);
+	for(ULONG i = 0; i < meshCount; i++)
+	{
+		if(parts[i].UpperLeft >= vertexCount || parts[i].LowerRight >= vertexCount)
+			return FALSE;
+		const TRIVERTEX &a = vertices[parts[i].UpperLeft], &b = vertices[parts[i].LowerRight];
+		const QRect place = Sorted(a.x, a.y, b.x, b.y).translated(d->Shift());
+		const bool down = mode == GRADIENT_FILL_RECT_V;
+		const int length = std::max(1, down ? place.height() : place.width());
+		Change(*d, place, [&](quint32, int x, int y)
+		{
+			const int at = down ? y - place.top() : x - place.left();
+			const auto part = [&](COLOR16 from, COLOR16 to) { return (from + (static_cast<int>(to) - from) * at / length) >> 8; };
+			return qRgb(part(a.Red, b.Red), part(a.Green, b.Green), part(a.Blue, b.Blue));
+		});
+	}
+	return TRUE;
 }
 
 BOOL WINAPI QS_MoveToEx(HDC dc, int x, int y, LPPOINT old)
 {
 	DrawContext *d = ContextOf(dc);
-	return d ? MoveOrigin(d->s.pos, x, y, old) : ::MoveToEx(dc, x, y, old);
+	return d ? MoveOrigin(d->s.pos, x, y, old) : 0;
 }
 
 BOOL WINAPI QS_LineTo(HDC dc, int x, int y)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::LineTo(dc, x, y);
+		return 0;
 	const POINT points[]{{d->s.pos.x(), d->s.pos.y()}, {x, y}};
-	if(!d->Drawable() || d->s.rop != R2_COPYPEN)
-		::LineTo(BY_GDI(*d), x, y);
-	else
+	if(d->Drawable())
 		Lines(*d, points, 2, false);
 	d->s.pos = QPoint(x, y);
 	return TRUE;
@@ -1128,10 +1134,9 @@ BOOL WINAPI QS_Polyline(HDC dc, const POINT *points, int count)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::Polyline(dc, points, count);
-	if(!d->Drawable() || d->s.rop != R2_COPYPEN)
-		return ::Polyline(BY_GDI(*d), points, count);
-	Lines(*d, points, count, false);
+		return 0;
+	if(d->Drawable())
+		Lines(*d, points, count, false);
 	return TRUE;
 }
 
@@ -1315,27 +1320,44 @@ void WINAPI QS_DrawIcons(DWORD *pixels, int cx, int cy, const char *const *icons
 
 BOOL WINAPI QS_PolyPolyline(HDC dc, const POINT *points, const DWORD *counts, DWORD count)
 {
-	if(!ContextOf(dc))
-		return ::PolyPolyline(dc, points, counts, count);
 	for(DWORD i = 0; i < count; points += counts[i++])
 		QS_Polyline(dc, points, static_cast<int>(counts[i]));
 	return TRUE;
 }
 
+// Кривая тем же пером, что и ломаная
+static void Curve(DrawContext &d, const QPainterPath &path)
+{
+	std::vector<POINT> points;
+	for(const QPolygonF &part : path.toSubpathPolygons())
+	{
+		points.clear();
+		for(const QPointF &point : part)
+			points.push_back({qRound(point.x()), qRound(point.y())});
+		Lines(d, points.data(), static_cast<int>(points.size()), false);
+	}
+}
+
 BOOL WINAPI QS_PolyBezier(HDC dc, const POINT *points, DWORD count)
 {
 	DrawContext *d = ContextOf(dc);
-	return ::PolyBezier(d ? static_cast<HDC>(BY_GDI(*d)) : dc, points, count);
+	if(!d || !d->Drawable() || count < 4)
+		return FALSE;
+	QPainterPath path(QPointF(points[0].x, points[0].y));
+	for(DWORD i = 1; i + 2 < count; i += 3)
+		path.cubicTo(points[i].x, points[i].y, points[i + 1].x, points[i + 1].y, points[i + 2].x, points[i + 2].y);
+	Curve(*d, path);
+	return TRUE;
 }
 
 BOOL WINAPI QS_PolyPolygon(HDC dc, const POINT *points, const INT *counts, int count)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::PolyPolygon(dc, points, counts, count);
+		return 0;
 	const Brush brush = BrushOf(*d, d->s.brush);
-	if(!d->Drawable() || d->s.rop != R2_COPYPEN || (!brush.solid && !brush.empty))
-		return ::PolyPolygon(BY_GDI(*d), points, counts, count);
+	if(!d->Drawable())
+		return FALSE;
 	if(!brush.empty)
 	{
 		QPainterPath path;
@@ -1349,31 +1371,40 @@ BOOL WINAPI QS_PolyPolygon(HDC dc, const POINT *points, const INT *counts, int c
 			path.addPolygon(part);
 			path.closeSubpath();
 		}
-		WithQt(*d, false, [&](QPainter &p) { p.fillPath(path, ColorOf(brush.color)); });
+		WithQt(*d, false, [&](QPainter &p) { p.fillPath(path, Tiled(brush)); });
 	}
 	for(int i = 0; i < count; points += counts[i++])
 		Lines(*d, points, counts[i], true);
 	return TRUE;
 }
 
-BOOL WINAPI QS_Polygon(HDC dc, const POINT *points, int count) { return ContextOf(dc) ? QS_PolyPolygon(dc, points, &count, 1) : ::Polygon(dc, points, count); }
+BOOL WINAPI QS_Polygon(HDC dc, const POINT *points, int count) { return QS_PolyPolygon(dc, points, &count, 1); }
 
 BOOL WINAPI QS_Rectangle(HDC dc, int x1, int y1, int x2, int y2)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::Rectangle(dc, x1, y1, x2, y2);
+		return 0;
 	const Pen pen = PenOf(*d);
 	const Brush brush = BrushOf(*d, d->s.brush);
-	if(!d->Drawable() || d->s.rop != R2_COPYPEN || (!brush.solid && !brush.empty) || (!pen.empty && (pen.width > 1 || pen.style != PS_SOLID)))
-		return ::Rectangle(BY_GDI(*d), x1, y1, x2, y2);
+	if(!d->Drawable())
+		return FALSE;
 	QRect r = Sorted(x1, y1, x2, y2).translated(d->Shift());
 	if(pen.empty)
 		r.adjust(0, 0, -1, -1);
 	if(r.isEmpty())
 		return TRUE;
-	if(!brush.empty)
-		Fill(*d, r, brush.color);
+	if(!pen.empty && (pen.width > 1 || (pen.style != PS_SOLID && pen.style != PS_INSIDEFRAME) || d->s.rop != R2_COPYPEN))
+	{
+		// Толстая линия идёт серединой по краю, а у PS_INSIDEFRAME — внутри него
+		const int inset = pen.style == PS_INSIDEFRAME ? pen.width / 2 : 0;
+		Paint(*d, r.adjusted(1, 1, -1, -1), brush, d->s.rop);
+		r = r.translated(-d->Shift()).adjusted(inset, inset, -inset, -inset);
+		const POINT corners[]{{r.left(), r.top()}, {r.right(), r.top()}, {r.right(), r.bottom()}, {r.left(), r.bottom()}};
+		Lines(*d, corners, 4, true);
+		return TRUE;
+	}
+	Paint(*d, r, brush, d->s.rop);
 	if(!pen.empty)
 	{
 		Fill(*d, QRect(r.left(), r.top(), r.width(), 1), pen.color);
@@ -1384,19 +1415,13 @@ BOOL WINAPI QS_Rectangle(HDC dc, int x1, int y1, int x2, int y2)
 	return TRUE;
 }
 
-static bool Smooth(const DrawContext &d)
-{
-	const Brush brush = BrushOf(d, d.s.brush);
-	return d.Drawable() && d.s.rop == R2_COPYPEN && (brush.solid || brush.empty);
-}
-
 BOOL WINAPI QS_RoundRect(HDC dc, int x1, int y1, int x2, int y2, int width, int height)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::RoundRect(dc, x1, y1, x2, y2, width, height);
-	if(!Smooth(*d))
-		return ::RoundRect(BY_GDI(*d), x1, y1, x2, y2, width, height);
+		return 0;
+	if(!d->Drawable())
+		return FALSE;
 	Shape(*d, Sorted(x1, y1, x2, y2), width / 2.0, height / 2.0);
 	return TRUE;
 }
@@ -1405,9 +1430,9 @@ BOOL WINAPI QS_Ellipse(HDC dc, int x1, int y1, int x2, int y2)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::Ellipse(dc, x1, y1, x2, y2);
-	if(!Smooth(*d))
-		return ::Ellipse(BY_GDI(*d), x1, y1, x2, y2);
+		return 0;
+	if(!d->Drawable())
+		return FALSE;
 	Shape(*d, Sorted(x1, y1, x2, y2), -1, -1);
 	return TRUE;
 }
@@ -1415,16 +1440,28 @@ BOOL WINAPI QS_Ellipse(HDC dc, int x1, int y1, int x2, int y2)
 BOOL WINAPI QS_Arc(HDC dc, int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4)
 {
 	DrawContext *d = ContextOf(dc);
-	return ::Arc(d ? static_cast<HDC>(BY_GDI(*d)) : dc, x1, y1, x2, y2, x3, y3, x4, y4);
+	if(!d || !d->Drawable())
+		return FALSE;
+	const QRectF box(Sorted(x1, y1, x2 - 1, y2 - 1));
+	const auto angle = [&](int x, int y) { return qRadiansToDegrees(std::atan2((box.center().y() - y) * box.width(), (x - box.center().x()) * box.height())); };
+	const double from = angle(x3, y3);
+	double sweep = angle(x4, y4) - from;
+	if(sweep <= 0)
+		sweep += 360;   // против часовой стрелки
+	QPainterPath path;
+	path.arcMoveTo(box, from);
+	path.arcTo(box, from, sweep);
+	Curve(*d, path);
+	return TRUE;
 }
 
 COLORREF WINAPI QS_GetPixel(HDC dc, int x, int y)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::GetPixel(dc, x, y);
+		return 0;
 	if(!d->Drawable())
-		return ::GetPixel(BY_GDI(*d), x, y);
+		return CLR_INVALID;
 	const QPoint at = QPoint(x, y) + d->Shift();
 	return d->Clip().contains(at) ? ColorAt(d->Line(at.y())[at.x()]) : CLR_INVALID;
 }
@@ -1433,9 +1470,9 @@ COLORREF WINAPI QS_SetPixel(HDC dc, int x, int y, COLORREF color)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::SetPixel(dc, x, y, color);
+		return 0;
 	if(!d->Drawable())
-		return ::SetPixel(BY_GDI(*d), x, y, color);
+		return CLR_INVALID;
 	Fill(*d, QRect(QPoint(x, y) + d->Shift(), QSize(1, 1)), color);
 	return color;
 }
@@ -1449,20 +1486,59 @@ BOOL WINAPI QS_PatBlt(HDC dc, int x, int y, int width, int height, DWORD rop)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::PatBlt(dc, x, y, width, height, rop);
+		return 0;
+	if(!d->Drawable())
+		return FALSE;
 	const Brush brush = BrushOf(*d, d->s.brush);
-	const bool pattern = rop == PATCOPY || rop == PATINVERT;
-	if(!d->Drawable() || (pattern && !brush.solid) || (!pattern && rop != BLACKNESS && rop != WHITENESS && rop != DSTINVERT))
-		return ::PatBlt(BY_GDI(*d), x, y, width, height, rop);
 	const QRect place = Sorted(x, y, x + width, y + height).translated(d->Shift());
-	const quint32 color = Point(brush.color);
-	if(rop == PATINVERT)
-		Change(*d, place, [color](quint32 point, int, int) { return point ^ color; });
-	else if(rop == DSTINVERT)
-		Change(*d, place, [](quint32 point, int, int) { return ~point; });
+	if(rop == PATCOPY)
+		Paint(*d, place, brush);
+	else if(rop == BLACKNESS || rop == WHITENESS)
+		Fill(*d, place, rop == BLACKNESS ? 0 : RGB(255, 255, 255));
 	else
-		Fill(*d, place, rop == PATCOPY ? brush.color : rop == BLACKNESS ? 0 : RGB(255, 255, 255));
+		Change(*d, place, [&](quint32 old, int px, int py)
+		{
+			quint32 point = 0;
+			brush.At(px, py, point);
+			return Combined(rop, point, 0, old);
+		});
 	return TRUE;
+}
+
+// Часть чужой картинки в другом размере. Точки сглаживаются, только если об этом просили (HALFTONE)
+static QImage Resized(const DrawContext &from, const QRect &part, QSize size, bool smooth, bool flipX, bool flipY)
+{
+	QImage taken(part.size(), QImage::Format_ARGB32);
+	taken.fill(0);
+	const QRect have = part & from.Area();
+	for(int y = have.top(); y <= have.bottom(); y++)
+		std::copy_n(from.Line(y) + have.left(), have.width(), reinterpret_cast<quint32 *>(taken.scanLine(y - part.top())) + have.left() - part.left());
+	if(flipX || flipY)
+		taken = taken.flipped((flipX ? Qt::Horizontal : Qt::Orientations()) | (flipY ? Qt::Vertical : Qt::Orientations()));
+	if(smooth)
+		return taken.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32);
+	QImage result(size, QImage::Format_ARGB32);
+	for(int y = 0; y < size.height(); y++)
+	{
+		const auto *line = reinterpret_cast<const quint32 *>(taken.constScanLine(static_cast<int>((y * 2 + 1ll) * part.height() / (size.height() * 2ll))));
+		auto *to = reinterpret_cast<quint32 *>(result.scanLine(y));
+		for(int x = 0; x < size.width(); x++)
+			to[x] = line[(x * 2 + 1ll) * part.width() / (size.width() * 2ll)];
+	}
+	return result;
+}
+
+// Копирование с изменением размера: сначала картинка нужного размера, потом обычное копирование
+template<typename F>
+static BOOL Stretched(const DrawContext &d, int x, int y, int width, int height, const DrawContext &from, int sx, int sy, int swidth, int sheight, const F &copy)
+{
+	const QRect part = Sorted(sx, sy, sx + swidth, sy + sheight).translated(from.Shift()), place = Sorted(x, y, x + width, y + height);
+	if(part.isEmpty() || place.isEmpty() || !from.Drawable())
+		return FALSE;
+	QImage image = Resized(from, part, place.size(), d.s.stretch == HALFTONE, (width < 0) != (swidth < 0), (height < 0) != (sheight < 0));
+	DrawContext temporary;
+	temporary.SetPicture(image.bits(), image.bytesPerLine(), image.size());
+	return copy(place, temporary.handle);
 }
 
 // Место назначения по точкам, для которых в источнике есть картинка
@@ -1473,21 +1549,14 @@ BOOL WINAPI QS_BitBlt(HDC dc, int x, int y, int width, int height, HDC source, i
 	DrawContext *d = ContextOf(dc), *from = ContextOf(source);
 	if(!source)
 		return QS_PatBlt(dc, x, y, width, height, rop);
-	if(!d && !from)
-		return ::BitBlt(dc, x, y, width, height, source, sx, sy, rop);
-	if(!d || !from || !d->Drawable() || !from->Drawable() || width < 0 || height < 0 || (rop != SRCCOPY && rop != SRCAND && rop != SRCPAINT && rop != SRCINVERT && rop != NOTSRCCOPY))
-	{
-		const HDC to = d ? d->System(__func__) : dc, back = from ? from->System(__func__) : source;
-		const BOOL result = ::BitBlt(to, x, y, width, height, back, sx, sy, rop);
-		if(d)
-			d->Finish();
-		else
-			::GdiFlush();
-		return result;
-	}
+	if(!d || !from || !d->Drawable() || !from->Drawable())
+		return FALSE;
+	if(width < 0 || height < 0)
+		return Stretched(*d, x, y, width, height, *from, sx, sy, width, height, [&](const QRect &at, HDC taken) { return QS_BitBlt(dc, at.x(), at.y(), at.width(), at.height(), taken, 0, 0, rop); });
 	const QRect place = QRect(x, y, width, height).translated(d->Shift());
 	const QPoint delta = QPoint(sx, sy) + from->Shift() - place.topLeft();
 	const bool same = d == from;
+	const Brush brush = rop == SRCCOPY ? Brush() : BrushOf(*d, d->s.brush);
 	if(same && d->Clip().rectCount() > 1)
 	{
 		// Куски могли бы затереть друг другу источник
@@ -1517,7 +1586,15 @@ BOOL WINAPI QS_BitBlt(HDC dc, int x, int y, int width, int height, HDC source, i
 			case SRCAND: for(int k = 0; k < count; k++) to[k] = (to[k] & line[k]) | 0xFF000000u; break;
 			case SRCPAINT: for(int k = 0; k < count; k++) to[k] = to[k] | line[k] | 0xFF000000u; break;
 			case SRCINVERT: for(int k = 0; k < count; k++) to[k] = (to[k] ^ line[k]) | 0xFF000000u; break;
-			default: for(int k = 0; k < count; k++) to[k] = ~line[k] | 0xFF000000u; break;
+			case NOTSRCCOPY: for(int k = 0; k < count; k++) to[k] = ~line[k] | 0xFF000000u; break;
+			default:
+				for(int k = 0; k < count; k++)
+				{
+					quint32 point = 0;
+					brush.At(rect.left() + k, row, point);
+					to[k] = Combined(rop, point, line[k], to[k]) | 0xFF000000u;
+				}
+
 			}
 		}
 	});
@@ -1529,32 +1606,16 @@ BOOL WINAPI QS_StretchBlt(HDC dc, int x, int y, int width, int height, HDC sourc
 	if(width == swidth && height == sheight && width >= 0 && height >= 0)
 		return QS_BitBlt(dc, x, y, width, height, source, sx, sy, rop);
 	DrawContext *d = ContextOf(dc), *from = ContextOf(source);
-	if(!d && !from)
-		return ::StretchBlt(dc, x, y, width, height, source, sx, sy, swidth, sheight, rop);
-	const HDC to = d ? d->System(__func__) : dc, back = from ? from->System(__func__) : source;
-	const BOOL result = ::StretchBlt(to, x, y, width, height, back, sx, sy, swidth, sheight, rop);
-	if(d)
-		d->Finish();
-	else
-		::GdiFlush();
-	return result;
+	return d && from && Stretched(*d, x, y, width, height, *from, sx, sy, swidth, sheight, [&](const QRect &at, HDC taken) { return QS_BitBlt(dc, at.x(), at.y(), at.width(), at.height(), taken, 0, 0, rop); });
 }
 
 BOOL WINAPI QS_TransparentBlt(HDC dc, int x, int y, int width, int height, HDC source, int sx, int sy, int swidth, int sheight, UINT color)
 {
 	DrawContext *d = ContextOf(dc), *from = ContextOf(source);
-	if(!d && !from)
-		return ::TransparentBlt(dc, x, y, width, height, source, sx, sy, swidth, sheight, color);
-	if(!d || !from || !d->Drawable() || !from->Drawable() || width != swidth || height != sheight)
-	{
-		const HDC to = d ? d->System(__func__) : dc, back = from ? from->System(__func__) : source;
-		const BOOL result = ::TransparentBlt(to, x, y, width, height, back, sx, sy, swidth, sheight, color);
-		if(d)
-			d->Finish();
-		else
-			::GdiFlush();
-		return result;
-	}
+	if(!d || !from || !d->Drawable() || !from->Drawable())
+		return FALSE;
+	if(width != swidth || height != sheight)
+		return Stretched(*d, x, y, width, height, *from, sx, sy, swidth, sheight, [&](const QRect &at, HDC taken) { return QS_TransparentBlt(dc, at.x(), at.y(), at.width(), at.height(), taken, 0, 0, at.width(), at.height(), color); });
 	const QRect place = QRect(x, y, width, height).translated(d->Shift());
 	const QPoint delta = QPoint(sx, sy) + from->Shift() - place.topLeft();
 	const quint32 skip = Point(color);
@@ -1577,18 +1638,10 @@ BOOL WINAPI QS_TransparentBlt(HDC dc, int x, int y, int width, int height, HDC s
 BOOL WINAPI QS_AlphaBlend(HDC dc, int x, int y, int width, int height, HDC source, int sx, int sy, int swidth, int sheight, BLENDFUNCTION blend)
 {
 	DrawContext *d = ContextOf(dc), *from = ContextOf(source);
-	if(!d && !from)
-		return ::AlphaBlend(dc, x, y, width, height, source, sx, sy, swidth, sheight, blend);
-	if(!d || !from || !d->Drawable() || !from->Drawable() || width != swidth || height != sheight)
-	{
-		const HDC to = d ? d->System(__func__) : dc, back = from ? from->System(__func__) : source;
-		const BOOL result = ::AlphaBlend(to, x, y, width, height, back, sx, sy, swidth, sheight, blend);
-		if(d)
-			d->Finish();
-		else
-			::GdiFlush();
-		return result;
-	}
+	if(!d || !from || !d->Drawable() || !from->Drawable())
+		return FALSE;
+	if(width != swidth || height != sheight)
+		return Stretched(*d, x, y, width, height, *from, sx, sy, swidth, sheight, [&](const QRect &at, HDC taken) { return QS_AlphaBlend(dc, at.x(), at.y(), at.width(), at.height(), taken, 0, 0, at.width(), at.height(), blend); });
 	const QRect place = QRect(x, y, width, height).translated(d->Shift());
 	const QPoint delta = QPoint(sx, sy) + from->Shift() - place.topLeft();
 	const bool own = (blend.AlphaFormat & AC_SRC_ALPHA) != 0;
@@ -1610,15 +1663,23 @@ BOOL WINAPI QS_AlphaBlend(HDC dc, int x, int y, int width, int height, HDC sourc
 	return TRUE;
 }
 
-int WINAPI QS_SetDIBitsToDevice(HDC dc, int x, int y, DWORD width, DWORD height, int sx, int sy, UINT start, UINT lines, const void *bits, const BITMAPINFO *info, UINT usage)
+int WINAPI QS_SetDIBitsToDevice(HDC dc, int x, int y, DWORD width, DWORD height, int sx, int sy, UINT start, UINT lines, const void *bits, const BITMAPINFO *info, UINT)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::SetDIBitsToDevice(dc, x, y, width, height, sx, sy, start, lines, bits, info, usage);
+		return 0;
 	const BITMAPINFOHEADER &head = info->bmiHeader;
 	const int depth = head.biBitCount;
-	if(!d->Drawable() || usage != DIB_RGB_COLORS || head.biCompression != BI_RGB || (depth != 4 && depth != 8 && depth != 32) || start)
-		return ::SetDIBitsToDevice(BY_GDI(*d), x, y, width, height, sx, sy, start, lines, bits, info, usage);
+	if(!d->Drawable())
+		return 0;
+	if(head.biCompression != BI_RGB || (depth != 4 && depth != 8 && depth != 32) || start)
+	{
+		QImage image = ReadPicture(info, bits, start, lines);
+		DrawContext temporary;
+		temporary.SetPicture(image.bits(), image.bytesPerLine(), image.size());
+		const int row = head.biHeight > 0 ? image.height() + static_cast<int>(start) - sy - static_cast<int>(height) : sy - static_cast<int>(start);
+		return !image.isNull() && QS_BitBlt(dc, x, y, static_cast<int>(width), static_cast<int>(height), temporary.handle, sx, row, SRCCOPY) ? image.height() : 0;
+	}
 	std::array<quint32, 256> palette{};
 	if(depth <= 8)
 	{
@@ -1660,13 +1721,19 @@ int WINAPI QS_SetDIBitsToDevice(HDC dc, int x, int y, DWORD width, DWORD height,
 	return static_cast<int>(lines);
 }
 
-int WINAPI QS_StretchDIBits(HDC dc, int x, int y, int width, int height, int sx, int sy, int swidth, int sheight, const void *bits, const BITMAPINFO *info, UINT usage, DWORD rop)
+int WINAPI QS_StretchDIBits(HDC dc, int x, int y, int width, int height, int sx, int sy, int swidth, int sheight, const void *bits, const BITMAPINFO *info, UINT, DWORD rop)
 {
 	DrawContext *d = ContextOf(dc);
-	return ::StretchDIBits(d ? static_cast<HDC>(BY_GDI(*d)) : dc, x, y, width, height, sx, sy, swidth, sheight, bits, info, usage, rop);
+	const int high = std::abs(info->bmiHeader.biHeight);
+	QImage image = d ? ReadPicture(info, bits, 0, high) : QImage();
+	if(image.isNull())
+		return 0;
+	DrawContext temporary;
+	temporary.SetPicture(image.bits(), image.bytesPerLine(), image.size());
+	const int top = info->bmiHeader.biHeight > 0 ? high - sy - sheight : sy;
+	return QS_StretchBlt(dc, x, y, width, height, temporary.handle, sx, top, swidth, sheight, rop) ? high : 0;
 }
 
-// Значок из Windows — картинкой Qt
 static void PutIcon(DrawContext &d, const QImage &image, const QRect &place)
 {
 	if(image.isNull())
@@ -1677,54 +1744,59 @@ static void PutIcon(DrawContext &d, const QImage &image, const QRect &place)
 	d.Touch(place);
 }
 
-BOOL WINAPI QS_DrawIconEx(HDC dc, int x, int y, HICON icon, int width, int height, UINT frame, HBRUSH brush, UINT flags)
+BOOL WINAPI QS_DrawIconEx(HDC dc, int x, int y, HICON icon, int width, int height, UINT, HBRUSH, UINT)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::DrawIconEx(dc, x, y, icon, width, height, frame, brush, flags);
-	if(!d->Drawable() || brush || (flags & DI_NORMAL) != DI_NORMAL)
-		return ::DrawIconEx(BY_GDI(*d), x, y, icon, width, height, frame, brush, flags);
+		return 0;
 	const QImage image = ImageOf(icon);
+	if(!d->Drawable() || image.isNull())
+		return FALSE;
 	PutIcon(*d, image, QRect(QPoint(x, y) + d->Shift(), QSize(width ? width : image.width(), height ? height : image.height())));
 	return TRUE;
 }
 
-BOOL WINAPI QS_DrawIcon(HDC dc, int x, int y, HICON icon) { return ContextOf(dc) ? QS_DrawIconEx(dc, x, y, icon, ::GetSystemMetrics(SM_CXICON), ::GetSystemMetrics(SM_CYICON), 0, nullptr, DI_NORMAL) : ::DrawIcon(dc, x, y, icon); }
+BOOL WINAPI QS_DrawIcon(HDC dc, int x, int y, HICON icon) { return QS_DrawIconEx(dc, x, y, icon, QS_GetSystemMetrics(SM_CXICON), QS_GetSystemMetrics(SM_CYICON), 0, nullptr, DI_NORMAL); }
 
 BOOL WINAPI QS_ImageList_DrawEx(HIMAGELIST list, int index, HDC dc, int x, int y, int width, int height, COLORREF back, COLORREF fore, UINT style)
 {
 	DrawContext *d = ContextOf(dc);
-	if(!d)
-		return ::ImageList_DrawEx(list, index, dc, x, y, width, height, back, fore, style);
-	if(!d->Drawable() || width || height || (style & ~(ILD_TRANSPARENT | ILD_BLEND50)) || (!(style & ILD_TRANSPARENT) && back != CLR_NONE && ::ImageList_GetBkColor(list) != CLR_NONE))
-		return ::ImageList_DrawEx(list, index, BY_GDI(*d), x, y, width, height, back, fore, style);
+	const auto *source = Get<IconListObject>(list);
 	QImage image = ListImage(list, index);
-	if((style & ILD_BLEND50) && !image.isNull())
+	if(!d || !d->Drawable() || !source || image.isNull())
+		return FALSE;
+	if(back == CLR_DEFAULT)
+		back = source->back;
+	const QRect all(QPoint(x, y) + d->Shift(), source->size);
+	const QRect place(all.topLeft(), QSize(width ? std::min(width, all.width()) : all.width(), height ? std::min(height, all.height()) : all.height()));
+	if(!(style & ILD_TRANSPARENT) && back != CLR_NONE)
+		Fill(*d, place, back);
+	if(style & (ILD_BLEND25 | ILD_BLEND50))
 	{
 		// Наполовину цвет, наполовину значок; без цвета значок просвечивает
 		image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 		QPainter p(&image);
 		p.setCompositionMode(fore == CLR_NONE ? QPainter::CompositionMode_DestinationIn : QPainter::CompositionMode_SourceAtop);
-		QColor color = ColorOf(fore == CLR_DEFAULT ? ::GetSysColor(COLOR_HIGHLIGHT) : fore == CLR_NONE ? 0 : fore);
-		color.setAlpha(128);
+		QColor color = ColorOf(fore == CLR_DEFAULT ? qsGetSysColor(COLOR_HIGHLIGHT) : fore == CLR_NONE ? 0 : fore);
+		color.setAlpha(fore != CLR_NONE && (style & ILD_BLEND25) ? 64 : 128);
 		p.fillRect(image.rect(), color);
 	}
-	PutIcon(*d, image, QRect(QPoint(x, y) + d->Shift(), ListImageSize(list)));
+	const auto put = [&](const QImage &picture)
+	{
+		PutIcon(*d, place == all ? picture : picture.copy(QRect(QPoint(), place.size())), place);
+	};
+	put(image);
+	if(const UINT overlay = (style & ILD_OVERLAYMASK) >> 8; overlay && overlay < std::size(source->overlay))
+	{
+		if(const QImage over = ListImage(list, source->overlay[overlay]); !over.isNull())
+			put(over);
+	}
 	return TRUE;
 }
 
-BOOL WINAPI QS_ImageList_Draw(HIMAGELIST list, int index, HDC dc, int x, int y, UINT style) { return ContextOf(dc) ? QS_ImageList_DrawEx(list, index, dc, x, y, 0, 0, CLR_DEFAULT, CLR_DEFAULT, style) : ::ImageList_Draw(list, index, dc, x, y, style); }
+BOOL WINAPI QS_ImageList_Draw(HIMAGELIST list, int index, HDC dc, int x, int y, UINT style) { return QS_ImageList_DrawEx(list, index, dc, x, y, 0, 0, CLR_DEFAULT, CLR_DEFAULT, style); }
 
-BOOL WINAPI QS_ImageList_DrawIndirect(IMAGELISTDRAWPARAMS *params)
-{
-	DrawContext *d = ContextOf(params->hdcDst);
-	if(!d)
-		return ::ImageList_DrawIndirect(params);
-	IMAGELISTDRAWPARAMS copy = *params;
-	const ByGdi system(*d, __func__);
-	copy.hdcDst = system;
-	return ::ImageList_DrawIndirect(&copy);
-}
+BOOL WINAPI QS_ImageList_DrawIndirect(IMAGELISTDRAWPARAMS *params) { return QS_ImageList_DrawEx(params->himl, params->i, params->hdcDst, params->x, params->y, params->cx, params->cy, params->rgbBk, params->rgbFg, params->fStyle); }
 
 /////////////////////////////////////////////////////////////////////////////
 // Text
@@ -1733,21 +1805,21 @@ int WINAPI QS_DrawText(HDC dc, LPCWSTR text, int length, LPRECT rect, UINT flags
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::DrawTextW(dc, text, length, rect, flags);
+		return 0;
 	if(!text || !rect)
 		return 0;
-	if(!d->Drawable() && !(flags & DT_CALCRECT))
-		return ::DrawTextW(BY_GDI(*d), text, length, rect, flags);
-	return DrawTextIn(*d, text, length < 0 ? ::lstrlenW(text) : length, *rect, flags);
+	RECT unused = *rect;
+	const bool measure = !d->Drawable() && !(flags & DT_CALCRECT);
+	return DrawTextIn(*d, text, length < 0 ? ::lstrlenW(text) : length, measure ? unused : *rect, measure ? flags | DT_CALCRECT : flags);
 }
 
 BOOL WINAPI QS_ExtTextOut(HDC dc, int x, int y, UINT options, const RECT *rect, LPCWSTR text, UINT length, const INT *dx)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::ExtTextOutW(dc, x, y, options, rect, text, length, dx);
+		return 0;
 	if(!d->Drawable())
-		return ::ExtTextOutW(BY_GDI(*d), x, y, options, rect, text, length, dx);
+		return FALSE;
 	const QPoint shift = d->Shift();
 	if((options & ETO_OPAQUE) && rect)
 		Fill(*d, Sorted(rect->left, rect->top, rect->right, rect->bottom).translated(shift), d->s.back);
@@ -1790,13 +1862,13 @@ BOOL WINAPI QS_ExtTextOut(HDC dc, int x, int y, UINT options, const RECT *rect, 
 	return TRUE;
 }
 
-BOOL WINAPI QS_TextOut(HDC dc, int x, int y, LPCWSTR text, int length) { return ContextOf(dc) ? QS_ExtTextOut(dc, x, y, 0, nullptr, text, static_cast<UINT>(length), nullptr) : ::TextOutW(dc, x, y, text, length); }
+BOOL WINAPI QS_TextOut(HDC dc, int x, int y, LPCWSTR text, int length) { return ContextOf(dc) ? QS_ExtTextOut(dc, x, y, 0, nullptr, text, static_cast<UINT>(length), nullptr) : 0; }
 
 BOOL WINAPI QS_GetTextExtentPoint32(HDC dc, LPCWSTR text, int length, LPSIZE size)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::GetTextExtentPoint32W(dc, text, length, size);
+		return 0;
 	FontFace &face = Face(*d);
 	*size = {TextWidth(face, text, length), face.height};
 	return TRUE;
@@ -1806,7 +1878,7 @@ BOOL WINAPI QS_GetTextMetrics(HDC dc, LPTEXTMETRICW metrics)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::GetTextMetricsW(dc, metrics);
+		return 0;
 	*metrics = Face(*d).system;
 	return TRUE;
 }
@@ -1815,19 +1887,18 @@ int WINAPI QS_GetTextFace(HDC dc, int size, LPWSTR name)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::GetTextFaceW(dc, size, name);
-	const HDC measure = MeasureDC();
-	const HGDIOBJ old = ::SelectObject(measure, d->s.font);
-	const int result = ::GetTextFaceW(measure, size, name);
-	::SelectObject(measure, old);
-	return result;
+		return 0;
+	const std::wstring family = WS(Face(*d).family);
+	if(name && size > 0)
+		::lstrcpynW(name, family.c_str(), size);
+	return static_cast<int>(name ? std::min<size_t>(family.size(), std::max(size - 1, 0)) : family.size() + 1);
 }
 
 BOOL WINAPI QS_GetCharWidth32(HDC dc, UINT first, UINT last, LPINT widths)
 {
 	DrawContext *d = ContextOf(dc);
 	if(!d)
-		return ::GetCharWidth32W(dc, first, last, widths);
+		return 0;
 	for(UINT c = first; c <= last; c++)
 		*widths++ = LetterWidth(Face(*d), static_cast<wchar_t>(c));
 	return TRUE;
@@ -1843,7 +1914,7 @@ static std::wstring Wide(LPCSTR text, int length)
 int WINAPI QS_DrawTextA(HDC dc, LPCSTR text, int length, LPRECT rect, UINT flags)
 {
 	if(!ContextOf(dc))
-		return ::DrawTextA(dc, text, length, rect, flags);
+		return 0;
 	const std::wstring wide = Wide(text, length < 0 ? ::lstrlenA(text) : length);
 	return QS_DrawText(dc, wide.c_str(), static_cast<int>(wide.size()), rect, flags);
 }
@@ -1851,7 +1922,7 @@ int WINAPI QS_DrawTextA(HDC dc, LPCSTR text, int length, LPRECT rect, UINT flags
 BOOL WINAPI QS_ExtTextOutA(HDC dc, int x, int y, UINT options, const RECT *rect, LPCSTR text, UINT length, const INT *dx)
 {
 	if(!ContextOf(dc))
-		return ::ExtTextOutA(dc, x, y, options, rect, text, length, dx);
+		return 0;
 	const std::wstring wide = Wide(text, static_cast<int>(length));
 	return QS_ExtTextOut(dc, x, y, options, rect, wide.c_str(), static_cast<UINT>(wide.size()), dx);
 }
@@ -1859,7 +1930,7 @@ BOOL WINAPI QS_ExtTextOutA(HDC dc, int x, int y, UINT options, const RECT *rect,
 BOOL WINAPI QS_GetTextExtentPoint32A(HDC dc, LPCSTR text, int length, LPSIZE size)
 {
 	if(!ContextOf(dc))
-		return ::GetTextExtentPoint32A(dc, text, length, size);
+		return 0;
 	const std::wstring wide = Wide(text, length);
 	return QS_GetTextExtentPoint32(dc, wide.c_str(), static_cast<int>(wide.size()), size);
 }

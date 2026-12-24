@@ -107,10 +107,10 @@ ItemTemplate ReadItem(Reader &in, bool extended)
 void BaseUnits(HFONT font, int &baseX, int &baseY)
 {
 	const HDC dc = MeasureDC();
-	const HGDIOBJ old = ::SelectObject(dc, font ? font : ::GetStockObject(SYSTEM_FONT));
+	const HGDIOBJ old = QS_SelectObject(dc, font ? font : QS_GetStockObject(SYSTEM_FONT));
 	TEXTMETRICW metrics{};
-	::GetTextMetricsW(dc, &metrics);
-	::SelectObject(dc, old);
+	QS_GetTextMetrics(dc, &metrics);
+	QS_SelectObject(dc, old);
 	baseX = BaseWidth(font);
 	baseY = metrics.tmHeight;
 }
@@ -144,11 +144,11 @@ void Rescale(Win &win, DialogData &data)
 	if(before && own != win.props.end() && own->second == before)
 	{
 		LOGFONTW log{};
-		::GetObjectW(before, sizeof(log), &log);
+		QS_GetObject(before, sizeof(log), &log);
 		// Размер в пунктах точнее, чем уже округлённый до точек экрана
 		const auto points = win.props.find(L"qsPoints");
 		log.lfHeight = (points != win.props.end() && points->second) ? -::MulDiv(static_cast<int>(reinterpret_cast<INT_PTR>(points->second)), dpi, 72) : ::MulDiv(log.lfHeight, dpi, data.dpi);
-		font = ::CreateFontIndirectW(&log);
+		font = QS_CreateFontIndirect(&log);
 		BaseUnits(font, baseX, baseY);
 		own->second = font;
 	}
@@ -167,7 +167,7 @@ void Rescale(Win &win, DialogData &data)
 	}
 	win.before = QSize(::MulDiv(win.before.width(), baseX, oldX), ::MulDiv(win.before.height(), baseY, oldY));
 	if(font)
-		::DeleteObject(before);
+		QS_DeleteObject(before);
 }
 
 }  // namespace
@@ -218,7 +218,7 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 			face = L"MS Shell Dlg 2";
 		::lstrcpynW(log.lfFaceName, face.c_str(), LF_FACESIZE);
 		log.lfHeight = -::MulDiv(points, Dpi(), 72);
-		font = ::CreateFontIndirectW(&log);
+		font = QS_CreateFontIndirect(&log);
 	}
 	int baseX = 0, baseY = 0;
 	BaseUnits(font, baseX, baseY);
@@ -289,7 +289,7 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 	if(!data)
 	{
 		if(font)
-			::DeleteObject(font);
+			QS_DeleteObject(font);
 		if(win)
 			QS_DestroyWindow(wnd);
 		return nullptr;
@@ -738,13 +738,13 @@ LRESULT WINAPI QS_DefDlgProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lPara
 		const auto brush = reinterpret_cast<HBRUSH>(Send(win, WM_CTLCOLORDLG, wParam, reinterpret_cast<LPARAM>(wnd)));
 		RECT clip{};
 		QS_GetClipBox(dc, &clip);
-		QS_FillRect(dc, &clip, brush ? brush : ::GetSysColorBrush(COLOR_3DFACE));
+		QS_FillRect(dc, &clip, brush ? brush : qsGetSysColorBrush(COLOR_3DFACE));
 		return 1;
 	}
 	case WM_NCDESTROY:
 		if(const auto font = win->props.find(L"qsOwnFont"); font != win->props.end())
 		{
-			::DeleteObject(font->second);
+			QS_DeleteObject(font->second);
 			win->props.erase(font);
 		}
 		win->font = nullptr;
@@ -1071,8 +1071,8 @@ int WINAPI QS_MessageBox(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type)
 	}
 	const DpiScope scope(ownerWin);
 	LOGFONTW log{};
-	::GetObjectW(FontFor(SystemFont::Message), sizeof(log), &log);
-	const HFONT font = ::CreateFontIndirectW(&log);
+	QS_GetObject(FontFor(SystemFont::Message), sizeof(log), &log);
+	const HFONT font = QS_CreateFontIndirect(&log);
 	const std::wstring message = text ? text : L"";
 	LPCWSTR iconID = nullptr;
 	switch(type & MB_ICONMASK)
@@ -1114,7 +1114,7 @@ int WINAPI QS_MessageBox(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type)
 	const HWND wnd = QS_CreateWindowEx(exStyle, L"#32770", caption ? caption : SystemText(IDABORT).c_str(), style, x, y, fullWidth, fullHeight, ownerWin ? ownerWin->hwnd : nullptr, nullptr, instance, nullptr);
 	if(!wnd)
 	{
-		::DeleteObject(font);
+		QS_DeleteObject(font);
 		return 0;
 	}
 	W(wnd)->props[L"qsOwnFont"] = font;
@@ -1128,7 +1128,7 @@ int WINAPI QS_MessageBox(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type)
 	if(iconID)
 	{
 		const HWND picture = QS_CreateWindowEx(0, WC_STATICW, L"", WS_CHILD | WS_VISIBLE | SS_ICON | SS_CENTERIMAGE, margin, margin, icon, icon, wnd, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(20)), instance, nullptr);
-		QS_SendMessage(picture, STM_SETICON, reinterpret_cast<WPARAM>(::LoadIconW(nullptr, iconID)), 0);
+		QS_SendMessage(picture, STM_SETICON, reinterpret_cast<WPARAM>(QS_LoadIcon(nullptr, iconID)), 0);
 	}
 	const HWND static_ = QS_CreateWindowEx(0, WC_STATICW, message.c_str(), WS_CHILD | WS_VISIBLE | SS_NOPREFIX, margin + icon + gap, margin + std::max(0, (body - label.height()) / 2), std::max(label.width() + Scale(4), width - margin * 2 - icon - gap), label.height() + Scale(2), wnd, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(0xFFFF)), instance, nullptr);
 	QS_SendMessage(static_, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);

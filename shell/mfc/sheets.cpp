@@ -152,6 +152,13 @@ CPropertyPage::CPropertyPage(UINT templateID, UINT captionID, DWORD) : CDialog(t
 		m_strCaption.LoadString(captionID);
 }
 
+CPropertyPage::~CPropertyPage()
+{
+	// Страницы могут исчезнуть раньше самого окна настроек
+	if(m_sheet != nullptr)
+		std::replace(m_sheet->m_pages.begin(), m_sheet->m_pages.end(), this, static_cast<CPropertyPage *>(nullptr));
+}
+
 CPropertySheet *CPropertyPage::GetParentSheet() const { return m_sheet; }
 
 void CPropertyPage::SetModified(BOOL changed)
@@ -210,7 +217,10 @@ CPropertySheet::~CPropertySheet()
 	if(m_hWnd != nullptr)
 		DestroyWindow();
 	for(CPropertyPage *page : m_pages)
-		page->m_sheet = nullptr;
+	{
+		if(page != nullptr)
+			page->m_sheet = nullptr;
+	}
 }
 
 void CPropertySheet::AddPage(CPropertyPage *page)

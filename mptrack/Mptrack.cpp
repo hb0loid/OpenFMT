@@ -79,6 +79,7 @@ AFX_INLINE UINT AFXAPI HashKey<CDocument*>(CDocument *key)
 #include <afxdatarecovery.h>
 #include <afxpriv.h>
 
+#ifndef OPENFMT_QT
 // GDI+
 #include <atlbase.h>
 #if MPT_MSVC_BEFORE(2019, 11)  // really < Windows 10 SDK 2104 (10.0.20348.0)
@@ -97,6 +98,7 @@ AFX_INLINE UINT AFXAPI HashKey<CDocument*>(CDocument *key)
 #undef min
 #undef max
 #endif
+#endif // !OPENFMT_QT
 
 #if MPT_COMPILER_MSVC
 #define _CRTDBG_MAP_ALLOC
@@ -1432,7 +1434,9 @@ BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 	// additionally, seed the C rand() PRNG, just in case any third party library calls rand()
 	mpt::crand::reseed(RandomDevice());
 
+#ifndef OPENFMT_QT
 	m_Gdiplus = std::make_unique<GdiplusRAII>();
+#endif
 
 	if(cmdInfo.m_noWine)
 	{
@@ -1874,7 +1878,9 @@ int CTrackApp::ExitInstanceImpl()
 		m_WineVersion.reset();
 	}
 
+#ifndef OPENFMT_QT
 	m_Gdiplus.reset();
+#endif
 
 	mpt::set_global_prng(nullptr);
 	m_PRNG.reset();
@@ -2017,7 +2023,11 @@ void CTrackApp::OnAppAbout()
 class CSplashScreen : public DialogBase
 {
 protected:
+#ifdef OPENFMT_QT
+	std::unique_ptr<RawGDIDIB> m_Image;
+#else
 	std::unique_ptr<Gdiplus::Image> m_Image;
+#endif
 
 public:
 	~CSplashScreen();
@@ -2035,6 +2045,14 @@ BEGIN_MESSAGE_MAP(CSplashScreen, DialogBase)
 	ON_WM_ERASEBKGND()
 END_MESSAGE_MAP()
 
+#ifdef OPENFMT_QT
+static int SplashWidth(const RawGDIDIB &image) { return image.Width(); }
+static int SplashHeight(const RawGDIDIB &image) { return image.Height(); }
+#else
+static int SplashWidth(Gdiplus::Image &image) { return image.GetWidth(); }
+static int SplashHeight(Gdiplus::Image &image) { return image.GetHeight(); }
+#endif
+
 static CSplashScreen *gpSplashScreen = nullptr;
 
 static DWORD64 gSplashScreenStartTime = 0;
@@ -2049,17 +2067,16 @@ CSplashScreen::~CSplashScreen()
 void CSplashScreen::OnPaint()
 {
 	CPaintDC dc(this);
-#ifdef OPENFMT_QT
-	Gdiplus::Graphics gfx(QS_SystemDC(dc));
-#else
-	Gdiplus::Graphics gfx(dc);
-#endif
-
 	CRect rect;
 	GetClientRect(&rect);
+#ifdef OPENFMT_QT
+	QS_DrawImage(dc, rect, reinterpret_cast<const DWORD *>(m_Image->Pixels().data()), m_Image->Width(), m_Image->Height());
+#else
+	Gdiplus::Graphics gfx(dc);
 	gfx.SetInterpolationMode(Gdiplus::InterpolationModeHighQuality);
 	gfx.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
 	gfx.DrawImage(m_Image.get(), 0, 0, rect.right, rect.bottom);
+#endif
 
 	DialogBase::OnPaint();
 }
@@ -2071,7 +2088,11 @@ BOOL CSplashScreen::OnInitDialog()
 
 	try
 	{
+#ifdef OPENFMT_QT
+		m_Image = LoadPixelImage(GetResource(MAKEINTRESOURCE(IDB_SPLASHNOFOLDFIN), _T("PNG")));
+#else
 		m_Image = GDIP::LoadPixelImage(GetResource(MAKEINTRESOURCE(IDB_SPLASHNOFOLDFIN), _T("PNG")));
+#endif
 	} catch(const bad_image &)
 	{
 		return FALSE;
@@ -2079,8 +2100,8 @@ BOOL CSplashScreen::OnInitDialog()
 
 	CRect rect;
 	GetWindowRect(&rect);
-	const int width = HighDPISupport::ScalePixels(m_Image->GetWidth(), m_hWnd) / 2;
-	const int height = HighDPISupport::ScalePixels(m_Image->GetHeight(), m_hWnd) / 2;
+	const int width = HighDPISupport::ScalePixels(SplashWidth(*m_Image), m_hWnd) / 2;
+	const int height = HighDPISupport::ScalePixels(SplashHeight(*m_Image), m_hWnd) / 2;
 	SetWindowPos(nullptr,
 		rect.left - ((width - rect.Width()) / 2),
 		rect.top - ((height - rect.Height()) / 2),

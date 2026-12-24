@@ -24,7 +24,7 @@ constexpr UINT NoClientSize = 0x0800, NoClientMove = 0x1000;
 HBRUSH BrushOf(HBRUSH brush)
 {
 	const UINT_PTR value = reinterpret_cast<UINT_PTR>(brush);
-	return (value > 0 && value <= COLOR_MENUBAR + 1) ? ::GetSysColorBrush(static_cast<int>(value) - 1) : brush;
+	return (value > 0 && value <= COLOR_MENUBAR + 1) ? qsGetSysColorBrush(static_cast<int>(value) - 1) : brush;
 }
 
 QMargins FrameMargins(const Win &win)
@@ -560,7 +560,7 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 		}
 		if(hit != HTCLIENT)
 		{
-			QS_SetCursor(::LoadCursorW(nullptr, IDC_ARROW));
+			QS_SetCursor(QS_LoadCursor(nullptr, IDC_ARROW));
 			return FALSE;
 		}
 		const Win *target = W(reinterpret_cast<HWND>(wParam));
@@ -646,19 +646,19 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 	case WM_CTLCOLORMSGBOX: case WM_CTLCOLORDLG: case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN:
 		if(win->page && Colors().page != Colors().face)
 		{
-			static const HBRUSH brush = ::CreateSolidBrush(RGB(Colors().page.red(), Colors().page.green(), Colors().page.blue()));
-			QS_SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
+			static const HBRUSH brush = QS_CreateSolidBrush(RGB(Colors().page.red(), Colors().page.green(), Colors().page.blue()));
+			QS_SetTextColor(reinterpret_cast<HDC>(wParam), qsGetSysColor(COLOR_WINDOWTEXT));
 			QS_SetBkMode(reinterpret_cast<HDC>(wParam), TRANSPARENT);
 			return reinterpret_cast<LRESULT>(brush);
 		}
-		QS_SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
-		QS_SetBkColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_3DFACE));
-		return reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_3DFACE));
+		QS_SetTextColor(reinterpret_cast<HDC>(wParam), qsGetSysColor(COLOR_WINDOWTEXT));
+		QS_SetBkColor(reinterpret_cast<HDC>(wParam), qsGetSysColor(COLOR_3DFACE));
+		return reinterpret_cast<LRESULT>(qsGetSysColorBrush(COLOR_3DFACE));
 	case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX:
-		QS_SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
-		QS_SetBkColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOW));
-		return reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_WINDOW));
-	case WM_CTLCOLORSCROLLBAR: return reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_SCROLLBAR));
+		QS_SetTextColor(reinterpret_cast<HDC>(wParam), qsGetSysColor(COLOR_WINDOWTEXT));
+		QS_SetBkColor(reinterpret_cast<HDC>(wParam), qsGetSysColor(COLOR_WINDOW));
+		return reinterpret_cast<LRESULT>(qsGetSysColorBrush(COLOR_WINDOW));
+	case WM_CTLCOLORSCROLLBAR: return reinterpret_cast<LRESULT>(qsGetSysColorBrush(COLOR_SCROLLBAR));
 	case WM_SHOWWINDOW:
 		return 0;
 	case WM_CANCELMODE:
@@ -725,7 +725,7 @@ HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes)
 {
 	if(IsFake(wnd) && classes && !::lstrcmpiW(classes, L"Button"))
 		return ButtonTheme;
-	return ::OpenThemeData(IsFake(wnd) ? nullptr : wnd, classes);
+	return IsFake(wnd) ? nullptr : ::OpenThemeData(wnd, classes);
 }
 
 HRESULT WINAPI QS_CloseThemeData(HTHEME theme) { return theme == ButtonTheme ? S_OK : ::CloseThemeData(theme); }
@@ -738,10 +738,10 @@ HRESULT WINAPI QS_GetThemePartSize(HTHEME theme, HDC dc, int part, int state, LP
 	return S_OK;
 }
 
-HRESULT WINAPI QS_DrawThemeBackground(HTHEME theme, HDC dc, int part, int state, LPCRECT rect, LPCRECT clip)
+HRESULT WINAPI QS_DrawThemeBackground(HTHEME theme, HDC dc, int part, int state, LPCRECT rect, LPCRECT)
 {
 	if(theme != ButtonTheme)
-		return ::DrawThemeBackground(theme, QS_SystemDC(dc), part, state, rect, clip);
+		return E_NOTIMPL;
 	if(part != BP_CHECKBOX && part != BP_RADIOBUTTON)
 		return E_NOTIMPL;
 	const QRect place = Q(*rect);

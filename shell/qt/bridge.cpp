@@ -330,7 +330,6 @@ LRESULT Run(Request &request)
 	case OpTemplate: return Template(static_cast<int>(request.wParam));
 	case OpActive: Activate(W(reinterpret_cast<HWND>(request.wnd)), false, false); return 0;  // 0 — ушли в другую программу
 	case OpPicture:
-		DrawReport();
 	{
 		QWidget *widget = nullptr;
 		if(const Win *win = W(reinterpret_cast<HWND>(request.wnd)))

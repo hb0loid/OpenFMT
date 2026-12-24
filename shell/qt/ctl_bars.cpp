@@ -272,7 +272,7 @@ void FillFace(HDC dc)
 {
 	RECT rect{};
 	if(QS_GetClipBox(dc, &rect) != ERROR)
-		QS_FillRect(dc, &rect, ::GetSysColorBrush(COLOR_BTNFACE));
+		QS_FillRect(dc, &rect, qsGetSysColorBrush(COLOR_BTNFACE));
 }
 
 class ScrollControl : public Control
@@ -620,11 +620,11 @@ private:
 		{
 			known = size;
 			const HDC dc = MeasureDC();
-			const HFONT font = ::CreateFontW(size, 0, 0, 0, FW_NORMAL, 0, 0, 0, SYMBOL_CHARSET, 0, 0, 0, 0, L"Marlett");
-			const HGDIOBJ old = ::SelectObject(dc, font);
-			::GetCharWidth32W(dc, '6', '6', &width);
-			::SelectObject(dc, old);
-			::DeleteObject(font);
+			const HFONT font = QS_CreateFont(size, 0, 0, 0, FW_NORMAL, 0, 0, 0, SYMBOL_CHARSET, 0, 0, 0, 0, L"Marlett");
+			const HGDIOBJ old = QS_SelectObject(dc, font);
+			QS_GetCharWidth32(dc, '6', '6', &width);
+			QS_SelectObject(dc, old);
+			QS_DeleteObject(font);
 			width = std::max(width, 8);
 		}
 		return width;
@@ -2074,7 +2074,7 @@ public:
 		case WM_SIZE: Flow(); return 0;
 		case WM_GETDLGCODE: return DLGC_WANTCHARS;
 		case WM_SETCURSOR:
-			QS_SetCursor(::LoadCursorW(nullptr, At(CursorPos() - win.Origin()) >= 0 ? IDC_HAND : IDC_ARROW));
+			QS_SetCursor(QS_LoadCursor(nullptr, At(CursorPos() - win.Origin()) >= 0 ? IDC_HAND : IDC_ARROW));
 			return TRUE;
 		case WM_LBUTTONDOWN: m_down = At(Unpack(lParam)); return 0;
 		case WM_LBUTTONUP:

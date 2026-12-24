@@ -169,7 +169,7 @@ private:
 		{
 			ScratchDC scratch(rect.size());
 			RECT area{0, 0, rect.width(), rect.height()};
-			QS_FillRect(scratch.dc, &area, ::GetSysColorBrush(COLOR_MENU));
+			QS_FillRect(scratch.dc, &area, qsGetSysColorBrush(COLOR_MENU));
 			DRAWITEMSTRUCT item{};
 			item.CtlType = ODT_MENU;
 			item.itemID = id;
@@ -182,7 +182,7 @@ private:
 			const HGDIOBJ old = QS_SelectObject(scratch.dc, FontFor(SystemFont::Menu));
 			QS_SendMessage(session->wnd, WM_DRAWITEM, 0, reinterpret_cast<LPARAM>(&item));
 			QS_SelectObject(scratch.dc, old);
-			::GdiFlush();
+			QS_GdiFlush();
 			Blit(*p, rect.topLeft(), scratch.image, scratch.image.rect());
 		});
 		action.setProperty("qsDraw", QVariant::fromValue(static_cast<void *>(draw.get())));

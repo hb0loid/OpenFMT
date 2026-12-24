@@ -7,6 +7,7 @@
 
 #include "qs.h"
 #include "draw.h"
+#include <QtGui/QScreen>
 #include "theme.h"
 
 #include <algorithm>
@@ -144,7 +145,7 @@ HFONT FontFor(SystemFont which)
 		::SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi);
 		log = which == SystemFont::Menu ? metrics.lfMenuFont : which == SystemFont::Status ? metrics.lfStatusFont : metrics.lfMessageFont;
 	}
-	font = ::CreateFontIndirectW(&log);
+	font = QS_CreateFontIndirect(&log);
 	return font;
 }
 
@@ -257,11 +258,18 @@ BOOL WINAPI QS_SystemParametersInfo(UINT action, UINT param, PVOID data, UINT fl
 
 BOOL WINAPI QS_AdjustWindowRectEx(LPRECT rect, DWORD style, BOOL menu, DWORD exStyle) { return AddFrame(*rect, style, menu != FALSE, exStyle); }
 
-int WINAPI QS_GetDeviceCaps(HDC dc, int index)
+int WINAPI QS_GetDeviceCaps(HDC, int index)
 {
-	if(ContextOf(dc))
-		dc = MeasureDC();
-	if((index == LOGPIXELSX || index == LOGPIXELSY) && ::GetDeviceCaps(dc, TECHNOLOGY) == DT_RASDISPLAY)
-		return Dpi();
-	return ::GetDeviceCaps(dc, index);
+	const QScreen *screen = QGuiApplication::primaryScreen();
+	switch(index)
+	{
+	case LOGPIXELSX: case LOGPIXELSY: return Dpi();
+	case BITSPIXEL: return 32;
+	case PLANES: return 1;
+	case NUMCOLORS: return -1;
+	case TECHNOLOGY: return DT_RASDISPLAY;
+	case HORZRES: return screen ? screen->geometry().width() : 0;
+	case VERTRES: return screen ? screen->geometry().height() : 0;
+	default: return 0;
+	}
 }

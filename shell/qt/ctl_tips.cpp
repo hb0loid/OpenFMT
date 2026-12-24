@@ -187,7 +187,7 @@ public:
 		case WM_NCHITTEST: return (win.style & (TTS_BALLOON | TTS_CLOSE)) ? HTCLIENT : HTTRANSPARENT;
 		case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
 		case WM_SETCURSOR:
-			QS_SetCursor(::LoadCursorW(nullptr, m_linkRect.contains(CursorPos() - win.Origin()) ? IDC_HAND : IDC_ARROW));
+			QS_SetCursor(QS_LoadCursor(nullptr, m_linkRect.contains(CursorPos() - win.Origin()) ? IDC_HAND : IDC_ARROW));
 			return TRUE;
 		case WM_MOUSEMOVE: Refresh(); return 0;
 		case WM_LBUTTONUP:

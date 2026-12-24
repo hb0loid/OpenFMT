@@ -1452,7 +1452,7 @@ int WINAPI QS_SetWindowRgn(HWND wnd, HRGN region, BOOL redraw)
 			win->outer->clearMask();
 	}
 	if(region)
-		::DeleteObject(region);
+		QS_DeleteObject(region);
 	return 1;
 }
 

@@ -17,6 +17,7 @@ public:
 
 	CPropertyPage();
 	explicit CPropertyPage(UINT templateID, UINT captionID = 0, DWORD size = sizeof(PROPSHEETPAGE));
+	~CPropertyPage() override;
 	void CancelToClose() {}
 	void SetModified(BOOL changed = TRUE);
 	virtual BOOL OnSetActive();
@@ -70,6 +71,7 @@ public:
 	BOOL OnCmdMsg(UINT nID, int nCode, void *pExtra, AFX_CMDHANDLERINFO *pHandlerInfo) override;
 
 protected:
+	friend class CPropertyPage;
 	BOOL OnCommand(WPARAM wParam, LPARAM lParam) override;
 	BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT *result) override;
 	LRESULT HandleInitDialog(WPARAM wParam, LPARAM lParam);

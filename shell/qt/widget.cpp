@@ -7,6 +7,7 @@
 
 #include "qs.h"
 #include "draw.h"
+#include "objects.h"
 #include "theme.h"
 #include "widgets.h"
 
@@ -72,58 +73,29 @@ static void FreeCoveredLater()
 bool Canvas::Fit(QSize size)
 {
 	size = size.expandedTo(QSize(1, 1));
-	if(m_dc && size == m_size)
+	if(m_draw && size == m_size)
 		return true;
 	// Запас, чтобы окно, которое тянут за край, не пересоздавало картинку на каждый пиксель
 	const QSize have = m_image.size();
-	if(m_dc && size.width() <= have.width() && size.height() <= have.height() && have.width() - size.width() < 512 && have.height() - size.height() < 512)
+	if(!m_draw || size.width() > have.width() || size.height() > have.height() || have.width() - size.width() >= 512 || have.height() - size.height() >= 512)
 	{
-		m_size = size;
-		m_draw->SetPicture(m_image.bits(), m_image.bytesPerLine(), m_size, m_dc);
-		return true;
+		const QSize wanted = m_draw ? QSize((size.width() + 127) & ~127, (size.height() + 127) & ~127) : size;
+		QImage image(wanted, QImage::Format_RGB32);
+		if(image.isNull())
+			return m_draw != nullptr;
+		image.fill(Qt::black);
+		if(m_draw)
+			m_draw->Stop();
+		else
+			m_draw = std::make_unique<DrawContext>();   // контекст остаётся тем же, им может пользоваться программа
+		for(int y = 0; y < std::min(m_size.height(), wanted.height()); y++)
+			std::memcpy(image.scanLine(y), m_image.constScanLine(y), std::min(m_size.width(), wanted.width()) * sizeof(quint32));
+		m_image = std::move(image);
+		if(m_image.sizeInBytes() >= LargePicture)
+			FreeCoveredLater();
 	}
-	const QSize wanted = m_dc ? QSize((size.width() + 127) & ~127, (size.height() + 127) & ~127) : size;
-	BITMAPINFO info{};
-	info.bmiHeader.biSize = sizeof(info.bmiHeader);
-	info.bmiHeader.biWidth = wanted.width();
-	info.bmiHeader.biHeight = -wanted.height();
-	info.bmiHeader.biPlanes = 1;
-	info.bmiHeader.biBitCount = 32;
-	info.bmiHeader.biCompression = BI_RGB;
-	void *bits = nullptr;
-	const HBITMAP bitmap = ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-	if(!bitmap)
-		return m_dc != nullptr;
-	if(m_draw)
-		m_draw->Stop();
-	else
-		m_draw = std::make_unique<DrawContext>();
-	if(!m_dc)
-	{
-		m_dc = ::CreateCompatibleDC(nullptr);
-		m_old = ::SelectObject(m_dc, bitmap);
-	} else
-	{
-		// Старое содержимое переезжает; контекст остаётся тем же, им может пользоваться программа
-		const HDC from = ::CreateCompatibleDC(nullptr);
-		::SelectObject(m_dc, bitmap);
-		const HGDIOBJ old = ::SelectObject(from, m_bitmap);
-		const int saved = ::SaveDC(m_dc);
-		::SetViewportOrgEx(m_dc, 0, 0, nullptr);
-		::SetWindowOrgEx(m_dc, 0, 0, nullptr);
-		::SelectClipRgn(m_dc, nullptr);
-		::BitBlt(m_dc, 0, 0, std::min(m_size.width(), wanted.width()), std::min(m_size.height(), wanted.height()), from, 0, 0, SRCCOPY);
-		::RestoreDC(m_dc, saved);
-		::SelectObject(from, old);
-		::DeleteDC(from);
-		::DeleteObject(m_bitmap);
-	}
-	m_bitmap = bitmap;
-	m_image = QImage(static_cast<uchar *>(bits), wanted.width(), wanted.height(), wanted.width() * 4, QImage::Format_RGB32);
-	if(m_image.sizeInBytes() >= LargePicture)
-		FreeCoveredLater();
 	m_size = size;
-	m_draw->SetPicture(static_cast<uchar *>(bits), m_image.bytesPerLine(), m_size, m_dc);
+	m_draw->SetPicture(m_image.bits(), m_image.bytesPerLine(), m_size);
 	return true;
 }
 
@@ -133,7 +105,7 @@ HDC Canvas::Handle() const { return m_draw ? m_draw->handle : nullptr; }
 
 HDC Canvas::Begin()
 {
-	if(!m_dc)
+	if(!m_draw)
 		return nullptr;
 	// Вложенный контекст начинает с чистого листа, как новый
 	m_draw->saved.push_back(m_draw->s);
@@ -158,48 +130,22 @@ QRect Canvas::End()
 
 void Canvas::Free()
 {
-	if(!m_dc)
-		return;
 	m_draw.reset();
-	::SelectObject(m_dc, m_old);
-	::DeleteDC(m_dc);
 	m_image = QImage();
-	::DeleteObject(m_bitmap);
-	m_dc = nullptr;
-	m_bitmap = nullptr;
 	m_size = QSize();
 	m_saved.clear();
 }
 
-ScratchDC::ScratchDC(QSize size)
+ScratchDC::ScratchDC(QSize size) : image(size.expandedTo(QSize(1, 1)), QImage::Format_RGB32), m_draw(std::make_unique<DrawContext>())
 {
-	size = size.expandedTo(QSize(1, 1));
-	BITMAPINFO info{};
-	info.bmiHeader.biSize = sizeof(info.bmiHeader);
-	info.bmiHeader.biWidth = size.width();
-	info.bmiHeader.biHeight = -size.height();
-	info.bmiHeader.biPlanes = 1;
-	info.bmiHeader.biBitCount = 32;
-	void *bits = nullptr;
-	m_bitmap = ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-	system = ::CreateCompatibleDC(nullptr);
-	m_old = ::SelectObject(system, m_bitmap);
-	image = QImage(static_cast<uchar *>(bits), size.width(), size.height(), size.width() * 4, QImage::Format_RGB32);
-	m_draw = std::make_unique<DrawContext>();
-	m_draw->SetPicture(static_cast<uchar *>(bits), size.width() * 4, size, system);
+	image.fill(Qt::black);
+	m_draw->SetPicture(image.bits(), image.bytesPerLine(), image.size());
 	dc = m_draw->handle;
 }
 
-ScratchDC::~ScratchDC()
-{
-	image = QImage();
-	m_draw.reset();
-	::SelectObject(system, m_old);
-	::DeleteDC(system);
-	::DeleteObject(m_bitmap);
-}
+ScratchDC::~ScratchDC() = default;
 
-// GDI оставляет в байте прозрачности ноль, а Qt по нему решает, как сглаживать текст поверх
+// Программа сама пишет точки с нулём в байте прозрачности, а Qt по нему решает, как сглаживать текст поверх
 void Blit(QPainter &p, QPoint at, const QImage &image, const QRect &part)
 {
 	const QRect place = part & image.rect();
@@ -245,8 +191,8 @@ static void ShowCanvas(QPainter &p, const QImage &image, const QRegion &region)
 
 HDC MeasureDC()
 {
-	static ScratchDC *scratch = new ScratchDC(QSize(1, 1));
-	return scratch->system;
+	static thread_local DrawContext context;
+	return context.handle;
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -611,11 +557,11 @@ using namespace qs;
 HDC WINAPI QS_GetDC(HWND wnd)
 {
 	Win *win = W(wnd);
-	if(!win)
+	if(!win && wnd)
 		return IsFake(wnd) ? nullptr : ::GetDC(wnd);
-	if(!win->canvas.Valid() && (win->control || !win->Shown()))
+	if(!win || (!win->canvas.Valid() && (win->control || !win->Shown())))
 	{
-		// На элементах, которые рисует Qt, и в спрятанных окнах программа только измеряет текст
+		// На экране, на элементах, которые рисует Qt, и в спрятанных окнах программа только измеряет текст
 		static DrawContext *measure = new DrawContext;
 		const HDC dc = measure->handle;
 		lent.push_back({wnd, dc, false, false, true, QS_SaveDC(dc)});
@@ -661,9 +607,7 @@ int WINAPI QS_GetRandomRgn(HDC dc, HRGN region, INT code)
 		if(entry.dc != dc || code != SYSRGN || !win)
 			continue;
 		const QPoint origin = entry.frame ? win->OuterOrigin() : win->Origin();
-		const HRGN source = MakeRgn((entry.paint ? entry.region : QRegion(QRect(QPoint(), entry.frame ? win->rect.size() : win->client.size()))).translated(origin));
-		::CombineRgn(region, source, nullptr, RGN_COPY);
-		::DeleteObject(source);
+		SetRegion(region, (entry.paint ? entry.region : QRegion(QRect(QPoint(), entry.frame ? win->rect.size() : win->client.size()))).translated(origin));
 		return 1;
 	}
 	return ContextOf(dc) ? 0 : ::GetRandomRgn(dc, region, code);
@@ -728,7 +672,7 @@ HDC WINAPI QS_BeginPaint(HWND wnd, LPPAINTSTRUCT paint)
 	{
 		const HRGN clip = MakeRgn(region);
 		QS_SelectClipRgn(paint->hdc, clip);
-		::DeleteObject(clip);
+		QS_DeleteObject(clip);
 	}
 	paint->rcPaint = R(region.boundingRect());
 	if(region.isEmpty())
@@ -867,10 +811,7 @@ int WINAPI QS_GetUpdateRgn(HWND wnd, HRGN region, BOOL erase)
 	Win *win = W(wnd);
 	if(!win)
 		return IsFake(wnd) ? ERROR : ::GetUpdateRgn(wnd, region, erase);
-	const HRGN source = MakeRgn(win->update);
-	const int result = ::CombineRgn(region, source, nullptr, RGN_COPY);
-	::DeleteObject(source);
-	return result;
+	return SetRegion(region, win->update) ? RegionKind(win->update) : ERROR;
 }
 
 int WINAPI QS_ScrollWindowEx(HWND wnd, int dx, int dy, const RECT *rect, const RECT *clip, HRGN updateRegion, LPRECT updateRect, UINT flags)
@@ -881,7 +822,7 @@ int WINAPI QS_ScrollWindowEx(HWND wnd, int dx, int dy, const RECT *rect, const R
 	if(!dx && !dy)
 	{
 		if(updateRegion)
-			::SetRectRgn(updateRegion, 0, 0, 0, 0);
+			SetRegion(updateRegion, {});
 		if(updateRect)
 			*updateRect = {};
 		return NULLREGION;
@@ -921,11 +862,7 @@ int WINAPI QS_ScrollWindowEx(HWND wnd, int dx, int dy, const RECT *rect, const R
 	if(updateRect)
 		*updateRect = exposed.isEmpty() ? RECT{} : R(exposed.boundingRect());
 	if(updateRegion)
-	{
-		const HRGN region = MakeRgn(exposed);
-		::CombineRgn(updateRegion, region, nullptr, RGN_COPY);
-		::DeleteObject(region);
-	}
+		SetRegion(updateRegion, exposed);
 	return exposed.isEmpty() ? NULLREGION : (exposed.rectCount() == 1 ? SIMPLEREGION : COMPLEXREGION);
 }
 

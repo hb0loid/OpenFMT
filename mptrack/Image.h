@@ -62,6 +62,7 @@ public:
 };
 
 
+#ifndef OPENFMT_QT
 class GdiplusRAII
 {
 private:
@@ -122,10 +123,13 @@ namespace GDIP
 
 
 std::unique_ptr<RawGDIDIB> ToRawGDIDIB(Gdiplus::Bitmap &bitmap);
+#endif // !OPENFMT_QT
 
 bool CopyToCompatibleBitmap(CBitmap &dst, CDC &dc, const RawGDIDIB &src);
 
+#ifndef OPENFMT_QT
 bool CopyToCompatibleBitmap(CBitmap &dst, CDC &dc, Gdiplus::Image &src);
+#endif // !OPENFMT_QT
 
 std::unique_ptr<RawGDIDIB> LoadPixelImage(mpt::const_byte_span file, double scaling = 1.0, int spriteWidth = 0, int spriteHeight = 0);
 std::unique_ptr<RawGDIDIB> LoadPixelImage(FileReader file, double scaling = 1.0, int spriteWidth = 0, int spriteHeight = 0);

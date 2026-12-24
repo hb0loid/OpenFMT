@@ -186,7 +186,7 @@ public:
 		case WM_SETCURSOR:
 			if(Divider(Unpack(static_cast<LPARAM>(::GetMessagePos()))) >= 0 || m_drag >= 0)
 			{
-				QS_SetCursor(::LoadCursorW(nullptr, IDC_SIZEWE));
+				QS_SetCursor(QS_LoadCursor(nullptr, IDC_SIZEWE));
 				return TRUE;
 			}
 			break;
@@ -500,11 +500,11 @@ public:
 		}
 		case LVM_GETIMAGELIST: return reinterpret_cast<LRESULT>(wParam == LVSIL_STATE ? m_stateImages : m_images);
 		case LVM_SETBKCOLOR: m_back = static_cast<COLORREF>(lParam); Refresh(); return TRUE;
-		case LVM_GETBKCOLOR: return m_back == CLR_DEFAULT ? ::GetSysColor(COLOR_WINDOW) : m_back;
+		case LVM_GETBKCOLOR: return m_back == CLR_DEFAULT ? qsGetSysColor(COLOR_WINDOW) : m_back;
 		case LVM_SETTEXTCOLOR: m_text = static_cast<COLORREF>(lParam); Refresh(); return TRUE;
-		case LVM_GETTEXTCOLOR: return m_text == CLR_DEFAULT ? ::GetSysColor(COLOR_WINDOWTEXT) : m_text;
+		case LVM_GETTEXTCOLOR: return m_text == CLR_DEFAULT ? qsGetSysColor(COLOR_WINDOWTEXT) : m_text;
 		case LVM_SETTEXTBKCOLOR: m_textBack = static_cast<COLORREF>(lParam); Refresh(); return TRUE;
-		case LVM_GETTEXTBKCOLOR: return m_textBack == CLR_DEFAULT ? ::GetSysColor(COLOR_WINDOW) : m_textBack;
+		case LVM_GETTEXTBKCOLOR: return m_textBack == CLR_DEFAULT ? qsGetSysColor(COLOR_WINDOW) : m_textBack;
 
 		case LVM_GETITEMRECT:
 		{
@@ -1396,7 +1396,7 @@ private:
 			draw.nmcd.rc = R(column >= 0 ? CellRect(item, column) : RowRect(item));
 		}
 		if(cellFont)
-			QS_SelectObject(scratch->dc, *cellFont ? *cellFont : ::GetStockObject(DEFAULT_GUI_FONT));
+			QS_SelectObject(scratch->dc, *cellFont ? *cellFont : QS_GetStockObject(DEFAULT_GUI_FONT));
 		const DWORD result = static_cast<DWORD>(Notify(draw.nmcd.hdr, NM_CUSTOMDRAW));
 		if(cellFont)
 			*cellFont = static_cast<HFONT>(QS_GetCurrentObject(scratch->dc, OBJ_FONT));

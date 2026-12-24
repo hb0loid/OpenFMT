@@ -240,12 +240,6 @@ public:
 	int GetTextFace(CString &face) const;
 	DWORD GetLayout() const { return ::GetLayout(m_hDC); }
 
-	BOOL BeginPath() { return ::BeginPath(m_hDC); }
-	BOOL EndPath() { return ::EndPath(m_hDC); }
-	BOOL CloseFigure() { return ::CloseFigure(m_hDC); }
-	BOOL FillPath() { return ::FillPath(m_hDC); }
-	BOOL StrokePath() { return ::StrokePath(m_hDC); }
-	BOOL StrokeAndFillPath() { return ::StrokeAndFillPath(m_hDC); }
 
 	CPen *GetCurrentPen() const { return CPen::FromHandle(static_cast<HPEN>(::GetCurrentObject(m_hDC, OBJ_PEN))); }
 	CBrush *GetCurrentBrush() const { return CBrush::FromHandle(static_cast<HBRUSH>(::GetCurrentObject(m_hDC, OBJ_BRUSH))); }

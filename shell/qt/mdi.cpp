@@ -402,7 +402,7 @@ void RegisterMdi()
 	Class cls;
 	cls.name = L"MDIClient";
 	cls.proc = ClientProc;
-	cls.cursor = ::LoadCursorW(nullptr, IDC_ARROW);
+	cls.cursor = QS_LoadCursor(nullptr, IDC_ARROW);
 	cls.brush = reinterpret_cast<HBRUSH>(COLOR_APPWORKSPACE + 1);
 	AddClass(cls);
 }

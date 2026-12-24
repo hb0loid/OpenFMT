@@ -153,7 +153,9 @@ protected:
 	std::unique_ptr<mpt::random_device> m_RD;
 	std::unique_ptr<mpt::thread_safe_prng<mpt::default_prng>> m_PRNG;
 
+#ifndef OPENFMT_QT
 	std::unique_ptr<GdiplusRAII> m_Gdiplus;
+#endif
 
 	std::shared_ptr<mpt::OS::Wine::VersionContext> m_WineVersion;
 

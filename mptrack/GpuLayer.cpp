@@ -25,6 +25,9 @@
 #undef IsIconic
 #undef GetAncestor
 #define RegisterClass RegisterClassW
+#undef LoadCursor
+#undef LoadCursorW
+#define LoadCursor LoadCursorW
 #endif
 
 OPENMPT_NAMESPACE_BEGIN

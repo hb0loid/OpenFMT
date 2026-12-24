@@ -188,7 +188,7 @@ void ThemeTitle(Win &win)
 	const BOOL dark = Colors().dark;
 	::DwmSetWindowAttribute(native, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
 	// Заголовок того же цвета, что и окно; в светлой теме — как у всех
-	const COLORREF face = dark ? ::GetSysColor(COLOR_BTNFACE) : 0xFFFFFFFF, text = dark ? ::GetSysColor(COLOR_BTNTEXT) : 0xFFFFFFFF;
+	const COLORREF face = dark ? qsGetSysColor(COLOR_BTNFACE) : 0xFFFFFFFF, text = dark ? qsGetSysColor(COLOR_BTNTEXT) : 0xFFFFFFFF;
 	::DwmSetWindowAttribute(native, DWMWA_CAPTION_COLOR, &face, sizeof(face));
 	::DwmSetWindowAttribute(native, DWMWA_TEXT_COLOR, &text, sizeof(text));
 }
@@ -456,7 +456,9 @@ bool WINAPI QS_HookFunction(const char *name, void *hook, void **original)
 		{"SetDlgItemTextW", reinterpret_cast<void **>(&qsSetDlgItemText)},
 		{"SendMessageW", reinterpret_cast<void **>(&qsSendMessage)},
 		{"MessageBoxW", reinterpret_cast<void **>(&qsMessageBox)},
-		{"DrawTextW", reinterpret_cast<void **>(&qsDrawText)}};
+		{"DrawTextW", reinterpret_cast<void **>(&qsDrawText)},
+		{"GetSysColor", reinterpret_cast<void **>(&qsGetSysColor)},
+		{"GetSysColorBrush", reinterpret_cast<void **>(&qsGetSysColorBrush)}};
 	for(const auto &entry : table)
 	{
 		if(::lstrcmpA(entry.name, name))

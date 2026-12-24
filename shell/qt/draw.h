@@ -14,13 +14,15 @@
 namespace qs
 {
 
-// Шрифт вместе с мерками GDI
+// Шрифт вместе с мерками
 struct FontFace
 {
 	QFont font;
+	QString family;
 	std::unique_ptr<QFontMetrics> metrics;
 	int height = 0, ascent = 0;
 	TEXTMETRICW system{};
+	float sides[2] = {};                    // на сколько буквы выступают за свою ширину (меньше нуля — наружу)
 	std::array<qint16, 0x500> narrow;       // ширины частых букв, −1 — ещё не спрашивали
 	std::unordered_map<wchar_t, int> wide;  // и остальных
 };
@@ -47,20 +49,18 @@ public:
 	~DrawContext();
 	DrawContext(const DrawContext &) = delete;
 
-	// Картинка из 32-битных точек сверху вниз; system — контекст GDI, в котором выбрана она же
-	void SetPicture(uchar *bits, qsizetype stride, QSize size, HDC system);
+	// Картинка из 32-битных точек
+	void SetPicture(uchar *bits, qsizetype stride, QSize size);
 	void Reset();                    // настройки как у нового контекста
 	void Stop();                     // отпустить картинку: её покажут или удалят
 	QPoint Shift() const { return s.view - s.origin; }
 	const QRegion &Clip() const { return s.clipped ? s.clip : m_area; }
-	bool Drawable() const { return m_bits && !m_native; }
+	bool Drawable() const { return m_bits != nullptr; }
 	quint32 *Line(int y) const { return reinterpret_cast<quint32 *>(m_bits + y * m_stride); }
 	QRect Area() const { return m_size; }
 	void Touch(const QRect &place) { m_drawn |= place; }
 	QPainter &Painter();             // без сдвига и сглаживания, с обрезкой контекста
-	HDC System(const char *who);     // контекст GDI с теми же настройками: для того, что ещё не переведено
-
-	void Finish();                   // GDI закончил
+	void WriteBack();                // битмапу не из 32-битных точек — то, что нарисовано на копии
 
 	HDC handle = nullptr;
 	DrawState s;
@@ -76,15 +76,12 @@ private:
 	qsizetype m_stride = 0;
 	QRect m_size;
 	QRegion m_area;
-	bool m_native = false;           // точки не 32-битные: всё рисует GDI
-	HDC m_system = nullptr;
-	bool m_ownSystem = false;
+	QImage m_copy;                   // битмап не из 32-битных точек рисуется на копии
 	QImage m_image;
 	std::unique_ptr<QPainter> m_painter;
 	bool m_clipFresh = false;
 };
 
 DrawContext *ContextOf(HDC dc);
-void DrawReport();   // в проверках: что ещё рисует GDI
 
 }  // namespace qs
