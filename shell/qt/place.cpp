@@ -6,6 +6,7 @@
  */
 
 #include "qs.h"
+#include <QTimer>
 #include "widgets.h"
 
 #include <algorithm>
@@ -121,11 +122,73 @@ static void PlaceNative(const Win &win)
 		window->setGeometry(wanted);
 }
 
+// Часть рабочей области, которую не загородили окна, стоящие выше (например другая песня)
+static QRegion Uncovered(const Win &win)
+{
+	QRect own(QPoint(), win.client.size());
+	QRegion region(own);
+	QPoint origin;  // начало own в рабочей области уровня
+	for(const Win *level = &win; level->Child() && level->parent && !region.isEmpty(); level = level->parent)
+	{
+		const Win *parent = level->parent;
+		origin += level->rect.topLeft() + level->client.topLeft();
+		region &= QRect(-origin, parent->client.size());
+		for(const Win *above : parent->children)
+		{
+			if(above == level)
+				break;
+			// Элементы управления стоят рядом или обводят область рамкой
+			if(!above->Visible() || above->control || (above->exStyle & WS_EX_TRANSPARENT))
+				continue;
+			region -= above->rect.translated(-origin);
+		}
+	}
+	return region;
+}
+
+// Настоящее окно всегда поверх нарисованных, поэтому загороженную часть приходится вырезать самим
+static void ClipNatives()
+{
+	for(const HWND wnd : std::vector<HWND>(nativeAreas))
+	{
+		Win *win = W(wnd);
+		QWindow *window = win && win->area ? win->area->windowHandle() : nullptr;
+		if(!window || !win->Shown() || !win->area->isVisible())
+			continue;
+		const HWND native = reinterpret_cast<HWND>(window->winId());
+		const QRect whole(QPoint(), win->client.size());
+		const QRegion region = Uncovered(*win);
+		const bool wanted = !region.isEmpty(), visible = (::GetWindowLongPtrW(native, GWL_STYLE) & WS_VISIBLE) != 0;
+		if(wanted)
+		{
+			const QRegion mask = region == QRegion(whole) ? QRegion() : region;
+			if(window->mask() != mask)
+				window->setMask(mask);
+		}
+		if(wanted != visible)
+			::ShowWindow(native, wanted ? SW_SHOWNA : SW_HIDE);
+	}
+}
+
+// Окна переставляются по нескольку сразу; смотрим, когда всё встало на место
+static void ScheduleClip()
+{
+	static bool waiting = false;
+	if(nativeAreas.empty() || std::exchange(waiting, true))
+		return;
+	QTimer::singleShot(0, qApp, []
+	{
+		waiting = false;
+		ClipNatives();
+	});
+}
+
 void AddNativeArea(Win &win)
 {
 	if(std::find(nativeAreas.begin(), nativeAreas.end(), win.hwnd) == nativeAreas.end())
 		nativeAreas.push_back(win.hwnd);
 	PlaceNative(win);
+	ScheduleClip();
 }
 
 static void SyncNative(const Win &moved)
@@ -144,6 +207,8 @@ static void SyncNative(const Win &moved)
 		if(up)
 			PlaceNative(*win);
 	}
+	if(!moved.control)
+		ScheduleClip();
 }
 
 // Содержимое поля с тонкой рамкой закрыло бы её скруглённые углы: эти точки у него вырезаны
@@ -220,6 +285,8 @@ void SyncVisible(Win &win)
 	if(!win.outer)
 		return;
 	const bool visible = win.Visible();
+	if(!win.control)
+		ScheduleClip();
 	if(!visible || win.Child())
 	{
 		win.outer->setVisible(visible);
@@ -539,6 +606,7 @@ void Reorder(Win *win, HWND after)
 		if((static_cast<size_t>(old) == place && raised == win->raised) || !win->outer)
 			return;
 		Restack(*win);
+		ScheduleClip();
 		return;
 	}
 	auto &tops = G().tops;
