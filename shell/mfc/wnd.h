@@ -48,7 +48,7 @@ public:
 	BOOL Attach(HWND hWnd);
 	HWND Detach();
 	BOOL SubclassWindow(HWND hWnd);
-	BOOL SubclassDlgItem(UINT id, CWnd *parent) { return SubclassWindow(::GetDlgItem(parent->m_hWnd, id)); }
+	BOOL SubclassDlgItem(UINT id, CWnd *parent) { return SubclassWindow(::GetDlgItem(parent->GetSafeHwnd(), id)); }
 	HWND UnsubclassWindow();
 	virtual void PreSubclassWindow() {}
 
@@ -153,7 +153,7 @@ public:
 	CWnd *GetWindow(UINT command) const { return FromHandle(::GetWindow(m_hWnd, command)); }
 	CWnd *GetNextWindow(UINT command = GW_HWNDNEXT) const { return FromHandle(::GetWindow(m_hWnd, command)); }
 	CWnd *GetLastActivePopup() const { return FromHandle(::GetLastActivePopup(m_hWnd)); }
-	BOOL IsChild(const CWnd *wnd) const { return ::IsChild(m_hWnd, wnd->m_hWnd); }
+	BOOL IsChild(const CWnd *wnd) const { return ::IsChild(m_hWnd, wnd->GetSafeHwnd()); }
 	CWnd *ChildWindowFromPoint(POINT p) const { return FromHandle(::ChildWindowFromPoint(m_hWnd, p)); }
 	CWnd *ChildWindowFromPoint(POINT p, UINT flags) const { return FromHandle(::ChildWindowFromPointEx(m_hWnd, p, flags)); }
 	static CWnd *PASCAL WindowFromPoint(POINT p) { return FromHandle(::WindowFromPoint(p)); }
@@ -391,7 +391,7 @@ public:
 	void MapDialogRect(LPRECT rect) const { ::MapDialogRect(m_hWnd, rect); }
 	void NextDlgCtrl() const { ::SendMessage(m_hWnd, WM_NEXTDLGCTL, 0, 0); }
 	void PrevDlgCtrl() const { ::SendMessage(m_hWnd, WM_NEXTDLGCTL, 1, 0); }
-	void GotoDlgCtrl(CWnd *ctrl) { ::SendMessage(m_hWnd, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(ctrl->m_hWnd), TRUE); }
+	void GotoDlgCtrl(CWnd *ctrl) { ::SendMessage(m_hWnd, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(ctrl->GetSafeHwnd()), TRUE); }
 	DWORD GetDefID() const { return static_cast<DWORD>(::SendMessage(m_hWnd, DM_GETDEFID, 0, 0)); }
 	void SetDefID(UINT id) { ::SendMessage(m_hWnd, DM_SETDEFID, id, 0); }
 
@@ -953,6 +953,7 @@ public:
 	BOOL GetItemRect(int index, LPRECT rect) const { return static_cast<BOOL>(SendMessage(TB_GETITEMRECT, index, reinterpret_cast<LPARAM>(rect))); }
 	BOOL GetRect(int id, LPRECT rect) const { return static_cast<BOOL>(SendMessage(TB_GETRECT, id, reinterpret_cast<LPARAM>(rect))); }
 	void SetButtonStructSize(int size) { SendMessage(TB_BUTTONSTRUCTSIZE, size); }
+	CSize GetButtonSize() const { const auto size = ::SendMessage(m_hWnd, TB_GETBUTTONSIZE, 0, 0); return CSize(LOWORD(size), HIWORD(size)); }
 	BOOL SetButtonSize(CSize size) { return static_cast<BOOL>(SendMessage(TB_SETBUTTONSIZE, 0, MAKELPARAM(size.cx, size.cy))); }
 	BOOL SetBitmapSize(CSize size) { return static_cast<BOOL>(SendMessage(TB_SETBITMAPSIZE, 0, MAKELPARAM(size.cx, size.cy))); }
 	void AutoSize() { SendMessage(TB_AUTOSIZE); }

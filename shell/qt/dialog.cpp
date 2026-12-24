@@ -24,6 +24,7 @@ struct DialogData
 	HWND focus;
 	int def;
 	int baseX, baseY;
+	int dpi;
 };
 static_assert(offsetof(DialogData, proc) == DWLP_DLGPROC && offsetof(DialogData, user) == DWLP_USER);
 
@@ -128,11 +129,53 @@ constexpr const wchar_t *Predefined(WORD atom)
 	}
 }
 
+// Экран с другим разрешением: шрифт и элементы растут вместе с диалогом
+void Rescale(Win &win, DialogData &data)
+{
+	const int dpi = DpiOf(&win);
+	if(!data.dpi || dpi == data.dpi)
+		return;
+	const auto places = std::move(win.placesBefore);
+	win.placesBefore.clear();
+	const HFONT before = win.font;
+	HFONT font = nullptr;
+	int baseX = ::MulDiv(data.baseX, dpi, data.dpi), baseY = ::MulDiv(data.baseY, dpi, data.dpi);
+	const auto own = win.props.find(L"qsOwnFont");
+	if(before && own != win.props.end() && own->second == before)
+	{
+		LOGFONTW log{};
+		::GetObjectW(before, sizeof(log), &log);
+		// Размер в пунктах точнее, чем уже округлённый до точек экрана
+		const auto points = win.props.find(L"qsPoints");
+		log.lfHeight = (points != win.props.end() && points->second) ? -::MulDiv(static_cast<int>(reinterpret_cast<INT_PTR>(points->second)), dpi, 72) : ::MulDiv(log.lfHeight, dpi, data.dpi);
+		font = ::CreateFontIndirectW(&log);
+		BaseUnits(font, baseX, baseY);
+		own->second = font;
+	}
+	const int oldX = std::exchange(data.baseX, baseX), oldY = std::exchange(data.baseY, baseY);
+	data.dpi = dpi;
+	if(font)
+		Send(&win, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
+	for(const auto &[item, place] : places)
+	{
+		if(font && W(item) && reinterpret_cast<HFONT>(QS_SendMessage(item, WM_GETFONT, 0, 0)) == before)
+			QS_SendMessage(item, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
+		if(!W(item))
+			continue;
+		const int left = ::MulDiv(place.x(), baseX, oldX), top = ::MulDiv(place.y(), baseY, oldY);
+		QS_SetWindowPos(item, nullptr, left, top, ::MulDiv(place.x() + place.width(), baseX, oldX) - left, ::MulDiv(place.y() + place.height(), baseY, oldY) - top, SWP_NOZORDER | SWP_NOACTIVATE);
+	}
+	win.before = QSize(::MulDiv(win.before.width(), baseX, oldX), ::MulDiv(win.before.height(), baseY, oldY));
+	if(font)
+		::DeleteObject(before);
+}
+
 }  // namespace
 
 HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW source, HWND owner, DLGPROC proc, LPARAM param)
 {
 	Init();
+	const DpiScope scope(W(owner));
 	Reader in(source);
 	const bool extended = reinterpret_cast<const WORD *>(source)[1] == 0xFFFF;
 	DWORD style = 0, exStyle = 0;
@@ -153,10 +196,11 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 	WORD menuID = 0, classID = 0;
 	const std::wstring menuName = in.Name(menuID), className = in.Name(classID), caption = in.Text();
 	HFONT font = nullptr;
+	short points = 0;
 	if(style & DS_SETFONT)
 	{
 		LOGFONTW log{};
-		const short points = in.Short();
+		points = in.Short();
 		if(extended)
 		{
 			log.lfWeight = in.Word();
@@ -173,7 +217,7 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 		if((style & DS_SHELLFONT) == DS_SHELLFONT && ::lstrcmpiW(face.c_str(), L"MS Shell Dlg") == 0)
 			face = L"MS Shell Dlg 2";
 		::lstrcpynW(log.lfFaceName, face.c_str(), LF_FACESIZE);
-		log.lfHeight = -::MulDiv(points, static_cast<int>(::GetDpiForSystem()), 72);
+		log.lfHeight = -::MulDiv(points, Dpi(), 72);
 		font = ::CreateFontIndirectW(&log);
 	}
 	int baseX = 0, baseY = 0;
@@ -195,7 +239,7 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 		menu = ::LoadMenuW(instance, menuName.c_str());
 
 	RECT rect{0, 0, ::MulDiv(cx, baseX, 4), ::MulDiv(cy, baseY, 8)};
-	::AdjustWindowRectEx(&rect, style, menu != nullptr, exStyle);
+	AddFrame(rect, style, menu != nullptr, exStyle);
 	const int width = rect.right - rect.left, height = rect.bottom - rect.top;
 	POINT place{::MulDiv(x, baseX, 4), ::MulDiv(y, baseY, 8)};
 	Win *ownerWin = W(owner);
@@ -238,6 +282,9 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 		windowClass = className.c_str();
 	const HWND wnd = QS_CreateWindowEx(exStyle, windowClass, caption.c_str(), style & ~WS_VISIBLE, place.x, place.y, width, height, owner, menu, instance, nullptr);
 	Win *win = W(wnd);
+	// Класс, который завела программа, просит память только под свои три поля
+	if(win && win->extra.size() < sizeof(DialogData))
+		win->extra.resize(sizeof(DialogData));
 	DialogData *data = DataOf(win);
 	if(!data)
 	{
@@ -251,8 +298,10 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 	data->proc = proc;
 	data->baseX = baseX;
 	data->baseY = baseY;
+	data->dpi = Dpi();
 	win->font = font;
 	win->props[L"qsOwnFont"] = font;
+	win->props[L"qsPoints"] = reinterpret_cast<HANDLE>(static_cast<INT_PTR>(points));
 	if(font)
 		Send(win, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
 
@@ -293,6 +342,16 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 			QS_SendMessage(ctrl, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
 		if(QS_SendMessage(ctrl, WM_GETDLGCODE, 0, 0) & DLGC_DEFPUSHBUTTON)
 			data->def = static_cast<int>(item.id);
+	}
+
+	// Диалог размечен по экрану владельца, а попасть мог на соседний
+	if(const int real = DpiOf(win); !child && real != data->dpi)
+	{
+		win->dpi = data->dpi;
+		DpiChanging(*win);
+		RECT now{};
+		QS_GetWindowRect(wnd, &now);
+		DpiChanged(*win, real, now);
 	}
 
 	HWND focus = QS_GetNextDlgTabItem(wnd, nullptr, FALSE);
@@ -682,6 +741,23 @@ LRESULT WINAPI QS_DefDlgProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lPara
 		win->font = nullptr;
 		data->proc = nullptr;
 		return QS_DefWindowProc(wnd, message, wParam, lParam);
+	case WM_DPICHANGED:
+	{
+		const RECT place = *reinterpret_cast<const RECT *>(lParam);
+		Rescale(*win, *data);
+		if(!W(wnd))
+			return 0;
+		RECT rect{0, 0, win->before.width(), win->before.height()};
+		AddFrame(rect, win->style, win->menu != nullptr, win->exStyle);
+		QS_SetWindowPos(wnd, nullptr, place.left, place.top, rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
+		return 0;
+	}
+	case WM_DPICHANGED_AFTERPARENT:
+		Rescale(*win, *data);
+		// Программа могла разложить элементы сама, пока диалог ещё считал по-старому
+		if(W(wnd))
+			Send(win, WM_SIZE, SIZE_RESTORED, Pack(QPoint(win->client.width(), win->client.height())));
+		return 0;
 	case WM_SETFONT:
 		win->font = reinterpret_cast<HFONT>(wParam);
 		return 0;
@@ -984,9 +1060,10 @@ int WINAPI QS_MessageBox(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type)
 	case MB_CANCELTRYCONTINUE: add(IDCANCEL), add(IDTRYAGAIN), add(IDCONTINUE); break;
 	default: add(IDOK); break;
 	}
-	NONCLIENTMETRICSW metrics{sizeof(metrics)};
-	::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0);
-	const HFONT font = ::CreateFontIndirectW(&metrics.lfMessageFont);
+	const DpiScope scope(ownerWin);
+	LOGFONTW log{};
+	::GetObjectW(FontFor(SystemFont::Message), sizeof(log), &log);
+	const HFONT font = ::CreateFontIndirectW(&log);
 	const std::wstring message = text ? text : L"";
 	LPCWSTR iconID = nullptr;
 	switch(type & MB_ICONMASK)
@@ -1017,7 +1094,7 @@ int WINAPI QS_MessageBox(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type)
 		style |= WS_SYSMENU;
 	const DWORD exStyle = WS_EX_DLGMODALFRAME | ((type & (MB_TOPMOST | MB_SYSTEMMODAL)) ? WS_EX_TOPMOST : 0);
 	RECT rect{0, 0, width, height};
-	::AdjustWindowRectEx(&rect, style, FALSE, exStyle);
+	AddFrame(rect, style, false, exStyle);
 	const int fullWidth = rect.right - rect.left, fullHeight = rect.bottom - rect.top;
 	RECT over = monitor.rcWork;
 	if(ownerWin && ownerWin->Visible() && !(ownerWin->style & WS_MINIMIZE))
@@ -1031,6 +1108,10 @@ int WINAPI QS_MessageBox(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type)
 		::DeleteObject(font);
 		return 0;
 	}
+	W(wnd)->props[L"qsOwnFont"] = font;
+	DialogData &data = *DataOf(W(wnd));
+	BaseUnits(font, data.baseX, data.baseY);
+	data.dpi = Dpi();
 	BoxState state;
 	state.cancel = buttons.size() == 1 ? buttons[0].id : (closable ? IDCANCEL : 0);
 	QS_SetProp(wnd, L"qsBox", &state);
@@ -1089,7 +1170,6 @@ int WINAPI QS_MessageBox(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type)
 	}
 	if(QS_IsWindow(previous))
 		QS_SetActiveWindow(previous);
-	::DeleteObject(font);
 	if(quit)
 		QS_PostQuitMessage(static_cast<int>(msg.wParam));
 	return state.result;

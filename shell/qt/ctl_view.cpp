@@ -319,7 +319,7 @@ public:
 			const DWORD style = WS_CHILD | HDS_HORZ | HDS_FULLDRAG | ((win.style & LVS_NOSORTHEADER) ? 0 : HDS_BUTTONS) | ((win.style & LVS_NOCOLUMNHEADER) ? 0 : WS_VISIBLE);
 			m_header = QS_CreateWindowEx(WS_EX_NOPARENTNOTIFY, WC_HEADERW, nullptr, style, 0, 0, 0, 0, win.hwnd, nullptr, win.instance, nullptr);
 			Header &header = *Head();
-			font = header.font = ViewFont();
+			font = header.font = FontFor(SystemFont::Views);
 			header.clicked = [this](int column)
 			{
 				if(win.style & LVS_NOSORTHEADER)
@@ -1534,7 +1534,7 @@ public:
 	{
 		switch(message)
 		{
-		case WM_CREATE: font = ViewFont(); return 0;
+		case WM_CREATE: font = FontFor(SystemFont::Views); return 0;
 		case WM_GETDLGCODE: return DLGC_WANTARROWS | DLGC_WANTCHARS | (m_edit.edit ? DLGC_WANTALLKEYS : 0);
 		case WM_SETFONT:
 			Control::Proc(message, wParam, lParam);
@@ -1694,7 +1694,7 @@ public:
 				p.fillRect((win.style & TVS_FULLROWSELECT) ? row : label, drop || focused ? c.selection : (c.dark ? QColor(52, 57, 65) : QColor(217, 217, 217)));
 			const int left = LevelX(node);
 			if((win.style & TVS_HASBUTTONS) && HasChildren(node) && (Level(node) > 0 || (win.style & TVS_LINESATROOT)))
-				PaintChevron(p, QRect(left - Indent() + (Indent() - Scale(12)) / 2 + 1, y, Scale(12), height), (node->state & TVIS_EXPANDED) ? 0 : 3, c.dark ? QColor(150, 156, 166) : c.muted, Scale(7));
+				PaintChevron(p, QRect(left - Indent() + (Indent() - Scale(12)) / 2 + 1, y, Scale(12), height), (node->state & TVIS_EXPANDED) ? 0 : 3, c.dark ? c.arrow : c.muted, Scale(7));
 			if(m_images)
 			{
 				const QImage image = ListImage(m_images, node == m_selected ? node->selectedImage : node->image);
@@ -2218,7 +2218,7 @@ private:
 	{
 		if(!m_pressed || m_dragged || !(buttons & (MK_LBUTTON | MK_RBUTTON)))
 			return;
-		if(std::abs(point.x() - m_pressPoint.x()) < ::GetSystemMetrics(SM_CXDRAG) && std::abs(point.y() - m_pressPoint.y()) < ::GetSystemMetrics(SM_CYDRAG))
+		if(std::abs(point.x() - m_pressPoint.x()) < Metric(SM_CXDRAG) && std::abs(point.y() - m_pressPoint.y()) < Metric(SM_CYDRAG))
 			return;
 		m_dragged = true;
 		Node *node = std::exchange(m_pressed, nullptr);

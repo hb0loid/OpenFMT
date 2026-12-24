@@ -131,31 +131,6 @@ int BaseWidth(HFONT font)
 	return (extent.cx / 26 + 1) / 2;
 }
 
-HFONT ViewFont()
-{
-	static HFONT font = nullptr;
-	if(!font)
-	{
-		LOGFONTW log{};
-		::SystemParametersInfoW(SPI_GETICONTITLELOGFONT, sizeof(log), &log, 0);
-		font = ::CreateFontIndirectW(&log);
-	}
-	return font;
-}
-
-HFONT StatusFont()
-{
-	static HFONT font = nullptr;
-	if(!font)
-	{
-		NONCLIENTMETRICSW metrics{};
-		metrics.cbSize = sizeof(metrics);
-		::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0);
-		font = ::CreateFontIndirectW(&metrics.lfStatusFont);
-	}
-	return font;
-}
-
 FontLines LinesOf(const QFont &font)
 {
 	const auto found = KnownLines().find(font.key());
@@ -284,12 +259,6 @@ wchar_t MnemonicOf(const std::wstring &text)
 	return 0;
 }
 
-int Scale(int value)
-{
-	static const UINT dpi = ::GetDpiForSystem();
-	return ::MulDiv(value, dpi ? static_cast<int>(dpi) : 96, 96);
-}
-
 /////////////////////////////////////////////////////////////////////////////
 // Colours
 
@@ -331,6 +300,8 @@ const Palette &Colors()
 	// Полосу меню тёмная тема системному цвету не доверяет
 	c.menu = c.dark ? c.face : SysColor(COLOR_MENUBAR);
 	c.menuText = c.dark ? c.text : SysColor(COLOR_MENUTEXT);
+	c.page = c.dark ? c.face : QColor(249, 249, 249);
+	c.group = c.dark ? c.border : Mix(c.page, Qt::black, 13);
 	if(c.dark)
 	{
 		c.button = QColor(38, 41, 46);
@@ -341,6 +312,10 @@ const Palette &Colors()
 		c.accentHot = QColor(108, 142, 182);
 		c.track = QColor(50, 54, 60);
 		c.tick = QColor(66, 70, 78);
+		c.off = c.face;
+		c.offBorder = c.track;
+		c.arrow = QColor(150, 156, 166);
+		c.arrowOff = QColor(84, 89, 98);
 	} else
 	{
 		c.border = Mix(c.face, Qt::black, 28);
@@ -352,6 +327,10 @@ const Palette &Colors()
 		c.accentHot = QColor(26, 125, 212);
 		c.track = Mix(c.face, Qt::black, 18);
 		c.tick = Mix(c.face, Qt::black, 34);
+		c.off = c.page;
+		c.offBorder = Mix(c.page, Qt::black, 9);
+		c.arrow = QColor(84, 84, 84);
+		c.arrowOff = QColor(172, 172, 172);
 	}
 	return c;
 }
@@ -576,8 +555,9 @@ void FillPanel(QPainter &p, const QRect &rect, const QColor &fill, const QColor 
 	p.setPen(border.isValid() ? QPen(border) : Qt::NoPen);
 	p.setBrush(fill.isValid() ? QBrush(fill) : Qt::NoBrush);
 	const QRectF shape = QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5);
+	const qreal round = Scale(static_cast<qreal>(radius));
 	if(radius > 0)
-		p.drawRoundedRect(shape, radius, radius);
+		p.drawRoundedRect(shape, round, round);
 	else if(border.isValid())
 		p.drawRect(rect.adjusted(0, 0, -1, -1));
 	else
@@ -588,8 +568,8 @@ void FillPanel(QPainter &p, const QRect &rect, const QColor &fill, const QColor 
 void PaintButtonFace(QPainter &p, const QRect &rect, bool enabled, bool hot, bool pressed, bool strong)
 {
 	const Palette &c = Colors();
-	const QColor fill = !enabled ? (pressed ? Mix(c.face, c.buttonDown, 45) : c.face) : pressed ? c.buttonDown : hot ? c.buttonHot : c.button;
-	const QColor border = !enabled ? c.track : (strong || (pressed && !c.dark)) ? c.accent : (hot && c.dark) ? Mix(c.buttonBorder, c.accent, 40) : hot ? c.accent : c.buttonBorder;
+	const QColor fill = !enabled ? (pressed ? Mix(c.face, c.buttonDown, 45) : c.off) : pressed ? c.buttonDown : hot ? c.buttonHot : c.button;
+	const QColor border = !enabled ? c.offBorder : (strong || (pressed && !c.dark)) ? c.accent : (hot && c.dark) ? Mix(c.buttonBorder, c.accent, 40) : hot ? c.accent : c.buttonBorder;
 	FillPanel(p, rect, fill, border, 3);
 }
 
@@ -599,8 +579,8 @@ void PaintCheckMark(QPainter &p, const QRect &box, int state, bool radio, bool e
 {
 	const Palette &c = Colors();
 	const bool on = state != BST_UNCHECKED;
-	const QColor border = !enabled ? c.track : hot ? c.accentHot : (on ? c.accent : (c.dark ? QColor(88, 94, 104) : c.muted));
-	const QColor fill = !enabled ? (on ? c.track : c.face) : on && !(radio && !c.dark) ? (hot ? c.accentHot : c.accent) : c.field;
+	const QColor border = !enabled ? (c.dark ? c.track : c.arrowOff) : hot ? c.accentHot : (on ? c.accent : (c.dark ? QColor(88, 94, 104) : c.muted));
+	const QColor fill = !enabled ? (on ? c.track : c.off) : on && !(radio && !c.dark) ? (hot ? c.accentHot : c.accent) : c.field;
 	const QColor mark = !enabled ? c.muted : (c.dark ? QColor(240, 243, 247) : (radio ? c.accent : QColor(Qt::white)));
 	p.save();
 	p.setRenderHint(QPainter::Antialiasing);
@@ -619,7 +599,7 @@ void PaintCheckMark(QPainter &p, const QRect &box, int state, bool radio, bool e
 		}
 	} else
 	{
-		p.drawRoundedRect(shape, 2, 2);
+		p.drawRoundedRect(shape, Scale(2.0), Scale(2.0));
 		if(state == BST_CHECKED)
 		{
 			const qreal u = box.width() / 13.0;
@@ -640,7 +620,7 @@ void PaintCheckMark(QPainter &p, const QRect &box, int state, bool radio, bool e
 
 void PaintChevron(QPainter &p, const QRect &rect, int direction, const QColor &color, int size)
 {
-	const qreal half = size > 0 ? size / 2.0 : std::max(2.5, std::min(rect.width(), rect.height()) * 0.22);
+	const qreal half = size > 0 ? size / 2.0 : std::max(Scale(2.5), std::min(rect.width(), rect.height()) * 0.22);
 	const QPointF center = QRectF(rect).center();
 	QPolygonF line;
 	switch(direction)
@@ -652,7 +632,7 @@ void PaintChevron(QPainter &p, const QRect &rect, int direction, const QColor &c
 	}
 	p.save();
 	p.setRenderHint(QPainter::Antialiasing);
-	p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+	p.setPen(QPen(color, Scale(1.4), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 	p.setBrush(Qt::NoBrush);
 	p.drawPolyline(line);
 	p.restore();
@@ -739,7 +719,7 @@ public:
 			const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
 			const QFontMetrics metrics(widget ? widget->font() : QFont());
 			const int width = item ? metrics.size(Qt::TextSingleLine | Qt::TextShowMnemonic, item->text).width() : size.width();
-			return QSize(width + Scale(14), ::GetSystemMetrics(SM_CYMENU));
+			return QSize(width + Scale(14), Metric(SM_CYMENU));
 		}
 		return QProxyStyle::sizeFromContents(type, option, size, widget);
 	}
@@ -874,14 +854,9 @@ public:
 void InstallStyle()
 {
 	QApplication::setStyle(new Style);
-	NONCLIENTMETRICSW metrics{sizeof(metrics)};
-	::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0);
-	const HFONT menu = ::CreateFontIndirectW(&metrics.lfMenuFont), text = ::CreateFontIndirectW(&metrics.lfMessageFont);
-	QApplication::setFont(FontOf(text));
-	QApplication::setFont(FontOf(menu), "QMenu");
-	QApplication::setFont(FontOf(menu), "QMenuBar");
-	::DeleteObject(menu);
-	::DeleteObject(text);
+	QApplication::setFont(FontOf(FontFor(SystemFont::Message)));
+	QApplication::setFont(FontOf(FontFor(SystemFont::Menu)), "QMenu");
+	QApplication::setFont(FontOf(FontFor(SystemFont::Menu)), "QMenuBar");
 }
 
 }  // namespace qs

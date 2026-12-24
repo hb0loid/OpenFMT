@@ -40,8 +40,8 @@ void LimitTrackSize(Win &win)
 	if(win.Child() || !(win.style & WS_THICKFRAME) || !win.outer || !win.outer->windowHandle())
 		return;
 	MINMAXINFO info{};
-	info.ptMinTrackSize = {::GetSystemMetrics(SM_CXMINTRACK), ::GetSystemMetrics(SM_CYMINTRACK)};
-	info.ptMaxTrackSize = {::GetSystemMetrics(SM_CXMAXTRACK), ::GetSystemMetrics(SM_CYMAXTRACK)};
+	info.ptMinTrackSize = {Metric(SM_CXMINTRACK), Metric(SM_CYMINTRACK)};
+	info.ptMaxTrackSize = {Metric(SM_CXMAXTRACK), Metric(SM_CYMAXTRACK)};
 	info.ptMaxSize = info.ptMaxTrackSize;
 	Send(&win, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&info));
 	if(!win.outer)
@@ -722,11 +722,11 @@ void ChildState(Win *win, int command)
 	{
 		MINMAXINFO info{};
 		RECT area = R(QRect(QPoint(), win->parent->client.size()));
-		::AdjustWindowRectEx(&area, win->style, FALSE, win->exStyle);
+		AddFrame(area, win->style, false, win->exStyle);
 		info.ptMaxPosition = {area.left, area.top};
 		info.ptMaxSize = {area.right - area.left, area.bottom - area.top};
-		info.ptMinTrackSize = {::GetSystemMetrics(SM_CXMINTRACK), ::GetSystemMetrics(SM_CYMINTRACK)};
-		info.ptMaxTrackSize = {::GetSystemMetrics(SM_CXMAXTRACK), ::GetSystemMetrics(SM_CYMAXTRACK)};
+		info.ptMinTrackSize = {Metric(SM_CXMINTRACK), Metric(SM_CYMINTRACK)};
+		info.ptMaxTrackSize = {Metric(SM_CXMAXTRACK), Metric(SM_CYMAXTRACK)};
 		Send(win, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&info));
 		if(!W(wnd))
 			return;
@@ -734,7 +734,7 @@ void ChildState(Win *win, int command)
 	} else if(state & WS_MINIMIZE)
 	{
 		const QSize parent = win->parent->client.size();
-		rect = QRect(0, parent.height() - ::GetSystemMetrics(SM_CYMINIMIZED), ::GetSystemMetrics(SM_CXMINIMIZED), ::GetSystemMetrics(SM_CYMINIMIZED));
+		rect = QRect(0, parent.height() - Metric(SM_CYMINIMIZED), Metric(SM_CXMINIMIZED), Metric(SM_CYMINIMIZED));
 	}
 	QS_SetWindowPos(wnd, nullptr, rect.x(), rect.y(), rect.width(), rect.height(), SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | StateChanged);
 	if(!W(wnd))
@@ -850,11 +850,13 @@ BOOL WINAPI QS_GetWindowPlacement(HWND wnd, WINDOWPLACEMENT *placement)
 		{
 			placement->showCmd = command;
 			// Настоящее окно до первого показа ещё не знает своих места и размера
-			if(command == SW_SHOWNORMAL && QS_GetWindowRect(wnd, &placement->rcNormalPosition) && !(win->exStyle & WS_EX_TOOLWINDOW))
+			if(RECT place{}; command == SW_SHOWNORMAL && QS_GetWindowRect(wnd, &place))
 			{
 				MONITORINFO info{sizeof(info)};
-				if(::GetMonitorInfoW(::MonitorFromRect(&placement->rcNormalPosition, MONITOR_DEFAULTTONEAREST), &info))
-					::OffsetRect(&placement->rcNormalPosition, info.rcMonitor.left - info.rcWork.left, info.rcMonitor.top - info.rcWork.top);
+				place = SeenRect(place);
+				if(!(win->exStyle & WS_EX_TOOLWINDOW) && ::GetMonitorInfoW(::MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST), &info))
+					::OffsetRect(&place, info.rcMonitor.left - info.rcWork.left, info.rcMonitor.top - info.rcWork.top);
+				placement->rcNormalPosition = place;
 			}
 		}
 		return TRUE;
@@ -868,7 +870,9 @@ BOOL WINAPI QS_SetWindowPlacement(HWND wnd, const WINDOWPLACEMENT *placement)
 	Win *win = W(wnd);
 	if(!win)
 		return IsFake(wnd) ? FALSE : ::SetWindowPlacement(wnd, placement);
-	const QRect rect = Q(placement->rcNormalPosition);
+	const RECT place = win->Child() ? placement->rcNormalPosition : RealRect(placement->rcNormalPosition);
+	const QRect rect = Q(place);
+	const RealContext context;
 	if(win->Child())
 	{
 		if((win->style & (WS_MAXIMIZE | WS_MINIMIZE)) && placement->showCmd == SW_SHOWMAXIMIZED)
@@ -880,7 +884,7 @@ BOOL WINAPI QS_SetWindowPlacement(HWND wnd, const WINDOWPLACEMENT *placement)
 		// Координаты считаются от рабочей области экрана, а не от его угла
 		MONITORINFO info{};
 		info.cbSize = sizeof(info);
-		::GetMonitorInfoW(::MonitorFromRect(&placement->rcNormalPosition, MONITOR_DEFAULTTONEAREST), &info);
+		::GetMonitorInfoW(::MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST), &info);
 		const QPoint shift = (win->exStyle & WS_EX_TOOLWINDOW) ? QPoint() : QPoint(info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top);
 		QS_SetWindowPos(wnd, nullptr, rect.x() + shift.x(), rect.y() + shift.y(), rect.width(), rect.height(), SWP_NOZORDER | SWP_NOACTIVATE);
 	}
@@ -911,15 +915,6 @@ HMONITOR WINAPI QS_MonitorFromWindow(HWND wnd, DWORD flags)
 		return ::MonitorFromWindow(native, flags);
 	QS_GetWindowRect(wnd, &rect);
 	return ::MonitorFromRect(&rect, flags);
-}
-
-UINT WINAPI QS_GetDpiForWindow(HWND wnd)
-{
-	if(!IsFake(wnd))
-		return ::GetDpiForWindow(wnd);
-	Win *win = W(wnd);
-	HWND native = win ? win->Top()->Native() : nullptr;
-	return native ? ::GetDpiForWindow(native) : ::GetDpiForSystem();
 }
 
 /////////////////////////////////////////////////////////////////////////////

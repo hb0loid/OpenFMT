@@ -71,6 +71,7 @@ struct ShellDialogLayout
 		CMFCDynamicLayout::SizeSettings size;
 	};
 	CSize client;
+	CSize units;  // размер ста букв диалога: с ним растут и окно, и элементы, когда меняется масштаб экрана
 	std::vector<Item> items;
 };
 

@@ -602,7 +602,7 @@ protected:
 	CToolBarCtrl m_ctrl;  // то же окно под другим классом
 	CSize m_sizeButton, m_sizeImage;
 	BOOL m_bDelayedButtonLayout = TRUE;
-	int m_dropDownWidth = 0;
+	int m_dropDownWidth = 0, m_dropDownSize = 0;
 	LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 	DECLARE_MESSAGE_MAP()
 };
@@ -858,11 +858,11 @@ public:
 	HWND m_hWndMDIClient = nullptr;
 
 	BOOL LoadFrame(UINT resourceID, DWORD style = WS_OVERLAPPEDWINDOW | FWS_ADDTOTITLE, CWnd *parent = nullptr, CCreateContext *context = nullptr) override;
-	void MDIActivate(CWnd *wnd) { ::SendMessage(m_hWndMDIClient, WM_MDIACTIVATE, reinterpret_cast<WPARAM>(wnd->m_hWnd), 0); }
+	void MDIActivate(CWnd *wnd) { ::SendMessage(m_hWndMDIClient, WM_MDIACTIVATE, reinterpret_cast<WPARAM>(wnd->GetSafeHwnd()), 0); }
 	CMDIChildWnd *MDIGetActive(BOOL *maximized = nullptr) const;
 	void MDIIconArrange() { ::SendMessage(m_hWndMDIClient, WM_MDIICONARRANGE, 0, 0); }
-	void MDIMaximize(CWnd *wnd) { ::SendMessage(m_hWndMDIClient, WM_MDIMAXIMIZE, reinterpret_cast<WPARAM>(wnd->m_hWnd), 0); }
-	void MDIRestore(CWnd *wnd) { ::SendMessage(m_hWndMDIClient, WM_MDIRESTORE, reinterpret_cast<WPARAM>(wnd->m_hWnd), 0); }
+	void MDIMaximize(CWnd *wnd) { ::SendMessage(m_hWndMDIClient, WM_MDIMAXIMIZE, reinterpret_cast<WPARAM>(wnd->GetSafeHwnd()), 0); }
+	void MDIRestore(CWnd *wnd) { ::SendMessage(m_hWndMDIClient, WM_MDIRESTORE, reinterpret_cast<WPARAM>(wnd->GetSafeHwnd()), 0); }
 	void MDINext() { ::SendMessage(m_hWndMDIClient, WM_MDINEXT, 0, 0); }
 	void MDIPrev() { ::SendMessage(m_hWndMDIClient, WM_MDINEXT, 0, 1); }
 	void MDICascade(int type = 0) { ::SendMessage(m_hWndMDIClient, WM_MDICASCADE, type, 0); }

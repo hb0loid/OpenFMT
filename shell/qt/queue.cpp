@@ -123,6 +123,26 @@ protected:
 	}
 };
 
+// Всё, что Qt меряет и рисует сама, считается по экрану своего окна.
+// Пока виджет обрабатывает событие, удалять его нельзя.
+class App : public QApplication
+{
+public:
+	App(int &argc, char **argv) : QApplication(argc, argv) {}
+
+	bool notify(QObject *receiver, QEvent *event) override
+	{
+		if(!receiver->isWidgetType())
+			return QApplication::notify(receiver, event);
+		QWidget *widget = static_cast<QWidget *>(receiver);
+		const Handling handling(widget);
+		if(!G().mixedDpi)
+			return QApplication::notify(receiver, event);
+		const DpiScope scope(FromWidget(widget));
+		return QApplication::notify(receiver, event);
+	}
+};
+
 // Клавиши в настоящих окнах внутри наших (редакторы плагинов) тоже сначала видит программа
 class ForeignKeys : public QAbstractNativeEventFilter
 {
@@ -132,6 +152,26 @@ public:
 		if(type != "windows_generic_MSG")
 			return false;
 		MSG *msg = static_cast<MSG *>(message);
+		if(msg->message == WM_DPICHANGED)
+		{
+			for(Win *top : G().tops)
+			{
+				if(top->Native() != msg->hwnd)
+					continue;
+				DpiChanging(*top);
+				// Настоящее окно сперва подгонит Qt
+				QMetaObject::invokeMethod(G().pump, [wnd = top->hwnd]
+				{
+					Win *win = W(wnd);
+					const HWND native = win ? win->Native() : nullptr;
+					RECT place{};
+					if(native && ::GetWindowRect(native, &place))
+						DpiChanged(*win, NativeDpi(native), place);
+				}, Qt::QueuedConnection);
+				break;
+			}
+			return false;
+		}
 		if(msg->message >= WM_USER && msg->message < 0xC000)
 		{
 			// Своё сообщение, присланное настоящему окну: редактор плагина в чужом процессе знает только его
@@ -304,6 +344,8 @@ void Init()
 	done = true;
 	Shared &g = G();
 	g.thread = ::GetCurrentThreadId();
+	g.systemDpi = SystemDpi();
+	g.awareness = ::GetThreadDpiAwarenessContext();
 	qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
 	qputenv("QT_LOGGING_RULES", "qt.qpa.*=false");
 	static int argc = 3;
@@ -312,7 +354,7 @@ void Init()
 	QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
 	QCoreApplication::setAttribute(Qt::AA_CompressHighFrequencyEvents);
 	QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
-	new QApplication(argc, argv);
+	new App(argc, argv);
 	QGuiApplication::setQuitOnLastWindowClosed(false);
 	InstallStyle();
 	g.pump = new Pump;

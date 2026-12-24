@@ -965,8 +965,8 @@ void CViewPattern::DrawPatternFrame(CDC *pDC, bool gpu)
 		if (ypaint < rcClient.bottom)
 		{
 			int width = HighDPISupport::ScalePixels(1, m_hWnd);
-			rc.SetRect(0, ypaint, rcClient.right + 1, rcClient.bottom + 1);
-			if(width == 1)
+			rc.SetRect(0, ypaint, rcClient.right + width, rcClient.bottom + width);
+			if(width == 1 || DarkUI::Enabled())
 				DrawButtonRect(hdc, lineWidth, rc, _T(""));
 			else
 				DrawEdge(hdc, rc, EDGE_RAISED, BF_TOPLEFT | BF_MIDDLE);  // Prevent lower edge from being drawn

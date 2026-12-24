@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "state.h"
+#include <uxtheme.h>
 
 namespace
 {
@@ -188,6 +189,7 @@ BEGIN_MESSAGE_MAP(CPropertySheet, CWnd)
 	ON_WM_CLOSE()
 	ON_MESSAGE(WM_INITDIALOG, &CPropertySheet::HandleInitDialog)
 	ON_MESSAGE(WM_KICKIDLE, &CPropertySheet::OnKickIdle)
+	ON_MESSAGE(WM_DPICHANGED, &CPropertySheet::HandleDpiChanged)
 END_MESSAGE_MAP()
 
 CPropertySheet::CPropertySheet() : CPropertySheet(_T("")) {}
@@ -306,6 +308,18 @@ LRESULT CPropertySheet::HandleInitDialog(WPARAM, LPARAM)
 	return Default();  // внутри — процедура диалога, она вызывает OnInitDialog
 }
 
+LRESULT CPropertySheet::HandleDpiChanged(WPARAM, LPARAM)
+{
+	const LRESULT result = Default();
+	ArrangeControls();
+	for(const CPropertyPage *page : m_pages)
+	{
+		if(page->m_hWnd != nullptr)
+			::SetWindowPos(page->m_hWnd, nullptr, m_pageRect.left, m_pageRect.top, m_pageRect.Width(), m_pageRect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
+	}
+	return result;
+}
+
 void CPropertySheet::CreateControls()
 {
 	m_ok.SubclassDlgItem(IDOK, this);
@@ -314,7 +328,7 @@ void CPropertySheet::CreateControls()
 	m_tabs.SubclassDlgItem(TabControlID, this);
 
 	// Все страницы одного размера: по самой большой
-	CSize largest(0, 0);
+	m_pageSize = CSize(0, 0);
 	for(int i = 0; i < GetPageCount(); i++)
 	{
 		CPropertyPage &page = *m_pages[i];
@@ -322,13 +336,18 @@ void CPropertySheet::CreateControls()
 		std::vector<BYTE> data = LoadPageTemplate(page.m_lpszTemplateName);
 		CString caption;
 		const CSize size = PreparePage(data, &caption);
-		largest.cx = std::max(largest.cx, size.cx);
-		largest.cy = std::max(largest.cy, size.cy);
+		m_pageSize.cx = std::max(m_pageSize.cx, size.cx);
+		m_pageSize.cy = std::max(m_pageSize.cy, size.cy);
 		if(!page.m_strCaption.IsEmpty())
 			caption = page.m_strCaption;
 		m_tabs.InsertItem(i, caption);
 	}
-	CRect content(CPoint(0, 0), largest), margin(0, 0, 4, 4), button(0, 0, 50, 14);
+	ArrangeControls();
+}
+
+void CPropertySheet::ArrangeControls()
+{
+	CRect content(CPoint(0, 0), m_pageSize), margin(0, 0, 4, 4), button(0, 0, 50, 14);
 	::MapDialogRect(m_hWnd, content);
 	::MapDialogRect(m_hWnd, margin);
 	::MapDialogRect(m_hWnd, button);
@@ -387,6 +406,7 @@ bool CPropertySheet::CreatePage(CPropertyPage &page)
 	page.m_creating = false;
 	if(created == nullptr)
 		return false;
+	::EnableThemeDialogTexture(created, ETDT_ENABLETAB);
 	::SetWindowPos(created, nullptr, m_pageRect.left, m_pageRect.top, m_pageRect.Width(), m_pageRect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
 	return true;
 }

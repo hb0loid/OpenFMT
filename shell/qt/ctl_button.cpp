@@ -345,7 +345,7 @@ private:
 		p.save();
 		if(width)
 			p.setClipRegion(QRegion(rect) - QRect(Scale(8), 0, width + Scale(6), TextHeight()));
-		FillPanel(p, rect.adjusted(0, top, 0, 0), QColor(), c.border, 3);
+		FillPanel(p, rect.adjusted(0, top, 0, 0), QColor(), c.group, 3);
 		p.restore();
 		if(width)
 			DrawLabel(p, QRect(Scale(11), 0, width + 2, TextHeight()), win.text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, win.Enabled() ? given.text : c.muted);

@@ -242,6 +242,9 @@ public:
 	void SaveLastFocusItem(HWND hwnd);
 
 protected:
+	// Показывает из готовой картинки вида только эти столбцы: метки игры сдвигаются на каждый кадр, а остальное стоит на месте
+	void ShowColumns(HDC source, std::vector<int> &columns);
+
 	//{{AFX_MSG(CModScrollView)
 	afx_msg void OnDestroy();
 	afx_msg void OnSetFocus(CWnd *pOldWnd);

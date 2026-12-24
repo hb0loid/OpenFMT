@@ -2009,8 +2009,17 @@ LRESULT CViewSample::OnPlayerNotify(Notification *pnotify)
 	{
 		if(m_dwNotifyPos != pnotify->pos)
 		{
-			HDC hdc = ::GetDC(m_hWnd);
+			std::vector<int> columns;
+			const auto collect = [&]
+			{
+				for(const auto pos : m_dwNotifyPos)
+				{
+					if(pos != Notification::PosInvalid)
+						columns.push_back(SampleToScreen(pos));
+				}
+			};
 			DrawPositionMarks();	// Erase old marks...
+			collect();
 			m_dwNotifyPos = pnotify->pos;
 
 			if(m_nZoom != 0 && TrackerSettings::Instance().m_followSamplePlayCursor != FollowSamplePlayCursor::DoNotFollow)
@@ -2035,8 +2044,8 @@ LRESULT CViewSample::OnPlayerNotify(Notification *pnotify)
 			}
 
 			DrawPositionMarks();	// ...and draw new ones
-			BitBlt(hdc, m_rcClient.left, m_rcClient.top, m_rcClient.Width(), m_rcClient.Height(), m_offScreenDC, 0, 0, SRCCOPY);
-			::ReleaseDC(m_hWnd, hdc);
+			collect();
+			ShowColumns(m_offScreenDC, columns);
 		}
 	}
 	return 0;

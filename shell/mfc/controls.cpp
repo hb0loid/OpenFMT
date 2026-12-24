@@ -654,6 +654,12 @@ public:
 
 CWnd::CWnd() = default;
 
+static CSize DialogUnits(HWND dialog)
+{
+	CRect rect(0, 0, 400, 800);
+	return ::MapDialogRect(dialog, rect) ? rect.Size() : CSize(0, 0);
+}
+
 BOOL CWnd::EnableDynamicLayout(BOOL enable)
 {
 	m_layout.reset();
@@ -684,6 +690,7 @@ BOOL CWnd::LoadDynamicLayoutResource(LPCTSTR templateName)
 	}
 	EnableDynamicLayout();
 	m_layout->client = client.Size();
+	m_layout->units = DialogUnits(m_hWnd);
 	m_layout->items = std::move(items);
 	return TRUE;
 }
@@ -692,6 +699,16 @@ void CWnd::ResizeDynamicLayout()
 {
 	if(m_layout == nullptr || m_layout->items.empty() || IsIconic())
 		return;
+	const CSize units = DialogUnits(m_hWnd), before = m_layout->units;
+	if(units != before && units.cx > 0 && units.cy > 0 && before.cx > 0 && before.cy > 0)
+	{
+		const auto x = [&](LONG value) { return ::MulDiv(value, units.cx, before.cx); };
+		const auto y = [&](LONG value) { return ::MulDiv(value, units.cy, before.cy); };
+		m_layout->client = CSize(x(m_layout->client.cx), y(m_layout->client.cy));
+		for(auto &item : m_layout->items)
+			item.rect.SetRect(x(item.rect.left), y(item.rect.top), x(item.rect.right), y(item.rect.bottom));
+		m_layout->units = units;
+	}
 	CRect client;
 	GetClientRect(client);
 	// Меньше исходного размера элементы не сжимаются

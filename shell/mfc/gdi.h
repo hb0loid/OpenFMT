@@ -224,8 +224,8 @@ public:
 	BOOL PatBlt(int x, int y, int w, int h, DWORD rop) { return ::PatBlt(m_hDC, x, y, w, h, rop); }
 	BOOL BitBlt(int x, int y, int w, int h, CDC *src, int xs, int ys, DWORD rop) { return ::BitBlt(m_hDC, x, y, w, h, src ? src->m_hDC : nullptr, xs, ys, rop); }
 	BOOL StretchBlt(int x, int y, int w, int h, CDC *src, int xs, int ys, int ws, int hs, DWORD rop) { return ::StretchBlt(m_hDC, x, y, w, h, src ? src->m_hDC : nullptr, xs, ys, ws, hs, rop); }
-	BOOL TransparentBlt(int x, int y, int w, int h, CDC *src, int xs, int ys, int ws, int hs, UINT color) { return ::TransparentBlt(m_hDC, x, y, w, h, src->m_hDC, xs, ys, ws, hs, color); }
-	BOOL AlphaBlend(int x, int y, int w, int h, CDC *src, int xs, int ys, int ws, int hs, BLENDFUNCTION blend) { return ::AlphaBlend(m_hDC, x, y, w, h, src->m_hDC, xs, ys, ws, hs, blend); }
+	BOOL TransparentBlt(int x, int y, int w, int h, CDC *src, int xs, int ys, int ws, int hs, UINT color) { return ::TransparentBlt(m_hDC, x, y, w, h, src->GetSafeHdc(), xs, ys, ws, hs, color); }
+	BOOL AlphaBlend(int x, int y, int w, int h, CDC *src, int xs, int ys, int ws, int hs, BLENDFUNCTION blend) { return ::AlphaBlend(m_hDC, x, y, w, h, src->GetSafeHdc(), xs, ys, ws, hs, blend); }
 	BOOL GradientFill(TRIVERTEX *vertices, ULONG vertexCount, void *mesh, ULONG meshCount, DWORD mode) { return ::GradientFill(m_hDC, vertices, vertexCount, mesh, meshCount, mode); }
 
 	BOOL TextOut(int x, int y, LPCTSTR text, int count) { return ::TextOut(m_hDC, x, y, text, count); }
@@ -314,7 +314,7 @@ public:
 	BOOL TrackPopupMenu(UINT flags, int x, int y, CWnd *wnd, LPCRECT rect = nullptr);
 	BOOL TrackPopupMenuEx(UINT flags, int x, int y, CWnd *wnd, LPTPMPARAMS params);
 	BOOL AppendMenu(UINT flags, UINT_PTR id = 0, LPCTSTR text = nullptr) { return ::AppendMenu(m_hMenu, flags, id, text); }
-	BOOL AppendMenu(UINT flags, UINT_PTR id, const CBitmap *bitmap) { return ::AppendMenu(m_hMenu, flags | MF_BITMAP, id, reinterpret_cast<LPCTSTR>(bitmap->m_hObject)); }
+	BOOL AppendMenu(UINT flags, UINT_PTR id, const CBitmap *bitmap) { return ::AppendMenu(m_hMenu, flags | MF_BITMAP, id, reinterpret_cast<LPCTSTR>(bitmap->GetSafeHandle())); }
 	BOOL InsertMenu(UINT position, UINT flags, UINT_PTR id = 0, LPCTSTR text = nullptr) { return ::InsertMenu(m_hMenu, position, flags, id, text); }
 	BOOL ModifyMenu(UINT position, UINT flags, UINT_PTR id = 0, LPCTSTR text = nullptr) { return ::ModifyMenu(m_hMenu, position, flags, id, text); }
 	BOOL RemoveMenu(UINT position, UINT flags) { return ::RemoveMenu(m_hMenu, position, flags); }
@@ -358,8 +358,8 @@ public:
 	BOOL Replace(int image, CBitmap *bitmap, CBitmap *mask) { return ::ImageList_Replace(m_hImageList, image, *bitmap, mask ? static_cast<HBITMAP>(*mask) : nullptr); }
 	int Replace(int image, HICON icon) { return ::ImageList_ReplaceIcon(m_hImageList, image, icon); }
 	COLORREF SetBkColor(COLORREF color) { return ::ImageList_SetBkColor(m_hImageList, color); }
-	BOOL Draw(CDC *dc, int image, POINT p, UINT style) { return ::ImageList_Draw(m_hImageList, image, dc->m_hDC, p.x, p.y, style); }
-	BOOL DrawEx(CDC *dc, int image, POINT p, SIZE s, COLORREF back, COLORREF fore, UINT style) { return ::ImageList_DrawEx(m_hImageList, image, dc->m_hDC, p.x, p.y, s.cx, s.cy, back, fore, style); }
+	BOOL Draw(CDC *dc, int image, POINT p, UINT style) { return ::ImageList_Draw(m_hImageList, image, dc->GetSafeHdc(), p.x, p.y, style); }
+	BOOL DrawEx(CDC *dc, int image, POINT p, SIZE s, COLORREF back, COLORREF fore, UINT style) { return ::ImageList_DrawEx(m_hImageList, image, dc->GetSafeHdc(), p.x, p.y, s.cx, s.cy, back, fore, style); }
 	BOOL DrawIndirect(IMAGELISTDRAWPARAMS *params) { params->himl = m_hImageList; return ::ImageList_DrawIndirect(params); }
 	HICON ExtractIcon(int image) { return ::ImageList_GetIcon(m_hImageList, image, ILD_NORMAL); }
 	BOOL GetImageInfo(int image, IMAGEINFO *info) const { return ::ImageList_GetImageInfo(m_hImageList, image, info); }

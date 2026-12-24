@@ -151,6 +151,7 @@ BOOL CCtrlPatterns::OnInitDialog()
 	m_OrderList.Init(rcOrderList);
 	// Toolbar buttons
 	m_ToolBar.Init(CMainFrame::GetMainFrame()->m_PatternIcons, CMainFrame::GetMainFrame()->m_PatternIconsDisabled);
+	m_toolBarDPI = GetDPI();
 	m_ToolBar.SetExtendedStyle(m_ToolBar.GetExtendedStyle() | TBSTYLE_EX_DRAWDDARROWS);
 	m_ToolBar.AddButton(IDC_PATTERN_NEW, TIMAGE_PATTERN_NEW, TBSTYLE_BUTTON | TBSTYLE_DROPDOWN);
 	m_ToolBar.AddButton(IDC_PATTERN_PLAY, TIMAGE_PATTERN_PLAY);
@@ -210,6 +211,7 @@ BOOL CCtrlPatterns::OnInitDialog()
 void CCtrlPatterns::OnDPIChanged()
 {
 	m_ToolBar.OnDPIChanged();
+	m_toolBarDPI = GetDPI();
 	CModControlDlg::OnDPIChanged();
 }
 
@@ -243,6 +245,8 @@ void CCtrlPatterns::LayoutScope()
 // последняя кнопка не помещалась. Тогда поля справа от панели сдвигаются.
 void CCtrlPatterns::FitToolBar()
 {
+	if(m_toolBarDPI != GetDPI())
+		return;  // The window is moving to another screen, the buttons still have their old size
 	CWnd *frame = GetDlgItem(IDC_STATIC_SEQUENCE_NAME_FRAME);
 	const int buttons = m_ToolBar.m_hWnd ? m_ToolBar.GetButtonCount() : 0;
 	CRect last;

@@ -224,6 +224,7 @@ public:
 	// место там появляется само, когда окно широкое.
 	void LayoutScope();
 	void FitToolBar();
+	int m_toolBarDPI = 0;  // the screen resolution that the toolbar buttons are made for
 	ScopeCtrl m_scope;
 	void UpdateView(UpdateHint hint = UpdateHint(), CObject *pObj = nullptr) override;
 	CRuntimeClass *GetAssociatedViewClass() override;

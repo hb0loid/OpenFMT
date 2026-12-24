@@ -173,6 +173,33 @@ const TCHAR *ChipName(int chip)
 }
 
 
+static CSize DialogUnits(HWND dialog)
+{
+	CRect rect(0, 0, 400, 800);
+	return ::MapDialogRect(dialog, rect) ? rect.Size() : CSize(0, 0);
+}
+
+
+// Окно перешло на экран с другим масштабом: исходные места растут вместе с диалогом
+void CCtrlGeneral::OnDPIChanged()
+{
+	MixerGeometry &geo = m_mixerGeometry;
+	const CSize units = DialogUnits(m_hWnd), before = geo.units;
+	if(units != before && units.cx > 0 && units.cy > 0 && before.cx > 0 && before.cy > 0)
+	{
+		for(CRect *rect : {&geo.label, &geo.slider, &geo.edit, &geo.spin, &geo.group, &geo.vuLeft, &geo.vuRight, &geo.songTitle, &geo.modType, &geo.resampling})
+		{
+			rect->SetRect(MulDiv(rect->left, units.cx, before.cx), MulDiv(rect->top, units.cy, before.cy),
+				MulDiv(rect->right, units.cx, before.cx), MulDiv(rect->bottom, units.cy, before.cy));
+		}
+		geo.resamplingDropHeight = MulDiv(geo.resamplingDropHeight, units.cy, before.cy);
+		geo.step = MulDiv(geo.step, units.cx, before.cx);
+		geo.units = units;
+	}
+	CModControlDlg::OnDPIChanged();
+}
+
+
 // Громкости чипов стоят в одной группе с главными громкостями песни и выглядят
 // так же: копируются стили и размеры соседних ползунка, поля и стрелок. За ними
 // мастер-эффекты, а индикатор уровня уезжает в самый конец.
@@ -180,6 +207,7 @@ void CCtrlGeneral::CreateMixer()
 {
 	auto rectOf = [this](CWnd &wnd) { CRect r; wnd.GetWindowRect(r); ScreenToClient(r); return r; };
 	MixerGeometry &geo = m_mixerGeometry;
+	geo.units = DialogUnits(m_hWnd);
 	const CRect synthSlider = rectOf(m_SliderVSTiVol);
 	geo.slider = rectOf(m_SliderSamplePreAmp);
 	geo.edit = rectOf(m_EditSamplePA);
@@ -1200,16 +1228,20 @@ void CVuMeter::SetVuMeter(int level, bool force)
 }
 
 
-void CVuMeter::DrawVuMeter(CDC &dc, bool /*redraw*/)
+void CVuMeter::DrawVuMeter(CDC &dc, bool redraw)
 {
 	CRect rect;
 	GetClientRect(&rect);
 	int vu = (m_lastLevel * (rect.bottom-rect.top)) >> 8;
+	const int shown = (m_lastDisplayedLevel * (rect.bottom - rect.top)) >> 8;
 	int cy = rect.bottom - rect.top;
 	if (cy < 1) cy = 1;
 	for (int ry=rect.bottom-1; ry>rect.top; ry-=2)
 	{
 		int y0 = rect.bottom - ry;
+		// Полоска уже такая, какая нужна
+		if(!redraw && m_lastDisplayedLevel >= 0 && (vu < y0) == (shown < y0))
+			continue;
 		int n = Clamp((y0 * NUM_VUMETER_PENS) / cy, 0, NUM_VUMETER_PENS - 1);
 		if (vu < y0)
 			n += NUM_VUMETER_PENS;

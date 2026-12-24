@@ -40,19 +40,20 @@ struct Request
 	wchar_t text[64];
 };
 
-enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate, OpNativeKey, OpStale, OpDrop, OpActive };
+enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate, OpNativeKey, OpStale, OpDrop, OpActive, OpDpi };
 
 BYTE *memory = nullptr;
 
 void Describe(const Win &win, QString &out)
 {
 	const QPoint outer = win.OuterOrigin(), inner = win.Origin();
-	out += QStringLiteral("%1\t%2\t%3\t%4\t%5\t%6\t%7\t%8,%9,%10,%11\t%12,%13,%14,%15\t%16\n")
+	const qint64 bytes = win.canvas.Image().sizeInBytes() + win.frameCanvas.Image().sizeInBytes();
+	out += QStringLiteral("%1\t%2\t%3\t%4\t%5\t%6\t%7\t%8,%9,%10,%11\t%12,%13,%14,%15\t%17\t%16\n")
 		.arg(reinterpret_cast<quint64>(win.hwnd)).arg(reinterpret_cast<quint64>(win.Child() ? (win.parent ? win.parent->hwnd : nullptr) : nullptr)).arg(static_cast<quint32>(win.id))
 		.arg(win.style).arg(win.exStyle).arg(win.Shown() ? 1 : 0).arg(S(win.cls->name))
 		.arg(outer.x()).arg(outer.y()).arg(outer.x() + win.rect.width()).arg(outer.y() + win.rect.height())
 		.arg(inner.x()).arg(inner.y()).arg(inner.x() + win.client.width()).arg(inner.y() + win.client.height())
-		.arg(S(win.text).left(400).replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('\n'), QLatin1String("\\n")).replace(QLatin1Char('\r'), QString()).replace(QLatin1Char('\t'), QLatin1String("\\t")));
+		.arg(bytes).arg(S(win.text).left(400).replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('\n'), QLatin1String("\\n")).replace(QLatin1Char('\r'), QString()).replace(QLatin1Char('\t'), QLatin1String("\\t")));
 	for(const Win *child : win.children)
 		Describe(*child, out);
 }
@@ -280,6 +281,25 @@ LRESULT Run(Request &request)
 	case OpNativeKey: NativeKey(request); return 0;
 	case OpStale: return Stale(W(reinterpret_cast<HWND>(request.wnd)));
 	case OpDrop: return Drop(request);
+	case OpDpi:
+	{
+		// Окно «переезжает» на экран с другим разрешением: сначала подгонка размера, как у Windows, потом известие
+		Win *win = W(reinterpret_cast<HWND>(request.wnd));
+		if(!win || win->Child())
+			return 0;
+		const int from = DpiOf(win), to = static_cast<int>(request.wParam);
+		RECT place{};
+		QS_GetWindowRect(win->hwnd, &place);
+		if(!(request.flags & 1))
+		{
+			place.right = place.left + ::MulDiv(place.right - place.left, to, from);
+			place.bottom = place.top + ::MulDiv(place.bottom - place.top, to, from);
+		}
+		DpiChanging(*win);
+		QS_SetWindowPos(win->hwnd, nullptr, place.left, place.top, place.right - place.left, place.bottom - place.top, SWP_NOZORDER | SWP_NOACTIVATE);
+		DpiChanged(*win, to, place);
+		return DpiOf(W(reinterpret_cast<HWND>(request.wnd)));
+	}
 	case OpActive: Activate(W(reinterpret_cast<HWND>(request.wnd)), false, false); return 0;  // 0 — ушли в другую программу
 	case OpPicture:
 	{

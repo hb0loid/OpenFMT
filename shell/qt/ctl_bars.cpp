@@ -312,12 +312,18 @@ class ToolBar : public Control
 public:
 	using Control::Control;
 
+	void Rescaled(int from, int to) override
+	{
+		Layout();
+		Control::Rescaled(from, to);
+	}
+
 	LRESULT Proc(UINT message, WPARAM wParam, LPARAM lParam) override
 	{
 		const int index = static_cast<int>(wParam), count = static_cast<int>(m_buttons.size());
 		switch(message)
 		{
-		case WM_CREATE: font = ViewFont(); return 0;
+		case WM_CREATE: font = FontFor(SystemFont::Views); return 0;
 		case WM_ERASEBKGND: FillFace(reinterpret_cast<HDC>(wParam)); return 1;
 		case TB_BUTTONSTRUCTSIZE: case TB_SETPARENT: case TB_SETMAXTEXTROWS: return 0;
 		case TB_ADDBUTTONSW:
@@ -609,11 +615,12 @@ private:
 	// Ширина стрелки — как у значка подменю из системного шрифта: так же её считает панель программы
 	static int DropWidth()
 	{
-		static int width = 0;
-		if(!width)
+		static int width = 0, known = 0;
+		if(const int size = Metric(SM_CYMENUCHECK); size != known)
 		{
+			known = size;
 			const HDC dc = MeasureDC();
-			const HFONT font = ::CreateFontW(::GetSystemMetrics(SM_CYMENUCHECK), 0, 0, 0, FW_NORMAL, 0, 0, 0, SYMBOL_CHARSET, 0, 0, 0, 0, L"Marlett");
+			const HFONT font = ::CreateFontW(size, 0, 0, 0, FW_NORMAL, 0, 0, 0, SYMBOL_CHARSET, 0, 0, 0, 0, L"Marlett");
 			const HGDIOBJ old = ::SelectObject(dc, font);
 			::GetCharWidth32W(dc, '6', '6', &width);
 			::SelectObject(dc, old);
@@ -814,7 +821,7 @@ public:
 		const int index = LOBYTE(LOWORD(wParam));
 		switch(message)
 		{
-		case WM_CREATE: font = StatusFont(); m_parts = {-1}; m_texts.resize(1); m_styles.resize(1); return 0;
+		case WM_CREATE: font = FontFor(SystemFont::Status); m_parts = {-1}; m_texts.resize(1); m_styles.resize(1); return 0;
 		case WM_ERASEBKGND: FillFace(reinterpret_cast<HDC>(wParam)); return 1;
 		case SB_SETPARTS:
 			m_parts.assign(reinterpret_cast<const int *>(lParam), reinterpret_cast<const int *>(lParam) + wParam);
@@ -1405,18 +1412,19 @@ public:
 		const int hot = Hot(win) && enabled ? PartAt(mouse) : 0;
 		if(buddy)
 		{
-			p.fillRect(rect, c.border);
-			p.fillRect(rect.adjusted(0, 1, -1, -1), enabled && buddy->Enabled() ? c.field : c.face);
+			const bool live = enabled && buddy->Enabled();
+			p.fillRect(rect, buddy->Enabled() ? c.border : c.offBorder);
+			p.fillRect(rect.adjusted(0, 1, -1, -1), live ? c.field : c.off);
 		} else
 		{
-			FillPanel(p, rect, c.button, c.buttonBorder, 2);
+			FillPanel(p, rect, enabled ? c.button : c.off, enabled ? c.buttonBorder : c.offBorder, 2);
 		}
 		for(const int part : {1, -1})
 		{
 			const QRect half = PartRect(part);
 			if(m_pressed == part || (!m_pressed && hot == part))
 				p.fillRect(half.adjusted(1, 1, -1, -1), m_pressed == part ? c.buttonDown : c.buttonHot);
-			PaintChevron(p, half, across ? (part > 0 ? 3 : 2) : (part > 0 ? 1 : 0), enabled ? (hot == part || m_pressed == part ? c.text : (c.dark ? QColor(150, 156, 166) : c.text)) : (c.dark ? QColor(70, 74, 82) : QColor(180, 180, 180)), Scale(6));
+			PaintChevron(p, half, across ? (part > 0 ? 3 : 2) : (part > 0 ? 1 : 0), enabled ? (hot == part || m_pressed == part ? c.text : c.arrow) : (c.dark ? QColor(70, 74, 82) : c.arrowOff), Scale(6));
 		}
 	}
 
@@ -1445,7 +1453,7 @@ private:
 		// Поле уступает место, счётчик накрывает его рамку
 		const Win &field = *W(m_buddy);
 		QRect rect = field.rect;
-		const int edge = (field.exStyle & WS_EX_CLIENTEDGE) ? 2 : (field.style & WS_BORDER) ? 1 : 0, width = ::GetSystemMetrics(SM_CXVSCROLL) - 1 + edge;
+		const int edge = (field.exStyle & WS_EX_CLIENTEDGE) ? 2 : (field.style & WS_BORDER) ? 1 : 0, width = Metric(SM_CXVSCROLL) - 1 + edge;
 		const int left = rect.x(), right = rect.x() + rect.width();
 		if(win.style & UDS_ALIGNLEFT)
 		{
@@ -1851,7 +1859,7 @@ public:
 		const int top = 2 + m_rows * RowHeight();
 		// Рамка страницы: выбранная вкладка в ней разрывает верхнюю черту
 		const QRect page(0, top, Size().width(), Size().height() - top);
-		const QColor line = c.dark ? c.border : QColor(217, 217, 217), body = c.dark ? c.face : QColor(249, 249, 249);
+		const QColor line = c.dark ? c.border : QColor(217, 217, 217), body = c.page;
 		if(page.height() > 4)
 		{
 			p.fillRect(page, line);

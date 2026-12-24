@@ -179,7 +179,7 @@ bool Win::Contains(const Win *other) const
 	return false;
 }
 
-int Win::ScrollWidth(int bar) const { return ::GetSystemMetrics(bar == SB_VERT ? SM_CXVSCROLL : SM_CYHSCROLL); }
+int Win::ScrollWidth(int bar) const { return Metric(bar == SB_VERT ? SM_CXVSCROLL : SM_CYHSCROLL); }
 
 Win *FromWidget(const QWidget *widget)
 {
@@ -285,6 +285,7 @@ LRESULT Send(Win *win, UINT message, WPARAM wParam, LPARAM lParam)
 	if(!win || !win->alive)
 		return 0;
 	const Depth depth;
+	const DpiScope scope(win);
 	const HWND wnd = win->hwnd;
 	const LRESULT result = win->proc(wnd, message, wParam, lParam);
 	if(HasHooks(WH_CALLWNDPROCRET))
@@ -295,14 +296,47 @@ LRESULT Send(Win *win, UINT message, WPARAM wParam, LPARAM lParam)
 	return result;
 }
 
+void Bury(QWidget *widget)
+{
+	if(!widget)
+		return;
+	widget->hide();
+	G().buried.push_back(widget);
+}
+
+bool Handling::Inside(const QWidget *widget)
+{
+	for(const Handling *entry = G().handling; entry; entry = entry->m_below)
+	{
+		for(const QObject *object = entry->m_widget; object; object = object->parent())
+		{
+			if(object == widget)
+				return true;
+		}
+	}
+	return false;
+}
+
 void ReleaseDead()
 {
-	if(G().depth > 0 || G().dead.empty())
+	Shared &g = G();
+	// Сначала виджеты: они ещё могут обратиться к своим элементам. Программа может долго стоять
+	// в цикле открытого окна, поэтому ждать, пока она выйдет изо всех обработчиков, они не должны.
+	const auto buried = std::exchange(g.buried, {});
+	for(const QPointer<QWidget> &widget : buried)
+	{
+		if(widget && Handling::Inside(widget))
+			g.buried.push_back(widget);
+		else
+			delete widget.data();
+	}
+	if(g.depth > 0 || g.dead.empty())
 		return;
-	auto dead = std::move(G().dead);
-	G().dead.clear();
+	const auto dead = std::exchange(g.dead, {});
 	for(Win *win : dead)
 		delete win;
+	// То, что откладывает сам Qt
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -431,6 +465,7 @@ HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DW
 	} else
 	{
 		win->owner = parent ? parent->Top() : nullptr;
+		win->dpi = DpiOf(win->owner);  // точно станет известно, когда появится настоящее окно
 		win->menu = menuOrID;
 		if(!win->menu && !cls->menu.empty())
 			win->menu = ::LoadMenuW(cls->instance, cls->menu.c_str());
@@ -457,6 +492,7 @@ HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DW
 	Link(*win, !child);
 
 	const Depth depth;
+	const DpiScope scope(win);
 	const HWND wnd = win->hwnd;
 	CREATESTRUCTW cs{param, instance, menuOrID, parentWnd, cy, cx, y, x, static_cast<LONG>(style), text, className, exStyle};
 	if(HasHooks(WH_CBT))
@@ -550,7 +586,7 @@ void FreeWindow(Win *win)
 		g.dead.push_back(win), win->control->font = nullptr;
 	else
 		g.dead.push_back(win);
-	// Виджет, возможно, сейчас сам обрабатывает событие: удалит его Qt, когда вернётся в цикл
+	// Виджет, возможно, сейчас сам обрабатывает событие: удалится, когда программа вернётся к очереди
 	if(win->outer)
 	{
 		if(g.cursorTarget == win->area || g.cursorTarget == win->outer)
@@ -558,8 +594,9 @@ void FreeWindow(Win *win)
 		win->outer->setProperty("qsWin", QVariant());
 		if(win->area)
 			win->area->setProperty("qsWin", QVariant());
-		win->outer->hide();
-		win->outer->deleteLater();
+		// Внутренние окна уйдут вместе с тем, в котором стоят
+		if(!win->Child() || !win->parent || !win->parent->destroying)
+			Bury(win->outer);
 	}
 	win->outer = win->area = nullptr;
 	win->menuBar = nullptr;
@@ -623,7 +660,6 @@ BOOL WINAPI QS_DestroyWindow(HWND wnd)
 		if(W(wnd))
 			FreeWindow(win);
 	}
-	ReleaseDead();
 	return TRUE;
 }
 
@@ -1382,7 +1418,10 @@ LRESULT WINAPI QS_DefSubclassProc(HWND wnd, UINT message, WPARAM wParam, LPARAM 
 
 LRESULT WINAPI QS_CallWindowProc(WNDPROC proc, HWND wnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-	return IsFake(wnd) ? proc(wnd, message, wParam, lParam) : ::CallWindowProcW(proc, wnd, message, wParam, lParam);
+	if(!IsFake(wnd))
+		return ::CallWindowProcW(proc, wnd, message, wParam, lParam);
+	const DpiScope scope(W(wnd));
+	return proc(wnd, message, wParam, lParam);
 }
 
 int WINAPI QS_SetWindowRgn(HWND wnd, HRGN region, BOOL redraw)

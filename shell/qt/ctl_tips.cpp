@@ -20,26 +20,15 @@ class Tip : public Control
 public:
 	using Control::Control;
 
-	~Tip() override
-	{
-		if(m_ownFont)
-			::DeleteObject(m_ownFont);
-	}
-
 	LRESULT Proc(UINT message, WPARAM wParam, LPARAM lParam) override
 	{
 		switch(message)
 		{
 		case WM_NCCREATE:
-		{
-			NONCLIENTMETRICSW metrics{};
-			metrics.cbSize = sizeof(metrics);
-			::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0);
-			font = m_ownFont = ::CreateFontIndirectW(&metrics.lfStatusFont);
+			font = FontFor(SystemFont::Status);
 			win.style &= ~(WS_BORDER | WS_CAPTION);
 			win.rect = QRect(0, 0, 1, 1);
 			return TRUE;
-		}
 		case TTM_ADDTOOLW:
 		{
 			const auto &source = *reinterpret_cast<const TOOLINFOW *>(lParam);
@@ -445,7 +434,7 @@ private:
 		if(tool.flags & TTF_TRACK)
 			return (tool.flags & TTF_ABSOLUTE) || !(win.style & TTS_BALLOON) ? m_track : m_track - QPoint(size.width() / 2, 0);
 		// Под указателем, с учётом его собственной высоты
-		return CursorPos() + QPoint(0, ::GetSystemMetrics(SM_CYCURSOR) * 2 / 3);
+		return CursorPos() + QPoint(0, Metric(SM_CYCURSOR) * 2 / 3);
 	}
 
 	QSize Measure(const Tool &tool)
@@ -538,7 +527,6 @@ private:
 	std::vector<Tool> m_tools;
 	std::vector<Piece> m_pieces;
 	std::wstring m_shown, m_title;
-	HFONT m_ownFont = nullptr;
 	int m_current = -1, m_width = -1, m_initial = 500, m_reshow = 100, m_autoPop = 5000;
 	COLORREF m_back = CLR_DEFAULT, m_text = CLR_DEFAULT;
 	QPoint m_track, m_point{-1, -1};

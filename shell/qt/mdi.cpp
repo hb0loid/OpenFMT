@@ -207,7 +207,7 @@ HWND NextChild(const Win *client, HWND from, bool previous)
 void Cascade(Win *client)
 {
 	const QSize size = client->ClientSize();
-	const int step = ::GetSystemMetrics(SM_CYCAPTION) + ::GetSystemMetrics(SM_CYSIZEFRAME);
+	const int step = Metric(SM_CYCAPTION) + Metric(SM_CYSIZEFRAME);
 	std::vector<HWND> list;
 	for(size_t i = client->children.size(); i-- > 0;)
 	{
@@ -384,7 +384,7 @@ LRESULT CALLBACK ClientProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam
 			// Развёрнутая песня занимает всю область и после смены её размера
 			Win *child = W(data->active);
 			RECT area{0, 0, GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-			::AdjustWindowRectEx(&area, child->style, FALSE, child->exStyle);
+			AddFrame(area, child->style, false, child->exStyle);
 			QS_SetWindowPos(child->hwnd, nullptr, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOZORDER | SWP_NOACTIVATE);
 		}
 		return 0;
@@ -482,7 +482,7 @@ LRESULT WINAPI QS_DefMDIChildProc(HWND wnd, UINT message, WPARAM wParam, LPARAM 
 		auto &info = *reinterpret_cast<MINMAXINFO *>(lParam);
 		RECT area{};
 		QS_GetClientRect(client, &area);
-		::AdjustWindowRectEx(&area, win->style, FALSE, win->exStyle);
+		AddFrame(area, win->style, false, win->exStyle);
 		info.ptMaxPosition = {area.left, area.top};
 		info.ptMaxSize = {area.right - area.left, area.bottom - area.top};
 		return 0;

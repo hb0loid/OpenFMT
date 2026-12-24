@@ -29,7 +29,7 @@ HBRUSH BrushOf(HBRUSH brush)
 QMargins FrameMargins(const Win &win)
 {
 	RECT rect{};
-	::AdjustWindowRectEx(&rect, win.style & ~(WS_HSCROLL | WS_VSCROLL | WS_POPUP), FALSE, win.exStyle);
+	AddFrame(rect, win.style & ~(WS_HSCROLL | WS_VSCROLL | WS_POPUP), false, win.exStyle);
 	return QMargins(-rect.left, -rect.top, rect.right, rect.bottom);
 }
 
@@ -39,7 +39,7 @@ bool IsCaptioned(const Win &win) { return win.Child() && (win.style & WS_CAPTION
 QRect CaptionButton(const Win &win, int index)
 {
 	const QMargins frame = FrameMargins(win);
-	const int height = ::GetSystemMetrics((win.exStyle & WS_EX_TOOLWINDOW) ? SM_CYSMCAPTION : SM_CYCAPTION);
+	const int height = Metric((win.exStyle & WS_EX_TOOLWINDOW) ? SM_CYSMCAPTION : SM_CYCAPTION);
 	const int width = Scale(30), top = frame.top() - height;
 	return QRect(win.rect.width() - frame.right() - width * (index + 1), top, width, height - 1);
 }
@@ -226,7 +226,7 @@ void PaintFrame(Win &win, QPainter &p)
 		{
 			p.fillRect(all, c.face);
 			const bool focused = win.control->Focused();
-			FillPanel(p, all, win.Enabled() ? inside : c.face, focused ? c.accent : c.border, 0);
+			FillPanel(p, all, win.Enabled() ? inside : c.off, focused ? c.accent : win.Enabled() ? c.border : c.offBorder, 0);
 		} else
 		{
 			p.fillRect(all, inside);
@@ -272,7 +272,7 @@ bool TrackFrame(Win &win, UINT message, WPARAM hit, LPARAM pos)
 			rect.moveTop(std::max(rect.top(), 0));
 		} else
 		{
-			const int minWidth = ::GetSystemMetrics(SM_CXMINTRACK), minHeight = ::GetSystemMetrics(SM_CYMINTRACK);
+			const int minWidth = Metric(SM_CXMINTRACK), minHeight = Metric(SM_CYMINTRACK);
 			if(drag.hit == HTLEFT || drag.hit == HTTOPLEFT || drag.hit == HTBOTTOMLEFT)
 				rect.setLeft(std::min(rect.left() + delta.x(), rect.right() - minWidth));
 			if(drag.hit == HTRIGHT || drag.hit == HTTOPRIGHT || drag.hit == HTBOTTOMRIGHT)
@@ -365,6 +365,7 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 	Win *win = W(wnd);
 	if(!win)
 		return IsFake(wnd) ? 0 : ::DefWindowProcW(wnd, message, wParam, lParam);
+	const DpiScope scope(win);
 	switch(message)
 	{
 	case WM_NCCREATE:
@@ -462,8 +463,8 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 		if(!(pos.flags & SWP_NOSIZE) && ((win->style & WS_THICKFRAME) || (win->style & (WS_POPUP | WS_CHILD)) == 0) && !(win->style & WS_MINIMIZE))
 		{
 			MINMAXINFO info{};
-			info.ptMinTrackSize = {::GetSystemMetrics(SM_CXMINTRACK), ::GetSystemMetrics(SM_CYMINTRACK)};
-			info.ptMaxTrackSize = {::GetSystemMetrics(SM_CXMAXTRACK), ::GetSystemMetrics(SM_CYMAXTRACK)};
+			info.ptMinTrackSize = {Metric(SM_CXMINTRACK), Metric(SM_CYMINTRACK)};
+			info.ptMaxTrackSize = {Metric(SM_CXMAXTRACK), Metric(SM_CYMAXTRACK)};
 			info.ptMaxSize = info.ptMaxTrackSize;
 			Send(win, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&info));
 			pos.cx = std::max<int>(std::min<int>(pos.cx, info.ptMaxTrackSize.x), info.ptMinTrackSize.x);
@@ -610,6 +611,13 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 		Send(win->Top(), WM_SYSCOMMAND, SC_KEYMENU, static_cast<LPARAM>(wParam));
 		return 0;
 	case WM_CTLCOLORMSGBOX: case WM_CTLCOLORDLG: case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN:
+		if(win->page && Colors().page != Colors().face)
+		{
+			static const HBRUSH brush = ::CreateSolidBrush(RGB(Colors().page.red(), Colors().page.green(), Colors().page.blue()));
+			::SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
+			::SetBkMode(reinterpret_cast<HDC>(wParam), TRANSPARENT);
+			return reinterpret_cast<LRESULT>(brush);
+		}
 		::SetTextColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_WINDOWTEXT));
 		::SetBkColor(reinterpret_cast<HDC>(wParam), ::GetSysColor(COLOR_3DFACE));
 		return reinterpret_cast<LRESULT>(::GetSysColorBrush(COLOR_3DFACE));
@@ -662,6 +670,16 @@ void WINAPI QS_NotifyWinEvent(DWORD event, HWND wnd, LONG object, LONG child)
 }
 
 HRESULT WINAPI QS_SetWindowTheme(HWND wnd, LPCWSTR app, LPCWSTR ids) { return IsFake(wnd) ? S_OK : ::SetWindowTheme(wnd, app, ids); }
+
+HRESULT WINAPI QS_EnableThemeDialogTexture(HWND wnd, DWORD flags)
+{
+	Win *win = W(wnd);
+	if(!win)
+		return IsFake(wnd) ? E_HANDLE : ::EnableThemeDialogTexture(wnd, flags);
+	win->page = (flags & ETDT_ENABLETAB) == ETDT_ENABLETAB;
+	InvalidateAll(*win, true, true);
+	return S_OK;
+}
 
 BOOL WINAPI QS_MessageBeep(UINT type) { Beep(type); return TRUE; }
 

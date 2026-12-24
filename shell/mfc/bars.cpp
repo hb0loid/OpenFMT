@@ -648,12 +648,13 @@ void CToolBar::SetButtonInfo(int index, UINT id, UINT style, int image)
 CSize CToolBar::CalcSize(const Buttons &buttons)
 {
 	const bool flat = (GetStyle() & TBSTYLE_FLAT) != 0, arrows = (m_ctrl.GetExtendedStyle() & TBSTYLE_EX_DRAWDDARROWS) != 0;
-	if(m_dropDownWidth == 0)
+	if(const int size = ::GetSystemMetrics(SM_CYMENUCHECK); size != m_dropDownSize)
 	{
+		m_dropDownSize = size;
 		// Ширина стрелки — как у значка подменю из системного шрифта
 		CClientDC dc(nullptr);
 		CFont font;
-		font.CreateFont(::GetSystemMetrics(SM_CYMENUCHECK), 0, 0, 0, FW_NORMAL, 0, 0, 0, SYMBOL_CHARSET, 0, 0, 0, 0, _T("Marlett"));
+		font.CreateFont(size, 0, 0, 0, FW_NORMAL, 0, 0, 0, SYMBOL_CHARSET, 0, 0, 0, 0, _T("Marlett"));
 		CFont *old = dc.SelectObject(&font);
 		::GetCharWidth32(dc, '6', '6', &m_dropDownWidth);
 		dc.SelectObject(old);

@@ -903,6 +903,28 @@ LRESULT CModScrollView::OnUpdatePosition(WPARAM, LPARAM lParam)
 }
 
 
+void CModScrollView::ShowColumns(HDC source, std::vector<int> &columns)
+{
+	CRect client;
+	GetClientRect(client);
+	std::sort(columns.begin(), columns.end());
+	for(size_t first = 0; first < columns.size();)
+	{
+		// Соседние столбцы дешевле показать одним куском
+		size_t last = first;
+		while(last + 1 < columns.size() && columns[last + 1] - columns[last] <= 32)
+			last++;
+		const CRect part = CRect(columns[first], client.top, columns[last] + 1, client.bottom) & client;
+		if(!part.IsRectEmpty())
+		{
+			CClientDC dc(this);
+			::BitBlt(dc, part.left, part.top, part.Width(), part.Height(), source, part.left, part.top, SRCCOPY);
+		}
+		first = last + 1;
+	}
+}
+
+
 BOOL CModScrollView::OnScroll(UINT nScrollCode, UINT nPos, BOOL bDoScroll)
 {
 	SCROLLINFO info;

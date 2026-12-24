@@ -73,9 +73,11 @@ protected:
 	BOOL OnCommand(WPARAM wParam, LPARAM lParam) override;
 	BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT *result) override;
 	LRESULT HandleInitDialog(WPARAM wParam, LPARAM lParam);
+	LRESULT HandleDpiChanged(WPARAM wParam, LPARAM lParam);
 	LRESULT OnKickIdle(WPARAM wParam, LPARAM lParam);
 	afx_msg void OnClose();
 	void CreateControls();
+	void ArrangeControls();
 	bool ShowPage(int index);
 	bool CreatePage(CPropertyPage &page);
 	bool Apply();
@@ -87,6 +89,7 @@ protected:
 	CWnd *m_parent = nullptr;
 	CTabCtrl m_tabs;
 	CButton m_ok, m_cancel, m_apply;
+	CSize m_pageSize{0, 0};  // в единицах диалога
 	CRect m_pageRect;
 	int m_active = -1;
 	int m_first = 0;

@@ -856,7 +856,7 @@ public:
 		if(Editable())
 		{
 			const GivenColors given = AskColors(win, WM_CTLCOLOREDIT);
-			FillPanel(p, rect, enabled ? given.back : c.face, Focused() ? c.accent : c.border, 3);
+			FillPanel(p, rect, enabled ? given.back : c.off, Focused() ? c.accent : enabled ? c.border : c.offBorder, 3);
 		} else
 		{
 			PaintButtonFace(p, rect, enabled, hot, false, Focused());
@@ -889,7 +889,7 @@ public:
 			if(Focused() && ShowCues() && !m_popup)
 				PaintFocus(p, rect.adjusted(1, 1, -1, -1));
 		}
-		PaintChevron(p, ButtonRect(), 0, enabled ? (hot ? c.text : (c.dark ? QColor(150, 156, 166) : c.text)) : c.muted, Scale(7));
+		PaintChevron(p, ButtonRect(), 0, enabled ? (hot ? c.text : c.arrow) : c.arrowOff, Scale(7));
 	}
 
 	/////////////////////////////////////////////////////////////////////////
@@ -922,7 +922,7 @@ public:
 			return;
 		ComboPopup *popup = std::exchange(m_popup, nullptr);
 		m_top = popup->top;
-		popup->deleteLater();
+		Bury(popup);
 		if(!win.alive)
 			return;
 		Refresh();
@@ -932,6 +932,12 @@ public:
 			if(win.alive)
 				Command(CBN_CLOSEUP);
 		}
+	}
+
+	void Rescaled(int from, int to) override
+	{
+		m_dropHeight = ::MulDiv(m_dropHeight, to, from);
+		Control::Rescaled(from, to);
 	}
 
 	bool ForwardKey(QKeyEvent *event)
@@ -1144,7 +1150,7 @@ QRect ComboPopup::Track() const
 {
 	if(static_cast<int>(m_combo.rows.size()) <= m_combo.PageRows())
 		return {};
-	const int bar = ::GetSystemMetrics(SM_CXVSCROLL);
+	const int bar = Metric(SM_CXVSCROLL);
 	return QRect(width() - 1 - bar, 1, bar, height() - 2);
 }
 

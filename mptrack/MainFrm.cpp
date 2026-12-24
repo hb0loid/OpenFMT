@@ -365,7 +365,18 @@ LRESULT CMainFrame::OnDPIChanged(WPARAM, LPARAM suggestedRect)
 	SetWindowPos(nullptr, rect.left, rect.top, rect.Width(), rect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
 	auto result = Default();
 
+	// The controls keep the font that they have been given, so they need the new one as well
+	CFont oldFont;
+	oldFont.Attach(m_hGUIFont.Detach());
 	RecreateImageLists();
+	const std::pair<HFONT, HFONT> fonts{oldFont, m_hGUIFont};
+	::EnumChildWindows(m_hWnd, [](HWND wnd, LPARAM param) -> BOOL
+	{
+		const auto &[from, to] = *reinterpret_cast<const std::pair<HFONT, HFONT> *>(param);
+		if(reinterpret_cast<HFONT>(::SendMessage(wnd, WM_GETFONT, 0, 0)) == from)
+			::SendMessage(wnd, WM_SETFONT, reinterpret_cast<WPARAM>(to), TRUE);
+		return TRUE;
+	}, reinterpret_cast<LPARAM>(&fonts));
 	SetupStatusBarSizes();
 	m_wndTree.RecalcLayout();
 	return result;

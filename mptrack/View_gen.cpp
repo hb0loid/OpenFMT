@@ -58,6 +58,7 @@ BEGIN_MESSAGE_MAP(CViewGlobals, CFormView)
 	ON_COMMAND(ShowChannelsID, &CViewGlobals::OnShowChannels)
 	ON_COMMAND(ShowInstrumentsID, &CViewGlobals::OnShowInstruments)
 	ON_CBN_SELCHANGE(PerPageID, &CViewGlobals::OnPerPageChanged)
+	ON_MESSAGE(WM_DPICHANGED_AFTERPARENT, &CViewGlobals::OnDPIChangedAfterParent)
 	ON_MESSAGE(WM_MOD_MDIACTIVATE,   &CViewGlobals::OnMDIDeactivate)
 	ON_MESSAGE(WM_MOD_MDIDEACTIVATE, &CViewGlobals::OnMDIDeactivate)
 	ON_MESSAGE(WM_MOD_UNLOCKCONTROLS, &CViewGlobals::OnUnlockControls)
@@ -830,6 +831,14 @@ void CViewGlobals::OnPerPageChanged()
 		return;
 	TrackerSettings::Instance().generalStripsPerPage = PerPageChoices[sel];
 	Layout();
+}
+
+
+LRESULT CViewGlobals::OnDPIChangedAfterParent(WPARAM, LPARAM)
+{
+	const LRESULT result = Default();
+	Layout();
+	return result;
 }
 
 

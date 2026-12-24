@@ -28,14 +28,16 @@ bool Control::Focused() const
 
 void Control::Refresh()
 {
-	if(win.area && win.redraw)
-		Repaint(win.area, win.area->rect());
+	if(win.area)
+		Refresh(win.area->rect());
 }
 
 void Control::Refresh(const QRect &rect)
 {
-	if(win.area && win.redraw)
-		Repaint(win.area, rect);
+	if(!win.area || !win.redraw)
+		return;
+	win.update += rect;
+	Repaint(win.area, rect);
 }
 
 LRESULT Control::Command(UINT code) const
@@ -61,6 +63,12 @@ LRESULT Control::Default(UINT message, WPARAM wParam, LPARAM lParam) const { ret
 
 QFont Control::Font() const { return FontOf(font); }
 int Control::TextHeight() const { return FontHeight(font); }
+
+void Control::EnabledChanged()
+{
+	Refresh();
+	RefreshFrame(win);
+}
 
 LRESULT Control::Proc(UINT message, WPARAM wParam, LPARAM lParam)
 {

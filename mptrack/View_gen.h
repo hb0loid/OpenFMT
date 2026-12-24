@@ -98,6 +98,7 @@ protected:
 
 	afx_msg BOOL OnEraseBkgnd(CDC *dc);
 	afx_msg void OnSize(UINT nType, int cx, int cy);
+	afx_msg LRESULT OnDPIChangedAfterParent(WPARAM, LPARAM);
 	afx_msg void OnHScroll(UINT nSBCode, UINT nPos, CScrollBar *pScrollBar);
 	afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint point);
 	afx_msg void OnDestroy();

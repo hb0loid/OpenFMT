@@ -199,6 +199,10 @@ void NativeReady(Win &win)
 	if(!native)
 		return;
 	ThemeTitle(win);
+	if(!G().quiet)
+		win.dpi = NativeDpi(native);
+	if(win.dpi != SystemDpi())
+		G().mixedDpi = true;
 	if(ClassIs(&win, TOOLTIPS_CLASSW))
 		return;
 	// Qt ставит на каждое окно своего приёмника, наш его сменяет

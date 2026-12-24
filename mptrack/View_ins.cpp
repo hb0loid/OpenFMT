@@ -880,39 +880,36 @@ void CViewInstrument::UpdateView(UpdateHint hint, CObject *pObj)
 
 void CViewInstrument::DrawGrid(CDC *pDC, uint32 speed)
 {
-	bool windowResized = false;
-
-	if(m_dcGrid.m_hDC)
+	const int width = m_rcClient.Width();
+	int rowsPerBeat = 1, rowsPerMeasure = 1;
+	if(const CModDoc *modDoc = GetDocument(); modDoc != nullptr)
 	{
-		m_dcGrid.SelectObject(m_pbmpOldGrid);
-		m_dcGrid.DeleteDC();
-		m_bmpGrid.DeleteObject();
-		windowResized = true;
+		rowsPerBeat = modDoc->GetSoundFile().m_nDefaultRowsPerBeat;
+		rowsPerMeasure = modDoc->GetSoundFile().m_nDefaultRowsPerMeasure;
 	}
+	speed = std::max(speed, uint32(1));
+	const COLORREF background = TrackerSettings::Instance().rgbCustomColors[MODCOLOR_BACKENV];
+	const decltype(m_gridLook) look{width, m_rcClient.Height(), m_nScrollPosX, speed, m_zoom, rowsPerBeat, rowsPerMeasure, background};
 
-	if(windowResized || m_bGridForceRedraw || (m_nScrollPosX != m_GridScrollPos) || (speed != static_cast<uint32>(m_GridSpeed) && speed > 0))
+	if(!m_dcGrid.m_hDC || look != m_gridLook)
 	{
-		m_GridSpeed = speed;
-		m_GridScrollPos = m_nScrollPosX;
-		m_bGridForceRedraw = false;
-
-		// create a memory based dc for drawing the grid
-		m_dcGrid.CreateCompatibleDC(pDC);
-		m_bmpGrid.CreateCompatibleBitmap(pDC, m_rcClient.Width(), m_rcClient.Height());
-		m_pbmpOldGrid = *m_dcGrid.SelectObject(&m_bmpGrid);
-
-		// Do draw
-		const int width = m_rcClient.Width();
-		int rowsPerBeat = 1, rowsPerMeasure = 1;
-		const CModDoc *modDoc = GetDocument();
-		if(modDoc != nullptr)
+		if(m_dcGrid.m_hDC && (width != std::get<0>(m_gridLook) || m_rcClient.Height() != std::get<1>(m_gridLook)))
 		{
-			rowsPerBeat = modDoc->GetSoundFile().m_nDefaultRowsPerBeat;
-			rowsPerMeasure = modDoc->GetSoundFile().m_nDefaultRowsPerMeasure;
+			m_dcGrid.SelectObject(m_pbmpOldGrid);
+			m_dcGrid.DeleteDC();
+			m_bmpGrid.DeleteObject();
 		}
+		if(!m_dcGrid.m_hDC)
+		{
+			// create a memory based dc for drawing the grid
+			m_dcGrid.CreateCompatibleDC(pDC);
+			m_bmpGrid.CreateCompatibleBitmap(pDC, m_rcClient.Width(), m_rcClient.Height());
+			m_pbmpOldGrid = *m_dcGrid.SelectObject(&m_bmpGrid);
+		}
+		m_gridLook = look;
 
 		// Paint it black!
-		m_dcGrid.FillSolidRect(&m_rcClient, TrackerSettings::Instance().rgbCustomColors[MODCOLOR_BACKENV]);
+		m_dcGrid.FillSolidRect(&m_rcClient, background);
 
 		const uint32 startTick = (ScreenToTick(0) / speed) * speed;
 		const uint32 endTick = (ScreenToTick(width) / speed) * speed;
@@ -1234,16 +1231,25 @@ LRESULT CViewInstrument::OnPlayerNotify(Notification *pnotify)
 		}
 		if(update)
 		{
-			HDC hdc = ::GetDC(m_hWnd);
+			std::vector<int> columns;
+			const auto collect = [&]
+			{
+				for(const auto pos : m_dwNotifyPos)
+				{
+					if(pos != Notification::PosInvalid)
+						columns.push_back(TickToScreen(pos));
+				}
+			};
 			DrawPositionMarks();
+			collect();
 			for(CHANNELINDEX j = 0; j < MAX_CHANNELS; j++)
 			{
 				uint32 newpos = (uint32)pnotify->pos[j];
 				m_dwNotifyPos[j] = newpos;
 			}
 			DrawPositionMarks();
-			BitBlt(hdc, m_rcClient.left, m_rcClient.top, m_rcClient.Width(), m_rcClient.Height(), m_dcMemMain.GetSafeHdc(), 0, 0, SRCCOPY);
-			::ReleaseDC(m_hWnd, hdc);
+			collect();
+			ShowColumns(m_dcMemMain.GetSafeHdc(), columns);
 		}
 	}
 	return 0;
@@ -1959,8 +1965,6 @@ void CViewInstrument::OnEnvFilterChanged()
 void CViewInstrument::OnEnvToggleGrid()
 {
 	m_bGrid = !m_bGrid;
-	if(m_bGrid)
-		m_bGridForceRedraw = true;
 	CModDoc *pModDoc = GetDocument();
 	if(pModDoc)
 		pModDoc->UpdateAllViews(nullptr, InstrumentHint(m_nInstrument).Envelope());

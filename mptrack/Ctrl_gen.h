@@ -69,6 +69,7 @@ public:
 		CRect label, slider, edit, spin, group, vuLeft, vuRight, songTitle, modType, resampling;
 		int resamplingDropHeight = 0;
 		int step = 0;
+		CSize units;  // Размер ста букв диалога, при котором измерены эти места
 		HWND groupWnd = nullptr;
 	} m_mixerGeometry;
 	// Эффекты на весь микс.
@@ -94,6 +95,7 @@ private:
 	BOOL OnInitDialog() override;
 	void DoDataExchange(CDataExchange *pDX) override;  // DDX/DDV support
 	void RecalcLayout() override;
+	void OnDPIChanged() override;
 	void UpdateView(UpdateHint hint, CObject *pObj = nullptr) override;
 	CRuntimeClass *GetAssociatedViewClass() override;
 	void OnActivatePage(LPARAM) override;

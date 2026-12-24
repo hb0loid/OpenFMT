@@ -191,6 +191,10 @@ HRESULT WINAPI QS_RevokeDragDrop(HWND wnd);
 void WINAPI QS_DragAcceptFiles(HWND wnd, BOOL accept);
 HMONITOR WINAPI QS_MonitorFromWindow(HWND wnd, DWORD flags);
 UINT WINAPI QS_GetDpiForWindow(HWND wnd);
+int WINAPI QS_GetSystemMetrics(int index);
+BOOL WINAPI QS_SystemParametersInfo(UINT action, UINT param, PVOID data, UINT flags);
+int WINAPI QS_GetDeviceCaps(HDC dc, int index);
+BOOL WINAPI QS_AdjustWindowRectEx(LPRECT rect, DWORD style, BOOL menu, DWORD exStyle);
 BOOL WINAPI QS_ShutdownBlockReasonCreate(HWND wnd, LPCWSTR reason);
 BOOL WINAPI QS_ShutdownBlockReasonDestroy(HWND wnd);
 void WINAPI QS_NotifyWinEvent(DWORD event, HWND wnd, LONG object, LONG child);
@@ -201,6 +205,8 @@ HRESULT WINAPI QS_DrawThemeBackground(HTHEME theme, HDC dc, int part, int state,
 HRESULT WINAPI QS_GetThemePartSize(HTHEME theme, HDC dc, int part, int state, LPCRECT rect, THEMESIZE kind, SIZE *size);
 BOOL WINAPI QS_MessageBeep(UINT type);
 int WINAPI QS_GetRandomRgn(HDC dc, HRGN region, INT code);
+HBITMAP WINAPI QS_CreateCompatibleBitmap(HDC dc, int width, int height);
+HRESULT WINAPI QS_EnableThemeDialogTexture(HWND wnd, DWORD flags);
 
 // связь с настоящими окнами
 HWND WINAPI QS_NativeWindow(HWND wnd);   // окно верхнего уровня, внутри которого лежит наше
@@ -642,6 +648,16 @@ void WINAPI QS_SetShortForm(int (*shorter)(const wchar_t *text, wchar_t *out, in
 #define MonitorFromWindow QS_MonitorFromWindow
 #undef GetDpiForWindow
 #define GetDpiForWindow QS_GetDpiForWindow
+#undef GetSystemMetrics
+#define GetSystemMetrics QS_GetSystemMetrics
+#undef SystemParametersInfo
+#define SystemParametersInfo QS_SystemParametersInfo
+#undef SystemParametersInfoW
+#define SystemParametersInfoW QS_SystemParametersInfo
+#undef GetDeviceCaps
+#define GetDeviceCaps QS_GetDeviceCaps
+#undef AdjustWindowRectEx
+#define AdjustWindowRectEx QS_AdjustWindowRectEx
 #undef ShutdownBlockReasonCreate
 #define ShutdownBlockReasonCreate QS_ShutdownBlockReasonCreate
 #undef ShutdownBlockReasonDestroy
@@ -662,6 +678,10 @@ void WINAPI QS_SetShortForm(int (*shorter)(const wchar_t *text, wchar_t *out, in
 #define MessageBeep QS_MessageBeep
 #undef GetRandomRgn
 #define GetRandomRgn QS_GetRandomRgn
+#undef CreateCompatibleBitmap
+#define CreateCompatibleBitmap QS_CreateCompatibleBitmap
+#undef EnableThemeDialogTexture
+#define EnableThemeDialogTexture QS_EnableThemeDialogTexture
 
 #define CreateWindow(cls, text, style, x, y, cx, cy, parent, menu, instance, param) qsCreateWindowEx(0, cls, text, style, x, y, cx, cy, parent, menu, instance, param)
 #define CreateDialogIndirect(instance, source, parent, proc) QS_CreateDialogIndirectParam(instance, source, parent, proc, 0)

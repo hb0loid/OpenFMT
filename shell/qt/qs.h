@@ -122,6 +122,7 @@ struct Win
 	std::wstring text;
 	QRect rect;                     // в рабочей области родителя; у окон верхнего уровня её знает Windows
 	QRect client;                   // рабочая область внутри outer
+	int dpi = 0;                    // у окон верхнего уровня: разрешение экрана, по которому они сейчас размечены
 	QWidget *outer = nullptr;       // всё окно
 	QWidget *area = nullptr;        // рабочая область; если рамки нет, это тот же виджет
 	Canvas canvas, frameCanvas;
@@ -150,6 +151,9 @@ struct Win
 	HWND lastFocus = nullptr;       // у диалогов: куда вернуть фокус
 	HFONT font = nullptr;
 	HWND sheetDefault = nullptr;
+	QSize before;                   // размер рабочей области и места детей до смены разрешения
+	std::vector<std::pair<HWND, QRect>> placesBefore;
+	bool page = false;              // страница внутри вкладок: у светлой темы её фон — как у вкладки
 
 	bool Child() const { return (style & WS_CHILD) != 0; }
 	bool Visible() const { return (style & WS_VISIBLE) != 0; }
@@ -176,7 +180,8 @@ public:
 	virtual void Created() {}
 	virtual void StyleChanged(DWORD old) { Q_UNUSED(old); Refresh(); }
 	virtual void Resized() {}
-	virtual void EnabledChanged() { Refresh(); }
+	virtual void Rescaled(int from, int to) { Q_UNUSED(from); Q_UNUSED(to); Refresh(); }  // окно теперь на экране с другим разрешением
+	virtual void EnabledChanged();
 	virtual bool Transparent() const { return false; }     // под элементом виден фон родителя
 	virtual bool MouseTransparent() const { return false; }
 	// Наложенные элементы диалога: рамка группы ниже подписей, подписи ниже остального
@@ -206,13 +211,19 @@ struct Shared
 	std::vector<Win *> tops;        // окна верхнего уровня, сверху вниз
 	int depth = 0;                  // вложенность вызовов оконных процедур
 	std::vector<Win *> dead;        // освобождаются, когда вызовов не осталось
+	std::vector<QPointer<QWidget>> buried;  // их виджеты; эти — как только перестанут обрабатывать событие
+	const class Handling *handling = nullptr;
 	QObject *pump = nullptr;
 	HWND lockedUpdate = nullptr;
-	QWidget *cursorTarget = nullptr;
+	QPointer<QWidget> cursorTarget;
 	int modal = 0;                  // вложенность системных диалогов
 	bool inputSeen = false;
 	BOOL (*preTranslate)(MSG *) = nullptr;
 	int (*shortForm)(const wchar_t *, wchar_t *, int) = nullptr;
+	int dpi = 0;                    // разрешение экрана окна, которым слой сейчас занят; 0 — системное
+	int systemDpi = 0;              // системное, каким оно было при запуске
+	DPI_AWARENESS_CONTEXT awareness = nullptr;  // как программа просила Windows обращаться с её окнами
+	bool mixedDpi = false;          // бывают ли окна с разными
 	bool systemLoop = false;        // сообщения разбирает цикл окна-вопроса, а не программа: её клавиши молчат
 	HWND loopDialog = nullptr;      // чьё это окно
 	bool quiet = false;             // проверки: ни одного окна на экране автора
@@ -236,9 +247,24 @@ bool TakeMessage(MSG &msg, HWND wnd, UINT first, UINT last, bool remove);
 bool NextMessage(MSG &msg, HWND dialog);   // для циклов, которые в Windows крутит она сама
 void DrainQueue();
 void PurgeQueue(HWND wnd);
+void Bury(QWidget *widget);         // вместо deleteLater(): общего цикла Qt у слоя нет, сам он не сработает
 void ReleaseDead();
 LRESULT CallHooks(int kind, int code, WPARAM wParam, LPARAM lParam);
 bool HasHooks(int kind);
+
+// Виджеты, события которых сейчас обрабатываются
+class Handling
+{
+public:
+	explicit Handling(QWidget *widget) : m_widget(widget), m_below(std::exchange(G().handling, this)) {}
+	~Handling() { G().handling = m_below; }
+	Handling(const Handling &) = delete;
+	static bool Inside(const QWidget *widget);  // сам виджет или что-нибудь внутри него
+
+private:
+	const QPointer<QWidget> m_widget;
+	const Handling *const m_below;
+};
 
 struct Depth
 {
@@ -251,6 +277,46 @@ struct ModalScope
 	ModalScope() { G().modal++; }
 	~ModalScope() { G().modal--; }
 };
+
+// Пока программа запоминает место главного окна, она просит Windows считать экран обычным.
+// Наших настоящих окон это касаться не должно.
+class RealContext
+{
+public:
+	RealContext() : m_old(G().awareness ? ::SetThreadDpiAwarenessContext(G().awareness) : nullptr) {}
+	~RealContext() { if(m_old) ::SetThreadDpiAwarenessContext(m_old); }
+	RealContext(const RealContext &) = delete;
+	RealContext &operator=(const RealContext &) = delete;
+
+private:
+	const DPI_AWARENESS_CONTEXT m_old;
+};
+RECT RealRect(const RECT &rect);  // из координат, в которых сейчас считает программа, в настоящие
+RECT SeenRect(const RECT &rect);  // и обратно
+
+// Разрешение экранов. Все размеры считаются по экрану того окна, которым слой сейчас занят.
+int SystemDpi();
+int NativeDpi(HWND native);
+int DpiOf(const Win *win);
+int Dpi();
+class DpiScope
+{
+public:
+	explicit DpiScope(const Win *win);
+	~DpiScope() { G().dpi = m_saved; }
+	DpiScope(const DpiScope &) = delete;
+
+private:
+	int m_saved;
+};
+int Scale(int value);               // точки при 100% → точки экрана
+qreal Scale(qreal value);
+int Metric(int index);              // то же, что GetSystemMetrics
+BOOL AddFrame(RECT &rect, DWORD style, bool menu, DWORD exStyle);   // то же, что AdjustWindowRectEx
+void DpiChanging(Win &win);         // экран вот-вот сменится на экран с другим разрешением: всё ещё на старых местах
+void DpiChanged(Win &win, int dpi, const RECT &place);
+enum class SystemFont { Menu, Status, Message, Views };  // Views — списки и деревья, пока программа не дала свой
+HFONT FontFor(SystemFont which);    // не удалять
 
 // Окна
 QWidget *MakeOuter(Win &win, QWidget *parent, Qt::WindowFlags flags);
@@ -314,8 +380,6 @@ QFont FontOf(HFONT font);
 int FontHeight(HFONT font);
 struct FontLines { int height, ascent; };
 int BaseWidth(HFONT font);              // средняя ширина буквы — единица размеров диалогов
-HFONT ViewFont();                       // шрифт списков и деревьев, пока программа не дала свой
-HFONT StatusFont();                     // шрифт строки состояния и подсказок
 FontLines LinesOf(const QFont &font);  // высота строки и линия букв, как их считает GDI
 QCursor CursorOf(HCURSOR cursor);
 QImage ImageOf(HICON icon);

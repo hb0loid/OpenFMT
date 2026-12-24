@@ -289,12 +289,14 @@ void Area::paintEvent(QPaintEvent *event)
 	const QRegion exposed = event->region();
 	win->painting = true;
 	const Depth depth;
-	if(win->control)
+	// Элемент, который программа в прошлый раз нарисовала сама, просят рисовать, только когда он изменился: картинка у него есть
+	if(win->control && !(win->begun && win->update.isEmpty() && win->canvas.Valid()))
 	{
 		// Элемент рисует Qt; если программа перехватила WM_PAINT, у него появится своё полотно
 		QPainter p(this);
 		win->painter = &p;
 		win->update = {};
+		win->begun = false;
 		Send(win, WM_PAINT);
 		if(!W(m_wnd))
 			return;
@@ -366,6 +368,7 @@ struct Waiting
 std::vector<Waiting> waiting;
 bool passPosted = false;
 constexpr auto PaintPass = static_cast<QEvent::Type>(QEvent::User + 2);
+constexpr int MaxParts = 16;  // из скольких кусков область ещё стоит разбирать
 
 qint64 AreaOf(const QRect &rect) { return static_cast<qint64>(rect.width()) * rect.height(); }
 
@@ -379,18 +382,13 @@ void PaintNow()
 		QWidget *window;
 		QRect bounds;
 		qint64 area;
-		std::vector<size_t> items;
+		std::vector<Waiting> items;
 	};
 	constexpr qint64 Slack = 60000;  // столько лишних точек стоят не дороже отдельного вывода
 	std::vector<Group> groups;
-	for(size_t i = 0; i < list.size(); i++)
+	const auto add = [&groups](const Waiting &item, QWidget *window, const QRect &bounds)
 	{
-		QWidget *widget = list[i].widget;
-		if(!widget || !widget->isVisible())
-			continue;
-		QWidget *window = widget->window();
-		const QRect bounds = list[i].region.boundingRect().translated(widget->mapTo(window, QPoint()));
-		Group group{window, bounds, AreaOf(bounds), {i}};
+		Group group{window, bounds, AreaOf(bounds), {item}};
 		for(size_t k = 0; k < groups.size();)
 		{
 			Group &other = groups[k];
@@ -407,18 +405,39 @@ void PaintNow()
 			k = 0;
 		}
 		groups.push_back(std::move(group));
-	}
-	for(const Group &group : groups)
+	};
+	for(const Waiting &item : list)
 	{
-		for(const size_t i : group.items)
+		if(!item.widget || !item.widget->isVisible())
+			continue;
+		QWidget *window = item.widget->window();
+		const QPoint origin = item.widget->mapTo(window, QPoint());
+		if(item.region.rectCount() > MaxParts)
 		{
-			QWidget *widget = list[i].widget;
-			if(!widget)
+			add(item, window, item.region.boundingRect().translated(origin));
+			continue;
+		}
+		for(const QRect &part : item.region)
+			add({item.widget, part}, window, part.translated(origin));
+	}
+	for(Group &group : groups)
+	{
+		for(size_t i = 0; i < group.items.size(); i++)
+		{
+			Waiting &item = group.items[i];
+			for(size_t k = group.items.size(); --k > i;)
+			{
+				if(group.items[k].widget != item.widget)
+					continue;
+				item.region += group.items[k].region;
+				group.items.erase(group.items.begin() + k);
+			}
+			if(!item.widget)
 				continue;
-			if(i == group.items.back())
-				widget->repaint(list[i].region);
+			if(i + 1 == group.items.size())
+				item.widget->repaint(item.region);
 			else
-				widget->update(list[i].region);
+				item.widget->update(item.region);
 		}
 	}
 }
@@ -586,6 +605,19 @@ int WINAPI QS_GetRandomRgn(HDC dc, HRGN region, INT code)
 		return 1;
 	}
 	return ::GetRandomRgn(dc, region, code);
+}
+
+// «Такой же, как у окна» битмап с нашего полотна вышел бы DIB, а на нём GDI каждую мелочь рисует отдельным вызовом ядра.
+// Программа ждёт битмап экрана, какой дало бы настоящее окно.
+HBITMAP WINAPI QS_CreateCompatibleBitmap(HDC dc, int width, int height)
+{
+	DIBSECTION section{};
+	if(::GetObjectType(dc) != OBJ_MEMDC || ::GetObjectW(::GetCurrentObject(dc, OBJ_BITMAP), sizeof(section), &section) != sizeof(section))
+		return ::CreateCompatibleBitmap(dc, width, height);
+	const HDC screen = ::GetDC(nullptr);
+	const HBITMAP bitmap = ::CreateCompatibleBitmap(screen, width, height);
+	::ReleaseDC(nullptr, screen);
+	return bitmap;
 }
 
 int WINAPI QS_ReleaseDC(HWND wnd, HDC dc)
@@ -797,6 +829,14 @@ int WINAPI QS_ScrollWindowEx(HWND wnd, int dx, int dy, const RECT *rect, const R
 	Win *win = W(wnd);
 	if(!win)
 		return IsFake(wnd) ? ERROR : ::ScrollWindowEx(wnd, dx, dy, rect, clip, updateRegion, updateRect, flags);
+	if(!dx && !dy)
+	{
+		if(updateRegion)
+			::SetRectRgn(updateRegion, 0, 0, 0, 0);
+		if(updateRect)
+			*updateRect = {};
+		return NULLREGION;
+	}
 	const QRect all(QPoint(), win->client.size());
 	const QRect bounds = clip ? (Q(*clip) & all) : (rect ? (Q(*rect) & all) : all);
 	const QRect source = (rect ? Q(*rect) : all) & bounds;

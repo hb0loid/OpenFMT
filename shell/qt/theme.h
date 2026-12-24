@@ -17,7 +17,8 @@ struct Palette
 	bool dark = false;
 	QColor face, field, text, muted, border, selection, selectionText;
 	QColor button, buttonHot, buttonDown, buttonBorder;
-	QColor accent, accentHot, track, tick, link, tip, tipText, menu, menuText;
+	QColor accent, accentHot, track, tick, link, tip, tipText, menu, menuText, page, group;
+	QColor off, offBorder, arrow, arrowOff;  // выключенные элементы и стрелки
 };
 
 const Palette &Colors();
@@ -35,7 +36,6 @@ void PaintCheckMark(QPainter &p, const QRect &box, int state, bool radio, bool e
 void PaintChevron(QPainter &p, const QRect &rect, int direction, const QColor &color, int size = 0);  // 0 вниз, 1 вверх, 2 влево, 3 вправо
 void PaintFocus(QPainter &p, const QRect &rect);
 int CheckBoxSize();
-int Scale(int value);       // пиксели при 100% → пиксели экрана
 
 void InstallStyle();
 

@@ -43,6 +43,7 @@ public:
 		: QMenu(parent), m_handle(handle), m_session(std::move(session)), m_position(position), m_system(system)
 	{
 		setProperty("qsMenu", static_cast<qulonglong>(reinterpret_cast<UINT_PTR>(handle)));
+		setFont(FontOf(FontFor(SystemFont::Menu)));
 		QObject::connect(this, &QMenu::aboutToShow, this, [this] { Fill(); });
 		QObject::connect(this, &QMenu::aboutToHide, this, [this]
 		{
@@ -115,7 +116,7 @@ public:
 			}
 			if(info.fState & MFS_DEFAULT)
 			{
-				QFont bold = QApplication::font("QMenu");
+				QFont bold = font();
 				bold.setBold(true);
 				action->setFont(bold);
 			}
@@ -177,18 +178,14 @@ private:
 			item.hDC = scratch.dc;
 			item.rcItem = area;
 			item.itemData = data;
-			NONCLIENTMETRICSW metrics{sizeof(metrics)};
-			::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0);
-			const HFONT font = ::CreateFontIndirectW(&metrics.lfMenuFont);
-			const HGDIOBJ old = ::SelectObject(scratch.dc, font);
+			const HGDIOBJ old = ::SelectObject(scratch.dc, FontFor(SystemFont::Menu));
 			QS_SendMessage(session->wnd, WM_DRAWITEM, 0, reinterpret_cast<LPARAM>(&item));
 			::SelectObject(scratch.dc, old);
-			::DeleteObject(font);
 			::GdiFlush();
 			Blit(*p, rect.topLeft(), scratch.image, scratch.image.rect());
 		});
 		action.setProperty("qsDraw", QVariant::fromValue(static_cast<void *>(draw.get())));
-		action.setProperty("qsSize", QSize(static_cast<int>(measure.itemWidth) + ::GetSystemMetrics(SM_CXMENUCHECK), static_cast<int>(measure.itemHeight)));
+		action.setProperty("qsSize", QSize(static_cast<int>(measure.itemWidth) + Metric(SM_CXMENUCHECK), static_cast<int>(measure.itemHeight)));
 		m_draw.push_back(std::move(draw));
 	}
 
@@ -285,6 +282,7 @@ public:
 		if(!win)
 			return;
 		clear();
+		setFont(FontOf(FontFor(SystemFont::Menu)));
 		qDeleteAll(findChildren<QMenu *>(Qt::FindDirectChildrenOnly));
 		const int count = win->menu ? ::GetMenuItemCount(win->menu) : 0;
 		const auto session = std::make_shared<Session>();
@@ -494,7 +492,7 @@ private:
 
 	void ShowButtons(bool show)
 	{
-		if(!show)
+		if(!show || (m_icon && m_icon->size() != m_icon->sizeHint()))
 		{
 			if(m_buttons)
 			{
@@ -504,7 +502,8 @@ private:
 			delete m_buttons;
 			delete m_icon;
 			m_buttons = m_icon = nullptr;
-			return;
+			if(!show)
+				return;
 		}
 		if(m_buttons)
 		{
@@ -532,7 +531,7 @@ private:
 	public:
 		SongIcon(QWidget *parent, HWND wnd) : QWidget(parent), m_wnd(wnd) { setFixedSize(sizeHint()); }
 		// По этому размеру строка меню отступает от значка
-		QSize sizeHint() const override { return QSize(::GetSystemMetrics(SM_CXSMICON) + Scale(7), ::GetSystemMetrics(SM_CYMENU)); }
+		QSize sizeHint() const override { return QSize(Metric(SM_CXSMICON) + Scale(7), Metric(SM_CYMENU)); }
 
 	protected:
 		void mousePressEvent(QMouseEvent *event) override
@@ -555,7 +554,7 @@ private:
 			if(!child)
 				return;
 			const HICON icon = child->icon[0] ? child->icon[0] : child->icon[1] ? child->icon[1] : child->cls->smallIcon ? child->cls->smallIcon : child->cls->icon;
-			const int size = ::GetSystemMetrics(SM_CXSMICON);
+			const int size = Metric(SM_CXSMICON);
 			const QImage image = ImageOf(icon);
 			if(!image.isNull())
 				p.drawImage(QRect(Scale(5), (height() - size) / 2, size, size), image.size() == QSize(size, size) ? image : image.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
@@ -568,7 +567,7 @@ private:
 	class CaptionButton : public QWidget
 	{
 	public:
-		CaptionButton(QWidget *parent, HWND wnd, UINT command) : QWidget(parent), m_wnd(wnd), m_command(command) { setFixedSize(Scale(24), ::GetSystemMetrics(SM_CYMENU)); setAttribute(Qt::WA_Hover); }
+		CaptionButton(QWidget *parent, HWND wnd, UINT command) : QWidget(parent), m_wnd(wnd), m_command(command) { setFixedSize(Scale(24), Metric(SM_CYMENU)); setAttribute(Qt::WA_Hover); }
 
 	protected:
 		void mousePressEvent(QMouseEvent *) override { m_down = true, update(); }
@@ -631,8 +630,7 @@ void ShowMenuBar(Win &win)
 	{
 		if(win.menuBar)
 		{
-			win.menuBar->hide();
-			win.menuBar->deleteLater();
+			Bury(win.menuBar);
 			win.menuBar = nullptr;
 		}
 		return;
@@ -650,7 +648,7 @@ int MenuBarHeight(const Win &win, int width)
 {
 	if(win.Child() || !win.menu)
 		return 0;
-	const int row = ::GetSystemMetrics(SM_CYMENU);
+	const int row = Metric(SM_CYMENU);
 	if(!win.menuBar)
 		return row;
 	const int height = win.menuBar->heightForWidth(std::max(width, 1));
@@ -768,8 +766,7 @@ BOOL WINAPI QS_TrackPopupMenuEx(HMENU menu, UINT flags, int x, int y, HWND wnd, 
 		}
 		popup->exec(place);
 	}
-	if(popup)
-		popup->deleteLater();
+	Bury(popup);
 	if(W(wnd))
 		EndLoop(wnd, true);
 	else
