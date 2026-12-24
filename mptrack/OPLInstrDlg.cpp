@@ -718,10 +718,11 @@ void FMAlgorithmView::PaintInteractive(CPaintDC &dc)
 				g.FillRectangle(&accentFill, box);
 			Gdiplus::Pen border(GdipColor(current ? accent : frame), unit);
 			g.DrawRectangle(&border, box);
-			const float stepX = box.Width / (a.cols + 1.0f), stepY = box.Height / (static_cast<float>(a.rows) + 0.6f), radius = std::min(box.Height, box.Width) * 0.07f + unit;
+			const float inset = m_opl ? 0.0f : geo.textHeight * 0.6f;  // слева сверху стоит номер алгоритма
+			const float stepX = (box.Width - inset) / (a.cols + 1.0f), stepY = box.Height / (static_cast<float>(a.rows) + 0.6f), radius = std::min(box.Height, box.Width) * 0.07f + unit;
 			const auto at = [&](int op)
 			{
-				return Gdiplus::PointF(box.X + stepX * (static_cast<float>(a.pos[op].col) + 0.6f), box.Y + box.Height / 2 + stepY * static_cast<float>(a.pos[op].row - (a.rows - 1) / 2));
+				return Gdiplus::PointF(box.X + inset + stepX * (static_cast<float>(a.pos[op].col) + 0.6f), box.Y + box.Height / 2 + stepY * static_cast<float>(a.pos[op].row - (a.rows - 1) / 2));
 			};
 			const Gdiplus::PointF end(box.X + box.Width - radius * 2, box.Y + box.Height / 2);
 			Gdiplus::Pen thin(GdipColor(dim), unit), thinAccent(GdipColor(accent), unit);
