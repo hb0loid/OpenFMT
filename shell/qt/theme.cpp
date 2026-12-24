@@ -65,6 +65,13 @@ struct FontInfo
 	int height = 0;
 };
 
+// Мерки GDI для шрифтов, которые отдаются Qt
+std::map<QString, FontLines> &KnownLines()
+{
+	static std::map<QString, FontLines> known;
+	return known;
+}
+
 const FontInfo &InfoOf(HFONT font)
 {
 	static std::map<std::string, FontInfo> cache;
@@ -86,9 +93,18 @@ const FontInfo &InfoOf(HFONT font)
 	::GetTextMetricsW(dc, &metrics);
 	wchar_t face[LF_FACESIZE + 1]{};
 	::GetTextFaceW(dc, LF_FACESIZE, face);
+	QString family = S(face);
+	// У подставных имён («MS Shell Dlg») настоящее знает только сам шрифт
+	if(const UINT size = ::GetOutlineTextMetricsW(dc, 0, nullptr))
+	{
+		std::vector<char> data(size);
+		auto *outline = reinterpret_cast<OUTLINETEXTMETRICW *>(data.data());
+		if(::GetOutlineTextMetricsW(dc, size, outline) && outline->otmpFamilyName)
+			family = S(reinterpret_cast<const wchar_t *>(data.data() + reinterpret_cast<size_t>(outline->otmpFamilyName)));
+	}
 	::SelectObject(dc, old);
 	info.height = std::max<int>(metrics.tmHeight, 1);
-	info.font = QFont(S(face));
+	info.font = QFont(family);
 	info.font.setPixelSize(std::max<int>(metrics.tmHeight - metrics.tmInternalLeading, 1));
 	info.font.setWeight(static_cast<QFont::Weight>(std::clamp<int>(metrics.tmWeight, 1, 1000)));
 	info.font.setItalic(metrics.tmItalic != 0);
@@ -96,6 +112,7 @@ const FontInfo &InfoOf(HFONT font)
 	info.font.setStrikeOut(log.lfStrikeOut != 0);
 	info.font.setKerning(false);
 	info.font.setHintingPreference(QFont::PreferFullHinting);
+	KnownLines()[info.font.key()] = {static_cast<int>(metrics.tmHeight), static_cast<int>(metrics.tmAscent)};
 	return info;
 }
 
@@ -104,25 +121,84 @@ const FontInfo &InfoOf(HFONT font)
 QFont FontOf(HFONT font) { return InfoOf(font).font; }
 int FontHeight(HFONT font) { return InfoOf(font).height; }
 
+int BaseWidth(HFONT font)
+{
+	const HDC dc = MeasureDC();
+	const HGDIOBJ old = ::SelectObject(dc, font ? font : ::GetStockObject(SYSTEM_FONT));
+	SIZE extent{};
+	::GetTextExtentPoint32W(dc, L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 52, &extent);
+	::SelectObject(dc, old);
+	return (extent.cx / 26 + 1) / 2;
+}
+
+HFONT ViewFont()
+{
+	static HFONT font = nullptr;
+	if(!font)
+	{
+		LOGFONTW log{};
+		::SystemParametersInfoW(SPI_GETICONTITLELOGFONT, sizeof(log), &log, 0);
+		font = ::CreateFontIndirectW(&log);
+	}
+	return font;
+}
+
+HFONT StatusFont()
+{
+	static HFONT font = nullptr;
+	if(!font)
+	{
+		NONCLIENTMETRICSW metrics{};
+		metrics.cbSize = sizeof(metrics);
+		::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0);
+		font = ::CreateFontIndirectW(&metrics.lfStatusFont);
+	}
+	return font;
+}
+
+FontLines LinesOf(const QFont &font)
+{
+	const auto found = KnownLines().find(font.key());
+	if(found != KnownLines().end())
+		return found->second;
+	const QFontMetrics metrics(font);
+	return {metrics.height(), metrics.ascent()};
+}
+
 QImage ImageOf(HICON icon) { return icon ? QImage::fromHICON(icon) : QImage(); }
 
 QImage ImageOf(HBITMAP bitmap)
 {
 	if(!bitmap)
 		return {};
-	QImage image = QImage::fromHBITMAP(bitmap);
-	// 32 бита без прозрачности: альфа вся нулевая, а не «всё прозрачно»
-	if(image.hasAlphaChannel())
+	BITMAP info{};
+	if(!::GetObjectW(bitmap, sizeof(info), &info) || info.bmWidth <= 0 || info.bmHeight == 0)
+		return {};
+	QImage image(info.bmWidth, std::abs(info.bmHeight), QImage::Format_ARGB32_Premultiplied);
+	BITMAPINFO target{};
+	target.bmiHeader.biSize = sizeof(target.bmiHeader);
+	target.bmiHeader.biWidth = image.width();
+	target.bmiHeader.biHeight = -image.height();
+	target.bmiHeader.biPlanes = 1;
+	target.bmiHeader.biBitCount = 32;
+	if(!::GetDIBits(MeasureDC(), bitmap, 0, image.height(), image.bits(), &target, DIB_RGB_COLORS))
+		return {};
+	// Есть ли прозрачность и умножены ли на неё цвета, битмап не говорит: видно только по точкам
+	bool alpha = false, straight = false;
+	for(int y = 0; y < image.height() && info.bmBitsPixel == 32 && !straight; y++)
 	{
-		bool any = false;
-		for(int y = 0; y < image.height() && !any; y++)
+		const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+		for(int x = 0; x < image.width(); x++)
 		{
-			const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
-			any = std::any_of(line, line + image.width(), [](QRgb pixel) { return qAlpha(pixel) != 0; });
+			const int a = qAlpha(line[x]);
+			alpha |= a != 0;
+			straight |= a != 0 && (qRed(line[x]) > a || qGreen(line[x]) > a || qBlue(line[x]) > a);
 		}
-		if(!any)
-			image.reinterpretAsFormat(QImage::Format_RGB32);
 	}
+	if(!alpha)
+		image.reinterpretAsFormat(QImage::Format_RGB32);
+	else if(straight)
+		image.reinterpretAsFormat(QImage::Format_ARGB32);
 	return image;
 }
 
@@ -221,7 +297,6 @@ namespace
 {
 
 Palette palette;
-bool paletteKnown = false;
 int cues = -1;
 
 QColor Mix(const QColor &a, const QColor &b, int percent)
@@ -253,6 +328,9 @@ const Palette &Colors()
 	c.tip = SysColor(COLOR_INFOBK);
 	c.tipText = SysColor(COLOR_INFOTEXT);
 	c.dark = c.face.lightness() < 128;
+	// Полосу меню тёмная тема системному цвету не доверяет
+	c.menu = c.dark ? c.face : SysColor(COLOR_MENUBAR);
+	c.menuText = c.dark ? c.text : SysColor(COLOR_MENUTEXT);
 	if(c.dark)
 	{
 		c.button = QColor(38, 41, 46);
@@ -322,42 +400,165 @@ QSize LabelSize(HFONT font, const std::wstring &text, UINT flags, int width)
 	return QSize(rect.right, rect.bottom);
 }
 
+namespace
+{
+
+// Строки ставятся по меркам GDI: высоту и линию букв Qt считает по-своему, и подписи съезжали бы на точку
+class TextLayout
+{
+public:
+	TextLayout(const QFont &font, UINT flags) : m_metrics(font), m_tab(flags & DT_EXPANDTABS ? std::max(1, m_metrics.averageCharWidth() * 8) : 0) {}
+
+	int Width(const QString &text) const
+	{
+		if(!m_tab || !text.contains(QLatin1Char('\t')))
+			return m_metrics.horizontalAdvance(text);
+		int x = 0;
+		for(qsizetype from = 0;;)
+		{
+			const qsizetype tab = text.indexOf(QLatin1Char('\t'), from);
+			x += m_metrics.horizontalAdvance(text.mid(from, tab < 0 ? -1 : tab - from));
+			if(tab < 0)
+				return x;
+			x = (x / m_tab + 1) * m_tab;
+			from = tab + 1;
+		}
+	}
+
+	void Draw(QPainter &p, int x, int baseline, const QString &text) const
+	{
+		if(!m_tab || !text.contains(QLatin1Char('\t')))
+		{
+			p.drawText(QPoint(x, baseline), text);
+			return;
+		}
+		for(qsizetype from = 0;;)
+		{
+			const qsizetype tab = text.indexOf(QLatin1Char('\t'), from);
+			p.drawText(QPoint(x + Width(text.left(from)), baseline), text.mid(from, tab < 0 ? -1 : tab - from));
+			if(tab < 0)
+				return;
+			from = tab + 1;
+		}
+	}
+
+	QString Elide(const QString &text, UINT flags, int width) const { return m_metrics.elidedText(text, (flags & DT_PATH_ELLIPSIS) ? Qt::ElideMiddle : Qt::ElideRight, width); }
+
+private:
+	const QFontMetrics m_metrics;
+	const int m_tab;
+};
+
+struct TextLine
+{
+	QString text;
+	qsizetype start;   // место строки во всей подписи
+};
+
+}  // namespace
+
 void DrawLabel(QPainter &p, const QRect &rect, const std::wstring &source, UINT flags, const QColor &color)
 {
 	if(source.empty() || rect.isEmpty())
 		return;
-	QString text = S(source);
-	int qt = (flags & DT_CENTER) ? Qt::AlignHCenter : (flags & DT_RIGHT) ? Qt::AlignRight : Qt::AlignLeft;
+	QString text;
+	qsizetype underline = -1;
+	text.reserve(static_cast<qsizetype>(source.size()));
+	for(size_t i = 0; i < source.size(); i++)
+	{
+		wchar_t c = source[i];
+		if(c == L'&' && !(flags & DT_NOPREFIX))
+		{
+			// Хвостовой одиночный & не показывается
+			if(++i == source.size())
+				break;
+			c = source[i];
+			if(c != L'&')
+				underline = text.size();
+		}
+		if(c == L'\r' && i + 1 < source.size() && source[i + 1] == L'\n')
+			continue;
+		if((flags & DT_SINGLELINE) && (c == L'\n' || c == L'\r'))
+			c = L' ';
+		text += QChar(c);
+	}
+	const TextLayout layout(p.font(), flags);
+	const FontLines lines = LinesOf(p.font());
+	std::vector<TextLine> list;
 	if(flags & DT_SINGLELINE)
 	{
-		qt |= Qt::TextSingleLine;
-		qt |= (flags & DT_VCENTER) ? Qt::AlignVCenter : (flags & DT_BOTTOM) ? Qt::AlignBottom : Qt::AlignTop;
+		list.push_back({text, 0});
 	} else
 	{
-		qt |= Qt::AlignTop;
-		text.replace(QLatin1String("\r\n"), QLatin1String("\n"));
+		for(qsizetype from = 0; from <= text.size();)
+		{
+			qsizetype end = text.indexOf(QLatin1Char('\n'), from);
+			if(end < 0)
+				end = text.size();
+			if(!(flags & DT_WORDBREAK) || layout.Width(text.mid(from, end - from)) <= rect.width())
+			{
+				list.push_back({text.mid(from, end - from), from});
+			} else
+			{
+				qsizetype start = from, fit = from;
+				for(qsizetype at = from; at < end;)
+				{
+					// Слово вместе с пробелами перед ним
+					qsizetype next = at;
+					while(next < end && text[next] == QLatin1Char(' '))
+						next++;
+					while(next < end && text[next] != QLatin1Char(' '))
+						next++;
+					if(fit > start && layout.Width(text.mid(start, next - start)) > rect.width())
+					{
+						list.push_back({text.mid(start, fit - start), start});
+						start = fit;
+						while(start < end && text[start] == QLatin1Char(' '))
+							start++;
+						at = fit = start;
+						continue;
+					}
+					at = fit = next;
+				}
+				if(start < end || start == from)
+					list.push_back({text.mid(start, end - start), start});
+			}
+			from = end + 1;
+		}
 	}
-	if(flags & DT_WORDBREAK)
-		qt |= Qt::TextWordWrap;
-	if(flags & DT_EXPANDTABS)
-		qt |= Qt::TextExpandTabs;
-	if(!(flags & DT_NOPREFIX))
-	{
-		// Хвостовой одиночный & GDI не показывает
-		if(text.contains(QLatin1Char('&')))
-			qt |= (ShowCues() && !(flags & DT_HIDEPREFIX)) ? Qt::TextShowMnemonic : (Qt::TextShowMnemonic | Qt::TextHideMnemonic);
-	}
+	int y = rect.y();
+	if((flags & DT_SINGLELINE) && (flags & DT_VCENTER))
+		y += (rect.height() - lines.height) / 2;
+	else if((flags & DT_SINGLELINE) && (flags & DT_BOTTOM))
+		y += rect.height() - lines.height;
 	p.setPen(color);
-	if((flags & (DT_END_ELLIPSIS | DT_PATH_ELLIPSIS | DT_WORD_ELLIPSIS)) && !(flags & DT_WORDBREAK))
+	const bool clip = !(flags & DT_NOCLIP);
+	bool clipped = false;
+	for(TextLine &line : list)
 	{
-		const QFontMetrics metrics(p.font());
-		const int full = metrics.size(qt & ~(Qt::AlignHorizontal_Mask | Qt::AlignVertical_Mask), text).width();
-		if(full > rect.width())
-			text = metrics.elidedText(text, (flags & DT_PATH_ELLIPSIS) ? Qt::ElideMiddle : Qt::ElideRight, rect.width(), qt & (Qt::TextShowMnemonic | Qt::TextHideMnemonic));
+		int width = layout.Width(line.text);
+		if(width > rect.width() && (flags & (DT_END_ELLIPSIS | DT_PATH_ELLIPSIS | DT_WORD_ELLIPSIS)))
+		{
+			line.text = layout.Elide(line.text, flags, rect.width());
+			width = layout.Width(line.text);
+		}
+		if(clip && !clipped && (width > rect.width() || y < rect.y() || y + lines.height > rect.y() + rect.height()))
+		{
+			clipped = true;
+			p.save();
+			p.setClipRect(rect, Qt::IntersectClip);
+		}
+		const int x = rect.x() + ((flags & DT_CENTER) ? (rect.width() - width) / 2 : (flags & DT_RIGHT) ? rect.width() - width : 0);
+		layout.Draw(p, x, y + lines.ascent, line.text);
+		if(underline >= line.start && underline < line.start + line.text.size() && ShowCues() && !(flags & DT_HIDEPREFIX))
+		{
+			const int left = layout.Width(line.text.left(underline - line.start)), right = layout.Width(line.text.left(underline - line.start + 1));
+			p.fillRect(QRect(x + left, y + lines.ascent + 1, std::max(1, right - left), 1), color);
+		}
+		y += lines.height;
 	}
-	if(flags & DT_NOCLIP)
-		qt |= Qt::TextDontClip;
-	p.drawText(rect, qt, text);
+	if(clipped)
+		p.restore();
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -619,16 +820,15 @@ public:
 			if(!item)
 				return;
 			const bool enabled = (item->state & State_Enabled) != 0, selected = (item->state & State_Selected) != 0, down = (item->state & State_Sunken) != 0;
-			p->fillRect(item->rect, SysColor(COLOR_MENUBAR));
+			p->fillRect(item->rect, c.menu);
 			if(selected || down)
 				FillPanel(*p, item->rect.adjusted(1, 1, -1, -1), down ? c.selection : c.buttonHot, QColor(), 3);
-			p->setPen(enabled ? (down ? c.selectionText : SysColor(COLOR_MENUTEXT)) : c.muted);
-			p->drawText(item->rect, Qt::AlignCenter | Qt::TextSingleLine | (ShowCues() ? Qt::TextShowMnemonic : (Qt::TextShowMnemonic | Qt::TextHideMnemonic)), item->text);
+			DrawLabel(*p, item->rect, WS(item->text), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP, enabled ? (down ? c.selectionText : c.menuText) : c.muted);
 			return;
 		}
 		if(element == CE_MenuBarEmptyArea)
 		{
-			p->fillRect(option->rect, SysColor(COLOR_MENUBAR));
+			p->fillRect(option->rect, c.menu);
 			return;
 		}
 		if(element == CE_MenuEmptyArea)

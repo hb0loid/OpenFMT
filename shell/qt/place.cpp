@@ -46,7 +46,7 @@ void LimitTrackSize(Win &win)
 	Send(&win, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&info));
 	if(!win.outer)
 		return;
-	const QMargins frame = win.outer->windowHandle()->frameMargins();
+	const QMargins frame = NativeFrame(win);
 	const QSize lowest = QSize(info.ptMinTrackSize.x, info.ptMinTrackSize.y).shrunkBy(frame).expandedTo(QSize(1, 1));
 	const QSize highest = QSize(info.ptMaxTrackSize.x, info.ptMaxTrackSize.y).shrunkBy(frame).expandedTo(lowest);
 	if(win.outer->minimumSize() != lowest)
@@ -56,6 +56,16 @@ void LimitTrackSize(Win &win)
 }
 
 }  // namespace
+
+QMargins NativeFrame(const Win &win)
+{
+	const HWND native = win.Native();
+	if(!native)
+		return {};
+	RECT rect{};
+	::AdjustWindowRectExForDpi(&rect, static_cast<DWORD>(::GetWindowLongPtrW(native, GWL_STYLE)), FALSE, static_cast<DWORD>(::GetWindowLongPtrW(native, GWL_EXSTYLE)), ::GetDpiForWindow(native));
+	return QMargins(-rect.left, -rect.top, rect.right, rect.bottom);
+}
 
 void EnsureFrame(Win &win)
 {
@@ -424,10 +434,7 @@ void Reorder(Win *win, HWND after)
 		list.insert(list.begin() + place, win);
 		if(static_cast<size_t>(old) == place || !win->outer)
 			return;
-		if(place == 0)
-			win->outer->raise();
-		else if(Win *above = list[place - 1]; above->outer)
-			win->outer->stackUnder(above->outer);
+		Restack(*win);
 		return;
 	}
 	auto &tops = G().tops;
@@ -534,7 +541,7 @@ BOOL WINAPI QS_SetWindowPos(HWND wnd, HWND after, int x, int y, int cx, int cy, 
 			win->rect = QRect(pos.x, pos.y, pos.cx, pos.cy);
 		} else if(win->outer)
 		{
-			const QMargins frame = win->outer->windowHandle() ? win->outer->windowHandle()->frameMargins() : QMargins();
+			const QMargins frame = NativeFrame(*win);
 			win->painting = true;  // своё изменение, сообщения уйдут ниже
 			win->outer->setMinimumSize(0, 0);
 			win->outer->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);

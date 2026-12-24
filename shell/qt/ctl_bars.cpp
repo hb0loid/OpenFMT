@@ -60,6 +60,15 @@ void ScrollBar::Paint(QPainter &p, const QRect &rect, const ScrollState &state, 
 	p.fillRect(rect, c.dark ? QColor(27, 29, 33) : QColor(240, 240, 240));
 	const int length = vertical ? rect.height() : rect.width(), thickness = vertical ? rect.width() : rect.height();
 	const int arrow = std::min(thickness, length / 2);
+	const QRect thumb = Thumb(rect, state, vertical);
+	if(!hot && !pressed)
+	{
+		// В покое — тонкая линия, целиком полоса видна только под указателем
+		const int line = std::max(2, Scale(2)), side = (thickness - line) / 2;
+		if(!thumb.isNull())
+			p.fillRect(vertical ? QRect(thumb.x() + side, thumb.y(), line, thumb.height()) : QRect(thumb.x(), thumb.y() + side, thumb.width(), line), c.dark ? QColor(118, 124, 134) : QColor(134, 134, 134));
+		return;
+	}
 	const bool live = state.enabled && state.Limit() > state.low;
 	const QColor idle = c.dark ? QColor(132, 138, 148) : QColor(96, 96, 96), off = c.dark ? QColor(62, 66, 73) : QColor(190, 190, 190);
 	const auto button = [&](const QRect &place, int part, int direction)
@@ -77,7 +86,6 @@ void ScrollBar::Paint(QPainter &p, const QRect &rect, const ScrollState &state, 
 		button(QRect(rect.x(), rect.y(), arrow, rect.height()), SB_LINEUP, 2);
 		button(QRect(rect.x() + length - arrow, rect.y(), arrow, rect.height()), SB_LINEDOWN, 3);
 	}
-	const QRect thumb = Thumb(rect, state, vertical);
 	if(thumb.isNull())
 		return;
 	const int inset = std::max(2, thickness / 5);
@@ -258,6 +266,14 @@ void ScrollBar::timerEvent(QTimerEvent *event)
 namespace
 {
 
+// Поле панели вокруг клиентской части: программа просит закрасить его тем же сообщением
+void FillFace(HDC dc)
+{
+	RECT rect{};
+	if(::GetClipBox(dc, &rect) != ERROR)
+		::FillRect(dc, &rect, ::GetSysColorBrush(COLOR_BTNFACE));
+}
+
 class ScrollControl : public Control
 {
 public:
@@ -295,6 +311,8 @@ public:
 		const int index = static_cast<int>(wParam), count = static_cast<int>(m_buttons.size());
 		switch(message)
 		{
+		case WM_CREATE: font = ViewFont(); return 0;
+		case WM_ERASEBKGND: FillFace(reinterpret_cast<HDC>(wParam)); return 1;
 		case TB_BUTTONSTRUCTSIZE: case TB_SETPARENT: case TB_SETMAXTEXTROWS: return 0;
 		case TB_ADDBUTTONSW:
 			for(WPARAM i = 0; i < wParam; i++)
@@ -454,7 +472,7 @@ public:
 	void Paint(QPainter &p) override
 	{
 		const Palette &c = Colors();
-		const bool flat = (win.style & TBSTYLE_FLAT) != 0;
+		p.fillRect(Rect(), c.face);
 		for(int i = 0; i < static_cast<int>(m_buttons.size()); i++)
 		{
 			const TBBUTTON &button = m_buttons[i];
@@ -464,7 +482,7 @@ public:
 			if(button.fsStyle & BTNS_SEP)
 			{
 				// Широкий промежуток — место под вложенное поле, черта там не нужна
-				if(button.idCommand == 0 && rect.width() <= Scale(14))
+				if(!c.dark && button.idCommand == 0 && rect.width() <= Scale(14))
 					p.fillRect(QRect(rect.x() + rect.width() / 2, rect.y() + 3, 1, rect.height() - 6), c.buttonBorder);
 				continue;
 			}
@@ -472,7 +490,7 @@ public:
 			const bool pressed = (button.fsState & TBSTATE_PRESSED) || (i == m_pressed && m_inside), hot = enabled && i == m_hot;
 			const QRect face = rect.adjusted(1, 1, -1, -1);
 			const int arrow = ArrowWidth(button);
-			if(!flat || hot || pressed || checked || (button.fsState & TBSTATE_INDETERMINATE))
+			if(hot || pressed || checked || (button.fsState & TBSTATE_INDETERMINATE))
 				PaintButtonFace(p, face, enabled, hot, (pressed && !m_onArrow) || checked, checked);
 			if(arrow)
 			{
@@ -790,7 +808,8 @@ public:
 		const int index = LOBYTE(LOWORD(wParam));
 		switch(message)
 		{
-		case WM_CREATE: m_parts = {-1}; m_texts.resize(1); m_styles.resize(1); return 0;
+		case WM_CREATE: font = StatusFont(); m_parts = {-1}; m_texts.resize(1); m_styles.resize(1); return 0;
+		case WM_ERASEBKGND: FillFace(reinterpret_cast<HDC>(wParam)); return 1;
 		case SB_SETPARTS:
 			m_parts.assign(reinterpret_cast<const int *>(lParam), reinterpret_cast<const int *>(lParam) + wParam);
 			m_texts.resize(m_parts.size());
@@ -886,8 +905,8 @@ public:
 				}
 				DrawLabel(p, rect.adjusted(Scale(5), 0, -Scale(3), 0), text, align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX, c.text);
 			}
-			if(i + 1 < static_cast<int>(m_parts.size()))
-				p.fillRect(QRect(rect.x() + rect.width(), 4, 1, Size().height() - 7), c.dark ? c.border : c.track);
+			if(!c.dark && i + 1 < static_cast<int>(m_parts.size()))
+				p.fillRect(QRect(rect.x() + rect.width(), 4, 1, Size().height() - 7), c.track);
 		}
 		if(Grip())
 		{
@@ -1827,7 +1846,7 @@ public:
 				QRect rect = item.rect;
 				if(selected)
 				{
-					rect.adjust(-2, -2, 2, 1);
+					rect.adjust(i ? -1 : 0, -2, 0, 1);
 					p.fillRect(rect, line);
 					p.fillRect(rect.adjusted(1, 0, -1, 0), c.dark ? QColor(46, 52, 61) : body);
 					p.fillRect(QRect(rect.x(), rect.y(), rect.width(), 2), c.accent);
@@ -1841,10 +1860,9 @@ public:
 				if(imageWidth)
 				{
 					const QImage image = ListImage(m_images, item.image);
-					const int need = imageWidth + (item.text.empty() ? 0 : m_padding.width() + item.width);
-					const int left = (win.style & TCS_FORCELABELLEFT) ? text.x() + m_padding.width() : text.x() + (text.width() - need) / 2;
+					const int gap = Scale(4), need = imageWidth + (item.text.empty() ? 0 : gap + item.width), left = text.x() + (text.width() - need) / 2;
 					p.drawImage(QPoint(left, text.y() + (text.height() - image.height()) / 2), image);
-					text.setLeft(left + imageWidth + m_padding.width());
+					text.setLeft(left + imageWidth + gap);
 				}
 				DrawLabel(p, text, item.text, (imageWidth ? DT_LEFT : DT_CENTER) | DT_SINGLELINE | DT_VCENTER | DT_NOCLIP, selected ? c.text : (c.dark ? QColor(170, 176, 186) : c.text));
 				if(selected && Focused() && ShowCues())
@@ -1881,7 +1899,7 @@ private:
 		item.width = LabelSize(font, item.text, DT_SINGLELINE).width();
 		if(win.style & TCS_FIXEDWIDTH)
 			return m_fixed.width() > 0 ? m_fixed.width() : Scale(96);
-		const int image = m_images && item.image >= 0 ? ListImageSize(m_images).width() + 3 : 0;
+		const int image = m_images && item.image >= 0 ? ListImageSize(m_images).width() + m_padding.width() : 0;
 		const int least = m_least > 0 ? m_least : Scale(30) + 2 * m_padding.width();
 		return std::max(least, item.width + image + 2 * m_padding.width());
 	}

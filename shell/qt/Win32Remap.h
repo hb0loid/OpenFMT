@@ -184,7 +184,11 @@ BOOL WINAPI QS_ShutdownBlockReasonDestroy(HWND wnd);
 void WINAPI QS_NotifyWinEvent(DWORD event, HWND wnd, LONG object, LONG child);
 HRESULT WINAPI QS_SetWindowTheme(HWND wnd, LPCWSTR app, LPCWSTR ids);
 HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes);
+HRESULT WINAPI QS_CloseThemeData(HTHEME theme);
+HRESULT WINAPI QS_DrawThemeBackground(HTHEME theme, HDC dc, int part, int state, LPCRECT rect, LPCRECT clip);
+HRESULT WINAPI QS_GetThemePartSize(HTHEME theme, HDC dc, int part, int state, LPCRECT rect, THEMESIZE kind, SIZE *size);
 BOOL WINAPI QS_MessageBeep(UINT type);
+int WINAPI QS_GetRandomRgn(HDC dc, HRGN region, INT code);
 
 // связь с настоящими окнами
 HWND WINAPI QS_NativeWindow(HWND wnd);   // окно верхнего уровня, внутри которого лежит наше
@@ -606,8 +610,16 @@ bool WINAPI QS_HookFunction(const char *name, void *hook, void **original);
 #define SetWindowTheme QS_SetWindowTheme
 #undef OpenThemeData
 #define OpenThemeData QS_OpenThemeData
+#undef CloseThemeData
+#define CloseThemeData QS_CloseThemeData
+#undef DrawThemeBackground
+#define DrawThemeBackground QS_DrawThemeBackground
+#undef GetThemePartSize
+#define GetThemePartSize QS_GetThemePartSize
 #undef MessageBeep
 #define MessageBeep QS_MessageBeep
+#undef GetRandomRgn
+#define GetRandomRgn QS_GetRandomRgn
 
 #define CreateWindow(cls, text, style, x, y, cx, cy, parent, menu, instance, param) qsCreateWindowEx(0, cls, text, style, x, y, cx, cy, parent, menu, instance, param)
 #define CreateDialogIndirect(instance, source, parent, proc) QS_CreateDialogIndirectParam(instance, source, parent, proc, 0)

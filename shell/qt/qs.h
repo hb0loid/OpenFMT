@@ -178,6 +178,8 @@ public:
 	virtual void EnabledChanged() { Refresh(); }
 	virtual bool Transparent() const { return false; }     // под элементом виден фон родителя
 	virtual bool MouseTransparent() const { return false; }
+	// Наложенные элементы диалога: рамка группы ниже подписей, подписи ниже остального
+	virtual int Layer() const { return 2; }
 
 	HWND Handle() const { return win.hwnd; }
 	QSize Size() const { return win.client.size(); }
@@ -247,6 +249,7 @@ struct ModalScope
 QWidget *MakeOuter(Win &win, QWidget *parent, Qt::WindowFlags flags);
 QWidget *MakeArea(Win &win, QWidget *parent);
 void EnsureFrame(Win &win);
+QMargins NativeFrame(const Win &win);   // настоящая рамка окна верхнего уровня, вместе с невидимыми краями
 void CalcFrame(Win &win, bool messages);
 void Arrange(Win &win);             // виджеты — по местам
 void TopResized(Win &win);
@@ -255,6 +258,9 @@ void InvalidateAll(Win &win, bool erase, bool deep);
 void RefreshFrame(Win &win);
 void SyncVisible(Win &win);
 void SetTitle(Win &win);
+void ShowIcon(Win &win);
+void Restack(Win &win);                    // место виджета среди соседей
+HWND MaximizedChild(HWND frame);        // песня, развёрнутая во всю рабочую область
 void PaintFrame(Win &win, QPainter &p);
 int HitTestFrame(Win &win, QPoint screen);
 void Beep(UINT type = MB_OK);       // в проверках молчит
@@ -290,6 +296,11 @@ QRegion RegionOf(HRGN region);
 HRGN MakeRgn(const QRegion &region);
 QFont FontOf(HFONT font);
 int FontHeight(HFONT font);
+struct FontLines { int height, ascent; };
+int BaseWidth(HFONT font);              // средняя ширина буквы — единица размеров диалогов
+HFONT ViewFont();                       // шрифт списков и деревьев, пока программа не дала свой
+HFONT StatusFont();                     // шрифт строки состояния и подсказок
+FontLines LinesOf(const QFont &font);  // высота строки и линия букв, как их считает GDI
 QCursor CursorOf(HCURSOR cursor);
 QImage ImageOf(HICON icon);
 QImage ImageOf(HBITMAP bitmap);
@@ -314,5 +325,6 @@ private:
 	HGDIOBJ m_old = nullptr;
 };
 HDC MeasureDC();
+void Blit(QPainter &p, QPoint at, const QImage &image, const QRect &part);  // полотно GDI на экран
 
 }  // namespace qs

@@ -17,7 +17,7 @@ struct Palette
 	bool dark = false;
 	QColor face, field, text, muted, border, selection, selectionText;
 	QColor button, buttonHot, buttonDown, buttonBorder;
-	QColor accent, accentHot, track, tick, link, tip, tipText;
+	QColor accent, accentHot, track, tick, link, tip, tipText, menu, menuText;
 };
 
 const Palette &Colors();

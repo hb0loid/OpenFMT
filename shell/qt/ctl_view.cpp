@@ -319,6 +319,7 @@ public:
 			const DWORD style = WS_CHILD | HDS_HORZ | HDS_FULLDRAG | ((win.style & LVS_NOSORTHEADER) ? 0 : HDS_BUTTONS) | ((win.style & LVS_NOCOLUMNHEADER) ? 0 : WS_VISIBLE);
 			m_header = QS_CreateWindowEx(WS_EX_NOPARENTNOTIFY, WC_HEADERW, nullptr, style, 0, 0, 0, 0, win.hwnd, nullptr, win.instance, nullptr);
 			Header &header = *Head();
+			font = header.font = ViewFont();
 			header.clicked = [this](int column)
 			{
 				if(win.style & LVS_NOSORTHEADER)
@@ -554,7 +555,13 @@ public:
 		case LVM_EDITLABELW: return valid ? reinterpret_cast<LRESULT>(EditLabel(index)) : 0;
 		case LVM_CANCELEDITLABEL: m_edit.Finish(false); return 0;
 
-		case LVM_ENABLEGROUPVIEW: m_grouped = wParam != 0; UpdateScroll(); return 1;
+		case LVM_ENABLEGROUPVIEW:
+		{
+			// Единица — вид изменился, ноль — таким и был: по этому программа узнаёт, умеет ли список группы
+			const bool changed = std::exchange(m_grouped, wParam != 0) != (wParam != 0);
+			UpdateScroll();
+			return changed ? 1 : 0;
+		}
 		case LVM_ISGROUPVIEWENABLED: return m_grouped;
 		case LVM_INSERTGROUP:
 		{
@@ -641,25 +648,47 @@ public:
 		p.setClipRect(view);
 		const bool focused = Focused();
 		const DWORD ask = CustomDraw(CDDS_PREPAINT, -1, -1, nullptr, nullptr, nullptr);
-		int y = view.y() - m_offset;
-		const int row = RowHeight();
-		for(const Line &line : Lines())
+		const int top = view.y() - m_offset;
+		const bool grid = (m_extended & LVS_EX_GRIDLINES) != 0;
+		// Столбцы разделены тонкими чертами: в тёмной теме всегда, в светлой по просьбе программы
+		const QColor line = c.dark ? QColor(44, 47, 53) : QColor(228, 228, 228);
+		const std::vector<Line> lines = Lines();  // во время рисования программа может поменять список
+		const auto columns = [&](int from, int to)
 		{
-			const int height = line.item < 0 ? GroupHeight() : row;
-			if(y + height > view.y() && y <= view.bottom())
+			if(!grid && !c.dark)
+				return;
+			int edge = -ShiftX();
+			for(const Column &column : Head()->columns)
 			{
-				if(line.item < 0)
-					PaintGroup(p, m_groups[line.group], QRect(0, y, Size().width(), height));
-				else
-					PaintRow(p, line.item, QRect(-ShiftX(), y, TotalWidth(), height), focused, (ask & CDRF_NOTIFYITEMDRAW) != 0);
+				edge += column.width;
+				if(column.width > 0)
+					p.fillRect(QRect(edge - 1, from, 1, to - from), line);
 			}
-			y += height;
-		}
-		if((m_extended & LVS_EX_GRIDLINES) && !m_grouped)
+		};
+		for(const Line &place : lines)
 		{
-			p.setPen(c.dark ? QColor(44, 47, 53) : QColor(228, 228, 228));
-			for(; y <= view.bottom(); y += row)
-				p.drawLine(0, y - 1, Size().width(), y - 1);
+			const int y = top + place.y;
+			if(y + place.height <= view.y() || y > view.bottom())
+				continue;
+			if(place.item < 0)
+			{
+				PaintGroup(p, m_groups[place.group], QRect(0, y, Size().width(), place.height));
+				continue;
+			}
+			if(place.item >= static_cast<int>(m_items.size()))
+				break;
+			PaintRow(p, place.item, QRect(-ShiftX(), y, TotalWidth(), place.height), focused, (ask & CDRF_NOTIFYITEMDRAW) != 0);
+			if(Groups())
+				columns(y, y + place.height + 1);
+			else if(grid)
+				p.fillRect(QRect(0, y + place.height - 1, Size().width(), 1), line);
+		}
+		if(!Groups())
+		{
+			columns(view.y(), view.y() + view.height());
+			const int row = RowHeight();
+			for(int y = top + ContentHeight() + row; grid && y <= view.bottom(); y += row)
+				p.fillRect(QRect(0, y - 1, Size().width(), 1), line);
 		}
 		p.setClipping(false);
 	}
@@ -680,13 +709,14 @@ private:
 	};
 	struct Line
 	{
-		int item, group;
+		int item, group, y, height;  // место считается от начала содержимого
 	};
 
 	Header *Head() const { return static_cast<Header *>(W(m_header)->control.get()); }
-	int HeaderHeight() const { return (win.style & LVS_NOCOLUMNHEADER) ? 0 : TextHeight() + Scale(11); }
+	int HeaderHeight() const { return (win.style & LVS_NOCOLUMNHEADER) ? 0 : std::max(Scale(24), TextHeight() + Scale(4)); }
 	int RowHeight() const { return std::max(TextHeight() + Scale(4), m_images ? ListImageSize(m_images).height() + 1 : 0); }
-	int GroupHeight() const { return TextHeight() + Scale(14); }
+	bool Groups() const { return m_grouped && !m_groups.empty(); }
+	int GroupHeight() const { return std::max(Scale(21), TextHeight() + Scale(4)); }
 	int ViewHeight() const { return std::max(0, Size().height() - HeaderHeight()); }
 	int ShiftX() const { return (win.style & WS_HSCROLL) ? m_shift : 0; }
 
@@ -699,14 +729,27 @@ private:
 	}
 
 	// Что показано, по порядку: заголовки групп и их строки
-	std::vector<Line> Lines() const
+	const std::vector<Line> &Lines() const
 	{
-		std::vector<Line> lines;
+		const int row = RowHeight();
+		std::vector<Line> &lines = m_lines;
+		if(m_laid && m_laidRow == row)
+			return lines;
+		m_laid = true;
+		m_laidRow = row;
+		lines.clear();
 		lines.reserve(m_items.size());
-		if(!m_grouped || m_groups.empty())
+		int y = 0;
+		const auto add = [&](int item, int group, int height, int gap)
+		{
+			lines.push_back({item, group, y, height});
+			y += height + gap;
+		};
+		if(!Groups())
 		{
 			for(int i = 0; i < static_cast<int>(m_items.size()); i++)
-				lines.push_back({i, -1});
+				add(i, -1, row, 0);
+			m_content = y;
 			return lines;
 		}
 		for(int g = 0; g < static_cast<int>(m_groups.size()); g++)
@@ -717,35 +760,33 @@ private:
 				if(m_items[i].group != m_groups[g].id)
 					continue;
 				if(!std::exchange(title, true))
-					lines.push_back({-1, g});
+					add(-1, g, GroupHeight(), 0);
 				if(m_groups[g].state & LVGS_COLLAPSED)
 					break;
-				lines.push_back({i, g});
+				add(i, g, row, 1);  // между строками групп остаётся по точке
 			}
+			if(title)
+				y += Scale(3);
 		}
+		m_content = y;
 		return lines;
 	}
 
 	int ContentHeight() const
 	{
-		if(!m_grouped || m_groups.empty())
-			return static_cast<int>(m_items.size()) * RowHeight();
-		int height = 0;
-		for(const Line &line : Lines())
-			height += line.item < 0 ? GroupHeight() : RowHeight();
-		return height;
+		Lines();
+		return m_content;
 	}
 
 	QRect RowRect(int item) const
 	{
-		int y = HeaderHeight() - m_offset;
-		if(!m_grouped || m_groups.empty())
-			return QRect(-ShiftX(), y + item * RowHeight(), TotalWidth(), RowHeight());
+		const int top = HeaderHeight() - m_offset;
+		if(!Groups())
+			return QRect(-ShiftX(), top + item * RowHeight(), TotalWidth(), RowHeight());
 		for(const Line &line : Lines())
 		{
 			if(line.item == item)
-				return QRect(-ShiftX(), y, TotalWidth(), RowHeight());
-			y += line.item < 0 ? GroupHeight() : RowHeight();
+				return QRect(-ShiftX(), top + line.y, TotalWidth(), line.height);
 		}
 		return {};
 	}
@@ -861,7 +902,11 @@ private:
 			if(source.mask & LVIF_PARAM) item.data = source.lParam;
 			if(source.mask & LVIF_IMAGE) item.image = source.iImage;
 			if(source.mask & LVIF_INDENT) item.indent = source.iIndent;
-			if(source.mask & LVIF_GROUPID) item.group = source.iGroupId;
+			if((source.mask & LVIF_GROUPID) && item.group != source.iGroupId)
+			{
+				item.group = source.iGroupId;
+				m_laid = false;
+			}
 			if(source.mask & LVIF_STATE) SetState(source.iItem, source.state, source.stateMask);
 		}
 		Refresh();
@@ -998,13 +1043,11 @@ private:
 
 	int TopIndex() const
 	{
-		if(!m_grouped || m_groups.empty())
+		if(!Groups())
 			return std::min(m_offset / RowHeight(), std::max(0, static_cast<int>(m_items.size()) - 1));
-		int y = -m_offset;
 		for(const Line &line : Lines())
 		{
-			y += line.item < 0 ? GroupHeight() : RowHeight();
-			if(y > 0 && line.item >= 0)
+			if(line.item >= 0 && line.y + line.height > m_offset)
 				return line.item;
 		}
 		return 0;
@@ -1020,6 +1063,7 @@ private:
 
 	void UpdateScroll()
 	{
+		m_laid = false;
 		if(!win.outer || !m_header || m_layout)
 			return;
 		m_layout = true;
@@ -1027,7 +1071,7 @@ private:
 		{
 			const int height = ContentHeight();
 			// Без групп строки не режутся пополам
-			const int page = (m_grouped && !m_groups.empty()) ? ViewHeight() : ViewHeight() / RowHeight() * RowHeight();
+			const int page = Groups() ? ViewHeight() : ViewHeight() / RowHeight() * RowHeight();
 			m_offset = std::clamp(m_offset, 0, std::max(0, height - page));
 			SetScroll(win, SB_VERT, height, page, m_offset);
 			const int width = TotalWidth();
@@ -1044,7 +1088,7 @@ private:
 	void SetOffset(int offset)
 	{
 		m_edit.Finish(true);
-		if(!m_grouped || m_groups.empty())
+		if(!Groups())
 			offset = (offset + RowHeight() / 2) / RowHeight() * RowHeight();
 		m_offset = std::max(0, offset);
 		UpdateScroll();
@@ -1066,7 +1110,7 @@ private:
 		if(row.y() < top)
 			SetOffset(m_offset + row.y() - top);
 		else if(row.y() + row.height() > Size().height())
-			SetOffset(m_offset + row.y() + row.height() - Size().height() + ((m_grouped && !m_groups.empty()) ? 0 : RowHeight() / 2 - 1));
+			SetOffset(m_offset + row.y() + row.height() - Size().height() + (Groups() ? 0 : RowHeight() / 2 - 1));
 	}
 
 	int HitItem(QPoint point, UINT &flags, int &column) const
@@ -1078,13 +1122,12 @@ private:
 			flags = (point.y() < 0 ? LVHT_ABOVE : point.y() >= Size().height() ? LVHT_BELOW : 0) | (point.x() < 0 ? LVHT_TOLEFT : point.x() >= Size().width() ? LVHT_TORIGHT : 0);
 			return -1;
 		}
-		int y = HeaderHeight() - m_offset;
 		if(point.y() < HeaderHeight())
 			return -1;
+		const int at = point.y() - HeaderHeight() + m_offset;
 		for(const Line &line : Lines())
 		{
-			const int height = line.item < 0 ? GroupHeight() : RowHeight();
-			if(point.y() >= y && point.y() < y + height)
+			if(at >= line.y && at < line.y + line.height)
 			{
 				if(line.item < 0)
 					return -1;
@@ -1108,7 +1151,6 @@ private:
 					return -1;
 				return line.item;
 			}
-			y += height;
 		}
 		return -1;
 	}
@@ -1138,14 +1180,14 @@ private:
 			return;
 		const bool right = message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK, twice = message == WM_LBUTTONDBLCLK;
 		m_rightDown = right;
+		m_editAsked++;  // новый щелчок отменяет отложенную правку подписи
 		// Щелчок по заголовку группы сворачивает её
-		if(!right && m_grouped && !m_groups.empty() && point.y() >= HeaderHeight())
+		if(!right && Groups() && point.y() >= HeaderHeight())
 		{
-			int y = HeaderHeight() - m_offset;
+			const int at = point.y() - HeaderHeight() + m_offset;
 			for(const Line &line : Lines())
 			{
-				const int height = line.item < 0 ? GroupHeight() : RowHeight();
-				if(line.item < 0 && point.y() >= y && point.y() < y + height)
+				if(line.item < 0 && at >= line.y && at < line.y + line.height)
 				{
 					if(m_groups[line.group].state & LVGS_COLLAPSIBLE)
 					{
@@ -1154,7 +1196,6 @@ private:
 					}
 					return;
 				}
-				y += height;
 			}
 		}
 		UINT flags = 0;
@@ -1199,19 +1240,16 @@ private:
 		// Второй неторопливый щелчок по уже выбранной строке начинает правку подписи
 		if((win.style & LVS_EDITLABELS) && item >= 0 && wasSelected && wasFocus && column == 0 && (flags & LVHT_ONITEMLABEL) && !shift && !ctrl)
 		{
-			QTimer::singleShot(static_cast<int>(::GetDoubleClickTime()), G().pump, [wnd, item]
+			QTimer::singleShot(static_cast<int>(::GetDoubleClickTime()), G().pump, [wnd, item, asked = ++m_editAsked]
 			{
 				if(Win *target = W(wnd); target && G().focus == target && ::GetKeyState(VK_LBUTTON) >= 0)
 				{
 					auto *self = static_cast<ListView *>(target->control.get());
-					if(self->m_focus == item && !self->m_edit.edit && !self->m_doubled)
+					if(self->m_editAsked == asked && self->m_focus == item && !self->m_edit.edit)
 						self->EditLabel(item);
 				}
 			});
-			m_doubled = false;
 		}
-		if(twice)
-			m_doubled = true;
 	}
 
 	void Toggle(int item)
@@ -1453,24 +1491,18 @@ private:
 			if(cellAnswer & CDRF_NOTIFYPOSTPAINT)
 				CustomDraw(CDDS_ITEMPOSTPAINT | CDDS_SUBITEM, index, i, &draw, nullptr, nullptr);
 		}
-		if(m_extended & LVS_EX_GRIDLINES)
-		{
-			p.setPen(c.dark ? QColor(44, 47, 53) : QColor(228, 228, 228));
-			p.drawLine(0, row.bottom(), Size().width(), row.bottom());
-			for(int i = 0, edge = row.x(); i < static_cast<int>(columns.size()); i++)
-			{
-				edge += columns[i].width;
-				p.drawLine(edge - 1, row.y(), edge - 1, row.bottom());
-			}
-		}
 		if(focused && index == m_focus && ShowCues())
 			PaintFocus(p, full ? row : CellPart(index, 0, LVIR_SELECTBOUNDS));
 	}
 
 	HWND m_header = nullptr;
+	mutable std::vector<Line> m_lines;
+	mutable int m_content = 0, m_laidRow = 0;
+	mutable bool m_laid = false;
 	std::vector<Item> m_items;
 	std::vector<Group> m_groups;
-	bool m_grouped = false, m_silent = false, m_layout = false, m_rightDown = false, m_doubled = false;
+	bool m_grouped = false, m_silent = false, m_layout = false, m_rightDown = false;
+	int m_editAsked = 0;
 	DWORD m_extended = 0;
 	HIMAGELIST m_images = nullptr, m_stateImages = nullptr;
 	COLORREF m_back = CLR_DEFAULT, m_text = CLR_DEFAULT, m_textBack = CLR_DEFAULT;
@@ -1502,6 +1534,7 @@ public:
 	{
 		switch(message)
 		{
+		case WM_CREATE: font = ViewFont(); return 0;
 		case WM_GETDLGCODE: return DLGC_WANTARROWS | DLGC_WANTCHARS | (m_edit.edit ? DLGC_WANTALLKEYS : 0);
 		case WM_SETFONT:
 			Control::Proc(message, wParam, lParam);
@@ -1661,13 +1694,13 @@ public:
 				p.fillRect((win.style & TVS_FULLROWSELECT) ? row : label, drop || focused ? c.selection : (c.dark ? QColor(52, 57, 65) : QColor(217, 217, 217)));
 			const int left = LevelX(node);
 			if((win.style & TVS_HASBUTTONS) && HasChildren(node) && (Level(node) > 0 || (win.style & TVS_LINESATROOT)))
-				PaintChevron(p, QRect(left - Indent() + (Indent() - Scale(12)) / 2, y, Scale(12), height), (node->state & TVIS_EXPANDED) ? 0 : 3, c.dark ? QColor(150, 156, 166) : c.muted, Scale(7));
+				PaintChevron(p, QRect(left - Indent() + (Indent() - Scale(12)) / 2 + 1, y, Scale(12), height), (node->state & TVIS_EXPANDED) ? 0 : 3, c.dark ? QColor(150, 156, 166) : c.muted, Scale(7));
 			if(m_images)
 			{
 				const QImage image = ListImage(m_images, node == m_selected ? node->selectedImage : node->image);
 				if(node->state & TVIS_CUT)
 					p.setOpacity(0.5);
-				p.drawImage(QPoint(left, y + (height - image.height()) / 2), image);
+				p.drawImage(QPoint(left + 3, y + (height - image.height()) / 2), image);
 				p.setOpacity(1.0);
 			}
 			DrawLabel(p, label.adjusted(Scale(2), 0, Scale(2), 0), text, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_NOCLIP, !win.Enabled() || (node->state & TVIS_CUT) ? c.muted : (selected && focused) || drop ? c.selectionText : color);
@@ -1695,7 +1728,7 @@ private:
 
 	int Indent() const { return m_indent > 0 ? m_indent : Scale(19); }
 	int LevelX(const Node *node) const { return (Level(node) + ((win.style & TVS_LINESATROOT) ? 1 : 0)) * Indent() - m_shift; }
-	int RowHeight() const { return m_height > 0 ? m_height : ((std::max(TextHeight() + 3, m_images ? ListImageSize(m_images).height() : 0) + 1) & ~1); }
+	int RowHeight() const { return m_height > 0 ? m_height : std::max((TextHeight() + 3) & ~1, m_images ? (ListImageSize(m_images).height() + 1) & ~1 : 0); }
 	int Page() const { return std::max(1, Size().height() / RowHeight()); }
 	static bool HasChildren(const Node *node) { return !node->children.empty() || node->hasChildren > 0; }
 	UINT StateOf(const Node *node) const { return (node->state & ~(TVIS_SELECTED | TVIS_DROPHILITED)) | (node == m_selected ? TVIS_SELECTED : 0) | (node == m_drop ? TVIS_DROPHILITED : 0); }

@@ -267,6 +267,7 @@ namespace
 {
 
 // Диалог, которому в ресурсе не указали место и который не сдвинули в OnInitDialog, встаёт по центру владельца.
+// Немодальных окон это не касается: у них владелец остаётся доступен.
 struct DialogCentering
 {
 	explicit DialogCentering(CWnd *wnd) : wnd(wnd), handle(wnd->m_hWnd), style(wnd->GetStyle()) { wnd->GetWindowRect(rect); }
@@ -282,7 +283,7 @@ struct DialogCentering
 		if(now.TopLeft() != rect.TopLeft())
 			return;
 		HWND owner = ::GetWindow(handle, GW_OWNER);
-		if(owner != nullptr && !::IsWindowVisible(owner))
+		if(owner != nullptr && ::IsWindowEnabled(owner))
 			return;
 		if(CDialog *dialog = dynamic_cast<CDialog *>(wnd); dialog != nullptr && !dialog->ShellAutoCenter())
 			return;

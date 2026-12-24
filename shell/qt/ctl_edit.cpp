@@ -68,6 +68,7 @@ public:
 		viewport()->setAcceptDrops(false);
 	}
 	bool Native(QEvent *event) { return QPlainTextEdit::event(event); }
+	void SetMargins(int left, int right) { setViewportMargins(left, 0, right, 0); }
 	bool NativeView(QEvent *event) { return QPlainTextEdit::viewportEvent(event); }
 	QPoint Offset() const { return contentOffset().toPoint(); }
 
@@ -105,13 +106,13 @@ public:
 		} else
 		{
 			m_line = new Line(win.hwnd, *this, parent);
-			m_line->setTextMargins(0, 0, 0, 0);
 			QObject::connect(m_line, &QLineEdit::textChanged, m_line, [this] { Changed(); });
 			m_area = m_line;
 		}
 		SetTextQuiet(win.text);
 		ApplyStyle();
 		m_area->setFont(Font());
+		PlaceText();
 		return m_area;
 	}
 
@@ -137,6 +138,8 @@ public:
 			font = reinterpret_cast<HFONT>(wParam);
 			if(m_area)
 				m_area->setFont(Font());
+			m_margin[0] = m_margin[1] = FontMargin();
+			PlaceText();
 			return 0;
 		case WM_SETTEXT:
 		{
@@ -254,11 +257,10 @@ public:
 			return 0;
 		case EM_SETMARGINS:
 			if(wParam & EC_LEFTMARGIN)
-				m_margin[0] = LOWORD(lParam) == EC_USEFONTINFO ? 0 : LOWORD(lParam);
+				m_margin[0] = LOWORD(lParam) == EC_USEFONTINFO ? FontMargin() : LOWORD(lParam);
 			if(wParam & EC_RIGHTMARGIN)
-				m_margin[1] = HIWORD(lParam) == EC_USEFONTINFO ? 0 : HIWORD(lParam);
-			if(m_line)
-				m_line->setTextMargins(m_margin[0], 0, m_margin[1], 0);
+				m_margin[1] = HIWORD(lParam) == EC_USEFONTINFO ? FontMargin() : HIWORD(lParam);
+			PlaceText();
 			return 0;
 		case EM_GETMARGINS: return MAKELRESULT(m_margin[0], m_margin[1]);
 		case EM_SETCUEBANNER:
@@ -321,7 +323,7 @@ public:
 		case EM_POSFROMCHAR:
 		{
 			if(m_line)
-				return MAKELRESULT(LabelSize(font, Text().substr(0, std::min<size_t>(wParam, Text().size())), DT_SINGLELINE | DT_NOPREFIX).width(), 0);
+				return MAKELRESULT(1 + m_margin[0] + LabelSize(font, Text().substr(0, std::min<size_t>(wParam, Text().size())), DT_SINGLELINE | DT_NOPREFIX).width(), 1);
 			QTextCursor cursor(m_sheet->document());
 			cursor.setPosition(std::clamp(FromWindows(static_cast<int>(wParam)), 0, m_sheet->document()->characterCount() - 1));
 			const QRect rect = m_sheet->cursorRect(cursor);
@@ -407,11 +409,27 @@ private:
 			Command(EN_CHANGE);
 	}
 
+	// Поля по ширине буквы; в слишком узком поле ввода их нет
+	int FontMargin() const
+	{
+		const int letter = BaseWidth(font);
+		return win.client.width() >= letter * 3 ? letter / 2 : 0;
+	}
+
+	// Текст — на точку правее и ниже края вместе с полями, строка — по меркам GDI
+	void PlaceText()
+	{
+		if(m_line)
+			m_line->setTextMargins(m_margin[0] - 1, LinesOf(m_line->font()).ascent - QFontMetrics(m_line->font()).ascent(), m_margin[1] - 1, 0);
+		else if(m_sheet)
+			m_sheet->SetMargins(m_margin[0], m_margin[1]);
+	}
+
 	void ApplyStyle()
 	{
 		if(m_line)
 		{
-			m_line->setAlignment(((win.style & ES_CENTER) ? Qt::AlignHCenter : (win.style & ES_RIGHT) ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter);
+			m_line->setAlignment(((win.style & ES_CENTER) ? Qt::AlignHCenter : (win.style & ES_RIGHT) ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignTop);
 			m_line->setReadOnly(ReadOnly());
 			m_line->setEchoMode((win.style & ES_PASSWORD) ? QLineEdit::Password : QLineEdit::Normal);
 		} else if(m_sheet)

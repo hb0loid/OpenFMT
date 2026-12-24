@@ -107,13 +107,10 @@ void BaseUnits(HFONT font, int &baseX, int &baseY)
 {
 	const HDC dc = MeasureDC();
 	const HGDIOBJ old = ::SelectObject(dc, font ? font : ::GetStockObject(SYSTEM_FONT));
-	static constexpr wchar_t letters[] = L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-	SIZE extent{};
-	::GetTextExtentPoint32W(dc, letters, 52, &extent);
 	TEXTMETRICW metrics{};
 	::GetTextMetricsW(dc, &metrics);
 	::SelectObject(dc, old);
-	baseX = (extent.cx / 26 + 1) / 2;
+	baseX = BaseWidth(font);
 	baseY = metrics.tmHeight;
 }
 
@@ -171,7 +168,10 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 			log.lfWeight = FW_NORMAL;
 			log.lfCharSet = DEFAULT_CHARSET;
 		}
-		const std::wstring face = in.Text();
+		std::wstring face = in.Text();
+		// Вместе с этими двумя признаками имя означает Tahoma, без них — старый Microsoft Sans Serif
+		if((style & DS_SHELLFONT) == DS_SHELLFONT && ::lstrcmpiW(face.c_str(), L"MS Shell Dlg") == 0)
+			face = L"MS Shell Dlg 2";
 		::lstrcpynW(log.lfFaceName, face.c_str(), LF_FACESIZE);
 		log.lfHeight = -::MulDiv(points, static_cast<int>(::GetDpiForSystem()), 72);
 		font = ::CreateFontIndirectW(&log);
@@ -208,6 +208,14 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 		if(style & DS_CENTER)
 		{
 			place = {(work.left + work.right - width) / 2, (work.top + work.bottom - height) / 2};
+		} else if(style & DS_CENTERMOUSE)
+		{
+			// Под указателем, но целиком на его экране
+			POINT mouse{};
+			::GetCursorPos(&mouse);
+			::GetMonitorInfoW(::MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST), &monitor);
+			place.x = std::max(work.left, std::min<LONG>(mouse.x - width / 2, work.right - width));
+			place.y = std::max(work.top, std::min<LONG>(mouse.y - height / 2, work.bottom - height));
 		} else
 		{
 			if(!(style & DS_ABSALIGN) && ownerWin)
@@ -264,10 +272,16 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 			in.Skip(bytes);
 		}
 		const std::wstring name = itemClassID ? Predefined(itemClassID) : itemClass;
-		DWORD itemEx = item.exStyle | WS_EX_NOPARENTNOTIFY;
+		DWORD itemEx = item.exStyle | WS_EX_NOPARENTNOTIFY, itemStyle = item.style | WS_CHILD;
+		// Обычную рамку поля система в диалоге меняет на объёмную: от неё зависит размер рабочей области
+		if((itemStyle & WS_BORDER) && itemClassID != 0x82 && itemClassID != 0x80)
+		{
+			itemStyle &= ~WS_BORDER;
+			itemEx |= WS_EX_CLIENTEDGE;
+		}
 		// Края элемента округляются от его начала и конца, как делает система
 		const int left = ::MulDiv(item.x, baseX, 4), top = ::MulDiv(item.y, baseY, 8);
-		const HWND ctrl = QS_CreateWindowEx(itemEx, name.c_str(), textID ? MAKEINTRESOURCEW(textID) : itemText.c_str(), item.style | WS_CHILD, left, top, ::MulDiv(item.cx, baseX, 4), ::MulDiv(item.cy, baseY, 8), wnd, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(item.id)), instance, creation.empty() ? nullptr : creation.data());
+		const HWND ctrl = QS_CreateWindowEx(itemEx, name.c_str(), textID ? MAKEINTRESOURCEW(textID) : itemText.c_str(), itemStyle, left, top, ::MulDiv(item.cx, baseX, 4), ::MulDiv(item.cy, baseY, 8), wnd, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(item.id)), instance, creation.empty() ? nullptr : creation.data());
 		if(!ctrl)
 		{
 			if(style & DS_NOFAILCREATE)
@@ -551,17 +565,25 @@ int DefaultID(HWND dialog)
 	return HIWORD(result) == DC_HASDEFID ? static_cast<short>(LOWORD(result)) : 0;
 }
 
+// Кнопка со стрелкой — тоже кнопка по умолчанию
+bool IsDefault(const Win &button)
+{
+	const DWORD type = button.style & BS_TYPEMASK;
+	return type == BS_DEFPUSHBUTTON || type == BS_DEFSPLITBUTTON;
+}
+bool IsPush(const Win &button)
+{
+	const DWORD type = button.style & BS_TYPEMASK;
+	return type == BS_PUSHBUTTON || type == BS_SPLITBUTTON || IsDefault(button);
+}
+
 void ShowDefault(HWND button, bool on)
 {
 	Win *win = W(button);
 	if(!win || !IsButton(win))
 		return;
-	const DWORD type = win->style & BS_TYPEMASK;
-	if(type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON)
-	{
-		if((type == BS_DEFPUSHBUTTON) != on)
-			QS_SendMessage(button, BM_SETSTYLE, on ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON, TRUE);
-	}
+	if(IsPush(*win) && IsDefault(*win) != on)
+		QS_SendMessage(button, BM_SETSTYLE, on ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON, TRUE);
 }
 
 // Обводка кнопки по умолчанию переезжает на кнопку с фокусом и обратно
@@ -571,13 +593,13 @@ void MoveDefault(HWND dialog, HWND focus)
 	if(!win)
 		return;
 	Win *target = W(focus);
-	const bool button = target && IsButton(target) && ((target->style & BS_TYPEMASK) == BS_PUSHBUTTON || (target->style & BS_TYPEMASK) == BS_DEFPUSHBUTTON);
+	const bool button = target && IsButton(target) && IsPush(*target);
 	const HWND def = button ? focus : QS_GetDlgItem(dialog, DefaultID(dialog));
 	std::vector<Win *> list;
 	Flatten(win, list, true);
 	for(Win *item : list)
 	{
-		if(IsButton(item) && item->hwnd != def && (item->style & BS_TYPEMASK) == BS_DEFPUSHBUTTON)
+		if(IsButton(item) && item->hwnd != def && IsDefault(*item))
 			ShowDefault(item->hwnd, false);
 	}
 	if(def)

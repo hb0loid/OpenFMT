@@ -27,8 +27,8 @@ public:
 		case WM_GETDLGCODE:
 			switch(Type())
 			{
-			case BS_PUSHBUTTON: return DLGC_BUTTON | DLGC_UNDEFPUSHBUTTON;
-			case BS_DEFPUSHBUTTON: return DLGC_BUTTON | DLGC_DEFPUSHBUTTON;
+			case BS_PUSHBUTTON: case BS_SPLITBUTTON: return DLGC_BUTTON | DLGC_UNDEFPUSHBUTTON;
+			case BS_DEFPUSHBUTTON: case BS_DEFSPLITBUTTON: return DLGC_BUTTON | DLGC_DEFPUSHBUTTON;
 			case BS_RADIOBUTTON: case BS_AUTORADIOBUTTON: return DLGC_BUTTON | DLGC_RADIOBUTTON;
 			case BS_GROUPBOX: return DLGC_STATIC;
 			default: return DLGC_BUTTON;
@@ -49,6 +49,11 @@ public:
 				QS_SetFocus(win.hwnd);
 			if(!win.alive)
 				return 0;
+			if(IsSplit() && ArrowRect().contains(Unpack(lParam)))
+			{
+				DropDown();
+				return 0;
+			}
 			QS_SetCapture(win.hwnd);
 			m_down = true;
 			Push(true);
@@ -78,6 +83,11 @@ public:
 			{
 				m_key = true;
 				Push(true);
+				return 0;
+			}
+			if(wParam == VK_DOWN && IsSplit())
+			{
+				DropDown();
 				return 0;
 			}
 			if(wParam == VK_ESCAPE && std::exchange(m_key, false))
@@ -124,9 +134,15 @@ public:
 		case BM_GETSTATE: return m_check | (m_pushed ? BST_PUSHED : 0) | (Focused() ? BST_FOCUS : 0) | (Hot(win) ? BST_HOT : 0);
 		case BM_SETSTATE: Push(wParam != 0); return 0;
 		case BM_SETSTYLE:
-			win.style = (win.style & ~static_cast<DWORD>(BS_TYPEMASK)) | (static_cast<DWORD>(wParam) & BS_TYPEMASK);
+		{
+			DWORD type = static_cast<DWORD>(wParam) & BS_TYPEMASK;
+			// Диалог только обводит кнопку, стрелка при ней остаётся
+			if(IsSplit() && (type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON))
+				type = type == BS_PUSHBUTTON ? BS_SPLITBUTTON : BS_DEFSPLITBUTTON;
+			win.style = (win.style & ~static_cast<DWORD>(BS_TYPEMASK)) | type;
 			Refresh();
 			return 0;
+		}
 		case BM_GETIMAGE: return wParam == IMAGE_BITMAP ? reinterpret_cast<LRESULT>(m_bitmap) : reinterpret_cast<LRESULT>(m_icon);
 		case BM_SETIMAGE:
 		{
@@ -147,7 +163,7 @@ public:
 		{
 			const QSize text = LabelSize(font, win.text, DT_SINGLELINE);
 			auto &size = *reinterpret_cast<SIZE *>(lParam);
-			size = {text.width() + Scale(16), text.height() + Scale(10)};
+			size = {text.width() + Scale(16) + (IsSplit() ? ArrowRect().width() : 0), text.height() + Scale(10)};
 			return TRUE;
 		}
 		case WM_THEMECHANGED: case WM_SYSCOLORCHANGE: Refresh(); return 0;
@@ -157,6 +173,7 @@ public:
 
 	bool MouseTransparent() const override { return Type() == BS_GROUPBOX; }
 	bool Transparent() const override { return Type() != BS_PUSHBUTTON && Type() != BS_DEFPUSHBUTTON; }
+	int Layer() const override { return Type() == BS_GROUPBOX ? 0 : (IsCheck() || IsRadio()) && !(win.style & BS_PUSHLIKE) ? 1 : 2; }
 
 	void StyleChanged(DWORD) override
 	{
@@ -220,7 +237,13 @@ public:
 			return;
 		}
 		const bool pressed = m_pushed || (IsCheck() || IsRadio() ? m_check != 0 : false);
-		PaintButtonFace(p, rect, enabled, Hot(win), pressed, Type() == BS_DEFPUSHBUTTON || (Focused() && !focus));
+		PaintButtonFace(p, rect, enabled, Hot(win), pressed, Type() == BS_DEFPUSHBUTTON || Type() == BS_DEFSPLITBUTTON || (Focused() && !focus));
+		if(IsSplit())
+		{
+			const QRect arrow = ArrowRect();
+			p.fillRect(QRect(arrow.x(), Scale(4), 1, rect.height() - 2 * Scale(4)), c.border);
+			PaintChevron(p, arrow, 0, enabled ? c.text : c.muted, Scale(7));
+		}
 		if(focus)
 			PaintFocus(p, rect.adjusted(1, 1, -1, -1));
 		const QColor text = !enabled ? c.muted : pressed && c.dark ? c.selectionText : c.text;
@@ -228,7 +251,7 @@ public:
 		if(m_image.isNull())
 		{
 			UINT flags = (win.style & BS_CENTER) == BS_LEFT ? DT_LEFT : (win.style & BS_CENTER) == BS_RIGHT ? DT_RIGHT : DT_CENTER;
-			QRect inside = rect.adjusted(Scale(3), 0, -Scale(3), 0);
+			QRect inside = rect.adjusted(Scale(3), 0, -Scale(3) - (IsSplit() ? ArrowRect().width() : 0), 0);
 			if((win.style & BS_MULTILINE) && (label.find(L'\n') != std::wstring::npos || LabelSize(font, label, DT_SINGLELINE).width() > inside.width()))
 			{
 				flags |= DT_WORDBREAK;
@@ -236,7 +259,7 @@ public:
 			} else
 			{
 				flags |= DT_SINGLELINE | DT_VCENTER;
-				if(LabelSize(font, label, DT_SINGLELINE).width() > inside.width())
+				if(LabelSize(font, label, DT_SINGLELINE).width() > inside.width() && !IsSplit())
 					inside = rect.adjusted(1, 0, -1, 0);
 			}
 			DrawLabel(p, inside, label, flags, text);
@@ -257,6 +280,20 @@ private:
 	bool IsRadio() const { return Type() == BS_RADIOBUTTON || Type() == BS_AUTORADIOBUTTON; }
 	bool IsThree() const { return Type() == BS_3STATE || Type() == BS_AUTO3STATE; }
 	bool IsCheck() const { return Type() == BS_CHECKBOX || Type() == BS_AUTOCHECKBOX || IsThree(); }
+	bool IsSplit() const { return Type() == BS_SPLITBUTTON || Type() == BS_DEFSPLITBUTTON; }
+	QRect ArrowRect() const { return QRect(Rect().right() + 1 - Scale(17), 0, Scale(17), Rect().height()); }
+
+	// Стрелка при кнопке: меню открывает программа
+	void DropDown()
+	{
+		const HWND wnd = win.hwnd;
+		Push(true);
+		NMBCDROPDOWN info{};
+		info.rcButton = R(Rect());
+		Notify(info.hdr, BCN_DROPDOWN);
+		if(W(wnd))
+			Push(false);
+	}
 
 	void SetCheck(int check)
 	{
@@ -307,11 +344,11 @@ private:
 		const int width = win.text.empty() ? 0 : std::min(LabelSize(font, win.text, DT_SINGLELINE).width(), std::max(0, rect.width() - Scale(16)));
 		p.save();
 		if(width)
-			p.setClipRegion(QRegion(rect) - QRect(Scale(7), 0, width + Scale(6), TextHeight()));
+			p.setClipRegion(QRegion(rect) - QRect(Scale(8), 0, width + Scale(6), TextHeight()));
 		FillPanel(p, rect.adjusted(0, top, 0, 0), QColor(), c.border, 3);
 		p.restore();
 		if(width)
-			DrawLabel(p, QRect(Scale(10), 0, width + 2, TextHeight()), win.text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, win.Enabled() ? given.text : c.muted);
+			DrawLabel(p, QRect(Scale(11), 0, width + 2, TextHeight()), win.text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, win.Enabled() ? given.text : c.muted);
 	}
 
 	int m_check = 0;
@@ -340,6 +377,8 @@ public:
 			const auto &cs = *reinterpret_cast<const CREATESTRUCTW *>(lParam);
 			if(cs.lpszName && IS_INTRESOURCE(cs.lpszName))
 				LoadPicture(cs.lpszName, cs.hInstance);
+			if(win.style & SS_SUNKEN)
+				win.exStyle |= WS_EX_STATICEDGE;
 			break;
 		}
 		case WM_LBUTTONDOWN:
@@ -373,6 +412,7 @@ public:
 
 	bool MouseTransparent() const override { return !(win.style & SS_NOTIFY); }
 	bool Transparent() const override { return true; }
+	int Layer() const override { return 1; }
 
 	void Paint(QPainter &p) override
 	{

@@ -10,6 +10,7 @@
 #include "widgets.h"
 
 #include <algorithm>
+#include <vssym32.h>
 
 namespace qs
 {
@@ -68,6 +69,34 @@ Qt::CursorShape EdgeCursor(WPARAM hit)
 }
 
 }  // namespace
+
+void ShowIcon(Win &win)
+{
+	if(win.Child() || !win.outer)
+		return;
+	QIcon icon;
+	// Свой значок окна важнее значка класса
+	const bool own = win.icon[0] || win.icon[1];
+	// У диалога без своего значка заголовок начинается сразу с имени
+	const HWND native = win.Native();
+	if(const LONG_PTR style = native ? ::GetWindowLongPtrW(native, GWL_EXSTYLE) : 0; native && (win.exStyle & WS_EX_DLGMODALFRAME) && !(style & WS_EX_DLGMODALFRAME))
+		::SetWindowLongPtrW(native, GWL_EXSTYLE, style | WS_EX_DLGMODALFRAME);
+	if(!own && (win.exStyle & WS_EX_DLGMODALFRAME))
+	{
+		// Qt сам берёт значок у окна-владельца, а без него — общий значок своего класса окон
+		for(const WPARAM size : {ICON_SMALL, ICON_BIG})
+			::SendMessageW(native, WM_SETICON, size, 0);
+		for(const int size : {GCLP_HICON, GCLP_HICONSM})
+			::SetClassLongPtrW(native, size, 0);
+		return;
+	}
+	for(const HICON source : {own ? win.icon[0] : win.cls->smallIcon, own ? win.icon[1] : win.cls->icon})
+	{
+		if(source)
+			icon.addPixmap(QPixmap::fromImage(ImageOf(source)));
+	}
+	win.outer->setWindowIcon(icon);
+}
 
 void SetTitle(Win &win)
 {
@@ -423,16 +452,7 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 	{
 		const int which = wParam == ICON_BIG ? 1 : 0;
 		const HICON old = std::exchange(win->icon[which], reinterpret_cast<HICON>(lParam));
-		if(!win->Child() && win->outer)
-		{
-			QIcon icon;
-			for(const HICON source : win->icon)
-			{
-				if(source)
-					icon.addPixmap(QPixmap::fromImage(ImageOf(source)));
-			}
-			win->outer->setWindowIcon(icon);
-		}
+		ShowIcon(*win);
 		return reinterpret_cast<LRESULT>(old);
 	}
 	case WM_GETICON: return reinterpret_cast<LRESULT>(win->icon[wParam == ICON_BIG ? 1 : 0]);
@@ -645,4 +665,45 @@ HRESULT WINAPI QS_SetWindowTheme(HWND wnd, LPCWSTR app, LPCWSTR ids) { return Is
 
 BOOL WINAPI QS_MessageBeep(UINT type) { Beep(type); return TRUE; }
 
-HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes) { return ::OpenThemeData(IsFake(wnd) ? nullptr : wnd, classes); }
+// Галочки и переключатели, которые программа рисует сама, выглядят как у остальных элементов
+static const HTHEME ButtonTheme = reinterpret_cast<HTHEME>(static_cast<UINT_PTR>(0x51530B07));
+
+HTHEME WINAPI QS_OpenThemeData(HWND wnd, LPCWSTR classes)
+{
+	if(IsFake(wnd) && classes && !::lstrcmpiW(classes, L"Button"))
+		return ButtonTheme;
+	return ::OpenThemeData(IsFake(wnd) ? nullptr : wnd, classes);
+}
+
+HRESULT WINAPI QS_CloseThemeData(HTHEME theme) { return theme == ButtonTheme ? S_OK : ::CloseThemeData(theme); }
+
+HRESULT WINAPI QS_GetThemePartSize(HTHEME theme, HDC dc, int part, int state, LPCRECT rect, THEMESIZE kind, SIZE *size)
+{
+	if(theme != ButtonTheme)
+		return ::GetThemePartSize(theme, dc, part, state, rect, kind, size);
+	size->cx = size->cy = CheckBoxSize();
+	return S_OK;
+}
+
+HRESULT WINAPI QS_DrawThemeBackground(HTHEME theme, HDC dc, int part, int state, LPCRECT rect, LPCRECT clip)
+{
+	if(theme != ButtonTheme)
+		return ::DrawThemeBackground(theme, dc, part, state, rect, clip);
+	if(part != BP_CHECKBOX && part != BP_RADIOBUTTON)
+		return E_NOTIMPL;
+	const QRect place = Q(*rect);
+	if(place.isEmpty())
+		return S_OK;
+	ScratchDC picture(place.size());
+	::BitBlt(picture.dc, 0, 0, place.width(), place.height(), dc, place.x(), place.y(), SRCCOPY);
+	::GdiFlush();
+	{
+		// Состояния идут четвёрками: обычное, под указателем, нажатое, недоступное
+		const int mode = (std::max(state, 1) - 1) % 4, value = (std::max(state, 1) - 1) / 4;
+		QImage image(picture.image.bits(), place.width(), place.height(), picture.image.bytesPerLine(), QImage::Format_RGB32);
+		QPainter p(&image);
+		PaintCheckMark(p, image.rect(), value == 0 ? BST_UNCHECKED : value == 1 ? BST_CHECKED : BST_INDETERMINATE, part == BP_RADIOBUTTON, mode != 3, mode == 1 || mode == 2);
+	}
+	::BitBlt(dc, place.x(), place.y(), place.width(), place.height(), picture.dc, 0, 0, SRCCOPY);
+	return S_OK;
+}

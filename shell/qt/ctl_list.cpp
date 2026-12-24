@@ -184,6 +184,8 @@ public:
 		case LB_SETTOPINDEX: ScrollTo(index); return 0;
 		case LB_GETITEMHEIGHT: return HeightOf(valid ? index : 0);
 		case LB_SETITEMHEIGHT:
+			if(!LOWORD(lParam) || LOWORD(lParam) > 255)
+				return LB_ERR;
 			if(win.style & LBS_OWNERDRAWVARIABLE)
 			{
 				if(valid)
@@ -1207,7 +1209,7 @@ void ComboPopup::paintEvent(QPaintEvent *)
 		state.high = count - 1;
 		state.page = static_cast<UINT>(m_combo.PageRows());
 		state.pos = top;
-		ScrollBar::Paint(p, track, state, true, 0, m_drag ? SB_THUMBTRACK + 1 : 0);
+		ScrollBar::Paint(p, track, state, true, track.contains(mapFromGlobal(QCursor::pos())) ? SB_THUMBTRACK + 1 : 0, m_drag ? SB_THUMBTRACK + 1 : 0);
 	}
 	p.setPen(c.border);
 	p.setBrush(Qt::NoBrush);

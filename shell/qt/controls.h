@@ -34,7 +34,7 @@ void AddControl(const wchar_t *name, UINT style = CS_DBLCLKS, HCURSOR cursor = n
 struct GivenColors
 {
 	QColor text, back;
-	bool fill = false;       // у фона своя кисть, а не цвет диалога
+	bool fill = false;       // фон закрашивается; пустая кисть оставляет то, что под элементом
 };
 GivenColors AskColors(const Win &win, UINT message);
 

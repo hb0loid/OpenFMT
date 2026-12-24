@@ -146,6 +146,9 @@ CRect CCheckListBox::CheckRect(const CRect &item) const
 
 LRESULT CCheckListBox::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
+	// Строка не бывает ниже подписи с галочкой, сколько бы ни просили
+	if(message == LB_SETITEMHEIGHT)
+		lParam = MAKELPARAM(std::max<int>(LOWORD(lParam), RowHeight()), 0);
 	// Галочки хранятся рядом со строками, поэтому список строк отслеживается по сообщениям
 	const LRESULT result = CListBox::WindowProc(message, wParam, lParam);
 	switch(message)

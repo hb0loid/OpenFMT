@@ -165,6 +165,21 @@ ScratchDC::~ScratchDC()
 	::DeleteObject(m_bitmap);
 }
 
+// GDI оставляет в байте прозрачности ноль, а Qt по нему решает, как сглаживать текст поверх
+void Blit(QPainter &p, QPoint at, const QImage &image, const QRect &part)
+{
+	const QRect place = part & image.rect();
+	if(place.isEmpty())
+		return;
+	for(int y = place.top(); y <= place.bottom(); y++)
+	{
+		auto *line = reinterpret_cast<quint32 *>(const_cast<uchar *>(image.constScanLine(y)));
+		for(int x = place.left(); x <= place.right(); x++)
+			line[x] |= 0xFF000000u;
+	}
+	p.drawImage(at + place.topLeft() - part.topLeft(), image, place);
+}
+
 HDC MeasureDC()
 {
 	static ScratchDC *scratch = new ScratchDC(QSize(1, 1));
@@ -255,7 +270,7 @@ void Area::paintEvent(QPaintEvent *event)
 			return;
 		win->painter = nullptr;
 		if(win->canvas.Valid())
-			p.drawImage(event->rect().topLeft(), win->canvas.Image(), event->rect());
+			Blit(p, event->rect().topLeft(), win->canvas.Image(), event->rect());
 		win->painting = false;
 		return;
 	}
@@ -270,7 +285,7 @@ void Area::paintEvent(QPaintEvent *event)
 	if(win->canvas.Valid())
 	{
 		for(const QRect &rect : exposed)
-			p.drawImage(rect.topLeft(), win->canvas.Image(), rect);
+			Blit(p, rect.topLeft(), win->canvas.Image(), rect);
 	} else
 	{
 		p.fillRect(event->rect(), SysColor(COLOR_BTNFACE));
@@ -288,7 +303,7 @@ void Outer::paintEvent(QPaintEvent *event)
 	if(!win->Child())
 	{
 		// Рамку окна верхнего уровня рисует система, здесь — только полоса под меню
-		p.fillRect(event->rect(), SysColor(COLOR_BTNFACE));
+		p.fillRect(event->rect(), Colors().menu);
 		return;
 	}
 	win->painting = true;
@@ -302,7 +317,7 @@ void Outer::paintEvent(QPaintEvent *event)
 		QRegion frame(rect());
 		frame -= win->client;
 		for(const QRect &part : frame & event->region())
-			p.drawImage(part.topLeft(), win->frameCanvas.Image(), part);
+			Blit(p, part.topLeft(), win->frameCanvas.Image(), part);
 	}
 	win->painting = false;
 }
@@ -355,6 +370,7 @@ struct Lent
 	HDC dc;
 	bool frame, paint, measure;
 	int saved;
+	QRegion region;   // что перерисовывается, если это WM_PAINT
 };
 std::vector<Lent> lent;
 
@@ -391,13 +407,33 @@ HDC WINAPI QS_GetWindowDC(HWND wnd)
 	win->frameCanvas.Fit(win->Child() ? win->rect.size() : win->outer->size());
 	if(fresh)
 	{
-		QImage image = win->frameCanvas.Image();
+		// Своя обёртка тех же точек: общая при рисовании отделилась бы в копию
+		const QImage &shared = win->frameCanvas.Image();
+		QImage image(const_cast<uchar *>(shared.constBits()), shared.width(), shared.height(), shared.bytesPerLine(), shared.format());
 		QPainter p(&image);
 		PaintFrame(*win, p);
 	}
 	const HDC dc = win->frameCanvas.Begin();
 	lent.push_back({wnd, dc, true, false, false, 0});
 	return dc;
+}
+
+// Системная область окна — в координатах экрана
+int WINAPI QS_GetRandomRgn(HDC dc, HRGN region, INT code)
+{
+	for(size_t i = lent.size(); i-- > 0;)
+	{
+		const Lent &entry = lent[i];
+		const Win *win = W(entry.wnd);
+		if(entry.dc != dc || code != SYSRGN || !win)
+			continue;
+		const QPoint origin = entry.frame ? win->OuterOrigin() : win->Origin();
+		const HRGN source = MakeRgn((entry.paint ? entry.region : QRegion(QRect(QPoint(), entry.frame ? win->rect.size() : win->client.size()))).translated(origin));
+		::CombineRgn(region, source, nullptr, RGN_COPY);
+		::DeleteObject(source);
+		return 1;
+	}
+	return ::GetRandomRgn(dc, region, code);
 }
 
 int WINAPI QS_ReleaseDC(HWND wnd, HDC dc)
@@ -448,7 +484,7 @@ HDC WINAPI QS_BeginPaint(HWND wnd, LPPAINTSTRUCT paint)
 		region = all;  // элемент, который программа рисует сама
 	win->canvas.Fit(win->client.size());
 	paint->hdc = win->canvas.Begin();
-	lent.push_back({wnd, paint->hdc, false, true, false, 0});
+	lent.push_back({wnd, paint->hdc, false, true, false, 0, region});
 	if(region != QRegion(all))
 	{
 		const HRGN clip = MakeRgn(region);

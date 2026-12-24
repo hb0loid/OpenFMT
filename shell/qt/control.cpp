@@ -118,7 +118,7 @@ GivenColors AskColors(const Win &win, UINT message)
 	{
 		const COLORREF color = brush == ::GetStockObject(DC_BRUSH) ? ::GetDCBrushColor(dc) : info.lbColor;
 		colors.back = ColorOf(color);
-		colors.fill = color != ::GetSysColor(COLOR_3DFACE);
+		colors.fill = true;
 	}
 	::RestoreDC(dc, saved);
 	return colors;
@@ -162,7 +162,7 @@ void DrawByOwner(const Win &win, QPainter &p, const QRect &rect, DRAWITEMSTRUCT 
 	if(old)
 		::SelectObject(scratch.dc, old);
 	::GdiFlush();
-	p.drawImage(rect.topLeft(), scratch.image);
+	Blit(p, rect.topLeft(), scratch.image, scratch.image.rect());
 }
 
 void SetScroll(Win &win, int bar, int high, int page, int pos)

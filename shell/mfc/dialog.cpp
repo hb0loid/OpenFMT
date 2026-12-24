@@ -94,7 +94,7 @@ bool CDialog::ShellAutoCenter() const
 	if(source == nullptr)
 		return true;
 	const TemplateHead head = ReadHead(source);
-	return !(head.style & DS_ABSALIGN) && head.x == 0 && head.y == 0;
+	return !(head.style & (DS_ABSALIGN | DS_CENTER | DS_CENTERMOUSE)) && head.x == 0 && head.y == 0;
 }
 
 BOOL CDialog::Create(LPCTSTR templateName, CWnd *parent)

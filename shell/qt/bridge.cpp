@@ -15,6 +15,11 @@
 #include <cstdio>
 #include <share.h>
 
+#pragma warning(push)
+#pragma warning(disable : 4091)
+#include <DbgHelp.h>
+#pragma warning(pop)
+
 namespace qs
 {
 
@@ -202,11 +207,70 @@ void Log(const char *format, ...)
 	fflush(file);
 }
 
+namespace
+{
+
+// Стек падения с именами функций: библиотека отладки берётся из системы, только в проверках
+void LogStack(CONTEXT context, HANDLE thread)
+{
+	const HMODULE library = ::LoadLibraryW(L"dbghelp.dll");
+	if(!library)
+		return;
+	const auto init = reinterpret_cast<decltype(&::SymInitializeW)>(::GetProcAddress(library, "SymInitializeW"));
+	const auto options = reinterpret_cast<decltype(&::SymSetOptions)>(::GetProcAddress(library, "SymSetOptions"));
+	const auto walk = reinterpret_cast<decltype(&::StackWalk64)>(::GetProcAddress(library, "StackWalk64"));
+	const auto table = reinterpret_cast<decltype(&::SymFunctionTableAccess64)>(::GetProcAddress(library, "SymFunctionTableAccess64"));
+	const auto base = reinterpret_cast<decltype(&::SymGetModuleBase64)>(::GetProcAddress(library, "SymGetModuleBase64"));
+	const auto symbolOf = reinterpret_cast<decltype(&::SymFromAddr)>(::GetProcAddress(library, "SymFromAddr"));
+	const auto lineOf = reinterpret_cast<decltype(&::SymGetLineFromAddr64)>(::GetProcAddress(library, "SymGetLineFromAddr64"));
+	if(!init || !options || !walk || !table || !base || !symbolOf || !lineOf)
+		return;
+	const HANDLE process = ::GetCurrentProcess();
+	options(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
+	init(process, nullptr, TRUE);
+	STACKFRAME64 frame{};
+	frame.AddrPC = {context.Rip, 0, AddrModeFlat};
+	frame.AddrFrame = {context.Rbp, 0, AddrModeFlat};
+	frame.AddrStack = {context.Rsp, 0, AddrModeFlat};
+	for(int i = 0; i < 40 && walk(IMAGE_FILE_MACHINE_AMD64, process, thread, &frame, &context, nullptr, table, base, nullptr) && frame.AddrPC.Offset; i++)
+	{
+		alignas(SYMBOL_INFO) char buffer[sizeof(SYMBOL_INFO) + 400]{};
+		auto *symbol = reinterpret_cast<SYMBOL_INFO *>(buffer);
+		symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+		symbol->MaxNameLen = 399;
+		DWORD64 shift = 0;
+		IMAGEHLP_LINE64 line{sizeof(line)};
+		DWORD column = 0;
+		const bool named = symbolOf(process, frame.AddrPC.Offset - (i ? 1 : 0), &shift, symbol) != FALSE, placed = lineOf(process, frame.AddrPC.Offset - (i ? 1 : 0), &column, &line) != FALSE;
+		Log("  %02d %s %s:%lu", i, named ? symbol->Name : "?", placed ? line.FileName : "", placed ? line.LineNumber : 0);
+	}
+}
+
+LONG CALLBACK OnException(EXCEPTION_POINTERS *info)
+{
+	const DWORD code = info->ExceptionRecord->ExceptionCode;
+	static LONG count = 0;
+	if((code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_STACK_OVERFLOW || code == EXCEPTION_ILLEGAL_INSTRUCTION || code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == 0xC0000374 || code == 0xC0000409) && ::InterlockedIncrement(&count) <= 2)
+	{
+		Log("exception %08lx at %p, address %p", code, info->ExceptionRecord->ExceptionAddress, reinterpret_cast<void *>(info->ExceptionRecord->NumberParameters > 1 ? info->ExceptionRecord->ExceptionInformation[1] : 0));
+		// Разбор — в отдельном потоке: после переполнения стека на своём места уже нет
+		static struct { CONTEXT context; HANDLE thread; } job;
+		job.context = *info->ContextRecord;
+		::DuplicateHandle(::GetCurrentProcess(), ::GetCurrentThread(), ::GetCurrentProcess(), &job.thread, 0, FALSE, DUPLICATE_SAME_ACCESS);
+		if(const HANDLE worker = ::CreateThread(nullptr, 0, [](void *) -> DWORD { LogStack(job.context, job.thread); return 0; }, nullptr, 0, nullptr))
+			::WaitForSingleObject(worker, 20000);
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+}  // namespace
+
 void OpenBridge()
 {
 	if(!::GetEnvironmentVariableW(L"OPENFMT_PERF_SILENT", nullptr, 0))
 		return;
 	G().quiet = true;
+	::AddVectoredExceptionHandler(1, OnException);
 	const std::wstring name = L"OpenFMTShell-" + std::to_wstring(::GetCurrentProcessId());
 	const HANDLE mapping = ::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(MemorySize), name.c_str());
 	if(!mapping)

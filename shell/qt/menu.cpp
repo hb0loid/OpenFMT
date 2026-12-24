@@ -172,7 +172,7 @@ private:
 			::SelectObject(scratch.dc, old);
 			::DeleteObject(font);
 			::GdiFlush();
-			p->drawImage(rect.topLeft(), scratch.image);
+			Blit(*p, rect.topLeft(), scratch.image, scratch.image.rect());
 		});
 		action.setProperty("qsDraw", QVariant::fromValue(static_cast<void *>(draw.get())));
 		action.setProperty("qsSize", QSize(static_cast<int>(measure.itemWidth) + ::GetSystemMetrics(SM_CXMENUCHECK), static_cast<int>(measure.itemHeight)));
@@ -212,6 +212,35 @@ void EndLoop(HWND wnd, bool popup)
 		QS_SendMessage(wnd, WM_MENUSELECT, MAKEWPARAM(0, 0xFFFF), 0);
 		QS_SendMessage(wnd, WM_EXITMENULOOP, popup, 0);
 	}
+}
+
+// Меню окна песни; подписи — на языке системы, из меню настоящего окна
+void ShowSystemMenu(HWND child, QPoint place)
+{
+	Win *win = W(child);
+	if(!win)
+		return;
+	const HMENU source = ::GetSystemMenu(QS_NativeWindow(win->Top()->hwnd), FALSE), menu = ::CreatePopupMenu();
+	const bool zoomed = (win->style & WS_MAXIMIZE) != 0, minimized = (win->style & WS_MINIMIZE) != 0;
+	for(const UINT command : {SC_RESTORE, SC_MINIMIZE, SC_MAXIMIZE, 0, SC_CLOSE})
+	{
+		if(!command)
+		{
+			::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+			continue;
+		}
+		wchar_t text[128]{};
+		::GetMenuStringW(source, command, text, static_cast<int>(std::size(text)), MF_BYCOMMAND);
+		std::wstring label = text;
+		if(command == SC_CLOSE)
+			label = label.substr(0, label.find(L'\t')) + L"\tCtrl+F4";
+		const bool off = (command == SC_RESTORE && !zoomed && !minimized) || (command == SC_MAXIMIZE && zoomed) || (command == SC_MINIMIZE && minimized);
+		::AppendMenuW(menu, MF_STRING | (off ? MF_GRAYED : 0), command, label.c_str());
+	}
+	const UINT chosen = static_cast<UINT>(QS_TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY, place.x(), place.y(), win->Top()->hwnd, nullptr));
+	::DestroyMenu(menu);
+	if(chosen && W(child))
+		QS_PostMessage(child, WM_SYSCOMMAND, chosen, 0);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -352,13 +381,24 @@ private:
 		if(!show)
 		{
 			if(m_buttons)
-				setCornerWidget(nullptr);
+			{
+				setCornerWidget(nullptr, Qt::TopRightCorner);
+				setCornerWidget(nullptr, Qt::TopLeftCorner);
+			}
 			delete m_buttons;
-			m_buttons = nullptr;
+			delete m_icon;
+			m_buttons = m_icon = nullptr;
 			return;
 		}
 		if(m_buttons)
+		{
+			m_icon->update();
 			return;
+		}
+		// Место в строке получает только уже показанный виджет
+		m_icon = new SongIcon(this, m_wnd);
+		m_icon->show();
+		setCornerWidget(m_icon, Qt::TopLeftCorner);
 		m_buttons = new QWidget(this);
 		auto *layout = new QHBoxLayout(m_buttons);
 		layout->setContentsMargins(0, 0, 0, 0);
@@ -370,10 +410,47 @@ private:
 		m_buttons->show();
 	}
 
+	// Значок развёрнутой песни: щелчок открывает меню её окна, двойной — закрывает
+	class SongIcon : public QWidget
+	{
+	public:
+		SongIcon(QWidget *parent, HWND wnd) : QWidget(parent), m_wnd(wnd) { setFixedSize(::GetSystemMetrics(SM_CXSMICON) + Scale(7), ::GetSystemMetrics(SM_CYMENU)); }
+
+	protected:
+		void mousePressEvent(QMouseEvent *event) override
+		{
+			if(event->button() != Qt::LeftButton)
+				return;
+			const QPoint place = mapToGlobal(QPoint(0, height()));
+			QTimer::singleShot(0, G().pump, [wnd = m_wnd, place]
+			{
+				if(const HWND child = MaximizedChild(wnd))
+					ShowSystemMenu(child, place);
+			});
+		}
+		void mouseDoubleClickEvent(QMouseEvent *) override { QS_PostMessage(m_wnd, WM_COMMAND, SC_CLOSE, 0); }
+		void paintEvent(QPaintEvent *) override
+		{
+			QPainter p(this);
+			p.fillRect(rect(), Colors().menu);
+			const Win *child = W(MaximizedChild(m_wnd));
+			if(!child)
+				return;
+			const HICON icon = child->icon[0] ? child->icon[0] : child->icon[1] ? child->icon[1] : child->cls->smallIcon ? child->cls->smallIcon : child->cls->icon;
+			const int size = ::GetSystemMetrics(SM_CXSMICON);
+			const QImage image = ImageOf(icon);
+			if(!image.isNull())
+				p.drawImage(QRect(Scale(5), (height() - size) / 2, size, size), image.size() == QSize(size, size) ? image : image.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+		}
+
+	private:
+		HWND m_wnd;
+	};
+
 	class CaptionButton : public QWidget
 	{
 	public:
-		CaptionButton(QWidget *parent, HWND wnd, UINT command) : QWidget(parent), m_wnd(wnd), m_command(command) { setFixedSize(Scale(28), ::GetSystemMetrics(SM_CYMENU)); setAttribute(Qt::WA_Hover); }
+		CaptionButton(QWidget *parent, HWND wnd, UINT command) : QWidget(parent), m_wnd(wnd), m_command(command) { setFixedSize(Scale(24), ::GetSystemMetrics(SM_CYMENU)); setAttribute(Qt::WA_Hover); }
 
 	protected:
 		void mousePressEvent(QMouseEvent *) override { m_down = true, update(); }
@@ -389,8 +466,8 @@ private:
 			const Palette &c = Colors();
 			QPainter p(this);
 			const bool hot = underMouse(), close = m_command == SC_CLOSE;
-			p.fillRect(rect(), hot ? (close ? QColor(196, 43, 28) : c.buttonHot) : SysColor(COLOR_MENUBAR));
-			p.setPen(QPen(hot && close ? QColor(Qt::white) : c.text, 1));
+			p.fillRect(rect(), hot ? (close ? QColor(196, 43, 28) : c.buttonHot) : c.menu);
+			p.setPen(QPen(hot && close ? QColor(Qt::white) : hot ? c.text : c.muted, 1));
 			const QPoint center = rect().center();
 			const int half = Scale(4);
 			if(close)
@@ -417,7 +494,7 @@ private:
 
 	HWND m_wnd;
 	std::shared_ptr<Session> m_session = std::make_shared<Session>();
-	QWidget *m_buttons = nullptr;
+	QWidget *m_buttons = nullptr, *m_icon = nullptr;
 	bool m_open = false;
 };
 

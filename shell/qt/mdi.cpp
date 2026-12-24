@@ -37,6 +37,22 @@ HWND ClientOf(const Win *child) { return child && child->parent && DataOf(child-
 
 bool IsMdiChild(const Win *win) { return win && (win->exStyle & WS_EX_MDICHILD) && ClientOf(win); }
 
+}  // namespace
+
+HWND qs::MaximizedChild(HWND frame)
+{
+	for(const auto &[client, data] : clients)
+	{
+		Win *win = W(client);
+		if(win && win->Top()->hwnd == frame && W(data.maximized))
+			return data.maximized;
+	}
+	return nullptr;
+}
+
+namespace
+{
+
 // Заголовок главного окна: своё имя и имя развёрнутой песни
 void FrameTitle(HWND frame, HWND client)
 {

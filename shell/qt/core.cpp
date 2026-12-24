@@ -69,7 +69,42 @@ void FreeHandle(HWND wnd)
 	freeSlots.push_back(static_cast<WORD>(index));
 }
 
+// 2 — обычный порядок окон, ниже подписи (1) и рамки групп (0)
+int LayerOf(const Win &win) { return (win.control && !(win.style & WS_CLIPSIBLINGS)) ? win.control->Layer() : 2; }
+
 }  // namespace
+
+// Окна лежат в том же порядке, что и в списке: верхние в начале. Подписи и рамки диалогов друг друга
+// не обходят, а рисуются в Windows сверху вниз, так что поверх оказывается последняя.
+void Restack(Win &win)
+{
+	if(!win.outer || !win.Child() || !win.parent)
+		return;
+	const auto key = [](const Win &one, int index)
+	{
+		const int layer = LayerOf(one);
+		return std::pair(-layer, layer == 2 ? index : -index);
+	};
+	const auto &list = win.parent->children;
+	const auto own = key(win, static_cast<int>(std::find(list.begin(), list.end(), &win) - list.begin()));
+	const Win *above = nullptr;
+	std::pair<int, int> nearest;
+	for(int i = 0; i < static_cast<int>(list.size()); i++)
+	{
+		const Win *other = list[i];
+		if(other == &win || !other->outer || other->outer->parentWidget() != win.outer->parentWidget())
+			continue;
+		if(const auto place = key(*other, i); place < own && (!above || place > nearest))
+		{
+			above = other;
+			nearest = place;
+		}
+	}
+	if(above)
+		win.outer->stackUnder(above->outer);
+	else
+		win.outer->raise();
+}
 
 bool IsFake(HWND wnd) { return (reinterpret_cast<UINT_PTR>(wnd) >> 48) == HandleMark; }
 
@@ -120,9 +155,12 @@ QPoint Win::OuterOrigin() const
 {
 	if(Child() && parent)
 		return parent->Origin() + rect.topLeft();
+	// Спрятанное окно Qt двигает и растягивает по-настоящему только перед показом
+	const HWND native = Native();
+	if(!native || !::IsWindowVisible(native))
+		return outer ? outer->geometry().topLeft() : rect.topLeft();
 	POINT point{};
-	if(HWND native = Native())
-		::ClientToScreen(native, &point);
+	::ClientToScreen(native, &point);
 	return Q(point);
 }
 
@@ -285,24 +323,6 @@ void Unlink(Win &win)
 	list.erase(std::remove(list.begin(), list.end(), &win), list.end());
 }
 
-// Порядок виджетов — как у окон в списке: верхние в начале
-void Restack(Win &win)
-{
-	if(!win.outer || !win.Child() || !win.parent)
-		return;
-	auto &list = win.parent->children;
-	const auto place = std::find(list.begin(), list.end(), &win);
-	for(auto above = std::make_reverse_iterator(place); above != list.rend(); ++above)
-	{
-		if((*above)->outer && (*above)->outer->parentWidget() == win.outer->parentWidget())
-		{
-			win.outer->stackUnder((*above)->outer);
-			return;
-		}
-	}
-	win.outer->raise();
-}
-
 Qt::WindowFlags TopFlags(const Win &win)
 {
 	if(ClassIs(&win, TOOLTIPS_CLASSW))
@@ -347,18 +367,21 @@ void MakeWidgets(Win &win)
 			win.area = MakeArea(win, win.outer);
 			win.area->show();
 		}
+		// Иначе Qt покажет его сам вместе с родителем
+		win.outer->hide();
 	} else
 	{
 		Win *owner = win.owner;
 		const QRect wanted = win.rect;
 		win.outer = MakeOuter(win, owner ? owner->outer : nullptr, TopFlags(win));
 		win.outer->winId();  // настоящее окно нужно сразу: по нему считаются рамка и место
-		win.outer->setGeometry(wanted.marginsRemoved(win.outer->windowHandle()->frameMargins()));
+		win.outer->setGeometry(wanted.marginsRemoved(NativeFrame(win)));
 		NativeReady(win);
 		win.area = MakeArea(win, win.outer);
 		win.area->show();
 		if(!win.text.empty())
 			SetTitle(win);
+		ShowIcon(win);
 		CalcFrame(win, true);
 	}
 	Arrange(win);
@@ -1103,10 +1126,11 @@ BOOL WINAPI QS_GetWindowRect(HWND wnd, LPRECT rect)
 	const Win *win = W(wnd);
 	if(!win)
 		return IsFake(wnd) ? FALSE : ::GetWindowRect(wnd, rect);
-	if(HWND native = win->Child() ? nullptr : win->Native())
+	const HWND native = win->Child() ? nullptr : win->Native();
+	if(native && ::IsWindowVisible(native))
 		return ::GetWindowRect(native, rect);
 	if(!win->Child())
-		*rect = R(win->rect);
+		*rect = R(win->outer ? win->outer->geometry().marginsAdded(NativeFrame(*win)) : win->rect);
 	else
 		*rect = R(QRect(win->OuterOrigin(), win->rect.size()));
 	return TRUE;
@@ -1301,7 +1325,8 @@ BOOL WINAPI QS_SetWindowSubclass(HWND wnd, SUBCLASSPROC proc, UINT_PTR id, DWORD
 			return TRUE;
 		}
 	}
-	if(win->subclasses.empty())
+	// Однажды поставленная процедура остаётся до конца окна: после неё могли встать другие
+	if(subclassOriginal.find(win) == subclassOriginal.end())
 	{
 		subclassOriginal[win] = win->proc;
 		win->proc = SubclassProc;
