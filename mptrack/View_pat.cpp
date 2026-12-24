@@ -286,6 +286,8 @@ bool CViewPattern::SetCursorPosition(const PatternCursor &cursor, WrapMode wrapM
 
 void CViewPattern::SetCurrentOrder(ORDERINDEX ord)
 {
+	if(m_nOrder != ord && (TrackerSettings::Instance().patternSetup & PatternSetup::ShowPrevNextPattern))
+		InvalidatePattern(false, true);
 	m_nOrder = ord;
 	SendCtrlMessage(CTRLMSG_SETCURRENTORDER, ord);
 }

@@ -329,6 +329,10 @@ void CViewPattern::UpdateView(UpdateHint hint, CObject *pObj)
 		m_quickChannelProperties.UpdateDisplay();
 	}
 
+	// От порядка зависит, какие паттерны видны тускло до и после этого
+	if(hint.ToType<SequenceHint>().GetType()[HINT_MODSEQUENCE] && (TrackerSettings::Instance().patternSetup & PatternSetup::ShowPrevNextPattern))
+		InvalidatePattern(false, true);
+
 	const PatternHint patternHint = hint.ToType<PatternHint>();
 	const PATTERNINDEX updatePat = patternHint.GetPattern();
 	if(hint.GetType() == HINT_PATTERNDATA
