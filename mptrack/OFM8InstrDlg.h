@@ -137,6 +137,8 @@ protected:
 	Cell m_editCell;
 
 	void Layout();
+	void UpdateUnit();
+	LRESULT OnDPIChanged(WPARAM, LPARAM);
 	Cell CellAt(CPoint point) const;
 	void Paint(CDC &dc, const CRect &client);
 	void PaintGraph(CDC &dc);

@@ -1288,6 +1288,10 @@ LRESULT CViewSample::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 		}
 		break;
 
+	case VIEWMSG_CHIPEDITORSIZE:
+		UpdateScrollSize();
+		break;
+
 	case VIEWMSG_UPDATEFM:
 		GetDocument()->UpdateOPLInstrument(m_nSample);
 		break;

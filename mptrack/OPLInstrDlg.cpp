@@ -2005,6 +2005,10 @@ OPLInstrDlg::OPLInstrDlg(CWnd &parent, const CSoundFile &sndFile, bool opn2)
 	CRect rect;
 	GetClientRect(rect);
 	m_windowSize = rect.BottomRight();
+	m_createdSize = m_windowSize;
+	CRect units(0, 0, 400, 800);
+	MapDialogRect(units);
+	m_createdUnits = units.Size();
 }
 
 
@@ -2052,6 +2056,18 @@ void OPLInstrDlg::OnSize(UINT type, int cx, int cy)
 		LayoutOPN2();
 	else
 		LayoutOPL();
+}
+
+
+// Окно перешло на экран с другим масштабом: размер растёт вместе с диалогом.
+void OPLInstrDlg::OnDPIChanged()
+{
+	CRect units(0, 0, 400, 800);
+	MapDialogRect(units);
+	if(m_createdUnits.cx > 0 && m_createdUnits.cy > 0 && units.Width() > 0 && units.Height() > 0)
+		m_windowSize = CSize(MulDiv(m_createdSize.cx, units.Width(), m_createdUnits.cx), MulDiv(m_createdSize.cy, units.Height(), m_createdUnits.cy));
+	DialogBase::OnDPIChanged();
+	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CHIPEDITORSIZE);
 }
 
 

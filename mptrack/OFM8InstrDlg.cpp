@@ -140,6 +140,7 @@ BEGIN_MESSAGE_MAP(OFM8InstrDlg, CWnd)
 	ON_WM_PAINT()
 	ON_WM_ERASEBKGND()
 	ON_WM_SIZE()
+	ON_MESSAGE(WM_DPICHANGED_AFTERPARENT, &OFM8InstrDlg::OnDPIChanged)
 	ON_WM_LBUTTONDOWN()
 	ON_WM_LBUTTONDBLCLK()
 	ON_WM_LBUTTONUP()
@@ -196,12 +197,29 @@ OFM8InstrDlg::OFM8InstrDlg(CWnd &parent)
 		Commit();
 	};
 
+	UpdateUnit();
+}
+
+
+void OFM8InstrDlg::UpdateUnit()
+{
 	// Единица диалога — из высоты шрифта, размеры выходят как у редакторов OPL и YM.
 	CClientDC dc(this);
 	auto *oldFont = dc.SelectObject(CMainFrame::GetGUIFont());
 	m_textHeight = dc.GetTextExtent(_T("Ag")).cy;
 	dc.SelectObject(oldFont);
 	m_unit = m_textHeight * UnitToText;
+}
+
+
+// Окно перешло на экран с другим масштабом.
+LRESULT OFM8InstrDlg::OnDPIChanged(WPARAM, LPARAM)
+{
+	const LRESULT result = Default();
+	UpdateUnit();
+	Layout();
+	m_parent.PostMessage(WM_MOD_VIEWMSG, VIEWMSG_CHIPEDITORSIZE);
+	return result;
 }
 
 
