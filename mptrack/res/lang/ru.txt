@@ -3880,7 +3880,7 @@ To OPL3
 To OFM8
 	В OFM8
 Key scaling
-	Зависимость от ноты
+	Громк. от ноты
 4 operators
 	4 оператора (OPL3)
 		4 опер.
@@ -7985,3 +7985,15 @@ Reverb
 	{} кГц
 {}ms
 	{} мс
+saw
+	пила
+square
+	меандр
+triangle
+	треуг.
+noise
+	шум
+{} ms
+	{} мс
+{} s
+	{} с

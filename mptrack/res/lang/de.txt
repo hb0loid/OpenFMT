@@ -2902,7 +2902,7 @@ Detune
 Fade
 	Ausklang
 Rate scale
-	Ratenskalierung
+	Rate / Note
 Lock
 	Sperren
 Operator {}: heard
@@ -2942,7 +2942,7 @@ Set chip LFO
 Fine ratio
 	Feinverhältnis
 EG shift
-	EG-Verschiebung
+	EG-Versatz
 LFO rate
 	LFO-Rate
 AM depth
@@ -7871,3 +7871,11 @@ Flat
 	{} Bit Gleitkomma
 Reverb
 	Hall
+saw
+	Sägezahn
+square
+	Rechteck
+triangle
+	Dreieck
+noise
+	Rauschen

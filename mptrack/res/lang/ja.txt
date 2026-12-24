@@ -7844,3 +7844,11 @@ Flat
 	{}ビット浮動小数点
 Reverb
 	リバーブ
+saw
+	ノコギリ波
+square
+	矩形波
+triangle
+	三角波
+noise
+	ノイズ

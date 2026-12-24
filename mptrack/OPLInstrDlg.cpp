@@ -328,7 +328,8 @@ FMAlgorithmView::Geometry FMAlgorithmView::GetGeometry() const
 		g.option[i] = CRect(CPoint(optionsLeft + (i % columns) * (cellW + gap), optionsTop + (i / columns) * (cellH + gap)), CSize(cellW, cellH));
 
 	// Шаги одинаковы для всех схем, чтобы операторы не меняли размер при выборе другой.
-	const double outW = g.textHeight * 3.0, left = margin, right = optionsLeft - g.textHeight * 2.0;
+	// Слева — место для петли обратной связи у крайнего оператора.
+	const double outW = g.textHeight * 3.0, left = margin + g.textHeight, right = optionsLeft - g.textHeight * 2.0;
 	const double rows = std::max(g.algo->rows, 1.0), maxRows = g.numOps == 2 ? 2 : std::max(rows, 3.0), maxCols = g.numOps == 2 ? 2 : 4;
 	const double colStep = std::min((right - left - outW) / maxCols, g.textHeight * 11.0);
 	const double loop = g.textHeight * 1.2;  // место для петли обратной связи
@@ -2116,56 +2117,58 @@ void OPLInstrDlg::LayoutOPL()
 		Placer place(*this, 90);
 		place(m_randomButton, 6, 5, 36, 13);
 		place(m_randomKind, 46, 5, 62, 13, true, false, 200);
-		place(m_randomMix, 111, 5, 32, 13);
-		place(m_fourOpCheck, 147, 6, 66, 11);
-		place(m_toOPN2Button, 214, 5, 46, 13);
-		place(m_toOPMButton, 262, 5, 46, 13);
-		place(m_toOPZButton, 310, 5, 46, 13);
-		place(m_toOFM8Button, 358, 5, 46, 13);
-		place(m_algorithmView, 6, 23, 398, 92, true, true);
+		place(m_randomMix, 112, 5, 36, 13);
+		place(m_fourOpCheck, 156, 5, 86, 13);
+		place(m_toOPN2Button, 247, 5, 50, 13);
+		place(m_toOPMButton, 300, 5, 50, 13);
+		place(m_toOPZButton, 353, 5, 50, 13);
+		place(m_toOFM8Button, 406, 5, 50, 13);
+		place(m_algorithmView, 6, 23, 450, 88, true, true);
 
-		constexpr int panel = 119, left = 14, right = 208;
+		constexpr int panel = 116, left = 14, right = 232;
 		const int shown = m_selectedOp & 1;
 		const bool more = m_showAdvanced;
 		const auto row = [&](int index, HWND slider, int x, int y, bool on, bool show = true)
 		{
-			place(slider, x + 50, y, 98, 12, on && show);
+			// Справа колонка чуть шире: до края графика.
+			const int width = (x == right) ? 122 : 112;
+			place(slider, x + 54, y, width, 12, on && show);
 			// Подпись у строки одна на два набора ползунков.
 			if(!on)
 				return;
-			place(m_rowLabel[index], x, y + 2, 50, 8, show);
-			place(m_rowValue[index], x + 149, y + 2, 37, 8, show);
+			place(m_rowLabel[index], x, y + 2, 54, 8, show);
+			place(m_rowValue[index], x + 55 + width, y + 2, 39, 8, show);
 		};
 		for(int op = 0; op < 2; op++)
 		{
 			const bool on = op == shown;
-			place(m_operatorFrame[op], 6, panel, 398, more ? 179 : 107, on, true);
+			place(m_operatorFrame[op], 6, panel, 450, more ? 174 : 108, on, true);
 			row(OPLRowLevel, m_volume[op], left, panel + 34, on);
 			row(OPLRowFrequency, m_freqMultiplier[op], left, panel + 49, on);
-			place(m_envelopeView[op], right, panel + 12, 188, 74, on, true);
-			place(m_sustain[op], right, panel + 90, 88, 10, on);
-			row(OPLRowAttack, m_attackRate[op], left, panel + 108, on, more);
+			place(m_envelopeView[op], right, panel + 12, 216, 74, on, true);
+			place(m_sustain[op], right + 108, panel + 90, 108, 13, on);
+			row(OPLRowAttack, m_attackRate[op], left, panel + 109, on, more);
 			row(OPLRowDecay, m_decayRate[op], left, panel + 124, on, more);
-			row(OPLRowSustain, m_sustainLevel[op], left, panel + 140, on, more);
-			row(OPLRowRelease, m_releaseRate[op], left, panel + 156, on, more);
-			row(OPLRowKeyScale, m_levelScaling[op], right, panel + 108, on, more);
-			place(m_scaleEnv[op], right, panel + 126, 180, 10, on && more);
-			place(m_vibrato[op], right, panel + 141, 180, 10, on && more);
-			place(m_tremolo[op], right, panel + 156, 180, 10, on && more);
+			row(OPLRowSustain, m_sustainLevel[op], left, panel + 139, on, more);
+			row(OPLRowRelease, m_releaseRate[op], left, panel + 154, on, more);
+			row(OPLRowKeyScale, m_levelScaling[op], right, panel + 109, on, more);
+			place(m_scaleEnv[op], right, panel + 125, 216, 10, on && more);
+			place(m_vibrato[op], right, panel + 140, 216, 10, on && more);
+			place(m_tremolo[op], right, panel + 155, 216, 10, on && more);
 			place(m_waveform[op], 0, 0, 10, 10, false);
 		}
 		for(int op = 0; op < 4; op++)
 		{
-			place(m_opSoloButton[op], right + 92, panel + 88, 30, 13, op == m_selectedOp);
-			place(m_opMuteButton[op], right + 125, panel + 88, 30, 13, op == m_selectedOp);
+			place(m_opSoloButton[op], right, panel + 90, 32, 13, op == m_selectedOp);
+			place(m_opMuteButton[op], right + 35, panel + 90, 32, 13, op == m_selectedOp);
 		}
-		place(m_lockButton, right + 158, panel + 88, 30, 13);
-		place(m_copyButton, left + 66, panel + 88, 36, 13);
-		place(m_pasteButton, left + 105, panel + 88, 36, 13);
-		place(m_waveView, left, panel + 12, 187, 18, true, true);
+		place(m_lockButton, right + 70, panel + 90, 32, 13);
+		place(m_copyButton, left + 68, panel + 90, 42, 13);
+		place(m_pasteButton, left + 113, panel + 90, 42, 13);
+		place(m_waveView, left, panel + 12, 206, 18, true, true);
 		// Обратная связь у голоса одна, у первого оператора.
 		row(OPLRowFeedback, m_feedback, left, panel + 64, true, m_selectedOp == 0);
-		place(m_advancedButton, left, panel + 88, 60, 13);
+		place(m_advancedButton, left, panel + 90, 64, 13);
 		place(m_additive, 0, 0, 10, 10, false);
 	}
 	Invalidate(TRUE);
@@ -2194,36 +2197,36 @@ void OPLInstrDlg::LayoutOPN2()
 		const auto item = [this](int id) { return ::GetDlgItem(m_hWnd, id); };
 		place(m_randomButton, 6, 5, 36, 13);
 		place(m_randomKind, 46, 5, 62, 13, true, false, 200);
-		place(m_randomMix, 111, 5, 32, 13);
-		place(item(2558), 148, 8, 90, 9);
-		place(m_convertButton, 262, 5, 46, 13);
-		place(m_toOPLButton, 310, 5, 46, 13);
-		place(m_toOFM8Button, 358, 5, 46, 13);
-		place(m_algorithmView, 6, 23, 398, 86, true, true);
+		place(m_randomMix, 112, 5, 36, 13);
+		place(item(2558), 156, 7, 100, 9);
+		place(m_convertButton, 300, 5, 50, 13);
+		place(m_toOPLButton, 353, 5, 50, 13);
+		place(m_toOFM8Button, 406, 5, 50, 13);
+		place(m_algorithmView, 6, 23, 450, 88, true, true);
 		place.Hide(item(IDC_OPN2_FIRST));
 
-		constexpr int panel = 113, left = 14, right = 208;
-		place(m_operatorFrame[0], 6, panel, 398, more ? 193 : 108, true, true);
-		place(m_waveView, left, panel + 11, 187, 18, isOPZ, true);
-		place(m_advancedButton, left, panel + 89, 60, 13);
-		place(m_copyButton, left + 66, panel + 89, 36, 13);
-		place(m_pasteButton, left + 105, panel + 89, 36, 13);
-		place(m_lockButton, right + 66, panel + 89, 30, 13);
+		constexpr int panel = 116, left = 14, right = 232;
+		place(m_operatorFrame[0], 6, panel, 450, more ? (m_isOPM ? 204 : 191) : 108, true, true);
+		place(m_waveView, left, panel + 12, 206, 18, isOPZ, true);
+		place(m_advancedButton, left, panel + 90, 64, 13);
+		place(m_copyButton, left + 68, panel + 90, 42, 13);
+		place(m_pasteButton, left + 113, panel + 90, 42, 13);
+		place(m_lockButton, right + 70, panel + 90, 32, 13);
 
 		// Строка: подпись, ползунок, значение. Наверху крупно, в Advanced — три столбца.
 		const auto wide = [&](int row, HWND slider, int y, bool show = true)
 		{
-			place(m_rowLabel[row], left, y + 2, 50, 8, show);
-			place(slider, left + 50, y, 98, 12, show);
-			place(m_rowValue[row], left + 149, y + 2, 37, 8, show);
+			place(m_rowLabel[row], left, y + 2, 54, 8, show);
+			place(slider, left + 54, y, 112, 12, show);
+			place(m_rowValue[row], left + 167, y + 2, 39, 8, show);
 		};
 		const auto narrow = [&](int row, HWND slider, int column, int line, bool show = true)
 		{
 			show = show && more;
-			const int x = left + column * 130, y = panel + 105 + line * 12;
-			place(m_rowLabel[row], x, y + 2, 44, 8, show);
-			place(slider, x + 44, y, 50, 12, show);
-			place(m_rowValue[row], x + 94, y + 2, 31, 8, show);
+			const int x = left + column * 149, y = panel + 109 + line * 13;
+			place(m_rowLabel[row], x, y + 2, 50, 8, show);
+			place(slider, x + 50, y, 51, 12, show);
+			place(m_rowValue[row], x + 101, y + 2, 35, 8, show);
 		};
 
 		for(int op = 0; op < 4; op++)
@@ -2231,7 +2234,7 @@ void OPLInstrDlg::LayoutOPN2()
 			const int first = IDC_OPN2_FIRST + 2 + op * OPN2Rows;
 			if(op == m_selectedOp)
 			{
-				const int top = panel + (isOPZ ? 32 : 13), step = isOPZ ? 13 : 17;
+				const int top = panel + (isOPZ ? 33 : 14), step = isOPZ ? 13 : 17;
 				wide(YMRowLevel, item(first + 2), top);
 				wide(YMRowFrequency, item(first + 0), top + step);
 				wide(YMRowDetune, item(first + 1), top + step * 2);
@@ -2244,11 +2247,11 @@ void OPLInstrDlg::LayoutOPN2()
 				narrow(YMRowExtra, m_extraSlider[op], 1, 0);
 				for(int k = 0; k < OPZRows; k++)
 					narrow(YMRowFine + k, m_opzSlider[op][k], 1, 1 + k, isOPZ);
-				place(m_amCheck[op], left + 130, panel + 106 + (isOPZ ? 4 : 1) * 12, 125, 10, more);
-				place(m_envelopeView[op], right, panel + 11, 188, 74, true, true);
-				place(m_opSoloButton[op], right, panel + 89, 30, 13);
-				place(m_opMuteButton[op], right + 33, panel + 89, 30, 13);
-				place(m_opzFreqMode[op], right + 100, panel + 89, 88, 13, isOPZ, false, 100);
+				place(m_amCheck[op], left + 149, panel + 110 + (isOPZ ? 4 : 1) * 13, 136, 10, more);
+				place(m_envelopeView[op], right, panel + 12, 216, 74, true, true);
+				place(m_opSoloButton[op], right, panel + 90, 32, 13);
+				place(m_opMuteButton[op], right + 35, panel + 90, 32, 13);
+				place(m_opzFreqMode[op], right + 108, panel + 90, 108, 13, isOPZ, false, 100);
 			} else
 			{
 				for(int row = 0; row < OPN2Rows; row++)
@@ -2267,12 +2270,12 @@ void OPLInstrDlg::LayoutOPN2()
 			place.Hide(m_opzWave[op]);
 		}
 		// Обратная связь у голоса одна, у первого оператора.
-		wide(YMRowFeedback, item(IDC_OPN2_FIRST + 1), panel + (isOPZ ? 32 + 39 : 13 + 51), m_selectedOp == 0);
+		wide(YMRowFeedback, item(IDC_OPN2_FIRST + 1), panel + (isOPZ ? 33 + 39 : 14 + 51), m_selectedOp == 0);
 
 		// LFO — общий для всего голоса.
 		narrow(YMRowLfo + FMLfoAMS, m_lfoSlider[FMLfoAMS], 2, 0);
 		narrow(YMRowLfo + FMLfoFMS, m_lfoSlider[FMLfoFMS], 2, 1);
-		place(m_lfoSetChip, left + 260, panel + 106 + 24, 125, 10, more);
+		place(m_lfoSetChip, left + 298, panel + 110 + 26, 136, 10, more);
 		narrow(YMRowLfo + FMLfoRate, m_lfoSlider[FMLfoRate], 2, 3);
 		narrow(YMRowLfo + FMLfoAMD, m_lfoSlider[FMLfoAMD], 2, 4, m_isOPM);
 		narrow(YMRowLfo + FMLfoPMD, m_lfoSlider[FMLfoPMD], 2, 5, m_isOPM);

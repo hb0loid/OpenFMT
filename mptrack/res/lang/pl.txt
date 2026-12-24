@@ -2872,7 +2872,7 @@ Detune
 Fade
 	Wygaszanie
 Rate scale
-	Skala szybkości
+	Szybk. / nuta
 Lock
 	Zablokuj
 		Blok.
@@ -2911,7 +2911,7 @@ Fixed note
 Set chip LFO
 	Ustaw LFO układu
 Fine ratio
-	Proporcja dokładna
+	Prop. dokł.
 EG shift
 	Przesun. EG
 LFO rate
@@ -7848,3 +7848,11 @@ Flat
 	{} bity, zmiennoprzecinkowe
 Reverb
 	Pogłos
+saw
+	piła
+square
+	prostokąt
+triangle
+	trójkąt
+noise
+	szum

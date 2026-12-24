@@ -2878,7 +2878,7 @@ Attack
 Decay
 	Déclin
 Sustain level
-	Niveau de sustain
+	Sustain
 Release
 	Relâchement
 Feedback
@@ -2888,7 +2888,7 @@ Detune
 Fade
 	Extinction
 Rate scale
-	Échelle de vitesse
+	Vit. / note
 Lock
 	Verrouiller
 		Verrou
@@ -2943,7 +2943,7 @@ To OPL3
 To OFM8
 	Vers OFM8
 Key scaling
-	Échelle du clavier
+	Selon la note
 Random leaves this operator and the scheme exactly as they are
 	Aléatoire laisse cet opérateur et le schéma tels quels
 Copy the sound of this operator. Or drag an operator onto another with Ctrl
@@ -7840,3 +7840,11 @@ Flat
 	{} bits, virgule flottante
 Reverb
 	Réverbération
+saw
+	scie
+square
+	carré
+triangle
+	triangle
+noise
+	bruit

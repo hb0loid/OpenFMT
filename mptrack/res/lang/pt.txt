@@ -2868,7 +2868,7 @@ Attack
 Decay
 	Queda
 Sustain level
-	Nível de sustain
+	Sustain
 Release
 	Soltura
 Feedback
@@ -2878,7 +2878,7 @@ Detune
 Fade
 	Fade
 Rate scale
-	Escala de taxa
+	Vel. / nota
 Lock
 	Travar
 Operator {}: heard
@@ -2916,15 +2916,15 @@ Fixed note
 Set chip LFO
 	Definir LFO do chip
 Fine ratio
-	Proporção fina
+	Prop. fina
 EG shift
 	Desloc. EG
 LFO rate
 	Taxa do LFO
 AM depth
-	Profundidade AM
+	Prof. AM
 PM depth
-	Profundidade PM
+	Prof. PM
 LFO wave
 	Onda do LFO
 To OPL3
@@ -2932,7 +2932,7 @@ To OPL3
 To OFM8
 	Para OFM8
 Key scaling
-	Escala do teclado
+	Conforme nota
 Random leaves this operator and the scheme exactly as they are
 	O aleatório deixa este operador e o esquema como estão
 Copy the sound of this operator. Or drag an operator onto another with Ctrl
@@ -7834,3 +7834,11 @@ Flat
 	{} bits, ponto flutuante
 Reverb
 	Reverberação
+saw
+	serra
+square
+	quadrada
+triangle
+	triângulo
+noise
+	ruído

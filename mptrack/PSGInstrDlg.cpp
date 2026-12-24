@@ -144,9 +144,6 @@ BOOL PSGInstrDlg::OnInitDialog()
 	remember(IDC_PSG_GROUP);
 	remember(IDC_PSG_PITCHREL);
 	remember(IDC_PSG_HINT);
-	remember(IDC_PSG_RANDOM);
-	remember(IDC_PSG_RANDOMKIND);
-	remember(IDC_PSG_RANDOMMIX);
 
 	// Минимальный размер нарочно меньше нарисованного в ресурсах: вкладке
 	// сэмплов часто достаётся полоса ниже диалога, и тогда нижние строки
@@ -227,9 +224,6 @@ void PSGInstrDlg::LayoutMacros()
 	};
 	underneath(IDC_PSG_PITCHREL);
 	underneath(IDC_PSG_HINT);
-	underneath(IDC_PSG_RANDOM);
-	underneath(IDC_PSG_RANDOMKIND);
-	underneath(IDC_PSG_RANDOMMIX);
 	Invalidate(TRUE);
 }
 
