@@ -14,6 +14,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 #include "Globals.h"
 #include "Moddoc.h"
+#include "SmoothWave.h"
 #include "TrackerSettings.h"
 #include "../soundlib/modsmp_ctrl.h"
 #include "../tracklib/Types.h"
@@ -77,6 +78,8 @@ protected:
 	std::unique_ptr<FTInstrDlg> m_ftEditor;  // инструмент FamiTracker в сэмпле
 	CRect m_rcClient;
 	CDC m_offScreenDC, m_waveformDC;
+	SmoothWave::Edges m_waves[2];  // верх и низ столбцов каждого канала, при сильном увеличении — точки кривой
+	bool m_waveIsCurve = false;
 	CBitmap m_offScreenBitmap, m_waveformBitmap;
 	CFont m_timelineFont;
 	SIZE m_sizeTotal;
@@ -157,9 +160,9 @@ protected:
 	void ScrollToPosition(int x);
 	void DrawPositionMarks();
 	template <typename Tsample>
-	void DrawSampleData1(HDC hdc, int ymed, int cx, int cy, SmpLength len, SampleFlags uFlags, const Tsample *psample);
+	void DrawSampleData1(HDC hdc, int ymed, int cx, int cy, SmpLength len, SampleFlags uFlags, const Tsample *psample, SmoothWave::Edges &wave);
 	template <typename Tsample>
-	void DrawSampleData2(HDC hdc, int ymed, int cx, int cy, SmpLength len, SampleFlags uFlags, const Tsample *psample);
+	void DrawSampleData2(HDC hdc, int ymed, int cx, int cy, SmpLength len, SampleFlags uFlags, const Tsample *psample, SmoothWave::Edges &wave);
 	void DrawNcButton(CDC *pDC, UINT nBtn);
 	bool GetNcButtonRect(UINT button, CRect &rect) const;
 	UINT GetNcButtonAtPoint(CPoint point, CRect *outRect = nullptr) const;

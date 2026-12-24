@@ -14,6 +14,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 #include "ScopeBuffer.h"
 #include "ScopeStabilizer.h"
+#include "SmoothWave.h"
 #include <memory>
 #include <vector>
 
@@ -49,6 +50,7 @@ private:
 	float m_gain = 1.0f;
 	std::vector<float> m_samples;
 	std::vector<CPoint> m_points;
+	SmoothWave::Edges m_edges;
 	// Выбирает начало картинки так, чтобы волна стояла на месте, а не ездила.
 	ScopeStabilizer m_stabilizer;
 	bool m_haveFrame = false;

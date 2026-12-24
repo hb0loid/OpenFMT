@@ -1775,7 +1775,7 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 	{
 		// Слышны только каналы, за которыми следит ChannelScopes, так что номер всегда в пределах.
 		const double start = m_scopeStabilizers[chn].Find(m_scopeSamples.data(), Span, Search);
-		ScopePan::Wave(hdc, area, m_scopeSamples, start, Span, gain, m_scopePoints);
+		ScopePan::Wave(hdc, area, m_scopeSamples, start, Span, gain, m_scopePoints, 1);
 	}
 	::SelectObject(hdc, oldPen);
 	::DeleteObject(pen);

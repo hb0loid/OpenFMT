@@ -3498,6 +3498,15 @@ CRect CTimelineWnd::EditorButton(const std::vector<std::vector<const TCHAR *>> &
 }
 
 
+// Дробная высота, для сглаженных линий
+float CTimelineWnd::ExactY(double value) const
+{
+	const CRect area = GraphArea();
+	const int margin = S(9);
+	return static_cast<float>(area.top + margin + 0.5 + (1.0 - value) * std::max(1, static_cast<int>(area.Height()) - 2 * margin));
+}
+
+
 int CTimelineWnd::ValueY(double value) const
 {
 	const CRect area = GraphArea();
@@ -3875,13 +3884,20 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 	const int end = std::min<int>(area.right, NoteX(part.length));
 	const COLORREF fill = Mix(color, RGB(29, 31, 37), 22);
 	std::vector<CPoint> line;
-	for(int x = std::max<int>(area.left, NoteX(0)); x <= end; x++)
+	SmoothWave::Edges edges;
+	const int first = std::max<int>(area.left, NoteX(0));
+	for(int x = first; x <= end; x++)
 	{
-		const int y = ValueY(part.Value(std::clamp(XNote(x), 0.0, static_cast<double>(part.length)), x == end));
+		const double value = part.Value(std::clamp(XNote(x), 0.0, static_cast<double>(part.length)), x == end);
+		const int y = ValueY(value);
+		SmoothWave::Add(edges, ExactY(value), ExactY(value));
 		dc.FillSolidRect(x, y, 1, area.bottom - y, fill);
 		line.push_back(CPoint(x, y));
 	}
-	if(line.size() > 1)
+	if(SmoothWave::Available)
+	{
+		SmoothWave::Draw(dc, first, edges, static_cast<float>(S(2)), color);
+	} else if(line.size() > 1)
 	{
 		CPen pen(PS_SOLID, S(2), color);
 		auto *old = dc.SelectObject(&pen);
@@ -4090,6 +4106,8 @@ void CTimelineWnd::DrawWave(CDC &dc, const CRect &area, const Timeline::Part &pa
 	const auto cross = CrossfadeOf(clip);
 	const double length = PartSample(part)->nLength;
 	double from = SourceAt(part, clip, ticks(x));
+	SmoothWave::Edges edges;
+	int first = x;
 	for(; x < right; x++)
 	{
 		const double at = ticks(x), to = SourceAt(part, clip, ticks(x + 1));
@@ -4101,10 +4119,18 @@ void CTimelineWnd::DrawWave(CDC &dc, const CRect &area, const Timeline::Part &pa
 			const double gain = clip.Gain(clip.start + at, cross) * half;
 			const auto y = [&](float value) { return middle - static_cast<int>(std::lround(std::clamp(value * clip.boost, -1.0f, 1.0f) * gain)); };
 			const int top = y(range.second), bottom = y(range.first);
-			dc.FillSolidRect(x, top, 1, std::max(1, bottom - top), color);
+			if(SmoothWave::Available)
+			{
+				const auto exact = [&](float value) { return static_cast<float>(middle + 0.5 - std::clamp(value * clip.boost, -1.0f, 1.0f) * gain); };
+				if(edges.empty())
+					first = x;
+				SmoothWave::Add(edges, exact(range.second), exact(range.first));
+			} else
+				dc.FillSolidRect(x, top, 1, std::max(1, bottom - top), color);
 		}
 		from = to;
 	}
+	SmoothWave::Draw(dc, first, edges, 1.0f, color);
 }
 
 

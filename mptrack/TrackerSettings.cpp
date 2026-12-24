@@ -456,6 +456,13 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 		}
 		if(present.any())
 			FitChipEffectColours(rgbCustomColors, present);
+		// Белое выделение сэмпла в сохранённой тёмной схеме меняется один раз: выбранное потом остаётся.
+		if(!conf.Read<bool>(UL_("Display"), UL_("DarkSampleSelection"), false))
+		{
+			conf.Write<bool>(UL_("Display"), UL_("DarkSampleSelection"), true);
+			if(rgbCustomColors[MODCOLOR_BACKSAMPLE] == RGB(0x0C, 0x0E, 0x16) && rgbCustomColors[MODCOLOR_SAMPLESELECTED] == RGB(0xFF, 0xFF, 0xFF))
+				rgbCustomColors[MODCOLOR_SAMPLESELECTED] = RGB(0x30, 0x48, 0x78);
+		}
 	}
 	// Paths
 	m_szKbdFile = conf.Read<mpt::PathString>(UL_("Paths"), UL_("Key_Config_File"), mpt::PathString());

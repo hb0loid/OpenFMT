@@ -63,7 +63,7 @@ CRect Draw(HDC dc, const CRect &rect, COLORREF back, COLORREF wave, float pan, b
 }
 
 
-void Wave(HDC dc, const CRect &area, const std::vector<float> &samples, double start, uint32 span, float gain, std::vector<POINT> &points)
+void Wave(HDC dc, const CRect &area, const std::vector<float> &samples, double start, uint32 span, float gain, std::vector<POINT> &points, int lineWidth)
 {
 	const int middle = area.top + area.Height() / 2;
 	const auto place = [&](float value)
@@ -72,6 +72,21 @@ void Wave(HDC dc, const CRect &area, const std::vector<float> &samples, double s
 	};
 	// Через верх и низ каждого столбца: одна точка на столбец у высокой ноты
 	// попадала бы то на гребень, то на впадину, и волна мерцала бы.
+	if(SmoothWave::Available)
+	{
+		thread_local SmoothWave::Edges edges;
+		edges.clear();
+		const auto exact = [&](float value)
+		{
+			return std::clamp(middle + 0.5f - value * gain * area.Height() * 0.5f, area.top + 0.5f, area.bottom - 0.5f);
+		};
+		ScopeStabilizer::ForEachColumn(samples.data(), static_cast<uint32>(samples.size()), start, span, area.Width(), [&](int, float low, float high)
+		{
+			SmoothWave::Add(edges, exact(high), exact(low));
+		});
+		SmoothWave::Draw(dc, area.left, edges, lineWidth + 0.4f);
+		return;
+	}
 	points.clear();
 	points.reserve(static_cast<size_t>(area.Width()) * 2);
 	ScopeStabilizer::ForEachColumn(samples.data(), static_cast<uint32>(samples.size()), start, span, area.Width(), [&](int x, float low, float high)
@@ -585,7 +600,7 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 			dc.LineTo(cell.right, middle);
 		} else
 		{
-			ScopePan::Wave(dc, area, m_samples, m_stabilizers[chn].Find(m_samples.data(), Span, Search), Span, gain, m_points);
+			ScopePan::Wave(dc, area, m_samples, m_stabilizers[chn].Find(m_samples.data(), Span, Search), Span, gain, m_points, lineWidth);
 		}
 		::SelectObject(dc.m_hDC, oldPen);
 		DrawLabel(dc, cell, Label(*sndFile, chn), LabelColor);

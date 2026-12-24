@@ -31,6 +31,19 @@
 #include "../common/mptStringBuffer.h"
 #include "../soundlib/MIDIEvents.h"
 #include "../soundlib/mod_specifications.h"
+#include <atlbase.h>
+#if MPT_COMPILER_MSVC
+#pragma warning(push)
+#pragma warning(disable : 4458)  // declaration of 'x' hides class member
+#endif
+#ifdef OPENFMT_QT
+#include "../shell/qt/vector.h"
+#else
+#include <gdiplus.h>
+#endif
+#if MPT_COMPILER_MSVC
+#pragma warning(pop)
+#endif
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -966,7 +979,6 @@ void CViewInstrument::OnDraw(CDC *pDC)
 	m_rcOldClient = m_rcClient;
 	oldBitmap = *m_dcMemMain.SelectObject(&m_bmpMemMain);
 
-	auto stockBrush = CBrush::FromHandle(GetStockBrush(DC_BRUSH));
 	if(m_bGrid)
 	{
 		DrawGrid(&m_dcMemMain, pModDoc->GetSoundFile().m_PlayState.m_nMusicSpeed);
@@ -1015,38 +1027,27 @@ void CViewInstrument::OnDraw(CDC *pDC)
 	// Drawing Envelope
 	if(numPoints)
 	{
-		m_dcMemMain.SelectObject(GetStockObject(DC_PEN));
-		m_dcMemMain.SetDCPenColor(TrackerSettings::Instance().rgbCustomColors[MODCOLOR_ENVELOPES]);
-		uint32 releaseNode = EnvGetReleaseNode();
-		RECT rect;
+		const auto &colors = TrackerSettings::Instance().rgbCustomColors;
+		const auto solid = [](COLORREF c) { return Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); };
+		const uint32 releaseNode = EnvGetReleaseNode();
+		const float unit = static_cast<float>(HighDPISupport::ScalePixels(1, m_hWnd)), radius = m_envPointSize - 0.5f;
+		Gdiplus::Graphics g(m_dcMemMain.m_hDC);
+		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+		// Линия — под точками; после точки отпускания она другого цвета
+		for(uint32 i = 1; i < numPoints; i++)
+		{
+			Gdiplus::Pen pen(solid(colors[(releaseNode != ENV_RELEASE_NODE_UNSET && i > releaseNode) ? MODCOLOR_ENVELOPE_RELEASE : MODCOLOR_ENVELOPES]), unit * 1.5f);
+			g.DrawLine(&pen, static_cast<float>(PointToScreen(i - 1)), static_cast<float>(ValueToScreen(EnvGetValue(i - 1))), static_cast<float>(PointToScreen(i)), static_cast<float>(ValueToScreen(EnvGetValue(i))));
+		}
+		Gdiplus::SolidBrush inside(solid(colors[MODCOLOR_BACKENV]));
 		for(uint32 i = 0; i < numPoints; i++)
 		{
 			int x = PointToScreen(i);
 			int y = ValueToScreen(EnvGetValue(i));
-			rect.left = x - m_envPointSize + 1;
-			rect.top = y - m_envPointSize + 1;
-			rect.right = x + m_envPointSize;
-			rect.bottom = y + m_envPointSize;
-			if(i)
-				m_dcMemMain.LineTo(x, y);
-			else
-				m_dcMemMain.MoveTo(x, y);
-
-			if(i == releaseNode)
-			{
-				m_dcMemMain.SetDCBrushColor(RGB(0xFF, 0x00, 0x00));
-				m_dcMemMain.FrameRect(&rect, stockBrush);
-				m_dcMemMain.SetDCPenColor(TrackerSettings::Instance().rgbCustomColors[MODCOLOR_ENVELOPE_RELEASE]);
-			} else if(i == m_nDragItem - 1)
-			{
-				// currently selected env point
-				m_dcMemMain.SetDCBrushColor(RGB(0xFF, 0xFF, 0x00));
-				m_dcMemMain.FrameRect(&rect, stockBrush);
-			} else
-			{
-				m_dcMemMain.SetDCBrushColor(RGB(0xFF, 0xFF, 0xFF));
-				m_dcMemMain.FrameRect(&rect, stockBrush);
-			}
+			const COLORREF color = (i == releaseNode) ? RGB(0xFF, 0x00, 0x00) : (i == m_nDragItem - 1) ? RGB(0xFF, 0xFF, 0x00) : RGB(0xFF, 0xFF, 0xFF);
+			Gdiplus::Pen border(solid(color), unit * 1.2f);
+			g.FillEllipse(&inside, x - radius, y - radius, radius * 2, radius * 2);
+			g.DrawEllipse(&border, x - radius, y - radius, radius * 2, radius * 2);
 		}
 	}
 	DrawPositionMarks();

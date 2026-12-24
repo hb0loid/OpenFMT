@@ -16,6 +16,7 @@
 #include "../misc/mptClock.h"
 #include <atomic>
 #include "ScopeStabilizer.h"
+#include "SmoothWave.h"
 #include <bitset>
 #include <memory>
 #include <thread>
@@ -58,7 +59,7 @@ namespace ScopePan
 		return CRect(rect.left, rect.top, rect.right, track.top - lineWidth);
 	}
 	// Сама волна текущим пером; points — рабочая память вызывающего.
-	void Wave(HDC dc, const CRect &area, const std::vector<float> &samples, double start, uint32 span, float gain, std::vector<POINT> &points);
+	void Wave(HDC dc, const CRect &area, const std::vector<float> &samples, double start, uint32 span, float gain, std::vector<POINT> &points, int lineWidth);
 }  // namespace ScopePan
 
 

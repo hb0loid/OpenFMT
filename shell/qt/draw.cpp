@@ -1139,6 +1139,78 @@ BOOL WINAPI QS_Polyline(HDC dc, const POINT *points, int count)
 	return TRUE;
 }
 
+void WINAPI QS_DrawWave(HDC dc, int x, const float *edges, int columns, float thickness, COLORREF color)
+{
+	DrawContext *d = ContextOf(dc);
+	if(!d || !d->Drawable() || columns <= 0)
+		return;
+	if(color == CLR_DEFAULT)
+		color = PenOf(*d).color;
+	// Соседние столбцы, которые не касаются друг друга, встречаются посередине
+	std::vector<float> joined(edges, edges + columns * 2);
+	float low = edges[0], high = edges[1];
+	for(int i = 0; i < columns; i++)
+	{
+		if(i + 1 < columns)
+		{
+			const float *a = edges + i * 2, *b = a + 2;
+			if(a[1] < b[0])
+			{
+				const float half = (a[1] + b[0]) / 2;
+				joined[i * 2 + 1] = std::max(joined[i * 2 + 1], half);
+				joined[i * 2 + 2] = std::min(joined[i * 2 + 2], half);
+			} else if(b[1] < a[0])
+			{
+				const float half = (b[1] + a[0]) / 2;
+				joined[i * 2] = std::min(joined[i * 2], half);
+				joined[i * 2 + 3] = std::max(joined[i * 2 + 3], half);
+			}
+		}
+		low = std::min(low, edges[i * 2]);
+		high = std::max(high, edges[i * 2 + 1]);
+	}
+	const QPoint shift = d->Shift();
+	const float half = thickness / 2;
+	const quint32 point = Point(color);
+	const auto mix = [point](quint32 back, float part)
+	{
+		const quint32 k = static_cast<quint32>(part * 256.0f + 0.5f), n = 256 - k;
+		return 0xFF000000u | ((((back & 0xFF00FF) * n + (point & 0xFF00FF) * k) >> 8) & 0xFF00FF) | ((((back & 0xFF00) * n + (point & 0xFF00) * k) >> 8) & 0xFF00);
+	};
+	const QRect place(QPoint(x, static_cast<int>(std::floor(low - half))), QPoint(x + columns - 1, static_cast<int>(std::ceil(high + half))));
+	EachPart(*d, place.translated(shift), [&](const QRect &rect)
+	{
+		const float first = static_cast<float>(rect.top()), end = static_cast<float>(rect.bottom() + 1);
+		for(int k = rect.left(); k <= rect.right(); k++)
+		{
+			const int i = k - shift.x() - x;
+			const float top = std::max(first, joined[i * 2] - half + shift.y()), bottom = std::min(end, joined[i * 2 + 1] + half + shift.y());
+			if(top >= bottom)
+				continue;
+			for(int y = static_cast<int>(top); y < bottom; y++)
+			{
+				const float part = std::min(bottom, y + 1.0f) - std::max(top, static_cast<float>(y));
+				quint32 &to = d->Line(y)[k];
+				to = part >= 0.998f ? point : mix(to, part);
+			}
+		}
+	});
+}
+
+void WINAPI QS_DrawCurve(HDC dc, const float *points, int count, float thickness, COLORREF color)
+{
+	DrawContext *d = ContextOf(dc);
+	if(!d || !d->Drawable() || count < 2)
+		return;
+	QPolygonF line;
+	line.reserve(count);
+	for(int i = 0; i < count; i++)
+		line << QPointF(points[i * 2], points[i * 2 + 1]);
+	QPen pen(ColorOf(color), thickness);
+	pen.setJoinStyle(Qt::RoundJoin);
+	WithQt(*d, true, [&](QPainter &p) { p.setPen(pen); p.setBrush(Qt::NoBrush); p.drawPolyline(line); });
+}
+
 BOOL WINAPI QS_PolyPolyline(HDC dc, const POINT *points, const DWORD *counts, DWORD count)
 {
 	if(!ContextOf(dc))

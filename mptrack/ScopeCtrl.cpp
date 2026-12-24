@@ -390,6 +390,12 @@ bool ScopePainter::Paint(HDC dc, const Look &look, const ScopeBuffer &buffer, do
 		{
 			return middle - static_cast<int>(std::clamp(value * m_gain, -1.0f, 1.0f) * (height - thickness * 2) / 2);
 		};
+		const auto exact = [&](float value)
+		{
+			return middle + 0.5f - std::clamp(value * m_gain, -1.0f, 1.0f) * (height - thickness * 2) / 2;
+		};
+		const bool smooth = SmoothWave::Available && look.style != 2;
+		m_edges.clear();
 
 		::SetDCPenColor(dc, look.wave);
 		// Ломаная идёт зигзагом через верх и низ каждого столбца, поэтому она
@@ -400,6 +406,15 @@ bool ScopePainter::Paint(HDC dc, const Look &look, const ScopeBuffer &buffer, do
 		m_points.reserve(static_cast<size_t>(width) * 2);
 		ScopeStabilizer::ForEachColumn(m_samples.data(), total, start, look.span, width, [&](int x, float low, float high)
 		{
+			if(smooth)
+			{
+				const float top = exact(high), bottom = exact(low), zero = middle + 0.5f;
+				if(look.style == 1)
+					SmoothWave::Add(m_edges, std::min(top, zero), std::max(bottom, zero));
+				else
+					SmoothWave::Add(m_edges, top, bottom);
+				return;
+			}
 			const int top = place(high), bottom = place(low);
 			if(look.style == 1)
 			{
@@ -422,6 +437,8 @@ bool ScopePainter::Paint(HDC dc, const Look &look, const ScopeBuffer &buffer, do
 					m_points.emplace_back(x, downwards ? bottom : top);
 			}
 		});
+		if(smooth)
+			SmoothWave::Draw(dc, 0, m_edges, look.style == 1 ? 1.0f : thickness + 0.4f, look.wave);
 		if(const int count = static_cast<int>(m_points.size()); count > 1)
 		{
 			::Polyline(dc, m_points.data(), count);

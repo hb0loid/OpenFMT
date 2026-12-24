@@ -1359,7 +1359,7 @@ void CViewSample::UpdateView(UpdateHint hint, CObject *pObj)
 
 // Draw one channel of sample data, 1:1 ratio or higher (zoomed in)
 template <typename Tsample>
-void CViewSample::DrawSampleData1(HDC hdc, int ymed, int cx, int cy, SmpLength len, SampleFlags uFlags, const Tsample *psample)
+void CViewSample::DrawSampleData1(HDC hdc, int ymed, int cx, int cy, SmpLength len, SampleFlags uFlags, const Tsample *psample, SmoothWave::Edges &wave)
 {
 	int yrange = cy/2;
 	int y0 = 0;
@@ -1396,6 +1396,35 @@ void CViewSample::DrawSampleData1(HDC hdc, int ymed, int cx, int cy, SmpLength l
 	}
 	LimitMax(numDrawSamples, len);
 
+	if(SmoothWave::Available)
+	{
+		// По прямой между отсчётами
+		const double step = loopDiv ? static_cast<double>(cx) / loopDiv : static_cast<double>(1 << loopShift);
+		m_waveIsCurve = step >= 4.0;
+		const double scale = static_cast<double>(yrange) / ((uFlags & CHN_16BIT) ? 32768 : 128);
+		const auto height = [&](SmpLength n) { return ymed + 0.5 - psample[static_cast<size_t>(std::min(n, len - 1)) * numChannels] * scale; };
+		wave.clear();
+		if(m_waveIsCurve)
+		{
+			for(SmpLength n = 0; n < len; n++)
+			{
+				wave.push_back(static_cast<float>(n * step));
+				wave.push_back(static_cast<float>(height(n) - 0.5));
+				if(n * step > cx)
+					break;
+			}
+			return;
+		}
+		for(int x = 0; x < cx && x <= (len - 1) * step; x++)
+		{
+			const double at = x / step;
+			const SmpLength n = static_cast<SmpLength>(at);
+			const float y = static_cast<float>(height(n) + (height(n + 1) - height(n)) * (at - n));
+			SmoothWave::Add(wave, y, y);
+		}
+		return;
+	}
+
 	const int x0 = loopDiv ? -static_cast<int>(cx / loopDiv) : (-1 << loopShift);
 	::MoveToEx(hdc, x0, y0, nullptr);
 
@@ -1425,7 +1454,7 @@ void CViewSample::DrawSampleData1(HDC hdc, int ymed, int cx, int cy, SmpLength l
 
 // Draw one channel of zoomed-out sample data
 template <typename Tsample>
-void CViewSample::DrawSampleData2(HDC hdc, int ymed, int cx, int cy, SmpLength len, SampleFlags uFlags, const Tsample *psample)
+void CViewSample::DrawSampleData2(HDC hdc, int ymed, int cx, int cy, SmpLength len, SampleFlags uFlags, const Tsample *psample, SmoothWave::Edges &wave)
 {
 	int oldsmin, oldsmax;
 	int yrange = cy/2;
@@ -1456,6 +1485,8 @@ void CViewSample::DrawSampleData2(HDC hdc, int ymed, int cx, int cy, SmpLength l
 		//posincr = Util::muldiv(len, 0x10000, cx);
 		posincr = uint64(len) * uint64(0x10000) / uint64(cx);
 	}
+	const auto exact = [&](int value) { return static_cast<float>(ymed + 0.5 - static_cast<double>(value) * yrange / ((uFlags & CHN_16BIT) ? 32768 : 128)); };
+	wave.clear();
 	::MoveToEx(hdc, 0, ymed, nullptr);
 	posfrac = 0;
 	poshi = 0;
@@ -1475,6 +1506,8 @@ void CViewSample::DrawSampleData2(HDC hdc, int ymed, int cx, int cy, SmpLength l
 		{
 			const Tsample *p = psample + poshi * numChannels;
 			auto minMax = SampleEdit::FindMinMax(p, scanlen, numChannels);
+			if(SmoothWave::Available)
+				SmoothWave::Add(wave, exact(minMax.first), exact(minMax.second));
 			smin = YCVT(minMax.first, 15);
 			smax = YCVT(minMax.second, 15);
 		} else
@@ -1482,8 +1515,16 @@ void CViewSample::DrawSampleData2(HDC hdc, int ymed, int cx, int cy, SmpLength l
 		{
 			const Tsample *p = psample + poshi * numChannels;
 			auto minMax = SampleEdit::FindMinMax(p, scanlen, numChannels);
+			if(SmoothWave::Available)
+				SmoothWave::Add(wave, exact(minMax.first), exact(minMax.second));
 			smin = YCVT(minMax.first, 7);
 			smax = YCVT(minMax.second, 7);
+		}
+		if(SmoothWave::Available)
+		{
+			poshi += static_cast<int32>(posfrac >> 16);
+			posfrac &= 0xffff;
+			continue;
 		}
 		if (smin > oldsmax)
 		{
@@ -1848,6 +1889,9 @@ void CViewSample::OnDraw(CDC *pDC)
 			if(m_forceRedrawWaveform)
 			{
 				m_forceRedrawWaveform = false;
+				m_waves[0].clear();
+				m_waves[1].clear();
+				m_waveIsCurve = false;
 				m_waveformDC.SelectStockObject(DC_PEN);
 				m_waveformDC.FillSolidRect(rect, backgroundCol);
 				m_waveformDC.SetDCPenColor(colors[MODCOLOR_SAMPLE]);
@@ -1860,22 +1904,22 @@ void CViewSample::OnDraw(CDC *pDC)
 						const int16 *psample = sample.sample16() + smpScrollPos * sample.GetNumChannels();
 						if(sample.uFlags[CHN_STEREO])
 						{
-							DrawSampleData1(m_waveformDC, ymed - yrange / 2, rect.right, yrange, len, sample.uFlags, psample);
-							DrawSampleData1(m_waveformDC, ymed + yrange / 2, rect.right, yrange, len, sample.uFlags, psample + 1);
+							DrawSampleData1(m_waveformDC, ymed - yrange / 2, rect.right, yrange, len, sample.uFlags, psample, m_waves[0]);
+							DrawSampleData1(m_waveformDC, ymed + yrange / 2, rect.right, yrange, len, sample.uFlags, psample + 1, m_waves[1]);
 						} else
 						{
-							DrawSampleData1(m_waveformDC, ymed, rect.right, yrange * 2, len, sample.uFlags, psample);
+							DrawSampleData1(m_waveformDC, ymed, rect.right, yrange * 2, len, sample.uFlags, psample, m_waves[0]);
 						}
 					} else
 					{
 						const int8 *psample = sample.sample8() + smpScrollPos * sample.GetNumChannels();
 						if(sample.uFlags[CHN_STEREO])
 						{
-							DrawSampleData1(m_waveformDC, ymed - yrange / 2, rect.right, yrange, len, sample.uFlags, psample);
-							DrawSampleData1(m_waveformDC, ymed + yrange / 2, rect.right, yrange, len, sample.uFlags, psample + 1);
+							DrawSampleData1(m_waveformDC, ymed - yrange / 2, rect.right, yrange, len, sample.uFlags, psample, m_waves[0]);
+							DrawSampleData1(m_waveformDC, ymed + yrange / 2, rect.right, yrange, len, sample.uFlags, psample + 1, m_waves[1]);
 						} else
 						{
-							DrawSampleData1(m_waveformDC, ymed, rect.right, yrange * 2, len, sample.uFlags, psample);
+							DrawSampleData1(m_waveformDC, ymed, rect.right, yrange * 2, len, sample.uFlags, psample, m_waves[0]);
 						}
 					}
 				} else
@@ -1893,27 +1937,41 @@ void CViewSample::OnDraw(CDC *pDC)
 						const int16 *psample = sample.sample16() + xscroll * sample.GetNumChannels();
 						if(sample.uFlags[CHN_STEREO])
 						{
-							DrawSampleData2(m_waveformDC, ymed - yrange / 2, rect.right, yrange, len, sample.uFlags, psample);
-							DrawSampleData2(m_waveformDC, ymed + yrange / 2, rect.right, yrange, len, sample.uFlags, psample + 1);
+							DrawSampleData2(m_waveformDC, ymed - yrange / 2, rect.right, yrange, len, sample.uFlags, psample, m_waves[0]);
+							DrawSampleData2(m_waveformDC, ymed + yrange / 2, rect.right, yrange, len, sample.uFlags, psample + 1, m_waves[1]);
 						} else
 						{
-							DrawSampleData2(m_waveformDC, ymed, rect.right, yrange * 2, len, sample.uFlags, psample);
+							DrawSampleData2(m_waveformDC, ymed, rect.right, yrange * 2, len, sample.uFlags, psample, m_waves[0]);
 						}
 					} else
 					{
 						const int8 *psample = sample.sample8() + xscroll * sample.GetNumChannels();
 						if(sample.uFlags[CHN_STEREO])
 						{
-							DrawSampleData2(m_waveformDC, ymed - yrange / 2, rect.right, yrange, len, sample.uFlags, psample);
-							DrawSampleData2(m_waveformDC, ymed + yrange / 2, rect.right, yrange, len, sample.uFlags, psample + 1);
+							DrawSampleData2(m_waveformDC, ymed - yrange / 2, rect.right, yrange, len, sample.uFlags, psample, m_waves[0]);
+							DrawSampleData2(m_waveformDC, ymed + yrange / 2, rect.right, yrange, len, sample.uFlags, psample + 1, m_waves[1]);
 						} else
 						{
-							DrawSampleData2(m_waveformDC, ymed, rect.right, yrange * 2, len, sample.uFlags, psample);
+							DrawSampleData2(m_waveformDC, ymed, rect.right, yrange * 2, len, sample.uFlags, psample, m_waves[0]);
 						}
 					}
 				}
 			}
-			m_offScreenDC.TransparentBlt(rect.left, rect.top, rect.Width(), rect.Height(), &m_waveformDC, rect.left, rect.top, rect.Width(), rect.Height(), backgroundCol);
+			if(SmoothWave::Available)
+			{
+				const bool lines = m_nZoom == 1 || m_nZoom < 0 || (!m_nZoom && sample.nLength <= static_cast<SmpLength>(rect.Width()));
+				const int saved = m_offScreenDC.SaveDC();
+				m_offScreenDC.IntersectClipRect(rect);
+				for(const auto &wave : m_waves)
+				{
+					if(m_waveIsCurve)
+						SmoothWave::DrawCurve(m_offScreenDC, wave, HighDPISupport::ScalePixels(1, m_hWnd) + 0.4f, colors[MODCOLOR_SAMPLE]);
+					else
+						SmoothWave::Draw(m_offScreenDC, 0, wave, lines ? HighDPISupport::ScalePixels(1, m_hWnd) + 0.4f : 1.0f, colors[MODCOLOR_SAMPLE]);
+				}
+				m_offScreenDC.RestoreDC(saved);
+			} else
+				m_offScreenDC.TransparentBlt(rect.left, rect.top, rect.Width(), rect.Height(), &m_waveformDC, rect.left, rect.top, rect.Width(), rect.Height(), backgroundCol);
 		}
 	}
 

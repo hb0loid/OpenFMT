@@ -326,6 +326,10 @@ HDC WINAPI QS_SystemDC(HDC dc);   // контекст Windows на той же �
 // Скруглённая рамка и кнопка панели в картинке программы — того же вида, что у элементов
 void WINAPI QS_DrawPanel(HDC dc, const RECT *rect, COLORREF fill, COLORREF border);
 void WINAPI QS_DrawFrame(HDC dc, const RECT *rect, COLORREF outside, COLORREF border);
+// Волна со сглаженными краями: верх и низ каждого столбца, начиная с x; CLR_DEFAULT — цвет пера
+void WINAPI QS_DrawWave(HDC dc, int x, const float *edges, int columns, float thickness, COLORREF color);
+// Сглаженная ломаная: x и y каждой точки
+void WINAPI QS_DrawCurve(HDC dc, const float *points, int count, float thickness, COLORREF color);
 void WINAPI QS_DrawToolButton(HDC dc, const RECT *rect, BOOL enabled, BOOL hot, BOOL pressed, BOOL checked);
 
 #undef CreateDialogIndirect

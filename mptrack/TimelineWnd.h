@@ -11,6 +11,7 @@
 
 #include "../soundlib/Timeline.h"
 #include "PluginChainCtrl.h"
+#include "SmoothWave.h"
 
 #include <atomic>
 #include <functional>
@@ -234,6 +235,7 @@ protected:
 	CRect GraphButton(size_t index) const;
 	CRect EditorButton(const std::vector<std::vector<const TCHAR *>> &buttons, size_t index) const;
 	int ValueY(double value) const;
+	float ExactY(double value) const;
 	double YValue(int y) const;
 	CPoint PointPos(const Timeline::Point &point) const { return CPoint(NoteX(point.time), ValueY(point.value)); }
 	int PointAt(CPoint point) const;
