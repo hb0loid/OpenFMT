@@ -522,6 +522,7 @@ public:
 	DWORD m_dwDockStyle = 0;
 	CFrameWnd *m_pDockSite = nullptr;
 	bool m_docked = false;  // прижата к краю окна: рамка отделяет её линией
+	bool m_moving = false;  // панель тащат мышью к другому краю окна
 	BOOL m_bAutoDelete = FALSE;
 	enum StateFlags { delayHide = 1, delayShow = 2, tempHide = 4, statusSet = 8 };
 	UINT m_nStateFlags = 0;
@@ -529,6 +530,8 @@ public:
 protected:
 	CControlBar() = default;
 	virtual void OnBarStyleChange(DWORD oldStyle, DWORD newStyle);
+	virtual bool IsEmptyPlace(CPoint) const { return true; }
+	void MoveBar(CPoint screen);
 	void EraseNonClient();
 	void ShowHelpLine(INT_PTR hit);
 	void ResetHelpTimer(UINT_PTR id, UINT time);
@@ -541,7 +544,7 @@ protected:
 	afx_msg void OnDestroy();
 	afx_msg void OnPaint();
 	afx_msg HBRUSH OnCtlColor(CDC *dc, CWnd *wnd, UINT ctlColor);
-	afx_msg void OnLButtonDown(UINT flags, CPoint point) { CWnd::OnLButtonDown(flags, point); }
+	afx_msg void OnLButtonDown(UINT flags, CPoint point);
 	afx_msg void OnLButtonDblClk(UINT flags, CPoint point) { CWnd::OnLButtonDblClk(flags, point); }
 	afx_msg void OnTimer(UINT_PTR id);
 	afx_msg LRESULT OnWindowPosChanging(WPARAM wParam, LPARAM lParam);
@@ -589,6 +592,7 @@ protected:
 	afx_msg LRESULT OnSetImageList(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnWindowPosChanging(WPARAM wParam, LPARAM lParam);
 	void OnBarStyleChange(DWORD oldStyle, DWORD newStyle) override;
+	bool IsEmptyPlace(CPoint point) const override { return m_ctrl.HitTest(&point) < 0; }
 
 	using Buttons = std::vector<TBBUTTON>;
 	TBBUTTON GetButton(int index) const;
@@ -777,6 +781,7 @@ public:
 
 	void EnableDocking(DWORD dockStyle);
 	void DockControlBar(CControlBar *bar, UINT dockBarID = 0, LPCRECT rect = nullptr);
+	void MoveControlBar(CControlBar *bar, DWORD side);  // side — одно из CBRS_ALIGN_*
 	void ShowControlBar(CControlBar *bar, BOOL show, BOOL delay);
 	void AddControlBar(CControlBar *bar);
 	void RemoveControlBar(CControlBar *bar);

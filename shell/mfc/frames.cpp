@@ -640,6 +640,20 @@ void CFrameWnd::DockControlBar(CControlBar *bar, UINT, LPCRECT)
 	RecalcLayout();
 }
 
+void CFrameWnd::MoveControlBar(CControlBar *bar, DWORD side)
+{
+	const DWORD style = bar->GetBarStyle();
+	if((style & CBRS_ALIGN_ANY) == side)
+		return;
+	bar->SetBarStyle((style & ~CBRS_ALIGN_ANY) | side);
+	bar->SetWindowPos(nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
+	RecalcLayout();
+	// Поля ввода переезжают вместе с кнопками, после этого размер панели может стать другим
+	bar->Invalidate();
+	bar->UpdateWindow();
+	RecalcLayout();
+}
+
 CControlBar *CFrameWnd::GetControlBar(UINT id)
 {
 	if(id == 0)
@@ -697,6 +711,8 @@ void CFrameWnd::LoadBarState(LPCTSTR profileName)
 		if(bar == nullptr)
 			continue;
 		const BOOL visible = app->GetProfileInt(section, _T("Visible"), TRUE);
+		if(const DWORD side = app->GetProfileInt(section, _T("Side"), 0); side != 0 && (side & bar->m_dwDockStyle) == side && (side & (side - 1)) == 0)
+			MoveControlBar(bar, side);
 		bar->SetWindowPos(nullptr, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER | (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 	}
 	DelayRecalcLayout();
@@ -728,6 +744,10 @@ void CFrameWnd::SaveBarState(LPCTSTR profileName) const
 			app->WriteProfileString(section, _T("Visible"), nullptr);
 		else
 			app->WriteProfileInt(section, _T("Visible"), 0);
+		if(const DWORD side = bar->GetBarStyle() & CBRS_ALIGN_ANY; bar->m_docked && side != CBRS_ALIGN_TOP)
+			app->WriteProfileInt(section, _T("Side"), side);
+		else if(app->GetProfileInt(section, _T("Side"), 0) != 0)
+			app->WriteProfileString(section, _T("Side"), nullptr);
 	}
 	app->WriteProfileInt(summary, _T("Bars"), count);
 	app->WriteProfileInt(summary, _T("ScreenCX"), ::GetSystemMetrics(SM_CXSCREEN));
@@ -756,7 +776,10 @@ void CFrameWnd::LayoutBars(CRect &rect, HDWP &defer)
 	for(const DWORD side : {CBRS_ALIGN_TOP, CBRS_ALIGN_BOTTOM, CBRS_ALIGN_LEFT, CBRS_ALIGN_RIGHT})
 	{
 		const bool horz = side == CBRS_ALIGN_TOP || side == CBRS_ALIGN_BOTTOM;
-		for(CControlBar *bar : m_bars)
+		// Снизу у самого края остаётся строка состояния, с боков — панель инструментов
+		std::vector<CControlBar *> bars = m_bars;
+		std::stable_partition(bars.begin(), bars.end(), [side](const CControlBar *bar) { return bar->m_docked != (side == CBRS_ALIGN_BOTTOM); });
+		for(CControlBar *bar : bars)
 		{
 			if(bar->m_hWnd == nullptr || (bar->GetBarStyle() & CBRS_ALIGN_ANY) != side)
 				continue;

@@ -112,6 +112,46 @@ void CControlBar::OnBarStyleChange(DWORD oldStyle, DWORD newStyle)
 	}
 }
 
+// Панель, которой разрешено стоять у разных краёв, берут за пустое место и ведут к нужному краю:
+// она встаёт туда сразу, пока кнопка ещё нажата
+void CControlBar::OnLButtonDown(UINT flags, CPoint point)
+{
+	if(!(m_dwDockStyle & CBRS_ALIGN_ANY) || !m_docked || m_pDockSite == nullptr || !IsEmptyPlace(point))
+	{
+		CWnd::OnLButtonDown(flags, point);
+		return;
+	}
+	m_moving = true;
+	SetCapture();
+}
+
+void CControlBar::MoveBar(CPoint screen)
+{
+	CRect frame;
+	m_pDockSite->GetClientRect(frame);
+	CPoint point = screen;
+	m_pDockSite->ScreenToClient(&point);
+	// Полоса у края, в которой панель переходит к нему. Посреди окна панель остаётся, где была.
+	const int near_ = 3 * ::GetSystemMetrics(SM_CYCAPTION);
+	const std::pair<DWORD, int> sides[] = {{CBRS_ALIGN_TOP, point.y - frame.top}, {CBRS_ALIGN_BOTTOM, frame.bottom - point.y}, {CBRS_ALIGN_LEFT, point.x - frame.left}, {CBRS_ALIGN_RIGHT, frame.right - point.x}};
+	const DWORD now = m_dwStyle & CBRS_ALIGN_ANY;
+	DWORD best = 0;
+	int distance = near_;
+	for(const auto &[side, away] : sides)
+	{
+		// Пока мышь у своего края, панель не перескакивает в углах
+		if(side == now && away < near_)
+			return;
+		if((m_dwDockStyle & side) && away < distance)
+		{
+			best = side;
+			distance = away;
+		}
+	}
+	if(best != 0)
+		m_pDockSite->MoveControlBar(this, best);
+}
+
 // Размер и показ
 
 CSize CControlBar::CalcFixedLayout(BOOL stretch, BOOL horz) { return CSize(stretch && horz ? Endless : 0, stretch && !horz ? Endless : 0); }
@@ -273,6 +313,23 @@ LRESULT CControlBar::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
 	switch(message)
 	{
+	case WM_MOUSEMOVE:
+		if(!m_moving)
+			break;
+	{
+		CPoint point(static_cast<DWORD>(lParam));
+		ClientToScreen(&point);
+		MoveBar(point);
+	}
+		return 0;
+	case WM_LBUTTONUP:
+		if(!m_moving)
+			break;
+		ReleaseCapture();
+		return 0;
+	case WM_CAPTURECHANGED:
+		m_moving = false;
+		break;
 	case WM_NOTIFY: case WM_COMMAND: case WM_DRAWITEM: case WM_MEASUREITEM: case WM_DELETEITEM: case WM_COMPAREITEM: case WM_VKEYTOITEM: case WM_CHARTOITEM:
 	{
 		LRESULT result = 0;

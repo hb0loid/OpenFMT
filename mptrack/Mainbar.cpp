@@ -49,7 +49,8 @@ void COctaveEdit::OnChar(UINT nChar, UINT /*nRepCnt*/, UINT /*nFlags*/)
 void CToolBarEx::SetHorizontal()
 {
 	m_bVertical = false;
-	SetBarStyle(GetBarStyle() | CBRS_ALIGN_TOP);
+	if(!(GetBarStyle() & CBRS_ALIGN_BOTTOM))
+		SetBarStyle(GetBarStyle() | CBRS_ALIGN_TOP);
 }
 
 
