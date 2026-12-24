@@ -37,6 +37,37 @@ bool RunNative(Win &win, UINT message)
 /////////////////////////////////////////////////////////////////////////////
 // Canvas
 
+constexpr qsizetype LargePicture = 1 << 20;
+
+// Окно, почти целиком закрытое другими (главное окно под панелями, песня под соседней), картинку не держит.
+// Откроется — программа нарисует его снова.
+static void FreeCovered(Win &win)
+{
+	if(win.area && win.canvas.Valid() && !win.canvas.Lent() && !win.painting && win.canvas.Image().sizeInBytes() >= LargePicture)
+	{
+		qint64 open = 0;
+		for(const QRect &rect : win.area->visibleRegion())
+			open += static_cast<qint64>(rect.width()) * rect.height();
+		if(open * 8 < static_cast<qint64>(win.client.width()) * win.client.height())
+			win.canvas.Free();
+	}
+	for(Win *child : win.children)
+		FreeCovered(*child);
+}
+
+static void FreeCoveredLater()
+{
+	static bool asked = false;
+	if(std::exchange(asked, true))
+		return;
+	QTimer::singleShot(3000, G().pump, []
+	{
+		asked = false;
+		for(Win *top : G().tops)
+			FreeCovered(*top);
+	});
+}
+
 bool Canvas::Fit(QSize size)
 {
 	size = size.expandedTo(QSize(1, 1));
@@ -83,6 +114,8 @@ bool Canvas::Fit(QSize size)
 	}
 	m_bitmap = bitmap;
 	m_image = QImage(static_cast<uchar *>(bits), wanted.width(), wanted.height(), wanted.width() * 4, QImage::Format_RGB32);
+	if(m_image.sizeInBytes() >= LargePicture)
+		FreeCoveredLater();
 	m_size = size;
 	::SetBoundsRect(m_dc, nullptr, DCB_ENABLE | DCB_RESET);
 	return true;
@@ -306,6 +339,11 @@ void Area::paintEvent(QPaintEvent *event)
 		win->painting = false;
 		return;
 	}
+	if(!win->canvas.Valid())
+	{
+		win->update = QRect(QPoint(), win->client.size());
+		win->erase = true;
+	}
 	if(!win->update.isEmpty())
 	{
 		win->begun = false;
@@ -336,8 +374,14 @@ void Outer::paintEvent(QPaintEvent *event)
 	QPainter p(this);
 	if(!win->Child())
 	{
-		// Рамку окна верхнего уровня рисует система, здесь — только полоса под меню
-		p.fillRect(event->rect(), Colors().menu);
+		// Рамку окна с заголовком рисует система, здесь — только полоса под меню
+		const Palette &c = Colors();
+		p.fillRect(event->rect(), win->client.x() > 0 ? c.face : c.menu);
+		if(win->client.x() > 0)
+		{
+			p.setPen(c.border);
+			p.drawRect(rect().adjusted(0, 0, -1, -1));
+		}
 		return;
 	}
 	win->painting = true;
@@ -520,6 +564,17 @@ void InvalidateAll(Win &win, bool erase, bool deep)
 	}
 }
 
+void ForgetPictures(Win &win)
+{
+	for(Canvas *canvas : {&win.canvas, &win.frameCanvas})
+	{
+		if(!canvas->Lent())
+			canvas->Free();
+	}
+	for(Win *child : win.children)
+		ForgetPictures(*child);
+}
+
 void RefreshFrame(Win &win)
 {
 	if(win.outer && win.outer != win.area)
@@ -556,16 +611,19 @@ HDC WINAPI QS_GetDC(HWND wnd)
 	Win *win = W(wnd);
 	if(!win)
 		return IsFake(wnd) ? nullptr : ::GetDC(wnd);
-	if(win->control && !win->canvas.Valid())
+	if(!win->canvas.Valid() && (win->control || !win->Shown()))
 	{
-		// На элементах, которые рисует Qt, программа только измеряет текст
+		// На элементах, которые рисует Qt, и в спрятанных окнах программа только измеряет текст
 		const HDC dc = MeasureDC();
 		lent.push_back({wnd, dc, false, false, true, ::SaveDC(dc)});
 		return dc;
 	}
+	const bool fresh = !win->canvas.Valid();
 	win->canvas.Fit(win->client.size());
 	const HDC dc = win->canvas.Begin();
 	lent.push_back({wnd, dc, false, false, false, 0});
+	if(fresh)
+		Invalidate(*win, QRect(QPoint(), win->client.size()), true);  // на картинке пока только то, что программа сейчас нарисует
 	return dc;
 }
 
@@ -992,7 +1050,8 @@ bool MouseEvent(Win *win, QWidget *widget, QMouseEvent *event, const std::functi
 			}
 			target = next ? next : target->parent;
 		}
-		TrackMouse(target);
+		// С нажатой кнопкой Qt держит мышь у того же окна, даже когда она уже ушла с него
+		TrackMouse(QRect(target->OuterOrigin(), target->rect.size()).contains(screen) ? target : nullptr);
 	}
 	const HWND wnd = target->hwnd;
 	if(press && !g.capture)

@@ -106,7 +106,10 @@ void CControlBar::SetBarStyle(DWORD style)
 void CControlBar::OnBarStyleChange(DWORD oldStyle, DWORD newStyle)
 {
 	if(m_hWnd != nullptr && ((oldStyle ^ newStyle) & CBRS_BORDER_ANY))
+	{
 		SetWindowPos(nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_DRAWFRAME);
+		Invalidate();  // линии по краям нарисованы внутри окна
+	}
 }
 
 // Размер и показ

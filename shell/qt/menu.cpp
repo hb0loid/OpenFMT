@@ -13,6 +13,7 @@
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QMenuBar>
+#include <QtWidgets/private/qmenubar_p.h>
 #include <QtWidgets/QStyleOption>
 #include <QtWidgets/QToolButton>
 
@@ -321,6 +322,14 @@ public:
 		}
 		m_session = session;
 		ShowButtons(buttons);
+		Wrap();
+	}
+
+	int heightForWidth(int width) const override
+	{
+		int rows = 1;
+		Rows(width, rows);
+		return Metric(SM_CYMENU) + (rows - 1) * Metric(SM_CYMENUSIZE);
 	}
 
 	bool Key(wchar_t letter)
@@ -402,6 +411,7 @@ protected:
 
 	void paintEvent(QPaintEvent *event) override
 	{
+		Wrap();
 		{
 			QPainter p(this);
 			p.fillRect(event->rect(), SysColor(COLOR_MENUBAR));
@@ -409,7 +419,64 @@ protected:
 		QMenuBar::paintEvent(event);
 	}
 
+	void resizeEvent(QResizeEvent *event) override
+	{
+		QMenuBar::resizeEvent(event);
+		Wrap();
+	}
+
 private:
+	QMenuBarPrivate *Data() const { return static_cast<QMenuBarPrivate *>(QObjectPrivate::get(const_cast<MenuBar *>(this))); }
+
+	// Пункты, которым не хватило ширины, Windows переносит на следующую строку, а Qt прячет за стрелку
+	QList<QRect> Rows(int width, int &rows) const
+	{
+		QMenuBarPrivate *data = Data();
+		data->updateGeometries();
+		QList<QRect> rects = data->actionRects;
+		const int step = Metric(SM_CYMENUSIZE);
+		int x = -1;
+		rows = 1;
+		bool first = true;
+		for(QRect &rect : rects)
+		{
+			if(rect.isNull())
+				continue;
+			if(x < 0)
+				x = rect.left();  // место после значка песни
+			if(!first && x + rect.width() > width)
+			{
+				rows++;
+				x = 0;
+			}
+			rect.moveTo(x, (rows - 1) * step);
+			x += rect.width();
+			first = false;
+		}
+		// Кнопки развёрнутого окна песни идут за последним пунктом, но прижаты вправо
+		if(m_buttons && !first && x + m_buttons->sizeHint().width() > width)
+			rows++;
+		return rects;
+	}
+
+	void Wrap()
+	{
+		int rows = 1;
+		const QList<QRect> rects = Rows(width(), rows);
+		QMenuBarPrivate *data = Data();
+		data->hiddenActions.clear();
+		if(QWidget *arrow = findChild<QWidget *>("qt_menubar_ext_button", Qt::FindDirectChildrenOnly))
+			arrow->hide();
+		if(m_icon)
+			m_icon->move(m_icon->x(), 0);
+		if(m_buttons)
+			m_buttons->move(m_buttons->x(), (rows - 1) * Metric(SM_CYMENUSIZE));
+		if(rects == data->actionRects)
+			return;
+		data->actionRects = rects;
+		update();
+	}
+
 	static wchar_t Upper(wchar_t c) { return static_cast<wchar_t>(reinterpret_cast<UINT_PTR>(::CharUpperW(reinterpret_cast<LPWSTR>(static_cast<UINT_PTR>(c))))); }
 	static bool SameKey(wchar_t mnemonic, wchar_t typed)
 	{

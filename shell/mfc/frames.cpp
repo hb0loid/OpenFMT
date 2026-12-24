@@ -332,6 +332,8 @@ LRESULT CFrameWnd::OnEndSession(WPARAM wParam, LPARAM lParam)
 	}
 	app->CloseAllDocuments(TRUE);
 	app->ExitInstance();
+	// Всё записано, а продолжать работу без песен и настроек программа не умеет
+	::TerminateProcess(::GetCurrentProcess(), 0);
 	return 0;
 }
 

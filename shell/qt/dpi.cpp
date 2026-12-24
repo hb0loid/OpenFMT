@@ -95,6 +95,8 @@ int Metric(int index)
 BOOL AddFrame(RECT &rect, DWORD style, bool menu, DWORD exStyle)
 {
 	const UINT dpi = (style & WS_CHILD) || !G().quiet ? Dpi() : ::GetDpiForSystem();
+	if(!(style & WS_CHILD))
+		exStyle &= ~(WS_EX_CLIENTEDGE | WS_EX_STATICEDGE);  // вдавленной рамки у наших окон верхнего уровня нет
 	return ::AdjustWindowRectExForDpi(&rect, style, menu, exStyle, dpi);
 }
 

@@ -40,7 +40,7 @@ struct Request
 	wchar_t text[64];
 };
 
-enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate, OpNativeKey, OpStale, OpDrop, OpActive, OpDpi };
+enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate, OpNativeKey, OpStale, OpDrop, OpActive, OpDpi, OpTemplate };
 
 BYTE *memory = nullptr;
 
@@ -110,6 +110,14 @@ void Mouse(const Request &request)
 	const Qt::KeyboardModifiers modifiers = HoldKeys(request);
 	G().cursor = {request.x, request.y};
 	QWidget *widget = QWidget::mouseGrabber() ? QWidget::mouseGrabber() : pressed ? pressed.data() : WidgetAt(screen);
+	// Настоящая мышь прощается с тем, над кем была
+	static QPointer<QWidget> last;
+	if(last && last != widget)
+	{
+		QEvent leave(QEvent::Leave);
+		QCoreApplication::sendEvent(last, &leave);
+	}
+	last = widget;
 	if(!widget || !Reachable(widget))
 		return;
 	// 0 — движение, 1 — нажатие, 2 — отпускание, 3 — двойной щелчок
@@ -184,6 +192,24 @@ void Wheel(const Request &request)
 }
 
 // Что нарисовано сейчас и что получается после полной перерисовки: разница — место, которое забыли обновить
+// Диалог прямо из ресурсов, без его кода: встают ли элементы так же, как в Windows
+LRESULT Template(int id)
+{
+	const HINSTANCE module = ::GetModuleHandleW(nullptr);
+	const HRSRC found = ::FindResourceW(module, MAKEINTRESOURCEW(id), RT_DIALOG);
+	if(!found)
+		return 0;
+	const BYTE *data = static_cast<const BYTE *>(::LockResource(::LoadResource(module, found)));
+	std::vector<BYTE> copy(data, data + ::SizeofResource(module, found));
+	const bool extended = copy[0] == 1 && copy[2] == 0xFF;
+	DWORD &style = *reinterpret_cast<DWORD *>(copy.data() + (extended ? 12 : 0));
+	style = (style & ~WS_CHILD) | WS_POPUP | DS_NOFAILCREATE;
+	const HWND dialog = QS_CreateDialogIndirectParam(module, reinterpret_cast<LPCDLGTEMPLATEW>(copy.data()), nullptr, [](HWND, UINT, WPARAM, LPARAM) -> INT_PTR { return FALSE; }, 0);
+	if(dialog)
+		QS_ShowWindow(dialog, SW_SHOWNOACTIVATE);
+	return reinterpret_cast<LRESULT>(dialog);
+}
+
 LRESULT Stale(Win *win)
 {
 	if(!win || win->Child() || !win->outer || !win->outer->isVisible())
@@ -300,6 +326,7 @@ LRESULT Run(Request &request)
 		DpiChanged(*win, to, place);
 		return DpiOf(W(reinterpret_cast<HWND>(request.wnd)));
 	}
+	case OpTemplate: return Template(static_cast<int>(request.wParam));
 	case OpActive: Activate(W(reinterpret_cast<HWND>(request.wnd)), false, false); return 0;  // 0 — ушли в другую программу
 	case OpPicture:
 	{

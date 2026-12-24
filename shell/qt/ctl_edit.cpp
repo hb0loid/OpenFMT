@@ -365,7 +365,8 @@ public:
 		// Без фокуса выделение не показывается, если программа не велела иначе
 		const bool show = m_focused || (win.style & ES_NOHIDESEL);
 		const QColor selection = show ? c.selection : given.back;
-		if(palette.color(QPalette::Text) != text || palette.color(QPalette::Base) != given.back || palette.color(QPalette::Highlight) != selection)
+		const bool other = palette.color(QPalette::Base) != given.back;
+		if(palette.color(QPalette::Text) != text || other || palette.color(QPalette::Highlight) != selection)
 		{
 			palette.setColor(QPalette::Text, text);
 			palette.setColor(QPalette::WindowText, text);
@@ -376,11 +377,14 @@ public:
 			palette.setColor(QPalette::PlaceholderText, c.muted);
 			m_area->setPalette(palette);
 			m_area->setAutoFillBackground(true);
+			if(other)
+				RefreshFrame(win);  // поля вокруг текста того же цвета
 		}
 		m_coloring = false;
 	}
 
 	void Resized() override { SyncScroll(); }
+	QColor Backdrop() const override { return m_area ? m_area->palette().color(QPalette::Base) : QColor(); }
 
 private:
 	bool ReadOnly() const { return (win.style & ES_READONLY) != 0; }

@@ -431,6 +431,19 @@ void MakeWidgets(Win &win)
 
 using namespace qs;
 
+// Окно только для сообщений: в него пишут другие программы (мост плагинов), поэтому оно настоящее
+static HWND MessageWindow(const Class &cls, DWORD exStyle, LPCWSTR text, DWORD style, LPVOID param)
+{
+	WNDCLASSEXW real{sizeof(WNDCLASSEXW)};
+	if(!::GetClassInfoExW(cls.instance, cls.name.c_str(), &real))
+	{
+		real = {sizeof(WNDCLASSEXW), cls.style, cls.proc, cls.classExtra, cls.wndExtra, cls.instance, nullptr, nullptr, nullptr, nullptr, cls.name.c_str(), nullptr};
+		if(!::RegisterClassExW(&real))
+			return nullptr;
+	}
+	return ::CreateWindowExW(exStyle, cls.name.c_str(), text, style, 0, 0, 0, 0, HWND_MESSAGE, nullptr, cls.instance, param);
+}
+
 HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DWORD style, int x, int y, int cx, int cy, HWND parentWnd, HMENU menuOrID, HINSTANCE instance, LPVOID param)
 {
 	Init();
@@ -440,6 +453,8 @@ HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DW
 		Log("unknown class: %ls", IS_INTRESOURCE(className) ? L"(atom)" : className);
 		return nullptr;
 	}
+	if(parentWnd == HWND_MESSAGE)
+		return MessageWindow(*cls, exStyle, text, style, param);
 	Win *parent = W(parentWnd);
 	const bool child = (style & WS_CHILD) != 0;
 	if(child && !parent)

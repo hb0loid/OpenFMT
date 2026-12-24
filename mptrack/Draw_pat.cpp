@@ -1574,7 +1574,8 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 					m_Dib.SetTextColor(tx_col, bk_col);
 					if(isPCnote)
 					{
-						m_Dib.TextBlt(xbmp + x, 0, 2, pfnt->spacingY, pfnt->nClrX + xClear, pfnt->nClrY, pfnt->dib);
+						// У крупного шрифта отступ больше двух точек: без этого в нём оставалось то, что нарисовано в прошлой строке
+						m_Dib.TextBlt(xbmp + x, 0, std::max(2, pfnt->pcValMargin), pfnt->spacingY, pfnt->nClrX + xClear, pfnt->nClrY, pfnt->dib);
 						m_Dib.TextBlt(xbmp + x + pfnt->pcValMargin, 0, pfnt->nEltWidths[3], m_szCell.cy, pfnt->nNumX, pfnt->nNumY+(val / 100)*pfnt->spacingY, pfnt->dib);
 					} else
 					{

@@ -956,7 +956,7 @@ protected:
 	bool Editable() const { return (win.style & 3) != CBS_DROPDOWNLIST; }
 	bool HasStrings() const { return !OwnerDraw() || (win.style & CBS_HASSTRINGS); }
 	std::wstring TextOf(LPARAM lParam) const { return HasStrings() && lParam ? reinterpret_cast<LPCWSTR>(lParam) : L""; }
-	int ClosedHeight() const { return m_closed > 0 ? m_closed : TextHeight() + Scale(8); }
+	virtual int ClosedHeight() const { return m_closed > 0 ? m_closed : TextHeight() + Scale(8); }
 	QRect ButtonRect() const { const int width = std::min(Scale(17), Size().width()); return QRect(Size().width() - width, 0, width, Size().height()); }
 
 	LRESULT Insert(int place, LPARAM lParam)
@@ -1336,6 +1336,8 @@ class ComboBoxEx : public ComboBox
 {
 public:
 	using ComboBox::ComboBox;
+
+	int ClosedHeight() const override { return std::max(TextHeight() + Scale(9), (images ? ListImageSize(images).height() : 0) + Scale(6)); }
 
 	LRESULT Proc(UINT message, WPARAM wParam, LPARAM lParam) override
 	{

@@ -226,7 +226,8 @@ void PaintFrame(Win &win, QPainter &p)
 		{
 			p.fillRect(all, c.face);
 			const bool focused = win.control->Focused();
-			FillPanel(p, all, win.Enabled() ? inside : c.off, focused ? c.accent : win.Enabled() ? c.border : c.offBorder, 0);
+			const QColor own = win.control->Backdrop();
+			FillPanel(p, all, own.isValid() ? own : win.Enabled() ? inside : c.off, focused ? c.accent : win.Enabled() ? c.border : c.offBorder, 0);
 		} else
 		{
 			p.fillRect(all, inside);
@@ -380,6 +381,13 @@ LRESULT WINAPI QS_DefWindowProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lP
 		RECT &rect = wParam ? reinterpret_cast<NCCALCSIZE_PARAMS *>(lParam)->rgrc[0] : *reinterpret_cast<RECT *>(lParam);
 		if(!win->Child())
 		{
+			if(!win->control && (win->style & WS_CAPTION) != WS_CAPTION)
+			{
+				// Окну без заголовка рамку рисует слой
+				const QMargins frame = FrameMargins(*win);
+				if(rect.right - rect.left > frame.left() + frame.right() && rect.bottom - rect.top > frame.top() + frame.bottom())
+					rect = {rect.left + frame.left(), rect.top + frame.top(), rect.right - frame.right(), rect.bottom - frame.bottom()};
+			}
 			rect.top += MenuBarHeight(*win, rect.right - rect.left);
 			rect.top = std::min(rect.top, rect.bottom);
 			if(!win->outer || (win->style & (WS_HSCROLL | WS_VSCROLL)) == 0)

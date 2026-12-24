@@ -377,9 +377,10 @@ HWND WINAPI QS_SetFocus(HWND wnd)
 		return nullptr;
 	if(!W(wnd))
 		return nullptr;
-	if(Win *top = win->Top(); g.active != top && top->Visible())
+	if(Win *top = win->Top(); g.active != top)
 	{
-		Activate(top, false, true);
+		// Окно, которое ещё не показано, тоже становится активным: программа ставит в нём фокус заранее
+		Activate(top, false, top->Visible());
 		if(!W(wnd))
 			return previous;
 	}
@@ -599,6 +600,7 @@ BOOL WINAPI QS_SetWindowPos(HWND wnd, HWND after, int x, int y, int cx, int cy, 
 			}
 		}
 		SyncVisible(*win);
+		ForgetPictures(*win);
 	}
 	if(move || size)
 	{
@@ -884,9 +886,20 @@ BOOL WINAPI QS_SetWindowPlacement(HWND wnd, const WINDOWPLACEMENT *placement)
 		// Координаты считаются от рабочей области экрана, а не от его угла
 		MONITORINFO info{};
 		info.cbSize = sizeof(info);
-		::GetMonitorInfoW(::MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST), &info);
-		const QPoint shift = (win->exStyle & WS_EX_TOOLWINDOW) ? QPoint() : QPoint(info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top);
-		QS_SetWindowPos(wnd, nullptr, rect.x() + shift.x(), rect.y() + shift.y(), rect.width(), rect.height(), SWP_NOZORDER | SWP_NOACTIVATE);
+		::GetMonitorInfoW(::MonitorFromRect(&place, MONITOR_DEFAULTTOPRIMARY), &info);
+		QRect target = rect;
+		if(!(win->exStyle & WS_EX_TOOLWINDOW))
+		{
+			const QRect work = Q(info.rcWork);
+			target.translate(work.topLeft() - Q(info.rcMonitor).topLeft());
+			// Монитор могли отключить: окно, которого нигде не видно, возвращается на экран
+			if(!target.adjusted(0, 0, 1, 1).intersects(work))
+			{
+				target.moveLeft(std::max(std::min(target.x(), work.x() + work.width() - target.width()), work.x()));
+				target.moveTop(std::max(std::min(target.y(), work.y() + work.height() - target.height()), work.y()));
+			}
+		}
+		QS_SetWindowPos(wnd, nullptr, target.x(), target.y(), target.width(), target.height(), SWP_NOZORDER | SWP_NOACTIVATE);
 	}
 	if(W(wnd))
 		QS_ShowWindow(wnd, placement->showCmd);

@@ -296,6 +296,7 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 	}
 	const Depth depth;
 	data->proc = proc;
+	data->def = IDOK;
 	data->baseX = baseX;
 	data->baseY = baseY;
 	data->dpi = Dpi();
@@ -340,7 +341,7 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 		}
 		if(font)
 			QS_SendMessage(ctrl, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
-		if(QS_SendMessage(ctrl, WM_GETDLGCODE, 0, 0) & DLGC_DEFPUSHBUTTON)
+		if(!(child && (style & DS_CONTROL)) && (QS_SendMessage(ctrl, WM_GETDLGCODE, 0, 0) & DLGC_DEFPUSHBUTTON))
 			data->def = static_cast<int>(item.id);
 	}
 
@@ -369,11 +370,7 @@ HWND WINAPI QS_CreateDialogIndirectParam(HINSTANCE instance, LPCDLGTEMPLATEW sou
 		{
 			if(QS_SendMessage(focus, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL)
 				QS_SendMessage(focus, EM_SETSEL, 0, -1);
-			// Окно ещё не показано: фокус запоминается и попадёт в элемент при активации
-			if(win->Top()->Visible())
-				QS_SetFocus(focus);
-			else if(DialogData *current = DataOf(W(wnd)))
-				current->focus = focus;
+			QS_SetFocus(focus);
 		}
 	}
 	if(!W(wnd))
@@ -686,10 +683,22 @@ bool RestoreFocus(Win *win, DialogData *data)
 {
 	if(win->style & WS_MINIMIZE)
 		return true;
-	const HWND focus = data->focus;
+	const HWND focus = std::exchange(data->focus, nullptr);
 	if(!focus || !QS_IsWindow(focus))
 		return false;
 	QS_SetFocus(focus);
+	return true;
+}
+
+// Когда диалог сам выбирает, куда поставить фокус, текст поля выделяется целиком
+bool FocusFirst(HWND dialog)
+{
+	const HWND first = QS_GetNextDlgTabItem(dialog, nullptr, FALSE);
+	if(!first)
+		return false;
+	if(QS_SendMessage(first, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL)
+		QS_SendMessage(first, EM_SETSEL, 0, -1);
+	QS_SetFocus(first);
 	return true;
 }
 
@@ -769,11 +778,8 @@ LRESULT WINAPI QS_DefDlgProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lPara
 	case WM_ACTIVATE:
 		if(LOWORD(wParam) != WA_INACTIVE)
 		{
-			if(!RestoreFocus(win, data))
-			{
-				const HWND first = QS_GetNextDlgTabItem(wnd, nullptr, FALSE);
-				QS_SetFocus(first ? first : wnd);
-			}
+			if(!RestoreFocus(win, data) && !FocusFirst(wnd))
+				QS_SetFocus(wnd);
 		} else
 		{
 			SaveFocus(win, data);
@@ -781,10 +787,7 @@ LRESULT WINAPI QS_DefDlgProc(HWND wnd, UINT message, WPARAM wParam, LPARAM lPara
 		return 0;
 	case WM_SETFOCUS:
 		if(!RestoreFocus(win, data))
-		{
-			if(const HWND first = QS_GetNextDlgTabItem(wnd, nullptr, FALSE))
-				QS_SetFocus(first);
-		}
+			FocusFirst(wnd);
 		return 0;
 	case DM_SETDEFID:
 	{
@@ -1037,6 +1040,12 @@ int WINAPI QS_MessageBox(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type)
 {
 	if(!G().pump || ::GetCurrentThreadId() != G().thread)
 	{
+		if(G().quiet)
+		{
+			// Окно Windows подаёт звуковой сигнал, проверки обязаны молчать
+			Log("message box of another thread: %ls", text ? text : L"");
+			return (type & MB_TYPEMASK) == MB_YESNO ? IDNO : (type & MB_TYPEMASK) == MB_OK ? IDOK : IDCANCEL;
+		}
 		const Win *win = W(owner);
 		return ::MessageBoxW(win ? win->Native() : (IsFake(owner) ? nullptr : owner), text, caption, type);
 	}

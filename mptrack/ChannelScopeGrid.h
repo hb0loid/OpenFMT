@@ -103,6 +103,7 @@ protected:
 	bool CreatePopup(ChannelScopeGrid &owner, const CRect &screen);
 	void HideScopes();
 	void PostNcDestroy() override;
+	BOOL PreTranslateMessage(MSG *msg) override;
 	afx_msg LRESULT OnClosePopup(WPARAM, LPARAM);
 	CWnd *m_parent = nullptr;
 	CRect m_placed{0, 0, 0, 0};

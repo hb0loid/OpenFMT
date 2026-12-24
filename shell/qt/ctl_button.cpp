@@ -379,6 +379,11 @@ public:
 				LoadPicture(cs.lpszName, cs.hInstance);
 			if(win.style & SS_SUNKEN)
 				win.exStyle |= WS_EX_STATICEDGE;
+			// Разделитель Windows сама делает толщиной в две точки и на две точки короче
+			if((win.style & SS_TYPEMASK) == SS_ETCHEDHORZ)
+				win.rect.setSize(QSize(std::max(win.rect.width() - 2, 0), 2));
+			else if((win.style & SS_TYPEMASK) == SS_ETCHEDVERT)
+				win.rect.setSize(QSize(2, std::max(win.rect.height() - 2, 0)));
 			break;
 		}
 		case WM_LBUTTONDOWN:

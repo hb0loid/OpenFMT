@@ -154,10 +154,8 @@ public:
 		MSG *msg = static_cast<MSG *>(message);
 		if(msg->message == WM_DPICHANGED)
 		{
-			for(Win *top : G().tops)
+			if(Win *top = TopOf(msg->hwnd))
 			{
-				if(top->Native() != msg->hwnd)
-					continue;
 				DpiChanging(*top);
 				// Настоящее окно сперва подгонит Qt
 				QMetaObject::invokeMethod(G().pump, [wnd = top->hwnd]
@@ -168,24 +166,34 @@ public:
 					if(native && ::GetWindowRect(native, &place))
 						DpiChanged(*win, NativeDpi(native), place);
 				}, Qt::QueuedConnection);
-				break;
 			}
 			return false;
 		}
-		if(msg->message >= WM_USER && msg->message < 0xC000)
+		if(msg->message == WM_DEVICECHANGE || msg->message == WM_SYSCOLORCHANGE)
 		{
-			// Своё сообщение, присланное настоящему окну: редактор плагина в чужом процессе знает только его
-			for(Win *top : G().tops)
+			// О новых устройствах и цветах Windows говорит только настоящим окнам
+			if(Win *top = TopOf(msg->hwnd))
 			{
-				if(top->Native() != msg->hwnd)
-					continue;
 				const Depth depth;
-				const LRESULT answer = Send(top, msg->message, msg->wParam, msg->lParam);
-				if(result)
-					*result = answer;
-				return true;
+				const HWND wnd = top->hwnd;
+				Send(top, msg->message, msg->wParam, msg->lParam);
+				if(msg->message == WM_SYSCOLORCHANGE && W(wnd))
+					InvalidateAll(*W(wnd), true, true);
 			}
 			return false;
+		}
+		if((msg->message >= WM_USER && msg->message < 0xC000) || msg->message == WM_QUERYENDSESSION || msg->message == WM_ENDSESSION)
+		{
+			// Своё сообщение, присланное настоящему окну: редактор плагина в чужом процессе знает только его.
+			// Выключение компьютера: несохранённая песня должна его остановить, а настройки — успеть записаться.
+			Win *top = TopOf(msg->hwnd);
+			if(!top)
+				return false;
+			const Depth depth;
+			const LRESULT answer = Send(top, msg->message, msg->wParam, msg->lParam);
+			if(result)
+				*result = answer;
+			return true;
 		}
 		if(msg->message < WM_KEYFIRST || msg->message > WM_KEYLAST || !G().preTranslate || G().systemLoop || QWidget::find(reinterpret_cast<WId>(msg->hwnd)) || busy)
 			return false;
@@ -200,6 +208,16 @@ public:
 	}
 
 private:
+	static Win *TopOf(HWND native)
+	{
+		for(Win *top : G().tops)
+		{
+			if(top->Native() == native)
+				return top;
+		}
+		return nullptr;
+	}
+
 	bool busy = false;
 };
 

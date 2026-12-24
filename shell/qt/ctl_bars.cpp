@@ -1412,9 +1412,10 @@ public:
 		const int hot = Hot(win) && enabled ? PartAt(mouse) : 0;
 		if(buddy)
 		{
-			const bool live = enabled && buddy->Enabled();
-			p.fillRect(rect, buddy->Enabled() ? c.border : c.offBorder);
-			p.fillRect(rect.adjusted(0, 1, -1, -1), live ? c.field : c.off);
+			const bool live = enabled && buddy->Enabled(), focused = buddy->control && buddy->control->Focused();
+			const QColor own = live && buddy->control ? buddy->control->Backdrop() : QColor();
+			p.fillRect(rect, focused ? c.accent : buddy->Enabled() ? c.border : c.offBorder);
+			p.fillRect(rect.adjusted(0, 1, -1, -1), own.isValid() ? own : live ? c.field : c.off);
 		} else
 		{
 			FillPanel(p, rect, enabled ? c.button : c.off, enabled ? c.buttonBorder : c.offBorder, 2);
@@ -1600,8 +1601,8 @@ private:
 				return 0;
 			}
 			break;
-		case WM_ENABLE:
-			self->Refresh();  // заливка — как у поля
+		case WM_ENABLE: case WM_SETFOCUS: case WM_KILLFOCUS: case EM_SETREADONLY:
+			self->Refresh();  // рамка и заливка — как у поля
 			break;
 		case WM_NCDESTROY:
 			self->m_buddy = nullptr;

@@ -386,6 +386,18 @@ void ChannelScopeGrid::OnLButtonDblClk(UINT, CPoint)
 }
 
 
+// Esc по умолчанию занят командой трекера, и до окна клавиша бы не дошла.
+BOOL ChannelScopeGrid::PreTranslateMessage(MSG *msg)
+{
+	if(msg->message == WM_KEYDOWN && msg->wParam == VK_ESCAPE && m_owner != nullptr)
+	{
+		ToggleFullScreen();
+		return TRUE;
+	}
+	return CWnd::PreTranslateMessage(msg);
+}
+
+
 void ChannelScopeGrid::OnKeyDown(UINT key, UINT repeat, UINT flags)
 {
 	if(key == VK_ESCAPE && IsFullScreen())

@@ -3967,10 +3967,10 @@ BOOL CMainFrame::OnQueryEndSession()
 			modifiedCount++;
 	}
 #if MPT_WINNT_AT_LEAST(MPT_WIN_VISTA)
-	ShutdownBlockReasonDestroy(m_hWnd);
+	ShutdownBlockReasonDestroy(NativeWindow(m_hWnd));
 	if(modifiedCount > 0)
 	{
-		ShutdownBlockReasonCreate(m_hWnd,
+		ShutdownBlockReasonCreate(NativeWindow(m_hWnd),
 			MPT_WFORMAT("There {} {} unsaved file{}.")(modifiedCount == 1 ? L"is" : L"are", modifiedCount, modifiedCount == 1 ? L"" : L"s").c_str());
 	}
 #endif

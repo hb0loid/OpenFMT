@@ -78,6 +78,7 @@ public:
 	const QImage &Image() const { return m_image; }
 	QSize Size() const { return m_size; }
 	void Free();
+	bool Lent() const { return !m_saved.empty(); }  // контекст сейчас у программы
 
 private:
 	HDC m_dc = nullptr;
@@ -184,6 +185,7 @@ public:
 	virtual void EnabledChanged();
 	virtual bool Transparent() const { return false; }     // под элементом виден фон родителя
 	virtual bool MouseTransparent() const { return false; }
+	virtual QColor Backdrop() const { return {}; }         // свой цвет полей между рамкой и содержимым
 	// Наложенные элементы диалога: рамка группы ниже подписей, подписи ниже остального
 	virtual int Layer() const { return 2; }
 
@@ -331,6 +333,7 @@ void PaintNow();                    // всё, что ждёт перерисо�
 void TopResized(Win &win);
 void Invalidate(Win &win, const QRegion &region, bool erase);
 void InvalidateAll(Win &win, bool erase, bool deep);
+void ForgetPictures(Win &win);      // спрятанному окну картинка не нужна: при показе оно рисуется заново
 void RefreshFrame(Win &win);
 void SyncVisible(Win &win);
 void SetTitle(Win &win);
