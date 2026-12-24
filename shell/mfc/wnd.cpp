@@ -7,6 +7,7 @@
 
 #include "stdafx.h"
 #include "state.h"
+#include "../accessible.h"
 
 using shell::Permanent;
 using shell::State;
@@ -428,6 +429,20 @@ BOOL CWnd::OnWndMsg(UINT message, WPARAM wParam, LPARAM lParam, LRESULT *result)
 		if(reinterpret_cast<NMHDR *>(lParam)->hwndFrom == nullptr)
 			return FALSE;
 		return OnNotify(wParam, lParam, result);
+	case WM_GETOBJECT:
+		if(lParam == OBJID_OPENFMT_TEXT && wParam != 0)
+		{
+			auto &text = *reinterpret_cast<AccessibleText *>(wParam);
+			VARIANT self{};
+			self.vt = VT_I4;
+			self.lVal = CHILDID_SELF;
+			get_accName(self, &text.name);
+			get_accValue(self, &text.value);
+			get_accDescription(self, &text.description);
+			*result = TRUE;
+			return TRUE;
+		}
+		break;
 	case WM_ACTIVATE:
 		NotifyTopLevel(this, wParam, reinterpret_cast<HWND>(lParam));
 		break;

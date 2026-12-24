@@ -821,15 +821,20 @@ BOOL WINAPI QS_TrackPopupMenuEx(HMENU menu, UINT flags, int x, int y, HWND wnd, 
 			place.ry() -= size.height();
 		else if(flags & TPM_VCENTERALIGN)
 			place.ry() -= size.height() / 2;
-		if(params)
+		// Не помещается вниз — раскрывается вверх от той же точки, а если и там мало места, прижимается к краю.
+		// Меню под самим курсором опасно: отпущенная кнопка мыши выбрала бы случайный пункт
+		MONITORINFO monitor{};
+		monitor.cbSize = sizeof(monitor);
+		::GetMonitorInfoW(::MonitorFromPoint({x, y}, MONITOR_DEFAULTTONEAREST), &monitor);
+		const int top = monitor.rcWork.top, bottom = monitor.rcWork.bottom;
+		if(place.y() + size.height() > bottom)
 		{
-			// Меню не должно закрыть кнопку, из которой открыто
-			MONITORINFO monitor{};
-			monitor.cbSize = sizeof(monitor);
-			::GetMonitorInfoW(::MonitorFromPoint({x, y}, MONITOR_DEFAULTTONEAREST), &monitor);
-			const QRect exclude = Q(params->rcExclude);
-			if(place.y() + size.height() > monitor.rcWork.bottom && exclude.top() - size.height() >= monitor.rcWork.top)
-				place.setY(exclude.top() - size.height());
+			// Кнопку, из которой меню открыто, оно закрывать не должно
+			const int above = (params ? static_cast<int>(params->rcExclude.top) : y) - size.height();
+			place.setY(above >= top ? above : std::max(bottom - size.height(), top));
+		} else if(place.y() < top)
+		{
+			place.setY(y + size.height() <= bottom ? y : top);
 		}
 		popup->exec(place);
 	}

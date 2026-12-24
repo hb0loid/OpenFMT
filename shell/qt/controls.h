@@ -41,6 +41,10 @@ GivenColors AskColors(const Win &win, UINT message);
 bool Hot(const Win &win);          // указатель над элементом
 LRESULT SendText(const std::wstring &text, WPARAM size, LPARAM buffer);
 bool PrefixMatch(const std::wstring &text, const std::wstring &prefix);
+// Вопросы к дереву от чтения с экрана: сколько детей у раскрытого узла lParam, ребёнок номер wParam, место узла среди соседей
+inline constexpr UINT TreeAmount = TV_FIRST + 0xF0, TreeChild = TV_FIRST + 0xF1, TreePlace = TV_FIRST + 0xF2;
+
+std::wstring AskTip(HWND from, HWND target, UINT_PTR id, UINT flags = 0, LPARAM data = 0);  // текст, который подсказка спросила бы у программы
 void DrawByOwner(const Win &win, QPainter &p, const QRect &rect, DRAWITEMSTRUCT &item);
 
 // Список строк с прокруткой: общая часть списка, раскрывающегося списка и таблицы

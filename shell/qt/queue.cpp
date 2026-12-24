@@ -367,7 +367,8 @@ void Init()
 	qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
 	qputenv("QT_LOGGING_RULES", "qt.qpa.*=false");
 	static int argc = 3;
-	static char name[] = "OpenFMT", option[] = "-platform", platform[] = "windows:fontengine=gdi,nodirectwrite";
+	// Текст рисует GDI, как в старом трекере: те же ширины, и список шрифтов собирается сразу (DirectWrite — полсекунды)
+	static char name[] = "OpenFMT", option[] = "-platform", platform[] = "windows:fontengine=gdi:nodirectwrite";
 	static char *argv[] = {name, option, platform, nullptr};
 	QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
 	QCoreApplication::setAttribute(Qt::AA_CompressHighFrequencyEvents);
@@ -421,6 +422,7 @@ void Init()
 	});
 	sinceEvents.start();
 	RegisterControls();
+	OpenAccess();
 	OpenBridge();
 }
 
@@ -580,6 +582,7 @@ BOOL WaitMessage(LPMSG msg, HWND wnd, UINT first, UINT last)
 			return msg->message != WM_QUIT;
 		if(TakeTimer(*msg, wnd, first, last, true))
 			return TRUE;
+		TellChanges();
 		if(!g.inputSeen)
 			ProcessEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents);
 		if(g.inputSeen && !wnd && !first && !last)

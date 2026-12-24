@@ -675,6 +675,8 @@ void WINAPI QS_NotifyWinEvent(DWORD event, HWND wnd, LONG object, LONG child)
 {
 	if(!IsFake(wnd))
 		::NotifyWinEvent(event, wnd, object, child);
+	else if(event == EVENT_OBJECT_NAMECHANGE)
+		Renamed(wnd);
 }
 
 HRESULT WINAPI QS_SetWindowTheme(HWND wnd, LPCWSTR app, LPCWSTR ids) { return IsFake(wnd) ? S_OK : ::SetWindowTheme(wnd, app, ids); }

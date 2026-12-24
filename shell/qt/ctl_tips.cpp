@@ -20,6 +20,23 @@ class Tip : public Control
 public:
 	using Control::Control;
 
+	static std::wstring Ask(HWND from, HWND target, UINT_PTR id, UINT flags, LPARAM data)
+	{
+		NMTTDISPINFOW info{};
+		info.hdr = {from, id, static_cast<UINT>(TTN_GETDISPINFOW)};
+		info.lpszText = info.szText;
+		info.uFlags = flags;
+		info.lParam = data;
+		if(!W(target))
+			return {};
+		Send(W(target), WM_NOTIFY, id, reinterpret_cast<LPARAM>(&info));
+		if(!info.lpszText)
+			return {};
+		Tool loaded;
+		SetText(loaded, info.hinst, info.lpszText);
+		return loaded.text;
+	}
+
 	LRESULT Proc(UINT message, WPARAM wParam, LPARAM lParam) override
 	{
 		switch(message)
@@ -364,26 +381,7 @@ private:
 		QS_SetTimer(win.hwnd, ShowTimer, static_cast<UINT>(std::max(1, soon ? m_reshow : m_initial)), nullptr);
 	}
 
-	std::wstring TextOf(Tool &tool)
-	{
-		if(!tool.ask)
-			return tool.text;
-		Win *target = W(tool.hwnd);
-		if(!target)
-			return {};
-		NMTTDISPINFOW info{};
-		info.hdr = {win.hwnd, tool.id, static_cast<UINT>(TTN_GETDISPINFOW)};
-		info.lpszText = info.szText;
-		info.uFlags = tool.flags;
-		info.lParam = tool.data;
-		const HWND self = win.hwnd;
-		Send(target, WM_NOTIFY, tool.id, reinterpret_cast<LPARAM>(&info));
-		if(!W(self) || !info.lpszText)
-			return {};
-		Tool loaded;
-		SetText(loaded, info.hinst, info.lpszText);
-		return loaded.text;
-	}
+	std::wstring TextOf(const Tool &tool) { return tool.ask ? Ask(win.hwnd, tool.hwnd, tool.id, tool.flags, tool.data) : tool.text; }
 
 	void Show(int index)
 	{
@@ -536,6 +534,8 @@ private:
 };
 
 }  // namespace
+
+std::wstring AskTip(HWND from, HWND target, UINT_PTR id, UINT flags, LPARAM data) { return Tip::Ask(from, target, id, flags, data); }
 
 void RegisterTips() { AddControl<Tip>(TOOLTIPS_CLASSW, CS_DBLCLKS | CS_SAVEBITS); }
 

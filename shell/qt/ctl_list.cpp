@@ -903,17 +903,17 @@ public:
 	}
 	bool OwnerDraw() const { return (win.style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE)) != 0; }
 
-	void Accept(int row)
+	// Порядок как в Windows: строка уже текущая, когда программа слышит CBN_SELENDOK, а о самой смене —
+	// последней. Щелчок сообщает о ней всегда, клавиша — только если строку навели мышью
+	void Accept(int row, bool clicked)
 	{
 		const HWND wnd = win.hwnd;
-		const bool changed = row >= 0 && row != current;
-		m_accept = row >= 0;
-		Close(row >= 0);
-		if(row < 0 || !W(wnd))
-			return;
-		if(changed || m_edit)
+		const bool valid = row >= 0 && row < static_cast<int>(rows.size()), changed = valid && row != current;
+		if(changed || (valid && m_edit))
 			SetCurrent(row);
-		Command(CBN_SELCHANGE);
+		Close(valid);
+		if(valid && (clicked || changed) && W(wnd))
+			Command(CBN_SELCHANGE);
 	}
 
 	void PopupHidden()
@@ -1015,17 +1015,18 @@ protected:
 		const int count = static_cast<int>(rows.size());
 		if(!count)
 			return;
-		const int next = std::clamp(current < 0 ? (by > 0 ? 0 : count - 1) : current + by, 0, count - 1);
-		if(m_popup)
-		{
-			m_popup->hot = std::clamp((m_popup->hot < 0 ? current : m_popup->hot) + by, 0, count - 1);
-			m_popup->Follow();
-			return;
-		}
-		if(next == current)
-			return;
-		SetCurrent(next);
-		Command(CBN_SELENDOK);
+		const int from = m_popup && m_popup->hot >= 0 ? std::min(m_popup->hot, count - 1) : current;
+		const int next = std::clamp(from < 0 ? (by > 0 ? 0 : count - 1) : from + by, 0, count - 1);
+		if(next != from)
+			Choose(next);
+	}
+
+	// Клавиши меняют значение сразу, даже в раскрытом списке: Esc потом его не вернёт
+	void Choose(int row)
+	{
+		SetCurrent(row);
+		if(!m_popup)
+			Command(CBN_SELENDOK);
 		if(win.alive)
 			Command(CBN_SELCHANGE);
 	}
@@ -1034,10 +1035,10 @@ protected:
 	{
 		switch(key)
 		{
-		case VK_F4: if(alt) return false; m_popup ? Close(false) : Open(); return true;
+		case VK_F4: if(alt) return false; m_popup ? Accept(m_popup->hot, false) : Open(); return true;
 		case VK_UP: case VK_DOWN:
 			if(alt)
-				m_popup ? Close(false) : Open();
+				m_popup ? Accept(m_popup->hot, false) : Open();
 			else
 				Step(key == VK_UP ? -1 : 1);
 			return true;
@@ -1053,7 +1054,7 @@ protected:
 				return false;
 			Step(key == VK_HOME ? -1000000 : 1000000);
 			return true;
-		case VK_RETURN: if(m_popup) return Accept(m_popup->hot), true; return false;
+		case VK_RETURN: if(m_popup) return Accept(m_popup->hot, false), true; return false;
 		case VK_ESCAPE: if(m_popup) return Close(false), true; return false;
 		}
 		return false;
@@ -1073,19 +1074,8 @@ protected:
 		int found = same ? -1 : FindRow(rows, from - 1, m_word, false);
 		if(found < 0 && (same || m_word.size() == 1))
 			found = FindRow(rows, from, std::wstring(1, c), false);
-		if(found < 0)
-			return;
-		if(m_popup)
-		{
-			m_popup->hot = found;
-			m_popup->Follow();
-		} else if(found != current)
-		{
-			SetCurrent(found);
-			Command(CBN_SELENDOK);
-			if(win.alive)
-				Command(CBN_SELCHANGE);
-		}
+		if(found >= 0 && !(m_popup && found == m_popup->hot))
+			Choose(found);
 	}
 
 	void Open()
@@ -1313,7 +1303,7 @@ void ComboPopup::mouseReleaseEvent(QMouseEvent *event)
 	}
 	const int row = RowAt(event->position().toPoint());
 	if(row >= 0 && m_armed)
-		m_combo.Accept(row);
+		m_combo.Accept(row, true);
 }
 
 void ComboPopup::wheelEvent(QWheelEvent *event)

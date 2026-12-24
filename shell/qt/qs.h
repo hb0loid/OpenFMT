@@ -357,6 +357,10 @@ int OpenMenus();                    // сколько меню сейчас от
 void OpenBridge();                  // окно для проверок; в обычной работе его нет
 void SetClipboardText(HWND owner, const std::wstring &text);
 std::wstring ClipboardText(HWND owner);
+void OpenAccess();                  // программы чтения с экрана: имена и значения для них
+void ForgetFace(QWidget *widget);   // виджет только что получил своё окно
+void Renamed(HWND wnd);             // программа сообщила, что о её окне теперь надо читать другое
+void TellChanges();                 // раз в круг очереди
 void Log(const char *format, ...);  // пишет только в проверках, в файл shell.log
 
 // Меню

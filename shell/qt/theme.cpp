@@ -185,15 +185,23 @@ QSize ListImageSize(HIMAGELIST list)
 	return QSize(width, height);
 }
 
+// Перевод значка в картинку дороже всего остального рисования списка, поэтому он делается один раз.
+// О переменах говорят сами вызовы ImageList_*: у программы они идут через слой
+static QHash<HIMAGELIST, QHash<int, QImage>> listImages;
+
 QImage ListImage(HIMAGELIST list, int index)
 {
 	if(!list || index < 0)
 		return {};
+	auto &known = listImages[list];
+	if(const auto found = known.constFind(index); found != known.constEnd())
+		return *found;
 	const HICON icon = ::ImageList_GetIcon(list, index, ILD_TRANSPARENT);
 	if(!icon)
 		return {};
-	QImage image = QImage::fromHICON(icon);
+	const QImage image = QImage::fromHICON(icon);
 	::DestroyIcon(icon);
+	known.insert(index, image);
 	return image;
 }
 
@@ -860,3 +868,23 @@ void InstallStyle()
 }
 
 }  // namespace qs
+
+/////////////////////////////////////////////////////////////////////////////
+// Списки значков
+
+using namespace qs;
+
+HIMAGELIST WINAPI QS_ImageList_Create(int cx, int cy, UINT flags, int initial, int grow)
+{
+	const HIMAGELIST list = ::ImageList_Create(cx, cy, flags, initial, grow);
+	listImages.remove(list);
+	return list;
+}
+BOOL WINAPI QS_ImageList_Destroy(HIMAGELIST list) { listImages.remove(list); return ::ImageList_Destroy(list); }
+int WINAPI QS_ImageList_Add(HIMAGELIST list, HBITMAP image, HBITMAP mask) { listImages.remove(list); return ::ImageList_Add(list, image, mask); }
+int WINAPI QS_ImageList_AddMasked(HIMAGELIST list, HBITMAP image, COLORREF mask) { listImages.remove(list); return ::ImageList_AddMasked(list, image, mask); }
+BOOL WINAPI QS_ImageList_Replace(HIMAGELIST list, int index, HBITMAP image, HBITMAP mask) { listImages.remove(list); return ::ImageList_Replace(list, index, image, mask); }
+int WINAPI QS_ImageList_ReplaceIcon(HIMAGELIST list, int index, HICON icon) { listImages.remove(list); return ::ImageList_ReplaceIcon(list, index, icon); }
+BOOL WINAPI QS_ImageList_Remove(HIMAGELIST list, int index) { listImages.remove(list); return ::ImageList_Remove(list, index); }
+BOOL WINAPI QS_ImageList_SetIconSize(HIMAGELIST list, int cx, int cy) { listImages.remove(list); return ::ImageList_SetIconSize(list, cx, cy); }
+BOOL WINAPI QS_ImageList_SetImageCount(HIMAGELIST list, UINT count) { listImages.remove(list); return ::ImageList_SetImageCount(list, count); }

@@ -1523,6 +1523,8 @@ struct Node
 	int image = 0, selectedImage = 0, hasChildren = 0;
 	UINT state = 0;
 	bool askText = false;
+	// Где пункт нашли в прошлый раз: дерево обходят подряд, и поиск с начала стоил бы квадрат числа строк
+	int place = 0, row = 0;
 };
 
 class TreeView : public Control
@@ -1582,6 +1584,19 @@ public:
 			}
 			return FALSE;
 		case TVM_GETCOUNT: return static_cast<LRESULT>(m_known.size());
+		case TreeAmount: case TreeChild:
+		{
+			const Node *node = lParam ? Find(reinterpret_cast<HTREEITEM>(lParam)) : &m_root;
+			if(!node || (lParam && !(node->state & TVIS_EXPANDED)))
+				return 0;
+			const auto &list = node->children;
+			return message == TreeAmount ? static_cast<LRESULT>(list.size()) : wParam < list.size() ? reinterpret_cast<LRESULT>(Handle(list[wParam].get())) : 0;
+		}
+		case TreePlace:
+		{
+			const Node *node = Find(reinterpret_cast<HTREEITEM>(lParam));
+			return node ? PlaceOf(node) : -1;
+		}
 		case TVM_GETVISIBLECOUNT: return std::max(1, Size().height() / RowHeight());
 		case TVM_GETITEMRECT:
 		{
@@ -1776,6 +1791,7 @@ private:
 	{
 		for(const auto &child : parent.children)
 		{
+			child->row = static_cast<int>(m_rows.size());
 			m_rows.push_back(child.get());
 			if((child->state & TVIS_EXPANDED) && !child->children.empty())
 				Collect(*child);
@@ -1785,8 +1801,18 @@ private:
 	int RowOf(const Node *node) const
 	{
 		const auto &rows = Rows();
-		const auto place = std::find(rows.begin(), rows.end(), node);
-		return place != rows.end() ? static_cast<int>(place - rows.begin()) : -1;
+		return node && node->row < static_cast<int>(rows.size()) && rows[node->row] == node ? node->row : -1;
+	}
+
+	static int PlaceOf(const Node *node)
+	{
+		const auto &list = node->parent->children;
+		if(node->place >= static_cast<int>(list.size()) || list[node->place].get() != node)
+		{
+			for(size_t i = 0; i < list.size(); i++)
+				list[i]->place = static_cast<int>(i);
+		}
+		return node->place;
 	}
 
 	void Changed()
@@ -1929,7 +1955,7 @@ private:
 		for(const Node *up = m_selected; up; up = up->parent)
 			inside |= up == node;
 		auto &list = node->parent->children;
-		const size_t index = std::find_if(list.begin(), list.end(), [node](const auto &child) { return child.get() == node; }) - list.begin();
+		const size_t index = static_cast<size_t>(PlaceOf(node));
 		if(inside)
 		{
 			Node *next = index + 1 < list.size() ? list[index + 1].get() : index > 0 ? list[index - 1].get() : (node->parent->parent ? node->parent : nullptr);
@@ -1997,12 +2023,8 @@ private:
 		const auto sibling = [](const Node *item, int by) -> const Node *
 		{
 			const auto &list = item->parent->children;
-			for(int i = 0; i < static_cast<int>(list.size()); i++)
-			{
-				if(list[i].get() == item)
-					return i + by >= 0 && i + by < static_cast<int>(list.size()) ? list[i + by].get() : nullptr;
-			}
-			return nullptr;
+			const int place = PlaceOf(item) + by;
+			return place >= 0 && place < static_cast<int>(list.size()) ? list[place].get() : nullptr;
 		};
 		const auto &rows = Rows();
 		switch(what)

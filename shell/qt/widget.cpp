@@ -297,6 +297,7 @@ QWidget *MakeOuter(Win &win, QWidget *parent, Qt::WindowFlags flags)
 {
 	auto *outer = new Outer(win, parent, flags);
 	outer->setProperty("qsWin", static_cast<qulonglong>(reinterpret_cast<UINT_PTR>(win.hwnd)));
+	ForgetFace(outer);
 	if(!win.Child())
 		outer->setAttribute(Qt::WA_OpaquePaintEvent);
 	return outer;
@@ -308,6 +309,7 @@ QWidget *MakeArea(Win &win, QWidget *parent)
 	if(!area)
 		area = new Area(win, parent);
 	area->setProperty("qsWin", static_cast<qulonglong>(reinterpret_cast<UINT_PTR>(win.hwnd)));
+	ForgetFace(area);
 	return area;
 }
 

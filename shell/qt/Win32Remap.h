@@ -208,6 +208,17 @@ int WINAPI QS_GetRandomRgn(HDC dc, HRGN region, INT code);
 HBITMAP WINAPI QS_CreateCompatibleBitmap(HDC dc, int width, int height);
 HRESULT WINAPI QS_EnableThemeDialogTexture(HWND wnd, DWORD flags);
 
+// списки значков: слой хранит их готовыми картинками и должен знать, когда они изменились
+HIMAGELIST WINAPI QS_ImageList_Create(int cx, int cy, UINT flags, int initial, int grow);
+BOOL WINAPI QS_ImageList_Destroy(HIMAGELIST list);
+int WINAPI QS_ImageList_Add(HIMAGELIST list, HBITMAP image, HBITMAP mask);
+int WINAPI QS_ImageList_AddMasked(HIMAGELIST list, HBITMAP image, COLORREF mask);
+BOOL WINAPI QS_ImageList_Replace(HIMAGELIST list, int index, HBITMAP image, HBITMAP mask);
+int WINAPI QS_ImageList_ReplaceIcon(HIMAGELIST list, int index, HICON icon);
+BOOL WINAPI QS_ImageList_Remove(HIMAGELIST list, int index);
+BOOL WINAPI QS_ImageList_SetIconSize(HIMAGELIST list, int cx, int cy);
+BOOL WINAPI QS_ImageList_SetImageCount(HIMAGELIST list, UINT count);
+
 // связь с настоящими окнами
 HWND WINAPI QS_NativeWindow(HWND wnd);   // окно верхнего уровня, внутри которого лежит наше
 HWND WINAPI QS_NativeArea(HWND wnd);     // настоящее дочернее окно на месте нашего
@@ -682,6 +693,26 @@ void WINAPI QS_SetShortForm(int (*shorter)(const wchar_t *text, wchar_t *out, in
 #define CreateCompatibleBitmap QS_CreateCompatibleBitmap
 #undef EnableThemeDialogTexture
 #define EnableThemeDialogTexture QS_EnableThemeDialogTexture
+
+// списки значков: слой хранит их готовыми картинками и должен знать, когда они изменились
+#undef ImageList_Create
+#define ImageList_Create QS_ImageList_Create
+#undef ImageList_Destroy
+#define ImageList_Destroy QS_ImageList_Destroy
+#undef ImageList_Add
+#define ImageList_Add QS_ImageList_Add
+#undef ImageList_AddMasked
+#define ImageList_AddMasked QS_ImageList_AddMasked
+#undef ImageList_Replace
+#define ImageList_Replace QS_ImageList_Replace
+#undef ImageList_ReplaceIcon
+#define ImageList_ReplaceIcon QS_ImageList_ReplaceIcon
+#undef ImageList_Remove
+#define ImageList_Remove QS_ImageList_Remove
+#undef ImageList_SetIconSize
+#define ImageList_SetIconSize QS_ImageList_SetIconSize
+#undef ImageList_SetImageCount
+#define ImageList_SetImageCount QS_ImageList_SetImageCount
 
 #define CreateWindow(cls, text, style, x, y, cx, cy, parent, menu, instance, param) qsCreateWindowEx(0, cls, text, style, x, y, cx, cy, parent, menu, instance, param)
 #define CreateDialogIndirect(instance, source, parent, proc) QS_CreateDialogIndirectParam(instance, source, parent, proc, 0)
