@@ -16,6 +16,7 @@ namespace
 
 constexpr int TabControlID = 0x3020;
 constexpr int ApplyID = 0x3021;
+constexpr int ListID = 0x3022;
 
 // Шаблон диалога, который можно менять перед созданием окна
 #pragma pack(push, 1)
@@ -248,7 +249,7 @@ INT_PTR CPropertySheet::DoModal()
 	writer.Put(DWORD{0});
 	writer.Put(static_cast<DWORD>(WS_EX_CONTROLPARENT));
 	writer.Put(static_cast<DWORD>(WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPSIBLINGS | DS_MODALFRAME | DS_SHELLFONT | DS_3DLOOK));
-	writer.Put(WORD{5});
+	writer.Put(static_cast<WORD>(Listed() ? 6 : 5));
 	for(short value : {0, 0, 100, 100})
 		writer.Put(value);
 	writer.Put(WORD{0});  // без меню
@@ -263,7 +264,9 @@ INT_PTR CPropertySheet::DoModal()
 	writer.Item(WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, IDCANCEL, L"Button", L"Cancel");
 	writer.Item(WS_VISIBLE | WS_TABSTOP | WS_DISABLED | BS_PUSHBUTTON, ApplyID, L"Button", L"&Apply");
 	writer.Item(WS_GROUP | WS_TABSTOP | BS_PUSHBUTTON, IDHELP, L"Button", L"Help");
-	writer.Item(WS_VISIBLE | WS_CLIPSIBLINGS | WS_GROUP | WS_TABSTOP | TCS_MULTILINE | TCS_HOTTRACK, TabControlID, WC_TABCONTROLW, L"");
+	if(Listed())
+		writer.Item(WS_VISIBLE | WS_CLIPSIBLINGS | WS_GROUP | WS_TABSTOP | WS_BORDER | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, ListID, L"ListBox", L"");
+	writer.Item((Listed() ? 0 : WS_VISIBLE) | WS_CLIPSIBLINGS | WS_GROUP | WS_TABSTOP | TCS_MULTILINE | TCS_HOTTRACK, TabControlID, WC_TABCONTROLW, L"");
 
 	HWND disabledTop = nullptr;
 	const HWND parent = shell::SafeOwner(m_parent->GetSafeHwnd(), &disabledTop);
@@ -326,6 +329,8 @@ void CPropertySheet::CreateControls()
 	m_cancel.SubclassDlgItem(IDCANCEL, this);
 	m_apply.SubclassDlgItem(ApplyID, this);
 	m_tabs.SubclassDlgItem(TabControlID, this);
+	if(Listed())
+		m_list.SubclassDlgItem(ListID, this);
 
 	// Все страницы одного размера: по самой большой
 	m_pageSize = CSize(0, 0);
@@ -341,6 +346,8 @@ void CPropertySheet::CreateControls()
 		if(!page.m_strCaption.IsEmpty())
 			caption = page.m_strCaption;
 		m_tabs.InsertItem(i, caption);
+		if(Listed())
+			m_list.AddString(caption);
 	}
 	ArrangeControls();
 }
@@ -355,6 +362,38 @@ void CPropertySheet::ArrangeControls()
 	::MapDialogRect(m_hWnd, base);
 	const int gap = base.bottom / 2;
 	const int buttonsWidth = 3 * button.Width() + 2 * margin.right;
+
+	if(Listed())
+	{
+		int listWidth = 20 * base.right;
+		{
+			CClientDC dc(&m_list);
+			CFont *old = dc.SelectObject(m_list.GetFont());
+			for(int i = 0; i < m_list.GetCount(); i++)
+			{
+				CString text;
+				m_list.GetText(i, text);
+				listWidth = std::max(listWidth, static_cast<int>(dc.GetTextExtent(text).cx + 7 * base.right));
+			}
+			dc.SelectObject(old);
+		}
+		const int side = base.right * 3 / 2;
+		m_list.SetItemHeight(0, base.bottom * 7 / 4);
+		// Верх и низ списка — по рамкам на странице
+		m_list.SetWindowPos(nullptr, side, side + base.bottom / 2, listWidth, content.Height() - base.bottom, SWP_NOZORDER | SWP_NOACTIVATE);
+		m_pageRect = CRect(CPoint(side + listWidth, side - base.bottom / 2), content.Size());
+		const int buttonTop = side + content.Height(), right = m_pageRect.left + content.Width() - base.right * 9 / 4, step = button.Width() + side;
+		int left = right - button.Width();
+		for(CButton *item : {&m_apply, &m_cancel, &m_ok})
+		{
+			item->SetWindowPos(nullptr, left, buttonTop, button.Width(), button.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
+			left -= step;
+		}
+		CRect window(0, 0, right + side, buttonTop + button.Height() + side);
+		::AdjustWindowRectEx(window, GetStyle(), FALSE, GetExStyle());
+		SetWindowPos(nullptr, 0, 0, window.Width(), window.Height(), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		return;
+	}
 
 	// Высота ярлыков зависит от ширины: они могут лечь в несколько рядов
 	CRect tabs = content;
@@ -406,7 +445,8 @@ bool CPropertySheet::CreatePage(CPropertyPage &page)
 	page.m_creating = false;
 	if(created == nullptr)
 		return false;
-	::EnableThemeDialogTexture(created, ETDT_ENABLETAB);
+	if(!Listed())
+		::EnableThemeDialogTexture(created, ETDT_ENABLETAB);
 	::SetWindowPos(created, nullptr, m_pageRect.left, m_pageRect.top, m_pageRect.Width(), m_pageRect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
 	return true;
 }
@@ -439,12 +479,14 @@ bool CPropertySheet::ShowPage(int index)
 	}
 	const HWND focus = ::GetFocus();
 	m_active = index;
+	if(Listed() && m_list.GetCurSel() != index)
+		m_list.SetCurSel(index);
 	if(m_tabs.GetCurSel() != index)
 		m_tabs.SetCurSel(index);
 	page.SetWindowPos(&CWnd::wndTop, m_pageRect.left, m_pageRect.top, m_pageRect.Width(), m_pageRect.Height(), SWP_SHOWWINDOW | SWP_NOACTIVATE);
 	if(old != nullptr && old->m_hWnd != nullptr)
 		old->SetWindowPos(&CWnd::wndBottom, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-	if(focus == nullptr || focus != m_tabs.m_hWnd)
+	if(focus == nullptr || (focus != m_tabs.m_hWnd && focus != m_list.m_hWnd))
 	{
 		if(const HWND field = ::GetNextDlgTabItem(page.m_hWnd, nullptr, FALSE); field != nullptr)
 		{
@@ -497,6 +539,13 @@ BOOL CPropertySheet::OnCommand(WPARAM wParam, LPARAM lParam)
 {
 	if(CWnd::OnCommand(wParam, lParam))
 		return TRUE;
+	if(LOWORD(wParam) == ListID && HIWORD(wParam) == LBN_SELCHANGE)
+	{
+		// Страница может не отпустить: тогда список возвращается к ней
+		if(!ShowPage(m_list.GetCurSel()))
+			m_list.SetCurSel(m_active);
+		return TRUE;
+	}
 	if(HIWORD(wParam) != BN_CLICKED)
 		return FALSE;
 	switch(LOWORD(wParam))

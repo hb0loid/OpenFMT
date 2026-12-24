@@ -79,6 +79,7 @@ protected:
 	void CreateControls();
 	void ArrangeControls();
 	bool ShowPage(int index);
+	bool Listed() const { return GetPageCount() > 5; }  // много страниц: список слева вместо вкладок
 	bool CreatePage(CPropertyPage &page);
 	bool Apply();
 	void Cancel();
@@ -87,7 +88,8 @@ protected:
 	std::vector<CPropertyPage *> m_pages;
 	CString m_caption;
 	CWnd *m_parent = nullptr;
-	CTabCtrl m_tabs;
+	CTabCtrl m_tabs;     // со списком спрятан, но страницы и их названия всё равно в нём
+	CListBox m_list;
 	CButton m_ok, m_cancel, m_apply;
 	CSize m_pageSize{0, 0};  // в единицах диалога
 	CRect m_pageRect;

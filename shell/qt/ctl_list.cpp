@@ -312,7 +312,8 @@ public:
 			}
 			if(selected)
 				p.fillRect(rect, c.selection);
-			DrawLabel(p, rect.adjusted(3 - shift, 0, 0, 0), row.text, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_EXPANDTABS | DT_NOCLIP, !win.Enabled() ? c.muted : selected ? c.selectionText : given.text);
+			// В высоких строках и сбоку больше воздуха
+			DrawLabel(p, rect.adjusted((height > TextHeight() * 3 / 2 ? Scale(8) : 3) - shift, 0, 0, 0), row.text, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_EXPANDTABS | DT_NOCLIP, !win.Enabled() ? c.muted : selected ? c.selectionText : given.text);
 			if(focused && i == m_current && ShowCues())
 				PaintFocus(p, rect);
 		}

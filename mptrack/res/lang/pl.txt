@@ -7814,3 +7814,5 @@ Operator {} Level
 	Poziom operatora {}
 Value ({} to {}{}):
 	Wartość ({} do {}{}):
+to
+	do

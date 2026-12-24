@@ -806,6 +806,12 @@ bool FitCaption(HWND window, bool moveNeighbours, bool wrap)
 		const Space around = SpaceAround(window, parent, rect);
 		if(rect.top + height < around.bottom)
 		{
+			if(const auto style = ::GetWindowLongW(window, GWL_STYLE); KindOf(window) == Control::Label && (style & SS_CENTERIMAGE))
+			{
+				// Посередине рисуется только одна строка: две ставим вокруг прежней середины сами
+				::SetWindowLongW(window, GWL_STYLE, style & ~SS_CENTERIMAGE);
+				rect.top -= std::max(0, (height - static_cast<int>(rect.bottom - rect.top)) / 2);
+			}
 			rect.bottom = rect.top + height;
 			Place(window, rect);
 			return true;

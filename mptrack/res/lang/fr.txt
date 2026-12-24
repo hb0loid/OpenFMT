@@ -7806,3 +7806,5 @@ Operator {} Level
 	Niveau de l'opérateur {}
 Value ({} to {}{}):
 	Valeur ({} à {}{}) :
+to
+	à
