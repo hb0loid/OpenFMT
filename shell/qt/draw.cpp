@@ -620,11 +620,7 @@ int DrawTextIn(DrawContext &d, const wchar_t *source, int length, RECT &rect, UI
 				size_t start = from, fit = from;
 				for(size_t at = from; at < end;)
 				{
-					size_t next = at;
-					while(next < end && all[next] == L' ')
-						next++;
-					while(next < end && all[next] != L' ')
-						next++;
+					const size_t next = NextWord(all.data(), at, end);
 					if(fit > start && widthOf(all.substr(start, next - start)) > wide)
 					{
 						lines.push_back({std::wstring(all.substr(start, fit - start)), static_cast<int>(start)});

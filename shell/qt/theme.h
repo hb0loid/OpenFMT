@@ -25,6 +25,8 @@ const Palette &Colors();
 
 // Текст. Флаги — как у DrawText (DT_LEFT, DT_CENTER, DT_VCENTER, DT_WORDBREAK, DT_END_ELLIPSIS, DT_NOPREFIX…)
 void DrawLabel(QPainter &p, const QRect &rect, const std::wstring &text, UINT flags, const QColor &color);
+// Где кончается следующий неделимый кусок строки (с пробелами перед ним): слово, а в японском и китайском — знак
+size_t NextWord(const wchar_t *text, size_t at, size_t end);
 QSize LabelSize(HFONT font, const std::wstring &text, UINT flags, int width = 0);
 bool ShowCues();            // подчёркивать буквы и рамку фокуса
 void SetCues(bool show);

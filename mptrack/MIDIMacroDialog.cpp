@@ -122,9 +122,14 @@ BOOL CMidiMacroSetup::OnInitDialog()
 
 	UpdateDialog();
 
-	auto ScalePixels = [&](auto x) { return HighDPISupport::ScalePixels(x, m_hWnd); };
-	int offsetx = ScalePixels(19), offsety = ScalePixels(30), separatorx = ScalePixels(4), separatory = ScalePixels(2);
-	int height = ScalePixels(18), widthMacro = ScalePixels(30), widthVal = ScalePixels(179), widthType = ScalePixels(135), widthBtn = ScalePixels(70);
+	// Рамка вокруг строк следует за шрифтом диалога, а он растёт не ровно во столько раз, во сколько разрешение экрана.
+	// Числа даны в точках при 100 % (6 x 13 точек на 4 x 8 единиц диалога)
+	CRect units(0, 0, 4 * 256, 8 * 256);
+	::MapDialogRect(m_hWnd, units);
+	auto ScaleX = [&](int x) { return MulDiv(x, units.right, 6 * 256); };
+	auto ScaleY = [&](int y) { return MulDiv(y, units.bottom, 13 * 256); };
+	const int offsetx = ScaleX(19), offsety = ScaleY(30), separatorx = ScaleX(4), separatory = ScaleY(2);
+	const int height = ScaleY(18), widthMacro = ScaleX(30), widthVal = ScaleX(179), widthType = ScaleX(135), widthBtn = ScaleX(70);
 
 	for(UINT m = 0; m < kSFxMacros; m++)
 	{

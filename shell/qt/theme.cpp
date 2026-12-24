@@ -381,6 +381,22 @@ void SetCues(bool show)
 /////////////////////////////////////////////////////////////////////////////
 // Text
 
+size_t NextWord(const wchar_t *text, size_t at, size_t end)
+{
+	const auto wide = [](wchar_t c) { return (c >= 0x2E80 && c < 0xA000) || (c >= 0xF900 && c < 0xFB00) || (c >= 0xFF00 && c < 0xFFF0); };
+	// Эти знаки строку не начинают (точки, закрывающие скобки, малая кана) и не заканчивают (открывающие скобки)
+	constexpr std::wstring_view notFirst = L"\u3001\u3002\uFF0C\uFF0E\uFF01\uFF1F\uFF1A\uFF1B\uFF09\uFF3D\u300D\u300F\u3011\u30FC\u30FB\u3005"
+		L"\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u30A1\u30A3\u30A5\u30A7\u30A9\u30C3\u30E3\u30E5\u30E7.,:;!?)]}%";
+	constexpr std::wstring_view notLast = L"\uFF08\uFF3B\u300C\u300E\u3010([{";
+	while(at < end && text[at] == L' ')
+		at++;
+	if(at < end)
+		at++;
+	while(at < end && text[at] != L' ' && !((wide(text[at - 1]) || wide(text[at])) && notFirst.find(text[at]) == notFirst.npos && notLast.find(text[at - 1]) == notLast.npos))
+		at++;
+	return at;
+}
+
 QSize LabelSize(HFONT font, const std::wstring &text, UINT flags, int width)
 {
 	const HDC dc = MeasureDC();
@@ -497,12 +513,7 @@ void DrawLabel(QPainter &p, const QRect &rect, const std::wstring &source, UINT 
 				qsizetype start = from, fit = from;
 				for(qsizetype at = from; at < end;)
 				{
-					// Слово вместе с пробелами перед ним
-					qsizetype next = at;
-					while(next < end && text[next] == QLatin1Char(' '))
-						next++;
-					while(next < end && text[next] != QLatin1Char(' '))
-						next++;
+					const auto next = static_cast<qsizetype>(NextWord(reinterpret_cast<const wchar_t *>(text.utf16()), at, end));
 					if(fit > start && layout.Width(text.mid(start, next - start)) > rect.width())
 					{
 						list.push_back({text.mid(start, fit - start), start});

@@ -201,6 +201,8 @@ def generate(mode, env):
     rc = os.path.join(ROOT, 'mptrack', 'mptrack.rc')
     rc_flags = '/DVER_ARCHNAME=\\"amd64\\"'
     rc_deps = [os.path.join(ROOT, 'mptrack', 'res', 'MPTRACK.RC2'), os.path.join(ROOT, 'mptrack', 'resource.h')]
+    # Словари, картинки и прочее, что лежит внутри ресурсов
+    rc_deps += [os.path.join(d, f) for d, _, names in os.walk(os.path.join(ROOT, 'mptrack', 'res')) for f in sorted(names) if f.lower() != 'mptrack.rc2']
     lines += [f'build {esc(res)}: rc {esc(rc)} | {" ".join(esc(d) for d in rc_deps)}', f'  extra = {rc_flags}']
     lib_dir = os.path.join(LIBS, 'build', 'lib', 'vs2022win10', 'x86_64', 'Release')
     libs = [os.path.join(lib_dir, f'openmpt-{n}.lib') for n in 'ancient flac lhasa minizip ogg opus opusenc opusfile portaudio rtaudio rtmidi vorbis zlib'.split()]
