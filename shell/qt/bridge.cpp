@@ -19,6 +19,7 @@
 #pragma warning(push)
 #pragma warning(disable : 4091)
 #include <DbgHelp.h>
+#include <ShlObj.h>
 #pragma warning(pop)
 
 namespace qs
@@ -39,7 +40,7 @@ struct Request
 	wchar_t text[64];
 };
 
-enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate, OpNativeKey, OpStale };
+enum Op : quint32 { OpTree = 1, OpSend, OpPost, OpMouse, OpKey, OpWheel, OpPicture, OpState, OpActivate, OpNativeKey, OpStale, OpDrop, OpActive };
 
 BYTE *memory = nullptr;
 
@@ -211,6 +212,41 @@ LRESULT Stale(Win *win)
 	return copy(1);
 }
 
+// Файл, брошенный из другой программы: тем же путём, что у Windows, через приёмник настоящего окна
+LRESULT Drop(const Request &request)
+{
+	const Win *top = W(reinterpret_cast<HWND>(request.wnd));
+	auto *target = top && top->Native() ? static_cast<IDropTarget *>(::GetPropW(top->Native(), L"OleDropTargetInterface")) : nullptr;
+	const auto *path = reinterpret_cast<const wchar_t *>(memory + sizeof(Request));
+	PIDLIST_ABSOLUTE item = nullptr;
+	IDataObject *data = nullptr;
+	if(!target || FAILED(::SHParseDisplayName(path, nullptr, &item, 0, nullptr)))
+		return -1;
+	PCIDLIST_ABSOLUTE items[] = {item};
+	::SHCreateDataObject(nullptr, 1, items, nullptr, IID_IDataObject, reinterpret_cast<void **>(&data));
+	::CoTaskMemFree(item);
+	if(!data)
+		return -2;
+	const POINTL point{request.x, request.y};
+	G().cursor = {request.x, request.y};
+	DWORD effect = DROPEFFECT_COPY | DROPEFFECT_LINK | DROPEFFECT_MOVE;
+	target->AddRef();
+	target->DragEnter(data, MK_LBUTTON, point, &effect);
+	effect = DROPEFFECT_COPY | DROPEFFECT_LINK | DROPEFFECT_MOVE;
+	target->DragOver(MK_LBUTTON, point, &effect);
+	if(effect)
+	{
+		effect = DROPEFFECT_COPY | DROPEFFECT_LINK | DROPEFFECT_MOVE;
+		target->Drop(data, 0, point, &effect);
+	} else
+	{
+		target->DragLeave();
+	}
+	target->Release();
+	data->Release();
+	return static_cast<LRESULT>(effect);
+}
+
 LRESULT Run(Request &request)
 {
 	const Depth depth;
@@ -238,6 +274,8 @@ LRESULT Run(Request &request)
 	case OpWheel: Wheel(request); return 0;
 	case OpNativeKey: NativeKey(request); return 0;
 	case OpStale: return Stale(W(reinterpret_cast<HWND>(request.wnd)));
+	case OpDrop: return Drop(request);
+	case OpActive: Activate(W(reinterpret_cast<HWND>(request.wnd)), false, false); return 0;  // 0 — ушли в другую программу
 	case OpPicture:
 	{
 		QWidget *widget = nullptr;

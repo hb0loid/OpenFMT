@@ -109,7 +109,9 @@ GivenColors AskColors(const Win &win, UINT message)
 	::SetTextColor(dc, ::GetSysColor(COLOR_WINDOWTEXT));
 	::SetBkColor(dc, ::GetSysColor(field ? COLOR_WINDOW : COLOR_3DFACE));
 	::SetBkMode(dc, OPAQUE);
-	const auto brush = win.parent ? reinterpret_cast<HBRUSH>(Send(win.parent, message, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(win.hwnd))) : nullptr;
+	// Тёмная тема своих цветов у окон не спрашивает: они подобраны под светлую
+	const auto ask = [&] { return Colors().dark ? QS_DefWindowProc(win.parent->hwnd, message, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(win.hwnd)) : Send(win.parent, message, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(win.hwnd)); };
+	const auto brush = win.parent ? reinterpret_cast<HBRUSH>(ask()) : nullptr;
 	GivenColors colors;
 	colors.text = ColorOf(::GetTextColor(dc));
 	colors.back = ColorOf(::GetBkColor(dc));
