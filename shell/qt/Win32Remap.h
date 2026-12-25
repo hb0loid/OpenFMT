@@ -170,6 +170,7 @@ BOOL WINAPI QS_TrackPopupMenu(HMENU menu, UINT flags, int x, int y, int reserved
 BOOL WINAPI QS_TrackPopupMenuEx(HMENU menu, UINT flags, int x, int y, HWND wnd, LPTPMPARAMS params);
 BOOL WINAPI QS_GetMenuBarInfo(HWND wnd, LONG object, LONG item, PMENUBARINFO info);
 BOOL WINAPI QS_GetMenuItemRect(HWND wnd, HMENU menu, UINT item, LPRECT rect);
+BOOL WINAPI QS_SetMenuItemInfo(HMENU menu, UINT item, BOOL byPosition, LPCMENUITEMINFOW info);
 
 // мышь и прочее
 BOOL WINAPI QS_TrackMouseEvent(LPTRACKMOUSEEVENT track);
@@ -754,6 +755,8 @@ void WINAPI QS_DrawToolButton(HDC dc, const RECT *rect, BOOL enabled, BOOL hot, 
 #define GetMenuBarInfo QS_GetMenuBarInfo
 #undef GetMenuItemRect
 #define GetMenuItemRect QS_GetMenuItemRect
+#undef SetMenuItemInfo
+#define SetMenuItemInfo QS_SetMenuItemInfo
 
 // мышь и прочее
 #undef TrackMouseEvent

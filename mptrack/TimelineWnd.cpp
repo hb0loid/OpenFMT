@@ -101,6 +101,7 @@ void CTimelineWnd::TabHidden()
 	StopRecording();
 	PreviewOff();
 	ReleaseKeys();
+	SetMetering(false);
 }
 
 
@@ -169,6 +170,7 @@ void CTimelineWnd::OnDestroy()
 {
 	PreviewOff();
 	ReleaseKeys();
+	SetMetering(false);
 	if(auto &sndFile = m_doc.GetSoundFile(); std::exchange(sndFile.m_timelineRecordEnd, 0))
 	{
 		CriticalSection cs;
@@ -512,12 +514,51 @@ void CTimelineWnd::FinishEdit()
 }
 
 
-void CTimelineWnd::Restore(std::vector<Timeline::Data> &from, std::vector<Timeline::Data> &to)
+// Сэмплы песни и отложенные меняются местами, поэтому отмена и повтор — одно и то же действие.
+void CTimelineWnd::SwapSamples(std::vector<std::shared_ptr<StoredSample>> &samples)
+{
+	if(samples.empty())
+		return;
+	auto &sndFile = m_doc.GetSoundFile();
+	for(auto &stored : samples)
+	{
+		{
+			CriticalSection cs;
+			for(SAMPLEINDEX i = 1; i <= sndFile.GetNumSamples() && sndFile.GetSample(std::min(stored->index, sndFile.GetNumSamples())).samplev() != stored->expected; i++)
+				if(sndFile.GetSample(i).samplev() == stored->expected)
+					stored->index = i;
+			if(stored->index > sndFile.GetNumSamples())
+				continue;
+			auto &sample = sndFile.GetSample(stored->index);
+			for(auto &chn : sndFile.m_PlayState.Chn)
+			{
+				if(chn.pModSample != &sample && chn.pCurrentSample != sample.samplev())
+					continue;
+				chn.nLength = 0;
+				chn.pCurrentSample = nullptr;
+			}
+			std::swap(sample, stored->sample);
+			std::string name = sndFile.m_szNames[stored->index];
+			sndFile.m_szNames[stored->index] = stored->name;
+			stored->name = std::move(name);
+			stored->expected = sample.samplev();
+			sndFile.TimelineSamplesChanged();
+		}
+		// Правки сэмпла помнят его прежние отсчёты.
+		m_doc.GetSampleUndo().ClearUndo(stored->index);
+		m_doc.UpdateAllViews(nullptr, SampleHint(stored->index).Info().Data().Names());
+	}
+}
+
+
+void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 {
 	if(from.empty() || m_drag != Drag::None)
 		return;
 	m_transposed = 0;
 	to.push_back(Data());
+	to.back().samples = std::move(from.back().samples);
+	SwapSamples(to.back().samples);
 	const Timeline::Song was = Data().song;
 	{
 		CriticalSection cs;
@@ -1287,7 +1328,11 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 		}
 	} done{*this};
 	if(!IsWindowVisible())
+	{
+		SetMetering(false);
 		return 0;
+	}
+	UpdateLevels();
 	if(m_rebuildIn > 0 && m_drag == Drag::None && --m_rebuildIn == 0)
 		Rebuild();
 	if(const uint32 state = RenderState(); state != m_renderState)
@@ -1435,6 +1480,7 @@ void CTimelineWnd::OnPaint()
 	mem.BitBlt(paint.left, paint.top, paint.Width(), paint.Height(), &m_layerDC, paint.left, paint.top, SRCCOPY);
 
 	DrawTime(mem);
+	DrawLevels(mem);
 	const CRect ruler = Ruler(), tracks = Tracks();
 	const auto cursorLine = [&](double beat, COLORREF color)
 	{
@@ -1572,6 +1618,31 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 
 	{
 		Clip clip(dc, CRect(ruler.left, Marks().top, ruler.right, tracks.bottom));
+		// Такты через один чуть светлее, дорожка выделенных сегментов — ещё немного.
+		const auto shade = [&](int top, int bottom, bool chosen)
+		{
+			top = std::max(top, static_cast<int>(tracks.top));
+			bottom = std::min(bottom, static_cast<int>(tracks.bottom));
+			if(top >= bottom)
+				return;
+			if(chosen)
+				dc.FillSolidRect(tracks.left, top, tracks.Width(), bottom - top, RGB(29, 32, 38));
+			if(barBeats * m_pxPerBeat < S(16))
+				return;
+			for(const auto &mark : bars)
+			{
+				if(mark.number % 2)
+					continue;
+				const double next = &mark == &bars.back() ? mark.beat + barBeats : (&mark)[1].beat;
+				const int left = std::max(BeatX(mark.beat), static_cast<int>(tracks.left)), right = std::min(BeatX(next), static_cast<int>(tracks.right));
+				if(left < right)
+					dc.FillSolidRect(left, top, right - left, bottom - top, chosen ? RGB(33, 36, 43) : RGB(26, 28, 33));
+			}
+		};
+		shade(tracks.top, tracks.bottom, false);
+		for(int t = 0; t < TrackCount(); t++)
+			if(TrackSelected(t))
+				shade(tracks.top + t * TrackHeight() - m_scrollY, tracks.top + (t + 1) * TrackHeight() - m_scrollY, true);
 		for(int t = 0; t < TrackCount(); t++)
 		{
 			const int y = tracks.top + t * TrackHeight() - m_scrollY;
@@ -1581,7 +1652,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 		const double row = 1.0 / std::max(sndFile.m_nDefaultRowsPerBeat, ROWINDEX(1)), step = m_snap > 1 ? m_snap / Beat : row;
 		if(step < 1 && step * m_pxPerBeat >= S(12))
 			for(double i = std::floor(std::max(0.0, from) / step); i * step <= to; i += 1)
-				dc.FillSolidRect(BeatX(i * step), patterns.top, 1, tracks.bottom - patterns.top, RGB(33, 36, 43));
+				dc.FillSolidRect(BeatX(i * step), patterns.top, 1, tracks.bottom - patterns.top, RGB(35, 38, 45));
 		if(m_pxPerBeat >= S(7))
 			for(double b = std::max(0.0, std::floor(from)); b <= to; b += 1)
 				dc.FillSolidRect(BeatX(b), patterns.top, 1, tracks.bottom - patterns.top, Line);
@@ -1658,7 +1729,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			if(r.right < tracks.left || r.left > tracks.right || r.bottom <= tracks.top || r.top >= tracks.bottom)
 				continue;
 			Clip inner(dc, CRect(std::max(r.left, tracks.left), std::max(r.top, tracks.top), r.right, std::min(r.bottom, tracks.bottom)));
-			const COLORREF color = PartColor(part);
+			const COLORREF color = ClipColor(c);
 			const bool heard = part.IsGraph() ? !data.tracks[c.track].mute : data.IsAudible(c.track), audible = heard && !c.mute, selected = m_clips.count(i) != 0;
 			const COLORREF body = Mix(color, Back, audible ? (selected ? 48 : 32) : 14), head = Mix(color, Back, audible ? 72 : 26);
 			Fill(dc, r, body);
@@ -1727,6 +1798,9 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			{
 				Clip top(dc, CRect(r.left, r.top, r.right, r.top + title));
 				Fill(dc, r, head);
+				// Блик по верхнему краю.
+				if(r.Width() > S(8))
+					dc.FillSolidRect(r.left + 2, r.top, r.Width() - 4, 1, Mix(head, White, audible ? 78 : 90));
 			}
 			const auto links = std::count_if(data.clips.begin(), data.clips.end(), [&](const auto &o) { return o.part == c.part; });
 			CString name = part.name.empty() ? PartName(part) : mpt::ToCString(mpt::Charset::UTF8, part.name);
@@ -1814,10 +1888,10 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			const bool audible = data.IsAudible(c.track);
 			const auto &a = data.parts[from.part], &b = data.parts[c.part];
 			Clip inner(dc, box);
-			dc.FillSolidRect(box, Mix(PartColor(b), Back, audible ? 24 : 12));
+			dc.FillSolidRect(box, Mix(ClipColor(c), Back, audible ? 24 : 12));
 			const CRect wave(box.left, r.top + S(15), box.right, r.bottom - 1);
-			DrawWave(dc, wave, a, from, [&](int x) { return XBeat(x) * Beat - from.start; }, Mix(PartColor(a), Back, audible ? 60 : 30));
-			DrawWave(dc, wave, b, c, [&](int x) { return XBeat(x) * Beat - c.start; }, audible ? Mix(PartColor(b), RGB(255, 255, 255), 70) : Mix(PartColor(b), Back, 45));
+			DrawWave(dc, wave, a, from, [&](int x) { return XBeat(x) * Beat - from.start; }, Mix(ClipColor(from), Back, audible ? 60 : 30));
+			DrawWave(dc, wave, b, c, [&](int x) { return XBeat(x) * Beat - c.start; }, audible ? Mix(ClipColor(c), RGB(255, 255, 255), 70) : Mix(ClipColor(c), Back, 45));
 			const auto other = CrossfadeOf(from);
 			for(int x = box.left; x < box.right && wave.Height() >= S(12); x++)
 			{
@@ -1830,8 +1904,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 		const int end = BeatX(m_songEnd);
 		if(end < ruler.right)
 		{
-			for(int x = std::max<int>(end, ruler.left); x < ruler.right; x += 3)
-				dc.FillSolidRect(x, patterns.top, 1, tracks.bottom - patterns.top, RGB(12, 13, 16));
+			Shade(dc, CRect(std::max<int>(end, ruler.left), patterns.top, ruler.right, tracks.bottom), 120);
 			dc.FillSolidRect(end, ruler.top, 2, tracks.bottom - ruler.top, RGB(214, 96, 84));
 			dc.FillSolidRect(EndFlag(), RGB(214, 96, 84));
 			DrawName(dc, EndText(), EndFlag(), RGB(20, 12, 12), DT_CENTER);
@@ -1879,8 +1952,7 @@ void CTimelineWnd::DrawTimeGrid(CDC &dc, const CRect &area, int bottom)
 			lastLabel = x;
 		}
 	}
-	for(int x = std::max<int>(end, area.left); x < area.right; x += 3)
-		dc.FillSolidRect(x, area.top, 1, bottom - area.top, RGB(12, 13, 16));
+	Shade(dc, CRect(std::max<int>(end, area.left), area.top, area.right, bottom), 120);
 	dc.FillSolidRect(end, ruler.top, 2, bottom - ruler.top, RGB(214, 96, 84));
 }
 
@@ -3050,6 +3122,18 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	menu.AppendMenu(MF_STRING, 11, _T("Split at &Cursor\tS"));
 	menu.AppendMenu(MF_STRING, 12, _T("Start at Cursor\t["));
 	menu.AppendMenu(MF_STRING, 13, _T("End at Cursor\t]"));
+	if(PartSample(data.parts[partIndex]))
+	{
+		CMenu split;
+		split.CreatePopupMenu();
+		split.AppendMenu(MF_STRING, 20, _T("At &Silence, Removing It"));
+		split.AppendMenu(MF_SEPARATOR);
+		split.AppendMenu(MF_STRING, 21, _T("At &Loud Hits Only"));
+		split.AppendMenu(MF_STRING, 22, _T("At &Hits"));
+		split.AppendMenu(MF_STRING, 23, _T("At &Quiet Hits Too"));
+		menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(split.Detach()), _T("Split b&y Sound"));
+	}
+	menu.AppendMenu(MF_STRING, 24, _T("&Align to the Grid"));
 	menu.AppendMenu(MF_STRING | (data.clips[index].mute ? MF_CHECKED : 0), 18, _T("Mu&te\tU"));
 	menu.AppendMenu(MF_STRING, 4, _T("&Rename..."));
 	if(graph)
@@ -3069,6 +3153,8 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 		if(normalized)
 			text.AppendFormat(_T("\t%+.1f dB"), 20 * std::log10(data.clips[index].boost));
 		menu.AppendMenu(MF_STRING | (normalized ? MF_CHECKED : 0), 17, text);
+		menu.AppendMenu(MF_STRING | (CanGlue() ? 0 : MF_GRAYED), 25, m_clips.size() > 1 ? _T("G&lue into a New Sample\tJ") : _T("Render to a New Samp&le\tJ"));
+		menu.AppendMenu(MF_STRING, 26, _T("Remove Unused Audio &from Song..."));
 	}
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | (m_clips.size() < 2 ? MF_GRAYED : 0), 14, _T("&Group\tCtrl+G"));
@@ -3091,6 +3177,13 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	case 17: NormalizeClips(!normalized); break;
 	case 18: MuteClips(); break;
 	case 19: DeleteAndClose(); break;
+	case 20: SplitBySound(0); break;
+	case 21: SplitBySound(1); break;
+	case 22: SplitBySound(2); break;
+	case 23: SplitBySound(3); break;
+	case 24: AlignClips(); break;
+	case 25: GlueClips(); break;
+	case 26: TrimSamples(); break;
 	case 4:
 		{
 			CInputDlg dlg(this, _T("Segment name:"), mpt::ToCString(mpt::Charset::UTF8, Data().parts[partIndex].name), 200);
@@ -3192,6 +3285,35 @@ void CTimelineWnd::DrawEffects(CDC &dc)
 }
 
 
+// Кружок цвета для меню; слева точка у выбранного.
+static HBITMAP ColorIcon(CSize size, int left, bool selected, COLORREF color)
+{
+	BITMAPINFO info{};
+	info.bmiHeader.biSize = sizeof(info.bmiHeader);
+	info.bmiHeader.biWidth = size.cx;
+	info.bmiHeader.biHeight = -size.cy;
+	info.bmiHeader.biPlanes = 1;
+	info.bmiHeader.biBitCount = 32;
+	uint32 *pixels = nullptr;
+	const HBITMAP bitmap = ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, reinterpret_cast<void **>(&pixels), nullptr, 0);
+	if(!bitmap || !pixels)
+		return bitmap;
+	const double middle = (size.cy - 1) / 2.0, radius = size.cy / 2.0 - 1;
+	for(int y = 0; y < size.cy; y++)
+	{
+		for(int x = 0; x < size.cx; x++)
+		{
+			const auto disc = [&](double cx, double r) { return std::clamp(r + 0.5 - std::hypot(x - cx, y - middle), 0.0, 1.0); };
+			const double dot = selected ? disc(left / 2.0 - 1, size.cy / 6.0) : 0.0, a = std::max(disc(left + radius, radius), dot);
+			const COLORREF c = dot > 0 ? RGB(150, 160, 180) : color;
+			const auto part = [a](BYTE v) { return static_cast<uint32>(std::lround(v * a)); };
+			pixels[y * size.cx + x] = static_cast<uint32>(std::lround(a * 255)) << 24 | part(GetRValue(c)) << 16 | part(GetGValue(c)) << 8 | part(GetBValue(c));
+		}
+	}
+	return bitmap;
+}
+
+
 void CTimelineWnd::TrackMenu(int track, CPoint point)
 {
 	const bool exists = track < static_cast<int>(Data().tracks.size());
@@ -3223,11 +3345,43 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING, 9, _T("E&ffects..."));
 	menu.AppendMenu(MF_STRING, 3, _T("&Rename Track..."));
+	// Цвет дорожки: им красятся все её сегменты.
+	static constexpr struct { const TCHAR *name; COLORREF color; } Colors[] = {
+		{_T("Red"), RGB(224, 96, 92)}, {_T("Orange"), RGB(230, 148, 72)}, {_T("Yellow"), RGB(218, 194, 84)}, {_T("Green"), RGB(98, 188, 112)},
+		{_T("Turquoise"), RGB(72, 188, 184)}, {_T("Blue"), RGB(88, 142, 226)}, {_T("Purple"), RGB(158, 118, 222)}, {_T("Pink"), RGB(224, 118, 178)}, {_T("Grey"), RGB(142, 148, 160)}};
+	const uint32 color = exists ? Data().tracks[track].color : 0;
+	CMenu colors;
+	colors.CreatePopupMenu();
+	colors.AppendMenu(MF_STRING | (color ? 0 : MF_CHECKED), 500, _T("By Instrument"));
+	std::vector<HBITMAP> icons;
+	for(size_t i = 0; i < std::size(Colors); i++)
+	{
+		const UINT id = 501 + static_cast<UINT>(i);
+		const bool selected = color && (color & 0xFFFFFF) == Colors[i].color;
+		colors.AppendMenu(MF_STRING | (selected ? MF_CHECKED : 0), id, Colors[i].name);
+		icons.push_back(ColorIcon(CSize(S(26), S(14)), S(12), selected, Colors[i].color));
+		MENUITEMINFO info{sizeof(info)};
+		info.fMask = MIIM_BITMAP;
+		info.hbmpItem = icons.back();
+		::SetMenuItemInfo(colors, id, FALSE, &info);
+	}
+	menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(colors.m_hMenu), _T("C&olour"));
 	menu.AppendMenu(MF_STRING | (exists && Data().tracks.size() < Timeline::MaxTracks ? 0 : MF_GRAYED), 10, _T("D&uplicate Track"));
 	menu.AppendMenu(MF_STRING | (exists ? 0 : MF_GRAYED), 4, _T("&Delete Track"));
 	const CPoint at = ScreenPos(point);
 	const double beat = point.x < Tracks().left ? m_playFrom : XBeat(point.x);
 	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
+	for(const HBITMAP icon : icons)
+		::DeleteObject(icon);
+	if(id >= 500 && id <= 500 + static_cast<int>(std::size(Colors)))
+	{
+		Change([&](Timeline::Data &d)
+		{
+			EnsureTracks(d, track + 1);
+			d.tracks[track].color = id == 500 ? 0 : 0x01000000 | Colors[id - 501].color;
+		});
+		return;
+	}
 	if(id >= 20000)
 		return CreatePattern(track, beat, static_cast<PATTERNINDEX>(id - 20000));
 	if(id >= 1000)
@@ -3406,6 +3560,7 @@ bool CTimelineWnd::OnKey(UINT key)
 		shift ? ZoomToSelection() : ZoomToFit(OverEditor());
 		return true;
 	case 'U': MuteClips(); return true;
+	case 'J': GlueClips(); return true;
 	case 'S':
 		// Слайд — для нот: выделенных или когда мышь над ними.
 		if(!IsNotes() || (m_notes.empty() && !OverEditor()))
@@ -4087,6 +4242,14 @@ CString CTimelineWnd::PartName(const Timeline::Part &part) const
 	if(name.IsEmpty())
 		name = Lang::Tr(MPT_CFORMAT("Sample {}")(part.target.index));
 	return name;
+}
+
+
+COLORREF CTimelineWnd::ClipColor(const Timeline::Clip &clip) const
+{
+	const auto &data = Data();
+	const uint32 own = clip.track < data.tracks.size() ? data.tracks[clip.track].color : 0;
+	return own ? own & 0xFFFFFF : PartColor(data.parts[clip.part]);
 }
 
 

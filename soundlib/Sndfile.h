@@ -729,6 +729,9 @@ public:
 	// Растяжения высокого качества: что нужно песне сейчас. rows — если уже посчитаны.
 	void UpdateTimelineRenders(const std::vector<Timeline::RowPos> *rows = nullptr);
 	void TimelineSamplesChanged() { m_timelineRendersDirty = true; }
+	// Звук сегментов с сэмплами с их громкостью, фейдами и растяжением, но без дорожек и эффектов: каналы вперемежку, полная шкала — 1.
+	// from и to — тики. false — памяти не хватило или звука нет.
+	bool MixTimelineAudio(const std::vector<size_t> &clips, const std::vector<Timeline::RowPos> &rows, int32 from, int32 to, uint32 rate, int channels, std::vector<float> &out);
 	// Готовность 0..1; больше 1 — сегмент играет обычным способом, меньше 0 — ему это не нужно.
 	float TimelineRenderProgress(const Timeline::Clip &clip) const;
 	// Готовность всех, 1 — ждать нечего.
@@ -738,6 +741,9 @@ protected:
 	std::array<uint16, MAX_MIXPLUGINS> m_timelineSynthTrack{};  // дорожка (с единицы), на которой играет синт-плагин; 0 — ни на одной или на нескольких
 	std::vector<std::pair<float, float>> m_timelineGains;  // громкость и панорама дорожек, уже отданные синтам
 	bool m_timelineTrackGain = false;
+	// Чей уровень показывает выход слота (дорожка с единицы) и у каких дорожек он меряется после эффектов, а не по голосам.
+	std::array<uint16, MAX_MIXPLUGINS> m_timelineMeters{};
+	std::bitset<256> m_timelineMetered;
 	uint32 m_timelineOutputsIn = 0;  // через сколько отсчётов пересчитать
 	std::vector<Timeline::Voice> m_timelineVoices;
 	std::vector<std::shared_ptr<Timeline::Stretcher>> m_timelineTails;  // голоса ещё затихают из этих буферов

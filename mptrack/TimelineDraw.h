@@ -34,6 +34,21 @@ inline void Frame(CDC &dc, const CRect &r, COLORREF color, int width = 1)
 	dc.FillSolidRect(r.right - width, r.top, width, r.Height(), color);
 }
 
+// Ровное затемнение поверх нарисованного.
+inline void Shade(CDC &dc, CRect r, BYTE strength)
+{
+	if(r.Width() <= 0 || r.Height() <= 0)
+		return;
+	CDC source;
+	CBitmap dot;
+	source.CreateCompatibleDC(&dc);
+	dot.CreateCompatibleBitmap(&dc, 1, 1);
+	const HGDIOBJ old = ::SelectObject(source.m_hDC, dot.m_hObject);
+	source.FillSolidRect(0, 0, 1, 1, RGB(6, 7, 9));
+	dc.AlphaBlend(r.left, r.top, r.Width(), r.Height(), &source, 0, 0, 1, 1, BLENDFUNCTION{AC_SRC_OVER, 0, strength, 0});
+	::SelectObject(source.m_hDC, old);
+}
+
 // Прямоугольник со срезанными углами: дёшево и чётко при любом размере.
 inline void Fill(CDC &dc, const CRect &r, COLORREF color)
 {

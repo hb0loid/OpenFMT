@@ -476,6 +476,12 @@ void PaintFocus(QPainter &p, const QRect &rect)
 namespace
 {
 
+// Картинка пункта шире обычного значка: на сколько отодвинуть подписи всего меню
+int IconExtra(const QStyleOptionMenuItem &item)
+{
+	return std::max(0, item.maxIconWidth - Scale(4) - Scale(16));
+}
+
 class Style : public QProxyStyle
 {
 public:
@@ -489,7 +495,7 @@ public:
 		case PM_MenuHMargin: return 0;
 		case PM_MenuVMargin: return Scale(3);
 		case PM_MenuBarItemSpacing: case PM_MenuBarHMargin: case PM_MenuBarVMargin: case PM_MenuBarPanelWidth: return 0;
-		case PM_SmallIconSize: return Scale(16);
+		case PM_SmallIconSize: return std::max(Scale(16), qobject_cast<const QMenu *>(widget) ? widget->property("qsIconWidth").toInt() : 0);
 		case PM_SubMenuOverlap: return -1;
 		case PM_LayoutHorizontalSpacing: return -1;
 		case PM_ToolTipLabelFrameWidth: return 1;
@@ -539,7 +545,7 @@ public:
 			int width = metrics.size(Qt::TextSingleLine | Qt::TextShowMnemonic, tab >= 0 ? item->text.left(tab) : item->text).width();
 			if(tab >= 0 || item->reservedShortcutWidth > 0)
 				width += Scale(24) + (tab >= 0 ? metrics.horizontalAdvance(item->text.mid(tab + 1)) : item->reservedShortcutWidth);
-			return QSize(width + Scale(28) + Scale(24), std::max(metrics.height() + Scale(8), Scale(22)));
+			return QSize(width + Scale(28) + IconExtra(*item) + Scale(24), std::max(metrics.height() + Scale(8), Scale(22)));
 		}
 		if(type == CT_MenuBarItem)
 		{
@@ -581,11 +587,12 @@ public:
 			if(selected)
 				FillPanel(*p, rect.adjusted(Scale(2), 0, -Scale(2), 0), enabled ? c.selection : Mix(c.face, c.selection, 40), QColor(), 3);
 			const QColor text = !enabled ? c.muted : selected ? c.selectionText : SysColor(COLOR_MENUTEXT);
-			const QRect gutter(rect.x() + Scale(3), rect.y(), Scale(22), rect.height());
+			const int extra = IconExtra(*item);
+			const QRect gutter(rect.x() + Scale(3), rect.y(), Scale(22) + extra, rect.height());
 			if(item->checked)
 			{
 				if(!item->icon.isNull())
-					FillPanel(*p, QRect(0, 0, Scale(20), Scale(20)).translated(gutter.center() - QPoint(Scale(10), Scale(10))), Mix(c.face, c.accent, 35), c.accent, 2);
+					FillPanel(*p, QRect(0, 0, Scale(20) + extra, Scale(20)).translated(gutter.center() - QPoint((Scale(20) + extra) / 2, Scale(10))), Mix(c.face, c.accent, 35), c.accent, 2);
 				else if(item->checkType == QStyleOptionMenuItem::Exclusive)
 				{
 					p->save();
@@ -608,12 +615,12 @@ public:
 			if(!item->icon.isNull())
 			{
 				const int size = Scale(16);
-				const QPixmap pixmap = item->icon.pixmap(QSize(size, size), enabled ? QIcon::Normal : QIcon::Disabled);
+				const QPixmap pixmap = item->icon.pixmap(QSize(size + extra, size), enabled ? QIcon::Normal : QIcon::Disabled);
 				p->drawPixmap(gutter.center() - QPoint(pixmap.width() / 2, pixmap.height() / 2), pixmap);
 			}
 			p->setFont(item->font);
 			p->setPen(text);
-			const QRect label = rect.adjusted(Scale(28), 0, -Scale(20), 0);
+			const QRect label = rect.adjusted(Scale(28) + extra, 0, -Scale(20), 0);
 			const qsizetype tab = item->text.indexOf(QLatin1Char('\t'));
 			const int flags = Qt::AlignVCenter | Qt::TextSingleLine | (ShowCues() ? Qt::TextShowMnemonic : (Qt::TextShowMnemonic | Qt::TextHideMnemonic));
 			p->drawText(label, flags | Qt::AlignLeft, tab >= 0 ? item->text.left(tab) : item->text);

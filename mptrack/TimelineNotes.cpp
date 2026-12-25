@@ -673,7 +673,7 @@ CRect CTimelineWnd::TrackRect(int track, TrackPart part) const
 {
 	const int all = TrackHeight(), y = Tracks().top + track * all - m_scrollY, right = HeaderWidth();
 	// На низкой дорожке кнопки стоят посередине, а громкость и панорама не помещаются.
-	const int row = all >= S(46) ? y + S(6) : y + (all - S(18)) / 2;
+	const int row = all >= S(46) ? y + S(5) : y + (all - S(18)) / 2;
 	if(all < S(46) && (part == TrackPart::Volume || part == TrackPart::Pan))
 		return {};
 	switch(part)
@@ -682,8 +682,8 @@ CRect CTimelineWnd::TrackRect(int track, TrackPart part) const
 	case TrackPart::Effects: return CRect(right - S(70), row, right - S(49), row + S(18));
 	case TrackPart::Mute: return CRect(right - S(47), row, right - S(27), row + S(18));
 	case TrackPart::Solo: return CRect(right - S(25), row, right - S(5), row + S(18));
-	case TrackPart::Volume: return CRect(S(10), y + S(30), S(122), y + S(44));
-	case TrackPart::Pan: return CRect(S(128), y + S(30), right - S(5), y + S(44));
+	case TrackPart::Volume: return CRect(S(10), y + S(27), S(122), y + S(41));
+	case TrackPart::Pan: return CRect(S(128), y + S(27), right - S(5), y + S(41));
 	default: return CRect(0, y, right, y + all);
 	}
 }
@@ -717,6 +717,95 @@ CString CTimelineWnd::TrackName(size_t index) const
 }
 
 
+// Две тонкие полоски под громкостью и панорамой: левая сторона и правая.
+CRect CTimelineWnd::MeterRect(int track) const
+{
+	const CRect volume = TrackRect(track, TrackPart::Volume);
+	if(volume.IsRectEmpty())
+		return {};
+	return CRect(volume.left, volume.bottom + S(2), HeaderWidth() - S(5), volume.bottom + S(2) + 2 * std::max(S(2), 2) + 1);
+}
+
+
+bool CTimelineWnd::TrackSelected(int track) const
+{
+	const auto &clips = Data().clips;
+	return std::any_of(m_clips.begin(), m_clips.end(), [&](size_t i) { return i < clips.size() && clips[i].track == track; });
+}
+
+
+void CTimelineWnd::SetMetering(bool on)
+{
+	if(on == m_metering)
+		return;
+	auto *main = CMainFrame::GetMainFrame();
+	if(!main)
+		return;
+	m_metering = on;
+	on ? main->GetChannelScopes().AddUser() : main->GetChannelScopes().RemoveUser();
+	m_levels.clear();
+}
+
+
+void CTimelineWnd::UpdateLevels()
+{
+	constexpr float Lowest = -54.0f;
+	SetMetering(true);
+	auto *main = CMainFrame::GetMainFrame();
+	if(!main || !m_metering)
+		return;
+	const bool playing = main->GetModPlaying() == &m_doc && m_cursor >= 0;
+	m_levels.resize(Data().tracks.size(), {Lowest, Lowest});
+	const CRect tracks = Tracks();
+	const double heard = main->HeardStreamPosition();
+	for(size_t t = 0; t < m_levels.size(); t++)
+	{
+		const auto before = m_levels[t];
+		const auto peak = playing ? main->GetChannelScopes().TrackPeak(static_cast<uint32>(t), heard) : std::array<float, 2>{};
+		for(size_t side = 0; side < 2; side++)
+		{
+			const float now = std::clamp(20.0f * std::log10(std::max(peak[side], 1e-6f)), Lowest, 6.0f);
+			m_levels[t][side] = std::max(now, playing ? before[side] - 0.7f : Lowest);
+		}
+		CRect r = MeterRect(static_cast<int>(t));
+		if(r.IsRectEmpty() || (std::abs(before[0] - m_levels[t][0]) < 0.3f && std::abs(before[1] - m_levels[t][1]) < 0.3f))
+		{
+			// Меньше точки: копится до следующего кадра.
+			if(m_levels[t][0] > Lowest || m_levels[t][1] > Lowest)
+				continue;
+		}
+		if(before != m_levels[t] && r.IntersectRect(r, tracks | CRect(0, tracks.top, HeaderWidth(), tracks.bottom)))
+			InvalidateRect(r, FALSE);
+	}
+}
+
+
+void CTimelineWnd::DrawLevels(CDC &dc)
+{
+	const CRect tracks = Tracks();
+	Clip clip(dc, CRect(0, tracks.top, HeaderWidth() - 1, tracks.bottom));
+	for(size_t t = 0; t < m_levels.size() && t < Data().tracks.size(); t++)
+	{
+		const CRect r = MeterRect(static_cast<int>(t));
+		if(r.IsRectEmpty() || r.bottom <= tracks.top || r.top >= tracks.bottom)
+			continue;
+		const int height = (r.Height() - 1) / 2;
+		const auto at = [&](float level) { return r.left + static_cast<int>((level + 54.0f) / 60.0f * r.Width()); };
+		for(int side = 0; side < 2; side++)
+		{
+			const int y = r.top + side * (height + 1), end = at(m_levels[t][side]);
+			const struct { float from; COLORREF color; } zones[] = {{-54.0f, RGB(78, 178, 104)}, {-12.0f, RGB(214, 190, 82)}, {0.0f, RGB(222, 86, 74)}};
+			for(size_t z = 0; z < std::size(zones); z++)
+			{
+				const int left = at(zones[z].from), right = std::min<int>(end, z + 1 < std::size(zones) ? at(zones[z + 1].from) : r.right);
+				if(left < right)
+					dc.FillSolidRect(left, y, right - left, height, zones[z].color);
+			}
+		}
+	}
+}
+
+
 void CTimelineWnd::DrawHeaders(CDC &dc)
 {
 	const auto &data = Data();
@@ -736,12 +825,16 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 			const bool moving = m_drag == Drag::TrackMove && m_dragTrack == t && m_dragTrack != m_dragFromTrack;
 			if(moving)
 				dc.FillSolidRect(all, RGB(50, 56, 68));
-			// Полоска — цвет первого сегмента.
+			else if(TrackSelected(t))
+				dc.FillSolidRect(all, RGB(41, 45, 54));
+			// Полоска — цвет дорожки, а без него — первого сегмента.
+			if(track.color)
+				dc.FillSolidRect(0, all.top + 1, S(4), all.Height() - 2, track.color & 0xFFFFFF);
 			for(const auto &c : data.clips)
 			{
-				if(c.track == t)
+				if(!track.color && c.track == t)
 				{
-					dc.FillSolidRect(0, all.top + 1, S(4), all.Height() - 2, PartColor(data.parts[c.part]));
+					dc.FillSolidRect(0, all.top + 1, S(4), all.Height() - 2, ClipColor(c));
 					break;
 				}
 			}
@@ -750,7 +843,7 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 			{
 				const CRect r = TrackRect(t, part);
 				Fill(dc, r, color ? color : Button);
-				DrawText(dc, text, r, exists ? Text : Dim, DT_CENTER);
+				DrawText(dc, text, r, color ? White : exists ? Text : Dim, DT_CENTER);
 			};
 			button(TrackPart::Effects, _T("FX"), t == m_effectsTrack ? RGB(92, 108, 138) : track.plugin ? RGB(58, 118, 150) : 0);
 			button(TrackPart::Mute, _T("M"), track.mute ? RGB(176, 74, 66) : 0);
@@ -759,19 +852,41 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 			const CRect volume = TrackRect(t, TrackPart::Volume), pan = TrackRect(t, TrackPart::Pan);
 			if(volume.IsRectEmpty())
 				continue;
-			const COLORREF level = exists ? RGB(58, 92, 122) : RGB(52, 58, 68);
+			const COLORREF level = exists ? RGB(56, 92, 130) : RGB(46, 50, 59);
 			Fill(dc, volume, RGB(24, 26, 31));
-			dc.FillSolidRect(volume.left + 1, volume.top + 1, static_cast<int>((volume.Width() - 2) * track.volume / Timeline::MaxTrackVolume), volume.Height() - 2, level);
-			dc.FillSolidRect(volume.CenterPoint().x, volume.top + 1, 1, volume.Height() - 2, RGB(90, 98, 112));
+			// Край заливки ярче: он и есть ползунок. Середина отмечена рисками сверху и снизу, чтобы не перечёркивать цифры.
+			const COLORREF edge = exists ? RGB(120, 176, 232) : RGB(74, 80, 92);
+			const auto notches = [&](const CRect &r)
+			{
+				dc.FillSolidRect(r.CenterPoint().x, r.top, 1, S(2), RGB(104, 112, 128));
+				dc.FillSolidRect(r.CenterPoint().x, r.bottom - S(2), 1, S(2), RGB(104, 112, 128));
+			};
+			const int filled = static_cast<int>((volume.Width() - 2) * track.volume / Timeline::MaxTrackVolume);
+			{
+				Clip inner(dc, CRect(volume.left, volume.top, volume.left + 1 + filled, volume.bottom));
+				Fill(dc, volume, level);
+			}
+			notches(volume);
+			dc.FillSolidRect(std::max<int>(volume.left + 1 + filled - S(2), volume.left), volume.top + 1, S(2), volume.Height() - 2, edge);
 			Fill(dc, pan, RGB(24, 26, 31));
 			const int middle = pan.CenterPoint().x, x = middle + static_cast<int>((pan.Width() / 2 - 2) * track.pan);
-			dc.FillSolidRect(std::min(middle, x), pan.top + 1, std::max(1, std::abs(x - middle)), pan.Height() - 2, level);
-			dc.FillSolidRect(middle, pan.top + 1, 1, pan.Height() - 2, RGB(90, 98, 112));
+			if(x != middle)
+				dc.FillSolidRect(std::min(middle, x), pan.top + 1, std::abs(x - middle), pan.Height() - 2, level);
+			if(!exists || x != middle)
+				notches(pan);
+			if(x != middle)
+				dc.FillSolidRect(x - S(1), pan.top + 1, S(2), pan.Height() - 2, edge);
+			if(const CRect meter = MeterRect(t); exists)
+			{
+				const int height = (meter.Height() - 1) / 2;
+				dc.FillSolidRect(meter.left, meter.top, meter.Width(), height, RGB(24, 26, 31));
+				dc.FillSolidRect(meter.left, meter.top + height + 1, meter.Width(), height, RGB(24, 26, 31));
+			}
 			if(exists)
 			{
 				CString text;
 				text.Format(_T("%d%%"), static_cast<int>(std::lround(track.volume * 100)));
-				DrawText(dc, text, volume, Text, DT_CENTER);
+				DrawText(dc, text, CRect(volume.left, volume.top, volume.right - S(5), volume.bottom), Text, DT_RIGHT);
 				const int side = static_cast<int>(std::lround(track.pan * 100));
 				if(side)
 					text.Format(side < 0 ? _T("L%d") : _T("R%d"), std::abs(side));

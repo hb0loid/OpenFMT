@@ -596,18 +596,22 @@ bool CSoundFile::MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bo
 			ChannelScopes *scopes = nullptr;
 			const mixsample_t *buffer = nullptr;
 			CHANNELINDEX channel = 0;
+			uint16 track = 0;
 			int count = 0;
 			std::array<mixsample_t, MIXBUFFERSIZE * 2> before;
 			~ScopeTap()
 			{
 				if(!scopes)
 					return;
-				scopes->Touch(channel);
+				if(!track)
+					scopes->Touch(channel);
 				const double scale = std::is_floating_point<mixsample_t>::value ? 1.0 : 1.0 / 134217728.0;
 				for(int i = 0; i < count; i++)
 				{
 					const double left = static_cast<double>(buffer[2 * i] - before[2 * i]), right = static_cast<double>(buffer[2 * i + 1] - before[2 * i + 1]);
-					if(left != 0 || right != 0)
+					if(track)
+						scopes->AddTrack(track, i, static_cast<float>(left * scale), static_cast<float>(right * scale));
+					else if(left != 0 || right != 0)
 						scopes->Add(channel, i, static_cast<float>(left * scale), static_cast<float>(right * scale));
 				}
 			}
@@ -620,6 +624,7 @@ bool CSoundFile::MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bo
 			// Каналы паттернов таймлайна на осциллографах каналов песни не видны.
 			if(!m_timelineChannels.empty() && scopeTap.channel >= GetNumChannels())
 				scopeTap.channel = CHANNELINDEX_INVALID;
+			scopeTap.track = m_channelScopes->TrackOf(channel);
 			scopeTap.count = count;
 			std::copy(pbuffer, pbuffer + count * 2, scopeTap.before.begin());
 		}
@@ -1143,6 +1148,9 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 				}
 			}
 
+			const uint16 meter = scopes ? m_timelineMeters[plug] : uint16(0);
+			if(meter)
+				scopes->ResetTrack(meter);
 			if(plugin.IsBypassed() || (plugin.IsAutoSuspendable() && (state.dwFlags & SNDMIXPLUGINSTATE::psfSilenceBypass)))
 			{
 				const float * const pInL = plugInputL;
@@ -1151,25 +1159,30 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 				{
 					pOutL[i] += pInL[i];
 					pOutR[i] += pInR[i];
+					if(meter)
+						scopes->AddTrack(meter, i, pInL[i], pInR[i]);
 				}
 			} else
 			{
 				if(positionChanged && !preparedInstruments[plug])
 					pObject->PositionChanged();
 				const CHANNELINDEX scopeChannel = scopes && pObject->IsInstrument() ? pObject->GetScopeNoteChannel() : CHANNELINDEX_INVALID;
-				if(scopeChannel < GetNumChannels())
+				if(scopeChannel < GetNumChannels() || meter)
 				{
 					for(uint32 i = 0; i < nCount; i++)
 						scopeBefore[i] = {pOutL[i], pOutR[i]};
 				}
 				pObject->Process(pOutL, pOutR, nCount);
-				if(scopeChannel < GetNumChannels())
+				if(scopeChannel < GetNumChannels() || meter)
 				{
 					for(uint32 i = 0; i < nCount; i++)
 					{
 						const float left = pOutL[i] - scopeBefore[i][0], right = pOutR[i] - scopeBefore[i][1];
-						if(std::isfinite(left) && std::isfinite(right))
+						if(!std::isfinite(left) || !std::isfinite(right))
+							continue;
+						if(scopeChannel < GetNumChannels())
 							scopes->Add(scopeChannel, i, left, right);
+						scopes->AddTrack(meter, i, left, right);
 					}
 				}
 

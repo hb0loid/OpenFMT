@@ -262,8 +262,9 @@ struct Track
 	PLUGINDEX plugin = 0;  // первый эффект дорожки: слот с единицы, дальше — по связям слотов
 	float volume = 1.0f;   // 0..MaxTrackVolume
 	float pan = 0.0f;      // -1..1
+	uint32 color = 0;      // 0x01BBGGRR; 0 — у сегментов цвет их инструментов
 
-	bool operator==(const Track &o) const { return name == o.name && mute == o.mute && solo == o.solo && plugin == o.plugin && volume == o.volume && pan == o.pan; }
+	bool operator==(const Track &o) const { return color == o.color && name == o.name && mute == o.mute && solo == o.solo && plugin == o.plugin && volume == o.volume && pan == o.pan; }
 };
 
 inline constexpr float MaxTrackVolume = 2.0f;

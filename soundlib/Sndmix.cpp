@@ -311,7 +311,14 @@ samplecount_t CSoundFile::Read(samplecount_t count, IAudioTarget &target, IAudio
 		// Осциллографы по каналам: новый блок, источники прибавляют в него
 		// свой вклад — сэмплы в CreateStereoMix, чипы ниже.
 		if(m_channelScopes != nullptr && m_channelScopes->IsEnabled())
+		{
 			m_channelScopes->BeginBlock(countChunk);
+			for(size_t i = 0; i < m_PlayState.Chn.size(); i++)
+			{
+				const uint16 track = m_PlayState.Chn[i].timelineTrack;
+				m_channelScopes->SetTrack(i, track && track < m_timelineMetered.size() && m_timelineMetered[track] ? uint16(0) : track);
+			}
+		}
 
 		BeginSends(countChunk);
 		CreateStereoMix(countChunk);

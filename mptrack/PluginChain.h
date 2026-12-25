@@ -53,6 +53,8 @@ namespace PluginChain
 	std::vector<Missed> MissedByTrack(const CSoundFile &sndFile, uint32 track);
 	// Перенести эффекты дорожки в слоты после этих плагинов.
 	bool MoveAfterInstruments(CModDoc &doc, uint32 track);
+	// Копии эффектов одной дорожки встают на другую, у которой их нет.
+	bool CopyTrack(CModDoc &doc, uint32 from, uint32 to);
 	void ToggleBypass(CModDoc &doc, PLUGINDEX slot);
 	void SetWet(CModDoc &doc, PLUGINDEX slot, int percent);
 	int Wet(const CSoundFile &sndFile, PLUGINDEX slot);

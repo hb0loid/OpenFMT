@@ -230,6 +230,7 @@ void CTimelineWnd::ShowHelp()
 		"S: split at the cursor.  [ and ]: start or end at the cursor.  Click: move the cursor.\n"
 		"Ctrl+G: group.  Ctrl+U: ungroup.  Double-click a grouped segment: select only it.\n"
 		"U: mute.  Shift+Del: delete and close the gap.  Alt+drag: move what is inside the segment.  Yellow line: volume.  Shift+Left, Shift+Right: previous, next edge.\n"
+		"J: glue the segments into a new sample.  Right-click a segment: split by silence or hits, remove unused audio from the song.\n"
 		"Audio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\n"
 		"Drag a track by its name: move it.  Double-click the name: rename.\n"
 		"\n"

@@ -18,6 +18,7 @@
 #include <QtWidgets/QToolButton>
 
 #include <algorithm>
+#include <array>
 
 namespace qs
 {
@@ -34,6 +35,17 @@ struct Session
 	bool any = false;
 	int back = -1;  // пункт строки меню, к которому вернул Esc
 };
+
+// Картинки пунктов: меню Windows чужой битмап не принимает, поэтому в данных пункта — номер картинки отсюда
+constexpr ULONG_PTR PictureMark = 0x51500000;
+std::array<QImage, 256> pictures;
+size_t pictureCount = 0;
+
+const QImage *PictureOf(const MENUITEMINFOW &info)
+{
+	const ULONG_PTR index = info.dwItemData - PictureMark;
+	return (info.fType & MFT_OWNERDRAW) || index >= pictures.size() || pictures[index].isNull() ? nullptr : &pictures[index];
+}
 
 using DrawItem = std::function<void(QPainter *, const QRect &, bool)>;
 
@@ -77,6 +89,7 @@ public:
 		clear();
 		qDeleteAll(findChildren<QMenu *>(Qt::FindDirectChildrenOnly));
 		m_draw.clear();
+		int iconWidth = 0;
 		const int count = ::GetMenuItemCount(m_handle);
 		for(int i = 0; i < count; i++)
 		{
@@ -127,6 +140,12 @@ public:
 			// Значения до 11 — заготовки Windows (HBMMENU_…), своей картинки у них нет
 			if(picture && reinterpret_cast<UINT_PTR>(picture) > 11)
 				action->setIcon(QIcon(QPixmap::fromImage(ImageOf(picture))));
+			if(const QImage *own = PictureOf(info))
+			{
+				action->setIcon(QIcon(QPixmap::fromImage(*own)));
+				iconWidth = std::max(iconWidth, own->width());
+				setProperty("qsIconWidth", iconWidth);
+			}
 			if(info.fType & MFT_OWNERDRAW)
 				OwnerDraw(*action, info);
 		}
@@ -860,6 +879,20 @@ BOOL WINAPI QS_TrackPopupMenu(HMENU menu, UINT flags, int x, int y, int reserved
 	if(!IsFake(wnd))
 		return ::TrackPopupMenu(menu, flags, x, y, reserved, wnd, rect);
 	return QS_TrackPopupMenuEx(menu, flags, x, y, wnd, nullptr);
+}
+
+BOOL WINAPI QS_SetMenuItemInfo(HMENU menu, UINT item, BOOL byPosition, LPCMENUITEMINFOW info)
+{
+	// Значения до 11 — заготовки Windows (HBMMENU_…)
+	if(!info || !(info->fMask & MIIM_BITMAP) || (info->fMask & MIIM_DATA) || reinterpret_cast<UINT_PTR>(info->hbmpItem) <= 11)
+		return ::SetMenuItemInfoW(menu, item, byPosition, info);
+	const size_t index = pictureCount++ % pictures.size();
+	pictures[index] = ImageOf(info->hbmpItem).copy();
+	MENUITEMINFOW change = *info;
+	change.fMask = (info->fMask & ~MIIM_BITMAP) | MIIM_DATA;
+	change.hbmpItem = nullptr;
+	change.dwItemData = PictureMark + index;
+	return ::SetMenuItemInfoW(menu, item, byPosition, &change);
 }
 
 BOOL WINAPI QS_GetMenuItemRect(HWND wnd, HMENU menu, UINT item, LPRECT rect)

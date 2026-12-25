@@ -9,10 +9,12 @@
 
 #include "openmpt/all/BuildSettings.hpp"
 
+#include "../soundlib/ModSample.h"
 #include "../soundlib/Timeline.h"
 #include "PluginChainCtrl.h"
 #include "SmoothWave.h"
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <initializer_list>
@@ -113,7 +115,22 @@ protected:
 	Timeline::Note m_dragNote;
 	int32 m_newLength = 0;
 	uint8 m_newVolume = 100;
-	std::vector<Timeline::Data> m_undo, m_redo;
+	// Обрезка меняет сами сэмплы: прежние лежат рядом с правкой и при отмене меняются с нынешними местами.
+	struct StoredSample
+	{
+		SAMPLEINDEX index = 0;
+		ModSample sample{};
+		std::string name;
+		const void *expected = nullptr;  // что должно лежать в слоте сейчас: по этому сэмпл находится и после перестановки
+		~StoredSample() { sample.FreeSample(); }
+	};
+	struct Step : Timeline::Data
+	{
+		std::vector<std::shared_ptr<StoredSample>> samples;
+		Step() = default;
+		Step(Timeline::Data data) : Timeline::Data(std::move(data)) { }
+	};
+	std::vector<Step> m_undo, m_redo;
 	Timeline::Region m_newLoop, m_loopBefore;  // участок для петли, пока его тянут, и каким он был
 	bool m_loopDragged = false;
 	int m_mark = -1;       // метка, которую тянут
@@ -166,6 +183,15 @@ protected:
 	bool m_recording = false;
 	int m_countShown = 0;      // доля отсчёта на часах
 	Take m_take;
+
+	// Индикаторы уровня дорожек: что показано сейчас, дБ. Меряет микшер, только пока таймлайн видно.
+	std::vector<std::array<float, 2>> m_levels;
+	bool m_metering = false;
+	void SetMetering(bool on);
+	void UpdateLevels();
+	void DrawLevels(CDC &dc);
+	CRect MeterRect(int track) const;
+	bool TrackSelected(int track) const;
 
 	// Отрисовка: слой без курсора перерисовывается только при изменениях.
 	bool m_dirty = true;
@@ -273,6 +299,7 @@ protected:
 	const ModSample *PartSample(const Timeline::Part &part) const;
 	CString PartName(const Timeline::Part &part) const;
 	COLORREF PartColor(const Timeline::Part &part) const;
+	COLORREF ClipColor(const Timeline::Clip &clip) const;
 	// Отсчёт сэмпла в этом месте сегмента (тики от его начала) и обратно.
 	double SourceAt(const Timeline::Part &part, const Timeline::Clip &clip, double ticks) const;
 	double TicksAt(const Timeline::Part &part, const Timeline::Clip &clip, double source) const;
@@ -337,7 +364,8 @@ protected:
 	void StartDrag(Drag drag, CPoint point);
 	void Live(const std::function<void(Timeline::Data &)> &fn);
 	void FinishEdit();
-	void Restore(std::vector<Timeline::Data> &from, std::vector<Timeline::Data> &to);
+	void Restore(std::vector<Step> &from, std::vector<Step> &to);
+	void SwapSamples(std::vector<std::shared_ptr<StoredSample>> &samples);
 	static void EnsureTracks(Timeline::Data &data, size_t count);
 	static void GrowPart(Timeline::Data &data, uint16 part, int32 bar);
 	static void GrowTail(Timeline::Data &data, uint16 part, int32 end, int32 bar);
@@ -361,6 +389,15 @@ protected:
 	void JumpToEdge(bool forward);
 	void ZoomToSelection();
 	void DuplicateTrack(int track);
+	void AlignClips();
+	bool CanGlue() const;
+	void GlueClips();
+	// Места разреза в записи, по порядку; второе — где начинается кусок тишины, который выбросить.
+	std::vector<std::pair<double, bool>> FindSilence(const Timeline::Part &part, const Timeline::Clip &clip) const;
+	std::vector<std::pair<double, bool>> FindAttacks(const Timeline::Part &part, const Timeline::Clip &clip, int sensitivity) const;
+	void SplitBySound(int sensitivity);  // 0 — по тишине, 1..3 — по ударам
+	bool SampleUsedOutside(SAMPLEINDEX sample) const;
+	void TrimSamples();
 	void StretchClip(Timeline::Data &data, size_t index, double ratio) const;
 	void Stretch(double factor);
 	void SetInstrument(INSTRUMENTINDEX ins);

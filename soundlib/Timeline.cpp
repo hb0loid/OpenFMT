@@ -1017,10 +1017,12 @@ void Write(std::ostream &f, const Data &data)
 		mpt::IO::WriteIntLE<uint8>(r, (track.mute ? 1 : 0) | (track.solo ? 2 : 0));
 		WriteText(r, track.name);
 		mpt::IO::WriteIntLE<uint16>(r, track.plugin);
-		if(track.volume != 1.0f || track.pan != 0.0f)
+		if(track.volume != 1.0f || track.pan != 0.0f || track.color)
 		{
 			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{track.volume}));
 			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{track.pan}));
+			if(track.color)
+				mpt::IO::WriteIntLE<uint32>(r, track.color);
 		}
 		WriteRecord(f, r.str());
 	}
@@ -1195,6 +1197,7 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 		{
 			track.volume = r.ReadFloatLE();
 			track.pan = r.ReadFloatLE();
+			track.color = r.CanRead(4) ? r.ReadUint32LE() & 0x01FFFFFF : 0;
 		}
 		data.tracks.push_back(std::move(track));
 	}
@@ -1899,6 +1902,229 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 }
 
 
+// Склейка: тот же звук, что у ProcessTimelineAudio, но сразу целиком и без микшера. Нерастянутая запись на своей частоте копируется как есть.
+bool CSoundFile::MixTimelineAudio(const std::vector<size_t> &clips, const std::vector<Timeline::RowPos> &rows, int32 from, int32 to, uint32 rate, int channels, std::vector<float> &out)
+{
+	constexpr double beat = Timeline::TicksPerBeat;
+	const auto seconds = [&](double ticks) { return Timeline::BeatToTime(rows, ticks / beat); };
+	const double begin = seconds(from), length = (seconds(to) - begin) * rate;
+	if(!(length >= 1.0) || length * channels > (1 << 28) || rows.empty())
+		return false;
+	const size_t frames = static_cast<size_t>(std::llround(length));
+	out.assign(frames * channels, 0.0f);
+
+	struct Sound
+	{
+		const Timeline::Clip *clip;
+		const Timeline::Part *part;
+		const ModSample *sample;
+		double start, end;  // отсчёты результата
+		size_t run = 0;
+		Timeline::Crossfade cross;
+	};
+	std::vector<Sound> sounds;
+	for(size_t i : clips)
+	{
+		if(i >= m_timeline.clips.size())
+			continue;
+		const auto &clip = m_timeline.clips[i];
+		const auto &part = m_timeline.parts[clip.part];
+		if(!part.IsAudio() || clip.mute || part.target.index < 1 || part.target.index > GetNumSamples() || !GetSample(part.target.index).HasSampleData() || !GetSample(part.target.index).nC5Speed)
+			continue;
+		sounds.push_back({&clip, &part, &GetSample(part.target.index), (seconds(clip.start) - begin) * rate, (seconds(static_cast<double>(clip.start) + clip.length) - begin) * rate});
+	}
+	std::stable_sort(sounds.begin(), sounds.end(), [](const Sound &a, const Sound &b) { return a.clip->start < b.clip->start; });
+	const auto place = [&](const Sound &s, double frame)
+	{
+		if(s.part->FitsBeats())
+			return s.clip->source + (Timeline::TimeToBeat(rows, begin + frame / rate) * beat - s.clip->start) / s.part->length * s.sample->nLength;
+		return s.clip->source + (frame - s.start) / rate * s.part->AudioRate(*s.sample, 1.0);
+	};
+
+	// Куски одной записи, которые продолжают друг друга или совпадают, играет один голос: на стыке ничего не слышно.
+	struct Run { size_t first; double end; };
+	std::vector<Run> runs;
+	for(size_t i = 0; i < sounds.size(); i++)
+	{
+		auto &s = sounds[i];
+		size_t run = 0;
+		for(; run < runs.size(); run++)
+		{
+			const auto &f = sounds[runs[run].first];
+			const auto &a = *f.part, &b = *s.part;
+			if(a.target.index == b.target.index && a.IsReversed() == b.IsReversed() && a.IsStretched() == b.IsStretched() && a.IsRendered() == b.IsRendered() && a.IsSmooth() == b.IsSmooth() && a.pitch == b.pitch
+				&& a.FitsBeats() == b.FitsBeats() && (a.FitsBeats() ? a.length == b.length : a.AudioRate(*f.sample, 1.0) == b.AudioRate(*s.sample, 1.0))
+				&& s.start <= runs[run].end + 1 && std::abs(place(f, s.start) - s.clip->source) < s.sample->nC5Speed * 0.002)
+				break;
+		}
+		if(run == runs.size())
+			runs.push_back({i, s.end});
+		else
+			runs[run].end = std::max(runs[run].end, s.end);
+		s.run = run;
+	}
+	for(auto &s : sounds)
+	{
+		// Соседи, которых не склеивают, накладываются на готовый сэмпл, а не на его куски.
+		s.cross = m_timeline.CrossfadeOf(*s.clip);
+		const auto find = [&](const Timeline::Clip *c) { return std::find_if(sounds.begin(), sounds.end(), [&](const Sound &o) { return o.clip == c; }); };
+		if(s.cross.before)
+		{
+			const auto other = find(s.cross.before);
+			s.cross.inLinear = other != sounds.end() && other->run == s.run;
+		}
+		if(s.cross.after)
+		{
+			const auto other = find(s.cross.after);
+			s.cross.outLinear = other != sounds.end() && other->run == s.run;
+		}
+	}
+	const auto isOutside = [&](const Timeline::Clip *c) { return c && std::none_of(sounds.begin(), sounds.end(), [&](const Sound &o) { return o.clip == c; }); };
+
+	// Интерполяция: синус с окном, при понижении частоты — заодно фильтр.
+	constexpr int Half = 16, Phases = 512;
+	std::vector<double> kernel(Half * Phases + 2, 0.0);
+	for(int i = 0; i < Half * Phases; i++)
+	{
+		constexpr double pi = 3.14159265358979323846;
+		const double x = static_cast<double>(i) / Phases, w = x / Half;
+		kernel[i] = (i ? std::sin(pi * x) / (pi * x) : 1.0) * (0.42 + 0.5 * std::cos(pi * w) + 0.08 * std::cos(2 * pi * w));
+	}
+	const auto read = [&](const auto &at, double position, double step, float *sum)
+	{
+		const double base = std::floor(position), offset = position - base;
+		const int64 index = static_cast<int64>(base);
+		if(std::abs(step - 1.0) < 1e-9 && (offset < 1e-4 || offset > 1.0 - 1e-4))
+		{
+			for(int c = 0; c < channels; c++)
+				sum[c] = at(index + (offset > 0.5 ? 1 : 0), c);
+			return;
+		}
+		const double width = std::clamp(step, 1.0, 64.0), scale = 1.0 / width;
+		const int reach = static_cast<int>(std::ceil(Half * width));
+		double total[2] = {0, 0};
+		for(int64 i = index - reach + 1; i <= index + reach; i++)
+		{
+			const double x = std::abs(position - i) * scale * Phases;
+			if(x >= Half * Phases)
+				continue;
+			const size_t k = static_cast<size_t>(x);
+			const double weight = kernel[k] + (x - k) * (kernel[k + 1] - kernel[k]);
+			for(int c = 0; c < channels; c++)
+				total[c] += weight * at(i, c);
+		}
+		for(int c = 0; c < channels; c++)
+			sum[c] = static_cast<float>(total[c] * scale);
+	};
+
+	const bool renders = std::any_of(sounds.begin(), sounds.end(), [](const Sound &s) { return s.part->IsRendered(); });
+	if(renders)
+		UpdateTimelineRenders(&rows);
+	for(size_t run = 0; run < runs.size(); run++)
+	{
+		const Sound &first = sounds[runs[run].first];
+		const ModSample &sample = *first.sample;
+		const auto &part = *first.part;
+		const int inputs = sample.GetNumChannels();
+		const float level = sample.nGlobalVol / 64.0f;
+		std::vector<const Sound *> own;
+		for(const auto &s : sounds)
+			if(s.run == run)
+				own.push_back(&s);
+		// Микшер входит в середину записи и выходит из неё не мгновенно — и здесь без щелчков.
+		const auto continues = [&](double frame, const Sound &self) { return std::any_of(own.begin(), own.end(), [&](const Sound *o) { return o != &self && o->start <= frame + 1 && o->end >= frame - 1; }); };
+		std::vector<std::pair<bool, bool>> soft;
+		for(const auto *s : own)
+			soft.emplace_back(s->clip->source > 0 && !continues(s->start, *s), place(*s, s->end) < sample.nLength && !continues(s->end, *s));
+
+		std::shared_ptr<Timeline::Render> render;
+		if(part.IsRendered())
+		{
+			if(const auto *use = TimelineRender(*first.clip))
+			{
+				render = use->render;
+				render->Wait();
+				if(!render->Ready())
+					render.reset();
+			}
+		}
+		std::unique_ptr<Timeline::LiveStretcher> live;
+		const bool wide = sample.uFlags[CHN_16BIT], reverse = part.IsReversed();
+		const auto direct = [&](int64 i, int c) -> float
+		{
+			if(i < 0 || i >= static_cast<int64>(sample.nLength))
+				return 0.0f;
+			const size_t at = static_cast<size_t>(reverse ? sample.nLength - 1 - i : i) * inputs + (c < inputs ? c : 0);
+			return wide ? sample.sample16()[at] / 32768.0f : sample.sample8()[at] / 128.0f;
+		};
+		const double pitch = std::exp2(part.pitch / 12.0) * sample.nC5Speed / rate;
+		constexpr size_t Block = 256;
+		const size_t start = static_cast<size_t>(std::clamp(std::ceil(first.start - 1e-6), 0.0, static_cast<double>(frames)));
+		const size_t end = static_cast<size_t>(std::clamp(std::ceil(runs[run].end - 1e-6), 0.0, static_cast<double>(frames)));
+		for(size_t at = start; at < end; at += Block)
+		{
+			const int count = static_cast<int>(std::min(Block, end - at));
+			const double p0 = place(first, static_cast<double>(at)), step = (place(first, static_cast<double>(at + count)) - p0) / count;
+			const double t0 = Timeline::TimeToBeat(rows, begin + static_cast<double>(at) / rate) * beat, tick = (Timeline::TimeToBeat(rows, begin + static_cast<double>(at + count) / rate) * beat - t0) / count;
+#ifdef TIMELINE_STRETCH
+			if(part.IsStretched() && !render)
+			{
+				if(!live)
+					live = std::make_unique<Timeline::LiveStretcher>(sample, std::max(p0, 0.0), std::min(step, 64.0), pitch, reverse, 1.0f);
+				live->Render(sample, count, std::min(step, 64.0), pitch);
+			}
+#endif
+			const double r0 = render ? render->Out(p0) : 0.0, rstep = render ? (render->Out(p0 + step * count) - r0) / count : 1.0;
+			for(int i = 0; i < count; i++)
+			{
+				double gain = 0;
+				const double frame = static_cast<double>(at + i), time = t0 + tick * i;
+				for(size_t k = 0; k < own.size(); k++)
+				{
+					const Sound &s = *own[k];
+					if(frame < s.start - 1e-6 || frame >= s.end - 1e-6)
+						continue;
+					double g = s.clip->boost;
+					// Край под соседом, который остаётся сам по себе, его наложение ещё сделает.
+					auto cross = s.cross;
+					Timeline::Clip clip = *s.clip;
+					if(isOutside(cross.before))
+						cross.in = clip.fadeIn = 0;
+					if(isOutside(cross.after))
+						cross.out = clip.fadeOut = 0;
+					g *= clip.Gain(time, cross);
+					if(soft[k].first)
+						g *= std::min((frame - s.start) / (rate * 0.0004), 1.0);
+					if(soft[k].second)
+						g *= std::min((s.end - frame) / (rate * 0.002), 1.0);
+					gain += g;
+				}
+				if(gain == 0)
+					continue;
+				float sum[2] = {0, 0};
+				if(render)
+				{
+					const int16 *data = render->Data();
+					const int64 size = render->Length();
+					read([&](int64 j, int c) { j += Timeline::Render::Back; return j < 0 || j >= size ? 0.0f : data[j * inputs + (c < inputs ? c : 0)] / 16384.0f; }, r0 + rstep * i, rstep, sum);
+				} else if(live)
+				{
+					const int16 *data = live->Data();
+					const int64 size = live->Length();
+					read([&](int64 j, int c) { return j < 0 || j >= size ? 0.0f : data[j * inputs + (c < inputs ? c : 0)] / 16384.0f; }, live->Start() + live->Step() * i, live->Step(), sum);
+				} else
+				{
+					read(direct, p0 + step * i, step, sum);
+				}
+				for(int c = 0; c < channels; c++)
+					out[(at + i) * channels + c] += static_cast<float>(sum[c] * gain * level);
+			}
+		}
+	}
+	return !sounds.empty();
+}
+
+
 // Громкость ноты умножает громкость сэмпла по умолчанию.
 static int NoteLevel(int level, uint8 volume) { return level * volume / Timeline::MaxVolume; }
 
@@ -2473,6 +2699,37 @@ std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins(bool all) const
 void CSoundFile::UpdateTimelineOutputs()
 {
 	m_timelineOutputs.fill(0);
+#ifdef MODPLUG_TRACKER
+	m_timelineMeters.fill(0);
+	m_timelineMetered.reset();
+	if(m_channelScopes && !m_timeline.tracks.empty())
+	{
+		std::array<uint16, MAX_MIXPLUGINS> users{};
+		for(size_t t = 0; t < m_timeline.tracks.size() && t + 1 < m_timelineMetered.size(); t++)
+		{
+			PLUGINDEX slot = m_timeline.tracks[t].plugin;
+			if(!slot || slot > MAX_MIXPLUGINS || !m_MixPlugins[slot - 1].pMixPlugin)
+				continue;
+			slot--;
+			for(PLUGINDEX next = m_MixPlugins[slot].GetOutputPlugin(); next > slot && next < MAX_MIXPLUGINS && m_MixPlugins[next].pMixPlugin && !m_MixPlugins[next].IsMasterEffect(); next = m_MixPlugins[slot].GetOutputPlugin())
+				slot = next;
+			m_timelineMeters[slot] = static_cast<uint16>(t + 1);
+			m_timelineMetered.set(t + 1);
+			users[slot]++;
+		}
+		for(const auto &p : TimelinePlugins(true))
+		{
+			if(p.track + 1u >= m_timelineMetered.size() || m_timelineMetered[p.track + 1] || !m_MixPlugins[p.instrument].pMixPlugin->IsInstrument())
+				continue;
+			m_timelineMeters[p.last] = static_cast<uint16>(p.track + 1);
+			users[p.last]++;
+		}
+		// Общий на несколько дорожек звук не делится.
+		for(PLUGINDEX i = 0; i < MAX_MIXPLUGINS; i++)
+			if(users[i] > 1)
+				m_timelineMeters[i] = 0;
+	}
+#endif
 	std::array<uint16, MAX_MIXPLUGINS> synthTrack{};
 	if(std::any_of(m_timeline.parts.begin(), m_timeline.parts.end(), [](const auto &p) { return p.IsGraph() && p.target.IsTrack(); })
 		|| std::any_of(m_timeline.tracks.begin(), m_timeline.tracks.end(), [](const auto &t) { return t.volume != 1.0f || t.pan != 0.0f; }) || m_timelineTrackGain)

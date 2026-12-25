@@ -359,6 +359,56 @@ std::vector<PluginChain::Missed> PluginChain::MissedByTrack(const CSoundFile &sn
 }
 
 
+bool PluginChain::CopyTrack(CModDoc &doc, uint32 from, uint32 to)
+{
+	CSoundFile &sndFile = doc.GetSoundFile();
+	const auto chain = Get(sndFile, ChainTarget::ForTrack(from));
+	if(chain.empty() || !Get(sndFile, ChainTarget::ForTrack(to)).empty())
+		return false;
+	std::vector<PLUGINDEX> slots;
+	PLUGINDEX next = chain.back() + 1;
+	for(const PLUGINDEX source : chain)
+	{
+		if(sndFile.m_MixPlugins[source].IsMasterEffect())
+			break;
+		// Копии идут после исходных: значит, и после синтов дорожки.
+		const PLUGINDEX slot = FreeSlot(sndFile, next, FirstMaster(sndFile));
+		if(slot == PLUGINDEX_INVALID)
+		{
+			Reporting::Error("There are not enough free plugin slots for the copies of the effects.", "Duplicate Track");
+			return false;
+		}
+		slots.push_back(slot);
+		next = slot + 1;
+	}
+	if(slots.empty())
+		return false;
+	for(size_t i = 0; i < slots.size(); i++)
+	{
+		auto &plug = sndFile.m_MixPlugins[slots[i]];
+		if(sndFile.m_MixPlugins[chain[i]].pMixPlugin)
+			doc.ClonePlugin(plug, sndFile.m_MixPlugins[chain[i]]);
+		CriticalSection cs;
+		if(!sndFile.m_MixPlugins[chain[i]].pMixPlugin)
+		{
+			// Плагина на этой машине нет: копируется запись о нём с настройками.
+			plug.Destroy();
+			plug = sndFile.m_MixPlugins[chain[i]];
+		}
+		if(i + 1 < slots.size())
+			plug.SetOutputPlugin(slots[i + 1]);
+		else
+			plug.SetOutputToMaster();
+	}
+	{
+		CriticalSection cs;
+		SetStart(sndFile, ChainTarget::ForTrack(to), slots.front());
+	}
+	Changed(doc);
+	return true;
+}
+
+
 bool PluginChain::MoveAfterInstruments(CModDoc &doc, uint32 track)
 {
 	CSoundFile &sndFile = doc.GetSoundFile();

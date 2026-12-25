@@ -53,6 +53,23 @@ private:
 	uint32 m_blockLength = 0;
 
 public:
+	// Громкость дорожек таймлайна: сумма голосов дорожки за блок, пик каждой стороны.
+	static constexpr uint32 Meters = 64;
+
+private:
+	static constexpr uint32 MeterBlocks = 256;
+	struct MeterBlock
+	{
+		uint32 end = 0;  // до какого отсчёта
+		std::array<std::array<float, 2>, Meters> peaks{};
+	};
+	std::array<MeterBlock, MeterBlocks> m_meters;
+	std::atomic<uint32> m_metersWritten{0};
+	std::array<std::array<std::array<float, 2>, 512>, Meters> m_trackPending{};
+	std::array<bool, Meters> m_trackTouched{};
+	std::array<uint16, 256> m_trackOf{};  // дорожка канала микшера с единицы
+
+public:
 	void AddUser() { m_users.fetch_add(1, std::memory_order_acq_rel); }
 	void RemoveUser() { if(m_users.load(std::memory_order_acquire) > 0) m_users.fetch_sub(1, std::memory_order_acq_rel); }
 	bool IsEnabled() const { return m_users.load(std::memory_order_acquire) > 0; }
@@ -79,6 +96,61 @@ public:
 	{
 		m_blockLength = std::min(count, MaxBlock);
 		m_touched.fill(false);
+		m_trackTouched.fill(false);
+	}
+
+	void SetTrack(size_t channel, uint16 track)
+	{
+		if(channel < m_trackOf.size())
+			m_trackOf[channel] = track;
+	}
+	uint16 TrackOf(size_t channel) const { return channel < m_trackOf.size() ? m_trackOf[channel] : uint16(0); }
+
+	// Дорожку меряет выход плагина: что успели прибавить голоса, не в счёт.
+	void ResetTrack(uint16 track)
+	{
+		if(track && track <= Meters)
+			m_trackTouched[track - 1] = false;
+	}
+
+	inline void AddTrack(uint16 track, size_t index, float left, float right)
+	{
+		if(!track || track > Meters || index >= m_blockLength)
+			return;
+		auto &pending = m_trackPending[track - 1];
+		if(!m_trackTouched[track - 1])
+		{
+			m_trackTouched[track - 1] = true;
+			std::fill(pending.begin(), pending.begin() + m_blockLength, std::array<float, 2>{});
+		}
+		pending[index][0] += left;
+		pending[index][1] += right;
+	}
+
+	// Пики дорожки (с нуля) за последние мгновения до слышимого отсчёта heard; отрицательное — до самого последнего.
+	std::array<float, 2> TrackPeak(uint32 track, double heard) const
+	{
+		std::array<float, 2> peak{};
+		if(track >= Meters)
+			return peak;
+		const uint32 written = m_metersWritten.load(std::memory_order_acquire);
+		if(!written)
+			return peak;
+		uint32 end = m_meters[(written - 1) % MeterBlocks].end;
+		if(heard >= 0.0)
+			end -= static_cast<uint32>(std::clamp<int64>(m_streamOffset.load(std::memory_order_acquire) + end - static_cast<int64>(heard), 0, Size * 2));
+		for(uint32 i = 1; i <= std::min(written, MeterBlocks - 8); i++)
+		{
+			const auto &block = m_meters[(written - i) % MeterBlocks];
+			const int32 behind = static_cast<int32>(end - block.end);
+			if(behind < -static_cast<int32>(MaxBlock))
+				continue;
+			if(behind > 1024)
+				break;
+			for(size_t side = 0; side < 2; side++)
+				peak[side] = std::max(peak[side], block.peaks[track][side]);
+		}
+		return peak;
 	}
 
 	// Канал звучит в этом блоке, даже если вклад нулевой: картинка должна
@@ -93,6 +165,8 @@ public:
 
 	inline void Add(CHANNELINDEX channel, size_t index, float left, float right)
 	{
+		if(channel < m_trackOf.size() && m_trackOf[channel])
+			AddTrack(m_trackOf[channel], index, left, right);
 		if(channel >= Channels || index >= m_blockLength)
 			return;
 		Touch(channel);
@@ -116,6 +190,21 @@ public:
 			lane.written.store(lane.head, std::memory_order_release);
 		}
 		m_touched.fill(false);
+		const uint32 written = m_metersWritten.load(std::memory_order_relaxed);
+		MeterBlock &block = m_meters[written % MeterBlocks];
+		block.end = m_lanes[0].head;
+		for(uint32 track = 0; track < Meters; track++)
+		{
+			auto &peak = block.peaks[track];
+			peak = {};
+			for(uint32 i = 0; m_trackTouched[track] && i < m_blockLength; i++)
+			{
+				peak[0] = std::max(peak[0], std::fabs(m_trackPending[track][i][0]));
+				peak[1] = std::max(peak[1], std::fabs(m_trackPending[track][i][1]));
+			}
+		}
+		m_metersWritten.store(written + 1, std::memory_order_release);
+		m_trackTouched.fill(false);
 	}
 
 	void Clear()
@@ -126,6 +215,7 @@ public:
 			lane.head = 0;
 			lane.written.store(0, std::memory_order_release);
 		}
+		m_metersWritten.store(0, std::memory_order_release);
 	}
 
 	uint32 Written(CHANNELINDEX channel) const
