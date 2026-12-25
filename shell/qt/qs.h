@@ -70,6 +70,7 @@ struct Class
 };
 
 class DrawContext;
+class Tiles;
 
 // Полотно. Окно, которое рисует себя средствами GDI, рисует сюда; Qt показывает готовую картинку.
 class Canvas
@@ -84,6 +85,8 @@ public:
 	HDC Handle() const;
 	const QImage &Image() const { return m_image; }
 	QSize Size() const { return m_size; }
+	void Watch();             // с этого места следить, что изменилось
+	QRegion Changed();        // и сказать; при новой картинке — всё
 	void Free();
 	bool Lent() const { return !m_saved.empty(); }  // контекст сейчас у программы
 
@@ -92,6 +95,8 @@ private:
 	QImage m_image;
 	QSize m_size;
 	std::vector<size_t> m_saved;
+	std::unique_ptr<Tiles> m_tiles;
+	bool m_whole = false;     // картинку сменили, пока следили
 };
 
 struct ScrollState
@@ -140,6 +145,7 @@ struct Win
 	bool alive = true;
 	bool captionActive = false;
 	bool painting = false;          // внутри paintEvent
+	bool ready = false;             // полотно уже нарисовано, осталось показать
 	bool begun = false;             // этот WM_PAINT дошёл до BeginPaint
 	bool erasing = false;
 	bool trackLeave = false;

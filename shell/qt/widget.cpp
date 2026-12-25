@@ -14,6 +14,8 @@
 #include <QtGui/QInputMethodEvent>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QPaintEngine>
+#include <QtGui/QWindow>
+#include <QtCore/QScopeGuard>
 #include <QtGui/QWheelEvent>
 
 #include <algorithm>
@@ -95,8 +97,26 @@ bool Canvas::Fit(QSize size)
 			FreeCoveredLater();
 	}
 	m_size = size;
+	m_whole = true;
 	m_draw->SetPicture(m_image.bits(), m_image.bytesPerLine(), m_size);
 	return true;
+}
+
+void Canvas::Watch()
+{
+	if(!m_tiles)
+		m_tiles = std::make_unique<Tiles>();
+	m_tiles->Reset(m_image.size());
+	m_whole = false;
+	m_draw->tiles = m_tiles.get();
+}
+
+QRegion Canvas::Changed()
+{
+	const QRect all(QPoint(), m_size);
+	if(!m_draw || !std::exchange(m_draw->tiles, nullptr) || m_whole)
+		return all;
+	return m_tiles->Changed() & all;
 }
 
 Canvas::Canvas() = default;
@@ -262,6 +282,8 @@ QWidget *MakeArea(Win &win, QWidget *parent)
 /////////////////////////////////////////////////////////////////////////////
 // Painting
 
+static void MustShow(QWidget *widget, const QRegion &region);
+
 void Area::paintEvent(QPaintEvent *event)
 {
 	Win *win = W(m_wnd);
@@ -292,12 +314,14 @@ void Area::paintEvent(QPaintEvent *event)
 		win->update = QRect(QPoint(), win->client.size());
 		win->erase = true;
 	}
-	if(!win->update.isEmpty())
+	if(!win->update.isEmpty() && !win->ready)
 	{
 		win->begun = false;
+		const QRegion asked = win->update;
 		Send(win, WM_PAINT);
 		if(!W(m_wnd))
 			return;
+		MustShow(this, asked - exposed);
 		// BeginPaint забрал старую область; что появилось после него, попросили во время рисования — это уже следующий раз
 		if(!win->begun)
 			win->update = {};
@@ -356,6 +380,7 @@ struct Waiting
 {
 	QPointer<QWidget> widget;
 	QRegion region;
+	QRegion forced;   // часть region, которой на экране ещё нет, хотя на полотне она уже есть
 };
 std::vector<Waiting> waiting;
 bool passPosted = false;
@@ -364,11 +389,77 @@ constexpr int MaxParts = 16;  // из скольких кусков област
 
 qint64 AreaOf(const QRect &rect) { return static_cast<qint64>(rect.width()) * rect.height(); }
 
-}  // namespace
-
-void PaintNow()
+// Окно, которое рисует программа, рисуется на полотно ещё до вывода: в region остаётся только то, что изменилось
+bool Prepare(QWidget *widget, QRegion &region, const QRegion &forced)
 {
-	const std::vector<Waiting> list = std::exchange(waiting, {});
+	Win *win = W(reinterpret_cast<HWND>(static_cast<UINT_PTR>(widget->property("qsWin").toULongLong())));
+	if(!win || win->area != widget || win->control || win->painting || win->update.isEmpty() || !win->canvas.Valid() || win->canvas.Lent())
+		return false;
+	const QWindow *window = widget->window()->windowHandle();
+	if(!window || !window->isExposed() || widget->visibleRegion().isEmpty())
+		return false;
+	const HWND wnd = win->hwnd;
+	const QRegion asked = win->update;
+	const Depth depth;
+	win->painting = true;
+	win->begun = false;
+	win->canvas.Watch();
+	Send(win, WM_PAINT);
+	win = W(wnd);
+	if(!win)
+	{
+		region = {};
+		return false;
+	}
+	const QRegion changed = win->canvas.Changed();
+	win->painting = false;
+	if(!win->begun)
+		win->update = {};
+	region = (region - asked) | forced | changed;
+	return win->ready = true;
+}
+
+// Мало прямоугольников вместо многих клеток; лишние точки по краям дешевле, чем лишние куски
+std::vector<QRect> Pieces(const QRegion &region)
+{
+	std::vector<QRect> parts;
+	for(qint64 slack = 6000;; slack *= 4)
+	{
+		const std::vector<QRect> from = parts.empty() ? std::vector<QRect>(region.begin(), region.end()) : std::exchange(parts, {});
+		for(QRect part : from)
+		{
+			for(size_t i = parts.size(); i-- > 0;)
+			{
+				const QRect both = parts[i] | part;
+				if(AreaOf(both) > AreaOf(parts[i]) + AreaOf(part) + slack)
+					continue;
+				part = both;
+				parts.erase(parts.begin() + i);
+				i = parts.size();
+			}
+			parts.push_back(part);
+		}
+		if(parts.size() <= MaxParts)
+			return parts;
+	}
+}
+
+void ShowAll(std::vector<Waiting> list)
+{
+	std::vector<HWND> ready;
+	for(Waiting &item : list)
+	{
+		if(item.widget && item.widget->isVisible() && Prepare(item.widget, item.region, item.forced))
+			ready.push_back(reinterpret_cast<HWND>(static_cast<UINT_PTR>(item.widget->property("qsWin").toULongLong())));
+	}
+	const auto finish = qScopeGuard([&ready]
+	{
+		for(const HWND wnd : ready)
+		{
+			if(Win *win = W(wnd))
+				win->ready = false;
+		}
+	});
 	struct Group
 	{
 		QWidget *window;
@@ -376,7 +467,11 @@ void PaintNow()
 		qint64 area;
 		std::vector<Waiting> items;
 	};
+#ifdef Q_OS_WIN
 	constexpr qint64 Slack = 60000;  // столько лишних точек стоят не дороже отдельного вывода
+#else
+	constexpr qint64 Slack = qint64(1) << 40;  // в X11 Qt выводит каждый прямоугольник сам, зато перед каждым repaint ждёт сервер
+#endif
 	std::vector<Group> groups;
 	const auto add = [&groups](const Waiting &item, QWidget *window, const QRect &bounds)
 	{
@@ -404,13 +499,8 @@ void PaintNow()
 			continue;
 		QWidget *window = item.widget->window();
 		const QPoint origin = item.widget->mapTo(window, QPoint());
-		if(item.region.rectCount() > MaxParts)
-		{
-			add(item, window, item.region.boundingRect().translated(origin));
-			continue;
-		}
-		for(const QRect &part : item.region)
-			add({item.widget, part}, window, part.translated(origin));
+		for(const QRect &part : Pieces(item.region))
+			add({item.widget, part, {}}, window, part.translated(origin));
 	}
 	for(Group &group : groups)
 	{
@@ -433,6 +523,10 @@ void PaintNow()
 		}
 	}
 }
+
+}  // namespace
+
+void PaintNow() { ShowAll(std::exchange(waiting, {})); }
 
 namespace
 {
@@ -457,6 +551,7 @@ void Painted(QWidget *widget, const QRegion &region)
 		if(waiting[i].widget != widget)
 			continue;
 		waiting[i].region -= region;
+		waiting[i].forced -= region;
 		if(waiting[i].region.isEmpty())
 			waiting.erase(waiting.begin() + i);
 		return;
@@ -465,7 +560,16 @@ void Painted(QWidget *widget, const QRegion &region)
 
 }  // namespace
 
-void Repaint(QWidget *widget, const QRegion &region)
+static void MustShow(QWidget *widget, const QRegion &region)
+{
+	for(Waiting &item : waiting)
+	{
+		if(item.widget == widget)
+			item.forced += region & item.region;
+	}
+}
+
+static void Repaint(QWidget *widget, const QRegion &region, bool forced)
 {
 	// Спрятанное при показе рисуется целиком
 	if(!widget || !widget->isVisible())
@@ -475,15 +579,22 @@ void Repaint(QWidget *widget, const QRegion &region)
 		return;
 	const auto entry = std::find_if(waiting.begin(), waiting.end(), [widget](const Waiting &other) { return other.widget == widget; });
 	if(entry != waiting.end())
+	{
 		entry->region += part;
-	else
-		waiting.push_back({widget, part});
+		if(forced)
+			entry->forced += part;
+	} else
+	{
+		waiting.push_back({widget, part, forced ? part : QRegion()});
+	}
 	if(passPosted)
 		return;
 	passPosted = true;
 	static PaintPump *pump = new PaintPump;
 	QCoreApplication::postEvent(pump, new QEvent(PaintPass), Qt::LowEventPriority);
 }
+
+void Repaint(QWidget *widget, const QRegion &region) { Repaint(widget, region, true); }
 
 void Invalidate(Win &win, const QRegion &region, bool erase)
 {
@@ -495,7 +606,23 @@ void Invalidate(Win &win, const QRegion &region, bool erase)
 	win.update += part;
 	if(erase)
 		win.erase = true;
-	Repaint(win.area, part);
+	Repaint(win.area, part, false);
+}
+
+// UpdateWindow: только это окно и сразу
+static void ShowWindowNow(Win &win)
+{
+	const QRegion region = win.update;
+	for(size_t i = 0; i < waiting.size(); i++)
+	{
+		if(waiting[i].widget != win.area)
+			continue;
+		waiting[i].region -= region - waiting[i].forced;
+		if(waiting[i].region.isEmpty())
+			waiting.erase(waiting.begin() + i);
+		break;
+	}
+	ShowAll({{win.area, region, {}}});
 }
 
 void InvalidateAll(Win &win, bool erase, bool deep)
@@ -746,7 +873,7 @@ BOOL WINAPI QS_UpdateWindow(HWND wnd)
 	if(!win->update.isEmpty() && win->area && !win->painting && win->Shown() && win->area->isVisible())
 	{
 		const Depth depth;
-		win->area->repaint(win->update);
+		ShowWindowNow(*win);
 	}
 	return TRUE;
 }

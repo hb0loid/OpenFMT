@@ -460,6 +460,7 @@ void ChannelScopeGrid::OnPaint()
 		m_offScreenBitmap.CreateCompatibleBitmap(&dc, client.Width(), client.Height());
 		m_offScreenDC.SelectObject(&m_offScreenBitmap);
 		m_offScreenSize = client.Size();
+		m_drawnBack = CLR_INVALID;
 	}
 	Draw(m_offScreenDC, client);
 	dc.BitBlt(0, 0, client.Width(), client.Height(), &m_offScreenDC, 0, 0, SRCCOPY);
@@ -564,9 +565,12 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 {
 	CMainFrame *main = CMainFrame::GetMainFrame();
 	const Colors colors = GetColors();
-	dc.FillSolidRect(&client, colors.back);
 	if(main == nullptr)
+	{
+		dc.FillSolidRect(&client, colors.back);
+		m_drawnBack = CLR_INVALID;
 		return;
+	}
 	const CSoundFile *sndFile = main->GetSoundFilePlaying();
 	const ChannelScopes &scopes = main->GetChannelScopes();
 	const int lineWidth = HighDPISupport::ScalePixels(1, m_hWnd);
@@ -576,6 +580,12 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 	m_samples.resize(Span + Search);
 	const double heard = main->HeardStreamPosition();
 	const std::vector<CRect> cells = Cells(client.Size());
+	if(m_drawnBack != colors.back || m_drawnCells != cells)
+	{
+		dc.FillSolidRect(&client, colors.back);
+		m_drawnBack = colors.back;
+		m_drawnCells = cells;
+	}
 	for(CHANNELINDEX chn = 0; chn < cells.size(); chn++)
 	{
 		const CRect &cell = cells[chn];

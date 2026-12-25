@@ -262,6 +262,16 @@ LRESULT Stale(Win *win)
 	if(!copy(0))
 		return 0;
 	QS_RedrawWindow(wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+	// Вывести и то, что на полотне не изменилось: вдруг на экран оно не попало
+	const std::function<void(Win &)> show = [&show](Win &win)
+	{
+		if(win.area)
+			Repaint(win.area, win.area->rect());
+		for(Win *child : win.children)
+			show(*child);
+	};
+	if(Win *top = W(wnd))
+		show(*top);
 	settle();
 	return copy(1);
 }

@@ -9,6 +9,7 @@
 #include "draw.h"
 #include "objects.h"
 #include "theme.h"
+#include <QtGui/QTextLayout>
 #include <QtGui/QPainterPath>
 #include <atomic>
 #include <mutex>
@@ -43,6 +44,62 @@ HGDIOBJ EmptyBitmap()
 }
 
 }  // namespace
+
+void Tiles::Reset(QSize size)
+{
+	m_area = QRect(QPoint(), size);
+	m_columns = (size.width() + Size - 1) >> Shift;
+	m_rows = (size.height() + Size - 1) >> Shift;
+	m_marks.assign(static_cast<size_t>(m_columns) * m_rows, 0);
+}
+
+void Tiles::Mark(const QRect &place)
+{
+	const QRect part = place & m_area;
+	if(part.isEmpty())
+		return;
+	const int first = part.left() >> Shift, count = (part.right() >> Shift) - first + 1;
+	for(int row = part.top() >> Shift; row <= part.bottom() >> Shift; row++)
+		std::memset(m_marks.data() + static_cast<size_t>(row) * m_columns + first, 1, count);
+}
+
+QRegion Tiles::Changed() const
+{
+	std::vector<QRect> parts;
+	for(int row = 0; row < m_rows; row++)
+	{
+		const quint8 *marks = m_marks.data() + static_cast<size_t>(row) * m_columns;
+		for(int x = 0; x < m_columns; x++)
+		{
+			if(!marks[x])
+				continue;
+			const int from = x;
+			while(x < m_columns && marks[x])
+				x++;
+			parts.push_back(QRect(from * Size, row * Size, (x - from) * Size, Size) & m_area);
+		}
+	}
+	QRegion result;
+	result.setRects(parts.data(), static_cast<int>(parts.size()));
+	return result;
+}
+
+void Tiles::Copy(quint32 *to, const quint32 *from, int left, int count, int y)
+{
+	quint8 *marks = m_marks.data() + static_cast<size_t>(y >> Shift) * m_columns;
+	bool any = false;
+	for(int k = 0; k < count;)
+	{
+		const int next = std::min(count, ((left + k) & ~(Size - 1)) + Size - left);
+		quint8 &mark = marks[(left + k) >> Shift];
+		if(!mark && std::memcmp(to + k, from + k, (next - k) * sizeof(quint32)))
+			mark = 1;
+		any |= mark != 0;
+		k = next;
+	}
+	if(any)
+		std::memcpy(to, from, count * sizeof(quint32));
+}
 
 DrawContext *ContextOf(HDC dc)
 {
@@ -180,7 +237,7 @@ namespace
 // Points
 
 template<typename F>
-void EachPart(DrawContext &d, const QRect &place, const F &f)
+void EachPart(DrawContext &d, const QRect &place, const F &f, bool marks = false)
 {
 	const QRect all = place & d.Area();
 	if(all.isEmpty())
@@ -194,7 +251,11 @@ void EachPart(DrawContext &d, const QRect &place, const F &f)
 		f(rect);
 		any = true;
 	}
-	if(any)
+	if(!any)
+		return;
+	if(marks)
+		d.m_drawn |= all;   // изменившиеся клетки f пометил сам
+	else
 		d.Touch(all);
 }
 
@@ -541,6 +602,32 @@ int TextWidth(FontFace &face, const wchar_t *text, int length)
 	return width;
 }
 
+// Раскладка строки; nullptr — рисовать обычным путём
+const ReadyText *Ready(FontFace &face, QPaintDevice *device, const wchar_t *text, int length)
+{
+	constexpr int Longest = 80;
+	constexpr size_t Most = 1024;
+	if(length > Longest || face.font.underline() || face.font.strikeOut())
+		return nullptr;
+	const std::wstring key(text, length);
+	const auto found = face.ready.find(key);
+	if(found != face.ready.end())
+		return &found->second;
+	if(face.ready.size() >= Most)
+		face.ready.clear();
+	QTextLayout layout(QString::fromStdWString(key), face.font, device);
+	layout.beginLayout();
+	const QTextLine line = layout.createLine();
+	layout.endLayout();
+	ReadyText &made = face.ready[key];
+	if(line.isValid())
+	{
+		made.runs = line.glyphRuns();
+		made.ascent = line.ascent();
+	}
+	return &made;
+}
+
 // Одна строка; x и линия букв — в точках картинки
 void PutText(DrawContext &d, int x, int baseline, const wchar_t *text, int length)
 {
@@ -554,9 +641,16 @@ void PutText(DrawContext &d, int x, int baseline, const wchar_t *text, int lengt
 	if(!place.intersects(seen))
 		return;
 	QPainter &p = d.Painter();
-	p.setFont(face.font);
 	p.setPen(ColorOf(d.s.text));
-	p.drawText(QPointF(x, baseline), QString::fromWCharArray(text, length));
+	if(const ReadyText *ready = Ready(face, p.device(), text, length))
+	{
+		for(const QGlyphRun &run : ready->runs)
+			p.drawGlyphRun(QPointF(x, baseline - ready->ascent), run);
+	} else
+	{
+		p.setFont(face.font);
+		p.drawText(QPointF(x, baseline), QString::fromWCharArray(text, length));
+	}
 	d.Touch(place & seen);
 }
 
@@ -1571,6 +1665,15 @@ BOOL WINAPI QS_BitBlt(HDC dc, int x, int y, int width, int height, HDC source, i
 		});
 		return TRUE;
 	}
+	if(d->tiles && !same && rop == SRCCOPY)
+	{
+		EachPart(*d, Covered(*from, place, delta), [&](const QRect &rect)
+		{
+			for(int row = rect.top(); row <= rect.bottom(); row++)
+				d->tiles->Copy(d->Line(row) + rect.left(), from->Line(row + delta.y()) + rect.left() + delta.x(), rect.left(), rect.width(), row);
+		}, true);
+		return TRUE;
+	}
 	EachPart(*d, Covered(*from, place, delta), [&](const QRect &rect)
 	{
 		const bool up = same && delta.y() < 0;
@@ -1703,7 +1806,15 @@ int WINAPI QS_SetDIBitsToDevice(HDC dc, int x, int y, DWORD width, DWORD height,
 			const BYTE *line = data + stride * (head.biHeight > 0 ? high - 1 - at : at);
 			quint32 *to = d->Line(row) + rect.left();
 			const int from = rect.left() + delta.x(), count = rect.width();
-			if(depth == 8)
+			if(d->tiles)
+			{
+				if(depth == 8)
+					d->tiles->Put(to, rect.left(), count, row, [&](int k) { return palette[line[from + k]]; });
+				else if(depth == 4)
+					d->tiles->Put(to, rect.left(), count, row, [&](int k) { return palette[(line[(from + k) / 2] >> ((from + k) & 1 ? 0 : 4)) & 15]; });
+				else
+					d->tiles->Put(to, rect.left(), count, row, [&](int k) { return reinterpret_cast<const quint32 *>(line)[from + k] | 0xFF000000u; });
+			} else if(depth == 8)
 			{
 				for(int k = 0; k < count; k++)
 					to[k] = palette[line[from + k]];
@@ -1717,7 +1828,7 @@ int WINAPI QS_SetDIBitsToDevice(HDC dc, int x, int y, DWORD width, DWORD height,
 					to[k] = reinterpret_cast<const quint32 *>(line)[from + k] | 0xFF000000u;
 			}
 		}
-	});
+	}, d->tiles != nullptr);
 	return static_cast<int>(lines);
 }
 

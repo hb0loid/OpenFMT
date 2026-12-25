@@ -89,6 +89,8 @@ protected:
 	CDC m_offScreenDC;
 	CBitmap m_offScreenBitmap;
 	CSize m_offScreenSize{0, 0};
+	std::vector<CRect> m_drawnCells;  // Что уже нарисовано в m_offScreenBitmap: фон между ячейками не меняется
+	COLORREF m_drawnBack = CLR_INVALID;
 	// Усиление на канал подбирается само и отпускается медленно: иначе тихая
 	// нота после громкой прыгала бы на весь экран.
 	std::array<float, ChannelScopes::Channels> m_gain{};

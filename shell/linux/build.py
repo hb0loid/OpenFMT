@@ -83,6 +83,9 @@ def main():
     def add(path, rule, extra='', order=''):
         out = f'{rel(OBJ)}/{path}.o'
         objects.append(out)
+        # Циклы по точкам: с -O2 GCC оставил бы их по одной точке за шаг
+        if path.startswith(('shell/', 'mptrack/')) and rule == 'cc':
+            extra += ' -fvect-cost-model=dynamic'
         lines.extend([f'build {out}: {rule} {path}{order}', f'  extra = {extra}'])
 
     for s in sources:

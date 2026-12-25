@@ -166,6 +166,7 @@ protected:
 
 	// Отрисовка: слой без курсора перерисовывается только при изменениях.
 	bool m_dirty = true;
+	bool m_scrolled = false;  // Песня уехала следом за курсором: заново нужны только дорожки
 	CBitmap m_layer, m_frame;
 	CDC m_layerDC, m_frameDC;
 	CSize m_bufferSize;
@@ -383,6 +384,7 @@ protected:
 	void Redraw() { m_dirty = true; Invalidate(FALSE); }
 	void DrawLayer(CDC &dc);
 	void DrawTracks(CDC &dc);
+	CRect TracksStrip() const;
 	void DrawEditor(CDC &dc);
 	void DrawText(CDC &dc, const CString &text, CRect rect, COLORREF color, UINT align = DT_LEFT);
 	void DrawName(CDC &dc, const CString &text, CRect rect, COLORREF color, UINT align = DT_LEFT);

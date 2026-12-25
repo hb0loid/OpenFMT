@@ -338,6 +338,8 @@ CRect CTimelineWnd::Splitter() const
 	const int y = std::clamp(m_split < 0 ? top + std::min(S(50) * 4, static_cast<int>(client.bottom - top) * 2 / 5) : m_split, low, high);
 	return CRect(client.left, y, client.right, y + S(6));
 }
+// Всё, что едет вместе с песней: метки, линейка, паттерны и дорожки во всю ширину окна.
+CRect CTimelineWnd::TracksStrip() const { CRect r = Client(); r.top = Toolbar().bottom; r.bottom = Tracks().bottom; return r; }
 CRect CTimelineWnd::Tracks() const { CRect r = PatternTrack(); r.top = r.bottom; r.bottom = Splitter().top; return r; }
 CRect CTimelineWnd::EditorBar() const { CRect r = Client(); r.top = Splitter().bottom; r.bottom = r.top + S(30); r.left += EditorLeft(); return r; }
 CRect CTimelineWnd::InstrumentButton() const { CRect r = EditorBar(); r.DeflateRect(S(6), S(3)); r.right = std::min<int>(r.right, r.left + S(200)); return r; }
@@ -1352,8 +1354,8 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 			UpdateScrollBar();
 			if(m_scrollX != before)
 			{
-				Redraw();
-				return 0;
+				m_scrolled = true;
+				InvalidateRect(TracksStrip(), FALSE);
 			}
 		}
 	}
@@ -1422,13 +1424,23 @@ void CTimelineWnd::OnPaint()
 		m_bufferSize = client.Size();
 		m_dirty = true;
 	}
-	if(m_dirty)
+	if(m_dirty || m_scrolled)
 	{
-		m_dirty = false;
 		auto *oldFont = m_layerDC.SelectObject(CMainFrame::GetGUIFont());
 		m_layerDC.SetBkMode(TRANSPARENT);
-		DrawLayer(m_layerDC);
+		if(m_dirty)
+		{
+			DrawLayer(m_layerDC);
+		} else
+		{
+			const CRect strip = TracksStrip();
+			Clip clip(m_layerDC, strip);
+			m_layerDC.FillSolidRect(strip, Back);
+			DrawTracks(m_layerDC);
+			DrawEffects(m_layerDC);
+		}
 		m_layerDC.SelectObject(oldFont);
+		m_dirty = m_scrolled = false;
 	}
 	const CRect paint = dc.m_ps.rcPaint;
 	CDC &mem = m_frameDC;

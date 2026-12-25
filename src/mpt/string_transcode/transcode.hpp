@@ -1531,6 +1531,12 @@ inline std::string encode_locale_impl(const std::wstring & str, const std::local
 	return std::string(out.data(), out_next);
 }
 
+// The environment does not change while the program runs, but building a locale from its name takes long.
+inline const std::locale & user_locale() {
+	static const std::locale instance{""};
+	return instance;
+}
+
 template <typename Tdststring>
 inline Tdststring encode_locale(const std::locale & locale, const mpt::widestring & src) {
 	if constexpr (std::is_same<Tdststring, std::string>::value) {
@@ -1702,7 +1708,7 @@ inline Tdststring encode(logical_encoding encoding, const mpt::widestring & src)
 			return encode_utf8<Tdststring>(src);
 #else
 			try {
-				return encode_locale<Tdststring>(std::locale(""), src);
+				return encode_locale<Tdststring>(user_locale(), src);
 			} catch (mpt::out_of_memory e) {
 				mpt::rethrow_out_of_memory(e);
 			} catch (...) {
@@ -1725,7 +1731,7 @@ inline Tdststring encode(logical_encoding encoding, const mpt::widestring & src)
 			return encode_ascii<Tdststring>(src);
 #endif
 #else
-			return encode_locale<Tdststring>(std::locale(""), src);
+			return encode_locale<Tdststring>(user_locale(), src);
 #endif
 			break;
 		case logical_encoding::active_locale:
@@ -1738,7 +1744,7 @@ inline Tdststring encode(logical_encoding encoding, const mpt::widestring & src)
 				// nothing
 			}
 			try {
-				return encode_locale<Tdststring>(std::locale(""), src);
+				return encode_locale<Tdststring>(user_locale(), src);
 			} catch (mpt::out_of_memory e) {
 				mpt::rethrow_out_of_memory(e);
 			} catch (...) {
@@ -1927,7 +1933,7 @@ inline mpt::widestring decode(logical_encoding encoding, const Tsrcstring & src)
 			return decode_utf8(src);
 #else
 			try {
-				return decode_locale(std::locale(""), src);
+				return decode_locale(user_locale(), src);
 			} catch (mpt::out_of_memory e) {
 				mpt::rethrow_out_of_memory(e);
 			} catch (...) {
@@ -1950,7 +1956,7 @@ inline mpt::widestring decode(logical_encoding encoding, const Tsrcstring & src)
 			return decode_ascii(src);
 #endif
 #else
-			return decode_locale(std::locale(""), src);
+			return decode_locale(user_locale(), src);
 #endif
 			break;
 		case logical_encoding::active_locale:
@@ -1963,7 +1969,7 @@ inline mpt::widestring decode(logical_encoding encoding, const Tsrcstring & src)
 				// nothing
 			}
 			try {
-				return decode_locale(std::locale(""), src);
+				return decode_locale(user_locale(), src);
 			} catch (mpt::out_of_memory e) {
 				mpt::rethrow_out_of_memory(e);
 			} catch (...) {
