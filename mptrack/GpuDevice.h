@@ -11,6 +11,7 @@
 
 #include "openmpt/all/BuildSettings.hpp"
 #include <array>
+#if MPT_OS_WINDOWS
 #include <d2d1_1.h>
 #include <d3d11.h>
 #include <dxgi1_3.h>
@@ -144,3 +145,8 @@ struct GpuDevice
 };
 
 OPENMPT_NAMESPACE_END
+#else
+OPENMPT_NAMESPACE_BEGIN
+struct GpuDevice {};  // Без Direct3D слоёв нет: окна рисуют себя сами
+OPENMPT_NAMESPACE_END
+#endif

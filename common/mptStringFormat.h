@@ -122,7 +122,7 @@ using ufmt = fmtT<mpt::ustring>;
 #if defined(MPT_ENABLE_CHARSET_LOCALE)
 using lfmt = fmtT<mpt::lstring>;
 #endif // MPT_ENABLE_CHARSET_LOCALE
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 using tfmt = fmtT<mpt::tstring>;
 #endif
 #if defined(MPT_WITH_MFC)
@@ -142,7 +142,7 @@ using cfmt = fmtT<CString>;
 #define MPT_LFORMAT(f) MPT_LFORMAT_MESSAGE(f)
 #endif // MPT_ENABLE_CHARSET_LOCALE
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 #define MPT_TFORMAT(f) MPT_TFORMAT_MESSAGE(f)
 #endif // MPT_OS_WINDOWS
 

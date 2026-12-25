@@ -20,7 +20,9 @@
 #include <deque>
 #include <mutex>
 
+#ifdef _WIN32
 Q_IMPORT_PLUGIN(QWindowsIntegrationPlugin)
+#endif
 
 namespace qs
 {
@@ -366,14 +368,26 @@ void Init()
 	g.awareness = ::GetThreadDpiAwarenessContext();
 	qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
 	qputenv("QT_LOGGING_RULES", "qt.qpa.*=false");
+#ifdef _WIN32
 	static int argc = 3;
 	// Текст рисует GDI, как в старом трекере: те же ширины, и список шрифтов собирается сразу (DirectWrite — полсекунды)
 	static char name[] = "OpenFMT", option[] = "-platform", platform[] = "windows:fontengine=gdi:nodirectwrite";
 	static char *argv[] = {name, option, platform, nullptr};
+#else
+	static int argc = 1;
+	static char name[] = "OpenFMT";
+	static char *argv[] = {name, nullptr};
+#endif
 	QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
 	QCoreApplication::setAttribute(Qt::AA_CompressHighFrequencyEvents);
 	QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
 	new App(argc, argv);
+#ifndef _WIN32
+	// Экран Linux известен только теперь, а числа с запятой программа пишет с точкой
+	g.systemDpi = 0;
+	g.systemDpi = SystemDpi();
+	setlocale(LC_NUMERIC, "C");
+#endif
 	QGuiApplication::setQuitOnLastWindowClosed(false);
 	InstallStyle();
 	g.pump = new Pump;
@@ -634,7 +648,7 @@ BOOL WINAPI QS_TranslateMessage(const MSG *msg)
 	if(msg->message != WM_KEYDOWN && msg->message != WM_SYSKEYDOWN)
 		return msg->message == WM_KEYUP || msg->message == WM_SYSKEYUP;
 	std::wstring text;
-	if(currentKey && currentKey->type() == QEvent::KeyPress && currentKey->nativeVirtualKey() == msg->wParam)
+	if(currentKey && currentKey->type() == QEvent::KeyPress && KeyCodeOf(*currentKey) == msg->wParam)
 	{
 		text = currentKey->text().toStdWString();
 	} else

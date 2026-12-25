@@ -1088,7 +1088,8 @@ bool KeyEvent(Win *win, QKeyEvent *event, const std::function<bool(QEvent *)> &b
 		return true;
 	const Depth depth;
 	const bool press = event->type() == QEvent::KeyPress;
-	UINT key = event->nativeVirtualKey();
+	NoteKey(*event);
+	UINT key = KeyCodeOf(*event);
 	if(MenuModeKey(key, event->text(), press))
 		return true;
 	if(key == 0)
@@ -1101,7 +1102,7 @@ bool KeyEvent(Win *win, QKeyEvent *event, const std::function<bool(QEvent *)> &b
 		}
 		return true;
 	}
-	const UINT scan = event->nativeScanCode();
+	const UINT scan = ScanCodeOf(*event);
 	const bool alt = (event->modifiers() & Qt::AltModifier) || key == VK_MENU, ctrl = (event->modifiers() & Qt::ControlModifier) != 0;
 	const bool system = (alt && !ctrl) || key == VK_F10;
 	MSG msg{};

@@ -14,14 +14,14 @@
 #include "mpt/string_transcode/transcode.hpp"
 #include "mpt/out_of_memory/out_of_memory.hpp"
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 #include <stdexcept>
 #if MPT_OS_WINDOWS_WINRT
 #include <vector>
 #endif // MPT_OS_WINDOWS_WINRT
 #endif // MPT_OS_WINDOWS
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 #include <windows.h>
 #endif // MPT_OS_WINDOWS
 
@@ -32,7 +32,7 @@ inline namespace MPT_INLINE_NS {
 
 
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 
 
 

@@ -31,7 +31,7 @@
 #include "openmpt/sounddevice/SoundDeviceBuffer.hpp"
 #include "../misc/mptClock.h"
 
-#include <Msctf.h>
+#include <msctf.h>
 
 #include <functional>
 

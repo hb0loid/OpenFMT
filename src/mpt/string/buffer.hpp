@@ -170,7 +170,7 @@ inline StringBufRefImpl<typename std::basic_string<typename std::remove_const<Tc
 
 
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 
 template <typename Tchar, std::size_t size>
 inline StringBufRefImpl<typename mpt::windows_char_traits<typename std::remove_const<Tchar>::type>::string_type, typename std::add_const<Tchar>::type> ReadWinBuf(const std::array<Tchar, size> & buf) {

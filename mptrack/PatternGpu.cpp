@@ -107,6 +107,7 @@ CSize PatternGpu::TakeNew()
 
 bool PatternGpu::Render(GpuDevice &device, double heard)
 {
+#if MPT_OS_WINDOWS
 	Layout layout;
 	Motion motion;
 	{
@@ -153,6 +154,11 @@ bool PatternGpu::Render(GpuDevice &device, double heard)
 	if(device.pictures[1] && m_waves.Height() > 0)
 		device.Draw(*device.pictures[1].Get(), m_waves.Width(), m_waves.Height());
 	return SUCCEEDED(context.EndDraw()) && device.Present();
+#else
+	MPT_UNUSED_VARIABLE(device);
+	MPT_UNUSED_VARIABLE(heard);
+	return false;
+#endif
 }
 
 OPENMPT_NAMESPACE_END

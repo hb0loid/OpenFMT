@@ -108,7 +108,7 @@ void SampleUndoBufferSize::CalculateSize()
 	memStatus.dwLength = sizeof(MEMORYSTATUSEX);
 	GlobalMemoryStatusEx(&memStatus);
 	// The setting is a percentage of the memory that's actually *available* to OpenMPT, which is a max of 4GB in 32-bit mode.
-	sizeByte = mpt::saturate_cast<size_t>(std::min(memStatus.ullTotalPhys, DWORDLONG(SIZE_T_MAX)) * sizePercent / 100);
+	sizeByte = mpt::saturate_cast<size_t>(std::min(memStatus.ullTotalPhys, DWORDLONG(std::numeric_limits<size_t>::max())) * sizePercent / 100);
 
 	// Pretend there's at least one MiB of memory (haha)
 	if(sizePercent != 0 && sizeByte < 1 * 1024 * 1024)

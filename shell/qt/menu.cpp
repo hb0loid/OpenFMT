@@ -298,8 +298,8 @@ public:
 			info.cch = static_cast<UINT>(std::size(text));
 			if(!::GetMenuItemInfoW(win->menu, i, TRUE, &info))
 				continue;
-			// Значок и кнопки развёрнутого окна песни — отдельно
-			if((info.wID & 0xF000) == 0xF000 || (!text[0] && info.hSubMenu))
+			// Значок и кнопки развёрнутого окна песни — отдельно. У пункта с подменю вместо номера стоит адрес меню
+			if((!info.hSubMenu && (info.wID & 0xF000) == 0xF000) || (!text[0] && info.hSubMenu))
 			{
 				buttons = true;
 				continue;
@@ -432,7 +432,7 @@ private:
 	QList<QRect> Rows(int width, int &rows) const
 	{
 		QMenuBarPrivate *data = Data();
-		data->updateGeometries();
+		actionGeometry(actions().value(0));  // заодно Qt пересчитает все места
 		QList<QRect> rects = data->actionRects;
 		const int step = Metric(SM_CYMENUSIZE);
 		int x = -1;

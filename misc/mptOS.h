@@ -40,7 +40,7 @@ namespace Version
 
 } // namespace Version
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 
 enum class Architecture
 {

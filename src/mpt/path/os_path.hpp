@@ -25,7 +25,7 @@ inline namespace MPT_INLINE_NS {
 // On Windows, we actually honor UNICODE and thus allow os_path.c_str() to be usable with WinAPI functions.
 // On Posix, we use a type-safe string type in locale encoding, in contrast to the encoding-confused supposedly UTF8 std::string in std::filesystem::path.
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 using os_path = mpt::winstring;
 #else  // !MPT_OS_WINDOWS
 using os_path = mpt::lstring;
@@ -35,7 +35,7 @@ using os_path = mpt::lstring;
 
 // mpt::os_path literals that do not involve runtime conversion.
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 #define MPT_OS_PATH_CHAR(x)    TEXT(x)
 #define MPT_OS_PATH_LITERAL(x) TEXT(x)
 #define MPT_OS_PATH(x) \

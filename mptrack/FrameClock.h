@@ -66,7 +66,7 @@ public:
 				DEVMODEW mode{};
 				mode.dmSize = sizeof(mode);
 				int rate = 0;
-				if(::GetMonitorInfoW(monitor, &info) && !(info.dwFlags & MONITORINFOF_PRIMARY)
+				if(::GetMonitorInfoW(monitor, reinterpret_cast<MONITORINFO *>(&info)) && !(info.dwFlags & MONITORINFOF_PRIMARY)
 				   && ::EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode)
 				   && mode.dmDisplayFrequency >= 24 && mode.dmDisplayFrequency <= 1000)
 					rate = static_cast<int>(mode.dmDisplayFrequency);

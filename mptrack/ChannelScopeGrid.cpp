@@ -197,11 +197,17 @@ protected:
 
 	bool Render(GpuDevice &device, double heard) override
 	{
+#if MPT_OS_WINDOWS
 		if(!m_waves.Update(device, 0, m_scopes, heard) || !device.pictures[0])
 			return false;
 		device.context->BeginDraw();
 		device.Draw(*device.pictures[0].Get(), m_waves.Width(), m_waves.Height());
 		return SUCCEEDED(device.context->EndDraw()) && device.Present();
+#else
+		MPT_UNUSED_VARIABLE(device);
+		MPT_UNUSED_VARIABLE(heard);
+		return false;
+#endif
 	}
 
 	const ChannelScopes &m_scopes;

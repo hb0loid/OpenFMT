@@ -123,7 +123,9 @@
 
 // OpenFMT: проверка обновлений спрашивает выпуски OpenFMT на GitHub (см.
 // UpdateCheck.cpp), а не сервер OpenMPT, и ничего сама не ставит.
+#if MPT_OS_WINDOWS
 #define MPT_ENABLE_UPDATE
+#endif
 
 #if defined(MPT_BUILD_DEBUG)
 #define MPT_ENABLE_PLAYBACK_TEST_MENU

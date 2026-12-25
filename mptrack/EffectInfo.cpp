@@ -1367,7 +1367,7 @@ bool EffectInfo::GetVolCmdParamInfo(const ModCommand &m, CString *s, bool hex) c
 			{
 				auto cue = sndFile.GetSample(smp).cues[m.vol - 1];
 				if(cue < sndFile.GetSample(smp).nLength)
-					s->Append(mpt::cfmt::dec(3, _T(','), sndFile.GetSample(smp).cues[m.vol - 1]));
+					s->Append(mpt::cfmt::dec(3, CString(_T(",")), cue));
 				else
 					s->Append(_T("unused"));
 			} else

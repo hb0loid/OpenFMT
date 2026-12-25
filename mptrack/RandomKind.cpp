@@ -19,6 +19,7 @@
 
 // GDI+
 #include <atlbase.h>
+#include <filesystem>
 #include <fstream>
 #if MPT_COMPILER_MSVC
 #pragma warning(push)
@@ -90,7 +91,7 @@ struct Library
 		if(loaded)
 			return true;
 		const auto path = Path(engine);
-		std::ifstream file(path.c_str(), std::ios::binary);
+		std::ifstream file(std::filesystem::path(path), std::ios::binary);
 		if(!file)
 			return loaded = (::GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES && ::GetLastError() == ERROR_FILE_NOT_FOUND);
 		Voices data;
@@ -115,7 +116,7 @@ struct Library
 	bool Save(Engine engine, Voices data)
 	{
 		const auto path = Path(engine), temp = path + L"." + std::to_wstring(::GetCurrentProcessId()) + L".tmp";
-		std::ofstream file(temp.c_str(), std::ios::binary);
+		std::ofstream file(std::filesystem::path(temp), std::ios::binary);
 		file.put(1).put(static_cast<char>(engine));
 		for(const auto &voice : data)
 		{

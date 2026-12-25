@@ -485,6 +485,7 @@ mpt::ustring CAboutDlg::GetTabText(int tab)
 			text += UL_("\n\nUpdates:\n") + Build::GetURL(Build::Url::Updates);
 			break;
 		case 5:
+#if MPT_OS_WINDOWS
 			try
 			{
 				if(!theApp.GetWineIntegration())
@@ -574,6 +575,7 @@ mpt::ustring CAboutDlg::GetTabText(int tab)
 			{
 				text += UL_("Exception: ") + mpt::get_exception_text<mpt::ustring>(e) + UL_("\n");
 			}
+#endif
 			break;
 	}
 	return text;

@@ -71,6 +71,7 @@ void ChannelWaves::SetPicture(const GpuPicture &picture, int height, const std::
 
 bool ChannelWaves::Update(GpuDevice &device, size_t slot, const ChannelScopes &scopes, double heard)
 {
+#if MPT_OS_WINDOWS
 	if(m_height <= 0)
 		return true;
 	auto &bitmap = device.pictures[slot];
@@ -88,6 +89,13 @@ bool ChannelWaves::Update(GpuDevice &device, size_t slot, const ChannelScopes &s
 			return false;
 	}
 	return true;
+#else
+	MPT_UNUSED_VARIABLE(device);
+	MPT_UNUSED_VARIABLE(slot);
+	MPT_UNUSED_VARIABLE(scopes);
+	MPT_UNUSED_VARIABLE(heard);
+	return false;
+#endif
 }
 
 

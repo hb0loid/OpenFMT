@@ -77,8 +77,8 @@
 #include "../misc/GzipWriter.h"
 #endif
 
-#include <HtmlHelp.h>
-#include <Dbt.h>  // device change messages
+#include <htmlhelp.h>
+#include <dbt.h>  // device change messages
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")
 
@@ -241,7 +241,7 @@ void CMainFrame::Initialize()
 	#ifndef MPT_WITH_VST
 		title += _T(" NO_VST");
 	#endif
-	#ifndef MPT_WITH_DMO
+	#if !defined(MPT_WITH_DMO) && MPT_OS_WINDOWS
 		title += _T(" NO_DMO");
 	#endif
 	SetTitle(title);

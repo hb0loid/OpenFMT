@@ -6,6 +6,32 @@
  */
 
 #include "qs.h"
+
+#ifndef _WIN32
+
+#include <cstdarg>
+#include <cstdio>
+
+namespace qs
+{
+
+void Log(const char *format, ...)
+{
+	if(!G().quiet)
+		return;
+	va_list args;
+	va_start(args, format);
+	std::vfprintf(stderr, format, args);
+	va_end(args);
+	std::fputc('\n', stderr);
+}
+
+void OpenBridge() {}
+
+}  // namespace qs
+
+#else
+
 #include "draw.h"
 #include "widgets.h"
 
@@ -477,3 +503,5 @@ void OpenBridge()
 }
 
 }  // namespace qs
+
+#endif  // _WIN32

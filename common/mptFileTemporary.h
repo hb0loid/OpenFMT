@@ -14,7 +14,7 @@
 
 #include "mpt/base/namespace.hpp"
 
-#if defined(MODPLUG_TRACKER) && MPT_OS_WINDOWS
+#if defined(MODPLUG_TRACKER) && (MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES))
 
 #include "mpt/fs/common_directories.hpp"
 #include "mpt/fs/fs.hpp"
@@ -25,7 +25,7 @@
 #include "mptPathString.h"
 #include "mptRandom.h"
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 #include <windows.h>
 #endif
 
@@ -42,7 +42,7 @@ namespace mpt
 
 
 
-#if defined(MODPLUG_TRACKER) && MPT_OS_WINDOWS
+#if defined(MODPLUG_TRACKER) && (MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES))
 
 
 

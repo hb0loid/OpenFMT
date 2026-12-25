@@ -3416,7 +3416,7 @@ void CModTree::OnSelChanged(LPNMHDR, LRESULT *)
 			m_HelpText = MPT_CFORMAT("Size: {}")(FormatFileSize(entry.size));
 			if(!m_SongFile)
 			{
-				const FILETIME modtime{LODWORD(entry.modtime), HIDWORD(entry.modtime)};
+				const FILETIME modtime{static_cast<DWORD>(entry.modtime), static_cast<DWORD>(entry.modtime >> 32)};
 				m_HelpText += MPT_CFORMAT(", last modified: {}")(CTime(modtime).Format(_T("%d %b %Y, %H:%M:%S")));
 			} else if(type != MODITEM_INSLIB_SAMPLE)
 			{

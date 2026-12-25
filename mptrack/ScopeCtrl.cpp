@@ -83,6 +83,7 @@ protected:
 
 	bool Render(GpuDevice &device, double heard) override
 	{
+#if MPT_OS_WINDOWS
 		const CSize size = m_shownLook.size;
 		if(size.cx != m_picture.Width() || size.cy != m_picture.Height())
 			m_painter.Forget();
@@ -96,6 +97,11 @@ protected:
 		device.context->BeginDraw();
 		device.Draw(*device.pictures[0].Get(), size.cx, size.cy);
 		return SUCCEEDED(device.context->EndDraw()) && device.Present();
+#else
+		MPT_UNUSED_VARIABLE(device);
+		MPT_UNUSED_VARIABLE(heard);
+		return false;
+#endif
 	}
 
 	const ScopeBuffer &m_buffer;

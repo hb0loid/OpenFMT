@@ -231,7 +231,7 @@ struct AllSoundDeviceComponents
 		result.Pulseaudio = IsComponentAvailable(m_PulseAudio);
 #endif // MPT_WITH_PULSEAUDIO && MPT_ENABLE_PULSEAUDIO_FULL
 #if defined(MPT_WITH_PULSEAUDIO) && defined(MPT_WITH_PULSEAUDIOSIMPLE)
-		result.PulseaudioSimple = IsComponentAvailable(m_PulseAudioSimple);
+		result.PulseaudioSimple = IsComponentAvailable(m_PulseaudioSimple);
 #endif // MPT_WITH_PULSEAUDIO && MPT_WITH_PULSEAUDIOSIMPLE
 #if MPT_OS_WINDOWS
 		result.WaveOut = IsComponentAvailable(m_WaveOut);
@@ -1328,7 +1328,13 @@ BOOL CTrackApp::InitInstanceEarly(CMPTCommandLineInfo &cmdInfo)
 	#endif
 
 	// Avoid e.g. audio APIs trying to load wdmaud.drv from arbitrary working directory
+#if MPT_OS_WINDOWS
 	::SetCurrentDirectory(mpt::common_directories::get_application_directory().AsNative().c_str());
+#else
+	// Папка программы в Linux общая для всех, песни лежат дома
+	if(const char *home = std::getenv("HOME"))
+		::SetCurrentDirectory(mpt::PathString::FromUTF8(home).AsNative().c_str());
+#endif
 
 	// Initialize OLE MFC support
 	[[maybe_unused]] BOOL oleinit = AfxOleInit();
@@ -1545,12 +1551,14 @@ BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 	// load components
 	ComponentManager::Instance()->Startup();
 
+#if MPT_OS_WINDOWS
 	// Wine Support
 	if(mpt::OS::Windows::IsWine())
 	{
 		WineIntegration::Initialize();
 		WineIntegration::Load();
 	}
+#endif
 
 	// Register document templates
 	m_pModTemplate = new CModDocTemplate(
@@ -1581,7 +1589,9 @@ BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 	SoundDevice::SysInfo sysInfo = GetSysInfo();
 	SoundDevice::AppInfo appInfo;
 	appInfo.SetName(U_("OpenMPT"));
+#if MPT_OS_WINDOWS
 	appInfo.SetHWND(NativeWindow(*m_pMainWnd));
+#endif
 	appInfo.BoostedThreadPriorityXP = TrackerSettings::Instance().SoundBoostedThreadPriority;
 	appInfo.BoostedThreadMMCSSClassVista = TrackerSettings::Instance().SoundBoostedThreadMMCSSClass;
 	appInfo.BoostedThreadRealtimePosix = TrackerSettings::Instance().SoundBoostedThreadRealtimePosix;
@@ -1590,7 +1600,9 @@ BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 	appInfo.MaskDriverCrashes = TrackerSettings::Instance().SoundMaskDriverCrashes;
 	appInfo.AllowDeferredProcessing = TrackerSettings::Instance().SoundAllowDeferredProcessing;
 	std::vector<std::shared_ptr<SoundDevice::IDevicesEnumerator>> deviceEnumerators = SoundDevice::Manager::GetEnabledEnumerators(*m_pAllSoundDeviceComponents);
+#if MPT_OS_WINDOWS
 	deviceEnumerators.push_back(std::static_pointer_cast<SoundDevice::IDevicesEnumerator>(std::make_shared<SoundDevice::DevicesEnumerator<SoundDevice::SoundDeviceStub>>()));
+#endif
 	m_pSoundDevicesManager = std::make_unique<SoundDevice::Manager>(m_GlobalLogger, sysInfo, appInfo, std::move(deviceEnumerators));
 	m_pTrackerSettings->MigrateOldSoundDeviceSettings(*m_pSoundDevicesManager);
 
@@ -1753,6 +1765,7 @@ BOOL CTrackApp::InitInstance()
 BOOL CTrackApp::InitInstanceLate(CMPTCommandLineInfo &cmdInfo)
 {
 	BOOL result = FALSE;
+#if MPT_OS_WINDOWS
 	if(ExceptionHandler::useExplicitSEH)
 	{
 		// https://support.microsoft.com/en-us/kb/173652
@@ -1764,6 +1777,7 @@ BOOL CTrackApp::InitInstanceLate(CMPTCommandLineInfo &cmdInfo)
 			std::abort();
 		}
 	} else
+#endif
 	{
 		result = InitInstanceImpl(cmdInfo);
 	}
@@ -1774,6 +1788,7 @@ BOOL CTrackApp::InitInstanceLate(CMPTCommandLineInfo &cmdInfo)
 int CTrackApp::Run()
 {
 	int result = 255;
+#if MPT_OS_WINDOWS
 	if(ExceptionHandler::useExplicitSEH)
 	{
 		// https://support.microsoft.com/en-us/kb/173652
@@ -1785,6 +1800,7 @@ int CTrackApp::Run()
 			std::abort();
 		}
 	} else
+#endif
 	{
 		result = CWinApp::Run();
 	}
@@ -1823,6 +1839,7 @@ LRESULT CTrackApp::ProcessWndProcException(CException * e, const MSG * pMsg)
 int CTrackApp::ExitInstance()
 {
 	int result = 0;
+#if MPT_OS_WINDOWS
 	if(ExceptionHandler::useExplicitSEH)
 	{
 		// https://support.microsoft.com/en-us/kb/173652
@@ -1834,6 +1851,7 @@ int CTrackApp::ExitInstance()
 			std::abort();
 		}
 	} else
+#endif
 	{
 		result = ExitInstanceImpl();
 	}

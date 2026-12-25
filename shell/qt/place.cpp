@@ -63,9 +63,18 @@ QMargins NativeFrame(const Win &win)
 	const HWND native = win.Native();
 	if(!native)
 		return {};
+#ifndef _WIN32
+	// Рамку рисует рабочий стол, и заранее её толщина неизвестна. Размеры считаются с такой же, какую обещает AdjustWindowRect
+	if((win.style & WS_CAPTION) != WS_CAPTION)
+		return {};
+	RECT frame{};
+	QS_AdjustWindowRectEx(&frame, win.style, FALSE, win.exStyle);
+	return QMargins(-frame.left, -frame.top, frame.right, frame.bottom);
+#else
 	RECT rect{};
 	::AdjustWindowRectExForDpi(&rect, static_cast<DWORD>(::GetWindowLongPtrW(native, GWL_STYLE)), FALSE, static_cast<DWORD>(::GetWindowLongPtrW(native, GWL_EXSTYLE)), ::GetDpiForWindow(native));
 	return QMargins(-rect.left, -rect.top, rect.right, rect.bottom);
+#endif
 }
 
 void EnsureFrame(Win &win)
@@ -944,6 +953,14 @@ BOOL WINAPI QS_GetWindowPlacement(HWND wnd, WINDOWPLACEMENT *placement)
 		placement->rcNormalPosition = (win->style & (WS_MAXIMIZE | WS_MINIMIZE)) ? win->placement.rcNormalPosition : R(win->rect);
 		return TRUE;
 	}
+#ifndef _WIN32
+	// Развёрнутое и свёрнутое окно помнит обычное место само
+	const QRect normal = win->outer ? win->outer->normalGeometry() : QRect();
+	if((win->style & (WS_MAXIMIZE | WS_MINIMIZE)) && normal.isValid())
+		placement->rcNormalPosition = R(normal.marginsAdded(NativeFrame(*win)));
+	else
+		QS_GetWindowRect(wnd, &placement->rcNormalPosition);
+#else
 	if(HWND native = win->Native())
 	{
 		const UINT command = placement->showCmd;
@@ -964,6 +981,7 @@ BOOL WINAPI QS_GetWindowPlacement(HWND wnd, WINDOWPLACEMENT *placement)
 		return TRUE;
 	}
 	placement->rcNormalPosition = R(win->rect);
+#endif
 	return TRUE;
 }
 

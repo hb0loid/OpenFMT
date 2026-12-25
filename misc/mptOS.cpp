@@ -22,6 +22,8 @@
 
 #if MPT_OS_WINDOWS
 #include <windows.h>
+#elif defined(MPT_WITH_WINAPI_TYPES)
+#include <unistd.h>
 #endif
 
 
@@ -496,6 +498,49 @@ uint64 GetSystemMemorySize()
 		return 0;
 	}
 	return memoryStatus.ullTotalPhys;
+}
+
+
+#elif defined(MPT_WITH_WINAPI_TYPES)
+
+
+int Bitness(Architecture) noexcept
+{
+	return sizeof(void *) * 8;
+}
+
+mpt::ustring Name(Architecture arch)
+{
+	return arch == Architecture::arm64 ? U_("arm64") : U_("amd64");
+}
+
+Architecture GetHostArchitecture() noexcept
+{
+	return GetProcessArchitecture();
+}
+
+Architecture GetProcessArchitecture() noexcept
+{
+#if MPT_ARCH_AARCH64
+	return Architecture::arm64;
+#else
+	return Architecture::amd64;
+#endif
+}
+
+EmulationLevel HostCanRun(Architecture host, Architecture process) noexcept
+{
+	return host == process ? EmulationLevel::Native : EmulationLevel::NA;
+}
+
+std::vector<Architecture> GetSupportedProcessArchitectures(Architecture host)
+{
+	return {host};
+}
+
+uint64 GetSystemMemorySize()
+{
+	return static_cast<uint64>(::sysconf(_SC_PHYS_PAGES)) * static_cast<uint64>(::sysconf(_SC_PAGESIZE));
 }
 
 

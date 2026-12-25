@@ -123,6 +123,9 @@ void GpuLayer::Stop()
 
 bool GpuLayer::Start(CWnd &parent, StreamClock &clock)
 {
+#if !MPT_OS_WINDOWS
+	m_failed = true;
+#endif
 	if(m_failed)
 		return false;
 	if(m_hwnd)
@@ -238,6 +241,7 @@ void GpuLayer::FitWindow(CSize size)
 
 void GpuLayer::Run()
 {
+#if MPT_OS_WINDOWS
 	std::unique_ptr<GpuDevice> device;
 	while(!m_stop)
 	{
@@ -307,12 +311,15 @@ void GpuLayer::Run()
 		for(uint32 skip = m_every; skip > 1 && !m_stop; skip--)
 			::DwmFlush();
 	}
+#else
+#endif
 }
 
 
 // Кадр готовится к ближайшему обновлению монитора: на этот момент и положение.
 double GpuLayer::HeardAtNextFrame()
 {
+#if MPT_OS_WINDOWS
 	LARGE_INTEGER freq, counter;
 	::QueryPerformanceFrequency(&freq);
 	::QueryPerformanceCounter(&counter);
@@ -334,6 +341,9 @@ double GpuLayer::HeardAtNextFrame()
 	}
 	m_lastShownAt = shownAt;
 	return m_clock->Heard(static_cast<double>(shownAt) / static_cast<double>(freq.QuadPart), m_reader);
+#else
+	return 0.0;
+#endif
 }
 
 OPENMPT_NAMESPACE_END

@@ -13,6 +13,10 @@
 #include "mpt/fs/fs.hpp"
 #include "mpt/path/native_path.hpp"
 
+#if !MPT_OS_WINDOWS && defined(MPT_WITH_WINAPI_TYPES)
+#include <filesystem>
+#include <system_error>
+#endif
 #if MPT_OS_WINDOWS
 #include <vector>
 #endif // MPT_OS_WINDOWS
@@ -77,6 +81,30 @@ public:
 		}
 		// use app directory as fallback
 		return get_application_directory();
+	}
+
+}; // class common_directories
+
+
+
+#elif defined(MPT_WITH_WINAPI_TYPES)
+
+
+
+class common_directories {
+
+public:
+
+	static inline mpt::native_path get_application_directory() {
+		std::error_code ec;
+		const std::filesystem::path result = std::filesystem::read_symlink("/proc/self/exe", ec);
+		return mpt::native_path::FromNative(result.parent_path().wstring()).WithTrailingSlash();
+	}
+
+	static inline mpt::native_path get_temp_directory() {
+		std::error_code ec;
+		const std::filesystem::path result = std::filesystem::temp_directory_path(ec);
+		return ec ? get_application_directory() : mpt::native_path::FromNative(result.wstring()).WithTrailingSlash();
 	}
 
 }; // class common_directories

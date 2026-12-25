@@ -268,7 +268,7 @@ inline void PaintCopy(CDC &dc, const CRect &field, CPoint mouse, int textHeight,
 		label.Format(swap ? _T("Swap %d with...") : _T("Copy %d to..."), from + 1);
 	const CSize size = dc.GetTextExtent(label);
 	CRect tag(CPoint(mouse.x + textHeight, mouse.y + textHeight), CSize(size.cx + textHeight, size.cy + 4));
-	tag.OffsetRect(std::min(0L, field.right - 2 - tag.right), std::min(0L, field.bottom - 2 - tag.bottom));
+	tag.OffsetRect(std::min<LONG>(0, field.right - 2 - tag.right), std::min<LONG>(0, field.bottom - 2 - tag.bottom));
 	dc.FillSolidRect(tag, Blend(::GetSysColor(COLOR_WINDOW), accent, 70));
 	dc.Draw3dRect(tag, accent, accent);
 	dc.SetBkMode(TRANSPARENT);

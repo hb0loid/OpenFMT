@@ -37,6 +37,10 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
 
+#ifndef _WIN32
+#include "../linux/keyboard.h"
+#endif
+
 #include <functional>
 #include <map>
 #include <memory>
@@ -235,6 +239,18 @@ struct Shared
 };
 
 Shared &G();
+
+// Клавиша под номером Windows, её место на клавиатуре и состояние для GetKeyState
+#ifdef _WIN32
+inline UINT KeyCodeOf(const QKeyEvent &event) { return event.nativeVirtualKey(); }
+inline UINT ScanCodeOf(const QKeyEvent &event) { return event.nativeScanCode(); }
+inline void NoteKey(const QKeyEvent &) {}
+#else
+using ::KeyCodeOf;
+using ::NoteKey;
+using ::ScanCodeOf;
+#endif
+
 void Init();
 bool IsFake(HWND wnd);
 Win *W(HWND wnd);

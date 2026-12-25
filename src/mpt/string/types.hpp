@@ -253,7 +253,7 @@ using exception_string = std::basic_string<char, mpt::encoding_char_traits<excep
 using exception_string_view = std::basic_string_view<char, mpt::encoding_char_traits<exception_encoding>>;
 #endif
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 
 template <typename Tchar>
 struct windows_char_traits { };

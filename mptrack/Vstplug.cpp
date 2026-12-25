@@ -847,7 +847,7 @@ intptr_t CVstPlugin::VstFileSelector(bool destructor, VstFileSelect &fileSel)
 #elif MPT_OS_MACOSX_OR_IOS
 				extensions += "*";
 				extensions += type.macType;
-#elif MPT_OS_GENERIC_UNIX
+#elif MPT_OS_GENERIC_UNIX || MPT_OS_LINUX
 				extensions += "*.";
 				extensions += type.unixType;
 #elif !defined(CPPCHECK)

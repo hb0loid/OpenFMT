@@ -165,7 +165,8 @@ void SetCues(bool show)
 /////////////////////////////////////////////////////////////////////////////
 // Text
 
-size_t NextWord(const wchar_t *text, size_t at, size_t end)
+template<typename Char>
+static size_t WordAfter(const Char *text, size_t at, size_t end)
 {
 	const auto wide = [](wchar_t c) { return (c >= 0x2E80 && c < 0xA000) || (c >= 0xF900 && c < 0xFB00) || (c >= 0xFF00 && c < 0xFFF0); };
 	// Эти знаки строку не начинают (точки, закрывающие скобки, малая кана) и не заканчивают (открывающие скобки)
@@ -180,6 +181,9 @@ size_t NextWord(const wchar_t *text, size_t at, size_t end)
 		at++;
 	return at;
 }
+
+size_t NextWord(const wchar_t *text, size_t at, size_t end) { return WordAfter(text, at, end); }
+size_t NextWord(const char16_t *text, size_t at, size_t end) { return WordAfter(text, at, end); }
 
 QSize LabelSize(HFONT font, const std::wstring &text, UINT flags, int width)
 {
@@ -297,7 +301,7 @@ void DrawLabel(QPainter &p, const QRect &rect, const std::wstring &source, UINT 
 				qsizetype start = from, fit = from;
 				for(qsizetype at = from; at < end;)
 				{
-					const auto next = static_cast<qsizetype>(NextWord(reinterpret_cast<const wchar_t *>(text.utf16()), at, end));
+					const auto next = static_cast<qsizetype>(NextWord(reinterpret_cast<const char16_t *>(text.utf16()), at, end));
 					if(fit > start && layout.Width(text.mid(start, next - start)) > rect.width())
 					{
 						list.push_back({text.mid(start, fit - start), start});

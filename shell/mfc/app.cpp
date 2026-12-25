@@ -334,8 +334,8 @@ void CWinApp::ShellSetNames()
 	::GetModuleFileName(nullptr, path, static_cast<DWORD>(std::size(path)));
 	CString file = path;
 	const int dot = file.ReverseFind(_T('.'));
-	const CString base = dot > file.ReverseFind(_T('\\')) ? file.Left(dot) : file;
-	const CString exe = base.Mid(base.ReverseFind(_T('\\')) + 1);
+	const int slash = std::max(file.ReverseFind(_T('\\')), file.ReverseFind(_T('/')));
+	const CString exe = dot > slash ? file.Mid(slash + 1, dot - slash - 1) : file.Mid(slash + 1);
 	if(m_pszExeName == nullptr)
 		m_pszExeName = _tcsdup(exe);
 	if(m_pszAppName == nullptr)
@@ -344,7 +344,7 @@ void CWinApp::ShellSetNames()
 		m_pszAppName = _tcsdup(title.LoadString(AFX_IDS_APP_TITLE) ? title : exe);
 	}
 	if(m_pszHelpFilePath == nullptr)
-		m_pszHelpFilePath = _tcsdup(base + _T(".CHM"));
+		m_pszHelpFilePath = _tcsdup(file.Left(slash + 1) + exe + _T(".CHM"));
 	if(m_pszProfileName == nullptr)
 		m_pszProfileName = _tcsdup(exe + _T(".INI"));
 }
@@ -412,7 +412,11 @@ void CWinApp::ParseCommandLine(CCommandLineInfo &info)
 	for(int i = 1; i < __argc; i++)
 	{
 		const TCHAR *param = __wargv[i];
+#ifdef _WIN32
 		const BOOL flag = param[0] == _T('-') || param[0] == _T('/');
+#else
+		const BOOL flag = param[0] == _T('-');  // с косой черты начинаются пути
+#endif
 		info.ParseParam(flag ? param + 1 : param, flag, i + 1 == __argc);
 	}
 }
@@ -461,7 +465,9 @@ void CWinApp::ShellRegisterRestart(CString identifier)
 		line += _T(" /") + argument;
 	if(CDataRecoveryHandler *handler = GetDataRecoveryHandler())
 		handler->SetRestartIdentifier(identifier);
+#ifdef _WIN32
 	::RegisterApplicationRestart(CStringW(line), 0);
+#endif
 }
 
 void CWinApp::AddDocTemplate(CDocTemplate *docTemplate)

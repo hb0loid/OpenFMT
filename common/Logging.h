@@ -16,7 +16,7 @@
 #include "mptPathString.h"
 #include "mptString.h"
 
-#if defined(MODPLUG_TRACKER) && MPT_OS_WINDOWS
+#if defined(MODPLUG_TRACKER) && (MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES))
 #include <atomic>
 #endif
 
@@ -141,7 +141,7 @@ public:
 
 
 
-#if defined(MODPLUG_TRACKER) && MPT_OS_WINDOWS
+#if defined(MODPLUG_TRACKER) && (MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES))
 
 namespace Trace {
 

@@ -113,7 +113,9 @@ private:
 			return nullptr;
 		}
 		std::FILE * f =
-#ifdef UNICODE
+#if !MPT_OS_WINDOWS && defined(MPT_WITH_WINAPI_TYPES)
+			std::fopen(mpt::transcode<std::string>(mpt::logical_encoding::locale, filename).c_str(), mpt::transcode<std::string>(mpt::logical_encoding::locale, fopen_mode).c_str())
+#elif defined(UNICODE)
 			_wfopen(mpt::support_long_path(mpt::transcode<mpt::tstring>(filename)).c_str(), fopen_mode.c_str())
 #else
 			std::fopen(mpt::support_long_path(mpt::transcode<mpt::tstring>(filename)).c_str(), fopen_mode.c_str())

@@ -95,6 +95,21 @@ mpt::PathString RelativePathToAbsolute(const mpt::PathString &path, const mpt::P
 
 
 
+#elif defined(MODPLUG_TRACKER) && defined(MPT_WITH_WINAPI_TYPES)
+
+
+
+// Convert an absolute path to a path that's relative to "&relativeTo".
+mpt::PathString AbsolutePathToRelative(const mpt::PathString &path, const mpt::PathString &relativeTo)
+{
+	const auto own = path.AsNative(), base = relativeTo.AsNative();
+	if(base.empty() || own.length() <= base.length() || own.compare(0, base.length(), base) != 0)
+		return path;
+	return mpt::PathString::FromNative(PL_("./") + own.substr(base.length()));
+}
+
+
+
 #endif // MODPLUG_TRACKER && MPT_OS_WINDOWS
 
 
@@ -112,14 +127,15 @@ static bool SameNameNoCase(const std::string &a, const std::string &b)
 
 static mpt::PathString PathFromStd(const std::string &path)
 {
-	return mpt::PathString::FromNative(RawPathString(path.begin(), path.end()));
+	const auto raw = std::filesystem::path(path).string<RawPathString::value_type>();
+	return mpt::PathString::FromNative(RawPathString(raw.begin(), raw.end()));
 }
 
 
 mpt::PathString FindStoredPath(const mpt::PathString &path)
 {
 	std::error_code ec;
-	std::string native = path.AsNative().c_str();
+	std::string native = std::filesystem::path(path.AsNative().c_str()).native();
 	if(native.empty() || std::filesystem::exists(native, ec))
 		return path;
 	std::replace(native.begin(), native.end(), '\\', '/');

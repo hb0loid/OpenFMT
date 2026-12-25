@@ -365,7 +365,7 @@ inline mpt::lstring ToLocale(Tencoding &&from, Tsrc &&str)
 }
 #endif // MPT_ENABLE_CHARSET_LOCALE
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 template <typename Tsrc>
 inline mpt::winstring ToWin(Tsrc &&str)
 {

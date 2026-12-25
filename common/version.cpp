@@ -407,7 +407,7 @@ mpt::ustring GetBuildFeaturesString()
 		#ifndef MPT_WITH_VST
 			UL_(" NO_VST")
 		#endif
-		#ifndef MPT_WITH_DMO
+		#if !defined(MPT_WITH_DMO) && MPT_OS_WINDOWS
 			UL_(" NO_DMO")
 		#endif
 			;

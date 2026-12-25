@@ -11,7 +11,7 @@
 #include "stdafx.h"
 #include "mptClock.h"
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 #include <windows.h>
 #if defined(MODPLUG_TRACKER)
 #include <mmsystem.h>
@@ -28,7 +28,7 @@ OPENMPT_NAMESPACE_BEGIN
 namespace Util
 {
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 
 void MultimediaClock::Init()
 {

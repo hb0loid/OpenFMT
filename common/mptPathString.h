@@ -45,7 +45,21 @@ namespace mpt
 using PathString = mpt::native_path;
 
 #define MPT_PATHSTRING_LITERAL(x) MPT_OS_PATH_LITERAL( x )
+#if defined(MPT_WITH_WINAPI_TYPES) && !MPT_OS_WINDOWS
+// В исходниках папки пишутся через обратную черту
+inline PathString PathStringFromLiteral(PathString::raw_path_type path)
+{
+	for(auto &c : path)
+	{
+		if(c == L'\\')
+			c = L'/';
+	}
+	return PathString::FromNative(path);
+}
+#define MPT_PATHSTRING(x) mpt::PathStringFromLiteral(MPT_OS_PATH_LITERAL( x ))
+#else
 #define MPT_PATHSTRING(x) mpt::PathString::FromNative(MPT_OS_PATH_LITERAL( x ))
+#endif
 
 #else // !MPT_ENABLE_CHARSET_LOCALE
 
@@ -110,6 +124,19 @@ inline int PathCompareNoCase(const PathString &a, const PathString &b)
 	return lstrcmpi(a.AsNative().c_str(), b.AsNative().c_str());
 }
 #endif // !MPT_OS_WINDOWS_WINRT
+
+
+
+#elif defined(MPT_WITH_WINAPI_TYPES)
+
+
+
+mpt::PathString AbsolutePathToRelative(const mpt::PathString &p, const mpt::PathString &relativeTo);
+
+inline int PathCompareNoCase(const PathString &a, const PathString &b)
+{
+	return _tcsicmp(mpt::ToWin(a.ToUnicode()).c_str(), mpt::ToWin(b.ToUnicode()).c_str());
+}
 
 
 

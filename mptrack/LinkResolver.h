@@ -13,7 +13,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 #include "../common/mptPathString.h"
 
-#include <ShObjIdl.h>
+#include <shobjidl.h>
 
 OPENMPT_NAMESPACE_BEGIN
 

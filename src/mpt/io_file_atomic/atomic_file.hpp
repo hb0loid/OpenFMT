@@ -21,6 +21,13 @@
 
 #if MPT_OS_WINDOWS
 #include <windows.h>
+#elif defined(MPT_WITH_WINAPI_TYPES)
+#include <vector>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif // MPT_OS_WINDOWS
 
 
@@ -288,6 +295,130 @@ public:
 
 	~atomic_shared_file_ref() {
 		assert(m_locks == 0);
+	}
+};
+
+
+#elif defined(MPT_WITH_WINAPI_TYPES)
+
+
+// The same for POSIX: a file shared by several running copies, locked with flock.
+class atomic_shared_file_ref final {
+
+private:
+
+	int m_file = -1;
+	bool m_readonly = false;
+	std::size_t m_locks = 0;
+
+	static void check(bool good) {
+		if (!good) {
+			throw std::runtime_error(std::strerror(errno));
+		}
+	}
+
+	void acquire(int kind) {
+		if (m_locks == 0) {
+			int result = 0;
+			do {
+				result = ::flock(m_file, kind);
+			} while (result != 0 && errno == EINTR);
+			check(result == 0);
+		}
+		m_locks += 1;
+	}
+
+	void release() {
+		assert(m_locks > 0);
+		m_locks -= 1;
+		if (m_locks == 0) {
+			check(::flock(m_file, LOCK_UN) == 0);
+		}
+	}
+
+public:
+
+	atomic_shared_file_ref(mpt::PathString filename) {
+		const auto name = mpt::transcode<std::string>(mpt::logical_encoding::locale, filename.AsNative());
+		m_file = ::open(name.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+		if (m_file < 0) {
+			m_readonly = true;
+			m_file = ::open(name.c_str(), O_RDONLY | O_CLOEXEC);
+		}
+		check(m_file >= 0);
+	}
+
+	atomic_shared_file_ref(const atomic_shared_file_ref &) = delete;
+	atomic_shared_file_ref & operator=(const atomic_shared_file_ref &) = delete;
+
+	bool is_readonly() const {
+		return m_readonly;
+	}
+
+	void lock_shared() {
+		acquire(LOCK_SH);
+	}
+
+	void lock() {
+		acquire(LOCK_EX);
+	}
+
+	void unlock() {
+		release();
+	}
+
+	void unlock_shared() {
+		release();
+	}
+
+	std::vector<std::byte> read() {
+		atomic_file_lock_guard g{*this};
+		struct stat info {};
+		check(::fstat(m_file, &info) == 0);
+		std::vector<std::byte> data(static_cast<std::size_t>(info.st_size));
+		std::size_t done = 0;
+		while (done < data.size()) {
+			const ssize_t count = ::pread(m_file, data.data() + done, data.size() - done, static_cast<off_t>(done));
+			if (count < 0 && errno == EINTR) {
+				continue;
+			}
+			check(count >= 0);
+			if (count == 0) {
+				data.resize(done);
+				break;
+			}
+			done += static_cast<std::size_t>(count);
+		}
+		return data;
+	}
+
+	void write(mpt::const_byte_span data, bool sync = false) {
+		atomic_file_lock_guard g{*this};
+		if (m_readonly) {
+			throw std::runtime_error("read-only file");
+		}
+		std::size_t done = 0;
+		while (done < data.size()) {
+			const ssize_t count = ::pwrite(m_file, data.data() + done, data.size() - done, static_cast<off_t>(done));
+			if (count < 0 && errno == EINTR) {
+				continue;
+			}
+			check(count > 0);
+			done += static_cast<std::size_t>(count);
+		}
+		check(::ftruncate(m_file, static_cast<off_t>(data.size())) == 0);
+		if (sync) {
+			this->sync();
+		}
+	}
+
+	void sync() {
+		check(::fsync(m_file) == 0);
+	}
+
+	~atomic_shared_file_ref() {
+		assert(m_locks == 0);
+		::close(m_file);
 	}
 };
 

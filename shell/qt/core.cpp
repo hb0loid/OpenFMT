@@ -454,7 +454,13 @@ HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DW
 		return nullptr;
 	}
 	if(parentWnd == HWND_MESSAGE)
+	{
+#ifdef _WIN32
 		return MessageWindow(*cls, exStyle, text, style, param);
+#else
+		parentWnd = nullptr;  // обычное спрятанное: чужие программы здесь окнам не пишут
+#endif
+	}
 	Win *parent = W(parentWnd);
 	const bool child = (style & WS_CHILD) != 0;
 	if(child && !parent)
@@ -1186,9 +1192,11 @@ BOOL WINAPI QS_GetWindowRect(HWND wnd, LPRECT rect)
 	const Win *win = W(wnd);
 	if(!win)
 		return IsFake(wnd) ? FALSE : ::GetWindowRect(wnd, rect);
+#ifdef _WIN32
 	const HWND native = win->Child() ? nullptr : win->Native();
 	if(native && ::IsWindowVisible(native))
 		return ::GetWindowRect(native, rect);
+#endif
 	if(!win->Child())
 		*rect = R(win->outer ? win->outer->geometry().marginsAdded(NativeFrame(*win)) : win->rect);
 	else

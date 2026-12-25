@@ -54,6 +54,10 @@ def applies(node):
     return not c or CONFIG in c
 
 
+def native(folder, name):
+    return os.path.normpath(os.path.join(folder, name.replace('\\', os.sep)))
+
+
 def split(text, *parents):
     out = []
     for part in (text or '').split(';'):
@@ -82,7 +86,7 @@ def read_project():
         if cl is not None:
             defines = split(cl.findtext(NS + 'PreprocessorDefinitions'), defines)
             includes = split(cl.findtext(NS + 'AdditionalIncludeDirectories'), includes)
-    includes = [os.path.normpath(os.path.join(PROJ, i)) for i in includes if '$(' not in i]
+    includes = [native(PROJ, i) for i in includes if '$(' not in i]
     sources = []
 
     def add(node, folder, variables):
@@ -90,7 +94,7 @@ def read_project():
         for k, v in variables.items():
             text = text.replace(k, v)
         for name in text.split(';'):
-            s = Source(os.path.normpath(os.path.join(folder, name)))
+            s = Source(native(folder, name))
             for e in node:
                 if not applies(e):
                     continue
@@ -100,7 +104,7 @@ def read_project():
                 if tag == 'PreprocessorDefinitions':
                     s.defines = split(val)
                 elif tag == 'AdditionalIncludeDirectories':
-                    s.includes = [os.path.normpath(os.path.join(folder, i)) for i in split(val)]
+                    s.includes = [native(folder, i) for i in split(val)]
                 elif tag == 'PrecompiledHeader':
                     s.pch = val
                 elif tag == 'ForcedIncludeFiles':

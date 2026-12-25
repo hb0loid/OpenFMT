@@ -1701,7 +1701,7 @@ BOOL CInputDlg::OnInitDialog()
 		// Text
 		m_spin.ShowWindow(SW_HIDE);
 		if(m_maxLength > 0)
-			Edit_LimitText(m_edit, m_maxLength);
+			m_edit.SetLimitText(m_maxLength);
 		SetDlgItemText(IDC_EDIT1, resultAsString);
 	}
 

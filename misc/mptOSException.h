@@ -175,6 +175,42 @@ auto TryReturnOrDefault(const Tfn &fn, decltype(fn()) def = decltype(fn()){}) ->
 }  // namespace Windows
 
 
+#elif defined(MPT_WITH_WINAPI_TYPES)
+
+
+// Сбой чужого кода здесь не перехватить: функция просто вызывается.
+namespace Windows::SEH
+{
+
+struct Code
+{
+	DWORD m_Code;
+	constexpr Code(DWORD code) noexcept : m_Code(code) {}
+	constexpr DWORD code() const noexcept { return m_Code; }
+};
+
+template <typename Tfn>
+DWORD TryOrError(const Tfn &fn)
+{
+	fn();
+	return 0;
+}
+
+template <typename Tfn>
+auto TryReturnOrThrow(const Tfn &fn) -> decltype(fn())
+{
+	return fn();
+}
+
+template <typename Tfn>
+auto TryReturnOrDefault(const Tfn &fn, decltype(fn()) = decltype(fn()){}) -> decltype(fn())
+{
+	return fn();
+}
+
+}  // namespace Windows::SEH
+
+
 #endif // MPT_OS_WINDOWS
 
 

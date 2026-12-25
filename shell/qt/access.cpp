@@ -1135,10 +1135,16 @@ QAccessibleInterface *Make(const QString &, QObject *object)
 		return nullptr;
 	if(dynamic_cast<Outer *>(widget))
 		return win->Child() ? nullptr : new Top(widget, *win);
+#ifdef _WIN32
 	if(auto *line = qobject_cast<QLineEdit *>(widget))
 		return new Field<QAccessibleLineEdit, QLineEdit>(line, *win);
 	if(auto *sheet = qobject_cast<QPlainTextEdit *>(widget))
 		return new Field<QAccessiblePlainTextEdit, QPlainTextEdit>(sheet, *win);
+#else
+	// Описания полей ввода общая библиотека Qt наследовать не даёт, хватит её собственных
+	if(qobject_cast<QLineEdit *>(widget) || qobject_cast<QPlainTextEdit *>(widget))
+		return nullptr;
+#endif
 	return new Element(widget, *win);
 }
 

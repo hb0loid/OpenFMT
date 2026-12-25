@@ -76,7 +76,9 @@ CSize PreparePage(std::vector<BYTE> &data, CString *caption)
 			return static_cast<size_t>(reinterpret_cast<const BYTE *>(text + 1) - data.data());
 		};
 		pos = skip(skip(pos));  // меню и класс
-		*caption = CString(reinterpret_cast<const wchar_t *>(data.data() + pos));
+		caption->Empty();
+		for(const auto *text = reinterpret_cast<const WORD *>(data.data() + pos); *text != 0; text++)
+			*caption += static_cast<TCHAR>(*text);
 	}
 	return size;
 }
@@ -921,8 +923,12 @@ bool CFileDialog::ShowCommonDialog(HWND owner)
 	{
 		// Папка, затем имена файлов в ней
 		CString folder = first;
-		if(folder.Right(1) != _T("\\"))
+		if(folder.Right(1) != _T("\\") && folder.Right(1) != _T("/"))
+#ifdef _WIN32
 			folder += _T('\\');
+#else
+			folder += _T('/');
+#endif
 		for(text += first.GetLength() + 1; *text != 0; text += _tcslen(text) + 1)
 			m_results.push_back(folder + text);
 	} else
@@ -941,7 +947,7 @@ CString CFileDialog::GetFileName() const
 CString CFileDialog::GetFolderPath() const
 {
 	const CString path = GetPathName();
-	return path.Left(std::max(path.ReverseFind(_T('\\')), 0));
+	return path.Left(std::max({path.ReverseFind(_T('\\')), path.ReverseFind(_T('/')), 0}));
 }
 
 CString CFileDialog::GetNextPathName(POSITION &pos) const

@@ -120,6 +120,10 @@ QString Family(const LOGFONTW &log)
 	if(!asked.isEmpty() && QFontDatabase::hasFamily(asked))
 		return asked;
 	const bool fixed = (log.lfPitchAndFamily & 3) == FIXED_PITCH || asked.startsWith(QLatin1String("Courier")) || asked == QLatin1String("Consolas");
+	// Окна размечены под Segoe UI, у этого шрифта ширина букв та же
+	static const QString close = QStringLiteral("Noto Sans Display");
+	if(!fixed && QFontDatabase::hasFamily(close))
+		return close;
 	return QFontDatabase::systemFont(fixed ? QFontDatabase::FixedFont : QFontDatabase::GeneralFont).family();
 #endif
 }
@@ -226,6 +230,17 @@ FontFace &InfoOf(HFONT handle)
 	if(info.family == QLatin1String("Microsoft Sans Serif") && ::lstrcmpiW(log.lfFaceName, L"Microsoft Sans Serif") && size < 16)
 		size = size < 13 ? 11 : 13;
 	info.font.setPixelSize(size);
+#ifndef _WIN32
+	// Шрифт системы шире того, под который размечены окна, — сузить до него
+	if(!measures.fixed && info.family != S(log.lfFaceName))
+	{
+		QFont probe(info.font);
+		probe.setPixelSize(200);
+		const qreal width = QFontMetricsF(probe).horizontalAdvance(QStringLiteral("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")) / 52;
+		if(const int stretch = static_cast<int>(200 * 55.3 / std::max(width, 1.0)); stretch < 98)
+			info.font.setStretch(std::max(stretch, 80));
+	}
+#endif
 	const auto [above, below] = own.first ? own : measures.Line(size);
 	// Жирного начертания у шрифта может не быть, тогда буквы утолщаются на точку
 	const bool thickened = log.lfWeight > 550 && log.lfWeight - measures.weight > 150;

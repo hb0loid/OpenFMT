@@ -22,6 +22,9 @@
 #endif // MPT_COMPILER_QUIRK_WINDOWS_FSTREAM_NO_WCHAR
 #include <fstream>
 #include <ios>
+#if !MPT_OS_WINDOWS && defined(MPT_WITH_WINAPI_TYPES)
+#include <filesystem>
+#endif
 #include <string>
 #include <string_view>
 
@@ -44,7 +47,9 @@ namespace detail {
 
 template <typename Tbase>
 inline void fstream_open(Tbase & base, const mpt::os_path & filename, std::ios_base::openmode mode) {
-#if defined(MPT_COMPILER_QUIRK_WINDOWS_FSTREAM_NO_WCHAR)
+#if !MPT_OS_WINDOWS && defined(MPT_WITH_WINAPI_TYPES)
+	base.open(std::filesystem::path(filename), mode);
+#elif defined(MPT_COMPILER_QUIRK_WINDOWS_FSTREAM_NO_WCHAR)
 #if MPT_GCC_AT_LEAST(9, 1, 0) && !defined(MPT_COMPILER_QUIRK_NO_FILESYSTEM)
 	base.open(static_cast<std::filesystem::path>(mpt::support_long_path(filename)), mode);
 #else  // !MPT_GCC_AT_LEAST(9,1,0) || MPT_COMPILER_QUIRK_NO_FILESYSTEM

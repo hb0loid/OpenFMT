@@ -1796,7 +1796,7 @@ void CViewPattern::DrawScopeLabel(HDC hdc, const CRect &inner, const char *label
 			LOGFONT logFont{};
 			if(::GetObject(CMainFrame::GetGUIFont(), sizeof(logFont), &logFont))
 			{
-				logFont.lfHeight = (logFont.lfHeight < 0) ? logFont.lfHeight + 1 : std::max(1L, logFont.lfHeight - 1);
+				logFont.lfHeight = (logFont.lfHeight < 0) ? logFont.lfHeight + 1 : std::max<LONG>(1, logFont.lfHeight - 1);
 				logFont.lfWeight = FW_NORMAL;
 				m_scopeFont.CreateFontIndirect(&logFont);
 			}

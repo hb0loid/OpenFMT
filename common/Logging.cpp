@@ -199,7 +199,7 @@ void GlobalLogger::SendLogMessage(const mpt::source_location &loc, LogLevel leve
 
 namespace Trace {
 
-#if MPT_OS_WINDOWS
+#if MPT_OS_WINDOWS || defined(MPT_WITH_WINAPI_TYPES)
 
 // Debugging functionality will use simple globals.
 
