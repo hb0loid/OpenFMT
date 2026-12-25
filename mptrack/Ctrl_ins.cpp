@@ -1797,7 +1797,7 @@ bool CCtrlInstruments::OnDragonDrop(bool doDrop, const DRAGONDROP &dropInfo)
 
 	const bool insertNew = m_sndFile.GetNumInstruments() > 0 && ((dropInfo.insertType == DRAGONDROP::InsertType::Unspecified)
 		? CInputHandler::ShiftPressed()
-		: dropInfo.insertType == DRAGONDROP::InsertType::InsertNew);
+		: (dropInfo.insertType == DRAGONDROP::InsertType::InsertNew || (dropInfo.insertType == DRAGONDROP::InsertType::FillOrInsert && !IsEmptySlot())));
 
 	if(insertNew && !m_sndFile.CanAddMoreInstruments())
 		canDrop = false;
@@ -2132,6 +2132,14 @@ void CCtrlInstruments::OnInstrumentNew()
 {
 	InsertInstrument(m_sndFile.GetNumInstruments() > 0 && CInputHandler::ShiftPressed());
 	SwitchToViewIfMouse();
+}
+
+
+// В слоте ничего нет: ни сэмплов, ни плагина.
+bool CCtrlInstruments::IsEmptySlot() const
+{
+	const ModInstrument *ins = m_nInstrument <= m_sndFile.GetNumInstruments() ? m_sndFile.Instruments[m_nInstrument] : nullptr;
+	return !ins || (ins->nMixPlug == 0 && std::all_of(std::begin(ins->Keyboard), std::end(ins->Keyboard), [](SAMPLEINDEX smp) { return smp == 0; }));
 }
 
 

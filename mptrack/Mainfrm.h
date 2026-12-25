@@ -439,6 +439,7 @@ public:
 	void InitPreview();
 	void PreparePreview(ModCommand::NOTE note, int volume);
 	void StopPreview() { StopSoundFile(&m_WaveFile); }
+	const CSoundFile &GetPreviewFile() const { return m_WaveFile; }
 	void PlayPreview() { PlaySoundFile(&m_WaveFile); }
 
 	inline bool IsPlaying() const { return m_pSndFile != nullptr; }

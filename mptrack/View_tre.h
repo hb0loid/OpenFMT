@@ -16,6 +16,7 @@
 #include "../soundlib/modcommand.h"
 #include "../soundlib/Snd_defs.h"
 
+#include "FileBrowser.h"
 #include "Mptrack.h"
 #include "Notification.h"
 #include "UpdateHints.h"
@@ -29,6 +30,9 @@ class CModDoc;
 class CModTree;
 class CSoundFile;
 class CDLSBank;
+class BrowserSearch;
+struct BrowserEntry;
+struct BrowserFileTypes;
 
 struct ModTreeDocInfo
 {
@@ -188,21 +192,21 @@ protected:
 	mpt::PathString m_InstrLibPath;           // Current path to be explored
 	mpt::PathString m_InstrLibHighlightPath;  // Folder to highlight in browser after a refresh
 	mpt::PathString m_SongFileName;           // Name of open module, without path (== m_InstrLibPath).
-	mpt::PathString m_previousPath;           // The folder from which we came from when navigating one folder up
+	mpt::PathString m_shownLocation;          // Folder or song whose contents are in the list
+	std::vector<mpt::PathString> m_travelBack, m_travelForward;  // Folders and songs visited before; kept by the upper view
+	bool m_travelling = false;
 	
 	std::vector<const char*> m_modExtensions;                  // Cached in order to avoid querying too often when changing browsed folder
 	std::vector<mpt::PathString> m_MediaFoundationExtensions;  // Cached in order to avoid querying too often when changing browsed folder
 
-	struct FileBrowserEntry
-	{
-		mpt::winstring name;
-		uint64 size;
-		uint64 modtime;
-		uint32 image;
-		bool hidden;
-	};
-	std::vector<FileBrowserEntry> m_fileBrowserEntries;
-	mpt::winstring m_filterString;
+	using FileBrowserEntry = BrowserEntry;
+	std::vector<BrowserEntry> m_fileBrowserEntries;  // The folder itself, then files found in its subfolders
+	size_t m_numFolderEntries = 0;
+	mpt::winstring m_filterString, m_displayName;
+	std::unique_ptr<BrowserSearch> m_search;
+	ULONGLONG m_addedAt = 0;
+
+	enum : UINT_PTR { TimerSearch = 0x7101, TimerListen, TimerListenEnd };
 
 	enum class LibrarySortOrder
 	{
@@ -262,6 +266,14 @@ public:
 	void SetInstrumentLibraryFilterSortOrder(LibrarySortOrder sortType);
 	void SortInstrumentLibrary();
 
+	mpt::PathString BrowserFolder() const;
+	mpt::PathString BrowserLocation() const;  // with the name of the song that is being browsed
+	bool CanTravel(bool back) const;
+	void Travel(bool back);
+	void FolderUp();
+	void ViewMenu(CPoint pt);
+	void ReplaySelected();
+
 // Overrides
 	// ClassWizard generated virtual function overrides
 	//{{AFX_VIRTUAL(CModTree)
@@ -296,6 +308,15 @@ protected:
 	void FilterInstrumentLibrary(mpt::winstring filter, const TCHAR *selectedItem = nullptr);
 
 	HMENU AddLibraryFindAndSortMenus(HMENU hMenu) const;
+
+	CString ItemFile(HTREEITEM hItem) const;
+	mpt::PathString ItemFolder(HTREEITEM hItem) const;
+	BrowserFileTypes FileTypes(bool files, bool folders) const;
+	void SearchSubfolders();
+	void ListenToSelected(bool asked);
+	bool AddToSong(HTREEITEM hItem, bool replace);
+	void ShowDetails();
+	static CString FileDetails(const BrowserEntry &entry);
 
 	void LockRedraw()
 	{
@@ -367,6 +388,10 @@ protected:
 	afx_msg void OnGotoInstrumentDir();
 	afx_msg void OnGotoSampleDir();
 
+	afx_msg void OnTimer(UINT_PTR id);
+	afx_msg void OnToggleFavorite();
+	afx_msg void OnAddToSong();
+	afx_msg void OnReplaceSlot();
 	afx_msg void OnOpenInstrumentLibraryFilter();
 	afx_msg void OnSortByName() { SetInstrumentLibraryFilterSortOrder(LibrarySortOrder::Name); }
 	afx_msg void OnSortByDate() { SetInstrumentLibraryFilterSortOrder(LibrarySortOrder::Date); }

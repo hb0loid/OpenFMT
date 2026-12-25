@@ -1204,13 +1204,17 @@ bool CCtrlSamples::OnDragonDrop(bool doDrop, const DRAGONDROP &dropInfo)
 
 	const bool insertNew = (dropInfo.insertType == DRAGONDROP::InsertType::Unspecified)
 		? CInputHandler::ShiftPressed()
-		: dropInfo.insertType == DRAGONDROP::InsertType::InsertNew;
+		: (dropInfo.insertType == DRAGONDROP::InsertType::InsertNew || (dropInfo.insertType == DRAGONDROP::InsertType::FillOrInsert && (!m_nSample || m_sndFile.GetSample(m_nSample).HasSampleData() || m_sndFile.GetSample(m_nSample).uFlags[CHN_ADLIB])));
 
 	if(insertNew && !m_sndFile.CanAddMoreSamples())
 		canDrop = false;
 
 	if(!canDrop || !doDrop)
 		return canDrop;
+
+	// Двойной щелчок в проводнике: в песне с инструментами сэмпл сразу получает свой, без вопроса.
+	int8 withInstrument = 1;
+	int8 *const confirm = dropInfo.insertType == DRAGONDROP::InsertType::FillOrInsert ? &withInstrument : nullptr;
 
 	// Do the drop
 	BeginWaitCursor();
@@ -1223,7 +1227,7 @@ bool CCtrlSamples::OnDragonDrop(bool doDrop, const DRAGONDROP &dropInfo)
 			SetCurrentSample(static_cast<SAMPLEINDEX>(dropInfo.dropItem), -1, true);
 		} else if(dropInfo.sndFile)
 		{
-			if(insertNew && !InsertSample(false))
+			if(insertNew && !InsertSample(false, confirm))
 				canDrop = false;
 			else
 				return OpenSample(*dropInfo.sndFile, static_cast<SAMPLEINDEX>(dropInfo.dropItem));
@@ -1274,7 +1278,7 @@ bool CCtrlSamples::OnDragonDrop(bool doDrop, const DRAGONDROP &dropInfo)
 		// Instrument file -> fall through
 		[[fallthrough]];
 	case DRAGONDROP_SOUNDFILE:
-		if(!insertNew || InsertSample(false))
+		if(!insertNew || InsertSample(false, confirm))
 			OpenSample(*reinterpret_cast<const mpt::PathString*>(dropInfo.dropParam));
 		break;
 

@@ -91,7 +91,8 @@ struct DRAGONDROP
 	{
 		Unspecified,
 		Replace,
-		InsertNew
+		InsertNew,
+		FillOrInsert  // The current slot if it is empty, otherwise a new one
 	};
 
 	const CSoundFile *sndFile = nullptr;

@@ -13,6 +13,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 #include "CDecimalSupport.h"
 #include "CImageListEx.h"
+#include "FileBrowser.h"
 #include "UpdateHints.h"
 #include "UpdateToolTip.h"
 #include "../soundlib/Snd_defs.h"
@@ -189,6 +190,8 @@ protected:
 	UINT m_cxOriginal = 0, m_cyOriginal = 0, m_nTrackPos = 0;
 	UINT m_nTreeSplitRatio = 0;
 
+	CFileBrowserBar m_fileBar;
+	CFilePreview m_filePreview;
 	CEdit m_filterEdit;
 	CModTree *m_filterSource = nullptr;
 	UINT_PTR m_filterTimer = 0;
@@ -219,6 +222,14 @@ public:
 	bool SetTreeSoundfile(FileReader &file);
 
 	void StartTreeFilter(CModTree &source);
+
+	// The file list in the lower half
+	void FolderShown() { m_fileBar.FolderChanged(); }
+	void FocusFileSearch() { m_fileBar.FocusSearch(); }
+	void ClearFileSearch() { m_fileBar.ClearSearch(); }
+	void EditFilePath() { m_fileBar.EditPath(); }
+	void FileSelected(const CString &name, const CString &details) { if(name.IsEmpty()) m_filePreview.Clear(); else m_filePreview.SetFile(name, details); }
+	void SoundLoaded(const CSoundFile &sndFile) { m_filePreview.SetSound(sndFile); }
 
 	void SetBarOnLeft(const bool left);
 	bool BarOnLeft() { return (GetBarStyle() & CBRS_ALIGN_LEFT); }

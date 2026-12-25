@@ -7976,3 +7976,51 @@ Split into &4
 	Dividir en &4
 The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything.
 	Toda la canción.  Arrastrar: desplazar.  Arrastrar un borde del marco: zoom.  Doble clic: mostrar todo.
+Back
+	Atrás
+Forward
+	Adelante
+Parent Folder
+	Carpeta superior
+Favorite and Recent Folders
+	Carpetas favoritas y recientes
+Sort and Display
+	Orden y visualización
+Play Files When Selected (While No Song Is Playing)
+	Reproducir los archivos al seleccionarlos (si no suena ninguna canción)
+Search Here and in Subfolders
+	Buscar aquí y en subcarpetas
+&Add This Folder to Favorites
+	&Añadir esta carpeta a favoritas
+&Remove This Folder from Favorites
+	&Quitar esta carpeta de favoritas
+S&ongs Folder
+	Carpeta de canci&ones
+&Samples Folder
+	Carpeta de mue&stras
+&Instruments Folder
+	Carpeta de &instrumentos
+Network
+	Red
+Open in &Explorer
+	Abrir en el &Explorador
+No file selected
+	Ningún archivo seleccionado
+%.2f s, %u Hz, %d bit, stereo
+	%.2f s, %u Hz, %d bits, estéreo
+%.2f s, %u Hz, %d bit, mono
+	%.2f s, %u Hz, %d bits, mono
+Sort by &Name
+	Ordenar por &nombre
+Sort by &Date
+	Ordenar por &fecha
+Sort by Si&ze
+	Ordenar por &tamaño
+Show &Folders and Songs
+	Mostrar &carpetas y canciones
+Fa&vorite Folder
+	Carpeta fa&vorita
+&Add to Song
+	&Añadir a la canción
+Replace &Current Sample or Instrument
+	Reemplazar la muestra o instrumento a&ctual

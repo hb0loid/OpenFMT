@@ -7982,3 +7982,51 @@ Split into &4
 	Podziel na &4
 The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything.
 	Cały utwór.  Przeciąganie: przewijanie.  Przeciąganie krawędzi ramki: skala.  Dwuklik: pokaż wszystko.
+Back
+	Wstecz
+Forward
+	Dalej
+Parent Folder
+	Folder nadrzędny
+Favorite and Recent Folders
+	Ulubione i ostatnie foldery
+Sort and Display
+	Sortowanie i widok
+Play Files When Selected (While No Song Is Playing)
+	Odtwarzaj pliki po zaznaczeniu (gdy utwór nie gra)
+Search Here and in Subfolders
+	Szukaj tu i w podfolderach
+&Add This Folder to Favorites
+	Dod&aj ten folder do ulubionych
+&Remove This Folder from Favorites
+	&Usuń ten folder z ulubionych
+S&ongs Folder
+	F&older utworów
+&Samples Folder
+	Folder &sampli
+&Instruments Folder
+	Folder &instrumentów
+Network
+	Sieć
+Open in &Explorer
+	Otwórz w &Eksploratorze
+No file selected
+	Nie wybrano pliku
+%.2f s, %u Hz, %d bit, stereo
+	%.2f s, %u Hz, %d bit, stereo
+%.2f s, %u Hz, %d bit, mono
+	%.2f s, %u Hz, %d bit, mono
+Sort by &Name
+	Sortuj według &nazwy
+Sort by &Date
+	Sortuj według &daty
+Sort by Si&ze
+	Sortuj według &rozmiaru
+Show &Folders and Songs
+	Pokaż &foldery i utwory
+Fa&vorite Folder
+	&Ulubiony folder
+&Add to Song
+	Dod&aj do utworu
+Replace &Current Sample or Instrument
+	Zastąp bieżący sampel lub instrument

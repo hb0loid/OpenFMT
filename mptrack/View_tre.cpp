@@ -17,6 +17,7 @@
 #include "dlg_misc.h"
 #include "Dlsbank.h"
 #include "ExternalSamples.h"
+#include "FileBrowser.h"
 #include "FileDialog.h"
 #include "FolderScanner.h"
 #include "Globals.h"
@@ -153,6 +154,10 @@ BEGIN_MESSAGE_MAP(CModTree, CTreeCtrl)
 	ON_COMMAND(ID_MODTREE_GOTO_INSDIR,       &CModTree::OnGotoInstrumentDir)
 	ON_COMMAND(ID_MODTREE_GOTO_SMPDIR,       &CModTree::OnGotoSampleDir)
 	ON_COMMAND(ID_OPEN_LIBRARY_FILTER,       &CModTree::OnOpenInstrumentLibraryFilter)
+	ON_WM_TIMER()
+	ON_COMMAND(ID_MODTREE_FAVORITE,          &CModTree::OnToggleFavorite)
+	ON_COMMAND(ID_MODTREE_ADDTOSONG,         &CModTree::OnAddToSong)
+	ON_COMMAND(ID_MODTREE_REPLACESLOT,       &CModTree::OnReplaceSlot)
 	ON_COMMAND(ID_MODTREE_SORT_BY_NAME,      &CModTree::OnSortByName)
 	ON_COMMAND(ID_MODTREE_SORT_BY_DATE,      &CModTree::OnSortByDate)
 	ON_COMMAND(ID_MODTREE_SORT_BY_SIZE,      &CModTree::OnSortBySize)
@@ -214,6 +219,7 @@ void CModTree::Init()
 	{
 		dwRemove |= (TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS);
 		dwAdd &= ~(TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS);
+		dwAdd |= TVS_FULLROWSELECT | TVS_NOHSCROLL;
 	}
 	if(TrackerSettings::Instance().patternSetup & PatternSetup::SingleClickToExpand)
 	{
@@ -228,8 +234,13 @@ void CModTree::Init()
 	{
 		std::vector<TCHAR> curDir(::GetCurrentDirectory(0, nullptr), '\0');
 		::GetCurrentDirectory(static_cast<DWORD>(curDir.size()), curDir.data());
+		// Там, где остановились в прошлый раз. Сетевые папки не проверяем: недоступный сервер задержал бы запуск.
+		mpt::PathString lastFolder = mpt::PathString::FromUnicode(TrackerSettings::Instance().browserFolder);
+		if(lastFolder.ToUnicode().substr(0, 2) == UL_("\\\\") || ::GetDriveType(lastFolder.ToUnicode().empty() ? nullptr : lastFolder.AsNative().substr(0, 3).c_str()) == DRIVE_REMOTE || !mpt::native_fs{}.is_directory(lastFolder))
+			lastFolder = {};
 		mpt::PathString dirs[] =
 		{
+			lastFolder,
 			TrackerSettings::Instance().PathSamples.GetDefaultDir(),
 			TrackerSettings::Instance().PathInstruments.GetDefaultDir(),
 			TrackerSettings::Instance().PathSongs.GetDefaultDir(),
@@ -246,6 +257,7 @@ void CModTree::Init()
 	}
 
 	SetImageList(&CMainFrame::GetMainFrame()->m_MiscIcons, TVSIL_NORMAL);
+	SetFont(CFont::FromHandle(CMainFrame::GetGUIFont()));
 	if(!IsSampleBrowser())
 	{
 		// Create Midi Library
@@ -255,7 +267,8 @@ void CModTree::Init()
 			InsertItem(TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM, Lang::Tr(mpt::ToCString(mpt::Charset::ASCII, szMidiGroupNames[iMidGrp])), IMAGE_FOLDER, IMAGE_FOLDER, 0, 0, (MODITEM_HDR_MIDIGROUP << MIDILIB_SHIFT) | iMidGrp, m_hMidiLib, TVI_LAST);
 		}
 	}
-	m_hInsLib = InsertItem(Lang::Tr(_T("Instrument Library")), IMAGE_FOLDER, IMAGE_FOLDER, TVI_ROOT, TVI_LAST);
+	if(!IsSampleBrowser())
+		m_hInsLib = InsertItem(Lang::Tr(_T("Instrument Library")), IMAGE_FOLDER, IMAGE_FOLDER, TVI_ROOT, TVI_LAST);
 	RefreshMidiLibrary();
 	RefreshDlsBanks();
 	RefreshInstrumentLibrary();
@@ -275,6 +288,7 @@ void CModTree::OnDestroy()
 LRESULT CModTree::OnDPIChangedAfterParent(WPARAM, LPARAM)
 {
 	auto result = Default();
+	SetFont(CFont::FromHandle(CMainFrame::GetGUIFont()));
 	SetImageList(&CMainFrame::GetMainFrame()->m_MiscIcons, TVSIL_NORMAL);
 	SetIndent(0);  // Set to minimum after going back from high-DPI to low-DPI
 	return result;
@@ -344,7 +358,7 @@ mpt::PathString CModTree::InsLibGetFullPath(HTREEITEM hItem) const
 {
 	mpt::PathString fullPath = m_InstrLibPath;
 	fullPath = fullPath.WithTrailingSlash();
-	return fullPath + mpt::PathString::FromCString(GetItemText(hItem));
+	return fullPath + mpt::PathString::FromCString(ItemFile(hItem));
 }
 
 
@@ -756,9 +770,9 @@ void CModTree::RefreshInstrumentLibrary()
 	// Check if the currently selected item should be selected after refreshing
 	CString selectedName;
 	if((IsSampleBrowser() || GetParentRootItem(GetSelectedItem()) == m_hInsLib)
-	   && GetItemText(GetSampleBrowser()->m_hInsLib) == (m_SongFileName.empty() ? m_InstrLibPath : m_SongFileName).ToCString())
+	   && GetSampleBrowser()->m_shownLocation == (m_SongFileName.empty() ? m_InstrLibPath : m_SongFileName))
 	{
-		selectedName = GetItemText(GetSelectedItem());
+		selectedName = ItemFile(GetSelectedItem());
 	}
 	if(!m_InstrLibHighlightPath.empty())
 	{
@@ -1442,20 +1456,28 @@ bool CModTree::ExecuteItem(HTREEITEM hItem)
 			return true;
 
 		case MODITEM_EFFECT:
+			PlayItem(hItem, NOTE_MIDDLEC);
+			return true;
+
 		case MODITEM_INSLIB_SAMPLE:
 		case MODITEM_INSLIB_INSTRUMENT:
-			PlayItem(hItem, NOTE_MIDDLEC);
+			if(!AddToSong(hItem, false))
+				ListenToSelected(true);
 			return true;
 
 		case MODITEM_INSLIB_SONG:
 		case MODITEM_INSLIB_FOLDER:
 			// If it's a shell link, resolve the link target
-			if(auto file = LinkResolver().Resolve(m_InstrLibPath.ToCString() + GetItemText(hItem)); !file.empty())
+			if(auto file = LinkResolver().Resolve(m_InstrLibPath.ToCString() + ItemFile(hItem)); !file.empty())
 			{
 				SetFullInstrumentLibraryPath(file);
 			} else
 			{
-				InstrumentLibraryChDir(mpt::PathString::FromCString(GetItemText(hItem)), modItem.type == MODITEM_INSLIB_SONG);
+				const auto name = mpt::PathString::FromCString(ItemFile(hItem));
+				if(IsSampleBrowser() && name.ToUnicode().find(UL_("\\")) != mpt::ustring::npos)
+					SetFullInstrumentLibraryPath(m_InstrLibPath + name);  // найдено в подпапке
+				else
+					InstrumentLibraryChDir(name, modItem.type == MODITEM_INSLIB_SONG);
 			}
 			return true;
 
@@ -1470,15 +1492,6 @@ bool CModTree::ExecuteItem(HTREEITEM hItem)
 			return true;
 
 		case MODITEM_HDR_INSTRUMENTLIB:
-			if(IsSampleBrowser())
-			{
-				BrowseForFolder dlg(m_InstrLibPath, _T("Select a new instrument library folder..."));
-				if(dlg.Show())
-				{
-					SetFullInstrumentLibraryPath(dlg.GetDirectory());
-				}
-				return true;
-			}
 			break;
 
 		default:
@@ -1559,7 +1572,7 @@ BOOL CModTree::PlayItem(HTREEITEM hItem, ModCommand::NOTE note, int volume)
 				if(!m_SongFileName.empty())
 				{
 					// Preview sample / instrument in module
-					const size_t n = mpt::parse<size_t>(GetItemText(hItem));
+					const size_t n = mpt::parse<size_t>(ItemFile(hItem));
 					if(pMainFrm && m_SongFile)
 					{
 						if(modItem.type == MODITEM_INSLIB_INSTRUMENT)
@@ -1569,6 +1582,8 @@ BOOL CModTree::PlayItem(HTREEITEM hItem, ModCommand::NOTE note, int volume)
 						{
 							pMainFrm->PlaySoundFile(*m_SongFile, INSTRUMENTINDEX_INVALID, static_cast<SAMPLEINDEX>(n), note, volume);
 						}
+						if(IsSampleBrowser())
+							static_cast<CModTreeBar *>(GetParent())->SoundLoaded(pMainFrm->GetPreviewFile());
 					}
 				} else
 				{
@@ -1578,8 +1593,8 @@ BOOL CModTree::PlayItem(HTREEITEM hItem, ModCommand::NOTE note, int volume)
 					if(auto resolvedName = LinkResolver().Resolve(file.AsNative().c_str()); !resolvedName.empty())
 						file = std::move(resolvedName);
 
-					if(pMainFrm)
-						pMainFrm->PlaySoundFile(file, note, volume);
+					if(pMainFrm && pMainFrm->PlaySoundFile(file, note, volume) && IsSampleBrowser())
+						static_cast<CModTreeBar *>(GetParent())->SoundLoaded(pMainFrm->GetPreviewFile());
 				}
 			} else
 			{
@@ -1919,6 +1934,7 @@ void CModTree::FillInstrumentLibrary(const TCHAR *selectedItem)
 	}
 
 	m_fileBrowserEntries.clear();
+	m_search.reset();
 
 	if(!m_SongFileName.empty() && IsSampleBrowser() && m_SongFile)
 	{
@@ -1947,7 +1963,7 @@ void CModTree::FillInstrumentLibrary(const TCHAR *selectedItem)
 	{
 		if(!IsSampleBrowser())
 		{
-			SetItemText(m_hInsLib, Lang::Tr(_T("Instrument Library")) + _T(" (") + m_InstrLibPath.ToCString() + _T(")"));
+			SetItemText(m_hInsLib, Lang::Tr(_T("Instrument Library")));
 		}
 
 		// Enumerating Drives...
@@ -1993,78 +2009,7 @@ void CModTree::FillInstrumentLibrary(const TCHAR *selectedItem)
 		const bool showDirs = !IsSampleBrowser() || TrackerSettings::Instance().showDirsInSampleBrowser;
 		const bool showInstrs = IsSampleBrowser();
 
-		enum
-		{
-			FILTER_FIRST_VALID = 0,
-			FILTER_REJECT_FILE = -1,
-			FILTER_UNKNOWN_FILE = -2,
-		};
-
-		const auto FilterFile = [this, showInstrs, showDirs](const mpt::PathString &fileName) -> int
-		{
-
-			static constexpr auto instrExts = {"xi", "iti", "sfz", "sf2", "sf3", "sf4", "sbk", "dls", "mss", "pat"};
-			// fui, dmp, tfi, opni — инструменты чипов (Furnace, DefleMask и др.):
-			// у нас это сэмплы с патчем YM2612/YM2151 или PSG.
-			static constexpr auto sampleExts = {"fui", "dmp", "tfi", "opni", "y12", "vgi", "wav", "flac", "ogg", "opus", "mp1", "mp2", "mp3", "smp", "raw", "s3i", "its", "aif", "aiff", "au", "snd", "svx", "voc", "8sv", "8svx", "16sv", "16svx", "w64", "caf", "sb0", "sb2", "sbi", "brr"};
-			// These are hidden even when "show all files" is enabled, as it would be extremely unlikely that they contain any sample data
-			static constexpr auto hideFileExts = {"txt", "diz", "nfo", "doc", "ini", "pdf", "zip", "rar", "lha", "exe", "dll", "lnk", "url"};
-
-			// Get lower-case file extension without dot.
-			mpt::PathString extPS = fileName.GetFilenameExtension();
-			std::string ext = extPS.ToUTF8();
-			if(!ext.empty())
-			{
-				ext.erase(0, 1);
-				ext = mpt::ToLowerCaseAscii(ext);
-				extPS = mpt::PathString::FromUTF8(ext);
-			}
-
-			// Банки FM-тембров видны и в браузере сэмплов: раскрываются как песня
-			// из одних тембров, которые слушаются и перетаскиваются в слот.
-			static constexpr auto fmBankExts = {"opm", "gyb", "wopn"};
-
-			bool knownExtension = true;
-			if(mpt::contains(fmBankExts, ext))
-			{
-				if(showInstrs || showDirs || m_showAllFiles)
-					return IMAGE_FOLDERSONG;
-			} else if(mpt::contains(instrExts, ext))
-			{
-				if(showInstrs)
-					return IMAGE_INSTRUMENTS;
-			} else if(mpt::contains(sampleExts, ext))
-			{
-				if(showInstrs)
-					return IMAGE_SAMPLES;
-			} else if(mpt::contains(m_modExtensions, ext))
-			{
-				if(showDirs || m_showAllFiles)
-					return IMAGE_FOLDERSONG;
-			} else if(!extPS.empty() && mpt::contains(m_MediaFoundationExtensions, extPS))
-			{
-				if(showInstrs)
-					return IMAGE_SAMPLES;
-			} else
-			{
-				if(showDirs)
-				{
-					// Amiga-style prefix (i.e. mod.songname)
-					std::string prefixExt = fileName.ToUTF8();
-					const auto dotPos = prefixExt.find('.');
-					if(dotPos != std::string::npos && mpt::contains(m_modExtensions, prefixExt.erase(dotPos)))
-						return IMAGE_FOLDERSONG;
-				}
-				knownExtension = false;
-			}
-
-			if(m_showAllFiles && !mpt::contains(hideFileExts, ext))
-				return IMAGE_SAMPLES;
-
-			// Avoid marking zip files as unknown files, as Windows may try to parse those zip files in our LinkResolver.
-			// Unless someone has a *very* peculiar file extension setup, these files cannot contain a link anyway, so we can speed up our directory listing.
-			return (knownExtension || ext == "zip") ? FILTER_REJECT_FILE : FILTER_UNKNOWN_FILE;
-		};
+		const BrowserFileTypes types = FileTypes(showInstrs, showDirs);
 
 		HKEY hkey = nullptr;
 		bool showHidden = false;
@@ -2085,7 +2030,7 @@ void CModTree::FillInstrumentLibrary(const TCHAR *selectedItem)
 			do
 			{
 				// Up Directory
-				int type = FILTER_REJECT_FILE;
+				int type = BrowserFileTypes::Reject;
 				if(!_tcscmp(wfd.cFileName, _T("..")))
 				{
 					if(showDirs)
@@ -2106,8 +2051,8 @@ void CModTree::FillInstrumentLibrary(const TCHAR *selectedItem)
 						type = IMAGE_FOLDER;
 				} else if(wfd.nFileSizeHigh > 0 || wfd.nFileSizeLow >= 9)
 				{
-					type = FilterFile(mpt::PathString::FromNative(wfd.cFileName));
-					if(type == FILTER_UNKNOWN_FILE)
+					type = types.Image(mpt::PathString::FromNative(wfd.cFileName));
+					if(type == BrowserFileTypes::Unknown)
 					{
 						// Try resolving file as link if it wasn't a module or instrument
 						const auto nativePath = (m_InstrLibPath.AsNative() + wfd.cFileName);
@@ -2116,11 +2061,11 @@ void CModTree::FillInstrumentLibrary(const TCHAR *selectedItem)
 							if(mpt::native_fs{}.is_directory(resolvedName) && showDirs)
 								type = IMAGE_FOLDER;
 							else if(mpt::native_fs{}.is_file(resolvedName))
-								type = FilterFile(resolvedName);
+								type = types.Image(resolvedName);
 						}
 					}
 				}
-				if(type >= FILTER_FIRST_VALID)
+				if(type >= 0)
 				{
 					m_fileBrowserEntries.push_back({wfd.cFileName,
 						wfd.nFileSizeLow | (static_cast<uint64>(wfd.nFileSizeHigh) << 32),
@@ -2133,10 +2078,18 @@ void CModTree::FillInstrumentLibrary(const TCHAR *selectedItem)
 		}
 	}
 
+	m_numFolderEntries = m_fileBrowserEntries.size();
 	SortInstrumentLibrary();
 	FilterInstrumentLibrary(m_filterString, selectedItem);
 
 	UnlockRedraw();
+
+	if(IsSampleBrowser())
+	{
+		m_shownLocation = m_SongFileName.empty() ? m_InstrLibPath : m_SongFileName;
+		static_cast<CModTreeBar *>(GetParent())->FolderShown();
+		SearchSubfolders();
+	}
 
 	{
 		mpt::lock_guard<mpt::mutex> l(m_WatchDirMutex);
@@ -2152,7 +2105,7 @@ void CModTree::FillInstrumentLibrary(const TCHAR *selectedItem)
 
 void CModTree::SortInstrumentLibrary()
 {
-	std::sort(m_fileBrowserEntries.begin(), m_fileBrowserEntries.end(), [this](const FileBrowserEntry &left, const FileBrowserEntry &right)
+	std::sort(m_fileBrowserEntries.begin(), m_fileBrowserEntries.begin() + m_numFolderEntries, [this](const FileBrowserEntry &left, const FileBrowserEntry &right)
 	{
 		const int sortL = ImageToSortOrder(left.image), sortR = ImageToSortOrder(right.image);
 		if (sortL != sortR)
@@ -2172,10 +2125,23 @@ void CModTree::FilterInstrumentLibrary(mpt::winstring filter, const TCHAR *selec
 {
 	LockRedraw();
 
-	if(!filter.empty())
-		filter = _T("*") + filter + _T("*");
+	const BrowserFilter words{filter};
+	// Из подпапок показываем только первые: длинный список всё равно придётся уточнять.
+	size_t shown = 0, last = m_fileBrowserEntries.size();
+	std::vector<bool> visible(m_fileBrowserEntries.size());
+	for(size_t i = 0; i < visible.size(); i++)
+	{
+		if(i >= m_numFolderEntries && shown >= 1000)
+		{
+			last = i;
+			break;
+		}
+		visible[i] = filter.empty() ? i < m_numFolderEntries : words.Finds(m_fileBrowserEntries[i].name);
+		if(i >= m_numFolderEntries && visible[i])
+			shown++;
+	}
 
-	HTREEITEM item = GetNextItem(m_hInsLib, IsSampleBrowser() ? TVGN_NEXT : TVGN_CHILD);
+	HTREEITEM item = IsSampleBrowser() ? GetRootItem() : GetChildItem(m_hInsLib);
 	while(item != nullptr)
 	{
 		HTREEITEM nextItem = GetNextSiblingItem(item);
@@ -2191,7 +2157,7 @@ void CModTree::FilterInstrumentLibrary(mpt::winstring filter, const TCHAR *selec
 	HTREEITEM selectedTreeItem = nullptr;
 	for(auto entry = m_fileBrowserEntries.crbegin(); entry != m_fileBrowserEntries.crend(); entry++, entryID--)
 	{
-		const bool add = filter.empty() || PathMatchSpec(entry->name.c_str(), filter.c_str()) != FALSE;
+		const bool add = entryID <= last && visible[entryID - 1];
 
 		if(add)
 		{
@@ -2218,30 +2184,16 @@ void CModTree::FilterInstrumentLibrary(mpt::winstring filter, const TCHAR *selec
 			{
 				HTREEITEM prevItem = GetPrevSiblingItem(item);
 				DeleteItem(item);
-				if(item == m_hInsLib)
-					m_hInsLib = nullptr;
 				item = prevItem;
 			}
 		}
-	}
-
-	if(IsSampleBrowser())
-	{
-		if(m_hInsLib)
-			DeleteItem(m_hInsLib);
-		if(!m_SongFileName.empty() && m_SongFile)
-			m_hInsLib = InsertItem(m_SongFileName.ToCString(), IMAGE_FOLDERSONG, IMAGE_FOLDERSONG, TVI_ROOT, TVI_FIRST);
-		else
-			m_hInsLib = InsertItem(m_InstrLibPath.ToCString(), IMAGE_FOLDER, IMAGE_FOLDER, TVI_ROOT, TVI_FIRST);
 	}
 
 	if(!filter.empty() && !selectedTreeItem)
 	{
 		if(IsSampleBrowser())
 		{
-			selectedTreeItem = GetFirstVisibleItem();
-			if(selectedTreeItem == m_hInsLib)
-				selectedTreeItem = GetNextItem(m_hInsLib, TVGN_NEXT);
+			selectedTreeItem = GetRootItem();
 		} else
 		{
 			selectedTreeItem = GetChildItem(m_hInsLib);
@@ -2264,7 +2216,219 @@ void CModTree::SetInstrumentLibraryFilter(const mpt::winstring &filter)
 		return;
 
 	m_filterString = filter;
-	FilterInstrumentLibrary(m_filterString, GetItemText(GetSelectedItem()));
+	const CString selected = ItemFile(GetSelectedItem());
+	// Порядок вставки рассчитан на неизменный список: найденное в подпапках сначала убираем.
+	FilterInstrumentLibrary(m_filterString, selected);
+	SearchSubfolders();
+}
+
+
+// Пока в строке поиска что-то есть, список дополняется файлами из подпапок.
+void CModTree::SearchSubfolders()
+{
+	if(!IsSampleBrowser() || (m_search && !m_filterString.empty()))
+		return;
+	m_search.reset();
+	KillTimer(TimerSearch);
+	if(m_fileBrowserEntries.size() > m_numFolderEntries)
+		m_fileBrowserEntries.resize(m_numFolderEntries);
+	if(m_filterString.empty() || !m_SongFileName.empty() || m_InstrLibPath.empty())
+		return;
+	m_search = std::make_unique<BrowserSearch>(m_InstrLibPath, FileTypes(true, true));
+	SetTimer(TimerSearch, 100, nullptr);
+}
+
+
+void CModTree::OnTimer(UINT_PTR id)
+{
+	if(id == TimerSearch)
+	{
+		std::vector<BrowserEntry> found;
+		if(!m_search || !m_search->Take(found))
+			KillTimer(TimerSearch);
+		if(m_search && !found.empty())
+		{
+			m_fileBrowserEntries.insert(m_fileBrowserEntries.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
+			const CString selected = ItemFile(GetSelectedItem());
+			FilterInstrumentLibrary(m_filterString, selected.IsEmpty() ? nullptr : selected.GetString());
+		}
+	} else if(id == TimerListen)
+	{
+		KillTimer(TimerListen);
+		ListenToSelected(false);
+	} else if(id == TimerListenEnd)
+	{
+		KillTimer(TimerListenEnd);
+		CMainFrame::GetMainFrame()->StopPreview();
+	} else
+	{
+		CTreeCtrl::OnTimer(id);
+	}
+}
+
+
+BrowserFileTypes CModTree::FileTypes(bool files, bool folders) const
+{
+	return {m_modExtensions, m_MediaFoundationExtensions, files, folders, m_showAllFiles};
+}
+
+
+// Имя строки списка файлов: на экране у найденного в подпапках оно выглядит иначе.
+CString CModTree::ItemFile(HTREEITEM hItem) const
+{
+	if(!hItem)
+		return {};
+	if(IsSampleBrowser() || GetParentItem(hItem) == m_hInsLib)
+	{
+		if(const size_t index = GetItemData(hItem); index > 0 && index <= m_fileBrowserEntries.size())
+			return m_fileBrowserEntries[index - 1].name.c_str();
+	}
+	return GetItemText(hItem);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Прослушивание и добавление в песню
+
+void CModTree::ListenToSelected(bool asked)
+{
+	CMainFrame *mainFrame = CMainFrame::GetMainFrame();
+	HTREEITEM hItem = GetSelectedItem();
+	const auto type = GetModItem(hItem).type;
+	if(type != MODITEM_INSLIB_SAMPLE && type != MODITEM_INSLIB_INSTRUMENT)
+		return;
+	if(!asked)
+	{
+		// Играющую песню прослушивание остановило бы, а огромный файл долго открывался бы.
+		const CSoundFile *playing = mainFrame->GetSoundFilePlaying();
+		if(!TrackerSettings::Instance().browserListen || (playing && playing != &mainFrame->GetPreviewFile() && !playing->m_PlayState.m_flags[SONG_PAUSED]))
+			return;
+		if(const size_t index = GetItemData(hItem); m_SongFileName.empty() && index > 0 && index <= m_fileBrowserEntries.size() && m_fileBrowserEntries[index - 1].size > 64 * 1024 * 1024)
+			return;
+	}
+	KillTimer(TimerListenEnd);
+	PlayItem(hItem, NOTE_MIDDLEC);
+	if(mainFrame->GetSoundFilePlaying() != &mainFrame->GetPreviewFile())
+		return;
+	// Зацикленное и тембры чипов сами не кончаются
+	const CSoundFile &preview = mainFrame->GetPreviewFile();
+	bool endless = false;
+	for(SAMPLEINDEX smp = 1; smp <= preview.GetNumSamples(); smp++)
+		endless |= preview.GetSample(smp).uFlags[CHN_LOOP | CHN_SUSTAINLOOP | CHN_ADLIB];
+	if(endless && !asked)
+		SetTimer(TimerListenEnd, 2500, nullptr);
+}
+
+
+void CModTree::ReplaySelected()
+{
+	CMainFrame *mainFrame = CMainFrame::GetMainFrame();
+	KillTimer(TimerListen);
+	KillTimer(TimerListenEnd);
+	ListenToSelected(true);
+	mainFrame->SetHelpText(m_HelpText);
+}
+
+
+// Файл или тембр из списка — в песню: в текущий слот, если он пуст или его велено заменить, иначе в новый.
+bool CModTree::AddToSong(HTREEITEM hItem, bool replace)
+{
+	CMainFrame *mainFrame = CMainFrame::GetMainFrame();
+	const ModItem modItem = GetModItem(hItem);
+	CModDoc *modDoc = mainFrame->GetActiveDoc();
+	if(!modDoc || (modItem.type != MODITEM_INSLIB_SAMPLE && modItem.type != MODITEM_INSLIB_INSTRUMENT))
+		return false;
+	KillTimer(TimerListen);
+	KillTimer(TimerListenEnd);
+	m_addedAt = ::GetTickCount64();
+
+	const auto viewIs = [&](const char *name)
+	{
+		CView *view = mainFrame->GetActiveView();
+		return view && !strcmp(name, view->GetRuntimeClass()->m_lpszClassName);
+	};
+	if(!viewIs("CViewSample") && !viewIs("CViewInstrument"))
+	{
+		const bool instrument = modDoc->GetNumInstruments() > 0 || (modItem.type == MODITEM_INSLIB_INSTRUMENT && modDoc->GetSoundFile().GetModSpecifications().instrumentsMax > 0);
+		modDoc->ActivateView(instrument ? IDD_CONTROL_INSTRUMENTS : IDD_CONTROL_SAMPLES, 0);
+		if(!viewIs("CViewSample") && !viewIs("CViewInstrument"))
+			return false;
+	}
+	DRAGONDROP dropInfo;
+	mpt::PathString fullPath;
+	m_hItemDrag = hItem;
+	m_itemDrag = modItem;
+	if(GetDropInfo(dropInfo, fullPath))
+	{
+		dropInfo.insertType = replace ? DRAGONDROP::InsertType::Replace : DRAGONDROP::InsertType::FillOrInsert;
+		mainFrame->GetActiveView()->SendMessage(WM_MOD_DRAGONDROPPING, TRUE, reinterpret_cast<LPARAM>(&dropInfo));
+		CFileBrowserBar::AddRecent(m_InstrLibPath);
+	}
+	m_itemDrag = ModItem(MODITEM_NULL);
+	m_hItemDrag = nullptr;
+	SetFocus();
+	return true;
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Переходы по папкам: историю ведёт верхнее дерево, нижнее её спрашивает
+
+mpt::PathString CModTree::BrowserFolder() const { return m_InstrLibPath; }
+mpt::PathString CModTree::BrowserLocation() const { return m_InstrLibPath + m_SongFileName; }
+
+
+bool CModTree::CanTravel(bool back) const
+{
+	const CModTree &tree = IsSampleBrowser() ? *CMainFrame::GetMainFrame()->GetUpperTreeview() : *this;
+	return !(back ? tree.m_travelBack : tree.m_travelForward).empty();
+}
+
+
+void CModTree::Travel(bool back)
+{
+	if(IsSampleBrowser())
+	{
+		CMainFrame::GetMainFrame()->GetUpperTreeview()->Travel(back);
+		return;
+	}
+	auto &from = back ? m_travelBack : m_travelForward, &to = back ? m_travelForward : m_travelBack;
+	while(!from.empty())
+	{
+		const mpt::PathString target = std::move(from.back());
+		from.pop_back();
+		if(!mpt::native_fs{}.is_directory(target) && !mpt::native_fs{}.is_file(target))
+			continue;  // папку успели удалить
+		to.push_back(m_pDataTree->BrowserLocation());
+		m_travelling = true;
+		SetFullInstrumentLibraryPath(target);
+		m_travelling = false;
+		break;
+	}
+	static_cast<CModTreeBar *>(GetParent())->FolderShown();
+}
+
+
+void CModTree::FolderUp()
+{
+	InstrumentLibraryChDir(P_(".."), !m_SongFileName.empty());
+}
+
+
+void CModTree::ViewMenu(CPoint pt)
+{
+	HMENU hMenu = ::CreatePopupMenu();
+	const CInputHandler *ih = CMainFrame::GetInputHandler();
+	AppendMenu(hMenu, MF_STRING | (m_librarySort == LibrarySortOrder::Name ? MF_CHECKED : 0), ID_MODTREE_SORT_BY_NAME, ih->GetKeyTextFromCommand(kcTreeViewSortByName, _T("Sort by &Name")));
+	AppendMenu(hMenu, MF_STRING | (m_librarySort == LibrarySortOrder::Date ? MF_CHECKED : 0), ID_MODTREE_SORT_BY_DATE, ih->GetKeyTextFromCommand(kcTreeViewSortByDate, _T("Sort by &Date")));
+	AppendMenu(hMenu, MF_STRING | (m_librarySort == LibrarySortOrder::Size ? MF_CHECKED : 0), ID_MODTREE_SORT_BY_SIZE, ih->GetKeyTextFromCommand(kcTreeViewSortBySize, _T("Sort by Si&ze")));
+	AppendMenu(hMenu, MF_SEPARATOR, 0, _T(""));
+	AppendMenu(hMenu, MF_STRING | (TrackerSettings::Instance().showDirsInSampleBrowser ? MF_CHECKED : 0), ID_MODTREE_SHOWDIRS, _T("Show &Folders and Songs"));
+	AppendMenu(hMenu, MF_STRING | (m_showAllFiles ? MF_CHECKED : 0), m_showAllFiles ? ID_MODTREE_SOUNDFILESONLY : ID_MODTREE_SHOWALLFILES, _T("Show &All Files"));
+	AppendMenu(hMenu, MF_SEPARATOR, 0, _T(""));
+	AppendMenu(hMenu, MF_STRING, ID_MODTREE_REFRESH, _T("&Refresh"));
+	TrackPopupMenu(hMenu, TPM_LEFTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, m_hWnd, NULL);
+	DestroyMenu(hMenu);
 }
 
 
@@ -2274,10 +2438,20 @@ void CModTree::SetInstrumentLibraryFilterSortOrder(LibrarySortOrder sortType)
 		return;
 
 	m_librarySort = sortType;
-	SortInstrumentLibrary();
-	FilterInstrumentLibrary(m_filterString, GetItemText(GetSelectedItem()));
-	GetOtherView()->SortInstrumentLibrary();
-	GetOtherView()->FilterInstrumentLibrary(GetOtherView()->m_filterString, GetItemText(GetSelectedItem()));
+	// Значок строки задаётся при вставке, поэтому после сортировки список собирается заново.
+	for(CModTree *tree : {this, GetOtherView()})
+	{
+		const bool selected = tree->IsSampleBrowser() || tree->GetParentItem(tree->GetSelectedItem()) == tree->m_hInsLib;
+		const CString name = selected ? tree->ItemFile(tree->GetSelectedItem()) : CString();
+		tree->LockRedraw();
+		if(tree->IsSampleBrowser())
+			tree->DeleteAllItems();
+		else
+			tree->DeleteChildren(tree->m_hInsLib);
+		tree->SortInstrumentLibrary();
+		tree->FilterInstrumentLibrary(tree->m_filterString, name.IsEmpty() ? nullptr : name.GetString());
+		tree->UnlockRedraw();
+	}
 }
 
 
@@ -2285,7 +2459,14 @@ void CModTree::OnGetDispInfo(LPNMHDR pnmhdr, LRESULT *)
 {
 	NMTVDISPINFO *nmtv = reinterpret_cast<NMTVDISPINFO *>(pnmhdr);
 	size_t index = nmtv->item.lParam;
-	if(index > 0 && index <= m_fileBrowserEntries.size())
+	if(index > m_numFolderEntries && index <= m_fileBrowserEntries.size())
+	{
+		// Найдено в подпапке: сначала имя, потом где лежит, иначе в узкой панели видна была бы только папка
+		const mpt::winstring &name = m_fileBrowserEntries[index - 1].name;
+		const size_t cut = name.rfind(_T('\\'));
+		m_displayName = cut == mpt::winstring::npos ? name : name.substr(cut + 1) + _T("  \x2039 ") + name.substr(0, cut);
+		nmtv->item.pszText = m_displayName.data();
+	} else if(index > 0 && index <= m_fileBrowserEntries.size())
 		nmtv->item.pszText = const_cast<TCHAR *>(m_fileBrowserEntries[index - 1].name.c_str());
 	else
 		nmtv->item.pszText = const_cast<TCHAR*>(_T("???"));
@@ -2425,6 +2606,8 @@ void CModTree::InstrumentLibraryChDir(mpt::PathString dir, bool isSong)
 	}
 
 	GetParent()->PostMessage(WM_COMMAND, ID_CLOSE_LIBRARY_FILTER);
+	const mpt::PathString cameFrom = m_pDataTree->BrowserLocation();
+	static_cast<CModTreeBar *>(GetParent())->ClearFileSearch();
 	m_filterString.clear();
 	m_pDataTree->m_filterString.clear();
 
@@ -2432,7 +2615,6 @@ void CModTree::InstrumentLibraryChDir(mpt::PathString dir, bool isSong)
 
 	bool ok = false;
 	const bool goUp = (dir == P_(".."));
-	m_previousPath = {};
 	if(isSong && !goUp)
 	{
 		ok = m_pDataTree->InsLibSetFullPath(m_InstrLibPath, dir);
@@ -2460,7 +2642,6 @@ void CModTree::InstrumentLibraryChDir(mpt::PathString dir, bool isSong)
 					m_InstrLibHighlightPath = mpt::PathString::FromNative(prevDir.substr(pos + 1, prevDir.length() - pos - 2));  // Highlight previously accessed directory
 					prevDir = prevDir.substr(0, pos + 1);
 				}
-				m_previousPath = m_InstrLibHighlightPath;
 				dir = mpt::PathString::FromNative(prevDir);
 			}
 		} else
@@ -2504,6 +2685,15 @@ void CModTree::InstrumentLibraryChDir(mpt::PathString dir, bool isSong)
 
 	if(ok)
 	{
+		if(!m_travelling && !cameFrom.empty())
+		{
+			m_travelForward.clear();
+			if(m_travelBack.empty() || m_travelBack.back() != cameFrom)
+				m_travelBack.push_back(cameFrom);
+			if(m_travelBack.size() > 100)
+				m_travelBack.erase(m_travelBack.begin());
+		}
+		TrackerSettings::Instance().browserFolder = m_InstrLibPath.ToUnicode();
 		mpt::lock_guard<mpt::mutex> l(m_WatchDirMutex);
 		m_WatchDir = mpt::PathString();
 	} else
@@ -2547,7 +2737,7 @@ bool CModTree::GetDropInfo(DRAGONDROP &dropInfo, mpt::PathString &fullPath)
 	case MODITEM_INSLIB_INSTRUMENT:
 		if(!m_SongFileName.empty())
 		{
-			const uint32 n = mpt::parse<uint32>(GetItemText(m_hItemDrag));
+			const uint32 n = mpt::parse<uint32>(ItemFile(m_hItemDrag));
 			dropInfo.dropType = (m_itemDrag.type == MODITEM_INSLIB_SAMPLE) ? DRAGONDROP_SAMPLE : DRAGONDROP_INSTRUMENT;
 			dropInfo.dropItem = n;
 			dropInfo.sndFile = m_SongFile;
@@ -3053,6 +3243,11 @@ void CModTree::OnItemRightClick(HTREEITEM hItem, CPoint pt)
 			m_hDropWnd = NULL;
 			OnEndDrag(TREESTATUS_DRAGGING);
 		}
+		if(IsSampleBrowser() && !hItem)
+		{
+			ViewMenu(pt);
+			return;
+		}
 		HMENU hMenu = ::CreatePopupMenu(), hSubMenu = nullptr;
 		if(!hMenu)
 			return;
@@ -3252,6 +3447,8 @@ void CModTree::OnItemRightClick(HTREEITEM hItem, CPoint pt)
 			AppendMenu(hMenu, MF_STRING, defaultID, ih->GetKeyTextFromCommand(kcTreeViewOpen, _T("&Browse...")));
 			AppendMenu(hMenu, MF_STRING, ID_MODTREE_RENAME, ih->GetKeyTextFromCommand(kcTreeViewRename, _T("Set &Path")));
 			AppendMenu(hMenu, MF_STRING, ID_MODTREE_OPENITEM, _T("&Open in Explorer"));
+			if(modItem.type == MODITEM_INSLIB_FOLDER && ItemFile(hItem) != _T(".."))
+				AppendMenu(hMenu, MF_STRING | (CFileBrowserBar::IsFavorite(ItemFolder(hItem)) ? MF_CHECKED : 0), ID_MODTREE_FAVORITE, _T("Fa&vorite Folder"));
 			hSubMenu = AddLibraryFindAndSortMenus(hMenu);
 
 			{
@@ -3275,7 +3472,12 @@ void CModTree::OnItemRightClick(HTREEITEM hItem, CPoint pt)
 
 		case MODITEM_INSLIB_SAMPLE:
 		case MODITEM_INSLIB_INSTRUMENT:
-			defaultID = ID_MODTREE_PLAY;
+			defaultID = CMainFrame::GetMainFrame()->GetActiveDoc() ? ID_MODTREE_ADDTOSONG : ID_MODTREE_PLAY;
+			if(CMainFrame::GetMainFrame()->GetActiveDoc())
+			{
+				AppendMenu(hMenu, MF_STRING, ID_MODTREE_ADDTOSONG, _T("&Add to Song"));
+				AppendMenu(hMenu, MF_STRING, ID_MODTREE_REPLACESLOT, _T("Replace &Current Sample or Instrument"));
+			}
 			if(!m_SongFileName.empty())
 			{
 				AppendMenu(hMenu, MF_STRING, ID_MODTREE_PLAY, ih->GetKeyTextFromCommand(kcTreeViewPlay, _T("&Play")));
@@ -3371,6 +3573,13 @@ void CModTree::OnItemLeftClick(LPNMHDR, LRESULT *pResult)
 					ExecuteItem(hItem);
 				break;
 
+			case MODITEM_INSLIB_SAMPLE:
+			case MODITEM_INSLIB_INSTRUMENT:
+				// Повторный щелчок по выбранному — послушать ещё раз
+				if(IsSampleBrowser() && hItem == GetSelectedItem() && ::GetTickCount64() - m_addedAt > 1000)
+					SetTimer(TimerListen, 50, nullptr);
+				break;
+
 			case MODITEM_SAMPLE:
 			case MODITEM_INSTRUMENT:
 				{
@@ -3399,8 +3608,17 @@ void CModTree::OnItemLeftClick(LPNMHDR, LRESULT *pResult)
 }
 
 
-void CModTree::OnSelChanged(LPNMHDR, LRESULT *)
+void CModTree::OnSelChanged(LPNMHDR pnmhdr, LRESULT *)
 {
+	if(IsSampleBrowser())
+	{
+		KillTimer(TimerListen);
+		if(!m_redrawLockCount)
+			ShowDetails();
+		// Слушаем только выбранное человеком, и не каждую строку, пока держат стрелку
+		if(const UINT cause = reinterpret_cast<const NMTREEVIEW *>(pnmhdr)->action; cause == TVC_BYMOUSE || cause == TVC_BYKEYBOARD)
+			SetTimer(TimerListen, 80, nullptr);
+	}
 	if(m_redrawLockCount)
 		return;
 	HTREEITEM hItem = GetSelectedItem();
@@ -3412,16 +3630,7 @@ void CModTree::OnSelChanged(LPNMHDR, LRESULT *)
 	case MODITEM_INSLIB_INSTRUMENT:
 		if(uint32 itemData = static_cast<uint32>(GetItemData(hItem)); itemData > 0 && itemData <= m_fileBrowserEntries.size())
 		{
-			const auto &entry = m_fileBrowserEntries[itemData - 1];
-			m_HelpText = MPT_CFORMAT("Size: {}")(FormatFileSize(entry.size));
-			if(!m_SongFile)
-			{
-				const FILETIME modtime{static_cast<DWORD>(entry.modtime), static_cast<DWORD>(entry.modtime >> 32)};
-				m_HelpText += MPT_CFORMAT(", last modified: {}")(CTime(modtime).Format(_T("%d %b %Y, %H:%M:%S")));
-			} else if(type != MODITEM_INSLIB_SAMPLE)
-			{
-				m_HelpText.Empty();
-			}
+			m_HelpText = FileDetails(m_fileBrowserEntries[itemData - 1]);
 			CMainFrame::GetMainFrame()->SetHelpText(m_HelpText);
 		}
 		break;
@@ -3497,14 +3706,8 @@ void CModTree::OnXButtonUp(UINT nFlags, UINT nButton, CPoint point)
 	}
 	if(isSampleBrowser)
 	{
-		if(nButton == XBUTTON1)
-		{
-			InstrumentLibraryChDir(P_(".."), !m_SongFileName.empty());
-		} else if(nButton == XBUTTON2)
-		{
-			const auto &previousPath = CMainFrame::GetMainFrame()->GetUpperTreeview()->m_previousPath;
-			InstrumentLibraryChDir(previousPath, mpt::native_fs{}.is_file(m_InstrLibPath + previousPath));
-		}
+		if(nButton == XBUTTON1 || nButton == XBUTTON2)
+			Travel(nButton == XBUTTON1);
 	}
 	CTreeCtrl::OnXButtonUp(nFlags, nButton, point);
 }
@@ -4276,7 +4479,10 @@ void CModTree::OnRefreshInstrLib()
 
 void CModTree::OnOpenInstrumentLibraryFilter()
 {
-	static_cast<CModTreeBar*>(GetParent())->StartTreeFilter(*this);
+	if(IsSampleBrowser())
+		static_cast<CModTreeBar *>(GetParent())->FocusFileSearch();
+	else
+		static_cast<CModTreeBar *>(GetParent())->StartTreeFilter(*this);
 }
 
 
@@ -4607,6 +4813,11 @@ HTREEITEM CModTree::GetParentRootItem(HTREEITEM hItem) const
 
 void CModTree::OnRenameItem()
 {
+	if(IsSampleBrowser())
+	{
+		static_cast<CModTreeBar *>(GetParent())->EditFilePath();
+		return;
+	}
 	EditLabel(GetSelectedItem());
 }
 
@@ -4818,6 +5029,54 @@ void CModTree::OnEndLabelEdit(NMHDR *nmhdr, LRESULT *result)
 		if(mpt::PathCompareNoCase(newPath, m_InstrLibPath + m_SongFileName))
 			SetFullInstrumentLibraryPath(newPath);
 	}
+}
+
+
+mpt::PathString CModTree::ItemFolder(HTREEITEM hItem) const
+{
+	const auto name = mpt::PathString::FromCString(ItemFile(hItem));
+	return (name.HasTrailingSlash() ? name : m_InstrLibPath + name).WithTrailingSlash();
+}
+
+
+void CModTree::OnToggleFavorite()
+{
+	CFileBrowserBar::ToggleFavorite(ItemFolder(GetSelectedItem()));
+	static_cast<CModTreeBar *>(GetParent())->FolderShown();
+}
+
+
+void CModTree::OnAddToSong() { AddToSong(GetSelectedItem(), false); }
+void CModTree::OnReplaceSlot() { AddToSong(GetSelectedItem(), true); }
+
+
+// Полоса под списком: имя, размер и время файла
+void CModTree::ShowDetails()
+{
+	auto *bar = static_cast<CModTreeBar *>(GetParent());
+	const HTREEITEM hItem = GetSelectedItem();
+	const auto type = GetModItem(hItem).type;
+	const size_t index = hItem ? GetItemData(hItem) : 0;
+	if(type == MODITEM_NULL || type == MODITEM_INSLIB_FOLDER || index < 1 || index > m_fileBrowserEntries.size())
+	{
+		bar->FileSelected({}, {});
+		return;
+	}
+	bar->FileSelected(ItemFile(hItem), FileDetails(m_fileBrowserEntries[index - 1]));
+}
+
+
+CString CModTree::FileDetails(const BrowserEntry &entry)
+{
+	CString details;
+	if(entry.size)
+		details = FormatFileSize(entry.size);
+	if(entry.modtime)
+	{
+		const FILETIME modtime{static_cast<DWORD>(entry.modtime), static_cast<DWORD>(entry.modtime >> 32)};
+		details += _T(", ") + CTime(modtime).Format(_T("%d.%m.%Y %H:%M"));
+	}
+	return details;
 }
 
 

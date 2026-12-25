@@ -7978,3 +7978,51 @@ Split into &4
 	&4 分割
 The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything.
 	曲全体。  ドラッグ：スクロール。  枠の端をドラッグ：ズーム。  ダブルクリック：全体を表示。
+Back
+	戻る
+Forward
+	進む
+Parent Folder
+	上のフォルダー
+Favorite and Recent Folders
+	お気に入りと最近のフォルダー
+Sort and Display
+	並べ替えと表示
+Play Files When Selected (While No Song Is Playing)
+	選択したファイルを再生（曲の停止中のみ）
+Search Here and in Subfolders
+	サブフォルダーも含めて検索
+&Add This Folder to Favorites
+	このフォルダーをお気に入りに追加(&A)
+&Remove This Folder from Favorites
+	このフォルダーをお気に入りから削除(&R)
+S&ongs Folder
+	曲のフォルダー(&O)
+&Samples Folder
+	サンプルのフォルダー(&S)
+&Instruments Folder
+	楽器のフォルダー(&I)
+Network
+	ネットワーク
+Open in &Explorer
+	エクスプローラーで開く(&E)
+No file selected
+	ファイル未選択
+%.2f s, %u Hz, %d bit, stereo
+	%.2f 秒、%u Hz、%d ビット、ステレオ
+%.2f s, %u Hz, %d bit, mono
+	%.2f 秒、%u Hz、%d ビット、モノラル
+Sort by &Name
+	名前順(&N)
+Sort by &Date
+	日付順(&D)
+Sort by Si&ze
+	サイズ順(&Z)
+Show &Folders and Songs
+	フォルダーと曲を表示(&F)
+Fa&vorite Folder
+	お気に入りのフォルダー(&V)
+&Add to Song
+	曲に追加(&A)
+Replace &Current Sample or Instrument
+	現在のサンプル／楽器を置き換え(&C)

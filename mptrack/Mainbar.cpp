@@ -1078,6 +1078,8 @@ LRESULT CModTreeBar::OnInitDialog(WPARAM wParam, LPARAM lParam)
 	m_pModTreeData->SubclassDlgItem(IDC_TREEDATA, this);
 	m_pModTree = new CModTree(m_pModTreeData);
 	m_pModTree->SubclassDlgItem(IDC_TREEVIEW, this);
+	m_fileBar.Open(*this, *m_pModTreeData);
+	m_filePreview.Open(*this, *m_pModTreeData);
 	m_status.reset();
 	m_sizeDefault.cx = HighDPISupport::ScalePixels(TrackerSettings::Instance().glTreeWindowWidth, m_hWnd) + Padding();
 	m_sizeDefault.cy = 32767;
@@ -1191,23 +1193,26 @@ void CModTreeBar::RecalcLayout()
 		if(cyavail < 0) cyavail = 0;
 		cytree = (cyavail * m_nTreeSplitRatio) >> 8;
 		cydata = cyavail - cytree;
+		// Над списком файлов — кнопки, путь и поиск, под ним — выбранный файл, если хватает места
+		const int cybar = m_fileBar ? std::min(m_fileBar.Height(), cydata) : 0;
+		const int cypreview = m_filePreview && cydata - cybar > 3 * m_filePreview.Height() ? m_filePreview.Height() : 0;
+		const int ydata = cytree + padding + cybar;
+		if(cybar)
+			m_fileBar.SetWindowPos(nullptr, 0, cytree + padding, rect.Width(), cybar, SWP_NOZORDER | SWP_NOACTIVATE);
+		if(m_filePreview)
+			m_filePreview.SetWindowPos(nullptr, 0, rect.Height() - cypreview, rect.Width(), cypreview, SWP_NOZORDER | SWP_NOACTIVATE | (cypreview ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+		cydata -= cybar + cypreview;
 		auto dwp = ::BeginDeferWindowPos(3);
 		if(m_filterSource == m_pModTree)
 		{
 			int editHeight = HighDPISupport::ScalePixels(20, m_hWnd);
 			::DeferWindowPos(dwp, *m_pModTree, nullptr, 0, 0, rect.Width(), cytree - editHeight, SWP_NOZORDER | SWP_NOACTIVATE);
-			::DeferWindowPos(dwp, *m_pModTreeData, nullptr, 0, cytree + padding, rect.Width(), cydata, SWP_NOZORDER | SWP_NOACTIVATE);
+			::DeferWindowPos(dwp, *m_pModTreeData, nullptr, 0, ydata, rect.Width(), cydata, SWP_NOZORDER | SWP_NOACTIVATE);
 			::DeferWindowPos(dwp, m_filterEdit, *m_pModTree, 0, cytree - editHeight, rect.Width(), editHeight, SWP_NOACTIVATE);
-		} else if(m_filterSource == m_pModTreeData)
-		{
-			int editHeight = HighDPISupport::ScalePixels(20, m_hWnd);
-			::DeferWindowPos(dwp, *m_pModTree, nullptr, 0, 0, rect.Width(), cytree, SWP_NOZORDER | SWP_NOACTIVATE);
-			::DeferWindowPos(dwp, *m_pModTreeData, nullptr, 0, cytree + padding, rect.Width(), cydata - editHeight, SWP_NOZORDER | SWP_NOACTIVATE);
-			::DeferWindowPos(dwp, m_filterEdit, *m_pModTreeData, 0, cytree + padding + cydata - editHeight, rect.Width(), editHeight, SWP_NOACTIVATE);
 		} else
 		{
 			::DeferWindowPos(dwp, *m_pModTree, nullptr, 0, 0, rect.Width(), cytree, SWP_NOZORDER | SWP_NOACTIVATE);
-			::DeferWindowPos(dwp, *m_pModTreeData, nullptr, 0, cytree + padding, rect.Width(), cydata, SWP_NOZORDER | SWP_NOACTIVATE);
+			::DeferWindowPos(dwp, *m_pModTreeData, nullptr, 0, ydata, rect.Width(), cydata, SWP_NOZORDER | SWP_NOACTIVATE);
 		}
 		::EndDeferWindowPos(dwp);
 	}

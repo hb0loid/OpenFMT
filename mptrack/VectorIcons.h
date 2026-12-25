@@ -160,6 +160,19 @@ inline constexpr const char *Sample[] =
 };
 static_assert(std::size(Sample) == SAMPLEIMG_NUMIMAGES);
 
+inline constexpr const char *Browser[] =
+{
+	"ns M10 3L5 8L10 13",  // back
+	"ns M6 3L11 8L6 13",  // forward
+	"ns M8 13.5V3M3.5 7.5L8 3L12.5 7.5",  // up
+	"ns M8 1.8L9.9 5.9L14.3 6.4L11 9.4L11.9 13.8L8 11.6L4.1 13.8L5 9.4L1.7 6.4L6.1 5.9Z",  // favorites
+	"ns M2 4H9M2 8H7M2 12H5\nbs M12 3V13M9.5 10.5L12 13L14.5 10.5",  // sort
+	"ns M2.5 10.5V8Q2.5 2.5 8 2.5Q13.5 2.5 13.5 8V10.5\nbf R1.8 8.8 3 5 1R11.2 8.8 3 5 1",  // listen
+	"yf M8 1.8L9.9 5.9L14.3 6.4L11 9.4L11.9 13.8L8 11.6L4.1 13.8L5 9.4L1.7 6.4L6.1 5.9Z",  // is a favorite
+	"ms M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5",  // clear
+	"ms O6.8 6.8 4.6M10.3 10.3L14 14",  // search
+};
+
 inline constexpr const char *NewFile[] =
 {
 	"bs M3.5 1V6M1 3.5H6\nns M8.5 1.5H10.5L13.5 4.5V13.5Q13.5 14.5 12.5 14.5H5.5Q4.5 14.5 4.5 13.5V8.5\nns M10.5 1.5V4.5H13.5",  // new
@@ -179,6 +192,7 @@ inline mpt::span<const char *const> Find(UINT resource)
 	case IDB_PATTERNS: return mpt::as_span(Patterns);
 	case IDB_ENVTOOLBAR: return mpt::as_span(Envelope);
 	case IDB_SMPTOOLBAR: return mpt::as_span(Sample);
+	case IDB_BROWSER: return mpt::as_span(Browser);
 	case IDB_NEW_BIG: return mpt::as_span(NewFile);
 	case IDB_OPEN_BIG: return mpt::as_span(OpenFile);
 	}

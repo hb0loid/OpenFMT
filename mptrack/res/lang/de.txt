@@ -8005,3 +8005,51 @@ Split into &4
 	In &4 teilen
 The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything.
 	Der ganze Song.  Ziehen: scrollen.  Rahmenkante ziehen: zoomen.  Doppelklick: alles zeigen.
+Back
+	Zurück
+Forward
+	Vor
+Parent Folder
+	Übergeordneter Ordner
+Favorite and Recent Folders
+	Favoriten und letzte Ordner
+Sort and Display
+	Sortierung und Anzeige
+Play Files When Selected (While No Song Is Playing)
+	Dateien bei Auswahl abspielen (solange kein Song läuft)
+Search Here and in Subfolders
+	Hier und in Unterordnern suchen
+&Add This Folder to Favorites
+	Diesen Ordner zu Favoriten &hinzufügen
+&Remove This Folder from Favorites
+	Diesen Ordner aus Favoriten &entfernen
+S&ongs Folder
+	S&ong-Ordner
+&Samples Folder
+	&Sample-Ordner
+&Instruments Folder
+	&Instrument-Ordner
+Network
+	Netzwerk
+Open in &Explorer
+	Im &Explorer öffnen
+No file selected
+	Keine Datei gewählt
+%.2f s, %u Hz, %d bit, stereo
+	%.2f s, %u Hz, %d Bit, stereo
+%.2f s, %u Hz, %d bit, mono
+	%.2f s, %u Hz, %d Bit, mono
+Sort by &Name
+	Nach &Name sortieren
+Sort by &Date
+	Nach &Datum sortieren
+Sort by Si&ze
+	Nach &Größe sortieren
+Show &Folders and Songs
+	&Ordner und Songs anzeigen
+Fa&vorite Folder
+	Fa&voriten-Ordner
+&Add to Song
+	Zum Song &hinzufügen
+Replace &Current Sample or Instrument
+	A&ktuelles Sample oder Instrument ersetzen

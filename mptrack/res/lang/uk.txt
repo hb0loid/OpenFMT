@@ -8057,3 +8057,51 @@ Split into &4
 	Поділити на &4
 The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything.
 	Уся пісня.  Тягти: прокрутка.  Тягти край рамки: масштаб.  Подвійний клік: показати все.
+Back
+	Назад
+Forward
+	Вперед
+Parent Folder
+	На теку вище
+Favorite and Recent Folders
+	Обрані та недавні теки
+Sort and Display
+	Сортування й вигляд списку
+Play Files When Selected (While No Song Is Playing)
+	Грати файл при виборі (поки пісня стоїть)
+Search Here and in Subfolders
+	Шукати тут і в підтеках
+&Add This Folder to Favorites
+	&Додати цю теку до обраного
+&Remove This Folder from Favorites
+	&Прибрати цю теку з обраного
+S&ongs Folder
+	Тека &пісень
+&Samples Folder
+	Тека &семплів
+&Instruments Folder
+	Тека &інструментів
+Network
+	Мережа
+Open in &Explorer
+	Відкрити в &Провіднику
+No file selected
+	Файл не вибрано
+%.2f s, %u Hz, %d bit, stereo
+	%.2f с, %u Гц, %d біт, стерео
+%.2f s, %u Hz, %d bit, mono
+	%.2f с, %u Гц, %d біт, моно
+Sort by &Name
+	Сортувати за &іменем
+Sort by &Date
+	Сортувати за &датою
+Sort by Si&ze
+	Сортувати за &розміром
+Show &Folders and Songs
+	Показувати &теки й пісні
+Fa&vorite Folder
+	Тека в о&браному
+&Add to Song
+	&Додати до пісні
+Replace &Current Sample or Instrument
+	Замінити поточний &семпл або інструмент

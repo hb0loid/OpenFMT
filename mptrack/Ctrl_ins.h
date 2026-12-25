@@ -129,6 +129,7 @@ public:
 	void SetModified(InstrumentHint hint, bool updateAll);
 	BOOL SetCurrentInstrument(UINT nIns, BOOL bUpdNum=TRUE);
 	bool InsertInstrument(bool duplicate);
+	bool IsEmptySlot() const;
 	bool OpenInstrument(const mpt::PathString &fileName);
 	bool OpenInstrument(const CSoundFile &sndFile, INSTRUMENTINDEX nInstr);
 	void SaveInstrument(bool doBatchSave);

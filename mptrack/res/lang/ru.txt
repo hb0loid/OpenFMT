@@ -8123,3 +8123,51 @@ Split into &4
 	Разделить на &4
 The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything.
 	Вся песня.  Тянуть: прокрутка.  Тянуть край рамки: масштаб.  Двойной щелчок: показать всё.
+Back
+	Назад
+Forward
+	Вперёд
+Parent Folder
+	На папку выше
+Favorite and Recent Folders
+	Избранные и недавние папки
+Sort and Display
+	Сортировка и вид списка
+Play Files When Selected (While No Song Is Playing)
+	Играть файл при выборе (пока песня стоит)
+Search Here and in Subfolders
+	Искать здесь и в подпапках
+&Add This Folder to Favorites
+	&Добавить эту папку в избранное
+&Remove This Folder from Favorites
+	&Убрать эту папку из избранного
+S&ongs Folder
+	Папка &песен
+&Samples Folder
+	Папка &сэмплов
+&Instruments Folder
+	Папка &инструментов
+Network
+	Сеть
+Open in &Explorer
+	Открыть в &Проводнике
+No file selected
+	Файл не выбран
+%.2f s, %u Hz, %d bit, stereo
+	%.2f с, %u Гц, %d бит, стерео
+%.2f s, %u Hz, %d bit, mono
+	%.2f с, %u Гц, %d бит, моно
+Sort by &Name
+	Сортировать по &имени
+Sort by &Date
+	Сортировать по &дате
+Sort by Si&ze
+	Сортировать по &размеру
+Show &Folders and Songs
+	Показывать &папки и песни
+Fa&vorite Folder
+	Папка в и&збранном
+&Add to Song
+	&Добавить в песню
+Replace &Current Sample or Instrument
+	Заменить &текущий сэмпл или инструмент

@@ -1029,7 +1029,8 @@ void AddEntry(const std::wstring &source, const std::wstring &translation)
 	}
 	if(entry.parts.empty())
 	{
-		dictionary.emplace(source, translation);
+		// Ищут без знака &, какой бы ни была запись в словаре
+		dictionary.emplace(StripMnemonic(source), translation);
 		return;
 	}
 	entry.translation = translation;

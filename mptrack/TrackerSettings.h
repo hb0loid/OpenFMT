@@ -715,6 +715,8 @@ public:
 	CachedSetting<bool> accidentalFlats;
 	Setting<bool> rememberSongWindows;
 	Setting<bool> showDirsInSampleBrowser;
+	Setting<bool> browserListen;
+	Setting<mpt::ustring> browserFolder, browserFavorites, browserRecent;
 	Setting<bool> useOldStyleFolderBrowser;
 	Setting<DefaultChannelColors> defaultRainbowChannelColors;
 

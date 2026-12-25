@@ -7968,3 +7968,51 @@ Split into &4
 	Dividir em &4
 The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything.
 	A música toda.  Arrastar: rolar.  Arrastar uma borda do quadro: zoom.  Duplo clique: mostrar tudo.
+Back
+	Voltar
+Forward
+	Avançar
+Parent Folder
+	Pasta superior
+Favorite and Recent Folders
+	Pastas favoritas e recentes
+Sort and Display
+	Ordenação e exibição
+Play Files When Selected (While No Song Is Playing)
+	Tocar os arquivos ao selecionar (se nenhuma música estiver tocando)
+Search Here and in Subfolders
+	Buscar aqui e nas subpastas
+&Add This Folder to Favorites
+	&Adicionar esta pasta às favoritas
+&Remove This Folder from Favorites
+	&Remover esta pasta das favoritas
+S&ongs Folder
+	Pasta de músicas
+&Samples Folder
+	Pasta de amo&stras
+&Instruments Folder
+	Pasta de &instrumentos
+Network
+	Rede
+Open in &Explorer
+	Abrir no &Explorer
+No file selected
+	Nenhum arquivo selecionado
+%.2f s, %u Hz, %d bit, stereo
+	%.2f s, %u Hz, %d bits, estéreo
+%.2f s, %u Hz, %d bit, mono
+	%.2f s, %u Hz, %d bits, mono
+Sort by &Name
+	Ordenar por &nome
+Sort by &Date
+	Ordenar por &data
+Sort by Si&ze
+	Ordenar por &tamanho
+Show &Folders and Songs
+	Mostrar &pastas e músicas
+Fa&vorite Folder
+	Pasta fa&vorita
+&Add to Song
+	&Adicionar à música
+Replace &Current Sample or Instrument
+	Substituir a amostra ou instrumento atual

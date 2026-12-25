@@ -7910,3 +7910,51 @@ Split into &4
 	拆分为 &4 个
 The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything.
 	整首歌曲。  拖动：滚动。  拖动框的边缘：缩放。  双击：全部显示。
+Back
+	后退
+Forward
+	前进
+Parent Folder
+	上级文件夹
+Favorite and Recent Folders
+	收藏和最近的文件夹
+Sort and Display
+	排序和显示
+Play Files When Selected (While No Song Is Playing)
+	选中文件时播放（歌曲未播放时）
+Search Here and in Subfolders
+	在此处和子文件夹中搜索
+&Add This Folder to Favorites
+	将此文件夹加入收藏(&A)
+&Remove This Folder from Favorites
+	将此文件夹移出收藏(&R)
+S&ongs Folder
+	歌曲文件夹(&O)
+&Samples Folder
+	采样文件夹(&S)
+&Instruments Folder
+	乐器文件夹(&I)
+Network
+	网络
+Open in &Explorer
+	在资源管理器中打开(&E)
+No file selected
+	未选择文件
+%.2f s, %u Hz, %d bit, stereo
+	%.2f 秒，%u Hz，%d 位，立体声
+%.2f s, %u Hz, %d bit, mono
+	%.2f 秒，%u Hz，%d 位，单声道
+Sort by &Name
+	按名称排序(&N)
+Sort by &Date
+	按日期排序(&D)
+Sort by Si&ze
+	按大小排序(&Z)
+Show &Folders and Songs
+	显示文件夹和歌曲(&F)
+Fa&vorite Folder
+	收藏的文件夹(&V)
+&Add to Song
+	添加到歌曲(&A)
+Replace &Current Sample or Instrument
+	替换当前采样或乐器(&C)

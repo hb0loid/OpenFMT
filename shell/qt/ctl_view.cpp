@@ -1718,7 +1718,12 @@ public:
 				p.drawImage(QPoint(left + 3, y + (height - image.height()) / 2), image);
 				p.setOpacity(1.0);
 			}
-			DrawLabel(p, label.adjusted(Scale(2), 0, Scale(2), 0), text, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_NOCLIP, !win.Enabled() || (node->state & TVIS_CUT) ? c.muted : (selected && focused) || drop ? c.selectionText : color);
+			// Без прокрутки вбок длинное имя кончается многоточием
+			QRect place = label.adjusted(Scale(2), 0, Scale(2), 0);
+			const bool cut = (win.style & TVS_NOHSCROLL) && place.right() > Size().width();
+			if(cut)
+				place.setRight(Size().width() - Scale(2));
+			DrawLabel(p, place, text, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | (cut ? DT_END_ELLIPSIS : DT_NOCLIP), !win.Enabled() || (node->state & TVIS_CUT) ? c.muted : (selected && focused) || drop ? c.selectionText : color);
 			if(node == m_selected && focused && ShowCues())
 				PaintFocus(p, label);
 		}
@@ -2171,6 +2176,9 @@ private:
 		Changed();
 	}
 
+	// Если выделяется вся строка, то и щёлкать можно по всей
+	bool OnRow(UINT flags) const { return (flags & TVHT_ONITEM) || ((win.style & TVS_FULLROWSELECT) && (flags & TVHT_ONITEMRIGHT)); }
+
 	Node *HitNode(QPoint point, UINT &flags) const
 	{
 		if(!Rect().contains(point))
@@ -2224,7 +2232,7 @@ private:
 		{
 			m_editAsked++;
 			const bool taken = Notify(NM_DBLCLK) != 0;
-			if(!taken && W(wnd) && node && Find(Handle(node)) && (flags & TVHT_ONITEM))
+			if(!taken && W(wnd) && node && Find(Handle(node)) && OnRow(flags))
 				Expand(node, TVE_TOGGLE, true);
 			return;
 		}
@@ -2244,7 +2252,7 @@ private:
 			return;
 		m_dragged = true;
 		Node *node = std::exchange(m_pressed, nullptr);
-		if((win.style & TVS_DISABLEDRAGDROP) || !(m_pressFlags & TVHT_ONITEM))
+		if((win.style & TVS_DISABLEDRAGDROP) || !OnRow(m_pressFlags))
 			return;
 		if(G().capture == &win)
 			QS_ReleaseCapture();
@@ -2268,7 +2276,7 @@ private:
 				Send(&win, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(wnd), Pack(win.Origin() + point));
 			return;
 		}
-		if(Notify(NM_CLICK) || !W(wnd) || !node || !Find(Handle(node)) || !(m_pressFlags & TVHT_ONITEM))
+		if(Notify(NM_CLICK) || !W(wnd) || !node || !Find(Handle(node)) || !OnRow(m_pressFlags))
 			return;
 		const bool again = m_wasSelected && node == m_selected;
 		Select(node, TVC_BYMOUSE);
