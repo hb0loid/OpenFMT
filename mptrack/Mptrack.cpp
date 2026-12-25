@@ -2657,6 +2657,20 @@ void CFastBitmap::SetBlendColor(COLORREF cr)
 
 
 // Monochrome 4-bit bitmap (0=text, !0 = back)
+void CFastBitmap::FillColumns(int x, int cx, uint8 color)
+{
+	const int right = std::min(x + cx, static_cast<int>(m_Dib.bmiHeader.biWidth));
+	x = std::max(x, 0);
+	if(x >= right)
+		return;
+	for(int y = 0; y < static_cast<int>(m_Dib.bmiHeader.biHeight); y++)
+	{
+		uint8 *line = &m_Dib.DibBits[(static_cast<size_t>(y) << m_nXShiftFactor) + x];
+		std::fill(line, line + (right - x), static_cast<uint8>(color + m_nBlendOffset));
+	}
+}
+
+
 void CFastBitmap::TextBlt(int x, int y, int cx, int cy, int srcx, int srcy, MODPLUGDIB *lpdib)
 {
 	const uint8 *psrc;

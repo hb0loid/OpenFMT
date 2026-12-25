@@ -1243,6 +1243,15 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 	// Разделители стоят по правому краю каждого канала. Каналы рисуются в
 	// картинку строки начиная с первого видимого, поэтому и разделители
 	// расставляются от него же, с шириной каждого канала.
+#ifdef OPENFMT_QT
+	// В тёмной теме шапка каналов плоская, с одной чертой по правому краю: такая же
+	// черта идёт и по строкам, а место перед ней — цвета строки (рисуется вместе с ней).
+	const bool flatSeparators = DarkUI::Enabled();
+#else
+	const bool flatSeparators = false;
+#endif
+	const int separatorLine = std::min(HighDPISupport::ScalePixels(1, m_hWnd), static_cast<int>(SEPARATOR_WIDTH));
+	if(!flatSeparators)
 	{
 		CHANNELINDEX firstDrawn = startChan;
 		while(firstDrawn < maxcol && (m_chnState[firstDrawn].selectedCols & COLUMN_BITS_INVISIBLE))
@@ -1440,6 +1449,15 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 			{
 				tx_col = MODCOLOR_TEXTSELECTED;
 				bk_col = MODCOLOR_BACKSELECTED;
+			}
+			if(flatSeparators)
+			{
+				const int right = static_cast<int>(xbmp + nColumnWidth);
+				// Выделена последняя видимая колонка — выделение доходит до черты
+				const DWORD lastColumn = numEffectsShown ? ColumnBitsFxParam(static_cast<uint8>(numEffectsShown - 1)) : COLUMN_BITS_ALLCOLUMNS;
+				const bool selectedToEnd = (col_sel & lastColumn) == lastColumn;
+				m_Dib.FillColumns(right - SEPARATOR_WIDTH, SEPARATOR_WIDTH - separatorLine, static_cast<uint8>(selectedToEnd ? bk_col : row_bkcol));
+				m_Dib.FillColumns(right - separatorLine, separatorLine, MODCOLOR_SEPHILITE);
 			}
 			// Speedup: Empty command which is either not or fully selected
 			if (m->IsEmpty() && ((!col_sel) || (col_sel == COLUMN_BITS_ALLCOLUMNS)) && allColumnsConsecutive && numEffectsShown)
