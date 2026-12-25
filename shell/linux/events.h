@@ -23,4 +23,7 @@ void StopWatching(int id);
 // Окна плагинов, которые появятся внутри этого, надо показывать самим (embed.cpp)
 void WatchEmbedded(unsigned long window);
 
+// Заголовок окна рисует рабочий стол; тёмный он даёт тем, кто попросил
+void DarkTitle(unsigned long window, bool dark);
+
 }  // namespace qs

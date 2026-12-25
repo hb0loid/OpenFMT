@@ -233,7 +233,8 @@ void ShowSystemMenu(HWND child, QPoint place)
 		return;
 	const HMENU source = ::GetSystemMenu(QS_NativeWindow(win->Top()->hwnd), FALSE), menu = ::CreatePopupMenu();
 	const bool zoomed = (win->style & WS_MAXIMIZE) != 0, minimized = (win->style & WS_MINIMIZE) != 0;
-	for(const UINT command : {SC_RESTORE, SC_MINIMIZE, SC_MAXIMIZE, 0, SC_CLOSE})
+	const std::pair<UINT, const wchar_t *> entries[] = {{SC_RESTORE, L"&Restore"}, {SC_MINIMIZE, L"Mi&nimize"}, {SC_MAXIMIZE, L"Ma&ximize"}, {0, nullptr}, {SC_CLOSE, L"&Close"}};
+	for(const auto &[command, fallback] : entries)
 	{
 		if(!command)
 		{
@@ -242,7 +243,7 @@ void ShowSystemMenu(HWND child, QPoint place)
 		}
 		wchar_t text[128]{};
 		::GetMenuStringW(source, command, text, static_cast<int>(std::size(text)), MF_BYCOMMAND);
-		std::wstring label = text;
+		std::wstring label = *text ? text : fallback;  // в Linux такого меню у системы нет
 		if(command == SC_CLOSE)
 			label = label.substr(0, label.find(L'\t')) + L"\tCtrl+F4";
 		const bool off = (command == SC_RESTORE && !zoomed && !minimized) || (command == SC_MAXIMIZE && zoomed) || (command == SC_MINIMIZE && minimized);

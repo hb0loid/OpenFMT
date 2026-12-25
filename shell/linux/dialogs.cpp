@@ -8,9 +8,12 @@
 #include "system.h"
 
 #include "../qt/qs.h"
+#include "../qt/theme.h"
 
 #include <commctrl.h>
 #include <commdlg.h>
+#include <dlfcn.h>
+#include <libintl.h>
 #include <shlobj.h>
 
 #include <QtCore/QFileInfo>
@@ -57,16 +60,33 @@ int Run(T &dialog)
 	return result;
 }
 
-void Prepare(QFileDialog &dialog)
+void Prepare(QFileDialog &dialog, bool open)
 {
 	if(qs::G().quiet)
 		dialog.setOption(QFileDialog::DontUseNativeDialog);
+	// Окно файлов рисует GTK, если его загрузил рабочий стол
+	void *const gtk = dlopen("libgtk-3.so.0", RTLD_LAZY | RTLD_NOLOAD);
+	if(!gtk)
+		return;
+	const auto settings = reinterpret_cast<void *(*)()>(dlsym(gtk, "gtk_settings_get_default"));
+	const auto set = reinterpret_cast<void (*)(void *, const char *, ...)>(dlsym(gtk, "g_object_set"));
+	if(void *const current = settings && set ? settings() : nullptr)
+		set(current, "gtk-application-prefer-dark-theme", qs::Colors().dark ? 1 : 0, nullptr);
+	static bool named = false;
+	if(const auto name = reinterpret_cast<void (*)(const char *)>(dlsym(gtk, "g_set_application_name")); name && !std::exchange(named, true))
+		name("OpenFMT");  // заголовок вопроса о замене файла
+	const auto label = [](const char *text) { return QString::fromUtf8(dgettext("gtk30", text)).remove(QLatin1Char('_')); };
+	const QString accept = label(open ? "_Open" : "_Save");
+	dialog.setLabelText(QFileDialog::Accept, accept);
+	dialog.setLabelText(QFileDialog::Reject, label("_Cancel"));
+	if(dialog.windowTitle().isEmpty())
+		dialog.setWindowTitle(accept);
 }
 
 BOOL ChooseFile(LPOPENFILENAMEW info, bool open)
 {
 	QFileDialog dialog(Owner(info->hwndOwner), info->lpstrTitle ? Text(info->lpstrTitle) : QString());
-	Prepare(dialog);
+	Prepare(dialog, open);
 	dialog.setAcceptMode(open ? QFileDialog::AcceptOpen : QFileDialog::AcceptSave);
 	dialog.setFileMode(!open ? QFileDialog::AnyFile : (info->Flags & OFN_ALLOWMULTISELECT) ? QFileDialog::ExistingFiles : (info->Flags & OFN_FILEMUSTEXIST) ? QFileDialog::ExistingFile : QFileDialog::AnyFile);
 	dialog.setOption(QFileDialog::DontConfirmOverwrite, !(info->Flags & OFN_OVERWRITEPROMPT));
@@ -134,7 +154,7 @@ LPITEMIDLIST WINAPI SHBrowseForFolderW(LPBROWSEINFOW info)
 	if(info->lpfn)
 		info->lpfn(nullptr, BFFM_INITIALIZED, 0, info->lParam);
 	QFileDialog dialog(Owner(info->hwndOwner), Text(info->lpszTitle));
-	Prepare(dialog);
+	Prepare(dialog, true);
 	dialog.setFileMode(QFileDialog::Directory);
 	dialog.setOption(QFileDialog::ShowDirsOnly);
 	if(!BrowseStart().empty())

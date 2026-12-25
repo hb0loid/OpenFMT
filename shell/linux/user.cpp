@@ -6,6 +6,7 @@
  * Authors: OpenFMT
  */
 
+#include "events.h"
 #include "system.h"
 
 #include <shlobj.h>
@@ -210,7 +211,13 @@ HRESULT WINAPI DwmFlush(void)
 }
 
 HRESULT WINAPI DwmGetCompositionTimingInfo(HWND, DWM_TIMING_INFO *) { return E_NOTIMPL; }
-HRESULT WINAPI DwmSetWindowAttribute(HWND, DWORD, LPCVOID, DWORD) { return S_OK; }
+HRESULT WINAPI DwmSetWindowAttribute(HWND window, DWORD attribute, LPCVOID value, DWORD)
+{
+	if(attribute == DWMWA_USE_IMMERSIVE_DARK_MODE)
+		qs::DarkTitle(reinterpret_cast<uintptr_t>(window), *static_cast<const BOOL *>(value) != FALSE);
+	return S_OK;
+}
+
 HRESULT WINAPI DwmExtendFrameIntoClientArea(HWND, const MARGINS *) { return S_OK; }
 
 UINT WINAPI GetDpiForSystem(void)

@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string_view>
 
 namespace
 {
@@ -178,4 +179,23 @@ void qs::WatchEmbedded(unsigned long window)
 		return;
 	static auto &embedder = *new Embedder;
 	embedder.Watch(static_cast<xcb_window_t>(window));
+}
+
+void qs::DarkTitle(unsigned long window, bool dark)
+{
+	const auto *display = qApp ? qApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
+	if(!display || !window)
+		return;
+	xcb_connection_t *const server = display->connection();
+	const auto atom = [server](std::string_view name) -> xcb_atom_t
+	{
+		xcb_intern_atom_reply_t *reply = xcb_intern_atom_reply(server, xcb_intern_atom(server, 0, static_cast<uint16_t>(name.size()), name.data()), nullptr);
+		const xcb_atom_t found = reply ? reply->atom : 0;
+		std::free(reply);
+		return found;
+	};
+	static const xcb_atom_t property = atom("_GTK_THEME_VARIANT"), type = atom("UTF8_STRING");
+	const std::string_view variant = dark ? "dark" : "light";
+	xcb_change_property(server, XCB_PROP_MODE_REPLACE, static_cast<xcb_window_t>(window), property, type, 8, static_cast<uint32_t>(variant.size()), variant.data());
+	xcb_flush(server);
 }
