@@ -243,6 +243,7 @@ void CTimelineWnd::AutoScroll()
 	case Drag::LoopMove:
 	case Drag::MarkMove:
 	case Drag::SongEnd:
+	case Drag::Seek:
 		break;
 	case Drag::NoteMove:
 	case Drag::NoteSelect:
@@ -361,6 +362,8 @@ CString CTimelineWnd::DragText() const
 		if(const auto &loop = m_loopDragged ? m_newLoop : Loop(); loop.to > loop.from)
 			return PositionText(loop.from) + _T(" - ") + PositionText(loop.to) + _T("   ") + length(static_cast<double>(loop.to) - loop.from);
 		break;
+	case Drag::Seek:
+		return PositionText(m_playFrom * Beat);
 	case Drag::Block:
 		if(const auto [at, beat] = BlockDrop(m_dragTo); at >= 0)
 			return (Key(VK_CONTROL) ? CString(_T("+  ")) : CString()) + PositionText(beat * Beat);

@@ -2606,7 +2606,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 	if(m_drag == Drag::None)
 	{
 		const auto *tool = ToolAt(point);
-		if(const int hover = tool ? tool->id : Overview().PtInRect(point) ? static_cast<int>(ToolOverview) : PatternTrack().PtInRect(point) && CanSelectBlocks() ? static_cast<int>(ToolStrip) : CanLoop() && (Marks().PtInRect(point) || Ruler().PtInRect(point)) ? static_cast<int>(ToolRuler) : 0; hover != m_hover)
+		if(const int hover = tool ? tool->id : Overview().PtInRect(point) ? static_cast<int>(ToolOverview) : PatternTrack().PtInRect(point) && CanSelectBlocks() ? static_cast<int>(ToolStrip) : Marks().PtInRect(point) ? static_cast<int>(ToolMarks) : CanLoop() && Ruler().PtInRect(point) ? static_cast<int>(ToolRuler) : 0; hover != m_hover)
 		{
 			m_hover = hover;
 			Redraw();

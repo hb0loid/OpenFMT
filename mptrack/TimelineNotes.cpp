@@ -205,7 +205,7 @@ void CTimelineWnd::LayoutTools()
 	add(ToolStop, {}, _T("Stop"), false, 32);
 	add(ToolRecord, {}, _T("Record from the keyboard or MIDI (Ctrl+R). Right-click: count-in and options"), m_recording, 32);
 	if(CanLoop())
-		add(ToolLoop, {}, _T("Loop playback: drag along the ruler to choose the part (Q)"), Loop().Exists() && Loop().on, 32);
+		add(ToolLoop, {}, _T("Loop playback: drag along the strip above the ruler to choose the part (Q)"), Loop().Exists() && Loop().on, 32);
 	add(ToolTime, {}, _T("Bar, beat and time"), false, 124);
 	x += S(6);
 	add(ToolFollow, _T("Follow"), _T("The view follows the playing position (F)"), m_follow);
@@ -313,6 +313,8 @@ void CTimelineWnd::DrawTools(CDC &dc)
 	if(text)
 		DrawText(dc, *text, hint, Text, DT_RIGHT);
 	else if(m_hover == ToolRuler)
+		DrawHint(dc, _T("Click or drag: move the cursor.  Drag the strip above: loop this part.  Right-click: menu."), hint, Text);
+	else if(m_hover == ToolMarks)
 		DrawHint(dc, _T("Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu."), hint, Text);
 	else if(m_hover == ToolStrip)
 		DrawHint(dc, _T("Drag patterns: move them, with Ctrl: copy, or drag them onto a track.  Shift+click, Ctrl+click: select several.  Double-click: open."), hint, Text);

@@ -241,7 +241,7 @@ void CTimelineWnd::ShowHelp()
 		"U: mute.  Ctrl+D: repeat.  Del: remove from the song.  Ctrl+L: loop.  Double-click: open.\n"
 		"\n"
 		"Ruler\n"
-		"Drag: loop this part.  Q: loop on or off.  I, O: start and end of the loop at the cursor.  Ctrl+L: loop the selected segments.\n"
+		"Click or drag: move the cursor.  Drag the strip above: loop this part.  Q: loop on or off.  I, O: start and end of the loop at the cursor.  Ctrl+L: loop the selected segments.\n"
 		"M: marker at the cursor.  Double-click a marker: name.  1 to 9: go to a marker.  Ctrl+Left, Ctrl+Right: previous, next marker.\n"
 		"\n"
 		"Notes\n"

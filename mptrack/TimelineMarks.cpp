@@ -58,9 +58,10 @@ void CTimelineWnd::ClickRuler(CPoint point)
 		return StartDrag(marker, point);
 	if(m_mark = MarkAt(point); m_mark >= 0)
 		return StartDrag(Drag::MarkMove, point);
+	// Полоска над цифрами выбирает участок для повтора, а сама линейка только двигает курсор.
 	const Drag edge = LoopAt(point);
 	m_loopBefore = Loop();
-	StartDrag(edge != Drag::None ? edge : CanLoop() ? Drag::LoopNew : Drag::Seek, point);
+	StartDrag(edge != Drag::None ? edge : Marks().PtInRect(point) ? Drag::LoopNew : Drag::Seek, point);
 	if(edge == Drag::None)
 		SeekTo(CursorBeat(point.x), false);
 }
@@ -191,7 +192,7 @@ CTimelineWnd::Drag CTimelineWnd::LoopAt(CPoint point) const
 	const auto &loop = Loop();
 	const CRect marks = Marks(), ruler = Ruler();
 	const bool bar = point.y >= marks.bottom - S(8) && point.y < marks.bottom;
-	if(!CanLoop() || !loop.Exists() || point.x < ruler.left || (!bar && !ruler.PtInRect(point)))
+	if(!CanLoop() || !loop.Exists() || point.x < ruler.left || !marks.PtInRect(point))
 		return Drag::None;
 	const int left = BeatX(loop.from / Beat), right = BeatX(loop.to / Beat);
 	// У короткого участка края не должны закрывать середину.
