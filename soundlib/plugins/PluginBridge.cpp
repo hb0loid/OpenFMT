@@ -151,6 +151,9 @@ using Handle = std::unique_ptr<HANDLE, HandleCloser>;
 struct Connection
 {
 	Handle mapping, audioRequest, audioDone, commandDone;
+#ifndef _WIN32
+	Handle commandRequest;  // Instead of a message to the window of the other process
+#endif
 	SharedMemory *shared = nullptr;
 
 	Connection() = default;
@@ -181,6 +184,11 @@ struct Connection
 		commandDone.reset(event(L"-command-done"));
 		if(!audioRequest || !audioDone || !commandDone)
 			return false;
+#ifndef _WIN32
+		commandRequest.reset(event(L"-command-request"));
+		if(!commandRequest)
+			return false;
+#endif
 		shared = static_cast<SharedMemory *>(MapViewOfFile(mapping.get(), FILE_MAP_ALL_ACCESS, 0, 0, sizeof(SharedMemory)));
 		return shared != nullptr;
 	}
@@ -501,7 +509,11 @@ class BridgedPlugin final : public NativePlugin
 			block.result = 0;
 			block.size = static_cast<uint32>(payload.size());
 			std::copy(payload.begin(), payload.end(), block.payload.begin());
+#ifdef _WIN32
 			PostMessageW(static_cast<HWND>(LongToHandle(static_cast<long>(m_connection->shared->window.load()))), WM_BRIDGE_COMMAND, 0, 0);
+#else
+			SetEvent(m_connection->commandRequest.get());
+#endif
 			for(int seconds = 0; !done; seconds++)
 			{
 				const auto result = Wait(m_connection->commandDone.get(), 1000);
@@ -1220,8 +1232,11 @@ class PluginHost final : private NativePlugin::Listener
 	{
 		if(auto view = std::exchange(m_view, nullptr))
 			view->Detach();
+#ifdef _WIN32
 		if(m_container)
-			DestroyWindow(std::exchange(m_container, nullptr));
+			DestroyWindow(m_container);
+#endif
+		m_container = nullptr;
 		m_editor = nullptr;
 	}
 
@@ -1232,7 +1247,9 @@ class PluginHost final : private NativePlugin::Listener
 		if(size == m_viewSize)
 			return true;
 		m_viewSize = size;
+#ifdef _WIN32
 		SetWindowPos(m_container, nullptr, 0, 0, size.cx, size.cy, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
+#endif
 		m_view->SetSize(size);
 		return true;
 	}
@@ -1241,7 +1258,11 @@ class PluginHost final : private NativePlugin::Listener
 	{
 		if(!m_view || m_container)
 			return false;
+#ifdef _WIN32
 		m_container = CreateWindowExW(WS_EX_NOPARENTNOTIFY, WindowClass, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 100, 100, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+#else
+		m_container = parent;  // Windows of the X server may contain those of any program.
+#endif
 		if(!m_container)
 			return false;
 		m_editor = editor;
@@ -1480,6 +1501,13 @@ public:
 		m_connection.shared->window = static_cast<uint32>(HandleToLong(m_window));
 
 		std::thread([this] { AudioThread(); }).detach();
+#ifndef _WIN32
+		std::thread([this]
+		{
+			while(WaitForSingleObject(m_connection.commandRequest.get(), INFINITE) == WAIT_OBJECT_0)
+				PostMessageW(m_window, WM_BRIDGE_COMMAND, 0, 0);
+		}).detach();
+#endif
 		SetEvent(m_connection.commandDone.get());
 
 		MSG msg;

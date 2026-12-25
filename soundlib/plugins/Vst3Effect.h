@@ -1,13 +1,13 @@
 /*
  * Vst3Effect.h
- * Windows x64 VST 3 effect hosting.
+ * VST 3 effect hosting for x64.
  */
 
 #pragma once
 
 #include "PluginManager.h"
 
-#if defined(OPENFMT_ENABLE_VST3_HOST) && defined(MODPLUG_TRACKER) && defined(MPT_WITH_VST) && defined(_M_X64)
+#if defined(OPENFMT_ENABLE_VST3_HOST) && defined(MODPLUG_TRACKER) && defined(MPT_WITH_VST) && (defined(_M_X64) || defined(__x86_64__))
 #define OPENFMT_WITH_VST3
 #endif
 

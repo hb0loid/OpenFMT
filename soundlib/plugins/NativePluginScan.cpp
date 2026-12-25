@@ -49,7 +49,7 @@ std::optional<std::string> ScanCatalog(const mpt::PathString &path)
 	wchar_t exe[32768]{};
 	const DWORD exeLength = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
 	std::error_code error;
-	const auto absolutePath = std::filesystem::absolute(std::filesystem::path(path.WithoutTrailingSlash().AsNative()), error).native();
+	const auto absolutePath = std::filesystem::absolute(std::filesystem::path(path.WithoutTrailingSlash().AsNative()), error).wstring();
 	if(!exeLength || exeLength >= std::size(exe) || error)
 		return std::nullopt;
 	const mpt::TempFileGuard output;

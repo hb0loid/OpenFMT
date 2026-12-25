@@ -431,8 +431,9 @@ void MakeWidgets(Win &win)
 
 using namespace qs;
 
-// Окно только для сообщений: в него пишут другие программы (мост плагинов), поэтому оно настоящее
-static HWND MessageWindow(const Class &cls, DWORD exStyle, LPCWSTR text, DWORD style, LPVOID param)
+// Настоящее окно: только для сообщений (в него пишут другие программы, например мост плагинов)
+// или внутри окна другой программы (плагин в отдельном процессе)
+static HWND RealWindow(const Class &cls, DWORD exStyle, LPCWSTR text, DWORD style, const QRect &place, HWND parent, LPVOID param)
 {
 	WNDCLASSEXW real{sizeof(WNDCLASSEXW)};
 	if(!::GetClassInfoExW(cls.instance, cls.name.c_str(), &real))
@@ -441,7 +442,7 @@ static HWND MessageWindow(const Class &cls, DWORD exStyle, LPCWSTR text, DWORD s
 		if(!::RegisterClassExW(&real))
 			return nullptr;
 	}
-	return ::CreateWindowExW(exStyle, cls.name.c_str(), text, style, 0, 0, 0, 0, HWND_MESSAGE, nullptr, cls.instance, param);
+	return ::CreateWindowExW(exStyle, cls.name.c_str(), text, style, place.x(), place.y(), place.width(), place.height(), parent, nullptr, cls.instance, param);
 }
 
 HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DWORD style, int x, int y, int cx, int cy, HWND parentWnd, HMENU menuOrID, HINSTANCE instance, LPVOID param)
@@ -456,7 +457,7 @@ HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DW
 	if(parentWnd == HWND_MESSAGE)
 	{
 #ifdef _WIN32
-		return MessageWindow(*cls, exStyle, text, style, param);
+		return RealWindow(*cls, exStyle, text, style, QRect(), HWND_MESSAGE, param);
 #else
 		parentWnd = nullptr;  // обычное спрятанное: чужие программы здесь окнам не пишут
 #endif
@@ -465,6 +466,10 @@ HWND WINAPI QS_CreateWindowEx(DWORD exStyle, LPCWSTR className, LPCWSTR text, DW
 	const bool child = (style & WS_CHILD) != 0;
 	if(child && !parent)
 	{
+#ifdef _WIN32
+		if(parentWnd && !IsFake(parentWnd))
+			return RealWindow(*cls, exStyle, text, style, QRect(x, y, cx, cy), parentWnd, param);
+#endif
 		Log("no parent for a child of class %ls", cls->name.c_str());
 		return nullptr;
 	}

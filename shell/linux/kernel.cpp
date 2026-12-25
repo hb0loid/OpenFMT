@@ -7,15 +7,24 @@
 
 #include "system.h"
 
+#include <avrt.h>
+
 #include <atomic>
+#include <climits>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
+#include <fcntl.h>
 #include <functional>
+#include <linux/futex.h>
+#include <map>
+#include <memory>
+#include <poll.h>
 #include <pthread.h>
 #include <sched.h>
 #include <spawn.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -148,6 +157,98 @@ struct Process : Waitable
 	bool Ready() override { return done; }
 };
 
+// Общая память двух процессов. Имя нужно, только пока его не открыл второй.
+struct Mapping : Waitable
+{
+	int file = -1;
+	std::string name;
+	bool Ready() override { return true; }
+	~Mapping() override
+	{
+		if(file >= 0)
+			close(file);
+		if(!name.empty())
+			shm_unlink(name.c_str());
+	}
+};
+
+// Событие двух процессов: слово в общей памяти, которого ждёт само ядро
+struct SharedEvent : Waitable
+{
+	std::unique_ptr<Mapping> memory;
+	std::atomic<uint32_t> *word = nullptr;
+	bool manual = false;
+	~SharedEvent() override
+	{
+		if(word)
+			munmap(word, sizeof(*word));
+	}
+	bool Ready() override { return word->load() != 0; }
+	void Taken() override
+	{
+		if(!manual)
+			word->store(0);
+	}
+	void Set()
+	{
+		word->store(1);
+		syscall(SYS_futex, word, FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0);
+	}
+	void Wait(double seconds)
+	{
+		const timespec time{static_cast<time_t>(seconds), static_cast<long>((seconds - std::floor(seconds)) * 1e9)};
+		syscall(SYS_futex, word, FUTEX_WAIT, 0, &time, nullptr, 0);
+	}
+};
+
+std::string SharedName(LPCWSTR name)
+{
+	const std::string text = NarrowText(name, wcslen(name));
+	return "/" + text.substr(text.rfind('\\') + 1);
+}
+
+std::unique_ptr<Mapping> OpenShared(LPCWSTR name, bool create, size_t size)
+{
+	auto mapping = std::make_unique<Mapping>();
+	const std::string full = SharedName(name);
+	mapping->file = shm_open(full.c_str(), O_RDWR | O_CLOEXEC | (create ? O_CREAT | O_EXCL : 0), 0600);
+	if(mapping->file < 0)
+		return Failed(errno), nullptr;
+	if(create)
+	{
+		mapping->name = full;
+		if(ftruncate(mapping->file, static_cast<off_t>(size)))
+			return Failed(errno), nullptr;
+	} else
+	{
+		shm_unlink(full.c_str());
+	}
+	return mapping;
+}
+
+HANDLE MakeSharedEvent(LPCWSTR name, bool create, bool manual, bool set)
+{
+	auto event = std::make_unique<SharedEvent>();
+	event->memory = OpenShared(name, create, sizeof(*event->word));
+	if(!event->memory)
+		return nullptr;
+	void *memory = mmap(nullptr, sizeof(*event->word), PROT_READ | PROT_WRITE, MAP_SHARED, event->memory->file, 0);
+	if(memory == MAP_FAILED)
+		return Failed(errno), nullptr;
+	event->word = static_cast<std::atomic<uint32_t> *>(memory);
+	event->manual = manual;
+	if(set)
+		event->Set();
+	lastError = ERROR_SUCCESS;
+	return MakeHandle(event.release());
+}
+
+std::map<const void *, size_t> &Views()
+{
+	static std::map<const void *, size_t> views;
+	return views;
+}
+
 thread_local Thread *currentThread = nullptr;
 
 void Drop(Waitable *object)
@@ -250,6 +351,15 @@ DWORD WINAPI WaitForMultipleObjects(DWORD count, const HANDLE *handles, BOOL all
 			if(const double own = object->Left(); own >= 0.0)
 				left = std::min(left, own);
 		}
+		// Другой процесс нашего замка не знает
+		const auto shared = std::find_if(objects.begin(), objects.end(), [](Waitable *object) { return dynamic_cast<SharedEvent *>(object) != nullptr; });
+		if(shared != objects.end())
+		{
+			guard.unlock();
+			static_cast<SharedEvent *>(*shared)->Wait(objects.size() > 1 ? std::min(left, 0.1) : left);
+			guard.lock();
+			continue;
+		}
 		WaitChanged().wait_until(guard, std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(left)));
 	}
 	for(Waitable *object : objects)
@@ -259,8 +369,12 @@ DWORD WINAPI WaitForMultipleObjects(DWORD count, const HANDLE *handles, BOOL all
 
 DWORD WINAPI WaitForSingleObject(HANDLE handle, DWORD timeout) { return WaitForMultipleObjects(1, &handle, FALSE, timeout); }
 
-HANDLE WINAPI CreateEventW(LPSECURITY_ATTRIBUTES, BOOL manual, BOOL set, LPCWSTR)
+HANDLE WINAPI OpenEventW(DWORD, BOOL, LPCWSTR name) { return MakeSharedEvent(name, false, false, false); }
+
+HANDLE WINAPI CreateEventW(LPSECURITY_ATTRIBUTES, BOOL manual, BOOL set, LPCWSTR name)
 {
+	if(name)
+		return MakeSharedEvent(name, true, manual != FALSE, set != FALSE);
 	auto *event = new Event;
 	event->manual = manual != FALSE;
 	event->set = set != FALSE;
@@ -271,6 +385,8 @@ HANDLE WINAPI CreateEventW(LPSECURITY_ATTRIBUTES, BOOL manual, BOOL set, LPCWSTR
 BOOL WINAPI SetEvent(HANDLE handle)
 {
 	const std::lock_guard guard(WaitLock());
+	if(auto *shared = dynamic_cast<SharedEvent *>(FromHandle(handle)))
+		return shared->Set(), TRUE;
 	auto *event = dynamic_cast<Event *>(FromHandle(handle));
 	if(!event)
 		return Failed(EBADF);
@@ -511,6 +627,82 @@ BOOL WINAPI CreateProcessW(LPCWSTR application, LPWSTR line, LPSECURITY_ATTRIBUT
 	info->hThread = nullptr;
 	info->dwProcessId = static_cast<DWORD>(pid);
 	info->dwThreadId = static_cast<DWORD>(pid);
+	return TRUE;
+}
+
+// Чужой процесс: можно только узнать, что он закончился
+HANDLE WINAPI OpenProcess(DWORD, BOOL, DWORD id)
+{
+	const int file = static_cast<int>(syscall(SYS_pidfd_open, static_cast<pid_t>(id), 0));
+	if(file < 0)
+		return Failed(errno), nullptr;
+	auto *process = new Process;
+	process->users = 2;
+	process->pid = static_cast<pid_t>(id);
+	std::thread([process, file]
+	{
+		pollfd wait{file, POLLIN, 0};
+		while(poll(&wait, 1, -1) < 0 && errno == EINTR)
+			;
+		close(file);
+		const std::lock_guard guard(WaitLock());
+		process->done = true;
+		Drop(process);
+		WaitChanged().notify_all();
+	}).detach();
+	return MakeHandle(process);
+}
+
+// Процесс плагина сам следит за тем, жив ли трекер
+HANDLE WINAPI CreateJobObjectW(LPSECURITY_ATTRIBUTES, LPCWSTR) { return nullptr; }
+BOOL WINAPI SetInformationJobObject(HANDLE, JOBOBJECTINFOCLASS, LPVOID, DWORD) { return FALSE; }
+BOOL WINAPI AssignProcessToJobObject(HANDLE, HANDLE) { return FALSE; }
+HANDLE WINAPI AvSetMmThreadCharacteristicsW(LPCWSTR, LPDWORD) { return nullptr; }
+
+/////////////////////////////////////////////////////////////////////////////
+// Shared memory (only between processes, not for files)
+
+HANDLE WINAPI CreateFileMappingW(HANDLE file, LPSECURITY_ATTRIBUTES, DWORD, DWORD sizeHigh, DWORD sizeLow, LPCWSTR name)
+{
+	if(file != INVALID_HANDLE_VALUE || !name)
+		return Failed(EINVAL), nullptr;
+	auto mapping = OpenShared(name, true, (static_cast<size_t>(sizeHigh) << 32) | sizeLow);
+	if(!mapping)
+		return nullptr;
+	lastError = ERROR_SUCCESS;
+	return MakeHandle(mapping.release());
+}
+
+HANDLE WINAPI OpenFileMappingW(DWORD, BOOL, LPCWSTR name)
+{
+	auto mapping = OpenShared(name, false, 0);
+	return mapping ? MakeHandle(mapping.release()) : nullptr;
+}
+
+LPVOID WINAPI MapViewOfFile(HANDLE handle, DWORD, DWORD, DWORD, SIZE_T size)
+{
+	const std::lock_guard guard(WaitLock());
+	const auto *mapping = dynamic_cast<Mapping *>(FromHandle(handle));
+	struct stat info{};
+	if(!mapping || fstat(mapping->file, &info))
+		return Failed(EBADF), nullptr;
+	if(!size)
+		size = static_cast<SIZE_T>(info.st_size);
+	void *memory = size <= static_cast<SIZE_T>(info.st_size) ? mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, mapping->file, 0) : MAP_FAILED;
+	if(memory == MAP_FAILED)
+		return Failed(EINVAL), nullptr;
+	Views()[memory] = size;
+	return memory;
+}
+
+BOOL WINAPI UnmapViewOfFile(LPCVOID memory)
+{
+	const std::lock_guard guard(WaitLock());
+	const auto view = Views().find(memory);
+	if(view == Views().end())
+		return Failed(EINVAL);
+	munmap(const_cast<void *>(memory), view->second);
+	Views().erase(view);
 	return TRUE;
 }
 

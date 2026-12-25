@@ -88,6 +88,9 @@ int main(int argc, char **argv)
 	for(std::wstring &text : texts)
 		list.push_back(text.data());
 	list.push_back(nullptr);
+	// Окна плагинов бывают только в X11; в Wayland его даёт Xwayland
+	if(getenv("DISPLAY"))
+		setenv("QT_QPA_PLATFORM", "xcb", 0);
 	__argc = argc;
 	__wargv = list.data();
 	// Всё после имени программы

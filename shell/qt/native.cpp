@@ -14,6 +14,10 @@
 #include <algorithm>
 #include <atomic>
 
+#ifndef _WIN32
+#include "../linux/events.h"
+#endif
+
 namespace qs
 {
 
@@ -434,6 +438,10 @@ HWND WINAPI QS_NativeArea(HWND wnd)
 	win->area->setAttribute(Qt::WA_NativeWindow);
 	const HWND native = reinterpret_cast<HWND>(win->area->winId());
 	AddNativeArea(*win);
+#ifndef _WIN32
+	QGuiApplication::sync();  // у плагина своя связь с X-сервером, окно должно уже быть там
+	WatchEmbedded(win->area->winId());
+#endif
 	return native;
 }
 

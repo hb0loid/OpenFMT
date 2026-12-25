@@ -4,7 +4,7 @@ shell/mfc and shell/qt on Qt, shell/linux in place of the system functions of Wi
 
     python3 shell/linux/build.py [ninja arguments]
 
-Packages (Debian names): g++ ninja-build mold llvm qt6-base-dev qt6-base-private-dev libwine-dev (declarations
+Packages (Debian names): g++ ninja-build mold llvm qt6-base-dev qt6-base-private-dev libxcb1-dev libwine-dev (declarations
 of the Windows API only) libflac-dev libogg-dev libopus-dev libopusenc-dev libopusfile-dev libvorbis-dev
 libmpg123-dev libmp3lame-dev portaudio19-dev libasound2-dev libpulse-dev zlib1g-dev
 """
@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 WINE = os.environ.get('WINE_HEADERS', '/usr/include/wine/wine/windows')
 OBJ = os.path.join(ROOT, 'build', 'obj', 'shell', 'linux')
 OUT = os.path.join(ROOT, 'bin', 'shell', 'linux')
-PACKAGES = 'Qt6Widgets flac libopusenc opusfile vorbis vorbisenc vorbisfile ogg opus libmpg123 portaudio-2.0 alsa libpulse-simple zlib'.split()
+PACKAGES = 'Qt6Widgets xcb flac libopusenc opusfile vorbis vorbisenc vorbisfile ogg opus libmpg123 portaudio-2.0 alsa libpulse-simple zlib'.split()
 
 # Файлы, у которых в Linux нет смысла; то, что от них нужно остальным, есть в shell/linux
 WINDOWS_ONLY = {'mptrack/ExceptionHandler.cpp', 'mptrack/HTTP.cpp', 'mptrack/IPCWindow.cpp', 'mptrack/LinkResolver.cpp',

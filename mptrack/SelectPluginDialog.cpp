@@ -530,6 +530,17 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 			SetDlgItemText(IDC_TEXT_CURRENT_VSTPLUG, pPlug->dllPath.ToCString());
 		SetDlgItemText(IDC_PLUGINTAGS, mpt::ToCString(pPlug->tags));
 		enableRemoveButton = pPlug->isBuiltIn ? FALSE : TRUE;
+		if(pPlug->IsNativeFormat())
+		{
+			// These plugins are bridged by OpenFMT itself and always get their own process.
+			m_chkBridge.EnableWindow(TRUE);
+			m_chkBridge.SetCheck(pPlug->useBridge ? BST_CHECKED : BST_UNCHECKED);
+			m_chkShare.EnableWindow(FALSE);
+			m_chkShare.SetCheck(BST_UNCHECKED);
+			m_chkLegacyBridge.EnableWindow(FALSE);
+			m_chkLegacyBridge.SetCheck(BST_UNCHECKED);
+			showBoxes = true;
+		}
 #ifdef MPT_WITH_VST
 		if(pPlug->pluginId1 == Vst::kEffectMagic && !pPlug->isBuiltIn)
 		{
@@ -552,13 +563,7 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 					((pPlug->GetDllArch() == PluginArch_arm64) && IsComponentAvailable(pluginBridgeLegacy_arm64))
 #endif // MPT_WITH_WINDOWS10
 				;
-			// These plugins are bridged by OpenFMT itself and always get their own process.
-			const bool isNativeFormat = pPlug->IsNativeFormat();
-			if(isNativeFormat)
-			{
-				m_chkBridge.EnableWindow(TRUE);
-				m_chkBridge.SetCheck(pPlug->useBridge ? BST_CHECKED : BST_UNCHECKED);
-			} else if(TrackerSettings::Instance().bridgeAllPlugins || !isBridgeAvailable)
+			if(TrackerSettings::Instance().bridgeAllPlugins || !isBridgeAvailable)
 			{
 				m_chkBridge.EnableWindow(FALSE);
 				m_chkBridge.SetCheck(isBridgeAvailable ? BST_CHECKED : BST_UNCHECKED);
@@ -570,16 +575,16 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 				m_chkBridge.SetCheck((pPlug->useBridge || !native) ? BST_CHECKED : BST_UNCHECKED);
 			}
 
-			m_chkShare.SetCheck((pPlug->shareBridgeInstance && !isNativeFormat) ? BST_CHECKED : BST_UNCHECKED);
-			m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED && !isNativeFormat);
+			m_chkShare.SetCheck(pPlug->shareBridgeInstance ? BST_CHECKED : BST_UNCHECKED);
+			m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
 
-			m_chkLegacyBridge.SetCheck((!pPlug->modernBridge && !isNativeFormat) ? BST_CHECKED : BST_UNCHECKED);
-			m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED && !isNativeFormat);
+			m_chkLegacyBridge.SetCheck(!pPlug->modernBridge ? BST_CHECKED : BST_UNCHECKED);
+			m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
 
 			showBoxes = true;
 		}
-		enableTagsTextBox = TRUE;
 #endif // MPT_WITH_VST
+		enableTagsTextBox = TRUE;
 	} else
 	{
 		SetDlgItemText(IDC_VENDOR, _T(""));
@@ -680,8 +685,13 @@ void CSelectPluginDlg::OnAddPlugin()
 {
 	FileDialog dlg = OpenFileDialog()
 		.AllowMultiSelect()
+#ifdef _WIN32
 		.DefaultExtension(U_("dll"))
 		.ExtensionFilter(U_("Plugins|*.dll;*.vst3;*.clap||"))
+#else
+		.DefaultExtension(U_("clap"))
+		.ExtensionFilter(U_("Plugins|*.so;*.vst3;*.clap||"))
+#endif
 		.WorkingDirectory(TrackerSettings::Instance().PathPlugins.GetWorkingDir());
 	if(!dlg.Show(this)) return;
 
@@ -744,6 +754,25 @@ std::vector<mpt::PathString> ReadScanFolders()
 	auto &settings = theApp.GetSettings();
 	const int count = settings.Read<int32>(ScanFolderSection, U_("Count"), -1);
 	std::vector<mpt::PathString> folders;
+#ifndef _WIN32
+	const auto addFormat = [&](const mpt::PathString &format)
+	{
+		if(const char *home = std::getenv("HOME"))
+			AddScanFolder(folders, mpt::PathString::FromUTF8(home) + P_("/.") + format);
+		for(const auto &folder : {P_("/usr/lib/"), P_("/usr/local/lib/")})
+			if(mpt::native_fs{}.is_directory(folder + format))
+				AddScanFolder(folders, folder + format);
+	};
+	if(count < 0)
+	{
+		addFormat(P_("vst3"));
+		addFormat(P_("clap"));
+		return folders;
+	}
+	for(int i = 0; i < count; i++)
+		AddScanFolder(folders, settings.Read<mpt::PathString>(ScanFolderSection, ScanFolderKey(i)));
+	return folders;
+#else
 	const auto addDefault = [&](const wchar_t *name, const mpt::PathString &suffix)
 	{
 		wchar_t directory[512]{};
@@ -776,6 +805,7 @@ std::vector<mpt::PathString> ReadScanFolders()
 	addDefault(L"CommonProgramFiles", P_("VST2"));
 	AddScanFolder(folders, TrackerSettings::Instance().PathPlugins.GetDefaultDir());
 	return folders;
+#endif
 }
 
 class VstScanFoldersDlg final : public DialogBase

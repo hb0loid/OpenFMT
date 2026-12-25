@@ -63,10 +63,11 @@ BOOL WINAPI ShowScrollBar(HWND, INT, BOOL) { return FALSE; }
 BOOL WINAPI TrackMouseEvent(LPTRACKMOUSEEVENT) { return FALSE; }
 BOOL WINAPI TrackPopupMenu(HMENU, UINT, INT, INT, INT, HWND, const RECT*) { return FALSE; }
 BOOL WINAPI TrackPopupMenuEx(HMENU, UINT, INT, INT, HWND, LPTPMPARAMS) { return FALSE; }
+BOOL WINAPI AllowSetForegroundWindow(DWORD) { return TRUE; }
+LRESULT WINAPI SendMessageTimeoutW(HWND, UINT, WPARAM, LPARAM, UINT, UINT, PDWORD_PTR) { return 0; }
 BOOL WINAPI TranslateMessage(const MSG*) { return FALSE; }
 BOOL WINAPI UiaClientsAreListening(void) { return FALSE; }
 BOOL WINAPI UnhookWindowsHookEx(HHOOK) { return FALSE; }
-BOOL WINAPI UnmapViewOfFile(LPCVOID) { return FALSE; }
 BOOL WINAPI UpdateWindow(HWND) { return FALSE; }
 BOOL WINAPI ValidateRect(HWND, const RECT*) { return FALSE; }
 BOOL WINAPI VerQueryValueW(LPCVOID, LPCWSTR, LPVOID*, PUINT) { return FALSE; }
@@ -74,9 +75,7 @@ BOOL WINAPI VirtualProtect(LPVOID, SIZE_T, DWORD, LPDWORD) { return FALSE; }
 DWORD WINAPI GetFileVersionInfoSizeW(LPCWSTR, LPDWORD) { return 0; }
 DWORD WINAPI GetMessagePos(void) { return 0; }
 DWORD WINAPI GetWindowThreadProcessId(HWND, LPDWORD) { return 0; }
-HANDLE WINAPI CreateFileMappingW(HANDLE, LPSECURITY_ATTRIBUTES, DWORD, DWORD, DWORD, LPCWSTR) { return nullptr; }
 HANDLE WINAPI GetPropW(HWND, LPCWSTR) { return nullptr; }
-HANDLE WINAPI OpenFileMappingW(DWORD, BOOL, LPCWSTR) { return nullptr; }
 HANDLE WINAPI RemovePropW(HWND, LPCWSTR) { return nullptr; }
 HDC WINAPI BeginPaint(HWND, LPPAINTSTRUCT) { return nullptr; }
 HDC WINAPI GetDC(HWND) { return nullptr; }
@@ -117,7 +116,6 @@ LONG WINAPI SetWindowLongW(HWND, INT, LONG) { return 0; }
 LONG_PTR WINAPI SetWindowLongPtrW(HWND, INT, LONG_PTR) { return 0; }
 LPARAM WINAPI GetMessageExtraInfo(void) { return 0; }
 LPARAM WINAPI SetMessageExtraInfo(LPARAM) { return 0; }
-LPVOID WINAPI MapViewOfFile(HANDLE, DWORD, DWORD, DWORD, SIZE_T) { return nullptr; }
 LRESULT WINAPI CallNextHookEx(HHOOK, INT, WPARAM, LPARAM) { return 0; }
 LRESULT WINAPI CallWindowProcW(WNDPROC, HWND, UINT, WPARAM, LPARAM) { return 0; }
 LRESULT WINAPI DefDlgProcW(HWND, UINT, WPARAM, LPARAM) { return 0; }

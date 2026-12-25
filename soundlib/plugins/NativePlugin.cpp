@@ -140,7 +140,7 @@ protected:
 		if(!m_attached || !IsResizable() || m_isMinimized)
 			return;
 		const auto border = FrameSizeDelta();
-		CSize size(std::max(1L, bounds->right - bounds->left - border.cx), std::max(1L, bounds->bottom - bounds->top - border.cy));
+		CSize size(std::max<LONG>(1, bounds->right - bounds->left - border.cx), std::max<LONG>(1, bounds->bottom - bounds->top - border.cy));
 		if(!ConstrainSize(size))
 			return;
 		size += border;
@@ -428,6 +428,24 @@ void NativePlugin::Process(float *left, float *right, uint32 frames)
 		ProcessMixOps(left, right, m_mixBuffer.GetOutputBuffer(0), m_mixBuffer.GetOutputBuffer(1), frames);
 	else if(GetNumInputChannels())  // There is nothing to pass through if the plugin only generates sound.
 		ProcessMixOps(left, right, m_mixBuffer.GetInputBuffer(0), m_mixBuffer.GetInputBuffer(1), frames);
+}
+
+
+void NativePlugin::ProcessSilence()
+{
+	constexpr uint32 frames = 64;
+	const bool wasResumed = m_isResumed;
+	Resume();
+	for(uint32 ch = 0; ch < 2; ch++)
+		std::fill_n(m_mixBuffer.GetInputBuffer(ch), frames, 0.0f);
+	if(m_sidechain)
+	{
+		std::fill_n(m_sidechain->left.data(), frames, 0.0f);
+		std::fill_n(m_sidechain->right.data(), frames, 0.0f);
+	}
+	ProcessAudio(frames);
+	if(!wasResumed)
+		Suspend();
 }
 
 

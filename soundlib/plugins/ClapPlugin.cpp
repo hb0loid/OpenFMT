@@ -2,7 +2,7 @@
  * ClapPlugin.cpp
  * --------------
  * Purpose: Hosting of CLAP plugins.
- * Notes  : Windows x64 tracker only.
+ * Notes  : x64 tracker only.
  *          CLAP distinguishes between a main thread, which is always our GUI thread, and an audio thread, which is whoever holds the
  *          critical section and has announced itself using AudioScope. Anything that has to be done by the main thread but is
  *          requested elsewhere has to wait for the next call of Idle.
@@ -40,12 +40,23 @@
 #include "clap/process.h"
 #include "clap/stream.h"
 
+#ifndef _WIN32
+#include "clap/ext/posix-fd-support.h"
+#include "../../shell/linux/events.h"
+#endif
+
 OPENMPT_NAMESPACE_BEGIN
 
 namespace
 {
 
 using ClassID = decltype(VSTPluginLib::classID);
+
+#ifdef _WIN32
+constexpr const char *WindowApi = CLAP_WINDOW_API_WIN32;
+#else
+constexpr const char *WindowApi = CLAP_WINDOW_API_X11;
+#endif
 
 constexpr size_t MaxStateSize = 64 * 1024 * 1024;
 constexpr uint32 MaxPorts = 64, MaxChannels = 64, MaxParameters = 32768;
@@ -257,6 +268,9 @@ class ClapPlugin final : public NativePlugin
 			[](const clap_host_t *) -> uint32_t { return CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI; },
 			[](const clap_host_t *host, uint32_t) { if(auto *self = Self(host)) self->m_rescanPorts = true; }};
 		static constexpr clap_host_timer_support_t timerSupport{&HostRegisterTimer, &HostUnregisterTimer};
+#ifndef _WIN32
+		static constexpr clap_host_posix_fd_support_t fileSupport{&HostRegisterFile, &HostModifyFile, &HostUnregisterFile};
+#endif
 		static constexpr clap_host_gui_t gui{
 			[](const clap_host_t *) {},
 			&HostRequestResize,
@@ -272,6 +286,9 @@ class ClapPlugin final : public NativePlugin
 			{CLAP_EXT_AUDIO_PORTS, &audioPorts},
 			{CLAP_EXT_NOTE_PORTS, &notePorts},
 			{CLAP_EXT_TIMER_SUPPORT, &timerSupport},
+#ifndef _WIN32
+			{CLAP_EXT_POSIX_FD_SUPPORT, &fileSupport},
+#endif
 			{CLAP_EXT_GUI, &gui},
 		};
 		for(const auto &known : extensions)
@@ -375,6 +392,55 @@ class ClapPlugin final : public NativePlugin
 	}
 
 
+#ifndef _WIN32
+	/////////////////////////////////////////////////////////////////////////
+	// Files, usually the connection to the X server
+
+	std::map<int, int> m_files;  // File -> number of the watch
+	const clap_plugin_posix_fd_support_t *m_fileSupport = nullptr;
+
+	static bool CLAP_ABI HostRegisterFile(const clap_host_t *host, int file, clap_posix_fd_flags_t flags)
+	{
+		auto *self = MainSelf(host);
+		if(!self || file < 0 || self->m_files.count(file))
+			return false;
+		static_assert(CLAP_POSIX_FD_READ == qs::FileRead && CLAP_POSIX_FD_WRITE == qs::FileWrite && CLAP_POSIX_FD_ERROR == qs::FileError);
+		self->m_files[file] = qs::WatchFile(file, flags, [self, file](unsigned events)
+		{
+			if(self->m_fileSupport && self->m_ready)
+				self->m_fileSupport->on_fd(self->m_plugin, file, events);
+		});
+		return true;
+	}
+
+	static bool CLAP_ABI HostUnregisterFile(const clap_host_t *host, int file)
+	{
+		auto *self = MainSelf(host);
+		const auto known = self ? self->m_files.find(file) : decltype(m_files)::iterator{};
+		if(!self || known == self->m_files.end())
+			return false;
+		qs::StopWatching(known->second);
+		self->m_files.erase(known);
+		return true;
+	}
+
+	static bool CLAP_ABI HostModifyFile(const clap_host_t *host, int file, clap_posix_fd_flags_t flags)
+	{
+		return HostUnregisterFile(host, file) && HostRegisterFile(host, file, flags);
+	}
+#endif
+
+	void RemoveWatches()
+	{
+		RemoveTimers([](const Timer &) { return true; });
+#ifndef _WIN32
+		for(const auto &[file, watch] : m_files)
+			qs::StopWatching(watch);
+		m_files.clear();
+#endif
+	}
+
+
 	/////////////////////////////////////////////////////////////////////////
 	// Threads
 
@@ -402,7 +468,7 @@ class ClapPlugin final : public NativePlugin
 		bool m_created = true, m_constraining = false;
 
 	public:
-		explicit View(ClapPlugin &owner) : m_owner(owner) { m_owner.m_view = this; }
+		explicit View(ClapPlugin &owner) : m_owner(owner) { m_owner.m_view = this; m_owner.m_viewUsed = true; }
 		~View() override
 		{
 			Detach();
@@ -413,8 +479,12 @@ class ClapPlugin final : public NativePlugin
 		bool Attach(HWND parent) override
 		{
 			clap_window_t window{};
-			window.api = CLAP_WINDOW_API_WIN32;
+			window.api = WindowApi;
+#ifdef _WIN32
 			window.win32 = parent;
+#else
+			window.x11 = reinterpret_cast<clap_xwnd>(parent);
+#endif
 			if(!m_created || !m_owner.m_gui->set_parent(m_owner.m_plugin, &window))
 				return false;
 			// Some plugins are visible anyway and do not support this.
@@ -587,6 +657,7 @@ class ClapPlugin final : public NativePlugin
 	uint32 m_sampleRate = 0;
 	std::atomic<uint32> m_latency{0};
 	std::atomic<DWORD> m_lastProcess{0};
+	std::atomic<bool> m_viewUsed{false};  // The plugin has not been processed since its window was open
 	int64 m_steadyTime = 0;
 
 	Ports m_inputs, m_outputs;
@@ -925,6 +996,9 @@ class ClapPlugin final : public NativePlugin
 		m_audioPorts = GetExtension<clap_plugin_audio_ports_t>(CLAP_EXT_AUDIO_PORTS);
 		m_notePorts = GetExtension<clap_plugin_note_ports_t>(CLAP_EXT_NOTE_PORTS);
 		m_timerSupport = GetExtension<clap_plugin_timer_support_t>(CLAP_EXT_TIMER_SUPPORT);
+#ifndef _WIN32
+		m_fileSupport = GetExtension<clap_plugin_posix_fd_support_t>(CLAP_EXT_POSIX_FD_SUPPORT);
+#endif
 		m_gui = GetExtension<clap_plugin_gui_t>(CLAP_EXT_GUI);
 		m_portActivation = GetExtension<clap_plugin_audio_ports_activation_t>(CLAP_EXT_AUDIO_PORTS_ACTIVATION);
 		if(!m_portActivation)
@@ -974,7 +1048,7 @@ class ClapPlugin final : public NativePlugin
 	// The plugin can no longer be trusted, so it stays in memory without ever being used again.
 	void AbandonAfterInitFault()
 	{
-		RemoveTimers([](const Timer &) { return true; });
+		RemoveWatches();
 		m_isResumed = m_active = m_processing = m_ready = false;
 		m_plugin = nullptr;
 		m_host->plugin = nullptr;
@@ -1055,7 +1129,7 @@ public:
 			m_isResumed = false;
 		}
 		m_plugin->destroy(m_plugin);
-		RemoveTimers([](const Timer &) { return true; });
+		RemoveWatches();
 		m_plugin = nullptr;
 	}
 
@@ -1103,7 +1177,8 @@ public:
 		}
 		if(const uint64 size = m_requestedSize.exchange(0); size && m_view)
 			m_view->Resize({static_cast<int>(size >> 32), static_cast<int>(size & uint32_max)});
-		if((m_flushRequested || HasPending()) && (!m_isResumed || GetTickCount() - m_lastProcess > 50))
+		// Some plugins do not tell about changes that were made in their window.
+		if((m_flushRequested || HasPending() || m_view) && (!m_isResumed || GetTickCount() - m_lastProcess > 50))
 		{
 			CriticalSection lock;
 			Flush();
@@ -1233,7 +1308,7 @@ public:
 	bool HasEditor() const override { return m_gui || m_params; }
 	std::unique_ptr<PluginView> CreateView() override
 	{
-		if(!m_gui || m_view || !m_gui->is_api_supported(m_plugin, CLAP_WINDOW_API_WIN32, false) || !m_gui->create(m_plugin, CLAP_WINDOW_API_WIN32, false))
+		if(!m_gui || m_view || !m_gui->is_api_supported(m_plugin, WindowApi, false) || !m_gui->create(m_plugin, WindowApi, false))
 			return nullptr;
 		return std::make_unique<View>(*this);
 	}
@@ -1346,6 +1421,7 @@ public:
 		if(!m_processing && !(m_processing = m_plugin->start_processing(m_plugin)))
 			return false;
 		m_lastProcess = GetTickCount();
+		m_viewUsed = m_view != nullptr;
 
 		clap_process_t process{};
 		process.audio_inputs = m_inputs.Prepare();
@@ -1412,7 +1488,9 @@ public:
 	{
 		{
 			CriticalSection lock;
-			if(HasPending())
+			if((m_view || m_viewUsed || HasPending()) && GetTickCount() - m_lastProcess > 500)
+				ProcessSilence();
+			else
 				Flush();
 		}
 		std::vector<std::byte> state;

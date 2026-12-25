@@ -1,6 +1,6 @@
 /*
  * Vst3Effect.cpp
- * Windows x64 VST 3 effect hosting using the Steinberg VST 3 interfaces.
+ * VST 3 effect hosting for x64 using the Steinberg VST 3 interfaces.
  */
 #include "stdafx.h"
 #include "Vst3Effect.h"
@@ -37,6 +37,11 @@
 #include "pluginterfaces/vst/ivstpluginterfacesupport.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 
+#ifndef _WIN32
+#include "../../shell/linux/events.h"
+#include <dlfcn.h>
+#endif
+
 OPENMPT_NAMESPACE_BEGIN
 
 namespace
@@ -44,6 +49,24 @@ namespace
 namespace SB = Steinberg;
 namespace V3 = Steinberg::Vst;
 using ClassID = decltype(VSTPluginLib::classID);
+
+#ifdef _WIN32
+const SB::FIDString PlatformType = SB::kPlatformTypeHWND;
+#else
+const SB::FIDString PlatformType = SB::kPlatformTypeX11EmbedWindowID;
+#endif
+
+// The same class has its ID in a different byte order on Windows. Songs always contain that order, so that they can be exchanged.
+void ConvertClassID(char *id)
+{
+#if !COM_COMPATIBLE
+	std::reverse(id, id + 4);
+	std::swap(id[4], id[5]);
+	std::swap(id[6], id[7]);
+#else
+	MPT_UNREFERENCED_PARAMETER(id);
+#endif
+}
 
 template <typename Interface, typename Object>
 SB::IPtr<Interface> Query(Object *object, const SB::TUID iid)
@@ -214,12 +237,90 @@ public:
 	V3::IAttributeList *PLUGIN_API getAttributes() override { return m_attributes.get(); }
 };
 
+#ifndef _WIN32
+// There is no system-wide event loop on Linux, so the host has to provide one.
+class RunLoop final : public HostInterface<SB::Linux::IRunLoop>
+{
+	struct Entry
+	{
+		SB::IPtr<SB::FUnknown> handler;
+		int id;
+	};
+	std::vector<Entry> m_files, m_timers;
+
+	static SB::tresult Remove(std::vector<Entry> &entries, SB::FUnknown *handler)
+	{
+		// Releasing a handler may lead to another call.
+		std::vector<Entry> removed;
+		for(size_t i = entries.size(); i-- > 0;)
+		{
+			if(entries[i].handler.get() != handler)
+				continue;
+			qs::StopWatching(entries[i].id);
+			removed.push_back(std::move(entries[i]));
+			entries.erase(entries.begin() + i);
+		}
+		return removed.empty() ? SB::kInvalidArgument : SB::kResultOk;
+	}
+
+public:
+	RunLoop() : HostInterface(SB::Linux::IRunLoop_iid) {}
+	SB::tresult PLUGIN_API registerEventHandler(SB::Linux::IEventHandler *handler, SB::Linux::FileDescriptor file) override
+	{
+		if(!handler || file < 0 || !theApp.InGuiThread())
+			return SB::kInvalidArgument;
+		m_files.push_back({SB::shared<SB::FUnknown>(handler), qs::WatchFile(file, qs::FileRead, [handler, file](unsigned) { handler->onFDIsSet(file); })});
+		return SB::kResultOk;
+	}
+	SB::tresult PLUGIN_API unregisterEventHandler(SB::Linux::IEventHandler *handler) override { return Remove(m_files, handler); }
+	SB::tresult PLUGIN_API registerTimer(SB::Linux::ITimerHandler *handler, SB::Linux::TimerInterval milliseconds) override
+	{
+		if(!handler || !milliseconds || !theApp.InGuiThread())
+			return SB::kInvalidArgument;
+		m_timers.push_back({SB::shared<SB::FUnknown>(handler), qs::StartRepeating(static_cast<int>(std::min<SB::uint64>(milliseconds, 86400000)), [handler] { handler->onTimer(); })});
+		return SB::kResultOk;
+	}
+	SB::tresult PLUGIN_API unregisterTimer(SB::Linux::ITimerHandler *handler) override { return Remove(m_timers, handler); }
+
+	void Clear()
+	{
+		for(auto *entries : {&m_files, &m_timers})
+		{
+			// Releasing a handler may lead to another call.
+			const auto removed = std::exchange(*entries, {});
+			for(const auto &entry : removed)
+				qs::StopWatching(entry.id);
+		}
+	}
+};
+
+// Some plug-ins still use them while the program is being closed.
+RunLoop &GetRunLoop()
+{
+	static auto &loop = *new RunLoop;
+	return loop;
+}
+
+// All windows share this one, as plug-ins may keep using the loop of their first window for the others.
+RunLoop &GetViewRunLoop()
+{
+	static auto &loop = *new RunLoop;
+	return loop;
+}
+
+int openViews = 0;
+#endif
+
 class HostApplication final : public HostInterface<V3::IHostApplication>, public V3::IPlugInterfaceSupport
 {
 public:
 	HostApplication() : HostInterface(V3::IHostApplication_iid) {}
 	SB::tresult PLUGIN_API queryInterface(const SB::TUID iid, void **object) override
 	{
+#ifndef _WIN32
+		if(!std::memcmp(iid, SB::Linux::IRunLoop_iid, sizeof(SB::TUID)))
+			return GetRunLoop().queryInterface(iid, object);
+#endif
 		if(std::memcmp(iid, V3::IPlugInterfaceSupport_iid, sizeof(SB::TUID)))
 			return HostInterface::queryInterface(iid, object);
 		*object = static_cast<V3::IPlugInterfaceSupport *>(this);
@@ -233,6 +334,9 @@ public:
 		{
 			V3::IComponent_iid, V3::IAudioProcessor_iid, V3::IEditController_iid, V3::IConnectionPoint_iid,
 			V3::IMidiMapping_iid, SB::IPlugView_iid, SB::IPlugViewContentScaleSupport_iid,
+#ifndef _WIN32
+			SB::Linux::IRunLoop_iid,
+#endif
 		};
 		return std::any_of(std::begin(supported), std::end(supported), [iid](const char *known) { return !std::memcmp(iid, known, sizeof(SB::TUID)); })
 			? SB::kResultTrue : SB::kResultFalse;
@@ -498,6 +602,36 @@ public:
 	SB::IPtr<SB::IPluginFactory> factory;
 	Module() = default;
 	explicit Module(const mpt::PathString &path) { Open(path); }
+#ifndef _WIN32
+	void Open(const mpt::PathString &path)
+	{
+		// Toolkits on Linux keep threads and handlers behind, so the code has to stay until the program ends.
+		static std::map<std::string, void *> modules;
+		const auto name = path.ToUTF8();
+		void *&handle = modules[name];
+		if(!handle)
+		{
+			void *opened = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL);
+			if(!opened)
+			{
+				MPT_LOG_GLOBAL(LogWarning, "VST3", mpt::ToUnicode(mpt::Charset::UTF8, dlerror()));
+				return;
+			}
+			const auto init = reinterpret_cast<bool (*)(void *)>(dlsym(opened, "ModuleEntry"));
+			if(!init || !init(opened))
+			{
+				dlclose(opened);
+				return;
+			}
+			handle = opened;
+		}
+		if(const auto get = reinterpret_cast<GetFactoryProc>(dlsym(handle, "GetPluginFactory")))
+			factory = SB::owned(get());
+		// Finds the event loop even without an editor
+		if(const auto extended = Query<SB::IPluginFactory3>(factory.get(), SB::IPluginFactory3_iid))
+			extended->setHostContext(&GetHostApplication());
+	}
+#else
 	void Open(const mpt::PathString &path)
 	{
 		m_handle = LoadLibraryExW(path.AsNative().c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
@@ -512,6 +646,7 @@ public:
 		m_entered = true;
 		factory = SB::owned(get());
 	}
+#endif
 	void Abandon()
 	{
 		factory.take();
@@ -525,8 +660,7 @@ public:
 		factory = nullptr;
 		if(m_entered)
 		{
-			auto exit = reinterpret_cast<bool (PLUGIN_API *)()>(GetProcAddress(m_handle, "ExitDll"));
-			if(exit)
+			if(const auto exit = reinterpret_cast<bool (PLUGIN_API *)()>(GetProcAddress(m_handle, "ExitDll")))
 				exit();
 		}
 		if(m_handle)
@@ -552,6 +686,14 @@ class Vst3View final : public PluginView, private HostInterface<SB::IPlugFrame>
 	}
 
 public:
+#ifndef _WIN32
+	SB::tresult PLUGIN_API queryInterface(const SB::TUID iid, void **object) override
+	{
+		if(!std::memcmp(iid, SB::Linux::IRunLoop_iid, sizeof(SB::TUID)))
+			return GetViewRunLoop().queryInterface(iid, object);
+		return HostInterface::queryInterface(iid, object);
+	}
+#endif
 	explicit Vst3View(SB::IPtr<SB::IPlugView> view)
 		: HostInterface(SB::IPlugFrame_iid), m_view(std::move(view))
 	{
@@ -562,8 +704,11 @@ public:
 	bool Attach(HWND parent) override
 	{
 		m_frameSet = true;
+#ifndef _WIN32
+		openViews++;
+#endif
 		m_view->setFrame(this);
-		if(m_view->attached(parent, SB::kPlatformTypeHWND) != SB::kResultOk)
+		if(m_view->attached(parent, PlatformType) != SB::kResultOk)
 			return false;
 		m_attached = true;
 		return true;
@@ -574,8 +719,14 @@ public:
 		const bool frameSet = std::exchange(m_frameSet, false);
 		if(std::exchange(m_attached, false))
 			m_view->removed();
-		if(frameSet)
-			m_view->setFrame(nullptr);
+		if(!frameSet)
+			return;
+		m_view->setFrame(nullptr);
+#ifndef _WIN32
+		// Nobody may be called for a window that is gone, even if the plug-in forgot about it.
+		if(!--openViews)
+			GetViewRunLoop().Clear();
+#endif
 	}
 
 	bool GetSize(CSize &size) override
@@ -762,6 +913,9 @@ class Vst3Effect final : public NativePlugin
 	};
 	std::unique_ptr<MidiInput> m_midi;
 	int m_outputChannels = 2;
+	DWORD m_lastProcess = 0;
+	std::array<V3::Sample32, MIXBUFFERSIZE> m_monoInput{};
+	V3::Sample32 *m_monoInputChannel = m_monoInput.data();
 	uint32 m_sampleRate = 0;
 
 
@@ -1100,8 +1254,7 @@ class Vst3Effect final : public NativePlugin
 		{
 			V3::SpeakerArrangement arrangement{};
 			if(m_processor->getBusArrangement(direction, bus, arrangement) != SB::kResultOk
-				|| (bus == main && arrangement != V3::SpeakerArr::kStereo
-					&& !(IsInstrument() && direction == V3::kOutput && arrangement == V3::SpeakerArr::kMono)))
+				|| (bus == main && arrangement != V3::SpeakerArr::kStereo && arrangement != V3::SpeakerArr::kMono))
 				return false;
 			const bool active = bus == main;
 			if(m_component->activateBus(V3::kAudio, direction, bus, active) != SB::kResultOk)
@@ -1127,7 +1280,9 @@ class Vst3Effect final : public NativePlugin
 	bool Initialize()
 	{
 		m_module.Open(ResolveVst3Binary(m_Factory.dllPath));
-		m_component = Create<V3::IComponent>(m_module.factory.get(), m_Factory.classID.data(), V3::IComponent_iid);
+		auto classID = m_Factory.classID;
+		ConvertClassID(classID.data());
+		m_component = Create<V3::IComponent>(m_module.factory.get(), classID.data(), V3::IComponent_iid);
 		if(!m_component || m_component->initialize(&GetHostApplication()) != SB::kResultOk)
 			return false;
 		m_initialized = true;
@@ -1430,7 +1585,7 @@ public:
 		if(m_controller)
 		{
 			auto view = SB::owned(m_controller->createView(V3::ViewType::kEditor));
-			if(view && view->isPlatformTypeSupported(SB::kPlatformTypeHWND) == SB::kResultOk)
+			if(view && view->isPlatformTypeSupported(PlatformType) == SB::kResultOk)
 				return std::make_unique<Vst3View>(std::move(view));
 		}
 		return nullptr;
@@ -1533,6 +1688,7 @@ public:
 		}
 		if(!frames || !m_isResumed)
 			return false;
+		m_lastProcess = GetTickCount();
 
 		for(size_t bus = 0; bus < m_outputs.size(); bus++)
 		{
@@ -1554,7 +1710,13 @@ public:
 			auto &input = m_inputs[m_mainInput];
 			input.silenceFlags = 0;
 			input.channelBuffers32 = m_mixBuffer.GetInputBufferArray();
-			for(int ch = 0; ch < 2; ch++)
+			if(input.numChannels == 1)
+			{
+				for(uint32 i = 0; i < frames; i++)
+					m_monoInput[i] = (input.channelBuffers32[0][i] + input.channelBuffers32[1][i]) * 0.5f;
+				input.channelBuffers32 = &m_monoInputChannel;
+			}
+			for(int ch = 0; ch < input.numChannels; ch++)
 				if(std::all_of(input.channelBuffers32[ch], input.channelBuffers32[ch] + frames, [](float sample) { return sample == 0.f; }))
 					input.silenceFlags |= uint64(1) << ch;
 		}
@@ -1625,7 +1787,12 @@ public:
 	void SaveAllParameters() override
 	{
 		CriticalSection lock;
-		if(m_isResumed)
+		if(GetTickCount() - m_lastProcess > 500)
+		{
+			if(std::any_of(m_pending.get(), m_pending.get() + m_parameters.size(), [](const auto &value) { return value.load(std::memory_order_relaxed) >= 0.0f; })
+				&& !TryStateOperation([&] { ProcessSilence(); return SB::kResultOk; }))
+				return;
+		} else if(m_isResumed)
 		{
 			CollectParameterChanges(0, 0);
 			if(m_changes.getParameterCount())
@@ -1634,7 +1801,10 @@ public:
 				flush.processMode = V3::kRealtime;
 				flush.symbolicSampleSize = V3::kSample32;
 				flush.inputParameterChanges = &m_changes;
-				if(!TryStateOperation([&] { return m_processor->process(flush); }))
+				flush.outputParameterChanges = &m_outputChanges;
+				const bool flushed = TryStateOperation([&] { return m_processor->process(flush); });
+				ForwardOutputChanges();
+				if(!flushed)
 					return;
 			}
 		}
@@ -1701,7 +1871,11 @@ IMixPlugin *CreateVst3Effect(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUG
 mpt::PathString ResolveVst3Binary(const mpt::PathString &path)
 {
 	if(mpt::native_fs{}.is_directory(path))
+#ifdef _WIN32
 		return path.WithTrailingSlash() + P_("Contents\\x86_64-win\\") + path.WithoutTrailingSlash().GetFilename();
+#else
+		return path.WithTrailingSlash() + P_("Contents/x86_64-linux/") + path.WithoutTrailingSlash().GetFilenameBase() + P_(".so");
+#endif
 	return path;
 }
 
@@ -1728,6 +1902,7 @@ std::optional<std::vector<NativePluginClass>> ProbeVst3Effects(const mpt::PathSt
 		auto &plugin = result.emplace_back();
 		plugin.name = std::string(info.name, strnlen(info.name, sizeof(info.name)));
 		std::copy_n(info.cid, plugin.id.size(), plugin.id.begin());
+		ConvertClassID(plugin.id.data());
 		plugin.isInstrument = instrument;
 	}
 	return result;

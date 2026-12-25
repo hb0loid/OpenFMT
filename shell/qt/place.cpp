@@ -164,10 +164,17 @@ static void ClipNatives()
 		QWindow *window = win && win->area ? win->area->windowHandle() : nullptr;
 		if(!window || !win->Shown() || !win->area->isVisible())
 			continue;
+#ifdef _WIN32
 		const HWND native = reinterpret_cast<HWND>(window->winId());
+#endif
 		const QRect whole(QPoint(), win->client.size());
 		const QRegion region = Uncovered(*win);
-		const bool wanted = !region.isEmpty(), visible = (::GetWindowLongPtrW(native, GWL_STYLE) & WS_VISIBLE) != 0;
+		const bool wanted = !region.isEmpty(),
+#ifdef _WIN32
+			visible = (::GetWindowLongPtrW(native, GWL_STYLE) & WS_VISIBLE) != 0;
+#else
+			visible = window->isVisible();
+#endif
 		if(wanted)
 		{
 			const QRegion mask = region == QRegion(whole) ? QRegion() : region;
@@ -175,7 +182,11 @@ static void ClipNatives()
 				window->setMask(mask);
 		}
 		if(wanted != visible)
+#ifdef _WIN32
 			::ShowWindow(native, wanted ? SW_SHOWNA : SW_HIDE);
+#else
+			window->setVisible(wanted);
+#endif
 	}
 }
 

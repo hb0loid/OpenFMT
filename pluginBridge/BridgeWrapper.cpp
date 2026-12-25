@@ -175,6 +175,13 @@ PluginArch BridgeWrapper::GetPluginBinaryType(const mpt::PathString &pluginPath)
 	mpt::IO::ifstream file(pluginPath, std::ios::in | std::ios::binary);
 	if(file.is_open())
 	{
+#if !MPT_OS_WINDOWS
+		// A shared library for this system
+		std::array<unsigned char, 20> header{};
+		if(!file.read(reinterpret_cast<char *>(header.data()), header.size()) || std::memcmp(header.data(), "\x7F" "ELF", 4) || header[16] != 3)
+			return PluginArch_unknown;
+		return header[18] == 62 ? PluginArch_amd64 : header[18] == 3 ? PluginArch_x86 : PluginArch_unknown;
+#endif
 		IMAGE_DOS_HEADER dosHeader{};
 		IMAGE_NT_HEADERS ntHeader{};
 		if(file.read(reinterpret_cast<char *>(&dosHeader), sizeof(dosHeader))
