@@ -41,10 +41,10 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolRuler, ToolRipple };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolRuler, ToolRipple, ToolOverview };
 	struct Tool
 	{
 		int id = 0;
@@ -86,6 +86,10 @@ protected:
 	bool m_follow = true;
 	double m_cursor = -1, m_playFrom = 0;  // доли; m_playFrom — место начала игры
 	bool m_playing = false;
+	double m_overviewEnd = 0, m_overviewFrom = 0, m_overviewTo = 0;  // пока тянут обзорную полосу
+	int m_overviewCursor = 0;  // где в ней нарисован курсор
+	ULONGLONG m_overviewDrawn = 0;
+	uint64 m_autoScrolled = 0;
 
 	// Волна: минимум и максимум по блокам отсчётов.
 	struct Peaks
@@ -227,7 +231,7 @@ protected:
 	INSTRUMENTINDEX DefaultInstrument() const;
 	static COLORREF Color(INSTRUMENTINDEX ins);
 
-	CRect Client() const;
+	CRect Client() const;  // без обзорной полосы
 	CRect Toolbar() const;
 	CRect Marks() const;
 	CRect Ruler() const;
@@ -382,10 +386,10 @@ protected:
 	void ScrollToNotes();
 	void CreateClip(int track, double beat);
 	void DeleteSelection();
-	void DuplicateClips();
+	void DuplicateClips(int times = 1);
 	void MakeUnique();
 	void SplitClips(const std::set<size_t> &clips, int32 at);
-	void SplitAtCursor();
+	void SplitAtCursor(bool all = false);
 	bool CutClip(Timeline::Data &data, size_t index, int32 at) const;
 	void DeleteAndClose();
 	void CutTime(int32 from, int32 to);
@@ -438,6 +442,8 @@ protected:
 	void MoveCursor(int32 ticks);
 	void ShowCursor(double beat);
 	bool OverEditor() const;
+	static constexpr double ClosestZoom = 4000.0;
+	double FarthestZoom() const { return std::clamp(Ruler().Width() / (2.0 * std::max(m_songEnd, 1.0)), 0.25, 24.0); }  // вся песня в половину окна
 	void ZoomTime(bool editor, int x, double steps);
 	void ZoomHeight(bool editor, int y, double steps);
 	void ClampScroll();
@@ -560,6 +566,27 @@ protected:
 	afx_msg void OnRenameDone() { FinishRename(true); }
 	void MarkMenu(int index, CPoint point);
 	void DrawMarks(CDC &dc);
+	// TimelineTools.cpp
+	CRect Overview() const;
+	double ContentEnd() const;
+	double OverviewEnd() const;
+	int OverviewX(double beat) const;
+	double OverviewBeat(int x) const;
+	CRect OverviewView() const;
+	Drag OverviewAt(CPoint point) const;
+	void ClickOverview(CPoint point);
+	void DragOverview(CPoint point);
+	void DrawOverview(CDC &dc);
+	void DrawOverviewView(CDC &dc);
+	void AutoScroll();
+	CString PositionText(double ticks) const;
+	CString DragText() const;
+	void DrawDragText(CDC &dc);
+	void RepeatClips();
+	void SelectLike(int index, int command);
+	void ReplaceNotes(std::vector<Timeline::Note> result);
+	void AppendNoteTools(CMenu &menu);
+	void NoteTool(int command);
 	// TimelineClips.cpp: края сегментов и группы
 	void MoveStart(const Timeline::Part &part, Timeline::Clip &clip, int32 delta) const;
 	void MoveEnd(const Timeline::Part &part, Timeline::Clip &clip, int32 length) const;
@@ -586,7 +613,7 @@ protected:
 	afx_msg void OnPaint();
 	afx_msg BOOL OnEraseBkgnd(CDC *) { return TRUE; }
 	afx_msg void OnSize(UINT type, int cx, int cy);
-	afx_msg void OnHScroll(UINT code, UINT pos, CScrollBar *bar);
+	afx_msg void OnMouseHWheel(UINT flags, short delta, CPoint point);
 	afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint point);
 	afx_msg void OnLButtonDown(UINT flags, CPoint point);
 	afx_msg void OnLButtonDblClk(UINT flags, CPoint point);

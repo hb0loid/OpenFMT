@@ -164,7 +164,10 @@ protected:
 	int PointToScreen(int nPoint) const;
 	int ScreenToTick(int x) const;
 	int ScreenToPoint(int x, int y) const;
-	int ValueToScreen(int val) const { return m_rcClient.bottom - 1 - (val * (m_rcClient.bottom - 1)) / 64; }
+	// Поля вокруг графика: крайние точки видны целиком.
+	int SideMargin() const { return m_envPointSize * 5 / 2; }
+	int EdgeMargin() const { return std::min(m_envPointSize * 5 / 2, static_cast<int>(m_rcClient.bottom) / 8); }
+	int ValueToScreen(int val) const { return m_rcClient.bottom - 1 - EdgeMargin() - (val * (m_rcClient.bottom - 1 - 2 * EdgeMargin())) / 64; }
 	int ScreenToValue(int y) const;
 	void InvalidateEnvelope() { InvalidateRect(NULL, FALSE); }
 	void DrawPositionMarks();

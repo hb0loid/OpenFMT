@@ -314,6 +314,8 @@ void CTimelineWnd::DrawTools(CDC &dc)
 		DrawText(dc, *text, hint, Text, DT_RIGHT);
 	else if(m_hover == ToolRuler)
 		DrawHint(dc, _T("Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu."), hint, Text);
+	else if(m_hover == ToolOverview)
+		DrawHint(dc, _T("The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything."), hint, Text);
 	else if(m_keys)
 		DrawText(dc, _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), hint, Dim, DT_RIGHT);
 	else
@@ -1034,20 +1036,7 @@ void CTimelineWnd::ModifyNotes(const std::function<void(Timeline::Note &)> &fn)
 	auto result = m_notes;
 	for(auto &n : result)
 		fn(n);
-	if(result == m_notes)
-		return;
-	const uint16 p = Data().clips[m_current].part;
-	Change([&](Timeline::Data &data)
-	{
-		auto &notes = data.parts[p].notes;
-		for(const auto &n : m_notes)
-			if(const auto it = std::find(notes.begin(), notes.end(), n); it != notes.end())
-				notes.erase(it);
-		notes.insert(notes.end(), result.begin(), result.end());
-		GrowPart(data, p, Round(BeatsPerBar() * Beat, 1));
-	});
-	m_notes = std::move(result);
-	Redraw();
+	ReplaceNotes(std::move(result));
 }
 
 
@@ -1110,6 +1099,7 @@ void CTimelineWnd::NoteMenu(CPoint point)
 	menu.AppendMenu(MF_STRING | some, 6, _T("&Quantize\tQ"));
 	menu.AppendMenu(MF_STRING | (IsDrums() ? MF_GRAYED : some), 7, _T("Octave &Up\tShift+Up"));
 	menu.AppendMenu(MF_STRING | (IsDrums() ? MF_GRAYED : some), 8, _T("Octave &Down\tShift+Down"));
+	AppendNoteTools(menu);
 	menu.AppendMenu(MF_STRING | some, 9, _T("D&elete\tDel"));
 	const CPoint at = ScreenPos(point);
 	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
@@ -1130,6 +1120,7 @@ void CTimelineWnd::NoteMenu(CPoint point)
 		}
 		break;
 	case 9: DeleteSelection(); break;
+	default: NoteTool(id); break;
 	}
 }
 
@@ -2945,7 +2936,7 @@ void CTimelineWnd::ZoomToFit(bool editor)
 		ScrollToNotes();
 	} else
 	{
-		m_pxPerBeat = std::clamp(Ruler().Width() / std::max(m_songEnd * 1.05, 1.0), 0.25, 400.0);
+		m_pxPerBeat = std::clamp(Ruler().Width() / std::max(ContentEnd() * 1.05, 1.0), 0.25, 400.0);
 		m_scrollX = 0;
 		UpdateScrollBar();
 	}

@@ -64,8 +64,8 @@ BEGIN_MESSAGE_MAP(CTimelineWnd, CWnd)
 	ON_WM_PAINT()
 	ON_WM_ERASEBKGND()
 	ON_WM_SIZE()
-	ON_WM_HSCROLL()
 	ON_WM_MOUSEWHEEL()
+	ON_WM_MOUSEHWHEEL()
 	ON_WM_LBUTTONDOWN()
 	ON_WM_LBUTTONDBLCLK()
 	ON_WM_LBUTTONUP()
@@ -90,7 +90,7 @@ bool CTimelineWnd::Open(CWnd &parent)
 	const CString cls = AfxRegisterWndClass(CS_DBLCLKS);
 	CRect rect;
 	parent.GetClientRect(rect);
-	return Create(cls, _T("Timeline"), WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_HSCROLL | WS_TABSTOP | WS_VISIBLE, rect, &parent, 1) != FALSE;
+	return Create(cls, _T("Timeline"), WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP | WS_VISIBLE, rect, &parent, 1) != FALSE;
 }
 
 
@@ -355,6 +355,7 @@ CRect CTimelineWnd::Client() const
 {
 	CRect r;
 	GetClientRect(r);
+	r.bottom = Overview().top;
 	return r;
 }
 
@@ -786,26 +787,40 @@ void CTimelineWnd::DeleteSelection()
 
 
 // Связанные копии сразу за выделенным.
-void CTimelineWnd::DuplicateClips()
+void CTimelineWnd::DuplicateClips(int times)
 {
 	if(m_clips.empty())
 		return;
 	int32 first = int32_max, last = 0;
+	std::set<uint16> tracks;
 	for(size_t i : m_clips)
 	{
 		first = std::min(first, Data().clips[i].start);
 		last = std::max(last, Data().clips[i].start + Data().clips[i].length);
+		tracks.insert(Data().clips[i].track);
 	}
 	const size_t old = Data().clips.size();
 	Change([&](Timeline::Data &data)
 	{
-		for(size_t i : m_clips)
+		// Дальше этого места не дотянуться и числом повторов.
+		constexpr int64 farthest = 100000 * static_cast<int64>(Timeline::TicksPerBeat);
+		int32 shift = 0;
+		for(int n = 0; n < times && last + static_cast<int64>(shift) + (last - first) <= farthest && data.clips.size() + m_clips.size() <= Timeline::MaxClips; n++)
 		{
-			auto clip = data.clips[i];
-			clip.start += last - first;
-			data.clips.push_back(clip);
+			shift += last - first;
+			const size_t added = data.clips.size();
+			for(size_t i : m_clips)
+			{
+				auto clip = data.clips[i];
+				clip.start += shift;
+				data.clips.push_back(clip);
+			}
+			data.Regroup(added);
 		}
-		data.Regroup(old);
+		if(m_ripple)
+			for(size_t i = 0; i < old; i++)
+				if(!m_clips.count(i) && tracks.count(data.clips[i].track) && data.clips[i].start >= last && !data.parts[data.clips[i].part].IsGraph())
+					data.clips[i].start += shift;
 	});
 	m_clips.clear();
 	for(size_t i = old; i < Data().clips.size(); i++)
@@ -893,7 +908,7 @@ void CTimelineWnd::SplitClips(const std::set<size_t> &clips, int32 at)
 
 
 // Выделенные сегменты под курсором, а если таких нет — все под ним.
-void CTimelineWnd::SplitAtCursor()
+void CTimelineWnd::SplitAtCursor(bool all)
 {
 	const double playing = PlayBeat();
 	const int32 at = Round((playing >= 0 ? playing : m_playFrom) * Beat, 1);
@@ -908,7 +923,7 @@ void CTimelineWnd::SplitAtCursor()
 			selected.insert(i);
 	}
 	if(!clips.empty())
-		SplitClips(selected.empty() ? clips : selected, at);
+		SplitClips(all || selected.empty() ? clips : selected, at);
 }
 
 
@@ -1343,17 +1358,9 @@ void CTimelineWnd::TogglePlay()
 
 void CTimelineWnd::UpdateScrollBar()
 {
-	double end = m_songEnd;
-	for(const auto &clip : Data().clips)
-		end = std::max(end, (static_cast<double>(clip.start) + clip.length) / Beat);
-	if(!Data().markers.empty())
-		end = std::max(end, Data().markers.back().time / Beat);
-	SCROLLINFO si{sizeof(si), SIF_PAGE | SIF_POS | SIF_RANGE};
-	si.nPage = std::max(1, Ruler().Width());
-	si.nMax = static_cast<int>(std::min((end + BeatsPerBar() * 8) * m_pxPerBeat, 1e9)) + si.nPage / 2;
-	m_scrollX = std::clamp(m_scrollX, 0, std::max(0, si.nMax - static_cast<int>(si.nPage)));
-	si.nPos = m_scrollX;
-	SetScrollInfo(SB_HORZ, &si, TRUE);
+	const int page = std::max(1, static_cast<int>(Ruler().Width()));
+	const int end = static_cast<int>(std::min((ContentEnd() + BeatsPerBar() * 8) * m_pxPerBeat, 1e9)) + page / 2;
+	m_scrollX = std::clamp(m_scrollX, 0, std::max(0, end - page));
 }
 
 
@@ -1374,6 +1381,7 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 		return 0;
 	}
 	UpdateLevels();
+	AutoScroll();
 	if(m_rebuildIn > 0 && m_drag == Drag::None && --m_rebuildIn == 0)
 		Rebuild();
 	if(const uint32 state = RenderState(); state != m_renderState)
@@ -1430,10 +1438,21 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 			{
 				m_scrolled = true;
 				InvalidateRect(TracksStrip(), FALSE);
+				InvalidateRect(Overview(), FALSE);
 			}
 		}
 	}
 	// Окно стоит: обновляем полосы курсора шириной с его треугольник.
+	// Полоса внизу — отдельным кадром: вместе с часами наверху перерисовалось бы всё окно.
+	// Десять раз в секунду ей хватает, и только там, где курсор был и стал.
+	if(const int x = OverviewX(cursor); x != m_overviewCursor && ::GetTickCount64() - m_overviewDrawn >= 100)
+	{
+		const CRect strip = Overview();
+		m_overviewDrawn = ::GetTickCount64();
+		InvalidateRect(CRect(std::min(x, m_overviewCursor) - 1, strip.top, std::max(x, m_overviewCursor) + S(2), strip.bottom), FALSE);
+		if(!m_dirty)
+			UpdateWindow();
+	}
 	const CRect ruler = Ruler(), tracks = Tracks();
 	InvalidateRect(ToolRect(ToolTime), FALSE);
 	for(const double beat : {old, cursor})
@@ -1481,9 +1500,11 @@ void CTimelineWnd::OnPaint()
 	struct FrameDone { std::atomic<bool> &pending; ~FrameDone() { pending = false; } } frameDone{m_framePending};
 	CPaintDC dc(this);
 	const CRect client = Client();
+	CRect whole;
+	GetClientRect(whole);
 	if(client.IsRectEmpty())
 		return;
-	if(!m_frameDC.m_hDC || m_bufferSize != client.Size())
+	if(!m_frameDC.m_hDC || m_bufferSize != whole.Size())
 	{
 		m_frameDC.DeleteDC();
 		m_layerDC.DeleteDC();
@@ -1491,11 +1512,11 @@ void CTimelineWnd::OnPaint()
 		m_layer.DeleteObject();
 		m_frameDC.CreateCompatibleDC(&dc);
 		m_layerDC.CreateCompatibleDC(&dc);
-		m_frame.CreateCompatibleBitmap(&dc, client.Width(), client.Height());
-		m_layer.CreateCompatibleBitmap(&dc, client.Width(), client.Height());
+		m_frame.CreateCompatibleBitmap(&dc, whole.Width(), whole.Height());
+		m_layer.CreateCompatibleBitmap(&dc, whole.Width(), whole.Height());
 		m_frameDC.SelectObject(&m_frame);
 		m_layerDC.SelectObject(&m_layer);
-		m_bufferSize = client.Size();
+		m_bufferSize = whole.Size();
 		m_dirty = true;
 	}
 	if(m_dirty || m_scrolled)
@@ -1512,6 +1533,7 @@ void CTimelineWnd::OnPaint()
 			m_layerDC.FillSolidRect(strip, Back);
 			DrawTracks(m_layerDC);
 			DrawEffects(m_layerDC);
+			DrawOverview(m_layerDC);
 		}
 		m_layerDC.SelectObject(oldFont);
 		m_dirty = m_scrolled = false;
@@ -1520,6 +1542,11 @@ void CTimelineWnd::OnPaint()
 	CDC &mem = m_frameDC;
 	mem.BitBlt(paint.left, paint.top, paint.Width(), paint.Height(), &m_layerDC, paint.left, paint.top, SRCCOPY);
 
+	if(CRect common; common.IntersectRect(paint, Overview()))
+	{
+		DrawOverviewView(mem);
+		m_overviewCursor = OverviewX(m_cursor);
+	}
 	DrawTime(mem);
 	DrawLevels(mem);
 	const CRect ruler = Ruler(), tracks = Tracks();
@@ -1568,6 +1595,7 @@ void CTimelineWnd::OnPaint()
 		DrawText(mem, text, label, White, DT_CENTER);
 		mem.SelectObject(oldFont);
 	}
+	DrawDragText(mem);
 	if(m_drag == Drag::ClipSelect || m_drag == Drag::NoteSelect || m_drag == Drag::PointSelect)
 	{
 		CRect r(m_dragFrom, m_dragTo);
@@ -1630,6 +1658,7 @@ void CTimelineWnd::DrawLayer(CDC &dc)
 	DrawPalette(dc);
 	DrawTools(dc);
 	DrawEffects(dc);
+	DrawOverview(dc);
 }
 
 
@@ -2052,23 +2081,15 @@ void CTimelineWnd::OnSearch()
 }
 
 
-void CTimelineWnd::OnHScroll(UINT code, UINT, CScrollBar *)
+void CTimelineWnd::OnMouseHWheel(UINT, short delta, CPoint point)
 {
-	SCROLLINFO si{sizeof(si), SIF_ALL};
-	GetScrollInfo(SB_HORZ, &si);
-	switch(code)
-	{
-	case SB_LINELEFT: m_scrollX -= S(40); break;
-	case SB_LINERIGHT: m_scrollX += S(40); break;
-	case SB_PAGELEFT: m_scrollX -= si.nPage; break;
-	case SB_PAGERIGHT: m_scrollX += si.nPage; break;
-	case SB_THUMBTRACK:
-	case SB_THUMBPOSITION: m_scrollX = si.nTrackPos; break;
-	default: return;
-	}
-	m_follow = false;
-	UpdateScrollBar();
-	Redraw();
+	ScreenToClient(&point);
+	const int step = MulDiv(delta, S(80), WHEEL_DELTA);
+	if(CurrentPart() && NoteRuler().bottom > NoteRuler().top && point.y >= Splitter().bottom && point.y < Client().bottom)
+		m_noteScrollX = std::max(0, m_noteScrollX + step);
+	else
+		m_scrollX += step, m_follow = false;
+	ClampScroll();
 }
 
 
@@ -2076,8 +2097,15 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 {
 	ScreenToClient(&point);
 	FinishRename(true);
-	const bool editor = point.y >= Splitter().bottom;
+	const bool overview = Overview().PtInRect(point), editor = point.y >= Splitter().bottom && !overview;
 	const double steps = delta / static_cast<double>(WHEEL_DELTA);
+	if(overview)
+	{
+		m_scrollX -= static_cast<int>(steps * S(80));
+		m_follow = false;
+		ClampScroll();
+		return TRUE;
+	}
 	if(m_palette && Palette().PtInRect(point))
 	{
 		m_paletteScroll -= static_cast<int>(steps * PaletteRow() * 3);
@@ -2150,18 +2178,15 @@ void CTimelineWnd::ClampScroll()
 // Место под мышью остаётся на месте.
 void CTimelineWnd::ZoomTime(bool editor, int x, double steps)
 {
-	constexpr double closest = 4000.0;
 	if(editor)
 	{
 		const double at = XNote(x) / Beat;
-		m_notePxPerBeat = std::clamp(m_notePxPerBeat * std::pow(1.25, steps), 4.0, closest);
+		m_notePxPerBeat = std::clamp(m_notePxPerBeat * std::pow(1.25, steps), 4.0, ClosestZoom);
 		m_noteScrollX = static_cast<int>(std::clamp(at * m_notePxPerBeat - (x - NoteRuler().left), 0.0, 1e8));
 	} else
 	{
 		const double at = XBeat(x);
-		// Мельче, чем вся песня в половину окна, незачем.
-		const double whole = std::clamp(Ruler().Width() / (2.0 * std::max(m_songEnd, 1.0)), 0.25, 24.0);
-		m_pxPerBeat = std::clamp(m_pxPerBeat * std::pow(1.25, steps), std::min(whole, m_pxPerBeat), closest);
+		m_pxPerBeat = std::clamp(m_pxPerBeat * std::pow(1.25, steps), std::min(FarthestZoom(), m_pxPerBeat), ClosestZoom);
 		m_scrollX = static_cast<int>(std::clamp(at * m_pxPerBeat - (x - Ruler().left), 0.0, 1e8));
 	}
 	ClampScroll();
@@ -2190,7 +2215,7 @@ bool CTimelineWnd::OverEditor() const
 	CPoint point;
 	::GetCursorPos(&point);
 	ScreenToClient(&point);
-	return CurrentPart() && point.y >= Splitter().bottom;
+	return CurrentPart() && point.y >= Splitter().bottom && point.y < Client().bottom;
 }
 
 
@@ -2213,6 +2238,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		if(TrackHit(point, row) != TrackPart::Effects)
 			CloseEffects();
 	}
+	if(Overview().PtInRect(point))
+		return ClickOverview(point);
 	const bool ctrl = (flags & MK_CONTROL) != 0, shift = (flags & MK_SHIFT) != 0;
 	if(ClickTool(point))
 		return;
@@ -2503,7 +2530,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 	if(m_drag == Drag::None)
 	{
 		const auto *tool = ToolAt(point);
-		if(const int hover = tool ? tool->id : CanLoop() && (Marks().PtInRect(point) || Ruler().PtInRect(point)) ? static_cast<int>(ToolRuler) : 0; hover != m_hover)
+		if(const int hover = tool ? tool->id : Overview().PtInRect(point) ? static_cast<int>(ToolOverview) : CanLoop() && (Marks().PtInRect(point) || Ruler().PtInRect(point)) ? static_cast<int>(ToolRuler) : 0; hover != m_hover)
 		{
 			m_hover = hover;
 			Redraw();
@@ -2526,6 +2553,11 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		m_noteScrollX = std::max(0, m_panX - static_cast<int>(point.x - m_dragFrom.x));
 		m_noteScrollY = std::clamp(m_panY - static_cast<int>(point.y - m_dragFrom.y), 0, MaxNoteScroll());
 		Redraw();
+		break;
+	case Drag::Overview:
+	case Drag::OverviewFrom:
+	case Drag::OverviewTo:
+		DragOverview(point);
 		break;
 	case Drag::Split:
 		m_split = std::max<int>(0, point.y);
@@ -2913,6 +2945,8 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 	const CRect tracks = Tracks();
 	if(m_palette && Palette().PtInRect(point))
 		return ClickPalette(point, true);
+	if(Overview().PtInRect(point))
+		return ZoomToFit(false);
 	int row;
 	if(const TrackPart part = TrackHit(point, row); part == TrackPart::Name)
 		return RenameTrack(row);
@@ -3043,7 +3077,7 @@ void CTimelineWnd::OnMButtonDown(UINT, CPoint point)
 {
 	if(m_drag != Drag::None)
 		return;
-	const bool editor = point.y >= Splitter().bottom;
+	const bool editor = point.y >= Splitter().bottom && point.y < Client().bottom;
 	m_panX = editor ? m_noteScrollX : m_scrollX;
 	m_panY = editor ? m_noteScrollY : m_scrollY;
 	m_follow = m_follow && editor;
@@ -3069,7 +3103,10 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 	::GetCursorPos(&point);
 	ScreenToClient(&point);
 	LPCTSTR cursor = IDC_ARROW;
-	if(Splitter().PtInRect(point))
+	if(const Drag overview = OverviewAt(point); overview != Drag::None)
+	{
+		cursor = overview == Drag::Overview ? IDC_ARROW : IDC_SIZEWE;
+	} else if(Splitter().PtInRect(point))
 	{
 		cursor = IDC_SIZENS;
 	} else if(MarkAt(point) >= 0)
@@ -3187,9 +3224,18 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	CMenu menu;
 	menu.CreatePopupMenu();
 	menu.AppendMenu(MF_STRING, 1, _T("&Duplicate\tCtrl+D"));
+	menu.AppendMenu(MF_STRING, 27, _T("Re&peat..."));
+	CMenu select;
+	select.CreatePopupMenu();
+	select.AppendMenu(MF_STRING, 30, _T("&All on This Track"));
+	select.AppendMenu(MF_STRING, 31, _T("&From Here on This Track"));
+	select.AppendMenu(MF_STRING, 32, _T("From Here on All &Tracks"));
+	select.AppendMenu(MF_STRING | (linked ? 0 : MF_GRAYED), 33, _T("&Linked Copies"));
+	menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(select.Detach()), _T("Sele&ct"));
 	menu.AppendMenu(MF_STRING | (linked ? 0 : MF_GRAYED), 2, _T("&Make Unique"));
 	menu.AppendMenu(MF_STRING, 3, _T("&Split Here"));
-	menu.AppendMenu(MF_STRING, 11, _T("Split at &Cursor\tS"));
+	menu.AppendMenu(MF_STRING, 11, _T("Split at Cursor\tS"));
+	menu.AppendMenu(MF_STRING, 28, _T("Split All Tracks at Cursor\tShift+S"));
 	menu.AppendMenu(MF_STRING, 12, _T("Start at Cursor\t["));
 	menu.AppendMenu(MF_STRING, 13, _T("End at Cursor\t]"));
 	if(PartSample(data.parts[partIndex]))
@@ -3233,12 +3279,16 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	menu.AppendMenu(MF_STRING, 7, _T("D&elete\tDel"));
 	menu.AppendMenu(MF_STRING, 19, _T("Delete and &Close the Gap\tShift+Del"));
 	const CPoint at = ScreenPos(point);
-	switch(menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this))
+	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
+	switch(id)
 	{
 	case 1: DuplicateClips(); break;
 	case 2: MakeUnique(); break;
 	case 3: SplitClips(m_clips, Round(XBeat(point.x) * Beat, SnapClip())); break;
 	case 11: SplitAtCursor(); break;
+	case 27: RepeatClips(); break;
+	case 28: SplitAtCursor(true); break;
+	case 30: case 31: case 32: case 33: SelectLike(index, id); break;
 	case 12: TrimToCursor(true); break;
 	case 13: TrimToCursor(false); break;
 	case 14: GroupClips(true); break;
@@ -3651,6 +3701,11 @@ bool CTimelineWnd::OnKey(UINT key)
 	case 'R': m_ripple = !m_ripple; Redraw(); return true;
 	case 'J': GlueClips(); return true;
 	case 'S':
+		if(shift)
+		{
+			SplitAtCursor(true);
+			return true;
+		}
 		// Слайд — для нот: выделенных или когда мышь над ними.
 		if(!IsNotes() || (m_notes.empty() && !OverEditor()))
 		{

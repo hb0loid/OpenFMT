@@ -714,7 +714,7 @@ uint32 CViewInstrument::DragItemToEnvPoint() const
 
 int CViewInstrument::TickToScreen(int tick) const
 {
-	return static_cast<int>((tick * m_zoom) - m_nScrollPosX + m_envPointSize);
+	return static_cast<int>((tick * m_zoom) - m_nScrollPosX + SideMargin());
 }
 
 int CViewInstrument::PointToScreen(int nPoint) const
@@ -726,9 +726,9 @@ int CViewInstrument::PointToScreen(int nPoint) const
 int CViewInstrument::ScreenToTick(int x) const
 {
 	int offset = m_nScrollPosX + x;
-	if(offset < m_envPointSize)
+	if(offset < SideMargin())
 		return 0;
-	return mpt::saturate_round<int>((offset - m_envPointSize) / m_zoom);
+	return mpt::saturate_round<int>((offset - SideMargin()) / m_zoom);
 }
 
 
@@ -736,7 +736,7 @@ int CViewInstrument::ScreenToValue(int y) const
 {
 	if(m_rcClient.bottom < 2)
 		return ENVELOPE_MIN;
-	int n = ENVELOPE_MAX - Util::muldivr(y, ENVELOPE_MAX, m_rcClient.bottom - 1);
+	int n = ENVELOPE_MAX - Util::muldivr(y - EdgeMargin(), ENVELOPE_MAX, std::max(static_cast<int>(m_rcClient.bottom) - 1 - 2 * EdgeMargin(), 1));
 	if(n < ENVELOPE_MIN)
 		return ENVELOPE_MIN;
 	if(n > ENVELOPE_MAX)
@@ -928,15 +928,16 @@ void CViewInstrument::DrawGrid(CDC *pDC, uint32 speed)
 		const uint32 startTick = (ScreenToTick(0) / speed) * speed;
 		const uint32 endTick = (ScreenToTick(width) / speed) * speed;
 
+		const COLORREF ink = TimelineDraw::Ink(background);
 		auto oldPen = m_dcGrid.SelectStockObject(DC_PEN);
 		for(uint32 tick = startTick, row = startTick / speed; tick <= endTick; tick += speed, row++)
 		{
 			if(rowsPerMeasure > 0 && row % rowsPerMeasure == 0)
-				m_dcGrid.SetDCPenColor(RGB(0x80, 0x80, 0x80));
+				m_dcGrid.SetDCPenColor(TimelineDraw::Mix(ink, background, 28));
 			else if(rowsPerBeat > 0 && row % rowsPerBeat == 0)
-				m_dcGrid.SetDCPenColor(RGB(0x55, 0x55, 0x55));
+				m_dcGrid.SetDCPenColor(TimelineDraw::Mix(ink, background, 16));
 			else
-				m_dcGrid.SetDCPenColor(RGB(0x33, 0x33, 0x33));
+				m_dcGrid.SetDCPenColor(TimelineDraw::Mix(ink, background, 8));
 
 			int x = TickToScreen(tick);
 			m_dcGrid.MoveTo(x, 0);
@@ -992,9 +993,13 @@ void CViewInstrument::OnDraw(CDC *pDC)
 	auto oldPen = m_dcMemMain.SelectObject(CMainFrame::penDarkGray);
 
 	// Middle line (half volume or pitch / panning center)
-	const int ymed = (m_rcClient.bottom - 1) / 2;
+	const int ymed = ValueToScreen(ENVELOPE_MID);
 	m_dcMemMain.MoveTo(0, ymed);
 	m_dcMemMain.LineTo(m_rcClient.right, ymed);
+	// Края шкалы
+	const COLORREF back = TrackerSettings::Instance().rgbCustomColors[MODCOLOR_BACKENV], edge = TimelineDraw::Mix(TimelineDraw::Ink(back), back, 14);
+	for(const int value : {ENVELOPE_MIN, ENVELOPE_MAX})
+		m_dcMemMain.FillSolidRect(0, ValueToScreen(value), m_rcClient.right, 1, edge);
 
 	// Drawing Loop Start/End
 	if(EnvGetLoop())
@@ -1037,7 +1042,7 @@ void CViewInstrument::OnDraw(CDC *pDC)
 		Gdiplus::Graphics g(m_dcMemMain.m_hDC);
 		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 		// Заливка — до низа, у панорамы и высоты — до середины: там их ноль.
-		const float zero = static_cast<float>((m_nEnv == ENV_VOLUME || EnvGetFilterEnv()) ? static_cast<int>(m_rcClient.bottom) : ymed);
+		const float zero = static_cast<float>((m_nEnv == ENV_VOLUME || EnvGetFilterEnv()) ? ValueToScreen(ENVELOPE_MIN) : ymed);
 		for(uint32 i = 1; i < numPoints; i++)
 		{
 			const float x0 = static_cast<float>(PointToScreen(i - 1)), x1 = static_cast<float>(PointToScreen(i)), y0 = static_cast<float>(ValueToScreen(EnvGetValue(i - 1))), y1 = static_cast<float>(ValueToScreen(EnvGetValue(i)));

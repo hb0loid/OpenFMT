@@ -1,0 +1,602 @@
+/*
+ * TimelineTools.cpp
+ * -----------------
+ * Purpose: Timeline window: overview of the whole song, scrolling and numbers while dragging, tools for selected notes and segments.
+ * Authors: OpenFMT contributors
+ */
+
+#include "stdafx.h"
+#include "TimelineWnd.h"
+#include "TimelineDraw.h"
+#include "InputHandler.h"
+#include "Lang.h"
+#include "Mainfrm.h"
+#include "Moddoc.h"
+#include "dlg_misc.h"
+
+#include <algorithm>
+#include <cmath>
+#include <random>
+
+OPENMPT_NAMESPACE_BEGIN
+
+using namespace TimelineDraw;
+
+namespace
+{
+struct Chord
+{
+	const TCHAR *name;
+	std::initializer_list<int> notes;  // полутоны над основной нотой
+};
+
+const Chord Chords[] =
+{
+	{_T("Major"), {4, 7}}, {_T("Minor"), {3, 7}}, {_T("7"), {4, 7, 10}}, {_T("maj7"), {4, 7, 11}}, {_T("m7"), {3, 7, 10}},
+	{_T("sus2"), {2, 7}}, {_T("sus4"), {5, 7}}, {_T("dim"), {3, 6}}, {_T("aug"), {4, 8}}, {_T("add9"), {4, 7, 14}},
+	{_T("Fifth"), {7}}, {_T("Octave"), {12}},
+};
+
+constexpr COLORREF ViewFrame = RGB(142, 162, 200);
+
+CString Beats(double ticks)
+{
+	CString text;
+	text.Format(_T("%g"), std::round(ticks / Beat * 1000) / 1000);
+	return text;
+}
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Вся песня в одной полосе под окном: заодно и прокрутка
+
+CRect CTimelineWnd::Overview() const
+{
+	CRect r;
+	GetClientRect(r);
+	r.top = std::max(r.top, r.bottom - S(30));
+	return r;
+}
+
+
+// Докуда в песне что-то есть, доли.
+double CTimelineWnd::ContentEnd() const
+{
+	double end = m_songEnd;
+	for(const auto &clip : Data().clips)
+		end = std::max(end, (static_cast<double>(clip.start) + clip.length) / Beat);
+	if(!Data().markers.empty())
+		end = std::max(end, Data().markers.back().time / Beat);
+	return end;
+}
+
+
+double CTimelineWnd::OverviewEnd() const
+{
+	// Пока полосу тянут, её масштаб стоит на месте.
+	if(m_drag == Drag::Overview || m_drag == Drag::OverviewFrom || m_drag == Drag::OverviewTo)
+		return m_overviewEnd;
+	return std::max(ContentEnd() + BeatsPerBar(), XBeat(Ruler().right));
+}
+
+
+int CTimelineWnd::OverviewX(double beat) const
+{
+	const CRect r = Overview();
+	return r.left + S(4) + static_cast<int>(std::clamp(beat / OverviewEnd(), -1.0, 2.0) * std::max(1, static_cast<int>(r.Width()) - S(8)));
+}
+
+
+double CTimelineWnd::OverviewBeat(int x) const
+{
+	const CRect r = Overview();
+	return (x - r.left - S(4)) * OverviewEnd() / std::max(1, static_cast<int>(r.Width()) - S(8));
+}
+
+
+CRect CTimelineWnd::OverviewView() const
+{
+	const CRect r = Overview(), ruler = Ruler();
+	const int left = OverviewX(XBeat(ruler.left)), right = OverviewX(XBeat(ruler.right));
+	return CRect(left, r.top + S(2), std::max(right, left + S(6)), r.bottom - S(2));
+}
+
+
+CTimelineWnd::Drag CTimelineWnd::OverviewAt(CPoint point) const
+{
+	if(!Overview().PtInRect(point))
+		return Drag::None;
+	const CRect view = OverviewView();
+	const int inside = std::min(S(5), static_cast<int>(view.Width()) / 4), outside = S(4);
+	if(point.x >= view.left - outside && point.x < view.left + inside)
+		return Drag::OverviewFrom;
+	if(point.x >= view.right - inside && point.x < view.right + outside)
+		return Drag::OverviewTo;
+	return Drag::Overview;
+}
+
+
+void CTimelineWnd::ClickOverview(CPoint point)
+{
+	const Drag drag = OverviewAt(point);
+	m_overviewEnd = OverviewEnd();
+	m_overviewFrom = XBeat(Ruler().left);
+	m_overviewTo = XBeat(Ruler().right);
+	m_follow = false;
+	// Щелчок мимо видимого участка сначала ставит его серединой под мышь.
+	if(drag == Drag::Overview && !OverviewView().PtInRect(point))
+	{
+		const double half = (m_overviewTo - m_overviewFrom) / 2, at = std::max(OverviewBeat(point.x), half);
+		m_overviewFrom = at - half;
+		m_overviewTo = at + half;
+	}
+	StartDrag(drag, point);
+	DragOverview(point);
+}
+
+
+void CTimelineWnd::DragOverview(CPoint point)
+{
+	const double moved = OverviewBeat(point.x) - OverviewBeat(m_dragFrom.x);
+	const int width = std::max(1, static_cast<int>(Ruler().Width()));
+	double from = m_overviewFrom;
+	if(m_drag != Drag::Overview)
+	{
+		double to = m_overviewTo;
+		const double least = width / ClosestZoom, most = std::max(width / FarthestZoom(), to - from);
+		if(m_drag == Drag::OverviewFrom)
+			from = std::clamp(from + moved, std::max(0.0, to - most), to - least);
+		else
+			to = std::clamp(to + moved, from + least, from + most);
+		m_pxPerBeat = width / (to - from);
+	} else
+	{
+		// За конец полосы участок не уходит.
+		from = std::min(from + moved, std::max(m_overviewEnd - (m_overviewTo - m_overviewFrom), 0.0));
+	}
+	m_scrollX = static_cast<int>(std::clamp(from * m_pxPerBeat, 0.0, 1e8));
+	ClampScroll();
+}
+
+
+void CTimelineWnd::DrawOverview(CDC &dc)
+{
+	const CRect all = Overview();
+	Clip clip(dc, all);
+	dc.FillSolidRect(all, Panel);
+	dc.FillSolidRect(all.left, all.top, all.Width(), 1, Line);
+	const auto &data = Data();
+	const int first = Free() ? 0 : 1, rows = std::max(first + static_cast<int>(data.tracks.size()), 1);
+	const int top = all.top + S(5), height = std::max(1, static_cast<int>(all.Height()) - S(10));
+	// Масштаб один на всё: искать конец песни для каждого сегмента долго.
+	const double scale = std::max(1, static_cast<int>(all.Width()) - S(8)) / OverviewEnd();
+	const auto place = [scale, left = static_cast<int>(all.left) + S(4)](double beat) { return left + static_cast<int>(std::clamp(beat * scale, -1e6, 1e6)); };
+	const auto bar = [&](int row, double from, double to, COLORREF color)
+	{
+		const int y = top + row * height / rows, x = place(from);
+		const int tall = std::max((row + 1) * height / rows - row * height / rows - (height / rows >= 3 ? 1 : 0), 1);
+		dc.FillSolidRect(x, y, std::max(place(to) - x - 1, 1), tall, color);
+	};
+	if(first)
+		for(const auto &block : m_blocks)
+			bar(0, block.start, block.end, Mix(PatternColor(m_doc.GetSoundFile().Order(0)[block.order]), Back, 60));
+	for(size_t i = 0; i < data.clips.size(); i++)
+	{
+		const auto &c = data.clips[i];
+		const bool audible = data.IsAudible(c.track) && !c.mute;
+		const COLORREF color = ClipColor(c);
+		bar(first + c.track, c.start / Beat, (static_cast<double>(c.start) + c.length) / Beat, m_clips.count(i) ? Mix(color, White, 55) : Mix(color, Back, audible ? 78 : 30));
+	}
+	for(const auto &marker : data.markers)
+		dc.FillSolidRect(place(marker.time / Beat), all.top + 1, 1, all.Height(), RGB(226, 146, 62));
+	if(const int end = OverviewX(m_songEnd); end < all.right)
+	{
+		Shade(dc, CRect(end, all.top + 1, all.right, all.bottom), 90);
+		dc.FillSolidRect(end, all.top + 1, 1, all.Height(), RGB(214, 96, 84));
+	}
+}
+
+
+// Видимый участок и курсор — поверх готового слоя.
+void CTimelineWnd::DrawOverviewView(CDC &dc)
+{
+	const CRect all = Overview(), view = OverviewView();
+	if(all.Height() < S(8))
+		return;
+	Clip clip(dc, all);
+	Shade(dc, CRect(all.left, all.top + 1, view.left, all.bottom), 120);
+	Shade(dc, CRect(view.right, all.top + 1, all.right, all.bottom), 120);
+	CPen pen(PS_SOLID, S(1), m_hover == ToolOverview || m_drag == Drag::Overview || m_drag == Drag::OverviewFrom || m_drag == Drag::OverviewTo ? Mix(ViewFrame, White, 50) : ViewFrame);
+	auto *oldPen = dc.SelectObject(&pen);
+	auto *oldBrush = dc.SelectStockObject(NULL_BRUSH);
+	dc.RoundRect(view, CPoint(S(6), S(6)));
+	dc.SelectObject(oldPen);
+	dc.SelectObject(oldBrush);
+	dc.FillSolidRect(OverviewX(m_playFrom), all.top + 1, 1, all.Height(), m_cursor >= 0 ? RGB(120, 110, 70) : Accent);
+	if(m_cursor >= 0)
+		dc.FillSolidRect(OverviewX(m_cursor), all.top + 1, S(1), all.Height(), White);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Пока тянут: окно едет за мышью, вынесенной за край, рядом с мышью — числа
+
+void CTimelineWnd::AutoScroll()
+{
+	const auto now = ::GetTickCount64();
+	const double passed = std::min<double>(static_cast<double>(now - std::exchange(m_autoScrolled, now)), 100.0) / 1000.0;
+	bool editor = false, sideways = true, upright = false;
+	switch(m_drag)
+	{
+	case Drag::ClipMove:
+	case Drag::ClipSelect:
+		upright = true;
+		break;
+	case Drag::ClipRight:
+	case Drag::ClipLeft:
+	case Drag::ClipStretch:
+	case Drag::Block:
+	case Drag::LoopNew:
+	case Drag::LoopFrom:
+	case Drag::LoopTo:
+	case Drag::LoopMove:
+	case Drag::MarkMove:
+	case Drag::SongEnd:
+		break;
+	case Drag::NoteMove:
+	case Drag::NoteSelect:
+		upright = editor = true;
+		break;
+	case Drag::NoteRight:
+	case Drag::PointMove:
+	case Drag::PointSelect:
+		editor = true;
+		break;
+	default:
+		return;
+	}
+	// Щелчок у самого края ещё не перетаскивание.
+	if(std::abs(m_dragTo.x - m_dragFrom.x) < S(4) && std::abs(m_dragTo.y - m_dragFrom.y) < S(4))
+		return;
+	const CRect area = editor ? NoteArea() : Tracks();
+	const auto step = [&](int at, int low, int high) -> int
+	{
+		const int over = at < low ? at - low : at >= high ? at - high + 1 : 0;
+		return static_cast<int>(over ? std::copysign(std::max((S(250) + std::abs(over) * 10.0) * passed, 1.0), over) : 0.0);
+	};
+	const int dx = sideways ? step(m_dragTo.x, area.left, area.right - S(3)) : 0, dy = upright ? step(m_dragTo.y, area.top, area.bottom) : 0;
+	if(!dx && !dy)
+		return;
+	int &scrollX = editor ? m_noteScrollX : m_scrollX, &scrollY = editor ? m_noteScrollY : m_scrollY;
+	const int oldX = scrollX, oldY = scrollY;
+	scrollX = std::max(0, scrollX + dx);
+	scrollY += dy;
+	ClampScroll();
+	if(scrollX == oldX && scrollY == oldY)
+		return;
+	// Место, за которое взялись, уезжает вместе с песней.
+	m_dragFrom.Offset(oldX - scrollX, oldY - scrollY);
+	OnMouseMove(0, m_dragTo);
+}
+
+
+// Такт, доля и её сотые; такты считаются от начала каждого паттерна, как на линейке.
+CString CTimelineWnd::PositionText(double ticks) const
+{
+	const double beat = ticks / Beat, bar = BeatsPerBar();
+	double from = m_songEnd;
+	int number = 1;
+	for(const auto &block : m_blocks)
+	{
+		if(beat < block.end - 1e-6)
+		{
+			from = block.start;
+			break;
+		}
+		number += static_cast<int>(std::ceil((block.end - block.start) / bar - 1e-6));
+	}
+	const double inside = std::max(0.0, beat - from) + 1e-6, whole = std::floor(inside / bar), rest = inside - whole * bar;
+	const int hundredths = static_cast<int>((rest - std::floor(rest)) * 100);
+	CString text;
+	text.Format(_T("%d.%d"), number + static_cast<int>(whole), static_cast<int>(rest) + 1);
+	if(hundredths)
+		text.AppendFormat(_T(".%02d"), hundredths);
+	return text;
+}
+
+
+CString CTimelineWnd::DragText() const
+{
+	const auto &data = Data();
+	const auto length = [](double ticks) { return _T("\x2194 ") + Beats(ticks); };
+	const auto change = [](double ticks) { return (ticks > 0 ? _T("   +") : _T("   ")) + Beats(ticks); };
+	const bool hasClip = m_currentBefore >= 0 && m_currentBefore < static_cast<int>(std::min(data.clips.size(), m_before.clips.size()));
+	switch(m_drag)
+	{
+	case Drag::ClipMove:
+	case Drag::ClipRight:
+	case Drag::ClipLeft:
+	case Drag::ClipStretch:
+	case Drag::ClipFadeIn:
+	case Drag::ClipFadeOut:
+		{
+			if(!hasClip || data == m_before)
+				break;
+			const auto &now = data.clips[m_currentBefore], &was = m_before.clips[m_currentBefore];
+			if(m_drag == Drag::ClipMove)
+				return PositionText(now.start) + (now.start != was.start ? change(static_cast<double>(now.start) - was.start) : CString());
+			if(m_drag == Drag::ClipFadeIn)
+				return length(now.fadeIn);
+			if(m_drag == Drag::ClipFadeOut)
+				return length(now.fadeOut);
+			if(m_drag == Drag::ClipLeft)
+				return PositionText(now.start) + _T("   ") + length(now.length);
+			CString text = length(now.length);
+			if(m_drag == Drag::ClipStretch)
+				text.AppendFormat(_T("   \x00D7%.4g"), static_cast<double>(now.length) / std::max(was.length, int32(1)));
+			else
+				text += change(static_cast<double>(now.length) - was.length);
+			return text;
+		}
+	case Drag::NoteMove:
+	case Drag::NoteRight:
+		{
+			// Взятая нота стоит в выделении там же, где стояла.
+			const auto grabbed = std::find(m_notesBefore.begin(), m_notesBefore.end(), m_dragNote);
+			const size_t index = std::distance(m_notesBefore.begin(), grabbed);
+			if(!hasClip || index >= m_notes.size() || (m_notes == m_notesBefore && !m_dragCopy))
+				break;
+			const auto &note = m_notes[index];
+			if(m_drag == Drag::NoteRight)
+				return length(note.length);
+			const auto &clip = data.clips[m_currentBefore];
+			const CString name = IsDrums() ? CString() : mpt::ToCString(m_doc.GetSoundFile().GetNoteName(note.note)) + _T("   ");
+			return name + PositionText(static_cast<double>(clip.start) - clip.offset + note.start);
+		}
+	case Drag::LoopNew:
+	case Drag::LoopFrom:
+	case Drag::LoopTo:
+	case Drag::LoopMove:
+		if(const auto &loop = m_loopDragged ? m_newLoop : Loop(); loop.to > loop.from)
+			return PositionText(loop.from) + _T(" - ") + PositionText(loop.to) + _T("   ") + length(static_cast<double>(loop.to) - loop.from);
+		break;
+	case Drag::MarkMove:
+		if(m_mark >= 0 && m_mark < static_cast<int>(data.markers.size()) && data != m_before)
+			return PositionText(data.markers[m_mark].time);
+		break;
+	default:
+		break;
+	}
+	return {};
+}
+
+
+void CTimelineWnd::DrawDragText(CDC &dc)
+{
+	const CString text = DragText();
+	if(text.IsEmpty())
+		return;
+	auto *oldFont = dc.SelectObject(CMainFrame::GetGUIFont());
+	dc.SetBkMode(TRANSPARENT);
+	const CRect client = Client();
+	CRect label(CPoint(m_dragTo.x + S(14), m_dragTo.y + S(16)), CSize(dc.GetTextExtent(text).cx + S(14), S(20)));
+	label.OffsetRect(std::min(0, static_cast<int>(client.right - label.right)), 0);
+	if(label.bottom > client.bottom)
+		label.OffsetRect(0, m_dragTo.y - S(8) - label.bottom);
+	label.OffsetRect(std::max(0, static_cast<int>(client.left - label.left)), std::max(0, static_cast<int>(client.top - label.top)));
+	Fill(dc, label, RGB(14, 15, 18));
+	DrawName(dc, text, label, White, DT_CENTER);
+	dc.SelectObject(oldFont);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Сегменты: повтор и выделение
+
+void CTimelineWnd::RepeatClips()
+{
+	if(m_clips.empty())
+		return;
+	CInputDlg dlg(this, _T("How many times to repeat:"), int32(1), int32(999), int32(4));
+	if(dlg.DoModal() == IDOK)
+		DuplicateClips(dlg.resultAsInt);
+}
+
+
+void CTimelineWnd::SelectLike(int index, int command)
+{
+	const auto &data = Data();
+	if(index < 0 || index >= static_cast<int>(data.clips.size()))
+		return;
+	const auto &clip = data.clips[index];
+	ClearSelection();
+	m_clips.clear();
+	for(size_t i = 0; i < data.clips.size(); i++)
+	{
+		const auto &c = data.clips[i];
+		if(command == 30 ? c.track == clip.track : command == 31 ? c.track == clip.track && c.start >= clip.start : command == 32 ? c.start >= clip.start : c.part == clip.part)
+			m_clips.insert(i);
+	}
+	Redraw();
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Ноты: аккорды и правка выделенного
+
+// Выделенные ноты заменяются этими, они же остаются выделенными.
+void CTimelineWnd::ReplaceNotes(std::vector<Timeline::Note> result)
+{
+	if(m_notes.empty() || !IsNotes() || result == m_notes)
+		return;
+	const uint16 p = Data().clips[m_current].part;
+	Change([&](Timeline::Data &data)
+	{
+		auto &notes = data.parts[p].notes;
+		for(const auto &n : m_notes)
+			if(const auto it = std::find(notes.begin(), notes.end(), n); it != notes.end())
+				notes.erase(it);
+		notes.insert(notes.end(), result.begin(), result.end());
+		GrowPart(data, p, Round(BeatsPerBar() * Beat, 1));
+	});
+	m_notes = std::move(result);
+	Redraw();
+}
+
+
+void CTimelineWnd::AppendNoteTools(CMenu &menu)
+{
+	const UINT some = m_notes.empty() ? MF_GRAYED : 0;
+	CMenu chords, change;
+	chords.CreatePopupMenu();
+	for(size_t i = 0; i < std::size(Chords); i++)
+		chords.AppendMenu(MF_STRING, 100 + i, Chords[i].name);
+	change.CreatePopupMenu();
+	change.AppendMenu(MF_STRING, 20, _T("&Humanize"));
+	change.AppendMenu(MF_STRING | (Snap() >= 3 ? 0 : MF_GRAYED), 21, _T("&Swing"));
+	change.AppendMenu(MF_STRING, 22, _T("Extend to the &Next Note"));
+	change.AppendMenu(MF_STRING, 23, _T("&Reverse Order"));
+	change.AppendMenu(MF_SEPARATOR);
+	change.AppendMenu(MF_STRING, 24, _T("Strum &Up"));
+	change.AppendMenu(MF_STRING, 25, _T("Strum &Down"));
+	change.AppendMenu(MF_SEPARATOR);
+	change.AppendMenu(MF_STRING, 26, _T("Split into &2"));
+	change.AppendMenu(MF_STRING, 27, _T("Split into &3"));
+	change.AppendMenu(MF_STRING, 28, _T("Split into &4"));
+	menu.AppendMenu(MF_POPUP | (IsDrums() ? MF_GRAYED : some), reinterpret_cast<UINT_PTR>(chords.Detach()), _T("Add C&hord"));
+	menu.AppendMenu(MF_POPUP | some, reinterpret_cast<UINT_PTR>(change.Detach()), _T("Ch&ange"));
+}
+
+
+void CTimelineWnd::NoteTool(int command)
+{
+	if(m_notes.empty() || !IsNotes())
+		return;
+	auto result = m_notes;
+	const auto &all = CurrentPart()->notes;
+	const int32 snap = Snap();
+	switch(command)
+	{
+	case 20:
+		{
+			// Немного мимо сетки и немного разной силы.
+			static std::mt19937 random{std::random_device{}()};
+			const int32 most = std::clamp(snap / 6, int32(4), Timeline::TicksPerBeat / 32);
+			std::uniform_int_distribution<int32> time(-most, most);
+			std::uniform_int_distribution<int> volume(-Timeline::MaxVolume / 12, Timeline::MaxVolume / 12);
+			for(auto &n : result)
+			{
+				n.start = std::max(int32(0), n.start + time(random));
+				n.volume = static_cast<uint8>(std::clamp(n.volume + volume(random), 1, static_cast<int>(Timeline::MaxVolume)));
+			}
+		}
+		break;
+	case 21:
+		// Каждый второй шаг сетки опаздывает на треть шага; «Quantize» возвращает как было.
+		for(auto &n : result)
+		{
+			const int32 step = Round(n.start, snap);
+			if(step / snap % 2 == 0)
+				continue;
+			const int32 end = n.start + n.length;
+			n.start = step + snap / 3;
+			n.length = std::max(end - n.start, std::min(n.length, snap / 3));
+		}
+		break;
+	case 22:
+		for(auto &n : result)
+		{
+			int32 next = int32_max;
+			for(const auto &other : all)
+				if(other.start > n.start)
+					next = std::min(next, other.start);
+			if(next != int32_max)
+				n.length = next - n.start;
+		}
+		break;
+	case 23:
+		{
+			int32 first = int32_max, last = 0;
+			for(const auto &n : result)
+			{
+				first = std::min(first, n.start);
+				last = std::max(last, n.start + n.length);
+			}
+			for(auto &n : result)
+				n.start = first + last - n.start - n.length;
+		}
+		break;
+	case 24:
+	case 25:
+		for(auto &n : result)
+		{
+			const auto earlier = std::count_if(m_notes.begin(), m_notes.end(), [&](const auto &o) { return o.start == n.start && (command == 24 ? o.note < n.note : o.note > n.note); });
+			const int32 shift = std::min(static_cast<int32>(earlier) * Timeline::TicksPerBeat / 24, n.length - 1);
+			n.start += shift;
+			n.length -= shift;
+		}
+		break;
+	case 26:
+	case 27:
+	case 28:
+		{
+			const int32 count = command - 24;
+			std::vector<Timeline::Note> pieces;
+			for(const auto &n : result)
+			{
+				if(n.length < count)
+				{
+					pieces.push_back(n);
+					continue;
+				}
+				for(int32 i = 0; i < count; i++)
+				{
+					const int32 from = static_cast<int32>(static_cast<int64>(n.length) * i / count), to = static_cast<int32>(static_cast<int64>(n.length) * (i + 1) / count);
+					auto piece = n;
+					piece.start += from;
+					piece.length = to - from;
+					if(i > 0)
+						piece.slide = Timeline::Slide::None;
+					// Каждому куску — своя часть кривой высоты.
+					if(!n.bend.empty())
+					{
+						piece.bend.clear();
+						if(from > 0)
+							piece.bend.push_back({0, n.BendAt(from), 0.0f});
+						for(auto point : n.bend)
+							if(point.time >= from && point.time <= to && (from == 0 || point.time > from))
+							{
+								point.time -= from;
+								piece.bend.push_back(point);
+							}
+						if(to < n.length && (piece.bend.empty() || piece.bend.back().time < to - from))
+							piece.bend.push_back({to - from, n.BendAt(to), 0.0f});
+					}
+					pieces.push_back(std::move(piece));
+				}
+			}
+			result = std::move(pieces);
+		}
+		break;
+	default:
+		if(command < 100 || command >= 100 + static_cast<int>(std::size(Chords)) || IsDrums())
+			return;
+		for(const auto &n : m_notes)
+			for(const int interval : Chords[command - 100].notes)
+			{
+				auto note = n;
+				if(n.note + interval > NOTE_MAX)
+					continue;
+				note.note = static_cast<uint8>(n.note + interval);
+				const auto same = [&](const auto &o) { return o.start == note.start && o.note == note.note; };
+				if(std::none_of(all.begin(), all.end(), same) && std::none_of(result.begin(), result.end(), same))
+					result.push_back(std::move(note));
+			}
+		break;
+	}
+	ReplaceNotes(std::move(result));
+}
+
+
+OPENMPT_NAMESPACE_END
