@@ -8309,7 +8309,7 @@ PLUGINDEX CSoundFile::GetMixPlugin(const ModChannel &channel, CHANNELINDEX nChn)
 		// Свой плагин инструмента важнее; эффекты дорожки услышат его через TimelineOutput.
 		if(const PLUGINDEX plugin = GetActiveInstrumentPlugin(channel, RespectMutes); plugin && plugin <= MAX_MIXPLUGINS)
 			return plugin;
-		if(const PLUGINDEX plugin = m_timeline.tracks[channel.timelineTrack - 1].plugin; plugin && plugin <= MAX_MIXPLUGINS && m_MixPlugins[plugin - 1].pMixPlugin)
+		if(const PLUGINDEX plugin = m_timeline.EffectStart(channel.timelineTrack - 1); plugin && plugin <= MAX_MIXPLUGINS && m_MixPlugins[plugin - 1].pMixPlugin)
 			return plugin;
 	}
 	return GetBestPlugin(channel, nChn, PrioritiseInstrument, RespectMutes);

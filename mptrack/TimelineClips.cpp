@@ -465,9 +465,11 @@ void CTimelineWnd::ZoomToSelection()
 
 
 // Копия — сразу под дорожкой, со связанными копиями сегментов и своими копиями эффектов.
+// Папка копируется вместе с содержимым.
 void CTimelineWnd::DuplicateTrack(int track)
 {
-	if(track >= static_cast<int>(Data().tracks.size()) || Data().tracks.size() >= Timeline::MaxTracks)
+	const int count = static_cast<int>(Data().GroupEnd(track)) - track;
+	if(track >= static_cast<int>(Data().tracks.size()) || Data().tracks.size() + count > Timeline::MaxTracks)
 		return;
 	CloseEffects();
 	m_clips.clear();
@@ -475,40 +477,115 @@ void CTimelineWnd::DuplicateTrack(int track)
 	m_current = -1;
 	Change([&](Timeline::Data &data)
 	{
-		auto copy = data.tracks[track];
-		copy.plugin = 0;
-		data.tracks.insert(data.tracks.begin() + track + 1, copy);
-		data.RemapTargets(&Timeline::Target::IsTrack, [track](uint16 index) { return index > track ? index + 1 : static_cast<int>(index); });
+		std::vector<Timeline::Track> copies(data.tracks.begin() + track, data.tracks.begin() + track + count);
+		for(auto &copy : copies)
+			copy.plugin = 0;
+		data.InsertTracks(track + count, copies);
+		const auto inside = [&](int t) { return t >= track && t < track + count; };
 		const size_t old = data.clips.size();
 		std::map<uint16, uint16> graphs;
-		for(size_t i = 0; i < old; i++)
+		for(size_t i = 0; i < old && data.clips.size() < Timeline::MaxClips; i++)
 		{
-			if(data.clips[i].track > track)
-				data.clips[i].track++;
-			if(data.clips[i].track != track || data.clips.size() >= Timeline::MaxClips)
+			if(!inside(data.clips[i].track))
 				continue;
 			auto clip = data.clips[i];
 			if(const auto &part = data.parts[clip.part]; part.IsGraph())
 			{
 				// Граф самой дорожки у копии свой, а остальные управляют тем же самым, что и были.
-				if(!part.target.IsTrack() || part.target.index != track || data.parts.size() >= Timeline::MaxParts)
+				if(!part.target.IsTrack() || !inside(part.target.index) || data.parts.size() >= Timeline::MaxParts)
 					continue;
 				const auto [it, added] = graphs.emplace(clip.part, static_cast<uint16>(data.parts.size()));
 				if(added)
 				{
 					data.parts.push_back(Timeline::Part(data.parts[clip.part]));
-					data.parts.back().target.index = static_cast<uint16>(track + 1);
+					data.parts.back().target.index = static_cast<uint16>(data.parts.back().target.index + count);
 				}
 				clip.part = it->second;
 			}
-			clip.track++;
+			clip.track = static_cast<uint16>(clip.track + count);
 			data.clips.push_back(clip);
 		}
 		data.Regroup(old);
 	});
-	PluginChain::CopyTrack(m_doc, track, track + 1);
+	for(int t = track; t < track + count; t++)
+		PluginChain::CopyTrack(m_doc, t, t + count);
+	OrderFolders();
 	UpdateScrollBar();
 	Redraw();
+}
+
+
+void CTimelineWnd::FoldTrack(int track)
+{
+	if(!Data().IsFolder(track))
+		return;
+	{
+		CriticalSection cs;
+		auto &folded = m_doc.GetSoundFile().m_timeline.tracks[track].folded;
+		folded = !folded;
+	}
+	m_doc.SetModified();
+	CloseEffects();
+	ClampScroll();
+	UpdateScrollBar();
+	Redraw();
+}
+
+
+void CTimelineWnd::ChangeFolder(int track, int command)
+{
+	CloseEffects();
+	Change([&](Timeline::Data &data)
+	{
+		auto &tracks = data.tracks;
+		switch(command)
+		{
+		case 11:
+			{
+				Timeline::Track folder;
+				folder.name = mpt::ToCharset(mpt::Charset::UTF8, CString(Lang::Tr(_T("New Folder"))));
+				data.InsertTracks(track, {folder});
+				tracks[track + 1].nested = true;
+			}
+			break;
+		case 12:
+			tracks[track].nested = true;
+			tracks[data.Folder(track)].folded = false;
+			break;
+		case 13:
+			{
+				// Дорожка встаёт сразу за папкой, иначе она забрала бы себе остальные.
+				std::vector<int> order;
+				const int end = static_cast<int>(data.GroupEnd(data.Folder(track)));
+				for(int t = 0; t < static_cast<int>(tracks.size()); t++)
+				{
+					if(t != track)
+						order.push_back(t);
+					if(t == end - 1)
+						order.push_back(track);
+				}
+				tracks[track].nested = false;
+				data.ReorderTracks(order);
+			}
+			break;
+		case 15:
+			for(size_t t = track + 1, end = data.GroupEnd(track); t < end; t++)
+				tracks[t].nested = false;
+			tracks[track].folded = false;
+			break;
+		}
+	});
+	OrderFolders();
+	UpdateScrollBar();
+}
+
+
+// Эффекты папки должны стоять в слотах после эффектов её дорожек: звук идёт только из младшего слота в старший.
+void CTimelineWnd::OrderFolders()
+{
+	for(uint32 track = 0; track < Data().tracks.size(); track++)
+		if(Data().IsFolder(track))
+			PluginChain::MoveAfterInstruments(m_doc, track);
 }
 
 

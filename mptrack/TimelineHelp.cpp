@@ -234,6 +234,7 @@ void CTimelineWnd::ShowHelp()
 		"J: glue the segments into a new sample.  Right-click a segment: split by silence or hits, remove unused audio from the song.\n"
 		"Audio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\n"
 		"Drag a track by its name: move it.  Double-click the name: rename.\n"
+		"Track menu, Folder: volume, pan, M, S and effects of a folder apply to its tracks too.\n"
 		"\n"
 		"Ruler\n"
 		"Drag: loop this part.  Q: loop on or off.  I, O: start and end of the loop at the cursor.  Ctrl+L: loop the selected segments.\n"

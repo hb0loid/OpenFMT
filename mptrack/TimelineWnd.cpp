@@ -238,6 +238,33 @@ double CTimelineWnd::BeatsPerBar() const
 }
 
 
+// Строка дорожки на экране: дорожки свёрнутых папок места не занимают.
+int CTimelineWnd::TrackRow(int track) const
+{
+	int row = track;
+	for(int t = 0; t < std::min(track, static_cast<int>(Data().tracks.size())); t++)
+		row -= Data().IsHidden(t) ? 1 : 0;
+	return row;
+}
+
+
+int CTimelineWnd::RowTrack(int row, const Timeline::Data &data)
+{
+	for(int track = 0; track < static_cast<int>(data.tracks.size()); track++)
+	{
+		if(data.IsHidden(track))
+			row++;
+		if(row <= track)
+			break;
+	}
+	return row;
+}
+
+
+int CTimelineWnd::TrackAt(int y) const { return RowTrack(static_cast<int>(std::floor((y - Tracks().top + m_scrollY) / static_cast<double>(TrackHeight()))), Data()); }
+int CTimelineWnd::TrackRows() const { return TrackRow(TrackCount()); }
+
+
 int CTimelineWnd::TrackCount() const { return std::min(std::max(static_cast<int>(Data().tracks.size()) + 1, 4), static_cast<int>(Timeline::MaxTracks)); }
 
 
@@ -385,7 +412,9 @@ int CTimelineWnd::YNote(int y) const { return std::clamp(static_cast<int>(NOTE_M
 
 CRect CTimelineWnd::ClipRect(const Timeline::Clip &clip) const
 {
-	const int y = Tracks().top + clip.track * TrackHeight() - m_scrollY;
+	if(Data().IsHidden(clip.track))
+		return {};
+	const int y = Tracks().top + TrackRow(clip.track) * TrackHeight() - m_scrollY;
 	const int left = BeatX(clip.start / Beat);
 	return CRect(left, y + 1, std::max(left + 3, BeatX((static_cast<double>(clip.start) + clip.length) / Beat)), y + TrackHeight() - 1);
 }
@@ -569,7 +598,10 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 		for(size_t i = 0; i < tracks.size(); i++)
 		{
 			if(tracks.size() == now.size())
+			{
 				tracks[i].plugin = now[i].plugin;
+				tracks[i].folded = now[i].folded;
+			}
 			else if(tracks[i].plugin && !plugins[tracks[i].plugin - 1].IsValidPlugin())
 				tracks[i].plugin = 0;
 		}
@@ -1567,7 +1599,7 @@ void CTimelineWnd::OnPaint()
 			} else
 			{
 				Timeline::Clip clip2;
-				clip2.track = static_cast<uint16>((m_dragTo.y - tracks.top + m_scrollY) / TrackHeight());
+				clip2.track = static_cast<uint16>(TrackAt(m_dragTo.y));
 				clip2.start = std::max(0, static_cast<int32>(std::floor(XBeat(m_dragTo.x) * Beat / SnapClip())) * SnapClip());
 				clip2.length = Round(BeatsPerBar() * Beat, 1);
 				r = ClipRect(clip2);
@@ -1650,9 +1682,9 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 		};
 		shade(tracks.top, tracks.bottom, false);
 		for(int t = 0; t < TrackCount(); t++)
-			if(TrackSelected(t))
-				shade(tracks.top + t * TrackHeight() - m_scrollY, tracks.top + (t + 1) * TrackHeight() - m_scrollY, true);
-		for(int t = 0; t < TrackCount(); t++)
+			if(TrackSelected(t) && !data.IsHidden(t))
+				shade(tracks.top + TrackRow(t) * TrackHeight() - m_scrollY, tracks.top + (TrackRow(t) + 1) * TrackHeight() - m_scrollY, true);
+		for(int t = 0; t < TrackRows(); t++)
 		{
 			const int y = tracks.top + t * TrackHeight() - m_scrollY;
 			if(y >= tracks.top && y < tracks.bottom)
@@ -1729,6 +1761,18 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				DrawName(dc, name, label, Text);
 			}
 		}
+		// Дорожки свёрнутой папки видны на её строке тонкими полосками.
+		for(const auto &c : data.clips)
+		{
+			if(!data.IsHidden(c.track))
+				continue;
+			const int folder = data.Folder(c.track), count = static_cast<int>(data.GroupEnd(folder)) - folder - 1, index = c.track - folder - 1;
+			const int top = tracks.top + TrackRow(folder) * TrackHeight() - m_scrollY + S(3), all = TrackHeight() - S(6);
+			const int y = top + index * all / count, height = std::max(all / count - 1, 1);
+			CRect r(BeatX(c.start / Beat), y, BeatX((static_cast<double>(c.start) + c.length) / Beat), y + height);
+			if(r.IntersectRect(r, tracks))
+				dc.FillSolidRect(r, Mix(ClipColor(c), Back, data.IsAudible(c.track) && !c.mute ? 60 : 24));
+		}
 		// Сегменты.
 		for(size_t i = 0; i < data.clips.size(); i++)
 		{
@@ -1739,7 +1783,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				continue;
 			Clip inner(dc, CRect(std::max(r.left, tracks.left), std::max(r.top, tracks.top), r.right, std::min(r.bottom, tracks.bottom)));
 			const COLORREF color = ClipColor(c);
-			const bool heard = part.IsGraph() ? !data.tracks[c.track].mute : data.IsAudible(c.track), audible = heard && !c.mute, selected = m_clips.count(i) != 0;
+			const bool heard = part.IsGraph() ? !data.IsMuted(c.track) : data.IsAudible(c.track), audible = heard && !c.mute, selected = m_clips.count(i) != 0;
 			const COLORREF body = Mix(color, Back, audible ? (selected ? 48 : 32) : 14), head = Mix(color, Back, audible ? 72 : 26);
 			Fill(dc, r, body);
 			// Волна, линия графа и ноты
@@ -2095,7 +2139,7 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 
 void CTimelineWnd::ClampScroll()
 {
-	m_scrollY = std::clamp(m_scrollY, 0, std::max(0, TrackCount() * TrackHeight() - static_cast<int>(Tracks().Height())));
+	m_scrollY = std::clamp(m_scrollY, 0, std::max(0, TrackRows() * TrackHeight() - static_cast<int>(Tracks().Height())));
 	m_noteScrollY = std::clamp(m_noteScrollY, 0, MaxNoteScroll());
 	PlaceEffects();
 	UpdateScrollBar();
@@ -2201,7 +2245,9 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			return;
 		if(part == TrackPart::Effects)
 			return ToggleEffects(track);
-		m_dragFromTrack = m_dragTrack = track;
+		if(part == TrackPart::Fold)
+			return FoldTrack(track);
+		m_dragFromTrack = m_dragTrack = m_dragAt = track;
 		if(part == TrackPart::Volume || part == TrackPart::Pan)
 		{
 			if(!EnsureFormat())
@@ -2471,7 +2517,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 	{
 	case Drag::Pan:
 		m_scrollX = m_panX - (point.x - m_dragFrom.x);
-		m_scrollY = std::clamp(m_panY - static_cast<int>(point.y - m_dragFrom.y), 0, std::max(0, TrackCount() * TrackHeight() - static_cast<int>(Tracks().Height())));
+		m_scrollY = std::clamp(m_panY - static_cast<int>(point.y - m_dragFrom.y), 0, std::max(0, TrackRows() * TrackHeight() - static_cast<int>(Tracks().Height())));
 		PlaceEffects();
 		UpdateScrollBar();
 		Redraw();
@@ -2614,7 +2660,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 				m_stuck = -1;
 				int32 dx = std::abs(point.x - m_dragFrom.x) < S(4) ? 0 : SnapShift(moved, {grabbed.start, grabbed.start + grabbed.length}, snap, m_dragCopy ? none : own);
 				const int32 wanted = dx;
-				int dy = static_cast<int>(std::floor((point.y - Tracks().top + m_scrollY) / static_cast<double>(TrackHeight()))) - grabbed.track;
+				int dy = TrackAt(point.y) - grabbed.track;
 				int top = INT_MAX, bottom = 0;
 				for(size_t i : m_clipsBefore)
 				{
@@ -2832,6 +2878,8 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 	// Щелчок без движения ставит туда и курсор, как в монтажных программах.
 	const bool click = std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4) && Data() == m_before;
 	FinishEdit();
+	if(drag == Drag::TrackMove)
+		OrderFolders();
 	if(drag == Drag::MarkMove && click)
 		GoToMark(m_mark);
 	if(click && (drag == Drag::ClipMove || drag == Drag::ClipSelect || drag == Drag::ClipLeft || drag == Drag::ClipRight) && !(flags & (MK_CONTROL | MK_SHIFT)))
@@ -2892,7 +2940,7 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 		return Change([&](Timeline::Data &data) { data.clips[clip].volume = 1.0f; });
 	if(tracks.PtInRect(point) && ClipAt(point) < 0)
 	{
-		const int track = (point.y - tracks.top + m_scrollY) / TrackHeight();
+		const int track = TrackAt(point.y);
 		if(track < TrackCount())
 			CreateClip(track, XBeat(point.x));
 		return;
@@ -2975,7 +3023,7 @@ void CTimelineWnd::OnRButtonUp(UINT, CPoint point)
 		return FadeMenu(spot, point);
 	if(point.y < tracks.top || point.y >= tracks.bottom)
 		return;
-	const int track = (point.y - tracks.top + m_scrollY) / TrackHeight();
+	const int track = TrackAt(point.y);
 	if(const int clip = ClipAt(point); clip >= 0)
 	{
 		if(!m_clips.count(clip))
@@ -3276,7 +3324,7 @@ void CTimelineWnd::PlaceEffects()
 		m_effectsNote = _T("Not through these effects: ") + before + _T(". Click to fix the order.");
 	else if(!shared.IsEmpty())
 		m_effectsNote = _T("Also plays on other tracks, not through these effects: ") + shared;
-	const int width = S(250), y = Tracks().top + m_effectsTrack * TrackHeight() - m_scrollY;
+	const int width = S(250), y = Tracks().top + TrackRow(m_effectsTrack) * TrackHeight() - m_scrollY;
 	const int height = m_effects.FittedHeight(), all = height + (m_effectsNote.IsEmpty() ? 0 : S(36));
 	const int top = std::max(static_cast<int>(Ruler().top), std::min(y, static_cast<int>(Client().bottom) - all));
 	m_effects.SetWindowPos(&CWnd::wndTop, HeaderWidth() + S(2), top, width, height, SWP_NOACTIVATE);
@@ -3388,6 +3436,16 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 		::SetMenuItemInfo(colors, id, FALSE, &info);
 	}
 	menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(colors.m_hMenu), _T("C&olour"));
+	const bool nested = exists && Data().tracks[track].nested, folder = exists && Data().IsFolder(track);
+	CMenu folders;
+	folders.CreatePopupMenu();
+	folders.AppendMenu(MF_STRING | (exists && !nested && !folder && Data().tracks.size() < Timeline::MaxTracks ? 0 : MF_GRAYED), 11, _T("Put into a &New Folder"));
+	folders.AppendMenu(MF_STRING | (exists && track > 0 && !nested && !folder ? 0 : MF_GRAYED), 12, _T("Put into the Folder &Above"));
+	folders.AppendMenu(MF_STRING | (nested ? 0 : MF_GRAYED), 13, _T("&Take out of the Folder"));
+	folders.AppendMenu(MF_SEPARATOR);
+	folders.AppendMenu(MF_STRING | (folder ? 0 : MF_GRAYED) | (folder && Data().tracks[track].folded ? MF_CHECKED : 0), 14, _T("&Collapse"));
+	folders.AppendMenu(MF_STRING | (folder ? 0 : MF_GRAYED), 15, _T("&Ungroup"));
+	menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(folders.m_hMenu), _T("Fold&er"));
 	menu.AppendMenu(MF_STRING | (exists && Data().tracks.size() < Timeline::MaxTracks ? 0 : MF_GRAYED), 10, _T("D&uplicate Track"));
 	menu.AppendMenu(MF_STRING | (exists ? 0 : MF_GRAYED), 4, _T("&Delete Track"));
 	const CPoint at = ScreenPos(point);
@@ -3434,6 +3492,11 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 	case 9: ToggleEffects(track); break;
 	case 3: RenameTrack(track); break;
 	case 10: DuplicateTrack(track); break;
+	case 14: FoldTrack(track); break;
+	case 11:
+	case 12:
+	case 13:
+	case 15: ChangeFolder(track, id); break;
 	case 4:
 		CloseEffects();
 		m_clips.clear();
@@ -3441,6 +3504,9 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 		m_current = -1;
 		Change([&](Timeline::Data &d)
 		{
+			// Без папки её дорожки остаются сами по себе.
+			for(size_t t = track + 1, end = d.GroupEnd(track); t < end; t++)
+				d.tracks[t].nested = false;
 			d.tracks.erase(d.tracks.begin() + track);
 			d.RemapTargets(&Timeline::Target::IsTrack, [track](uint16 index) { return index == track ? -1 : index > track ? index - 1 : static_cast<int>(index); });
 			d.clips.erase(std::remove_if(d.clips.begin(), d.clips.end(), [&](const auto &c) { return c.track == track; }), d.clips.end());
@@ -4517,7 +4583,7 @@ CTimelineWnd::FadeSpot CTimelineWnd::FadeAt(CPoint point) const
 	const bool editor = IsAudio() && GraphArea().PtInRect(point);
 	if(!editor && !tracks.PtInRect(point))
 		return {};
-	const int track = (point.y - tracks.top + m_scrollY) / TrackHeight();
+	const int track = TrackAt(point.y);
 	const double time = editor ? clips[m_current].start + XNote(point.x) : XBeat(point.x) * Beat;
 	// Узкому фейду — ещё пара точек по бокам.
 	const double extra = S(3) / (editor ? m_notePxPerBeat : m_pxPerBeat) * Beat;
@@ -4760,7 +4826,7 @@ void CTimelineWnd::OnDropFiles(HDROP drop)
 	if(m_drag != Drag::None || !tracks.PtInRect(point))
 		return;
 	GetTopLevelParent()->SetForegroundWindow();
-	AddAudioFiles((point.y - tracks.top + m_scrollY) / TrackHeight(), XBeat(point.x), files);
+	AddAudioFiles(TrackAt(point.y), XBeat(point.x), files);
 }
 
 
@@ -4782,7 +4848,7 @@ LRESULT CTimelineWnd::OnDragonDropping(WPARAM drop, LPARAM lParam)
 	const CRect tracks = Tracks();
 	if(m_drag != Drag::None || !tracks.PtInRect(point))
 		return FALSE;
-	const int track = (point.y - tracks.top + m_scrollY) / TrackHeight();
+	const int track = TrackAt(point.y);
 	const double beat = XBeat(point.x);
 	if(pattern)
 	{
@@ -5237,7 +5303,7 @@ void CTimelineWnd::CreatePattern(int track, double beat, PATTERNINDEX pat)
 int CTimelineWnd::BlockTrack(CPoint point) const
 {
 	const CRect tracks = Tracks();
-	const int track = tracks.PtInRect(point) ? (point.y - tracks.top + m_scrollY) / TrackHeight() : -1;
+	const int track = tracks.PtInRect(point) ? TrackAt(point.y) : -1;
 	return track < TrackCount() && !m_doc.GetSoundFile().m_famiTracker ? track : -1;
 }
 

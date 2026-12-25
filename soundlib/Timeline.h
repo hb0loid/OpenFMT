@@ -263,8 +263,10 @@ struct Track
 	float volume = 1.0f;   // 0..MaxTrackVolume
 	float pan = 0.0f;      // -1..1
 	uint32 color = 0;      // 0x01BBGGRR; 0 — у сегментов цвет их инструментов
+	bool nested = false;   // лежит в папке: ближайшей невложенной дорожке выше
+	bool folded = false;   // папка свёрнута; это лишь вид, правкой не считается
 
-	bool operator==(const Track &o) const { return color == o.color && name == o.name && mute == o.mute && solo == o.solo && plugin == o.plugin && volume == o.volume && pan == o.pan; }
+	bool operator==(const Track &o) const { return color == o.color && nested == o.nested && name == o.name && mute == o.mute && solo == o.solo && plugin == o.plugin && volume == o.volume && pan == o.pan; }
 };
 
 inline constexpr float MaxTrackVolume = 2.0f;
@@ -320,6 +322,22 @@ struct Data
 
 	bool Empty() const { return tracks.empty() && parts.empty() && clips.empty() && markers.empty() && !song.free; }
 	bool IsAudible(size_t track) const;
+	// Папка дорожки или -1.
+	int Folder(size_t track) const;
+	bool IsFolder(size_t track) const { return track + 1 < tracks.size() && !tracks[track].nested && tracks[track + 1].nested; }
+	// Конец папки вместе с вложенными дорожками; у обычной дорожки — следующая за ней.
+	size_t GroupEnd(size_t track) const;
+	bool IsMuted(size_t track) const;
+	bool IsHidden(size_t track) const { const int folder = Folder(track); return folder >= 0 && tracks[folder].folded; }
+	// Сама ли это дорожка или её папка.
+	bool IsWithin(size_t track, size_t outer) const { return track == outer || (track < tracks.size() && Folder(track) == static_cast<int>(outer)); }
+	// Громкость и панорама вместе с папкой.
+	std::pair<float, float> Gain(size_t track) const;
+	// Первый эффект, в который идёт звук дорожки: свой или папки.
+	PLUGINDEX EffectStart(size_t track) const;
+	// Новый порядок дорожек: на каком месте какая из прежних.
+	void ReorderTracks(const std::vector<int> &order);
+	void InsertTracks(size_t at, const std::vector<Track> &added);
 	bool UsesInstrument(INSTRUMENTINDEX instr) const;
 	// Конец последнего звучащего сегмента, тики.
 	int32 LastEnd() const;

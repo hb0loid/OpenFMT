@@ -43,7 +43,7 @@ public:
 protected:
 	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
-	enum class TrackPart { None, Name, Effects, Mute, Solo, Volume, Pan };
+	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Pan };
 	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolRuler, ToolRipple };
 	struct Tool
 	{
@@ -157,7 +157,7 @@ protected:
 	int m_bendNote = 0, m_bendPoint = -1;
 	Timeline::Bend m_bendNow;
 	bool m_noteWasThere = false;
-	int m_dragFromTrack = 0, m_dragTrack = 0;
+	int m_dragFromTrack = 0, m_dragTrack = 0, m_dragAt = 0;
 
 	// Предпрослушивание
 	uint8 m_heardNote = NOTE_NONE;
@@ -217,6 +217,10 @@ protected:
 	static int32 Round(double ticks, int32 step);
 	double BeatsPerBar() const;
 	int TrackCount() const;
+	int TrackRows() const;
+	int TrackRow(int track) const;
+	int TrackAt(int y) const;
+	static int RowTrack(int row, const Timeline::Data &data);
 	CString InstrumentName(INSTRUMENTINDEX ins) const;
 	CString InstrumentKind(INSTRUMENTINDEX ins) const;
 	SAMPLEINDEX InstrumentSample(INSTRUMENTINDEX ins) const;
@@ -394,6 +398,9 @@ protected:
 	void JumpToEdge(bool forward);
 	void ZoomToSelection();
 	void DuplicateTrack(int track);
+	void FoldTrack(int track);
+	void ChangeFolder(int track, int command);
+	void OrderFolders();
 	void AlignClips();
 	bool CanGlue() const;
 	void GlueClips();

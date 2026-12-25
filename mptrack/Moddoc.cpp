@@ -1807,7 +1807,7 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 	// Instrument mode
 	std::vector<bool> instrMuteState;
 	std::vector<uint32> timelineTracks;
-	std::vector<bool> timelineSolo;
+	std::vector<bool> timelineSolo, timelineMute;
 
 	// CHN_SYNCMUTE is used with formats where CHN_MUTE would stop processing global effects and could thus mess synchronization between exported channels
 	const ChannelFlags muteFlag = m_SndFile.m_playBehaviour[kST3NoMutedChannels] ? CHN_SYNCMUTE : CHN_MUTE;
@@ -1826,6 +1826,7 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 		for(uint32 track = 0; track < timeline.tracks.size(); track++)
 		{
 			timelineSolo.push_back(timeline.tracks[track].solo);
+			timelineMute.push_back(timeline.tracks[track].mute);
 			if(timeline.IsAudible(track) && std::any_of(timeline.clips.begin(), timeline.clips.end(), [&](const auto &clip) { return clip.track == track && !clip.mute && !timeline.parts[clip.part].IsGraph(); }))
 				timelineTracks.push_back(track);
 		}
@@ -1919,7 +1920,11 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 					{
 						CriticalSection cs;
 						for(uint32 t = 0; t < m_SndFile.m_timeline.tracks.size(); t++)
+						{
 							m_SndFile.m_timeline.tracks[t].solo = (t == track);
+							// Вложенные дорожки звучат в своих файлах, а не в файле папки.
+							m_SndFile.m_timeline.tracks[t].mute = timelineMute[t] || m_SndFile.m_timeline.Folder(t) == static_cast<int>(track);
+						}
 					}
 					const mpt::ustring name = mpt::ToUnicode(mpt::Charset::UTF8, m_SndFile.m_timeline.tracks[track].name);
 					fileNameAdd += MPT_UFORMAT("-timeline{}")(mpt::ufmt::dec0<2>(track + 1));
@@ -2087,7 +2092,10 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 		{
 			CriticalSection cs;
 			for(size_t t = 0; t < std::min(timelineSolo.size(), m_SndFile.m_timeline.tracks.size()); t++)
+			{
 				m_SndFile.m_timeline.tracks[t].solo = timelineSolo[t];
+				m_SndFile.m_timeline.tracks[t].mute = timelineMute[t];
+			}
 		}
 		for(CHANNELINDEX i = 0; i < m_SndFile.GetNumChannels(); i++)
 		{

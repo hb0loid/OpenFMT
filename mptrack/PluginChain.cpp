@@ -227,8 +227,11 @@ bool PluginChain::Append(CModDoc &doc, ChainTarget target, CWnd *parent)
 		if(target.kind == ChainTarget::Track && chain.empty())
 		{
 			for(const auto &p : sndFile.TimelinePlugins())
-				if(p.track == target.index && p.last < FirstMaster(sndFile))
+				if(sndFile.m_timeline.IsWithin(p.track, target.index) && p.last < FirstMaster(sndFile))
 					from = std::max(from, static_cast<PLUGINDEX>(p.last + 1));
+			for(size_t t = target.index + 1; t < sndFile.m_timeline.GroupEnd(target.index); t++)
+				if(const PLUGINDEX last = sndFile.LastTrackEffect(t); last < FirstMaster(sndFile))
+					from = std::max(from, static_cast<PLUGINDEX>(last + 1));
 		}
 		to = FirstMaster(sndFile);
 	}
@@ -253,6 +256,9 @@ bool PluginChain::Append(CModDoc &doc, ChainTarget target, CWnd *parent)
 		else
 			sndFile.m_MixPlugins[chain.back()].SetOutputPlugin(slot);
 	}
+	if(target.kind == ChainTarget::Track)
+		if(const int folder = sndFile.m_timeline.Folder(target.index); folder >= 0)
+			MoveAfterInstruments(doc, folder);
 	Changed(doc, slot);
 	return true;
 }
@@ -345,13 +351,18 @@ std::vector<PluginChain::Missed> PluginChain::MissedByTrack(const CSoundFile &sn
 	if(Start(sndFile, ChainTarget::ForTrack(track)) == PLUGINDEX_INVALID)
 		return missed;
 	const auto plugins = sndFile.TimelinePlugins();
-	const PLUGINDEX effect = sndFile.m_timeline.tracks[track].plugin;
+	const auto &timeline = sndFile.m_timeline;
+	const PLUGINDEX effect = timeline.tracks[track].plugin;
+	// Эффекты вложенных дорожек тоже должны стоять раньше эффектов папки.
+	for(size_t t = track + 1; t < timeline.GroupEnd(track); t++)
+		if(const PLUGINDEX last = sndFile.LastTrackEffect(t); last < MAX_MIXPLUGINS && effect <= last + 1)
+			missed.push_back({last, false});
 	for(const auto &p : plugins)
 	{
-		if(p.track != track)
+		if(p.track != track && (timeline.Folder(p.track) != static_cast<int>(track) || timeline.tracks[p.track].plugin))
 			continue;
 		const bool blocked = sndFile.m_MixPlugins[p.last].IsMasterEffect()
-			|| std::any_of(plugins.begin(), plugins.end(), [&](const auto &o) { return o.last == p.last && sndFile.m_timeline.tracks[o.track].plugin != effect; });
+			|| std::any_of(plugins.begin(), plugins.end(), [&](const auto &o) { return o.last == p.last && timeline.EffectStart(o.track) != effect; });
 		if(blocked || effect <= p.last + 1)
 			missed.push_back({blocked ? p.instrument : p.last, blocked});
 	}

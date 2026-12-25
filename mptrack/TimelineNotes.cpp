@@ -613,7 +613,7 @@ void CTimelineWnd::DropPalette(CPoint point)
 		return AddDrums(static_cast<INSTRUMENTINDEX>(m_dragItem));
 	if(!tracks.PtInRect(point))
 		return;
-	DropInstrument((point.y - tracks.top + m_scrollY) / TrackHeight(), point, m_dragItem, m_paletteTab == 1);
+	DropInstrument(TrackAt(point.y), point, m_dragItem, m_paletteTab == 1);
 }
 
 
@@ -673,18 +673,23 @@ void CTimelineWnd::PaletteMenu(CPoint point)
 
 CRect CTimelineWnd::TrackRect(int track, TrackPart part) const
 {
-	const int all = TrackHeight(), y = Tracks().top + track * all - m_scrollY, right = HeaderWidth();
+	if(Data().IsHidden(track))
+		return {};
+	const int all = TrackHeight(), y = Tracks().top + TrackRow(track) * all - m_scrollY, right = HeaderWidth();
+	const bool folder = Data().IsFolder(track);
+	const int left = Data().Folder(track) >= 0 ? S(20) : S(10);
 	// На низкой дорожке кнопки стоят посередине, а громкость и панорама не помещаются.
 	const int row = all >= S(46) ? y + S(5) : y + (all - S(18)) / 2;
 	if(all < S(46) && (part == TrackPart::Volume || part == TrackPart::Pan))
 		return {};
 	switch(part)
 	{
-	case TrackPart::Name: return CRect(S(10), row - S(2), right - S(74), row + S(20));
+	case TrackPart::Name: return CRect(folder ? S(23) : left, row - S(2), right - S(74), row + S(20));
+	case TrackPart::Fold: return folder ? CRect(S(5), row, S(22), row + S(18)) : CRect();
 	case TrackPart::Effects: return CRect(right - S(70), row, right - S(49), row + S(18));
 	case TrackPart::Mute: return CRect(right - S(47), row, right - S(27), row + S(18));
 	case TrackPart::Solo: return CRect(right - S(25), row, right - S(5), row + S(18));
-	case TrackPart::Volume: return CRect(S(10), y + S(27), S(122), y + S(41));
+	case TrackPart::Volume: return CRect(left, y + S(27), S(122), y + S(41));
 	case TrackPart::Pan: return CRect(S(128), y + S(27), right - S(5), y + S(41));
 	default: return CRect(0, y, right, y + all);
 	}
@@ -697,10 +702,10 @@ CTimelineWnd::TrackPart CTimelineWnd::TrackHit(CPoint point, int &track) const
 	track = -1;
 	if(point.x < 0 || point.x >= tracks.left || point.y < tracks.top || point.y >= tracks.bottom)
 		return TrackPart::None;
-	track = (point.y - tracks.top + m_scrollY) / TrackHeight();
+	track = TrackAt(point.y);
 	if(track >= TrackCount())
 		return TrackPart::None;
-	for(const auto part : {TrackPart::Effects, TrackPart::Mute, TrackPart::Solo, TrackPart::Volume, TrackPart::Pan})
+	for(const auto part : {TrackPart::Fold, TrackPart::Effects, TrackPart::Mute, TrackPart::Solo, TrackPart::Volume, TrackPart::Pan})
 		if(TrackRect(track, part).PtInRect(point))
 			return part;
 	return TrackPart::Name;
@@ -778,7 +783,17 @@ void CTimelineWnd::UpdateLevels()
 	for(size_t t = 0; t < m_levels.size(); t++)
 	{
 		const auto before = m_levels[t], peaksBefore = m_levelPeaks[t];
-		const auto peak = playing ? main->GetChannelScopes().TrackPeak(static_cast<uint32>(t), heard) : std::array<float, 2>{};
+		const auto peak = [&]
+		{
+			std::array<float, 2> level{};
+			// Эффекты папки слышат и вложенные дорожки, а без эффектов её уровень — громчайшая из них.
+			for(size_t i = t; playing && i < (Data().tracks[t].plugin ? t + 1 : Data().GroupEnd(t)); i++)
+			{
+				const auto one = main->GetChannelScopes().TrackPeak(static_cast<uint32>(i), heard);
+				level = {std::max(level[0], one[0]), std::max(level[1], one[1])};
+			}
+			return level;
+		}();
 		for(size_t side = 0; side < 2; side++)
 		{
 			const float now = std::clamp(20.0f * std::log10(std::max(peak[side], 1e-6f)), Lowest, 6.0f);
@@ -850,23 +865,42 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 				continue;
 			const bool exists = t < static_cast<int>(data.tracks.size());
 			const Timeline::Track track = exists ? data.tracks[t] : Timeline::Track{};
-			const bool moving = m_drag == Drag::TrackMove && m_dragTrack == t && m_dragTrack != m_dragFromTrack;
+			const bool moving = m_drag == Drag::TrackMove && m_dragAt == t && m_dragAt != m_dragFromTrack;
+			const int folder = data.Folder(t);
 			if(moving)
 				dc.FillSolidRect(all, RGB(50, 56, 68));
 			else if(TrackSelected(t))
 				dc.FillSolidRect(all, RGB(41, 45, 54));
+			else if(folder >= 0)
+				dc.FillSolidRect(all, RGB(28, 30, 36));
+			// Вложенную дорожку слева обводит полоса её папки.
+			const int strip = folder >= 0 ? S(10) : 0;
+			if(folder >= 0 || data.IsFolder(t))
+			{
+				const uint32 color = data.tracks[folder >= 0 ? folder : t].color;
+				dc.FillSolidRect(0, all.top + (folder >= 0 ? 0 : 1), S(4), all.Height() - 1, color ? color & 0xFFFFFF : RGB(84, 92, 110));
+			}
 			// Полоска — цвет дорожки, а без него — первого сегмента.
 			if(track.color)
-				dc.FillSolidRect(0, all.top + 1, S(4), all.Height() - 2, track.color & 0xFFFFFF);
+				dc.FillSolidRect(strip, all.top + 1, S(4), all.Height() - 2, track.color & 0xFFFFFF);
 			for(const auto &c : data.clips)
 			{
-				if(!track.color && c.track == t)
+				if(!track.color && c.track == t && !data.IsFolder(t))
 				{
-					dc.FillSolidRect(0, all.top + 1, S(4), all.Height() - 2, ClipColor(c));
+					dc.FillSolidRect(strip, all.top + 1, S(4), all.Height() - 2, ClipColor(c));
 					break;
 				}
 			}
 			DrawName(dc, TrackName(t), TrackRect(t, TrackPart::Name), exists ? Text : Dim);
+			if(const CRect fold = TrackRect(t, TrackPart::Fold); !fold.IsRectEmpty())
+			{
+				const float x = static_cast<float>(fold.CenterPoint().x), y = static_cast<float>(fold.CenterPoint().y), a = static_cast<float>(S(4)), b = a * 0.6f;
+				const Gdiplus::PointF down[] = {{x - a, y - b}, {x + a, y - b}, {x, y + b}}, right[] = {{x - b, y - a}, {x + b, y}, {x - b, y + a}};
+				Gdiplus::Graphics g(dc.m_hDC);
+				g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+				Gdiplus::SolidBrush brush(Gdiplus::Color(255, 176, 184, 200));
+				g.FillPolygon(&brush, track.folded ? right : down, 3);
+			}
 			const auto button = [&](TrackPart part, const TCHAR *text, COLORREF color)
 			{
 				const CRect r = TrackRect(t, part);
@@ -949,24 +983,43 @@ void CTimelineWnd::DragTrackValue(CPoint point)
 void CTimelineWnd::DragTrackMove(CPoint point)
 {
 	const int from = m_dragFromTrack;
-	const int to = std::clamp((static_cast<int>(point.y - Tracks().top) + m_scrollY) / TrackHeight(), 0, TrackCount() - 1);
+	const int to = std::clamp(RowTrack((static_cast<int>(point.y - Tracks().top) + m_scrollY) / TrackHeight(), m_before), 0, TrackCount() - 1);
 	if(to == m_dragTrack || std::abs(point.y - m_dragFrom.y) < S(4))
 		return;
 	m_dragTrack = to;
+	m_dragAt = from;
 	Live([&](Timeline::Data &data)
 	{
 		if(from == to)
 			return;
 		EnsureTracks(data, std::max(from, to) + 1);
-		const auto moved = [&](int t) { return t == from ? to : from < to ? (t > from && t <= to ? t - 1 : t) : (t >= to && t < from ? t + 1 : t); };
 		auto &tracks = data.tracks;
-		if(from < to)
-			std::rotate(tracks.begin() + from, tracks.begin() + from + 1, tracks.begin() + to + 1);
-		else
-			std::rotate(tracks.begin() + to, tracks.begin() + from, tracks.begin() + from + 1);
-		data.RemapTargets(&Timeline::Target::IsTrack, [&](uint16 index) { return moved(index); });
-		for(auto &clip : data.clips)
-			clip.track = static_cast<uint16>(moved(clip.track));
+		const int count = static_cast<int>(data.GroupEnd(from)) - from, folder = data.Folder(from);
+		if(to >= from && to < from + count)
+			return;
+		// Свёрнутую папку перешагивают целиком.
+		const int over = from < to && tracks[to].folded ? static_cast<int>(data.GroupEnd(to)) - 1 : to;
+		std::vector<int> order;
+		for(int t = 0; t < static_cast<int>(tracks.size()); t++)
+			if(t < from || t >= from + count)
+				order.push_back(t);
+		int at = from < to ? over - count + 1 : to;
+		const auto nested = [&](int i) { return i < static_cast<int>(order.size()) && tracks[order[i]].nested; };
+		if(count > 1)
+		{
+			// Папка в папку не ложится.
+			while(nested(at))
+				at++;
+		} else
+		{
+			// Между дорожками папки — значит в неё; под последней остаётся только та, что уже была внутри.
+			const int above = at > 0 ? order[at - 1] : -1;
+			tracks[from].nested = nested(at) || (folder >= 0 && above >= 0 && data.IsWithin(above, folder));
+		}
+		for(int i = 0; i < count; i++)
+			order.insert(order.begin() + at + i, from + i);
+		m_dragAt = at;
+		data.ReorderTracks(order);
 	});
 }
 
@@ -2441,9 +2494,9 @@ void CTimelineWnd::PatternToNotes()
 					continue;
 				Timeline::Track track;
 				track.name = settings.szName.empty() ? mpt::ToCharset(mpt::Charset::UTF8, MPT_UFORMAT("Channel {}")(chn + 1)) : mpt::ToCharset(mpt::Charset::UTF8, sndFile.GetCharsetInternal(), std::string(settings.szName));
-				track.volume = std::clamp(settings.nVolume / 64.0f, 0.0f, 1.0f) * data.tracks[from].volume;
-				track.pan = data.tracks[from].pan;
-				track.mute = settings.dwFlags[CHN_MUTE] || data.tracks[from].mute;
+				track.volume = std::clamp(settings.nVolume / 64.0f, 0.0f, 1.0f) * data.Gain(from).first;
+				track.pan = data.Gain(from).second;
+				track.mute = settings.dwFlags[CHN_MUTE] || data.IsMuted(from);
 				data.tracks.push_back(track);
 			}
 			done.insert(done.end(), clips.begin(), clips.end());

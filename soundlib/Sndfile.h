@@ -723,6 +723,7 @@ public:
 	// all — и те, чья цепочка сама приходит в эффекты дорожки.
 	std::vector<TrackPlugin> TimelinePlugins(bool all = false) const;
 	// Слот эффекта дорожки (с единицы), в который идёт выход этого слота; 0 — обычный путь.
+	PLUGINDEX LastTrackEffect(size_t track) const;
 	PLUGINDEX TimelineOutput(PLUGINDEX slot) const { return slot < m_timelineOutputs.size() ? m_timelineOutputs[slot] : PLUGINDEX(0); }
 	void UpdateTimelineOutputs();
 	void TimelineOutputsChanged() { m_timelineOutputsIn = 0; }

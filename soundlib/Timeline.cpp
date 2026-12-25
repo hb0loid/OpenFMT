@@ -54,9 +54,86 @@ namespace Timeline
 
 bool Data::IsAudible(size_t track) const
 {
-	if(track >= tracks.size() || tracks[track].mute)
+	if(track >= tracks.size() || IsMuted(track))
 		return false;
-	return tracks[track].solo || std::none_of(tracks.begin(), tracks.end(), [](const Track &t) { return t.solo; });
+	if(std::none_of(tracks.begin(), tracks.end(), [](const Track &t) { return t.solo; }))
+		return true;
+	const int folder = Folder(track);
+	return tracks[track].solo || (folder >= 0 && tracks[folder].solo);
+}
+
+
+int Data::Folder(size_t track) const
+{
+	if(track >= tracks.size() || !tracks[track].nested)
+		return -1;
+	while(track > 0)
+		if(!tracks[--track].nested)
+			return static_cast<int>(track);
+	return -1;
+}
+
+
+size_t Data::GroupEnd(size_t track) const
+{
+	size_t end = track + 1;
+	if(IsFolder(track))
+		while(end < tracks.size() && tracks[end].nested)
+			end++;
+	return end;
+}
+
+
+bool Data::IsMuted(size_t track) const
+{
+	const int folder = Folder(track);
+	return tracks[track].mute || (folder >= 0 && tracks[folder].mute);
+}
+
+
+std::pair<float, float> Data::Gain(size_t track) const
+{
+	std::pair<float, float> gain{tracks[track].volume, tracks[track].pan};
+	if(const int folder = Folder(track); folder >= 0)
+	{
+		gain.first *= tracks[folder].volume;
+		gain.second = std::clamp(gain.second + tracks[folder].pan, -1.0f, 1.0f);
+	}
+	return gain;
+}
+
+
+PLUGINDEX Data::EffectStart(size_t track) const
+{
+	const int folder = Folder(track);
+	return (tracks[track].plugin || folder < 0) ? tracks[track].plugin : tracks[folder].plugin;
+}
+
+
+void Data::ReorderTracks(const std::vector<int> &order)
+{
+	std::vector<Track> sorted;
+	std::vector<int> place(tracks.size());
+	for(const int from : order)
+	{
+		place[from] = static_cast<int>(sorted.size());
+		sorted.push_back(tracks[from]);
+	}
+	tracks = std::move(sorted);
+	RemapTargets(&Target::IsTrack, [&](uint16 index) { return index < place.size() ? place[index] : static_cast<int>(index); });
+	for(Clip &clip : clips)
+		clip.track = static_cast<uint16>(place[clip.track]);
+}
+
+
+void Data::InsertTracks(size_t at, const std::vector<Track> &added)
+{
+	at = std::min(at, tracks.size());
+	tracks.insert(tracks.begin() + at, added.begin(), added.end());
+	RemapTargets(&Target::IsTrack, [&](uint16 index) { return static_cast<int>(index >= at ? index + added.size() : index); });
+	for(Clip &clip : clips)
+		if(clip.track >= at)
+			clip.track = static_cast<uint16>(clip.track + added.size());
 }
 
 
@@ -782,7 +859,7 @@ const Clip *Data::GraphAt(const Target &target, double time) const
 	const Clip *found = nullptr;
 	for(const Clip &clip : clips)
 	{
-		if(clip.start <= time && parts[clip.part].target == target && !clip.mute && !tracks[clip.track].mute && !parts[clip.part].points.empty()
+		if(clip.start <= time && parts[clip.part].target == target && !clip.mute && !IsMuted(clip.track) && !parts[clip.part].points.empty()
 			&& (!found || clip.start >= found->start))
 			found = &clip;
 	}
@@ -816,6 +893,8 @@ void Data::Normalize()
 	constexpr int32 maxTime = int32_max / 4;
 	if(tracks.size() > MaxTracks)
 		tracks.resize(MaxTracks);
+	if(!tracks.empty())
+		tracks[0].nested = false;
 	for(Track &track : tracks)
 		if(track.plugin > MAX_MIXPLUGINS)
 			track.plugin = 0;
@@ -1014,7 +1093,7 @@ void Write(std::ostream &f, const Data &data)
 	for(const Track &track : data.tracks)
 	{
 		std::ostringstream r;
-		mpt::IO::WriteIntLE<uint8>(r, (track.mute ? 1 : 0) | (track.solo ? 2 : 0));
+		mpt::IO::WriteIntLE<uint8>(r, (track.mute ? 1 : 0) | (track.solo ? 2 : 0) | (track.nested ? 4 : 0) | (track.folded ? 8 : 0));
 		WriteText(r, track.name);
 		mpt::IO::WriteIntLE<uint16>(r, track.plugin);
 		if(track.volume != 1.0f || track.pan != 0.0f || track.color)
@@ -1190,6 +1269,8 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 		const uint8 flags = r.ReadUint8();
 		track.mute = (flags & 1) != 0;
 		track.solo = (flags & 2) != 0;
+		track.nested = (flags & 4) != 0;
+		track.folded = (flags & 8) != 0;
 		track.name = ReadText(r);
 		if(r.CanRead(2))
 			track.plugin = r.ReadUint16LE();
@@ -2477,15 +2558,14 @@ void CSoundFile::UpdateTimelinePluginGain()
 		float volume = 1.0f, pan = 0.0f;
 		if(const uint16 own = m_timelineSynthTrack[i]; own && own <= m_timeline.tracks.size())
 		{
-			volume = m_timeline.tracks[own - 1].volume;
-			pan = m_timeline.tracks[own - 1].pan;
+			std::tie(volume, pan) = m_timeline.Gain(own - 1);
 		}
 		for(const auto &graph : m_timelineGraphs)
 		{
 			const auto &t = graph.target;
 			const bool instrument = (t.type == Type::InstrumentVolume || t.type == Type::InstrumentPan) && t.index >= 1 && t.index <= GetNumInstruments()
 				&& Instruments[t.index] && Instruments[t.index]->nMixPlug == i + 1 && plugin->IsInstrument();
-			const bool track = t.IsTrack() && m_timelineSynthTrack[i] == t.index + 1;
+			const bool track = t.IsTrack() && m_timelineSynthTrack[i] && m_timeline.IsWithin(m_timelineSynthTrack[i] - 1, t.index);
 			if(instrument || track || (t.index == i && (t.type == Type::PluginVolume || t.type == Type::PluginPan)))
 			{
 				if(t.type == Type::PluginVolume || t.type == Type::InstrumentVolume || t.type == Type::TrackVolume)
@@ -2601,10 +2681,10 @@ void CSoundFile::ApplyTimelineGraphs(ModChannel &chn, CHANNELINDEX nChn, int &vo
 	float gain = chn.timelineGain;
 	if(chn.timelineTrack && chn.timelineTrack <= m_timeline.tracks.size())
 	{
-		const auto &track = m_timeline.tracks[chn.timelineTrack - 1];
-		gain *= track.volume;
-		if(track.pan != 0.0f)
-			chn.nRealPan = std::clamp(chn.nRealPan + static_cast<int32>(std::lround(track.pan * 128.0f)), int32(0), int32(256));
+		const auto [volume, pan] = m_timeline.Gain(chn.timelineTrack - 1);
+		gain *= volume;
+		if(pan != 0.0f)
+			chn.nRealPan = std::clamp(chn.nRealPan + static_cast<int32>(std::lround(pan * 128.0f)), int32(0), int32(256));
 	}
 	for(const auto &graph : m_timelineGraphs)
 	{
@@ -2615,7 +2695,7 @@ void CSoundFile::ApplyTimelineGraphs(ModChannel &chn, CHANNELINDEX nChn, int &vo
 				continue;
 		} else if(target.IsTrack())
 		{
-			if(chn.timelineTrack != target.index + 1)
+			if(!chn.timelineTrack || !m_timeline.IsWithin(chn.timelineTrack - 1, target.index))
 				continue;
 		} else if(target.type != Type::InstrumentVolume && target.type != Type::InstrumentPan)
 		{
@@ -2661,11 +2741,11 @@ std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins(bool all) const
 		for(PLUGINDEX next = m_MixPlugins[last].GetOutputPlugin(); next > last && next < MAX_MIXPLUGINS && m_MixPlugins[next].pMixPlugin; next = m_MixPlugins[last].GetOutputPlugin())
 		{
 			// Цепочка инструмента и так приходит в эффекты дорожки.
-			if(!all && next + 1 == m_timeline.tracks[track].plugin)
+			if(!all && next + 1 == m_timeline.EffectStart(track))
 				return;
 			last = next;
 		}
-		if(all || last + 1 != m_timeline.tracks[track].plugin)
+		if(all || last + 1 != m_timeline.EffectStart(track))
 			plugins.push_back({track, static_cast<PLUGINDEX>(first - 1), last});
 	};
 	std::set<std::pair<uint16, uint16>> patterns;
@@ -2739,17 +2819,24 @@ void CSoundFile::UpdateTimelineOutputs()
 		{
 			if(!m_MixPlugins[p.instrument].pMixPlugin->IsInstrument())
 				continue;
-			if(synthTrack[p.instrument])
-				shared.set(p.instrument);
-			synthTrack[p.instrument] = static_cast<uint16>(p.track + 1);
+			uint16 track = static_cast<uint16>(p.track + 1);
+			if(const uint16 other = synthTrack[p.instrument]; other && other != track)
+			{
+				// Синт на нескольких дорожках одной папки слушается самой папки.
+				const auto root = [&](uint16 t) { const int folder = m_timeline.Folder(t - 1); return static_cast<uint16>(folder >= 0 ? folder + 1 : t); };
+				if(root(other) != root(track))
+					shared.set(p.instrument);
+				track = root(track);
+			}
+			synthTrack[p.instrument] = track;
 		}
 		for(PLUGINDEX i = 0; i < MAX_MIXPLUGINS; i++)
 			if(shared[i])
 				synthTrack[i] = 0;
 	}
 	std::vector<std::pair<float, float>> gains;
-	for(const auto &track : m_timeline.tracks)
-		gains.emplace_back(track.volume, track.pan);
+	for(size_t t = 0; t < m_timeline.tracks.size(); t++)
+		gains.push_back(m_timeline.Gain(t));
 	m_timelineTrackGain = std::any_of(gains.begin(), gains.end(), [](const auto &g) { return g != std::pair{1.0f, 0.0f}; });
 	if(synthTrack != m_timelineSynthTrack || gains != m_timelineGains)
 	{
@@ -2762,12 +2849,41 @@ void CSoundFile::UpdateTimelineOutputs()
 	const auto plugins = TimelinePlugins();
 	for(const auto &p : plugins)
 	{
-		const PLUGINDEX effect = m_timeline.tracks[p.track].plugin;
+		const PLUGINDEX effect = m_timeline.EffectStart(p.track);
 		// Звук идёт только из младшего слота в старший, мастер-эффект играет всю песню.
 		if(effect > p.last + 1 && effect <= MAX_MIXPLUGINS && m_MixPlugins[effect - 1].pMixPlugin && !m_MixPlugins[p.last].IsMasterEffect()
-			&& std::all_of(plugins.begin(), plugins.end(), [&](const auto &o) { return o.last != p.last || m_timeline.tracks[o.track].plugin == effect; }))
+			&& std::all_of(plugins.begin(), plugins.end(), [&](const auto &o) { return o.last != p.last || m_timeline.EffectStart(o.track) == effect; }))
 			m_timelineOutputs[p.last] = effect;
 	}
+	// Эффекты вложенной дорожки идут в эффекты её папки.
+	for(size_t t = 0; t < m_timeline.tracks.size(); t++)
+	{
+		const int folder = m_timeline.Folder(t);
+		const PLUGINDEX effect = folder >= 0 ? m_timeline.tracks[folder].plugin : PLUGINDEX(0), last = LastTrackEffect(t);
+		if(last < MAX_MIXPLUGINS && effect > last + 1 && effect <= MAX_MIXPLUGINS && m_MixPlugins[effect - 1].pMixPlugin && !m_MixPlugins[last].IsMasterEffect())
+			m_timelineOutputs[last] = effect;
+	}
+}
+
+
+// Последний слот собственных эффектов дорожки. Цепочка, которая сама приходит в эффекты папки, не в счёт.
+PLUGINDEX CSoundFile::LastTrackEffect(size_t track) const
+{
+	const PLUGINDEX first = m_timeline.tracks[track].plugin;
+	if(first < 1 || first > MAX_MIXPLUGINS || !m_MixPlugins[first - 1].pMixPlugin)
+		return PLUGINDEX_INVALID;
+	const int folder = m_timeline.Folder(track);
+	const PLUGINDEX outer = folder >= 0 ? m_timeline.tracks[folder].plugin : PLUGINDEX(0);
+	PLUGINDEX last = first - 1;
+	for(PLUGINDEX next = last; next >= last && next < MAX_MIXPLUGINS && m_MixPlugins[next].pMixPlugin; next = m_MixPlugins[last].GetOutputPlugin())
+	{
+		if(next + 1 == outer)
+			return PLUGINDEX_INVALID;
+		if(next == last && next != first - 1)
+			break;
+		last = next;
+	}
+	return last;
 }
 
 
