@@ -1264,7 +1264,10 @@ void ComboPopup::mousePressEvent(QMouseEvent *event)
 	const QPoint point = event->position().toPoint();
 	if(!rect().contains(point))
 	{
-		hide();
+		// Щелчок мимо только закрывает список. Если закрыть его сразу, Qt отдаст нажатие ещё и
+		// окну под мышью: поле откроет список снова, а вид захватит мышь и не дождётся
+		// отпускания. Поэтому список остаётся, пока нажатие не разобрано.
+		QMetaObject::invokeMethod(this, [this] { hide(); }, Qt::QueuedConnection);
 		return;
 	}
 	const QRect track = Track();
