@@ -1021,9 +1021,13 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 	if(preset)
 	{
 		CriticalSection cs;
-		m_sndFile.DestroySample(m_nSample);
 		auto &sample = m_sndFile.GetSample(m_nSample);
+		// В пресете высоты нет: транспозиция, выставленная у этого инструмента, остаётся
+		const uint32 oldFreq = sample.uFlags[CHN_ADLIB] ? sample.nC5Speed : 0;
+		m_sndFile.DestroySample(m_nSample);
 		sample.Initialize(MOD_TYPE_MPT);
+		if(oldFreq)
+			sample.nC5Speed = oldFreq;
 		sample.SetAdlib(true);
 		sample.isOPN2 = true;
 		sample.isOPM = preset->opm;

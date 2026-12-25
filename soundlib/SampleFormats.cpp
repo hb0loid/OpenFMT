@@ -1311,11 +1311,14 @@ bool CSoundFile::ReadSBISample(SAMPLEINDEX sample, FileReader &file)
 		return true;
 	}
 
+	const uint32 oldFreq = Samples[sample].uFlags[CHN_ADLIB] ? Samples[sample].nC5Speed : 0;
 	DestroySampleThreadsafe(sample);
 	InitOPL();
 
 	ModSample &mptSmp = Samples[sample];
 	mptSmp.Initialize(MOD_TYPE_S3M);
+	if(oldFreq)
+		mptSmp.nC5Speed = oldFreq;
 	file.ReadString<mpt::String::nullTerminated>(m_szNames[sample], 32);
 	OPLPatch patch;
 	file.ReadArray(patch);

@@ -157,7 +157,7 @@ END_MESSAGE_MAP()
 
 void FMAlgorithmView::Create(CWnd *parent, UINT id)
 {
-	CWnd::Create(AfxRegisterWndClass(0, ::LoadCursor(nullptr, IDC_ARROW)), _T(""), WS_CHILD | WS_VISIBLE, CRect(0, 0, 10, 10), parent, id);
+	CWnd::Create(AfxRegisterWndClass(CS_HREDRAW | CS_VREDRAW, ::LoadCursor(nullptr, IDC_ARROW)), _T(""), WS_CHILD | WS_VISIBLE, CRect(0, 0, 10, 10), parent, id);
 }
 
 
@@ -784,7 +784,7 @@ END_MESSAGE_MAP()
 
 void FMWaveView::Create(CWnd *parent, UINT id)
 {
-	CWnd::Create(AfxRegisterWndClass(0, ::LoadCursor(nullptr, IDC_HAND)), _T(""), WS_CHILD | WS_VISIBLE, CRect(0, 0, 10, 10), parent, id);
+	CWnd::Create(AfxRegisterWndClass(CS_HREDRAW | CS_VREDRAW, ::LoadCursor(nullptr, IDC_HAND)), _T(""), WS_CHILD | WS_VISIBLE, CRect(0, 0, 10, 10), parent, id);
 }
 
 
@@ -894,7 +894,7 @@ END_MESSAGE_MAP()
 
 void FMEnvelopeView::Create(CWnd *parent, UINT id)
 {
-	CWnd::Create(AfxRegisterWndClass(0, ::LoadCursor(nullptr, IDC_ARROW)), _T(""), WS_CHILD | WS_VISIBLE, CRect(0, 0, 10, 10), parent, id);
+	CWnd::Create(AfxRegisterWndClass(CS_HREDRAW | CS_VREDRAW, ::LoadCursor(nullptr, IDC_ARROW)), _T(""), WS_CHILD | WS_VISIBLE, CRect(0, 0, 10, 10), parent, id);
 }
 
 

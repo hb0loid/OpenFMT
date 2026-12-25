@@ -4331,13 +4331,25 @@ void CModTree::OnSoundBankProperties()
 }
 
 
+// Само не замолчит
+static bool IsEndless(const CSoundFile &sndFile)
+{
+	for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
+	{
+		if(sndFile.GetSample(smp).uFlags[CHN_LOOP | CHN_SUSTAINLOOP | CHN_ADLIB])
+			return true;
+	}
+	return false;
+}
+
+
 LRESULT CModTree::OnCustomKeyMsg(WPARAM wParam, LPARAM /*lParam*/)
 {
 	CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
 
 	ModCommand::NOTE note = NOTE_NONE;
 	const bool start = wParam >= kcTreeViewStartNotes && wParam <= kcTreeViewEndNotes;
-	const bool stop = wParam >= kcTreeViewStartNoteStops && wParam <= kcTreeViewEndNoteStops && !IsSampleBrowser();
+	const bool stop = wParam >= kcTreeViewStartNoteStops && wParam <= kcTreeViewEndNoteStops;
 
 	switch(wParam)
 	{
@@ -4465,8 +4477,17 @@ LRESULT CModTree::OnCustomKeyMsg(WPARAM wParam, LPARAM /*lParam*/)
 
 	if(note != NOTE_NONE)
 	{
+		if(stop && IsSampleBrowser())
+		{
+			// Файл доигрывает сам, а зацикленное и тембр чипа без этого звучали бы вечно
+			if(note == m_previewNote && pMainFrm->GetSoundFilePlaying() == &pMainFrm->GetPreviewFile() && IsEndless(pMainFrm->GetPreviewFile()))
+				pMainFrm->StopPreview();
+			return wParam;
+		}
 		if(stop)
 			note |= 0x80;
+		else
+			m_previewNote = note;
 
 		if(PlayItem(GetSelectedItem(), note))
 			return wParam;
