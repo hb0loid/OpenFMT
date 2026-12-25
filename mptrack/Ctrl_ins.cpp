@@ -1461,6 +1461,7 @@ void CCtrlInstruments::UpdateView(UpdateHint hint, CObject *pObj)
 		m_CbnFilterMode.EnableWindow (pIns != nullptr && (m_sndFile.GetType() == MOD_TYPE_MPT || pIns->filterMode != FilterMode::Unchanged));
 		m_CbnResampling.EnableWindow (pIns != nullptr && (m_sndFile.GetType() == MOD_TYPE_MPT || pIns->resampling != SRCMODE_DEFAULT));
 		m_SliderAttack.EnableWindow  (pIns != nullptr && (m_sndFile.GetType() == MOD_TYPE_MPT || pIns->nVolRampUp));
+		m_SpinAttack.EnableWindow    (pIns != nullptr && (m_sndFile.GetType() == MOD_TYPE_MPT || pIns->nVolRampUp));
 		::EnableWindow(::GetDlgItem(m_hWnd, IDC_EDIT2), pIns != nullptr && (m_sndFile.GetType() == MOD_TYPE_MPT || pIns->nVolRampUp));
 
 		if (pIns)
@@ -1576,6 +1577,7 @@ void CCtrlInstruments::UpdateView(UpdateHint hint, CObject *pObj)
 			m_EditFileName.SetWindowText(_T(""));
 			velocityStyle.EnableWindow(FALSE);
 			m_CbnPluginVolumeHandling.EnableWindow(FALSE);
+			::EnableWindow(::GetDlgItem(m_hWnd, IDC_INSVIEWPLG), FALSE);
 			if(m_nInstrument > m_sndFile.GetNumInstruments())
 				SetCurrentInstrument(m_sndFile.GetNumInstruments());
 
