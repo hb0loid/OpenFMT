@@ -124,12 +124,12 @@ void CModDoc::OnShowSampleTrimmer()
 	CMainFrame::GetMainFrame()->StopMod(this);
 	CRenderProgressDlg dlg(CMainFrame::GetMainFrame(), m_SndFile);
 	dlg.DoModal();
-	// Подогнанным под доли, растянутым, перевёрнутым и нормализованным сегментам таймлайна нужна вся запись.
+	// Подогнанным под доли, растянутым, перевёрнутым, нормализованным и выключенным сегментам таймлайна нужна вся запись.
 	const auto &timeline = m_SndFile.m_timeline;
 	for(const auto &clip : timeline.clips)
 	{
 		const auto &part = timeline.parts[clip.part];
-		if(part.IsAudio() && part.target.index <= GetNumSamples() && (part.FitsBeats() || part.IsStretched() || part.IsReversed() || clip.boost != 1.0f))
+		if(part.IsAudio() && part.target.index <= GetNumSamples() && (part.FitsBeats() || part.IsStretched() || part.IsReversed() || clip.boost != 1.0f || clip.mute))
 			dlg.m_SamplePlayLengths[part.target.index] = 0;
 	}
 	SAMPLEINDEX numTrimmed = 0;

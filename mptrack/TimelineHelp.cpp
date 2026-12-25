@@ -229,6 +229,7 @@ void CTimelineWnd::ShowHelp()
 		"Drag the right edge: repeat.  Ctrl+drag an edge: stretch.\n"
 		"S: split at the cursor.  [ and ]: start or end at the cursor.  Click: move the cursor.\n"
 		"Ctrl+G: group.  Ctrl+U: ungroup.  Double-click a grouped segment: select only it.\n"
+		"U: mute.  Shift+Del: delete and close the gap.  Alt+drag: move what is inside the segment.  Yellow line: volume.  Shift+Left, Shift+Right: previous, next edge.\n"
 		"Audio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\n"
 		"Drag a track by its name: move it.  Double-click the name: rename.\n"
 		"\n"
@@ -252,7 +253,7 @@ void CTimelineWnd::ShowHelp()
 		"Everywhere\n"
 		"+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: the same by a semitone.\n"
 		"Wheel: zoom.  Ctrl+wheel, nothing selected: up and down.  Shift+wheel: sideways.  Alt+wheel: height.  Middle button: pan.\n"
-		"Up, Down: zoom, with Ctrl: height.  Z: show everything.  Alt while dragging: no snap."))).DoModal();
+		"Up, Down: zoom, with Ctrl: height.  Z: show everything.  Shift+Z: show the selected segments.  Alt while dragging: no snap."))).DoModal();
 }
 
 

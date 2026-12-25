@@ -123,7 +123,7 @@ void CTimelineWnd::DragMarker(CPoint point)
 	Live([&](Timeline::Data &data)
 	{
 		if(m_drag == Drag::SongEnd)
-			data.song.end = std::max(SnapClip(), Round(at, SnapClip()));
+			data.song.end = std::max(SnapClip(), SnapTo(at));
 		else
 			data.song.loop = std::clamp(Round(at, bar), int32(0), Round(std::max(0.0, m_songEnd * Beat - 1), 1) / bar * bar);
 	});
@@ -149,6 +149,10 @@ void CTimelineWnd::RulerMenu(CPoint point)
 		menu.AppendMenu(MF_STRING | (loop.Exists() ? 0 : MF_GRAYED), 7, _T("&Remove the Loop"));
 		menu.AppendMenu(MF_SEPARATOR);
 		menu.AppendMenu(MF_STRING, 8, _T("Add a &Marker Here\tM"));
+		// Паттерны стоят по порядку песни и за сегментами не поедут.
+		menu.AppendMenu(MF_SEPARATOR);
+		menu.AppendMenu(MF_STRING | (loop.Exists() && Free() ? 0 : MF_GRAYED), 9, _T("&Cut Out the Loop Part"));
+		menu.AppendMenu(MF_STRING | (loop.Exists() && Free() ? 0 : MF_GRAYED), 10, _T("&Insert Empty Time There"));
 	}
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | (Free() && at > 0 ? 0 : MF_GRAYED), 2, _T("Song &Ends Here"));
@@ -169,6 +173,8 @@ void CTimelineWnd::RulerMenu(CPoint point)
 	case 6: LoopSelection(); break;
 	case 7: SetLoop(0, 0, false); break;
 	case 8: AddMark(at, true); break;
+	case 9: CutTime(loop.from, loop.to); break;
+	case 10: InsertTime(loop.from, loop.to - loop.from); break;
 	}
 }
 
@@ -203,20 +209,23 @@ void CTimelineWnd::DragLoop(CPoint point)
 	if(!m_loopDragged && std::abs(point.x - m_dragFrom.x) < S(4))
 		return;
 	const int32 step = SnapClip();
-	const auto at = [&](int x) { return std::max(Round(XBeat(x) * Beat, step), int32(0)); };
+	const auto at = [&](int x) { return std::max(SnapTo(XBeat(x) * Beat, false), int32(0)); };
 	auto loop = m_loopBefore;
 	switch(m_drag)
 	{
 	case Drag::LoopNew:
 		loop = {};
-		std::tie(loop.from, loop.to) = std::minmax(at(m_dragFrom.x), at(point.x));
+		loop.from = at(m_dragFrom.x);
+		loop.to = at(point.x);
+		if(loop.from > loop.to)
+			std::swap(loop.from, loop.to);
 		loop.on = true;
 		break;
 	case Drag::LoopFrom: loop.from = std::min(at(point.x), std::max(loop.to - step, int32(0))); break;
 	case Drag::LoopTo: loop.to = std::max(at(point.x), loop.from + step); break;
 	default:
 		{
-			const int32 from = std::max(Round(loop.from + (point.x - m_dragFrom.x) / m_pxPerBeat * Beat, step), int32(0));
+			const int32 from = std::max(loop.from + SnapShift((point.x - m_dragFrom.x) / m_pxPerBeat * Beat, {loop.from, loop.to}, step, {}, false), int32(0));
 			loop.to += from - loop.from;
 			loop.from = from;
 		}
@@ -436,7 +445,7 @@ void CTimelineWnd::DragMark(CPoint point)
 {
 	if(std::abs(point.x - m_dragFrom.x) < S(4) && Data() == m_before)
 		return;
-	const int32 time = std::max(Round(m_before.markers[m_mark].time + (point.x - m_dragFrom.x) / m_pxPerBeat * Beat, SnapClip()), int32(0));
+	const int32 time = std::max(SnapTo(m_before.markers[m_mark].time + (point.x - m_dragFrom.x) / m_pxPerBeat * Beat), int32(0));
 	Live([&](Timeline::Data &data) { data.markers[m_mark].time = time; });
 }
 

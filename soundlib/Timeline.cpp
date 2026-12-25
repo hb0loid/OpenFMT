@@ -724,12 +724,12 @@ bool Data::UsesSample(SAMPLEINDEX sample) const
 Crossfade Data::CrossfadeOf(const Clip &clip) const
 {
 	Crossfade cross;
-	if(!parts[clip.part].IsAudio())
+	if(!parts[clip.part].IsAudio() || clip.mute)
 		return cross;
 	const double start = clip.start, end = start + clip.length;
 	for(const Clip &other : clips)
 	{
-		if(&other == &clip || other.track != clip.track || !parts[other.part].IsAudio())
+		if(&other == &clip || other.track != clip.track || other.mute || !parts[other.part].IsAudio())
 			continue;
 		// Сегмент целиком внутри другого звучит поверх него.
 		const double from = other.start, to = from + other.length;
@@ -752,7 +752,7 @@ const Clip *Data::PatternAt(size_t track, double time) const
 	const Clip *found = nullptr;
 	for(const Clip &clip : clips)
 	{
-		if(clip.track == track && clip.start <= time && time < static_cast<double>(clip.start) + clip.length && parts[clip.part].IsPattern() && (!found || clip.start >= found->start))
+		if(clip.track == track && !clip.mute && clip.start <= time && time < static_cast<double>(clip.start) + clip.length && parts[clip.part].IsPattern() && (!found || clip.start >= found->start))
 			found = &clip;
 	}
 	return found;
@@ -782,7 +782,7 @@ const Clip *Data::GraphAt(const Target &target, double time) const
 	const Clip *found = nullptr;
 	for(const Clip &clip : clips)
 	{
-		if(clip.start <= time && parts[clip.part].target == target && !tracks[clip.track].mute && !parts[clip.part].points.empty()
+		if(clip.start <= time && parts[clip.part].target == target && !clip.mute && !tracks[clip.track].mute && !parts[clip.part].points.empty()
 			&& (!found || clip.start >= found->start))
 			found = &clip;
 	}
@@ -1110,21 +1110,23 @@ void Write(std::ostream &f, const Data &data)
 		mpt::IO::WriteIntLE<int32>(r, clip.offset);
 		// Поля идут по порядку, и последние есть только там, где они нужны.
 		const bool shapes = clip.inShape != FadeShape::Auto || clip.outShape != FadeShape::Auto;
-		if(data.parts[clip.part].IsAudio() || clip.group)
+		if(data.parts[clip.part].IsAudio() || clip.group || clip.mute)
 		{
 			mpt::IO::WriteIntLE<uint32>(r, clip.source);
 			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{clip.volume}));
 			mpt::IO::WriteIntLE<int32>(r, clip.fadeIn);
 			mpt::IO::WriteIntLE<int32>(r, clip.fadeOut);
-			if(shapes || clip.group || clip.boost != 1.0f)
+			if(shapes || clip.group || clip.boost != 1.0f || clip.mute)
 			{
 				mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(clip.inShape));
 				mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(clip.outShape));
 			}
-			if(clip.group || clip.boost != 1.0f)
+			if(clip.group || clip.boost != 1.0f || clip.mute)
 				mpt::IO::WriteIntLE<uint16>(r, clip.group);
-			if(clip.boost != 1.0f)
+			if(clip.boost != 1.0f || clip.mute)
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{clip.boost}));
+			if(clip.mute)
+				mpt::IO::WriteIntLE<uint8>(r, 1);
 		}
 		WriteRecord(f, r.str());
 	}
@@ -1314,6 +1316,8 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 				clip.group = r.ReadUint16LE();
 			if(r.CanRead(4))
 				clip.boost = r.ReadFloatLE();
+			if(r.CanRead(1))
+				clip.mute = (r.ReadUint8() & 1) != 0;
 		}
 		data.clips.push_back(clip);
 	}
@@ -1640,7 +1644,7 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 	const auto active = [&](const Timeline::Clip &c)
 	{
 		// Кто не доходит до конца тика, тот уже кончился: на стыке сегментов второй начинается в том же тике.
-		return m_timeline.parts[c.part].IsAudio() && c.start < to && static_cast<double>(c.start) + c.length >= to && m_timeline.IsAudible(c.track);
+		return m_timeline.parts[c.part].IsAudio() && c.start < to && static_cast<double>(c.start) + c.length >= to && !c.mute && m_timeline.IsAudible(c.track);
 	};
 	for(size_t i = 0; i < m_timelineVoices.size();)
 	{
@@ -2966,7 +2970,7 @@ void CSoundFile::ProcessTimelineNotes(double now, double next, bool jumped)
 	for(const auto &clip : m_timeline.clips)
 	{
 		const double clipEnd = static_cast<double>(clip.start) + clip.length;
-		if(now < -epsilon || m_timeline.parts[clip.part].notes.empty() || clip.start >= to - margin || clipEnd <= from + margin || !m_timeline.IsAudible(clip.track))
+		if(now < -epsilon || m_timeline.parts[clip.part].notes.empty() || clip.start >= to - margin || clipEnd <= from + margin || clip.mute || !m_timeline.IsAudible(clip.track))
 			continue;
 		const auto &part = m_timeline.parts[clip.part];
 		const double origin = static_cast<double>(clip.start) - clip.offset;
@@ -3011,9 +3015,13 @@ void CSoundFile::ProcessTimelineNotes(double now, double next, bool jumped)
 		return s.previous >= 0 && m_timeline.parts[s.clip->part].notes[s.index].slide == Timeline::Slide::Legato && TimelineLegato(*s.clip, s.index, s.previous, s.start, s.end / beat);
 	}), starts.end());
 
+	const auto muted = [this](const Timeline::Voice &voice)
+	{
+		return std::any_of(m_timeline.clips.begin(), m_timeline.clips.end(), [&](const auto &c) { return c.mute && c.track == voice.track && c.start == voice.start; });
+	};
 	for(size_t i = 0; i < m_timelineVoices.size();)
 	{
-		if(!m_timelineVoices[i].audio && (m_timelineVoices[i].end < next - epsilon || !m_timeline.IsAudible(m_timelineVoices[i].track)))
+		if(!m_timelineVoices[i].audio && (m_timelineVoices[i].end < next - epsilon || !m_timeline.IsAudible(m_timelineVoices[i].track) || muted(m_timelineVoices[i])))
 		{
 			TimelineNoteOff(m_timelineVoices[i]);
 			m_timelineVoices.erase(m_timelineVoices.begin() + i);

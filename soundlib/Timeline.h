@@ -247,11 +247,12 @@ struct Clip
 	int32 fadeIn = 0, fadeOut = 0;   // тики
 	FadeShape inShape = FadeShape::Auto, outShape = FadeShape::Auto;  // и у фейда, и у наложения на этом краю
 	uint16 group = 0;                // сегменты одной группы редактор выделяет вместе; 0 — сам по себе
+	bool mute = false;               // у любого вида: сегмент стоит на месте, но не звучит и ничем не управляет
 
 	// Громкость в этом месте с учётом фейдов.
 	float Gain(double time, const Crossfade &cross) const;
 
-	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset && source == o.source && volume == o.volume && boost == o.boost && fadeIn == o.fadeIn && fadeOut == o.fadeOut && inShape == o.inShape && outShape == o.outShape && group == o.group; }
+	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset && source == o.source && volume == o.volume && boost == o.boost && fadeIn == o.fadeIn && fadeOut == o.fadeOut && inShape == o.inShape && outShape == o.outShape && group == o.group && mute == o.mute; }
 };
 
 struct Track
