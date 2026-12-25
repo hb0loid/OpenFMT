@@ -1672,6 +1672,18 @@ void CViewSample::OnDraw(CDC *pDC)
 			rc = timeline;
 			const auto sampleRate = sample.GetSampleRate(sndFile.GetType());
 			const int textOffset = HighDPISupport::ScalePixels(4, m_hWnd);
+			// Метка в начале деления закрывала бы его подпись: подпись встаёт правее метки
+			std::vector<int> markers;
+			if(sample.nLoopEnd > sample.nLoopStart)
+				markers.push_back(SampleToScreen(sample.nLoopStart));
+			if(sample.nSustainEnd > sample.nSustainStart)
+				markers.push_back(SampleToScreen(sample.nSustainStart));
+			for(const SmpLength cue : sample.cues)
+			{
+				if(cue < sample.nLength)
+					markers.push_back(SampleToScreen(cue));
+			}
+			std::sort(markers.begin(), markers.end());
 			mpt::tstring text;
 			for(int x = -(SampleToScreen(ScrollPosToSamplePos(), true) % m_timelineInterval); x < m_rcClient.right + m_timelineInterval; x += m_timelineInterval)
 			{
@@ -1732,6 +1744,11 @@ void CViewSample::OnDraw(CDC *pDC)
 				}
 				rc.bottom = timelineHeight / 2;
 				rc.left += textOffset;
+				for(const int marker : markers)
+				{
+					if(marker <= rc.left && marker + timelineHeight / 2 > rc.left)
+						rc.left = marker + timelineHeight / 2 + textOffset / 2;
+				}
 				m_offScreenDC.DrawText(text.c_str(), rc, DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 			}
 
