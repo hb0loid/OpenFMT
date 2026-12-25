@@ -79,6 +79,7 @@ BEGIN_MESSAGE_MAP(COrderList, CWnd)
 	ON_COMMAND(ID_PATTERNCOPY,                &COrderList::OnPatternCopy)
 	ON_COMMAND(ID_PATTERNPASTE,               &COrderList::OnPatternPaste)
 	ON_COMMAND(ID_SETRESTARTPOS,              &COrderList::OnSetRestartPos)
+	ON_COMMAND(ID_ORDERLIST_MUTE,             &COrderList::OnMuteOrders)
 	ON_COMMAND(ID_ORDERLIST_LOCKPLAYBACK,     &COrderList::OnLockPlayback)
 	ON_COMMAND(ID_ORDERLIST_UNLOCKPLAYBACK,   &COrderList::OnUnlockPlayback)
 	ON_COMMAND(ID_QUEUE_AT_PATTERN_END,       &COrderList::OnQueueAtPatternEnd)
@@ -837,6 +838,12 @@ void COrderList::OnPaint()
 				background = highlightColor;  // Currently selected order item
 			else if(order.IsPositionLocked(ord))
 				background = faceColor;  // "Playback lock" indicator - grey out all order items which aren't played.
+			else if(order.IsMuted(ord))
+			{
+				// Заглушённый паттерн — в цвет кнопки M
+				const auto mix = [](int back, int red) { return (back * 65 + red * 35) / 100; };
+				background = RGB(mix(GetRValue(windowColor), 176), mix(GetGValue(windowColor), 74), mix(GetBValue(windowColor), 66));
+			}
 			dc.FillSolidRect(rect, background);
 
 			if(const CPattern* pat = order.PatternAt(ord); pat != nullptr && pat->HasColor())
@@ -910,7 +917,7 @@ void COrderList::OnPaint()
 			if(highLight)
 				textCol = colorTextSel;  // Highlighted pattern
 			else if(sndFile.Patterns.IsValidPat(pat))
-				textCol = colorText;  // Normal pattern
+				textCol = order.IsMuted(ord) ? colorInvalid : colorText;  // Normal pattern
 			else
 				textCol = colorInvalid;  // Non-existent pattern
 			dc.SetTextColor(textCol);
@@ -1201,6 +1208,13 @@ void COrderList::OnRButtonUp(UINT nFlags, CPoint pt)
 		}
 	}
 	AppendMenu(hMenu, MF_SEPARATOR, NULL, _T(""));
+	if(sndFile.GetType() == MOD_TYPE_MPT && !sndFile.m_famiTracker)
+	{
+		bool muted = patExists;
+		for(ORDERINDEX ord = selection.firstOrd; ord <= selection.lastOrd; ord++)
+			muted = muted && (Order().IsMuted(ord) || !Order().IsValidPat(ord));
+		AppendMenu(hMenu, MF_STRING | greyed | (muted ? MF_CHECKED : 0), ID_ORDERLIST_MUTE, _T("Mu&te"));
+	}
 	AppendMenu(hMenu, ((selection.firstOrd == sndFile.m_lockOrderStart && selection.lastOrd == sndFile.m_lockOrderEnd) ? (MF_STRING | MF_CHECKED) : MF_STRING), ID_ORDERLIST_LOCKPLAYBACK, ih->GetKeyTextFromCommand(kcOrderlistLockPlayback, _T("&Lock Playback to Selection")));
 	AppendMenu(hMenu, (sndFile.m_lockOrderStart == ORDERINDEX_INVALID ? (MF_STRING | MF_GRAYED) : MF_STRING), ID_ORDERLIST_UNLOCKPLAYBACK, ih->GetKeyTextFromCommand(kcOrderlistUnlockPlayback, _T("&Unlock Playback")));
 	if(!multiSelection)
@@ -1304,6 +1318,8 @@ void COrderList::OnInsertOrder()
 		return;
 
 	std::copy(order.begin() + selection.firstOrd, order.begin() + selection.firstOrd + insertCount, order.begin() + selection.lastOrd + 1);
+	for(ORDERINDEX i = 0; i < insertCount; i++)
+		order.SetMuted(selection.lastOrd + 1 + i, order.IsMuted(selection.firstOrd + i));
 
 	InsertUpdatePlaystate(selection.firstOrd, selection.lastOrd);
 
@@ -1441,6 +1457,26 @@ void COrderList::OnPatternCopy()
 void COrderList::OnPatternPaste()
 {
 	m_pParent.PostMessage(WM_COMMAND, ID_PATTERNPASTE);
+}
+
+
+// Заглушить выделенные места порядка; если все уже заглушены — вернуть.
+void COrderList::OnMuteOrders()
+{
+	ModSequence &order = Order();
+	OrdSelection selection = GetCurSel();
+	LimitMax(selection.lastOrd, order.GetLastIndex());
+	bool mute = false;
+	for(ORDERINDEX ord = selection.firstOrd; ord <= selection.lastOrd; ord++)
+		mute = mute || (order.IsValidPat(ord) && !order.IsMuted(ord));
+	{
+		CriticalSection cs;
+		for(ORDERINDEX ord = selection.firstOrd; ord <= selection.lastOrd; ord++)
+			order.SetMuted(ord, mute && order.IsValidPat(ord));
+	}
+	Invalidate(FALSE);
+	m_modDoc.SetModified();
+	m_modDoc.UpdateAllViews(nullptr, SequenceHint().Data(), this);
 }
 
 

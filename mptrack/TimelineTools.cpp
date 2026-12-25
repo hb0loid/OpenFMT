@@ -180,7 +180,7 @@ void CTimelineWnd::DrawOverview(CDC &dc)
 	};
 	if(first)
 		for(const auto &block : m_blocks)
-			bar(0, block.start, block.end, Mix(PatternColor(m_doc.GetSoundFile().Order(0)[block.order]), Back, 60));
+			bar(0, block.start, block.end, Mix(PatternColor(m_doc.GetSoundFile().Order(0)[block.order]), Back, m_doc.GetSoundFile().Order(0).IsMuted(block.order) ? 24 : 60));
 	for(size_t i = 0; i < data.clips.size(); i++)
 	{
 		const auto &c = data.clips[i];

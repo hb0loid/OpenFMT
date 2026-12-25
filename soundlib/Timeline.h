@@ -278,6 +278,7 @@ struct Song
 	int32 end = 0;    // тики; 0 — по последнему сегменту, до целого такта
 	int32 loop = 0;   // куда возвращается песня, тики
 	std::vector<PATTERNINDEX> order;  // прежний порядок: в файл не пишется, нужен отмене
+	std::vector<bool> muted;          // и его заглушённые места
 	ORDERINDEX restart = 0;
 	int32 volume = -1, volumeBefore = -1;  // общая громкость песни без паттернов и прежняя — тоже для отмены
 

@@ -395,6 +395,9 @@ protected:
 	void CutTime(int32 from, int32 to);
 	void InsertTime(int32 from, int32 length);
 	void MuteClips();
+	void MuteBlock(ORDERINDEX order);
+	bool CanMuteBlocks() const;
+	const Block *BlockAt(double beat) const;
 	void SlipClips(CPoint point);
 	int LevelY(const Timeline::Clip &clip) const;
 	Drag ClipLevelAt(size_t index, CPoint point) const;

@@ -504,7 +504,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 	if((adjustMode & eAdjust) && sequence == 0)
 		UpdateTimelineChannels(true);
 	const CHANNELINDEX seekChannels = (adjustMode & eAdjust) ? GetPlayChannels() : GetNumChannels();
-	std::vector<ModCommand> timelineRow;
+	std::vector<ModCommand> timelineRow, mutedRow;
 	GetLengthMemory memory(*this, sequence);
 	PlayState &playState = *memory.state;
 	// Песня FamiTracker: при перемотке драйвер и чип прогоняются от начала по
@@ -735,6 +735,11 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 
 		// For various effects, we need to know first how many ticks there are in this row.
 		const ModCommand *p = Patterns[playState.m_nPattern].GetpModCommand(playState.m_nRow, 0);
+		if(IsPatternMuted(playState, orderList))
+		{
+			MutedRow(playState, p, mutedRow);
+			p = mutedRow.data();
+		}
 		if(seekChannels > GetNumChannels())
 		{
 			TimelineRow(playState, p, timelineRow);
@@ -1950,7 +1955,7 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 			}
 		}
 		oldTickDuration = tickDuration;
-		if(playState.m_midiMacroEvaluationResults)
+		if(playState.m_midiMacroEvaluationResults && !IsPatternMuted(playState, orderList))
 		{
 			const auto &pattern = Patterns[playState.m_nPattern];
 			UpdatePluginRamps(playState, pattern, false);
@@ -4889,7 +4894,7 @@ bool CSoundFile::ProcessEffects()
 			}
 		}
 	}
-	if(Patterns.IsValidPat(m_PlayState.m_nPattern))
+	if(Patterns.IsValidPat(m_PlayState.m_nPattern) && !IsPatternMuted(m_PlayState, Order()))
 	{
 		const auto &pattern = Patterns[m_PlayState.m_nPattern];
 		UpdatePluginRamps(m_PlayState, pattern, true);

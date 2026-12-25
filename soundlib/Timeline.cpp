@@ -3035,6 +3035,91 @@ static bool IsSongCommand(EffectCommand command, uint8 param)
 }
 
 
+bool CSoundFile::IsPatternMuted(const PlayState &playState, const ModSequence &order) const
+{
+	const ORDERINDEX ord = playState.m_nCurrentOrder;
+	return !m_famiTracker && order.IsMuted(ord) && order[ord] == playState.m_nPattern;
+}
+
+
+// Что остаётся от заглушённой строки: ход песни и то, что помнит канал. Само по себе это не звучит.
+static bool IsSilentCommand(EffectCommand command, uint8 param)
+{
+	if(IsSongCommand(command, param))
+		return true;
+	switch(command)
+	{
+	case CMD_MODCMDEX:
+	case CMD_S3MCMDEX:
+		return !param;  // повтор прошлого параметра: им могла быть и задержка строки
+	case CMD_XPARAM:
+	case CMD_PANNING8:
+	case CMD_CHANNELVOLUME:
+	case CMD_FINETUNE:
+	case CMD_VIBRATO:
+	case CMD_FINEVIBRATO:
+	case CMD_TREMOLO:
+	case CMD_PORTAMENTOUP:
+	case CMD_PORTAMENTODOWN:
+	case CMD_ARP_SPEED:
+	case CMD_FM_LFO_DEPTH:
+	case CMD_FM_LFO_SPEED:
+	case CMD_FM_OPM_LFO:
+	case CMD_FM_LEVEL1:
+	case CMD_FM_LEVEL2:
+	case CMD_FM_LEVEL3:
+	case CMD_FM_LEVEL4:
+	case CMD_FM_EXT_DECAY:
+	case CMD_FM_EXT_DECAY2:
+	case CMD_FM_EXT_VOLUME:
+	case CMD_FM_EXT_MACRO_RELEASE:
+	case CMD_FM_NOISE:
+	case CMD_OPL:
+	case CMD_PSG_NOISE:
+	case CMD_SSG_MIX:
+	case CMD_SSG_NOISE:
+	case CMD_SSG_ENV_SHAPE:
+	case CMD_SSG_ENV_HI:
+	case CMD_SSG_ENV_LO:
+		return true;
+	default:
+		return false;
+	}
+}
+
+
+// Строка заглушённого паттерна: ноты умолкают, а темп, переходы и настройки канала остаются, чтобы следующий паттерн звучал как обычно.
+void CSoundFile::MutedRow(PlayState &playState, const ModCommand *row, std::vector<ModCommand> &cells)
+{
+	const CHANNELINDEX channels = GetNumChannels();
+	cells.assign(channels, ModCommand{});
+	for(CHANNELINDEX i = 0; i < channels; i++)
+	{
+		ModChannel &chn = playState.Chn[i];
+		ModCommand &cell = cells[i];
+		cell.note = (chn.HasMIDIOutput() && chn.lastMidiNoteWithoutArp != NOTE_NONE) ? NOTE_KEYOFF : NOTE_NOTECUT;
+		if(row[i].IsPcNote())
+			continue;
+		if(row[i].instr)
+			chn.nNewIns = row[i].instr;
+		for(uint8 slot = 0; slot < ModCommand::Effects(); slot++)
+			if(const auto [command, param] = row[i].GetEffect(slot); IsSilentCommand(command, param))
+				cell.SetEffect(slot, command, param);
+	}
+	if(&playState != &m_PlayState)
+		return;
+	for(CHANNELINDEX v = GetPlayChannels(); v < m_PlayState.Chn.size(); v++)
+	{
+		ModChannel &tail = m_PlayState.Chn[v];
+		if(!tail.nMasterChn || tail.nMasterChn > channels || tail.timelineTrack || !tail.nFadeOutVol)
+			continue;
+		StopOldNNA(tail, v);
+		tail.nFadeOutVol = 0;
+		tail.dwFlags.set(CHN_KEYOFF | CHN_NOTEFADE | CHN_FASTVOLRAMP);
+	}
+}
+
+
 // Строка песни и строки паттернов с дорожек таймлайна, которые звучат вместе с ней.
 void CSoundFile::TimelineRow(const PlayState &playState, const ModCommand *row, std::vector<ModCommand> &cells)
 {

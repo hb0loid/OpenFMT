@@ -35,12 +35,32 @@ ModSequence& ModSequence::operator=(const ModSequence &other)
 	m_restartPos = other.m_restartPos;
 	m_defaultTempo = other.m_defaultTempo;
 	m_defaultSpeed = other.m_defaultSpeed;
+	m_muted = other.m_muted;
 	return *this;
+}
+
+
+void ModSequence::SetMuted(ORDERINDEX ord, bool mute)
+{
+	if(ord >= size())
+		return;
+	if(ord >= m_muted.size())
+	{
+		if(!mute)
+			return;
+		m_muted.resize(ord + 1u, false);
+	}
+	m_muted[ord] = mute;
 }
 
 
 bool ModSequence::operator== (const ModSequence &other) const noexcept
 {
+	for(ORDERINDEX ord = 0; ord < GetLength() && ord < other.GetLength(); ord++)
+	{
+		if(IsMuted(ord) != other.IsMuted(ord))
+			return false;
+	}
 	return static_cast<const std::vector<PATTERNINDEX> &>(*this) == other
 		&& m_name == other.m_name
 		&& m_restartPos == other.m_restartPos
@@ -90,7 +110,14 @@ void ModSequence::AdjustToNewModType(const MODTYPE oldtype)
 		// Order list too long? Remove "unnecessary" order items first.
 		if(oldtype != MOD_TYPE_NONE && specs.ordersMax < GetLengthTailTrimmed())
 		{
+			std::vector<bool> muted;
+			for(ORDERINDEX ord = 0; ord < GetLength(); ord++)
+			{
+				if(IsValidPat(ord))
+					muted.push_back(IsMuted(ord));
+			}
 			erase(std::remove_if(begin(), end(), [&] (PATTERNINDEX pat) { return !m_sndFile.Patterns.IsValidPat(pat); }), end());
+			m_muted = std::move(muted);
 			if(GetLengthTailTrimmed() > specs.ordersMax)
 			{
 				m_sndFile.AddToLog(LogWarning, U_("WARNING: Order list has been trimmed!"));
@@ -170,6 +197,8 @@ void ModSequence::Remove(ORDERINDEX posBegin, ORDERINDEX posEnd) noexcept
 	if(posEnd < posBegin || posEnd >= size())
 		return;
 	erase(begin() + posBegin, begin() + posEnd + 1);
+	if(posBegin < m_muted.size())
+		m_muted.erase(m_muted.begin() + posBegin, m_muted.begin() + std::min(m_muted.size(), posEnd + size_t(1)));
 }
 
 
@@ -193,7 +222,14 @@ void ModSequence::RemovePattern(PATTERNINDEX pat)
 		return;
 	}
 
+	std::vector<bool> muted;
+	for(ORDERINDEX ord = 0; ord < GetLength(); ord++)
+	{
+		if((*this)[ord] != pat)
+			muted.push_back(IsMuted(ord));
+	}
 	erase(std::remove(begin(), end(), pat), end());
+	m_muted = std::move(muted);
 
 	// Only apply to patterns actually found in this sequence
 	for(auto p : *this)
@@ -220,6 +256,7 @@ void ModSequence::assign(ORDERINDEX newSize, PATTERNINDEX pat)
 {
 	LimitMax(newSize, m_sndFile.GetModSpecifications().ordersMax);
 	std::vector<PATTERNINDEX>::assign(newSize, pat);
+	m_muted.clear();
 }
 
 
@@ -235,6 +272,8 @@ ORDERINDEX ModSequence::insert(ORDERINDEX pos, ORDERINDEX count, PATTERNINDEX fi
 	if(pos > size())
 		resize(pos);
 	std::vector<PATTERNINDEX>::insert(begin() + pos, count, fill);
+	if(pos < m_muted.size())
+		m_muted.insert(m_muted.begin() + pos, count, false);
 	// Did we overgrow? Remove patterns at end.
 	if(size() > ordersMax)
 		resize(ordersMax);
@@ -456,7 +495,9 @@ bool ModSequenceSet::SplitSubsongsToMultipleSequences()
 			{
 				PATTERNINDEX copyPat = m_Sequences[0][ord];
 				m_Sequences[newSeq].push_back(copyPat);
+				m_Sequences[newSeq].SetMuted(m_Sequences[newSeq].GetLastIndex(), m_Sequences[0].IsMuted(ord));
 				m_Sequences[0][ord] = PATTERNINDEX_INVALID;
+				m_Sequences[0].SetMuted(ord, false);
 				ord++;
 
 				// Is this a valid pattern? adjust pattern jump commands, if necessary.
@@ -546,6 +587,7 @@ bool ModSequenceSet::MergeSequences()
 		{
 			PATTERNINDEX pat = sourceSeq[ord];
 			firstSeq.push_back(pat);
+			firstSeq.SetMuted(firstOrder + ord, sourceSeq.IsMuted(ord));
 
 			// Try to fix pattern jump commands
 			if(!m_sndFile.Patterns.IsValidPat(pat)) continue;
@@ -681,6 +723,17 @@ void WriteModSequence(std::ostream& oStrm, const ModSequence& seq)
 		ssb.WriteItem<uint16>(seq.GetRestartPos(), "r");
 	ssb.WriteItem<TEMPO::store_t>(seq.GetDefaultTempo().GetRaw(), "t");
 	ssb.WriteItem<uint32>(seq.GetDefaultSpeed(), "s");
+	std::vector<uint16> muted;
+	for(ORDERINDEX ord = 0; ord < length; ord++)
+	{
+		if(seq.IsMuted(ord))
+			muted.push_back(ord);
+	}
+	if(!muted.empty())
+	{
+		ssb.WriteItem<uint16>(static_cast<uint16>(muted.size()), "mc");
+		ssb.WriteItem(muted, "m", srlztn::VectorWriter<uint16>(muted.size()));
+	}
 	ssb.FinishWrite();
 }
 #endif // MODPLUG_NO_FILESAVE
@@ -720,6 +773,15 @@ void ReadModSequence(std::istream& iStrm, ModSequence& seq, const size_t, mpt::C
 	if(ssb.ReadItem(defaultSpeed, "s") && defaultSpeed > 0)
 	{
 		seq.SetDefaultSpeed(defaultSpeed);
+	}
+
+	uint16 mutedCount = 0;
+	if(ssb.ReadItem(mutedCount, "mc") && mutedCount > 0)
+	{
+		std::vector<uint16> muted;
+		ssb.ReadItem(muted, "m", srlztn::VectorReader<uint16>(std::min(mutedCount, static_cast<uint16>(nSize))));
+		for(const uint16 ord : muted)
+			seq.SetMuted(ord, true);
 	}
 }
 

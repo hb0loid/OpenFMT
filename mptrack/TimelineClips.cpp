@@ -338,8 +338,50 @@ void CTimelineWnd::InsertTime(int32 from, int32 length)
 ////////////////////////////////////////////////////////////////////////////////
 // Выключение, содержимое и громкость
 
+const CTimelineWnd::Block *CTimelineWnd::BlockAt(double beat) const
+{
+	for(const auto &b : m_blocks)
+		if(beat >= b.start && (beat < b.end || &b == &m_blocks.back()))
+			return &b;
+	return nullptr;
+}
+
+
+bool CTimelineWnd::CanMuteBlocks() const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	return sndFile.GetType() == MOD_TYPE_MPT && !sndFile.m_famiTracker && !Free();
+}
+
+
+// Заглушается место в порядке, а не паттерн: его повторы звучат дальше.
+void CTimelineWnd::MuteBlock(ORDERINDEX order)
+{
+	if(!CanMuteBlocks())
+		return;
+	{
+		CriticalSection cs;
+		auto &sequence = m_doc.GetSoundFile().Order(0);
+		sequence.SetMuted(order, !sequence.IsMuted(order));
+	}
+	m_doc.SetModified();
+	m_doc.UpdateAllViews(nullptr, SequenceHint().Data());
+	Redraw();
+}
+
+
 void CTimelineWnd::MuteClips()
 {
+	// Мышь над полосой паттернов — речь о паттерне под ней.
+	CPoint point;
+	::GetCursorPos(&point);
+	ScreenToClient(&point);
+	if(PatternTrack().PtInRect(point))
+	{
+		if(const Block *block = BlockAt(XBeat(point.x)))
+			MuteBlock(block->order);
+		return;
+	}
 	if(m_clips.empty())
 		return;
 	const bool mute = std::any_of(m_clips.begin(), m_clips.end(), [&](size_t i) { return !Data().clips[i].mute; });

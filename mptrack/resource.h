@@ -1371,6 +1371,7 @@
 #define ID_MODTREE_FAVORITE             44691
 #define ID_MODTREE_ADDTOSONG            44692
 #define ID_MODTREE_REPLACESLOT          44693
+#define ID_ORDERLIST_MUTE               44694
 #define IDB_BROWSER                     554
 #define ID_SAMPLE_GRID                  44453
 #define ID_SAMPLE_QUICKFADE             44454
@@ -1438,7 +1439,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        555
-#define _APS_NEXT_COMMAND_VALUE         44694
+#define _APS_NEXT_COMMAND_VALUE         44695
 #define _APS_NEXT_CONTROL_VALUE         2674
 #define _APS_NEXT_SYMED_VALUE           901
 #endif

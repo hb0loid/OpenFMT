@@ -777,9 +777,12 @@ protected:
 		ROWINDEX row = 0;
 	};
 	std::vector<PatternChannel> m_timelineChannels;
-	std::vector<ModCommand> m_timelineRow;
+	std::vector<ModCommand> m_timelineRow, m_mutedRow;
 	bool m_timelineChannelsDirty = true;
 	void TimelineRow(const PlayState &playState, const ModCommand *row, std::vector<ModCommand> &cells);
+	// Паттерн, который сейчас играет, заглушён в порядке песни.
+	bool IsPatternMuted(const PlayState &playState, const ModSequence &order) const;
+	void MutedRow(PlayState &playState, const ModCommand *row, std::vector<ModCommand> &cells);
 	bool TimelineCell(PATTERNINDEX &pat, ROWINDEX &row, CHANNELINDEX &chn) const;
 	void SyncTimelineChannels();
 	void AddTimelineChannel(uint16 track, CHANNELINDEX source);

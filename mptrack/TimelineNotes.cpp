@@ -2264,6 +2264,9 @@ void CTimelineWnd::SetFree(bool free)
 		if(!free)
 			return;
 		data.song.order.assign(sndFile.Order(0).begin(), sndFile.Order(0).end());
+		data.song.muted.clear();
+		for(ORDERINDEX ord = 0; ord < sndFile.Order(0).GetLength(); ord++)
+			data.song.muted.push_back(sndFile.Order(0).IsMuted(ord));
 		data.song.restart = sndFile.Order(0).GetRestartPos();
 		data.song.end = 0;
 		data.song.loop = 0;
@@ -2299,6 +2302,7 @@ void CTimelineWnd::SetFree(bool free)
 			clip.track = track;
 			clip.start = Round(block.start * Beat, 1);
 			clip.length = std::max(int32(1), last - clip.start);
+			clip.mute = sndFile.Order(0).IsMuted(block.order);
 			clip.offset = row == rows.end() ? 0 : Round(row->row * Beat / std::max(row->rowsPerBeat, ROWINDEX(1)), 1);
 			data.clips.push_back(clip);
 		}
@@ -2446,6 +2450,8 @@ void CTimelineWnd::RestoreOrder(const Timeline::Song &was)
 			order.resize(0);
 			for(const PATTERNINDEX pat : was.order)
 				order.push_back(pat);
+			for(size_t i = 0; i < was.muted.size(); i++)
+				order.SetMuted(static_cast<ORDERINDEX>(i), was.muted[i]);
 			order.SetRestartPos(was.restart);
 		}
 		m_doc.UpdateAllViews(nullptr, SequenceHint().Data());

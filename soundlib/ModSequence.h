@@ -33,6 +33,7 @@ protected:
 	ORDERINDEX m_restartPos = 0;   // Restart position when playback of this order ended
 	TEMPO m_defaultTempo{125, 0};  // Default tempo at start of sequence
 	uint32 m_defaultSpeed = 6;     // Default ticks per row at start of sequence
+	std::vector<bool> m_muted;     // Заглушённые места порядка; может быть короче самого порядка
 
 public:
 	ModSequence(CSoundFile &sndFile);
@@ -55,6 +56,11 @@ public:
 
 	// Replaces order list with 'newSize' copies of 'pat'.
 	void assign(ORDERINDEX newSize, PATTERNINDEX pat);
+	void clear() noexcept { std::vector<PATTERNINDEX>::clear(); m_muted.clear(); }
+
+	// Заглушённый паттерн занимает своё место, но не звучит: действуют только темп, переходы и общая громкость.
+	bool IsMuted(ORDERINDEX ord) const noexcept { return ord < m_muted.size() && ord < size() && m_muted[ord]; }
+	void SetMuted(ORDERINDEX ord, bool mute);
 
 	// Inserts 'count' orders starting from 'pos' using 'fill' as the pattern index for all inserted orders.
 	// Sequence will automatically grow if needed and if it can't grow enough, some tail orders will be discarded.
@@ -67,7 +73,7 @@ public:
 	void push_back(PATTERNINDEX pat) { if(GetLength() < MAX_ORDERS) std::vector<PATTERNINDEX>::push_back(pat); }
 
 	void resize(ORDERINDEX newSize) { resize(newSize, PATTERNINDEX_INVALID); }
-	void resize(ORDERINDEX newSize, PATTERNINDEX pat) { std::vector<PATTERNINDEX>::resize(std::min(MAX_ORDERS, newSize), pat); }
+	void resize(ORDERINDEX newSize, PATTERNINDEX pat) { std::vector<PATTERNINDEX>::resize(std::min(MAX_ORDERS, newSize), pat); if(m_muted.size() > size()) m_muted.resize(size()); }
 
 	// Removes orders from range [posBegin, posEnd].
 	void Remove(ORDERINDEX posBegin, ORDERINDEX posEnd) noexcept;

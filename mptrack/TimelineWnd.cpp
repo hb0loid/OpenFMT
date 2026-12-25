@@ -1758,10 +1758,13 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				continue;
 			r.right = std::max(r.right, r.left + 1);
 			const PATTERNINDEX pat = sndFile.Order(0)[block.order];
-			const COLORREF color = Mix(PatternColor(pat), Back, 70);
-			const CString name = PatternName(pat);
+			const bool muted = sndFile.Order(0).IsMuted(block.order);
+			const COLORREF color = Mix(PatternColor(pat), Back, muted ? 28 : 70);
+			CString name = PatternName(pat);
+			if(muted)
+				name.Insert(0, _T("\x00D7 "));
 			const int title = S(14);
-			Fill(dc, r, Mix(PatternColor(pat), Back, 32));
+			Fill(dc, r, Mix(PatternColor(pat), Back, muted ? 12 : 32));
 			// Ноты паттерна, цвет — канал.
 			if(const auto notes = PatternNotes(pat); !notes.empty() && r.Width() > S(6))
 			{
@@ -1775,7 +1778,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 					if(x1 < ruler.left || x0 >= std::min(r.right, ruler.right))
 						continue;
 					const int y = r.top + title + 2 + (high->note - note.note) * (area - thickness) / std::max(range - 1, 1);
-					dc.FillSolidRect(x0, y, std::max(1, x1 - x0 - 1), thickness, Color(static_cast<INSTRUMENTINDEX>(note.volume + 1)));
+					dc.FillSolidRect(x0, y, std::max(1, x1 - x0 - 1), thickness, Mix(Color(static_cast<INSTRUMENTINDEX>(note.volume + 1)), Back, muted ? 30 : 100));
 				}
 			}
 			{
@@ -1787,7 +1790,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				CRect label = r;
 				label.bottom = r.top + title;
 				label.left = std::max(label.left, ruler.left) + S(4);
-				DrawName(dc, name, label, Text);
+				DrawName(dc, name, label, muted ? Dim : Text);
 			}
 		}
 		// Дорожки свёрнутой папки видны на её строке тонкими полосками.
@@ -3583,15 +3586,13 @@ void CTimelineWnd::PatternMenu(CPoint point)
 {
 	CSoundFile &sndFile = m_doc.GetSoundFile();
 	const double beat = XBeat(point.x);
-	const Block *block = nullptr;
-	for(const auto &b : m_blocks)
-		if(beat >= b.start && (beat < b.end || &b == &m_blocks.back()))
-			block = &b;
+	const Block *block = BlockAt(beat);
 	// Состав порядка меняем только у той последовательности, что открыта в трекере.
 	const bool edit = block && sndFile.Order.GetCurrentSequenceIndex() == 0;
 	CMenu menu;
 	menu.CreatePopupMenu();
 	menu.AppendMenu(MF_STRING | (block ? 0 : MF_GRAYED), 1, _T("&Edit Pattern"));
+	menu.AppendMenu(MF_STRING | (block && CanMuteBlocks() ? 0 : MF_GRAYED) | (block && sndFile.Order(0).IsMuted(block->order) ? MF_CHECKED : 0), 5, _T("Mu&te\tU"));
 	menu.AppendMenu(MF_STRING | (edit ? 0 : MF_GRAYED), 2, _T("&Insert Empty Pattern After"));
 	menu.AppendMenu(MF_STRING | (edit ? 0 : MF_GRAYED), 3, _T("&Repeat Pattern"));
 	menu.AppendMenu(MF_STRING | (edit && m_blocks.size() > 1 ? 0 : MF_GRAYED), 4, _T("Remove from &Order"));
@@ -3603,6 +3604,8 @@ void CTimelineWnd::PatternMenu(CPoint point)
 	const PATTERNINDEX pattern = sndFile.Order(0)[order];
 	if(id == 1)
 		return m_doc.ViewPattern(pattern, order);
+	if(id == 5)
+		return MuteBlock(order);
 	{
 		CriticalSection cs;
 		if(id == 2)

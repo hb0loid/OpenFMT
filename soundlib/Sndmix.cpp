@@ -750,6 +750,11 @@ bool CSoundFile::ProcessRow()
 		const ModCommand *m = Patterns[m_PlayState.m_nPattern].GetpModCommand(m_PlayState.m_nRow, 0);
 		if(m_timelineChannelsDirty)
 			UpdateTimelineChannels(false);
+		if(IsPatternMuted(m_PlayState, Order()))
+		{
+			MutedRow(m_PlayState, m, m_mutedRow);
+			m = m_mutedRow.data();
+		}
 		if(!m_timelineChannels.empty())
 		{
 			ResolveTimelinePos();

@@ -1040,6 +1040,7 @@ bool CModDoc::MoveOrder(ORDERINDEX sourceOrd, ORDERINDEX destOrd, bool update, b
 	CriticalSection cs;
 	auto &sourceSequence = m_SndFile.Order(sourceSeq);
 	const PATTERNINDEX sourcePat = sourceOrd < sourceSequence.size() ? sourceSequence[sourceOrd] : PATTERNINDEX_INVALID;
+	const bool muted = sourceSequence.IsMuted(sourceOrd);
 
 	// Delete source
 	if(!copy)
@@ -1049,7 +1050,8 @@ bool CModDoc::MoveOrder(ORDERINDEX sourceOrd, ORDERINDEX destOrd, bool update, b
 			destOrd--;
 	}
 	// Insert at dest
-	m_SndFile.Order(destSeq).insert(destOrd, 1, sourcePat);
+	if(m_SndFile.Order(destSeq).insert(destOrd, 1, sourcePat))
+		m_SndFile.Order(destSeq).SetMuted(destOrd, muted);
 
 	if(update)
 	{
