@@ -11,6 +11,7 @@
 
 #include "stdafx.h"
 #include "DarkUI.h"
+#include "TimelineDraw.h"
 #include "View_ins.h"
 #include "Childfrm.h"
 #include "Ctrl_ins.h"
@@ -998,6 +999,8 @@ void CViewInstrument::OnDraw(CDC *pDC)
 	// Drawing Loop Start/End
 	if(EnvGetLoop())
 	{
+		const int from = std::max(PointToScreen(EnvGetLoopStart()) - m_envPointSize / 2, 0), to = std::min(PointToScreen(EnvGetLoopEnd()) + m_envPointSize / 2, static_cast<int>(m_rcClient.right));
+		TimelineDraw::Shade(m_dcMemMain, CRect(from, 0, to, m_rcClient.bottom), 26, TrackerSettings::Instance().rgbCustomColors[MODCOLOR_ENVELOPES]);
 		m_dcMemMain.SelectObject(m_nDragItem == ENV_DRAGLOOPSTART ? CMainFrame::penGray99 : CMainFrame::penDarkGray);
 		int x1 = PointToScreen(EnvGetLoopStart()) - m_envPointSize / 2;
 		m_dcMemMain.MoveTo(x1, 0);
@@ -1032,6 +1035,21 @@ void CViewInstrument::OnDraw(CDC *pDC)
 		const uint32 releaseNode = EnvGetReleaseNode();
 		const float unit = static_cast<float>(HighDPISupport::ScalePixels(1, m_hWnd)), radius = m_envPointSize - 0.5f;
 		Gdiplus::Graphics g(m_dcMemMain.m_hDC);
+		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+		// Заливка — до низа, у панорамы и высоты — до середины: там их ноль.
+		const float zero = static_cast<float>((m_nEnv == ENV_VOLUME || EnvGetFilterEnv()) ? static_cast<int>(m_rcClient.bottom) : ymed);
+		for(uint32 i = 1; i < numPoints; i++)
+		{
+			const float x0 = static_cast<float>(PointToScreen(i - 1)), x1 = static_cast<float>(PointToScreen(i)), y0 = static_cast<float>(ValueToScreen(EnvGetValue(i - 1))), y1 = static_cast<float>(ValueToScreen(EnvGetValue(i)));
+			if(x1 <= x0 || x1 < 0 || x0 > m_rcClient.right)
+				continue;
+			const COLORREF c = colors[(releaseNode != ENV_RELEASE_NODE_UNSET && i > releaseNode) ? MODCOLOR_ENVELOPE_RELEASE : MODCOLOR_ENVELOPES];
+			Gdiplus::SolidBrush fill(Gdiplus::Color(34, GetRValue(c), GetGValue(c), GetBValue(c)));
+			// Без сглаживания: иначе между соседними кусками видны швы.
+			g.SetSmoothingMode(Gdiplus::SmoothingModeNone);
+			const Gdiplus::PointF area[] = {{x0, y0}, {x1, y1}, {x1, zero}, {x0, zero}};
+			g.FillPolygon(&fill, area, static_cast<INT>(std::size(area)));
+		}
 		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 		// Линия — под точками; после точки отпускания она другого цвета
 		for(uint32 i = 1; i < numPoints; i++)

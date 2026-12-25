@@ -11,6 +11,7 @@
 
 #include "stdafx.h"
 #include "DarkUI.h"
+#include "TimelineDraw.h"
 #include "View_smp.h"
 #include "Childfrm.h"
 #include "Clipboard.h"
@@ -1823,6 +1824,16 @@ void CViewSample::OnDraw(CDC *pDC)
 		{
 			m_offScreenDC.FillSolidRect(&rect, colors[MODCOLOR_BACKSAMPLE]);
 		}
+		// Участки петель слегка подкрашены цветом своих меток.
+		const auto shadeLoop = [&](SmpLength start, SmpLength end, COLORREF color)
+		{
+			if(end <= start || end <= smpScrollPos || !sample.HasSampleData())
+				return;
+			const int left = std::max(SampleToScreen(start), 0), right = std::min(SampleToScreen(end), static_cast<int>(rcClient.right));
+			TimelineDraw::Shade(m_offScreenDC, CRect(left, rect.top, right, rect.bottom), 16, color);
+		};
+		shadeLoop(sample.nLoopStart, sample.nLoopEnd, colors[MODCOLOR_SAMPLE_LOOPMARKER]);
+		shadeLoop(sample.nSustainStart, sample.nSustainEnd, colors[MODCOLOR_SAMPLE_SUSTAINMARKER]);
 		m_offScreenDC.SelectObject(CMainFrame::penDarkGray);
 		if (sample.uFlags[CHN_STEREO])
 		{

@@ -9,6 +9,8 @@
 
 #include "openmpt/all/BuildSettings.hpp"
 
+#include "../soundlib/Timeline.h"
+
 #include <algorithm>
 #include <vector>
 
@@ -35,7 +37,7 @@ inline void Frame(CDC &dc, const CRect &r, COLORREF color, int width = 1)
 }
 
 // Ровное затемнение поверх нарисованного.
-inline void Shade(CDC &dc, CRect r, BYTE strength)
+inline void Shade(CDC &dc, CRect r, BYTE strength, COLORREF color = RGB(6, 7, 9))
 {
 	if(r.Width() <= 0 || r.Height() <= 0)
 		return;
@@ -44,7 +46,7 @@ inline void Shade(CDC &dc, CRect r, BYTE strength)
 	source.CreateCompatibleDC(&dc);
 	dot.CreateCompatibleBitmap(&dc, 1, 1);
 	const HGDIOBJ old = ::SelectObject(source.m_hDC, dot.m_hObject);
-	source.FillSolidRect(0, 0, 1, 1, RGB(6, 7, 9));
+	source.FillSolidRect(0, 0, 1, 1, color);
 	dc.AlphaBlend(r.left, r.top, r.Width(), r.Height(), &source, 0, 0, 1, 1, BLENDFUNCTION{AC_SRC_OVER, 0, strength, 0});
 	::SelectObject(source.m_hDC, old);
 }
