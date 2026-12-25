@@ -402,7 +402,7 @@ class ClapPlugin final : public NativePlugin
 		bool m_created = true, m_constraining = false;
 
 	public:
-		explicit View(ClapPlugin &owner) : m_owner(owner) { m_owner.m_view = this; }
+		explicit View(ClapPlugin &owner) : m_owner(owner) { m_owner.m_view = this; m_owner.m_viewUsed = true; }
 		~View() override
 		{
 			Detach();
@@ -587,6 +587,7 @@ class ClapPlugin final : public NativePlugin
 	uint32 m_sampleRate = 0;
 	std::atomic<uint32> m_latency{0};
 	std::atomic<DWORD> m_lastProcess{0};
+	std::atomic<bool> m_viewUsed{false};  // The plugin has not been processed since its window was open
 	int64 m_steadyTime = 0;
 
 	Ports m_inputs, m_outputs;
@@ -1103,7 +1104,8 @@ public:
 		}
 		if(const uint64 size = m_requestedSize.exchange(0); size && m_view)
 			m_view->Resize({static_cast<int>(size >> 32), static_cast<int>(size & uint32_max)});
-		if((m_flushRequested || HasPending()) && (!m_isResumed || GetTickCount() - m_lastProcess > 50))
+		// Some plugins do not tell about changes that were made in their window.
+		if((m_flushRequested || HasPending() || m_view) && (!m_isResumed || GetTickCount() - m_lastProcess > 50))
 		{
 			CriticalSection lock;
 			Flush();
@@ -1346,6 +1348,7 @@ public:
 		if(!m_processing && !(m_processing = m_plugin->start_processing(m_plugin)))
 			return false;
 		m_lastProcess = GetTickCount();
+		m_viewUsed = m_view != nullptr;
 
 		clap_process_t process{};
 		process.audio_inputs = m_inputs.Prepare();
@@ -1412,7 +1415,9 @@ public:
 	{
 		{
 			CriticalSection lock;
-			if(HasPending())
+			if((m_view || m_viewUsed || HasPending()) && GetTickCount() - m_lastProcess > 500)
+				ProcessSilence();
+			else
 				Flush();
 		}
 		std::vector<std::byte> state;

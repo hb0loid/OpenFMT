@@ -709,8 +709,13 @@ bool CVstPluginManager::CreateMixPlugin(SNDMIXPLUGIN &mixPlugin, CSoundFile &snd
 			{
 				if(std::memcmp(mixPlugin.pluginData.data(), plug->classID.data(), plug->classID.size()))
 					continue;
-				pFound = plug.get();
-				break;
+				// Some different plugins share the same ID.
+				const bool sameName = plug->libraryName.ToUnicode() == mixPlugin.GetLibraryName();
+				if(!pFound || sameName)
+					pFound = plug.get();
+				if(sameName)
+					break;
+				continue;
 			}
 			if(plug->pluginId2 != mixPlugin.Info.dwPluginId2 || plug->shellPluginID != mixPlugin.Info.shellPluginID)
 				continue;

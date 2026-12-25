@@ -430,6 +430,24 @@ void NativePlugin::Process(float *left, float *right, uint32 frames)
 }
 
 
+void NativePlugin::ProcessSilence()
+{
+	constexpr uint32 frames = 64;
+	const bool wasResumed = m_isResumed;
+	Resume();
+	for(uint32 ch = 0; ch < 2; ch++)
+		std::fill_n(m_mixBuffer.GetInputBuffer(ch), frames, 0.0f);
+	if(m_sidechain)
+	{
+		std::fill_n(m_sidechain->left.data(), frames, 0.0f);
+		std::fill_n(m_sidechain->right.data(), frames, 0.0f);
+	}
+	ProcessAudio(frames);
+	if(!wasResumed)
+		Suspend();
+}
+
+
 IMixPlugin *CreateNativePlugin(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
 {
 	if(factory.useBridge && !IsPluginHostProcess())

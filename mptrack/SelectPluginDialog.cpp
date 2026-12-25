@@ -530,6 +530,17 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 			SetDlgItemText(IDC_TEXT_CURRENT_VSTPLUG, pPlug->dllPath.ToCString());
 		SetDlgItemText(IDC_PLUGINTAGS, mpt::ToCString(pPlug->tags));
 		enableRemoveButton = pPlug->isBuiltIn ? FALSE : TRUE;
+		if(pPlug->IsNativeFormat())
+		{
+			// These plugins are bridged by OpenFMT itself and always get their own process.
+			m_chkBridge.EnableWindow(TRUE);
+			m_chkBridge.SetCheck(pPlug->useBridge ? BST_CHECKED : BST_UNCHECKED);
+			m_chkShare.EnableWindow(FALSE);
+			m_chkShare.SetCheck(BST_UNCHECKED);
+			m_chkLegacyBridge.EnableWindow(FALSE);
+			m_chkLegacyBridge.SetCheck(BST_UNCHECKED);
+			showBoxes = true;
+		}
 #ifdef MPT_WITH_VST
 		if(pPlug->pluginId1 == Vst::kEffectMagic && !pPlug->isBuiltIn)
 		{
@@ -552,13 +563,7 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 					((pPlug->GetDllArch() == PluginArch_arm64) && IsComponentAvailable(pluginBridgeLegacy_arm64))
 #endif // MPT_WITH_WINDOWS10
 				;
-			// These plugins are bridged by OpenFMT itself and always get their own process.
-			const bool isNativeFormat = pPlug->IsNativeFormat();
-			if(isNativeFormat)
-			{
-				m_chkBridge.EnableWindow(TRUE);
-				m_chkBridge.SetCheck(pPlug->useBridge ? BST_CHECKED : BST_UNCHECKED);
-			} else if(TrackerSettings::Instance().bridgeAllPlugins || !isBridgeAvailable)
+			if(TrackerSettings::Instance().bridgeAllPlugins || !isBridgeAvailable)
 			{
 				m_chkBridge.EnableWindow(FALSE);
 				m_chkBridge.SetCheck(isBridgeAvailable ? BST_CHECKED : BST_UNCHECKED);
@@ -570,16 +575,16 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 				m_chkBridge.SetCheck((pPlug->useBridge || !native) ? BST_CHECKED : BST_UNCHECKED);
 			}
 
-			m_chkShare.SetCheck((pPlug->shareBridgeInstance && !isNativeFormat) ? BST_CHECKED : BST_UNCHECKED);
-			m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED && !isNativeFormat);
+			m_chkShare.SetCheck(pPlug->shareBridgeInstance ? BST_CHECKED : BST_UNCHECKED);
+			m_chkShare.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
 
-			m_chkLegacyBridge.SetCheck((!pPlug->modernBridge && !isNativeFormat) ? BST_CHECKED : BST_UNCHECKED);
-			m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED && !isNativeFormat);
+			m_chkLegacyBridge.SetCheck(!pPlug->modernBridge ? BST_CHECKED : BST_UNCHECKED);
+			m_chkLegacyBridge.EnableWindow(m_chkBridge.GetCheck() != BST_UNCHECKED);
 
 			showBoxes = true;
 		}
-		enableTagsTextBox = TRUE;
 #endif // MPT_WITH_VST
+		enableTagsTextBox = TRUE;
 	} else
 	{
 		SetDlgItemText(IDC_VENDOR, _T(""));

@@ -106,6 +106,8 @@ public:
 
 	// Renders m_mixBuffer, the sidechain and the additional outputs. Returns false if there is no output.
 	virtual bool ProcessAudio(uint32 frames) = 0;
+	// Some plugins only take over changes together with audio. For plugins that are not being played at the moment.
+	void ProcessSilence();
 	virtual std::unique_ptr<PluginView> CreateView() = 0;
 	// Text for any value of a parameter, not only for the current one
 	virtual CString GetDisplayOf(PlugParamIndex index, PlugParamValue value) = 0;

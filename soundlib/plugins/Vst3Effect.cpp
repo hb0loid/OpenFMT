@@ -762,6 +762,9 @@ class Vst3Effect final : public NativePlugin
 	};
 	std::unique_ptr<MidiInput> m_midi;
 	int m_outputChannels = 2;
+	DWORD m_lastProcess = 0;
+	std::array<V3::Sample32, MIXBUFFERSIZE> m_monoInput{};
+	V3::Sample32 *m_monoInputChannel = m_monoInput.data();
 	uint32 m_sampleRate = 0;
 
 
@@ -1100,8 +1103,7 @@ class Vst3Effect final : public NativePlugin
 		{
 			V3::SpeakerArrangement arrangement{};
 			if(m_processor->getBusArrangement(direction, bus, arrangement) != SB::kResultOk
-				|| (bus == main && arrangement != V3::SpeakerArr::kStereo
-					&& !(IsInstrument() && direction == V3::kOutput && arrangement == V3::SpeakerArr::kMono)))
+				|| (bus == main && arrangement != V3::SpeakerArr::kStereo && arrangement != V3::SpeakerArr::kMono))
 				return false;
 			const bool active = bus == main;
 			if(m_component->activateBus(V3::kAudio, direction, bus, active) != SB::kResultOk)
@@ -1533,6 +1535,7 @@ public:
 		}
 		if(!frames || !m_isResumed)
 			return false;
+		m_lastProcess = GetTickCount();
 
 		for(size_t bus = 0; bus < m_outputs.size(); bus++)
 		{
@@ -1554,7 +1557,13 @@ public:
 			auto &input = m_inputs[m_mainInput];
 			input.silenceFlags = 0;
 			input.channelBuffers32 = m_mixBuffer.GetInputBufferArray();
-			for(int ch = 0; ch < 2; ch++)
+			if(input.numChannels == 1)
+			{
+				for(uint32 i = 0; i < frames; i++)
+					m_monoInput[i] = (input.channelBuffers32[0][i] + input.channelBuffers32[1][i]) * 0.5f;
+				input.channelBuffers32 = &m_monoInputChannel;
+			}
+			for(int ch = 0; ch < input.numChannels; ch++)
 				if(std::all_of(input.channelBuffers32[ch], input.channelBuffers32[ch] + frames, [](float sample) { return sample == 0.f; }))
 					input.silenceFlags |= uint64(1) << ch;
 		}
@@ -1625,7 +1634,12 @@ public:
 	void SaveAllParameters() override
 	{
 		CriticalSection lock;
-		if(m_isResumed)
+		if(GetTickCount() - m_lastProcess > 500)
+		{
+			if(std::any_of(m_pending.get(), m_pending.get() + m_parameters.size(), [](const auto &value) { return value.load(std::memory_order_relaxed) >= 0.0f; })
+				&& !TryStateOperation([&] { ProcessSilence(); return SB::kResultOk; }))
+				return;
+		} else if(m_isResumed)
 		{
 			CollectParameterChanges(0, 0);
 			if(m_changes.getParameterCount())
@@ -1634,7 +1648,10 @@ public:
 				flush.processMode = V3::kRealtime;
 				flush.symbolicSampleSize = V3::kSample32;
 				flush.inputParameterChanges = &m_changes;
-				if(!TryStateOperation([&] { return m_processor->process(flush); }))
+				flush.outputParameterChanges = &m_outputChanges;
+				const bool flushed = TryStateOperation([&] { return m_processor->process(flush); });
+				ForwardOutputChanges();
+				if(!flushed)
 					return;
 			}
 		}
