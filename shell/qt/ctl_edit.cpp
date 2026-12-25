@@ -18,6 +18,7 @@
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QScrollBar>
+#include <QtWidgets/QStyleOption>
 
 #include <algorithm>
 
@@ -47,9 +48,36 @@ public:
 protected:
 	bool event(QEvent *event) override;
 
+	// Qt на каждую перерисовку заново меряет буквы, а таких полей в окне бывает больше сотни.
+	// Короткий текст без курсора и выделения рисуется сразу, на том же месте; остальное — как в Qt.
+	void paintEvent(QPaintEvent *event) override
+	{
+		constexpr int SideMargin = 2, TopMargin = 1;  // отступы самого QLineEdit
+		const QMargins margins = textMargins();
+		const QRect place = rect().marginsRemoved(margins);
+		const int width = place.width() - 2 * SideMargin;
+		const Win *win = W(m_wnd);
+		const bool simple = win && G().focus != win && !hasSelectedText() && echoMode() == Normal && !text().isEmpty()
+			&& (alignment() & Qt::AlignHorizontal_Mask) == Qt::AlignLeft && (alignment() & Qt::AlignTop) && !text().isRightToLeft();
+		const bool fits = simple && fontMetrics().horizontalAdvance(text()) < width;
+		if(!fits || m_scrolled)
+		{
+			m_scrolled = !fits;
+			return QLineEdit::paintEvent(event);
+		}
+		QPainter p(this);
+		QStyleOptionFrame panel;
+		initStyleOption(&panel);
+		style()->drawPrimitive(QStyle::PE_PanelLineEdit, &panel, &p, this);
+		p.setClipRect(place);
+		p.setPen(palette().color(QPalette::Text));
+		p.drawText(QPoint(place.x() + SideMargin, place.y() + TopMargin + fontMetrics().ascent()), text());
+	}
+
 private:
 	HWND m_wnd;
 	Edit &m_edit;
+	bool m_scrolled = true;  // прошлый раз рисовал Qt и мог сдвинуть текст
 };
 
 class Sheet : public QPlainTextEdit
