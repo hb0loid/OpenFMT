@@ -1454,8 +1454,10 @@ void CViewPattern::DrawPatternData(HDC hdc, const int lineWidth, PATTERNINDEX nP
 			{
 				const int right = static_cast<int>(xbmp + nColumnWidth);
 				// Выделена последняя видимая колонка — выделение доходит до черты
-				const DWORD lastColumn = numEffectsShown ? ColumnBitsFxParam(static_cast<uint8>(numEffectsShown - 1)) : COLUMN_BITS_ALLCOLUMNS;
-				const bool selectedToEnd = (col_sel & lastColumn) == lastColumn;
+				int lastColumn = PatternCursor::lastColumn;
+				while(lastColumn > PatternCursor::firstColumn && !IsColumnVisible(static_cast<CHANNELINDEX>(col), static_cast<PatternCursor::Columns>(lastColumn)))
+					lastColumn--;
+				const bool selectedToEnd = (col_sel & (1 << lastColumn)) != 0;
 				m_Dib.FillColumns(right - SEPARATOR_WIDTH, SEPARATOR_WIDTH - separatorLine, static_cast<uint8>(selectedToEnd ? bk_col : row_bkcol));
 				m_Dib.FillColumns(right - separatorLine, separatorLine, MODCOLOR_SEPHILITE);
 			}
@@ -2187,6 +2189,19 @@ void CViewPattern::SetCurSel(PatternCursor beginSel, PatternCursor endSel)
 	RECT rect1, rect2, rect, rcInt, rcUni;
 	POINT pt;
 
+	// Выделение до последней видимой колонки закрашивает и промежуток перед чертой канала
+	const auto gapAfter = [this](const PatternCursor &end, const PatternCursor &next) -> LONG
+	{
+		if(end.GetChannel() != next.GetChannel())
+			return 0;
+		for(int c = next.GetColumnType(); c <= PatternCursor::lastColumn; c++)
+		{
+			if(IsColumnVisible(end.GetChannel(), static_cast<PatternCursor::Columns>(c)))
+				return 0;
+		}
+		return SEPARATOR_WIDTH;
+	};
+
 	// Get current selection area
 	PatternCursor endSel2(m_Selection.GetLowerRight());
 	endSel2.Move(1, 0, 1);
@@ -2195,7 +2210,7 @@ void CViewPattern::SetCurSel(PatternCursor beginSel, PatternCursor endSel)
 	rect1.left = pt.x;
 	rect1.top = pt.y;
 	pt = GetPointFromPosition(endSel2);
-	rect1.right = pt.x;
+	rect1.right = pt.x + gapAfter(m_Selection.GetLowerRight(), endSel2);
 	rect1.bottom = pt.y;
 	if(rect1.left < m_szHeader.cx) rect1.left = m_szHeader.cx;
 	if(rect1.top < m_szHeader.cy) rect1.top = m_szHeader.cy;
@@ -2214,7 +2229,7 @@ void CViewPattern::SetCurSel(PatternCursor beginSel, PatternCursor endSel)
 	endSel2.Set(m_Selection.GetLowerRight());
 	endSel2.Move(1, 0, 1);
 	pt = GetPointFromPosition(endSel2);
-	rect2.right = pt.x;
+	rect2.right = pt.x + gapAfter(m_Selection.GetLowerRight(), endSel2);
 	rect2.bottom = pt.y;
 	if (rect2.left < m_szHeader.cx) rect2.left = m_szHeader.cx;
 	if (rect2.top < m_szHeader.cy) rect2.top = m_szHeader.cy;
