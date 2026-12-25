@@ -314,6 +314,8 @@ void CTimelineWnd::DrawTools(CDC &dc)
 		DrawText(dc, *text, hint, Text, DT_RIGHT);
 	else if(m_hover == ToolRuler)
 		DrawHint(dc, _T("Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu."), hint, Text);
+	else if(m_hover == ToolStrip)
+		DrawHint(dc, _T("Drag patterns: move them, with Ctrl: copy, or drag them onto a track.  Shift+click, Ctrl+click: select several.  Double-click: open."), hint, Text);
 	else if(m_hover == ToolOverview)
 		DrawHint(dc, _T("The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything."), hint, Text);
 	else if(m_keys)
@@ -858,6 +860,12 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 	dc.FillSolidRect(header, Panel);
 	if(!Free())
 		DrawText(dc, _T("Patterns"), CRect(S(10), patterns.top, header.right, patterns.bottom), Text);
+	if(const CRect r = PatternMute(); !r.IsRectEmpty())
+	{
+		const bool muted = AllMuted();
+		Fill(dc, r, muted ? RGB(176, 74, 66) : Button);
+		DrawText(dc, _T("M"), r, muted ? White : Text, DT_CENTER);
+	}
 	{
 		Clip clip(dc, CRect(0, tracks.top, header.right, tracks.bottom));
 		for(int t = 0; t < TrackCount(); t++)

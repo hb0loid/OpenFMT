@@ -2461,6 +2461,7 @@
     <ClCompile Include="..\..\soundlib\RubberBand.cpp" />
     <ClCompile Include="..\..\soundlib\Timeline.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineClips.cpp" />
+    <ClCompile Include="..\..\mptrack\TimelineOrder.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineTools.cpp" />
     <ClCompile Include="..\..\mptrack\FileBrowser.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineMarks.cpp" />

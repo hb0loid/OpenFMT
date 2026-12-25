@@ -355,21 +355,6 @@ bool CTimelineWnd::CanMuteBlocks() const
 
 
 // Заглушается место в порядке, а не паттерн: его повторы звучат дальше.
-void CTimelineWnd::MuteBlock(ORDERINDEX order)
-{
-	if(!CanMuteBlocks())
-		return;
-	{
-		CriticalSection cs;
-		auto &sequence = m_doc.GetSoundFile().Order(0);
-		sequence.SetMuted(order, !sequence.IsMuted(order));
-	}
-	m_doc.SetModified();
-	m_doc.UpdateAllViews(nullptr, SequenceHint().Data());
-	Redraw();
-}
-
-
 void CTimelineWnd::MuteClips()
 {
 	// Мышь над полосой паттернов — речь о паттерне под ней.
@@ -379,9 +364,11 @@ void CTimelineWnd::MuteClips()
 	if(PatternTrack().PtInRect(point))
 	{
 		if(const Block *block = BlockAt(XBeat(point.x)))
-			MuteBlock(block->order);
+			MuteBlocks(m_orders.count(block->order) ? m_orders : std::set<ORDERINDEX>{block->order});
 		return;
 	}
+	if(!m_orders.empty())
+		return MuteBlocks(m_orders);
 	if(m_clips.empty())
 		return;
 	const bool mute = std::any_of(m_clips.begin(), m_clips.end(), [&](size_t i) { return !Data().clips[i].mute; });
@@ -485,7 +472,7 @@ void CTimelineWnd::JumpToEdge(bool forward)
 // Выделенные сегменты во всю ширину; нет выделенных — участок петли, нет и его — вся песня.
 void CTimelineWnd::ZoomToSelection()
 {
-	int32 from = int32_max, to = 0;
+	auto [from, to] = BlockRange();
 	for(size_t i : m_clips)
 	{
 		from = std::min(from, Data().clips[i].start);
@@ -1203,7 +1190,7 @@ void CTimelineWnd::TrimSamples()
 				part.length = std::max(1, static_cast<int32>(std::llround(part.length * (trim->second->length / lengths(part.target.index)))));
 	});
 	SwapSamples(stored);
-	if(m_undo.size() > undo || (!m_undo.empty() && static_cast<const Timeline::Data &>(m_undo.back()) == was))
+	if(m_undo.size() > undo || (!m_undo.empty() && !m_undo.back().order && static_cast<const Timeline::Data &>(m_undo.back()) == was))
 	{
 		m_undo.back().samples = std::move(stored);
 	} else

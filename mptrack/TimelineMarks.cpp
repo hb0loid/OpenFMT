@@ -286,7 +286,7 @@ void CTimelineWnd::LoopSelection()
 {
 	if(!CanLoop())
 		return;
-	int32 from = int32_max, to = 0;
+	auto [from, to] = BlockRange();
 	for(size_t i : m_clips)
 	{
 		from = std::min(from, Data().clips[i].start);

@@ -361,6 +361,10 @@ CString CTimelineWnd::DragText() const
 		if(const auto &loop = m_loopDragged ? m_newLoop : Loop(); loop.to > loop.from)
 			return PositionText(loop.from) + _T(" - ") + PositionText(loop.to) + _T("   ") + length(static_cast<double>(loop.to) - loop.from);
 		break;
+	case Drag::Block:
+		if(const auto [at, beat] = BlockDrop(m_dragTo); at >= 0)
+			return (Key(VK_CONTROL) ? CString(_T("+  ")) : CString()) + PositionText(beat * Beat);
+		break;
 	case Drag::MarkMove:
 		if(m_mark >= 0 && m_mark < static_cast<int>(data.markers.size()) && data != m_before)
 			return PositionText(data.markers[m_mark].time);
@@ -396,7 +400,7 @@ void CTimelineWnd::DrawDragText(CDC &dc)
 
 void CTimelineWnd::RepeatClips()
 {
-	if(m_clips.empty())
+	if(m_clips.empty() && m_orders.empty())
 		return;
 	CInputDlg dlg(this, _T("How many times to repeat:"), int32(1), int32(999), int32(4));
 	if(dlg.DoModal() == IDOK)

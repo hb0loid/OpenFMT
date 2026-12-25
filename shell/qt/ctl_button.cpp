@@ -248,6 +248,9 @@ public:
 			PaintFocus(p, rect.adjusted(1, 1, -1, -1));
 		const QColor text = !enabled ? c.muted : pressed && c.dark ? c.selectionText : c.text;
 		std::wstring label = (win.style & (BS_BITMAP | BS_ICON)) ? std::wstring() : win.text;
+		// Подпись «<<» и «>>» — стрелка назад и вперёд.
+		if(m_image.isNull() && (label == L"<<" || label == L">>"))
+			return PaintChevron(p, rect, label == L"<<" ? 2 : 3, text, Scale(8));
 		if(m_image.isNull())
 		{
 			UINT flags = (win.style & BS_CENTER) == BS_LEFT ? DT_LEFT : (win.style & BS_CENTER) == BS_RIGHT ? DT_RIGHT : DT_CENTER;

@@ -20,6 +20,7 @@
 #include "HighDPISupport.h"
 #include "ImageLists.h"
 #include "InputHandler.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
@@ -1001,6 +1002,17 @@ void CViewInstrument::OnDraw(CDC *pDC)
 	for(const int value : {ENVELOPE_MIN, ENVELOPE_MAX})
 		m_dcMemMain.FillSolidRect(0, ValueToScreen(value), m_rcClient.right, 1, edge);
 
+	// Петля и удержание подписаны у нижнего края: линии у них похожи.
+	const auto caption = [&](const TCHAR *text, int x, int row, COLORREF color)
+	{
+		const int height = HighDPISupport::ScalePixels(16, m_hWnd);
+		auto oldFont = m_dcMemMain.SelectObject(CMainFrame::GetGUIFont());
+		m_dcMemMain.SetBkMode(TRANSPARENT);
+		m_dcMemMain.SetTextColor(TimelineDraw::Mix(color, TimelineDraw::Ink(back), 85));
+		CRect rect(std::max(x, 0) + HighDPISupport::ScalePixels(5, m_hWnd), m_rcClient.bottom - height * (row + 1), m_rcClient.right, m_rcClient.bottom - height * row);
+		m_dcMemMain.DrawText(Lang::Tr(text), rect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+		m_dcMemMain.SelectObject(oldFont);
+	};
 	// Drawing Loop Start/End
 	if(EnvGetLoop())
 	{
@@ -1014,11 +1026,14 @@ void CViewInstrument::OnDraw(CDC *pDC)
 		int x2 = PointToScreen(EnvGetLoopEnd()) + m_envPointSize / 2;
 		m_dcMemMain.MoveTo(x2, 0);
 		m_dcMemMain.LineTo(x2, m_rcClient.bottom);
+		caption(_T("Loop"), x1, 1, TrackerSettings::Instance().rgbCustomColors[MODCOLOR_ENVELOPES]);
 	}
 	// Drawing Sustain Start/End
 	if(EnvGetSustain())
 	{
-		m_dcMemMain.SelectObject(CMainFrame::penHalfDarkGray);
+		const COLORREF color = TimelineDraw::Mix(RGB(240, 176, 72), back, 80);
+		CPen pen(PS_SOLID, 1, color);
+		m_dcMemMain.SelectObject(&pen);
 		int nspace = m_rcClient.bottom / 4;
 		int n1 = EnvGetSustainStart();
 		int x1 = PointToScreen(n1) - m_envPointSize / 2;
@@ -1030,6 +1045,10 @@ void CViewInstrument::OnDraw(CDC *pDC)
 		int y2 = ValueToScreen(EnvGetValue(n2));
 		m_dcMemMain.MoveTo(x2, y2 - nspace);
 		m_dcMemMain.LineTo(x2, y2 + nspace);
+		m_dcMemMain.SelectObject(CMainFrame::penDarkGray);
+		// Подпись — у самой линии: она короче окна.
+		const int foot = std::min(y1 + nspace, static_cast<int>(m_rcClient.bottom)), row = std::max(0, (static_cast<int>(m_rcClient.bottom) - foot) / std::max(1, HighDPISupport::ScalePixels(16, m_hWnd)));
+		caption(_T("Sustain"), x2, row == 1 ? 2 : row, color);  // второй снизу стоит подпись петли
 	}
 	uint32 numPoints = EnvGetNumPoints();
 	// Drawing Envelope

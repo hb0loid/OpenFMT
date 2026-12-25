@@ -19,6 +19,7 @@
 #include <functional>
 #include <initializer_list>
 #include <map>
+#include <optional>
 #include <set>
 #include <thread>
 #include <vector>
@@ -44,7 +45,7 @@ protected:
 	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolRuler, ToolRipple, ToolOverview };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolRuler, ToolRipple, ToolOverview, ToolStrip };
 	struct Tool
 	{
 		int id = 0;
@@ -74,6 +75,8 @@ protected:
 
 	// Вид
 	double m_pxPerBeat = 24, m_notePxPerBeat = 96;
+	double m_notePxKept = 0;   // масштаб нот, пока в редакторе сэмпл или паттерн
+	bool m_fitEditor = false;  // окно ещё без размера: подогнать, когда появится
 	int m_scrollX = 0, m_scrollY = 0, m_noteScrollX = 0, m_noteScrollY = -1;
 	int m_split = -1;          // высота верхней части
 	double m_trackHeight = 50, m_keyHeight = 12, m_drumHeight = 20;  // до масштаба экрана
@@ -109,6 +112,34 @@ protected:
 	size_t m_dragPoint = 0;
 	PATTERNINDEX m_dragPattern = PATTERNINDEX_INVALID;  // кубик, который тянут на дорожку
 	double m_dragBeat = 0;                              // за какую его долю взялись
+	// Песня как список паттернов: для отмены и буфера.
+	struct OrderState
+	{
+		struct Item
+		{
+			PATTERNINDEX pattern = PATTERNINDEX_INVALID;
+			bool muted = false;
+			bool operator==(const Item &) const = default;
+		};
+		std::vector<Item> items;
+		ORDERINDEX restart = 0;
+		bool operator==(const OrderState &) const = default;
+	};
+	struct OrderStep
+	{
+		OrderState was, now;
+	};
+	struct OrderItem
+	{
+		PATTERNINDEX pattern = PATTERNINDEX_INVALID;
+		bool muted = false;
+		int from = -1;
+	};
+	std::set<ORDERINDEX> m_orders;  // выделенные паттерны полосы — места в порядке
+	OrderState m_ordersOf;          // порядок, к которому относится выделение
+	std::vector<OrderState::Item> m_orderClipboard;
+	ORDERINDEX m_orderAnchor = 0, m_dragOrder = 0;
+	bool m_blockWasThere = false;   // взятый паттерн уже был выделен
 	std::vector<Timeline::Clip> m_clipClipboard;
 	std::vector<Timeline::Part> m_partClipboard;
 	Drag m_drag = Drag::None;
@@ -134,10 +165,12 @@ protected:
 	struct Step : Timeline::Data
 	{
 		std::vector<std::shared_ptr<StoredSample>> samples;
+		std::optional<OrderStep> order;  // правка порядка паттернов, а не таймлайна
 		Step() = default;
 		Step(Timeline::Data data) : Timeline::Data(std::move(data)) { }
 	};
 	std::vector<Step> m_undo, m_redo;
+	static constexpr size_t MaxUndo = 200;
 	Timeline::Region m_newLoop, m_loopBefore;  // участок для петли, пока его тянут, и каким он был
 	bool m_loopDragged = false;
 	int m_mark = -1;       // метка, которую тянут
@@ -317,7 +350,7 @@ protected:
 	double SourceAt(const Timeline::Part &part, const Timeline::Clip &clip, double ticks) const;
 	double TicksAt(const Timeline::Part &part, const Timeline::Clip &clip, double source) const;
 	std::pair<float, float> SampleRange(SAMPLEINDEX index, double from, double to) const;
-	void DrawWave(CDC &dc, const CRect &area, const Timeline::Part &part, const Timeline::Clip &clip, const std::function<double(int)> &ticks, COLORREF color) const;
+	void DrawWave(CDC &dc, const CRect &area, const Timeline::Part &part, const Timeline::Clip &clip, const std::function<double(int)> &ticks, COLORREF color, bool plain = false) const;
 	void DrawAudio(CDC &dc);
 	CRect FitButton() const;
 	CRect PitchButton() const;
@@ -367,7 +400,7 @@ protected:
 	void PatternListMenu();
 	void AppendPatterns(CMenu &menu, UINT first, PATTERNINDEX current) const;
 	void DrawPattern(CDC &dc);
-	void ClearSelection() { m_notes.clear(); m_points.clear(); }
+	void ClearSelection() { m_notes.clear(); m_points.clear(); m_orders.clear(); }
 	int ClipAt(CPoint point) const;
 	int NoteAt(CPoint point) const;
 	bool NoteSelected(const Timeline::Note &note) const;
@@ -384,6 +417,7 @@ protected:
 	static void GrowTail(Timeline::Data &data, uint16 part, int32 end, int32 bar);
 	void SelectClip(int index);
 	void ScrollToNotes();
+	void FitEditor();
 	void CreateClip(int track, double beat);
 	void DeleteSelection();
 	void DuplicateClips(int times = 1);
@@ -395,7 +429,31 @@ protected:
 	void CutTime(int32 from, int32 to);
 	void InsertTime(int32 from, int32 length);
 	void MuteClips();
-	void MuteBlock(ORDERINDEX order);
+	// Полоса паттернов (TimelineOrder.cpp)
+	OrderState OrderNow() const;
+	void SetOrder(const OrderState &state, const std::vector<ORDERINDEX> &moved);
+	bool ChangeOrder(std::vector<OrderItem> items);
+	void RestorePatterns(std::vector<Step> &from, std::vector<Step> &to);
+	std::vector<OrderItem> OrderItems() const;
+	bool CanEditOrder() const;
+	bool CanSelectBlocks() const;
+	void SelectBlocks(std::set<ORDERINDEX> orders);
+	void CheckBlocks();
+	void ClickPatterns(CPoint point, bool ctrl, bool shift);
+	bool BlockMoved(CPoint point) const;
+	std::pair<int, double> BlockDrop(CPoint point) const;
+	void DropBlocks(CPoint point, bool ctrl, bool shift);
+	void MoveBlocks(int at, bool copy);
+	void DeleteBlocks();
+	void InsertBlocks(const std::vector<OrderState::Item> &blocks, int times = 1);
+	void MakeBlocksUnique();
+	std::vector<OrderState::Item> SelectedBlocks() const;
+	void MuteBlocks(const std::set<ORDERINDEX> &orders);
+	std::set<ORDERINDEX> AllBlocks() const;
+	bool AllMuted() const;
+	CRect PatternMute() const;
+	std::pair<int32, int32> BlockRange() const;
+	void Outline(CDC &dc, const CRect &r) const;
 	bool CanMuteBlocks() const;
 	const Block *BlockAt(double beat) const;
 	void SlipClips(CPoint point);
