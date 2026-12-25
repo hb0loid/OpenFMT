@@ -706,19 +706,20 @@ public:
 	virtual void SetActivePane(int row, int col, CWnd *wnd = nullptr);
 	virtual void RecalcLayout();
 	virtual void OnDrawSplitter(CDC *dc, ESplitType type, const CRect &rect);
-	virtual void OnInvertTracker(const CRect &rect);
 	virtual void ActivateNext(BOOL previous = FALSE);
 
 protected:
 	struct Cross { int minimum = 0, ideal = 0, current = 0; };
 	virtual void StartTracking(int ht);
 	virtual void StopTracking(BOOL accept);
+	void ApplyTracking();
 	virtual int HitTest(CPoint point) const;
 	virtual void SetSplitCursor(int ht);
 	virtual void TrackRowSize(int y, int row);
 	virtual void TrackColumnSize(int x, int col);
 	virtual void DrawAllSplitBars(CDC *dc, int cxInside, int cyInside);
 	void GetInsideRect(CRect &rect) const;
+	BOOL PreTranslateMessage(MSG *msg) override;
 	BOOL OnCommand(WPARAM wParam, LPARAM lParam) override;
 	BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT *result) override;
 
@@ -740,7 +741,7 @@ protected:
 	std::vector<Cross> m_rows, m_cols;
 	int m_cxSplitter = 7, m_cySplitter = 7, m_cxBorderShare = 0, m_cyBorderShare = 0, m_cxSplitterGap = 7, m_cySplitterGap = 7, m_cxBorder = 2, m_cyBorder = 2;
 	BOOL m_bTracking = FALSE;
-	int m_htTrack = 0;
+	int m_htTrack = 0, m_idealBefore = 0;
 	CPoint m_ptTrackOffset;
 	CRect m_rectTracker, m_rectLimit;
 	HWND m_focusBeforeTracking = nullptr;

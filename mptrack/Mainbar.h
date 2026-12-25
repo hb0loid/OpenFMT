@@ -180,14 +180,17 @@ public:
 		MTB_VERTICAL = 0x01,
 		MTB_CAPTURE = 0x02,
 		MTB_DRAGGING = 0x04,
-		MTB_TRACKER = 0x08,
 	};
 
 protected:
 	FlagSet<Status> m_status;
 	UINT m_nCursorDrag = 0;
-	CPoint ptDragging;
-	UINT m_cxOriginal = 0, m_cyOriginal = 0, m_nTrackPos = 0;
+	CPoint ptDragging;           // где взялись, координаты экрана
+	int m_cxOriginal = 0, m_cyOriginal = 0;
+	int m_dragWidth = -1;        // ширина и высота, пока их тянут: в настройки они уходят в конце
+	int m_treeHeight = -1;       // точнее доли, действует до смены высоты окна
+	int m_treeHeightBefore = -1, m_barHeight = 0;
+	bool m_movedSplit = false;
 	UINT m_nTreeSplitRatio = 0;
 
 	CFileBrowserBar m_fileBar;
@@ -211,7 +214,8 @@ public:
 	void DoLButtonDown(CPoint point);
 	void DoLButtonUp();
 	void CancelTracking();
-	void OnInvertTracker(UINT x);
+	void Resize(int width);
+	int TreeHeight(int height) const;
 	void RefreshDlsBanks();
 	void RefreshMidiLibrary();
 	void OnOptionsChanged();

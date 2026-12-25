@@ -241,6 +241,7 @@ public:
 	void DeleteTreeItem(HTREEITEM hItem, const bool permanently);
 	static void PlayDLSItem(const CDLSBank &dlsBank, const DlsItem &item, ModCommand::NOTE note);
 	BOOL PlayItem(HTREEITEM hItem, ModCommand::NOTE nParam, int volume = -1);
+	ModCommand::NOTE m_previewNote = NOTE_NONE;  // чьё отпускание глушит прослушивание
 	BOOL OpenTreeItem(HTREEITEM hItem);
 	BOOL OpenMidiInstrument(DWORD dwItem);
 	void SetFullInstrumentLibraryPath(mpt::PathString path);

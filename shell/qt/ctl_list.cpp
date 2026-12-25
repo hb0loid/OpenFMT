@@ -825,13 +825,10 @@ public:
 		case WM_MOUSEWHEEL:
 			if(m_popup)
 				return 0;
-			// Крутить значение можно, только когда список в фокусе; иначе колесо прокручивает диалог
-			if(Focused())
-			{
-				Step(WheelRows(win, wParam, 1) > 0 ? 1 : -1);
-				return 0;
-			}
-			break;
+			// Как и у чисел: достаточно навести мышь, фокус остаётся где был
+			if(const int rows = WheelRows(win, wParam, 1))
+				Step(rows > 0 ? 1 : -1);
+			return 0;
 		case WM_KEYDOWN: case WM_SYSKEYDOWN:
 			if(Key(wParam, message == WM_SYSKEYDOWN))
 				return 0;

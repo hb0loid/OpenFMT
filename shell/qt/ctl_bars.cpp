@@ -1598,8 +1598,9 @@ private:
 			}
 			break;
 		case WM_MOUSEWHEEL:
-			if((self->win.style & UDS_ARROWKEYS) && self->win.Enabled() && G().focus == W(wnd))
+			if((self->win.style & UDS_ARROWKEYS) && self->win.Enabled())
 			{
+				// Фокус не нужен и не меняется: номер листают наведя мышь, а клавиатура тем временем играет
 				self->Wheel(wParam);
 				return 0;
 			}

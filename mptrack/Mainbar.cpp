@@ -1179,6 +1179,13 @@ int CModTreeBar::Padding() const
 }
 
 
+int CModTreeBar::TreeHeight(int height) const
+{
+	const int available = std::max(0, height - Padding());
+	return m_treeHeight >= 0 ? std::min(m_treeHeight, available) : static_cast<int>((available * m_nTreeSplitRatio) >> 8);
+}
+
+
 void CModTreeBar::RecalcLayout()
 {
 	CRect rect;
@@ -1191,7 +1198,7 @@ void CModTreeBar::RecalcLayout()
 		const int padding = Padding();
 		cyavail = rect.Height() - padding;
 		if(cyavail < 0) cyavail = 0;
-		cytree = (cyavail * m_nTreeSplitRatio) >> 8;
+		cytree = TreeHeight(rect.Height());
 		cydata = cyavail - cytree;
 		// Над списком файлов — кнопки, путь и поиск, под ним — выбранный файл, если хватает места
 		const int cybar = m_fileBar ? std::min(m_fileBar.Height(), cydata) : 0;
@@ -1221,7 +1228,7 @@ void CModTreeBar::RecalcLayout()
 
 CSize CModTreeBar::CalcFixedLayout(BOOL, BOOL)
 {
-	int width = HighDPISupport::ScalePixels(TrackerSettings::Instance().glTreeWindowWidth, m_hWnd);
+	int width = m_dragWidth >= 0 ? m_dragWidth : HighDPISupport::ScalePixels(TrackerSettings::Instance().glTreeWindowWidth, m_hWnd);
 	CSize sz;
 	m_sizeDefault.cx = width;
 	m_sizeDefault.cy = 32767;
@@ -1245,40 +1252,26 @@ void CModTreeBar::DoMouseMove(CPoint pt)
 	}
 	if(m_status[MTB_DRAGGING])
 	{
+		// Окна растягиваются сразу, вслед за мышью. Считать от места на экране: сама панель при этом ездит.
+		CPoint moved = pt;
+		ClientToScreen(&moved);
+		moved -= ptDragging;
 		if(m_status[MTB_VERTICAL])
 		{
-			if(m_pModTree)
+			const int height = std::clamp(m_cyOriginal + static_cast<int>(moved.y), 0, std::max(0, static_cast<int>(rect.Height()) - Padding()));
+			if(moved.y != 0 || m_movedSplit)
 			{
-				CRect windowRect;
-				m_pModTree->GetWindowRect(&windowRect);
-				pt.y += windowRect.Height();
+				m_movedSplit = true;
+				if(height != m_treeHeight)
+				{
+					m_treeHeight = height;
+					RecalcLayout();
+				}
 			}
-			pt.y -= ptDragging.y;
-			pt.y = std::clamp(static_cast<int>(pt.y), 0, rect.Height());
-			if(!m_status[MTB_TRACKER] || (pt.y != static_cast<int>(m_nTrackPos)))
-			{
-				if(m_status[MTB_TRACKER])
-					OnInvertTracker(m_nTrackPos);
-				m_nTrackPos = pt.y;
-				OnInvertTracker(m_nTrackPos);
-				m_status.set(MTB_TRACKER);
-			}
-		} else
+		} else if(moved.x != 0 || m_movedSplit)
 		{
-			pt.x -= ptDragging.x;
-			if(BarOnLeft())
-				pt.x += (m_cxOriginal - Padding());
-			else
-				pt.x = m_cxOriginal - pt.x;
-			pt.x = std::max(pt.x, LONG(0));
-			if(!m_status[MTB_TRACKER] || (pt.x != static_cast<int>(m_nTrackPos)))
-			{
-				if(m_status[MTB_TRACKER])
-					OnInvertTracker(m_nTrackPos);
-				m_nTrackPos = pt.x;
-				OnInvertTracker(m_nTrackPos);
-				m_status.set(MTB_TRACKER);
-			}
+			m_movedSplit = true;
+			Resize(std::max(1, m_cxOriginal + static_cast<int>(BarOnLeft() ? moved.x : -moved.x)));
 		}
 	} else
 	{
@@ -1348,109 +1341,74 @@ void CModTreeBar::DoLButtonDown(CPoint pt)
 	{
 		CRect rect;
 		GetWindowRect(&rect);
-		m_cxOriginal = rect.Width();
-		m_cyOriginal = rect.Height();
+		m_cxOriginal = rect.Width() - Padding();
+		GetClientRect(&rect);
+		m_cyOriginal = TreeHeight(rect.Height());
+		m_treeHeightBefore = m_treeHeight;
+		m_movedSplit = false;
 		ptDragging = pt;
+		ClientToScreen(&ptDragging);
 		m_status.set(MTB_DRAGGING);
-		DoMouseMove(pt);
 	}
+}
+
+
+// Ширина без полосы, за которую тянут.
+void CModTreeBar::Resize(int width)
+{
+	if(width == m_dragWidth)
+		return;
+	m_dragWidth = width;
+	if(CMainFrame *mainFrm = CMainFrame::GetMainFrame())
+		mainFrm->RecalcLayout();
 }
 
 
 void CModTreeBar::DoLButtonUp()
 {
-	if(m_status[MTB_DRAGGING])
+	if(!m_status[MTB_DRAGGING])
+		return;
+	m_status.reset(MTB_DRAGGING);
+	if(!m_movedSplit)
+		return;
+	if(m_status[MTB_VERTICAL])
 	{
 		CRect rect;
-
-		m_status.reset(MTB_DRAGGING);
-		if(m_status[MTB_TRACKER])
-		{
-			OnInvertTracker(m_nTrackPos);
-			m_status.reset(MTB_TRACKER);
-		}
-		const int padding = Padding();
-		if(m_status[MTB_VERTICAL])
-		{
-			GetClientRect(&rect);
-			int cyavail = rect.Height() - padding;
-			if(cyavail < padding + 1)
-				cyavail = padding + 1;
-			int ratio = std::clamp(static_cast<int>(m_nTrackPos * 256) / cyavail, 0, 256);
-			m_nTreeSplitRatio = ratio;
-			TrackerSettings::Instance().glTreeSplitRatio = ratio;
-			RecalcLayout();
-		} else
-		{
-			GetWindowRect(&rect);
-			m_nTrackPos += padding;
-			if(m_nTrackPos < static_cast<UINT>(padding + 1))
-				m_nTrackPos = padding + 1;
-			CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
-			if((m_nTrackPos != (UINT)rect.Width()) && (pMainFrm))
-			{
-				TrackerSettings::Instance().glTreeWindowWidth = HighDPISupport::ScalePixelsInv(m_nTrackPos - padding, m_hWnd);
-				m_sizeDefault.cx = m_nTrackPos;
-				m_sizeDefault.cy = 32767;
-				pMainFrm->RecalcLayout();
-			}
-		}
+		GetClientRect(&rect);
+		const int available = std::max(1, static_cast<int>(rect.Height()) - Padding());
+		m_nTreeSplitRatio = std::clamp((m_treeHeight * 256 + available / 2) / available, 0, 256);
+		TrackerSettings::Instance().glTreeSplitRatio = m_nTreeSplitRatio;
+	} else
+	{
+		TrackerSettings::Instance().glTreeWindowWidth = HighDPISupport::ScalePixelsInv(m_dragWidth, m_hWnd);
+		m_dragWidth = -1;
+		if(CMainFrame *mainFrm = CMainFrame::GetMainFrame())
+			mainFrm->RecalcLayout();
 	}
 }
 
 
 void CModTreeBar::CancelTracking()
 {
-	if(m_status[MTB_TRACKER])
+	if(m_status[MTB_DRAGGING] && m_movedSplit)
 	{
-		OnInvertTracker(m_nTrackPos);
-		m_status.reset(MTB_TRACKER);
+		// Мышь отобрали посреди действия — всё как было.
+		if(m_status[MTB_VERTICAL])
+		{
+			m_treeHeight = m_treeHeightBefore;
+			RecalcLayout();
+		} else
+		{
+			m_dragWidth = -1;
+			if(CMainFrame *mainFrm = CMainFrame::GetMainFrame())
+				mainFrm->RecalcLayout();
+		}
 	}
 	m_status.reset(MTB_DRAGGING);
 	if(m_status[MTB_CAPTURE])
 	{
 		m_status.reset(MTB_CAPTURE);
 		ReleaseCapture();
-	}
-}
-
-
-void CModTreeBar::OnInvertTracker(UINT x)
-{
-	CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
-
-	if(pMainFrm)
-	{
-		CRect rect;
-
-		GetClientRect(&rect);
-		const int padding = Padding() + 1;
-		if(m_status[MTB_VERTICAL])
-		{
-			rect.top = x;
-			rect.bottom = rect.top + padding;
-		} else
-		{
-			if(BarOnLeft())
-				rect.left = x;
-			else
-				rect.left = rect.right - x;
-			rect.right = rect.left + padding;
-		}
-		ClientToScreen(&rect);
-		pMainFrm->ScreenToClient(&rect);
-
-		// pat-blt without clip children on
-		CDC* pDC = pMainFrm->GetDC();
-		// invert the brush pattern (looks just like frame window sizing)
-		CBrush* pBrush = CDC::GetHalftoneBrush();
-		HBRUSH hOldBrush = nullptr;
-		if(pBrush != nullptr)
-			hOldBrush = (HBRUSH)SelectObject(pDC->m_hDC, pBrush->m_hObject);
-		pDC->PatBlt(rect.left, rect.top, rect.Width(), rect.Height(), PATINVERT);
-		if(hOldBrush != nullptr)
-			SelectObject(pDC->m_hDC, hOldBrush);
-		ReleaseDC(pDC);
 	}
 }
 
@@ -1547,6 +1505,8 @@ void CModTreeBar::OnNcPaint()
 void CModTreeBar::OnSize(UINT nType, int cx, int cy)
 {
 	CDialogBar::OnSize(nType, cx, cy);
+	if(cy != std::exchange(m_barHeight, cy) && !m_status[MTB_DRAGGING])
+		m_treeHeight = -1;
 	RecalcLayout();
 }
 

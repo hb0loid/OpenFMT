@@ -880,7 +880,7 @@ void CSplitterWnd::StartTracking(int ht)
 	RedrawWindow(nullptr, nullptr, RDW_ALLCHILDREN | RDW_UPDATENOW);
 	m_bTracking = TRUE;
 	m_htTrack = ht;
-	OnInvertTracker(m_rectTracker);
+	m_idealBefore = ht >= ColumnBar ? m_cols[ht - ColumnBar].ideal : m_rows[ht - RowBar].ideal;
 	SetSplitCursor(ht);
 }
 
@@ -901,9 +901,18 @@ void CSplitterWnd::OnMouseMove(UINT, CPoint point)
 		moved.MoveToY(std::clamp(point.y, m_rectLimit.top, std::max(m_rectLimit.top, m_rectLimit.bottom)));
 	if(moved == m_rectTracker)
 		return;
-	OnInvertTracker(m_rectTracker);
 	m_rectTracker = moved;
-	OnInvertTracker(m_rectTracker);
+	ApplyTracking();
+}
+
+// Панели растягиваются сразу, вслед за мышью
+void CSplitterWnd::ApplyTracking()
+{
+	if(m_htTrack >= ColumnBar)
+		TrackColumnSize(m_rectTracker.left - 1, m_htTrack - ColumnBar);
+	else
+		TrackRowSize(m_rectTracker.top - 1, m_htTrack - RowBar);
+	RecalcLayout();
 }
 
 void CSplitterWnd::StopTracking(BOOL accept)
@@ -912,14 +921,13 @@ void CSplitterWnd::StopTracking(BOOL accept)
 		return;
 	m_bTracking = FALSE;
 	::ReleaseCapture();
-	OnInvertTracker(m_rectTracker);
 	CWnd *active = GetActivePane();
 	if(accept)
 	{
-		if(m_htTrack >= ColumnBar)
-			TrackColumnSize(m_rectTracker.left - 1, m_htTrack - ColumnBar);
-		else
-			TrackRowSize(m_rectTracker.top - 1, m_htTrack - RowBar);
+		ApplyTracking();
+	} else
+	{
+		(m_htTrack >= ColumnBar ? m_cols[m_htTrack - ColumnBar] : m_rows[m_htTrack - RowBar]).ideal = m_idealBefore;
 		RecalcLayout();
 	}
 	if(active != nullptr && active == GetActivePane())
@@ -945,26 +953,6 @@ void CSplitterWnd::TrackColumnSize(int x, int col)
 	m_cols[col].ideal = point.x < m_cols[col].minimum ? 0 : point.x;
 }
 
-// Полутон поверх окна, как при растягивании рамки. Второй раз на том же месте — стирает.
-void CSplitterWnd::OnInvertTracker(const CRect &rect)
-{
-	static CBrush brush;
-	if(brush.GetSafeHandle() == nullptr)
-	{
-		WORD pattern[8];
-		for(int i = 0; i < 8; i++)
-			pattern[i] = static_cast<WORD>(0x5555 << (i & 1));
-		CBitmap bitmap;
-		bitmap.CreateBitmap(8, 8, 1, 1, pattern);
-		brush.CreatePatternBrush(&bitmap);
-	}
-	CDC *dc = GetDC();
-	CBrush *old = dc->SelectObject(&brush);
-	dc->PatBlt(rect.left, rect.top, rect.Width(), rect.Height(), PATINVERT);
-	dc->SelectObject(old);
-	ReleaseDC(dc);
-}
-
 void CSplitterWnd::OnLButtonDown(UINT, CPoint point)
 {
 	if(!m_bTracking)
@@ -987,6 +975,17 @@ void CSplitterWnd::OnKeyDown(UINT key, UINT repeat, UINT flags)
 		StopTracking(key == VK_RETURN);
 	else
 		CWnd::OnKeyDown(key, repeat, flags);
+}
+
+// Раньше горячих клавиш трекера: пока полосу тянут, Esc и Enter — ей
+BOOL CSplitterWnd::PreTranslateMessage(MSG *msg)
+{
+	if(m_bTracking && msg->message == WM_KEYDOWN && (msg->wParam == VK_ESCAPE || msg->wParam == VK_RETURN))
+	{
+		StopTracking(msg->wParam == VK_RETURN);
+		return TRUE;
+	}
+	return CWnd::PreTranslateMessage(msg);
 }
 
 BOOL CSplitterWnd::OnMouseWheel(UINT, short, CPoint) { return TRUE; }  // колесо, от которого отказался вид, дальше не идёт

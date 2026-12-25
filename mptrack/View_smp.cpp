@@ -832,9 +832,7 @@ void CViewSample::LayoutChipEditor()
 	{
 		const CSize size = ChipEditorSize(m_ofm8Editor->GetMinimumSize(), m_ofm8Editor->GetPreferredSize());
 		m_ofm8Editor->SetWindowPos(nullptr, -m_nScrollPosX, -m_nScrollPosY, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
-		return;
-	}
-	if(m_psgEditor && m_psgEditor->IsWindowVisible())
+	} else if(m_psgEditor && m_psgEditor->IsWindowVisible())
 	{
 		const CSize size = ChipEditorSize(m_psgEditor->GetMinimumSize(), m_psgEditor->GetPreferredSize());
 		m_psgEditor->SetWindowPos(nullptr, -m_nScrollPosX, -m_nScrollPosY, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -3322,6 +3320,18 @@ void CViewSample::OnEditCopy()
 
 	if(sample.uFlags[CHN_ADLIB])
 	{
+		// Тембр остальных чипов в заголовок S3M не влезает
+		if(sample.isOPN2 || sample.psg || sample.ofm8 || sample.oplPair || sample.oplExtra != NoOPLVoiceExtra)
+		{
+			std::ostringstream stream;
+			if(!sndFile.SaveITSSample(m_nSample, stream))
+				return;
+			const std::string data = stream.str();
+			Clipboard clipboard(CF_WAVE, data.size());
+			if(auto target = clipboard.Get(); target.data())
+				std::memcpy(target.data(), data.data(), data.size());
+			return;
+		}
 		// We cannot store an OPL patch in a Wave file...
 		Clipboard clipboard(CF_WAVE, sizeof(S3MSampleHeader));
 		if(clipboard.IsValid())

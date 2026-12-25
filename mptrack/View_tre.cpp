@@ -2290,6 +2290,18 @@ CString CModTree::ItemFile(HTREEITEM hItem) const
 ////////////////////////////////////////////////////////////////////////////////
 // Прослушивание и добавление в песню
 
+// Само не замолчит
+static bool IsEndless(const CSoundFile &sndFile)
+{
+	for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
+	{
+		if(sndFile.GetSample(smp).uFlags[CHN_LOOP | CHN_SUSTAINLOOP | CHN_ADLIB])
+			return true;
+	}
+	return false;
+}
+
+
 void CModTree::ListenToSelected(bool asked)
 {
 	CMainFrame *mainFrame = CMainFrame::GetMainFrame();
@@ -2311,12 +2323,8 @@ void CModTree::ListenToSelected(bool asked)
 	if(mainFrame->GetSoundFilePlaying() != &mainFrame->GetPreviewFile())
 		return;
 	// Зацикленное и тембры чипов сами не кончаются
-	const CSoundFile &preview = mainFrame->GetPreviewFile();
-	bool endless = false;
-	for(SAMPLEINDEX smp = 1; smp <= preview.GetNumSamples(); smp++)
-		endless |= preview.GetSample(smp).uFlags[CHN_LOOP | CHN_SUSTAINLOOP | CHN_ADLIB];
-	if(endless && !asked)
-		SetTimer(TimerListenEnd, 2500, nullptr);
+	if(IsEndless(mainFrame->GetPreviewFile()))
+		SetTimer(TimerListenEnd, asked ? 4000 : 2500, nullptr);
 }
 
 
@@ -2340,6 +2348,7 @@ bool CModTree::AddToSong(HTREEITEM hItem, bool replace)
 		return false;
 	KillTimer(TimerListen);
 	KillTimer(TimerListenEnd);
+	mainFrame->StopPreview();
 	m_addedAt = ::GetTickCount64();
 
 	const auto viewIs = [&](const char *name)
@@ -3838,7 +3847,11 @@ void CModTree::OnDeleteTreeItem()
 
 void CModTree::OnPlayTreeItem()
 {
-	PlayItem(GetSelectedItem(), NOTE_MIDDLEC);
+	const auto type = GetModItem(GetSelectedItem()).type;
+	if(type == MODITEM_INSLIB_SAMPLE || type == MODITEM_INSLIB_INSTRUMENT)
+		ListenToSelected(true);
+	else
+		PlayItem(GetSelectedItem(), NOTE_MIDDLEC);
 }
 
 
@@ -4543,7 +4556,7 @@ LRESULT CModTree::OnCustomKeyMsg(WPARAM wParam, LPARAM /*lParam*/)
 
 	ModCommand::NOTE note = NOTE_NONE;
 	const bool start = wParam >= kcTreeViewStartNotes && wParam <= kcTreeViewEndNotes;
-	const bool stop = wParam >= kcTreeViewStartNoteStops && wParam <= kcTreeViewEndNoteStops && !IsSampleBrowser();
+	const bool stop = wParam >= kcTreeViewStartNoteStops && wParam <= kcTreeViewEndNoteStops;
 
 	switch(wParam)
 	{
@@ -4671,8 +4684,17 @@ LRESULT CModTree::OnCustomKeyMsg(WPARAM wParam, LPARAM /*lParam*/)
 
 	if(note != NOTE_NONE)
 	{
+		if(stop && IsSampleBrowser())
+		{
+			// Файл доигрывает сам, а зацикленное и тембр чипа без этого звучали бы вечно
+			if(note == m_previewNote && pMainFrm->GetSoundFilePlaying() == &pMainFrm->GetPreviewFile() && IsEndless(pMainFrm->GetPreviewFile()))
+				pMainFrm->StopPreview();
+			return wParam;
+		}
 		if(stop)
 			note |= 0x80;
+		else
+			m_previewNote = note, KillTimer(TimerListenEnd);  // ноту держит клавиша
 
 		if(PlayItem(GetSelectedItem(), note))
 			return wParam;
