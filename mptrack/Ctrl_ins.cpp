@@ -21,6 +21,7 @@
 #include "HighDPISupport.h"
 #include "ImageLists.h"
 #include "InputHandler.h"
+#include "InstrumentFiles.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
@@ -1646,7 +1647,7 @@ void CCtrlInstruments::UpdateFilterText()
 }
 
 
-bool CCtrlInstruments::OpenInstrument(const mpt::PathString &fileName)
+bool CCtrlInstruments::OpenInstrument(const mpt::PathString &fileName, bool allowRaw)
 {
 	BeginWaitCursor();
 	mpt::IO::InputFile f(fileName, TrackerSettings::Instance().MiscCacheCompleteFileBeforeLoading);
@@ -1658,7 +1659,7 @@ bool CCtrlInstruments::OpenInstrument(const mpt::PathString &fileName)
 
 	FileReader file = GetFileReader(f);
 
-	bool first = false, ok = false;
+	bool first = false, ok = false, inTree = false;
 	if (file.IsValid())
 	{
 		if (!m_sndFile.GetNumInstruments())
@@ -1673,6 +1674,25 @@ bool CCtrlInstruments::OpenInstrument(const mpt::PathString &fileName)
 		if (m_sndFile.ReadInstrumentFromFile(m_nInstrument, file, TrackerSettings::Instance().m_MayNormalizeSamplesOnLoad))
 		{
 			ok = true;
+		} else if(allowRaw && !(inTree = CMainFrame::GetMainFrame()->SetTreeSoundfile(file)))
+		{
+			// Файл без заголовка: спросить формат, как на вкладке «Сэмплы»
+			const SAMPLEINDEX smp = m_sndFile.GetNextFreeSample();
+			std::optional<bool> raw;
+			if(smp != SAMPLEINDEX_INVALID)
+				raw = InstrumentFiles::ReadRawSample(this, m_sndFile, smp, file, m_rememberRawFormat);
+			if(raw && *raw)
+			{
+				CriticalSection cs;
+				m_sndFile.m_nSamples = std::max(m_sndFile.m_nSamples, smp);
+				m_sndFile.DestroyInstrument(m_nInstrument, deleteAssociatedSamples);
+				m_sndFile.Instruments[m_nInstrument] = new ModInstrument(smp);
+				ok = true;
+			} else
+			{
+				m_modDoc.GetInstrumentUndo().RemoveLastUndoStep(m_nInstrument);
+				inTree = !raw;  // отказ от вопроса — не ошибка
+			}
 		} else
 		{
 			m_modDoc.GetInstrumentUndo().RemoveLastUndoStep(m_nInstrument);
@@ -1717,7 +1737,7 @@ bool CCtrlInstruments::OpenInstrument(const mpt::PathString &fileName)
 	} else
 	{
 		// Try loading as module
-		ok = CMainFrame::GetMainFrame()->SetTreeSoundfile(file);
+		ok = inTree || (!allowRaw && CMainFrame::GetMainFrame()->SetTreeSoundfile(file));
 		if(ok) return true;
 	}
 	SampleHint hint = SampleHint().Info().Data().Names();
@@ -2164,19 +2184,10 @@ void CCtrlInstruments::OnInstrumentOpen()
 {
 	static int nLastIndex = 0;
 
-	std::vector<FileType> mediaFoundationTypes = CSoundFile::GetMediaFoundationFileTypes();
 	FileDialog dlg = OpenFileDialog()
 		.AllowMultiSelect()
 		.EnableAudioPreview()
-		.ExtensionFilter(
-			"All Instruments (*.xi,*.pat,*.iti,*.sfz,...)|*.xi;*.pat;*.iti;*.sfz;*.flac;*.wav;*.w64;*.caf;*.aif;*.aiff;*.au;*.snd;*.sbk;*.sf2;*.sf3;*.sf4;*.dls;*.oga;*.ogg;*.opus;*.s3i;*.sb0;*.sb2;*.sbi;*.brr" + ToFilterOnlyString(mediaFoundationTypes, true).ToLocale() + "|"
-			"FastTracker II Instruments (*.xi)|*.xi|"
-			"GF1 Patches (*.pat)|*.pat|"
-			"Impulse Tracker Instruments (*.iti)|*.iti|"
-			"SFZ Instruments (*.sfz)|*.sfz|"
-			"SoundFont 2.0 Banks (*.sf2)|*.sbk;*.sf2;*.sf3;*.sf4|"
-			"DLS Sound Banks (*.dls)|*.dls|"
-			"All Files (*.*)|*.*||")
+		.ExtensionFilter(ConstructSampleFormatFileFilter(true, true))
 		.WorkingDirectory(TrackerSettings::Instance().PathInstruments.GetWorkingDir())
 		.FilterIndex(&nLastIndex);
 	if(!dlg.Show(this)) return;
@@ -2199,7 +2210,7 @@ void CCtrlInstruments::OnInstrumentOpen()
 				OnInstrumentNew();
 		}
 
-		if(!OpenInstrument(files[counter]))
+		if(!OpenInstrument(files[counter], true))
 			ErrorBox(IDS_ERR_FILEOPEN, this);
 	}
 
@@ -2216,123 +2227,7 @@ void CCtrlInstruments::OnInstrumentSave()
 
 void CCtrlInstruments::SaveInstrument(bool doBatchSave)
 {
-	if(!doBatchSave && m_sndFile.Instruments[m_nInstrument] == nullptr)
-	{
-		SwitchToViewIfMouse();
-		return;
-	}
-
-	mpt::PathString fileName;
-	if(!doBatchSave)
-	{
-		const ModInstrument *pIns = m_sndFile.Instruments[m_nInstrument];
-		if(pIns->filename[0])
-			fileName = mpt::PathString::FromLocale(pIns->filename);
-		else
-			fileName = mpt::PathString::FromLocale(pIns->name);
-	} else
-	{
-		// Save all samples
-		fileName = m_sndFile.GetpModDoc()->GetPathNameMpt().GetFilenameBase();
-		if(fileName.empty()) fileName = P_("untitled");
-
-		fileName += P_(" - %instrument_number% - ");
-		if(m_sndFile.GetModSpecifications().sampleFilenameLengthMax == 0)
-			fileName += P_("%instrument_name%");
-		else
-			fileName += P_("%instrument_filename%");
-
-	}
-	fileName = fileName.AsSanitizedComponent();
-
-	int index;
-	if(TrackerSettings::Instance().compressITI)
-		index = 2;
-	else if(m_sndFile.GetType() == MOD_TYPE_XM)
-		index = 4;
-	else
-		index = 1;
-
-	FileDialog dlg = SaveFileDialog()
-		.DefaultExtension(m_sndFile.GetType() == MOD_TYPE_XM ? U_("xi") : U_("iti"))
-		.DefaultFilename(fileName)
-		.ExtensionFilter(
-			"Impulse Tracker Instruments (*.iti)|*.iti|"
-			"Compressed Impulse Tracker Instruments (*.iti)|*.iti|"
-			"Impulse Tracker Instruments with external Samples (*.iti)|*.iti|"
-			"FastTracker II Instruments (*.xi)|*.xi|"
-			"SFZ Instruments with WAV (*.sfz)|*.sfz|"
-			"SFZ Instruments with FLAC (*.sfz)|*.sfz||")
-		.WorkingDirectory(TrackerSettings::Instance().PathInstruments.GetWorkingDir())
-		.FilterIndex(&index);
-	if(!dlg.Show(this)) return;
-
-	BeginWaitCursor();
-
-	INSTRUMENTINDEX minIns = m_nInstrument, maxIns = m_nInstrument;
-	if(doBatchSave)
-	{
-		minIns = 1;
-		maxIns = m_sndFile.GetNumInstruments();
-	}
-	auto numberFmt = mpt::format_simple_spec<mpt::ustring>().Dec().FillNul().Width(1 + static_cast<int>(std::log10(maxIns)));
-
-	bool ok = true;
-	const bool saveXI = !mpt::PathCompareNoCase(dlg.GetExtension(), P_("xi"));
-	const bool saveSFZ = !mpt::PathCompareNoCase(dlg.GetExtension(), P_("sfz"));
-	const bool doCompress = index == 2 || index == 6;
-	const bool allowExternal = index == 3;
-
-	for(INSTRUMENTINDEX ins = minIns; ins <= maxIns; ins++)
-	{
-		const ModInstrument *pIns = m_sndFile.Instruments[ins];
-		if(pIns != nullptr)
-		{
-			fileName = dlg.GetFirstFile();
-			if(doBatchSave)
-			{
-				mpt::ustring instrName = mpt::ToUnicode(m_sndFile.GetCharsetInternal(), pIns->name[0] ? pIns->GetName() : "untitled");
-				mpt::ustring instrFilename = mpt::ToUnicode(m_sndFile.GetCharsetInternal(), pIns->filename[0] ? pIns->GetFilename() : pIns->GetName());
-				instrName = mpt::SanitizePathComponent(instrName);
-				instrFilename = mpt::SanitizePathComponent(instrFilename);
-
-				mpt::ustring fileNameW = fileName.ToUnicode();
-				fileNameW = mpt::replace(fileNameW, U_("%instrument_number%"), mpt::ufmt::fmt(ins, numberFmt));
-				fileNameW = mpt::replace(fileNameW, U_("%instrument_filename%"), instrFilename);
-				fileNameW = mpt::replace(fileNameW, U_("%instrument_name%"), instrName);
-				fileName = mpt::PathString::FromUnicode(fileNameW);
-			}
-
-			try
-			{
-				ScopedLogCapturer logcapturer(m_modDoc);
-				mpt::IO::SafeOutputFile sf(fileName, std::ios::binary, mpt::IO::FlushModeFromBool(TrackerSettings::Instance().MiscFlushFileBuffersOnSave));
-				mpt::IO::ofstream &f = sf;
-				if(!f)
-				{
-					ok = false;
-					continue;
-				}
-				f.exceptions(f.exceptions() | std::ios::badbit | std::ios::failbit);
-
-				if (saveXI)
-					ok &= m_sndFile.SaveXIInstrument(ins, f);
-				else if (saveSFZ)
-					ok &= m_sndFile.SaveSFZInstrument(ins, f, fileName, doCompress);
-				else
-					ok &= m_sndFile.SaveITIInstrument(ins, f, fileName, doCompress, allowExternal);
-			} catch(const std::exception &)
-			{
-				ok = false;
-			}
-		}
-	}
-
-	EndWaitCursor();
-	if (!ok)
-		ErrorBox(IDS_ERR_SAVEINS, this);
-	else
-		TrackerSettings::Instance().PathInstruments.SetWorkingDir(dlg.GetWorkingDirectory());
+	InstrumentFiles::Save(this, m_modDoc, true, m_nInstrument, doBatchSave);
 	SwitchToViewIfMouse();
 }
 

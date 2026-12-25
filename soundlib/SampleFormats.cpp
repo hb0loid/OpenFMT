@@ -121,6 +121,18 @@ bool CSoundFile::ReadSampleAsInstrument(INSTRUMENTINDEX nInstr, FileReader &file
 {
 	// Scanning free sample
 	SAMPLEINDEX nSample = GetNextFreeSample(nInstr); // may also return samples which are only referenced by the current instrument
+	// Тембр чипа меняется на своём месте: у пресетов нет высоты, и новый берёт её у прежнего
+	if(nInstr <= GetNumInstruments() && Instruments[nInstr] != nullptr)
+	{
+		if(const auto samples = Instruments[nInstr]->GetSamples(); samples.size() == 1 && *samples.begin() <= GetNumSamples() && Samples[*samples.begin()].uFlags[CHN_ADLIB])
+		{
+			bool shared = false;
+			for(INSTRUMENTINDEX ins = 1; ins <= GetNumInstruments() && !shared; ins++)
+				shared = ins != nInstr && IsSampleReferencedByInstrument(*samples.begin(), ins);
+			if(!shared)
+				nSample = *samples.begin();
+		}
+	}
 	if(nSample == SAMPLEINDEX_INVALID)
 	{
 		return false;
@@ -1438,13 +1450,9 @@ bool CSoundFile::ReadXIInstrument(INSTRUMENTINDEX nInstr, FileReader &file)
 
 #ifndef MODPLUG_NO_FILESAVE
 
-bool CSoundFile::SaveXIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f) const
+bool CSoundFile::SaveXIInstrument(const ModInstrument &ins, std::ostream &f) const
 {
-	ModInstrument *pIns = Instruments[nInstr];
-	if(pIns == nullptr)
-	{
-		return false;
-	}
+	const ModInstrument *const pIns = &ins;
 
 	// Create file header
 	XIInstrumentHeader header;
@@ -1490,7 +1498,7 @@ bool CSoundFile::SaveXIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f) const
 		}
 	}
 
-	SaveExtendedInstrumentProperties(nInstr, MOD_TYPE_XM, f);
+	SaveExtendedInstrumentProperties(mpt::span<const ModInstrument * const>(&pIns, 1), MOD_TYPE_XM, f, false);
 
 	return true;
 }
@@ -2650,12 +2658,12 @@ bool CSoundFile::SaveITSSample(SAMPLEINDEX smp, std::ostream &f) const
 }
 
 
-bool CSoundFile::SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, const mpt::PathString &filename, bool compress, bool allowExternal) const
+bool CSoundFile::SaveITIInstrument(const ModInstrument &ins, std::ostream &f, const mpt::PathString &filename, bool compress, bool allowExternal) const
 {
 	ITInstrument iti;
-	ModInstrument *pIns = Instruments[nInstr];
+	const ModInstrument *const pIns = &ins;
 
-	if((!pIns) || (filename.empty() && allowExternal)) return false;
+	if(filename.empty() && allowExternal) return false;
 
 	auto instSize = iti.ConvertToIT(*pIns, false, *this);
 
@@ -2770,7 +2778,7 @@ bool CSoundFile::SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 	}
 
 	mpt::IO::SeekEnd(f);
-	SaveExtendedInstrumentProperties(nInstr, MOD_TYPE_MPT, f);
+	SaveExtendedInstrumentProperties(mpt::span<const ModInstrument * const>(&pIns, 1), MOD_TYPE_MPT, f, false);
 
 	return true;
 }

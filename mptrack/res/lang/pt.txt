@@ -3229,6 +3229,8 @@ Some of the samples used in the instrument have "Set Pan" enabled.
 	Alguns samples do instrumento têm panorama próprio.
 none
 	nenhum
+OPNI files can only hold YM2612 instruments.
+	Arquivos OPNI só guardam instrumentos YM2612.
 TFI files can only hold YM2612 instruments.
 	Arquivos TFI só guardam instrumentos YM2612.
 <new>
@@ -4262,6 +4264,12 @@ Import YM2612 Preset
 	Importar predefinição de YM2612
 OPM files can only hold YM2151 instruments. Save YM2414 instruments as .fui.
 	Arquivos OPM só aceitam instrumentos YM2151. Salve o YM2414 como .fui.
+This format cannot hold chip instruments. Save them as .its or .iti.
+	Este formato não guarda instrumentos de chip. Salve-os como .its ou .iti.
+This instrument has no sample to save.
+	Este instrumento não tem amostra para salvar.
+This format holds a single sample: only the one played at C-5 was saved. To keep all samples, save as .iti, .xi or .sfz.
+	Este formato guarda uma só amostra: foi salva a que toca em C-5. Para manter todas, salve como .iti, .xi ou .sfz.
 Only FM instruments can be saved in this format.
 	Só instrumentos FM podem ser salvos neste formato.
 Removed DC offset ({}%)

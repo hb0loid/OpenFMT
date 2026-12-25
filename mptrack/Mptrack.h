@@ -506,7 +506,8 @@ CString FormatOrderRow(uint32 value);
 
 bool ValidateMacroString(CEdit &wnd, const std::string_view prevMacro, bool isParametric, bool allowVariables, bool allowMultiline);
 
-mpt::ustring ConstructSampleFormatFileFilter(bool includeRaw);
+// includeInstruments: и файлы инструментов — общий список вкладок «Сэмплы» и «Инструменты»
+mpt::ustring ConstructSampleFormatFileFilter(bool includeRaw, bool includeInstruments = false);
 
 
 ///////////////////////////////////////////////////

@@ -130,9 +130,10 @@ public:
 	BOOL SetCurrentInstrument(UINT nIns, BOOL bUpdNum=TRUE);
 	bool InsertInstrument(bool duplicate);
 	bool IsEmptySlot() const;
-	bool OpenInstrument(const mpt::PathString &fileName);
+	bool OpenInstrument(const mpt::PathString &fileName, bool allowRaw = false);
 	bool OpenInstrument(const CSoundFile &sndFile, INSTRUMENTINDEX nInstr);
 	void SaveInstrument(bool doBatchSave);
+	bool m_rememberRawFormat = false;
 	BOOL EditSample(UINT nSample);
 	void UpdateFilterText();
 

@@ -3122,12 +3122,24 @@ static constexpr std::pair<const mpt::uchar*, const mpt::uchar*> SampleFormats[]
 	{ UL_("SNES BRR Files (*.brr)"), UL_("*.brr") },
 };
 
-
-mpt::ustring ConstructSampleFormatFileFilter(bool includeRaw)
+static constexpr std::pair<const mpt::uchar*, const mpt::uchar*> InstrumentFormats[]
 {
-	mpt::ustring s = U_("All Samples (*.wav,*.flac,*.xi,*.its,*.s3i,*.sbi,...)|");
+	{ UL_("Impulse Tracker Instruments (*.iti)"), UL_("*.iti") },
+	{ UL_("SFZ Instruments (*.sfz)"), UL_("*.sfz") },
+	{ UL_("SoundFont 2.0 Banks (*.sf2)"), UL_("*.sbk;*.sf2;*.sf3;*.sf4") },
+	{ UL_("DLS Sound Banks (*.dls)"), UL_("*.dls") },
+	{ UL_("FM Banks (*.opm,*.gyb,*.wopn)"), UL_("*.opm;*.gyb;*.wopn") },
+};
+
+
+mpt::ustring ConstructSampleFormatFileFilter(bool includeRaw, bool includeInstruments)
+{
+	std::vector<std::pair<const mpt::uchar*, const mpt::uchar*>> formats(std::begin(SampleFormats), std::end(SampleFormats));
+	if(includeInstruments)
+		formats.insert(formats.end(), std::begin(InstrumentFormats), std::end(InstrumentFormats));
+	mpt::ustring s = includeInstruments ? U_("All Samples and Instruments|") : U_("All Samples (*.wav,*.flac,*.xi,*.its,*.s3i,*.sbi,...)|");
 	bool first = true;
-	for (const auto& [name, exts] : SampleFormats)
+	for (const auto& [name, exts] : formats)
 	{
 		if (!first)
 			s += U_(";");
@@ -3144,7 +3156,7 @@ mpt::ustring ConstructSampleFormatFileFilter(bool includeRaw)
 		s += U_(";*.raw;*.snd;*.pcm;*.sam");
 	}
 	s += U_("|");
-	for (const auto& [name, exts] : SampleFormats)
+	for (const auto& [name, exts] : formats)
 	{
 		s += name + U_("|");
 		s += exts + U_("|");

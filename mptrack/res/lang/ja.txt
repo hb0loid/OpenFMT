@@ -3210,6 +3210,8 @@ Some of the samples used in the instrument have "Set Pan" enabled.
 	このインストゥルメントのサンプルには、独自のパンを持つものがあります。
 none
 	なし
+OPNI files can only hold YM2612 instruments.
+	OPNI ファイルに保存できるのは YM2612 インストゥルメントだけです。
 TFI files can only hold YM2612 instruments.
 	TFI ファイルに保存できるのは YM2612 インストゥルメントだけです。
 <new>
@@ -4246,6 +4248,12 @@ Import YM2612 Preset
 	YM2612 プリセットを読み込む
 OPM files can only hold YM2151 instruments. Save YM2414 instruments as .fui.
 	OPM ファイルに入るのは YM2151 インストゥルメントだけです。YM2414 は .fui で保存してください。
+This format cannot hold chip instruments. Save them as .its or .iti.
+	この形式にはチップのインストゥルメントを保存できません。.its か .iti で保存してください。
+This instrument has no sample to save.
+	このインストゥルメントには保存できるサンプルがありません。
+This format holds a single sample: only the one played at C-5 was saved. To keep all samples, save as .iti, .xi or .sfz.
+	この形式に入るサンプルは 1 つだけです。C-5 で鳴るサンプルを保存しました。すべて残すには .iti、.xi、.sfz で保存してください。
 Only FM instruments can be saved in this format.
 	この形式で保存できるのは FM インストゥルメントだけです。
 Removed DC offset ({}%)

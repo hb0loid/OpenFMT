@@ -21,6 +21,7 @@
 #include "Globals.h"
 #include "HighDPISupport.h"
 #include "ImageLists.h"
+#include "InstrumentFiles.h"
 #include "InputHandler.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
@@ -1051,6 +1052,14 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 	{
 		bOk = m_sndFile.ReadSampleFromFile(m_nSample, file, TrackerSettings::Instance().m_MayNormalizeSamplesOnLoad);
 
+		// Файл инструмента: берём сэмпл, который у него звучит на до пятой октавы, а если там пусто — первый со звуком
+		if(!bOk || !m_sndFile.GetSample(m_nSample).HasSampleData())
+		{
+			if(const auto song = InstrumentFiles::ReadAsInstrument(file))
+				bOk = m_sndFile.ReadSampleFromSong(m_nSample, *song, InstrumentFiles::MainSample(*song, 1));
+			file.Rewind();
+		}
+
 		if(!bOk)
 		{
 			// Try loading as module
@@ -1066,47 +1075,14 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 
 	if(!bOk && types[OpenSampleRaw])
 	{
-		CRawSampleDlg dlg(file, this);
 		EndWaitCursor();
-		if(m_rememberRawFormat || dlg.DoModal() == IDOK)
-		{
-			SampleIO sampleIO   = dlg.GetSampleFormat();
-			m_rememberRawFormat = m_rememberRawFormat || dlg.GetRemeberFormat();
-
-			BeginWaitCursor();
-
-			file.Seek(dlg.GetOffset());
-
-			m_sndFile.DestroySampleThreadsafe(m_nSample);
-			const auto bytesPerSample = sampleIO.GetNumChannels() * sampleIO.GetBitDepth() / 8u;
-			sample.nLength            = mpt::saturate_cast<SmpLength>(file.BytesLeft() / bytesPerSample);
-
-			if(TrackerSettings::Instance().m_MayNormalizeSamplesOnLoad)
-			{
-				sampleIO.MayNormalize();
-			}
-
-			if(sampleIO.ReadSample(sample, file))
-			{
-				bOk = true;
-
-				sample.nGlobalVol = 64;
-				sample.nVolume = 256;
-				sample.nPan = 128;
-				sample.uFlags.reset(CHN_LOOP | CHN_SUSTAINLOOP | SMP_MODIFIED);
-				sample.filename = "";
-				m_sndFile.m_szNames[m_nSample] = "";
-				if(!sample.nC5Speed) sample.nC5Speed = 22050;
-				sample.PrecomputeLoops(m_sndFile, false);
-			} else
-			{
-				m_modDoc.GetSampleUndo().Undo(m_nSample);
-			}
-
-		} else
-		{
+		const auto raw = InstrumentFiles::ReadRawSample(this, m_sndFile, m_nSample, file, m_rememberRawFormat);
+		BeginWaitCursor();
+		if(!raw)
 			m_modDoc.GetSampleUndo().RemoveLastUndoStep(m_nSample);
-		}
+		else if(!*raw)
+			m_modDoc.GetSampleUndo().Undo(m_nSample);
+		bOk = raw.value_or(false);
 	} else
 	{
 		m_sndFile.SetSamplePath(m_nSample, fileName);
@@ -1458,7 +1434,7 @@ void CCtrlSamples::OnSampleOpen()
 	FileDialog dlg = OpenFileDialog()
 		.AllowMultiSelect()
 		.EnableAudioPreview()
-		.ExtensionFilter(ConstructSampleFormatFileFilter(true))
+		.ExtensionFilter(ConstructSampleFormatFileFilter(true, true))
 		.WorkingDirectory(TrackerSettings::Instance().PathSamples.GetWorkingDir())
 		.FilterIndex(&nLastIndex);
 	if(!dlg.Show(this)) return;
@@ -1476,7 +1452,7 @@ void CCtrlSamples::OnSampleOpenKnown()
 	FileDialog dlg = OpenFileDialog()
 		.AllowMultiSelect()
 		.EnableAudioPreview()
-		.ExtensionFilter(ConstructSampleFormatFileFilter(false))
+		.ExtensionFilter(ConstructSampleFormatFileFilter(false, true))
 		.WorkingDirectory(TrackerSettings::Instance().PathSamples.GetWorkingDir())
 		.FilterIndex(&nLastIndex);
 	if(!dlg.Show(this)) return;
@@ -1534,223 +1510,7 @@ void CCtrlSamples::OnSampleSave()
 
 void CCtrlSamples::SaveSample(bool doBatchSave)
 {
-	mpt::PathString fileName, defaultPath = TrackerSettings::Instance().PathSamples.GetWorkingDir();
-	SampleEditorDefaultFormat defaultFormat = TrackerSettings::Instance().m_defaultSampleFormat;
-	bool hasAdlib = false, hasNativeChip = false;
-
-	if(!doBatchSave)
-	{
-		// Save this sample
-		const ModSample &sample = m_sndFile.GetSample(m_nSample);
-		if((!m_nSample) || (!sample.HasSampleData()))
-		{
-			SwitchToViewIfMouse();
-			return;
-		}
-		if(m_sndFile.SampleHasPath(m_nSample))
-		{
-			// For on-disk samples, propose their original filename and location
-			auto path = m_sndFile.GetSamplePath(m_nSample);
-			fileName = path.GetFilename();
-			defaultPath = path.GetDirectoryWithDrive();
-		}
-		if(fileName.empty()) fileName = mpt::PathString::FromLocale(sample.filename);
-		if(fileName.empty()) fileName = mpt::PathString::FromLocale(m_sndFile.m_szNames[m_nSample]);
-		if(fileName.empty()) fileName = P_("untitled");
-
-		const mpt::PathString ext = fileName.GetFilenameExtension();
-		if(!mpt::PathCompareNoCase(ext, P_(".flac"))) defaultFormat = dfFLAC;
-		else if(!mpt::PathCompareNoCase(ext, P_(".wav"))) defaultFormat = dfWAV;
-		else if(!mpt::PathCompareNoCase(ext, P_(".s3i"))) defaultFormat = dfS3I;
-		else if(!mpt::PathCompareNoCase(ext, P_(".iff"))) defaultFormat = dfIFF;
-		else if(!mpt::PathCompareNoCase(ext, P_(".8sv"))) defaultFormat = dfIFF;
-		else if(!mpt::PathCompareNoCase(ext, P_(".8svx"))) defaultFormat = dfIFF;
-		else if(!mpt::PathCompareNoCase(ext, P_(".16sv"))) defaultFormat = dfIFF;
-		else if(!mpt::PathCompareNoCase(ext, P_(".16svx"))) defaultFormat = dfIFF;
-
-		hasAdlib = sample.uFlags[CHN_ADLIB];
-		hasNativeChip = sample.isOPN2 || sample.psg != nullptr || sample.ofm8 != nullptr || sample.oplPair != nullptr || sample.oplExtra != NoOPLVoiceExtra;
-	} else
-	{
-		// Save all samples
-		fileName = m_sndFile.GetpModDoc()->GetPathNameMpt().GetFilenameBase();
-		if(fileName.empty()) fileName = P_("untitled");
-
-		fileName += P_(" - %sample_number% - ");
-		if(m_sndFile.GetModSpecifications().sampleFilenameLengthMax == 0)
-			fileName += P_("%sample_name%");
-		else
-			fileName += P_("%sample_filename%");
-	}
-	fileName = fileName.AsSanitizedComponent();
-
-	int filter;
-	switch(defaultFormat)
-	{
-	case dfWAV:
-		filter = 1;
-		break;
-	case dfFLAC:
-	default:
-		filter = 2;
-		break;
-	case dfS3I:
-		filter = 3;
-		break;
-	case dfIFF:
-		filter = 4;
-		break;
-	case dfRAW:
-		filter = 5;
-		break;
-	}
-	// Do we have to use a format that can save OPL instruments?
-	if(hasAdlib)
-		filter = 3;
-	// Патч нативного чипа в S3I не влезает: там место только под OPL.
-	if(hasNativeChip)
-		filter = 6;
-
-	FileDialog dlg = SaveFileDialog()
-		.DefaultExtension(ToSettingValue(defaultFormat).as<mpt::ustring>())
-		.DefaultFilename(fileName)
-		.ExtensionFilter("Wave File (*.wav)|*.wav|"
-			"FLAC File (*.flac)|*.flac|"
-			"S3I Scream Tracker 3 Instrument (*.s3i)|*.s3i|"
-			"IFF (8SVX / 16SVX) (*.iff)|*.iff;*.8sv;*.8svx;*.16sv;*.16svx|"
-			"RAW Audio (*.raw)|*.raw|"
-			"IT Sample with chip patch (*.its)|*.its|"
-			"Furnace FM Instrument (*.fui)|*.fui|"
-			"TFM Music Maker YM2612 Instrument (*.tfi)|*.tfi|"
-			"OPN2BankEditor YM2612 Instrument (*.opni)|*.opni|"
-			"VOPM YM2151 Patch (*.opm)|*.opm||")
-			.WorkingDirectory(defaultPath)
-			.FilterIndex(&filter);
-	if(!dlg.Show(this)) return;
-
-	BeginWaitCursor();
-
-	const auto saveFormat = FromSettingValue<SampleEditorDefaultFormat>(dlg.GetExtension().ToUnicode());
-	// Тембр FM в файл другой программы (.fui, .tfi, .opni, .opm). Тембр, который
-	// формат не держит, при сохранении всех сэмплов уходит в .its.
-	const YM2612PresetFormat presetFormat = GetYM2612PresetFormat(dlg.GetFirstFile().GetFilenameExtension().ToUTF8());
-	const bool presetSave = presetFormat == YM2612PresetFormat::Furnace || presetFormat == YM2612PresetFormat::TFI
-		|| presetFormat == YM2612PresetFormat::OPNI || presetFormat == YM2612PresetFormat::OPM;
-	if(presetSave && !doBatchSave && !CanSaveFMPreset(m_sndFile.GetSample(m_nSample), presetFormat))
-	{
-		EndWaitCursor();
-		Reporting::Error(presetFormat == YM2612PresetFormat::TFI ? _T("TFI files can only hold YM2612 instruments.")
-			: presetFormat == YM2612PresetFormat::OPNI ? _T("OPNI files can only hold YM2612 instruments.")
-			: presetFormat == YM2612PresetFormat::OPM ? _T("OPM files can only hold YM2151 instruments. Save YM2414 instruments as .fui.")
-			: _T("Only FM instruments can be saved in this format."));
-		return;
-	}
-
-	SAMPLEINDEX minSmp = m_nSample, maxSmp = m_nSample;
-	if(doBatchSave)
-	{
-		minSmp = 1;
-		maxSmp = m_sndFile.GetNumSamples();
-	}
-	const auto numberFmt = mpt::format_simple_spec<mpt::ustring>().Dec().FillNul().Width(1 + static_cast<int>(std::log10(maxSmp)));
-
-	bool ok = false;
-
-	for(SAMPLEINDEX smp = minSmp; smp <= maxSmp; smp++)
-	{
-		ModSample &sample = m_sndFile.GetSample(smp);
-		if(sample.HasSampleData())
-		{
-			const bool isAdlib = sample.uFlags[CHN_ADLIB];
-			const bool isNativeChip = sample.isOPN2 || sample.psg != nullptr || sample.ofm8 != nullptr || sample.oplPair != nullptr || sample.oplExtra != NoOPLVoiceExtra;
-
-			fileName = dlg.GetFirstFile();
-			if(doBatchSave)
-			{
-				mpt::ustring sampleName = mpt::ToUnicode(m_sndFile.GetCharsetInternal(), (!m_sndFile.m_szNames[smp].empty()) ? std::string(m_sndFile.m_szNames[smp]) : "untitled");
-				mpt::ustring sampleFilename = mpt::ToUnicode(m_sndFile.GetCharsetInternal(), (!sample.filename.empty()) ? sample.GetFilename() : m_sndFile.m_szNames[smp]);
-				sampleName = mpt::SanitizePathComponent(sampleName);
-				sampleFilename = mpt::SanitizePathComponent(sampleFilename);
-
-				mpt::ustring fileNameU = fileName.ToUnicode();
-				fileNameU = mpt::replace(fileNameU, U_("%sample_number%"), mpt::ufmt::fmt(smp, numberFmt));
-				fileNameU = mpt::replace(fileNameU, U_("%sample_filename%"), sampleFilename);
-				fileNameU = mpt::replace(fileNameU, U_("%sample_name%"), sampleName);
-				fileName = mpt::PathString::FromUnicode(fileNameU);
-
-				// Need to enforce S3I for Adlib samples
-				if(isNativeChip && !(presetSave && CanSaveFMPreset(sample, presetFormat)))
-					fileName = fileName.ReplaceExtension(P_(".its"));
-				else if(presetSave && !isNativeChip && !isAdlib)
-					fileName = fileName.ReplaceExtension(P_(".flac"));  // обычный сэмпл в файл тембра не идёт
-				else if(isAdlib && saveFormat != dfS3I)
-					fileName = fileName.ReplaceExtension(P_(".s3i"));
-			}
-
-			try
-			{
-				mpt::IO::SafeOutputFile sf(fileName, std::ios::binary, mpt::IO::FlushModeFromBool(TrackerSettings::Instance().MiscFlushFileBuffersOnSave));
-				mpt::IO::ofstream &f = sf;
-				if(!f)
-				{
-					ok = false;
-					continue;
-				}
-				f.exceptions(f.exceptions() | std::ios::badbit | std::ios::failbit);
-
-				// Need to enforce S3I for Adlib samples
-				const auto thisFormat = isAdlib ? dfS3I : saveFormat;
-				// Патч нативного чипа умеет сохранить только файл IT: в S3I есть
-				// место лишь под двенадцать байт OPL.
-				if(presetSave && CanSaveFMPreset(sample, presetFormat))
-					ok = SaveFMPreset(f, sample, m_sndFile.m_szNames[smp], presetFormat);
-				else if(isNativeChip)
-					ok = m_sndFile.SaveITSSample(smp, f);
-				else if(thisFormat == dfRAW)
-					ok = m_sndFile.SaveRAWSample(smp, f);
-				else if(thisFormat == dfFLAC)
-					ok = m_sndFile.SaveFLACSample(smp, f);
-				else if(thisFormat == dfS3I)
-					ok = m_sndFile.SaveS3ISample(smp, f);
-				else if(thisFormat == dfIFF)
-					ok = m_sndFile.SaveIFFSample(smp, f);
-				else
-					ok = m_sndFile.SaveWAVSample(smp, f);
-			} catch(const std::exception &)
-			{
-				ok = false;
-			}
-
-			if(ok)
-			{
-				m_sndFile.SetSamplePath(smp, fileName);
-				sample.uFlags.reset(SMP_MODIFIED);
-				UpdateView(SampleHint().Info());
-
-				// Check if any other samples refer to the same file - that would be dangerous.
-				if(sample.uFlags[SMP_KEEPONDISK])
-				{
-					for(SAMPLEINDEX i = 1; i <= m_sndFile.GetNumSamples(); i++)
-					{
-						if(i != smp && m_sndFile.GetSample(i).uFlags[SMP_KEEPONDISK] && m_sndFile.GetSamplePath(i) == m_sndFile.GetSamplePath(smp))
-						{
-							m_sndFile.GetSample(i).uFlags.reset(SMP_KEEPONDISK);
-							m_modDoc.UpdateAllViews(nullptr, SampleHint(i).Names().Info(), this);
-						}
-					}
-				}
-			}
-		}
-	}
-	EndWaitCursor();
-
-	if (!ok)
-	{
-		ErrorBox(IDS_ERR_SAVESMP, this);
-	} else
-	{
-		TrackerSettings::Instance().PathSamples.SetWorkingDir(dlg.GetWorkingDirectory());
-	}
+	InstrumentFiles::Save(this, m_modDoc, false, m_nSample, doBatchSave);
 	SwitchToViewIfMouse();
 }
 

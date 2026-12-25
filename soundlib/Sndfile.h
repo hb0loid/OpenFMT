@@ -1623,9 +1623,9 @@ protected:
 	bool ReadSFZInstrument(INSTRUMENTINDEX nInstr, FileReader &file);
 public:
 #ifndef MODPLUG_NO_FILESAVE
-	bool SaveXIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f) const;
-	bool SaveITIInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, const mpt::PathString &filename, bool compress, bool allowExternal) const;
-	bool SaveSFZInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, const mpt::PathString &filename, bool useFLACsamples) const;
+	bool SaveXIInstrument(const ModInstrument &ins, std::ostream &f) const;
+	bool SaveITIInstrument(const ModInstrument &ins, std::ostream &f, const mpt::PathString &filename, bool compress, bool allowExternal) const;
+	bool SaveSFZInstrument(const ModInstrument &instrument, std::ostream &f, const mpt::PathString &filename, bool useFLACsamples) const;
 #endif
 
 	// I/O from another sound file

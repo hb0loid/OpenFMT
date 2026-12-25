@@ -1114,16 +1114,14 @@ static std::string SanitizeSFZString(std::string s, mpt::Charset sourceCharset)
 }
 
 
-bool CSoundFile::SaveSFZInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, const mpt::PathString &filename, bool useFLACsamples) const
+bool CSoundFile::SaveSFZInstrument(const ModInstrument &instrument, std::ostream &f, const mpt::PathString &filename, bool useFLACsamples) const
 {
 #ifdef MODPLUG_TRACKER
 	const mpt::IO::FlushMode flushMode = mpt::IO::FlushModeFromBool(TrackerSettings::Instance().MiscFlushFileBuffersOnSave);
 #else
 	const mpt::IO::FlushMode flushMode = mpt::IO::FlushMode::Full;
 #endif
-	const ModInstrument *ins = Instruments[nInstr];
-	if(ins == nullptr)
-		return false;
+	const ModInstrument *const ins = &instrument;
 
 	// Creating directory names with trailing spaces or dots is a bad idea, as they are difficult to remove in Windows.
 	const mpt::RawPathString whitespaceDirName = PL_(" \n\r\t.");
@@ -1216,6 +1214,7 @@ bool CSoundFile::SaveSFZInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 
 		const ModSample &sample = Samples[ins->Keyboard[i]];
 		const bool isAdlib = sample.uFlags[CHN_ADLIB];
+		const bool isNativeChip = sample.isOPN2 || sample.psg != nullptr || sample.ofm8 != nullptr || sample.oplPair != nullptr || sample.oplExtra != NoOPLVoiceExtra;
 
 		if(!sample.HasSampleData())
 		{
@@ -1225,7 +1224,9 @@ bool CSoundFile::SaveSFZInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 
 		numSamples++;
 		mpt::PathString sampleName = sampleBasePath + (sampleBaseName.empty() ? P_("Sample") : sampleBaseName) + P_(" ") + mpt::PathString::FromUnicode(mpt::ufmt::val(numSamples));
-		if(isAdlib)
+		if(isNativeChip)
+			sampleName += P_(".its");
+		else if(isAdlib)
 			sampleName += P_(".s3i");
 		else if(useFLACsamples)
 			sampleName += P_(".flac");
@@ -1241,7 +1242,9 @@ bool CSoundFile::SaveSFZInstrument(INSTRUMENTINDEX nInstr, std::ostream &f, cons
 				mpt::IO::ofstream &fSmp = sfSmp;
 				fSmp.exceptions(fSmp.exceptions() | std::ios::badbit | std::ios::failbit);
 
-				if(isAdlib)
+				if(isNativeChip)
+					success = SaveITSSample(ins->Keyboard[i], fSmp);
+				else if(isAdlib)
 					success = SaveS3ISample(ins->Keyboard[i], fSmp);
 				else if(useFLACsamples)
 					success = SaveFLACSample(ins->Keyboard[i], fSmp);

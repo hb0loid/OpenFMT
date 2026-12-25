@@ -3185,6 +3185,8 @@ Some of the samples used in the instrument have "Set Pan" enabled.
 	该乐器的部分采样带有自己的声像。
 none
 	无
+OPNI files can only hold YM2612 instruments.
+	OPNI 文件只能保存 YM2612 乐器。
 TFI files can only hold YM2612 instruments.
 	TFI 文件只能保存 YM2612 乐器。
 <new>
@@ -4221,6 +4223,12 @@ Import YM2612 Preset
 	导入 YM2612 预设
 OPM files can only hold YM2151 instruments. Save YM2414 instruments as .fui.
 	OPM 文件只能存放 YM2151 乐器。YM2414 请存为 .fui。
+This format cannot hold chip instruments. Save them as .its or .iti.
+	此格式不能保存芯片乐器。请保存为 .its 或 .iti。
+This instrument has no sample to save.
+	此乐器没有可保存的采样。
+This format holds a single sample: only the one played at C-5 was saved. To keep all samples, save as .iti, .xi or .sfz.
+	此格式只能容纳一个采样：已保存 C-5 上播放的采样。要保留全部采样，请保存为 .iti、.xi 或 .sfz。
 Only FM instruments can be saved in this format.
 	此格式只能保存 FM 乐器。
 Removed DC offset ({}%)

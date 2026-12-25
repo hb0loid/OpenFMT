@@ -2192,7 +2192,7 @@ bool CSoundFile::ReadChipPresetSample(SAMPLEINDEX smp, FileReader &file)
 	}
 	if(!fm && !psg)
 	{
-		for(const auto format : {YM2612PresetFormat::OPNI, YM2612PresetFormat::DMP, YM2612PresetFormat::TFI, YM2612PresetFormat::VGI, YM2612PresetFormat::Y12})
+		for(const auto format : {YM2612PresetFormat::OPNI, YM2612PresetFormat::OPM, YM2612PresetFormat::DMP, YM2612PresetFormat::TFI, YM2612PresetFormat::VGI, YM2612PresetFormat::Y12})
 		{
 			FileReader presetFile = file;
 			presetFile.Rewind();

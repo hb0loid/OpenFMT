@@ -666,6 +666,9 @@
     <ClInclude Include="..\..\mptrack\Ctrl_pat.h">
       <Filter>mptrack</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\mptrack\InstrumentFiles.h">
+      <Filter>mptrack</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\mptrack\Ctrl_smp.h">
       <Filter>mptrack</Filter>
     </ClInclude>
@@ -2103,6 +2106,9 @@
       <Filter>mptrack</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\Ctrl_seq.cpp">
+      <Filter>mptrack</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\mptrack\InstrumentFiles.cpp">
       <Filter>mptrack</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\Ctrl_smp.cpp">

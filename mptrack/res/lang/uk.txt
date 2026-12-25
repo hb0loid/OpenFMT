@@ -2571,6 +2571,12 @@ This sample is not used by any instrument. Do you want to create a new instrumen
 	Цього семпла немає в жодному інструменті. Створити з ним інструмент?
 OPM files can only hold YM2151 instruments. Save YM2414 instruments as .fui.
 	У файлах OPM бувають лише інструменти YM2151. YM2414 зберігайте в .fui.
+This format cannot hold chip instruments. Save them as .its or .iti.
+	Інструменти чипів у цьому форматі не зберігаються. Виберіть .its або .iti.
+This instrument has no sample to save.
+	У цього інструмента немає семпла, зберігати нічого.
+This format holds a single sample: only the one played at C-5 was saved. To keep all samples, save as .iti, .xi or .sfz.
+	У цей формат вміщується один семпл: збережено той, що звучить на C-5. Щоб зберегти всі семпли, виберіть .iti, .xi або .sfz.
 Only FM instruments can be saved in this format.
 	У цьому форматі зберігаються лише FM-інструменти.
 This will normalize all samples independently. Continue?
@@ -5855,6 +5861,8 @@ Some of the samples used in the instrument have "Set Pan" enabled.
 	У деяких семплів інструмента ввімкнено власну панораму.
 none
 	немає
+OPNI files can only hold YM2612 instruments.
+	У OPNI зберігаються лише інструменти YM2612.
 TFI files can only hold YM2612 instruments.
 	У TFI зберігаються лише інструменти YM2612.
 <new>
