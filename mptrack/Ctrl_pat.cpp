@@ -1303,6 +1303,8 @@ void CCtrlPatterns::OnPatternNameChanged()
 	if(!IsLocked())
 	{
 		const PATTERNINDEX nPat = (PATTERNINDEX)SendViewMessage(VIEWMSG_GETCURRENTPATTERN);
+		if(!m_sndFile.Patterns.IsValidIndex(nPat))
+			return;
 
 		CString tmp;
 		m_EditPatName.GetWindowText(tmp);
