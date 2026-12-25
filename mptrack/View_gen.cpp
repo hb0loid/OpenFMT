@@ -897,7 +897,7 @@ void CViewGlobals::DrawMeter(CDC &dc, const Strip &strip) const
 	const CRect &r = strip.meter;
 	if(r.IsRectEmpty())
 		return;
-	dc.FillSolidRect(r, DarkUI::Color(COLOR_3DDKSHADOW));
+	dc.FillSolidRect(r, DarkUI::Color(COLOR_BTNFACE));
 	const int rowHeight = (r.Height() - 1) / 2;
 	const uint8 levels[2] = {strip.vuLeft, strip.vuRight};
 	for(int row = 0; row < 2; row++)
@@ -905,15 +905,18 @@ void CViewGlobals::DrawMeter(CDC &dc, const Strip &strip) const
 		const int top = r.top + row * (rowHeight + 1);
 		const int filled = r.Width() * std::min(levels[row], uint8(127)) / 127;
 		const int green = r.Width() * 70 / 100, yellow = r.Width() * 90 / 100;
+		// Погасшая часть — те же цвета, только тёмные, как у главных индикаторов.
 		auto part = [&](int from, int to, COLORREF color)
 		{
-			from = std::min(from, filled); to = std::min(to, filled);
-			if(to > from)
-				dc.FillSolidRect(r.left + from, top, to - from, rowHeight, color);
+			const int lit = std::clamp(filled, from, to);
+			if(lit > from)
+				dc.FillSolidRect(r.left + from, top, lit - from, rowHeight, color);
+			if(to > lit)
+				dc.FillSolidRect(r.left + lit, top, to - lit, rowHeight, RGB(22 + GetRValue(color) / 9, 24 + GetGValue(color) / 9, 29 + GetBValue(color) / 9));
 		};
-		part(0, green, RGB(40, 200, 80));
-		part(green, yellow, RGB(230, 200, 40));
-		part(yellow, r.Width(), RGB(230, 60, 40));
+		part(0, green, RGB(78, 178, 104));
+		part(green, yellow, RGB(214, 190, 82));
+		part(yellow, r.Width(), RGB(222, 86, 74));
 	}
 }
 

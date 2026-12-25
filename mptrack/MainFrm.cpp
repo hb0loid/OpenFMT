@@ -1543,9 +1543,10 @@ void CMainFrame::UpdateColors()
 		b = b0 + ((b1 - b0) * y) / (NUM_VUMETER_PENS/2);
 		if (i >= NUM_VUMETER_PENS)
 		{
-			r = (r*2)/5;
-			g = (g*2)/5;
-			b = (b*2)/5;
+			// Погасшая часть — тёмная дорожка с лёгким оттенком.
+			r = 22 + r / 9;
+			g = 24 + g / 9;
+			b = 29 + b / 9;
 		}
 		gcolrefVuMeter[i] = RGB(r, g, b);
 	}

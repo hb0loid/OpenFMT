@@ -1236,7 +1236,7 @@ void CVuMeter::DrawVuMeter(CDC &dc, bool redraw)
 	const int shown = (m_lastDisplayedLevel * (rect.bottom - rect.top)) >> 8;
 	int cy = rect.bottom - rect.top;
 	if (cy < 1) cy = 1;
-	for (int ry=rect.bottom-1; ry>rect.top; ry-=2)
+	for (int ry=rect.bottom-1; ry>=rect.top; ry--)
 	{
 		int y0 = rect.bottom - ry;
 		// Полоска уже такая, какая нужна
