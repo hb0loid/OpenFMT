@@ -210,6 +210,7 @@ void CTimelineWnd::LayoutTools()
 	x += S(6);
 	add(ToolFollow, _T("Follow"), _T("The view follows the playing position (F)"), m_follow);
 	add(ToolSnap, text, _T("Grid step. Hold Alt to ignore the grid"));
+	add(ToolRipple, _T("Ripple"), _T("Deleting, inserting, moving and resizing a segment also moves the following segments of the track (R)"), m_ripple);
 	x += S(6);
 	add(ToolTempo, Number(sndFile.Order(0).GetDefaultTempo().ToDouble()) + _T(" BPM"), _T("Tempo at the start of the song. The wheel changes it too"));
 	text.Format(_T("%d/4"), static_cast<int>(std::lround(BeatsPerBar())));
@@ -359,6 +360,7 @@ bool CTimelineWnd::ClickTool(CPoint point)
 	case ToolLoop: ToggleLoop(); break;
 	case ToolFollow: m_follow = !m_follow; break;
 	case ToolSnap: SnapMenu(); break;
+	case ToolRipple: m_ripple = !m_ripple; break;
 	case ToolTempo:
 		{
 			CInputDlg dlg(this, _T("Tempo at the start of the song, BPM:"), 32.0, 1000.0, m_doc.GetSoundFile().Order(0).GetDefaultTempo().ToDouble());
@@ -744,7 +746,13 @@ void CTimelineWnd::SetMetering(bool on)
 	m_metering = on;
 	on ? main->GetChannelScopes().AddUser() : main->GetChannelScopes().RemoveUser();
 	m_levels.clear();
+	m_levelPeaks.clear();
+	m_peakHold.clear();
 }
+
+
+// Шкала индикатора: от −54 до +6 дБ.
+static int LevelX(const CRect &r, float level) { return r.left + static_cast<int>((level + 54.0f) / 60.0f * r.Width()); }
 
 
 void CTimelineWnd::UpdateLevels()
@@ -756,25 +764,43 @@ void CTimelineWnd::UpdateLevels()
 		return;
 	const bool playing = main->GetModPlaying() == &m_doc && m_cursor >= 0;
 	m_levels.resize(Data().tracks.size(), {Lowest, Lowest});
+	m_peakHold.resize(m_levels.size());
+	m_levelPeaks.resize(m_levels.size(), {Lowest, Lowest});
+	// Новая игра — пики с начала; после остановки они остаются видны.
+	if(playing && !m_wasMetering)
+	{
+		std::fill(m_levelPeaks.begin(), m_levelPeaks.end(), std::array<float, 2>{Lowest, Lowest});
+		InvalidateRect(CRect(0, Tracks().top, HeaderWidth(), Tracks().bottom), FALSE);
+	}
+	m_wasMetering = playing;
 	const CRect tracks = Tracks();
 	const double heard = main->HeardStreamPosition();
 	for(size_t t = 0; t < m_levels.size(); t++)
 	{
-		const auto before = m_levels[t];
+		const auto before = m_levels[t], peaksBefore = m_levelPeaks[t];
 		const auto peak = playing ? main->GetChannelScopes().TrackPeak(static_cast<uint32>(t), heard) : std::array<float, 2>{};
 		for(size_t side = 0; side < 2; side++)
 		{
 			const float now = std::clamp(20.0f * std::log10(std::max(peak[side], 1e-6f)), Lowest, 6.0f);
 			m_levels[t][side] = std::max(now, playing ? before[side] - 0.7f : Lowest);
+			auto &top = m_levelPeaks[t][side];
+			if(now >= top)
+			{
+				top = now;
+				m_peakHold[t][side] = 180;
+			} else if(playing && top <= 0.0f && --m_peakHold[t][side] < 0)
+			{
+				// Перегрузка (выше 0 дБ) остаётся до следующего пуска, обычный пик — полторы секунды.
+				top = std::max(top - 0.35f, m_levels[t][side]);
+			}
 		}
 		CRect r = MeterRect(static_cast<int>(t));
-		if(r.IsRectEmpty() || (std::abs(before[0] - m_levels[t][0]) < 0.3f && std::abs(before[1] - m_levels[t][1]) < 0.3f))
-		{
-			// Меньше точки: копится до следующего кадра.
-			if(m_levels[t][0] > Lowest || m_levels[t][1] > Lowest)
-				continue;
-		}
-		if(before != m_levels[t] && r.IntersectRect(r, tracks | CRect(0, tracks.top, HeaderWidth(), tracks.bottom)))
+		// Перерисовывать незачем, пока на экране не сдвинулась ни одна точка.
+		const auto at = [&](float level) { return LevelX(r, level); };
+		bool moved = false;
+		for(size_t side = 0; side < 2; side++)
+			moved |= at(before[side]) != at(m_levels[t][side]) || at(peaksBefore[side]) != at(m_levelPeaks[t][side]);
+		if(moved && r.IntersectRect(r, tracks | CRect(0, tracks.top, HeaderWidth(), tracks.bottom)))
 			InvalidateRect(r, FALSE);
 	}
 }
@@ -790,10 +816,12 @@ void CTimelineWnd::DrawLevels(CDC &dc)
 		if(r.IsRectEmpty() || r.bottom <= tracks.top || r.top >= tracks.bottom)
 			continue;
 		const int height = (r.Height() - 1) / 2;
-		const auto at = [&](float level) { return r.left + static_cast<int>((level + 54.0f) / 60.0f * r.Width()); };
+		const auto at = [&](float level) { return LevelX(r, level); };
 		for(int side = 0; side < 2; side++)
 		{
 			const int y = r.top + side * (height + 1), end = at(m_levels[t][side]);
+			if(const float top = t < m_levelPeaks.size() ? m_levelPeaks[t][side] : -54.0f; top > -53.0f)
+				dc.FillSolidRect(std::min<int>(at(top), r.right - S(2)), y, S(2), height, top > 0.0f ? RGB(255, 96, 80) : RGB(196, 204, 214));
 			const struct { float from; COLORREF color; } zones[] = {{-54.0f, RGB(78, 178, 104)}, {-12.0f, RGB(214, 190, 82)}, {0.0f, RGB(222, 86, 74)}};
 			for(size_t z = 0; z < std::size(zones); z++)
 			{

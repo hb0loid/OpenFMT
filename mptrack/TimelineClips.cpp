@@ -136,6 +136,49 @@ int32 CTimelineWnd::SnapShift(double moved, std::initializer_list<int32> edges, 
 }
 
 
+// Кто едет вслед за edited: сегменты тех же дорожек, что начались позже. Графы стоят.
+std::set<size_t> CTimelineWnd::Followers(const std::set<size_t> &edited) const
+{
+	std::set<size_t> result;
+	const auto &data = m_before;
+	std::map<uint16, int32> first;
+	for(size_t i : edited)
+	{
+		if(i >= data.clips.size())
+			continue;
+		const auto &clip = data.clips[i];
+		auto [at, added] = first.emplace(clip.track, clip.start);
+		at->second = std::min(at->second, clip.start);
+	}
+	for(size_t i = 0; i < data.clips.size(); i++)
+	{
+		const auto &clip = data.clips[i];
+		if(const auto at = first.find(clip.track); !edited.count(i) && at != first.end() && clip.start > at->second && !data.parts[clip.part].IsGraph())
+			result.insert(i);
+	}
+	return result;
+}
+
+
+// Сдвигает их на столько, на сколько сдвинулся ближайший правленый слева: его начало или конец.
+void CTimelineWnd::Ripple(Timeline::Data &data, const std::set<size_t> &edited, bool byStart) const
+{
+	for(size_t i : Followers(edited))
+	{
+		const auto &clip = m_before.clips[i];
+		size_t closest = i;
+		for(size_t e : edited)
+			if(e < m_before.clips.size() && m_before.clips[e].track == clip.track && m_before.clips[e].start < clip.start && (closest == i || m_before.clips[e].start > m_before.clips[closest].start))
+				closest = e;
+		if(closest == i)
+			continue;
+		const auto &was = m_before.clips[closest], &now = data.clips[closest];
+		const int32 shift = byStart ? now.start - was.start : (now.start + now.length) - (was.start + was.length);
+		data.clips[i].start = std::max(int32(0), clip.start + shift);
+	}
+}
+
+
 int32 CTimelineWnd::SnapTo(double ticks, bool loop) { return SnapShift(ticks, {0}, SnapClip(), {}, loop); }
 
 

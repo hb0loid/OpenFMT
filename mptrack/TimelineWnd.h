@@ -44,7 +44,7 @@ protected:
 	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Name, Effects, Mute, Solo, Volume, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolRuler };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolRuler, ToolRipple };
 	struct Tool
 	{
 		int id = 0;
@@ -79,6 +79,9 @@ protected:
 	double m_trackHeight = 50, m_keyHeight = 12, m_drumHeight = 20;  // до масштаба экрана
 	int32 m_snap = 0;          // тики; 0 — строка паттерна, 1 — свободно
 	bool m_magnet = true;      // края сегментов, метки и курсор притягивают
+	bool m_ripple = false;     // правка сегмента двигает всё, что стоит на дорожке за ним
+	std::set<size_t> Followers(const std::set<size_t> &edited) const;
+	void Ripple(Timeline::Data &data, const std::set<size_t> &edited, bool byStart) const;
 	int32 m_stuck = -1;        // к чему прилипло то, что тянут, тики; -1 — ни к чему
 	bool m_follow = true;
 	double m_cursor = -1, m_playFrom = 0;  // доли; m_playFrom — место начала игры
@@ -186,7 +189,9 @@ protected:
 
 	// Индикаторы уровня дорожек: что показано сейчас, дБ. Меряет микшер, только пока таймлайн видно.
 	std::vector<std::array<float, 2>> m_levels;
-	bool m_metering = false;
+	std::vector<std::array<float, 2>> m_levelPeaks;  // пики с начала игры
+	std::vector<std::array<int, 2>> m_peakHold;      // сколько кадров пику ещё стоять
+	bool m_metering = false, m_wasMetering = false;
 	void SetMetering(bool on);
 	void UpdateLevels();
 	void DrawLevels(CDC &dc);

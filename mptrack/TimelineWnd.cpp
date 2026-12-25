@@ -732,6 +732,9 @@ void CTimelineWnd::DeleteSelection()
 			notes.erase(std::remove_if(notes.begin(), notes.end(), [&](const auto &n) { return NoteSelected(n); }), notes.end());
 		});
 		ClearSelection();
+	} else if(!m_clips.empty() && m_ripple)
+	{
+		return DeleteAndClose();
 	} else if(!m_clips.empty())
 	{
 		const auto selected = std::move(m_clips);
@@ -1082,6 +1085,7 @@ void CTimelineWnd::Paste()
 		Change([&](Timeline::Data &data)
 		{
 			std::map<uint16, uint16> parts;
+			std::map<uint16, int32> last;  // дорожка — конец вставленного на ней
 			for(auto clip : m_clipClipboard)
 			{
 				// Партия ещё есть — вставляем связанную копию, иначе возвращаем саму партию.
@@ -1099,9 +1103,14 @@ void CTimelineWnd::Paste()
 					clip.part = index;
 				}
 				clip.start += to - first;
+				last[clip.track] = std::max(last[clip.track], clip.start + clip.length);
 				EnsureTracks(data, clip.track + 1);
 				data.clips.push_back(clip);
 			}
+			if(m_ripple)
+				for(size_t i = 0; i < old; i++)
+					if(const auto end = last.find(data.clips[i].track); end != last.end() && data.clips[i].start >= to && !data.parts[data.clips[i].part].IsGraph())
+						data.clips[i].start += end->second - to;
 			data.Regroup(old);
 		});
 		m_clips.clear();
@@ -2536,8 +2545,11 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			const double moved = (point.x - m_dragFrom.x) / m_pxPerBeat * Beat;
 			const int32 snap = SnapClip(), end = before.start + before.length, least = std::min(before.length, snap);
 			int32 length = before.length;
+			std::set<size_t> own{static_cast<size_t>(m_currentBefore)};
+			if(m_ripple && !m_stretchLeft)
+				own.merge(Followers(own));
 			if(std::abs(point.x - m_dragFrom.x) >= S(3))
-				length = m_stretchLeft ? end - std::clamp(before.start + SnapShift(moved, {before.start}, snap, {static_cast<size_t>(m_currentBefore)}), int32(0), end - least) : std::max(end + SnapShift(moved, {end}, snap, {static_cast<size_t>(m_currentBefore)}) - before.start, least);
+				length = m_stretchLeft ? end - std::clamp(before.start + SnapShift(moved, {before.start}, snap, {static_cast<size_t>(m_currentBefore)}), int32(0), end - least) : std::max(end + SnapShift(moved, {end}, snap, own) - before.start, least);
 			Live([&](Timeline::Data &data)
 			{
 				if(length == before.length)
@@ -2551,6 +2563,9 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 					// Предел скорости мог оставить сегмент длиннее, чем есть места слева.
 					clip.length = std::min(clip.length, end);
 					clip.start = end - clip.length;
+				} else if(m_ripple)
+				{
+					Ripple(data, {static_cast<size_t>(m_currentBefore)}, false);
 				}
 			});
 		}
@@ -2587,6 +2602,9 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			const auto &grabbed = m_before.clips[m_currentBefore];
 			const double moved = (point.x - m_dragFrom.x) / m_pxPerBeat * Beat;
 			const int32 snap = SnapClip();
+			std::set<size_t> own = m_clipsBefore;
+			if(m_ripple && m_drag != Drag::ClipLeft)
+				own.merge(Followers(m_clipsBefore));
 			if(m_drag == Drag::ClipMove)
 			{
 				if(std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4) && Data() == m_before)
@@ -2594,7 +2612,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 				// Почти прямо вверх или вниз — на другую дорожку, а место прежнее.
 				static const std::set<size_t> none;
 				m_stuck = -1;
-				int32 dx = std::abs(point.x - m_dragFrom.x) < S(4) ? 0 : SnapShift(moved, {grabbed.start, grabbed.start + grabbed.length}, snap, m_dragCopy ? none : m_clipsBefore);
+				int32 dx = std::abs(point.x - m_dragFrom.x) < S(4) ? 0 : SnapShift(moved, {grabbed.start, grabbed.start + grabbed.length}, snap, m_dragCopy ? none : own);
 				const int32 wanted = dx;
 				int dy = static_cast<int>(std::floor((point.y - Tracks().top + m_scrollY) / static_cast<double>(TrackHeight()))) - grabbed.track;
 				int top = INT_MAX, bottom = 0;
@@ -2618,6 +2636,8 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 						data.clips[i].start += dx;
 						data.clips[i].track = static_cast<uint16>(data.clips[i].track + dy);
 					}
+					if(m_ripple && !m_dragCopy && !dy)
+						Ripple(data, m_clipsBefore, true);
 					data.Regroup(old);
 				});
 			} else
@@ -2629,7 +2649,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 						auto &clip = data.clips[i];
 						if(m_drag == Drag::ClipRight)
 						{
-							const int32 delta = SnapShift(moved, {grabbed.start + grabbed.length}, snap, m_clipsBefore);
+							const int32 delta = SnapShift(moved, {grabbed.start + grabbed.length}, snap, own);
 							MoveEnd(data.parts[clip.part], clip, std::max(clip.length + delta, std::min(clip.length, snap)));
 						} else
 						{
@@ -2637,6 +2657,8 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 							MoveStart(data.parts[clip.part], clip, std::min(delta, std::max(0, clip.length - std::min(clip.length, snap))));
 						}
 					}
+					if(m_ripple && m_drag == Drag::ClipRight)
+						Ripple(data, m_clipsBefore, false);
 				});
 			}
 		}
@@ -3560,6 +3582,7 @@ bool CTimelineWnd::OnKey(UINT key)
 		shift ? ZoomToSelection() : ZoomToFit(OverEditor());
 		return true;
 	case 'U': MuteClips(); return true;
+	case 'R': m_ripple = !m_ripple; Redraw(); return true;
 	case 'J': GlueClips(); return true;
 	case 'S':
 		// Слайд — для нот: выделенных или когда мышь над ними.

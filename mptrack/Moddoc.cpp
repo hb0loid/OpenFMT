@@ -1806,6 +1806,8 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 	std::vector<FlagSet<ChannelFlags>> channelFlags;
 	// Instrument mode
 	std::vector<bool> instrMuteState;
+	std::vector<uint32> timelineTracks;
+	std::vector<bool> timelineSolo;
 
 	// CHN_SYNCMUTE is used with formats where CHN_MUTE would stop processing global effects and could thus mess synchronization between exported channels
 	const ChannelFlags muteFlag = m_SndFile.m_playBehaviour[kST3NoMutedChannels] ? CHN_SYNCMUTE : CHN_MUTE;
@@ -1818,10 +1820,16 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 
 		nRenderPasses = m_SndFile.GetNumChannels();
 		channelFlags.resize(nRenderPasses, ChannelFlags(0));
-		// Сегменты таймлайна — отдельным файлом после каналов.
+		// После каналов — по файлу на каждую дорожку таймлайна, где есть чему звучать.
 		m_SndFile.m_timelineSilent = true;
-		if(!m_SndFile.m_timeline.clips.empty())
-			nRenderPasses++;
+		const auto &timeline = m_SndFile.m_timeline;
+		for(uint32 track = 0; track < timeline.tracks.size(); track++)
+		{
+			timelineSolo.push_back(timeline.tracks[track].solo);
+			if(timeline.IsAudible(track) && std::any_of(timeline.clips.begin(), timeline.clips.end(), [&](const auto &clip) { return clip.track == track && !clip.mute && !timeline.parts[clip.part].IsGraph(); }))
+				timelineTracks.push_back(track);
+		}
+		nRenderPasses += static_cast<int>(timelineTracks.size());
 		for(CHANNELINDEX i = 0; i < m_SndFile.GetNumChannels(); i++)
 		{
 			// Save channels' flags
@@ -1893,7 +1901,7 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 			if(wsdlg.m_bChannelMode)
 			{
 				// Re-mute previously processed channel
-				if(i > 0)
+				if(i > 0 && i <= static_cast<int>(m_SndFile.GetNumChannels()))
 					m_SndFile.ChnSettings[i - 1].dwFlags.set(muteFlag);
 
 				// Was this channel actually muted? Don't process it then.
@@ -1906,8 +1914,18 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 				// Add channel number & name (if available) to path string
 				if(timelinePass)
 				{
-					fileNameAdd += U_("-timeline");
-					caption = _T("timeline");
+					// Соло, а не выключение остальных: графы на других дорожках продолжают работать.
+					const uint32 track = timelineTracks[i - m_SndFile.GetNumChannels()];
+					{
+						CriticalSection cs;
+						for(uint32 t = 0; t < m_SndFile.m_timeline.tracks.size(); t++)
+							m_SndFile.m_timeline.tracks[t].solo = (t == track);
+					}
+					const mpt::ustring name = mpt::ToUnicode(mpt::Charset::UTF8, m_SndFile.m_timeline.tracks[track].name);
+					fileNameAdd += MPT_UFORMAT("-timeline{}")(mpt::ufmt::dec0<2>(track + 1));
+					if(!name.empty())
+						fileNameAdd += U_("_") + name;
+					caption = name.empty() ? MPT_CFORMAT("track {}")(track + 1) : MPT_CFORMAT("{}: {}")(track + 1, mpt::ToCString(name));
 				} else if(!m_SndFile.ChnSettings[i].szName.empty())
 				{
 					fileNameAdd += MPT_UFORMAT("-{}_{}")(mpt::ufmt::dec0<3>(i + 1), mpt::ToUnicode(m_SndFile.GetCharsetInternal(), m_SndFile.ChnSettings[i].szName));
@@ -2066,6 +2084,11 @@ void CModDoc::OnFileWaveConvert(ORDERINDEX nMinOrder, ORDERINDEX nMaxOrder, cons
 	if(wsdlg.m_bChannelMode)
 	{
 		m_SndFile.m_timelineSilent = m_SndFile.m_timelineOnly = false;
+		{
+			CriticalSection cs;
+			for(size_t t = 0; t < std::min(timelineSolo.size(), m_SndFile.m_timeline.tracks.size()); t++)
+				m_SndFile.m_timeline.tracks[t].solo = timelineSolo[t];
+		}
 		for(CHANNELINDEX i = 0; i < m_SndFile.GetNumChannels(); i++)
 		{
 			m_SndFile.ChnSettings[i].dwFlags = channelFlags[i];
