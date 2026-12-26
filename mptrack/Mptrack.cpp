@@ -1720,6 +1720,9 @@ BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 #if defined(MPT_ENABLE_UPDATE)
 		if(CUpdateCheck::IsSuitableUpdateMoment())
 		{
+			// Заставка закрывала собой вопрос о проверке обновлений
+			if(TrackerSettings::Instance().UpdateEnabled && TrackerSettings::Instance().UpdateShowUpdateHint)
+				StopSplashScreen();
 			CUpdateCheck::DoAutoUpdateCheck();
 		}
 #endif // MPT_ENABLE_UPDATE

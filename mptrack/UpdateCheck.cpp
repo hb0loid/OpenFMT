@@ -1725,6 +1725,7 @@ class COpenFMTUpdate : public CProgressDialog
 		request.SetURI(ParseURI(mpt::ToUnicode(mpt::Charset::UTF8, url)));
 		request.method = HTTP::Method::Get;
 		request.acceptMimeTypes = HTTP::MimeTypes::Binary();
+		request.flags = HTTP::AutoRedirect;  // GitHub отдаёт файлы выпуска с другого адреса
 		HTTP::Result result = internet(request);
 		if(result.Status != 200)
 			throw Failure("HTTP status " + std::to_string(result.Status) + " for " + url);
@@ -1782,6 +1783,7 @@ public:
 				request.SetURI(ParseURI(mpt::ToUnicode(mpt::Charset::UTF8, m_release.zipURL)));
 				request.method = HTTP::Method::Get;
 				request.acceptMimeTypes = HTTP::MimeTypes::Binary();
+				request.flags = HTTP::AutoRedirect;
 				request.outputStream = &file.stream();
 				request.progressCallback = [&](HTTP::Progress progress, uint64 transferred, std::optional<uint64> expectedSize)
 				{
