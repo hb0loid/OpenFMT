@@ -1727,18 +1727,22 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 	};
 	const auto active = [&](const Timeline::Clip &c)
 	{
-		// Кто не доходит до конца тика, тот уже кончился: на стыке сегментов второй начинается в том же тике.
-		return m_timeline.parts[c.part].IsAudio() && c.start < to && static_cast<double>(c.start) + c.length >= to && !c.mute && m_timeline.IsAudible(c.track);
+		return m_timeline.parts[c.part].IsAudio() && c.start < to && static_cast<double>(c.start) + c.length > from && !c.mute && m_timeline.IsAudible(c.track);
 	};
+	// Кого уже доигрывает голос следующего куска.
+	std::vector<const Timeline::Clip *> continued;
+	const auto endsNow = [&](const Timeline::Clip &c) { return static_cast<double>(c.start) + c.length < to; };
 	for(size_t i = 0; i < m_timelineVoices.size();)
 	{
 		auto &voice = m_timelineVoices[i];
-		if(voice.audio && std::none_of(m_timeline.clips.begin(), m_timeline.clips.end(), [&](const auto &c) { return matches(voice, c) && active(c); }))
+		const auto own = !voice.audio ? m_timeline.clips.end() : std::find_if(m_timeline.clips.begin(), m_timeline.clips.end(), [&](const auto &c) { return matches(voice, c) && active(c); });
+		if(voice.audio && (own == m_timeline.clips.end() || endsNow(*own)))
 		{
+			const double edge = own == m_timeline.clips.end() ? now * beat : static_cast<double>(own->start) + own->length;
 			// Разрезанная запись: следующий кусок продолжает этот же голос, стыка не слышно.
 			const auto follows = [&](const Timeline::Clip &c)
 			{
-				if(voice.channel == CHANNELINDEX_INVALID || m_PlayState.Chn[voice.channel].timelineVoice != voice.id || c.track != voice.track || !active(c) || c.start < now * beat - 1 || c.start <= voice.start)
+				if(voice.channel == CHANNELINDEX_INVALID || m_PlayState.Chn[voice.channel].timelineVoice != voice.id || c.track != voice.track || !active(c) || c.start < now * beat - 1 || c.start > edge + 1 || c.start <= voice.start)
 					return false;
 				const auto &part = m_timeline.parts[c.part];
 				if(part.target.index != voice.instrument || voice.instrument > GetNumSamples() || reading(c) != voice.reading || part.IsReversed() != voice.reverse || c.boost != voice.boost || (part.IsStretched() && part.pitch != m_timeline.parts[voice.part].pitch))
@@ -1752,6 +1756,13 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 				voice.part = next->part;
 				voice.start = next->start;
 				voice.source = next->source;
+				if(own != m_timeline.clips.end())
+					continued.push_back(&*own);
+				i++;
+				continue;
+			}
+			if(own != m_timeline.clips.end())
+			{
 				i++;
 				continue;
 			}
@@ -1783,7 +1794,7 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 	std::vector<Timeline::RowPos> rows;
 	for(const auto &clip : m_timeline.clips)
 	{
-		if(!active(clip))
+		if(!active(clip) || mpt::contains(continued, &clip))
 			continue;
 		const auto &part = m_timeline.parts[clip.part];
 		const SAMPLEINDEX index = part.target.index;
@@ -1821,10 +1832,18 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 			m_timelineVoices.erase(voice);
 			voice = m_timelineVoices.end();
 		}
+		uint32 delay = 0;
 		if(voice == m_timelineVoices.end())
 		{
-			// Сколько сэмпла уже прошло. Тик мог начаться чуть раньше сегмента: тогда и сэмпл — чуть раньше.
+			// Сколько сэмпла уже прошло. Сегмент, который начинается внутри тика, ждёт своего отсчёта.
 			double passed = now - clip.start / beat, position = clip.source;
+			if(passed < 0 && handover < 0)
+			{
+				const double wait = -passed * secondsPerBeat * m_MixerSettings.gdwMixingFreq;
+				delay = std::min(static_cast<uint32>(std::ceil(wait - 0.001)), m_PlayState.m_nSamplesPerTick - 1);
+				passed = 0;
+				position += std::max(delay - wait, 0.0) * rate / m_MixerSettings.gdwMixingFreq;
+			}
 			if(handover >= 0)
 			{
 				position = handover;
@@ -1899,6 +1918,10 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 			continue;
 		ModChannel &chn = m_PlayState.Chn[voice->channel];
 		chn.timelineRate = rate / m_MixerSettings.gdwMixingFreq;
+		chn.timelineDelay = delay;
+		chn.timelineStop = uint32_max;
+		if(endsNow(clip))
+			chn.timelineStop = std::max(mpt::saturate_round<uint32>(((static_cast<double>(clip.start) + clip.length) / beat - now) * secondsPerBeat * m_MixerSettings.gdwMixingFreq), delay);
 		// Запись уже кончилась.
 		if(voice->reading == Reading::Window && !chn.nLength)
 			continue;
@@ -1911,8 +1934,9 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 				voice->place = voice->stretch->Place();
 				voice->stretch.reset();
 			}
-			const int frames = static_cast<int>(m_PlayState.m_nSamplesPerTick);
-			bool rendered = false;
+			const int tick = static_cast<int>(m_PlayState.m_nSamplesPerTick);
+			int frames = tick - static_cast<int>(delay);
+			bool rendered = false, shared = false;
 			if(!voice->stretch && voice->reading == Reading::Window)
 				voice->stretch = std::make_shared<Timeline::Stretcher>(voice->place, voice->reverse, voice->boost);
 			if(!voice->stretch && render)
@@ -1926,10 +1950,13 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 						|| other.reading != voice->reading || other.reverse != voice->reverse || other.boost != voice->boost
 						|| std::abs(m_timeline.parts[other.part].AudioRate(sample, secondsPerBeat) - rate) > rate * 0.001)
 						continue;
-					const double ahead = std::abs(other.stretch->Place() - frames * speed - voice->place), level = std::abs(other.stretch->Place() - voice->place);
+					const double place = voice->place - delay * speed, ahead = std::abs(other.stretch->Place() - tick * speed - place), level = std::abs(other.stretch->Place() - place);
 					if(std::min(ahead, level) >= rate * 0.002)
 						continue;
 					rendered = ahead < level;
+					// Сосед считает тик целиком, а начинаем мы с его середины.
+					shared = true;
+					frames = tick;
 					voice->stretch = std::make_shared<Timeline::Stretcher>(*other.stretch);
 					break;
 				}
@@ -1945,7 +1972,7 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 				chn.dwFlags.set(CHN_STEREO, sample.uFlags[CHN_STEREO]);
 				chn.nLoopStart = 0;
 				chn.nLoopEnd = chn.nLength = voice->stretch->Length();
-				chn.position = SamplePosition::FromDouble(voice->stretch->Start());
+				chn.position = SamplePosition::FromDouble(voice->stretch->Start() + (shared ? delay * voice->stretch->Step() : 0.0));
 				chn.timelineRate = voice->stretch->Step();
 			}
 		}
@@ -1972,13 +1999,19 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 			const auto &a = m_timeline.parts[clip.part], &b = m_timeline.parts[c->part];
 			const double rate = a.AudioRate(sample, secondsPerBeat);
 			// Буфер уже ушёл на тик вперёд, а сам сэмпл микшер ещё не играл.
-			const auto place = [this](const Timeline::Voice &v) { return v.reading == Reading::Window && v.stretch ? v.stretch->From() : TimelineVoicePlace(v); };
+			const auto place = [this](const Timeline::Voice &v)
+			{
+				if(v.reading == Reading::Stretched)
+					return TimelineVoicePlace(v);
+				const ModChannel &chn = m_PlayState.Chn[v.channel];
+				return (v.reading == Reading::Window && v.stretch ? v.stretch->From() : TimelineVoicePlace(v)) - chn.timelineDelay * chn.timelineRate;
+			};
 			return a.pitch == b.pitch && std::abs(rate - b.AudioRate(sample, secondsPerBeat)) < rate * 0.001 && std::abs(place(*voice) - place(*other)) < rate * 0.002;
 		};
 		auto cross = m_timeline.CrossfadeOf(clip);
 		cross.inLinear = same(cross.before);
 		cross.outLinear = same(cross.after);
-		m_PlayState.Chn[voice->channel].timelineGain = clip.Gain((from + to) / 2, cross) * (voice->stretch && voice->stretch->Data() ? voice->stretch->Level() : 1.0f);
+		m_PlayState.Chn[voice->channel].timelineGain = clip.Gain((std::max(from, static_cast<double>(clip.start)) + std::min(to, static_cast<double>(clip.start) + clip.length)) / 2, cross) * (voice->stretch && voice->stretch->Data() ? voice->stretch->Level() : 1.0f);
 	}
 }
 

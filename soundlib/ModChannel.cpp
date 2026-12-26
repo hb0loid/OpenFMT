@@ -59,6 +59,8 @@ void ModChannel::Reset(ResetFlags resetMask, const CSoundFile &sndFile, CHANNELI
 		timelineTrack = 0;
 		timelineGain = 1.0f;
 		timelineRate = 0.0;
+		timelineDelay = 0;
+		timelineStop = uint32_max;
 		timelinePitch = 0.0f;
 		timelineBuffer = nullptr;
 		timelineHeld = false;

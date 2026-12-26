@@ -659,16 +659,39 @@ bool CSoundFile::MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bo
 			return false;
 		}
 
+		int nsamples = count;
+		if(chn.timelineDelay)
+		{
+			// Сегмент таймлайна начинается не с начала тика.
+			const int wait = static_cast<int>(std::min(chn.timelineDelay, static_cast<uint32>(count)));
+			EndChannelOfs(chn, pbuffer, wait);
+			chn.timelineDelay -= wait;
+			if(chn.timelineStop != uint32_max)
+				chn.timelineStop -= std::min(chn.timelineStop, static_cast<uint32>(wait));
+			pbuffer += wait * 2;
+			nsamples -= wait;
+			if(!nsamples)
+				return false;
+		}
+
 		MixLoopState mixLoopState(*this, chn);
 
 		////////////////////////////////////////////////////
 		bool addToMix = false;
-		int nsamples = count;
 		// Keep mixing this sample until the buffer is filled.
 		do
 		{
 			uint32 nrampsamples = nsamples;
 			int32 nSmpCount;
+			if(!chn.timelineStop)
+			{
+				// Конец сегмента таймлайна: дальше звук только затихает.
+				chn.timelineStop = uint32_max;
+				chn.newLeftVol = chn.newRightVol = 0;
+				chn.dwFlags.set(CHN_VOLUMERAMP);
+				ProcessRamping(chn);
+			}
+			nrampsamples = std::min(nrampsamples, chn.timelineStop);
 			if(chn.nRampLength > 0)
 			{
 				if (nrampsamples > chn.nRampLength) nrampsamples = chn.nRampLength;
@@ -737,6 +760,8 @@ bool CSoundFile::MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bo
 			}
 
 			nsamples -= nSmpCount;
+			if(chn.timelineStop != uint32_max)
+				chn.timelineStop -= nSmpCount;
 			if (chn.nRampLength)
 			{
 				if (chn.nRampLength <= static_cast<uint32>(nSmpCount))
