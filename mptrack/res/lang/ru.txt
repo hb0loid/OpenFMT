@@ -7985,3 +7985,51 @@ Reverb
 	{} кГц
 {}ms
 	{} мс
+Volume Command - Volume
+	Громкость: громкость
+Volume Command - Panning
+	Громкость: панорама
+Volume Command - Volume Slide Up
+	Громкость: плавно вверх
+Volume Command - Volume Slide Down
+	Громкость: плавно вниз
+Volume Command - Fine Volume Slide Up
+	Громкость: точно вверх
+Volume Command - Fine Volume Slide Down
+	Громкость: точно вниз
+Volume Command - Vibrato Speed
+	Громкость: скорость вибрато
+Volume Command - Vibrato Depth
+	Громкость: глубина вибрато
+Volume Command - XM Pan Slide Left
+	Громкость: панорама влево (XM)
+Volume Command - XM Pan Slide Right
+	Громкость: панорама вправо (XM)
+Volume Command - Tone Portamento
+	Громкость: портаменто к ноте
+Volume Command - Portamento Up
+	Громкость: портаменто вверх
+Volume Command - Portamento Down
+	Громкость: портаменто вниз
+Volume Command - Offset
+	Громкость: смещение
+File/Open
+	Файл: открыть
+File/New
+	Файл: создать
+File/Close
+	Файл: закрыть
+File/Save
+	Файл: сохранить
+File/Save As
+	Файл: сохранить как
+File/Stream Export
+	Файл: экспорт звука
+File/Export as MIDI
+	Файл: экспорт в MIDI
+File/Import MIDI Library
+	Файл: импорт библиотеки MIDI
+File/Add Sound Bank
+	Файл: добавить банк звуков
+Go to row/channel/...
+	Перейти к строке, каналу и т. д.

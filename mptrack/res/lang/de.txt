@@ -7871,3 +7871,51 @@ Flat
 	{} Bit Gleitkomma
 Reverb
 	Hall
+Volume Command - Volume
+	Lautstärkebefehl: Lautstärke
+Volume Command - Panning
+	Lautstärkebefehl: Panorama
+Volume Command - Volume Slide Up
+	Lautstärkebefehl: Lautstärke gleitend hoch
+Volume Command - Volume Slide Down
+	Lautstärkebefehl: Lautstärke gleitend runter
+Volume Command - Fine Volume Slide Up
+	Lautstärkebefehl: Lautstärke fein hoch
+Volume Command - Fine Volume Slide Down
+	Lautstärkebefehl: Lautstärke fein runter
+Volume Command - Vibrato Speed
+	Lautstärkebefehl: Vibrato-Geschwindigkeit
+Volume Command - Vibrato Depth
+	Lautstärkebefehl: Vibrato-Tiefe
+Volume Command - XM Pan Slide Left
+	Lautstärkebefehl: Panorama nach links (XM)
+Volume Command - XM Pan Slide Right
+	Lautstärkebefehl: Panorama nach rechts (XM)
+Volume Command - Tone Portamento
+	Lautstärkebefehl: Portamento zur Note
+Volume Command - Portamento Up
+	Lautstärkebefehl: Portamento hoch
+Volume Command - Portamento Down
+	Lautstärkebefehl: Portamento runter
+Volume Command - Offset
+	Lautstärkebefehl: Offset
+File/Open
+	Datei/Öffnen
+File/New
+	Datei/Neu
+File/Close
+	Datei/Schließen
+File/Save
+	Datei/Speichern
+File/Save As
+	Datei/Speichern unter
+File/Stream Export
+	Datei/Audio exportieren
+File/Export as MIDI
+	Datei/Als MIDI exportieren
+File/Import MIDI Library
+	Datei/MIDI-Bibliothek importieren
+File/Add Sound Bank
+	Datei/Soundbank hinzufügen
+Go to row/channel/...
+	Gehe zu Zeile, Kanal usw.

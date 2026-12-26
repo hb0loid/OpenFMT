@@ -11,6 +11,7 @@
 #include "stdafx.h"
 #include "MIDIMappingDialog.h"
 #include "InputHandler.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
@@ -110,6 +111,10 @@ BOOL CMIDIMappingDialog::OnInitDialog()
 {
 	ResizableDialog::OnInitDialog();
 
+	// The first channel entry comes from the dialog template and is not translated there
+	m_ChannelCBox.DeleteString(0);
+	m_ChannelCBox.InsertString(0, Lang::Tr(_T("Any")));
+
 	// Add events
 	m_EventCBox.SetItemData(m_EventCBox.AddString(_T("Controller Change")), MIDIEvents::evControllerChange);
 	m_EventCBox.SetItemData(m_EventCBox.AddString(_T("Polyphonic Aftertouch")), MIDIEvents::evPolyAftertouch);
@@ -130,12 +135,12 @@ BOOL CMIDIMappingDialog::OnInitDialog()
 	// Initialize mapping table
 	static constexpr CListCtrlEx::Header headers[] =
 	{
-		{ _T("Channel"),            58,  LVCFMT_LEFT },
-		{ _T("Event / Controller"), 176, LVCFMT_LEFT },
-		{ _T("Plugin"),             120, LVCFMT_LEFT },
-		{ _T("Parameter"),          120, LVCFMT_LEFT },
-		{ _T("Capture"),            40,  LVCFMT_LEFT },
-		{ _T("Pattern Record"),     40,  LVCFMT_LEFT }
+		{ _T("Channel"),            68,  LVCFMT_LEFT },
+		{ _T("Event / Controller"), 170, LVCFMT_LEFT },
+		{ _T("Plugin"),             82, LVCFMT_LEFT },
+		{ _T("Parameter"),          82, LVCFMT_LEFT },
+		{ _T("Capture"),            54,  LVCFMT_LEFT },
+		{ _T("Pattern Record"),     108, LVCFMT_LEFT }
 	};
 	m_List.SetHeaders(headers);
 	m_List.SetExtendedStyle(m_List.GetExtendedStyle() | LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
@@ -169,7 +174,7 @@ int CMIDIMappingDialog::InsertItem(const CMIDIMappingDirective &m, int insertAt)
 {
 	CString s;
 	if(m.GetAnyChannel())
-		s = _T("Any");
+		s = Lang::Tr(_T("Any"));
 	else
 		s.Format(_T("Ch %u"), m.GetChannel());
 

@@ -7784,3 +7784,51 @@ Operator {} Level
 	算子 {} 电平
 Value ({} to {}{}):
 	数值（{} 到 {}{}）：
+Volume Command - Volume
+	音量命令：音量
+Volume Command - Panning
+	音量命令：声像
+Volume Command - Volume Slide Up
+	音量命令：音量上滑
+Volume Command - Volume Slide Down
+	音量命令：音量下滑
+Volume Command - Fine Volume Slide Up
+	音量命令：音量微调上滑
+Volume Command - Fine Volume Slide Down
+	音量命令：音量微调下滑
+Volume Command - Vibrato Speed
+	音量命令：颤音速度
+Volume Command - Vibrato Depth
+	音量命令：颤音深度
+Volume Command - XM Pan Slide Left
+	音量命令：声像向左 (XM)
+Volume Command - XM Pan Slide Right
+	音量命令：声像向右 (XM)
+Volume Command - Tone Portamento
+	音量命令：滑音到音符
+Volume Command - Portamento Up
+	音量命令：向上滑音
+Volume Command - Portamento Down
+	音量命令：向下滑音
+Volume Command - Offset
+	音量命令：偏移
+File/Open
+	文件/打开
+File/New
+	文件/新建
+File/Close
+	文件/关闭
+File/Save
+	文件/保存
+File/Save As
+	文件/另存为
+File/Stream Export
+	文件/导出音频
+File/Export as MIDI
+	文件/导出为 MIDI
+File/Import MIDI Library
+	文件/导入 MIDI 音色库
+File/Add Sound Bank
+	文件/添加音色库
+Go to row/channel/...
+	转到行、通道等
