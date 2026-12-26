@@ -90,6 +90,7 @@ BEGIN_MESSAGE_MAP(CFrameWnd, CWnd)
 	ON_MESSAGE(WM_POPMESSAGESTRING, &CFrameWnd::OnPopMessageString)
 	ON_MESSAGE(WM_SETMESSAGESTRING, &CFrameWnd::OnSetMessageString)
 	ON_MESSAGE(WM_IDLEUPDATECMDUI, &CFrameWnd::OnIdleUpdateCmdUI)
+	ON_MESSAGE(WM_ENABLE, &CFrameWnd::OnEnabled)
 	ON_WM_SIZE()
 	ON_WM_SETFOCUS()
 	ON_WM_ACTIVATE()
@@ -601,8 +602,30 @@ void CFrameWnd::UpdateFrameTitleForDocument(LPCTSTR docName)
 
 void CFrameWnd::OnUpdateFrameMenu(HMENU menu) { ::SetMenu(m_hWnd, menu ? menu : m_hMenuDefault); }
 
+// Оторванные панели этому окну не дети: доступность кнопок и блокировку под диалогом передаём им сами
+void CFrameWnd::UpdateFloatingBars()
+{
+	for(CControlBar *bar : std::vector<CControlBar *>(m_bars))
+	{
+		if(!bar->IsFloating())
+			continue;
+		bar->ShowFloating();
+		if(CWnd *parent = bar->GetParent(); parent != nullptr && parent->IsWindowEnabled() != IsWindowEnabled())
+			parent->EnableWindow(IsWindowEnabled());
+		AfxCallWndProc(bar, bar->m_hWnd, WM_IDLEUPDATECMDUI, TRUE, 0);
+	}
+}
+
+LRESULT CFrameWnd::OnEnabled(WPARAM, LPARAM)
+{
+	const LRESULT result = Default();
+	UpdateFloatingBars();
+	return result;
+}
+
 LRESULT CFrameWnd::OnIdleUpdateCmdUI(WPARAM, LPARAM)
 {
+	UpdateFloatingBars();
 	if(m_nIdleFlags & idleMenu)
 		OnUpdateFrameMenu(static_cast<HMENU>(nullptr));
 	if(m_nIdleFlags & idleTitle)
@@ -634,6 +657,7 @@ void CFrameWnd::RemoveControlBar(CControlBar *bar) { m_bars.erase(std::remove(m_
 void CFrameWnd::DockControlBar(CControlBar *bar, UINT, LPCRECT)
 {
 	AddControlBar(bar);
+	bar->Unfloat();
 	// Панель во всю ширину окна: свои линии ей не нужны, от меню её отделяет рамка окна
 	bar->m_docked = true;
 	bar->SetBarStyle(bar->GetBarStyle() & ~(CBRS_BORDER_ANY | CBRS_BORDER_3D));
@@ -643,8 +667,9 @@ void CFrameWnd::DockControlBar(CControlBar *bar, UINT, LPCRECT)
 void CFrameWnd::MoveControlBar(CControlBar *bar, DWORD side)
 {
 	const DWORD style = bar->GetBarStyle();
-	if((style & CBRS_ALIGN_ANY) == side)
+	if((style & CBRS_ALIGN_ANY) == side && !bar->IsFloating())
 		return;
+	bar->Unfloat();
 	bar->SetBarStyle((style & ~CBRS_ALIGN_ANY) | side);
 	bar->SetWindowPos(nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
 	RecalcLayout();
@@ -677,6 +702,7 @@ void CFrameWnd::ShowControlBar(CControlBar *bar, BOOL show, BOOL delay)
 	}
 	bar->SetWindowPos(nullptr, 0, 0, 0, 0, SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 	bar->DelayShow(show);
+	bar->ShowFloating();
 	frame->RecalcLayout(FALSE);
 }
 
@@ -713,6 +739,14 @@ void CFrameWnd::LoadBarState(LPCTSTR profileName)
 		const BOOL visible = app->GetProfileInt(section, _T("Visible"), TRUE);
 		if(const DWORD side = app->GetProfileInt(section, _T("Side"), 0); side != 0 && (side & bar->m_dwDockStyle) == side && (side & (side - 1)) == 0)
 			MoveControlBar(bar, side);
+		if(const int width = app->GetProfileInt(section, _T("FloatWidth"), 0); width > 0 && (bar->m_dwDockStyle & CBRS_ALIGN_ANY))
+		{
+			bar->m_floatWidth = width;
+			const CPoint corner(app->GetProfileInt(section, _T("FloatX"), 0), app->GetProfileInt(section, _T("FloatY"), 0));
+			// Монитора, на котором стояла панель, может уже не быть
+			if(app->GetProfileInt(section, _T("Floating"), 0) && ::MonitorFromRect(CRect(corner, CSize(100, 20)), MONITOR_DEFAULTTONULL) != nullptr)
+				bar->Float(corner);
+		}
 		bar->SetWindowPos(nullptr, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER | (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 	}
 	DelayRecalcLayout();
@@ -748,6 +782,20 @@ void CFrameWnd::SaveBarState(LPCTSTR profileName) const
 			app->WriteProfileInt(section, _T("Side"), side);
 		else if(app->GetProfileInt(section, _T("Side"), 0) != 0)
 			app->WriteProfileString(section, _T("Side"), nullptr);
+		if(bar->IsFloating())
+		{
+			CRect rect;
+			bar->GetWindowRect(rect);
+			const int width = rect.Width();
+			bar->GetParent()->GetWindowRect(rect);
+			app->WriteProfileInt(section, _T("Floating"), 1);
+			app->WriteProfileInt(section, _T("FloatX"), rect.left);
+			app->WriteProfileInt(section, _T("FloatY"), rect.top);
+			app->WriteProfileInt(section, _T("FloatWidth"), width);
+		} else if(app->GetProfileInt(section, _T("Floating"), 0) != 0)
+		{
+			app->WriteProfileString(section, _T("Floating"), nullptr);
+		}
 	}
 	app->WriteProfileInt(summary, _T("Bars"), count);
 	app->WriteProfileInt(summary, _T("ScreenCX"), ::GetSystemMetrics(SM_CXSCREEN));
@@ -781,7 +829,7 @@ void CFrameWnd::LayoutBars(CRect &rect, HDWP &defer)
 		std::stable_partition(bars.begin(), bars.end(), [side](const CControlBar *bar) { return bar->m_docked != (side == CBRS_ALIGN_BOTTOM); });
 		for(CControlBar *bar : bars)
 		{
-			if(bar->m_hWnd == nullptr || (bar->GetBarStyle() & CBRS_ALIGN_ANY) != side)
+			if(bar->m_hWnd == nullptr || bar->IsFloating() || (bar->GetBarStyle() & CBRS_ALIGN_ANY) != side)
 				continue;
 			bar->RecalcDelayShow(defer);
 			if(!bar->IsVisible())

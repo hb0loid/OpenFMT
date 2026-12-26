@@ -92,7 +92,7 @@ CSize CToolBarEx::CalcDynamicLayout(int nLength, DWORD dwMode)
 		sizeResult = CToolBar::CalcDynamicLayout(nLength, dwMode);
 		// MFC counts embedded controls as separators. A final row containing
 		// only edits or the meter therefore contributes no height to CalcSize.
-		if(docked)
+		if(docked || ((dwMode & LM_HORZ) && IsFloating()))
 		{
 			for(CWnd *child = GetWindow(GW_CHILD); child; child = child->GetNextWindow())
 			{

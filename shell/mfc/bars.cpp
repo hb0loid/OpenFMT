@@ -28,6 +28,176 @@ constexpr UINT_PTR HelpWaitTimer = 0xE000, HelpCheckTimer = 0xE001;
 }  // namespace
 
 /////////////////////////////////////////////////////////////////////////////
+// BarFrame: окошко оторванной панели. Сверху полоска, за которую его берут, справа край, которым меняют ширину.
+
+class BarFrame : public CWnd
+{
+public:
+	BarFrame(CControlBar &bar, CFrameWnd &site) : m_bar(bar), m_site(site) {}
+
+	bool Open(CPoint corner)
+	{
+		const CString name = AfxRegisterWndClass(CS_DBLCLKS, ::LoadCursor(nullptr, IDC_ARROW));
+		return CWnd::CreateEx(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, name, _T(""), WS_POPUP | WS_CLIPCHILDREN, CRect(corner, CSize(10, 10)), &m_site, 0) != FALSE;
+	}
+
+	int Scaled(int pixels) const { return ::MulDiv(pixels, ::GetDpiForWindow(m_hWnd), 96); }
+	int Strip() const { return Scaled(14); }
+	int Edge() const { return Scaled(5); }  // свободное место справа: за него меняют ширину
+
+	void Layout(int width)
+	{
+		// Второй проход: поля ввода переезжают на новые строки только после первого
+		CSize size = m_bar.CalcDynamicLayout(width, LM_HORZ | LM_COMMIT);
+		size = m_bar.CalcDynamicLayout(width, LM_HORZ | LM_COMMIT);
+		m_bar.SetWindowPos(nullptr, 1, Strip(), size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+		SetWindowPos(nullptr, 0, 0, size.cx + 1 + Edge(), size.cy + Strip() + 1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		Invalidate();
+	}
+
+private:
+	CRect CloseRect() const
+	{
+		CRect rect;
+		GetClientRect(rect);
+		return CRect(rect.right - Scaled(20), 1, rect.right - 1, Strip());
+	}
+
+	bool OnEdge(CPoint point) const
+	{
+		CRect rect;
+		GetClientRect(rect);
+		return point.x >= rect.right - Edge() && point.y >= Strip();
+	}
+
+	void Paint()
+	{
+		CPaintDC dc(this);
+		CRect rect;
+		GetClientRect(rect);
+		dc.FillSolidRect(rect, ::GetSysColor(COLOR_BTNFACE));
+		const COLORREF line = ::GetSysColor(COLOR_BTNSHADOW), text = ::GetSysColor(COLOR_BTNTEXT);
+		dc.FillSolidRect(0, 0, rect.right, 1, line);
+		dc.FillSolidRect(0, rect.bottom - 1, rect.right, 1, line);
+		dc.FillSolidRect(0, 0, 1, rect.bottom, line);
+		dc.FillSolidRect(rect.right - 1, 0, 1, rect.bottom, line);
+		const CRect close = CloseRect();
+		// Точки, за которые берут
+		const int dot = std::max(Scaled(2), 1), gap = Scaled(4), middle = Strip() / 2;
+		for(int i = -4; i <= 4; i++)
+		{
+			for(int row = -1; row <= 0; row++)
+			{
+				dc.FillSolidRect(rect.right / 2 + i * gap, middle + row * gap + dot / 2, dot, dot, ::GetSysColor(COLOR_GRAYTEXT));
+			}
+		}
+		if(m_closeHot)
+			dc.FillSolidRect(close, line);
+		CPen pen(PS_SOLID, std::max(Scaled(1), 1), text);
+		CPen *old = dc.SelectObject(&pen);
+		const CPoint center = close.CenterPoint();
+		const int arm = Scaled(3);
+		dc.MoveTo(center.x - arm, center.y - arm);
+		dc.LineTo(center.x + arm + 1, center.y + arm + 1);
+		dc.MoveTo(center.x - arm, center.y + arm);
+		dc.LineTo(center.x + arm + 1, center.y - arm - 1);
+		dc.SelectObject(old);
+	}
+
+	void Hot(bool hot)
+	{
+		if(m_closeHot == hot)
+			return;
+		m_closeHot = hot;
+		InvalidateRect(CloseRect());
+		if(hot)
+		{
+			TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, m_hWnd, 0};
+			::TrackMouseEvent(&track);
+		}
+	}
+
+	LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override
+	{
+		CPoint point(static_cast<DWORD>(lParam));
+		switch(message)
+		{
+		case WM_PAINT: Paint(); return 0;
+		case WM_ERASEBKGND: return 1;
+		case WM_MOUSEACTIVATE: return MA_NOACTIVATE;  // ноты с клавиатуры идут туда же, куда и шли
+		case WM_SETCURSOR:
+		{
+			::GetCursorPos(&point);
+			ScreenToClient(&point);
+			if(reinterpret_cast<HWND>(wParam) != m_hWnd || !(m_sizing || OnEdge(point)))
+				break;
+			::SetCursor(::LoadCursor(nullptr, IDC_SIZEWE));
+		}
+			return TRUE;
+		case WM_LBUTTONDOWN:
+			if(CloseRect().PtInRect(point))
+				break;
+			if(OnEdge(point))
+			{
+				CRect rect;
+				GetClientRect(rect);
+				m_edgeGrab = point.x - (rect.right - Edge());
+				m_sizing = true;
+				SetCapture();
+			} else
+			{
+				ClientToScreen(&point);
+				m_bar.StartMoving(point);
+			}
+			return 0;
+		case WM_MOUSEMOVE:
+			if(m_sizing)
+			{
+				m_bar.m_floatWidth = std::max<int>(point.x - 1 - m_edgeGrab, Scaled(120));
+				Layout(m_bar.m_floatWidth);
+			} else
+			{
+				Hot(CloseRect().PtInRect(point) != FALSE);
+			}
+			return 0;
+		case WM_MOUSELEAVE: Hot(false); return 0;
+		case WM_LBUTTONUP:
+			if(m_sizing)
+				ReleaseCapture();
+			else if(CloseRect().PtInRect(point))
+				m_site.MoveControlBar(&m_bar, CBRS_ALIGN_TOP);
+			return 0;
+		case WM_LBUTTONDBLCLK:
+			if(point.y < Strip() && !CloseRect().PtInRect(point))
+				m_site.MoveControlBar(&m_bar, CBRS_ALIGN_TOP);
+			return 0;
+		case WM_CAPTURECHANGED: m_sizing = false; break;
+		case WM_CLOSE: DestroyWindow(); return 0;
+		case WM_COMMAND: case WM_NOTIFY: case WM_CONTEXTMENU:
+		{
+			LRESULT result = 0;
+			if(OnWndMsg(message, wParam, lParam, &result))
+				return result;
+		}
+			return m_site.SendMessage(message, wParam, lParam);
+		}
+		return CWnd::WindowProc(message, wParam, lParam);
+	}
+
+	void PostNcDestroy() override
+	{
+		if(m_bar.m_floating == this)
+			m_bar.m_floating = nullptr;
+		delete this;
+	}
+
+	CControlBar &m_bar;
+	CFrameWnd &m_site;
+	int m_edgeGrab = 0;
+	bool m_sizing = false, m_closeHot = false;
+};
+
+/////////////////////////////////////////////////////////////////////////////
 // CControlBar
 
 BEGIN_MESSAGE_MAP(CControlBar, CWnd)
@@ -116,22 +286,122 @@ void CControlBar::OnBarStyleChange(DWORD oldStyle, DWORD newStyle)
 // она встаёт туда сразу, пока кнопка ещё нажата
 void CControlBar::OnLButtonDown(UINT flags, CPoint point)
 {
-	if(!(m_dwDockStyle & CBRS_ALIGN_ANY) || !m_docked || m_pDockSite == nullptr || !IsEmptyPlace(point))
+	if(!CanMove(point))
 	{
 		CWnd::OnLButtonDown(flags, point);
 		return;
+	}
+	ClientToScreen(&point);
+	StartMoving(point);
+}
+
+void CControlBar::StartMoving(CPoint screen)
+{
+	if(m_floating != nullptr)
+	{
+		CRect rect;
+		m_floating->GetWindowRect(rect);
+		m_grab = screen - rect.TopLeft();
 	}
 	m_moving = true;
 	SetCapture();
 }
 
+// Двойной щелчок по пустому месту отрывает панель и возвращает её обратно
+void CControlBar::OnLButtonDblClk(UINT flags, CPoint point)
+{
+	if(!CanMove(point))
+	{
+		CWnd::OnLButtonDblClk(flags, point);
+		return;
+	}
+	if(m_floating != nullptr)
+	{
+		m_pDockSite->MoveControlBar(this, CBRS_ALIGN_TOP);
+		return;
+	}
+	CRect rect;
+	GetWindowRect(rect);
+	Float(CPoint(rect.left + rect.Height(), rect.bottom + rect.Height()));
+}
+
+void CControlBar::Float(CPoint corner)
+{
+	if(m_floating != nullptr || m_pDockSite == nullptr)
+		return;
+	auto *frame = new BarFrame(*this, *m_pDockSite);
+	if(!frame->Open(corner))
+		return;
+	m_floating = frame;
+	m_docked = false;
+	SetBarStyle((m_dwStyle & ~CBRS_ALIGN_ANY) | CBRS_ALIGN_TOP);
+	SetOwner(m_pDockSite);
+	SetParent(frame);
+	CRect site;
+	m_pDockSite->GetClientRect(site);
+	frame->Layout(m_floatWidth > 0 ? m_floatWidth : site.Width() * 2 / 3);
+	ShowFloating();
+	m_pDockSite->RecalcLayout();
+}
+
+void CControlBar::Unfloat()
+{
+	BarFrame *frame = std::exchange(m_floating, nullptr);
+	if(frame == nullptr)
+		return;
+	SetParent(m_pDockSite);
+	m_docked = true;
+	// Щелчок, который вернул панель, мог прийти в само окошко
+	frame->ShowWindow(SW_HIDE);
+	frame->PostMessage(WM_CLOSE);
+}
+
+void CControlBar::ShowFloating()
+{
+	if(m_floating == nullptr)
+		return;
+	const bool show = IsVisible() != FALSE;
+	if(show != (m_floating->IsWindowVisible() != FALSE) && !m_pDockSite->IsIconic())
+		m_floating->SetWindowPos(nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+}
+
+// У какого края окна сейчас мышь
+DWORD CControlBar::SideAt(CPoint screen) const
+{
+	CRect frame;
+	m_pDockSite->GetClientRect(frame);
+	m_pDockSite->ScreenToClient(&screen);
+	if(!frame.PtInRect(screen))
+		return 0;
+	int distance = 2 * ::GetSystemMetrics(SM_CYCAPTION);
+	DWORD best = 0;
+	const std::pair<DWORD, int> sides[] = {{CBRS_ALIGN_TOP, screen.y - frame.top}, {CBRS_ALIGN_BOTTOM, frame.bottom - screen.y}, {CBRS_ALIGN_LEFT, screen.x - frame.left}, {CBRS_ALIGN_RIGHT, frame.right - screen.x}};
+	for(const auto &[side, away] : sides)
+	{
+		if((m_dwDockStyle & side) && away < distance)
+		{
+			best = side;
+			distance = away;
+		}
+	}
+	return best;
+}
+
 void CControlBar::MoveBar(CPoint screen)
 {
+	if(m_floating != nullptr)
+	{
+		if(const DWORD side = SideAt(screen); side != 0)
+			m_pDockSite->MoveControlBar(this, side);
+		else
+			m_floating->SetWindowPos(nullptr, screen.x - m_grab.x, screen.y - m_grab.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+		return;
+	}
 	CRect frame;
 	m_pDockSite->GetClientRect(frame);
 	CPoint point = screen;
 	m_pDockSite->ScreenToClient(&point);
-	// Полоса у края, в которой панель переходит к нему. Посреди окна панель остаётся, где была.
+	// Полоса у края, в которой панель переходит к нему. Посреди окна и снаружи панель отрывается от края.
 	const int near_ = 3 * ::GetSystemMetrics(SM_CYCAPTION);
 	const std::pair<DWORD, int> sides[] = {{CBRS_ALIGN_TOP, point.y - frame.top}, {CBRS_ALIGN_BOTTOM, frame.bottom - point.y}, {CBRS_ALIGN_LEFT, point.x - frame.left}, {CBRS_ALIGN_RIGHT, frame.right - point.x}};
 	const DWORD now = m_dwStyle & CBRS_ALIGN_ANY;
@@ -140,16 +410,26 @@ void CControlBar::MoveBar(CPoint screen)
 	for(const auto &[side, away] : sides)
 	{
 		// Пока мышь у своего края, панель не перескакивает в углах
-		if(side == now && away < near_)
+		if(side == now && away < near_ && away > -near_)
 			return;
-		if((m_dwDockStyle & side) && away < distance)
+		if((m_dwDockStyle & side) && away < distance && away >= 0)
 		{
 			best = side;
 			distance = away;
 		}
 	}
 	if(best != 0)
+	{
 		m_pDockSite->MoveControlBar(this, best);
+		return;
+	}
+	Float(screen);
+	if(m_floating == nullptr)
+		return;
+	CRect rect;
+	m_floating->GetWindowRect(rect);
+	m_grab = CPoint(std::min(rect.Width() / 2, m_floating->Scaled(200)), m_floating->Strip() / 2);
+	m_floating->SetWindowPos(nullptr, screen.x - m_grab.x, screen.y - m_grab.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 // Размер и показ

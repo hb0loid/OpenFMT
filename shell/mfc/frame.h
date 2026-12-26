@@ -500,7 +500,7 @@ public:
 	DWORD GetBarStyle() const { return m_dwStyle; }
 	void SetBarStyle(DWORD style);
 	CFrameWnd *GetDockingFrame() const;
-	BOOL IsFloating() const { return FALSE; }
+	BOOL IsFloating() const { return m_floating != nullptr; }
 	void SetBorders(int left = 0, int top = 0, int right = 0, int bottom = 0) { m_cxLeftBorder = left; m_cyTopBorder = top; m_cxRightBorder = right; m_cyBottomBorder = bottom; }
 	void SetBorders(LPCRECT r) { SetBorders(r->left, r->top, r->right, r->bottom); }
 	CRect GetBorders() const { return CRect(m_cxLeftBorder, m_cyTopBorder, m_cxRightBorder, m_cyBottomBorder); }
@@ -523,6 +523,11 @@ public:
 	CFrameWnd *m_pDockSite = nullptr;
 	bool m_docked = false;  // прижата к краю окна: рамка отделяет её линией
 	bool m_moving = false;  // панель тащат мышью к другому краю окна
+	class BarFrame *m_floating = nullptr;  // своё окошко, когда панель оторвана от края
+	int m_floatWidth = 0;                  // ширина, которую ему задали мышью
+	void Float(CPoint corner);
+	void Unfloat();
+	void ShowFloating();
 	BOOL m_bAutoDelete = FALSE;
 	enum StateFlags { delayHide = 1, delayShow = 2, tempHide = 4, statusSet = 8 };
 	UINT m_nStateFlags = 0;
@@ -531,7 +536,10 @@ protected:
 	CControlBar() = default;
 	virtual void OnBarStyleChange(DWORD oldStyle, DWORD newStyle);
 	virtual bool IsEmptyPlace(CPoint) const { return true; }
+	DWORD SideAt(CPoint screen) const;
 	void MoveBar(CPoint screen);
+	void StartMoving(CPoint screen);
+	bool CanMove(CPoint point) const { return (m_dwDockStyle & CBRS_ALIGN_ANY) && (m_docked || m_floating != nullptr) && m_pDockSite != nullptr && IsEmptyPlace(point); }
 	void EraseNonClient();
 	void ShowHelpLine(INT_PTR hit);
 	void ResetHelpTimer(UINT_PTR id, UINT time);
@@ -545,12 +553,14 @@ protected:
 	afx_msg void OnPaint();
 	afx_msg HBRUSH OnCtlColor(CDC *dc, CWnd *wnd, UINT ctlColor);
 	afx_msg void OnLButtonDown(UINT flags, CPoint point);
-	afx_msg void OnLButtonDblClk(UINT flags, CPoint point) { CWnd::OnLButtonDblClk(flags, point); }
+	afx_msg void OnLButtonDblClk(UINT flags, CPoint point);
 	afx_msg void OnTimer(UINT_PTR id);
 	afx_msg LRESULT OnWindowPosChanging(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnIdleUpdateCmdUI(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnInitialUpdate(WPARAM, LPARAM);
+	CPoint m_grab;  // за какое место держат оторванную панель
 	friend class CFrameWnd;
+	friend class BarFrame;
 	DECLARE_MESSAGE_MAP()
 };
 
@@ -830,6 +840,8 @@ protected:
 	afx_msg LRESULT OnPopMessageString(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnSetMessageString(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnIdleUpdateCmdUI(WPARAM, LPARAM);
+	afx_msg LRESULT OnEnabled(WPARAM, LPARAM);
+	void UpdateFloatingBars();
 	afx_msg void OnSize(UINT type, int cx, int cy);
 	afx_msg void OnSetFocus(CWnd *old);
 	afx_msg void OnActivate(UINT state, CWnd *other, BOOL minimized);

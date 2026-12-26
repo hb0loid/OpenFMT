@@ -402,8 +402,15 @@ void Activate(Win *top, bool mouse, bool native)
 		return;
 	if(top && !g.tops.empty() && g.tops.front() != top)
 	{
-		g.tops.erase(std::remove(g.tops.begin(), g.tops.end(), top), g.tops.end());
-		g.tops.insert(g.tops.begin(), top);
+		// Принадлежащие ему окна остаются над ним, как и на экране
+		const auto rank = [top](const Win *win)
+		{
+			if(win == top)
+				return 1;
+			for(; win != nullptr && win != top; win = win->owner ? win->owner->Top() : nullptr) {}
+			return win == top ? 0 : 2;
+		};
+		std::stable_sort(g.tops.begin(), g.tops.end(), [&rank](const Win *a, const Win *b) { return rank(a) < rank(b); });
 	}
 	Win *old = g.active;
 	const HWND oldWnd = old ? old->hwnd : nullptr, newWnd = top ? top->hwnd : nullptr;
