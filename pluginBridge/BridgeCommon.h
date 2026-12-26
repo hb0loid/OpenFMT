@@ -40,12 +40,55 @@ inline void PushZStringToVector(std::vector<char> &data, const char *str)
 OPENMPT_NAMESPACE_END
 
 #include "AEffectWrapper.h"
+#if defined(_WIN32)
+#include "WineRelay.h"
+#else
+#include "RelayPacket.h"
+#endif
 #include "BridgeOpCodes.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
 
 // Internal data structures
+
+
+// Text in shared memory has the same format on both sides, even if one of them runs in Wine and the other one does not.
+#if defined(_WIN32)
+using BridgeChar = wchar_t;
+inline const wchar_t *BridgeToWide(const BridgeChar *text) { return text; }
+inline const BridgeChar *BridgeFromWide(const std::wstring &text) { return text.c_str(); }
+#else
+using BridgeChar = char16_t;
+inline std::wstring BridgeToWide(const BridgeChar *text) { return mpt::ToWide(std::u16string(text)); }
+inline std::u16string BridgeFromWide(const std::wstring &text) { return mpt::transcode<std::u16string>(text); }
+#endif
+
+template <size_t size>
+inline void CopyBridgeText(BridgeChar (&target)[size], const std::wstring &text)
+{
+	const auto &source = BridgeFromWide(text);
+	const std::basic_string<BridgeChar> copy(source);
+	const size_t length = std::min(copy.size(), size - 1);
+	std::copy_n(copy.data(), length, target);
+	target[length] = 0;
+}
+
+inline void PushBridgeText(std::vector<char> &data, const std::wstring &text)
+{
+	const std::basic_string<BridgeChar> copy(BridgeFromWide(text));
+	const char *start = reinterpret_cast<const char *>(copy.c_str());
+	data.insert(data.end(), start, start + (copy.size() + 1) * sizeof(BridgeChar));
+}
+
+inline DWORD BridgeProcessID()
+{
+#if defined(_WIN32)
+	if(const auto *relay = WineRelay::Get())
+		return relay->Number();
+#endif
+	return GetCurrentProcessId();
+}
 
 
 // Event to notify other threads
@@ -62,6 +105,13 @@ public:
 	bool Create(bool manual = false, const wchar_t *name = nullptr)
 	{
 		Close();
+#if defined(_WIN32)
+		if(auto *relay = name ? WineRelay::Get() : nullptr)
+		{
+			handle = relay->OpenEvent(name);
+			return handle != nullptr;
+		}
+#endif
 		handle = CreateEventW(nullptr, manual ? TRUE : FALSE, FALSE, name);
 		return handle != nullptr;
 	}
@@ -75,11 +125,19 @@ public:
 
 	void Close()
 	{
+#if defined(_WIN32)
+		if(auto *relay = handle ? WineRelay::Get() : nullptr)
+			relay->Forget(handle);
+#endif
 		CloseHandle(handle);
 	}
 
 	void Trigger()
 	{
+#if defined(_WIN32)
+		if(auto *relay = WineRelay::Get(); relay && relay->Signal(handle))
+			return;
+#endif
 		SetEvent(handle);
 	}
 
@@ -160,7 +218,12 @@ public:
 	{
 		Close();
 
-		mapFile = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, size + sizeof(Header), name);
+#if defined(_WIN32)
+		if(auto *relay = WineRelay::Get())
+			mapFile = relay->OpenMemory(name, size + sizeof(Header));
+		else
+#endif
+			mapFile = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, size + sizeof(Header), name);
 		if(!mapFile)
 		{
 			return false;
@@ -179,7 +242,12 @@ public:
 	{
 		Close();
 
-		mapFile = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, name);
+#if defined(_WIN32)
+		if(auto *relay = WineRelay::Get())
+			mapFile = relay->OpenMemory(name);
+		else
+#endif
+			mapFile = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, name);
 		if(!mapFile)
 		{
 			return false;
@@ -361,7 +429,7 @@ struct MsgHeader
 // Host-to-bridge new instance message
 struct NewInstanceMsg : public MsgHeader
 {
-	wchar_t memName[64];  // Shared memory object name;
+	BridgeChar memName[64];  // Shared memory object name;
 };
 
 
@@ -373,7 +441,7 @@ struct InitMsg : public MsgHeader
 	uint32 mixBufSize;       // Interal mix buffer size (for shared memory audio buffers)
 	int32 pluginID;          // ID to use when sending messages to host
 	uint32 fullMemDump;      // When crashing, create full memory dumps instead of stack dumps
-	wchar_t str[_MAX_PATH];  // Plugin file to load. Out: Error message if result != 0.
+	BridgeChar str[_MAX_PATH];  // Plugin file to load. Out: Error message if result != 0.
 };
 
 
@@ -400,7 +468,7 @@ struct ParameterMsg : public MsgHeader
 // Bridge-to-host error message
 struct ErrorMsg : public MsgHeader
 {
-	wchar_t str[64];
+	BridgeChar str[64];
 };
 
 
@@ -426,7 +494,7 @@ union BridgeMessage
 	{
 		SetType(MsgHeader::newInstance, sizeof(NewInstanceMsg));
 
-		wcsncpy(newInstance.memName, memName, std::size(newInstance.memName) - 1);
+		CopyBridgeText(newInstance.memName, memName);
 	}
 
 	void Init(const wchar_t *pluginPath, uint32 mixBufSize, int32 pluginID, bool fullMemDump)
@@ -438,7 +506,7 @@ union BridgeMessage
 		init.mixBufSize = mixBufSize;
 		init.pluginID = pluginID;
 		init.fullMemDump = fullMemDump;
-		wcsncpy(init.str, pluginPath, std::size(init.str) - 1);
+		CopyBridgeText(init.str, pluginPath);
 	}
 
 	void Dispatch(int32 opcode, int32 index, int64 value, int64 ptr, float opt, uint32 extraDataSize)
@@ -489,8 +557,7 @@ union BridgeMessage
 	{
 		SetType(MsgHeader::errorMsg, sizeof(ErrorMsg));
 
-		wcsncpy(error.str, text, std::size(error.str) - 1);
-		error.str[std::size(error.str) - 1] = 0;
+		CopyBridgeText(error.str, text);
 	}
 
 	// Copy message to target and clear delivery status

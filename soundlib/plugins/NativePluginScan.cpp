@@ -16,6 +16,7 @@
 #include "mpt/binary/hex.hpp"
 #ifndef _WIN32
 #include "../../mptrack/plugins/VstDefinitions.h"
+#include "../../shell/linux/wine.h"
 #endif
 
 #include <filesystem>
@@ -61,9 +62,19 @@ std::optional<std::string> ScanCatalog(const mpt::PathString &path)
 	STARTUPINFOW startup{};
 	startup.cb = sizeof(startup);
 	PROCESS_INFORMATION child{};
+	DWORD timeout = 15000;
+#ifndef _WIN32
+	if(const std::wstring binary = ResolveNativePluginBinary(path).AsNative(); IsWindowsBinary(binary))
+	{
+		child.hProcess = RunInWine(FindWindowsHost(L"OpenFMT.exe"), {ScanCommand, WinePath(absolutePath), WinePath(tempFile)}, binary);
+		if(!child.hProcess)
+			return std::nullopt;
+		timeout = 90000;  // Wine may have to prepare its environment first
+	} else
+#endif
 	if(!CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child))
 		return std::nullopt;
-	if(WaitForSingleObject(child.hProcess, 15000) != WAIT_OBJECT_0)
+	if(WaitForSingleObject(child.hProcess, timeout) != WAIT_OBJECT_0)
 	{
 		TerminateProcess(child.hProcess, 1);
 		WaitForSingleObject(child.hProcess, 1000);

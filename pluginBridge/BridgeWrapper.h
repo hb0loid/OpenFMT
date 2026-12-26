@@ -30,6 +30,11 @@ enum PluginArch : int
 	PluginArch_amd64   =       64,
 	PluginArch_arm     = 128 + 32,
 	PluginArch_arm64   = 128 + 64,
+#if !defined(_WIN32)
+	// Plugins for Windows, which run in Wine
+	PluginArch_x86_windows   = 32 + 1,
+	PluginArch_amd64_windows = 64 + 1,
+#endif
 };
 
 std::size_t GetPluginArchPointerSize(PluginArch arch);
@@ -147,7 +152,7 @@ protected:
 		std::atomic<bool> used = false;
 		std::atomic<uint32> size = 0;
 		MappedMemory memory;
-		wchar_t name[64];
+		BridgeChar name[64];
 	};
 	AuxMem m_auxMems[MSG_STACK_SIZE];
 	

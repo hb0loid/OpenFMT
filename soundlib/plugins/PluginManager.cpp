@@ -70,6 +70,9 @@
 #include "../../soundlib/AudioCriticalSection.h"
 #include "../mptrack/ExceptionHandler.h"
 #include "mpt/crc/crc.hpp"
+#ifndef _WIN32
+#include "../../shell/linux/wine.h"
+#endif
 #endif // MODPLUG_TRACKER
 
 
@@ -134,6 +137,14 @@ mpt::ustring VSTPluginLib::GetPluginArchName(uint8 arch)
 	case PluginArch_arm64:
 		result = U_("arm64");
 		break;
+#ifndef _WIN32
+	case PluginArch_x86_windows:
+		result = U_("Windows x86");
+		break;
+	case PluginArch_amd64_windows:
+		result = U_("Windows amd64");
+		break;
+#endif
 	default:
 		result = U_("");
 		break;
@@ -498,10 +509,23 @@ bool CVstPluginManager::IsVst2Path(const mpt::PathString &path)
 #ifdef _WIN32
 	return !mpt::PathCompareNoCase(path.GetFilenameExtension(), P_(".dll"));
 #else
-	return path.GetFilenameExtension() == P_(".so");
+	return path.GetFilenameExtension() == P_(".so") || !mpt::PathCompareNoCase(path.GetFilenameExtension(), P_(".dll"));
 #endif
 }
 
+
+#ifndef _WIN32
+// Tells once why plugins for Windows cannot be examined
+static bool IsWineMissing()
+{
+	static bool told = false;
+	if(HasWine())
+		return false;
+	if(!std::exchange(told, true))
+		Reporting::Error(U_("Wine is needed for plugins that have been made for Windows."), U_("Plugins"));
+	return true;
+}
+#endif
 
 // Add a plugin to the list of known plugins.
 std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &dllPath, bool maskCrashes, bool fromCache, bool *fileFound, uint32 shellPluginID, bool quietScan)
@@ -515,7 +539,13 @@ std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &
 		const bool exists = mpt::native_fs{}.is_file(binary);
 		if(fileFound)
 			*fileFound = exists;
-		if(!exists || BridgeWrapper::GetPluginBinaryType(binary) != PluginArch_amd64)
+		const auto arch = exists ? BridgeWrapper::GetPluginBinaryType(binary) : PluginArch_unknown;
+#ifndef _WIN32
+		const bool supported = arch == PluginArch_amd64 || arch == PluginArch_amd64_windows;
+#else
+		const bool supported = arch == PluginArch_amd64;
+#endif
+		if(!supported)
 			return {};
 		std::vector<VSTPluginLib *> result;
 		for(auto &candidate : ScanNativePlugins(dllPath, fromCache))
@@ -535,6 +565,10 @@ std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &
 			plugin->ReadBridgeSetting();
 			result.push_back(plugin.get());
 		}
+#ifndef _WIN32
+		if(result.empty() && arch == PluginArch_amd64_windows)
+			IsWineMissing();
+#endif
 		return result;
 	}
 #endif
@@ -606,8 +640,11 @@ std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &
 	}
 
 #if defined(OPENFMT_WITH_VST3) && !defined(_WIN32)
-	// Many libraries are not plugins, and there is no plugin bridge that would examine them
-	if(BridgeWrapper::GetPluginBinaryType(dllPath) != BridgeWrapper::GetNativePluginBinaryType() || !IsWorkingVst2Plugin(dllPath))
+	// Many libraries are not plugins, and only those for Windows are examined by a plugin bridge
+	const auto arch = BridgeWrapper::GetPluginBinaryType(dllPath);
+	if(arch != PluginArch_x86_windows && arch != PluginArch_amd64_windows && (arch != BridgeWrapper::GetNativePluginBinaryType() || !IsWorkingVst2Plugin(dllPath)))
+		return {};
+	if((arch == PluginArch_x86_windows || arch == PluginArch_amd64_windows) && IsWineMissing())
 		return {};
 #endif
 

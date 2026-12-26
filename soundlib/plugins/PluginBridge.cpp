@@ -18,6 +18,13 @@
 #include "../AudioCriticalSection.h"
 #include "../Sndfile.h"
 
+#ifdef _WIN32
+#include "../../pluginBridge/WineRelay.h"
+#else
+#include "../../pluginBridge/RelayPacket.h"
+#include "../../shell/linux/wine.h"
+#endif
+
 #include <avrt.h>
 #include <mutex>
 #include <shellapi.h>
@@ -140,6 +147,25 @@ struct SharedMemory
 	CommandBlock command;
 };
 
+// The process of a plugin for Windows on Linux has been built by another compiler.
+static_assert(std::is_standard_layout_v<AudioBlock> && std::is_standard_layout_v<CommandBlock>);
+static_assert(sizeof(Operation) == 32 && sizeof(Event) == 24 && sizeof(PluginInfo) == (15 + MaxPluginAudioOutputs + 3) / 4 * 4);
+static_assert(sizeof(PluginTransport) == 40 && MIXBUFFERSIZE == 512 && offsetof(CommandBlock, payload) == 32);
+
+#ifdef _WIN32
+// The tracker for Linux, if it has started this process
+WineRelay *GetRelay() { return IsPluginHostProcess() ? WineRelay::Get() : nullptr; }
+#endif
+
+void Signal(HANDLE event)
+{
+#ifdef _WIN32
+	if(auto *relay = GetRelay(); relay && relay->Signal(event))
+		return;
+#endif
+	SetEvent(event);
+}
+
 struct HandleCloser
 {
 	using pointer = HANDLE;
@@ -151,9 +177,7 @@ using Handle = std::unique_ptr<HANDLE, HandleCloser>;
 struct Connection
 {
 	Handle mapping, audioRequest, audioDone, commandDone;
-#ifndef _WIN32
-	Handle commandRequest;  // Instead of a message to the window of the other process
-#endif
+	Handle commandRequest;  // Instead of a message to the window of the other process, if the tracker runs on Linux
 	SharedMemory *shared = nullptr;
 
 	Connection() = default;
@@ -167,6 +191,18 @@ struct Connection
 
 	bool Open(const std::wstring &name, bool create)
 	{
+#ifdef _WIN32
+		if(auto *relay = GetRelay(); relay && !create)
+		{
+			mapping.reset(relay->OpenMemory((name + L"-memory").c_str()));
+			shared = mapping ? static_cast<SharedMemory *>(MapViewOfFile(mapping.get(), FILE_MAP_ALL_ACCESS, 0, 0, sizeof(SharedMemory))) : nullptr;
+			audioRequest.reset(relay->OpenEvent((name + L"-audio-request").c_str()));
+			audioDone.reset(relay->OpenEvent((name + L"-audio-done").c_str()));
+			commandDone.reset(relay->OpenEvent((name + L"-command-done").c_str()));
+			commandRequest.reset(relay->OpenEvent((name + L"-command-request").c_str()));
+			return shared && audioRequest && audioDone && commandDone && commandRequest;
+		}
+#endif
 		const auto event = [&](const wchar_t *suffix)
 		{
 			const auto eventName = name + suffix;
@@ -212,11 +248,13 @@ public:
 	void Value(const T &value) { static_assert(std::is_trivially_copyable_v<T>); Raw(&value, sizeof(value)); }
 	void String(const std::wstring &text)
 	{
-		const auto length = static_cast<uint32>(std::min<size_t>(text.size(), 32767));
-		if(!Fits(sizeof(length) + length * sizeof(wchar_t)))
+		// Characters of std::wstring do not have the same size everywhere.
+		const auto portable = mpt::transcode<std::u16string>(text);
+		const auto length = static_cast<uint32>(std::min<size_t>(portable.size(), 32767));
+		if(!Fits(sizeof(length) + length * sizeof(char16_t)))
 			return;
 		Value(length);
-		Raw(text.data(), length * sizeof(wchar_t));
+		Raw(portable.data(), length * sizeof(char16_t));
 	}
 };
 
@@ -242,12 +280,12 @@ public:
 	std::wstring String()
 	{
 		const auto length = Value<uint32>();
-		if(length > m_data.size() / sizeof(wchar_t))
+		if(length > m_data.size() / sizeof(char16_t))
 			return {};
-		std::wstring text(length, L'\0');
-		std::memcpy(text.data(), m_data.data(), length * sizeof(wchar_t));
-		m_data = m_data.subspan(length * sizeof(wchar_t));
-		return text;
+		std::u16string text(length, u'\0');
+		std::memcpy(text.data(), m_data.data(), length * sizeof(char16_t));
+		m_data = m_data.subspan(length * sizeof(char16_t));
+		return mpt::transcode<std::wstring>(text);
 	}
 };
 
@@ -304,6 +342,13 @@ class BridgedPlugin final : public NativePlugin
 			if(!IsCurrent() || !m_plugin.Call(Command::AttachView, {static_cast<int32>(HandleToLong(parent)), static_cast<int32>(HandleToLong(::GetParent(parent)))}, {}, &reply))
 				return false;
 			m_size = {reply.args[0], reply.args[1]};
+#ifndef _WIN32
+			if(m_plugin.m_inWine)
+			{
+				EmbedWineWindow(parent, static_cast<uint32>(reply.args[2]));
+				SendToWine(m_plugin.m_process.get(), static_cast<HWND>(LongToHandle(reply.args[3])), RelayShowWindow, 0, 0);
+			}
+#endif
 			return true;
 		}
 		void Detach() override
@@ -377,9 +422,15 @@ class BridgedPlugin final : public NativePlugin
 	std::unique_ptr<ParameterValue[]> m_values;
 	View *m_view = nullptr;
 	bool m_passKeys = false;
+	const bool m_inWine;
 
 	BridgedPlugin(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
 		: NativePlugin(factory, song, slot)
+#ifndef _WIN32
+		, m_inWine(!factory.IsNative())
+#else
+		, m_inWine(false)
+#endif
 	{
 		m_operations.reserve(MaxOperations);
 	}
@@ -471,7 +522,7 @@ class BridgedPlugin final : public NativePlugin
 			audio.frames = more ? 0 : frames;
 			if(!audio.frames && !audio.numOperations)
 				return true;
-			SetEvent(m_connection->audioRequest.get());
+			Signal(m_connection->audioRequest.get());
 			for(int seconds = 0;; seconds++)
 			{
 				const auto result = Wait(m_connection->audioDone.get(), 1000);
@@ -512,7 +563,7 @@ class BridgedPlugin final : public NativePlugin
 #ifdef _WIN32
 			PostMessageW(static_cast<HWND>(LongToHandle(static_cast<long>(m_connection->shared->window.load()))), WM_BRIDGE_COMMAND, 0, 0);
 #else
-			SetEvent(m_connection->commandRequest.get());
+			Signal(m_connection->commandRequest.get());
 #endif
 			for(int seconds = 0; !done; seconds++)
 			{
@@ -564,24 +615,35 @@ class BridgedPlugin final : public NativePlugin
 			return false;
 		m_connection->shared->guiThread = GetCurrentThreadId();
 
-		wchar_t exe[32768]{};
-		const DWORD exeLength = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
-		if(!exeLength || exeLength >= std::size(exe))
-			return false;
-		std::wstring commandLine = L"\"" + std::wstring(exe) + L"\" " + HostCommand + L" " + mpt::ToWide(name) + L" " + std::to_wstring(GetCurrentProcessId());
-		STARTUPINFOW startup{};
-		startup.cb = sizeof(startup);
-		PROCESS_INFORMATION child{};
-		if(!CreateProcessW(exe, commandLine.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr, &startup, &child))
-			return false;
-		m_process.reset(child.hProcess);
-		if(const auto job = GetPluginJob())
-			AssignProcessToJobObject(job, child.hProcess);
-		// The plugin's windows may come to the front just like those of the tracker.
-		AllowSetForegroundWindow(child.dwProcessId);
-		ResumeThread(child.hThread);
-		CloseHandle(child.hThread);
-		if(Wait(m_connection->commandDone.get(), 30000) != WaitResult::Done)
+#ifndef _WIN32
+		if(m_inWine)
+		{
+			m_process.reset(RunInWine(FindWindowsHost(L"OpenFMT.exe"), {HostCommand, mpt::ToWide(name), std::to_wstring(GetCurrentProcessId())}, m_Factory.dllPath.AsNative()));
+			if(!m_process)
+				return false;
+		} else
+#endif
+		{
+			wchar_t exe[32768]{};
+			const DWORD exeLength = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
+			if(!exeLength || exeLength >= std::size(exe))
+				return false;
+			std::wstring commandLine = L"\"" + std::wstring(exe) + L"\" " + HostCommand + L" " + mpt::ToWide(name) + L" " + std::to_wstring(GetCurrentProcessId());
+			STARTUPINFOW startup{};
+			startup.cb = sizeof(startup);
+			PROCESS_INFORMATION child{};
+			if(!CreateProcessW(exe, commandLine.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr, &startup, &child))
+				return false;
+			m_process.reset(child.hProcess);
+			if(const auto job = GetPluginJob())
+				AssignProcessToJobObject(job, child.hProcess);
+			// The plugin's windows may come to the front just like those of the tracker.
+			AllowSetForegroundWindow(child.dwProcessId);
+			ResumeThread(child.hThread);
+			CloseHandle(child.hThread);
+		}
+		// Wine may have to prepare its environment first.
+		if(Wait(m_connection->commandDone.get(), m_inWine ? 90000 : 30000) != WaitResult::Done)
 		{
 			Fail();
 			return false;
@@ -596,7 +658,12 @@ class BridgedPlugin final : public NativePlugin
 		writer.Value(m_Factory.classID);
 		writer.Value<uint8>(m_Factory.isInstrument ? 1 : 0);
 		writer.Value(GetTransport());
-		writer.String(m_Factory.dllPath.AsNative());
+#ifndef _WIN32
+		if(m_inWine)
+			writer.String(WinePath(m_Factory.dllPath.AsNative()));
+		else
+#endif
+			writer.String(m_Factory.dllPath.AsNative());
 		writer.String(m_Factory.libraryName.AsNative());
 		if(!Call(Command::Create, {}, mpt::as_span(payload->payload).first(payload->size)) || !ReadInfo())
 		{
@@ -1190,7 +1257,7 @@ class PluginHost final : private NativePlugin::Listener
 		while(WaitForMultipleObjects(2, objects, FALSE, INFINITE) == WAIT_OBJECT_0)
 		{
 			HandleAudio();
-			SetEvent(m_connection.audioDone.get());
+			Signal(m_connection.audioDone.get());
 		}
 		// Without the tracker, there is nothing left to do.
 		TerminateProcess(GetCurrentProcess(), 0);
@@ -1259,7 +1326,14 @@ class PluginHost final : private NativePlugin::Listener
 		if(!m_view || m_container)
 			return false;
 #ifdef _WIN32
-		m_container = CreateWindowExW(WS_EX_NOPARENTNOTIFY, WindowClass, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 100, 100, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+		uint32 serverWindow = 0;
+		if(GetRelay())
+		{
+			m_container = WineRelay::CreateOuterWindow(WindowClass, serverWindow);
+			args[2] = static_cast<int32>(serverWindow);
+			args[3] = static_cast<int32>(HandleToLong(m_container));
+		} else
+			m_container = CreateWindowExW(WS_EX_NOPARENTNOTIFY, WindowClass, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 100, 100, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
 #else
 		m_container = parent;  // Windows of the X server may contain those of any program.
 #endif
@@ -1435,7 +1509,7 @@ class PluginHost final : private NativePlugin::Listener
 		block.result = HandleCommand(block);
 		if(m_plugin)
 			m_connection.shared->latency = m_plugin->GetLatency();
-		SetEvent(m_connection.commandDone.get());
+		Signal(m_connection.commandDone.get());
 	}
 
 	static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -1463,6 +1537,10 @@ class PluginHost final : private NativePlugin::Listener
 			return false;
 		if(msg.message != WM_KEYDOWN && msg.message != WM_KEYUP && msg.message != WM_SYSKEYDOWN && msg.message != WM_SYSKEYUP)
 			return false;
+#ifdef _WIN32
+		if(auto *relay = GetRelay())
+			return relay->Send(m_editor, WM_MOD_BRIDGE_KEYFIRST + msg.message - WM_KEYFIRST, msg.wParam, msg.lParam) != 0;
+#endif
 		DWORD_PTR handled = 0;
 		return SendMessageTimeoutW(m_editor, WM_MOD_BRIDGE_KEYFIRST + msg.message - WM_KEYFIRST, msg.wParam, msg.lParam, SMTO_ABORTIFHUNG, 500, &handled) && handled;
 	}
@@ -1472,7 +1550,12 @@ public:
 
 	int Run(const std::wstring &name, DWORD parent)
 	{
-		m_parent.reset(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parent));
+#ifdef _WIN32
+		if(const auto *relay = GetRelay())
+			m_parent.reset(relay->Tracker());
+		else
+#endif
+			m_parent.reset(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parent));
 		if(!m_parent || !m_connection.Open(name, false))
 			return 1;
 		SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -1481,7 +1564,7 @@ public:
 			// The plugin's window becomes a part of the tracker's window.
 			const auto getContext = reinterpret_cast<HANDLE(WINAPI *)(HANDLE)>(GetProcAddress(user32, "GetDpiAwarenessContextForProcess"));
 			const auto setContext = reinterpret_cast<BOOL(WINAPI *)(HANDLE)>(GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
-			if(getContext && setContext)
+			if(getContext && setContext && !m_connection.commandRequest)
 				setContext(getContext(m_parent.get()));
 		}
 		const HRESULT initialized = OleInitialize(nullptr);
@@ -1501,14 +1584,15 @@ public:
 		m_connection.shared->window = static_cast<uint32>(HandleToLong(m_window));
 
 		std::thread([this] { AudioThread(); }).detach();
-#ifndef _WIN32
-		std::thread([this]
+		if(m_connection.commandRequest)
 		{
-			while(WaitForSingleObject(m_connection.commandRequest.get(), INFINITE) == WAIT_OBJECT_0)
-				PostMessageW(m_window, WM_BRIDGE_COMMAND, 0, 0);
-		}).detach();
-#endif
-		SetEvent(m_connection.commandDone.get());
+			std::thread([this]
+			{
+				while(WaitForSingleObject(m_connection.commandRequest.get(), INFINITE) == WAIT_OBJECT_0)
+					PostMessageW(m_window, WM_BRIDGE_COMMAND, 0, 0);
+			}).detach();
+		}
+		Signal(m_connection.commandDone.get());
 
 		MSG msg;
 		while(GetMessageW(&msg, nullptr, 0, 0) > 0)

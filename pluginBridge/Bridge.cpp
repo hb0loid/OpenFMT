@@ -75,6 +75,12 @@ static LONG WINAPI CrashHandler(_EXCEPTION_POINTERS *pExceptionInfo)
 
 int _tmain(int argc, TCHAR *argv[])
 {
+	// Wine always passes the name of the program as the first argument.
+	if(WineRelay::Get() && argc == 3)
+	{
+		argc--;
+		argv++;
+	}
 	if(argc != 2)
 	{
 		MessageBox(nullptr, _T("This executable is part of OpenMPT. You do not need to run it by yourself."), _T("OpenMPT Plugin Bridge"), 0);
@@ -160,7 +166,7 @@ void PluginBridge::MainLoop(TCHAR *argv[])
 
 	uint32 parentProcessId = _ttoi(argv[1]);
 #ifdef UNICODE
-	new PluginBridge(argv[0], OpenProcess(SYNCHRONIZE, FALSE, parentProcessId));
+	new PluginBridge(argv[0], WineRelay::Get() ? WineRelay::Get()->Tracker() : OpenProcess(SYNCHRONIZE, FALSE, parentProcessId));
 #else // !UNICODE
 	std::wstring argv0 = PluginBridge::StringDecode(argv[0] ? std::string(argv[0]) : std::string(), CP_ACP);
 	new PluginBridge(argv0.data(), OpenProcess(SYNCHRONIZE, FALSE, parentProcessId));
@@ -178,6 +184,12 @@ void PluginBridge::MainLoop(TCHAR *argv[])
 				// Does it come from a child window? (e.g. Kirnu editor)
 				if(GetClassWord(hwnd, GCW_ATOM) == m_editorClassAtom)
 				{
+					if(WineRelay::Get())
+					{
+						if(const auto *that = reinterpret_cast<const PluginBridge *>(GetWindowLongPtr(hwnd, GWLP_USERDATA)))
+							owner = that->m_hostEditor;
+						break;
+					}
 					owner = GetParent(GetParent(hwnd));
 					break;
 				}
@@ -189,8 +201,14 @@ void PluginBridge::MainLoop(TCHAR *argv[])
 				}
 			}
 			// Send to top-level VST editor window in host
-			if(owner && SendMessage(owner, msg.message + WM_BRIDGE_KEYFIRST - WM_KEYFIRST, msg.wParam, msg.lParam))
+			if(auto *relay = WineRelay::Get())
+			{
+				if(owner && GetClassWord(GetAncestor(msg.hwnd, GA_ROOT), GCW_ATOM) == m_editorClassAtom && relay->Send(owner, msg.message + WM_BRIDGE_KEYFIRST - WM_KEYFIRST, msg.wParam, msg.lParam))
+					continue;
+			} else if(owner && SendMessage(owner, msg.message + WM_BRIDGE_KEYFIRST - WM_KEYFIRST, msg.wParam, msg.lParam))
+			{
 				continue;
+			}
 		}
 		TranslateMessage(&msg);
 		DispatchMessage(&msg);
@@ -290,7 +308,8 @@ bool PluginBridge::SendToHost(BridgeMessage &sendMsg)
 
 	if(!m_isAudioThread)
 	{
-		if(SendMessage(m_sharedMem->hostCommWindow, WM_BRIDGE_MESSAGE_TO_HOST, m_otherPluginID, msgID) == WM_BRIDGE_SUCCESS)
+		auto *relay = WineRelay::Get();
+		if((relay ? relay->Send(m_sharedMem->hostCommWindow, WM_BRIDGE_MESSAGE_TO_HOST, m_otherPluginID, msgID) : SendMessage(m_sharedMem->hostCommWindow, WM_BRIDGE_MESSAGE_TO_HOST, m_otherPluginID, msgID)) == WM_BRIDGE_SUCCESS)
 		{
 			sharedMsg.CopyTo(sendMsg);
 			return true;
@@ -343,7 +362,7 @@ void PluginBridge::CreateProcessingFile(std::vector<char> &dispatchData)
 {
 	static uint32 plugId = 0;
 	wchar_t mapName[64];
-	swprintf(mapName, std::size(mapName), L"Local\\openmpt-%u-%u", GetCurrentProcessId(), plugId++);
+	swprintf(mapName, std::size(mapName), L"Local\\openmpt-%u-%u", BridgeProcessID(), plugId++);
 
 	PushToVector(dispatchData, mapName[0], sizeof(mapName));
 
@@ -507,6 +526,7 @@ void PluginBridge::DispatchToPlugin(DispatchMsg &msg)
 		ptr = auxMem.Data();
 	}
 	void *origPtr = ptr;
+	int64 editorWindows = 0;
 
 	switch(msg.opcode)
 	{
@@ -542,6 +562,18 @@ void PluginBridge::DispatchToPlugin(DispatchMsg &msg)
 	case effEditOpen:
 		// HWND in [ptr] - Note: Window handles are interoperable between 32-bit and 64-bit applications in Windows (http://msdn.microsoft.com/en-us/library/windows/desktop/aa384203%28v=vs.85%29.aspx)
 		{
+			if(WineRelay::Get())
+			{
+				uint32 serverWindow = 0;
+				m_hostEditor = static_cast<HWND>(LongToHandle(static_cast<LONG>(msg.value)));
+				ptr = m_window = WineRelay::CreateOuterWindow(reinterpret_cast<const wchar_t *>(MAKEINTATOM(m_editorClassAtom)), serverWindow);
+				if(!m_window)
+					return;
+				SetWindowLongPtr(m_window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+				editorWindows = (static_cast<int64>(HandleToLong(m_window)) << 32) | serverWindow;
+				msg.value = 0;
+				break;
+			}
 			TCHAR str[_MAX_PATH];
 			GetModuleFileName(m_library, str, mpt::saturate_cast<DWORD>(std::size(str)));
 
@@ -761,6 +793,15 @@ void PluginBridge::DispatchToPlugin(DispatchMsg &msg)
 			}
 			break;
 		}
+
+	case effEditOpen:
+		if(editorWindows)
+		{
+			msg.value = editorWindows;
+			if(m_windowWidth > 0 && m_windowHeight > 0)
+				SetWindowPos(m_window, nullptr, 0, 0, m_windowWidth, m_windowHeight, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		}
+		break;
 
 	case effEditClose:
 		DestroyWindow(m_window);
@@ -1145,6 +1186,11 @@ intptr_t PluginBridge::DispatchToHost(VstOpcodeToHost opcode, int32 index, intpt
 
 	case audioMasterOpenFileSelector:
 		// VstFileSelect* in [ptr]
+		if(WineRelay::Get())
+		{
+			// Names of files are different on both sides, so let the plugin open its own dialog.
+			return 0;
+		}
 		if(ptr != nullptr)
 		{
 			auto &fileSel = *static_cast<VstFileSelect *>(ptr);
@@ -1202,7 +1248,7 @@ intptr_t PluginBridge::DispatchToHost(VstOpcodeToHost opcode, int32 index, intpt
 		// Extra data doesn't fit in message - use secondary memory
 		wchar_t auxMemName[64];
 		static_assert(sizeof(DispatchMsg) + sizeof(auxMemName) <= sizeof(BridgeMessage), "Check message sizes, this will crash!");
-		swprintf(auxMemName, std::size(auxMemName), L"Local\\openmpt-%u-auxmem-%u", GetCurrentProcessId(), GetCurrentThreadId());
+		swprintf(auxMemName, std::size(auxMemName), L"Local\\openmpt-%u-auxmem-%u", BridgeProcessID(), GetCurrentThreadId());
 		if(auxMem.Create(auxMemName, extraSize))
 		{
 			// Move message data to shared memory and then move shared memory name to message data
@@ -1247,6 +1293,12 @@ intptr_t PluginBridge::DispatchToHost(VstOpcodeToHost opcode, int32 index, intpt
 		// Name in [return value]
 		strncpy(m_host2PlugMem.name, extraData, std::size(m_host2PlugMem.name) - 1);
 		m_host2PlugMem.name[std::size(m_host2PlugMem.name) - 1] = 0;
+		if(WineRelay::Get() && extraData[0] == '/')
+		{
+			std::string windowsName = std::string("Z:") + extraData;
+			std::replace(windowsName.begin(), windowsName.end(), '/', '\\');
+			strncpy(m_host2PlugMem.name, windowsName.c_str(), std::size(m_host2PlugMem.name) - 1);
+		}
 		return ToIntPtr<char>(m_host2PlugMem.name);
 
 	case audioMasterOpenFileSelector:

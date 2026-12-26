@@ -12,6 +12,9 @@
 
 #ifdef MPT_WITH_VST
 #include "BridgeWrapper.h"
+#if !MPT_OS_WINDOWS
+#include "../shell/linux/wine.h"
+#endif
 #include "../soundlib/plugins/PluginManager.h"
 #include "../mptrack/Mainfrm.h"
 #include "../mptrack/Mptrack.h"
@@ -68,6 +71,13 @@ ComponentPluginBridge::ComponentPluginBridge(PluginArch arch, Generation generat
 
 bool ComponentPluginBridge::DoInitialize()
 {
+#if !MPT_OS_WINDOWS
+	// The legacy bridge only differs in security features of Windows, which mean nothing to Wine.
+	const std::wstring host = FindWindowsHost(arch == PluginArch_x86 ? L"PluginBridge-x86.exe" : L"PluginBridge-amd64.exe");
+	availability = host.empty() || !HasWine() ? AvailabilityMissing : AvailabilityOK;
+	exeName = mpt::PathString::FromWide(host);
+	return availability == AvailabilityOK;
+#else
 	mpt::PathString archName;
 	switch(arch)
 	{
@@ -140,6 +150,7 @@ bool ComponentPluginBridge::DoInitialize()
 	}
 	availability = AvailabilityOK;
 	return true;
+#endif
 }
 
 
@@ -178,9 +189,11 @@ PluginArch BridgeWrapper::GetPluginBinaryType(const mpt::PathString &pluginPath)
 #if !MPT_OS_WINDOWS
 		// A shared library for this system
 		std::array<unsigned char, 20> header{};
-		if(!file.read(reinterpret_cast<char *>(header.data()), header.size()) || std::memcmp(header.data(), "\x7F" "ELF", 4) || header[16] != 3)
+		if(!file.read(reinterpret_cast<char *>(header.data()), header.size()))
 			return PluginArch_unknown;
-		return header[18] == 62 ? PluginArch_amd64 : header[18] == 3 ? PluginArch_x86 : PluginArch_unknown;
+		if(!std::memcmp(header.data(), "\x7F" "ELF", 4) && header[16] == 3)
+			return header[18] == 62 ? PluginArch_amd64 : header[18] == 3 ? PluginArch_x86 : PluginArch_unknown;
+		file.seekg(0, std::ios::beg);
 #endif
 		IMAGE_DOS_HEADER dosHeader{};
 		IMAGE_NT_HEADERS ntHeader{};
@@ -199,7 +212,7 @@ PluginArch BridgeWrapper::GetPluginBinaryType(const mpt::PathString &pluginPath)
 			case IMAGE_FILE_MACHINE_AMD64:
 				type = PluginArch_amd64;
 				break;
-#if defined(MPT_WITH_WINDOWS10)
+#if defined(MPT_WITH_WINDOWS10) && MPT_OS_WINDOWS
 			case IMAGE_FILE_MACHINE_ARM:
 				type = PluginArch_arm;
 				break;
@@ -211,6 +224,9 @@ PluginArch BridgeWrapper::GetPluginBinaryType(const mpt::PathString &pluginPath)
 				type = PluginArch_unknown;
 				break;
 			}
+#if !MPT_OS_WINDOWS
+			type = type == PluginArch_x86 ? PluginArch_x86_windows : type == PluginArch_amd64 ? PluginArch_amd64_windows : PluginArch_unknown;
+#endif
 		}
 	}
 	return type;
@@ -336,7 +352,14 @@ bool BridgeWrapper::Init(const mpt::PathString &pluginPath, Generation bridgeGen
 	if(sharedInstace == nullptr)
 	{
 		// Create a new bridge instance
-		const PluginArch arch = GetPluginBinaryType(pluginPath);
+		PluginArch arch = GetPluginBinaryType(pluginPath);
+#if !MPT_OS_WINDOWS
+		if(arch != PluginArch_x86_windows && arch != PluginArch_amd64_windows)
+			throw BridgeNotFoundException();
+		arch = arch == PluginArch_x86_windows ? PluginArch_x86 : PluginArch_amd64;
+		if(!HasWine())
+			throw BridgeException(U_("Wine is needed for plugins that have been made for Windows."));
+#endif
 		bool available = false;
 		ComponentPluginBridge::Availability availability = ComponentPluginBridge::AvailabilityUnknown;
 		switch(arch)
@@ -403,6 +426,11 @@ bool BridgeWrapper::Init(const mpt::PathString &pluginPath, Generation bridgeGen
 
 		m_otherPtrSize = static_cast<int32>(GetPluginArchPointerSize(arch));
 
+#if !MPT_OS_WINDOWS
+		m_otherProcess = RunInWine(exeName.ToWide(), {mapName, mpt::wfmt::val(procId)}, pluginPath.ToWide());
+		if(!m_otherProcess)
+			throw BridgeException(U_("Failed to launch plugin bridge."));
+#else
 		std::wstring cmdLine = MPT_WFORMAT("{} {}")(mapName, procId);
 
 		STARTUPINFOW info;
@@ -417,6 +445,7 @@ bool BridgeWrapper::Init(const mpt::PathString &pluginPath, Generation bridgeGen
 		}
 		CloseHandle(processInfo.hThread);
 		m_otherProcess = processInfo.hProcess;
+#endif
 	} else
 	{
 		// Re-use existing bridge instance
@@ -445,21 +474,27 @@ bool BridgeWrapper::Init(const mpt::PathString &pluginPath, Generation bridgeGen
 	m_sharedMem->hostCommWindow = m_communicationWindow;
 
 	const HANDLE objects[] = {m_sigBridgeReady, m_otherProcess};
-	if(WaitForMultipleObjects(mpt::saturate_cast<DWORD>(std::size(objects)), objects, FALSE, 10000) != WAIT_OBJECT_0)
+	// Wine may have to prepare its environment first.
+	if(WaitForMultipleObjects(mpt::saturate_cast<DWORD>(std::size(objects)), objects, FALSE, MPT_OS_WINDOWS ? 10000 : 90000) != WAIT_OBJECT_0)
 	{
 		throw BridgeException(U_("Could not connect to plugin bridge, it probably crashed."));
 	}
 	m_otherPluginID = m_sharedMem->bridgePluginID;
 
 	BridgeMessage initMsg;
-	initMsg.Init(pluginPath.ToWide().c_str(), MIXBUFFERSIZE, m_thisPluginID, ExceptionHandler::fullMemDump);
+#if !MPT_OS_WINDOWS
+	const std::wstring bridgePath = WinePath(pluginPath.ToWide());
+#else
+	const std::wstring bridgePath = pluginPath.ToWide();
+#endif
+	initMsg.Init(bridgePath.c_str(), MIXBUFFERSIZE, m_thisPluginID, ExceptionHandler::fullMemDump);
 
 	if(!SendToBridge(initMsg))
 	{
 		throw BridgeException(U_("Could not initialize plugin bridge, it probably crashed."));
 	} else if(initMsg.init.result != 1)
 	{
-		throw BridgeException(mpt::ToUnicode(initMsg.init.str));
+		throw BridgeException(mpt::ToUnicode(std::wstring(BridgeToWide(initMsg.init.str))));
 	}
 
 	if(m_sharedMem->effect.flags & effFlagsCanReplacing)
@@ -483,7 +518,11 @@ bool BridgeWrapper::SendToBridge(BridgeMessage &sendMsg)
 
 	if(!inAudioThread)
 	{
+#if !MPT_OS_WINDOWS
+		if(SendToWine(m_otherProcess, m_sharedMem->bridgeCommWindow, WM_BRIDGE_MESSAGE_TO_BRIDGE, m_otherPluginID, msgID) == WM_BRIDGE_SUCCESS)
+#else
 		if(SendMessage(m_sharedMem->bridgeCommWindow, WM_BRIDGE_MESSAGE_TO_BRIDGE, m_otherPluginID, msgID) == WM_BRIDGE_SUCCESS)
+#endif
 		{
 			sharedMsg.CopyTo(sendMsg);
 			return true;
@@ -546,7 +585,7 @@ void BridgeWrapper::DispatchToHost(DispatchMsg &msg)
 	void *ptr = (msg.ptr != 0) ? (&msg + 1) : nullptr;
 	if(msg.size > sizeof(BridgeMessage))
 	{
-		if(!auxMem.Open(static_cast<const wchar_t *>(ptr)))
+		if(!auxMem.Open(std::wstring(BridgeToWide(static_cast<const BridgeChar *>(ptr))).c_str()))
 		{
 			return;
 		}
@@ -579,7 +618,7 @@ void BridgeWrapper::DispatchToHost(DispatchMsg &msg)
 				m_oldProcessMem.CopyFrom(m_processMem);
 			}
 			// Set up new processing file
-			m_processMem.Open(static_cast<wchar_t *>(ptr));
+			m_processMem.Open(std::wstring(BridgeToWide(static_cast<const BridgeChar *>(ptr))).c_str());
 			if(isPlaying)
 			{
 				msg.result = 1;
@@ -743,8 +782,8 @@ intptr_t BridgeWrapper::DispatchToPlugin(VstOpcodeToPlugin opcode, int32 index, 
 		{
 			static uint32 chunkId = 0;
 			const std::wstring mapName = L"Local\\openmpt-" + mpt::wfmt::val(GetCurrentProcessId()) + L"-chunkdata-" + mpt::wfmt::val(chunkId++);
-			ptrOut = (mapName.length() + 1) * sizeof(wchar_t);
-			PushToVector(dispatchData, *mapName.c_str(), static_cast<size_t>(ptrOut));
+			PushBridgeText(dispatchData, mapName);
+			ptrOut = dispatchData.size() - sizeof(DispatchMsg);
 		}
 		break;
 
@@ -767,8 +806,8 @@ intptr_t BridgeWrapper::DispatchToPlugin(VstOpcodeToPlugin opcode, int32 index, 
 				// Resize memory
 				static uint32 chunkId = 0;
 				const std::wstring mapName = L"Local\\openmpt-" + mpt::wfmt::val(GetCurrentProcessId()) + L"-events-" + mpt::wfmt::val(chunkId++);
-				ptrOut = (mapName.length() + 1) * sizeof(wchar_t);
-				PushToVector(dispatchData, *mapName.c_str(), static_cast<size_t>(ptrOut));
+				PushBridgeText(dispatchData, mapName);
+				ptrOut = dispatchData.size() - sizeof(DispatchMsg);
 				m_eventMem.Create(mapName.c_str(), static_cast<uint32>(events.size() + 1024));
 
 				opcode = effVendorSpecific;
@@ -1002,6 +1041,13 @@ intptr_t BridgeWrapper::DispatchToPlugin(VstOpcodeToPlugin opcode, int32 index, 
 		strcpy(ptrC, static_cast<const char *>(extraData));
 		break;
 
+#if !MPT_OS_WINDOWS
+	case effEditOpen:
+		EmbedWineWindow(static_cast<HWND>(ptr), static_cast<uint32>(resultMsg.value));
+		SendToWine(m_otherProcess, static_cast<HWND>(LongToHandle(static_cast<LONG>(resultMsg.value >> 32))), RelayShowWindow, 0, 0);
+		break;
+#endif
+
 	case effEditGetRect:
 		// ERect** in [ptr]
 		m_editRect = *static_cast<const ERect *>(extraData);
@@ -1010,7 +1056,7 @@ intptr_t BridgeWrapper::DispatchToPlugin(VstOpcodeToPlugin opcode, int32 index, 
 
 	case effGetChunk:
 		// void** in [ptr] for chunk data address
-		if(const wchar_t *str = static_cast<const wchar_t *>(extraData); m_getChunkMem.Open(str))
+		if(const auto *str = static_cast<const BridgeChar *>(extraData); m_getChunkMem.Open(std::wstring(BridgeToWide(str)).c_str()))
 			*static_cast<void **>(ptr) = m_getChunkMem.Data();
 		else
 			return 0;
@@ -1096,8 +1142,9 @@ BridgeWrapper::AuxMem *BridgeWrapper::GetAuxMemory(uint32 size)
 	// Create new memory with appropriate size
 	static_assert(sizeof(DispatchMsg) + sizeof(auxMem.name) <= sizeof(BridgeMessage), "Check message sizes, this will crash!");
 	static unsigned int auxMemCount = 0;
-	mpt::String::WriteAutoBuf(auxMem.name) = MPT_WFORMAT("Local\\openmpt-{}-auxmem-{}")(GetCurrentProcessId(), auxMemCount++);
-	if(auxMem.memory.Create(auxMem.name, size))
+	const std::wstring memoryName = MPT_WFORMAT("Local\\openmpt-{}-auxmem-{}")(GetCurrentProcessId(), auxMemCount++);
+	CopyBridgeText(auxMem.name, memoryName);
+	if(auxMem.memory.Create(memoryName.c_str(), size))
 	{
 		auxMem.size = size;
 		return &auxMem;

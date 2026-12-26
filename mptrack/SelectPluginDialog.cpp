@@ -535,6 +535,13 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 			// These plugins are bridged by OpenFMT itself and always get their own process.
 			m_chkBridge.EnableWindow(TRUE);
 			m_chkBridge.SetCheck(pPlug->useBridge ? BST_CHECKED : BST_UNCHECKED);
+#ifndef _WIN32
+			if(!pPlug->IsNative())
+			{
+				m_chkBridge.EnableWindow(FALSE);
+				m_chkBridge.SetCheck(BST_CHECKED);
+			}
+#endif
 			m_chkShare.EnableWindow(FALSE);
 			m_chkShare.SetCheck(BST_UNCHECKED);
 			m_chkLegacyBridge.EnableWindow(FALSE);
@@ -544,14 +551,19 @@ void CSelectPluginDlg::OnSelChanged(NMHDR *, LRESULT *result)
 #ifdef MPT_WITH_VST
 		if(pPlug->pluginId1 == Vst::kEffectMagic && !pPlug->isBuiltIn)
 		{
+#ifdef _WIN32
+			constexpr PluginArch bridged32 = PluginArch_x86, bridged64 = PluginArch_amd64;
+#else
+			constexpr PluginArch bridged32 = PluginArch_x86_windows, bridged64 = PluginArch_amd64_windows;
+#endif
 			bool isBridgeAvailable =
-					((pPlug->GetDllArch() == PluginArch_x86) && IsComponentAvailable(pluginBridge_x86))
+					((pPlug->GetDllArch() == bridged32) && IsComponentAvailable(pluginBridge_x86))
 				||
-					((pPlug->GetDllArch() == PluginArch_x86) && IsComponentAvailable(pluginBridgeLegacy_x86))
+					((pPlug->GetDllArch() == bridged32) && IsComponentAvailable(pluginBridgeLegacy_x86))
 				||
-					((pPlug->GetDllArch() == PluginArch_amd64) && IsComponentAvailable(pluginBridge_amd64))
+					((pPlug->GetDllArch() == bridged64) && IsComponentAvailable(pluginBridge_amd64))
 				||
-					((pPlug->GetDllArch() == PluginArch_amd64) && IsComponentAvailable(pluginBridgeLegacy_amd64))
+					((pPlug->GetDllArch() == bridged64) && IsComponentAvailable(pluginBridgeLegacy_amd64))
 #if defined(MPT_WITH_WINDOWS10)
 				||
 					((pPlug->GetDllArch() == PluginArch_arm) && IsComponentAvailable(pluginBridge_arm))
@@ -690,7 +702,7 @@ void CSelectPluginDlg::OnAddPlugin()
 		.ExtensionFilter(U_("Plugins|*.dll;*.vst3;*.clap||"))
 #else
 		.DefaultExtension(U_("clap"))
-		.ExtensionFilter(U_("Plugins|*.so;*.vst3;*.clap||"))
+		.ExtensionFilter(U_("Plugins|*.so;*.vst3;*.clap;*.dll||"))
 #endif
 		.WorkingDirectory(TrackerSettings::Instance().PathPlugins.GetWorkingDir());
 	if(!dlg.Show(this)) return;
@@ -774,6 +786,16 @@ std::vector<mpt::PathString> ReadScanFolders()
 		addFormat(P_("clap"));
 		addFormat(P_("vst"));
 		addFormat(P_("lxvst"));
+		// Plugins for Windows, where their installers put them in Wine
+		const char *prefix = std::getenv("WINEPREFIX"), *home = std::getenv("HOME");
+		const std::string wine = prefix && *prefix ? prefix : home ? std::string(home) + "/.wine" : std::string();
+		for(const char *folder : {"Program Files/Common Files/VST3", "Program Files/Common Files/CLAP", "Program Files/Common Files/VST2", "Program Files/VstPlugins", "Program Files/VSTPlugins",
+			"Program Files/Steinberg/VstPlugins", "Program Files (x86)/VstPlugins", "Program Files (x86)/VSTPlugins", "Program Files (x86)/Steinberg/VstPlugins"})
+		{
+			const auto path = mpt::PathString::FromUTF8(wine + "/drive_c/" + folder);
+			if(!wine.empty() && mpt::native_fs{}.is_directory(path))
+				AddScanFolder(folders, path);
+		}
 		return folders;
 	}
 	for(int i = 0; i < count; i++)

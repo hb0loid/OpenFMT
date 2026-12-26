@@ -451,6 +451,11 @@ void NativePlugin::ProcessSilence()
 
 IMixPlugin *CreateNativePlugin(VSTPluginLib &factory, CSoundFile &song, SNDMIXPLUGIN &slot)
 {
+#ifndef _WIN32
+	// Plugins for Windows run in Wine
+	if(!factory.IsNative())
+		return CreateBridgedPlugin(factory, song, slot);
+#endif
 	if(factory.useBridge && !IsPluginHostProcess())
 		return CreateBridgedPlugin(factory, song, slot);
 	return factory.pluginId1 == kClapMagic ? CreateClapPlugin(factory, song, slot) : CreateVst3Effect(factory, song, slot);

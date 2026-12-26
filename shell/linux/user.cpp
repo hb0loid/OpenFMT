@@ -616,8 +616,6 @@ LRESULT WINAPI SendMessageW(HWND wnd, UINT message, WPARAM, LPARAM lParam)
 
 BOOL WINAPI GetGUIThreadInfo(DWORD, GUITHREADINFO *) { return TRUE; }
 
-DWORD WINAPI MsgWaitForMultipleObjects(DWORD count, const HANDLE *handles, BOOL all, DWORD timeout, DWORD) { return WaitForMultipleObjects(count, handles, all, timeout); }
-
 // Обычные потоки программы сообщений не ждут
 BOOL WINAPI PostThreadMessageW(DWORD, UINT, WPARAM, LPARAM) { return FALSE; }
 

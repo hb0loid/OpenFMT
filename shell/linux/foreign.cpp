@@ -20,7 +20,6 @@ BOOL WINAPI CheckRadioButton(HWND, int, int, int) { return FALSE; }
 BOOL WINAPI DestroyWindow(HWND) { return FALSE; }
 BOOL WINAPI DeviceIoControl(HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED) { return FALSE; }
 BOOL WINAPI DrawMenuBar(HWND) { return FALSE; }
-BOOL WINAPI DuplicateHandle(HANDLE, HANDLE, HANDLE, HANDLE*, DWORD, BOOL, DWORD) { return FALSE; }
 BOOL WINAPI EnableWindow(HWND, BOOL) { return FALSE; }
 BOOL WINAPI EndPaint(HWND, const PAINTSTRUCT*) { return FALSE; }
 BOOL WINAPI EnumChildWindows(HWND, WNDENUMPROC, LPARAM) { return FALSE; }

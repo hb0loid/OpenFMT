@@ -6,6 +6,7 @@
  */
 
 #include "events.h"
+#include "wine.h"
 
 #include <QtCore/QAbstractNativeEventFilter>
 #include <QtGui/QGuiApplication>
@@ -139,6 +140,53 @@ public:
 		Read();
 	}
 
+	// Окно Wine внутри нашего. Wine не знает, что окно теперь не само по себе: место на экране ему сообщают так, как это делают
+	// оконные менеджеры, иначе щелчки попадали бы не туда.
+	void Adopt(xcb_window_t window, xcb_window_t parent)
+	{
+		// Показывает его сама программа, уже на новом месте
+		xcb_reparent_window(m_server, window, parent, 0, 0);
+		std::free(xcb_get_input_focus_reply(m_server, xcb_get_input_focus(m_server), nullptr));
+		const auto id = std::make_shared<int>(0);
+		*id = qs::StartRepeating(30, [this, window, parent, id, last = xcb_rectangle_t{}]() mutable
+		{
+			if(!Follow(window, parent, last))
+				qs::StopWatching(*id);
+		});
+	}
+
+	bool Follow(xcb_window_t window, xcb_window_t parent, xcb_rectangle_t &last)
+	{
+		const auto root = xcb_setup_roots_iterator(xcb_get_setup(m_server)).data->root;
+		const auto askPlace = xcb_translate_coordinates(m_server, parent, root, 0, 0);
+		const auto askSize = xcb_get_geometry(m_server, window);
+		const Reply<xcb_translate_coordinates_reply_t> place(xcb_translate_coordinates_reply(m_server, askPlace, nullptr), &std::free);
+		const Reply<xcb_get_geometry_reply_t> size(xcb_get_geometry_reply(m_server, askSize, nullptr), &std::free);
+		if(!place || !size)
+			return false;
+		if(size->x || size->y)
+		{
+			const uint32_t corner[] = {0, 0};
+			xcb_configure_window(m_server, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, corner);
+		}
+		const xcb_rectangle_t now{place->dst_x, place->dst_y, size->width, size->height};
+		if(size->x || size->y || std::memcmp(&now, &last, sizeof(now)))
+		{
+			last = now;
+			xcb_configure_notify_event_t event{};
+			event.response_type = XCB_CONFIGURE_NOTIFY;
+			event.event = event.window = window;
+			event.x = now.x;
+			event.y = now.y;
+			event.width = now.width;
+			event.height = now.height;
+			event.override_redirect = 1;
+			xcb_send_event(m_server, 0, window, XCB_EVENT_MASK_STRUCTURE_NOTIFY, reinterpret_cast<const char *>(&event));
+		}
+		xcb_flush(m_server);
+		return true;
+	}
+
 	// Сообщения внешнему окну получает тот, кто его создал, то есть Qt
 	bool nativeEventFilter(const QByteArray &type, void *message, qintptr *) override
 	{
@@ -173,12 +221,24 @@ extern "C" __attribute__((visibility("default"), used)) void xcb_disconnect(xcb_
 	close(file);
 }
 
-void qs::WatchEmbedded(unsigned long window)
+static Embedder *GetEmbedder()
 {
 	if(QGuiApplication::platformName() != QLatin1String("xcb"))
-		return;
-	static auto &embedder = *new Embedder;
-	embedder.Watch(static_cast<xcb_window_t>(window));
+		return nullptr;
+	static auto *const embedder = new Embedder;
+	return embedder;
+}
+
+void qs::WatchEmbedded(unsigned long window)
+{
+	if(Embedder *embedder = GetEmbedder())
+		embedder->Watch(static_cast<xcb_window_t>(window));
+}
+
+void EmbedWineWindow(HWND outer, unsigned long window)
+{
+	if(Embedder *embedder = window ? GetEmbedder() : nullptr)
+		embedder->Adopt(static_cast<xcb_window_t>(window), static_cast<xcb_window_t>(HandleToULong(outer)));
 }
 
 void qs::DarkTitle(unsigned long window, bool dark)

@@ -45,6 +45,13 @@ find "$app/lib/plugins" -name '*.so' -exec patchelf --set-rpath '$ORIGIN/../..' 
 find "$app" -type f \( -name '*.so*' -o -name openfmt \) -exec strip --strip-unneeded {} +
 printf '[Paths]\nPrefix = .\nPlugins = lib/plugins\n' > "$app/qt.conf"
 cp -r packageTemplate/extraKeymaps "$app/"
+# Плагины для Windows работают через Wine; их хосты собирает Windows (build/openfmt/linux/windows-hosts.sh)
+if [ -d bin/shell/windows ]; then
+	mkdir "$app/windows"
+	cp bin/shell/windows/OpenFMT.exe bin/shell/windows/PluginBridge-amd64.exe bin/shell/windows/PluginBridge-x86.exe bin/shell/windows/openmpt-lame.dll bin/shell/windows/openmpt-mpg123.dll "$app/windows/"
+else
+	echo 'Нет bin/shell/windows: пакет получится без плагинов для Windows' >&2
+fi
 python3 build/openfmt/make_release.py --documents "$app/doc"
 cp "$work"/licenses/* "$app/doc/Licenses/"
 mkdir -p "$app/share"
@@ -76,6 +83,7 @@ Architecture: $(dpkg --print-architecture)
 Maintainer: hb0loid <294565471+hb0loid@users.noreply.github.com>
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: $depends
+Suggests: wine
 Recommends: libcurl4t64 | libcurl4, libgtk-3-0t64 | libgtk-3-0
 Section: sound
 Priority: optional

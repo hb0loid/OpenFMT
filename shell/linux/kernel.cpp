@@ -5,7 +5,7 @@
  * Authors: OpenFMT
  */
 
-#include "system.h"
+#include "relay.h"
 
 #include <avrt.h>
 
@@ -17,6 +17,7 @@
 #include <ctime>
 #include <fcntl.h>
 #include <functional>
+#include <csignal>
 #include <linux/futex.h>
 #include <map>
 #include <memory>
@@ -179,6 +180,9 @@ struct SharedEvent : Waitable
 	std::unique_ptr<Mapping> memory;
 	std::atomic<uint32_t> *word = nullptr;
 	bool manual = false;
+	std::string name;
+	std::shared_ptr<Relay> relay;  // другой процесс работает в Wine и слово видит, но ждать его не может
+	unsigned id = 0;
 	~SharedEvent() override
 	{
 		if(word)
@@ -191,6 +195,12 @@ struct SharedEvent : Waitable
 			word->store(0);
 	}
 	void Set()
+	{
+		if(relay)
+			return relay->Signal(id);
+		Wake();
+	}
+	void Wake()
 	{
 		word->store(1);
 		syscall(SYS_futex, word, FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0);
@@ -238,6 +248,7 @@ HANDLE MakeSharedEvent(LPCWSTR name, bool create, bool manual, bool set)
 		return Failed(errno), nullptr;
 	event->word = static_cast<std::atomic<uint32_t> *>(memory);
 	event->manual = manual;
+	event->name = SharedName(name);
 	if(set)
 		event->Set();
 	lastError = ERROR_SUCCESS;
@@ -281,6 +292,37 @@ HANDLE MakeHandle(Waitable *object)
 	const std::lock_guard guard(WaitLock());
 	Handles().push_back(object);
 	return reinterpret_cast<HANDLE>(object);
+}
+
+bool AttachEvent(const std::string &name, std::shared_ptr<Relay> relay, unsigned id)
+{
+	for(Waitable *object : Handles())
+	{
+		auto *event = dynamic_cast<SharedEvent *>(object);
+		if(!event || event->relay || event->name != SharedName(WideText(name.data(), name.size()).c_str()))
+			continue;
+		event->relay = std::move(relay);
+		event->id = id;
+		event->memory.reset();  // имя тоже
+		// Слово больше не понадобится, а событие могли дать и раньше, чем его открыли
+		if(event->word->exchange(0))
+			event->Set();
+		return true;
+	}
+	return false;
+}
+
+void SignalFrom(const Relay &relay, unsigned id)
+{
+	for(Waitable *object : Handles())
+	{
+		auto *event = dynamic_cast<SharedEvent *>(object);
+		if(!event || event->relay.get() != &relay || event->id != id)
+			continue;
+		event->Wake();
+		WaitChanged().notify_all();
+		return;
+	}
 }
 
 // Чужое значение вместо предмета сюда попадает: программа закрывает и то, что не открылось
@@ -353,7 +395,11 @@ DWORD WINAPI WaitForMultipleObjects(DWORD count, const HANDLE *handles, BOOL all
 				left = std::min(left, own);
 		}
 		// Другой процесс нашего замка не знает
-		const auto shared = std::find_if(objects.begin(), objects.end(), [](Waitable *object) { return dynamic_cast<SharedEvent *>(object) != nullptr; });
+		const auto shared = std::find_if(objects.begin(), objects.end(), [](Waitable *object)
+		{
+			const auto *event = dynamic_cast<SharedEvent *>(object);
+			return event && !event->relay;
+		});
 		if(shared != objects.end())
 		{
 			guard.unlock();
@@ -587,6 +633,21 @@ BOOL WINAPI GetExitCodeProcess(HANDLE handle, LPDWORD code)
 	return TRUE;
 }
 
+static void WatchChild(Process *process, pid_t pid)
+{
+	std::thread([process, pid]
+	{
+		int status = 0;
+		while(waitpid(pid, &status, 0) < 0 && errno == EINTR)
+			;
+		const std::lock_guard guard(WaitLock());
+		process->done = true;
+		process->code = WIFEXITED(status) ? static_cast<DWORD>(WEXITSTATUS(status)) : 0xC0000005u;
+		Drop(process);
+		WaitChanged().notify_all();
+	}).detach();
+}
+
 BOOL WINAPI CreateProcessW(LPCWSTR application, LPWSTR line, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCWSTR folder, LPSTARTUPINFOW, LPPROCESS_INFORMATION info)
 {
 	int count = 0;
@@ -613,21 +674,68 @@ BOOL WINAPI CreateProcessW(LPCWSTR application, LPWSTR line, LPSECURITY_ATTRIBUT
 	auto *process = new Process;
 	process->users = 2;
 	process->pid = pid;
-	std::thread([process, pid]
-	{
-		int status = 0;
-		while(waitpid(pid, &status, 0) < 0 && errno == EINTR)
-			;
-		const std::lock_guard guard(WaitLock());
-		process->done = true;
-		process->code = WIFEXITED(status) ? static_cast<DWORD>(WEXITSTATUS(status)) : 0xC0000005u;
-		Drop(process);
-		WaitChanged().notify_all();
-	}).detach();
+	WatchChild(process, pid);
 	info->hProcess = MakeHandle(process);
 	info->hThread = nullptr;
 	info->dwProcessId = static_cast<DWORD>(pid);
 	info->dwThreadId = static_cast<DWORD>(pid);
+	return TRUE;
+}
+
+}  // extern "C"
+
+Started StartProcess(const std::vector<std::string> &arguments, const std::vector<std::string> &variables, int input, int output)
+{
+	std::vector<char *> list, environment;
+	for(const std::string &argument : arguments)
+		list.push_back(const_cast<char *>(argument.c_str()));
+	list.push_back(nullptr);
+	for(char **variable = environ; *variable; variable++)
+	{
+		const std::string_view text = *variable;
+		if(std::none_of(variables.begin(), variables.end(), [text](const std::string &own) { return text.substr(0, own.find('=') + 1) == std::string_view(own).substr(0, own.find('=') + 1); }))
+			environment.push_back(*variable);
+	}
+	for(const std::string &variable : variables)
+		environment.push_back(const_cast<char *>(variable.c_str()));
+	environment.push_back(nullptr);
+	posix_spawn_file_actions_t actions;
+	posix_spawn_file_actions_init(&actions);
+	posix_spawn_file_actions_adddup2(&actions, input, STDIN_FILENO);
+	posix_spawn_file_actions_adddup2(&actions, output, STDOUT_FILENO);
+	posix_spawnattr_t attributes;
+	posix_spawnattr_init(&attributes);
+	sigset_t usual;
+	sigemptyset(&usual);
+	sigaddset(&usual, SIGPIPE);
+	posix_spawnattr_setsigdefault(&attributes, &usual);
+	posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF);
+	pid_t pid = 0;
+	const int result = posix_spawnp(&pid, list[0], &actions, &attributes, list.data(), environment.data());
+	posix_spawnattr_destroy(&attributes);
+	posix_spawn_file_actions_destroy(&actions);
+	if(result)
+		return Failed(result), Started{};
+	auto *process = new Process;
+	process->users = 2;
+	process->pid = pid;
+	WatchChild(process, pid);
+	return {MakeHandle(process), pid};
+}
+
+extern "C"
+{
+
+// Процесс один, а закрывают каждую копию отдельно
+BOOL WINAPI DuplicateHandle(HANDLE, HANDLE handle, HANDLE, HANDLE *copy, DWORD, BOOL, DWORD)
+{
+	const std::lock_guard guard(WaitLock());
+	Waitable *object = FromHandle(handle);
+	if(!object)
+		return Failed(EBADF);
+	object->users++;
+	Handles().push_back(object);
+	*copy = handle;
 	return TRUE;
 }
 

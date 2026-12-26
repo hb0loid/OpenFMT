@@ -111,6 +111,8 @@ void Restack(Win &win)
 
 bool IsFake(HWND wnd) { return (reinterpret_cast<UINT_PTR>(wnd) >> 48) == HandleMark; }
 
+HWND FromNumber(DWORD number) { return reinterpret_cast<HWND>((HandleMark << 48) | number); }
+
 Win *W(HWND wnd)
 {
 	if(!IsFake(wnd))

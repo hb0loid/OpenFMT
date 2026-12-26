@@ -37,6 +37,7 @@ protected:
 	Vst::MainProc m_mainProc = nullptr;
 	HMODULE m_library = nullptr;
 	HWND m_window = nullptr;
+	HWND m_hostEditor = nullptr;  // Window of the tracker for Linux that contains m_window
 	int m_windowWidth = 0, m_windowHeight = 0;
 	std::atomic<bool> m_isProcessing = false;
 

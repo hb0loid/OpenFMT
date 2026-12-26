@@ -1874,7 +1874,11 @@ mpt::PathString ResolveVst3Binary(const mpt::PathString &path)
 #ifdef _WIN32
 		return path.WithTrailingSlash() + P_("Contents\\x86_64-win\\") + path.WithoutTrailingSlash().GetFilename();
 #else
-		return path.WithTrailingSlash() + P_("Contents/x86_64-linux/") + path.WithoutTrailingSlash().GetFilenameBase() + P_(".so");
+	{
+		const auto native = path.WithTrailingSlash() + P_("Contents/x86_64-linux/") + path.WithoutTrailingSlash().GetFilenameBase() + P_(".so");
+		const auto windows = path.WithTrailingSlash() + P_("Contents/x86_64-win/") + path.WithoutTrailingSlash().GetFilename();
+		return (!mpt::native_fs{}.is_file(native) && mpt::native_fs{}.is_file(windows)) ? windows : native;
+	}
 #endif
 	return path;
 }

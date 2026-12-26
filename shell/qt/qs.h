@@ -259,6 +259,7 @@ using ::ScanCodeOf;
 
 void Init();
 bool IsFake(HWND wnd);
+HWND FromNumber(DWORD number);  // по младшей половине: другим программам передают только её
 Win *W(HWND wnd);
 Class *FindClass(LPCWSTR name);
 Class *AddClass(const Class &cls);

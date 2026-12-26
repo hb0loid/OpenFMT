@@ -83,7 +83,9 @@ bool COwnerVstEditor::OpenEditor(CWnd *parent)
 	CVstPlugin &vstPlug = static_cast<CVstPlugin &>(m_VstPlugin);
 	vstPlug.Dispatch(Vst::effEditGetRect, 0, 0, &pRect, 0);
 	if(pRect) rect = *pRect;
-	vstPlug.Dispatch(Vst::effEditOpen, 0, 0, NativeArea(m_plugWindow.m_hWnd), 0);
+	// A plugin in Wine tells this window about keys. Everyone else expects this value to be 0.
+	const intptr_t keyReceiver = (!MPT_OS_WINDOWS && vstPlug.isBridged) ? HandleToLong(m_hWnd) : 0;
+	vstPlug.Dispatch(Vst::effEditOpen, 0, keyReceiver, NativeArea(m_plugWindow.m_hWnd), 0);
 	vstPlug.Dispatch(Vst::effEditGetRect, 0, 0, &pRect, 0);
 	if(pRect) rect = *pRect;
 	if(rect.right > rect.left && rect.bottom > rect.top)
