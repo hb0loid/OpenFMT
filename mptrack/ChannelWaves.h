@@ -24,10 +24,14 @@ struct GpuDevice;
 class ChannelWaves
 {
 public:
+	// Имя заглушённого канала поверх волны
+	static constexpr COLORREF MutedLabel = RGB(0x54, 0x5A, 0x66);
+
 	struct Area
 	{
 		CRect rect;
 		CHANNELINDEX channel = 0;
+		bool muted = false;
 	};
 
 	struct Look
@@ -36,7 +40,7 @@ public:
 		int lineWidth = 1;   // Полоска панорамы
 		int waveWidth = 1;
 		// Подписи лежат поверх волн. Их маски — белым по чёрному — идут в картинке
-		// под ней самой, по одной на цвет.
+		// под ней самой, по одной на цвет. Последний у заглушённых каналов заменяет MutedLabel.
 		std::array<COLORREF, 2> labels{};
 		int numLabels = 0;
 	};

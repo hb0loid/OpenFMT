@@ -117,11 +117,12 @@ public:
 		CSize size;
 		std::vector<CRect> cells;
 		std::vector<CString> labels;
+		std::vector<bool> muted;
 		COLORREF back = 0, cell = 0, wave = 0, quiet = 0;
 		int lineWidth = 1;
 		bool operator==(const Scene &other) const
 		{
-			return size == other.size && labels == other.labels && back == other.back && cell == other.cell && wave == other.wave
+			return size == other.size && labels == other.labels && muted == other.muted && back == other.back && cell == other.cell && wave == other.wave
 				&& quiet == other.quiet && lineWidth == other.lineWidth
 				&& std::equal(cells.begin(), cells.end(), other.cells.begin(), other.cells.end(), [](const CRect &a, const CRect &b) { return ::EqualRect(&a, &b) != FALSE; });
 		}
@@ -154,7 +155,7 @@ public:
 			CRect mask = scene.cells[i];
 			mask.OffsetRect(0, scene.size.cy);
 			draw(dc, mask, scene.labels[i], RGB(255, 255, 255));
-			frame.areas.push_back({scene.cells[i], static_cast<CHANNELINDEX>(i)});
+			frame.areas.push_back({scene.cells[i], static_cast<CHANNELINDEX>(i), scene.muted[i]});
 		}
 		::GdiFlush();
 		frame.size = scene.size;
@@ -619,7 +620,7 @@ void ChannelScopeGrid::Draw(CDC &dc, const CRect &client)
 			ScopePan::Wave(dc, area, m_samples, m_stabilizers[chn].Find(m_samples.data(), Span, Search), Span, gain, m_points, lineWidth);
 		}
 		::SelectObject(dc.m_hDC, oldPen);
-		DrawLabel(dc, cell, Label(*sndFile, chn), LabelColor);
+		DrawLabel(dc, cell, Label(*sndFile, chn), sndFile->ChnSettings[chn].dwFlags[CHN_MUTE] ? ChannelWaves::MutedLabel : LabelColor);
 	}
 }
 
@@ -649,7 +650,10 @@ bool ChannelScopeGrid::DrawOnGpu()
 	scene.size = client.Size();
 	scene.cells = Cells(scene.size);
 	for(CHANNELINDEX chn = 0; chn < scene.cells.size(); chn++)
+	{
 		scene.labels.push_back(Label(*sndFile, chn));
+		scene.muted.push_back(sndFile->ChnSettings[chn].dwFlags[CHN_MUTE]);
+	}
 	scene.back = colors.back;
 	scene.cell = colors.cell;
 	scene.wave = colors.wave;

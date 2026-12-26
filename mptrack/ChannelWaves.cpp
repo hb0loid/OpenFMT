@@ -52,7 +52,7 @@ void ChannelWaves::SetPicture(const GpuPicture &picture, int height, const std::
 		for(int layer = 0; layer < m_look.numLabels; layer++)
 		{
 			const uint32 *mask = picture.Pixels() + size * (layer + 1);
-			const uint32 color = Pixel(m_look.labels[layer]);
+			const uint32 color = Pixel((area.muted && layer == m_look.numLabels - 1) ? MutedLabel : m_look.labels[layer]);
 			for(int y = rect.top; y < rect.bottom; y++)
 			{
 				for(int x = rect.left; x < rect.right; x++)
