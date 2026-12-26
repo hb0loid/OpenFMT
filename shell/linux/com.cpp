@@ -16,6 +16,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QProcess>
 #include <QtCore/QMimeData>
 #include <QtCore/QUrl>
 #include <QtCore/QUuid>
@@ -279,6 +280,8 @@ HINSTANCE WINAPI ShellExecuteW(HWND, LPCWSTR, LPCWSTR file, LPCWSTR parameters, 
 		if(what.startsWith(QLatin1String("/select,")))
 			what = QFileInfo(what.mid(8).remove(QLatin1Char('"')).replace(QLatin1Char('\\'), QLatin1Char('/'))).path();
 	}
+	if(parameters && what.startsWith(QLatin1Char('/')) && QFileInfo(what).isExecutable() && !QFileInfo(what).isDir())
+		return reinterpret_cast<HINSTANCE>(static_cast<INT_PTR>(QProcess::startDetached(what, QProcess::splitCommand(QString::fromWCharArray(parameters))) ? 42 : SE_ERR_ACCESSDENIED));
 	const bool address = what.contains(QLatin1String("://")) || what.startsWith(QLatin1String("mailto:"));
 	const bool good = QDesktopServices::openUrl(address ? QUrl(what) : QUrl::fromLocalFile(what.remove(QLatin1Char('"')).replace(QLatin1Char('\\'), QLatin1Char('/'))));
 	return reinterpret_cast<HINSTANCE>(static_cast<INT_PTR>(good ? 42 : SE_ERR_NOASSOC));

@@ -248,6 +248,12 @@ private:
 };
 
 
+#if !MPT_OS_WINDOWS
+// The crypto library of the program itself works through Windows
+std::vector<std::byte> FileSHA256(const mpt::PathString &path);
+#endif // !MPT_OS_WINDOWS
+
+
 Result SimpleGet(InternetSession &internet, Protocol protocol, const mpt::ustring &host, const mpt::ustring &path);
 
 

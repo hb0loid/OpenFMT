@@ -11,7 +11,9 @@
 #include "stdafx.h"
 #include "HTTP.h"
 #include "mpt/system_error/system_error.hpp"
+#if MPT_OS_WINDOWS
 #include <wininet.h>
+#endif // MPT_OS_WINDOWS
 #include "mpt/format/join.hpp"
 #include "mpt/io/io.hpp"
 #include "mpt/io/io_stdstream.hpp"
@@ -121,6 +123,9 @@ mpt::ustring exception::GetMessage() const
 {
 	return message;
 }
+
+
+#if MPT_OS_WINDOWS  // для Linux то же самое в shell/linux/http.cpp
 
 
 class LastErrorException
@@ -281,6 +286,9 @@ public:
 }
 
 
+#endif // MPT_OS_WINDOWS
+
+
 void Request::progress(Progress progress, uint64 transferred, std::optional<uint64> expectedSize) const
 {
 	if(progressCallback)
@@ -288,6 +296,9 @@ void Request::progress(Progress progress, uint64 transferred, std::optional<uint
 		progressCallback(progress, transferred, expectedSize);
 	}
 }
+
+
+#if MPT_OS_WINDOWS
 
 
 Result Request::operator()(InternetSession &internet) const
@@ -432,6 +443,9 @@ Result Request::operator()(InternetSession &internet) const
 	progress(Progress::TransferDone, transferred, expectedSize);
 	return result;
 }
+
+
+#endif // MPT_OS_WINDOWS
 
 
 Request &Request::SetURI(const URI &uri)

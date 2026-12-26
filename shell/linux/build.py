@@ -6,7 +6,7 @@ shell/mfc and shell/qt on Qt, shell/linux in place of the system functions of Wi
 
 Packages (Debian names): g++ ninja-build mold llvm qt6-base-dev qt6-base-private-dev libxcb1-dev libwine-dev (declarations
 of the Windows API only) libflac-dev libogg-dev libopus-dev libopusenc-dev libopusfile-dev libvorbis-dev
-libmpg123-dev libmp3lame-dev portaudio19-dev libasound2-dev libpulse-dev zlib1g-dev
+libmpg123-dev libmp3lame-dev libasound2-dev libpulse-dev zlib1g-dev
 """
 import glob, os, subprocess, sys
 
@@ -18,14 +18,14 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 WINE = os.environ.get('WINE_HEADERS', '/usr/include/wine/wine/windows')
 OBJ = os.path.join(ROOT, 'build', 'obj', 'shell', 'linux')
 OUT = os.path.join(ROOT, 'bin', 'shell', 'linux')
-PACKAGES = 'Qt6Widgets xcb flac libopusenc opusfile vorbis vorbisenc vorbisfile ogg opus libmpg123 portaudio-2.0 alsa libpulse-simple zlib'.split()
+PACKAGES = 'Qt6Widgets xcb flac libopusenc opusfile vorbis vorbisenc vorbisfile ogg opus libmpg123 alsa libpulse-simple zlib'.split()
 
 # Файлы, у которых в Linux нет смысла; то, что от них нужно остальным, есть в shell/linux
-WINDOWS_ONLY = {'mptrack/ExceptionHandler.cpp', 'mptrack/HTTP.cpp', 'mptrack/IPCWindow.cpp', 'mptrack/LinkResolver.cpp',
-                'mptrack/MPTrackUtilWine.cpp', 'mptrack/MPTrackWine.cpp', 'mptrack/UpdateCheck.cpp', 'misc/mptWine.cpp',
+WINDOWS_ONLY = {'mptrack/ExceptionHandler.cpp', 'mptrack/IPCWindow.cpp', 'mptrack/LinkResolver.cpp',
+                'mptrack/MPTrackUtilWine.cpp', 'mptrack/MPTrackWine.cpp', 'misc/mptWine.cpp',
                 'misc/mptFileCompression.cpp', 'mptrack/WineSetup.cpp', 'mptrack/WineSoundDeviceStub.cpp'}
 SKIP_DEFINES = ('MPT_BUILD_MSVC', 'WIN32', 'NOMINMAX', '_CRT_', 'MPT_WITH_ASIO', 'MPT_WITH_DMO', 'FLAC__NO_DLL', 'LINK_MPG123_DLL', 'MPG123_NO_LARGENAME')
-SYSTEM_INCLUDES = ('flac', 'lame', 'mpg123', 'ogg', 'opus', 'opusenc', 'opusfile', 'portaudio', 'vorbis', 'asiomodern')
+SYSTEM_INCLUDES = ('flac', 'lame', 'mpg123', 'ogg', 'opus', 'opusenc', 'opusfile', 'vorbis', 'asiomodern')
 
 
 def run(*args):
@@ -105,7 +105,7 @@ def main():
             add(path, 'cc', f'-include shell/linux/platform.h {extra}')
     for folder in ('mfc', 'qt', 'linux'):
         for path in sorted(glob.glob(f'shell/{folder}/*.cpp', root_dir=ROOT)):
-            if path in ('shell/linux/program.cpp', 'shell/linux/instances.cpp', 'shell/linux/crash.cpp'):
+            if path in ('shell/linux/program.cpp', 'shell/linux/instances.cpp', 'shell/linux/crash.cpp', 'shell/linux/http.cpp'):
                 add(path, 'cc', f'-include {header} {tracker}', f' | {header}.gch')
                 continue
             add(path, 'cc', '-include shell/linux/platform.h -DOPENFMT_QT_LAYER' if folder != 'mfc' else '-include shell/linux/platform.h')
@@ -119,6 +119,10 @@ def main():
         add(path, 'c', '-Iinclude/lhasa/lib/public -Iinclude/lhasa/lib -Iinclude/lhasa/lib/public/lhasa')
     for name in ('ioapi', 'unzip', 'zip'):
         add(f'include/zlib/contrib/minizip/{name}.c', 'c', '-Iinclude/zlib')
+    # В PortAudio из дистрибутива есть JACK, которого может не быть на другом компьютере
+    audio = 'include/portaudio/src'
+    for name in [f'common/pa_{n}' for n in ('allocation', 'converters', 'cpuload', 'debugprint', 'dither', 'front', 'process', 'ringbuffer', 'stream', 'trace')] + ['hostapi/alsa/pa_linux_alsa', 'os/unix/pa_unix_hostapis', 'os/unix/pa_unix_util']:
+        add(f'{audio}/{name}.c', 'c', f'-DPA_USE_ALSA=1 -DPA_LITTLE_ENDIAN -DHAVE_CLOCK_GETTIME -Iinclude/portaudio/include -I{audio}/common -I{audio}/os/unix')
     for path, api in (('include/rtmidi/RtMidi.cpp', '-D__LINUX_ALSA__'), ('include/rtaudio/RtAudio.cpp', '-D__LINUX_ALSA__ -D__LINUX_PULSE__')):
         lines += [f'build {rel(OBJ)}/{path}.o: ancient {path}', f'  extra = {api}']
         objects.append(f'{rel(OBJ)}/{path}.o')

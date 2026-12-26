@@ -51,6 +51,9 @@ OPENMPT_NAMESPACE_BEGIN
 #if defined(MPT_ENABLE_UPDATE)
 
 
+#if MPT_OS_WINDOWS
+
+
 namespace Update {
 
 	struct windowsversion {
@@ -206,6 +209,9 @@ static bool IsArchitectureFeatureSupported(const mpt::ustring &architecture, con
 }
 
 
+#endif // MPT_OS_WINDOWS
+
+
 static mpt::ustring GetChannelName(UpdateChannel channel)
 {
 	mpt::ustring channelName = U_("release");
@@ -226,6 +232,9 @@ static mpt::ustring GetChannelName(UpdateChannel channel)
 	}
 	return channelName;
 }
+
+
+#if MPT_OS_WINDOWS
 
 
 static UpdateInfo GetBestDownload(const Update::versions &versions)
@@ -357,6 +366,9 @@ static UpdateInfo GetBestDownload(const Update::versions &versions)
 }
 
 
+#endif // MPT_OS_WINDOWS
+
+
 // Update notification dialog
 class UpdateDialog : public DialogBase
 {
@@ -457,6 +469,11 @@ mpt::ustring CUpdateCheck::GetDefaultAPIURL()
 // OpenFMT проверяет обновления у себя на GitHub, а не у OpenMPT: тот сервер
 // знает только версии OpenMPT и предлагал бы людям не ту программу.
 static constexpr char OpenFMTReleasesURL[] = "https://api.github.com/repos/hb0loid/OpenFMT/releases?per_page=20";
+#if MPT_OS_WINDOWS
+static constexpr char OpenFMTPackageSuffix[] = "-win64.zip", OpenFMTPackageExtension[] = ".zip";
+#else
+static constexpr char OpenFMTPackageSuffix[] = "-linux-x64.tar.xz", OpenFMTPackageExtension[] = ".tar.xz";
+#endif
 static constexpr char OpenFMTUpdateCache[] = "openfmt-releases.json";
 
 // Номер версии «0.1.2» (или «v0.1.2») в числа для сравнения.
@@ -537,11 +554,11 @@ static std::optional<OpenFMTRelease> FindNewerOpenFMTRelease(const std::vector<s
 				if(!asset.is_object())
 					continue;
 				const std::string name = asset.value("name", std::string{}), link = asset.value("browser_download_url", std::string{});
-				if(endsWith(name, "-win64.zip"))
+				if(endsWith(name, OpenFMTPackageSuffix))
 				{
 					info.zipName = name;
 					info.zipURL = link;
-				} else if(endsWith(name, "-win64.zip.sha256"))
+				} else if(endsWith(name, std::string(OpenFMTPackageSuffix) + ".sha256"))
 				{
 					info.sha256URL = link;
 				}
@@ -719,6 +736,10 @@ void CUpdateCheck::ThreadFunc::operator () ()
 
 std::string CUpdateCheck::GetStatisticsDataV3(const Settings &settings)
 {
+#if !MPT_OS_WINDOWS
+	MPT_UNREFERENCED_PARAMETER(settings);
+	return {};
+#else // MPT_OS_WINDOWS
 	nlohmann::json j;
 	j["OpenMPT"]["Version"] = mpt::ufmt::val(Version::Current());
 	j["OpenMPT"]["InstallationMode"] = theApp.GetInstallationMode();
@@ -790,6 +811,7 @@ std::string CUpdateCheck::GetStatisticsDataV3(const Settings &settings)
 		#endif // MPT_ARCH_X86 || MPT_ARCH_AMD64
 	#endif // MPT_ENABLE_ARCH_INTRINSICS
 	return j.dump(1, '\t');
+#endif // MPT_OS_WINDOWS
 }
 
 
@@ -886,7 +908,12 @@ mpt::PathString CUpdateCheck::GetUpdateTempDirectory(bool portable)
 		return theApp.GetInstallPath().WithTrailingSlash() + P_("Temp") + mpt::PathString::FromNative(mpt::RawPathString(1, mpt::PathString::GetDefaultPathSeparator()));
 	} else
 	{
+#if MPT_OS_WINDOWS
 		return mpt::common_directories::get_temp_directory();
+#else
+		// Общая папка /tmp не годится: туда пишут и другие пользователи
+		return theApp.GetConfigPath().WithTrailingSlash() + P_("Temp/");
+#endif
 	}
 }
 
@@ -1051,6 +1078,9 @@ const CUpdateCheck::Error &CUpdateCheck::MessageAsError(WPARAM /* wparam */ , LP
 	return *reinterpret_cast<CUpdateCheck::Error*>(lparam);
 }
 
+
+
+#if MPT_OS_WINDOWS
 
 
 static const char updateScript_vbs[] = R"vbs(
@@ -1607,6 +1637,9 @@ public:
 };
 
 
+#endif // MPT_OS_WINDOWS
+
+
 void CUpdateCheck::AcknowledgeSuccess(const UpdateCheckResult &result)
 {
 	if(!result.IsFromCache())
@@ -1621,6 +1654,7 @@ void CUpdateCheck::AcknowledgeSuccess(const UpdateCheckResult &result)
 // ждёт, пока OpenFMT закроется, сохраняет заменяемые файлы, распаковывает
 // новые поверх папки программы, при ошибке возвращает старые и запускает
 // OpenFMT снова. Настроек (mptrack.ini и прочего) в пакете нет — их не трогаем.
+#if MPT_OS_WINDOWS
 static const char OpenFMTUpdateScript[] = R"ps1(
 param(
 	[String]$zip = "",
@@ -1698,6 +1732,50 @@ Start-Process -FilePath (Join-Path $dst $restartbinary) -WorkingDirectory $dst
 Write-Output "Done."
 Start-Sleep -Seconds 2
 )ps1";
+#else // !MPT_OS_WINDOWS
+// То же для Linux: архив, папка в нём, папка программы, номер процесса
+static const char OpenFMTUpdateScript[] = R"sh(#!/bin/sh
+archive=$1 subfolder=$2 dst=$3 pid=$4
+work=$(dirname "$0")
+exec > "$work/update.log" 2>&1
+count=0
+while kill -0 "$pid"; do
+	count=$((count + 1))
+	if [ $count -gt 1200 ]; then
+		echo "OpenFMT did not close. The update was not installed."
+		exit 1
+	fi
+	sleep 0.5
+done
+rm -rf "$work/tmp" "$work/backup"
+mkdir -p "$work/tmp"
+if tar -C "$work/tmp" -xf "$archive" && [ -x "$work/tmp/$subfolder/openfmt" ] && cp -a "$dst" "$work/backup"; then
+	# Папка lib целиком наша: библиотеки прежней версии в ней не нужны
+	if rm -rf "$dst/lib" && cp -a --remove-destination "$work/tmp/$subfolder/." "$dst/"; then
+		echo "Done."
+		rm -f "$archive"
+	else
+		echo "Restoring the previous version..."
+		cp -a --remove-destination "$work/backup/." "$dst/"
+	fi
+fi
+rm -rf "$work/tmp" "$work/backup"
+cd "$HOME"
+exec "$dst/openfmt" > /dev/null 2>&1
+)sh";
+#endif // MPT_OS_WINDOWS
+
+
+// Можно ли писать в папку программы: в Program Files или /usr ставить обновление некуда
+static bool CanWriteInstallPath()
+{
+	const mpt::PathString probe = theApp.GetInstallPath().WithTrailingSlash() + P_("openfmt-update-write-test.tmp");
+	HANDLE f = ::CreateFile(probe.AsNative().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+	if(f == INVALID_HANDLE_VALUE)
+		return false;
+	::CloseHandle(f);
+	return true;
+}
 
 
 class COpenFMTUpdate : public CProgressDialog
@@ -1725,6 +1803,7 @@ class COpenFMTUpdate : public CProgressDialog
 		request.SetURI(ParseURI(mpt::ToUnicode(mpt::Charset::UTF8, url)));
 		request.method = HTTP::Method::Get;
 		request.acceptMimeTypes = HTTP::MimeTypes::Binary();
+		request.flags = HTTP::AutoRedirect;  // GitHub отдаёт файлы выпуска с другого адреса
 		HTTP::Result result = internet(request);
 		if(result.Status != 200)
 			throw Failure("HTTP status " + std::to_string(result.Status) + " for " + url);
@@ -1745,16 +1824,8 @@ public:
 			if(theApp.IsSourceTreeMode())
 				throw Failure("OpenFMT is running from its source tree; it will not update itself there.");
 
-			// Писать в папку программы должно быть можно — иначе (Program
-			// Files и т.п.) ставить некуда, остаётся страница загрузки.
-			const mpt::PathString installDir = theApp.GetInstallPath().WithTrailingSlash();
-			{
-				const mpt::PathString probe = installDir + P_("openfmt-update-write-test.tmp");
-				HANDLE f = ::CreateFile(probe.AsNative().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-				if(f == INVALID_HANDLE_VALUE)
-					throw Failure("OpenFMT cannot write to its own folder, so it cannot update itself there. Please download the new version from the release page.");
-				::CloseHandle(f);
-			}
+			if(!CanWriteInstallPath())
+				throw Failure("OpenFMT cannot write to its own folder, so it cannot update itself there. Please download the new version from the release page.");
 
 			Step(_T("Connecting..."), 10);
 			HTTP::InternetSession internet(U_("OpenFMT/") + mpt::ToUnicode(mpt::Charset::ASCII, OPENFMT_VERSION_A));
@@ -1782,6 +1853,7 @@ public:
 				request.SetURI(ParseURI(mpt::ToUnicode(mpt::Charset::UTF8, m_release.zipURL)));
 				request.method = HTTP::Method::Get;
 				request.acceptMimeTypes = HTTP::MimeTypes::Binary();
+				request.flags = HTTP::AutoRedirect;
 				request.outputStream = &file.stream();
 				request.progressCallback = [&](HTTP::Progress progress, uint64 transferred, std::optional<uint64> expectedSize)
 				{
@@ -1798,6 +1870,7 @@ public:
 
 			Step(_T("Verifying download..."), 940);
 			{
+#if MPT_OS_WINDOWS
 				mpt::crypto::hash::SHA256 hash;
 				mpt::IO::ifstream f(zipPath, std::ios::binary);
 				f.imbue(std::locale::classic());
@@ -1808,6 +1881,9 @@ public:
 					hash.process(mpt::IO::ReadRaw(f, mpt::as_span(buf)));
 				}
 				const auto gotten = hash.result();
+#else
+				const auto gotten = HTTP::FileSHA256(zipPath);
+#endif
 				if(!std::equal(gotten.begin(), gotten.end(), expected.begin(), expected.end()))
 				{
 					::DeleteFile(zipPath.AsNative().c_str());
@@ -1816,7 +1892,11 @@ public:
 			}
 
 			Step(_T("Starting the installer..."), 970);
+#if MPT_OS_WINDOWS
 			const mpt::PathString scriptPath = workDir + P_("update.ps1");
+#else
+			const mpt::PathString scriptPath = workDir + P_("update.sh");
+#endif
 			{
 				mpt::IO::SafeOutputFile file(scriptPath, std::ios::binary);
 				file.stream().imbue(std::locale::classic());
@@ -1824,8 +1904,9 @@ public:
 				mpt::IO::WriteRaw(file.stream(), mpt::as_span(std::string(OpenFMTUpdateScript)));
 			}
 			std::string subfolder = m_release.zipName;
-			if(subfolder.size() > 4)
-				subfolder.erase(subfolder.size() - 4);
+			if(subfolder.size() > std::size(OpenFMTPackageExtension) - 1)
+				subfolder.erase(subfolder.size() - (std::size(OpenFMTPackageExtension) - 1));
+#if MPT_OS_WINDOWS
 			const mpt::ustring arguments = U_("-NoLogo -ExecutionPolicy Bypass -File \"") + scriptPath.ToUnicode()
 				+ U_("\" -zip \"") + zipPath.ToUnicode()
 				+ U_("\" -subfolder \"") + mpt::ToUnicode(mpt::Charset::UTF8, subfolder)
@@ -1833,6 +1914,14 @@ public:
 				+ U_("\" -restartbinary \"OpenFMT.exe\" -waitpid ") + mpt::ufmt::val(::GetCurrentProcessId());
 			if(reinterpret_cast<INT_PTR>(::ShellExecute(nullptr, nullptr, P_("PowerShell.exe").AsNative().c_str(), mpt::ToWin(arguments).c_str(), workDir.AsNative().c_str(), SW_SHOWDEFAULT)) < 32)
 				throw Failure("Could not start the installer (PowerShell).");
+#else
+			const mpt::ustring arguments = U_("\"") + scriptPath.ToUnicode() + U_("\" \"") + zipPath.ToUnicode()
+				+ U_("\" \"") + mpt::ToUnicode(mpt::Charset::UTF8, subfolder)
+				+ U_("\" \"") + theApp.GetInstallPath().WithoutTrailingSlash().ToUnicode()
+				+ U_("\" ") + mpt::ufmt::val(::GetCurrentProcessId());
+			if(reinterpret_cast<INT_PTR>(::ShellExecute(nullptr, nullptr, _T("/bin/sh"), mpt::ToWin(arguments).c_str(), nullptr, SW_SHOWDEFAULT)) < 32)
+				throw Failure("Could not start the installer.");
+#endif
 
 			Step(_T("Closing OpenFMT..."), 1000);
 			// Закрываемся по-обычному, с вопросом о несохранённых песнях. Если
@@ -1885,7 +1974,7 @@ void CUpdateCheck::ShowSuccessGUI(const bool autoUpdate, const UpdateCheckResult
 		modal = true;
 	if(!modal)
 		return;
-	const bool canInstall = !release->zipURL.empty();
+	const bool canInstall = !release->zipURL.empty() && CanWriteInstallPath();
 	UpdateDialog dlg(version, mpt::ToCString(mpt::Charset::UTF8, release->date), url, canInstall ? _T("&Install Update") : _T("&Open Download Page"));
 	if(dlg.DoModal() != IDOK)
 		return;

@@ -447,6 +447,35 @@ using namespace qs;
 /////////////////////////////////////////////////////////////////////////////
 // Sending and posting
 
+namespace
+{
+// Сообщение из другого потока: он ждёт, пока окно его обработает или ответит раньше через ReplyMessage
+struct Incoming
+{
+	QSemaphore done;
+	LRESULT value = 0;
+	bool replied = false;
+};
+std::vector<Incoming *> incoming;  // что обрабатывается сейчас, только для потока окон
+
+std::shared_ptr<Incoming> SendFromThread(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+	const auto state = std::make_shared<Incoming>();
+	// Ждущий поток отпускается и тогда, когда программа закрылась, не дойдя до сообщения
+	const std::shared_ptr<void> finish(nullptr, [state](void *) { state->done.release(); });
+	QMetaObject::invokeMethod(G().pump, [=, keep = finish]
+	{
+		const Depth depth;
+		incoming.push_back(state.get());
+		const LRESULT value = Send(W(wnd), message, wParam, lParam);
+		incoming.pop_back();
+		if(!state->replied)
+			state->value = value;
+	}, Qt::QueuedConnection);
+	return state;
+}
+}  // namespace
+
 LRESULT WINAPI QS_SendMessage(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
 	if(!IsFake(wnd))
@@ -457,9 +486,9 @@ LRESULT WINAPI QS_SendMessage(HWND wnd, UINT message, WPARAM wParam, LPARAM lPar
 	}
 	if(::GetCurrentThreadId() == G().thread)
 		return Send(W(wnd), message, wParam, lParam);
-	LRESULT result = 0;
-	QMetaObject::invokeMethod(G().pump, [&] { const Depth depth; result = Send(W(wnd), message, wParam, lParam); }, Qt::BlockingQueuedConnection);
-	return result;
+	const auto state = SendFromThread(wnd, message, wParam, lParam);
+	state->done.acquire();
+	return state->value;
 }
 
 BOOL WINAPI QS_PostMessage(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -496,18 +525,7 @@ LRESULT WINAPI QS_SendMessageTimeout(HWND wnd, UINT message, WPARAM wParam, LPAR
 			*result = value;
 		return TRUE;
 	}
-	struct State
-	{
-		QSemaphore done;
-		LRESULT value = 0;
-	};
-	const auto state = std::make_shared<State>();
-	QMetaObject::invokeMethod(G().pump, [=]
-	{
-		const Depth depth;
-		state->value = Send(W(wnd), message, wParam, lParam);
-		state->done.release();
-	}, Qt::QueuedConnection);
+	const auto state = SendFromThread(wnd, message, wParam, lParam);
 	if(!state->done.tryAcquire(1, static_cast<int>(timeout)))
 	{
 		::SetLastError(ERROR_TIMEOUT);
@@ -545,7 +563,22 @@ BOOL WINAPI QS_PostThreadMessage(DWORD thread, UINT message, WPARAM wParam, LPAR
 	return TRUE;
 }
 
-BOOL WINAPI QS_ReplyMessage(LRESULT result) { return ::ReplyMessage(result); }
+BOOL WINAPI QS_ReplyMessage(LRESULT result)
+{
+	if(incoming.empty() || ::GetCurrentThreadId() != G().thread)
+#ifdef _WIN32
+		return ::ReplyMessage(result);
+#else
+		return FALSE;
+#endif
+	Incoming &state = *incoming.back();
+	if(!std::exchange(state.replied, true))
+	{
+		state.value = result;
+		state.done.release();
+	}
+	return TRUE;
+}
 
 void WINAPI QS_PostQuitMessage(int code)
 {
