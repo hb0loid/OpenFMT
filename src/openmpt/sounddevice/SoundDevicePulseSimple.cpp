@@ -382,9 +382,7 @@ void PulseaudioSimple::InternalStartFromSoundThread()
 
 void PulseaudioSimple::InternalFillAudioBuffer()
 {
-	bool needsClose = false;
 	int error = 0;
-	error = 0;
 	pa_usec_t latency_usec = pa_simple_get_latency(m_PA_SimpleOutput, &error);
 	if(error != 0)
 	{
@@ -405,27 +403,23 @@ void PulseaudioSimple::InternalFillAudioBuffer()
 	latencyFrames += 1 * (m_OutputBuffer.size() / m_Settings.Channels);
 	CallbackLockedAudioReadPrepare(m_OutputBuffer.size() / m_Settings.Channels, latencyFrames);
 	CallbackLockedAudioProcess(m_OutputBuffer.data(), nullptr, m_OutputBuffer.size() / m_Settings.Channels);
-	error = 0;
-	static_assert(sizeof(somefloat32) == 4);
-	if(pa_simple_write(m_PA_SimpleOutput, m_OutputBuffer.data(), m_OutputBuffer.size() * sizeof(somefloat32), &error) < 0)
-	{
-		SendDeviceMessage(LogError, MPT_UFORMAT_MESSAGE("pa_simple_write failed: {}")(PulseErrorString(error)));
-		needsClose = true;
-	}
 	m_StatisticLastLatencyFrames.store(latencyFrames);
 	CallbackLockedAudioProcessDone();
-	if(needsClose)
-	{
-		RequestClose();
-		return;
-	}
 }
 
 
 void PulseaudioSimple::InternalWaitFromSoundThread()
 {
-	// We block in InternalFillAudioBuffer and thus have no need to wait further
-	return;
+	// Writing blocks until the device has taken the previous audio.
+	// This must not happen in InternalFillAudioBuffer, i.e. while holding the callback lock:
+	// the lock would be taken nearly all the time and other threads could hardly ever get it.
+	int error = 0;
+	static_assert(sizeof(somefloat32) == 4);
+	if(pa_simple_write(m_PA_SimpleOutput, m_OutputBuffer.data(), m_OutputBuffer.size() * sizeof(somefloat32), &error) < 0)
+	{
+		SendDeviceMessage(LogError, MPT_UFORMAT_MESSAGE("pa_simple_write failed: {}")(PulseErrorString(error)));
+		RequestClose();
+	}
 }
 
 
