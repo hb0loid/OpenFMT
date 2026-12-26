@@ -65,6 +65,8 @@ void Call(const std::shared_ptr<Watch> &watch, unsigned events)
 
 int qs::WatchFile(int file, unsigned events, std::function<void(unsigned)> call)
 {
+	if(qApp == nullptr)
+		Init();  // до первого окна
 	const auto watch = std::make_shared<Watch>();
 	watch->call = std::move(call);
 	const std::pair<unsigned, QSocketNotifier::Type> kinds[] = {{FileRead, QSocketNotifier::Read}, {FileWrite, QSocketNotifier::Write}, {FileError, QSocketNotifier::Exception}};

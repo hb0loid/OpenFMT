@@ -8113,3 +8113,11 @@ File/Add Sound Bank
 	Datei/Soundbank hinzufügen
 Go to row/channel/...
 	Gehe zu Zeile, Kanal usw.
+OpenFMT has crashed
+	OpenFMT ist abgestürzt
+OpenFMT has stopped because of an error. The report was saved to:
+	OpenFMT wurde wegen eines Fehlers beendet. Der Bericht wurde gespeichert in:
+Modified songs were saved there too. Check that they are intact.
+	Geänderte Songs wurden ebenfalls dort gespeichert. Prüfen Sie, ob sie unversehrt sind.
+Open Folder
+	Ordner öffnen

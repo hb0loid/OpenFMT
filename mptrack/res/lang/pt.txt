@@ -8076,3 +8076,11 @@ File/Add Sound Bank
 	Arquivo/Adicionar banco de sons
 Go to row/channel/...
 	Ir para linha, canal etc.
+OpenFMT has crashed
+	O OpenFMT travou
+OpenFMT has stopped because of an error. The report was saved to:
+	O OpenFMT parou por causa de um erro. O relatório foi salvo em:
+Modified songs were saved there too. Check that they are intact.
+	As músicas modificadas também foram salvas lá. Verifique se estão intactas.
+Open Folder
+	Abrir pasta

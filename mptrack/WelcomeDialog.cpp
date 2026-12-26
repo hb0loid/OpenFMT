@@ -54,6 +54,10 @@ BOOL WelcomeDlg::OnInitDialog()
 	DialogBase::OnInitDialog();
 
 #ifdef MPT_WITH_VST
+#if !MPT_OS_WINDOWS
+	if(const auto folders = CSelectPluginDlg::ExistingScanFolders(); !folders.empty())
+		m_vstPath = folders.front();
+#else
 	HKEY hkEnum = NULL;
 	TCHAR str[MAX_PATH];
 	DWORD datasize = sizeof(str);
@@ -70,6 +74,7 @@ BOOL WelcomeDlg::OnInitDialog()
 			m_vstPath = mpt::PathString();
 		}
 	}
+#endif
 	SetDlgItemText(IDC_EDIT2, mpt::ToCString(TrackerSettings::Instance().defaultArtist.Get()));
 	if(!m_vstPath.empty())
 	{
@@ -173,7 +178,11 @@ void WelcomeDlg::OnOptions()
 void WelcomeDlg::OnScanPlugins()
 {
 #ifdef MPT_WITH_VST
+#if !MPT_OS_WINDOWS
+	CSelectPluginDlg::ScanPluginFolders(mpt::as_span(CSelectPluginDlg::ExistingScanFolders()), this);
+#else
 	CSelectPluginDlg::ScanPlugins(m_vstPath, this);
+#endif
 #endif // MPT_WITH_VST
 }
 

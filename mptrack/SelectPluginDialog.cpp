@@ -704,8 +704,13 @@ void CSelectPluginDlg::OnAddPlugin()
 	VSTPluginLib *plugLib = nullptr;
 	bool update = false;
 
-	for(const auto &file : dlg.GetFilenames())
+	for(auto file : dlg.GetFilenames())
 	{
+#ifndef _WIN32
+		// A VST3 plugin is a folder in Linux, but the file dialog only lets one choose the library inside it
+		if(const std::string name = file.ToUTF8(); name.find(".vst3/Contents/") != std::string::npos)
+			file = mpt::PathString::FromUTF8(name.substr(0, name.find(".vst3/Contents/") + 5));
+#endif
 		for(VSTPluginLib *lib : plugManager->AddPlugin(file, TrackerSettings::Instance().BrokenPluginsWorkaroundVSTMaskAllCrashes, false))
 		{
 			update = true;
@@ -931,6 +936,14 @@ void CSelectPluginDlg::OnScanFolder()
 	{
 		ReloadMissingPlugins(*p);
 	}
+}
+
+
+std::vector<mpt::PathString> CSelectPluginDlg::ExistingScanFolders()
+{
+	std::vector<mpt::PathString> folders = ReadScanFolders();
+	folders.erase(std::remove_if(folders.begin(), folders.end(), [](const mpt::PathString &path) { return !mpt::native_fs{}.is_directory(path); }), folders.end());
+	return folders;
 }
 
 

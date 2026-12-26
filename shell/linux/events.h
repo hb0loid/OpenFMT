@@ -13,6 +13,8 @@
 namespace qs
 {
 
+void Init();  // создаёт приложение Qt, если его ещё нет (shell/qt/queue.cpp)
+
 enum FileEvents : unsigned { FileRead = 1, FileWrite = 2, FileError = 4 };
 
 // Только из главного потока. Номер всегда больше нуля; прекратить можно и изнутри самого вызова.

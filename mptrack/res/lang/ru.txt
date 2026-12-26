@@ -8231,3 +8231,11 @@ File/Add Sound Bank
 	Файл: добавить банк звуков
 Go to row/channel/...
 	Перейти к строке, каналу и т. д.
+OpenFMT has crashed
+	OpenFMT аварийно завершился
+OpenFMT has stopped because of an error. The report was saved to:
+	OpenFMT остановился из-за ошибки. Отчёт сохранён в папке:
+Modified songs were saved there too. Check that they are intact.
+	Изменённые песни сохранены там же. Проверьте, что они целы.
+Open Folder
+	Открыть папку

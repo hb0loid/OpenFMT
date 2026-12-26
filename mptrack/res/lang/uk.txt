@@ -8165,3 +8165,11 @@ File/Add Sound Bank
 	Файл: додати банк звуків
 Go to row/channel/...
 	Перейти до рядка, каналу тощо
+OpenFMT has crashed
+	OpenFMT аварійно завершився
+OpenFMT has stopped because of an error. The report was saved to:
+	OpenFMT зупинився через помилку. Звіт збережено в папці:
+Modified songs were saved there too. Check that they are intact.
+	Змінені пісні збережено там само. Перевірте, чи вони цілі.
+Open Folder
+	Відкрити папку

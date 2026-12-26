@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OpenFMT
+Comment=Chip music tracker
+Comment[ru]=Трекер для чиптюна
+Exec=openfmt -shared %F
+Icon=openfmt
+Terminal=false
+Categories=AudioVideo;Audio;Midi;Sequencer;
+MimeType=audio/x-openfmt;audio/x-mod;audio/x-it;audio/x-xm;audio/x-s3m;audio/x-stm;audio/x-mo3;
+StartupWMClass=OpenFMT

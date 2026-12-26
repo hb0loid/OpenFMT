@@ -519,6 +519,29 @@ LPWSTR WINAPI PathFindExtensionW(LPCWSTR path)
 	return const_cast<LPWSTR>(dot ? dot : name + wcslen(name));
 }
 
+// Длинный путь короче size знаков: начало, многоточие, имя
+BOOL WINAPI PathCompactPathExW(LPWSTR out, LPCWSTR path, UINT size, DWORD)
+{
+	if(size == 0)
+		return FALSE;
+	std::wstring text = path;
+	const size_t room = size - 1;
+	if(text.size() > room)
+	{
+		const std::wstring dots = L"...";
+		const size_t split = PathFindFileNameW(path) - path;
+		const std::wstring name = split > 0 ? text.substr(split - 1) : text;
+		if(name.size() + dots.size() <= room)
+			text = text.substr(0, room - dots.size() - name.size()) + dots + name;
+		else if(room > 2 * dots.size())
+			text = dots + name.substr(0, room - 2 * dots.size()) + dots;
+		else
+			text = dots.substr(0, room);
+	}
+	wmemcpy(out, text.c_str(), text.size() + 1);
+	return TRUE;
+}
+
 BOOL WINAPI PathIsRelativeW(LPCWSTR path) { return path[0] != L'/' && path[0] != L'\\'; }
 
 BOOL WINAPI PathMatchSpecW(LPCWSTR path, LPCWSTR masks)

@@ -8018,3 +8018,11 @@ File/Add Sound Bank
 	文件/添加音色库
 Go to row/channel/...
 	转到行、通道等
+OpenFMT has crashed
+	OpenFMT 已崩溃
+OpenFMT has stopped because of an error. The report was saved to:
+	OpenFMT 因错误而停止。报告已保存到：
+Modified songs were saved there too. Check that they are intact.
+	已修改的歌曲也保存在该处。请检查它们是否完好。
+Open Folder
+	打开文件夹

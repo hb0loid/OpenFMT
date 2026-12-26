@@ -105,7 +105,7 @@ def main():
             add(path, 'cc', f'-include shell/linux/platform.h {extra}')
     for folder in ('mfc', 'qt', 'linux'):
         for path in sorted(glob.glob(f'shell/{folder}/*.cpp', root_dir=ROOT)):
-            if path == 'shell/linux/program.cpp':
+            if path in ('shell/linux/program.cpp', 'shell/linux/instances.cpp', 'shell/linux/crash.cpp'):
                 add(path, 'cc', f'-include {header} {tracker}', f' | {header}.gch')
                 continue
             add(path, 'cc', '-include shell/linux/platform.h -DOPENFMT_QT_LAYER' if folder != 'mfc' else '-include shell/linux/platform.h')

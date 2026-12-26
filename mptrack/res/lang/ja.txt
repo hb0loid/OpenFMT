@@ -8086,3 +8086,11 @@ File/Add Sound Bank
 	ファイル/サウンドバンクを追加
 Go to row/channel/...
 	行・チャンネルなどへ移動
+OpenFMT has crashed
+	OpenFMT がクラッシュしました
+OpenFMT has stopped because of an error. The report was saved to:
+	エラーのため OpenFMT が停止しました。レポートの保存先:
+Modified songs were saved there too. Check that they are intact.
+	変更された曲も同じ場所に保存しました。内容が壊れていないか確認してください。
+Open Folder
+	フォルダーを開く

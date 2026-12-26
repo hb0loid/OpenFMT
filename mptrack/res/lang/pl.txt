@@ -8090,3 +8090,11 @@ File/Add Sound Bank
 	Plik/Dodaj bank dźwięków
 Go to row/channel/...
 	Idź do wiersza, kanału itd.
+OpenFMT has crashed
+	OpenFMT uległ awarii
+OpenFMT has stopped because of an error. The report was saved to:
+	OpenFMT zatrzymał się z powodu błędu. Raport zapisano w:
+Modified songs were saved there too. Check that they are intact.
+	Zmienione utwory również tam zapisano. Sprawdź, czy są nienaruszone.
+Open Folder
+	Otwórz folder

@@ -8084,3 +8084,11 @@ File/Add Sound Bank
 	Archivo/Añadir banco de sonidos
 Go to row/channel/...
 	Ir a fila, canal, etc.
+OpenFMT has crashed
+	OpenFMT se ha bloqueado
+OpenFMT has stopped because of an error. The report was saved to:
+	OpenFMT se ha detenido por un error. El informe se guardó en:
+Modified songs were saved there too. Check that they are intact.
+	Las canciones modificadas también se guardaron allí. Compruebe que estén intactas.
+Open Folder
+	Abrir carpeta

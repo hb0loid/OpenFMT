@@ -62,6 +62,7 @@ public:
 
 	static VSTPluginLib *ScanPlugins(const mpt::PathString &path, CWnd *parent);
 	static VSTPluginLib *ScanPluginFolders(mpt::span<const mpt::PathString> paths, CWnd *parent);
+	static std::vector<mpt::PathString> ExistingScanFolders();
 	static bool VerifyPlugin(VSTPluginLib *plug, CWnd *parent);
 
 protected:

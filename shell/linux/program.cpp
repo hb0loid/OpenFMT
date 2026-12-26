@@ -1,64 +1,23 @@
 /*
  * program.cpp
  * -----------
- * Purpose: Parts of the tracker that in Windows lean on Windows itself: crash reports, talking to another copy of the program, updates.
+ * Purpose: Parts of the tracker that in Windows lean on Windows itself: links, asserts, the start.
  * Authors: OpenFMT
  */
 
 #include "stdafx.h"
 
-#include "../../mptrack/ExceptionHandler.h"
-#include "../../mptrack/IPCWindow.h"
 #include "../../mptrack/LinkResolver.h"
 #include "../../mptrack/Mainfrm.h"
 #include "../../mptrack/Mptrack.h"
+#include "crash.h"
+
+#include <climits>
+#include <unistd.h>
 
 int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR cmdLine, int cmdShow);
 
 OPENMPT_NAMESPACE_BEGIN
-
-bool ExceptionHandler::fullMemDump = false;
-bool ExceptionHandler::stopSoundDeviceOnCrash = true;
-bool ExceptionHandler::stopSoundDeviceBeforeDump = false;
-bool ExceptionHandler::delegateToWindowsHandler = false;
-bool ExceptionHandler::debugExceptionHandler = false;
-bool ExceptionHandler::useAnyCrashHandler = false;
-bool ExceptionHandler::useImplicitFallbackSEH = false;
-bool ExceptionHandler::useExplicitSEH = false;
-bool ExceptionHandler::handleStdTerminate = false;
-bool ExceptionHandler::handleStdUnexpected = false;
-bool ExceptionHandler::handleMfcExceptions = false;
-
-static thread_local ExceptionHandler::Context *currentContext = nullptr;
-
-void ExceptionHandler::Register() {}
-void ExceptionHandler::ConfigureSystemHandler() {}
-void ExceptionHandler::UnconfigureSystemHandler() {}
-void ExceptionHandler::Unregister() {}
-void ExceptionHandler::TaintProcess(TaintReason) {}
-ExceptionHandler::Context *ExceptionHandler::SetContext(Context *newContext) noexcept { return std::exchange(currentContext, newContext); }
-LONG WINAPI ExceptionHandler::UnhandledExceptionFilterContinue(_EXCEPTION_POINTERS *) { return EXCEPTION_CONTINUE_SEARCH; }
-LONG WINAPI ExceptionHandler::ExceptionFilter(_EXCEPTION_POINTERS *) { return EXCEPTION_CONTINUE_SEARCH; }
-
-void ExceptionHandler::UnhandledMFCException(CException *e, const MSG *)
-{
-	if(e)
-		e->ReportError();
-}
-
-void DebugInjectCrash() { std::abort(); }
-void DebugTraceDump() {}
-
-// Вторая копия программы пока ничего не знает о первой
-namespace IPCWindow
-{
-void Open(HINSTANCE) {}
-void Close() {}
-void UpdateLastUsed() {}
-LRESULT SendIPC(HWND, Function, mpt::const_byte_span) { return 0; }
-HWND FindIPCWindow(FlagSet<InstanceRequirements>) { return nullptr; }
-bool SendToIPC(const std::vector<mpt::PathString> &, bool) { return false; }
-}  // namespace IPCWindow
 
 // Ссылки на файлы в Linux разбирает сама файловая система
 LinkResolver::LinkResolver() {}
@@ -81,16 +40,23 @@ wchar_t **__wargv = nullptr;
 
 int main(int argc, char **argv)
 {
-	static std::vector<std::wstring> texts;
-	static std::vector<wchar_t *> list;
-	for(int i = 0; i < argc; i++)
-		texts.push_back(WideText(argv[i], strlen(argv[i])));
-	for(std::wstring &text : texts)
-		list.push_back(text.data());
-	list.push_back(nullptr);
 	// Окна плагинов бывают только в X11; в Wayland его даёт Xwayland
 	if(getenv("DISPLAY"))
 		setenv("QT_QPA_PLATFORM", "xcb", 0);
+	if(argc > 1 && !strcmp(argv[1], "--crash-report"))
+		return ShowCrashReport(argc, argv);
+	static std::vector<std::wstring> texts;
+	static std::vector<wchar_t *> list;
+	for(int i = 0; i < argc; i++)
+	{
+		// Файлы называют от текущей папки, а трекер её меняет
+		char full[PATH_MAX];
+		const char *text = i > 0 && argv[i][0] != '-' && argv[i][0] != '/' && access(argv[i], F_OK) == 0 && realpath(argv[i], full) ? full : argv[i];
+		texts.push_back(WideText(text, strlen(text)));
+	}
+	for(std::wstring &text : texts)
+		list.push_back(text.data());
+	list.push_back(nullptr);
 	__argc = argc;
 	__wargv = list.data();
 	// Всё после имени программы

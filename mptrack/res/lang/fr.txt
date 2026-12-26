@@ -8082,3 +8082,11 @@ File/Add Sound Bank
 	Fichier/Ajouter une banque de sons
 Go to row/channel/...
 	Aller à la ligne, au canal, etc.
+OpenFMT has crashed
+	OpenFMT a planté
+OpenFMT has stopped because of an error. The report was saved to:
+	OpenFMT s’est arrêté à cause d’une erreur. Le rapport a été enregistré dans :
+Modified songs were saved there too. Check that they are intact.
+	Les morceaux modifiés y ont aussi été enregistrés. Vérifiez qu’ils sont intacts.
+Open Folder
+	Ouvrir le dossier
