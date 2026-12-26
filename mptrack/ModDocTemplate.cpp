@@ -135,7 +135,6 @@ CDocument *CModDocManager::OpenDocumentFile(LPCTSTR lpszFileName, BOOL bAddToMRU
 {
 	const mpt::PathString filename = (lpszFileName ? mpt::PathString::FromCString(lpszFileName) : mpt::PathString());
 
-	const auto fileExt = filename.WithoutTrailingSlash().GetFilenameExtension();
 	const bool isNativePlugin = CVstPluginManager::IsNativeFormatPath(filename);
 	if(!isNativePlugin && mpt::native_fs{}.is_directory(filename))
 	{
@@ -149,7 +148,7 @@ CDocument *CModDocManager::OpenDocumentFile(LPCTSTR lpszFileName, BOOL bAddToMRU
 		return pDoc;
 	}
 
-	if(!mpt::PathCompareNoCase(fileExt, P_(".dll")) || isNativePlugin)
+	if(CVstPluginManager::IsVst2Path(filename) || isNativePlugin)
 	{
 		if(auto plugManager = theApp.GetPluginManager(); plugManager != nullptr)
 		{

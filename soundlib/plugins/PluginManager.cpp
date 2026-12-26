@@ -493,6 +493,16 @@ bool CVstPluginManager::IsNativeFormatPath(const mpt::PathString &path)
 }
 
 
+bool CVstPluginManager::IsVst2Path(const mpt::PathString &path)
+{
+#ifdef _WIN32
+	return !mpt::PathCompareNoCase(path.GetFilenameExtension(), P_(".dll"));
+#else
+	return path.GetFilenameExtension() == P_(".so");
+#endif
+}
+
+
 // Add a plugin to the list of known plugins.
 std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &dllPath, bool maskCrashes, bool fromCache, bool *fileFound, uint32 shellPluginID, bool quietScan)
 {
@@ -594,6 +604,12 @@ std::vector<VSTPluginLib *> CVstPluginManager::AddPlugin(const mpt::PathString &
 #endif // VST_LOG
 		}
 	}
+
+#if defined(OPENFMT_WITH_VST3) && !defined(_WIN32)
+	// Many libraries are not plugins, and there is no plugin bridge that would examine them
+	if(BridgeWrapper::GetPluginBinaryType(dllPath) != BridgeWrapper::GetNativePluginBinaryType() || !IsWorkingVst2Plugin(dllPath))
+		return {};
+#endif
 
 	// If this key contains a file name on program launch, a plugin previously crashed OpenMPT.
 	theApp.GetPluginState().Write<mpt::PathString>(U_("VST Plugins"), U_("FailedPlugin"), dllPath);

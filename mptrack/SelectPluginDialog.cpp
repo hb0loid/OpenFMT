@@ -764,7 +764,7 @@ std::vector<mpt::PathString> ReadScanFolders()
 	{
 		if(const char *home = std::getenv("HOME"))
 			AddScanFolder(folders, mpt::PathString::FromUTF8(home) + P_("/.") + format);
-		for(const auto &folder : {P_("/usr/lib/"), P_("/usr/local/lib/")})
+		for(const auto &folder : {P_("/usr/lib/"), P_("/usr/local/lib/"), P_("/usr/lib64/"), P_("/usr/lib/x86_64-linux-gnu/")})
 			if(mpt::native_fs{}.is_directory(folder + format))
 				AddScanFolder(folders, folder + format);
 	};
@@ -772,6 +772,8 @@ std::vector<mpt::PathString> ReadScanFolders()
 	{
 		addFormat(P_("vst3"));
 		addFormat(P_("clap"));
+		addFormat(P_("vst"));
+		addFormat(P_("lxvst"));
 		return folders;
 	}
 	for(int i = 0; i < count; i++)
@@ -993,7 +995,7 @@ VSTPluginLib *CSelectPluginDlg::ScanPluginFolders(mpt::span<const mpt::PathStrin
 			}
 			rootPending = false;
 			const bool native = CVstPluginManager::IsNativeFormatPath(file);
-			const bool vst2 = !mpt::PathCompareNoCase(file.GetFilenameExtension(), P_(".dll"));
+			const bool vst2 = CVstPluginManager::IsVst2Path(file);
 			if(!native && !vst2)
 				continue;
 			if(!visited.insert(file).second)

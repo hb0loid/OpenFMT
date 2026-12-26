@@ -14,6 +14,9 @@
 #include "../../mptrack/Mptrack.h"
 #include "../../mptrack/Settings.h"
 #include "mpt/binary/hex.hpp"
+#ifndef _WIN32
+#include "../../mptrack/plugins/VstDefinitions.h"
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -111,6 +114,36 @@ std::optional<std::vector<VSTPluginLib>> ReadCatalog(const mpt::PathString &path
 }
 
 
+#ifndef _WIN32
+bool IsVst2(const mpt::PathString &path)
+{
+	return path.GetFilenameExtension() == P_(".so");
+}
+
+
+intptr_t VSTCALLBACK ProbeCallback(Vst::AEffect *, Vst::VstOpcodeToHost opcode, int32, intptr_t, void *, float)
+{
+	return opcode == Vst::audioMasterVersion ? Vst::kVstVersion : 0;
+}
+
+
+std::optional<std::vector<NativePluginClass>> ProbeVst2Plugin(const mpt::PathString &path)
+{
+	const HMODULE library = LoadLibraryW(path.AsNative().c_str());
+	if(!library)
+		return std::nullopt;
+	auto entry = reinterpret_cast<Vst::MainProc>(GetProcAddress(library, "VSTPluginMain"));
+	if(!entry)
+		entry = reinterpret_cast<Vst::MainProc>(GetProcAddress(library, "main"));
+	Vst::AEffect *effect = entry ? entry(ProbeCallback) : nullptr;
+	if(!effect || effect->magic != Vst::kEffectMagic || !effect->dispatcher)
+		return std::nullopt;
+	effect->dispatcher(effect, Vst::effGetPlugCategory, 0, 0, nullptr, 0.0f);
+	return std::vector<NativePluginClass>{};
+}
+#endif
+
+
 mpt::ustring GetBinaryStamp(const mpt::PathString &path)
 {
 	WIN32_FILE_ATTRIBUTE_DATA data{};
@@ -131,6 +164,14 @@ mpt::PathString ResolveNativePluginBinary(const mpt::PathString &path)
 }
 
 
+#ifndef _WIN32
+bool IsWorkingVst2Plugin(const mpt::PathString &path)
+{
+	return ScanCatalog(path).has_value();
+}
+#endif
+
+
 bool RunPluginScanCommand()
 {
 	int count = 0;
@@ -143,7 +184,12 @@ bool RunPluginScanCommand()
 		SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 		const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 		const auto path = mpt::PathString::FromNative(args[2]);
-		if(const auto plugins = IsClap(path) ? ProbeClapPlugins(path) : ProbeVst3Effects(path))
+#ifndef _WIN32
+		const auto plugins = IsVst2(path) ? ProbeVst2Plugin(path) : IsClap(path) ? ProbeClapPlugins(path) : ProbeVst3Effects(path);
+#else
+		const auto plugins = IsClap(path) ? ProbeClapPlugins(path) : ProbeVst3Effects(path);
+#endif
+		if(plugins)
 		{
 			std::ofstream out{std::filesystem::path(args[3]), std::ios::binary | std::ios::trunc};
 			for(const auto &plugin : *plugins)

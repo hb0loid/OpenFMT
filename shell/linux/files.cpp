@@ -649,7 +649,8 @@ DWORD WINAPI GetModuleFileNameW(HMODULE module, LPWSTR out, DWORD size)
 
 HMODULE WINAPI LoadLibraryExW(LPCWSTR name, HANDLE, DWORD)
 {
-	void *library = dlopen(NativePath(name).c_str(), RTLD_NOW | RTLD_LOCAL);
+	// Плагины оставляют после себя потоки и обработчики, поэтому библиотеки остаются в памяти
+	void *library = dlopen(NativePath(name).c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
 	if(!library)
 		SetLastError(ERROR_MOD_NOT_FOUND);
 	return static_cast<HMODULE>(library);

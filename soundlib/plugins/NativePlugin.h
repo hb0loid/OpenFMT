@@ -197,6 +197,11 @@ std::optional<std::vector<NativePluginClass>> ProbeClapPlugins(const mpt::PathSt
 // Does the same in another process, unless the result is already known
 std::vector<VSTPluginLib> ScanNativePlugins(const mpt::PathString &path, bool fromCache);
 // The application handles this command before initializing the tracker or loading settings.
+#ifndef _WIN32
+// Loads a VST2 plugin in a separate process: a library that breaks the process is not a plugin
+bool IsWorkingVst2Plugin(const mpt::PathString &path);
+#endif
+
 bool RunPluginScanCommand();
 // The file that contains the code of a plugin, which may be a folder
 mpt::PathString ResolveNativePluginBinary(const mpt::PathString &path);

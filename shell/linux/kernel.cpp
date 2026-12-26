@@ -85,13 +85,14 @@ BOOL Failed(int number)
 
 std::mutex &WaitLock()
 {
-	static std::mutex lock;
+	static auto &lock = *new std::mutex;
 	return lock;
 }
 
 std::condition_variable &WaitChanged()
 {
-	static std::condition_variable changed;
+	// Не удаляется: плагин может вызвать exit, пока другие потоки ждут, и удаление ждало бы их
+	static auto &changed = *new std::condition_variable;
 	return changed;
 }
 

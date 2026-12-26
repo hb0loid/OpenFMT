@@ -195,6 +195,7 @@ public:
 	static void ReportPlugException(const mpt::ustring &msg);
 	// File or folder with VST3 or CLAP plugins, judging by its name
 	static bool IsNativeFormatPath(const mpt::PathString &path);
+	static bool IsVst2Path(const mpt::PathString &path);
 
 protected:
 	void EnumerateDirectXDMOs();
