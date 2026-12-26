@@ -400,7 +400,7 @@ public:
 	void DrawVolumeCommand(int x, int y, const ModCommand &mc, std::optional<int> defaultVolume, bool hex);
 	void DrawChannelVUMeter(HDC hdc, int x, int y, UINT nChn);
 	// Осциллограф в шапке канала вместо столбиков громкости.
-	void DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn, const char *label);
+	void DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn, const char *label, bool muted);
 	std::vector<float> m_scopeSamples;
 	std::vector<POINT> m_scopePoints;
 	std::array<ScopeStabilizer, ChannelScopes::Channels> m_scopeStabilizers;

@@ -1104,12 +1104,12 @@ void CViewPattern::DrawPatternFrame(CDC *pDC, bool gpu)
 						inner.DeflateRect(1, 1);
 						if(inner.Width() > 2 && inner.Height() > 2)
 						{
-							gpuScopes.push_back({inner, static_cast<CHANNELINDEX>(chn)});
+							gpuScopes.push_back({inner, static_cast<CHANNELINDEX>(chn), channel.dwFlags[CHN_MUTE]});
 							DrawScopeLabel(headerDC, inner, s, RGB(255, 255, 255), RGB(255, 255, 255), m_szHeader.cy, 2 * m_szHeader.cy);
 						}
 					} else
 					{
-						DrawChannelScope(headerDC, scopeRect, static_cast<CHANNELINDEX>(chn), s);
+						DrawChannelScope(headerDC, scopeRect, static_cast<CHANNELINDEX>(chn), s, channel.dwFlags[CHN_MUTE]);
 					}
 					rect.top += vuHeight * scopeRows;
 					rect.bottom += vuHeight * scopeRows;
@@ -1722,7 +1722,7 @@ std::optional<int> CViewPattern::DrawDefaultVolume(const ModCommand &m) const
 
 
 // Осциллограф в шапке канала: волна во всю кнопку, имя поверх неё.
-void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn, const char *label)
+void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn, const char *label, bool muted)
 {
 	if(rect.Width() < 4 || rect.Height() < 4)
 		return;
@@ -1780,7 +1780,7 @@ void CViewPattern::DrawChannelScope(HDC hdc, const CRect &rect, CHANNELINDEX chn
 	::SelectObject(hdc, oldPen);
 	::DeleteObject(pen);
 
-	DrawScopeLabel(hdc, inner, label, RGB(0x08, 0x0A, 0x10), RGB(0x96, 0xA2, 0xB0), 0, 0);
+	DrawScopeLabel(hdc, inner, label, RGB(0x08, 0x0A, 0x10), muted ? ChannelWaves::MutedLabel : RGB(0x96, 0xA2, 0xB0), 0, 0);
 }
 
 
