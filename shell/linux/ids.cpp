@@ -13,6 +13,5 @@
 #include <msctf.h>
 #include <shobjidl.h>
 
-// Эти два заголовок только объявляет
-extern "C" const IID IID_IUnknown = {0x00000000, 0x0000, 0x0000, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+// Его заголовок только объявляет
 extern "C" const CLSID CLSID_TF_InputProcessorProfiles = {0x33C53A50, 0xF456, 0x4884, {0xB0, 0x49, 0x85, 0xFD, 0x64, 0x3E, 0xCF, 0xED}};

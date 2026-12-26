@@ -58,3 +58,9 @@ typedef struct
 #ifndef LVCDI_GROUP
 #define LVCDI_GROUP 1
 #endif
+
+// В заголовках Wine 9 этих имён ещё нет, в Wine 10 они — значения перечисления
+#include <dwmapi.h>
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#define DWMWA_CAPTION_COLOR 35
+#define DWMWA_TEXT_COLOR 36

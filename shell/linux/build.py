@@ -6,7 +6,7 @@ shell/mfc and shell/qt on Qt, shell/linux in place of the system functions of Wi
 
 Packages (Debian names): g++ ninja-build mold llvm qt6-base-dev qt6-base-private-dev libxcb1-dev libwine-dev (declarations
 of the Windows API only) libflac-dev libogg-dev libopus-dev libopusenc-dev libopusfile-dev libvorbis-dev
-libmpg123-dev libmp3lame-dev libasound2-dev libpulse-dev zlib1g-dev
+libmpg123-dev libasound2-dev libpulse-dev zlib1g-dev
 """
 import glob, os, subprocess, sys
 
@@ -60,7 +60,8 @@ def main():
     private = [f'-I{qt_dir}/Qt{m}/{qt_version}{s}' for m in ('Core', 'Gui', 'Widgets') for s in ('', f'/Qt{m}')]
     moc = os.path.join(run('pkg-config', '--variable=libexecdir', 'Qt6Core')[0], 'moc')
     optimize = os.environ.get('OPENFMT_OPT', '-O2')
-    base = f'{optimize} -g1 -pthread -fno-strict-aliasing -fno-delete-null-pointer-checks -fwrapv -ffunction-sections -fdata-sections'
+    # Без последнего ключа программа держала бы свою копию переменных Qt, а Qt мог бы пользоваться своей
+    base = f'{optimize} -g1 -pthread -fno-strict-aliasing -fno-delete-null-pointer-checks -fwrapv -ffunction-sections -fdata-sections -mno-direct-extern-access'
     flags = ' '.join([f'-D{d}' for d in defines] + [f'-I{i}' for i in includes] + qt + private + [f'-idirafter {WINE}'])
     os.makedirs(OBJ, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
@@ -119,6 +120,9 @@ def main():
         add(path, 'c', '-Iinclude/lhasa/lib/public -Iinclude/lhasa/lib -Iinclude/lhasa/lib/public/lhasa')
     for name in ('ioapi', 'unzip', 'zip'):
         add(f'include/zlib/contrib/minizip/{name}.c', 'c', '-Iinclude/zlib')
+    # Кодировщик MP3
+    for path in sorted(glob.glob('include/lame/libmp3lame/*.c', root_dir=ROOT) + glob.glob('include/lame/libmp3lame/vector/xmm*.c', root_dir=ROOT)):
+        add(path, 'c', '-DHAVE_CONFIG_H -Ishell/linux/lame -Iinclude/lame -Iinclude/lame/include -Iinclude/lame/libmp3lame -Iinclude/lame/mpglib')
     # В PortAudio из дистрибутива есть JACK, которого может не быть на другом компьютере
     audio = 'include/portaudio/src'
     for name in [f'common/pa_{n}' for n in ('allocation', 'converters', 'cpuload', 'debugprint', 'dither', 'front', 'process', 'ringbuffer', 'stream', 'trace')] + ['hostapi/alsa/pa_linux_alsa', 'os/unix/pa_unix_hostapis', 'os/unix/pa_unix_util']:
@@ -135,7 +139,7 @@ def main():
     lines += [f'rule as\n  command = gcc -c $in -o $out', f'build {asm}.o: as {asm} | {res}']
     objects.append(f'{asm}.o')
     exe = f'{rel(OUT)}/openfmt'
-    libs = ' '.join(run('pkg-config', '--libs', *PACKAGES)) + ' -lmp3lame -ldl -latomic'
+    libs = ' '.join(run('pkg-config', '--libs', *PACKAGES)) + ' -ldl -latomic'
     lines += [f'build {exe}: link {" ".join(objects)}', f'  libs = {libs}', f'default {exe}', '']
     path = f'{rel(OBJ)}/build.ninja'
     write(path, '\n'.join(lines))

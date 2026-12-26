@@ -76,7 +76,7 @@ def documents(out):
 
 
 def main():
-    if len(sys.argv) == 3 and sys.argv[1] == '--documents':  # для make_deb.sh
+    if len(sys.argv) == 3 and sys.argv[1] == '--documents':  # для linux/package.sh
         documents(Path(sys.argv[2]))
         return
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent.parent / 'release'
