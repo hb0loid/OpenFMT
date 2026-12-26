@@ -1123,9 +1123,31 @@ BOOL CWnd::EnableToolTips(BOOL enable, UINT)
 	return previous;
 }
 
+// Рамка группы лежит поверх того, что она окружает, но мышь её не замечает
+static bool IsGroupBox(HWND wnd)
+{
+	wchar_t name[16]{};
+	::GetClassNameW(wnd, name, static_cast<int>(std::size(name)));
+	return !_wcsicmp(name, L"Button") && (::GetWindowLongPtr(wnd, GWL_STYLE) & BS_TYPEMASK) == BS_GROUPBOX;
+}
+
 INT_PTR CWnd::OnToolHitTest(CPoint point, TOOLINFO *info) const
 {
 	HWND child = ::ChildWindowFromPointEx(m_hWnd, point, CWP_SKIPINVISIBLE);
+	if(child != nullptr && child != m_hWnd && IsGroupBox(child))
+	{
+		POINT screen = point;
+		::ClientToScreen(m_hWnd, &screen);
+		for(HWND other = ::GetWindow(child, GW_HWNDNEXT); other != nullptr; other = ::GetWindow(other, GW_HWNDNEXT))
+		{
+			RECT rect;
+			if(::IsWindowVisible(other) && ::GetWindowRect(other, &rect) && ::PtInRect(&rect, screen) && !IsGroupBox(other))
+			{
+				child = other;
+				break;
+			}
+		}
+	}
 	if(child == nullptr || child == m_hWnd)
 		return -1;
 	if(info != nullptr && info->cbSize >= TTTOOLINFO_V1_SIZE)
