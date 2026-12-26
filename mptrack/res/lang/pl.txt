@@ -8042,3 +8042,51 @@ Fa&vorite Folder
 	Dod&aj do utworu
 Replace &Current Sample or Instrument
 	Zastąp bieżący sampel lub instrument
+Volume Command - Volume
+	Komenda głośności: głośność
+Volume Command - Panning
+	Komenda głośności: panorama
+Volume Command - Volume Slide Up
+	Komenda głośności: płynnie głośniej
+Volume Command - Volume Slide Down
+	Komenda głośności: płynnie ciszej
+Volume Command - Fine Volume Slide Up
+	Komenda głośności: dokładnie głośniej
+Volume Command - Fine Volume Slide Down
+	Komenda głośności: dokładnie ciszej
+Volume Command - Vibrato Speed
+	Komenda głośności: szybkość vibrato
+Volume Command - Vibrato Depth
+	Komenda głośności: głębokość vibrato
+Volume Command - XM Pan Slide Left
+	Komenda głośności: panorama w lewo (XM)
+Volume Command - XM Pan Slide Right
+	Komenda głośności: panorama w prawo (XM)
+Volume Command - Tone Portamento
+	Komenda głośności: portamento do nuty
+Volume Command - Portamento Up
+	Komenda głośności: portamento w górę
+Volume Command - Portamento Down
+	Komenda głośności: portamento w dół
+Volume Command - Offset
+	Komenda głośności: przesunięcie
+File/Open
+	Plik/Otwórz
+File/New
+	Plik/Nowy
+File/Close
+	Plik/Zamknij
+File/Save
+	Plik/Zapisz
+File/Save As
+	Plik/Zapisz jako
+File/Stream Export
+	Plik/Eksportuj dźwięk
+File/Export as MIDI
+	Plik/Eksportuj jako MIDI
+File/Import MIDI Library
+	Plik/Importuj bibliotekę MIDI
+File/Add Sound Bank
+	Plik/Dodaj bank dźwięków
+Go to row/channel/...
+	Idź do wiersza, kanału itd.

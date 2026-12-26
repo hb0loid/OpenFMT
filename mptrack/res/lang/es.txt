@@ -8036,3 +8036,51 @@ Fa&vorite Folder
 	&Añadir a la canción
 Replace &Current Sample or Instrument
 	Reemplazar la muestra o instrumento a&ctual
+Volume Command - Volume
+	Comando de volumen: volumen
+Volume Command - Panning
+	Comando de volumen: panorama
+Volume Command - Volume Slide Up
+	Comando de volumen: deslizar volumen arriba
+Volume Command - Volume Slide Down
+	Comando de volumen: deslizar volumen abajo
+Volume Command - Fine Volume Slide Up
+	Comando de volumen: volumen fino arriba
+Volume Command - Fine Volume Slide Down
+	Comando de volumen: volumen fino abajo
+Volume Command - Vibrato Speed
+	Comando de volumen: velocidad de vibrato
+Volume Command - Vibrato Depth
+	Comando de volumen: profundidad de vibrato
+Volume Command - XM Pan Slide Left
+	Comando de volumen: panorama a la izquierda (XM)
+Volume Command - XM Pan Slide Right
+	Comando de volumen: panorama a la derecha (XM)
+Volume Command - Tone Portamento
+	Comando de volumen: portamento a la nota
+Volume Command - Portamento Up
+	Comando de volumen: portamento arriba
+Volume Command - Portamento Down
+	Comando de volumen: portamento abajo
+Volume Command - Offset
+	Comando de volumen: desplazamiento
+File/Open
+	Archivo/Abrir
+File/New
+	Archivo/Nuevo
+File/Close
+	Archivo/Cerrar
+File/Save
+	Archivo/Guardar
+File/Save As
+	Archivo/Guardar como
+File/Stream Export
+	Archivo/Exportar audio
+File/Export as MIDI
+	Archivo/Exportar como MIDI
+File/Import MIDI Library
+	Archivo/Importar biblioteca MIDI
+File/Add Sound Bank
+	Archivo/Añadir banco de sonidos
+Go to row/channel/...
+	Ir a fila, canal, etc.

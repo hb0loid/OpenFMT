@@ -8117,3 +8117,51 @@ Fa&vorite Folder
 	&Додати до пісні
 Replace &Current Sample or Instrument
 	Замінити поточний &семпл або інструмент
+Volume Command - Volume
+	Гучність: гучність
+Volume Command - Panning
+	Гучність: панорама
+Volume Command - Volume Slide Up
+	Гучність: плавно вгору
+Volume Command - Volume Slide Down
+	Гучність: плавно вниз
+Volume Command - Fine Volume Slide Up
+	Гучність: точно вгору
+Volume Command - Fine Volume Slide Down
+	Гучність: точно вниз
+Volume Command - Vibrato Speed
+	Гучність: швидкість вібрато
+Volume Command - Vibrato Depth
+	Гучність: глибина вібрато
+Volume Command - XM Pan Slide Left
+	Гучність: панорама вліво (XM)
+Volume Command - XM Pan Slide Right
+	Гучність: панорама вправо (XM)
+Volume Command - Tone Portamento
+	Гучність: портаменто до ноти
+Volume Command - Portamento Up
+	Гучність: портаменто вгору
+Volume Command - Portamento Down
+	Гучність: портаменто вниз
+Volume Command - Offset
+	Гучність: зміщення
+File/Open
+	Файл: відкрити
+File/New
+	Файл: створити
+File/Close
+	Файл: закрити
+File/Save
+	Файл: зберегти
+File/Save As
+	Файл: зберегти як
+File/Stream Export
+	Файл: експорт звуку
+File/Export as MIDI
+	Файл: експорт у MIDI
+File/Import MIDI Library
+	Файл: імпорт бібліотеки MIDI
+File/Add Sound Bank
+	Файл: додати банк звуків
+Go to row/channel/...
+	Перейти до рядка, каналу тощо

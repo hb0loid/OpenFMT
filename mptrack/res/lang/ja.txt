@@ -8038,3 +8038,51 @@ Fa&vorite Folder
 	曲に追加(&A)
 Replace &Current Sample or Instrument
 	現在のサンプル／楽器を置き換え(&C)
+Volume Command - Volume
+	音量コマンド: 音量
+Volume Command - Panning
+	音量コマンド: パン
+Volume Command - Volume Slide Up
+	音量コマンド: 音量スライド上
+Volume Command - Volume Slide Down
+	音量コマンド: 音量スライド下
+Volume Command - Fine Volume Slide Up
+	音量コマンド: 微細音量スライド上
+Volume Command - Fine Volume Slide Down
+	音量コマンド: 微細音量スライド下
+Volume Command - Vibrato Speed
+	音量コマンド: ビブラート速度
+Volume Command - Vibrato Depth
+	音量コマンド: ビブラート深さ
+Volume Command - XM Pan Slide Left
+	音量コマンド: パンを左へ (XM)
+Volume Command - XM Pan Slide Right
+	音量コマンド: パンを右へ (XM)
+Volume Command - Tone Portamento
+	音量コマンド: 音程ポルタメント
+Volume Command - Portamento Up
+	音量コマンド: ポルタメント上
+Volume Command - Portamento Down
+	音量コマンド: ポルタメント下
+Volume Command - Offset
+	音量コマンド: オフセット
+File/Open
+	ファイル/開く
+File/New
+	ファイル/新規
+File/Close
+	ファイル/閉じる
+File/Save
+	ファイル/保存
+File/Save As
+	ファイル/名前を付けて保存
+File/Stream Export
+	ファイル/オーディオを書き出し
+File/Export as MIDI
+	ファイル/MIDI として書き出し
+File/Import MIDI Library
+	ファイル/MIDI ライブラリを読み込み
+File/Add Sound Bank
+	ファイル/サウンドバンクを追加
+Go to row/channel/...
+	行・チャンネルなどへ移動
