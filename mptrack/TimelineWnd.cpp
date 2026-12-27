@@ -2548,6 +2548,15 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		StartDrag(Drag::NoteSelect, point);
 		return Redraw();
 	}
+	if(PitchMode() && m_pitchDraw)
+	{
+		if(!EnsureFormat())
+			return;
+		m_bendNote = -1;
+		m_stroke.clear();
+		StartDrag(Drag::BendDraw, point);
+		return DrawBend(point);
+	}
 	if(PitchMode())
 	{
 		const auto [note, bend] = BendPointAt(point);
@@ -2685,6 +2694,9 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		break;
 	case Drag::Bend:
 		DragBend(point);
+		break;
+	case Drag::BendDraw:
+		DrawBend(point);
 		break;
 	case Drag::BendErase:
 		EraseBend(point);
@@ -3214,7 +3226,7 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 		cursor = MarkerAt(point) == Drag::None && loop == Drag::LoopMove ? IDC_SIZEALL : IDC_SIZEWE;
 	} else if(PitchMode() && IsNotes() && NoteArea().PtInRect(point))
 	{
-		cursor = BendPointAt(point).first >= 0 ? IDC_SIZEALL : IDC_CROSS;
+		cursor = !m_pitchDraw && BendPointAt(point).first >= 0 ? IDC_SIZEALL : IDC_CROSS;
 	} else if(const int clip = ClipAt(point); clip >= 0)
 	{
 		const CRect r = ClipRect(Data().clips[clip]);
@@ -3842,7 +3854,15 @@ bool CTimelineWnd::OnKey(UINT key)
 		}
 		return true;
 	case 'D': ToggleDrums(); return true;
-	case 'P': (IsGraph() ? m_drawMode : m_pitchMode) ^= true; Redraw(); return true;
+	case 'P':
+		if(shift && IsNotes() && !IsDrums())
+		{
+			TogglePitchDraw();
+			return true;
+		}
+		(IsGraph() ? m_drawMode : m_pitchMode) ^= true;
+		Redraw();
+		return true;
 	case 'G': m_ghosts = !m_ghosts; Redraw(); return true;
 	case 'Q': m_notes.empty() ? ToggleLoop() : Quantize(); return true;
 	case 'I': LoopEdge(true); return true;
@@ -4219,6 +4239,18 @@ void CTimelineWnd::DrawPoints(CPoint point)
 	Timeline::Point now;
 	now.time = std::max(int32(0), Round(XNote(point.x), 1));
 	now.value = static_cast<float>(YValue(point.y));
+	AddStroke(now);
+	const uint16 index = m_before.clips[m_currentBefore].part;
+	Live([&](Timeline::Data &data)
+	{
+		data.parts[index].points = DrawnPoints(m_before.parts[index], false);
+		GrowPart(data, index, Round(BeatsPerBar() * Beat, 1));
+	});
+}
+
+
+void CTimelineWnd::AddStroke(const Timeline::Point &now)
+{
 	const bool straight = Key(VK_SHIFT);
 	if(m_stroke.empty())
 		m_strokeFrom = m_strokeLast = now;
@@ -4234,12 +4266,6 @@ void CTimelineWnd::DrawPoints(CPoint point)
 		added.insert(m_strokeLast.time < now.time ? added.begin() : added.end(), m_strokeLast);
 	m_stroke.insert(at, added.begin(), added.end());
 	m_strokeLast = now;
-	const uint16 index = m_before.clips[m_currentBefore].part;
-	Live([&](Timeline::Data &data)
-	{
-		data.parts[index].points = DrawnPoints(m_before.parts[index], false);
-		GrowPart(data, index, Round(BeatsPerBar() * Beat, 1));
-	});
 }
 
 
@@ -4278,19 +4304,21 @@ std::vector<Timeline::Point> CTimelineWnd::DrawnPoints(const Timeline::Part &par
 		}
 		return Simplify(line, 1.0);
 	};
-	// Почти попал в прежнюю линию — она продолжается без ступеньки.
-	const auto apart = [&](float a, float b) { return std::abs(ValueY(a) - ValueY(b)) > S(6); };
+	auto drawn = simple ? Simplify(m_stroke, 1.5) : m_stroke;
+	const bool click = drawn.size() < 2;
+	// Почти попал в прежнюю линию — нарисованное начинается прямо с неё, без ступеньки.
+	const auto apart = [&](float a, float b) { return std::abs(DrawY(a) - DrawY(b)) > S(6); };
 
 	std::vector<Timeline::Point> result(old.begin(), first);
 	if(first != old.begin() && !result.back().hold && result.back().time < from)
 	{
 		auto left = piece(result.back(), result.back().time, from);
 		if(!apart(left.back().value, m_stroke.front().value))
-			left.pop_back();
+			click ? left.pop_back() : static_cast<void>(drawn.erase(drawn.begin()));
 		result.pop_back();
 		result.insert(result.end(), left.begin(), left.end());
 	}
-	const auto drawn = simple ? Simplify(m_stroke, 1.5) : m_stroke;
+	const size_t start = result.size();
 	result.insert(result.end(), drawn.begin(), drawn.end());
 	if(last != old.end())
 	{
@@ -4306,7 +4334,7 @@ std::vector<Timeline::Point> CTimelineWnd::DrawnPoints(const Timeline::Part &par
 			auto right = piece(before, to, last->time);
 			right.pop_back();
 			if(!right.empty() && !apart(right.front().value, m_stroke.back().value))
-				right.erase(right.begin());
+				click || result.size() == start ? static_cast<void>(right.erase(right.begin())) : result.pop_back();
 			result.insert(result.end(), right.begin(), right.end());
 		}
 	}
@@ -4329,12 +4357,12 @@ std::vector<Timeline::Point> CTimelineWnd::Simplify(const std::vector<Timeline::
 	{
 		const auto [from, to] = todo.back();
 		todo.pop_back();
-		const double ax = x(line[from]), ay = ExactY(line[from].value), bx = x(line[to]) - ax, by = ExactY(line[to].value) - ay, length = std::hypot(bx, by);
+		const double ax = x(line[from]), ay = DrawY(line[from].value), bx = x(line[to]) - ax, by = DrawY(line[to].value) - ay, length = std::hypot(bx, by);
 		double most = limit;
 		size_t split = 0;
 		for(size_t i = from + 1; i < to; i++)
 		{
-			const double px = x(line[i]) - ax, py = ExactY(line[i].value) - ay, off = length > 0 ? std::abs(px * by - py * bx) / length : std::hypot(px, py);
+			const double px = x(line[i]) - ax, py = DrawY(line[i].value) - ay, off = length > 0 ? std::abs(px * by - py * bx) / length : std::hypot(px, py);
 			if(off > most)
 			{
 				most = off;

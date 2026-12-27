@@ -229,6 +229,7 @@ void CTimelineWnd::LayoutTools()
 		const Slide slide = m_notes.empty() ? m_newSlide : m_notes.front().slide;
 		add(ToolSlide, slides[static_cast<int>(slide)], _T("How the note comes from the previous one: selected notes or new ones (S)"), slide != Slide::None && !IsDrums(), 0, !IsDrums());
 		add(ToolPitch, _T("Pitch Curve"), _T("Draw pitch over the notes: click adds a point, the right button erases (P)"), PitchMode(), 0, !IsDrums());
+		add(ToolPitchDraw, _T("Draw"), _T("Draw the pitch of a note by hand, with Shift: a straight line (Shift+P)"), PitchMode() && m_pitchDraw, 0, !IsDrums());
 		add(ToolNote, _T("Note..."), _T("Everything about the selected notes: instrument, pan, vibrato, arpeggio (Enter)"), false, 0, !m_notes.empty());
 		add(ToolGhosts, _T("Other Parts"), _T("Show the notes of other segments playing here (G)"), m_ghosts && !IsDrums(), 0, !IsDrums());
 		add(ToolDrums, _T("Drums"), _T("A row for every drum instead of piano keys (D)"), IsDrums());
@@ -405,6 +406,7 @@ bool CTimelineWnd::ClickTool(CPoint point)
 		SetSlide(static_cast<Slide>((static_cast<int>(m_notes.empty() ? m_newSlide : m_notes.front().slide) + 1) % 3));
 		break;
 	case ToolPitch: m_pitchMode = !m_pitchMode; break;
+	case ToolPitchDraw: TogglePitchDraw(); break;
 	case ToolNote: EditNotes(); break;
 	case ToolGhosts: m_ghosts = !m_ghosts; break;
 	case ToolDrums: ToggleDrums(); break;
@@ -1361,6 +1363,55 @@ void CTimelineWnd::DragBend(CPoint point)
 }
 
 
+void CTimelineWnd::TogglePitchDraw()
+{
+	m_pitchDraw = !m_pitchMode || !m_pitchDraw;
+	m_pitchMode = true;
+	Redraw();
+}
+
+
+// Рисуется высота одной ноты: той, на которой линия началась. Дальше её концов линия не идёт.
+void CTimelineWnd::DrawBend(CPoint point)
+{
+	if(m_bendNote < 0)
+		m_bendNote = BendNoteAt(point);
+	if(m_bendNote < 0)
+		return;
+	const uint16 index = m_before.clips[m_currentBefore].part;
+	const auto &before = m_before.parts[index].notes[m_bendNote];
+	Timeline::Point now;
+	now.time = std::clamp(Round(XNote(point.x), 1) - before.start, int32(0), before.length);
+	const double limit = Timeline::MaxBend;
+	now.value = static_cast<float>(std::clamp(std::round((YPitch(point.y) - before.note) * 100) / 100, -limit, limit));
+	m_bendNow = {now.time, now.value, 0.0f};
+	AddStroke(now);
+
+	// Кривая ноты — тот же граф, только в полутонах и от нуля.
+	Timeline::Part line;
+	if(before.bend.empty() || before.bend.front().time > 0)
+		line.points.push_back({});
+	for(const auto &b : before.bend)
+	{
+		Timeline::Point p;
+		p.time = b.time;
+		p.value = b.value;
+		p.curve = b.curve;
+		line.points.push_back(p);
+	}
+	Timeline::Note result;
+	Live([&](Timeline::Data &data)
+	{
+		auto &n = data.parts[index].notes[m_bendNote];
+		n.bend.clear();
+		for(const auto &p : DrawnPoints(line, true))
+			n.bend.push_back({p.time, p.value, p.curve});
+		result = n;
+	});
+	m_notes.assign(1, result);
+}
+
+
 void CTimelineWnd::EraseBend(CPoint point)
 {
 	const auto [index, at] = BendPointAt(point);
@@ -1595,7 +1646,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	if(NeedsPatterns(part.instrument))
 		DrawText(dc, _T("FamiTracker instruments sound only in patterns. Pick another instrument or a sample."), hint, RGB(222, 110, 98), DT_RIGHT);
 	else
-		DrawHint(dc, PitchMode() ? _T("Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.")
+		DrawHint(dc, PitchMode() ? (m_pitchDraw ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes."))
 : IsDrums() ? _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.")
 		: _T("Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu."), hint, Dim);
 
@@ -1762,7 +1813,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	if(!m_notes.empty() && lane.Height() > S(40))
 		DrawText(dc, LaneText(m_notes.front()), CRect(left, lane.top + S(22), keys - S(4), lane.top + S(40)), Dim, DT_RIGHT);
 	dc.FillSolidRect(CRect(left, ruler.top, keys, ruler.bottom), Panel);
-	if(m_drag == Drag::Bend)
+	if(m_drag == Drag::Bend || (m_drag == Drag::BendDraw && m_bendNote >= 0))
 	{
 		CString text;
 		text.Format(_T("%+.4g"), m_bendNow.value);

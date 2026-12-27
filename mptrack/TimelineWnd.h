@@ -42,10 +42,10 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolPitchDraw, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip };
 	struct Tool
 	{
 		int id = 0;
@@ -189,7 +189,7 @@ protected:
 	INSTRUMENTINDEX m_pen = 0;  // инструмент новых нот
 	// Ноты
 	Lane m_lane = Lane::Volume;
-	bool m_pitchMode = false, m_drawMode = false, m_ghosts = true;
+	bool m_pitchMode = false, m_drawMode = false, m_pitchDraw = false, m_ghosts = true;
 	std::vector<Timeline::Point> m_stroke;  // нарисованное за это движение, по времени
 	Timeline::Point m_strokeFrom, m_strokeLast;
 	Timeline::Slide m_newSlide = Timeline::Slide::None;
@@ -337,7 +337,9 @@ protected:
 	void ChangeTarget();
 	void AddPoint(CPoint point);
 	void DrawPoints(CPoint point);
+	void AddStroke(const Timeline::Point &now);
 	void FinishDrawing();
+	double DrawY(double value) const { return m_drag == Drag::BendDraw ? PitchY(value) : ExactY(value); }  // значения линии: доля графа или полутоны
 	std::vector<Timeline::Point> DrawnPoints(const Timeline::Part &part, bool simple) const;
 	std::vector<Timeline::Point> Simplify(const std::vector<Timeline::Point> &line, double tolerance) const;
 	void MovePoints(CPoint point);
@@ -581,6 +583,8 @@ protected:
 	std::pair<int, int> BendPointAt(CPoint point) const;  // нота и точка её кривой
 	int BendNoteAt(CPoint point) const;
 	void DragBend(CPoint point);
+	void DrawBend(CPoint point);
+	void TogglePitchDraw();
 	void EraseBend(CPoint point);
 	void DrawNotes(CDC &dc);
 	void DrawKeys(CDC &dc);

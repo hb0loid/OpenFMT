@@ -247,7 +247,7 @@ void CTimelineWnd::ShowHelp()
 		"Notes\n"
 		"Click: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\n"
 		"Right edge: length.  Arrows: move, with Shift by an octave.\n"
-		"S: slide.  L: legato.  P: pitch curve.  Q: quantize.  Enter: properties.\n"
+		"S: slide.  L: legato.  P: pitch curve, Shift+P: draw it by hand.  Q: quantize.  Enter: properties.\n"
 		"Menu: chords, humanize, swing, strum, splitting notes.\n"
 		"D: a row for every drum.  Double-click an instrument or drag it here: add a row.\n"
 		"G: notes of other segments.  Ctrl+right-click: menu.\n"
