@@ -8094,3 +8094,15 @@ Modified songs were saved there too. Check that they are intact.
 	変更された曲も同じ場所に保存しました。内容が壊れていないか確認してください。
 Open Folder
 	フォルダーを開く
+Choose Songs
+	曲の選択
+{} contains {} songs. Select the ones to open:
+	{} には {} 曲が入っています。開く曲を選んでください:
+Length
+	長さ
+no sound
+	無音
+Song {} of this file has no sound.
+	このファイルの曲 {} には音がありません。
+Yes
+	はい

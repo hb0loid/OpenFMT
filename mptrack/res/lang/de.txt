@@ -8121,3 +8121,15 @@ Modified songs were saved there too. Check that they are intact.
 	Geänderte Songs wurden ebenfalls dort gespeichert. Prüfen Sie, ob sie unversehrt sind.
 Open Folder
 	Ordner öffnen
+Choose Songs
+	Songs auswählen
+{} contains {} songs. Select the ones to open:
+	{} enthält {} Songs. Welche sollen geöffnet werden?
+Length
+	Länge
+no sound
+	kein Ton
+Song {} of this file has no sound.
+	Song {} in dieser Datei ist stumm.
+Yes
+	Ja

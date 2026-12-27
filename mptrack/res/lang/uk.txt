@@ -8173,3 +8173,15 @@ Modified songs were saved there too. Check that they are intact.
 	Змінені пісні збережено там само. Перевірте, чи вони цілі.
 Open Folder
 	Відкрити папку
+Choose Songs
+	Вибір мелодій
+{} contains {} songs. Select the ones to open:
+	Мелодій у файлі {}: {}. Виберіть, які відкрити:
+Length
+	Тривалість
+no sound
+	без звуку
+Song {} of this file has no sound.
+	Мелодія {} у цьому файлі без звуку.
+Yes
+	Так

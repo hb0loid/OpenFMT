@@ -8026,3 +8026,15 @@ Modified songs were saved there too. Check that they are intact.
 	已修改的歌曲也保存在该处。请检查它们是否完好。
 Open Folder
 	打开文件夹
+Choose Songs
+	选择乐曲
+{} contains {} songs. Select the ones to open:
+	{} 包含 {} 首乐曲。请选择要打开的乐曲：
+Length
+	长度
+no sound
+	无声
+Song {} of this file has no sound.
+	此文件中的乐曲 {} 没有声音。
+Yes
+	是

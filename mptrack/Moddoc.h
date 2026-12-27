@@ -377,6 +377,8 @@ public:
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Woverloaded-virtual"
 #endif // MPT_COMPILER_CLANG
+	inline static uint8 importSong = 0;  // Какую мелодию открыть из файла, где их много
+
 	void SetPathName(const mpt::PathString &filename, BOOL bAddToMRU = TRUE)
 	{
 		CDocument::SetPathName(filename.ToCString(), bAddToMRU);

@@ -17,6 +17,7 @@
 #include "Mptrack.h"
 #include "Reporting.h"
 #include "SelectPluginDialog.h"
+#include "SongSelectDialog.h"
 #include "TrackerSettings.h"
 #include "../soundlib/plugins/PluginManager.h"
 
@@ -164,7 +165,25 @@ CDocument *CModDocManager::OpenDocumentFile(LPCTSTR lpszFileName, BOOL bAddToMRU
 		}
 	}
 
-	CDocument *pDoc = CDocManager::OpenDocumentFile(lpszFileName, bAddToMRU);
+	CDocument *pDoc = nullptr;
+	const std::vector<uint8> songs = SongSelectDialog::Choose(filename, CMainFrame::GetMainFrame());
+	if(songs.empty())
+		return nullptr;  // отменили
+	for(const uint8 song : songs)
+	{
+		CModDoc::importSong = song;
+		pDoc = CDocManager::OpenDocumentFile(lpszFileName, bAddToMRU);
+		CModDoc::importSong = 0;
+		if(!pDoc)
+			break;
+		// Своё имя у каждой мелодии: по нему предлагается сохранить, и открытый файл не мешает открыть из него другую.
+		if(song)
+		{
+			CModDoc *modDoc = static_cast<CModDoc *>(pDoc);
+			modDoc->SetPathName(filename.GetDirectoryWithDrive() + filename.GetFilenameBase() + mpt::PathString::FromUnicode(MPT_UFORMAT(" - {}")(mpt::ufmt::dec0<2>(song))) + filename.GetFilenameExtension(), FALSE);
+			CMainFrame::GetMainFrame()->UpdateTree(modDoc, GeneralHint().General());
+		}
+	}
 	if(pDoc == nullptr && !filename.empty())
 	{
 		if(!mpt::native_fs{}.is_file(filename))

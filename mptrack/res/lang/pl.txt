@@ -8098,3 +8098,15 @@ Modified songs were saved there too. Check that they are intact.
 	Zmienione utwory również tam zapisano. Sprawdź, czy są nienaruszone.
 Open Folder
 	Otwórz folder
+Choose Songs
+	Wybór utworów
+{} contains {} songs. Select the ones to open:
+	Liczba utworów w pliku {}: {}. Wybierz te do otwarcia:
+Length
+	Długość
+no sound
+	brak dźwięku
+Song {} of this file has no sound.
+	Utwór {} w tym pliku nie ma dźwięku.
+Yes
+	Tak

@@ -8092,3 +8092,15 @@ Modified songs were saved there too. Check that they are intact.
 	Las canciones modificadas también se guardaron allí. Compruebe que estén intactas.
 Open Folder
 	Abrir carpeta
+Choose Songs
+	Elegir canciones
+{} contains {} songs. Select the ones to open:
+	{} contiene {} canciones. Seleccione las que desea abrir:
+Length
+	Duración
+no sound
+	sin sonido
+Song {} of this file has no sound.
+	La canción {} de este archivo no tiene sonido.
+Yes
+	Sí

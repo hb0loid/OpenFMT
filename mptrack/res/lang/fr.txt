@@ -8090,3 +8090,15 @@ Modified songs were saved there too. Check that they are intact.
 	Les morceaux modifiés y ont aussi été enregistrés. Vérifiez qu’ils sont intacts.
 Open Folder
 	Ouvrir le dossier
+Choose Songs
+	Choisir les morceaux
+{} contains {} songs. Select the ones to open:
+	{} contient {} morceaux. Sélectionnez ceux à ouvrir :
+Length
+	Durée
+no sound
+	aucun son
+Song {} of this file has no sound.
+	Le morceau {} de ce fichier ne contient aucun son.
+Yes
+	Oui

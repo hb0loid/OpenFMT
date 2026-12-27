@@ -36,6 +36,7 @@
 #include "Reporting.h"
 #include "resource.h"
 #include "SettingsIni.h"
+#include "SongSelectDialog.h"
 #include "TrackerSettings.h"
 #include "UpdateCheck.h"
 #include "WelcomeDialog.h"
@@ -1658,7 +1659,9 @@ BOOL CTrackApp::InitInstanceImpl(CMPTCommandLineInfo &cmdInfo)
 		for(const auto &filename : cmdInfo.m_fileNames)
 		{
 			cmdInfo.m_strFileName = filename.ToCString();
+			SongSelectDialog::cancelled = false;
 			shellSuccess |= ProcessShellCommand(cmdInfo) != FALSE;
+			shellSuccess |= SongSelectDialog::cancelled;  // отказ от выбора мелодии — не ошибка, трекер остаётся открытым
 		}
 	}
 	if(!shellSuccess)

@@ -1743,6 +1743,7 @@
     <ClCompile Include="..\..\include\emu2413\emu2413.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs><ForcedIncludeFiles></ForcedIncludeFiles></ClCompile>
     <ClCompile Include="..\..\soundlib\Load_vgm.cpp" />
     <ClCompile Include="..\..\soundlib\Load_2sf.cpp" />
+    <ClCompile Include="..\..\soundlib\Load_gbs.cpp" />
     <ClCompile Include="..\..\soundlib\Load_spc.cpp" />
     <ClCompile Include="..\..\soundlib\Load_ftm.cpp" />
     <ClCompile Include="..\..\soundlib\Load_gdm.cpp" />

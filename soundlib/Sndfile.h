@@ -1142,6 +1142,7 @@ public:
 	static ProbeResult ProbeFileHeaderVGM(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeaderPT2(MemoryFileReader file, const uint64 *pfilesize);
 	static ProbeResult ProbeFileHeader2SF(MemoryFileReader file, const uint64 *pfilesize);
+	static ProbeResult ProbeFileHeaderGBS(MemoryFileReader file, const uint64 *pfilesize);
 #ifdef MPT_WITH_LAZYUSF2
 	static ProbeResult ProbeFileHeaderUSF(MemoryFileReader file, const uint64 *pfilesize);
 #endif
@@ -1226,6 +1227,8 @@ public:
 	bool ReadPT2(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadPT2Structure(const std::vector<uint8> &data, ModLoadingFlags loadFlags);
 	bool Read2SF(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
+	bool ReadGBS(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
+	uint8 m_importSong = 0;  // какую мелодию взять из файла, где их много (.gbs), с единицы; 0 — первую по заголовку
 #ifdef MPT_WITH_LAZYUSF2
 	bool ReadUSF(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 #endif

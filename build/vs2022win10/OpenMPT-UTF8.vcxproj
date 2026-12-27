@@ -1734,6 +1734,7 @@
     <ClInclude Include="..\..\mptrack\CleanupSong.h" />
     <ClInclude Include="..\..\mptrack\Clipboard.h" />
     <ClInclude Include="..\..\mptrack\CloseMainDialog.h" />
+    <ClInclude Include="..\..\mptrack\SongSelectDialog.h" />
     <ClInclude Include="..\..\mptrack\ColorConfigDlg.h" />
     <ClInclude Include="..\..\mptrack\ColorPickerButton.h" />
     <ClInclude Include="..\..\mptrack\ColorPickerDlg.h" />
@@ -2206,6 +2207,7 @@
     <ClCompile Include="..\..\mptrack\Lang.cpp" />
     <ClCompile Include="..\..\mptrack\CleanupSong.cpp" />
     <ClCompile Include="..\..\mptrack\CloseMainDialog.cpp" />
+    <ClCompile Include="..\..\mptrack\SongSelectDialog.cpp" />
     <ClCompile Include="..\..\mptrack\ColorConfigDlg.cpp" />
     <ClCompile Include="..\..\mptrack\ColorPickerButton.cpp" />
     <ClCompile Include="..\..\mptrack\ColorPickerDlg.cpp" />
@@ -2345,6 +2347,7 @@
     <ClCompile Include="..\..\include\emu2413\emu2413.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs><ForcedIncludeFiles></ForcedIncludeFiles></ClCompile>
     <ClCompile Include="..\..\soundlib\Load_vgm.cpp" />
     <ClCompile Include="..\..\soundlib\Load_2sf.cpp" />
+    <ClCompile Include="..\..\soundlib\Load_gbs.cpp" />
     <ClCompile Include="..\..\soundlib\Load_spc.cpp" />
     <ClCompile Include="..\..\soundlib\Load_ftm.cpp" />
     <ClCompile Include="..\..\soundlib\Load_gdm.cpp" />

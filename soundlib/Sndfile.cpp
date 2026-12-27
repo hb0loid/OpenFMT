@@ -307,6 +307,7 @@ static constexpr FileFormatLoader ModuleFormatLoaders[] =
 	MPT_DECLARE_FORMAT(DefleMask),
 	MPT_DECLARE_FORMAT(VGM),
 	MPT_DECLARE_FORMAT(2SF),
+	MPT_DECLARE_FORMAT(GBS),
 #ifdef MPT_WITH_LAZYUSF2
 	MPT_DECLARE_FORMAT(USF),
 #endif

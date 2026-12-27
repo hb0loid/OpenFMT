@@ -8084,3 +8084,15 @@ Modified songs were saved there too. Check that they are intact.
 	As músicas modificadas também foram salvas lá. Verifique se estão intactas.
 Open Folder
 	Abrir pasta
+Choose Songs
+	Escolher músicas
+{} contains {} songs. Select the ones to open:
+	{} contém {} músicas. Selecione as que deseja abrir:
+Length
+	Duração
+no sound
+	sem som
+Song {} of this file has no sound.
+	A música {} deste arquivo não tem som.
+Yes
+	Sim

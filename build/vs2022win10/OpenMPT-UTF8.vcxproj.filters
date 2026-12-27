@@ -639,6 +639,9 @@
     <ClInclude Include="..\..\mptrack\CloseMainDialog.h">
       <Filter>mptrack</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\mptrack\SongSelectDialog.h">
+      <Filter>mptrack</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\mptrack\ColorConfigDlg.h">
       <Filter>mptrack</Filter>
     </ClInclude>
@@ -2031,6 +2034,9 @@
       <Filter>mptrack</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\CloseMainDialog.cpp">
+      <Filter>mptrack</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\mptrack\SongSelectDialog.cpp">
       <Filter>mptrack</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\ColorConfigDlg.cpp">

@@ -8239,3 +8239,15 @@ Modified songs were saved there too. Check that they are intact.
 	Изменённые песни сохранены там же. Проверьте, что они целы.
 Open Folder
 	Открыть папку
+Choose Songs
+	Выбор мелодий
+{} contains {} songs. Select the ones to open:
+	Мелодий в файле {}: {}. Выберите, какие открыть:
+Length
+	Длина
+no sound
+	без звука
+Song {} of this file has no sound.
+	Мелодия {} в этом файле без звука.
+Yes
+	Да
