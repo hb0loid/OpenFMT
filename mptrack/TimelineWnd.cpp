@@ -2445,6 +2445,11 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			return ChangeTarget();
 		if(HoldButton().PtInRect(point))
 			return ToggleHold();
+		if(DrawButton().PtInRect(point))
+		{
+			m_drawMode = !m_drawMode;
+			return Redraw();
+		}
 		if(part->target.type == Timeline::TargetType::Tempo && RangeButton().PtInRect(point))
 			return EditRange();
 		if(!GraphArea().PtInRect(point))
@@ -2456,6 +2461,15 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 				m_points.clear();
 			StartDrag(Drag::PointSelect, point);
 			return Redraw();
+		}
+		if(m_drawMode)
+		{
+			if(!EnsureFormat())
+				return;
+			m_points.clear();
+			m_stroke.clear();
+			StartDrag(Drag::PointDraw, point);
+			return DrawPoints(point);
 		}
 		if(at >= 0)
 		{
@@ -2891,6 +2905,9 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 	case Drag::PointMove:
 		MovePoints(point);
 		break;
+	case Drag::PointDraw:
+		DrawPoints(point);
+		break;
 	case Drag::PointCurve:
 		Live([&](Timeline::Data &data)
 		{
@@ -2977,6 +2994,8 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 	const Drag drag = std::exchange(m_drag, Drag::None);
 	ReleaseCapture();
 	PreviewOff();
+	if(drag == Drag::PointDraw)
+		FinishDrawing();
 	if(drag == Drag::Seek)
 		SeekTo(CursorBeat(point.x), true);
 	if(drag == Drag::LoopNew || drag == Drag::LoopFrom || drag == Drag::LoopTo || drag == Drag::LoopMove)
@@ -3008,6 +3027,8 @@ void CTimelineWnd::OnCaptureChanged(CWnd *wnd)
 {
 	if(wnd != this && m_drag != Drag::None)
 	{
+		if(m_drag == Drag::PointDraw)
+			FinishDrawing();
 		m_drag = Drag::None;
 		m_loopDragged = false;
 		PreviewOff();
@@ -3066,7 +3087,7 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 		return EditPattern(*CurrentPart());
 	if(IsAudio() && AudioDragAt(point) == Drag::ClipVolume)
 		return EditLevel();
-	if(IsGraph() && GraphArea().PtInRect(point) && !(flags & (MK_CONTROL | MK_SHIFT)))
+	if(IsGraph() && !m_drawMode && GraphArea().PtInRect(point) && !(flags & (MK_CONTROL | MK_SHIFT)))
 	{
 		// Двойной щелчок: точка — точное значение, ручка изгиба — снова прямая.
 		if(const int at = PointAt(point); at >= 0)
@@ -3208,7 +3229,9 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 			cursor = IDC_SIZEWE;
 	} else if(IsGraph())
 	{
-		if(PointAt(point) >= 0)
+		if(m_drawMode && GraphArea().PtInRect(point))
+			cursor = IDC_CROSS;
+		else if(PointAt(point) >= 0)
 			cursor = IDC_SIZEALL;
 		else if(CurveAt(point) >= 0)
 			cursor = IDC_SIZENS;
@@ -3819,7 +3842,7 @@ bool CTimelineWnd::OnKey(UINT key)
 		}
 		return true;
 	case 'D': ToggleDrums(); return true;
-	case 'P': m_pitchMode = !m_pitchMode; Redraw(); return true;
+	case 'P': (IsGraph() ? m_drawMode : m_pitchMode) ^= true; Redraw(); return true;
 	case 'G': m_ghosts = !m_ghosts; Redraw(); return true;
 	case 'Q': m_notes.empty() ? ToggleLoop() : Quantize(); return true;
 	case 'I': LoopEdge(true); return true;
@@ -3941,9 +3964,10 @@ BOOL CTimelineWnd::PreTranslateMessage(MSG *msg)
 using Timeline::TargetType;
 
 CRect CTimelineWnd::GraphArea() const { CRect r = NoteArea(); r.bottom = VolumeArea().bottom; return r; }
-CRect CTimelineWnd::HoldButton() const { return GraphButton(0); }
-CRect CTimelineWnd::RangeButton() const { return GraphButton(1); }
-CRect CTimelineWnd::GraphButton(size_t index) const { return EditorButton({{_T("Hold")}, {_T("888 - 888 BPM")}}, index); }
+CRect CTimelineWnd::DrawButton() const { return GraphButton(0); }
+CRect CTimelineWnd::HoldButton() const { return GraphButton(1); }
+CRect CTimelineWnd::RangeButton() const { return GraphButton(2); }
+CRect CTimelineWnd::GraphButton(size_t index) const { return EditorButton({{_T("Draw")}, {_T("Hold")}, {_T("888 - 888 BPM")}}, index); }
 
 
 // Кнопки после названия стоят в ряд. Ширина — по самой длинной надписи: соседние не прыгают вслед
@@ -4186,6 +4210,151 @@ void CTimelineWnd::AddPoint(CPoint point)
 }
 
 
+////////////////////////////////////////////////////////////////////////////////
+// Рисование от руки
+
+// Линия за мышью. Движение назад перерисовывает то, над чем прошло; с Shift — прямая от начала.
+void CTimelineWnd::DrawPoints(CPoint point)
+{
+	Timeline::Point now;
+	now.time = std::max(int32(0), Round(XNote(point.x), 1));
+	now.value = static_cast<float>(YValue(point.y));
+	const bool straight = Key(VK_SHIFT);
+	if(m_stroke.empty())
+		m_strokeFrom = m_strokeLast = now;
+	else if(straight)
+		m_strokeLast = m_strokeFrom;
+	if(straight)
+		m_stroke.clear();
+	const int32 low = std::min(m_strokeLast.time, now.time), high = std::max(m_strokeLast.time, now.time);
+	m_stroke.erase(std::remove_if(m_stroke.begin(), m_stroke.end(), [&](const auto &p) { return p.time >= low && p.time <= high; }), m_stroke.end());
+	const auto at = std::lower_bound(m_stroke.begin(), m_stroke.end(), low, [](const auto &p, int32 t) { return p.time < t; });
+	std::vector<Timeline::Point> added{now};
+	if(m_strokeLast.time != now.time)
+		added.insert(m_strokeLast.time < now.time ? added.begin() : added.end(), m_strokeLast);
+	m_stroke.insert(at, added.begin(), added.end());
+	m_strokeLast = now;
+	const uint16 index = m_before.clips[m_currentBefore].part;
+	Live([&](Timeline::Data &data)
+	{
+		data.parts[index].points = DrawnPoints(m_before.parts[index], false);
+		GrowPart(data, index, Round(BeatsPerBar() * Beat, 1));
+	});
+}
+
+
+void CTimelineWnd::FinishDrawing()
+{
+	if(m_stroke.empty() || m_currentBefore < 0 || m_currentBefore >= static_cast<int>(m_before.clips.size()))
+		return;
+	const uint16 index = m_before.clips[m_currentBefore].part;
+	Live([&](Timeline::Data &data)
+	{
+		data.parts[index].points = DrawnPoints(m_before.parts[index], true);
+		GrowPart(data, index, Round(BeatsPerBar() * Beat, 1));
+	});
+	m_stroke.clear();
+}
+
+
+// Прежний граф, в котором место под нарисованным заменено. По краям остаётся то, что было.
+std::vector<Timeline::Point> CTimelineWnd::DrawnPoints(const Timeline::Part &part, bool simple) const
+{
+	const auto &old = part.points;
+	const int32 from = m_stroke.front().time, to = m_stroke.back().time;
+	const auto first = std::lower_bound(old.begin(), old.end(), from, [](const auto &p, int32 t) { return p.time < t; });
+	const auto last = std::upper_bound(old.begin(), old.end(), to, [](int32 t, const auto &p) { return t < p.time; });
+	// Отрезок прежней линии. Изогнутый половиной той же дуги не заменить — он идёт несколькими прямыми.
+	const auto piece = [&](const Timeline::Point &a, int32 begin, int32 end)
+	{
+		std::vector<Timeline::Point> line;
+		const int steps = a.curve != 0.0f ? std::clamp(NoteX(end) - NoteX(begin), 1, 500) : 1;
+		for(int i = 0; i <= steps; i++)
+		{
+			Timeline::Point p;
+			p.time = begin + static_cast<int32>(static_cast<int64>(end - begin) * i / steps);
+			p.value = part.Value(p.time, p.time == end);
+			line.push_back(p);
+		}
+		return Simplify(line, 1.0);
+	};
+	// Почти попал в прежнюю линию — она продолжается без ступеньки.
+	const auto apart = [&](float a, float b) { return std::abs(ValueY(a) - ValueY(b)) > S(6); };
+
+	std::vector<Timeline::Point> result(old.begin(), first);
+	if(first != old.begin() && !result.back().hold && result.back().time < from)
+	{
+		auto left = piece(result.back(), result.back().time, from);
+		if(!apart(left.back().value, m_stroke.front().value))
+			left.pop_back();
+		result.pop_back();
+		result.insert(result.end(), left.begin(), left.end());
+	}
+	const auto drawn = simple ? Simplify(m_stroke, 1.5) : m_stroke;
+	result.insert(result.end(), drawn.begin(), drawn.end());
+	if(last != old.end())
+	{
+		// Нарисовали левее всего графа: до его начала держалось первое значение.
+		const Timeline::Point before = last != old.begin() ? *(last - 1) : Timeline::Point{0, last->value};
+		if(before.hold)
+		{
+			Timeline::Point p = before;
+			p.time = to;
+			result.push_back(p);
+		} else
+		{
+			auto right = piece(before, to, last->time);
+			right.pop_back();
+			if(!right.empty() && !apart(right.front().value, m_stroke.back().value))
+				right.erase(right.begin());
+			result.insert(result.end(), right.begin(), right.end());
+		}
+	}
+	result.insert(result.end(), last, old.end());
+	return result;
+}
+
+
+// Дуглас — Пекер по экрану: остаются точки, без которых линия сдвинулась бы заметнее, чем на tolerance.
+std::vector<Timeline::Point> CTimelineWnd::Simplify(const std::vector<Timeline::Point> &line, double tolerance) const
+{
+	if(line.size() < 3)
+		return line;
+	const double limit = tolerance * S(100) / 100.0;
+	const auto x = [&](const Timeline::Point &p) { return p.time / Beat * m_notePxPerBeat; };
+	std::vector<bool> keep(line.size(), false);
+	keep.front() = keep.back() = true;
+	std::vector<std::pair<size_t, size_t>> todo{{0, line.size() - 1}};
+	while(!todo.empty())
+	{
+		const auto [from, to] = todo.back();
+		todo.pop_back();
+		const double ax = x(line[from]), ay = ExactY(line[from].value), bx = x(line[to]) - ax, by = ExactY(line[to].value) - ay, length = std::hypot(bx, by);
+		double most = limit;
+		size_t split = 0;
+		for(size_t i = from + 1; i < to; i++)
+		{
+			const double px = x(line[i]) - ax, py = ExactY(line[i].value) - ay, off = length > 0 ? std::abs(px * by - py * bx) / length : std::hypot(px, py);
+			if(off > most)
+			{
+				most = off;
+				split = i;
+			}
+		}
+		if(!split)
+			continue;
+		keep[split] = true;
+		todo.push_back({from, split});
+		todo.push_back({split, to});
+	}
+	std::vector<Timeline::Point> result;
+	for(size_t i = 0; i < line.size(); i++)
+		if(keep[i])
+			result.push_back(line[i]);
+	return result;
+}
+
+
 // Точки не перескакивают через невыбранных соседей: порядок остаётся тем же.
 static int32 LimitPointMove(const std::vector<Timeline::Point> &points, const std::set<size_t> &selected, int32 dx)
 {
@@ -4321,6 +4490,7 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 	Fill(dc, name, Button);
 	dc.FillSolidRect(name.left, name.top + 1, S(4), name.Height() - 2, color);
 	DrawName(dc, TargetName(part.target), CRect(name.left + S(10), name.top, name.right - S(4), name.bottom), TargetExists(part.target) ? Text : RGB(222, 110, 98));
+	button(DrawButton(), _T("Draw"), m_drawMode, true);
 	button(hold, _T("Hold"), !m_points.empty() && *m_points.begin() < part.points.size() && part.points[*m_points.begin()].hold, !m_points.empty());
 	CRect hint = bar;
 	hint.left = hold.right + S(12);
@@ -4332,7 +4502,7 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 		hint.left = range.right + S(12);
 	}
 	hint.right -= S(8);
-	DrawHint(dc, _T("Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select."), hint, Dim);
+	DrawHint(dc, m_drawMode ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select."), hint, Dim);
 	dc.FillSolidRect(CRect(EditorLeft(), ruler.top, area.right, ruler.bottom), Panel);
 	dc.FillSolidRect(CRect(EditorLeft(), area.top, area.left, area.bottom), Panel);
 	dc.FillSolidRect(area, RGB(29, 31, 37));
@@ -4377,7 +4547,10 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 		dc.Polyline(line.data(), static_cast<int>(line.size()));
 		dc.SelectObject(old);
 	}
-	for(size_t i = 0; i + 1 < part.points.size(); i++)
+	// Пока линия рисуется, точек на ней слишком много.
+	if(m_drag == Drag::PointDraw)
+		return;
+	for(size_t i = 0; i + 1 < part.points.size() && !m_drawMode; i++)
 	{
 		const auto &a = part.points[i], &b = part.points[i + 1];
 		if(a.hold || a.value == b.value || NoteX(b.time) - NoteX(a.time) < S(24))
