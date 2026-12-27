@@ -231,6 +231,21 @@ def generate(mode, env):
     return path
 
 
+def without_headers(ninja, path):
+    """Объектные файлы, у которых ninja не знает заголовков: такие не пересобираются, когда заголовок меняется,
+    и части программы расходятся в устройстве классов. Бывает, когда cl ответил не на том языке, что при пробе."""
+    text = subprocess.run([ninja, '-f', path, '-t', 'deps'], cwd=ROOT, capture_output=True).stdout.decode('utf-8', 'replace')
+    source = dict(re.findall(r'^build (\S+): cc (\S+)', open(path, encoding='utf-8', errors='replace').read(), re.M))
+    key = lambda name: name.replace('$:', ':').replace('\\', '/').lower()
+    source = {key(o): s.replace('$:', ':') for o, s in source.items()}
+    bad = []
+    for name in re.findall(r'^(.+?): #deps 0,', text, re.M):
+        src = source.get(key(name))
+        if src and os.path.exists(name) and re.search(rb'^[ \t]*#[ \t]*include[ \t]*"', open(os.path.join(ROOT, src), 'rb').read(), re.M):
+            bad.append(name)
+    return bad
+
+
 def main():
     args = sys.argv[1:]
     mode = args.pop(0) if args and args[0] in ('mfc', 'win32', 'qt') else 'win32'
@@ -238,11 +253,18 @@ def main():
     env['VSLANG'] = '1033'
     path = generate(mode, env)
     ninja = os.path.join(VS, 'Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'CMake', 'Ninja', 'ninja.exe')
+    for name in without_headers(ninja, path):
+        os.remove(name)
     run = subprocess.Popen([ninja, '-f', path, '-j', os.environ.get('OPENFMT_JOBS', '12')] + args, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     for line in run.stdout:
         print(line.decode('cp866', 'replace').rstrip('\r\n'), flush=True)
-    sys.exit(run.wait())
+    code = run.wait()
+    bad = without_headers(ninja, path)
+    if bad:
+        print(f'build.py: error C0: fatal: headers unknown for {len(bad)} objects, e.g. {bad[0]}')
+        code = code or 1
+    sys.exit(code)
 
 
 if __name__ == '__main__':
