@@ -887,6 +887,15 @@ void CTimelineWnd::MakeUnique()
 					data.parts.back().target.index = pat->second;
 			}
 			clip.part = it->second;
+			for(size_t k = 0; k < clip.takes.size(); k++)
+			{
+				if(k == clip.take || data.parts.size() >= Timeline::MaxParts)
+					continue;
+				const auto [other, fresh] = copies.emplace(clip.takes[k], static_cast<uint16>(data.parts.size()));
+				if(fresh)
+					data.parts.push_back(Timeline::Part(data.parts[clip.takes[k]]));
+				clip.takes[k] = other->second;
+			}
 		}
 	});
 	if(!patterns.empty())
@@ -977,16 +986,28 @@ void CTimelineWnd::StretchClip(Timeline::Data &data, size_t index, double ratio)
 			else
 				p.speed = std::clamp(static_cast<float>(p.speed / ratio), 1.0f / 32, 32.0f);
 		});
-	auto &part = data.parts[own];
-	part.length = scale(part.length);
-	for(auto &note : part.notes)
+	const auto stretch = [&](Timeline::Part &part)
 	{
-		note.start = note.start ? scale(note.start) : 0;
-		note.length = scale(note.length);
-	}
-	for(auto &point : part.points)
-		point.time = point.time ? scale(point.time) : 0;
+		part.length = scale(part.length);
+		for(auto &note : part.notes)
+		{
+			note.start = note.start ? scale(note.start) : 0;
+			note.length = scale(note.length);
+		}
+		for(auto &point : part.points)
+			point.time = point.time ? scale(point.time) : 0;
+	};
+	stretch(data.parts[own]);
 	auto &clip = data.clips[index];
+	for(size_t k = 0; k < clip.takes.size(); k++)
+	{
+		if(k == clip.take || data.parts.size() >= Timeline::MaxParts)
+			continue;
+		Timeline::Part part = data.parts[clip.takes[k]];
+		stretch(part);
+		clip.takes[k] = static_cast<uint16>(data.parts.size());
+		data.parts.push_back(std::move(part));
+	}
 	clip.length = scale(clip.length);
 	clip.offset = clip.offset ? scale(clip.offset) : 0;
 }
@@ -999,7 +1020,10 @@ void CTimelineWnd::Stretch(double factor)
 	{
 		std::set<uint16> parts;
 		for(size_t i : m_clips)
+		{
 			parts.insert(data.clips[i].part);
+			parts.insert(data.clips[i].takes.begin(), data.clips[i].takes.end());
+		}
 		for(uint16 index : parts)
 		{
 			auto &part = data.parts[index];
@@ -1049,10 +1073,18 @@ void CTimelineWnd::SetInstrument(INSTRUMENTINDEX ins)
 	};
 	Change([&](Timeline::Data &data)
 	{
+		std::set<uint16> parts;
+		const auto add = [&](const Timeline::Clip &clip)
+		{
+			parts.insert(clip.part);
+			parts.insert(clip.takes.begin(), clip.takes.end());
+		};
 		for(size_t i : m_clips)
-			change(data.parts[data.clips[i].part]);
+			add(data.clips[i]);
 		if(m_current >= 0)
-			change(data.parts[data.clips[m_current].part]);
+			add(data.clips[m_current]);
+		for(uint16 part : parts)
+			change(data.parts[part]);
 	});
 	m_pen = ins;
 }
@@ -1178,19 +1210,24 @@ void CTimelineWnd::Paste()
 			for(auto clip : m_clipClipboard)
 			{
 				// Партия ещё есть — вставляем связанную копию, иначе возвращаем саму партию.
-				const auto &source = m_partClipboard[clip.part];
-				if(auto it = parts.find(clip.part); it != parts.end())
+				const auto place = [&](uint16 &part)
 				{
-					clip.part = it->second;
-				} else
-				{
+					const auto &source = m_partClipboard[part];
+					if(auto it = parts.find(part); it != parts.end())
+					{
+						part = it->second;
+						return;
+					}
 					const auto found = std::find(data.parts.begin(), data.parts.end(), source);
 					const auto index = static_cast<uint16>(std::distance(data.parts.begin(), found));
-					parts[clip.part] = index;
+					parts[part] = index;
 					if(found == data.parts.end())
 						data.parts.push_back(source);
-					clip.part = index;
-				}
+					part = index;
+				};
+				place(clip.part);
+				for(uint16 &take : clip.takes)
+					place(take);
 				clip.start += to - first;
 				last[clip.track] = std::max(last[clip.track], clip.start + clip.length);
 				EnsureTracks(data, clip.track + 1);
@@ -1454,6 +1491,7 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 		FollowKeys(cursor);
 		StopRecording();
 	}
+	RecordKnobs(cursor);
 	if(cursor == m_cursor)
 		return 0;
 	FollowKeys(cursor);
@@ -1981,6 +2019,8 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				name.Insert(0, _T("\x2190 "));
 			if(c.mute)
 				name.Insert(0, _T("\x00D7 "));
+			if(!c.takes.empty())
+				name.AppendFormat(_T("  [%d/%d]"), c.take + 1, static_cast<int>(c.takes.size()));
 			if(links > 1)
 				name.AppendFormat(_T("  (x%d)"), static_cast<int>(links));
 			if(const float ready = part.IsAudio() ? m_doc.GetSoundFile().TimelineRenderProgress(c) : -1.0f; ready >= 0 && ready < 1)
@@ -3008,6 +3048,8 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 	PreviewOff();
 	if(drag == Drag::PointDraw)
 		FinishDrawing();
+	if(drag == Drag::TrackVolume || drag == Drag::TrackPan)
+		FinishTrackKnob();
 	if(drag == Drag::Seek)
 		SeekTo(CursorBeat(point.x), true);
 	if(drag == Drag::LoopNew || drag == Drag::LoopFrom || drag == Drag::LoopTo || drag == Drag::LoopMove)
@@ -3041,6 +3083,8 @@ void CTimelineWnd::OnCaptureChanged(CWnd *wnd)
 	{
 		if(m_drag == Drag::PointDraw)
 			FinishDrawing();
+		if(m_drag == Drag::TrackVolume || m_drag == Drag::TrackPan)
+			FinishTrackKnob();
 		m_drag = Drag::None;
 		m_loopDragged = false;
 		PreviewOff();
@@ -3343,7 +3387,20 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	select.AppendMenu(MF_STRING, 32, _T("From Here on All &Tracks"));
 	select.AppendMenu(MF_STRING | (linked ? 0 : MF_GRAYED), 33, _T("&Linked Copies"));
 	menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(select.Detach()), _T("Sele&ct"));
-	menu.AppendMenu(MF_STRING | (linked ? 0 : MF_GRAYED), 2, _T("&Make Unique"));
+	// Общими у копий бывают и дубли, которые сейчас не звучат.
+	const auto &takes = data.clips[index].takes;
+	const bool shared = std::any_of(data.clips.begin(), data.clips.end(), [&](const auto &c)
+	{
+		return &c != &data.clips[index] && std::any_of(takes.begin(), takes.end(), [&](uint16 t) { return c.part == t || std::find(c.takes.begin(), c.takes.end(), t) != c.takes.end(); });
+	});
+	menu.AppendMenu(MF_STRING | (linked || shared ? 0 : MF_GRAYED), 2, _T("&Make Unique"));
+	if(CanTake(index))
+	{
+		CMenu list;
+		list.CreatePopupMenu();
+		AppendTakes(list, data.clips[index]);
+		menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(list.Detach()), _T("Ta&kes"));
+	}
 	menu.AppendMenu(MF_STRING, 3, _T("&Split Here"));
 	menu.AppendMenu(MF_STRING, 11, _T("Split at Cursor\tS"));
 	menu.AppendMenu(MF_STRING, 28, _T("Split All Tracks at Cursor\tShift+S"));
@@ -3391,8 +3448,14 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	menu.AppendMenu(MF_STRING, 19, _T("Delete and &Close the Gap\tShift+Del"));
 	const CPoint at = ScreenPos(point);
 	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
+	if(id >= TakeItems)
+		return SelectTake(id - TakeItems);
 	switch(id)
 	{
+	case 41: NewTake(false); break;
+	case 42: NewTake(true); break;
+	case 43: DropTakes(false); break;
+	case 44: DropTakes(true); break;
 	case 1: DuplicateClips(); break;
 	case 2: MakeUnique(); break;
 	case 3: SplitClips(m_clips, Round(XBeat(point.x) * Beat, SnapClip())); break;
@@ -3831,6 +3894,7 @@ bool CTimelineWnd::OnKey(UINT key)
 		shift ? ZoomToSelection() : ZoomToFit(OverEditor());
 		return true;
 	case 'U': MuteClips(); return true;
+	case 'T': SelectTake(0, shift ? -1 : 1); return true;
 	case 'R': m_ripple = !m_ripple; Redraw(); return true;
 	case 'J': GlueClips(); return true;
 	case 'S':

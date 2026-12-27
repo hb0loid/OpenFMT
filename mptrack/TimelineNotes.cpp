@@ -203,7 +203,7 @@ void CTimelineWnd::LayoutTools()
 		text.AppendFormat(_T("Beat/%d"), Timeline::TicksPerBeat / m_snap);
 	add(ToolPlay, {}, _T("Play or pause (Space)"), m_playing || m_countShown > 0, 36);
 	add(ToolStop, {}, _T("Stop"), false, 32);
-	add(ToolRecord, {}, _T("Record from the keyboard or MIDI (Ctrl+R). Right-click: count-in and options"), m_recording, 32);
+	add(ToolRecord, {}, _T("Record notes and knobs (Ctrl+R). Right-click: count-in and options"), m_recording, 32);
 	if(CanLoop())
 		add(ToolLoop, {}, _T("Loop playback: drag along the strip above the ruler to choose the part (Q)"), Loop().Exists() && Loop().on, 32);
 	add(ToolTime, {}, _T("Bar, beat and time"), false, 124);
@@ -991,6 +991,12 @@ void CTimelineWnd::DragTrackValue(CPoint point)
 		else
 			track.volume = static_cast<float>(std::round(at * Timeline::MaxTrackVolume * 100) / 100);
 	});
+	if(RecordsKnobs() && PlayBeat() >= 0)
+	{
+		const size_t track = m_dragFromTrack;
+		const float volume = track < m_before.tracks.size() ? m_before.tracks[track].volume : 1.0f, side = track < m_before.tracks.size() ? m_before.tracks[track].pan : 0.0f;
+		TouchKnob({pan ? Timeline::TargetType::TrackPan : Timeline::TargetType::TrackVolume, static_cast<uint16>(track)}, pan ? side : volume);
+	}
 }
 
 
@@ -1964,11 +1970,13 @@ void CTimelineWnd::Record()
 		// Песня уже играет: запись включается на ходу.
 		m_recording = true;
 		m_take = {};
+		StartKnobs();
 		ExtendSong(m_cursor);
 		return Redraw();
 	}
 	m_recording = true;
 	m_take = {};
+	StartKnobs();
 	ExtendSong(m_playFrom);
 	SeekTo(m_playFrom, true);
 	const int perBar = std::max(static_cast<int>(std::lround(BeatsPerBar())), 1);
@@ -1992,6 +2000,9 @@ void CTimelineWnd::StopRecording()
 	FollowKeys(-1);
 	m_recording = false;
 	m_take = {};
+	m_doc.CollectTouched(false);
+	if(m_drag == Drag::None)
+		FinishKnobs(true);
 	if(std::exchange(m_doc.GetSoundFile().m_timelineRecordEnd, 0) && BuildOrder())
 		Rebuild();
 	Redraw();
@@ -2023,6 +2034,8 @@ void CTimelineWnd::RecordMenu()
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | (settings.metronomeEnabled ? MF_CHECKED : 0), 4, _T("Metronome"));
 	menu.AppendMenu(MF_STRING | (settings.timelineReplaceNotes ? MF_CHECKED : 0), 5, _T("Replace Old Notes"));
+	menu.AppendMenu(MF_STRING | (settings.timelineRecordTakes ? MF_CHECKED : 0), 7, _T("Every Pass Is a New Take"));
+	menu.AppendMenu(MF_STRING | (settings.timelineRecordKnobs ? MF_CHECKED : 0), 8, _T("Record Knobs into Graphs"));
 	menu.AppendMenu(MF_STRING | (settings.timelineExtendSong ? MF_CHECKED : 0), 6, _T("Extend the Song While Recording"));
 	const CPoint at = ScreenPos(CPoint(ToolRect(ToolRecord).left, ToolRect(ToolRecord).bottom));
 	switch(const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this); id)
@@ -2032,7 +2045,15 @@ void CTimelineWnd::RecordMenu()
 		settings.metronomeEnabled = !settings.metronomeEnabled;
 		CMainFrame::GetMainFrame()->UpdateMetronomeSamples();
 		break;
-	case 5: settings.timelineReplaceNotes = !settings.timelineReplaceNotes; break;
+	case 5:
+		settings.timelineReplaceNotes = !settings.timelineReplaceNotes;
+		settings.timelineRecordTakes = false;
+		break;
+	case 7:
+		settings.timelineRecordTakes = !settings.timelineRecordTakes;
+		settings.timelineReplaceNotes = false;
+		break;
+	case 8: settings.timelineRecordKnobs = !settings.timelineRecordKnobs; break;
 	case 6: settings.timelineExtendSong = !settings.timelineExtendSong; break;
 	}
 }
@@ -2114,7 +2135,7 @@ bool CTimelineWnd::AddNote(int32 at, int32 length, const Held &key, bool live)
 			return false;
 	}
 	const auto &clip = Data().clips[m_current];
-	const uint16 index = clip.part;
+	uint16 index = clip.part;
 	const auto &part = Data().parts[index];
 	Timeline::Note note;
 	note.start = at - clip.start + clip.offset;
@@ -2126,7 +2147,8 @@ bool CTimelineWnd::AddNote(int32 at, int32 length, const Held &key, bool live)
 	note.slide = IsDrums() ? Timeline::Slide::None : m_newSlide;
 	if(part.instrument && part.instrument != key.instrument)
 		note.instrument = key.instrument;
-	const bool replace = live && TrackerSettings::Instance().timelineReplaceNotes;
+	const bool newTake = live && TrackerSettings::Instance().timelineRecordTakes && m_take.clips.insert(m_current).second && !part.notes.empty();
+	const bool replace = live && !TrackerSettings::Instance().timelineRecordTakes && TrackerSettings::Instance().timelineReplaceNotes;
 	if(live)
 	{
 		m_take.start = m_take.start < 0 ? at : std::min(m_take.start, at);
@@ -2136,6 +2158,8 @@ bool CTimelineWnd::AddNote(int32 at, int32 length, const Held &key, bool live)
 	const int32 repeat = at - note.start, from = std::max(m_take.start - repeat, 0), to = note.start + note.length;
 	Change([&](Timeline::Data &data)
 	{
+		if(newTake && AddTake(data, m_current, false))
+			index = data.clips[m_current].part;
 		auto &target = data.parts[index];
 		if(!target.instrument)
 			target.instrument = key.instrument;

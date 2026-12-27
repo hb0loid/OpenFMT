@@ -206,6 +206,8 @@ struct Part
 	int Previous(size_t index) const;
 	// Значение графа; before — сразу перед этим местом (у скачка оно другое).
 	float Value(double time, bool before = false) const;
+	// Заменяет граф на протяжении line, остальное остаётся как было.
+	void Overwrite(const std::vector<Point> &line);
 	static float Shape(double x, float curve);
 
 	bool operator==(const Part &o) const { return name == o.name && instrument == o.instrument && length == o.length && notes == o.notes && target == o.target && points == o.points && drums == o.drums && low == o.low && high == o.high && pitch == o.pitch && speed == o.speed; }
@@ -233,6 +235,7 @@ enum class FadeShape : uint8
 
 double FadeCurve(double x, FadeShape shape);
 
+inline constexpr size_t MaxTakes = 32;
 inline constexpr float MaxBoost = 1000.0f;
 
 // Сегмент на дорожке: окно в партию, которая повторяется по своей длине.
@@ -247,12 +250,14 @@ struct Clip
 	int32 fadeIn = 0, fadeOut = 0;   // тики
 	FadeShape inShape = FadeShape::Auto, outShape = FadeShape::Auto;  // и у фейда, и у наложения на этом краю
 	uint16 group = 0;                // сегменты одной группы редактор выделяет вместе; 0 — сам по себе
+	std::vector<uint16> takes;       // дубли: партии, из которых звучит одна; пусто — вариант единственный
+	uint8 take = 0;                  // какая из них part
 	bool mute = false;               // у любого вида: сегмент стоит на месте, но не звучит и ничем не управляет
 
 	// Громкость в этом месте с учётом фейдов.
 	float Gain(double time, const Crossfade &cross) const;
 
-	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset && source == o.source && volume == o.volume && boost == o.boost && fadeIn == o.fadeIn && fadeOut == o.fadeOut && inShape == o.inShape && outShape == o.outShape && group == o.group && mute == o.mute; }
+	bool operator==(const Clip &o) const { return part == o.part && track == o.track && start == o.start && length == o.length && offset == o.offset && source == o.source && volume == o.volume && boost == o.boost && fadeIn == o.fadeIn && fadeOut == o.fadeOut && inShape == o.inShape && outShape == o.outShape && group == o.group && takes == o.takes && take == o.take && mute == o.mute; }
 };
 
 struct Track
@@ -366,6 +371,10 @@ struct Data
 	// Дорожки с Mute не управляют ничем.
 	const Clip *GraphAt(const Target &target, double time) const;
 	float ClipValue(const Clip &clip, double time, bool before = false) const;
+	// Записывает движение в граф цели; time точек — тики песни. Графа нет — он появляется с начала песни, до движения в нём before.
+	void RecordGraph(const Target &target, float before, std::vector<Point> line, int32 bar);
+	// Граф начинается не с начала песни — до него ставит сегмент с этим значением.
+	void CoverStart(const Target &target, float value);
 	uint16 NewGroup() const;
 	// Копии — сегменты с этого номера — становятся своими группами.
 	void Regroup(size_t from);

@@ -221,7 +221,45 @@ protected:
 	{
 		int32 start = -1;                            // начало первой ноты этого прохода, тики песни
 		std::vector<std::pair<int32, Timeline::DrumRow>> notes;  // что в нём сыграно
+		std::set<int> clips;                         // сегменты, куда этот проход уже писал
 	};
+	// Ручка, которую крутят во время записи.
+	struct Knob
+	{
+		Timeline::Target target;
+		float before = 0, last = 0;                        // до движения и сейчас
+		std::vector<std::vector<Timeline::Point>> passes;  // тики песни; новый проход — песня вернулась назад
+		uint64 moved = 0, rest = 0;                        // когда двигали, мс
+		size_t restPass = 0;                               // и где это было
+		int32 restTime = 0;
+		Timeline::Point steady;                            // последнее место с тем же значением
+		uint64 changed = 0;
+		void End()
+		{
+			if(!passes.back().empty() && steady.time > passes.back().back().time)
+				passes.back().push_back(steady);
+		}
+	};
+	std::vector<Knob> m_knobs;
+	std::map<std::pair<PLUGINDEX, uint32>, float> m_knobStart;
+	bool RecordsKnobs() const;
+	void StartKnobs();
+	float KnobValue(const Timeline::Target &target) const;
+	Knob &TouchKnob(const Timeline::Target &target, float before);
+	bool MovedByGraph(const Timeline::Target &target, float value) const;
+	void RecordKnobs(double cursor);
+	void FinishKnobs(bool all);
+	void FinishTrackKnob();
+	void ReleaseKnob(const Knob &knob);
+	void ApplyKnob(Timeline::Data &data, const Knob &knob) const;
+
+	static constexpr int TakeItems = 100;
+	bool CanTake(size_t clip) const;
+	static bool AddTake(Timeline::Data &data, size_t index, bool copy);
+	void NewTake(bool copy);
+	void SelectTake(int take, int step = 0);
+	void DropTakes(bool others);
+	void AppendTakes(CMenu &menu, const Timeline::Clip &clip) const;
 	bool m_recording = false;
 	int m_countShown = 0;      // доля отсчёта на часах
 	Take m_take;

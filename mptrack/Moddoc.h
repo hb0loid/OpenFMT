@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <mutex>
 #include "openmpt/all/BuildSettings.hpp"
 
 #include "Sndfile.h"
@@ -456,7 +458,10 @@ public:
 	class CTimelineWnd *GetTimelineWnd() const { return m_timelineWnd; }
 	CTimelineWnd *TimelineIn(CWnd &parent);  // таймлайн песни переходит в это окно, при первом вызове создаётся
 	// Последний параметр, который крутили в окне плагина: его первым предлагают для графа.
-	void ParamTouched(PLUGINDEX slot, PlugParamIndex param) { m_touchedParam = (static_cast<uint64>(slot + 1u) << 32) | param; }
+	void ParamTouched(PLUGINDEX slot, PlugParamIndex param);
+	// Все параметры, которые крутили с прошлого раза: собираются, пока таймлайн их записывает.
+	void CollectTouched(bool on);
+	std::vector<std::pair<PLUGINDEX, PlugParamIndex>> TakeTouched();
 	std::pair<PLUGINDEX, PlugParamIndex> TouchedParam() const { const uint64 v = m_touchedParam; return v ? std::pair{static_cast<PLUGINDEX>((v >> 32) - 1), static_cast<PlugParamIndex>(v)} : std::pair{PLUGINDEX_INVALID, PlugParamIndex(0)}; }
 	afx_msg void OnViewTimeline();
 	mpt::ustring GetSaveExtension() const;
@@ -464,6 +469,9 @@ protected:
 	class CPianoRollWnd *m_pianoRoll = nullptr;
 	CTimelineWnd *m_timelineWnd = nullptr;
 	std::atomic<uint64> m_touchedParam{0};
+	std::mutex m_touchedMutex;
+	std::vector<std::pair<PLUGINDEX, PlugParamIndex>> m_touchedParams;
+	bool m_collectTouched = false;
 public:
 
 // Generated message map functions

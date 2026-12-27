@@ -704,6 +704,10 @@ public:
 	size_t UpdateTimelineChannels(bool rebuild);
 	void ClearTimelineChannels();
 	int32 m_timelineRecordEnd = 0;  // песня без паттернов на время записи длится хотя бы досюда
+	// Пока цель в руке, её граф не действует.
+	void HoldTimelineTarget(const Timeline::Target &target, bool hold);
+	// Такое значение цели сейчас и задаёт её граф.
+	bool IsTimelineGraphValue(const Timeline::Target &target, float value) const;
 	size_t m_timelineMissing = 0;  // каналов паттернов, которым не хватило места
 	bool NeedsFmt() const { return GetType() == MOD_TYPE_MPT && (m_timelineFile || !m_timeline.Empty()); }
 	void StopTimelineNotes();
@@ -806,6 +810,7 @@ protected:
 		float Middle() const { return (value + next) * 0.5f; }  // то, что стоит весь тик, — без опоздания на полтика
 	};
 	std::vector<TimelineGraph> m_timelineGraphs;
+	std::vector<Timeline::Target> m_timelineHeld;  // этим сейчас управляет рука: графы не мешают
 	// Что стояло у плагинов до графов.
 	struct TimelineBase
 	{

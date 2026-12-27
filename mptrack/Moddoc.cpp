@@ -3015,6 +3015,31 @@ CHANNELINDEX CModDoc::FindAvailableChannel() const
 }
 
 
+// Приходит из любого потока: окно плагина может жить в своём.
+void CModDoc::ParamTouched(PLUGINDEX slot, PlugParamIndex param)
+{
+	m_touchedParam = (static_cast<uint64>(slot + 1u) << 32) | param;
+	std::lock_guard lock(m_touchedMutex);
+	if(const std::pair item{slot, param}; m_collectTouched && std::find(m_touchedParams.begin(), m_touchedParams.end(), item) == m_touchedParams.end())
+		m_touchedParams.push_back(item);
+}
+
+
+void CModDoc::CollectTouched(bool on)
+{
+	std::lock_guard lock(m_touchedMutex);
+	m_collectTouched = on;
+	m_touchedParams.clear();
+}
+
+
+std::vector<std::pair<PLUGINDEX, PlugParamIndex>> CModDoc::TakeTouched()
+{
+	std::lock_guard lock(m_touchedMutex);
+	return std::exchange(m_touchedParams, {});
+}
+
+
 void CModDoc::RecordParamChange(PLUGINDEX plugSlot, PlugParamIndex paramIndex)
 {
 	::SendNotifyMessage(m_hWndFollow, WM_MOD_RECORDPARAM, plugSlot, paramIndex);

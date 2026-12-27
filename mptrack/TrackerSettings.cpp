@@ -322,6 +322,8 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 	, metronomeSampleBeat(conf, UL_("Pattern Editor"), UL_("MetronomeSampleBeat"), GetDefaultMetronomeSample())
 	, timelineCountIn(conf, UL_("Timeline"), UL_("CountIn"), 1)
 	, timelineReplaceNotes(conf, UL_("Timeline"), UL_("ReplaceNotes"), false)
+	, timelineRecordTakes(conf, UL_("Timeline"), UL_("RecordTakes"), false)
+	, timelineRecordKnobs(conf, UL_("Timeline"), UL_("RecordKnobs"), true)
 	, timelineExtendSong(conf, UL_("Timeline"), UL_("ExtendSong"), true)
 	// Sample Editor
 	, m_SampleUndoBufferSize(conf, UL_("Sample Editor"), UL_("UndoBufferSize"), SampleUndoBufferSize())

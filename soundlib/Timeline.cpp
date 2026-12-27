@@ -867,6 +867,221 @@ const Clip *Data::GraphAt(const Target &target, double time) const
 }
 
 
+// Точки, без которых линия сдвинулась бы заметнее, чем на tolerance.
+static std::vector<Point> Thin(const std::vector<Point> &line, float tolerance)
+{
+	if(line.size() < 3)
+		return line;
+	std::vector<bool> keep(line.size(), false);
+	keep.front() = keep.back() = true;
+	std::vector<std::pair<size_t, size_t>> todo{{0, line.size() - 1}};
+	while(!todo.empty())
+	{
+		const auto [from, to] = todo.back();
+		todo.pop_back();
+		const Point &a = line[from], &b = line[to];
+		const float slope = b.time > a.time ? (b.value - a.value) / (b.time - a.time) : 0.0f;
+		float most = tolerance;
+		size_t split = 0;
+		for(size_t i = from + 1; i < to; i++)
+		{
+			if(const float off = std::abs(a.value + slope * (line[i].time - a.time) - line[i].value); off > most)
+			{
+				most = off;
+				split = i;
+			}
+		}
+		if(!split)
+			continue;
+		keep[split] = true;
+		todo.push_back({from, split});
+		todo.push_back({split, to});
+	}
+	std::vector<Point> result;
+	for(size_t i = 0; i < line.size(); i++)
+		if(keep[i])
+			result.push_back(line[i]);
+	return result;
+}
+
+
+void Part::Overwrite(const std::vector<Point> &line)
+{
+	if(line.empty())
+		return;
+	const int32 from = line.front().time, to = line.back().time;
+	const auto at = [](int32 time, float value) { Point p; p.time = time; p.value = value; return p; };
+	// Изогнутый отрезок половиной той же дуги не заменить — он идёт несколькими прямыми.
+	const auto piece = [&](const Point &a, int32 begin, int32 end)
+	{
+		std::vector<Point> result;
+		const int steps = a.curve != 0.0f ? std::clamp(end - begin, 1, 64) : 1;
+		for(int i = 0; i <= steps; i++)
+		{
+			const int32 time = begin + static_cast<int32>(static_cast<int64>(end - begin) * i / steps);
+			result.push_back(at(time, Value(time, time == end)));
+		}
+		return result;
+	};
+	const auto first = std::lower_bound(points.begin(), points.end(), from, [](const Point &p, int32 t) { return p.time < t; });
+	const auto last = std::upper_bound(points.begin(), points.end(), to, [](int32 t, const Point &p) { return t < p.time; });
+	std::vector<Point> result(points.begin(), first);
+	if(first == points.begin())
+	{
+		if(!points.empty() && from > 0)
+			result.push_back(at(from, points.front().value));
+	} else if(!result.back().hold)
+	{
+		const auto left = piece(result.back(), result.back().time, from);
+		result.pop_back();
+		result.insert(result.end(), left.begin(), left.end());
+	}
+	const auto drawn = Thin(line, 0.008f);
+	result.insert(result.end(), drawn.begin(), drawn.end());
+	if(last != points.end())
+	{
+		const Point a = last != points.begin() ? *(last - 1) : at(0, last->value);
+		if(a.hold)
+		{
+			result.push_back(at(to, a.value));
+			result.back().hold = true;
+		} else
+		{
+			auto right = piece(a, to, last->time);
+			right.pop_back();
+			result.insert(result.end(), right.begin(), right.end());
+		}
+	}
+	result.insert(result.end(), last, points.end());
+	result.erase(std::unique(result.begin(), result.end(), [](const Point &a, const Point &b) { return a.time == b.time && a.value == b.value && a.hold == b.hold; }), result.end());
+	points = std::move(result);
+}
+
+
+void Data::RecordGraph(const Target &target, float before, std::vector<Point> line, int32 bar)
+{
+	const auto fits = [&](int32 length) { return static_cast<int32>((static_cast<int64>(length) + bar - 1) / bar * bar); };
+	bar = std::max(bar, int32(1));
+	while(!line.empty())
+	{
+		const int32 from = line.front().time;
+		const Clip *found = GraphAt(target, from);
+		// Дальше управляет уже следующий сегмент графа.
+		int32 limit = int32_max;
+		for(const Clip &clip : clips)
+			if(clip.start > from && parts[clip.part].target == target && !clip.mute && !IsMuted(clip.track))
+				limit = std::min(limit, clip.start);
+		int32 shift = 0;
+		uint16 index = 0;
+		bool grow = false;
+		if(found)
+		{
+			index = found->part;
+			const int32 length = parts[index].length, inside = from - found->start;
+			grow = found->offset == 0 && found->length == length;
+			if(!grow && inside >= found->length)
+			{
+				before = ClipValue(*found, from);
+				found = nullptr;
+			} else if(grow)
+			{
+				shift = found->start;
+			} else
+			{
+				const int32 repeat = (inside + found->offset) / length;
+				shift = found->start - found->offset + repeat * length;
+				limit = std::min({limit, found->start + found->length, shift + length});
+			}
+		}
+		if(!found)
+		{
+			if(parts.size() >= MaxParts || clips.size() >= MaxClips)
+				return;
+			Part part;
+			part.target = target;
+			Point point;
+			point.value = before;
+			part.points.push_back(point);
+			Clip clip;
+			// Раньше графа не было вовсе — новый идёт с начала песни; иначе сменяет кончившийся.
+			const bool fresh = !GraphAt(target, from);
+			clip.start = shift = fresh ? 0 : from;
+			part.length = clip.length = bar;
+			// Отдельная дорожка: первая пустая после занятых.
+			size_t track = 0;
+			for(const Clip &other : clips)
+				track = std::max<size_t>(track, other.track + 1);
+			if(!fresh)
+				track = GraphAt(target, from)->track;
+			else
+				while(track < tracks.size() && (tracks[track].plugin || tracks[track].nested || tracks[track].mute || !tracks[track].name.empty() || (target.IsTrack() && target.index == track)))
+					track++;
+			track = std::min(track, MaxTracks - 1);
+			if(track >= tracks.size())
+				tracks.resize(track + 1);
+			clip.track = static_cast<uint16>(track);
+			clip.part = index = static_cast<uint16>(parts.size());
+			parts.push_back(std::move(part));
+			clips.push_back(clip);
+			grow = true;
+		}
+		Part &part = parts[index];
+		// Что достаётся этому сегменту; на границе линия режется.
+		std::vector<Point> own;
+		size_t count = 0;
+		for(; count < line.size() && line[count].time < limit; count++)
+			own.push_back(line[count]);
+		if(count < line.size())
+		{
+			const Point &a = own.back(), &b = line[count];
+			Point cut = b;
+			cut.time = limit;
+			cut.value = a.value + (b.value - a.value) * (limit - a.time) / std::max(b.time - a.time, 1);
+			own.push_back(cut);
+			line.erase(line.begin(), line.begin() + count);
+			if(line.front().time > limit)
+				line.insert(line.begin(), cut);
+		} else
+		{
+			line.clear();
+		}
+		for(Point &p : own)
+			p.time = std::max(p.time - shift, int32(0));
+		part.Overwrite(own);
+		if(const int32 end = own.back().time; grow && end > part.length)
+		{
+			const int32 length = std::min(fits(end), limit == int32_max ? int32_max : std::max(limit - shift, end));
+			for(Clip &clip : clips)
+				if(clip.part == index && clip.offset == 0 && clip.length == part.length)
+					clip.length = length;
+			part.length = length;
+		}
+	}
+}
+
+
+void Data::CoverStart(const Target &target, float value)
+{
+	const Clip *first = nullptr;
+	for(const Clip &clip : clips)
+		if(parts[clip.part].target == target && !clip.mute && !IsMuted(clip.track) && (!first || clip.start < first->start))
+			first = &clip;
+	if(!first || first->start <= 0 || parts.size() >= MaxParts || clips.size() >= MaxClips)
+		return;
+	Part part;
+	part.target = target;
+	Point point;
+	point.value = value;
+	part.points.push_back(point);
+	Clip clip;
+	clip.track = first->track;
+	clip.length = part.length = first->start;
+	clip.part = static_cast<uint16>(parts.size());
+	parts.push_back(std::move(part));
+	clips.push_back(clip);
+}
+
+
 void Data::RemapInstruments(const std::vector<INSTRUMENTINDEX> &newIndex)
 {
 	RemapTargets(&Target::IsInstrument, [&](uint16 index) { return index >= newIndex.size() ? static_cast<int>(index) : newIndex[index] ? static_cast<int>(newIndex[index]) : -1; });
@@ -916,6 +1131,36 @@ void Data::Normalize()
 	std::vector<bool> used(parts.size(), false);
 	for(const Clip &clip : clips)
 		used[clip.part] = true;
+	// Дубли бывают только у нот. Все они одной длины, иначе при выборе другого сегмент начал бы повторяться.
+	const auto playing = used;
+	for(Clip &clip : clips)
+	{
+		if(clip.takes.empty())
+			continue;
+		if(clip.take < clip.takes.size())
+			clip.takes[clip.take] = clip.part;
+		std::vector<uint16> takes;
+		uint8 take = 0;
+		for(size_t i = 0; i < clip.takes.size() && takes.size() < MaxTakes; i++)
+		{
+			const uint16 part = clip.takes[i];
+			if(part >= parts.size() || parts[part].target.type != TargetType::Notes || std::find(takes.begin(), takes.end(), part) != takes.end())
+				continue;
+			if(part == clip.part)
+				take = static_cast<uint8>(takes.size());
+			takes.push_back(part);
+		}
+		if(takes.size() < 2 || std::find(takes.begin(), takes.end(), clip.part) == takes.end())
+			takes.clear();
+		clip.take = takes.empty() ? uint8(0) : take;
+		clip.takes = std::move(takes);
+		for(uint16 part : clip.takes)
+		{
+			used[part] = true;
+			if(!playing[part])
+				parts[part].length = parts[clip.part].length;
+		}
+	}
 	std::vector<uint16> remap(parts.size(), 0);
 	size_t count = 0;
 	for(size_t i = 0; i < parts.size(); i++)
@@ -1000,6 +1245,8 @@ void Data::Normalize()
 	for(Clip &clip : clips)
 	{
 		clip.part = remap[clip.part];
+		for(uint16 &take : clip.takes)
+			take = remap[take];
 		clip.offset = ((clip.offset % parts[clip.part].length) + parts[clip.part].length) % parts[clip.part].length;
 		if(parts[clip.part].IsAudio())
 		{
@@ -1191,23 +1438,30 @@ void Write(std::ostream &f, const Data &data)
 		mpt::IO::WriteIntLE<int32>(r, clip.offset);
 		// Поля идут по порядку, и последние есть только там, где они нужны.
 		const bool shapes = clip.inShape != FadeShape::Auto || clip.outShape != FadeShape::Auto;
-		if(data.parts[clip.part].IsAudio() || clip.group || clip.mute)
+		if(data.parts[clip.part].IsAudio() || clip.group || clip.mute || !clip.takes.empty())
 		{
 			mpt::IO::WriteIntLE<uint32>(r, clip.source);
 			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{clip.volume}));
 			mpt::IO::WriteIntLE<int32>(r, clip.fadeIn);
 			mpt::IO::WriteIntLE<int32>(r, clip.fadeOut);
-			if(shapes || clip.group || clip.boost != 1.0f || clip.mute)
+			if(shapes || clip.group || clip.boost != 1.0f || clip.mute || !clip.takes.empty())
 			{
 				mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(clip.inShape));
 				mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(clip.outShape));
 			}
-			if(clip.group || clip.boost != 1.0f || clip.mute)
+			if(clip.group || clip.boost != 1.0f || clip.mute || !clip.takes.empty())
 				mpt::IO::WriteIntLE<uint16>(r, clip.group);
-			if(clip.boost != 1.0f || clip.mute)
+			if(clip.boost != 1.0f || clip.mute || !clip.takes.empty())
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{clip.boost}));
-			if(clip.mute)
-				mpt::IO::WriteIntLE<uint8>(r, 1);
+			if(clip.mute || !clip.takes.empty())
+				mpt::IO::WriteIntLE<uint8>(r, clip.mute ? 1 : 0);
+			if(!clip.takes.empty())
+			{
+				mpt::IO::WriteIntLE<uint8>(r, clip.take);
+				mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(clip.takes.size()));
+				for(const uint16 take : clip.takes)
+					mpt::IO::WriteIntLE<uint16>(r, take);
+			}
 		}
 		WriteRecord(f, r.str());
 	}
@@ -1402,6 +1656,12 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 				clip.boost = r.ReadFloatLE();
 			if(r.CanRead(1))
 				clip.mute = (r.ReadUint8() & 1) != 0;
+			if(r.CanRead(2))
+			{
+				clip.take = r.ReadUint8();
+				for(uint8 left = r.ReadUint8(); left && r.CanRead(2); left--)
+					clip.takes.push_back(r.ReadUint16LE());
+			}
 		}
 		data.clips.push_back(clip);
 	}
@@ -2612,6 +2872,24 @@ void CSoundFile::UpdateTimelinePluginGain()
 }
 
 
+void CSoundFile::HoldTimelineTarget(const Timeline::Target &target, bool hold)
+{
+	m_timelineHeld.erase(std::remove(m_timelineHeld.begin(), m_timelineHeld.end(), target), m_timelineHeld.end());
+	if(hold)
+		m_timelineHeld.push_back(target);
+}
+
+
+bool CSoundFile::IsTimelineGraphValue(const Timeline::Target &target, float value) const
+{
+	const auto graph = std::find_if(m_timelineGraphs.begin(), m_timelineGraphs.end(), [&](const auto &g) { return g.target == target; });
+	if(graph == m_timelineGraphs.end())
+		return false;
+	const float slack = std::abs(graph->next - graph->value) * 2 + 0.004f;
+	return value >= std::min(graph->value, graph->next) - slack && value <= std::max(graph->value, graph->next) + slack;
+}
+
+
 void CSoundFile::StopTimelineGraphs()
 {
 	const auto graphs = std::move(m_timelineGraphs);
@@ -2638,6 +2916,7 @@ void CSoundFile::ProcessTimelineGraphs(double now, double next, bool jumped)
 			const auto &target = part.target;
 			if(!part.IsGraph() || target.type == Type::Removed || target.type == Type::Tempo || clip.start > from
 				|| (target.IsPlugin() && target.index >= MAX_MIXPLUGINS)
+				|| std::find(m_timelineHeld.begin(), m_timelineHeld.end(), target) != m_timelineHeld.end()
 				|| std::any_of(graphs.begin(), graphs.end(), [&](const auto &g) { return g.target == target; }))
 				continue;
 			if(const auto *active = m_timeline.GraphAt(target, from))
@@ -2645,15 +2924,21 @@ void CSoundFile::ProcessTimelineGraphs(double now, double next, bool jumped)
 		}
 	}
 	const auto old = std::exchange(m_timelineGraphs, std::move(graphs));
+	bool pluginGain = false;
 	for(const auto &graph : old)
 	{
+		// Ручка в руке: прежнее значение возвращать не надо.
+		if(std::find(m_timelineHeld.begin(), m_timelineHeld.end(), graph.target) != m_timelineHeld.end())
+		{
+			pluginGain = true;
+			continue;
+		}
 		if(std::none_of(m_timelineGraphs.begin(), m_timelineGraphs.end(), [&](const auto &g) { return g.target == graph.target; }))
 			ReleaseTimelineGraph(graph.target);
 	}
 	if(m_timelineGraphs.empty() && !old.empty() && m_opl)
 		for(CHANNELINDEX i = 0; i < MAX_CHANNELS; i++)
 			m_opl->Fade(i, 1.0f);
-	bool pluginGain = false;
 	for(const auto &graph : m_timelineGraphs)
 	{
 		const auto &target = graph.target;
