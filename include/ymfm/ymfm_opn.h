@@ -775,6 +775,10 @@ public:
 	void generate(output_data *output, uint32_t numsamples = 1);
 	// OpenMPT: то же, но с выдачей вклада каждого канала (осциллограф).
 	void generate_split(output_data *output, output_data *channels);
+	// OpenFMT: один отсчёт с выходом другой микросхемы того же семейства —
+	// YM2612 со ступенькой ЦАП или YMF276 с внешним 14-битным ЦАП. Громкость
+	// у всех одна. channels и ch3_ops — для осциллографов, могут быть nullptr.
+	void generate_output(bool external, output_data *output, output_data *channels, std::array<int16_t, 4> *ch3_ops);
 
 protected:
 	// simulate the DAC discontinuity

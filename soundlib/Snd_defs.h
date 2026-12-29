@@ -1024,6 +1024,11 @@ inline constexpr uint8 FMLfoKeepAMS = 0x40, FMLfoKeepFMS = 0x80;
 // Значение 5 — канал таймера CSM: его нота перезапускает операторы третьего
 // голоса со своей частотой, сам он не звучит.
 inline constexpr uint8 FMLfoExt3Shift = 4, FMLfoExt3Mask = 0x70, FMLfoExt3CSM = 5;
+// У обычного голоса FMLfoExt3FullVolume значит «громкость ноты и огибающая вычитаются
+// по отдельности», как громкость и её макрос у Furnace: потери складываются в шагах TL.
+// 64 шкалы громкости — 64 шага, 64 шкалы огибающей — 127 шагов, ноль — тишина. Без
+// бита множатся сами числа.
+constexpr bool IsFMSumVolume(uint8 flags) { return (flags & (FMLfoExt3FullVolume | FMLfoExt3Mask)) == FMLfoExt3FullVolume; }
 constexpr bool IsFMLinearVolume(uint8 flags) { return (flags & (FMLfoLinearVolume | FMLfoExt3FullVolume | FMLfoExt3Mask)) == FMLfoLinearVolume; }
 struct FMLevelMacro
 {
@@ -1170,6 +1175,11 @@ struct FurnaceMacroState
 		}
 	}
 };
+// Выход YM2612 у песни. Обычный — 9 бит без искажений, как у YM3438. У первых
+// YM2612 ЦАП отрицательные отсчёты сдвигает вниз, остальные вверх: тихие ноты
+// громче и грязнее. У YMF276 ЦАП внешний, 14 бит: тихие ноты чище.
+enum class FMDac : uint8 { YM3438 = 0, YM2612 = 1, YMF276 = 2 };
+
 using FMLfo = std::array<uint8, FMLfoFields>;
 inline constexpr FMLfo DefaultFMLfo = {0, 0, 0, 0, 0x7F, 0x7F, 0};
 inline constexpr OPN2Patch DefaultOPN2Patch = {

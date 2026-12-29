@@ -713,7 +713,7 @@ void OPL::SetGain(CHANNELINDEX c, std::array<float, MAX_CHANNELS> &part, float g
 }
 
 
-void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
+void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator, uint8 fmLoss)
 {
 	if(m_psg && m_psg->Volume(c, vol, applyToModulator))
 		return;
@@ -721,7 +721,7 @@ void OPL::Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator)
 		return;
 	if(m_ofm8 && m_ofm8->Volume(c, vol, applyToModulator))
 		return;
-	if(m_opn2 && m_opn2->Volume(c, vol, applyToModulator))
+	if(m_opn2 && m_opn2->Volume(c, vol, applyToModulator, fmLoss))
 		return;
 	uint8 oplCh = GetVoice(c);
 	if(oplCh == OPL_CHANNEL_INVALID || m_opl == nullptr)
@@ -916,6 +916,13 @@ void OPL::SetFMFnumFloor(uint16 floor)
 		m_opn2->SetFnumFloor(floor);
 }
 
+void OPL::SetFMDac(FMDac dac)
+{
+	m_fmDac = dac;
+	if(m_opn2)
+		m_opn2->SetDac(dac);
+}
+
 void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 {
 	// Другой чип в канале — правки эффектов OPL к нему не относятся.
@@ -972,6 +979,7 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 		if(!m_opn2)
 			m_opn2 = std::make_unique<OPN2>(m_sampleRate, m_songFrames);
 		m_opn2->SetFnumFloor(m_fmFnumFloor);
+		m_opn2->SetDac(m_fmDac);
 		m_opn2->SetChipCount(false, m_fmChipCount[0]);
 		m_opn2->SetChipCount(true, m_fmChipCount[1]);
 		if(GetVoice(c) != OPL_CHANNEL_INVALID)

@@ -205,6 +205,7 @@ void CSoundFile::InitializeGlobals(MODTYPE type, CHANNELINDEX numChannels)
 	m_sendBusCount = 1;
 	m_fmChipCount = {1, 1, 1, 1};
 	m_fmFnumFloor = 1024;
+	m_fmDac = FMDac::YM3438;
 	m_OPLVolumeFactor = m_OPLVolumeFactorScale;
 	m_nDefaultGlobalVolume = MAX_GLOBAL_VOLUME;
 	m_SongFlags.reset();

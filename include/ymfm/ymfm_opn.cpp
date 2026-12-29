@@ -2437,6 +2437,39 @@ void ym2612::generate_split(output_data *output, output_data *channels)
 }
 
 
+void ym2612::generate_output(bool external, output_data *output, output_data *channels, std::array<int16_t, 4> *ch3_ops)
+{
+	m_fm.clock(fm_engine::ALL_CHANNELS);
+
+	output->clear();
+	if (ch3_ops != nullptr)
+		ch3_ops->fill(0);
+	for (int chan = 0; chan < 6; chan++)
+	{
+		output_data voice;
+		voice.clear();
+		if (chan == 5 && m_dac_enable)
+		{
+			int32_t dacval = int16_t(m_dac_data << 7) >> 7;
+			if (external)
+				dacval *= 32;
+			voice.data[0] = m_fm.regs().ch_output_0(0x102) ? dacval : 0;
+			voice.data[1] = m_fm.regs().ch_output_1(0x102) ? dacval : 0;
+		}
+		else
+			m_fm.output(voice, external ? 0 : 5, external ? 8191 : 256, 1 << chan, chan == 2 ? ch3_ops : nullptr);
+		for (int side = 0; side < 2; side++)
+		{
+			// YMF276: 14 бит вместо 9, то есть в 32 раза больше
+			int32_t value = external ? (voice.data[side] * 2) / 3 : (dac_discontinuity(voice.data[side]) * 128) / 6;
+			output->data[side] += value;
+			if (channels != nullptr)
+				channels[chan].data[side] = value;
+		}
+	}
+}
+
+
 void ym2612::generate(output_data *output, uint32_t numsamples)
 {
 	for (uint32_t samp = 0; samp < numsamples; samp++, output++)

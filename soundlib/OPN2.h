@@ -95,6 +95,7 @@ private:
 		// каналу уровни сохраняются.
 		CHANNELINDEX lastChannel = CHANNELINDEX_INVALID;
 		uint8 volume = 63, modVolume = 63;
+		uint8 loss = 0;  // Потери от огибающей, шаги TL (IsFMSumVolume)
 		int8 panning = 0;
 		// Состояние, которое ведут макросы инструмента (FMMacro). Как у Furnace, оно
 		// живёт в канале: панорама — до смены панорамы канала, остальное — до
@@ -185,6 +186,7 @@ public:
 protected:
 	// 0..3 — YM2612, 4..7 — YM2151, 8..11 — YM2414 (OPZ).
 	static constexpr size_t ChipTypes = 3;
+	static constexpr double DacIdle = 4 * 128 / 6;  // Выход молчащего голоса YM2612, см. ym2612::generate_output
 	static size_t TypeOf(const ModSample &sample) { return sample.isOPZ ? 2 : (sample.isOPM ? 1 : 0); }
 	std::array<Chip, MaxChipsPerType * ChipTypes> m_chips;
 	std::array<uint8, ChipTypes> m_chipCount{1, 1, 1};
@@ -192,6 +194,7 @@ protected:
 	std::array<uint32, ChipTypes> m_voiceSteals{};
 	uint32 m_strikes = 0;  // Сколько нот взято, см. FMOperatorState
 	uint16 m_fnumFloor = DefaultFnumFloor;
+	FMDac m_dac = FMDac::YM3438;
 	uint8 m_lfoSpeed = 0x08;  // Регистр 0x22 YM2612 для новых чипов
 	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни
 	bool m_lfoRunning = false;  // Песня задала LFO командой
@@ -298,7 +301,7 @@ protected:
 		chip.settle = false;
 		chip.previous.fill(0.0);
 		chip.current.fill(0.0);
-		chip.dc.fill(0.0);
+		chip.dc.fill(!useOPM && m_dac == FMDac::YM2612 ? 6 * DacIdle : 0.0);
 		for(auto &lane : chip.lanes)
 			lane.Reset();
 		chip.routes.clear();
@@ -718,6 +721,8 @@ protected:
 			int level = (carrier && IsFMLinearVolume(lfoFlags))
 				? MaxLevel - ((MaxLevel - baseLevel) * slot.volume + ((lfoFlags & FMLfoCeilVolume) ? MaxLevel - 1 : 0)) / MaxLevel
 				: CalcLevel(baseLevel, carrier ? slot.volume : slot.modVolume);
+			if(carrier && IsFMSumVolume(lfoFlags))
+				level = slot.volume ? std::min<int>(MaxLevel, level + slot.loss) : MaxLevel;
 			if(HasOplVolume(slot.oplVolume) && slot.oplVolume[op + 1] <= 63)
 			{
 				const int originalTL = slot.oplVolume[op + 1];
@@ -907,6 +912,20 @@ public:
 	void SetFnumFloor(uint16 floor)
 	{
 		m_fnumFloor = std::clamp<uint16>(floor, MinFnumFloor, DefaultFnumFloor);
+	}
+
+	// Выход YM2612. Ступенька ЦАП даёт и молчащим голосам постоянную составляющую,
+	// поэтому при смене выхода её среднее отмеряется заново.
+	void SetDac(FMDac dac)
+	{
+		if(m_dac == dac)
+			return;
+		m_dac = dac;
+		for(auto &chip : m_chips)
+		{
+			if(chip.Exists() && !chip.isOPM)
+				chip.settle = true;
+		}
 	}
 
 	// Число YM2414 пока идёт за числом YM2151: своего поля в песне у него нет.
@@ -1942,7 +1961,7 @@ public:
 		}
 	}
 
-	bool Volume(CHANNELINDEX channel, uint8 volume, bool applyToModulator)
+	bool Volume(CHANNELINDEX channel, uint8 volume, bool applyToModulator, uint8 loss = 0)
 	{
 		Chip *chip = nullptr;
 		uint8 index = 0;
@@ -1979,9 +1998,10 @@ public:
 		const bool modChanged = additiveOpl && slot->modVolume != clamped;
 		if(additiveOpl)
 			slot->modVolume = clamped;
-		if(slot->volume != clamped || modChanged)
+		if(slot->volume != clamped || slot->loss != loss || modChanged)
 		{
 			slot->volume = clamped;
+			slot->loss = loss;
 			WriteLevels(*chip, index);
 		}
 		return true;
@@ -2162,7 +2182,14 @@ public:
 				{
 					ClockCSM(chip);
 					ymfm::ym2612::output_data sample;
-					if(split)
+					if(m_dac != FMDac::YM3438)
+					{
+						std::array<ymfm::ym2612::output_data, OPN2Channels> voices{};
+						chip.opn->generate_output(m_dac == FMDac::YMF276, &sample, split ? voices.data() : nullptr, scopes && chip.ext ? &chip.extScope : nullptr);
+						raw = {static_cast<double>(sample.data[0]), static_cast<double>(sample.data[1])};
+						if(split)
+							spread(voices.data(), OPN2Channels, raw);
+					} else if(split)
 					{
 						std::array<ymfm::ym2612::output_data, OPN2Channels> voices{};
 						chip.opn->generate_split(&sample, voices.data(), scopes && chip.ext ? &chip.extScope : nullptr);

@@ -1180,6 +1180,7 @@ bool CSoundFile::IsEnvelopeProcessed(const ModChannel &chn, EnvelopeType env) co
 
 void CSoundFile::ProcessVolumeEnvelope(ModChannel &chn, int &vol) const
 {
+	chn.fmEnvelopeLoss = 0;
 	if(IsEnvelopeProcessed(chn, ENV_VOLUME))
 	{
 		const ModInstrument *pIns = chn.pModInstrument;
@@ -1222,7 +1223,10 @@ void CSoundFile::ProcessVolumeEnvelope(ModChannel &chn, int &vol) const
 					envval = 0;
 			}
 		}
-		if(const auto *sample = chn.pModSample; sample && sample->isOPN2 && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume))
+		if(const auto *sample = chn.pModSample; sample && sample->isOPN2 && IsFMSumVolume(sample->fmLfo[FMLfoFlags]) && !sample->linearVolume)
+		{
+			chn.fmEnvelopeLoss = static_cast<uint8>(127 - std::clamp((envval * 127 + 128) / 256, 0, 127));
+		} else if(sample && sample->isOPN2 && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume) && !IsFMSumVolume(sample->fmLfo[FMLfoFlags]))
 		{
 			const uint8 flags = sample->fmLfo[FMLfoFlags];
 			const int macroVolume = std::clamp((envval * 127 + 128) / 256, 0, 127);
@@ -1479,12 +1483,12 @@ void CSoundFile::IncrementEnvelopePositions(ModChannel &chn) const
 void CSoundFile::SetChipVolume(CHANNELINDEX nChn, const ModChannel &chn, int calcVolume)
 {
 	const auto *sample = chn.pModSample;
-	const bool fullVolume = sample && sample->isOPN2 && ((sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume) || IsFMLinearVolume(sample->fmLfo[FMLfoFlags]));
+	const bool fullVolume = sample && sample->isOPN2 && (((sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume) && !IsFMSumVolume(sample->fmLfo[FMLfoFlags])) || IsFMLinearVolume(sample->fmLfo[FMLfoFlags]));
 	const uint32 volume = calcVolume * chn.nGlobalVol * chn.nInsVol;
 	const bool linear = sample && sample->linearVolume && !sample->ofm8;
 	m_opl->LinearVolume(nChn, linear ? std::min(static_cast<float>(volume) / static_cast<float>(1 << 26), 1.0f) : 1.0f);
 	const uint8 level = linear ? (fullVolume ? 127 : 63) : static_cast<uint8>(fullVolume ? std::min<uint32>(127, volume >> 19) : Util::muldivr_unsigned(volume, 63, 1 << 26));
-	m_opl->Volume(nChn, level, false);
+	m_opl->Volume(nChn, level, false, chn.fmEnvelopeLoss);
 }
 
 

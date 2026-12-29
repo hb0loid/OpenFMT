@@ -46,7 +46,7 @@ bool CanSwitch(const ModSample &sample, bool toLinear)
 		return !sample.psg->ay || (!sample.psg->ayVolumeTable && !sample.psg->ayFullEnvelope);
 	if(sample.ofm8)
 		return std::none_of(sample.ofm8->ops.begin(), sample.ofm8->ops.end(), [](const auto &op) { return op.flags & OFM8Patch::OpVolume; });
-	return !(sample.isOPN2 && (sample.fmLfo[FMLfoFlags] & FMLfoExt3FullVolume));
+	return !(sample.isOPN2 && (sample.fmLfo[FMLfoFlags] & FMLfoExt3FullVolume) && !IsFMSumVolume(sample.fmLfo[FMLfoFlags]));
 }
 
 
@@ -91,6 +91,8 @@ double ChipLaw(const ModSample &sample, double p)
 		}
 	} else if(sample.isOPN2)
 	{
+		if(!volume && IsFMSumVolume(sample.fmLfo[FMLfoFlags]))
+			return 0.0;
 		const uint8 carriers = FMConvert::CarrierMask[sample.opn2[0] & 7];
 		const bool wide = IsFMLinearVolume(sample.fmLfo[FMLfoFlags]);
 		const int volume127 = std::min(127, static_cast<int>(p * 128.0));

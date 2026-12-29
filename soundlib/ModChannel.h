@@ -205,6 +205,7 @@ struct ModChannel
 	ModCommand rowCommand;
 	// 8-bit members
 	uint8 nGlobalVol;  // Channel volume (CV in ITTECH.TXT) 0...64
+	uint8 fmEnvelopeLoss = 0;  // Потери от огибающей в шагах TL, см. IsFMSumVolume
 	uint8 nInsVol;     // Sample / Instrument volume (SV * IV in ITTECH.TXT) 0...64
 	int8 nTranspose;
 	ResamplingMode resamplingMode;

@@ -2437,6 +2437,8 @@ FurInstrument FurMacroOnChip(const FurInstrument &fur, const FurPcmVoice &voice)
 // прибавлением 63 (`genesis.cpp`: `if (chan[i].dacMode && inVol>0) inVol+=63;`).
 // То есть значение 64 это полная громкость, а не половина, и дальше работает та
 // же логарифмическая таблица с шагом 0,75 дБ, что и у громкости ноты.
+// steppedFM — голос FM, у которого громкость и огибающая вычитаются по отдельности
+// (IsFMSumVolume и операторы канала 3): значения стоят ступенями, без наклонов.
 void SetFurEnvelope(ModInstrument &ins, const FurInstrument &fur, int maxVolume, bool dacScale = false, bool steppedFM = false, double dbStep = 0.0)
 {
 	if(fur.envelope == FurInstrument::Envelope::GameBoy || fur.envelope == FurInstrument::Envelope::SID || fur.envelope == FurInstrument::Envelope::SNES)
@@ -2991,6 +2993,7 @@ struct FurSong
 	// Громкость первой микросхемы OPL песни, 8.8 (ChipVolumeUnity — единица).
 	uint16 oplGain = ChipVolumeUnity;
 	uint8 extVolumeFlags = 0;
+	FMDac fmDac = FMDac::YM3438;
 	uint8 fmVolumeFlags = 0;  // Линейная громкость FM (FMLfoLinearVolume)
 	std::array<bool, 32> noEasyNoise{}, noPhaseReset{}, noExtMacros{}, brokenPitch{};
 	std::string title, author, comment;
@@ -4517,6 +4520,9 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 		offset = info.ReadUint32LE();
 	for(size_t slot = 0; slot < chipFlags.size(); slot++)
 		chipFlags[slot] = entryFlags[chipEntry[slot] & 31];
+	const size_t firstOPN2 = std::find_if(chips.begin(), chips.end(), [](uint8 chip) { return chip == 0x83 || chip == 0xa0; }) - chips.begin();
+	if(firstOPN2 < chipFlags.size() && (version >= 231 || (version < 119 && (chipFlags[firstOPN2] & 0x80000000))))
+		song.fmDac = FMDac::YM2612;
 	if(version >= 119)
 	{
 		for(size_t chip = 0; chip < chipFlags.size(); chip++)
@@ -4547,6 +4553,10 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 				song.fixedClock[chip] = custom ? custom : clocks[selected < clocks.size() ? selected : 0];
 				song.fixedRateSelected[chip] = settings.find("rateSel=true") != std::string::npos;
 			}
+			// Выход YM2612 — первой микросхемы песни: у нас он один на все.
+			if(firstOPN2 == chip)
+				song.fmDac = settings.find("chipType=") == std::string::npos ? (settings.find("ladderEffect=true") != std::string::npos ? FMDac::YM2612 : settings.find("ladderEffect=") != std::string::npos ? FMDac::YM3438 : song.fmDac)
+					: number("chipType") == 1 ? FMDac::YM2612 : number("chipType") == 2 ? FMDac::YMF276 : FMDac::YM3438;
 			if(auto &ay = song.ay[chip]; ay.clock && !song.opn[chip])
 			{
 				// DivPlatformAY8910::setFlags.
@@ -5395,6 +5405,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	m_SongFlags.set(SONG_IMPORTED | SONG_LINEARSLIDES);
 	// Число YM2414 в движке идёт за числом YM2151.
 	m_fmChipCount[0] = static_cast<uint8>(std::clamp(song.fmChips[0], 1, 4));
+	m_fmDac = song.fmDac;
 	m_fmChipCount[1] = static_cast<uint8>(std::clamp(std::max(song.fmChips[1], song.fmChips[2]), 1, 4));
 	// Громкость чипа и общая громкость сверх единицы идут в уровень всей песни:
 	// на пятидесяти демо YM2612, YM2151, YM2414 и SN76489 уровень против Furnace
@@ -5620,7 +5631,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			sample.opzTrack = fur.opzTrack;
 			sample.opn2 = fur.patch;
 			sample.fmLfo = fur.lfo;
-			sample.fmLfo[FMLfoFlags] |= song.fmVolumeFlags;
+			sample.fmLfo[FMLfoFlags] |= song.fmVolumeFlags ? song.fmVolumeFlags : FMLfoExt3FullVolume;
 			SetFurMacros(fur, song.compat[11] != 0, sample.fmMacros, sample.fmMacroSet);
 			m_szNames[mappedSample] = fur.name;
 		} else if(fur.type == 14 || fur.opll)
@@ -5679,7 +5690,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			default: envelopeMax = 127; break;
 			}
 		}
-		SetFurEnvelope(*ins, i < instrumentPcm.size() ? FurMacroOnChip(fur, instrumentPcm[i]) : fur, envelopeMax, i < instrumentOnDac.size() && instrumentOnDac[i], false, envelopeStep);
+		SetFurEnvelope(*ins, i < instrumentPcm.size() ? FurMacroOnChip(fur, instrumentPcm[i]) : fur, envelopeMax, i < instrumentOnDac.size() && instrumentOnDac[i] && !(mappedSample && Samples[mappedSample].isOPN2),
+			envelopeMax == 127 && mappedSample && Samples[mappedSample].isOPN2 && IsFMSumVolume(Samples[mappedSample].fmLfo[FMLfoFlags]), envelopeStep);
 		if(fur.mapped)
 		{
 			for(size_t n = 0; n < fur.noteMap.size() && n + 12 < ins->Keyboard.size(); n++)
@@ -5728,7 +5740,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 				return target < FMMacro::OperatorBase || ((target - FMMacro::OperatorBase) / FMMacro::OperatorStep == op && target % FMMacro::OperatorStep != FMMacro::TL);
 			});
 		}
-		sample.fmLfo[FMLfoFlags] = static_cast<uint8>((sample.fmLfo[FMLfoFlags] & ~(FMLfoExt3Mask | FMLfoLinearVolume | FMLfoCeilVolume)) | ((op + 1) << FMLfoExt3Shift) | song.extVolumeFlags);
+		sample.fmLfo[FMLfoFlags] = static_cast<uint8>((sample.fmLfo[FMLfoFlags] & ~(FMLfoExt3Mask | FMLfoExt3FullVolume | FMLfoLinearVolume | FMLfoCeilVolume)) | ((op + 1) << FMLfoExt3Shift) | song.extVolumeFlags);
 		if(op == FurCSMLane)
 		{
 			sample.fmMacros = original.fmMacros;
@@ -5742,7 +5754,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		*ins = *source;
 		ins->Keyboard.fill(smp);
 		ins->name = m_szNames[smp];
-		if(song.extVolumeFlags && !furInstruments[furIns].volume.empty() && !furInstruments[furIns].volumeADSR)
+		if(song.extVolumeFlags && (!furInstruments[furIns].volume.empty() || furInstruments[furIns].volumeADSR))
 		{
 			ins->VolEnv = {};
 			SetFurEnvelope(*ins, furInstruments[furIns], 127, false, true);

@@ -98,7 +98,7 @@ public:
 	void NoteOff(CHANNELINDEX c);
 	void NoteCut(CHANNELINDEX c, bool unassign = true);
 	void Frequency(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool beatingOscillators);
-	void Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator);
+	void Volume(CHANNELINDEX c, uint8 vol, bool applyToModulator, uint8 fmLoss = 0);
 	int8 Pan(CHANNELINDEX c, int32 pan);
 	// Голос с плавной панорамой (OFM8), а не «лево / центр / право».
 	bool HasSmoothPan(CHANNELINDEX c) const;
@@ -108,6 +108,7 @@ public:
 	// opl — чипов OPL3: на каждом 18 голосов, из них до 6 в четыре оператора.
 	void SetFMChipCount(uint8 opn2, uint8 opm, uint8 psg = 1, uint8 opl = 1);
 	void SetFMFnumFloor(uint16 floor);
+	void SetFMDac(FMDac dac);
 	bool IsActive(CHANNELINDEX c) const;
 	void MoveChannel(CHANNELINDEX from, CHANNELINDEX to);
 	void Reset();
@@ -201,6 +202,7 @@ protected:
 	std::unique_ptr<OPN2> m_opn2;
 	std::array<uint8, 3> m_fmChipCount{1, 1, 1};
 	uint16 m_fmFnumFloor = 1024;
+	FMDac m_fmDac = FMDac::YM3438;
 	std::unique_ptr<SN76489> m_psg;
 	std::unique_ptr<AY8910> m_ay;
 	std::unique_ptr<OFM8> m_ofm8;

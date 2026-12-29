@@ -618,6 +618,7 @@ public:
 	// зависит код клавиши (расстройка, скорость огибающих), а у драйверов он
 	// свой: у SMPS порог около 640. 1024 — наш и Furnace.
 	uint16 m_fmFnumFloor = 1024;
+	FMDac m_fmDac = FMDac::YM3438;  // YM2612: какой у микросхемы выход
 	uint32 m_nSamplePreAmp, m_nVSTiVolume;
 	uint32 m_OPLVolumeFactor;  // 16.16
 	static constexpr uint32 m_OPLVolumeFactorScale = 1 << 16;

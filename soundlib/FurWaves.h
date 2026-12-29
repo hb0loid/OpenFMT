@@ -65,11 +65,16 @@ inline std::vector<float> Tapped(int tap)
 
 inline std::vector<float> White(size_t length)
 {
+	// Первые шаги после r = 1 — почти сплошной ноль, а ноты начинаются с начала
+	// цикла: удары выходили глухими. У чипа регистр к ноте давно разошёлся.
 	uint32 r = 1;
+	const auto step = [&r]() { r = (r >> 1) | (((r ^ (r >> 1) ^ (r >> 11) ^ (r >> 12) ^ (r >> 17)) & 1) << 17); };
+	for(int i = 0; i < 1000; i++)
+		step();
 	std::vector<float> out(length);
 	for(auto &v : out)
 	{
-		r = (r >> 1) | (((r ^ (r >> 1) ^ (r >> 11) ^ (r >> 12) ^ (r >> 17)) & 1) << 17);
+		step();
 		v = (r & 1) ? 1.0f : -1.0f;
 	}
 	return out;
