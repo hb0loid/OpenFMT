@@ -111,7 +111,7 @@ private:
 		uint32 strike = 0;
 		bool extDepthOverridden = false;
 		// Сколько отсчётов чипа осталось выждать до постановки ключа.
-		uint8 keyOnDelay = 0;
+		uint16 keyOnDelay = 0;
 		// Блок и высота (в единицах F-number нулевого блока) прошлой записи.
 		uint8 block = 0;
 		double pitch = 0.0;
@@ -158,7 +158,7 @@ private:
 		std::array<CHANNELINDEX, 4> extOwner{CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID, CHANNELINDEX_INVALID};
 		std::array<uint8, 4> extVolume{63, 63, 63, 63};
 		std::array<uint8, 4> extFade{};
-		std::array<uint8, 4> extKeyDelay{};
+		std::array<uint16, 4> extKeyDelay{};
 		std::array<uint32, 4> extStrike{};
 		std::array<uint8, 4> extBlock{};
 		std::array<double, 4> extPitch{};
@@ -625,7 +625,8 @@ protected:
 			// Как у Furnace: самое быстрое затухание, пауза, потом свои значения и ключ.
 			for(size_t op = 0; op < 4; op++)
 				Write(chip, OperatorRegister(chip, channel, op, 5), 0x0F);
-			slot.keyOnDelay = 6;
+			// Паузы хватает, чтобы стих и громкий голос: иначе медленная атака пойдёт с его остатка.
+			slot.keyOnDelay = chip.isOPM ? 250 : 121;
 		}
 		slot.strike = ++m_strikes;
 		chip.keyPending = true;
@@ -1409,7 +1410,7 @@ public:
 			return true;
 		const uint64 total = samplesAt(m_songFrames) - samplesAt(m_songFrames - std::min(frames, m_songFrames));
 		// Первые отсчёты ноты ключ ещё снят, см. KeyOn.
-		uint8 &delay = slot ? slot->keyOnDelay : chip->extKeyDelay[extOp];
+		uint16 &delay = slot ? slot->keyOnDelay : chip->extKeyDelay[extOp];
 		if(delay ? total <= delay : !more)
 			return true;
 		const bool strike = delay != 0;
