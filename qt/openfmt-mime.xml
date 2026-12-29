@@ -17,6 +17,8 @@
 		<glob pattern="*.usf"/>
 		<glob pattern="*.miniusf"/>
 		<glob pattern="*.2sf"/>
+		<glob pattern="*.gbs"/>
+		<glob pattern="*.bbsong"/>
 		<glob pattern="*.mini2sf"/>
 		<glob pattern="*.spc" weight="60"/>
 	</mime-type>
