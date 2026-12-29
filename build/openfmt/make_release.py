@@ -72,6 +72,8 @@ def version():
 def documents(out):
     out.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / 'README.md', out / 'README.md')
+    shutil.copy2(ROOT / 'CHANGELOG.md', out / 'CHANGELOG.md')
+    shutil.copy2(ROOT / 'CHANGELOG.ru.md', out / 'CHANGELOG.ru.md')
     shutil.copy2(ROOT / 'COPYING', out / 'COPYING.txt')
     shutil.copy2(ROOT / 'NOTICE.md', out / 'NOTICE.md')
     licenses = out / 'Licenses'

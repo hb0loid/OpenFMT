@@ -17,6 +17,8 @@ The interface language is set on the first start and in Options > General: Engli
 Supported formats: `.fmt` `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` `.gbs` `.bbsong` and all OpenMPT formats.
 FM patches: `.fui` `.dmp` `.tfi` `.opni` `.y12` `.vgi` `.opm` `.gyb` `.wopn`.
 
+[What changed in each version](CHANGELOG.md)
+
 ## License
 
 GPL-3.0-only (`COPYING`). Based on OpenMPT (BSD 3-Clause), with code from Furnace and Dn-FamiTracker. Details: `NOTICE.md`.
@@ -39,6 +41,8 @@ Linux: установите `.deb` или распакуйте архив и з�
 
 Поддерживаемые форматы: `.fmt` `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` `.gbs` `.bbsong` и все форматы OpenMPT.
 FM-тембры: `.fui` `.dmp` `.tfi` `.opni` `.y12` `.vgi` `.opm` `.gyb` `.wopn`.
+
+[Что менялось в каждой версии](CHANGELOG.ru.md)
 
 ## Лицензия
 

@@ -1,0 +1,426 @@
+# OpenFMT changelog
+
+[По-русски](CHANGELOG.ru.md)
+
+## 2.0
+
+### Linux
+
+- First version for Linux with everything the Windows version has.
+- VST2, VST3 and CLAP plugins open their windows inside the tracker or run in a separate process.
+- Plugins made for Windows run through Wine, each in its own process. If one crashes, the tracker keeps running.
+- Sound through PulseAudio, PortAudio or RtAudio, MIDI input.
+- Archive for any folder with `install.sh`, and a `.deb` package.
+- After a crash the tracker writes a report and saves the modified songs.
+- `openfmt -shared` opens files in the tracker that is already running.
+
+### Interface
+
+- New shell: fields, lists, buttons and cards in one rounded style, vector icons.
+- Windows follow the scale of the screen they are on, also when moved between screens.
+- Smooth lines of samples, envelopes, oscilloscopes and automation. Envelopes are filled, sample loops are shaded.
+- Song tabs can be dragged to another place, the order is remembered.
+- The main toolbar moves to any edge of the window or floats in its own window.
+- Settings show their sections as a list on the left.
+- Panes resize while the splitter is dragged, Esc brings the old size back.
+- Level meters are solid and mark clipping.
+- Names of muted channels are dimmed over the oscilloscopes.
+- Screen readers see every control.
+- Lower processor load while a song plays, especially on the timeline.
+- Remaining windows, lists and key command names are translated.
+
+### Mouse and keyboard
+
+- The wheel changes a number or a list under the mouse without a click.
+- Note keys work after clicking any control in Samples and Instruments.
+- Enter in a text field finishes typing and returns the keys to the lower half of the window.
+- An open list gets all the keys. Lists with a text field understand arrows, Enter, Esc and F4.
+- A second click on a drop-down list closes it.
+
+### File browser
+
+- Back, forward, parent folder, favourite and recent folders, sorting.
+- The path is clickable and can be typed.
+- Search looks into subfolders.
+- Files play on selection, the waveform and the format are shown below.
+- Double-click or Enter adds the file to the song.
+- Looped sounds and chip presets stop when the key is released.
+
+### Timeline
+
+- Segments, loop, markers and the song end stick to edges, markers and the cursor.
+- Alt + drag moves the contents inside a segment.
+- Ripple editing (R): the following segments move along. Shift+Del deletes and closes the gap.
+- Segments can be muted (U), glued into a sample (J), split by silence or by hits, aligned to the grid, repeated.
+- Several takes in one segment: every recording pass can become a new one. T and Shift+T choose the take.
+- Track folders with their own volume, pan, mute, solo, effects and graphs.
+- Track colours, level meters on tracks, duplicating a track with its effects.
+- Graphs are drawn by hand (P), the pitch of notes too (Shift+P). Shift makes a straight line.
+- Plugin knobs, track volume and pan are recorded into graphs.
+- Notes: chords, humanize, swing, strum, reverse, split, extend to the next one.
+- Overview strip with the whole song at the bottom.
+- The ruler moves the cursor, the strip above it sets the loop.
+- Patterns can be moved, copied, repeated, cut, pasted and removed on the pattern strip.
+- Audio starts and ends exactly instead of at the next tick.
+- Audio that is not on the timeline can be removed from the song.
+- Export with one file per track.
+
+### Patterns
+
+- A place in the order can be muted from the order list or the timeline (U). Other repeats of the pattern keep playing.
+- Channel separators line up with the channel headers.
+- Fixed: neighbour patterns stayed from the old order after an edit of the order list.
+- Fixed: a crash when renaming a pattern that is gone.
+
+### Samples and instruments
+
+- Samples and Instruments save and open the same formats: WAV, FLAC, S3I, IFF, RAW, ITS, FUI, TFI, OPNI, OPM, ITI, XI, SFZ.
+- Samples also opens SFZ, SF2, DLS and FM banks. Instruments also opens chip presets and raw files.
+- SFZ keeps the instruments of all chips.
+- Loading a chip preset keeps the transpose of the instrument.
+- Copying and pasting works for instruments of all chips.
+- The FM, PSG and OPL editors have one layout and follow the screen scale.
+- Fixed: scrolling through samples moved the focus into the chip editor.
+- Fixed: a crash when optimizing samples if one of them had no data.
+- Fixed: a crash in the tuning window on an empty table.
+
+### Import
+
+- Furnace: PC Engine, SID, SCC, N163, VRC6, MMC5, FDS, SAA1099, WonderSwan, TIA, Lynx, TED, Dave, QSound, ES5506, Nintendo DS, SM8521, POKEY, PowerNoise, Supervision and others.
+- Furnace: ESFM opens as OFM8, including operator delay.
+- Furnace: CSM on YM2612 and OPN chips.
+- Furnace: files of the first versions, instruments of old formats.
+- Furnace: SNES and Game Boy envelopes, SNES echo.
+- Furnace: chip and master volume are applied, so songs come in louder or quieter than before.
+- GBS: a window lists the tunes with their lengths and opens the selected ones as separate songs.
+
+### Plugins
+
+- Edits made in a plugin window before the first playback are saved.
+- Use Plugin Bridge works for VST3 and CLAP.
+- VST3 effects with mono inputs or outputs load.
+- Fixed: a CLAP plugin could be replaced by another one with the same ID.
+
+### Program
+
+- Installing updates works again. The button in 1.1 and older versions cannot download the files.
+- Shutting the computer down with an unsaved song is stopped, the song is named as the reason.
+- A window remembered on a disconnected monitor comes back to the screen.
+- With the screen locked the tracker no longer takes a whole processor core.
+
+## 1.1 — 2026-12-24
+
+- Timeline: notes, audio, automation and patterns on tracks, with or without the pattern list. Timeline tab, Alt+T.
+- Piano roll with slides, pitch curves, chords and recording from a computer or MIDI keyboard.
+- Loop region, markers and segment groups on the timeline.
+- Audio on the timeline: stretching without pitch change, pitch shift, reverse, normalizing, fades and crossfades with a choice of shape.
+- Track effects, volume and panning.
+- New song format `.fmt`, default for new songs.
+- CLAP plugins. VST3 plugins can run in a separate process. Smooth VST3 parameter automation.
+- Interface in ten languages.
+- VGM import: OPL, OPL2, OPL3, YM2413, YM2203, YM2610, Y8950. Tempo and volume are more accurate.
+- Furnace and DefleMask import: more accurate slides, volume and tempo.
+- Furnace import: YM2413, YM2203, YM2608, YM2610, Sound Unit, changing waveforms, instrument macros.
+- Beepola import.
+- SPC import: pitch modulation, echo changes, more sound drivers.
+- USF import: MusyX, reverb.
+- FM editors: right-click mutes an operator, Shift + right-click solos it.
+- Random for OFM8: operator count, more varied connections, no repeats.
+- Playback from the middle of a song starts without a delay.
+- Dark tooltips, menus and controls.
+
+## 1.0.1 — 2026-12-19
+
+- Fixed smooth scrolling: after stopping, the pattern jerked for a couple of frames.
+- Fixed effects in extra effect columns not being read.
+- Fixed: keys sometimes stopped working until restart.
+- Improved dark theme. It is set up correctly on first launch.
+- The tracker is now built around OFM8. The old chips moved to the Legacy category. Improved the OFM8 node system.
+- Sidechain can come not only from channels but also from instruments.
+- Extra columns can be hidden. Unused columns can also be hidden automatically.
+- USF import by instrument.
+
+## 1.0 — 2026-12-18
+
+A tracker based on OpenMPT with built-in sound chips.
+
+- FM chips YM2612, YM2151, YM2414, OPL and OFM8, our own eight-operator synthesizer.
+- PSG and NES chips.
+- A customizable randomizer in every synth.
+- Import of Furnace, DefleMask, VGM, FamiTracker and FM patches.
+- VST3.
+- Dark theme.
+
+## 0.1.12 — 2026-12-16
+
+- Added OFM8, OpenFMT's own FM synthesizer: eight operators, 15 waveforms, free connections between operators.
+- YM2612, YM2151, YM2414 and OPL instruments convert to OFM8.
+- New look of the OPL, YM2612, YM2151 and YM2414 editors: operator scheme, waveform pictures, envelope graph.
+- Solo and mute of OPL operators.
+- Random makes instruments of a chosen kind, from bass to hi-hat.
+- Channel oscilloscopes show the stereo position.
+- Fixed OPL noise after a note had faded and at zero volume.
+- Fixed note-off replaying the tail of another note.
+- Fixed smooth scrolling disappearing during playback.
+
+## 0.1.11 — 2026-12-15
+
+- YM2612, YM2151 and YM2414 instruments convert to four-operator OPL3 voices.
+- Four-operator OPL3 voices convert to YM2612, YM2151 and YM2414.
+- OPL to YM conversion: closer waveforms, volume and filter envelopes.
+- OPL to YM conversion: arpeggio, pitch and phase reset macros are kept.
+- YM2612 and YM2151 conversion: SSG-EG and Detune 2 are approximated.
+- The OPL editor shows and edits operators 3 and 4.
+- Up to four OPL3 chips per song.
+- YM2612 instruments can be saved as `.opni`.
+- YM2414 operator note tracking can be edited and is saved to `.fui`.
+- Furnace import: tempo changes within a song.
+- Fixed OPL volume scaling being lost when a patch was edited.
+
+## 0.1.10 — 2026-12-13
+
+- Added the YM2414 (OPZ) FM chip: per-operator waveforms, fine multiplier, EG shift, reverb, fixed frequency.
+- Furnace import: YM2414 songs and instruments.
+- Furnace import: OPZ and YM2151 fields of old-format instruments.
+- OPL instruments convert to YM2414 using its waveforms.
+- Added the Scripts menu with song-wide FM instrument conversion.
+- FM patch banks `.opm`, `.gyb` and `.wopn` open in the sample browser: patches can be previewed and dragged into a slot.
+- Single `.y12` and `.vgi` patches load into a sample slot.
+- A sample can be saved as `.fui`, `.tfi` or `.opm`.
+- The piano roll opens as a separate window.
+- Fixed YM2414 fixed-frequency operators sounding slightly different on every playback.
+- Shorter README.
+
+## 0.1.9 — 2026-12-09
+
+- Added effect hints in the pattern: on hover and after typing an effect. Can be turned off in Options > General.
+- Effect commands of FM/OPL, PSG/SSG and FamiTracker chips have their own colours, editable in the colour settings.
+- Effect lists in Note Properties and Find/Replace are grouped by section.
+- The status bar describes effects in every effect column.
+- Fixed missing effect letters and symbols in the built-in pattern font.
+- Fixed a black pattern background after choosing some built-in colour schemes.
+- Added the Scopes tab with per-channel oscilloscopes.
+- Channel oscilloscopes show VST instruments played from a single channel.
+- Furnace import: OPL 4-op, OPL effects and volume, F1–FC effects.
+- OPL parameters are set by one command with a value on the next row instead of eight separate commands.
+- Tempo commands are read from any effect column.
+- USF and MiniUSF import: mixer voices become channels with notes and samples.
+- Faster tab switching, smoother pattern scrolling and lower CPU load during playback.
+- The tracker no longer steals focus when started or working in the background.
+
+## 0.1.8 — 2026-12-07
+
+- Added 64-bit VST3 effects and instruments with native editors and project state recall.
+- Added routing for additional VST3 instrument outputs to mixer channels.
+- Restored support for 32-bit VST2 plugins through the bridge.
+- Separated built-in and third-party plugins. Added saved scan folders, **Scan All**, **Scan Selected**, and a VST3 scan cache.
+- Added **Go to Instrument** to plugin editors.
+- Added a graphical plugin automation editor with points and linear transitions.
+- Added send buses with effect chains, channel and instrument sends, and sidechain routing.
+- Updated the master and send panels and reduced mixer redraw time.
+- Added Tremolo and Saturation, detune for Tempo Echo repeats, and graphical controls for built-in effects. Improved Distortion and Gargle.
+- Added VGM import for YM2413 and YM2608 ADPCM-B. Improved PSG balance and fixed clock handling in older VGM files and playback of one-shot PCM.
+- Added extended YM2612 channel 3 import from Furnace and DefleMask.
+- Added USF and MiniUSF import as a stereo sample.
+
+## 0.1.7 — 2026-12-04
+
+### New
+
+- FamiTracker: VRC6, VRC7, MMC5 and Sunsoft 5B
+- FamiTracker: instrument editor in the Samples tab, all chip types, VRC7 patches
+- FamiTracker: expansion choice for a new song
+- FamiTracker: instrument preview from the keyboard
+- FamiTracker: per-channel oscilloscopes
+- General tab: channel and instrument strips with effect chains and level meters
+- Send effects: a shared chain fed by a per-channel send level
+- Chip volume faders beside the main volumes
+- Chip channels play through their channel and instrument plugins
+- Built-in effects: Tempo Echo, Equalizer, Room Reverb, Bitcrusher, Bus Compressor, each with its own window
+
+### Improved
+
+- Piano roll: lighter redraw during playback
+- FamiTracker: Lxx kept when saving
+- Polyphony: chips are added as the song needs more voices
+
+### Changed
+
+- Chips tab removed; its controls are on the General tab
+
+### Known issues
+
+- YM2608 ADPCM-B is not supported yet
+- YM2612 extended channel 3 is not supported yet
+
+## 0.1.6 — 2026-12-03
+
+### New
+
+- Piano roll tab (Alt+R): the whole song as notes, with slides, vibrato, arpeggio and volume shown on them
+- Piano roll: play from the cursor, Play/Pause, Stop and Follow, channel solo, piano keyboard, instrument mode
+- VGM: YM2608 (FM, rhythm, SSG)
+- VGM: AY-3-8910
+- VGM: NES, opened as a FamiTracker song
+- VGM: HuC6280
+- VGM: Game Boy
+- ProTracker 3 / Vortex Tracker II (`.pt3`) and ProTracker 2 (`.pt2`) import as editable patterns
+- TurboSound `.pt3` on two AY chips
+- Exact PT2/PT3 import option: plays the module as an AY register log
+
+### Known issues
+
+- YM2608 ADPCM-B is not supported yet
+- FamiTracker: VRC6, VRC7, MMC5 and Sunsoft 5B channels are silent
+- FamiTracker songs cannot be saved back to `.ftm` yet
+- YM2612 extended channel 3 is not supported yet
+
+## 0.1.5 — 2026-12-01
+
+### New
+
+- FM and OPL editors: algorithm diagram, carriers and modulators marked on each operator
+- FM and OPL editors: envelope graph per operator with times in milliseconds, editable by dragging
+- FM editor: operator solo and mute for listening
+- FM editor: slider values in plain units (multiplier, dB)
+- Warning when the chips run out of voices during playback
+- Optional compact SPC import
+
+### Improved
+
+- OPL → YM2612 / YM2151: OPL waveforms rebuilt from harmonics, key scale level kept
+- OPL → YM2612 / YM2151: volume and modulator control respond as on OPL
+- OPL → YM2612 / YM2151: closer sustain decay and pitch
+- YM2612 ↔ YM2151 conversion keeps loudness
+- VGM: DAC drum hits no longer cut short
+- VGM compact import: attacks and release pitch kept
+- PSG: notes starting together get their own voices
+- Saving keeps a manual two-effect-column layout
+
+### Known issues
+
+- FamiTracker: VRC6, VRC7, MMC5 and Sunsoft 5B channels are silent
+- FamiTracker songs cannot be saved back to `.ftm` yet
+- YM2612 extended channel 3 is not supported yet
+
+## 0.1.4 — 2026-11-29
+
+### New
+
+- FamiTracker / 0CC / Dn-FamiTracker import: 2A03, N163, FDS
+- New FamiTracker songs: File → New → FamiTracker Song
+- FamiTracker instrument editor: macros, N163 waves, FDS, DPCM key map
+- FamiTracker instruments `.fti` (load and save), DPCM samples `.dmc`
+- FamiTracker effect letters in the pattern editor
+- FamiTracker songs save to `.mptm`
+- FM instrument conversion: YM2612 ↔ YM2151, OPL → YM2612 / YM2151, one instrument or the whole song
+- SNES SPC import, SNES Echo plugin, Gaussian resampling
+- Furnace: LFO commands mid-song for YM2612 and YM2151
+
+### Improved
+
+- VGM: rows follow the YM2151 driver tick
+- VGM: tempo changes in the middle of a song
+- VGM: compact rows keep the tempo of timer drivers
+- FM: LFO phase and chip timing after seeking
+- Effect lists show only the commands the song can use
+- MPTM: notes up to G-A in transpose, find/replace and note entry
+
+### Known issues
+
+- FamiTracker: VRC6, VRC7, MMC5 and Sunsoft 5B channels are silent
+- FamiTracker songs cannot be saved back to `.ftm` yet
+- OPL waveforms other than sine become sine on YM2612 / YM2151
+- YM2612 extended channel 3 is not supported yet
+
+## 0.1.3 — 2026-11-26
+
+### New
+
+- Effects for FM LFO: `<xy` channel depth, `>xx` YM2612 LFO speed
+- VGM: rows can follow the YM2612 timer
+
+### Improved
+
+- VGM: steadier rhythm, correct 50/60 Hz detection
+- VGM: more accurate FM pitch, detune, envelopes and note tails
+- VGM: LFO depth and speed changes
+- VGM: DAC drum splitting and level
+- VGM: 32X balance
+- PSG: cleaner noise
+- Nintendo DS: finer rows, more accurate vibrato
+
+### Fixed
+
+- VGM: FM notes struck twice
+- VGM: stuck PSG notes
+- VGM: lost PSG attacks and FM drum hits, cut endings
+- VGM: silent or distorted 32X PWM drums
+- Notes above B-9 were lost when saving MPTM
+- Saving switched off Furnace finetune in imported songs
+- Ctrl+S no longer overwrites VGM / 2SF files
+
+Songs already saved as `.mptm` keep the old import: open the `.vgm` again.
+
+### Known issues
+
+- YM2612 extended channel 3 is not supported yet
+- VGM: songs that change the timer tempo use frame rows
+
+## 0.1.2 — 2026-11-19
+
+### New
+
+- Nintendo DS music import: `.mini2sf` / `.2sflib`
+- VGM: OKIM6295, 32X PWM, Mega CD RF5C164 (with sample loops)
+- VGM: Master System / Game Gear files (PSG only), Game Gear stereo
+- Channels show only the effect columns they use
+
+### Improved
+
+- VGM: more accurate timing, PSG noise modes and chip balance
+- VGM: no duplicate DAC drum instruments
+- Each effect type keeps its own column in VGM imports
+- VGM import is one frame per row by default, 128-row patterns
+
+### Fixed
+
+- High squeak with several PSG chips
+- No "approximate import" message after every file
+- Update dialogs and messages say OpenFMT
+
+### Known issues
+
+- Nintendo DS: some tracks get coarse rows; vibrato can differ
+- YM2612 extended channel 3 is not supported yet
+
+## 0.1.1 — 2026-11-18
+
+### New
+
+- DefleMask `.dmf` import
+- VGM import: YM2151, YMZ280B, YM2612 DAC, slides and vibrato, compact rows
+- Polyphony: up to 4 YM2612 / YM2151 / SN76489 chips (Chips tab)
+- 1–4 effect columns per channel
+- Furnace ADSR volume macros
+- YMZ280B: chip panning and note-offs
+- Update check and one-click update install
+- Saved songs tell plain OpenMPT where to get OpenFMT
+- Initialize YM2151 Instrument, Random for PSG instruments
+- Default resampling: No Interpolation
+
+### Fixed
+
+- Held notes were silent after starting playback mid-song
+- PSG vibrato phase
+- Light line in dark message boxes
+
+### Known issues
+
+- YM2612 extended channel 3 is not supported yet
+
+0.1.0 can't update itself: unpack the zip over your OpenFMT folder.
+
+## 0.1.0 — 2026-11-17
+
+- First public preview: YM2612, YM2151 and SN76489 chips, Furnace and VGM import.
