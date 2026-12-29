@@ -28,6 +28,7 @@ enum class Kind : uint8
 {
 	None, VBNoise, PCE, Namco30, Swan4, VRC6Pulse, Saw, Square, SM8521Noise, SAA, T6W28Noise, PV1000, GBNoise, NESNoise,
 	SID, SID6581, TIA, AY8930, Lynx, VIC20, VICNoise, TED, PET, PokeMini, Beeper, Dave, DaveNoise, MSM5232, Bifurcator, NDSPulse, NDSNoise,
+	POKEY, SupervisionNoise, PowerNoise, PowerSlope,
 };
 
 struct Cycle
@@ -35,6 +36,7 @@ struct Cycle
 	std::vector<float> points;
 	double periods = 1.0;  // Сколько периодов ноты занимает весь цикл
 	bool ownRate = false;  // Скорость задаёт не частота ноты, а Hertz()
+	double pointRate = 0.0;  // Точек цикла в секунду, если она известна сразу
 };
 
 // Последовательность битов регистра сдвига до повтора состояния.
@@ -129,6 +131,107 @@ inline std::vector<float> Pulse(int high, int total)
 	return out;
 }
 
+// POKEY: сколько тактов чипа между событиями голоса. fast — голос идёт прямо от
+// частоты чипа, slow — от 15 кГц. Тембры 6 и 7 — полином из 15 шагов, и его период
+// Furnace подбирает так, чтобы получился нужный из двух звуков.
+constexpr double POKEYClock = 1789772.5;
+inline int POKEYPeriod(int wave, int note, bool fast, bool slow)
+{
+	static constexpr uint8 Long[] = {0, 1, 1, 3, 3, 6, 6, 7, 7, 10, 10, 12, 12, 13, 13}, Short[] = {2, 2, 2, 2, 5, 5, 5, 8, 8, 11, 11, 11, 11, 17, 17};
+	static constexpr uint8 LongFast[] = {0, 0, 3, 3, 3, 5, 6, 6, 8, 9, 9, 11, 11, 14, 14}, ShortFast[] = {1, 1, 1, 4, 4, 4, 4, 4, 10, 10, 10, 10, 13, 13, 13};
+	int n = static_cast<int>(POKEYClock / (261.625565 * std::exp2((note - 48) / 12.0)));
+	if(fast)
+	{
+		if(wave >= 6)
+			n = n * 2 / (wave == 6 ? 5 : 15);
+	} else
+	{
+		n /= 7;
+		n = wave == 6 ? n / 10 : wave == 7 ? n / (slow ? 10 : 30) : n / 4;
+		if(slow)
+			n /= 4;
+	}
+	n = std::max(n - 1, 0);
+	if(wave >= 6 && fast)
+		n = n / 15 * 15 + (wave == 7 ? LongFast : ShortFast)[n % 15] + 1;
+	else if(wave >= 6 && !slow)
+		n = n / 15 * 15 + (wave == 7 ? Long : Short)[n % 15];
+	n = std::min(n, wave == 6 ? 251 : 255);
+	return fast ? n + 4 : (n + 1) * (slow ? 114 : 28);
+}
+
+inline int POKEYShape(int wave, int note, bool fast, bool slow)
+{
+	return (wave & 7) | (POKEYPeriod(wave & 7, note, fast, slow) << 3);
+}
+
+// Голос POKEY по событиям: полиномы идут на частоте чипа, и голос видит их через период.
+inline std::vector<float> POKEY(int wave, int period)
+{
+	const int mode = std::min(wave, 6);
+	const auto poly4 = Poly(4, 1), poly5 = Poly(5, 2);
+	const bool gated = mode < 4, square = (mode & 1) != 0, noise = !square && !(mode & 2);
+	const size_t length = noise ? 32768 : 15 * 31 * 2;
+	const auto white = noise ? White(length) : std::vector<float>{};
+	std::vector<float> out;
+	float level = 1.0f;
+	for(size_t i = 0; i < length; i++)
+	{
+		if(!gated || poly5[i * period % 31] > 0.0f)
+			level = square ? -level : noise ? white[i] : poly4[i * period % 15];
+		out.push_back(level);
+	}
+	return out;
+}
+
+// Шумовой голос PowerNoise: регистр в 16 бит с одним или двумя отводами.
+inline std::vector<float> PowerNoise(int tapA, int tapB, bool useB, uint32 r)
+{
+	const auto step = [&] { r = ((r << 1) | (((r >> tapA) ^ (useB ? r >> tapB : 0)) & 1)) & 0xFFFF; };
+	for(int i = 0; i < 16; i++)
+		step();
+	const uint32 start = r;
+	std::vector<float> out;
+	do
+	{
+		out.push_back((r & 0x8000) ? 1.0f : -1.0f);
+		step();
+	} while(r != start && out.size() < 32768);
+	return out;
+}
+
+// Голос наклонов PowerNoise: счётчик идёт двумя отрезками, у каждого свои длина и шаг.
+inline std::vector<float> PowerSlope(int control, int lengthA, int lengthB, int stepA, int stepB)
+{
+	std::vector<float> out;
+	std::map<int, size_t> seen;
+	int value = 0;
+	const auto part = [&](int length, int by, bool down, bool clip)
+	{
+		for(int i = 0; i <= length; i++)
+		{
+			value += down ? -by : by;
+			if(clip)
+				value = std::clamp(value, 0, 127);
+			value &= 127;
+			out.push_back(static_cast<float>((value >> 3) / 7.5 - 1.0));
+		}
+	};
+	while(out.size() < 32768)
+	{
+		const auto [at, inserted] = seen.try_emplace(value, out.size());
+		if(!inserted)
+			return {out.begin() + at->second, out.end()};
+		part(lengthA, stepA, control & 2, control & 0x20);
+		if(control & 4)
+			value = (control & 1) ? 127 : 0;
+		part(lengthB, stepB, control & 1, control & 0x10);
+		if(control & 8)
+			value = (control & 2) ? 127 : 0;
+	}
+	return out;
+}
+
 // Пустой цикл значит, что голос играет волновую таблицу.
 inline Cycle Make(Kind kind, int shape, int duty)
 {
@@ -189,7 +292,7 @@ inline Cycle Make(Kind kind, int shape, int duty)
 		}
 		break;
 	case Kind::T6W28Noise:
-		c.points = (duty < 0 || duty == 1) ? White(32768) : Pulse(1, 15);
+		c.points = (duty < 0 || duty == 1) ? White(32768) : Pulse(1, 16);
 		c.periods = static_cast<double>(c.points.size());
 		break;
 	case Kind::GBNoise:
@@ -327,7 +430,7 @@ inline Cycle Make(Kind kind, int shape, int duty)
 			for(int k = 0; k < 4; k++)
 			{
 				if(feet & (1 << k))
-					v += (i & (8 >> k)) ? 0.25f : -0.25f;
+					v += ((i & (8 >> k)) ? 0.25f : -0.25f) * static_cast<float>((static_cast<uint32>(shape) >> ((3 - k) * 8)) & 255) / 255.0f;
 			}
 			c.points.push_back(v);
 		}
@@ -352,6 +455,24 @@ inline Cycle Make(Kind kind, int shape, int duty)
 		c.periods = c.points.size() / 2.0;
 		break;
 	}
+	case Kind::POKEY:
+		c.points = POKEY(shape & 7, shape >> 3);
+		c.pointRate = POKEYClock / std::max(shape >> 3, 1);
+		c.ownRate = true;
+		break;
+	case Kind::SupervisionNoise:
+		// Без эффекта и макроса — длинный шум
+		c.points = Shift(1, 0x7FFF, [duty](uint32 r) { return (r >> 1) | (((r ^ (r >> 1)) & 1) << (duty > 0 && (duty & 1) ? 6 : 14)); });
+		c.ownRate = true;
+		break;
+	case Kind::PowerNoise:
+		c.points = PowerNoise(shape & 15, (shape >> 4) & 15, (shape & 0x100) != 0, static_cast<uint32>(shape) >> 16);
+		c.periods = c.points.size() / 2.0;
+		break;
+	case Kind::PowerSlope:
+		c.points = PowerSlope(shape & 63, (shape >> 6) & 255, (shape >> 14) & 255, (shape >> 22) & 15, (shape >> 26) & 15);
+		c.periods = c.points.size() / 64.0;
+		break;
 	case Kind::NESNoise:
 		c.points = Shift(1, 0x7FFF, [duty](uint32 r) { return (r >> 1) | (((r ^ (r >> (duty > 0 ? 6 : 1))) & 1) << 14); });
 		c.ownRate = true;
@@ -387,6 +508,10 @@ inline double Hertz(Kind kind, const Cycle &cycle, int duty, int note, double he
 		if(cycle.ownRate)
 			return 1789773.0 / 16.0 / std::max(duty, 1) / cycle.points.size();
 		break;
+	case Kind::POKEY:
+		return cycle.pointRate / cycle.points.size();
+	case Kind::SupervisionNoise:
+		return 4000000.0 / (8 << (15 - (note & 15))) / cycle.points.size();
 	case Kind::DaveNoise:
 		return 250000.0 / (4 << (2 * (3 - (std::max(duty, 0) & 3)))) / cycle.points.size();
 	case Kind::GBNoise:
@@ -430,7 +555,7 @@ inline bool PerNote(Kind kind, const Cycle &cycle)
 // Голоса, у которых форму выбирает номер волны канала.
 inline bool Selects(Kind kind)
 {
-	return kind == Kind::SAA || kind == Kind::TIA || kind == Kind::VIC20 || kind == Kind::PET || kind == Kind::Dave || kind == Kind::SID || kind == Kind::SID6581;
+	return kind == Kind::SAA || kind == Kind::TIA || kind == Kind::VIC20 || kind == Kind::PET || kind == Kind::Dave || kind == Kind::SID || kind == Kind::SID6581 || kind == Kind::POKEY;
 }
 
 // Готовые циклы: форм немного, а нот с ними тысячи.

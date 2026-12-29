@@ -4442,7 +4442,9 @@ MPT_ATTR_NOINLINE MPT_DECL_NOINLINE static void TestOFM8Format()
 	VERIFY_EQUAL(patch.ops[7].input[7], 19);
 	VERIFY_EQUAL(patch.ops[7].placeX, 7005);
 
-	// Запись текущей программы начинается с тех же полей на тех же местах.
+	// Без задержки атаки запись прежней длины, с ней — начинается с тех же полей на тех же местах.
+	VERIFY_EQUAL(patch.Serialize() == std::vector<uint8>(std::begin(stored), std::end(stored)), true);
+	patch.ops[3].delay = 1234;
 	const auto written = patch.Serialize();
 	const size_t writtenRecord = written[15];
 	VERIFY_EQUAL_NONCONT(writtenRecord >= record, true);
@@ -4468,7 +4470,7 @@ MPT_ATTR_NOINLINE MPT_DECL_NOINLINE static void TestOFM8Format()
 		if(size == oldRecord)
 		{
 			for(auto &op : expected.ops)
-				op.placeX = op.placeY = OFM8Patch::AutoPlace;
+				op.placeX = op.placeY = OFM8Patch::AutoPlace, op.delay = 0;
 		}
 		VERIFY_EQUAL(OFM8Patch::Deserialize(other.data(), other.size(), read), true);
 		VERIFY_EQUAL(read == expected, true);

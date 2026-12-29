@@ -16,6 +16,7 @@
 
 #include "Snd_defs.h"
 
+#include <algorithm>
 #include <array>
 #include <type_traits>
 #include <vector>
@@ -86,6 +87,7 @@ struct OFM8Patch
 		// Чем модулируется: громкость каждого оператора на входе, 0 — нет связи.
 		// Свой собственный — обратная связь.
 		std::array<uint8, Operators> input{};
+		uint16 delay = 0;        // Задержка атаки после начала ноты, десятые доли миллисекунды
 
 		bool operator==(const Operator &) const = default;
 	};
@@ -139,16 +141,19 @@ struct OFM8Patch
 	// меняются; новые номера — только следующие. Проверка — TestOFM8Format в test/test.cpp.
 	static constexpr uint8 Version = 1;
 	static constexpr size_t HeaderSize = 18, OperatorSize = 39, MinOperatorSize = 35;
+	static constexpr size_t DelayOperatorSize = 41;  // С задержкой атаки: пишется, только когда она где-то есть
 
 	std::vector<uint8> Serialize() const
 	{
 		std::vector<uint8> out;
-		out.reserve(HeaderSize + Operators * OperatorSize);
+		const bool delays = std::any_of(ops.begin(), ops.end(), [](const Operator &op) { return op.delay != 0; });
+		const size_t operatorSize = delays ? DelayOperatorSize : OperatorSize;
+		out.reserve(HeaderSize + Operators * operatorSize);
 		const auto u8 = [&out](int v) { out.push_back(static_cast<uint8>(v)); };
 		const auto u16 = [&u8](int v) { u8(v); u8(v >> 8); };
 		u8(Version); u8(gain); u8(volumeLaw); u8(flags); u8(pitchLfoWave); u8(ampLfoWave);
 		u16(pitchLfoRate); u16(ampLfoRate); u16(pitchLfoDepth); u16(ampLfoDepth);
-		u8(Operators); u8(OperatorSize); u8(clock); u8(locked);
+		u8(Operators); u8(static_cast<int>(operatorSize)); u8(clock); u8(locked);
 		for(const auto &op : ops)
 		{
 			u16(op.ratio); u16(op.detune); u16(op.beat); u16(static_cast<int>(op.fixedHz & 0xFFFF)); u16(static_cast<int>(op.fixedHz >> 16));
@@ -157,6 +162,8 @@ struct OFM8Patch
 			for(const auto v : op.input)
 				u8(v);
 			u16(op.placeX); u16(op.placeY);
+			if(delays)
+				u16(op.delay);
 		}
 		return out;
 	}
@@ -202,6 +209,8 @@ struct OFM8Patch
 				op.placeX = word(r);
 				op.placeY = word(r + 2);
 			}
+			if(data[15] >= DelayOperatorSize)
+				op.delay = word(r + 4);
 		}
 		p.Sanitize();
 		patch = p;

@@ -74,6 +74,7 @@ private:
 		uint32 noise = 1;
 		double noiseValue = 0.0;
 		double left = 0.0, right = 0.0;
+		uint32 wait = 0;               // Сколько отсчётов до атаки, если она с задержкой
 	};
 
 	struct Voice
@@ -347,10 +348,23 @@ private:
 			auto &op = v.ops[i];
 			op.phase = 0.0;
 			op.noise = static_cast<uint32>(0x1F3A5 + i * 0x2B7);
+			op.wait = static_cast<uint32>(std::lround(v.work.ops[i].delay / 10000.0 * v.rate));
+			if(op.wait)
+				continue;  // Прежний звук оператора пока затухает
 			op.inverted = v.work.ops[i].envShape && (v.work.ops[i].envShape & 4);
 			StartAttack(op);
 			UpdateAmplitude(v, i);
 		}
+	}
+
+	static void EndWait(Voice &v, size_t i)
+	{
+		auto &op = v.ops[i];
+		op.wait = 0;
+		op.phase = 0.0;
+		op.inverted = v.work.ops[i].envShape && (v.work.ops[i].envShape & 4);
+		StartAttack(op);
+		UpdateAmplitude(v, i);
 	}
 
 	static void KeyOff(Voice &v)
@@ -366,6 +380,7 @@ private:
 				op.inverted = false;
 			}
 			op.stage = Stage::Release;
+			op.wait = 0;
 		}
 	}
 
@@ -501,6 +516,16 @@ private:
 			auto &op = v.ops[i];
 			const auto &p = v.work.ops[i];
 			uint64 start = 0;  // С какого отсчёта идёт фаза: повтор SSG-EG начинает её с нуля
+			uint64 step = 0;
+			if(op.wait > samples)
+			{
+				op.wait -= static_cast<uint32>(samples);
+			} else if(op.wait)
+			{
+				start = op.wait;
+				step = start > first ? (start - first - 1) / spacing + 1 : 0;
+				EndWait(v, i);
+			}
 			// Форма проверяется каждый отсчёт, но между шагами огибающей меняет её один раз.
 			const auto clockShape = [&](uint64 from, uint64 to)
 			{
@@ -511,12 +536,12 @@ private:
 				}
 			};
 			if(p.envShape)
-				clockShape(0, std::min(first, samples));
+				clockShape(start, std::max(start, std::min(first, samples)));
 			// Повторы SSG-EG не кончаются: пройдя их много, остальные целые круги пропускаем.
 			constexpr uint32 ManyRounds = 64;
 			uint32 rounds = 0;
 			uint64 firstRound = 0;
-			for(uint64 step = 0; step < steps;)
+			while(step < steps)
 			{
 				const uint64 at = first + step * spacing;
 				if(const uint64 straight = std::min(StraightSteps(op, p), steps - step); straight > 1)
@@ -643,6 +668,8 @@ private:
 				continue;
 			auto &op = v.ops[i];
 			const auto &p = v.work.ops[i];
+			if(op.wait && !--op.wait)
+				EndWait(v, i);
 			if(p.envShape && ClockShape(op, p))
 				UpdateAmplitude(v, i);
 			const double before = op.phase;

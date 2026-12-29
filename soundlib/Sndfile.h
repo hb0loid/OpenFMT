@@ -1226,6 +1226,7 @@ public:
 	bool ReadFamiTracker(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadDefleMask(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool BuildFurSong(FurSong &song, ModLoadingFlags loadFlags);
+	void SetFurEchoes(const FurSong &song);
 	bool ReadVGM(FileReader &file, ModLoadingFlags loadFlags = loadCompleteModule);
 	bool ReadPT3Structure(const std::vector<uint8> &data, ModLoadingFlags loadFlags);
 	bool ReadVGMData(std::vector<uint8> &data, ModLoadingFlags loadFlags, const struct ZXLogInfo *zx);
