@@ -161,6 +161,16 @@ void CModControlDlg::SwitchToViewIfMouse() const
 		SendViewMessage(VIEWMSG_SETACTIVE);
 }
 
+// Enter в поле: набор закончен, клавиши возвращаются виду
+void CModControlDlg::OnOK()
+{
+	TCHAR className[8]{};
+	const HWND focus = ::GetFocus();
+	if(focus && ::IsChild(m_hWnd, focus) && ::GetClassName(focus, className, mpt::saturate_cast<int>(std::size(className))) && !_tcsicmp(className, _T("Edit")))
+		SwitchToView();
+}
+
+
 LRESULT CModControlDlg::SendNoteToView(WPARAM command, LPARAM key) const
 {
 	if(!m_hWndView)

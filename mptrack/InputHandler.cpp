@@ -595,7 +595,8 @@ bool CInputHandler::IsKeyPressHandledByTextBox(DWORD key, HWND hWnd) const
 			return true;
 		if((key >= VK_NUMPAD0 && key <= VK_NUMPAD9) && modifierMask == ModNone)
 			return true;
-		if(key == VK_RETURN && (GetWindowLong(hWnd, GWL_STYLE) & ES_MULTILINE))
+		// В одной строке Enter заканчивает набор, в нескольких — переводит строку
+		if(key == VK_RETURN)
 			return true;
 	}
 

@@ -81,7 +81,7 @@ public:
 	afx_msg void OnSwitchToView();
 
 	//{{AFX_VIRTUAL(CModControlDlg)
-	void OnOK() override {}
+	void OnOK() override;
 	void OnCancel() override {}
 	void OnDPIChanged() override { RecalcLayout(); }
 	virtual void RecalcLayout() = 0;
