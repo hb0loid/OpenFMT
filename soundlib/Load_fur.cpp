@@ -18,6 +18,8 @@
 #include <set>
 #include <tuple>
 #include <optional>
+#include <atomic>
+#include <thread>
 
 OPENMPT_NAMESPACE_BEGIN
 namespace
@@ -1580,16 +1582,17 @@ private:
 		if(s.unit >= 0)
 		{
 			const int pulse = static_cast<int>(x * 128.0) > s.unitDuty ? 127 : 0;
-			const int sine = static_cast<int>(std::lround(127.0 * std::sin(x * 2.0 * 3.14159265358979))), triangle = static_cast<int>(std::lround(127.0 * (std::abs(2.0 * x - 1.0) * 2.0 - 1.0)));
+			const auto sine = [x] { return static_cast<int>(std::lround(127.0 * std::sin(x * 2.0 * 3.14159265358979))); };
+			const auto triangle = [x] { return static_cast<int>(std::lround(127.0 * (std::abs(2.0 * x - 1.0) * 2.0 - 1.0))); };
 			switch(s.unit)
 			{
 			case 0: return pulse - 63.5;
 			case 1: return x < 0.5 ? x * 256.0 : x * 256.0 - 256.0;
-			case 2: return sine;
-			case 3: return triangle;
+			case 2: return sine();
+			case 3: return triangle();
 			case 4: case 5: return (m_lfsr & 1) ? 63.5 : -63.5;
-			case 6: return static_cast<int8>(pulse ^ sine);
-			default: return static_cast<int8>(pulse ^ triangle);
+			case 6: return static_cast<int8>(pulse ^ sine());
+			default: return static_cast<int8>(pulse ^ triangle());
 			}
 		}
 		if(s.wave == FurWave::Noise)
@@ -5744,6 +5747,9 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			|| std::any_of(fur->filterSteps.values.begin(), fur->filterSteps.values.end(), [](int32 v) { return (v & 14) != 0; }));
 	};
 	uint64 bakedFrames = 0;
+	// Сэмплы пишутся в конце, сразу в несколько потоков
+	struct BakeJob { SAMPLEINDEX smp; std::vector<FurBakedTick> ticks; size_t loopTick; double tickSeconds; std::unique_ptr<std::deque<std::vector<float>>> cycles; };
+	std::vector<BakeJob> bakeJobs;
 	const auto bakeNote = [&](BakedInstrument &baked, uint8 note) -> SAMPLEINDEX
 	{
 		auto &smp = baked.notes[note];
@@ -5770,7 +5776,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		std::map<std::array<uint32, 30>, size_t> seen;
 		// Синтез таблиц: свой цикл на каждый тик
 		std::unique_ptr<FurWaves::Synth> synth;
-		std::deque<std::vector<float>> synthCycles;
+		auto cycles = std::make_unique<std::deque<std::vector<float>>>();  // На них указывают тики
+		auto &synthCycles = *cycles;
 		const int firstTable = (fur.synth.enabled && !fur.waveMacro) ? fur.synth.wave1 : fur.waveMacro ? fur.waveShape : baked.table;
 		const auto [synthWidth, synthTop] = tableSize(baked.voice, &fur, firstTable);
 		int synthTable = firstTable;
@@ -5862,8 +5869,10 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		sample.nC5Speed = mpt::saturate_round<uint32>(44100.0 * std::exp2((NOTE_MIDDLEC - note) / 12.0) * tuningRatio);
 		m_szNames[smp] = fur.name;
 		if(flags & loadSampleData)
-			BakeFurVoice(sample, ticks, loopTick, tickSeconds);
-		bakedFrames += sample.nLength;
+		{
+			bakedFrames += static_cast<uint64>((ticks.size() * tickSeconds + 1.0) * 44100.0);
+			bakeJobs.push_back({smp, std::move(ticks), loopTick, tickSeconds, std::move(cycles)});
+		}
 		return smp;
 	};
 	const auto assignWave = [&](CHANNELINDEX channel, int furIns, int table, int dutySelect) -> INSTRUMENTINDEX
@@ -7110,10 +7119,28 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		}
 		for(auto &[index, baked] : bakedInstruments)
 		{
+			if(Instruments[index] && baked.notes.empty())
+				bakeNote(baked, NOTE_MIDDLEC);
+		}
+		{
+			std::atomic<size_t> next{0};
+			const auto work = [&]
+			{
+				for(size_t i = next++; i < bakeJobs.size(); i = next++)
+					BakeFurVoice(Samples[bakeJobs[i].smp], bakeJobs[i].ticks, bakeJobs[i].loopTick, bakeJobs[i].tickSeconds);
+			};
+			std::vector<std::thread> threads;
+			for(size_t i = 1; i < std::min<size_t>({bakeJobs.size(), std::max(std::thread::hardware_concurrency(), 1u), 8}); i++)
+				threads.emplace_back(work);
+			work();
+			for(auto &thread : threads)
+				thread.join();
+			bakeJobs.clear();
+		}
+		for(auto &[index, baked] : bakedInstruments)
+		{
 			if(!Instruments[index])
 				continue;
-			if(baked.notes.empty())
-				bakeNote(baked, NOTE_MIDDLEC);
 			if(baked.notes.empty())
 				continue;
 			auto &keyboard = Instruments[index]->Keyboard;
