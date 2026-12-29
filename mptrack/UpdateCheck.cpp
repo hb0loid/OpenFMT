@@ -1653,7 +1653,7 @@ void CUpdateCheck::AcknowledgeSuccess(const UpdateCheckResult &result)
 // SHA-256 с файлом суммы того же выпуска и отдаём сценарию PowerShell: он
 // ждёт, пока OpenFMT закроется, сохраняет заменяемые файлы, распаковывает
 // новые поверх папки программы, при ошибке возвращает старые и запускает
-// OpenFMT снова. Настроек (mptrack.ini и прочего) в пакете нет — их не трогаем.
+// OpenFMT снова (кроме тихой установки при выходе). Настроек (mptrack.ini и прочего) в пакете нет — их не трогаем.
 #if MPT_OS_WINDOWS
 static const char OpenFMTUpdateScript[] = R"ps1(
 param(
@@ -1661,9 +1661,28 @@ param(
 	[String]$subfolder = "",
 	[String]$dst = "",
 	[String]$restartbinary = "OpenFMT.exe",
-	[Int32]$waitpid = 0)
+	[String]$version = "",
+	[Int32]$waitpid = 0,
+	[Switch]$quiet)
 
 $ErrorActionPreference = "Stop"
+$work = Split-Path -Parent $MyInvocation.MyCommand.Definition
+$tmp = Join-Path $work "tmp"
+$backup = Join-Path $work "backup"
+$failed = Join-Path $work "failed.txt"
+function Remove-Folders { foreach ($dir in @($tmp, $backup)) { if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } } }
+function Copy-Retry([String]$from, [String]$to) {
+	for ($try = 1; ; $try++) {
+		try { [IO.File]::Copy($from, $to, $true); return } catch { if ($try -ge 10) { throw }; Start-Sleep -Milliseconds 300 }
+	}
+}
+function Stop-Update([String]$text, [Int32]$code) {
+	Write-Output $text
+	Remove-Folders
+	if (-not $quiet) { Start-Sleep -Seconds 10 }
+	exit $code
+}
+
 Write-Output "OpenFMT update"
 Write-Output "=============="
 Write-Output ""
@@ -1671,71 +1690,100 @@ Write-Output "Waiting for OpenFMT to close..."
 if ($waitpid -ne 0) {
 	$deadline = (Get-Date).AddMinutes(10)
 	while (Get-Process -Id $waitpid -ErrorAction SilentlyContinue) {
-		if ((Get-Date) -gt $deadline) {
-			Write-Output "OpenFMT did not close. The update was not installed."
-			Start-Sleep -Seconds 5
-			exit 1
-		}
-		Start-Sleep -Milliseconds 500
-	}
-}
-Start-Sleep -Seconds 1
-
-$work = Split-Path -Parent $MyInvocation.MyCommand.Definition
-$tmp = Join-Path $work "tmp"
-$backup = Join-Path $work "backup"
-foreach ($dir in @($tmp, $backup)) { if (Test-Path $dir) { Remove-Item $dir -Recurse -Force } }
-
-Write-Output "Unpacking..."
-Expand-Archive -Path $zip -DestinationPath $tmp -Force
-$src = $tmp
-if ($subfolder -ne "" -and $subfolder -ne ".") { $src = Join-Path $tmp $subfolder }
-$src = (Resolve-Path $src).Path
-$dst = (Resolve-Path $dst).Path
-
-Write-Output "Backing up the files that will be replaced..."
-$files = Get-ChildItem -Path $src -Recurse -File
-foreach ($file in $files) {
-	$rel = $file.FullName.Substring($src.Length).TrimStart('\')
-	$old = Join-Path $dst $rel
-	if (Test-Path $old) {
-		$keep = Join-Path $backup $rel
-		New-Item -ItemType Directory -Force -Path (Split-Path -Parent $keep) | Out-Null
-		Copy-Item -Path $old -Destination $keep -Force
+		if ((Get-Date) -gt $deadline) { Stop-Update "OpenFMT did not close. The update was not installed." 1 }
+		Start-Sleep -Milliseconds 250
 	}
 }
 
-Write-Output "Installing..."
+$lock = $null
+$done = New-Object System.Collections.ArrayList
+$installed = $false
 try {
-	foreach ($file in $files) {
-		$rel = $file.FullName.Substring($src.Length).TrimStart('\')
-		$new = Join-Path $dst $rel
-		New-Item -ItemType Directory -Force -Path (Split-Path -Parent $new) | Out-Null
-		Copy-Item -Path $file.FullName -Destination $new -Force
+	Write-Output "Unpacking..."
+	Remove-Folders
+	Add-Type -AssemblyName System.IO.Compression.FileSystem
+	[IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
+	$src = $tmp
+	if ($subfolder -ne "" -and $subfolder -ne ".") { $src = Join-Path $tmp $subfolder }
+	$src = (Get-Item -LiteralPath $src).FullName
+	$dst = (Get-Item -LiteralPath $dst).FullName
+	$program = Join-Path $dst $restartbinary
+	if (-not (Test-Path -LiteralPath (Join-Path $src $restartbinary))) { throw "The package does not contain $restartbinary." }
+
+	# While the program file is held open, OpenFMT cannot be started halfway through the update.
+	# If it cannot be opened, another copy of OpenFMT is running: the package stays for the next time.
+	if (Test-Path -LiteralPath $program) {
+		for ($try = 1; $null -eq $lock; $try++) {
+			try { $lock = [IO.File]::Open($program, "Open", "ReadWrite", "None") }
+			catch {
+				if ($try -ge 60) { Stop-Update "OpenFMT is still running. The update was not installed." 2 }
+				Start-Sleep -Milliseconds 250
+			}
+		}
 	}
+
+	Write-Output "Backing up the files that will be replaced..."
+	$files = @(Get-ChildItem -LiteralPath $src -Recurse -File | ForEach-Object { $_.FullName.Substring($src.Length).TrimStart('\') } | Where-Object { $_ -ne $restartbinary })
+	foreach ($rel in $files) {
+		$old = Join-Path $dst $rel
+		if (Test-Path -LiteralPath $old) {
+			$keep = Join-Path $backup $rel
+			[void][IO.Directory]::CreateDirectory((Split-Path -Parent $keep))
+			[IO.File]::Copy($old, $keep, $true)
+		}
+	}
+
+	Write-Output "Installing..."
+	foreach ($rel in $files) {
+		$new = Join-Path $dst $rel
+		[void][IO.Directory]::CreateDirectory((Split-Path -Parent $new))
+		[void]$done.Add($rel)
+		Copy-Retry (Join-Path $src $rel) $new
+	}
+	# The program itself comes last, under its new name first, so that it is replaced in one step
+	$fresh = "$program.new"
+	Copy-Retry (Join-Path $src $restartbinary) $fresh
+	if ($null -ne $lock) { $lock.Dispose(); $lock = $null }
+	for ($try = 1; ; $try++) {
+		try {
+			if (Test-Path -LiteralPath $program) { [IO.File]::Replace($fresh, $program, [NullString]::Value) } else { [IO.File]::Move($fresh, $program) }
+			break
+		} catch { if ($try -ge 20) { throw }; Start-Sleep -Milliseconds 100 }
+	}
+	$installed = $true
 } catch {
 	Write-Output "Installing failed: $_"
 	Write-Output "Restoring the previous version..."
-	if (Test-Path $backup) { Copy-Item -Path (Join-Path $backup "*") -Destination $dst -Recurse -Force }
+	foreach ($rel in $done) {
+		$keep = Join-Path $backup $rel
+		$new = Join-Path $dst $rel
+		try { if (Test-Path -LiteralPath $keep) { Copy-Retry $keep $new } elseif (Test-Path -LiteralPath $new) { [IO.File]::Delete($new) } } catch { Write-Output "$rel : $_" }
+	}
+	Remove-Item -LiteralPath "$dst\$restartbinary.new" -Force -ErrorAction SilentlyContinue
+	[IO.File]::WriteAllText($failed, $version)
 	Write-Output "The previous version was restored."
-	Start-Sleep -Seconds 10
-	exit 1
+} finally {
+	if ($null -ne $lock) { $lock.Dispose() }
 }
 
 Write-Output "Cleaning up..."
-foreach ($dir in @($tmp, $backup)) { if (Test-Path $dir) { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue } }
-Remove-Item $zip -Force -ErrorAction SilentlyContinue
-Remove-Item $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+Remove-Folders
+Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+if ($installed) { Remove-Item -LiteralPath $failed -Force -ErrorAction SilentlyContinue }
+Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
 
-Write-Output "Starting OpenFMT..."
-Start-Process -FilePath (Join-Path $dst $restartbinary) -WorkingDirectory $dst
-Write-Output "Done."
-Start-Sleep -Seconds 2
+if (-not $quiet) {
+	if (-not $installed) { Start-Sleep -Seconds 10 }
+	Write-Output "Starting OpenFMT..."
+	Start-Process -FilePath $program -WorkingDirectory $dst
+	Start-Sleep -Seconds 2
+}
+if (-not $installed) { exit 1 }
 )ps1";
 #else // !MPT_OS_WINDOWS
-// То же для Linux: архив, папка в нём, папка программы, номер процесса
+// То же для Linux: архив, папка в нём, папка программы, номер процесса, версия, «quiet» — не запускать снова
 static const char OpenFMTUpdateScript[] = R"sh(#!/bin/sh
-archive=$1 subfolder=$2 dst=$3 pid=$4
+archive=$1 subfolder=$2 dst=$3 pid=$4 version=$5 quiet=$6
 work=$(dirname "$0")
 exec > "$work/update.log" 2>&1
 count=0
@@ -1749,17 +1797,20 @@ while kill -0 "$pid"; do
 done
 rm -rf "$work/tmp" "$work/backup"
 mkdir -p "$work/tmp"
+echo "$version" > "$work/failed.txt"
 if tar -C "$work/tmp" -xf "$archive" && [ -x "$work/tmp/$subfolder/openfmt" ] && cp -a "$dst" "$work/backup"; then
 	# Папка lib целиком наша: библиотеки прежней версии в ней не нужны
 	if rm -rf "$dst/lib" && cp -a --remove-destination "$work/tmp/$subfolder/." "$dst/"; then
 		echo "Done."
-		rm -f "$archive"
+		rm -f "$work/failed.txt"
 	else
 		echo "Restoring the previous version..."
 		cp -a --remove-destination "$work/backup/." "$dst/"
 	fi
 fi
+rm -f "$archive"
 rm -rf "$work/tmp" "$work/backup"
+[ -n "$quiet" ] && exit 0
 cd "$HOME"
 exec "$dst/openfmt" > /dev/null 2>&1
 )sh";
@@ -1778,14 +1829,233 @@ static bool CanWriteInstallPath()
 }
 
 
+// Скачанный и проверенный пакет, готовый к установке
+struct OpenFMTPackage
+{
+	std::string version, name;
+	mpt::PathString workDir, installDir;
+	mpt::PathString Path() const { return workDir + mpt::PathString::FromUTF8(name); }
+	mpt::PathString FailedPath() const { return workDir + P_("failed.txt"); }
+};
+
+static OpenFMTPackage DescribeOpenFMTPackage(const OpenFMTRelease &release)
+{
+	OpenFMTPackage package;
+	package.version = release.version;
+	package.name = release.zipName;
+	package.workDir = CUpdateCheck::GetUpdateTempDirectory(theApp.IsPortableMode()) + P_("OpenFMT-Update") + mpt::PathString::FromNative(mpt::RawPathString(1, mpt::PathString::GetDefaultPathSeparator()));
+	package.installDir = theApp.GetInstallPath().WithoutTrailingSlash();
+	return package;
+}
+
+class OpenFMTUpdateFailure : public std::runtime_error
+{
+public:
+	using std::runtime_error::runtime_error;
+};
+
+static bool OpenFMTPackageMatches(const mpt::PathString &path, const std::vector<std::byte> &expected)
+{
+	if(!mpt::native_fs{}.is_file(path))
+		return false;
+#if MPT_OS_WINDOWS
+	mpt::crypto::hash::SHA256 hash;
+	mpt::IO::ifstream f(path, std::ios::binary);
+	f.imbue(std::locale::classic());
+	f.exceptions(std::ios::badbit);
+	while(!mpt::IO::IsEof(f))
+	{
+		std::array<std::byte, mpt::IO::BUFFERSIZE_TINY> buf;
+		hash.process(mpt::IO::ReadRaw(f, mpt::as_span(buf)));
+	}
+	const auto gotten = hash.result();
+#else
+	const auto gotten = HTTP::FileSHA256(path);
+#endif
+	return std::equal(gotten.begin(), gotten.end(), expected.begin(), expected.end());
+}
+
+// Скачивает пакет выпуска, если его ещё нет, и сверяет сумму. step(текст, доля из 1000)
+// и progress бросают исключение, если пора прекратить. Настроек программы не трогает:
+// работает и из потока, который переживёт главное окно.
+static void DownloadOpenFMTPackage(const OpenFMTRelease &release, const OpenFMTPackage &package, const std::function<void(const TCHAR *, int)> &step, const std::function<void(int)> &progress)
+{
+	step(_T("Connecting..."), 10);
+	HTTP::InternetSession internet(U_("OpenFMT/") + mpt::ToUnicode(mpt::Charset::ASCII, OPENFMT_VERSION_A));
+
+	step(_T("Downloading checksum..."), 20);
+	std::string checksumText;
+	{
+		HTTP::Request request;
+		request.SetURI(ParseURI(mpt::ToUnicode(mpt::Charset::UTF8, release.sha256URL)));
+		request.method = HTTP::Method::Get;
+		request.acceptMimeTypes = HTTP::MimeTypes::Binary();
+		request.flags = HTTP::AutoRedirect;  // GitHub отдаёт файлы выпуска с другого адреса
+		HTTP::Result result = internet(request);
+		if(result.Status != 200)
+			throw OpenFMTUpdateFailure("HTTP status " + std::to_string(result.Status) + " for " + release.sha256URL);
+		checksumText = mpt::buffer_cast<std::string>(result.Data);
+	}
+	if(checksumText.size() < 64)
+		throw OpenFMTUpdateFailure("The checksum file of the release is not valid.");
+	const std::vector<std::byte> expected = mpt::decode_hex(mpt::ToUnicode(mpt::Charset::ASCII, checksumText.substr(0, 64)));
+	if(expected.size() != 32)
+		throw OpenFMTUpdateFailure("The checksum file of the release is not valid.");
+
+	::CreateDirectory(mpt::support_long_path(package.workDir.GetDirectoryWithDrive().WithoutTrailingSlash().GetDirectoryWithDrive().AsNative()).c_str(), nullptr);
+	::CreateDirectory(mpt::support_long_path(package.workDir.AsNative()).c_str(), nullptr);
+	if(OpenFMTPackageMatches(package.Path(), expected))
+		return;
+
+	step(_T("Downloading OpenFMT..."), 30);
+	// Качаем под временным именем: другая копия программы может качать то же самое
+	const mpt::PathString partPath = package.Path() + mpt::PathString::FromUnicode(MPT_UFORMAT(".{}.part")(::GetCurrentProcessId()));
+	try
+	{
+		{
+			mpt::IO::SafeOutputFile file(partPath, std::ios::binary);
+			file.stream().imbue(std::locale::classic());
+			file.stream().exceptions(std::ios::failbit | std::ios::badbit);
+			HTTP::Request request;
+			request.SetURI(ParseURI(mpt::ToUnicode(mpt::Charset::UTF8, release.zipURL)));
+			request.method = HTTP::Method::Get;
+			request.acceptMimeTypes = HTTP::MimeTypes::Binary();
+			request.flags = HTTP::AutoRedirect;
+			request.outputStream = &file.stream();
+			request.progressCallback = [&](HTTP::Progress stage, uint64 transferred, std::optional<uint64> expectedSize)
+			{
+				const bool running = stage == HTTP::Progress::TransferRunning && expectedSize && *expectedSize;
+				progress(running ? 30 + static_cast<int>(900.0 * transferred / *expectedSize) : -1);
+			};
+			HTTP::Result result = internet(request);
+			if(result.Status != 200)
+				throw OpenFMTUpdateFailure("HTTP status " + std::to_string(result.Status) + " while downloading the update.");
+		}
+		step(_T("Verifying download..."), 940);
+		if(!OpenFMTPackageMatches(partPath, expected))
+			throw OpenFMTUpdateFailure("The downloaded file does not match the release checksum. Nothing was changed.");
+		if(!::MoveFileEx(partPath.AsNative().c_str(), package.Path().AsNative().c_str(), MOVEFILE_REPLACE_EXISTING))
+			throw OpenFMTUpdateFailure("The downloaded file could not be stored.");
+	} catch(...)
+	{
+		::DeleteFile(partPath.AsNative().c_str());
+		throw;
+	}
+}
+
+// Отдаёт пакет сценарию, который дождётся конца этого процесса.
+// quiet: без окна и без запуска OpenFMT после установки.
+static void StartOpenFMTInstaller(const OpenFMTPackage &package, bool quiet)
+{
+#if MPT_OS_WINDOWS
+	const mpt::PathString scriptPath = package.workDir + P_("update.ps1");
+#else
+	const mpt::PathString scriptPath = package.workDir + P_("update.sh");
+#endif
+	{
+		mpt::IO::SafeOutputFile file(scriptPath, std::ios::binary);
+		file.stream().imbue(std::locale::classic());
+		file.stream().exceptions(std::ios::failbit | std::ios::badbit);
+		mpt::IO::WriteRaw(file.stream(), mpt::as_span(std::string(OpenFMTUpdateScript)));
+	}
+	std::string subfolder = package.name;
+	if(subfolder.size() > std::size(OpenFMTPackageExtension) - 1)
+		subfolder.erase(subfolder.size() - (std::size(OpenFMTPackageExtension) - 1));
+#if MPT_OS_WINDOWS
+	const mpt::ustring arguments = U_("-NoLogo -NoProfile ") + (quiet ? U_("-NonInteractive -WindowStyle Hidden ") : U_("")) + U_("-ExecutionPolicy Bypass -File \"") + scriptPath.ToUnicode()
+		+ U_("\" -zip \"") + package.Path().ToUnicode()
+		+ U_("\" -subfolder \"") + mpt::ToUnicode(mpt::Charset::UTF8, subfolder)
+		+ U_("\" -dst \"") + package.installDir.ToUnicode()
+		+ U_("\" -restartbinary \"OpenFMT.exe\" -version \"") + mpt::ToUnicode(mpt::Charset::UTF8, package.version)
+		+ U_("\" -waitpid ") + mpt::ufmt::val(::GetCurrentProcessId()) + (quiet ? U_(" -quiet") : U_(""));
+	if(reinterpret_cast<INT_PTR>(::ShellExecute(nullptr, nullptr, P_("PowerShell.exe").AsNative().c_str(), mpt::ToWin(arguments).c_str(), package.workDir.AsNative().c_str(), quiet ? SW_HIDE : SW_SHOWDEFAULT)) < 32)
+		throw OpenFMTUpdateFailure("Could not start the installer (PowerShell).");
+#else
+	const mpt::ustring arguments = U_("\"") + scriptPath.ToUnicode() + U_("\" \"") + package.Path().ToUnicode()
+		+ U_("\" \"") + mpt::ToUnicode(mpt::Charset::UTF8, subfolder)
+		+ U_("\" \"") + package.installDir.ToUnicode()
+		+ U_("\" ") + mpt::ufmt::val(::GetCurrentProcessId())
+		+ U_(" \"") + mpt::ToUnicode(mpt::Charset::UTF8, package.version) + U_("\"") + (quiet ? U_(" quiet") : U_(""));
+	if(reinterpret_cast<INT_PTR>(::ShellExecute(nullptr, nullptr, _T("/bin/sh"), mpt::ToWin(arguments).c_str(), nullptr, SW_SHOWDEFAULT)) < 32)
+		throw OpenFMTUpdateFailure("Could not start the installer.");
+#endif
+}
+
+
+// Установка без вопросов: пакет качается в фоне, ставится после выхода из программы.
+// Поток держит состояние сам, поэтому выход его не ждёт.
+struct OpenFMTBackgroundUpdate
+{
+	OpenFMTPackage package;
+	std::atomic<bool> cancel{false}, ready{false}, finished{false};
+};
+static std::shared_ptr<OpenFMTBackgroundUpdate> s_backgroundUpdate;
+
+static void StartBackgroundUpdate(const OpenFMTRelease &release)
+{
+	if(s_backgroundUpdate && !s_backgroundUpdate->finished)
+		return;
+	auto state = std::make_shared<OpenFMTBackgroundUpdate>();
+	state->package = DescribeOpenFMTPackage(release);
+	s_backgroundUpdate = state;
+	std::thread([state, release]()
+	{
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+		try
+		{
+			const auto check = [&state]() { if(state->cancel) throw HTTP::Abort(); };
+			DownloadOpenFMTPackage(release, state->package, [&](const TCHAR *, int) { check(); }, [&](int) { check(); });
+			state->ready = true;
+		} catch(...)
+		{
+			// Нет сети или места: значок новой версии остаётся, попробуем при следующем запуске
+		}
+		state->finished = true;
+	}).detach();
+}
+
+static void StopBackgroundUpdate()
+{
+	if(!s_backgroundUpdate)
+		return;
+	s_backgroundUpdate->cancel = true;
+	for(int i = 0; i < 200 && !s_backgroundUpdate->finished; i++)
+		Sleep(10);
+	s_backgroundUpdate.reset();
+}
+
+// Прошлая попытка поставить эту версию сорвалась: больше не пробуем сами, только показываем
+static bool OpenFMTUpdateFailedBefore(const OpenFMTPackage &package)
+{
+	mpt::IO::ifstream f(package.FailedPath(), std::ios::binary);
+	std::string version;
+	return f && (f >> version) && version == package.version;
+}
+
+
+void CUpdateCheck::InstallOnExit()
+{
+	if(!s_backgroundUpdate)
+		return;
+	const bool ready = s_backgroundUpdate->ready;
+	const OpenFMTPackage package = s_backgroundUpdate->package;
+	StopBackgroundUpdate();
+	// Компьютер выключают: сценарий не успел бы и мог бы оборваться посередине
+	if(!ready || ::GetSystemMetrics(SM_SHUTTINGDOWN) || !TrackerSettings::Instance().UpdateInstallAutomatically
+		|| TrackerSettings::Instance().UpdateIgnoreVersion.Get() == mpt::ToCString(mpt::Charset::UTF8, package.version))
+		return;
+	try
+	{
+		StartOpenFMTInstaller(package, true);
+	} catch(const std::exception &)
+	{
+	}
+}
+
+
 class COpenFMTUpdate : public CProgressDialog
 {
 	OpenFMTRelease m_release;
-	class Failure : public std::runtime_error
-	{
-	public:
-		using std::runtime_error::runtime_error;
-	};
 	class Aborted : public std::exception {};
 
 	void Step(const TCHAR *text, int permille)
@@ -1795,19 +2065,6 @@ class COpenFMTUpdate : public CProgressDialog
 		ProcessMessages();
 		if(m_abort)
 			throw Aborted();
-	}
-
-	std::vector<std::byte> Fetch(HTTP::InternetSession &internet, const std::string &url)
-	{
-		HTTP::Request request;
-		request.SetURI(ParseURI(mpt::ToUnicode(mpt::Charset::UTF8, url)));
-		request.method = HTTP::Method::Get;
-		request.acceptMimeTypes = HTTP::MimeTypes::Binary();
-		request.flags = HTTP::AutoRedirect;  // GitHub отдаёт файлы выпуска с другого адреса
-		HTTP::Result result = internet(request);
-		if(result.Status != 200)
-			throw Failure("HTTP status " + std::to_string(result.Status) + " for " + url);
-		return std::move(result.Data);
 	}
 
 public:
@@ -1822,106 +2079,24 @@ public:
 			SetAbortText(_T("Cancel"));
 			SetRange(0, 1000);
 			if(theApp.IsSourceTreeMode())
-				throw Failure("OpenFMT is running from its source tree; it will not update itself there.");
+				throw OpenFMTUpdateFailure("OpenFMT is running from its source tree; it will not update itself there.");
 
 			if(!CanWriteInstallPath())
-				throw Failure("OpenFMT cannot write to its own folder, so it cannot update itself there. Please download the new version from the release page.");
+				throw OpenFMTUpdateFailure("OpenFMT cannot write to its own folder, so it cannot update itself there. Please download the new version from the release page.");
 
-			Step(_T("Connecting..."), 10);
-			HTTP::InternetSession internet(U_("OpenFMT/") + mpt::ToUnicode(mpt::Charset::ASCII, OPENFMT_VERSION_A));
-
-			Step(_T("Downloading checksum..."), 20);
-			const auto checksumText = mpt::buffer_cast<std::string>(Fetch(internet, m_release.sha256URL));
-			if(checksumText.size() < 64)
-				throw Failure("The checksum file of the release is not valid.");
-			const std::vector<std::byte> expected = mpt::decode_hex(mpt::ToUnicode(mpt::Charset::ASCII, checksumText.substr(0, 64)));
-			if(expected.size() != 32)
-				throw Failure("The checksum file of the release is not valid.");
-
-			const mpt::PathString tempDir = CUpdateCheck::GetUpdateTempDirectory(theApp.IsPortableMode());
-			::CreateDirectory(mpt::support_long_path(tempDir.AsNative()).c_str(), nullptr);
-			const mpt::PathString workDir = tempDir + P_("OpenFMT-Update") + mpt::PathString::FromNative(mpt::RawPathString(1, mpt::PathString::GetDefaultPathSeparator()));
-			::CreateDirectory(mpt::support_long_path(workDir.AsNative()).c_str(), nullptr);
-			const mpt::PathString zipPath = workDir + mpt::PathString::FromUTF8(m_release.zipName);
-
-			Step(_T("Downloading OpenFMT..."), 30);
+			StopBackgroundUpdate();
+			const OpenFMTPackage package = DescribeOpenFMTPackage(m_release);
+			DownloadOpenFMTPackage(m_release, package, [this](const TCHAR *text, int permille) { Step(text, permille); }, [this](int permille)
 			{
-				mpt::IO::SafeOutputFile file(zipPath, std::ios::binary);
-				file.stream().imbue(std::locale::classic());
-				file.stream().exceptions(std::ios::failbit | std::ios::badbit);
-				HTTP::Request request;
-				request.SetURI(ParseURI(mpt::ToUnicode(mpt::Charset::UTF8, m_release.zipURL)));
-				request.method = HTTP::Method::Get;
-				request.acceptMimeTypes = HTTP::MimeTypes::Binary();
-				request.flags = HTTP::AutoRedirect;
-				request.outputStream = &file.stream();
-				request.progressCallback = [&](HTTP::Progress progress, uint64 transferred, std::optional<uint64> expectedSize)
-				{
-					if(progress == HTTP::Progress::TransferRunning && expectedSize && *expectedSize)
-						SetProgress(30 + static_cast<int64>(900.0 * transferred / *expectedSize));
-					ProcessMessages();
-					if(m_abort)
-						throw HTTP::Abort();
-				};
-				HTTP::Result result = internet(request);
-				if(result.Status != 200)
-					throw Failure("HTTP status " + std::to_string(result.Status) + " while downloading the update.");
-			}
-
-			Step(_T("Verifying download..."), 940);
-			{
-#if MPT_OS_WINDOWS
-				mpt::crypto::hash::SHA256 hash;
-				mpt::IO::ifstream f(zipPath, std::ios::binary);
-				f.imbue(std::locale::classic());
-				f.exceptions(std::ios::badbit);
-				while(!mpt::IO::IsEof(f))
-				{
-					std::array<std::byte, mpt::IO::BUFFERSIZE_TINY> buf;
-					hash.process(mpt::IO::ReadRaw(f, mpt::as_span(buf)));
-				}
-				const auto gotten = hash.result();
-#else
-				const auto gotten = HTTP::FileSHA256(zipPath);
-#endif
-				if(!std::equal(gotten.begin(), gotten.end(), expected.begin(), expected.end()))
-				{
-					::DeleteFile(zipPath.AsNative().c_str());
-					throw Failure("The downloaded file does not match the release checksum. Nothing was changed.");
-				}
-			}
+				if(permille >= 0)
+					SetProgress(permille);
+				ProcessMessages();
+				if(m_abort)
+					throw HTTP::Abort();
+			});
 
 			Step(_T("Starting the installer..."), 970);
-#if MPT_OS_WINDOWS
-			const mpt::PathString scriptPath = workDir + P_("update.ps1");
-#else
-			const mpt::PathString scriptPath = workDir + P_("update.sh");
-#endif
-			{
-				mpt::IO::SafeOutputFile file(scriptPath, std::ios::binary);
-				file.stream().imbue(std::locale::classic());
-				file.stream().exceptions(std::ios::failbit | std::ios::badbit);
-				mpt::IO::WriteRaw(file.stream(), mpt::as_span(std::string(OpenFMTUpdateScript)));
-			}
-			std::string subfolder = m_release.zipName;
-			if(subfolder.size() > std::size(OpenFMTPackageExtension) - 1)
-				subfolder.erase(subfolder.size() - (std::size(OpenFMTPackageExtension) - 1));
-#if MPT_OS_WINDOWS
-			const mpt::ustring arguments = U_("-NoLogo -ExecutionPolicy Bypass -File \"") + scriptPath.ToUnicode()
-				+ U_("\" -zip \"") + zipPath.ToUnicode()
-				+ U_("\" -subfolder \"") + mpt::ToUnicode(mpt::Charset::UTF8, subfolder)
-				+ U_("\" -dst \"") + theApp.GetInstallPath().WithoutTrailingSlash().ToUnicode()
-				+ U_("\" -restartbinary \"OpenFMT.exe\" -waitpid ") + mpt::ufmt::val(::GetCurrentProcessId());
-			if(reinterpret_cast<INT_PTR>(::ShellExecute(nullptr, nullptr, P_("PowerShell.exe").AsNative().c_str(), mpt::ToWin(arguments).c_str(), workDir.AsNative().c_str(), SW_SHOWDEFAULT)) < 32)
-				throw Failure("Could not start the installer (PowerShell).");
-#else
-			const mpt::ustring arguments = U_("\"") + scriptPath.ToUnicode() + U_("\" \"") + zipPath.ToUnicode()
-				+ U_("\" \"") + mpt::ToUnicode(mpt::Charset::UTF8, subfolder)
-				+ U_("\" \"") + theApp.GetInstallPath().WithoutTrailingSlash().ToUnicode()
-				+ U_("\" ") + mpt::ufmt::val(::GetCurrentProcessId());
-			if(reinterpret_cast<INT_PTR>(::ShellExecute(nullptr, nullptr, _T("/bin/sh"), mpt::ToWin(arguments).c_str(), nullptr, SW_SHOWDEFAULT)) < 32)
-				throw Failure("Could not start the installer.");
-#endif
+			StartOpenFMTInstaller(package, false);
 
 			Step(_T("Closing OpenFMT..."), 1000);
 			// Закрываемся по-обычному, с вопросом о несохранённых песнях. Если
@@ -1945,8 +2120,8 @@ public:
 
 void CUpdateCheck::ShowSuccessGUI(const bool autoUpdate, const UpdateCheckResult &result)
 {
-	// OpenFMT: выпуски с GitHub. Сами ничего не скачиваем и не ставим —
-	// показываем, что вышло, и открываем страницу выпуска.
+	// OpenFMT: выпуски с GitHub. Без галочки автоустановки сами ничего не
+	// скачиваем и не ставим — показываем, что вышло.
 	bool modal = !autoUpdate;
 	std::optional<OpenFMTRelease> release;
 	try
@@ -1968,13 +2143,22 @@ void CUpdateCheck::ShowSuccessGUI(const bool autoUpdate, const UpdateCheckResult
 	const CString url = mpt::ToCString(mpt::Charset::UTF8, release->url);
 	if(autoUpdate && version == TrackerSettings::Instance().UpdateIgnoreVersion.Get())
 		return;
+	const bool canInstall = !release->zipURL.empty() && CanWriteInstallPath();
+	if(autoUpdate && canInstall && TrackerSettings::Instance().UpdateInstallAutomatically && !theApp.IsSourceTreeMode()
+		&& !OpenFMTUpdateFailedBefore(DescribeOpenFMTPackage(*release)))
+	{
+		// Только значок, без подсказки и окон: спрашивать не о чем
+		CMainFrame::GetMainFrame()->ShowUpdateIndicator(result, version, url, false);
+		CMainFrame::GetMainFrame()->SetHelpText(MPT_CFORMAT("OpenFMT {} will be installed when you close the program.")(version));
+		StartBackgroundUpdate(*release);
+		return;
+	}
 	// Значок на панели — всегда; всплывающую подсказку не показываем, если
 	// сейчас откроется окно или результат взят из кэша.
 	if(!CMainFrame::GetMainFrame()->ShowUpdateIndicator(result, version, url, !modal && !result.IsFromCache()))
 		modal = true;
 	if(!modal)
 		return;
-	const bool canInstall = !release->zipURL.empty() && CanWriteInstallPath();
 	UpdateDialog dlg(version, mpt::ToCString(mpt::Charset::UTF8, release->date), url, canInstall ? _T("&Install Update") : _T("&Open Download Page"));
 	if(dlg.DoModal() != IDOK)
 		return;
@@ -2235,9 +2419,9 @@ void CUpdateSetupDlg::EnableDisableDialog()
 	GetDlgItem(IDC_STATIC_UPDATEPRIVACYTEXT)->EnableWindow(status);
 	GetDlgItem(IDC_SYSLINK1)->EnableWindow(status);
 
-	// OpenFMT: каналы обновлений, статистика и автоустановка — это всё
+	// OpenFMT: каналы обновлений и статистика — это всё
 	// сервер OpenMPT. Мы только смотрим выпуски на GitHub, поэтому прячем.
-	for(const int id : {IDC_STATIC_UDATECHANNEL, IDC_RADIO1, IDC_RADIO2, IDC_RADIO3, IDC_CHECK_UPDATEINSTALLAUTOMATICALLY,
+	for(const int id : {IDC_STATIC_UDATECHANNEL, IDC_RADIO1, IDC_RADIO2, IDC_RADIO3,
 		IDC_STATIC_UPDATEPRIVACY, IDC_CHECK1, IDC_STATIC_UPDATEPRIVACYTEXT, IDC_SYSLINK1})
 	{
 		if(CWnd *item = GetDlgItem(id))

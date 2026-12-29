@@ -8276,3 +8276,7 @@ Chip Volume
 	{} instrumento(s) quedaron como estaban: las reglas de su volumen de chip no se pueden recalcular.
 Recalculate the volumes of this instrument in the song so that it sounds the same?
 	¿Recalcular los volúmenes de este instrumento en la canción para que suene igual?
+Download and install updates when OpenFMT is closed
+	Descargar las actualizaciones e instalarlas al cerrar OpenFMT
+OpenFMT {} will be installed when you close the program.
+	OpenFMT {} se instalará al cerrar el programa.

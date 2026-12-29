@@ -8210,3 +8210,7 @@ Chip Volume
 	{} 个乐器保持不变：其芯片音量规则无法重新计算。
 Recalculate the volumes of this instrument in the song so that it sounds the same?
 	是否重新计算此乐器在乐曲中的音量，使其听起来不变？
+Download and install updates when OpenFMT is closed
+	下载更新并在关闭 OpenFMT 时安装
+OpenFMT {} will be installed when you close the program.
+	关闭程序时将安装 OpenFMT {}。

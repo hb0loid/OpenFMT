@@ -8393,3 +8393,7 @@ Chip Volume
 	Залишено без змін інструментів: {}. Правила їхньої гучності на чипі перерахувати не можна.
 Recalculate the volumes of this instrument in the song so that it sounds the same?
 	Перерахувати гучність цього інструмента в пісні, щоб він звучав як раніше?
+Download and install updates when OpenFMT is closed
+	Завантажувати оновлення і встановлювати після закриття OpenFMT
+OpenFMT {} will be installed when you close the program.
+	OpenFMT {} встановиться, коли програма закриється.

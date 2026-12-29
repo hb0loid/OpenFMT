@@ -259,7 +259,7 @@ BEGIN
     CONTROL         "Enable Online &Update Check",IDC_CHECK_UPDATEENABLED,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,6,106,10
     GROUPBOX        "Check for Updates",IDC_STATIC_UPDATECHECK,6,24,312,66
-    CONTROL         "&Install Updates automatically",IDC_CHECK_UPDATEINSTALLAUTOMATICALLY,
+    CONTROL         "Download and &install updates when OpenFMT is closed",IDC_CHECK_UPDATEINSTALLAUTOMATICALLY,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,36,264,12
     LTEXT           "Automatically check on program &start:",IDC_STATIC_UPDATEFREQUENCY,12,54,132,13,SS_CENTERIMAGE
     COMBOBOX        IDC_COMBO_UPDATEFREQUENCY,146,54,66,30,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP

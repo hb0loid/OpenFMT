@@ -70,6 +70,9 @@ public:
 
 	static void WaitForUpdateCheckFinished();
 
+	// Выход из программы: поставить обновление, скачанное в фоне
+	static void InstallOnExit();
+
 public:
 
 	struct Context

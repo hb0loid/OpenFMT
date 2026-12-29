@@ -8282,3 +8282,7 @@ Chip Volume
 	Bez zmian pozostawiono instrumentów: {}. Zasad ich głośności układu nie da się przeliczyć.
 Recalculate the volumes of this instrument in the song so that it sounds the same?
 	Przeliczyć głośności tego instrumentu w utworze, aby brzmiał tak samo?
+Download and install updates when OpenFMT is closed
+	Pobieraj aktualizacje i instaluj je po zamknięciu OpenFMT
+OpenFMT {} will be installed when you close the program.
+	OpenFMT {} zostanie zainstalowany po zamknięciu programu.

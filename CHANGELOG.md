@@ -45,6 +45,7 @@
 
 ### Settings
 
+- Automatic updates: with the checkbox on the Update page on, a new version is downloaded in the background, checked and installed after OpenFMT is closed. If something goes wrong, the previous version is restored. Off by default.
 - New page Mouse: what the wheel does with and without Ctrl, Shift and Alt in patterns, the timeline, the piano roll, samples and envelopes, and how fast it scrolls.
 - The Keyboard page has one list with sections, search by name or by key, and shortcuts next to the names.
 

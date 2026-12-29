@@ -8278,3 +8278,7 @@ Chip Volume
 	{} 個の音色はそのままです。チップの音量の規則を再計算できません。
 Recalculate the volumes of this instrument in the song so that it sounds the same?
 	同じ音になるように、曲中のこの音色の音量を再計算しますか？
+Download and install updates when OpenFMT is closed
+	更新をダウンロードし、OpenFMT の終了時にインストール
+OpenFMT {} will be installed when you close the program.
+	OpenFMT {} はプログラムの終了時にインストールされます。

@@ -1869,6 +1869,11 @@ int CTrackApp::ExitInstanceImpl()
 {
 	IPCWindow::Close();
 
+#if defined(MPT_ENABLE_UPDATE)
+	if(m_pTrackerSettings)
+		CUpdateCheck::InstallOnExit();
+#endif // MPT_ENABLE_UPDATE
+
 	// Uninitialize Plugins
 	UninitializeDXPlugins();
 

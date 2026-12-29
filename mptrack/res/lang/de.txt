@@ -8305,3 +8305,7 @@ Chip Volume
 	{} Instrument(e) blieben unverändert: Die Regeln ihrer Chip-Lautstärke lassen sich nicht umrechnen.
 Recalculate the volumes of this instrument in the song so that it sounds the same?
 	Lautstärken dieses Instruments im Song neu berechnen, damit es gleich klingt?
+Download and install updates when OpenFMT is closed
+	Updates herunterladen und beim Schließen von OpenFMT installieren
+OpenFMT {} will be installed when you close the program.
+	OpenFMT {} wird beim Schließen des Programms installiert.
