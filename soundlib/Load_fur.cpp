@@ -1668,6 +1668,23 @@ public:
 		return sum / count;
 	}
 
+	// Кольцевая модуляция Sound Unit: отсчёты двух каналов перемножаются как есть, без центровки
+	double RenderRing(const FurWaveStep &s, double step, FurWaveOscillator &other, const FurWaveStep &o, double otherStep, int count)
+	{
+		const auto offset = [](const FurWaveStep &w) { return (w.unit == 0 || (w.unit >= 3 && w.unit <= 5)) ? 63.5 : 0.0; };
+		const double own = offset(s), others = offset(o);
+		double sum = 0.0;
+		for(int i = 0; i < count; i++)
+		{
+			const double carrier = o.unit >= 0 ? other.Value(o, other.Fraction(o)) + others : 63.5;
+			sum += (Value(s, Fraction(s)) + own) * carrier / 128.0;
+			Advance(s, step / count);
+			if(o.unit >= 0)
+				other.Advance(o, otherStep / count);
+		}
+		return sum / count - own * (o.unit >= 0 ? others : 63.5) / 128.0;
+	}
+
 private:
 	double Fraction(const FurWaveStep &s) const
 	{
@@ -1750,6 +1767,10 @@ struct FurBakedTick
 	double envelopeHertz = 0.0;
 	int envelopeRatio = 1;
 	bool envelopeOnly = false, envelopeStart = false;
+	// Кольцевая модуляция Sound Unit: форма и частота соседнего канала
+	bool ring = false;
+	FurWaveStep partner;
+	double partnerFrequency = 0.0;
 };
 
 // Фильтр Sound Unit (su.cpp): он идёт на частоте чипа, здесь — на вчетверо большей, чем у сэмпла.
@@ -1898,12 +1919,13 @@ double FurEnvelopeLevel(int shape, double phase)
 	return step ? std::pow(10.0, (step - 31) * 0.075) : 0.0;
 }
 
-bool BakeFurVoice(ModSample &sample, const std::vector<FurBakedTick> &ticks, size_t loopTick, double tickSeconds)
+// Возвращает, во сколько раз сэмпл записан тише: резонанс выходит за шкалу.
+double BakeFurVoice(ModSample &sample, const std::vector<FurBakedTick> &ticks, size_t loopTick, double tickSeconds)
 {
 	constexpr double Rate = 44100.0, LoopSeconds = 1.0;
-	FurWaveOscillator oscillator;
+	FurWaveOscillator oscillator, partner;
 	FurUnitFilter filter;
-	std::vector<int16> out;
+	std::vector<float> out;
 	double time = 0.0, envelopePhase = 0.0;
 	const auto render = [&](size_t from, size_t to, double scale)
 	{
@@ -1912,6 +1934,13 @@ bool BakeFurVoice(ModSample &sample, const std::vector<FurBakedTick> &ticks, siz
 			time += tickSeconds;
 			const auto end = static_cast<size_t>(std::lround(time * Rate));
 			const double step = ticks[t].frequency * scale / Rate;
+			const double partnerStep = ticks[t].partnerFrequency / Rate;
+			const auto point = [&](int parts, int minCount)
+			{
+				if(ticks[t].ring)
+					return oscillator.RenderRing(ticks[t].wave, step / parts, partner, ticks[t].partner, partnerStep / parts, 16 / parts);
+				return oscillator.Render(ticks[t].wave, step / parts, minCount);
+			};
 			if(ticks[t].envelopeStart)
 				envelopePhase = 0.0;
 			while(out.size() < end)
@@ -1929,13 +1958,13 @@ bool BakeFurVoice(ModSample &sample, const std::vector<FurBakedTick> &ticks, siz
 				} else if(ticks[t].filter & 14)
 				{
 					for(int i = 0; i < FurUnitFilter::Steps; i++)
-						value += filter.Process(oscillator.Render(ticks[t].wave, step / FurUnitFilter::Steps, 1), ticks[t], Rate * FurUnitFilter::Steps);
+						value += filter.Process(point(FurUnitFilter::Steps, 1), ticks[t], Rate * FurUnitFilter::Steps);
 					value /= FurUnitFilter::Steps;
 				} else
 				{
-					value = oscillator.Render(ticks[t].wave, step);
+					value = point(1, 4);
 				}
-				out.push_back(static_cast<int16>(std::clamp(std::lround(value * 256.0), -32768l, 32767l)));
+				out.push_back(static_cast<float>(value * 256.0));
 			}
 		}
 	};
@@ -1967,16 +1996,19 @@ bool BakeFurVoice(ModSample &sample, const std::vector<FurBakedTick> &ticks, siz
 	for(int n = 0; n < passes; n++)
 		render(loopTick, ticks.size(), scale);
 	if(out.size() <= loopStart)
-		return false;
+		return 1.0;
 	sample.uFlags.set(CHN_16BIT);
 	sample.nLength = static_cast<SmpLength>(out.size());
 	sample.nLoopStart = loopStart;
 	sample.nLoopEnd = sample.nLength;
 	sample.uFlags.set(CHN_LOOP);
 	if(!sample.AllocateSample())
-		return false;
-	std::copy(out.begin(), out.end(), sample.sample16());
-	return true;
+		return 1.0;
+	double peak = 1.0;
+	for(const float value : out)
+		peak = std::max(peak, std::abs(value) / 32767.0);
+	std::transform(out.begin(), out.end(), sample.sample16(), [peak](float value) { return static_cast<int16>(std::clamp(std::lround(value / peak), -32768l, 32767l)); });
+	return peak;
 }
 
 // Макрос арпеджио огибающей высоты: шаг огибающей — полтона пополам, размах
@@ -6028,7 +6060,17 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		return mapped;
 	};
 	// Голоса чипов, которых в движке нет, играет цикл нужной формы.
-	std::map<std::tuple<int, int, int, int, int, int>, INSTRUMENTINDEX> waveInstruments;
+	// Фильтр Sound Unit принадлежит каналу и переживает смену инструмента. Для кольцевой
+	// модуляции нужен и соседний канал: инструмент, форма, скважность и нота в 1/128
+	// полутона, а ещё насколько быстрее нашей она скользит за тик.
+	struct FurUnitState
+	{
+		int cutoff = 16380, resonance = 0, control = 0;
+		int partnerWave = -1, partnerDuty = 0, partnerPitch = 0, partnerSlide = 0;
+		auto Key() const { return std::array<int, 7>{cutoff, resonance, control, partnerWave, partnerDuty, partnerPitch, partnerSlide}; }
+	};
+	std::map<std::tuple<std::array<int, 7>, int, int, int, int, int>, INSTRUMENTINDEX> waveInstruments;
+	std::map<int, std::vector<FurUnitState>> ringPartners;
 	FurWaves::Cache waveCycles;
 	std::map<std::tuple<int, int, int>, std::vector<float>> waveTables;
 	// Таблица по номеру: несуществующую Furnace заменяет первой, а без таблиц — пилой.
@@ -6055,7 +6097,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		return {std::min(width, 256), top};
 	};
 	// Номер инструмента, если его звук меняют макросы: такие сэмплы пишутся на каждую ноту.
-	struct BakedInstrument { int fur = -1, table = -1, duty = -1, cutoff = 16380; FurPcmVoice voice; std::map<uint8, SAMPLEINDEX> notes; };
+	struct BakedInstrument { int fur = -1, table = -1, duty = -1; FurUnitState unit; FurPcmVoice voice; std::map<uint8, SAMPLEINDEX> notes; };
 	std::map<INSTRUMENTINDEX, BakedInstrument> bakedInstruments;
 	const auto waveStep = [&](const FurPcmVoice &voice, const FurInstrument *fur, int duty, int shape, int table, int extra = -1, int note = 48)
 	{
@@ -6174,6 +6216,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	// Сэмплы пишутся в конце, сразу в несколько потоков
 	struct BakeJob { SAMPLEINDEX smp; std::vector<FurBakedTick> ticks; size_t loopTick; double tickSeconds; std::unique_ptr<std::deque<std::vector<float>>> cycles; };
 	std::vector<BakeJob> bakeJobs;
+	constexpr double UnitTopHertz = 65535.0 / 4194304.0 * 309000.0;  // Верх регистра частоты Sound Unit
 	const auto bakeNote = [&](BakedInstrument &baked, uint8 note) -> SAMPLEINDEX
 	{
 		auto &smp = baked.notes[note];
@@ -6195,7 +6238,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		for(size_t i = 0; i < states.size(); i++)
 		{
 			states[i].wait = sequences[i]->delay;
-			states[i].value = i == 0 ? baked.duty : i == 1 ? fur.waveShape : i == 3 ? (sid || fur.cutoffSteps.values.empty() ? 16380 : 16383) : i == 4 && sid ? fur.resonance : i == 5 && sid ? fur.filterMode : i == 6 ? fur.extra : 0;
+			states[i].value = i == 0 ? baked.duty : i == 1 ? fur.waveShape : i == 3 ? (sid || fur.cutoffSteps.values.empty() ? 16380 : 16383) : i == 4 ? (sid ? fur.resonance : baked.unit.resonance) : i == 5 ? (sid ? fur.filterMode : baked.unit.control) : i == 6 ? fur.extra : 0;
 		}
 		std::vector<FurBakedTick> ticks;
 		std::map<std::array<uint32, 38>, size_t> seen;
@@ -6217,7 +6260,10 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			key[35] = static_cast<uint32>(sidDuty);
 			key[36] = static_cast<uint32>(sidCutoff);
 			key[37] = static_cast<uint32>(slide);
-			bool ended = !synth;
+			const bool sliding = baked.unit.partnerSlide != 0;  // Биения меняются всё время, пока нота скользит
+			bool ended = !synth && !sliding;
+			if(sliding)
+				key[37] ^= static_cast<uint32>(ticks.size() << 16);
 			if(synth)
 			{
 				const uint64 state = synth->State();
@@ -6279,8 +6325,19 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			const double toneHertz = hertz;
 			if(shape.shape)
 				hertz = FurWaves::Hertz(baked.voice.kind, *shape.shape, baked.voice.kind == FurWaves::Kind::TIA ? (fur.waveMacro ? states[1].value : std::max(baked.table, 0)) & 15 : states[0].value, chipNote, hertz, song.compat[3] != 0);
+			if(shape.unit >= 0)
+				hertz = std::min(hertz, UnitTopHertz);
 			ticks.push_back({shape, hertz,
-				(states[3].value & 16383) * baked.cutoff / 16380, std::clamp<int>(states[4].value, 0, 255), states[5].value & 15});
+				(states[3].value & 16383) * baked.unit.cutoff / 16380, std::clamp<int>(states[4].value, 0, 255), states[5].value & 15});
+			if(shape.unit >= 0 && (states[5].value & 1))
+			{
+				auto &tick = ticks.back();
+				tick.ring = true;
+				tick.partner.unit = baked.unit.partnerWave;
+				tick.partner.unitDuty = baked.unit.partnerDuty;
+				const double partnerPitch = (baked.unit.partnerPitch + baked.unit.partnerSlide * static_cast<double>(ticks.size() - 1)) / 128.0;
+				tick.partnerFrequency = std::min(261.625565 * std::exp2(std::clamp(partnerPitch, -72.0, 132.0) / 12.0) * baked.voice.tuning, UnitTopHertz);
+			}
 			if(const int mode = (fur.waveMacro ? states[1].value : 1) & 7; baked.voice.kind == FurWaves::Kind::AY8930 && (mode & 4) && !fur.envelopeSteps.values.empty())
 			{
 				auto &tick = ticks.back();
@@ -6320,7 +6377,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		}
 		return smp;
 	};
-	const auto assignWave = [&](CHANNELINDEX channel, int furIns, int table, int dutySelect, int cutoff = 16380) -> INSTRUMENTINDEX
+	const auto assignWave = [&](CHANNELINDEX channel, int furIns, int table, int dutySelect, FurUnitState unit = {}) -> INSTRUMENTINDEX
 	{
 		const FurPcmVoice voice = song.PcmVoice(channel);
 		const FurInstrument *fur = (furIns >= 0 && furIns < instrumentCount) ? &furInstruments[furIns] : nullptr;
@@ -6330,11 +6387,39 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			table = -1;
 		else if(fur && fur->waveMacro)
 			table = fur->waveShape;
-		// Срез фильтра Sound Unit принадлежит каналу, и слышен он только с фильтром
-		const bool baking = needsBaking(voice, fur, step);
-		if(!baking || step.unit < 0)
-			cutoff = 16380;
-		auto &mapped = waveInstruments[{cutoff, static_cast<int>(voice.wave) | (static_cast<int>(voice.kind) << 8) | (voice.kind == FurWaves::Kind::POKEY ? (voice.parts + 1) << 16 : 0), furIns, table, duty, mpt::saturate_round<int>(voice.gainDb * 10.0)}];
+		if(step.unit < 0 || !fur)
+		{
+			unit = {};
+		} else
+		{
+			// Лишнее состояние канала не должно плодить инструменты
+			int control = fur->filterSteps.values.empty() ? unit.control : 0;
+			for(const int32 value : fur->filterSteps.values)
+				control |= value;
+			if(!fur->filterSteps.values.empty())
+				unit.control = 0;
+			if(!(control & 14))
+				unit.cutoff = 16380;
+			if(!(control & 14) || !fur->resonanceSteps.values.empty())
+				unit.resonance = 0;
+			if(!(control & 1))
+			{
+				unit.partnerWave = -1;
+				unit.partnerDuty = unit.partnerPitch = unit.partnerSlide = 0;
+			} else
+			{
+				auto &partners = ringPartners[furIns];
+				if(std::none_of(partners.begin(), partners.end(), [&](const auto &other) { return other.Key() == unit.Key(); }))
+				{
+					if(partners.size() >= 24)
+						unit = partners.back();
+					else
+						partners.push_back(unit);
+				}
+			}
+		}
+		const bool baking = needsBaking(voice, fur, step) || unit.control || unit.partnerWave >= 0;
+		auto &mapped = waveInstruments[{unit.Key(), static_cast<int>(voice.wave) | (static_cast<int>(voice.kind) << 8) | (voice.kind == FurWaves::Kind::POKEY ? (voice.parts + 1) << 16 : 0), furIns, table, duty, mpt::saturate_round<int>(voice.gainDb * 10.0)}];
 		if(!mapped)
 			instrumentGain[static_cast<INSTRUMENTINDEX>(m_nInstruments + 1)] = voice.gainDb;
 		if(mapped)
@@ -6358,7 +6443,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			if(!ins)
 				return 0;
 			SetFurEnvelope(*ins, shaped, voice.maxVolume, false, false, voice.dbStep);
-			bakedInstruments[created] = {furIns, table, duty, cutoff, voice, {}};
+			bakedInstruments[created] = {furIns, table, duty, unit, voice, {}};
 			mapped = m_nInstruments = created;
 			return mapped;
 		}
@@ -6422,6 +6507,93 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		std::vector<int> lastInstrument(voices.size(), 0);
 		std::vector<int> fixedRateSelect(voices.size(), -1);
 		std::vector<int> gbInstrument(voices.size(), -1), waveSelect(voices.size(), 0), dutySelect(voices.size(), -1), cutoffSelect(voices.size(), 16380);
+		// Sound Unit: что сейчас стоит в канале и чем он звучит — для фильтра и соседа с кольцевой модуляцией
+		struct UnitChannel { FurUnitState filter; int instrument = -1, wave = 0, duty = 63, note = -1, slide = 0; bool cutoffMacro = false; };
+		std::vector<UnitChannel> unitChannels(voices.size());
+		const bool hasUnit = [&] { for(CHANNELINDEX c = 0; c < voices.size(); c++) if(voices[c] == FurVoice::PCM && song.PcmVoice(c).wave == FurWave::SoundUnit) return true; return false; }();
+		const auto updateUnit = [&](CHANNELINDEX c, const auto &source)
+		{
+			auto &state = unitChannels[c];
+			if(source.instrument >= 0 && source.instrument < instrumentCount)
+				state.instrument = source.instrument;
+			for(const auto &[fx, param] : source.effects)
+			{
+				const int value = std::max<int>(param, 0) & 255;
+				if(fx == 0x01 || fx == 0x02)
+					state.slide = fx == 0x01 ? value : -value;
+				else if(fx == 0x03)
+					state.slide = 0;
+				else if(fx == 0x10)
+					state.wave = value & 7;
+				else if(fx == 0x12)
+					state.duty = value & 127;
+				else if(fx == 0x13)
+					state.filter.resonance = value;
+				else if(fx == 0x14)
+					state.filter.control = value & 15;
+				else if(fx >= 0x40 && fx <= 0x4F)
+				{
+					cutoffSelect[c] = ((fx & 15) << 8 | value) * 4;
+					if(!state.cutoffMacro)
+						state.filter.cutoff = cutoffSelect[c];
+				}
+			}
+			if(source.note >= 180 && source.note <= 181)
+				state.note = -1;
+			if(source.note < 0 || source.note >= 180)
+				return;
+			state.note = source.note;
+			if(state.instrument < 0)
+				return;
+			const auto &fur = furInstruments[state.instrument];
+			if(fur.waveMacro)
+				state.wave = (fur.waveSteps.values.empty() ? fur.waveShape : fur.waveSteps.values.back()) & 7;
+			if(fur.duty >= 0)
+				state.duty = (fur.dutySteps.values.empty() ? fur.duty : fur.dutySteps.values.back()) & 127;
+		};
+		// Фильтр ноты и сосед; после неё в канале остаётся то, на чём кончились макросы
+		const auto unitState = [&](CHANNELINDEX c, int furIns, bool isNote)
+		{
+			auto &own = unitChannels[c];
+			auto state = own.filter;
+			const FurInstrument *fur = furIns >= 0 && furIns < instrumentCount ? &furInstruments[furIns] : nullptr;
+			const bool cutoffMacro = fur && !fur->cutoffSteps.values.empty();
+			if(cutoffMacro)
+				state.cutoff = cutoffSelect[c];
+			const auto [slot, lane] = psgLanes[c];
+			for(CHANNELINDEX other = 0; other < voices.size(); other++)
+			{
+				if(psgLanes[other].first != slot || psgLanes[other].second != ((lane + 1) & 7) || voices[other] != FurVoice::PCM)
+					continue;
+				const auto &partner = unitChannels[other];
+				if(partner.note < 0)
+					break;
+				state.partnerWave = partner.wave;
+				state.partnerDuty = partner.duty;
+				state.partnerPitch = (static_cast<int>(ConvertNote(partner.note - 60)) - NOTE_MIDDLEC) * 128;
+				if(partner.instrument >= 0 && !furInstruments[partner.instrument].noteSteps.values.empty())
+				{
+					const int32 arp = furInstruments[partner.instrument].noteSteps.values.back();
+					if((arp < 0) != ((arp & 0x40000000) != 0))
+						state.partnerPitch = (static_cast<int>(ConvertNote(arp ^ 0x40000000)) - NOTE_MIDDLEC) * 128;
+					else
+						state.partnerPitch += arp * 128;
+				}
+				state.partnerSlide = partner.slide - own.slide;
+				break;
+			}
+			if(isNote && fur)
+			{
+				own.cutoffMacro = cutoffMacro;
+				if(cutoffMacro)
+					own.filter.cutoff = (fur->cutoffSteps.values.back() & 16383) * cutoffSelect[c] / 16380;
+				if(!fur->resonanceSteps.values.empty())
+					own.filter.resonance = fur->resonanceSteps.values.back() & 255;
+				if(!fur->filterSteps.values.empty())
+					own.filter.control = fur->filterSteps.values.back() & 15;
+			}
+			return state;
+		};
 		// Без макроса и эффекта у импульса NES и Game Boy скважность 0 — самый узкий
 		for(size_t c = 0; c < voices.size(); c++)
 		{
@@ -6503,6 +6675,13 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			for(ROWINDEX row = 0; row < rows; row++)
 			{
 				const auto &rowTime = rowTiming.rows[order * rows + row];
+				for(CHANNELINDEX c = 0; hasUnit && c < voices.size(); c++)
+				{
+					if(voices[c] != FurVoice::PCM || song.PcmVoice(c).wave != FurWave::SoundUnit)
+						continue;
+					if(const auto p = patterns.find({c, arrangement[c * orders + order]}); p != patterns.end())
+						updateUnit(c, p->second[row]);
+				}
 				for(CHANNELINDEX c = 0; c < voices.size(); c++)
 				{
 					if(song.PcmVoice(c).wave != FurWave::OPLDrum)
@@ -6629,8 +6808,6 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 								waveSelect[c] = song.PcmVoice(c).kind == FurWaves::Kind::SAA ? ((param & 1) | ((param & 16) >> 3)) : param;
 							else if(fx && fx == song.PcmVoice(c).dutyFx)
 								dutySelect[c] = param;
-							else if(fx >= 0x40 && fx <= 0x4F && song.PcmVoice(c).wave == FurWave::SoundUnit)
-								cutoffSelect[c] = ((fx & 15) << 8 | (param & 255)) * 4;
 							// У MSM5232 регистры футов общие на четыре голоса
 							if(fx == 0x10 && song.PcmVoice(c).kind == FurWaves::Kind::MSM5232)
 							{
@@ -6649,7 +6826,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							&& (furInstruments[furIns].type == 4 || furInstruments[furIns].useSample);
 						if((table || song.PcmVoice(c).wave != FurWave::Sample) && !sampleOnUnit && (sourceRow.instrument >= 0 || cell.IsNote()))
 						{
-							ins = assignWave(c, furIns, waveSelect[c], dutySelect[c], cutoffSelect[c]);
+							ins = assignWave(c, furIns, waveSelect[c], dutySelect[c], song.PcmVoice(c).wave == FurWave::SoundUnit ? unitState(c, furIns, cell.IsNote()) : FurUnitState{});
 							// Что поставил макрос, остаётся у канала и для следующих инструментов
 							if(cell.IsNote() && furIns >= 0 && furIns < instrumentCount && (playsTable(song.PcmVoice(c), &furInstruments[furIns]) || song.PcmVoice(c).wave == FurWave::SoundUnit))
 							{
@@ -7606,10 +7783,11 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		}
 		{
 			std::atomic<size_t> next{0};
+			std::vector<double> peaks(bakeJobs.size(), 1.0);
 			const auto work = [&]
 			{
 				for(size_t i = next++; i < bakeJobs.size(); i = next++)
-					BakeFurVoice(Samples[bakeJobs[i].smp], bakeJobs[i].ticks, bakeJobs[i].loopTick, bakeJobs[i].tickSeconds);
+					peaks[i] = BakeFurVoice(Samples[bakeJobs[i].smp], bakeJobs[i].ticks, bakeJobs[i].loopTick, bakeJobs[i].tickSeconds);
 			};
 			std::vector<std::thread> threads;
 			for(size_t i = 1; i < std::min<size_t>({bakeJobs.size(), std::max(std::thread::hardware_concurrency(), 1u), 8}); i++)
@@ -7617,6 +7795,21 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			work();
 			for(auto &thread : threads)
 				thread.join();
+			// Сэмплы с резонансом записаны тише; разницу возвращает громкость инструмента
+			std::map<SAMPLEINDEX, double> samplePeaks;
+			for(size_t i = 0; i < bakeJobs.size(); i++)
+				samplePeaks[bakeJobs[i].smp] = peaks[i];
+			for(auto &[index, baked] : bakedInstruments)
+			{
+				double loudest = 1.0;
+				for(const auto &[note, smp] : baked.notes)
+					loudest = std::max(loudest, samplePeaks[smp]);
+				if(loudest <= 1.0)
+					continue;
+				for(const auto &[note, smp] : baked.notes)
+					Samples[smp].nGlobalVol = static_cast<uint16>(std::max(mpt::saturate_round<int>(64.0 * samplePeaks[smp] / loudest), 1));
+				instrumentGain[index] += 20.0 * std::log10(loudest);
+			}
 			bakeJobs.clear();
 		}
 		for(auto &[index, baked] : bakedInstruments)

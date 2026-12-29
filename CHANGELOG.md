@@ -37,7 +37,8 @@
 
 ### Furnace import
 
-- Sound Unit: filter cutoff, pulse width, noise mode and waveform effects (4xxx, 12xx, 10xx) are read, the triangle has its true level.
+- Sound Unit: ring modulation by the next channel; the effects of waveform, pulse width, noise mode, resonance, filter mode and cutoff (10xx, 12xx, 13xx, 14xx, 4xxx) are read; the triangle has its true level.
+- Voices with a resonant filter are no longer clipped.
 - YM2612, YM2151, YM2414: with hard envelope reset, a note starts from silence as in Furnace. Slow attacks no longer begin at the level of the previous note.
 
 ### Settings
