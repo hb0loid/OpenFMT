@@ -3183,7 +3183,8 @@ bool CSoundFile::ReadNote()
 			// Stop NNA channel processing if the channel is effectively muted.
 			// Required for Carry Envelope quirk to stop processing envelopes of affected channels.
 			// Test case: CarryCompatGxxPortaWithIns.it
-			if(nChn >= GetPlayChannels() && !(chn.nVolume && chn.nGlobalVol && chn.nInsVol))
+			// Нота таймлайна может начаться в тишине и стать громче позже.
+			if(nChn >= GetPlayChannels() && !chn.timelineVoice && !(chn.nVolume && chn.nGlobalVol && chn.nInsVol))
 				chn.nLength = 0;
 		} else
 		{

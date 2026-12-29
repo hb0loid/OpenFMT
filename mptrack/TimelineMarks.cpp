@@ -39,13 +39,13 @@ CRect CTimelineWnd::Marks() const
 {
 	CRect r = Client();
 	r.top = Toolbar().bottom;
-	r.bottom = r.top + (CanLoop() ? S(20) : 0);
+	r.bottom = r.top + (CanLoop() && !Full() ? S(20) : 0);
 	r.left += HeaderWidth();
 	return r;
 }
 
 
-CRect CTimelineWnd::Ruler() const { CRect r = Marks(); r.top = r.bottom; r.bottom = r.top + S(22); return r; }
+CRect CTimelineWnd::Ruler() const { CRect r = Marks(); r.top = r.bottom; r.bottom = r.top + (Full() ? 0 : S(22)); return r; }
 
 
 // Паттерн играет строками, а в песне без паттернов начать можно с любого места.

@@ -8,6 +8,12 @@
 
 - The patterns of a song can be split into tracks, one per channel: right-click the pattern strip. Volume, effects and mute of the channel go to the track, the patterns are muted.
 - Converting a pattern to notes keeps the effects of its channels.
+- Converted notes keep the balance of the patterns: levels and parameters of FM operators, channel volume, volume above the default of the sample, sample offset, panning.
+- The piano roll has its own cursor: it runs with the song, a click or drag on the bar numbers moves it. The numbers are bars of the song.
+- Double-click a segment, or press E, and its editor takes the whole window. Esc goes back.
+- Ctrl+wheel always scrolls up and down, also with notes selected. Ctrl+Shift+wheel transposes by a semitone. The tracks and the piano roll have vertical scroll bars.
+- Notes in the piano roll have outlines and do not merge. The key under the mouse shows its name.
+- Fixed: a note that started silent stayed silent, and an FM note after a fade had no attack.
 
 ## 2.0 — 2026-12-29
 

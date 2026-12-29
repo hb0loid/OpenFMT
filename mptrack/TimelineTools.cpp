@@ -254,6 +254,7 @@ void CTimelineWnd::AutoScroll()
 	case Drag::PointSelect:
 	case Drag::PointDraw:
 	case Drag::BendDraw:
+	case Drag::SeekNote:
 		editor = true;
 		break;
 	default:
@@ -365,6 +366,7 @@ CString CTimelineWnd::DragText() const
 			return PositionText(loop.from) + _T(" - ") + PositionText(loop.to) + _T("   ") + length(static_cast<double>(loop.to) - loop.from);
 		break;
 	case Drag::Seek:
+	case Drag::SeekNote:
 		return PositionText(m_playFrom * Beat);
 	case Drag::Block:
 		if(const auto [at, beat] = BlockDrop(m_dragTo); at >= 0)
@@ -567,6 +569,15 @@ void CTimelineWnd::NoteTool(int command)
 					piece.length = to - from;
 					if(i > 0)
 						piece.slide = Timeline::Slide::None;
+					// Что держалось к началу куска — его настройка, остальное — в своё время.
+					piece.commands.clear();
+					for(auto command : n.commands)
+					{
+						if(command.time >= to || (command.time < from && command.command == CMD_FM_KEYOFF))
+							continue;
+						command.time = command.time <= from && command.command != CMD_FM_KEYOFF ? Timeline::Command::Setup : command.time - from;
+						piece.commands.push_back(command);
+					}
 					// Каждому куску — своя часть кривой высоты.
 					if(!n.bend.empty())
 					{

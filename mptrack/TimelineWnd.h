@@ -42,10 +42,10 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolPitchDraw, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolPitchDraw, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler };
 	struct Tool
 	{
 		int id = 0;
@@ -79,7 +79,7 @@ protected:
 	bool m_fitEditor = false;  // окно ещё без размера: подогнать, когда появится
 	int m_scrollX = 0, m_scrollY = 0, m_noteScrollX = 0, m_noteScrollY = -1;
 	int m_split = -1;          // высота верхней части
-	double m_trackHeight = 50, m_keyHeight = 12, m_drumHeight = 20;  // до масштаба экрана
+	double m_trackHeight = 50, m_keyHeight = 14, m_drumHeight = 20;  // до масштаба экрана
 	int32 m_snap = 0;          // тики; 0 — строка паттерна, 1 — свободно
 	bool m_magnet = true;      // края сегментов, метки и курсор притягивают
 	bool m_ripple = false;     // правка сегмента двигает всё, что стоит на дорожке за ним
@@ -89,6 +89,14 @@ protected:
 	bool m_follow = true;
 	double m_cursor = -1, m_playFrom = 0;  // доли; m_playFrom — место начала игры
 	bool m_playing = false;
+	bool m_followNotes = true;  // редактор едет за курсором, пока его не прокрутили руками
+	int64 m_seekPass = 0, m_shownPass = 0;  // какой повтор партии открыт: пока тянут курсор и на линейке
+	int m_hoverRow = -1;        // клавиша напротив мыши
+	bool m_scrollNotes = false;  // чью полосу прокрутки тянут
+	// Редактор во всё окно и то, что вернётся при выходе.
+	bool m_full = false;
+	double m_fullPx = 0, m_fullKey = 0;
+	ULONGLONG m_fullChanged = 0;
 	double m_overviewEnd = 0, m_overviewFrom = 0, m_overviewTo = 0;  // пока тянут обзорную полосу
 	int m_overviewCursor = 0;  // где в ней нарисован курсор
 	ULONGLONG m_overviewDrawn = 0;
@@ -319,6 +327,9 @@ protected:
 	CRect VolumeArea() const;
 	int TrackHeight() const { return S(static_cast<int>(std::lround(m_trackHeight))); }
 	int KeyHeight() const { return S(static_cast<int>(std::lround(IsDrums() ? m_drumHeight : m_keyHeight))); }
+	bool Full() const { return m_full && CurrentPart(); }
+	void ShowFull(bool on);
+	void ClickFull();
 	bool HasRows() const { return IsNotes(); }  // есть ли в редакторе что прокручивать вверх и вниз
 	int KeysWidth() const { return S(IsDrums() ? 150 : 60); }
 	int HeaderWidth() const { return S(204); }
@@ -333,6 +344,22 @@ protected:
 	double XBeat(int x) const;
 	int NoteX(double ticks) const;
 	double XNote(int x) const;
+	// Место песни в открытой партии и обратно. Партия может повторяться внутри сегмента.
+	int64 PartPass(double song) const;
+	double PassStart(int64 pass) const;
+	double EditorTicks(double song) const { return song - PassStart(PartPass(song)); }
+	int64 ShownPass() const;
+	double NoteCursorBeat(int x) const;
+	void ShowNoteCursor(double beat);
+	void FollowNotes(double was, double now);
+	void DrawNoteCursor(CDC &dc);
+	struct SongBar { double beat; int number; };
+	std::vector<SongBar> SongBars(double from, double to) const;
+	// Полосы прокрутки вверх-вниз; пусто, если прокручивать нечего.
+	CRect ScrollRail(bool notes) const;
+	CRect ScrollThumb(bool notes) const;
+	void DrawScroll(CDC &dc, bool notes);
+	void DragScroll(CPoint point);
 	// Строки сверху вниз: клавиши пианино или барабаны.
 	bool IsDrums() const { return IsNotes() && !CurrentPart()->drums.empty(); }
 	bool PitchMode() const { return m_pitchMode && !IsDrums(); }

@@ -58,6 +58,19 @@ enum class Ending : uint8
 
 inline constexpr float MaxBend = 60.0f;
 inline constexpr size_t MaxBends = 1000;
+inline constexpr size_t MaxCommands = 1000;
+
+// Команда паттерна, у которой нет своего поля в ноте: параметры голоса чипа, начало сэмпла.
+struct Command
+{
+	int32 time = Setup;  // тики от начала ноты
+	uint8 command = 0;   // EffectCommand
+	uint16 param = 0;
+
+	// Настройка голоса, пока он ещё не зазвучал. Нота, которая продолжает звук прошлой, её не повторяет.
+	static constexpr int32 Setup = -1;
+	bool operator==(const Command &o) const { return time == o.time && command == o.command && param == o.param; }
+};
 
 struct Note
 {
@@ -76,6 +89,7 @@ struct Note
 	uint8 arpSpeed = 1;                      // тиков песни на шаг
 	Ending ending = Ending::Off;
 	std::vector<Bend> bend;
+	std::vector<Command> commands;           // по времени; CMD_VOLUME — громкость канала при полной громкости ноты вместо громкости сэмпла
 
 	bool operator==(const Note &o) const
 	{
@@ -85,7 +99,7 @@ struct Note
 	bool IsLike(const Note &o) const
 	{
 		return pan == o.pan && fine == o.fine && instrument == o.instrument && slide == o.slide && glide == o.glide && vibrato == o.vibrato && vibratoSpeed == o.vibratoSpeed
-			&& vibratoDelay == o.vibratoDelay && arp1 == o.arp1 && arp2 == o.arp2 && arpSpeed == o.arpSpeed && ending == o.ending && bend == o.bend;
+			&& vibratoDelay == o.vibratoDelay && arp1 == o.arp1 && arp2 == o.arp2 && arpSpeed == o.arpSpeed && ending == o.ending && bend == o.bend && commands == o.commands;
 	}
 	bool IsPlain() const { return IsLike(Note{}); }
 	bool HasArp() const { return arp1 != 0 || arp2 != 0; }
@@ -448,6 +462,7 @@ struct Voice
 	// Нота: высота считается на каждом тике от той, с которой начался звук канала.
 	Note expression;
 	double begin = 0;     // начало, тики таймлайна
+	size_t commands = 0;  // сколько команд ноты уже выполнено
 	uint8 base = 0;       // нота, на которой начался звук
 	float from = 0.0f;    // откуда едет, полутоны от expression.note
 	int level = 256;      // громкость канала при полной громкости ноты

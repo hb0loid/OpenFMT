@@ -1194,6 +1194,9 @@ void Data::Normalize()
 			note.vibratoSpeed = std::max(note.vibratoSpeed, uint8(1));
 			note.vibratoDelay = std::clamp(note.vibratoDelay, int32(0), maxTime);
 			note.arpSpeed = std::max(note.arpSpeed, uint8(1));
+			if(note.commands.size() > MaxCommands)
+				note.commands.resize(MaxCommands);
+			std::stable_sort(note.commands.begin(), note.commands.end(), [](const Command &a, const Command &b) { return a.time < b.time; });
 			if(note.bend.empty())
 				continue;
 			if(note.bend.size() > MaxBends)
@@ -1384,7 +1387,8 @@ void Write(std::ostream &f, const Data &data)
 			mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(note.ending));
 		}
 		const bool bends = std::any_of(part.notes.begin(), part.notes.end(), [](const Note &n) { return !n.bend.empty(); });
-		if(part.target.type != TargetType::Notes || bends || !part.drums.empty())
+		const bool commands = std::any_of(part.notes.begin(), part.notes.end(), [](const Note &n) { return !n.commands.empty(); });
+		if(part.target.type != TargetType::Notes || bends || commands || !part.drums.empty())
 		{
 			mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(part.target.type));
 			mpt::IO::WriteIntLE<uint16>(r, part.target.index);
@@ -1416,13 +1420,28 @@ void Write(std::ostream &f, const Data &data)
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.curve}));
 			}
 		}
-		if(!part.drums.empty())
+		if(!part.drums.empty() || commands)
 		{
 			mpt::IO::WriteIntLE<uint16>(r, static_cast<uint16>(std::min(part.drums.size(), MaxDrumRows)));
 			for(size_t i = 0; i < std::min(part.drums.size(), MaxDrumRows); i++)
 			{
 				mpt::IO::WriteIntLE<uint16>(r, part.drums[i].instrument);
 				mpt::IO::WriteIntLE<uint8>(r, part.drums[i].note);
+			}
+		}
+		// Команды нот: сколько у каждой и сами команды.
+		if(commands)
+		{
+			for(const Note &note : part.notes)
+			{
+				const uint16 count = static_cast<uint16>(std::min(note.commands.size(), MaxCommands));
+				mpt::IO::WriteIntLE<uint16>(r, count);
+				for(size_t i = 0; i < count; i++)
+				{
+					mpt::IO::WriteIntLE<int32>(r, note.commands[i].time);
+					mpt::IO::WriteIntLE<uint8>(r, note.commands[i].command);
+					mpt::IO::WriteIntLE<uint16>(r, note.commands[i].param);
+				}
 			}
 		}
 		WriteRecord(f, r.str());
@@ -1623,6 +1642,19 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 				{
 					row.instrument = r.ReadUint16LE();
 					row.note = r.ReadUint8();
+				}
+			}
+			for(Note &note : part.notes)
+			{
+				const uint16 count = r.CanRead(2) ? r.ReadUint16LE() : uint16(0);
+				if(count > MaxCommands || !r.CanRead(size_t(count) * 7))
+					break;
+				note.commands.resize(count);
+				for(Command &command : note.commands)
+				{
+					command.time = r.ReadInt32LE();
+					command.command = r.ReadUint8();
+					command.param = r.ReadUint16LE();
 				}
 			}
 		}
@@ -2503,6 +2535,56 @@ bool CSoundFile::MixTimelineAudio(const std::vector<size_t> &clips, const std::v
 static int NoteLevel(int level, uint8 volume) { return level * volume / Timeline::MaxVolume; }
 
 
+// Команда ноты — то же действие, что в паттерне.
+void CSoundFile::TimelineCommand(ModChannel &chn, CHANNELINDEX nChn, const Timeline::Command &command)
+{
+	const uint8 param = static_cast<uint8>(command.param);
+	switch(command.command)
+	{
+	case CMD_PANNING8:
+		chn.nPan = param == 0xFF ? 256 : param;
+		chn.dwFlags.reset(CHN_SURROUND);
+		return;
+	case CMD_OFFSET:
+		SampleOffset(chn, static_cast<SmpLength>(command.param) << 8);
+		return;
+	}
+	if(!m_opl || !chn.dwFlags[CHN_ADLIB])
+		return;
+	switch(command.command)
+	{
+	case CMD_FM_LEVEL1:
+	case CMD_FM_LEVEL2:
+	case CMD_FM_LEVEL3:
+	case CMD_FM_LEVEL4:
+		m_opl->FMOperatorLevel(nChn, static_cast<uint8>(command.command - CMD_FM_LEVEL1), param & 127);
+		break;
+	case CMD_OPL:
+	{
+		const uint8 field = static_cast<uint8>(command.param >> 12), op = (command.param >> 8) & 15;
+		if(m_opl->FMVoiceParam(nChn, field, op, param))
+			break;
+		if(field <= static_cast<uint8>(OPL::OPLField::KSL) && op <= 4)
+			m_opl->OPLOperatorParam(nChn, static_cast<OPL::OPLField>(field), static_cast<int8>(op - 1), param);
+		else if(field >= OPLParamAMDepth && field <= OPLParamFeedback)
+			m_opl->OPLChannelParam(nChn, static_cast<uint8>(field - OPLParamAMDepth), param);
+		break;
+	}
+	case CMD_FM_LFO_DEPTH: m_opl->FMLfoDepth(nChn, param); break;
+	case CMD_PSG_NOISE: m_opl->PSGNoiseMode(nChn, param & 3); break;
+	case CMD_SSG_MIX: m_opl->SSGMode(nChn, param & 7); break;
+	case CMD_SSG_NOISE: m_opl->SSGNoise(nChn, param & 31); break;
+	case CMD_SSG_ENV_SHAPE: m_opl->SSGEnvelopeShape(nChn, param & 15); break;
+	case CMD_SSG_ENV_HI:
+	case CMD_SSG_ENV_LO: m_opl->SSGEnvelopePeriod(nChn, param, command.command == CMD_SSG_ENV_HI); break;
+	case CMD_FM_KEYOFF:
+		KeyOff(chn);
+		m_opl->NoteOff(nChn);
+		break;
+	}
+}
+
+
 void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int from, double start, double end)
 {
 	const auto &part = m_timeline.parts[clip.part];
@@ -2544,6 +2626,9 @@ void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int fr
 	{
 		// От прошлой ноты остаётся только звук, а не её панорама и фильтр.
 		ModChannel &c = m_PlayState.Chn[channel];
+		// Угасавшая нота держит клавишу чипа: без отпускания у новой не будет атаки.
+		if(c.dwFlags[CHN_ADLIB] && !c.dwFlags[CHN_KEYOFF] && m_opl)
+			m_opl->NoteOff(channel);
 		c.nPan = 128;
 		c.nRestorePanOnNewNote = 0;
 		c.nCutOff = 0x7F;
@@ -2567,11 +2652,24 @@ void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int fr
 		m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2], m_fmChipCount[3]);
 		m_opl->SetFMFnumFloor(m_fmFnumFloor);
 		m_opl->Patch(channel, *chn.pModSample);
+		for(const auto &command : note.commands)
+			if(command.time < 0 && command.command != CMD_OFFSET && command.command != CMD_PANNING8)
+				TimelineCommand(chn, channel, command);
 	}
 	NoteChange(chn, note.note, false, true, true, channel);
 
 	Timeline::Voice voice;
 	voice.level = chn.nVolume;
+	for(const auto &command : note.commands)
+	{
+		if(command.time >= 0)
+			break;
+		voice.commands++;
+		if(command.command == CMD_VOLUME)
+			voice.level = std::min<int>(command.param, 256);
+		else if(command.command == CMD_OFFSET || command.command == CMD_PANNING8)
+			TimelineCommand(chn, channel, command);
+	}
 	chn.nVolume = NoteLevel(voice.level, note.volume);
 	if(note.pan)
 		chn.nPan = 128 + note.pan * 2;
@@ -2623,6 +2721,7 @@ bool CSoundFile::TimelineLegato(const Timeline::Clip &clip, size_t index, int fr
 	if(previous.vibrato || previous.HasArp())
 		voice->from = static_cast<float>(previous.note - note.note) + previous.BendAt(start - voice->begin);
 	voice->expression = note;
+	voice->commands = std::distance(note.commands.begin(), std::find_if(note.commands.begin(), note.commands.end(), [](const auto &c) { return c.time >= 0; }));
 	voice->begin = start;
 	voice->end = end;
 	chn.nVolume = NoteLevel(voice->level, note.volume);
@@ -2661,6 +2760,12 @@ void CSoundFile::UpdateTimelineNote(Timeline::Voice &voice, double now)
 		return;
 	const auto &note = voice.expression;
 	const double at = std::max(now * Timeline::TicksPerBeat - voice.begin, 0.0);
+	for(; voice.commands < note.commands.size() && note.commands[voice.commands].time <= at + 0.5; voice.commands++)
+	{
+		// Возврат в центр уступает панораме, которую ноте задали потом.
+		if(note.commands[voice.commands].command != CMD_PANNING8 || !note.pan)
+			TimelineCommand(chn, voice.channel, note.commands[voice.commands]);
+	}
 	double pitch = note.note - voice.base + note.fine / 100.0 + note.BendAt(at);
 	if(note.slide != Timeline::Slide::None && voice.from != 0.0f && at < note.glide)
 		pitch += voice.from * (1.0 - at / note.glide);

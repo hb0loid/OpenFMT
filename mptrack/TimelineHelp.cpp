@@ -228,7 +228,7 @@ void CTimelineWnd::ShowHelp()
 		"Double-click: new segment.  Ctrl+drag: linked copy.\n"
 		"Drag the right edge: repeat.  Ctrl+drag an edge: stretch.\n"
 		"S: split at the cursor, with Shift: all tracks.  [ and ]: start or end at the cursor.  Click: move the cursor.\n"
-		"Ctrl+G: group.  Ctrl+U: ungroup.  Double-click a grouped segment: select only it.\n"
+		"Ctrl+G: group.  Ctrl+U: ungroup.  Double-click a segment: its editor on the whole window, E or Esc: back.\n"
 		"U: mute.  Shift+Del: delete and close the gap.  Alt+drag: move what is inside the segment.  Yellow line: volume.  Shift+Left, Shift+Right: previous, next edge.\n"
 		"R: ripple, an edit also moves the following segments of the track.\n"
 		"J: glue the segments into a new sample.  Right-click a segment: split by silence or hits, remove unused audio from the song.\n"
@@ -266,8 +266,8 @@ void CTimelineWnd::ShowHelp()
 		"\n"
 		"Everywhere\n"
 		"Bottom strip: the whole song.  Drag it: scroll.  Drag an edge of the frame: zoom.\n"
-		"+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+wheel: the same by a semitone.\n"
-		"Wheel: zoom.  Ctrl+wheel, nothing selected: up and down.  Shift+wheel: sideways.  Alt+wheel: height.  Middle button: pan.\n"
+		"+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+Shift+wheel: the same by a semitone.\n"
+		"Wheel: zoom.  Ctrl+wheel: up and down.  Shift+wheel: sideways.  Alt+wheel: height.  Middle button: pan.\n"
 		"Up, Down: zoom, with Ctrl: height.  Z: show everything.  Shift+Z: show the selected segments.  Alt while dragging: no snap."))).DoModal();
 }
 

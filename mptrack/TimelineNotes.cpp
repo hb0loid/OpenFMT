@@ -25,6 +25,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 
 #include <atlbase.h>
 #if MPT_COMPILER_MSVC
@@ -221,6 +223,17 @@ void CTimelineWnd::LayoutTools()
 	add(ToolKeys, _T("Keyboard"), _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), m_keys);
 	add(ToolHelp, _T("?"), _T("Mouse and keys"), false, 26);
 
+	if(CurrentPart())
+	{
+		Tool full;
+		full.id = ToolFull;
+		full.hint = _T("The editor on the whole window and back (E). The same: double-click a segment or the bar numbers");
+		full.on = Full();
+		full.rect = InstrumentButton();
+		full.rect.right = full.rect.left - S(6);
+		full.rect.left = EditorBar().left + S(6);
+		m_tools.push_back(full);
+	}
 	if(IsNotes())
 	{
 		bar = EditorBar();
@@ -286,6 +299,18 @@ void CTimelineWnd::DrawTools(CDC &dc)
 			g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 			const Gdiplus::SolidBrush brush(tool.on ? Gdiplus::Color(255, 255, 255) : Gdiplus::Color(222, 90, 80));
 			g.FillEllipse(&brush, static_cast<int>(c.x) - S(6), static_cast<int>(c.y) - S(6), S(12), S(12));
+		} else if(tool.id == ToolFull)
+		{
+			// Развернуть вверх или вернуть вниз.
+			Gdiplus::Graphics g(dc);
+			g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+			const COLORREF color = tool.on ? White : Text;
+			const Gdiplus::Pen pen(Gdiplus::Color(GetRValue(color), GetGValue(color), GetBValue(color)), static_cast<float>(S(2)));
+			const float x = static_cast<float>(c.x), y = static_cast<float>(c.y), w = static_cast<float>(S(5)), h = static_cast<float>(tool.on ? S(3) : -S(3));
+			const Gdiplus::PointF arrow[]{{x - w, y - h / 2}, {x, y + h}, {x + w, y - h / 2}};
+			g.DrawLines(&pen, arrow, 3);
+			const float line = tool.on ? y + S(6) : y - S(6);
+			g.DrawLine(&pen, x - w, line, x + w, line);
 		} else if(tool.id == ToolLoop)
 		{
 			// Круг со стрелкой.
@@ -315,6 +340,8 @@ void CTimelineWnd::DrawTools(CDC &dc)
 		DrawText(dc, *text, hint, Text, DT_RIGHT);
 	else if(m_hover == ToolRuler)
 		DrawHint(dc, _T("Click or drag: move the cursor.  Drag the strip above: loop this part.  Right-click: menu."), hint, Text);
+	else if(m_hover == ToolNoteRuler)
+		DrawHint(dc, _T("Click or drag: move the cursor.  Double-click: the editor on the whole window and back."), hint, Text);
 	else if(m_hover == ToolMarks)
 		DrawHint(dc, _T("Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu."), hint, Text);
 	else if(m_hover == ToolStrip)
@@ -323,6 +350,8 @@ void CTimelineWnd::DrawTools(CDC &dc)
 		DrawHint(dc, _T("The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything."), hint, Text);
 	else if(m_keys)
 		DrawText(dc, _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), hint, Dim, DT_RIGHT);
+	else if(Full())
+		DrawHint(dc, _T("Esc: back to the tracks.  Ctrl+wheel: up and down.  Shift+wheel: sideways.  Wheel: zoom."), hint, Dim);
 	else
 		DrawHint(dc, _T("Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu."), hint, Dim);
 }
@@ -410,6 +439,7 @@ bool CTimelineWnd::ClickTool(CPoint point)
 	case ToolNote: EditNotes(); break;
 	case ToolGhosts: m_ghosts = !m_ghosts; break;
 	case ToolDrums: ToggleDrums(); break;
+	case ToolFull: ClickFull(); break;
 	}
 	if(m_hWnd)
 		Redraw();
@@ -1630,6 +1660,8 @@ void CTimelineWnd::DrawKeys(CDC &dc)
 			dc.FillSolidRect(left, y, (keys - left) * 3 / 5, KeyHeight(), lit ? own : RGB(34, 36, 42));
 		if(pc == 0 || pc == 5)
 			dc.FillSolidRect(left, y + KeyHeight() - 1, keys - left, 1, RGB(120, 120, 128));
+		else if(dark)
+			dc.FillSolidRect(left + (keys - left) * 3 / 5, y + KeyHeight() / 2, keys - left - (keys - left) * 3 / 5, 1, RGB(150, 152, 160));
 		if(pc == 0 && KeyHeight() >= S(7))
 			DrawText(dc, mpt::ToCString(m_doc.GetSoundFile().GetNoteName(static_cast<ModCommand::NOTE>(n))), CRect(left, y, keys - S(3), y + KeyHeight()), RGB(60, 60, 70), DT_RIGHT);
 	}
@@ -1691,7 +1723,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 				continue;
 			const double shift = static_cast<double>(c.start) - c.offset - current.start + current.offset;
 			const double from = std::max<double>(XNote(area.left), c.start - current.start + current.offset), to = std::min<double>(XNote(area.right), static_cast<double>(c.start) + c.length - current.start + current.offset);
-			const COLORREF color = Mix(Color(other.instrument), RGB(30, 32, 38), 26);
+			const COLORREF color = Mix(Color(other.instrument), RGB(30, 32, 38), 26), start0 = Mix(Color(other.instrument), RGB(30, 32, 38), 55);
 			for(int64 loop = std::max(int64(0), static_cast<int64>(std::floor((from - shift) / other.length)) - 1); shift + static_cast<double>(loop) * other.length < to; loop++)
 			{
 				for(const auto &n : other.notes)
@@ -1701,7 +1733,11 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 						continue;
 					const int y = NoteY(n.note), x0 = NoteX(start), x1 = NoteX(std::min(start + n.length, to));
 					if(y + KeyHeight() > area.top && y < area.bottom)
+					{
 						dc.FillSolidRect(x0, y + 2, std::max(2, x1 - x0 - 1), KeyHeight() - 4, color);
+						if(x1 - x0 > 3)
+							dc.FillSolidRect(x0, y + 2, 1, KeyHeight() - 4, start0);
+					}
 				}
 			}
 		}
@@ -1709,6 +1745,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	const double tempoBeat = std::max(0.05, m_rows.empty() ? 0.5 : Timeline::BeatToTime(m_rows, current.start / Beat + 1) - Timeline::BeatToTime(m_rows, current.start / Beat));
 	{
 		Clip clip(dc, area);
+		const bool named = KeyHeight() >= dc.GetTextExtent(_T("C")).cy;
 		for(const auto &note : part.notes)
 		{
 			const CRect r = NoteRect(note);
@@ -1723,9 +1760,10 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			if(r.bottom < area.top || r.top > area.bottom)
 				continue;
 			Fill(dc, CRect(r.left, r.top + 1, r.right - 1, r.bottom - 1), body);
-			if(selected)
-				Frame(dc, CRect(r.left, r.top + 1, r.right - 1, r.bottom - 1), White, 1);
-			if(r.Width() > S(26) && !IsDrums())
+			// Тёмный край отделяет ноту от соседней той же высоты и от лежащей под ней.
+			if(selected || r.Width() > S(5))
+				Frame(dc, CRect(r.left, r.top + 1, r.right - 1, r.bottom - 1), selected ? White : Mix(body, RGB(0, 0, 0), 50), 1);
+			if(r.Width() > S(26) && !IsDrums() && named)
 			{
 				CString text = mpt::ToCString(m_doc.GetSoundFile().GetNoteName(note.note));
 				if(note.instrument && r.Width() > S(56))
@@ -1810,6 +1848,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			dc.FillSolidRect(x, y - 1, S(8), 3, c);
 		}
 	}
+	DrawScroll(dc, true);
 	DrawKeys(dc);
 	// Что в полосе снизу: щелчок открывает список.
 	dc.FillSolidRect(CRect(left, lane.top, keys, lane.bottom), Panel);
@@ -2250,6 +2289,7 @@ void CTimelineWnd::ShowCursor(double beat)
 		m_scrollX = std::max(0, m_scrollX + x - static_cast<int>(tracks.left) - static_cast<int>(tracks.Width()) / 3);
 		UpdateScrollBar();
 	}
+	ShowNoteCursor(beat);
 	Redraw();
 }
 
@@ -2620,6 +2660,36 @@ std::vector<CTimelineWnd::PatternRun> CTimelineWnd::SongRuns(const std::set<ORDE
 }
 
 
+// Есть ли на канале голоса чипов. Громкость канала для них — команда чипу, а не множитель готового звука.
+static bool HasChipVoices(const CSoundFile &sndFile, CHANNELINDEX chn)
+{
+	const auto isChip = [&](SAMPLEINDEX smp) { return smp && smp <= sndFile.GetNumSamples() && sndFile.GetSample(smp).uFlags[CHN_ADLIB]; };
+	std::set<ModCommand::INSTR> known;
+	for(PATTERNINDEX pat = 0; pat < sndFile.Patterns.Size(); pat++)
+	{
+		if(!sndFile.Patterns.IsValidPat(pat))
+			continue;
+		for(ROWINDEX row = 0; row < sndFile.Patterns[pat].GetNumRows(); row++)
+		{
+			const auto instr = sndFile.Patterns[pat].GetpModCommand(row, chn)->instr;
+			if(!instr || !known.insert(instr).second)
+				continue;
+			if(!sndFile.GetNumInstruments())
+			{
+				if(isChip(instr))
+					return true;
+			} else if(instr <= sndFile.GetNumInstruments() && sndFile.Instruments[instr])
+			{
+				const auto &keys = sndFile.Instruments[instr]->Keyboard;
+				if(std::any_of(std::begin(keys), std::end(keys), isChip))
+					return true;
+			}
+		}
+	}
+	return false;
+}
+
+
 // Каждому каналу со своими нотами — дорожка с громкостью, панорамой и эффектами канала.
 // from — дорожка, с которой паттерны уходят, или -1. false — на таймлайне не хватило места.
 bool CTimelineWnd::RunsToTracks(Timeline::Data &data, const std::vector<PatternRun> &runs, int from) const
@@ -2639,7 +2709,7 @@ bool CTimelineWnd::RunsToTracks(Timeline::Data &data, const std::vector<PatternR
 			continue;
 		Timeline::Track track;
 		track.name = settings.szName.empty() ? mpt::ToCharset(mpt::Charset::UTF8, MPT_UFORMAT("Channel {}")(chn + 1)) : mpt::ToCharset(mpt::Charset::UTF8, sndFile.GetCharsetInternal(), std::string(settings.szName));
-		track.volume = std::clamp(settings.nVolume / 64.0f, 0.0f, 1.0f) * gain.first;
+		track.volume = (HasChipVoices(sndFile, chn) ? 1.0f : std::clamp(settings.nVolume / 64.0f, 0.0f, 1.0f)) * gain.first;
 		track.pan = gain.second;
 		track.mute = settings.dwFlags[CHN_MUTE] || (from >= 0 && data.IsMuted(from));
 		track.plugin = settings.dwFlags[CHN_NOFX] ? PLUGINDEX(0) : settings.nMixPlugin;
@@ -2750,10 +2820,22 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 		int volume = 256, pan = 0;
 		uint8 slideMem = 0, portaMem = 0, toneMem = 0, vibratoMem = 0, arpMem = 0;
 		uint32 speed = 6;
-		bool operator==(const State &o) const { return std::tie(instr, volume, pan, slideMem, portaMem, toneMem, vibratoMem, arpMem, speed) == std::tie(o.instr, o.volume, o.pan, o.slideMem, o.portaMem, o.toneMem, o.vibratoMem, o.arpMem, o.speed); }
+		int channelVolume = 64;
+		uint16 offsetMem = 0, offsetHigh = 0;
+		std::map<uint16, uint16> chip;       // параметры голоса чипа, которые держатся до другого инструмента
+		const ModSample *chipOwner = nullptr;
+		bool operator==(const State &o) const
+		{
+			return std::tie(instr, volume, pan, slideMem, portaMem, toneMem, vibratoMem, arpMem, speed, channelVolume, offsetMem, offsetHigh, chip, chipOwner)
+				== std::tie(o.instr, o.volume, o.pan, o.slideMem, o.portaMem, o.toneMem, o.vibratoMem, o.arpMem, o.speed, o.channelVolume, o.offsetMem, o.offsetHigh, o.chip, o.chipOwner);
+		}
 	} state;
-	const int channelPan = std::clamp(static_cast<int>(sndFile.ChnSettings[chn].nPan) / 2 - 64, -64, 64);
+	// Половины — вверх: так у чипов с тремя положениями сторона остаётся той же.
+	const auto toPan = [](int pan) { return std::clamp((pan + 1) / 2 - 64, -64, 64); };
+	const int channelPan = toPan(sndFile.ChnSettings[chn].nPan);
 	state.pan = channelPan;
+	const int startVolume = HasChipVoices(sndFile, chn) ? 64 : std::max<int>(sndFile.ChnSettings[chn].nVolume, 1);
+	state.channelVolume = sndFile.ChnSettings[chn].nVolume;
 	state.speed = std::max(sndFile.Order(0).GetDefaultSpeed(), uint32(1));
 	const bool oldEffects = sndFile.m_SongFlags[SONG_ITOLDEFFECTS];
 	const double ticksPerSecond = sndFile.Order(0).GetDefaultTempo().ToDouble() / 2.5;
@@ -2846,6 +2928,24 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 			for(const auto &n : part.notes)
 				uses[n.instrument]++;
 			part.instrument = static_cast<INSTRUMENTINDEX>(std::max_element(uses.begin(), uses.end(), [](const auto &a, const auto &b) { return a.second < b.second; })->first);
+			// Громкость записана от полной. Где инструмент не звучит громче своего сэмпла, она становится долей от его громкости.
+			for(const auto &[instr, count] : uses)
+			{
+				const auto level = [&](const Timeline::Note &n)
+				{
+					const ModSample *sample = sampleOf(static_cast<INSTRUMENTINDEX>(n.instrument), n.note);
+					return sample ? static_cast<int>(sample->nVolume) : 256;
+				};
+				if(!std::all_of(part.notes.begin(), part.notes.end(), [&, instr = instr](const auto &n) { return n.instrument != instr || (level(n) > 0 && n.volume * 256 / Timeline::MaxVolume <= level(n)); }))
+					continue;
+				for(auto &n : part.notes)
+				{
+					if(n.instrument != instr)
+						continue;
+					n.volume = static_cast<uint8>(std::min<int>((n.volume * 256 + level(n) / 2) / level(n), Timeline::MaxVolume));
+					n.commands.erase(std::remove_if(n.commands.begin(), n.commands.end(), [](const auto &c) { return c.command == CMD_VOLUME; }), n.commands.end());
+				}
+			}
 			for(auto &n : part.notes)
 				if(n.instrument == part.instrument)
 					n.instrument = 0;
@@ -2897,6 +2997,8 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 			uint8 toneSpeed = 0;
 			int vibrato = 0, vibratoSpeed = 0, arp = 0;
 			int newVolume = -1, newPan = 1000;
+			std::vector<Timeline::Command> chip;  // время — в тиках строки
+			int offset = -1;
 			const auto slideVolume = [&](uint8 param)
 			{
 				if(param)
@@ -2936,7 +3038,37 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				switch(command)
 				{
 				case CMD_VOLUME: newVolume = std::min<int>(param, 64) * 4; break;
-				case CMD_PANNING8: newPan = param / 2 - 64; break;
+				case CMD_VOLUME8: newVolume = param; break;
+				case CMD_CHANNELVOLUME:
+					if(param <= 64)
+						state.channelVolume = param;
+					break;
+				case CMD_OFFSET:
+					if(param)
+						state.offsetMem = param;
+					offset = state.offsetMem | state.offsetHigh;
+					break;
+				case CMD_FM_LEVEL1:
+				case CMD_FM_LEVEL2:
+				case CMD_FM_LEVEL3:
+				case CMD_FM_LEVEL4:
+				case CMD_FM_LFO_DEPTH:
+				case CMD_PSG_NOISE:
+				case CMD_SSG_MIX:
+				case CMD_SSG_NOISE:
+				case CMD_SSG_ENV_SHAPE:
+				case CMD_SSG_ENV_HI:
+				case CMD_SSG_ENV_LO: chip.push_back({0, static_cast<uint8>(command), param}); break;
+				case CMD_FM_KEYOFF: chip.push_back({param, static_cast<uint8>(command), 0}); break;
+				case CMD_OPL:
+					if(uint32 extended = 0; true)
+					{
+						const uint32 full = sndFile.CalculateXParam(pass.pat, r, chn, &extended, slot);
+						if(extended)
+							chip.push_back({0, static_cast<uint8>(command), static_cast<uint16>(full)});
+					}
+					break;
+				case CMD_PANNING8: newPan = toPan(param == 0xFF ? 256 : param); break;
 				case CMD_VOLUMESLIDE: slideVolume(param); break;
 				case CMD_PORTAMENTOUP: portamento(param, 1); break;
 				case CMD_PORTAMENTODOWN: portamento(param, -1); break;
@@ -2968,8 +3100,10 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 						delay = (param & 0x0F) / speed;
 					else if((param & 0xF0) == 0xC0)
 						noteCut = std::max(param & 0x0F, 1) / speed;
+					else if((param & 0xF0) == 0xA0 && command == CMD_S3MCMDEX)
+						state.offsetHigh = static_cast<uint16>((param & 0x0F) << 8);
 					else if((param & 0xF0) == 0x80)
-						newPan = ((param & 0x0F) * 256 + 8) / 15 / 2 - 64;
+						newPan = toPan(((param & 0x0F) * 256 + 8) / 15);
 					break;
 				default: break;
 				}
@@ -3010,9 +3144,9 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				{
 					const ModInstrument *ins = sndFile.GetNumInstruments() ? sndFile.Instruments[state.instr] : nullptr;
 					if(ins && ins->dwFlags[INS_SETPANNING])
-						state.pan = std::clamp(static_cast<int>(ins->nPan) / 2 - 64, -64, 64);
+						state.pan = toPan(ins->nPan);
 					if(sample->uFlags[CHN_PANNING])
-						state.pan = std::clamp(static_cast<int>(sample->nPan) / 2 - 64, -64, 64);
+						state.pan = toPan(sample->nPan);
 				}
 			}
 			if(newVolume >= 0)
@@ -3021,14 +3155,34 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 			if(newPan != 1000)
 				state.pan = std::clamp(newPan, -64, 64);
 
+			// Параметры чипа держатся, пока у канала тот же сэмпл; громкость LFO и режим голоса — до следующей ноты.
+			if(sample && sample != state.chipOwner && (isNote || (m.instr && heard)))
+			{
+				state.chip.clear();
+				state.chipOwner = sample;
+			}
+			const auto holds = [](uint8 command) { return (command >= CMD_FM_LEVEL1 && command <= CMD_FM_LEVEL4) || command == CMD_OPL || command == CMD_PSG_NOISE; };
+			for(const auto &c : chip)
+				if(holds(c.command))
+					state.chip[static_cast<uint16>(c.command << 8 | (c.command == CMD_OPL ? c.param >> 8 : 0))] = c.param;
+			const auto setup = [&](Timeline::Note &note)
+			{
+				if(sample && sample->nVolume < 256)
+					note.commands.push_back({Timeline::Command::Setup, CMD_VOLUME, 256});
+				const ModInstrument *ins = sndFile.GetNumInstruments() && note.instrument <= sndFile.GetNumInstruments() ? sndFile.Instruments[note.instrument] : nullptr;
+				if(!note.pan && ((ins && ins->dwFlags[INS_SETPANNING]) || (sample && sample->uFlags[CHN_PANNING])))
+					note.commands.push_back({Timeline::Command::Setup, CMD_PANNING8, 128});
+				for(const auto &[id, param] : state.chip)
+					note.commands.push_back({Timeline::Command::Setup, static_cast<uint8>(id >> 8), param});
+			};
+
 			if(m.note >= NOTE_MIN_SPECIAL && !m.IsNote() && heard)
 				cut(when, m.note == NOTE_NOTECUT ? Ending::Cut : m.note == NOTE_FADE ? Ending::Fade : Ending::Off);
 
 			// Что должно звучать с этого места.
 			const auto apply = [&](Timeline::Note &note)
 			{
-				const int full = sample ? std::max<int>(sample->nVolume, 1) : 256;
-				note.volume = static_cast<uint8>(std::clamp(state.volume * Timeline::MaxVolume / full, 0, static_cast<int>(Timeline::MaxVolume)));
+				note.volume = static_cast<uint8>(std::clamp(state.volume * state.channelVolume * Timeline::MaxVolume / (startVolume * 256), 0, static_cast<int>(Timeline::MaxVolume)));
 				note.pan = static_cast<int8>(state.pan);
 				note.vibrato = static_cast<uint16>(vibratoSpeed ? vibrato : 0);
 				note.vibratoSpeed = note.vibrato ? static_cast<uint8>(std::clamp(vibratoSpeed * ticksPerSecond / 64 * 10, 1.0, 255.0)) : Timeline::Note{}.vibratoSpeed;
@@ -3053,6 +3207,9 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				note.slide = Slide::Legato;
 				note.glide = 0;
 				apply(note);
+				setup(note);
+				if(!note.pan && part.notes[last].pan)
+					note.commands.push_back({0, CMD_PANNING8, 128});
 				pitch = offset;
 				if(pitch != 0)
 					note.bend.push_back({0, static_cast<float>(pitch), 0.0f});
@@ -3067,6 +3224,9 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				note.note = m.note;
 				note.instrument = state.instr;
 				apply(note);
+				setup(note);
+				if(offset > 0)
+					note.commands.push_back({Timeline::Command::Setup, CMD_OFFSET, static_cast<uint16>(offset)});
 				pitch = target = 0;
 				last = static_cast<int>(part.notes.size());
 				part.notes.push_back(std::move(note));
@@ -3087,6 +3247,12 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 			if(last >= 0)
 			{
 				auto &note = part.notes[last];
+				for(const auto &c : chip)
+				{
+					// Новая нота уже начинается с того, что держится.
+					if(!holds(c.command) || !isNote || slides)
+						note.commands.push_back({std::max(at(r + c.time / speed) - note.start, int32(0)), c.command, c.param});
+				}
 				const auto bend = [&](int32 time)
 				{
 					if(note.bend.empty() && pitch != 0 && time > note.start)
@@ -3161,5 +3327,245 @@ void CTimelineWnd::ZoomToFit(bool editor)
 	Redraw();
 }
 
+
+////////////////////////////////////////////////////////////////////////////////
+// Курсор песни в открытой партии
+
+int64 CTimelineWnd::PartPass(double song) const
+{
+	const auto &clip = Data().clips[m_current];
+	const auto &part = *CurrentPart();
+	if(part.IsAudio() || part.length <= 0)
+		return 0;
+	return static_cast<int64>(std::floor((std::clamp(song - clip.start, 0.0, std::max(clip.length - 1.0, 0.0)) + clip.offset) / part.length));
+}
+
+
+double CTimelineWnd::PassStart(int64 pass) const
+{
+	const auto &clip = Data().clips[m_current];
+	const auto &part = *CurrentPart();
+	return part.IsAudio() ? clip.start : static_cast<double>(clip.start) - clip.offset + static_cast<double>(pass) * part.length;
+}
+
+
+int64 CTimelineWnd::ShownPass() const
+{
+	return m_drag == Drag::SeekNote ? m_seekPass : PartPass((m_cursor >= 0 ? m_cursor : m_playFrom) * Beat);
+}
+
+
+// Место песни под мышью на линейке редактора.
+double CTimelineWnd::NoteCursorBeat(int x) const
+{
+	const auto &clip = Data().clips[m_current];
+	const auto &part = *CurrentPart();
+	const double length = part.length, ticks = std::max(XNote(x), 0.0);
+	const int32 snap = Snap();
+	double from = PassStart(m_seekPass);
+	if(part.IsAudio() || static_cast<double>(clip.offset) + clip.length <= length)
+		return std::max(Round(from + ticks, snap), int32(0)) / Beat;
+	// Партия повторяется: место остаётся в том же повторе, а не звучащее в нём берётся в соседнем.
+	const double inside = std::min(ticks, length - 1);
+	if(from + inside < clip.start)
+		from += length;
+	else if(from + inside >= static_cast<double>(clip.start) + clip.length)
+		from -= length;
+	int32 time = Round(from + inside, snap);
+	if(time >= from + length)
+		time -= snap;
+	return std::max(time, int32(0)) / Beat;
+}
+
+
+void CTimelineWnd::ShowNoteCursor(double beat)
+{
+	if(!CurrentPart())
+		return;
+	const auto &clip = Data().clips[m_current];
+	const double song = beat * Beat;
+	if(song < clip.start || song > static_cast<double>(clip.start) + clip.length)
+		return;
+	const CRect ruler = NoteRuler();
+	const double ticks = EditorTicks(song);
+	if(const int x = NoteX(ticks); x >= ruler.left && x < ruler.right - S(20))
+		return;
+	m_noteScrollX = std::max(0, static_cast<int>(ticks / Beat * m_notePxPerBeat) - static_cast<int>(ruler.Width()) / 10);
+	Redraw();
+}
+
+
+// Редактор листается страницами: ноты стоят на месте, пока курсор до края не дошёл.
+void CTimelineWnd::FollowNotes(double was, double now)
+{
+	if(!CurrentPart())
+		return;
+	const auto &clips = Data().clips;
+	const auto &clip = clips[m_current];
+	const auto inside = [](const Timeline::Clip &c, double beat) { return beat * Beat >= c.start && beat * Beat < static_cast<double>(c.start) + c.length; };
+	if(!inside(clip, now))
+	{
+		// Во всё окно соседей не видно: за сегментом открывается следующий на той же дорожке.
+		if(!Full() || !IsNotes() || !m_notes.empty() || m_keys || m_recording || !m_followNotes || now < was || !inside(clip, was))
+			return;
+		for(size_t i = 0; i < clips.size(); i++)
+		{
+			const auto &part = Data().parts[clips[i].part];
+			if(clips[i].track != clip.track || !inside(clips[i], now) || part.target.type != Timeline::TargetType::Notes || part.IsAudio() || part.IsPattern())
+				continue;
+			SelectClip(static_cast<int>(i));
+			ShowNoteCursor(now);
+			return;
+		}
+		return;
+	}
+	const CRect ruler = NoteRuler();
+	if(const int x = NoteX(EditorTicks(now * Beat)); x >= ruler.left && x < ruler.right - S(20))
+		m_followNotes = true;
+	else if(m_followNotes)
+		ShowNoteCursor(now);
+}
+
+
+void CTimelineWnd::DrawNoteCursor(CDC &dc)
+{
+	if(!CurrentPart())
+		return;
+	const CRect ruler = NoteRuler();
+	const int bottom = Client().bottom;
+	const auto line = [&](double beat, COLORREF color)
+	{
+		const int x = NoteX(EditorTicks(beat * Beat));
+		if(x < ruler.left || x >= ruler.right)
+		{
+			// Курсор за краем: стрелка в его сторону.
+			const bool left = x < ruler.left;
+			for(int i = 0; i < S(6); i++)
+				dc.FillSolidRect(left ? ruler.left + S(2) + i : ruler.right - S(3) - i, ruler.CenterPoint().y - i, 1, 2 * i + 1, color);
+			return;
+		}
+		dc.FillSolidRect(x, ruler.top, 2, bottom - ruler.top, color);
+		for(int i = 0; i < S(7); i++)
+			dc.FillSolidRect(std::max<int>(ruler.left, x + 1 - (S(7) - 1 - i)), ruler.top + i, 2 * (S(7) - 1 - i) + 1, 1, color);
+	};
+	line(m_playFrom, m_cursor >= 0 ? RGB(120, 110, 70) : Accent);
+	if(m_cursor >= 0)
+		line(m_cursor, White);
+	// Клавиша напротив мыши — с именем.
+	if(const CRect area = NoteArea(); m_hoverRow >= 0 && IsNotes() && !IsDrums() && area.Height() > S(20))
+	{
+		auto *oldFont = dc.SelectObject(CMainFrame::GetGUIFont());
+		dc.SetBkMode(TRANSPARENT);
+		CRect r(area.left - S(34), RowY(m_hoverRow), area.left, RowY(m_hoverRow) + KeyHeight());
+		if(r.Height() < S(14))
+			r.InflateRect(0, (S(14) - r.Height() + 1) / 2);
+		r.OffsetRect(0, std::max<int>(0, area.top - r.top) - std::max<int>(0, r.bottom - area.bottom));
+		dc.FillSolidRect(r, Accent);
+		DrawName(dc, mpt::ToCString(m_doc.GetSoundFile().GetNoteName(static_cast<ModCommand::NOTE>(NOTE_MAX - m_hoverRow))), r, Ink(Accent), DT_CENTER);
+		dc.SelectObject(oldFont);
+	}
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Полосы прокрутки
+
+CRect CTimelineWnd::ScrollRail(bool notes) const
+{
+	CRect r = notes ? NoteArea() : Tracks();
+	if(r.Height() < S(40) || (notes ? !HasRows() || MaxNoteScroll() <= 0 : TrackRows() * TrackHeight() <= r.Height()))
+		return {};
+	r.left = r.right - S(11);
+	return r;
+}
+
+
+CRect CTimelineWnd::ScrollThumb(bool notes) const
+{
+	CRect r = ScrollRail(notes);
+	if(r.IsRectEmpty())
+		return r;
+	const int height = r.Height(), most = notes ? MaxNoteScroll() : TrackRows() * TrackHeight() - height;
+	const int size = std::max(S(24), MulDiv(height, height, height + most));
+	r.top += MulDiv(std::clamp(notes ? m_noteScrollY : m_scrollY, 0, most), height - size, most);
+	r.bottom = r.top + size;
+	return r;
+}
+
+
+void CTimelineWnd::DrawScroll(CDC &dc, bool notes)
+{
+	const CRect rail = ScrollRail(notes);
+	if(rail.IsRectEmpty())
+		return;
+	dc.FillSolidRect(rail, Back);
+	CRect thumb = ScrollThumb(notes);
+	thumb.DeflateRect(S(2), S(1));
+	Fill(dc, thumb, RGB(88, 94, 108));
+}
+
+
+void CTimelineWnd::DragScroll(CPoint point)
+{
+	const CRect rail = ScrollRail(m_scrollNotes);
+	if(rail.IsRectEmpty())
+		return;
+	const int most = m_scrollNotes ? MaxNoteScroll() : TrackRows() * TrackHeight() - rail.Height();
+	(m_scrollNotes ? m_noteScrollY : m_scrollY) = m_panY + MulDiv(point.y - m_dragFrom.y, most, std::max<int>(1, rail.Height() - ScrollThumb(m_scrollNotes).Height()));
+	ClampScroll();
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Редактор во всё окно
+
+void CTimelineWnd::ClickFull()
+{
+	ShowFull(!m_full);
+	m_fullChanged = ::GetTickCount64();
+}
+
+
+void CTimelineWnd::ShowFull(bool on)
+{
+	if(on == m_full || (on && !CurrentPart()))
+		return;
+	if(on)
+	{
+		CloseEffects();
+		FinishRename(true);
+		m_orders.clear();
+		m_fullPx = m_notePxKept > 0 ? m_notePxKept : m_notePxPerBeat;
+		m_fullKey = m_keyHeight;
+		m_full = true;
+		if(IsNotes() && !IsDrums() && !CurrentPart()->notes.empty())
+		{
+			// Все ноты партии по высоте, если строки при этом не слишком мелкие или крупные.
+			const auto &notes = CurrentPart()->notes;
+			const auto [low, high] = std::minmax_element(notes.begin(), notes.end(), [](const auto &a, const auto &b) { return a.note < b.note; });
+			m_keyHeight = std::clamp(static_cast<double>(NoteArea().Height()) / (high->note - low->note + 7) / (S(100) / 100.0), 14.0, 22.0);
+		}
+		ZoomToFit(true);
+		if(IsNotes())
+			m_notePxPerBeat = std::clamp(m_notePxPerBeat, static_cast<double>(S(28)), static_cast<double>(S(160)));
+		m_followNotes = true;
+		ShowNoteCursor(m_cursor >= 0 ? m_cursor : m_playFrom);
+	} else
+	{
+		const bool part = CurrentPart() != nullptr, whole = part && (IsAudio() || IsPattern());
+		const double left = part ? XNote(NoteRuler().left) / Beat : 0.0, middle = part && IsNotes() ? static_cast<double>(m_noteScrollY + NoteArea().Height() / 2) / KeyHeight() : 0.0;
+		m_full = false;
+		m_keyHeight = m_fullKey;
+		m_notePxPerBeat = m_fullPx;
+		m_notePxKept = whole ? m_fullPx : 0.0;
+		m_noteScrollX = std::max(0, static_cast<int>(left * m_notePxPerBeat));
+		if(whole)
+			ZoomToFit(true);
+		else if(part && IsNotes())
+			m_noteScrollY = static_cast<int>(middle * KeyHeight()) - NoteArea().Height() / 2;
+	}
+	PlacePalette();
+	ClampScroll();
+}
 
 OPENMPT_NAMESPACE_END

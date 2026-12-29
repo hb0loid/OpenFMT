@@ -793,6 +793,7 @@ protected:
 	void ProcessTimeline();
 	// from — номер ноты партии, с которой переезжает эта, или -1.
 	void TimelineNoteOn(const Timeline::Clip &clip, size_t index, int from, double start, double end);
+	void TimelineCommand(ModChannel &chn, CHANNELINDEX nChn, const Timeline::Command &command);
 	bool TimelineLegato(const Timeline::Clip &clip, size_t index, int from, double start, double end);
 	void TimelinePluginNote(Timeline::Voice &voice);
 	void FollowTimelineNotes();
