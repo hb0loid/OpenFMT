@@ -38,6 +38,8 @@
 ### Furnace import
 
 - Sound Unit: ring modulation by the next channel; the effects of waveform, pulse width, noise mode, resonance, filter mode and cutoff (10xx, 12xx, 13xx, 14xx, 4xxx) are read; the triangle has its true level.
+- Sound Unit: the chip's echo becomes an Echo plugin on its channels; sweeps of volume, frequency and cutoff (15xx-1Dxx, 20xx-22xx), phase reset timer (1Exx, 1Fxx), slides of pulse width and cutoff (23xx-26xx), instrument hardware sequences and swapped frequency and timer roles.
+- Sound Unit samples: true level (they were 6 dB too quiet), the channel filter, playback without smoothing, as on the chip.
 - Voices with a resonant filter are no longer clipped.
 - YM2612, YM2151, YM2414: with hard envelope reset, a note starts from silence as in Furnace. Slow attacks no longer begin at the level of the previous note.
 
