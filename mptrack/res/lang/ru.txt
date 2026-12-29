@@ -3496,7 +3496,7 @@ Unfiltered
 	{} сэмплов на {} Гц
 Note: This EQ is applied to any and all of the modules
 	Внимание: этот эквалайзер действует на все модули,
-that you load in OpenMPT; its settings are stored globally,
+that you load in OpenFMT; its settings are stored globally,
 	которые вы открываете; его настройки общие,
 rather than in each file. This means that you should avoid
 	а не свои у каждого файла. Поэтому не стоит
@@ -8037,7 +8037,7 @@ Value ({} to {}{}):
 	Значение (от {} до {}{}):
 to
 	по
-Note: This EQ is applied to any and all of the modules that you load in OpenMPT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
+Note: This EQ is applied to any and all of the modules that you load in OpenFMT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
 	Внимание: этот эквалайзер действует на все модули, которые вы открываете; его настройки общие, а не свои у каждого файла. Поэтому не стоит пользоваться им при написании музыки. Он нужен, чтобы исправить недостатки вашей аппаратуры.
 % of physical memory ({} MiB)
 	% физической памяти ({} МиБ)
@@ -8273,3 +8273,39 @@ Delete This Take
 	Удалить этот дубль
 Keep Only This Take
 	Оставить только этот дубль
+Unused
+	Не занят
+Set Filter Cutoff
+	Срез фильтра
+Set Filter Resonance
+	Резонанс фильтра
+Set Plugin Dry/Wet Ratio
+	Доля эффекта плагина
+Control Plugin Parameter...
+	Параметр плагина...
+Pitch Bend
+	Колесо высоты
+MIDI Program Change
+	Смена программы MIDI
+Z80 - Z8F controls Resonant Filter Resonance
+	Z80 - Z8F: резонанс фильтра
+Z80 - ZFF controls Resonant Filter Resonance
+	Z80 - ZFF: резонанс фильтра
+Z80 - ZFF controls Resonant Filter Cutoff
+	Z80 - ZFF: срез фильтра
+Z80 - ZFF controls Resonant Filter Mode
+	Z80 - ZFF: режим фильтра
+Z80 - Z9F controls Resonance + Filter Mode
+	Z80 - Z9F: резонанс и режим фильтра
+Z80 - ZFF controls Channel Aftertouch
+	Z80 - ZFF: послекасание канала
+Z80 - ZFF controls Polyphonic Aftertouch
+	Z80 - ZFF: послекасание ноты
+Z80 - ZFF controls Pitch Bend
+	Z80 - ZFF: колесо высоты
+Z80 - ZFF controls MIDI Program Change
+	Z80 - ZFF: смена программы MIDI
+mn
+	м
+sec
+	с

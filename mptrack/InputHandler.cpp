@@ -92,8 +92,24 @@ CommandID CInputHandler::SendCommands(CWnd *wnd, const KeyMapRange &cmd)
 }
 
 
+// Раскрытому списку нужны все клавиши: Enter и Esc закрывают его, буквы ищут строку
+static bool IsDropdownOpen(HWND wnd)
+{
+	const auto isClass = [](HWND wnd, const TCHAR *name)
+	{
+		TCHAR className[16]{};
+		return wnd && ::GetClassName(wnd, className, mpt::saturate_cast<int>(std::size(className))) && !_tcsicmp(className, name);
+	};
+	if(isClass(wnd, _T("Edit")))
+		wnd = ::GetParent(wnd);
+	return isClass(wnd, _T("ComboBox")) && ::SendMessage(wnd, CB_GETDROPPEDSTATE, 0, 0) != 0;
+}
+
+
 CommandID CInputHandler::KeyEvent(const InputTargetContext context, const KeyboardEvent &event, CWnd *pSourceWnd)
 {
+	if(event.keyEventType != kKeyEventUp && IsDropdownOpen(::GetFocus()))
+		return kcNull;
 	if(IsKeyPressHandledByTextBox(event.key, ::GetFocus()))
 		return kcNull;
 
@@ -564,10 +580,15 @@ bool CInputHandler::IsKeyPressHandledByTextBox(DWORD key, HWND hWnd) const
 	if(!textboxHasFocus)
 		return false;
 
+	// В числовом поле буквы всё равно не набираются: пусть работают как везде (играют ноты)
+	const bool numbersOnly = (GetWindowLong(hWnd, GWL_STYLE) & ES_NUMBER) != 0;
+
 	// Alpha-numerics (only shift or no modifier):
 	const auto modifierMask = GetModifierMask();
 	if(!modifierMask.test_any_except(ModShift))
 	{
+		if(numbersOnly && ((key >= 'A' && key <= 'Z') || key == VK_OEM_1 || key == VK_OEM_2 || key == VK_OEM_3 || (key >= VK_OEM_4 && key <= VK_OEM_8)))
+			return false;
 		if((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9')
 		   || (key >= VK_MULTIPLY && key <= VK_DIVIDE) || key == VK_SPACE || key == VK_CAPITAL
 		   || (key >= VK_OEM_1 && key <= VK_OEM_3) || (key >= VK_OEM_4 && key <= VK_OEM_8))

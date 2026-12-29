@@ -717,7 +717,11 @@ void CChannelManagerDlg::OnPaint()
 
 			::SetBkMode(dc, TRANSPARENT);
 			::SetTextColor(dc, DarkUI::Color(enable || activate ? COLOR_BTNTEXT : COLOR_GRAYTEXT));
-			::DrawText(dc, s, -1, &rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+			// Имя важнее номера: место кнопки и так говорит о номере
+			CSize extent;
+			if(!chnSettings.szName.empty() && ::GetTextExtentPoint32(dc, s, s.GetLength(), &extent) && extent.cx > rect.Width())
+				s = mpt::ToCString(sndFile.GetCharsetInternal(), chnSettings.szName);
+			::DrawText(dc, s, -1, &rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 		}
 
 		// Draw red/green markers

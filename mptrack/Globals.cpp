@@ -161,6 +161,13 @@ void CModControlDlg::SwitchToViewIfMouse() const
 		SendViewMessage(VIEWMSG_SETACTIVE);
 }
 
+LRESULT CModControlDlg::SendNoteToView(WPARAM command, LPARAM key) const
+{
+	if(!m_hWndView)
+		return kcNull;
+	return ::SendMessage(m_hWndView, WM_MOD_KEYCOMMAND, command, key);
+}
+
 void CModControlDlg::UnlockControls()
 {
 	PostMessage(WM_MOD_UNLOCKCONTROLS);

@@ -4923,7 +4923,7 @@ Unfiltered
 	{} próbek przy {} Hz
 Note: This EQ is applied to any and all of the modules
 	Uwaga: ten korektor działa na wszystkie moduły
-that you load in OpenMPT; its settings are stored globally,
+that you load in OpenFMT; its settings are stored globally,
 	otwarte w OpenFMT; jego ustawienia są wspólne
 rather than in each file. This means that you should avoid
 	i nie są zapisywane w plikach. Nie używaj go
@@ -7906,7 +7906,7 @@ Value ({} to {}{}):
 	Wartość ({} do {}{}):
 to
 	do
-Note: This EQ is applied to any and all of the modules that you load in OpenMPT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
+Note: This EQ is applied to any and all of the modules that you load in OpenFMT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
 	Uwaga: ten korektor działa na wszystkie moduły otwarte w OpenFMT; jego ustawienia są wspólne i nie są zapisywane w plikach. Nie używaj go więc do produkcji: ma tylko wyrównywać wady Twojego sprzętu audio.
 % of physical memory ({} MiB)
 	% pamięci ({} MiB)

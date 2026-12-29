@@ -2653,8 +2653,11 @@ BOOL CCtrlSamples::PreTranslateMessage(MSG *pMsg)
 }
 
 
-LRESULT CCtrlSamples::OnCustomKeyMsg(WPARAM wParam, LPARAM /*lParam*/)
+LRESULT CCtrlSamples::OnCustomKeyMsg(WPARAM wParam, LPARAM lParam)
 {
+	if(wParam >= kcSampStartNotes && wParam <= kcSampEndNoteStops)
+		return SendNoteToView(wParam, lParam);
+
 	int transpose = 0;
 	switch(wParam)
 	{

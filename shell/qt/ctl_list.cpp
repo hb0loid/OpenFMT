@@ -817,6 +817,9 @@ public:
 				Close(false);
 				return 0;
 			}
+			// То же самое нажатие, которым список только что закрыли
+			if(dismissed.isValid() && dismissed.elapsed() < 20)
+				return 0;
 			if(!Focused())
 				QS_SetFocus(win.hwnd);
 			if(win.alive && (!m_edit || Unpack(lParam).x() >= ButtonRect().x()))
@@ -945,6 +948,7 @@ public:
 	}
 
 	std::vector<Row> rows;
+	QElapsedTimer dismissed;  // когда раскрытый список закрыли щелчком мимо него
 	int current = -1;
 	HIMAGELIST images = nullptr;
 
@@ -1267,6 +1271,7 @@ void ComboPopup::mousePressEvent(QMouseEvent *event)
 		// Щелчок мимо только закрывает список. Если закрыть его сразу, Qt отдаст нажатие ещё и
 		// окну под мышью: поле откроет список снова, а вид захватит мышь и не дождётся
 		// отпускания. Поэтому список остаётся, пока нажатие не разобрано.
+		m_combo.dismissed.start();
 		QMetaObject::invokeMethod(this, [this] { hide(); }, Qt::QueuedConnection);
 		return;
 	}

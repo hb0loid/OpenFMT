@@ -4912,7 +4912,7 @@ Unfiltered
 	{} サンプル、{} Hz
 Note: This EQ is applied to any and all of the modules
 	注意：このイコライザーは OpenFMT で開いた
-that you load in OpenMPT; its settings are stored globally,
+that you load in OpenFMT; its settings are stored globally,
 	すべてのモジュールに効きます。設定は全体で
 rather than in each file. This means that you should avoid
 	共通で、ファイルには保存されません。制作には
@@ -7902,7 +7902,7 @@ Value ({} to {}{}):
 	値（{} ～ {}{}）：
 to
 	～
-Note: This EQ is applied to any and all of the modules that you load in OpenMPT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
+Note: This EQ is applied to any and all of the modules that you load in OpenFMT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
 	注意：このイコライザーは OpenFMT で開いたすべてのモジュールに効きます。設定は全体で共通で、ファイルには保存されません。制作には使わず、お使いの再生環境のくせを補正するためだけに使ってください。
 % of physical memory ({} MiB)
 	% (メモリ、{} MiB)

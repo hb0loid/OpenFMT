@@ -553,6 +553,12 @@ HWND WINAPI QS_SetActiveWindow(HWND wnd)
 HWND WINAPI QS_GetForegroundWindow()
 {
 	const HWND real = ::GetForegroundWindow();
+#ifdef _WIN32
+	// На скрытом столе проверок активного окна у Windows нет: отвечает слой
+	static const bool silent = ::GetEnvironmentVariableW(L"OPENFMT_PERF_SILENT", nullptr, 0) != 0;
+	if(silent && !real)
+		return G().active ? G().active->hwnd : nullptr;
+#endif
 	for(const Win *top : G().tops)
 	{
 		if(real && top->Native() == real)

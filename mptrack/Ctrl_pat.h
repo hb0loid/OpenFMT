@@ -286,7 +286,7 @@ protected:
 	afx_msg void OnToggleOverflowPaste();
 	afx_msg void OnSequenceNumChanged();
 	afx_msg void OnOpenInstrumentDropdown() { m_instrDropdownOpen = true; }
-	afx_msg void OnCancelInstrumentDropdown() { m_instrDropdownOpen = false; }
+	afx_msg void OnCancelInstrumentDropdown();
 
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()

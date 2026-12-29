@@ -4937,7 +4937,7 @@ Unfiltered
 	{} muestras a {} Hz
 Note: This EQ is applied to any and all of the modules
 	Nota: este ecualizador actúa sobre todos los
-that you load in OpenMPT; its settings are stored globally,
+that you load in OpenFMT; its settings are stored globally,
 	módulos abiertos en OpenFMT; sus ajustes son
 rather than in each file. This means that you should avoid
 	globales y no se guardan en cada archivo. Evite
@@ -7900,7 +7900,7 @@ Value ({} to {}{}):
 	Valor ({} a {}{}):
 to
 	a
-Note: This EQ is applied to any and all of the modules that you load in OpenMPT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
+Note: This EQ is applied to any and all of the modules that you load in OpenFMT; its settings are stored globally, rather than in each file. This means that you should avoid using it as part of your production process, and instead only use it to correct deficiencies in your audio hardware.
 	Nota: este ecualizador actúa sobre todos los módulos abiertos en OpenFMT; sus ajustes son globales y no se guardan en cada archivo. Evite usarlo para producir: solo debe corregir los defectos de su equipo de audio.
 % of physical memory ({} MiB)
 	% de la memoria ({} MiB)

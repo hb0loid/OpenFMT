@@ -930,6 +930,7 @@ BEGIN_MESSAGE_MAP(CCtrlInstruments, CModControlDlg)
 	ON_COMMAND(ID_PREVINSTRUMENT,		&CCtrlInstruments::OnPrevInstrument)
 	ON_COMMAND(ID_NEXTINSTRUMENT,		&CCtrlInstruments::OnNextInstrument)
 	ON_COMMAND(ID_INSTRUMENT_DUPLICATE, &CCtrlInstruments::OnInstrumentDuplicate)
+	ON_MESSAGE(WM_MOD_KEYCOMMAND,		&CCtrlInstruments::OnCustomKeyMsg)
 	ON_COMMAND(IDC_CHECK1,				&CCtrlInstruments::OnSetPanningChanged)
 	ON_COMMAND(IDC_CHECK2,				&CCtrlInstruments::OnEnableCutOff)
 	ON_COMMAND(IDC_CHECK3,				&CCtrlInstruments::OnEnableResonance)
@@ -2925,8 +2926,12 @@ BOOL CCtrlInstruments::PreTranslateMessage(MSG *pMsg)
 			(pMsg->message == WM_SYSKEYDOWN) || (pMsg->message == WM_KEYDOWN))
 		{
 			CInputHandler *ih = CMainFrame::GetInputHandler();
-			if (ih->KeyEvent(kCtxCtrlInstruments, ih->Translate(*pMsg)) != kcNull)
+			const auto event = ih->Translate(*pMsg);
+			if (ih->KeyEvent(kCtxCtrlInstruments, event) != kcNull)
 				return true; // Mapped to a command, no need to pass message on.
+			// Ноты звучат и тогда, когда мышью только что трогали поле или список. У таблицы нот свои клавиши.
+			if(::GetFocus() != m_NoteMap.m_hWnd && ih->KeyEvent(kCtxViewInstruments, event, this) != kcNull)
+				return true;
 		}
 
 	}
@@ -2934,8 +2939,11 @@ BOOL CCtrlInstruments::PreTranslateMessage(MSG *pMsg)
 	return CModControlDlg::PreTranslateMessage(pMsg);
 }
 
-LRESULT CCtrlInstruments::OnCustomKeyMsg(WPARAM wParam, LPARAM /*lParam*/)
+LRESULT CCtrlInstruments::OnCustomKeyMsg(WPARAM wParam, LPARAM lParam)
 {
+	if(wParam >= kcInstrumentStartNotes && wParam <= kcInstrumentEndNoteStops)
+		return SendNoteToView(wParam, lParam);
+
 	switch(wParam)
 	{
 		case kcInstrumentCtrlLoad: OnInstrumentOpen(); return wParam;

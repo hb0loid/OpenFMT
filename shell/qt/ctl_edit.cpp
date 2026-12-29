@@ -164,6 +164,10 @@ public:
 				if(!dialogs)
 					code |= DLGC_WANTALLKEYS;
 			}
+			// Поле раскрытого списка: Esc и Enter закрывают список, а не диалог
+			if(const auto *msg = reinterpret_cast<const MSG *>(lParam); msg && msg->message == WM_KEYDOWN && (msg->wParam == VK_ESCAPE || msg->wParam == VK_RETURN)
+				&& InCombo(true))
+				code |= DLGC_WANTMESSAGE;
 			return code;
 		}
 		case WM_SETFONT:
@@ -206,7 +210,22 @@ public:
 			if(win.alive && win.outer != win.area)
 				RefreshFrame(win);
 			return 0;
-		case WM_KEYDOWN: return Key(wParam), 0;
+		case WM_KEYDOWN: case WM_SYSKEYDOWN:
+			// Список, частью которого служит поле, листают и закрывают с клавиатуры и отсюда
+			switch(wParam)
+			{
+			case VK_UP: case VK_DOWN: case VK_PRIOR: case VK_NEXT: case VK_F4:
+				if(InCombo(false))
+					return QS_SendMessage(win.parent->hwnd, message, wParam, lParam);
+				break;
+			case VK_RETURN: case VK_ESCAPE:
+				if(InCombo(true))
+					return QS_SendMessage(win.parent->hwnd, message, wParam, lParam);
+				break;
+			}
+			if(message == WM_SYSKEYDOWN)
+				break;
+			return Key(wParam), 0;
 		case WM_CHAR: return Character(static_cast<wchar_t>(wParam)), 0;
 		case WM_LBUTTONDOWN:
 			if(G().focus != &win)
@@ -659,6 +678,11 @@ private:
 			m_line->Native(&event);
 		else if(m_sheet)
 			m_sheet->Native(&event);
+	}
+
+	bool InCombo(bool dropped) const
+	{
+		return win.parent && ClassIs(win.parent, WC_COMBOBOXW) && (!dropped || QS_SendMessage(win.parent->hwnd, CB_GETDROPPEDSTATE, 0, 0));
 	}
 
 	void Key(WPARAM key)

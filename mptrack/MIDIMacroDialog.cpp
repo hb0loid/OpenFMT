@@ -9,6 +9,7 @@
 
 
 #include "stdafx.h"
+#include "Lang.h"
 #include "MIDIMacroDialog.h"
 #include "HighDPISupport.h"
 #include "Mptrack.h"
@@ -202,7 +203,7 @@ void CMidiMacroSetup::UpdateMacroList(int macro)
 			s = m_MidiCfg.GetParameteredMacroName(m);
 			break;
 		}
-		m_EditMacro[m].Type.SetWindowText(s);
+		m_EditMacro[m].Type.SetWindowText(Lang::Tr(s));
 		m_EditMacro[m].Type.SetBackColor(m == selectedMacro ? RGB(200,200,225) : RGB(245,245,245));
 
 		// Param details button:

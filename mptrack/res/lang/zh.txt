@@ -4887,7 +4887,7 @@ Unfiltered
 	{} 个采样点，{} Hz
 Note: This EQ is applied to any and all of the modules
 	注意：此均衡器作用于 OpenFMT 中打开的
-that you load in OpenMPT; its settings are stored globally,
+that you load in OpenFMT; its settings are stored globally,
 	所有模块；设置是全局的，不保存在各个文件里。
 rather than in each file. This means that you should avoid
 	因此请不要用它来制作音乐，

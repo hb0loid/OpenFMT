@@ -3494,7 +3494,7 @@ Unfiltered
 	{} семплів на {} Гц
 Note: This EQ is applied to any and all of the modules
 	Увага: цей еквалайзер діє на всі модулі,
-that you load in OpenMPT; its settings are stored globally,
+that you load in OpenFMT; its settings are stored globally,
 	які ви відкриваєте; його налаштування спільні,
 rather than in each file. This means that you should avoid
 	а не свої в кожного файлу. Тому не варто
@@ -8207,3 +8207,39 @@ Delete This Take
 	Видалити цей дубль
 Keep Only This Take
 	Залишити лише цей дубль
+Unused
+	Не зайнятий
+Set Filter Cutoff
+	Зріз фільтра
+Set Filter Resonance
+	Резонанс фільтра
+Set Plugin Dry/Wet Ratio
+	Частка ефекту плагіна
+Control Plugin Parameter...
+	Параметр плагіна...
+Pitch Bend
+	Колесо висоти
+MIDI Program Change
+	Зміна програми MIDI
+Z80 - Z8F controls Resonant Filter Resonance
+	Z80 - Z8F: резонанс фільтра
+Z80 - ZFF controls Resonant Filter Resonance
+	Z80 - ZFF: резонанс фільтра
+Z80 - ZFF controls Resonant Filter Cutoff
+	Z80 - ZFF: зріз фільтра
+Z80 - ZFF controls Resonant Filter Mode
+	Z80 - ZFF: режим фільтра
+Z80 - Z9F controls Resonance + Filter Mode
+	Z80 - Z9F: резонанс і режим фільтра
+Z80 - ZFF controls Channel Aftertouch
+	Z80 - ZFF: післядотик каналу
+Z80 - ZFF controls Polyphonic Aftertouch
+	Z80 - ZFF: післядотик ноти
+Z80 - ZFF controls Pitch Bend
+	Z80 - ZFF: колесо висоти
+Z80 - ZFF controls MIDI Program Change
+	Z80 - ZFF: зміна програми MIDI
+mn
+	хв
+sec
+	с
