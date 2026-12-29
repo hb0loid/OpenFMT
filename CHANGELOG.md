@@ -48,6 +48,10 @@
 - YM2612: the chip type of the song is kept, so the output has the distortion of the YM2612, or none with YM3438 and YMF276.
 - FM volume macros have the depth they have on the chip. FM drums on channel 6 are no longer quieter or louder than they should be.
 - Hits of the noise channel no longer start dull.
+- SID3 songs open: all waveforms, mix modes, feedback, modulation between channels, four filters with distortion, samples and wavetables of the last channel.
+- ESFM: macros of the operators play as they change, not only their first value.
+- SID and SNES: a note off releases the note instead of cutting it. SNES release modes have their own shapes.
+- POKEY: true octave (it was one too low), the filter between channels.
 
 ### Settings
 

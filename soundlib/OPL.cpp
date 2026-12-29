@@ -636,6 +636,9 @@ uint32 OPL::ApplyMacros(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool &re
 		{
 			addPitch(voice.opPitch[op], value, macro.relative);
 			opPitch |= 1u << op;
+		} else if(m_ofm8 && m_ofm8->HasChannel(c))
+		{
+			m_ofm8->ApplyMacro(c, macro.target, value);
 		} else if(m_opn2)
 		{
 			// После отпускания маска операторов ключ не трогает.
@@ -651,12 +654,17 @@ uint32 OPL::ApplyMacros(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool &re
 		const int32 semitones = std::clamp(fixed ? (arpeggio ^ 0x40000000) : arpeggio, -128, 180);
 		return (fixed ? 16351.6 : static_cast<double>(milliHertz)) * std::exp2((semitones + pitch / 128.0) / 12.0);
 	};
-	for(uint8 op = 0; op < 4 && m_opn2 && (opArpeggio | opPitch); op++)
+	for(uint8 op = 0; op < 4 && (opArpeggio | opPitch); op++)
 	{
 		// Чего у оператора в этом тике нет, то он берёт у канала (tx81z.cpp).
 		const uint8 bit = 1u << op;
-		if((opArpeggio | opPitch) & bit)
-			m_opn2->OperatorFrequency(c, op, frequency((opArpeggio & bit) ? voice.opArpeggio[op] : voice.arpeggio, (opPitch & bit) ? voice.opPitch[op] : voice.pitchOffset) / 1000.0);
+		if(!((opArpeggio | opPitch) & bit))
+			continue;
+		const double hz = frequency((opArpeggio & bit) ? voice.opArpeggio[op] : voice.arpeggio, (opPitch & bit) ? voice.opPitch[op] : voice.pitchOffset) / 1000.0;
+		if(m_ofm8 && m_ofm8->HasChannel(c))
+			m_ofm8->OperatorFrequency(c, op, hz);
+		else if(m_opn2)
+			m_opn2->OperatorFrequency(c, op, hz);
 	}
 	return static_cast<uint32>(std::clamp(std::lround(frequency(voice.arpeggio, voice.pitchOffset)), 1l, 0x7FFFFFFFl));
 }

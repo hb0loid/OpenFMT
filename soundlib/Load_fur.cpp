@@ -8,6 +8,7 @@
 #include "YM2608Rhythm.h"
 #include "YM2413.h"
 #include "FMToOFM8.h"
+#include "FurSID3.h"
 #include "FurWaves.h"
 #ifndef NO_PLUGINS
 #include "plugins/PluginManager.h"
@@ -224,6 +225,7 @@ constexpr FurSampledChip FurSampledChips[] =
 	{0x07, "SID 8580", {{{3, {15, 0.0, FurWave::Table, 2.4, 0.0, false, FurWaves::Kind::SID, 0x12, 0, 0, 0}}}}},
 	{0x47, "SID 6581", {{{3, {15, 0.0, FurWave::Table, 0.9, 0.0, false, FurWaves::Kind::SID6581, 0x12, 0, 0, 0}}}}},
 	{0xf0, "SID2", {{{3, {15, 0.0, FurWave::Table, 0.0, 0.0, false, FurWaves::Kind::SID, 0, 0, 0, 0}}}}},
+	{0xf5, "SID3", {{{7, {255, 0.0, FurWave::Table, 10.5, 0.0, false, FurWaves::Kind::SID3, 0, 0, 0, 0}}}}},
 	{0x84, "TIA", {{{2, {15, 0.0, FurWave::Table, 4.4, 0.0, false, FurWaves::Kind::TIA, 0, 0, 0, 0}}}}},
 	{0x85, "VIC-20", {{{3, {15, 0.0, FurWave::Table, 0.0, 0.0, false, FurWaves::Kind::VIC20, 0, 0, 0, 0}}, {1, {15, 0.0, FurWave::Table, 12.4, 0.0, false, FurWaves::Kind::VICNoise, 0, 0, 0, 0}}}}},
 	{0x86, "PET", {{{1, {1, 0.0, FurWave::Table, -8.6, 0.0, false, FurWaves::Kind::PET, 0, 0, 0, 1}}}}},
@@ -339,7 +341,8 @@ struct FurInstrument
 	std::array<FurFMOperator, 4> fmOps{};
 	uint8 fmAlg = 0, fmFeedback = 0, fmOpCount = 2;
 	std::array<FurESFMOperator, 4> esfm{{{0, 4}, {}, {}, {7}}};
-	std::array<std::map<uint8, int32>, 4> esfmSettled;  // Макросы операторов ESFM: на чём каждый останавливается
+	std::array<std::map<uint8, int32>, 4> esfmSettled;  // Макросы операторов ESFM, которые за ноту не меняются
+	std::array<std::vector<FurMacro>, 4> esfmMacros;    // Остальные
 	uint8 esfmNoise = 0;
 	// YM2413: номер тембра (0 — свой, 16 — ударные) и частоты ударных
 	// (регистры каналов 7–9), которые он ставит при fixedDrums.
@@ -376,7 +379,8 @@ struct FurInstrument
 	bool pitchInPeriods = false;                  // Макрос высоты в единицах делителя чипа
 	bool pitchRelative = false, dutyRelative = false, cutoffRelative = false;
 	// Огибающая самого чипа: играет, когда нет макроса громкости.
-	enum class Envelope : uint8 { None, SNES, GameBoy, SID };
+	enum class Envelope : uint8 { None, SNES, GameBoy, SID, SID3 };
+	FurSID3::Patch sid3;
 	Envelope envelope = Envelope::None;
 	int attack = 0, decay = 0, sustain = 0, release = 0, slope = 0, sustainMode = 0;
 	int cutoff = 2047, resonance = 0, filterMode = 0, extra = -1;
@@ -532,8 +536,26 @@ void ExpandFurLFO(FurMacro &macro)
 	macro.release = 255;
 }
 
+void AddFurSID3Macro(FurInstrument &ins, uint8 target, FurMacro &&source, size_t &unsupported)
+{
+	const bool relative = source.mode == 1;
+	const size_t before = ins.fmMacros.size();
+	AddFurFMMacro(ins, target, std::move(source), unsupported);
+	if(ins.fmMacros.size() == before)
+		return;
+	ins.sid3.macros.push_back(std::move(ins.fmMacros.back()));
+	ins.sid3.macros.back().relative = relative;
+	ins.fmMacros.pop_back();
+}
+
 void AddFurChannelMacro(FurInstrument &ins, FurMacro &&macro, size_t &unsupported)
 {
+	if(ins.type == 66)
+	{
+		if(macro.code < FMMacro::OperatorBase)
+			AddFurSID3Macro(ins, macro.code, std::move(macro), unsupported);
+		return;
+	}
 	if(macro.type == 2)
 		ExpandFurLFO(macro);
 	const bool fm = IsFurFM(ins.type);
@@ -790,9 +812,30 @@ void AddFurOperatorMacro(FurInstrument &ins, size_t op, FurMacro &&macro, uint16
 		return;
 	if(!IsFurFM(ins.type))
 	{
-		if(ins.type == 14 && !macro.type && !macro.mode && (macro.code != FMMacro::TL || macro.values.size() == 1))
+		constexpr uint8 map[] = {0, 2, 1, 3};
+		if(ins.type == 66)
 		{
-			constexpr uint8 map[] = {0, 2, 1, 3};
+			AddFurSID3Macro(ins, FMMacro::ForOperator(map[op & 3], macro.code), std::move(macro), unsupported);
+			return;
+		}
+		if(ins.type == 14 && macro.type <= 2)
+		{
+			if(macro.type == 2)
+			{
+				ExpandFurLFO(macro);
+			} else if(macro.type == 1)
+			{
+				macro.values = FurADSRSteps(macro.values);
+				macro.type = 0;
+				macro.loop = macro.release = 255;
+			}
+			// Скорости огибающей от ноты, глубина LFO и SUS у голоса заданы раз и навсегда
+			const bool fixed = macro.code == 12 || macro.code == 13 || macro.code == 16 || macro.code == 19;
+			if(!fixed && ((macro.mode && macro.code == FMMacro::DT) || std::any_of(macro.values.begin(), macro.values.end(), [&](int32 v) { return v != macro.values[0]; })))
+			{
+				ins.esfmMacros[map[op & 3]].push_back(std::move(macro));
+				return;
+			}
 			const size_t hold = std::min<size_t>({macro.loop, macro.release, macro.values.size() - 1});
 			// До конца медленного макроса нота чаще всего не доживает: остаётся его начало
 			constexpr size_t MaxTicks = 30;
@@ -945,6 +988,9 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 			ins.envelope = FurInstrument::Envelope::SNES;
 			ins.attack = 15;
 			ins.decay = ins.sustain = 7;
+		} else if(ins.type == 66)
+		{
+			ins.envelope = FurInstrument::Envelope::SID3;
 		} else if(ins.type == 3 || ins.type == 63)
 		{
 			ins.envelope = FurInstrument::Envelope::SID;
@@ -1092,6 +1138,61 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 				ins.cutoff = cut & 2047;
 				ins.resonance = cut >> 12;
 				ins.waveMacro = true;
+			} else if(feature == "S3")
+			{
+				if(!data.CanRead(17))
+					return false;
+				auto &sid = ins.sid3;
+				const auto forms = data.ReadUint8();
+				sid.dutyAbsolute = (forms & 0x80) != 0;
+				sid.a = data.ReadUint8();
+				sid.d = data.ReadUint8();
+				sid.s = data.ReadUint8();
+				sid.sr = data.ReadUint8();
+				sid.r = data.ReadUint8();
+				sid.mix = data.ReadUint8();
+				sid.duty = data.ReadUint16LE();
+				const auto more = data.ReadUint8();
+				sid.wave = (forms & 15) | ((more & 0x40) ? 16 : 0);
+				sid.oneBit = (more & 0x20) != 0;
+				sid.separateNoise = (more & 0x10) != 0;
+				sid.table = (more & 8) != 0;
+				sid.phase = (more & 0x80) != 0;
+				sid.sync = (more & 2) != 0;
+				sid.ring = (more & 1) != 0;
+				sid.phaseSource = data.ReadUint8();
+				sid.ringSource = data.ReadUint8();
+				sid.syncSource = data.ReadUint8();
+				sid.special = data.ReadUint8();
+				sid.inversion = data.ReadUint8();
+				sid.feedback = data.ReadUint8();
+				const auto count = std::min<size_t>(data.ReadUint8(), sid.filters.size());
+				for(size_t i = 0; i < count && data.CanRead(13); i++)
+				{
+					auto &filter = sid.filters[i];
+					const auto bits = data.ReadUint8();
+					filter.enabled = (bits & 0x80) != 0;
+					filter.init = (bits & 0x40) != 0;
+					filter.absolute = (bits & 0x20) != 0;
+					filter.cutoffNote.on = (bits & 0x10) != 0;
+					filter.cutoffNote.down = (bits & 8) != 0;
+					filter.cutoffNote.onNote = (bits & 4) != 0;
+					filter.resonanceNote.on = (bits & 2) != 0;
+					filter.resonanceNote.down = (bits & 1) != 0;
+					filter.resonanceNote.onNote = (data.ReadUint8() & 0x80) != 0;
+					filter.cutoff = data.ReadUint16LE();
+					filter.resonance = data.ReadUint8();
+					filter.volume = data.ReadUint8();
+					filter.distortion = data.ReadUint8();
+					filter.mode = data.ReadUint8();
+					filter.matrix = data.ReadUint8();
+					filter.cutoffNote.strength = data.ReadUint8();
+					filter.cutoffNote.center = data.ReadUint8();
+					filter.resonanceNote.strength = data.ReadUint8();
+					filter.resonanceNote.center = data.ReadUint8();
+					if(!filter.init)
+						filter = {};  // Остаётся от прошлого инструмента; у первого фильтр выключен
+				}
 			} else if(feature == "SU")
 			{
 				ins.switchRoles = data.ReadUint8() != 0;
@@ -2200,6 +2301,53 @@ double BakeFurVoice(ModSample &sample, const std::vector<FurBakedTick> &ticks, s
 	return peak;
 }
 
+// Нота SID3: её целиком играет сам голос чипа.
+double BakeFurSID3(ModSample &sample, const FurSID3::Note &note)
+{
+	FurSID3::Voice voice(note);
+	auto out = voice.Render();
+	// Громкость канала трекер поставит сам
+	for(float &value : out)
+		value /= voice.Level();
+	if(out.empty())
+		return 1.0;
+	sample.uFlags.set(CHN_16BIT);
+	// Что ещё звучит, держится петлёй в целое число периодов
+	size_t loop = 0;
+	if(!voice.Silent() && note.sample.empty())
+	{
+		const double period = FurSID3::OutputRate / std::max(voice.Hertz(), 1.0);
+		loop = static_cast<size_t>(std::lround(std::max(std::round(FurSID3::OutputRate * 0.3 / period), 1.0) * period));
+	}
+	if(!loop || loop >= out.size())
+	{
+		out.insert(out.end(), 64, 0.0f);
+		loop = 32;
+	}
+	// Каналу с перевёрнутой стороной нужен стереосэмпл
+	const int inversion = voice.Inversion();
+	const bool stereo = inversion == 1 || inversion == 2;
+	sample.uFlags.set(CHN_STEREO, stereo);
+	sample.nLength = static_cast<SmpLength>(out.size());
+	sample.nLoopStart = static_cast<SmpLength>(out.size() - loop);
+	sample.nLoopEnd = sample.nLength;
+	sample.uFlags.set(CHN_LOOP);
+	if(!sample.AllocateSample())
+		return 1.0;
+	double peak = 1.0;
+	for(const float value : out)
+		peak = std::max(peak, std::abs(value) / 32767.0);
+	auto *target = sample.sample16();
+	for(const float value : out)
+	{
+		const auto level = static_cast<int16>(std::clamp(std::lround(value / peak), -32767l, 32767l));
+		*target++ = static_cast<int16>((inversion & 2) ? -level : level);
+		if(stereo)
+			*target++ = static_cast<int16>((inversion & 1) ? -level : level);
+	}
+	return peak;
+}
+
 // Макрос арпеджио огибающей высоты: шаг огибающей — полтона пополам, размах
 // 16 полутонов в обе стороны. Постоянный сдвиг уходит в карту нот, а что не
 // уместилось и после него — сворачивается на октаву. Выше ноты 120 карта в IT не
@@ -2317,16 +2465,38 @@ void SetFurHardwareEnvelope(ModInstrument &ins, const FurInstrument &fur)
 		}
 		if(body.size() > 1)
 			body.erase(body.begin());  // Нота Furnace тоже начинается с первого шага
-		if(fur.sustainMode && fur.release)
+		if(fur.sustainMode && !fur.release)
 		{
-			for(e = 2047; e > 16 && tail.size() < 2048;)
+			tail = {1.0};  // Нулевая скорость: звук держится и после отпускания
+			break;
+		}
+		if(fur.sustainMode)
+		{
+			// Первый вид отпускания — ровный спад, остальные всё медленнее. Идёт он
+			// с того уровня, до которого нота обычно успевает упасть
+			wait = 0;
+			const double from = std::max(body[std::min<size_t>(body.size() - 1, (std::max_element(body.begin(), body.end()) - body.begin()) + static_cast<size_t>(0.25 / tick))], 32.0 / 2047.0);
+			for(e = mpt::saturate_round<int>(from * 2047.0); e > 4 && tail.size() < 2048;)
 			{
-				for(int i = 0; i < std::max(samples / Periods[fur.release], 1) && e > 0; i++)
-					e = drop(e);
-				tail.push_back(std::max(e, 0) / 2047.0);
+				for(wait += samples; wait >= Periods[fur.release]; wait -= Periods[fur.release])
+					e = fur.sustainMode == 1 ? e - 32 : drop(e);
+				tail.push_back(std::max(e, 0) / 2047.0 / from);
 			}
 		}
 		tail.push_back(0.0);
+		break;
+	}
+	case FurInstrument::Envelope::SID3:
+	{
+		// Сама нота со всеми стадиями записана в сэмпл, остаётся отпускание
+		body = {1.0};
+		const double from = (fur.sid3.s ? fur.sid3.s : 255) / 255.0, full = FurSID3::FallSeconds(fur.sid3.r);
+		for(size_t t = 1; t < 4096; t++)
+		{
+			tail.push_back(std::max(FurSID3::Level(std::max(from - t * tick / full, 0.0)) / FurSID3::Level(from), 0.0));
+			if(tail.back() <= 0.0)
+				break;
+		}
 		break;
 	}
 	case FurInstrument::Envelope::SID:
@@ -2390,8 +2560,6 @@ void SetFurHardwareEnvelope(ModInstrument &ins, const FurInstrument &fur)
 		body.resize(std::max(body.size(), std::min<size_t>(fur.volumeDelay + count * step, MaxBody)), body.back());
 		for(size_t t = 0; t < body.size(); t++)
 			body[t] *= level(t);
-		for(auto &v : tail)
-			v *= level(fur.volumeDelay + count * step);
 	}
 	auto &env = ins.VolEnv;
 	env.clear();
@@ -2410,9 +2578,13 @@ void SetFurHardwareEnvelope(ModInstrument &ins, const FurInstrument &fur)
 	add(body, MaxBody);
 	env.nSustainStart = env.nSustainEnd = env.LastPoint();
 	env.dwFlags.set(ENV_SUSTAIN);
-	env.push_back(static_cast<uint16>(std::min<size_t>(at, 60000)), 64);
+	// Плеер смотрит на тик вперёд: уровень в момент отпускания берёт за точкой
+	// удержания, а первый тик после него — перед точкой отпускания
+	const auto put = [&](uint8 value) { env.push_back(static_cast<uint16>(std::min<size_t>(at++, 60000)), value); };
+	put(env.back().value);
+	put(64);
+	put(64);
 	env.nReleaseNode = static_cast<uint8>(env.LastPoint());
-	at++;
 	add(tail, MaxTail);
 }
 
@@ -2441,7 +2613,7 @@ FurInstrument FurMacroOnChip(const FurInstrument &fur, const FurPcmVoice &voice)
 // (IsFMSumVolume и операторы канала 3): значения стоят ступенями, без наклонов.
 void SetFurEnvelope(ModInstrument &ins, const FurInstrument &fur, int maxVolume, bool dacScale = false, bool steppedFM = false, double dbStep = 0.0)
 {
-	if(fur.envelope == FurInstrument::Envelope::GameBoy || fur.envelope == FurInstrument::Envelope::SID || fur.envelope == FurInstrument::Envelope::SNES)
+	if(fur.envelope == FurInstrument::Envelope::GameBoy || fur.envelope == FurInstrument::Envelope::SID || fur.envelope == FurInstrument::Envelope::SID3 || fur.envelope == FurInstrument::Envelope::SNES)
 	{
 		SetFurHardwareEnvelope(ins, fur);
 		return;
@@ -4477,7 +4649,7 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 					pcm.tuning = 2.0;  // Пила VRC6 у Furnace звучит октавой выше ноты
 				else if(chip == 0xe3 && c < 2)
 					pcm.toneClock = 125000.0, pcm.maxPeriod = 2047;
-				else if(chip == 0x94)
+				else if(chip == 0x94 || chip == 0xf5)
 					pcm.parts = c;  // От частоты чипа идут только голоса 1 и 3
 				else if(chip == 0xcb)
 					pcm.toneClock = 17897725.0 / 2048.0, pcm.maxPeriod = 63;
@@ -5025,14 +5197,19 @@ OPLPatch BuildFurOPLPatch(const FurInstrument &fur, uint8 chip, bool logVolume, 
 	return patch;
 }
 
-// Голос ESFM: четыре оператора цепью, у каждого свои вход, выход, стороны и высота.
-OFM8Patch BuildFurESFMPatch(FurInstrument fur, bool logVolume)
+// Постоянные макросы операторов — прямо в голос, у остальных он берёт первое значение.
+void SettleFurESFM(FurInstrument &fur)
 {
-	// Макросы операторов: голос берёт значение, на котором макрос останавливается
 	for(size_t i = 0; i < 4; i++)
 	{
 		auto &op = fur.fmOps[i];
 		auto &own = fur.esfm[i];
+		for(const auto &macro : fur.esfmMacros[i])
+		{
+			// Арпеджио и высоту от ноты ведёт сам макрос
+			if(own.fixed || (macro.code != FMMacro::SSG && macro.code != FMMacro::DT))
+				fur.esfmSettled[i][macro.code] = macro.values[0];
+		}
 		for(const auto &[code, value] : fur.esfmSettled[i])
 		{
 			const auto bits = [v = value](int mask) { return static_cast<uint8>(v & mask); };
@@ -5076,8 +5253,97 @@ OFM8Patch BuildFurESFMPatch(FurInstrument fur, bool logVolume)
 			}
 		}
 	}
-	static constexpr double Mul[16] = {0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 12, 12, 15, 15};
-	constexpr uint8 Full = OFM8Patch::MaxLevel;
+}
+
+constexpr double FurOPLMul[16] = {0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 12, 12, 15, 15};
+uint16 FurESFMDelay(int delay) { return static_cast<uint16>(delay ? std::lround(2560000.0 * (1 << delay) / 49715.9) : 0); }
+uint8 FurESFMAmount(int amount) { return static_cast<uint8>(amount ? OFM8Patch::MaxLevel - 8 * (7 - amount) : 0); }
+uint8 FurESFMAttack(int rate, double keyRate) { return rate >= 15 ? OFM8Patch::InstantRate : FMToOFM8::Rate(rate * 4, keyRate); }
+uint8 FurESFMSustain(int level) { return static_cast<uint8>(level == 15 ? 124 : level * 4); }
+uint32 FurESFMFixed(int semitones, int detune, int mult)
+{
+	const int block = (semitones >> 2) & 7, number = ((semitones & 3) << 8) | static_cast<uint8>(detune);
+	return static_cast<uint32>(std::clamp(number * 4971590.0 / (1 << (20 - block)) * FurOPLMul[mult & 15], 0.0, 2000000.0));
+}
+
+// Макросы операторов ESFM — в единицах голоса OFM8. fur — после SettleFurESFM.
+void AddFurESFMMacros(const FurInstrument &fur, std::shared_ptr<const FMMacroSet> &macros)
+{
+	auto set = macros ? std::make_shared<FMMacroSet>(*macros) : std::make_shared<FMMacroSet>();
+	for(size_t i = 0; i < 4; i++)
+	{
+		const auto &op = fur.fmOps[i];
+		const auto &own = fur.esfm[i];
+		const bool noise = i == 3 && fur.esfmNoise;
+		const double keyRate = op.ksr ? 7.4 : 1.715;
+		for(const auto &source : fur.esfmMacros[i])
+		{
+			const auto add = [&](uint8 field, auto &&convert, bool relative = false)
+			{
+				FMMacro macro;
+				macro.target = FMMacro::ForOperator(i, field);
+				macro.loop = source.loop;
+				macro.release = source.release;
+				macro.delay = source.delay;
+				macro.speed = source.speed;
+				macro.instantRelease = source.instantRelease;
+				macro.relative = relative;
+				for(const int32 value : source.values)
+					macro.values.push_back(static_cast<int32>(convert(value)));
+				set->macros.push_back(std::move(macro));
+			};
+			const auto rate = [&](int32 v) { return FMToOFM8::Rate((v & 15) * 4, keyRate); };
+			const auto same = [](int32 v) { return v; };
+			switch(source.code)
+			{
+			case FMMacro::AM: add(OFM8Patch::MacroTremolo, [](int32 v) { return v & 1; }); break;
+			case 17: add(OFM8Patch::MacroVibrato, [](int32 v) { return v & 1; }); break;
+			case FMMacro::AR: add(OFM8Patch::MacroAttack, [&](int32 v) { return FurESFMAttack(v & 15, keyRate); }); break;
+			case FMMacro::DR: add(OFM8Patch::MacroDecay, rate); break;
+			case FMMacro::RR:
+				add(OFM8Patch::MacroRelease, rate);
+				if(!op.sus)
+					add(OFM8Patch::MacroSustainRate, rate);
+				break;
+			case FMMacro::SL: add(OFM8Patch::MacroSustain, [](int32 v) { return FurESFMSustain(v & 15); }); break;
+			case FMMacro::TL: add(OFM8Patch::MacroLevel, [](int32 v) { return v & 63; }); break;
+			case FMMacro::MULT: add(OFM8Patch::MacroFactor, [&](int32 v) { return std::lround(OFM8Patch::FactorUnity * FurOPLMul[v & 15] / FurOPLMul[op.mult & 15]); }); break;
+			case FMMacro::DT2: add(OFM8Patch::MacroDelay, [](int32 v) { return FurESFMDelay(v & 7); }); break;
+			case FMMacro::RS: add(OFM8Patch::MacroPan, [](int32 v) { return (v & 3) == 2 ? -64 : (v & 3) == 1 ? 64 : 0; }); break;
+			case FMMacro::D2R:
+				if(!noise)
+					add(OFM8Patch::MacroInput, [&](int32 v) { return i ? FurESFMAmount(v & 7) : FMToOFM8::Feedback(static_cast<uint8>(v & 7)); });
+				break;
+			case 14: add(OFM8Patch::MacroOutput, [&](int32 v) { return (own.left || own.right) ? FurESFMAmount(v & 7) : 0; }); break;
+			case 15: add(OFM8Patch::MacroLevelScale, [](int32 v) { return v & 3; }); break;
+			case 18:
+				if(!noise)
+					add(OFM8Patch::MacroWave, [](int32 v) { return v & 7; });
+				break;
+			case FMMacro::SSG:
+				if(!own.fixed)
+					add(FMMacro::OpArpeggio, same);
+				else if(!noise)
+					add(OFM8Patch::MacroFixedHz, [&](int32 v) { return FurESFMFixed((own.semitones & 3) | ((v & 7) << 2), own.detune, op.mult); });
+				break;
+			case FMMacro::DT:
+				if(!own.fixed)
+					add(FMMacro::OpPitch, same, source.mode != 0);
+				else if(!noise)
+					add(OFM8Patch::MacroFixedHz, [&](int32 v) { return FurESFMFixed((own.semitones & ~3) | ((v >> 8) & 3), v & 0xFF, op.mult); });
+				break;
+			default: break;
+			}
+		}
+	}
+	if(!set->macros.empty())
+		macros = std::move(set);
+}
+
+// Голос ESFM: четыре оператора цепью, у каждого свои вход, выход, стороны и высота.
+OFM8Patch BuildFurESFMPatch(const FurInstrument &fur, bool logVolume)
+{
+	const auto &Mul = FurOPLMul;
 	OFM8Patch patch;
 	patch.clock = OFM8Patch::ClockOPL3;
 	patch.gain = FMToOFM8::GainUnits(-2.49);
@@ -5096,9 +5362,8 @@ OFM8Patch BuildFurESFMPatch(FurInstrument fur, bool logVolume)
 			op.fixedHz = 2000000;
 		} else if(own.fixed)
 		{
-			const int block = (own.semitones >> 2) & 7, number = ((own.semitones & 3) << 8) | static_cast<uint8>(own.detune);
 			op.flags |= OFM8Patch::OpFixed;
-			op.fixedHz = static_cast<uint32>(std::clamp(number * 4971590.0 / (1 << (20 - block)) * Mul[src.mult & 15], 0.0, 2000000.0));
+			op.fixedHz = FurESFMFixed(own.semitones, own.detune, src.mult);
 			op.wave = src.ws & 7;
 		} else
 		{
@@ -5106,11 +5371,11 @@ OFM8Patch BuildFurESFMPatch(FurInstrument fur, bool logVolume)
 			op.wave = src.ws & 7;
 		}
 		op.level = std::min<uint8>(src.tl, 63);
-		op.delay = static_cast<uint16>(own.delay ? std::lround(2560000.0 * (1 << own.delay) / 49715.9) : 0);
+		op.delay = FurESFMDelay(own.delay);
 		op.levelScale = src.ksl & 3;
-		op.attack = src.ar >= 15 ? OFM8Patch::InstantRate : FMToOFM8::Rate(src.ar * 4, keyRate);
+		op.attack = FurESFMAttack(src.ar, keyRate);
 		op.decay = FMToOFM8::Rate(std::min<int>(src.dr, 15) * 4, keyRate);
-		op.sustain = static_cast<uint8>(src.sl == 15 ? 124 : src.sl * 4);
+		op.sustain = FurESFMSustain(src.sl);
 		op.sustainRate = src.sus ? uint8(0) : FMToOFM8::Rate(src.rr * 4, keyRate);
 		op.release = FMToOFM8::Rate(src.rr * 4, keyRate);
 		op.rateScale = src.ksr ? 8 : 2;
@@ -5120,9 +5385,9 @@ OFM8Patch BuildFurESFMPatch(FurInstrument fur, bool logVolume)
 		if(i == 0)
 			op.input[0] = FMToOFM8::Feedback(own.input);
 		else if(own.input && !(i == 3 && fur.esfmNoise))
-			op.input[i - 1] = static_cast<uint8>(Full - 8 * (7 - own.input));
+			op.input[i - 1] = FurESFMAmount(own.input);
 		if(own.outLevel && (own.left || own.right))
-			op.output = static_cast<uint8>(Full - 8 * (7 - own.outLevel));
+			op.output = FurESFMAmount(own.outLevel);
 		op.pan = own.left == own.right ? int8(0) : own.left ? int8(-64) : int8(64);
 		// Чей уровень правит громкость канала (KVS_ES у Furnace)
 		const int next = i < 3 ? fur.esfm[i + 1].input : 0;
@@ -5308,11 +5573,12 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	// умолчанию (nullIns). Бывают и песни совсем без инструментов: весь тембр
 	// в них собран эффектами.
 	std::vector<int> firstInstrument(voices.size(), -1);
-	std::array<int, 3> defaultInstrument{-1, -1, -1};
+	std::array<int, 4> defaultInstrument{-1, -1, -1, -1};
 	const size_t ownInstruments = furInstruments.size();
 	for(size_t c = 0; c < voices.size(); c++)
 	{
-		if(voices[c] != FurVoice::OPN2 && voices[c] != FurVoice::OPM)
+		const bool sid3 = voices[c] == FurVoice::PCM && song.PcmVoice(c).kind == FurWaves::Kind::SID3;
+		if(voices[c] != FurVoice::OPN2 && voices[c] != FurVoice::OPM && !sid3)
 			continue;
 		bool found = false, needed = false;
 		for(size_t order = 0; order < orders && !found && !needed; order++)
@@ -5330,13 +5596,15 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		}
 		if(!needed)
 			continue;
-		const size_t chip = voices[c] == FurVoice::OPN2 ? 0 : song.fmChips[2] ? 2 : 1;
+		const size_t chip = sid3 ? 3 : voices[c] == FurVoice::OPN2 ? 0 : song.fmChips[2] ? 2 : 1;
 		if(defaultInstrument[chip] < 0 && furInstruments.size() < 255)
 		{
 			FurInstrument ins;
 			ins.name = "Furnace default";
-			ins.type = chip == 0 ? 1 : chip == 1 ? 33 : 19;
-			ins.hasFMPatch = true;
+			ins.type = chip == 0 ? 1 : chip == 1 ? 33 : chip == 2 ? 19 : 66;
+			ins.hasFMPatch = !sid3;
+			if(sid3)
+				ins.envelope = FurInstrument::Envelope::SID3;
 			defaultInstrument[chip] = static_cast<int>(furInstruments.size());
 			furInstruments.push_back(std::move(ins));
 		}
@@ -5650,8 +5918,11 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			SetFurMacros(fur, false, sample.fmMacros, sample.fmMacroSet);
 			if(chip == OplChipESFM)
 			{
-				sample.ofm8 = std::make_shared<const OFM8Patch>(BuildFurESFMPatch(fur, logVolume));
+				FurInstrument esfm = fur;
+				SettleFurESFM(esfm);
+				sample.ofm8 = std::make_shared<const OFM8Patch>(BuildFurESFMPatch(esfm, logVolume));
 				sample.fmMacroSet = PitchMacros(sample.fmMacroSet);
+				AddFurESFMMacros(esfm, sample.fmMacroSet);
 			}
 			sample.nC5Speed = mpt::saturate_round<uint32>(sample.nC5Speed * tuningRatio);
 			sample.uFlags.set(SMP_NODEFAULTVOLUME);
@@ -6373,9 +6644,9 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		return {std::min(width, 256), top};
 	};
 	// Номер инструмента, если его звук меняют макросы: такие сэмплы пишутся на каждую ноту.
-	struct BakedInstrument { int fur = -1, table = -1, duty = -1; FurUnitState unit; FurPcmVoice voice; std::map<uint8, SAMPLEINDEX> notes; };
+	struct BakedInstrument { int fur = -1, table = -1, duty = -1; FurUnitState unit; FurPcmVoice voice; std::map<uint8, SAMPLEINDEX> notes; FurSID3::State sid3; };
 	std::map<INSTRUMENTINDEX, BakedInstrument> bakedInstruments;
-	const auto waveStep = [&](const FurPcmVoice &voice, const FurInstrument *fur, int duty, int shape, int table, int extra = -1, int note = 48)
+	const auto waveStep = [&](const FurPcmVoice &voice, const FurInstrument *fur, int duty, int shape, int table, int extra = -1, int note = 48, int partner = 0)
 	{
 		FurWaveStep step;
 		step.wave = voice.wave;
@@ -6411,7 +6682,8 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 				const int control = std::max(duty, 0);
 				const bool fast = (voice.parts == 0 && (control & 64)) || (voice.parts == 2 && (control & 32));
 				form = FurWaves::POKEYShape(form, note, fast, (control & 1) && !fast);
-				duty = 0;
+				// Фильтр: первый голос слушает третий, второй — четвёртый
+				duty = (voice.parts == 0 && (control & 4)) || (voice.parts == 1 && (control & 2)) ? partner : 0;
 			} else if(voice.kind == FurWaves::Kind::PowerNoise)
 			{
 				form = static_cast<int>(static_cast<uint32>(extra < 0 ? 0x5555 : extra & 0xFFFF) << 16) | (fur ? fur->powerTapA | (fur->powerTapB << 4) | ((fur->powerControl & 1) << 8) : 0x21);
@@ -6490,7 +6762,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 	};
 	uint64 bakedFrames = 0;
 	// Сэмплы пишутся в конце, сразу в несколько потоков
-	struct BakeJob { SAMPLEINDEX smp; std::vector<FurBakedTick> ticks; size_t loopTick; double tickSeconds; std::unique_ptr<std::deque<std::vector<float>>> cycles; };
+	struct BakeJob { SAMPLEINDEX smp; std::vector<FurBakedTick> ticks; size_t loopTick; double tickSeconds; std::unique_ptr<std::deque<std::vector<float>>> cycles; std::unique_ptr<FurSID3::Note> sid3; };
 	std::vector<BakeJob> bakeJobs;
 	std::map<std::pair<INSTRUMENTINDEX, uint8>, double> noteSeconds;  // Сколько самое большее звучит нота инструмента
 	const auto bakeNote = [&](BakedInstrument &baked, uint8 note, double noteLength = 6.0) -> SAMPLEINDEX
@@ -6505,6 +6777,63 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			return 0;
 		}
 		const FurInstrument &fur = furInstruments[baked.fur];
+		if(baked.voice.kind == FurWaves::Kind::SID3)
+		{
+			auto job = std::make_unique<FurSID3::Note>();
+			for(const auto &[source, partner, interval, values] : baked.sid3.partners)
+			{
+				auto other = std::make_shared<FurSID3::Note>();
+				other->patch = furInstruments[partner].sid3;
+				other->state.values = values;
+				other->pitch = note + interval - NOTE_MIDDLEC;
+				other->tuning = baked.voice.tuning;
+				other->fixedPitch = [](int32 v) { return static_cast<double>(ConvertNote(v) - NOTE_MIDDLEC); };
+				job->partners.emplace_back(static_cast<uint8>(source), std::move(other));
+			}
+			job->patch = fur.sid3;
+			job->state = baked.sid3;
+			job->pitch = note - NOTE_MIDDLEC;
+			job->tuning = baked.voice.tuning;
+			job->tickSeconds = 1.0 / std::clamp(song.tickRate, 1.0, 1000.0);
+			job->seconds = std::clamp(noteLength + 0.1, 0.5, 12.0);
+			job->fixedPitch = [](int32 v) { return static_cast<double>(ConvertNote(v) - NOTE_MIDDLEC); };
+			job->last = baked.voice.parts == 6;
+			if(job->last && fur.useSample)
+			{
+				int source = fur.sample, played = note - NOTE_MIN - 12;
+				if(fur.mapped && played >= 0 && static_cast<size_t>(played) < fur.noteMap.size())
+					std::tie(played, source) = fur.noteMap[played];
+				if(source >= 0 && source < sampleCount && Samples[source + 1].HasSampleData())
+				{
+					const auto &from = Samples[source + 1];
+					job->sample.resize(from.nLength);
+					for(SmpLength i = 0; i < from.nLength; i++)
+						job->sample[i] = from.uFlags[CHN_16BIT] ? from.sample16()[i] : static_cast<int16>(from.sample8()[i] * 256);
+					if(from.uFlags[CHN_LOOP])
+					{
+						job->loopStart = from.nLoopStart;
+						job->loopEnd = from.nLoopEnd;
+					}
+					job->sampleRate = from.nC5Speed * std::exp2((ConvertNote(played) - NOTE_MIDDLEC) / 12.0) * baked.voice.tuning;
+				}
+			} else if(job->last && fur.sid3.table)
+			{
+				for(const int value : FurWaves::Quantize(waveOf(std::max(baked.sid3[FurSID3::State::Table], 0)), 256, 255))
+					job->table.push_back(static_cast<uint8>(value));
+			}
+			smp = ++m_nSamples;
+			auto &sample = Samples[smp];
+			sample.Initialize(MOD_TYPE_MPT);
+			sample.uFlags.set(SMP_NODEFAULTVOLUME);
+			sample.nC5Speed = mpt::saturate_round<uint32>(FurSID3::OutputRate * std::exp2((NOTE_MIDDLEC - note) / 12.0) * tuningRatio);
+			m_szNames[smp] = fur.name;
+			if(flags & loadSampleData)
+			{
+				bakedFrames += static_cast<uint64>(job->seconds * FurSID3::OutputRate);
+				bakeJobs.push_back({smp, {}, 0, 0.0, nullptr, std::move(job)});
+			}
+			return smp;
+		}
 		const bool sid = baked.voice.kind == FurWaves::Kind::SID || baked.voice.kind == FurWaves::Kind::SID6581;
 		const PSGSequence *sequences[] = {&fur.dutySteps, &fur.waveSteps, &fur.noteSteps, &fur.cutoffSteps, &fur.resonanceSteps, &fur.filterSteps, &fur.extraSteps, &fur.pitchSteps, &fur.envelopeSteps, &fur.envelopeNumSteps, &fur.envelopeDenSteps, &fur.syncSteps};
 		std::array<PSGMacroState, 12> states;
@@ -6594,7 +6923,14 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			const int chipNote = static_cast<int>(std::floor(pitch + 0.5)) + 48;
 			if(!fur.pitchInPeriods)
 				pitch += slide / 128.0;
-			auto shape = waveStep(baked.voice, &fur, sid ? sidDuty : states[0].value, states[1].value, baked.table, states[6].value, chipNote);
+			int partner = 0;
+			if(baked.voice.kind == FurWaves::Kind::POKEY && baked.unit.partnerWave >= 0)
+			{
+				const int control = states[0].value;
+				const bool fast = baked.voice.parts == 0 && (control & 32);
+				partner = FurWaves::POKEYPeriod(baked.unit.partnerWave & 7, note - NOTE_MIDDLEC + 48 + baked.unit.partnerPitch / 128.0, fast, (control & 1) && !fast);
+			}
+			auto shape = waveStep(baked.voice, &fur, sid ? sidDuty : states[0].value, states[1].value, baked.table, states[6].value, chipNote, partner);
 			if(synth)
 			{
 				if(fur.waveMacro && states[1].value != synthTable)
@@ -6739,7 +7075,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		if(flags & loadSampleData)
 		{
 			bakedFrames += static_cast<uint64>((ticks.size() * tickSeconds + 1.0) * 44100.0);
-			bakeJobs.push_back({smp, std::move(ticks), loopTick, tickSeconds, std::move(cycles)});
+			bakeJobs.push_back({smp, std::move(ticks), loopTick, tickSeconds, std::move(cycles), nullptr});
 		}
 		return smp;
 	};
@@ -6753,7 +7089,17 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			table = -1;
 		else if(fur && fur->waveMacro)
 			table = fur->waveShape;
-		if(step.unit < 0 || !fur)
+		if(voice.kind == FurWaves::Kind::POKEY && fur && unit.partnerWave >= 0)
+		{
+			auto &partners = ringPartners[furIns];
+			if(std::none_of(partners.begin(), partners.end(), [&](const auto &other) { return other.Key() == unit.Key(); }))
+			{
+				if(partners.size() >= 24)
+					unit = partners.back();
+				else
+					partners.push_back(unit);
+			}
+		} else if(step.unit < 0 || !fur)
 		{
 			unit = {};
 		} else
@@ -6827,7 +7173,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			if(!ins)
 				return 0;
 			SetFurEnvelope(*ins, shaped, voice.maxVolume, false, false, voice.dbStep);
-			bakedInstruments[created] = {furIns, table, duty, unit, voice, {}};
+			bakedInstruments[created] = {furIns, table, duty, unit, voice, {}, {}};
 			mapped = m_nInstruments = created;
 			return mapped;
 		}
@@ -6867,8 +7213,175 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		return mapped;
 	};
 
+	std::map<std::tuple<int, bool, int, std::array<int, FurSID3::State::Count>, decltype(FurSID3::State::partners)>, INSTRUMENTINDEX> sid3Instruments;
+	const auto assignSID3 = [&](CHANNELINDEX channel, int furIns, const FurSID3::State &state) -> INSTRUMENTINDEX
+	{
+		if(furIns < 0 || furIns >= instrumentCount || furInstruments[furIns].type != 66)
+			return 0;
+		const FurPcmVoice voice = song.PcmVoice(channel);
+		auto &mapped = sid3Instruments[{furIns, voice.parts == 6, mpt::saturate_round<int>(voice.gainDb * 10.0), state.values, state.partners}];
+		if(mapped || m_nInstruments >= 255)
+			return mapped;
+		const auto created = static_cast<INSTRUMENTINDEX>(m_nInstruments + 1);
+		auto *ins = createInstrument(created, 0, furInstruments[furIns].name);
+		if(!ins)
+			return 0;
+		FurInstrument shaped = furInstruments[furIns];
+		if(state[FurSID3::State::Sustain] >= 0)
+			shaped.sid3.s = static_cast<uint8>(state[FurSID3::State::Sustain]);
+		if(state[FurSID3::State::Release] >= 0)
+			shaped.sid3.r = static_cast<uint8>(state[FurSID3::State::Release]);
+		SetFurEnvelope(*ins, shaped, voice.maxVolume);
+		instrumentGain[created] = voice.gainDb;
+		bakedInstruments[created] = {furIns, -1, -1, {}, voice, {}, state};
+		return mapped = m_nInstruments = created;
+	};
+
 	if(flags & loadPatternData)
 	{
+		// SID3: что эффекты поставили каналу поверх инструмента
+		struct SID3Channel { FurSID3::State state; int instrument = -1, note = -1, volume = 255, played = -1; bool changed = false; };
+		std::vector<SID3Channel> sid3Channels(voices.size());
+		const auto isSID3 = [&](CHANNELINDEX c) { return voices[c] == FurVoice::PCM && song.PcmVoice(c).kind == FurWaves::Kind::SID3; };
+		const auto updateSID3 = [&](CHANNELINDEX c, const auto &source)
+		{
+			using State = FurSID3::State;
+			auto &own = sid3Channels[c];
+			auto &state = own.state;
+			if(source.volume >= 0)
+				own.volume = std::min<int>(source.volume, 255);
+			if(source.instrument >= 0 && source.instrument != own.instrument)
+			{
+				own.instrument = source.instrument;
+				own.changed = true;
+			}
+			// Смена инструмента действует на ноте, эффекты той же строки — уже после неё
+			if(source.note >= 0 && source.note < 180)
+			{
+				const auto known = [&](int ins) { return ins >= 0 && ins < instrumentCount; };
+				if(own.changed && known(own.instrument))
+				{
+					state.Change(known(own.played) ? &furInstruments[own.played].sid3 : nullptr, furInstruments[own.instrument].sid3);
+					own.played = own.instrument;
+				}
+				own.changed = false;
+				own.note = source.note;
+			}
+			for(const auto &[fx, param] : source.effects)
+			{
+				const int value = std::max<int>(param, 0) & 255;
+				if(fx >= 0x10 && fx <= 0x4F)
+					state[State::Cutoff + (fx >> 4) - 1] = ((fx & 15) << 8 | value) << 4;
+				else if(fx >= 0x50 && fx <= 0x5F)
+					state[State::Duty] = ((fx & 15) << 8 | value) << 4;
+				else if(fx == 0x60)
+					state[(song.PcmVoice(c).parts == 6) ? State::Table : State::Wave] = value;
+				else if(fx == 0x61)
+					state[State::Special] = value % 58;
+				else if(fx == 0x62)
+					state[State::Modulation] = value & 7;
+				else if(fx == 0x64)
+					state[State::RingSource] = value % 8;
+				else if(fx == 0x65 || fx == 0x66)
+					state[State::SyncSource + fx - 0x65] = value % 7;
+				else if(fx >= 0x6D && fx <= 0x70)
+				{
+					auto &taps = state[State::Taps];
+					const int shift = (fx - 0x6D) * 8;
+					taps = ((taps < 0 ? static_cast<int>(FurSID3::Patch{}.taps) : taps) & ~(0xFF << shift)) | ((value & (fx == 0x70 ? 0x3F : 0xFF)) << shift);
+				} else if(fx == 0x7F)
+					state[State::Inversion] = value & 3;
+				else if(fx >= 0xA0 && fx <= 0xA3)
+				{
+					constexpr State::Field fields[] = {State::Shape, State::Connection, State::Matrix, State::Enabled};
+					constexpr int masks[] = {7, 3, 15, 1};
+					state[fields[fx - 0xA0] + ((value >> 4) & 3)] = value & masks[fx - 0xA0];
+				} else if(fx >= 0x67 && fx <= 0x6B)
+					state[State::Attack + fx - 0x67] = value;
+				else if(fx == 0x6C)
+					state[State::Mix] = value % 5;
+				else if(fx >= 0x71 && fx <= 0x74)
+					state[State::Resonance + fx - 0x71] = value;
+				else if(fx == 0x75)
+					state[State::OneBit] = value & 1;
+				else if(fx >= 0x76 && fx <= 0x79)
+					state[State::Volume + fx - 0x76] = value;
+				else if(fx >= 0x7A && fx <= 0x7D)
+					state[State::Distortion + fx - 0x7A] = value;
+				else if(fx == 0x7E)
+					state[State::Feedback] = value;
+				else if(fx == 0xA4 || fx == 0xA5)
+					state[State::DutySlide] = (fx == 0xA4 ? value : -value) * 16;
+				else if(fx >= 0xA6 && fx <= 0xAD)
+					state[State::Slide + (fx - 0xA6) / 2] = ((fx & 1) ? -value : value) * 16;
+			}
+		};
+		// Настройки канала вместе с теми, кто его модулирует
+		const auto stateSID3 = [&](CHANNELINDEX c, int furIns, const FurRow *next)
+		{
+			using State = FurSID3::State;
+			auto state = sid3Channels[c].state;
+			if(furIns < 0 || furIns >= instrumentCount)
+				return state;
+			// Скольжение, начатое сразу за нотой, слышно в ней самой
+			if(next && next->note < 0)
+			{
+				for(const auto &[fx, param] : next->effects)
+				{
+					const int value = std::max<int>(param, 0) & 255;
+					if(fx == 0xA4 || fx == 0xA5)
+						state[State::DutySlide] = (fx == 0xA4 ? value : -value) * 16;
+					else if(fx >= 0xA6 && fx <= 0xAD)
+						state[State::Slide + (fx - 0xA6) / 2] = ((fx & 1) ? -value : value) * 16;
+				}
+			}
+			const auto &patch = furInstruments[furIns].sid3;
+			// Ступени в четверть октавы: разница внутри них не слышна
+			const auto level = [&](int volume) { return volume <= 0 ? 1 : mpt::saturate_round<int>(255.0 * std::exp2(std::round(std::log2(volume / 255.0) * 4.0) / 4.0)); };
+			bool shaped = (state[State::Feedback] >= 0 ? state[State::Feedback] : patch.feedback) > 0;
+			for(size_t i = 0; i < FurSID3::Filters; i++)
+			{
+				const bool enabled = state[State::Enabled + i] >= 0 ? state[State::Enabled + i] != 0 : patch.filters[i].enabled;
+				shaped |= enabled && (state[State::Distortion + i] >= 0 ? state[State::Distortion + i] : patch.filters[i].distortion) > 0;
+			}
+			if(shaped)
+				state[State::Level] = level(sid3Channels[c].volume);
+			const int bits = state[State::Modulation] >= 0 ? state[State::Modulation] : (patch.ring ? 1 : 0) | (patch.sync ? 2 : 0) | (patch.phase ? 4 : 0);
+			const uint8 own[] = {patch.ringSource, patch.syncSource, patch.phaseSource};
+			const int number = song.PcmVoice(c).parts;
+			uint32 added = 0;
+			for(int i = 0; i < 3; i++)
+			{
+				const int source = state[State::RingSource + i] >= 0 ? state[State::RingSource + i] : own[i];
+				const int other = c - number + source;
+				if(!(bits & (1 << i)) || source >= 7 || source == number || (added & (1u << source)) || other < 0 || other >= static_cast<int>(voices.size()) || !isSID3(static_cast<CHANNELINDEX>(other)))
+					continue;
+				const auto &partner = sid3Channels[other];
+				const int instrument = partner.instrument >= 0 ? partner.instrument : firstInstrument[other];
+				if(partner.note < 0 || sid3Channels[c].note < 0 || instrument < 0 || instrument >= instrumentCount)
+					continue;
+				added |= 1u << source;
+				auto values = partner.state.values;
+				if(i == 2)
+					values[State::Level] = level(partner.volume);
+				state.partners.emplace_back(source, instrument, partner.note - sid3Channels[c].note, values);
+			}
+			return state;
+		};
+		const auto slideSID3 = [&](CHANNELINDEX c, unsigned ticks)
+		{
+			auto &own = sid3Channels[c];
+			if(own.instrument < 0 || own.instrument >= instrumentCount)
+				return;
+			for(size_t i = 0; i < FurSID3::Filters; i++)
+			{
+				if(const int step = own.state[FurSID3::State::Slide + i])
+				{
+					int &cutoff = own.state[FurSID3::State::Cutoff + i];
+					cutoff = std::clamp((cutoff < 0 ? furInstruments[own.instrument].sid3.filters[i].cutoff : cutoff) + step * static_cast<int>(ticks), 0, 65535);
+				}
+			}
+		};
 		std::vector<int> currentInstrument = firstInstrument;
 		std::vector<unsigned> bank(voices.size(), 0);
 		std::vector<bool> legacyDAC(voices.size(), false);
@@ -7006,6 +7519,28 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			own.pitch = std::clamp(own.pitch + own.slide * static_cast<double>(ticks) / 128.0, 0.0, 179.0);
 		};
 		// Фильтр ноты и сосед; после неё в канале остаётся то, на чём кончились макросы
+		// POKEY: фильтр первых двух голосов ведут третий и четвёртый
+		struct POKEYChannel { int note = -1, fine = 0, instrument = -1; };
+		std::vector<POKEYChannel> pokeyChannels(voices.size());
+		const auto isPOKEY = [&](CHANNELINDEX c) { return voices[c] == FurVoice::PCM && song.PcmVoice(c).kind == FurWaves::Kind::POKEY; };
+		const auto pokeyState = [&](CHANNELINDEX c, int furIns)
+		{
+			FurUnitState state;
+			if(!isPOKEY(c) || song.PcmVoice(c).parts > 1 || furIns < 0 || furIns >= instrumentCount || c + 2u >= voices.size() || !isPOKEY(c + 2))
+				return state;
+			const auto &steps = furInstruments[furIns].dutySteps.values;
+			const int filter = song.PcmVoice(c).parts ? 2 : 4;
+			if(steps.empty() ? !(std::max(dutySelect[c], 0) & filter) : std::none_of(steps.begin(), steps.end(), [&](int32 v) { return (v & filter) != 0; }))
+				return state;
+			const auto &own = pokeyChannels[c], &partner = pokeyChannels[c + 2];
+			if(own.note < 0 || partner.note < 0)
+				return state;
+			state.partnerWave = waveSelect[c + 2];
+			if(partner.instrument >= 0 && partner.instrument < instrumentCount && !furInstruments[partner.instrument].waveSteps.values.empty())
+				state.partnerWave = furInstruments[partner.instrument].waveSteps.values.back();
+			state.partnerPitch = (partner.note - own.note) * 128 + partner.fine - own.fine;
+			return state;
+		};
 		const auto unitState = [&](CHANNELINDEX c, int furIns, bool isNote)
 		{
 			auto &own = unitChannels[c];
@@ -7144,6 +7679,34 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 				}
 				for(CHANNELINDEX c = 0; c < voices.size(); c++)
 				{
+					if(!isPOKEY(c))
+						continue;
+					const auto p = patterns.find({c, arrangement[c * orders + order]});
+					if(p == patterns.end())
+						continue;
+					auto &own = pokeyChannels[c];
+					const auto &source = p->second[row];
+					if(source.instrument >= 0)
+						own.instrument = source.instrument;
+					if(source.note >= 0 && source.note < 180)
+						own.note = source.note;
+					for(const auto &[fx, param] : source.effects)
+					{
+						if(fx == 0xe5)
+							own.fine = std::max<int>(param, 0) - 128;
+					}
+				}
+				for(CHANNELINDEX c = 0; c < voices.size(); c++)
+				{
+					if(!isSID3(c))
+						continue;
+					if(row || order)
+						slideSID3(c, rowTiming.rows[order * rows + row - 1].ticks);
+					if(const auto p = patterns.find({c, arrangement[c * orders + order]}); p != patterns.end())
+						updateSID3(c, p->second[row]);
+				}
+				for(CHANNELINDEX c = 0; c < voices.size(); c++)
+				{
 					if(song.PcmVoice(c).wave != FurWave::OPLDrum)
 						continue;
 					const auto p = patterns.find({c, arrangement[c * orders + order]});
@@ -7198,7 +7761,11 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						// звенели дальше, чем у Furnace.
 						if(note == 180 && (song.chips[psgLanes[c].first] == 0x05 || song.chips[psgLanes[c].first] == 0xb0 || song.chips[psgLanes[c].first] == 0x96))
 							legacyDAC[c] = false;
-						if(note == 180)
+						// Голос с огибающей самого чипа OFF не глушит, а отпускает
+						const auto hardware = furIns >= 0 ? furInstruments[furIns].envelope : FurInstrument::Envelope::None;
+						if(note != 182 && (hardware == FurInstrument::Envelope::SID || hardware == FurInstrument::Envelope::SID3 || hardware == FurInstrument::Envelope::SNES))
+							cell.note = NOTE_KEYOFF;
+						else if(note == 180)
 							cell.note = NOTE_NOTECUT;
 						else if(furIns >= 0 && (furInstruments[furIns].volumeADSR || furInstruments[furIns].volumeRelease < furInstruments[furIns].volume.size()))
 							cell.note = NOTE_KEYOFF;
@@ -7282,11 +7849,11 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 							ins = assignDPCM(c, furIns);
 						const bool table = furIns >= 0 && furIns < instrumentCount && furInstruments[furIns].useWave;
 						// Supervision играет сэмплы только своим третьим каналом
-						const bool sampleOnUnit = song.PcmVoice(c).wave != FurWave::Sample && song.chips[psgLanes[c].first] != 0xe3 && furIns >= 0 && furIns < instrumentCount
+						const bool sampleOnUnit = song.PcmVoice(c).wave != FurWave::Sample && !isSID3(c) && song.chips[psgLanes[c].first] != 0xe3 && furIns >= 0 && furIns < instrumentCount
 							&& (furInstruments[furIns].type == 4 || furInstruments[furIns].useSample);
 						if((table || song.PcmVoice(c).wave != FurWave::Sample) && !sampleOnUnit && (sourceRow.instrument >= 0 || cell.IsNote()))
 						{
-							ins = assignWave(c, furIns, waveSelect[c], dutySelect[c], song.PcmVoice(c).wave == FurWave::SoundUnit ? unitState(c, furIns, cell.IsNote()) : FurUnitState{});
+							ins = isSID3(c) ? assignSID3(c, furIns, stateSID3(c, furIns, row + 1 < rows ? &p->second[row + 1] : nullptr)) : assignWave(c, furIns, waveSelect[c], dutySelect[c], song.PcmVoice(c).wave == FurWave::SoundUnit ? unitState(c, furIns, cell.IsNote()) : pokeyState(c, furIns));
 							// Что поставил макрос, остаётся у канала и для следующих инструментов
 							if(cell.IsNote() && furIns >= 0 && furIns < instrumentCount && (playsTable(song.PcmVoice(c), &furInstruments[furIns]) || song.PcmVoice(c).wave == FurWave::SoundUnit))
 							{
@@ -8332,7 +8899,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			const auto work = [&]
 			{
 				for(size_t i = next++; i < bakeJobs.size(); i = next++)
-					peaks[i] = BakeFurVoice(Samples[bakeJobs[i].smp], bakeJobs[i].ticks, bakeJobs[i].loopTick, bakeJobs[i].tickSeconds);
+					peaks[i] = bakeJobs[i].sid3 ? BakeFurSID3(Samples[bakeJobs[i].smp], *bakeJobs[i].sid3) : BakeFurVoice(Samples[bakeJobs[i].smp], bakeJobs[i].ticks, bakeJobs[i].loopTick, bakeJobs[i].tickSeconds);
 			};
 			std::vector<std::thread> threads;
 			for(size_t i = 1; i < std::min<size_t>({bakeJobs.size(), std::max(std::thread::hardware_concurrency(), 1u), 8}); i++)

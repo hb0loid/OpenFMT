@@ -84,6 +84,10 @@ private:
 		OFM8Patch work;                   // Патч с правками эффектов
 		std::array<int16, Ops> levels{};  // Уровни, заданные эффектами, -1 — нет
 		std::array<Operator, Ops> ops;
+		std::array<double, Ops> factor{};         // Множитель частоты от макроса, 0 — нет
+		std::array<uint32, Ops> opMilliHertz{};   // Своя нота оператора от макроса, 0 — нота канала
+		uint8 ownNote = 0;                        // У кого она задана на этом тике
+		bool changed = false;                     // Макросы поменяли голос
 		std::array<std::array<double, Ops>, Ops> input{};
 		uint8 used = 0, mute = 0;
 		double gain = 1.0, fade = 1.0;
@@ -209,15 +213,15 @@ private:
 
 	static void UpdateSteps(Voice &v)
 	{
-		const double note = v.milliHertz / 1000.0;
 		for(size_t i = 0; i < Ops; i++)
 		{
 			const auto &p = v.work.ops[i];
+			const double note = (v.opMilliHertz[i] ? v.opMilliHertz[i] : v.milliHertz) / 1000.0;
 			const double vibrato = (p.flags & OFM8Patch::OpVibrato) ? v.vibrato : 1.0;
 			const double hz = (p.flags & OFM8Patch::OpFixed) ? p.fixedHz / 100.0
 				: (note * std::exp2(p.detune / 120000.0) + p.beat / 100.0) * p.ratio / OFM8Patch::RatioUnity;
 			// Выше половины частоты синтеза — тоже как у чипов: заворот спектра.
-			v.ops[i].step = std::max(0.0, hz) * vibrato / v.rate;
+			v.ops[i].step = std::max(0.0, hz) * vibrato / v.rate * (v.factor[i] ? v.factor[i] : 1.0);
 		}
 	}
 
@@ -820,6 +824,10 @@ public:
 		voice->envelopeDivider = EnvelopeDividers[voice->work.clock];
 		voice->mute = mute;
 		voice->modVolume = 63;
+		voice->factor.fill(0.0);
+		voice->opMilliHertz.fill(0);
+		voice->ownNote = 0;
+		voice->changed = false;
 		if(fresh)
 			SyncLfo(*voice);
 		Refresh(*voice);
@@ -869,12 +877,24 @@ public:
 		auto *voice = Find(c);
 		if(!voice)
 			return false;
-		if(milliHertz && voice->milliHertz != milliHertz)
+		const bool note = milliHertz && voice->milliHertz != milliHertz;
+		if(note || voice->ownNote)
 		{
-			voice->milliHertz = milliHertz;
+			// Чего у оператора на этом тике нет, то он берёт у канала (esfm.cpp).
+			for(size_t i = 0; i < Ops; i++)
+				if(!(voice->ownNote & (1u << i)))
+					voice->opMilliHertz[i] = 0;
+			voice->ownNote = 0;
+			if(note)
+				voice->milliHertz = milliHertz;
 			UpdateRates(*voice);
 			UpdateSteps(*voice);
 			UpdateLevels(*voice);
+		}
+		if(voice->changed)
+		{
+			voice->changed = false;
+			Refresh(*voice);
 		}
 		if(keyOff || !milliHertz)
 		{
@@ -886,6 +906,52 @@ public:
 		if(!voice->keyed)
 			KeyOn(*voice);
 		return true;
+	}
+
+	// Макросы операторов: действуют со следующего вызова Frequency на этом же тике.
+	void ApplyMacro(CHANNELINDEX c, uint8 target, int32 value)
+	{
+		auto *voice = Find(c);
+		if(!voice || target < FMMacro::OperatorBase)
+			return;
+		const size_t i = (target - FMMacro::OperatorBase) / FMMacro::OperatorStep;
+		auto &op = voice->work.ops[i];
+		const auto byte = static_cast<uint8>(std::clamp(value, int32(0), int32(255)));
+		const auto flag = [&](uint8 bit) { op.flags = static_cast<uint8>(value ? (op.flags | bit) : (op.flags & ~bit)); };
+		switch(target % FMMacro::OperatorStep)
+		{
+		case OFM8Patch::MacroTremolo: flag(OFM8Patch::OpTremolo); break;
+		case OFM8Patch::MacroVibrato: flag(OFM8Patch::OpVibrato); break;
+		case OFM8Patch::MacroAttack: op.attack = byte; break;
+		case OFM8Patch::MacroDecay: op.decay = byte; break;
+		case OFM8Patch::MacroSustain: op.sustain = std::min(byte, OFM8Patch::MaxLevel); break;
+		case OFM8Patch::MacroSustainRate: op.sustainRate = byte; break;
+		case OFM8Patch::MacroRelease: op.release = byte; break;
+		case OFM8Patch::MacroLevel:
+			op.level = std::min(byte, OFM8Patch::MaxLevel);
+			if(op.volumeLevel != OFM8Patch::VolumeStep)
+				op.volumeLevel = op.level;
+			break;
+		case OFM8Patch::MacroFactor: voice->factor[i] = std::clamp(value, int32(1), int32(64 * OFM8Patch::FactorUnity)) / static_cast<double>(OFM8Patch::FactorUnity); break;
+		case OFM8Patch::MacroDelay: op.delay = static_cast<uint16>(std::clamp(value, int32(0), int32(65535))); break;
+		case OFM8Patch::MacroPan: op.pan = static_cast<int8>(std::clamp(value, int32(-64), int32(64))); break;
+		case OFM8Patch::MacroFixedHz: op.fixedHz = static_cast<uint32>(std::clamp(value, int32(0), int32(2000000))); break;
+		case OFM8Patch::MacroInput: op.input[i ? i - 1 : 0] = std::min(byte, OFM8Patch::MaxLevel); break;
+		case OFM8Patch::MacroOutput: op.output = std::min(byte, OFM8Patch::MaxLevel); break;
+		case OFM8Patch::MacroLevelScale: op.levelScale = byte & 3; break;
+		case OFM8Patch::MacroWave: op.wave = std::min<uint8>(byte, OFM8Patch::NumWaves - 1); break;
+		default: return;
+		}
+		voice->changed = true;
+	}
+
+	void OperatorFrequency(CHANNELINDEX c, uint8 op, double hz)
+	{
+		auto *voice = Find(c);
+		if(!voice || op >= Ops)
+			return;
+		voice->opMilliHertz[op] = static_cast<uint32>(std::clamp(std::lround(hz * 1000.0), 1l, 0x7FFFFFFFl));
+		voice->ownNote |= static_cast<uint8>(1u << op);
 	}
 
 	// После перемотки: нота канала звучит уже frames выходных отсчётов. Голос встаёт

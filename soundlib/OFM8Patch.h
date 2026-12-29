@@ -62,6 +62,15 @@ struct OFM8Patch
 		ClipVoice = 1,        // сумма выходов ограничена размахом одного оператора (ЦАП YM2612)
 	};
 
+	// Что ведут макросы оператора у этого голоса — в единицах Operator, а не
+	// регистров чипа (FMMacro::ForOperator). Арпеджио и высота — как у YM2414.
+	enum MacroField : uint8
+	{
+		MacroTremolo = 0, MacroAttack, MacroDecay, MacroFactor, MacroRelease, MacroSustain, MacroLevel, MacroDelay, MacroPan,
+		MacroFixedHz, MacroSustainRate, MacroInput, MacroOutput, MacroLevelScale, MacroVibrato, MacroWave,
+	};
+	static constexpr int32 FactorUnity = 65536;  // MacroFactor: множитель частоты оператора
+
 	struct Operator
 	{
 		uint16 ratio = RatioUnity;  // Отношение частоты, 6.10

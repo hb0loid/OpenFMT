@@ -16,6 +16,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <numeric>
 #include <tuple>
 #include <vector>
 
@@ -28,7 +29,7 @@ enum class Kind : uint8
 {
 	None, VBNoise, PCE, Namco30, Swan4, VRC6Pulse, Saw, Square, SM8521Noise, SAA, T6W28Noise, PV1000, GBNoise, NESNoise,
 	SID, SID6581, TIA, AY8930, Lynx, VIC20, VICNoise, TED, PET, PokeMini, Beeper, Dave, DaveNoise, MSM5232, Bifurcator, NDSPulse, NDSNoise,
-	POKEY, SupervisionNoise, PowerNoise, PowerSlope,
+	POKEY, SupervisionNoise, PowerNoise, PowerSlope, SID3,
 };
 
 struct Cycle
@@ -140,11 +141,11 @@ inline std::vector<float> Pulse(int high, int total)
 // частоты чипа, slow — от 15 кГц. Тембры 6 и 7 — полином из 15 шагов, и его период
 // Furnace подбирает так, чтобы получился нужный из двух звуков.
 constexpr double POKEYClock = 1789772.5;
-inline int POKEYPeriod(int wave, int note, bool fast, bool slow)
+inline int POKEYPeriod(int wave, double note, bool fast, bool slow)
 {
 	static constexpr uint8 Long[] = {0, 1, 1, 3, 3, 6, 6, 7, 7, 10, 10, 12, 12, 13, 13}, Short[] = {2, 2, 2, 2, 5, 5, 5, 8, 8, 11, 11, 11, 11, 17, 17};
 	static constexpr uint8 LongFast[] = {0, 0, 3, 3, 3, 5, 6, 6, 8, 9, 9, 11, 11, 14, 14}, ShortFast[] = {1, 1, 1, 4, 4, 4, 4, 4, 10, 10, 10, 10, 13, 13, 13};
-	int n = static_cast<int>(POKEYClock / (261.625565 * std::exp2((note - 48) / 12.0)));
+	int n = static_cast<int>(POKEYClock / 2.0 / (261.625565 * std::exp2((note - 48) / 12.0)));
 	if(fast)
 	{
 		if(wave >= 6)
@@ -187,6 +188,39 @@ inline std::vector<float> POKEY(int wave, int period)
 		out.push_back(level);
 	}
 	return out;
+}
+
+// Тот же голос после фильтра POKEY: события другого канала каждый раз опускают его выход.
+inline Cycle POKEYFiltered(int wave, int period, int partner)
+{
+	const auto own = POKEY(wave, period);
+	// При равных периодах события расходятся на половину: сдвиг у чипа случаен
+	const int64 unit = std::max(period == partner ? period / 4 : std::gcd(period, partner), 1);
+	const auto length = static_cast<size_t>(std::clamp<int64>(std::lcm<int64>(period * 2, partner) / unit, 2, 65536));
+	Cycle c;
+	c.points.reserve(length);
+	c.pointRate = POKEYClock / unit;
+	c.ownRate = true;
+	bool level = true;
+	// Два круга: первый приводит выход к установившемуся виду
+	for(int pass = 0; pass < 2; pass++)
+	{
+		c.points.clear();
+		for(size_t i = 0; i < length; i++)
+		{
+			const int64 clock = i * unit;
+			if((clock + partner / 2) % partner < unit)
+				level = false;
+			if(clock % period < unit)
+			{
+				const size_t event = static_cast<size_t>(clock / period);
+				if(own[event % own.size()] != own[(event + own.size() - 1) % own.size()])
+					level = !level;
+			}
+			c.points.push_back(level ? 1.0f : -1.0f);
+		}
+	}
+	return c;
 }
 
 // Шумовой голос PowerNoise: регистр в 16 бит с одним или двумя отводами.
@@ -461,6 +495,8 @@ inline Cycle Make(Kind kind, int shape, int duty)
 		break;
 	}
 	case Kind::POKEY:
+		if(duty > 0)
+			return POKEYFiltered(shape & 7, shape >> 3, duty);
 		c.points = POKEY(shape & 7, shape >> 3);
 		c.pointRate = POKEYClock / std::max(shape >> 3, 1);
 		c.ownRate = true;
