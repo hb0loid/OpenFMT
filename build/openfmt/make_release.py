@@ -2,12 +2,14 @@
 
     python build/openfmt/make_release.py [папка для выпуска]
 
-Берёт уже собранный OpenFMT.exe (Release x64) и всё, что нужно рядом с ним:
-библиотеки, переходники плагинов, раскладки клавиатуры, README, COPYING,
+Берёт OpenFMT.exe новой оболочки (python shell/build.py qt) и всё, что нужно
+рядом с ним: библиотеки и переходники плагинов (Release из build/vs2022win10;
+другую папку с ними задаёт OPENFMT_RELEASE_BIN), раскладки клавиатуры, README, COPYING,
 NOTICE и лицензии компонентов. Библиотеку инструментов и демо Furnace не
 кладёт — они не наши.
 """
 import hashlib
+import os
 import re
 import shutil
 import sys
@@ -15,7 +17,8 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BIN = ROOT / 'bin/release/vs2022-win10-static/amd64'
+TRACKER = ROOT / 'bin/shell/qt/OpenFMT.exe'
+BIN = Path(os.environ.get('OPENFMT_RELEASE_BIN', ROOT / 'bin/release/vs2022-win10-static/amd64'))
 BIN_X86 = BIN.parent / 'x86'
 
 # Лицензии компонентов: тот же список, что у OpenMPT
@@ -44,6 +47,8 @@ LICENSES = {
     'include/opusfile/COPYING': 'License.Opusfile.txt',
     'include/portaudio/LICENSE.txt': 'License.PortAudio.txt',
     'include/r8brain/LICENSE': 'License.R8Brain.txt',
+    'shell/qt/licenses/LGPL-3.0-only.txt': 'License.Qt.LGPL-3.0.txt',
+    'shell/qt/licenses/Qt-ThirdParty.txt': 'License.Qt-ThirdParty.txt',
     'include/rtaudio/LICENSE': 'License.RtAudio.txt',
     'include/rtkit/rtkit.h': 'License.RealtimeKit.txt',
     'include/rtmidi/LICENSE': 'License.RtMidi.txt',
@@ -55,7 +60,7 @@ LICENSES = {
     'include/zlib/contrib/minizip/LICENSE.Info-Zip': 'License.minizip.txt',
 }
 
-PROGRAM = ['OpenFMT.exe', 'openmpt-lame.dll', 'openmpt-mpg123.dll',
+PROGRAM = ['openmpt-lame.dll', 'openmpt-mpg123.dll',
            'PluginBridge-amd64.exe', 'PluginBridgeLegacy-amd64.exe']
 
 
@@ -90,6 +95,7 @@ def main():
         shutil.rmtree(out)
     out.mkdir(parents=True)
 
+    shutil.copy2(TRACKER, out / 'OpenFMT.exe')
     for file in PROGRAM:
         shutil.copy2(BIN / file, out / file)
     for file in ('PluginBridge-x86.exe', 'PluginBridgeLegacy-x86.exe'):

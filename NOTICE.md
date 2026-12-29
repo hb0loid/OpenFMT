@@ -129,6 +129,8 @@ SOFTWARE.
 | r8brain-free-src | MIT | License.R8Brain.txt |
 | RtAudio, RtMidi | MIT-style | License.RtAudio.txt, License.RtMidi.txt |
 | RealtimeKit header | MIT | License.RealtimeKit.txt |
+| Qt 6.12.1 (Qt Base: Core, Gui, Widgets), unmodified, statically linked; sources: https://download.qt.io/archive/qt/6.12/6.12.1/submodules/ | GPL 3 / LGPL 3 | COPYING.txt, License.Qt.LGPL-3.0.txt |
+| Code inside Qt: FreeType, HarfBuzz, libpng, PCRE2, zlib and others | see the file | License.Qt-ThirdParty.txt |
 | nanowarp (C++ port, changed) | Apache 2.0 | License.nanowarp.txt |
 | Rubber Band Library (Particular Programs Ltd.) | GPL 2 or later | License.RubberBand.txt |
 | Signalsmith Stretch | MIT | License.SignalsmithStretch.txt |

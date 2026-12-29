@@ -10,7 +10,7 @@ Unzip and run `OpenFMT.exe`. New songs and songs with a timeline are saved as `.
 
 The interface language is set on the first start and in Options > General: English, Russian, Ukrainian, German, Spanish, French, Polish, Portuguese, Japanese, Chinese.
 
-Supported formats: `.fmt` `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` `.bbsong` and all OpenMPT formats.
+Supported formats: `.fmt` `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` `.gbs` `.bbsong` and all OpenMPT formats.
 FM patches: `.fui` `.dmp` `.tfi` `.opni` `.y12` `.vgi` `.opm` `.gyb` `.wopn`.
 
 ## License
@@ -29,7 +29,7 @@ OpenFMT — проект на базе [OpenMPT](https://openmpt.org/), со з�
 
 Язык интерфейса выбирается при первом запуске и в Options > General: английский, русский, украинский, немецкий, испанский, французский, польский, португальский, японский, китайский.
 
-Поддерживаемые форматы: `.fmt` `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` `.bbsong` и все форматы OpenMPT.
+Поддерживаемые форматы: `.fmt` `.fur` `.dmf` `.vgm` `.vgz` `.ftm` `.0cc` `.dnm` `.pt2` `.pt3` `.spc` `.2sf` `.usf` `.gbs` `.bbsong` и все форматы OpenMPT.
 FM-тембры: `.fui` `.dmp` `.tfi` `.opni` `.y12` `.vgi` `.opm` `.gyb` `.wopn`.
 
 ## Лицензия
