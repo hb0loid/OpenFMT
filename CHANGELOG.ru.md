@@ -2,7 +2,7 @@
 
 [In English](CHANGELOG.md)
 
-## 2.0
+## 2.0 — 2026-12-29
 
 ### Linux
 
