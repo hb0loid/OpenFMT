@@ -8200,3 +8200,13 @@ Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
 	轨道声像。  Shift：更精细。  Ctrl+滚轮：每次 5%。  双击：居中。
 dB
 	dB
+Switch Chip Instruments to Chip Volume
+	将芯片乐器切换为芯片音量
+Chip Volume
+	芯片音量
+{} instrument(s) switched to chip volume, note volumes recalculated.
+	已将 {} 个乐器切换为芯片音量，并重新计算音符音量。
+{} instrument(s) were left as they are: the rules of their chip volume cannot be recalculated.
+	{} 个乐器保持不变：其芯片音量规则无法重新计算。
+Recalculate the volumes of this instrument in the song so that it sounds the same?
+	是否重新计算此乐器在乐曲中的音量，使其听起来不变？

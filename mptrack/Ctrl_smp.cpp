@@ -2940,10 +2940,22 @@ void CCtrlSamples::OnLinearVolume()
 {
 	if(!IsOPLInstrument())
 		return;
+	const bool toLinear = IsDlgButtonChecked(IDC_LINEAR_VOLUME) != BST_UNCHECKED;
+	if(m_modDoc.CanConvertVolumeLaw(m_nSample, toLinear))
+	{
+		const auto answer = Reporting::Confirm(_T("Recalculate the volumes of this instrument in the song so that it sounds the same?"), _T("Linear Volume"), true, false, this);
+		if(answer == cnfYes)
+			m_modDoc.ConvertVolumeLaw(toLinear, m_nSample);
+		if(answer != cnfNo)
+		{
+			CheckDlgButton(IDC_LINEAR_VOLUME, m_sndFile.GetSample(m_nSample).linearVolume ? BST_CHECKED : BST_UNCHECKED);
+			return;
+		}
+	}
 	m_modDoc.GetSampleUndo().PrepareUndo(m_nSample, sundo_none, "Linear Volume");
 	{
 		CriticalSection cs;
-		m_sndFile.GetSample(m_nSample).linearVolume = IsDlgButtonChecked(IDC_LINEAR_VOLUME) != BST_UNCHECKED;
+		m_sndFile.GetSample(m_nSample).linearVolume = toLinear;
 	}
 	SetModified(SampleHint().Info(), false, false);
 }

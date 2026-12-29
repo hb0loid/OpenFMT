@@ -8449,3 +8449,13 @@ Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
 	Панорама дорожки.  Shift: точнее.  Ctrl+колесо: по 5%.  Двойной щелчок: середина.
 dB
 	дБ
+Switch Chip Instruments to Chip Volume
+	Перевести инструменты чипов на громкость чипа
+Chip Volume
+	Громкость чипа
+{} instrument(s) switched to chip volume, note volumes recalculated.
+	Переведено на громкость чипа инструментов: {}, громкости нот пересчитаны.
+{} instrument(s) were left as they are: the rules of their chip volume cannot be recalculated.
+	Оставлено без изменений инструментов: {}. Правила их громкости на чипе пересчитать нельзя.
+Recalculate the volumes of this instrument in the song so that it sounds the same?
+	Пересчитать громкости этого инструмента в песне, чтобы он звучал как раньше?

@@ -8383,3 +8383,13 @@ Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
 	Панорама доріжки.  Shift: точніше.  Ctrl+колесо: по 5%.  Подвійне клацання: середина.
 dB
 	дБ
+Switch Chip Instruments to Chip Volume
+	Перевести інструменти чипів на гучність чипа
+Chip Volume
+	Гучність чипа
+{} instrument(s) switched to chip volume, note volumes recalculated.
+	Переведено на гучність чипа інструментів: {}, гучність нот перераховано.
+{} instrument(s) were left as they are: the rules of their chip volume cannot be recalculated.
+	Залишено без змін інструментів: {}. Правила їхньої гучності на чипі перерахувати не можна.
+Recalculate the volumes of this instrument in the song so that it sounds the same?
+	Перерахувати гучність цього інструмента в пісні, щоб він звучав як раніше?

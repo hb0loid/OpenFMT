@@ -8272,3 +8272,13 @@ Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
 	Panorama ścieżki.  Shift: dokładniej.  Ctrl+kółko: o 5%.  Dwuklik: środek.
 dB
 	dB
+Switch Chip Instruments to Chip Volume
+	Przełącz instrumenty układów na głośność układu
+Chip Volume
+	Głośność układu
+{} instrument(s) switched to chip volume, note volumes recalculated.
+	Przełączono na głośność układu instrumentów: {}, głośności nut przeliczono.
+{} instrument(s) were left as they are: the rules of their chip volume cannot be recalculated.
+	Bez zmian pozostawiono instrumentów: {}. Zasad ich głośności układu nie da się przeliczyć.
+Recalculate the volumes of this instrument in the song so that it sounds the same?
+	Przeliczyć głośności tego instrumentu w utworze, aby brzmiał tak samo?

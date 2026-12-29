@@ -8268,3 +8268,13 @@ Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
 	トラックのパン。  Shift: 細かく。  Ctrl+ホイール: 5% ずつ。  ダブルクリック: 中央。
 dB
 	dB
+Switch Chip Instruments to Chip Volume
+	チップ音源をチップの音量に切り替え
+Chip Volume
+	チップの音量
+{} instrument(s) switched to chip volume, note volumes recalculated.
+	{} 個の音色をチップの音量に切り替え、ノートの音量を再計算しました。
+{} instrument(s) were left as they are: the rules of their chip volume cannot be recalculated.
+	{} 個の音色はそのままです。チップの音量の規則を再計算できません。
+Recalculate the volumes of this instrument in the song so that it sounds the same?
+	同じ音になるように、曲中のこの音色の音量を再計算しますか？

@@ -505,7 +505,11 @@ public:
 	void ConvertAllOPL(bool opm, bool opz = false);
 	void ConvertAllToOPL();
 	void ConvertAllToOFM8();
+	// Сменить закон громкости чипов и пересчитать песню; only — один инструмент, 0 — все
+	void ConvertVolumeLaw(bool toLinear, SAMPLEINDEX only = 0);
+	bool CanConvertVolumeLaw(SAMPLEINDEX sample, bool toLinear) const;
 	afx_msg void OnConvertToLinearVolume();
+	afx_msg void OnConvertToChipVolume();
 	afx_msg void OnUpdateLinearVolume(CCmdUI *p);
 	afx_msg void OnConvertAllToOFM8() { ConvertAllToOFM8(); }
 	afx_msg void OnConvertAllToOPL() { ConvertAllToOPL(); }

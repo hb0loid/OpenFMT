@@ -1,8 +1,8 @@
 /*
  * LinearVolume.cpp
  * ----------------
- * Purpose: Switches the chip instruments of a song to linear volume and recalculates
- *          volumes so that the song keeps its balance.
+ * Purpose: Switches the chip instruments of a song to linear volume or back and
+ *          recalculates volumes so that the song keeps its balance.
  * Notes  : A copy of the song is played tick by tick to learn the volume of every row.
  * Authors: OpenFMT Devs
  * The OpenMPT source code is released under the BSD license. Read LICENSE for more details.
@@ -13,6 +13,7 @@
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "Reporting.h"
+#include "resource.h"
 #include "TimelineWnd.h"
 #include "UpdateHints.h"
 #include "../common/FileReader.h"
@@ -32,16 +33,19 @@ namespace
 
 double TLGain(double steps) { return std::pow(10.0, steps * -0.75 / 20.0); }
 
-// Можно ли заменить закон громкости инструмента линейным, не потеряв того, чего в нём нет.
-bool CanSwitch(const ModSample &sample)
+bool IsLinear(const ModSample &sample) { return sample.ofm8 ? sample.ofm8->volumeLaw == OFM8Patch::VolumeLinear : sample.linearVolume; }
+
+
+// Можно ли сменить закон громкости инструмента (на линейный или обратно на закон чипа),
+// не потеряв того, чего в другом нет.
+bool CanSwitch(const ModSample &sample, bool toLinear)
 {
-	if(!sample.uFlags[CHN_ADLIB] || sample.linearVolume)
+	if(!sample.uFlags[CHN_ADLIB] || IsLinear(sample) == toLinear)
 		return false;
 	if(sample.psg)
 		return !sample.psg->ay || (!sample.psg->ayVolumeTable && !sample.psg->ayFullEnvelope);
 	if(sample.ofm8)
-		return sample.ofm8->volumeLaw != OFM8Patch::VolumeLinear
-			&& std::none_of(sample.ofm8->ops.begin(), sample.ofm8->ops.end(), [](const auto &op) { return op.flags & OFM8Patch::OpVolume; });
+		return std::none_of(sample.ofm8->ops.begin(), sample.ofm8->ops.end(), [](const auto &op) { return op.flags & OFM8Patch::OpVolume; });
 	return !(sample.isOPN2 && (sample.fmLfo[FMLfoFlags] & FMLfoExt3FullVolume));
 }
 
@@ -150,6 +154,8 @@ class Recalculation
 	};
 
 	CSoundFile &m_song;
+	const bool m_toLinear;
+	std::vector<std::vector<double>> m_laws;  // закон чипа по 1/256 громкости — для перевода обратно
 	std::vector<ModSample> m_old;       // какими инструменты были
 	std::vector<char> m_target;
 	std::vector<int> m_global;          // новая общая громкость инструментов
@@ -173,39 +179,80 @@ class Recalculation
 
 	// Громкость сэмпла и инструмента вместе движок округляет вниз до 1/64.
 	static double Together(int global, int ins) { return (global * ins / 64) / 64.0; }
-	// Громкость 0–256, при которой линейный инструмент слышен так же, как прежний.
+	// Громкость чипа (0–1), при которой он слышен на amplitude от полной.
+	double ChipVolume(SAMPLEINDEX smp, double amplitude) const
+	{
+		if(amplitude >= 1.0)
+			return 1.0;
+		const auto &law = m_laws[smp];
+		const auto audible = std::find_if(law.begin(), law.end(), [](double a) { return a > 0.0; });
+		if(audible == law.end() || amplitude < *audible * 0.5)
+			return 0.0;
+		// Одной громкости чипа соответствует целый участок чисел: берём его середину, она не боится округлений.
+		auto high = std::lower_bound(audible, law.end(), amplitude);
+		if(high == law.end())
+			high--;
+		if(high != audible && amplitude / *(high - 1) < *high / amplitude)
+			high--;
+		const auto [first, last] = std::equal_range(audible, law.end(), *high);
+		if(last == law.end())
+			return 1.0;
+		return ((first - law.begin()) + (last - law.begin() - 1)) / 512.0;
+	}
+	// Громкость (0–1) по новому закону, при которой инструмент слышен так же, как при p по прежнему.
+	double Map(SAMPLEINDEX smp, double p) const
+	{
+		return m_toLinear ? ChipLaw(m_old[smp], p) : ChipVolume(smp, std::clamp(p, 0.0, 1.0));
+	}
+	// Насколько слышен инструмент при громкости p по прежнему и по новому закону.
+	double Before(SAMPLEINDEX smp, double p) const { return m_toLinear ? ChipLaw(m_old[smp], p) : std::clamp(p, 0.0, 1.0); }
+	double After(SAMPLEINDEX smp, double p) const { return m_toLinear ? std::clamp(p, 0.0, 1.0) : ChipLaw(m_old[smp], p); }
+
+	// Громкость 0–256, при которой инструмент с новым законом слышен так же, как прежний.
 	double Level(SAMPLEINDEX smp, double volume, int ins, double channel) const
 	{
 		const double now = Together(m_global[smp], ins) * channel;
 		if(now <= 0.0)
 			return volume;
-		return std::clamp(256.0 * ChipLaw(m_old[smp], volume / 256.0 * Together(m_old[smp].nGlobalVol, ins) * channel) / now, 0.0, 256.0);
+		return std::clamp(256.0 * Map(smp, volume / 256.0 * Together(m_old[smp].nGlobalVol, ins) * channel) / now, 0.0, 256.0);
 	}
 	static int Units(double volume)
 	{
 		const double units = volume / 4.0;
 		return std::clamp(units >= 0.25 && units < 1.0 ? 1 : mpt::saturate_round<int>(units), 0, 64);
 	}
-	static bool Differs(double a, double b)
+	bool Differs(const Event &event, double a, double b) const
 	{
+		if(!m_toLinear)
+		{
+			const double rest = Together(m_global[event.smp], InsVolume(event.ins)) * event.channel / 64.0 / 256.0;
+			return std::abs(20.0 * std::log10((After(event.smp, a * rest) + 0.002) / (After(event.smp, b * rest) + 0.002))) > 1.0;
+		}
 		return std::abs(a - b) >= 3.0 && std::abs(20.0 * std::log10((a + 2.0) / (b + 2.0))) > 1.0;
 	}
 
 public:
 	size_t cells = 0;
 
-	explicit Recalculation(CSoundFile &song) : m_song(song)
+	// only: сменить закон одному инструменту, 0 — всем
+	Recalculation(CSoundFile &song, bool toLinear, SAMPLEINDEX only) : m_song(song), m_toLinear(toLinear)
 	{
 		const SAMPLEINDEX count = song.GetNumSamples() + 1;
 		m_old.resize(count);
 		m_target.resize(count);
+		m_laws.resize(count);
 		m_global.resize(count, 64);
 		m_uses.resize(count);
 		m_insLevels.resize(song.GetNumInstruments() + 1);
 		for(SAMPLEINDEX smp = 1; smp < count; smp++)
 		{
 			m_old[smp] = song.GetSample(smp);
-			m_target[smp] = CanSwitch(m_old[smp]);
+			m_target[smp] = (!only || smp == only) && CanSwitch(m_old[smp], toLinear);
+			if(m_target[smp] && !toLinear)
+			{
+				for(int i = 0; i <= 256; i++)
+					m_laws[smp].push_back(ChipLaw(m_old[smp], i / 256.0));
+			}
 			m_global[smp] = m_old[smp].nGlobalVol;
 		}
 	}
@@ -329,8 +376,8 @@ public:
 			for(const auto &[volume, ins, channel] : m_uses[smp])
 			{
 				const double rest = Together(m_old[smp].nGlobalVol, ins) * channel;
-				if(volume * rest >= 0.05)
-					most = std::max(most, ChipLaw(m_old[smp], volume * rest) / rest);
+				if(volume * rest >= (m_toLinear ? 0.05 : 0.004))
+					most = std::max(most, Map(smp, volume * rest) / rest);
 			}
 			if(most > 1.0 || (most > 0.0 && most <= 0.25))
 				m_global[smp] = std::clamp(static_cast<int>(std::ceil(m_old[smp].nGlobalVol * (most > 1.0 ? most : most * 2.0) - 0.01)), 1, 64);
@@ -347,11 +394,11 @@ public:
 			if(sample.ofm8)
 			{
 				OFM8Patch patch = *sample.ofm8;
-				patch.volumeLaw = OFM8Patch::VolumeLinear;
+				patch.volumeLaw = m_toLinear ? OFM8Patch::VolumeLinear : OFM8Patch::VolumeYM;
 				sample.ofm8 = std::make_shared<const OFM8Patch>(patch);
 			} else
 			{
-				sample.linearVolume = true;
+				sample.linearVolume = m_toLinear;
 			}
 			// Громкость по умолчанию — для самого частого места, где инструмент звучит.
 			auto uses = m_uses[smp];
@@ -463,7 +510,7 @@ public:
 				};
 				if(slideSlot >= 0)
 				{
-					if(volSlide || Differs(start, to(base)))
+					if(volSlide || Differs(event, start, to(base)))
 						write(to(base));
 					const int ticks = std::max(event.ticks - (m_song.m_SongFlags[SONG_FASTVOLSLIDES] ? 0 : 1), 0);
 					const double delta = (goal - start) / 4.0;
@@ -486,7 +533,7 @@ public:
 				} else
 				{
 					const double wanted = furnace && !m.instr ? to((event.first + event.last) / 2.0) : goal;
-					if(volSlide || Differs(start, wanted))
+					if(volSlide || Differs(event, start, wanted))
 						write(wanted);
 					level = start;
 				}
@@ -548,7 +595,9 @@ public:
 				note.volume = static_cast<uint8>(std::clamp(static_cast<int>(std::ceil(volume - 0.01)), 1, static_cast<int>(Timeline::MaxVolume)));
 				const auto param = [&](double level) { return static_cast<uint16>(std::clamp(mpt::saturate_round<int>(level * Timeline::MaxVolume / note.volume), 0, 256)); };
 				// Ступени громкости ноты не хватает — остаток уходит в её команду громкости.
-				if(setup == note.commands.end() && std::abs(20.0 * std::log10((base * note.volume / Timeline::MaxVolume + 0.5) / (wanted + 0.5))) > 0.5)
+				// У чипа одна и та же разница чисел слышна одинаково на любой громкости.
+				const double got = base * note.volume / Timeline::MaxVolume;
+				if(setup == note.commands.end() && (m_toLinear ? std::abs(20.0 * std::log10((got + 0.5) / (wanted + 0.5))) > 0.5 : std::abs(got - wanted) > 2.0))
 				{
 					const Timeline::Command command{Timeline::Command::Setup, CMD_VOLUME, param(wanted)};
 					for(auto &c : note.commands)
@@ -577,7 +626,8 @@ public:
 	void ApplyInstrument(INSTRUMENTINDEX index)
 	{
 		ModInstrument &ins = *m_song.Instruments[index];
-		const ModSample &sample = m_old[*ins.GetSamples().begin()];
+		const SAMPLEINDEX smp = *ins.GetSamples().begin();
+		const ModSample &sample = m_old[smp];
 		auto &levels = m_insLevels[index];
 		double usual = Together(sample.nGlobalVol, InsVolume(index));
 		if(!levels.empty())
@@ -585,15 +635,21 @@ public:
 			std::nth_element(levels.begin(), levels.begin() + levels.size() / 2, levels.end());
 			usual = std::max(levels[levels.size() / 2], 0.1);
 		}
-		const double full = std::max(ChipLaw(sample, usual), 1e-6);
-		const auto shape = [&](double value) { return value >= 1.0 ? 1.0 : std::min(ChipLaw(sample, usual * value) / full, 1.0); };
+		const double full = std::max(Map(smp, usual), 1e-6);
+		const auto shape = [&](double value) { return value >= 1.0 ? 1.0 : std::min(Map(smp, usual * value) / full, 1.0); };
 		if(ins.nFadeOut)
 		{
 			// Время, за которое нота слабеет на 12 дБ, остаётся прежним.
-			double left = 1.0;
-			while(left > 0.0 && shape(left) > 0.25)
-				left -= 0.01;
-			ins.nFadeOut = static_cast<uint16>(std::clamp(mpt::saturate_round<int>(ins.nFadeOut * 0.75 / std::max(1.0 - left, 0.01) / 32.0) * 32, 32, 32767));
+			const auto way = [](auto law, double from)
+			{
+				double left = 1.0;
+				while(left > 0.0 && law(from * left) > 0.25 * law(from))
+					left -= 0.01;
+				return std::max(1.0 - left, 0.01);
+			};
+			const double before = way([&](double p) { return Before(smp, p); }, usual);
+			const double after = way([&](double p) { return After(smp, p); }, full);
+			ins.nFadeOut = static_cast<uint16>(std::clamp(mpt::saturate_round<int>(ins.nFadeOut * after / before / 32.0) * 32, 32, 32767));
 		}
 		auto &env = ins.VolEnv;
 		if(!env.dwFlags[ENV_ENABLED] || env.empty())
@@ -640,21 +696,51 @@ public:
 
 void CModDoc::OnUpdateLinearVolume(CCmdUI *p)
 {
+	const bool toLinear = p->m_nID != ID_SAMPLE_CHIP_VOLUME;
 	bool enable = false;
 	if(m_SndFile.GetType() == MOD_TYPE_MPT)
 		for(SAMPLEINDEX smp = 1; smp <= m_SndFile.GetNumSamples() && !enable; smp++)
-			enable = CanSwitch(m_SndFile.GetSample(smp));
+			enable = CanSwitch(m_SndFile.GetSample(smp), toLinear);
 	p->Enable(enable ? TRUE : FALSE);
 }
 
 
-void CModDoc::OnConvertToLinearVolume()
+void CModDoc::OnConvertToLinearVolume() { ConvertVolumeLaw(true); }
+void CModDoc::OnConvertToChipVolume() { ConvertVolumeLaw(false); }
+
+
+bool CModDoc::CanConvertVolumeLaw(SAMPLEINDEX sample, bool toLinear) const
+{
+	if(m_SndFile.GetType() != MOD_TYPE_MPT || !CanSwitch(m_SndFile.GetSample(sample), toLinear))
+		return false;
+	// Пересчитывать есть что, только если инструмент где-то играет.
+	std::vector<char> used(std::max<size_t>(m_SndFile.GetNumInstruments(), m_SndFile.GetNumSamples()) + 1, 0);
+	if(m_SndFile.GetNumInstruments())
+	{
+		for(INSTRUMENTINDEX ins = 1; ins <= m_SndFile.GetNumInstruments(); ins++)
+			used[ins] = m_SndFile.IsSampleReferencedByInstrument(sample, ins);
+	} else
+	{
+		used[sample] = 1;
+	}
+	const auto has = [&](size_t ins) { return ins < used.size() && used[ins]; };
+	for(const auto &pattern : m_SndFile.Patterns)
+		if(pattern.IsValid() && std::any_of(pattern.begin(), pattern.end(), [&](const ModCommand &m) { return !m.IsPcNote() && has(m.instr); }))
+			return true;
+	for(const auto &part : m_SndFile.m_timeline.parts)
+		if(std::any_of(part.notes.begin(), part.notes.end(), [&](const auto &note) { return has(part.InstrumentOf(note)); }))
+			return true;
+	return false;
+}
+
+
+void CModDoc::ConvertVolumeLaw(bool toLinear, SAMPLEINDEX only)
 {
 	if(m_SndFile.GetType() != MOD_TYPE_MPT)
 		return;
-	static constexpr const char *Description = "Linear Volume";
+	const char *Description = toLinear ? "Linear Volume" : "Chip Volume";
 	CWaitCursor wait;
-	Recalculation work(m_SndFile);
+	Recalculation work(m_SndFile, toLinear, only);
 	std::vector<SAMPLEINDEX> samples;
 	size_t left = 0;
 	for(SAMPLEINDEX smp = 1; smp <= m_SndFile.GetNumSamples(); smp++)
@@ -662,7 +748,7 @@ void CModDoc::OnConvertToLinearVolume()
 		const ModSample &sample = m_SndFile.GetSample(smp);
 		if(work.IsSwitched(smp))
 			samples.push_back(smp);
-		else if(IsChip(sample) && !sample.linearVolume && !(sample.ofm8 && sample.ofm8->volumeLaw == OFM8Patch::VolumeLinear))
+		else if(IsChip(sample) && IsLinear(sample) != toLinear)
 			left++;
 	}
 	if(samples.empty())
@@ -717,15 +803,17 @@ void CModDoc::OnConvertToLinearVolume()
 	UpdateAllViews(nullptr, SampleHint().Info().Data().Names());
 	UpdateAllViews(nullptr, InstrumentHint().Info().Envelope());
 	UpdateAllViews(nullptr, PatternHint().Data());
+	if(only)
+		return;
 	CString message;
-	message.Format(_T("%u instrument(s) switched to linear volume, note volumes recalculated."), static_cast<unsigned>(samples.size()));
+	message.Format(toLinear ? _T("%u instrument(s) switched to linear volume, note volumes recalculated.") : _T("%u instrument(s) switched to chip volume, note volumes recalculated."), static_cast<unsigned>(samples.size()));
 	if(left)
 	{
 		CString more;
-		more.Format(_T("\n%u instrument(s) were left as they are: their volume follows rules that a linear one cannot repeat."), static_cast<unsigned>(left));
+		more.Format(toLinear ? _T("\n%u instrument(s) were left as they are: their volume follows rules that a linear one cannot repeat.") : _T("\n%u instrument(s) were left as they are: the rules of their chip volume cannot be recalculated."), static_cast<unsigned>(left));
 		message += more;
 	}
-	Reporting::Information(message, _T("Linear Volume"));
+	Reporting::Information(message, toLinear ? _T("Linear Volume") : _T("Chip Volume"));
 }
 
 

@@ -2905,6 +2905,7 @@ BEGIN
         MENUITEM "Convert All YM and OPL Instruments to OFM&8", ID_SAMPLE_ALL_TO_OFM8
         MENUITEM SEPARATOR
         MENUITEM "Switch Chip Instruments to &Linear Volume", ID_SAMPLE_LINEAR_VOLUME
+        MENUITEM "Switch Chip Instruments to &Chip Volume", ID_SAMPLE_CHIP_VOLUME
     END
     POPUP "&Window"
     BEGIN

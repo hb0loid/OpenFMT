@@ -8258,3 +8258,13 @@ Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
 	Panorama da faixa.  Shift: mais fino.  Ctrl+roda: 5%.  Clique duplo: centro.
 dB
 	dB
+Switch Chip Instruments to Chip Volume
+	Mudar os instrumentos de chip para o volume do chip
+Chip Volume
+	Volume do chip
+{} instrument(s) switched to chip volume, note volumes recalculated.
+	{} instrumento(s) mudados para o volume do chip, volumes das notas recalculados.
+{} instrument(s) were left as they are: the rules of their chip volume cannot be recalculated.
+	{} instrumento(s) ficaram como estavam: as regras do volume do chip deles não podem ser recalculadas.
+Recalculate the volumes of this instrument in the song so that it sounds the same?
+	Recalcular os volumes deste instrumento na música para que soe igual?

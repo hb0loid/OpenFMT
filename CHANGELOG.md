@@ -31,7 +31,14 @@
 
 - Linear volume for chip instruments: a check box on the Samples page. Half the volume is 6 dB quieter, as with samples. New instruments have it on, and it stays on when a preset is loaded into them. Existing songs keep the old behaviour until it is turned on.
 - Scripts > Switch Chip Instruments to Linear Volume turns it on in the whole song and recalculates notes, slides, envelopes and fades, so the song keeps its balance.
+- Scripts > Switch Chip Instruments to Chip Volume does the reverse.
+- The check box offers to recalculate the song for one instrument.
 - Volume of tracks and volume graphs is linear for PSG and AY too.
+
+### Furnace import
+
+- Sound Unit: filter cutoff, pulse width, noise mode and waveform effects (4xxx, 12xx, 10xx) are read, the triangle has its true level.
+- YM2612, YM2151, YM2414: with hard envelope reset, a note starts from silence as in Furnace. Slow attacks no longer begin at the level of the previous note.
 
 ### Settings
 
