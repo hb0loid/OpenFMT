@@ -1491,7 +1491,7 @@ BOOL COptionsPlayer::OnSetActive()
 
 	SetDlgItemText(IDC_EQ_WARNING,
 		_T("Note: This EQ is applied to any and all of the modules ")
-		_T("that you load in OpenMPT; its settings are stored globally, ")
+		_T("that you load in OpenFMT; its settings are stored globally, ")
 		_T("rather than in each file. This means that you should avoid ")
 		_T("using it as part of your production process, and instead only ")
 		_T("use it to correct deficiencies in your audio hardware."));

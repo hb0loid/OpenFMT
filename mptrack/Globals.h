@@ -58,6 +58,8 @@ public:
 	void SwitchToView() const;
 	// Switch focus to lower view, but only if last interaction with the upper view was through the mouse
 	void SwitchToViewIfMouse() const;
+	// Нота, набранная с фокусом на контроле панели
+	LRESULT SendNoteToView(WPARAM command, LPARAM key) const;
 	void LockControls() { m_nLockCount++; }
 	void UnlockControls();
 	bool IsLocked() const { return (m_nLockCount > 0); }

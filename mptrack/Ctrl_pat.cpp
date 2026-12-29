@@ -792,6 +792,15 @@ void CCtrlPatterns::OnSpacingChanged()
 }
 
 
+void CCtrlPatterns::OnCancelInstrumentDropdown()
+{
+	m_instrDropdownOpen = false;
+	// Список закрыли, ничего не выбрав: клавиши снова нужны паттерну, если их не забрал кто-то ещё
+	if(::GetFocus() == m_CbnInstrument.m_hWnd)
+		SwitchToView();
+}
+
+
 void CCtrlPatterns::OnInstrumentChanged()
 {
 	int n = m_CbnInstrument.GetCurSel();
