@@ -2498,7 +2498,10 @@ void OFM8InstrDlg::OnLButtonDown(UINT flags, CPoint point)
 		if(m_holder)
 		{
 			PrepareUndo();
+			// Закон громкости остаётся: по нему в песне уже расставлены громкости нот
+			const uint8 volumeLaw = m_patch.volumeLaw;
 			m_patch = OFM8Patch::Default();
+			m_patch.volumeLaw = volumeLaw;
 			SelectPlaced();
 			Commit();
 		}

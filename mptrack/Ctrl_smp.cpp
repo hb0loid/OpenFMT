@@ -1041,7 +1041,9 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 		CriticalSection cs;
 		auto &sample = m_sndFile.GetSample(m_nSample);
 		// В пресете высоты нет: транспозиция, выставленная у этого инструмента, остаётся
+		// и закон громкости тоже
 		const uint32 oldFreq = sample.uFlags[CHN_ADLIB] ? sample.nC5Speed : 0;
+		const bool linearVolume = sample.uFlags[CHN_ADLIB] && sample.linearVolume;
 		m_sndFile.DestroySample(m_nSample);
 		sample.Initialize(MOD_TYPE_MPT);
 		if(oldFreq)
@@ -1054,6 +1056,7 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 		sample.opzTrack = preset->opzTrack;
 		sample.opn2 = preset->patch;
 		sample.fmLfo = preset->lfo;
+		sample.linearVolume = linearVolume;
 		sample.fmMacros = preset->sequences;
 		sample.fmMacroSet = preset->macros;
 		m_sndFile.m_szNames[m_nSample] = preset->name;
@@ -3050,6 +3053,7 @@ void CCtrlSamples::OnInitPSGInstrument()
 	PSGPatch patch;
 	patch.macros[PSGPatch::Volume].values.push_back(15);
 	sample.psg = std::make_shared<const PSGPatch>(std::move(patch));
+	sample.linearVolume = true;
 	SetModified(SampleHint().Info().Data().Names(), true, true);
 	SwitchToViewIfMouse();
 }
@@ -3066,7 +3070,9 @@ void CCtrlSamples::OnInitOFM8Instrument()
 	ModSample &sample = m_sndFile.GetSample(m_nSample);
 	sample.nC5Speed = 8363;
 	sample.SetAdlib(true);
-	sample.ofm8 = std::make_shared<const OFM8Patch>(OFM8Patch::Default());
+	OFM8Patch patch = OFM8Patch::Default();
+	patch.volumeLaw = OFM8Patch::VolumeLinear;
+	sample.ofm8 = std::make_shared<const OFM8Patch>(std::move(patch));
 	SetModified(SampleHint().Info().Data().Names(), true, true);
 	SwitchToViewIfMouse();
 }
@@ -3093,6 +3099,8 @@ void CCtrlSamples::InitFMInstrument(bool opn2, bool opm, bool opz)
 			sample.isOPM = opm;
 			sample.isOPZ = opz;
 		}
+		// Остальные форматы закон громкости не хранят
+		sample.linearVolume = m_sndFile.GetType() == MOD_TYPE_MPT;
 		SetModified(SampleHint().Info().Data().Names(), true, true);
 		SwitchToViewIfMouse();
 	}

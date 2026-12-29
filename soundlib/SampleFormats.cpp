@@ -1324,6 +1324,7 @@ bool CSoundFile::ReadSBISample(SAMPLEINDEX sample, FileReader &file)
 	}
 
 	const uint32 oldFreq = Samples[sample].uFlags[CHN_ADLIB] ? Samples[sample].nC5Speed : 0;
+	const bool linearVolume = oldFreq && Samples[sample].linearVolume;
 	DestroySampleThreadsafe(sample);
 	InitOPL();
 
@@ -1335,6 +1336,7 @@ bool CSoundFile::ReadSBISample(SAMPLEINDEX sample, FileReader &file)
 	OPLPatch patch;
 	file.ReadArray(patch);
 	mptSmp.SetAdlib(true, patch);
+	mptSmp.linearVolume = linearVolume;
 
 	mptSmp.Convert(MOD_TYPE_S3M, GetType());
 	return true;
