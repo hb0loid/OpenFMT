@@ -11,7 +11,9 @@
 #include "InputHandler.h"
 #include "Lang.h"
 #include "Mainfrm.h"
+#include "MouseConfigDlg.h"
 #include "Moddoc.h"
+#include "TrackerSettings.h"
 #include "dlg_misc.h"
 
 #include <algorithm>
@@ -51,12 +53,40 @@ CString Beats(double ticks)
 ////////////////////////////////////////////////////////////////////////////////
 // Вся песня в одной полосе под окном: заодно и прокрутка
 
-CRect CTimelineWnd::Overview() const
+CRect CTimelineWnd::OverviewRow() const
 {
 	CRect r;
 	GetClientRect(r);
-	r.top = std::max(r.top, r.bottom - S(30));
+	r.top = std::max(r.top, r.bottom - (m_overviewShown ? S(30) : 0));
 	return r;
+}
+
+
+// Слева, под названиями дорожек, — подпись.
+CRect CTimelineWnd::Overview() const
+{
+	CRect r = OverviewRow();
+	if(r.Width() > 3 * HeaderWidth())
+		r.left += HeaderWidth();
+	return r;
+}
+
+
+void CTimelineWnd::OverviewMenu(CPoint point)
+{
+	CMenu menu;
+	menu.CreatePopupMenu();
+	menu.AppendMenu(MF_STRING, 1, _T("Show &Everything\tZ"));
+	menu.AppendMenu(MF_STRING, 2, _T("&Hide This Strip"));
+	const CPoint at = ScreenPos(point);
+	switch(menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this))
+	{
+	case 1: ZoomToFit(false); break;
+	case 2:
+		TrackerSettings::Instance().timelineOverview = false;
+		Invalidate(FALSE);
+		break;
+	}
 }
 
 
@@ -162,10 +192,14 @@ void CTimelineWnd::DragOverview(CPoint point)
 
 void CTimelineWnd::DrawOverview(CDC &dc)
 {
-	const CRect all = Overview();
-	Clip clip(dc, all);
-	dc.FillSolidRect(all, Panel);
-	dc.FillSolidRect(all.left, all.top, all.Width(), 1, Line);
+	const CRect row = OverviewRow(), all = Overview();
+	if(row.IsRectEmpty())
+		return;
+	Clip clip(dc, row);
+	dc.FillSolidRect(row, Panel);
+	dc.FillSolidRect(row.left, row.top, row.Width(), 1, Line);
+	if(all.left > row.left)
+		DrawName(dc, Lang::Tr(_T("Whole song")), CRect(row.left + S(8), row.top, all.left - S(8), row.bottom), Dim, DT_LEFT);
 	const auto &data = Data();
 	const int first = Free() ? 0 : 1, rows = std::max(first + static_cast<int>(data.tracks.size()), 1);
 	const int top = all.top + S(5), height = std::max(1, static_cast<int>(all.Height()) - S(10));

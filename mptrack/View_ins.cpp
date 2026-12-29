@@ -22,6 +22,7 @@
 #include "InputHandler.h"
 #include "Lang.h"
 #include "Mainfrm.h"
+#include "MouseConfigDlg.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
 #include "MPTrackUtil.h"
@@ -2648,15 +2649,21 @@ bool CViewInstrument::CanMovePoint(uint32 envPoint, int step)
 // cppcheck-suppress duplInheritedMember
 BOOL CViewInstrument::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 {
-	// Ctrl + mouse wheel: envelope zoom.
-	if(nFlags == MK_CONTROL)
+	const auto action = Wheel::Get(Wheel::Place::Envelopes, nFlags);
+	if(action == Wheel::Action::Vertical)
+		return CModScrollView::OnMouseWheel(0, zDelta, pt);
+	const int steps = WheelSteps(zDelta);
+	if(action == Wheel::Action::Zoom && steps)
 	{
 		// Speed up zoom scrolling by some factor (might need some tuning).
 		const float speedUpFactor = std::max(1.0f, m_zoom * 7.0f / ENV_MAX_ZOOM);
-		EnvSetZoom(m_zoom + speedUpFactor * (zDelta / WHEEL_DELTA));
+		EnvSetZoom(m_zoom + speedUpFactor * steps);
+	} else if(action == Wheel::Action::Item)
+	{
+		for(int i = std::abs(steps); i > 0; i--)
+			steps > 0 ? OnPrevInstrument() : OnNextInstrument();
 	}
-
-	return CModScrollView::OnMouseWheel(nFlags, zDelta, pt);
+	return TRUE;
 }
 
 

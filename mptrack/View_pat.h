@@ -424,6 +424,7 @@ public:
 	std::optional<int> DrawDefaultVolume(const ModCommand &m) const;
 
 	void CursorJump(int distance, bool snap);
+	static int WheelLines();
 
 	void TempEnterNote(ModCommand::NOTE n, int vol = -1, bool fromMidi = false);
 	void TempStopNote(ModCommand::NOTE note, const bool fromMidi = false, bool chordMode = false);

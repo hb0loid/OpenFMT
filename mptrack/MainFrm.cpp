@@ -30,6 +30,7 @@
 #include "InputHandler.h"
 #include "IPCWindow.h"
 #include "KeyConfigDlg.h"
+#include "MouseConfigDlg.h"
 #include "Moddoc.h"
 #include "ModDocTemplate.h"
 #include "Mpdlgs.h"
@@ -308,6 +309,7 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 	m_hIcon = theApp.LoadIcon(IDR_MAINFRAME);
 
 	RecreateImageLists();
+	Wheel::Apply();
 
 	penDarkGray = ::CreatePen(PS_SOLID, 0, DarkUI::Color(COLOR_BTNSHADOW));
 	penGray99 = ::CreatePen(PS_SOLID, 0, RGB(0x99, 0x99, 0x99));
@@ -2472,6 +2474,7 @@ void CMainFrame::OnViewOptions()
 		COptionsSoundcard sounddlg{TrackerSettings::Instance().m_SoundDeviceIdentifier};
 		COptionsSampleEditor smpeditor;
 		COptionsKeyboard keyboard;
+		COptionsMouse mouse;
 		COptionsColors colors;
 		COptionsMixer mixerdlg;
 #if !defined(NO_REVERB) || !defined(NO_DSP) || !defined(NO_EQ) || !defined(NO_AGC)
@@ -2494,6 +2497,7 @@ void CMainFrame::OnViewOptions()
 #endif
 	dlg.AddPage(&pages->smpeditor);
 	dlg.AddPage(&pages->keyboard);
+	dlg.AddPage(&pages->mouse);
 	dlg.AddPage(&pages->colors);
 	dlg.AddPage(&pages->mididlg);
 	dlg.AddPage(&pages->pathsdlg);

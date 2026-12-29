@@ -799,6 +799,10 @@ protected:
 	void FollowTimelineNotes();
 	void ProcessTimelineNotes(double now, double next, bool jumped);
 	void UpdateTimelineNote(Timeline::Voice &voice, double now);
+	void ResumeTimelineNote(const Timeline::Clip &clip, size_t index, double start, double end, double now, double step);
+	double TimelineTickFrames(double beat);
+	void SetTimelineLfo(CHANNELINDEX nChn, Timeline::TargetType type, double value);
+	void ApplyTimelineVoiceGraphs(bool lfoOnly);
 	std::array<bool, MAX_MIXPLUGINS> m_timelineBent{};  // колесо высоты плагина стоит не в центре
 	void TimelineNoteOff(const Timeline::Voice &voice);
 	CHANNELINDEX TimelineChannel();
@@ -1437,6 +1441,7 @@ protected:
 	void IncrementEnvelopePositions(ModChannel &chn) const;
 
 	void ProcessInstrumentFade(ModChannel &chn, int &vol) const;
+	bool WrapSamplePosition(ModChannel &chn, SamplePosition &inc) const;
 
 	static void ProcessPitchPanSeparation(int32 &pan, int note, const ModInstrument &instr);
 	void ProcessPanbrello(ModChannel &chn) const;

@@ -177,6 +177,7 @@
 #define IDD_WECLOME                     539
 #define IDD_TEMPO_SWING                 540
 #define IDD_OPTIONS_WINE                541
+#define IDD_OPTIONS_MOUSE               556
 #define IDD_MODIFIEDSAMPLES             542
 #define IDC_BUTTON1                     1001
 #define IDC_BUTTON2                     1002
@@ -1439,7 +1440,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
-#define _APS_NEXT_RESOURCE_VALUE        556
+#define _APS_NEXT_RESOURCE_VALUE        557
 #define _APS_NEXT_COMMAND_VALUE         44695
 #define _APS_NEXT_CONTROL_VALUE         2674
 #define _APS_NEXT_SYMED_VALUE           901

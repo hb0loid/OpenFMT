@@ -1083,6 +1083,9 @@ static short RoundMouseWheelToWholeStep(int value, int &accum)
 }
 
 
+int CModScrollView::WheelSteps(int delta) { return RoundMouseWheelToWholeStep(delta, m_wheelRest) / WHEEL_DELTA; }
+
+
 BOOL CModScrollView::OnMouseWheel(UINT fFlags, short zDelta, CPoint point)
 {
 	// we don't handle anything but scrolling just now

@@ -138,6 +138,7 @@ public:
 	void OPLChannelParam(CHANNELINDEX c, uint8 what, uint8 value);
 	void FMExtOperatorDecay(CHANNELINDEX c, uint8 op, uint8 rate, bool second);
 	void FMLfoDepth(CHANNELINDEX c, uint8 depth);
+	void FMInstrumentLfo(CHANNELINDEX c, uint8 what, uint16 value);  // what: 0 — вибрато, 1 — тремоло, 2 — скорость; глубины только у OFM8
 	void FMLfoSpeed(uint8 speed);
 	// Частота LFO YM2151 (LFRQ); 0 держит LFO в сбросе, как 1700 у Furnace.
 	void FMOpmLfo(uint8 rate);
@@ -150,7 +151,7 @@ public:
 	// Нота канала, только что нажатая после перемотки, звучит уже frames выходных отсчётов
 	// и ticks тиков: макросы, огибающие и фазы голоса встают на свои места сразу, без
 	// расчёта звука.
-	void SkipAhead(CHANNELINDEX c, uint32 milliHertz, bool beatingOscillators, uint64 frames, uint32 ticks);
+	void SkipAhead(CHANNELINDEX c, uint32 milliHertz, bool beatingOscillators, uint64 frames, uint32 ticks, bool more = false);
 	static uint32 FMLfoAdvance(uint32 counter, uint8 speed, double seconds);
 	bool HasChipVoiceOverflow() const;
 	// Громкость операторов голоса OFM8 на канале, см. OFM8::GetActivity.

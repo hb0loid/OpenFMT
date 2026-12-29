@@ -80,7 +80,7 @@ protected:
 	CEdit m_eFind;
 	CEdit m_eChordWaitTime;
 	CButton m_restoreDefaultButton;
-	HICON m_infoIcon = nullptr, m_warnIcon = nullptr;
+	HICON m_warnIcon = nullptr;
 	
 	CString m_lastWarning;
 	std::vector<CommandCategory> commandCategories;

@@ -214,7 +214,7 @@ int WheelRows(Win &win, WPARAM wParam, int perNotch)
 		rest = 0;
 	}
 	UINT lines = 3;
-	::SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+	QS_SystemParametersInfo(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
 	if(lines == WHEEL_PAGESCROLL)
 		lines = 10;
 	rest += GET_WHEEL_DELTA_WPARAM(wParam) * static_cast<int>(lines) * perNotch;

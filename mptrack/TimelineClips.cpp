@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <tuple>
 #include <utility>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -1047,6 +1048,166 @@ void CTimelineWnd::GlueClips()
 	for(size_t i = Data().clips.size() - glued.size(); i < Data().clips.size(); i++)
 		m_clips.insert(i);
 	if(glued.size() == 1)
+		SelectClip(static_cast<int>(Data().clips.size()) - 1);
+	Redraw();
+}
+
+
+// Сегменты с нотами из выделенных: хотя бы два.
+bool CTimelineWnd::CanMerge() const
+{
+	return std::count_if(m_clips.begin(), m_clips.end(), [&](size_t i) { return !Data().clips[i].mute && Data().parts[Data().clips[i].part].target.type == Timeline::TargetType::Notes; }) > 1;
+}
+
+
+// Выделенные сегменты с нотами, на одной дорожке или на нескольких, становятся одним. Звучат ноты как раньше: громкость и панорама
+// их дорожек переходят в сами ноты, повторы партии разворачиваются, а голоса, которые шли порознь, остаются порознь и внутри сегмента.
+void CTimelineWnd::MergeClips()
+{
+	if(!CanMerge() || !EnsureFormat())
+		return;
+	const auto &data = Data();
+	std::vector<size_t> sources;
+	for(size_t i : m_clips)
+		if(!data.clips[i].mute && data.parts[data.clips[i].part].target.type == Timeline::TargetType::Notes)
+			sources.push_back(i);
+	std::sort(sources.begin(), sources.end(), [&](size_t a, size_t b) { return std::pair{data.clips[a].start, data.clips[a].track} < std::pair{data.clips[b].start, data.clips[b].track}; });
+	// Дорожка — самая громкая из них: ноты с остальных становятся тише, а сделать их громче было бы нечем. Среди равных — верхняя.
+	uint16 track = data.clips[sources.front()].track;
+	for(size_t i : sources)
+	{
+		const uint16 t = data.clips[i].track;
+		if(const float a = data.Gain(t).first, b = data.Gain(track).first; a > b || (a == b && t < track))
+			track = t;
+	}
+	const auto gain = data.Gain(track);
+
+	// Между частями мог остаться невыделенный сегмент: через него не перешагиваем.
+	std::vector<std::vector<size_t>> runs;
+	int32 end = 0;
+	for(size_t i : sources)
+	{
+		const auto &clip = data.clips[i];
+		const bool blocked = !runs.empty() && std::any_of(data.clips.begin(), data.clips.end(), [&](const auto &c)
+			{ return c.track == track && !m_clips.count(&c - data.clips.data()) && c.start >= end && c.start < clip.start; });
+		if(runs.empty() || blocked)
+		{
+			runs.emplace_back();
+			end = 0;
+		}
+		runs.back().push_back(i);
+		end = std::max(end, clip.start + clip.length);
+	}
+
+	struct Merged { Timeline::Part part; Timeline::Clip clip; };
+	std::vector<Merged> merged;
+	std::set<size_t> replaced;
+	for(const auto &run : runs)
+	{
+		if(run.size() < 2)
+			continue;
+		Merged m;
+		const auto &first = data.clips[run.front()];
+		m.clip.track = track;
+		m.clip.start = first.start;
+		m.part.name = data.parts[first.part].name;
+		int32 last = 0;
+		bool sameName = true, drums = true;
+		std::vector<std::pair<Timeline::Note, INSTRUMENTINDEX>> notes;
+		std::map<INSTRUMENTINDEX, size_t> uses;
+		// Голос — это дорожка, её слой, если сегменты на ней наложены, и голос внутри партии.
+		std::map<std::tuple<uint16, size_t, uint8>, size_t> lines;
+		std::map<uint16, std::vector<int32>> layers;
+		std::vector<size_t> lineOf;
+		for(size_t i : run)
+		{
+			const auto &clip = data.clips[i];
+			const auto &part = data.parts[clip.part];
+			const int32 clipEnd = clip.start + clip.length;
+			last = std::max(last, clipEnd);
+			sameName &= part.name == m.part.name;
+			drums &= !part.drums.empty();
+			for(const auto &row : part.drums)
+				if(std::find(m.part.drums.begin(), m.part.drums.end(), row) == m.part.drums.end())
+					m.part.drums.push_back(row);
+			auto &ends = layers[clip.track];
+			size_t layer = 0;
+			while(layer < ends.size() && ends[layer] > clip.start)
+				layer++;
+			if(layer == ends.size())
+				ends.push_back(0);
+			ends[layer] = clipEnd;
+			const auto own = data.Gain(clip.track);
+			const float level = gain.first > 0 ? own.first / gain.first : 1.0f, pan = own.second - gain.second;
+			for(int64 base = static_cast<int64>(clip.start) - clip.offset; base < clipEnd; base += part.length)
+			{
+				for(size_t n = 0; n < part.notes.size() && part.notes[n].start < part.length; n++)
+				{
+					auto note = part.notes[n];
+					const int64 start = base + note.start;
+					if(start < clip.start || start >= clipEnd)
+						continue;
+					if(notes.size() >= Timeline::MaxNotes)
+						return;
+					// Раньше слайду ехать было не от чего, а теперь слева окажется нота соседнего сегмента.
+					if(note.slide != Timeline::Slide::None)
+						if(const int previous = part.Previous(n); previous < 0 || base + part.notes[previous].start < clip.start)
+							note.slide = Timeline::Slide::None;
+					note.length = static_cast<int32>(std::min<int64>(note.length, clipEnd - start));
+					note.start = static_cast<int32>(start - m.clip.start);
+					if(level != 1.0f)
+						note.volume = static_cast<uint8>(std::clamp(static_cast<int>(std::lround(note.volume * level)), note.volume ? 1 : 0, static_cast<int>(Timeline::MaxVolume)));
+					if(pan != 0.0f)
+					{
+						note.pan = static_cast<int8>(std::clamp(static_cast<int>(std::lround(note.pan + pan * 64)), -64, 64));
+						for(auto &command : note.commands)
+							if(command.command == CMD_PANNING8)
+								command.param = static_cast<uint16>(std::clamp(static_cast<int>(std::lround(command.param + pan * 128)), 0, 255));
+					}
+					const auto instr = part.InstrumentOf(note);
+					uses[instr]++;
+					lineOf.push_back(lines.emplace(std::tuple{clip.track, layer, note.line}, lines.size()).first->second);
+					notes.emplace_back(std::move(note), instr);
+				}
+			}
+		}
+		if(!sameName)
+			m.part.name.clear();
+		if(!drums)
+			m.part.drums.clear();
+		m.part.instrument = uses.empty() ? data.parts[first.part].instrument : std::max_element(uses.begin(), uses.end(), [](const auto &a, const auto &b) { return a.second < b.second; })->first;
+		for(size_t n = 0; n < notes.size(); n++)
+		{
+			auto &[note, instr] = notes[n];
+			note.instrument = instr == m.part.instrument ? INSTRUMENTINDEX(0) : instr;
+			note.line = lines.size() > 1 ? static_cast<uint8>(1 + lineOf[n] % 255) : uint8(0);
+			m.part.notes.push_back(std::move(note));
+		}
+		m.clip.length = m.part.length = last - m.clip.start;
+		merged.push_back(std::move(m));
+		replaced.insert(run.begin(), run.end());
+	}
+	if(merged.empty())
+		return;
+	m_clips.clear();
+	ClearSelection();
+	m_current = -1;
+	Change([&](Timeline::Data &d)
+	{
+		if(d.parts.size() + merged.size() > Timeline::MaxParts)
+			return;
+		for(auto it = replaced.rbegin(); it != replaced.rend(); ++it)
+			d.clips.erase(d.clips.begin() + *it);
+		for(auto &m : merged)
+		{
+			m.clip.part = static_cast<uint16>(d.parts.size());
+			d.clips.push_back(m.clip);
+			d.parts.push_back(std::move(m.part));
+		}
+	});
+	for(size_t i = Data().clips.size() - merged.size(); i < Data().clips.size(); i++)
+		m_clips.insert(i);
+	if(merged.size() == 1)
 		SelectClip(static_cast<int>(Data().clips.size()) - 1);
 	Redraw();
 }

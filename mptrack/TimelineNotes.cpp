@@ -13,6 +13,7 @@
 #include "InputHandler.h"
 #include "Lang.h"
 #include "Mainfrm.h"
+#include "MouseConfigDlg.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
 #include "Reporting.h"
@@ -351,7 +352,7 @@ void CTimelineWnd::DrawTools(CDC &dc)
 	else if(m_keys)
 		DrawText(dc, _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), hint, Dim, DT_RIGHT);
 	else if(Full())
-		DrawHint(dc, _T("Esc: back to the tracks.  Ctrl+wheel: up and down.  Shift+wheel: sideways.  Wheel: zoom."), hint, Dim);
+		DrawHint(dc, Lang::Tr(_T("Esc: back to the tracks.")) + _T("  ") + Wheel::Describe(Wheel::Place::Notes), hint, Dim);
 	else
 		DrawHint(dc, _T("Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu."), hint, Dim);
 }
@@ -1236,19 +1237,6 @@ const TCHAR *CTimelineWnd::LaneName(Lane lane)
 }
 
 
-void CTimelineWnd::LaneMenu()
-{
-	CMenu menu;
-	menu.CreatePopupMenu();
-	for(int i = 0; i < static_cast<int>(Lane::Count); i++)
-		menu.AppendMenu(MF_STRING | (i == static_cast<int>(m_lane) ? MF_CHECKED : 0), i + 1, LaneName(static_cast<Lane>(i)));
-	const CPoint at = ScreenPos(CPoint(EditorLeft(), VolumeArea().top));
-	if(const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN, at.x, at.y, this); id)
-		m_lane = static_cast<Lane>(id - 1);
-	Redraw();
-}
-
-
 void CTimelineWnd::DragLane(CPoint point)
 {
 	const CRect area = VolumeArea();
@@ -1709,7 +1697,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		dc.FillSolidRect(lane, RGB(26, 28, 33));
 		dc.FillSolidRect(lane.left, lane.top, lane.Width(), 1, Bar);
 		DrawTimeGrid(dc, area, lane.bottom);
-		if(m_lane == Lane::Pan || m_lane == Lane::Fine)
+		if(!IsLaneGraph() && (m_lane == Lane::Pan || m_lane == Lane::Fine))
 			dc.FillSolidRect(lane.left, lane.bottom - (lane.Height() - S(6)) / 2, lane.Width(), 1, Bar);
 	}
 	// Ноты других сегментов, звучащие в это же время.
@@ -1831,6 +1819,10 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			}
 		}
 	}
+	if(IsLaneGraph())
+	{
+		DrawLane(dc, lane);
+	} else
 	{
 		Clip clip(dc, lane);
 		const int height = lane.Height() - S(6), middle = lane.bottom - height / 2;
@@ -1854,8 +1846,22 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	dc.FillSolidRect(CRect(left, lane.top, keys, lane.bottom), Panel);
 	const CRect name(left + S(2), lane.top + S(3), keys - S(2), lane.top + S(21));
 	Fill(dc, name, Button);
-	DrawText(dc, LaneName(m_lane), CRect(name.left + S(3), name.top, name.right - S(2), name.bottom), Text);
-	if(!m_notes.empty() && lane.Height() > S(40))
+	const CString shown = IsLaneGraph() ? TargetParamName(LaneTarget()) : Lang::Tr(CString(LaneName(m_lane)));
+	DrawName(dc, shown, CRect(name.left + S(3), name.top, name.right - S(11), name.bottom), Text);
+	for(int i = 0; i < S(4); i++)
+		dc.FillSolidRect(name.right - S(10) + i, name.CenterPoint().y - S(2) + i, S(8) - i * 2, 1, Text);
+	// За верхний край полосу тянут.
+	dc.FillSolidRect(CRect(left, lane.top, lane.right, lane.top + S(2)), Bar);
+	for(int i = -2; i <= 2; i++)
+		dc.FillSolidRect(CRect(CPoint((lane.left + lane.right) / 2 + i * S(6) - S(1), lane.top - S(1)), CSize(S(3), S(3))), m_drag == Drag::LaneSplit ? White : Dim);
+	if(IsLaneGraph())
+	{
+		if(const CRect draw = LaneDrawButton(); !draw.IsRectEmpty())
+		{
+			Fill(dc, draw, m_drawMode ? ButtonOn : Button);
+			DrawText(dc, _T("Draw"), draw, Text, DT_CENTER);
+		}
+	} else if(!m_notes.empty() && lane.Height() > S(40))
 		DrawText(dc, LaneText(m_notes.front()), CRect(left, lane.top + S(22), keys - S(4), lane.top + S(40)), Dim, DT_RIGHT);
 	dc.FillSolidRect(CRect(left, ruler.top, keys, ruler.bottom), Panel);
 	if(m_drag == Drag::Bend || (m_drag == Drag::BendDraw && m_bendNote >= 0))

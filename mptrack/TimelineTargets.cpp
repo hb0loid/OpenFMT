@@ -308,9 +308,11 @@ bool CTimelineWnd::TargetExists(const Timeline::Target &target) const
 		const int count = sndFile.GetNumInstruments() ? sndFile.GetNumInstruments() : sndFile.GetNumSamples();
 		if(target.index < 1 || target.index > count)
 			return false;
-		if(target.type != TargetType::FMLevel)
+		if(target.type != TargetType::FMLevel && !target.IsLfo())
 			return true;
 		const auto *sample = TargetSample(target.index);
+		if(target.IsLfo())
+			return sample && Timeline::FMLfoOf(*sample, target.type).value >= 0;
 		return sample && Timeline::FMLevel(*sample, target.param) >= 0;
 	}
 	return false;
@@ -363,6 +365,9 @@ CString CTimelineWnd::TargetParamName(const Timeline::Target &target) const
 	case TargetType::InstrumentCutoff: return Lang::Tr(_T("Filter Cutoff"));
 	case TargetType::InstrumentResonance: return Lang::Tr(_T("Filter Resonance"));
 	case TargetType::PluginMix: return Lang::Tr(_T("Dry / Wet"));
+	case TargetType::FMVibrato: return Lang::Tr(_T("Vibrato (LFO)"));
+	case TargetType::FMTremolo: return Lang::Tr(_T("Tremolo (LFO)"));
+	case TargetType::FMLfoSpeed: return Lang::Tr(_T("LFO Speed"));
 	case TargetType::FMLevel: return Lang::Tr(MPT_CFORMAT("Operator {} Level")(target.param + 1));
 	case TargetType::PluginParam:
 		{
@@ -425,6 +430,9 @@ bool CTimelineWnd::ChooseTarget(Timeline::Target &target, int track)
 			for(uint32 op = 0; sample && op < 8; op++)
 				if(const Timeline::Target level{TargetType::FMLevel, index, op}; TargetExists(level))
 					targets.push_back(level);
+			for(const auto type : {TargetType::FMVibrato, TargetType::FMTremolo, TargetType::FMLfoSpeed})
+				if(const Timeline::Target lfo{type, index}; TargetExists(lfo))
+					targets.push_back(lfo);
 			add(Group::Instruments, targets);
 		}
 		for(PLUGINDEX i = 0; i < MAX_MIXPLUGINS; i++)

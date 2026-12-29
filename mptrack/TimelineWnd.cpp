@@ -16,6 +16,7 @@
 #include "HighDPISupport.h"
 #include "LongMenu.h"
 #include "Mainfrm.h"
+#include "MouseConfigDlg.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
 #include "Reporting.h"
@@ -137,6 +138,7 @@ int CTimelineWnd::OnCreate(LPCREATESTRUCT cs)
 	if(DarkUI::Enabled())
 		SetWindowTheme(m_hWnd, L"DarkMode_Explorer", nullptr);  // полоса прокрутки
 	DragAcceptFiles();
+	m_laneHeight = std::clamp(static_cast<int>(TrackerSettings::Instance().timelineLaneHeight), 24, 2000);
 	m_search.CreateEx(0, _T("EDIT"), nullptr, WS_CHILD | WS_BORDER | WS_CLIPSIBLINGS | ES_AUTOHSCROLL, CRect(0, 0, 10, 10), this, 0x51);
 	m_search.SetFont(CFont::FromHandle(CMainFrame::GetGUIFont()));
 	m_search.SetCueBanner(Lang::Tr(_T("Search")), TRUE);
@@ -354,7 +356,7 @@ CRect CTimelineWnd::Client() const
 {
 	CRect r;
 	GetClientRect(r);
-	r.bottom = Overview().top;
+	r.bottom = OverviewRow().top;
 	return r;
 }
 
@@ -375,7 +377,7 @@ CRect CTimelineWnd::Tracks() const { CRect r = PatternTrack(); r.top = r.bottom;
 CRect CTimelineWnd::EditorBar() const { CRect r = Client(); r.top = Splitter().bottom; r.bottom = r.top + S(30); r.left += EditorLeft(); return r; }
 CRect CTimelineWnd::InstrumentButton() const { CRect r = EditorBar(); r.DeflateRect(S(6), S(3)); r.left += S(32); r.right = std::min<int>(r.right, r.left + S(200)); return r; }
 CRect CTimelineWnd::NoteRuler() const { CRect r = EditorBar(); r.top = r.bottom; r.bottom = r.top + S(20); r.left += KeysWidth(); return r; }
-CRect CTimelineWnd::VolumeArea() const { CRect r = Client(); r.left += EditorLeft() + KeysWidth(); r.top = std::max<int>(NoteRuler().bottom + S(20), r.bottom - S(66)); return r; }
+CRect CTimelineWnd::VolumeArea() const { CRect r = Client(); r.left += EditorLeft() + KeysWidth(); r.top = std::max<int>(NoteRuler().bottom + S(40), r.bottom - S(m_laneHeight)); return r; }
 CRect CTimelineWnd::NoteArea() const { CRect r = NoteRuler(); r.top = r.bottom; r.bottom = VolumeArea().top; return r; }
 
 int CTimelineWnd::BeatX(double beat) const { return static_cast<int>(std::clamp(std::floor(beat * m_pxPerBeat) + Ruler().left - m_scrollX, -1e8, 1e8)); }
@@ -626,12 +628,25 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 		m_doc.GetSoundFile().SwapTimeline(from.back());
 	}
 	from.pop_back();
-	// Сегменты на своих местах — выделение остаётся.
-	if(Data().clips.size() != to.back().clips.size())
-		m_clips.clear();
+	// Сегменты на своих местах — выделение остаётся. Иначе номера сдвинулись: открытый сегмент ищется
+	// по месту в песне.
 	ClearSelection();
-	if(m_current >= static_cast<int>(Data().clips.size()))
+	if(const auto &before = to.back().clips; Data().clips.size() != before.size())
+	{
+		m_clips.clear();
+		const int old = std::exchange(m_current, -1);
+		if(old >= 0 && old < static_cast<int>(before.size()))
+		{
+			for(size_t i = 0; i < Data().clips.size() && m_current < 0; i++)
+				if(Data().clips[i].track == before[old].track && Data().clips[i].start == before[old].start)
+					m_current = static_cast<int>(i);
+		}
+		if(m_current >= 0)
+			m_clips.insert(m_current);
+	} else if(m_current >= static_cast<int>(Data().clips.size()))
+	{
 		m_current = -1;
+	}
 	m_doc.SetModified();
 	SongChanged();
 	RestoreOrder(was);
@@ -1603,6 +1618,11 @@ void CTimelineWnd::OnPaint()
 {
 	struct FrameDone { std::atomic<bool> &pending; ~FrameDone() { pending = false; } } frameDone{m_framePending};
 	CPaintDC dc(this);
+	if(const bool shown = TrackerSettings::Instance().timelineOverview; shown != m_overviewShown)
+	{
+		m_overviewShown = shown;
+		ClampScroll();
+	}
 	const CRect client = Client();
 	CRect whole;
 	GetClientRect(whole);
@@ -1694,7 +1714,7 @@ void CTimelineWnd::OnPaint()
 	{
 		CRect r(m_dragFrom, m_dragTo);
 		r.NormalizeRect();
-		r.IntersectRect(r, m_drag == Drag::ClipSelect ? tracks : m_drag == Drag::PointSelect ? GraphArea() : NoteArea());
+		r.IntersectRect(r, m_drag == Drag::ClipSelect ? tracks : m_drag == Drag::PointSelect ? (m_laneDrag ? VolumeArea() : GraphArea()) : NoteArea());
 		if(!r.IsRectEmpty())
 			Frame(mem, r, RGB(220, 220, 230));
 	}
@@ -2248,7 +2268,7 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	ScreenToClient(&point);
 	FinishRename(true);
 	const bool overview = Overview().PtInRect(point), editor = point.y >= Splitter().bottom && !overview;
-	const double steps = delta / static_cast<double>(WHEEL_DELTA);
+	const double steps = delta * Wheel::TimelineSpeed() / WHEEL_DELTA;
 	if(overview)
 	{
 		m_scrollX -= static_cast<int>(steps * S(80));
@@ -2258,7 +2278,7 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	}
 	if(m_palette && Palette().PtInRect(point))
 	{
-		m_paletteScroll -= static_cast<int>(steps * PaletteRow() * 3);
+		m_paletteScroll -= static_cast<int>(delta * PaletteRow() * 3 / WHEEL_DELTA);
 		PlacePalette();
 		Redraw();
 		return TRUE;
@@ -2274,14 +2294,27 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		return TRUE;
 	}
 	const bool rulers = Ruler().PtInRect(point) || Marks().PtInRect(point) || NoteRuler().PtInRect(point);
-	if(Key(VK_MENU) && !(flags & (MK_CONTROL | MK_SHIFT)) && !rulers)
+	const auto place = editor ? Wheel::Place::Notes : Wheel::Place::Tracks;
+	auto action = Wheel::Get(place, flags);
+	using Do = Wheel::Action;
+	if(action == Do::Nothing)
+		return TRUE;
+	// Над названиями дорожек и клавишами масштабировать нечего, там масштаб
+	// заменяет прокрутка; над линейками, наоборот, нечего прокручивать.
+	const bool names = point.x < (editor ? NoteRuler().left : Ruler().left);
+	if(rulers)
+		action = Do::Zoom;
+	else if(names && (action == Do::Zoom || action == Do::Transpose))
+		action = Do::Vertical;
+	else if(action == Do::Transpose && !CanTranspose(editor))
+		action = Wheel::Get(place, Wheel::Ctrl);  // двигать нечего
+	if(action == Do::Vertical && editor && !HasRows())
+		action = Do::Zoom;
+	if(action == Do::Height)
 		return ZoomHeight(editor, point.y, steps), TRUE;
 	m_followNotes &= !editor;
-	// Простое колесо меняет масштаб, с Ctrl листает вверх и вниз. Над названиями
-	// дорожек и клавишами масштабировать нечего, там оно листает и без Ctrl.
-	const bool names = point.x < (editor ? NoteRuler().left : Ruler().left);
-	// Ctrl+Shift меняет высоту выделенных нот или сегментов.
-	if((flags & MK_CONTROL) && (flags & MK_SHIFT) && !names && !rulers && CanTranspose(editor))
+	// Высота выделенных нот или сегментов.
+	if(action == Do::Transpose && CanTranspose(editor))
 	{
 		if(m_drag != Drag::None)
 			return TRUE;
@@ -2295,15 +2328,17 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		}
 		return TRUE;
 	}
-	const bool scrolls = ((flags & MK_CONTROL) || names) && (!editor || HasRows());
-	if(rulers || (!scrolls && !(flags & MK_SHIFT)))
+	if(action == Do::Zoom)
 		return ZoomTime(editor, std::max<int>(point.x, editor ? NoteRuler().left : Ruler().left), steps), TRUE;
-	if(flags & MK_SHIFT)
+	if(action == Do::Horizontal)
 	{
 		if(editor)
 			m_noteScrollX = std::max(0, m_noteScrollX - static_cast<int>(steps * S(80)));
 		else
 			m_scrollX -= static_cast<int>(steps * S(80)), m_follow = false;
+	} else if(action != Do::Vertical)
+	{
+		return TRUE;
 	} else if(editor)
 	{
 		m_noteScrollY -= static_cast<int>(steps * KeyHeight() * 3);
@@ -2544,39 +2579,7 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			return EditRange();
 		if(!GraphArea().PtInRect(point))
 			return;
-		const int at = PointAt(point);
-		if(ctrl)
-		{
-			if(!shift)
-				m_points.clear();
-			StartDrag(Drag::PointSelect, point);
-			return Redraw();
-		}
-		if(m_drawMode)
-		{
-			if(!EnsureFormat())
-				return;
-			m_points.clear();
-			m_stroke.clear();
-			StartDrag(Drag::PointDraw, point);
-			return DrawPoints(point);
-		}
-		if(at >= 0)
-		{
-			if(!m_points.count(at))
-				m_points = {static_cast<size_t>(at)};
-			m_dragPoint = at;
-			StartDrag(Drag::PointMove, point);
-			return Redraw();
-		}
-		if(const int curve = CurveAt(point); curve >= 0)
-		{
-			m_points.clear();
-			m_dragPoint = curve;
-			StartDrag(Drag::PointCurve, point);
-			return Redraw();
-		}
-		return AddPoint(point);
+		return ClickGraph(point, ctrl, shift);
 	}
 	if(part->IsAudio())
 	{
@@ -2623,15 +2626,25 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		PreviewRow(RowAt(point.y));
 		return Redraw();
 	}
+	if(LaneSplitter().PtInRect(point))
+		return StartDrag(Drag::LaneSplit, point);
 	if(const CRect lane = VolumeArea(); point.x >= EditorLeft() && point.x < lane.left && point.y >= lane.top)
-		return LaneMenu();
+	{
+		if(!LaneDrawButton().PtInRect(point))
+			return LaneMenu();
+		m_drawMode = !m_drawMode;
+		return Redraw();
+	}
 	if(VolumeArea().PtInRect(point))
 	{
+		if(IsLaneGraph())
+			return ClickLane(flags, point, false);
 		StartDrag(Drag::Volume, point);
 		return OnMouseMove(flags, point);
 	}
 	if(!area.PtInRect(point))
 		return;
+	m_lanePoints.clear();
 	if(ctrl)
 	{
 		ClearSelection();
@@ -2733,6 +2746,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		return;
 	}
 	m_dragTo = point;
+	const LaneScope lane(*this, m_laneDrag);
 	const int32 bar = Round(BeatsPerBar() * Beat, 1);
 	const auto currentPart = [&](Timeline::Data &data) -> uint16 { return data.clips[m_currentBefore].part; };
 	switch(m_drag)
@@ -2806,6 +2820,10 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		break;
 	case Drag::LaneReset:
 		DragLane(point);
+		break;
+	case Drag::LaneSplit:
+		m_laneHeight = std::clamp(static_cast<int>(Client().bottom - point.y) * 100 / std::max(1, S(100)), 24, 2000);
+		Redraw();
 		break;
 	case Drag::ClipSelect:
 		{
@@ -3109,6 +3127,10 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 	const Drag drag = std::exchange(m_drag, Drag::None);
 	ReleaseCapture();
 	PreviewOff();
+	if(m_laneDrag)
+		return FinishLane(drag);
+	if(drag == Drag::LaneSplit)
+		TrackerSettings::Instance().timelineLaneHeight = m_laneHeight = LaneHeight();
 	if(drag == Drag::PointDraw)
 		FinishDrawing();
 	if(drag == Drag::TrackVolume || drag == Drag::TrackPan)
@@ -3147,7 +3169,11 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 // Мышь отобрали посреди действия (Alt+Tab, окно сообщения): оно завершается как есть.
 void CTimelineWnd::OnCaptureChanged(CWnd *wnd)
 {
-	if(wnd != this && m_drag != Drag::None)
+	if(wnd != this && m_drag != Drag::None && m_laneDrag)
+	{
+		const Drag drag = std::exchange(m_drag, Drag::None);
+		FinishLane(drag);
+	} else if(wnd != this && m_drag != Drag::None)
 	{
 		if(m_drag == Drag::PointDraw)
 			FinishDrawing();
@@ -3173,6 +3199,13 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 		return;
 	if(CurrentPart() && (Splitter().PtInRect(point) || NoteRuler().PtInRect(point)))
 		return ClickFull();
+	if(IsNotes() && LaneSplitter().PtInRect(point))
+	{
+		TrackerSettings::Instance().timelineLaneHeight = m_laneHeight = DefaultLaneHeight;
+		return Redraw();
+	}
+	if(IsLaneGraph() && VolumeArea().PtInRect(point) && !(flags & (MK_CONTROL | MK_SHIFT)) && EditLanePoint(point))
+		return;
 	if(ScrollRail(false).PtInRect(point) || ScrollRail(true).PtInRect(point))
 		return OnLButtonDown(flags, point);
 	int row;
@@ -3248,6 +3281,8 @@ void CTimelineWnd::OnRButtonDown(UINT flags, CPoint point)
 	}
 	if(m_drag == Drag::None && IsNotes() && VolumeArea().PtInRect(point))
 	{
+		if(IsLaneGraph())
+			return ClickLane(flags, point, true);
 		StartDrag(Drag::LaneReset, point);
 		return OnMouseMove(flags, point);
 	}
@@ -3264,14 +3299,18 @@ void CTimelineWnd::OnRButtonUp(UINT, CPoint point)
 {
 	if(m_drag == Drag::NoteErase || m_drag == Drag::PointErase || m_drag == Drag::BendErase || m_drag == Drag::LaneReset)
 	{
-		m_drag = Drag::None;
+		const Drag drag = std::exchange(m_drag, Drag::None);
 		ReleaseCapture();
+		if(m_laneDrag)
+			return FinishLane(drag);
 		FinishEdit();
 		return;
 	}
 	if(m_drag != Drag::None)
 		return;
 	const CRect tracks = Tracks();
+	if(OverviewRow().PtInRect(point))
+		return OverviewMenu(point);
 	if(m_palette && Palette().PtInRect(point))
 		return PaletteMenu(point);
 	if(const CRect area = NoteArea(); IsDrums() && point.x >= EditorLeft() && point.x < area.left && point.y >= area.top && point.y < std::min<int>(area.bottom, RowY(RowCount())))
@@ -3349,6 +3388,12 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 	} else if(const Drag loop = LoopAt(point); MarkerAt(point) != Drag::None || loop != Drag::None)
 	{
 		cursor = MarkerAt(point) == Drag::None && loop == Drag::LoopMove ? IDC_SIZEALL : IDC_SIZEWE;
+	} else if(IsNotes() && LaneSplitter().PtInRect(point))
+	{
+		cursor = IDC_SIZENS;
+	} else if(IsLaneGraph() && VolumeArea().PtInRect(point))
+	{
+		cursor = LaneCursor(point);
 	} else if(PitchMode() && IsNotes() && NoteArea().PtInRect(point))
 	{
 		cursor = !m_pitchDraw && BendPointAt(point).first >= 0 ? IDC_SIZEALL : IDC_CROSS;
@@ -3487,6 +3532,8 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	menu.AppendMenu(MF_STRING, 28, _T("Split All Tracks at Cursor\tShift+S"));
 	menu.AppendMenu(MF_STRING, 12, _T("Start at Cursor\t["));
 	menu.AppendMenu(MF_STRING, 13, _T("End at Cursor\t]"));
+	if(data.parts[partIndex].target.type == Timeline::TargetType::Notes)
+		menu.AppendMenu(MF_STRING | (CanMerge() ? 0 : MF_GRAYED), 45, _T("Merge into &One Segment\tJ"));
 	if(PartSample(data.parts[partIndex]))
 	{
 		CMenu split;
@@ -3558,6 +3605,7 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	case 23: SplitBySound(3); break;
 	case 24: AlignClips(); break;
 	case 25: GlueClips(); break;
+	case 45: MergeClips(); break;
 	case 26: TrimSamples(); break;
 	case 4:
 		{
@@ -3919,6 +3967,8 @@ bool CTimelineWnd::OnKey(UINT key)
 		Transpose(key == VK_ADD || key == VK_OEM_PLUS ? step : -step, !m_notes.empty());
 		return true;
 	}
+	if(!ctrl && LaneKey(key, shift))
+		return true;
 	if(ctrl)
 	{
 		switch(key)
@@ -3993,7 +4043,7 @@ bool CTimelineWnd::OnKey(UINT key)
 	case 'U': MuteClips(); return true;
 	case 'T': SelectTake(0, shift ? -1 : 1); return true;
 	case 'R': m_ripple = !m_ripple; Redraw(); return true;
-	case 'J': GlueClips(); return true;
+	case 'J': CanMerge() ? MergeClips() : GlueClips(); return true;
 	case 'S':
 		if(shift)
 		{
@@ -4144,7 +4194,7 @@ BOOL CTimelineWnd::PreTranslateMessage(MSG *msg)
 
 using Timeline::TargetType;
 
-CRect CTimelineWnd::GraphArea() const { CRect r = NoteArea(); r.bottom = VolumeArea().bottom; return r; }
+CRect CTimelineWnd::GraphArea() const { if(m_inLane) return VolumeArea(); CRect r = NoteArea(); r.bottom = VolumeArea().bottom; return r; }
 CRect CTimelineWnd::DrawButton() const { return GraphButton(0); }
 CRect CTimelineWnd::HoldButton() const { return GraphButton(1); }
 CRect CTimelineWnd::RangeButton() const { return GraphButton(2); }
@@ -4258,6 +4308,13 @@ float CTimelineWnd::TargetValue(const Timeline::Target &target) const
 	case TargetType::InstrumentPan: return 0.5f;
 	case TargetType::InstrumentCutoff: return (ins && ins->IsCutoffEnabled()) ? ins->GetCutoff() / 127.0f : 1.0f;
 	case TargetType::InstrumentResonance: return (ins && ins->IsResonanceEnabled()) ? ins->GetResonance() / 127.0f : 0.0f;
+	case TargetType::FMVibrato:
+	case TargetType::FMTremolo:
+	case TargetType::FMLfoSpeed:
+		if(const auto *sample = TargetSample(target.index); sample)
+			if(const auto lfo = Timeline::FMLfoOf(*sample, target.type); lfo.value >= 0)
+				return static_cast<float>(lfo.value / lfo.high);
+		return 0.0f;
 	case TargetType::FMLevel:
 		if(const auto *sample = TargetSample(target.index); sample)
 			return 1.0f - std::max(0, Timeline::FMLevel(*sample, target.param)) / static_cast<float>(Timeline::FMLevelRange(*sample));
@@ -4278,6 +4335,14 @@ CTimelineWnd::Scale CTimelineWnd::TargetScale(const Timeline::Part &part) const
 	case TargetType::InstrumentPan: return {-100, 100, _T("")};
 	case TargetType::InstrumentCutoff:
 	case TargetType::InstrumentResonance: return {0, 127, _T("")};
+	case TargetType::FMVibrato:
+	case TargetType::FMTremolo:
+	case TargetType::FMLfoSpeed:
+		{
+			const auto *sample = TargetSample(part.target.index);
+			const auto lfo = sample ? Timeline::FMLfoOf(*sample, part.target.type) : Timeline::FMLfoParam{};
+			return {0, lfo.value < 0 ? 100.0 : lfo.high, lfo.value < 0 || lfo.steps ? _T("") : part.target.type == TargetType::FMVibrato ? _T(" ct") : part.target.type == TargetType::FMTremolo ? _T(" dB") : _T(" Hz")};
+		}
 	case TargetType::FMLevel:
 		{
 			// Как в редакторе инструмента: ослабление, 0 — громче всего.
@@ -4303,12 +4368,12 @@ CString CTimelineWnd::ValueText(const Timeline::Part &part, float value) const
 			text = _T("Center");
 		return text;
 	}
-	text.Format(part.target.type == TargetType::Tempo || scale.unit == _T("%") ? _T("%.1f") : _T("%.0f"), shown);
+	text.Format(part.target.type == TargetType::Tempo || scale.unit == _T("%") || scale.unit == _T(" dB") || scale.unit == _T(" Hz") ? _T("%.1f") : _T("%.0f"), shown);
 	return text + scale.unit;
 }
 
 
-void CTimelineWnd::CreateGraph(int track, double beat, const Timeline::Target &target)
+Timeline::Part CTimelineWnd::NewGraph(const Timeline::Target &target) const
 {
 	Timeline::Part part;
 	part.target = target;
@@ -4323,6 +4388,13 @@ void CTimelineWnd::CreateGraph(int track, double beat, const Timeline::Target &t
 		point.value = std::clamp(static_cast<float>((tempo - part.low) / std::max(1.0f, part.high - part.low)), 0.0f, 1.0f);
 	}
 	part.points.push_back(point);
+	return part;
+}
+
+
+void CTimelineWnd::CreateGraph(int track, double beat, const Timeline::Target &target)
+{
+	const auto part = NewGraph(target);
 	Timeline::Clip clip;
 	clip.track = static_cast<uint16>(track);
 	clip.start = std::max(0, static_cast<int32>(std::floor(beat * Beat / SnapClip())) * SnapClip());
@@ -4352,6 +4424,44 @@ void CTimelineWnd::ChangeTarget()
 		return;
 	Change([&](Timeline::Data &data) { data.parts[index].target = target; });
 	SongChanged();
+}
+
+
+void CTimelineWnd::ClickGraph(CPoint point, bool ctrl, bool shift)
+{
+	const int at = PointAt(point);
+	if(ctrl)
+	{
+		if(!shift)
+			m_points.clear();
+		StartDrag(Drag::PointSelect, point);
+		return Redraw();
+	}
+	if(m_drawMode)
+	{
+		if(!EnsureFormat())
+			return;
+		m_points.clear();
+		m_stroke.clear();
+		StartDrag(Drag::PointDraw, point);
+		return DrawPoints(point);
+	}
+	if(at >= 0)
+	{
+		if(!m_points.count(at))
+			m_points = {static_cast<size_t>(at)};
+		m_dragPoint = at;
+		StartDrag(Drag::PointMove, point);
+		return Redraw();
+	}
+	if(const int curve = CurveAt(point); curve >= 0)
+	{
+		m_points.clear();
+		m_dragPoint = curve;
+		StartDrag(Drag::PointCurve, point);
+		return Redraw();
+	}
+	return AddPoint(point);
 }
 
 
@@ -4621,7 +4731,14 @@ void CTimelineWnd::EditPoint(size_t at)
 	m_points = {at};
 	Redraw();
 	CInputDlg dialog(this, text, low, high, std::round(now * 100) / 100);
-	if(dialog.DoModal() != IDOK || scale.low == scale.high)
+	// Пока открыт вопрос, окно рисуется само: оно должно видеть ноты, а не граф полосы.
+	const bool lane = m_inLane;
+	if(lane)
+		SwapLane();
+	const bool ok = dialog.DoModal() == IDOK;
+	if(lane)
+		SwapLane();
+	if(!ok || scale.low == scale.high)
 		return;
 	const uint16 index = Data().clips[m_current].part;
 	Change([&](Timeline::Data &data) { data.parts[index].points[at].value = static_cast<float>((dialog.resultAsDouble - scale.low) / (scale.high - scale.low)); });
@@ -4709,15 +4826,24 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 		text.Replace(_T(".0"), _T(""));
 		DrawText(dc, text, CRect(EditorLeft(), y - S(8), area.left - S(4), y + S(8)), Dim, DT_RIGHT);
 	}
+	DrawGraphLine(dc, area, NoteX(0), NoteX(part.length), RGB(29, 31, 37));
+}
+
+
+// Сама линия с точками: между from и to на экране.
+void CTimelineWnd::DrawGraphLine(CDC &dc, const CRect &area, int from, int to, COLORREF back)
+{
+	const auto &part = *CurrentPart();
 	if(part.points.empty())
 		return;
 	// Крайняя левая точка видна целиком.
-	Clip clip(dc, CRect(area.left - S(6), area.top, area.right, area.bottom));
-	const int end = std::min<int>(area.right, NoteX(part.length));
-	const COLORREF fill = Mix(color, RGB(29, 31, 37), 22);
+	Clip clip(dc, CRect(std::max<int>(area.left, from) - S(6), area.top, std::min<int>(area.right, to + S(6)), area.bottom));
+	const COLORREF color = GraphColor(part.target);
+	const int end = std::min<int>(area.right, to);
+	const COLORREF fill = Mix(color, back, 22);
 	std::vector<CPoint> line;
 	SmoothWave::Edges edges;
-	const int first = std::max<int>(area.left, NoteX(0));
+	const int first = std::max<int>(area.left, from);
 	for(int x = first; x <= end; x++)
 	{
 		const double value = part.Value(std::clamp(XNote(x), 0.0, static_cast<double>(part.length)), x == end);
@@ -4746,13 +4872,15 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 			continue;
 		const double middle = (static_cast<double>(a.time) + b.time) / 2;
 		const CPoint at(NoteX(middle), ValueY(part.Value(middle)));
-		dc.FillSolidRect(CRect(at.x - S(2), at.y - S(2), at.x + S(3), at.y + S(3)), RGB(29, 31, 37));
+		if(at.x < from || at.x > to)
+			continue;
+		dc.FillSolidRect(CRect(at.x - S(2), at.y - S(2), at.x + S(3), at.y + S(3)), back);
 		Frame(dc, CRect(at.x - S(3), at.y - S(3), at.x + S(4), at.y + S(4)), color);
 	}
 	for(size_t i = 0; i < part.points.size(); i++)
 	{
 		const CPoint at = PointPos(part.points[i]);
-		if(at.x < area.left - S(8) || at.x > area.right + S(8))
+		if(at.x < std::max<int>(area.left, from) - S(8) || at.x > std::min<int>(area.right, to) + S(8))
 			continue;
 		const bool selected = m_points.count(i) != 0;
 		CBrush brush(selected ? RGB(255, 255, 255) : color);
@@ -4765,7 +4893,7 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 	}
 	// Значение выбранной точки — рядом с ней.
 	const size_t labelled = m_drag == Drag::PointMove ? m_dragPoint : m_points.size() == 1 ? *m_points.begin() : part.points.size();
-	if(labelled < part.points.size())
+	if(labelled < part.points.size() && NoteX(part.points[labelled].time) >= from - S(8) && NoteX(part.points[labelled].time) <= to + S(8))
 	{
 		const CPoint at = PointPos(part.points[labelled]);
 		const CString text = ValueText(part, part.points[labelled].value);

@@ -976,6 +976,21 @@ public:
 		return true;
 	}
 
+	// Граф таймлайна: глубины и скорость LFO одного голоса, в единицах инструмента.
+	bool InstrumentLfo(CHANNELINDEX c, uint8 what, uint16 value)
+	{
+		auto *voice = Find(c);
+		if(!voice)
+			return false;
+		if(what == 0)
+			voice->work.pitchLfoDepth = std::min<uint16>(value, 12000);
+		else if(what == 1)
+			voice->work.ampLfoDepth = std::min<uint16>(value, 9600);
+		else
+			voice->work.pitchLfoRate = voice->work.ampLfoRate = value;
+		return true;
+	}
+
 	void LfoSpeed(uint8 speed)
 	{
 		m_lfoSpeed = speed;

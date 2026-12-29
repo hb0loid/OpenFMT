@@ -729,6 +729,9 @@
     <ClInclude Include="..\..\mptrack\InputHandler.h">
       <Filter>mptrack</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\mptrack\MouseConfigDlg.h">
+      <Filter>mptrack</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\mptrack\KeyConfigDlg.h">
       <Filter>mptrack</Filter>
     </ClInclude>
@@ -2166,6 +2169,9 @@
       <Filter>mptrack</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\InputHandler.cpp">
+      <Filter>mptrack</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\mptrack\MouseConfigDlg.cpp">
       <Filter>mptrack</Filter>
     </ClCompile>
     <ClCompile Include="..\..\mptrack\KeyConfigDlg.cpp">

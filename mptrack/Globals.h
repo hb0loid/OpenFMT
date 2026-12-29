@@ -226,6 +226,7 @@ protected:
 	HWND m_lastFocusItem = nullptr;
 	int m_nScrollPosX = 0, m_nScrollPosY = 0;
 	int m_nScrollPosXfine = 0, m_nScrollPosYfine = 0;
+	int m_wheelRest = 0;
 	int m_dpi = 0;  // Cached DPI settings
 
 public:
@@ -249,6 +250,7 @@ public:
 	void OnUpdate(CView *pSender, LPARAM lHint, CObject *pHint) override;
 	virtual void OnDPIChanged() { Invalidate(); }
 	virtual void UpdateView(UpdateHint, CObject *) {}
+	int WheelSteps(int delta);  // целые щелчки колеса, остаток копится
 	virtual LRESULT OnModViewMsg(WPARAM wParam, LPARAM lParam);
 	virtual bool OnDragonDrop(bool /*doDrop*/, const DRAGONDROP &/*dropInfo*/) { return false; }
 	virtual LRESULT OnPlayerNotify(Notification *) { return 0; }

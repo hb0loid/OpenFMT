@@ -42,7 +42,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Pan };
 	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolPitchDraw, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler };
@@ -98,6 +98,7 @@ protected:
 	double m_fullPx = 0, m_fullKey = 0;
 	ULONGLONG m_fullChanged = 0;
 	double m_overviewEnd = 0, m_overviewFrom = 0, m_overviewTo = 0;  // пока тянут обзорную полосу
+	bool m_overviewShown = true;
 	int m_overviewCursor = 0;  // где в ней нарисован курсор
 	ULONGLONG m_overviewDrawn = 0;
 	uint64 m_autoScrolled = 0;
@@ -198,6 +199,19 @@ protected:
 	INSTRUMENTINDEX m_pen = 0;  // инструмент новых нот
 	// Ноты
 	Lane m_lane = Lane::Volume;
+	// Полоса под нотами может показывать и граф. Его сегмент лежит на своей дорожке, а правится здесь
+	// теми же действиями: на время действия он становится текущим сегментом (SwapLane).
+	static constexpr int DefaultLaneHeight = 66;
+	int m_laneHeight = DefaultLaneHeight;  // до масштаба экрана
+	Timeline::Target m_laneTarget;         // Notes — полоса про сами ноты
+	bool m_laneFollows = false;            // параметр дорожки или инструмента того сегмента, что открыт
+	bool m_inLane = false, m_laneDrag = false;
+	int m_laneClip = -1;
+	int64 m_lanePass = 0;                  // повтор графа под мышью
+	double m_laneOrigin = 0;               // место песни, с которого идут показанные ноты
+	int m_laneShift = 0;
+	std::set<size_t> m_lanePoints;         // выбранные точки графа полосы
+	size_t m_laneUndo = 0;                 // граф только что создан: первая правка отменяется вместе с ним
 	bool m_pitchMode = false, m_drawMode = false, m_pitchDraw = false, m_ghosts = true;
 	std::vector<Timeline::Point> m_stroke;  // нарисованное за это движение, по времени
 	Timeline::Point m_strokeFrom, m_strokeLast;
@@ -414,6 +428,9 @@ protected:
 	void ToggleHold();
 	void EditRange();
 	void DrawGraph(CDC &dc);
+	void DrawGraphLine(CDC &dc, const CRect &area, int from, int to, COLORREF back);
+	void ClickGraph(CPoint point, bool ctrl, bool shift);
+	Timeline::Part NewGraph(const Timeline::Target &target) const;
 	void DrawTimeGrid(CDC &dc, const CRect &area, int bottom);
 	// Сэмплы
 	bool IsAudio() const { const auto *part = CurrentPart(); return part && part->IsAudio(); }
@@ -475,7 +492,7 @@ protected:
 	void PatternListMenu();
 	void AppendPatterns(CMenu &menu, UINT first, PATTERNINDEX current) const;
 	void DrawPattern(CDC &dc);
-	void ClearSelection() { m_notes.clear(); m_points.clear(); m_orders.clear(); }
+	void ClearSelection() { m_notes.clear(); m_points.clear(); m_lanePoints.clear(); m_orders.clear(); }
 	int ClipAt(CPoint point) const;
 	int NoteAt(CPoint point) const;
 	bool NoteSelected(const Timeline::Note &note) const;
@@ -643,6 +660,29 @@ protected:
 	CString LaneText(const Timeline::Note &note) const;
 	static const TCHAR *LaneName(Lane lane);
 	void LaneMenu();
+	struct LaneScope
+	{
+		CTimelineWnd *wnd;
+		LaneScope(CTimelineWnd &w, bool enter) : wnd(enter && !w.m_inLane && w.m_laneClip >= 0 && w.m_laneClip < static_cast<int>(w.Data().clips.size()) ? &w : nullptr) { if(wnd) wnd->SwapLane(); }
+		~LaneScope() { if(wnd) wnd->SwapLane(); }
+		LaneScope(const LaneScope &) = delete;
+		LaneScope &operator=(const LaneScope &) = delete;
+	};
+	void SwapLane();
+	bool IsLaneGraph() const { return IsNotes() && m_laneTarget.type != Timeline::TargetType::Notes; }
+	Timeline::Target LaneTarget() const;
+	INSTRUMENTINDEX LaneInstrument() const;
+	CRect LaneSplitter() const;
+	CRect LaneDrawButton() const;
+	int LaneHeight() const;
+	bool FindLane(int x);
+	bool CreateLane(int x);
+	void ClickLane(UINT flags, CPoint point, bool erase);
+	void FinishLane(Drag drag);
+	bool EditLanePoint(CPoint point);
+	bool LaneKey(UINT key, bool shift);
+	LPCTSTR LaneCursor(CPoint point);
+	void DrawLane(CDC &dc, const CRect &lane);
 	void DragLane(CPoint point);
 	double PitchY(double note) const;
 	double YPitch(int y) const;
@@ -705,7 +745,11 @@ protected:
 	void MarkMenu(int index, CPoint point);
 	void DrawMarks(CDC &dc);
 	// TimelineTools.cpp
+	CRect OverviewRow() const;  // полоса вместе с подписью
 	CRect Overview() const;
+	void OverviewMenu(CPoint point);
+	bool CanMerge() const;
+	void MergeClips();
 	double ContentEnd() const;
 	double OverviewEnd() const;
 	int OverviewX(double beat) const;

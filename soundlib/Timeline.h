@@ -88,6 +88,7 @@ struct Note
 	int8 arp1 = 0, arp2 = 0;                 // полутоны; оба ноля — без арпеджио
 	uint8 arpSpeed = 1;                      // тиков песни на шаг
 	Ending ending = Ending::Off;
+	uint8 line = 0;                          // голос внутри партии: слайд и легато идут от прошлой ноты того же голоса; 0 — любого
 	std::vector<Bend> bend;
 	std::vector<Command> commands;           // по времени; CMD_VOLUME — громкость канала при полной громкости ноты вместо громкости сэмпла
 
@@ -99,7 +100,7 @@ struct Note
 	bool IsLike(const Note &o) const
 	{
 		return pan == o.pan && fine == o.fine && instrument == o.instrument && slide == o.slide && glide == o.glide && vibrato == o.vibrato && vibratoSpeed == o.vibratoSpeed
-			&& vibratoDelay == o.vibratoDelay && arp1 == o.arp1 && arp2 == o.arp2 && arpSpeed == o.arpSpeed && ending == o.ending && bend == o.bend && commands == o.commands;
+			&& vibratoDelay == o.vibratoDelay && arp1 == o.arp1 && arp2 == o.arp2 && arpSpeed == o.arpSpeed && ending == o.ending && line == o.line && bend == o.bend && commands == o.commands;
 	}
 	bool IsPlain() const { return IsLike(Note{}); }
 	bool HasArp() const { return arp1 != 0 || arp2 != 0; }
@@ -132,6 +133,9 @@ enum class TargetType : uint8
 	TrackVolume,     // index — дорожка таймлайна с нуля
 	TrackPan,
 	Pattern,         // не граф: партия — паттерн index целиком
+	FMVibrato,       // LFO инструмента FM: глубина вибрато, тремоло и скорость
+	FMTremolo,
+	FMLfoSpeed,
 };
 
 enum AudioFlags : uint32
@@ -154,7 +158,9 @@ struct Target
 	bool operator!=(const Target &o) const { return !(*this == o); }
 	bool IsPlugin() const { return type >= TargetType::PluginParam && type <= TargetType::PluginMix; }
 	bool IsChannel() const { return type == TargetType::ChannelVolume || type == TargetType::ChannelPan; }
-	bool IsInstrument() const { return type >= TargetType::InstrumentVolume && type <= TargetType::FMLevel; }
+	bool IsLfo() const { return type >= TargetType::FMVibrato && type <= TargetType::FMLfoSpeed; }
+	bool IsInstrument() const { return (type >= TargetType::InstrumentVolume && type <= TargetType::FMLevel) || IsLfo(); }
+	bool IsVoice() const { return (type >= TargetType::InstrumentCutoff && type <= TargetType::FMLevel) || IsLfo(); }  // меняет сам голос, а не микшер
 	bool IsAudio() const { return type == TargetType::Audio; }
 	bool IsPattern() const { return type == TargetType::Pattern; }
 	bool IsTrack() const { return type == TargetType::TrackVolume || type == TargetType::TrackPan; }
@@ -163,6 +169,11 @@ struct Target
 // Уровень оператора FM в самом инструменте — ослабление, как в командах 12xx–15xx; -1 — оператора нет.
 int FMLevel(const ModSample &sample, uint32 op);
 int FMLevelRange(const ModSample &sample);
+
+// LFO инструмента: value — как задано в нём самом, меньше нуля — такого нет. У своего синтезатора это
+// центы, децибелы и герцы, у чипов — их же ступени (steps).
+struct FMLfoParam { double value = -1, high = 0; bool steps = false; };
+FMLfoParam FMLfoOf(const ModSample &sample, TargetType type);
 
 // Точка графа. curve и hold — про линию от неё до следующей.
 struct Point

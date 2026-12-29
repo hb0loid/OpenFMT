@@ -2432,8 +2432,8 @@ Extend the Song While Recording
 	Alongar a música ao gravar
 Drag patterns: move them, with Ctrl: copy, or drag them onto a track.  Shift+click, Ctrl+click: select several.  Double-click: open.
 	Arrastar patterns: mover, com Ctrl: copiar, também para uma trilha.  Shift+clique, Ctrl+clique: selecionar vários.  Duplo clique: abrir.
-Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor, with Shift: all tracks.  [ and ]: start or end at the cursor.  Click: move the cursor.\nCtrl+G: group.  Ctrl+U: ungroup.  Double-click a segment: its editor on the whole window, E or Esc: back.\nU: mute.  Shift+Del: delete and close the gap.  Alt+drag: move what is inside the segment.  Yellow line: volume.  Shift+Left, Shift+Right: previous, next edge.\nR: ripple, an edit also moves the following segments of the track.\nJ: glue the segments into a new sample.  Right-click a segment: split by silence or hits, remove unused audio from the song.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\nDrag a track by its name: move it.  Double-click the name: rename.\nTrack menu, Folder: volume, pan, M, S and effects of a folder apply to its tracks too.\n\nPatterns\nDrag: move in the song, onto a track: new segment.  Ctrl+drag: copy.  Click: select, with Shift: from one to another, with Ctrl: one more.\nU: mute.  Ctrl+D: repeat.  Del: remove from the song.  Ctrl+L: loop.  Double-click: open.\n\nRuler\nClick or drag: move the cursor.  Drag the strip above: loop this part.  Q: loop on or off.  I, O: start and end of the loop at the cursor.  Ctrl+L: loop the selected segments.\nM: marker at the cursor.  Double-click a marker: name.  1 to 9: go to a marker.  Ctrl+Left, Ctrl+Right: previous, next marker.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve, Shift+P: draw it by hand.  Q: quantize.  Enter: properties.\nMenu: chords, humanize, swing, strum, splitting notes.\nD: a row for every drum.  Double-click an instrument or drag it here: add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes, takes.\nWhile recording, knobs of plugins and track sliders are written into graphs.\nT, Shift+T: next, previous take of the segment.\n\nGraphs\nClick: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select.\nP: draw by hand, with Shift: a straight line.\n\nInstruments\nClick: instrument of new notes.  Double-click: instrument of the whole segment.\nDrag onto a track: new segment.  Drag onto a segment: replace.\n\nEverywhere\nBottom strip: the whole song.  Drag it: scroll.  Drag an edge of the frame: zoom.\n+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+Shift+wheel: the same by a semitone.\nWheel: zoom.  Ctrl+wheel: up and down.  Shift+wheel: sideways.  Alt+wheel: height.  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Shift+Z: show the selected segments.  Alt while dragging: no snap.
-	Trilhas\nDuplo clique: novo segmento.  Ctrl+arrastar: cópia vinculada.\nArrastar a borda direita: repetir.  Uma borda com Ctrl: esticar.\nS: cortar no cursor, com Shift: todas as trilhas.  [ e ]: começar ou terminar no cursor.  Clique: mover o cursor.\nCtrl+G: agrupar.  Ctrl+U: desagrupar.  Duplo clique em um segmento: seu editor na janela inteira, E ou Esc: voltar.\nU: silenciar.  Shift+Del: excluir e fechar o espaço.  Alt+arrastar: mover o conteúdo dentro do segmento.  Linha amarela: volume.  Shift+esquerda, Shift+direita: borda anterior, seguinte.\nR: ripple, uma edição também move os segmentos seguintes da pista.\nJ: unir os segmentos em uma nova amostra.  Clique direito no segmento: dividir em silêncios ou batidas, remover áudio não usado da música.\nÁudio: arrastar os cantos superiores para os fades, clique direito em um fade ou crossfade para mudar a forma.  De trás para frente, Normalizar: clique direito no segmento.\nArrastar uma trilha pelo nome: mover.  Duplo clique no nome: renomear.\nMenu da pista, Pasta: volume, panorama, M, S e efeitos da pasta valem também para as suas pistas.\n\nPatterns\nArrastar: mover na música, para uma trilha: novo segmento.  Ctrl+arrastar: cópia.  Clique: selecionar, com Shift: de um até outro, com Ctrl: mais um.\nU: silenciar.  Ctrl+D: repetir.  Del: tirar da música.  Ctrl+L: loop.  Duplo clique: abrir.\n\nRégua\nClicar ou arrastar: mover o cursor.  Arrastar na faixa acima: loop neste trecho.  Q: loop sim ou não.  I, O: começo e fim do loop no cursor.  Ctrl+L: loop nos segmentos selecionados.\nM: marcador no cursor.  Duplo clique em um marcador: nome.  1 a 9: ir a um marcador.  Ctrl+Esquerda, Ctrl+Direita: marcador anterior, próximo.\n\nNotas\nClique: pôr.  Botão direito: apagar.  Ctrl+arrastar: escolher.  Shift+arrastar: copiar.\nBorda direita: duração.  Setas: mover, com Shift uma oitava.\nS: slide.  L: legato.  P: curva de altura, Shift+P: à mão.  Q: quantizar.  Enter: propriedades.\nMenu: acordes, humanizar, swing, dedilhado, divisão de notas.\nD: uma linha por percussão.  Duplo clique em um instrumento ou arrastá-lo aqui: adicionar uma linha.\nG: notas de outros segmentos.  Ctrl+botão direito: menu.\nK: as letras tocam e inserem notas no cursor.  Seta direita com teclas pressionadas: mais longas.  Backspace: passo atrás.\nCtrl+R: gravar a partir do cursor.  Botão direito no botão de gravar: contagem, metrônomo, substituir notas, tomadas.\nDurante a gravação, os controles dos plugins e das trilhas são escritos em gráficos.\nT, Shift+T: tomada seguinte, anterior do segmento.\n\nGráficos\nClique: pôr ponto.  Meio da linha: curvar.  Duplo clique: valor exato.  Botão direito: apagar.  Ctrl+arrastar: escolher.\nP: desenhar à mão, com Shift: linha reta.\n\nInstrumentos\nClique: instrumento das notas novas.  Duplo clique: instrumento do segmento todo.\nArrastar para uma trilha: novo segmento.  Arrastar para um segmento: trocar.\n\nEm todo lugar\nFaixa de baixo: a música toda.  Arrastar: rolar.  Arrastar uma borda do quadro: zoom.\n+ e -: altura das notas ou segmentos selecionados em um semitom, com Shift: uma oitava, com Ctrl: um cent.  Ctrl+Shift+roda: o mesmo em um semitom.\nRoda: zoom.  Ctrl+roda: para cima e para baixo.  Shift+roda: para o lado.  Alt+roda: altura.  Botão do meio: mover a vista.\nCima, baixo: zoom, com Ctrl: altura.  Z: mostrar tudo.  Shift+Z: mostrar os segmentos selecionados.  Alt ao arrastar: sem grade.
+Tracks\nDouble-click: new segment.  Ctrl+drag: linked copy.\nDrag the right edge: repeat.  Ctrl+drag an edge: stretch.\nS: split at the cursor, with Shift: all tracks.  [ and ]: start or end at the cursor.  Click: move the cursor.\nCtrl+G: group.  Ctrl+U: ungroup.  Double-click a segment: its editor on the whole window, E or Esc: back.\nU: mute.  Shift+Del: delete and close the gap.  Alt+drag: move what is inside the segment.  Yellow line: volume.  Shift+Left, Shift+Right: previous, next edge.\nR: ripple, an edit also moves the following segments of the track.\nJ: merge the segments into one, audio is glued into a new sample.  Right-click a segment: split by silence or hits, remove unused audio from the song.\nAudio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\nDrag a track by its name: move it.  Double-click the name: rename.\nTrack menu, Folder: volume, pan, M, S and effects of a folder apply to its tracks too.\n\nPatterns\nDrag: move in the song, onto a track: new segment.  Ctrl+drag: copy.  Click: select, with Shift: from one to another, with Ctrl: one more.\nU: mute.  Ctrl+D: repeat.  Del: remove from the song.  Ctrl+L: loop.  Double-click: open.\n\nRuler\nClick or drag: move the cursor.  Drag the strip above: loop this part.  Q: loop on or off.  I, O: start and end of the loop at the cursor.  Ctrl+L: loop the selected segments.\nM: marker at the cursor.  Double-click a marker: name.  1 to 9: go to a marker.  Ctrl+Left, Ctrl+Right: previous, next marker.\n\nNotes\nClick: add.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.\nRight edge: length.  Arrows: move, with Shift by an octave.\nS: slide.  L: legato.  P: pitch curve, Shift+P: draw it by hand.  Q: quantize.  Enter: properties.\nMenu: chords, humanize, swing, strum, splitting notes.\nD: a row for every drum.  Double-click an instrument or drag it here: add a row.\nG: notes of other segments.  Ctrl+right-click: menu.\nK: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\nCtrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes, takes.\nWhile recording, knobs of plugins and track sliders are written into graphs.\nT, Shift+T: next, previous take of the segment.%n\n\nGraphs\nClick: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select.\nP: draw by hand, with Shift: a straight line.\nThe strip below the notes can show a graph too: click its name to choose.  Drag its upper edge: height.\n\nInstruments\nClick: instrument of new notes.  Double-click: instrument of the whole segment.\nDrag onto a track: new segment.  Drag onto a segment: replace.\n\nEverywhere\nBottom strip: the whole song.  Drag it: scroll.  Drag an edge of the frame: zoom.\n+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.\n%w  Middle button: pan.\nUp, Down: zoom, with Ctrl: height.  Z: show everything.  Shift+Z: show the selected segments.  Alt while dragging: no snap.
+	Trilhas\nDuplo clique: novo segmento.  Ctrl+arrastar: cópia vinculada.\nArrastar a borda direita: repetir.  Uma borda com Ctrl: esticar.\nS: cortar no cursor, com Shift: todas as trilhas.  [ e ]: começar ou terminar no cursor.  Clique: mover o cursor.\nCtrl+G: agrupar.  Ctrl+U: desagrupar.  Duplo clique em um segmento: seu editor na janela inteira, E ou Esc: voltar.\nU: silenciar.  Shift+Del: excluir e fechar o espaço.  Alt+arrastar: mover o conteúdo dentro do segmento.  Linha amarela: volume.  Shift+esquerda, Shift+direita: borda anterior, seguinte.\nR: ripple, uma edição também move os segmentos seguintes da pista.\nJ: unir os segmentos em um, o áudio vira uma nova amostra.  Clique direito no segmento: dividir em silêncios ou batidas, remover áudio não usado da música.\nÁudio: arrastar os cantos superiores para os fades, clique direito em um fade ou crossfade para mudar a forma.  De trás para frente, Normalizar: clique direito no segmento.\nArrastar uma trilha pelo nome: mover.  Duplo clique no nome: renomear.\nMenu da pista, Pasta: volume, panorama, M, S e efeitos da pasta valem também para as suas pistas.\n\nPatterns\nArrastar: mover na música, para uma trilha: novo segmento.  Ctrl+arrastar: cópia.  Clique: selecionar, com Shift: de um até outro, com Ctrl: mais um.\nU: silenciar.  Ctrl+D: repetir.  Del: tirar da música.  Ctrl+L: loop.  Duplo clique: abrir.\n\nRégua\nClicar ou arrastar: mover o cursor.  Arrastar na faixa acima: loop neste trecho.  Q: loop sim ou não.  I, O: começo e fim do loop no cursor.  Ctrl+L: loop nos segmentos selecionados.\nM: marcador no cursor.  Duplo clique em um marcador: nome.  1 a 9: ir a um marcador.  Ctrl+Esquerda, Ctrl+Direita: marcador anterior, próximo.\n\nNotas\nClique: pôr.  Botão direito: apagar.  Ctrl+arrastar: escolher.  Shift+arrastar: copiar.\nBorda direita: duração.  Setas: mover, com Shift uma oitava.\nS: slide.  L: legato.  P: curva de altura, Shift+P: à mão.  Q: quantizar.  Enter: propriedades.\nMenu: acordes, humanizar, swing, dedilhado, divisão de notas.\nD: uma linha por percussão.  Duplo clique em um instrumento ou arrastá-lo aqui: adicionar uma linha.\nG: notas de outros segmentos.  Ctrl+botão direito: menu.\nK: as letras tocam e inserem notas no cursor.  Seta direita com teclas pressionadas: mais longas.  Backspace: passo atrás.\nCtrl+R: gravar a partir do cursor.  Botão direito no botão de gravar: contagem, metrônomo, substituir notas, tomadas.\nDurante a gravação, os controles dos plugins e das trilhas são escritos em gráficos.\nT, Shift+T: tomada seguinte, anterior do segmento.%n\n\nGráficos\nClique: pôr ponto.  Meio da linha: curvar.  Duplo clique: valor exato.  Botão direito: apagar.  Ctrl+arrastar: escolher.\nP: desenhar à mão, com Shift: linha reta.\nA faixa abaixo das notas também pode mostrar um gráfico: clique no nome para escolher.  Arraste a borda superior: altura.\n\nInstrumentos\nClique: instrumento das notas novas.  Duplo clique: instrumento do segmento todo.\nArrastar para uma trilha: novo segmento.  Arrastar para um segmento: trocar.\n\nEm todo lugar\nFaixa de baixo: a música toda.  Arrastar: rolar.  Arrastar uma borda do quadro: zoom.\n+ e -: altura das notas ou segmentos selecionados em um semitom, com Shift: uma oitava, com Ctrl: um cent.\n%w  Botão do meio: mover a vista.\nCima, baixo: zoom, com Ctrl: altura.  Z: mostrar tudo.  Shift+Z: mostrar os segmentos selecionados.  Alt ao arrastar: sem grade.
 Channel {}
 	Canal {}
 Off
@@ -3586,8 +3586,8 @@ note +1
 	+1 oit.
 Other
 	Outros
-Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height
-	Espaço: tocar/pausar do cursor    F: seguir    Roda: cima/baixo    Shift: esquerda/direita    Ctrl: zoom    Alt: altura das teclas
+Space: play/pause from the cursor    F: follow
+	Espaço: tocar/pausar do cursor    F: seguir
 Unmute All
 	Ativar todos
 Remove from Recent File List
@@ -8132,3 +8132,111 @@ Click or drag: move the cursor.  Double-click: the editor on the whole window an
 	Clicar ou arrastar: mover o cursor.  Duplo clique: o editor na janela inteira e de volta.
 Esc: back to the tracks.  Ctrl+wheel: up and down.  Shift+wheel: sideways.  Wheel: zoom.
 	Esc: voltar às faixas.  Ctrl+roda: para cima e para baixo.  Shift+roda: para o lado.  Roda: zoom.
+Esc: back to the tracks.
+	Esc: voltar às faixas.
+Search by name
+	Buscar por nome
+Press a key
+	Pressione uma tecla
+Vibrato (LFO)
+	Vibrato (LFO)
+LFO Speed
+	Velocidade do LFO
+Show Everything
+	Mostrar tudo
+Hide This Strip
+	Ocultar esta faixa
+Whole song
+	Música inteira
+Merge into One Segment
+	Unir em um segmento
+Mouse
+	Mouse
+What the wheel does
+	O que a roda faz
+Wheel
+	Roda
+Ctrl+wheel
+	Ctrl+roda
+Shift+wheel
+	Shift+roda
+Alt+wheel
+	Alt+roda
+Ctrl+Shift+wheel
+	Ctrl+Shift+roda
+Scroll speed
+	Velocidade de rolagem
+Lines of a list per wheel step
+	Linhas de lista por passo da roda
+Rows of a pattern per wheel step
+	Linhas de padrão por passo da roda
+Scrolling and zoom of the timeline
+	Rolagem e zoom da linha do tempo
+The wheel changes numbers and lists under the pointer without a click
+	A roda altera números e listas sob o ponteiro sem clicar
+Show the strip with the whole song below the timeline
+	Mostrar a faixa com a música inteira abaixo da linha do tempo
+Restore defaults
+	Restaurar padrões
+While recording with the song followed, scrolling moves along the song.
+	Ao gravar seguindo a música, a rolagem avança pela música.
+Timeline: tracks
+	Linha do tempo: faixas
+Over the bar numbers the wheel always zooms, over the track names it scrolls instead of zooming.
+	Sobre os números de compasso a roda sempre dá zoom; sobre os nomes das faixas ela rola em vez de dar zoom.
+Timeline: piano roll
+	Linha do tempo: piano roll
+Over the bar numbers the wheel always zooms, over the keys it scrolls instead of zooming.
+	Sobre os números de compasso a roda sempre dá zoom; sobre as teclas ela rola em vez de dar zoom.
+Piano roll of the song
+	Piano roll da música
+Over the list of channels the wheel always scrolls it.
+	Sobre a lista de canais a roda sempre a rola.
+Scroll
+	Rolar
+Scroll up and down
+	Rolar para cima e para baixo
+Scroll sideways
+	Rolar para os lados
+Track height
+	Altura das faixas
+Key height
+	Altura das teclas
+Transpose the selection by a semitone
+	Transpor a seleção em um semitom
+Change values
+	Alterar valores
+Change values in big steps
+	Alterar valores em passos grandes
+Move the cursor
+	Mover o cursor
+Previous or next pattern of the song
+	Padrão anterior ou seguinte da música
+Previous or next sample
+	Amostra anterior ou seguinte
+Previous or next instrument
+	Instrumento anterior ou seguinte
+Nothing
+	Nada
+up and down
+	para cima e para baixo
+sideways
+	para os lados
+zoom
+	zoom
+height
+	altura
+the selection by a semitone
+	a seleção em um semitom
+As in the system
+	Como no sistema
+Track
+	Faixa
+Other Parameter
+	Outro parâmetro
+Open the Graph
+	Abrir o gráfico
+Default Height
+	Altura padrão
+This instrument has no such parameter
+	Este instrumento não tem esse parâmetro

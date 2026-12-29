@@ -1772,6 +1772,7 @@
     <ClInclude Include="..\..\mptrack\ImageLists.h" />
     <ClInclude Include="..\..\mptrack\InputHandler.h" />
     <ClInclude Include="..\..\mptrack\KeyConfigDlg.h" />
+    <ClInclude Include="..\..\mptrack\MouseConfigDlg.h" />
     <ClInclude Include="..\..\mptrack\LinkResolver.h" />
     <ClInclude Include="..\..\mptrack\MIDIMacroDialog.h" />
     <ClInclude Include="..\..\mptrack\MIDIMapping.h" />
@@ -2283,6 +2284,7 @@
     <ClCompile Include="..\..\mptrack\Image.cpp" />
     <ClCompile Include="..\..\mptrack\InputHandler.cpp" />
     <ClCompile Include="..\..\mptrack\KeyConfigDlg.cpp" />
+    <ClCompile Include="..\..\mptrack\MouseConfigDlg.cpp" />
     <ClCompile Include="..\..\mptrack\LinkResolver.cpp" />
     <ClCompile Include="..\..\mptrack\MIDIMacroDialog.cpp" />
     <ClCompile Include="..\..\mptrack\MIDIMapping.cpp" />
@@ -2475,6 +2477,7 @@
     <ClCompile Include="..\..\mptrack\TimelineTab.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineHelp.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineTargets.cpp" />
+    <ClCompile Include="..\..\mptrack\TimelineLane.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineWnd.cpp" />
     <ClCompile Include="..\..\soundlib\OPL.cpp" />
     <ClCompile Include="..\..\include\ymfm\ymfm_opn.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>

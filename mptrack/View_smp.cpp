@@ -23,6 +23,7 @@
 #include "ImageLists.h"
 #include "InputHandler.h"
 #include "Mainfrm.h"
+#include "MouseConfigDlg.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
 #include "MPTrackUtil.h"
@@ -4949,9 +4950,9 @@ BOOL CViewSample::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 {
 	if(IsFTEditorShown() && m_ftEditor->WheelStep(zDelta, pt))
 		return TRUE;
-	if(m_oplEditor && IsOPLInstrument() && !(nFlags & MK_CONTROL) && m_oplEditor->WheelStep(zDelta, pt, (nFlags & MK_SHIFT) != 0))
+	if(m_oplEditor && IsOPLInstrument() && !(nFlags & MK_CONTROL) && Wheel::MayChange(m_oplEditor.get(), pt) && m_oplEditor->WheelStep(zDelta, pt, (nFlags & MK_SHIFT) != 0))
 		return TRUE;
-	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible() && !(nFlags & MK_CONTROL) && m_ofm8Editor->WheelStep(zDelta, pt, (nFlags & MK_SHIFT) != 0))
+	if(m_ofm8Editor && m_ofm8Editor->IsWindowVisible() && !(nFlags & MK_CONTROL) && Wheel::MayChange(m_ofm8Editor.get(), pt) && m_ofm8Editor->WheelStep(zDelta, pt, (nFlags & MK_SHIFT) != 0))
 		return TRUE;
 	// Над редактором PSG колесо перебирает числа в его полях, а не прокручивает
 	// вид: иначе над диалогом оно работало бы только после щелчка по полю.
@@ -4961,21 +4962,28 @@ BOOL CViewSample::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 		m_psgEditor->ScreenToClient(&inEditor);
 		CRect editorRect;
 		m_psgEditor->GetClientRect(editorRect);
-		if(editorRect.PtInRect(inEditor) && m_psgEditor->WheelStep(zDelta, pt))
+		if(editorRect.PtInRect(inEditor) && Wheel::MayChange(m_psgEditor.get(), pt) && m_psgEditor->WheelStep(zDelta, pt))
 			return TRUE;
 	}
 
-	// Ctrl + mouse wheel: zoom control.
+	const auto action = Wheel::Get(Wheel::Place::Samples, nFlags);
+	if(action == Wheel::Action::Vertical)
+		return CModScrollView::OnMouseWheel(0, zDelta, pt);
+	const int steps = WheelSteps(zDelta);
 	// One scroll direction zooms in and the other zooms out.
 	// This behaviour is different from what would happen if simply scrolling
 	// the zoom levels in the zoom combobox.
-	if (nFlags == MK_CONTROL && GetDocument())
+	if(action == Wheel::Action::Zoom && GetDocument())
 	{
 		ScreenToClient(&pt);
-		DoZoom(zDelta, pt);
+		for(int i = std::abs(steps); i > 0; i--)
+			DoZoom(steps, pt);
+	} else if(action == Wheel::Action::Item)
+	{
+		for(int i = std::abs(steps); i > 0; i--)
+			steps > 0 ? OnPrevInstrument() : OnNextInstrument();
 	}
-
-	return CModScrollView::OnMouseWheel(nFlags, zDelta, pt);
+	return TRUE;
 }
 
 

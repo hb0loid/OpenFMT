@@ -13,6 +13,7 @@
 #include "DialogBase.h"
 #include "HighDPISupport.h"
 #include "Lang.h"
+#include "MouseConfigDlg.h"
 #include "resource.h"
 
 #include <algorithm>
@@ -223,7 +224,7 @@ END_MESSAGE_MAP()
 
 void CTimelineWnd::ShowHelp()
 {
-	HelpDialog(this, Lang::Tr(_T(
+	CString text = Lang::Tr(_T(
 		"Tracks\n"
 		"Double-click: new segment.  Ctrl+drag: linked copy.\n"
 		"Drag the right edge: repeat.  Ctrl+drag an edge: stretch.\n"
@@ -231,7 +232,7 @@ void CTimelineWnd::ShowHelp()
 		"Ctrl+G: group.  Ctrl+U: ungroup.  Double-click a segment: its editor on the whole window, E or Esc: back.\n"
 		"U: mute.  Shift+Del: delete and close the gap.  Alt+drag: move what is inside the segment.  Yellow line: volume.  Shift+Left, Shift+Right: previous, next edge.\n"
 		"R: ripple, an edit also moves the following segments of the track.\n"
-		"J: glue the segments into a new sample.  Right-click a segment: split by silence or hits, remove unused audio from the song.\n"
+		"J: merge the segments into one, audio is glued into a new sample.  Right-click a segment: split by silence or hits, remove unused audio from the song.\n"
 		"Audio: drag the upper corners for fades, right-click a fade or a crossfade for its shape.  Reverse, Normalize: right-click the segment.\n"
 		"Drag a track by its name: move it.  Double-click the name: rename.\n"
 		"Track menu, Folder: volume, pan, M, S and effects of a folder apply to its tracks too.\n"
@@ -254,11 +255,12 @@ void CTimelineWnd::ShowHelp()
 		"K: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\n"
 		"Ctrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes, takes.\n"
 		"While recording, knobs of plugins and track sliders are written into graphs.\n"
-		"T, Shift+T: next, previous take of the segment.\n"
+		"T, Shift+T: next, previous take of the segment.%n\n"
 		"\n"
 		"Graphs\n"
 		"Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select.\n"
 		"P: draw by hand, with Shift: a straight line.\n"
+		"The strip below the notes can show a graph too: click its name to choose.  Drag its upper edge: height.\n"
 		"\n"
 		"Instruments\n"
 		"Click: instrument of new notes.  Double-click: instrument of the whole segment.\n"
@@ -266,9 +268,14 @@ void CTimelineWnd::ShowHelp()
 		"\n"
 		"Everywhere\n"
 		"Bottom strip: the whole song.  Drag it: scroll.  Drag an edge of the frame: zoom.\n"
-		"+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.  Ctrl+Shift+wheel: the same by a semitone.\n"
-		"Wheel: zoom.  Ctrl+wheel: up and down.  Shift+wheel: sideways.  Alt+wheel: height.  Middle button: pan.\n"
-		"Up, Down: zoom, with Ctrl: height.  Z: show everything.  Shift+Z: show the selected segments.  Alt while dragging: no snap."))).DoModal();
+		"+ and -: pitch of the selected notes or segments by a semitone, with Shift: an octave, with Ctrl: a cent.\n"
+		"%w  Middle button: pan.\n"
+		"Up, Down: zoom, with Ctrl: height.  Z: show everything.  Shift+Z: show the selected segments.  Alt while dragging: no snap."));
+	// Колесо — как его настроили; у пианоролла отдельно, только если там иначе.
+	const CString tracks = Wheel::Describe(Wheel::Place::Tracks, true), notes = Wheel::Describe(Wheel::Place::Notes, true);
+	text.Replace(_T("%w"), tracks);
+	text.Replace(_T("%n"), notes == tracks ? CString() : _T("  ") + notes);
+	HelpDialog(this, text).DoModal();
 }
 
 

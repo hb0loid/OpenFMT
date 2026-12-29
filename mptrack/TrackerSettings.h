@@ -859,6 +859,12 @@ public:
 	CachedSetting<bool> patternIgnoreSongTimeSignature;
 	CachedSetting<ROWINDEX> recordQuantizeRows;
 	CachedSetting<UINT> gnAutoChordWaitTime;
+	// Мышь: действия колеса (см. MouseConfigDlg.h), строк на щелчок (0 — как в системе), проценты
+	CachedSetting<uint32> wheelPatterns, wheelTracks, wheelNotes, wheelSamples, wheelEnvelopes, wheelKeys;
+	CachedSetting<uint32> wheelListLines, wheelPatternLines, wheelTimelineSpeed;
+	CachedSetting<bool> wheelChangesValues;  // числа и списки под мышью меняются без щелчка
+	CachedSetting<int32> timelineLaneHeight;  // полоса под нотами, до масштаба экрана
+	CachedSetting<bool> timelineOverview;    // полоса всей песни под таймлайном
 	CachedSetting<int32> orderlistMargins;
 	CachedSetting<int32> rowDisplayOffset;
 	Setting<FontSetting> patternFont;

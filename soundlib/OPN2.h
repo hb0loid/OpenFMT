@@ -1281,6 +1281,27 @@ public:
 		}
 	}
 
+	// Скорость LFO чипа, на котором играет голос (граф таймлайна): ступень YM2612 или LFRQ YM2151.
+	void LfoRate(CHANNELINDEX channel, uint8 rate)
+	{
+		Chip *chip = nullptr;
+		uint8 index = 0, owner = 0;
+		const Slot *slot = Find(channel, &chip, &index);
+		if(!slot && !(chip = FindExt(channel, owner)))
+			return;
+		if(!chip->isOPM)
+		{
+			if(!chip->lfoRestart)
+				Write(*chip, 0x22, static_cast<uint8>(0x08 | (rate & 7)));
+			return;
+		}
+		static constexpr uint8 Linked[8] = {195, 202, 204, 206, 208, 215, 252, 255};
+		if(slot && (slot->lfo[FMLfoFlags] & FMLfoFollowOPN2))
+			rate = Linked[rate & 7];
+		Write(*chip, 0x01, 0x00);
+		Write(*chip, 0x18, rate);
+	}
+
 	// Частота LFO YM2151 (17xx у Furnace): 0 — LFO в сбросе, иначе идёт.
 	// Глубины и форму не трогаем: они остаются после сброса или от инструмента.
 	void OpmLfo(uint8 rate)
@@ -1370,7 +1391,8 @@ public:
 	// После перемотки: нота канала звучит уже frames выходных отсчётов. Огибающие и фазы
 	// операторов встают на свои места сразу, без расчёта звука. Время песни (SongClock) к
 	// этому моменту уже то, куда перемотали.
-	bool SkipAhead(CHANNELINDEX channel, uint64 frames)
+	// more: клавиша уже нажата или отпущена раньше, промотать то, что было после.
+	bool SkipAhead(CHANNELINDEX channel, uint64 frames, bool more = false)
 	{
 		Chip *chip = nullptr;
 		uint8 index = 0, extOp = 0;
@@ -1388,14 +1410,16 @@ public:
 		const uint64 total = samplesAt(m_songFrames) - samplesAt(m_songFrames - std::min(frames, m_songFrames));
 		// Первые отсчёты ноты ключ ещё снят, см. KeyOn.
 		uint8 &delay = slot ? slot->keyOnDelay : chip->extKeyDelay[extOp];
-		if(!delay || total <= delay)
+		if(delay ? total <= delay : !more)
 			return true;
+		const bool strike = delay != 0;
 		const auto samples = static_cast<uint32>(std::min<uint64>(total - delay, int32_max));
 		delay = 0;
 		uint8 ops = 0x0F;
 		if(slot)
 		{
-			StrikeKey(*chip, index);
+			if(strike)
+				StrikeKey(*chip, index);
 		} else
 		{
 			ops = static_cast<uint8>(1u << extOp);

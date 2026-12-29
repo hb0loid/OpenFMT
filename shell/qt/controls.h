@@ -51,6 +51,7 @@ void DrawByOwner(const Win &win, QPainter &p, const QRect &rect, DRAWITEMSTRUCT 
 void SetScroll(Win &win, int bar, int high, int page, int pos);
 int ScrollBy(const Win &win, int bar, WPARAM wParam, int line, int page);   // новое место по WM_VSCROLL/WM_HSCROLL
 int WheelRows(Win &win, WPARAM wParam, int perNotch);
+bool WheelMayChange(bool focused);   // вправе ли колесо менять значение, на которое наведена мышь
 
 void RegisterButtons();
 void RegisterEdits();

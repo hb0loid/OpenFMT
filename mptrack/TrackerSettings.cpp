@@ -13,6 +13,7 @@
 #include <shlwapi.h>
 #pragma comment(lib, "shlwapi.lib")
 #include "TrackerSettings.h"
+#include "MouseConfigDlg.h"
 #include "ExceptionHandler.h"
 #include "HighDPISupport.h"
 #include "Mainfrm.h"
@@ -304,6 +305,18 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 	, patternIgnoreSongTimeSignature(conf, UL_("Pattern Editor"), UL_("IgnoreSongTimeSignature"), false)
 	, recordQuantizeRows(conf, UL_("Pattern Editor"), UL_("RecordQuantize"), 0)
 	, gnAutoChordWaitTime(conf, UL_("Pattern Editor"), UL_("AutoChordWaitTime"), 60)
+	, wheelPatterns(conf, UL_("Mouse"), UL_("WheelPatterns"), Wheel::Default(Wheel::Place::Patterns))
+	, wheelTracks(conf, UL_("Mouse"), UL_("WheelTracks"), Wheel::Default(Wheel::Place::Tracks))
+	, wheelNotes(conf, UL_("Mouse"), UL_("WheelNotes"), Wheel::Default(Wheel::Place::Notes))
+	, wheelSamples(conf, UL_("Mouse"), UL_("WheelSamples"), Wheel::Default(Wheel::Place::Samples))
+	, wheelEnvelopes(conf, UL_("Mouse"), UL_("WheelEnvelopes"), Wheel::Default(Wheel::Place::Envelopes))
+	, wheelKeys(conf, UL_("Mouse"), UL_("WheelKeys"), Wheel::Default(Wheel::Place::Keys))
+	, wheelListLines(conf, UL_("Mouse"), UL_("ListLines"), 0)
+	, wheelPatternLines(conf, UL_("Mouse"), UL_("PatternLines"), 0)
+	, wheelTimelineSpeed(conf, UL_("Mouse"), UL_("TimelineSpeed"), 100)
+	, wheelChangesValues(conf, UL_("Mouse"), UL_("WheelChangesValues"), true)
+	, timelineLaneHeight(conf, UL_("Timeline"), UL_("LaneHeight"), 66)
+	, timelineOverview(conf, UL_("Timeline"), UL_("Overview"), true)
 	, orderlistMargins(conf, UL_("Pattern Editor"), UL_("DefaultSequenceMargins"), 0)
 	, rowDisplayOffset(conf, UL_("Pattern Editor"), UL_("RowDisplayOffset"), 0)
 	, patternFont(conf, UL_("Pattern Editor"), UL_("Font"), FontSetting(PATTERNFONT_SMALL, 1, FontSetting::Bold))

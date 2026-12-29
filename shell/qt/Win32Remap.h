@@ -194,6 +194,8 @@ void WINAPI QS_DragAcceptFiles(HWND wnd, BOOL accept);
 HMONITOR WINAPI QS_MonitorFromWindow(HWND wnd, DWORD flags);
 UINT WINAPI QS_GetDpiForWindow(HWND wnd);
 int WINAPI QS_GetSystemMetrics(int index);
+// Колесо мыши: строк на щелчок (0 — как в системе); меняют ли числа и списки под мышью значение без щелчка по ним
+void WINAPI QS_SetWheel(UINT lines, bool changesValues);
 BOOL WINAPI QS_SystemParametersInfo(UINT action, UINT param, PVOID data, UINT flags);
 int WINAPI QS_GetDeviceCaps(HDC dc, int index);
 BOOL WINAPI QS_AdjustWindowRectEx(LPRECT rect, DWORD style, BOOL menu, DWORD exStyle);

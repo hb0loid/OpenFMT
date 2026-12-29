@@ -1053,6 +1053,8 @@ public:
 			break;
 		case WM_MOUSEWHEEL:
 		{
+			if(!WheelMayChange(Focused()))
+				break;
 			static int rest = 0;
 			rest += GET_WHEEL_DELTA_WPARAM(wParam);
 			const int notches = rest / WHEEL_DELTA;
@@ -1383,6 +1385,8 @@ public:
 			Tell(SB_ENDSCROLL);
 			return 0;
 		case WM_MOUSEWHEEL:
+			if(!WheelMayChange(m_buddy && QS_GetFocus() == m_buddy))
+				break;
 			Wheel(wParam);
 			return 0;
 		case WM_KEYDOWN:
@@ -1598,7 +1602,7 @@ private:
 			}
 			break;
 		case WM_MOUSEWHEEL:
-			if((self->win.style & UDS_ARROWKEYS) && self->win.Enabled())
+			if((self->win.style & UDS_ARROWKEYS) && self->win.Enabled() && WheelMayChange(QS_GetFocus() == wnd))
 			{
 				// Фокус не нужен и не меняется: номер листают наведя мышь, а клавиатура тем временем играет
 				self->Wheel(wParam);

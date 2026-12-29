@@ -14,6 +14,7 @@
 #include "DarkUI.h"
 #include "FrameClock.h"
 #include "Mainfrm.h"
+#include "MouseConfigDlg.h"
 #include "Moddoc.h"
 #include "resource.h"
 #include "UpdateHints.h"
@@ -1417,7 +1418,7 @@ void CPianoRollWnd::OnPaint()
 		button(4, m_byInstrument ? _T("By instrument") : _T("By channel"), m_byInstrument);
 		mem.SetTextColor(RGB(120, 122, 132));
 		CRect hint(ToolbarButton(4).right + 12, client.top, client.right - 8, client.top + ToolbarHeight());
-		mem.DrawText(Lang::Tr(_T("Space: play/pause from the cursor    F: follow    Wheel: up/down    Shift: left/right    Ctrl: zoom    Alt: key height")), hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		mem.DrawText(Lang::Tr(_T("Space: play/pause from the cursor    F: follow")) + _T("    ") + Wheel::Describe(Wheel::Place::Keys), hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 	}
 	mem.SelectObject(oldFont);
 	dc.BitBlt(paintRect.left, paintRect.top, paintRect.Width(), paintRect.Height(), &mem, paintRect.left, paintRect.top, SRCCOPY);
@@ -1618,28 +1619,26 @@ BOOL CPianoRollWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		return TRUE;
 	}
 	const CRect canvas = Canvas();
-	const bool alt = (::GetKeyState(VK_MENU) & 0x8000) != 0;
-	if(flags & MK_CONTROL)
+	const auto action = Wheel::Get(Wheel::Place::Keys, flags);
+	if(action == Wheel::Action::Zoom)
 	{
-		// Ctrl+колесо — масштаб по времени вокруг курсора мыши.
+		// Масштаб по времени вокруг курсора мыши.
 		const double rowAtMouse = (point.x - canvas.left + m_scrollX) / m_rowWidth;
 		m_rowWidth = std::clamp(m_rowWidth * (delta > 0 ? 1.25 : 0.8), 0.05, 40.0);
 		m_scrollX = std::max<int>(0, static_cast<int>(rowAtMouse * m_rowWidth) - static_cast<int>(point.x - canvas.left));
-	} else if(flags & MK_SHIFT)
+	} else if(action == Wheel::Action::Horizontal)
 	{
-		// Shift+колесо — влево-вправо.
 		m_scrollX -= steps * std::max(40, canvas.Width() / 8);
 		m_follow = false;
-	} else if(alt)
+	} else if(action == Wheel::Action::Height)
 	{
-		// Alt+колесо — высота клавиш вокруг курсора мыши.
+		// Высота клавиш вокруг курсора мыши.
 		const double noteAtMouse = (point.y - canvas.top + m_scrollY) / static_cast<double>(m_keyHeight);
 		m_keyHeight = std::clamp(m_keyHeight + (delta > 0 ? 1 : -1), 3, 24);
 		m_keyHeightSet = true;
 		m_scrollY = std::max<int>(0, static_cast<int>(noteAtMouse * m_keyHeight) - static_cast<int>(point.y - canvas.top));
-	} else
+	} else if(action == Wheel::Action::Vertical)
 	{
-		// Колесо — вверх-вниз.
 		m_scrollY -= steps * m_keyHeight * 3;
 	}
 	UpdateScrollBars();

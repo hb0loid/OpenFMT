@@ -1127,6 +1127,15 @@ void OPL::FMLfoDepth(CHANNELINDEX c, uint8 depth)
 }
 
 
+void OPL::FMInstrumentLfo(CHANNELINDEX c, uint8 what, uint16 value)
+{
+	if(m_ofm8 && m_ofm8->InstrumentLfo(c, what, value))
+		return;
+	if(m_opn2 && what == 2)
+		m_opn2->LfoRate(c, static_cast<uint8>(std::min<uint16>(value, 255)));
+}
+
+
 void OPL::FMLfoSpeed(uint8 speed)
 {
 	// Команда обычно стоит раньше первой ноты, чипа тогда ещё нет.
@@ -1176,7 +1185,7 @@ void OPL::FMSongClock(uint64 frames)
 }
 
 
-void OPL::SkipAhead(CHANNELINDEX c, uint32 milliHertz, bool beatingOscillators, uint64 frames, uint32 ticks)
+void OPL::SkipAhead(CHANNELINDEX c, uint32 milliHertz, bool beatingOscillators, uint64 frames, uint32 ticks, bool more)
 {
 	if(m_logger)
 		return;
@@ -1198,7 +1207,7 @@ void OPL::SkipAhead(CHANNELINDEX c, uint32 milliHertz, bool beatingOscillators, 
 	}
 
 	if((m_psg && m_psg->SkipAhead(c, frames)) || (m_ay && m_ay->SkipAhead(c, frames))
-		|| (m_ofm8 && m_ofm8->SkipAhead(c, frames)) || (m_opn2 && m_opn2->SkipAhead(c, frames)))
+		|| (m_ofm8 && m_ofm8->SkipAhead(c, frames)) || (m_opn2 && m_opn2->SkipAhead(c, frames, more)))
 		return;
 	const uint8 oplCh = GetVoice(c);
 	if(oplCh == OPL_CHANNEL_INVALID)

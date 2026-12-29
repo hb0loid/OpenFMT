@@ -18,6 +18,7 @@
 #include "Globals.h"
 #include "InputHandler.h"
 #include "Mainfrm.h"
+#include "MouseConfigDlg.h"
 #include "MIDIMacros.h"
 #include "Moddoc.h"
 #include "Mptrack.h"
@@ -1827,13 +1828,48 @@ void CViewPattern::OnRButtonUp(UINT flags, CPoint pt)
 }
 
 
+// Сколько строк паттерна проходит один щелчок колеса.
+int CViewPattern::WheelLines()
+{
+	if(const uint32 own = TrackerSettings::Instance().wheelPatternLines; own)
+		return static_cast<int>(std::min<uint32>(own, 64));
+	UINT lines = 3;
+	::SystemParametersInfo(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+	return lines == WHEEL_PAGESCROLL ? 16 : std::clamp<int>(lines, 1, 64);
+}
+
+
 // cppcheck-suppress duplInheritedMember
 BOOL CViewPattern::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 {
-	if(nFlags & MK_CONTROL)
+	const auto action = Wheel::Get(Wheel::Place::Patterns, nFlags);
+	if(action != Wheel::Action::Vertical)
 	{
-		// Ctrl + mouse wheel: Increment / decrement values
-		DataEntry(zDelta > 0, (nFlags & MK_SHIFT) == MK_SHIFT);
+		const int steps = WheelSteps(zDelta);
+		if(!steps)
+			return TRUE;
+		const bool up = steps > 0;
+		const int lines = WheelLines();
+		if(action == Wheel::Action::Horizontal)
+		{
+			if(OnScrollBy(CSize(-steps * m_lineDev.cx, 0), TRUE))
+				UpdateWindow();
+		} else if(action == Wheel::Action::Cursor)
+		{
+			CursorJump(-steps * lines, false);
+		}
+		for(int i = std::abs(steps); i > 0; i--)
+		{
+			switch(action)
+			{
+			case Wheel::Action::Value: DataEntry(up, false); break;
+			case Wheel::Action::ValueCoarse: DataEntry(up, true); break;
+			case Wheel::Action::Order: up ? GotoPreviousOrder() : GotoNextOrder(); break;
+			case Wheel::Action::Item: PostCtrlMessage(up ? CTRLMSG_PAT_PREVINSTRUMENT : CTRLMSG_PAT_NEXTINSTRUMENT); break;
+			case Wheel::Action::Octave: CMainFrame::GetMainFrame()->SendMessage(WM_COMMAND, up ? ID_NEXTOCTAVE : ID_PREVOCTAVE); break;
+			default: break;
+			}
+		}
 		return TRUE;
 	}
 	if(IsLiveRecord() && !m_Status[psDragActive])
@@ -1842,7 +1878,13 @@ BOOL CViewPattern::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 		CursorJump(-mpt::signum(zDelta), false);
 		return TRUE;
 	}
-	return CModScrollView::OnMouseWheel(nFlags, zDelta, pt);
+	if(TrackerSettings::Instance().wheelPatternLines)
+	{
+		if(const int steps = WheelSteps(zDelta); steps && OnScrollBy(CSize(0, -steps * WheelLines() * m_lineDev.cy), TRUE))
+			UpdateWindow();
+		return TRUE;
+	}
+	return CModScrollView::OnMouseWheel(0, zDelta, pt);
 }
 
 

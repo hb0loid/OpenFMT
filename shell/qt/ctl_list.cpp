@@ -828,6 +828,8 @@ public:
 		case WM_MOUSEWHEEL:
 			if(m_popup)
 				return 0;
+			if(!WheelMayChange(Focused()))
+				break;
 			// Как и у чисел: достаточно навести мышь, фокус остаётся где был
 			if(const int rows = WheelRows(win, wParam, 1))
 				Step(rows > 0 ? 1 : -1);

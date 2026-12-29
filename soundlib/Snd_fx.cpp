@@ -253,9 +253,6 @@ public:
 			return;
 		}
 
-		const SamplePosition loopStart(chn.dwFlags[CHN_LOOP] ? chn.nLoopStart : 0u, 0);
-		const SamplePosition sampleEnd(chn.dwFlags[CHN_LOOP] ? chn.nLoopEnd : chn.nLength, 0);
-		const SmpLength loopLength = chn.nLoopEnd - chn.nLoopStart;
 		const bool itEnvMode = sndFile.m_playBehaviour[kITEnvelopePositionHandling];
 		const bool updatePitchEnv = (chn.PitchEnv.flags & (ENV_ENABLED | ENV_FILTER)) == ENV_ENABLED;
 		bool stopNote = false;
@@ -387,53 +384,14 @@ public:
 
 			chn.position += inc;
 
-			if(chn.position >= sampleEnd || (chn.position < loopStart && inc.IsNegative()))
+			if(!sndFile.WrapSamplePosition(chn, inc))
 			{
-				if(!chn.dwFlags[CHN_LOOP] || !loopLength)
-				{
-					// Past sample end.
-					stopNote = true;
-					break;
-				}
-				// We exceeded the sample loop, go back to loop start.
-				if(chn.dwFlags[CHN_PINGPONGLOOP])
-				{
-					if(chn.position < loopStart)
-					{
-						chn.position = SamplePosition(chn.nLoopStart + chn.nLoopStart, 0) - chn.position;
-						chn.dwFlags.flip(CHN_PINGPONGFLAG);
-						inc.Negate();
-					}
-					SmpLength posInt = chn.position.GetUInt() - chn.nLoopStart;
-					SmpLength pingpongLength = loopLength * 2;
-					if(sndFile.m_playBehaviour[kITPingPongMode]) pingpongLength--;
-					posInt %= pingpongLength;
-					bool forward = (posInt < loopLength);
-					if(forward)
-						chn.position.SetInt(chn.nLoopStart + posInt);
-					else
-						chn.position.SetInt(chn.nLoopEnd - (posInt - loopLength));
-					if(forward == chn.dwFlags[CHN_PINGPONGFLAG])
-					{
-						chn.dwFlags.flip(CHN_PINGPONGFLAG);
-						inc.Negate();
-					}
-				} else
-				{
-					SmpLength posInt = chn.position.GetUInt();
-					if(posInt >= chn.nLoopEnd + loopLength)
-					{
-						const SmpLength overshoot = posInt - chn.nLoopEnd;
-						posInt -= (overshoot / loopLength) * loopLength;
-					}
-					while(posInt >= chn.nLoopEnd)
-					{
-						posInt -= loopLength;
-					}
-					chn.position.SetInt(posInt);
-				}
+				// Past sample end.
+				stopNote = true;
+				break;
 			}
 		}
+
 		state->m_nTickCount = 0;
 
 		if(stopNote)
@@ -2093,6 +2051,61 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 // Effects
+
+// Сэмпл промотали: место за концом петли возвращается в неё. Ложь — сэмпл кончился.
+bool CSoundFile::WrapSamplePosition(ModChannel &chn, SamplePosition &inc) const
+{
+	const SamplePosition loopStart(chn.dwFlags[CHN_LOOP] ? chn.nLoopStart : 0u, 0);
+	const SamplePosition sampleEnd(chn.dwFlags[CHN_LOOP] ? chn.nLoopEnd : chn.nLength, 0);
+	const SmpLength loopLength = chn.nLoopEnd - chn.nLoopStart;
+	if(chn.position >= sampleEnd || (chn.position < loopStart && inc.IsNegative()))
+	{
+		if(!chn.dwFlags[CHN_LOOP] || !loopLength)
+		{
+			// Past sample end.
+			return false;
+		}
+		// We exceeded the sample loop, go back to loop start.
+		if(chn.dwFlags[CHN_PINGPONGLOOP])
+		{
+			if(chn.position < loopStart)
+			{
+				chn.position = SamplePosition(chn.nLoopStart + chn.nLoopStart, 0) - chn.position;
+				chn.dwFlags.flip(CHN_PINGPONGFLAG);
+				inc.Negate();
+			}
+			SmpLength posInt = chn.position.GetUInt() - chn.nLoopStart;
+			SmpLength pingpongLength = loopLength * 2;
+			if(m_playBehaviour[kITPingPongMode]) pingpongLength--;
+			posInt %= pingpongLength;
+			bool forward = (posInt < loopLength);
+			if(forward)
+				chn.position.SetInt(chn.nLoopStart + posInt);
+			else
+				chn.position.SetInt(chn.nLoopEnd - (posInt - loopLength));
+			if(forward == chn.dwFlags[CHN_PINGPONGFLAG])
+			{
+				chn.dwFlags.flip(CHN_PINGPONGFLAG);
+				inc.Negate();
+			}
+		} else
+		{
+			SmpLength posInt = chn.position.GetUInt();
+			if(posInt >= chn.nLoopEnd + loopLength)
+			{
+				const SmpLength overshoot = posInt - chn.nLoopEnd;
+				posInt -= (overshoot / loopLength) * loopLength;
+			}
+			while(posInt >= chn.nLoopEnd)
+			{
+				posInt -= loopLength;
+			}
+			chn.position.SetInt(posInt);
+		}
+	}
+	return true;
+}
+
 
 // Change sample or instrument number.
 void CSoundFile::InstrumentChange(PlayState &playState, CHANNELINDEX channel, uint32 instr, bool bPorta, bool bUpdVol, bool bResetEnv) const

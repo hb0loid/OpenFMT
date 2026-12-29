@@ -14,6 +14,17 @@
 - Ctrl+wheel always scrolls up and down, also with notes selected. Ctrl+Shift+wheel transposes by a semitone. The tracks and the piano roll have vertical scroll bars.
 - Notes in the piano roll have outlines and do not merge. The key under the mouse shows its name.
 - Fixed: a note that started silent stayed silent, and an FM note after a fade had no attack.
+- The lane below the piano roll can be resized by its upper edge. Besides note values it shows and edits graphs: volume and panning of the track or instrument, filter, levels of FM operators, any other parameter.
+- New graphs for FM instruments: vibrato, tremolo and speed of the LFO.
+- J merges the selected segments into one, from one track or several. Notes keep their instruments, volume and panning of the tracks go into the notes. Audio is glued into a new sample as before.
+- The strip with the whole song is labelled, has a menu and can be hidden.
+- Fixed: after a jump during playback, notes that were already sounding started at full volume. They now continue with their envelope, fade and slides.
+- Undo keeps the same segment open.
+
+### Settings
+
+- New page Mouse: what the wheel does with and without Ctrl, Shift and Alt in patterns, the timeline, the piano roll, samples and envelopes, and how fast it scrolls.
+- The Keyboard page has one list with sections, search by name or by key, and shortcuts next to the names.
 
 ## 2.0 — 2026-12-29
 

@@ -249,10 +249,28 @@ UINT WINAPI QS_GetDpiForWindow(HWND wnd) { return IsFake(wnd) ? (W(wnd) ? static
 
 int WINAPI QS_GetSystemMetrics(int index) { return Metric(index); }
 
+namespace qs
+{
+static UINT wheelLines = 0;
+static bool wheelChanges = true;
+bool WheelMayChange(bool focused) { return wheelChanges || focused; }
+}
+
+void WINAPI QS_SetWheel(UINT lines, bool changesValues)
+{
+	wheelLines = lines;
+	wheelChanges = changesValues;
+}
+
 BOOL WINAPI QS_SystemParametersInfo(UINT action, UINT param, PVOID data, UINT flags)
 {
 	if(action == SPI_GETNONCLIENTMETRICS || action == SPI_GETICONMETRICS || action == SPI_GETICONTITLELOGFONT)
 		return ::SystemParametersInfoForDpi(action, param, data, flags, Dpi());
+	if(action == SPI_GETWHEELSCROLLLINES && wheelLines && data)
+	{
+		*static_cast<UINT *>(data) = wheelLines;
+		return TRUE;
+	}
 	return ::SystemParametersInfoW(action, param, data, flags);
 }
 

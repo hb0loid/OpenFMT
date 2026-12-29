@@ -222,6 +222,9 @@ BOOL COptionsKeyboard::OnInitDialog()
 	m_eCustHotKey.SetOwner(*this);
 	m_eFindHotKey.SetOwner(*this);
 
+	m_eFind.SetCueBanner(Lang::Tr(_T("Search by name")), TRUE);
+	m_eFindHotKey.SetCueBanner(Lang::Tr(_T("Press a key")), TRUE);
+
 	EnableKeyChoice(false);
 
 	m_eChordWaitTime.SetWindowText(mpt::cfmt::val(TrackerSettings::Instance().gnAutoChordWaitTime.Get()));
@@ -239,11 +242,6 @@ LRESULT COptionsKeyboard::OnDPIChangedAfterParent(WPARAM, LPARAM)
 	{
 		DestroyIcon(m_warnIcon);
 		m_warnIcon = nullptr;
-	}
-	if(m_infoIcon)
-	{
-		DestroyIcon(m_infoIcon);
-		m_infoIcon = nullptr;
 	}
 	UpdateWarning(m_lastWarning);
 
@@ -439,7 +437,6 @@ void COptionsKeyboard::OnEnableFindHotKey()
 {
 	OnClearHotKey();
 	GetDlgItem(IDC_BUTTON2)->ShowWindow(SW_HIDE);
-	GetDlgItem(IDC_FINDHOTKEY_LABEL)->ShowWindow(SW_SHOW);
 	GetDlgItem(IDC_FINDHOTKEY)->ShowWindow(SW_SHOW);
 	GetDlgItem(IDC_FINDHOTKEY)->SetFocus();
 }
@@ -448,7 +445,6 @@ void COptionsKeyboard::OnEnableFindHotKey()
 void COptionsKeyboard::OnFindHotKey()
 {
 	GetDlgItem(IDC_BUTTON2)->ShowWindow(SW_SHOW);
-	GetDlgItem(IDC_FINDHOTKEY_LABEL)->ShowWindow(SW_HIDE);
 	GetDlgItem(IDC_FINDHOTKEY)->ShowWindow(SW_HIDE);
 	const bool hasKey = m_eFindHotKey.HasKey();
 	if(!hasKey)
@@ -874,7 +870,6 @@ void COptionsKeyboard::OnCancelKeyChoice(const CWnd *source)
 	if(source == &m_eFindHotKey)
 	{
 		GetDlgItem(IDC_BUTTON2)->ShowWindow(SW_SHOW);
-		GetDlgItem(IDC_FINDHOTKEY_LABEL)->ShowWindow(SW_HIDE);
 		GetDlgItem(IDC_FINDHOTKEY)->ShowWindow(SW_HIDE);
 	} else
 	{
@@ -981,10 +976,10 @@ void COptionsKeyboard::UpdateWarning(CString text, bool notify)
 	HICON icon = nullptr;
 	if(text.IsEmpty())
 	{
-		m_warnText.SetWindowText(_T("No conflicts found."));
-		if(!m_infoIcon)
-			m_infoIcon = LoadScaledIcon(IDI_INFORMATION, iconSize);
-		icon = m_infoIcon;
+		m_warnText.SetWindowText(_T(""));
+		m_warnIconCtl.ShowWindow(SW_HIDE);
+		m_lastWarning.Empty();
+		return;
 	} else
 	{
 		if(notify)
@@ -1019,11 +1014,6 @@ void COptionsKeyboard::OnDestroy()
 	{
 		DestroyIcon(m_warnIcon);
 		m_warnIcon = nullptr;
-	}
-	if(m_infoIcon)
-	{
-		DestroyIcon(m_infoIcon);
-		m_infoIcon = nullptr;
 	}
 	CPropertyPage::OnDestroy();
 	m_localCmdSet.reset();
