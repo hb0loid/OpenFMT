@@ -2589,4 +2589,8 @@ void ymf276::generate(output_data *output, uint32_t numsamples)
 	}
 }
 
+// OpenFMT: key on/off is also called from other files (fm_engine_base::csm_key), GCC needs it here
+template class fm_channel<opn_registers_base<false>>;
+template class fm_channel<opn_registers_base<true>>;
+
 }
