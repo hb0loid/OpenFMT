@@ -2254,6 +2254,14 @@ Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between
 	ノートの上をクリック：点を追加。  ドラッグ：移動。  右ボタン：消す。  Alt：半音の間。  Ctrl+ドラッグ：ノートを選択。
 Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu.
 	クリック：ノートを追加。  右ボタン：消す。  Ctrl+ドラッグ：選択。  Shift+ドラッグ：コピー。  Ctrl+右クリック：メニュー。
+Split into Tracks
+	トラックに分割
+Split the Whole Song into Tracks
+	曲全体をトラックに分割
+There is not enough room on the timeline.
+	タイムラインに空きがありません。
+There are no notes in these patterns.
+	これらのパターンにはノートがありません。
 Convert to Notes
 	ノートに変換
 Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.

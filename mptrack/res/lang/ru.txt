@@ -7624,6 +7624,14 @@ Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between
 	Щелчок над нотой: новая точка.  Тянуть: сдвинуть.  Правая кнопка: стереть.  Alt: между полутонами.  Ctrl+тянуть: выделить ноты.
 Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu.
 	Щелчок: новая нота.  Правая кнопка: стереть.  Ctrl+тянуть: выделить.  Shift+тянуть: копия.  Ctrl+правый щелчок: меню.
+Split into Tracks
+	Разложить по дорожкам
+Split the Whole Song into Tracks
+	Разложить всю песню по дорожкам
+There is not enough room on the timeline.
+	На таймлайне не хватает места.
+There are no notes in these patterns.
+	В этих паттернах нет нот.
 Convert to Notes
 	Перевести в ноты
 Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.

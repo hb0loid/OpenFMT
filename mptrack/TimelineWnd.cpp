@@ -584,6 +584,16 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 {
 	if(m_drag != Drag::None)
 		return;
+	if(!from.empty() && from.back().joined)
+	{
+		from.back().joined = false;
+		const size_t before = to.size();
+		Restore(from, to);
+		Restore(from, to);
+		if(to.size() == before + 2)
+			to.back().joined = true;
+		return;
+	}
 	while(!from.empty() && from.back().order && !(from.back().order->now == OrderNow()))
 		from.pop_back();
 	if(from.empty())
@@ -3777,6 +3787,10 @@ void CTimelineWnd::PatternMenu(CPoint point)
 	menu.AppendMenu(MF_STRING | (edit && linked ? 0 : MF_GRAYED), 7, _T("&Make Unique"));
 	menu.AppendMenu(MF_STRING | (edit ? 0 : MF_GRAYED), 2, _T("&Insert Empty Pattern After"));
 	menu.AppendMenu(MF_SEPARATOR);
+	const bool split = block && !sndFile.m_famiTracker && !Free();
+	menu.AppendMenu(MF_STRING | (split ? 0 : MF_GRAYED), 8, _T("&Split into Tracks"));
+	menu.AppendMenu(MF_STRING | (split ? 0 : MF_GRAYED), 9, _T("Split the Whole &Song into Tracks"));
+	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | (edit && AllBlocks().size() > m_orders.size() ? 0 : MF_GRAYED), 4, _T("Remove from &Order\tDel"));
 	const CPoint at = ScreenPos(point);
 	switch(menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this))
@@ -3787,6 +3801,8 @@ void CTimelineWnd::PatternMenu(CPoint point)
 	case 6: RepeatClips(); break;
 	case 7: MakeBlocksUnique(); break;
 	case 4: DeleteBlocks(); break;
+	case 8: BlocksToTracks(edit ? m_orders : std::set<ORDERINDEX>{order}); break;
+	case 9: BlocksToTracks(AllBlocks()); break;
 	case 2:
 		{
 			PATTERNINDEX added;

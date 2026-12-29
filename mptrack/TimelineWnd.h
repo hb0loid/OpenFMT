@@ -166,6 +166,7 @@ protected:
 	{
 		std::vector<std::shared_ptr<StoredSample>> samples;
 		std::optional<OrderStep> order;  // правка порядка паттернов, а не таймлайна
+		bool joined = false;             // отменяется и возвращается вместе со следующей в той же стопке
 		Step() = default;
 		Step(Timeline::Data data) : Timeline::Data(std::move(data)) { }
 	};
@@ -709,7 +710,23 @@ protected:
 	void LimitToEdge(int index, bool left);
 	void DrawGroup(CDC &dc, const CRect &r, uint16 group) const;
 	void PatternToNotes();
-	void ChannelToNotes(Timeline::Data &data, const std::vector<size_t> &clips, CHANNELINDEX chn, uint16 track) const;
+	// Подряд сыгранные строки одного паттерна.
+	struct PatternRun
+	{
+		PATTERNINDEX pat = 0;
+		ROWINDEX first = 0, last = 0;
+		int32 start = 0, end = 0, skip = 0;  // на таймлайне; skip — сколько паттерна осталось слева
+		double row = 0;                      // тиков в строке
+		bool joined = false;                 // продолжает предыдущий
+		bool mute = false;
+		bool silent = false;                 // только ведёт состояние канала
+	};
+	std::vector<PatternRun> ClipRuns(const Timeline::Data &data, const std::vector<size_t> &clips) const;
+	std::vector<PatternRun> SongRuns(const std::set<ORDERINDEX> &orders) const;
+	bool RunsToTracks(Timeline::Data &data, const std::vector<PatternRun> &runs, int from) const;
+	bool ChannelToNotes(Timeline::Data &data, const std::vector<PatternRun> &passes, CHANNELINDEX chn, uint16 track) const;
+	void BlocksToTracks(std::set<ORDERINDEX> orders);
+	void NoRoom();
 	void ZoomToFit(bool editor);
 	CPoint ScreenPos(CPoint point) const { ClientToScreen(&point); return point; }
 	bool OnKey(UINT key);

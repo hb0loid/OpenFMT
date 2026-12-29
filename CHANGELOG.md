@@ -2,6 +2,13 @@
 
 [По-русски](CHANGELOG.ru.md)
 
+## Unreleased
+
+### Timeline
+
+- The patterns of a song can be split into tracks, one per channel: right-click the pattern strip. Volume, effects and mute of the channel go to the track, the patterns are muted.
+- Converting a pattern to notes keeps the effects of its channels.
+
 ## 2.0 — 2026-12-29
 
 ### Linux

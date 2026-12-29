@@ -2548,6 +2548,135 @@ void CTimelineWnd::RestoreOrder(const Timeline::Song &was)
 }
 
 
+// Строки паттернов, которые играет сегмент на дорожке.
+std::vector<CTimelineWnd::PatternRun> CTimelineWnd::ClipRuns(const Timeline::Data &data, const std::vector<size_t> &clips) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	const double row = Beat / std::max(sndFile.m_nDefaultRowsPerBeat, ROWINDEX(1));
+	std::vector<PatternRun> runs;
+	for(const size_t i : clips)
+	{
+		const auto &clip = data.clips[i];
+		const auto &part = data.parts[clip.part];
+		const PATTERNINDEX pat = static_cast<PATTERNINDEX>(part.target.index);
+		const int32 length = std::max(part.length, int32(1)), clipEnd = clip.start + clip.length;
+		int32 at = clip.start, skip = clip.offset % length;
+		while(at < clipEnd)
+		{
+			PatternRun run;
+			run.pat = pat;
+			run.skip = skip;
+			run.start = at;
+			run.end = std::min(clipEnd, at + length - skip);
+			run.row = row;
+			run.first = static_cast<ROWINDEX>(std::ceil(skip / row - 1e-3));
+			run.last = std::min(sndFile.Patterns[pat].GetNumRows(), static_cast<ROWINDEX>(std::ceil((skip + run.end - run.start) / row - 1e-3)));
+			run.joined = !runs.empty() && runs.back().end == at;
+			run.mute = clip.mute;
+			runs.push_back(run);
+			at = run.end;
+			skip = 0;
+		}
+	}
+	return runs;
+}
+
+
+// Строки, которые играет порядок песни: с переходами, повторами и обрывами паттернов.
+// Места не из orders тоже идут в счёт: от них зависят инструмент, громкость и скорость дальше.
+std::vector<CTimelineWnd::PatternRun> CTimelineWnd::SongRuns(const std::set<ORDERINDEX> &orders) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	const auto &sequence = sndFile.Order(0);
+	std::vector<PatternRun> runs;
+	for(size_t i = 0; i < m_rows.size(); i++)
+	{
+		const auto &row = m_rows[i];
+		const PATTERNINDEX pat = sequence[row.order];
+		if(!sndFile.Patterns.IsValidPat(pat) || row.row >= sndFile.Patterns[pat].GetNumRows())
+			continue;
+		const double ticks = Beat / std::max(row.rowsPerBeat, ROWINDEX(1));
+		const int32 start = Round(row.beat * Beat, 1), end = Round(row.beat * Beat + ticks, 1);
+		if(!runs.empty() && i && m_rows[i - 1].order == row.order && runs.back().last == row.row && runs.back().end == start)
+		{
+			runs.back().last++;
+			runs.back().end = end;
+			continue;
+		}
+		PatternRun run;
+		run.pat = pat;
+		run.first = row.row;
+		run.last = row.row + 1;
+		run.start = start;
+		run.end = end;
+		run.skip = Round(row.row * ticks, 1);
+		run.row = ticks;
+		run.joined = !runs.empty() && runs.back().end == start;
+		run.mute = sequence.IsMuted(row.order);
+		run.silent = !orders.count(row.order);
+		runs.push_back(run);
+	}
+	return runs;
+}
+
+
+// Каждому каналу со своими нотами — дорожка с громкостью, панорамой и эффектами канала.
+// from — дорожка, с которой паттерны уходят, или -1. false — на таймлайне не хватило места.
+bool CTimelineWnd::RunsToTracks(Timeline::Data &data, const std::vector<PatternRun> &runs, int from) const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	const size_t first = data.tracks.size();
+	const auto gain = from >= 0 ? data.Gain(from) : std::pair{1.0f, 0.0f};
+	std::vector<bool> taken(first, false);
+	for(CHANNELINDEX chn = 0; chn < sndFile.GetNumChannels(); chn++)
+	{
+		const auto &settings = sndFile.ChnSettings[chn];
+		const size_t before = data.clips.size();
+		const uint16 added = static_cast<uint16>(data.tracks.size());
+		if(!ChannelToNotes(data, runs, chn, added))
+			return false;
+		if(data.clips.size() == before)
+			continue;
+		Timeline::Track track;
+		track.name = settings.szName.empty() ? mpt::ToCharset(mpt::Charset::UTF8, MPT_UFORMAT("Channel {}")(chn + 1)) : mpt::ToCharset(mpt::Charset::UTF8, sndFile.GetCharsetInternal(), std::string(settings.szName));
+		track.volume = std::clamp(settings.nVolume / 64.0f, 0.0f, 1.0f) * gain.first;
+		track.pan = gain.second;
+		track.mute = settings.dwFlags[CHN_MUTE] || (from >= 0 && data.IsMuted(from));
+		track.plugin = settings.dwFlags[CHN_NOFX] ? PLUGINDEX(0) : settings.nMixPlugin;
+		if(!track.plugin && from >= 0)
+			track.plugin = data.EffectStart(from);
+		// Остальное разложили раньше — та же дорожка и подойдёт, если место на ней свободно.
+		size_t to = 0;
+		for(; to < first; to++)
+		{
+			auto same = data.tracks[to];
+			same.color = 0;
+			same.folded = false;
+			if(!taken[to] && static_cast<int>(to) != from && same == track && std::none_of(data.clips.begin(), data.clips.begin() + before, [&](const auto &old)
+				{ return old.track == to && std::any_of(data.clips.begin() + before, data.clips.end(), [&](const auto &c) { return c.start < old.start + old.length && old.start < c.start + c.length; }); }))
+				break;
+		}
+		if(to < first)
+		{
+			taken[to] = true;
+			for(size_t i = before; i < data.clips.size(); i++)
+				data.clips[i].track = static_cast<uint16>(to);
+			continue;
+		}
+		if(data.tracks.size() >= Timeline::MaxTracks)
+			return false;
+		data.tracks.push_back(track);
+	}
+	return true;
+}
+
+
+void CTimelineWnd::NoRoom()
+{
+	Reporting::Error(_T("There is not enough room on the timeline."), _T("Timeline"), this);
+}
+
+
 // Паттерн на дорожке становится сегментами нот: по одному на канал.
 void CTimelineWnd::PatternToNotes()
 {
@@ -2558,76 +2687,62 @@ void CTimelineWnd::PatternToNotes()
 			selected[Data().clips[i].track].push_back(i);
 	if(selected.empty())
 		return;
+	Timeline::Data result = Data();
+	std::vector<size_t> done;
+	for(auto &[from, clips] : selected)
+	{
+		std::sort(clips.begin(), clips.end(), [&](size_t a, size_t b) { return result.clips[a].start < result.clips[b].start; });
+		if(!RunsToTracks(result, ClipRuns(result, clips), from))
+			return NoRoom();
+		done.insert(done.end(), clips.begin(), clips.end());
+	}
+	std::sort(done.begin(), done.end());
+	for(auto it = done.rbegin(); it != done.rend(); ++it)
+		result.clips.erase(result.clips.begin() + *it);
 	m_clips.clear();
 	ClearSelection();
 	m_current = -1;
-	Change([&](Timeline::Data &data)
+	Change([&](Timeline::Data &data) { data = std::move(result); });
+}
+
+
+// Паттерны песни раскладываются на дорожки, а сами глушатся: темп, переходы и общую громкость ведут по-прежнему они.
+void CTimelineWnd::BlocksToTracks(std::set<ORDERINDEX> orders)
+{
+	if(m_doc.GetSoundFile().m_famiTracker || Free() || orders.empty() || !EnsureFormat())
+		return;
+	Rebuild();
+	Timeline::Data result = Data();
+	if(!RunsToTracks(result, SongRuns(orders), -1))
+		return NoRoom();
+	if(result == Data())
 	{
-		std::vector<size_t> done;
-		for(auto &[from, clips] : selected)
-		{
-			std::sort(clips.begin(), clips.end(), [&](size_t a, size_t b) { return data.clips[a].start < data.clips[b].start; });
-			for(CHANNELINDEX chn = 0; chn < sndFile.GetNumChannels() && data.tracks.size() < Timeline::MaxTracks; chn++)
-			{
-				const auto &settings = sndFile.ChnSettings[chn];
-				const size_t before = data.clips.size();
-				ChannelToNotes(data, clips, chn, static_cast<uint16>(data.tracks.size()));
-				if(data.clips.size() == before)
-					continue;
-				Timeline::Track track;
-				track.name = settings.szName.empty() ? mpt::ToCharset(mpt::Charset::UTF8, MPT_UFORMAT("Channel {}")(chn + 1)) : mpt::ToCharset(mpt::Charset::UTF8, sndFile.GetCharsetInternal(), std::string(settings.szName));
-				track.volume = std::clamp(settings.nVolume / 64.0f, 0.0f, 1.0f) * data.Gain(from).first;
-				track.pan = data.Gain(from).second;
-				track.mute = settings.dwFlags[CHN_MUTE] || data.IsMuted(from);
-				data.tracks.push_back(track);
-			}
-			done.insert(done.end(), clips.begin(), clips.end());
-		}
-		std::sort(done.begin(), done.end());
-		for(auto it = done.rbegin(); it != done.rend(); ++it)
-			data.clips.erase(data.clips.begin() + *it);
-	});
+		Reporting::Information(_T("There are no notes in these patterns."), _T("Timeline"), this);
+		return;
+	}
+	m_clips.clear();
+	ClearSelection();
+	m_current = -1;
+	Change([&](Timeline::Data &data) { data = std::move(result); });
+	auto items = OrderItems();
+	for(const ORDERINDEX order : orders)
+		if(order < items.size())
+			items[order].muted = true;
+	if(ChangeOrder(std::move(items)))
+		m_undo.back().joined = true;
+	m_orders.clear();
+	PlaceEffects();
+	Redraw();
 }
 
 
 // Канал паттернов как ноты. Идёт по строкам и ведёт состояние канала, как это делает проигрыватель:
 // смена громкости, панорамы, вибрато и арпеджио под звучащей нотой — связанная нота, слайды — кривая высоты.
-void CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<size_t> &clips, CHANNELINDEX chn, uint16 track) const
+bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<PatternRun> &passes, CHANNELINDEX chn, uint16 track) const
 {
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
-	const double row = Beat / std::max(sndFile.m_nDefaultRowsPerBeat, ROWINDEX(1));
-
-	// Один проход паттерна внутри сегмента.
-	struct Pass
-	{
-		PATTERNINDEX pat;
-		ROWINDEX first, last;
-		int32 start, end, skip;  // на таймлайне; skip — сколько паттерна осталось слева
-		bool joined;             // продолжает предыдущий
-	};
-	std::vector<Pass> passes;
-	for(const size_t i : clips)
-	{
-		const auto clip = data.clips[i];
-		const auto &part = data.parts[clip.part];
-		const PATTERNINDEX pat = static_cast<PATTERNINDEX>(part.target.index);
-		const int32 length = std::max(part.length, int32(1)), clipEnd = clip.start + clip.length;
-		int32 at = clip.start, skip = clip.offset % length;
-		while(at < clipEnd)
-		{
-			Pass pass;
-			pass.pat = pat;
-			pass.skip = skip;
-			pass.start = at;
-			pass.end = std::min(clipEnd, at + length - skip);
-			pass.first = static_cast<ROWINDEX>(std::ceil(skip / row - 1e-3));
-			pass.last = std::min(sndFile.Patterns[pat].GetNumRows(), static_cast<ROWINDEX>(std::ceil((skip + pass.end - pass.start) / row - 1e-3)));
-			pass.joined = !passes.empty() && passes.back().end == at;
-			passes.push_back(pass);
-			at = pass.end;
-			skip = 0;
-		}
-	}
+	using Pass = PatternRun;
+	bool fits = true;
 
 	struct State
 	{
@@ -2696,16 +2811,23 @@ void CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<size_t
 		// Тот же инструмент обрывает свой хвост сам.
 		cut(time, nna == NewNoteAction::NoteFade ? Ending::Fade : nna == NewNoteAction::NoteCut && old != state.instr ? Ending::Cut : Ending::Off);
 	};
-	const auto finish = [&](int32 end)
+	const auto finish = [&](const Pass &pass)
 	{
+		const int32 end = pass.end;
 		cut(end - origin);
 		for(const size_t i : endless)
 			part.notes[i].length = std::max(int32(1), end - origin - part.notes[i].start);
 		endless.clear();
-		if(part.notes.empty() || data.clips.size() >= Timeline::MaxClips)
+		if(part.notes.empty() || pass.silent)
 			return;
+		if(data.clips.size() >= Timeline::MaxClips)
+		{
+			fits = false;
+			return;
+		}
 		Timeline::Clip clip;
 		clip.track = track;
+		clip.mute = pass.mute;
 		clip.start = origin;
 		clip.length = end - origin;
 		const auto same = std::find_if(made.begin(), made.end(), [&](const auto &m) { return std::get<0>(m) == key && std::get<1>(m) == before; });
@@ -2715,7 +2837,10 @@ void CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<size_t
 		} else
 		{
 			if(data.parts.size() >= Timeline::MaxParts)
+			{
+				fits = false;
 				return;
+			}
 			// Самый частый инструмент — инструмент сегмента, остальные ноты хранят свой.
 			std::map<uint16, int> uses;
 			for(const auto &n : part.notes)
@@ -2736,11 +2861,12 @@ void CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<size_t
 	{
 		const Pass &pass = passes[p];
 		const auto &pattern = sndFile.Patterns[pass.pat];
+		const double row = pass.row;
 		// Нота тянется через границу — сегмент продолжается, иначе начинается новый.
-		if(p == 0 || !pass.joined || last < 0 || restarts(pass))
+		if(p == 0 || !pass.joined || last < 0 || pass.mute != passes[p - 1].mute || pass.silent != passes[p - 1].silent || restarts(pass))
 		{
 			if(p > 0)
-				finish(passes[p - 1].end);
+				finish(passes[p - 1]);
 			part = {};
 			key.clear();
 			origin = pass.start;
@@ -3013,7 +3139,8 @@ void CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<size_t
 		}
 	}
 	if(!passes.empty())
-		finish(passes.back().end);
+		finish(passes.back());
+	return fits;
 }
 
 

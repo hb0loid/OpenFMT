@@ -2295,6 +2295,14 @@ Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between
 	Klick über einer Note: Punkt setzen.  Ziehen: verschieben.  Rechte Taste: löschen.  Alt: zwischen Halbtönen.  Strg+Ziehen: Noten wählen.
 Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu.
 	Klick: Note setzen.  Rechte Taste: löschen.  Strg+Ziehen: auswählen.  Umschalt+Ziehen: kopieren.  Strg+Rechtsklick: Menü.
+Split into Tracks
+	Auf Spuren aufteilen
+Split the Whole Song into Tracks
+	Ganzen Song auf Spuren aufteilen
+There is not enough room on the timeline.
+	Auf der Timeline ist nicht genug Platz.
+There are no notes in these patterns.
+	Diese Patterns enthalten keine Noten.
 Convert to Notes
 	In Noten umwandeln
 Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.

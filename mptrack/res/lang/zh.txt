@@ -2229,6 +2229,14 @@ Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between
 	在音符上方点击：添加点。  拖动：移动。  右键：删除。  Alt：半音之间。  Ctrl+拖动：选择音符。
 Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu.
 	点击：添加音符。  右键：删除。  Ctrl+拖动：选择。  Shift+拖动：复制。  Ctrl+右键：菜单。
+Split into Tracks
+	拆分到轨道
+Split the Whole Song into Tracks
+	将整首歌拆分到轨道
+There is not enough room on the timeline.
+	时间线空间不足。
+There are no notes in these patterns.
+	这些样式中没有音符。
 Convert to Notes
 	转换为音符
 Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.
