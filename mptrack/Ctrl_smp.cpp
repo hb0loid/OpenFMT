@@ -1097,10 +1097,10 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 			mpt::PathString name, ext;
 			fileName.SplitPath(nullptr, nullptr, nullptr, &name, &ext);
 
-			if(m_sndFile.m_szNames[m_nSample].empty()) m_sndFile.m_szNames[m_nSample] = name.ToLocale();
+			if(m_sndFile.m_szNames[m_nSample].empty()) m_sndFile.m_szNames[m_nSample] = mpt::ToCharset(mpt::Charset::Locale, name.ToUnicode());
 
 			if(name.AsNative().length() < 9) name += ext;
-			sample.filename = name.ToLocale();
+			sample.filename = mpt::ToCharset(mpt::Charset::Locale, name.ToUnicode());
 		}
 		if ((m_sndFile.GetType() & MOD_TYPE_XM) && !sample.uFlags[CHN_PANNING])
 		{

@@ -1390,7 +1390,7 @@ bool CSoundFile::ReadMID(FileReader &file, ModLoadingFlags loadFlags)
 					{
 						mpt::PathString filename = midiMapName.GetFilename();
 						pIns = Instruments[ins];
-						if(!pIns->filename[0]) pIns->filename = filename.ToLocale();
+						if(!pIns->filename[0]) pIns->filename = mpt::ToCharset(mpt::Charset::Locale, filename.ToUnicode());
 						if(!pIns->name[0])
 						{
 							if(midiCode < 0x80)

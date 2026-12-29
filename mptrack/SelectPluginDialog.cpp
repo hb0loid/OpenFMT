@@ -191,7 +191,7 @@ void CSelectPluginDlg::OnOK()
 			}
 #endif // MPT_WITH_VST
 
-			m_pPlugin->Info.szName = pFactory->libraryName.ToLocale();
+			m_pPlugin->Info.szName = mpt::ToCharset(mpt::Charset::Locale, pFactory->libraryName.ToUnicode());
 			m_pPlugin->Info.szLibraryName = pFactory->libraryName.ToUTF8();
 
 			cs.Leave();

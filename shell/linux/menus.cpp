@@ -219,7 +219,7 @@ BOOL WINAPI DestroyMenu(HMENU handle)
 BOOL WINAPI IsMenu(HMENU handle) { return M(handle) != nullptr; }
 HMENU WINAPI GetSystemMenu(HWND, BOOL) { return nullptr; }
 
-HMENU WINAPI LoadMenuW(HINSTANCE module, LPCWSTR name)
+static HMENU WINAPI DoLoadMenu(HINSTANCE module, LPCWSTR name)
 {
 	DWORD size = 0;
 	const char *at = Resource(module, name, RT_MENU, size), *start = at;
@@ -230,7 +230,7 @@ HMENU WINAPI LoadMenuW(HINSTANCE module, LPCWSTR name)
 	return ReadMenu(at, start, version == 1);
 }
 
-BOOL WINAPI InsertMenuW(HMENU handle, UINT before, UINT flags, UINT_PTR id, LPCWSTR text)
+static BOOL WINAPI DoInsertMenu(HMENU handle, UINT before, UINT flags, UINT_PTR id, LPCWSTR text)
 {
 	Menu *menu = nullptr;
 	size_t index = 0;
@@ -240,9 +240,9 @@ BOOL WINAPI InsertMenuW(HMENU handle, UINT before, UINT flags, UINT_PTR id, LPCW
 	return TRUE;
 }
 
-BOOL WINAPI AppendMenuW(HMENU handle, UINT flags, UINT_PTR id, LPCWSTR text) { return InsertMenuW(handle, ~0u, flags | MF_BYPOSITION, id, text); }
+static BOOL WINAPI DoAppendMenu(HMENU handle, UINT flags, UINT_PTR id, LPCWSTR text) { return DoInsertMenu(handle, ~0u, flags | MF_BYPOSITION, id, text); }
 
-BOOL WINAPI InsertMenuItemW(HMENU handle, UINT before, BOOL byPosition, LPCMENUITEMINFOW info)
+static BOOL WINAPI DoInsertMenuItem(HMENU handle, UINT before, BOOL byPosition, LPCMENUITEMINFOW info)
 {
 	Menu *menu = nullptr;
 	size_t index = 0;
@@ -254,7 +254,7 @@ BOOL WINAPI InsertMenuItemW(HMENU handle, UINT before, BOOL byPosition, LPCMENUI
 	return TRUE;
 }
 
-BOOL WINAPI ModifyMenuW(HMENU handle, UINT which, UINT flags, UINT_PTR id, LPCWSTR text)
+static BOOL WINAPI DoModifyMenu(HMENU handle, UINT which, UINT flags, UINT_PTR id, LPCWSTR text)
 {
 	Menu *menu = nullptr;
 	size_t index = 0;
@@ -437,7 +437,7 @@ BOOL WINAPI GetMenuItemInfoW(HMENU handle, UINT which, BOOL byPosition, LPMENUIT
 	return TRUE;
 }
 
-BOOL WINAPI SetMenuItemInfoW(HMENU handle, UINT which, BOOL byPosition, const MENUITEMINFOW *info)
+static BOOL WINAPI DoSetMenuItemInfo(HMENU handle, UINT which, BOOL byPosition, const MENUITEMINFOW *info)
 {
 	Menu *menu = nullptr;
 	size_t index = 0;
@@ -445,6 +445,41 @@ BOOL WINAPI SetMenuItemInfoW(HMENU handle, UINT which, BOOL byPosition, const ME
 		return FALSE;
 	FromInfo(menu->items[index], *info);
 	return TRUE;
+}
+
+// Тексты меню переводятся по дороге (mptrack/Lang.cpp). В Windows подменяется таблица импорта, здесь — эти указатели.
+static decltype(&LoadMenuW) loadMenu = DoLoadMenu;
+static decltype(&InsertMenuW) insertMenu = DoInsertMenu, modifyMenu = DoModifyMenu;
+static decltype(&AppendMenuW) appendMenu = DoAppendMenu;
+static decltype(&InsertMenuItemW) insertMenuItem = DoInsertMenuItem;
+static decltype(&SetMenuItemInfoW) setMenuItemInfo = DoSetMenuItemInfo;
+
+HMENU WINAPI LoadMenuW(HINSTANCE module, LPCWSTR name) { return loadMenu(module, name); }
+BOOL WINAPI InsertMenuW(HMENU handle, UINT before, UINT flags, UINT_PTR id, LPCWSTR text) { return insertMenu(handle, before, flags, id, text); }
+BOOL WINAPI AppendMenuW(HMENU handle, UINT flags, UINT_PTR id, LPCWSTR text) { return appendMenu(handle, flags, id, text); }
+BOOL WINAPI ModifyMenuW(HMENU handle, UINT which, UINT flags, UINT_PTR id, LPCWSTR text) { return modifyMenu(handle, which, flags, id, text); }
+BOOL WINAPI InsertMenuItemW(HMENU handle, UINT before, BOOL byPosition, LPCMENUITEMINFOW info) { return insertMenuItem(handle, before, byPosition, info); }
+BOOL WINAPI SetMenuItemInfoW(HMENU handle, UINT which, BOOL byPosition, const MENUITEMINFOW *info) { return setMenuItemInfo(handle, which, byPosition, info); }
+
+void **MenuFunction(const char *name)
+{
+	const struct
+	{
+		const char *name;
+		void **place;
+	} table[] = {
+		{"LoadMenuW", reinterpret_cast<void **>(&loadMenu)},
+		{"InsertMenuW", reinterpret_cast<void **>(&insertMenu)},
+		{"AppendMenuW", reinterpret_cast<void **>(&appendMenu)},
+		{"ModifyMenuW", reinterpret_cast<void **>(&modifyMenu)},
+		{"InsertMenuItemW", reinterpret_cast<void **>(&insertMenuItem)},
+		{"SetMenuItemInfoW", reinterpret_cast<void **>(&setMenuItemInfo)}};
+	for(const auto &entry : table)
+	{
+		if(!strcmp(entry.name, name))
+			return entry.place;
+	}
+	return nullptr;
 }
 
 BOOL WINAPI SetMenuItemBitmaps(HMENU handle, UINT which, UINT flags, HBITMAP unchecked, HBITMAP checked)

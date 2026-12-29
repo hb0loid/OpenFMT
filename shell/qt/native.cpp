@@ -445,6 +445,10 @@ HWND WINAPI QS_NativeArea(HWND wnd)
 	return native;
 }
 
+#ifndef _WIN32
+extern "C" void **MenuFunction(const char *name);  // shell/linux/menus.cpp
+#endif
+
 decltype(&QS_CreateWindowEx) qsCreateWindowEx = QS_CreateWindowEx;
 decltype(&QS_SetWindowText) qsSetWindowText = QS_SetWindowText;
 decltype(&QS_SetDlgItemText) qsSetDlgItemText = QS_SetDlgItemText;
@@ -474,6 +478,13 @@ bool WINAPI QS_HookFunction(const char *name, void *hook, void **original)
 		*original = std::exchange(*entry.place, hook);
 		return true;
 	}
+#ifndef _WIN32
+	if(void **const place = MenuFunction(name))
+	{
+		*original = std::exchange(*place, hook);
+		return true;
+	}
+#endif
 	return false;
 }
 

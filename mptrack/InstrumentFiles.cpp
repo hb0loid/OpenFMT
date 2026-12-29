@@ -379,7 +379,7 @@ bool Save(CWnd *parent, CModDoc &modDoc, bool fromInstruments, uint32 slot, bool
 		if(fromInstruments)
 		{
 			const ModInstrument &ins = *sndFile.Instruments[item.instrument];
-			fileName = mpt::PathString::FromLocale(ins.filename[0] ? ins.GetFilename() : ins.GetName());
+			fileName = mpt::PathString::FromUnicode(mpt::ToUnicode(mpt::Charset::Locale, ins.filename[0] ? ins.GetFilename() : ins.GetName()));
 		} else
 		{
 			if(sndFile.SampleHasPath(item.sample))
@@ -389,8 +389,8 @@ bool Save(CWnd *parent, CModDoc &modDoc, bool fromInstruments, uint32 slot, bool
 				fileName = path.GetFilename();
 				directory = path.GetDirectoryWithDrive();
 			}
-			if(fileName.empty()) fileName = mpt::PathString::FromLocale(sndFile.GetSample(item.sample).GetFilename());
-			if(fileName.empty()) fileName = mpt::PathString::FromLocale(sndFile.m_szNames[item.sample]);
+			if(fileName.empty()) fileName = mpt::PathString::FromUnicode(mpt::ToUnicode(mpt::Charset::Locale, sndFile.GetSample(item.sample).GetFilename()));
+			if(fileName.empty()) fileName = mpt::PathString::FromUnicode(mpt::ToUnicode(mpt::Charset::Locale, sndFile.GetSampleName(item.sample)));
 		}
 		if(fileName.empty())
 			fileName = P_("untitled");

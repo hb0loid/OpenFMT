@@ -2,7 +2,7 @@
  * text.cpp
  * --------
  * Purpose: Text functions of Windows and of its C library: formatting, comparing, code pages, numbers and dates of the locale.
- * Notes  : Text of one byte per character is UTF-8.
+ * Notes  : Text of one byte per character is UTF-8, names inside songs are in the code page Windows would have.
  * Authors: OpenFMT
  */
 
@@ -216,16 +216,48 @@ DWORD WINAPI CharLowerBuffW(LPWSTR text, DWORD length)
 
 INT WINAPI CompareStringW(LCID, DWORD flags, LPCWSTR a, INT lengthA, LPCWSTR b, INT lengthB)
 {
-	const QString first = QString::fromWCharArray(a, lengthA), second = QString::fromWCharArray(b, lengthB);
-	static thread_local QCollator collator;
-	static thread_local DWORD prepared = ~0u;
-	if(prepared != flags)
+	QString first = QString::fromWCharArray(a, lengthA), second = QString::fromWCharArray(b, lengthB);
+	// Без ICU (так собран Qt в пакете) QCollator не умеет ни отбрасывать регистр, ни сравнивать числа
+	if(flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE))
 	{
-		prepared = flags;
-		collator.setCaseSensitivity((flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE)) ? Qt::CaseInsensitive : Qt::CaseSensitive);
-		collator.setNumericMode((flags & SORT_DIGITSASNUMBERS) != 0);
+		first = first.toLower();
+		second = second.toLower();
 	}
-	const int order = collator.compare(first, second);
+	if(first == second)
+		return CSTR_EQUAL;
+	static thread_local const QCollator collator;
+	int order = 0;
+	if(flags & SORT_DIGITSASNUMBERS)
+	{
+		const auto digit = [](QChar c) { return c >= QLatin1Char('0') && c <= QLatin1Char('9'); };
+		// Кусок из одних цифр или из всего остального
+		const auto piece = [&](const QString &text, qsizetype &at)
+		{
+			const qsizetype start = at;
+			while(at < text.size() && digit(text[at]) == digit(text[start]))
+				at++;
+			return text.mid(start, at - start);
+		};
+		qsizetype i = 0, j = 0;
+		while(!order && i < first.size() && j < second.size())
+		{
+			QString left = piece(first, i), right = piece(second, j);
+			if(!digit(left[0]) || !digit(right[0]))
+			{
+				order = left == right ? 0 : collator.compare(left, right);
+				continue;
+			}
+			const auto zeros = [](QString &text) { while(text.size() > 1 && text[0] == QLatin1Char('0')) text.remove(0, 1); };
+			zeros(left);
+			zeros(right);
+			order = left.size() != right.size() ? (left.size() < right.size() ? -1 : 1) : left.compare(right);
+		}
+		if(!order)
+			order = (i < first.size()) - (j < second.size());
+	} else
+	{
+		order = collator.compare(first, second);
+	}
 	return order < 0 ? CSTR_LESS_THAN : order > 0 ? CSTR_GREATER_THAN : CSTR_EQUAL;
 }
 
@@ -248,7 +280,57 @@ BOOL WINAPI IsValidCodePage(UINT page)
 namespace
 {
 
-bool Utf8Page(UINT page) { return page == CP_ACP || page == CP_UTF8 || page == CP_OEMCP || page == CP_THREAD_ACP; }
+bool AnsiPage(UINT page) { return page == CP_ACP || page == CP_OEMCP || page == CP_THREAD_ACP; }
+
+// Кодовая страница, которая была бы у Windows на языке этой системы
+const std::string &SystemPage()
+{
+	static const std::string page = []() -> const char *
+	{
+		const QLocale locale = QLocale::system();
+		switch(locale.language())
+		{
+		case QLocale::Russian: case QLocale::Ukrainian: case QLocale::Belarusian: case QLocale::Bulgarian: case QLocale::Macedonian: return "CP1251";
+		case QLocale::Serbian: return locale.script() == QLocale::LatinScript ? "CP1250" : "CP1251";
+		case QLocale::Polish: case QLocale::Czech: case QLocale::Slovak: case QLocale::Hungarian: case QLocale::Slovenian: case QLocale::Croatian: case QLocale::Romanian: return "CP1250";
+		case QLocale::Greek: return "CP1253";
+		case QLocale::Turkish: return "CP1254";
+		case QLocale::Hebrew: return "CP1255";
+		case QLocale::Arabic: case QLocale::Persian: return "CP1256";
+		case QLocale::Estonian: case QLocale::Latvian: case QLocale::Lithuanian: return "CP1257";
+		case QLocale::Vietnamese: return "CP1258";
+		case QLocale::Thai: return "CP874";
+		case QLocale::Japanese: return "CP932";
+		case QLocale::Korean: return "CP949";
+		case QLocale::Chinese: return (locale.script() == QLocale::TraditionalChineseScript || locale.territory() == QLocale::Taiwan || locale.territory() == QLocale::HongKong) ? "CP950" : "CP936";
+		default: return "CP1252";
+		}
+	}();
+	return page;
+}
+
+// Похоже ли на UTF-8: есть хотя бы один целый длинный символ и нет чужих байтов. Последний мог не поместиться в поле.
+bool LooksUtf8(const char *text, size_t length)
+{
+	bool any = false;
+	for(size_t i = 0; i < length;)
+	{
+		const unsigned char first = static_cast<unsigned char>(text[i]);
+		const size_t more = first < 0x80 ? 0 : (first >= 0xC2 && first < 0xE0) ? 1 : (first >= 0xE0 && first < 0xF0) ? 2 : (first >= 0xF0 && first < 0xF5) ? 3 : 4;
+		if(more == 4)
+			return false;
+		for(size_t k = 1; k <= more; k++)
+		{
+			if(i + k >= length || !text[i + k])
+				return any;
+			if((static_cast<unsigned char>(text[i + k]) & 0xC0) != 0x80)
+				return false;
+		}
+		any |= more > 0;
+		i += more + 1;
+	}
+	return any;
+}
 
 // Через iconv; чего в таблице нет — знаком вопроса
 std::string Convert(const char *to, const char *from, const char *data, size_t bytes, size_t step, const char *unknown, size_t unknownSize)
@@ -275,7 +357,31 @@ std::string Convert(const char *to, const char *from, const char *data, size_t b
 	return out;
 }
 
+std::wstring FromPage(const char *page, const char *text, size_t length)
+{
+	const wchar_t unknown = L'?';
+	const std::string raw = Convert("WCHAR_T", page, text, length, 1, reinterpret_cast<const char *>(&unknown), sizeof(unknown));
+	return std::wstring(reinterpret_cast<const wchar_t *>(raw.data()), raw.size() / sizeof(wchar_t));
+}
+
 }  // namespace
+
+// Имена внутри песен. В Windows они лежат в кодовой странице системы, и песни ходят туда и обратно:
+// читается и она, и UTF-8, пишется она, а то, чего в ней нет, — в UTF-8.
+std::wstring WideAnsiText(const char *text, size_t length)
+{
+	if(std::all_of(text, text + length, [](char c) { return static_cast<signed char>(c) >= 0; }))
+		return std::wstring(text, text + length);
+	return LooksUtf8(text, length) ? WideText(text, length) : FromPage(SystemPage().c_str(), text, length);
+}
+
+std::string AnsiText(const wchar_t *text, size_t length)
+{
+	if(std::all_of(text, text + length, [](wchar_t c) { return c >= 0 && c < 0x80; }))
+		return std::string(text, text + length);
+	std::string out = Convert(SystemPage().c_str(), "WCHAR_T", reinterpret_cast<const char *>(text), length * sizeof(wchar_t), sizeof(wchar_t), "?", 1);
+	return WideAnsiText(out.data(), out.size()) == std::wstring_view(text, length) ? out : NarrowText(text, length);
+}
 
 extern "C"
 {
@@ -284,15 +390,12 @@ INT WINAPI MultiByteToWideChar(UINT page, DWORD, LPCSTR text, INT length, LPWSTR
 {
 	const size_t count = length < 0 ? strlen(text) + 1 : length;
 	std::wstring wide;
-	if(Utf8Page(page))
-	{
+	if(AnsiPage(page))
+		wide = WideAnsiText(text, count);
+	else if(page == CP_UTF8)
 		wide = WideText(text, count);
-	} else
-	{
-		const wchar_t unknown = L'?';
-		const std::string raw = Convert("WCHAR_T", ("CP" + std::to_string(page)).c_str(), text, count, 1, reinterpret_cast<const char *>(&unknown), sizeof(unknown));
-		wide.assign(reinterpret_cast<const wchar_t *>(raw.data()), raw.size() / sizeof(wchar_t));
-	}
+	else
+		wide = FromPage(("CP" + std::to_string(page)).c_str(), text, count);
 	const int need = static_cast<int>(wide.size());
 	if(!size)
 		return need;
@@ -309,7 +412,7 @@ INT WINAPI MultiByteToWideChar(UINT page, DWORD, LPCSTR text, INT length, LPWSTR
 INT WINAPI WideCharToMultiByte(UINT page, DWORD, LPCWSTR text, INT length, LPSTR out, INT size, LPCSTR unknown, LPBOOL used)
 {
 	const size_t count = length < 0 ? wcslen(text) + 1 : length;
-	const std::string narrow = Utf8Page(page) ? NarrowText(text, count)
+	const std::string narrow = AnsiPage(page) ? AnsiText(text, count) : page == CP_UTF8 ? NarrowText(text, count)
 		: Convert(("CP" + std::to_string(page)).c_str(), "WCHAR_T", reinterpret_cast<const char *>(text), count * sizeof(wchar_t), sizeof(wchar_t), unknown ? unknown : "?", 1);
 	if(used)
 		*used = FALSE;

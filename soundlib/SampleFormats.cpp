@@ -291,7 +291,7 @@ bool CSoundFile::ReadInstrumentFromSong(INSTRUMENTINDEX targetInstr, const CSoun
 #ifdef MODPLUG_TRACKER
 	if(pIns->filename.empty() && srcSong.GetpModDoc() != nullptr && &srcSong != this)
 	{
-		pIns->filename = srcSong.GetpModDoc()->GetPathNameMpt().GetFilename().ToLocale();
+		pIns->filename = mpt::ToCharset(mpt::Charset::Locale, srcSong.GetpModDoc()->GetPathNameMpt().GetFilename().ToUnicode());
 	}
 #endif
 	pIns->Convert(srcSong.GetType(), GetType());

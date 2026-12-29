@@ -1724,12 +1724,12 @@ bool CCtrlInstruments::OpenInstrument(const mpt::PathString &fileName, bool allo
 
 			if (!pIns->name[0] && m_sndFile.GetModSpecifications().instrNameLengthMax > 0)
 			{
-				pIns->name = mpt::truncate(name.ToLocale(), m_sndFile.GetModSpecifications().instrNameLengthMax);
+				pIns->name = mpt::truncate(mpt::ToCharset(mpt::Charset::Locale, name.ToUnicode()), m_sndFile.GetModSpecifications().instrNameLengthMax);
 			}
 			if (!pIns->filename[0] && m_sndFile.GetModSpecifications().instrFilenameLengthMax > 0)
 			{
 				name += ext;
-				pIns->filename = mpt::truncate(name.ToLocale(), m_sndFile.GetModSpecifications().instrFilenameLengthMax);
+				pIns->filename = mpt::truncate(mpt::ToCharset(mpt::Charset::Locale, name.ToUnicode()), m_sndFile.GetModSpecifications().instrFilenameLengthMax);
 			}
 
 			SetCurrentInstrument(m_nInstrument);

@@ -5181,9 +5181,9 @@ SAMPLEINDEX CTimelineWnd::LoadSample(const mpt::PathString &path)
 	mpt::PathString name;
 	path.SplitPath(nullptr, nullptr, nullptr, &name, nullptr);
 	if(sndFile.m_szNames[index].empty())
-		sndFile.m_szNames[index] = name.ToLocale();
+		sndFile.m_szNames[index] = mpt::ToCharset(mpt::Charset::Locale, name.ToUnicode());
 	if(sample.filename.empty())
-		sample.filename = name.ToLocale();
+		sample.filename = mpt::ToCharset(mpt::Charset::Locale, name.ToUnicode());
 	sample.uFlags.reset(SMP_KEEPONDISK);
 	sndFile.SetSamplePath(index, path);
 	m_doc.SetModified();

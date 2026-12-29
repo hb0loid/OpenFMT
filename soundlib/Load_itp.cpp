@@ -245,7 +245,7 @@ bool CSoundFile::ReadITP(FileReader &file, ModLoadingFlags loadFlags)
 #ifdef MODPLUG_TRACKER
 		if(version <= 0x102)
 		{
-			instrPaths[ins] = mpt::PathString::FromLocale(path);
+			instrPaths[ins] = mpt::PathString::FromUnicode(mpt::ToUnicode(mpt::Charset::Locale, path));
 		} else
 #endif // MODPLUG_TRACKER
 		{

@@ -29,6 +29,12 @@
 
 
 
+#if defined(OPENFMT_QT) && !defined(_WIN32)
+// shell/linux/text.cpp
+std::string AnsiText(const wchar_t *text, size_t length);
+std::wstring WideAnsiText(const char *text, size_t length);
+#endif
+
 OPENMPT_NAMESPACE_BEGIN
 
 
@@ -168,7 +174,12 @@ public:
 		switch(m_Charset)
 		{
 		#if defined(MPT_ENABLE_CHARSET_LOCALE)
+		#if defined(OPENFMT_QT) && !defined(_WIN32)
+			// Names in songs come from Windows and go back there; paths and the system use UTF-8 (logical_encoding::locale)
+			case CharsetEnum::Locale:           { const std::string out = ::AnsiText(src.data(), src.size()); return Tdststring(out.begin(), out.end()); }
+		#else
 			case CharsetEnum::Locale:           return mpt::encode<Tdststring>(mpt::logical_encoding::locale, src); break;
+		#endif
 		#endif
 			case CharsetEnum::UTF8:             return mpt::encode<Tdststring>(mpt::common_encoding::utf8, src); break;
 			case CharsetEnum::ASCII:            return mpt::encode<Tdststring>(mpt::common_encoding::ascii, src); break;
@@ -212,7 +223,11 @@ public:
 		switch(m_Charset)
 		{
 		#if defined(MPT_ENABLE_CHARSET_LOCALE)
+		#if defined(OPENFMT_QT) && !defined(_WIN32)
+			case CharsetEnum::Locale:           return ::WideAnsiText(reinterpret_cast<const char *>(src.data()), src.size());
+		#else
 			case CharsetEnum::Locale:           return mpt::decode<Tsrcstring>(mpt::logical_encoding::locale, src); break;
+		#endif
 		#endif
 			case CharsetEnum::UTF8:             return mpt::decode<Tsrcstring>(mpt::common_encoding::utf8, src); break;
 			case CharsetEnum::ASCII:            return mpt::decode<Tsrcstring>(mpt::common_encoding::ascii, src); break;
