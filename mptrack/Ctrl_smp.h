@@ -156,6 +156,7 @@ protected:
 	afx_msg void OnXFade();
 	afx_msg void OnStereoSeparation();
 	afx_msg void OnKeepSampleOnDisk();
+	afx_msg void OnLinearVolume();
 	afx_msg void OnVScroll(UINT, UINT, CScrollBar *);
 	afx_msg LRESULT OnCustomKeyMsg(WPARAM, LPARAM);
 	afx_msg void OnXButtonUp(UINT nFlags, UINT nButton, CPoint point);

@@ -62,6 +62,9 @@ struct ModSample
 	uint8 fmOpMute = 0;
 	// Операторы OPL и YM, которых не трогает Random в редакторе; у OFM8 — в его патче.
 	uint8 fmOpLock = 0;
+	// Громкость голоса чипа линейна, как у обычного сэмпла: патч всегда играет на полном уровне,
+	// а громкость ложится множителем поверх. У OFM8 для этого свой закон громкости в патче.
+	bool linearVolume = false;
 	bool isOPN2 = false;  // Four-operator Yamaha patch uses the native FM mixer.
 	bool isOPM = false;
 	// YM2414 (OPZ): патч в раскладке YM2151 (isOPM тоже стоит) плюс opz.

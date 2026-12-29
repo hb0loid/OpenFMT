@@ -90,6 +90,7 @@ BEGIN_MESSAGE_MAP(CCtrlSamples, CModControlDlg)
 	ON_COMMAND(IDC_SAMPLE_AUTOTUNE,		&CCtrlSamples::OnAutotune)
 	ON_COMMAND(IDC_CHECK1,				&CCtrlSamples::OnSetPanningChanged)
 	ON_COMMAND(IDC_CHECK2,				&CCtrlSamples::OnKeepSampleOnDisk)
+	ON_COMMAND(IDC_LINEAR_VOLUME,		&CCtrlSamples::OnLinearVolume)
 	ON_COMMAND(ID_PREVINSTRUMENT,		&CCtrlSamples::OnPrevInstrument)
 	ON_COMMAND(ID_NEXTINSTRUMENT,		&CCtrlSamples::OnNextInstrument)
 	ON_COMMAND(IDC_BUTTON1,				&CCtrlSamples::OnPitchShiftTimeStretch)
@@ -583,7 +584,7 @@ CString CCtrlSamples::GetToolTipText(UINT uId, HWND) const
 			if(m_nSample)
 			{
 				const auto globalVol = m_sndFile.GetSample(m_nSample).nGlobalVol;
-				if(IsOPLInstrument())
+				if(IsOPLInstrument() && !m_sndFile.GetSample(m_nSample).linearVolume)
 					s = EffectiveOPLVolume(val, (uId == IDC_EDIT7) ? globalVol : 64.0, m_sndFile);
 				else
 					s = EffectiveSampleVolume(val, 64.0, (uId == IDC_EDIT7) ? globalVol / 64.0 : 1.0, m_sndFile);
@@ -681,6 +682,10 @@ CString CCtrlSamples::GetToolTipText(UINT uId, HWND) const
 		case IDC_COMBO3:
 			if(!(m_sndFile.GetType() & (MOD_TYPE_IT | MOD_TYPE_MPT | MOD_TYPE_XM)))
 				s = _T("Only available in IT / MPTM / XM format");
+			break;
+
+		case IDC_LINEAR_VOLUME:
+			s = _T("Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.");
 			break;
 
 		case IDC_CHECK2:
@@ -949,6 +954,12 @@ void CCtrlSamples::UpdateView(UpdateHint hint, CObject *pObj)
 		// Name
 		SetDlgItemText(IDC_SAMPLE_NAME, mpt::ToWin(m_sndFile.GetCharsetInternal(), m_sndFile.m_szNames[m_nSample]).c_str());
 
+		// У чипов данных на диске нет: на этом месте закон громкости (у OFM8 он в самом редакторе).
+		const bool chip = isOPL && !m_sndFile.GetSample(m_nSample).ofm8;
+		GetDlgItem(IDC_CHECK2)->ShowWindow(isOPL ? SW_HIDE : SW_SHOW);
+		GetDlgItem(IDC_LINEAR_VOLUME)->ShowWindow(chip ? SW_SHOW : SW_HIDE);
+		GetDlgItem(IDC_LINEAR_VOLUME)->EnableWindow(m_sndFile.GetType() == MOD_TYPE_MPT ? TRUE : FALSE);
+		CheckDlgButton(IDC_LINEAR_VOLUME, m_sndFile.GetSample(m_nSample).linearVolume ? BST_CHECKED : BST_UNCHECKED);
 		CheckDlgButton(IDC_CHECK2, m_sndFile.GetSample(m_nSample).uFlags[SMP_KEEPONDISK] ? BST_CHECKED : BST_UNCHECKED);
 		GetDlgItem(IDC_CHECK2)->EnableWindow((m_sndFile.SampleHasPath(m_nSample) && m_sndFile.GetType() == MOD_TYPE_MPT) ? TRUE : FALSE);
 	}
@@ -2919,6 +2930,19 @@ void CCtrlSamples::OnAutotune()
 		}
 	}
 	SwitchToViewIfMouse();
+}
+
+
+void CCtrlSamples::OnLinearVolume()
+{
+	if(!IsOPLInstrument())
+		return;
+	m_modDoc.GetSampleUndo().PrepareUndo(m_nSample, sundo_none, "Linear Volume");
+	{
+		CriticalSection cs;
+		m_sndFile.GetSample(m_nSample).linearVolume = IsDlgButtonChecked(IDC_LINEAR_VOLUME) != BST_UNCHECKED;
+	}
+	SetModified(SampleHint().Info(), false, false);
 }
 
 

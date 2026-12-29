@@ -180,6 +180,9 @@ protected:
 		Step(Timeline::Data data) : Timeline::Data(std::move(data)) { }
 	};
 	std::vector<Step> m_undo, m_redo;
+public:
+	void ReplaceData(Timeline::Data data);  // правка извне: отменяется здесь же
+protected:
 	static constexpr size_t MaxUndo = 200;
 	Timeline::Region m_newLoop, m_loopBefore;  // участок для петли, пока его тянут, и каким он был
 	bool m_loopDragged = false;

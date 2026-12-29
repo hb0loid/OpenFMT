@@ -8248,3 +8248,13 @@ Default Height
 	Altura predeterminada
 This instrument has no such parameter
 	Este instrumento no tiene ese parámetro
+Linear Volume
+	Volumen lineal
+Switch Chip Instruments to Linear Volume
+	Pasar los instrumentos de chip a volumen lineal
+{} instrument(s) switched to linear volume, note volumes recalculated.
+	{} instrumento(s) con volumen lineal, volúmenes de las notas recalculados.
+{} instrument(s) were left as they are: their volume follows rules that a linear one cannot repeat.
+	{} instrumento(s) sin cambios: su volumen sigue reglas que uno lineal no puede repetir.
+Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
+	El volumen funciona como en las muestras normales: la mitad suena 6 dB más bajo. Si no, sigue los pasos del chip.

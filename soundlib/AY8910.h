@@ -28,6 +28,7 @@ class AY8910
 
 	// Уровни выхода по ymfm (из MAME), 0 — тишина. Амплитуда регистра n даёт
 	// уровень 2n+1, огибающая — свои 32 ступени.
+public:
 	static constexpr uint16 Amplitude[32] =
 	{
 		    0,    32,    78,   141,   178,   222,   262,   306,
@@ -45,6 +46,7 @@ class AY8910
 		 9241,  9241, 11604, 11604, 13797, 13797, 16382, 16382
 	};
 
+private:
 	using MacroState = PSGMacroState;
 
 	struct Voice
@@ -536,6 +538,13 @@ public:
 		return true;
 	}
 
+	// Громкость сменилась множителем поверх голоса, а не его уровнем.
+	void LevelChanged(CHANNELINDEX c)
+	{
+		if(auto *voice = Find(c); voice && voice->directVolume && voice->volumeEnded && !voice->volumeUnknown)
+			voice->volumeReplaced = true;
+	}
+
 	bool Volume(CHANNELINDEX c, uint8 volume, bool applyToModulator)
 	{
 		auto *voice = Find(c);
@@ -563,7 +572,7 @@ public:
 		return true;
 	}
 
-	void Mix(int32 *target, size_t count, uint32 factor, const ModChannel *channels, uint16 chipVolume, ChannelScopes *scopes = nullptr, const ChipRoute *route = nullptr)
+	void Mix(int32 *target, size_t count, uint32 factor, const ModChannel *channels, uint16 chipVolume, const float *gains, ChannelScopes *scopes = nullptr, const ChipRoute *route = nullptr)
 	{
 		for(auto &chip : m_chips)
 		{
@@ -586,7 +595,7 @@ public:
 				// Уровень — как SSG против FM в YM2608 у libvgm: сверено по 15 трекам
 				// PC-98 без FM и ритма, у всех расхождение одно и то же.
 				const double gain = trackerGain * (33800000.0 / (65536.0 * 256.0)) * factor
-					* voice.patch->mixGain * chipVolume / ChipVolumeUnity;
+					* voice.patch->mixGain * chipVolume / ChipVolumeUnity * gains[voice.channel];
 				left[lane] = gain * std::min<int32>(256 - voice.pan, 128) / 128.0;
 				right[lane] = gain * std::min<int32>(voice.pan, 128) / 128.0;
 			}

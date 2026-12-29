@@ -2808,6 +2808,16 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 		mpt::IO::WriteIntLE<uint8>(f, 8);
 		mpt::IO::WriteIntLE<uint8>(f, sample.fmOpLock);
 	}
+	// 10 — линейная громкость голоса чипа.
+	for(SAMPLEINDEX smp = 1; smp <= GetNumSamples() && GetType() == MOD_TYPE_MPT; smp++)
+	{
+		if(!Samples[smp].linearVolume || !Samples[smp].uFlags[CHN_ADLIB])
+			continue;
+		WriteModularHeader(f, MagicLE("FCSP"), 4);
+		mpt::IO::WriteIntLE<uint16>(f, smp);
+		mpt::IO::WriteIntLE<uint8>(f, 10);
+		mpt::IO::WriteIntLE<uint8>(f, 1);
+	}
 	if(m_fmFnumFloor != 1024)
 		WriteModular(f, MagicLE("FCFN"), m_fmFnumFloor);
 	// Песня FamiTracker: данные драйвера кусками до 60000 байт в подряд идущих
@@ -3155,6 +3165,9 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 					{
 						if(sample.uFlags[CHN_ADLIB] && !sample.psg && !sample.ofm8)
 							sample.fmOpLock = chunk.ReadUint8() & 0x0F;
+					} else if(kind == 10)
+					{
+						sample.linearVolume = sample.uFlags[CHN_ADLIB] && (chunk.ReadUint8() & 1);
 					} else if(kind == 4)
 					{
 						// Макросы к уже прочитанному патчу OPL: сам патч не трогаем.

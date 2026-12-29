@@ -276,6 +276,15 @@ inline bool Convert(ModSample &sample, const std::array<uint16, ChipKinds> &chip
 	const auto pitchMacros = PitchMacros(sample.fmMacroSet);
 	const uint8 mute = sample.fmOpMute;
 	patch.locked = sample.fmOpLock;
+	if(sample.linearVolume)
+	{
+		// Линейная громкость остаётся линейной и на выходные операторы ложится целиком.
+		patch.volumeLaw = OFM8Patch::VolumeLinear;
+		for(auto &op : patch.ops)
+			if(op.output)
+				op.flags &= ~OFM8Patch::OpVolume;
+		sample.linearVolume = false;
+	}
 	sample.SetAdlib(true);
 	sample.fmMacros = macros;
 	sample.fmMacroSet = pitchMacros;

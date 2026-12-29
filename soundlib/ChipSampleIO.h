@@ -207,12 +207,16 @@ inline std::shared_ptr<const FMMacroSet> ReadFMMacroSet(FileReader &file)
 	return set;
 }
 
+// Линейная громкость — метка в самом конце патча.
+inline void ReadLinearVolume(FileReader &file, ModSample &sample) { sample.linearVolume = file.ReadMagic("OFLV"); }
+
 // Макросы инструмента в файле сэмпла или инструмента — с метками в конце патча.
 inline void ReadInstrumentMacros(FileReader &file, ModSample &sample)
 {
 	if(file.ReadMagic("OFMM"))
 		sample.fmMacros = ReadPSGPatch(file);
 	sample.fmMacroSet = ReadFMMacroSet(file);
+	ReadLinearVolume(file, sample);
 }
 
 inline bool HasOPZTrack(const OPZTrack &track)
@@ -325,6 +329,14 @@ inline size_t WriteFMMacroSet(std::ostream &file, const FMMacroSet &set)
 	return bytes;
 }
 
+inline size_t WriteLinearVolume(std::ostream &file, const ModSample &sample)
+{
+	if(!sample.linearVolume)
+		return 0;
+	mpt::IO::WriteRaw(file, "OFLV", 4);
+	return 4;
+}
+
 inline size_t WriteInstrumentMacros(std::ostream &file, const ModSample &sample)
 {
 	size_t bytes = 0;
@@ -335,7 +347,7 @@ inline size_t WriteInstrumentMacros(std::ostream &file, const ModSample &sample)
 	}
 	if(sample.fmMacroSet)
 		bytes += WriteFMMacroSet(file, *sample.fmMacroSet);
-	return bytes;
+	return bytes + WriteLinearVolume(file, sample);
 }
 #endif
 

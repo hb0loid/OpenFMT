@@ -1476,6 +1476,18 @@ void CSoundFile::IncrementEnvelopePositions(ModChannel &chn) const
 }
 
 
+void CSoundFile::SetChipVolume(CHANNELINDEX nChn, const ModChannel &chn, int calcVolume)
+{
+	const auto *sample = chn.pModSample;
+	const bool fullVolume = sample && sample->isOPN2 && ((sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume) || IsFMLinearVolume(sample->fmLfo[FMLfoFlags]));
+	const uint32 volume = calcVolume * chn.nGlobalVol * chn.nInsVol;
+	const bool linear = sample && sample->linearVolume && !sample->ofm8;
+	m_opl->LinearVolume(nChn, linear ? std::min(static_cast<float>(volume) / static_cast<float>(1 << 26), 1.0f) : 1.0f);
+	const uint8 level = linear ? (fullVolume ? 127 : 63) : static_cast<uint8>(fullVolume ? std::min<uint32>(127, volume >> 19) : Util::muldivr_unsigned(volume, 63, 1 << 26));
+	m_opl->Volume(nChn, level, false);
+}
+
+
 void CSoundFile::ProcessInstrumentFade(ModChannel &chn, int &vol) const
 {
 	// FadeOut volume
@@ -2800,6 +2812,8 @@ bool CSoundFile::ReadNote()
 				vol = 0;
 			if(!m_timelineGraphs.empty() || chn.timelineTrack)
 				ApplyTimelineGraphs(chn, nChn, vol);
+			else if(chn.dwFlags[CHN_ADLIB] && m_opl)
+				m_opl->Fade(nChn, 1.0f);
 
 			// vol is 14-bits
 			if (vol)
@@ -2999,10 +3013,7 @@ bool CSoundFile::ReadNote()
 				}
 				if(doProcess)
 				{
-					const auto *sample = chn.pModSample;
-					const bool fullVolume = sample && sample->isOPN2 && ((sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume) || IsFMLinearVolume(sample->fmLfo[FMLfoFlags]));
-					const uint32 volume = chn.nCalcVolume * chn.nGlobalVol * chn.nInsVol;
-					m_opl->Volume(nChn, static_cast<uint8>(fullVolume ? std::min<uint32>(127, volume >> 19) : Util::muldivr_unsigned(volume, 63, 1 << 26)), false);
+					SetChipVolume(nChn, chn, chn.nCalcVolume);
 					if(const int8 side = m_opl->Pan(nChn, chn.nRealPan); !m_opl->HasSmoothPan(nChn))
 						chn.nRealPan = side * 128 + 128;
 				}

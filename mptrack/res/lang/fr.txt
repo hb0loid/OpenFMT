@@ -8246,3 +8246,13 @@ Default Height
 	Hauteur par défaut
 This instrument has no such parameter
 	Cet instrument n'a pas ce paramètre
+Linear Volume
+	Volume linéaire
+Switch Chip Instruments to Linear Volume
+	Passer les instruments de puce en volume linéaire
+{} instrument(s) switched to linear volume, note volumes recalculated.
+	{} instrument(s) en volume linéaire, volumes des notes recalculés.
+{} instrument(s) were left as they are: their volume follows rules that a linear one cannot repeat.
+	{} instrument(s) inchangé(s) : leur volume suit des règles qu'un volume linéaire ne peut pas reproduire.
+Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
+	Le volume agit comme pour les échantillons ordinaires : la moitié donne 6 dB de moins. Sinon, il suit les paliers de la puce.

@@ -21,6 +21,12 @@
 - Fixed: after a jump during playback, notes that were already sounding started at full volume. They now continue with their envelope, fade and slides.
 - Undo keeps the same segment open.
 
+### Instruments
+
+- Linear volume for chip instruments: a check box on the Samples page. Half the volume is 6 dB quieter, as with samples. Songs keep the old behaviour until it is turned on.
+- Scripts > Switch Chip Instruments to Linear Volume turns it on in the whole song and recalculates notes, slides, envelopes and fades, so the song keeps its balance.
+- Volume of tracks and volume graphs is linear for PSG and AY too.
+
 ### Settings
 
 - New page Mouse: what the wheel does with and without Ctrl, Shift and Alt in patterns, the timeline, the piano roll, samples and envelopes, and how fast it scrolls.

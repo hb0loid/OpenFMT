@@ -5114,7 +5114,7 @@ void CSoundFile::RestoreChipVoices()
 			{
 				int volume = chn.furnaceSlide.extVolume * 64;
 				ProcessVolumeEnvelope(chn, volume);
-				m_opl->Volume(n, static_cast<uint8>(std::min<uint32>(127, (volume * chn.nGlobalVol * chn.nInsVol) >> 19)), false);
+				SetChipVolume(n, chn, volume);
 			}
 			continue;
 		}

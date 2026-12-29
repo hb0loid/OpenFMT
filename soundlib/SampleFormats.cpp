@@ -2387,6 +2387,7 @@ bool CSoundFile::ReadITSSample(SAMPLEINDEX nSample, FileReader &file, bool rewin
 			{
 				sample.SetAdlib(true);
 				sample.psg = std::move(patch);
+				ReadLinearVolume(file, sample);
 			}
 		} else if(chipFormat == FmtOPN2Sample || chipFormat == FmtOPMSample)
 		{
@@ -2627,7 +2628,10 @@ bool CSoundFile::SaveITSSample(SAMPLEINDEX smp, std::ostream &f) const
 	if(sample.ofm8)
 		WriteOFM8Voice(f, sample);
 	else if(isPSG)
+	{
 		WritePSGPatch(f, *sample.psg);
+		WriteLinearVolume(f, sample);
+	}
 	else if(isOPN2)
 	{
 		mpt::IO::WriteRaw(f, sample.opn2.data(), sample.opn2.size());
@@ -2732,6 +2736,7 @@ bool CSoundFile::SaveITIInstrument(const ModInstrument &ins, std::ostream &f, co
 		} else if(isPSG)
 		{
 			filePos += mpt::saturate_cast<uint32>(WritePSGPatch(f, *chipSample.psg));
+			filePos += mpt::saturate_cast<uint32>(WriteLinearVolume(f, chipSample));
 		} else if(isOPN2)
 		{
 			mpt::IO::WriteRaw(f, chipSample.opn2.data(), chipSample.opn2.size());

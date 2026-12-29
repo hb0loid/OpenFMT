@@ -8182,3 +8182,13 @@ Default Height
 	默认高度
 This instrument has no such parameter
 	此乐器没有该参数
+Linear Volume
+	线性音量
+Switch Chip Instruments to Linear Volume
+	将芯片乐器切换为线性音量
+{} instrument(s) switched to linear volume, note volumes recalculated.
+	已将 {} 个乐器切换为线性音量，并重新计算了音符音量。
+{} instrument(s) were left as they are: their volume follows rules that a linear one cannot repeat.
+	{} 个乐器保持不变：其音量规则无法用线性音量重现。
+Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
+	音量与普通采样相同：减半即降低 6 dB。否则遵循芯片自身的级别。

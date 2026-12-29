@@ -77,9 +77,9 @@ void OPL::Initialize(uint32 sampleRate)
 void OPL::Mix(int32 *target, size_t count, uint32 volumeFactorQ16, const ModChannel *channels, const uint16 *chipVolume, ChannelScopes *scopes, const ChipRoute *route)
 {
 	if(m_psg)
-		m_psg->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes, route);
+		m_psg->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], m_gain.data(), scopes, route);
 	if(m_ay)
-		m_ay->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], scopes, route);
+		m_ay->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipPSG], m_gain.data(), scopes, route);
 	if(m_ofm8)
 		m_ofm8->Mix(target, count, volumeFactorQ16, channels, chipVolume[ChipOFM8], scopes, route);
 	if(m_opn2)
@@ -355,6 +355,12 @@ void OPL::SetFourOp(CHANNELINDEX c, uint8 primary, bool enable)
 
 void OPL::MoveChannel(CHANNELINDEX from, CHANNELINDEX to)
 {
+	if(from < MAX_CHANNELS && to < MAX_CHANNELS)
+	{
+		for(auto *gains : {&m_trackGain, &m_linearGain, &m_gain})
+			(*gains)[to] = std::exchange((*gains)[from], 1.0f);
+		m_fade[to] = std::exchange(m_fade[from], uint8(0));
+	}
 	if(m_psg && m_psg->MoveChannel(from, to))
 		return;
 	if(m_ay && m_ay->MoveChannel(from, to))
@@ -674,18 +680,36 @@ uint8 OPL::CalcVolume(uint8 trackerVol, uint8 kslVolume)
 }
 
 
-bool OPL::Fade(CHANNELINDEX c, float gain)
+void OPL::LinearVolume(CHANNELINDEX c, float gain)
 {
-	if(c >= MAX_CHANNELS || (m_psg && m_psg->HasChannel(c)) || (m_ay && m_ay->HasChannel(c)))
-		return false;
+	// Уровень голоса PSG при этом не меняется, а знать о смене громкости ему надо.
+	if(c < MAX_CHANNELS && gain != m_linearGain[c])
+	{
+		if(m_psg)
+			m_psg->LevelChanged(c);
+		if(m_ay)
+			m_ay->LevelChanged(c);
+	}
+	SetGain(c, m_linearGain, gain);
+}
+
+
+void OPL::SetGain(CHANNELINDEX c, std::array<float, MAX_CHANNELS> &part, float gain)
+{
+	if(c >= MAX_CHANNELS || (gain == 1.0f && part[c] == 1.0f))
+		return;
+	part[c] = gain;
+	gain = m_gain[c] = m_trackGain[c] * m_linearGain[c];
+	// PSG и AY берут множитель сами при микшировании: их шаг в 2–3 дБ для него груб.
+	if((m_psg && m_psg->HasChannel(c)) || (m_ay && m_ay->HasChannel(c)))
+		return;
 	// Шаг TL — 0,75 дБ.
 	const uint8 steps = gain > 0.0f ? static_cast<uint8>(std::clamp(std::lround(-20.0f * std::log10(gain) / 0.7525f), 0l, static_cast<long>(MuteFade))) : MuteFade;
 	m_fade[c] = steps;
 	if(m_ofm8 && m_ofm8->Fade(c, gain))
-		return true;
+		return;
 	if(m_opn2)
 		m_opn2->Fade(c, steps);
-	return true;
 }
 
 
@@ -1337,6 +1361,9 @@ void OPL::Reset()
 	m_voicePending.fill(false);
 	m_voiceLost.fill(false);
 	m_fade.fill(0);
+	m_trackGain.fill(1.0f);
+	m_linearGain.fill(1.0f);
+	m_gain.fill(1.0f);
 	m_songFrames = 0;
 	if(m_psg)
 		m_psg->Reset();

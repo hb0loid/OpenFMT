@@ -8254,3 +8254,13 @@ Default Height
 	Domyślna wysokość
 This instrument has no such parameter
 	Ten instrument nie ma takiego parametru
+Linear Volume
+	Głośność liniowa
+Switch Chip Instruments to Linear Volume
+	Przełącz instrumenty układów na głośność liniową
+{} instrument(s) switched to linear volume, note volumes recalculated.
+	Instrumenty z głośnością liniową: {}, głośności nut przeliczone.
+{} instrument(s) were left as they are: their volume follows rules that a linear one cannot repeat.
+	Bez zmian pozostawiono instrumenty: {}. Ich głośności nie da się odtworzyć liniowo.
+Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
+	Głośność działa jak w zwykłych samplach: połowa to 6 dB ciszej. W przeciwnym razie stosuje stopnie układu.

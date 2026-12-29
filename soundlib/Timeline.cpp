@@ -3350,7 +3350,9 @@ void CSoundFile::ApplyTimelineGraphs(ModChannel &chn, CHANNELINDEX nChn, int &vo
 		else
 			chn.nRealPan = std::clamp(chn.nRealPan + static_cast<int32>(std::lround((graph.Middle() * 2.0f - 1.0f) * 128.0f)), int32(0), int32(256));
 	}
-	if(!m_opl || !chn.dwFlags[CHN_ADLIB] || !m_opl->Fade(nChn, gain))
+	if(m_opl && chn.dwFlags[CHN_ADLIB])
+		m_opl->Fade(nChn, gain);
+	else
 		vol = static_cast<int>(vol * gain + 0.5f);
 }
 

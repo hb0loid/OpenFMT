@@ -112,9 +112,10 @@ public:
 	void MoveChannel(CHANNELINDEX from, CHANNELINDEX to);
 	void Reset();
 	void MuteVoice(CHANNELINDEX c, bool muted);
-	// Граф громкости таймлайна: 0..1 поверх громкости канала, одинаково слышный у любого чипа.
-	// false — голос такого не умеет (PSG), множитель надо внести в саму громкость. Вызывается перед Volume.
-	bool Fade(CHANNELINDEX c, float gain);
+	// Множитель 0..1 поверх громкости канала, одинаково слышный у любого чипа: громкость дорожек и графы
+	// таймлайна (Fade) и громкость инструментов с линейным законом (LinearVolume). Вызывается перед Volume.
+	void Fade(CHANNELINDEX c, float gain) { SetGain(c, m_trackGain, gain); }
+	void LinearVolume(CHANNELINDEX c, float gain);
 	void PSGNoiseMode(CHANNELINDEX c, uint8 mode);
 	// AY/SSG: режим голоса, период шума, форма и период огибающей чипа.
 	void SSGMode(CHANNELINDEX c, uint8 mode);
@@ -223,7 +224,9 @@ protected:
 	// Заглушённые операторы голоса (бит 0 — оператор 1): в редакторе и нулевой громкостью.
 	std::array<uint8, OPL_ALL_CHANNELS> m_editorMute{}, m_volumeMute{};
 	static constexpr uint8 MuteFade = 127;
-	std::array<uint8, MAX_CHANNELS> m_fade{};  // Fade, шаги TL
+	std::array<uint8, MAX_CHANNELS> m_fade{};  // Fade и LinearVolume вместе, шаги TL
+	std::array<float, MAX_CHANNELS> m_trackGain, m_linearGain, m_gain;  // m_gain — их произведение
+	void SetGain(CHANNELINDEX c, std::array<float, MAX_CHANNELS> &part, float gain);
 	void UpdateOperatorMute(uint8 oplCh);
 	bool IsOutput(uint8 oplCh, uint8 op) const;
 	uint8 m_depth = 0;  // Биты глубины AM и вибрато регистра 0xBD

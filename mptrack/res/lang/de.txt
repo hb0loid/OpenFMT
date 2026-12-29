@@ -8277,3 +8277,13 @@ Default Height
 	Standardhöhe
 This instrument has no such parameter
 	Dieses Instrument hat keinen solchen Parameter
+Linear Volume
+	Lineare Lautstärke
+Switch Chip Instruments to Linear Volume
+	Chip-Instrumente auf lineare Lautstärke umstellen
+{} instrument(s) switched to linear volume, note volumes recalculated.
+	{} Instrument(e) auf lineare Lautstärke umgestellt, Notenlautstärken neu berechnet.
+{} instrument(s) were left as they are: their volume follows rules that a linear one cannot repeat.
+	{} Instrument(e) blieben unverändert: Ihre Lautstärke folgt Regeln, die eine lineare nicht nachbilden kann.
+Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
+	Die Lautstärke wirkt wie bei gewöhnlichen Samples: Halbe Lautstärke ist 6 dB leiser. Sonst folgt sie den Stufen des Chips.

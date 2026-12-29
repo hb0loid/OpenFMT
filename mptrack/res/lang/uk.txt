@@ -8365,3 +8365,13 @@ Default Height
 	Звичайна висота
 This instrument has no such parameter
 	У цього інструмента немає такого параметра
+Linear Volume
+	Лінійна гучність
+Switch Chip Instruments to Linear Volume
+	Перевести інструменти чипів на лінійну гучність
+{} instrument(s) switched to linear volume, note volumes recalculated.
+	Переведено на лінійну гучність інструментів: {}, гучності нот перераховано.
+{} instrument(s) were left as they are: their volume follows rules that a linear one cannot repeat.
+	Залишено без змін інструментів: {}. Їхню гучність лінійною не повторити.
+Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
+	Гучність працює як у звичайних семплів: половина — на 6 дБ тихіше. Без позначки — сходинками самого чипа.

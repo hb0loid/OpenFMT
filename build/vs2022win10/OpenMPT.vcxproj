@@ -2307,6 +2307,7 @@
     <ClCompile Include="..\..\mptrack\Mptrack.cpp">
       <PreprocessorDefinitions>OPENFMT_ENABLE_VST3_HOST;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClCompile Include="..\..\mptrack\LinearVolume.cpp" />
     <ClCompile Include="..\..\mptrack\OPLExport.cpp" />
     <ClCompile Include="..\..\mptrack\OPLInstrDlg.cpp" />
     <ClCompile Include="..\..\mptrack\FTInstrDlg.cpp" />

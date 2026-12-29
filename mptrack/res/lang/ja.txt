@@ -8250,3 +8250,13 @@ Default Height
 	既定の高さ
 This instrument has no such parameter
 	このインストゥルメントにはこのパラメーターがありません
+Linear Volume
+	リニア音量
+Switch Chip Instruments to Linear Volume
+	チップ音源をリニア音量に切り替え
+{} instrument(s) switched to linear volume, note volumes recalculated.
+	{}個のインストゥルメントをリニア音量に切り替え、音符の音量を再計算しました。
+{} instrument(s) were left as they are: their volume follows rules that a linear one cannot repeat.
+	{}個のインストゥルメントはそのままです。その音量の規則はリニアでは再現できません。
+Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
+	音量が通常のサンプルと同じように働きます（半分で6 dB小さく）。オフのときはチップ固有の段階に従います。

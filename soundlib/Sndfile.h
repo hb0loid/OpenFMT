@@ -1441,6 +1441,8 @@ protected:
 	void IncrementEnvelopePositions(ModChannel &chn) const;
 
 	void ProcessInstrumentFade(ModChannel &chn, int &vol) const;
+	// Громкость голоса чипа: calcVolume — 14 бит, как nCalcVolume.
+	void SetChipVolume(CHANNELINDEX nChn, const ModChannel &chn, int calcVolume);
 	bool WrapSamplePosition(ModChannel &chn, SamplePosition &inc) const;
 
 	static void ProcessPitchPanSeparation(int32 &pan, int note, const ModInstrument &instr);

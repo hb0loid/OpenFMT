@@ -8431,3 +8431,13 @@ Default Height
 	Обычная высота
 This instrument has no such parameter
 	У этого инструмента нет такого параметра
+Linear Volume
+	Линейная громкость
+Switch Chip Instruments to Linear Volume
+	Перевести инструменты чипов на линейную громкость
+{} instrument(s) switched to linear volume, note volumes recalculated.
+	Переведено на линейную громкость инструментов: {}, громкости нот пересчитаны.
+{} instrument(s) were left as they are: their volume follows rules that a linear one cannot repeat.
+	Оставлено без изменений инструментов: {}. Их громкость устроена так, что линейной её не повторить.
+Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
+	Громкость работает как у обычных сэмплов: половина — на 6 дБ тише. Без галочки — ступенями самого чипа.

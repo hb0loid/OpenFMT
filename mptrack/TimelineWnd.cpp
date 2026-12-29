@@ -523,6 +523,14 @@ void CTimelineWnd::Live(const std::function<void(Timeline::Data &)> &fn)
 }
 
 
+void CTimelineWnd::ReplaceData(Timeline::Data data)
+{
+	m_before = Data();
+	Live([&](Timeline::Data &d) { d = std::move(data); });
+	FinishEdit();
+}
+
+
 void CTimelineWnd::FinishEdit()
 {
 	m_stuck = -1;

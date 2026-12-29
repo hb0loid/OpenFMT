@@ -398,6 +398,13 @@ public:
 		return true;
 	}
 
+	// Громкость сменилась множителем поверх голоса, а не его уровнем.
+	void LevelChanged(CHANNELINDEX c)
+	{
+		if(auto *voice = Find(c); voice && voice->directVolume && voice->volumeEnded && !voice->volumeUnknown)
+			voice->volumeReplaced = true;
+	}
+
 	bool Volume(CHANNELINDEX c, uint8 volume, bool applyToModulator)
 	{
 		auto *voice = Find(c);
@@ -423,7 +430,7 @@ public:
 		return true;
 	}
 
-	void Mix(int32 *target, size_t count, uint32 factor, const ModChannel *channels, uint16 chipVolume, ChannelScopes *scopes = nullptr, const ChipRoute *route = nullptr)
+	void Mix(int32 *target, size_t count, uint32 factor, const ModChannel *channels, uint16 chipVolume, const float *gains, ChannelScopes *scopes = nullptr, const ChipRoute *route = nullptr)
 	{
 		constexpr double level[] = {0.0, 0.03981, 0.05012, 0.06310, 0.07943, 0.1, 0.12589, 0.15849,
 			0.19953, 0.25119, 0.31623, 0.39811, 0.50119, 0.63096, 0.79433, 1.0};
@@ -444,7 +451,7 @@ public:
 				// Громкость микросхемы из песни Furnace лежит в patch->mixGain,
 				// а chipVolume — поправка микшера поверх неё.
 				const double gain = level[std::max(0, vol)] * (18800000.0 / (65536.0 * 256.0)) * factor
-					* voice.patch->mixGain * chipVolume / ChipVolumeUnity;
+					* voice.patch->mixGain * chipVolume / ChipVolumeUnity * gains[voice.channel];
 				left[lane] = gain * std::min<int32>(256 - voice.pan, 128) / 128.0;
 				right[lane] = gain * std::min<int32>(voice.pan, 128) / 128.0;
 			}
