@@ -754,6 +754,7 @@ public:
 	// OpenFMT: LFO counter, to restore its phase after seeking
 	void set_lfo_counter(uint32_t value) { m_fm.regs().set_lfo_counter(value); }
 	void set_env_counter(uint32_t value) { m_fm.set_env_counter(value); }
+	void csm_key(bool on) { m_fm.csm_key(2, on); }
 	// OpenFMT: a note that has been held for count samples already, after seeking
 	void skip_channel(uint32_t chnum, uint32_t count, uint32_t opmask);
 	// OpenFMT: envelope state for the editors

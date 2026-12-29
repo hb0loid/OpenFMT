@@ -163,6 +163,9 @@ private:
 		std::array<uint8, 4> extBlock{};
 		std::array<double, 4> extPitch{};
 		uint8 extKeys = 0, extMuted = 0;
+		// Таймер CSM: перезапускает все операторы третьего голоса со своей частотой.
+		CHANNELINDEX csmOwner = CHANNELINDEX_INVALID;
+		uint16 csmPeriod = 0, csmCount = 0;  // В отсчётах чипа; период 0 — таймер стоит
 		uint8 lfoWave = 0;  // Регистр 0x1B: форма LFO, у YM2414 в битах 2–3 — второго
 		// Шум YM2151: регистр 0x0F, чей он и какой голос его играет. Пока голос
 		// шума занят другим каналом, шум выключен.
@@ -315,6 +318,8 @@ protected:
 		chip.extBlock.fill(0);
 		chip.extPitch.fill(0.0);
 		chip.extKeys = chip.extMuted = 0;
+		chip.csmOwner = CHANNELINDEX_INVALID;
+		chip.csmPeriod = chip.csmCount = 0;
 		chip.lfoWave = 0;
 		chip.noise = chip.noiseVoice = 0;
 		chip.noiseOwner = CHANNELINDEX_INVALID;
@@ -427,7 +432,49 @@ protected:
 
 	static void WriteExtKeys(Chip &chip)
 	{
-		Write(chip, 0x28, static_cast<uint8>((chip.extKeys << 4) | ExtSlot));
+		// Пока идёт CSM, ключи обращены, как у Furnace: снятый ключ взводит таймер.
+		Write(chip, 0x28, static_cast<uint8>(((chip.csmPeriod ? chip.extKeys ^ 0x0F : chip.extKeys) << 4) | ExtSlot));
+	}
+
+	// Канал таймера CSM. Период — высота ноты, от 1 до 1024 отсчётов чипа.
+	Chip *FindCSM(CHANNELINDEX channel)
+	{
+		Chip &chip = m_chips[0];
+		return (chip.Exists() && channel != CHANNELINDEX_INVALID && chip.csmOwner == channel) ? &chip : nullptr;
+	}
+
+	static void RunCSM(Chip &chip, uint32 period)
+	{
+		const bool toggled = (period != 0) != (chip.csmPeriod != 0);
+		chip.csmPeriod = static_cast<uint16>(period);
+		if(!toggled)
+			return;
+		chip.csmCount = 0;
+		if(chip.ext)
+			WriteExtKeys(chip);
+	}
+
+	void ReleaseCSM(CHANNELINDEX channel)
+	{
+		if(Chip *chip = FindCSM(channel))
+		{
+			RunCSM(*chip, 0);
+			chip->csmOwner = CHANNELINDEX_INVALID;
+		}
+	}
+
+	static void ClockCSM(Chip &chip)
+	{
+		if(!chip.csmPeriod || !chip.ext)
+			return;
+		if(++chip.csmCount >= chip.csmPeriod)
+		{
+			chip.csmCount = 0;
+			chip.opn->csm_key(true);
+		} else if(chip.csmCount == 1)
+		{
+			chip.opn->csm_key(false);
+		}
 	}
 
 	// Ключ одного оператора; постановка — с той же задержкой в отсчёт, что у голоса.
@@ -880,10 +927,23 @@ public:
 		const uint8 extOp = static_cast<uint8>((lfo[FMLfoFlags] & FMLfoExt3Mask) >> FMLfoExt3Shift);
 		if(!useOPM && extOp >= 1 && extOp <= 4)
 		{
+			ReleaseCSM(channel);
 			PatchExt(channel, static_cast<uint8>(extOp - 1), sample);
 			return;
 		}
 		ReleaseExt(channel);
+		if(!useOPM && extOp == FMLfoExt3CSM)
+		{
+			if(Find(channel))
+				NoteCut(channel, true);
+			if(!m_chips[0].Exists())
+				InitChip(m_chips[0], 0);
+			if(m_chips[0].csmOwner != channel)
+				RunCSM(m_chips[0], 0);
+			m_chips[0].csmOwner = channel;
+			return;
+		}
+		ReleaseCSM(channel);
 		const size_t type = TypeOf(sample);
 		const size_t base = type * MaxChipsPerType;
 		const uint8 chips = m_chipCount[type];
@@ -1376,6 +1436,11 @@ public:
 				ExtKey(*extChip, op, false);
 				return true;
 			}
+			if(Chip *timer = FindCSM(channel))
+			{
+				RunCSM(*timer, 0);
+				return true;
+			}
 			return false;
 		}
 		KeyOn(*chip, index, false);
@@ -1392,7 +1457,15 @@ public:
 			uint8 op = 0;
 			Chip *extChip = FindExt(channel, op);
 			if(!extChip)
-				return false;
+			{
+				Chip *timer = FindCSM(channel);
+				if(!timer)
+					return false;
+				RunCSM(*timer, 0);
+				if(unassign)
+					timer->csmOwner = CHANNELINDEX_INVALID;
+				return true;
+			}
 			if(unassign)
 			{
 				ReleaseExt(channel);
@@ -1425,7 +1498,17 @@ public:
 			uint8 op = 0;
 			Chip *extChip = FindExt(from, op);
 			if(!extChip)
-				return false;
+			{
+				Chip *timer = FindCSM(from);
+				if(!timer)
+					return false;
+				if(from != to)
+				{
+					NoteCut(to, true);
+					timer->csmOwner = to;
+				}
+				return true;
+			}
 			if(from != to)
 			{
 				NoteCut(to, true);
@@ -1486,7 +1569,14 @@ public:
 			uint8 op = 0;
 			Chip *extChip = FindExt(channel, op);
 			if(!extChip)
-				return false;
+			{
+				Chip *timer = FindCSM(channel);
+				if(!timer)
+					return false;
+				const uint32 period = milliHertz ? static_cast<uint32>(std::clamp<uint64>((static_cast<uint64>(timer->rate) * 1000 + milliHertz / 2) / milliHertz, 1, 1024)) : 0;
+				RunCSM(*timer, keyOff ? 0 : period);
+				return true;
+			}
 			if(milliHertz)
 			{
 				const bool strike = !keyOff && !(extChip->extKeys & (1u << op)) && !extChip->extKeyDelay[op];
@@ -1837,7 +1927,7 @@ public:
 			uint8 op = 0;
 			Chip *extChip = FindExt(channel, op);
 			if(!extChip)
-				return false;
+				return FindCSM(channel) != nullptr;
 			const auto *sample = extChip->extSample[op];
 			const bool fullVolume = sample && (sample->fmLfo[FMLfoFlags] & FMLfoExt3FullVolume);
 			const uint8 clamped = std::min<uint8>(volume, fullVolume ? 127 : 63);
@@ -1885,7 +1975,11 @@ public:
 			uint8 op = 0;
 			Chip *extChip = FindExt(channel, op);
 			if(!extChip)
-				return false;
+			{
+				// Своего выхода у таймера нет.
+				result = 0;
+				return FindCSM(channel) != nullptr;
+			}
 			chip = extChip;
 			index = ExtSlot;
 			slot = &extChip->slots[ExtSlot];
@@ -1912,7 +2006,12 @@ public:
 			uint8 op = 0;
 			Chip *extChip = FindExt(channel, op);
 			if(!extChip)
-				return false;
+			{
+				Chip *timer = FindCSM(channel);
+				if(timer && muted)
+					RunCSM(*timer, 0);
+				return timer != nullptr;
+			}
 			const uint8 bit = static_cast<uint8>(1u << op);
 			const uint8 mutedOps = static_cast<uint8>(muted ? (extChip->extMuted | bit) : (extChip->extMuted & ~bit));
 			if(mutedOps != extChip->extMuted)
@@ -2036,6 +2135,7 @@ public:
 					}
 				} else
 				{
+					ClockCSM(chip);
 					ymfm::ym2612::output_data sample;
 					if(split)
 					{

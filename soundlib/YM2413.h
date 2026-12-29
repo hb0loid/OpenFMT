@@ -26,6 +26,12 @@ inline constexpr uint8 YM2413Tones[19 * 8] =
 #include "../include/emu2413/2413tone.h"
 };
 
+// То же у VRC7 (Konami).
+inline constexpr uint8 VRC7Tones[19 * 8] =
+{
+#include "../include/emu2413/vrc7tone_nuke.h"
+};
+
 // Патч OPL из регистров тембра OPLL (0–7). Уровень несущей — громкость канала,
 // в тембре его нет.
 inline OPLPatch YM2413ToneToOPL(const uint8 *r, bool sustain)

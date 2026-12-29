@@ -430,6 +430,14 @@ public:
 	// OpenFMT: envelope counter, to restore it after seeking
 	void set_env_counter(uint32_t value) { m_env_counter = value; }
 
+	// OpenFMT: CSM key on (one sample long) of all operators of a channel; the caller runs the timer
+	void csm_key(uint32_t chnum, bool on)
+	{
+		if (on)
+			m_channel[chnum]->keyonoff(0xf, KEYON_CSM, chnum);
+		m_modified_channels |= 1 << chnum;
+	}
+
 	// OpenFMT: advance the operators of a channel to where they are count samples after their key on
 	void skip_channel(uint32_t chnum, uint32_t count, uint32_t opmask);
 
