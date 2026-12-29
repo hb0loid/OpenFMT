@@ -8375,3 +8375,11 @@ Switch Chip Instruments to Linear Volume
 	Залишено без змін інструментів: {}. Їхню гучність лінійною не повторити.
 Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
 	Гучність працює як у звичайних семплів: половина — на 6 дБ тихіше. Без позначки — сходинками самого чипа.
+Track volume, dB
+	Гучність доріжки, дБ
+Track volume.  Shift: finer.  Ctrl+wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
+	Гучність доріжки.  Shift: точніше.  Ctrl+колесо: по пів децибела.  Подвійне клацання: 0 дБ, по числу: точне значення.
+Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
+	Панорама доріжки.  Shift: точніше.  Ctrl+колесо: по 5%.  Подвійне клацання: середина.
+dB
+	дБ

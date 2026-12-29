@@ -8287,3 +8287,11 @@ Switch Chip Instruments to Linear Volume
 	{} Instrument(e) blieben unverändert: Ihre Lautstärke folgt Regeln, die eine lineare nicht nachbilden kann.
 Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
 	Die Lautstärke wirkt wie bei gewöhnlichen Samples: Halbe Lautstärke ist 6 dB leiser. Sonst folgt sie den Stufen des Chips.
+Track volume, dB
+	Spurlautstärke, dB
+Track volume.  Shift: finer.  Ctrl+wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
+	Spurlautstärke.  Umschalt: feiner.  Strg+Mausrad: um ein halbes Dezibel.  Doppelklick: 0 dB, auf die Zahl: genauer Wert.
+Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
+	Spurpanorama.  Umschalt: feiner.  Strg+Mausrad: um 5%.  Doppelklick: Mitte.
+dB
+	dB

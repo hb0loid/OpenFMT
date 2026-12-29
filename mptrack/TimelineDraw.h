@@ -12,6 +12,7 @@
 #include "../soundlib/Timeline.h"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -61,6 +62,26 @@ inline void Fill(CDC &dc, const CRect &r, COLORREF color)
 	dc.FillSolidRect(r.left, r.top + 2, r.Width(), r.Height() - 4, color);
 	dc.FillSolidRect(r.left + 1, r.bottom - 2, r.Width() - 2, 1, color);
 	dc.FillSolidRect(r.left + 2, r.bottom - 1, r.Width() - 4, 1, color);
+}
+
+// Скруглённый прямоугольник со сглаженными углами на известном фоне.
+inline void RoundBox(CDC &dc, const CRect &r, COLORREF color, COLORREF back, int radius)
+{
+	radius = std::min({radius, static_cast<int>(r.Width()) / 2, static_cast<int>(r.Height()) / 2});
+	if(radius <= 1)
+		return dc.FillSolidRect(r, color);
+	dc.FillSolidRect(r.left, r.top + radius, r.Width(), r.Height() - 2 * radius, color);
+	for(int row = 0; row < radius; row++)
+	{
+		const double y = radius - row - 0.5, inset = radius - std::sqrt(std::max(0.0, static_cast<double>(radius) * radius - y * y));
+		const int whole = static_cast<int>(inset), part = 100 - static_cast<int>((inset - whole) * 100);
+		for(const int at : {static_cast<int>(r.top) + row, static_cast<int>(r.bottom) - 1 - row})
+		{
+			dc.FillSolidRect(r.left + whole + 1, at, r.Width() - 2 * whole - 2, 1, color);
+			dc.SetPixelV(r.left + whole, at, Mix(color, back, part));
+			dc.SetPixelV(r.right - 1 - whole, at, Mix(color, back, part));
+		}
+	}
 }
 
 // Цвет текста, читаемый на этом фоне.

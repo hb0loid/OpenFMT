@@ -8441,3 +8441,11 @@ Switch Chip Instruments to Linear Volume
 	Оставлено без изменений инструментов: {}. Их громкость устроена так, что линейной её не повторить.
 Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
 	Громкость работает как у обычных сэмплов: половина — на 6 дБ тише. Без галочки — ступенями самого чипа.
+Track volume, dB
+	Громкость дорожки, дБ
+Track volume.  Shift: finer.  Ctrl+wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
+	Громкость дорожки.  Shift: точнее.  Ctrl+колесо: по полдецибела.  Двойной щелчок: 0 дБ, по числу: точное значение.
+Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
+	Панорама дорожки.  Shift: точнее.  Ctrl+колесо: по 5%.  Двойной щелчок: середина.
+dB
+	дБ

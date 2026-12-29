@@ -42,16 +42,16 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
-	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolPitchDraw, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler };
+	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Level, Pan };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolPitchDraw, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan };
 	struct Tool
 	{
 		int id = 0;
 		CRect rect;
 		CString text, hint;
-		bool on = false, enabled = true;
+		bool on = false, enabled = true, menu = false;
 	};
 	// Кубик паттерна: ширина — сколько он звучит на самом деле.
 	struct Block
@@ -92,6 +92,18 @@ protected:
 	bool m_followNotes = true;  // редактор едет за курсором, пока его не прокрутили руками
 	int64 m_seekPass = 0, m_shownPass = 0;  // какой повтор партии открыт: пока тянут курсор и на линейке
 	int m_hoverRow = -1;        // клавиша напротив мыши
+	int m_hoverTrack = -1;      // чей ползунок под мышью
+	CPoint m_mouse;
+	// Ползунок, который тянут: место без округления и последняя точка мыши.
+	double m_fader = 0;
+	int m_faderX = 0;
+	uint64 m_faderWheeled = 0;
+	// Подсказка у кнопки и в строке состояния.
+	uint64 m_hoverSince = 0;
+	int m_tip = 0;
+	CString m_hintShown;
+	CFont m_clockFont;
+	int m_clockFontFor = 0;
 	bool m_scrollNotes = false;  // чью полосу прокрутки тянут
 	// Редактор во всё окно и то, что вернётся при выходе.
 	bool m_full = false;
@@ -350,6 +362,33 @@ protected:
 	bool HasRows() const { return IsNotes(); }  // есть ли в редакторе что прокручивать вверх и вниз
 	int KeysWidth() const { return S(IsDrums() ? 150 : 60); }
 	int HeaderWidth() const { return S(204); }
+	static double FaderPos(double value, bool pan);
+	static double FaderValue(double pos, bool pan);
+	int FaderX(const CRect &r, double pos) const;
+	void DrawFader(CDC &dc, const CRect &r, double pos, double zero, double tick, COLORREF color, COLORREF back, bool exists, bool hot) const;
+	void DrawTrackFaders(CDC &dc, int track, COLORREF back);
+	void GrabFader(CPoint point, bool pan, bool jump);
+	void SetFader();
+	CString FaderText() const;
+	void EditTrackLevel(int track);
+	bool WheelFader(CPoint point, short delta);
+	// Масштаб: −1 и 1 — кнопки, 0 — сам ползунок.
+	CRect ZoomRect(int part) const;
+	std::pair<double, double> ZoomRange() const;
+	double ZoomPos() const;
+	void SetZoom(double pos);
+	bool ClickZoom(CPoint point);
+	void DragZoom(CPoint point);
+	void DrawZoom(CDC &dc);
+	static bool HasIcon(int tool);
+	void DrawIcon(CDC &dc, const Tool &tool) const;
+	void DrawArrow(CDC &dc, CPoint at) const;
+	void DrawEditorName(CDC &dc, const CString &name, COLORREF color, COLORREF ink);
+	CRect ClockRect() const;
+	CString HintText() const;
+	void UpdateHints();
+	const Tool *FindTool(int id) const;
+	void DrawTip(CDC &dc);
 	int EditorLeft() const { return m_palette ? HeaderWidth() : 0; }
 	// Эффекты дорожки: список открывается рядом с её заголовком.
 	void ToggleEffects(int track);
@@ -616,7 +655,6 @@ protected:
 	void DrawEditor(CDC &dc);
 	void DrawText(CDC &dc, const CString &text, CRect rect, COLORREF color, UINT align = DT_LEFT);
 	void DrawName(CDC &dc, const CString &text, CRect rect, COLORREF color, UINT align = DT_LEFT);
-	void DrawHint(CDC &dc, const CString &text, const CRect &rect, COLORREF color);
 	void ClipMenu(int clip, CPoint point);
 	void TrackMenu(int track, CPoint point);
 	void PatternMenu(CPoint point);

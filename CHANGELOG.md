@@ -17,9 +17,15 @@
 - The lane below the piano roll can be resized by its upper edge. Besides note values it shows and edits graphs: volume and panning of the track or instrument, filter, levels of FM operators, any other parameter.
 - New graphs for FM instruments: vibrato, tremolo and speed of the LFO.
 - J merges the selected segments into one, from one track or several. Notes keep their instruments, volume and panning of the tracks go into the notes. Audio is glued into a new sample as before.
-- The strip with the whole song is labelled, has a menu and can be hidden.
+- The strip with the whole song has a menu and can be hidden.
 - Fixed: after a jump during playback, notes that were already sounding started at full volume. They now continue with their envelope, fade and slides.
 - Undo keeps the same segment open.
+- Track volume and pan are real faders: the thumb does not jump when grabbed, Shift moves it ten times finer, Ctrl+wheel changes it in steps, double-click resets it. Volume is shown in decibels, 0 dB is at three quarters of the way; double-click the number to type a value.
+- Every effect of a track has its own dry/wet fader in the list.
+- Buttons have icons, their descriptions pop up under the mouse. The long hints moved to the status bar.
+- The position is shown in large digits above the track names. Below them is a zoom slider.
+- When all patterns are muted, their strip becomes thin and leaves room for the tracks.
+- Rounder segments and notes, thicker level meters, six tracks visible by default.
 
 ### Instruments
 

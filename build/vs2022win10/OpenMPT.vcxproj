@@ -2478,6 +2478,7 @@
     <ClCompile Include="..\..\mptrack\TimelineTab.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineHelp.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineTargets.cpp" />
+    <ClCompile Include="..\..\mptrack\TimelineLook.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineLane.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineWnd.cpp" />
     <ClCompile Include="..\..\soundlib\OPL.cpp" />

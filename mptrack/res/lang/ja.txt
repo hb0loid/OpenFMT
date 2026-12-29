@@ -8260,3 +8260,11 @@ Switch Chip Instruments to Linear Volume
 	{}個のインストゥルメントはそのままです。その音量の規則はリニアでは再現できません。
 Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
 	音量が通常のサンプルと同じように働きます（半分で6 dB小さく）。オフのときはチップ固有の段階に従います。
+Track volume, dB
+	トラック音量 (dB)
+Track volume.  Shift: finer.  Ctrl+wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
+	トラック音量。  Shift: 細かく。  Ctrl+ホイール: 0.5 dB ずつ。  ダブルクリック: 0 dB、数字の上なら正確な値。
+Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
+	トラックのパン。  Shift: 細かく。  Ctrl+ホイール: 5% ずつ。  ダブルクリック: 中央。
+dB
+	dB

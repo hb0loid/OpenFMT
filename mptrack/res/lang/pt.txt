@@ -8250,3 +8250,11 @@ Switch Chip Instruments to Linear Volume
 	{} instrumento(s) sem alteração: o volume segue regras que um linear não consegue repetir.
 Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
 	O volume funciona como nas amostras comuns: metade soa 6 dB mais baixo. Caso contrário, segue os passos do chip.
+Track volume, dB
+	Volume da faixa, dB
+Track volume.  Shift: finer.  Ctrl+wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
+	Volume da faixa.  Shift: mais fino.  Ctrl+roda: meio decibel.  Clique duplo: 0 dB, no número: valor exato.
+Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
+	Panorama da faixa.  Shift: mais fino.  Ctrl+roda: 5%.  Clique duplo: centro.
+dB
+	dB

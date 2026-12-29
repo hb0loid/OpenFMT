@@ -198,8 +198,7 @@ void CTimelineWnd::DrawOverview(CDC &dc)
 	Clip clip(dc, row);
 	dc.FillSolidRect(row, Panel);
 	dc.FillSolidRect(row.left, row.top, row.Width(), 1, Line);
-	if(all.left > row.left)
-		DrawName(dc, Lang::Tr(_T("Whole song")), CRect(row.left + S(8), row.top, all.left - S(8), row.bottom), Dim, DT_LEFT);
+	DrawZoom(dc);
 	const auto &data = Data();
 	const int first = Free() ? 0 : 1, rows = std::max(first + static_cast<int>(data.tracks.size()), 1);
 	const int top = all.top + S(5), height = std::max(1, static_cast<int>(all.Height()) - S(10));
@@ -399,6 +398,9 @@ CString CTimelineWnd::DragText() const
 		if(const auto &loop = m_loopDragged ? m_newLoop : Loop(); loop.to > loop.from)
 			return PositionText(loop.from) + _T(" - ") + PositionText(loop.to) + _T("   ") + length(static_cast<double>(loop.to) - loop.from);
 		break;
+	case Drag::TrackVolume:
+	case Drag::TrackPan:
+		return FaderText();
 	case Drag::Seek:
 	case Drag::SeekNote:
 		return PositionText(m_playFrom * Beat);

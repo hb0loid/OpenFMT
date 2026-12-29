@@ -8264,3 +8264,11 @@ Switch Chip Instruments to Linear Volume
 	Bez zmian pozostawiono instrumenty: {}. Ich głośności nie da się odtworzyć liniowo.
 Volume works like that of ordinary samples: half the volume is 6 dB quieter. Otherwise it follows the chip's own steps.
 	Głośność działa jak w zwykłych samplach: połowa to 6 dB ciszej. W przeciwnym razie stosuje stopnie układu.
+Track volume, dB
+	Głośność ścieżki, dB
+Track volume.  Shift: finer.  Ctrl+wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
+	Głośność ścieżki.  Shift: dokładniej.  Ctrl+kółko: o pół decybela.  Dwuklik: 0 dB, na liczbie: dokładna wartość.
+Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
+	Panorama ścieżki.  Shift: dokładniej.  Ctrl+kółko: o 5%.  Dwuklik: środek.
+dB
+	dB

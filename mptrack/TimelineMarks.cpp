@@ -356,7 +356,12 @@ void CTimelineWnd::DrawLoop(CDC &dc, bool behind)
 	const CRect marks = Marks(), ruler = Ruler(), patterns = PatternTrack();
 	const int bottom = Tracks().bottom;
 	if(behind)
+	{
 		dc.FillSolidRect(marks, Mix(Panel, Back, 45));
+		// Под мышью видно, где тянуть участок повтора.
+		if(CanLoop() && m_hover == ToolMarks)
+			dc.FillSolidRect(marks.left, marks.bottom - S(6), marks.Width(), S(6), Bar);
+	}
 	const auto &loop = Loop();
 	if(!CanLoop() || !loop.Exists())
 		return;

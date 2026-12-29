@@ -41,6 +41,10 @@ protected:
 	int m_hover = -1;
 	int m_dragRow = -1;
 	int m_dropRow = -1;
+	int m_wetRow = -1;     // чью долю обработанного звука тянут
+	double m_wet = 0;      // без округления
+	int m_wetX = 0;
+	bool m_hoverWet = false;
 	CPoint m_dragStart;
 	bool m_dragging = false;
 	bool m_tracking = false;
@@ -50,6 +54,9 @@ protected:
 	CRect RowRect(int row) const;
 	CRect PanelAddRect() const;
 	CRect LampRect(int row) const;
+	// Ползунок доли обработанного звука; в узком списке его нет.
+	CRect WetRect(int row) const;
+	void DragWet(CPoint point);
 	void ShowMenu(int row, CPoint screen);
 	void OpenEditor(int row);
 

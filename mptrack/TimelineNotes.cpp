@@ -190,9 +190,10 @@ void CTimelineWnd::LayoutTools()
 		tool.hint = hint;
 		tool.on = on;
 		tool.enabled = enabled;
-		const int w = width ? S(width) : dc.GetTextExtent(tool.text).cx + S(20);
+		tool.menu = id == ToolSnap || id == ToolBar;
+		const int w = HasIcon(id) ? S(32) : width ? S(width) : dc.GetTextExtent(tool.text).cx + S(tool.menu ? 30 : 20);
 		tool.rect = CRect(x, bar.top + S(4), x + w, bar.bottom - S(4));
-		x = tool.rect.right + S(4);
+		x = tool.rect.right + S(HasIcon(id) ? 2 : 4);
 		m_tools.push_back(tool);
 	};
 	CString text = _T("Snap: ");
@@ -209,19 +210,29 @@ void CTimelineWnd::LayoutTools()
 	add(ToolRecord, {}, _T("Record notes and knobs (Ctrl+R). Right-click: count-in and options"), m_recording, 32);
 	if(CanLoop())
 		add(ToolLoop, {}, _T("Loop playback: drag along the strip above the ruler to choose the part (Q)"), Loop().Exists() && Loop().on, 32);
-	add(ToolTime, {}, _T("Bar, beat and time"), false, 124);
-	x += S(6);
+	if(const CRect clock = ClockRect(); !clock.IsRectEmpty())
+	{
+		Tool time;
+		time.id = ToolTime;
+		time.rect = clock;
+		m_tools.push_back(time);
+	} else
+	{
+		add(ToolTime, {}, _T(""), false, 124);
+	}
+	x += S(8);
 	add(ToolFollow, _T("Follow"), _T("The view follows the playing position (F)"), m_follow);
-	add(ToolSnap, text, _T("Grid step. Hold Alt to ignore the grid"));
 	add(ToolRipple, _T("Ripple"), _T("Deleting, inserting, moving and resizing a segment also moves the following segments of the track (R)"), m_ripple);
-	x += S(6);
+	add(ToolKeys, _T("Keyboard"), _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), m_keys);
+	x += S(8);
+	add(ToolSnap, text, _T("Grid step. Hold Alt to ignore the grid"));
 	add(ToolTempo, Number(sndFile.Order(0).GetDefaultTempo().ToDouble()) + _T(" BPM"), _T("Tempo at the start of the song. The wheel changes it too"));
 	text.Format(_T("%d/4"), static_cast<int>(std::lround(BeatsPerBar())));
 	add(ToolBar, text, _T("Beats per bar"));
-	x += S(6);
+	// Что показывать — у правого края.
+	x = std::max(x + S(8), static_cast<int>(bar.right) - S(6 + 32 * 2 + 2 * 2 + 26));
 	add(ToolInstruments, _T("Instruments"), _T("Show the instrument list"), m_palette);
 	add(ToolPatterns, _T("Pattern Track"), _T("Off: the song has no patterns, its length follows the segments"), !Free());
-	add(ToolKeys, _T("Keyboard"), _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), m_keys);
 	add(ToolHelp, _T("?"), _T("Mouse and keys"), false, 26);
 
 	if(CurrentPart())
@@ -243,7 +254,8 @@ void CTimelineWnd::LayoutTools()
 		const Slide slide = m_notes.empty() ? m_newSlide : m_notes.front().slide;
 		add(ToolSlide, slides[static_cast<int>(slide)], _T("How the note comes from the previous one: selected notes or new ones (S)"), slide != Slide::None && !IsDrums(), 0, !IsDrums());
 		add(ToolPitch, _T("Pitch Curve"), _T("Draw pitch over the notes: click adds a point, the right button erases (P)"), PitchMode(), 0, !IsDrums());
-		add(ToolPitchDraw, _T("Draw"), _T("Draw the pitch of a note by hand, with Shift: a straight line (Shift+P)"), PitchMode() && m_pitchDraw, 0, !IsDrums());
+		if(PitchMode())
+			add(ToolPitchDraw, _T("Draw"), _T("Draw the pitch of a note by hand, with Shift: a straight line (Shift+P)"), PitchMode() && m_pitchDraw, 0, !IsDrums());
 		add(ToolNote, _T("Note..."), _T("Everything about the selected notes: instrument, pan, vibrato, arpeggio (Enter)"), false, 0, !m_notes.empty());
 		add(ToolGhosts, _T("Other Parts"), _T("Show the notes of other segments playing here (G)"), m_ghosts && !IsDrums(), 0, !IsDrums());
 		add(ToolDrums, _T("Drums"), _T("A row for every drum instead of piano keys (D)"), IsDrums());
@@ -267,114 +279,6 @@ CRect CTimelineWnd::ToolRect(int id) const
 		if(tool.id == id)
 			return tool.rect;
 	return {};
-}
-
-
-void CTimelineWnd::DrawTools(CDC &dc)
-{
-	for(const auto &tool : m_tools)
-	{
-		const CRect &r = tool.rect;
-		if(tool.id == ToolTime)
-		{
-			Fill(dc, r, RGB(20, 22, 26));
-			continue;
-		}
-		const COLORREF back = tool.on ? ButtonOn : tool.id == m_hover && tool.enabled ? ButtonHot : Button;
-		Fill(dc, r, back);
-		const CPoint c = r.CenterPoint();
-		if(tool.id == ToolPlay && !tool.on)
-		{
-			for(int i = 0; i < S(10); i++)
-				dc.FillSolidRect(c.x - S(4) + i, c.y - S(6) + i * S(6) / S(10), 1, 2 * (S(6) - i * S(6) / S(10)) + 1, RGB(130, 210, 140));
-		} else if(tool.id == ToolPlay)
-		{
-			dc.FillSolidRect(c.x - S(5), c.y - S(6), S(4), S(12), White);
-			dc.FillSolidRect(c.x + S(1), c.y - S(6), S(4), S(12), White);
-		} else if(tool.id == ToolStop)
-		{
-			dc.FillSolidRect(c.x - S(5), c.y - S(5), S(10), S(10), Text);
-		} else if(tool.id == ToolRecord)
-		{
-			Gdiplus::Graphics g(dc);
-			g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-			const Gdiplus::SolidBrush brush(tool.on ? Gdiplus::Color(255, 255, 255) : Gdiplus::Color(222, 90, 80));
-			g.FillEllipse(&brush, static_cast<int>(c.x) - S(6), static_cast<int>(c.y) - S(6), S(12), S(12));
-		} else if(tool.id == ToolFull)
-		{
-			// Развернуть вверх или вернуть вниз.
-			Gdiplus::Graphics g(dc);
-			g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-			const COLORREF color = tool.on ? White : Text;
-			const Gdiplus::Pen pen(Gdiplus::Color(GetRValue(color), GetGValue(color), GetBValue(color)), static_cast<float>(S(2)));
-			const float x = static_cast<float>(c.x), y = static_cast<float>(c.y), w = static_cast<float>(S(5)), h = static_cast<float>(tool.on ? S(3) : -S(3));
-			const Gdiplus::PointF arrow[]{{x - w, y - h / 2}, {x, y + h}, {x + w, y - h / 2}};
-			g.DrawLines(&pen, arrow, 3);
-			const float line = tool.on ? y + S(6) : y - S(6);
-			g.DrawLine(&pen, x - w, line, x + w, line);
-		} else if(tool.id == ToolLoop)
-		{
-			// Круг со стрелкой.
-			Gdiplus::Graphics g(dc);
-			g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-			const Gdiplus::Color color = tool.on ? Gdiplus::Color(255, 255, 255) : Gdiplus::Color(GetRValue(Text), GetGValue(Text), GetBValue(Text));
-			const Gdiplus::Pen pen(color, static_cast<float>(S(2)));
-			const Gdiplus::SolidBrush brush(color);
-			const float x = static_cast<float>(c.x), y = static_cast<float>(c.y), r1 = static_cast<float>(S(6)), a1 = static_cast<float>(S(4));
-			g.DrawArc(&pen, x - r1, y - r1, r1 * 2, r1 * 2, -30.0f, 290.0f);
-			const Gdiplus::PointF tip[]{{x - a1 * 0.2f, y - r1 - a1}, {x + a1, y - r1}, {x - a1 * 0.2f, y - r1 + a1}};
-			g.FillPolygon(&brush, tip, 3);
-		} else
-		{
-			DrawText(dc, tool.text, r, tool.enabled ? Text : Dim, DT_CENTER);
-		}
-	}
-	// Подсказка: о том, что под мышью, иначе — о главном.
-	CRect hint = Toolbar();
-	hint.left = ToolRect(ToolHelp).right + S(12);
-	hint.right -= S(8);
-	const CString *text = nullptr;
-	for(const auto &tool : m_tools)
-		if(tool.id == m_hover)
-			text = &tool.hint;
-	if(text)
-		DrawText(dc, *text, hint, Text, DT_RIGHT);
-	else if(m_hover == ToolRuler)
-		DrawHint(dc, _T("Click or drag: move the cursor.  Drag the strip above: loop this part.  Right-click: menu."), hint, Text);
-	else if(m_hover == ToolNoteRuler)
-		DrawHint(dc, _T("Click or drag: move the cursor.  Double-click: the editor on the whole window and back."), hint, Text);
-	else if(m_hover == ToolMarks)
-		DrawHint(dc, _T("Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu."), hint, Text);
-	else if(m_hover == ToolStrip)
-		DrawHint(dc, _T("Drag patterns: move them, with Ctrl: copy, or drag them onto a track.  Shift+click, Ctrl+click: select several.  Double-click: open."), hint, Text);
-	else if(m_hover == ToolOverview)
-		DrawHint(dc, _T("The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything."), hint, Text);
-	else if(m_keys)
-		DrawText(dc, _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), hint, Dim, DT_RIGHT);
-	else if(Full())
-		DrawHint(dc, Lang::Tr(_T("Esc: back to the tracks.")) + _T("  ") + Wheel::Describe(Wheel::Place::Notes), hint, Dim);
-	else
-		DrawHint(dc, _T("Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu."), hint, Dim);
-}
-
-
-// Поверх слоя, на каждом кадре.
-void CTimelineWnd::DrawTime(CDC &dc)
-{
-	const CRect r = ToolRect(ToolTime);
-	if(r.IsRectEmpty())
-		return;
-	const double beat = m_cursor >= 0 ? m_cursor : m_playFrom, bar = BeatsPerBar();
-	const double seconds = m_rows.empty() ? 0.0 : Timeline::BeatToTime(m_rows, beat);
-	const int ms = static_cast<int>(std::max(0.0, seconds) * 10);
-	CString text;
-	text.Format(_T("%d.%d   %d:%02d.%d"), static_cast<int>(beat / bar) + 1, static_cast<int>(std::fmod(beat, bar)) + 1, ms / 600, ms / 10 % 60, ms % 10);
-	if(m_countShown > 0)
-		text.Format(_T("- %d -"), m_countShown);
-	auto *old = dc.SelectObject(CMainFrame::GetGUIFont());
-	dc.SetBkMode(TRANSPARENT);
-	DrawText(dc, text, r, m_recording ? RGB(240, 110, 100) : m_playing ? Accent : Text, DT_CENTER);
-	dc.SelectObject(old);
 }
 
 
@@ -718,8 +622,8 @@ CRect CTimelineWnd::TrackRect(int track, TrackPart part) const
 	const bool folder = Data().IsFolder(track);
 	const int left = Data().Folder(track) >= 0 ? S(20) : S(10);
 	// На низкой дорожке кнопки стоят посередине, а громкость и панорама не помещаются.
-	const int row = all >= S(46) ? y + S(5) : y + (all - S(18)) / 2;
-	if(all < S(46) && (part == TrackPart::Volume || part == TrackPart::Pan))
+	const int row = all >= S(49) ? y + S(5) : y + (all - S(18)) / 2;
+	if(all < S(49) && (part == TrackPart::Volume || part == TrackPart::Level || part == TrackPart::Pan))
 		return {};
 	switch(part)
 	{
@@ -728,8 +632,9 @@ CRect CTimelineWnd::TrackRect(int track, TrackPart part) const
 	case TrackPart::Effects: return CRect(right - S(70), row, right - S(49), row + S(18));
 	case TrackPart::Mute: return CRect(right - S(47), row, right - S(27), row + S(18));
 	case TrackPart::Solo: return CRect(right - S(25), row, right - S(5), row + S(18));
-	case TrackPart::Volume: return CRect(left, y + S(27), S(122), y + S(41));
-	case TrackPart::Pan: return CRect(S(128), y + S(27), right - S(5), y + S(41));
+	case TrackPart::Volume: return CRect(left - S(2), y + S(25), S(112), y + S(39));
+	case TrackPart::Level: return CRect(S(113), y + S(24), S(149), y + S(40));
+	case TrackPart::Pan: return CRect(S(150), y + S(25), right - S(4), y + S(39));
 	default: return CRect(0, y, right, y + all);
 	}
 }
@@ -744,7 +649,7 @@ CTimelineWnd::TrackPart CTimelineWnd::TrackHit(CPoint point, int &track) const
 	track = TrackAt(point.y);
 	if(track >= TrackCount())
 		return TrackPart::None;
-	for(const auto part : {TrackPart::Fold, TrackPart::Effects, TrackPart::Mute, TrackPart::Solo, TrackPart::Volume, TrackPart::Pan})
+	for(const auto part : {TrackPart::Fold, TrackPart::Effects, TrackPart::Mute, TrackPart::Solo, TrackPart::Volume, TrackPart::Level, TrackPart::Pan})
 		if(TrackRect(track, part).PtInRect(point))
 			return part;
 	return TrackPart::Name;
@@ -769,7 +674,7 @@ CRect CTimelineWnd::MeterRect(int track) const
 	const CRect volume = TrackRect(track, TrackPart::Volume);
 	if(volume.IsRectEmpty())
 		return {};
-	return CRect(volume.left, volume.bottom + S(2), HeaderWidth() - S(5), volume.bottom + S(2) + 2 * std::max(S(2), 2) + 1);
+	return CRect(volume.left + S(2), volume.bottom + S(2), HeaderWidth() - S(5), volume.bottom + S(2) + 2 * S(3) + 1);
 }
 
 
@@ -898,7 +803,7 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 	if(const CRect r = PatternMute(); !r.IsRectEmpty())
 	{
 		const bool muted = AllMuted();
-		Fill(dc, r, muted ? RGB(176, 74, 66) : Button);
+		RoundBox(dc, r, muted ? RGB(176, 74, 66) : Button, Panel, S(4));
 		DrawText(dc, _T("M"), r, muted ? White : Text, DT_CENTER);
 	}
 	{
@@ -912,12 +817,9 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 			const Timeline::Track track = exists ? data.tracks[t] : Timeline::Track{};
 			const bool moving = m_drag == Drag::TrackMove && m_dragAt == t && m_dragAt != m_dragFromTrack;
 			const int folder = data.Folder(t);
-			if(moving)
-				dc.FillSolidRect(all, RGB(50, 56, 68));
-			else if(TrackSelected(t))
-				dc.FillSolidRect(all, RGB(41, 45, 54));
-			else if(folder >= 0)
-				dc.FillSolidRect(all, RGB(28, 30, 36));
+			const COLORREF back = moving ? RGB(50, 56, 68) : TrackSelected(t) ? RGB(41, 45, 54) : folder >= 0 ? RGB(28, 30, 36) : Panel;
+			if(back != Panel)
+				dc.FillSolidRect(all, back);
 			// Вложенную дорожку слева обводит полоса её папки.
 			const int strip = folder >= 0 ? S(10) : 0;
 			if(folder >= 0 || data.IsFolder(t))
@@ -949,85 +851,25 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 			const auto button = [&](TrackPart part, const TCHAR *text, COLORREF color)
 			{
 				const CRect r = TrackRect(t, part);
-				Fill(dc, r, color ? color : Button);
+				RoundBox(dc, r, color ? color : Button, back, S(4));
 				DrawText(dc, text, r, color ? White : exists ? Text : Dim, DT_CENTER);
 			};
 			button(TrackPart::Effects, _T("FX"), t == m_effectsTrack ? RGB(92, 108, 138) : track.plugin ? RGB(58, 118, 150) : 0);
 			button(TrackPart::Mute, _T("M"), track.mute ? RGB(176, 74, 66) : 0);
 			button(TrackPart::Solo, _T("S"), track.solo ? RGB(186, 152, 52) : 0);
 			dc.FillSolidRect(0, all.bottom - 1, header.right, 1, Line);
-			const CRect volume = TrackRect(t, TrackPart::Volume), pan = TrackRect(t, TrackPart::Pan);
-			if(volume.IsRectEmpty())
+			if(TrackRect(t, TrackPart::Volume).IsRectEmpty())
 				continue;
-			const COLORREF level = exists ? RGB(56, 92, 130) : RGB(46, 50, 59);
-			Fill(dc, volume, RGB(24, 26, 31));
-			// Край заливки ярче: он и есть ползунок. Середина отмечена рисками сверху и снизу, чтобы не перечёркивать цифры.
-			const COLORREF edge = exists ? RGB(120, 176, 232) : RGB(74, 80, 92);
-			const auto notches = [&](const CRect &r)
-			{
-				dc.FillSolidRect(r.CenterPoint().x, r.top, 1, S(2), RGB(104, 112, 128));
-				dc.FillSolidRect(r.CenterPoint().x, r.bottom - S(2), 1, S(2), RGB(104, 112, 128));
-			};
-			const int filled = static_cast<int>((volume.Width() - 2) * track.volume / Timeline::MaxTrackVolume);
-			{
-				Clip inner(dc, CRect(volume.left, volume.top, volume.left + 1 + filled, volume.bottom));
-				Fill(dc, volume, level);
-			}
-			notches(volume);
-			dc.FillSolidRect(std::max<int>(volume.left + 1 + filled - S(2), volume.left), volume.top + 1, S(2), volume.Height() - 2, edge);
-			Fill(dc, pan, RGB(24, 26, 31));
-			const int middle = pan.CenterPoint().x, x = middle + static_cast<int>((pan.Width() / 2 - 2) * track.pan);
-			if(x != middle)
-				dc.FillSolidRect(std::min(middle, x), pan.top + 1, std::abs(x - middle), pan.Height() - 2, level);
-			if(!exists || x != middle)
-				notches(pan);
-			if(x != middle)
-				dc.FillSolidRect(x - S(1), pan.top + 1, S(2), pan.Height() - 2, edge);
+			DrawTrackFaders(dc, t, back);
 			if(const CRect meter = MeterRect(t); exists)
 			{
 				const int height = (meter.Height() - 1) / 2;
 				dc.FillSolidRect(meter.left, meter.top, meter.Width(), height, RGB(24, 26, 31));
 				dc.FillSolidRect(meter.left, meter.top + height + 1, meter.Width(), height, RGB(24, 26, 31));
 			}
-			if(exists)
-			{
-				CString text;
-				text.Format(_T("%d%%"), static_cast<int>(std::lround(track.volume * 100)));
-				DrawText(dc, text, CRect(volume.left, volume.top, volume.right - S(5), volume.bottom), Text, DT_RIGHT);
-				const int side = static_cast<int>(std::lround(track.pan * 100));
-				if(side)
-					text.Format(side < 0 ? _T("L%d") : _T("R%d"), std::abs(side));
-				DrawText(dc, side ? text : CString(_T("C")), pan, side ? Text : Dim, DT_CENTER);
-			}
 		}
 	}
 	dc.FillSolidRect(header.right - 1, header.top, 1, header.Height(), Bar);
-}
-
-
-void CTimelineWnd::DragTrackValue(CPoint point)
-{
-	const bool pan = m_drag == Drag::TrackPan;
-	const CRect r = TrackRect(m_dragFromTrack, pan ? TrackPart::Pan : TrackPart::Volume);
-	double at = std::clamp((point.x - r.left) / static_cast<double>(std::max<int>(1, r.Width())), 0.0, 1.0);
-	// Середина (100 % или центр) цепляется, если не держать Alt.
-	if(!Key(VK_MENU) && std::abs(at - 0.5) * r.Width() < S(4))
-		at = 0.5;
-	Live([&](Timeline::Data &data)
-	{
-		EnsureTracks(data, m_dragFromTrack + 1);
-		auto &track = data.tracks[m_dragFromTrack];
-		if(pan)
-			track.pan = static_cast<float>(std::round((at * 2 - 1) * 100) / 100);
-		else
-			track.volume = static_cast<float>(std::round(at * Timeline::MaxTrackVolume * 100) / 100);
-	});
-	if(RecordsKnobs() && PlayBeat() >= 0)
-	{
-		const size_t track = m_dragFromTrack;
-		const float volume = track < m_before.tracks.size() ? m_before.tracks[track].volume : 1.0f, side = track < m_before.tracks.size() ? m_before.tracks[track].pan : 0.0f;
-		TouchKnob({pan ? Timeline::TargetType::TrackPan : Timeline::TargetType::TrackVolume, static_cast<uint16>(track)}, pan ? side : volume);
-	}
 }
 
 
@@ -1663,18 +1505,12 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	const auto &part = data.parts[current.part];
 	const CRect bar = EditorBar(), ruler = NoteRuler(), area = NoteArea(), lane = VolumeArea(), ins = InstrumentButton();
 	const COLORREF own = Color(part.instrument);
-	Fill(dc, ins, Button);
-	dc.FillSolidRect(ins.left, ins.top + 1, S(4), ins.Height() - 2, own);
-	DrawName(dc, InstrumentName(part.instrument), CRect(ins.left + S(10), ins.top, ins.right - S(4), ins.bottom), Text);
+	DrawEditorName(dc, InstrumentName(part.instrument), own, Text);
 	CRect hint = bar;
 	hint.left = ToolRect(ToolDrums).right + S(12);
 	hint.right -= S(8);
 	if(NeedsPatterns(part.instrument))
 		DrawText(dc, _T("FamiTracker instruments sound only in patterns. Pick another instrument or a sample."), hint, RGB(222, 110, 98), DT_RIGHT);
-	else
-		DrawHint(dc, PitchMode() ? (m_pitchDraw ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes."))
-: IsDrums() ? _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.")
-		: _T("Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu."), hint, Dim);
 
 	const int keys = ruler.left, left = EditorLeft();
 	dc.FillSolidRect(ruler, Panel);
@@ -1747,10 +1583,18 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 					dc.FillSolidRect(r.left, NoteY(note.note + arp) + KeyHeight() / 2 - 1, r.Width() - 1, S(2), Mix(body, Back, 60));
 			if(r.bottom < area.top || r.top > area.bottom)
 				continue;
-			Fill(dc, CRect(r.left, r.top + 1, r.right - 1, r.bottom - 1), body);
 			// Тёмный край отделяет ноту от соседней той же высоты и от лежащей под ней.
+			CRect shape(r.left, r.top + 1, r.right - 1, r.bottom - 1);
 			if(selected || r.Width() > S(5))
-				Frame(dc, CRect(r.left, r.top + 1, r.right - 1, r.bottom - 1), selected ? White : Mix(body, RGB(0, 0, 0), 50), 1);
+			{
+				const COLORREF edge = selected ? White : Mix(body, RGB(0, 0, 0), 50);
+				RoundBox(dc, shape, edge, Back, S(3));
+				shape.DeflateRect(1, 1);
+				RoundBox(dc, shape, body, edge, S(2));
+			} else
+			{
+				dc.FillSolidRect(shape, body);
+			}
 			if(r.Width() > S(26) && !IsDrums() && named)
 			{
 				CString text = mpt::ToCString(m_doc.GetSoundFile().GetNoteName(note.note));
@@ -1833,11 +1677,10 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			if(x < lane.left - S(10) || x > lane.right)
 				continue;
 			const COLORREF c = NoteSelected(note) ? White : Color(part.InstrumentOf(note));
-			if(centred)
-				dc.FillSolidRect(x, std::min(y, middle), S(3), std::max(1, std::abs(y - middle)), c);
-			else
-				dc.FillSolidRect(x, y, S(3), lane.bottom - y, c);
-			dc.FillSolidRect(x, y - 1, S(8), 3, c);
+			// Стебель и головка: за неё и тянут.
+			const int from = centred ? middle : static_cast<int>(lane.bottom);
+			dc.FillSolidRect(x, std::min(y, from), S(2), std::max(1, std::abs(y - from)), Mix(c, Back, 62));
+			RoundBox(dc, CRect(x - S(3), y - S(4), x - S(3) + S(8), y - S(4) + S(8)), c, RGB(26, 28, 33), S(4));
 		}
 	}
 	DrawScroll(dc, true);

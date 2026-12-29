@@ -17,6 +17,7 @@
 #include "Mainfrm.h"
 #include "Moddoc.h"
 #include "Reporting.h"
+#include "TimelineDraw.h"
 #include "../soundlib/AudioCriticalSection.h"
 #include "../soundlib/plugins/PlugInterface.h"
 
@@ -91,7 +92,7 @@ void PluginChainCtrl::Refresh()
 
 int PluginChainCtrl::RowHeight() const
 {
-	return HighDPISupport::ScalePixels(20, m_hWnd);
+	return HighDPISupport::ScalePixels(22, m_hWnd);
 }
 
 
@@ -123,10 +124,36 @@ CRect PluginChainCtrl::RowRect(int row) const
 CRect PluginChainCtrl::LampRect(int row) const
 {
 	CRect r = RowRect(row);
-	const int size = HighDPISupport::ScalePixels(8, m_hWnd);
+	const int size = HighDPISupport::ScalePixels(10, m_hWnd);
 	const int x = r.left + HighDPISupport::ScalePixels(5, m_hWnd);
 	const int y = r.top + (r.Height() - size) / 2;
 	return CRect(x, y, x + size, y + size);
+}
+
+
+CRect PluginChainCtrl::WetRect(int row) const
+{
+	CRect r = RowRect(row);
+	if(r.Width() < HighDPISupport::ScalePixels(200, m_hWnd))
+		return {};
+	r.right -= HighDPISupport::ScalePixels(38, m_hWnd);
+	r.left = r.right - HighDPISupport::ScalePixels(64, m_hWnd);
+	r.DeflateRect(0, (r.Height() - HighDPISupport::ScalePixels(12, m_hWnd)) / 2);
+	return r;
+}
+
+
+void PluginChainCtrl::DragWet(CPoint point)
+{
+	if(!m_doc || m_wetRow < 0 || m_wetRow >= static_cast<int>(m_chain.size()))
+		return;
+	// С Shift — вдесятеро точнее.
+	const int travel = std::max(1, static_cast<int>(WetRect(m_wetRow).Width()) - HighDPISupport::ScalePixels(8, m_hWnd));
+	m_wet += (point.x - m_wetX) * 100.0 / travel * (::GetKeyState(VK_SHIFT) < 0 ? 0.1 : 1.0);
+	m_wetX = point.x;
+	const int wet = std::clamp(mpt::saturate_round<int>(m_wet), 0, 100);
+	if(wet != PluginChain::Wet(m_doc->GetSoundFile(), m_chain[m_wetRow]))
+		PluginChain::SetWet(*m_doc, m_chain[m_wetRow], wet);
 }
 
 
@@ -216,7 +243,8 @@ void PluginChainCtrl::OnPaint()
 			const SNDMIXPLUGIN &plug = sndFile.m_MixPlugins[slot];
 			const int wet = PluginChain::Wet(sndFile, slot);
 			// Доля обработанного звука видна полоской под строкой.
-			if(wet < 100)
+			const CRect slider = WetRect(row);
+			if(wet < 100 && slider.IsRectEmpty())
 			{
 				CRect bar = r;
 				bar.top = bar.bottom - HighDPISupport::ScalePixels(3, m_hWnd);
@@ -225,16 +253,30 @@ void PluginChainCtrl::OnPaint()
 			}
 			CRect lamp = LampRect(row);
 			const bool on = !plug.IsBypassed();
-			dc.FillSolidRect(lamp, on ? RGB(64, 200, 64) : DarkUI::Color(COLOR_BTNFACE));
-			CBrush frame(border);
-			dc.FrameRect(lamp, &frame);
+			const COLORREF rowBack = row == m_hover && !m_dragging ? hover : back;
+			TimelineDraw::RoundBox(dc, lamp, on ? RGB(64, 176, 84) : border, rowBack, lamp.Width() / 2);
+			lamp.DeflateRect(1, 1);
+			TimelineDraw::RoundBox(dc, lamp, on ? RGB(96, 220, 112) : rowBack, on ? RGB(64, 176, 84) : border, lamp.Width() / 2);
 
 			CString right = MPT_CFORMAT("FX{}")(slot + 1);
-			if(wet < 100)
+			if(wet < 100 && slider.IsRectEmpty())
 				right = mpt::cfmt::val(wet) + _T("%  ") + right;
 			CRect textRect = r;
 			textRect.left = lamp.right + pad;
 			textRect.right -= pad;
+			if(!slider.IsRectEmpty())
+			{
+				const auto scale = [this](int n) { return HighDPISupport::ScalePixels(n, m_hWnd); };
+				const int y = slider.CenterPoint().y, half = scale(4), x = slider.left + half + (slider.Width() - 2 * half) * wet / 100;
+				const bool hot = m_wetRow == row || (m_wetRow < 0 && m_hoverWet && m_hover == row);
+				TimelineDraw::RoundBox(dc, CRect(slider.left + scale(2), y - scale(2), slider.right - scale(2), y + scale(2)), border, rowBack, scale(2));
+				if(wet > 0)
+					TimelineDraw::RoundBox(dc, CRect(slider.left + scale(2), y - scale(2), x, y + scale(2)), on ? RGB(74, 128, 188) : grey, rowBack, scale(2));
+				TimelineDraw::RoundBox(dc, CRect(x - half, slider.top, x + half, slider.bottom), hot ? text : TimelineDraw::Mix(text, back, on ? 82 : 50), rowBack, scale(3));
+				dc.SetTextColor(wet < 100 ? text : grey);
+				dc.DrawText(mpt::cfmt::val(wet) + _T("%"), CRect(slider.right, r.top, r.right - pad, r.bottom), DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
+				textRect.right = slider.left - pad;
+			}
 			dc.SetTextColor(grey);
 			CSize rightSize = dc.GetTextExtent(right);
 			dc.DrawText(Lang::Tr(right), textRect, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
@@ -287,6 +329,20 @@ void PluginChainCtrl::OnLButtonDown(UINT, CPoint point)
 		PluginChain::ToggleBypass(*m_doc, m_chain[row]);
 		return;
 	}
+	if(const CRect slider = WetRect(row); slider.PtInRect(point))
+	{
+		// Взяли за ползунок — он не прыгает, мимо — встаёт под мышь.
+		const int half = HighDPISupport::ScalePixels(4, m_hWnd), travel = std::max(1, static_cast<int>(slider.Width()) - 2 * half);
+		m_wet = PluginChain::Wet(m_doc->GetSoundFile(), m_chain[row]);
+		m_wetRow = row;
+		m_wetX = point.x;
+		if(std::abs(slider.left + half + travel * m_wet / 100 - point.x) > half + 1)
+			m_wet = (point.x - slider.left - half) * 100.0 / travel;
+		SetCapture();
+		DragWet(point);
+		Invalidate(FALSE);
+		return;
+	}
 	m_dragRow = row;
 	m_dropRow = row;
 	m_dragStart = point;
@@ -302,6 +358,8 @@ void PluginChainCtrl::OnMouseMove(UINT, CPoint point)
 		TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, m_hWnd, 0};
 		m_tracking = ::TrackMouseEvent(&tme) != FALSE;
 	}
+	if(m_wetRow >= 0 && GetCapture() == this)
+		return DragWet(point);
 	if(m_dragRow >= 0 && GetCapture() == this)
 	{
 		if(!m_dragging && std::abs(point.y - m_dragStart.y) > HighDPISupport::ScalePixels(4, m_hWnd))
@@ -320,9 +378,11 @@ void PluginChainCtrl::OnMouseMove(UINT, CPoint point)
 		return;
 	}
 	const int row = RowAt(point);
-	if(row != m_hover)
+	const bool wet = row >= 0 && row < static_cast<int>(m_chain.size()) && WetRect(row).PtInRect(point);
+	if(row != m_hover || wet != m_hoverWet)
 	{
 		m_hover = row;
+		m_hoverWet = wet;
 		Invalidate(FALSE);
 	}
 }
@@ -342,6 +402,14 @@ LRESULT PluginChainCtrl::OnMouseLeave(WPARAM, LPARAM)
 
 void PluginChainCtrl::OnLButtonUp(UINT, CPoint)
 {
+	if(m_wetRow >= 0)
+	{
+		m_wetRow = -1;
+		if(GetCapture() == this)
+			ReleaseCapture();
+		Invalidate(FALSE);
+		return;
+	}
 	if(m_dragRow < 0)
 		return;
 	const int from = m_dragRow, to = m_dropRow;
@@ -370,9 +438,9 @@ void PluginChainCtrl::OnLButtonUp(UINT, CPoint)
 
 void PluginChainCtrl::OnCaptureChanged(CWnd *wnd)
 {
-	if(wnd != this && m_dragRow >= 0)
+	if(wnd != this && (m_dragRow >= 0 || m_wetRow >= 0))
 	{
-		m_dragRow = m_dropRow = -1;
+		m_dragRow = m_dropRow = m_wetRow = -1;
 		m_dragging = false;
 		Invalidate(FALSE);
 	}
@@ -382,6 +450,12 @@ void PluginChainCtrl::OnCaptureChanged(CWnd *wnd)
 
 void PluginChainCtrl::OnLButtonDblClk(UINT flags, CPoint point)
 {
+	// Двойной щелчок по ползунку — снова весь звук через эффект.
+	if(const int row = RowAt(point); m_doc && row >= 0 && row < static_cast<int>(m_chain.size()) && WetRect(row).PtInRect(point))
+	{
+		PluginChain::SetWet(*m_doc, m_chain[row], 100);
+		return;
+	}
 	// Двойной щелчок по лампе — два переключения, а не открытие окна.
 	OnLButtonDown(flags, point);
 }
