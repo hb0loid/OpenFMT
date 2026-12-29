@@ -226,9 +226,20 @@ void CTimelineWnd::LayoutTools()
 	add(ToolKeys, _T("Keyboard"), _T("Letters and MIDI keys enter notes: step by step, or live while the song plays (K, Esc)"), m_keys);
 	x += S(8);
 	add(ToolSnap, text, _T("Grid step. Hold Alt to ignore the grid"));
+	// Кнопки справа важнее: темп и размер в узком окне уступают им место
+	const int right = static_cast<int>(bar.right) - S(6 + 32 * 2 + 2 * 2 + 26) - S(8);
+	const auto fits = [&]()
+	{
+		if(x <= right || m_tools.empty())
+			return;
+		x = m_tools.back().rect.left;
+		m_tools.pop_back();
+	};
 	add(ToolTempo, Number(sndFile.Order(0).GetDefaultTempo().ToDouble()) + _T(" BPM"), _T("Tempo at the start of the song. The wheel changes it too"));
+	fits();
 	text.Format(_T("%d/4"), static_cast<int>(std::lround(BeatsPerBar())));
 	add(ToolBar, text, _T("Beats per bar"));
+	fits();
 	// Что показывать — у правого края.
 	x = std::max(x + S(8), static_cast<int>(bar.right) - S(6 + 32 * 2 + 2 * 2 + 26));
 	add(ToolInstruments, _T("Instruments"), _T("Show the instrument list"), m_palette);
@@ -1682,6 +1693,17 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			dc.FillSolidRect(x, std::min(y, from), S(2), std::max(1, std::abs(y - from)), Mix(c, Back, 62));
 			RoundBox(dc, CRect(x - S(3), y - S(4), x - S(3) + S(8), y - S(4) + S(8)), c, RGB(26, 28, 33), S(4));
 		}
+	}
+	for(const bool above : {true, false})
+	{
+		const CRect box = AwayArrow(above);
+		if(box.IsRectEmpty())
+			continue;
+		const bool hot = m_drag == Drag::None && box.PtInRect(m_mouse);
+		Fill(dc, box, hot ? Mix(own, Button, 40) : Button);
+		const int half = S(5), x = box.CenterPoint().x, y = box.CenterPoint().y + (above ? -half / 2 : half / 2);
+		for(int i = 0; i < half; i++)
+			dc.FillSolidRect(x - i, above ? y + i : y - i, i * 2 + 1, 1, hot ? White : own);
 	}
 	DrawScroll(dc, true);
 	DrawKeys(dc);

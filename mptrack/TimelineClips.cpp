@@ -509,7 +509,10 @@ void CTimelineWnd::DuplicateTrack(int track)
 	{
 		std::vector<Timeline::Track> copies(data.tracks.begin() + track, data.tracks.begin() + track + count);
 		for(auto &copy : copies)
+		{
 			copy.plugin = 0;
+			copy.id = Timeline::Track::NewID();
+		}
 		data.InsertTracks(track + count, copies);
 		const auto inside = [&](int t) { return t >= track && t < track + count; };
 		const size_t old = data.clips.size();

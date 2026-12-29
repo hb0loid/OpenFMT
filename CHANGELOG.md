@@ -26,6 +26,9 @@
 - The position is shown in large digits above the track names. Below them is a zoom slider.
 - When all patterns are muted, their strip becomes thin and leaves room for the tracks.
 - Rounder segments and notes, thicker level meters, six tracks visible by default.
+- Undo after moving tracks puts their effects back on the right tracks.
+- The piano roll opens where most of the notes are. Small arrows show that there are notes above or below; a click scrolls to them.
+- In a narrow window the buttons of the piano roll and of the toolbar no longer run off the edge.
 
 ### Instruments
 

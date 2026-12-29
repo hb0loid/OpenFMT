@@ -551,6 +551,8 @@ protected:
 	static void GrowTail(Timeline::Data &data, uint16 part, int32 end, int32 bar);
 	void SelectClip(int index);
 	void ScrollToNotes();
+	// Ноты выше или ниже видимых строк: стрелка у края, щелчок прокручивает к ближайшей
+	CRect AwayArrow(bool above, int *row = nullptr) const;
 	void FitEditor();
 	void CreateClip(int track, double beat);
 	void DeleteSelection();

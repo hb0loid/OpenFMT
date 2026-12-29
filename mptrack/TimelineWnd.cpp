@@ -375,7 +375,16 @@ CRect CTimelineWnd::Splitter() const
 CRect CTimelineWnd::TracksStrip() const { CRect r = Client(); r.top = Toolbar().bottom; r.bottom = Tracks().bottom; return r; }
 CRect CTimelineWnd::Tracks() const { CRect r = PatternTrack(); r.top = r.bottom; r.bottom = Splitter().top; return r; }
 CRect CTimelineWnd::EditorBar() const { CRect r = Client(); r.top = Splitter().bottom; r.bottom = r.top + S(30); r.left += EditorLeft(); return r; }
-CRect CTimelineWnd::InstrumentButton() const { CRect r = EditorBar(); r.DeflateRect(S(6), S(3)); r.left += S(32); r.right = std::min<int>(r.right, r.left + S(200)); return r; }
+CRect CTimelineWnd::InstrumentButton() const
+{
+	CRect r = EditorBar();
+	r.DeflateRect(S(6), S(3));
+	r.left += S(32);
+	// В узком окне место у списка забирают кнопки нот справа от него
+	const int tools = IsNotes() ? S(6) + S(34) * (PitchMode() ? 6 : 5) : 0;
+	r.right = std::min<int>(r.right, r.left + std::clamp(r.Width() - tools, S(70), S(200)));
+	return r;
+}
 CRect CTimelineWnd::NoteRuler() const { CRect r = EditorBar(); r.top = r.bottom; r.bottom = r.top + S(20); r.left += KeysWidth(); return r; }
 CRect CTimelineWnd::VolumeArea() const { CRect r = Client(); r.left += EditorLeft() + KeysWidth(); r.top = std::max<int>(NoteRuler().bottom + S(40), r.bottom - S(m_laneHeight)); return r; }
 CRect CTimelineWnd::NoteArea() const { CRect r = NoteRuler(); r.top = r.bottom; r.bottom = VolumeArea().top; return r; }
@@ -623,15 +632,16 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 		auto &tracks = from.back().tracks;
 		const auto &now = Data().tracks;
 		const auto &plugins = m_doc.GetSoundFile().m_MixPlugins;
-		for(size_t i = 0; i < tracks.size(); i++)
+		for(auto &track : tracks)
 		{
-			if(tracks.size() == now.size())
+			if(const auto same = std::find_if(now.begin(), now.end(), [&](const auto &t) { return t.id == track.id; }); same != now.end())
 			{
-				tracks[i].plugin = now[i].plugin;
-				tracks[i].folded = now[i].folded;
+				track.plugin = same->plugin;
+				track.folded = same->folded;
+			} else if(track.plugin && !plugins[track.plugin - 1].IsValidPlugin())
+			{
+				track.plugin = 0;
 			}
-			else if(tracks[i].plugin && !plugins[tracks[i].plugin - 1].IsValidPlugin())
-				tracks[i].plugin = 0;
 		}
 		m_doc.GetSoundFile().SwapTimeline(from.back());
 	}
@@ -763,14 +773,61 @@ void CTimelineWnd::ScrollToNotes()
 	}
 	const auto *part = CurrentPart();
 	int low = NOTE_MIDDLEC, high = NOTE_MIDDLEC;
+	const int height = NoteArea().Height();
 	if(part && !part->notes.empty())
 	{
 		const auto [a, b] = std::minmax_element(part->notes.begin(), part->notes.end(), [](const auto &x, const auto &y) { return x.note < y.note; });
 		low = a->note;
 		high = b->note;
+		// Все не помещаются: посередине могло бы не оказаться ни одной. Показываем строки, где нот больше всего,
+		// из тех, что видны в начале сегмента.
+		if(const int rows = std::max(1, height / KeyHeight() - 1); height > 0 && high - low >= rows)
+		{
+			const double until = std::max(static_cast<double>(part->notes.front().start) + 1, XNote(NoteArea().right));
+			std::vector<int> notes;
+			for(const auto &note : part->notes)
+				if(note.start < until)
+					notes.push_back(note.note);
+			std::sort(notes.begin(), notes.end());
+			size_t best = 0;
+			for(size_t from = 0, to = 0; from < notes.size(); from++)
+			{
+				while(to < notes.size() && notes[to] - notes[from] < rows)
+					to++;
+				if(to - from > best)
+				{
+					best = to - from;
+					low = notes[from];
+					high = notes[to - 1];
+				}
+			}
+		}
 	}
-	const int height = NoteArea().Height();
 	m_noteScrollY = std::clamp((NOTE_MAX - (low + high) / 2) * KeyHeight() - height / 2, 0, std::max(0, (NOTE_MAX - NOTE_MIN + 1) * KeyHeight() - height));
+}
+
+
+CRect CTimelineWnd::AwayArrow(bool above, int *row) const
+{
+	const CRect area = NoteArea();
+	if(!IsNotes() || IsDrums() || area.Height() < S(60))
+		return {};
+	const double from = XNote(area.left), to = XNote(area.right);
+	int nearest = -1;
+	for(const auto &note : CurrentPart()->notes)
+	{
+		const int y = NoteY(note.note);
+		if(note.start >= to || static_cast<double>(note.start) + note.length <= from || (above ? y + KeyHeight() > area.top : y < area.bottom))
+			continue;
+		if(nearest < 0 || (above ? note.note < nearest : note.note > nearest))
+			nearest = note.note;
+	}
+	if(nearest < 0)
+		return {};
+	if(row)
+		*row = NOTE_MAX - nearest;
+	const CPoint corner(area.left + S(6), above ? area.top + S(4) : area.bottom - S(20));
+	return CRect(corner, CSize(S(24), S(16)));
 }
 
 
@@ -2616,6 +2673,16 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 	if(InstrumentButton().PtInRect(point))
 		return InstrumentMenu();
 	const CRect area = NoteArea();
+	for(const bool above : {true, false})
+	{
+		int row = 0;
+		if(!AwayArrow(above, &row).PtInRect(point))
+			continue;
+		// Ближайшая нота оказывается в трёх строках от края
+		const int y = row * KeyHeight();
+		m_noteScrollY = std::clamp(above ? y - 3 * KeyHeight() : y + 4 * KeyHeight() - static_cast<int>(area.Height()), 0, MaxNoteScroll());
+		return Redraw();
+	}
 	if(point.x < area.left && point.y >= area.top && point.y < area.bottom)
 	{
 		if(IsDrums() && point.y >= RowY(RowCount()))

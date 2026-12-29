@@ -14,6 +14,7 @@
 #include "Snd_defs.h"
 #include "modcommand.h"
 
+#include <atomic>
 #include <iosfwd>
 #include <memory>
 #include <string>
@@ -287,6 +288,9 @@ struct Clip
 
 struct Track
 {
+	// Своя у каждой новой дорожки, у копий в отмене — та же: по ней дорожку узнают после перестановки. В файл не пишется.
+	static uint32 NewID() { static std::atomic<uint32> last{0}; return ++last; }
+	uint32 id = NewID();
 	std::string name;  // UTF-8
 	bool mute = false, solo = false;
 	PLUGINDEX plugin = 0;  // первый эффект дорожки: слот с единицы, дальше — по связям слотов
