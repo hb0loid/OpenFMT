@@ -87,6 +87,7 @@ CDocument *CModDocTemplate::OpenTemplateFile(const mpt::PathString &filename, bo
 			sndFile.m_dwLastSavedWithVersion = Version();
 			sndFile.m_openFMTCreatedWith = OPENFMT_VERSION_A;
 			sndFile.m_openFMTSavedWith.clear();
+			sndFile.m_fmLongReset = true;
 			sndFile.m_modFormat = ModFormatDetails();
 			sndFile.m_songArtist = TrackerSettings::Instance().defaultArtist;
 			if(sndFile.GetType() != MOD_TYPE_MPT)

@@ -3864,7 +3864,7 @@ bool CSoundFile::ProcessEffects()
 				if(!keepPSGMacros && !chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE] && chn.pModSample != nullptr && chn.pModSample->uFlags[CHN_ADLIB] && m_opl)
 				{
 					m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2], m_fmChipCount[3]);
-					m_opl->SetFMFnumFloor(m_fmFnumFloor), m_opl->SetFMDac(m_fmDac);
+					m_opl->SetFMFnumFloor(m_fmFnumFloor), m_opl->SetFMDac(m_fmDac), m_opl->SetFMLongReset(m_fmLongReset);
 					m_opl->Patch(nChn, *chn.pModSample);
 					// Furnace (newInsTriggersInPorta) при смене инструмента на
 					// портаменто нажимает клавишу заново.
@@ -3939,7 +3939,7 @@ bool CSoundFile::ProcessEffects()
 				if(ModCommand::IsNote(note) && !chn.dwFlags[CHN_MUTE | CHN_SYNCMUTE] && chn.pModSample != nullptr && chn.pModSample->uFlags[CHN_ADLIB] && m_opl && (instrChange || !m_opl->IsActive(nChn)))
 				{
 					m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2], m_fmChipCount[3]);
-					m_opl->SetFMFnumFloor(m_fmFnumFloor), m_opl->SetFMDac(m_fmDac);
+					m_opl->SetFMFnumFloor(m_fmFnumFloor), m_opl->SetFMDac(m_fmDac), m_opl->SetFMLongReset(m_fmLongReset);
 					m_opl->Patch(nChn, *chn.pModSample);
 				}
 
@@ -5068,7 +5068,7 @@ void CSoundFile::RestoreChipVoices()
 		return;
 	m_opl->Reset();
 	m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2], m_fmChipCount[3]);
-	m_opl->SetFMFnumFloor(m_fmFnumFloor), m_opl->SetFMDac(m_fmDac);
+	m_opl->SetFMFnumFloor(m_fmFnumFloor), m_opl->SetFMDac(m_fmDac), m_opl->SetFMLongReset(m_fmLongReset);
 
 	// Кто за кем берёт голоса: отпущенные ноты — первыми, их голоса отойдут
 	// держащимся, если на всех не хватит. Каналы, где звучали инструменты

@@ -195,6 +195,7 @@ protected:
 	uint32 m_strikes = 0;  // Сколько нот взято, см. FMOperatorState
 	uint16 m_fnumFloor = DefaultFnumFloor;
 	FMDac m_dac = FMDac::YM3438;
+	bool m_longReset = true;
 	uint8 m_lfoSpeed = 0x08;  // Регистр 0x22 YM2612 для новых чипов
 	uint64 m_songFrames = 0;  // Выходных отсчётов с начала песни
 	bool m_lfoRunning = false;  // Песня задала LFO командой
@@ -629,7 +630,8 @@ protected:
 			for(size_t op = 0; op < 4; op++)
 				Write(chip, OperatorRegister(chip, channel, op, 5), 0x0F);
 			// Паузы хватает, чтобы стих и громкий голос: иначе медленная атака пойдёт с его остатка.
-			slot.keyOnDelay = chip.isOPM ? 250 : 121;
+			// Песни до выпуска 2.0 включительно сделаны с короткой, см. CSoundFile::m_fmLongReset.
+			slot.keyOnDelay = !m_longReset ? 6 : chip.isOPM ? 250 : 121;
 		}
 		slot.strike = ++m_strikes;
 		chip.keyPending = true;
@@ -916,6 +918,11 @@ public:
 
 	// Выход YM2612. Ступенька ЦАП даёт и молчащим голосам постоянную составляющую,
 	// поэтому при смене выхода её среднее отмеряется заново.
+	void SetLongReset(bool longReset)
+	{
+		m_longReset = longReset;
+	}
+
 	void SetDac(FMDac dac)
 	{
 		if(m_dac == dac)

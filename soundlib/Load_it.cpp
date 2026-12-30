@@ -1076,6 +1076,7 @@ bool CSoundFile::ReadIT(FileReader &file, ModLoadingFlags loadFlags)
 		m_nMixLevels = MixLevels::Original;
 	}
 	// Need to do this before reading the patterns because m_nChannels might be modified by LoadExtendedSongProperties. *sigh*
+	m_fmLongReset = false;
 	const bool hasExtendedSongProperties = LoadExtendedSongProperties(file, false, &interpretModPlugMade);
 	// Старые .fmt из импорта Furnace (FMP4) флага подстройки не хранили, а он
 	// там нужен всегда.
@@ -1514,6 +1515,10 @@ bool CSoundFile::ReadIT(FileReader &file, ModLoadingFlags loadFlags)
 	m_modFormat.timezone = mpt::Date::LogicalTimezone::Unspecified;
 #endif
 #endif
+
+	// Песне без FM пометка не нужна: голоса появятся в ней уже сейчас.
+	if(!HasFMSamples())
+		m_fmLongReset = true;
 
 	return true;
 }
@@ -2822,6 +2827,9 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 		WriteModular(f, MagicLE("FCFN"), m_fmFnumFloor);
 	if(m_fmDac != FMDac::YM3438)
 		WriteModular(f, MagicLE("FCDA"), static_cast<uint8>(m_fmDac));
+	// Без этой пометки песня с FM считается старой и играет с прежним сбросом огибающей.
+	if(m_fmLongReset && HasFMSamples())
+		WriteModular(f, MagicLE("FCHR"), uint8(1));
 	// Песня FamiTracker: данные драйвера кусками до 60000 байт в подряд идущих
 	// полях FTSG — у поля расширений длина 16-битная.
 	if(m_famiTracker && GetType() == MOD_TYPE_MPT)
@@ -3220,6 +3228,7 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 				}
 				break;
 			case MagicLE("FCFN"): ReadField(chunk, size, m_fmFnumFloor); break;
+			case MagicLE("FCHR"): m_fmLongReset = true; break;
 			case MagicLE("FCDA"):
 			{
 				uint8 dac = 0;

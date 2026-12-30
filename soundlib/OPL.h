@@ -109,6 +109,7 @@ public:
 	void SetFMChipCount(uint8 opn2, uint8 opm, uint8 psg = 1, uint8 opl = 1);
 	void SetFMFnumFloor(uint16 floor);
 	void SetFMDac(FMDac dac);
+	void SetFMLongReset(bool longReset);
 	bool IsActive(CHANNELINDEX c) const;
 	void MoveChannel(CHANNELINDEX from, CHANNELINDEX to);
 	void Reset();
@@ -203,6 +204,7 @@ protected:
 	std::array<uint8, 3> m_fmChipCount{1, 1, 1};
 	uint16 m_fmFnumFloor = 1024;
 	FMDac m_fmDac = FMDac::YM3438;
+	bool m_fmLongReset = true;
 	std::unique_ptr<SN76489> m_psg;
 	std::unique_ptr<AY8910> m_ay;
 	std::unique_ptr<OFM8> m_ofm8;

@@ -44,7 +44,7 @@
 - Sound Unit: the chip's echo becomes an Echo plugin on its channels; sweeps of volume, frequency and cutoff (15xx-1Dxx, 20xx-22xx), phase reset timer (1Exx, 1Fxx), slides of pulse width and cutoff (23xx-26xx), instrument hardware sequences and swapped frequency and timer roles.
 - Sound Unit samples: true level (they were 6 dB too quiet), the channel filter, playback without smoothing, as on the chip.
 - Voices with a resonant filter are no longer clipped.
-- YM2612, YM2151, YM2414: with hard envelope reset, a note starts from silence as in Furnace. Slow attacks no longer begin at the level of the previous note.
+- YM2612, YM2151, YM2414: with hard envelope reset, a note starts from silence as in Furnace. Slow attacks no longer begin at the level of the previous note. Songs saved in 2.0 and earlier sound as before.
 - YM2612: the chip type of the song is kept, so the output has the distortion of the YM2612, or none with YM3438 and YMF276.
 - FM volume macros have the depth they have on the chip. FM drums on channel 6 are no longer quieter or louder than they should be.
 - Hits of the noise channel no longer start dull.

@@ -924,6 +924,13 @@ void OPL::SetFMFnumFloor(uint16 floor)
 		m_opn2->SetFnumFloor(floor);
 }
 
+void OPL::SetFMLongReset(bool longReset)
+{
+	m_fmLongReset = longReset;
+	if(m_opn2)
+		m_opn2->SetLongReset(longReset);
+}
+
 void OPL::SetFMDac(FMDac dac)
 {
 	m_fmDac = dac;
@@ -988,6 +995,7 @@ void OPL::Patch(CHANNELINDEX c, const ModSample &sample)
 			m_opn2 = std::make_unique<OPN2>(m_sampleRate, m_songFrames);
 		m_opn2->SetFnumFloor(m_fmFnumFloor);
 		m_opn2->SetDac(m_fmDac);
+		m_opn2->SetLongReset(m_fmLongReset);
 		m_opn2->SetChipCount(false, m_fmChipCount[0]);
 		m_opn2->SetChipCount(true, m_fmChipCount[1]);
 		if(GetVoice(c) != OPL_CHANNEL_INVALID)

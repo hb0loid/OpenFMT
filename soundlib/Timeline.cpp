@@ -2678,7 +2678,7 @@ void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int fr
 	if(chn.dwFlags[CHN_ADLIB] && chn.pModSample && m_opl)
 	{
 		m_opl->SetFMChipCount(m_fmChipCount[0], m_fmChipCount[1], m_fmChipCount[2], m_fmChipCount[3]);
-		m_opl->SetFMFnumFloor(m_fmFnumFloor), m_opl->SetFMDac(m_fmDac);
+		m_opl->SetFMFnumFloor(m_fmFnumFloor), m_opl->SetFMDac(m_fmDac), m_opl->SetFMLongReset(m_fmLongReset);
 		m_opl->Patch(channel, *chn.pModSample);
 		for(const auto &command : note.commands)
 			if(command.time < 0 && command.command != CMD_OFFSET && command.command != CMD_PANNING8)
