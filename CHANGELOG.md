@@ -33,6 +33,8 @@
 ### Instruments
 
 - A preset loaded into an empty slot gets linear volume at once, like a new instrument. Over an existing chip instrument, that instrument's volume setting stays. Instruments saved in .its and .iti keep the setting they were saved with.
+- Fixed a crash in the OFM8 editor: type a number with a double-click, click a field at the top of the window, then return to the editor. Leaving the samples page and coming back did the same.
+- Fixed: after switching from an FM chip instrument to an ordinary sample, the keyboard focus could stay on a hidden button of the chip editor.
 
 ### Linux
 

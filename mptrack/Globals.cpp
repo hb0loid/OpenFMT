@@ -38,11 +38,27 @@
 OPENMPT_NAMESPACE_BEGIN
 
 
+// The item may have been hidden since it had the focus, e.g. the text field of a finished edit or the editor of another chip.
+// Handing the focus to it would swallow the keys, or recurse endlessly if the field returns the focus to the view.
+static bool CanRestoreFocus(HWND parent, HWND item)
+{
+	if(!item || !IsChild(parent, item) || !IsWindowEnabled(item))
+		return false;
+	// The parent itself may still be hidden while its page is being shown
+	for(HWND wnd = item; wnd && wnd != parent; wnd = GetParent(wnd))
+	{
+		if(!(GetWindowLong(wnd, GWL_STYLE) & WS_VISIBLE))
+			return false;
+	}
+	return true;
+}
+
+
 static void RestoreLastFocusItem(HWND parent, HWND &lastFocusItem)
 {
 	if(!CTrackApp::HasForeground())
 		return;
-	if(lastFocusItem && IsChild(parent, lastFocusItem) && IsWindowEnabled(lastFocusItem))
+	if(CanRestoreFocus(parent, lastFocusItem))
 		SetFocus(lastFocusItem);
 	else if(HWND firstWnd = GetNextDlgTabItem(parent, nullptr, FALSE))
 		SetFocus(lastFocusItem = firstWnd);
