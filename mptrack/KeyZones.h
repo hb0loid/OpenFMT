@@ -72,6 +72,8 @@ protected:
 	bool InRange(int key) const { return HasRange() && key >= m_from && key <= m_to; }
 	std::vector<Zone> Chosen() const;        // выделенные клавиши кусками полос, без выделения — вся полоса
 	Zone Selected() const;                   // они же целиком: первый сэмпл и его высота
+	static bool ByNote(const Zone &zone) { return zone.fixed || zone.first == zone.last; }          // высота показана нотой, а не сдвигом
+	static int Shown(const Zone &zone) { return (zone.fixed || !ByNote(zone)) ? zone.value : zone.first + NOTE_MIN + zone.value; }
 	static uint8 NoteOf(const Zone &zone, int key, int lowest, int highest);
 	CString SampleName(SAMPLEINDEX sample) const;
 	CString NoteName(int note) const;
@@ -106,16 +108,20 @@ protected:
 	void TransposeMap(int amount);
 	void TransposeSamples();
 	void Remove(bool all);
-	void Place(int key, const std::vector<SAMPLEINDEX> &samples);
+	void Place(const Spot &spot, const std::vector<SAMPLEINDEX> &samples);
+	bool PlaceInstrument(const Spot &spot, const ModInstrument &source);
+	template<typename Fn> bool Import(const Spot &spot, Fn load);
+	bool Empty() const;                      // ни на одной клавише нет сэмпла
+	Spot DropSpot(CPoint point) const;
 	bool EnsureInstrument();
-	bool DropAll(int key, const std::vector<mpt::PathString> &files);
-	std::pair<int, int> DropRange(int key, size_t count) const;
+	bool DropAll(const Spot &spot, const std::vector<mpt::PathString> &files);
+	std::pair<int, int> DropRange(const Spot &spot, size_t count) const;
 	void SampleMenu(CPoint point);
 	void ValueMenu(CPoint point);
-	void Menu(CPoint point, int key);
+	void Menu(CPoint point, const Spot &spot);
 	void PressKey(int key);
 	void SetHover(const Spot &spot);
-	void SetDropKey(int key);
+	void SetDrop(const Spot &spot);
 	void ScrollTo(int position);
 
 	afx_msg int OnCreate(LPCREATESTRUCT cs);
@@ -145,7 +151,7 @@ protected:
 	OldNotes m_before;
 	int m_key = NOTE_MIDDLEC - NOTE_MIN;     // выбрана полоса, где лежит эта клавиша
 	int m_from = -1, m_to = -1;              // выделенные клавиши, -1 — выбрана полоса
-	int m_anchor = NOTE_MIDDLEC - NOTE_MIN;
+	int m_anchor = NOTE_MIDDLEC - NOTE_MIN, m_head = NOTE_MIDDLEC - NOTE_MIN;
 	bool m_selecting = false, m_moved = false;
 	CPoint m_down;
 	int m_pressed = -1;                      // звучащая под мышью
@@ -153,7 +159,7 @@ protected:
 	int m_scroll = 0;
 	Spot m_hover;
 	bool m_tracking = false;
-	int m_dropKey = -1;
+	Spot m_drop;
 	std::bitset<NumKeys> m_playing;
 
 	// Граница под мышью. Карта каждый раз считается от начальной: вернули границу — вернулось всё.

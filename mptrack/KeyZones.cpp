@@ -10,6 +10,7 @@
 #include "KeyZones.h"
 #include "Ctrl_ins.h"
 #include "DarkUI.h"
+#include "Dlsbank.h"
 #include "HighDPISupport.h"
 #include "InputHandler.h"
 #include "Lang.h"
@@ -225,8 +226,16 @@ std::vector<CKeyZonesWnd::Zone> CKeyZonesWnd::Chosen() const
 	{
 		zone.first = std::max(zone.first, m_from);
 		zone.last = std::min(zone.last, m_to);
-		if(zone.first <= zone.last)
-			chosen.push_back(zone);
+		if(zone.first > zone.last)
+			continue;
+		if(const auto *ins = Instrument(); m_from == m_to && zone.sample && ins)
+		{
+			// Одна клавиша: важна её нота, а не то, из какой она полосы
+			const int note = ins->NoteMap[m_from];
+			zone.fixed = note != m_from + NOTE_MIN;
+			zone.value = zone.fixed ? note : 0;
+		}
+		chosen.push_back(zone);
 	}
 	return chosen;
 }
@@ -515,9 +524,9 @@ void CKeyZonesWnd::Draw(CDC &dc)
 		CRect text = bars;
 		dc.DrawText(Lang::Tr(_T("Drag a sample here from the list on the left or from Explorer.")), text, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 	}
-	if(m_dropKey >= 0)
+	if(m_drop.key >= 0)
 	{
-		const auto [from, to] = DropRange(m_dropKey, 1);
+		const auto [from, to] = DropRange(m_drop, 1);
 		const CRect target(KeyX(from), bars.top, KeyX(to + 1), bars.bottom);
 		Shade(dc, target, 90, Accent);
 		Frame(dc, target, Accent, S(2));
@@ -568,10 +577,10 @@ void CKeyZonesWnd::DrawHeader(CDC &dc)
 	CRect title = HeaderRect(Hit::OnePitch);
 	title.left = title.right + S(2);
 	title.right = HeaderRect(Hit::Minus).left - S(6);
-	label(title, Lang::Tr(zone.fixed ? _T("Note") : _T("Transpose")), DT_RIGHT);
+	label(title, Lang::Tr(ByNote(zone) ? _T("Note") : _T("Transpose")), DT_RIGHT);
 	CString value;
-	if(zone.fixed)
-		value = NoteName(zone.value);
+	if(ByNote(zone))
+		value = NoteName(Shown(zone));
 	else
 		value.Format(zone.value ? _T("%+d") : _T("%d"), zone.value);
 	button(Hit::Minus, _T("\u2212"), false);
@@ -667,6 +676,7 @@ void CKeyZonesWnd::DrawKeys(CDC &dc, const std::vector<Zone> &zones)
 	dc.FillSolidRect(keys, RGB(14, 15, 18));
 	const auto middle = [&](int key) { return (KeyX(key) + KeyX(key + 1)) / 2; };
 	const Zone selected = Selected();
+	const auto drop = (m_drop.key >= 0) ? DropRange(m_drop, 1) : std::pair<int, int>{-1, -1};
 	const bool labels = KeyX(first + 12) - KeyX(first) > S(36);
 	for(const bool sharp : {false, true})
 	{
@@ -698,6 +708,8 @@ void CKeyZonesWnd::DrawKeys(CDC &dc, const std::vector<Zone> &zones)
 				color = Accent;
 			else if(m_hover.hit == Hit::Key && m_hover.key == key)
 				color = Mix(White, base, 20);
+			if(m_drop.key >= 0 && key >= drop.first && key <= drop.second)
+				color = Mix(Accent, color, 55);
 			dc.FillSolidRect(rect, color);
 			if(sharp && rect.Width() > 4)
 				Frame(dc, rect, on ? Mix(White, color, 50) : RGB(14, 15, 18));
@@ -763,6 +775,7 @@ void CKeyZonesWnd::SelectRange(int key)
 {
 	key = std::clamp(key, FirstKey(), LastKey());
 	const int anchor = std::clamp(m_anchor, FirstKey(), LastKey());
+	m_head = key;
 	if(m_from == std::min(anchor, key) && m_to == std::max(anchor, key))
 		return;
 	m_from = m_key = std::min(anchor, key);
@@ -863,6 +876,12 @@ void CKeyZonesWnd::SetValue(int value)
 	if(!zone.sample || FixedNotes())
 		return;
 	const int lowest = FirstKey() + NOTE_MIN, highest = LastKey() + NOTE_MIN;
+	if(ByNote(zone) && !zone.fixed)
+	{
+		zone.fixed = true;
+		Edit("Edit Sample Map", [&](auto &notes, auto &) { notes[zone.first] = static_cast<uint8>(std::clamp(value, lowest, highest)); });
+		return;
+	}
 	// При сдвиге хотя бы одна клавиша должна остаться со своей нотой
 	zone.value = zone.fixed ? std::clamp(value, lowest, highest) : std::clamp(value, lowest - NOTE_MIN - zone.last, highest - NOTE_MIN - zone.first);
 	Edit("Edit Sample Map", [&](auto &notes, auto &)
@@ -996,10 +1015,18 @@ void CKeyZonesWnd::Remove(bool all)
 }
 
 
-// Куда ляжет сэмпл, брошенный на клавишу: на выделенные клавиши, если бросили на них,
-// иначе до конца её полосы, а в пустой инструмент — на все клавиши.
-std::pair<int, int> CKeyZonesWnd::DropRange(int key, size_t count) const
+bool CKeyZonesWnd::Empty() const
 {
+	const auto zones = Zones();
+	return zones.empty() || (zones.size() == 1 && !zones[0].sample);
+}
+
+
+// Куда ляжет сэмпл: на выделенные клавиши, если бросили на них; на одну клавишу, если бросили прямо на неё;
+// с полосы — до конца этой полосы, а в пустой инструмент — на все клавиши.
+std::pair<int, int> CKeyZonesWnd::DropRange(const Spot &spot, size_t count) const
+{
+	int key = spot.key;
 	if(InRange(key))
 	{
 		if(count == 1)
@@ -1008,18 +1035,20 @@ std::pair<int, int> CKeyZonesWnd::DropRange(int key, size_t count) const
 	}
 	if(count > 1)
 		return {key, std::min(LastKey(), key + static_cast<int>(count) - 1)};
-	const auto zones = Zones();
-	if(zones.empty() || (zones.size() == 1 && !zones[0].sample))
+	if(spot.hit == Hit::Key)
+		return {key, key};
+	if(Empty())
 		return {FirstKey(), LastKey()};
 	return {key, ZoneAt(key).last};
 }
 
 
-void CKeyZonesWnd::Place(int key, const std::vector<SAMPLEINDEX> &samples)
+void CKeyZonesWnd::Place(const Spot &spot, const std::vector<SAMPLEINDEX> &samples)
 {
 	if(samples.empty())
 		return;
-	const auto [from, to] = DropRange(key, samples.size());
+	const int key = spot.key;
+	const auto [from, to] = DropRange(spot, samples.size());
 	Edit("Edit Sample Map", [&, from = from, to = to](auto &notes, auto &map)
 	{
 		for(int k = from; k <= to; k++)
@@ -1031,6 +1060,73 @@ void CKeyZonesWnd::Place(int key, const std::vector<SAMPLEINDEX> &samples)
 		}
 	});
 	Select(InRange(key) ? from : key);
+}
+
+
+// Инструмент ложится своей картой: на каждой клавише то, что он сам на ней играет.
+bool CKeyZonesWnd::PlaceInstrument(const Spot &spot, const ModInstrument &source)
+{
+	const auto sounds = [&](int key) { return key >= FirstKey() && key <= LastKey() && source.Keyboard[key] && source.Keyboard[key] <= Doc()->GetSoundFile().GetNumSamples(); };
+	const auto [from, to] = DropRange(spot, 1);
+	std::vector<std::pair<int, int>> keys;  // куда и откуда
+	for(int key = from; key <= to; key++)
+	{
+		// Где он молчит, берётся ближайшая его клавиша
+		for(int away = 0; away < NumKeys; away++)
+		{
+			const int found = sounds(key - away) ? key - away : key + away;
+			if(!sounds(found))
+				continue;
+			keys.emplace_back(key, found);
+			break;
+		}
+	}
+	if(keys.empty())
+		return false;
+	const auto notes = source.NoteMap;
+	const auto samples = source.Keyboard;
+	Edit("Edit Sample Map", [&](auto &note, auto &sample)
+	{
+		for(const auto &[key, own] : keys)
+		{
+			sample[key] = samples[own];
+			if(!FixedNotes())
+				note[key] = notes[own];
+		}
+	});
+	Select(from);
+	return true;
+}
+
+
+// Чужой инструмент загружается на свободное место за концом списка, отдаёт сэмплы и карту и исчезает.
+template<typename Fn>
+bool CKeyZonesWnd::Import(const Spot &spot, Fn load)
+{
+	auto &sndFile = Doc()->GetSoundFile();
+	const INSTRUMENTINDEX count = sndFile.GetNumInstruments(), index = count + 1;
+	const SAMPLEINDEX samples = sndFile.GetNumSamples();
+	if(index >= MAX_INSTRUMENTS)
+		return false;
+	CWaitCursor wait;
+	bool ok = false;
+	{
+		CriticalSection cs;
+		sndFile.m_nInstruments = index;
+		ok = load(sndFile, index) && sndFile.Instruments[index];
+		std::unique_ptr<ModInstrument> source;
+		if(ok)
+			source = std::make_unique<ModInstrument>(*sndFile.Instruments[index]);
+		// Карта ставится, пока сэмплы ещё заняты загруженным инструментом
+		ok = ok && PlaceInstrument(spot, *source);
+		sndFile.DestroyInstrument(index, deleteAssociatedSamples);
+		sndFile.m_nInstruments = count;
+		while(sndFile.m_nSamples > samples && !sndFile.GetSample(sndFile.m_nSamples).HasSampleData() && !sndFile.GetSample(sndFile.m_nSamples).uFlags[CHN_ADLIB])
+			sndFile.m_nSamples--;
+	}
+	Doc()->UpdateAllViews(nullptr, SampleHint().Info().Data().Names());
+	Doc()->UpdateAllViews(nullptr, InstrumentHint().Info().Envelope().Names());
+	return ok;
 }
 
 
@@ -1094,13 +1190,18 @@ void CKeyZonesWnd::ValueMenu(CPoint point)
 }
 
 
-void CKeyZonesWnd::Menu(CPoint point, int key)
+void CKeyZonesWnd::Menu(CPoint point, const Spot &spot)
 {
+	const int key = spot.key;
 	auto *ins = Instrument();
 	if(!ins)
 		return;
 	if(!InRange(key))
+	{
 		Select(key);
+		if(spot.hit == Hit::Key)
+			SelectRange(key);
+	}
 	const auto &sndFile = Doc()->GetSoundFile();
 	const Zone zone = Selected();
 	const bool pitch = zone.sample && !FixedNotes();
@@ -1143,9 +1244,13 @@ void CKeyZonesWnd::Menu(CPoint point, int key)
 	else if(id == ByKeys || id == OnePitch)
 		SetOnePitch(id == OnePitch);
 	else if(id == Root)
+	{
+		if(m_from == m_to)
+			Select(key);  // считать высоту от одной клавиши имеет смысл только для всей полосы
 		SetRoot(key);
+	}
 	else if(id > PutBase && id <= PutBase + sndFile.GetNumSamples())
-		Place(key, {static_cast<SAMPLEINDEX>(id - PutBase)});
+		Place(spot, {static_cast<SAMPLEINDEX>(id - PutBase)});
 	else if(id)
 		Command(id);
 }
@@ -1154,7 +1259,7 @@ void CKeyZonesWnd::Menu(CPoint point, int key)
 void CKeyZonesWnd::ContextMenu()
 {
 	const CRect bars = Bars();
-	Menu(CPoint(std::clamp<int>(KeyX(m_key), 0, bars.right), bars.CenterPoint().y), m_key);
+	Menu(CPoint(std::clamp<int>(KeyX(m_key), 0, bars.right), bars.CenterPoint().y), {Hit::Bar, m_key});
 }
 
 
@@ -1211,6 +1316,12 @@ BOOL CKeyZonesWnd::PreTranslateMessage(MSG *msg)
 	const bool down = msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN;
 	if(down || msg->message == WM_KEYUP || msg->message == WM_SYSKEYUP)
 	{
+		// Вверх и вниз — на полутон, с Ctrl на октаву
+		if(down && !CInputHandler::AltPressed() && !CInputHandler::ShiftPressed() && (msg->wParam == VK_UP || msg->wParam == VK_DOWN) && !m_dragging && !m_selecting)
+		{
+			SetValue(Shown(Selected()) + (msg->wParam == VK_UP ? 1 : -1) * (CInputHandler::CtrlPressed() ? 12 : 1));
+			return TRUE;
+		}
 		if(down && !CInputHandler::CtrlPressed() && !CInputHandler::AltPressed())
 		{
 			const bool shift = CInputHandler::ShiftPressed();
@@ -1226,6 +1337,15 @@ BOOL CKeyZonesWnd::PreTranslateMessage(MSG *msg)
 			case VK_RIGHT:
 			{
 				const int step = msg->wParam == VK_LEFT ? -1 : 1;
+				if(HasRange())
+				{
+					// Выделены клавиши: стрелка идёт к соседней, с Shift — меняет выделение
+					const int next = std::clamp(m_head + step, FirstKey(), LastKey());
+					if(!shift)
+						m_anchor = next;
+					SelectRange(next);
+					return TRUE;
+				}
 				if(!shift)
 				{
 					SelectNeighbour(step);
@@ -1349,6 +1469,8 @@ void CKeyZonesWnd::OnLButtonDown(UINT flags, CPoint point)
 		} else
 		{
 			Select(spot.key);
+			if(spot.hit == Hit::Key)
+				SelectRange(spot.key);
 		}
 		m_selecting = true;
 		m_moved = false;
@@ -1360,8 +1482,8 @@ void CKeyZonesWnd::OnLButtonDown(UINT flags, CPoint point)
 	case Hit::Name: SampleMenu(CPoint(HeaderRect(Hit::Name).left, HeaderRect(Hit::Name).bottom)); break;
 	case Hit::ByKeys: SetOnePitch(false); break;
 	case Hit::OnePitch: SetOnePitch(true); break;
-	case Hit::Minus: SetValue(zone.value - 1); break;
-	case Hit::Plus: SetValue(zone.value + 1); break;
+	case Hit::Minus: SetValue(Shown(zone) - 1); break;
+	case Hit::Plus: SetValue(Shown(zone) + 1); break;
 	case Hit::Value: ValueMenu(CPoint(HeaderRect(Hit::Value).left, HeaderRect(Hit::Value).bottom)); break;
 	case Hit::Bar: choose(); break;
 	case Hit::Key:
@@ -1420,7 +1542,7 @@ void CKeyZonesWnd::OnRButtonUp(UINT, CPoint point)
 	const Spot spot = At(point);
 	SetFocus();
 	if(!m_dragging && !m_selecting && m_pressed < 0 && spot.key >= 0)
-		Menu(point, spot.key);
+		Menu(point, spot);
 }
 
 
@@ -1431,7 +1553,7 @@ BOOL CKeyZonesWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	const Hit hit = At(local).hit;
 	if(m_dragging || (hit != Hit::Minus && hit != Hit::Value && hit != Hit::Plus))
 		return CWnd::OnMouseWheel(flags, delta, point);
-	SetValue(Selected().value + mpt::signum(delta) * ((flags & MK_CONTROL) ? 12 : 1));
+	SetValue(Shown(Selected()) + mpt::signum(delta) * ((flags & MK_CONTROL) ? 12 : 1));
 	return TRUE;
 }
 
@@ -1451,11 +1573,11 @@ BOOL CKeyZonesWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 /////////////////////////////////////////////////////////////////////////////
 // Перетаскивание
 
-void CKeyZonesWnd::SetDropKey(int key)
+void CKeyZonesWnd::SetDrop(const Spot &spot)
 {
-	if(key == m_dropKey)
+	if(spot == m_drop)
 		return;
-	m_dropKey = key;
+	m_drop = spot;
 	Invalidate(FALSE);
 }
 
@@ -1469,7 +1591,7 @@ void CKeyZonesWnd::OnTimer(UINT_PTR id)
 		::GetCursorPos(&point);
 		const bool here = (::GetAsyncKeyState(::GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) && ::WindowFromPoint(point) == m_hWnd;
 		ScreenToClient(&point);
-		SetDropKey(here ? XKey(point.x) : -1);
+		SetDrop(here ? DropSpot(point) : Spot{});
 		if(!here)
 			KillTimer(DropTimer);
 		return;
@@ -1511,7 +1633,14 @@ bool CKeyZonesWnd::EnsureInstrument()
 }
 
 
-bool CKeyZonesWnd::DropAll(int key, const std::vector<mpt::PathString> &files)
+CKeyZonesWnd::Spot CKeyZonesWnd::DropSpot(CPoint point) const
+{
+	const Spot spot = At(point);
+	return (spot.hit == Hit::Key) ? spot : Spot{Hit::Bar, XKey(point.x)};
+}
+
+
+bool CKeyZonesWnd::DropAll(const Spot &spot, const std::vector<mpt::PathString> &files)
 {
 	if(files.empty())
 		return false;
@@ -1523,13 +1652,20 @@ bool CKeyZonesWnd::DropAll(int key, const std::vector<mpt::PathString> &files)
 	}
 	if(samples.empty())
 	{
-		// Не запись, а готовый инструмент: он и заменит этот
+		// Не запись, а готовый инструмент: пустой он заменит целиком, в непустом ляжет на клавиши
 		const mpt::PathString &file = files.front();
+		if(!Empty() || InRange(spot.key) || (Instrument() && spot.hit == Hit::Key))
+		{
+			mpt::IO::InputFile input(file, TrackerSettings::Instance().MiscCacheCompleteFileBeforeLoading);
+			FileReader reader = input.IsValid() ? GetFileReader(input) : FileReader();
+			ScopedLogCapturer log(*Doc(), _T("Instrument Import"), this);
+			return reader.IsValid() && Import(spot, [&](CSoundFile &sndFile, INSTRUMENTINDEX index) { return sndFile.ReadInstrumentFromFile(index, reader, TrackerSettings::Instance().m_MayNormalizeSamplesOnLoad); });
+		}
 		return m_view.SendCtrlMessage(CTRLMSG_INS_OPENFILE, reinterpret_cast<LPARAM>(&file)) != 0;
 	}
 	if(!EnsureInstrument())
 		return false;
-	Place(std::clamp(key, FirstKey(), LastKey()), samples);
+	Place(spot, samples);
 	return true;
 }
 
@@ -1549,7 +1685,7 @@ void CKeyZonesWnd::OnDropFiles(HDROP drop)
 	::DragFinish(drop);
 	std::sort(files.begin(), files.end());
 	CMainFrame::GetMainFrame()->SetForegroundWindow();
-	DropAll(XKey(point.x), files);
+	DropAll(DropSpot(point), files);
 }
 
 
@@ -1557,22 +1693,58 @@ LRESULT CKeyZonesWnd::OnDragonDropping(WPARAM drop, LPARAM lParam)
 {
 	const auto &info = *reinterpret_cast<const DRAGONDROP *>(lParam);
 	const bool sample = info.dropType == DRAGONDROP_SAMPLE && info.sndFile && info.dropItem >= 1 && info.dropItem <= info.sndFile->GetNumSamples();
-	if(!sample && info.dropType != DRAGONDROP_SOUNDFILE)
-		return m_view.OnDragonDrop(drop != 0, info);  // инструменты и прочее — как раньше, на весь инструмент
+	const bool own = info.dropType == DRAGONDROP_INSTRUMENT && info.sndFile == &Doc()->GetSoundFile();
+	if(!sample && !own && !m_view.OnDragonDrop(false, info))
+		return FALSE;
+	const ModInstrument *source = (own && info.dropItem >= 1 && info.dropItem <= info.sndFile->GetNumInstruments()) ? info.sndFile->Instruments[info.dropItem] : nullptr;
+	if(own && (!source || source->GetSamples().empty()))
+		return FALSE;  // класть нечего: звучит плагин или ничего
 	CPoint point;
 	::GetCursorPos(&point);
 	ScreenToClient(&point);
 	if(!drop)
 	{
 		SetTimer(DropTimer, 30, nullptr);
-		SetDropKey(XKey(point.x));
+		SetDrop(DropSpot(point));
 		return TRUE;
 	}
 	KillTimer(DropTimer);
-	SetDropKey(-1);
-	const int key = XKey(point.x);
+	SetDrop({});
+	const Spot spot = DropSpot(point);
+	if(own)
+	{
+		const bool placed = Instrument() && PlaceInstrument(spot, *source);
+		SetFocus();
+		return placed;
+	}
+	// Целый инструмент встаёт только на пустое место, а с Shift — отдельным новым, как и раньше
+	if(!sample && (CInputHandler::ShiftPressed() || (info.dropType != DRAGONDROP_SOUNDFILE && Empty() && !InRange(spot.key) && spot.hit != Hit::Key)))
+		return m_view.OnDragonDrop(true, info);
+	if(!sample && !Instrument() && info.dropType != DRAGONDROP_SOUNDFILE)
+		return m_view.OnDragonDrop(true, info);
+	if(info.dropType == DRAGONDROP_SOUNDFILE || (info.dropType == DRAGONDROP_MIDIINSTR && !CDLSBank::IsDLSBank(info.GetPath())))
+		return DropAll(spot, {info.GetPath()});
 	if(!sample)
-		return DropAll(key, {info.GetPath()});
+	{
+		const bool placed = Import(spot, [&](CSoundFile &sndFile, INSTRUMENTINDEX index)
+		{
+			if(info.dropType == DRAGONDROP_INSTRUMENT)
+				return info.sndFile && sndFile.ReadInstrumentFromSong(index, *info.sndFile, static_cast<INSTRUMENTINDEX>(info.dropItem));
+			if(info.dropType == DRAGONDROP_DLS)
+				return CTrackApp::gpDLSBanks[info.dropItem]->ExtractInstrument(sndFile, index, info.dropParam & 0xFFFF, (info.dropParam & 0x80000000) ? (info.dropParam & 0x7FFF0000) >> 16 : uint32_max);
+			CDLSBank bank;
+			if(!bank.Open(info.GetPath()))
+				return false;
+			const bool drum = (info.dropItem & 0x80) != 0;
+			const uint32 note = drum ? (info.dropItem & 0x7F) : 60;
+			UINT instrument = 0;
+			if(!bank.FindInstrument(drum, 0xFFFF, drum ? 0xFF : info.dropItem, note, &instrument))
+				return false;
+			return bank.ExtractInstrument(sndFile, index, instrument, bank.GetRegionFromKey(instrument, note));
+		});
+		SetFocus();
+		return placed;
+	}
 	if(!EnsureInstrument())
 		return FALSE;
 	auto &sndFile = Doc()->GetSoundFile();
@@ -1588,7 +1760,7 @@ LRESULT CKeyZonesWnd::OnDragonDropping(WPARAM drop, LPARAM lParam)
 		}
 		Doc()->UpdateAllViews(nullptr, SampleHint(index).Info().Data().Names());
 	}
-	Place(key, {index});
+	Place(spot, {index});
 	SetFocus();
 	return TRUE;
 }
