@@ -8549,3 +8549,5 @@ Show keys and samples
 	Показать клавиши и сэмплы
 Show Keys and Samples
 	Показать клавиши и сэмплы
+Original Pitch on This Key
+	Исходная высота на этой клавише

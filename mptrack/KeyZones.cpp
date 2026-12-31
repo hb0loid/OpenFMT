@@ -216,6 +216,42 @@ CKeyZonesWnd::Zone CKeyZonesWnd::ZoneAt(int key) const
 }
 
 
+std::vector<CKeyZonesWnd::Zone> CKeyZonesWnd::Chosen() const
+{
+	if(!HasRange())
+		return {ZoneAt(m_key)};
+	std::vector<Zone> chosen;
+	for(auto zone : Zones())
+	{
+		zone.first = std::max(zone.first, m_from);
+		zone.last = std::min(zone.last, m_to);
+		if(zone.first <= zone.last)
+			chosen.push_back(zone);
+	}
+	return chosen;
+}
+
+
+CKeyZonesWnd::Zone CKeyZonesWnd::Selected() const
+{
+	const auto chosen = Chosen();
+	if(chosen.empty())
+		return {-1, -2};
+	Zone zone = chosen.front();
+	for(const auto &other : chosen)
+	{
+		if(other.sample)
+		{
+			zone = other;
+			break;
+		}
+	}
+	zone.first = chosen.front().first;
+	zone.last = chosen.back().last;
+	return zone;
+}
+
+
 CString CKeyZonesWnd::SampleName(SAMPLEINDEX sample) const
 {
 	if(!sample || !Doc())
@@ -330,7 +366,7 @@ CKeyZonesWnd::Spot CKeyZonesWnd::At(CPoint point) const
 		return {};
 	if(Header().PtInRect(point))
 	{
-		const bool sound = ZoneAt(m_key).sample != 0;
+		const bool sound = Selected().sample != 0;
 		for(const Hit hit : {Hit::Name, Hit::ByKeys, Hit::OnePitch, Hit::Minus, Hit::Value, Hit::Plus})
 		{
 			if(HeaderRect(hit).PtInRect(point) && (hit == Hit::Name || (sound && !FixedNotes())))
@@ -466,7 +502,13 @@ void CKeyZonesWnd::Draw(CDC &dc)
 	DrawHeader(dc);
 	const CRect bars = Bars();
 	for(const auto &zone : zones)
-		DrawBar(dc, zone, m_key >= zone.first && m_key <= zone.last);
+		DrawBar(dc, zone, !HasRange() && m_key >= zone.first && m_key <= zone.last);
+	if(HasRange())
+	{
+		const CRect range(KeyX(m_from), bars.top, KeyX(m_to + 1), bars.bottom);
+		Shade(dc, range, 45, White);
+		Frame(dc, range, White, S(2));
+	}
 	if(zones.size() == 1 && !zones[0].sample && bars.Height() > S(20))
 	{
 		dc.SetTextColor(Text);
@@ -487,7 +529,7 @@ void CKeyZonesWnd::Draw(CDC &dc)
 void CKeyZonesWnd::DrawHeader(CDC &dc)
 {
 	const CRect header = Header();
-	const Zone zone = ZoneAt(m_key);
+	const Zone zone = Selected();
 	dc.FillSolidRect(header.left, header.top, header.Width(), header.Height() - S(3), Panel);
 	const auto button = [&](Hit hit, const CString &text, bool on, UINT align = DT_CENTER)
 	{
@@ -503,7 +545,14 @@ void CKeyZonesWnd::DrawHeader(CDC &dc)
 		dc.DrawText(text, rect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | align);
 	};
 
-	button(Hit::Name, _T("     ") + SampleName(zone.sample), false, DT_LEFT);
+	CString names = SampleName(zone.sample);
+	std::set<SAMPLEINDEX> listed{0, zone.sample};
+	for(const auto &other : Chosen())
+	{
+		if(listed.insert(other.sample).second)
+			names += _T(", ") + SampleName(other.sample);
+	}
+	button(Hit::Name, _T("     ") + names, false, DT_LEFT);
 	const CRect name = HeaderRect(Hit::Name);
 	const int dot = S(9);
 	Fill(dc, CRect(CPoint(name.left + S(7), name.CenterPoint().y - dot / 2), CSize(dot, dot)), zone.sample ? CTimelineWnd::Color(zone.sample) : Bar);
@@ -617,7 +666,7 @@ void CKeyZonesWnd::DrawKeys(CDC &dc, const std::vector<Zone> &zones)
 		return;
 	dc.FillSolidRect(keys, RGB(14, 15, 18));
 	const auto middle = [&](int key) { return (KeyX(key) + KeyX(key + 1)) / 2; };
-	const Zone selected = ZoneAt(m_key);
+	const Zone selected = Selected();
 	const bool labels = KeyX(first + 12) - KeyX(first) > S(36);
 	for(const bool sharp : {false, true})
 	{
@@ -652,8 +701,8 @@ void CKeyZonesWnd::DrawKeys(CDC &dc, const std::vector<Zone> &zones)
 			dc.FillSolidRect(rect, color);
 			if(sharp && rect.Width() > 4)
 				Frame(dc, rect, on ? Mix(White, color, 50) : RGB(14, 15, 18));
-			// Нота, которую играют все клавиши этой полосы
-			if(selected.fixed && selected.sample && key == selected.value - NOTE_MIN)
+			// Нота, которую играют все клавиши этой полосы, или клавиша с исходной высотой сэмпла
+			if(selected.sample && !FixedNotes() && (selected.fixed ? key == selected.value - NOTE_MIN : (inside && key + NOTE_MIN + selected.value == NOTE_MIDDLEC)))
 			{
 				const int size = std::max(3, std::min(static_cast<int>(rect.Width()) - 2, S(7)));
 				Fill(dc, CRect(CPoint(rect.CenterPoint().x - size / 2, rect.bottom - S(sharp ? 6 : 22) - size), CSize(size, size)), sharp ? Accent : RGB(190, 60, 50));
@@ -681,6 +730,8 @@ void CKeyZonesWnd::Refresh()
 	if(!m_hWnd)
 		return;
 	m_key = std::clamp(m_key, FirstKey(), LastKey());
+	if(m_from < FirstKey() || m_to > LastKey())
+		m_from = m_to = -1;
 	Invalidate(FALSE);
 }
 
@@ -690,8 +741,9 @@ void CKeyZonesWnd::SetInstrument(INSTRUMENTINDEX ins)
 	if(m_instrument != ins)
 	{
 		PressKey(-1);
-		if(m_dragging)
+		if(m_dragging || m_selecting)
 			ReleaseCapture();
+		m_from = m_to = -1;
 		m_instrument = ins;
 	}
 	Refresh();
@@ -700,7 +752,21 @@ void CKeyZonesWnd::SetInstrument(INSTRUMENTINDEX ins)
 
 void CKeyZonesWnd::Select(int key)
 {
-	m_key = std::clamp(key, FirstKey(), LastKey());
+	m_key = m_anchor = std::clamp(key, FirstKey(), LastKey());
+	m_from = m_to = -1;
+	Invalidate(FALSE);
+	CMainFrame::GetMainFrame()->NotifyAccessibilityUpdate(*this);
+}
+
+
+void CKeyZonesWnd::SelectRange(int key)
+{
+	key = std::clamp(key, FirstKey(), LastKey());
+	const int anchor = std::clamp(m_anchor, FirstKey(), LastKey());
+	if(m_from == std::min(anchor, key) && m_to == std::max(anchor, key))
+		return;
+	m_from = m_key = std::min(anchor, key);
+	m_to = std::max(anchor, key);
 	Invalidate(FALSE);
 	CMainFrame::GetMainFrame()->NotifyAccessibilityUpdate(*this);
 }
@@ -750,33 +816,41 @@ bool CKeyZonesWnd::Edit(const char *description, Fn fn)
 
 void CKeyZonesWnd::SetSample(SAMPLEINDEX sample)
 {
-	const Zone zone = ZoneAt(m_key);
+	const Zone zone = Selected();
 	Edit("Edit Sample Map", [&](auto &, auto &samples)
 	{
 		for(int key = zone.first; key <= zone.last; key++)
 			samples[key] = sample;
 	});
+	if(HasRange())
+		Select(zone.first);
 }
 
 
 void CKeyZonesWnd::SetOnePitch(bool onePitch)
 {
-	const Zone zone = ZoneAt(m_key);
-	if(!zone.sample || zone.fixed == onePitch || FixedNotes())
+	if(FixedNotes())
+		return;
+	auto chosen = Chosen();
+	chosen.erase(std::remove_if(chosen.begin(), chosen.end(), [&](const Zone &zone) { return !zone.sample || zone.fixed == onePitch; }), chosen.end());
+	if(chosen.empty())
 		return;
 	Edit("Edit Sample Map", [&](auto &notes, auto &)
 	{
 		auto &before = m_before[m_instrument];
-		for(int key = zone.first; key <= zone.last; key++)
+		for(const auto &zone : chosen)
 		{
-			if(onePitch)
+			for(int key = zone.first; key <= zone.last; key++)
 			{
-				before[key] = notes[key];
-				notes[key] = NOTE_MIDDLEC;
-			} else
-			{
-				notes[key] = before[key] ? before[key] : static_cast<uint8>(key + NOTE_MIN);
-				before[key] = 0;
+				if(onePitch)
+				{
+					before[key] = notes[key];
+					notes[key] = NOTE_MIDDLEC;
+				} else
+				{
+					notes[key] = before[key] ? before[key] : static_cast<uint8>(key + NOTE_MIN);
+					before[key] = 0;
+				}
 			}
 		}
 	});
@@ -785,7 +859,7 @@ void CKeyZonesWnd::SetOnePitch(bool onePitch)
 
 void CKeyZonesWnd::SetValue(int value)
 {
-	Zone zone = ZoneAt(m_key);
+	Zone zone = Selected();
 	if(!zone.sample || FixedNotes())
 		return;
 	const int lowest = FirstKey() + NOTE_MIN, highest = LastKey() + NOTE_MIN;
@@ -793,8 +867,29 @@ void CKeyZonesWnd::SetValue(int value)
 	zone.value = zone.fixed ? std::clamp(value, lowest, highest) : std::clamp(value, lowest - NOTE_MIN - zone.last, highest - NOTE_MIN - zone.first);
 	Edit("Edit Sample Map", [&](auto &notes, auto &)
 	{
-		for(int key = zone.first; key <= zone.last; key++)
-			notes[key] = NoteOf(zone, key, lowest, highest);
+		for(const auto &part : Chosen())
+		{
+			for(int key = part.first; key <= part.last && part.sample && part.fixed == zone.fixed; key++)
+				notes[key] = NoteOf(zone, key, lowest, highest);
+		}
+	});
+}
+
+
+void CKeyZonesWnd::SetRoot(int root)
+{
+	if(FixedNotes())
+		return;
+	const int lowest = FirstKey() + NOTE_MIN, highest = LastKey() + NOTE_MIN;
+	Edit("Edit Sample Map", [&](auto &notes, auto &)
+	{
+		for(auto zone : Chosen())
+		{
+			zone.fixed = false;
+			zone.value = NOTE_MIDDLEC - (root + NOTE_MIN);
+			for(int key = zone.first; key <= zone.last && zone.sample; key++)
+				notes[key] = NoteOf(zone, key, lowest, highest);
+		}
 	});
 }
 
@@ -882,7 +977,7 @@ void CKeyZonesWnd::TransposeSamples()
 
 void CKeyZonesWnd::Remove(bool all)
 {
-	const Zone zone = ZoneAt(m_key);
+	const Zone zone = Selected();
 	Edit("Remove Sample Assocations", [&](auto &notes, auto &samples)
 	{
 		if(all)
@@ -896,12 +991,21 @@ void CKeyZonesWnd::Remove(bool all)
 			}
 		}
 	});
+	if(HasRange())
+		Select(zone.first);
 }
 
 
-// Куда ляжет сэмпл, брошенный на клавишу: до конца её полосы, а в пустой инструмент — на все клавиши.
+// Куда ляжет сэмпл, брошенный на клавишу: на выделенные клавиши, если бросили на них,
+// иначе до конца её полосы, а в пустой инструмент — на все клавиши.
 std::pair<int, int> CKeyZonesWnd::DropRange(int key, size_t count) const
 {
+	if(InRange(key))
+	{
+		if(count == 1)
+			return {m_from, m_to};
+		key = m_from;
+	}
 	if(count > 1)
 		return {key, std::min(LastKey(), key + static_cast<int>(count) - 1)};
 	const auto zones = Zones();
@@ -926,7 +1030,7 @@ void CKeyZonesWnd::Place(int key, const std::vector<SAMPLEINDEX> &samples)
 				notes[k] = NOTE_MIDDLEC;
 		}
 	});
-	Select(key);
+	Select(InRange(key) ? from : key);
 }
 
 
@@ -937,7 +1041,7 @@ void CKeyZonesWnd::SampleMenu(CPoint point)
 {
 	if(!Instrument())
 		return;
-	const Zone zone = ZoneAt(m_key);
+	const Zone zone = Selected();
 	std::vector<LongMenuItem> items;
 	const auto &sndFile = Doc()->GetSoundFile();
 	for(SAMPLEINDEX i = 1; i <= sndFile.GetNumSamples(); i++)
@@ -955,7 +1059,7 @@ void CKeyZonesWnd::SampleMenu(CPoint point)
 
 void CKeyZonesWnd::ValueMenu(CPoint point)
 {
-	const Zone zone = ZoneAt(m_key);
+	const Zone zone = Selected();
 	if(!zone.sample || FixedNotes())
 		return;
 	CMenu menu;
@@ -995,12 +1099,13 @@ void CKeyZonesWnd::Menu(CPoint point, int key)
 	auto *ins = Instrument();
 	if(!ins)
 		return;
-	Select(key);
+	if(!InRange(key))
+		Select(key);
 	const auto &sndFile = Doc()->GetSoundFile();
-	const Zone zone = ZoneAt(key);
+	const Zone zone = Selected();
 	const bool pitch = zone.sample && !FixedNotes();
 	const auto *keys = CMainFrame::GetInputHandler();
-	constexpr UINT PutBase = 1000, OnePitch = 100, ByKeys = 101, Clear = 102;
+	constexpr UINT PutBase = 1000, OnePitch = 100, ByKeys = 101, Clear = 102, Root = 103;
 
 	std::vector<LongMenuItem> items;
 	for(SAMPLEINDEX i = 1; i <= sndFile.GetNumSamples(); i++)
@@ -1017,6 +1122,7 @@ void CKeyZonesWnd::Menu(CPoint point, int key)
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | (pitch ? 0 : MF_GRAYED) | (pitch && !zone.fixed ? MF_CHECKED : 0), ByKeys, _T("By &Keys"));
 	menu.AppendMenu(MF_STRING | (pitch ? 0 : MF_GRAYED) | (pitch && zone.fixed ? MF_CHECKED : 0), OnePitch, _T("&One Pitch"));
+	menu.AppendMenu(MF_STRING | (pitch ? 0 : MF_GRAYED), Root, _T("Original Pitch on This &Key"));
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING, kcInsNoteMapCopyCurrentSample, keys->GetKeyTextFromCommand(kcInsNoteMapCopyCurrentSample, MPT_CFORMAT("Map All Notes to &Sample {}")(ins->Keyboard[key])));
 	if(!FixedNotes())
@@ -1036,6 +1142,8 @@ void CKeyZonesWnd::Menu(CPoint point, int key)
 		Remove(false);
 	else if(id == ByKeys || id == OnePitch)
 		SetOnePitch(id == OnePitch);
+	else if(id == Root)
+		SetRoot(key);
 	else if(id > PutBase && id <= PutBase + sndFile.GetNumSamples())
 		Place(key, {static_cast<SAMPLEINDEX>(id - PutBase)});
 	else if(id)
@@ -1109,6 +1217,11 @@ BOOL CKeyZonesWnd::PreTranslateMessage(MSG *msg)
 			switch(msg->wParam)
 			{
 			case VK_DELETE: Remove(false); return TRUE;
+			case VK_ESCAPE:
+				if(!HasRange() || m_dragging || m_selecting)
+					break;
+				Select(m_key);
+				return TRUE;
 			case VK_LEFT:
 			case VK_RIGHT:
 			{
@@ -1200,10 +1313,19 @@ void CKeyZonesWnd::OnMouseMove(UINT, CPoint point)
 	const Spot spot = At(point);
 	SetHover(spot);
 	if(m_pressed >= 0 && spot.hit == Hit::Key && spot.key != m_pressed)
-	{
 		PressKey(spot.key);
-		Select(spot.key);
-	}
+	if(!m_selecting)
+		return;
+	// Протянули мышь по полосам или по клавишам — выделяются клавиши от нажатой до этой
+	if(std::abs(point.x - m_down.x) > S(4))
+		m_moved = true;
+	if(!m_moved)
+		return;
+	CRect client;
+	GetClientRect(client);
+	if(point.x < 0 || point.x >= client.right)
+		ScrollTo(m_scroll + (point.x < 0 ? -S(24) : S(24)));
+	SelectRange(spot.hit == Hit::Key ? spot.key : XKey(std::clamp<int>(point.x, 0, client.right - 1)));
 }
 
 
@@ -1214,11 +1336,25 @@ void CKeyZonesWnd::OnMouseLeave()
 }
 
 
-void CKeyZonesWnd::OnLButtonDown(UINT, CPoint point)
+void CKeyZonesWnd::OnLButtonDown(UINT flags, CPoint point)
 {
 	SetFocus();
 	const Spot spot = At(point);
-	const Zone zone = ZoneAt(m_key);
+	const Zone zone = Selected();
+	const auto choose = [&]
+	{
+		if(flags & MK_SHIFT)
+		{
+			SelectRange(spot.key);
+		} else
+		{
+			Select(spot.key);
+		}
+		m_selecting = true;
+		m_moved = false;
+		m_down = point;
+		SetCapture();
+	};
 	switch(spot.hit)
 	{
 	case Hit::Name: SampleMenu(CPoint(HeaderRect(Hit::Name).left, HeaderRect(Hit::Name).bottom)); break;
@@ -1227,15 +1363,16 @@ void CKeyZonesWnd::OnLButtonDown(UINT, CPoint point)
 	case Hit::Minus: SetValue(zone.value - 1); break;
 	case Hit::Plus: SetValue(zone.value + 1); break;
 	case Hit::Value: ValueMenu(CPoint(HeaderRect(Hit::Value).left, HeaderRect(Hit::Value).bottom)); break;
-	case Hit::Bar: Select(spot.key); break;
+	case Hit::Bar: choose(); break;
 	case Hit::Key:
-		Select(spot.key);
-		SetCapture();
+		choose();
 		PressKey(spot.key);
 		break;
 	case Hit::Border:
 	{
 		const auto *ins = Instrument();
+		if(HasRange())
+			Select(m_key);
 		m_dragZones = Zones();
 		m_dragZone = 0;
 		while(m_dragZone < m_dragZones.size() && m_dragZones[m_dragZone].first != spot.key)
@@ -1273,7 +1410,7 @@ void CKeyZonesWnd::OnLButtonUp(UINT, CPoint)
 void CKeyZonesWnd::OnCaptureChanged(CWnd *wnd)
 {
 	PressKey(-1);
-	m_dragging = false;
+	m_dragging = m_selecting = false;
 	CWnd::OnCaptureChanged(wnd);
 }
 
@@ -1282,7 +1419,7 @@ void CKeyZonesWnd::OnRButtonUp(UINT, CPoint point)
 {
 	const Spot spot = At(point);
 	SetFocus();
-	if(!m_dragging && m_pressed < 0 && spot.key >= 0)
+	if(!m_dragging && !m_selecting && m_pressed < 0 && spot.key >= 0)
 		Menu(point, spot.key);
 }
 
@@ -1294,7 +1431,7 @@ BOOL CKeyZonesWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	const Hit hit = At(local).hit;
 	if(m_dragging || (hit != Hit::Minus && hit != Hit::Value && hit != Hit::Plus))
 		return CWnd::OnMouseWheel(flags, delta, point);
-	SetValue(ZoneAt(m_key).value + mpt::signum(delta) * ((flags & MK_CONTROL) ? 12 : 1));
+	SetValue(Selected().value + mpt::signum(delta) * ((flags & MK_CONTROL) ? 12 : 1));
 	return TRUE;
 }
 
@@ -1459,7 +1596,7 @@ LRESULT CKeyZonesWnd::OnDragonDropping(WPARAM drop, LPARAM lParam)
 
 HRESULT CKeyZonesWnd::get_accName(VARIANT varChild, BSTR *pszName)
 {
-	const Zone zone = ZoneAt(m_key);
+	const Zone zone = Selected();
 	if(zone.first < 0)
 		return CWnd::get_accName(varChild, pszName);
 	CString text = NoteName(zone.first + NOTE_MIN) + _T(" - ") + NoteName(zone.last + NOTE_MIN) + _T(": ") + SampleName(zone.sample);

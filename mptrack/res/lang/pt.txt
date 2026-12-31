@@ -8358,3 +8358,5 @@ Show keys and samples
 	Mostrar teclas e amostras
 Show Keys and Samples
 	Mostrar teclas e amostras
+Original Pitch on This Key
+	Altura original nesta tecla

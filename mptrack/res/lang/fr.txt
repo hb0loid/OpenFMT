@@ -8364,3 +8364,5 @@ Show keys and samples
 	Afficher les touches et les échantillons
 Show Keys and Samples
 	Afficher les touches et les échantillons
+Original Pitch on This Key
+	Hauteur d’origine sur cette touche

@@ -8395,3 +8395,5 @@ Show keys and samples
 	Tasten und Samples anzeigen
 Show Keys and Samples
 	Tasten und Samples anzeigen
+Original Pitch on This Key
+	Originaltonhöhe auf dieser Taste

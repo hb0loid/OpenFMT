@@ -8372,3 +8372,5 @@ Show keys and samples
 	Pokaż klawisze i próbki
 Show Keys and Samples
 	Pokaż klawisze i próbki
+Original Pitch on This Key
+	Oryginalna wysokość na tym klawiszu

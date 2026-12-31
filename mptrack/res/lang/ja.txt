@@ -8368,3 +8368,5 @@ Show keys and samples
 	鍵盤とサンプルを表示
 Show Keys and Samples
 	鍵盤とサンプルを表示
+Original Pitch on This Key
+	このキーで元の音程

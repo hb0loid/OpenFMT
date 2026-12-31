@@ -17,6 +17,7 @@
 #include <array>
 #include <bitset>
 #include <map>
+#include <set>
 #include <vector>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -67,6 +68,10 @@ protected:
 	int LastKey() const;
 	std::vector<Zone> Zones() const;
 	Zone ZoneAt(int key) const;
+	bool HasRange() const { return m_from >= 0; }
+	bool InRange(int key) const { return HasRange() && key >= m_from && key <= m_to; }
+	std::vector<Zone> Chosen() const;        // выделенные клавиши кусками полос, без выделения — вся полоса
+	Zone Selected() const;                   // они же целиком: первый сэмпл и его высота
 	static uint8 NoteOf(const Zone &zone, int key, int lowest, int highest);
 	CString SampleName(SAMPLEINDEX sample) const;
 	CString NoteName(int note) const;
@@ -89,12 +94,14 @@ protected:
 	void DrawKeys(CDC &dc, const std::vector<Zone> &zones);
 
 	void Select(int key);
+	void SelectRange(int key);               // от m_anchor до этой клавиши
 	void SelectNeighbour(int direction);
 	void Changed();
 	template<typename Fn> bool Edit(const char *description, Fn fn);
 	void SetSample(SAMPLEINDEX sample);
 	void SetOnePitch(bool onePitch);
 	void SetValue(int value);
+	void SetRoot(int key);                   // по клавишам, и на этой звучит исходная высота
 	void MoveBorder(const std::vector<Zone> &zones, size_t right, int key);
 	void TransposeMap(int amount);
 	void TransposeSamples();
@@ -137,6 +144,10 @@ protected:
 	INSTRUMENTINDEX m_instrument = 0;
 	OldNotes m_before;
 	int m_key = NOTE_MIDDLEC - NOTE_MIN;     // выбрана полоса, где лежит эта клавиша
+	int m_from = -1, m_to = -1;              // выделенные клавиши, -1 — выбрана полоса
+	int m_anchor = NOTE_MIDDLEC - NOTE_MIN;
+	bool m_selecting = false, m_moved = false;
+	CPoint m_down;
 	int m_pressed = -1;                      // звучащая под мышью
 	double m_zoom = 1;
 	int m_scroll = 0;

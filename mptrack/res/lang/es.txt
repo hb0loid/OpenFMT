@@ -8366,3 +8366,5 @@ Show keys and samples
 	Mostrar teclas y muestras
 Show Keys and Samples
 	Mostrar teclas y muestras
+Original Pitch on This Key
+	Tono original en esta tecla

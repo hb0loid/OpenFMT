@@ -8300,3 +8300,5 @@ Show keys and samples
 	显示琴键和采样
 Show Keys and Samples
 	显示琴键和采样
+Original Pitch on This Key
+	此键为原始音高

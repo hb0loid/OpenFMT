@@ -8483,3 +8483,5 @@ Show keys and samples
 	Показати клавіші та семпли
 Show Keys and Samples
 	Показати клавіші та семпли
+Original Pitch on This Key
+	Початкова висота на цій клавіші
