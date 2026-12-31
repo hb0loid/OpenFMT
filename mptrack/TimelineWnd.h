@@ -34,6 +34,10 @@ class CTimelineWnd : public CWnd
 public:
 	explicit CTimelineWnd(CModDoc &doc) : m_doc{doc} { }
 	bool Open(CWnd &parent);
+	// Общие с другими окнами цвет инструмента или сэмпла и загрузка записи в свободный слот:
+	// 0 — не вышло, без окна report об этом молчит.
+	static COLORREF Color(INSTRUMENTINDEX ins);
+	static SAMPLEINDEX LoadSample(CModDoc &doc, const mpt::PathString &path, CWnd *report);
 	// Вкладку закрыли: запись, предпрослушивание и нажатые клавиши отпускаются.
 	void TabHidden();
 	void TabShown();  // песню могли менять на других вкладках
@@ -363,7 +367,6 @@ protected:
 	static SAMPLEINDEX InstrumentSample(const CSoundFile &sndFile, INSTRUMENTINDEX ins);
 	SAMPLEINDEX InstrumentSample(INSTRUMENTINDEX ins) const;
 	INSTRUMENTINDEX DefaultInstrument() const;
-	static COLORREF Color(INSTRUMENTINDEX ins);
 
 	CRect Client() const;  // без обзорной полосы
 	CRect Toolbar() const;
@@ -585,7 +588,6 @@ protected:
 	struct FadeSpot { int out = -1, in = -1; };
 	FadeSpot FadeAt(CPoint point) const;
 	void FadeMenu(const FadeSpot &spot, CPoint point);
-	SAMPLEINDEX LoadSample(const mpt::PathString &path);
 	void CreateAudio(int track, double beat, SAMPLEINDEX sample);
 	void AddAudioFiles(int track, double beat, const std::vector<mpt::PathString> &files);
 	// Меняет скорость партии так, что её сегменты по-прежнему играют тот же кусок сэмпла.

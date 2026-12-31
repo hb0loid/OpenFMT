@@ -863,6 +863,7 @@ public:
 	CachedSetting<uint32> wheelPatterns, wheelTracks, wheelNotes, wheelSamples, wheelEnvelopes, wheelKeys;
 	CachedSetting<uint32> wheelListLines, wheelPatternLines, wheelTimelineSpeed;
 	CachedSetting<bool> wheelChangesValues;  // числа и списки под мышью меняются без щелчка
+	CachedSetting<bool> instrumentKeys;      // на вкладке инструментов внизу клавиатура, а не огибающая
 	CachedSetting<int32> timelineLaneHeight;  // полоса под нотами, до масштаба экрана
 	CachedSetting<bool> timelineEditor;      // редактор сегмента под дорожками; без него он открывается во всё окно
 	CachedSetting<int32> timelineGhosts;     // прозрачность нот других сегментов, проценты

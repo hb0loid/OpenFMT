@@ -1775,8 +1775,6 @@ Trim Sample
 	Rogner le sample
 Export the current song to a standard MIDI file
 	Exporter le morceau en fichier MIDI standard
-Edit the sample map
-	Modifier la répartition des samples
 Toggle visibility of pattern columns
 	Afficher ou masquer des colonnes du pattern
 Zoom In
@@ -8342,3 +8340,27 @@ Tempo at the start of the song. The wheel changes it too. Right-click: find it f
 	Tempo au début du morceau. La molette le change aussi. Clic droit : le détecter d'après un enregistrement
 Exact tempo: tick length is not rounded to whole samples
 	Tempo exact : la durée du tick n'est pas arrondie à l'échantillon
+Drag a sample here from the list on the left or from Explorer.
+	Faites glisser ici un échantillon depuis la liste de gauche ou depuis l'Explorateur.
+By keys
+	Par touches
+By Keys
+	Par touches
+One pitch
+	Une hauteur
+One Pitch
+	Une seule hauteur
+always %s
+	toujours %s
+by keys
+	par touches
+by keys, %+d
+	par touches, %+d
+Put a Sample Here
+	Placer un échantillon ici
+Remove from Keys
+	Retirer des touches
+Show keys and samples
+	Afficher les touches et les échantillons
+Show Keys and Samples
+	Afficher les touches et les échantillons

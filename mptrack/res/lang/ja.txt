@@ -1746,8 +1746,6 @@ Trim Sample
 	サンプルを切り詰める
 Export the current song to a standard MIDI file
 	現在の曲を標準 MIDI ファイルに書き出す
-Edit the sample map
-	サンプルマップを編集
 Toggle visibility of pattern columns
 	パターンの列の表示を切り替え
 Zoom In
@@ -8346,3 +8344,27 @@ Tempo at the start of the song. The wheel changes it too. Right-click: find it f
 	曲の最初のテンポ。ホイールでも変更できます。右クリック：録音から検出
 Exact tempo: tick length is not rounded to whole samples
 	正確なテンポ：ティックの長さをサンプル単位に丸めない
+Drag a sample here from the list on the left or from Explorer.
+	左のリストまたはエクスプローラーからサンプルをここにドラッグしてください。
+By keys
+	鍵盤どおり
+By Keys
+	鍵盤どおり
+One pitch
+	同じ音程
+One Pitch
+	同じ音程
+always %s
+	常に %s
+by keys
+	鍵盤どおり
+by keys, %+d
+	鍵盤どおり、%+d
+Put a Sample Here
+	ここにサンプルを置く
+Remove from Keys
+	鍵盤から外す
+Show keys and samples
+	鍵盤とサンプルを表示
+Show Keys and Samples
+	鍵盤とサンプルを表示

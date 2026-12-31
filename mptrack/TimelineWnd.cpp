@@ -6227,16 +6227,16 @@ void CTimelineWnd::FadeMenu(const FadeSpot &spot, CPoint point)
 
 
 // Файл — в новый слот сэмпла. 0 — не вышло.
-SAMPLEINDEX CTimelineWnd::LoadSample(const mpt::PathString &path)
+SAMPLEINDEX CTimelineWnd::LoadSample(CModDoc &doc, const mpt::PathString &path, CWnd *report)
 {
 	CWaitCursor wait;
-	CSoundFile &sndFile = m_doc.GetSoundFile();
+	CSoundFile &sndFile = doc.GetSoundFile();
 	mpt::IO::InputFile input(path, TrackerSettings::Instance().MiscCacheCompleteFileBeforeLoading);
 	FileReader file = input.IsValid() ? GetFileReader(input) : FileReader();
 	const SAMPLEINDEX count = sndFile.GetNumSamples();
-	const SAMPLEINDEX index = file.IsValid() ? m_doc.InsertSample() : SAMPLEINDEX_INVALID;
-	if(!file.IsValid())
-		Reporting::Error(_T("Cannot open the file:\n") + path.ToCString(), _T("Timeline"), this);
+	const SAMPLEINDEX index = file.IsValid() ? doc.InsertSample() : SAMPLEINDEX_INVALID;
+	if(!file.IsValid() && report)
+		Reporting::Error(_T("Cannot open the file:\n") + path.ToCString(), _T("Timeline"), report);
 	if(index == SAMPLEINDEX_INVALID)
 		return 0;
 	auto &sample = sndFile.GetSample(index);
@@ -6244,7 +6244,7 @@ SAMPLEINDEX CTimelineWnd::LoadSample(const mpt::PathString &path)
 	{
 		CriticalSection cs;
 		sndFile.m_szNames[index] = "";
-		ok = sndFile.ReadSampleFromFile(index, file, TrackerSettings::Instance().m_MayNormalizeSamplesOnLoad) && sample.HasSampleData();
+		ok = sndFile.ReadSampleFromFile(index, file, TrackerSettings::Instance().m_MayNormalizeSamplesOnLoad, report != nullptr) && (sample.HasSampleData() || (!report && sample.uFlags[CHN_ADLIB]));
 		if(!ok)
 		{
 			sndFile.DestroySample(index);
@@ -6255,7 +6255,8 @@ SAMPLEINDEX CTimelineWnd::LoadSample(const mpt::PathString &path)
 	}
 	if(!ok)
 	{
-		Reporting::Error(_T("This is not an audio file the tracker can read:\n") + path.ToCString(), _T("Timeline"), this);
+		if(report)
+			Reporting::Error(_T("This is not an audio file the tracker can read:\n") + path.ToCString(), _T("Timeline"), report);
 		return 0;
 	}
 	// Та же запись уже есть в песне: второй копии не нужно.
@@ -6272,7 +6273,7 @@ SAMPLEINDEX CTimelineWnd::LoadSample(const mpt::PathString &path)
 			sndFile.m_szNames[index] = "";
 			sndFile.m_nSamples = count;
 		}
-		m_doc.UpdateAllViews(nullptr, SampleHint(index).Info().Data().Names());
+		doc.UpdateAllViews(nullptr, SampleHint(index).Info().Data().Names());
 		return i;
 	}
 	mpt::PathString name;
@@ -6283,8 +6284,13 @@ SAMPLEINDEX CTimelineWnd::LoadSample(const mpt::PathString &path)
 		sample.filename = mpt::ToCharset(mpt::Charset::Locale, name.ToUnicode());
 	sample.uFlags.reset(SMP_KEEPONDISK);
 	sndFile.SetSamplePath(index, path);
-	m_doc.SetModified();
-	m_doc.UpdateAllViews(nullptr, SampleHint(index).Info().Data().Names());
+	if(sndFile.GetType() == MOD_TYPE_XM && !sample.uFlags[CHN_PANNING])
+	{
+		sample.nPan = 128;
+		sample.uFlags.set(CHN_PANNING);
+	}
+	doc.SetModified();
+	doc.UpdateAllViews(nullptr, SampleHint(index).Info().Data().Names());
 	return index;
 }
 
@@ -6321,7 +6327,7 @@ void CTimelineWnd::AddAudioFiles(int track, double beat, const std::vector<mpt::
 	if(files.empty() || !EnsureFormat())
 		return;
 	for(const auto &file : files)
-		if(const SAMPLEINDEX sample = LoadSample(file); sample)
+		if(const SAMPLEINDEX sample = LoadSample(m_doc, file, this); sample)
 			CreateAudio(track++, beat, sample);
 }
 

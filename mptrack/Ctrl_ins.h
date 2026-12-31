@@ -21,77 +21,7 @@
 OPENMPT_NAMESPACE_BEGIN
 
 class CModDoc;
-class CNoteMapWnd;
 class CCtrlInstruments;
-
-class CNoteMapWnd: public CStatic
-{
-protected:
-	CModDoc &m_modDoc;
-	CCtrlInstruments &m_pParent;
-	UINT m_nNote = (NOTE_MIDDLEC - NOTE_MIN), m_nOldNote = 0, m_nOldIns = 0;
-	INSTRUMENTINDEX m_nInstrument = 0;
-	int m_cxFont = 0, m_cyFont = 0;
-	CHANNELINDEX m_noteChannel = 0;
-	ModCommand::NOTE m_nPlayingNote = NOTE_NONE;
-
-	bool m_bIns = false;
-	bool m_undo = true;
-
-private:
-	void MapTranspose(int nAmount);
-	void PrepareUndo(const char *description);
-
-public:
-	CNoteMapWnd(CCtrlInstruments &parent, CModDoc &document)
-		: m_modDoc(document)
-		, m_pParent(parent)
-	{
-		EnableActiveAccessibility();
-	}
-	void SetCurrentInstrument(INSTRUMENTINDEX nIns);
-	void SetCurrentNote(UINT nNote);
-	void EnterNote(UINT note);
-	bool HandleChar(WPARAM c);
-	bool HandleNav(WPARAM k);
-	void PlayNote(UINT note);
-	void StopNote();
-
-	void UpdateAccessibleTitle();
-
-public:
-	//{{AFX_VIRTUAL(CNoteMapWnd)
-	BOOL PreTranslateMessage(MSG* pMsg) override;
-	HRESULT get_accName(VARIANT varChild, BSTR *pszName) override;
-	//}}AFX_VIRTUAL
-
-protected:
-	//{{AFX_MSG(CNoteMapWnd)
-	afx_msg void OnLButtonDown(UINT, CPoint);
-	afx_msg void OnMButtonDown(UINT flags, CPoint pt) { OnLButtonDown(flags, pt); }
-	afx_msg void OnRButtonUp(UINT, CPoint);
-	afx_msg void OnLButtonDblClk(UINT, CPoint);
-	afx_msg BOOL OnMouseWheel(UINT nFlags, short zDelta, CPoint pt);
-	afx_msg void OnSetFocus(CWnd *pOldWnd);
-	afx_msg void OnKillFocus(CWnd *pNewWnd);
-	afx_msg BOOL OnEraseBkGnd(CDC *) { return TRUE; }
-	afx_msg void OnPaint();
-	afx_msg void OnMapCopySample();
-	afx_msg void OnMapCopyNote();
-	afx_msg void OnMapTransposeUp();
-	afx_msg void OnMapTransposeDown();
-	afx_msg void OnMapReset();
-	afx_msg void OnTransposeSamples();
-	afx_msg void OnMapRemove();
-	afx_msg void OnEditSample(UINT nID);
-	afx_msg void OnEditSampleMap();
-	afx_msg void OnInstrumentDuplicate();
-	afx_msg LRESULT OnCustomKeyMsg(WPARAM, LPARAM);
-	afx_msg LRESULT OnDPIChangedAfterParent(WPARAM, LPARAM);
-	//}}AFX_MSG
-	DECLARE_MESSAGE_MAP()
-};
-
 
 class CCtrlInstruments: public CModControlDlg
 {
@@ -105,7 +35,6 @@ protected:
 	CNumberEdit m_EditPPS, m_EditPWD;
 	CButton m_CheckPanning, m_CheckCutOff, m_CheckResonance, velocityStyle;
 	CSliderCtrl m_SliderVolSwing, m_SliderPanSwing, m_SliderCutSwing, m_SliderResSwing, m_SliderCutOff, m_SliderResonance;
-	CNoteMapWnd m_NoteMap;
 	CSliderCtrl m_SliderAttack;
 	CSpinButtonCtrl m_SpinAttack;
 	//Tuning
@@ -197,7 +126,6 @@ protected:
 	afx_msg void OnAttackChanged();
 	afx_msg void OnEnableCutOff();
 	afx_msg void OnEnableResonance();
-	afx_msg void OnEditSampleMap();
 	afx_msg void TogglePluginEditor();
 	afx_msg LRESULT OnCustomKeyMsg(WPARAM, LPARAM);
 	afx_msg void OnCbnSelchangeCombotuning();

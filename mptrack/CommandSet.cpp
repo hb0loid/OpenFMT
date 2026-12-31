@@ -723,7 +723,7 @@ static constexpr struct
 	{1847, kcInsNoteMapCopyCurrentSample, _T("Map all notes to selected sample")},
 	{1848, kcInsNoteMapReset, _T("Reset Note Mapping")},
 	{1849, kcInsNoteMapEditSample, _T("Edit Current Sample")},
-	{1850, kcInsNoteMapEditSampleMap, _T("Edit Sample Map")},
+	{1850, kcInsNoteMapEditSampleMap, _T("Show Keys and Samples")},
 	{1851, kcInstrumentCtrlDuplicate, _T("Duplicate Instrument")},
 	{1852, kcPanic, _T("Panic")},
 	{1853, kcOrderlistPatIgnore, _T("Separator (+++) Index")},

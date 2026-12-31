@@ -69,6 +69,7 @@ struct InstrumentViewState
 {
 	float zoom = 4;
 	EnvelopeType nEnv = ENV_VOLUME;
+	std::map<INSTRUMENTINDEX, std::array<uint8, 128>> keyNotes;  // см. CKeyZonesWnd::OldNotes
 	INSTRUMENTINDEX initialInstrument = 0;
 	INSTRUMENTINDEX instrument = 0;
 	bool bGrid = false;

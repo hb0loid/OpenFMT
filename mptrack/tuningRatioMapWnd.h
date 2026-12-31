@@ -21,7 +21,6 @@ class CTuningDialog;
 
 using NOTEINDEXTYPE = Tuning::NOTEINDEXTYPE;
 
-//Copied from CNoteMapWnd.
 class CTuningRatioMapWnd: public CStatic
 {
 	friend class CTuningDialog;

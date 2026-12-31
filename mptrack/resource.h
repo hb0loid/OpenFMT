@@ -75,7 +75,6 @@
 #define IDD_TREEVIEW                    409
 #define IDD_MOD2MIDI                    420
 #define IDD_SAVEPRESET                  421
-#define IDD_EDITSAMPLEMAP               422
 #define IDD_SELECTMIXPLUGIN             423
 #define IDD_PLUGINEDITOR                424
 #define IDD_EFFECTVISUALIZER            426
@@ -245,7 +244,6 @@
 #define IDC_COMBO9                      1207
 #define IDC_COMBO10                     1208
 #define IDC_COMBO11                     1209
-#define IDC_NOTEMAP                     1213
 #define IDC_TEXT1                       1301
 #define IDC_TEXT2                       1302
 #define IDC_TEXT3                       1303
@@ -1096,8 +1094,6 @@
 #define ID_PATTERN_PLAYROW              32816
 #define ID_PATTERN_DELETEALLROW         32818
 #define ID_PATTERN_INSERTALLROW         32819
-#define ID_NOTEMAP_REMOVE               32820
-#define ID_NOTEMAP_TRANSPOSE_SAMPLES    32821
 #define ID_MODTREE_EXECUTE              32822
 #define ID_MODTREE_REMOVE               32823
 #define ID_IMPORT_MIDILIB               32824
@@ -1110,8 +1106,6 @@
 #define ID_SAMPLE_SETLOOPEND            32831
 #define ID_SAMPLE_SETSUSTAINSTART       32832
 #define ID_SAMPLE_SETSUSTAINEND         32833
-#define ID_NOTEMAP_COPY_SMP             32834
-#define ID_NOTEMAP_RESET                32835
 #define ID_PATTERN_INTERPOLATE_VOLUME   32836
 #define ID_PATTERN_INTERPOLATE_EFFECT   32837
 #define ID_MODTREE_REFRESHINSTRLIB      32838
@@ -1287,8 +1281,6 @@
 #define ID_VIEW_SONGPROPERTIES          38002
 #define ID_SEQUENCE_ITEM                38003
 // From here: Command range [ID_SEQUENCE_ITEM, ID_SEQUENCE_ITEM + MAX_SEQUENCES + 2]
-#define ID_NOTEMAP_EDITSAMPLE           39000
-// From here: Command range [ID_NOTEMAP_EDITSAMPLE, ID_NOTEMAP_EDITSAMPLE + MAX_SAMPLES]
 #define ID_GROW_SELECTION               43001
 #define ID_SHRINK_SELECTION             43002
 #define ID_RUN_SCRIPT                   43003
@@ -1332,7 +1324,6 @@
 #define ID_SAMPLE_DRAW                  43219
 #define ID_SAMPLE_ADDSILENCE            43220
 #define ID_OVERFLOWPASTE                43221
-#define ID_NOTEMAP_COPY_NOTE            43222
 #define ID_CLEANUP_REARRANGESAMPLES     43223
 #define ID_ORDERLIST_RENDER             43224
 #define ID_EDIT_CLEANUP                 43225
@@ -1359,8 +1350,6 @@
 #define ID_SAMPLE_GENERATOR_PRESET_MENU 44344
 // From here: Command range [ID_SAMPLE_GENERATOR_PRESET_MENU, ID_SAMPLE_GENERATOR_PRESET_MENU + MAX_SAMPLEGEN_EXPRESSIONS - 1]
 #define ID_SAMPLE_GENERATE              44445
-#define ID_NOTEMAP_TRANS_UP             44446
-#define ID_NOTEMAP_TRANS_DOWN           44447
 #define ID_PATTERN_EDIT_PCNOTE_PLUGIN   44448
 #define ID_ENVELOPE_ZOOM_IN             44449
 #define ID_ENVELOPE_ZOOM_OUT            44450

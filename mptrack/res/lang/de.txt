@@ -1786,8 +1786,6 @@ Trim Sample
 	Sample zuschneiden
 Export the current song to a standard MIDI file
 	Aktuellen Song als Standard-MIDI-Datei exportieren
-Edit the sample map
-	Sample-Zuordnung bearbeiten
 Toggle visibility of pattern columns
 	Sichtbarkeit der Patternspalten umschalten
 Zoom In
@@ -8373,3 +8371,27 @@ Tempo at the start of the song. The wheel changes it too. Right-click: find it f
 	Tempo am Anfang des Songs. Auch das Mausrad ändert es. Rechtsklick: aus einer Aufnahme erkennen
 Exact tempo: tick length is not rounded to whole samples
 	Exaktes Tempo: Die Ticklänge wird nicht auf ganze Samples gerundet
+Drag a sample here from the list on the left or from Explorer.
+	Ziehen Sie ein Sample aus der Liste links oder aus dem Explorer hierher.
+By keys
+	Nach Tasten
+By Keys
+	Nach Tasten
+One pitch
+	Eine Tonhöhe
+One Pitch
+	Eine Tonhöhe
+always %s
+	immer %s
+by keys
+	nach Tasten
+by keys, %+d
+	nach Tasten, %+d
+Put a Sample Here
+	Sample hier ablegen
+Remove from Keys
+	Von den Tasten entfernen
+Show keys and samples
+	Tasten und Samples anzeigen
+Show Keys and Samples
+	Tasten und Samples anzeigen

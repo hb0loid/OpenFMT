@@ -71,6 +71,7 @@ static constexpr UINT cLeftBarButtons[ENV_LEFTBAR_BUTTONS] =
 	ID_ENVSEL_VOLUME,
 	ID_ENVSEL_PANNING,
 	ID_ENVSEL_PITCH,
+	ID_INSTRUMENT_SAMPLEMAP,
 		ID_SEPARATOR,
 	ID_ENVELOPE_VOLUME,
 	ID_ENVELOPE_PANNING,
@@ -81,8 +82,6 @@ static constexpr UINT cLeftBarButtons[ENV_LEFTBAR_BUTTONS] =
 	ID_ENVELOPE_SUSTAIN,
 	ID_ENVELOPE_CARRY,
 		ID_SEPARATOR,
-	ID_INSTRUMENT_SAMPLEMAP,
-		ID_SEPARATOR,
 	ID_ENVELOPE_VIEWGRID,
 		ID_SEPARATOR,
 	ID_ENVELOPE_ZOOM_IN,
@@ -91,6 +90,13 @@ static constexpr UINT cLeftBarButtons[ENV_LEFTBAR_BUTTONS] =
 	ID_ENVELOPE_LOAD,
 	ID_ENVELOPE_SAVE,
 };
+
+
+// Кнопки, которые видны и тогда, когда внизу клавиатура, а формат их не умеет.
+static bool IsEnvelopeSelector(UINT id)
+{
+	return id == ID_ENVSEL_PITCH || id == ID_ENVELOPE_PITCH || id == ID_ENVELOPE_FILTER;
+}
 
 
 IMPLEMENT_SERIAL(CViewInstrument, CModScrollView, 0)
@@ -178,6 +184,8 @@ void CViewInstrument::OnInitialUpdate()
 	UpdateScrollSize();
 	UpdateNcButtonState();
 	EnableToolTips();
+	if(m_zones.Open())
+		ShowKeys(TrackerSettings::Instance().instrumentKeys);
 }
 
 
@@ -187,7 +195,13 @@ void CViewInstrument::UpdateScrollSize()
 	GetClientRect(&m_rcClient);
 	if(m_rcClient.bottom < 2)
 		m_rcClient.bottom = 2;
-	if(pModDoc)
+	if(m_keys)
+	{
+		SetScrollSizes(MM_TEXT, CSize(1, 1));  // у клавиатуры своя прокрутка
+		CRect client;
+		GetClientRect(client);
+		m_zones.MoveWindow(client);
+	} else if(pModDoc)
 	{
 		SIZE sizeTotal, sizePage, sizeLine;
 		uint32 maxTick = std::max(EnvGetTick(EnvGetLastPoint()), m_maxTickDrag);
@@ -245,6 +259,7 @@ BOOL CViewInstrument::SetCurrentInstrument(INSTRUMENTINDEX nIns, EnvelopeType nE
 	}
 	pModDoc->SetNotifications(type, m_nInstrument);
 	pModDoc->SetFollowWnd(m_hWnd);
+	m_zones.SetInstrument(m_nInstrument);
 	UpdateScrollSize();
 	UpdateNcButtonState();
 	InvalidateRect(NULL, FALSE);
@@ -258,6 +273,8 @@ void CViewInstrument::OnSetFocus(CWnd *pOldWnd)
 {
 	CModScrollView::OnSetFocus(pOldWnd);
 	SetCurrentInstrument(m_nInstrument, m_nEnv);
+	if(m_keys)
+		m_zones.SetFocus();
 }
 
 
@@ -278,6 +295,7 @@ LRESULT CViewInstrument::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 				m_zoom = pState->zoom;
 				SetCurrentInstrument(m_nInstrument, pState->nEnv);
 				m_bGrid = pState->bGrid;
+				m_zones.Before() = pState->keyNotes;
 			}
 		}
 		break;
@@ -290,6 +308,7 @@ LRESULT CViewInstrument::OnModViewMsg(WPARAM wParam, LPARAM lParam)
 			pState->zoom = m_zoom;
 			pState->nEnv = m_nEnv;
 			pState->bGrid = m_bGrid;
+			pState->keyNotes = m_zones.Before();
 			pState->instrument = m_nInstrument;
 		}
 		break;
@@ -809,7 +828,7 @@ UINT CViewInstrument::GetNcButtonAtPoint(CPoint point, CRect *outRect) const
 		if(GetNcButtonRect(i, rect))
 		{
 			rect.OffsetRect(rcWnd.left, rcWnd.top);
-			if(rect.PtInRect(point))
+			if(rect.PtInRect(point) && !(m_keys && (m_NcButtonState[i] & NCBTNS_DISABLED) && !IsEnvelopeSelector(cLeftBarButtons[i])))
 			{
 				button = i;
 				break;
@@ -856,6 +875,22 @@ void CViewInstrument::UpdateNcButtonState()
 		case ID_ENVELOPE_LOAD:
 		case ID_ENVELOPE_SAVE:     if(GetInstrumentPtr() == nullptr) dwStyle |= NCBTNS_DISABLED; break;
 		}
+		// При клавиатуре огибающей не видно: её правка отключена
+		switch(cLeftBarButtons[i])
+		{
+		case ID_INSTRUMENT_SAMPLEMAP: if(m_keys) dwStyle |= NCBTNS_CHECKED; break;
+		case ID_ENVSEL_VOLUME:
+		case ID_ENVSEL_PANNING:
+		case ID_ENVSEL_PITCH:      if(m_keys) dwStyle &= ~NCBTNS_CHECKED; break;
+		case ID_ENVELOPE_SETLOOP:
+		case ID_ENVELOPE_SUSTAIN:
+		case ID_ENVELOPE_CARRY:
+		case ID_ENVELOPE_VIEWGRID:
+		case ID_ENVELOPE_LOAD:
+		case ID_ENVELOPE_SAVE:     if(m_keys) dwStyle = NCBTNS_DISABLED; break;
+		case ID_ENVELOPE_ZOOM_IN:
+		case ID_ENVELOPE_ZOOM_OUT: if(m_keys) dwStyle = 0; break;
+		}
 		if (m_nBtnMouseOver == i && !(m_NcButtonState[i] & NCBTNS_DISABLED))
 		{
 			dwStyle |= NCBTNS_MOUSEOVER;
@@ -881,6 +916,8 @@ void CViewInstrument::UpdateView(UpdateHint hint, CObject *pObj)
 	{
 		return;
 	}
+	if(m_keys)
+		m_zones.Refresh();  // и имена сэмплов тоже
 	const InstrumentHint instrHint = hint.ToType<InstrumentHint>();
 	FlagSet<HintType> hintType = instrHint.GetType();
 	const INSTRUMENTINDEX updateIns = instrHint.GetInstrument();
@@ -956,7 +993,7 @@ void CViewInstrument::DrawGrid(CDC *pDC, uint32 speed)
 void CViewInstrument::OnDraw(CDC *pDC)
 {
 	CModDoc *pModDoc = GetDocument();
-	if((!pModDoc) || (!pDC))
+	if((!pModDoc) || (!pDC) || m_keys)
 		return;
 
 	// to avoid flicker, establish a memory dc, draw to it
@@ -1239,6 +1276,12 @@ LRESULT CViewInstrument::OnPlayerNotify(Notification *pnotify)
 	CModDoc *pModDoc = GetDocument();
 	if((!pnotify) || (!pModDoc))
 		return 0;
+	if(m_keys)
+	{
+		if(pnotify->type[Notification::Stop])
+			m_baPlayingNote.reset();
+		return 0;
+	}
 	switch(m_nEnv)
 	{
 	case ENV_PANNING:	type = Notification::PanEnv; break;
@@ -1358,6 +1401,11 @@ void CViewInstrument::DrawNcButton(CDC *pDC, UINT nBtn)
 		}
 		CRect button = rect;
 		button.InflateRect(1, 1);
+		if(m_keys && (dwStyle & NCBTNS_DISABLED) && !IsEnvelopeSelector(cLeftBarButtons[nBtn]))
+		{
+			pDC->FillSolidRect(button, crFc);  // кнопки огибающей при клавиатуре не нужны
+			return;
+		}
 		if(DarkUI::ToolButton(*pDC, button, !(dwStyle & NCBTNS_DISABLED), (dwStyle & NCBTNS_MOUSEOVER) != 0, (dwStyle & NCBTNS_PUSHED) != 0, (dwStyle & NCBTNS_CHECKED) != 0))
 		{
 			CMainFrame::GetMainFrame()->m_EnvelopeIcons.Draw(pDC, nImage, CPoint(rect.left + 1, rect.top + 1), ILD_NORMAL);
@@ -1886,28 +1934,52 @@ void CViewInstrument::OnNextInstrument()
 
 void CViewInstrument::OnEditSampleMap()
 {
-	SendCtrlMessage(CTRLMSG_INS_SAMPLEMAP);
+	ShowKeys(!m_keys);
+}
+
+
+void CViewInstrument::ShowKeys(bool show)
+{
+	if(!m_zones.m_hWnd)
+		return;
+	const HWND focus = ::GetFocus();
+	const bool focused = focus == m_hWnd || focus == m_zones.m_hWnd;
+	m_keys = show;
+	TrackerSettings::Instance().instrumentKeys = show;
+	m_zones.SetInstrument(m_nInstrument);
+	UpdateScrollSize();
+	m_zones.ShowWindow(show ? SW_SHOW : SW_HIDE);
+	if(focused)
+		show ? m_zones.SetFocus() : SetFocus();
+	UpdateNcButtonState();
+	InvalidateRect(nullptr, FALSE);
+}
+
+
+void CViewInstrument::SelectEnvelope(EnvelopeType env)
+{
+	if(m_keys)
+		ShowKeys(false);
+	if(m_nEnv != env)
+		SetCurrentInstrument(m_nInstrument, env);
 }
 
 
 void CViewInstrument::OnSelectVolumeEnv()
 {
-	if(m_nEnv != ENV_VOLUME)
-		SetCurrentInstrument(m_nInstrument, ENV_VOLUME);
+	SelectEnvelope(ENV_VOLUME);
 }
 
 
 void CViewInstrument::OnSelectPanningEnv()
 {
-	if(m_nEnv != ENV_PANNING)
-		SetCurrentInstrument(m_nInstrument, ENV_PANNING);
+	SelectEnvelope(ENV_PANNING);
 }
 
 
 void CViewInstrument::OnSelectPitchEnv()
 {
-	if(m_nEnv != ENV_PITCH)
-		SetCurrentInstrument(m_nInstrument, ENV_PITCH);
+	SelectEnvelope(ENV_PITCH);
 }
 
 
@@ -2061,7 +2133,7 @@ bool CViewInstrument::InsertAtPoint(CPoint pt)
 void CViewInstrument::OnEditCopy()
 {
 	CModDoc *pModDoc = GetDocument();
-	if(pModDoc)
+	if(pModDoc && !m_keys)
 		pModDoc->CopyEnvelope(m_nInstrument, m_nEnv);
 }
 
@@ -2069,6 +2141,8 @@ void CViewInstrument::OnEditCopy()
 void CViewInstrument::OnEditPaste()
 {
 	CModDoc *pModDoc = GetDocument();
+	if(!pModDoc || m_keys)
+		return;
 	PrepareUndo("Paste Envelope");
 	if(pModDoc->PasteEnvelope(m_nInstrument, m_nEnv))
 	{
@@ -2117,6 +2191,15 @@ void CViewInstrument::PlayNote(ModCommand::NOTE note)
 	{
 		pModDoc->PlayNote(PlayNoteParam(note).Instrument(m_nInstrument));
 	}
+}
+
+
+void CViewInstrument::StopNote(ModCommand::NOTE note)
+{
+	if(!ModCommand::IsNote(note) || !GetDocument())
+		return;
+	m_baPlayingNote[note] = false;
+	GetDocument()->NoteOff(note, false, m_nInstrument, m_noteChannel[note - NOTE_MIN]);
 }
 
 
@@ -2185,6 +2268,9 @@ BOOL CViewInstrument::PreTranslateMessage(MSG *pMsg)
 			const auto event = ih->Translate(*pMsg);
 			if(ih->KeyEvent(kCtxViewInstruments, event) != kcNull)
 				return TRUE;  // Mapped to a command, no need to pass message on.
+			// Отсюда из клавиш карты сэмплов нужна одна: показать клавиатуру
+			if(!m_keys && ih->KeyEvent(kCtxInsNoteMap, event, this) != kcNull)
+				return TRUE;
 		}
 	}
 
@@ -2198,6 +2284,24 @@ LRESULT CViewInstrument::OnCustomKeyMsg(WPARAM wParam, LPARAM)
 	if(!pModDoc)
 		return kcNull;
 	CSoundFile &sndFile = pModDoc->GetSoundFile();
+
+	if(wParam == kcInsNoteMapEditSampleMap)
+	{
+		ShowKeys(!m_keys);
+		return wParam;
+	}
+	if(m_keys)
+	{
+		if(wParam == kcContextMenu)
+		{
+			m_zones.ContextMenu();
+			return wParam;
+		}
+		// Огибающей не видно, менять её вслепую нельзя
+		if((wParam >= kcInstrumentEnvelopeLoad && wParam <= kcInstrumentEnvelopeSave) || wParam == kcInstrumentEnvelopeScale || wParam == kcEditCopy || wParam == kcEditPaste
+		   || (wParam >= kcInstrumentEnvelopeToggleLoop && wParam <= kcInstrumentEnvelopeToggleReleaseNode))
+			return kcNull;
+	}
 
 	switch(wParam)
 	{
@@ -2270,11 +2374,7 @@ LRESULT CViewInstrument::OnCustomKeyMsg(WPARAM wParam, LPARAM)
 	if(wParam >= kcInstrumentStartNoteStops && wParam <= kcInstrumentEndNoteStops)
 	{
 		ModCommand::NOTE note = pModDoc->GetNoteWithBaseOctave(static_cast<int>(wParam - kcInstrumentStartNoteStops), m_nInstrument);
-		if(ModCommand::IsNote(note))
-		{
-			m_baPlayingNote[note] = false;
-			pModDoc->NoteOff(note, false, m_nInstrument, m_noteChannel[note - NOTE_MIN]);
-		}
+		StopNote(note);
 		return wParam;
 	}
 
@@ -2309,6 +2409,8 @@ void CViewInstrument::OnEnvelopeScalePoints()
 
 void CViewInstrument::EnvSetZoom(float newZoom)
 {
+	if(m_keys)
+		return m_zones.Zoom(newZoom > m_zoom ? 1 : -1);
 	m_zoom = Clamp(newZoom, ENV_MIN_ZOOM, ENV_MAX_ZOOM);
 	InvalidateRect(NULL, FALSE);
 	UpdateScrollSize();
@@ -2650,10 +2752,17 @@ bool CViewInstrument::CanMovePoint(uint32 envPoint, int step)
 BOOL CViewInstrument::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 {
 	const auto action = Wheel::Get(Wheel::Place::Envelopes, nFlags);
-	if(action == Wheel::Action::Vertical)
+	if(action == Wheel::Action::Vertical && !m_keys)
 		return CModScrollView::OnMouseWheel(0, zDelta, pt);
 	const int steps = WheelSteps(zDelta);
-	if(action == Wheel::Action::Zoom && steps)
+	if(action == Wheel::Action::Vertical)
+	{
+		m_zones.Scroll(steps);
+	} else if(action == Wheel::Action::Zoom && m_keys)
+	{
+		if(steps)
+			m_zones.Zoom(steps);
+	} else if(action == Wheel::Action::Zoom && steps)
 	{
 		// Speed up zoom scrolling by some factor (might need some tuning).
 		const float speedUpFactor = std::max(1.0f, m_zoom * 7.0f / ENV_MAX_ZOOM);

@@ -1767,8 +1767,6 @@ Trim Sample
 	Обрізати семпл
 Export the current song to a standard MIDI file
 	Зберегти пісню в MIDI-файл
-Edit the sample map
-	Редагувати карту семплів
 Toggle visibility of pattern columns
 	Показати або сховати стовпці патерна
 Zoom In
@@ -8461,3 +8459,27 @@ Tempo at the start of the song. The wheel changes it too. Right-click: find it f
 	Темп на початку пісні. Змінюється й колесом. Правий клік: визначити за записом
 Exact tempo: tick length is not rounded to whole samples
 	Точний темп: довжина тіка не округлюється до цілих відліків
+Drag a sample here from the list on the left or from Explorer.
+	Перетягніть сюди семпл зі списку ліворуч або з Провідника.
+By keys
+	По клавішах
+By Keys
+	По клавішах
+One pitch
+	Одна висота
+One Pitch
+	Одна висота
+always %s
+	завжди %s
+by keys
+	по клавішах
+by keys, %+d
+	по клавішах, %+d
+Put a Sample Here
+	Поставити сюди семпл
+Remove from Keys
+	Прибрати з клавіш
+Show keys and samples
+	Показати клавіші та семпли
+Show Keys and Samples
+	Показати клавіші та семпли

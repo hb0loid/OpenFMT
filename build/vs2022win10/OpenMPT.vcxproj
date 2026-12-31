@@ -1910,6 +1910,7 @@
     <ClInclude Include="..\..\mptrack\TimelineDraw.h" />
     <ClInclude Include="..\..\mptrack\TimelineTab.h" />
     <ClInclude Include="..\..\mptrack\TempoDetect.h" />
+    <ClInclude Include="..\..\mptrack\KeyZones.h" />
     <ClInclude Include="..\..\mptrack\TimelineWnd.h" />
     <ClInclude Include="..\..\soundlib\OPL.h" />
     <ClInclude Include="..\..\soundlib\OggStream.h" />
@@ -2471,6 +2472,7 @@
     <ClCompile Include="..\..\soundlib\Timeline.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineClips.cpp" />
     <ClCompile Include="..\..\mptrack\TempoDetect.cpp" />
+    <ClCompile Include="..\..\mptrack\KeyZones.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineOrder.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineRecord.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineTools.cpp" />

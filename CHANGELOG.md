@@ -46,6 +46,9 @@
 
 ### Instruments
 
+- Samples on the keys: the piano button next to the envelope buttons, or Ctrl+Shift+E, shows a large keyboard in place of the envelope. Every sample is a colored bar above its keys. Drag a sample from the side panel or a file from Explorer onto the keys, drag the borders between bars, press Del to remove one. Several files dropped together get one key each. A right click on a key chooses its sample from a list.
+- “One pitch” makes all keys of a bar play the same note, C-5 unless you choose another. “By keys” brings the previous notes back. In XM songs every key always plays its own note, so these buttons are hidden there.
+- The keys that sound are lit during playback. The keyboard replaces the note map table and the Sample Map window. Songs keep their maps and sound as before.
 - A preset loaded into an empty slot gets linear volume at once, like a new instrument. Over an existing chip instrument, that instrument's volume setting stays. Instruments saved in .its and .iti keep the setting they were saved with.
 - Fixed a crash in the OFM8 editor: type a number with a double-click, click a field at the top of the window, then return to the editor. Leaving the samples page and coming back did the same.
 - Fixed: after switching from an FM chip instrument to an ordinary sample, the keyboard focus could stay on a hidden button of the chip editor.

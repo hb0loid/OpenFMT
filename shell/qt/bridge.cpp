@@ -282,18 +282,32 @@ LRESULT Drop(const Request &request)
 	const Win *top = W(reinterpret_cast<HWND>(request.wnd));
 	auto *target = top && top->Native() ? static_cast<IDropTarget *>(::GetPropW(top->Native(), L"OleDropTargetInterface")) : nullptr;
 	const auto *path = reinterpret_cast<const wchar_t *>(memory + sizeof(Request));
-	PIDLIST_ABSOLUTE item = nullptr;
 	IDataObject *data = nullptr;
-	if(!target || FAILED(::SHParseDisplayName(path, nullptr, &item, 0, nullptr)))
+	// Несколько файлов одной папки — через «|»
+	std::vector<PIDLIST_ABSOLUTE> items;
+	std::wstring list = path;
+	for(size_t from = 0; target && from <= list.size();)
+	{
+		const size_t end = std::min(list.find(L'|', from), list.size());
+		PIDLIST_ABSOLUTE item = nullptr;
+		if(SUCCEEDED(::SHParseDisplayName(list.substr(from, end - from).c_str(), nullptr, &item, 0, nullptr)))
+			items.push_back(item);
+		from = end + 1;
+	}
+	if(items.empty())
 		return -1;
 	IShellFolder *folder = nullptr;
 	PCUITEMID_CHILD child = nullptr;
-	if(SUCCEEDED(::SHBindToParent(item, IID_IShellFolder, reinterpret_cast<void **>(&folder), &child)))
+	if(SUCCEEDED(::SHBindToParent(items[0], IID_IShellFolder, reinterpret_cast<void **>(&folder), &child)))
 	{
-		folder->GetUIObjectOf(nullptr, 1, &child, IID_IDataObject, nullptr, reinterpret_cast<void **>(&data));
+		std::vector<PCUITEMID_CHILD> children;
+		for(const auto item : items)
+			children.push_back(::ILFindLastID(item));
+		folder->GetUIObjectOf(nullptr, static_cast<UINT>(children.size()), children.data(), IID_IDataObject, nullptr, reinterpret_cast<void **>(&data));
 		folder->Release();
 	}
-	::CoTaskMemFree(item);
+	for(const auto item : items)
+		::CoTaskMemFree(item);
 	if(!data)
 		return -2;
 	const POINTL point{request.x, request.y};

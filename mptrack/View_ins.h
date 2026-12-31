@@ -14,6 +14,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 #include "Globals.h"
 #include "Moddoc.h"
+#include "KeyZones.h"
 #include "../soundlib/Snd_defs.h"
 
 OPENMPT_NAMESPACE_BEGIN
@@ -24,7 +25,7 @@ OPENMPT_NAMESPACE_BEGIN
 #define INSSTATUS_SPLITCURSOR	0x04
 
 // Non-Client toolbar buttons
-#define ENV_LEFTBAR_BUTTONS		22
+#define ENV_LEFTBAR_BUTTONS		21
 
 enum DragPoints
 {
@@ -38,6 +39,8 @@ enum DragPoints
 
 class CViewInstrument: public CModScrollView
 {
+	friend class CKeyZonesWnd;
+
 protected:
 	CPoint m_ptMenu;
 	CRect m_rcClient, m_rcOldClient;
@@ -70,7 +73,9 @@ protected:
 	CModDoc::NoteToChannelMap m_noteChannel;	// Note -> Preview channel assignment
 	std::array<uint32, MAX_CHANNELS> m_dwNotifyPos;
 
-	// Песня FamiTracker: вместо огибающих — редактор инструмента драйвера.
+	// Вместо огибающей — клавиатура с сэмплами: она лежит поверх всего окна.
+	CKeyZonesWnd m_zones{*this};
+	bool m_keys = false;
 
 public:
 	CViewInstrument();
@@ -176,6 +181,9 @@ protected:
 	UINT GetNcButtonAtPoint(CPoint point, CRect *outRect = nullptr) const;
 	void UpdateNcButtonState();
 	void PlayNote(ModCommand::NOTE note);
+	void StopNote(ModCommand::NOTE note);
+	void ShowKeys(bool show);
+	void SelectEnvelope(EnvelopeType env);
 	void DrawGrid(CDC *memDC, uint32 speed);
 	void UpdateIndicator();
 	void UpdateIndicator(int tick, int val);

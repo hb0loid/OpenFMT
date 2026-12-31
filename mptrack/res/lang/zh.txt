@@ -1718,8 +1718,6 @@ Trim Sample
 	裁剪采样
 Export the current song to a standard MIDI file
 	将当前乐曲导出为标准 MIDI 文件
-Edit the sample map
-	编辑采样映射
 Toggle visibility of pattern columns
 	切换样式列的显示
 Zoom In
@@ -8278,3 +8276,27 @@ Tempo at the start of the song. The wheel changes it too. Right-click: find it f
 	歌曲开头的速度。滚轮也可更改。右键点击：从录音中检测
 Exact tempo: tick length is not rounded to whole samples
 	精确速度：tick 长度不取整到整数采样
+Drag a sample here from the list on the left or from Explorer.
+	从左侧列表或资源管理器将采样拖到这里。
+By keys
+	按琴键
+By Keys
+	按琴键
+One pitch
+	单一音高
+One Pitch
+	单一音高
+always %s
+	始终 %s
+by keys
+	按琴键
+by keys, %+d
+	按琴键，%+d
+Put a Sample Here
+	在此放置采样
+Remove from Keys
+	从琴键上移除
+Show keys and samples
+	显示琴键和采样
+Show Keys and Samples
+	显示琴键和采样
