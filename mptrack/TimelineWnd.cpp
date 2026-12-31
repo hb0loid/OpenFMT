@@ -35,6 +35,7 @@
 #include <map>
 
 #include <uxtheme.h>
+#include <random>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -125,7 +126,7 @@ void CTimelineWnd::EditCommand(UINT id)
 	{
 	case ID_EDIT_UNDO: Restore(m_undo, m_redo); break;
 	case ID_EDIT_REDO: Restore(m_redo, m_undo); break;
-	case ID_EDIT_CUT: Copy(); DeleteSelection(); break;
+	case ID_EDIT_CUT: Copy(); LaneSelected() ? static_cast<void>(LaneKey(VK_DELETE, false)) : DeleteSelection(); break;
 	case ID_EDIT_COPY: Copy(); break;
 	case ID_EDIT_PASTE: Paste(); break;
 	case ID_EDIT_SELECT_ALL: SelectAll(OverEditor()); break;
@@ -1227,6 +1228,11 @@ void CTimelineWnd::SetInstrument(INSTRUMENTINDEX ins)
 
 void CTimelineWnd::Copy()
 {
+	if(LaneSelected())
+	{
+		const LaneScope lane(*this, true);
+		return Copy();
+	}
 	if(!m_orders.empty())
 	{
 		m_orderClipboard = SelectedBlocks();
@@ -1277,7 +1283,20 @@ void CTimelineWnd::Paste()
 	if(!m_pointClipboard.empty())
 	{
 		if(!IsGraph())
-			return;
+		{
+			// Полоса под нотами: в тот граф, где выбраны точки, иначе — в тот, что под мышью.
+			CPoint mouse;
+			if(m_inLane || !IsLaneGraph() || !::GetCursorPos(&mouse))
+				return;
+			ScreenToClient(&mouse);
+			if(!LaneSelected() && (!VolumeArea().PtInRect(mouse) || !FindLane(mouse.x)))
+				return;
+			{
+				const LaneScope lane(*this, true);
+				Paste();
+			}
+			return Redraw();
+		}
 		// После выделенных точек, иначе — после скопированных.
 		const auto &points = CurrentPart()->points;
 		const int32 first = m_pointClipboard.front().time, span = m_pointClipboard.back().time - first;
@@ -3216,6 +3235,9 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 	case Drag::BendPen:
 		DragBendPen(point);
 		break;
+	case Drag::PointScale:
+		ScalePoints(point);
+		break;
 	case Drag::PointDraw:
 		DrawPoints(point);
 		break;
@@ -3632,6 +3654,8 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 			cursor = Key(VK_CONTROL) ? IDC_HAND : IDC_SIZEALL;
 		else if(PenAt(point).first >= 0)
 			cursor = IDC_HAND;
+		else if(const Side side = FrameAt(point); side != Side::None)
+			cursor = side == Side::Left || side == Side::Right ? IDC_SIZEWE : IDC_SIZENS;
 		else if(CurveAt(point) >= 0)
 			cursor = IDC_SIZENS;
 	} else if(IsAudio())
@@ -4160,6 +4184,18 @@ void CTimelineWnd::PatternMenu(CPoint point)
 
 void CTimelineWnd::SelectAll(bool notes)
 {
+	if(CPoint mouse; notes && IsLaneGraph() && ::GetCursorPos(&mouse))
+	{
+		ScreenToClient(&mouse);
+		if(VolumeArea().PtInRect(mouse) && FindLane(mouse.x))
+		{
+			ClearSelection();
+			m_lanePoints.clear();
+			for(size_t i = 0; i < Data().parts[Data().clips[m_laneClip].part].points.size(); i++)
+				m_lanePoints.insert(i);
+			return Redraw();
+		}
+	}
 	ClearSelection();
 	if(const auto *part = CurrentPart(); part && notes)
 	{
@@ -4194,7 +4230,7 @@ bool CTimelineWnd::OnKey(UINT key)
 		case 'Y': Restore(m_redo, m_undo); return true;
 		case 'R': Record(); return true;
 		case 'C': Copy(); return true;
-		case 'X': Copy(); DeleteSelection(); return true;
+		case 'X': Copy(); LaneSelected() ? static_cast<void>(LaneKey(VK_DELETE, false)) : DeleteSelection(); return true;
 		case 'V': Paste(); return true;
 		case 'B':
 		case 'D': DuplicateClips(); return true;
@@ -4497,7 +4533,7 @@ int CTimelineWnd::PointAt(CPoint point) const
 std::pair<int, bool> CTimelineWnd::PenAt(CPoint point) const
 {
 	const auto *part = CurrentPart();
-	if(!part || m_drawMode || !GraphArea().PtInRect(point))
+	if(!part || m_drawMode || !PensShown() || !GraphArea().PtInRect(point))
 		return {-1, false};
 	for(const size_t i : m_points)
 	{
@@ -4773,6 +4809,14 @@ void CTimelineWnd::ClickGraph(CPoint point, bool ctrl, bool shift)
 			m_points = {static_cast<size_t>(at)};
 		m_dragPoint = at;
 		StartDrag(Drag::PointMove, point);
+		return Redraw();
+	}
+	if(const Side side = shift ? Side::None : FrameAt(point); side != Side::None)
+	{
+		if(!EnsureFormat())
+			return;
+		m_scaleSide = side;
+		StartDrag(Drag::PointScale, point);
 		return Redraw();
 	}
 	if(const int curve = CurveAt(point); curve >= 0)
@@ -5191,11 +5235,37 @@ void CTimelineWnd::GraphMenu(CPoint point)
 	menu.CreatePopupMenu();
 	menu.AppendMenu(MF_STRING | (smooth ? MF_CHECKED : 0), 1, _T("&Smooth Line"));
 	menu.AppendMenu(MF_STRING | (hold ? MF_CHECKED : 0) | (some ? 0 : MF_GRAYED), 2, _T("&Hold"));
+	menu.AppendMenu(MF_SEPARATOR);
+	static constexpr const TCHAR *waves[] = {_T("&Sine"), _T("&Triangle"), _T("Ramp &Up"), _T("Ramp &Down"), _T("S&quare"), _T("Side&chain"), _T("&Random Steps")};
+	static_assert(std::size(waves) == static_cast<size_t>(Wave::Count));
+	const double bar = BeatsPerBar();
+	const std::pair<const TCHAR *, double> periods[] = {{_T("&Whole Length"), 0.0}, {_T("4 Bars"), bar * 4}, {_T("2 Bars"), bar * 2}, {_T("1 Bar"), bar}, {_T("1/2 Bar"), bar / 2}, {_T("1 Beat"), 1.0}, {_T("1/2 Beat"), 0.5}, {_T("1/4 Beat"), 0.25}};
+	CMenu shapes;
+	shapes.CreatePopupMenu();
+	for(size_t i = 0; i < std::size(waves); i++)
+	{
+		CMenu period;
+		period.CreatePopupMenu();
+		for(size_t k = 0; k < std::size(periods); k++)
+			period.AppendMenu(MF_STRING, 100 + i * 10 + k, periods[k].first);
+		shapes.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(period.Detach()), waves[i]);
+	}
+	menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(shapes.Detach()), _T("Fill with a S&hape"));
+	menu.AppendMenu(MF_STRING, 3, _T("Flip &Vertically"));
+	menu.AppendMenu(MF_STRING, 4, _T("Flip in &Time"));
 	const CPoint at = ScreenPos(point);
 	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
 	if(!id)
 		return;
-	const auto act = [&] { id == 1 ? ToggleSmooth() : ToggleHold(); };
+	const auto act = [&]
+	{
+		if(id >= 100)
+			ApplyWave(static_cast<Wave>((id - 100) / 10), periods[(id - 100) % 10].second);
+		else if(id > 2)
+			FlipPoints(id == 4);
+		else
+			id == 1 ? ToggleSmooth() : ToggleHold();
+	};
 	if(!strip)
 		return act();
 	if(FindLane(point.x))
@@ -5204,6 +5274,299 @@ void CTimelineWnd::GraphMenu(CPoint point)
 		act();
 	}
 	Redraw();
+}
+
+
+std::pair<size_t, size_t> CTimelineWnd::PointRange() const
+{
+	const auto *part = CurrentPart();
+	const size_t count = part ? part->points.size() : 0;
+	if(m_points.size() < 2 || *m_points.rbegin() >= count)
+		return {0, count};
+	return {*m_points.begin(), *m_points.rbegin() + 1};
+}
+
+
+// Волна между прежними наименьшим и наибольшим значением. beats — длина одного повтора, 0 — один на всё.
+void CTimelineWnd::ApplyWave(Wave wave, double beats)
+{
+	const auto *part = CurrentPart();
+	if(!part || part->points.empty())
+		return;
+	const auto [first, last] = PointRange();
+	const auto &old = part->points;
+	const bool whole = m_points.size() < 2;
+	const int32 from = whole ? 0 : old[first].time, to = whole ? part->length : old[last - 1].time;
+	if(to <= from)
+		return;
+	float low = 1.0f, high = 0.0f;
+	for(size_t i = first; i < last; i++)
+	{
+		low = std::min(low, old[i].value);
+		high = std::max(high, old[i].value);
+	}
+	// Ровной линии размах даётся вокруг неё.
+	if(high - low < 0.01f)
+	{
+		high = std::clamp(high + 0.25f, 0.5f, 1.0f);
+		low = high - 0.5f;
+	}
+	const double period = beats > 0 ? std::max(beats * Beat, 8.0) : static_cast<double>(to) - from;
+	static std::mt19937 random{std::random_device{}()};
+	std::uniform_real_distribution<float> level(low, high);
+	std::vector<Timeline::Point> line;
+	const auto add = [&](double time, float value, bool smooth = false, bool hold = false)
+	{
+		Timeline::Point p;
+		p.time = static_cast<int32>(std::lround(from + time));
+		p.value = value;
+		p.smooth = smooth;
+		p.hold = hold;
+		line.push_back(p);
+	};
+	for(double t = 0; from + t < to - 0.5; t += period)
+	{
+		switch(wave)
+		{
+		case Wave::Sine:
+		case Wave::Triangle:
+			add(t, low, wave == Wave::Sine);
+			add(t + period / 2, high, wave == Wave::Sine);
+			break;
+		case Wave::SawUp:
+		case Wave::SawDown:
+			add(t, wave == Wave::SawUp ? low : high);
+			add(t + period, wave == Wave::SawUp ? high : low);
+			break;
+		case Wave::Square:
+			add(t, high, false, true);
+			add(t + period / 2, low, false, true);
+			break;
+		case Wave::Pump:
+			add(t, low, true);
+			add(t + period * 0.6, high);
+			add(t + period, high);
+			break;
+		default:
+			add(t, level(random), false, true);
+			break;
+		}
+	}
+	if(wave == Wave::Sine || wave == Wave::Triangle)
+		add(std::ceil((to - from) / period - 1e-6) * period, low);
+	// Последний повтор обрывается там, где кончается место.
+	const size_t end = std::lower_bound(line.begin(), line.end(), to, [](const auto &p, int32 t) { return p.time < t; }) - line.begin();
+	if(end == line.size() || (line[end].time > to && line[end - 1].hold))
+	{
+		line.resize(end);
+		auto p = line.back();
+		p.time = to;
+		line.push_back(p);
+	} else
+	{
+		if(line[end].time > to)
+			Timeline::InsertOnLine(line, end - 1, to);
+		line.resize(end + 1);
+	}
+	auto &edge = line.back();
+	edge.hold = whole ? false : old[last - 1].hold;
+	edge.smooth = old[last - 1].smooth;
+	edge.curve = old[last - 1].curve;
+	edge.pen.outTime = edge.pen.outValue = 0.0f;
+	const uint16 index = Data().clips[m_current].part;
+	const size_t start = first, stop = last, count = line.size();
+	Change([&](Timeline::Data &data)
+	{
+		auto &points = data.parts[index].points;
+		points.erase(points.begin() + start, points.begin() + stop);
+		points.insert(points.begin() + start, line.begin(), line.end());
+	});
+	if(whole)
+		return;
+	m_points.clear();
+	for(size_t i = 0; i < count; i++)
+		m_points.insert(start + i);
+	Redraw();
+}
+
+
+void CTimelineWnd::FlipPoints(bool time)
+{
+	const auto *part = CurrentPart();
+	if(!part || part->points.empty())
+		return;
+	const auto [first, last] = PointRange();
+	const bool whole = m_points.size() < 2;
+	std::vector<Timeline::Point> line(part->points.begin() + first, part->points.begin() + last);
+	if(!time)
+	{
+		const auto [low, high] = std::minmax_element(line.begin(), line.end(), [](const auto &a, const auto &b) { return a.value < b.value; });
+		const float sum = low->value + high->value;
+		for(auto &p : line)
+		{
+			p.value = sum - p.value;
+			p.pen.Scale(1, -1);
+		}
+	} else
+	{
+		const int32 sum = whole ? part->length : line.front().time + line.back().time;
+		std::vector<Timeline::Point> result;
+		for(size_t i = line.size(); i-- > 0;)
+		{
+			auto p = line[i];
+			p.time = sum - p.time;
+			p.pen = {-p.pen.outTime, p.pen.outValue, -p.pen.inTime, p.pen.inValue, p.pen.on};
+			// Отрезок теперь начинается с другого конца, и его вид переезжает туда.
+			p.curve = i ? -line[i - 1].curve : 0.0f;
+			p.smooth = i ? line[i - 1].smooth : line.back().smooth;
+			p.hold = false;
+			result.push_back(p);
+			if(i && line[i - 1].hold)
+			{
+				if(line[i - 1].value != p.value)
+					result.push_back(p);
+				result.back().value = line[i - 1].value;
+				result.back().hold = true;
+			}
+		}
+		result.back().hold = !whole && line.back().hold;
+		line = std::move(result);
+	}
+	const uint16 index = Data().clips[m_current].part;
+	const size_t start = first, stop = last, count = line.size();
+	Change([&](Timeline::Data &data)
+	{
+		auto &points = data.parts[index].points;
+		points.erase(points.begin() + start, points.begin() + stop);
+		points.insert(points.begin() + start, line.begin(), line.end());
+	});
+	if(whole)
+		return;
+	m_points.clear();
+	for(size_t i = 0; i < count; i++)
+		m_points.insert(start + i);
+	Redraw();
+}
+
+
+CRect CTimelineWnd::PointFrame() const
+{
+	const auto *part = CurrentPart();
+	if(!part || m_drawMode || m_points.size() < 2 || *m_points.rbegin() >= part->points.size())
+		return {};
+	const CPoint from = PointPos(part->points[*m_points.begin()]);
+	CRect r(from, from);
+	for(const size_t i : m_points)
+	{
+		const CPoint at = PointPos(part->points[i]);
+		r.left = std::min(r.left, at.x);
+		r.right = std::max(r.right, at.x);
+		r.top = std::min(r.top, at.y);
+		r.bottom = std::max(r.bottom, at.y);
+	}
+	// Ручки посередине сторон не заходят на сами точки.
+	r.InflateRect(S(17), S(15));
+	return r;
+}
+
+
+// Чего растянуть нельзя, у того и ручки нет: точки на одной высоте, в одном месте или не подряд.
+CRect CTimelineWnd::FrameGrip(const CRect &frame, Side side) const
+{
+	const CRect area = GraphArea();
+	if(frame.IsRectEmpty())
+		return {};
+	const bool across = side == Side::Left || side == Side::Right;
+	if(across ? frame.Width() <= S(38) || *m_points.rbegin() - *m_points.begin() + 1 != m_points.size() : frame.Height() <= S(32))
+		return {};
+	CPoint at((std::max(frame.left, area.left) + std::min(frame.right, area.right)) / 2, frame.CenterPoint().y);
+	if(across)
+		at.x = side == Side::Left ? frame.left : frame.right;
+	else
+		at.y = side == Side::Top ? frame.top : frame.bottom;
+	if(at.x < area.left - S(20) || at.x > area.right + S(20))
+		return {};
+	at.x = std::clamp<int>(at.x, area.left + S(4), area.right - S(4));
+	at.y = std::clamp<int>(at.y, area.top + S(3), area.bottom - S(4));
+	return across ? CRect(at.x - S(3), at.y - S(8), at.x + S(3), at.y + S(8)) : CRect(at.x - S(8), at.y - S(3), at.x + S(8), at.y + S(3));
+}
+
+
+CTimelineWnd::Side CTimelineWnd::FrameAt(CPoint point) const
+{
+	const CRect frame = PointFrame();
+	for(const Side side : {Side::Left, Side::Top, Side::Right, Side::Bottom})
+	{
+		CRect r = FrameGrip(frame, side);
+		if(r.IsRectEmpty())
+			continue;
+		r.InflateRect(S(3), S(3));
+		if(r.PtInRect(point))
+			return side;
+	}
+	return Side::None;
+}
+
+
+// Противоположный край стоит на месте; вместе с точками растягиваются и усы.
+void CTimelineWnd::ScalePoints(CPoint point)
+{
+	const uint16 index = m_before.clips[m_currentBefore].part;
+	const auto &points = m_before.parts[index].points;
+	if(m_pointsBefore.size() < 2 || *m_pointsBefore.rbegin() >= points.size())
+		return;
+	const size_t first = *m_pointsBefore.begin(), last = *m_pointsBefore.rbegin();
+	const int moveX = point.x - m_dragFrom.x, moveY = point.y - m_dragFrom.y;
+	int32 from = points[first].time, to = points[last].time;
+	float low = 1.0f, high = 0.0f;
+	for(const size_t i : m_pointsBefore)
+	{
+		low = std::min(low, points[i].value);
+		high = std::max(high, points[i].value);
+	}
+	const int32 oldFrom = from, oldTo = to, least = static_cast<int32>(m_pointsBefore.size());
+	const float oldLow = low, oldHigh = high;
+	if(std::abs(moveX) >= S(2) || std::abs(moveY) >= S(2))
+	{
+		switch(m_scaleSide)
+		{
+		case Side::Left: from = std::clamp(Round(from + moveX / m_notePxPerBeat * Beat, Snap()), first ? points[first - 1].time : int32(0), std::max(oldFrom, to - least)); break;
+		case Side::Right: to = std::clamp(Round(to + moveX / m_notePxPerBeat * Beat, Snap()), std::min(oldTo, from + least), last + 1 < points.size() ? points[last + 1].time : int32_max / 2); break;
+		case Side::Top: high = std::max(low, static_cast<float>(YValue(ValueY(high) + moveY))); break;
+		case Side::Bottom: low = std::min(high, static_cast<float>(YValue(ValueY(low) + moveY))); break;
+		default: break;
+		}
+	}
+	const double kt = oldTo > oldFrom ? (static_cast<double>(to) - from) / (static_cast<double>(oldTo) - oldFrom) : 1.0, kv = oldHigh > oldLow ? (high - low) / (oldHigh - oldLow) : 1.0;
+	Live([&](Timeline::Data &data)
+	{
+		for(const size_t i : m_pointsBefore)
+		{
+			auto &p = data.parts[index].points[i];
+			p.time = from + static_cast<int32>(std::lround((static_cast<double>(p.time) - oldFrom) * kt));
+			p.value = std::clamp(static_cast<float>(low + (p.value - oldLow) * kv), 0.0f, 1.0f);
+			p.pen.Scale(kt, kv);
+		}
+		GrowPart(data, index, Round(BeatsPerBar() * Beat, 1));
+	});
+}
+
+
+void CTimelineWnd::DrawPointFrame(CDC &dc, const CRect &area)
+{
+	const CRect frame = PointFrame();
+	if(frame.IsRectEmpty() || m_drag == Drag::PointSelect)
+		return;
+	Clip clip(dc, area);
+	Frame(dc, frame, RGB(96, 104, 122));
+	for(const Side side : {Side::Left, Side::Top, Side::Right, Side::Bottom})
+	{
+		const CRect grip = FrameGrip(frame, side);
+		if(grip.IsRectEmpty())
+			continue;
+		const bool hot = m_drag == Drag::PointScale ? m_scaleSide == side : m_drag == Drag::None && FrameAt(m_mouse) == side;
+		RoundBox(dc, grip, hot ? RGB(255, 206, 84) : RGB(222, 226, 234), RGB(29, 31, 37), S(3));
+	}
 }
 
 
@@ -5273,6 +5636,7 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 		DrawText(dc, text, CRect(EditorLeft(), y - S(8), area.left - S(4), y + S(8)), Dim, DT_RIGHT);
 	}
 	DrawGraphLine(dc, area, NoteX(0), NoteX(part.length), RGB(29, 31, 37));
+	DrawPointFrame(dc, area);
 }
 
 
@@ -5323,7 +5687,7 @@ void CTimelineWnd::DrawGraphLine(CDC &dc, const CRect &area, int from, int to, C
 		dc.FillSolidRect(CRect(at.x - S(2), at.y - S(2), at.x + S(3), at.y + S(3)), back);
 		Frame(dc, CRect(at.x - S(3), at.y - S(3), at.x + S(4), at.y + S(4)), color);
 	}
-	if(!m_drawMode && !m_points.empty())
+	if(!m_drawMode && PensShown())
 	{
 		for(const size_t i : m_points)
 		{

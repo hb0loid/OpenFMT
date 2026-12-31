@@ -394,6 +394,13 @@ bool CTimelineWnd::LaneKey(UINT key, bool shift)
 }
 
 
+// Точки полосы выбраны: буфер обмена и «выделить всё» относятся к ним.
+bool CTimelineWnd::LaneSelected() const
+{
+	return !m_inLane && IsLaneGraph() && !m_lanePoints.empty() && m_laneClip >= 0 && m_laneClip < static_cast<int>(Data().clips.size());
+}
+
+
 LPCTSTR CTimelineWnd::LaneCursor(CPoint point)
 {
 	if(m_drawMode)
@@ -406,7 +413,7 @@ LPCTSTR CTimelineWnd::LaneCursor(CPoint point)
 	if(FindLane(point.x))
 	{
 		const LaneScope lane(*this, true);
-		cursor = PointAt(point) >= 0 ? (Key(VK_CONTROL) ? IDC_HAND : IDC_SIZEALL) : PenAt(point).first >= 0 ? IDC_HAND : CurveAt(point) >= 0 ? IDC_SIZENS : IDC_ARROW;
+		cursor = PointAt(point) >= 0 ? (Key(VK_CONTROL) ? IDC_HAND : IDC_SIZEALL) : PenAt(point).first >= 0 ? IDC_HAND : FrameAt(point) != Side::None ? (FrameAt(point) == Side::Left || FrameAt(point) == Side::Right ? IDC_SIZEWE : IDC_SIZENS) : CurveAt(point) >= 0 ? IDC_SIZENS : IDC_ARROW;
 	}
 	m_laneClip = was;
 	m_lanePoints = points;
@@ -459,6 +466,8 @@ void CTimelineWnd::DrawLane(CDC &dc, const CRect &lane)
 			{
 				const LaneScope scope(*this, true);
 				DrawGraphLine(dc, lane, from, to, back);
+				if(active && pass == passWas)
+					DrawPointFrame(dc, lane);
 			}
 			drawn.push_back({from, to});
 		}

@@ -43,7 +43,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Level, Pan };
 	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolPitchDraw, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan };
@@ -495,6 +495,21 @@ protected:
 	void DragPen(CPoint point);
 	void TogglePen();
 	void StraightLine(size_t index);
+	// Готовые формы и отражение: у выбранных точек, а если их меньше двух — у всего графа.
+	enum class Wave { Sine, Triangle, SawUp, SawDown, Square, Pump, Random, Count };
+	std::pair<size_t, size_t> PointRange() const;
+	void ApplyWave(Wave wave, double beats);
+	void FlipPoints(bool time);
+	// Рамка вокруг выбранных точек: слева, сверху, справа и снизу за неё тянут.
+	enum class Side { Left, Top, Right, Bottom, None };
+	Side m_scaleSide = Side::None;
+	bool PensShown() const { return m_points.size() <= 8; }
+	CRect PointFrame() const;
+	CRect FrameGrip(const CRect &frame, Side side) const;
+	Side FrameAt(CPoint point) const;
+	void ScalePoints(CPoint point);
+	void DrawPointFrame(CDC &dc, const CRect &area);
+	bool LaneSelected() const;
 	void DrawPen(CDC &dc, float x, float y, float toX, float toY);
 	int CurveAt(CPoint point) const;  // ручка изгиба посередине линии: номер её первой точки
 	bool TargetExists(const Timeline::Target &target) const;
