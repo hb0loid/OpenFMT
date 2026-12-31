@@ -502,6 +502,9 @@ public:
 #endif
 
 	void OnTimerGUI();
+public:
+	int SaveCopiesAndClose();  // for the installer of a new build, see IPCWindow
+protected:
 	void OnTimerNotify();
 	void StartNotify();
 	void StopNotify();

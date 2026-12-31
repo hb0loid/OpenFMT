@@ -110,6 +110,26 @@ bool CAutoSaver::DoSave()
 }
 
 
+bool CAutoSaver::SaveNow()
+{
+	if(m_saveInProgress)
+		return false;
+	bool success = true;
+	m_saveInProgress = true;
+	for(auto &modDoc : theApp.GetOpenDocuments())
+	{
+		if(modDoc->ModifiedSinceLastAutosave() && !SaveSingleFile(*modDoc))
+		{
+			modDoc->SetModified();
+			success = false;
+		}
+	}
+	m_lastSave = timeGetTime();
+	m_saveInProgress = false;
+	return success;
+}
+
+
 bool CAutoSaver::CheckTimer(DWORD curTime) const
 {
 	return std::chrono::milliseconds{curTime - m_lastSave} >= GetSaveInterval();

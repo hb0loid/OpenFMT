@@ -25,6 +25,7 @@ namespace IPCWindow
 		HasSameBinaryPath                  = 0x05,
 		HasSameSettingsPath                = 0x06,
 		PlayCurrent                        = 0x07,
+		SaveCopiesAndClose                 = 0x40,  // autosaves changed songs and closes without questions: 1 = closing, 2 = saved but a dialog is open, 3 = saving failed
 	};
 
 	void Open(HINSTANCE hInstance);

@@ -106,6 +106,10 @@ namespace IPCWindow
 						result = 1;
 				}
 				break;
+			case Function::SaveCopiesAndClose:
+				if(CMainFrame::GetMainFrame())
+					result = CMainFrame::GetMainFrame()->SaveCopiesAndClose();
+				break;
 			default:
 				result = 0;
 				break;

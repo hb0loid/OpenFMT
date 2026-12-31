@@ -532,6 +532,20 @@ void CMainFrame::OnClose()
 }
 
 
+int CMainFrame::SaveCopiesAndClose()
+{
+	if(!m_AutoSaver->SaveNow())
+		return 3;
+	// Поверх открытого диалога закрываться нельзя: копии уже есть, остальное решает установщик.
+	if(!IsWindowEnabled())
+		return 2;
+	for(auto &modDoc : theApp.GetOpenDocuments())
+		modDoc->SetModified(false);
+	PostMessage(WM_CLOSE);
+	return 1;
+}
+
+
 BOOL CMainFrame::OnDeviceChange(UINT nEventType, DWORD_PTR dwData)
 {
 	if(nEventType == DBT_DEVNODES_CHANGED && midiInData.inHandle)

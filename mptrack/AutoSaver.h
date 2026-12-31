@@ -24,6 +24,7 @@ public:
 	CAutoSaver();
 	
 	bool DoSave();
+	bool SaveNow();  // copies of all changed songs right away, whatever the timer and the settings say; asks nothing
 
 	bool IsEnabled() const;
 	bool GetUseOriginalPath() const;
