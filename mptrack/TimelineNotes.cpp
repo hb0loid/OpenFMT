@@ -1648,6 +1648,26 @@ void CTimelineWnd::DrumMenu(CPoint point)
 ////////////////////////////////////////////////////////////////////////////////
 // Рисование нот
 
+// Участки ноты с одной громкостью (или панорамой): от, до, значение.
+template<typename F>
+static void EachShift(const Timeline::Note &note, uint8 command, int value, F &&draw)
+{
+	double from = 0;
+	for(const auto &c : note.commands)
+	{
+		if(c.command != command || c.time >= note.length)
+			continue;
+		if(c.time > from)
+		{
+			draw(from, static_cast<double>(c.time), value);
+			from = c.time;
+		}
+		value = c.param;
+	}
+	draw(from, static_cast<double>(note.length), value);
+}
+
+
 void CTimelineWnd::DrawKeys(CDC &dc)
 {
 	const CRect area = NoteArea();
@@ -1794,6 +1814,17 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			{
 				dc.FillSolidRect(shape, body);
 			}
+			// Громкость внутри ноты: над линией тело темнее.
+			if(r.Width() > S(5) && note.HasShifts())
+			{
+				const COLORREF quiet = Mix(body, Back, 55);
+				EachShift(note, CMD_VOLUME8, 256, [&](double from, double to, int share)
+				{
+					const int x0 = std::max<int>(NoteX(note.start + from), shape.left), x1 = std::min<int>(NoteX(note.start + to), shape.right);
+					if(const int empty = shape.Height() * (256 - share) / 256; empty > 0 && x1 > x0)
+						dc.FillSolidRect(x0, shape.top, x1 - x0, empty, quiet);
+				});
+			}
 			if(r.Width() > S(26) && !IsDrums() && named)
 			{
 				CString text = mpt::ToCString(m_doc.GetSoundFile().GetNoteName(note.note));
@@ -1888,9 +1919,24 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		for(const auto &note : part.notes)
 		{
 			const int x = NoteX(note.start), y = lane.bottom - static_cast<int>(height * LaneValue(note));
+			const COLORREF c = NoteSelected(note) ? White : Color(part.InstrumentOf(note));
+			// Перемены внутри ноты — ступеньками.
+			if((m_lane == Lane::Volume || (m_lane == Lane::Pan && !note.pan)) && note.HasShifts() && x <= lane.right && NoteX(static_cast<double>(note.start) + note.length) >= lane.left)
+			{
+				const bool volume = m_lane == Lane::Volume;
+				EachShift(note, volume ? CMD_VOLUME8 : CMD_PANNING8, volume ? 256 : 128, [&](double from, double to, int value)
+				{
+					const double shown = volume ? LaneValue(note) * value / 256.0 : value / 256.0;
+					const int x0 = std::max<int>(NoteX(note.start + from), lane.left), x1 = std::min<int>(NoteX(note.start + to), lane.right), top = lane.bottom - static_cast<int>(height * shown);
+					if(x1 <= x0)
+						return;
+					const int base = centred ? middle : static_cast<int>(lane.bottom);
+					dc.FillSolidRect(x0, std::min(top, base), x1 - x0, std::abs(base - top), Mix(c, RGB(26, 28, 33), 22));
+					dc.FillSolidRect(x0, top, x1 - x0, S(2), Mix(c, Back, 70));
+				});
+			}
 			if(x < lane.left - S(10) || x > lane.right)
 				continue;
-			const COLORREF c = NoteSelected(note) ? White : Color(part.InstrumentOf(note));
 			// Стебель и головка: за неё и тянут.
 			const int from = centred ? middle : static_cast<int>(lane.bottom);
 			dc.FillSolidRect(x, std::min(y, from), S(2), std::max(1, std::abs(y - from)), Mix(c, Back, 62));
@@ -2723,6 +2769,8 @@ std::vector<CTimelineWnd::PatternRun> CTimelineWnd::ClipRuns(const Timeline::Dat
 			skip = 0;
 		}
 	}
+	for(auto &run : runs)
+		run.reused = std::count_if(runs.begin(), runs.end(), [&](const auto &r) { return r.pat == run.pat; }) > 1;
 	return runs;
 }
 
@@ -2734,6 +2782,9 @@ std::vector<CTimelineWnd::PatternRun> CTimelineWnd::SongRuns(const std::set<ORDE
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
 	const auto &sequence = sndFile.Order(0);
 	std::vector<PatternRun> runs;
+	std::map<PATTERNINDEX, std::set<ORDERINDEX>> places;
+	for(const auto &row : m_rows)
+		places[sequence[row.order]].insert(row.order);
 	for(size_t i = 0; i < m_rows.size(); i++)
 	{
 		const auto &row = m_rows[i];
@@ -2757,6 +2808,7 @@ std::vector<CTimelineWnd::PatternRun> CTimelineWnd::SongRuns(const std::set<ORDE
 		run.skip = Round(row.row * ticks, 1);
 		run.row = ticks;
 		run.joined = !runs.empty() && runs.back().end == start;
+		run.reused = places[pat].size() > 1;
 		run.mute = sequence.IsMuted(row.order);
 		run.silent = !orders.count(row.order);
 		runs.push_back(run);
@@ -2912,7 +2964,8 @@ void CTimelineWnd::BlocksToTracks(std::set<ORDERINDEX> orders)
 
 
 // Канал паттернов как ноты. Идёт по строкам и ведёт состояние канала, как это делает проигрыватель:
-// смена громкости, панорамы, вибрато и арпеджио под звучащей нотой — связанная нота, слайды — кривая высоты.
+// громкость и панорама под звучащей нотой меняются внутри неё, вибрато и арпеджио — связанная нота, слайды — кривая высоты.
+// Канал идёт одним сегментом; паттерн, который в песне повторяется, — своим, чтобы повторы остались связанными.
 bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<PatternRun> &passes, CHANNELINDEX chn, uint16 track) const
 {
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
@@ -2976,6 +3029,19 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 	State before;
 	std::vector<std::tuple<std::vector<std::tuple<PATTERNINDEX, int32, int32>>, State, uint16>> made;  // повторы остаются связанными
 
+	// Громкость и панорама внутри ноты, время — от начала сегмента.
+	struct Shift
+	{
+		size_t note;
+		int32 time;
+		uint8 volume;
+		int8 pan;
+	};
+	std::vector<Shift> shifts;
+	uint8 heardVolume = 0;  // что звучит у ноты last
+	int8 heardPan = 0;
+	int32 sounded = 0;      // конец последнего паттерна, где у канала было что играть
+
 	std::vector<size_t> endless;  // NNA Continue: звучат, пока не кончатся сами
 	const auto cut = [&](int32 time, Ending ending = Ending::Off)
 	{
@@ -3002,7 +3068,7 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 	};
 	const auto finish = [&](const Pass &pass)
 	{
-		const int32 end = pass.end;
+		const int32 end = std::min(pass.end, sounded);
 		cut(end - origin);
 		for(const size_t i : endless)
 			part.notes[i].length = std::max(int32(1), end - origin - part.notes[i].start);
@@ -3032,6 +3098,39 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 			}
 			for(auto &n : part.notes)
 				n.TidySlides();
+			// Нота берёт самую большую свою громкость, перемены — доли от неё.
+			for(size_t i = 0; i < shifts.size();)
+			{
+				size_t to = i;
+				auto &n = part.notes[shifts[i].note];
+				const uint8 volume = n.volume;
+				const int8 pan = n.pan;
+				bool panned = false;
+				for(; to < shifts.size() && shifts[to].note == shifts[i].note; to++)
+				{
+					n.volume = std::max(n.volume, shifts[to].volume);
+					panned |= shifts[to].pan != pan;
+				}
+				const auto share = [&](uint8 v) { return static_cast<uint16>(n.volume ? (v * 256 + n.volume / 2) / n.volume : 256); };
+				const auto side = [](int p) { return static_cast<uint16>(std::min(128 + p * 2, 255)); };
+				if(volume != n.volume)
+					n.commands.push_back({Timeline::Command::Setup, CMD_VOLUME8, share(volume)});
+				if(panned && pan)
+					n.commands.push_back({0, CMD_PANNING8, side(pan)});
+				if(panned)
+					n.pan = 0;
+				uint8 lastVolume = volume;
+				int8 lastPan = pan;
+				for(; i < to; i++)
+				{
+					const int32 time = shifts[i].time - n.start;
+					if(std::exchange(lastVolume, shifts[i].volume) != shifts[i].volume)
+						n.commands.push_back({time, CMD_VOLUME8, share(shifts[i].volume)});
+					if(std::exchange(lastPan, shifts[i].pan) != shifts[i].pan)
+						n.commands.push_back({time, CMD_PANNING8, side(shifts[i].pan)});
+				}
+				std::stable_sort(n.commands.begin(), n.commands.end(), [](const auto &a, const auto &b) { return a.time < b.time; });
+			}
 			// Самый частый инструмент — инструмент сегмента, остальные ноты хранят свой.
 			std::map<uint16, int> uses;
 			for(const auto &n : part.notes)
@@ -3071,18 +3170,22 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 		const Pass &pass = passes[p];
 		const auto &pattern = sndFile.Patterns[pass.pat];
 		const double row = pass.row;
-		// Нота тянется через границу — сегмент продолжается, иначе начинается новый.
-		if(p == 0 || !pass.joined || last < 0 || pass.mute != passes[p - 1].mute || pass.silent != passes[p - 1].silent || restarts(pass))
+		// Повторяющийся паттерн — отдельный сегмент, если через его границу не тянется нота. Остальные идут подряд одним.
+		const bool apart = p > 0 && (pass.reused || passes[p - 1].reused) && (last < 0 || restarts(pass));
+		if(p == 0 || !pass.joined || part.notes.empty() || pass.mute != passes[p - 1].mute || pass.silent != passes[p - 1].silent || apart)
 		{
 			if(p > 0)
 				finish(passes[p - 1]);
 			part = {};
 			key.clear();
+			shifts.clear();
 			origin = pass.start;
 			last = tail = -1;
 			before = state;
 		}
 		key.emplace_back(pass.pat, pass.skip, pass.end - pass.start);
+		const size_t had = part.notes.size();
+		const bool held = last >= 0;
 
 		for(ROWINDEX r = pass.first; r < pass.last; r++)
 		{
@@ -3288,10 +3391,11 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 			if(m.note >= NOTE_MIN_SPECIAL && !m.IsNote() && heard)
 				cut(when, m.note == NOTE_NOTECUT ? Ending::Cut : m.note == NOTE_FADE ? Ending::Fade : Ending::Off);
 
+			const auto loudness = [&]() { return static_cast<uint8>(std::clamp(state.volume * state.channelVolume * Timeline::MaxVolume / (startVolume * 256), 0, static_cast<int>(Timeline::MaxVolume))); };
 			// Что должно звучать с этого места.
 			const auto apply = [&](Timeline::Note &note)
 			{
-				note.volume = static_cast<uint8>(std::clamp(state.volume * state.channelVolume * Timeline::MaxVolume / (startVolume * 256), 0, static_cast<int>(Timeline::MaxVolume)));
+				note.volume = loudness();
 				note.pan = static_cast<int8>(state.pan);
 				note.vibrato = static_cast<uint16>(vibratoSpeed ? vibrato : 0);
 				note.vibratoSpeed = note.vibrato ? static_cast<uint8>(std::clamp(vibratoSpeed * ticksPerSecond / 64 * 10, 1.0, 255.0)) : Timeline::Note{}.vibratoSpeed;
@@ -3306,9 +3410,13 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				{
 					auto &note = part.notes[last];
 					apply(note);
+					shifts.erase(std::remove_if(shifts.begin(), shifts.end(), [&](const auto &s) { return s.note == static_cast<size_t>(last); }), shifts.end());
+					heardVolume = note.volume;
+					heardPan = note.pan;
 					return;
 				}
 				cut(time);
+				const bool centred = heardPan != 0;
 				Timeline::Note note;
 				note.start = time;
 				note.note = key;
@@ -3317,14 +3425,26 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				note.glide = 0;
 				apply(note);
 				setup(note);
-				if(!note.pan && part.notes[last].pan)
+				if(!note.pan && centred)
 					note.commands.push_back({0, CMD_PANNING8, 128});
 				pitch = offset;
 				if(pitch != 0)
 					note.bend.push_back({0, static_cast<float>(pitch), 0.0f});
 				tail = -1;
+				heardVolume = note.volume;
+				heardPan = note.pan;
 				last = static_cast<int>(part.notes.size());
 				part.notes.push_back(std::move(note));
+			};
+			const auto shift = [&](int32 time, const Timeline::Note &wanted)
+			{
+				if(wanted.volume == heardVolume && wanted.pan == heardPan)
+					return;
+				if(static_cast<size_t>(std::count_if(shifts.begin(), shifts.end(), [&](const auto &s) { return s.note == static_cast<size_t>(last); })) >= Timeline::MaxCommands / 3)
+					return continueNote(time, part.notes[last].note, pitch);
+				heardVolume = wanted.volume;
+				heardPan = wanted.pan;
+				shifts.push_back({static_cast<size_t>(last), time, heardVolume, heardPan});
 			};
 			if(isNote && state.instr && !slides)
 			{
@@ -3339,6 +3459,8 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 					note.commands.push_back({Timeline::Command::Setup, CMD_OFFSET, static_cast<uint16>(offset)});
 				pitch = target = 0;
 				tail = -1;
+				heardVolume = note.volume;
+				heardPan = note.pan;
 				last = static_cast<int>(part.notes.size());
 				part.notes.push_back(std::move(note));
 			} else if(slides)
@@ -3351,8 +3473,27 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 			{
 				Timeline::Note wanted = part.notes[last];
 				apply(wanted);
-				if(!(wanted == part.notes[last]))
-					continueNote(now, part.notes[last].note, pitch);
+				auto &note = part.notes[last];
+				if(note.start >= now)
+				{
+					continueNote(now, note.note, pitch);
+				} else
+				{
+					// Вибрато, которое началось позже ноты, — её же, с задержкой.
+					if(!note.vibrato && wanted.vibrato)
+					{
+						note.vibrato = wanted.vibrato;
+						note.vibratoSpeed = wanted.vibratoSpeed;
+						note.vibratoDelay = wanted.vibratoDelay = now - note.start;
+					}
+					auto same = wanted;
+					same.volume = note.volume;
+					same.pan = note.pan;
+					if(same == note)
+						shift(now, wanted);
+					else
+						continueNote(now, note.note, pitch);
+				}
 			}
 
 			if(last >= 0)
@@ -3418,18 +3559,22 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 			}
 			if(volumeSlide)
 			{
-				// Внутри строки — одной ступенькой посередине, дальше уже новая громкость.
-				const int after = std::clamp(state.volume + static_cast<int>(volumeSlide * (speed - 1)), 0, 256);
-				if(last >= 0 && after != state.volume && next - now > 2)
+				// По ступеньке на тик, на первом тике громкость стоит.
+				for(uint32 tick = 1; tick < state.speed; tick++)
 				{
-					state.volume = (state.volume + after) / 2;
-					const double here = part.notes[last].BendAt((now + next) / 2 - part.notes[last].start), finalPitch = pitch;
-					if(here == finalPitch)
-						continueNote((now + next) / 2, part.notes[last].note, pitch);
+					state.volume = std::clamp(state.volume + volumeSlide, 0, 256);
+					const int32 time = at(r + tick / speed);
+					if(last < 0 || time >= next || time <= part.notes[last].start)
+						continue;
+					Timeline::Note wanted = part.notes[last];
+					wanted.pan = heardPan;
+					wanted.volume = loudness();
+					shift(time, wanted);
 				}
-				state.volume = after;
 			}
 		}
+		if(held || part.notes.size() > had)
+			sounded = pass.end;
 	}
 	if(!passes.empty())
 		finish(passes.back());

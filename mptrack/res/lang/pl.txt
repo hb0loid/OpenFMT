@@ -8332,3 +8332,7 @@ Paste Pitch Curve
 	Wklej krzywą wysokości
 Some instruments have no sound. Choose a sound bank (.sf2, .dls) in File > Import MIDI Library and open the file again.
 	Niektóre instrumenty nie mają dźwięku. Wybierz bank brzmień (.sf2, .dls) w menu „Plik > Importuj bibliotekę MIDI” i otwórz plik ponownie.
+Split at Volume Changes
+	Podziel przy zmianach głośności
+Clear Volume and Pan Changes
+	Usuń zmiany głośności i panoramy

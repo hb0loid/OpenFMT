@@ -530,6 +530,9 @@ void CTimelineWnd::AppendNoteTools(CMenu &menu)
 	change.AppendMenu(MF_STRING, 26, _T("Split into &2"));
 	change.AppendMenu(MF_STRING, 27, _T("Split into &3"));
 	change.AppendMenu(MF_STRING, 28, _T("Split into &4"));
+	const UINT shifts = std::any_of(m_notes.begin(), m_notes.end(), [](const auto &n) { return n.HasShifts(); }) ? 0 : MF_GRAYED;
+	change.AppendMenu(MF_STRING | shifts, 29, _T("Split at &Volume Changes"));
+	change.AppendMenu(MF_STRING | shifts, 30, _T("&Clear Volume and Pan Changes"));
 	menu.AppendMenu(MF_POPUP | (IsDrums() ? MF_GRAYED : some), reinterpret_cast<UINT_PTR>(chords.Detach()), _T("Add C&hord"));
 	menu.AppendMenu(MF_POPUP | some, reinterpret_cast<UINT_PTR>(change.Detach()), _T("Ch&ange"));
 }
@@ -606,19 +609,32 @@ void CTimelineWnd::NoteTool(int command)
 	case 26:
 	case 27:
 	case 28:
+	case 29:
 		{
-			const int32 count = command - 24;
+			const bool shifts = command == 29;
 			std::vector<Timeline::Note> pieces;
 			for(const auto &n : result)
 			{
-				if(n.length < count)
+				std::vector<int32> cuts{0};
+				if(shifts)
+				{
+					for(const auto &c : n.commands)
+						if(c.IsShift() && c.time > cuts.back() && c.time < n.length)
+							cuts.push_back(c.time);
+				} else if(const int32 count = command - 24; n.length >= count)
+				{
+					for(int32 i = 1; i < count; i++)
+						cuts.push_back(static_cast<int32>(static_cast<int64>(n.length) * i / count));
+				}
+				if(cuts.size() < 2)
 				{
 					pieces.push_back(n);
 					continue;
 				}
-				for(int32 i = 0; i < count; i++)
+				cuts.push_back(n.length);
+				for(size_t i = 0; i + 1 < cuts.size(); i++)
 				{
-					const int32 from = static_cast<int32>(static_cast<int64>(n.length) * i / count), to = static_cast<int32>(static_cast<int64>(n.length) * (i + 1) / count);
+					const int32 from = cuts[i], to = cuts[i + 1];
 					auto piece = n;
 					piece.start += from;
 					piece.length = to - from;
@@ -631,7 +647,20 @@ void CTimelineWnd::NoteTool(int command)
 						if(command.time >= to || (command.time < from && command.command == CMD_FM_KEYOFF))
 							continue;
 						command.time = command.time <= from && command.command != CMD_FM_KEYOFF ? Timeline::Command::Setup : command.time - from;
+						if(shifts && command.command == CMD_VOLUME8)
+						{
+							piece.volume = static_cast<uint8>((n.volume * std::min<int>(command.param, 256) + 128) / 256);
+							continue;
+						}
+						if(shifts && command.command == CMD_PANNING8 && !n.pan)
+							piece.pan = static_cast<int8>(std::clamp((command.param + 1) / 2 - 64, -64, 64));
 						piece.commands.push_back(command);
+					}
+					if(shifts && i > 0)
+					{
+						// Звук не прерывается: куски связаны.
+						piece.slide = Timeline::Slide::Legato;
+						piece.glide = 0;
 					}
 					// Каждому куску — своя часть кривой высоты.
 					piece.bend = n.CutBend(from, to);
@@ -640,6 +669,10 @@ void CTimelineWnd::NoteTool(int command)
 			}
 			result = std::move(pieces);
 		}
+		break;
+	case 30:
+		for(auto &n : result)
+			n.commands.erase(std::remove_if(n.commands.begin(), n.commands.end(), [](const auto &c) { return c.IsShift(); }), n.commands.end());
 		break;
 	default:
 		if(command < 100 || command >= 100 + static_cast<int>(std::size(Chords)) || IsDrums())

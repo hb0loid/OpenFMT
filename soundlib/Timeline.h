@@ -84,6 +84,7 @@ struct Command
 	int32 time = Setup;  // тики от начала ноты
 	uint8 command = 0;   // EffectCommand
 	uint16 param = 0;
+	bool IsShift() const;  // громкость или панорама внутри ноты
 
 	// Настройка голоса, пока он ещё не зазвучал. Нота, которая продолжает звук прошлой, её не повторяет.
 	static constexpr int32 Setup = -1;
@@ -108,7 +109,7 @@ struct Note
 	Ending ending = Ending::Off;
 	uint8 line = 0;                          // голос внутри партии: слайд и легато идут от прошлой ноты того же голоса; 0 — любого
 	std::vector<Bend> bend;
-	std::vector<Command> commands;           // по времени; CMD_VOLUME — громкость канала при полной громкости ноты вместо громкости сэмпла
+	std::vector<Command> commands;           // по времени; CMD_VOLUME8 — доля громкости ноты с этого места, 256 — вся; CMD_VOLUME — громкость канала при полной громкости ноты вместо громкости сэмпла
 
 	bool operator==(const Note &o) const
 	{
@@ -129,6 +130,7 @@ struct Note
 	// Слайд из паттерна, прерывистый из-за строк, — в одну линию.
 	void TidySlides();
 	// Точки дальше конца ноты ведут высоту её затухания.
+	bool HasShifts() const { return std::any_of(commands.begin(), commands.end(), [](const Command &c) { return c.IsShift(); }); }
 	bool HasTail() const { return !bend.empty() && bend.back().time > length; }
 	int32 PitchEnd() const { return HasTail() ? bend.back().time : length; }
 	std::vector<Bend> CutBend(int32 from, int32 to) const;  // кусок кривой, время — от его начала
@@ -533,6 +535,7 @@ struct Voice
 	uint8 base = 0;       // нота, на которой начался звук
 	float from = 0.0f;    // откуда едет, полутоны от expression.note
 	int level = 256;      // громкость канала при полной громкости ноты
+	int share = 256;      // CMD_VOLUME8: какая доля громкости ноты звучит сейчас
 	double phase = 0;     // вибрато, периоды
 	uint32 ticks = 0;
 	int32 bent = -1;      // последнее значение колеса у плагина

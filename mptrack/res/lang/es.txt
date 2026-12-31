@@ -8326,3 +8326,7 @@ Paste Pitch Curve
 	Pegar la curva de tono
 Some instruments have no sound. Choose a sound bank (.sf2, .dls) in File > Import MIDI Library and open the file again.
 	Algunos instrumentos no tienen sonido. Elija un banco de sonidos (.sf2, .dls) en «Archivo > Importar biblioteca MIDI» y vuelva a abrir el archivo.
+Split at Volume Changes
+	Dividir en los cambios de volumen
+Clear Volume and Pan Changes
+	Quitar los cambios de volumen y panorama

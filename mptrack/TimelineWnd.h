@@ -914,6 +914,7 @@ protected:
 		int32 start = 0, end = 0, skip = 0;  // на таймлайне; skip — сколько паттерна осталось слева
 		double row = 0;                      // тиков в строке
 		bool joined = false;                 // продолжает предыдущий
+		bool reused = false;                 // паттерн стоит в песне не один раз
 		bool mute = false;
 		bool silent = false;                 // только ведёт состояние канала
 	};

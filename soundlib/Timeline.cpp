@@ -438,6 +438,9 @@ float Note::BendAt(double time) const
 }
 
 
+bool Command::IsShift() const { return command == CMD_VOLUME8 || (command == CMD_PANNING8 && time >= 0); }
+
+
 void Note::Stretch(double factor)
 {
 	const auto scale = [factor](int32 v) { return static_cast<int32>(std::llround(std::min(v * factor, 2e8))); };
@@ -3101,7 +3104,7 @@ bool CSoundFile::MixTimelineAudio(const std::vector<size_t> &clips, const std::v
 
 
 // Громкость ноты умножает громкость сэмпла по умолчанию.
-static int NoteLevel(int level, uint8 volume) { return level * volume / Timeline::MaxVolume; }
+static int NoteLevel(int level, uint8 volume, int share) { return (level * volume * share / Timeline::MaxVolume + 128) / 256; }
 
 
 // Команда ноты — то же действие, что в паттерне.
@@ -3236,10 +3239,12 @@ void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int fr
 		voice.commands++;
 		if(command.command == CMD_VOLUME)
 			voice.level = std::min<int>(command.param, 256);
+		else if(command.command == CMD_VOLUME8)
+			voice.share = std::min<int>(command.param, 256);
 		else if(command.command == CMD_OFFSET || command.command == CMD_PANNING8)
 			TimelineCommand(chn, channel, command);
 	}
-	chn.nVolume = NoteLevel(voice.level, note.volume);
+	chn.nVolume = NoteLevel(voice.level, note.volume, voice.share);
 	if(note.pan)
 		chn.nPan = 128 + note.pan * 2;
 	chn.nnaChannelAge = 0;
@@ -3270,7 +3275,7 @@ void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int fr
 		{
 			voice.plugin = ins->nMixPlug;
 			voice.midiNote = ins->NoteMap[note.note - NOTE_MIN];
-			plugin->MidiCommand(*ins, voice.midiNote, static_cast<uint16>(note.volume * 256 / Timeline::MaxVolume), channel);
+			plugin->MidiCommand(*ins, voice.midiNote, static_cast<uint16>(note.volume * voice.share / Timeline::MaxVolume), channel);
 		}
 	}
 	m_timelineVoices.push_back(std::move(voice));
@@ -3295,7 +3300,11 @@ bool CSoundFile::TimelineLegato(const Timeline::Clip &clip, size_t index, int fr
 	voice->commands = std::distance(note.commands.begin(), std::find_if(note.commands.begin(), note.commands.end(), [](const auto &c) { return c.time >= 0; }));
 	voice->begin = start;
 	voice->end = end;
-	chn.nVolume = NoteLevel(voice->level, note.volume);
+	voice->share = 256;
+	for(const auto &command : note.commands)
+		if(command.time < 0 && command.command == CMD_VOLUME8)
+			voice->share = std::min<int>(command.param, 256);
+	chn.nVolume = NoteLevel(voice->level, note.volume, voice->share);
 	if(note.pan)
 		chn.nPan = 128 + note.pan * 2;
 	TimelinePluginNote(*voice);
@@ -3487,6 +3496,12 @@ void CSoundFile::UpdateTimelineNote(Timeline::Voice &voice, double now)
 	const double at = std::max(now * Timeline::TicksPerBeat - voice.begin, 0.0);
 	for(; !released && voice.commands < note.commands.size() && note.commands[voice.commands].time <= at + 0.5; voice.commands++)
 	{
+		if(note.commands[voice.commands].command == CMD_VOLUME8)
+		{
+			voice.share = std::min<int>(note.commands[voice.commands].param, 256);
+			chn.nVolume = NoteLevel(voice.level, note.volume, voice.share);
+			continue;
+		}
 		// Возврат в центр уступает панораме, которую ноте задали потом.
 		if(note.commands[voice.commands].command != CMD_PANNING8 || !note.pan)
 			TimelineCommand(chn, voice.channel, note.commands[voice.commands]);
