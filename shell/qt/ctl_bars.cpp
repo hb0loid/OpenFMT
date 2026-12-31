@@ -898,10 +898,14 @@ public:
 		p.fillRect(QRect(0, 0, Size().width(), 1), c.dark ? c.border : c.track);
 		for(int i = 0; i < static_cast<int>(m_parts.size()); i++)
 		{
-			const QRect rect = PartRect(i);
+			QRect rect = PartRect(i);
 			if(rect.width() <= 0)
 				continue;
-			if(m_styles[i] & SBT_OWNERDRAW)
+			// Длинная подсказка слева занимает и пустые ячейки правее
+			const int first = i;
+			while(first == 0 && !m_texts[0].empty() && !(m_styles[0] & SBT_OWNERDRAW) && i + 1 < static_cast<int>(m_parts.size()) && m_texts[i + 1].empty() && !(m_styles[i + 1] & SBT_OWNERDRAW))
+				rect.setRight(std::max(rect.right(), PartRect(++i).right()));
+			if(m_styles[first] & SBT_OWNERDRAW)
 			{
 				DRAWITEMSTRUCT item{};
 				item.itemID = i;
@@ -909,7 +913,7 @@ public:
 				DrawByOwner(win, p, rect, item);
 			} else
 			{
-				std::wstring text = m_texts[i];
+				std::wstring text = m_texts[first];
 				UINT align = DT_LEFT;
 				if(!text.empty() && text[0] == L'\t')
 				{
@@ -951,11 +955,13 @@ private:
 			return FALSE;
 		m_data.resize(m_parts.size());
 		const bool same = m_texts[index] == text && m_styles[index] == style && !(style & SBT_OWNERDRAW);
+		// Подсказка слева заходит на пустые ячейки: меняется больше, чем своя
+		const bool wide = !index || m_texts[index].empty() || !*text;
 		m_texts[index] = text;
 		m_styles[index] = style;
 		m_data[index] = data;
 		if(!same)
-			Refresh(PartRect(index));
+			Refresh(wide ? Rect() : PartRect(index));
 		return TRUE;
 	}
 
