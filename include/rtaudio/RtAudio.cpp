@@ -9157,18 +9157,28 @@ static void rt_pa_set_server_info( pa_context *context, const pa_server_info *in
 
   ss = info->sample_spec;
   paProbeInfo->defaultRate = ss.rate;
-  paProbeInfo->defaultSinkName = info->default_sink_name;
-  paProbeInfo->defaultSourceName = info->default_source_name;
+  paProbeInfo->defaultSinkName = info->default_sink_name ? info->default_sink_name : ""; // OpenMPT
+  paProbeInfo->defaultSourceName = info->default_source_name ? info->default_source_name : ""; // OpenMPT
+}
+
+// OpenMPT: Virtual devices (e.g. those created for screen sharing) may have no description.
+template <typename TInfo>
+static std::string rt_pa_device_name( const TInfo &info )
+{
+  const char *name = info.proplist ? pa_proplist_gets( info.proplist, "device.description" ) : nullptr;
+  if ( !name || !*name ) name = info.description;
+  if ( !name || !*name ) name = info.name;
+  return name;
 }
 
 // Used to get output device information.
 static void rt_pa_set_sink_info( pa_context * /*c*/, const pa_sink_info *i,
                                  int eol, void *userdata )
 {
-  if ( eol ) return;
+  if ( eol || !i || !i->name ) return; // OpenMPT
 
   PaDeviceProbeInfo *paProbeInfo = static_cast<PaDeviceProbeInfo *>( userdata );
-  std::string name = pa_proplist_gets( i->proplist, "device.description" );
+  std::string name = rt_pa_device_name( *i ); // OpenMPT
   paProbeInfo->deviceNames.push_back( name );
   for ( size_t n=0; n<paProbeInfo->rtDeviceList->size(); n++ )
     if ( paProbeInfo->rtDeviceList->at(n).name == name ) return; // we've already probed this one
@@ -9200,8 +9210,9 @@ static void rt_pa_set_source_info_and_quit( pa_context * /*c*/, const pa_source_
     paProbeInfo->paMainLoopApi->quit( paProbeInfo->paMainLoopApi, 0 );
     return;
   }
+  if ( !i || !i->name ) return; // OpenMPT
 
-  std::string name = pa_proplist_gets( i->proplist, "device.description" );
+  std::string name = rt_pa_device_name( *i ); // OpenMPT
   paProbeInfo->deviceNames.push_back( name );
   for ( size_t n=0; n<paProbeInfo->rtDeviceList->size(); n++ ) {
     if ( paProbeInfo->rtDeviceList->at(n).name == name ) {

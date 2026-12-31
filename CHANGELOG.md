@@ -34,6 +34,10 @@
 
 - A preset loaded into an empty slot gets linear volume at once, like a new instrument. Over an existing chip instrument, that instrument's volume setting stays. Instruments saved in .its and .iti keep the setting they were saved with.
 
+### Linux
+
+- OpenFMT no longer crashes on start while the screen is shared with system sound, or with any other virtual sound device that has no description. Such devices are listed under their system name.
+
 ## 2.1 — 2026-12-31
 
 ### Timeline
