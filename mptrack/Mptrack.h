@@ -234,7 +234,7 @@ public:
 	static void ImportMidiConfig(const mpt::PathString &filename, bool hideWarning = false);
 	static void ExportMidiConfig(const mpt::PathString &filename);
 	static void ImportMidiConfig(SettingsContainer &file, const mpt::PathString &path, bool forgetSettings = false);
-	static void ExportMidiConfig(SettingsContainer &file);
+	static void ExportMidiConfig(SettingsContainer &file, bool skipDefaultBank = false);
 	static std::future<std::vector<std::unique_ptr<CDLSBank>>> LoadDefaultDLSBanks();
 	static void SaveDefaultDLSBanks();
 	static void RemoveDLSBank(UINT nBank);

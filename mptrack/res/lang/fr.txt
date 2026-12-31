@@ -8324,3 +8324,5 @@ Copy Pitch Curve
 	Copier la courbe de hauteur
 Paste Pitch Curve
 	Coller la courbe de hauteur
+Some instruments have no sound. Choose a sound bank (.sf2, .dls) in File > Import MIDI Library and open the file again.
+	Certains instruments n’ont pas de son. Choisissez une banque de sons (.sf2, .dls) dans « Fichier > Importer une bibliothèque MIDI » et rouvrez le fichier.

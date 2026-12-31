@@ -1408,6 +1408,18 @@ bool CSoundFile::ReadMID(FileReader &file, ModLoadingFlags loadFlags)
 			}
 		}
 	}
+
+	for(INSTRUMENTINDEX ins = 1; ins <= m_nInstruments; ins++)
+	{
+		if(!Instruments[ins])
+			continue;
+		const auto samples = Instruments[ins]->GetSamples();
+		if(std::none_of(samples.begin(), samples.end(), [this](SAMPLEINDEX smp) { return smp <= GetNumSamples() && Samples[smp].HasSampleData(); }))
+		{
+			AddToLog(LogWarning, U_("Some instruments have no sound. Choose a sound bank (.sf2, .dls) in File > Import MIDI Library and open the file again."));
+			break;
+		}
+	}
 #endif // MODPLUG_TRACKER
 	return true;
 }

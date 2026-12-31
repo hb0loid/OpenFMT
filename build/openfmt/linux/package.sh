@@ -3,6 +3,7 @@
 # Запускать из корня проекта в среде из Containerfile:
 #
 #     podman build -t openfmt-build build/openfmt/linux        (рядом нужны исходники Qt)
+#     sh build/openfmt/linux/soundfont.sh                     (скачивает набор General MIDI)
 #     podman run --rm -v "$PWD:/src" -v "$HOME/out:/out" openfmt-build sh build/openfmt/linux/package.sh /out
 set -e
 out=$(realpath "${1:-.}")
@@ -45,6 +46,12 @@ find "$app/lib/plugins" -name '*.so' -exec patchelf --set-rpath '$ORIGIN/../..' 
 find "$app" -type f \( -name '*.so*' -o -name openfmt \) -exec strip --strip-unneeded {} +
 printf '[Paths]\nPrefix = .\nPlugins = lib/plugins\n' > "$app/qt.conf"
 cp -r packageTemplate/extraKeymaps "$app/"
+# Набор инструментов General MIDI: в Windows он входит в систему, здесь его кладём сами
+bank=bin/shell/soundfont
+sh build/openfmt/linux/soundfont.sh --check
+mkdir "$app/soundfont"
+cp "$bank/GeneralUser-GS.sf2" "$app/soundfont/"
+cp "$bank/LICENSE.txt" "$work/licenses/License.GeneralUser-GS.txt"
 # Плагины для Windows работают через Wine; их хосты собирает Windows (build/openfmt/linux/windows-hosts.sh)
 if [ -d bin/shell/windows ]; then
 	mkdir "$app/windows"

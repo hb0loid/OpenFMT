@@ -132,6 +132,7 @@ SOFTWARE.
 | Qt 6.12.1 (Qt Base: Core, Gui, Widgets), unmodified, statically linked in the Windows version, shared libraries in the Linux version; sources: https://download.qt.io/archive/qt/6.12/6.12.1/submodules/ | GPL 3 / LGPL 3 | COPYING.txt, License.Qt.LGPL-3.0.txt |
 | Code inside Qt: FreeType, HarfBuzz, libpng, PCRE2, zlib and others | see the file | License.Qt-ThirdParty.txt |
 | nanowarp (C++ port, changed) | Apache 2.0 | License.nanowarp.txt |
+| GeneralUser GS 2.0.3 (S. Christian Collins), General MIDI sound bank, Linux version only, unmodified; https://github.com/mrbumpy409/GeneralUser-GS | own permissive license | License.GeneralUser-GS.txt |
 | Rubber Band Library (Particular Programs Ltd.) | GPL 2 or later | License.RubberBand.txt |
 | Signalsmith Stretch | MIT | License.SignalsmithStretch.txt |
 | zlib, minizip | zlib / Info-ZIP | License.zlib.txt, License.minizip.txt |

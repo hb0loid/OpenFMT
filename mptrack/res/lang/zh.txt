@@ -8260,3 +8260,5 @@ Copy Pitch Curve
 	复制音高曲线
 Paste Pitch Curve
 	粘贴音高曲线
+Some instruments have no sound. Choose a sound bank (.sf2, .dls) in File > Import MIDI Library and open the file again.
+	部分乐器没有声音。请在“文件 > 导入 MIDI 音色库”中选择音色库（.sf2、.dls），然后重新打开文件。

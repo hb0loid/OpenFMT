@@ -22,6 +22,7 @@
 #include "Globals.h"
 #include "InputHandler.h"
 #include "Mptrack.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "MIDIMacroDialog.h"
 #include "MIDIMappingDialog.h"
@@ -942,7 +943,7 @@ mpt::ustring CModDoc::GetLogString() const
 	mpt::ustring ret;
 	for(const auto &i : m_Log)
 	{
-		ret += i.message;
+		ret += mpt::ToUnicode(Lang::Tr(mpt::ToCString(i.message)));  // By entry, as the whole text has no translation
 		ret += U_("\r\n");
 	}
 	return ret;

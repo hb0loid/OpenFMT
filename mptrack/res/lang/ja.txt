@@ -8328,3 +8328,5 @@ Copy Pitch Curve
 	音程カーブをコピー
 Paste Pitch Curve
 	音程カーブを貼り付け
+Some instruments have no sound. Choose a sound bank (.sf2, .dls) in File > Import MIDI Library and open the file again.
+	音の出ないインストゥルメントがあります。「ファイル > MIDI ライブラリを読み込む」でサウンドバンク (.sf2, .dls) を選び、ファイルを開き直してください。

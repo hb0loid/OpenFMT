@@ -8355,3 +8355,5 @@ Copy Pitch Curve
 	Tonhöhenkurve kopieren
 Paste Pitch Curve
 	Tonhöhenkurve einfügen
+Some instruments have no sound. Choose a sound bank (.sf2, .dls) in File > Import MIDI Library and open the file again.
+	Einige Instrumente haben keinen Klang. Wählen Sie eine Soundbank (.sf2, .dls) unter „Datei > MIDI-Bibliothek importieren“ und öffnen Sie die Datei erneut.

@@ -479,6 +479,34 @@ void CTrackApp::ImportMidiConfig(SettingsContainer &file, const mpt::PathString 
 }
 
 
+#ifdef __linux__
+// Windows comes with a General MIDI bank, here it is part of the package. A build without it uses the bank of the system.
+static mpt::PathString FindDefaultBank()
+{
+	std::vector<mpt::PathString> paths = {theApp.GetInstallPkgPath() + P_("soundfont/GeneralUser-GS.sf2")};
+	for(const auto &dir : {P_("/usr/share/soundfonts/"), P_("/usr/local/share/soundfonts/"), P_("/usr/share/sounds/sf2/"), P_("/usr/share/sounds/sf3/")})
+	{
+		for(const auto &name : {P_("default.sf2"), P_("default.sf3"), P_("default-GM.sf2"), P_("default-GM.sf3"), P_("FluidR3_GM.sf2"), P_("GeneralUser-GS.sf2")})
+			paths.push_back(dir + name);
+	}
+	for(const auto &path : paths)
+	{
+		if(CDLSBank::IsDLSBank(path))
+			return path;
+	}
+	return {};
+}
+#endif
+
+// Set only if the bank is found anew on every start. Its path is not stored then, as the next version may be in another folder.
+static mpt::PathString s_defaultBank;
+
+static bool IsDefaultBank(const mpt::PathString &filename)
+{
+	return !filename.empty() && filename == s_defaultBank;
+}
+
+
 void CTrackApp::ExportMidiConfig(const mpt::PathString &filename)
 {
 	if(filename.empty())
@@ -487,12 +515,12 @@ void CTrackApp::ExportMidiConfig(const mpt::PathString &filename)
 	ExportMidiConfig(file);
 }
 
-void CTrackApp::ExportMidiConfig(SettingsContainer &file)
+void CTrackApp::ExportMidiConfig(SettingsContainer &file, bool skipDefaultBank)
 {
 	for(uint32 prog = 0; prog < 256; prog++)
 	{
 		const mpt::ustring key = MPT_UFORMAT("{}{}")((prog < 128) ? U_("Midi") : U_("Perc"), prog & 0x7F);
-		if(!midiLibrary[prog])
+		if(!midiLibrary[prog] || (skipDefaultBank && IsDefaultBank(*midiLibrary[prog])))
 		{
 			file.Forget(U_("Midi Library"), key);
 			continue;
@@ -553,6 +581,14 @@ std::future<std::vector<std::unique_ptr<CDLSBank>>> CTrackApp::LoadDefaultDLSBan
 		}
 		RegCloseKey(key);
 	}
+#ifdef __linux__
+	s_defaultBank = FindDefaultBank();
+	if(!s_defaultBank.empty())
+	{
+		ImportMidiConfig(s_defaultBank, true);
+		paths.insert(s_defaultBank);
+	}
+#endif
 
 	if(paths.empty())
 		return {};
@@ -592,7 +628,7 @@ void CTrackApp::SaveDefaultDLSBanks()
 	uint32 nBanks = 0;
 	for(const auto &bank : gpDLSBanks)
 	{
-		if(!bank || bank->GetFileName().empty())
+		if(!bank || bank->GetFileName().empty() || IsDefaultBank(bank->GetFileName()))
 			continue;
 
 		mpt::PathString path = bank->GetFileName();
@@ -1877,7 +1913,7 @@ int CTrackApp::ExitInstanceImpl()
 	// Uninitialize Plugins
 	UninitializeDXPlugins();
 
-	ExportMidiConfig(theApp.GetSettings());
+	ExportMidiConfig(theApp.GetSettings(), true);
 	AddScannedDLSBanks();
 	SaveDefaultDLSBanks();
 	gpDLSBanks.clear();

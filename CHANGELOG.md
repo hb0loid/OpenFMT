@@ -39,6 +39,8 @@
 ### Linux
 
 - OpenFMT no longer crashes on start while the screen is shared with system sound, or with any other virtual sound device that has no description. Such devices are listed under their system name.
+- MIDI files play at once: the package has its own set of General MIDI instruments, GeneralUser GS. In Windows they come from the system, so the sound differs. The set is also in the side panel.
+- If a MIDI file still has instruments without sound, OpenFMT says so and tells where to choose a sound bank.
 
 ## 2.1 — 2026-12-31
 
