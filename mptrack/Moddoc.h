@@ -508,6 +508,9 @@ public:
 	// Сменить закон громкости чипов и пересчитать песню; only — один инструмент, 0 — все
 	void ConvertVolumeLaw(bool toLinear, SAMPLEINDEX only = 0);
 	bool CanConvertVolumeLaw(SAMPLEINDEX sample, bool toLinear) const;
+	// Только что принесённые чипы становятся линейными, если в песне нет чипов с обычной громкостью.
+	void AdoptSampleVolume(SAMPLEINDEX sample);
+	void AdoptInstrumentVolume(INSTRUMENTINDEX instrument);
 	afx_msg void OnConvertToLinearVolume();
 	afx_msg void OnConvertToChipVolume();
 	afx_msg void OnUpdateLinearVolume(CCmdUI *p);

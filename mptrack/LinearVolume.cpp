@@ -23,6 +23,7 @@
 #include "../soundlib/OFM8.h"
 #include "../soundlib/OPL.h"
 
+#include <set>
 #include <sstream>
 
 
@@ -691,7 +692,32 @@ public:
 	}
 
 	bool IsSwitched(SAMPLEINDEX smp) const { return IsTarget(smp); }
+
+	// Оставить только эти сэмплы
+	void Keep(const std::set<SAMPLEINDEX> &samples)
+	{
+		for(SAMPLEINDEX smp = 1; smp < m_target.size(); smp++)
+			m_target[smp] = m_target[smp] && samples.count(smp);
+	}
 };
+
+
+// Ноты песни написаны не для этих инструментов, поэтому пересчитывается только сам инструмент:
+// громкость по умолчанию, огибающая и затухание.
+void AdoptLinear(CSoundFile &song, const std::set<SAMPLEINDEX> &added, INSTRUMENTINDEX instrument)
+{
+	if(song.GetType() != MOD_TYPE_MPT)
+		return;
+	for(SAMPLEINDEX smp = 1; smp <= song.GetNumSamples(); smp++)
+		if(!added.count(smp) && IsChip(song.GetSample(smp)) && !IsLinear(song.GetSample(smp)))
+			return;
+	Recalculation work(song, true, 0);
+	work.Keep(added);
+	CriticalSection cs;
+	if(instrument && work.HasShapes(instrument))
+		work.ApplyInstrument(instrument);
+	work.ApplySamples();
+}
 
 }  // namespace
 
@@ -733,6 +759,16 @@ bool CModDoc::CanConvertVolumeLaw(SAMPLEINDEX sample, bool toLinear) const
 		if(std::any_of(part.notes.begin(), part.notes.end(), [&](const auto &note) { return has(part.InstrumentOf(note)); }))
 			return true;
 	return false;
+}
+
+
+void CModDoc::AdoptSampleVolume(SAMPLEINDEX sample) { AdoptLinear(m_SndFile, {sample}, 0); }
+
+
+void CModDoc::AdoptInstrumentVolume(INSTRUMENTINDEX instrument)
+{
+	if(instrument && instrument <= m_SndFile.GetNumInstruments() && m_SndFile.Instruments[instrument])
+		AdoptLinear(m_SndFile, m_SndFile.Instruments[instrument]->GetSamples(), instrument);
 }
 
 

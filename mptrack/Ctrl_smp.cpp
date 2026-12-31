@@ -1064,6 +1064,7 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 		bOk = true;
 	} else if(types[OpenSampleKnown])
 	{
+		const bool adopt = m_sndFile.PresetLinearVolume(m_nSample);  // поверх чипа с обычной громкостью стоят ноты, написанные для неё
 		bOk = m_sndFile.ReadSampleFromFile(m_nSample, file, TrackerSettings::Instance().m_MayNormalizeSamplesOnLoad);
 
 		// Файл инструмента: берём сэмпл, который у него звучит на до пятой октавы, а если там пусто — первый со звуком
@@ -1073,6 +1074,8 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 				bOk = m_sndFile.ReadSampleFromSong(m_nSample, *song, InstrumentFiles::MainSample(*song, 1));
 			file.Rewind();
 		}
+		if(bOk && adopt)
+			m_modDoc.AdoptSampleVolume(m_nSample);
 
 		if(!bOk)
 		{
@@ -1146,8 +1149,11 @@ bool CCtrlSamples::OpenSample(const CSoundFile &sndFile, SAMPLEINDEX nSample)
 
 	PrepareUndo("Replace", sundo_replace);
 	const auto parentIns = m_modDoc.GetParentInstrumentWithSameName(m_nSample);
+	const bool adopt = m_sndFile.PresetLinearVolume(m_nSample);
 	if(m_sndFile.ReadSampleFromSong(m_nSample, sndFile, nSample))
 	{
+		if(adopt)
+			m_modDoc.AdoptSampleVolume(m_nSample);
 		SetModified(SampleHint().Info().Data().Names(), true, false);
 		if(parentIns <= m_sndFile.GetNumInstruments())
 		{

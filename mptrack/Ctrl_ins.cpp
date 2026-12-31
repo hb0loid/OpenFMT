@@ -801,6 +801,7 @@ bool CCtrlInstruments::OpenInstrument(const mpt::PathString &fileName, bool allo
 		PrepareUndo("Replace Instrument");
 		if (m_sndFile.ReadInstrumentFromFile(m_nInstrument, file, TrackerSettings::Instance().m_MayNormalizeSamplesOnLoad))
 		{
+			m_modDoc.AdoptInstrumentVolume(m_nInstrument);
 			ok = true;
 		} else if(allowRaw && !(inTree = CMainFrame::GetMainFrame()->SetTreeSoundfile(file)))
 		{
@@ -891,7 +892,8 @@ bool CCtrlInstruments::OpenInstrument(const CSoundFile &sndFile, INSTRUMENTINDEX
 		first = true;
 	}
 	PrepareUndo("Replace Instrument");
-	m_sndFile.ReadInstrumentFromSong(m_nInstrument, sndFile, nInstr);
+	if(m_sndFile.ReadInstrumentFromSong(m_nInstrument, sndFile, nInstr))
+		m_modDoc.AdoptInstrumentVolume(m_nInstrument);
 
 	cs.Leave();
 

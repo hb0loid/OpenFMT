@@ -3197,7 +3197,10 @@ bool CModTree::CanDrop(HTREEITEM hItem, bool doDrop)
 				} else
 				{
 					// Load sample into other module
+					const bool adopt = sndFile->PresetLinearVolume(static_cast<SAMPLEINDEX>(modItemDropID));
 					sndFile->ReadSampleFromSong(static_cast<SAMPLEINDEX>(modItemDropID), infoDrag->modDoc.GetSoundFile(), static_cast<SAMPLEINDEX>(modItemDragID));
+					if(adopt)
+						modDoc->AdoptSampleVolume(static_cast<SAMPLEINDEX>(modItemDropID));
 				}
 				modDoc->UpdateAllViews(nullptr, SampleHint().Info().Data().Names());
 				modDoc->UpdateAllViews(nullptr, PatternHint().Data());
@@ -3232,6 +3235,7 @@ bool CModTree::CanDrop(HTREEITEM hItem, bool doDrop)
 					// Load instrument into other module
 					if(sndFile->ReadInstrumentFromSong(static_cast<INSTRUMENTINDEX>(modItemDropID), infoDrag->modDoc.GetSoundFile(), static_cast<INSTRUMENTINDEX>(modItemDragID)))
 					{
+						modDoc->AdoptInstrumentVolume(static_cast<INSTRUMENTINDEX>(modItemDropID));
 						if(sndFile->Instruments[modItemDropID] && sndFile->Instruments[modItemDropID]->pTuning)
 							modDoc->UpdateAllViews(nullptr, GeneralHint().Tunings());
 					}

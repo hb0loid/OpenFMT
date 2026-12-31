@@ -6307,6 +6307,9 @@ SAMPLEINDEX CTimelineWnd::LoadSample(CModDoc &doc, const mpt::PathString &path, 
 			sample.Initialize(sndFile.GetType());
 			sndFile.m_szNames[index] = "";
 			sndFile.m_nSamples = count;
+		} else
+		{
+			doc.AdoptSampleVolume(index);
 		}
 	}
 	if(!ok)
@@ -6447,6 +6450,7 @@ LRESULT CTimelineWnd::OnDragonDropping(WPARAM drop, LPARAM lParam)
 			{
 				CriticalSection cs;
 				m_doc.GetSoundFile().ReadInstrumentFromSong(index, *info.sndFile, static_cast<INSTRUMENTINDEX>(info.dropItem));
+				m_doc.AdoptInstrumentVolume(index);
 			}
 			m_doc.UpdateAllViews(nullptr, InstrumentHint(index).Info().Envelope().Names());
 			m_doc.UpdateAllViews(nullptr, SampleHint().Info().Data().Names());
@@ -6471,6 +6475,7 @@ LRESULT CTimelineWnd::OnDragonDropping(WPARAM drop, LPARAM lParam)
 		{
 			CriticalSection cs;
 			sndFile.ReadSampleFromSong(index, *info.sndFile, static_cast<SAMPLEINDEX>(info.dropItem));
+			m_doc.AdoptSampleVolume(index);
 		}
 		m_doc.UpdateAllViews(nullptr, SampleHint(index).Info().Data().Names());
 	}

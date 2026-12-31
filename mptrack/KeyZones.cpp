@@ -1114,6 +1114,8 @@ bool CKeyZonesWnd::Import(const Spot &spot, Fn load)
 		CriticalSection cs;
 		sndFile.m_nInstruments = index;
 		ok = load(sndFile, index) && sndFile.Instruments[index];
+		if(ok)
+			Doc()->AdoptInstrumentVolume(index);
 		std::unique_ptr<ModInstrument> source;
 		if(ok)
 			source = std::make_unique<ModInstrument>(*sndFile.Instruments[index]);
@@ -1757,6 +1759,7 @@ LRESULT CKeyZonesWnd::OnDragonDropping(WPARAM drop, LPARAM lParam)
 		{
 			CriticalSection cs;
 			sndFile.ReadSampleFromSong(index, *info.sndFile, static_cast<SAMPLEINDEX>(info.dropItem));
+			Doc()->AdoptSampleVolume(index);
 		}
 		Doc()->UpdateAllViews(nullptr, SampleHint(index).Info().Data().Names());
 	}
