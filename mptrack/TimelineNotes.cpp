@@ -271,8 +271,6 @@ void CTimelineWnd::LayoutTools()
 		const Slide slide = m_notes.empty() ? m_newSlide : m_notes.front().slide;
 		add(ToolSlide, slides[static_cast<int>(slide)], _T("How the note comes from the previous one: selected notes or new ones (S)"), slide != Slide::None && !IsDrums(), 0, !IsDrums());
 		add(ToolPitch, _T("Pitch Curve"), _T("Draw pitch over the notes: click adds a point, the right button erases (P)"), PitchMode(), 0, !IsDrums());
-		if(PitchMode())
-			add(ToolPitchDraw, _T("Draw"), _T("Draw the pitch of a note by hand, with Shift: a straight line (Shift+P)"), PitchMode() && m_pitchDraw, 0, !IsDrums());
 		add(ToolNote, _T("Note..."), _T("Everything about the selected notes: instrument, pan, vibrato, arpeggio (Enter)"), false, 0, !m_notes.empty());
 		add(ToolGhosts, _T("Other Parts"), _T("Show the notes of other segments playing here (G). Right-click: transparency"), m_ghosts && !IsDrums(), 0, !IsDrums());
 		add(ToolDrums, _T("Drums"), _T("A row for every drum instead of piano keys (D)"), IsDrums());
@@ -363,7 +361,6 @@ bool CTimelineWnd::ClickTool(CPoint point)
 		SetSlide(static_cast<Slide>((static_cast<int>(m_notes.empty() ? m_newSlide : m_notes.front().slide) + 1) % 3));
 		break;
 	case ToolPitch: m_pitchMode = !m_pitchMode; break;
-	case ToolPitchDraw: TogglePitchDraw(); break;
 	case ToolNote: EditNotes(); break;
 	case ToolGhosts: m_ghosts = !m_ghosts; break;
 	case ToolDrums: ToggleDrums(); break;
@@ -1287,7 +1284,7 @@ int CTimelineWnd::BendNoteAt(CPoint point) const
 			break;
 		if(IsHit(n))
 			continue;
-		if(time > static_cast<double>(n.start) + n.length)
+		if(time > static_cast<double>(n.start) + n.PitchEnd())
 			continue;
 		const double d = std::abs(PitchOf(n, SlideFrom(*part, i), time - n.start) - pitch) + (NoteSelected(n) || m_notes.empty() ? 0 : 1000);
 		if(d < distance)
@@ -1317,7 +1314,7 @@ void CTimelineWnd::DragBend(CPoint point)
 	}
 	if(m_bendPoint < 0 || std::abs(point.x - m_dragFrom.x) >= S(3) || std::abs(point.y - m_dragFrom.y) >= S(3))
 	{
-		bend.time = std::clamp(Round(XNote(point.x), Snap()) - before.start, int32(0), before.length);
+		bend.time = std::clamp(Round(XNote(point.x), Snap()) - before.start, int32(0), m_bendPoint >= 0 ? before.length + 16 * static_cast<int32>(Beat) : before.PitchEnd());
 		const double value = YPitch(point.y) - before.note;
 		bend.value = static_cast<float>(std::clamp(free ? std::round(value * 100) / 100 : std::round(value), -static_cast<double>(Timeline::MaxBend), static_cast<double>(Timeline::MaxBend)));
 	}
@@ -1379,7 +1376,7 @@ void CTimelineWnd::MarkPen(const Timeline::Note &note, int32 time)
 
 const Timeline::Note *CTimelineWnd::PenNote() const
 {
-	if(!PitchMode() || m_pitchDraw || m_notes.size() != 1)
+	if(!PitchMode() || m_notes.size() != 1)
 		return nullptr;
 	const auto &n = m_notes.front();
 	return m_penBend >= 0 && n.start == m_penStart && n.note == m_penNote && m_penBend < static_cast<int>(n.bend.size()) && !IsHit(n) ? &n : nullptr;
@@ -1464,60 +1461,6 @@ void CTimelineWnd::ToggleBendPen()
 		n.bend[at].pen = now.HasIn() || now.HasOut() ? Timeline::Pen{} : Timeline::PenOf(n.bend, at, true);
 		n.bend[at].pen.on = true;
 	});
-}
-
-
-void CTimelineWnd::TogglePitchDraw()
-{
-	m_pitchDraw = !m_pitchMode || !m_pitchDraw;
-	m_pitchMode = true;
-	Redraw();
-}
-
-
-// Рисуется высота одной ноты: той, на которой линия началась. Дальше её концов линия не идёт.
-void CTimelineWnd::DrawBend(CPoint point)
-{
-	if(m_bendNote < 0)
-		m_bendNote = BendNoteAt(point);
-	if(m_bendNote < 0)
-		return;
-	const uint16 index = m_before.clips[m_currentBefore].part;
-	const auto &before = m_before.parts[index].notes[m_bendNote];
-	Timeline::Point now;
-	now.time = std::clamp(Round(XNote(point.x), 1) - before.start, int32(0), before.length);
-	const double limit = Timeline::MaxBend;
-	now.value = static_cast<float>(std::clamp(std::round((YPitch(point.y) - before.note) * 100) / 100, -limit, limit));
-	m_bendNow = {now.time, now.value, 0.0f};
-	AddStroke(now);
-
-	// Кривая ноты — тот же граф, только в полутонах и от нуля.
-	Timeline::Part line;
-	if(before.bend.empty() || before.bend.front().time > 0)
-	{
-		line.points.push_back({});
-		line.points.back().smooth = !before.bend.empty() && before.bend.front().smooth;
-	}
-	for(const auto &b : before.bend)
-	{
-		Timeline::Point p;
-		p.time = b.time;
-		p.value = b.value;
-		p.curve = b.curve;
-		p.smooth = b.smooth;
-		p.pen = b.pen;
-		line.points.push_back(p);
-	}
-	Timeline::Note result;
-	Live([&](Timeline::Data &data)
-	{
-		auto &n = data.parts[index].notes[m_bendNote];
-		n.bend.clear();
-		for(const auto &p : DrawnPoints(line, true))
-			n.bend.push_back({p.time, p.value, p.curve, p.smooth, p.pen});
-		result = n;
-	});
-	m_notes.assign(1, result);
 }
 
 
@@ -1869,14 +1812,14 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			const auto &note = part.notes[i];
 			if(IsHit(note) || (note.slide == Slide::None && note.bend.empty() && !note.vibrato && !note.fine))
 				continue;
-			const int x0 = NoteX(note.start), x1 = NoteX(static_cast<double>(note.start) + note.length);
+			const int x0 = NoteX(note.start), x1 = NoteX(static_cast<double>(note.start) + note.PitchEnd());
 			if(x1 < area.left || x0 > area.right)
 				continue;
 			const double from = SlideFrom(part, i);
 			line.clear();
 			for(int x = std::max<int>(x0, area.left - 2); x <= std::min<int>(x1, area.right + 2); x++)
 			{
-				const double time = std::clamp(XNote(x) - note.start, 0.0, static_cast<double>(note.length));
+				const double time = std::clamp(XNote(x) - note.start, 0.0, static_cast<double>(note.PitchEnd()));
 				double pitch = PitchOf(note, from, time);
 				if(note.vibrato && time >= note.vibratoDelay)
 					pitch += std::sin((time - note.vibratoDelay) / Beat * tempoBeat * note.vibratoSpeed / 10.0 * 6.283185307) * note.vibrato / 100.0;
@@ -1998,7 +1941,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	} else if(!m_notes.empty() && lane.Height() > S(40))
 		DrawText(dc, LaneText(m_notes.front()), CRect(left, lane.top + S(22), keys - S(4), lane.top + S(40)), Dim, DT_RIGHT);
 	dc.FillSolidRect(CRect(left, ruler.top, keys, ruler.bottom), Panel);
-	if(m_drag == Drag::Bend || (m_drag == Drag::BendDraw && m_bendNote >= 0))
+	if(m_drag == Drag::Bend)
 	{
 		CString text;
 		text.Format(_T("%+.4g"), m_bendNow.value);
@@ -3026,6 +2969,7 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 	Timeline::Part part;
 	int32 origin = 0;
 	int last = -1;        // звучащая нота
+	int tail = -1;        // отпущенная: слайды ещё ведут её затухание
 	double pitch = 0;     // её отклонение, полутоны
 	double target = 0;    // куда едет портаменто
 	std::vector<std::tuple<PATTERNINDEX, int32, int32>> key;
@@ -3039,6 +2983,7 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 		{
 			part.notes[last].length = std::max(int32(1), time - part.notes[last].start);
 			part.notes[last].ending = ending;
+			tail = ending == Ending::Cut ? -1 : last;
 		}
 		last = -1;
 	};
@@ -3085,6 +3030,8 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				fits = false;
 				return;
 			}
+			for(auto &n : part.notes)
+				n.TidySlides();
 			// Самый частый инструмент — инструмент сегмента, остальные ноты хранят свой.
 			std::map<uint16, int> uses;
 			for(const auto &n : part.notes)
@@ -3132,7 +3079,7 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 			part = {};
 			key.clear();
 			origin = pass.start;
-			last = -1;
+			last = tail = -1;
 			before = state;
 		}
 		key.emplace_back(pass.pat, pass.skip, pass.end - pass.start);
@@ -3375,6 +3322,7 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				pitch = offset;
 				if(pitch != 0)
 					note.bend.push_back({0, static_cast<float>(pitch), 0.0f});
+				tail = -1;
 				last = static_cast<int>(part.notes.size());
 				part.notes.push_back(std::move(note));
 			};
@@ -3390,6 +3338,7 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				if(offset > 0)
 					note.commands.push_back({Timeline::Command::Setup, CMD_OFFSET, static_cast<uint16>(offset)});
 				pitch = target = 0;
+				tail = -1;
 				last = static_cast<int>(part.notes.size());
 				part.notes.push_back(std::move(note));
 			} else if(slides)
@@ -3415,6 +3364,10 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 					if(!holds(c.command) || !isNote || slides)
 						note.commands.push_back({std::max(at(r + c.time / speed) - note.start, int32(0)), c.command, c.param});
 				}
+			}
+			if(const int sliding = last >= 0 ? last : tail; sliding >= 0)
+			{
+				auto &note = part.notes[sliding];
 				const auto bend = [&](int32 time)
 				{
 					if(note.bend.empty() && pitch != 0 && time > note.start)
@@ -3450,15 +3403,16 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				if(to != pitch)
 				{
 					const double part_ = tone && toneSpeed && speed > 1 ? std::min(1.0, std::abs(to - pitch) / (toneSpeed * (speed - 1) / 16.0)) : 1.0;
-					// Первый тик строки слайд стоит. Пока шаг тика мал, на слух это та же прямая, а точек вдвое меньше.
-					const int32 start = std::max(slideFrom, when), from = std::abs(to - pitch) <= speed ? when : start;
-					bend(from);
+					// Первый тик строки слайд стоит, но он и дальше идёт ступеньками по тику: прямая отстоит от них не больше чем на такую ступеньку.
+					const int32 start = std::max(slideFrom, when);
+					bend(when);
 					pitch = to;
 					bend(start + std::max(int32(1), static_cast<int32>(std::lround((next - start) * part_))));
 				}
 				if(noteCut >= 0 && noteCut < 1.0)
 				{
 					cut(at(r + noteCut), Ending::Cut);
+					tail = -1;
 					state.volume = 0;
 				}
 			}

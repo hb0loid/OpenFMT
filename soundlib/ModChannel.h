@@ -240,6 +240,7 @@ struct ModChannel
 	uint8 lastZxxParam;                      // Memory for \xx slides
 	bool isFirstTick : 1;                    // Execute tick-0 effects on this channel? (condition differs between formats due to Pattern Delay commands)
 	bool triggerNote : 1;                    // Trigger note on this tick on this channel if there is one?
+	uint32 timelineRelease = 0;              // Отпущенная нота, чья кривая высоты ещё ведёт этот канал
 	uint32 timelineVoice = 0;                // Нота таймлайна на этом канале
 	uint8 timelineLine = 0;                  // Голос её ноты
 	uint16 timelineTrack = 0;                // Дорожка таймлайна с единицы: живёт, пока звук затихает

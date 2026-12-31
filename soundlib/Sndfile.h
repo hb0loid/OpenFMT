@@ -762,6 +762,7 @@ protected:
 	std::bitset<256> m_timelineMetered;
 	uint32 m_timelineOutputsIn = 0;  // через сколько отсчётов пересчитать
 	std::vector<Timeline::Voice> m_timelineVoices;
+	std::vector<Timeline::Voice> m_timelineReleased;  // отпущены, но кривая высоты идёт дальше
 	std::vector<std::shared_ptr<Timeline::Stretcher>> m_timelineTails;  // голоса ещё затихают из этих буферов
 	double TimelineVoicePlace(const Timeline::Voice &voice) const;
 	std::vector<Timeline::RenderUse> m_timelineRenders;

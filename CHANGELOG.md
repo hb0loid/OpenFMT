@@ -15,6 +15,9 @@
 - Points of graphs and of pitch curves have handles, like the pen in graphics programs. Ctrl+drag pulls them out of a point, dragging a handle shapes the line on both sides, with Ctrl on one side only, with Shift it stays level. Ctrl+click turns a corner into a smooth point and back. A new point on such a line does not change its shape, and cutting a note keeps its pitch curve exactly.
 - Right-click past the points of a graph: fill it, or the selected part, with a sine, triangle, ramp, square, sidechain or random steps, repeated every 4 bars to 1/4 beat; flip it vertically or in time.
 - Several selected points of a graph have a frame: its sides stretch them in time and in height. Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A also work with graphs in the strip below the notes.
+- Freehand drawing of the pitch of notes is removed: pitch curves are made of points and handles.
+- “Split into Tracks” turns a slide written on every other row, or stopping on the first tick of a row, into one even line instead of stairs. “Smooth Pitch Curve” does the same with notes split earlier.
+- A pitch curve may go on after the end of its note: the fading sound keeps sliding. “Split into Tracks” uses this for slides that continue after a note off, points can be dragged there by hand.
 - Several selected notes have a frame: its left and right sides stretch them in time, together with their pitch curves, slides and commands.
 - Shift+drag in the strip below the notes sets a straight line of values: an even crescendo, fade or pan sweep. If some of the notes under it are selected, only they change.
 - The note menu copies the pitch curve of a note and pastes it to all selected notes.

@@ -2831,7 +2831,7 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		StartDrag(Drag::NoteScale, point);
 		return Redraw();
 	}
-	if(PitchMode() && !m_pitchDraw && !hits && !shift && ClickBendPen(point, ctrl))
+	if(PitchMode() && !hits && !shift && ClickBendPen(point, ctrl))
 		return;
 	if(PitchMode() && !hits ? ctrl : shift || (ctrl && index < 0))
 	{
@@ -2846,15 +2846,6 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 	}
 	if(Key(VK_MENU) && !ctrl && !hits && !IsDrums() && !PitchMode())
 		return EnsureFormat() ? StartPaint(point) : void();
-	if(PitchMode() && m_pitchDraw && !hits)
-	{
-		if(!EnsureFormat())
-			return;
-		m_bendNote = -1;
-		m_stroke.clear();
-		StartDrag(Drag::BendDraw, point);
-		return DrawBend(point);
-	}
 	if(PitchMode() && !hits)
 	{
 		const auto [note, bend] = BendPointAt(point);
@@ -3023,9 +3014,6 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		break;
 	case Drag::Bend:
 		DragBend(point);
-		break;
-	case Drag::BendDraw:
-		DrawBend(point);
 		break;
 	case Drag::BendErase:
 		EraseBend(point);
@@ -3668,7 +3656,7 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 		cursor = LaneCursor(point);
 	} else if(PitchMode() && IsNotes() && NoteArea().PtInRect(point))
 	{
-		cursor = !m_pitchDraw && BendPointAt(point).first >= 0 ? IDC_SIZEALL : !m_pitchDraw && BendPenAt(point).first >= 0 ? IDC_HAND : IDC_CROSS;
+		cursor = BendPointAt(point).first >= 0 ? IDC_SIZEALL : BendPenAt(point).first >= 0 ? IDC_HAND : IDC_CROSS;
 	} else if(const int clip = ClipAt(point); clip >= 0)
 	{
 		const CRect r = ClipRect(Data().clips[clip]);
@@ -4360,11 +4348,6 @@ bool CTimelineWnd::OnKey(UINT key)
 		return true;
 	case 'D': ToggleDrums(); return true;
 	case 'P':
-		if(shift && IsNotes() && !IsDrums())
-		{
-			TogglePitchDraw();
-			return true;
-		}
 		(IsGraph() ? m_drawMode : m_pitchMode) ^= true;
 		Redraw();
 		return true;
@@ -4998,7 +4981,7 @@ std::vector<Timeline::Point> CTimelineWnd::DrawnPoints(const Timeline::Part &par
 		p.smooth = !m_strokeStraight;
 	const bool click = drawn.size() < 2;
 	// Почти попал в прежнюю линию — нарисованное начинается прямо с неё, без ступеньки.
-	const auto apart = [&](float a, float b) { return std::abs(DrawY(a) - DrawY(b)) > S(6); };
+	const auto apart = [&](float a, float b) { return std::abs(ExactY(a) - ExactY(b)) > S(6); };
 
 	std::vector<Timeline::Point> result(old.begin(), first);
 	if(first != old.begin() && !result.back().hold && result.back().time < from)
@@ -5073,12 +5056,12 @@ std::vector<Timeline::Point> CTimelineWnd::Simplify(const std::vector<Timeline::
 	{
 		const auto [from, to] = todo.back();
 		todo.pop_back();
-		const double ax = x(line[from]), ay = DrawY(line[from].value), bx = x(line[to]) - ax, by = DrawY(line[to].value) - ay, length = std::hypot(bx, by);
+		const double ax = x(line[from]), ay = ExactY(line[from].value), bx = x(line[to]) - ax, by = ExactY(line[to].value) - ay, length = std::hypot(bx, by);
 		double most = limit;
 		size_t split = 0;
 		for(size_t i = from + 1; i < to; i++)
 		{
-			const double px = x(line[i]) - ax, py = DrawY(line[i].value) - ay, off = length > 0 ? std::abs(px * by - py * bx) / length : std::hypot(px, py);
+			const double px = x(line[i]) - ax, py = ExactY(line[i].value) - ay, off = length > 0 ? std::abs(px * by - py * bx) / length : std::hypot(px, py);
 			if(off > most)
 			{
 				most = off;

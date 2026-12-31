@@ -482,50 +482,57 @@ std::vector<Bend> Note::CutBend(int32 from, int32 to) const
 }
 
 
+void Note::TidySlides()
+{
+	// Слайд стоит на первом тике строки, а в паттерне его часто пишут через строку. Такая полка — след строк, а не мелодия:
+	// она короче обоих соседних подъёмов либо не длиннее их, а сами подъёмы идут в одну сторону и мельче полутона.
+	bool rows = false;
+	for(size_t i = 1; i + 2 < bend.size();)
+	{
+		const auto length = [&](size_t k) { return static_cast<int64>(bend[k + 1].time) - bend[k].time; };
+		const auto rise = [&](size_t k) { return bend[k + 1].value - bend[k].value; };
+		const float before = rise(i - 1), after = rise(i + 1);
+		const int64 shelf = length(i), slides = std::min(length(i - 1), length(i + 1));
+		const bool steady = before * after > 0 && std::max(std::abs(before), std::abs(after)) < 0.75f;
+		if(std::abs(rise(i)) < 0.02f && std::abs(before) >= 0.02f && std::abs(after) >= 0.02f && (shelf * 4 <= slides * 3 || (steady && shelf * 10 <= slides * 11)))
+		{
+			// Линия идёт через середину полки.
+			bend[i].time = static_cast<int32>(bend[i].time + shelf / 2);
+			bend.erase(bend.begin() + i + 1);
+			rows = true;
+		}
+		i++;
+	}
+	if(!rows)
+		return;
+	// Ровный слайд через много строк — одна линия: точки, лежащие почти на ней, не нужны.
+	std::vector<Bend> kept{bend.front()};
+	for(size_t from = 0; from + 1 < bend.size();)
+	{
+		size_t to = from + 1;
+		for(size_t next = to + 1; next < bend.size() && bend[next].time > bend[from].time; to = next++)
+		{
+			bool straight = true;
+			for(size_t k = from + 1; k < next && straight; k++)
+			{
+				const float line = bend[from].value + (bend[next].value - bend[from].value) * (static_cast<float>(bend[k].time - bend[from].time) / (bend[next].time - bend[from].time));
+				const float step = std::min(std::abs(bend[k].value - bend[k - 1].value), std::abs(bend[k + 1].value - bend[k].value));
+				straight = std::abs(line - bend[k].value) <= step * 0.35f + 0.01f;
+			}
+			if(!straight)
+				break;
+		}
+		kept.push_back(bend[to]);
+		from = to;
+	}
+	bend = std::move(kept);
+}
+
+
 void Note::SmoothBend(bool on)
 {
 	if(on)
-	{
-		// Слайд из паттерна стоит на первом тике каждой строки: полка короче обоих соседних подъёмов — след строк, а не мелодия.
-		bool rows = false;
-		for(size_t i = 1; i + 2 < bend.size();)
-		{
-			const auto length = [&](size_t k) { return bend[k + 1].time - bend[k].time; };
-			const auto flat = [&](size_t k) { return std::abs(bend[k + 1].value - bend[k].value) < 0.02f; };
-			if(flat(i) && !flat(i - 1) && !flat(i + 1) && length(i) * 4 <= std::min(length(i - 1), length(i + 1)) * 3)
-			{
-				bend.erase(bend.begin() + i + 1);
-				rows = true;
-			} else
-			{
-				i++;
-			}
-		}
-		// Ровный слайд через много строк — одна линия: точки, лежащие почти на ней, не нужны.
-		if(rows)
-		{
-			std::vector<Bend> kept{bend.front()};
-			for(size_t from = 0; from + 1 < bend.size();)
-			{
-				size_t to = from + 1;
-				for(size_t next = to + 1; next < bend.size() && bend[next].time > bend[from].time; to = next++)
-				{
-					bool straight = true;
-					for(size_t k = from + 1; k < next && straight; k++)
-					{
-						const float line = bend[from].value + (bend[next].value - bend[from].value) * (static_cast<float>(bend[k].time - bend[from].time) / (bend[next].time - bend[from].time));
-						const float step = std::min(std::abs(bend[k].value - bend[k - 1].value), std::abs(bend[k + 1].value - bend[k].value));
-						straight = std::abs(line - bend[k].value) <= step * 0.35f + 0.01f;
-					}
-					if(!straight)
-						break;
-				}
-				kept.push_back(bend[to]);
-				from = to;
-			}
-			bend = std::move(kept);
-		}
-	}
+		TidySlides();
 	for(Bend &b : bend)
 	{
 		b.smooth = on;
@@ -1901,7 +1908,9 @@ void Write(std::ostream &f, const Data &data)
 			{
 				mpt::IO::WriteIntLE<int32>(r, b.time);
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.value}));
-				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.smooth ? std::numeric_limits<float>::quiet_NaN() : b.curve}));
+				// После последней точки линии нет, и её кривизна со знаком «минус» значит: кривая намеренно идёт дальше ноты.
+				const float curve = b.smooth ? std::numeric_limits<float>::quiet_NaN() : b.curve;
+				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{&b == &note.bend.back() ? std::copysign(curve, note.HasTail() ? -1.0f : 1.0f) : curve}));
 			}
 		}
 		uint32 pens = 0;
@@ -2154,6 +2163,7 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 				part.pitch = r.ReadFloatLE();
 			if(part.IsAudio() && r.CanRead(4))
 				part.speed = r.ReadFloatLE();
+			std::vector<size_t> hidden;
 			for(size_t n = 0; n < bends.size(); n++)
 			{
 				if(!r.CanRead(static_cast<size_t>(bends[n]) * 12))
@@ -2166,6 +2176,8 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 					b.value = r.ReadFloatLE();
 					b.curve = r.ReadFloatLE();
 					b.smooth = std::isnan(b.curve);
+					if(&b == &bend.back() && b.time > part.notes[n].length && !std::signbit(b.curve))
+						hidden.push_back(n);
 					if(b.smooth)
 						b.curve = 0.0f;
 				}
@@ -2210,6 +2222,9 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 				if(n < part.notes.size() && at < part.notes[n].bend.size())
 					part.notes[n].bend[at].pen = pen;
 			}
+			// Раньше точки за концом ноты не звучали.
+			for(const size_t n : hidden)
+				part.notes[n].bend = part.notes[n].CutBend(0, std::max(part.notes[n].length, int32(1)));
 		}
 		data.parts.push_back(std::move(part));
 	}
@@ -2753,6 +2768,7 @@ void CSoundFile::ProcessTimelineAudio(double now, double next, bool jumped)
 				chn.nPan = 128;
 				chn.position = SamplePosition::FromDouble(position);
 				chn.nnaChannelAge = 0;
+				chn.timelineRelease = 0;
 				chn.timelineVoice = v.id;
 				chn.timelineTrack = static_cast<uint16>(clip.track + 1);
 			}
@@ -3231,6 +3247,7 @@ void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int fr
 	voice.end = end;
 	if(!++m_timelineVoiceId)
 		m_timelineVoiceId = 1;
+	chn.timelineRelease = 0;
 	voice.id = chn.timelineVoice = m_timelineVoiceId;
 	chn.timelineTrack = static_cast<uint16>(clip.track + 1);
 	chn.timelineLine = note.line;
@@ -3463,11 +3480,12 @@ void CSoundFile::TimelinePluginNote(Timeline::Voice &voice)
 void CSoundFile::UpdateTimelineNote(Timeline::Voice &voice, double now)
 {
 	ModChannel &chn = m_PlayState.Chn[voice.channel];
-	if(chn.timelineVoice != voice.id)
+	const bool released = voice.id && chn.timelineRelease == voice.id;
+	if(chn.timelineVoice != voice.id && !released)
 		return;
 	const auto &note = voice.expression;
 	const double at = std::max(now * Timeline::TicksPerBeat - voice.begin, 0.0);
-	for(; voice.commands < note.commands.size() && note.commands[voice.commands].time <= at + 0.5; voice.commands++)
+	for(; !released && voice.commands < note.commands.size() && note.commands[voice.commands].time <= at + 0.5; voice.commands++)
 	{
 		// Возврат в центр уступает панораме, которую ноте задали потом.
 		if(note.commands[voice.commands].command != CMD_PANNING8 || !note.pan)
@@ -3565,6 +3583,7 @@ void CSoundFile::StopTimelineNotes()
 	for(const auto &voice : m_timelineVoices)
 		TimelineNoteOff(voice);
 	m_timelineVoices.clear();
+	m_timelineReleased.clear();
 	m_timelineExpected = -1.0;
 }
 
@@ -4651,13 +4670,24 @@ void CSoundFile::ProcessTimelineNotes(double now, double next, bool jumped)
 	{
 		if(!m_timelineVoices[i].audio && (m_timelineVoices[i].end < next - epsilon || !m_timeline.IsAudible(m_timelineVoices[i].track) || muted(m_timelineVoices[i])))
 		{
-			TimelineNoteOff(m_timelineVoices[i]);
+			const auto &voice = m_timelineVoices[i];
+			// Слайд идёт и после отпускания: хвост звука едет по кривой дальше. Нота, обрезанная краем сегмента, — нет.
+			const bool tail = !jumped && voice.end < next - epsilon && voice.expression.HasTail() && voice.expression.ending != Timeline::Ending::Cut
+				&& voice.end * beat + 1 >= voice.begin + voice.expression.length && m_PlayState.Chn[voice.channel].timelineVoice == voice.id;
+			TimelineNoteOff(voice);
+			if(tail)
+			{
+				m_PlayState.Chn[voice.channel].timelineRelease = voice.id;
+				m_timelineReleased.push_back(voice);
+			}
 			m_timelineVoices.erase(m_timelineVoices.begin() + i);
 		} else
 		{
 			i++;
 		}
 	}
+	if(jumped)
+		m_timelineReleased.clear();
 	for(const Start &s : starts)
 	{
 		if(s.start < from - margin)
@@ -4668,6 +4698,17 @@ void CSoundFile::ProcessTimelineNotes(double now, double next, bool jumped)
 	for(auto &voice : m_timelineVoices)
 		if(!voice.audio)
 			UpdateTimelineNote(voice, now);
+	m_timelineReleased.erase(std::remove_if(m_timelineReleased.begin(), m_timelineReleased.end(), [&](auto &voice)
+	{
+		const ModChannel &chn = m_PlayState.Chn[voice.channel];
+		if(chn.timelineRelease != voice.id || (!chn.nLength && !voice.plugin))
+			return true;
+		// Колесо высоты у плагина общее: живым нотам оно нужнее.
+		if(voice.plugin && std::any_of(m_timelineVoices.begin(), m_timelineVoices.end(), [&](const auto &v) { return v.plugin == voice.plugin; }))
+			return true;
+		UpdateTimelineNote(voice, now);
+		return from > voice.begin + voice.expression.PitchEnd();
+	}), m_timelineReleased.end());
 }
 
 

@@ -897,6 +897,7 @@ bool CSoundFile::Destroy()
 	Patterns.DestroyPatterns();
 	m_timeline = {};
 	m_timelineVoices.clear();
+	m_timelineReleased.clear();
 	m_timelineGains.clear();
 	m_timelineBent = {};
 	m_timelineTails.clear();

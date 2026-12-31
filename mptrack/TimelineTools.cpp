@@ -288,7 +288,6 @@ void CTimelineWnd::AutoScroll()
 	case Drag::PointMove:
 	case Drag::PointSelect:
 	case Drag::PointDraw:
-	case Drag::BendDraw:
 	case Drag::SeekNote:
 		editor = true;
 		break;

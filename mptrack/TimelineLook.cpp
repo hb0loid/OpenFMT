@@ -334,7 +334,7 @@ bool CTimelineWnd::HasIcon(int tool)
 	{
 	case ToolPlay: case ToolStop: case ToolRecord: case ToolLoop: case ToolFull:
 	case ToolFollow: case ToolRipple: case ToolInstruments: case ToolPatterns: case ToolKeys:
-	case ToolSlide: case ToolPitch: case ToolPitchDraw: case ToolNote: case ToolGhosts: case ToolDrums:
+	case ToolSlide: case ToolPitch: case ToolNote: case ToolGhosts: case ToolDrums:
 		return true;
 	default:
 		return false;
@@ -453,11 +453,6 @@ void CTimelineWnd::DrawIcon(CDC &dc, const Tool &tool) const
 		curve({at(-7, 5), at(0, 6), at(-1, -6), at(7, -5)});
 		dot(brush, -7, 5, 2.4);
 		dot(brush, 7, -5, 2.4);
-		break;
-	case ToolPitchDraw:
-		shape(brush, {at(-7, 7), at(-6, 3), at(-3, 6)});
-		shape(brush, {at(-5, 2), at(3, -6), at(6, -3), at(-2, 5)});
-		shape(brush, {at(4, -7), at(5, -8), at(8, -5), at(7, -4)});
 		break;
 	case ToolNote:
 		// Свойства: три ползунка.
@@ -607,7 +602,7 @@ CString CTimelineWnd::HintText() const
 		if(IsGraph())
 			return m_drawMode ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase, past the points: menu.  Ctrl+drag: select.  Ctrl+drag a point: curve handles.");
 		if(PitchMode())
-			return m_pitchDraw ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click over a note: add a point.  Drag: move.  Right button: erase, past the points: menu.  Alt: between semitones.  Ctrl+drag: select notes.  Ctrl+drag a point: curve handles.");
+			return _T("Click over a note: add a point.  Drag: move.  Right button: erase, past the points: menu.  Alt: between semitones.  Ctrl+drag: select notes.  Ctrl+drag a point: curve handles.");
 		if(IsDrums())
 			return _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.");
 		const CString text = Lang::Tr(_T("Click: add a note.  Right button: erase.  Shift+drag, Shift+click: select.  Ctrl+drag: copy.  Alt+click: chosen instrument.  Ctrl+right-click: menu."));

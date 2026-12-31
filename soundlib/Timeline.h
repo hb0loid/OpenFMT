@@ -126,6 +126,11 @@ struct Note
 	float BendAt(double time) const;
 	// Плавная кривая или прямые между точками. Плавная теряет короткие полки между строками слайда.
 	void SmoothBend(bool on);
+	// Слайд из паттерна, прерывистый из-за строк, — в одну линию.
+	void TidySlides();
+	// Точки дальше конца ноты ведут высоту её затухания.
+	bool HasTail() const { return !bend.empty() && bend.back().time > length; }
+	int32 PitchEnd() const { return HasTail() ? bend.back().time : length; }
 	std::vector<Bend> CutBend(int32 from, int32 to) const;  // кусок кривой, время — от его начала
 	void Stretch(double factor);                              // всё, что внутри ноты: длина, кривая, команды, переезд
 	bool HasSmoothBend() const { return !bend.empty() && std::all_of(bend.begin(), bend.end(), [](const Bend &b) { return b.smooth && !b.pen.on; }); }
