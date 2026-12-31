@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### Timeline
+
+- The piano roll is hidden by default, the tracks take the whole window. Double-click a segment to open it in the whole window, Esc goes back. To keep the editor under the tracks as before, drag their bottom edge up; dragged all the way down, it hides again. The choice is remembered.
+- Without the editor, the instrument list is to the right of the tracks. Its button hides it.
+- Right-click the button that shows the notes of other segments to choose their transparency.
+
 ### Instruments
 
 - A preset loaded into an empty slot gets linear volume at once, like a new instrument. Over an existing chip instrument, that instrument's volume setting stays. Instruments saved in .its and .iti keep the setting they were saved with.

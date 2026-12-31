@@ -78,6 +78,7 @@ protected:
 	double m_notePxKept = 0;   // масштаб нот, пока в редакторе сэмпл или паттерн
 	bool m_fitEditor = false;  // окно ещё без размера: подогнать, когда появится
 	int m_scrollX = 0, m_scrollY = 0, m_noteScrollX = 0, m_noteScrollY = -1;
+	bool m_editor = false;     // редактор под дорожками; закрыт — только во всё окно
 	int m_split = -1;          // высота верхней части
 	double m_trackHeight = 50, m_keyHeight = 14, m_drumHeight = 20;  // до масштаба экрана
 	int32 m_snap = 0;          // тики; 0 — строка паттерна, 1 — свободно
@@ -358,6 +359,9 @@ protected:
 	int KeyHeight() const { return S(static_cast<int>(std::lround(IsDrums() ? m_drumHeight : m_keyHeight))); }
 	bool Full() const { return m_full && CurrentPart(); }
 	void ShowFull(bool on);
+	bool HasEditor() const { return m_editor || Full(); }
+	void ShowEditor(bool on);
+	bool PaletteAside() const { return m_palette && !HasEditor(); }  // без редактора список инструментов — справа от дорожек
 	void ClickFull();
 	bool HasRows() const { return IsNotes(); }  // есть ли в редакторе что прокручивать вверх и вниз
 	int KeysWidth() const { return S(IsDrums() ? 150 : 60); }
@@ -634,6 +638,7 @@ protected:
 	void StopRecording();
 	void ExtendSong(double beat);
 	void RecordMenu();
+	void GhostMenu();
 	void StepBack();
 	void LengthenChord();
 	void MoveCursor(int32 ticks);

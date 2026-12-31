@@ -230,6 +230,7 @@ void CTimelineWnd::ShowHelp()
 		"Drag the right edge: repeat.  Ctrl+drag an edge: stretch.\n"
 		"S: split at the cursor, with Shift: all tracks.  [ and ]: start or end at the cursor.  Click: move the cursor.\n"
 		"Ctrl+G: group.  Ctrl+U: ungroup.  Double-click a segment: its editor on the whole window, E or Esc: back.\n"
+		"Drag the bottom edge of the tracks up: the editor under them, down: hide it.\n"
 		"U: mute.  Shift+Del: delete and close the gap.  Alt+drag: move what is inside the segment.  Yellow line: volume.  Shift+Left, Shift+Right: previous, next edge.\n"
 		"R: ripple, an edit also moves the following segments of the track.\n"
 		"J: merge the segments into one, audio is glued into a new sample.  Right-click a segment: split by silence or hits, remove unused audio from the song.\n"

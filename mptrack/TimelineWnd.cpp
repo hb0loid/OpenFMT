@@ -139,6 +139,7 @@ int CTimelineWnd::OnCreate(LPCREATESTRUCT cs)
 		SetWindowTheme(m_hWnd, L"DarkMode_Explorer", nullptr);  // полоса прокрутки
 	DragAcceptFiles();
 	m_laneHeight = std::clamp(static_cast<int>(TrackerSettings::Instance().timelineLaneHeight), 24, 2000);
+	m_editor = TrackerSettings::Instance().timelineEditor;
 	m_search.CreateEx(0, _T("EDIT"), nullptr, WS_CHILD | WS_BORDER | WS_CLIPSIBLINGS | ES_AUTOHSCROLL, CRect(0, 0, 10, 10), this, 0x51);
 	m_search.SetFont(CFont::FromHandle(CMainFrame::GetGUIFont()));
 	m_search.SetCueBanner(Lang::Tr(_T("Search")), TRUE);
@@ -367,17 +368,22 @@ CRect CTimelineWnd::Splitter() const
 	const CRect client = Client();
 	if(Full())
 		return CRect(client.left, Toolbar().bottom, client.right, Toolbar().bottom);
+	if(!m_editor)
+		return CRect(client.left, client.bottom - S(6), client.right, client.bottom);
 	const int top = PatternTrack().bottom, low = top + S(40), high = std::max<int>(low, client.bottom - S(190));
 	const int y = std::clamp(m_split < 0 ? top + std::min(S(50) * 6, static_cast<int>(client.bottom - top) * 2 / 5) : m_split, low, high);
 	return CRect(client.left, y, client.right, y + S(6));
 }
 // Всё, что едет вместе с песней: метки, линейка, паттерны и дорожки во всю ширину окна.
-CRect CTimelineWnd::TracksStrip() const { CRect r = Client(); r.top = Toolbar().bottom; r.bottom = Tracks().bottom; return r; }
+CRect CTimelineWnd::TracksStrip() const { CRect r = Client(); r.right = Marks().right; r.top = Toolbar().bottom; r.bottom = Tracks().bottom; return r; }
 CRect CTimelineWnd::Tracks() const { CRect r = PatternTrack(); r.top = r.bottom; r.bottom = Splitter().top; return r; }
-CRect CTimelineWnd::EditorBar() const { CRect r = Client(); r.top = Splitter().bottom; r.bottom = r.top + S(30); r.left += EditorLeft(); return r; }
+// Пока редактор закрыт, все его части пустые.
+CRect CTimelineWnd::EditorBar() const { CRect r = Client(); if(!HasEditor()) return CRect(r.left, r.bottom, r.left, r.bottom); r.top = Splitter().bottom; r.bottom = r.top + S(30); r.left += EditorLeft(); return r; }
 CRect CTimelineWnd::InstrumentButton() const
 {
 	CRect r = EditorBar();
+	if(!HasEditor())
+		return r;
 	r.DeflateRect(S(6), S(3));
 	r.left += S(32);
 	// В узком окне место у списка забирают кнопки нот справа от него
@@ -385,8 +391,8 @@ CRect CTimelineWnd::InstrumentButton() const
 	r.right = std::min<int>(r.right, r.left + std::clamp(r.Width() - tools, S(70), S(200)));
 	return r;
 }
-CRect CTimelineWnd::NoteRuler() const { CRect r = EditorBar(); r.top = r.bottom; r.bottom = r.top + S(20); r.left += KeysWidth(); return r; }
-CRect CTimelineWnd::VolumeArea() const { CRect r = Client(); r.left += EditorLeft() + KeysWidth(); r.top = std::max<int>(NoteRuler().bottom + S(40), r.bottom - S(m_laneHeight)); return r; }
+CRect CTimelineWnd::NoteRuler() const { CRect r = EditorBar(); if(!HasEditor()) return r; r.top = r.bottom; r.bottom = r.top + S(20); r.left += KeysWidth(); return r; }
+CRect CTimelineWnd::VolumeArea() const { CRect r = Client(); if(!HasEditor()) return EditorBar(); r.left += EditorLeft() + KeysWidth(); r.top = std::max<int>(NoteRuler().bottom + S(40), r.bottom - S(m_laneHeight)); return r; }
 CRect CTimelineWnd::NoteArea() const { CRect r = NoteRuler(); r.top = r.bottom; r.bottom = VolumeArea().top; return r; }
 
 int CTimelineWnd::BeatX(double beat) const { return static_cast<int>(std::clamp(std::floor(beat * m_pxPerBeat) + Ruler().left - m_scrollX, -1e8, 1e8)); }
@@ -2265,6 +2271,8 @@ void CTimelineWnd::DrawTimeGrid(CDC &dc, const CRect &area, int bottom)
 void CTimelineWnd::DrawEditor(CDC &dc)
 {
 	const CRect bar = EditorBar();
+	if(!HasEditor())
+		return;
 	dc.FillSolidRect(bar, Panel);
 	const auto *part = CurrentPart();
 	if(!part)
@@ -2853,7 +2861,10 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		DragZoom(point);
 		break;
 	case Drag::Split:
-		m_split = std::max<int>(0, point.y);
+		// У самого низа редактор прячется, оттуда же его вытягивают обратно.
+		ShowEditor(point.y < Client().bottom - S(95));
+		if(m_editor)
+			m_split = std::max<int>(0, point.y);
 		PlacePalette();
 		Redraw();
 		break;
@@ -3212,6 +3223,8 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 	PreviewOff();
 	if(m_laneDrag)
 		return FinishLane(drag);
+	if(drag == Drag::Split)
+		TrackerSettings::Instance().timelineEditor = m_editor;
 	if(drag == Drag::LaneSplit)
 		TrackerSettings::Instance().timelineLaneHeight = m_laneHeight = LaneHeight();
 	if(drag == Drag::PointDraw)
@@ -3359,8 +3372,8 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 void CTimelineWnd::OnRButtonDown(UINT flags, CPoint point)
 {
 	SetFocus();
-	if(const auto *tool = ToolAt(point); m_drag == Drag::None && tool && tool->id == ToolRecord)
-		return RecordMenu();
+	if(const auto *tool = ToolAt(point); m_drag == Drag::None && tool && (tool->id == ToolRecord || tool->id == ToolGhosts))
+		return tool->id == ToolRecord ? RecordMenu() : GhostMenu();
 	if(m_drag == Drag::None && IsGraph() && GraphArea().PtInRect(point))
 	{
 		StartDrag(Drag::PointErase, point);
@@ -4097,6 +4110,9 @@ bool CTimelineWnd::OnKey(UINT key)
 		}
 		return false;
 	}
+	// Клавиши, которые меняют вид или ноты в редакторе: пока он закрыт, правили бы невидимое.
+	if(!HasEditor() && (key == 'L' || key == 'D' || key == 'P' || key == 'G'))
+		return true;
 	switch(key)
 	{
 	case VK_SPACE: TogglePlay(); return true;

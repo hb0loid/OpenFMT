@@ -246,6 +246,11 @@ void CTimelineWnd::LayoutTools()
 	add(ToolPatterns, _T("Pattern Track"), _T("Off: the song has no patterns, its length follows the segments"), !Free());
 	add(ToolHelp, _T("?"), _T("Mouse and keys"), false, 26);
 
+	if(!HasEditor())
+	{
+		dc.SelectObject(oldFont);
+		return;
+	}
 	if(CurrentPart())
 	{
 		Tool full;
@@ -268,7 +273,7 @@ void CTimelineWnd::LayoutTools()
 		if(PitchMode())
 			add(ToolPitchDraw, _T("Draw"), _T("Draw the pitch of a note by hand, with Shift: a straight line (Shift+P)"), PitchMode() && m_pitchDraw, 0, !IsDrums());
 		add(ToolNote, _T("Note..."), _T("Everything about the selected notes: instrument, pan, vibrato, arpeggio (Enter)"), false, 0, !m_notes.empty());
-		add(ToolGhosts, _T("Other Parts"), _T("Show the notes of other segments playing here (G)"), m_ghosts && !IsDrums(), 0, !IsDrums());
+		add(ToolGhosts, _T("Other Parts"), _T("Show the notes of other segments playing here (G). Right-click: transparency"), m_ghosts && !IsDrums(), 0, !IsDrums());
 		add(ToolDrums, _T("Drums"), _T("A row for every drum instead of piano keys (D)"), IsDrums());
 	}
 	dc.SelectObject(oldFont);
@@ -344,6 +349,7 @@ bool CTimelineWnd::ClickTool(CPoint point)
 	case ToolInstruments:
 		m_palette = !m_palette;
 		PlacePalette();
+		ClampScroll();
 		break;
 	case ToolHelp: ShowHelp(); break;
 	case ToolKeys: SetKeys(!m_keys); break;
@@ -388,6 +394,13 @@ void CTimelineWnd::SetTempo(double bpm)
 CRect CTimelineWnd::Palette() const
 {
 	CRect r = Client();
+	if(!HasEditor())
+	{
+		r.left = std::max<int>(r.left, r.right - HeaderWidth());
+		r.top = Toolbar().bottom;
+		r.bottom = Splitter().top;
+		return r;
+	}
 	r.top = Splitter().bottom;
 	r.right = r.left + EditorLeft();
 	return r;
@@ -515,7 +528,7 @@ void CTimelineWnd::DrawPalette(CDC &dc)
 		const int size = std::max(S(20), MulDiv(list.Height(), list.Height(), height));
 		dc.FillSolidRect(list.right - S(4), list.top + MulDiv(m_paletteScroll, list.Height() - size, height - list.Height()), S(3), size, RGB(86, 92, 106));
 	}
-	dc.FillSolidRect(all.right - 1, all.top, 1, all.Height(), Bar);
+	dc.FillSolidRect(HasEditor() ? all.right - 1 : all.left, all.top, 1, all.Height(), Bar);
 }
 
 
@@ -1551,6 +1564,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	if(m_ghosts && !IsDrums())
 	{
 		Clip clip(dc, area);
+		const int solid = 100 - std::clamp(static_cast<int>(TrackerSettings::Instance().timelineGhosts), 0, 95);
 		for(const auto &c : data.clips)
 		{
 			const auto &other = data.parts[c.part];
@@ -1558,7 +1572,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 				continue;
 			const double shift = static_cast<double>(c.start) - c.offset - current.start + current.offset;
 			const double from = std::max<double>(XNote(area.left), c.start - current.start + current.offset), to = std::min<double>(XNote(area.right), static_cast<double>(c.start) + c.length - current.start + current.offset);
-			const COLORREF color = Mix(Color(other.instrument), RGB(30, 32, 38), 26), start0 = Mix(Color(other.instrument), RGB(30, 32, 38), 55);
+			const COLORREF color = Mix(Color(other.instrument), RGB(30, 32, 38), solid), start0 = Mix(Color(other.instrument), RGB(30, 32, 38), std::min(100, solid + 30));
 			for(int64 loop = std::max(int64(0), static_cast<int64>(std::floor((from - shift) / other.length)) - 1); shift + static_cast<double>(loop) * other.length < to; loop++)
 			{
 				for(const auto &n : other.notes)
@@ -1966,6 +1980,30 @@ void CTimelineWnd::RecordMenu()
 	case 8: settings.timelineRecordKnobs = !settings.timelineRecordKnobs; break;
 	case 6: settings.timelineExtendSong = !settings.timelineExtendSong; break;
 	}
+}
+
+
+// Прозрачность нот других сегментов
+void CTimelineWnd::GhostMenu()
+{
+	auto &settings = TrackerSettings::Instance();
+	CMenu menu;
+	menu.CreatePopupMenu();
+	menu.AppendMenu(MF_STRING | MF_GRAYED, 0, _T("Transparency"));
+	menu.AppendMenu(MF_SEPARATOR);
+	for(const int level : {90, 75, 60, 45, 30})
+	{
+		CString text;
+		text.Format(_T("%d%%"), level);
+		menu.AppendMenu(MF_STRING | (level == settings.timelineGhosts ? MF_CHECKED : 0), level, text);
+	}
+	const CPoint at = ScreenPos(CPoint(ToolRect(ToolGhosts).left, ToolRect(ToolGhosts).bottom));
+	const int level = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
+	if(!level)
+		return;
+	settings.timelineGhosts = level;
+	m_ghosts = true;
+	Redraw();
 }
 
 
@@ -3430,12 +3468,35 @@ void CTimelineWnd::ShowFull(bool on)
 		m_notePxPerBeat = m_fullPx;
 		m_notePxKept = whole ? m_fullPx : 0.0;
 		m_noteScrollX = std::max(0, static_cast<int>(left * m_notePxPerBeat));
-		if(whole)
+		if(!m_editor)
+		{
+			// Правок невидимых нот быть не должно; масштаб волны подберётся, когда редактор откроют.
+			ClearSelection();
+			m_fitEditor = whole;
+		} else if(whole)
 			ZoomToFit(true);
 		else if(part && IsNotes())
 			m_noteScrollY = static_cast<int>(middle * KeyHeight()) - NoteArea().Height() / 2;
 	}
 	PlacePalette();
+	ClampScroll();
+}
+
+
+// Редактор под дорожками
+void CTimelineWnd::ShowEditor(bool on)
+{
+	if(on == m_editor)
+		return;
+	m_editor = on;
+	if(on)
+	{
+		ScrollToNotes();
+		FitEditor();
+	} else
+	{
+		ClearSelection();
+	}
 	ClampScroll();
 }
 
