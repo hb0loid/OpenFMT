@@ -8317,3 +8317,7 @@ Drum with Its Own Hits
 	Schlagzeug mit eigenen Schlägen
 Keys for All Notes
 	Tasten für alle Noten
+Change the instrument of the selected notes
+	Instrument der ausgewählten Noten ändern
+instrument of the selected notes
+	Instrument der ausgewählten Noten

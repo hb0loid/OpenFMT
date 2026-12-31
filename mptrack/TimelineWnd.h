@@ -212,6 +212,7 @@ protected:
 	int m_mark = -1;       // метка, которую тянут
 	int m_renaming = -1;   // метка, которой пишут имя
 	CEdit m_rename;
+	uint64 m_stepped = 0;      // то же для инструмента
 	uint64 m_transposed = 0;   // когда сдвигали высоту: быстрые нажатия подряд — одна отмена
 	int m_pitchWheel = 0;      // недокрученный щелчок колеса
 
@@ -550,6 +551,7 @@ protected:
 	// Высота выделенного: нот редактора или целых сегментов. Своей высоты у графов и паттернов нет.
 	bool CanTranspose(bool notes) const;
 	void Transpose(int cents, bool notes);
+	void StepInstrument(int by);
 	void EditPitch();
 	void EditFit();
 	void ToggleKeep();

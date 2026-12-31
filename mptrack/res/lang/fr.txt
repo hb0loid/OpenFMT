@@ -8286,3 +8286,7 @@ Drum with Its Own Hits
 	Percussion avec ses propres coups
 Keys for All Notes
 	Touches pour toutes les notes
+Change the instrument of the selected notes
+	Changer l’instrument des notes sélectionnées
+instrument of the selected notes
+	instrument des notes sélectionnées

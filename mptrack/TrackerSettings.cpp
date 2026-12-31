@@ -485,6 +485,13 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 				rgbCustomColors[MODCOLOR_SAMPLESELECTED] = RGB(0x30, 0x48, 0x78);
 		}
 	}
+	// Колесо в пианоролле с Ctrl и Shift стало менять выделенные ноты. Кто оставил прежнее исходное, получает новое один раз.
+	if(!conf.Read<bool>(UL_("Mouse"), UL_("WheelNotesEdit"), false))
+	{
+		conf.Write<bool>(UL_("Mouse"), UL_("WheelNotesEdit"), true);
+		if(wheelNotes == 0x54213u)
+			wheelNotes = Wheel::Default(Wheel::Place::Notes);
+	}
 	// Paths
 	m_szKbdFile = conf.Read<mpt::PathString>(UL_("Paths"), UL_("Key_Config_File"), mpt::PathString());
 	conf.Forget(UL_("Paths"), UL_("Key_Config_File"));

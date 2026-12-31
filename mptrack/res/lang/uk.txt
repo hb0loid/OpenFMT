@@ -8405,3 +8405,7 @@ Drum with Its Own Hits
 	Ударний зі своїми ударами
 Keys for All Notes
 	Клавіші для всіх нот
+Change the instrument of the selected notes
+	Змінити інструмент виділених нот
+instrument of the selected notes
+	інструмент виділених нот

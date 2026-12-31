@@ -568,7 +568,7 @@ void CTimelineWnd::ReplaceData(Timeline::Data data)
 void CTimelineWnd::FinishEdit()
 {
 	m_stuck = -1;
-	m_transposed = 0;
+	m_transposed = m_stepped = 0;
 	if(Data() != m_before)
 	{
 		m_undo.push_back(std::move(m_before));
@@ -646,7 +646,7 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 		return;
 	if(from.back().order)
 		return RestorePatterns(from, to);
-	m_transposed = 0;
+	m_transposed = m_stepped = 0;
 	to.push_back(Data());
 	to.back().samples = std::move(from.back().samples);
 	SwapSamples(to.back().samples);
@@ -2383,7 +2383,12 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	else if(names && (action == Do::Zoom || action == Do::Transpose))
 		action = Do::Vertical;
 	else if(action == Do::Transpose && !CanTranspose(editor))
+	{
 		action = Wheel::Get(place, Wheel::Ctrl);  // двигать нечего
+		if(action == Do::Transpose)
+			action = Do::Vertical;
+	} else if(action == Do::Item && (names || !CanTranspose(true)))
+		action = Do::Horizontal;
 	if(action == Do::Vertical && editor && !HasRows())
 		action = Do::Zoom;
 	if(OverStrip(point) && (action == Do::Height || action == Do::Vertical))
@@ -2399,8 +2404,8 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	if(action == Do::Height)
 		return ZoomHeight(editor, point.y, steps), TRUE;
 	m_followNotes &= !editor;
-	// Высота выделенных нот или сегментов.
-	if(action == Do::Transpose && CanTranspose(editor))
+	// Высота выделенных нот или сегментов, инструмент выделенных нот.
+	if((action == Do::Transpose && CanTranspose(editor)) || action == Do::Item)
 	{
 		if(m_drag != Drag::None)
 			return TRUE;
@@ -2410,7 +2415,10 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		if(const int clicks = m_pitchWheel / WHEEL_DELTA; clicks)
 		{
 			m_pitchWheel -= clicks * WHEEL_DELTA;
-			Transpose(clicks * 100, editor);
+			if(action == Do::Item)
+				StepInstrument(-clicks);
+			else
+				Transpose(clicks * 100, editor);
 		}
 		return TRUE;
 	}
@@ -2494,7 +2502,7 @@ bool CTimelineWnd::OverEditor() const
 void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 {
 	SetFocus();
-	m_transposed = 0;
+	m_transposed = m_stepped = 0;
 	// Кнопку уже нажали: подсказка у неё больше не нужна, пока мышь не уйдёт.
 	m_hoverSince = uint64(1) << 62;
 	m_tip = 0;
@@ -5741,6 +5749,87 @@ bool CTimelineWnd::CanTranspose(bool notes) const
 		const auto &part = Data().parts[Data().clips[i].part];
 		return !part.IsGraph() && !part.IsPattern();
 	});
+}
+
+
+// Инструмент выделенных нот на шаг дальше по списку: у каждой свой, высота остаётся. Удары переходят по своим строкам.
+void CTimelineWnd::StepInstrument(int by)
+{
+	if(m_drag != Drag::None || !by || !CanTranspose(true) || !EnsureFormat())
+		return;
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	const auto &part = *CurrentPart();
+	std::vector<Timeline::DrumRow> hits = part.drums;
+	if(!IsDrums())
+		std::copy_if(m_strip.begin(), m_strip.end(), std::back_inserter(hits), [](const auto &row) { return row.note != NOTE_NONE; });
+	std::vector<INSTRUMENTINDEX> voices;
+	const int count = sndFile.GetNumInstruments() ? sndFile.GetNumInstruments() : sndFile.GetNumSamples();
+	for(int i = 1; i <= count; i++)
+	{
+		const auto ins = static_cast<INSTRUMENTINDEX>(i);
+		const bool sounds = sndFile.GetNumInstruments() ? sndFile.Instruments[i] != nullptr : (sndFile.GetSample(static_cast<SAMPLEINDEX>(i)).HasSampleData() || sndFile.GetSample(static_cast<SAMPLEINDEX>(i)).uFlags[CHN_ADLIB]);
+		if(sounds && !Timeline::Part::IsHit(hits, ins))
+			voices.push_back(ins);
+	}
+	const auto within = [](ptrdiff_t at, size_t size) { return at >= 0 && at < static_cast<ptrdiff_t>(size); };
+	bool fits = true;
+	const auto step = [&](Timeline::Note &note)
+	{
+		const INSTRUMENTINDEX now = part.InstrumentOf(note);
+		INSTRUMENTINDEX to = 0;
+		if(IsDrums() || Timeline::Part::IsHit(hits, now))
+		{
+			auto row = std::find_if(hits.begin(), hits.end(), [&](const auto &r) { return r.instrument == now && r.note == note.note; });
+			if(row == hits.end())
+				row = std::find_if(hits.begin(), hits.end(), [&](const auto &r) { return r.instrument == now; });
+			const ptrdiff_t at = row - hits.begin() + by;
+			if(row == hits.end() || !within(at, hits.size()))
+			{
+				fits = false;
+				return;
+			}
+			to = hits[at].instrument;
+			note.note = hits[at].note;
+		} else
+		{
+			const auto next = std::lower_bound(voices.begin(), voices.end(), now);
+			// Инструмента уже нет в песне: шаг вперёд — на ближайший следующий
+			const ptrdiff_t at = next - voices.begin() + by - (by > 0 && (next == voices.end() || *next != now) ? 1 : 0);
+			if(!within(at, voices.size()))
+			{
+				fits = false;
+				return;
+			}
+			to = voices[at];
+		}
+		note.instrument = to == part.instrument ? INSTRUMENTINDEX(0) : to;
+	};
+	auto selected = m_notes;
+	for(auto &note : selected)
+		step(note);
+	Timeline::Data result = Data();
+	for(auto &note : result.parts[result.clips[m_current].part].notes)
+		if(NoteSelected(note))
+			step(note);
+	if(!fits || selected.empty())
+		return;
+	const INSTRUMENTINDEX shown = part.InstrumentOf(selected.front());
+
+	const uint64 now = ::GetTickCount64();
+	const bool merge = m_stepped && now - m_stepped < 800 && !m_undo.empty();
+	Change([&](Timeline::Data &data) { data = std::move(result); });
+	if(merge && m_undo.size() > 1)
+	{
+		m_undo.pop_back();
+		if(m_undo.back() == Data())
+			m_undo.pop_back();
+	}
+	m_stepped = m_undo.empty() ? 0 : now;
+	m_notes = std::move(selected);
+	m_noteWasThere = true;
+	m_pen = shown;
+	UpdateStrip();
+	Redraw();
 }
 
 

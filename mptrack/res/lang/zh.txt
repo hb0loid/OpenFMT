@@ -8222,3 +8222,7 @@ Drum with Its Own Hits
 	带独立击打的鼓
 Keys for All Notes
 	所有音符的琴键
+Change the instrument of the selected notes
+	更改选中音符的乐器
+instrument of the selected notes
+	选中音符的乐器

@@ -98,7 +98,7 @@ bool CTimelineWnd::ChangeOrder(std::vector<OrderItem> items)
 	const bool same = std::equal(now.items.begin(), now.items.end(), was.items.begin(), was.items.end(), [](const auto &a, const auto &b) { return a.pattern == b.pattern; });
 	if(now == was || (!same && !CanEditOrder()))
 		return false;
-	m_transposed = 0;
+	m_transposed = m_stepped = 0;
 	m_undo.push_back(Data());
 	m_undo.back().order = OrderStep{was, now};
 	if(m_undo.size() > MaxUndo)

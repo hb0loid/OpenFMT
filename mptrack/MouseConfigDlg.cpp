@@ -65,8 +65,8 @@ const PlaceInfo &Info(Place place)
 			{A::Zoom, A::Vertical, A::Horizontal, A::Height, A::Transpose, A::Nothing},
 			Pack(A::Zoom, A::Vertical, A::Horizontal, A::Height, A::Transpose), &TrackerSettings::wheelTracks},
 		{_T("Timeline: piano roll"), _T("Over the bar numbers the wheel always zooms, over the keys it scrolls instead of zooming."),
-			{A::Zoom, A::Vertical, A::Horizontal, A::Height, A::Transpose, A::Nothing},
-			Pack(A::Zoom, A::Vertical, A::Horizontal, A::Height, A::Transpose), &TrackerSettings::wheelNotes},
+			{A::Zoom, A::Vertical, A::Horizontal, A::Height, A::Transpose, A::Item, A::Nothing},
+			Pack(A::Zoom, A::Transpose, A::Item, A::Height, A::Vertical), &TrackerSettings::wheelNotes},
 		{_T("Samples"), _T(""),
 			{A::Vertical, A::Zoom, A::Item, A::Nothing},
 			Pack(A::Vertical, A::Zoom, A::Nothing, A::Vertical, A::Nothing), &TrackerSettings::wheelSamples},
@@ -93,7 +93,7 @@ const TCHAR *Name(Place place, Action action)
 	case Action::ValueCoarse: return _T("Change values in big steps");
 	case Action::Cursor: return _T("Move the cursor");
 	case Action::Order: return _T("Previous or next pattern of the song");
-	case Action::Item: return place == Place::Samples ? _T("Previous or next sample") : _T("Previous or next instrument");
+	case Action::Item: return place == Place::Notes ? _T("Change the instrument of the selected notes") : place == Place::Samples ? _T("Previous or next sample") : _T("Previous or next instrument");
 	case Action::Octave: return _T("Octave");
 	default: return _T("Nothing");
 	}
@@ -144,6 +144,7 @@ CString Describe(Place place, bool help)
 		case Action::Zoom: return _T("zoom");
 		case Action::Height: return _T("height");
 		case Action::Transpose: return _T("the selection by a semitone");
+		case Action::Item: return _T("instrument of the selected notes");
 		default: return nullptr;
 		}
 	};

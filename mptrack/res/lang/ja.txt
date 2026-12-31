@@ -8290,3 +8290,7 @@ Drum with Its Own Hits
 	独立したドラム
 Keys for All Notes
 	すべてのノートの鍵盤
+Change the instrument of the selected notes
+	選択したノートのインストゥルメントを変更
+instrument of the selected notes
+	選択したノートのインストゥルメント

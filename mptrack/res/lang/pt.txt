@@ -8280,3 +8280,7 @@ Drum with Its Own Hits
 	Percussão com batidas próprias
 Keys for All Notes
 	Teclas para todas as notas
+Change the instrument of the selected notes
+	Mudar o instrumento das notas selecionadas
+instrument of the selected notes
+	instrumento das notas selecionadas
