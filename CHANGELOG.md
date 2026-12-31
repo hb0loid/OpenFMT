@@ -52,6 +52,10 @@
 - ESFM: macros of the operators play as they change, not only their first value.
 - SID and SNES: a note off releases the note instead of cutting it. SNES release modes have their own shapes.
 - POKEY: true octave (it was one too low), the filter between channels.
+- Songs saved by the development version of Furnace (with the new file header) open. Songs with the klattsch speech chip do not yet.
+- New chip: 5E01.
+- NES triangle: fades no longer make it quieter, as on the chip it is either on or off.
+- OPL4: the levels of FM and samples set in the song are used.
 
 ### Settings
 

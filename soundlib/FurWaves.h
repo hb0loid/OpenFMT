@@ -29,7 +29,7 @@ enum class Kind : uint8
 {
 	None, VBNoise, PCE, Namco30, Swan4, VRC6Pulse, Saw, Square, SM8521Noise, SAA, T6W28Noise, PV1000, GBNoise, NESNoise,
 	SID, SID6581, TIA, AY8930, Lynx, VIC20, VICNoise, TED, PET, PokeMini, Beeper, Dave, DaveNoise, MSM5232, Bifurcator, NDSPulse, NDSNoise,
-	POKEY, SupervisionNoise, PowerNoise, PowerSlope, SID3,
+	POKEY, SupervisionNoise, PowerNoise, PowerSlope, SID3, E01Pulse, E01Wave, E01Noise,
 };
 
 struct Cycle
@@ -514,6 +514,21 @@ inline Cycle Make(Kind kind, int shape, int duty)
 		c.points = PowerSlope(shape & 63, (shape >> 6) & 255, (shape >> 14) & 255, (shape >> 22) & 15, (shape >> 26) & 15);
 		c.periods = c.points.size() / 64.0;
 		break;
+	case Kind::E01Pulse:
+		c.points = Pulse((std::max(duty, 0) & 3) + 1, 8);
+		break;
+	case Kind::E01Wave:
+	{
+		static constexpr uint8 Waves[4][32] = {
+			{15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15},
+			{11,11,11,11,10,10,10,10,9,9,9,9,8,8,8,8,7,7,7,7,6,6,6,6,5,5,5,5,4,4,4,4},
+			{11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4},
+			{8,9,10,12,13,14,14,15,15,15,14,14,13,12,10,9,8,6,5,3,2,1,1,0,0,0,1,1,2,3,5,6}};
+		for(const uint8 level : Waves[std::max(duty, 0) & 3])
+			c.points.push_back((level - 7.5f) / 7.5f);
+		break;
+	}
+	case Kind::E01Noise:
 	case Kind::NESNoise:
 		c.points = Shift(1, 0x7FFF, [duty](uint32 r) { return (r >> 1) | (((r ^ (r >> (duty > 0 ? 6 : 1))) & 1) << 14); });
 		c.ownRate = true;
@@ -571,6 +586,11 @@ inline double Hertz(Kind kind, const Cycle &cycle, int duty, int note, double he
 		if(!properNoise)
 			period = note < 0 ? 6 : note < 10 ? 6 : note < 12 ? 15 - note + 0 : note < 24 ? 27 - note : note < 96 ? Old[(note - 24) % 24] : 15;
 		return 1789773.0 / Periods[std::clamp(period, 0, 15)] / cycle.points.size();
+	}
+	case Kind::E01Noise:
+	{
+		static constexpr uint16 Periods[] = {4, 5, 6, 7, 9, 12, 15, 19, 23, 29, 37, 46, 58, 72, 91, 114, 142, 178, 222, 278, 348, 435, 544, 681, 851, 1064, 1331, 1664, 2081, 2602, 3253, 4068};
+		return 1789773.0 / Periods[31 - (note & 31)] / cycle.points.size();
 	}
 	case Kind::SAA:
 		if(cycle.ownRate)

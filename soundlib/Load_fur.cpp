@@ -19,6 +19,11 @@
 #include "../common/zlib_helper.h"
 #include <zlib.h>
 #endif
+#include "mpt/io/base.hpp"
+#include "mpt/io/io.hpp"
+#include "mpt/io/io_stdstream.hpp"
+
+#include <sstream>
 #include <map>
 #include <set>
 #include <tuple>
@@ -182,7 +187,8 @@ struct FurSampledChip
 constexpr FurSampledChip FurSampledChips[] =
 {
 	{0x04, "Game Boy", {{{2, {15, 0.0, FurWave::Pulse, 3.7, 0.0, false, FurWaves::Kind::None, 0x12}}, {1, {15, 0.0, FurWave::Table, 3.5, 0.0, false, FurWaves::Kind::None, 0, 32, 15, -1}}, {1, {15, 0.0, FurWave::Table, 6.0, 0.0, false, FurWaves::Kind::GBNoise, 0x11}}}}},
-	{0x06, "NES", {{{2, {15, 0.0, FurWave::Pulse, 2.0, 0.0, false, FurWaves::Kind::None, 0x12, 0, 0, 1}}, {1, {15, 0.0, FurWave::Triangle, 2.9}}, {1, {15, 0.0, FurWave::Table, 1.3, 0.0, false, FurWaves::Kind::NESNoise, 0x12}}, {1, {15, 0.0, FurWave::Sample, -3.4}}}}},
+	{0x06, "NES", {{{2, {15, 0.0, FurWave::Pulse, 2.0, 0.0, false, FurWaves::Kind::None, 0x12, 0, 0, 1}}, {1, {15, 1e-6, FurWave::Triangle, 2.9}}, {1, {15, 0.0, FurWave::Table, 1.3, 0.0, false, FurWaves::Kind::NESNoise, 0x12}}, {1, {15, 0.0, FurWave::Sample, -3.4}}}}},
+	{0xf1, "5E01", {{{2, {15, 0.0, FurWave::Table, 2.0, 0.0, false, FurWaves::Kind::E01Pulse, 0x12}}, {1, {15, 1e-6, FurWave::Table, -3.1, 0.0, false, FurWaves::Kind::E01Wave, 0x12}}, {1, {15, 0.0, FurWave::Table, 1.3, 0.0, false, FurWaves::Kind::E01Noise, 0x12}}, {1, {15, 0.0, FurWave::Sample, -3.4}}}}},
 	{0x81, "Amiga", {{{4, {64, 0.0, FurWave::Sample, 4.1, 0.0, false, FurWaves::Kind::None, 0, -1}}}}},
 	{0x87, "SNES", {{{8, {127, 0.0, FurWave::Sample, -8.4}}}}},
 	{0x95, "RF5C68", {{{8, {255, 0.0, FurWave::Sample, -2.4}}}}},
@@ -398,7 +404,28 @@ struct FurInstrument
 };
 
 // Список макросов блоков MA и O1–O4 (INS2).
-std::vector<FurMacro> ReadFurMacros(FileReader file)
+// С версии 245 скорости ADSR и LFO считаются в 1/256 значения макроса, а не в долях
+// размаха (convertOldADSRLFO у Furnace). Движок держит прежний счёт.
+void ScaleNewFurMacro(FurMacro &macro)
+{
+	auto &v = macro.values;
+	if(!macro.type || v.size() < (macro.type == 1 ? 9u : 14u))
+		return;
+	const int64 low = v[0], high = v[1], range = std::max<int64>(std::abs(high - low), 1);
+	const auto convert = [](int64 value, int64 num, int64 den) { return value > 0 ? static_cast<int32>(std::clamp<int64>((value * num + den / 2) / den, 1, 255)) : int32(0); };
+	if(macro.type == 1)
+	{
+		for(size_t rate : {2, 4, 7, 8})
+			v[rate] = convert(v[rate], 255, range * 256);
+		v[5] = high == low ? 255 : static_cast<int32>(std::clamp<int64>(((v[5] - low) * 255 + (high - low) / 2) / (high - low), 0, 255));
+	} else
+	{
+		const int shape = v[12] & 3;
+		v[11] = shape == 0 ? convert(v[11], 2, range) : shape == 1 ? convert(v[11], 4, range) : convert(v[11], 1, 64);
+	}
+}
+
+std::vector<FurMacro> ReadFurMacros(FileReader file, uint16 version)
 {
 	std::vector<FurMacro> macros;
 	const auto headerSize = file.ReadUint16LE();
@@ -427,6 +454,8 @@ std::vector<FurMacro> ReadFurMacros(FileReader file)
 		macro.values.reserve(length);
 		for(size_t i = 0; i < length; i++)
 			macro.values.push_back(size == 3 ? file.ReadInt32LE() : size == 2 ? file.ReadInt16LE() : size == 1 ? file.ReadInt8() : file.ReadUint8());
+		if(version >= 245)
+			ScaleNewFurMacro(macro);
 		macros.push_back(std::move(macro));
 	}
 	return macros;
@@ -1036,9 +1065,12 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 				if((flags & 1) && data.CanRead(ins.noteMap.size() * 4))
 				{
 					ins.mapped = true;
+					// С версии 246 карта идёт от C-(-5), и ноты считаются оттуда же
+					const int16 base = version >= 246 ? 60 : 0;
+					data.Skip(base * 4);
 					for(auto &[note, sample] : ins.noteMap)
 					{
-						note = data.ReadInt16LE();
+						note = static_cast<int16>(data.ReadInt16LE() - base);
 						sample = data.ReadInt16LE();
 					}
 				}
@@ -1233,7 +1265,7 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 					value = data.ReadUint16LE() & 0x1FFF;
 			} else if(feature == "MA")
 			{
-				for(auto &macro : ReadFurMacros(data))
+				for(auto &macro : ReadFurMacros(data, version))
 				{
 					RaiseOldAYMode(ins, macro, version);
 					AddFurChannelMacro(ins, std::move(macro), unsupported);
@@ -1242,7 +1274,7 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 			{
 				constexpr size_t operatorOrder[] = {0, 2, 1, 3};
 				const size_t op = operatorOrder[feature[1] - '1'];
-				for(auto &macro : ReadFurMacros(data))
+				for(auto &macro : ReadFurMacros(data, version))
 					AddFurOperatorMacro(ins, op, std::move(macro), version, unsupported);
 			}
 		}
@@ -1531,7 +1563,7 @@ int ConvertNote(int note)
 	return note + 12 >= 0 && note + 12 < NOTE_MAX ? NOTE_MIN + note + 12 : NOTE_NONE;
 }
 
-bool ReadFurPattern(FileReader file, bool packed, std::vector<FurRow> &data, uint8 columns)
+bool ReadFurPattern(FileReader file, bool packed, std::vector<FurRow> &data, uint8 columns)  // columns — только у старых узоров
 {
 	if(!packed)
 	{
@@ -1577,7 +1609,15 @@ bool ReadFurPattern(FileReader file, bool packed, std::vector<FurRow> &data, uin
 			return false;
 		auto &row = data[i];
 		if(mask & 1)
+		{
 			row.note = file.ReadUint8();
+			if(row.note == 183)  // Высота числом чипа вместо ноты
+			{
+				row.note = -1;
+				if(!file.Skip(4))
+					return false;
+			}
+		}
 		if(mask & 2)
 			row.instrument = file.ReadUint8();
 		if(mask & 4)
@@ -4426,6 +4466,214 @@ void ConvertFurOPLL(FurSong &song)
 	}
 }
 
+// Настройки блока FLAG или CFLG: строки «имя=значение».
+class FurConfig
+{
+	std::map<std::string, std::string> m_values;
+public:
+	explicit FurConfig(const std::string &text)
+	{
+		for(const auto &line : mpt::split(text, std::string("\n")))
+		{
+			if(const auto at = line.find('='); at != std::string::npos)
+				m_values[line.substr(0, at)] = mpt::trim_right(line.substr(at + 1), std::string("\r"));
+		}
+	}
+	uint8 Get(const char *name, uint8 fallback) const
+	{
+		const auto at = m_values.find(name);
+		if(at == m_values.end())
+			return fallback;
+		return at->second == "true" ? uint8(1) : at->second == "false" ? uint8(0) : static_cast<uint8>(std::strtoul(at->second.c_str(), nullptr, 10));
+	}
+};
+
+// Заголовок INF2 (версии с 240) в раскладке прежнего INFO, чтобы дальше песню разбирал
+// один код. Число каналов у чипов теперь своё в каждой песне — оно идёт в channelCounts.
+bool ConvertFurHeader(FileReader &file, FileReader info, std::vector<std::byte> &out, std::array<uint16, 32> &channelCounts)
+{
+	std::ostringstream s(std::ios::out | std::ios::binary);
+	const auto u8 = [&](unsigned v) { mpt::IO::WriteIntLE<uint8>(s, static_cast<uint8>(std::min(v, 255u))); };
+	const auto u16 = [&](unsigned v) { mpt::IO::WriteIntLE<uint16>(s, static_cast<uint16>(v)); };
+	const auto u32 = [&](uint32 v) { mpt::IO::WriteIntLE<uint32>(s, v); };
+	const auto f32 = [&](float v) { mpt::IO::Write(s, IEEE754binary32LE(v)); };
+	const auto text = [&](const std::string &v) { mpt::IO::WriteRaw(s, v.c_str(), v.size() + 1); };
+
+	std::array<std::string, 8> names;  // Песня, автор, система, альбом и то же по-японски
+	for(auto &name : names)
+	{
+		if(!FurString(info, name))
+			return false;
+	}
+	if(!info.CanRead(13))
+		return false;
+	const float tuning = info.ReadFloatLE();
+	const uint8 autoSystem = info.ReadUint8();
+	const float master = info.ReadFloatLE();
+	const size_t channels = info.ReadUint16LE(), chipCount = info.ReadUint16LE();
+	if(!chipCount || chipCount > channelCounts.size() || !info.CanRead(chipCount * 16))
+		return false;
+	std::array<uint8, 32> chips{};
+	std::vector<std::array<float, 3>> levels(chipCount);
+	size_t total = 0;
+	for(size_t i = 0; i < chipCount; i++)
+	{
+		const uint16 chip = info.ReadUint16LE();
+		channelCounts[i] = info.ReadUint16LE();
+		if(!chip || chip > 255 || !channelCounts[i] || channelCounts[i] > 255)
+			return false;
+		chips[i] = static_cast<uint8>(chip);
+		total += channelCounts[i];
+		for(auto &level : levels[i])
+			level = info.ReadFloatLE();
+	}
+	if(total != channels)
+		return false;
+	const uint32 connections = info.ReadUint32LE();
+	if(connections > info.BytesLeft() / 4 || !info.Skip(connections * 4u + 1u))
+		return false;
+	enum Element { SubSong = 1, ChipFlags, AssetDir, Instrument, Wave, Sample, Pattern, Compat, Comments, Groove, NumElements };
+	std::array<std::vector<uint32>, NumElements> pointers;
+	while(const uint8 type = info.ReadUint8())
+	{
+		const uint32 count = info.ReadUint32LE();
+		std::vector<uint32> list;
+		if(count > info.BytesLeft() / 4 || !ReadPointers(info, list, count))
+			return false;
+		if(type < pointers.size())
+			pointers[type] = std::move(list);
+	}
+	if(pointers[SubSong].empty() || pointers[Instrument].size() > 256 || pointers[Wave].size() > 32768 || pointers[Sample].size() > 32768)
+		return false;
+
+	std::string id, compatText, comment;
+	if(!pointers[Compat].empty())
+	{
+		if(auto block = FurBlock(file, pointers[Compat][0], id); id == "CFLG")
+			FurString(block, compatText);
+	}
+	if(!pointers[Comments].empty())
+	{
+		if(auto block = FurBlock(file, pointers[Comments][0], id); id == "CMNT")
+			FurString(block, comment);
+	}
+	const FurConfig compat(compatText);
+
+	auto sub = FurBlock(file, pointers[SubSong][0], id);
+	if(id != "SNG2" || !sub.CanRead(49))
+		return false;
+	const float tickRate = sub.ReadFloatLE();
+	const uint8 arpLength = sub.ReadUint8();
+	sub.Skip(1);
+	const uint16 rows = sub.ReadUint16LE(), orders = sub.ReadUint16LE();
+	const uint8 highlight1 = sub.ReadUint8(), highlight2 = sub.ReadUint8();
+	const uint16 tempoN = sub.ReadUint16LE(), tempoD = sub.ReadUint16LE();
+	// Длина и всегда шестнадцать скоростей
+	const auto readSpeeds = [](FileReader &data, std::array<uint16, 16> &speeds) -> uint8
+	{
+		const uint8 count = data.ReadUint8();
+		for(auto &speed : speeds)
+			speed = data.ReadUint16LE();
+		return count <= speeds.size() ? count : uint8(0);
+	};
+	std::array<uint16, 16> speeds{};
+	const uint8 speedCount = readSpeeds(sub, speeds);
+	std::string subName, subComment;
+	std::vector<uint8> layout;
+	if(!speedCount || !orders || orders > 256 || !FurString(sub, subName) || !FurString(sub, subComment)
+		|| !sub.ReadVector(layout, channels * orders + channels * 3))
+		return false;
+
+	u8(0);
+	u8(speeds[0]);
+	u8(speeds[speedCount > 1 ? 1 : 0]);
+	u8(arpLength);
+	f32(tickRate);
+	u16(rows);
+	u16(orders);
+	u8(highlight1);
+	u8(highlight2);
+	u16(static_cast<unsigned>(pointers[Instrument].size()));
+	u16(static_cast<unsigned>(pointers[Wave].size()));
+	u16(static_cast<unsigned>(pointers[Sample].size()));
+	u32(static_cast<uint32>(pointers[Pattern].size()));
+	for(const uint8 chip : chips)
+		u8(chip);
+	for(int i = 0; i < 64; i++)
+		u8(i < 32 ? 64 : 0);
+	for(size_t i = 0; i < chips.size(); i++)
+		u32(i < pointers[ChipFlags].size() ? pointers[ChipFlags][i] : 0);
+	text(names[0]);
+	text(names[1]);
+	f32(tuning);
+	// Флаги, которых в блоке нет, стоят по умолчанию (DivCompatFlags::setDefaults).
+	struct Flag { const char *name; uint8 value; };
+	static constexpr Flag Main[20] = {{"limitSlides", 0}, {"linearPitch", 1}, {"loopModality", 2}, {"properNoiseLayout", 1}, {"waveDutyIsVol", 0}, {"resetMacroOnPorta", 0}, {"legacyVolumeSlides", 0},
+		{"compatibleArpeggio", 0}, {"noteOffResetsSlides", 1}, {"targetResetsSlides", 1}, {"arpNonPorta", 0}, {"algMacroBehavior", 0}, {"brokenShortcutSlides", 0}, {"ignoreDuplicateSlides", 0},
+		{"stopPortaOnNoteOff", 0}, {"continuousVibrato", 0}, {"brokenDACMode", 0}, {"oneTickCut", 0}, {"newInsTriggersInPorta", 1}, {"arp0Reset", 1}};
+	static constexpr Flag Extra[28] = {{"brokenSpeedSel", 0}, {"noSlidesOnFirstTick", 0}, {"rowResetsArpPos", 0}, {"ignoreJumpAtEnd", 0}, {"buggyPortaAfterSlide", 0}, {"gbInsAffectsEnvelope", 1}, {"sharedExtStat", 1},
+		{"ignoreDACModeOutsideIntendedChannel", 0}, {"e1e2AlsoTakePriority", 0}, {"newSegaPCM", 1}, {"fbPortaPause", 0}, {"snDutyReset", 0}, {"pitchMacroIsLinear", 1}, {"pitchSlideSpeed", 4}, {"oldOctaveBoundary", 0},
+		{"noOPN2Vol", 0}, {"newVolumeScaling", 1}, {"volMacroLinger", 1}, {"brokenOutVol", 0}, {"e1e2StopOnSameNote", 0}, {"brokenPortaArp", 0}, {"snNoLowPeriods", 0}, {"delayBehavior", 2}, {"jumpTreatment", 0},
+		{"", 0}, {"disableSampleMacro", 0}, {"brokenOutVol2", 0}, {"oldArpStrategy", 0}};
+	static constexpr Flag Late[8] = {{"brokenPortaLegato", 0}, {"brokenFMOff", 0}, {"preNoteNoEffect", 0}, {"oldDPCM", 0}, {"resetArpPhaseOnNewNote", 0}, {"ceilVolumeScaling", 0}, {"oldAlwaysSetVolume", 0}, {"oldSampleOffset", 0}};
+	const auto flags = [&](const auto &list) { for(const auto &flag : list) u8(*flag.name ? compat.Get(flag.name, flag.value) : autoSystem); };
+	flags(Main);
+	for(const auto type : {Instrument, Wave, Sample, Pattern})
+	{
+		for(const uint32 pointer : pointers[type])
+			u32(pointer);
+	}
+	mpt::IO::WriteRaw(s, layout.data(), layout.size());
+	for(size_t i = 0; i < channels * 2; i++)  // Полные и короткие имена каналов
+	{
+		std::string name;
+		FurString(sub, name);
+		text(name);
+	}
+	text(comment);
+	f32(master);
+	flags(Extra);
+	u16(tempoN);
+	u16(tempoD);
+	text(subName);
+	text(subComment);
+	const auto extraSongs = std::min<size_t>(pointers[SubSong].size() - 1, 255);
+	u8(static_cast<unsigned>(extraSongs));
+	for(size_t i = 0; i < 3 + 4 * extraSongs; i++)
+		u8(0);
+	for(size_t i = 2; i < names.size(); i++)
+		text(names[i]);
+	for(const auto &level : levels)
+	{
+		for(const float value : level)
+			f32(value);
+	}
+	u32(0);
+	u8(1);
+	flags(Late);
+	u8(speedCount);
+	for(const uint16 speed : speeds)
+		u8(speed);
+	const auto grooveCount = std::min<size_t>(pointers[Groove].size(), 255);
+	u8(static_cast<unsigned>(grooveCount));
+	for(size_t i = 0; i < grooveCount; i++)
+	{
+		auto block = FurBlock(file, pointers[Groove][i], id);
+		if(id != "GROV" || !block.CanRead(33))
+			return false;
+		std::array<uint16, 16> groove{};
+		const uint8 count = readSpeeds(block, groove);
+		if(!count)
+			return false;
+		u8(count);
+		for(const uint16 speed : groove)
+			u8(speed);
+	}
+	const std::string data = s.str();
+	out.assign(reinterpret_cast<const std::byte *>(data.data()), reinterpret_cast<const std::byte *>(data.data()) + data.size());
+	return true;
+}
+
 bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 {
 	if(!file.CanRead(16))
@@ -4435,7 +4683,16 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 	const auto infoPointer = file.ReadUint32LE();
 	std::string id;
 	auto info = FurBlock(file, infoPointer, id);
-	if(version < 46 || version >= 240 || id != "INFO" || !info.CanRead(248))
+	std::vector<std::byte> converted;
+	std::array<uint16, 32> channelCounts{};
+	if(version >= 240 && id == "INF2")
+	{
+		if(!ConvertFurHeader(file, info, converted, channelCounts))
+			return false;
+		info = FileReader(mpt::as_span(converted));
+		id = "INFO";
+	}
+	if(version < 46 || id != "INFO" || !info.CanRead(248))
 		return false;
 	song.timeBase = info.ReadUint8() + 1u;
 	const unsigned firstSpeed = info.ReadUint8(), secondSpeed = info.ReadUint8();
@@ -4447,7 +4704,7 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 	song.highlight2 = info.ReadUint8();
 	const auto instrumentCount = info.ReadUint16LE(), waveCount = info.ReadUint16LE(), sampleCount = info.ReadUint16LE();
 	const auto patternCount = info.ReadUint32LE();
-	if(!song.rows || song.rows > 256 || !song.orders || song.orders > 256 || instrumentCount > 255 || sampleCount > 256 || waveCount > 256
+	if(!song.rows || song.rows > 256 || !song.orders || song.orders > 256 || instrumentCount > 256 || sampleCount > 32768 || waveCount > 32768
 		|| patternCount > 65536 || !std::isfinite(song.tickRate) || song.tickRate <= 0)
 		return false;
 
@@ -4543,6 +4800,8 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 			song.ay[i] = {song.fixedClock[i] / (opn->opn() ? 2 : 4), true, ayChips++};
 			song.ay[i].gainDb = opn->opn() ? 0.0 : 2.4;
 		}
+		if(channelCounts[i])
+			channels = static_cast<uint8>(channelCounts[i]);
 		playable |= channels != 0;
 		if(chip == 0x80)
 			song.ay[i] = {PSGPatch::AYDefaultClock, false, ayChips++};
@@ -4627,6 +4886,8 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 				uint8 at = c;
 				for(const auto &group : sampled->groups)
 				{
+					if(group.channels)
+						pcm = group.voice;  // Каналов больше обычного — играют как последние
 					if(at < group.channels)
 					{
 						pcm = group.voice;
@@ -4641,7 +4902,7 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 					pcm.ownType = 27, pcm.ownScale = 4095;
 				if(chip == 0xbf)
 					pcm.toneClock = 3072000.0 / 32.0, pcm.maxPeriod = 1023;
-				else if(chip == 0x06 && c < 3)
+				else if((chip == 0x06 || chip == 0xf1) && c < 3)
 					pcm.toneClock = 1789773.0 / (c < 2 ? 16.0 : 32.0), pcm.maxPeriod = 2047;
 				else if(chip == 0x9a)
 					pcm.toneClock = 1789773.0 / 16.0, pcm.maxPeriod = 65535;
@@ -4671,6 +4932,10 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 	if(voices.empty() || voices.size() + 1 > MAX_BASECHANNELS || !playable)
 		return false;
 	std::array<uint16, 32> chipGains{};
+	// OPL4: регистры смешения FM и сэмплов, по 3 дБ на шаг, 7 — без ослабления.
+	// Furnace пишет их с версии 242, раньше оба стояли на 7.
+	std::array<std::array<uint8, 2>, 32> opl4Mix;
+	opl4Mix.fill({version < 242 ? uint8(7) : uint8(4), 7});
 	std::array<int8, 32> entryGains{};
 	for(auto &gain : entryGains)
 		gain = info.ReadInt8();
@@ -4711,6 +4976,16 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 				const auto at = settings.find(std::string(key) + "=");
 				return at == std::string::npos ? 0 : static_cast<uint32>(std::strtoul(settings.c_str() + at + std::strlen(key) + 1, nullptr, 10));
 			};
+			if(chips[chip] == 0xae && version >= 242)
+			{
+				const auto mix = [&](const char *left, const char *right, uint8 &value)
+				{
+					if(settings.find(std::string(left) + "=") != std::string::npos && settings.find(std::string(right) + "=") != std::string::npos)
+						value = static_cast<uint8>((std::min<uint32>(number(left), 7) + std::min<uint32>(number(right), 7) + 1) / 2);
+				};
+				mix("fmMixL", "fmMixR", opl4Mix[chip][0]);
+				mix("pcmMixL", "pcmMixR", opl4Mix[chip][1]);
+			}
 			if(const FurOPNChip *opn = song.opn[chip])
 			{
 				song.SetOPNClock(chip, *opn, number("clockSel"), number("customClock"), number("prescale"));
@@ -4884,6 +5159,11 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 			std::string metadata;
 			FurString(info, metadata);
 		}
+	for(size_t c = 0; c < song.pcm.size(); c++)
+	{
+		if(const size_t chip = song.psgLanes[c].first; chip < chips.size() && chips[chip] == 0xae && song.voices[c] == FurVoice::PCM)
+			song.pcm[c].levelDb += 3.0 * (opl4Mix[chip][0] - opl4Mix[chip][1]);
+	}
 	song.speeds = {static_cast<uint8>(std::max(1u, firstSpeed)), static_cast<uint8>(std::max(1u, secondSpeed))};
 	// INFO includes a speed sequence and groove table in newer Furnace revisions.
 	if(version >= 135)
@@ -4895,6 +5175,8 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 			const auto gain = info.ReadFloatLE();
 			if(std::isfinite(gain))
 				chipGains[slot] = static_cast<uint16>(std::lround(std::clamp(std::abs(gain), 0.0f, 10.0f) * 256.0f));
+				if(chips[slot] == 0xae)
+					chipGains[slot] = static_cast<uint16>(std::lround(chipGains[slot] * std::pow(10.0, (opl4Mix[slot][0] - 7) * 3.0 / 20.0)));
 			info.Skip(8);
 		}
 		if(firstOplSlot >= 0)
@@ -5128,7 +5410,7 @@ bool ParseFUR(FileReader &file, FurSong &song, bool loadPatterns)
 			if(!packed && id != "PATR")
 				return false;
 			const auto subsong = packed ? pattern.ReadUint8() : 0;
-			const uint16 channel = packed ? pattern.ReadUint8() : pattern.ReadUint16LE();
+			const uint16 channel = packed ? pattern.ReadUint8() : pattern.ReadUint16LE();  // Один байт и в версиях с 240, хотя format.md обещает два
 			const uint16 index = pattern.ReadUint16LE();
 			const uint16 oldSubsong = packed ? 0 : pattern.ReadUint16LE();
 			if(!packed) pattern.Skip(2);
@@ -7395,7 +7677,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 			legacySwitch[c] = song.IsDAC(static_cast<CHANNELINDEX>(c)) || chip == 0x05 || chip == 0xb0 || (chip == 0x88 && lane < 2) || (chip == 0x96 && lane == 1);
 			if(voices[c] != FurVoice::PCM || song.PcmVoice(static_cast<CHANNELINDEX>(c)).wave != FurWave::Sample)
 				continue;
-			legacyDAC[c] = chip == 0x06 || chip == 0x8b || chip == 0x9b || chip == 0xa9 || chip == 0xaa || chip == 0xab || chip == 0xb2 || chip == 0xb3 || (song.opn[slot] && !song.opn[slot]->rhythm());
+			legacyDAC[c] = chip == 0x06 || chip == 0xf1 || chip == 0x8b || chip == 0x9b || chip == 0xa9 || chip == 0xaa || chip == 0xab || chip == 0xb2 || chip == 0xb3 || (song.opn[slot] && !song.opn[slot]->rhythm());
 		}
 		// Текущая подстройка E5xx в канале: повтор того же значения ничего не
 		// меняет, и в узор его не пишем. У Furnace E580 («по центру») стоит в
@@ -8581,7 +8863,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						if(const auto [command, param] = cell.GetEffect(i); command == CMD_FINETUNE)
 							finePitch[c] = param;
 					}
-					if(sourceRow.instrument >= 0 && furIns >= 0 && furIns < instrumentCount && (furInstruments[furIns].type == 4 || (!dacChannel && (PlaysFurSample(furInstruments[furIns]) || (furInstruments[furIns].type == 34 && (furInstruments[furIns].mapped || furInstruments[furIns].ownSample) && song.chips[psgLanes[c].first] == 0x06)))))
+					if(sourceRow.instrument >= 0 && furIns >= 0 && furIns < instrumentCount && (furInstruments[furIns].type == 4 || (!dacChannel && (PlaysFurSample(furInstruments[furIns]) || (furInstruments[furIns].type == 34 && (furInstruments[furIns].mapped || furInstruments[furIns].ownSample) && (song.chips[psgLanes[c].first] == 0x06 || song.chips[psgLanes[c].first] == 0xf1))))))
 						legacyDAC[c] = false;
 					if(legacyDAC[c] && cell.IsNote() && sampleCount)
 					{
