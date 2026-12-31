@@ -577,7 +577,7 @@ void CTimelineWnd::DropPalette(CPoint point)
 {
 	const CRect tracks = Tracks();
 	if(IsNotes() && HasEditor() && m_paletteTab == 0 && point.x >= EditorLeft() && point.y >= NoteRuler().top)
-		return IsDrums() ? AddDrums(static_cast<INSTRUMENTINDEX>(m_dragItem)) : AddStrip(static_cast<INSTRUMENTINDEX>(m_dragItem), KitRows(static_cast<INSTRUMENTINDEX>(m_dragItem)).size() > 1);
+		return IsDrums() ? AddDrums(static_cast<INSTRUMENTINDEX>(m_dragItem)) : AddStrip(static_cast<INSTRUMENTINDEX>(m_dragItem), OverStrip(point) || KitRows(static_cast<INSTRUMENTINDEX>(m_dragItem)).size() > 1);
 	if(!tracks.PtInRect(point))
 		return;
 	DropInstrument(TrackAt(point.y), point, m_dragItem, m_paletteTab == 1);
@@ -1373,7 +1373,10 @@ void CTimelineWnd::ToggleDrums()
 	const uint16 index = Data().clips[m_current].part;
 	const bool on = CurrentPart()->drums.empty();
 	std::vector<Timeline::DrumRow> rows;
-	if(on && CurrentPart()->instrument)
+	if(on && !m_strip.empty())
+	{
+		rows = m_strip;
+	} else if(on && CurrentPart()->instrument)
 	{
 		rows = KitRows(CurrentPart()->instrument);
 		// Не набор: строка нужна, только если играть больше нечего.
@@ -1418,6 +1421,8 @@ void CTimelineWnd::DrumMenu(CPoint point)
 	CMenu menu;
 	menu.CreatePopupMenu();
 	menu.AppendMenu(MF_STRING, 1, _T("Change &Instrument..."));
+	menu.AppendMenu(MF_STRING, 10, _T("&Keys for All Notes"));
+	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | (row.note < NOTE_MAX ? 0 : MF_GRAYED), 2, _T("Semitone Up"));
 	menu.AppendMenu(MF_STRING | (row.note > NOTE_MIN ? 0 : MF_GRAYED), 3, _T("Semitone Down"));
 	menu.AppendMenu(MF_STRING | (row.note + 12 <= NOTE_MAX ? 0 : MF_GRAYED), 4, _T("Octave Up"));
@@ -1442,6 +1447,7 @@ void CTimelineWnd::DrumMenu(CPoint point)
 	case 3: to.note--; break;
 	case 4: to.note += 12; break;
 	case 5: to.note -= 12; break;
+	case 10: return SetKeys(row.instrument);
 	case 6:
 	case 7:
 		Change([&](Timeline::Data &data) { std::swap(data.parts[p].drums[index], data.parts[p].drums[index + (id == 6 ? -1 : 1)]); });
@@ -1558,10 +1564,12 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			if(pc == 0 || pc == 5)
 				dc.FillSolidRect(area.left, y + KeyHeight() - 1, area.Width(), 1, pc == 0 ? Bar : Line);
 		}
+		if(KeysHidden())
+			dc.FillSolidRect(CRect(area.left, ruler.bottom, area.right, lane.top), RGB(26, 28, 33));
 		DrawStripRows(dc);
 		dc.FillSolidRect(lane, RGB(26, 28, 33));
 		dc.FillSolidRect(lane.left, lane.top, lane.Width(), 1, Bar);
-		DrawTimeGrid(dc, CRect(area.left, area.top, area.right, lane.top), lane.bottom);
+		DrawTimeGrid(dc, CRect(area.left, ruler.bottom, area.right, lane.top), lane.bottom);
 		if(!IsLaneGraph() && (m_lane == Lane::Pan || m_lane == Lane::Fine))
 			dc.FillSolidRect(lane.left, lane.bottom - (lane.Height() - S(6)) / 2, lane.Width(), 1, Bar);
 	}
@@ -1732,6 +1740,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	DrawScroll(dc, true);
 	DrawKeys(dc);
 	DrawStrip(dc);
+	DrawVoices(dc);
 	// Что в полосе снизу: щелчок открывает список.
 	dc.FillSolidRect(CRect(left, lane.top, keys, lane.bottom), Panel);
 	const CRect name(left + S(2), lane.top + S(3), keys - S(2), lane.top + S(21));
@@ -3364,7 +3373,11 @@ void CTimelineWnd::DrawNoteCursor(CDC &dc)
 				dc.FillSolidRect(left ? ruler.left + S(2) + i : ruler.right - S(3) - i, ruler.CenterPoint().y - i, 1, 2 * i + 1, color);
 			return;
 		}
-		dc.FillSolidRect(x, ruler.top, 2, bottom - ruler.top, color);
+		// Полосу с сэмплами курсор не перечёркивает.
+		const CRect bar = VoiceBar();
+		const int gap = bar.IsRectEmpty() ? bottom : bar.top, after = bar.IsRectEmpty() ? bottom : bar.bottom;
+		dc.FillSolidRect(x, ruler.top, 2, gap - ruler.top, color);
+		dc.FillSolidRect(x, after, 2, bottom - after, color);
 		for(int i = 0; i < S(7); i++)
 			dc.FillSolidRect(std::max<int>(ruler.left, x + 1 - (S(7) - 1 - i)), ruler.top + i, 2 * (S(7) - 1 - i) + 1, 1, color);
 	};

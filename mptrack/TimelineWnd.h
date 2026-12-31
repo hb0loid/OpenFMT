@@ -92,8 +92,11 @@ protected:
 	bool m_playing = false;
 	bool m_followNotes = true;  // редактор едет за курсором, пока его не прокрутили руками
 	int64 m_seekPass = 0, m_shownPass = 0;  // какой повтор партии открыт: пока тянут курсор и на линейке
-	std::vector<Timeline::DrumRow> m_strip;  // что показано под клавишами
-	Timeline::DrumRow m_stripRow;            // чем красят ноты
+	std::vector<Timeline::DrumRow> m_strip;    // строки ударов
+	std::vector<INSTRUMENTINDEX> m_voices;     // сэмплы, которыми играют клавиши
+	std::vector<Timeline::Note> m_painted;     // ноты, по которым провели, какими они были
+	CPoint m_paintLast;
+	bool m_paintMoved = false, m_keysFolded = false;
 	int m_stripScroll = 0;
 	bool m_stripDrag = false;                // взялись внутри строк
 	int m_hoverRow = -1;        // клавиша напротив мыши
@@ -359,12 +362,20 @@ protected:
 	CRect NoteRuler() const;
 	CRect NoteArea() const;
 	CRect VolumeArea() const;
-	// Строки сэмплов и ударов под клавишами; последняя, для новой строки, всегда на виду.
+	// Сверху вниз: строки ударов, полоса с сэмплами для клавиш, клавиши. Без нот для клавиш их нет, удары занимают всё место.
 	CRect StripArea() const;
 	int StripHeight() const;
-	int StripRow() const { return S(18); }
-	int StripY(int row) const { return static_cast<int>(StripArea().top) + S(2) + row * StripRow() - m_stripScroll; }
-	bool StripPlus() const;
+	int StripRow() const { return S(static_cast<int>(std::lround(m_drumHeight))); }
+	int StripY(int row) const { return static_cast<int>(StripArea().top) + row * StripRow() - m_stripScroll; }
+	int VoiceHeight() const;
+	CRect VoiceBar() const;            // вместе с названием слева
+	CRect VoiceRect(int index) const;  // последний — «добавить»
+	int VoiceAt(CPoint point) const;
+	bool KeysHidden() const;
+	INSTRUMENTINDEX VoicePen() const;  // чем ставят ноты на клавишах
+	void PickVoice(int index);
+	void DrawVoices(CDC &dc);
+	std::vector<Timeline::DrumRow> AllRows() const;
 	int StripScrollMax() const;
 	int StripRowAt(int y) const;  // -1 — не строка
 	bool OverStrip(CPoint point) const;  // вместе с названиями
@@ -373,10 +384,13 @@ protected:
 	bool IsHit(const Timeline::Note &note) const { return !m_strip.empty() && Timeline::Part::IsHit(m_strip, CurrentPart()->InstrumentOf(note)); }
 	void DrawStrip(CDC &dc);
 	void DrawStripRows(CDC &dc);
-	void PaintStrip(CPoint point);
+	void ChangeSample(const std::vector<Timeline::Note> &notes, INSTRUMENTINDEX to);
+	void StartPaint(CPoint point);
+	void PaintNotes(CPoint point);
 	void AddStrip(INSTRUMENTINDEX instrument, bool hits);
-	void StripAddMenu();
-	void StripMenu(CPoint point);
+	void StripAddMenu(CPoint point);
+	void StripMenu(CPoint point, Timeline::DrumRow row);
+	void SetKeys(INSTRUMENTINDEX instrument);
 	void PlayStripRow(int row);
 	int TrackHeight() const { return S(static_cast<int>(std::lround(m_trackHeight))); }
 	int KeyHeight() const { return S(static_cast<int>(std::lround(IsDrums() ? m_drumHeight : m_keyHeight))); }

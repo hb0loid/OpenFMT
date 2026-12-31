@@ -393,7 +393,7 @@ CRect CTimelineWnd::InstrumentButton() const
 }
 CRect CTimelineWnd::NoteRuler() const { CRect r = EditorBar(); if(!HasEditor()) return r; r.top = r.bottom; r.bottom = r.top + S(20); r.left += KeysWidth(); return r; }
 CRect CTimelineWnd::VolumeArea() const { CRect r = Client(); if(!HasEditor()) return EditorBar(); r.left += EditorLeft() + KeysWidth(); r.top = std::max<int>(NoteRuler().bottom + S(40), r.bottom - S(m_laneHeight)); return r; }
-CRect CTimelineWnd::NoteArea() const { CRect r = NoteRuler(); r.top = r.bottom; r.bottom = VolumeArea().top - StripHeight(); return r; }
+CRect CTimelineWnd::NoteArea() const { CRect r = NoteRuler(); r.bottom = VolumeArea().top; r.top = KeysHidden() ? r.bottom : VoiceBar().bottom; return r; }
 
 int CTimelineWnd::BeatX(double beat) const { return static_cast<int>(std::clamp(std::floor(beat * m_pxPerBeat) + Ruler().left - m_scrollX, -1e8, 1e8)); }
 double CTimelineWnd::XBeat(int x) const { return (x - Ruler().left + m_scrollX) / m_pxPerBeat; }
@@ -525,7 +525,7 @@ void CTimelineWnd::StartDrag(Drag drag, CPoint point)
 	m_drag = drag;
 	m_stuck = -1;
 	m_dragFrom = m_dragTo = point;
-	m_stripDrag = StripArea().PtInRect(point) != FALSE;
+	m_stripDrag = OverStrip(point);
 	m_before = Data();
 	m_clipsBefore = m_clips;
 	m_notesBefore = m_notes;
@@ -2370,12 +2370,6 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		SetPitch(CurrentPart()->pitch + (delta > 0 ? 1 : -1));
 		return TRUE;
 	}
-	if(OverStrip(point) && StripScrollMax() > 0 && !(flags & (MK_CONTROL | MK_SHIFT)))
-	{
-		m_stripScroll = std::clamp(m_stripScroll - (delta > 0 ? 1 : -1) * StripRow(), 0, StripScrollMax());
-		Redraw();
-		return TRUE;
-	}
 	const bool rulers = Ruler().PtInRect(point) || Marks().PtInRect(point) || NoteRuler().PtInRect(point);
 	const auto place = editor ? Wheel::Place::Notes : Wheel::Place::Tracks;
 	auto action = Wheel::Get(place, flags);
@@ -2393,6 +2387,16 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		action = Wheel::Get(place, Wheel::Ctrl);  // двигать нечего
 	if(action == Do::Vertical && editor && !HasRows())
 		action = Do::Zoom;
+	if(OverStrip(point) && (action == Do::Height || action == Do::Vertical))
+	{
+		if(action == Do::Height)
+			m_drumHeight = std::clamp(steps > 0 ? std::max(m_drumHeight * std::pow(1.2, steps), m_drumHeight + 1) : std::min(m_drumHeight * std::pow(1.2, steps), m_drumHeight - 1), 10.0, 60.0);
+		else
+			m_stripScroll -= static_cast<int>(steps * StripRow());
+		UpdateStrip();
+		ClampScroll();
+		return TRUE;
+	}
 	if(action == Do::Height)
 		return ZoomHeight(editor, point.y, steps), TRUE;
 	m_followNotes &= !editor;
@@ -2736,19 +2740,29 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 	if(OverStrip(point) && point.x < area.left)
 	{
 		if(stripRow < 0)
-			return StripPlus() && point.y >= StripArea().bottom - StripRow() ? StripAddMenu() : void();
+			return;
 		StartDrag(Drag::StripName, point);
 		PlayStripRow(stripRow);
 		return Redraw();
 	}
-	const bool hits = stripRow >= 0 && m_strip[stripRow].note != NOTE_NONE;
-	if(stripRow >= 0 && !hits)
+	const bool hits = stripRow >= 0;
+	if(VoiceBar().PtInRect(point))
 	{
-		if(!EnsureFormat())
-			return;
-		m_stripRow = m_strip[stripRow];
-		StartDrag(Drag::StripPaint, point);
-		return PaintStrip(point);
+		if(const int voice = VoiceAt(point); voice == static_cast<int>(m_voices.size()))
+			return StripAddMenu(CPoint(VoiceRect(voice).left, VoiceRect(voice).bottom));
+		else if(voice >= 0)
+		{
+			PickVoice(voice);
+			return StartDrag(Drag::StripName, point);
+		}
+		if(point.x < area.left && !m_voices.empty() && !m_strip.empty())
+		{
+			m_keysFolded = !m_keysFolded;
+			UpdateStrip();
+			ScrollToNotes();
+			Redraw();
+		}
+		return;
 	}
 	if(VolumeArea().PtInRect(point))
 	{
@@ -2763,9 +2777,12 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 	if(ctrl)
 	{
 		ClearSelection();
+		m_noteWasThere = true;
 		StartDrag(Drag::NoteSelect, point);
 		return Redraw();
 	}
+	if(Key(VK_MENU) && !shift && !hits && !IsDrums() && !PitchMode() && m_voices.size() > 1)
+		return EnsureFormat() ? StartPaint(point) : void();
 	if(PitchMode() && m_pitchDraw && !hits)
 	{
 		if(!EnsureFormat())
@@ -2813,7 +2830,7 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			SetRow(note, RowAt(point.y));
 		note.volume = m_newVolume;
 		note.slide = IsDrums() || hits ? Timeline::Slide::None : m_newSlide;
-		const INSTRUMENTINDEX pen = PenInstrument();
+		const INSTRUMENTINDEX pen = IsDrums() || hits ? PenInstrument() : VoicePen();
 		if(!IsDrums() && !hits && part->instrument && pen != part->instrument)
 			note.instrument = pen;
 		const uint16 p = Data().clips[m_current].part;
@@ -3246,10 +3263,10 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		DragLane(point);
 		break;
 	case Drag::StripPaint:
-		PaintStrip(point);
+		PaintNotes(point);
 		break;
 	case Drag::StripName:
-		if(const int row = StripRowAt(point.y); row >= 0)
+		if(const int row = OverStrip(point) && m_stripDrag ? StripRowAt(point.y) : -1; row >= 0)
 			PlayStripRow(row);
 		break;
 	case Drag::Keys:
@@ -3465,7 +3482,12 @@ void CTimelineWnd::OnRButtonUp(UINT, CPoint point)
 	if(const CRect area = NoteArea(); IsDrums() && point.x >= EditorLeft() && point.x < area.left && point.y >= area.top && point.y < std::min<int>(area.bottom, RowY(RowCount())))
 		return DrumMenu(point);
 	if(OverStrip(point) && point.x < StripArea().left)
-		return StripRowAt(point.y) >= 0 ? StripMenu(point) : StripAddMenu();
+		return StripRowAt(point.y) >= 0 ? StripMenu(point, m_strip[StripRowAt(point.y)]) : void();
+	if(VoiceBar().PtInRect(point))
+	{
+		const int voice = VoiceAt(point);
+		return voice >= 0 && voice < static_cast<int>(m_voices.size()) ? StripMenu(point, {m_voices[voice], NOTE_NONE}) : StripAddMenu(point);
+	}
 	if(IsNotes() && (NoteArea().PtInRect(point) || OverStrip(point)) && Key(VK_CONTROL))
 		return NoteMenu(point);
 	if(const int mark = MarkAt(point); mark >= 0)

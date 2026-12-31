@@ -615,11 +615,10 @@ CString CTimelineWnd::HintText() const
 	}
 	if(OverStrip(m_mouse))
 	{
-		const int row = StripRowAt(m_mouse.y);
-		if(row < 0)
-			return _T("Add another sample to play these notes, or a drum with its own hits.");
-		return m_strip[row].note == NOTE_NONE ? _T("Click or drag under the notes: this sample plays them.  Right-click its name: menu.") : _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.");
+		return _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.");
 	}
+	if(const int voice = VoiceAt(m_mouse); voice >= 0)
+		return voice == static_cast<int>(m_voices.size()) ? _T("Add another sample to play these notes, or a drum with its own hits.") : _T("Sample for new and selected notes.  Alt+click a note: next sample.  Alt+drag: paint notes with this one.  Right-click: menu.");
 	if(Tracks().PtInRect(m_mouse))
 		return _T("Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.");
 	return {};

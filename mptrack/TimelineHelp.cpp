@@ -252,7 +252,7 @@ void CTimelineWnd::ShowHelp()
 		"S: slide.  L: legato.  P: pitch curve, Shift+P: draw it by hand.  Q: quantize.  Enter: properties.\n"
 		"Menu: chords, humanize, swing, strum, splitting notes.\n"
 		"D: a row for every drum.  Double-click an instrument or drag it here: add a row.\n"
-		"Rows under the keys: which sample plays the notes above.  Click or drag there to change it.  Last row: add a sample or a drum with its own hits.\n"
+		"Samples above the keys: which one plays new and selected notes.  Alt+click a note: next sample.  Alt+drag: paint notes with the chosen one.  Plus: add a sample or a drum with its own hits.\n"
 		"G: notes of other segments.  Ctrl+right-click: menu.\n"
 		"K: letters play and enter notes at the cursor.  Right arrow with keys held: longer.  Backspace: step back.\n"
 		"Ctrl+R: record from the cursor.  Right-click the record button: count-in, metronome, replacing old notes, takes.\n"
