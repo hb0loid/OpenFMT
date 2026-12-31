@@ -914,12 +914,13 @@ void CTimelineWnd::Quantize()
 
 void CTimelineWnd::NoteMenu(CPoint point)
 {
-	if(const int index = NoteAt(point); index >= 0 && !NoteSelected(CurrentPart()->notes[index]))
+	if(const int index = PitchMode() && !OverStrip(point) ? BendNoteAt(point) : NoteAt(point); index >= 0 && !NoteSelected(CurrentPart()->notes[index]))
 	{
 		m_notes.assign(1, CurrentPart()->notes[index]);
 		Redraw();
 	}
 	const UINT some = m_notes.empty() ? MF_GRAYED : 0;
+	const bool smooth = !m_notes.empty() && std::all_of(m_notes.begin(), m_notes.end(), [](const auto &n) { return n.bend.empty() || n.HasSmoothBend(); });
 	const auto slide = [&](Slide s) { return !m_notes.empty() && m_notes.front().slide == s ? MF_CHECKED : 0; };
 	const bool bends = std::any_of(m_notes.begin(), m_notes.end(), [](const auto &n) { return !n.bend.empty(); });
 	CMenu menu;
@@ -929,6 +930,7 @@ void CTimelineWnd::NoteMenu(CPoint point)
 	menu.AppendMenu(MF_STRING | some | slide(Slide::None), 2, _T("&No Slide"));
 	menu.AppendMenu(MF_STRING | some | slide(Slide::Glide), 3, _T("&Glide from the Previous Note\tS"));
 	menu.AppendMenu(MF_STRING | some | slide(Slide::Legato), 4, _T("&Legato\tL"));
+	menu.AppendMenu(MF_STRING | (bends ? smooth ? MF_CHECKED : 0 : MF_GRAYED), 10, _T("S&mooth Pitch Curve"));
 	menu.AppendMenu(MF_STRING | (bends ? 0 : MF_GRAYED), 5, _T("&Clear Pitch Curve"));
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | some, 6, _T("&Quantize\tQ"));
@@ -955,6 +957,7 @@ void CTimelineWnd::NoteMenu(CPoint point)
 		}
 		break;
 	case 9: DeleteSelection(); break;
+	case 10: ModifyNotes([smooth](Timeline::Note &n) { n.SmoothBend(!smooth); }); break;
 	default: NoteTool(id); break;
 	}
 }
@@ -1153,7 +1156,14 @@ void CTimelineWnd::DragBend(CPoint point)
 	const bool free = Key(VK_MENU);
 	Timeline::Bend bend;
 	if(m_bendPoint >= 0)
+	{
 		bend = before.bend[m_bendPoint];
+	} else
+	{
+		// Новая точка ведёт линию так же, как она шла здесь; у ноты без кривой — плавно.
+		const auto next = std::upper_bound(before.bend.begin(), before.bend.end(), XNote(m_dragFrom.x) - before.start, [](double t, const auto &b) { return t < b.time; });
+		bend.smooth = before.bend.empty() || (next == before.bend.begin() ? *next : *(next - 1)).smooth;
+	}
 	if(m_bendPoint < 0 || std::abs(point.x - m_dragFrom.x) >= S(3) || std::abs(point.y - m_dragFrom.y) >= S(3))
 	{
 		bend.time = std::clamp(Round(XNote(point.x), Snap()) - before.start, int32(0), before.length);
@@ -1219,7 +1229,10 @@ void CTimelineWnd::DrawBend(CPoint point)
 		auto &n = data.parts[index].notes[m_bendNote];
 		n.bend.clear();
 		for(const auto &p : DrawnPoints(line, true))
-			n.bend.push_back({p.time, p.value, p.curve});
+		{
+			const auto old = std::find_if(before.bend.begin(), before.bend.end(), [&](const auto &b) { return b.time == p.time && b.value == p.value; });
+			n.bend.push_back({p.time, p.value, p.curve, old != before.bend.end() ? old->smooth : !m_strokeStraight});
+		}
 		result = n;
 	});
 	m_notes.assign(1, result);
@@ -3107,7 +3120,17 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 					if(!note.bend.empty() && note.bend.back().time == point.time)
 						note.bend.back() = point;
 					else if(note.bend.size() < Timeline::MaxBends)
+					{
+						// Слайд через несколько строк — одна прямая, а не точка на каждой строке
+						while(note.bend.size() >= 2)
+						{
+							const auto &a = *(note.bend.end() - 2), &b = note.bend.back();
+							if(b.time <= a.time || std::abs(a.value + (point.value - a.value) * (b.time - a.time) / (point.time - a.time) - b.value) > 0.02f)
+								break;
+							note.bend.pop_back();
+						}
 						note.bend.push_back(point);
+					}
 				};
 				if(fineSemitones != 0)
 				{
@@ -3124,10 +3147,11 @@ bool CTimelineWnd::ChannelToNotes(Timeline::Data &data, const std::vector<Patter
 				if(to != pitch)
 				{
 					const double part_ = tone && toneSpeed && speed > 1 ? std::min(1.0, std::abs(to - pitch) / (toneSpeed * (speed - 1) / 16.0)) : 1.0;
-					const int32 from = std::max(slideFrom, when);
+					// Первый тик строки слайд стоит. Пока шаг тика мал, на слух это та же прямая, а точек вдвое меньше.
+					const int32 start = std::max(slideFrom, when), from = std::abs(to - pitch) <= speed ? when : start;
 					bend(from);
 					pitch = to;
-					bend(from + std::max(int32(1), static_cast<int32>(std::lround((next - from) * part_))));
+					bend(start + std::max(int32(1), static_cast<int32>(std::lround((next - start) * part_))));
 				}
 				if(noteCut >= 0 && noteCut < 1.0)
 				{

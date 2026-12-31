@@ -153,6 +153,25 @@ int32 Data::LastEnd() const
 }
 
 
+// Плавный отрезок от a до b. Наклон в точке — между наклонами соседних отрезков, на вершинах и по краям ноль:
+// кривая проходит через все точки и нигде не выскакивает за них (монотонный кубический сплайн).
+static float SmoothBetween(const Bend *before, const Bend &a, const Bend &b, const Bend *after, double time)
+{
+	const auto slope = [](const Bend &from, const Bend &to) { return to.time > from.time ? (static_cast<double>(to.value) - from.value) / (static_cast<double>(to.time) - from.time) : 0.0; };
+	const auto tangent = [&](const Bend &from, const Bend &at, const Bend &to)
+	{
+		const double left = slope(from, at), right = slope(at, to);
+		if(left * right <= 0)
+			return 0.0;
+		const double h0 = static_cast<double>(at.time) - from.time, h1 = static_cast<double>(to.time) - at.time, w0 = 2 * h1 + h0, w1 = h1 + 2 * h0;
+		return (w0 + w1) / (w0 / left + w1 / right);
+	};
+	const double length = static_cast<double>(b.time) - a.time, x = std::clamp((time - a.time) / length, 0.0, 1.0), y = 1 - x;
+	const double from = before ? tangent(*before, a, b) : 0.0, to = after ? tangent(a, b, *after) : 0.0;
+	return static_cast<float>(a.value * (1 + 2 * x) * y * y + b.value * (3 - 2 * x) * x * x + length * x * y * (from * y - to * x));
+}
+
+
 float Note::BendAt(double time) const
 {
 	if(bend.empty())
@@ -161,12 +180,72 @@ float Note::BendAt(double time) const
 	if(next == bend.begin())
 	{
 		// До первой точки кривая идёт от самой ноты.
+		if(next->smooth && next->time > 0)
+			return SmoothBetween(nullptr, Bend{}, *next, next + 1 != bend.end() ? &*(next + 1) : nullptr, time);
 		return next->time > 0 ? next->value * Part::Shape(time / next->time, 0.0f) : next->value;
 	}
 	const Bend &a = *(next - 1);
 	if(next == bend.end() || next->time <= a.time)
 		return a.value;
+	if(a.smooth)
+	{
+		const Bend origin;
+		const Bend *before = next - 1 != bend.begin() ? &*(next - 2) : a.time > 0 ? &origin : nullptr;
+		return SmoothBetween(before, a, *next, next + 1 != bend.end() ? &*(next + 1) : nullptr, time);
+	}
 	return a.value + (next->value - a.value) * Part::Shape((time - a.time) / (next->time - a.time), a.curve);
+}
+
+
+void Note::SmoothBend(bool on)
+{
+	if(on)
+	{
+		// Слайд из паттерна стоит на первом тике каждой строки: полка короче обоих соседних подъёмов — след строк, а не мелодия.
+		bool rows = false;
+		for(size_t i = 1; i + 2 < bend.size();)
+		{
+			const auto length = [&](size_t k) { return bend[k + 1].time - bend[k].time; };
+			const auto flat = [&](size_t k) { return std::abs(bend[k + 1].value - bend[k].value) < 0.02f; };
+			if(flat(i) && !flat(i - 1) && !flat(i + 1) && length(i) * 4 <= std::min(length(i - 1), length(i + 1)) * 3)
+			{
+				bend.erase(bend.begin() + i + 1);
+				rows = true;
+			} else
+			{
+				i++;
+			}
+		}
+		// Ровный слайд через много строк — одна линия: точки, лежащие почти на ней, не нужны.
+		if(rows)
+		{
+			std::vector<Bend> kept{bend.front()};
+			for(size_t from = 0; from + 1 < bend.size();)
+			{
+				size_t to = from + 1;
+				for(size_t next = to + 1; next < bend.size() && bend[next].time > bend[from].time; to = next++)
+				{
+					bool straight = true;
+					for(size_t k = from + 1; k < next && straight; k++)
+					{
+						const float line = bend[from].value + (bend[next].value - bend[from].value) * (static_cast<float>(bend[k].time - bend[from].time) / (bend[next].time - bend[from].time));
+						const float step = std::min(std::abs(bend[k].value - bend[k - 1].value), std::abs(bend[k + 1].value - bend[k].value));
+						straight = std::abs(line - bend[k].value) <= step * 0.35f + 0.01f;
+					}
+					if(!straight)
+						break;
+				}
+				kept.push_back(bend[to]);
+				from = to;
+			}
+			bend = std::move(kept);
+		}
+	}
+	for(Bend &b : bend)
+	{
+		b.smooth = on;
+		b.curve = 0.0f;
+	}
 }
 
 
@@ -1520,7 +1599,7 @@ void Write(std::ostream &f, const Data &data)
 			{
 				mpt::IO::WriteIntLE<int32>(r, b.time);
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.value}));
-				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.curve}));
+				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.smooth ? std::numeric_limits<float>::quiet_NaN() : b.curve}));
 			}
 		}
 		const bool strip = !part.strip.empty();
@@ -1750,6 +1829,9 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 					b.time = r.ReadInt32LE();
 					b.value = r.ReadFloatLE();
 					b.curve = r.ReadFloatLE();
+					b.smooth = std::isnan(b.curve);
+					if(b.smooth)
+						b.curve = 0.0f;
 				}
 			}
 			if(const uint16 rows = r.CanRead(2) ? r.ReadUint16LE() : uint16(0); rows && rows <= MaxDrumRows && r.CanRead(size_t(rows) * 3))

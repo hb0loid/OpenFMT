@@ -2279,8 +2279,8 @@ Clear Pitch Curve
 	Effacer la courbe de hauteur
 Clear pitch curve
 	Effacer la courbe de hauteur
-Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.
-	Clic au-dessus d'une note : ajouter un point.  Glisser : déplacer.  Bouton droit : effacer.  Alt : entre les demi-tons.  Ctrl+glisser : choisir des notes.
+Click over a note: add a point.  Drag: move.  Right button: erase, past the points: menu.  Alt: between semitones.  Ctrl+drag: select notes.
+	Clic au-dessus d'une note : ajouter un point.  Glisser : déplacer.  Bouton droit : effacer ; à côté des points : menu.  Alt : entre les demi-tons.  Ctrl+glisser : choisir des notes.
 Click: add a note.  Right button: erase.  Shift+drag, Shift+click: select.  Ctrl+drag: copy.  Alt+click: chosen instrument.  Ctrl+right-click: menu.
 	Clic : ajouter une note.  Bouton droit : effacer.  Maj+glisser, Maj+clic : sélectionner.  Ctrl+glisser : copier.  Alt+clic : instrument choisi.  Ctrl+clic droit : menu.
 Split into Tracks
@@ -8290,3 +8290,5 @@ Change the instrument of the selected notes
 	Changer l’instrument des notes sélectionnées
 instrument of the selected notes
 	instrument des notes sélectionnées
+Smooth Pitch Curve
+	Courbe de hauteur lisse

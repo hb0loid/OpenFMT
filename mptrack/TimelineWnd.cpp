@@ -3480,7 +3480,11 @@ void CTimelineWnd::OnRButtonUp(UINT, CPoint point)
 		ReleaseCapture();
 		if(m_laneDrag)
 			return FinishLane(drag);
+		const bool erased = Data() != m_before;
 		FinishEdit();
+		// Щелчок мимо точек ничего не стирает: там меню ноты.
+		if(drag == Drag::BendErase && !erased && std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4))
+			NoteMenu(point);
 		return;
 	}
 	if(m_drag != Drag::None)
@@ -4702,7 +4706,7 @@ void CTimelineWnd::DrawPoints(CPoint point)
 
 void CTimelineWnd::AddStroke(const Timeline::Point &now)
 {
-	const bool straight = Key(VK_SHIFT);
+	const bool straight = m_strokeStraight = Key(VK_SHIFT);
 	if(m_stroke.empty())
 		m_strokeFrom = m_strokeLast = now;
 	else if(straight)

@@ -2272,8 +2272,8 @@ Clear Pitch Curve
 	Borrar curva de tono
 Clear pitch curve
 	Borrar curva de tono
-Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.
-	Clic sobre una nota: añadir punto.  Arrastrar: mover.  Botón derecho: borrar.  Alt: entre semitonos.  Ctrl+arrastrar: elegir notas.
+Click over a note: add a point.  Drag: move.  Right button: erase, past the points: menu.  Alt: between semitones.  Ctrl+drag: select notes.
+	Clic sobre una nota: añadir punto.  Arrastrar: mover.  Botón derecho: borrar; fuera de los puntos: menú.  Alt: entre semitonos.  Ctrl+arrastrar: elegir notas.
 Click: add a note.  Right button: erase.  Shift+drag, Shift+click: select.  Ctrl+drag: copy.  Alt+click: chosen instrument.  Ctrl+right-click: menu.
 	Clic: añadir nota.  Botón derecho: borrar.  Mayús+arrastrar, Mayús+clic: seleccionar.  Ctrl+arrastrar: copiar.  Alt+clic: instrumento elegido.  Ctrl+clic derecho: menú.
 Split into Tracks
@@ -8292,3 +8292,5 @@ Change the instrument of the selected notes
 	Cambiar el instrumento de las notas seleccionadas
 instrument of the selected notes
 	instrumento de las notas seleccionadas
+Smooth Pitch Curve
+	Curva de tono suave

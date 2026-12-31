@@ -238,7 +238,7 @@ protected:
 	int m_laneShift = 0;
 	std::set<size_t> m_lanePoints;         // выбранные точки графа полосы
 	size_t m_laneUndo = 0;                 // граф только что создан: первая правка отменяется вместе с ним
-	bool m_pitchMode = false, m_drawMode = false, m_pitchDraw = false, m_ghosts = true;
+	bool m_pitchMode = false, m_drawMode = false, m_pitchDraw = false, m_strokeStraight = false, m_ghosts = true;
 	std::vector<Timeline::Point> m_stroke;  // нарисованное за это движение, по времени
 	Timeline::Point m_strokeFrom, m_strokeLast;
 	Timeline::Slide m_newSlide = Timeline::Slide::None;

@@ -2225,8 +2225,8 @@ Clear Pitch Curve
 	清除音高曲线
 Clear pitch curve
 	清除音高曲线
-Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.
-	在音符上方点击：添加点。  拖动：移动。  右键：删除。  Alt：半音之间。  Ctrl+拖动：选择音符。
+Click over a note: add a point.  Drag: move.  Right button: erase, past the points: menu.  Alt: between semitones.  Ctrl+drag: select notes.
+	在音符上方点击：添加点。  拖动：移动。  右键：删除，点以外：菜单。  Alt：半音之间。  Ctrl+拖动：选择音符。
 Click: add a note.  Right button: erase.  Shift+drag, Shift+click: select.  Ctrl+drag: copy.  Alt+click: chosen instrument.  Ctrl+right-click: menu.
 	点击：添加音符。  右键：擦除。  Shift+拖动、Shift+点击：选择。  Ctrl+拖动：复制。  Alt+点击：所选乐器。  Ctrl+右键点击：菜单。
 Split into Tracks
@@ -8226,3 +8226,5 @@ Change the instrument of the selected notes
 	更改选中音符的乐器
 instrument of the selected notes
 	选中音符的乐器
+Smooth Pitch Curve
+	平滑音高曲线

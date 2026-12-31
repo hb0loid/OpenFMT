@@ -619,8 +619,10 @@ void CTimelineWnd::NoteTool(int command)
 					if(!n.bend.empty())
 					{
 						piece.bend.clear();
+						const auto covering = std::upper_bound(n.bend.begin(), n.bend.end(), from, [](int32 t, const auto &b) { return t < b.time; });
+						const bool smooth = (covering == n.bend.begin() ? *covering : *(covering - 1)).smooth;
 						if(from > 0)
-							piece.bend.push_back({0, n.BendAt(from), 0.0f});
+							piece.bend.push_back({0, n.BendAt(from), 0.0f, smooth});
 						for(auto point : n.bend)
 							if(point.time >= from && point.time <= to && (from == 0 || point.time > from))
 							{
@@ -628,7 +630,7 @@ void CTimelineWnd::NoteTool(int command)
 								piece.bend.push_back(point);
 							}
 						if(to < n.length && (piece.bend.empty() || piece.bend.back().time < to - from))
-							piece.bend.push_back({to - from, n.BendAt(to), 0.0f});
+							piece.bend.push_back({to - from, n.BendAt(to), 0.0f, smooth});
 					}
 					pieces.push_back(std::move(piece));
 				}

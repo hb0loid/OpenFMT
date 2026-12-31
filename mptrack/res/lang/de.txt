@@ -2291,8 +2291,8 @@ Clear Pitch Curve
 	Tonhöhenkurve löschen
 Clear pitch curve
 	Tonhöhenkurve löschen
-Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.
-	Klick über einer Note: Punkt setzen.  Ziehen: verschieben.  Rechte Taste: löschen.  Alt: zwischen Halbtönen.  Strg+Ziehen: Noten wählen.
+Click over a note: add a point.  Drag: move.  Right button: erase, past the points: menu.  Alt: between semitones.  Ctrl+drag: select notes.
+	Klick über einer Note: Punkt setzen.  Ziehen: verschieben.  Rechte Taste: löschen, neben den Punkten: Menü.  Alt: zwischen Halbtönen.  Strg+Ziehen: Noten wählen.
 Click: add a note.  Right button: erase.  Shift+drag, Shift+click: select.  Ctrl+drag: copy.  Alt+click: chosen instrument.  Ctrl+right-click: menu.
 	Klick: Note setzen.  Rechte Taste: löschen.  Umschalt+Ziehen, Umschalt+Klick: auswählen.  Strg+Ziehen: kopieren.  Alt+Klick: gewähltes Instrument.  Strg+Rechtsklick: Menü.
 Split into Tracks
@@ -8321,3 +8321,5 @@ Change the instrument of the selected notes
 	Instrument der ausgewählten Noten ändern
 instrument of the selected notes
 	Instrument der ausgewählten Noten
+Smooth Pitch Curve
+	Weiche Tonhöhenkurve

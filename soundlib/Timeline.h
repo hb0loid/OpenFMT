@@ -39,8 +39,10 @@ struct Bend
 	int32 time = 0;
 	float value = 0.0f;  // -MaxBend..MaxBend
 	float curve = 0.0f;  // как у точки графа
+	// До следующей точки — плавно, без изломов. В файле вместо curve стоит NaN: старые сборки читают его как прямую.
+	bool smooth = false;
 
-	bool operator==(const Bend &o) const { return time == o.time && value == o.value && curve == o.curve; }
+	bool operator==(const Bend &o) const { return time == o.time && value == o.value && curve == o.curve && smooth == o.smooth; }
 };
 
 enum class Slide : uint8
@@ -108,6 +110,9 @@ struct Note
 	bool HasArp() const { return arp1 != 0 || arp2 != 0; }
 	// Кривая высоты в этом месте, полутоны.
 	float BendAt(double time) const;
+	// Плавная кривая или прямые между точками. Плавная теряет короткие полки между строками слайда.
+	void SmoothBend(bool on);
+	bool HasSmoothBend() const { return !bend.empty() && std::all_of(bend.begin(), bend.end(), [](const Bend &b) { return b.smooth; }); }
 	// Сдвиг высоты в центах. keepNote: подстройка не переходит в соседнюю ноту (у барабана нота — это его строка).
 	// false — такой высоты нет, нота не изменилась.
 	bool Transpose(int cents, bool keepNote = false);

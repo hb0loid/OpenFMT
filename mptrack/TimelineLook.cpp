@@ -607,7 +607,7 @@ CString CTimelineWnd::HintText() const
 		if(IsGraph())
 			return m_drawMode ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select.");
 		if(PitchMode())
-			return m_pitchDraw ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.");
+			return m_pitchDraw ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click over a note: add a point.  Drag: move.  Right button: erase, past the points: menu.  Alt: between semitones.  Ctrl+drag: select notes.");
 		if(IsDrums())
 			return _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.");
 		const CString text = Lang::Tr(_T("Click: add a note.  Right button: erase.  Shift+drag, Shift+click: select.  Ctrl+drag: copy.  Alt+click: chosen instrument.  Ctrl+right-click: menu."));

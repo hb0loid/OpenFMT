@@ -7620,8 +7620,8 @@ Clear Pitch Curve
 	Стереть кривую высоты
 Clear pitch curve
 	Стереть кривую высоты
-Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.
-	Щелчок над нотой: новая точка.  Тянуть: сдвинуть.  Правая кнопка: стереть.  Alt: между полутонами.  Ctrl+тянуть: выделить ноты.
+Click over a note: add a point.  Drag: move.  Right button: erase, past the points: menu.  Alt: between semitones.  Ctrl+drag: select notes.
+	Щелчок над нотой: новая точка.  Тянуть: сдвинуть.  Правая кнопка: стереть, мимо точек: меню.  Alt: между полутонами.  Ctrl+тянуть: выделить ноты.
 Click: add a note.  Right button: erase.  Shift+drag, Shift+click: select.  Ctrl+drag: copy.  Alt+click: chosen instrument.  Ctrl+right-click: menu.
 	Щелчок: новая нота.  Правая кнопка: стереть.  Shift+тянуть, Shift+щелчок: выделить.  Ctrl+тянуть: копия.  Alt+щелчок: выбранный инструмент.  Ctrl+правый щелчок: меню.
 Split into Tracks
@@ -8475,3 +8475,5 @@ Change the instrument of the selected notes
 	Сменить инструмент выделенных нот
 instrument of the selected notes
 	инструмент выделенных нот
+Smooth Pitch Curve
+	Плавная кривая высоты
