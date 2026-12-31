@@ -2,7 +2,7 @@
 
 [По-русски](CHANGELOG.ru.md)
 
-## Unreleased
+## 2.1
 
 ### Timeline
 
