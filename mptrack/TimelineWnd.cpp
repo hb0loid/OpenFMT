@@ -1309,6 +1309,44 @@ void CTimelineWnd::Copy()
 }
 
 
+std::optional<int32> CTimelineWnd::PasteTime() const
+{
+	const auto *part = CurrentPart();
+	if(!part || part->length <= 0)
+		return std::nullopt;
+	const auto &clip = Data().clips[m_current];
+	const int32 song = m_cursor >= 0 ? Round(m_cursor * Beat, Snap()) : Round(m_playFrom * Beat, 1), local = song - clip.start;
+	if(local < 0)
+		return std::nullopt;
+	if(local < clip.length)
+		return (local + clip.offset) % part->length;
+	// За концом сегмента: он дорастёт, если не повторяется и по пути нет соседа
+	if(clip.offset != 0 || clip.length != part->length)
+		return std::nullopt;
+	for(const auto &other : Data().clips)
+		if(&other != &clip && other.track == clip.track && other.start >= clip.start + clip.length && other.start <= song)
+			return std::nullopt;
+	return local;
+}
+
+
+void CTimelineWnd::AfterPaste(int32 length)
+{
+	if(m_cursor >= 0)
+		return;
+	m_playFrom += length / static_cast<double>(Beat);
+	ShowCursor(m_playFrom);
+}
+
+
+// Сколько места занимает вставка: до целой доли, чтобы повторы шли в такт; короче доли — по сетке.
+static int32 PasteLength(int32 span, int32 snap)
+{
+	const int32 step = span >= Timeline::TicksPerBeat ? std::max(snap, Timeline::TicksPerBeat) : snap;
+	return std::max((span + step - 1) / step, int32(1)) * step;
+}
+
+
 void CTimelineWnd::Paste()
 {
 	if(!m_orderClipboard.empty())
@@ -1336,11 +1374,16 @@ void CTimelineWnd::Paste()
 			}
 			return Redraw();
 		}
-		// После выделенных точек, иначе — после скопированных.
+		// От плейхеда. Если он не в этом сегменте или копия легла бы на себя — после выделенных точек, иначе после скопированных.
 		const auto &points = CurrentPart()->points;
 		const int32 first = m_pointClipboard.front().time, span = m_pointClipboard.back().time - first;
 		const int32 last = m_points.empty() ? m_pointClipboard.back().time : points[*m_points.rbegin()].time;
-		const int32 shift = std::max(int32(0), last - first) + (span ? 0 : Snap());
+		int32 shift = std::max(int32(0), last - first) + (span ? 0 : Snap());
+		const auto at = PasteTime();
+		const bool there = std::all_of(m_pointClipboard.begin(), m_pointClipboard.end(), [&](const auto &p) { return std::find(points.begin(), points.end(), p) != points.end(); });
+		const bool atCursor = at && (*at != first || !there);
+		if(atCursor)
+			shift = *at - first;
 		auto pasted = m_pointClipboard;
 		for(auto &point : pasted)
 			point.time += shift;
@@ -1360,6 +1403,8 @@ void CTimelineWnd::Paste()
 		for(size_t i = to - std::min(to, pasted.size()); i < to; i++)
 			m_points.insert(i);
 		m_pointClipboard = pasted;
+		if(atCursor)
+			AfterPaste(span ? span : Snap());
 		return Redraw();
 	}
 	if(!m_noteClipboard.empty())
@@ -1367,27 +1412,38 @@ void CTimelineWnd::Paste()
 		const auto *part = CurrentPart();
 		if(!part || part->target.type != Timeline::TargetType::Notes)
 			return;
-		// После выделенных нот, иначе — после скопированных.
+		// От плейхеда. Если он не в этом сегменте или копия легла бы на себя — после выделенных нот, иначе после скопированных.
 		int32 first = int32_max, last = 0;
 		for(const auto &n : m_noteClipboard)
 		{
 			first = std::min(first, n.start);
 			last = std::max(last, n.start + n.length);
 		}
-		int32 shift = Round(static_cast<double>(last - first) + Snap() / 2 - 1, Snap());
-		if(!m_notes.empty())
-			for(const auto &n : m_notes)
-				shift = std::max(shift, Round(n.start + n.length - first, Snap()));
+		const int32 length = PasteLength(last - first, Snap());
+		int32 shift = length;
+		for(const auto &n : m_notes)
+			shift = std::max(shift, PasteLength(n.start + n.length - first, Snap()));
+		const auto at = PasteTime();
+		const auto &notes = part->notes;
+		const bool there = std::all_of(m_noteClipboard.begin(), m_noteClipboard.end(), [&](const auto &n) { return std::find(notes.begin(), notes.end(), n) != notes.end(); });
+		const bool atCursor = at && (*at != first || !there);
+		if(atCursor)
+			shift = *at - first;
 		auto pasted = m_noteClipboard;
 		for(auto &n : pasted)
 			n.start += shift;
 		const uint16 index = Data().clips[m_current].part;
 		Change([&](Timeline::Data &data)
 		{
-			data.parts[index].notes.insert(data.parts[index].notes.end(), pasted.begin(), pasted.end());
+			auto &to = data.parts[index].notes;
+			// Та же нота на том же месте уже есть — вторая поверх неё не нужна
+			std::erase_if(to, [&](const auto &n) { return std::any_of(pasted.begin(), pasted.end(), [&](const auto &p) { return p.start == n.start && p.note == n.note && p.instrument == n.instrument; }); });
+			to.insert(to.end(), pasted.begin(), pasted.end());
 			GrowPart(data, index, Round(BeatsPerBar() * Beat, 1));
 		});
 		m_notes = m_noteClipboard = pasted;
+		if(atCursor)
+			AfterPaste(length);
 	} else if(!m_clipClipboard.empty())
 	{
 		int32 first = int32_max;

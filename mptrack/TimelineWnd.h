@@ -703,6 +703,8 @@ protected:
 	void SetInstrument(INSTRUMENTINDEX ins);
 	void Copy();
 	void Paste();
+	std::optional<int32> PasteTime() const;  // плейхед во времени открытой партии
+	void AfterPaste(int32 length);           // стоящий плейхед встаёт за вставленным
 	void Preview(uint8 note, INSTRUMENTINDEX ins = 0);
 	void PreviewOff();
 	void SetKeys(bool on);
