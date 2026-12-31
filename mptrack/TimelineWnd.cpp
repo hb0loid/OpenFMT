@@ -540,6 +540,7 @@ void CTimelineWnd::Live(const std::function<void(Timeline::Data &)> &fn)
 {
 	Timeline::Data data = m_before;
 	fn(data);
+	KeepStrip(data);
 	data.Normalize();
 	{
 		CriticalSection cs;
@@ -3236,6 +3237,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			CriticalSection cs;
 			auto &data = m_doc.GetSoundFile().m_timeline;
 			data.parts[data.clips[m_current].part].notes.erase(data.parts[data.clips[m_current].part].notes.begin() + index);
+			KeepStrip(data);
 			m_notes.erase(std::remove(m_notes.begin(), m_notes.end(), note), m_notes.end());
 			Redraw();
 		}
@@ -5732,11 +5734,11 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 	auto selected = m_notes;
 	bool fits = true;
 	// Удары под клавишами остаются собой: мелодия едет без них.
-	const auto shift = [&](std::vector<Timeline::Note> &list, const Timeline::Part &part)
+	const auto shift = [&](std::vector<Timeline::Note> &list, const Timeline::Part &part, const std::vector<Timeline::DrumRow> &rows)
 	{
 		const bool drums = !part.drums.empty();
 		for(auto &note : list)
-			if(drums || !part.IsHit(note))
+			if(drums || !Timeline::Part::IsHit(rows, part.InstrumentOf(note)))
 				fits = note.Transpose(cents, drums) && fits;
 	};
 	if(notes)
@@ -5744,7 +5746,7 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 		for(auto &note : result.parts[result.clips[m_current].part].notes)
 			if(NoteSelected(note) && !IsHit(note))
 				fits = note.Transpose(cents, IsDrums()) && fits;
-		shift(selected, *CurrentPart());
+		shift(selected, *CurrentPart(), m_strip);
 	} else
 	{
 		std::map<uint16, std::vector<size_t>> parts;
@@ -5787,7 +5789,8 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 				fits = fits && std::abs(part.pitch) <= 60.0f;
 				continue;
 			}
-			shift(part.notes, part);
+			const auto rows = part.StripRows();
+			shift(part.notes, part, rows);
 			// Строки барабанов едут вместе с нотами.
 			for(auto &row : part.drums)
 			{
@@ -5797,7 +5800,7 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 					row.note = note.note;
 			}
 			if(m_clips.count(m_current) && result.clips[m_current].part == own)
-				shift(selected, part);
+				shift(selected, part, rows);
 		}
 	}
 	if(!fits)

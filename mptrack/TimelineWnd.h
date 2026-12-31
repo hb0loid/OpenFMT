@@ -369,7 +369,8 @@ protected:
 	int StripRowAt(int y) const;  // -1 — не строка
 	bool OverStrip(CPoint point) const;  // вместе с названиями
 	void UpdateStrip();
-	bool IsHit(const Timeline::Note &note) const { return !IsDrums() && CurrentPart()->IsHit(note); }
+	void KeepStrip(Timeline::Data &data) const;
+	bool IsHit(const Timeline::Note &note) const { return !m_strip.empty() && Timeline::Part::IsHit(m_strip, CurrentPart()->InstrumentOf(note)); }
 	void DrawStrip(CDC &dc);
 	void DrawStripRows(CDC &dc);
 	void PaintStrip(CPoint point);

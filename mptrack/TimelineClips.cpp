@@ -1187,6 +1187,15 @@ void CTimelineWnd::MergeClips()
 			note.line = lines.size() > 1 ? static_cast<uint8>(1 + lineOf[n] % 255) : uint8(0);
 			m.part.notes.push_back(std::move(note));
 		}
+		// Один из сегментов уже разложен по строкам: инструменты остальных встают к ним сами.
+		if(!m.part.strip.empty())
+		{
+			std::stable_sort(m.part.notes.begin(), m.part.notes.end(), [](const auto &a, const auto &b) { return a.start < b.start; });
+			const auto known = m.part.strip;
+			for(const auto &row : m.part.AutoStrip())
+				if(std::none_of(known.begin(), known.end(), [&](const auto &k) { return k.instrument == row.instrument; }))
+					m.part.strip.push_back(row);
+		}
 		m.clip.length = m.part.length = last - m.clip.start;
 		merged.push_back(std::move(m));
 		replaced.insert(run.begin(), run.end());

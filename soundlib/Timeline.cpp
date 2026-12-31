@@ -215,12 +215,6 @@ void Part::CompleteDrums()
 }
 
 
-bool Part::IsHit(INSTRUMENTINDEX instr) const
-{
-	return std::any_of(strip.begin(), strip.end(), [instr](const DrumRow &row) { return row.instrument == instr && row.note != NOTE_NONE; });
-}
-
-
 void Part::CompleteStrip()
 {
 	if(strip.empty())
@@ -229,14 +223,14 @@ void Part::CompleteStrip()
 	const auto add = [&](const DrumRow &row)
 	{
 		// Инструмент — либо сэмпл партии, либо удар.
-		if(row.instrument && (row.note == NOTE_NONE ? !IsHit(row.instrument) : row.note >= NOTE_MIN && row.note <= NOTE_MAX) && std::find(rows.begin(), rows.end(), row) == rows.end())
+		if(row.instrument && (row.note == NOTE_NONE ? !IsHit(strip, row.instrument) : row.note >= NOTE_MIN && row.note <= NOTE_MAX) && std::find(rows.begin(), rows.end(), row) == rows.end())
 			rows.push_back(row);
 	};
 	for(const DrumRow &row : strip)
 		add(row);
 	const auto own = static_cast<std::ptrdiff_t>(rows.size());
 	for(const Note &note : notes)
-		add({InstrumentOf(note), IsHit(note) ? note.note : static_cast<uint8>(NOTE_NONE)});
+		add({InstrumentOf(note), IsHit(strip, InstrumentOf(note)) ? note.note : static_cast<uint8>(NOTE_NONE)});
 	std::sort(rows.begin() + own, rows.end(), [](const DrumRow &a, const DrumRow &b) { return a.instrument != b.instrument ? a.instrument < b.instrument : a.note < b.note; });
 	// Один сэмпл выбирать не из чего.
 	if(rows.size() == 1 && rows[0].note == NOTE_NONE)
@@ -247,22 +241,39 @@ void Part::CompleteStrip()
 
 std::vector<DrumRow> Part::StripRows() const
 {
-	if(!strip.empty())
-		return strip;
-	std::vector<DrumRow> rows;
-	INSTRUMENTINDEX last = 0;
-	for(const Note &note : notes)
+	return strip.empty() ? AutoStrip() : strip;
+}
+
+
+std::vector<DrumRow> Part::AutoStrip() const
+{
+	struct Use { uint8 low = NOTE_MAX, high = NOTE_MIN; bool together = false; };
+	std::map<INSTRUMENTINDEX, Use> uses;
+	for(size_t i = 0; i < notes.size();)
 	{
-		const DrumRow row{InstrumentOf(note), NOTE_NONE};
-		if(!row.instrument || row.instrument == last)
-			continue;
-		last = row.instrument;
-		if(std::find(rows.begin(), rows.end(), row) == rows.end())
-			rows.push_back(row);
+		size_t end = i;
+		bool together = false;
+		for(; end < notes.size() && notes[end].start == notes[i].start; end++)
+			together |= InstrumentOf(notes[end]) != InstrumentOf(notes[i]);
+		for(; i < end; i++)
+		{
+			if(!InstrumentOf(notes[i]))
+				continue;
+			Use &use = uses[InstrumentOf(notes[i])];
+			use.low = std::min(use.low, notes[i].note);
+			use.high = std::max(use.high, notes[i].note);
+			use.together |= together;
+		}
 	}
-	if(rows.size() < 2)
+	if(uses.size() < 2)
 		return {};
-	std::sort(rows.begin(), rows.end(), [this](const DrumRow &a, const DrumRow &b) { return std::pair(a.instrument != instrument, a.instrument) < std::pair(b.instrument != instrument, b.instrument); });
+	// Сэмплы одной партии сменяют друг друга. Кто бьёт вместе с другими и всегда на одной ноте — ударный,
+	// а в партии с ударными таковы и остальные на одной ноте.
+	const bool kit = std::any_of(uses.begin(), uses.end(), [](const auto &u) { return u.second.together && u.second.low == u.second.high; });
+	std::vector<DrumRow> rows;
+	for(const auto &[instr, use] : uses)
+		rows.push_back({instr, kit && use.low == use.high ? use.low : static_cast<uint8>(NOTE_NONE)});
+	std::stable_partition(rows.begin(), rows.end(), [this](const DrumRow &row) { return row.instrument == instrument; });
 	return rows;
 }
 

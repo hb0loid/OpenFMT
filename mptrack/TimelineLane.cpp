@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -543,6 +544,26 @@ void CTimelineWnd::UpdateStrip()
 }
 
 
+// Какие строки — сэмплы, а какие — удары, решается по нотам один раз: после первой же правки это записано в партии,
+// и новая нота не перекинет инструмент с клавиш в строку или обратно.
+void CTimelineWnd::KeepStrip(Timeline::Data &data) const
+{
+	if(m_current < 0 || m_current >= static_cast<int>(m_before.clips.size()) || data.clips.size() != m_before.clips.size())
+		return;
+	const uint16 index = m_before.clips[m_current].part;
+	if(data.clips[m_current].part != index || index >= data.parts.size())
+		return;
+	const auto &before = m_before.parts[index];
+	auto &part = data.parts[index];
+	if(before.target.type != TargetType::Notes || !part.strip.empty() || part.notes == before.notes)
+		return;
+	part.strip = before.StripRows();
+	if(part.strip.empty() && part.instrument)
+		part.strip.push_back({part.instrument, NOTE_NONE});
+	part.CompleteStrip();
+}
+
+
 void CTimelineWnd::DrawStripRows(CDC &dc)
 {
 	const CRect area = StripArea();
@@ -629,19 +650,30 @@ void CTimelineWnd::PaintStrip(CPoint point)
 	const double from = XNote(std::min(m_dragFrom.x, point.x)), to = XNote(std::max(m_dragFrom.x, point.x));
 	const uint16 index = m_before.clips[m_current].part;
 	const auto &before = m_before.parts[index];
+	const auto rows = before.StripRows();
+	const auto hit = [&](const Timeline::Note &n) { return Timeline::Part::IsHit(rows, before.InstrumentOf(n)); };
 	int32 first = -1;
 	for(const auto &n : before.notes)
-		if(!before.IsHit(n) && n.start <= from && static_cast<double>(n.start) + n.length > from)
+		if(!hit(n) && n.start <= from && static_cast<double>(n.start) + n.length > from)
 			first = std::max(first, n.start);
-	const auto under = [&](const Timeline::Note &n) { return !before.IsHit(n) && (n.start == first || (n.start > from && n.start <= to)); };
+	const auto under = [&](const Timeline::Note &n) { return !hit(n) && (n.start == first || (n.start > from && n.start <= to)); };
 	const auto chosen = [&](const Timeline::Note &n) { return std::find(m_notesBefore.begin(), m_notesBefore.end(), n) != m_notesBefore.end(); };
-	std::set<int32> partial;
+	// Разные сэмплы в одно время — разные голоса: без выделения непонятно, какой из них менять, и они остаются как есть.
+	std::set<int32> partial, layered;
+	std::map<int32, INSTRUMENTINDEX> playing;
 	for(const auto &n : before.notes)
-		if(under(n) && chosen(n))
+	{
+		if(!under(n))
+			continue;
+		if(chosen(n))
 			partial.insert(n.start);
+		if(playing.emplace(n.start, before.InstrumentOf(n)).first->second != before.InstrumentOf(n))
+			layered.insert(n.start);
+	}
+	const auto same = [&](const Timeline::Note &n) { return std::any_of(before.notes.begin(), before.notes.end(), [&](const auto &o) { return o.start == n.start && o.note == n.note && before.InstrumentOf(o) == m_stripRow.instrument; }); };
 	const auto change = [&](Timeline::Note &n)
 	{
-		if(under(n) && (!partial.count(n.start) || chosen(n)))
+		if(under(n) && (partial.count(n.start) ? chosen(n) && !same(n) : !layered.count(n.start)))
 			n.instrument = m_stripRow.instrument == before.instrument ? INSTRUMENTINDEX(0) : m_stripRow.instrument;
 	};
 	m_notes = m_notesBefore;

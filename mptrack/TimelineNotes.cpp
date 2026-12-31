@@ -1575,6 +1575,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			const auto &other = data.parts[c.part];
 			if(c.part == current.part || !other.drums.empty() || other.notes.empty() || other.target.type != Timeline::TargetType::Notes || c.start >= current.start + current.length || c.start + c.length <= current.start)
 				continue;
+			const auto hits = other.StripRows();
 			const double shift = static_cast<double>(c.start) - c.offset - current.start + current.offset;
 			const double from = std::max<double>(XNote(area.left), c.start - current.start + current.offset), to = std::min<double>(XNote(area.right), static_cast<double>(c.start) + c.length - current.start + current.offset);
 			const COLORREF color = Mix(Color(other.instrument), RGB(30, 32, 38), solid), start0 = Mix(Color(other.instrument), RGB(30, 32, 38), std::min(100, solid + 30));
@@ -1583,7 +1584,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 				for(const auto &n : other.notes)
 				{
 					const double start = shift + static_cast<double>(loop) * other.length + n.start;
-					if(n.start >= other.length || other.IsHit(n) || start < from - n.length || start < c.start - current.start + current.offset || start >= to)
+					if(n.start >= other.length || Timeline::Part::IsHit(hits, other.InstrumentOf(n)) || start < from - n.length || start < c.start - current.start + current.offset || start >= to)
 						continue;
 					const int y = NoteY(n.note), x0 = NoteX(start), x1 = NoteX(std::min(start + n.length, to));
 					if(y + KeyHeight() > area.top && y < area.bottom)

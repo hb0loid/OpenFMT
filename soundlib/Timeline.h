@@ -14,6 +14,7 @@
 #include "Snd_defs.h"
 #include "modcommand.h"
 
+#include <algorithm>
 #include <atomic>
 #include <iosfwd>
 #include <memory>
@@ -232,8 +233,8 @@ struct Part
 	void CompleteStrip();
 	// Что показать: своё или, если ничего не задано, все инструменты партии, когда их несколько.
 	std::vector<DrumRow> StripRows() const;
-	bool IsHit(INSTRUMENTINDEX instr) const;
-	bool IsHit(const Note &note) const { return !strip.empty() && IsHit(InstrumentOf(note)); }
+	std::vector<DrumRow> AutoStrip() const;
+	static bool IsHit(const std::vector<DrumRow> &rows, INSTRUMENTINDEX instr) { return std::any_of(rows.begin(), rows.end(), [instr](const DrumRow &row) { return row.instrument == instr && row.note != NOTE_NONE; }); }
 	void ReplaceInstrument(INSTRUMENTINDEX instr);  // инструмент партии, вместе со строками
 	INSTRUMENTINDEX InstrumentOf(const Note &note) const { return note.instrument ? static_cast<INSTRUMENTINDEX>(note.instrument) : instrument; }
 	bool UsesInstrument(INSTRUMENTINDEX instr) const;
