@@ -1605,6 +1605,9 @@ public:
 	// Samples file I/O
 	bool ReadSampleFromFile(SAMPLEINDEX nSample, FileReader &file, bool mayNormalize = false, bool includeInstrumentFormats = true);
 	bool ReadWAVSample(SAMPLEINDEX nSample, FileReader &file, bool mayNormalize = false, FileReader *wsmpChunk = nullptr);
+	// Закон громкости для пресета, в файле которого он не записан: у места с инструментом чипа остаётся
+	// прежний, а в пустом месте громкость линейная, как у нового инструмента
+	bool PresetLinearVolume(SAMPLEINDEX sample) const;
 protected:
 	bool ReadW64Sample(SAMPLEINDEX nSample, FileReader &file, bool mayNormalize = false);
 	bool ReadPATSample(SAMPLEINDEX nSample, FileReader &file);

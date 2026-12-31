@@ -3532,7 +3532,7 @@ bool CSoundFile::ReadChipPresetSample(SAMPLEINDEX smp, FileReader &file)
 
 	// В таких файлах высоты нет: у места, где уже стоял инструмент чипа, она остаётся своей
 	const uint32 oldFreq = Samples[smp].uFlags[CHN_ADLIB] ? Samples[smp].nC5Speed : 0;
-	const bool linearVolume = oldFreq && Samples[smp].linearVolume;
+	const bool linearVolume = PresetLinearVolume(smp);
 	DestroySampleThreadsafe(smp);
 	ModSample &sample = Samples[smp];
 	sample.Initialize(MOD_TYPE_MPT);

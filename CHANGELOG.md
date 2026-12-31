@@ -2,6 +2,12 @@
 
 [По-русски](CHANGELOG.ru.md)
 
+## Unreleased
+
+### Instruments
+
+- A preset loaded into an empty slot gets linear volume at once, like a new instrument. Over an existing chip instrument, that instrument's volume setting stays. Instruments saved in .its and .iti keep the setting they were saved with.
+
 ## 2.1 — 2026-12-31
 
 ### Timeline

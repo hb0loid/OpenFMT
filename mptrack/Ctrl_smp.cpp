@@ -1043,7 +1043,7 @@ bool CCtrlSamples::OpenSample(const mpt::PathString &fileName, FlagSet<OpenSampl
 		// В пресете высоты нет: транспозиция, выставленная у этого инструмента, остаётся
 		// и закон громкости тоже
 		const uint32 oldFreq = sample.uFlags[CHN_ADLIB] ? sample.nC5Speed : 0;
-		const bool linearVolume = sample.uFlags[CHN_ADLIB] && sample.linearVolume;
+		const bool linearVolume = m_sndFile.PresetLinearVolume(m_nSample);
 		m_sndFile.DestroySample(m_nSample);
 		sample.Initialize(MOD_TYPE_MPT);
 		if(oldFreq)

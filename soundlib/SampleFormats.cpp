@@ -1305,6 +1305,17 @@ bool CSoundFile::SaveS3ISample(SAMPLEINDEX smp, std::ostream &f) const
 #endif // MODPLUG_NO_FILESAVE
 
 
+bool CSoundFile::PresetLinearVolume(SAMPLEINDEX sample) const
+{
+	if(GetType() != MOD_TYPE_MPT)
+		return false;  // Остальные форматы закон громкости не хранят
+	const ModSample &old = Samples[sample];
+	if(!old.uFlags[CHN_ADLIB])
+		return true;
+	return old.ofm8 ? old.ofm8->volumeLaw == OFM8Patch::VolumeLinear : old.linearVolume;
+}
+
+
 /////////////////////////////////////////////////////////////
 // SBI OPL patch files
 
@@ -1324,7 +1335,7 @@ bool CSoundFile::ReadSBISample(SAMPLEINDEX sample, FileReader &file)
 	}
 
 	const uint32 oldFreq = Samples[sample].uFlags[CHN_ADLIB] ? Samples[sample].nC5Speed : 0;
-	const bool linearVolume = oldFreq && Samples[sample].linearVolume;
+	const bool linearVolume = PresetLinearVolume(sample);
 	DestroySampleThreadsafe(sample);
 	InitOPL();
 
