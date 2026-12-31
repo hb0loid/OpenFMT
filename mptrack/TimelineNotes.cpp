@@ -932,6 +932,8 @@ void CTimelineWnd::NoteMenu(CPoint point)
 	menu.AppendMenu(MF_STRING | some | slide(Slide::Legato), 4, _T("&Legato\tL"));
 	menu.AppendMenu(MF_STRING | (bends ? smooth ? MF_CHECKED : 0 : MF_GRAYED), 10, _T("S&mooth Pitch Curve"));
 	menu.AppendMenu(MF_STRING | (bends ? 0 : MF_GRAYED), 5, _T("&Clear Pitch Curve"));
+	menu.AppendMenu(MF_STRING | (bends ? 0 : MF_GRAYED), 11, _T("C&opy Pitch Curve"));
+	menu.AppendMenu(MF_STRING | (m_bendClipboard.empty() ? MF_GRAYED : some), 12, _T("Paste P&itch Curve"));
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | some, 6, _T("&Quantize\tQ"));
 	menu.AppendMenu(MF_STRING | (IsDrums() ? MF_GRAYED : some), 7, _T("Octave &Up\tShift+Up"));
@@ -947,6 +949,16 @@ void CTimelineWnd::NoteMenu(CPoint point)
 	case 3:
 	case 4: SetSlide(static_cast<Slide>(id - 2)); break;
 	case 5: ModifyNotes([](Timeline::Note &n) { n.bend.clear(); }); break;
+	case 11: m_bendClipboard = std::find_if(m_notes.begin(), m_notes.end(), [](const auto &n) { return !n.bend.empty(); })->bend; break;
+	case 12:
+		ModifyNotes([this](Timeline::Note &n)
+		{
+			// Нота короче — кривая обрывается вместе с ней.
+			n.bend = m_bendClipboard;
+			if(n.bend.back().time > n.length)
+				n.bend = n.CutBend(0, n.length);
+		});
+		break;
 	case 6: Quantize(); break;
 	case 7:
 	case 8:
@@ -1023,6 +1035,144 @@ const TCHAR *CTimelineWnd::LaneName(Lane lane)
 {
 	static constexpr const TCHAR *names[] = {_T("Volume"), _T("Pan"), _T("Fine Pitch"), _T("Glide Time"), _T("Vibrato"), _T("Vib. Speed")};
 	return names[static_cast<int>(lane)];
+}
+
+
+// Прямая от места щелчка до мыши: ровное нарастание или спад. Если под ней есть выделенные ноты — только они.
+void CTimelineWnd::LaneLine(CPoint point)
+{
+	const CRect area = VolumeArea();
+	const CPoint from = m_dragFrom.x <= point.x ? m_dragFrom : point, to = m_dragFrom.x <= point.x ? point : m_dragFrom;
+	const uint16 index = m_before.clips[m_currentBefore].part;
+	const auto under = [&](const Timeline::Note &n) { const int x = NoteX(n.start) + S(1); return x >= from.x - S(4) && x <= to.x + S(4); };
+	const bool anySelected = std::any_of(m_notesBefore.begin(), m_notesBefore.end(), under);
+	std::vector<Timeline::Note> selected;
+	Live([&](Timeline::Data &data)
+	{
+		for(auto &n : data.parts[index].notes)
+		{
+			const bool was = std::find(m_notesBefore.begin(), m_notesBefore.end(), n) != m_notesBefore.end();
+			if(under(n) && (was || !anySelected))
+			{
+				const double part = to.x > from.x ? std::clamp((NoteX(n.start) + S(1) - from.x) / static_cast<double>(to.x - from.x), 0.0, 1.0) : 1.0;
+				SetLaneValue(n, (area.bottom - (from.y + (to.y - from.y) * part)) / std::max<int>(1, area.Height() - S(6)));
+			}
+			if(was)
+				selected.push_back(n);
+		}
+	});
+	m_notes = std::move(selected);
+}
+
+
+CRect CTimelineWnd::NoteFrame() const
+{
+	if(m_notes.size() < 2 || PitchMode() || !IsNotes() || std::any_of(m_notes.begin(), m_notes.end(), [&](const auto &n) { return IsHit(n); }))
+		return {};
+	CRect r = NoteRect(m_notes.front());
+	for(const auto &n : m_notes)
+	{
+		const CRect note = NoteRect(n);
+		r = CRect(std::min(r.left, note.left), std::min(r.top, note.top), std::max(r.right, note.right), std::max(r.bottom, note.bottom));
+	}
+	r.InflateRect(S(8), S(4));
+	return r;
+}
+
+
+CRect CTimelineWnd::NoteGrip(const CRect &frame, Side side) const
+{
+	const CRect area = NoteArea();
+	if(frame.IsRectEmpty() || (side != Side::Left && side != Side::Right) || frame.bottom <= area.top || frame.top >= area.bottom)
+		return {};
+	const int x = side == Side::Left ? frame.left : frame.right, y = (std::max(frame.top, area.top) + std::min(frame.bottom, area.bottom)) / 2;
+	if(x < area.left - S(10) || x > area.right)
+		return {};
+	const int shown = std::max<int>(x, area.left + S(4));
+	return CRect(shown - S(3), y - S(9), shown + S(3), y + S(9));
+}
+
+
+CTimelineWnd::Side CTimelineWnd::NoteGripAt(CPoint point) const
+{
+	const CRect frame = NoteFrame();
+	for(const Side side : {Side::Left, Side::Right})
+	{
+		CRect r = NoteGrip(frame, side);
+		if(r.IsRectEmpty())
+			continue;
+		r.InflateRect(S(2), S(3));
+		if(r.PtInRect(point))
+			return side;
+	}
+	return Side::None;
+}
+
+
+// Противоположный край стоит на месте. Концы нот считаются отдельно, чтобы между соседними не появлялись щели.
+void CTimelineWnd::ScaleNotes(CPoint point)
+{
+	if(m_notesBefore.empty())
+		return;
+	int32 from = int32_max, to = 0;
+	for(const auto &n : m_notesBefore)
+	{
+		from = std::min(from, n.start);
+		to = std::max(to, n.start + n.length);
+	}
+	const int32 oldFrom = from, oldTo = to, snap = Snap();
+	const double moved = (point.x - m_dragFrom.x) / m_notePxPerBeat * Beat;
+	if(std::abs(point.x - m_dragFrom.x) >= S(3))
+	{
+		if(m_scaleSide == Side::Left)
+			from = std::clamp(Round(from + moved, snap), int32(0), std::max(to - std::max(snap, int32(1)), int32(0)));
+		else
+			to = std::max(Round(to + moved, snap), from + std::max(snap, int32(1)));
+	}
+	const double k = (static_cast<double>(to) - from) / std::max(oldTo - oldFrom, int32(1));
+	const auto place = [&](int32 v) { return from + static_cast<int32>(std::llround((static_cast<double>(v) - oldFrom) * k)); };
+	std::vector<Timeline::Note> result;
+	for(auto n : m_notesBefore)
+	{
+		if(from != oldFrom || to != oldTo)
+		{
+			const int32 start = place(n.start), end = place(n.start + n.length);
+			n.Stretch(k);
+			n.start = start;
+			n.length = std::max(end - start, int32(1));
+		}
+		result.push_back(std::move(n));
+	}
+	const uint16 index = m_before.clips[m_currentBefore].part;
+	Live([&](Timeline::Data &data)
+	{
+		auto &notes = data.parts[index].notes;
+		for(const auto &n : m_notesBefore)
+			if(const auto it = std::find(notes.begin(), notes.end(), n); it != notes.end())
+				notes.erase(it);
+		notes.insert(notes.end(), result.begin(), result.end());
+		GrowPart(data, index, Round(BeatsPerBar() * Beat, 1));
+	});
+	m_notes = std::move(result);
+}
+
+
+void CTimelineWnd::DrawNoteFrame(CDC &dc)
+{
+	const CRect frame = NoteFrame();
+	if(frame.IsRectEmpty() || (m_drag != Drag::None && m_drag != Drag::NoteScale))
+		return;
+	const CRect area = NoteArea();
+	Clip clip(dc, area);
+	Frame(dc, frame, RGB(96, 104, 122));
+	for(const Side side : {Side::Left, Side::Right})
+	{
+		const CRect grip = NoteGrip(frame, side);
+		if(grip.IsRectEmpty())
+			continue;
+		const bool hot = m_drag == Drag::NoteScale ? m_scaleSide == side : NoteGripAt(m_mouse) == side;
+		RoundBox(dc, grip, hot ? RGB(255, 206, 84) : RGB(222, 226, 234), RGB(29, 31, 37), S(3));
+	}
 }
 
 
@@ -1783,6 +1933,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			}
 		}
 	}
+	DrawNoteFrame(dc);
 	if(IsLaneGraph())
 	{
 		DrawLane(dc, lane);
@@ -1801,6 +1952,14 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			const int from = centred ? middle : static_cast<int>(lane.bottom);
 			dc.FillSolidRect(x, std::min(y, from), S(2), std::max(1, std::abs(y - from)), Mix(c, Back, 62));
 			RoundBox(dc, CRect(x - S(3), y - S(4), x - S(3) + S(8), y - S(4) + S(8)), c, RGB(26, 28, 33), S(4));
+		}
+		if(m_drag == Drag::Volume && m_laneLine)
+		{
+			CPen pen(PS_SOLID, S(1), RGB(255, 206, 84));
+			auto *old = dc.SelectObject(&pen);
+			dc.MoveTo(m_dragFrom);
+			dc.LineTo(m_dragTo);
+			dc.SelectObject(old);
 		}
 	}
 	for(const bool above : {true, false})

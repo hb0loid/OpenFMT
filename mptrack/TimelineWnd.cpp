@@ -674,6 +674,9 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 	from.pop_back();
 	// Сегменты на своих местах — выделение остаётся. Иначе номера сдвинулись: открытый сегмент ищется
 	// по месту в песне.
+	const auto notes = m_notes;
+	const auto points = m_points, lanePoints = m_lanePoints;
+	const int open = m_current, lane = m_laneClip;
 	ClearSelection();
 	if(const auto &before = to.back().clips; Data().clips.size() != before.size())
 	{
@@ -690,11 +693,41 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 	} else if(m_current >= static_cast<int>(Data().clips.size()))
 	{
 		m_current = -1;
+	} else
+	{
+		// Выделенное остаётся выделенным, даже если отмена его изменила. Само ничего не выделяется.
+		if(open >= 0 && open == m_current && Data().clips[open].part == to.back().clips[open].part)
+			KeepSelection(to.back().parts[Data().clips[open].part], notes, points, m_points);
+		if(lane >= 0 && lane < static_cast<int>(Data().clips.size()) && !lanePoints.empty() && Data().clips[lane].part == to.back().clips[lane].part)
+		{
+			m_laneClip = lane;
+			KeepSelection(to.back().parts[Data().clips[lane].part], {}, lanePoints, m_lanePoints);
+		}
 	}
 	m_doc.SetModified();
 	SongChanged();
 	RestoreOrder(was);
 	Redraw();
+}
+
+
+void CTimelineWnd::KeepSelection(const Timeline::Part &before, const std::vector<Timeline::Note> &notes, const std::set<size_t> &points, std::set<size_t> &selected)
+{
+	const auto &part = Data().parts[Data().clips[&selected == &m_lanePoints ? m_laneClip : m_current].part];
+	if(part.target != before.target || (part.IsGraph() ? points.empty() : notes.empty()))
+		return;
+	if(part.IsGraph())
+	{
+		for(size_t i = 0; i < part.points.size(); i++)
+			if(part.points.size() == before.points.size() ? points.count(i) != 0 : std::find(before.points.begin(), before.points.end(), part.points[i]) == before.points.end())
+				selected.insert(i);
+		return;
+	}
+	const auto has = [](const std::vector<Timeline::Note> &list, const Timeline::Note &n) { return std::find(list.begin(), list.end(), n) != list.end(); };
+	const bool changed = std::any_of(notes.begin(), notes.end(), [&](const auto &n) { return !has(part.notes, n); });
+	for(const auto &n : part.notes)
+		if(has(notes, n) || (changed && !has(before.notes, n)))
+			m_notes.push_back(n);
 }
 
 
@@ -1119,12 +1152,7 @@ void CTimelineWnd::StretchClip(Timeline::Data &data, size_t index, double ratio)
 		for(auto &note : part.notes)
 		{
 			note.start = note.start ? scale(note.start) : 0;
-			note.length = scale(note.length);
-			for(auto &bend : note.bend)
-			{
-				bend.time = bend.time ? scale(bend.time) : 0;
-				bend.pen.Scale(ratio, 1);
-			}
+			note.Stretch(ratio);
 		}
 		for(auto &point : part.points)
 		{
@@ -1180,12 +1208,7 @@ void CTimelineWnd::Stretch(double factor)
 			for(auto &note : part.notes)
 			{
 				note.start = note.start ? scale(note.start) : 0;
-				note.length = scale(note.length);
-				for(auto &bend : note.bend)
-				{
-					bend.time = bend.time ? scale(bend.time) : 0;
-					bend.pen.Scale(factor, 1);
-				}
+				note.Stretch(factor);
 			}
 			for(auto &point : part.points)
 			{
@@ -2792,6 +2815,7 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 	{
 		if(IsLaneGraph())
 			return ClickLane(flags, point, false);
+		m_laneLine = shift;
 		StartDrag(Drag::Volume, point);
 		return OnMouseMove(flags, point);
 	}
@@ -2799,6 +2823,14 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		return;
 	m_lanePoints.clear();
 	const int index = NoteAt(point);
+	if(const Side side = hits || shift || ctrl || Key(VK_MENU) ? Side::None : NoteGripAt(point); side != Side::None)
+	{
+		if(!EnsureFormat())
+			return;
+		m_scaleSide = side;
+		StartDrag(Drag::NoteScale, point);
+		return Redraw();
+	}
 	if(PitchMode() && !m_pitchDraw && !hits && !shift && ClickBendPen(point, ctrl))
 		return;
 	if(PitchMode() && !hits ? ctrl : shift || (ctrl && index < 0))
@@ -3310,8 +3342,11 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			Redraw();
 		}
 		break;
+	case Drag::NoteScale:
+		ScaleNotes(point);
+		break;
 	case Drag::Volume:
-		DragLane(point);
+		m_laneLine ? LaneLine(point) : DragLane(point);
 		break;
 	case Drag::StripPaint:
 		PaintNotes(point);
@@ -3662,6 +3697,9 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 	{
 		if(const Drag drag = AudioDragAt(point); drag != Drag::None)
 			cursor = drag == Drag::ClipVolume ? IDC_SIZENS : IDC_SIZEWE;
+	} else if(NoteGripAt(point) != Side::None)
+	{
+		cursor = IDC_SIZEWE;
 	} else if(const int note = NoteAt(point); note >= 0)
 	{
 		const CRect r = NoteRect(CurrentPart()->notes[note]);

@@ -15,7 +15,11 @@
 - Points of graphs and of pitch curves have handles, like the pen in graphics programs. Ctrl+drag pulls them out of a point, dragging a handle shapes the line on both sides, with Ctrl on one side only, with Shift it stays level. Ctrl+click turns a corner into a smooth point and back. A new point on such a line does not change its shape, and cutting a note keeps its pitch curve exactly.
 - Right-click past the points of a graph: fill it, or the selected part, with a sine, triangle, ramp, square, sidechain or random steps, repeated every 4 bars to 1/4 beat; flip it vertically or in time.
 - Several selected points of a graph have a frame: its sides stretch them in time and in height. Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A also work with graphs in the strip below the notes.
-- Stretching a segment also stretches the pitch curves of its notes.
+- Several selected notes have a frame: its left and right sides stretch them in time, together with their pitch curves, slides and commands.
+- Shift+drag in the strip below the notes sets a straight line of values: an even crescendo, fade or pan sweep. If some of the notes under it are selected, only they change.
+- The note menu copies the pitch curve of a note and pastes it to all selected notes.
+- Undo and redo keep the selection of notes and points.
+- Stretching a segment also stretches the pitch curves, slides and commands of its notes.
 - When patterns become segments, a slide over several rows is one line instead of two points on every row.
 - In the piano roll, Ctrl+wheel transposes the selected notes by a semitone and Shift+wheel gives them the previous or next instrument of the list, keeping the pitch. Drums go to the previous or next row. Ctrl+Shift+wheel scrolls up and down. With nothing selected, Ctrl and Shift scroll as before. All of it can be changed on the Mouse page of the settings.
 - A part can be played with several samples, such as open and muted guitar. A row on the keys sets only the pitch, the color shows the sample. Select notes and click an instrument in the side panel, or Alt+click and Alt+drag over notes. The pitch, the place and the volume stay.

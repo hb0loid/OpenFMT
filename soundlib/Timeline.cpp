@@ -438,6 +438,23 @@ float Note::BendAt(double time) const
 }
 
 
+void Note::Stretch(double factor)
+{
+	const auto scale = [factor](int32 v) { return static_cast<int32>(std::llround(std::min(v * factor, 2e8))); };
+	length = std::max(scale(length), int32(1));
+	glide = std::max(scale(glide), std::min(glide, int32(1)));
+	vibratoDelay = scale(vibratoDelay);
+	for(Bend &b : bend)
+	{
+		b.time = scale(b.time);
+		b.pen.Scale(factor, 1);
+	}
+	for(Command &command : commands)
+		if(command.time > 0)
+			command.time = scale(command.time);
+}
+
+
 std::vector<Bend> Note::CutBend(int32 from, int32 to) const
 {
 	if(bend.empty())

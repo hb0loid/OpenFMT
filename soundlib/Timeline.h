@@ -127,6 +127,7 @@ struct Note
 	// Плавная кривая или прямые между точками. Плавная теряет короткие полки между строками слайда.
 	void SmoothBend(bool on);
 	std::vector<Bend> CutBend(int32 from, int32 to) const;  // кусок кривой, время — от его начала
+	void Stretch(double factor);                              // всё, что внутри ноты: длина, кривая, команды, переезд
 	bool HasSmoothBend() const { return !bend.empty() && std::all_of(bend.begin(), bend.end(), [](const Bend &b) { return b.smooth && !b.pen.on; }); }
 	// Сдвиг высоты в центах. keepNote: подстройка не переходит в соседнюю ноту (у барабана нота — это его строка).
 	// false — такой высоты нет, нота не изменилась.

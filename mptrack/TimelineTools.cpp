@@ -284,6 +284,7 @@ void CTimelineWnd::AutoScroll()
 		editor = true;
 		break;
 	case Drag::NoteRight:
+	case Drag::NoteScale:
 	case Drag::PointMove:
 	case Drag::PointSelect:
 	case Drag::PointDraw:
@@ -391,6 +392,24 @@ CString CTimelineWnd::DragText() const
 			const auto &clip = data.clips[m_currentBefore];
 			const CString name = IsDrums() ? CString() : mpt::ToCString(m_doc.GetSoundFile().GetNoteName(note.note)) + _T("   ");
 			return name + PositionText(static_cast<double>(clip.start) - clip.offset + note.start);
+		}
+	case Drag::NoteScale:
+		{
+			const auto span = [](const std::vector<Timeline::Note> &notes)
+			{
+				int32 from = int32_max, to = 0;
+				for(const auto &n : notes)
+				{
+					from = std::min(from, n.start);
+					to = std::max(to, n.start + n.length);
+				}
+				return static_cast<double>(to) - from;
+			};
+			if(m_notes.empty() || m_notesBefore.empty())
+				break;
+			CString text = length(span(m_notes));
+			text.AppendFormat(_T("   \x00D7%.4g"), span(m_notes) / std::max(span(m_notesBefore), 1.0));
+			return text;
 		}
 	case Drag::LoopNew:
 	case Drag::LoopFrom:
