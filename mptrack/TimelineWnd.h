@@ -43,7 +43,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Level, Pan };
 	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolPitchDraw, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan };
@@ -244,6 +244,12 @@ protected:
 	Timeline::Slide m_newSlide = Timeline::Slide::None;
 	int m_bendNote = 0, m_bendPoint = -1;
 	Timeline::Bend m_bendNow;
+	// Перо: у какой точки какой ус тянут.
+	bool m_penOut = true;    // правый
+	bool m_penNew = false;   // тянут из самой точки: оба уса сразу
+	bool m_penMoved = false;
+	int32 m_penStart = -1;   // нота и точка её кривой, у которой видны усы
+	int m_penNote = 0, m_penBend = -1;
 	bool m_noteWasThere = false;
 	int m_dragFromTrack = 0, m_dragTrack = 0, m_dragAt = 0;
 
@@ -484,6 +490,12 @@ protected:
 	double YValue(int y) const;
 	CPoint PointPos(const Timeline::Point &point) const { return CPoint(NoteX(point.time), ValueY(point.value)); }
 	int PointAt(CPoint point) const;
+	std::pair<int, bool> PenAt(CPoint point) const;  // ус под мышью: точка и правый ли
+	double PenAspect() const;
+	void DragPen(CPoint point);
+	void TogglePen();
+	void StraightLine(size_t index);
+	void DrawPen(CDC &dc, float x, float y, float toX, float toY);
 	int CurveAt(CPoint point) const;  // ручка изгиба посередине линии: номер её первой точки
 	bool TargetExists(const Timeline::Target &target) const;
 	const ModSample *TargetSample(uint16 index) const;
@@ -774,6 +786,12 @@ protected:
 	std::pair<int, int> BendPointAt(CPoint point) const;  // нота и точка её кривой
 	int BendNoteAt(CPoint point) const;
 	void DragBend(CPoint point);
+	void MarkPen(const Timeline::Note &note, int32 time);
+	const Timeline::Note *PenNote() const;
+	std::pair<int, bool> BendPenAt(CPoint point) const;
+	bool ClickBendPen(CPoint point, bool ctrl);
+	void DragBendPen(CPoint point);
+	void ToggleBendPen();
 	void DrawBend(CPoint point);
 	void TogglePitchDraw();
 	void EraseBend(CPoint point);

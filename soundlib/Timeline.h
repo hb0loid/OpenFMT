@@ -33,6 +33,19 @@ inline constexpr uint8 MaxVolume = 128;
 inline constexpr double NoPosition = -1e12;  // строка вне основной песни: сегменты молчат
 inline constexpr size_t MaxTracks = 256, MaxParts = 65535, MaxClips = 65535, MaxNotes = 1000000;
 
+// Усы точки, как у пера в редакторах кривых: откуда линия приходит и куда уходит. Отсчитываются от самой точки: тики и единицы значения.
+struct Pen
+{
+	float inTime = 0.0f, inValue = 0.0f;    // влево, время не больше нуля
+	float outTime = 0.0f, outValue = 0.0f;  // вправо, время не меньше нуля
+	bool on = false;                        // иначе усы считаются сами или их нет
+
+	bool HasIn() const { return inTime != 0.0f || inValue != 0.0f; }
+	bool HasOut() const { return outTime != 0.0f || outValue != 0.0f; }
+	void Scale(double time, double value);
+	bool operator==(const Pen &o) const { return on == o.on && (!on || (inTime == o.inTime && inValue == o.inValue && outTime == o.outTime && outValue == o.outValue)); }
+};
+
 // Точка кривой высоты: время от начала ноты, полутоны от её высоты.
 struct Bend
 {
@@ -41,8 +54,9 @@ struct Bend
 	float curve = 0.0f;  // как у точки графа
 	// До следующей точки — плавно, без изломов. В файле вместо curve стоит NaN: старые сборки читают его как прямую.
 	bool smooth = false;
+	Pen pen;
 
-	bool operator==(const Bend &o) const { return time == o.time && value == o.value && curve == o.curve && smooth == o.smooth; }
+	bool operator==(const Bend &o) const { return time == o.time && value == o.value && curve == o.curve && smooth == o.smooth && pen == o.pen; }
 };
 
 enum class Slide : uint8
@@ -112,7 +126,8 @@ struct Note
 	float BendAt(double time) const;
 	// Плавная кривая или прямые между точками. Плавная теряет короткие полки между строками слайда.
 	void SmoothBend(bool on);
-	bool HasSmoothBend() const { return !bend.empty() && std::all_of(bend.begin(), bend.end(), [](const Bend &b) { return b.smooth; }); }
+	std::vector<Bend> CutBend(int32 from, int32 to) const;  // кусок кривой, время — от его начала
+	bool HasSmoothBend() const { return !bend.empty() && std::all_of(bend.begin(), bend.end(), [](const Bend &b) { return b.smooth && !b.pen.on; }); }
 	// Сдвиг высоты в центах. keepNote: подстройка не переходит в соседнюю ноту (у барабана нота — это его строка).
 	// false — такой высоты нет, нота не изменилась.
 	bool Transpose(int cents, bool keepNote = false);
@@ -190,9 +205,24 @@ struct Point
 	float curve = 0.0f;  // -1..1: 0 — прямая, больше — медленный старт, меньше — быстрый
 	bool hold = false;   // стоять до следующей точки
 	bool smooth = false; // до следующей точки — плавно, как у кривой высоты; старые сборки читают как прямую
+	Pen pen;
 
-	bool operator==(const Point &o) const { return time == o.time && value == o.value && curve == o.curve && hold == o.hold && smooth == o.smooth; }
+	bool operator==(const Point &o) const { return time == o.time && value == o.value && curve == o.curve && hold == o.hold && smooth == o.smooth && pen == o.pen; }
 };
+
+// Общее для графов и кривых высоты; line — точки по времени.
+// Усы точки: заданные, а у плавной линии — те, по которым она идёт сама. automatic — какими они были бы у плавной.
+template<typename T> Pen PenOf(const std::vector<T> &line, size_t index, bool automatic = false);
+// Идёт ли отрезок по усам, а не по прямой, изгибу или плавной линии.
+template<typename T> bool IsPenned(const T &a, const T &b);
+// Новая точка на самой линии между точками index и index + 1: линия не меняется.
+template<typename T> void InsertOnLine(std::vector<T> &line, size_t index, int32 time);
+enum class Pull { Both, Turn, One };  // второй ус: такой же в другую сторону; поворачивается, если точка была гладкой; не меняется
+// Тянет ус точки в (time, value) от неё. aspect — во сколько раз тик на экране длиннее единицы значения.
+template<typename T> void PullPen(std::vector<T> &line, size_t index, bool out, double time, double value, Pull pull, double aspect, float low, float high);
+// Выгибает отрезок, сдвигая усы на обоих концах: середина уходит примерно на value.
+void BendLine(std::vector<Point> &line, size_t index, float value);
+
 
 // Ноты одного инструмента, граф одного параметра или сэмпл. Несколько сегментов могут показывать одну партию.
 // Строка вида для барабанов: чем и какой нотой играет удар.

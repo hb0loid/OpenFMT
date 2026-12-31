@@ -323,6 +323,8 @@ void CTimelineWnd::FinishLane(Drag drag)
 		} else
 		{
 			FinishEdit();
+			if(drag == Drag::PointPen && m_penNew && !m_penMoved)
+				TogglePen();
 		}
 	}
 	m_laneDrag = false;
@@ -353,8 +355,7 @@ bool CTimelineWnd::EditLanePoint(CPoint point)
 	const int curve = m_drawMode ? -1 : CurveAt(point);
 	if(curve < 0)
 		return false;
-	const uint16 index = Data().clips[m_current].part;
-	Change([&](Timeline::Data &data) { data.parts[index].points[curve].curve = 0.0f; data.parts[index].points[curve].smooth = false; });
+	StraightLine(curve);
 	return true;
 }
 
@@ -405,7 +406,7 @@ LPCTSTR CTimelineWnd::LaneCursor(CPoint point)
 	if(FindLane(point.x))
 	{
 		const LaneScope lane(*this, true);
-		cursor = PointAt(point) >= 0 ? IDC_SIZEALL : CurveAt(point) >= 0 ? IDC_SIZENS : IDC_ARROW;
+		cursor = PointAt(point) >= 0 ? (Key(VK_CONTROL) ? IDC_HAND : IDC_SIZEALL) : PenAt(point).first >= 0 ? IDC_HAND : CurveAt(point) >= 0 ? IDC_SIZENS : IDC_ARROW;
 	}
 	m_laneClip = was;
 	m_lanePoints = points;

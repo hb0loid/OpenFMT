@@ -1153,6 +1153,7 @@ int CTimelineWnd::BendNoteAt(CPoint point) const
 void CTimelineWnd::DragBend(CPoint point)
 {
 	const auto &before = m_before.parts[m_before.clips[m_currentBefore].part].notes[m_bendNote];
+	const bool still = std::abs(point.y - m_dragFrom.y) < S(6), onLine = std::abs(PitchY(before.note + before.BendAt(XNote(m_dragFrom.x) - before.start)) - m_dragFrom.y) <= S(6);
 	const bool free = Key(VK_MENU);
 	Timeline::Bend bend;
 	if(m_bendPoint >= 0)
@@ -1179,11 +1180,140 @@ void CTimelineWnd::DragBend(CPoint point)
 			n.bend.erase(n.bend.begin() + m_bendPoint);
 		// Точка на том же месте — заменяется.
 		n.bend.erase(std::remove_if(n.bend.begin(), n.bend.end(), [&](const auto &b) { return b.time == bend.time; }), n.bend.end());
-		n.bend.push_back(bend);
-		std::stable_sort(n.bend.begin(), n.bend.end(), [](const auto &a, const auto &b) { return a.time < b.time; });
+		const size_t at = std::lower_bound(n.bend.begin(), n.bend.end(), bend.time, [](const auto &b, int32 t) { return b.time < t; }) - n.bend.begin();
+		if(m_bendPoint < 0 && at > 0 && at < n.bend.size() && Timeline::IsPenned(n.bend[at - 1], n.bend[at]))
+		{
+			// Точка на кривой с усами режет её как перо: форма остаётся, пока точку не увели.
+			Timeline::InsertOnLine(n.bend, at - 1, bend.time);
+			if(!still || !onLine)
+				n.bend[at].value = bend.value;
+			m_bendNow.value = n.bend[at].value;
+		} else
+		{
+			n.bend.insert(n.bend.begin() + at, bend);
+		}
 		result = n;
 	});
 	m_notes.assign(1, result);
+	MarkPen(result, bend.time);
+}
+
+
+// Ус пера с головкой на конце.
+void CTimelineWnd::DrawPen(CDC &dc, float x, float y, float toX, float toY)
+{
+	const float size = static_cast<float>(S(4));
+	if(std::max(std::abs(toX - x), std::abs(toY - y)) < S(8))
+		return;
+	Gdiplus::Graphics g(dc.m_hDC);
+	g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+	Gdiplus::Pen shade(Gdiplus::Color(150, 12, 13, 16), static_cast<float>(S(3))), line(Gdiplus::Color(220, 255, 255, 255), static_cast<float>(S(1)));
+	Gdiplus::SolidBrush brush(Gdiplus::Color(255, 255, 206, 84));
+	Gdiplus::Pen edge(Gdiplus::Color(255, 20, 22, 26), static_cast<float>(S(1)));
+	g.DrawLine(&shade, x, y, toX, toY);
+	g.DrawLine(&line, x, y, toX, toY);
+	g.FillEllipse(&brush, toX - size, toY - size, size * 2, size * 2);
+	g.DrawEllipse(&edge, toX - size, toY - size, size * 2, size * 2);
+}
+
+
+// Усы видны у точки, которую трогали последней.
+void CTimelineWnd::MarkPen(const Timeline::Note &note, int32 time)
+{
+	m_penStart = note.start;
+	m_penNote = note.note;
+	const auto at = std::find_if(note.bend.begin(), note.bend.end(), [time](const auto &b) { return b.time == time; });
+	m_penBend = at != note.bend.end() ? static_cast<int>(at - note.bend.begin()) : -1;
+}
+
+
+const Timeline::Note *CTimelineWnd::PenNote() const
+{
+	if(!PitchMode() || m_pitchDraw || m_notes.size() != 1)
+		return nullptr;
+	const auto &n = m_notes.front();
+	return m_penBend >= 0 && n.start == m_penStart && n.note == m_penNote && m_penBend < static_cast<int>(n.bend.size()) && !IsHit(n) ? &n : nullptr;
+}
+
+
+std::pair<int, bool> CTimelineWnd::BendPenAt(CPoint point) const
+{
+	const auto *part = CurrentPart();
+	const auto *n = PenNote();
+	if(!n || !part || !NoteArea().PtInRect(point))
+		return {-1, false};
+	const auto index = std::find(part->notes.begin(), part->notes.end(), *n);
+	if(index == part->notes.end())
+		return {-1, false};
+	const auto &b = n->bend[m_penBend];
+	const auto pen = Timeline::PenOf(n->bend, m_penBend);
+	const double x = NoteX(static_cast<double>(n->start) + b.time), y = PitchY(n->note + b.value);
+	for(const bool out : {true, false})
+	{
+		const double endX = NoteX(static_cast<double>(n->start) + b.time + (out ? pen.outTime : pen.inTime)), endY = PitchY(n->note + b.value + (out ? pen.outValue : pen.inValue));
+		if(std::max(std::abs(endX - x), std::abs(endY - y)) >= S(8) && std::max(std::abs(endX - point.x), std::abs(endY - point.y)) <= S(6))
+			return {static_cast<int>(index - part->notes.begin()), out};
+	}
+	return {-1, false};
+}
+
+
+bool CTimelineWnd::ClickBendPen(CPoint point, bool ctrl)
+{
+	const auto [note, bend] = BendPointAt(point);
+	const auto pen = note < 0 ? BendPenAt(point) : std::pair<int, bool>{-1, false};
+	if(pen.first < 0 && !(ctrl && note >= 0))
+		return false;
+	if(!EnsureFormat())
+		return true;
+	m_penNew = note >= 0;
+	m_penOut = pen.second;
+	m_penMoved = false;
+	m_bendNote = m_penNew ? note : pen.first;
+	m_bendPoint = m_penNew ? bend : m_penBend;
+	const auto &n = CurrentPart()->notes[m_bendNote];
+	m_notes.assign(1, n);
+	MarkPen(n, n.bend[m_bendPoint].time);
+	StartDrag(Drag::BendPen, point);
+	Redraw();
+	return true;
+}
+
+
+void CTimelineWnd::DragBendPen(CPoint point)
+{
+	if(!m_penMoved && std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4))
+		return;
+	const uint16 index = m_before.clips[m_currentBefore].part;
+	const auto &before = m_before.parts[index].notes[m_bendNote];
+	const auto &b = before.bend[m_bendPoint];
+	if(m_penNew)
+		m_penOut = point.x >= NoteX(static_cast<double>(before.start) + b.time);
+	m_penMoved = true;
+	const double time = XNote(point.x) - before.start - b.time, value = Key(VK_SHIFT) ? 0.0 : YPitch(point.y) - before.note - b.value;
+	const auto pull = m_penNew ? Timeline::Pull::Both : Key(VK_CONTROL) ? Timeline::Pull::One : Timeline::Pull::Turn;
+	Timeline::Note result;
+	Live([&](Timeline::Data &data)
+	{
+		auto &n = data.parts[index].notes[m_bendNote];
+		Timeline::PullPen(n.bend, m_bendPoint, m_penOut, time, value, pull, PenAspect(), -Timeline::MaxBend, Timeline::MaxBend);
+		result = n;
+	});
+	m_notes.assign(1, result);
+}
+
+
+void CTimelineWnd::ToggleBendPen()
+{
+	if(!PenNote())
+		return;
+	const size_t at = m_penBend;
+	ModifyNotes([at](Timeline::Note &n)
+	{
+		const auto now = Timeline::PenOf(n.bend, at);
+		n.bend[at].pen = now.HasIn() || now.HasOut() ? Timeline::Pen{} : Timeline::PenOf(n.bend, at, true);
+		n.bend[at].pen.on = true;
+	});
 }
 
 
@@ -1214,13 +1344,18 @@ void CTimelineWnd::DrawBend(CPoint point)
 	// Кривая ноты — тот же граф, только в полутонах и от нуля.
 	Timeline::Part line;
 	if(before.bend.empty() || before.bend.front().time > 0)
+	{
 		line.points.push_back({});
+		line.points.back().smooth = !before.bend.empty() && before.bend.front().smooth;
+	}
 	for(const auto &b : before.bend)
 	{
 		Timeline::Point p;
 		p.time = b.time;
 		p.value = b.value;
 		p.curve = b.curve;
+		p.smooth = b.smooth;
+		p.pen = b.pen;
 		line.points.push_back(p);
 	}
 	Timeline::Note result;
@@ -1229,10 +1364,7 @@ void CTimelineWnd::DrawBend(CPoint point)
 		auto &n = data.parts[index].notes[m_bendNote];
 		n.bend.clear();
 		for(const auto &p : DrawnPoints(line, true))
-		{
-			const auto old = std::find_if(before.bend.begin(), before.bend.end(), [&](const auto &b) { return b.time == p.time && b.value == p.value; });
-			n.bend.push_back({p.time, p.value, p.curve, old != before.bend.end() ? old->smooth : !m_strokeStraight});
-		}
+			n.bend.push_back({p.time, p.value, p.curve, p.smooth, p.pen});
 		result = n;
 	});
 	m_notes.assign(1, result);
@@ -1617,6 +1749,18 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 				else
 					g.FillRectangle(&brush, x0 - 1.0f, y - size, size, size * 2);
 			}
+		}
+		if(const auto *n = PenNote())
+		{
+			Clip clip(dc, area);
+			const auto &b = n->bend[m_penBend];
+			const auto pen = Timeline::PenOf(n->bend, m_penBend);
+			const double time = static_cast<double>(n->start) + b.time, pitch = n->note + b.value;
+			const float x = static_cast<float>(NoteX(time)), y = static_cast<float>(PitchY(pitch));
+			if(pen.HasOut())
+				DrawPen(dc, x, y, static_cast<float>(NoteX(time + pen.outTime)), static_cast<float>(PitchY(pitch + pen.outValue)));
+			if(pen.HasIn())
+				DrawPen(dc, x, y, static_cast<float>(NoteX(time + pen.inTime)), static_cast<float>(PitchY(pitch + pen.inValue)));
 		}
 		if(PitchMode())
 		{

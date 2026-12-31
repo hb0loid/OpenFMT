@@ -242,7 +242,10 @@ void CTimelineWnd::ApplyKnob(Timeline::Data &data, const Knob &knob) const
 			for(auto &part : data.parts)
 				if(part.target == knob.target)
 					for(auto &p : part.points)
+					{
 						p.value = std::clamp(pan ? p.value + was / 2 : p.value * was / top, 0.0f, 1.0f);
+						p.pen.Scale(1, pan ? 1.0 : was / top);
+					}
 			data.CoverStart(knob.target, before);
 		}
 	}

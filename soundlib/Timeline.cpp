@@ -153,24 +153,272 @@ int32 Data::LastEnd() const
 }
 
 
-// Плавный отрезок от a до b. Наклон в точке — между наклонами соседних отрезков, на вершинах и по краям ноль:
+void Pen::Scale(double time, double value)
+{
+	inTime = static_cast<float>(inTime * time);
+	outTime = static_cast<float>(outTime * time);
+	inValue = static_cast<float>(inValue * value);
+	outValue = static_cast<float>(outValue * value);
+}
+
+
+static bool Holds(const Point &p) { return p.hold; }
+static bool Holds(const Bend &) { return false; }
+
+// Кривая высоты без точки в начале идёт от самой ноты.
+static const Point *Origin(const std::vector<Point> &, Point &) { return nullptr; }
+static const Bend *Origin(const std::vector<Bend> &line, Bend &origin)
+{
+	if(line.empty() || line.front().time <= 0)
+		return nullptr;
+	origin.smooth = line.front().smooth;
+	return &origin;
+}
+
+
+// Наклон плавной линии в точке — между наклонами соседних отрезков, на вершинах и по краям ноль:
 // кривая проходит через все точки и нигде не выскакивает за них (монотонный кубический сплайн).
 template<typename T>
-static float SmoothBetween(const T *before, const T &a, const T &b, const T *after, double time)
+static double Tangent(const T *before, const T &at, const T *after)
 {
-	const auto slope = [](const T &from, const T &to) { return to.time > from.time ? (static_cast<double>(to.value) - from.value) / (static_cast<double>(to.time) - from.time) : 0.0; };
-	const auto tangent = [&](const T &from, const T &at, const T &to)
-	{
-		const double left = slope(from, at), right = slope(at, to);
-		if(left * right <= 0)
-			return 0.0;
-		const double h0 = static_cast<double>(at.time) - from.time, h1 = static_cast<double>(to.time) - at.time, w0 = 2 * h1 + h0, w1 = h1 + 2 * h0;
-		return (w0 + w1) / (w0 / left + w1 / right);
-	};
-	const double length = static_cast<double>(b.time) - a.time, x = std::clamp((time - a.time) / length, 0.0, 1.0), y = 1 - x;
-	const double from = before ? tangent(*before, a, b) : 0.0, to = after ? tangent(a, b, *after) : 0.0;
-	return static_cast<float>(a.value * (1 + 2 * x) * y * y + b.value * (3 - 2 * x) * x * x + length * x * y * (from * y - to * x));
+	if(!before || !after || Holds(*before) || Holds(at) || before->time >= at.time || at.time >= after->time)
+		return 0.0;
+	const double h0 = static_cast<double>(at.time) - before->time, h1 = static_cast<double>(after->time) - at.time;
+	const double left = (static_cast<double>(at.value) - before->value) / h0, right = (static_cast<double>(after->value) - at.value) / h1;
+	if(left * right <= 0)
+		return 0.0;
+	const double w0 = 2 * h1 + h0, w1 = h1 + 2 * h0;
+	return (w0 + w1) / (w0 / left + w1 / right);
 }
+
+
+template<typename T>
+static Pen PenOf(const T *before, const T &at, const T *after, bool automatic)
+{
+	if(at.pen.on && !automatic)
+		return at.pen;
+	Pen pen;
+	const double slope = Tangent(before, at, after);
+	if(before && !Holds(*before) && (automatic || before->smooth))
+	{
+		pen.inTime = static_cast<float>((static_cast<double>(before->time) - at.time) / 3);
+		pen.inValue = static_cast<float>(pen.inTime * slope);
+	}
+	if(after && !Holds(at) && (automatic || at.smooth))
+	{
+		pen.outTime = static_cast<float>((static_cast<double>(after->time) - at.time) / 3);
+		pen.outValue = static_cast<float>(pen.outTime * slope);
+	}
+	return pen;
+}
+
+
+template<typename T>
+Pen PenOf(const std::vector<T> &line, size_t index, bool automatic)
+{
+	T origin;
+	return PenOf(index ? &line[index - 1] : Origin(line, origin), line[index], index + 1 < line.size() ? &line[index + 1] : nullptr, automatic);
+}
+
+
+template<typename T>
+bool IsPenned(const T &a, const T &b)
+{
+	return !Holds(a) && ((a.pen.on && a.pen.HasOut()) || (b.pen.on && b.pen.HasIn()) || (a.smooth && (a.pen.on || b.pen.on)));
+}
+
+
+// Отрезок Безье: четыре точки и место на нём, где время — заданное.
+struct Bezier
+{
+	double x[4], y[4];
+
+	Bezier(double x0, double y0, const Pen &a, double x3, double y3, const Pen &b)
+	{
+		// Усы не длиннее отрезка, тогда время по кривой только растёт.
+		const double length = x3 - x0, out = std::max<double>(a.outTime, 0), in = std::max<double>(-b.inTime, 0);
+		const double shrinkOut = out > length ? length / out : 1.0, shrinkIn = in > length ? length / in : 1.0;
+		x[0] = x0; x[1] = x0 + out * shrinkOut; x[2] = x3 - in * shrinkIn; x[3] = x3;
+		y[0] = y0; y[1] = y0 + a.outValue * shrinkOut; y[2] = y3 + b.inValue * shrinkIn; y[3] = y3;
+	}
+	static double At(const double (&p)[4], double s)
+	{
+		const double r = 1 - s;
+		return p[0] * r * r * r + 3 * s * r * (p[1] * r + p[2] * s) + p[3] * s * s * s;
+	}
+	double Find(double time) const
+	{
+		double low = 0, high = 1;
+		for(int i = 0; i < 32; i++)
+		{
+			const double middle = (low + high) / 2;
+			(At(x, middle) < time ? low : high) = middle;
+		}
+		return (low + high) / 2;
+	}
+};
+
+
+template<typename T>
+static float ValueBetween(const T *before, const T &a, const T &b, const T *after, double time)
+{
+	const double x = (time - a.time) / (static_cast<double>(b.time) - a.time);
+	if(!IsPenned(a, b) && !a.smooth)
+		return a.value + (b.value - a.value) * Part::Shape(x, a.curve);
+	const Bezier line(a.time, a.value, PenOf(before, a, &b, false), b.time, b.value, PenOf(&a, b, after, false));
+	// Собственные усы плавной линии — ровно в треть отрезка: время идёт по кривой равномерно.
+	return static_cast<float>(Bezier::At(line.y, IsPenned(a, b) ? line.Find(time) : std::clamp(x, 0.0, 1.0)));
+}
+
+
+// Разрезанный отрезок: его начало, точка на линии и конец. Обе половины вместе идут как целый.
+template<typename T>
+struct Cut
+{
+	T a, middle, b;
+
+	Cut(const std::vector<T> &line, size_t index, int32 time) : a(line[index]), middle(a), b(line[index + 1])
+	{
+		if(time <= a.time)
+			return;
+		if(time >= b.time)
+		{
+			middle = b;
+			return;
+		}
+		middle.time = time;
+		middle.pen = {};
+		if(Holds(a))
+			return;
+		if(!IsPenned(a, b) && !a.smooth)
+		{
+			// Часть экспоненты — тоже экспонента.
+			const float x = static_cast<float>((static_cast<double>(time) - a.time) / (static_cast<double>(b.time) - a.time));
+			middle.value = a.value + (b.value - a.value) * Part::Shape(x, a.curve);
+			middle.curve = a.curve * (1 - x);
+			a.curve *= x;
+			return;
+		}
+		a.pen = PenOf(line, index);
+		b.pen = PenOf(line, index + 1);
+		const Bezier whole(a.time, a.value, a.pen, b.time, b.value, b.pen);
+		const double s = whole.Find(time);
+		const auto split = [s](const double (&p)[4], double (&q)[5])
+		{
+			const auto mix = [s](double from, double to) { return from + (to - from) * s; };
+			const double centre = mix(p[1], p[2]);
+			q[0] = mix(p[0], p[1]);
+			q[4] = mix(p[2], p[3]);
+			q[1] = mix(q[0], centre);
+			q[3] = mix(centre, q[4]);
+			q[2] = mix(q[1], q[3]);
+		};
+		double x[5], y[5];
+		split(whole.x, x);
+		split(whole.y, y);
+		middle.value = static_cast<float>(y[2]);
+		middle.pen = {static_cast<float>(x[1] - x[2]), static_cast<float>(y[1] - y[2]), static_cast<float>(x[3] - x[2]), static_cast<float>(y[3] - y[2]), true};
+		a.pen.outTime = static_cast<float>(x[0] - whole.x[0]);
+		a.pen.outValue = static_cast<float>(y[0] - whole.y[0]);
+		b.pen.inTime = static_cast<float>(x[4] - whole.x[3]);
+		b.pen.inValue = static_cast<float>(y[4] - whole.y[3]);
+		a.pen.on = b.pen.on = true;
+	}
+};
+
+
+template<typename T>
+void InsertOnLine(std::vector<T> &line, size_t index, int32 time)
+{
+	const Cut<T> cut(line, index, time);
+	line[index] = cut.a;
+	line[index + 1] = cut.b;
+	line.insert(line.begin() + index + 1, cut.middle);
+}
+
+
+// Сколько места по времени у уса до соседней точки.
+template<typename T>
+static double Room(const std::vector<T> &line, size_t index, bool out)
+{
+	if(out)
+		return index + 1 < line.size() && !Holds(line[index]) ? static_cast<double>(line[index + 1].time) - line[index].time : 0.0;
+	T origin;
+	const T *before = index ? &line[index - 1] : Origin(line, origin);
+	return before && !Holds(*before) ? static_cast<double>(line[index].time) - before->time : 0.0;
+}
+
+
+template<typename T>
+void PullPen(std::vector<T> &line, size_t index, bool out, double time, double value, Pull pull, double aspect, float low, float high)
+{
+	T &at = line[index];
+	Pen pen = PenOf(line, index);
+	pen.on = true;
+	const auto set = [&](bool side, double x, double y)
+	{
+		// Ус укорачивается, а не меняет направление.
+		const double room = Room(line, index, side), space = y > 0 ? static_cast<double>(high) - at.value : static_cast<double>(at.value) - low;
+		double k = room > 0 ? 1.0 : 0.0;
+		if(std::abs(x) > room)
+			k = std::min(k, room / std::abs(x));
+		if(std::abs(y) > space)
+			k = std::min(k, std::max(space, 0.0) / std::abs(y));
+		(side ? pen.outTime : pen.inTime) = static_cast<float>(x * k);
+		(side ? pen.outValue : pen.inValue) = static_cast<float>(y * k);
+	};
+	const double ax = pen.inTime * aspect, ay = pen.inValue, bx = pen.outTime * aspect, by = pen.outValue;
+	const double a = std::hypot(ax, ay), b = std::hypot(bx, by), length = std::hypot(time * aspect, value);
+	const bool straight = a > 0 && b > 0 && ax * bx + ay * by < 0 && std::abs(ax * by - ay * bx) < 0.03 * a * b;
+	time = out ? std::max(time, 0.0) : std::min(time, 0.0);
+	if(pull == Pull::Both)
+		set(!out, -time, -value);
+	else if(pull == Pull::Turn && straight && length > 0)
+		set(!out, -time * (out ? a : b) / length, -value * (out ? a : b) / length);
+	// Ус под мышью идёт за ней: мимо соседней точки или края — вдоль них.
+	const double room = Room(line, index, out);
+	(out ? pen.outTime : pen.inTime) = static_cast<float>(std::clamp(time, -room, room));
+	(out ? pen.outValue : pen.inValue) = room > 0 ? static_cast<float>(std::clamp<double>(value, static_cast<double>(low) - at.value, static_cast<double>(high) - at.value)) : 0.0f;
+	at.pen = pen;
+}
+
+
+void BendLine(std::vector<Point> &line, size_t index, float value)
+{
+	Point &a = line[index], &b = line[index + 1];
+	const Pen from = PenOf(line, index), to = PenOf(line, index + 1);
+	a.pen = from;
+	b.pen = to;
+	a.pen.on = b.pen.on = true;
+	// Середина кубической кривой — три четверти среднего двух усов.
+	a.pen.outValue = std::clamp(from.outValue + value * 4 / 3, -a.value, 1.0f - a.value);
+	b.pen.inValue = std::clamp(to.inValue + value * 4 / 3, -b.value, 1.0f - b.value);
+}
+
+
+static void TidyPen(Pen &pen, float most)
+{
+	if(!pen.on)
+	{
+		pen = {};
+		return;
+	}
+	const auto limit = [](float &v, float low, float high) { v = std::isfinite(v) ? std::clamp(v, low, high) : 0.0f; };
+	limit(pen.inTime, -1e9f, 0.0f);
+	limit(pen.outTime, 0.0f, 1e9f);
+	limit(pen.inValue, -most, most);
+	limit(pen.outValue, -most, most);
+}
+
+
+template Pen PenOf(const std::vector<Point> &, size_t, bool);
+template Pen PenOf(const std::vector<Bend> &, size_t, bool);
+template bool IsPenned(const Point &, const Point &);
+template bool IsPenned(const Bend &, const Bend &);
+template void InsertOnLine(std::vector<Point> &, size_t, int32);
+template void InsertOnLine(std::vector<Bend> &, size_t, int32);
+template void PullPen(std::vector<Point> &, size_t, bool, double, double, Pull, double, float, float);
+template void PullPen(std::vector<Bend> &, size_t, bool, double, double, Pull, double, float, float);
 
 
 float Note::BendAt(double time) const
@@ -178,23 +426,42 @@ float Note::BendAt(double time) const
 	if(bend.empty())
 		return 0.0f;
 	const auto next = std::upper_bound(bend.begin(), bend.end(), time, [](double t, const Bend &b) { return t < b.time; });
-	if(next == bend.begin())
+	Bend origin;
+	const Bend *start = Origin(bend, origin);
+	const Bend *a = next != bend.begin() ? &*(next - 1) : start;
+	if(!a)
+		return next->value;
+	if(next == bend.end() || next->time <= a->time)
+		return a->value;
+	const Bend *before = next == bend.begin() ? nullptr : next - 1 != bend.begin() ? &*(next - 2) : start;
+	return std::clamp(ValueBetween(before, *a, *next, next + 1 != bend.end() ? &*(next + 1) : nullptr, time), -MaxBend, MaxBend);
+}
+
+
+std::vector<Bend> Note::CutBend(int32 from, int32 to) const
+{
+	if(bend.empty())
+		return {};
+	auto line = bend;
+	Bend origin;
+	if(Origin(bend, origin))
+		line.insert(line.begin(), origin);
+	for(const int32 time : {from, to})
 	{
-		// До первой точки кривая идёт от самой ноты.
-		if(next->smooth && next->time > 0)
-			return SmoothBetween<Bend>(nullptr, Bend{}, *next, next + 1 != bend.end() ? &*(next + 1) : nullptr, time);
-		return next->time > 0 ? next->value * Part::Shape(time / next->time, 0.0f) : next->value;
+		const auto next = std::upper_bound(line.begin(), line.end(), time, [](int32 t, const Bend &b) { return t < b.time; });
+		if(next != line.begin() && next != line.end() && (next - 1)->time < time)
+			InsertOnLine(line, next - line.begin() - 1, time);
 	}
-	const Bend &a = *(next - 1);
-	if(next == bend.end() || next->time <= a.time)
-		return a.value;
-	if(a.smooth)
+	const auto after = std::upper_bound(line.begin(), line.end(), from, [](int32 t, const Bend &b) { return t < b.time; });
+	Bend first = after != line.begin() ? *(after - 1) : line.front();
+	first.time = 0;
+	std::vector<Bend> result{first};
+	for(auto it = after; it != line.end() && it->time <= to; ++it)
 	{
-		const Bend origin;
-		const Bend *before = next - 1 != bend.begin() ? &*(next - 2) : a.time > 0 ? &origin : nullptr;
-		return SmoothBetween(before, a, *next, next + 1 != bend.end() ? &*(next + 1) : nullptr, time);
+		result.push_back(*it);
+		result.back().time -= from;
 	}
-	return a.value + (next->value - a.value) * Part::Shape((time - a.time) / (next->time - a.time), a.curve);
+	return result;
 }
 
 
@@ -246,6 +513,7 @@ void Note::SmoothBend(bool on)
 	{
 		b.smooth = on;
 		b.curve = 0.0f;
+		b.pen = {};
 	}
 }
 
@@ -457,14 +725,7 @@ float Part::Value(double time, bool before) const
 	const Point &a = *(next - 1);
 	if(next == points.end() || a.hold || next->time <= a.time)
 		return a.value;
-	if(a.smooth)
-	{
-		// Рядом со ступенькой линия начинается и кончается ровно.
-		const Point *left = next - 1 != points.begin() && !(next - 2)->hold ? &*(next - 2) : nullptr;
-		const Point *right = next + 1 != points.end() && !next->hold ? &*(next + 1) : nullptr;
-		return SmoothBetween(left, a, *next, right, time);
-	}
-	return a.value + (next->value - a.value) * Shape((time - a.time) / (next->time - a.time), a.curve);
+	return std::clamp(ValueBetween(next - 1 != points.begin() ? &*(next - 2) : nullptr, a, *next, next + 1 != points.end() ? &*(next + 1) : nullptr, time), 0.0f, 1.0f);
 }
 
 
@@ -1094,18 +1355,6 @@ void Part::Overwrite(const std::vector<Point> &line)
 		return;
 	const int32 from = line.front().time, to = line.back().time;
 	const auto at = [](int32 time, float value) { Point p; p.time = time; p.value = value; return p; };
-	// Изогнутый отрезок половиной той же дуги не заменить — он идёт несколькими прямыми.
-	const auto piece = [&](const Point &a, int32 begin, int32 end)
-	{
-		std::vector<Point> result;
-		const int steps = a.curve != 0.0f || a.smooth ? std::clamp(end - begin, 1, 64) : 1;
-		for(int i = 0; i <= steps; i++)
-		{
-			const int32 time = begin + static_cast<int32>(static_cast<int64>(end - begin) * i / steps);
-			result.push_back(at(time, Value(time, time == end)));
-		}
-		return result;
-	};
 	const auto first = std::lower_bound(points.begin(), points.end(), from, [](const Point &p, int32 t) { return p.time < t; });
 	const auto last = std::upper_bound(points.begin(), points.end(), to, [](int32 t, const Point &p) { return t < p.time; });
 	std::vector<Point> result(points.begin(), first);
@@ -1115,12 +1364,20 @@ void Part::Overwrite(const std::vector<Point> &line)
 			result.push_back(at(from, points.front().value));
 	} else if(!result.back().hold)
 	{
-		const auto left = piece(result.back(), result.back().time, from);
-		result.pop_back();
-		result.insert(result.end(), left.begin(), left.end());
+		if(first != points.end())
+		{
+			const Cut<Point> cut(points, first - points.begin() - 1, from);
+			result.back() = cut.a;
+			result.push_back(cut.middle);
+			result.back().pen.outTime = result.back().pen.outValue = 0.0f;
+		} else
+		{
+			result.push_back(at(from, result.back().value));
+		}
 	}
 	const auto drawn = Thin(line, 0.008f);
 	result.insert(result.end(), drawn.begin(), drawn.end());
+	Pen follows = last != points.end() ? last->pen : Pen{};
 	if(last != points.end())
 	{
 		const Point a = last != points.begin() ? *(last - 1) : at(0, last->value);
@@ -1130,13 +1387,23 @@ void Part::Overwrite(const std::vector<Point> &line)
 			result.back().hold = true;
 		} else
 		{
-			auto right = piece(a, to, last->time);
-			right.pop_back();
-			result.insert(result.end(), right.begin(), right.end());
+			if(last != points.begin())
+			{
+				const Cut<Point> cut(points, last - points.begin() - 1, to);
+				result.push_back(cut.middle);
+				result.back().pen.inTime = result.back().pen.inValue = 0.0f;
+				follows = cut.b.pen;
+			} else
+			{
+				result.push_back(at(to, a.value));
+			}
 		}
 	}
+	const size_t rest = result.size();
 	result.insert(result.end(), last, points.end());
-	result.erase(std::unique(result.begin(), result.end(), [](const Point &a, const Point &b) { return a.time == b.time && a.value == b.value && a.hold == b.hold; }), result.end());
+	if(rest < result.size())
+		result[rest].pen = follows;
+	result.erase(std::unique(result.begin(), result.end(), [](const Point &a, const Point &b) { return a.time == b.time && a.value == b.value && a.hold == b.hold && !b.pen.on; }), result.end());
 	points = std::move(result);
 }
 
@@ -1389,6 +1656,7 @@ void Data::Normalize()
 				b.time = std::clamp(b.time, int32(0), maxTime);
 				b.value = std::isfinite(b.value) ? std::clamp(b.value, -MaxBend, MaxBend) : 0.0f;
 				b.curve = std::isfinite(b.curve) ? std::clamp(b.curve, -1.0f, 1.0f) : 0.0f;
+				TidyPen(b.pen, MaxBend * 2);
 			}
 			std::stable_sort(note.bend.begin(), note.bend.end(), [](const Bend &a, const Bend &b) { return a.time < b.time; });
 		}
@@ -1409,6 +1677,7 @@ void Data::Normalize()
 				point.time = std::clamp(point.time, int32(0), part.length);
 				point.value = limit(point.value, 0.0f, 1.0f, 0.0f);
 				point.curve = limit(point.curve, -1.0f, 1.0f, 0.0f);
+				TidyPen(point.pen, 2.0f);
 			}
 			std::stable_sort(part.points.begin(), part.points.end(), [](const Point &a, const Point &b) { return a.time < b.time; });
 			part.low = limit(part.low, 32.0f, 1000.0f, 60.0f);
@@ -1542,6 +1811,11 @@ void Write(std::ostream &f, const Data &data)
 		}
 		WriteRecord(f, r.str());
 	}
+	const auto writePen = [](std::ostream &r, const Pen &pen)
+	{
+		for(const float v : {pen.inTime, pen.inValue, pen.outTime, pen.outValue})
+			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{v}));
+	};
 	for(const Part &part : data.parts)
 	{
 		std::ostringstream r;
@@ -1586,13 +1860,16 @@ void Write(std::ostream &f, const Data &data)
 			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{part.low}));
 			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{part.high}));
 			mpt::IO::WriteIntLE<uint32>(r, static_cast<uint32>(part.points.size()));
-			mpt::IO::WriteIntLE<uint8>(r, 13);  // байт на точку
+			const bool pens = std::any_of(part.points.begin(), part.points.end(), [](const Point &p) { return p.pen.on; });
+			mpt::IO::WriteIntLE<uint8>(r, pens ? 29 : 13);  // байт на точку
 			for(const Point &point : part.points)
 			{
 				mpt::IO::WriteIntLE<int32>(r, point.time);
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{point.value}));
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{point.curve}));
-				mpt::IO::WriteIntLE<uint8>(r, (point.hold ? 1 : 0) | (point.smooth ? 2 : 0));
+				mpt::IO::WriteIntLE<uint8>(r, (point.hold ? 1 : 0) | (point.smooth ? 2 : 0) | (point.pen.on ? 4 : 0));
+				if(pens)
+					writePen(r, point.pen);
 			}
 			if(part.IsAudio())
 			{
@@ -1610,7 +1887,10 @@ void Write(std::ostream &f, const Data &data)
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.smooth ? std::numeric_limits<float>::quiet_NaN() : b.curve}));
 			}
 		}
-		const bool strip = !part.strip.empty();
+		uint32 pens = 0;
+		for(const Note &note : part.notes)
+			pens += static_cast<uint32>(std::count_if(note.bend.begin(), note.bend.end(), [](const Bend &b) { return b.pen.on; }));
+		const bool strip = !part.strip.empty() || pens;
 		if(!part.drums.empty() || commands || strip)
 		{
 			mpt::IO::WriteIntLE<uint16>(r, static_cast<uint16>(std::min(part.drums.size(), MaxDrumRows)));
@@ -1644,6 +1924,22 @@ void Write(std::ostream &f, const Data &data)
 			{
 				mpt::IO::WriteIntLE<uint16>(r, part.strip[i].instrument);
 				mpt::IO::WriteIntLE<uint8>(r, part.strip[i].note);
+			}
+		}
+		// Усы кривых высоты: номер ноты, номер точки и сами усы.
+		if(pens)
+		{
+			mpt::IO::WriteIntLE<uint32>(r, pens);
+			for(size_t n = 0; n < part.notes.size(); n++)
+			{
+				for(size_t i = 0; i < part.notes[n].bend.size(); i++)
+				{
+					if(!part.notes[n].bend[i].pen.on)
+						continue;
+					mpt::IO::WriteIntLE<uint32>(r, static_cast<uint32>(n));
+					mpt::IO::WriteIntLE<uint16>(r, static_cast<uint16>(i));
+					writePen(r, part.notes[n].bend[i].pen);
+				}
 			}
 		}
 		WriteRecord(f, r.str());
@@ -1760,6 +2056,12 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 	for(uint32 i = 0; i < parts && file.CanRead(4); i++)
 	{
 		FileReader r = file.ReadChunk(file.ReadUint32LE());
+		const auto readPen = [&r](Pen &pen)
+		{
+			pen.on = true;
+			for(float *v : {&pen.inTime, &pen.inValue, &pen.outTime, &pen.outValue})
+				*v = r.ReadFloatLE();
+		};
 		Part part;
 		part.instrument = r.ReadUint16LE();
 		part.length = r.ReadInt32LE();
@@ -1820,7 +2122,14 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 					const uint8 flags = r.ReadUint8();
 					point.hold = (flags & 1) != 0;
 					point.smooth = (flags & 2) != 0;
-					r.Skip(pointSize - 13);
+					if((flags & 4) && pointSize >= 29)
+					{
+						readPen(point.pen);
+						r.Skip(pointSize - 29);
+					} else
+					{
+						r.Skip(pointSize - 13);
+					}
 					part.points.push_back(point);
 				}
 			}
@@ -1874,6 +2183,15 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 					row.instrument = r.ReadUint16LE();
 					row.note = r.ReadUint8();
 				}
+			}
+			for(uint32 left = r.CanRead(4) ? r.ReadUint32LE() : uint32(0); left && r.CanRead(22); left--)
+			{
+				const uint32 n = r.ReadUint32LE();
+				const uint16 at = r.ReadUint16LE();
+				Pen pen;
+				readPen(pen);
+				if(n < part.notes.size() && at < part.notes[n].bend.size())
+					part.notes[n].bend[at].pen = pen;
 			}
 		}
 		data.parts.push_back(std::move(part));
