@@ -610,15 +610,13 @@ CString CTimelineWnd::HintText() const
 			return m_pitchDraw ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click over a note: add a point.  Drag: move.  Right button: erase.  Alt: between semitones.  Ctrl+drag: select notes.");
 		if(IsDrums())
 			return _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.");
-		const CString text = Lang::Tr(_T("Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu."));
+		const CString text = Lang::Tr(_T("Click: add a note.  Right button: erase.  Shift+drag, Shift+click: select.  Ctrl+drag: copy.  Alt+click: chosen instrument.  Ctrl+right-click: menu."));
 		return Full() ? Lang::Tr(_T("Esc: back to the tracks.")) + _T("  ") + text : text;
 	}
 	if(OverStrip(m_mouse))
 	{
 		return _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.");
 	}
-	if(const int voice = VoiceAt(m_mouse); voice >= 0)
-		return voice == static_cast<int>(m_voices.size()) ? _T("Add another sample to play these notes, or a drum with its own hits.") : _T("Sample for new and selected notes.  Alt+click a note: next sample.  Alt+drag: paint notes with this one.  Right-click: menu.");
 	if(Tracks().PtInRect(m_mouse))
 		return _T("Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.");
 	return {};

@@ -1376,6 +1376,10 @@
 #define ID_SAMPLE_LINEAR_VOLUME         44695
 #define IDC_LINEAR_VOLUME               44696
 #define ID_SAMPLE_CHIP_VOLUME           44697
+#define ID_MODTREE_USE_NOTES            44698
+#define ID_MODTREE_USE_SEGMENT          44699
+#define ID_MODTREE_SELECT_NOTES         44700
+#define ID_MODTREE_HITS                 44701
 #define IDB_BROWSER                     554
 #define IDD_SELECTSONGS                 555
 #define ID_SAMPLE_GRID                  44453
@@ -1444,7 +1448,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        557
-#define _APS_NEXT_COMMAND_VALUE         44698
+#define _APS_NEXT_COMMAND_VALUE         44702
 #define _APS_NEXT_CONTROL_VALUE         2674
 #define _APS_NEXT_SYMED_VALUE           901
 #endif

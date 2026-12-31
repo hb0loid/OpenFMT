@@ -488,15 +488,7 @@ void CTimelineWnd::DrawLane(CDC &dc, const CRect &lane)
 
 bool CTimelineWnd::KeysHidden() const
 {
-	return IsNotes() && !IsDrums() && !m_strip.empty() && (m_keysFolded || m_voices.empty());
-}
-
-
-int CTimelineWnd::VoiceHeight() const
-{
-	if(!IsNotes() || IsDrums() || !HasEditor() || VolumeArea().top - NoteRuler().bottom < S(80))
-		return 0;
-	return S(26);
+	return IsNotes() && !IsDrums() && !m_strip.empty() && m_voices.empty() && (!PenInstrument() || Timeline::Part::IsHit(m_strip, PenInstrument()));
 }
 
 
@@ -505,7 +497,7 @@ int CTimelineWnd::StripHeight() const
 	if(m_strip.empty() || !IsNotes() || IsDrums() || !HasEditor())
 		return 0;
 	// Клавишам остаётся не меньше половины.
-	const int space = static_cast<int>(VolumeArea().top) - static_cast<int>(NoteRuler().bottom) - VoiceHeight();
+	const int space = static_cast<int>(VolumeArea().top) - static_cast<int>(NoteRuler().bottom);
 	return std::clamp(static_cast<int>(m_strip.size()) * StripRow(), 0, std::max(0, KeysHidden() ? space : space / 2));
 }
 
@@ -516,37 +508,6 @@ CRect CTimelineWnd::StripArea() const
 	r.top = r.bottom;
 	r.bottom += StripHeight();
 	return r;
-}
-
-
-CRect CTimelineWnd::VoiceBar() const
-{
-	CRect r = StripArea();
-	r.left = EditorLeft();
-	r.top = r.bottom;
-	r.bottom += VoiceHeight();
-	return r;
-}
-
-
-CRect CTimelineWnd::VoiceRect(int index) const
-{
-	const CRect bar = VoiceBar();
-	const int count = static_cast<int>(m_voices.size()), left = NoteRuler().left + S(6), plus = S(28);
-	if(bar.IsRectEmpty() || index < 0 || index > count)
-		return {};
-	const int width = std::clamp((static_cast<int>(bar.right) - S(14) - plus - left) / std::max(1, count), S(20), S(150));
-	const int x = left + index * width;
-	return CRect(x, bar.top + S(3), index == count ? x + plus : x + width - S(4), bar.bottom - S(3));
-}
-
-
-int CTimelineWnd::VoiceAt(CPoint point) const
-{
-	for(int i = 0; i <= static_cast<int>(m_voices.size()); i++)
-		if(VoiceRect(i).PtInRect(point))
-			return i;
-	return -1;
 }
 
 
@@ -599,14 +560,6 @@ std::vector<Timeline::DrumRow> CTimelineWnd::AllRows() const
 		rows.push_back({voice, NOTE_NONE});
 	rows.insert(rows.end(), m_strip.begin(), m_strip.end());
 	return rows;
-}
-
-
-// Выбранный ударный на клавиши не ставят: у него своя строка.
-INSTRUMENTINDEX CTimelineWnd::VoicePen() const
-{
-	const INSTRUMENTINDEX pen = PenInstrument();
-	return Timeline::Part::IsHit(m_strip, pen) && !m_voices.empty() ? m_voices.front() : pen;
 }
 
 
@@ -670,7 +623,8 @@ void CTimelineWnd::DrawStrip(CDC &dc)
 			}
 		}
 	}
-	Clip clip(dc, CRect(left, area.top, area.left, area.bottom));
+	const int state = dc.SaveDC();
+	dc.IntersectClipRect(CRect(left, area.top, area.left, area.bottom));
 	dc.FillSolidRect(CRect(left, area.top, area.left, area.bottom), Panel);
 	for(int i = 0; i < static_cast<int>(m_strip.size()); i++)
 	{
@@ -680,47 +634,11 @@ void CTimelineWnd::DrawStrip(CDC &dc)
 		dc.FillSolidRect(r.left, r.top, S(4), r.Height(), Color(row.instrument));
 		DrawName(dc, DrumName(row), CRect(r.left + S(8), r.top, r.right - S(3), r.bottom), Text);
 	}
-}
-
-
-void CTimelineWnd::DrawVoices(CDC &dc)
-{
-	const CRect bar = VoiceBar();
-	if(bar.IsRectEmpty())
-		return;
-	dc.FillSolidRect(bar, Panel);
-	dc.FillSolidRect(bar.left, bar.bottom - 1, bar.Width(), 1, Bar);
-	// Стрелка: клавиши свёрнуты или нет.
-	const int x = bar.left + S(9), y = bar.CenterPoint().y, half = S(4);
-	for(int i = 0; i < half && !m_strip.empty() && !m_voices.empty(); i++)
-	{
-		if(KeysHidden())
-			dc.FillSolidRect(x + i, y - half + 1 + i, 1, (half - i) * 2 - 1, Text);
-		else
-			dc.FillSolidRect(x - half + 2 + i, y - half / 2 + i, (half - i) * 2 - 1, 1, Text);
-	}
-	DrawName(dc, Lang::Tr(_T("Keys")), CRect(bar.left + S(18), bar.top, NoteRuler().left - S(3), bar.bottom), Text);
-	const INSTRUMENTINDEX pen = VoicePen();
-	const int count = static_cast<int>(m_voices.size());
-	for(int i = 0; i <= count; i++)
-	{
-		const CRect r = VoiceRect(i);
-		if(r.right > bar.right)
-			break;
-		const bool hot = m_drag == Drag::None && r.PtInRect(m_mouse), on = i < count && m_voices[i] == pen;
-		const COLORREF back = on ? ButtonOn : hot ? ButtonHot : Button;
-		RoundBox(dc, r, back, Panel, S(4));
-		if(i == count)
-		{
-			dc.FillSolidRect(r.CenterPoint().x - S(4), r.CenterPoint().y, S(4) * 2 + 1, 1, Text);
-			dc.FillSolidRect(r.CenterPoint().x, r.CenterPoint().y - S(4), 1, S(4) * 2 + 1, Text);
-			continue;
-		}
-		RoundBox(dc, CRect(CPoint(r.left + S(6), r.CenterPoint().y - S(5)), CSize(S(10), S(10))), Color(m_voices[i]), back, S(2));
-		DrawName(dc, InstrumentName(m_voices[i]), CRect(r.left + S(21), r.top, r.right - S(4), r.bottom), Text);
-	}
+	dc.RestoreDC(state);
 	if(KeysHidden())
-		dc.FillSolidRect(CRect(bar.left, bar.bottom, NoteRuler().left, VolumeArea().top), Panel);
+		dc.FillSolidRect(CRect(left, area.bottom, area.left, VolumeArea().top), Panel);
+	else
+		dc.FillSolidRect(CRect(left, area.bottom, area.right, area.bottom + S(3)), Bar);
 }
 
 
@@ -731,18 +649,41 @@ void CTimelineWnd::PlayStripRow(int row)
 }
 
 
-// Меняется только сэмпл: высота, место и громкость остаются. Две одинаковые ноты друг на друга не ложатся.
+void CTimelineWnd::ToggleNote(const Timeline::Note &note)
+{
+	if(const auto it = std::find(m_notes.begin(), m_notes.end(), note); it != m_notes.end())
+		m_notes.erase(it);
+	else
+		m_notes.push_back(note);
+}
+
+
+bool CTimelineWnd::UsesInstrument(INSTRUMENTINDEX instrument) const
+{
+	const auto &part = *CurrentPart();
+	return std::any_of(part.notes.begin(), part.notes.end(), [&](const auto &n) { return part.InstrumentOf(n) == instrument; });
+}
+
+
+// Меняется только сэмпл: высота, место и громкость остаются. Удар переходит в строку другого ударного,
+// высота у него своя. Две одинаковые ноты друг на друга не ложатся.
 void CTimelineWnd::ChangeSample(const std::vector<Timeline::Note> &notes, INSTRUMENTINDEX to)
 {
 	const uint16 index = m_before.clips[m_current].part;
 	const auto &before = m_before.parts[index];
+	const auto rows = IsDrums() ? before.drums : m_strip;
+	const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto &r) { return r.instrument == to; });
 	const auto change = [&](Timeline::Note &n)
 	{
-		if(IsHit(n) || std::find(notes.begin(), notes.end(), n) == notes.end())
+		if(before.InstrumentOf(n) == to || std::find(notes.begin(), notes.end(), n) == notes.end())
 			return;
-		if(std::any_of(before.notes.begin(), before.notes.end(), [&](const auto &o) { return o.start == n.start && o.note == n.note && before.InstrumentOf(o) == to; }))
+		auto changed = n;
+		if(row != rows.end() && (IsDrums() || Timeline::Part::IsHit(rows, before.InstrumentOf(n))))
+			changed.note = row->note;
+		if(std::any_of(before.notes.begin(), before.notes.end(), [&](const auto &o) { return o.start == changed.start && o.note == changed.note && before.InstrumentOf(o) == to; }))
 			return;
-		n.instrument = to == before.instrument ? INSTRUMENTINDEX(0) : to;
+		changed.instrument = to == before.instrument ? INSTRUMENTINDEX(0) : to;
+		n = changed;
 	};
 	m_notes = m_notesBefore;
 	for(auto &n : m_notes)
@@ -755,27 +696,7 @@ void CTimelineWnd::ChangeSample(const std::vector<Timeline::Note> &notes, INSTRU
 }
 
 
-// Сэмпл для новых нот, а если что-то выделено — то и для него.
-void CTimelineWnd::PickVoice(int index)
-{
-	const INSTRUMENTINDEX to = m_voices[index];
-	m_pen = to;
-	uint8 heard = NOTE_MIDDLEC;
-	// Только что поставленная нота тоже выделена, но её меняли бы не нарочно.
-	if(m_noteWasThere && std::any_of(m_notes.begin(), m_notes.end(), [&](const auto &n) { return !IsHit(n); }) && EnsureFormat())
-	{
-		heard = m_notes.front().note;
-		m_before = Data();
-		m_notesBefore = m_notes;
-		ChangeSample(m_notesBefore, to);
-		FinishEdit();
-	}
-	Preview(heard, to);
-	Redraw();
-}
-
-
-// Alt+щелчок: следующий сэмпл. Alt+протянуть: выбранный сэмпл всем нотам на пути.
+// Alt+щелчок или протянуть: ноты получают инструмент, выбранный в списке. Щелчок по ноте, которая уже с ним, даёт следующий из этого сегмента.
 void CTimelineWnd::StartPaint(CPoint point)
 {
 	const int index = NoteAt(point);
@@ -788,9 +709,11 @@ void CTimelineWnd::StartPaint(CPoint point)
 		return;
 	const auto note = CurrentPart()->notes[index];
 	const auto at = std::find(m_voices.begin(), m_voices.end(), CurrentPart()->InstrumentOf(note));
-	const INSTRUMENTINDEX next = at == m_voices.end() || at + 1 == m_voices.end() ? m_voices.front() : *(at + 1);
+	const INSTRUMENTINDEX pen = PenInstrument();
+	const INSTRUMENTINDEX next = pen != CurrentPart()->InstrumentOf(note) || m_voices.empty() ? pen : at == m_voices.end() || at + 1 == m_voices.end() ? m_voices.front() : *(at + 1);
 	if(!NoteSelected(note))
 		m_notesBefore.assign(1, note);
+	m_notesBefore.erase(std::remove_if(m_notesBefore.begin(), m_notesBefore.end(), [&](const auto &n) { return IsHit(n); }), m_notesBefore.end());
 	m_painted.assign(1, note);
 	ChangeSample(m_notesBefore, next);
 	Preview(note.note, next);
@@ -820,7 +743,7 @@ void CTimelineWnd::PaintNotes(CPoint point)
 		}
 	}
 	m_notesBefore.clear();
-	ChangeSample(m_painted, VoicePen());
+	ChangeSample(m_painted, PenInstrument());
 }
 
 
@@ -848,22 +771,9 @@ void CTimelineWnd::AddStrip(INSTRUMENTINDEX instrument, bool hits)
 	if(!hits)
 	{
 		m_pen = instrument;
-		m_keysFolded = false;
 	}
+	UpdateStrip();
 	Redraw();
-}
-
-
-void CTimelineWnd::StripAddMenu(CPoint point)
-{
-	CMenu menu;
-	menu.CreatePopupMenu();
-	menu.AppendMenu(MF_STRING, 1, _T("&Sample for the Keys..."));
-	menu.AppendMenu(MF_STRING, 2, _T("&Drum with Its Own Hits..."));
-	const CPoint at = ScreenPos(point);
-	if(const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this); id)
-		if(const int instrument = ChooseInstrument(at, 0); instrument)
-			AddStrip(static_cast<INSTRUMENTINDEX>(instrument), id == 2);
 }
 
 
@@ -881,32 +791,50 @@ void CTimelineWnd::SetKeys(INSTRUMENTINDEX instrument)
 		data.parts[index].strip = rows;
 	});
 	m_pen = instrument;
-	m_keysFolded = false;
 	ScrollToNotes();
+	Redraw();
+}
+
+
+// Инструменту — строки с ударами вместо клавиш.
+void CTimelineWnd::SetHits(INSTRUMENTINDEX instrument)
+{
+	auto rows = AllRows();
+	rows.erase(std::remove_if(rows.begin(), rows.end(), [&](const auto &r) { return r.instrument == instrument; }), rows.end());
+	std::set<uint8> pitches;
+	for(const auto &n : CurrentPart()->notes)
+		if(CurrentPart()->InstrumentOf(n) == instrument)
+			pitches.insert(n.note);
+	for(auto it = pitches.rbegin(); it != pitches.rend(); ++it)
+		rows.push_back({instrument, *it});
+	if(pitches.empty())
+	{
+		const auto kit = KitRows(instrument);
+		rows.insert(rows.end(), kit.begin(), kit.end());
+	}
+	const uint16 index = Data().clips[m_current].part;
+	ClearSelection();
+	Change([&](Timeline::Data &data) { data.parts[index].strip = rows; });
 	Redraw();
 }
 
 
 void CTimelineWnd::StripMenu(CPoint point, Timeline::DrumRow row)
 {
-	const bool hit = row.note != NOTE_NONE;
 	const int index = static_cast<int>(std::distance(m_strip.begin(), std::find(m_strip.begin(), m_strip.end(), row)));
 	const uint16 p = Data().clips[m_current].part;
 	CMenu menu;
 	menu.CreatePopupMenu();
 	menu.AppendMenu(MF_STRING, 1, _T("Change &Instrument..."));
-	menu.AppendMenu(MF_STRING, 10, hit ? _T("&Keys for All Notes") : _T("&Drum with Its Own Hits"));
-	if(hit)
-	{
-		menu.AppendMenu(MF_SEPARATOR);
-		menu.AppendMenu(MF_STRING | (row.note < NOTE_MAX ? 0 : MF_GRAYED), 2, _T("Semitone Up"));
-		menu.AppendMenu(MF_STRING | (row.note > NOTE_MIN ? 0 : MF_GRAYED), 3, _T("Semitone Down"));
-		menu.AppendMenu(MF_STRING | (row.note + 12 <= NOTE_MAX ? 0 : MF_GRAYED), 4, _T("Octave Up"));
-		menu.AppendMenu(MF_STRING | (row.note - 12 >= NOTE_MIN ? 0 : MF_GRAYED), 5, _T("Octave Down"));
-		menu.AppendMenu(MF_SEPARATOR);
-		menu.AppendMenu(MF_STRING | (index > 0 ? 0 : MF_GRAYED), 6, _T("Move Up"));
-		menu.AppendMenu(MF_STRING | (index + 1 < static_cast<int>(m_strip.size()) ? 0 : MF_GRAYED), 7, _T("Move Down"));
-	}
+	menu.AppendMenu(MF_STRING, 10, _T("&Keys for All Notes"));
+	menu.AppendMenu(MF_SEPARATOR);
+	menu.AppendMenu(MF_STRING | (row.note < NOTE_MAX ? 0 : MF_GRAYED), 2, _T("Semitone Up"));
+	menu.AppendMenu(MF_STRING | (row.note > NOTE_MIN ? 0 : MF_GRAYED), 3, _T("Semitone Down"));
+	menu.AppendMenu(MF_STRING | (row.note + 12 <= NOTE_MAX ? 0 : MF_GRAYED), 4, _T("Octave Up"));
+	menu.AppendMenu(MF_STRING | (row.note - 12 >= NOTE_MIN ? 0 : MF_GRAYED), 5, _T("Octave Down"));
+	menu.AppendMenu(MF_SEPARATOR);
+	menu.AppendMenu(MF_STRING | (index > 0 ? 0 : MF_GRAYED), 6, _T("Move Up"));
+	menu.AppendMenu(MF_STRING | (index + 1 < static_cast<int>(m_strip.size()) ? 0 : MF_GRAYED), 7, _T("Move Down"));
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING, 8, _T("&Select Notes"));
 	menu.AppendMenu(MF_STRING, 9, _T("&Delete the Row and Its Notes"));
@@ -917,7 +845,7 @@ void CTimelineWnd::StripMenu(CPoint point, Timeline::DrumRow row)
 	if(place == rows.end())
 		return;
 	auto to = row;
-	const auto own = [row, hit](const Timeline::Part &part, const Timeline::Note &n) { return part.InstrumentOf(n) == row.instrument && (!hit || n.note == row.note); };
+	const auto own = [row](const Timeline::Part &part, const Timeline::Note &n) { return part.InstrumentOf(n) == row.instrument && n.note == row.note; };
 	switch(id)
 	{
 	case 0: return;
@@ -951,27 +879,7 @@ void CTimelineWnd::StripMenu(CPoint point, Timeline::DrumRow row)
 			part.strip = rows;
 		});
 		return;
-	case 10:
-		{
-			// Инструмент целиком: он либо играет на клавишах, либо сам по себе.
-			if(hit)
-				return SetKeys(row.instrument);
-			std::set<uint8> pitches;
-			for(const auto &n : CurrentPart()->notes)
-				if(own(*CurrentPart(), n))
-					pitches.insert(n.note);
-			rows.erase(place);
-			for(auto it = pitches.rbegin(); it != pitches.rend(); ++it)
-				rows.push_back({row.instrument, *it});
-			if(pitches.empty())
-			{
-				const auto kit = KitRows(row.instrument);
-				rows.insert(rows.end(), kit.begin(), kit.end());
-			}
-			ClearSelection();
-			Change([&](Timeline::Data &data) { data.parts[p].strip = rows; });
-			return;
-		}
+	case 10: return SetKeys(row.instrument);
 	}
 	if(to == row)
 		return;
@@ -985,16 +893,12 @@ void CTimelineWnd::StripMenu(CPoint point, Timeline::DrumRow row)
 			if(!own(part, n))
 				continue;
 			n.instrument = to.instrument == part.instrument ? INSTRUMENTINDEX(0) : to.instrument;
-			if(hit)
-				n.note = to.note;
+			n.note = to.note;
 		}
 		part.strip = rows;
 	});
-	if(hit)
-	{
-		Preview(to.note, to.instrument);
-		PreviewOff();
-	}
+	Preview(to.note, to.instrument);
+	PreviewOff();
 }
 
 OPENMPT_NAMESPACE_END

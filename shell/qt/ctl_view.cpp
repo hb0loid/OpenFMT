@@ -6,6 +6,7 @@
  */
 
 #include "controls.h"
+#include "../mfc/treelook.h"
 
 #include <algorithm>
 
@@ -1646,6 +1647,7 @@ public:
 		case TVM_GETEDITCONTROL: return reinterpret_cast<LRESULT>(m_edit.edit);
 		case TVM_SETTOOLTIPS: case TVM_GETTOOLTIPS: return 0;
 		case TVM_CREATEDRAGIMAGE: return 0;
+		case TreeSetLook: m_look = wParam != 0; UpdateScroll(); return 0;
 
 		case WM_SIZE: UpdateScroll(); return 0;
 		case WM_VSCROLL:
@@ -1699,6 +1701,11 @@ public:
 			Node *node = rows[i];
 			const bool selected = node == m_selected && (focused || (win.style & TVS_SHOWSELALWAYS)), drop = node == m_drop;
 			const QRect row(0, y, Size().width(), height);
+			if(TREEROWLOOK look{}; m_look && AskLook(node, look))
+			{
+				PaintLook(p, node, look, row, selected && !look.quiet, drop, focused);
+				continue;
+			}
 			const std::wstring text = TextOf(node);
 			QFont font = Font();
 			if(node->state & TVIS_BOLD)
@@ -1730,6 +1737,83 @@ public:
 	}
 
 private:
+	bool AskLook(Node *node, TREEROWLOOK &look) const
+	{
+		look.item = Handle(node);
+		look.color = CLR_INVALID;
+		look.image = -1;
+		return Notify(look.hdr, TreeAskLook) != 0;
+	}
+
+	void PaintLook(QPainter &p, const Node *node, const TREEROWLOOK &look, const QRect &row, bool selected, bool drop, bool focused)
+	{
+		const Palette &c = Colors();
+		const QColor back = c.field, mark = look.color != CLR_INVALID ? ColorOf(look.color) : c.accent;
+		const auto mix = [&](const QColor &over, double part)
+		{
+			return QColor::fromRgbF(over.redF() * part + back.redF() * (1 - part), over.greenF() * part + back.greenF() * (1 - part), over.blueF() * part + back.blueF() * (1 - part));
+		};
+		if(look.title)
+			p.fillRect(row, mix(c.text, 0.08));
+		if(look.current)
+			p.fillRect(row, mix(mark, c.dark ? 0.32 : 0.25));
+		if(drop || (selected && !look.current))
+			p.fillRect(row, drop || focused ? c.selection : mix(c.text, c.dark ? 0.13 : 0.12));
+		if(look.current)
+			p.fillRect(QRect(0, row.y(), Scale(3), row.height()), mark);
+		if(look.rule)
+			p.fillRect(QRect(0, row.y(), row.width(), 1), c.border);
+		const bool bright = drop || (selected && focused && !look.current);
+		const QColor text = bright ? c.selectionText : look.dim ? c.muted : c.text;
+		int x = LevelX(node);
+		if(HasChildren(node))
+			PaintChevron(p, QRect(x - Indent() + (Indent() - Scale(12)) / 2 + 1, row.y(), Scale(12), row.height()), (node->state & TVIS_EXPANDED) ? 0 : 3, c.dark ? c.arrow : c.muted, Scale(7));
+		x = LookLeft(node);
+		if(look.color != CLR_INVALID)
+		{
+			// Немой — только контур; звучащий — крупнее
+			const int size = Scale(look.playing ? 12 : 8);
+			const QRectF box(x + (Scale(12) - size) / 2.0, row.y() + (row.height() - size) / 2.0, size, size);
+			p.save();
+			p.setRenderHint(QPainter::Antialiasing);
+			p.setPen(look.dim ? QPen(mark, 1) : QPen(Qt::NoPen));
+			p.setBrush(look.dim ? QBrush(Qt::NoBrush) : QBrush(mark));
+			p.drawRoundedRect(look.dim ? box.adjusted(0.5, 0.5, -0.5, -0.5) : box, Scale(2), Scale(2));
+			p.restore();
+			x += Scale(16);
+		} else if(look.image >= 0 && m_images)
+		{
+			const QImage image = ListImage(m_images, look.image);
+			p.drawImage(QPoint(x, row.y() + (row.height() - image.height()) / 2), image);
+			x += image.width() + Scale(5);
+		}
+		QFont font = Font();
+		if(look.title || (look.playing && look.color == CLR_INVALID))
+			font.setBold(true);
+		const QFontMetrics size(font);
+		p.setFont(font);
+		int right = row.width() - Scale(6);
+		if(look.number[0])
+		{
+			const std::wstring number = look.number;
+			const int width = std::max(size.horizontalAdvance(QStringLiteral("00")), size.horizontalAdvance(S(number)));
+			DrawLabel(p, QRect(x, row.y(), width, row.height()), number, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_RIGHT, bright ? c.selectionText : look.current ? c.text : c.muted);
+			x += width + Scale(6);
+		}
+		const std::wstring name = look.name, tag = look.tag;
+		// Пометка уступает место имени
+		if(const int width = tag.empty() ? 0 : size.horizontalAdvance(S(tag)); width && x + size.horizontalAdvance(S(name)) + Scale(8) + width <= right)
+		{
+			DrawLabel(p, QRect(right - width - 1, row.y(), width + 2, row.height()), tag, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_NOCLIP, bright ? c.selectionText : c.muted);
+			right -= width + Scale(8);
+		}
+		if(right > x)
+			DrawLabel(p, QRect(x, row.y(), right - x, row.height()), name, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS, look.current ? c.text : text);
+	}
+
+	// Строки без ветвей начинаются под значком своего раздела, а не ещё правее
+	int LookLeft(const Node *node) const { return LevelX(node) + 3 - (HasChildren(node) || !Level(node) || Level(node) == 1 ? 0 : Indent()); }
+
 	static HTREEITEM Handle(const Node *node) { return reinterpret_cast<HTREEITEM>(const_cast<Node *>(node)); }
 
 	Node *Find(HTREEITEM item) const
@@ -1776,7 +1860,7 @@ private:
 		if(node->state & TVIS_BOLD)
 			font.setBold(true);
 		const int width = QFontMetrics(font).horizontalAdvance(S(TextOf(const_cast<Node *>(node))));
-		const int left = LevelX(node) + 3 + (m_images ? ListImageSize(m_images).width() + 3 : 0);
+		const int left = m_look ? LookLeft(node) + Scale(16) : LevelX(node) + 3 + (m_images ? ListImageSize(m_images).width() + 3 : 0);
 		return QRect(left, (row - m_top) * RowHeight(), width + 4, RowHeight());
 	}
 
@@ -2200,7 +2284,7 @@ private:
 			flags = TVHT_ONITEMRIGHT;
 		else if(point.x() >= text.x())
 			flags = TVHT_ONITEMLABEL;
-		else if(point.x() >= left)
+		else if(point.x() >= left || (m_look && !HasChildren(node)))
 			flags = TVHT_ONITEMICON;
 		else if(point.x() >= left - Indent() && HasChildren(node) && (win.style & TVS_HASBUTTONS) && (Level(node) > 0 || (win.style & TVS_LINESATROOT)))
 			flags = TVHT_ONITEMBUTTON;
@@ -2409,7 +2493,7 @@ private:
 	Node *m_selected = nullptr, *m_drop = nullptr, *m_pressed = nullptr;
 	QPoint m_pressPoint;
 	UINT m_pressFlags = 0;
-	bool m_pressRight = false, m_dragged = false, m_wasSelected = false, m_later = false, m_layout = false, m_dying = false;
+	bool m_look = false, m_pressRight = false, m_dragged = false, m_wasSelected = false, m_later = false, m_layout = false, m_dying = false;
 	int m_editAsked = 0;
 	int m_indent = 0, m_height = 0, m_top = 0, m_shift = 0;
 	DWORD m_extended = 0;

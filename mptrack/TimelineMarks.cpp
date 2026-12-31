@@ -41,8 +41,6 @@ CRect CTimelineWnd::Marks() const
 	r.top = Toolbar().bottom;
 	r.bottom = r.top + (CanLoop() && !Full() ? S(20) : 0);
 	r.left += HeaderWidth();
-	if(PaletteAside())
-		r.right = std::max(r.left, Palette().left);
 	return r;
 }
 

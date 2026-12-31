@@ -18,6 +18,7 @@
 #include "Mptrack.h"
 #include "Reporting.h"
 #include "TrackerSettings.h"
+#include "View_tre.h"
 #include "resource.h"
 #include "UpdateHints.h"
 #include "../soundlib/FamiTracker.h"
@@ -242,7 +243,7 @@ void CTimelineWnd::LayoutTools()
 	fits();
 	// Что показывать — у правого края.
 	x = std::max(x + S(8), static_cast<int>(bar.right) - S(6 + 32 * 2 + 2 * 2 + 26));
-	add(ToolInstruments, _T("Instruments"), _T("Show the instrument list"), m_palette);
+	add(ToolInstruments, _T("Instruments"), _T("Show the instrument list"), ListShown());
 	add(ToolPatterns, _T("Pattern Track"), _T("Off: the song has no patterns, its length follows the segments"), !Free());
 	add(ToolHelp, _T("?"), _T("Mouse and keys"), false, 26);
 
@@ -347,9 +348,14 @@ bool CTimelineWnd::ClickTool(CPoint point)
 		break;
 	case ToolPatterns: SetFree(!Free()); break;
 	case ToolInstruments:
-		m_palette = !m_palette;
-		PlacePalette();
-		ClampScroll();
+		{
+			auto *main = CMainFrame::GetMainFrame();
+			auto &bar = main->GetTreeBar();
+			const bool shown = ListShown();
+			if(!bar.IsVisible())
+				main->SendMessage(WM_COMMAND, IDD_TREEVIEW);
+			bar.m_pModTree->ShowInstruments(!shown);
+		}
 		break;
 	case ToolHelp: ShowHelp(); break;
 	case ToolKeys: SetKeys(!m_keys); break;
@@ -389,78 +395,12 @@ void CTimelineWnd::SetTempo(double bpm)
 
 
 ////////////////////////////////////////////////////////////////////////////////
-// Список инструментов
+// Инструмент новых нот
 
-CRect CTimelineWnd::Palette() const
-{
-	CRect r = Client();
-	if(!HasEditor())
-	{
-		r.left = std::max<int>(r.left, r.right - HeaderWidth());
-		r.top = Toolbar().bottom;
-		r.bottom = Splitter().top;
-		return r;
-	}
-	r.top = Splitter().bottom;
-	r.right = r.left + EditorLeft();
-	return r;
-}
-
-
-CRect CTimelineWnd::PaletteTab(int tab) const
-{
-	const CRect r = Palette();
-	const int half = r.Width() / 2;
-	return CRect(r.left + S(4) + tab * (half - S(3)), r.top + S(4), r.left + S(4) + (tab + 1) * (half - S(3)) - S(2), r.top + S(24));
-}
-
-
-CRect CTimelineWnd::PaletteList() const
-{
-	CRect r = Palette();
-	r.top = std::min<int>(r.bottom, r.top + S(52));
-	return r;
-}
-
-
-void CTimelineWnd::PlacePalette()
-{
-	if(!m_search.m_hWnd)
-		return;
-	const CRect r = Palette();
-	const bool show = m_palette && r.Height() > S(80);
-	if(show)
-		m_search.SetWindowPos(nullptr, r.left + S(6), r.top + S(29), r.Width() - S(12), S(19), SWP_NOZORDER | SWP_NOACTIVATE);
-	m_search.ShowWindow(show ? SW_SHOWNA : SW_HIDE);
-	m_paletteScroll = std::clamp(m_paletteScroll, 0, std::max(0, static_cast<int>(PaletteItems().size()) * PaletteRow() - static_cast<int>(PaletteList().Height())));
-}
-
-
-std::vector<int> CTimelineWnd::PaletteItems() const
+CString CTimelineWnd::ItemName(int item, bool samples) const
 {
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
-	const bool samples = m_paletteTab == 1 || !sndFile.GetNumInstruments();
-	CString text;
-	if(m_search.m_hWnd)
-		m_search.GetWindowText(text);
-	const Search search{text};
-	std::vector<int> items;
-	const int count = samples ? sndFile.GetNumSamples() : sndFile.GetNumInstruments();
-	for(int i = 1; i <= count; i++)
-	{
-		if(samples ? (!sndFile.GetSample(static_cast<SAMPLEINDEX>(i)).HasSampleData() && !sndFile.GetSample(static_cast<SAMPLEINDEX>(i)).uFlags[CHN_ADLIB]) : !sndFile.Instruments[i])
-			continue;
-		if(search.Finds(PaletteName(i)))
-			items.push_back(i);
-	}
-	return items;
-}
-
-
-CString CTimelineWnd::PaletteName(int item) const
-{
-	const CSoundFile &sndFile = m_doc.GetSoundFile();
-	if(m_paletteTab == 1 || !sndFile.GetNumInstruments())
+	if(samples || !sndFile.GetNumInstruments())
 	{
 		CString s;
 		s.Format(_T("%02d: "), item);
@@ -475,63 +415,6 @@ CString CTimelineWnd::PaletteName(int item) const
 }
 
 
-int CTimelineWnd::PaletteItemAt(CPoint point) const
-{
-	if(!m_palette || !PaletteList().PtInRect(point))
-		return 0;
-	const auto items = PaletteItems();
-	const int row = (point.y - PaletteList().top + m_paletteScroll) / PaletteRow();
-	return row >= 0 && row < static_cast<int>(items.size()) ? items[row] : 0;
-}
-
-
-void CTimelineWnd::DrawPalette(CDC &dc)
-{
-	if(!m_palette)
-		return;
-	const CRect all = Palette(), list = PaletteList();
-	const CSoundFile &sndFile = m_doc.GetSoundFile();
-	dc.FillSolidRect(all, Panel);
-	for(int tab = 0; tab < 2; tab++)
-	{
-		const CRect r = PaletteTab(tab);
-		Fill(dc, r, tab == m_paletteTab ? ButtonOn : Button);
-		DrawText(dc, tab ? _T("Samples") : _T("Instruments"), r, tab == m_paletteTab ? White : Text, DT_CENTER);
-	}
-	Clip clip(dc, list);
-	dc.FillSolidRect(list, RGB(26, 28, 33));
-	const auto items = PaletteItems();
-	const bool instruments = m_paletteTab == 0;
-	const INSTRUMENTINDEX pen = PenInstrument();
-	int y = list.top - m_paletteScroll;
-	for(const int item : items)
-	{
-		const CRect r(list.left, y, list.right - 1, y + PaletteRow());
-		y += PaletteRow();
-		if(r.bottom <= list.top || r.top >= list.bottom)
-			continue;
-		const bool selected = instruments && item == pen;
-		const COLORREF color = instruments ? Color(static_cast<INSTRUMENTINDEX>(item)) : RGB(120, 150, 160);
-		if(selected)
-			dc.FillSolidRect(r, Mix(color, Back, 34));
-		dc.FillSolidRect(r.left, r.top + 1, selected ? S(7) : S(4), r.Height() - 2, color);
-		const bool plugin = instruments && item <= sndFile.GetNumInstruments() && sndFile.Instruments[item]->nMixPlug;
-		DrawName(dc, PaletteName(item), CRect(r.left + S(12), r.top, r.right - (plugin ? S(26) : S(4)), r.bottom), selected ? White : Text);
-		if(plugin)
-			DrawText(dc, _T("FX"), CRect(r.right - S(24), r.top, r.right - S(6), r.bottom), RGB(110, 176, 208), DT_RIGHT);
-	}
-	if(items.empty())
-		DrawText(dc, sndFile.GetNumSamples() || sndFile.GetNumInstruments() ? _T("Nothing found") : _T("No instruments yet"), CRect(list.left, list.top, list.right, list.top + S(40)), Dim, DT_CENTER);
-	const int height = static_cast<int>(items.size()) * PaletteRow();
-	if(height > list.Height() && list.Height() > 0)
-	{
-		const int size = std::max(S(20), MulDiv(list.Height(), list.Height(), height));
-		dc.FillSolidRect(list.right - S(4), list.top + MulDiv(m_paletteScroll, list.Height() - size, height - list.Height()), S(3), size, RGB(86, 92, 106));
-	}
-	dc.FillSolidRect(HasEditor() ? all.right - 1 : all.left, all.top, 1, all.Height(), Bar);
-}
-
-
 INSTRUMENTINDEX CTimelineWnd::PenInstrument() const
 {
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
@@ -543,44 +426,64 @@ INSTRUMENTINDEX CTimelineWnd::PenInstrument() const
 }
 
 
-void CTimelineWnd::ClickPalette(CPoint point, bool twice)
+// Инструменты песни на виду: они в дереве боковой панели главного окна.
+bool CTimelineWnd::ListShown() const
 {
-	for(int tab = 0; tab < 2; tab++)
-	{
-		if(PaletteTab(tab).PtInRect(point))
-		{
-			m_paletteTab = tab;
-			m_paletteScroll = 0;
-			return Redraw();
-		}
-	}
-	const int item = PaletteItemAt(point);
-	if(!item)
+	auto &bar = CMainFrame::GetMainFrame()->GetTreeBar();
+	return bar.IsVisible() && bar.m_pModTree->Timeline() == this && bar.m_pModTree->InstrumentsShown();
+}
+
+
+// Выбранный инструмент получают выделенные ноты, а дальше им ставятся новые.
+void CTimelineWnd::PickInstrument(INSTRUMENTINDEX instrument)
+{
+	if(m_drag != Drag::None)
 		return;
-	m_dragItem = item;
-	if(m_paletteTab == 0)
+	const bool hidden = KeysHidden();
+	m_pen = instrument;
+	uint8 heard = NOTE_MIDDLEC;
+	const auto &rows = IsDrums() ? CurrentPart()->drums : m_strip;
+	if(const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto &r) { return r.instrument == instrument; }); row != rows.end())
+		heard = row->note;
+	// Только что поставленная нота тоже выделена, но её меняли бы не нарочно.
+	if(HasEditor() && IsNotes() && m_noteWasThere && !m_notes.empty() && EnsureFormat())
 	{
-		m_pen = static_cast<INSTRUMENTINDEX>(item);
-		if(twice && IsDrums())
-			return AddDrums(m_pen);
-		if(twice && IsNotes())
-			SetInstrument(m_pen);
+		m_before = Data();
+		m_notesBefore = m_notes;
+		ChangeSample(m_notesBefore, instrument);
+		FinishEdit();
+		heard = m_notes.front().note;
 	}
-	StartDrag(Drag::Palette, point);
-	Preview(NOTE_MIDDLEC, m_paletteTab == 0 ? m_pen : INSTRUMENTINDEX(0));
+	UpdateStrip();
+	if(hidden && !KeysHidden())
+		ScrollToNotes();
+	Preview(heard, instrument);
+	Redraw();
+}
+
+
+void CTimelineWnd::DragItem(int item, bool sample, CPoint screen)
+{
+	if(m_drag != Drag::None)
+		return;
+	ScreenToClient(&screen);
+	m_dragItem = item;
+	m_dragSample = sample;
+	StartDrag(Drag::Palette, screen);
 	Redraw();
 }
 
 
 // Отпустили над дорожкой: новый сегмент; над сегментом нот — его инструмент.
-void CTimelineWnd::DropPalette(CPoint point)
+void CTimelineWnd::DropItem(CPoint point)
 {
-	const CRect tracks = Tracks();
-	if(IsNotes() && HasEditor() && m_paletteTab == 0 && point.x >= EditorLeft() && point.y >= NoteRuler().top)
-		return IsDrums() ? AddDrums(static_cast<INSTRUMENTINDEX>(m_dragItem)) : AddStrip(static_cast<INSTRUMENTINDEX>(m_dragItem), OverStrip(point) || KitRows(static_cast<INSTRUMENTINDEX>(m_dragItem)).size() > 1);
-	if(!tracks.PtInRect(point))
+	if(!Client().PtInRect(point))
 		return;
-	DropInstrument(TrackAt(point.y), point, m_dragItem, m_paletteTab == 1);
+	const auto instrument = static_cast<INSTRUMENTINDEX>(m_dragItem);
+	if(IsNotes() && HasEditor() && !m_dragSample && point.y >= NoteRuler().top)
+		return IsDrums() ? AddDrums(instrument) : AddStrip(instrument, OverStrip(point) || KitRows(instrument).size() > 1);
+	if(Tracks().PtInRect(point))
+		DropInstrument(TrackAt(point.y), point, m_dragItem, m_dragSample);
 }
 
 
@@ -603,34 +506,51 @@ void CTimelineWnd::DropInstrument(int track, CPoint point, int item, bool sample
 }
 
 
-void CTimelineWnd::PaletteMenu(CPoint point)
+// Начало меню инструмента в боковой панели; остальное дописывает дерево.
+void CTimelineWnd::ItemMenu(HMENU menu, INSTRUMENTINDEX instrument)
 {
-	const int item = PaletteItemAt(point);
-	if(!item || m_paletteTab != 0)
+	if(m_drag != Drag::None)
 		return;
-	m_pen = static_cast<INSTRUMENTINDEX>(item);
+	m_pen = instrument;
+	UpdateStrip();
 	Redraw();
-	CMenu menu;
-	menu.CreatePopupMenu();
-	menu.AppendMenu(MF_STRING | (IsNotes() && !m_notes.empty() ? 0 : MF_GRAYED), 1, _T("Use for &Selected Notes"));
-	menu.AppendMenu(MF_STRING | (IsNotes() ? 0 : MF_GRAYED), 2, _T("Use for the &Whole Segment"));
-	menu.AppendMenu(MF_STRING, 3, _T("&Edit Instrument"));
-	const CPoint at = ScreenPos(point);
-	switch(menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this))
+	const bool editor = HasEditor() && IsNotes(), hits = Timeline::Part::IsHit(m_strip, instrument);
+	const auto add = [&](bool can, UINT id, const TCHAR *text) { ::AppendMenu(menu, MF_STRING | (can ? 0 : MF_GRAYED), id, text); };
+	add(editor && !m_notes.empty(), ID_MODTREE_USE_NOTES, _T("Use for &Selected Notes"));
+	add(IsNotes(), ID_MODTREE_USE_SEGMENT, _T("Use for the &Whole Segment"));
+	add(editor && UsesInstrument(instrument), ID_MODTREE_SELECT_NOTES, _T("&Select Notes"));
+	add(editor && !IsDrums(), ID_MODTREE_HITS, hits ? _T("&Keys for All Notes") : _T("&Drum with Its Own Hits"));
+	::AppendMenu(menu, MF_SEPARATOR, 0, nullptr);
+}
+
+
+void CTimelineWnd::ItemCommand(UINT id, INSTRUMENTINDEX instrument)
+{
+	if(m_drag != Drag::None)
+		return;
+	switch(id)
 	{
-	case 1:
+	case ID_MODTREE_USE_NOTES:
+		if(!m_notes.empty() && EnsureFormat())
 		{
-			const INSTRUMENTINDEX own = CurrentPart()->instrument, ins = m_pen;
-			ModifyNotes([&](Timeline::Note &n) { n.instrument = ins == own ? INSTRUMENTINDEX(0) : ins; });
+			m_before = Data();
+			m_notesBefore = m_notes;
+			ChangeSample(m_notesBefore, instrument);
+			FinishEdit();
 		}
 		break;
-	case 2: SetInstrument(m_pen); break;
-	case 3:
-		if(m_doc.GetNumInstruments())
-			m_doc.ViewInstrument(m_pen);
-		else
-			m_doc.ViewSample(static_cast<SAMPLEINDEX>(m_pen));
+	case ID_MODTREE_USE_SEGMENT: SetInstrument(instrument); break;
+	case ID_MODTREE_SELECT_NOTES:
+		if(!CurrentPart())
+			break;
+		ClearSelection();
+		for(const auto &note : CurrentPart()->notes)
+			if(CurrentPart()->InstrumentOf(note) == instrument)
+				m_notes.push_back(note);
+		m_noteWasThere = true;
+		Redraw();
 		break;
+	case ID_MODTREE_HITS: Timeline::Part::IsHit(m_strip, instrument) ? SetKeys(instrument) : SetHits(instrument); break;
 	}
 }
 
@@ -1740,7 +1660,6 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	DrawScroll(dc, true);
 	DrawKeys(dc);
 	DrawStrip(dc);
-	DrawVoices(dc);
 	// Что в полосе снизу: щелчок открывает список.
 	dc.FillSolidRect(CRect(left, lane.top, keys, lane.bottom), Panel);
 	const CRect name(left + S(2), lane.top + S(3), keys - S(2), lane.top + S(21));
@@ -2467,7 +2386,6 @@ void CTimelineWnd::SetFree(bool free)
 	});
 	RestoreVolume(was);
 	Rebuild();
-	PlacePalette();
 	PlaceEffects();
 }
 
@@ -2513,7 +2431,6 @@ void CTimelineWnd::RestoreOrder(const Timeline::Song &was)
 	RestoreVolume(was);
 	if(was.free || Free())
 		Rebuild();
-	PlacePalette();
 }
 
 
@@ -3373,11 +3290,7 @@ void CTimelineWnd::DrawNoteCursor(CDC &dc)
 				dc.FillSolidRect(left ? ruler.left + S(2) + i : ruler.right - S(3) - i, ruler.CenterPoint().y - i, 1, 2 * i + 1, color);
 			return;
 		}
-		// Полосу с сэмплами курсор не перечёркивает.
-		const CRect bar = VoiceBar();
-		const int gap = bar.IsRectEmpty() ? bottom : bar.top, after = bar.IsRectEmpty() ? bottom : bar.bottom;
-		dc.FillSolidRect(x, ruler.top, 2, gap - ruler.top, color);
-		dc.FillSolidRect(x, after, 2, bottom - after, color);
+		dc.FillSolidRect(x, ruler.top, 2, bottom - ruler.top, color);
 		for(int i = 0; i < S(7); i++)
 			dc.FillSolidRect(std::max<int>(ruler.left, x + 1 - (S(7) - 1 - i)), ruler.top + i, 2 * (S(7) - 1 - i) + 1, 1, color);
 	};
@@ -3507,7 +3420,6 @@ void CTimelineWnd::ShowFull(bool on)
 		else if(part && IsNotes())
 			m_noteScrollY = static_cast<int>(middle * KeyHeight()) - NoteArea().Height() / 2;
 	}
-	PlacePalette();
 	ClampScroll();
 }
 

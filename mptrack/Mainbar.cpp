@@ -19,6 +19,7 @@
 #include "Moddoc.h"
 #include "Mptrack.h"
 #include "resource.h"
+#include "TimelineWnd.h"
 #include "TrackerSettings.h"
 #include "View_tre.h"
 #include "WindowMessages.h"
@@ -1056,6 +1057,7 @@ BEGIN_MESSAGE_MAP(CModTreeBar, CDialogBar)
 	ON_WM_NCLBUTTONUP()
 	ON_WM_TIMER()
 	ON_MESSAGE(WM_INITDIALOG, &CModTreeBar::OnInitDialog)
+	ON_MESSAGE(WM_MOD_FOLLOWTIMELINE, &CModTreeBar::OnFollowTimeline)
 
 	ON_EN_CHANGE(IDC_EDIT1,             &CModTreeBar::OnFilterChanged)
 	ON_EN_KILLFOCUS(IDC_EDIT1,          &CModTreeBar::OnFilterLostFocus)
@@ -1183,6 +1185,21 @@ int CModTreeBar::TreeHeight(int height) const
 {
 	const int available = std::max(0, height - Padding());
 	return m_treeHeight >= 0 ? std::min(m_treeHeight, available) : static_cast<int>((available * m_nTreeSplitRatio) >> 8);
+}
+
+
+// Таймлайн, который сейчас перед глазами, если он есть. Закрывающийся уже не в счёт.
+void CModTreeBar::FollowTimeline(const CTimelineWnd *closing)
+{
+	if(!m_pModTree)
+		return;
+	CMainFrame *main = CMainFrame::GetMainFrame();
+	CMDIChildWnd *frame = main ? main->MDIGetActive() : nullptr;
+	CModDoc *doc = frame ? main->GetActiveDoc() : nullptr;
+	CTimelineWnd *timeline = doc ? doc->GetTimelineWnd() : nullptr;
+	if(!timeline || timeline == closing || !timeline->m_hWnd || !frame->IsChild(timeline) || !timeline->IsWindowVisible())
+		timeline = nullptr;
+	m_pModTree->FollowTimeline(timeline);
 }
 
 

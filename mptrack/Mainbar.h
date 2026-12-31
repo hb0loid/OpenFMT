@@ -20,6 +20,8 @@
 
 OPENMPT_NAMESPACE_BEGIN
 
+class CTimelineWnd;
+
 enum class MainToolBarItem : uint32;
 class CMainToolBar;
 
@@ -235,6 +237,8 @@ public:
 	void FileSelected(const CString &name, const CString &details) { if(name.IsEmpty()) m_filePreview.Clear(); else m_filePreview.SetFile(name, details); }
 	void SoundLoaded(const CSoundFile &sndFile) { m_filePreview.SetSound(sndFile); }
 
+	void FollowTimeline(const CTimelineWnd *closing = nullptr);
+
 	void SetBarOnLeft(const bool left);
 	bool BarOnLeft() { return (GetBarStyle() & CBRS_ALIGN_LEFT); }
 
@@ -264,6 +268,7 @@ protected:
 	afx_msg void OnNcRButtonDown(UINT, CPoint) { CancelTracking(); }
 	afx_msg void OnRButtonDown(UINT, CPoint) { CancelTracking(); }
 	afx_msg LRESULT OnInitDialog(WPARAM, LPARAM);
+	afx_msg LRESULT OnFollowTimeline(WPARAM, LPARAM) { FollowTimeline(); return 0; }
 	afx_msg void OnFilterChanged();
 	afx_msg void OnFilterLostFocus();
 	afx_msg void OnTimer(UINT_PTR id);

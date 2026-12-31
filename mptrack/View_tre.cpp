@@ -30,6 +30,7 @@
 #include "MPTrackUtil.h"
 #include "Reporting.h"
 #include "resource.h"
+#include "TimelineWnd.h"
 #include "TrackerSettings.h"
 #include "WindowMessages.h"
 #include "../common/FileReader.h"
@@ -43,6 +44,7 @@
 #include "mpt/parse/parse.hpp"
 
 #include <winioctl.h>
+#include "../shell/mfc/treelook.h"
 
 
 OPENMPT_NAMESPACE_BEGIN
@@ -123,6 +125,9 @@ BEGIN_MESSAGE_MAP(CModTree, CTreeCtrl)
 	ON_NOTIFY_REFLECT(TVN_GETDISPINFO,    &CModTree::OnGetDispInfo)
 	ON_NOTIFY_REFLECT(TVN_SELCHANGED,     &CModTree::OnSelChanged)
 
+	ON_WM_LBUTTONDOWN()
+	ON_NOTIFY_REFLECT(TreeAskLook, &CModTree::OnAskLook)
+	ON_COMMAND_RANGE(ID_MODTREE_USE_NOTES, ID_MODTREE_HITS, &CModTree::OnTimelineItem)
 	ON_COMMAND(ID_MODTREE_REFRESH,           &CModTree::OnRefreshTree)
 	ON_COMMAND(ID_MODTREE_EXECUTE,           &CModTree::OnExecuteItem)
 	ON_COMMAND(ID_MODTREE_REMOVE,            &CModTree::OnDeleteTreeItem)
@@ -219,8 +224,8 @@ void CModTree::Init()
 	{
 		dwRemove |= (TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS);
 		dwAdd &= ~(TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS);
-		dwAdd |= TVS_FULLROWSELECT | TVS_NOHSCROLL;
 	}
+	dwAdd |= TVS_FULLROWSELECT | TVS_NOHSCROLL;
 	if(TrackerSettings::Instance().patternSetup & PatternSetup::SingleClickToExpand)
 	{
 		dwRemove &= ~TVS_SINGLEEXPAND;
@@ -258,6 +263,7 @@ void CModTree::Init()
 
 	SetImageList(&CMainFrame::GetMainFrame()->m_MiscIcons, TVSIL_NORMAL);
 	SetFont(CFont::FromHandle(CMainFrame::GetGUIFont()));
+	SetupLook();
 	if(!IsSampleBrowser())
 	{
 		// Create Midi Library
@@ -291,6 +297,7 @@ LRESULT CModTree::OnDPIChangedAfterParent(WPARAM, LPARAM)
 	SetFont(CFont::FromHandle(CMainFrame::GetGUIFont()));
 	SetImageList(&CMainFrame::GetMainFrame()->m_MiscIcons, TVSIL_NORMAL);
 	SetIndent(0);  // Set to minimum after going back from high-DPI to low-DPI
+	SetupLook();
 	return result;
 }
 
@@ -482,6 +489,260 @@ void CModTree::AddDocument(CModDoc &modDoc)
 		Expand(info.hSong, TVE_EXPAND);
 		EnsureVisible(info.hSong);
 		SelectItem(info.hSong);
+	}
+	CMainFrame::GetMainFrame()->GetTreeBar().PostMessage(WM_MOD_FOLLOWTIMELINE);
+}
+
+
+// Общий вид строк верхнего дерева. Нижнее — проводник, у него свой.
+void CModTree::SetupLook()
+{
+	if(IsSampleBrowser())
+		return;
+	SendMessage(TreeSetLook, TRUE);
+	SetIndent(HighDPISupport::ScalePixels(15, m_hWnd));
+	SetItemHeight(static_cast<SHORT>(HighDPISupport::ScalePixels(20, m_hWnd)));
+}
+
+
+void CModTree::OnAskLook(NMHDR *nmhdr, LRESULT *result)
+{
+	auto &look = *reinterpret_cast<TREEROWLOOK *>(nmhdr);
+	*result = 0;
+	const HTREEITEM hItem = look.item;
+	const auto put = [](auto &to, const CString &text) { ::lstrcpynW(to, mpt::ToWide(text).c_str(), static_cast<int>(std::size(to))); };
+	const HTREEITEM root = GetParentRootItem(hItem);
+	auto *info = GetDocumentInfoFromItem(hItem);
+	if(!info)
+	{
+		// Библиотеки под песнями
+		look.rule = hItem == root && GetNextItem(hItem, TVGN_PREVIOUS) != nullptr && GetDocumentInfoFromItem(GetNextItem(hItem, TVGN_PREVIOUS)) != nullptr;
+		int image = 0, selected = 0;
+		GetItemImage(hItem, image, selected);
+		look.image = image;
+		look.dim = hItem == root;
+		put(look.name, GetItemText(hItem));
+		*result = 1;
+		return;
+	}
+	const CSoundFile &sndFile = info->modDoc.GetSoundFile();
+	const HTREEITEM parent = GetParentItem(hItem);
+	const uint32 data = static_cast<uint32>(GetItemData(hItem));
+	*result = 1;
+	const auto section = [&](int image, int count)
+	{
+		look.image = image;
+		put(look.name, GetItemText(hItem));
+		if(count >= 0)
+			put(look.tag, mpt::cfmt::val(count));
+	};
+	if(hItem == info->hSong)
+	{
+		look.title = true;
+		look.rule = GetNextItem(hItem, TVGN_PREVIOUS) != nullptr;
+		section(IMAGE_FOLDERSONG, -1);
+	} else if(hItem == info->hOrders)
+		section(IMAGE_PARTITION, sndFile.Order.GetNumSequences() > 1 ? sndFile.Order.GetNumSequences() : sndFile.Order().GetLengthTailTrimmed());
+	else if(hItem == info->hPatterns)
+		section(IMAGE_PATTERNS, sndFile.Patterns.GetNumPatterns());
+	else if(hItem == info->hSamples)
+		section(IMAGE_SAMPLES, sndFile.GetNumSamples());
+	else if(hItem == info->hInstruments)
+		section(IMAGE_INSTRUMENTS, sndFile.GetNumInstruments());
+	else if(hItem == info->hEffects)
+		section(IMAGE_EFFECTPLUGIN, -1);
+	else if(hItem == info->hComments)
+		section(IMAGE_COMMENTS, -1);
+	else if(parent == info->hEffects)
+	{
+		int image = 0, selected = 0;
+		GetItemImage(hItem, image, selected);
+		look.image = image;
+		const CString text = GetItemText(hItem);
+		const int colon = text.Find(_T(": "));
+		put(look.number, colon > 2 ? text.Mid(2, colon - 2) : CString{});
+		put(look.name, colon > 2 ? text.Mid(colon + 2) : text);
+	} else if(parent == info->hPatterns)
+	{
+		if(!sndFile.Patterns.IsValidPat(static_cast<PATTERNINDEX>(data)))
+			return;
+		const auto &pattern = sndFile.Patterns[static_cast<PATTERNINDEX>(data)];
+		const CString name = mpt::ToCString(sndFile.GetCharsetInternal(), pattern.GetName());
+		put(look.number, mpt::cfmt::val(data));
+		put(look.name, name.IsEmpty() ? Lang::Tr(_T("Pattern")) : name);
+		look.dim = name.IsEmpty();
+		put(look.tag, mpt::cfmt::val(pattern.GetNumRows()));
+	} else if(parent == info->hSamples)
+	{
+		const auto smp = static_cast<SAMPLEINDEX>(data);
+		if(!smp || smp > sndFile.GetNumSamples())
+			return;
+		const ModSample &sample = sndFile.GetSample(smp);
+		const bool own = !sndFile.GetNumInstruments(), sound = sample.HasSampleData() || sample.uFlags[CHN_ADLIB];
+		CString name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.m_szNames[smp]);
+		const CString kind = sound ? CTimelineWnd::SampleKind(sndFile, smp) : CString{};
+		if(name.Trim().IsEmpty())
+			name = kind;
+		else if(sample.uFlags[CHN_ADLIB])
+			put(look.tag, kind);
+		if(sample.uFlags[SMP_KEEPONDISK])
+			name = (sample.uFlags[SMP_MODIFIED] ? _T("* ") : _T("")) + name + (sample.HasSampleData() ? _T(" [external]") : _T(" [MISSING]"));
+		put(look.number, mpt::cfmt::dec0<2>(data));
+		put(look.name, name);
+		look.color = !sound ? RGB(120, 126, 138) : own ? CTimelineWnd::Color(static_cast<INSTRUMENTINDEX>(smp)) : RGB(120, 150, 160);
+		look.dim = !sound || info->modDoc.IsSampleMuted(smp);
+		look.playing = info->samplesPlaying[smp];
+	} else if(parent == info->hInstruments)
+	{
+		const auto ins = static_cast<INSTRUMENTINDEX>(data);
+		if(!ins || ins > sndFile.GetNumInstruments())
+			return;
+		CString name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.GetInstrumentName(ins));
+		const CString kind = sndFile.Instruments[ins] ? CTimelineWnd::InstrumentKind(sndFile, ins) : CString{};
+		const SAMPLEINDEX smp = sndFile.Instruments[ins] ? CTimelineWnd::InstrumentSample(sndFile, ins) : SAMPLEINDEX(0);
+		if(name.Trim().IsEmpty() && smp)
+			name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.GetSampleName(smp));
+		if(name.Trim().IsEmpty())
+			name = kind;
+		else if(sndFile.Instruments[ins] && sndFile.Instruments[ins]->nMixPlug)
+			put(look.tag, _T("FX"));
+		else if(smp && sndFile.GetSample(smp).uFlags[CHN_ADLIB])
+			put(look.tag, kind);
+		put(look.number, mpt::cfmt::dec0<2>(data));
+		put(look.name, name);
+		look.color = CTimelineWnd::Color(ins);
+		look.dim = !sndFile.Instruments[ins] || info->modDoc.IsInstrumentMuted(ins);
+		look.playing = info->instrumentsPlaying[ins];
+	} else
+	{
+		const auto ord = static_cast<ORDERINDEX>(data & SEQU_MASK);
+		const auto seq = static_cast<SEQUENCEINDEX>(data >> SEQU_SHIFT);
+		if(seq >= sndFile.Order.GetNumSequences())
+			return;
+		if(ord == ORDERINDEX_INVALID)
+		{
+			section(IMAGE_PARTITION, sndFile.Order(seq).GetLengthTailTrimmed());
+			look.playing = seq == sndFile.Order.GetCurrentSequenceIndex();
+			return;
+		}
+		if(ord >= sndFile.Order(seq).size())
+			return;
+		const bool hex = (TrackerSettings::Instance().patternSetup & PatternSetup::RowAndOrderNumbersHex);
+		const PATTERNINDEX pat = sndFile.Order(seq)[ord];
+		put(look.number, hex ? mpt::cfmt::HEX0<2>(ord) : mpt::cfmt::dec0<2>(ord));
+		if(pat < sndFile.Patterns.Size())
+		{
+			const CString name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.Patterns[pat].GetName());
+			put(look.name, name.IsEmpty() ? Lang::Tr(MPT_CFORMAT("Pattern {}")(pat)) : name);
+			if(!name.IsEmpty())
+				put(look.tag, mpt::cfmt::val(pat));
+		} else
+		{
+			put(look.name, Lang::Tr(pat == PATTERNINDEX_SKIP ? _T("Skip") : _T("Stop")));
+			look.dim = true;
+		}
+		look.current = ord == info->ordSel && seq == info->seqSel;
+	}
+	if(const INSTRUMENTINDEX instrument = TimelineItem(hItem))
+	{
+		look.current = instrument == m_timeline->PenInstrument();
+		look.quiet = !look.current && GetFocus() != this;
+	}
+}
+
+
+// Чем пишет таймлайн: инструмент песни, а в песне без инструментов — сэмпл. 0 — строка не про то.
+INSTRUMENTINDEX CModTree::TimelineItem(HTREEITEM hItem)
+{
+	if(!m_timeline || !hItem || IsSampleBrowser() || GetParentItem(hItem) != TimelineBranch())
+		return 0;
+	const CSoundFile &sndFile = m_timeline->m_doc.GetSoundFile();
+	const auto index = static_cast<uint32>(GetItemData(hItem));
+	if(sndFile.GetNumInstruments())
+		return index <= sndFile.GetNumInstruments() && sndFile.Instruments[index] ? static_cast<INSTRUMENTINDEX>(index) : INSTRUMENTINDEX(0);
+	if(!index || index > sndFile.GetNumSamples())
+		return 0;
+	const ModSample &sample = sndFile.GetSample(static_cast<SAMPLEINDEX>(index));
+	return sample.HasSampleData() || sample.uFlags[CHN_ADLIB] ? static_cast<INSTRUMENTINDEX>(index) : INSTRUMENTINDEX(0);
+}
+
+
+HTREEITEM CModTree::TimelineBranch()
+{
+	const auto *info = m_timeline ? GetDocumentInfoFromModDoc(m_timeline->m_doc) : nullptr;
+	return !info ? nullptr : m_timeline->m_doc.GetNumInstruments() ? info->hInstruments : info->hSamples;
+}
+
+
+void CModTree::FollowTimeline(CTimelineWnd *timeline)
+{
+	auto *info = timeline ? GetDocumentInfoFromModDoc(timeline->m_doc) : nullptr;
+	const bool first = info && !info->opened && (timeline->m_doc.GetNumInstruments() || timeline->m_doc.GetNumSamples());
+	if(m_timeline == timeline && !first)
+		return;
+	m_timeline = timeline;
+	m_shownPen = 0;
+	m_picked = false;
+	if(first)
+	{
+		info->opened = true;
+		ShowInstruments(true);
+	}
+	ShowPen();
+	Invalidate(FALSE);
+}
+
+
+// Выбранный инструмент меняют и на самом таймлайне: строка подсвечивается следом.
+void CModTree::ShowPen()
+{
+	const int pen = m_timeline ? m_timeline->PenInstrument() : 0;
+	if(std::exchange(m_shownPen, pen) == pen)
+		return;
+	Invalidate(FALSE);
+	if(const HTREEITEM branch = TimelineBranch(); pen && IsItemExpanded(branch))
+		if(const HTREEITEM item = GetNthChildItem(branch, pen - 1))
+			EnsureVisible(item);
+}
+
+
+void CModTree::ShowInstruments(bool show)
+{
+	const HTREEITEM branch = TimelineBranch();
+	if(!branch)
+		return;
+	if(!show)
+	{
+		Expand(branch, TVE_COLLAPSE);
+		return;
+	}
+	Expand(GetParentRootItem(branch), TVE_EXPAND);
+	Expand(branch, TVE_EXPAND);
+	SelectSetFirstVisible(branch);
+	if(const HTREEITEM item = m_shownPen ? GetNthChildItem(branch, m_shownPen - 1) : nullptr)
+		EnsureVisible(item);
+}
+
+
+void CModTree::OnTimelineItem(UINT id)
+{
+	if(const INSTRUMENTINDEX instrument = TimelineItem(GetSelectedItem()))
+	{
+		m_timeline->SetFocus();
+		m_timeline->ItemCommand(id, instrument);
+	}
+}
+
+
+void CModTree::OnLButtonDown(UINT nFlags, CPoint point)
+{
+	UINT flags = 0;
+	const HTREEITEM hItem = HitTest(point, &flags);
+	CTreeCtrl::OnLButtonDown(nFlags, point);
+	if(const INSTRUMENTINDEX instrument = TimelineItem(hItem))
+	{
+		m_picked = true;
+		m_timeline->PickInstrument(instrument);
 	}
 }
 
@@ -780,8 +1041,8 @@ void CModTree::RefreshInstrumentLibrary()
 	}
 	m_InstrLibHighlightPath = {};
 	FillInstrumentLibrary(selectedName);
-	auto selectedItem = GetSelectedItem();
-	if(selectedItem)
+	// Папка обновилась — это не повод уводить список песни из-под мыши
+	if(auto selectedItem = GetSelectedItem(); selectedItem && !selectedName.IsEmpty())
 		EnsureVisible(selectedItem);
 	UnlockRedraw();
 	if(!IsSampleBrowser())
@@ -3272,6 +3533,8 @@ void CModTree::OnItemRightClick(HTREEITEM hItem, CPoint pt)
 		const uint32 modItemID = modItem.val1;
 
 		SelectItem(hItem);
+		if(const INSTRUMENTINDEX instrument = TimelineItem(hItem))
+			m_timeline->ItemMenu(hMenu, instrument);
 		switch(modItem.type)
 		{
 		case MODITEM_HDR_SONG:
@@ -3692,6 +3955,12 @@ void CModTree::OnLButtonUp(UINT nFlags, CPoint point)
 {
 	OnEndDrag(TREESTATUS_LDRAG);
 	CTreeCtrl::OnLButtonUp(nFlags, point);
+	// Клавиши после щелчка достаются таймлайну: выбрал инструмент — и сразу играешь им
+	if(std::exchange(m_picked, false) && m_timeline)
+	{
+		m_timeline->PreviewOff();
+		m_timeline->SetFocus();
+	}
 }
 
 
@@ -3752,6 +4021,19 @@ void CModTree::OnMouseMove(UINT nFlags, CPoint point)
 				CPoint screenPt = point;
 				ClientToScreen(&screenPt);
 				HWND hwnd = ::WindowFromPoint(screenPt);
+				// Дальше инструмент или сэмпл несёт сам таймлайн: он показывает, куда тот ляжет
+				if(m_timeline && hwnd == m_timeline->m_hWnd && m_dragDoc == &m_timeline->m_doc && (m_itemDrag.type == MODITEM_SAMPLE || m_itemDrag.type == MODITEM_INSTRUMENT))
+				{
+					const bool sample = m_itemDrag.type == MODITEM_SAMPLE && m_dragDoc->GetNumInstruments();
+					m_hItemDrop = nullptr;
+					m_hDropWnd = nullptr;
+					m_picked = false;
+					m_timeline->PreviewOff();
+					OnEndDrag(TREESTATUS_DRAGGING);
+					m_timeline->SetFocus();
+					m_timeline->DragItem(static_cast<int>(m_itemDrag.val1), sample, screenPt);
+					return;
+				}
 				if(hwnd != m_hDropWnd)
 				{
 					bool canDrop = false;

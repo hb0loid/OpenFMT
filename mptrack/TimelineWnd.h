@@ -30,6 +30,7 @@ class CModDoc;
 
 class CTimelineWnd : public CWnd
 {
+	friend class CModTree;  // инструменты песни в боковой панели
 public:
 	explicit CTimelineWnd(CModDoc &doc) : m_doc{doc} { }
 	bool Open(CWnd &parent);
@@ -96,7 +97,9 @@ protected:
 	std::vector<INSTRUMENTINDEX> m_voices;     // сэмплы, которыми играют клавиши
 	std::vector<Timeline::Note> m_painted;     // ноты, по которым провели, какими они были
 	CPoint m_paintLast;
-	bool m_paintMoved = false, m_keysFolded = false;
+	bool m_paintMoved = false;
+	std::vector<Timeline::Note> m_notesHeld;   // выделенное до щелчка с Ctrl
+	bool m_selecting = false;                  // рамка выделения уже растянута
 	int m_stripScroll = 0;
 	bool m_stripDrag = false;                // взялись внутри строк
 	int m_hoverRow = -1;        // клавиша напротив мыши
@@ -215,10 +218,9 @@ protected:
 	// Кнопки: раскладка считается вместе с рисованием слоя.
 	std::vector<Tool> m_tools;
 	int m_hover = 0;
-	// Список инструментов слева от нот
-	CEdit m_search;
-	bool m_palette = true;
-	int m_paletteTab = 0, m_paletteScroll = 0, m_dragItem = 0;
+	// Инструмент или сэмпл, который несут из списка в боковой панели
+	int m_dragItem = 0;
+	bool m_dragSample = false;
 	INSTRUMENTINDEX m_pen = 0;  // инструмент новых нот
 	// Ноты
 	Lane m_lane = Lane::Volume;
@@ -346,6 +348,9 @@ protected:
 	static int RowTrack(int row, const Timeline::Data &data);
 	CString InstrumentName(INSTRUMENTINDEX ins) const;
 	CString InstrumentKind(INSTRUMENTINDEX ins) const;
+	static CString InstrumentKind(const CSoundFile &sndFile, INSTRUMENTINDEX ins);
+	static CString SampleKind(const CSoundFile &sndFile, SAMPLEINDEX smp);
+	static SAMPLEINDEX InstrumentSample(const CSoundFile &sndFile, INSTRUMENTINDEX ins);
 	SAMPLEINDEX InstrumentSample(INSTRUMENTINDEX ins) const;
 	INSTRUMENTINDEX DefaultInstrument() const;
 	static COLORREF Color(INSTRUMENTINDEX ins);
@@ -362,19 +367,12 @@ protected:
 	CRect NoteRuler() const;
 	CRect NoteArea() const;
 	CRect VolumeArea() const;
-	// Сверху вниз: строки ударов, полоса с сэмплами для клавиш, клавиши. Без нот для клавиш их нет, удары занимают всё место.
+	// Сверху строки ударов, под ними клавиши. Без нот для клавиш их нет, удары занимают всё место.
 	CRect StripArea() const;
 	int StripHeight() const;
 	int StripRow() const { return S(static_cast<int>(std::lround(m_drumHeight))); }
 	int StripY(int row) const { return static_cast<int>(StripArea().top) + row * StripRow() - m_stripScroll; }
-	int VoiceHeight() const;
-	CRect VoiceBar() const;            // вместе с названием слева
-	CRect VoiceRect(int index) const;  // последний — «добавить»
-	int VoiceAt(CPoint point) const;
 	bool KeysHidden() const;
-	INSTRUMENTINDEX VoicePen() const;  // чем ставят ноты на клавишах
-	void PickVoice(int index);
-	void DrawVoices(CDC &dc);
 	std::vector<Timeline::DrumRow> AllRows() const;
 	int StripScrollMax() const;
 	int StripRowAt(int y) const;  // -1 — не строка
@@ -388,9 +386,11 @@ protected:
 	void StartPaint(CPoint point);
 	void PaintNotes(CPoint point);
 	void AddStrip(INSTRUMENTINDEX instrument, bool hits);
-	void StripAddMenu(CPoint point);
 	void StripMenu(CPoint point, Timeline::DrumRow row);
 	void SetKeys(INSTRUMENTINDEX instrument);
+	void SetHits(INSTRUMENTINDEX instrument);
+	void ToggleNote(const Timeline::Note &note);
+	bool UsesInstrument(INSTRUMENTINDEX instrument) const;
 	void PlayStripRow(int row);
 	int TrackHeight() const { return S(static_cast<int>(std::lround(m_trackHeight))); }
 	int KeyHeight() const { return S(static_cast<int>(std::lround(IsDrums() ? m_drumHeight : m_keyHeight))); }
@@ -398,7 +398,6 @@ protected:
 	void ShowFull(bool on);
 	bool HasEditor() const { return m_editor || Full(); }
 	void ShowEditor(bool on);
-	bool PaletteAside() const { return m_palette && !HasEditor(); }  // без редактора список инструментов — справа от дорожек
 	void ClickFull();
 	bool HasRows() const { return IsNotes(); }  // есть ли в редакторе что прокручивать вверх и вниз
 	int KeysWidth() const { return S(IsDrums() ? 150 : IsNotes() ? 116 : 60); }
@@ -430,7 +429,7 @@ protected:
 	void UpdateHints();
 	const Tool *FindTool(int id) const;
 	void DrawTip(CDC &dc);
-	int EditorLeft() const { return m_palette ? HeaderWidth() : 0; }
+	int EditorLeft() const { return 0; }
 	// Эффекты дорожки: список открывается рядом с её заголовком.
 	void ToggleEffects(int track);
 	void CloseEffects();
@@ -692,7 +691,7 @@ protected:
 	void SeekTo(double beat, bool play);
 	void TogglePlay();
 	void UpdateScrollBar();
-	void Redraw() { m_dirty = true; Invalidate(FALSE); }
+	void Redraw();
 	void DrawLayer(CDC &dc);
 	void DrawTracks(CDC &dc);
 	CRect TracksStrip() const;
@@ -716,20 +715,15 @@ protected:
 	bool ClickTool(CPoint point);
 	void ShowHelp();
 	void SetTempo(double bpm);
-	CRect Palette() const;
-	CRect PaletteTab(int tab) const;
-	CRect PaletteList() const;
-	int PaletteRow() const { return S(20); }
-	void PlacePalette();
-	std::vector<int> PaletteItems() const;
-	CString PaletteName(int item) const;
-	int PaletteItemAt(CPoint point) const;
-	void DrawPalette(CDC &dc);
+	CString ItemName(int item, bool samples) const;
+	bool ListShown() const;
 	INSTRUMENTINDEX PenInstrument() const;
-	void ClickPalette(CPoint point, bool twice);
-	void DropPalette(CPoint point);
+	void PickInstrument(INSTRUMENTINDEX instrument);
+	void DragItem(int item, bool sample, CPoint screen);
+	void DropItem(CPoint point);
 	void DropInstrument(int track, CPoint point, int item, bool sample);
-	void PaletteMenu(CPoint point);
+	void ItemMenu(HMENU menu, INSTRUMENTINDEX instrument);
+	void ItemCommand(UINT id, INSTRUMENTINDEX instrument);
 	CRect TrackRect(int track, TrackPart part) const;
 	TrackPart TrackHit(CPoint point, int &track) const;
 	void DrawHeaders(CDC &dc);
@@ -908,7 +902,6 @@ protected:
 	afx_msg void OnMouseMove(UINT flags, CPoint point);
 	afx_msg void OnCaptureChanged(CWnd *wnd);
 	afx_msg void OnDropFiles(HDROP drop);
-	afx_msg void OnSearch();
 	afx_msg void OnKillFocus(CWnd *next);
 	afx_msg LRESULT OnMidiMsg(WPARAM midiData, LPARAM);
 	afx_msg LRESULT OnDragonDropping(WPARAM drop, LPARAM info);

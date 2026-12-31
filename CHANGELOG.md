@@ -7,10 +7,16 @@
 ### Timeline
 
 - The piano roll is hidden by default, the tracks take the whole window. Double-click a segment to open it in the whole window, Esc goes back. To keep the editor under the tracks as before, drag their bottom edge up; dragged all the way down, it hides again. The choice is remembered.
-- Without the editor, the instrument list is to the right of the tracks. Its button hides it.
+- The instruments are chosen in the song tree of the side panel, the timeline has no list of its own. Click one for new notes, drag it onto a track for a new segment. Its menu uses it for the selected notes or the whole segment, or selects the notes it plays.
+- Shift+click and Shift+drag in the piano roll add notes to the selection or take them off, and the selection stays while you try instruments from the side panel. Ctrl+drag copies the notes.
 - Right-click the button that shows the notes of other segments to choose their transparency.
-- For a part played with several samples, such as open and muted guitar, the samples stand above the piano keys, each with its color. A row on the keys sets only the pitch, the color shows the sample. Alt+click a note for the next sample, Alt+drag to paint notes with the chosen one, or select notes and click a sample. The pitch, the place and the volume stay. The plus or an instrument dragged onto the notes adds a sample.
-- Drums in the same segment get rows of their own above the keys: a click adds a hit, the right button erases it. They are not on the keys and do not move when the notes are transposed. In merged drum tracks, samples that sound together on a single note become such rows by themselves. Right-click the name of a row or a sample to switch between the two. The arrow next to the keys folds them.
+- A part can be played with several samples, such as open and muted guitar. A row on the keys sets only the pitch, the color shows the sample. Select notes and click an instrument in the side panel, or Alt+click and Alt+drag over notes. The pitch, the place and the volume stay.
+- Drums in the same segment get rows of their own above the keys: a click adds a hit, the right button erases it. They are not on the keys and do not move when the notes are transposed. In merged drum tracks, samples that sound together on a single note become such rows by themselves. The menu of an instrument in the side panel switches it between rows and keys. The arrow next to the keys folds them.
+
+### Side panel
+
+- The song tree has a new look: instruments and samples have the colors of the timeline, numbers stand in a column, sections show how many items they hold, long names are shortened. Sounding instruments are larger, muted ones are outlined. An unnamed instrument shows its sample or chip.
+- Fixed: saving a song scrolled the tree away from the open list.
 
 ### Instruments
 

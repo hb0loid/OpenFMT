@@ -267,6 +267,8 @@ void CChildFrame::OnMDIActivate(BOOL bActivate, CWnd *pActivateWnd, CWnd *pDeact
 	if(m_hWndView)
 		::SendMessage(m_hWndView, bActivate ? WM_MOD_MDIACTIVATE : WM_MOD_MDIDEACTIVATE, 0, 0);
 
+	CMainFrame::GetMainFrame()->GetTreeBar().PostMessage(WM_MOD_FOLLOWTIMELINE);
+
 	// Update channel manager according to active document
 	auto instance = CChannelManagerDlg::sharedInstance();
 	if(instance != nullptr)

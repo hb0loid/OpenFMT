@@ -32,6 +32,7 @@ class CSoundFile;
 class CDLSBank;
 class BrowserSearch;
 struct BrowserEntry;
+class CTimelineWnd;
 struct BrowserFileTypes;
 
 struct ModTreeDocInfo
@@ -48,6 +49,7 @@ struct ModTreeDocInfo
 
 	std::bitset<MAX_SAMPLES> samplesPlaying;
 	std::bitset<MAX_INSTRUMENTS> instrumentsPlaying;
+	bool opened = false;  // инструменты для таймлайна уже раскрывали
 
 	ModTreeDocInfo(CModDoc &modDoc);
 };
@@ -362,6 +364,9 @@ protected:
 	afx_msg void OnInsertTreeItem() { InsertOrDupItem(true); }
 	afx_msg void OnSwitchToTreeItem();	// hack for sequence items to avoid double-click action
 	afx_msg void OnCloseItem();
+	afx_msg void OnTimelineItem(UINT id);
+	afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
+	afx_msg void OnAskLook(NMHDR *nmhdr, LRESULT *result);
 	afx_msg void OnRenameItem();
 	afx_msg void OnBeginLabelEdit(NMHDR *nmhdr, LRESULT *result);
 	afx_msg void OnEndLabelEdit(NMHDR *nmhdr, LRESULT *result);
@@ -402,6 +407,21 @@ protected:
 	LRESULT OnMidiMsg(WPARAM midiData, LPARAM);
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
+
+	CTimelineWnd *m_timeline = nullptr;  // таймлайн на виду: щелчок по инструменту выбирает его там
+	int m_shownPen = 0;
+	bool m_picked = false;
+
+	void SetupLook();
+	INSTRUMENTINDEX TimelineItem(HTREEITEM hItem);
+	HTREEITEM TimelineBranch();
+
+public:
+	void FollowTimeline(CTimelineWnd *timeline);
+	CTimelineWnd *Timeline() const { return m_timeline; }
+	void ShowPen();
+	bool InstrumentsShown() { return IsItemExpanded(TimelineBranch()); }
+	void ShowInstruments(bool show);
 };
 
 
