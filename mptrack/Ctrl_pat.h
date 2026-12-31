@@ -262,8 +262,6 @@ protected:
 	afx_msg void OnPatternShrink();
 	afx_msg void OnPatternAmplify();
 	afx_msg void OnPatternPaste();
-	afx_msg void OnToggleMetronome();
-	afx_msg void OnMetronomeSettings();
 	afx_msg void OnFollowSong();
 	afx_msg void OnChangeLoopStatus();
 	// cppcheck-suppress duplInheritedMember

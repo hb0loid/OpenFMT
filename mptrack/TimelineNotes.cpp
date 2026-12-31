@@ -7,6 +7,8 @@
 
 #include "stdafx.h"
 #include "TimelineWnd.h"
+#include "TempoDetect.h"
+#include <numeric>
 #include "TimelineDraw.h"
 #include "dlg_misc.h"
 #include "HighDPISupport.h"
@@ -236,7 +238,7 @@ void CTimelineWnd::LayoutTools()
 		x = m_tools.back().rect.left;
 		m_tools.pop_back();
 	};
-	add(ToolTempo, Number(sndFile.Order(0).GetDefaultTempo().ToDouble()) + _T(" BPM"), _T("Tempo at the start of the song. The wheel changes it too"));
+	add(ToolTempo, Number(sndFile.Order(0).GetDefaultTempo().ToDouble()) + _T(" BPM"), _T("Tempo at the start of the song. The wheel changes it too. Right-click: find it from a recording"));
 	fits();
 	text.Format(_T("%d/4"), static_cast<int>(std::lround(BeatsPerBar())));
 	add(ToolBar, text, _T("Beats per bar"));
@@ -372,22 +374,248 @@ bool CTimelineWnd::ClickTool(CPoint point)
 }
 
 
-void CTimelineWnd::SetTempo(double bpm)
+// Записи на дорожках звучат в своём темпе: их края остаются на тех же местах записи, а не тянутся за сеткой.
+void CTimelineWnd::SetTempo(double bpm, bool exact)
 {
 	CSoundFile &sndFile = m_doc.GetSoundFile();
-	const TEMPO tempo{std::clamp(bpm, 32.0, 1000.0)};
-	if(tempo == sndFile.Order(0).GetDefaultTempo())
+	const TEMPO tempo{std::clamp(bpm, 32.0, 1000.0)}, was = sndFile.Order(0).GetDefaultTempo();
+	const bool wasExact = sndFile.m_playBehaviour[kExactTickDuration];
+	exact |= wasExact;
+	if(tempo == was && exact == wasExact)
 		return;
+	const auto &data = Data();
+	const auto isRecording = [&](const Timeline::Clip &clip) { return PartSample(data.parts[clip.part]) && !data.parts[clip.part].FitsBeats(); };
+	const bool resize = !HasTempoGraph() && std::any_of(data.clips.begin(), data.clips.end(), isRecording);
+	if(resize)
+	{
+		if(m_undo.empty() || !m_undo.back().tempo || !m_redo.empty())
+		{
+			m_undo.push_back(Data());
+			m_undo.back().tempo = was;
+			m_undo.back().exact = wasExact;
+			if(m_undo.size() > MaxUndo)
+				m_undo.erase(m_undo.begin());
+			m_redo.clear();
+		}
+		if(m_rebuildIn > 0)
+			Rebuild();
+	}
+	std::vector<double> ends(data.clips.size(), 0.0);
+	if(resize)
+		for(size_t i = 0; i < ends.size(); i++)
+			if(const auto &clip = data.clips[i]; isRecording(clip))
+				ends[i] = SourceAt(data.parts[clip.part], clip, clip.length);
+	ApplyTempo(tempo, exact);
+	if(resize)
+	{
+		m_rebuildIn = 0;
+		Rebuild();
+		Timeline::Data result = Data();
+		std::vector<size_t> sorted(ends.size());
+		std::iota(sorted.begin(), sorted.end(), size_t(0));
+		std::stable_sort(sorted.begin(), sorted.end(), [&](size_t a, size_t b) { return std::tie(data.clips[a].track, data.clips[a].start) < std::tie(data.clips[b].track, data.clips[b].start); });
+		for(size_t n = 0; n < sorted.size(); n++)
+		{
+			const size_t i = sorted[n];
+			const auto &old = data.clips[i];
+			if(!isRecording(old))
+				continue;
+			auto &clip = result.clips[i];
+			// Разрезанная запись остаётся целой: куски, стоявшие встык, встык и стоят.
+			if(n > 0)
+			{
+				const size_t p = sorted[n - 1];
+				const auto &before = data.clips[p];
+				if(before.track == old.track && isRecording(before) && data.parts[before.part].target == data.parts[old.part].target && std::abs(before.start + before.length - old.start) <= 1
+					&& std::abs(ends[p] - old.source) <= PartSample(data.parts[old.part])->nC5Speed * 0.005)
+					clip.start = result.clips[p].start + result.clips[p].length;
+			}
+			const auto &part = result.parts[clip.part];
+			const double length = TicksAt(part, clip, ends[i]);
+			clip.length = std::max(int32(1), static_cast<int32>(std::lround(length)));
+			if(ends[i] >= PartSample(part)->nLength - 1.0)
+				clip.length = std::max(int32(1), static_cast<int32>(std::ceil(length)));
+			const double ratio = static_cast<double>(clip.length) / std::max(old.length, int32(1));
+			clip.fadeIn = static_cast<int32>(std::lround(old.fadeIn * ratio));
+			clip.fadeOut = static_cast<int32>(std::lround(old.fadeOut * ratio));
+		}
+		// Соседа, стоявшего отдельно, запись не накрывает.
+		for(size_t n = 0; n + 1 < sorted.size(); n++)
+		{
+			const auto &old = data.clips[sorted[n]], &next = data.clips[sorted[n + 1]];
+			auto &clip = result.clips[sorted[n]];
+			if(const int32 room = result.clips[sorted[n + 1]].start - clip.start; isRecording(old) && old.track == next.track && old.start + old.length <= next.start && room > 0 && clip.length > room)
+				clip.length = room;
+		}
+		result.Normalize();
+		{
+			CriticalSection cs;
+			sndFile.SwapTimeline(result);
+		}
+		Rebuild();
+	}
+	Redraw();
+}
+
+
+// Классический темп считает тик целым числом отсчётов: 140 играют как 140,09, и длинная запись уходит от сетки.
+bool CTimelineWnd::ExactTempo() const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	return sndFile.m_nTempoMode == TempoMode::Modern || sndFile.m_playBehaviour[kExactTickDuration];
+}
+
+
+void CTimelineWnd::ApplyTempo(TEMPO tempo, bool exact)
+{
+	CSoundFile &sndFile = m_doc.GetSoundFile();
 	{
 		CriticalSection cs;
 		// Играющая песня подхватывает новый темп, если его никто не менял по ходу.
 		if(sndFile.m_PlayState.m_nMusicTempo == sndFile.Order(0).GetDefaultTempo())
 			sndFile.m_PlayState.m_nMusicTempo = tempo;
 		sndFile.Order(0).SetDefaultTempo(tempo);
+		sndFile.m_playBehaviour.set(kExactTickDuration, exact);
 	}
 	m_doc.SetModified();
 	m_doc.UpdateAllViews(nullptr, SequenceHint().Data());
-	Redraw();
+}
+
+
+bool CTimelineWnd::HasTempoGraph() const
+{
+	return std::any_of(Data().clips.begin(), Data().clips.end(), [&](const auto &clip) { return Data().parts[clip.part].target.type == Timeline::TargetType::Tempo; });
+}
+
+
+// Долей в минуту на самом деле: темп трекера равен им только при шести тиках на строку и четырёх строках на долю.
+double CTimelineWnd::BeatsPerMinute() const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	const auto &order = sndFile.Order(0);
+	return 60000.0 / std::max(1.0, sndFile.GetRowDuration(order.GetDefaultTempo(), order.GetDefaultSpeed()) * std::max(sndFile.m_nDefaultRowsPerBeat, ROWINDEX(1)));
+}
+
+
+bool CTimelineWnd::CanDetectTempo(int clip) const
+{
+	if(clip < 0 || clip >= static_cast<int>(Data().clips.size()) || HasTempoGraph())
+		return false;
+	const auto &part = Data().parts[Data().clips[clip].part];
+	return PartSample(part) && !part.FitsBeats();
+}
+
+
+// Запись, по которой искать темп: выбранная, а без неё — самая длинная.
+int CTimelineWnd::TempoClip() const
+{
+	if(CanDetectTempo(m_current))
+		return m_current;
+	int best = -1;
+	for(int i = 0; i < static_cast<int>(Data().clips.size()); i++)
+		if(CanDetectTempo(i) && (best < 0 || Data().clips[i].length > Data().clips[best].length))
+			best = i;
+	return best;
+}
+
+
+void CTimelineWnd::TempoMenu()
+{
+	const int clip = TempoClip();
+	CMenu menu;
+	menu.CreatePopupMenu();
+	menu.AppendMenu(MF_STRING | (clip >= 0 ? 0 : MF_GRAYED), 1, _T("&Detect from the Recording..."));
+	// Ниже — только песни с классическим темпом: современный точен всегда.
+	const bool canChange = m_doc.GetSoundFile().m_nTempoMode != TempoMode::Modern && m_doc.GetModType() == MOD_TYPE_MPT && !m_doc.GetSoundFile().m_famiTracker;
+	menu.AppendMenu(MF_STRING | (ExactTempo() ? MF_CHECKED : 0) | (canChange ? 0 : MF_GRAYED), 2, _T("&Exact Tempo, without Rounding"));
+	const CPoint at = ScreenPos(CPoint(ToolRect(ToolTempo).left, ToolRect(ToolTempo).bottom));
+	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
+	if(id == 1)
+		DetectClipTempo(clip, at);
+	if(id == 2)
+	{
+		ApplyTempo(m_doc.GetSoundFile().Order(0).GetDefaultTempo(), !ExactTempo());
+		Rebuild();
+		Redraw();
+	}
+}
+
+
+void CTimelineWnd::DetectClipTempo(int index, CPoint at)
+{
+	if(!CanDetectTempo(index))
+		return;
+	DetectedTempo found;
+	{
+		CWaitCursor wait;
+		const auto &clip = Data().clips[index];
+		const auto &part = Data().parts[clip.part];
+		const ModSample &sample = *PartSample(part);
+		const double rate = std::max(1.0, part.AudioRate(sample, 1.0));
+		const size_t from = std::min<size_t>(clip.source, sample.nLength);
+		size_t to = static_cast<size_t>(std::clamp(SourceAt(part, clip, clip.length), static_cast<double>(from), static_cast<double>(sample.nLength)));
+		// Короткий кусок слушаем вместе с тем, что за его краем.
+		if(to - from < rate * 20)
+			to = sample.nLength;
+		const int channels = sample.GetNumChannels();
+		const bool wide = sample.uFlags[CHN_16BIT], reverse = part.IsReversed();
+		found = DetectTempo(to - from, rate, [&](size_t i)
+		{
+			const size_t frame = (reverse ? sample.nLength - 1 - (from + i) : from + i) * channels;
+			float value = 0;
+			for(int c = 0; c < channels; c++)
+				value += wide ? sample.sample16()[frame + c] / 32768.0f : sample.sample8()[frame + c] / 128.0f;
+			return value / channels;
+		});
+	}
+	if(!(found.bpm > 0))
+	{
+		Reporting::Information(_T("No steady beat was found in this recording."), _T("Timeline"), this);
+		return;
+	}
+	// Вдвое быстрее и вдвое медленнее — тоже верный счёт, выбирает автор.
+	const double tempos[] = {found.bpm, found.bpm / 2, found.bpm * 2};
+	CMenu menu;
+	menu.CreatePopupMenu();
+	for(int i = 0; i < 3; i++)
+	{
+		CString text;
+		text.Format(Lang::Tr(_T("Song Tempo: %s BPM")), Number(std::round(tempos[i] * 100) / 100).GetString());
+		menu.AppendMenu(MF_STRING, i + 1, text);
+		if(!i)
+			menu.AppendMenu(MF_SEPARATOR);
+	}
+	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
+	if(id < 1 || index >= static_cast<int>(Data().clips.size()))
+		return;
+	const double bpm = tempos[id - 1];
+	const size_t steps = m_undo.size();
+	SetTempo(m_doc.GetSoundFile().Order(0).GetDefaultTempo().ToDouble() * bpm / BeatsPerMinute(), !ExactTempo());
+	const bool changed = m_undo.size() > steps || (!m_undo.empty() && m_undo.back().tempo);
+	// Доли записи — на сетку. Вместе с ней едет всё выделенное.
+	const auto &clip = Data().clips[index];
+	const double beat = clip.start / Beat + found.offset * bpm / 60;
+	int32 shift = static_cast<int32>(std::lround((std::round(beat) - beat) * Beat));
+	std::set<size_t> moved = m_clips;
+	if(!moved.count(index))
+		moved = {static_cast<size_t>(index)};
+	int32 first = clip.start;
+	for(const size_t i : moved)
+		first = std::min(first, Data().clips[i].start);
+	while(first + shift < 0)
+		shift += Timeline::TicksPerBeat;
+	if(shift)
+	{
+		const size_t before = m_undo.size();
+		Change([&](Timeline::Data &data)
+		{
+			for(const size_t i : moved)
+				data.clips[i].start += shift;
+		});
+		if(changed && m_undo.size() == before + 1)
+			m_undo.back().joined = true;
+	}
+	UpdateScrollBar();
 }
 
 
@@ -2494,12 +2722,97 @@ LRESULT CTimelineWnd::OnMidiMsg(WPARAM midiData, LPARAM)
 bool CTimelineWnd::Free() const { return Data().song.free; }
 
 
+// В паттернах нет ни ноты: терять в них нечего.
+bool CTimelineWnd::PatternsEmpty() const
+{
+	const CSoundFile &sndFile = m_doc.GetSoundFile();
+	if(sndFile.m_famiTracker || sndFile.GetType() != MOD_TYPE_MPT || sndFile.Order.GetNumSequences() != 1)
+		return false;
+	return std::all_of(sndFile.Order(0).begin(), sndFile.Order(0).end(), [&](PATTERNINDEX pat) { return !sndFile.Patterns.IsValidPat(pat) || sndFile.Patterns.IsPatternEmpty(pat); });
+}
+
+
+// Длину песни ведут сегменты; прежний порядок остаётся для отмены.
+void CTimelineWnd::LeavePatterns(Timeline::Data &data) const
+{
+	const auto &order = m_doc.GetSoundFile().Order(0);
+	auto &song = data.song;
+	song.free = true;
+	song.order.assign(order.begin(), order.end());
+	song.muted.clear();
+	for(ORDERINDEX ord = 0; ord < order.GetLength(); ord++)
+		song.muted.push_back(order.IsMuted(ord));
+	song.restart = order.GetRestartPos();
+	song.end = song.loop = 0;
+}
+
+
+// 0 — по последнему сегменту
+void CTimelineWnd::SetSongEnd(int32 ticks)
+{
+	if(Free())
+		return Change([&](Timeline::Data &data) { data.song.end = ticks; });
+	if(!PatternsEmpty())
+		return GrowOrder((ticks ? ticks : Data().LastEnd()) / Beat);
+	Change([&](Timeline::Data &data)
+	{
+		LeavePatterns(data);
+		data.song.end = ticks;
+	});
+}
+
+
+// В песню без паттернов стали писать паттерны. Ноты остаются в том такте, где их ввели, остальные такты получают
+// свои паттерны: одинаковые номера сыграли бы их везде.
+void CTimelineWnd::KeepTypedPatterns()
+{
+	CSoundFile &sndFile = m_doc.GetSoundFile();
+	ROWINDEX row = 0;
+	PATTERNINDEX pattern = 0;
+	ORDERINDEX place = ORDERINDEX_INVALID;
+	m_doc.GetEditPosition(row, pattern, place);
+	{
+		CriticalSection cs;
+		auto &order = sndFile.Order(0);
+		std::set<PATTERNINDEX> typed;
+		for(const PATTERNINDEX pat : order)
+			if(sndFile.Patterns.IsValidPat(pat) && sndFile.Patterns[pat].GetName() == "Timeline" && !sndFile.Patterns.IsPatternEmpty(pat))
+				typed.insert(pat);
+		std::set<PATTERNINDEX> used;
+		if(place < order.GetLength() && typed.count(order[place]))
+			used.insert(order[place]);
+		else
+			place = ORDERINDEX_INVALID;
+		for(ORDERINDEX ord = 0; ord < order.GetLength(); ord++)
+		{
+			const PATTERNINDEX pat = order[ord];
+			if(ord == place || !sndFile.Patterns.IsValidPat(pat) || used.insert(pat).second)
+				continue;
+			if(const PATTERNINDEX added = sndFile.Patterns.InsertAny(sndFile.Patterns[pat].GetNumRows()); added != PATTERNINDEX_INVALID)
+				order[ord] = added;
+		}
+		for(const PATTERNINDEX pat : typed)
+			sndFile.Patterns[pat].SetName("");
+		sndFile.m_timeline.song = {};
+	}
+	m_keepPatterns = true;
+	m_doc.SetModified();
+	m_doc.UpdateAllViews(nullptr, SequenceHint().Data());
+	m_doc.UpdateAllViews(nullptr, PatternHint().Names());
+}
+
+
 // Порядок таких песен всегда выводится из таймлайна.
 bool CTimelineWnd::BuildOrder()
 {
 	CSoundFile &sndFile = m_doc.GetSoundFile();
 	if(!Free() || sndFile.Order.GetNumSequences() < 1)
 		return false;
+	if(sndFile.HasTypedTimelinePattern())
+	{
+		KeepTypedPatterns();
+		return true;
+	}
 	bool changed;
 	{
 		CriticalSection cs;
@@ -2536,18 +2849,13 @@ void CTimelineWnd::SetFree(bool free)
 		target.globalVolume = true;
 		sndFile.GetLength(eNoAdjust, target);
 	}
+	m_keepPatterns = !free;
 	Change([&](Timeline::Data &data)
 	{
 		data.song.free = free;
 		if(!free)
 			return;
-		data.song.order.assign(sndFile.Order(0).begin(), sndFile.Order(0).end());
-		data.song.muted.clear();
-		for(ORDERINDEX ord = 0; ord < sndFile.Order(0).GetLength(); ord++)
-			data.song.muted.push_back(sndFile.Order(0).IsMuted(ord));
-		data.song.restart = sndFile.Order(0).GetRestartPos();
-		data.song.end = 0;
-		data.song.loop = 0;
+		LeavePatterns(data);
 		// Музыка из паттернов переезжает на дорожку целиком.
 		int32 last = 0;
 		std::map<PATTERNINDEX, uint16> parts;

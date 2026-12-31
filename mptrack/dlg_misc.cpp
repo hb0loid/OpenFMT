@@ -484,6 +484,8 @@ void CModTypeDlg::OnOK()
 	}
 
 	PlayBehaviourSet allowedFlags = CSoundFile::GetSupportedPlaybackBehaviour(m_nType);
+	if(m_nType == MOD_TYPE_MPT)
+		allowedFlags.set(kExactTickDuration);
 	for(size_t i = 0; i < kMaxPlayBehaviours; i++)
 	{
 		// Only set those flags which are supported by the new format or were already enabled previously
@@ -615,7 +617,10 @@ void CLegacyPlaybackSettingsDlg::OnFilterStringChanged()
 	m_CheckList.SetRedraw(FALSE);
 	m_CheckList.ResetContent();
 
-	const auto allowedFlags = CSoundFile::GetSupportedPlaybackBehaviour(m_modType);
+	auto allowedFlags = CSoundFile::GetSupportedPlaybackBehaviour(m_modType);
+	// Не из стандартных: сама ни в одной песне не включается, но включить её можно.
+	if(m_modType == MOD_TYPE_MPT)
+		allowedFlags.set(kExactTickDuration);
 	for(size_t i = 0; i < kMaxPlayBehaviours; i++)
 	{
 		const TCHAR *desc = _T("");
@@ -772,6 +777,8 @@ void CLegacyPlaybackSettingsDlg::OnFilterStringChanged()
 		case kITVolColNoSlidePropagation: desc = _T("Do not propagate volume column volume slide memory to regular effect column"); break;
 		case kITStoppedFilterEnvAtStart: desc = _T("Stopped filter envelope is still applied even if its first tick has not been processed yet"); break;
 		case kITCompatGxxCarryPortaWithIns: desc = _T("Envelope Carry quirk in Compatible Gxx mode with portamento and instrument number"); break;
+
+		case kExactTickDuration: desc = _T("Exact tempo: tick length is not rounded to whole samples"); break;
 
 		default: MPT_ASSERT_NOTREACHED();
 		}

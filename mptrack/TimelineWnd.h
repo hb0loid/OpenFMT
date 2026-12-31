@@ -84,6 +84,7 @@ protected:
 	double m_trackHeight = 50, m_keyHeight = 14, m_drumHeight = 20;  // до масштаба экрана
 	int32 m_snap = 0;          // тики; 0 — строка паттерна, 1 — свободно
 	bool m_magnet = true;      // края сегментов, метки и курсор притягивают
+	bool m_keepPatterns = false;  // полосу паттернов вернули сами: пустая она больше не прячется
 	bool m_ripple = false;     // правка сегмента двигает всё, что стоит на дорожке за ним
 	std::set<size_t> Followers(const std::set<size_t> &edited) const;
 	void Ripple(Timeline::Data &data, const std::set<size_t> &edited, bool byStart) const;
@@ -198,6 +199,8 @@ protected:
 	{
 		std::vector<std::shared_ptr<StoredSample>> samples;
 		std::optional<OrderStep> order;  // правка порядка паттернов, а не таймлайна
+		std::optional<TEMPO> tempo;      // темп песни был таким
+		bool exact = false;              // и шёл без округления
 		bool joined = false;             // отменяется и возвращается вместе со следующей в той же стопке
 		Step() = default;
 		Step(Timeline::Data data) : Timeline::Data(std::move(data)) { }
@@ -756,7 +759,15 @@ protected:
 	void DrawTime(CDC &dc);
 	bool ClickTool(CPoint point);
 	void ShowHelp();
-	void SetTempo(double bpm);
+	void SetTempo(double bpm, bool exact = false);
+	void ApplyTempo(TEMPO tempo, bool exact);
+	bool ExactTempo() const;
+	bool HasTempoGraph() const;
+	double BeatsPerMinute() const;
+	int TempoClip() const;
+	bool CanDetectTempo(int clip) const;
+	void DetectClipTempo(int clip, CPoint at);
+	void TempoMenu();
 	CString ItemName(int item, bool samples) const;
 	bool ListShown() const;
 	INSTRUMENTINDEX PenInstrument() const;
@@ -831,6 +842,11 @@ protected:
 	bool Free() const;
 	bool BuildOrder();
 	void SetFree(bool free);
+	bool PatternsEmpty() const;
+	void LeavePatterns(Timeline::Data &data) const;
+	void KeepTypedPatterns();
+	void SetSongEnd(int32 ticks);
+	void GrowOrder(double beat);
 	void RestoreOrder(const Timeline::Song &was);
 	void RestoreVolume(const Timeline::Song &was);
 	// TimelineMarks.cpp: линейка и петля по участку

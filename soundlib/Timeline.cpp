@@ -4727,12 +4727,22 @@ void CSoundFile::ProcessTimelineNotes(double now, double next, bool jumped)
 }
 
 
+bool CSoundFile::HasTypedTimelinePattern() const
+{
+	const auto &order = Order(0);
+	return std::any_of(order.begin(), order.end(), [&](PATTERNINDEX pat) { return Patterns.IsValidPat(pat) && Patterns[pat].GetName() == "Timeline" && !Patterns.IsPatternEmpty(pat); });
+}
+
+
 // Порядок песни, которая не пользуется паттернами: пустые такты до её конца.
 bool CSoundFile::BuildTimelineOrder()
 {
 	auto &order = Order(0);
 	const auto &song = m_timeline.song;
 	if(!song.free)
+		return false;
+	// В пустые такты вписали ноты: они там и остаются, порядок теперь ведут паттерны.
+	if(HasTypedTimelinePattern())
 		return false;
 	const ROWINDEX rowsPerBeat = std::max(m_nDefaultRowsPerBeat, ROWINDEX(1)), bar = std::clamp(m_nDefaultRowsPerMeasure, rowsPerBeat, GetModSpecifications().patternRowsMax);
 	const auto toRows = [&](int32 ticks) { return static_cast<uint32>(std::ceil(static_cast<double>(ticks) * rowsPerBeat / Timeline::TicksPerBeat - 1e-6)); };

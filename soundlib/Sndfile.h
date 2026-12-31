@@ -706,6 +706,7 @@ public:
 	void SwapTimeline(Timeline::Data &data);
 	// Порядок песни без паттернов по её длине. true — порядок изменился.
 	bool BuildTimelineOrder();
+	bool HasTypedTimelinePattern() const;
 	// Паттерны на дорожках таймлайна играют в своих каналах сразу после каналов песни.
 	CHANNELINDEX GetPlayChannels() const { return static_cast<CHANNELINDEX>(GetNumChannels() + m_timelineChannels.size()); }
 	// Чьи настройки у этого канала: канал песни, INVALID — ничьи.

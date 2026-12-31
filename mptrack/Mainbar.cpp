@@ -195,6 +195,7 @@ enum ToolbarItemIndex
 	EDIT_DIVIDER_INDEX,
 
 	PLAY_MIDIRECORD_INDEX,
+	PLAY_METRONOME_INDEX,
 	PLAY_STOP_INDEX,
 	PLAY_STARTPAUSE_INDEX,
 	PLAY_RESTART_INDEX,
@@ -236,8 +237,8 @@ enum ToolbarItemIndex
 
 enum
 {
-	TOOLBAR_IMAGE_PAUSE = 8,
-	TOOLBAR_IMAGE_PLAY = 13,
+	TOOLBAR_IMAGE_PAUSE = 9,
+	TOOLBAR_IMAGE_PLAY = 14,
 };
 
 #define SCALEPIXELS(x)      (HighDPISupport::ScalePixels(x, m_hWnd))
@@ -259,6 +260,7 @@ static UINT MainButtons[] =
 	ID_EDIT_PASTE,
 		ID_SEPARATOR,
 	ID_MIDI_RECORD,
+	IDC_METRONOME,
 	ID_PLAYER_STOP,
 	ID_PLAYER_PAUSE,
 	ID_PLAYER_PLAYFROMSTART,
@@ -469,6 +471,8 @@ void CMainToolBar::UpdateSizes()
 	SetButtonStyle(CommandToIndex(ID_FILE_NEW), GetButtonStyle(CommandToIndex(ID_FILE_NEW)) | TBSTYLE_DROPDOWN);
 	SetButtonStyle(CommandToIndex(ID_MIDI_RECORD), GetButtonStyle(CommandToIndex(ID_MIDI_RECORD)) | TBSTYLE_DROPDOWN);
 
+	SetButtonStyle(CommandToIndex(IDC_METRONOME), GetButtonStyle(CommandToIndex(IDC_METRONOME)) | TBSTYLE_DROPDOWN);
+
 	const int spinnerWidth = SPINNER_WIDTH, spinnerHeight = SPINNER_HEIGHT;
 	m_SpinOctave.SetWindowPos(nullptr, 0, 0, spinnerWidth, spinnerHeight, SWP_NOMOVE | SWP_NOZORDER | SWP_NOREPOSITION | SWP_NOACTIVATE);
 	m_SpinTempo.SetWindowPos(nullptr, 0, 0, spinnerWidth, spinnerHeight, SWP_NOMOVE | SWP_NOZORDER | SWP_NOREPOSITION | SWP_NOACTIVATE);
@@ -548,6 +552,7 @@ void CMainToolBar::UpdateControls()
 	SetButtonVisibility(EDIT_DIVIDER_INDEX, visibleItems[MainToolBarItem::IconsEdit]);
 
 	SetButtonVisibility(PLAY_MIDIRECORD_INDEX, visibleItems[MainToolBarItem::IconsPlayback]);
+	SetButtonVisibility(PLAY_METRONOME_INDEX, visibleItems[MainToolBarItem::IconsPlayback]);
 	SetButtonVisibility(PLAY_STOP_INDEX, visibleItems[MainToolBarItem::IconsPlayback]);
 	SetButtonVisibility(PLAY_STARTPAUSE_INDEX, visibleItems[MainToolBarItem::IconsPlayback]);
 	SetButtonVisibility(PLAY_RESTART_INDEX, visibleItems[MainToolBarItem::IconsPlayback]);
@@ -902,6 +907,14 @@ void CMainToolBar::OnTbnDropDownToolBar(NMHDR *pNMHDR, LRESULT *pResult)
 				newMenu->RemoveMenu(newMenu->GetMenuItemCount() - 1, MF_BYPOSITION);
 		}
 		break;
+	case IDC_METRONOME:
+		{
+			CMenu menu;
+			menu.CreatePopupMenu();
+			menu.AppendMenu(MF_STRING, ID_METRONOME_SETTINGS, _T("&Metronome Settings"));
+			menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, pToolBar->rcButton.left, pToolBar->rcButton.bottom, CMainFrame::GetMainFrame());
+		}
+		break;
 	case ID_MIDI_RECORD:
 		// Show a list of MIDI devices
 		{
@@ -1010,6 +1023,7 @@ BOOL CMainToolBar::OnToolTipText(UINT, NMHDR* pNMHDR, LRESULT* pResult)
 	case ID_EDIT_COPY: s = _T("Copy"); cmd = kcEditCopy; break;
 	case ID_EDIT_PASTE: s = _T("Paste"); cmd = kcEditPaste; break;
 	case ID_MIDI_RECORD: s = _T("MIDI Record"); cmd = kcMidiRecord; break;
+	case IDC_METRONOME: s = _T("Metronome"); cmd = kcToggleMetronome; break;
 	case ID_PLAYER_STOP: s = _T("Stop"); cmd = kcStopSong; break;
 	case ID_PLAYER_PLAY: s = _T("Play"); cmd = kcPlayPauseSong; break;
 	case ID_PLAYER_PAUSE: s = _T("Pause"); cmd = kcPlayPauseSong; break;

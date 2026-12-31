@@ -536,6 +536,9 @@ protected:
 	afx_msg void OnUpdateMidiRecord(CCmdUI *pCmdUI);
 	afx_msg void OnPlayerPause();
 	afx_msg void OnMidiRecord();
+	afx_msg void OnToggleMetronome();
+	afx_msg void OnUpdateMetronome(CCmdUI *cmd);
+	afx_msg void OnMetronomeSettings();
 	afx_msg void OnPrevOctave();
 	afx_msg void OnNextOctave();
 	afx_msg void OnPanic();

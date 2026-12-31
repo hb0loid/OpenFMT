@@ -6,6 +6,12 @@
 
 ### Timeline
 
+- A new song grows with its segments: while its patterns are empty, a recording longer than the song makes the song longer, and the empty pattern leaves the track area. Del removes an empty last pattern too, and “Song without Patterns” in the pattern menu does the same. The empty pattern track comes back with the button at the right end of the toolbar.
+- The end of the song can be dragged on the ruler, or set in its right-click menu, in every song. With notes in the patterns this adds empty patterns at the end.
+- Notes typed into the patterns of a song without patterns stay in their bar, and the pattern track comes back. The next change of the timeline used to drop them from the song.
+- Tempo from a recording: right-click the tempo or an audio segment. OpenFMT offers the tempo it heard, half and double of it, sets the song to it and moves the segment so that its beats meet the grid.
+- Changing the tempo keeps the ends of audio segments at the same place of the recording. Undo brings back the tempo and the segments.
+- Songs with classic tempo round a tick to whole samples, so 140 BPM plays as 140.09 at 44100 Hz and a recording drifts away. “Exact Tempo, without Rounding” in the right-click menu of the tempo, or in the compatibility settings, turns this off for a song. Songs with modern tempo, all new ones included, were exact already.
 - The piano roll is hidden by default, the tracks take the whole window. Double-click a segment to open it in the whole window, Esc goes back. To keep the editor under the tracks as before, drag their bottom edge up; dragged all the way down, it hides again. The choice is remembered.
 - The instruments are chosen in the song tree of the side panel, the timeline has no list of its own. Click one for new notes, drag it onto a track for a new segment. Its menu uses it for the selected notes or the whole segment, or selects the notes it plays.
 - Shift+click and Shift+drag in the piano roll add notes to the selection or take them off, and the selection stays while you try instruments from the side panel. Ctrl+drag copies the notes.
@@ -28,6 +34,10 @@
 - In the piano roll, Ctrl+wheel transposes the selected notes by a semitone and Shift+wheel gives them the previous or next instrument of the list, keeping the pitch. Drums go to the previous or next row. Ctrl+Shift+wheel scrolls up and down. With nothing selected, Ctrl and Shift scroll as before. All of it can be changed on the Mouse page of the settings.
 - A part can be played with several samples, such as open and muted guitar. A row on the keys sets only the pitch, the color shows the sample. Select notes and click an instrument in the side panel, or Alt+click and Alt+drag over notes. The pitch, the place and the volume stay.
 - Drums in the same segment get rows of their own above the keys: a click adds a hit, the right button erases it. They are not on the keys and do not move when the notes are transposed. In merged drum tracks, samples that sound together on a single note become such rows by themselves. The menu of an instrument in the side panel switches it between rows and keys. The arrow next to the keys folds them.
+
+### Main toolbar
+
+- The metronome button moved here from the pattern toolbar, next to MIDI recording. It works on every tab, and so does its key.
 
 ### Side panel
 

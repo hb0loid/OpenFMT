@@ -67,16 +67,16 @@ void CTimelineWnd::ClickRuler(CPoint point)
 }
 
 
-// Метки конца и повтора на линейке — только у песни без паттернов.
+// Метки конца и повтора на линейке. Повтор двигается только у песни без паттернов.
 CTimelineWnd::Drag CTimelineWnd::MarkerAt(CPoint point) const
 {
 	const CRect ruler = Ruler();
-	if(!Free() || !ruler.PtInRect(point))
+	if((!Free() && !CanSelectBlocks()) || !ruler.PtInRect(point))
 		return Drag::None;
 	// Метку можно брать и за подпись.
 	if(point.x >= EndFlag().left - S(6) && point.x <= EndFlag().right)
 		return Drag::SongEnd;
-	if(point.y >= ruler.CenterPoint().y && m_loopTo >= 0 && point.x - BeatX(m_loopTo) >= -S(3) && point.x - BeatX(m_loopTo) <= S(9))
+	if(Free() && point.y >= ruler.CenterPoint().y && m_loopTo >= 0 && point.x - BeatX(m_loopTo) >= -S(3) && point.x - BeatX(m_loopTo) <= S(9))
 		return Drag::SongLoop;
 	return Drag::None;
 }
@@ -156,8 +156,9 @@ void CTimelineWnd::RulerMenu(CPoint point)
 		menu.AppendMenu(MF_STRING | (loop.Exists() && Free() ? 0 : MF_GRAYED), 10, _T("&Insert Empty Time There"));
 	}
 	menu.AppendMenu(MF_SEPARATOR);
-	menu.AppendMenu(MF_STRING | (Free() && at > 0 ? 0 : MF_GRAYED), 2, _T("Song &Ends Here"));
-	menu.AppendMenu(MF_STRING | (Free() ? 0 : MF_GRAYED) | (Free() && !Data().song.end ? MF_CHECKED : 0), 3, _T("End After the &Last Segment"));
+	const bool longer = CanSelectBlocks() && !PatternsEmpty();  // паттерны с нотами отсюда только добавляются
+	menu.AppendMenu(MF_STRING | (at > 0 && (longer ? at > Round(m_songEnd * Beat, 1) : Free() || CanSelectBlocks()) ? 0 : MF_GRAYED), 2, _T("Song &Ends Here"));
+	menu.AppendMenu(MF_STRING | ((longer ? Data().LastEnd() > Round(m_songEnd * Beat, 1) : Free() || CanSelectBlocks()) ? 0 : MF_GRAYED) | (Free() && !Data().song.end ? MF_CHECKED : 0), 3, _T("End After the &Last Segment"));
 	menu.AppendMenu(MF_STRING | (Free() ? 0 : MF_GRAYED), 4, _T("Song Repeats from This &Bar"));
 	const CPoint pos = ScreenPos(point);
 	switch(menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pos.x, pos.y, this))
@@ -167,8 +168,8 @@ void CTimelineWnd::RulerMenu(CPoint point)
 		if(!m_playing)
 			TogglePlay();
 		break;
-	case 2: Change([&](Timeline::Data &data) { data.song.end = at; }); break;
-	case 3: Change([&](Timeline::Data &data) { data.song.end = 0; }); break;
+	case 2: SetSongEnd(at); break;
+	case 3: SetSongEnd(0); break;
 	case 4: Change([&](Timeline::Data &data) { data.song.loop = at / bar * bar; }); break;
 	case 5: ToggleLoop(); break;
 	case 6: LoopSelection(); break;

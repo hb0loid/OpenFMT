@@ -572,6 +572,12 @@ void CTimelineWnd::FinishEdit()
 	m_transposed = m_stepped = 0;
 	if(Data() != m_before)
 	{
+		// Паттерны пустые, а сегменты в них уже не помещаются: длину песни дальше ведут сегменты.
+		if(!m_keepPatterns && !Free() && !m_before.song.free && Data().LastEnd() > Round(m_songEnd * Beat, 1) && PatternsEmpty())
+		{
+			CriticalSection cs;
+			LeavePatterns(m_doc.GetSoundFile().m_timeline);
+		}
 		m_undo.push_back(std::move(m_before));
 		if(m_undo.size() > MaxUndo)
 			m_undo.erase(m_undo.begin());
@@ -652,6 +658,14 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 	to.back().samples = std::move(from.back().samples);
 	SwapSamples(to.back().samples);
 	const Timeline::Song was = Data().song;
+	const auto tempo = from.back().tempo;
+	const bool exact = from.back().exact;
+	if(tempo)
+	{
+		to.back().tempo = m_doc.GetSoundFile().Order(0).GetDefaultTempo();
+		to.back().exact = m_doc.GetSoundFile().m_playBehaviour[kExactTickDuration];
+		ApplyTempo(*tempo, exact);
+	}
 	{
 		CriticalSection cs;
 		// Эффекты живут в слотах плагинов, и отмена правок таймлайна их не касается.
@@ -707,6 +721,8 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 	m_doc.SetModified();
 	SongChanged();
 	RestoreOrder(was);
+	if(tempo)
+		Rebuild();
 	Redraw();
 }
 
@@ -3360,6 +3376,18 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 	const Drag drag = std::exchange(m_drag, Drag::None);
 	ReleaseCapture();
 	PreviewOff();
+	if(drag == Drag::SongEnd && !Free())
+	{
+		// Пока песню ведут паттерны, её конец — их дело: тянули только метку.
+		const int32 end = Data().song.end;
+		const bool moved = Data() != m_before;
+		Live([](Timeline::Data &) { });
+		m_before = {};
+		Rebuild();
+		if(moved)
+			SetSongEnd(end);
+		return UpdateScrollBar();
+	}
 	if(m_laneDrag)
 		return FinishLane(drag);
 	if(drag == Drag::Split)
@@ -3524,8 +3552,8 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 void CTimelineWnd::OnRButtonDown(UINT flags, CPoint point)
 {
 	SetFocus();
-	if(const auto *tool = ToolAt(point); m_drag == Drag::None && tool && (tool->id == ToolRecord || tool->id == ToolGhosts))
-		return tool->id == ToolRecord ? RecordMenu() : GhostMenu();
+	if(const auto *tool = ToolAt(point); m_drag == Drag::None && tool && (tool->id == ToolRecord || tool->id == ToolGhosts || tool->id == ToolTempo))
+		return tool->id == ToolRecord ? RecordMenu() : tool->id == ToolTempo ? TempoMenu() : GhostMenu();
 	if(m_drag == Drag::None && IsGraph() && GraphArea().PtInRect(point))
 	{
 		StartDrag(Drag::PointErase, point);
@@ -3834,6 +3862,7 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 		menu.AppendMenu(MF_STRING | (normalized ? MF_CHECKED : 0), 17, text);
 		menu.AppendMenu(MF_STRING | (CanGlue() ? 0 : MF_GRAYED), 25, m_clips.size() > 1 ? _T("G&lue into a New Sample\tJ") : _T("Render to a New Samp&le\tJ"));
 		menu.AppendMenu(MF_STRING, 26, _T("Remove Unused Audio &from Song..."));
+		menu.AppendMenu(MF_STRING | (CanDetectTempo(index) ? 0 : MF_GRAYED), 46, _T("Detect Te&mpo..."));
 	}
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | (m_clips.size() < 2 ? MF_GRAYED : 0), 14, _T("&Group\tCtrl+G"));
@@ -3874,6 +3903,7 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	case 25: GlueClips(); break;
 	case 45: MergeClips(); break;
 	case 26: TrimSamples(); break;
+	case 46: DetectClipTempo(index, at); break;
 	case 4:
 		{
 			CInputDlg dlg(this, _T("Segment name:"), mpt::ToCString(mpt::Charset::UTF8, Data().parts[partIndex].name), 200);
@@ -4176,8 +4206,9 @@ void CTimelineWnd::PatternMenu(CPoint point)
 	const bool split = block && !sndFile.m_famiTracker && !Free();
 	menu.AppendMenu(MF_STRING | (split ? 0 : MF_GRAYED), 8, _T("&Split into Tracks"));
 	menu.AppendMenu(MF_STRING | (split ? 0 : MF_GRAYED), 9, _T("Split the Whole &Song into Tracks"));
+	menu.AppendMenu(MF_STRING | (split ? 0 : MF_GRAYED), 10, _T("Song &without Patterns"));
 	menu.AppendMenu(MF_SEPARATOR);
-	menu.AppendMenu(MF_STRING | (edit && AllBlocks().size() > m_orders.size() ? 0 : MF_GRAYED), 4, _T("Remove from &Order\tDel"));
+	menu.AppendMenu(MF_STRING | (edit && (AllBlocks().size() > m_orders.size() || PatternsEmpty()) ? 0 : MF_GRAYED), 4, _T("Remove from &Order\tDel"));
 	const CPoint at = ScreenPos(point);
 	switch(menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this))
 	{
@@ -4189,6 +4220,7 @@ void CTimelineWnd::PatternMenu(CPoint point)
 	case 4: DeleteBlocks(); break;
 	case 8: BlocksToTracks(edit ? m_orders : std::set<ORDERINDEX>{order}); break;
 	case 9: BlocksToTracks(AllBlocks()); break;
+	case 10: SetFree(true); break;
 	case 2:
 		{
 			PATTERNINDEX added;

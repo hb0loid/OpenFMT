@@ -307,15 +307,54 @@ void CTimelineWnd::DeleteBlocks()
 	std::set<ORDERINDEX> all;
 	for(const auto &block : m_blocks)
 		all.insert(block.order);
-	// Без единого паттерна песне нечего играть.
-	if(m_orders.empty() || std::includes(m_orders.begin(), m_orders.end(), all.begin(), all.end()))
+	if(m_orders.empty())
 		return;
+	if(std::includes(m_orders.begin(), m_orders.end(), all.begin(), all.end()))
+	{
+		// Без паттернов длину песни ведут сегменты. С нотами последний паттерн остаётся.
+		if(PatternsEmpty())
+		{
+			m_orders.clear();
+			SetFree(true);
+		}
+		return;
+	}
 	std::vector<OrderItem> result;
 	for(const auto &item : OrderItems())
 		if(!m_orders.count(static_cast<ORDERINDEX>(item.from)))
 			result.push_back(item);
 	if(ChangeOrder(std::move(result)))
 		m_orders.clear();
+	Redraw();
+}
+
+
+// Песня подлиннее: пустые паттерны в конце.
+void CTimelineWnd::GrowOrder(double beat)
+{
+	CSoundFile &sndFile = m_doc.GetSoundFile();
+	if(!CanEditOrder() || m_blocks.empty() || beat <= m_songEnd + 1e-6)
+		return;
+	const PATTERNINDEX last = sndFile.Order(0)[m_blocks.back().order];
+	const ROWINDEX rows = sndFile.Patterns.IsValidPat(last) ? sndFile.Patterns[last].GetNumRows() : ROWINDEX(64);
+	const double length = static_cast<double>(rows) / std::max(sndFile.m_nDefaultRowsPerBeat, ROWINDEX(1));
+	const size_t room = sndFile.GetModSpecifications().ordersMax - std::min<size_t>(sndFile.GetModSpecifications().ordersMax, sndFile.Order(0).GetLength());
+	const size_t count = std::min(static_cast<size_t>(std::ceil((beat - m_songEnd) / length - 1e-6)), room);
+	std::vector<OrderState::Item> added;
+	{
+		CriticalSection cs;
+		while(added.size() < count)
+		{
+			const PATTERNINDEX pat = m_doc.InsertPattern(rows);
+			if(pat == PATTERNINDEX_INVALID)
+				break;
+			added.push_back({pat, false});
+		}
+	}
+	m_orders = {m_blocks.back().order};
+	InsertBlocks(added);
+	m_orders.clear();
+	m_doc.UpdateAllViews(nullptr, PatternHint().Names());
 	Redraw();
 }
 

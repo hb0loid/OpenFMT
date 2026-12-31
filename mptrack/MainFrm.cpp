@@ -12,6 +12,7 @@
 #include "DarkUI.h"
 #include "Lang.h"
 #include "Mainfrm.h"
+#include "PatternEditorDialogs.h"
 #include "AdvancedConfigDlg.h"
 #include "AutoSaver.h"
 #include "ChannelManagerDlg.h"
@@ -123,6 +124,8 @@ BEGIN_MESSAGE_MAP(CMainFrame, CMDIFrameWnd)
 	ON_COMMAND(ID_ADD_SOUNDBANK,  &CMainFrame::OnAddDlsBank)
 	ON_COMMAND(ID_IMPORT_MIDILIB, &CMainFrame::OnImportMidiLib)
 	ON_COMMAND(ID_MIDI_RECORD,    &CMainFrame::OnMidiRecord)
+	ON_COMMAND(IDC_METRONOME,     &CMainFrame::OnToggleMetronome)
+	ON_COMMAND(ID_METRONOME_SETTINGS, &CMainFrame::OnMetronomeSettings)
 	ON_COMMAND(ID_PANIC,          &CMainFrame::OnPanic)
 	ON_COMMAND(ID_PLAYER_PAUSE,   &CMainFrame::OnPlayerPause)
 
@@ -179,6 +182,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CMDIFrameWnd)
 	
 	ON_UPDATE_COMMAND_UI(ID_MRU_LIST_FIRST,  &CMainFrame::OnUpdateMRUItem)
 	ON_UPDATE_COMMAND_UI(ID_MIDI_RECORD,     &CMainFrame::OnUpdateMidiRecord)
+	ON_UPDATE_COMMAND_UI(IDC_METRONOME,      &CMainFrame::OnUpdateMetronome)
 	ON_UPDATE_COMMAND_UI(ID_INDICATOR_TIME,  &CMainFrame::OnUpdateTime)
 	ON_UPDATE_COMMAND_UI(ID_INDICATOR_USER,  &CMainFrame::OnUpdateUser)
 	ON_UPDATE_COMMAND_UI(ID_INDICATOR_INFO,  &CMainFrame::OnUpdateInfo)
@@ -3196,6 +3200,7 @@ LRESULT CMainFrame::OnCustomKeyMsg(WPARAM wParam, LPARAM lParam)
 		case kcFileNew: theApp.OnFileNew(); break;
 		case kcFileOpen: theApp.OnFileOpen(); break;
 		case kcMidiRecord: OnMidiRecord(); break;
+		case kcToggleMetronome: OnToggleMetronome(); break;
 		case kcHelp: OnHelp(); break;
 		case kcViewAddPlugin: OnPluginManager(); break;
 		case kcNextDocument: MDINext(); break;
@@ -3781,6 +3786,26 @@ void CMainFrame::LoadMetronomeSamples()
 	}
 	UpdateMetronomeVolume();
 	UpdateMetronomeSamples();
+}
+
+
+void CMainFrame::OnToggleMetronome()
+{
+	TrackerSettings::Instance().metronomeEnabled = !TrackerSettings::Instance().metronomeEnabled;
+	UpdateMetronomeSamples();
+}
+
+
+void CMainFrame::OnUpdateMetronome(CCmdUI *cmd)
+{
+	cmd->SetCheck(TrackerSettings::Instance().metronomeEnabled ? TRUE : FALSE);
+}
+
+
+void CMainFrame::OnMetronomeSettings()
+{
+	MetronomeSettingsDlg dlg{this};
+	dlg.DoModal();
 }
 
 
