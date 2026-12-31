@@ -354,7 +354,7 @@ bool CTimelineWnd::EditLanePoint(CPoint point)
 	if(curve < 0)
 		return false;
 	const uint16 index = Data().clips[m_current].part;
-	Change([&](Timeline::Data &data) { data.parts[index].points[curve].curve = 0.0f; });
+	Change([&](Timeline::Data &data) { data.parts[index].points[curve].curve = 0.0f; data.parts[index].points[curve].smooth = false; });
 	return true;
 }
 

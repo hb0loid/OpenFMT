@@ -605,7 +605,7 @@ CString CTimelineWnd::HintText() const
 		if(IsAudio())
 			return _T("Drag the line: volume.  Its ends: fades.  Ctrl+drag an edge of the segment: stretch.");
 		if(IsGraph())
-			return m_drawMode ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select.");
+			return m_drawMode ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase, past the points: menu.  Ctrl+drag: select.");
 		if(PitchMode())
 			return m_pitchDraw ? _T("Drag: draw.  Shift: straight line.  Right button: erase.  Ctrl+drag: select.") : _T("Click over a note: add a point.  Drag: move.  Right button: erase, past the points: menu.  Alt: between semitones.  Ctrl+drag: select notes.");
 		if(IsDrums())

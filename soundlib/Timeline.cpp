@@ -155,10 +155,11 @@ int32 Data::LastEnd() const
 
 // Плавный отрезок от a до b. Наклон в точке — между наклонами соседних отрезков, на вершинах и по краям ноль:
 // кривая проходит через все точки и нигде не выскакивает за них (монотонный кубический сплайн).
-static float SmoothBetween(const Bend *before, const Bend &a, const Bend &b, const Bend *after, double time)
+template<typename T>
+static float SmoothBetween(const T *before, const T &a, const T &b, const T *after, double time)
 {
-	const auto slope = [](const Bend &from, const Bend &to) { return to.time > from.time ? (static_cast<double>(to.value) - from.value) / (static_cast<double>(to.time) - from.time) : 0.0; };
-	const auto tangent = [&](const Bend &from, const Bend &at, const Bend &to)
+	const auto slope = [](const T &from, const T &to) { return to.time > from.time ? (static_cast<double>(to.value) - from.value) / (static_cast<double>(to.time) - from.time) : 0.0; };
+	const auto tangent = [&](const T &from, const T &at, const T &to)
 	{
 		const double left = slope(from, at), right = slope(at, to);
 		if(left * right <= 0)
@@ -181,7 +182,7 @@ float Note::BendAt(double time) const
 	{
 		// До первой точки кривая идёт от самой ноты.
 		if(next->smooth && next->time > 0)
-			return SmoothBetween(nullptr, Bend{}, *next, next + 1 != bend.end() ? &*(next + 1) : nullptr, time);
+			return SmoothBetween<Bend>(nullptr, Bend{}, *next, next + 1 != bend.end() ? &*(next + 1) : nullptr, time);
 		return next->time > 0 ? next->value * Part::Shape(time / next->time, 0.0f) : next->value;
 	}
 	const Bend &a = *(next - 1);
@@ -456,6 +457,13 @@ float Part::Value(double time, bool before) const
 	const Point &a = *(next - 1);
 	if(next == points.end() || a.hold || next->time <= a.time)
 		return a.value;
+	if(a.smooth)
+	{
+		// Рядом со ступенькой линия начинается и кончается ровно.
+		const Point *left = next - 1 != points.begin() && !(next - 2)->hold ? &*(next - 2) : nullptr;
+		const Point *right = next + 1 != points.end() && !next->hold ? &*(next + 1) : nullptr;
+		return SmoothBetween(left, a, *next, right, time);
+	}
 	return a.value + (next->value - a.value) * Shape((time - a.time) / (next->time - a.time), a.curve);
 }
 
@@ -1090,7 +1098,7 @@ void Part::Overwrite(const std::vector<Point> &line)
 	const auto piece = [&](const Point &a, int32 begin, int32 end)
 	{
 		std::vector<Point> result;
-		const int steps = a.curve != 0.0f ? std::clamp(end - begin, 1, 64) : 1;
+		const int steps = a.curve != 0.0f || a.smooth ? std::clamp(end - begin, 1, 64) : 1;
 		for(int i = 0; i <= steps; i++)
 		{
 			const int32 time = begin + static_cast<int32>(static_cast<int64>(end - begin) * i / steps);
@@ -1584,7 +1592,7 @@ void Write(std::ostream &f, const Data &data)
 				mpt::IO::WriteIntLE<int32>(r, point.time);
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{point.value}));
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{point.curve}));
-				mpt::IO::WriteIntLE<uint8>(r, point.hold ? 1 : 0);
+				mpt::IO::WriteIntLE<uint8>(r, (point.hold ? 1 : 0) | (point.smooth ? 2 : 0));
 			}
 			if(part.IsAudio())
 			{
@@ -1809,7 +1817,9 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 					point.time = r.ReadInt32LE();
 					point.value = r.ReadFloatLE();
 					point.curve = r.ReadFloatLE();
-					point.hold = (r.ReadUint8() & 1) != 0;
+					const uint8 flags = r.ReadUint8();
+					point.hold = (flags & 1) != 0;
+					point.smooth = (flags & 2) != 0;
 					r.Skip(pointSize - 13);
 					part.points.push_back(point);
 				}

@@ -189,8 +189,9 @@ struct Point
 	float value = 0.0f;  // 0..1
 	float curve = 0.0f;  // -1..1: 0 — прямая, больше — медленный старт, меньше — быстрый
 	bool hold = false;   // стоять до следующей точки
+	bool smooth = false; // до следующей точки — плавно, как у кривой высоты; старые сборки читают как прямую
 
-	bool operator==(const Point &o) const { return time == o.time && value == o.value && curve == o.curve && hold == o.hold; }
+	bool operator==(const Point &o) const { return time == o.time && value == o.value && curve == o.curve && hold == o.hold && smooth == o.smooth; }
 };
 
 // Ноты одного инструмента, граф одного параметра или сэмпл. Несколько сегментов могут показывать одну партию.

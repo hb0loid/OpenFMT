@@ -2666,6 +2666,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			return ChangeTarget();
 		if(HoldButton().PtInRect(point))
 			return ToggleHold();
+		if(SmoothButton().PtInRect(point))
+			return ToggleSmooth();
 		if(DrawButton().PtInRect(point))
 		{
 			m_drawMode = !m_drawMode;
@@ -3200,6 +3202,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			auto &p = points[m_dragPoint];
 			// Линия идёт за мышью: вверх — выгнуть вверх, куда бы она ни вела.
 			const float moved = static_cast<float>(point.y - m_dragFrom.y) / std::max(1, S(90));
+			p.smooth = false;
 			p.curve = std::clamp(p.curve + (points[m_dragPoint + 1].value >= p.value ? moved : -moved), -1.0f, 1.0f);
 			if(std::abs(p.curve) < 0.04f)
 				p.curve = 0.0f;
@@ -3438,7 +3441,7 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 		if(const int curve = CurveAt(point); curve >= 0)
 		{
 			const uint16 index = Data().clips[m_current].part;
-			return Change([&](Timeline::Data &data) { data.parts[index].points[curve].curve = 0.0f; });
+			return Change([&](Timeline::Data &data) { data.parts[index].points[curve].curve = 0.0f; data.parts[index].points[curve].smooth = false; });
 		}
 	}
 	OnLButtonDown(flags, point);
@@ -3478,13 +3481,16 @@ void CTimelineWnd::OnRButtonUp(UINT, CPoint point)
 	{
 		const Drag drag = std::exchange(m_drag, Drag::None);
 		ReleaseCapture();
+		const bool erased = Data() != m_before, still = std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4);
 		if(m_laneDrag)
-			return FinishLane(drag);
-		const bool erased = Data() != m_before;
-		FinishEdit();
-		// Щелчок мимо точек ничего не стирает: там меню ноты.
-		if(drag == Drag::BendErase && !erased && std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4))
+			FinishLane(drag);
+		else
+			FinishEdit();
+		// Щелчок мимо точек ничего не стирает: там меню ноты или линии.
+		if(drag == Drag::BendErase && !erased && still)
 			NoteMenu(point);
+		else if(drag == Drag::PointErase && !erased && still)
+			GraphMenu(point);
 		return;
 	}
 	if(m_drag != Drag::None)
@@ -4381,8 +4387,9 @@ using Timeline::TargetType;
 CRect CTimelineWnd::GraphArea() const { if(m_inLane) return VolumeArea(); CRect r = NoteArea(); r.bottom = VolumeArea().bottom; return r; }
 CRect CTimelineWnd::DrawButton() const { return GraphButton(0); }
 CRect CTimelineWnd::HoldButton() const { return GraphButton(1); }
-CRect CTimelineWnd::RangeButton() const { return GraphButton(2); }
-CRect CTimelineWnd::GraphButton(size_t index) const { return EditorButton({{_T("Draw")}, {_T("Hold")}, {_T("888 - 888 BPM")}}, index); }
+CRect CTimelineWnd::SmoothButton() const { return GraphButton(2); }
+CRect CTimelineWnd::RangeButton() const { return GraphButton(3); }
+CRect CTimelineWnd::GraphButton(size_t index) const { return EditorButton({{_T("Draw")}, {_T("Hold")}, {_T("Smooth")}, {_T("888 - 888 BPM")}}, index); }
 
 
 // Кнопки после названия стоят в ряд. Ширина — по самой длинной надписи: соседние не прыгают вслед
@@ -4563,6 +4570,7 @@ Timeline::Part CTimelineWnd::NewGraph(const Timeline::Target &target) const
 	part.target = target;
 	part.length = Round(BeatsPerBar() * Beat, 1) * 4;
 	Timeline::Point point;
+	point.smooth = true;
 	point.value = TargetValue(target);
 	if(target.type == TargetType::Tempo)
 	{
@@ -4669,6 +4677,7 @@ void CTimelineWnd::AddPoint(CPoint point)
 		// Ступенька, разделённая новой точкой, остаётся ступенькой.
 		if(at > 0)
 			added.hold = points[at - 1].hold;
+		added.smooth = points.empty() || points[at > 0 ? at - 1 : 0].smooth;
 		points.insert(next, added);
 		GrowPart(data, index, Round(BeatsPerBar() * Beat, 1));
 	});
@@ -4755,11 +4764,14 @@ std::vector<Timeline::Point> CTimelineWnd::DrawnPoints(const Timeline::Part &par
 			Timeline::Point p;
 			p.time = begin + static_cast<int32>(static_cast<int64>(end - begin) * i / steps);
 			p.value = part.Value(p.time, p.time == end);
+			p.smooth = a.smooth;
 			line.push_back(p);
 		}
 		return Simplify(line, 1.0);
 	};
 	auto drawn = simple ? Simplify(m_stroke, 1.5) : m_stroke;
+	for(auto &p : drawn)
+		p.smooth = !m_strokeStraight;
 	const bool click = drawn.size() < 2;
 	// Почти попал в прежнюю линию — нарисованное начинается прямо с неё, без ступеньки.
 	const auto apart = [&](float a, float b) { return std::abs(DrawY(a) - DrawY(b)) > S(6); };
@@ -4943,6 +4955,90 @@ void CTimelineWnd::ToggleHold()
 }
 
 
+// Плавная линия или прямые: у выбранных точек; если выбрано меньше двух — у всего графа: последняя тронутая точка выбрана всегда.
+bool CTimelineWnd::IsSmoothGraph() const
+{
+	const auto *part = CurrentPart();
+	bool any = false;
+	for(size_t i = 0; part && i < part->points.size(); i++)
+	{
+		const auto &p = part->points[i];
+		if((m_points.size() > 1 && !m_points.count(i)) || p.hold)
+			continue;
+		any = true;
+		if(!p.smooth)
+			return false;
+	}
+	return any;
+}
+
+
+void CTimelineWnd::ToggleSmooth()
+{
+	const auto *part = CurrentPart();
+	if(!part || part->points.empty())
+		return;
+	const uint16 index = Data().clips[m_current].part;
+	const bool smooth = !IsSmoothGraph();
+	// Ступеньки остаются, если не выбраны и если граф не состоит из них одних.
+	const bool steps = m_points.size() > 1 || std::all_of(part->points.begin(), part->points.end(), [](const auto &p) { return p.hold; });
+	Change([&](Timeline::Data &data)
+	{
+		auto &points = data.parts[index].points;
+		for(size_t i = 0; i < points.size(); i++)
+		{
+			if((m_points.size() > 1 && !m_points.count(i)) || (points[i].hold && !steps))
+				continue;
+			points[i].smooth = smooth;
+			points[i].curve = 0.0f;
+			points[i].hold = false;
+		}
+	});
+}
+
+
+// Правый щелчок мимо точек: у полосы под нотами своих кнопок нет.
+void CTimelineWnd::GraphMenu(CPoint point)
+{
+	const bool strip = IsNotes();
+	bool smooth = false, hold = false, some = false;
+	const auto look = [&]
+	{
+		const auto *part = CurrentPart();
+		smooth = IsSmoothGraph();
+		some = !m_points.empty() && part && *m_points.begin() < part->points.size();
+		hold = some && part->points[*m_points.begin()].hold;
+	};
+	if(strip)
+	{
+		if(!FindLane(point.x))
+			return;
+		const LaneScope lane(*this, true);
+		look();
+	} else
+	{
+		look();
+	}
+	CMenu menu;
+	menu.CreatePopupMenu();
+	menu.AppendMenu(MF_STRING | (smooth ? MF_CHECKED : 0), 1, _T("&Smooth Line"));
+	menu.AppendMenu(MF_STRING | (hold ? MF_CHECKED : 0) | (some ? 0 : MF_GRAYED), 2, _T("&Hold"));
+	const CPoint at = ScreenPos(point);
+	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, this);
+	if(!id)
+		return;
+	const auto act = [&] { id == 1 ? ToggleSmooth() : ToggleHold(); };
+	if(!strip)
+		return act();
+	if(FindLane(point.x))
+	{
+		const LaneScope lane(*this, true);
+		act();
+	}
+	Redraw();
+}
+
+
 // Границы темпа. Сами точки остаются на своём темпе.
 void CTimelineWnd::EditRange()
 {
@@ -4980,6 +5076,7 @@ void CTimelineWnd::DrawGraph(CDC &dc)
 	DrawEditorName(dc, TargetName(part.target), color, TargetExists(part.target) ? Text : RGB(222, 110, 98));
 	button(DrawButton(), _T("Draw"), m_drawMode, true);
 	button(hold, _T("Hold"), !m_points.empty() && *m_points.begin() < part.points.size() && part.points[*m_points.begin()].hold, !m_points.empty());
+	button(SmoothButton(), _T("Smooth"), IsSmoothGraph(), !part.points.empty());
 	if(part.target.type == TargetType::Tempo)
 	{
 		CString text;

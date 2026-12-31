@@ -475,6 +475,7 @@ protected:
 	CRect GraphArea() const;
 	CRect DrawButton() const;
 	CRect HoldButton() const;
+	CRect SmoothButton() const;
 	CRect RangeButton() const;
 	CRect GraphButton(size_t index) const;
 	CRect EditorButton(const std::vector<std::vector<const TCHAR *>> &buttons, size_t index) const;
@@ -509,6 +510,9 @@ protected:
 	void NudgePoints(int32 time, float value);
 	void EditPoint(size_t index);
 	void ToggleHold();
+	bool IsSmoothGraph() const;
+	void ToggleSmooth();
+	void GraphMenu(CPoint point);
 	void EditRange();
 	void DrawGraph(CDC &dc);
 	void DrawGraphLine(CDC &dc, const CRect &area, int from, int to, COLORREF back);

@@ -261,7 +261,7 @@ void CTimelineWnd::ShowHelp()
 		"\n"
 		"Graphs\n"
 		"Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select.\n"
-		"P: draw by hand, with Shift: a straight line.\n"
+		"P: draw by hand, with Shift: a straight line.  Right-click past the points: smooth or straight line.\n"
 		"The strip below the notes can show a graph too: click its name to choose.  Drag its upper edge: height.\n"
 		"\n"
 		"Instruments\n"
