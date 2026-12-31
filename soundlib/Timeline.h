@@ -207,6 +207,9 @@ struct Part
 	Target target;
 	std::vector<Point> points;
 	std::vector<DrumRow> drums;        // не пусто — партия открывается барабанными строками, здесь есть каждая её нота
+	// Строки под клавишами пианино. Без ноты — сэмпл партии: строка выбирает, чем сыграна мелодия.
+	// С нотой — удар: ноты этого инструмента стоят в строке, а не на клавишах.
+	std::vector<DrumRow> strip;
 	float low = 60.0f, high = 240.0f;  // BPM, только у темпа
 	float pitch = 0.0f;                // полутоны, только у сэмпла: без растяжения меняет и скорость
 	float speed = 1.0f;                // скорость растянутого сэмпла, когда он не подогнан под доли
@@ -226,6 +229,12 @@ struct Part
 	DrumRow RowOf(const Note &note) const { return {InstrumentOf(note), note.note}; }
 	void SetRow(Note &note, const DrumRow &row) const { note.note = row.note; note.instrument = row.instrument == instrument ? INSTRUMENTINDEX(0) : row.instrument; }
 	void CompleteDrums();
+	void CompleteStrip();
+	// Что показать: своё или, если ничего не задано, все инструменты партии, когда их несколько.
+	std::vector<DrumRow> StripRows() const;
+	bool IsHit(INSTRUMENTINDEX instr) const;
+	bool IsHit(const Note &note) const { return !strip.empty() && IsHit(InstrumentOf(note)); }
+	void ReplaceInstrument(INSTRUMENTINDEX instr);  // инструмент партии, вместе со строками
 	INSTRUMENTINDEX InstrumentOf(const Note &note) const { return note.instrument ? static_cast<INSTRUMENTINDEX>(note.instrument) : instrument; }
 	bool UsesInstrument(INSTRUMENTINDEX instr) const;
 	// С какой ноты переезжает эта: последняя перед ней на том же инструменте, у аккорда — соответствующая по высоте. -1 — такой нет.
@@ -236,7 +245,7 @@ struct Part
 	void Overwrite(const std::vector<Point> &line);
 	static float Shape(double x, float curve);
 
-	bool operator==(const Part &o) const { return name == o.name && instrument == o.instrument && length == o.length && notes == o.notes && target == o.target && points == o.points && drums == o.drums && low == o.low && high == o.high && pitch == o.pitch && speed == o.speed; }
+	bool operator==(const Part &o) const { return name == o.name && instrument == o.instrument && length == o.length && notes == o.notes && target == o.target && points == o.points && drums == o.drums && strip == o.strip && low == o.low && high == o.high && pitch == o.pitch && speed == o.speed; }
 };
 
 // Наложение сэмплов на одной дорожке: один уходит, другой приходит.

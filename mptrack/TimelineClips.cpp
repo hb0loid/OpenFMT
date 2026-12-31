@@ -1133,6 +1133,7 @@ void CTimelineWnd::MergeClips()
 			for(const auto &row : part.drums)
 				if(std::find(m.part.drums.begin(), m.part.drums.end(), row) == m.part.drums.end())
 					m.part.drums.push_back(row);
+			m.part.strip.insert(m.part.strip.end(), part.strip.begin(), part.strip.end());
 			auto &ends = layers[clip.track];
 			size_t layer = 0;
 			while(layer < ends.size() && ends[layer] > clip.start)

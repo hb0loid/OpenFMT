@@ -215,6 +215,68 @@ void Part::CompleteDrums()
 }
 
 
+bool Part::IsHit(INSTRUMENTINDEX instr) const
+{
+	return std::any_of(strip.begin(), strip.end(), [instr](const DrumRow &row) { return row.instrument == instr && row.note != NOTE_NONE; });
+}
+
+
+void Part::CompleteStrip()
+{
+	if(strip.empty())
+		return;
+	std::vector<DrumRow> rows;
+	const auto add = [&](const DrumRow &row)
+	{
+		// Инструмент — либо сэмпл партии, либо удар.
+		if(row.instrument && (row.note == NOTE_NONE ? !IsHit(row.instrument) : row.note >= NOTE_MIN && row.note <= NOTE_MAX) && std::find(rows.begin(), rows.end(), row) == rows.end())
+			rows.push_back(row);
+	};
+	for(const DrumRow &row : strip)
+		add(row);
+	const auto own = static_cast<std::ptrdiff_t>(rows.size());
+	for(const Note &note : notes)
+		add({InstrumentOf(note), IsHit(note) ? note.note : static_cast<uint8>(NOTE_NONE)});
+	std::sort(rows.begin() + own, rows.end(), [](const DrumRow &a, const DrumRow &b) { return a.instrument != b.instrument ? a.instrument < b.instrument : a.note < b.note; });
+	// Один сэмпл выбирать не из чего.
+	if(rows.size() == 1 && rows[0].note == NOTE_NONE)
+		rows.clear();
+	strip = std::move(rows);
+}
+
+
+std::vector<DrumRow> Part::StripRows() const
+{
+	if(!strip.empty())
+		return strip;
+	std::vector<DrumRow> rows;
+	INSTRUMENTINDEX last = 0;
+	for(const Note &note : notes)
+	{
+		const DrumRow row{InstrumentOf(note), NOTE_NONE};
+		if(!row.instrument || row.instrument == last)
+			continue;
+		last = row.instrument;
+		if(std::find(rows.begin(), rows.end(), row) == rows.end())
+			rows.push_back(row);
+	}
+	if(rows.size() < 2)
+		return {};
+	std::sort(rows.begin(), rows.end(), [this](const DrumRow &a, const DrumRow &b) { return std::pair(a.instrument != instrument, a.instrument) < std::pair(b.instrument != instrument, b.instrument); });
+	return rows;
+}
+
+
+void Part::ReplaceInstrument(INSTRUMENTINDEX instr)
+{
+	const INSTRUMENTINDEX was = std::exchange(instrument, instr);
+	for(auto *rows : {&drums, &strip})
+		for(DrumRow &row : *rows)
+			if(was && row.instrument == was)
+				row.instrument = instr;
+}
+
+
 int Part::Previous(size_t index) const
 {
 	const INSTRUMENTINDEX instr = InstrumentOf(notes[index]);
@@ -1116,12 +1178,12 @@ void Data::RemapInstruments(const std::vector<INSTRUMENTINDEX> &newIndex)
 		for(Note &note : part.notes)
 			if(note.instrument < newIndex.size())
 				note.instrument = newIndex[note.instrument];
-		if(part.drums.empty())
-			continue;
-		for(DrumRow &row : part.drums)
-			if(row.instrument < newIndex.size())
-				row.instrument = newIndex[row.instrument];
+		for(auto *rows : {&part.drums, &part.strip})
+			for(DrumRow &row : *rows)
+				if(row.instrument < newIndex.size())
+					row.instrument = newIndex[row.instrument];
 		part.CompleteDrums();
+		part.CompleteStrip();
 	}
 }
 
@@ -1235,8 +1297,12 @@ void Data::Normalize()
 		std::sort(part.notes.begin(), part.notes.end(), [](const Note &a, const Note &b)
 			{ return a.start != b.start ? a.start < b.start : a.note < b.note; });
 		if(part.target.type != TargetType::Notes)
+		{
 			part.drums.clear();
+			part.strip.clear();
+		}
 		part.CompleteDrums();
+		part.CompleteStrip();
 		if(part.IsGraph())
 		{
 			const auto limit = [](float v, float low, float high, float standard) { return std::isfinite(v) ? std::clamp(v, low, high) : standard; };
@@ -1414,7 +1480,7 @@ void Write(std::ostream &f, const Data &data)
 		}
 		const bool bends = std::any_of(part.notes.begin(), part.notes.end(), [](const Note &n) { return !n.bend.empty(); });
 		const bool commands = std::any_of(part.notes.begin(), part.notes.end(), [](const Note &n) { return !n.commands.empty(); });
-		if(part.target.type != TargetType::Notes || bends || commands || !part.drums.empty())
+		if(part.target.type != TargetType::Notes || bends || commands || !part.drums.empty() || !part.strip.empty())
 		{
 			mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(part.target.type));
 			mpt::IO::WriteIntLE<uint16>(r, part.target.index);
@@ -1446,7 +1512,8 @@ void Write(std::ostream &f, const Data &data)
 				mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{b.curve}));
 			}
 		}
-		if(!part.drums.empty() || commands)
+		const bool strip = !part.strip.empty();
+		if(!part.drums.empty() || commands || strip)
 		{
 			mpt::IO::WriteIntLE<uint16>(r, static_cast<uint16>(std::min(part.drums.size(), MaxDrumRows)));
 			for(size_t i = 0; i < std::min(part.drums.size(), MaxDrumRows); i++)
@@ -1456,7 +1523,7 @@ void Write(std::ostream &f, const Data &data)
 			}
 		}
 		// Команды нот: сколько у каждой и сами команды.
-		if(commands)
+		if(commands || strip)
 		{
 			for(const Note &note : part.notes)
 			{
@@ -1468,6 +1535,17 @@ void Write(std::ostream &f, const Data &data)
 					mpt::IO::WriteIntLE<uint8>(r, note.commands[i].command);
 					mpt::IO::WriteIntLE<uint16>(r, note.commands[i].param);
 				}
+			}
+		}
+		// Строки под клавишами.
+		if(strip)
+		{
+			const size_t rows = std::min(part.strip.size(), MaxDrumRows);
+			mpt::IO::WriteIntLE<uint16>(r, static_cast<uint16>(rows));
+			for(size_t i = 0; i < rows; i++)
+			{
+				mpt::IO::WriteIntLE<uint16>(r, part.strip[i].instrument);
+				mpt::IO::WriteIntLE<uint8>(r, part.strip[i].note);
 			}
 		}
 		WriteRecord(f, r.str());
@@ -1683,6 +1761,15 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 					command.time = r.ReadInt32LE();
 					command.command = r.ReadUint8();
 					command.param = r.ReadUint16LE();
+				}
+			}
+			if(const uint16 rows = r.CanRead(2) ? r.ReadUint16LE() : uint16(0); rows && rows <= MaxDrumRows && r.CanRead(size_t(rows) * 3))
+			{
+				part.strip.resize(rows);
+				for(DrumRow &row : part.strip)
+				{
+					row.instrument = r.ReadUint16LE();
+					row.note = r.ReadUint8();
 				}
 			}
 		}

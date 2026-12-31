@@ -9,6 +9,8 @@
 - The piano roll is hidden by default, the tracks take the whole window. Double-click a segment to open it in the whole window, Esc goes back. To keep the editor under the tracks as before, drag their bottom edge up; dragged all the way down, it hides again. The choice is remembered.
 - Without the editor, the instrument list is to the right of the tracks. Its button hides it.
 - Right-click the button that shows the notes of other segments to choose their transparency.
+- Rows under the piano keys for a part played with several samples, such as open and muted guitar. All notes stay on one keyboard, and a click or a drag in a row makes its sample play the notes above. In a chord with selected notes only those change.
+- A row can also be a drum with its own hits: it does not appear on the keys and does not move when the notes are transposed. A right-click on the name of a row switches between the two. New rows are added with the last line or by dragging an instrument onto the notes.
 
 ### Instruments
 

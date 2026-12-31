@@ -613,6 +613,13 @@ CString CTimelineWnd::HintText() const
 		const CString text = Lang::Tr(_T("Click: add a note.  Right button: erase.  Ctrl+drag: select.  Shift+drag: copy.  Ctrl+right-click: menu."));
 		return Full() ? Lang::Tr(_T("Esc: back to the tracks.")) + _T("  ") + text : text;
 	}
+	if(OverStrip(m_mouse))
+	{
+		const int row = StripRowAt(m_mouse.y);
+		if(row < 0)
+			return _T("Add another sample to play these notes, or a drum with its own hits.");
+		return m_strip[row].note == NOTE_NONE ? _T("Click or drag under the notes: this sample plays them.  Right-click its name: menu.") : _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.");
+	}
 	if(Tracks().PtInRect(m_mouse))
 		return _T("Double-click a track: new segment.  Drag an instrument, a sample or an audio file onto a track.  Right-click: menu.");
 	return {};

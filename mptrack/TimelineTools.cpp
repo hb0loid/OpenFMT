@@ -280,8 +280,10 @@ void CTimelineWnd::AutoScroll()
 		break;
 	case Drag::NoteMove:
 	case Drag::NoteSelect:
-		upright = editor = true;
+		upright = !m_stripDrag;
+		editor = true;
 		break;
+	case Drag::StripPaint:
 	case Drag::NoteRight:
 	case Drag::PointMove:
 	case Drag::PointSelect:

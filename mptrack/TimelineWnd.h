@@ -42,7 +42,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointErase, PointSelect, PointDraw, BendDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Level, Pan };
 	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolPitchDraw, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan };
@@ -92,6 +92,10 @@ protected:
 	bool m_playing = false;
 	bool m_followNotes = true;  // редактор едет за курсором, пока его не прокрутили руками
 	int64 m_seekPass = 0, m_shownPass = 0;  // какой повтор партии открыт: пока тянут курсор и на линейке
+	std::vector<Timeline::DrumRow> m_strip;  // что показано под клавишами
+	Timeline::DrumRow m_stripRow;            // чем красят ноты
+	int m_stripScroll = 0;
+	bool m_stripDrag = false;                // взялись внутри строк
 	int m_hoverRow = -1;        // клавиша напротив мыши
 	int m_hoverTrack = -1;      // чей ползунок под мышью
 	CPoint m_mouse;
@@ -355,6 +359,24 @@ protected:
 	CRect NoteRuler() const;
 	CRect NoteArea() const;
 	CRect VolumeArea() const;
+	// Строки сэмплов и ударов под клавишами; последняя, для новой строки, всегда на виду.
+	CRect StripArea() const;
+	int StripHeight() const;
+	int StripRow() const { return S(18); }
+	int StripY(int row) const { return static_cast<int>(StripArea().top) + S(2) + row * StripRow() - m_stripScroll; }
+	bool StripPlus() const;
+	int StripScrollMax() const;
+	int StripRowAt(int y) const;  // -1 — не строка
+	bool OverStrip(CPoint point) const;  // вместе с названиями
+	void UpdateStrip();
+	bool IsHit(const Timeline::Note &note) const { return !IsDrums() && CurrentPart()->IsHit(note); }
+	void DrawStrip(CDC &dc);
+	void DrawStripRows(CDC &dc);
+	void PaintStrip(CPoint point);
+	void AddStrip(INSTRUMENTINDEX instrument, bool hits);
+	void StripAddMenu();
+	void StripMenu(CPoint point);
+	void PlayStripRow(int row);
 	int TrackHeight() const { return S(static_cast<int>(std::lround(m_trackHeight))); }
 	int KeyHeight() const { return S(static_cast<int>(std::lround(IsDrums() ? m_drumHeight : m_keyHeight))); }
 	bool Full() const { return m_full && CurrentPart(); }
@@ -364,7 +386,7 @@ protected:
 	bool PaletteAside() const { return m_palette && !HasEditor(); }  // без редактора список инструментов — справа от дорожек
 	void ClickFull();
 	bool HasRows() const { return IsNotes(); }  // есть ли в редакторе что прокручивать вверх и вниз
-	int KeysWidth() const { return S(IsDrums() ? 150 : 60); }
+	int KeysWidth() const { return S(IsDrums() ? 150 : IsNotes() ? 116 : 60); }
 	int HeaderWidth() const { return S(204); }
 	static double FaderPos(double value, bool pan);
 	static double FaderValue(double pos, bool pan);

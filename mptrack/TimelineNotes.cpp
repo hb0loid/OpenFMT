@@ -576,8 +576,8 @@ void CTimelineWnd::ClickPalette(CPoint point, bool twice)
 void CTimelineWnd::DropPalette(CPoint point)
 {
 	const CRect tracks = Tracks();
-	if(IsDrums() && m_paletteTab == 0 && point.x >= EditorLeft() && point.y >= NoteRuler().top)
-		return AddDrums(static_cast<INSTRUMENTINDEX>(m_dragItem));
+	if(IsNotes() && HasEditor() && m_paletteTab == 0 && point.x >= EditorLeft() && point.y >= NoteRuler().top)
+		return IsDrums() ? AddDrums(static_cast<INSTRUMENTINDEX>(m_dragItem)) : AddStrip(static_cast<INSTRUMENTINDEX>(m_dragItem), KitRows(static_cast<INSTRUMENTINDEX>(m_dragItem)).size() > 1);
 	if(!tracks.PtInRect(point))
 		return;
 	DropInstrument(TrackAt(point.y), point, m_dragItem, m_paletteTab == 1);
@@ -594,7 +594,7 @@ void CTimelineWnd::DropInstrument(int track, CPoint point, int item, bool sample
 		const uint16 index = Data().clips[clip].part;
 		if(Data().parts[index].target.type != Timeline::TargetType::Notes)
 			return;
-		Change([&](Timeline::Data &data) { data.parts[index].instrument = m_pen; });
+		Change([&](Timeline::Data &data) { data.parts[index].ReplaceInstrument(m_pen); });
 		SelectClip(clip);
 		return;
 	}
@@ -1188,6 +1188,8 @@ std::pair<int, int> CTimelineWnd::BendPointAt(CPoint point) const
 	for(int i = static_cast<int>(part->notes.size()) - 1; i >= 0; i--)
 	{
 		const auto &n = part->notes[i];
+		if(IsHit(n))
+			continue;
 		for(int k = static_cast<int>(n.bend.size()) - 1; k >= 0; k--)
 			if(std::abs(NoteX(static_cast<double>(n.start) + n.bend[k].time) - point.x) <= S(6) && std::abs(PitchY(n.note + n.bend[k].value) - point.y) <= S(6))
 				return {i, k};
@@ -1210,6 +1212,8 @@ int CTimelineWnd::BendNoteAt(CPoint point) const
 		const auto &n = part->notes[i];
 		if(n.start > time)
 			break;
+		if(IsHit(n))
+			continue;
 		if(time > static_cast<double>(n.start) + n.length)
 			continue;
 		const double d = std::abs(PitchOf(n, SlideFrom(*part, i), time - n.start) - pitch) + (NoteSelected(n) || m_notes.empty() ? 0 : 1000);
@@ -1346,7 +1350,7 @@ std::vector<Timeline::DrumRow> CTimelineWnd::KitRows(INSTRUMENTINDEX instrument)
 CString CTimelineWnd::DrumName(const Timeline::DrumRow &row) const
 {
 	const CSoundFile &sndFile = m_doc.GetSoundFile();
-	const auto &rows = CurrentPart()->drums;
+	const auto &rows = IsDrums() ? CurrentPart()->drums : m_strip;
 	const auto sample = [&](const Timeline::DrumRow &r) { return sndFile.GetNumInstruments() && r.instrument <= sndFile.GetNumInstruments() && sndFile.Instruments[r.instrument] ? sndFile.Instruments[r.instrument]->Keyboard[r.note - NOTE_MIN] : SAMPLEINDEX(0); };
 	const bool shared = std::any_of(rows.begin(), rows.end(), [&](const auto &r) { return r != row && r.instrument == row.instrument; });
 	if(!shared)
@@ -1554,9 +1558,10 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			if(pc == 0 || pc == 5)
 				dc.FillSolidRect(area.left, y + KeyHeight() - 1, area.Width(), 1, pc == 0 ? Bar : Line);
 		}
+		DrawStripRows(dc);
 		dc.FillSolidRect(lane, RGB(26, 28, 33));
 		dc.FillSolidRect(lane.left, lane.top, lane.Width(), 1, Bar);
-		DrawTimeGrid(dc, area, lane.bottom);
+		DrawTimeGrid(dc, CRect(area.left, area.top, area.right, lane.top), lane.bottom);
 		if(!IsLaneGraph() && (m_lane == Lane::Pan || m_lane == Lane::Fine))
 			dc.FillSolidRect(lane.left, lane.bottom - (lane.Height() - S(6)) / 2, lane.Width(), 1, Bar);
 	}
@@ -1578,7 +1583,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 				for(const auto &n : other.notes)
 				{
 					const double start = shift + static_cast<double>(loop) * other.length + n.start;
-					if(n.start >= other.length || start < from - n.length || start < c.start - current.start + current.offset || start >= to)
+					if(n.start >= other.length || other.IsHit(n) || start < from - n.length || start < c.start - current.start + current.offset || start >= to)
 						continue;
 					const int y = NoteY(n.note), x0 = NoteX(start), x1 = NoteX(std::min(start + n.length, to));
 					if(y + KeyHeight() > area.top && y < area.bottom)
@@ -1597,6 +1602,8 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		const bool named = KeyHeight() >= dc.GetTextExtent(_T("C")).cy;
 		for(const auto &note : part.notes)
 		{
+			if(IsHit(note))
+				continue;
 			const CRect r = NoteRect(note);
 			if(r.right < area.left || r.left > area.right)
 				continue;
@@ -1636,7 +1643,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		for(size_t i = 0; i < part.notes.size() && !IsDrums(); i++)
 		{
 			const auto &note = part.notes[i];
-			if(note.slide == Slide::None && note.bend.empty() && !note.vibrato && !note.fine)
+			if(IsHit(note) || (note.slide == Slide::None && note.bend.empty() && !note.vibrato && !note.fine))
 				continue;
 			const int x0 = NoteX(note.start), x1 = NoteX(static_cast<double>(note.start) + note.length);
 			if(x1 < area.left || x0 > area.right)
@@ -1673,6 +1680,8 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		{
 			for(const auto &note : part.notes)
 			{
+				if(IsHit(note))
+					continue;
 				const bool selected = NoteSelected(note);
 				for(const auto &b : note.bend)
 				{
@@ -1721,6 +1730,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	}
 	DrawScroll(dc, true);
 	DrawKeys(dc);
+	DrawStrip(dc);
 	// Что в полосе снизу: щелчок открывает список.
 	dc.FillSolidRect(CRect(left, lane.top, keys, lane.bottom), Panel);
 	const CRect name(left + S(2), lane.top + S(3), keys - S(2), lane.top + S(21));
@@ -2128,7 +2138,7 @@ bool CTimelineWnd::AddNote(int32 at, int32 length, const Held &key, bool live)
 	});
 	// Новая нота всегда на виду.
 	const CRect area = NoteArea();
-	if(const int row = RowOf(note), y = RowY(row); y < area.top || y + KeyHeight() > area.bottom)
+	if(const int row = RowOf(note), y = RowY(row); !IsHit(note) && (y < area.top || y + KeyHeight() > area.bottom))
 		m_noteScrollY = std::clamp(row * KeyHeight() - static_cast<int>(area.Height()) / 2, 0, MaxNoteScroll());
 	if(const int x = NoteX(note.start); x < area.left || x > area.right - S(40))
 		m_noteScrollX = std::max(0, m_noteScrollX + x - static_cast<int>(area.left) - static_cast<int>(area.Width()) / 4);
@@ -3450,9 +3460,14 @@ void CTimelineWnd::ShowFull(bool on)
 		if(IsNotes() && !IsDrums() && !CurrentPart()->notes.empty())
 		{
 			// Все ноты партии по высоте, если строки при этом не слишком мелкие или крупные.
-			const auto &notes = CurrentPart()->notes;
-			const auto [low, high] = std::minmax_element(notes.begin(), notes.end(), [](const auto &a, const auto &b) { return a.note < b.note; });
-			m_keyHeight = std::clamp(static_cast<double>(NoteArea().Height()) / (high->note - low->note + 7) / (S(100) / 100.0), 14.0, 22.0);
+			// Удары стоят отдельно, их высота не в счёт.
+			int low = NOTE_MAX, high = NOTE_MIN;
+			for(const auto &n : CurrentPart()->notes)
+				if(!IsHit(n))
+					low = std::min<int>(low, n.note), high = std::max<int>(high, n.note);
+			if(low > high)
+				low = high = NOTE_MIDDLEC;
+			m_keyHeight = std::clamp(static_cast<double>(NoteArea().Height()) / (high - low + 7) / (S(100) / 100.0), 14.0, 22.0);
 		}
 		ZoomToFit(true);
 		if(IsNotes())

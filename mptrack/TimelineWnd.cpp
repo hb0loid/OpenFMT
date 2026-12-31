@@ -393,7 +393,7 @@ CRect CTimelineWnd::InstrumentButton() const
 }
 CRect CTimelineWnd::NoteRuler() const { CRect r = EditorBar(); if(!HasEditor()) return r; r.top = r.bottom; r.bottom = r.top + S(20); r.left += KeysWidth(); return r; }
 CRect CTimelineWnd::VolumeArea() const { CRect r = Client(); if(!HasEditor()) return EditorBar(); r.left += EditorLeft() + KeysWidth(); r.top = std::max<int>(NoteRuler().bottom + S(40), r.bottom - S(m_laneHeight)); return r; }
-CRect CTimelineWnd::NoteArea() const { CRect r = NoteRuler(); r.top = r.bottom; r.bottom = VolumeArea().top; return r; }
+CRect CTimelineWnd::NoteArea() const { CRect r = NoteRuler(); r.top = r.bottom; r.bottom = VolumeArea().top - StripHeight(); return r; }
 
 int CTimelineWnd::BeatX(double beat) const { return static_cast<int>(std::clamp(std::floor(beat * m_pxPerBeat) + Ruler().left - m_scrollX, -1e8, 1e8)); }
 double CTimelineWnd::XBeat(int x) const { return (x - Ruler().left + m_scrollX) / m_pxPerBeat; }
@@ -441,7 +441,16 @@ CRect CTimelineWnd::ClipRect(const Timeline::Clip &clip) const
 
 CRect CTimelineWnd::NoteRect(const Timeline::Note &note) const
 {
-	const int left = NoteX(note.start), y = RowY(RowOf(note));
+	const int left = NoteX(note.start);
+	if(IsHit(note))
+	{
+		const auto it = std::find(m_strip.begin(), m_strip.end(), CurrentPart()->RowOf(note));
+		if(it == m_strip.end())
+			return {};
+		const int top = StripY(static_cast<int>(std::distance(m_strip.begin(), it)));
+		return CRect(left, top, std::max(left + 4, NoteX(static_cast<double>(note.start) + note.length)), top + StripRow());
+	}
+	const int y = RowY(RowOf(note));
 	return CRect(left, y, std::max(left + 4, NoteX(static_cast<double>(note.start) + note.length)), y + KeyHeight());
 }
 
@@ -471,10 +480,11 @@ int CTimelineWnd::ClipAt(CPoint point) const
 int CTimelineWnd::NoteAt(CPoint point) const
 {
 	const auto *part = CurrentPart();
-	if(!part || !NoteArea().PtInRect(point))
+	const bool strip = part && StripRowAt(point.y) >= 0 && StripArea().PtInRect(point);
+	if(!part || (!strip && !NoteArea().PtInRect(point)))
 		return -1;
 	for(int i = static_cast<int>(part->notes.size()) - 1; i >= 0; i--)
-		if(NoteRect(part->notes[i]).PtInRect(point))
+		if(IsHit(part->notes[i]) == strip && NoteRect(part->notes[i]).PtInRect(point))
 			return i;
 	return -1;
 }
@@ -515,6 +525,7 @@ void CTimelineWnd::StartDrag(Drag drag, CPoint point)
 	m_drag = drag;
 	m_stuck = -1;
 	m_dragFrom = m_dragTo = point;
+	m_stripDrag = StripArea().PtInRect(point) != FALSE;
 	m_before = Data();
 	m_clipsBefore = m_clips;
 	m_notesBefore = m_notes;
@@ -534,6 +545,7 @@ void CTimelineWnd::Live(const std::function<void(Timeline::Data &)> &fn)
 		CriticalSection cs;
 		m_doc.GetSoundFile().SwapTimeline(data);
 	}
+	UpdateStrip();
 	Redraw();
 }
 
@@ -772,6 +784,7 @@ void CTimelineWnd::FitEditor()
 
 void CTimelineWnd::ScrollToNotes()
 {
+	UpdateStrip();
 	if(IsDrums())
 	{
 		m_noteScrollY = 0;
@@ -780,18 +793,21 @@ void CTimelineWnd::ScrollToNotes()
 	const auto *part = CurrentPart();
 	int low = NOTE_MIDDLEC, high = NOTE_MIDDLEC;
 	const int height = NoteArea().Height();
-	if(part && !part->notes.empty())
+	std::vector<Timeline::Note> keys;
+	if(part)
+		std::copy_if(part->notes.begin(), part->notes.end(), std::back_inserter(keys), [&](const auto &n) { return !IsHit(n); });
+	if(!keys.empty())
 	{
-		const auto [a, b] = std::minmax_element(part->notes.begin(), part->notes.end(), [](const auto &x, const auto &y) { return x.note < y.note; });
+		const auto [a, b] = std::minmax_element(keys.begin(), keys.end(), [](const auto &x, const auto &y) { return x.note < y.note; });
 		low = a->note;
 		high = b->note;
 		// Все не помещаются: посередине могло бы не оказаться ни одной. Показываем строки, где нот больше всего,
 		// из тех, что видны в начале сегмента.
 		if(const int rows = std::max(1, height / KeyHeight() - 1); height > 0 && high - low >= rows)
 		{
-			const double until = std::max(static_cast<double>(part->notes.front().start) + 1, XNote(NoteArea().right));
+			const double until = std::max(static_cast<double>(keys.front().start) + 1, XNote(NoteArea().right));
 			std::vector<int> notes;
-			for(const auto &note : part->notes)
+			for(const auto &note : keys)
 				if(note.start < until)
 					notes.push_back(note.note);
 			std::sort(notes.begin(), notes.end());
@@ -823,7 +839,7 @@ CRect CTimelineWnd::AwayArrow(bool above, int *row) const
 	for(const auto &note : CurrentPart()->notes)
 	{
 		const int y = NoteY(note.note);
-		if(note.start >= to || static_cast<double>(note.start) + note.length <= from || (above ? y + KeyHeight() > area.top : y < area.bottom))
+		if(IsHit(note) || note.start >= to || static_cast<double>(note.start) + note.length <= from || (above ? y + KeyHeight() > area.top : y < area.bottom))
 			continue;
 		if(nearest < 0 || (above ? note.note < nearest : note.note > nearest))
 			nearest = note.note;
@@ -1167,13 +1183,6 @@ void CTimelineWnd::Stretch(double factor)
 
 void CTimelineWnd::SetInstrument(INSTRUMENTINDEX ins)
 {
-	const auto change = [ins](Timeline::Part &part)
-	{
-		const INSTRUMENTINDEX was = std::exchange(part.instrument, ins);
-		for(auto &row : part.drums)
-			if(row.instrument == was)
-				row.instrument = ins;
-	};
 	Change([&](Timeline::Data &data)
 	{
 		std::set<uint16> parts;
@@ -1187,7 +1196,7 @@ void CTimelineWnd::SetInstrument(INSTRUMENTINDEX ins)
 		if(m_current >= 0)
 			add(data.clips[m_current]);
 		for(uint16 part : parts)
-			change(data.parts[part]);
+			data.parts[part].ReplaceInstrument(ins);
 	});
 	m_pen = ins;
 }
@@ -1701,6 +1710,8 @@ void CTimelineWnd::OnPaint()
 		m_dirty = true;
 	}
 	m_dirty |= CurrentPart() && ShownPass() != m_shownPass;
+	if(m_dirty)
+		UpdateStrip();
 	if(m_dirty || m_scrolled)
 	{
 		auto *oldFont = m_layerDC.SelectObject(CMainFrame::GetGUIFont());
@@ -1772,7 +1783,7 @@ void CTimelineWnd::OnPaint()
 	{
 		CRect r(m_dragFrom, m_dragTo);
 		r.NormalizeRect();
-		r.IntersectRect(r, m_drag == Drag::ClipSelect ? tracks : m_drag == Drag::PointSelect ? (m_laneDrag ? VolumeArea() : GraphArea()) : NoteArea());
+		r.IntersectRect(r, m_drag == Drag::ClipSelect ? tracks : m_drag == Drag::PointSelect ? (m_laneDrag ? VolumeArea() : GraphArea()) : m_stripDrag ? StripArea() : NoteArea());
 		if(!r.IsRectEmpty())
 			Frame(mem, r, RGB(220, 220, 230));
 	}
@@ -2358,6 +2369,12 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		SetPitch(CurrentPart()->pitch + (delta > 0 ? 1 : -1));
 		return TRUE;
 	}
+	if(OverStrip(point) && StripScrollMax() > 0 && !(flags & (MK_CONTROL | MK_SHIFT)))
+	{
+		m_stripScroll = std::clamp(m_stripScroll - (delta > 0 ? 1 : -1) * StripRow(), 0, StripScrollMax());
+		Redraw();
+		return TRUE;
+	}
 	const bool rulers = Ruler().PtInRect(point) || Marks().PtInRect(point) || NoteRuler().PtInRect(point);
 	const auto place = editor ? Wheel::Place::Notes : Wheel::Place::Tracks;
 	auto action = Wheel::Get(place, flags);
@@ -2714,6 +2731,24 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		m_drawMode = !m_drawMode;
 		return Redraw();
 	}
+	const int stripRow = OverStrip(point) ? StripRowAt(point.y) : -1;
+	if(OverStrip(point) && point.x < area.left)
+	{
+		if(stripRow < 0)
+			return StripPlus() && point.y >= StripArea().bottom - StripRow() ? StripAddMenu() : void();
+		StartDrag(Drag::StripName, point);
+		PlayStripRow(stripRow);
+		return Redraw();
+	}
+	const bool hits = stripRow >= 0 && m_strip[stripRow].note != NOTE_NONE;
+	if(stripRow >= 0 && !hits)
+	{
+		if(!EnsureFormat())
+			return;
+		m_stripRow = m_strip[stripRow];
+		StartDrag(Drag::StripPaint, point);
+		return PaintStrip(point);
+	}
 	if(VolumeArea().PtInRect(point))
 	{
 		if(IsLaneGraph())
@@ -2721,7 +2756,7 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		StartDrag(Drag::Volume, point);
 		return OnMouseMove(flags, point);
 	}
-	if(!area.PtInRect(point))
+	if(!hits && !area.PtInRect(point))
 		return;
 	m_lanePoints.clear();
 	if(ctrl)
@@ -2730,7 +2765,7 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		StartDrag(Drag::NoteSelect, point);
 		return Redraw();
 	}
-	if(PitchMode() && m_pitchDraw)
+	if(PitchMode() && m_pitchDraw && !hits)
 	{
 		if(!EnsureFormat())
 			return;
@@ -2739,7 +2774,7 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		StartDrag(Drag::BendDraw, point);
 		return DrawBend(point);
 	}
-	if(PitchMode())
+	if(PitchMode() && !hits)
 	{
 		const auto [note, bend] = BendPointAt(point);
 		m_bendPoint = bend;
@@ -2771,11 +2806,14 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		const int32 snap = Snap();
 		note.start = std::max(0, static_cast<int32>(std::floor(XNote(point.x) / snap)) * snap);
 		note.length = m_newLength > 0 ? m_newLength : std::max(snap, Timeline::TicksPerBeat / 4);
-		SetRow(note, RowAt(point.y));
+		if(hits)
+			part->SetRow(note, m_strip[stripRow]);
+		else
+			SetRow(note, RowAt(point.y));
 		note.volume = m_newVolume;
-		note.slide = IsDrums() ? Timeline::Slide::None : m_newSlide;
+		note.slide = IsDrums() || hits ? Timeline::Slide::None : m_newSlide;
 		const INSTRUMENTINDEX pen = PenInstrument();
-		if(!IsDrums() && part->instrument && pen != part->instrument)
+		if(!IsDrums() && !hits && part->instrument && pen != part->instrument)
 			note.instrument = pen;
 		const uint16 p = Data().clips[m_current].part;
 		ClearSelection();
@@ -3067,7 +3105,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			ClearSelection();
 			if(const auto *part = CurrentPart())
 				for(const auto &note : part->notes)
-					if(CRect common; common.IntersectRect(box, NoteRect(note)))
+					if(CRect common; IsHit(note) == m_stripDrag && common.IntersectRect(box, NoteRect(note)))
 						m_notes.push_back(note);
 			Redraw();
 		}
@@ -3083,11 +3121,12 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			{
 				if(std::abs(point.x - m_dragFrom.x) >= S(3))
 					dx = Round(m_dragNote.start + moved, snap) - m_dragNote.start;
-				dy = RowAt(point.y) - RowOf(m_dragNote);
+				dy = m_stripDrag ? 0 : RowAt(point.y) - RowOf(m_dragNote);
 				for(const auto &n : m_notesBefore)
 				{
 					dx = std::max(dx, -n.start);
-					dy = std::clamp(dy, -RowOf(n), RowCount() - 1 - RowOf(n));
+					if(!IsHit(n))
+						dy = std::clamp(dy, -RowOf(n), RowCount() - 1 - RowOf(n));
 				}
 			} else
 			{
@@ -3097,7 +3136,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			for(auto n : m_notesBefore)
 			{
 				n.start += dx;
-				if(dy)
+				if(dy && !IsHit(n))
 					SetRow(n, RowOf(n) + dy);
 				n.length = std::max(n.length + dl, std::min(n.length, snap));
 				result.push_back(n);
@@ -3125,7 +3164,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			m_notes = std::move(result);
 			if(dl)
 				m_newLength = std::max(m_dragNote.length + dl, std::min(m_dragNote.length, snap));
-			if(m_drag == Drag::NoteMove)
+			if(m_drag == Drag::NoteMove && !m_stripDrag)
 				PreviewRow(RowOf(m_dragNote) + dy);
 		}
 		break;
@@ -3191,7 +3230,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		}
 		break;
 	case Drag::NoteErase:
-		if(const int index = NoteAt(point); index >= 0)
+		if(const int index = NoteAt(point); index >= 0 && IsHit(CurrentPart()->notes[index]) == m_stripDrag)
 		{
 			const auto note = CurrentPart()->notes[index];
 			CriticalSection cs;
@@ -3203,6 +3242,13 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		break;
 	case Drag::Volume:
 		DragLane(point);
+		break;
+	case Drag::StripPaint:
+		PaintStrip(point);
+		break;
+	case Drag::StripName:
+		if(const int row = StripRowAt(point.y); row >= 0)
+			PlayStripRow(row);
 		break;
 	case Drag::Keys:
 		PreviewRow(RowAt(point.y));
@@ -3386,11 +3432,12 @@ void CTimelineWnd::OnRButtonDown(UINT flags, CPoint point)
 		StartDrag(Drag::LaneReset, point);
 		return OnMouseMove(flags, point);
 	}
-	if(m_drag != Drag::None || !CurrentPart() || IsGraph() || IsAudio() || IsPattern() || !NoteArea().PtInRect(point))
+	const bool strip = OverStrip(point) && StripArea().PtInRect(point);
+	if(m_drag != Drag::None || !CurrentPart() || IsGraph() || IsAudio() || IsPattern() || (!strip && !NoteArea().PtInRect(point)))
 		return;
 	if(flags & MK_CONTROL)
 		return;
-	StartDrag(PitchMode() ? Drag::BendErase : Drag::NoteErase, point);
+	StartDrag(PitchMode() && !strip ? Drag::BendErase : Drag::NoteErase, point);
 	OnMouseMove(flags, point);
 }
 
@@ -3415,7 +3462,9 @@ void CTimelineWnd::OnRButtonUp(UINT, CPoint point)
 		return PaletteMenu(point);
 	if(const CRect area = NoteArea(); IsDrums() && point.x >= EditorLeft() && point.x < area.left && point.y >= area.top && point.y < std::min<int>(area.bottom, RowY(RowCount())))
 		return DrumMenu(point);
-	if(IsNotes() && NoteArea().PtInRect(point) && Key(VK_CONTROL))
+	if(OverStrip(point) && point.x < StripArea().left)
+		return StripRowAt(point.y) >= 0 ? StripMenu(point) : StripAddMenu();
+	if(IsNotes() && (NoteArea().PtInRect(point) || OverStrip(point)) && Key(VK_CONTROL))
 		return NoteMenu(point);
 	if(const int mark = MarkAt(point); mark >= 0)
 		return MarkMenu(mark, point);
@@ -4212,13 +4261,13 @@ bool CTimelineWnd::OnKey(UINT key)
 				dy *= 12;
 			int32 dx = key == VK_RIGHT ? Snap() : key == VK_LEFT ? -Snap() : 0;
 			for(const auto &n : m_notes)
-				if(RowOf(n) + dy < 0 || RowOf(n) + dy >= RowCount() || n.start + dx < 0)
+				if((!IsHit(n) && (RowOf(n) + dy < 0 || RowOf(n) + dy >= RowCount())) || n.start + dx < 0)
 					return true;
 			auto result = m_notes;
 			for(auto &n : result)
 			{
 				n.start += dx;
-				if(dy)
+				if(dy && !IsHit(n))
 					SetRow(n, RowOf(n) + dy);
 			}
 			const uint16 p = Data().clips[m_current].part;
@@ -5682,17 +5731,20 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 	Timeline::Data result = Data();
 	auto selected = m_notes;
 	bool fits = true;
-	const auto shift = [&](std::vector<Timeline::Note> &list, bool drums)
+	// Удары под клавишами остаются собой: мелодия едет без них.
+	const auto shift = [&](std::vector<Timeline::Note> &list, const Timeline::Part &part)
 	{
+		const bool drums = !part.drums.empty();
 		for(auto &note : list)
-			fits = note.Transpose(cents, drums) && fits;
+			if(drums || !part.IsHit(note))
+				fits = note.Transpose(cents, drums) && fits;
 	};
 	if(notes)
 	{
 		for(auto &note : result.parts[result.clips[m_current].part].notes)
-			if(NoteSelected(note))
+			if(NoteSelected(note) && !IsHit(note))
 				fits = note.Transpose(cents, IsDrums()) && fits;
-		shift(selected, IsDrums());
+		shift(selected, *CurrentPart());
 	} else
 	{
 		std::map<uint16, std::vector<size_t>> parts;
@@ -5735,8 +5787,7 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 				fits = fits && std::abs(part.pitch) <= 60.0f;
 				continue;
 			}
-			const bool drums = !part.drums.empty();
-			shift(part.notes, drums);
+			shift(part.notes, part);
 			// Строки барабанов едут вместе с нотами.
 			for(auto &row : part.drums)
 			{
@@ -5746,7 +5797,7 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 					row.note = note.note;
 			}
 			if(m_clips.count(m_current) && result.clips[m_current].part == own)
-				shift(selected, drums);
+				shift(selected, part);
 		}
 	}
 	if(!fits)
@@ -5768,7 +5819,7 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 	{
 		const auto &shown = notes ? m_notes : part->notes;
 		const CRect area = NoteArea();
-		if(!shown.empty() && std::none_of(shown.begin(), shown.end(), [&](const auto &n) { const int y = RowY(RowOf(n)); return y + KeyHeight() > area.top && y < area.bottom; }))
+		if(!shown.empty() && std::none_of(shown.begin(), shown.end(), [&](const auto &n) { if(IsHit(n)) return true; const int y = RowY(RowOf(n)); return y + KeyHeight() > area.top && y < area.bottom; }))
 			ScrollToNotes();
 	}
 	UpdateScrollBar();
