@@ -153,6 +153,7 @@ void CTimelineWnd::RulerMenu(CPoint point)
 		// Паттерны стоят по порядку песни и за сегментами не поедут.
 		menu.AppendMenu(MF_SEPARATOR);
 		menu.AppendMenu(MF_STRING | (loop.Exists() && Free() ? 0 : MF_GRAYED), 9, _T("&Cut Out the Loop Part"));
+		menu.AppendMenu(MF_STRING | (loop.Exists() && Free() ? 0 : MF_GRAYED), 11, _T("Re&peat the Loop Part"));
 		menu.AppendMenu(MF_STRING | (loop.Exists() && Free() ? 0 : MF_GRAYED), 10, _T("&Insert Empty Time There"));
 	}
 	menu.AppendMenu(MF_SEPARATOR);
@@ -177,6 +178,7 @@ void CTimelineWnd::RulerMenu(CPoint point)
 	case 8: AddMark(at, true); break;
 	case 9: CutTime(loop.from, loop.to); break;
 	case 10: InsertTime(loop.from, loop.to - loop.from); break;
+	case 11: RepeatPart(loop.from, loop.to); break;
 	}
 }
 
@@ -545,11 +547,31 @@ void CTimelineWnd::FinishRename(bool keep)
 void CTimelineWnd::MarkMenu(int index, CPoint point)
 {
 	const auto &markers = Data().markers;
-	const int32 from = markers[index].time, to = index + 1 < static_cast<int>(markers.size()) ? markers[index + 1].time : Round(m_songEnd * Beat, 1);
+	// Часть песни идёт от метки до следующей, последняя — до конца песни.
+	const int32 end = Round(m_songEnd * Beat, 1), from = markers[index].time;
+	const auto after = [&](int32 time)
+	{
+		for(const auto &marker : markers)
+			if(marker.time > time)
+				return marker.time;
+		return end;
+	};
+	int32 before = 0;
+	for(const auto &marker : markers)
+		if(marker.time < from)
+			before = marker.time;
+	const int32 to = after(from), next = to < end ? after(to) : to;
+	const bool whole = to > from && Free();  // паттерны стоят по порядку песни и за сегментами не поедут
 	CMenu menu;
 	menu.CreatePopupMenu();
 	menu.AppendMenu(MF_STRING, 1, _T("&Rename..."));
 	menu.AppendMenu(MF_STRING | (to > from ? 0 : MF_GRAYED), 2, _T("&Loop to the Next Marker"));
+	menu.AppendMenu(MF_STRING | (to > from ? 0 : MF_GRAYED), 5, _T("&Select This Part"));
+	menu.AppendMenu(MF_SEPARATOR);
+	menu.AppendMenu(MF_STRING | (whole ? 0 : MF_GRAYED), 6, _T("Re&peat This Part"));
+	menu.AppendMenu(MF_STRING | (whole && from > 0 ? 0 : MF_GRAYED), 7, _T("Move This Part &Earlier"));
+	menu.AppendMenu(MF_STRING | (whole && next > to ? 0 : MF_GRAYED), 8, _T("Move This Part La&ter"));
+	menu.AppendMenu(MF_STRING | (whole ? 0 : MF_GRAYED), 9, _T("&Cut Out This Part"));
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING, 3, _T("&Delete Marker"));
 	menu.AppendMenu(MF_STRING, 4, _T("Delete &All Markers"));
@@ -563,6 +585,11 @@ void CTimelineWnd::MarkMenu(int index, CPoint point)
 		break;
 	case 3: Change([&](Timeline::Data &data) { data.markers.erase(data.markers.begin() + index); }); break;
 	case 4: Change([&](Timeline::Data &data) { data.markers.clear(); }); break;
+	case 5: SelectPart(from, to); break;
+	case 6: RepeatPart(from, to); break;
+	case 7: SwapParts(before, from, to); break;
+	case 8: SwapParts(from, to, next); break;
+	case 9: CutTime(from, to); break;
 	}
 }
 

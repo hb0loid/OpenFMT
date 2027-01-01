@@ -265,6 +265,134 @@ void CTimelineWnd::DeleteAndClose()
 }
 
 
+// Разрезает в этих местах все дорожки; если сегментов стало бы слишком много, не меняет ничего.
+bool CTimelineWnd::CutAll(Timeline::Data &data, std::initializer_list<int32> times) const
+{
+	const auto was = data.clips;
+	for(const int32 at : times)
+	{
+		for(size_t i = 0, count = data.clips.size(); i < count; i++)
+		{
+			if(at <= data.clips[i].start || at >= data.clips[i].start + data.clips[i].length || CutClip(data, i, at))
+				continue;
+			data.clips = was;
+			return false;
+		}
+	}
+	return true;
+}
+
+
+// Ставит сразу за частью песни её копию, остальное отодвигается. Партии у копии общие с оригиналом.
+void CTimelineWnd::RepeatPart(int32 from, int32 to)
+{
+	const int32 length = to - from;
+	if(length <= 0 || !Free())
+		return;
+	m_clips.clear();
+	ClearSelection();
+	m_current = -1;
+	Change([&](Timeline::Data &data)
+	{
+		const Timeline::Data was = data;
+		if(!CutAll(data, {from, to}))
+			return;
+		const auto inside = [&](int32 time) { return time >= from && time < to; };
+		const size_t clips = data.clips.size(), markers = data.markers.size();
+		const auto copies = std::count_if(data.clips.begin(), data.clips.end(), [&](const auto &c) { return inside(c.start); });
+		const auto marks = std::count_if(data.markers.begin(), data.markers.end(), [&](const auto &m) { return inside(m.time); });
+		if(clips + copies > Timeline::MaxClips || markers + marks > Timeline::MaxMarkers)
+		{
+			data = was;
+			return;
+		}
+		for(size_t i = 0; i < clips; i++)
+		{
+			auto clip = data.clips[i];
+			if(clip.start >= to)
+				data.clips[i].start += length;
+			if(!inside(clip.start))
+				continue;
+			clip.start += length;
+			data.clips.push_back(std::move(clip));
+		}
+		data.Regroup(clips);
+		for(size_t i = 0; i < markers; i++)
+		{
+			auto marker = data.markers[i];
+			if(marker.time >= to)
+				data.markers[i].time += length;
+			if(!inside(marker.time))
+				continue;
+			marker.time += length;
+			data.markers.push_back(std::move(marker));
+		}
+		if(data.song.end >= to)
+			data.song.end += length;
+		if(data.song.loop >= to)
+			data.song.loop += length;
+	});
+	UpdateScrollBar();
+	Redraw();
+}
+
+
+// Меняет местами две соседние части песни.
+void CTimelineWnd::SwapParts(int32 from, int32 middle, int32 to)
+{
+	if(from >= middle || middle >= to || !Free())
+		return;
+	m_clips.clear();
+	ClearSelection();
+	m_current = -1;
+	const auto move = [&](int32 &time)
+	{
+		if(time >= from && time < middle)
+			time += to - middle;
+		else if(time >= middle && time < to)
+			time -= middle - from;
+	};
+	bool moved = false;
+	Change([&](Timeline::Data &data)
+	{
+		moved = CutAll(data, {from, middle, to});
+		if(!moved)
+			return;
+		// Начало песни без метки после перестановки слилось бы с соседней частью.
+		const auto marked = [&](int32 time) { return std::any_of(data.markers.begin(), data.markers.end(), [&](const auto &m) { return m.time == time; }); };
+		if(!marked(from) && data.markers.size() < Timeline::MaxMarkers)
+			data.markers.push_back({from, {}});
+		for(auto &clip : data.clips)
+			move(clip.start);
+		for(auto &marker : data.markers)
+			move(marker.time);
+		move(data.song.loop);
+	});
+	// Петля вокруг одной из частей едет вместе с ней.
+	auto loop = Loop();
+	if(const bool first = loop.from >= from && loop.to <= middle, second = loop.from >= middle && loop.to <= to; moved && loop.Exists() && (first || second))
+	{
+		const int32 shift = first ? to - middle : from - middle;
+		SetLoop(loop.from + shift, loop.to + shift, loop.on);
+	}
+	Redraw();
+}
+
+
+// Всё, что начинается в этой части песни.
+void CTimelineWnd::SelectPart(int32 from, int32 to)
+{
+	m_clips.clear();
+	ClearSelection();
+	for(size_t i = 0; i < Data().clips.size(); i++)
+		if(Data().clips[i].start >= from && Data().clips[i].start < to)
+			m_clips.insert(i);
+	if(!m_clips.empty())
+		m_current = static_cast<int>(*m_clips.begin());
+	Redraw();
+}
+
+
 // Вырезает время на всех дорожках: песня становится короче.
 void CTimelineWnd::CutTime(int32 from, int32 to)
 {
@@ -275,17 +403,8 @@ void CTimelineWnd::CutTime(int32 from, int32 to)
 	m_current = -1;
 	Change([&](Timeline::Data &data)
 	{
-		const Timeline::Data was = data;
-		for(const int32 at : {from, to})
-		{
-			for(size_t i = 0, count = data.clips.size(); i < count; i++)
-			{
-				if(at <= data.clips[i].start || at >= data.clips[i].start + data.clips[i].length || CutClip(data, i, at))
-					continue;
-				data = was;
-				return;
-			}
-		}
+		if(!CutAll(data, {from, to}))
+			return;
 		const auto inside = [&](int32 time) { return time >= from && time < to; };
 		const auto move = [&](int32 &time) { time = time >= to ? time - (to - from) : std::min(time, from); };
 		data.clips.erase(std::remove_if(data.clips.begin(), data.clips.end(), [&](const auto &c) { return inside(c.start); }), data.clips.end());
@@ -313,14 +432,8 @@ void CTimelineWnd::InsertTime(int32 from, int32 length)
 	m_current = -1;
 	Change([&](Timeline::Data &data)
 	{
-		const Timeline::Data was = data;
-		for(size_t i = 0, count = data.clips.size(); i < count; i++)
-		{
-			if(from <= data.clips[i].start || from >= data.clips[i].start + data.clips[i].length || CutClip(data, i, from))
-				continue;
-			data = was;
+		if(!CutAll(data, {from}))
 			return;
-		}
 		for(auto &clip : data.clips)
 			if(clip.start >= from)
 				clip.start += length;

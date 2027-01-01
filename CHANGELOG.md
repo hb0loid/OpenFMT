@@ -56,6 +56,7 @@
 - The wheel over a volume or pan fader of a track changes it without Ctrl.
 - The piano roll on the whole window shows the track of its segment in the toolbar: the list opens another track at the same place of the song, M and S mute and solo it. PgUp and PgDn go to the previous and next track, the middle button on a transparent note opens its segment.
 - M and S of tracks can be dragged over several tracks. Ctrl+click S leaves solo only on this track, again: on none.
+- Parts of the song: in songs without patterns, right-click a marker to repeat everything up to the next marker on all tracks, move it earlier or later, or cut it out. Markers go along, undo takes one step. “Repeat the Loop Part” in the menu of the ruler does the same with the loop.
 
 ### General
 

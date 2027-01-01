@@ -749,6 +749,11 @@ protected:
 	void DeleteAndClose();
 	void CutTime(int32 from, int32 to);
 	void InsertTime(int32 from, int32 length);
+	// Часть песни целиком, на всех дорожках вместе с метками.
+	bool CutAll(Timeline::Data &data, std::initializer_list<int32> times) const;
+	void RepeatPart(int32 from, int32 to);
+	void SwapParts(int32 from, int32 middle, int32 to);
+	void SelectPart(int32 from, int32 to);
 	void MuteClips();
 	// Полоса паттернов (TimelineOrder.cpp)
 	OrderState OrderNow() const;
