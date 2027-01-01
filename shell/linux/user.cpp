@@ -448,6 +448,14 @@ INT WINAPI GetClipboardFormatNameW(UINT format, LPWSTR out, INT size)
 	return lstrlenW(out);
 }
 
+DWORD WINAPI GetClipboardSequenceNumber(void)
+{
+	static DWORD sequence = 1;
+	// Envelope points stay in the editor until the regular clipboard changes.
+	[[maybe_unused]] static const auto connection = QObject::connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, [] { ++sequence; });
+	return sequence;
+}
+
 BOOL WINAPI OpenClipboard(HWND)
 {
 	Clear(taken);
