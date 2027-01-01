@@ -52,7 +52,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackFlag, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom, PartEnd, BendMove, BendSelect, Bars, BarsReset };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackFlag, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom, TrackHeight, PartEnd, BendMove, BendSelect, Bars, BarsReset };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Level, Pan };
 	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan, ToolScale, ToolTrack, ToolMute, ToolSolo };
@@ -90,6 +90,7 @@ protected:
 	int m_scrollX = 0, m_scrollY = 0, m_noteScrollX = 0, m_noteScrollY = -1;
 	bool m_editor = false;     // редактор под дорожками; закрыт — только во всё окно
 	int m_split = -1;          // высота верхней части
+	int m_mouseMark = -1, m_mouseEditor = 0;
 	double m_trackHeight = 50, m_keyHeight = 14, m_drumHeight = 20;  // до масштаба экрана
 	int32 m_snap = 0;          // тики; 0 — строка паттерна, 1 — свободно
 	bool m_magnet = true;      // края сегментов, метки и курсор притягивают
@@ -382,10 +383,17 @@ protected:
 	static int32 Round(double ticks, int32 step);
 	double BeatsPerBar() const;
 	int TrackCount() const;
-	int TrackRows() const;
-	int TrackRow(int track) const;
+	// Высота дорожки и её верх от начала списка, в точках; дорожки свёрнутых папок места не занимают.
+	int TrackHeight(int track) const { return TrackHeight(track, Data()); }
+	int TrackHeight(int track, const Timeline::Data &data) const;
+	int TrackTop(int track) const;
+	int TracksHeight() const { return TrackTop(TrackCount()); }
+	int TrackAt(int y, const Timeline::Data &data) const;
+	int TrackEdgeAt(CPoint point) const;
+	void SetTrackHeight(int track, double percent);
+	void MarkMouse(CPoint point);
+	afx_msg void OnMouseLeave();
 	int TrackAt(int y) const;
-	static int RowTrack(int row, const Timeline::Data &data);
 	CString InstrumentName(INSTRUMENTINDEX ins) const;
 	CString InstrumentKind(INSTRUMENTINDEX ins) const;
 	static CString InstrumentKind(const CSoundFile &sndFile, INSTRUMENTINDEX ins);

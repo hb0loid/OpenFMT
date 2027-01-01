@@ -78,6 +78,7 @@ BEGIN_MESSAGE_MAP(CTimelineWnd, CWnd)
 	ON_WM_MBUTTONDOWN()
 	ON_WM_MBUTTONUP()
 	ON_WM_MOUSEMOVE()
+	ON_WM_MOUSELEAVE()
 	ON_WM_CAPTURECHANGED()
 	ON_WM_SETCURSOR()
 	ON_WM_DROPFILES()
@@ -249,31 +250,71 @@ double CTimelineWnd::BeatsPerBar() const
 }
 
 
-// Строка дорожки на экране: дорожки свёрнутых папок места не занимают.
-int CTimelineWnd::TrackRow(int track) const
+int CTimelineWnd::TrackHeight(int track, const Timeline::Data &data) const
 {
-	int row = track;
-	for(int t = 0; t < std::min(track, static_cast<int>(Data().tracks.size())); t++)
-		row -= Data().IsHidden(t) ? 1 : 0;
-	return row;
+	if(track < 0 || track >= static_cast<int>(data.tracks.size()) || data.tracks[track].height == 100)
+		return TrackHeight();
+	return S(static_cast<int>(std::lround(std::clamp(m_trackHeight * data.tracks[track].height / 100.0, 22.0, 300.0))));
 }
 
 
-int CTimelineWnd::RowTrack(int row, const Timeline::Data &data)
+int CTimelineWnd::TrackTop(int track) const
 {
-	for(int track = 0; track < static_cast<int>(data.tracks.size()); track++)
+	const auto &data = Data();
+	const int listed = std::min(track, static_cast<int>(data.tracks.size()));
+	int top = (track - listed) * TrackHeight();
+	for(int t = 0; t < listed; t++)
+		top += data.IsHidden(t) ? 0 : TrackHeight(t, data);
+	return top;
+}
+
+
+int CTimelineWnd::TrackAt(int y, const Timeline::Data &data) const
+{
+	int rest = y - Tracks().top + m_scrollY;
+	if(rest < 0)
+		return -1;
+	const int listed = static_cast<int>(data.tracks.size());
+	for(int t = 0; t < listed; t++)
 	{
-		if(data.IsHidden(track))
-			row++;
-		if(row <= track)
-			break;
+		if(data.IsHidden(t))
+			continue;
+		rest -= TrackHeight(t, data);
+		if(rest < 0)
+			return t;
 	}
-	return row;
+	return listed + rest / TrackHeight();
 }
 
 
-int CTimelineWnd::TrackAt(int y) const { return RowTrack(static_cast<int>(std::floor((y - Tracks().top + m_scrollY) / static_cast<double>(TrackHeight()))), Data()); }
-int CTimelineWnd::TrackRows() const { return TrackRow(TrackCount()); }
+int CTimelineWnd::TrackAt(int y) const { return TrackAt(y, Data()); }
+
+
+// Дорожка, за нижний край которой можно взяться в столбце имён.
+int CTimelineWnd::TrackEdgeAt(CPoint point) const
+{
+	const CRect tracks = Tracks();
+	if(point.x < 0 || point.x >= tracks.left || point.y < tracks.top || point.y >= tracks.bottom)
+		return -1;
+	const int track = TrackAt(point.y - S(3));
+	if(track < 0 || track >= static_cast<int>(Data().tracks.size()))
+		return -1;
+	return std::abs(static_cast<int>(point.y) - (static_cast<int>(tracks.top) + TrackTop(track) + TrackHeight(track) - m_scrollY)) <= S(2) ? track : -1;
+}
+
+
+// Это вид, а не правка: в отмену не попадает, но сохраняется с песней.
+void CTimelineWnd::SetTrackHeight(int track, double percent)
+{
+	if(track < 0 || track >= static_cast<int>(Data().tracks.size()))
+		return;
+	const uint16 height = static_cast<uint16>(std::clamp<long>(std::lround(percent), Timeline::MinTrackHeight, Timeline::MaxTrackHeight));
+	{
+		CriticalSection cs;
+		m_doc.GetSoundFile().m_timeline.tracks[track].height = height;
+	}
+	ClampScroll();
+}
 
 
 int CTimelineWnd::TrackCount() const { return std::min(std::max(static_cast<int>(Data().tracks.size()) + 1, 4), static_cast<int>(Timeline::MaxTracks)); }
@@ -449,9 +490,9 @@ CRect CTimelineWnd::ClipRect(const Timeline::Clip &clip) const
 {
 	if(Data().IsHidden(clip.track))
 		return {};
-	const int y = Tracks().top + TrackRow(clip.track) * TrackHeight() - m_scrollY + static_cast<int>(std::lround(Rise(&clip) * TrackHeight()));
+	const int y = Tracks().top + TrackTop(clip.track) - m_scrollY + static_cast<int>(std::lround(Rise(&clip) * TrackHeight()));
 	const int left = BeatX(clip.start / Beat);
-	return CRect(left, y + 1, std::max(left + 3, BeatX((static_cast<double>(clip.start) + clip.length) / Beat)), y + TrackHeight() - 1);
+	return CRect(left, y + 1, std::max(left + 3, BeatX((static_cast<double>(clip.start) + clip.length) / Beat)), y + TrackHeight(clip.track) - 1);
 }
 
 
@@ -690,6 +731,7 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 			{
 				track.plugin = same->plugin;
 				track.folded = same->folded;
+				track.height = same->height;
 			} else if(track.plugin && !plugins[track.plugin - 1].IsValidPlugin())
 			{
 				track.plugin = 0;
@@ -2065,6 +2107,11 @@ void CTimelineWnd::OnPaint()
 	if(m_cursor >= 0)
 		cursorLine(m_cursor, RGB(255, 255, 255));
 
+	if(const CRect r = m_mouseEditor ? NoteRuler() : ruler; m_mouseMark >= 0 && r.Height() > 0)
+	{
+		for(int i = 0; i < S(5); i++)
+			mem.FillSolidRect(m_mouseMark - i, r.bottom - S(5) + i, 2 * i + 1, 1, Accent);
+	}
 	DrawNoteCursor(mem);
 	if(m_drag != Drag::None && m_stuck >= 0)
 		if(const int x = BeatX(m_stuck / Beat); x >= tracks.left && x < tracks.right)
@@ -2255,12 +2302,14 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 		shade(tracks.top, tracks.bottom, false);
 		for(int t = 0; t < TrackCount(); t++)
 			if(TrackSelected(t) && !data.IsHidden(t))
-				shade(tracks.top + TrackRow(t) * TrackHeight() - m_scrollY, tracks.top + (TrackRow(t) + 1) * TrackHeight() - m_scrollY, true);
-		for(int t = 0; t < TrackRows(); t++)
+				shade(tracks.top + TrackTop(t) - m_scrollY, tracks.top + TrackTop(t) + TrackHeight(t) - m_scrollY, true);
+		for(int t = 0, y = tracks.top - m_scrollY; t < TrackCount(); t++)
 		{
-			const int y = tracks.top + t * TrackHeight() - m_scrollY;
-			if(y >= tracks.top && y < tracks.bottom)
-				dc.FillSolidRect(tracks.left, y + TrackHeight() - 1, tracks.Width(), 1, Line);
+			if(data.IsHidden(t))
+				continue;
+			y += TrackHeight(t);
+			if(y > tracks.top && y <= tracks.bottom)
+				dc.FillSolidRect(tracks.left, y - 1, tracks.Width(), 1, Line);
 		}
 		const double row = 1.0 / std::max(sndFile.m_nDefaultRowsPerBeat, ROWINDEX(1)), step = m_snap > 1 ? m_snap / Beat : row;
 		if(step < 1 && step * m_pxPerBeat >= S(12))
@@ -2349,7 +2398,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 			if(!data.IsHidden(c.track))
 				continue;
 			const int folder = data.Folder(c.track), count = static_cast<int>(data.GroupEnd(folder)) - folder - 1, index = c.track - folder - 1;
-			const int top = tracks.top + TrackRow(folder) * TrackHeight() - m_scrollY + S(3), all = TrackHeight() - S(6);
+			const int top = tracks.top + TrackTop(folder) - m_scrollY + S(3), all = TrackHeight(folder) - S(6);
 			const int y = top + index * all / count, height = std::max(all / count - 1, 1);
 			CRect r(BeatX(c.start / Beat), y, BeatX((static_cast<double>(c.start) + c.length) / Beat), y + height);
 			if(r.IntersectRect(r, tracks))
@@ -2798,7 +2847,7 @@ void CTimelineWnd::ClampScroll()
 
 void CTimelineWnd::ClampView()
 {
-	m_scrollY = std::clamp(m_scrollY, 0, std::max(0, TrackRows() * TrackHeight() - static_cast<int>(Tracks().Height())));
+	m_scrollY = std::clamp(m_scrollY, 0, std::max(0, TracksHeight() - static_cast<int>(Tracks().Height())));
 	m_noteScrollY = std::clamp(m_noteScrollY, 0, MaxNoteScroll());
 	PlaceEffects();
 	UpdateScrollBar();
@@ -2890,7 +2939,7 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		// Мимо ползунка — он встаёт под мышь.
 		if(const CRect thumb = ScrollThumb(notes), rail = ScrollRail(notes); !thumb.PtInRect(point))
 		{
-			const int all = notes ? MaxNoteScroll() : TrackRows() * TrackHeight() - rail.Height();
+			const int all = notes ? MaxNoteScroll() : TracksHeight() - rail.Height();
 			scroll = MulDiv(point.y - rail.top - thumb.Height() / 2, all, std::max<int>(1, rail.Height() - thumb.Height()));
 			ClampScroll();
 		}
@@ -2907,6 +2956,13 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		return MuteBlocks(AllBlocks());
 	m_orders.clear();
 	const CRect tracks = Tracks();
+	if(const int edge = TrackEdgeAt(point); edge >= 0)
+	{
+		CloseEffects();
+		m_dragFromTrack = edge;
+		m_panY = TrackHeight(edge);
+		return StartDrag(Drag::TrackHeight, point);
+	}
 	if(int track; point.y >= tracks.top && point.y < tracks.bottom && point.x < tracks.left)
 	{
 		const TrackPart part = TrackHit(point, track);
@@ -3218,6 +3274,41 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 }
 
 
+// Чёрточка на линейке там, где мышь.
+void CTimelineWnd::MarkMouse(CPoint point)
+{
+	const CRect ruler = Ruler(), notes = NoteRuler();
+	int x = -1, editor = 0;
+	if(!Full() && point.x >= ruler.left && point.x < ruler.right && point.y >= ruler.top && point.y < Tracks().bottom)
+		x = point.x;
+	else if(CurrentPart() && point.x >= notes.left && point.x < notes.right && point.y >= notes.top && point.y < Client().bottom)
+		x = point.x, editor = 1;
+	if(x == m_mouseMark && editor == m_mouseEditor)
+		return;
+	for(int i = 0; i < 2; i++)
+	{
+		const CRect &r = m_mouseEditor ? notes : ruler;
+		if(m_mouseMark >= 0)
+			InvalidateRect(CRect(m_mouseMark - S(5), r.top, m_mouseMark + S(5) + 1, r.bottom), FALSE);
+		m_mouseMark = x;
+		m_mouseEditor = editor;
+	}
+	if(x >= 0)
+	{
+		TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, m_hWnd, 0};
+		::TrackMouseEvent(&track);
+	}
+}
+
+
+void CTimelineWnd::OnMouseLeave()
+{
+	if(m_drag == Drag::None)
+		MarkMouse(CPoint(-1, -1));
+	CWnd::OnMouseLeave();
+}
+
+
 void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 {
 	if(const CRect area = NoteArea(); true)
@@ -3226,6 +3317,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		if(std::exchange(m_hoverRow, row) != row)
 			InvalidateRect(CRect(EditorLeft(), area.top, area.left, area.bottom), FALSE);
 	}
+	MarkMouse(point);
 	m_mouse = point;
 	if(m_drag == Drag::None)
 	{
@@ -3255,7 +3347,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 	{
 	case Drag::Pan:
 		m_scrollX = m_panX - (point.x - m_dragFrom.x);
-		m_scrollY = std::clamp(m_panY - static_cast<int>(point.y - m_dragFrom.y), 0, std::max(0, TrackRows() * TrackHeight() - static_cast<int>(Tracks().Height())));
+		m_scrollY = std::clamp(m_panY - static_cast<int>(point.y - m_dragFrom.y), 0, std::max(0, TracksHeight() - static_cast<int>(Tracks().Height())));
 		PlaceEffects();
 		UpdateScrollBar();
 		Redraw();
@@ -3273,6 +3365,9 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		break;
 	case Drag::Zoom:
 		DragZoom(point);
+		break;
+	case Drag::TrackHeight:
+		SetTrackHeight(m_dragFromTrack, 100.0 * std::max<int>(m_panY + point.y - m_dragFrom.y, 1) / TrackHeight());
 		break;
 	case Drag::Split:
 		// У самого низа редактор прячется, оттуда же его вытягивают обратно.
@@ -3731,6 +3826,8 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 		return FinishLane(drag);
 	if(drag == Drag::Bars)
 		return FinishBars();
+	if(drag == Drag::TrackHeight)
+		return m_doc.SetModified();
 	if(drag == Drag::Split)
 		TrackerSettings::Instance().timelineEditor = m_editor;
 	if(drag == Drag::LaneSplit)
@@ -3830,6 +3927,11 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 		return;
 	if(ScrollRail(false).PtInRect(point) || ScrollRail(true).PtInRect(point))
 		return OnLButtonDown(flags, point);
+	if(const int edge = TrackEdgeAt(point); edge >= 0)
+	{
+		SetTrackHeight(edge, 100);
+		return m_doc.SetModified();
+	}
 	int row;
 	if(const TrackPart part = TrackHit(point, row); part == TrackPart::Name)
 		return RenameTrack(row);
@@ -4020,6 +4122,9 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 	} else if(ScrollRail(false).PtInRect(point) || ScrollRail(true).PtInRect(point))
 	{
 		cursor = IDC_ARROW;
+	} else if(m_drag == Drag::TrackHeight || (m_drag == Drag::None && TrackEdgeAt(point) >= 0))
+	{
+		cursor = IDC_SIZENS;
 	} else if(MarkAt(point) >= 0)
 	{
 		cursor = IDC_HAND;
@@ -4330,7 +4435,7 @@ void CTimelineWnd::PlaceEffects()
 		m_effectsNote = _T("Not through these effects: ") + before + _T(". Click to fix the order.");
 	else if(!shared.IsEmpty())
 		m_effectsNote = _T("Also plays on other tracks, not through these effects: ") + shared;
-	const int width = S(320), y = Tracks().top + TrackRow(m_effectsTrack) * TrackHeight() - m_scrollY;
+	const int width = S(320), y = Tracks().top + TrackTop(m_effectsTrack) - m_scrollY;
 	const int height = m_effects.FittedHeight(), all = height + (m_effectsNote.IsEmpty() ? 0 : S(36));
 	const int top = std::max(static_cast<int>(Ruler().top), std::min(y, static_cast<int>(Client().bottom) - all));
 	m_effects.SetWindowPos(&CWnd::wndTop, HeaderWidth() + S(2), top, width, height, SWP_NOACTIVATE);
@@ -4450,8 +4555,10 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 	folders.AppendMenu(MF_STRING | (nested ? 0 : MF_GRAYED), 13, _T("&Take out of the Folder"));
 	folders.AppendMenu(MF_SEPARATOR);
 	folders.AppendMenu(MF_STRING | (folder ? 0 : MF_GRAYED) | (folder && Data().tracks[track].folded ? MF_CHECKED : 0), 14, _T("&Collapse"));
+	const bool sized = exists && Data().tracks[track].height != 100;
 	folders.AppendMenu(MF_STRING | (folder ? 0 : MF_GRAYED), 15, _T("&Ungroup"));
 	menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(folders.m_hMenu), _T("Fold&er"));
+	menu.AppendMenu(MF_STRING | (sized ? 0 : MF_GRAYED), 16, _T("&Default Height"));
 	menu.AppendMenu(MF_STRING | (exists && Data().tracks.size() < Timeline::MaxTracks ? 0 : MF_GRAYED), 10, _T("D&uplicate Track"));
 	menu.AppendMenu(MF_STRING | (exists ? 0 : MF_GRAYED), 4, _T("&Delete Track"));
 	const CPoint at = ScreenPos(point);
@@ -4499,6 +4606,7 @@ void CTimelineWnd::TrackMenu(int track, CPoint point)
 	case 3: RenameTrack(track); break;
 	case 10: DuplicateTrack(track); break;
 	case 14: FoldTrack(track); break;
+	case 16: SetTrackHeight(track, 100); m_doc.SetModified(); break;
 	case 11:
 	case 12:
 	case 13:

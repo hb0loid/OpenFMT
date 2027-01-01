@@ -14,6 +14,9 @@
 
 ### Timeline
 
+- Every track can have its own height: drag the bottom edge of its name. A double-click there, or “Default Height” in the track menu, makes it like the others again. Zooming the height still changes all tracks together, and the song remembers the heights.
+- “Arpeggio Up”, “Down” and “Up and Down” in the “Change” menu of the notes play the notes of a selected chord one after another, one grid step each.
+- A small mark on the ruler shows the place of the mouse over the tracks and in the piano roll.
 - Notes you hear while editing in the piano roll have the volume of the note and the volume, panning and effects of its track. They used to sound at full volume.
 - When you last worked in the timeline, playback started from the Samples, Instruments or General tab begins at the timeline cursor, not at the place left in the pattern editor.
 - The ruler is a separate lighter strip with beat and grid marks and brighter bar numbers, over the tracks and in the piano roll.

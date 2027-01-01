@@ -1898,12 +1898,14 @@ void Write(std::ostream &f, const Data &data)
 		mpt::IO::WriteIntLE<uint8>(r, (track.mute ? 1 : 0) | (track.solo ? 2 : 0) | (track.nested ? 4 : 0) | (track.folded ? 8 : 0));
 		WriteText(r, track.name);
 		mpt::IO::WriteIntLE<uint16>(r, track.plugin);
-		if(track.volume != 1.0f || track.pan != 0.0f || track.color)
+		if(track.volume != 1.0f || track.pan != 0.0f || track.color || track.height != 100)
 		{
 			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{track.volume}));
 			mpt::IO::WriteRaw(r, mpt::as_raw_memory(IEEE754binary32LE{track.pan}));
-			if(track.color)
+			if(track.color || track.height != 100)
 				mpt::IO::WriteIntLE<uint32>(r, track.color);
+			if(track.height != 100)
+				mpt::IO::WriteIntLE<uint16>(r, track.height);
 		}
 		WriteRecord(f, r.str());
 	}
@@ -2149,6 +2151,8 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 			track.volume = r.ReadFloatLE();
 			track.pan = r.ReadFloatLE();
 			track.color = r.CanRead(4) ? r.ReadUint32LE() & 0x01FFFFFF : 0;
+			if(r.CanRead(2))
+				track.height = std::clamp(r.ReadUint16LE(), MinTrackHeight, MaxTrackHeight);
 		}
 		data.tracks.push_back(std::move(track));
 	}

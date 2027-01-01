@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <iterator>
 #include <cmath>
+#include <map>
 #include <random>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -848,11 +849,63 @@ void CTimelineWnd::AppendNoteTools(CMenu &menu)
 	change.AppendMenu(MF_STRING, 26, _T("Split into &2"));
 	change.AppendMenu(MF_STRING, 27, _T("Split into &3"));
 	change.AppendMenu(MF_STRING, 28, _T("Split into &4"));
+	change.AppendMenu(MF_SEPARATOR);
+	// Из аккорда — его ноты по очереди, по шагу сетки.
+	const UINT chord = !IsDrums() && std::any_of(m_notes.begin(), m_notes.end(), [&](const auto &n) { return std::any_of(m_notes.begin(), m_notes.end(), [&](const auto &o) { return o.start == n.start && o.note > n.note; }); }) ? 0 : MF_GRAYED;
+	change.AppendMenu(MF_STRING | chord, 34, _T("Arpeggio Up"));
+	change.AppendMenu(MF_STRING | chord, 35, _T("Arpeggio Down"));
+	change.AppendMenu(MF_STRING | chord, 36, _T("Arpeggio Up and Down"));
+	change.AppendMenu(MF_SEPARATOR);
 	const UINT shifts = std::any_of(m_notes.begin(), m_notes.end(), [](const auto &n) { return n.HasShifts(); }) ? 0 : MF_GRAYED;
 	change.AppendMenu(MF_STRING | shifts, 29, _T("Split at &Volume Changes"));
 	change.AppendMenu(MF_STRING | shifts, 30, _T("&Clear Volume and Pan Changes"));
 	menu.AppendMenu(MF_POPUP | (IsDrums() ? MF_GRAYED : some), reinterpret_cast<UINT_PTR>(chords.Detach()), _T("Add C&hord"));
 	menu.AppendMenu(MF_POPUP | some, reinterpret_cast<UINT_PTR>(change.Detach()), _T("Ch&ange"));
+}
+
+
+// Одновременные ноты играют по очереди до конца самой длинной. way: 0 — вверх, 1 — вниз, 2 — туда и обратно.
+static std::vector<Timeline::Note> Arpeggio(const std::vector<Timeline::Note> &notes, int32 step, int way)
+{
+	std::map<int32, std::vector<Timeline::Note>> chords;
+	for(const auto &n : notes)
+		chords[n.start].push_back(n);
+	std::vector<Timeline::Note> result;
+	for(auto &[start, chord] : chords)
+	{
+		if(chord.size() < 2)
+		{
+			result.push_back(chord.front());
+			continue;
+		}
+		std::sort(chord.begin(), chord.end(), [](const auto &a, const auto &b) { return a.note < b.note; });
+		int32 length = 0;
+		for(const auto &n : chord)
+			length = std::max(length, n.length);
+		const int count = static_cast<int>(chord.size()), cycle = way == 2 ? 2 * count - 2 : count;
+		if(length < count)
+		{
+			result.insert(result.end(), chord.begin(), chord.end());
+			continue;
+		}
+		// Короткому аккорду шаг сетки велик: тогда он делится поровну, и каждая нота успевает прозвучать.
+		const bool tight = static_cast<int64>(step) * count > length;
+		const int32 steps = std::min(tight ? count : (length + step - 1) / step, int32(4000));
+		for(int32 i = 0; i < steps; i++)
+		{
+			const int32 at = tight ? static_cast<int32>(static_cast<int64>(length) * i / count) : i * step;
+			const int32 end = tight ? static_cast<int32>(static_cast<int64>(length) * (i + 1) / count) : std::min(at + step, length);
+			const int place = i % cycle;
+			const auto &n = chord[way == 1 ? count - 1 - place : place < count ? place : cycle - place];
+			auto piece = n.Piece(0, std::min(end - at, n.length));
+			piece.start = start + at;
+			piece.length = end - at;
+			if(at > 0)
+				piece.slide = Timeline::Slide::None;
+			result.push_back(std::move(piece));
+		}
+	}
+	return result;
 }
 
 
@@ -979,6 +1032,13 @@ void CTimelineWnd::NoteTool(int command)
 			}
 			result = std::move(pieces);
 		}
+		break;
+	case 34:
+	case 35:
+	case 36:
+		if(IsDrums())
+			return;
+		result = Arpeggio(m_notes, snap, command - 34);
 		break;
 	case 30:
 		for(auto &n : result)

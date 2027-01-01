@@ -817,7 +817,7 @@ CRect CTimelineWnd::TrackRect(int track, TrackPart part) const
 {
 	if(Data().IsHidden(track))
 		return {};
-	const int all = TrackHeight(), y = Tracks().top + TrackRow(track) * all - m_scrollY, right = HeaderWidth();
+	const int all = TrackHeight(track), y = Tracks().top + TrackTop(track) - m_scrollY, right = HeaderWidth();
 	const bool folder = Data().IsFolder(track);
 	const int left = Data().Folder(track) >= 0 ? S(20) : S(10);
 	// На низкой дорожке кнопки стоят посередине, а громкость и панорама не помещаются.
@@ -1075,7 +1075,7 @@ void CTimelineWnd::DrawHeaders(CDC &dc)
 void CTimelineWnd::DragTrackMove(CPoint point)
 {
 	const int from = m_dragFromTrack;
-	const int to = std::clamp(RowTrack((static_cast<int>(point.y - Tracks().top) + m_scrollY) / TrackHeight(), m_before), 0, TrackCount() - 1);
+	const int to = std::clamp(TrackAt(point.y, m_before), 0, TrackCount() - 1);
 	if(to == m_dragTrack || std::abs(point.y - m_dragFrom.y) < S(4))
 		return;
 	m_dragTrack = to;
@@ -3493,6 +3493,7 @@ bool CTimelineWnd::RunsToTracks(Timeline::Data &data, const std::vector<PatternR
 			auto same = data.tracks[to];
 			same.color = 0;
 			same.folded = false;
+			same.height = 100;
 			if(!taken[to] && static_cast<int>(to) != from && same == track && std::none_of(data.clips.begin(), data.clips.begin() + before, [&](const auto &old)
 				{ return old.track == to && std::any_of(data.clips.begin() + before, data.clips.end(), [&](const auto &c) { return c.start < old.start + old.length && old.start < c.start + c.length; }); }))
 				break;
@@ -4378,7 +4379,7 @@ void CTimelineWnd::DrawNoteCursor(CDC &dc)
 CRect CTimelineWnd::ScrollRail(bool notes) const
 {
 	CRect r = notes ? NoteArea() : Tracks();
-	if(r.Height() < S(40) || (notes ? !HasRows() || MaxNoteScroll() <= 0 : TrackRows() * TrackHeight() <= r.Height()))
+	if(r.Height() < S(40) || (notes ? !HasRows() || MaxNoteScroll() <= 0 : TracksHeight() <= r.Height()))
 		return {};
 	r.left = r.right - S(11);
 	return r;
@@ -4390,7 +4391,7 @@ CRect CTimelineWnd::ScrollThumb(bool notes) const
 	CRect r = ScrollRail(notes);
 	if(r.IsRectEmpty())
 		return r;
-	const int height = r.Height(), most = notes ? MaxNoteScroll() : TrackRows() * TrackHeight() - height;
+	const int height = r.Height(), most = notes ? MaxNoteScroll() : TracksHeight() - height;
 	const int size = std::max(S(24), MulDiv(height, height, height + most));
 	r.top += MulDiv(std::clamp(notes ? m_noteScrollY : m_scrollY, 0, most), height - size, most);
 	r.bottom = r.top + size;
@@ -4415,7 +4416,7 @@ void CTimelineWnd::DragScroll(CPoint point)
 	const CRect rail = ScrollRail(m_scrollNotes);
 	if(rail.IsRectEmpty())
 		return;
-	const int most = m_scrollNotes ? MaxNoteScroll() : TrackRows() * TrackHeight() - rail.Height();
+	const int most = m_scrollNotes ? MaxNoteScroll() : TracksHeight() - rail.Height();
 	(m_scrollNotes ? m_noteScrollY : m_scrollY) = m_panY + MulDiv(point.y - m_dragFrom.y, most, std::max<int>(1, rail.Height() - ScrollThumb(m_scrollNotes).Height()));
 	ClampScroll();
 }

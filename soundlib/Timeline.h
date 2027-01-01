@@ -356,11 +356,13 @@ struct Track
 	uint32 color = 0;      // 0x01BBGGRR; 0 — у сегментов цвет их инструментов
 	bool nested = false;   // лежит в папке: ближайшей невложенной дорожке выше
 	bool folded = false;   // папка свёрнута; это лишь вид, правкой не считается
+	uint16 height = 100;   // высота на экране, проценты от общей; тоже лишь вид
 
 	bool operator==(const Track &o) const { return color == o.color && nested == o.nested && name == o.name && mute == o.mute && solo == o.solo && plugin == o.plugin && volume == o.volume && pan == o.pan; }
 };
 
 inline constexpr float MaxTrackVolume = 2.0f;
+inline constexpr uint16 MinTrackHeight = 10, MaxTrackHeight = 1500;
 
 // Песня без паттернов: порядок из пустых паттернов строится сам, по длине таймлайна.
 struct Song
