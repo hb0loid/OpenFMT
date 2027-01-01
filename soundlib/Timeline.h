@@ -134,6 +134,7 @@ struct Note
 	bool HasTail() const { return !bend.empty() && bend.back().time > length; }
 	int32 PitchEnd() const { return HasTail() ? bend.back().time : length; }
 	std::vector<Bend> CutBend(int32 from, int32 to) const;  // кусок кривой, время — от его начала
+	Note Piece(int32 from, int32 to) const;                  // кусок ноты со своей частью кривой и команд
 	void Stretch(double factor);                              // всё, что внутри ноты: длина, кривая, команды, переезд
 	bool HasSmoothBend() const { return !bend.empty() && std::all_of(bend.begin(), bend.end(), [](const Bend &b) { return b.smooth && !b.pen.on; }); }
 	// Сдвиг высоты в центах. keepNote: подстройка не переходит в соседнюю ноту (у барабана нота — это его строка).

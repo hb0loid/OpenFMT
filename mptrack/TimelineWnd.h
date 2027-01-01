@@ -912,6 +912,9 @@ protected:
 	void RepeatClips();
 	void SelectLike(int index, int command);
 	void ReplaceNotes(std::vector<Timeline::Note> result);
+	bool SwapNotes(const std::vector<Timeline::Note> &before, const std::vector<Timeline::Note> &after);
+	enum class NoteCut { Split, Start, End };
+	void CutNotes(NoteCut cut, bool all = false);
 	void AppendNoteTools(CMenu &menu);
 	void NoteTool(int command);
 	// TimelineClips.cpp: края сегментов и группы

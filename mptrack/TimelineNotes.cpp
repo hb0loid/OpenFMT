@@ -271,7 +271,7 @@ void CTimelineWnd::LayoutTools()
 		x = InstrumentButton().right + S(6);
 		static constexpr const TCHAR *slides[] = {_T("Slide: Off"), _T("Slide: Glide"), _T("Slide: Legato")};
 		const Slide slide = m_notes.empty() ? m_newSlide : m_notes.front().slide;
-		add(ToolSlide, slides[static_cast<int>(slide)], _T("How the note comes from the previous one: selected notes or new ones (S)"), slide != Slide::None && !IsDrums(), 0, !IsDrums());
+		add(ToolSlide, slides[static_cast<int>(slide)], _T("How the note comes from the previous one: selected notes or new ones (Shift+L)"), slide != Slide::None && !IsDrums(), 0, !IsDrums());
 		add(ToolPitch, _T("Pitch Curve"), _T("Draw pitch over the notes: click adds a point, the right button erases (P)"), PitchMode(), 0, !IsDrums());
 		add(ToolNote, _T("Note..."), _T("Everything about the selected notes: instrument, pan, vibrato, arpeggio (Enter)"), false, 0, !m_notes.empty());
 		add(ToolGhosts, _T("Other Parts"), _T("Show the notes of other segments playing here (G). Right-click: transparency"), m_ghosts && !IsDrums(), 0, !IsDrums());
@@ -1153,7 +1153,7 @@ void CTimelineWnd::NoteMenu(CPoint point)
 	menu.AppendMenu(MF_STRING | some, 1, _T("&Properties...\tEnter"));
 	menu.AppendMenu(MF_SEPARATOR);
 	menu.AppendMenu(MF_STRING | some | slide(Slide::None), 2, _T("&No Slide"));
-	menu.AppendMenu(MF_STRING | some | slide(Slide::Glide), 3, _T("&Glide from the Previous Note\tS"));
+	menu.AppendMenu(MF_STRING | some | slide(Slide::Glide), 3, _T("&Glide from the Previous Note\tShift+L"));
 	menu.AppendMenu(MF_STRING | some | slide(Slide::Legato), 4, _T("&Legato\tL"));
 	menu.AppendMenu(MF_STRING | (bends ? smooth ? MF_CHECKED : 0 : MF_GRAYED), 10, _T("S&mooth Pitch Curve"));
 	menu.AppendMenu(MF_STRING | (bends ? 0 : MF_GRAYED), 5, _T("&Clear Pitch Curve"));

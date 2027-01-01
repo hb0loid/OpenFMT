@@ -485,6 +485,30 @@ std::vector<Bend> Note::CutBend(int32 from, int32 to) const
 }
 
 
+Note Note::Piece(int32 from, int32 to) const
+{
+	Note piece = *this;
+	piece.start += from;
+	piece.length = to - from;
+	// Последнему куску достаётся и то, что играет на затухании.
+	const bool last = to >= length;
+	piece.bend = CutBend(from, last ? std::max(to, PitchEnd()) : to);
+	// Что держалось к началу куска — его настройка, остальное — в своё время.
+	piece.commands.clear();
+	for(auto command : commands)
+	{
+		if((!last && command.time >= to) || (command.time < from && command.command == CMD_FM_KEYOFF))
+			continue;
+		const bool setup = command.time <= from && command.command != CMD_FM_KEYOFF;
+		if(setup && from > 0 && command.IsShift())
+			piece.commands.erase(std::remove_if(piece.commands.begin(), piece.commands.end(), [&](const auto &c) { return c.command == command.command; }), piece.commands.end());
+		command.time = setup ? Command::Setup : command.time - from;
+		piece.commands.push_back(command);
+	}
+	return piece;
+}
+
+
 void Note::TidySlides()
 {
 	// Слайд стоит на первом тике строки, а в паттерне его часто пишут через строку. Такая полка — след строк, а не мелодия:

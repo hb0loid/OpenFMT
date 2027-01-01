@@ -17,6 +17,7 @@
 #include "dlg_misc.h"
 
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 #include <random>
 
@@ -494,19 +495,93 @@ void CTimelineWnd::SelectLike(int index, int command)
 // Выделенные ноты заменяются этими, они же остаются выделенными.
 void CTimelineWnd::ReplaceNotes(std::vector<Timeline::Note> result)
 {
-	if(m_notes.empty() || !IsNotes() || result == m_notes)
-		return;
+	if(SwapNotes(m_notes, result))
+	{
+		m_notes = std::move(result);
+		Redraw();
+	}
+}
+
+
+// Ноты открытой партии: одни убрать, другие поставить. false — менять нечего.
+bool CTimelineWnd::SwapNotes(const std::vector<Timeline::Note> &before, const std::vector<Timeline::Note> &after)
+{
+	if(before.empty() || !IsNotes() || after == before)
+		return false;
 	const uint16 p = Data().clips[m_current].part;
 	Change([&](Timeline::Data &data)
 	{
 		auto &notes = data.parts[p].notes;
-		for(const auto &n : m_notes)
+		for(const auto &n : before)
 			if(const auto it = std::find(notes.begin(), notes.end(), n); it != notes.end())
 				notes.erase(it);
-		notes.insert(notes.end(), result.begin(), result.end());
+		notes.insert(notes.end(), after.begin(), after.end());
 		GrowPart(data, p, Round(BeatsPerBar() * Beat, 1));
 	});
-	m_notes = std::move(result);
+	return true;
+}
+
+
+// Клавиши S, [ и ] у нот — как у сегментов: выделенные под курсором, а если таких нет — все под ним.
+void CTimelineWnd::CutNotes(NoteCut cut, bool all)
+{
+	const auto *part = CurrentPart();
+	if(!part || !IsNotes())
+		return;
+	const double playing = PlayBeat();
+	const int32 at = Round(EditorTicks((playing >= 0 ? playing : m_playFrom) * Beat), 1);
+	if(at < 0)
+		return;
+	const auto inside = [at](const Timeline::Note &n) { return at > n.start && at < static_cast<double>(n.start) + n.length; };
+	std::vector<Timeline::Note> before, after, selected = m_notes;
+	for(const auto &n : m_notes)
+	{
+		// Выделенную можно и удлинить, если курсор снаружи с нужной стороны.
+		if(cut == NoteCut::Split ? inside(n) : cut == NoteCut::Start ? at < static_cast<double>(n.start) + n.length : at > n.start)
+			before.push_back(n);
+	}
+	if(cut == NoteCut::Split ? all || before.empty() : m_notes.empty())
+	{
+		before.clear();
+		// Удар звучит сам по себе, его длины не видно: без выделения его не трогаем.
+		std::copy_if(part->notes.begin(), part->notes.end(), std::back_inserter(before), [&](const auto &n) { return inside(n) && !IsHit(n); });
+	}
+	for(const auto &n : before)
+	{
+		const auto chosen = std::find(selected.begin(), selected.end(), n);
+		const int32 from = at - n.start;
+		if(cut == NoteCut::Split)
+		{
+			after.push_back(n.Piece(0, from));
+			after.push_back(n.Piece(from, n.length));
+			after.back().slide = Timeline::Slide::None;
+		} else if(cut == NoteCut::End)
+		{
+			after.push_back(n);
+			after.back().length = from;
+		} else if(from > 0)
+		{
+			after.push_back(n.Piece(from, n.length));
+		} else
+		{
+			// Кривая и команды остаются на своих местах.
+			auto longer = n;
+			longer.start = at;
+			longer.length -= from;
+			for(auto &b : longer.bend)
+				b.time -= from;
+			for(auto &c : longer.commands)
+				if(c.time >= 0)
+					c.time -= from;
+			after.push_back(std::move(longer));
+		}
+		// Выделенной остаётся правая часть: по ней режут дальше.
+		if(chosen != selected.end())
+			*chosen = after.back();
+	}
+	if(!SwapNotes(before, after))
+		return;
+	m_notes = std::move(selected);
 	Redraw();
 }
 
@@ -635,26 +710,20 @@ void CTimelineWnd::NoteTool(int command)
 				for(size_t i = 0; i + 1 < cuts.size(); i++)
 				{
 					const int32 from = cuts[i], to = cuts[i + 1];
-					auto piece = n;
-					piece.start += from;
-					piece.length = to - from;
+					auto piece = n.Piece(from, to);
 					if(i > 0)
 						piece.slide = Timeline::Slide::None;
-					// Что держалось к началу куска — его настройка, остальное — в своё время.
-					piece.commands.clear();
-					for(auto command : n.commands)
+					if(shifts)
 					{
-						if(command.time >= to || (command.time < from && command.command == CMD_FM_KEYOFF))
-							continue;
-						command.time = command.time <= from && command.command != CMD_FM_KEYOFF ? Timeline::Command::Setup : command.time - from;
-						if(shifts && command.command == CMD_VOLUME8)
+						// Громкость и панорама куска становятся его собственными.
+						for(const auto &command : piece.commands)
 						{
-							piece.volume = static_cast<uint8>((n.volume * std::min<int>(command.param, 256) + 128) / 256);
-							continue;
+							if(command.command == CMD_VOLUME8)
+								piece.volume = static_cast<uint8>((n.volume * std::min<int>(command.param, 256) + 128) / 256);
+							else if(command.command == CMD_PANNING8 && !n.pan)
+								piece.pan = static_cast<int8>(std::clamp((command.param + 1) / 2 - 64, -64, 64));
 						}
-						if(shifts && command.command == CMD_PANNING8 && !n.pan)
-							piece.pan = static_cast<int8>(std::clamp((command.param + 1) / 2 - 64, -64, 64));
-						piece.commands.push_back(command);
+						piece.commands.erase(std::remove_if(piece.commands.begin(), piece.commands.end(), [](const auto &c) { return c.command == CMD_VOLUME8; }), piece.commands.end());
 					}
 					if(shifts && i > 0)
 					{
@@ -662,8 +731,6 @@ void CTimelineWnd::NoteTool(int command)
 						piece.slide = Timeline::Slide::Legato;
 						piece.glide = 0;
 					}
-					// Каждому куску — своя часть кривой высоты.
-					piece.bend = n.CutBend(from, to);
 					pieces.push_back(std::move(piece));
 				}
 			}

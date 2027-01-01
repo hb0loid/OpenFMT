@@ -4380,6 +4380,7 @@ bool CTimelineWnd::OnKey(UINT key)
 	// Клавиши, которые меняют вид или ноты в редакторе: пока он закрыт, правили бы невидимое.
 	if(!HasEditor() && (key == 'L' || key == 'D' || key == 'P' || key == 'G'))
 		return true;
+	const bool overNotes = IsNotes() && (!m_notes.empty() || OverEditor());
 	switch(key)
 	{
 	case VK_SPACE: TogglePlay(); return true;
@@ -4414,23 +4415,14 @@ bool CTimelineWnd::OnKey(UINT key)
 	case 'T': SelectTake(0, shift ? -1 : 1); return true;
 	case 'R': m_ripple = !m_ripple; Redraw(); return true;
 	case 'J': CanMerge() ? MergeClips() : GlueClips(); return true;
-	case 'S':
-		if(shift)
-		{
-			SplitAtCursor(true);
-			return true;
-		}
-		// Слайд — для нот: выделенных или когда мышь над ними.
-		if(!IsNotes() || (m_notes.empty() && !OverEditor()))
-		{
-			SplitAtCursor();
-			return true;
-		}
-		[[fallthrough]];
+	// Разрез и края: у нот, когда они выделены или мышь над ними, иначе у сегментов.
+	case 'S': overNotes ? CutNotes(NoteCut::Split, shift) : SplitAtCursor(shift); return true;
+	case VK_OEM_4: overNotes ? CutNotes(NoteCut::Start) : TrimToCursor(true); return true;
+	case VK_OEM_6: overNotes ? CutNotes(NoteCut::End) : TrimToCursor(false); return true;
 	case 'L':
 		if(IsNotes())
 		{
-			const auto slide = key == 'S' ? Timeline::Slide::Glide : Timeline::Slide::Legato;
+			const auto slide = shift ? Timeline::Slide::Glide : Timeline::Slide::Legato;
 			SetSlide((m_notes.empty() ? m_newSlide : m_notes.front().slide) == slide ? Timeline::Slide::None : slide);
 		}
 		return true;
@@ -4447,8 +4439,6 @@ bool CTimelineWnd::OnKey(UINT key)
 	case '1': case '2': case '3': case '4': case '5': case '6': case '7': case '8': case '9':
 		GoToMark(static_cast<int>(key - '1'));
 		return true;
-	case VK_OEM_4: TrimToCursor(true); return true;
-	case VK_OEM_6: TrimToCursor(false); return true;
 	case 'K': SetKeys(true); return true;
 	case VK_BACK: StepBack(); return true;
 	case VK_RETURN: EditNotes(); return true;
