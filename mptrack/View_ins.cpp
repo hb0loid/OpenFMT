@@ -55,6 +55,10 @@ namespace
 	const int ENV_POINT_SIZE = 4;
 	const float ENV_MIN_ZOOM = 2.0f;
 	const float ENV_MAX_ZOOM = 256.0f;
+
+	// Скопированные точки. Действуют, пока в буфер обмена не положили другое.
+	std::vector<EnvelopeNode> s_points;
+	DWORD s_pointsOf = 0;
 }
 
 
@@ -143,6 +147,8 @@ BEGIN_MESSAGE_MAP(CViewInstrument, CModScrollView)
 	ON_COMMAND(ID_ENVSEL_PITCH,				&CViewInstrument::OnSelectPitchEnv)
 	ON_COMMAND(ID_EDIT_COPY,				&CViewInstrument::OnEditCopy)
 	ON_COMMAND(ID_EDIT_PASTE,				&CViewInstrument::OnEditPaste)
+	ON_COMMAND(ID_EDIT_CUT,					&CViewInstrument::OnEditCut)
+	ON_COMMAND(ID_EDIT_SELECT_ALL,			&CViewInstrument::OnEditSelectAll)
 	ON_COMMAND(ID_EDIT_UNDO,				&CViewInstrument::OnEditUndo)
 	ON_COMMAND(ID_EDIT_REDO,				&CViewInstrument::OnEditRedo)
 	ON_COMMAND(ID_INSTRUMENT_SAMPLEMAP,		&CViewInstrument::OnEditSampleMap)
@@ -154,6 +160,7 @@ BEGIN_MESSAGE_MAP(CViewInstrument, CModScrollView)
 
 	ON_UPDATE_COMMAND_UI(ID_EDIT_UNDO,		&CViewInstrument::OnUpdateUndo)
 	ON_UPDATE_COMMAND_UI(ID_EDIT_REDO,		&CViewInstrument::OnUpdateRedo)
+	ON_UPDATE_COMMAND_UI(ID_EDIT_CUT,		&CViewInstrument::OnUpdateCut)
 
 	//}}AFX_MSG_MAP
 END_MESSAGE_MAP()
@@ -249,6 +256,8 @@ BOOL CViewInstrument::SetCurrentInstrument(INSTRUMENTINDEX nIns, EnvelopeType nE
 
 	if((!pModDoc) || (nIns < 1) || (nIns >= MAX_INSTRUMENTS))
 		return FALSE;
+	if(m_nEnv != nEnv || m_nInstrument != nIns)
+		m_chosen.clear();
 	m_nEnv = nEnv;
 	m_nInstrument = nIns;
 	switch(m_nEnv)
@@ -1119,16 +1128,27 @@ void CViewInstrument::OnDraw(CDC *pDC)
 			Gdiplus::Pen pen(solid(colors[(releaseNode != ENV_RELEASE_NODE_UNSET && i > releaseNode) ? MODCOLOR_ENVELOPE_RELEASE : MODCOLOR_ENVELOPES]), unit * 1.5f);
 			g.DrawLine(&pen, static_cast<float>(PointToScreen(i - 1)), static_cast<float>(ValueToScreen(EnvGetValue(i - 1))), static_cast<float>(PointToScreen(i)), static_cast<float>(ValueToScreen(EnvGetValue(i))));
 		}
-		Gdiplus::SolidBrush inside(solid(colors[MODCOLOR_BACKENV]));
+		Gdiplus::SolidBrush inside(solid(colors[MODCOLOR_BACKENV])), filled(solid(RGB(0xFF, 0xFF, 0x00)));
+		const bool group = IsGroup();
 		for(uint32 i = 0; i < numPoints; i++)
 		{
 			int x = PointToScreen(i);
 			int y = ValueToScreen(EnvGetValue(i));
-			const COLORREF color = (i == releaseNode) ? RGB(0xFF, 0x00, 0x00) : (i == m_nDragItem - 1) ? RGB(0xFF, 0xFF, 0x00) : RGB(0xFF, 0xFF, 0xFF);
+			const bool chosen = group && m_chosen.count(i);
+			const COLORREF color = (i == releaseNode) ? RGB(0xFF, 0x00, 0x00) : (chosen || (!group && i == m_nDragItem - 1)) ? RGB(0xFF, 0xFF, 0x00) : RGB(0xFF, 0xFF, 0xFF);
 			Gdiplus::Pen border(solid(color), unit * 1.2f);
-			g.FillEllipse(&inside, x - radius, y - radius, radius * 2, radius * 2);
+			g.FillEllipse(chosen ? &filled : &inside, x - radius, y - radius, radius * 2, radius * 2);
 			g.DrawEllipse(&border, x - radius, y - radius, radius * 2, radius * 2);
 		}
+	}
+	if((m_dwStatus & INSSTATUS_FRAME) && m_frameTo != m_pressed)
+	{
+		CRect frame(CPoint(m_pressed.x - m_nScrollPosX, m_pressed.y), CPoint(m_frameTo.x - m_nScrollPosX, m_frameTo.y));
+		frame.NormalizeRect();
+		frame.InflateRect(0, 0, 1, 1);
+		if(CRect seen; seen.IntersectRect(frame, m_rcClient))
+			TimelineDraw::Shade(m_dcMemMain, seen, 30, TimelineDraw::Ink(back));
+		TimelineDraw::Frame(m_dcMemMain, frame, TimelineDraw::Mix(TimelineDraw::Ink(back), back, 60));
 	}
 	DrawPositionMarks();
 	if(oldPen)
@@ -1147,6 +1167,34 @@ uint8 CViewInstrument::EnvGetReleaseNode()
 }
 
 
+static void ErasePoint(InstrumentEnvelope &envelope, uint32 point)
+{
+	envelope.erase(envelope.begin() + point);
+	if(point >= envelope.size())
+		point = envelope.size() - 1;
+	if(envelope.nLoopStart > point)
+		envelope.nLoopStart--;
+	if(envelope.nLoopEnd > point)
+		envelope.nLoopEnd--;
+	if(envelope.nSustainStart > point)
+		envelope.nSustainStart--;
+	if(envelope.nSustainEnd > point)
+		envelope.nSustainEnd--;
+	if(envelope.nReleaseNode > point && envelope.nReleaseNode != ENV_RELEASE_NODE_UNSET)
+		envelope.nReleaseNode--;
+
+	if(envelope.size() <= 1)
+	{
+		// If only one node is left, just disable the envelope completely
+		mpt::reset(envelope);
+	} else
+	{
+		// If we removed the first node, make sure that we have a node on tick 0 again
+		envelope.at(0).tick = 0;
+	}
+}
+
+
 bool CViewInstrument::EnvRemovePoint(uint32 nPoint)
 {
 	CModDoc *pModDoc = GetDocument();
@@ -1160,35 +1208,211 @@ bool CViewInstrument::EnvRemovePoint(uint32 nPoint)
 				return false;
 
 			PrepareUndo("Remove Envelope Point");
-			envelope->erase(envelope->begin() + nPoint);
-			if(nPoint >= envelope->size())
-				nPoint = envelope->size() - 1;
-			if(envelope->nLoopStart > nPoint)
-				envelope->nLoopStart--;
-			if(envelope->nLoopEnd > nPoint)
-				envelope->nLoopEnd--;
-			if(envelope->nSustainStart > nPoint)
-				envelope->nSustainStart--;
-			if(envelope->nSustainEnd > nPoint)
-				envelope->nSustainEnd--;
-			if(envelope->nReleaseNode > nPoint && envelope->nReleaseNode != ENV_RELEASE_NODE_UNSET)
-				envelope->nReleaseNode--;
-
-			if(envelope->size() <= 1)
-			{
-				// If only one node is left, just disable the envelope completely
-				mpt::reset(*envelope);
-			} else
-			{
-				// If we removed the first node, make sure that we have a node on tick 0 again
-				envelope->at(0).tick = 0;
-			}
-
+			ErasePoint(*envelope, nPoint);
 			SetModified(InstrumentHint().Envelope(), true);
 			return true;
 		}
 	}
 	return false;
+}
+
+
+uint32 CViewInstrument::PutPoint(InstrumentEnvelope &envelope, int tick, int value)
+{
+	uint32 i = 0;
+	while(i < envelope.size() && tick > envelope[i].tick)
+		i++;
+	envelope.insert(envelope.begin() + i, EnvelopeNode(mpt::saturate_cast<EnvelopeNode::tick_t>(tick), static_cast<EnvelopeNode::value_t>(value)));
+	if(envelope.nLoopStart >= i) envelope.nLoopStart++;
+	if(envelope.nLoopEnd >= i) envelope.nLoopEnd++;
+	if(envelope.nSustainStart >= i) envelope.nSustainStart++;
+	if(envelope.nSustainEnd >= i) envelope.nSustainEnd++;
+	if(envelope.nReleaseNode >= i && envelope.nReleaseNode != ENV_RELEASE_NODE_UNSET) envelope.nReleaseNode++;
+	return i;
+}
+
+
+void CViewInstrument::Choose(std::set<uint32> points)
+{
+	if(points.size() < 2)
+	{
+		m_nDragItem = points.empty() ? 0 : *points.begin() + 1;
+		points.clear();
+	}
+	m_chosen = std::move(points);
+	m_chosenOf = EnvGetNumPoints();
+	if(!m_chosen.empty() && !m_chosen.count(m_nDragItem - 1))
+		m_nDragItem = *m_chosen.begin() + 1;
+	InvalidateEnvelope();
+}
+
+
+// Точки from со сдвинутой группой. Порядок точек и форма группы сохраняются, первая точка остаётся на нуле.
+bool CViewInstrument::MoveGroup(const std::vector<EnvelopeNode> &from, int ticks, int value, bool moveTail)
+{
+	InstrumentEnvelope *envelope = GetEnvelopePtr();
+	if(envelope == nullptr || !IsGroup() || from.size() != envelope->size())
+		return false;
+	const uint32 last = *m_chosen.rbegin(), count = static_cast<uint32>(from.size());
+	const auto rides = [&](uint32 i) { return i > 0 && (m_chosen.count(i) || (moveTail && i > last)); };
+	int back = int32_min, ahead = int32_max, down = ENVELOPE_MAX, up = ENVELOPE_MAX;
+	const int top = (GetDocument()->GetModType() != MOD_TYPE_XM || m_nEnv != ENV_PANNING) ? ENVELOPE_MAX : ENVELOPE_MAX - 1;
+	for(uint32 i = 0; i < count; i++)
+	{
+		if(m_chosen.count(i))
+		{
+			down = std::min(down, from[i].value - ENVELOPE_MIN);
+			up = std::min(up, std::max(top - from[i].value, 0));
+		}
+		if(!rides(i))
+			continue;
+		if(!rides(i - 1))
+			back = std::max(back, std::min(from[i - 1].tick + 1 - from[i].tick, 0));
+		if(i + 1 < count && !rides(i + 1))
+			ahead = std::min(ahead, std::max(from[i + 1].tick - 1 - from[i].tick, 0));
+		if(i + 1 == count)
+			ahead = std::min(ahead, static_cast<int>(std::numeric_limits<EnvelopeNode::tick_t>::max()) - from[i].tick);
+	}
+	ticks = (back == int32_min) ? 0 : std::clamp(ticks, back, ahead);
+	value = std::clamp(value, -down, up);
+	bool changed = false;
+	for(uint32 i = 0; i < count; i++)
+	{
+		EnvelopeNode node = from[i];
+		if(rides(i))
+			node.tick = static_cast<EnvelopeNode::tick_t>(node.tick + ticks);
+		if(m_chosen.count(i))
+			node.value = static_cast<EnvelopeNode::value_t>(node.value + value);
+		if(node != (*envelope)[i])
+		{
+			if(!changed && !m_mouseMoveModified)
+				PrepareUndo("Move Envelope Point");
+			changed = true;
+			(*envelope)[i] = node;
+		}
+	}
+	return changed;
+}
+
+
+bool CViewInstrument::NudgeGroup(int ticks, int value)
+{
+	if(!IsGroup())
+		return false;
+	if(!(m_dwStatus & INSSTATUS_DRAGGING) && MoveGroup(*GetEnvelopePtr(), ticks, value, false))
+	{
+		UpdateIndicator();
+		SetModified(InstrumentHint().Envelope(), true);
+	}
+	return true;
+}
+
+
+bool CViewInstrument::RemoveGroup()
+{
+	if(!IsGroup())
+		return false;
+	InstrumentEnvelope &envelope = *GetEnvelopePtr();
+	PrepareUndo("Remove Envelope Point");
+	{
+		CriticalSection cs;
+		for(auto i = m_chosen.rbegin(); i != m_chosen.rend() && !envelope.empty(); i++)
+			ErasePoint(envelope, *i);
+	}
+	Choose({});
+	SetModified(InstrumentHint().Envelope(), true);
+	return true;
+}
+
+
+bool CViewInstrument::CopyGroup() const
+{
+	if(!IsGroup())
+		return false;
+	const InstrumentEnvelope &envelope = *GetEnvelopePtr();
+	s_points.clear();
+	for(const uint32 i : m_chosen)
+		s_points.push_back(envelope[i]);
+	s_pointsOf = ::GetClipboardSequenceNumber();
+	return true;
+}
+
+
+// Точки встают у мыши, а если она не над графиком — после последней точки.
+bool CViewInstrument::PasteGroup()
+{
+	InstrumentEnvelope *envelope = GetEnvelopePtr();
+	if(envelope == nullptr || s_points.empty() || s_pointsOf != ::GetClipboardSequenceNumber())
+		return false;
+	CPoint mouse;
+	::GetCursorPos(&mouse);
+	ScreenToClient(&mouse);
+	int start = 0;
+	if(m_rcClient.PtInRect(mouse))
+		start = ScreenToTick(mouse.x);
+	else if(!envelope->empty())
+		start = envelope->back().tick + std::max(s_points[1].tick - s_points[0].tick, 1);
+	if(envelope->empty())
+		start = 0;
+	const int top = (GetDocument()->GetModType() != MOD_TYPE_XM || m_nEnv != ENV_PANNING) ? ENVELOPE_MAX : ENVELOPE_MAX - 1;
+	const size_t most = GetDocument()->GetSoundFile().GetModSpecifications().envelopePointsMax;
+	std::set<int> placed;
+	PrepareUndo("Paste Envelope");
+	{
+		CriticalSection cs;
+		if(envelope->empty())
+			envelope->dwFlags.set(ENV_ENABLED);
+		for(const auto &node : s_points)
+		{
+			const int tick = start + node.tick - s_points.front().tick, value = std::min(static_cast<int>(node.value), top);
+			if(tick > std::numeric_limits<EnvelopeNode::tick_t>::max())
+				break;
+			const auto same = std::find_if(envelope->begin(), envelope->end(), [&](const auto &n) { return n.tick == tick; });
+			if(same != envelope->end())
+				same->value = static_cast<EnvelopeNode::value_t>(value);
+			else if(envelope->size() < most)
+				PutPoint(*envelope, tick, value);
+			else
+				continue;
+			placed.insert(tick);
+		}
+	}
+	if(placed.empty())
+	{
+		GetDocument()->GetInstrumentUndo().RemoveLastUndoStep(m_nInstrument);
+		return true;
+	}
+	std::set<uint32> points;
+	for(uint32 i = 0; i < envelope->size(); i++)
+		if(placed.count((*envelope)[i].tick))
+			points.insert(i);
+	Choose(std::move(points));
+	UpdateScrollSize();
+	SetModified(InstrumentHint().Envelope(), true);
+	return true;
+}
+
+
+void CViewInstrument::DragFrame(CPoint pt)
+{
+	if(pt.x < 0 || pt.x >= m_rcClient.right)
+		OnScrollBy(CSize(pt.x < 0 ? pt.x : pt.x - m_rcClient.right + 1, 0), TRUE);
+	const CPoint to(pt.x + m_nScrollPosX, pt.y);
+	// Дрожь руки при щелчке — не рамка
+	if(m_frameTo == m_pressed && std::abs(to.x - m_pressed.x) < ::GetSystemMetrics(SM_CXDRAG) && std::abs(to.y - m_pressed.y) < ::GetSystemMetrics(SM_CYDRAG))
+		return;
+	m_frameTo = to;
+	CRect frame(m_pressed, to);
+	frame.NormalizeRect();
+	auto points = m_chosenBefore;
+	for(uint32 i = 0; i < EnvGetNumPoints(); i++)
+	{
+		const int x = PointToScreen(i) + m_nScrollPosX, y = ValueToScreen(EnvGetValue(i));
+		if(x >= frame.left && x <= frame.right && y >= frame.top && y <= frame.bottom)
+			points.insert(i);
+	}
+	Choose(std::move(points));
+	UpdateWindow();
 }
 
 
@@ -1238,15 +1462,7 @@ uint32 CViewInstrument::EnvInsertPoint(int nTick, int nValue)
 					nTick = 16;
 				}
 			}
-			uint32 i = 0;
-			for(i = 0; i < envelope->size(); i++) if(nTick <= envelope->at(i).tick) break;
-			envelope->insert(envelope->begin() + i, EnvelopeNode(mpt::saturate_cast<EnvelopeNode::tick_t>(nTick), static_cast<EnvelopeNode::value_t>(nValue)));
-			if(envelope->nLoopStart >= i) envelope->nLoopStart++;
-			if(envelope->nLoopEnd >= i) envelope->nLoopEnd++;
-			if(envelope->nSustainStart >= i) envelope->nSustainStart++;
-			if(envelope->nSustainEnd >= i) envelope->nSustainEnd++;
-			if(envelope->nReleaseNode >= i && envelope->nReleaseNode != ENV_RELEASE_NODE_UNSET) envelope->nReleaseNode++;
-
+			const uint32 i = PutPoint(*envelope, nTick, nValue);
 			SetModified(InstrumentHint().Envelope(), true);
 			return i + 1;
 		}
@@ -1584,9 +1800,13 @@ void CViewInstrument::OnMouseMove(UINT, CPoint pt)
 		nTick = 0;
 	UpdateIndicator(nTick, nVal);
 
+	if(m_dwStatus & INSSTATUS_FRAME)
+		return DragFrame(pt);
+
+	const bool dragGroup = (m_dwStatus & INSSTATUS_DRAGGING) && m_pressedChosen && IsGroup();
 	if((m_dwStatus & INSSTATUS_DRAGGING) && (m_nDragItem))
 	{
-		if(!m_mouseMoveModified)
+		if(!m_mouseMoveModified && !dragGroup)
 		{
 			PrepareUndo("Move Envelope Point");
 			m_mouseMoveModified = true;
@@ -1594,7 +1814,12 @@ void CViewInstrument::OnMouseMove(UINT, CPoint pt)
 		bool changed = false;
 		if(pt.x >= m_rcClient.right - 2)
 			nTick++;
-		if(IsDragItemEnvPoint())
+		if(dragGroup)
+		{
+			changed = MoveGroup(m_dragBefore, nTick - ScreenToTick(m_pressed.x - m_nScrollPosX), nVal - ScreenToValue(m_pressed.y), CInputHandler::CtrlPressed());
+			m_mouseMoveModified |= changed;
+			m_maxTickDrag = std::max(m_maxTickDrag, EnvGetTick(EnvGetLastPoint()));
+		} else if(IsDragItemEnvPoint())
 		{
 			// Ctrl pressed -> move tail of envelope
 			changed = EnvSetValue(m_nDragItem - 1, nTick, nVal, CInputHandler::CtrlPressed());
@@ -1762,8 +1987,14 @@ CString CViewInstrument::EnvValueToString(int tick, int val) const
 void CViewInstrument::OnLButtonDown(UINT, CPoint pt)
 {
 	m_mouseMoveModified = false;
-	if(!(m_dwStatus & INSSTATUS_DRAGGING))
+	m_pressedChosen = false;
+	m_pressed.SetPoint(pt.x + m_nScrollPosX, pt.y);
+	if(!(m_dwStatus & (INSSTATUS_DRAGGING | INSSTATUS_FRAME)))
 	{
+		const bool shift = CInputHandler::ShiftPressed();
+		auto chosen = IsGroup() ? m_chosen : std::set<uint32>{};
+		if(chosen.empty() && IsDragItemEnvPoint())
+			chosen.insert(m_nDragItem - 1);
 		CRect rect;
 		// Look if dragging a point
 		uint32 maxpoint = EnvGetLastPoint();
@@ -1820,6 +2051,24 @@ void CViewInstrument::OnLButtonDown(UINT, CPoint pt)
 			}
 		}
 
+		if(IsDragItemEnvPoint())
+		{
+			const uint32 point = m_nDragItem - 1;
+			if(shift)
+			{
+				// Shift+щелчок добавляет точку к выделенным или убирает её
+				if(!chosen.erase(point))
+					chosen.insert(point);
+				Choose(std::move(chosen));
+				return;
+			}
+			m_pressedChosen = IsGroup() && m_chosen.count(point);
+			if(m_pressedChosen)
+				m_dragBefore = *GetEnvelopePtr();
+		}
+		if(!m_pressedChosen && !(shift && !m_nDragItem))
+			m_chosen.clear();
+
 		if(m_nDragItem)
 		{
 			SetCapture();
@@ -1828,24 +2077,41 @@ void CViewInstrument::OnLButtonDown(UINT, CPoint pt)
 			InvalidateRect(NULL, FALSE);
 		} else
 		{
-			// Shift-Click: Insert envelope point here
-			if(CInputHandler::ShiftPressed())
+			// Мимо точек — рамка. Shift+щелчок без движения ставит точку, когда кнопку отпустят.
+			if(shift)
 			{
-				if(InsertAtPoint(pt) == 0 && oldDragItem != 0)
-				{
-					InvalidateRect(NULL, FALSE);
-				}
-			} else if(oldDragItem)
+				m_chosenBefore = std::move(chosen);
+				m_nDragItem = oldDragItem;
+			} else
 			{
-				InvalidateRect(NULL, FALSE);
+				m_chosenBefore.clear();
 			}
+			m_frameTo = m_pressed;
+			SetCapture();
+			m_dwStatus |= INSSTATUS_FRAME;
+			InvalidateRect(NULL, FALSE);
 		}
 	}
 }
 
 
-void CViewInstrument::OnLButtonUp(UINT, CPoint)
+void CViewInstrument::OnLButtonUp(UINT, CPoint pt)
 {
+	if(m_dwStatus & INSSTATUS_FRAME)
+	{
+		m_dwStatus &= ~INSSTATUS_FRAME;
+		ReleaseCapture();
+		if(m_frameTo == m_pressed && CInputHandler::ShiftPressed())
+		{
+			if(const uint32 item = EnvInsertPoint(ScreenToTick(pt.x), ScreenToValue(pt.y)); item > 0)
+				m_nDragItem = item;
+		}
+		InvalidateEnvelope();
+	}
+	// Щелчок по точке группы без движения оставляет выделенной её одну
+	if(m_pressedChosen && !m_mouseMoveModified && IsDragItemEnvPoint())
+		Choose({m_nDragItem - 1});
+	m_pressedChosen = false;
 	m_mouseMoveModified = false;
 	if(m_maxTickDrag)
 	{
@@ -1872,7 +2138,7 @@ void CViewInstrument::OnRButtonUp(UINT flags, CPoint pt)
 		return;
 	const CSoundFile &sndFile = GetDocument()->GetSoundFile();
 
-	if(m_dwStatus & INSSTATUS_DRAGGING)
+	if(m_dwStatus & (INSSTATUS_DRAGGING | INSSTATUS_FRAME))
 		return;
 
 	// Ctrl + Right-Click = Delete point
@@ -1889,6 +2155,8 @@ void CViewInstrument::OnRButtonUp(UINT flags, CPoint pt)
 		if(pSubMenu != nullptr)
 		{
 			m_nDragItem = ScreenToPoint(pt.x, pt.y) + 1;
+			if(!m_chosen.count(m_nDragItem - 1))
+				m_chosen.clear();
 			InvalidateRect(nullptr, FALSE);  // Выбранная точка другая: переносим подсветку
 			const uint32 maxPoint = (sndFile.GetType() == MOD_TYPE_XM) ? 11 : 24;
 			const uint32 lastpoint = EnvGetLastPoint();
@@ -2097,6 +2365,8 @@ void CViewInstrument::OnEnvToggleGrid()
 
 void CViewInstrument::OnEnvRemovePoint()
 {
+	if(RemoveGroup())
+		return;
 	if(m_nDragItem > 0)
 	{
 		EnvRemovePoint(m_nDragItem - 1);
@@ -2133,7 +2403,7 @@ bool CViewInstrument::InsertAtPoint(CPoint pt)
 void CViewInstrument::OnEditCopy()
 {
 	CModDoc *pModDoc = GetDocument();
-	if(pModDoc && !m_keys)
+	if(pModDoc && !m_keys && !CopyGroup())
 		pModDoc->CopyEnvelope(m_nInstrument, m_nEnv);
 }
 
@@ -2143,6 +2413,8 @@ void CViewInstrument::OnEditPaste()
 	CModDoc *pModDoc = GetDocument();
 	if(!pModDoc || m_keys)
 		return;
+	if(PasteGroup())
+		return;
 	PrepareUndo("Paste Envelope");
 	if(pModDoc->PasteEnvelope(m_nInstrument, m_nEnv))
 	{
@@ -2151,6 +2423,30 @@ void CViewInstrument::OnEditPaste()
 	{
 		pModDoc->GetInstrumentUndo().RemoveLastUndoStep(m_nInstrument);
 	}
+}
+
+
+void CViewInstrument::OnEditCut()
+{
+	if(!m_keys && CopyGroup())
+		RemoveGroup();
+}
+
+
+void CViewInstrument::OnEditSelectAll()
+{
+	if(m_keys)
+		return;
+	std::set<uint32> points;
+	for(uint32 i = 0; i < EnvGetNumPoints(); i++)
+		points.insert(i);
+	Choose(std::move(points));
+}
+
+
+void CViewInstrument::OnUpdateCut(CCmdUI *pCmdUI)
+{
+	pCmdUI->Enable(!m_keys && IsGroup());
 }
 
 
@@ -2264,6 +2560,11 @@ BOOL CViewInstrument::PreTranslateMessage(MSG *pMsg)
 		if((pMsg->message == WM_SYSKEYUP)   || (pMsg->message == WM_KEYUP) ||
 			(pMsg->message == WM_SYSKEYDOWN) || (pMsg->message == WM_KEYDOWN))
 		{
+			if(pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_ESCAPE && !m_keys && IsGroup())
+			{
+				Choose({});
+				return TRUE;
+			}
 			CInputHandler *ih = CMainFrame::GetInputHandler();
 			const auto event = ih->Translate(*pMsg);
 			if(ih->KeyEvent(kCtxViewInstruments, event) != kcNull)
@@ -2298,7 +2599,7 @@ LRESULT CViewInstrument::OnCustomKeyMsg(WPARAM wParam, LPARAM)
 			return wParam;
 		}
 		// Огибающей не видно, менять её вслепую нельзя
-		if((wParam >= kcInstrumentEnvelopeLoad && wParam <= kcInstrumentEnvelopeSave) || wParam == kcInstrumentEnvelopeScale || wParam == kcEditCopy || wParam == kcEditPaste
+		if((wParam >= kcInstrumentEnvelopeLoad && wParam <= kcInstrumentEnvelopeSave) || wParam == kcInstrumentEnvelopeScale || wParam == kcEditCopy || wParam == kcEditPaste || wParam == kcEditCut || wParam == kcEditSelectAll
 		   || (wParam >= kcInstrumentEnvelopeToggleLoop && wParam <= kcInstrumentEnvelopeToggleReleaseNode))
 			return kcNull;
 	}
@@ -2320,6 +2621,8 @@ LRESULT CViewInstrument::OnCustomKeyMsg(WPARAM wParam, LPARAM)
 		case kcNextInstrument:	OnNextInstrument(); return wParam;
 		case kcEditCopy:		OnEditCopy(); return wParam;
 		case kcEditPaste:		OnEditPaste(); return wParam;
+		case kcEditCut:			OnEditCut(); return wParam;
+		case kcEditSelectAll:	OnEditSelectAll(); return wParam;
 		case kcEditUndo:		OnEditUndo(); return wParam;
 		case kcEditRedo:		OnEditRedo(); return wParam;
 		case kcNoteOff:			PlayNote(NOTE_KEYOFF); return wParam;
@@ -2434,6 +2737,7 @@ void CViewInstrument::EnvKbdSelectPoint(DragPoints point)
 	if(pEnv == nullptr)
 		return;
 
+	m_chosen.clear();
 	switch(point)
 	{
 	case ENV_DRAGLOOPSTART:
@@ -2468,6 +2772,8 @@ void CViewInstrument::EnvKbdSelectPoint(DragPoints point)
 
 void CViewInstrument::EnvKbdMovePointLeft(int stepsize)
 {
+	if(NudgeGroup(-stepsize, 0))
+		return;
 	InstrumentEnvelope *pEnv = GetEnvelopePtr();
 	if(pEnv == nullptr)
 		return;
@@ -2522,6 +2828,8 @@ void CViewInstrument::EnvKbdMovePointLeft(int stepsize)
 
 void CViewInstrument::EnvKbdMovePointRight(int stepsize)
 {
+	if(NudgeGroup(stepsize, 0))
+		return;
 	InstrumentEnvelope *pEnv = GetEnvelopePtr();
 	if(pEnv == nullptr)
 		return;
@@ -2576,6 +2884,8 @@ void CViewInstrument::EnvKbdMovePointRight(int stepsize)
 
 void CViewInstrument::EnvKbdMovePointVertical(int stepsize)
 {
+	if(NudgeGroup(0, stepsize))
+		return;
 	InstrumentEnvelope *pEnv = GetEnvelopePtr();
 	if(pEnv == nullptr || !IsDragItemEnvPoint())
 		return;
@@ -2622,6 +2932,8 @@ void CViewInstrument::EnvKbdInsertPoint()
 
 void CViewInstrument::EnvKbdRemovePoint()
 {
+	if(RemoveGroup())
+		return;
 	InstrumentEnvelope *pEnv = GetEnvelopePtr();
 	if(pEnv == nullptr || !IsDragItemEnvPoint() || pEnv->empty())
 		return;

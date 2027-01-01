@@ -15,7 +15,9 @@
 #include "Globals.h"
 #include "Moddoc.h"
 #include "KeyZones.h"
+#include "../soundlib/ModInstrument.h"
 #include "../soundlib/Snd_defs.h"
+#include <set>
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -23,6 +25,7 @@ OPENMPT_NAMESPACE_BEGIN
 #define INSSTATUS_DRAGGING		0x01
 #define INSSTATUS_NCLBTNDOWN	0x02
 #define INSSTATUS_SPLITCURSOR	0x04
+#define INSSTATUS_FRAME			0x08  // тянется рамка выделения
 
 // Non-Client toolbar buttons
 #define ENV_LEFTBAR_BUTTONS		21
@@ -68,6 +71,13 @@ protected:
 
 	bool m_bGrid = true;
 	bool m_mouseMoveModified = false;
+
+	// Выделенные точки, если их больше одной: одиночная — m_nDragItem. Номера верны, пока точек столько же.
+	std::set<uint32> m_chosen, m_chosenBefore;
+	uint32 m_chosenOf = 0;
+	std::vector<EnvelopeNode> m_dragBefore;  // огибающая до сдвига группы
+	CPoint m_pressed, m_frameTo;             // x — вместе с прокруткой
+	bool m_pressedChosen = false;
 
 	std::bitset<128> m_baPlayingNote;
 	CModDoc::NoteToChannelMap m_noteChannel;	// Note -> Preview channel assignment
@@ -151,6 +161,17 @@ protected:
 	void EnvKbdSetSustainStart();
 	void EnvKbdSetSustainEnd();
 	void EnvKbdToggleReleaseNode();
+
+	// Группа точек
+	bool IsGroup() const { return m_chosen.size() > 1 && m_chosenOf == EnvGetNumPoints(); }
+	void Choose(std::set<uint32> points);
+	bool MoveGroup(const std::vector<EnvelopeNode> &from, int ticks, int value, bool moveTail);
+	bool NudgeGroup(int ticks, int value);
+	bool RemoveGroup();
+	bool CopyGroup() const;
+	bool PasteGroup();
+	void DragFrame(CPoint pt);
+	uint32 PutPoint(InstrumentEnvelope &envelope, int tick, int value);
 
 	bool IsDragItemEnvPoint() const { return m_nDragItem >= 1 && m_nDragItem <= EnvGetNumPoints(); }
 
@@ -247,6 +268,9 @@ protected:
 	afx_msg void OnEnvSave();
 	afx_msg void OnEditCopy();
 	afx_msg void OnEditPaste();
+	afx_msg void OnEditCut();
+	afx_msg void OnEditSelectAll();
+	afx_msg void OnUpdateCut(CCmdUI *pCmdUI);
 	afx_msg void OnEditSampleMap();
 	afx_msg void OnEnvelopeScalePoints();
 	afx_msg void OnDropFiles(HDROP hDropInfo);

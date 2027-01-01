@@ -55,6 +55,7 @@
 
 ### Instruments
 
+- Points of an instrument envelope are selected with a frame: drag past the points. Shift adds, Shift+click adds or removes one. Selected points move together with the mouse and the arrow keys, can be deleted, copied and pasted under the mouse; Ctrl+drag also shifts everything to the right of them. Shift+click past the points still adds a new one.
 - Samples on the keys: the piano button next to the envelope buttons, or Ctrl+Shift+E, shows a large keyboard in place of the envelope. Every sample is a colored bar above its keys. Drag a sample from the side panel or a file from Explorer onto the keys, drag the borders between bars, press Del to remove one. Several files dropped together get one key each. A right click on a key chooses its sample from a list.
 - “One pitch” makes all keys of a bar play the same note, C-5 unless you choose another. “By keys” brings the previous notes back. In XM songs every key always plays its own note, so these buttons are hidden there.
 - Click a key to select this one note, or drag over the bars or the keys, or Shift+click, to select several. Up and Down transpose the selection by a semitone, with Ctrl by an octave. A sample dropped on them or chosen from the menu takes only these keys. “One pitch”, “By keys”, transposition and Del also change only the selection, so one instrument can hold drums on one pitch and two octaves that follow the keys. “Original Pitch on This Key” in the right-click menu sets the key that plays the sample unchanged.
