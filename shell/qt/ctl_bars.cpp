@@ -1071,7 +1071,9 @@ public:
 			rest -= notches * WHEEL_DELTA;
 			if(!notches)
 				return 0;
-			const int next = Bound(m_pos - notches * std::max(1, (m_high - m_low) / 50));
+			// От себя — больше: вертикальный ползунок вверх, горизонтальный вправо
+			const int side = Vertical() || Reversed() ? -1 : 1;
+			const int next = Bound(m_pos + side * notches * std::max(1, (m_high - m_low) / 50));
 			if(next != m_pos)
 			{
 				m_pos = next;

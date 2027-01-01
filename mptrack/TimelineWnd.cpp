@@ -7,6 +7,7 @@
 
 #include "stdafx.h"
 #include "TimelineWnd.h"
+#include "TimelineTab.h"
 #include "TimelineDraw.h"
 #include "Lang.h"
 #include "DarkUI.h"
@@ -110,6 +111,8 @@ void CTimelineWnd::TabHidden()
 
 void CTimelineWnd::TabShown()
 {
+	m_tabState = -1;  // окно песни могло смениться
+	UpdateTab();
 	CMainFrame::GetMainFrame()->GetTreeBar().PostMessage(WM_MOD_FOLLOWTIMELINE);
 	if(m_rebuildIn > 0 && m_drag == Drag::None)
 	{
@@ -1840,6 +1843,7 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 	}
 	if(m_full && !CurrentPart())
 		ShowFull(false);
+	UpdateTab();
 	if((m_hover || m_hoverRow >= 0) && m_drag == Drag::None)
 	{
 		CPoint mouse;
@@ -2629,8 +2633,9 @@ void CTimelineWnd::HandleWheel(UINT flags, short delta, CPoint point)
 {
 	const bool overview = Overview().PtInRect(point), editor = point.y >= Splitter().bottom && !overview;
 	const double steps = delta * Wheel::TimelineSpeed() / WHEEL_DELTA;
-	if(WheelFader(point, delta))
+	if(WheelFader(point, flags, delta))
 		return;
+	m_wheelScrolled = ::GetTickCount64();
 	if(overview)
 	{
 		m_scrollX -= static_cast<int>(steps * S(80));

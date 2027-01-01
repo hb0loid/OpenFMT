@@ -8232,10 +8232,10 @@ Volume works like that of ordinary samples: half the volume is 6 dB quieter. Oth
 	音量与普通采样相同：减半即降低 6 dB。否则遵循芯片自身的级别。
 Track volume, dB
 	轨道音量（dB）
-Track volume.  Shift: finer.  Ctrl+wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
-	轨道音量。  Shift：更精细。  Ctrl+滚轮：每次半分贝。  双击：0 dB，双击数字：输入精确值。
-Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
-	轨道声像。  Shift：更精细。  Ctrl+滚轮：每次 5%。  双击：居中。
+Track volume.  Shift: finer.  Wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
+	轨道音量。  Shift：更精细。  滚轮：每次半分贝。  双击：0 dB，双击数字：输入精确值。
+Track pan.  Shift: finer.  Wheel: by 5%.  Double-click: centre.
+	轨道声像。  Shift：更精细。  滚轮：每次 5%。  双击：居中。
 dB
 	dB
 Switch Chip Instruments to Chip Volume

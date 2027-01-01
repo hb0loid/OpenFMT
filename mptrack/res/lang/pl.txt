@@ -8304,10 +8304,10 @@ Volume works like that of ordinary samples: half the volume is 6 dB quieter. Oth
 	Głośność działa jak w zwykłych samplach: połowa to 6 dB ciszej. W przeciwnym razie stosuje stopnie układu.
 Track volume, dB
 	Głośność ścieżki, dB
-Track volume.  Shift: finer.  Ctrl+wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
-	Głośność ścieżki.  Shift: dokładniej.  Ctrl+kółko: o pół decybela.  Dwuklik: 0 dB, na liczbie: dokładna wartość.
-Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
-	Panorama ścieżki.  Shift: dokładniej.  Ctrl+kółko: o 5%.  Dwuklik: środek.
+Track volume.  Shift: finer.  Wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
+	Głośność ścieżki.  Shift: dokładniej.  Kółko: o pół decybela.  Dwuklik: 0 dB, na liczbie: dokładna wartość.
+Track pan.  Shift: finer.  Wheel: by 5%.  Double-click: centre.
+	Panorama ścieżki.  Shift: dokładniej.  Kółko: o 5%.  Dwuklik: środek.
 dB
 	dB
 Switch Chip Instruments to Chip Volume

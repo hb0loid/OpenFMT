@@ -45,6 +45,7 @@ public:
 	void TabHidden();
 	void TabShown();  // песню могли менять на других вкладках
 	void EditCommand(UINT id);  // команды меню «Правка»
+	void ShowEditorTab(bool on);  // выбрали вкладку редактора или дорожек
 	// Песня изменилась: пересчитать длины кубиков (не сразу, чтобы не мешать вводу).
 	void SongChanged();
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
@@ -116,7 +117,7 @@ protected:
 	// Ползунок, который тянут: место без округления и последняя точка мыши.
 	double m_fader = 0;
 	int m_faderX = 0;
-	uint64 m_faderWheeled = 0;
+	uint64 m_faderWheeled = 0, m_wheelScrolled = 0;
 	// Подсказка у кнопки и в строке состояния.
 	uint64 m_hoverSince = 0;
 	int m_tip = 0;
@@ -126,6 +127,8 @@ protected:
 	bool m_scrollNotes = false;  // чью полосу прокрутки тянут
 	// Редактор во всё окно и то, что вернётся при выходе.
 	bool m_full = false;
+	bool m_fullTab = false;  // редактор открывали во всё окно: у него есть вкладка
+	int m_tabState = -1;     // что уже показывают вкладки
 	double m_fullPx = 0, m_fullKey = 0;
 	ULONGLONG m_fullChanged = 0;
 	double m_overviewEnd = 0, m_overviewFrom = 0, m_overviewTo = 0;  // пока тянут обзорную полосу
@@ -427,6 +430,7 @@ protected:
 	int KeyHeight() const { return S(static_cast<int>(std::lround(IsDrums() ? m_drumHeight : m_keyHeight))); }
 	bool Full() const { return m_full && CurrentPart(); }
 	void ShowFull(bool on);
+	void UpdateTab();
 	bool HasEditor() const { return m_editor || Full(); }
 	void ShowEditor(bool on);
 	void ClickFull();
@@ -442,7 +446,7 @@ protected:
 	void SetFader();
 	CString FaderText() const;
 	void EditTrackLevel(int track);
-	bool WheelFader(CPoint point, short delta);
+	bool WheelFader(CPoint point, UINT flags, short delta);
 	// Масштаб: −1 и 1 — кнопки, 0 — сам ползунок.
 	CRect ZoomRect(int part) const;
 	std::pair<double, double> ZoomRange() const;

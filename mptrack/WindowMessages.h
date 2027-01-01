@@ -97,6 +97,8 @@ enum
 	CTRLMSG_INS_NEXTINSTRUMENT,
 	CTRLMSG_INS_OPENFILE,
 	CTRLMSG_INS_NEWINSTRUMENT,
+	// Таймлайн: вкладка его редактора. lParam: 0 — убрать, 1 — есть, 2 — открыта; +4 — в редакторе ноты
+	CTRLMSG_TIMELINE_EDITOR,
 };
 
 enum

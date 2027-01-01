@@ -17,6 +17,7 @@
 #include "Ctrl_chips.h"
 #include "Ctrl_pianoroll.h"
 #include "TimelineTab.h"
+#include "TimelineWnd.h"
 #include "Ctrl_gen.h"
 #include "Ctrl_ins.h"
 #include "Ctrl_pat.h"
@@ -248,9 +249,9 @@ static constexpr std::pair<UINT, const char *> ModuleTabs[] =
 	{IDD_CONTROL_GLOBALS, "General"},
 	{IDD_CONTROL_PATTERNS, "Patterns"},
 	{IDD_CONTROL_TIMELINE, "Timeline"},
+	{IDD_CONTROL_PIANOROLL, "TimelineEditor"},
 	{IDD_CONTROL_SAMPLES, "Samples"},
 	{IDD_CONTROL_INSTRUMENTS, "Instruments"},
-	{IDD_CONTROL_PIANOROLL, "PianoRoll"},
 	{IDD_CONTROL_CHIPS, "Scopes"},
 	{IDD_CONTROL_COMMENTS, "Comments"},
 };
@@ -632,9 +633,7 @@ bool CModControlView::SetActivePage(Page page, LPARAM lParam)
 		case IDD_CONTROL_CHIPS:
 			page = Page::Chips;
 			break;
-		case IDD_CONTROL_PIANOROLL:
-			page = Page::PianoRoll;
-			break;
+		case IDD_CONTROL_PIANOROLL:  // тот же таймлайн, редактор во всё окно
 		case IDD_CONTROL_TIMELINE:
 			page = Page::Timeline;
 			break;
@@ -816,7 +815,9 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 		// Таймлайн и осциллографы каналов есть у любой песни.
 		mask |= 64 | 256;
 		nCount += 2;
-		// Пианоролл открывается отдельным окном (View > Piano Roll), вкладки у него нет.
+		// Редактор таймлайна получает вкладку, когда его открывают во всё окно.
+		if(m_editorTab)
+			nCount++;
 		if (nCount != (UINT)m_TabCtrl.GetItemCount())
 		{
 			UINT count = 0;
@@ -830,17 +831,15 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 			if (mask & 4) m_TabCtrl.InsertItem(count++, _T("Samples"), IDD_CONTROL_SAMPLES, IMAGE_SAMPLES);
 			if (mask & 8) m_TabCtrl.InsertItem(count++, _T("Instruments"), IDD_CONTROL_INSTRUMENTS, IMAGE_INSTRUMENTS);
 			//if (mask & 32) m_TabCtrl.InsertItem(count++, _T("Graph"), IDD_CONTROL_GRAPH, IMAGE_GRAPH); //rewbs.graph
-			if (mask & 128) m_TabCtrl.InsertItem(count++, _T("Piano Roll"), IDD_CONTROL_PIANOROLL, IMAGE_PATTERNS);
 			if (mask & 64) m_TabCtrl.InsertItem(count++, _T("Scopes"), IDD_CONTROL_CHIPS, IMAGE_CHIP);
 			// Комментарии — последней вкладкой.
 			if (mask & 16) m_TabCtrl.InsertItem(count++, _T("Comments"), IDD_CONTROL_COMMENTS, IMAGE_COMMENTS);
+			if(m_editorTab)
+				InsertEditorTab();
 			m_TabCtrl.ApplyOrder();
 			// Список вкладок собран заново: выделить открытую
-			for(size_t i = 0; i < m_Pages.size(); i++)
-			{
-				if(pActiveDlg && m_Pages[i] == pActiveDlg)
-					m_TabCtrl.SetCurSel(std::max(0, m_TabCtrl.FindItemData(PageDialogs[i])));
-			}
+			if(pActiveDlg)
+				m_TabCtrl.SetCurSel(std::max(0, m_TabCtrl.FindItemData(CurrentTab())));
 		}
 	}
 	// Update child dialogs
@@ -856,9 +855,62 @@ void CModControlView::UpdateView(UpdateHint lHint, CObject *pObject)
 
 void CModControlView::OnTabSelchange(NMHDR*, LRESULT* pResult)
 {
+	const UINT tab = static_cast<UINT>(m_TabCtrl.GetItemData(m_TabCtrl.GetCurSel()));
 	SetActivePage(static_cast<Page>(m_TabCtrl.GetCurSel()));
+	SwitchEditor(tab);
 	if(pResult)
 		*pResult = 0;
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Вкладка редактора таймлайна. Окно у неё общее с вкладкой «Таймлайн»: вкладки переключают вид.
+
+UINT CModControlView::CurrentTab() const
+{
+	if(m_nActiveDlg < Page::First || m_nActiveDlg >= Page::NumPages)
+		return 0;
+	if(m_nActiveDlg == Page::Timeline && (m_editorTab & 3) == 2)
+		return IDD_CONTROL_PIANOROLL;
+	return PageDialogs[static_cast<size_t>(m_nActiveDlg)];
+}
+
+
+void CModControlView::InsertEditorTab()
+{
+	m_TabCtrl.InsertItem(m_TabCtrl.GetItemCount(), (m_editorTab & 4) ? _T("Piano Roll") : _T("Editor"), IDD_CONTROL_PIANOROLL, IMAGE_PATTERNS);
+}
+
+
+void CModControlView::SetEditorTab(int state)
+{
+	if(!m_TabCtrl.m_hWnd || state == m_editorTab)
+		return;
+	const bool renamed = (state ^ m_editorTab) & 4;
+	m_editorTab = state;
+	int item = m_TabCtrl.FindItemData(IDD_CONTROL_PIANOROLL);
+	if(item >= 0 && (!state || renamed))
+	{
+		m_TabCtrl.DeleteItem(item);
+		item = -1;
+	}
+	if(state && item < 0)
+	{
+		InsertEditorTab();
+		m_TabCtrl.ApplyOrder();
+	}
+	if(const int current = m_TabCtrl.FindItemData(CurrentTab()); current >= 0)
+		m_TabCtrl.SetCurSel(current);
+	m_TabCtrl.Invalidate(FALSE);
+}
+
+
+void CModControlView::SwitchEditor(UINT tab)
+{
+	if(tab != IDD_CONTROL_PIANOROLL && tab != IDD_CONTROL_TIMELINE)
+		return;
+	if(auto *timeline = GetDocument() ? GetDocument()->GetTimelineWnd() : nullptr)
+		timeline->ShowEditorTab(tab == IDD_CONTROL_PIANOROLL);
 }
 
 
@@ -886,6 +938,7 @@ LRESULT CModControlView::OnActivateModView(WPARAM nIndex, LPARAM lParam)
 				{
 					m_TabCtrl.SetCurSel(i);
 					SetActivePage(static_cast<Page>(i), lParam);
+					SwitchEditor(static_cast<UINT>(nIndex));
 					break;
 				}
 			}
@@ -906,6 +959,11 @@ afx_msg void CModControlView::OnSwitchToView() { if(m_hWndView) ::PostMessage(m_
 
 LRESULT CModControlView::OnModCtrlMsg(WPARAM wParam, LPARAM lParam)
 {
+	if(wParam == CTRLMSG_TIMELINE_EDITOR)
+	{
+		SetEditorTab(static_cast<int>(lParam));
+		return 0;
+	}
 	CModControlDlg *pActiveDlg = GetCurrentControlDlg();
 	if(!pActiveDlg)
 		return 0;

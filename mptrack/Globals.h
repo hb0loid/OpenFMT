@@ -154,6 +154,7 @@ protected:
 	CModTabCtrl m_TabCtrl;
 	std::array<CModControlDlg *, int(Page::NumPages)> m_Pages = {{}};
 	Page m_nActiveDlg = Page::Unknown;
+	int m_editorTab = 0;  // вкладка редактора таймлайна, см. CTRLMSG_TIMELINE_EDITOR
 	int m_nInstrumentChanged = -1;
 	HWND m_hWndView = nullptr, m_hWndMDI = nullptr;
 
@@ -175,6 +176,10 @@ public:
 protected:
 	void RecalcLayout();
 	void UpdateView(UpdateHint hint, CObject *pHint = nullptr);
+	UINT CurrentTab() const;  // вкладка открытой страницы
+	void InsertEditorTab();
+	void SetEditorTab(int state);
+	void SwitchEditor(UINT tab);
 	bool SetActivePage(Page page = Page::Unknown, LPARAM lParam = -1);
 	CModControlDlg *CreatePage(UINT nID);
 public:

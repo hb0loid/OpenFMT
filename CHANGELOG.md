@@ -51,11 +51,15 @@
 - In the piano roll, Ctrl+wheel transposes the selected notes by a semitone and Shift+wheel gives them the previous or next instrument of the list, keeping the pitch. Drums go to the previous or next row. Ctrl+Shift+wheel scrolls up and down. With nothing selected, Ctrl and Shift scroll as before. All of it can be changed on the Mouse page of the settings.
 - A part can be played with several samples, such as open and muted guitar. A row on the keys sets only the pitch, the color shows the sample. Select notes and click an instrument in the side panel, or Alt+click and Alt+drag over notes. The pitch, the place and the volume stay.
 - Drums in the same segment get rows of their own above the keys: a click adds a hit, the right button erases it. They are not on the keys and do not move when the notes are transposed. In merged drum tracks, samples that sound together on a single note become such rows by themselves. The menu of an instrument in the side panel switches it between rows and keys. The arrow next to the keys folds them.
+- The transparent notes of other segments come only from tracks you hear: muted ones, and those silenced by solo, are not shown.
+- The editor opened on the whole window has a tab of its own next to Timeline. Click Timeline for the tracks and Piano Roll to go back to the notes.
+- The wheel over a volume or pan fader of a track changes it without Ctrl.
 
 ### General
 
 - Samples have cards on the General tab, next to channels and instruments: name, level, volume, pan, sends and an effect chain of their own. The effects of a sample replace those of its instrument and channel for its notes.
 - The sidechain input is chosen by groups: channels, samples, instruments. Several samples and instruments can be chosen together.
+- Fixed: the wheel moved horizontal sliders, such as volume and pan on the General tab, the wrong way. Wheel up is more now.
 
 ### Main toolbar
 

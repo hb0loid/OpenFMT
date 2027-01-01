@@ -7,6 +7,7 @@
 
 #include "stdafx.h"
 #include "TimelineWnd.h"
+#include "TrackerSettings.h"
 #include "TimelineDraw.h"
 #include "Lang.h"
 #include "Mainfrm.h"
@@ -201,14 +202,17 @@ void CTimelineWnd::EditTrackLevel(int track)
 }
 
 
-// Ctrl и колесо над ползунком. Несколько щелчков подряд отменяются вместе.
-bool CTimelineWnd::WheelFader(CPoint point, short delta)
+// Колесо над ползунком. Несколько щелчков подряд отменяются вместе.
+bool CTimelineWnd::WheelFader(CPoint point, UINT flags, short delta)
 {
 	int track;
 	const TrackPart part = TrackHit(point, track);
-	if(m_drag != Drag::None || !Key(VK_CONTROL) || (part != TrackPart::Volume && part != TrackPart::Level && part != TrackPart::Pan))
+	if(m_drag != Drag::None || (part != TrackPart::Volume && part != TrackPart::Level && part != TrackPart::Pan))
 		return false;
 	const uint64 now = ::GetTickCount64();
+	// Без Ctrl ползунок, заехавший под мышь при прокрутке дорожек, её не перехватывает.
+	if(!(flags & MK_CONTROL) && ((flags & MK_SHIFT) || Key(VK_MENU) || now - m_wheelScrolled < 400 || !TrackerSettings::Instance().wheelChangesValues))
+		return false;
 	const bool merge = m_faderWheeled && now - m_faderWheeled < 800 && !m_undo.empty();
 	const double steps = delta / static_cast<double>(WHEEL_DELTA);
 	const size_t undos = m_undo.size();
@@ -590,8 +594,8 @@ CString CTimelineWnd::HintText() const
 	case ToolStrip: return _T("Drag patterns: move them, with Ctrl: copy, or drag them onto a track.  Shift+click, Ctrl+click: select several.  Double-click: open.");
 	case ToolOverview: return _T("The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything.");
 	case ToolZoom: return _T("Zoom");
-	case ToolVolume: return _T("Track volume.  Shift: finer.  Ctrl+wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.");
-	case ToolPan: return _T("Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.");
+	case ToolVolume: return _T("Track volume.  Shift: finer.  Wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.");
+	case ToolPan: return _T("Track pan.  Shift: finer.  Wheel: by 5%.  Double-click: centre.");
 	}
 	if(m_mouse.y >= Splitter().bottom && m_mouse.x >= EditorLeft() && CurrentPart())
 	{

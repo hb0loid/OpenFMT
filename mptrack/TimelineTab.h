@@ -10,6 +10,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 
 #include "Globals.h"
+#include "WindowMessages.h"
 
 OPENMPT_NAMESPACE_BEGIN
 
@@ -39,6 +40,7 @@ public:
 
 	void OnInitialUpdate() override;
 	void UpdateView(UpdateHint, CObject * = nullptr) override { }
+	void EditorTab(int state) const { SendCtrlMessage(CTRLMSG_TIMELINE_EDITOR, state); }
 
 protected:
 	CTimelineWnd *Timeline() const;  // nullptr, если он сейчас в другом окне песни

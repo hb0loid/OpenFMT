@@ -8290,10 +8290,10 @@ Volume works like that of ordinary samples: half the volume is 6 dB quieter. Oth
 	O volume funciona como nas amostras comuns: metade soa 6 dB mais baixo. Caso contrário, segue os passos do chip.
 Track volume, dB
 	Volume da faixa, dB
-Track volume.  Shift: finer.  Ctrl+wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
-	Volume da faixa.  Shift: mais fino.  Ctrl+roda: meio decibel.  Clique duplo: 0 dB, no número: valor exato.
-Track pan.  Shift: finer.  Ctrl+wheel: by 5%.  Double-click: centre.
-	Panorama da faixa.  Shift: mais fino.  Ctrl+roda: 5%.  Clique duplo: centro.
+Track volume.  Shift: finer.  Wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.
+	Volume da faixa.  Shift: mais fino.  Roda: meio decibel.  Clique duplo: 0 dB, no número: valor exato.
+Track pan.  Shift: finer.  Wheel: by 5%.  Double-click: centre.
+	Panorama da faixa.  Shift: mais fino.  Roda: 5%.  Clique duplo: centro.
 dB
 	dB
 Switch Chip Instruments to Chip Volume

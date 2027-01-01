@@ -7,6 +7,7 @@
 
 #include "stdafx.h"
 #include "TimelineWnd.h"
+#include "TimelineTab.h"
 #include "TempoDetect.h"
 #include <numeric>
 #include "TimelineDraw.h"
@@ -2241,7 +2242,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		if(!IsLaneParam() && (m_lane == Lane::Pan || m_lane == Lane::Fine))
 			dc.FillSolidRect(lane.left, lane.bottom - (lane.Height() - S(6)) / 2, lane.Width(), 1, Bar);
 	}
-	// Ноты других сегментов, звучащие в это же время.
+	// Ноты других сегментов, звучащие в это же время. Заглушённых дорожек и сегментов не слышно — их нот нет.
 	if(m_ghosts && !drums)
 	{
 		Clip clip(dc, area);
@@ -2249,7 +2250,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		for(const auto &c : data.clips)
 		{
 			const auto &other = data.parts[c.part];
-			if(c.part == current.part || !other.drums.empty() || other.notes.empty() || other.target.type != Timeline::TargetType::Notes || c.start >= current.start + current.length || c.start + c.length <= current.start)
+			if(c.part == current.part || c.mute || !data.IsAudible(c.track) || !other.drums.empty() || other.notes.empty() || other.target.type != Timeline::TargetType::Notes || c.start >= current.start + current.length || c.start + c.length <= current.start)
 				continue;
 			const auto hits = other.StripRows();
 			const double shift = static_cast<double>(c.start) - c.offset - current.start + current.offset;
@@ -4413,6 +4414,28 @@ void CTimelineWnd::ClickFull()
 }
 
 
+void CTimelineWnd::ShowEditorTab(bool on)
+{
+	if(m_drag == Drag::None)
+		ShowFull(on);
+	m_tabState = -1;
+	UpdateTab();
+	Redraw();
+}
+
+
+void CTimelineWnd::UpdateTab()
+{
+	m_fullTab = CurrentPart() && (m_fullTab || m_full);
+	const int state = m_fullTab ? (m_full ? 2 : 1) + (IsNotes() ? 4 : 0) : 0;
+	if(state == m_tabState)
+		return;
+	m_tabState = state;
+	if(const auto *view = dynamic_cast<const CViewTimeline *>(GetParent()))
+		view->EditorTab(state);
+}
+
+
 void CTimelineWnd::ShowFull(bool on)
 {
 	if(on == m_full || (on && !CurrentPart()))
@@ -4462,6 +4485,7 @@ void CTimelineWnd::ShowFull(bool on)
 			m_noteScrollY = static_cast<int>(middle * KeyHeight()) - NoteArea().Height() / 2;
 	}
 	ClampScroll();
+	UpdateTab();
 }
 
 
