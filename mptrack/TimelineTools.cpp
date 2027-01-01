@@ -1033,4 +1033,214 @@ void CTimelineWnd::NoteTool(int command)
 }
 
 
+////////////////////////////////////////////////////////////////////////////////
+// Другие дорожки из редактора
+
+// Ноты других сегментов, звучащие вместе с открытым: место и конец — в его тиках.
+// Заглушённых дорожек и сегментов не слышно — их нот нет.
+void CTimelineWnd::EachGhost(double left, double right, const std::function<void(int, const Timeline::Note &, double, double)> &fn) const
+{
+	const auto &data = Data();
+	const auto &current = data.clips[m_current];
+	for(size_t i = 0; i < data.clips.size(); i++)
+	{
+		const auto &c = data.clips[i];
+		const auto &other = data.parts[c.part];
+		if(c.part == current.part || c.mute || !data.IsAudible(c.track) || !other.drums.empty() || other.notes.empty() || other.target.type != Timeline::TargetType::Notes || c.start >= current.start + current.length || c.start + c.length <= current.start)
+			continue;
+		const auto hits = other.StripRows();
+		const double own = static_cast<double>(c.start) - current.start + current.offset, shift = own - c.offset;
+		const double from = std::max(left, own), to = std::min(right, own + c.length);
+		for(int64 loop = std::max(int64(0), static_cast<int64>(std::floor((from - shift) / other.length)) - 1); shift + static_cast<double>(loop) * other.length < to; loop++)
+		{
+			for(const auto &n : other.notes)
+			{
+				const double start = shift + static_cast<double>(loop) * other.length + n.start;
+				if(n.start < other.length && start >= from - n.length && start >= own && start < to && !Timeline::Part::IsHit(hits, other.InstrumentOf(n)))
+					fn(static_cast<int>(i), n, start, std::min(start + n.length, to));
+			}
+		}
+	}
+}
+
+
+int CTimelineWnd::GhostAt(CPoint point) const
+{
+	if(!m_ghosts || !IsNotes() || IsDrums() || !NoteArea().PtInRect(point) || NoteAt(point) >= 0)
+		return -1;
+	const int row = RowAt(point.y);
+	const double at = XNote(point.x);
+	int found = -1;  // верхняя — последняя
+	EachGhost(at, XNote(point.x + 1), [&](int clip, const Timeline::Note &n, double start, double end)
+	{
+		if(NOTE_MAX - n.note == row && start <= at && end > at)
+			found = clip;
+	});
+	return found;
+}
+
+
+std::pair<double, double> CTimelineWnd::SongInView() const
+{
+	if((IsAudio() || IsPattern()) && m_viewKeptFor == m_current)
+		return m_viewKept;
+	const double shift = PassStart(ShownPass());
+	return {shift + XNote(NoteRuler().left), shift + XNote(NoteRuler().right)};
+}
+
+
+// Сегменты, которые попадают на показанное в редакторе место песни, по порядку дорожек.
+std::vector<int> CTimelineWnd::ClipsInView() const
+{
+	std::vector<int> result;
+	if(!CurrentPart())
+		return result;
+	const auto &clips = Data().clips;
+	const auto [from, to] = SongInView();
+	for(size_t i = 0; i < clips.size(); i++)
+		if(static_cast<int>(i) == m_current || (clips[i].start < to && static_cast<double>(clips[i].start) + clips[i].length > from))
+			result.push_back(static_cast<int>(i));
+	std::sort(result.begin(), result.end(), [&](int a, int b) { return std::pair(clips[a].track, clips[a].start) < std::pair(clips[b].track, clips[b].start); });
+	return result;
+}
+
+
+// Открывает другой сегмент, не сдвигая вид: то же место песни и, если его ноты там есть, те же клавиши.
+void CTimelineWnd::OpenClip(int index)
+{
+	if(!CurrentPart() || index < 0 || index >= static_cast<int>(Data().clips.size()) || index == m_current)
+		return;
+	const bool notes = IsNotes() && !IsDrums(), followed = m_followNotes;
+	const int scrollY = m_noteScrollY;
+	const auto view = SongInView();
+	m_gliding = false;
+	SelectClip(index);
+	m_viewKept = view;
+	m_viewKeptFor = index;
+	if(!IsAudio() && !IsPattern())
+	{
+		const auto &clip = Data().clips[index];
+		const double song = std::clamp(view.first, static_cast<double>(clip.start), static_cast<double>(clip.start) + std::max(clip.length - 1, 0));
+		m_noteScrollX = std::max(0, static_cast<int>(std::lround(EditorTicks(song) / Beat * m_notePxPerBeat)));
+		m_followNotes = followed;
+	}
+	if(notes && IsNotes() && !IsDrums())
+	{
+		const int fitted = std::exchange(m_noteScrollY, scrollY);
+		const CRect area = NoteArea();
+		const double from = XNote(area.left), to = XNote(area.right);
+		const int top = RowAt(area.top), bottom = RowAt(area.bottom - 1);
+		const auto &own = CurrentPart()->notes;
+		if(std::none_of(own.begin(), own.end(), [&](const auto &n) { return !IsHit(n) && n.start < to && n.start + n.length > from && NOTE_MAX - n.note >= top && NOTE_MAX - n.note <= bottom; }))
+			m_noteScrollY = fitted;
+	}
+	ClampScroll();
+	UpdateTab();
+	Redraw();
+}
+
+
+void CTimelineWnd::StepClip(int step)
+{
+	const auto clips = ClipsInView();
+	const auto at = std::find(clips.begin(), clips.end(), m_current);
+	if(at == clips.end())
+		return;
+	if(const auto next = (at - clips.begin()) + step; next >= 0 && next < static_cast<std::ptrdiff_t>(clips.size()))
+		OpenClip(clips[next]);
+}
+
+
+void CTimelineWnd::TrackListMenu()
+{
+	const auto clips = ClipsInView();
+	const auto &data = Data();
+	CMenu menu;
+	menu.CreatePopupMenu();
+	for(size_t i = 0; i < clips.size(); i++)
+	{
+		const auto &clip = data.clips[clips[i]];
+		const auto &part = data.parts[clip.part];
+		CString text = mpt::cfmt::val(clip.track + 1) + _T("  ") + TrackName(clip.track) + _T(":  ") + (part.name.empty() ? PartName(part) : mpt::ToCString(mpt::Charset::UTF8, part.name));
+		text.Replace(_T("&"), _T("&&"));
+		text.Replace(_T("\t"), _T(" "));
+		menu.AppendMenu(MF_STRING | (clips[i] == m_current ? MF_CHECKED : 0), i + 1, text);
+	}
+	const CPoint at = ScreenPos(CPoint(ToolRect(ToolTrack).left, ToolRect(ToolTrack).bottom));
+	if(const size_t id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, this); id > 0 && id <= clips.size())
+		OpenClip(clips[id - 1]);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// M и S дорожек
+
+void CTimelineWnd::ToggleFlag(int track, TrackPart part)
+{
+	Change([&](Timeline::Data &data)
+	{
+		EnsureTracks(data, track + 1);
+		bool &flag = part == TrackPart::Solo ? data.tracks[track].solo : data.tracks[track].mute;
+		flag = !flag;
+	});
+}
+
+
+// Соло только у этой дорожки; если так уже и есть — ни у какой.
+void CTimelineWnd::SoloOnly(int track)
+{
+	Change([&](Timeline::Data &data)
+	{
+		EnsureTracks(data, track + 1);
+		bool alone = true;
+		for(size_t i = 0; i < data.tracks.size(); i++)
+			alone &= data.tracks[i].solo == (static_cast<int>(i) == track);
+		for(size_t i = 0; i < data.tracks.size(); i++)
+			data.tracks[i].solo = !alone && static_cast<int>(i) == track;
+	});
+}
+
+
+// Кнопку нажали и ведут по дорожкам: все получают то же, что первая. Отмена — одна.
+void CTimelineWnd::GrabFlag(CPoint point, int track, TrackPart part)
+{
+	if(!EnsureFormat())
+		return;
+	const auto &tracks = Data().tracks;
+	m_flag = part;
+	m_flagOn = track >= static_cast<int>(tracks.size()) || !(part == TrackPart::Solo ? tracks[track].solo : tracks[track].mute);
+	m_flagged.clear();
+	m_flagY = point.y;
+	StartDrag(Drag::TrackFlag, point);
+	DragFlag(point);
+}
+
+
+void CTimelineWnd::DragFlag(CPoint point)
+{
+	const CRect tracks = Tracks();
+	const int to = std::clamp(static_cast<int>(point.y), static_cast<int>(tracks.top), static_cast<int>(tracks.bottom) - 1);
+	const size_t had = m_flagged.size();
+	// Быстрая мышь не должна перескакивать дорожки.
+	for(int y = m_flagY, step = to < y ? -1 : 1;; y += step)
+	{
+		if(const int track = TrackAt(y); track >= 0 && track < TrackCount())
+			m_flagged.insert(track);
+		if(y == to)
+			break;
+	}
+	m_flagY = to;
+	if(m_flagged.size() == had)
+		return;
+	Live([&](Timeline::Data &data)
+	{
+		for(const size_t track : m_flagged)
+		{
+			EnsureTracks(data, static_cast<int>(track) + 1);
+			(m_flag == TrackPart::Solo ? data.tracks[track].solo : data.tracks[track].mute) = m_flagOn;
+		}
+	});
+}
+
+
 OPENMPT_NAMESPACE_END

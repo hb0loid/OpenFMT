@@ -2872,12 +2872,9 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		}
 		if(part == TrackPart::Name)
 			return StartDrag(Drag::TrackMove, point);
-		return Change([&](Timeline::Data &data)
-		{
-			EnsureTracks(data, track + 1);
-			auto &t = data.tracks[track];
-			(part == TrackPart::Solo ? t.solo : t.mute) = !(part == TrackPart::Solo ? t.solo : t.mute);
-		});
+		if(ctrl && part == TrackPart::Solo)
+			return SoloOnly(track);
+		return GrabFlag(point, track, part);
 	}
 	if(tracks.PtInRect(point))
 	{
@@ -3270,6 +3267,9 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 	case Drag::TrackVolume:
 	case Drag::TrackPan:
 		DragTrackValue(point);
+		break;
+	case Drag::TrackFlag:
+		DragFlag(point);
 		break;
 	case Drag::TrackMove:
 		DragTrackMove(point);
@@ -3937,13 +3937,16 @@ void CTimelineWnd::OnMButtonDown(UINT, CPoint point)
 }
 
 
-void CTimelineWnd::OnMButtonUp(UINT, CPoint)
+void CTimelineWnd::OnMButtonUp(UINT, CPoint point)
 {
 	if(m_drag != Drag::Pan && m_drag != Drag::PanEditor)
 		return;
+	const bool click = m_drag == Drag::PanEditor && std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4);
 	m_drag = Drag::None;
 	ReleaseCapture();
 	m_before = {};
+	if(const int ghost = click ? GhostAt(point) : -1; ghost >= 0)
+		OpenClip(ghost);
 }
 
 
@@ -4690,6 +4693,11 @@ bool CTimelineWnd::OnKey(UINT key)
 		GoToMark(static_cast<int>(key - '1'));
 		return true;
 	case 'K': SetKeys(true); return true;
+	case VK_PRIOR: case VK_NEXT:
+		if(!Full())
+			return false;
+		StepClip(key == VK_PRIOR ? -1 : 1);
+		return true;
 	case VK_BACK: StepBack(); return true;
 	case VK_RETURN: EditNotes(); return true;
 	case VK_UP:

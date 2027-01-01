@@ -51,10 +51,10 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom, PartEnd, BendMove, BendSelect, Bars, BarsReset };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackFlag, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom, PartEnd, BendMove, BendSelect, Bars, BarsReset };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Level, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan, ToolScale };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan, ToolScale, ToolTrack, ToolMute, ToolSolo };
 	struct Tool
 	{
 		int id = 0;
@@ -126,6 +126,10 @@ protected:
 	int m_clockFontFor = 0;
 	bool m_scrollNotes = false;  // чью полосу прокрутки тянут
 	// Редактор во всё окно и то, что вернётся при выходе.
+	TrackPart m_flag = TrackPart::None;  // M или S протягивают по дорожкам
+	bool m_flagOn = false;
+	int m_flagY = 0;
+	std::set<size_t> m_flagged;
 	bool m_full = false;
 	bool m_fullTab = false;  // редактор открывали во всё окно: у него есть вкладка
 	int m_tabState = -1;     // что уже показывают вкладки
@@ -430,6 +434,21 @@ protected:
 	int KeyHeight() const { return S(static_cast<int>(std::lround(IsDrums() ? m_drumHeight : m_keyHeight))); }
 	bool Full() const { return m_full && CurrentPart(); }
 	void ShowFull(bool on);
+	// Другая партия на том же месте песни
+	std::vector<int> ClipsInView() const;
+	void OpenClip(int index);
+	std::pair<double, double> SongInView() const;
+	// Запись и паттерн открываются целиком: место песни, с которого к ним перешли, помнится отдельно
+	std::pair<double, double> m_viewKept;
+	int m_viewKeptFor = -1;
+	void StepClip(int step);
+	void TrackListMenu();
+	int GhostAt(CPoint point) const;  // сегмент прозрачной ноты под мышью или -1
+	void EachGhost(double from, double to, const std::function<void(int, const Timeline::Note &, double, double)> &fn) const;
+	void GrabFlag(CPoint point, int track, TrackPart part);
+	void DragFlag(CPoint point);
+	void SoloOnly(int track);
+	void ToggleFlag(int track, TrackPart part);
 	void UpdateTab();
 	bool HasEditor() const { return m_editor || Full(); }
 	void ShowEditor(bool on);

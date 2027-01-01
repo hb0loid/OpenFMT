@@ -491,8 +491,9 @@ void CTimelineWnd::DrawTools(CDC &dc)
 		if(tool.id == ToolTime)
 			continue;
 		const bool hot = tool.id == m_hover && tool.enabled && m_drag == Drag::None, icon = HasIcon(tool.id);
+		const COLORREF lit = tool.id == ToolMute ? RGB(176, 74, 66) : tool.id == ToolSolo ? RGB(186, 152, 52) : ButtonOn;
 		if(tool.on || hot || !icon)
-			RoundBox(dc, tool.rect, tool.on ? (hot ? Mix(ButtonOn, White, 88) : ButtonOn) : hot ? ButtonHot : Button, Panel, S(4));
+			RoundBox(dc, tool.rect, tool.on ? (hot ? Mix(lit, White, 88) : lit) : hot ? ButtonHot : Button, Panel, S(4));
 		if(icon)
 		{
 			DrawIcon(dc, tool);
@@ -597,6 +598,11 @@ CString CTimelineWnd::HintText() const
 	case ToolVolume: return _T("Track volume.  Shift: finer.  Wheel: by half a decibel.  Double-click: 0 dB, on the number: exact value.");
 	case ToolPan: return _T("Track pan.  Shift: finer.  Wheel: by 5%.  Double-click: centre.");
 	}
+	if(int track; m_drag == Drag::None)
+		if(const TrackPart part = TrackHit(m_mouse, track); part == TrackPart::Mute || part == TrackPart::Solo)
+			return _T("M: mute, S: solo.  Drag up or down: several tracks.  Ctrl+click S: only this track.");
+	if(const int ghost = m_drag == Drag::None ? GhostAt(m_mouse) : -1; ghost >= 0)
+		return Lang::Tr(_T("Middle button: open this segment.")) + _T("  ") + TrackName(Data().clips[ghost].track);
 	if(m_mouse.y >= Splitter().bottom && m_mouse.x >= EditorLeft() && CurrentPart())
 	{
 		if(IsPattern())

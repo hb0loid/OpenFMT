@@ -54,6 +54,8 @@
 - The transparent notes of other segments come only from tracks you hear: muted ones, and those silenced by solo, are not shown.
 - The editor opened on the whole window has a tab of its own next to Timeline. Click Timeline for the tracks and Piano Roll to go back to the notes.
 - The wheel over a volume or pan fader of a track changes it without Ctrl.
+- The piano roll on the whole window shows the track of its segment in the toolbar: the list opens another track at the same place of the song, M and S mute and solo it. PgUp and PgDn go to the previous and next track, the middle button on a transparent note opens its segment.
+- M and S of tracks can be dragged over several tracks. Ctrl+click S leaves solo only on this track, again: on none.
 
 ### General
 

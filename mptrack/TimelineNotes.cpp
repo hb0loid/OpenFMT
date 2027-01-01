@@ -194,7 +194,7 @@ void CTimelineWnd::LayoutTools()
 		tool.hint = hint;
 		tool.on = on;
 		tool.enabled = enabled;
-		tool.menu = id == ToolSnap || id == ToolBar || id == ToolScale;
+		tool.menu = id == ToolSnap || id == ToolBar || id == ToolScale || id == ToolTrack;
 		const int w = HasIcon(id) ? S(32) : width ? S(width) : dc.GetTextExtent(tool.text).cx + S(tool.menu ? 30 : 20);
 		tool.rect = CRect(x, bar.top + S(4), x + w, bar.bottom - S(4));
 		x = tool.rect.right + S(HasIcon(id) ? 2 : 4);
@@ -244,6 +244,23 @@ void CTimelineWnd::LayoutTools()
 	text.Format(_T("%d/4"), static_cast<int>(std::lround(BeatsPerBar())));
 	add(ToolBar, text, _T("Beats per bar"));
 	fits();
+	if(Full())
+	{
+		// Дорожка открытого сегмента: у развёрнутого редактора её самой не видно.
+		const size_t track = Data().clips[m_current].track;
+		const Timeline::Track values = track < Data().tracks.size() ? Data().tracks[track] : Timeline::Track{};
+		const CString name = TrackName(track);
+		x += S(8);
+		add(ToolTrack, {}, _T("Track of this segment. Click: open another one at the same place (PgUp, PgDn)"), false, std::clamp(MulDiv(dc.GetTextExtent(name).cx, 100, S(100)) + 32, 60, 200));
+		m_tools.back().text = name;  // имя от пользователя не переводится
+		fits();
+		add(ToolMute, {}, _T("Mute this track"), values.mute, 26);
+		m_tools.back().text = _T("M");
+		fits();
+		add(ToolSolo, {}, _T("Solo this track. Ctrl+click: only this one"), values.solo, 26);
+		m_tools.back().text = _T("S");
+		fits();
+	}
 	// Что показывать — у правого края.
 	x = std::max(x + S(8), static_cast<int>(bar.right) - S(6 + 32 * 2 + 2 * 2 + 26));
 	add(ToolInstruments, _T("Instruments"), _T("Show the instrument list"), ListShown());
@@ -323,6 +340,14 @@ bool CTimelineWnd::ClickTool(CPoint point)
 	case ToolFollow: m_follow = !m_follow; break;
 	case ToolSnap: SnapMenu(); break;
 	case ToolScale: ScaleMenu(); break;
+	case ToolTrack: TrackListMenu(); break;
+	case ToolMute: ToggleFlag(Data().clips[m_current].track, TrackPart::Mute); break;
+	case ToolSolo:
+		if(Key(VK_CONTROL))
+			SoloOnly(Data().clips[m_current].track);
+		else
+			ToggleFlag(Data().clips[m_current].track, TrackPart::Solo);
+		break;
 	case ToolRipple: m_ripple = !m_ripple; break;
 	case ToolTempo:
 		{
@@ -2242,37 +2267,30 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		if(!IsLaneParam() && (m_lane == Lane::Pan || m_lane == Lane::Fine))
 			dc.FillSolidRect(lane.left, lane.bottom - (lane.Height() - S(6)) / 2, lane.Width(), 1, Bar);
 	}
-	// Ноты других сегментов, звучащие в это же время. Заглушённых дорожек и сегментов не слышно — их нот нет.
+	// Ноты других сегментов, звучащие в это же время
 	if(m_ghosts && !drums)
 	{
 		Clip clip(dc, area);
 		const int solid = 100 - std::clamp(static_cast<int>(TrackerSettings::Instance().timelineGhosts), 0, 95);
-		for(const auto &c : data.clips)
+		int shown = -1;
+		COLORREF color = 0, start0 = 0;
+		EachGhost(xNote(area.left), xNote(area.right), [&](int clip, const Timeline::Note &n, double start, double end)
 		{
-			const auto &other = data.parts[c.part];
-			if(c.part == current.part || c.mute || !data.IsAudible(c.track) || !other.drums.empty() || other.notes.empty() || other.target.type != Timeline::TargetType::Notes || c.start >= current.start + current.length || c.start + c.length <= current.start)
-				continue;
-			const auto hits = other.StripRows();
-			const double shift = static_cast<double>(c.start) - c.offset - current.start + current.offset;
-			const double from = std::max<double>(xNote(area.left), c.start - current.start + current.offset), to = std::min<double>(xNote(area.right), static_cast<double>(c.start) + c.length - current.start + current.offset);
-			const COLORREF color = Mix(Color(other.instrument), RGB(30, 32, 38), solid), start0 = Mix(Color(other.instrument), RGB(30, 32, 38), std::min(100, solid + 30));
-			for(int64 loop = std::max(int64(0), static_cast<int64>(std::floor((from - shift) / other.length)) - 1); shift + static_cast<double>(loop) * other.length < to; loop++)
+			if(const int instrument = data.parts[data.clips[clip].part].InstrumentOf(n); instrument != shown)
 			{
-				for(const auto &n : other.notes)
-				{
-					const double start = shift + static_cast<double>(loop) * other.length + n.start;
-					if(n.start >= other.length || Timeline::Part::IsHit(hits, other.InstrumentOf(n)) || start < from - n.length || start < c.start - current.start + current.offset || start >= to)
-						continue;
-					const int y = noteY(n.note), x0 = noteX(start), x1 = noteX(std::min(start + n.length, to));
-					if(y + keyHeight > area.top && y < area.bottom)
-					{
-						dc.FillSolidRect(x0, y + 2, std::max(2, x1 - x0 - 1), keyHeight - 4, color);
-						if(x1 - x0 > 3)
-							dc.FillSolidRect(x0, y + 2, 1, keyHeight - 4, start0);
-					}
-				}
+				shown = instrument;
+				const COLORREF own = Color(static_cast<INSTRUMENTINDEX>(instrument));
+				color = Mix(own, RGB(30, 32, 38), solid);
+				start0 = Mix(own, RGB(30, 32, 38), std::min(100, solid + 30));
 			}
-		}
+			const int y = noteY(n.note), x0 = noteX(start), x1 = noteX(end);
+			if(y + keyHeight > area.top && y < area.bottom)
+			{
+				dc.FillSolidRect(x0, y + 2, std::max(2, x1 - x0 - 1), keyHeight - 4, color);
+				if(x1 - x0 > 3)
+					dc.FillSolidRect(x0, y + 2, 1, keyHeight - 4, start0);
+			}
+		});
 	}
 	const double tempoBeat = std::max(0.05, m_rows.empty() ? 0.5 : Timeline::BeatToTime(m_rows, current.start / Beat + 1) - Timeline::BeatToTime(m_rows, current.start / Beat));
 	{
