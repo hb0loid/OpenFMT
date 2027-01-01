@@ -50,7 +50,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom, PartEnd, BendMove, BendSelect };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom, PartEnd, BendMove, BendSelect, Bars, BarsReset };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Level, Pan };
 	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan };
@@ -251,6 +251,10 @@ protected:
 	double m_laneOrigin = 0;               // место песни, с которого идут показанные ноты
 	int m_laneShift = 0;
 	std::set<size_t> m_lanePoints;         // выбранные точки графа полосы
+	bool m_laneBars = false;               // вместо линии — столбик у каждой ноты
+	struct NoteBar { int32 start, end, next; bool selected; };  // ноты, начатые вместе; next — начало следующих
+	int m_barHot = -1, m_barFrom = 0, m_barGrab = 0;
+	std::vector<float> m_barBase;          // значения до прокрутки колесом
 	size_t m_laneUndo = 0;                 // граф только что создан: первая правка отменяется вместе с ним
 	bool m_pitchMode = false, m_drawMode = false, m_strokeStraight = false, m_ghosts = true;
 	std::vector<Timeline::Point> m_stroke;  // нарисованное за это движение, по времени
@@ -876,7 +880,27 @@ protected:
 		LaneScope &operator=(const LaneScope &) = delete;
 	};
 	void SwapLane();
-	bool IsLaneGraph() const { return IsNotes() && m_laneTarget.type != Timeline::TargetType::Notes; }
+	bool IsLaneParam() const { return IsNotes() && m_laneTarget.type != Timeline::TargetType::Notes; }
+	bool IsLaneGraph() const { return IsLaneParam() && !m_laneBars; }
+	bool IsLaneBars() const { return IsLaneParam() && m_laneBars; }
+	CRect LaneBarsButton() const;
+	void ToggleBars();
+	std::vector<NoteBar> Bars() const;
+	int BarAt(const std::vector<NoteBar> &bars, int x) const;
+	int BarY(double value) const;
+	const Timeline::Clip *BarGraph(const Timeline::Data &data, const NoteBar &bar) const;
+	float BarValue(const NoteBar &bar) const;
+	float BarRest() const;
+	bool NeedBarGraph(const NoteBar &bar);
+	void SetBar(Timeline::Data &data, const NoteBar &bar, float value) const;
+	void ClickBars(CPoint point, bool reset, bool line);
+	void DragBars(CPoint point);
+	void FinishBars();
+	void EditBar(CPoint point);
+	void StepBars(int by);
+	void DrawBars(CDC &dc, const CRect &lane);
+	bool LaneCentred() const;
+	static COLORREF GraphColor(const Timeline::Target &target);
 	Timeline::Target LaneTarget() const;
 	INSTRUMENTINDEX LaneInstrument() const;
 	CRect LaneSplitter() const;

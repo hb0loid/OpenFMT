@@ -421,6 +421,48 @@ template void PullPen(std::vector<Point> &, size_t, bool, double, double, Pull, 
 template void PullPen(std::vector<Bend> &, size_t, bool, double, double, Pull, double, float, float);
 
 
+void HoldValue(std::vector<Point> &line, int32 from, int32 to, float value)
+{
+	if(line.empty() || to <= from)
+		return;
+	const auto first = [&](int32 time) { return static_cast<size_t>(std::lower_bound(line.begin(), line.end(), time, [](const Point &p, int32 t) { return p.time < t; }) - line.begin()); };
+	const auto split = [&](int32 time)
+	{
+		const size_t at = first(time);
+		if(at < line.size() && line[at].time == time)
+			return;
+		if(at && at < line.size() && !line[at - 1].hold)
+			return InsertOnLine(line, at - 1, time);
+		Point still;
+		still.time = time;
+		still.value = at ? line[at - 1].value : line.front().value;
+		still.hold = true;
+		line.insert(line.begin() + at, still);
+	};
+	if(from > 0 && !first(from))
+		split(0);
+	split(from);
+	if(to != int32_max)
+		split(to);
+	size_t start = first(from), end = to == int32_max ? line.size() : first(to);
+	// На самом краю действует последняя из точек.
+	while(end + 1 < line.size() && line[end + 1].time == to)
+		end++;
+	// Линия слева доходит до своего прежнего места.
+	if(start && !line[start - 1].hold)
+	{
+		line[start].pen.outTime = line[start].pen.outValue = 0.0f;
+		start++;
+	}
+	Point held;
+	held.time = from;
+	held.value = value;
+	held.hold = true;
+	line.erase(line.begin() + start, line.begin() + end);
+	line.insert(line.begin() + start, held);
+}
+
+
 float Note::BendAt(double time) const
 {
 	if(bend.empty())

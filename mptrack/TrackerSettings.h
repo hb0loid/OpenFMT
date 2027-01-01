@@ -865,6 +865,7 @@ public:
 	CachedSetting<bool> wheelChangesValues;  // числа и списки под мышью меняются без щелчка
 	CachedSetting<bool> instrumentKeys;      // на вкладке инструментов внизу клавиатура, а не огибающая
 	CachedSetting<int32> timelineLaneHeight;  // полоса под нотами, до масштаба экрана
+	CachedSetting<bool> timelineLaneBars;    // граф в полосе под нотами показан столбиками по нотам
 	CachedSetting<bool> timelineEditor;      // редактор сегмента под дорожками; без него он открывается во всё окно
 	CachedSetting<int32> timelineGhosts;     // прозрачность нот других сегментов, проценты
 	CachedSetting<bool> smoothMotion;        // плавные прокрутка, масштаб и переезд нот

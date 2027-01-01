@@ -605,6 +605,8 @@ CString CTimelineWnd::HintText() const
 			return _T("Click over a note: add a point.  Drag: move.  Right button: erase, past the points: menu.  Alt: between semitones.  Drag past the line: select points, Shift adds.  Ctrl+drag: select notes.  Ctrl+drag a point: curve handles.");
 		if(IsDrums())
 			return _T("Click: add a hit.  Right button: erase.  Right-click a name: its instrument, pitch and place.");
+		if(IsLaneBars() && (VolumeArea().PtInRect(m_mouse) || LaneBarsButton().PtInRect(m_mouse)))
+			return _T("Drag: value of every note under the mouse.  Shift: straight line.  Double-click: exact value.  Right button: value of the instrument or track itself.");
 		const CString text = Lang::Tr(_T("Click: add a note.  Right button: erase.  Shift+drag, Shift+click: select.  Ctrl+drag: copy.  Alt+click: chosen instrument.  Ctrl+right-click: menu."));
 		return Full() ? Lang::Tr(_T("Esc: back to the tracks.")) + _T("  ") + text : text;
 	}

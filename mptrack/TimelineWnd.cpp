@@ -44,8 +44,11 @@ using namespace TimelineDraw;
 namespace
 {
 
+}  // namespace
+
+
 // Цвет графа не зависит от инструментов, но у каждой цели свой.
-COLORREF GraphColor(const Timeline::Target &target)
+COLORREF CTimelineWnd::GraphColor(const Timeline::Target &target)
 {
 	const double h = std::fmod((static_cast<int>(target.type) * 7 + target.index * 3 + target.param) * 0.61803398875 + 0.4, 1.0) * 6;
 	const auto channel = [h](double shift)
@@ -55,8 +58,6 @@ COLORREF GraphColor(const Timeline::Target &target)
 	};
 	return RGB(channel(5), channel(3), channel(1));
 }
-
-}  // namespace
 
 
 BEGIN_MESSAGE_MAP(CTimelineWnd, CWnd)
@@ -141,6 +142,7 @@ int CTimelineWnd::OnCreate(LPCREATESTRUCT cs)
 	if(DarkUI::Enabled())
 		SetWindowTheme(m_hWnd, L"DarkMode_Explorer", nullptr);  // полоса прокрутки
 	DragAcceptFiles();
+	m_laneBars = TrackerSettings::Instance().timelineLaneBars;
 	m_laneHeight = std::clamp(static_cast<int>(TrackerSettings::Instance().timelineLaneHeight), 24, 2000);
 	m_editor = TrackerSettings::Instance().timelineEditor;
 	Rebuild();
@@ -3028,6 +3030,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		return StartDrag(Drag::LaneSplit, point);
 	if(const CRect lane = VolumeArea(); point.x >= EditorLeft() && point.x < lane.left && point.y >= lane.top)
 	{
+		if(LaneBarsButton().PtInRect(point))
+			return ToggleBars();
 		if(!LaneDrawButton().PtInRect(point))
 			return LaneMenu();
 		m_drawMode = !m_drawMode;
@@ -3047,6 +3051,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 	{
 		if(IsLaneGraph())
 			return ClickLane(flags, point, false);
+		if(IsLaneBars())
+			return ClickBars(point, false, shift);
 		m_laneLine = shift;
 		StartDrag(Drag::Volume, point);
 		return OnMouseMove(flags, point);
@@ -3161,6 +3167,8 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 	m_mouse = point;
 	if(m_drag == Drag::None)
 	{
+		if(const int bar = IsLaneBars() && VolumeArea().PtInRect(point) ? BarAt(Bars(), point.x) : -1; std::exchange(m_barHot, bar) != bar)
+			Redraw();
 		const auto *tool = ToolAt(point);
 		int track = -1;
 		const TrackPart part = TrackHit(point, track);
@@ -3266,6 +3274,10 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		break;
 	case Drag::LaneReset:
 		DragLane(point);
+		break;
+	case Drag::Bars:
+	case Drag::BarsReset:
+		DragBars(point);
 		break;
 	case Drag::LaneSplit:
 		m_laneHeight = std::clamp(static_cast<int>(Client().bottom - point.y) * 100 / std::max(1, S(100)), 24, 2000);
@@ -3610,7 +3622,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 
 void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 {
-	if(m_drag == Drag::None || m_drag == Drag::Pan || m_drag == Drag::PanEditor || m_drag == Drag::NoteErase || m_drag == Drag::PointErase || m_drag == Drag::BendErase || m_drag == Drag::LaneReset)
+	if(m_drag == Drag::None || m_drag == Drag::Pan || m_drag == Drag::PanEditor || m_drag == Drag::NoteErase || m_drag == Drag::PointErase || m_drag == Drag::BendErase || m_drag == Drag::LaneReset || m_drag == Drag::BarsReset)
 		return;
 	if((m_drag == Drag::PointSelect || m_drag == Drag::BendSelect) && std::exchange(m_clickAdds, false) && !m_selecting)
 	{
@@ -3647,6 +3659,8 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 	}
 	if(m_laneDrag)
 		return FinishLane(drag);
+	if(drag == Drag::Bars)
+		return FinishBars();
 	if(drag == Drag::Split)
 		TrackerSettings::Instance().timelineEditor = m_editor;
 	if(drag == Drag::LaneSplit)
@@ -3718,7 +3732,7 @@ void CTimelineWnd::OnCaptureChanged(CWnd *wnd)
 		m_drag = Drag::None;
 		m_loopDragged = false;
 		PreviewOff();
-		FinishEdit();
+		FinishBars();
 	}
 }
 
@@ -3740,6 +3754,8 @@ void CTimelineWnd::OnLButtonDblClk(UINT flags, CPoint point)
 		TrackerSettings::Instance().timelineLaneHeight = m_laneHeight = DefaultLaneHeight;
 		return Redraw();
 	}
+	if(IsLaneBars() && VolumeArea().PtInRect(point) && !(flags & (MK_CONTROL | MK_SHIFT)))
+		return EditBar(point);
 	if(IsLaneGraph() && VolumeArea().PtInRect(point) && !(flags & (MK_CONTROL | MK_SHIFT)) && EditLanePoint(point))
 		return;
 	if(ScrollRail(false).PtInRect(point) || ScrollRail(true).PtInRect(point))
@@ -3821,6 +3837,8 @@ void CTimelineWnd::OnRButtonDown(UINT flags, CPoint point)
 	{
 		if(IsLaneGraph())
 			return ClickLane(flags, point, true);
+		if(IsLaneBars())
+			return ClickBars(point, true, false);
 		StartDrag(Drag::LaneReset, point);
 		return OnMouseMove(flags, point);
 	}
@@ -3836,7 +3854,7 @@ void CTimelineWnd::OnRButtonDown(UINT flags, CPoint point)
 
 void CTimelineWnd::OnRButtonUp(UINT, CPoint point)
 {
-	if(m_drag == Drag::NoteErase || m_drag == Drag::PointErase || m_drag == Drag::BendErase || m_drag == Drag::LaneReset)
+	if(m_drag == Drag::NoteErase || m_drag == Drag::PointErase || m_drag == Drag::BendErase || m_drag == Drag::LaneReset || m_drag == Drag::BarsReset)
 	{
 		const Drag drag = std::exchange(m_drag, Drag::None);
 		ReleaseCapture();
@@ -3941,6 +3959,9 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 	} else if(PartEndAt(point))
 	{
 		cursor = IDC_SIZEWE;
+	} else if(IsLaneBars() && VolumeArea().PtInRect(point))
+	{
+		cursor = BarAt(Bars(), point.x) >= 0 ? IDC_SIZENS : IDC_ARROW;
 	} else if(IsLaneGraph() && VolumeArea().PtInRect(point))
 	{
 		cursor = LaneCursor(point);
@@ -6777,6 +6798,8 @@ void CTimelineWnd::StepValue(int by)
 			LaneKey(by > 0 ? VK_UP : VK_DOWN, false);
 		return;
 	}
+	if(IsLaneBars())
+		return StepBars(by);
 	if(m_drag != Drag::None || !by || !CanTranspose(true) || !EnsureFormat())
 		return;
 	// Пока колесо крутят, отсчёт идёт от начала: дошедшие до края не теряют разницу с остальными.

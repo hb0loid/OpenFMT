@@ -229,6 +229,8 @@ template<typename T> void InsertOnLine(std::vector<T> &line, size_t index, int32
 enum class Pull { Both, Turn, One };  // второй ус: такой же в другую сторону; поворачивается, если точка была гладкой; не меняется
 // Тянет ус точки в (time, value) от неё. aspect — во сколько раз тик на экране длиннее единицы значения.
 template<typename T> void PullPen(std::vector<T> &line, size_t index, bool out, double time, double value, Pull pull, double aspect, float low, float high);
+// Значение стоит от from до to, остальная линия не меняется. to = int32_max — до конца.
+void HoldValue(std::vector<Point> &line, int32 from, int32 to, float value);
 // Выгибает отрезок, сдвигая усы на обоих концах: середина уходит примерно на value.
 void BendLine(std::vector<Point> &line, size_t index, float value);
 

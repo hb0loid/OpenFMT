@@ -8,6 +8,7 @@
 #include "stdafx.h"
 #include "TimelineWnd.h"
 #include "TimelineDraw.h"
+#include "dlg_misc.h"
 #include "HighDPISupport.h"
 #include "Lang.h"
 #include "Mainfrm.h"
@@ -35,7 +36,16 @@ CRect CTimelineWnd::LaneSplitter() const
 CRect CTimelineWnd::LaneDrawButton() const
 {
 	const CRect lane = VolumeArea();
-	if(!IsLaneGraph() || lane.Height() < S(44))
+	if(!IsLaneGraph() || lane.Height() < S(66))
+		return {};
+	return CRect(EditorLeft() + S(2), lane.top + S(46), lane.left - S(2), lane.top + S(64));
+}
+
+
+CRect CTimelineWnd::LaneBarsButton() const
+{
+	const CRect lane = VolumeArea();
+	if(!IsLaneParam() || lane.Height() < S(44))
 		return {};
 	return CRect(EditorLeft() + S(2), lane.top + S(24), lane.left - S(2), lane.top + S(42));
 }
@@ -71,7 +81,7 @@ void CTimelineWnd::LaneMenu()
 {
 	enum { Track = 100, Instrument = 200, Other = 300, Open, Reset };
 	const auto now = LaneTarget();
-	const bool graph = IsLaneGraph();
+	const bool graph = IsLaneParam();
 	CMenu menu, track, instrument;
 	menu.CreatePopupMenu();
 	track.CreatePopupMenu();
@@ -490,6 +500,336 @@ void CTimelineWnd::DrawLane(CDC &dc, const CRect &lane)
 		dc.FillSolidRect(x, lane.top + margin + static_cast<int>(std::lround((1.0 - value) * std::max(1, static_cast<int>(lane.Height()) - 2 * margin))), S(3), 1, Dim);
 	}
 	DrawText(dc, TargetName(target), title, Dim, DT_RIGHT);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Тот же граф столбиками: значение держится от начала ноты до начала следующей
+
+void CTimelineWnd::ToggleBars()
+{
+	TrackerSettings::Instance().timelineLaneBars = m_laneBars = !m_laneBars;
+	m_drawMode = false;
+	m_lanePoints.clear();
+	m_valued = 0;
+	m_barHot = -1;
+	Redraw();
+}
+
+
+std::vector<CTimelineWnd::NoteBar> CTimelineWnd::Bars() const
+{
+	std::vector<NoteBar> bars;
+	const auto *part = CurrentPart();
+	if(!part)
+		return bars;
+	// Параметр инструмента касается только его нот.
+	const auto target = LaneTarget();
+	const auto own = [&](const Timeline::Note &n) { return part->InstrumentOf(n) == target.index; };
+	const bool filter = target.IsInstrument() && std::any_of(part->notes.begin(), part->notes.end(), own);
+	for(const auto &n : part->notes)
+		if(!filter || own(n))
+			bars.push_back({n.start, n.start + n.length, int32_max, NoteSelected(n)});
+	std::sort(bars.begin(), bars.end(), [](const NoteBar &a, const NoteBar &b) { return a.start < b.start; });
+	// Ноты аккорда, сыгранного руками, начинаются не совсем вместе.
+	constexpr int32 Together = Timeline::TicksPerBeat / 32;
+	size_t count = 0;
+	for(const auto &bar : bars)
+	{
+		if(count && bar.start - bars[count - 1].start <= Together)
+		{
+			bars[count - 1].end = std::max(bars[count - 1].end, bar.end);
+			bars[count - 1].selected |= bar.selected;
+			continue;
+		}
+		if(count)
+			bars[count - 1].next = bar.start;
+		bars[count++] = bar;
+	}
+	bars.resize(count);
+	for(auto &bar : bars)
+		bar.end = std::min(bar.end, bar.next);
+	return bars;
+}
+
+
+// Столбик под мышью; у коротких нот — и рядом с началом.
+int CTimelineWnd::BarAt(const std::vector<NoteBar> &bars, int x) const
+{
+	int found = -1, nearest = S(8);
+	for(size_t i = 0; i < bars.size(); i++)
+	{
+		const int from = NoteX(bars[i].start), to = NoteX(bars[i].end);
+		if(x >= from && x < to)
+			return static_cast<int>(i);
+		if(const int away = x < from ? from - x : x - to; away < nearest)
+		{
+			nearest = away;
+			found = static_cast<int>(i);
+		}
+	}
+	return found;
+}
+
+
+int CTimelineWnd::BarY(double value) const
+{
+	const CRect lane = VolumeArea();
+	return lane.top + S(9) + static_cast<int>(std::lround((1.0 - value) * std::max(1, static_cast<int>(lane.Height()) - 2 * S(9))));
+}
+
+
+const Timeline::Clip *CTimelineWnd::BarGraph(const Timeline::Data &data, const NoteBar &bar) const
+{
+	const double time = m_laneOrigin + bar.start;
+	const auto *clip = data.GraphAt(LaneTarget(), time);
+	return clip && time < static_cast<double>(clip->start) + clip->length ? clip : nullptr;
+}
+
+
+// Значение самого инструмента или дорожки, без графа.
+float CTimelineWnd::BarRest() const { return NewGraph(LaneTarget()).points.front().value; }
+
+
+float CTimelineWnd::BarValue(const NoteBar &bar) const
+{
+	const double time = m_laneOrigin + bar.start;
+	const auto *clip = Data().GraphAt(LaneTarget(), time);
+	return clip ? Data().ClipValue(*clip, time) : BarRest();
+}
+
+
+// Графа под нотой может ещё не быть. Он и первая правка отменяются вместе.
+bool CTimelineWnd::NeedBarGraph(const NoteBar &bar)
+{
+	m_laneUndo = 0;
+	if(BarGraph(Data(), bar))
+		return true;
+	if(!EnsureFormat() || !CreateLane(NoteX(bar.start) + 1))
+		return false;
+	m_laneUndo = m_undo.size();
+	return BarGraph(Data(), bar) != nullptr;
+}
+
+
+void CTimelineWnd::SetBar(Timeline::Data &data, const NoteBar &bar, float value) const
+{
+	const auto *clip = BarGraph(data, bar);
+	if(!clip)
+		return;
+	auto &part = data.parts[clip->part];
+	const int64 inside = std::llround(m_laneOrigin) + bar.start - clip->start;
+	const int32 from = static_cast<int32>((inside + clip->offset) % std::max(part.length, int32(1)));
+	const int32 to = static_cast<int32>(std::min({static_cast<int64>(from) + bar.next - bar.start, static_cast<int64>(part.length), from + clip->length - inside}));
+	Timeline::HoldValue(part.points, from, to < part.length ? to : int32_max, value);
+}
+
+
+void CTimelineWnd::ClickBars(CPoint point, bool reset, bool line)
+{
+	m_laneOrigin = PassStart(ShownPass());
+	const auto bars = Bars();
+	const int at = BarAt(bars, point.x);
+	if(at < 0 || (reset ? !BarGraph(Data(), bars[at]) : !NeedBarGraph(bars[at])))
+		return Redraw();
+	m_laneLine = line;
+	m_barHot = at;
+	m_barFrom = point.x;
+	// Взялись за верх столбика: он не прыгает под мышь.
+	const int away = BarY(BarValue(bars[at])) - point.y;
+	m_barGrab = !line && std::abs(away) <= S(6) ? away : 0;
+	StartDrag(reset ? Drag::BarsReset : Drag::Bars, point);
+	if(reset || !m_barGrab)
+		DragBars(point);
+	Redraw();
+}
+
+
+// По пути мыши ни одна нота не пропускается; с Shift значения ложатся на прямую от места щелчка.
+void CTimelineWnd::DragBars(CPoint point)
+{
+	const bool line = m_laneLine && m_drag == Drag::Bars;
+	const CRect lane = VolumeArea();
+	const int height = std::max(1, static_cast<int>(lane.Height()) - 2 * S(9));
+	const auto at = [&](double y) { return static_cast<float>(std::clamp(1.0 - (y - lane.top - S(9)) / height, 0.0, 1.0)); };
+	const bool centred = LaneCentred();
+	const auto bars = Bars();
+	const int startX = line ? static_cast<int>(m_dragFrom.x) : m_barFrom, from = std::min<int>(startX, point.x), to = std::max<int>(startX, point.x);
+	const int under = BarAt(bars, point.x);
+	const float rest = BarRest();
+	Timeline::Data data = line ? m_before : Data();
+	for(size_t i = 0; i < bars.size(); i++)
+	{
+		const int x = NoteX(bars[i].start);
+		const bool here = static_cast<int>(i) == under || (line && static_cast<int>(i) == BarAt(bars, m_dragFrom.x));
+		if(!here && (x < from || x > to))
+			continue;
+		float value = at(point.y + m_barGrab);
+		if(m_drag == Drag::BarsReset)
+			value = rest;
+		else if(line && point.x != m_dragFrom.x)
+			value = at(m_dragFrom.y + (point.y - m_dragFrom.y) * std::clamp((x - m_dragFrom.x) / static_cast<double>(point.x - m_dragFrom.x), 0.0, 1.0));
+		if(centred && m_drag == Drag::Bars && std::abs(value - 0.5f) < 0.02f)
+			value = 0.5f;
+		SetBar(data, bars[i], value);
+	}
+	m_barFrom = point.x;
+	if(under >= 0)
+		m_barHot = under;
+	data.Normalize();
+	{
+		CriticalSection cs;
+		m_doc.GetSoundFile().SwapTimeline(data);
+	}
+	Redraw();
+}
+
+
+void CTimelineWnd::FinishBars()
+{
+	FinishEdit();
+	if(m_laneUndo && m_undo.size() > m_laneUndo)
+		m_undo[m_laneUndo].joined = true;
+	m_laneUndo = 0;
+}
+
+
+void CTimelineWnd::EditBar(CPoint point)
+{
+	m_laneOrigin = PassStart(ShownPass());
+	const auto bars = Bars();
+	const int at = BarAt(bars, point.x);
+	if(at < 0)
+		return;
+	const auto *clip = BarGraph(Data(), bars[at]);
+	const auto scale = TargetScale(clip ? Data().parts[clip->part] : NewGraph(LaneTarget()));
+	const double low = std::min(scale.low, scale.high), high = std::max(scale.low, scale.high);
+	CString text;
+	text.Format(_T("Value (%g to %g%s):"), low, high, scale.unit.GetString());
+	CInputDlg dialog(this, text, low, high, std::round((scale.low + (scale.high - scale.low) * BarValue(bars[at])) * 100) / 100);
+	if(dialog.DoModal() != IDOK || scale.low == scale.high || !NeedBarGraph(bars[at]))
+		return;
+	Change([&](Timeline::Data &data) { SetBar(data, bars[at], static_cast<float>((dialog.resultAsDouble - scale.low) / (scale.high - scale.low))); });
+	if(m_laneUndo && m_undo.size() > m_laneUndo)
+		m_undo[m_laneUndo].joined = true;
+	m_laneUndo = 0;
+}
+
+
+// Колесо: столбики выделенных нот вместе. Дошедшие до края не теряют разницу с остальными.
+void CTimelineWnd::StepBars(int by)
+{
+	auto bars = Bars();
+	bars.erase(std::remove_if(bars.begin(), bars.end(), [](const NoteBar &bar) { return !bar.selected; }), bars.end());
+	if(m_drag != Drag::None || !by || bars.empty())
+		return;
+	const bool fresh = !m_valued || ::GetTickCount64() - m_valued >= 800 || m_barBase.size() != bars.size();
+	m_laneOrigin = PassStart(ShownPass());
+	const bool bare = std::none_of(bars.begin(), bars.end(), [&](const NoteBar &bar) { return BarGraph(Data(), bar); });
+	if(bare && !NeedBarGraph(bars.front()))
+		return;
+	if(fresh)
+	{
+		m_valued = 0;
+		m_valueShift = 0;
+		m_barBase.clear();
+		for(const auto &bar : bars)
+			m_barBase.push_back(BarValue(bar));
+	}
+	const int shift = m_valueShift + by;
+	Timeline::Data result = Data();
+	for(size_t i = 0; i < bars.size(); i++)
+		SetBar(result, bars[i], std::clamp(m_barBase[i] + shift * 0.02f, 0.0f, 1.0f));
+	result.Normalize();
+	StepChange(m_valued, std::move(result));
+	if(bare && m_laneUndo && m_undo.size() > m_laneUndo)
+		m_undo[m_laneUndo].joined = true;
+	m_laneUndo = 0;
+	m_valueShift = shift;
+	Redraw();
+}
+
+
+bool CTimelineWnd::LaneCentred() const
+{
+	const auto type = LaneTarget().type;
+	return type == TargetType::Tempo || type == TargetType::TrackPan || type == TargetType::InstrumentPan || type == TargetType::ChannelPan || type == TargetType::PluginPan;
+}
+
+
+void CTimelineWnd::DrawBars(CDC &dc, const CRect &lane)
+{
+	const auto target = LaneTarget();
+	const COLORREF back = RGB(26, 28, 33);
+	if(!TargetExists(target))
+	{
+		DrawText(dc, _T("This instrument has no such parameter"), lane, Dim, DT_CENTER);
+		return;
+	}
+	if(m_drag != Drag::Bars && m_drag != Drag::BarsReset)
+		m_laneOrigin = PassStart(ShownPass());
+	const auto &data = Data();
+	const COLORREF own = GraphColor(target);
+	const int base = LaneCentred() ? BarY(0.5) : static_cast<int>(lane.bottom);
+	const float rest = BarRest();
+	const auto bars = Bars();
+	Clip clip(dc, lane);
+	if(LaneCentred())
+		dc.FillSolidRect(lane.left, base, lane.Width(), 1, Line);
+	// Без графа все ноты стоят на этом уровне.
+	for(int x = lane.left; x < lane.right; x += S(6))
+		dc.FillSolidRect(x, BarY(rest), S(3), 1, Dim);
+	for(size_t i = 0; i < bars.size(); i++)
+	{
+		const auto &bar = bars[i];
+		const int from = NoteX(bar.start), to = std::max<int>(NoteX(bar.end) - 1, from + S(2));
+		if(to < lane.left - S(10) || from > lane.right)
+			continue;
+		const bool hot = static_cast<int>(i) == m_barHot;
+		const COLORREF color = bar.selected ? White : hot ? Mix(own, White, 70) : own;
+		const double start = m_laneOrigin + bar.start;
+		const auto *graph = data.GraphAt(target, start);
+		// Внутри ноты граф может и двигаться: верх столбика идёт по нему.
+		for(int x = std::max<int>(from, lane.left); x < std::min<int>(to, lane.right);)
+		{
+			const auto value = [&](int at)
+			{
+				const double time = std::max(start, m_laneOrigin + XNote(at));
+				const auto *now = graph ? data.GraphAt(target, time) : nullptr;
+				return BarY(now ? data.ClipValue(*now, time) : rest);
+			};
+			const int y = value(x), first = x;
+			while(++x < std::min<int>(to, lane.right) && value(x) == y)
+				;
+			dc.FillSolidRect(first, std::min(y, base), x - first, std::max(1, std::abs(base - y)), Mix(color, back, 38));
+			dc.FillSolidRect(first, y - S(1), x - first, S(2), color);
+		}
+		const int y = BarY(BarValue(bar));
+		RoundBox(dc, CRect(from - S(3), y - S(4), from + S(5), y + S(4)), color, back, S(4));
+	}
+	if(m_drag == Drag::Bars && m_laneLine)
+	{
+		CPen pen(PS_SOLID, S(1), RGB(255, 206, 84));
+		auto *old = dc.SelectObject(&pen);
+		dc.MoveTo(m_dragFrom);
+		dc.LineTo(m_dragTo);
+		dc.SelectObject(old);
+	}
+	DrawText(dc, TargetName(target), CRect(lane.left + S(8), lane.top + S(4), lane.right - S(8), lane.top + S(20)), Dim, DT_RIGHT);
+	// Значение столбика под мышью.
+	if(m_barHot >= 0 && m_barHot < static_cast<int>(bars.size()))
+	{
+		const float value = BarValue(bars[m_barHot]);
+		const auto *graph = data.GraphAt(target, m_laneOrigin + bars[m_barHot].start);
+		const CString text = ValueText(graph ? data.parts[graph->part] : NewGraph(target), value);
+		const int width = dc.GetTextExtent(text).cx + S(10), height = S(18);
+		const int x = std::clamp<int>(NoteX(bars[m_barHot].start) + S(8), lane.left, std::max<int>(lane.left, lane.right - width));
+		int y = BarY(value) - S(24);
+		if(y < lane.top)
+			y = BarY(value) + S(6);
+		dc.FillSolidRect(x, y, width, height, RGB(12, 13, 16));
+		DrawText(dc, text, CRect(x, y, x + width, y + height), White, DT_CENTER);
+	}
 }
 
 

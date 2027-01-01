@@ -2213,7 +2213,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		dc.FillSolidRect(lane, RGB(26, 28, 33));
 		dc.FillSolidRect(lane.left, lane.top, lane.Width(), 1, Bar);
 		DrawTimeGrid(dc, CRect(area.left, ruler.bottom, area.right, lane.top), lane.bottom);
-		if(!IsLaneGraph() && (m_lane == Lane::Pan || m_lane == Lane::Fine))
+		if(!IsLaneParam() && (m_lane == Lane::Pan || m_lane == Lane::Fine))
 			dc.FillSolidRect(lane.left, lane.bottom - (lane.Height() - S(6)) / 2, lane.Width(), 1, Bar);
 	}
 	// Ноты других сегментов, звучащие в это же время.
@@ -2382,7 +2382,10 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		}
 	}
 	DrawNoteFrame(dc);
-	if(IsLaneGraph())
+	if(IsLaneBars())
+	{
+		DrawBars(dc, lane);
+	} else if(IsLaneGraph())
 	{
 		DrawLane(dc, lane);
 	} else
@@ -2443,7 +2446,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	dc.FillSolidRect(CRect(left, lane.top, keys, lane.bottom), Panel);
 	const CRect name(left + S(2), lane.top + S(3), keys - S(2), lane.top + S(21));
 	Fill(dc, name, Button);
-	const CString shown = IsLaneGraph() ? TargetParamName(LaneTarget()) : Lang::Tr(CString(LaneName(m_lane)));
+	const CString shown = IsLaneParam() ? TargetParamName(LaneTarget()) : Lang::Tr(CString(LaneName(m_lane)));
 	DrawName(dc, shown, CRect(name.left + S(3), name.top, name.right - S(11), name.bottom), Text);
 	for(int i = 0; i < S(4); i++)
 		dc.FillSolidRect(name.right - S(10) + i, name.CenterPoint().y - S(2) + i, S(8) - i * 2, 1, Text);
@@ -2451,8 +2454,13 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	dc.FillSolidRect(CRect(left, lane.top, lane.right, lane.top + S(2)), Bar);
 	for(int i = -2; i <= 2; i++)
 		dc.FillSolidRect(CRect(CPoint((lane.left + lane.right) / 2 + i * S(6) - S(1), lane.top - S(1)), CSize(S(3), S(3))), m_drag == Drag::LaneSplit ? White : Dim);
-	if(IsLaneGraph())
+	if(IsLaneParam())
 	{
+		if(const CRect bars = LaneBarsButton(); !bars.IsRectEmpty())
+		{
+			Fill(dc, bars, m_laneBars ? ButtonOn : Button);
+			DrawText(dc, _T("By Notes"), bars, Text, DT_CENTER);
+		}
 		if(const CRect draw = LaneDrawButton(); !draw.IsRectEmpty())
 		{
 			Fill(dc, draw, m_drawMode ? ButtonOn : Button);
