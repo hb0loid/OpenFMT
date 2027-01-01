@@ -2187,6 +2187,24 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	const auto &current = data.clips[m_current];
 	const auto &part = data.parts[current.part];
 	const CRect bar = EditorBar(), ruler = NoteRuler(), area = NoteArea(), lane = VolumeArea(), ins = InstrumentButton();
+	// Layout is fixed for this drawing pass. Avoid walking the window layout for each note and pitch sample.
+	const bool drums = IsDrums();
+	const int keyHeight = KeyHeight();
+	const auto noteX = [&](double ticks)
+	{
+		return static_cast<int>(std::clamp(std::floor(ticks / Beat * m_notePxPerBeat) + ruler.left - m_noteScrollX, -1e8, 1e8));
+	};
+	const auto xNote = [&](int x) { return (x - ruler.left + m_noteScrollX) / m_notePxPerBeat * Beat; };
+	const auto rowY = [&](int row) { return area.top + row * keyHeight - m_noteScrollY; };
+	const auto noteY = [&](int note) { return rowY(NOTE_MAX - note); };
+	const auto pitchY = [&](double pitch) { return area.top + (NOTE_MAX - pitch + 0.5) * keyHeight - m_noteScrollY; };
+	// The upper strip draws hit notes separately.
+	const auto noteRect = [&](const Timeline::Note &note)
+	{
+		const int x = noteX(note.start);
+		const int y = rowY(RowOf(note)) + static_cast<int>(std::lround(Rise(&note) * keyHeight));
+		return CRect(x, y, std::max(x + 4, noteX(static_cast<double>(note.start) + note.length)), y + keyHeight);
+	};
 	const COLORREF own = Color(part.instrument);
 	DrawEditorName(dc, InstrumentName(part.instrument), own, Text);
 	CRect hint = bar;
@@ -2202,17 +2220,17 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	{
 		Clip clip(dc, CRect(area.left, ruler.top, area.right, lane.bottom));
 		dc.FillSolidRect(area, RGB(26, 28, 33));
-		for(int i = 0; IsDrums() && i < RowCount(); i++)
-			if(const int y = RowY(i); y < area.bottom && y + KeyHeight() > area.top)
-				dc.FillSolidRect(area.left, y, area.Width(), KeyHeight() - 1, i % 2 ? RGB(30, 32, 38) : RGB(35, 38, 44));
-		for(int n = IsDrums() ? NOTE_MAX + 1 : NOTE_MIN; n <= NOTE_MAX; n++)
+		for(int i = 0; drums && i < RowCount(); i++)
+			if(const int y = rowY(i); y < area.bottom && y + keyHeight > area.top)
+				dc.FillSolidRect(area.left, y, area.Width(), keyHeight - 1, i % 2 ? RGB(30, 32, 38) : RGB(35, 38, 44));
+		for(int n = drums ? NOTE_MAX + 1 : NOTE_MIN; n <= NOTE_MAX; n++)
 		{
-			const int y = NoteY(n), pc = (n - NOTE_MIN) % 12;
-			if(y + KeyHeight() < area.top || y > area.bottom)
+			const int y = noteY(n), pc = (n - NOTE_MIN) % 12;
+			if(y + keyHeight < area.top || y > area.bottom)
 				continue;
-			dc.FillSolidRect(area.left, std::max<int>(y, area.top), area.Width(), KeyHeight(), !scale ? (black(n) ? RGB(26, 28, 33) : RGB(33, 36, 42)) : pc == scale >> 12 ? RGB(42, 48, 62) : InScale(n) ? RGB(34, 37, 44) : RGB(22, 23, 27));
+			dc.FillSolidRect(area.left, std::max<int>(y, area.top), area.Width(), keyHeight, !scale ? (black(n) ? RGB(26, 28, 33) : RGB(33, 36, 42)) : pc == scale >> 12 ? RGB(42, 48, 62) : InScale(n) ? RGB(34, 37, 44) : RGB(22, 23, 27));
 			if(pc == 0 || pc == 5)
-				dc.FillSolidRect(area.left, y + KeyHeight() - 1, area.Width(), 1, pc == 0 ? Bar : Line);
+				dc.FillSolidRect(area.left, y + keyHeight - 1, area.Width(), 1, pc == 0 ? Bar : Line);
 		}
 		if(KeysHidden())
 			dc.FillSolidRect(CRect(area.left, ruler.bottom, area.right, lane.top), RGB(26, 28, 33));
@@ -2224,7 +2242,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			dc.FillSolidRect(lane.left, lane.bottom - (lane.Height() - S(6)) / 2, lane.Width(), 1, Bar);
 	}
 	// Ноты других сегментов, звучащие в это же время.
-	if(m_ghosts && !IsDrums())
+	if(m_ghosts && !drums)
 	{
 		Clip clip(dc, area);
 		const int solid = 100 - std::clamp(static_cast<int>(TrackerSettings::Instance().timelineGhosts), 0, 95);
@@ -2235,7 +2253,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 				continue;
 			const auto hits = other.StripRows();
 			const double shift = static_cast<double>(c.start) - c.offset - current.start + current.offset;
-			const double from = std::max<double>(XNote(area.left), c.start - current.start + current.offset), to = std::min<double>(XNote(area.right), static_cast<double>(c.start) + c.length - current.start + current.offset);
+			const double from = std::max<double>(xNote(area.left), c.start - current.start + current.offset), to = std::min<double>(xNote(area.right), static_cast<double>(c.start) + c.length - current.start + current.offset);
 			const COLORREF color = Mix(Color(other.instrument), RGB(30, 32, 38), solid), start0 = Mix(Color(other.instrument), RGB(30, 32, 38), std::min(100, solid + 30));
 			for(int64 loop = std::max(int64(0), static_cast<int64>(std::floor((from - shift) / other.length)) - 1); shift + static_cast<double>(loop) * other.length < to; loop++)
 			{
@@ -2244,12 +2262,12 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 					const double start = shift + static_cast<double>(loop) * other.length + n.start;
 					if(n.start >= other.length || Timeline::Part::IsHit(hits, other.InstrumentOf(n)) || start < from - n.length || start < c.start - current.start + current.offset || start >= to)
 						continue;
-					const int y = NoteY(n.note), x0 = NoteX(start), x1 = NoteX(std::min(start + n.length, to));
-					if(y + KeyHeight() > area.top && y < area.bottom)
+					const int y = noteY(n.note), x0 = noteX(start), x1 = noteX(std::min(start + n.length, to));
+					if(y + keyHeight > area.top && y < area.bottom)
 					{
-						dc.FillSolidRect(x0, y + 2, std::max(2, x1 - x0 - 1), KeyHeight() - 4, color);
+						dc.FillSolidRect(x0, y + 2, std::max(2, x1 - x0 - 1), keyHeight - 4, color);
 						if(x1 - x0 > 3)
-							dc.FillSolidRect(x0, y + 2, 1, KeyHeight() - 4, start0);
+							dc.FillSolidRect(x0, y + 2, 1, keyHeight - 4, start0);
 					}
 				}
 			}
@@ -2258,12 +2276,12 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	const double tempoBeat = std::max(0.05, m_rows.empty() ? 0.5 : Timeline::BeatToTime(m_rows, current.start / Beat + 1) - Timeline::BeatToTime(m_rows, current.start / Beat));
 	{
 		Clip clip(dc, area);
-		const bool named = KeyHeight() >= dc.GetTextExtent(_T("C")).cy;
+		const bool named = keyHeight >= dc.GetTextExtent(_T("C")).cy;
 		for(const auto &note : m_notesGone)
 		{
 			if(IsHit(note))
 				continue;
-			CRect r = NoteRect(note);
+			CRect r = noteRect(note);
 			r.DeflateRect(0, 1, 1, 1);
 			if(CRect seen; seen.IntersectRect(r, area))
 				RoundBox(dc, r, Mix(Color(part.InstrumentOf(note)), RGB(30, 32, 38), static_cast<int>(ItemsLeft() * 80)), Back, S(3));
@@ -2272,15 +2290,15 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		{
 			if(IsHit(note))
 				continue;
-			const CRect r = NoteRect(note);
+			const CRect r = noteRect(note);
 			if(r.right < area.left || r.left > area.right)
 				continue;
 			const bool selected = NoteSelected(note);
 			const COLORREF color = Color(part.InstrumentOf(note));
 			const COLORREF body = Mix(color, Back, (PitchMode() ? 25 : 45) + (PitchMode() ? 25 : 55) * note.volume / Timeline::MaxVolume);
 			for(const int arp : {static_cast<int>(note.arp1), static_cast<int>(note.arp2)})
-				if(arp && !IsDrums())
-					dc.FillSolidRect(r.left, NoteY(note.note + arp) + KeyHeight() / 2 - 1, r.Width() - 1, S(2), Mix(body, Back, 60));
+				if(arp && !drums)
+					dc.FillSolidRect(r.left, noteY(note.note + arp) + keyHeight / 2 - 1, r.Width() - 1, S(2), Mix(body, Back, 60));
 			if(r.bottom < area.top || r.top > area.bottom)
 				continue;
 			// Тёмный край отделяет ноту от соседней той же высоты и от лежащей под ней.
@@ -2301,12 +2319,12 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 				const COLORREF quiet = Mix(body, Back, 55);
 				EachShift(note, CMD_VOLUME8, 256, [&](double from, double to, int share)
 				{
-					const int x0 = std::max<int>(NoteX(note.start + from), shape.left), x1 = std::min<int>(NoteX(note.start + to), shape.right);
+					const int x0 = std::max<int>(noteX(note.start + from), shape.left), x1 = std::min<int>(noteX(note.start + to), shape.right);
 					if(const int empty = shape.Height() * (256 - share) / 256; empty > 0 && x1 > x0)
 						dc.FillSolidRect(x0, shape.top, x1 - x0, empty, quiet);
 				});
 			}
-			if(r.Width() > S(26) && !IsDrums() && named)
+			if(r.Width() > S(26) && !drums && named)
 			{
 				CString text = mpt::ToCString(m_doc.GetSoundFile().GetNoteName(note.note));
 				if(note.instrument && r.Width() > S(56))
@@ -2319,23 +2337,23 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 		g.SetClip(Gdiplus::Rect(area.left, area.top, area.Width(), area.Height()));
 		std::vector<Gdiplus::PointF> line;
-		for(size_t i = 0; i < part.notes.size() && !IsDrums(); i++)
+		for(size_t i = 0; i < part.notes.size() && !drums; i++)
 		{
 			const auto &note = part.notes[i];
 			if(IsHit(note) || (note.slide == Slide::None && note.bend.empty() && !note.vibrato && !note.fine))
 				continue;
-			const int x0 = NoteX(note.start), x1 = NoteX(static_cast<double>(note.start) + note.PitchEnd());
+			const int x0 = noteX(note.start), x1 = noteX(static_cast<double>(note.start) + note.PitchEnd());
 			if(x1 < area.left || x0 > area.right)
 				continue;
 			const double from = SlideFrom(part, i);
 			line.clear();
 			for(int x = std::max<int>(x0, area.left - 2); x <= std::min<int>(x1, area.right + 2); x++)
 			{
-				const double time = std::clamp(XNote(x) - note.start, 0.0, static_cast<double>(note.PitchEnd()));
+				const double time = std::clamp(xNote(x) - note.start, 0.0, static_cast<double>(note.PitchEnd()));
 				double pitch = PitchOf(note, from, time) - Rise(&note);
 				if(note.vibrato && time >= note.vibratoDelay)
 					pitch += std::sin((time - note.vibratoDelay) / Beat * tempoBeat * note.vibratoSpeed / 10.0 * 6.283185307) * note.vibrato / 100.0;
-				line.push_back(Gdiplus::PointF(static_cast<float>(x), static_cast<float>(PitchY(pitch))));
+				line.push_back(Gdiplus::PointF(static_cast<float>(x), static_cast<float>(pitchY(pitch))));
 			}
 			if(line.size() < 2)
 				continue;
@@ -2347,7 +2365,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			// Легато начинается прямо с предыдущей ноты, глайд — с новой атаки.
 			if(note.slide != Slide::None && x0 >= area.left)
 			{
-				const float y = static_cast<float>(PitchY(PitchOf(note, from, 0) - Rise(&note))), size = static_cast<float>(S(3));
+				const float y = static_cast<float>(pitchY(PitchOf(note, from, 0) - Rise(&note))), size = static_cast<float>(S(3));
 				Gdiplus::SolidBrush brush(Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)));
 				if(note.slide == Slide::Legato)
 					g.FillEllipse(&brush, x0 - size, y - size, size * 2, size * 2);
@@ -2361,11 +2379,11 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			const auto &b = n->bend[m_penBend];
 			const auto pen = Timeline::PenOf(n->bend, m_penBend);
 			const double time = static_cast<double>(n->start) + b.time, pitch = n->note + b.value;
-			const float x = static_cast<float>(NoteX(time)), y = static_cast<float>(PitchY(pitch));
+			const float x = static_cast<float>(noteX(time)), y = static_cast<float>(pitchY(pitch));
 			if(pen.HasOut())
-				DrawPen(dc, x, y, static_cast<float>(NoteX(time + pen.outTime)), static_cast<float>(PitchY(pitch + pen.outValue)));
+				DrawPen(dc, x, y, static_cast<float>(noteX(time + pen.outTime)), static_cast<float>(pitchY(pitch + pen.outValue)));
 			if(pen.HasIn())
-				DrawPen(dc, x, y, static_cast<float>(NoteX(time + pen.inTime)), static_cast<float>(PitchY(pitch + pen.inValue)));
+				DrawPen(dc, x, y, static_cast<float>(noteX(time + pen.inTime)), static_cast<float>(pitchY(pitch + pen.inValue)));
 		}
 		if(PitchMode())
 		{
@@ -2376,7 +2394,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 				const bool selected = NoteSelected(note);
 				for(const auto &b : note.bend)
 				{
-					const float x = static_cast<float>(NoteX(static_cast<double>(note.start) + b.time)), y = static_cast<float>(PitchY(note.note + b.value - Rise(&note))), size = static_cast<float>(S(4));
+					const float x = static_cast<float>(noteX(static_cast<double>(note.start) + b.time)), y = static_cast<float>(pitchY(note.note + b.value - Rise(&note))), size = static_cast<float>(S(4));
 					if(x < area.left - 10 || x > area.right + 10)
 						continue;
 					const COLORREF c = m_bends.count({note.start, note.note, b.time}) ? RGB(255, 206, 84) : selected ? White : Color(part.InstrumentOf(note));
@@ -2402,16 +2420,16 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 		const bool centred = m_lane == Lane::Pan || m_lane == Lane::Fine;
 		for(const auto &note : part.notes)
 		{
-			const int x = NoteX(note.start), y = lane.bottom - static_cast<int>(height * LaneValue(note));
+			const int x = noteX(note.start), y = lane.bottom - static_cast<int>(height * LaneValue(note));
 			const COLORREF c = NoteSelected(note) ? White : Color(part.InstrumentOf(note));
 			// Перемены внутри ноты — ступеньками.
-			if((m_lane == Lane::Volume || (m_lane == Lane::Pan && !note.pan)) && note.HasShifts() && x <= lane.right && NoteX(static_cast<double>(note.start) + note.length) >= lane.left)
+			if((m_lane == Lane::Volume || (m_lane == Lane::Pan && !note.pan)) && note.HasShifts() && x <= lane.right && noteX(static_cast<double>(note.start) + note.length) >= lane.left)
 			{
 				const bool volume = m_lane == Lane::Volume;
 				EachShift(note, volume ? CMD_VOLUME8 : CMD_PANNING8, volume ? 256 : 128, [&](double from, double to, int value)
 				{
 					const double shown = volume ? LaneValue(note) * value / 256.0 : value / 256.0;
-					const int x0 = std::max<int>(NoteX(note.start + from), lane.left), x1 = std::min<int>(NoteX(note.start + to), lane.right), top = lane.bottom - static_cast<int>(height * shown);
+					const int x0 = std::max<int>(noteX(note.start + from), lane.left), x1 = std::min<int>(noteX(note.start + to), lane.right), top = lane.bottom - static_cast<int>(height * shown);
 					if(x1 <= x0)
 						return;
 					const int base = centred ? middle : static_cast<int>(lane.bottom);

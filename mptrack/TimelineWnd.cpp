@@ -2724,6 +2724,9 @@ void CTimelineWnd::HandleWheel(UINT flags, short delta, CPoint point)
 	{
 		m_scrollY -= static_cast<int>(steps * TrackHeight());
 	}
+	// Glide restores the visible position and invalidates the editor on its first moving frame.
+	if(editor && action == Do::Horizontal && m_glideDepth)
+		return ClampView();
 	ClampScroll();
 }
 

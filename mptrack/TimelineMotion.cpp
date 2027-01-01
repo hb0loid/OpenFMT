@@ -98,7 +98,7 @@ void CTimelineWnd::Glide(const std::function<void()> &change)
 	m_viewShown = shown;
 	m_viewGoal = goal;
 	m_gliding = true;
-	Redraw();
+	// The frame clock will draw the new view. Keep any invalidation already requested by change().
 }
 
 
@@ -153,8 +153,8 @@ void CTimelineWnd::StepGlide()
 	if(!(wanted == m_viewShown))
 		m_viewExact = m_viewShown;
 	m_gliding = !there;
-	// Едет обычно одна половина окна, вторую рисовать заново незачем. Последний кадр — целиком.
-	if(there || !clean)
+	// Only the areas whose geometry changed need repainting, including on the last frame.
+	if(!clean)
 		return Redraw();
 	const View now = GetView();
 	if(!(now.tracks == before.tracks))

@@ -6,6 +6,8 @@
 
 ### Timeline
 
+- Faster piano roll rendering during smooth scrolling.
+
 - A new song grows with its segments: while its patterns are empty, a recording longer than the song makes the song longer, and the empty pattern leaves the track area. Del removes an empty last pattern too, and “Song without Patterns” in the pattern menu does the same. The empty pattern track comes back with the button at the right end of the toolbar.
 - The end of the song can be dragged on the ruler, or set in its right-click menu, in every song. With notes in the patterns this adds empty patterns at the end.
 - Notes typed into the patterns of a song without patterns stay in their bar, and the pattern track comes back. The next change of the timeline used to drop them from the song.

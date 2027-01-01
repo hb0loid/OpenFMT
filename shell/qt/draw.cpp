@@ -268,8 +268,16 @@ void Fill(DrawContext &d, const QRect &place, COLORREF color)
 	const quint32 point = Point(color);
 	EachPart(d, place, [&](const QRect &rect)
 	{
-		for(int y = rect.top(); y <= rect.bottom(); y++)
-			std::fill_n(d.Line(y) + rect.left(), rect.width(), point);
+		// Grid lines touch one pixel per row.
+		if(rect.width() == 1)
+		{
+			for(int y = rect.top(); y <= rect.bottom(); y++)
+				d.Line(y)[rect.left()] = point;
+		} else
+		{
+			for(int y = rect.top(); y <= rect.bottom(); y++)
+				std::fill_n(d.Line(y) + rect.left(), rect.width(), point);
+		}
 	});
 }
 
