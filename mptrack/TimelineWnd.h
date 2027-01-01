@@ -53,7 +53,7 @@ protected:
 	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom, PartEnd, BendMove, BendSelect, Bars, BarsReset };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Level, Pan };
-	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan };
+	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan, ToolScale };
 	struct Tool
 	{
 		int id = 0;
@@ -826,6 +826,15 @@ protected:
 	void TrackMenu(int track, CPoint point);
 	void PatternMenu(CPoint point);
 	void SnapMenu();
+	void ScaleMenu();
+	CString ScaleText() const;
+	uint16 FindScale() const;  // по нотам песни; 0 — не по чему судить
+	bool InScale(int note) const;
+	int FitScale(int note, int direction = 0) const;  // ближайшая нота тональности, с direction — только в ту сторону
+	bool KeepsScale() const;
+	void DuplicateNotes();
+	static int32 PasteLength(int32 span, int32 snap);
+	void SelectRow(int row, bool add);
 	void InstrumentMenu();
 	void RenameTrack(int track);
 

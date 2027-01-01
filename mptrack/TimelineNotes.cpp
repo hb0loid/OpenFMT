@@ -193,7 +193,7 @@ void CTimelineWnd::LayoutTools()
 		tool.hint = hint;
 		tool.on = on;
 		tool.enabled = enabled;
-		tool.menu = id == ToolSnap || id == ToolBar;
+		tool.menu = id == ToolSnap || id == ToolBar || id == ToolScale;
 		const int w = HasIcon(id) ? S(32) : width ? S(width) : dc.GetTextExtent(tool.text).cx + S(tool.menu ? 30 : 20);
 		tool.rect = CRect(x, bar.top + S(4), x + w, bar.bottom - S(4));
 		x = tool.rect.right + S(HasIcon(id) ? 2 : 4);
@@ -276,6 +276,9 @@ void CTimelineWnd::LayoutTools()
 		add(ToolNote, _T("Note..."), _T("Everything about the selected notes: instrument, pan, vibrato, arpeggio (Enter)"), false, 0, !m_notes.empty());
 		add(ToolGhosts, _T("Other Parts"), _T("Show the notes of other segments playing here (G). Right-click: transparency"), m_ghosts && !IsDrums(), 0, !IsDrums());
 		add(ToolDrums, _T("Drums"), _T("A row for every drum instead of piano keys (D)"), IsDrums());
+		x += S(6);
+		if(!IsDrums())
+			add(ToolScale, ScaleText(), _T("Scale of the song: rows outside it are darker. The menu can find it from the notes and keep new notes in it"));
 	}
 	dc.SelectObject(oldFont);
 }
@@ -318,6 +321,7 @@ bool CTimelineWnd::ClickTool(CPoint point)
 	case ToolLoop: ToggleLoop(); break;
 	case ToolFollow: m_follow = !m_follow; break;
 	case ToolSnap: SnapMenu(); break;
+	case ToolScale: ScaleMenu(); break;
 	case ToolRipple: m_ripple = !m_ripple; break;
 	case ToolTempo:
 		{
@@ -1160,6 +1164,7 @@ void CTimelineWnd::NoteMenu(CPoint point)
 	menu.AppendMenu(MF_STRING | (bends ? 0 : MF_GRAYED), 11, _T("C&opy Pitch Curve"));
 	menu.AppendMenu(MF_STRING | (m_bendClipboard.empty() ? MF_GRAYED : some), 12, _T("Paste P&itch Curve"));
 	menu.AppendMenu(MF_SEPARATOR);
+	menu.AppendMenu(MF_STRING | some, 13, _T("Duplicate"));
 	menu.AppendMenu(MF_STRING | some, 6, _T("&Quantize\tQ"));
 	menu.AppendMenu(MF_STRING | (IsDrums() ? MF_GRAYED : some), 7, _T("Octave &Up\tShift+Up"));
 	menu.AppendMenu(MF_STRING | (IsDrums() ? MF_GRAYED : some), 8, _T("Octave &Down\tShift+Down"));
@@ -1184,6 +1189,7 @@ void CTimelineWnd::NoteMenu(CPoint point)
 				n.bend = n.CutBend(0, n.length);
 		});
 		break;
+	case 13: DuplicateNotes(); break;
 	case 6: Quantize(); break;
 	case 7:
 	case 8:
@@ -2184,13 +2190,14 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	const COLORREF own = Color(part.instrument);
 	DrawEditorName(dc, InstrumentName(part.instrument), own, Text);
 	CRect hint = bar;
-	hint.left = ToolRect(ToolDrums).right + S(12);
+	hint.left = std::max(ToolRect(ToolDrums).right, ToolRect(ToolScale).right) + S(12);
 	hint.right -= S(8);
 	if(NeedsPatterns(part.instrument))
 		DrawText(dc, _T("FamiTracker instruments sound only in patterns. Pick another instrument or a sample."), hint, RGB(222, 110, 98), DT_RIGHT);
 
 	const int keys = ruler.left, left = EditorLeft();
 	dc.FillSolidRect(ruler, Panel);
+	const int scale = data.song.scale;
 	const auto black = [](int n) { const int pc = (n - NOTE_MIN) % 12; return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10; };
 	{
 		Clip clip(dc, CRect(area.left, ruler.top, area.right, lane.bottom));
@@ -2203,7 +2210,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			const int y = NoteY(n), pc = (n - NOTE_MIN) % 12;
 			if(y + KeyHeight() < area.top || y > area.bottom)
 				continue;
-			dc.FillSolidRect(area.left, std::max<int>(y, area.top), area.Width(), KeyHeight(), black(n) ? RGB(26, 28, 33) : RGB(33, 36, 42));
+			dc.FillSolidRect(area.left, std::max<int>(y, area.top), area.Width(), KeyHeight(), !scale ? (black(n) ? RGB(26, 28, 33) : RGB(33, 36, 42)) : pc == scale >> 12 ? RGB(42, 48, 62) : InScale(n) ? RGB(34, 37, 44) : RGB(22, 23, 27));
 			if(pc == 0 || pc == 5)
 				dc.FillSolidRect(area.left, y + KeyHeight() - 1, area.Width(), 1, pc == 0 ? Bar : Line);
 		}
@@ -3054,7 +3061,9 @@ void CTimelineWnd::KeepTypedPatterns()
 		}
 		for(const PATTERNINDEX pat : typed)
 			sndFile.Patterns[pat].SetName("");
+		const uint16 scale = sndFile.m_timeline.song.scale;
 		sndFile.m_timeline.song = {};
+		sndFile.m_timeline.song.scale = scale;
 	}
 	m_keepPatterns = true;
 	m_doc.SetModified();

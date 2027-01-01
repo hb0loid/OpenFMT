@@ -1668,6 +1668,9 @@ void Data::Normalize()
 	std::stable_sort(markers.begin(), markers.end(), [](const Marker &a, const Marker &b) { return a.time < b.time; });
 	song.end = std::clamp(song.end, int32(0), maxTime);
 	song.loop = std::clamp(song.loop, int32(0), maxTime);
+	// Тоника всегда входит в лад.
+	if(!(song.scale & 1) || (song.scale >> 12) > 11)
+		song.scale = 0;
 	clips.erase(std::remove_if(clips.begin(), clips.end(), [&](const Clip &c)
 		{ return c.part >= parts.size() || c.track >= tracks.size() || c.length <= 0 || c.start < 0 || c.start > maxTime || c.length > maxTime; }), clips.end());
 
@@ -2077,12 +2080,13 @@ void Write(std::ostream &f, const Data &data)
 		}
 		WriteRecord(f, r.str());
 	}
-	if(data.song.free || !data.markers.empty())
+	if(data.song.free || data.song.scale || !data.markers.empty())
 	{
 		std::ostringstream r;
 		mpt::IO::WriteIntLE<uint8>(r, data.song.free ? 1 : 0);  // песня без паттернов
 		mpt::IO::WriteIntLE<int32>(r, data.song.end);
 		mpt::IO::WriteIntLE<int32>(r, data.song.loop);
+		mpt::IO::WriteIntLE<uint16>(r, data.song.scale);
 		WriteRecord(f, r.str());
 	}
 	if(!data.markers.empty())
@@ -2340,6 +2344,8 @@ void Read(std::istream &f, Data &data, const std::size_t size)
 		data.song.free = (r.ReadUint8() & 1) != 0;
 		data.song.end = r.ReadInt32LE();
 		data.song.loop = r.ReadInt32LE();
+		if(r.CanRead(2))
+			data.song.scale = r.ReadUint16LE();
 	}
 	if(file.CanRead(4))
 	{

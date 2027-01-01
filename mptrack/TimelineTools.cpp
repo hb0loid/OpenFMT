@@ -505,6 +505,226 @@ void CTimelineWnd::SelectLike(int index, int command)
 // Ноты: аккорды и правка выделенного
 
 // Выделенные ноты заменяются этими, они же остаются выделенными.
+// Тональность песни
+
+namespace
+{
+struct ScaleKind
+{
+	const TCHAR *name;
+	uint16 steps;
+};
+
+constexpr uint16 Steps(std::initializer_list<int> notes)
+{
+	uint16 result = 0;
+	for(const int n : notes)
+		result = static_cast<uint16>(result | (1 << n));
+	return result;
+}
+
+constexpr ScaleKind ScaleKinds[] =
+{
+	{_T("Major"), Steps({0, 2, 4, 5, 7, 9, 11})},
+	{_T("Minor"), Steps({0, 2, 3, 5, 7, 8, 10})},
+	{_T("Harmonic Minor"), Steps({0, 2, 3, 5, 7, 8, 11})},
+	{_T("Melodic Minor"), Steps({0, 2, 3, 5, 7, 9, 11})},
+	{_T("Dorian"), Steps({0, 2, 3, 5, 7, 9, 10})},
+	{_T("Phrygian"), Steps({0, 1, 3, 5, 7, 8, 10})},
+	{_T("Lydian"), Steps({0, 2, 4, 6, 7, 9, 11})},
+	{_T("Mixolydian"), Steps({0, 2, 4, 5, 7, 9, 10})},
+	{_T("Locrian"), Steps({0, 1, 3, 5, 6, 8, 10})},
+	{_T("Major Pentatonic"), Steps({0, 2, 4, 7, 9})},
+	{_T("Minor Pentatonic"), Steps({0, 3, 5, 7, 10})},
+	{_T("Blues"), Steps({0, 3, 5, 6, 7, 10})},
+};
+
+const TCHAR *const Tonics[] = {_T("C"), _T("C#"), _T("D"), _T("D#"), _T("E"), _T("F"), _T("F#"), _T("G"), _T("G#"), _T("A"), _T("A#"), _T("B")};
+}
+
+
+CString CTimelineWnd::ScaleText() const
+{
+	const uint16 scale = Data().song.scale;
+	if(!scale)
+		return Lang::Tr(_T("Scale"));
+	CString text = Tonics[scale >> 12];
+	for(const auto &kind : ScaleKinds)
+		if(kind.steps == (scale & 0xFFF))
+			text += _T(" ") + Lang::Tr(kind.name);
+	return text;
+}
+
+
+bool CTimelineWnd::InScale(int note) const
+{
+	const uint16 scale = Data().song.scale;
+	return !scale || ((scale >> ((note - NOTE_MIN + 12 - (scale >> 12)) % 12)) & 1);
+}
+
+
+int CTimelineWnd::FitScale(int note, int direction) const
+{
+	for(int away = 0; away < 12; away++)
+		for(const int to : {note - away, note + away})
+			if((to - note) * direction >= 0 && to >= NOTE_MIN && to <= NOTE_MAX && InScale(to))
+				return to;
+	return note;
+}
+
+
+bool CTimelineWnd::KeepsScale() const { return Data().song.scale && TrackerSettings::Instance().timelineKeepScale && !IsDrums() && !Key(VK_MENU); }
+
+
+// Сколько какая нота звучит, сравнивается с обычным распределением нот в мажоре и миноре (Krumhansl, Kessler).
+uint16 CTimelineWnd::FindScale() const
+{
+	static constexpr double profiles[2][12] =
+	{
+		{6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88},
+		{6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17},
+	};
+	double sounding[12] = {}, all = 0;
+	for(const auto &clip : Data().clips)
+	{
+		const auto &part = Data().parts[clip.part];
+		if(part.target.type != Timeline::TargetType::Notes || !part.drums.empty() || clip.mute || Data().IsMuted(clip.track))
+			continue;
+		const auto hits = part.StripRows();
+		for(const auto &n : part.notes)
+		{
+			if(Timeline::Part::IsHit(hits, part.InstrumentOf(n)))
+				continue;
+			// Один долгий гул не перевешивает мелодию.
+			const double weight = std::min(n.length / Beat, 4.0);
+			sounding[(n.note - NOTE_MIN) % 12] += weight;
+			all += weight;
+		}
+	}
+	if(all <= 0)
+		return 0;
+	double best = -2;
+	uint16 found = 0;
+	for(int kind = 0; kind < 2; kind++)
+	{
+		double mean = 0;
+		for(const double v : profiles[kind])
+			mean += v / 12;
+		for(int tonic = 0; tonic < 12; tonic++)
+		{
+			double both = 0, mine = 0, its = 0;
+			for(int i = 0; i < 12; i++)
+			{
+				const double a = sounding[(i + tonic) % 12] - all / 12, b = profiles[kind][i] - mean;
+				both += a * b;
+				mine += a * a;
+				its += b * b;
+			}
+			if(const double match = mine > 0 ? both / std::sqrt(mine * its) : -1; match > best)
+			{
+				best = match;
+				found = static_cast<uint16>(ScaleKinds[kind].steps | (tonic << 12));
+			}
+		}
+	}
+	return found;
+}
+
+
+void CTimelineWnd::ScaleMenu()
+{
+	enum { Off = 1, Find, Keep, Fit, Tonic = 100, Kind = 200 };
+	const uint16 now = Data().song.scale;
+	const bool keep = TrackerSettings::Instance().timelineKeepScale;
+	CMenu menu, tonics;
+	menu.CreatePopupMenu();
+	tonics.CreatePopupMenu();
+	for(int i = 0; i < 12; i++)
+		tonics.AppendMenu(MF_STRING | (now && (now >> 12) == i ? MF_CHECKED : 0), Tonic + i, Tonics[i]);
+	menu.AppendMenu(MF_STRING | (now ? 0 : MF_CHECKED), Off, _T("Off"));
+	menu.AppendMenu(MF_STRING, Find, _T("Find from the Notes"));
+	menu.AppendMenu(MF_SEPARATOR);
+	menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(tonics.Detach()), _T("Tonic"));
+	for(size_t i = 0; i < std::size(ScaleKinds); i++)
+		menu.AppendMenu(MF_STRING | ((now & 0xFFF) == ScaleKinds[i].steps ? MF_CHECKED : 0), Kind + i, ScaleKinds[i].name);
+	menu.AppendMenu(MF_SEPARATOR);
+	menu.AppendMenu(MF_STRING | (keep ? MF_CHECKED : 0), Keep, _T("Keep New and Moved Notes in the Scale"));
+	menu.AppendMenu(MF_STRING | (now && !m_notes.empty() ? 0 : MF_GRAYED), Fit, _T("Move Selected Notes into the Scale"));
+	const CRect button = ToolRect(ToolScale);
+	const CPoint at = ScreenPos(CPoint(button.left, button.bottom));
+	const int id = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, this);
+	if(!id)
+		return;
+	uint16 scale = now;
+	if(id == Keep)
+	{
+		TrackerSettings::Instance().timelineKeepScale = !keep;
+		return;
+	} else if(id == Fit)
+	{
+		return NoteTool(31);
+	} else if(id == Off)
+	{
+		scale = 0;
+	} else
+	{
+		// Вторую половину, если её ещё не выбирали, подсказывают ноты.
+		const uint16 found = now && id != Find ? now : FindScale(), other = found ? found : ScaleKinds[0].steps;
+		if(id == Find)
+			scale = found ? found : now;
+		else if(id >= Kind)
+			scale = static_cast<uint16>((other & 0xF000) | ScaleKinds[id - Kind].steps);
+		else
+			scale = static_cast<uint16>((other & 0xFFF) | ((id - Tonic) << 12));
+	}
+	if(scale != now && EnsureFormat())
+		Change([scale](Timeline::Data &data) { data.song.scale = scale; });
+	Redraw();
+}
+
+
+// Выделенные ноты ещё раз, сразу следом.
+void CTimelineWnd::DuplicateNotes()
+{
+	if(m_notes.empty() || !IsNotes() || !EnsureFormat())
+		return;
+	int32 first = int32_max, last = 0;
+	for(const auto &n : m_notes)
+	{
+		first = std::min(first, n.start);
+		last = std::max(last, n.start + n.length);
+	}
+	const int32 shift = PasteLength(last - first, Snap());
+	auto added = m_notes;
+	for(auto &n : added)
+		n.start += shift;
+	const uint16 index = Data().clips[m_current].part;
+	Change([&](Timeline::Data &data)
+	{
+		auto &notes = data.parts[index].notes;
+		std::erase_if(notes, [&](const auto &n) { return std::any_of(added.begin(), added.end(), [&](const auto &a) { return a.start == n.start && a.note == n.note && a.instrument == n.instrument; }); });
+		notes.insert(notes.end(), added.begin(), added.end());
+		GrowPart(data, index, Round(BeatsPerBar() * Beat, 1));
+	});
+	m_notes = std::move(added);
+	Redraw();
+}
+
+
+// Все ноты одной строки: щелчок по клавише с Ctrl, с Shift — вдобавок к выделенным.
+void CTimelineWnd::SelectRow(int row, bool add)
+{
+	const auto before = m_notes;
+	ClearSelection();
+	if(add)
+		m_notes = before;
+	for(const auto &n : CurrentPart()->notes)
+		if(!IsHit(n) && RowOf(n) == row && !NoteSelected(n))
+			m_notes.push_back(n);
+	Redraw();
+}
+
+
 void CTimelineWnd::ReplaceNotes(std::vector<Timeline::Note> result)
 {
 	if(SwapNotes(m_notes, result))
@@ -607,9 +827,16 @@ void CTimelineWnd::AppendNoteTools(CMenu &menu)
 	const UINT some = m_notes.empty() ? MF_GRAYED : 0;
 	CMenu chords, change;
 	chords.CreatePopupMenu();
+	if(Data().song.scale)
+	{
+		chords.AppendMenu(MF_STRING, 32, _T("Triad in the Scale"));
+		chords.AppendMenu(MF_STRING, 33, _T("Seventh Chord in the Scale"));
+		chords.AppendMenu(MF_SEPARATOR);
+	}
 	for(size_t i = 0; i < std::size(Chords); i++)
 		chords.AppendMenu(MF_STRING, 100 + i, Chords[i].name);
 	change.CreatePopupMenu();
+	change.AppendMenu(MF_STRING | (Data().song.scale && !IsDrums() ? 0 : MF_GRAYED), 31, _T("Move into the Scale"));
 	change.AppendMenu(MF_STRING, 20, _T("&Humanize"));
 	change.AppendMenu(MF_STRING | (Snap() >= 3 ? 0 : MF_GRAYED), 21, _T("&Swing"));
 	change.AppendMenu(MF_STRING, 22, _T("Extend to the &Next Note"));
@@ -756,6 +983,35 @@ void CTimelineWnd::NoteTool(int command)
 	case 30:
 		for(auto &n : result)
 			n.commands.erase(std::remove_if(n.commands.begin(), n.commands.end(), [](const auto &c) { return c.IsShift(); }), n.commands.end());
+		break;
+	case 31:
+		for(auto &n : result)
+			if(!IsHit(n))
+				n.note = static_cast<uint8>(FitScale(n.note));
+		break;
+	case 32:
+	case 33:
+		for(const auto &n : m_notes)
+		{
+			if(IsDrums() || IsHit(n))
+				continue;
+			// Через одну ступень вверх от каждой ноты.
+			int pitch = n.note;
+			for(int step = 1; step <= (command == 33 ? 6 : 4); step++)
+			{
+				const int next = pitch < NOTE_MAX ? FitScale(pitch + 1, 1) : pitch;
+				if(next <= pitch || !InScale(next))
+					break;
+				pitch = next;
+				if(step % 2)
+					continue;
+				auto note = n;
+				note.note = static_cast<uint8>(pitch);
+				const auto same = [&](const auto &o) { return o.start == note.start && o.note == note.note; };
+				if(std::none_of(all.begin(), all.end(), same) && std::none_of(result.begin(), result.end(), same))
+					result.push_back(std::move(note));
+			}
+		}
 		break;
 	default:
 		if(command < 100 || command >= 100 + static_cast<int>(std::size(Chords)) || IsDrums())

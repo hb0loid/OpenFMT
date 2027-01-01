@@ -368,12 +368,13 @@ struct Song
 	bool free = false;
 	int32 end = 0;    // тики; 0 — по последнему сегменту, до целого такта
 	int32 loop = 0;   // куда возвращается песня, тики
+	uint16 scale = 0;  // тональность: 12 бит ступеней от тоники, старшие 4 — тоника от до; 0 — не задана
 	std::vector<PATTERNINDEX> order;  // прежний порядок: в файл не пишется, нужен отмене
 	std::vector<bool> muted;          // и его заглушённые места
 	ORDERINDEX restart = 0;
 	int32 volume = -1, volumeBefore = -1;  // общая громкость песни без паттернов и прежняя — тоже для отмены
 
-	bool operator==(const Song &o) const { return free == o.free && end == o.end && loop == o.loop && order == o.order && restart == o.restart && volume == o.volume && volumeBefore == o.volumeBefore; }
+	bool operator==(const Song &o) const { return free == o.free && end == o.end && loop == o.loop && scale == o.scale && order == o.order && restart == o.restart && volume == o.volume && volumeBefore == o.volumeBefore; }
 };
 
 // Метка на линейке: место в песне и его имя.

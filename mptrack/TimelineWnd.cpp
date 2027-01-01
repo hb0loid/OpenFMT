@@ -1426,7 +1426,7 @@ void CTimelineWnd::AfterPaste(int32 length)
 
 
 // Сколько места занимает вставка: до целой доли, чтобы повторы шли в такт; короче доли — по сетке.
-static int32 PasteLength(int32 span, int32 snap)
+int32 CTimelineWnd::PasteLength(int32 span, int32 snap)
 {
 	const int32 step = span >= Timeline::TicksPerBeat ? std::max(snap, Timeline::TicksPerBeat) : snap;
 	return std::max((span + step - 1) / step, int32(1)) * step;
@@ -3022,6 +3022,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 				AddDrums(static_cast<INSTRUMENTINDEX>(id));
 			return;
 		}
+		if(ctrl || shift)
+			SelectRow(RowAt(point.y), shift);
 		StartDrag(Drag::Keys, point);
 		PreviewRow(RowAt(point.y));
 		return Redraw();
@@ -3122,6 +3124,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 			part->SetRow(note, m_strip[stripRow]);
 		else
 			SetRow(note, RowAt(point.y));
+		if(!hits && KeepsScale())
+			note.note = static_cast<uint8>(FitScale(note.note));
 		note.volume = m_newVolume;
 		note.slide = IsDrums() || hits ? Timeline::Slide::None : m_newSlide;
 		const INSTRUMENTINDEX pen = PenInstrument();
@@ -3468,12 +3472,17 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 				Live([](Timeline::Data &) {});
 				break;
 			}
+			const bool keep = KeepsScale();
 			std::vector<Timeline::Note> result;
 			for(auto n : m_notesBefore)
 			{
 				n.start += dx;
 				if(dy && !IsHit(n))
+				{
 					SetRow(n, RowOf(n) + dy);
+					if(keep)
+						n.note = static_cast<uint8>(FitScale(n.note));
+				}
 				n.length = std::max(n.length + dl, std::min(n.length, snap));
 				result.push_back(n);
 			}
@@ -3501,7 +3510,7 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 			if(dl)
 				m_newLength = std::max(m_dragNote.length + dl, std::min(m_dragNote.length, snap));
 			if(m_drag == Drag::NoteMove && !m_stripDrag)
-				PreviewRow(RowOf(m_dragNote) + dy);
+				PreviewRow(keep && dy ? NOTE_MAX - FitScale(NOTE_MAX - RowOf(m_dragNote) - dy) : RowOf(m_dragNote) + dy);
 		}
 		break;
 	case Drag::PointMove:
@@ -4709,7 +4718,11 @@ bool CTimelineWnd::OnKey(UINT key)
 			{
 				n.start += dx;
 				if(dy && !IsHit(n))
+				{
 					SetRow(n, RowOf(n) + dy);
+					if(KeepsScale())
+						n.note = static_cast<uint8>(FitScale(n.note, dy < 0 ? 1 : -1));
+				}
 			}
 			const uint16 p = Data().clips[m_current].part;
 			Change([&](Timeline::Data &data)
