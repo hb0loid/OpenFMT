@@ -94,7 +94,7 @@ private:
 		// живут в канале и переживают это, поэтому при возврате к тому же
 		// каналу уровни сохраняются.
 		CHANNELINDEX lastChannel = CHANNELINDEX_INVALID;
-		uint8 volume = 63, modVolume = 63;
+		uint8 volume = 63, modVolume = 63, macroVolume = MaxLevel;
 		uint8 loss = 0;  // Потери от огибающей, шаги TL (IsFMSumVolume)
 		int8 panning = 0;
 		// Состояние, которое ведут макросы инструмента (FMMacro). Как у Furnace, оно
@@ -744,6 +744,8 @@ protected:
 				const int quarterSteps = level * 4 + OplKslOffset(slot.oplKsl, op) + slot.kslAttenuation[op];
 				level = (std::max(0, quarterSteps) + 2) / 4;
 			}
+			if(carrier)
+				level = slot.macroVolume ? level + MaxLevel - slot.macroVolume : MaxLevel;
 			if(carrier && slot.fade)
 				level = std::max(0, level) + slot.fade;
 			// Оператор, заглушённый в редакторе для прослушивания, молчит и не модулирует.
@@ -1093,6 +1095,7 @@ public:
 			slot.lfo = slot.sourceLfo = lfo;
 			slot.keyMask = 0x0F;
 			slot.macroSample = &sample;
+			slot.macroVolume = MaxLevel;
 			slot.edited = false;
 		}
 		slot.oplVolume = oplVolume;
@@ -1765,6 +1768,13 @@ public:
 		}
 		switch(target)
 		{
+		case FMMacro::Volume:
+			if(!ext && slot->macroVolume != std::clamp(value, 0, int32(MaxLevel)))
+			{
+				slot->macroVolume = static_cast<uint8>(std::clamp(value, 0, int32(MaxLevel)));
+				WriteLevels(*chip, index);
+			}
+			break;
 		case FMMacro::Noise:
 			Noise(channel, static_cast<uint8>(std::clamp(value, 0, 32)));
 			break;

@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Furnace YM presets keep and play volume macros across import and export.
+- Compact SPC import fits volume and panning to the audible part of each row and follows continuous pitch glides more closely.
+- GYB and WOPN banks keep their default LFO rate. WOPN import skips blank slots and checks bank versions and sizes.
+
 - Random for OFM8 adds new keyboard and percussion voices.
 - Furnace import preserves steps in long YM2612 CH3 volume macros when the envelope can represent them.
 

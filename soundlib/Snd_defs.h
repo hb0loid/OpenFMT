@@ -1048,7 +1048,7 @@ struct FMMacro
 	// OperatorBase + оператор * OperatorStep + Operator.
 	enum Target : uint8
 	{
-		Arpeggio = 1, Noise = 2, LfoWave = 3, Pitch = 4, LfoAMD = 5, LfoPMD = 6, LfoRate = 7,
+		Volume = 0, Arpeggio = 1, Noise = 2, LfoWave = 3, Pitch = 4, LfoAMD = 5, LfoPMD = 6, LfoRate = 7,
 		Algorithm = 8, Feedback = 9, FMS = 10, AMS = 11, Pan = 12, KeyMask = 15,
 		Lfo2AMD = 16, Lfo2PMD = 17, Lfo2Rate = 18, Lfo2Wave = 19,
 		OperatorBase = 32, OperatorStep = 32,

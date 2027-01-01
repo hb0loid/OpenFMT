@@ -1645,12 +1645,37 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 			// Громкость и панорама
 			{
 				const Frame &f = track[strike ? begin : middle];
-				const int left = std::abs(f.volL), right = std::abs(f.volR);
+				double left = std::abs(f.volL), right = std::abs(f.volR);
 				double total = left + right;
+				double packedLevel = -1.0;
+				if(compactFactor > 1 && !strike && !released)
+				{
+					// Fit one level and pan position to the audible part of the row.
+					const uint32 last = std::min(end, note->off == NoFrame ? lastFrame : note->off - (note->off != 0));
+					double leftSum = 0.0, rightSum = 0.0, weightSum = 0.0;
+					for(uint32 i = begin; i <= last; i++)
+					{
+						const Frame &control = track[i];
+						const double weight = control.env;
+						leftSum += weight * std::abs(control.volL);
+						rightSum += weight * std::abs(control.volR);
+						weightSum += weight;
+					}
+					if(weightSum > 0.0)
+					{
+						left = leftSum / weightSum;
+						right = rightSum / weightSum;
+						total = left + right;
+						if(note->flat)
+							packedLevel = (leftSum + rightSum) / ((last - begin + 1) * FullLevel);
+					}
+				}
 				// ADSR сменили посреди ноты: поправка к огибающей инструмента.
 				const auto &curve = curves[note->instrument];
 				const bool changed = !note->flat && !note->noise && ((f.adsr1 & 0x80) != (note->adsr1 & 0x80) || ((f.adsr1 & 0x80) ? (f.adsr1 != note->adsr1 || f.adsr2 != note->adsr2) : f.gain != note->gain));
-				if(note->flat)
+				if(packedLevel >= 0.0)
+					total = packedLevel;
+				else if(note->flat)
 					total *= track[released ? std::clamp(note->off, note->from + 1, lastFrame + 1) - 1 : strike ? begin : middle].env / FullLevel;
 				if(changed && !released && (!strike || note->legato))
 				{
@@ -1698,7 +1723,29 @@ bool CSoundFile::ReadSPC(FileReader &file, ModLoadingFlags loadFlags)
 					if(fine != writtenFine)
 					{
 						// Скачок больше полутона за строку — сразу, остальное плавно.
-						const bool jump = std::abs(fine - writtenFine) * depth / 128.0 > 0.9 || writtenFine < 0;
+						bool jump = std::abs(fine - writtenFine) * depth / 128.0 > 0.9 || writtenFine < 0;
+						if(compactFactor > 1 && jump && writtenFine >= 0 && end < note->off)
+						{
+							// A continuous glide can cover more than a semitone in a packed row.
+							// Keep the original endpoint and prefer a ramp only if the source supports it.
+							double rampError = 0.0, jumpError = 0.0;
+							bool continuous = true;
+							int previous = writtenFine;
+							const int delta = fine - writtenFine;
+							for(uint32 tick = 0; tick < speed; tick++)
+							{
+								const int current = fineOf(std::clamp(frameAt(rowTime + tick * tickSamples), note->from, lastFrame));
+								const int change = current - previous;
+								continuous &= change * delta >= 0 && std::abs(change) * depth / 128.0 <= 0.45;
+								previous = current;
+								const double ramp = current - (writtenFine + delta * static_cast<double>(tick + 1) / speed);
+								const double step = current - fine;
+								rampError += ramp * ramp;
+								jumpError += step * step;
+							}
+							if(continuous && (fine - previous) * delta >= 0 && rampError < 0.5 * jumpError)
+								jump = false;
+						}
 						effect(jump ? CMD_FINETUNE : CMD_FINETUNE_SMOOTH, static_cast<uint8>(fine));
 						writtenFine = fine;
 					}

@@ -295,7 +295,7 @@ inline std::shared_ptr<const FMMacroSet> PortableMacros(const std::shared_ptr<co
 	{
 		if(target >= FMMacro::OperatorBase)
 			return target % FMMacro::OperatorStep != FMMacro::DT2 && target % FMMacro::OperatorStep < FMMacro::SSG;
-		return target == FMMacro::Arpeggio || target == FMMacro::Pitch || target == FMMacro::Algorithm || target == FMMacro::Feedback || target == FMMacro::Pan || target == FMMacro::KeyMask;
+		return target == FMMacro::Volume || target == FMMacro::Arpeggio || target == FMMacro::Pitch || target == FMMacro::Algorithm || target == FMMacro::Feedback || target == FMMacro::Pan || target == FMMacro::KeyMask;
 	});
 }
 
