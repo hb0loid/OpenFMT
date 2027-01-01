@@ -1,7 +1,7 @@
 /*
  * View_gen.h
  * ----------
- * Purpose: General tab, lower panel: one strip per channel (or instrument) with its effects.
+ * Purpose: General tab, lower panel: one strip per channel, sample or instrument with its effects.
  * Notes  : The strips are laid out by code: as many as the window fits, the rest is
  *          reached with the scroll bar under them.
  * Authors: Olivier Lapicque
@@ -27,7 +27,7 @@ class CModDoc;
 class CViewGlobals: public CFormView
 {
 public:
-	enum class Mode : uint8 { Channels, Instruments };
+	enum class Mode : uint8 { Channels, Samples, Instruments };
 
 protected:
 	struct Strip
@@ -41,11 +41,11 @@ protected:
 		CSliderCtrl volumeSlider, panSlider;
 		CButton mute, surround;
 		CStatic sendLabel;
-		CSliderCtrl sendSlider;  // доля в цепочку посыла, только у каналов
+		CSliderCtrl sendSlider;  // доля в цепочку посыла
 		PluginChainCtrl chain;
 		CRect frame, meter;  // рамка полоски и место шкалы уровня
 		uint8 vuLeft = 0, vuRight = 0;
-		uint32 item = uint32_max;  // канал с нуля или инструмент с единицы; uint32_max — пусто
+		uint32 item = uint32_max;  // канал с нуля, сэмпл или инструмент с единицы; uint32_max — пусто
 	};
 	std::vector<std::unique_ptr<Strip>> m_strips;
 	// Полоски сверх видимых: спрятаны и ждут следующего показа. Создание и удаление
@@ -54,7 +54,7 @@ protected:
 	// Пакет перестановок и показов окон полосок (Layout/FillStrips): по одному окну
 	// это ~0,3 мс на окно, а окон у полоски около двадцати.
 	HDWP m_defer = nullptr;
-	CButton m_showChannels, m_showInstruments;
+	CButton m_showChannels, m_showSamples, m_showInstruments;
 	CStatic m_perPageLabel;
 	CComboBox m_perPage;
 	CScrollBar m_scrollBar;
@@ -66,6 +66,7 @@ protected:
 	int m_lockCount = 1;
 	bool m_updatingScroll = false;
 	CHANNELINDEX m_lastEdit = CHANNELINDEX_INVALID;
+	uint32 m_lastSampleEdit = 0;  // сэмпл и ручка, для которых уже есть шаг отмены
 
 protected:
 	CViewGlobals();
@@ -92,6 +93,8 @@ protected:
 	void RefreshChains();
 	void ScrollTo(int first);
 	void PrepareUndo(CHANNELINDEX chn);
+	void PrepareSampleUndo(SAMPLEINDEX smp, UINT part, const char *description);
+	void SetMode(Mode mode);
 	void UndoRedo(bool undo);
 	Strip *StripFromID(UINT id, UINT &part);
 	void DrawMeter(CDC &dc, const Strip &strip) const;
@@ -105,6 +108,7 @@ protected:
 	afx_msg void OnStripButton(UINT id);
 	afx_msg void OnStripEdit(UINT id);
 	afx_msg void OnShowChannels();
+	afx_msg void OnShowSamples();
 	afx_msg void OnShowInstruments();
 	afx_msg void OnPerPageChanged();
 	afx_msg void OnEditUndo();

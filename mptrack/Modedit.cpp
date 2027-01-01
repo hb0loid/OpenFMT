@@ -419,9 +419,24 @@ SAMPLEINDEX CModDoc::ReArrangeSamples(const std::vector<SAMPLEINDEX> &newOrder)
 			// Invalid sample reference.
 			target.pData.pSample = nullptr;
 			target.Initialize(m_SndFile.GetType());
+			target.ResetMixer();
 			m_SndFile.m_szNames[i + 1] = "";
 			m_SndFile.ResetSamplePath(i + 1);
 		}
+	}
+
+	// Сайдчейн от сэмплов идёт за ними; удалённые выпадают.
+	for(auto &plug : m_SndFile.m_MixPlugins)
+	{
+		if(plug.sidechainSamples.empty())
+			continue;
+		std::vector<SAMPLEINDEX> moved;
+		for(const SAMPLEINDEX smp : plug.sidechainSamples)
+			if(smp < newIndex.size() && newIndex[smp])
+				moved.push_back(newIndex[smp]);
+		plug.sidechainSamples = std::move(moved);
+		if(!plug.HasSidechain() && plug.pMixPlugin)
+			plug.pMixPlugin->ConfigureSidechain(false);
 	}
 
 	// Инструменты FT живут в сэмплах: переезжают вместе с ними.
@@ -575,7 +590,7 @@ INSTRUMENTINDEX CModDoc::ReArrangeInstruments(const std::vector<INSTRUMENTINDEX>
 		for(const INSTRUMENTINDEX ins : plug.sidechainInstruments)
 			if(ins < newIndex.size() && newIndex[ins])
 				moved.push_back(newIndex[ins]);
-		if(moved.empty() && !plug.sidechainInstruments.empty() && !plug.sidechainSource && plug.pMixPlugin)
+		if(moved.empty() && !plug.sidechainInstruments.empty() && !plug.sidechainSource && plug.sidechainSamples.empty() && plug.pMixPlugin)
 			plug.pMixPlugin->ConfigureSidechain(false);
 		plug.sidechainInstruments = std::move(moved);
 	}
@@ -798,6 +813,7 @@ SAMPLEINDEX CModDoc::InsertSample()
 	if(newSlot)
 		m_SndFile.m_nSamples = i;
 	m_SndFile.GetSample(i).Initialize(m_SndFile.GetType());
+	m_SndFile.GetSample(i).ResetMixer();
 
 	m_SndFile.ResetSamplePath(i);
 
@@ -979,6 +995,7 @@ bool CModDoc::RemoveSample(SAMPLEINDEX nSmp)
 		CriticalSection cs;
 
 		m_SndFile.DestroySample(nSmp);
+		m_SndFile.GetSample(nSmp).ResetMixer();
 		m_SndFile.m_szNames[nSmp] = "";
 		while((m_SndFile.GetNumSamples() > 1)
 		      && (!m_SndFile.m_szNames[m_SndFile.GetNumSamples()][0])

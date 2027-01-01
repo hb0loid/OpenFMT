@@ -160,6 +160,7 @@ void CSelectPluginDlg::OnOK()
 			m_pPlugin->Destroy();
 			m_pPlugin->sidechainSource = 0;
 			m_pPlugin->sidechainInstruments.clear();
+			m_pPlugin->sidechainSamples.clear();
 			m_pPlugin->outputChannels.fill(0);
 
 			// Initialize plugin info

@@ -294,7 +294,7 @@ PATTERNINDEX CPatternUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, bool linke
 				if(plug.Info.dwPluginId1 != route.pluginType || plug.Info.dwPluginId2 != route.pluginID)
 					continue;
 				if(route.source <= sndFile.GetNumChannels() && plug.sidechainSource != route.source
-					&& (!plug.pMixPlugin || plug.pMixPlugin->ConfigureSidechain(route.source != 0)))
+					&& (!plug.pMixPlugin || plug.pMixPlugin->ConfigureSidechain(route.source != 0 || plug.HasVoiceSidechain())))
 					plug.sidechainSource = route.source;
 				for(size_t bus = 0; bus < route.outputs.size(); bus++)
 				{
@@ -769,7 +769,10 @@ bool CSampleUndo::Undo(undobuf_t &fromBuf, undobuf_t &toBuf, const SAMPLEINDEX s
 	}
 
 	// Restore old sample header
+	// Добавление эффекта отменой не откатывается, поэтому цепочка остаётся нынешней; возвращается она только удалённому сэмплу.
+	const PLUGINDEX mixPlugin = sample.mixPlugin || pCurrentSample ? sample.mixPlugin : undo.OldSample.mixPlugin;
 	sample = undo.OldSample;
+	sample.mixPlugin = mixPlugin;
 	sample.pData.pSample = mpt::void_cast<void*>(pCurrentSample); // select the "correct" old sample
 	sndFile.m_szNames[smp] = undo.oldName;
 

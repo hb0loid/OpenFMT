@@ -4002,11 +4002,8 @@ int32 CSoundFile::TimelineGlobalVolume() const
 std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins(bool all) const
 {
 	std::vector<TrackPlugin> plugins;
-	const auto add = [&](uint16 track, INSTRUMENTINDEX instrument)
+	const auto addChain = [&](uint16 track, PLUGINDEX first)
 	{
-		if(instrument < 1 || instrument > GetNumInstruments() || !Instruments[instrument])
-			return;
-		const PLUGINDEX first = Instruments[instrument]->nMixPlug;
 		if(first < 1 || first > MAX_MIXPLUGINS || !m_MixPlugins[first - 1].pMixPlugin)
 			return;
 		if(std::any_of(plugins.begin(), plugins.end(), [&](const auto &p) { return p.track == track && p.instrument == first - 1; }))
@@ -4022,6 +4019,25 @@ std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins(bool all) const
 		if(all || last + 1 != m_timeline.EffectStart(track))
 			plugins.push_back({track, static_cast<PLUGINDEX>(first - 1), last});
 	};
+	bool sampleChains = false;
+	for(SAMPLEINDEX smp = 1; smp <= GetNumSamples() && !sampleChains; smp++)
+		sampleChains = Samples[smp].mixPlugin != 0;
+	const auto addSample = [&](uint16 track, uint32 smp)
+	{
+		if(sampleChains && smp >= 1 && smp <= GetNumSamples())
+			addChain(track, Samples[smp].mixPlugin);
+	};
+	const auto add = [&](uint16 track, INSTRUMENTINDEX instrument)
+	{
+		if(!GetNumInstruments())
+			return addSample(track, instrument);
+		if(instrument < 1 || instrument > GetNumInstruments() || !Instruments[instrument])
+			return;
+		addChain(track, Instruments[instrument]->nMixPlug);
+		if(sampleChains)
+			for(const SAMPLEINDEX smp : Instruments[instrument]->GetSamples())
+				addSample(track, smp);
+	};
 	std::set<std::pair<uint16, uint16>> patterns;
 	for(const auto &clip : m_timeline.clips)
 	{
@@ -4035,6 +4051,9 @@ std::vector<CSoundFile::TrackPlugin> CSoundFile::TimelinePlugins(bool all) const
 			for(const auto &note : part.notes)
 				if(note.instrument && own.insert(note.instrument).second)
 					add(clip.track, note.instrument);
+		} else if(part.IsAudio())
+		{
+			addSample(clip.track, part.target.index);
 		} else if(part.IsPattern() && Patterns.IsValidPat(part.target.index) && patterns.insert({clip.track, part.target.index}).second)
 		{
 			std::array<bool, 256> used{};

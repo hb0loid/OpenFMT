@@ -53,6 +53,8 @@ using namespace mpt::uuid_literals;
 bool CSoundFile::ReadSampleFromFile(SAMPLEINDEX nSample, FileReader &file, bool mayNormalize, bool includeInstrumentFormats)
 {
 	if(!nSample || nSample >= MAX_SAMPLES) return false;
+	ModSample mixer;
+	mixer.CopyMixer(Samples[nSample]);
 	if(!ReadWAVSample(nSample, file, mayNormalize)
 		&& !(includeInstrumentFormats && ReadXISample(nSample, file))
 		&& !(includeInstrumentFormats && ReadITISample(nSample, file))
@@ -83,6 +85,7 @@ bool CSoundFile::ReadSampleFromFile(SAMPLEINDEX nSample, FileReader &file, bool 
 	{
 		m_nSamples = nSample;
 	}
+	Samples[nSample].CopyMixer(mixer);
 	if(Samples[nSample].uFlags[CHN_ADLIB])
 	{
 		InitOPL();
@@ -332,7 +335,11 @@ bool CSoundFile::ReadSampleFromSong(SAMPLEINDEX targetSample, const CSoundFile &
 	const ModSample &sourceSmp = srcSong.GetSample(sourceSample);
 	ModSample &targetSmp = GetSample(targetSample);
 
+	// Слоты плагинов другой песни здесь ничего не значат: остаются эффекты самого слота.
+	ModSample mixer;
+	mixer.CopyMixer(&srcSong == this ? sourceSmp : targetSmp);
 	targetSmp = sourceSmp;
+	targetSmp.CopyMixer(mixer);
 	m_szNames[targetSample] = srcSong.m_szNames[sourceSample];
 
 	if(sourceSmp.HasSampleData())

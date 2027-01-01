@@ -39,6 +39,8 @@ PLUGINDEX Start(const CSoundFile &sndFile, ChainTarget target)
 		first = sndFile.ChnSettings[target.index].nMixPlugin;
 	else if(target.kind == ChainTarget::Instrument && target.index >= 1 && target.index <= sndFile.GetNumInstruments() && sndFile.Instruments[target.index])
 		first = sndFile.Instruments[target.index]->nMixPlug;
+	else if(target.kind == ChainTarget::Sample && target.index >= 1 && target.index <= sndFile.GetNumSamples())
+		first = sndFile.GetSample(static_cast<SAMPLEINDEX>(target.index)).mixPlugin;
 	else if(target.kind == ChainTarget::Send && target.index < sndFile.GetNumSendBuses())
 		first = sndFile.m_sendPlugins[target.index];
 	else if(target.kind == ChainTarget::Track && target.index < sndFile.m_timeline.tracks.size())
@@ -56,6 +58,8 @@ void SetStart(CSoundFile &sndFile, ChainTarget target, PLUGINDEX slot)
 		sndFile.ChnSettings[target.index].nMixPlugin = value;
 	else if(target.kind == ChainTarget::Instrument && target.index >= 1 && target.index <= sndFile.GetNumInstruments() && sndFile.Instruments[target.index])
 		sndFile.Instruments[target.index]->nMixPlug = value;
+	else if(target.kind == ChainTarget::Sample && target.index >= 1 && target.index <= sndFile.GetNumSamples())
+		sndFile.GetSample(static_cast<SAMPLEINDEX>(target.index)).mixPlugin = value;
 	else if(target.kind == ChainTarget::Send && target.index < sndFile.GetNumSendBuses())
 		sndFile.m_sendPlugins[target.index] = value;
 	else if(target.kind == ChainTarget::Track && target.index < Timeline::MaxTracks)
@@ -187,6 +191,9 @@ int PluginChain::Users(const CSoundFile &sndFile, PLUGINDEX slot)
 		users += contains(ChainTarget::ForChannel(chn)) ? 1 : 0;
 	for(INSTRUMENTINDEX ins = 1; ins <= sndFile.GetNumInstruments(); ins++)
 		users += contains(ChainTarget::ForInstrument(ins)) ? 1 : 0;
+	for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
+		if(sndFile.GetSample(smp).mixPlugin)
+			users += contains(ChainTarget::ForSample(smp)) ? 1 : 0;
 	for(uint32 bus = 0; bus < sndFile.GetNumSendBuses(); bus++)
 		users += contains(ChainTarget::ForSend(bus)) ? 1 : 0;
 	for(uint32 track = 0; track < sndFile.m_timeline.tracks.size(); track++)
@@ -312,6 +319,11 @@ bool PluginChain::Remove(CModDoc &doc, ChainTarget target, size_t position)
 		{
 			if(sndFile.Instruments[ins] && sndFile.Instruments[ins]->nMixPlug == slot + 1u)
 				sndFile.Instruments[ins]->nMixPlug = (next != PLUGINDEX_INVALID) ? next + 1 : 0;
+		}
+		for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
+		{
+			if(auto &start = sndFile.GetSample(smp).mixPlugin; start == slot + 1u)
+				start = (next != PLUGINDEX_INVALID) ? next + 1 : 0;
 		}
 		for(auto &start : sndFile.m_sendPlugins)
 			if(start == slot + 1u)
@@ -475,6 +487,8 @@ bool PluginChain::MoveAfterInstruments(CModDoc &doc, uint32 track)
 		for(INSTRUMENTINDEX ins = 1; ins <= sndFile.GetNumInstruments(); ins++)
 			if(sndFile.Instruments[ins])
 				start(sndFile.Instruments[ins]->nMixPlug);
+		for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
+			start(sndFile.GetSample(smp).mixPlugin);
 		for(auto &send : sndFile.m_sendPlugins)
 			start(send);
 		for(auto &t : sndFile.m_timeline.tracks)

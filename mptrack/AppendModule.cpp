@@ -60,6 +60,16 @@ void CModDoc::AppendModule(const CSoundFile &source)
 		}
 	}
 
+	// Эффекты и посылы сэмпла переезжают вместе с ним.
+	const auto moveMixer = [&](SAMPLEINDEX target, SAMPLEINDEX from)
+	{
+		if(target < 1 || target > m_SndFile.GetNumSamples() || from < 1 || from > source.GetNumSamples() || m_SndFile.GetType() != MOD_TYPE_MPT)
+			return;
+		ModSample &sample = m_SndFile.GetSample(target);
+		sample.CopyMixer(source.GetSample(from));
+		sample.mixPlugin = sample.mixPlugin <= MAX_MIXPLUGINS ? static_cast<PLUGINDEX>(pluginMapping[sample.mixPlugin]) : PLUGINDEX(0);
+	};
+
 	///////////////////////////////////////////////////////////////////////////
 	// Copy samples / instruments
 	if(source.GetNumInstruments() != 0 && m_SndFile.GetNumInstruments() == 0 && specs.instrumentsMax)
@@ -95,6 +105,8 @@ void CModDoc::AppendModule(const CSoundFile &source)
 					{
 						ins->nMixPlug = pluginMapping[ins->nMixPlug];
 					}
+					for(size_t key = 0; key < std::size(ins->Keyboard); key++)
+						moveMixer(ins->Keyboard[key], source.Instruments[i]->Keyboard[key]);
 					instrMapping[i] = targetIns;
 				}
 			}
@@ -117,6 +129,7 @@ void CModDoc::AppendModule(const CSoundFile &source)
 				if(m_SndFile.AllocateInstrument(targetIns, targetSmp) != nullptr)
 				{
 					m_SndFile.ReadSampleFromSong(targetSmp, source, i);
+					moveMixer(targetSmp, i);
 				}
 				instrMapping[i] = targetIns;
 			}
@@ -135,6 +148,7 @@ void CModDoc::AppendModule(const CSoundFile &source)
 					break;
 				}
 				m_SndFile.ReadSampleFromSong(targetSmp, source, source.Instruments[i]->Keyboard[NOTE_MIDDLEC - NOTE_MIN]);
+				moveMixer(targetSmp, source.Instruments[i]->Keyboard[NOTE_MIDDLEC - NOTE_MIN]);
 				instrMapping[i] = targetSmp;
 			}
 		} else
@@ -148,6 +162,7 @@ void CModDoc::AppendModule(const CSoundFile &source)
 					break;
 				}
 				m_SndFile.ReadSampleFromSong(targetSmp, source, i);
+				moveMixer(targetSmp, i);
 				instrMapping[i] = targetSmp;
 			}
 		}

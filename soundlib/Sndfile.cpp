@@ -678,6 +678,7 @@ bool CSoundFile::CreateInternal(FileReader file, ModLoadingFlags loadFlags)
 			sample.uFlags.reset(CHN_LOOP | CHN_PINGPONGLOOP | CHN_SUSTAINLOOP | CHN_PINGPONGSUSTAIN);
 		}
 		if(sample.nGlobalVol > 64) sample.nGlobalVol = 64;
+		if(sample.mixPlugin > MAX_MIXPLUGINS) sample.mixPlugin = 0;
 		if(sample.uFlags[CHN_ADLIB] && m_opl == nullptr) InitOPL();
 	}
 	// Check invalid instruments
@@ -1685,6 +1686,7 @@ SAMPLEINDEX CSoundFile::RemoveSelectedSamples(const std::vector<bool> &keepSampl
 			if(DestroySample(nSmp))
 			{
 				m_szNames[nSmp] = "";
+				Samples[nSmp].ResetMixer();
 				nRemoved++;
 			}
 			if((nSmp == GetNumSamples()) && (nSmp > 1)) m_nSamples--;

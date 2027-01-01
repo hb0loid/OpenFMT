@@ -2629,6 +2629,8 @@ Send {}: {}%
 	发送 {}：{}%
 Instrument {}
 	乐器 {}
+Sample Send
+	采样发送
 Instrument Send
 	乐器发送
 By width

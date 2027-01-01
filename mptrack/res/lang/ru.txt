@@ -4606,6 +4606,8 @@ Send {}: {}%
 	Посыл {}: {}%
 Instrument {}
 	Инструмент {}
+Sample Send
+	Посыл сэмпла
 Instrument Send
 	Посыл инструмента
 Toggle Envelope Flag

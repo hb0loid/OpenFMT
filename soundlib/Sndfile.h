@@ -579,12 +579,12 @@ public:
 		std::array<uint8, MaxSendBuses> levels{};
 		bool hasSend = false;
 		PLUGINDEX sidechain = PLUGINDEX_INVALID;
-		// Сайдчейны, которые слушают инструмент этого голоса.
-		std::array<PLUGINDEX, 4> instrumentSidechains{};
-		uint8 numInstrumentSidechains = 0;
+		// Сайдчейны, которые слушают инструмент или сэмпл этого голоса.
+		std::array<PLUGINDEX, 4> voiceSidechains{};
+		uint8 numVoiceSidechains = 0;
 		explicit operator bool() const
 		{
-			return sidechain != PLUGINDEX_INVALID || hasSend || numInstrumentSidechains;
+			return sidechain != PLUGINDEX_INVALID || hasSend || numVoiceSidechains;
 		}
 	};
 	std::array<MixTap, MaxSendBuses> m_sendTaps{};
@@ -596,7 +596,7 @@ public:
 	};
 	std::array<SidechainTap, MAX_MIXPLUGINS> m_sidechainTaps{};
 	std::array<PLUGINDEX, MAX_BASECHANNELS> m_sidechainHeads{};
-	std::vector<PLUGINDEX> m_instrumentSidechains;  // Слоты с сайдчейном от инструментов
+	std::vector<PLUGINDEX> m_voiceSidechains;  // Слоты с сайдчейном от инструментов и сэмплов
 	bool m_mixTapsActive = false;
 	struct ChipSend
 	{
@@ -1378,7 +1378,7 @@ private:
 	void BeginSends(int count);
 	void FinishChipSends(int count);
 	VoiceTaps GetVoiceTaps(const ModChannel &chn, CHANNELINDEX channel, const mixsample_t *dest) const;
-	VoiceTaps GetPatternTaps(CHANNELINDEX pattern, const ModInstrument *instrument, const mixsample_t *dest) const;
+	VoiceTaps GetPatternTaps(CHANNELINDEX pattern, const ModInstrument *instrument, const ModSample *sample, const mixsample_t *dest) const;
 	void WriteMixTaps(const VoiceTaps &taps, const mixsample_t *mixed, const mixsample_t *before, int count);
 	bool MixChannel(int count, ModChannel &chn, CHANNELINDEX channel, bool doMix);
 	std::pair<mixsample_t *, mixsample_t *> GetChannelOffsets(const ModChannel &chn, CHANNELINDEX channel);

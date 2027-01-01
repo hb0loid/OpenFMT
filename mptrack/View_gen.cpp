@@ -1,7 +1,7 @@
 /*
  * View_gen.cpp
  * ------------
- * Purpose: General tab, lower panel: one strip per channel (or instrument) with its effects.
+ * Purpose: General tab, lower panel: one strip per channel, sample or instrument with its effects.
  * Notes  : (currently none)
  * Authors: Olivier Lapicque
  *          OpenMPT Devs
@@ -39,7 +39,7 @@ enum StripPart : UINT
 	partColor, partName, partVolume, partVolumeSpin, partVolumeSlider,
 	partPan, partPanSpin, partPanSlider, partMute, partSurround, partChain, partSendSlider,
 };
-constexpr UINT ShowChannelsID = 0x4F00, ShowInstrumentsID = 0x4F01, ScrollBarID = 0x4F02, EmptyTextID = 0x4F03, PerPageID = 0x4F04;
+constexpr UINT ShowChannelsID = 0x4F00, ShowInstrumentsID = 0x4F01, ScrollBarID = 0x4F02, EmptyTextID = 0x4F03, PerPageID = 0x4F04, ShowSamplesID = 0x4F05;
 // Варианты числа полосок на странице; 0 — сколько влезет в окно.
 constexpr int PerPageChoices[] = {0, 1, 2, 4, 8, 16, 32};
 }
@@ -56,6 +56,7 @@ BEGIN_MESSAGE_MAP(CViewGlobals, CFormView)
 	ON_CONTROL_RANGE(BN_CLICKED, FirstStripID, FirstStripID + 0xFFF, &CViewGlobals::OnStripButton)
 	ON_CONTROL_RANGE(EN_UPDATE, FirstStripID, FirstStripID + 0xFFF, &CViewGlobals::OnStripEdit)
 	ON_COMMAND(ShowChannelsID, &CViewGlobals::OnShowChannels)
+	ON_COMMAND(ShowSamplesID, &CViewGlobals::OnShowSamples)
 	ON_COMMAND(ShowInstrumentsID, &CViewGlobals::OnShowInstruments)
 	ON_CBN_SELCHANGE(PerPageID, &CViewGlobals::OnPerPageChanged)
 	ON_MESSAGE(WM_DPICHANGED_AFTERPARENT, &CViewGlobals::OnDPIChangedAfterParent)
@@ -91,16 +92,19 @@ void CViewGlobals::OnInitialUpdate()
 		if(state.initialized)
 		{
 			m_first = state.nTab;
-			m_mode = (state.nPlugin == 1) ? Mode::Instruments : Mode::Channels;
+			m_mode = (state.nPlugin == 1) ? Mode::Instruments : (state.nPlugin == 2) ? Mode::Samples : Mode::Channels;
 		}
 	}
 
 	HFONT font = CMainFrame::GetGUIFont();
 	m_showChannels.Create(_T("Channels"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE | WS_GROUP, CRect(), this, ShowChannelsID);
+	m_showSamples.Create(_T("Samples"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE, CRect(), this, ShowSamplesID);
 	m_showInstruments.Create(_T("Instruments"), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE, CRect(), this, ShowInstrumentsID);
 	m_showChannels.SetFont(CFont::FromHandle(font));
+	m_showSamples.SetFont(CFont::FromHandle(font));
 	m_showInstruments.SetFont(CFont::FromHandle(font));
 	m_showChannels.SetCheck(m_mode == Mode::Channels ? BST_CHECKED : BST_UNCHECKED);
+	m_showSamples.SetCheck(m_mode == Mode::Samples ? BST_CHECKED : BST_UNCHECKED);
 	m_showInstruments.SetCheck(m_mode == Mode::Instruments ? BST_CHECKED : BST_UNCHECKED);
 	m_perPageLabel.Create(_T("Per page:"), WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_CENTERIMAGE, CRect(), this);
 	m_perPageLabel.SetFont(CFont::FromHandle(font));
@@ -130,7 +134,7 @@ void CViewGlobals::OnDestroy()
 		GeneralViewState &state = frame->GetGeneralViewState();
 		state.initialized = true;
 		state.nTab = static_cast<CHANNELINDEX>(std::min(m_first, uint32(CHANNELINDEX_INVALID - 1)));
-		state.nPlugin = (m_mode == Mode::Instruments) ? 1 : 0;
+		state.nPlugin = (m_mode == Mode::Instruments) ? 1 : (m_mode == Mode::Samples) ? 2 : 0;
 	}
 	CFormView::OnDestroy();
 }
@@ -142,7 +146,7 @@ uint32 CViewGlobals::ItemCount() const
 	if(!doc)
 		return 0;
 	const CSoundFile &sndFile = doc->GetSoundFile();
-	return (m_mode == Mode::Channels) ? sndFile.GetNumChannels() : sndFile.GetNumInstruments();
+	return (m_mode == Mode::Channels) ? sndFile.GetNumChannels() : (m_mode == Mode::Samples) ? sndFile.GetNumSamples() : sndFile.GetNumInstruments();
 }
 
 
@@ -241,7 +245,7 @@ void CViewGlobals::Layout(bool refill)
 	const int offsetY = -GetScrollPosition().y;
 	const int headerY = margin + offsetY;
 
-	const int modeWidth = std::max({px(80), CaptionWidth(m_showChannels) + px(16), CaptionWidth(m_showInstruments) + px(16)});
+	const int modeWidth = std::max({px(80), CaptionWidth(m_showChannels) + px(16), CaptionWidth(m_showSamples) + px(16), CaptionWidth(m_showInstruments) + px(16)});
 	const int perPageWidth = std::max(px(60), CaptionWidth(m_perPageLabel) + px(4));
 	CString fitWindow;
 	m_perPage.GetLBText(0, fitWindow);
@@ -252,6 +256,7 @@ void CViewGlobals::Layout(bool refill)
 		headerX += headerWidth + space;
 	};
 	header(m_showChannels, modeWidth, buttonHeight, px(2));
+	header(m_showSamples, modeWidth, buttonHeight, px(2));
 	header(m_showInstruments, modeWidth, buttonHeight, px(8));
 	header(m_perPageLabel, perPageWidth, buttonHeight, px(4));
 	header(m_perPage, std::max(px(90), CaptionWidth(m_perPage, fitWindow) + px(30)), px(200), 0);
@@ -444,6 +449,33 @@ void CViewGlobals::FillStrip(Strip &strip)
 		strip.sendSlider.SetPos(settings.sendLevels[m_sendBus]);
 		strip.sendSlider.EnableWindow(plugins);
 		SetTextIfChanged(strip.sendLabel, MPT_CFORMAT("Send {}: {}%")(m_sendBus + 1, settings.sendLevels[m_sendBus]));
+	} else if(m_mode == Mode::Samples)
+	{
+		const SAMPLEINDEX smp = static_cast<SAMPLEINDEX>(strip.item);
+		const ModSample &sample = sndFile.GetSample(smp);
+		const bool itLike = !!(type & (MOD_TYPE_IT | MOD_TYPE_MPT)), xm = type == MOD_TYPE_XM, mixer = plugins && type == MOD_TYPE_MPT;
+		SetTextIfChanged(strip.title, MPT_CFORMAT("Sample {}")(smp));
+		show(strip.color, false);
+		strip.name.LimitText(MAX_SAMPLENAME - 1);
+		SetTextIfChanged(strip.name, mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.m_szNames[smp]));
+		strip.name.EnableWindow(TRUE);
+		const int volume = itLike ? sample.nGlobalVol : sample.nVolume / 4;
+		SetTextIfChanged(strip.volume, mpt::cfmt::val(volume));
+		strip.volumeSlider.SetPos(volume);
+		SetTextIfChanged(strip.pan, mpt::cfmt::val(sample.nPan));
+		strip.panSlider.SetPos(sample.nPan / 4);
+		for(CWnd *wnd : std::initializer_list<CWnd *>{&strip.volume, &strip.volumeSpin, &strip.volumeSlider})
+			wnd->EnableWindow(TRUE);
+		for(CWnd *wnd : std::initializer_list<CWnd *>{&strip.pan, &strip.panSpin, &strip.panSlider})
+			wnd->EnableWindow(itLike || xm);
+		SetTextIfChanged(strip.mute, _T("Set Pan"));
+		strip.mute.EnableWindow(itLike);
+		strip.mute.SetCheck((xm || sample.uFlags[CHN_PANNING]) ? BST_CHECKED : BST_UNCHECKED);
+		show(strip.surround, false);
+		strip.chain.SetTarget(mixer ? doc : nullptr, ChainTarget::ForSample(smp));
+		strip.sendSlider.SetPos(sample.SendLevel(m_sendBus));
+		strip.sendSlider.EnableWindow(mixer);
+		SetTextIfChanged(strip.sendLabel, MPT_CFORMAT("Send {}: {}%")(m_sendBus + 1, sample.SendLevel(m_sendBus)));
 	} else
 	{
 		const INSTRUMENTINDEX ins = static_cast<INSTRUMENTINDEX>(strip.item);
@@ -519,6 +551,7 @@ void CViewGlobals::ScrollTo(int first)
 	m_first = first;
 	m_scrollBar.SetScrollPos(first);
 	m_lastEdit = CHANNELINDEX_INVALID;
+	m_lastSampleEdit = 0;
 	FillStrips();
 }
 
@@ -535,10 +568,11 @@ void CViewGlobals::UpdateView(UpdateHint hint, CObject *pObject)
 	if(!GetDocument() || pObject == this || !m_showChannels.m_hWnd)
 		return;
 	const GeneralHint genHint = hint.ToType<GeneralHint>();
+	const SampleHint smpHint = hint.ToType<SampleHint>();
 	const InstrumentHint insHint = hint.ToType<InstrumentHint>();
 	const PluginHint plugHint = hint.ToType<PluginHint>();
 	const bool modType = hint.GetType()[HINT_MODTYPE];
-	const bool items = (m_mode == Mode::Channels) ? genHint.GetType()[HINT_MODCHANNELS] : insHint.GetType()[HINT_INSTRUMENT | HINT_INSNAMES];
+	const bool items = (m_mode == Mode::Channels) ? genHint.GetType()[HINT_MODCHANNELS] : (m_mode == Mode::Samples) ? smpHint.GetType()[HINT_SAMPLEINFO | HINT_SMPNAMES] : insHint.GetType()[HINT_INSTRUMENT | HINT_INSNAMES];
 	if(modType || items)
 	{
 		// Число каналов или инструментов могло измениться — тогда и полосок нужно другое число.
@@ -579,6 +613,18 @@ void CViewGlobals::PrepareUndo(CHANNELINDEX chn)
 }
 
 
+// Пока крутят одну ручку одного сэмпла, шаг отмены один.
+void CViewGlobals::PrepareSampleUndo(SAMPLEINDEX smp, UINT part, const char *description)
+{
+	const uint32 edit = smp * StripIDs + part;
+	if(m_lastSampleEdit != edit)
+	{
+		m_lastSampleEdit = edit;
+		GetDocument()->GetSampleUndo().PrepareUndo(smp, sundo_none, description);
+	}
+}
+
+
 void CViewGlobals::OnStripButton(UINT id)
 {
 	UINT part = 0;
@@ -611,6 +657,18 @@ void CViewGlobals::OnStripButton(UINT id)
 			doc->SurroundChannel(chn, strip->surround.GetCheck() != BST_UNCHECKED);
 			doc->UpdateAllViews(nullptr, GeneralHint(chn).Channels());
 			break;
+		}
+	} else if(m_mode == Mode::Samples)
+	{
+		const SAMPLEINDEX smp = static_cast<SAMPLEINDEX>(strip->item);
+		if(part == partMute && smp <= sndFile.GetNumSamples())
+		{
+			m_lastSampleEdit = 0;
+			PrepareSampleUndo(smp, partMute, "Toggle Panning");
+			sndFile.GetSample(smp).uFlags.set(CHN_PANNING, strip->mute.GetCheck() != BST_UNCHECKED);
+			m_lastSampleEdit = 0;
+			doc->SetModified();
+			doc->UpdateAllViews(this, SampleHint(smp).Info());
 		}
 	} else if(part == partMute)
 	{
@@ -667,6 +725,55 @@ void CViewGlobals::OnStripEdit(UINT id)
 				strip->panSlider.SetPos(number / 4);
 				strip->surround.SetCheck(BST_UNCHECKED);  // своя панорама выключает surround
 				doc->UpdateAllViews(this, GeneralHint(chn).Channels());
+			}
+		}
+	} else if(m_mode == Mode::Samples)
+	{
+		const SAMPLEINDEX smp = static_cast<SAMPLEINDEX>(strip->item);
+		if(smp <= sndFile.GetNumSamples())
+		{
+			ModSample &sample = sndFile.GetSample(smp);
+			const bool itLike = !!(sndFile.GetType() & (MOD_TYPE_IT | MOD_TYPE_MPT));
+			bool changed = false;
+			if(part == partName)
+			{
+				const std::string name = mpt::ToCharset(sndFile.GetCharsetInternal(), text);
+				if(name != sndFile.m_szNames[smp])
+				{
+					PrepareSampleUndo(smp, part, "Set Name");
+					sndFile.m_szNames[smp] = name;
+					changed = true;
+				}
+			} else if(part == partVolume && number >= 0 && number <= 64 && (itLike ? sample.nGlobalVol : sample.nVolume / 4) != number)
+			{
+				PrepareSampleUndo(smp, part, itLike ? "Set Global Volume" : "Set Default Volume");
+				if(itLike)
+				{
+					sample.nGlobalVol = static_cast<uint16>(number);
+					for(auto &chn : sndFile.m_PlayState.Chn)
+						if(chn.pModSample == &sample)
+							chn.UpdateInstrumentVolume(chn.pModSample, chn.pModInstrument);
+				} else
+				{
+					sample.nVolume = static_cast<uint16>(number * 4);
+					sample.uFlags.reset(SMP_NODEFAULTVOLUME);
+				}
+				strip->volumeSlider.SetPos(number);
+				changed = true;
+			} else if(part == partPan && number >= 0 && number <= (itLike ? 256 : 255) && sample.nPan != number)
+			{
+				PrepareSampleUndo(smp, part, "Set Panning");
+				sample.nPan = static_cast<uint16>(number);
+				if(itLike)
+					sample.uFlags.set(CHN_PANNING);
+				strip->mute.SetCheck(BST_CHECKED);
+				strip->panSlider.SetPos(number / 4);
+				changed = true;
+			}
+			if(changed)
+			{
+				doc->SetModified();
+				doc->UpdateAllViews(this, SampleHint(smp).Info().Names());
 			}
 		}
 	} else
@@ -743,6 +850,8 @@ void CViewGlobals::OnHScroll(UINT nSBCode, UINT nPos, CScrollBar *pScrollBar)
 	Strip *strip = StripFromID(static_cast<UINT>(pScrollBar->GetDlgCtrlID()), part);
 	if(!strip)
 		return;
+	if(nSBCode == TB_ENDTRACK)
+		m_lastSampleEdit = 0;  // следующее движение — новый шаг отмены
 	if(part == partSendSlider)
 	{
 		if(nSBCode == TB_ENDTRACK)
@@ -763,6 +872,20 @@ void CViewGlobals::OnHScroll(UINT nSBCode, UINT nPos, CScrollBar *pScrollBar)
 			PrepareUndo(chn);
 			send = level;
 			doc->UpdateAllViews(this, GeneralHint(chn).Channels());
+		} else if(m_mode == Mode::Samples)
+		{
+			if(sndFile.GetType() != MOD_TYPE_MPT || strip->item > sndFile.GetNumSamples())
+				return;
+			const auto smp = static_cast<SAMPLEINDEX>(strip->item);
+			ModSample &sample = sndFile.GetSample(smp);
+			if(sample.SendLevel(m_sendBus) == level)
+				return;
+			PrepareSampleUndo(smp, part, "Sample Send");
+			{
+				CriticalSection cs;
+				sample.SetSendLevel(m_sendBus, level);
+			}
+			doc->UpdateAllViews(this, SampleHint(smp).Info());
 		} else
 		{
 			if(sndFile.GetType() != MOD_TYPE_MPT || strip->item > sndFile.GetNumInstruments())
@@ -803,25 +926,21 @@ BOOL CViewGlobals::OnMouseWheel(UINT, short delta, CPoint)
 }
 
 
-void CViewGlobals::OnShowChannels()
+void CViewGlobals::SetMode(Mode mode)
 {
-	if(m_mode == Mode::Channels)
+	if(m_mode == mode)
 		return;
-	m_mode = Mode::Channels;
+	m_mode = mode;
 	m_first = 0;
 	m_lastEdit = CHANNELINDEX_INVALID;
+	m_lastSampleEdit = 0;
 	Layout();
 }
 
 
-void CViewGlobals::OnShowInstruments()
-{
-	if(m_mode == Mode::Instruments)
-		return;
-	m_mode = Mode::Instruments;
-	m_first = 0;
-	Layout();
-}
+void CViewGlobals::OnShowChannels() { SetMode(Mode::Channels); }
+void CViewGlobals::OnShowSamples() { SetMode(Mode::Samples); }
+void CViewGlobals::OnShowInstruments() { SetMode(Mode::Instruments); }
 
 
 void CViewGlobals::OnPerPageChanged()
@@ -951,6 +1070,20 @@ LRESULT CViewGlobals::OnUpdatePosition(WPARAM forwarded, LPARAM lParam)
 					left = clean(notify->pos[strip->item] >> 8);
 					right = clean(notify->pos[strip->item] & 0xFF);
 				}
+			} else if(m_mode == Mode::Samples)
+			{
+				if(strip->item <= sndFile.GetNumSamples())
+				{
+					const ModSample *sample = &sndFile.GetSample(static_cast<SAMPLEINDEX>(strip->item));
+					for(const ModChannel &chn : sndFile.m_PlayState.Chn)
+					{
+						if(chn.pModSample == sample)
+						{
+							left = std::max(left, clean(chn.nLeftVU));
+							right = std::max(right, clean(chn.nRightVU));
+						}
+					}
+				}
 			} else if(strip->item <= sndFile.GetNumInstruments())
 			{
 				// У инструментов своих уровней нет: самый громкий из голосов, что его играют.
@@ -1018,6 +1151,7 @@ LRESULT CViewGlobals::OnMDIDeactivate(WPARAM, LPARAM)
 {
 	// Create new undo point if we switch to / from other window
 	m_lastEdit = CHANNELINDEX_INVALID;
+	m_lastSampleEdit = 0;
 	return 0;
 }
 

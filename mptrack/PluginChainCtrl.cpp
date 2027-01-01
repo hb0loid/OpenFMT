@@ -32,6 +32,7 @@ enum MenuID : UINT
 	idWet0 = 100,    // ..idWet0+10: 0%..100%
 	idMode0 = 200,   // режимы смешивания
 	idSidechain0 = 1000,
+	idSidechainSample0 = 50000,  // ..+MAX_SAMPLES: голоса сэмпла
 	idSidechainInstr0 = 60000,  // ..+MAX_INSTRUMENTS: голоса инструмента
 	idAuxOutput0 = 2000,
 	idGain0 = 300,   // усиление
@@ -517,28 +518,44 @@ void PluginChainCtrl::ShowMenu(int row, CPoint screen)
 			CMenu sources;
 			sources.CreatePopupMenu();
 			sources.AppendMenu(MF_STRING | (!plug.HasSidechain() ? MF_CHECKED : 0), idSidechain0, _T("Off"));
+			sources.AppendMenu(MF_SEPARATOR);
+			const auto label = [](uint32 number, CString name)
+			{
+				name.Replace(_T("&"), _T("&&"));
+				return name.IsEmpty() ? mpt::cfmt::val(number) : MPT_CFORMAT("{}  {}")(number, name);
+			};
+			// Отмеченная группа — та, откуда идёт сигнал.
+			const auto group = [&sources](CMenu &items, bool on, const TCHAR *name)
+			{
+				if(items.GetMenuItemCount() > 0)
+					sources.AppendMenu(MF_POPUP | (on ? MF_CHECKED : 0), reinterpret_cast<UINT_PTR>(items.Detach()), name);
+			};
+			CMenu channels, samples, instruments;
+			channels.CreatePopupMenu();
+			samples.CreatePopupMenu();
+			instruments.CreatePopupMenu();
 			for(CHANNELINDEX chn = 0; chn < sndFile.GetNumChannels(); chn++)
 			{
-				const auto name = mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.ChnSettings[chn].szName);
-				const auto label = name.IsEmpty() ? MPT_CFORMAT("Channel {}")(chn + 1) : MPT_CFORMAT("{}  {}")(chn + 1, name);
-				sources.AppendMenu(MF_STRING | (plug.sidechainSource == chn + 1u ? MF_CHECKED : 0), idSidechain0 + chn + 1, label);
+				channels.AppendMenu(MF_STRING | (plug.sidechainSource == chn + 1u ? MF_CHECKED : 0), idSidechain0 + chn + 1,
+					label(chn + 1, mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.ChnSettings[chn].szName)));
 			}
-			if(sndFile.GetNumInstruments())
+			// Голоса выбранных сэмплов и инструментов, на каком бы канале они ни играли; можно несколько.
+			for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
 			{
-				// Голоса выбранных инструментов, на каком бы канале они ни играли; можно несколько.
-				CMenu instruments;
-				instruments.CreatePopupMenu();
-				for(INSTRUMENTINDEX ins = 1; ins <= sndFile.GetNumInstruments(); ins++)
-				{
-					const ModInstrument *instr = sndFile.Instruments[ins];
-					const auto name = instr ? mpt::ToCString(sndFile.GetCharsetInternal(), instr->name) : CString();
-					const bool on = std::find(plug.sidechainInstruments.begin(), plug.sidechainInstruments.end(), ins) != plug.sidechainInstruments.end();
-					instruments.AppendMenu(MF_STRING | (on ? MF_CHECKED : 0) | (instr ? 0 : MF_GRAYED), idSidechainInstr0 + ins,
-						name.IsEmpty() ? MPT_CFORMAT("{}")(ins) : MPT_CFORMAT("{}  {}")(ins, name));
-				}
-				sources.AppendMenu(MF_SEPARATOR);
-				sources.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(instruments.Detach()), _T("&Instruments"));
+				const bool on = mpt::contains(plug.sidechainSamples, smp);
+				if(on || sndFile.GetSample(smp).HasSampleData())
+					samples.AppendMenu(MF_STRING | (on ? MF_CHECKED : 0), idSidechainSample0 + smp, label(smp, mpt::ToCString(sndFile.GetCharsetInternal(), sndFile.m_szNames[smp])));
 			}
+			for(INSTRUMENTINDEX ins = 1; ins <= sndFile.GetNumInstruments(); ins++)
+			{
+				const ModInstrument *instr = sndFile.Instruments[ins];
+				const bool on = mpt::contains(plug.sidechainInstruments, ins);
+				instruments.AppendMenu(MF_STRING | (on ? MF_CHECKED : 0) | (instr ? 0 : MF_GRAYED), idSidechainInstr0 + ins,
+					label(ins, instr ? mpt::ToCString(sndFile.GetCharsetInternal(), instr->name) : CString()));
+			}
+			group(channels, plug.sidechainSource != 0, _T("&Channels"));
+			group(samples, !plug.sidechainSamples.empty(), _T("&Samples"));
+			group(instruments, !plug.sidechainInstruments.empty(), _T("&Instruments"));
 			menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(sources.Detach()), _T("&Sidechain input"));
 		}
 		if(sndFile.GetType() == MOD_TYPE_MPT && plug.pMixPlugin && plug.pMixPlugin->IsInstrument())
@@ -613,31 +630,41 @@ void PluginChainCtrl::ShowMenu(int row, CPoint screen)
 	const PLUGINDEX slot = m_chain[row];
 	SNDMIXPLUGIN &plug = sndFile.m_MixPlugins[slot];
 	const bool pickInstrument = choice > idSidechainInstr0 && choice - idSidechainInstr0 <= sndFile.GetNumInstruments();
-	if(pickInstrument || (choice >= idSidechain0 && choice - idSidechain0 <= sndFile.GetNumChannels()))
+	const bool pickSample = choice > idSidechainSample0 && choice - idSidechainSample0 <= sndFile.GetNumSamples();
+	if(pickInstrument || pickSample || (choice >= idSidechain0 && choice - idSidechain0 <= sndFile.GetNumChannels()))
 	{
-		// Источник — либо канал, либо набор инструментов.
+		// Источник — либо канал, либо набор сэмплов и инструментов.
 		CHANNELINDEX source = 0;
 		auto instruments = plug.sidechainInstruments;
+		auto samples = plug.sidechainSamples;
+		const auto toggle = [](auto &list, auto item)
+		{
+			if(const auto it = std::find(list.begin(), list.end(), item); it != list.end())
+				list.erase(it);
+			else
+				list.push_back(item);
+		};
 		if(pickInstrument)
 		{
-			const auto ins = static_cast<INSTRUMENTINDEX>(choice - idSidechainInstr0);
-			if(const auto it = std::find(instruments.begin(), instruments.end(), ins); it != instruments.end())
-				instruments.erase(it);
-			else
-				instruments.push_back(ins);
+			toggle(instruments, static_cast<INSTRUMENTINDEX>(choice - idSidechainInstr0));
+		} else if(pickSample)
+		{
+			toggle(samples, static_cast<SAMPLEINDEX>(choice - idSidechainSample0));
 		} else
 		{
 			source = static_cast<CHANNELINDEX>(choice - idSidechain0);
 			instruments.clear();
+			samples.clear();
 		}
-		if((source == plug.sidechainSource && instruments == plug.sidechainInstruments) || !plug.pMixPlugin)
+		if((source == plug.sidechainSource && instruments == plug.sidechainInstruments && samples == plug.sidechainSamples) || !plug.pMixPlugin)
 			return;
 		CriticalSection lock;
-		const bool configured = plug.pMixPlugin->ConfigureSidechain(source != 0 || !instruments.empty());
+		const bool configured = plug.pMixPlugin->ConfigureSidechain(source != 0 || !instruments.empty() || !samples.empty());
 		if(configured)
 		{
 			plug.sidechainSource = source;
 			plug.sidechainInstruments = std::move(instruments);
+			plug.sidechainSamples = std::move(samples);
 		}
 		lock.Leave();
 		if(configured)

@@ -302,28 +302,23 @@ struct MixLoopState
 CSoundFile::VoiceTaps CSoundFile::GetVoiceTaps(const ModChannel &chn, CHANNELINDEX channel, const mixsample_t *dest) const
 {
 	const CHANNELINDEX pattern = SourceChannel(channel);
-	return GetPatternTaps(pattern, chn.pModInstrument, dest);
+	return GetPatternTaps(pattern, chn.pModInstrument, chn.pModSample, dest);
 }
 
 
-CSoundFile::VoiceTaps CSoundFile::GetPatternTaps(CHANNELINDEX pattern, const ModInstrument *instrument, const mixsample_t *dest) const
+CSoundFile::VoiceTaps CSoundFile::GetPatternTaps(CHANNELINDEX pattern, const ModInstrument *instrument, const ModSample *sample, const mixsample_t *dest) const
 {
 	VoiceTaps taps;
-	if(instrument)
+	// Голос, выбранный и по инструменту, и по сэмплу, слышен один раз.
+	for(const PLUGINDEX slot : m_voiceSidechains)
 	{
-		for(const PLUGINDEX slot : m_instrumentSidechains)
-		{
-			if(taps.numInstrumentSidechains == taps.instrumentSidechains.size())
-				break;
-			for(const INSTRUMENTINDEX ins : m_MixPlugins[slot].sidechainInstruments)
-			{
-				if(ins && ins <= GetNumInstruments() && Instruments[ins] == instrument)
-				{
-					taps.instrumentSidechains[taps.numInstrumentSidechains++] = slot;
-					break;
-				}
-			}
-		}
+		if(taps.numVoiceSidechains == taps.voiceSidechains.size())
+			break;
+		const auto &plug = m_MixPlugins[slot];
+		const bool heard = (instrument && std::any_of(plug.sidechainInstruments.begin(), plug.sidechainInstruments.end(), [&](INSTRUMENTINDEX ins) { return ins && ins <= GetNumInstruments() && Instruments[ins] == instrument; }))
+			|| (sample && std::any_of(plug.sidechainSamples.begin(), plug.sidechainSamples.end(), [&](SAMPLEINDEX smp) { return smp && smp <= GetNumSamples() && &Samples[smp] == sample; }));
+		if(heard)
+			taps.voiceSidechains[taps.numVoiceSidechains++] = slot;
 	}
 	if(pattern >= GetNumChannels())
 		return taps;
@@ -336,7 +331,7 @@ CSoundFile::VoiceTaps CSoundFile::GetPatternTaps(CHANNELINDEX pattern, const Mod
 			continue;
 		const int channelLevel = ChnSettings[pattern].sendLevels[bus];
 		const int instrumentLevel = instrument ? instrument->sendLevels[bus] : 0;
-		taps.levels[i] = static_cast<uint8>(std::min(channelLevel + instrumentLevel, 100));
+		taps.levels[i] = static_cast<uint8>(std::min(channelLevel + instrumentLevel + (sample ? sample->SendLevel(bus) : 0), 100));
 		taps.hasSend |= taps.levels[i] != 0;
 	}
 	return taps;
@@ -351,7 +346,7 @@ void CSoundFile::BeginSends(int count)
 		return;
 	m_activeSendCount = 0;
 	m_sidechainHeads.fill(PLUGINDEX_INVALID);
-	m_instrumentSidechains.clear();
+	m_voiceSidechains.clear();
 	for(size_t bus = 0; bus < GetNumSendBuses(); bus++)
 	{
 		const PLUGINDEX slot = m_sendPlugins[bus];
@@ -374,9 +369,9 @@ void CSoundFile::BeginSends(int count)
 			continue;
 		std::fill_n(buffer, count * 2, mixsample_t{});
 		m_sidechainTaps[slot] = {{buffer, plug.pMixPlugin}, PLUGINDEX_INVALID};
-		if(!plug.sidechainInstruments.empty())
+		if(plug.HasVoiceSidechain())
 		{
-			m_instrumentSidechains.push_back(slot);
+			m_voiceSidechains.push_back(slot);
 			m_mixTapsActive = true;
 			continue;
 		}
@@ -421,8 +416,8 @@ void CSoundFile::WriteMixTaps(const VoiceTaps &taps, const mixsample_t *mixed, c
 	}
 	for(PLUGINDEX slot = taps.sidechain; slot != PLUGINDEX_INVALID; slot = m_sidechainTaps[slot].next)
 		add(m_sidechainTaps[slot], 1.0f, true);
-	for(uint8 i = 0; i < taps.numInstrumentSidechains; i++)
-		add(m_sidechainTaps[taps.instrumentSidechains[i]], 1.0f, true);
+	for(uint8 i = 0; i < taps.numVoiceSidechains; i++)
+		add(m_sidechainTaps[taps.voiceSidechains[i]], 1.0f, true);
 }
 
 
@@ -932,7 +927,7 @@ void CSoundFile::ProcessPlugins(uint32 nCount)
 				}
 			}
 			if(m_mixTapsActive)
-				WriteMixTaps(GetPatternTaps(channel, nullptr, dest), mixed.data(), nullptr, nCount);
+				WriteMixTaps(GetPatternTaps(channel, nullptr, nullptr, dest), mixed.data(), nullptr, nCount);
 			for(uint32 i = 0; i < nCount * 2; i++)
 				dest[i] += mixed[i];
 		}

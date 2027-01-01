@@ -2671,6 +2671,8 @@ Send {}: {}%
 	Envio {}: {}%
 Instrument {}
 	Instrumento {}
+Sample Send
+	Envio do sample
 Instrument Send
 	Envio do instrumento
 By width

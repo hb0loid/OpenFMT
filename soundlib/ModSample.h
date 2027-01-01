@@ -86,6 +86,28 @@ struct ModSample
 	// канала пары в той же раскладке, что adlib). Пусто — голос в два оператора.
 	std::shared_ptr<const OPLPatch> oplPair;
 	OPLVoiceExtra oplExtra = NoOPLVoiceExtra;
+	// Микшер: место сэмпла в нём остаётся за слотом, когда звук в слоте меняют, поэтому Initialize их не трогает.
+	PLUGINDEX mixPlugin = 0;        // Начало своей цепочки эффектов, слот с единицы
+	std::vector<uint8> sendLevels;  // Доли в посылы, 0..100%; недостающие — ноль
+	uint8 SendLevel(size_t bus) const { return bus < sendLevels.size() ? sendLevels[bus] : uint8(0); }
+	void SetSendLevel(size_t bus, uint8 level)
+	{
+		if(bus >= sendLevels.size())
+			sendLevels.resize(bus + 1);
+		sendLevels[bus] = level;
+		while(!sendLevels.empty() && !sendLevels.back())
+			sendLevels.pop_back();
+	}
+	void CopyMixer(const ModSample &other)
+	{
+		mixPlugin = other.mixPlugin;
+		sendLevels = other.sendLevels;
+	}
+	void ResetMixer()
+	{
+		mixPlugin = 0;
+		sendLevels.clear();
+	}
 
 	ModSample(MODTYPE type = MOD_TYPE_NONE)
 	{

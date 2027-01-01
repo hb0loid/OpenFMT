@@ -114,6 +114,7 @@ void ModSample::Convert(MODTYPE fromType, MODTYPE toType)
 	// No external samples in formats other than MPTM.
 	if(toType != MOD_TYPE_MPT)
 	{
+		ResetMixer();
 		uFlags.reset(SMP_KEEPONDISK);
 	}
 

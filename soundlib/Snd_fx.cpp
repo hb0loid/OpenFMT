@@ -8322,6 +8322,10 @@ PLUGINDEX CSoundFile::GetBestPlugin(const ModChannel &channel, CHANNELINDEX nChn
 
 PLUGINDEX CSoundFile::GetMixPlugin(const ModChannel &channel, CHANNELINDEX nChn) const
 {
+	// Чем точнее выбран источник звука, тем важнее его эффекты: сэмпл, инструмент, дорожка или канал.
+	if(channel.pModSample && channel.pModSample->mixPlugin && channel.pModSample->mixPlugin <= MAX_MIXPLUGINS && !channel.dwFlags[CHN_NOFX]
+		&& m_MixPlugins[channel.pModSample->mixPlugin - 1].pMixPlugin)
+		return channel.pModSample->mixPlugin;
 	if(channel.timelineTrack && channel.timelineTrack <= m_timeline.tracks.size() && !channel.dwFlags[CHN_MUTE | CHN_SYNCMUTE | CHN_NOFX])
 	{
 		// Свой плагин инструмента важнее; эффекты дорожки услышат его через TimelineOutput.

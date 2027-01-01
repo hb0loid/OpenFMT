@@ -973,6 +973,16 @@ bool CModCleanupDlg::RemoveUnusedPlugins()
 			}
 		}
 
+		// Or by a sample?
+		for(SAMPLEINDEX smp = 1; smp <= sndFile.GetNumSamples(); smp++)
+		{
+			if(sndFile.GetSample(smp).mixPlugin == nPlug + 1)
+			{
+				usedmap[nPlug] = true;
+				break;
+			}
+		}
+
 		if(std::find(sndFile.m_sendPlugins.begin(), sndFile.m_sendPlugins.end(), nPlug + 1u) != sndFile.m_sendPlugins.end())
 			usedmap[nPlug] = true;
 

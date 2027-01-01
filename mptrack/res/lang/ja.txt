@@ -2654,6 +2654,8 @@ Send {}: {}%
 	センド {}：{}%
 Instrument {}
 	インストゥルメント {}
+Sample Send
+	サンプルのセンド
 Instrument Send
 	インストゥルメントのセンド
 By width

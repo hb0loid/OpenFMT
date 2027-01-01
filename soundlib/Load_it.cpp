@@ -2359,6 +2359,7 @@ uint32 CSoundFile::SaveMixPlugins(std::ostream *file, bool updatePlugData)
 				4 + sizeof(int32) +             // Default Program
 				(plugin.sidechainSource ? 8 + sizeof(uint16) : 0)
 				+ (plugin.sidechainInstruments.empty() ? 0 : 8 + sizeof(uint16) * static_cast<uint32>(plugin.sidechainInstruments.size()))
+				+ (plugin.sidechainSamples.empty() ? 0 : 8 + sizeof(uint16) * static_cast<uint32>(plugin.sidechainSamples.size()))
 				+ (routedOutputs ? 8 + 3 * routedOutputs : 0);
 			// For each extra entity, add 4 for ID, plus 4 for size of entity, plus size of entity
 
@@ -2412,6 +2413,13 @@ uint32 CSoundFile::SaveMixPlugins(std::ostream *file, bool updatePlugData)
 					mpt::IO::WriteIntLE<uint32>(f, static_cast<uint32>(sizeof(uint16) * plugin.sidechainInstruments.size()));
 					for(const INSTRUMENTINDEX ins : plugin.sidechainInstruments)
 						mpt::IO::WriteIntLE<uint16>(f, ins);
+				}
+				if(!plugin.sidechainSamples.empty())
+				{
+					mpt::IO::WriteRaw(f, "OFSS", 4);
+					mpt::IO::WriteIntLE<uint32>(f, static_cast<uint32>(sizeof(uint16) * plugin.sidechainSamples.size()));
+					for(const SAMPLEINDEX smp : plugin.sidechainSamples)
+						mpt::IO::WriteIntLE<uint16>(f, smp);
 				}
 
 				if(routedOutputs)
@@ -2564,6 +2572,15 @@ void CSoundFile::ReadMixPluginChunk(FileReader &file, SNDMIXPLUGIN &plugin)
 					const auto ins = dataChunk.ReadUint16LE();
 					if(ins && ins <= MAX_INSTRUMENTS && plugin.sidechainInstruments.size() < MAX_INSTRUMENTS)
 						plugin.sidechainInstruments.push_back(ins);
+				}
+			} else if(!memcmp(code, "OFSS", 4))
+			{
+				plugin.sidechainSamples.clear();
+				while(dataChunk.CanRead(2))
+				{
+					const auto smp = dataChunk.ReadUint16LE();
+					if(smp && smp < MAX_SAMPLES && plugin.sidechainSamples.size() < MAX_SAMPLES)
+						plugin.sidechainSamples.push_back(smp);
 				}
 			} else if(!memcmp(code, "OFOR", 4))
 			{
@@ -2878,6 +2895,17 @@ void CSoundFile::SaveExtendedSongProperties(std::ostream &f) const
 		mpt::IO::WriteIntLE<uint16>(f, m_sendPlugins[bus]);
 		for(CHANNELINDEX i = 0; i < numChannels; i++)
 			mpt::IO::WriteIntLE<uint8>(f, ChnSettings[i].sendLevels[bus]);
+	}
+	// Место сэмпла в микшере: слот начала цепочки и доли в посылы.
+	for(SAMPLEINDEX smp = 1; smp <= GetNumSamples() && GetType() == MOD_TYPE_MPT; smp++)
+	{
+		const ModSample &sample = Samples[smp];
+		if(!sample.mixPlugin && sample.sendLevels.empty())
+			continue;
+		WriteModularHeader(f, MagicLE("FSMX"), 4 + sample.sendLevels.size());
+		mpt::IO::WriteIntLE<uint16>(f, smp);
+		mpt::IO::WriteIntLE<uint16>(f, sample.mixPlugin);
+		mpt::IO::WriteRaw(f, sample.sendLevels.data(), sample.sendLevels.size());
 	}
 	// Число чипов (полифония). Старые сборки поле пропустят и сыграют на одном.
 	// Число чипов: байт на YM2612, YM2151, SN76489 и OPL3. Старые сборки читали два
@@ -3269,6 +3297,19 @@ bool CSoundFile::LoadExtendedSongProperties(FileReader &file, bool ignoreChannel
 						m_sendPlugins[bus] = static_cast<PLUGINDEX>(slot <= MAX_MIXPLUGINS ? slot : 0);
 						for(CHANNELINDEX i = 0; i < GetNumChannels() && chunk.CanRead(1); i++)
 							ChnSettings[i].sendLevels[bus] = std::min(chunk.ReadUint8(), uint8(100));
+					}
+				}
+				break;
+			case MagicLE("FSMX"):
+				if(size >= 4)
+				{
+					const SAMPLEINDEX smp = chunk.ReadUint16LE();
+					const uint16 plugin = chunk.ReadUint16LE();
+					if(smp >= 1 && smp <= GetNumSamples())
+					{
+						Samples[smp].mixPlugin = static_cast<PLUGINDEX>(plugin <= MAX_MIXPLUGINS ? plugin : 0);
+						for(size_t bus = 0; bus < MaxSendBuses && chunk.CanRead(1); bus++)
+							Samples[smp].SetSendLevel(bus, std::min(chunk.ReadUint8(), uint8(100)));
 					}
 				}
 				break;

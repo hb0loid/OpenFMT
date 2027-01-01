@@ -52,6 +52,11 @@
 - A part can be played with several samples, such as open and muted guitar. A row on the keys sets only the pitch, the color shows the sample. Select notes and click an instrument in the side panel, or Alt+click and Alt+drag over notes. The pitch, the place and the volume stay.
 - Drums in the same segment get rows of their own above the keys: a click adds a hit, the right button erases it. They are not on the keys and do not move when the notes are transposed. In merged drum tracks, samples that sound together on a single note become such rows by themselves. The menu of an instrument in the side panel switches it between rows and keys. The arrow next to the keys folds them.
 
+### General
+
+- Samples have cards on the General tab, next to channels and instruments: name, level, volume, pan, sends and an effect chain of their own. The effects of a sample replace those of its instrument and channel for its notes.
+- The sidechain input is chosen by groups: channels, samples, instruments. Several samples and instruments can be chosen together.
+
 ### Main toolbar
 
 - The metronome button moved here from the pattern toolbar, next to MIDI recording. It works on every tab, and so does its key.
