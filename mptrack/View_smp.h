@@ -295,6 +295,8 @@ protected:
 	afx_msg void OnUpdateRedo(CCmdUI *pCmdUI);
 	afx_msg void OnSampleSliceCuePoints();
 	afx_msg void OnSampleSliceGrid();
+	afx_msg void OnSampleToKit(UINT id);
+	std::vector<SmpLength> FindSampleHits(int sensitivity, SmpLength &from, SmpLength &to) const;
 	void OnSampleSlice(mpt::span<SmpLength> slicePoints);
 	afx_msg void OnSampleInsertCuePoint();
 	afx_msg void OnSampleDeleteCuePoint();

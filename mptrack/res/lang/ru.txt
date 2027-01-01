@@ -568,8 +568,8 @@ Render
 Player Options
 	Параметры
 		Парам.
-Channel mode (one file per channel)
-	По каналам (файл на канал)
+One file per channel and timeline track
+	Файл на канал и на дорожку таймлайна
 Instrument mode (one file per instrument)
 	По инструментам (файл на инструмент)
 Normalize Output
@@ -7955,6 +7955,12 @@ Cut Out the Loop Part
 	Вырезать участок петли
 Insert Empty Time There
 	Вставить там пустое место
+Turn into an Instrument
+	Превратить в инструмент
+Turn into an Instrument and Notes
+	Превратить в инструмент и ноты
+There are too many hits for one instrument. Choose a shorter piece or louder hits only.
+	Для одного инструмента ударов слишком много. Выберите кусок короче или только громкие удары.
 Split by Sound
 	Разрезать по звуку
 At Silence, Removing It

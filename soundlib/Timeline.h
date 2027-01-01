@@ -179,6 +179,12 @@ enum AudioFlags : uint32
 	AudioReverse = 16,  // задом наперёд: место в записи отсчитывается от её конца
 };
 
+// Target::param у партии с нотами
+enum NoteFlags : uint32
+{
+	NotesExact = 1,  // ноты сэмплов начинаются на своём отсчёте, а не на ближайшем тике: так играет разрезанная запись
+};
+
 struct Target
 {
 	TargetType type = TargetType::Notes;
@@ -265,6 +271,7 @@ struct Part
 	bool IsGraph() const { return target.type != TargetType::Notes && target.type != TargetType::Audio && target.type != TargetType::Pattern; }
 	bool IsAudio() const { return target.IsAudio(); }
 	bool IsPattern() const { return target.IsPattern(); }
+	bool IsExact() const { return target.type == TargetType::Notes && (target.param & NotesExact); }
 	bool FitsBeats() const { return IsAudio() && (target.param & AudioFit); }
 	bool KeepsPitch() const { return IsAudio() && (target.param & AudioStretch); }
 	// Нужен ли сам алгоритм: со своей скоростью и высотой сэмпл играет как есть.

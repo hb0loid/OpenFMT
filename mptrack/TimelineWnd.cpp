@@ -4300,6 +4300,12 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 		split.AppendMenu(MF_STRING, 22, _T("At &Hits"));
 		split.AppendMenu(MF_STRING, 23, _T("At &Quiet Hits Too"));
 		menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(split.Detach()), _T("Split b&y Sound"));
+		CMenu kit;
+		kit.CreatePopupMenu();
+		kit.AppendMenu(MF_STRING, 51, _T("At &Loud Hits Only"));
+		kit.AppendMenu(MF_STRING, 52, _T("At &Hits"));
+		kit.AppendMenu(MF_STRING, 53, _T("At &Quiet Hits Too"));
+		menu.AppendMenu(MF_POPUP, reinterpret_cast<UINT_PTR>(kit.Detach()), _T("Turn into an &Instrument and Notes"));
 	}
 	menu.AppendMenu(MF_STRING, 24, _T("&Align to the Grid"));
 	menu.AppendMenu(MF_STRING | (data.clips[index].mute ? MF_CHECKED : 0), 18, _T("Mu&te\tU"));
@@ -4360,6 +4366,7 @@ void CTimelineWnd::ClipMenu(int index, CPoint point)
 	case 21: SplitBySound(1); break;
 	case 22: SplitBySound(2); break;
 	case 23: SplitBySound(3); break;
+	case 51: case 52: case 53: ClipToKit(index, id - 50); break;
 	case 24: AlignClips(); break;
 	case 25: GlueClips(); break;
 	case 45: MergeClips(); break;

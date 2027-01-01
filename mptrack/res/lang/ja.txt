@@ -553,8 +553,8 @@ Render
 	レンダリング
 Player Options
 	プレーヤーの設定
-Channel mode (one file per channel)
-	チャンネル別（チャンネルごとに 1 ファイル）
+One file per channel and timeline track
+	チャンネルとタイムライントラックごとに1ファイル
 Instrument mode (one file per instrument)
 	インストゥルメント別（それぞれ 1 ファイル）
 Normalize Output
@@ -7820,6 +7820,12 @@ Cut Out the Loop Part
 	ループ範囲を切り取る
 Insert Empty Time There
 	そこに空白を挿入
+Turn into an Instrument
+	インストゥルメントに変換
+Turn into an Instrument and Notes
+	インストゥルメントとノートに変換
+There are too many hits for one instrument. Choose a shorter piece or louder hits only.
+	1つのインストゥルメントにはヒットが多すぎます。短い範囲か、大きいヒットのみを選んでください。
 Split by Sound
 	音で分割
 At Silence, Removing It

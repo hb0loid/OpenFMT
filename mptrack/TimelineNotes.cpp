@@ -587,16 +587,7 @@ void CTimelineWnd::DetectClipTempo(int index, CPoint at)
 		// Короткий кусок слушаем вместе с тем, что за его краем.
 		if(to - from < rate * 20)
 			to = sample.nLength;
-		const int channels = sample.GetNumChannels();
-		const bool wide = sample.uFlags[CHN_16BIT], reverse = part.IsReversed();
-		found = DetectTempo(to - from, rate, [&](size_t i)
-		{
-			const size_t frame = (reverse ? sample.nLength - 1 - (from + i) : from + i) * channels;
-			float value = 0;
-			for(int c = 0; c < channels; c++)
-				value += wide ? sample.sample16()[frame + c] / 32768.0f : sample.sample8()[frame + c] / 128.0f;
-			return value / channels;
-		});
+		found = DetectTempo(to - from, rate, SampleReader(sample, from, part.IsReversed()));
 	}
 	if(!(found.bpm > 0))
 	{

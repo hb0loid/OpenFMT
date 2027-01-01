@@ -11,6 +11,7 @@
 
 #include "stdafx.h"
 #include "DarkUI.h"
+#include "TempoDetect.h"
 #include "TimelineDraw.h"
 #include "View_smp.h"
 #include "Childfrm.h"
@@ -22,6 +23,7 @@
 #include "HighDPISupport.h"
 #include "ImageLists.h"
 #include "InputHandler.h"
+#include "Lang.h"
 #include "Mainfrm.h"
 #include "MouseConfigDlg.h"
 #include "Moddoc.h"
@@ -157,6 +159,7 @@ BEGIN_MESSAGE_MAP(CViewSample, CModScrollView)
 	ON_COMMAND(ID_SAMPLE_QUICKFADE,			&CViewSample::OnQuickFade)
 	ON_COMMAND(ID_SAMPLE_SLICE,				&CViewSample::OnSampleSliceCuePoints)
 	ON_COMMAND(ID_SAMPLE_SLICE_GRID,		&CViewSample::OnSampleSliceGrid)
+	ON_COMMAND_RANGE(ID_SAMPLE_KIT_LOUD, ID_SAMPLE_KIT_QUIET, &CViewSample::OnSampleToKit)
 	ON_COMMAND(ID_SAMPLE_INSERT_CUEPOINT,	&CViewSample::OnSampleInsertCuePoint)
 	ON_COMMAND(ID_SAMPLE_DELETE_CUEPOINT,	&CViewSample::OnSampleDeleteCuePoint)
 	ON_COMMAND(ID_SAMPLE_SEND_TO_NEW_SLOT,	&CViewSample::OnSendSelectionToNewSlot)
@@ -3097,6 +3100,27 @@ void CViewSample::OnRButtonUp(UINT, CPoint pt)
 						::AppendMenu(hMenu, MF_STRING | (hasValidCues ? 0 : MF_GRAYED), ID_SAMPLE_SLICE, ih->GetKeyTextFromCommand(kcSampleSliceCuePoints, _T("Slice at cue points")));
 						if(m_gridMode != SampleGridMode::NoGrid)
 							::AppendMenu(hMenu, MF_STRING, ID_SAMPLE_SLICE_GRID, ih->GetKeyTextFromCommand(kcSampleSliceGrid, _T("Slice at grid")));
+						if(sndFile.GetModSpecifications().instrumentsMax > 0)
+						{
+							// Сколько сэмплов выйдет, видно сразу — если считать недолго.
+							const TCHAR *names[] = {_T("At &Loud Hits Only"), _T("At &Hits"), _T("At &Quiet Hits Too")};
+							HMENU hKitMenu = ::CreatePopupMenu();
+							for(int i = 0; i < 3; i++)
+							{
+								CString text = names[i];
+								SmpLength from = 0, to = sample.nLength;
+								bool some = true;
+								if((HasSelection() ? m_dwEndSel - m_dwBeginSel : sample.nLength) < 4000000)
+								{
+									const size_t hits = FindSampleHits(i + 1, from, to).size();
+									some = hits > 0;
+									if(some)
+										text.AppendFormat(_T("\t%u"), static_cast<unsigned>(hits + 1));
+								}
+								::AppendMenu(hKitMenu, MF_STRING | (some ? 0 : MF_GRAYED), ID_SAMPLE_KIT_LOUD + i, text);
+							}
+							::AppendMenu(hMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(hKitMenu), _T("Turn into an Instrument"));
+						}
 					}
 
 					::AppendMenu(hMenu, MF_SEPARATOR, 0, _T(""));
@@ -4845,6 +4869,53 @@ void CViewSample::OnSampleSlice(mpt::span<SmpLength> cues)
 	SetModified(SampleHint().Info().Data().Names(), true, true);
 	modDoc->UpdateAllViews(this, SampleHint().Info().Data().Names(), this);
 	modDoc->UpdateAllViews(this, InstrumentHint().Info().Envelope().Names(), this);
+}
+
+
+// Удары в выделенном куске, а без выделения — во всём сэмпле; места — от его начала.
+std::vector<SmpLength> CViewSample::FindSampleHits(int sensitivity, SmpLength &from, SmpLength &to) const
+{
+	const ModSample &sample = GetDocument()->GetSoundFile().GetSample(m_nSample);
+	from = HasSelection() ? std::min(m_dwBeginSel, sample.nLength) : 0;
+	to = HasSelection() ? std::min(m_dwEndSel, sample.nLength) : sample.nLength;
+	std::vector<SmpLength> cuts;
+	for(const size_t hit : FindHits(to - from, sample.GetSampleRate(GetDocument()->GetModType()), SampleReader(sample, from), sensitivity))
+		cuts.push_back(static_cast<SmpLength>(hit));
+	return cuts;
+}
+
+
+// Сэмпл остаётся как был: куски становятся новыми сэмплами одного инструмента, по клавише на каждый.
+void CViewSample::OnSampleToKit(UINT id)
+{
+	CModDoc *modDoc = GetDocument();
+	if(modDoc == nullptr || m_nSample > modDoc->GetNumSamples())
+		return;
+	const CSoundFile &sndFile = modDoc->GetSoundFile();
+	const ModSample &sample = sndFile.GetSample(m_nSample);
+	if(!sample.HasSampleData() || sample.uFlags[CHN_ADLIB])
+		return;
+	INSTRUMENTINDEX index = INSTRUMENTINDEX_INVALID;
+	{
+		CWaitCursor wait;
+		SmpLength from, to;
+		std::vector<uint8> keys;
+		const auto cuts = FindSampleHits(static_cast<int>(id - ID_SAMPLE_KIT_LOUD) + 1, from, to);
+		if(cuts.empty())
+			Reporting::Information(_T("There are no hits to split at."));
+		else
+		{
+			std::string name = sndFile.m_szNames[m_nSample];
+			if(name.empty())
+				name = mpt::ToCharset(sndFile.GetCharsetInternal(), Lang::Tr(MPT_CFORMAT("Sample {}")(m_nSample)));
+			index = modDoc->CreateKit(sample, name, from, to, cuts, keys);
+		}
+	}
+	if(index == INSTRUMENTINDEX_INVALID)
+		return;
+	// Куски видно на клавишах, а не на огибающей.
+	TrackerSettings::Instance().instrumentKeys = true;
+	modDoc->ViewInstrument(index);
 }
 
 

@@ -255,6 +255,8 @@ public:
 	SAMPLEINDEX InsertSample();
 	INSTRUMENTINDEX InsertInstrument(SAMPLEINDEX sample = SAMPLEINDEX_INVALID, INSTRUMENTINDEX duplicateSource = INSTRUMENTINDEX_INVALID, bool silent = false);
 	INSTRUMENTINDEX InsertInstrumentForPlugin(PLUGINDEX plug);
+	// Инструмент из кусков source между from и to: каждый — свой сэмпл на своей клавише, со своей высотой. keys — клавиши по порядку.
+	INSTRUMENTINDEX CreateKit(const ModSample &source, const std::string &name, SmpLength from, SmpLength to, const std::vector<SmpLength> &cuts, std::vector<uint8> &keys);
 	INSTRUMENTINDEX HasInstrumentForPlugin(PLUGINDEX plug) const;
 	void InitializeInstrument(ModInstrument *pIns);
 	bool RemoveOrder(SEQUENCEINDEX nSeq, ORDERINDEX nOrd);

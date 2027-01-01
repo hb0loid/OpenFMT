@@ -543,8 +543,8 @@ Render
 	渲染
 Player Options
 	播放器选项
-Channel mode (one file per channel)
-	按通道（每个通道一个文件）
+One file per channel and timeline track
+	每个通道和时间线轨道一个文件
 Instrument mode (one file per instrument)
 	按乐器（每个乐器一个文件）
 Normalize Output
@@ -7794,6 +7794,12 @@ Cut Out the Loop Part
 	剪掉循环部分
 Insert Empty Time There
 	在此插入空白时间
+Turn into an Instrument
+	转换为乐器
+Turn into an Instrument and Notes
+	转换为乐器和音符
+There are too many hits for one instrument. Choose a shorter piece or louder hits only.
+	击打数量超出一个乐器的范围。请选择更短的片段或仅使用响亮的击打。
 Split by Sound
 	按声音切分
 At Silence, Removing It

@@ -8,8 +8,10 @@
 
 #include "stdafx.h"
 #include "TempoDetect.h"
+#include "../soundlib/Sndfile.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -279,6 +281,127 @@ DetectedTempo DetectTempo(size_t length, double rate, const std::function<float(
 	while(found.offset >= 60.0 / exact)
 		found.offset -= 60.0 / exact;
 	return found;
+}
+
+
+template<typename Fn>
+static void Scan(const std::function<float(size_t)> &read, size_t from, size_t to, const Fn &fn)
+{
+	for(size_t i = from; i < to; i++)
+		fn(i, read(i));
+}
+
+
+// Удар — резкий подъём громкости сразу в нескольких полосах частот.
+std::vector<size_t> FindHits(size_t length, double rate, const std::function<float(size_t)> &read, int sensitivity)
+{
+	rate = std::max(rate, 1.0);
+	const size_t hop = std::max<size_t>(1, static_cast<size_t>(rate * 0.0025)), count = length / hop;
+	if(count < 16)
+		return {};
+	constexpr size_t Bands = 4;
+	std::vector<std::array<float, Bands>> energy(count + 1, std::array<float, Bands>{});
+	std::vector<float> loud(count + 1, 0.0f);
+	const auto pole = [&](double hz) { return static_cast<float>(1.0 - std::exp(-6.283185307 * std::min(hz / rate, 0.45))); };
+	const float k[Bands - 1] = {pole(150), pole(800), pole(4000)};
+	float low[Bands - 1] = {}, twice[Bands - 1] = {};
+	Scan(read, 0, count * hop, [&](size_t i, float value)
+	{
+		auto &e = energy[i / hop];
+		float &peak = loud[i / hop];
+		peak = std::max(peak, std::abs(value));
+		float below = 0;
+		for(size_t b = 0; b < Bands - 1; b++)
+		{
+			low[b] += k[b] * (value - low[b]);
+			twice[b] += k[b] * (low[b] - twice[b]);
+			const float band = twice[b] - below;
+			below = twice[b];
+			e[b] += band * band;
+		}
+		e[Bands - 1] += (value - below) * (value - below);
+	});
+	std::array<float, Bands> top{};
+	for(const auto &e : energy)
+		for(size_t b = 0; b < Bands; b++)
+			top[b] = std::max(top[b], e[b]);
+	const float loudest = *std::max_element(top.begin(), top.end());
+	if(loudest <= 0)
+		return {};
+	std::vector<float> rise(count, 0.0f);
+	for(size_t t = 0; t < count; t++)
+	{
+		for(size_t b = 0; b < Bands; b++)
+		{
+			// Полоса, которой в записи почти нет, судьёй быть не может.
+			const float floor = std::max(top[b] * 1e-4f, loudest * 1e-5f);
+			float before = 0;
+			for(size_t i = 1; i <= 8; i++)
+				before = std::max(before, t >= i ? energy[t - i][b] : 0.0f);
+			const float now = std::max(energy[t][b], t + 1 < count ? energy[t + 1][b] : 0.0f);
+			rise[t] += std::max(0.0f, 10 * std::log10((now + floor) / (before + floor)));
+		}
+	}
+	const float needed = sensitivity == 1 ? 40.0f : sensitivity == 2 ? 22.0f : 12.0f;
+	const float quiet = *std::max_element(loud.begin(), loud.end()) * (sensitivity == 1 ? 0.2f : sensitivity == 2 ? 0.06f : 0.02f);
+	const size_t apart = sensitivity == 1 ? 32 : 20;
+	std::vector<size_t> cuts;
+	size_t last = 0;
+	for(size_t t = 1; t + 1 < count; t++)
+	{
+		if(rise[t] < needed || t < last + apart)
+			continue;
+		size_t best = t;
+		float after = 0;
+		for(size_t i = t; i < std::min(t + 8, count); i++)
+		{
+			if(rise[i] > rise[best])
+				best = i;
+			after = std::max(after, loud[i]);
+		}
+		if(after < quiet)
+			continue;
+		// Самое начало подъёма: последнее место перед ударом, где ещё тихо относительно него.
+		const size_t first = (best > 3 ? best - 3 : 0) * hop, end = std::min((best + 3) * hop, length);
+		float peak = 0, base = 0;
+		Scan(read, first, end, [&](size_t i, float value) { (i < first + hop ? base : peak) = std::max(i < first + hop ? base : peak, std::abs(value)); });
+		const float level = base + (peak - base) * 0.12f;
+		size_t start = 0, zero = first;
+		float previous = 0;
+		Scan(read, first, end, [&](size_t i, float value)
+		{
+			if(start)
+				return;
+			if((value >= 0) != (previous >= 0) || value == 0)
+				zero = i;
+			previous = value;
+			if(i > first + hop / 2 && std::abs(value) > level)
+				start = i;
+		});
+		if(!start)
+			start = best * hop;
+		// Рядом есть переход через ноль — резать там.
+		if(start - zero < static_cast<size_t>(rate * 0.004))
+			start = zero;
+		last = best;
+		t = best;
+		if(start > static_cast<size_t>(rate * 0.01) && (cuts.empty() || start > cuts.back() + rate * 0.03))
+			cuts.push_back(start);
+	}
+	return cuts;
+}
+
+
+std::function<float(size_t)> SampleReader(const ModSample &sample, size_t from, bool reverse)
+{
+	return [&sample, from, reverse, channels = static_cast<size_t>(sample.GetNumChannels()), wide = sample.uFlags[CHN_16BIT]](size_t i)
+	{
+		const size_t at = (reverse ? sample.nLength - 1 - (from + i) : from + i) * channels;
+		float value = 0;
+		for(size_t c = 0; c < channels; c++)
+			value += wide ? sample.sample16()[at + c] / 32768.0f : sample.sample8()[at + c] / 128.0f;
+		return value / channels;
+	};
 }
 
 

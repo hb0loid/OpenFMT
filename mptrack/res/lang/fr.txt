@@ -563,8 +563,8 @@ Render
 	Rendu
 Player Options
 	Options du lecteur
-Channel mode (one file per channel)
-	Par canal (un fichier par canal)
+One file per channel and timeline track
+	Un fichier par canal et piste de la timeline
 Instrument mode (one file per instrument)
 	Par instrument (un fichier par instrument)
 Normalize Output
@@ -7816,6 +7816,12 @@ Cut Out the Loop Part
 	Couper la partie en boucle
 Insert Empty Time There
 	Insérer du temps vide ici
+Turn into an Instrument
+	Convertir en instrument
+Turn into an Instrument and Notes
+	Convertir en instrument et notes
+There are too many hits for one instrument. Choose a shorter piece or louder hits only.
+	Trop de coups pour un seul instrument. Choisissez un passage plus court ou seulement les coups forts.
 Split by Sound
 	Couper selon le son
 At Silence, Removing It

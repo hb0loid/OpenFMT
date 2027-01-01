@@ -555,8 +555,8 @@ Render
 	Renderuj
 Player Options
 	Opcje odtwarzacza
-Channel mode (one file per channel)
-	Kanałami (jeden plik na kanał)
+One file per channel and timeline track
+	Osobny plik na kanał i ścieżkę osi czasu
 Instrument mode (one file per instrument)
 	Instrumentami (jeden plik na instrument)
 Normalize Output
@@ -7824,6 +7824,12 @@ Cut Out the Loop Part
 	Wytnij fragment pętli
 Insert Empty Time There
 	Wstaw tam pusty czas
+Turn into an Instrument
+	Zamień na instrument
+Turn into an Instrument and Notes
+	Zamień na instrument i nuty
+There are too many hits for one instrument. Choose a shorter piece or louder hits only.
+	Za dużo uderzeń na jeden instrument. Wybierz krótszy fragment albo tylko głośne uderzenia.
 Split by Sound
 	Podziel według dźwięku
 At Silence, Removing It

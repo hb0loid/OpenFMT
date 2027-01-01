@@ -1950,7 +1950,7 @@ void Write(std::ostream &f, const Data &data)
 		}
 		const bool bends = std::any_of(part.notes.begin(), part.notes.end(), [](const Note &n) { return !n.bend.empty(); });
 		const bool commands = std::any_of(part.notes.begin(), part.notes.end(), [](const Note &n) { return !n.commands.empty(); });
-		if(part.target.type != TargetType::Notes || bends || commands || !part.drums.empty() || !part.strip.empty())
+		if(part.target.type != TargetType::Notes || part.target.param || bends || commands || !part.drums.empty() || !part.strip.empty())
 		{
 			mpt::IO::WriteIntLE<uint8>(r, static_cast<uint8>(part.target.type));
 			mpt::IO::WriteIntLE<uint16>(r, part.target.index);
@@ -3249,12 +3249,22 @@ void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int fr
 		return;
 	}
 
+	const bool plugged = ins && ins->HasValidMIDIChannel() && ins->nMixPlug > 0;
+	const SAMPLEINDEX smp = ins ? ins->Keyboard[note.note - NOTE_MIN] : static_cast<SAMPLEINDEX>(instr);
+	const bool chip = smp >= 1 && smp <= GetNumSamples() && GetSample(smp).uFlags[CHN_ADLIB];
+	// Сколько отсчётов тика пройдёт до самой ноты.
+	uint32 delay = 0;
+	if(part.IsExact() && !chip && !plugged && m_PlayState.m_nSamplesPerTick)
+	{
+		const double ticks = m_PlayState.m_nCurrentRowsPerBeat ? m_PlayState.m_nCurrentRowsPerBeat : DEFAULT_ROWS_PER_BEAT;
+		const double tick = 1.0 / (ticks * std::max(m_PlayState.TicksOnRow(), uint32(1)));
+		delay = static_cast<uint32>(std::clamp(std::round((start / Timeline::TicksPerBeat - m_PlayState.m_timelinePos) / tick * m_PlayState.m_nSamplesPerTick), 0.0, m_PlayState.m_nSamplesPerTick - 1.0));
+	}
+
 	// Инструмент с NNA «Cut» обрывает свой хвост новой нотой, как в паттерне: голосов у чипа мало.
 	CHANNELINDEX channel = CHANNELINDEX_INVALID;
-	if(!ins || (ins->nNNA == NewNoteAction::NoteCut && !(ins->HasValidMIDIChannel() && ins->nMixPlug > 0)))
+	if(!ins || (ins->nNNA == NewNoteAction::NoteCut && !plugged))
 	{
-		SAMPLEINDEX smp = ins ? ins->Keyboard[note.note - NOTE_MIN] : static_cast<SAMPLEINDEX>(instr);
-		const bool chip = smp >= 1 && smp <= GetNumSamples() && GetSample(smp).uFlags[CHN_ADLIB];
 		for(CHANNELINDEX i = GetPlayChannels(); i < m_PlayState.Chn.size(); i++)
 		{
 			const ModChannel &c = m_PlayState.Chn[i];
@@ -3269,6 +3279,17 @@ void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int fr
 			if(chip && c.dwFlags[CHN_ADLIB] && (!c.pModInstrument || c.pModInstrument->nNNA == NewNoteAction::NoteCut))
 				channel = i;
 		}
+	}
+	if(channel != CHANNELINDEX_INVALID && delay)
+	{
+		// Хвост доигрывает до самой новой ноты на своём канале.
+		ModChannel &c = m_PlayState.Chn[channel];
+		if(!c.increment.IsNegative())
+		{
+			c.dwFlags.reset(CHN_LOOP | CHN_PINGPONGLOOP | CHN_PINGPONGFLAG);
+			c.nLength = c.nLoopEnd = std::min(c.nLength, (c.position + c.increment * static_cast<int32>(delay)).GetUInt() + 1);
+		}
+		channel = CHANNELINDEX_INVALID;
 	}
 	if(channel != CHANNELINDEX_INVALID)
 	{
@@ -3305,6 +3326,7 @@ void CSoundFile::TimelineNoteOn(const Timeline::Clip &clip, size_t index, int fr
 				TimelineCommand(chn, channel, command);
 	}
 	NoteChange(chn, note.note, false, true, true, channel);
+	chn.timelineDelay = delay;
 
 	Timeline::Voice voice;
 	voice.level = chn.nVolume;

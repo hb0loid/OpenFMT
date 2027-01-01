@@ -919,6 +919,59 @@ void CModDoc::InitializeInstrument(ModInstrument *pIns)
 }
 
 
+INSTRUMENTINDEX CModDoc::CreateKit(const ModSample &source, const std::string &name, SmpLength from, SmpLength to, const std::vector<SmpLength> &cuts, std::vector<uint8> &keys)
+{
+	keys.clear();
+	const int pieces = static_cast<int>(cuts.size()) + 1;
+	const int highest = m_SndFile.GetModSpecifications().noteMax, lowest = std::max<int>(m_SndFile.GetModSpecifications().noteMin, NOTE_MIN);
+	if(pieces > highest - lowest + 1)
+	{
+		Reporting::Information(_T("There are too many hits for one instrument. Choose a shorter piece or louder hits only."));
+		return INSTRUMENTINDEX_INVALID;
+	}
+	// В песне без инструментов её сэмплы сначала становятся инструментами: иначе ноты потеряют звук.
+	const bool first = GetNumInstruments() == 0;
+	const INSTRUMENTINDEX index = InsertInstrument(0, INSTRUMENTINDEX_INVALID, first);
+	if(index == INSTRUMENTINDEX_INVALID)
+		return index;
+	ModInstrument &ins = *m_SndFile.Instruments[index];
+	ins.name = name;
+	ins.AssignSample(0);
+	const int firstKey = std::clamp(highest - pieces + 1, lowest, static_cast<int>(NOTE_MIDDLEC));
+	for(int i = 0; i < pieces; i++)
+	{
+		const SAMPLEINDEX slot = InsertSample();
+		if(slot == SAMPLEINDEX_INVALID)
+			break;
+		CriticalSection cs;
+		ModSample &piece = m_SndFile.GetSample(slot);
+		piece = source;
+		piece.pData.pSample = nullptr;
+		piece.uFlags.reset(CHN_LOOP | CHN_PINGPONGLOOP | CHN_SUSTAINLOOP | CHN_PINGPONGSUSTAIN | SMP_KEEPONDISK);
+		piece.nLoopStart = piece.nLoopEnd = piece.nSustainStart = piece.nSustainEnd = 0;
+		piece.RemoveAllCuePoints();
+		m_SndFile.m_szNames[slot] = name + " " + mpt::afmt::dec0<2>(i + 1);
+		if(!piece.CopyWaveform(source, i ? from + cuts[i - 1] : from, i < pieces - 1 ? from + cuts[i] : to))
+		{
+			piece.Initialize(m_SndFile.GetType());
+			break;
+		}
+		piece.PrecomputeLoops(m_SndFile, false);
+		const uint8 key = static_cast<uint8>(firstKey + i);
+		ins.Keyboard[key - NOTE_MIN] = slot;
+		ins.NoteMap[key - NOTE_MIN] = NOTE_MIDDLEC;
+		keys.push_back(key);
+	}
+	SetModified();
+	UpdateAllViews(nullptr, SampleHint().Info().Data().Names());
+	InstrumentHint hint = InstrumentHint(index).Info().Envelope().Names();
+	if(first)
+		hint.ModType();
+	UpdateAllViews(nullptr, hint);
+	return index;
+}
+
+
 // Try to set up a new instrument that is linked to a given plugin
 INSTRUMENTINDEX CModDoc::InsertInstrumentForPlugin(PLUGINDEX plug)
 {

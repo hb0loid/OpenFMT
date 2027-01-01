@@ -555,8 +555,8 @@ Render
 	Renderizar
 Player Options
 	Opciones del reproductor
-Channel mode (one file per channel)
-	Por canales (un archivo por canal)
+One file per channel and timeline track
+	Un archivo por canal y pista de la línea de tiempo
 Instrument mode (one file per instrument)
 	Por instrumentos (un archivo por instrumento)
 Normalize Output
@@ -7818,6 +7818,12 @@ Cut Out the Loop Part
 	Recortar la parte del bucle
 Insert Empty Time There
 	Insertar tiempo vacío ahí
+Turn into an Instrument
+	Convertir en instrumento
+Turn into an Instrument and Notes
+	Convertir en instrumento y notas
+There are too many hits for one instrument. Choose a shorter piece or louder hits only.
+	Hay demasiados golpes para un instrumento. Elija un fragmento más corto o solo los golpes fuertes.
 Split by Sound
 	Dividir según el sonido
 At Silence, Removing It

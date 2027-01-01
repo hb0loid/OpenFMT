@@ -808,6 +808,7 @@ protected:
 	// Места разреза в записи, по порядку; второе — где начинается кусок тишины, который выбросить.
 	std::vector<std::pair<double, bool>> FindSilence(const Timeline::Part &part, const Timeline::Clip &clip) const;
 	std::vector<std::pair<double, bool>> FindAttacks(const Timeline::Part &part, const Timeline::Clip &clip, int sensitivity) const;
+	void ClipToKit(int index, int sensitivity);
 	void SplitBySound(int sensitivity);  // 0 — по тишине, 1..3 — по ударам
 	bool SampleUsedOutside(SAMPLEINDEX sample) const;
 	void TrimSamples();

@@ -558,8 +558,8 @@ Render
 	Рендер
 Player Options
 	Параметри плеєра
-Channel mode (one file per channel)
-	Канали (окремий файл на кожен)
+One file per channel and timeline track
+	Файл на канал і на доріжку таймлайна
 Instrument mode (one file per instrument)
 	Інструменти (окремий файл на кожен)
 Normalize Output
@@ -7941,6 +7941,12 @@ Cut Out the Loop Part
 	Вирізати ділянку петлі
 Insert Empty Time There
 	Вставити там порожнє місце
+Turn into an Instrument
+	Перетворити на інструмент
+Turn into an Instrument and Notes
+	Перетворити на інструмент і ноти
+There are too many hits for one instrument. Choose a shorter piece or louder hits only.
+	Для одного інструмента ударів забагато. Виберіть коротший шматок або лише гучні удари.
 Split by Sound
 	Розрізати за звуком
 At Silence, Removing It

@@ -14,6 +14,7 @@
 
 ### Timeline
 
+- “Turn into an Instrument and Notes” in the menu of an audio segment cuts the recording at its hits: each piece gets its own key of a new instrument, and the segment becomes notes that play it as before. Rearrange a drum loop, drop hits or change the tempo from there.
 - Every track can have its own height: drag the bottom edge of its name. A double-click there, or “Default Height” in the track menu, makes it like the others again. Zooming the height still changes all tracks together, and the song remembers the heights.
 - “Arpeggio Up”, “Down” and “Up and Down” in the “Change” menu of the notes play the notes of a selected chord one after another, one grid step each.
 - A small mark on the ruler shows the place of the mouse over the tracks and in the piano roll.
@@ -71,6 +72,7 @@
 
 ### General
 
+- The export window says that separate files are made for the tracks of the timeline too, not only for channels.
 - Samples have cards on the General tab, next to channels and instruments: name, level, volume, pan, sends and an effect chain of their own. The effects of a sample replace those of its instrument and channel for its notes.
 - The sidechain input is chosen by groups: channels, samples, instruments. Several samples and instruments can be chosen together.
 - Fixed: the wheel moved horizontal sliders, such as volume and pan on the General tab, the wrong way. Wheel up is more now.
@@ -86,6 +88,7 @@
 
 ### Instruments
 
+- “Turn into an Instrument” in the menu of the sample editor does the same with a sample or its selected part and shows beforehand how many pieces there will be. The sample itself stays as it is.
 - Points of an instrument envelope are selected with a frame: drag past the points. Shift adds, Shift+click adds or removes one. Selected points move together with the mouse and the arrow keys, can be deleted, copied and pasted under the mouse; Ctrl+drag also shifts everything to the right of them. Shift+click past the points still adds a new one.
 - Samples on the keys: the piano button next to the envelope buttons, or Ctrl+Shift+E, shows a large keyboard in place of the envelope. Every sample is a colored bar above its keys. Drag a sample from the side panel or a file from Explorer onto the keys, drag the borders between bars, press Del to remove one. Several files dropped together get one key each. A right click on a key chooses its sample from a list.
 - “One pitch” makes all keys of a bar play the same note, C-5 unless you choose another. “By keys” brings the previous notes back. In XM songs every key always plays its own note, so these buttons are hidden there.

@@ -6,6 +6,7 @@
  */
 
 #include "stdafx.h"
+#include "TempoDetect.h"
 #include "TimelineWnd.h"
 #include "TimelineDraw.h"
 #include "AudioCriticalSection.h"
@@ -880,105 +881,108 @@ std::vector<std::pair<double, bool>> CTimelineWnd::FindSilence(const Timeline::P
 }
 
 
-// Удар — резкий подъём громкости сразу в нескольких полосах частот.
+// Где в сегменте удары.
 std::vector<std::pair<double, bool>> CTimelineWnd::FindAttacks(const Timeline::Part &part, const Timeline::Clip &clip, int sensitivity) const
 {
 	const ModSample &sample = *PartSample(part);
 	const size_t from = std::min<size_t>(clip.source, sample.nLength), to = static_cast<size_t>(std::clamp(SourceAt(part, clip, clip.length), static_cast<double>(from), static_cast<double>(sample.nLength)));
-	const double rate = std::max(sample.nC5Speed, uint32(1));
-	const size_t hop = std::max<size_t>(1, static_cast<size_t>(rate * 0.0025)), count = (to - from) / hop;
-	if(count < 16)
-		return {};
-	constexpr size_t Bands = 4;
-	std::vector<std::array<float, Bands>> energy(count + 1, std::array<float, Bands>{});
-	std::vector<float> loud(count + 1, 0.0f);
-	const auto pole = [&](double hz) { return static_cast<float>(1.0 - std::exp(-6.283185307 * std::min(hz / rate, 0.45))); };
-	const float k[Bands - 1] = {pole(150), pole(800), pole(4000)};
-	float low[Bands - 1] = {}, twice[Bands - 1] = {};
-	ScanSample(sample, part.IsReversed(), from, from + count * hop, [&](size_t i, float value)
-	{
-		auto &e = energy[(i - from) / hop];
-		float &peak = loud[(i - from) / hop];
-		peak = std::max(peak, std::abs(value));
-		float below = 0;
-		for(size_t b = 0; b < Bands - 1; b++)
-		{
-			low[b] += k[b] * (value - low[b]);
-			twice[b] += k[b] * (low[b] - twice[b]);
-			const float band = twice[b] - below;
-			below = twice[b];
-			e[b] += band * band;
-		}
-		e[Bands - 1] += (value - below) * (value - below);
-	});
-	std::array<float, Bands> top{};
-	for(const auto &e : energy)
-		for(size_t b = 0; b < Bands; b++)
-			top[b] = std::max(top[b], e[b]);
-	const float loudest = *std::max_element(top.begin(), top.end());
-	if(loudest <= 0)
-		return {};
-	std::vector<float> rise(count, 0.0f);
-	for(size_t t = 0; t < count; t++)
-	{
-		for(size_t b = 0; b < Bands; b++)
-		{
-			// Полоса, которой в записи почти нет, судьёй быть не может.
-			const float floor = std::max(top[b] * 1e-4f, loudest * 1e-5f);
-			float before = 0;
-			for(size_t i = 1; i <= 8; i++)
-				before = std::max(before, t >= i ? energy[t - i][b] : 0.0f);
-			const float now = std::max(energy[t][b], t + 1 < count ? energy[t + 1][b] : 0.0f);
-			rise[t] += std::max(0.0f, 10 * std::log10((now + floor) / (before + floor)));
-		}
-	}
-	const float needed = sensitivity == 1 ? 40.0f : sensitivity == 2 ? 22.0f : 12.0f;
-	const float quiet = *std::max_element(loud.begin(), loud.end()) * (sensitivity == 1 ? 0.2f : sensitivity == 2 ? 0.06f : 0.02f);
-	const size_t apart = sensitivity == 1 ? 32 : 20;
 	std::vector<std::pair<double, bool>> cuts;
-	size_t last = 0;
-	for(size_t t = 1; t + 1 < count; t++)
-	{
-		if(rise[t] < needed || t < last + apart)
-			continue;
-		size_t best = t;
-		float after = 0;
-		for(size_t i = t; i < std::min(t + 8, count); i++)
-		{
-			if(rise[i] > rise[best])
-				best = i;
-			after = std::max(after, loud[i]);
-		}
-		if(after < quiet)
-			continue;
-		// Самое начало подъёма: последнее место перед ударом, где ещё тихо относительно него.
-		const size_t first = from + (best > 3 ? best - 3 : 0) * hop, end = std::min(from + (best + 3) * hop, to);
-		float peak = 0, base = 0;
-		ScanSample(sample, part.IsReversed(), first, end, [&](size_t i, float value) { (i < first + hop ? base : peak) = std::max(i < first + hop ? base : peak, std::abs(value)); });
-		const float level = base + (peak - base) * 0.12f;
-		size_t start = 0, zero = first;
-		float previous = 0;
-		ScanSample(sample, part.IsReversed(), first, end, [&](size_t i, float value)
-		{
-			if(start)
-				return;
-			if((value >= 0) != (previous >= 0) || value == 0)
-				zero = i;
-			previous = value;
-			if(i > first + hop / 2 && std::abs(value) > level)
-				start = i;
-		});
-		if(!start)
-			start = from + best * hop;
-		// Рядом есть переход через ноль — резать там.
-		if(start - zero < static_cast<size_t>(rate * 0.004))
-			start = zero;
-		last = best;
-		t = best;
-		if(start > from + static_cast<size_t>(rate * 0.01) && (cuts.empty() || start > cuts.back().first + rate * 0.03))
-			cuts.emplace_back(static_cast<double>(start), false);
-	}
+	for(const size_t hit : FindHits(to - from, sample.nC5Speed, SampleReader(sample, from, part.IsReversed()), sensitivity))
+		cuts.emplace_back(static_cast<double>(from + hit), false);
 	return cuts;
+}
+
+
+// Запись разрезается по ударам на набор сэмплов одного инструмента, а сегмент становится нотами, которые играют её как прежде.
+void CTimelineWnd::ClipToKit(int index, int sensitivity)
+{
+	if(index < 0 || index >= static_cast<int>(Data().clips.size()) || !PartSample(Data().parts[Data().clips[index].part]) || !EnsureFormat())
+		return;
+	auto &sndFile = m_doc.GetSoundFile();
+	const auto clip = Data().clips[index];
+	const auto part = Data().parts[clip.part];
+	const ModSample &own = *PartSample(part);
+	const bool plain = !part.FitsBeats() && !part.IsStretched() && part.pitch == 0;
+	const uint32 rate = plain ? own.nC5Speed : std::clamp(own.nC5Speed, uint32(44100), uint32(192000));
+	const int channels = own.GetNumChannels();
+	const CString name = part.name.empty() ? PartName(part) : mpt::ToCString(mpt::Charset::UTF8, part.name);
+	std::vector<SmpLength> cuts;
+	std::vector<uint8> keys;
+	INSTRUMENTINDEX instrument = INSTRUMENTINDEX_INVALID;
+	{
+		CWaitCursor wait;
+		std::vector<float> mix;
+		auto muteless = Data().clips[index].mute;
+		if(muteless)
+		{
+			CriticalSection cs;
+			sndFile.m_timeline.clips[index].mute = false;
+		}
+		const bool mixed = sndFile.MixTimelineAudio({static_cast<size_t>(index)}, m_rows, clip.start, clip.start + clip.length, rate, channels, mix);
+		if(muteless)
+		{
+			CriticalSection cs;
+			sndFile.m_timeline.clips[index].mute = true;
+		}
+		if(!mixed)
+			return;
+		ModSample whole;
+		whole.Initialize(sndFile.GetType());
+		whole.uFlags.set(CHN_16BIT);
+		whole.uFlags.set(CHN_STEREO, channels == 2);
+		whole.nLength = static_cast<SmpLength>(mix.size() / channels);
+		whole.nC5Speed = rate;
+		if(!whole.AllocateSample())
+		{
+			Reporting::Error(_T("Not enough memory."), _T("Timeline"), this);
+			return;
+		}
+		for(size_t i = 0; i < mix.size(); i++)
+			whole.sample16()[i] = mpt::saturate_round<int16>(mix[i] * 32768.0f);
+		for(const size_t hit : FindHits(whole.nLength, rate, SampleReader(whole), sensitivity))
+			cuts.push_back(static_cast<SmpLength>(hit));
+		if(!cuts.empty())
+			instrument = m_doc.CreateKit(whole, mpt::ToCharset(sndFile.GetCharsetInternal(), name), 0, whole.nLength, cuts, keys);
+		whole.FreeSample();
+	}
+	if(cuts.empty())
+		Reporting::Information(_T("There are no hits to split at."), _T("Timeline"), this);
+	if(instrument == INSTRUMENTINDEX_INVALID)
+		return;
+	Timeline::Part notes;
+	notes.name = mpt::ToCharset(mpt::Charset::UTF8, name);
+	notes.instrument = instrument;
+	notes.target.param = Timeline::NotesExact;
+	notes.length = clip.length;
+	const double begin = Timeline::BeatToTime(m_rows, clip.start / Beat);
+	const auto ticks = [&](SmpLength frame) { return std::clamp(static_cast<int32>(std::lround(Timeline::TimeToBeat(m_rows, begin + frame / static_cast<double>(rate)) * Beat)) - clip.start, int32(0), clip.length); };
+	for(size_t i = 0; i < keys.size(); i++)
+	{
+		Timeline::Note note;
+		note.start = i ? ticks(cuts[i - 1]) : 0;
+		note.length = (i < cuts.size() ? ticks(cuts[i]) : clip.length) - note.start;
+		note.note = keys[i];
+		note.volume = Timeline::MaxVolume;
+		if(note.length > 0)
+			notes.notes.push_back(std::move(note));
+	}
+	ClearSelection();
+	Change([&](Timeline::Data &data)
+	{
+		if(data.parts.size() >= Timeline::MaxParts)
+			return;
+		Timeline::Clip to;
+		to.part = static_cast<uint16>(data.parts.size());
+		to.track = clip.track;
+		to.start = clip.start;
+		to.length = clip.length;
+		to.group = clip.group;
+		to.mute = clip.mute;
+		data.parts.push_back(notes);
+		data.clips[index] = to;
+	});
+	SelectClip(index);
+	Redraw();
 }
 
 
@@ -1227,6 +1231,8 @@ void CTimelineWnd::MergeClips()
 		m.clip.track = track;
 		m.clip.start = first.start;
 		m.part.name = data.parts[first.part].name;
+		if(std::any_of(run.begin(), run.end(), [&](size_t i) { return data.parts[data.clips[i].part].IsExact(); }))
+			m.part.target.param = Timeline::NotesExact;
 		int32 last = 0;
 		bool sameName = true, drums = true;
 		std::vector<std::pair<Timeline::Note, INSTRUMENTINDEX>> notes;

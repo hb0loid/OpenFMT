@@ -899,7 +899,7 @@ BEGIN
     COMBOBOX        IDC_COMBO2,12,54,174,75,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     GROUPBOX        "Render",IDC_STATIC,6,78,186,84
     PUSHBUTTON      "Pla&yer Options",IDC_PLAYEROPTIONS,12,90,60,14,BS_CENTER
-    CONTROL         "C&hannel mode (one file per channel)",IDC_CHECK4,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,108,174,12
+    CONTROL         "One file per c&hannel and timeline track",IDC_CHECK4,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,108,174,12
     CONTROL         "&Instrument mode (one file per instrument)",IDC_CHECK6,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,120,174,12
     CONTROL         "&Normalize Output",IDC_CHECK5,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,132,174,12
