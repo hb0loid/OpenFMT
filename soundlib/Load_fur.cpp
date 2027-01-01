@@ -996,7 +996,7 @@ void SetFurMacros(const FurInstrument &ins, bool keepLevels, std::shared_ptr<con
 }
 
 
-bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &ins, size_t &unsupported, bool patchOnly = false)
+bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &ins, size_t &unsupported, bool patchOnly = false, bool presetVolume = false)
 {
 	if(!file.CanRead(4))
 		return false;
@@ -1268,7 +1268,10 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 				for(auto &macro : ReadFurMacros(data, version))
 				{
 					RaiseOldAYMode(ins, macro, version);
-					AddFurChannelMacro(ins, std::move(macro), unsupported);
+					if(presetVolume && IsFurFM(ins.type) && macro.code == FMMacro::Volume)
+						AddFurFMMacro(ins, FMMacro::Volume, std::move(macro), unsupported);
+					else
+						AddFurChannelMacro(ins, std::move(macro), unsupported);
 				}
 			} else if(feature == "O1" || feature == "O2" || feature == "O3" || feature == "O4")
 			{
@@ -1537,7 +1540,10 @@ bool ReadFurInstrument(FileReader file, const std::string &id, FurInstrument &in
 	{
 		channel[i].code = static_cast<uint8>(i);
 		RaiseOldAYMode(ins, channel[i], version);
-		AddFurChannelMacro(ins, std::move(channel[i]), unsupported);
+		if(presetVolume && IsFurFM(ins.type) && i == FMMacro::Volume && !channel[i].values.empty())
+			AddFurFMMacro(ins, FMMacro::Volume, std::move(channel[i]), unsupported);
+		else
+			AddFurChannelMacro(ins, std::move(channel[i]), unsupported);
 	}
 	for(size_t op = 0; op < operators.size(); op++)
 	{
@@ -3513,7 +3519,7 @@ bool CSoundFile::ReadChipPresetSample(SAMPLEINDEX smp, FileReader &file)
 			size_t unsupported = 0;
 			FileReader typeFile = furFile;
 			const bool esfm = typeFile.Skip(2) && typeFile.CanRead(2) && typeFile.ReadUint16LE() == 55;
-			if(!ReadFurInstrument(furFile, id, ins, unsupported))
+			if(!ReadFurInstrument(furFile, id, ins, unsupported, false, true))
 				return false;
 			if((ins.type == 14 || (ins.type == 13 && ins.opllPreset != 16)) && ins.fmOpCount >= 2)
 			{
@@ -3666,7 +3672,7 @@ std::optional<YM2612Preset> ReadYM2612Preset(FileReader file, YM2612PresetFormat
 			}
 			FurInstrument instrument;
 			size_t unsupported = 0;
-			if(!ReadFurInstrument(file, id, instrument, unsupported, true) || (instrument.type != 1 && instrument.type != 33 && instrument.type != 19) || !instrument.hasFMPatch)
+			if(!ReadFurInstrument(file, id, instrument, unsupported, true, true) || (instrument.type != 1 && instrument.type != 33 && instrument.type != 19) || !instrument.hasFMPatch)
 				return std::nullopt;
 			preset.patch = instrument.patch;
 			preset.lfo = instrument.lfo;
@@ -4057,6 +4063,15 @@ void SetFMBankOperator(YM2612Preset &preset, size_t op, const std::array<uint8, 
 		preset.patch[1 + op * 7 + r] = reg[r] & masks[r];
 }
 
+void SetFMBankLfo(YM2612Preset &preset, uint8 lfo)
+{
+	if(lfo & 8)
+	{
+		preset.lfo[FMLfoFlags] |= FMLfoSetChip;
+		preset.lfo[FMLfoRate] = lfo & 7;
+	}
+}
+
 std::string TrimFMBankName(std::string_view s)
 {
 	const auto first = s.find_first_not_of(" \t\r\n");
@@ -4230,13 +4245,15 @@ bool ReadGYBBank(FileReader file, std::vector<YM2612Preset> &bank)
 	if(version < 3)
 	{
 		const unsigned count = file.ReadUint8() + file.ReadUint8();
-		if(!file.Skip(0x100) || (version == 2 && !file.Skip(1)))
+		if(!file.Skip(0x100) || (version == 2 && !file.CanRead(1)))
 			return false;
+		const uint8 lfo = version == 2 ? file.ReadUint8() : 0;
 		for(unsigned i = 0; i < count; i++)
 		{
 			auto patch = ReadGYBPatch(file, version == 2);
 			if(!patch || !file.Skip(version == 2 ? 2 : 1))
 				return false;
+			SetFMBankLfo(*patch, lfo);
 			bank.push_back(std::move(*patch));
 		}
 		for(auto &patch : bank)
@@ -4252,7 +4269,7 @@ bool ReadGYBBank(FileReader file, std::vector<YM2612Preset> &bank)
 	{
 		if(!file.CanRead(13))
 			return false;
-		file.Skip(1);  // LFO чипа
+		const uint8 lfo = file.ReadUint8();
 		file.Skip(4);  // размер файла
 		const auto bankOffset = file.ReadUint32LE();
 		if(!file.Seek(bankOffset) || !file.CanRead(2))
@@ -4277,6 +4294,7 @@ bool ReadGYBBank(FileReader file, std::vector<YM2612Preset> &bank)
 				file.ReadString<mpt::String::maybeNullTerminated>(name, length);
 				patch->name = TrimFMBankName(name);
 			}
+			SetFMBankLfo(*patch, lfo);
 			bank.push_back(std::move(*patch));
 			if(!file.Seek(start + size))
 				break;
@@ -4300,28 +4318,32 @@ bool IsWOPNHeader(TFile file)
 
 bool ReadWOPNBank(FileReader file, std::vector<YM2612Preset> &bank)
 {
-	if(!IsWOPNHeader(file))
-		return false;
-	file.Seek(11);
-	if(!file.CanRead(7))
-		return false;
-	uint16 version = file.ReadUint16LE();
-	if(version < 2 || version > 15)
+	file.Rewind();
+	const bool versioned = file.ReadMagic("WOPN2-B2NK");
+	if(!versioned)
 	{
-		file.SkipBack(2);
-		version = 1;
+		file.Rewind();
+		if(!file.ReadMagic("WOPN2-BANK"))
+			return false;
 	}
+	if(!file.CanRead(versioned ? 8 : 6) || file.ReadUint8() != 0)
+		return false;
+	const uint16 version = versioned ? file.ReadUint16LE() : 1;
+	if(version != 1 && version != 2)
+		return false;
 	const unsigned melodic = file.ReadUint16BE(), percussion = file.ReadUint16BE();
-	file.Skip(1);  // LFO чипа
+	const uint8 lfo = file.ReadUint8();
 	if(version >= 2 && !file.Skip((melodic + percussion) * 34u))
+		return false;
+	const unsigned instrumentSize = version >= 2 ? 69 : 65;
+	if(!file.CanRead((melodic + percussion) * 128u * instrumentSize))
 		return false;
 	for(unsigned b = 0; b < melodic + percussion; b++)
 	{
 		for(unsigned j = 0; j < 128; j++)
 		{
-			if(!file.CanRead(65 + (version >= 2 ? 4 : 0)))
-				return !bank.empty();
 			YM2612Preset preset{};
+			SetFMBankLfo(preset, lfo);
 			std::string name;
 			file.ReadString<mpt::String::maybeNullTerminated>(name, 32);
 			file.Skip(3);  // сдвиг ноты MIDI и нота ударного
@@ -4337,10 +4359,11 @@ bool ReadWOPNBank(FileReader file, std::vector<YM2612Preset> &bank)
 					empty = empty && r == 0;
 				SetFMBankOperator(preset, FMRegisterOrder[k], reg);
 			}
-			if(version >= 2)
-				file.Skip(4);  // задержки key on / key off
+			// In v2 both sounding delays are zero for a blank slot, even if it has a label.
+			if(version >= 2 && file.ReadUint32LE() == 0)
+				continue;
 			preset.name = TrimFMBankName(name);
-			if(empty && preset.name.empty())
+			if(version == 1 && empty && preset.name.empty())
 				continue;
 			if(preset.name.empty())
 				preset.name = (b < melodic ? "Melodic " : "Drum ") + std::to_string(j);

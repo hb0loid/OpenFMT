@@ -618,7 +618,8 @@ uint32 OPL::ApplyMacros(CHANNELINDEX c, uint32 milliHertz, bool keyOff, bool &re
 	{
 		const FMMacro &macro = voice.set->macros[i];
 		int32 value = 0;
-		if(!voice.setState[i].Tick(macro, voice.released, value))
+		const int32 limit = macro.target == FMMacro::Volume ? 127 : int32_max;
+		if(!voice.setState[i].Tick(macro, voice.released, value, limit))
 			continue;
 		const size_t op = (macro.target - FMMacro::OperatorBase) / FMMacro::OperatorStep;
 		const uint8 what = macro.target % FMMacro::OperatorStep;

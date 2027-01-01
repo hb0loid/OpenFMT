@@ -5,6 +5,10 @@
 ## Unreleased
 
 - Room Reverb has a new sound: early reflections of a room and a dense tail without metallic ringing. Room, studio, hall, church and plate, separate decay of lows, mids and highs, distance, diffusion, modulation, ducking and 15 presets. Songs made with the old one keep its decay time and about the same loudness.
+- Furnace YM presets keep and play volume macros across import and export.
+- Compact SPC import fits volume and panning to the audible part of each row and follows continuous pitch glides more closely.
+- GYB and WOPN banks keep their default LFO rate. WOPN import skips blank slots and checks bank versions and sizes.
+
 - Random for OFM8 adds new keyboard and percussion voices.
 - Furnace import preserves steps in long YM2612 CH3 volume macros when the envelope can represent them.
 

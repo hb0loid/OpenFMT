@@ -90,7 +90,7 @@ private:
 		bool changed = false;                     // Макросы поменяли голос
 		std::array<std::array<double, Ops>, Ops> input{};
 		uint8 used = 0, mute = 0;
-		double gain = 1.0, fade = 1.0;
+		double gain = 1.0, fade = 1.0, macroGain = 1.0;
 		uint8 volume = 63, modVolume = 63;
 		int32 pan = 128;
 		uint32 milliHertz = 0;
@@ -264,7 +264,7 @@ private:
 	static void UpdateMix(Voice &v)
 	{
 		// Панорама — как у сэмплов с полной громкостью в центре.
-		v.gain = Gain(-v.work.gain * 0.25) * v.fade;
+		v.gain = Gain(-v.work.gain * 0.25) * v.fade * v.macroGain;
 		for(size_t i = 0; i < Ops; i++)
 		{
 			const auto &p = v.work.ops[i];
@@ -817,6 +817,7 @@ public:
 			voice->levels.fill(-1);
 		voice->patch = std::move(patch);
 		voice->work = *voice->patch;
+		voice->macroGain = 1.0;
 		for(size_t i = 0; i < Ops; i++)
 			if(voice->levels[i] >= 0)
 				voice->work.ops[i].level = static_cast<uint8>(voice->levels[i]);
@@ -912,7 +913,15 @@ public:
 	void ApplyMacro(CHANNELINDEX c, uint8 target, int32 value)
 	{
 		auto *voice = Find(c);
-		if(!voice || target < FMMacro::OperatorBase)
+		if(!voice)
+			return;
+		if(target == FMMacro::Volume)
+		{
+			voice->macroGain = value <= 0 ? 0.0 : Gain((std::min(value, int32(127)) - 127) * 0.75);
+			UpdateMix(*voice);
+			return;
+		}
+		if(target < FMMacro::OperatorBase)
 			return;
 		const size_t i = (target - FMMacro::OperatorBase) / FMMacro::OperatorStep;
 		auto &op = voice->work.ops[i];
