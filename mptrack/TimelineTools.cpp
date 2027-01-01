@@ -288,6 +288,8 @@ void CTimelineWnd::AutoScroll()
 	case Drag::NoteScale:
 	case Drag::PointMove:
 	case Drag::PointSelect:
+	case Drag::BendMove:
+	case Drag::BendSelect:
 	case Drag::PointDraw:
 	case Drag::SeekNote:
 	case Drag::PartEnd:

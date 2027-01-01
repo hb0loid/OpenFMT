@@ -1570,7 +1570,243 @@ void CTimelineWnd::DragBend(CPoint point)
 		result = n;
 	});
 	m_notes.assign(1, result);
+	m_bends = {{result.start, result.note, bend.time}};
 	MarkPen(result, bend.time);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Выбранные точки кривых высоты
+
+bool CTimelineWnd::OnBendLine(CPoint point) const
+{
+	const int at = BendNoteAt(point);
+	if(at < 0)
+		return false;
+	const auto &part = *CurrentPart();
+	const auto &n = part.notes[at];
+	return std::abs(PitchY(PitchOf(n, SlideFrom(part, at), XNote(point.x) - n.start)) - point.y) <= S(6);
+}
+
+
+// Нажатие в режиме высоты: выбор точек. false — обычная правка одной точки или новая точка на линии.
+bool CTimelineWnd::BendClickAt(CPoint point, bool shift)
+{
+	m_clickAdds = m_clickDrops = false;
+	if(const auto [note, bend] = BendPointAt(point); note >= 0)
+	{
+		const auto &n = CurrentPart()->notes[note];
+		const std::tuple<int32, int, int32> at{n.start, n.note, n.bend[bend].time};
+		m_clickDrops = shift && m_bends.count(at);
+		if(shift)
+			m_bends.insert(at);
+		else if(!m_bends.count(at))
+			m_bends = {at};
+		if((m_bends.size() < 2 && !shift) || !EnsureFormat())
+			return false;
+		m_bendNote = note;
+		m_bendNow = n.bend[bend];
+		StartDrag(Drag::BendMove, point);
+		Redraw();
+		return true;
+	}
+	if(!shift && OnBendLine(point))
+		return false;
+	m_clickAdds = !shift && m_bends.size() < 2;
+	if(!shift)
+		m_bends.clear();
+	StartDrag(Drag::BendSelect, point);
+	Redraw();
+	return true;
+}
+
+
+// Щелчок мимо линии: точка там, где нажали. Дальше — как если бы её поставили и отпустили.
+void CTimelineWnd::PlacePoint()
+{
+	const Drag drag = std::exchange(m_drag, Drag::None);
+	const CPoint at = m_dragFrom;
+	if(drag == Drag::PointSelect)
+	{
+		const LaneScope lane(*this, m_laneDrag);
+		return AddPoint(at);
+	}
+	m_bendPoint = -1;
+	m_bendNote = BendNoteAt(at);
+	if(m_bendNote < 0 || !EnsureFormat())
+		return;
+	m_notes.assign(1, CurrentPart()->notes[m_bendNote]);
+	StartDrag(Drag::Bend, at);
+	DragBend(at);
+}
+
+
+void CTimelineWnd::SelectBends(CPoint point)
+{
+	if(!m_selecting && std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4))
+		return;
+	m_selecting = true;
+	CRect box(m_dragFrom, point);
+	box.NormalizeRect();
+	box.InflateRect(S(3), S(3));
+	m_bends = m_bendsBefore;
+	for(const auto &n : CurrentPart()->notes)
+		for(const auto &b : n.bend)
+			if(!IsHit(n) && box.PtInRect(CPoint(NoteX(static_cast<double>(n.start) + b.time), static_cast<int>(std::lround(PitchY(n.note + b.value))))))
+				m_bends.insert({n.start, n.note, b.time});
+	Redraw();
+}
+
+
+// Сдвиг выбранных точек. Порядок точек у каждой ноты остаётся, поэтому сдвиг по времени общий и только до соседей.
+void CTimelineWnd::ShiftBends(Timeline::Data &data, uint16 index, const BendSet &chosen, int32 time, float value)
+{
+	auto &notes = data.parts[index].notes;
+	const auto picked = [&](const Timeline::Note &n, size_t i) { return i < n.bend.size() && !IsHit(n) && chosen.count({n.start, n.note, n.bend[i].time}) != 0; };
+	int32 low = int32_min, high = int32_max;
+	for(const auto &n : notes)
+	{
+		for(size_t i = 0; i < n.bend.size(); i++)
+		{
+			if(!picked(n, i))
+				continue;
+			const int32 at = n.bend[i].time;
+			low = std::max(low, i == 0 ? -at : picked(n, i - 1) ? int32_min : n.bend[i - 1].time + 1 - at);
+			high = std::min(high, i + 1 == n.bend.size() ? std::max(n.length + 16 * static_cast<int32>(Beat) - at, int32(0)) : picked(n, i + 1) ? int32_max : n.bend[i + 1].time - 1 - at);
+		}
+	}
+	time = std::clamp(time, std::min(low, int32(0)), std::max(high, int32(0)));
+	m_bends.clear();
+	for(auto &n : notes)
+	{
+		std::vector<size_t> own;
+		for(size_t i = 0; i < n.bend.size(); i++)
+			if(picked(n, i))
+				own.push_back(i);
+		if(own.empty())
+			continue;
+		const auto selected = std::find(m_notes.begin(), m_notes.end(), n);
+		for(size_t i : own)
+		{
+			auto &b = n.bend[i];
+			b.time += time;
+			b.value = std::clamp(b.value + value, -static_cast<float>(Timeline::MaxBend), static_cast<float>(Timeline::MaxBend));
+			m_bends.insert({n.start, n.note, b.time});
+		}
+		if(selected != m_notes.end())
+			*selected = n;
+	}
+}
+
+
+// После отмены: у ноты столько же точек — выбраны те же по порядку, иначе — оставшиеся на своих местах.
+void CTimelineWnd::KeepBends(const Timeline::Part &before, const BendSet &chosen)
+{
+	for(const auto &n : Data().parts[Data().clips[m_current].part].notes)
+	{
+		if(IsHit(n))
+			continue;
+		const auto old = std::find_if(before.notes.begin(), before.notes.end(), [&](const auto &o) { return o.start == n.start && o.note == n.note; });
+		const bool same = old != before.notes.end() && old->bend.size() == n.bend.size();
+		for(size_t i = 0; i < n.bend.size(); i++)
+			if(chosen.count({n.start, n.note, same ? old->bend[i].time : n.bend[i].time}))
+				m_bends.insert({n.start, n.note, n.bend[i].time});
+	}
+}
+
+
+void CTimelineWnd::DragBends(CPoint point)
+{
+	const uint16 index = m_before.clips[m_currentBefore].part;
+	const auto &notes = m_before.parts[index].notes;
+	if(m_bendNote < 0 || m_bendNote >= static_cast<int>(notes.size()))
+		return;
+	const auto &note = notes[m_bendNote];
+	const auto grabbed = std::find_if(note.bend.begin(), note.bend.end(), [&](const auto &b) { return std::abs(NoteX(static_cast<double>(note.start) + b.time) - m_dragFrom.x) <= S(6) && std::abs(PitchY(note.note + b.value) - m_dragFrom.y) <= S(6); });
+	if(grabbed == note.bend.end())
+		return;
+	int moveX = point.x - m_dragFrom.x, moveY = point.y - m_dragFrom.y;
+	if(std::abs(moveX) < S(3))
+		moveX = 0;
+	if(std::abs(moveY) < S(3))
+		moveY = 0;
+	if(Key(VK_SHIFT))
+		(std::abs(moveX) > std::abs(moveY) ? moveY : moveX) = 0;
+	const int32 dx = moveX ? Round(note.start + grabbed->time + moveX / m_notePxPerBeat * Beat, Snap()) - note.start - grabbed->time : 0;
+	float dy = 0;
+	if(moveY)
+	{
+		// Взятая точка встаёт на полутон, с Alt — между ними; остальные едут на столько же.
+		const double value = grabbed->value - static_cast<double>(moveY) / KeyHeight();
+		dy = static_cast<float>((Key(VK_MENU) ? std::round(value * 100) / 100 : std::round(value)) - grabbed->value);
+	}
+	m_notes = m_notesBefore;
+	Live([&](Timeline::Data &data) { ShiftBends(data, index, m_bendsBefore, dx, dy); });
+	m_bendNow = *grabbed;
+	m_bendNow.value = std::clamp(grabbed->value + dy, -static_cast<float>(Timeline::MaxBend), static_cast<float>(Timeline::MaxBend));
+}
+
+
+void CTimelineWnd::NudgeBends(int32 time, float value)
+{
+	const uint16 index = Data().clips[m_current].part;
+	const BendSet chosen = m_bends;
+	Change([&](Timeline::Data &data) { ShiftBends(data, index, chosen, time, value); });
+	Redraw();
+}
+
+
+void CTimelineWnd::DeleteBends()
+{
+	const uint16 index = Data().clips[m_current].part;
+	const BendSet chosen = std::exchange(m_bends, {});
+	Change([&](Timeline::Data &data)
+	{
+		for(auto &n : data.parts[index].notes)
+		{
+			if(IsHit(n) || n.bend.empty())
+				continue;
+			const auto selected = std::find(m_notes.begin(), m_notes.end(), n);
+			std::erase_if(n.bend, [&](const auto &b) { return chosen.count({n.start, n.note, b.time}) != 0; });
+			if(selected != m_notes.end())
+				*selected = n;
+		}
+	});
+	Redraw();
+}
+
+
+// Точки — от плейхеда, каждая той ноте, которая там звучит; где ноты нет, точки не будет.
+void CTimelineWnd::PasteBends()
+{
+	const auto at = PasteTime();
+	if(!at || !PitchMode() || !IsNotes())
+		return;
+	const uint16 index = Data().clips[m_current].part;
+	m_bends.clear();
+	Change([&](Timeline::Data &data)
+	{
+		auto &notes = data.parts[index].notes;
+		for(const auto &[offset, bend] : m_bendPointClipboard)
+		{
+			const int32 time = *at + offset;
+			Timeline::Note *to = nullptr;
+			for(auto &n : notes)
+				if(!IsHit(n) && n.start <= time && time <= n.start + n.length && (!to || n.start >= to->start))
+					to = &n;
+			if(!to)
+				continue;
+			const auto selected = std::find(m_notes.begin(), m_notes.end(), *to);
+			auto pasted = bend;
+			pasted.time = time - to->start;
+			std::erase_if(to->bend, [&](const auto &b) { return b.time == pasted.time; });
+			to->bend.insert(std::lower_bound(to->bend.begin(), to->bend.end(), pasted.time, [](const auto &b, int32 t) { return b.time < t; }), pasted);
+			m_bends.insert({to->start, to->note, pasted.time});
+			if(selected != m_notes.end())
+				*selected = *to;
+		}
+	});
+	Redraw();
 }
 
 
@@ -1648,6 +1884,7 @@ bool CTimelineWnd::ClickBendPen(CPoint point, bool ctrl)
 	m_bendPoint = m_penNew ? bend : m_penBend;
 	const auto &n = CurrentPart()->notes[m_bendNote];
 	m_notes.assign(1, n);
+	m_bends = {{n.start, n.note, n.bend[m_bendPoint].time}};
 	MarkPen(n, n.bend[m_bendPoint].time);
 	StartDrag(Drag::BendPen, point);
 	Redraw();
@@ -2135,7 +2372,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 					const float x = static_cast<float>(NoteX(static_cast<double>(note.start) + b.time)), y = static_cast<float>(PitchY(note.note + b.value - Rise(&note))), size = static_cast<float>(S(4));
 					if(x < area.left - 10 || x > area.right + 10)
 						continue;
-					const COLORREF c = selected ? White : Color(part.InstrumentOf(note));
+					const COLORREF c = m_bends.count({note.start, note.note, b.time}) ? RGB(255, 206, 84) : selected ? White : Color(part.InstrumentOf(note));
 					Gdiplus::SolidBrush brush(Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)));
 					Gdiplus::Pen edge(Gdiplus::Color(255, 16, 18, 22), 1.5f);
 					g.FillEllipse(&brush, x - size, y - size, size * 2, size * 2);
@@ -2224,7 +2461,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	} else if(!m_notes.empty() && lane.Height() > S(40))
 		DrawText(dc, LaneText(m_notes.front()), CRect(left, lane.top + S(22), keys - S(4), lane.top + S(40)), Dim, DT_RIGHT);
 	dc.FillSolidRect(CRect(left, ruler.top, keys, ruler.bottom), Panel);
-	if(m_drag == Drag::Bend)
+	if(m_drag == Drag::Bend || (m_drag == Drag::BendMove && Data() != m_before))
 	{
 		CString text;
 		text.Format(_T("%+.4g"), m_bendNow.value);

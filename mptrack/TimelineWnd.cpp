@@ -541,6 +541,7 @@ void CTimelineWnd::StartDrag(Drag drag, CPoint point)
 	m_clipsBefore = m_clips;
 	m_notesBefore = m_notes;
 	m_pointsBefore = m_points;
+	m_bendsBefore = m_bends;
 	m_currentBefore = m_current;
 	SetCapture();
 }
@@ -695,6 +696,7 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 	// по месту в песне.
 	const auto notes = m_notes;
 	const auto points = m_points, lanePoints = m_lanePoints;
+	const auto bends = m_bends;
 	const int open = m_current, lane = m_laneClip;
 	ClearSelection();
 	if(const auto &before = to.back().clips; Data().clips.size() != before.size())
@@ -716,7 +718,10 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 	{
 		// Выделенное остаётся выделенным, даже если отмена его изменила. Само ничего не выделяется.
 		if(open >= 0 && open == m_current && Data().clips[open].part == to.back().clips[open].part)
+		{
 			KeepSelection(to.back().parts[Data().clips[open].part], notes, points, m_points);
+			KeepBends(to.back().parts[Data().clips[open].part], bends);
+		}
 		if(lane >= 0 && lane < static_cast<int>(Data().clips.size()) && !lanePoints.empty() && Data().clips[lane].part == to.back().clips[lane].part)
 		{
 			m_laneClip = lane;
@@ -996,6 +1001,8 @@ void CTimelineWnd::DeleteSelection()
 {
 	if(!m_orders.empty())
 		return DeleteBlocks();
+	if(BendsChosen())
+		return DeleteBends();
 	if(!m_points.empty() && IsGraph())
 	{
 		const auto selected = std::exchange(m_points, {});
@@ -1332,13 +1339,31 @@ void CTimelineWnd::Copy()
 	if(!m_orders.empty())
 	{
 		m_orderClipboard = SelectedBlocks();
+		m_bendPointClipboard.clear();
 		m_pointClipboard.clear();
 		m_noteClipboard.clear();
 		m_clipClipboard.clear();
 		return;
 	}
-	if(!m_points.empty() || !m_notes.empty() || !m_clips.empty())
+	if(!m_points.empty() || !m_notes.empty() || !m_clips.empty() || BendsChosen())
+	{
 		m_orderClipboard.clear();
+		m_bendPointClipboard.clear();
+	}
+	if(BendsChosen())
+	{
+		m_noteClipboard.clear();
+		m_pointClipboard.clear();
+		m_clipClipboard.clear();
+		for(const auto &note : CurrentPart()->notes)
+			for(const auto &b : note.bend)
+				if(!IsHit(note) && m_bends.count({note.start, note.note, b.time}))
+					m_bendPointClipboard.push_back({note.start + b.time, b});
+		std::stable_sort(m_bendPointClipboard.begin(), m_bendPointClipboard.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+		for(size_t i = m_bendPointClipboard.size(); i-- > 0;)
+			m_bendPointClipboard[i].first -= m_bendPointClipboard.front().first;
+		return;
+	}
 	if(const auto *part = CurrentPart(); part && !m_points.empty())
 	{
 		m_pointClipboard.clear();
@@ -1416,6 +1441,8 @@ void CTimelineWnd::Paste()
 			InsertBlocks(m_orderClipboard, 1);
 		return;
 	}
+	if(!m_bendPointClipboard.empty())
+		return PasteBends();
 	if(!m_pointClipboard.empty())
 	{
 		if(!IsGraph())
@@ -2030,7 +2057,7 @@ void CTimelineWnd::OnPaint()
 	}
 	DrawDragText(mem);
 	DrawTip(mem);
-	if(m_drag == Drag::ClipSelect || m_drag == Drag::NoteSelect || m_drag == Drag::PointSelect)
+	if(m_drag == Drag::ClipSelect || m_drag == Drag::NoteSelect || ((m_drag == Drag::PointSelect || m_drag == Drag::BendSelect) && m_selecting))
 	{
 		CRect r(m_dragFrom, m_dragTo);
 		r.NormalizeRect();
@@ -3053,6 +3080,8 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 		return EnsureFormat() ? StartPaint(point) : void();
 	if(PitchMode() && !hits)
 	{
+		if(BendClickAt(point, shift))
+			return;
 		const auto [note, bend] = BendPointAt(point);
 		m_bendPoint = bend;
 		m_bendNote = note >= 0 ? note : BendNoteAt(point);
@@ -3492,7 +3521,16 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 				p.curve = 0.0f;
 		});
 		break;
+	case Drag::BendMove:
+		DragBends(point);
+		break;
+	case Drag::BendSelect:
+		SelectBends(point);
+		break;
 	case Drag::PointSelect:
+		if(!m_selecting && std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4))
+			break;
+		m_selecting = true;
 		{
 			CRect box(m_dragFrom, point);
 			box.NormalizeRect();
@@ -3574,9 +3612,27 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 {
 	if(m_drag == Drag::None || m_drag == Drag::Pan || m_drag == Drag::PanEditor || m_drag == Drag::NoteErase || m_drag == Drag::PointErase || m_drag == Drag::BendErase || m_drag == Drag::LaneReset)
 		return;
+	if((m_drag == Drag::PointSelect || m_drag == Drag::BendSelect) && std::exchange(m_clickAdds, false) && !m_selecting)
+	{
+		PlacePoint();
+		if(m_drag == Drag::None)
+		{
+			m_laneDrag = false;
+			ReleaseCapture();
+			return Redraw();
+		}
+	}
 	const Drag drag = std::exchange(m_drag, Drag::None);
 	ReleaseCapture();
 	PreviewOff();
+	if(std::exchange(m_clickDrops, false) && (drag == Drag::PointMove || drag == Drag::BendMove) && std::abs(point.x - m_dragFrom.x) < S(4) && std::abs(point.y - m_dragFrom.y) < S(4) && Data() == m_before)
+	{
+		const LaneScope lane(*this, m_laneDrag);
+		if(drag == Drag::PointMove)
+			m_points.erase(m_dragPoint);
+		else if(const auto *part = CurrentPart(); part && m_bendNote < static_cast<int>(part->notes.size()))
+			m_bends.erase({part->notes[m_bendNote].start, part->notes[m_bendNote].note, m_bendNow.time});
+	}
 	if(drag == Drag::SongEnd && !Free())
 	{
 		// Пока песню ведут паттерны, её конец — их дело: тянули только метку.
@@ -4463,7 +4519,13 @@ void CTimelineWnd::SelectAll(bool notes)
 	ClearSelection();
 	if(const auto *part = CurrentPart(); part && notes)
 	{
-		m_notes = part->notes;
+		if(PitchMode() && IsNotes())
+			for(const auto &note : part->notes)
+				for(const auto &b : note.bend)
+					if(!IsHit(note))
+						m_bends.insert({note.start, note.note, b.time});
+		if(m_bends.empty())
+			m_notes = part->notes;
 		for(size_t i = 0; i < part->points.size(); i++)
 			m_points.insert(i);
 	} else
@@ -4534,7 +4596,7 @@ bool CTimelineWnd::OnKey(UINT key)
 	switch(key)
 	{
 	case VK_SPACE: TogglePlay(); return true;
-	case VK_DELETE: shift && !Full() && m_orders.empty() && m_notes.empty() && m_points.empty() ? DeleteAndClose() : DeleteSelection(); return true;
+	case VK_DELETE: shift && !Full() && m_orders.empty() && m_notes.empty() && m_points.empty() && !BendsChosen() ? DeleteAndClose() : DeleteSelection(); return true;
 	case VK_HOME: SeekTo(0, true); m_scrollX = 0; UpdateScrollBar(); Redraw(); return true;
 	case VK_ESCAPE:
 		if(m_keys)
@@ -4545,7 +4607,7 @@ bool CTimelineWnd::OnKey(UINT key)
 		// Из редактора во всё окно выходит Esc без выделения.
 		if(Full())
 		{
-			if(m_notes.empty() && m_points.empty())
+			if(m_notes.empty() && m_points.empty() && !BendsChosen())
 				ShowFull(false);
 			ClearSelection();
 			Redraw();
@@ -4599,6 +4661,11 @@ bool CTimelineWnd::OnKey(UINT key)
 		if(IsGraph() && !m_points.empty())
 		{
 			NudgePoints(key == VK_RIGHT ? Snap() : key == VK_LEFT ? -Snap() : 0, (key == VK_UP ? 0.01f : key == VK_DOWN ? -0.01f : 0.0f) * (shift ? 10 : 1));
+			return true;
+		}
+		if(BendsChosen())
+		{
+			NudgeBends(key == VK_RIGHT ? Snap() : key == VK_LEFT ? -Snap() : 0, (key == VK_UP ? 1.0f : key == VK_DOWN ? -1.0f : 0.0f) * (shift ? 12 : 1));
 			return true;
 		}
 		if(m_chord && key == VK_RIGHT)
@@ -5038,6 +5105,7 @@ void CTimelineWnd::ClickGraph(CPoint point, bool ctrl, bool shift)
 		StartDrag(Drag::PointPen, point);
 		return Redraw();
 	}
+	m_clickAdds = m_clickDrops = false;
 	if(ctrl)
 	{
 		if(!shift)
@@ -5056,7 +5124,10 @@ void CTimelineWnd::ClickGraph(CPoint point, bool ctrl, bool shift)
 	}
 	if(at >= 0)
 	{
-		if(!m_points.count(at))
+		m_clickDrops = shift && m_points.count(at);
+		if(shift)
+			m_points.insert(at);
+		else if(!m_points.count(at))
 			m_points = {static_cast<size_t>(at)};
 		m_dragPoint = at;
 		StartDrag(Drag::PointMove, point);
@@ -5077,7 +5148,15 @@ void CTimelineWnd::ClickGraph(CPoint point, bool ctrl, bool shift)
 		StartDrag(Drag::PointCurve, point);
 		return Redraw();
 	}
-	return AddPoint(point);
+	// На самой линии точка сразу под рукой. Мимо линии движение тянет рамку, а щелчок ставит точку.
+	const auto *part = CurrentPart();
+	if(m_laneUndo || !part || part->points.empty() || (!shift && std::abs(ValueY(part->Value(XNote(point.x))) - point.y) <= S(6)))
+		return AddPoint(point);
+	m_clickAdds = !shift && m_points.size() < 2;
+	if(!shift)
+		m_points.clear();
+	StartDrag(Drag::PointSelect, point);
+	Redraw();
 }
 
 

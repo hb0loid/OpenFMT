@@ -262,7 +262,7 @@ void CTimelineWnd::ShowHelp()
 		"T, Shift+T: next, previous take of the segment.%n\n"
 		"\n"
 		"Graphs\n"
-		"Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Ctrl+drag: select.\n"
+		"Click: add a point.  Middle of a line: bend.  Double-click: exact value.  Right button: erase.  Drag past the line: select points, also of pitch curves.  Shift+click: add or remove one.\n"
 		"P: draw by hand, with Shift: a straight line.  Right-click past the points: smooth or straight line.\n"
 		"Ctrl+drag a point, also of a pitch curve: pull out its handles, like with a pen.  Drag a handle: shape of the line, with Ctrl: only this side, with Shift: level.  Ctrl+click a point: corner or smooth.\n"
 		"Several selected points have a frame: drag its sides to stretch them.  Right-click past the points: fill with a shape, flip.  Ctrl+C, Ctrl+V: also in the strip.\n"

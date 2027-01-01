@@ -50,7 +50,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom, PartEnd };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom, PartEnd, BendMove, BendSelect };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Level, Pan };
 	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan };
@@ -257,6 +257,12 @@ protected:
 	Timeline::Point m_strokeFrom, m_strokeLast;
 	Timeline::Slide m_newSlide = Timeline::Slide::None;
 	int m_bendNote = 0, m_bendPoint = -1;
+	// Выбранные точки кривых высоты: начало ноты, её высота и место точки в ней. Номера нот после правок другие.
+	using BendSet = std::set<std::tuple<int32, int, int32>>;
+	BendSet m_bends, m_bendsBefore;
+	std::vector<std::pair<int32, Timeline::Bend>> m_bendPointClipboard;  // время от первой точки
+	// Щелчок по пустому месту ставит точку, движение тянет рамку; с Shift щелчок по выбранной точке убирает её.
+	bool m_clickAdds = false, m_clickDrops = false;
 	Timeline::Bend m_bendNow;
 	// Перо: у какой точки какой ус тянут.
 	bool m_penOut = true;    // правый
@@ -644,7 +650,7 @@ protected:
 	void PatternListMenu();
 	void AppendPatterns(CMenu &menu, UINT first, PATTERNINDEX current) const;
 	void DrawPattern(CDC &dc);
-	void ClearSelection() { m_notes.clear(); m_points.clear(); m_lanePoints.clear(); m_orders.clear(); }
+	void ClearSelection() { m_notes.clear(); m_bends.clear(); m_points.clear(); m_lanePoints.clear(); m_orders.clear(); }
 	int ClipAt(CPoint point) const;
 	int NoteAt(CPoint point) const;
 	bool NoteSelected(const Timeline::Note &note) const;
@@ -890,6 +896,17 @@ protected:
 	std::pair<int, int> BendPointAt(CPoint point) const;  // нота и точка её кривой
 	int BendNoteAt(CPoint point) const;
 	void DragBend(CPoint point);
+	void DragBends(CPoint point);
+	void ShiftBends(Timeline::Data &data, uint16 index, const BendSet &chosen, int32 time, float value);
+	void NudgeBends(int32 time, float value);
+	void SelectBends(CPoint point);
+	void DeleteBends();
+	void PasteBends();
+	void KeepBends(const Timeline::Part &before, const BendSet &chosen);
+	bool BendsChosen() const { return PitchMode() && IsNotes() && !m_bends.empty(); }
+	bool OnBendLine(CPoint point) const;
+	bool BendClickAt(CPoint point, bool shift);
+	void PlacePoint();
 	void MarkPen(const Timeline::Note &note, int32 time);
 	const Timeline::Note *PenNote() const;
 	std::pair<int, bool> BendPenAt(CPoint point) const;
