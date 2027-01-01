@@ -8360,3 +8360,7 @@ Show Keys and Samples
 	Mostrar teclas e amostras
 Original Pitch on This Key
 	Altura original nesta tecla
+Values of the selected notes, key height without them
+	Valores das notas selecionadas, sem seleção altura das teclas
+volume, pan or what the strip shows for the selected notes, without them height
+	volume, panorama ou o que a faixa mostra, para as notas selecionadas, sem seleção altura

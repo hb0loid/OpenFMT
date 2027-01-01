@@ -8485,3 +8485,7 @@ Show Keys and Samples
 	Показати клавіші та семпли
 Original Pitch on This Key
 	Початкова висота на цій клавіші
+Values of the selected notes, key height without them
+	Значення виділених нот, без виділення — висота клавіш
+volume, pan or what the strip shows for the selected notes, without them height
+	гучність, панорама або що відкрито в смузі у виділених нот, без виділення висота

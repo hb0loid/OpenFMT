@@ -8397,3 +8397,7 @@ Show Keys and Samples
 	Tasten und Samples anzeigen
 Original Pitch on This Key
 	Originaltonhöhe auf dieser Taste
+Values of the selected notes, key height without them
+	Werte der ausgewählten Noten, ohne Auswahl Tastenhöhe
+volume, pan or what the strip shows for the selected notes, without them height
+	Lautstärke, Panorama oder was der Streifen zeigt, für die ausgewählten Noten, ohne Auswahl Höhe

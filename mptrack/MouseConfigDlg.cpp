@@ -65,8 +65,8 @@ const PlaceInfo &Info(Place place)
 			{A::Zoom, A::Vertical, A::Horizontal, A::Height, A::Transpose, A::Nothing},
 			Pack(A::Zoom, A::Vertical, A::Horizontal, A::Height, A::Transpose), &TrackerSettings::wheelTracks},
 		{_T("Timeline: piano roll"), _T("Over the bar numbers the wheel always zooms, over the keys it scrolls instead of zooming."),
-			{A::Zoom, A::Vertical, A::Horizontal, A::Height, A::Transpose, A::Item, A::Nothing},
-			Pack(A::Zoom, A::Transpose, A::Item, A::Height, A::Vertical), &TrackerSettings::wheelNotes},
+			{A::Zoom, A::Vertical, A::Horizontal, A::Height, A::Transpose, A::Item, A::Value, A::Nothing},
+			Pack(A::Zoom, A::Transpose, A::Item, A::Value, A::Vertical), &TrackerSettings::wheelNotes},
 		{_T("Samples"), _T(""),
 			{A::Vertical, A::Zoom, A::Item, A::Nothing},
 			Pack(A::Vertical, A::Zoom, A::Nothing, A::Vertical, A::Nothing), &TrackerSettings::wheelSamples},
@@ -89,7 +89,7 @@ const TCHAR *Name(Place place, Action action)
 	case Action::Zoom: return _T("Zoom");
 	case Action::Height: return place == Place::Tracks ? _T("Track height") : _T("Key height");
 	case Action::Transpose: return _T("Transpose the selection by a semitone");
-	case Action::Value: return _T("Change values");
+	case Action::Value: return place == Place::Notes ? _T("Values of the selected notes, key height without them") : _T("Change values");
 	case Action::ValueCoarse: return _T("Change values in big steps");
 	case Action::Cursor: return _T("Move the cursor");
 	case Action::Order: return _T("Previous or next pattern of the song");
@@ -135,7 +135,7 @@ Action Get(Place place, UINT flags) { return Get(place, Held(flags)); }
 
 CString Describe(Place place, bool help)
 {
-	const auto brief = [](Action action) -> const TCHAR *
+	const auto brief = [place](Action action) -> const TCHAR *
 	{
 		switch(action)
 		{
@@ -145,6 +145,7 @@ CString Describe(Place place, bool help)
 		case Action::Height: return _T("height");
 		case Action::Transpose: return _T("the selection by a semitone");
 		case Action::Item: return _T("instrument of the selected notes");
+		case Action::Value: return place == Place::Notes ? _T("volume, pan or what the strip shows for the selected notes, without them height") : nullptr;
 		default: return nullptr;
 		}
 	};

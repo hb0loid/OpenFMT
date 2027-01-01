@@ -8366,3 +8366,7 @@ Show Keys and Samples
 	Afficher les touches et les échantillons
 Original Pitch on This Key
 	Hauteur d’origine sur cette touche
+Values of the selected notes, key height without them
+	Valeurs des notes sélectionnées, sans sélection hauteur des touches
+volume, pan or what the strip shows for the selected notes, without them height
+	volume, panoramique ou ce que montre la bande, pour les notes sélectionnées, sans sélection hauteur

@@ -8551,3 +8551,7 @@ Show Keys and Samples
 	Показать клавиши и сэмплы
 Original Pitch on This Key
 	Исходная высота на этой клавише
+Values of the selected notes, key height without them
+	Значения выделенных нот, без выделения — высота клавиш
+volume, pan or what the strip shows for the selected notes, without them height
+	громкость, панорама или что открыто в полосе у выделенных нот, без выделения высота

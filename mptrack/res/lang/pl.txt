@@ -8374,3 +8374,7 @@ Show Keys and Samples
 	Pokaż klawisze i próbki
 Original Pitch on This Key
 	Oryginalna wysokość na tym klawiszu
+Values of the selected notes, key height without them
+	Wartości zaznaczonych nut, bez zaznaczenia wysokość klawiszy
+volume, pan or what the strip shows for the selected notes, without them height
+	głośność, panorama lub to, co pokazuje pasek, dla zaznaczonych nut, bez zaznaczenia wysokość

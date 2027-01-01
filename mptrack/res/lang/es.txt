@@ -8368,3 +8368,7 @@ Show Keys and Samples
 	Mostrar teclas y muestras
 Original Pitch on This Key
 	Tono original en esta tecla
+Values of the selected notes, key height without them
+	Valores de las notas seleccionadas, sin selección altura de teclas
+volume, pan or what the strip shows for the selected notes, without them height
+	volumen, panorama o lo que muestre la franja, para las notas seleccionadas, sin selección altura

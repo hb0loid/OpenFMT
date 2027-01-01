@@ -569,7 +569,7 @@ void CTimelineWnd::ReplaceData(Timeline::Data data)
 void CTimelineWnd::FinishEdit()
 {
 	m_stuck = -1;
-	m_transposed = m_stepped = 0;
+	m_transposed = m_stepped = m_valued = 0;
 	if(Data() != m_before)
 	{
 		// Паттерны пустые, а сегменты в них уже не помещаются: длину песни дальше ведут сегменты.
@@ -653,7 +653,7 @@ void CTimelineWnd::Restore(std::vector<Step> &from, std::vector<Step> &to)
 		return;
 	if(from.back().order)
 		return RestorePatterns(from, to);
-	m_transposed = m_stepped = 0;
+	m_transposed = m_stepped = m_valued = 0;
 	to.push_back(Data());
 	to.back().samples = std::move(from.back().samples);
 	SwapSamples(to.back().samples);
@@ -2519,6 +2519,9 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 			action = Do::Vertical;
 	} else if(action == Do::Item && (names || !CanTranspose(true)))
 		action = Do::Horizontal;
+	// Значения того, что открыто в полосе: выбранных точек графа или выделенных нот; менять нечего — высота клавиш.
+	if(action == Do::Value && (names || (IsLaneGraph() ? !LaneSelected() : !CanTranspose(true))))
+		action = Do::Height;
 	if(action == Do::Vertical && editor && !HasRows())
 		action = Do::Zoom;
 	if(OverStrip(point) && (action == Do::Height || action == Do::Vertical))
@@ -2535,7 +2538,7 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 		return ZoomHeight(editor, point.y, steps), TRUE;
 	m_followNotes &= !editor;
 	// Высота выделенных нот или сегментов, инструмент выделенных нот.
-	if((action == Do::Transpose && CanTranspose(editor)) || action == Do::Item)
+	if((action == Do::Transpose && CanTranspose(editor)) || action == Do::Item || action == Do::Value)
 	{
 		if(m_drag != Drag::None)
 			return TRUE;
@@ -2547,6 +2550,8 @@ BOOL CTimelineWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 			m_pitchWheel -= clicks * WHEEL_DELTA;
 			if(action == Do::Item)
 				StepInstrument(-clicks);
+			else if(action == Do::Value)
+				StepValue(clicks);
 			else
 				Transpose(clicks * 100, editor);
 		}
@@ -2632,7 +2637,7 @@ bool CTimelineWnd::OverEditor() const
 void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 {
 	SetFocus();
-	m_transposed = m_stepped = 0;
+	m_transposed = m_stepped = m_valued = 0;
 	// Кнопку уже нажали: подсказка у неё больше не нужна, пока мышь не уйдёт.
 	m_hoverSince = uint64(1) << 62;
 	m_tip = 0;
@@ -6514,6 +6519,92 @@ bool CTimelineWnd::CanTranspose(bool notes) const
 }
 
 
+// Правка колесом или клавишей: быстрые шаги подряд — одна отмена.
+void CTimelineWnd::StepChange(uint64 &last, Timeline::Data result)
+{
+	if(result == Data())
+		return;
+	const uint64 now = ::GetTickCount64();
+	const bool merge = last && now - last < 800;
+	Change([&](Timeline::Data &data) { data = std::move(result); });
+	if(merge && m_undo.size() > 1)
+	{
+		m_undo.pop_back();
+		if(m_undo.back() == Data())
+		{
+			// Вернулись к началу: отменять нечего, следующий шаг — уже новая правка.
+			m_undo.pop_back();
+			last = 0;
+			return;
+		}
+	}
+	last = m_undo.empty() ? 0 : now;
+}
+
+
+// Значения полосы у выделенных нот, все вместе.
+void CTimelineWnd::StepValue(int by)
+{
+	if(IsLaneGraph())
+	{
+		for(; by; by += by > 0 ? -1 : 1)
+			LaneKey(by > 0 ? VK_UP : VK_DOWN, false);
+		return;
+	}
+	if(m_drag != Drag::None || !by || !CanTranspose(true) || !EnsureFormat())
+		return;
+	// Пока колесо крутят, отсчёт идёт от начала: дошедшие до края не теряют разницу с остальными.
+	if(!m_valued || ::GetTickCount64() - m_valued >= 800 || m_valueLane != m_lane || m_valueBase.size() != m_notes.size())
+	{
+		m_valueBase = m_notes;
+		m_valueLane = m_lane;
+		m_valueShift = 0;
+	}
+	const auto moved = [&](int value, int step, int low, int high) { return std::clamp(value + (m_valueShift + by) * step, std::min(low, value), std::max(high, value)); };
+	auto selected = m_valueBase;
+	for(auto &note : selected)
+	{
+		switch(m_lane)
+		{
+		case Lane::Volume: note.volume = static_cast<uint8>(moved(note.volume, 4, 1, Timeline::MaxVolume)); break;
+		case Lane::Pan: note.pan = static_cast<int8>(moved(note.pan, 4, -64, 64)); break;
+		case Lane::Fine: note.fine = static_cast<int16>(moved(note.fine, 5, -100, 100)); break;
+		case Lane::Glide:
+			if(const int glide = moved(note.slide == Timeline::Slide::None ? 0 : note.glide, Timeline::TicksPerBeat / 16, 0, Timeline::TicksPerBeat * 2); note.slide != Timeline::Slide::None || glide > 0)
+			{
+				note.glide = glide;
+				if(note.slide == Timeline::Slide::None)
+					note.slide = Timeline::Slide::Glide;
+			}
+			break;
+		case Lane::Vibrato: note.vibrato = static_cast<uint16>(moved(note.vibrato, 5, 0, 200)); break;
+		case Lane::VibratoSpeed: note.vibratoSpeed = static_cast<uint8>(moved(note.vibratoSpeed, 2, 1, 120)); break;
+		default: return;
+		}
+	}
+	if(selected == m_notes)
+		return;
+	Timeline::Data result = Data();
+	std::vector<char> taken(m_notes.size(), 0);
+	for(auto &note : result.parts[result.clips[m_current].part].notes)
+	{
+		for(size_t i = 0; i < m_notes.size(); i++)
+		{
+			if(taken[i] || !(m_notes[i] == note))
+				continue;
+			taken[i] = 1;
+			note = selected[i];
+			break;
+		}
+	}
+	const int shift = m_valueShift + by;
+	StepChange(m_valued, std::move(result));
+	m_valueShift = shift;
+	m_notes = std::move(selected);
+	Redraw();
+}
+
+
 // Инструмент выделенных нот на шаг дальше по списку: у каждой свой, высота остаётся. Удары переходят по своим строкам.
 void CTimelineWnd::StepInstrument(int by)
 {
@@ -6577,16 +6668,7 @@ void CTimelineWnd::StepInstrument(int by)
 		return;
 	const INSTRUMENTINDEX shown = part.InstrumentOf(selected.front());
 
-	const uint64 now = ::GetTickCount64();
-	const bool merge = m_stepped && now - m_stepped < 800 && !m_undo.empty();
-	Change([&](Timeline::Data &data) { data = std::move(result); });
-	if(merge && m_undo.size() > 1)
-	{
-		m_undo.pop_back();
-		if(m_undo.back() == Data())
-			m_undo.pop_back();
-	}
-	m_stepped = m_undo.empty() ? 0 : now;
+	StepChange(m_stepped, std::move(result));
 	m_notes = std::move(selected);
 	m_noteWasThere = true;
 	m_pen = shown;
@@ -6675,16 +6757,7 @@ void CTimelineWnd::Transpose(int cents, bool notes)
 	if(!fits)
 		return;
 
-	const uint64 now = ::GetTickCount64();
-	const bool merge = m_transposed && now - m_transposed < 800 && !m_undo.empty();
-	Change([&](Timeline::Data &data) { data = std::move(result); });
-	if(merge && m_undo.size() > 1)
-	{
-		m_undo.pop_back();
-		if(m_undo.back() == Data())
-			m_undo.pop_back();
-	}
-	m_transposed = m_undo.empty() ? 0 : now;
+	StepChange(m_transposed, std::move(result));
 	m_notes = std::move(selected);
 	// Ушли за край редактора — показываем, куда.
 	if(const auto *part = CurrentPart(); IsNotes() && !IsDrums() && (notes || m_clips.count(m_current)))

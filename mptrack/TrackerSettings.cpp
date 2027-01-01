@@ -493,6 +493,13 @@ TrackerSettings::TrackerSettings(SettingsContainer &conf)
 		if(wheelNotes == 0x54213u)
 			wheelNotes = Wheel::Default(Wheel::Place::Notes);
 	}
+	// То же с Alt: значения полосы у выделенных нот вместо одной высоты клавиш.
+	if(!conf.Read<bool>(UL_("Mouse"), UL_("WheelNotesValues"), false))
+	{
+		conf.Write<bool>(UL_("Mouse"), UL_("WheelNotesValues"), true);
+		if(wheelNotes == 0x14A53u)
+			wheelNotes = Wheel::Default(Wheel::Place::Notes);
+	}
 	// Paths
 	m_szKbdFile = conf.Read<mpt::PathString>(UL_("Paths"), UL_("Key_Config_File"), mpt::PathString());
 	conf.Forget(UL_("Paths"), UL_("Key_Config_File"));

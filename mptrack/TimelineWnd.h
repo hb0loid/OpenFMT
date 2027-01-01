@@ -221,6 +221,10 @@ protected:
 	CEdit m_rename;
 	uint64 m_stepped = 0;      // то же для инструмента
 	uint64 m_transposed = 0;   // когда сдвигали высоту: быстрые нажатия подряд — одна отмена
+	uint64 m_valued = 0;       // то же для значений полосы
+	std::vector<Timeline::Note> m_valueBase;  // какими выделенные ноты были до прокрутки
+	Lane m_valueLane = Lane::Volume;
+	int m_valueShift = 0;
 	int m_pitchWheel = 0;      // недокрученный щелчок колеса
 
 	// Кнопки: раскладка считается вместе с рисованием слоя.
@@ -597,6 +601,8 @@ protected:
 	bool CanTranspose(bool notes) const;
 	void Transpose(int cents, bool notes);
 	void StepInstrument(int by);
+	void StepValue(int by);
+	void StepChange(uint64 &last, Timeline::Data result);
 	void EditPitch();
 	void EditFit();
 	void ToggleKeep();

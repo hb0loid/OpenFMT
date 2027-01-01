@@ -8302,3 +8302,7 @@ Show Keys and Samples
 	显示琴键和采样
 Original Pitch on This Key
 	此键为原始音高
+Values of the selected notes, key height without them
+	所选音符的数值，未选择时为琴键高度
+volume, pan or what the strip shows for the selected notes, without them height
+	所选音符的音量、声像或下方窄条显示的数值，未选择时为高度
