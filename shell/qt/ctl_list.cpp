@@ -391,7 +391,10 @@ private:
 		row = std::clamp(row, 0, std::max(0, static_cast<int>(m_rows.size()) - PageRows()));
 		if(row == m_top)
 			return;
+		Glide glide(win, Rect());
+		const int shift = RowRect(row).y();
 		m_top = row;
+		glide.Go(0, shift);
 		if(m_wantVertical > 0)
 			QS_SetScrollPos(win.hwnd, SB_VERT, row, TRUE);
 		Refresh();
@@ -595,6 +598,9 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
+	void PaintAll(QPainter &p) const;
+	QImage Picture() const;
+	QRect ListRect() const;
 	void mouseMoveEvent(QMouseEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;
 	void mouseReleaseEvent(QMouseEvent *event) override;
@@ -1167,10 +1173,27 @@ void ComboPopup::Follow()
 	update();
 }
 
+QRect ComboPopup::ListRect() const { return rect().adjusted(1, 1, -1 - Track().width(), -1); }
+
+QImage ComboPopup::Picture() const
+{
+	QImage image(size(), QImage::Format_RGB32);
+	QPainter p(&image);
+	PaintAll(p);
+	return image;
+}
+
 void ComboPopup::paintEvent(QPaintEvent *)
 {
-	const Palette &c = Colors();
 	QPainter p(this);
+	PaintAll(p);
+	if(IsMoving(this))
+		ShowMoving(p, this, Picture());
+}
+
+void ComboPopup::PaintAll(QPainter &p) const
+{
+	const Palette &c = Colors();
 	p.setFont(m_combo.Font());
 	const GivenColors given = AskColors(m_combo.win, WM_CTLCOLORLISTBOX);
 	p.fillRect(rect(), given.back);
@@ -1317,7 +1340,10 @@ void ComboPopup::mouseReleaseEvent(QMouseEvent *event)
 void ComboPopup::wheelEvent(QWheelEvent *event)
 {
 	const int rows = event->angleDelta().y() / 40;
+	Glide glide(this, [this] { return Picture(); }, ListRect(), true);
+	const int was = top;
 	top = std::clamp(top - rows, 0, std::max(0, static_cast<int>(m_combo.rows.size()) - m_combo.PageRows()));
+	glide.Go(0, (top - was) * m_combo.RowHeight());
 	const int row = RowAt(event->position().toPoint());
 	if(row >= 0)
 		hot = row;

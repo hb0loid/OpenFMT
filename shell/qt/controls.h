@@ -13,6 +13,8 @@
 
 #include <commctrl.h>
 
+#include <QtCore/QPointer>
+
 namespace qs
 {
 
@@ -51,6 +53,34 @@ void DrawByOwner(const Win &win, QPainter &p, const QRect &rect, DRAWITEMSTRUCT 
 void SetScroll(Win &win, int bar, int high, int page, int pos);
 int ScrollBy(const Win &win, int bar, WPARAM wParam, int line, int page);   // новое место по WM_VSCROLL/WM_HSCROLL
 int WheelRows(Win &win, WPARAM wParam, int perNotch);
+
+// Плавная прокрутка: запоминает, что видно, а после сдвига картинка доезжает до нового места.
+// Только на колесо, клавиши и полосы прокрутки — пока идёт их InputScope.
+struct InputScope
+{
+	InputScope();
+	~InputScope();
+};
+class Glide
+{
+public:
+	Glide(Win &win, const QRect &part);
+	Glide(QWidget *target, const std::function<QImage()> &picture, const QRect &part, bool force);
+	// Точка p нового содержимого стояла в p * scale + (x, y)
+	void Go(double scaleX, double scaleY, double x, double y);
+	void Go(int x, int y) { Go(1, 1, x, y); }
+
+private:
+	QPointer<QWidget> widget;
+	QRect area;
+	QImage before;
+};
+QImage PictureOf(Win &win);
+bool IsMoving(const QWidget *widget);
+QRect MovingArea(const QWidget *widget);
+const QImage &MovingPicture(Win &win, bool changed);
+void ShowMoving(QPainter &p, const QWidget *widget, const QImage &now);  // поверх обычной картинки
+void StopMoving(const QWidget *widget);
 bool WheelMayChange(bool focused);   // вправе ли колесо менять значение, на которое наведена мышь
 
 void RegisterButtons();

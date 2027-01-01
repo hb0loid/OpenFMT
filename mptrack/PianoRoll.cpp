@@ -1620,6 +1620,13 @@ BOOL CPianoRollWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	}
 	const CRect canvas = Canvas();
 	const auto action = Wheel::Get(Wheel::Place::Keys, flags);
+#ifdef OPENFMT_QT
+	// Линейка едет вместе с нотами, клавиши — тоже
+	const bool sideways = action == Wheel::Action::Zoom || action == Wheel::Action::Horizontal;
+	const CRect moving(sideways ? canvas.left : 0, sideways ? ToolbarHeight() : canvas.top, canvas.right, canvas.bottom);
+	const double wasWidth = m_rowWidth, wasHeight = m_keyHeight, wasX = m_scrollX - canvas.left, wasY = m_scrollY - canvas.top;
+	QS_GlideFrom(m_hWnd, &moving);
+#endif
 	if(action == Wheel::Action::Zoom)
 	{
 		// Масштаб по времени вокруг курсора мыши.
@@ -1643,6 +1650,10 @@ BOOL CPianoRollWnd::OnMouseWheel(UINT flags, short delta, CPoint point)
 	}
 	UpdateScrollBars();
 	Invalidate(FALSE);
+#ifdef OPENFMT_QT
+	const double scaleX = wasWidth / m_rowWidth, scaleY = wasHeight / m_keyHeight;
+	QS_GlideTo(m_hWnd, scaleX, scaleY, (m_scrollX - canvas.left) * scaleX - wasX, (m_scrollY - canvas.top) * scaleY - wasY);
+#endif
 	return TRUE;
 }
 

@@ -30,7 +30,8 @@
 - The note menu copies the pitch curve of a note and pastes it to all selected notes.
 - Notes and points of graphs are pasted at the playhead, like segments. They used to go right after the selected ones. The playhead then moves past them by whole beats, so pressing Ctrl+V again repeats a phrase in time. With the playhead outside the open segment, they are pasted after the selected ones as before.
 - In the piano roll, S splits notes at the cursor, and [ and ] move their start and end to it, like with segments: selected notes, or all notes under the cursor if none of the selected ones is there. The pitch curve and volume changes stay in place. Slide is now Shift+L.
-- Scrolling and zoom of the timeline and the piano roll are smooth: a quick start and a soft stop. Notes, their values in the strip and segments glide to their new place in the same way when moved, changed or undone; new notes grow and deleted ones fade. It can be turned off in the options, page Mouse.
+- Smooth movement: scrolling and zoom start fast and stop softly in the timeline, the piano roll, patterns, samples, envelopes, the tree, lists and tables. Notes, their values in the strip and segments glide to their new place in the same way when moved, changed or undone; new notes grow and deleted ones fade. It can be turned off in the options, page Mouse.
+- Select Beat and Select Measure no longer crash when there is no pattern or its signature is not set.
 - Alt+wheel in the piano roll changes what the strip below shows for the selected notes: volume, pan, fine pitch, glide time, vibrato, or the selected points of a graph. Without a selection it changes the key height, as before.
 - Undo and redo keep the selection of notes and points.
 - Stretching a segment also stretches the pitch curves, slides and commands of its notes.

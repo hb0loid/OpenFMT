@@ -10,6 +10,7 @@
 #include "objects.h"
 #include "theme.h"
 #include "widgets.h"
+#include "controls.h"
 
 #include <QtGui/QInputMethodEvent>
 #include <QtGui/QKeyEvent>
@@ -19,6 +20,7 @@
 #include <QtGui/QWheelEvent>
 
 #include <algorithm>
+#include <optional>
 
 namespace qs
 {
@@ -297,6 +299,20 @@ void Area::paintEvent(QPaintEvent *event)
 	{
 		// Элемент рисует Qt; если программа перехватила WM_PAINT, у него появится своё полотно
 		QPainter p(this);
+		if(IsMoving(this) && !win->canvas.Valid())
+		{
+			const QImage picture = MovingPicture(*win, !win->update.isEmpty());
+			win->update = {};
+			if(!picture.isNull())
+			{
+				p.setClipRegion(QRegion(rect()) - MovingArea(this));
+				p.drawImage(0, 0, picture);
+				p.setClipping(false);
+				ShowMoving(p, this, picture);
+				win->painting = false;
+				return;
+			}
+		}
 		win->painter = &p;
 		win->update = {};
 		win->begun = false;
@@ -306,6 +322,8 @@ void Area::paintEvent(QPaintEvent *event)
 		win->painter = nullptr;
 		if(win->canvas.Valid())
 			ShowCanvas(p, win->canvas.Image(), exposed);
+		if(IsMoving(this))
+			ShowMoving(p, this, PictureOf(*win));
 		win->painting = false;
 		return;
 	}
@@ -329,7 +347,9 @@ void Area::paintEvent(QPaintEvent *event)
 	QPainter p(this);
 	if(win->canvas.Valid())
 	{
-		ShowCanvas(p, win->canvas.Image(), exposed);
+		ShowCanvas(p, win->canvas.Image(), exposed - MovingArea(this));
+		if(IsMoving(this))
+			ShowMoving(p, this, win->canvas.Image());
 	} else
 	{
 		p.fillRect(event->rect(), SysColor(COLOR_BTNFACE));
@@ -959,6 +979,9 @@ int WINAPI QS_ScrollWindowEx(HWND wnd, int dx, int dy, const RECT *rect, const R
 	const QRect source = (rect ? Q(*rect) : all) & bounds;
 	const QRect target = source.translated(dx, dy) & bounds;
 	const QRegion exposed = QRegion(source) - target;
+	// Дочерние окна переезжают сами и сразу: такую картинку плавно не сдвинуть
+	const bool children = std::any_of(win->children.begin(), win->children.end(), [&](const Win *child) { return child->Visible() && child->rect.intersects(bounds); });
+	Glide glide(children ? nullptr : win->area, [win] { return PictureOf(*win); }, source == bounds ? bounds : QRect(), false);
 	if(win->canvas.Valid() && !target.isEmpty())
 	{
 		const HDC dc = win->canvas.Begin();
@@ -973,6 +996,7 @@ int WINAPI QS_ScrollWindowEx(HWND wnd, int dx, int dy, const RECT *rect, const R
 	}
 	if(win->area)
 		Repaint(win->area, bounds);
+	glide.Go(-dx, -dy);
 	if(flags & SW_SCROLLCHILDREN)
 	{
 		const std::vector<Win *> children = win->children;
@@ -1059,7 +1083,10 @@ bool MouseEvent(Win *win, QWidget *widget, QMouseEvent *event, const std::functi
 	const bool press = type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick;
 	const QPoint screen = event->globalPosition().toPoint();
 	if(press)
+	{
 		LeaveMenuMode();
+		StopMoving(widget);  // щелчок — туда, где всё уже стоит
+	}
 	Win *target = win;
 	int hit = HTCLIENT;
 	if(g.capture)
@@ -1200,6 +1227,7 @@ bool WheelEvent(Win *win, QWheelEvent *event, const std::function<bool(QEvent *)
 		NativeCall call{target, event, target == win ? base : std::function<bool(QEvent *)>(), msg};
 		call.outer = currentCall;
 		currentCall = &call;
+		const InputScope scope;
 		Deliver(msg);
 		currentCall = call.outer;
 	}
@@ -1246,6 +1274,9 @@ bool KeyEvent(Win *win, QKeyEvent *event, const std::function<bool(QEvent *)> &b
 	msg.lParam = static_cast<LPARAM>(flags);
 	msg.time = static_cast<DWORD>(event->timestamp());
 	QS_GetCursorPos(&msg.pt);
+	std::optional<InputScope> scope;
+	if(press)
+		scope.emplace();
 	NativeCall call{target, event, target == win ? base : std::function<bool(QEvent *)>(), msg};
 	call.outer = currentCall;
 	currentCall = &call;

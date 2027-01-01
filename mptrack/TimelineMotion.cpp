@@ -23,8 +23,9 @@ OPENMPT_NAMESPACE_BEGIN
 
 using namespace TimelineDraw;
 
-// Всё едет одинаково: быстро трогается и плавно доезжает. За столько секунд остаётся пройти треть пути.
-static constexpr double ViewTime = 0.05, ItemTime = 0.035;
+// Какая доля пути осталась: быстрый старт и мягкая остановка, как у прокрутки во всей программе (shell/qt/motion.cpp).
+static double Left(double seconds) { return 0.72 * std::exp(-seconds / 0.016) + 0.28 * std::exp(-seconds / 0.045); }
+
 static constexpr size_t MaxMoving = 3000;
 
 
@@ -91,10 +92,9 @@ void CTimelineWnd::Glide(const std::function<void()> &change)
 	SetView(shown);
 	PlaceEffects();
 	if(!gliding)
-	{
 		m_viewExact = shown;
-		m_glideTime = std::chrono::steady_clock::now();
-	}
+	m_glideTime = std::chrono::steady_clock::now();
+	m_glideLeft = 1;
 	m_viewShown = shown;
 	m_viewGoal = goal;
 	m_gliding = true;
@@ -112,8 +112,8 @@ void CTimelineWnd::StepGlide()
 		m_gliding = false;
 		return;
 	}
-	const double part = 1.0 - std::exp(-std::min(Seconds(m_glideTime), 0.1) / ViewTime);
-	m_glideTime = std::chrono::steady_clock::now();
+	const double left = Left(Seconds(m_glideTime)), part = 1.0 - left / m_glideLeft;
+	m_glideLeft = left;
 	bool there = true;
 	const auto step = [&](double &now, double goal, double close)
 	{
@@ -161,7 +161,7 @@ void CTimelineWnd::FollowTo(int target)
 	m_followTime = std::chrono::steady_clock::now();
 	const int away = target - m_scrollX;
 	if(std::abs(away) > S(24) && IsSmooth())
-		target = m_scrollX + static_cast<int>(std::lround(away * (1.0 - std::exp(-passed / ViewTime))));
+		target = m_scrollX + static_cast<int>(std::lround(away * (1.0 - Left(passed))));
 	m_scrollX = target;
 	UpdateScrollBar();
 	if(m_gliding)
@@ -172,7 +172,7 @@ void CTimelineWnd::FollowTo(int target)
 ////////////////////////////////////////////////////////////////////////////////
 // Ноты и сегменты
 
-double CTimelineWnd::ItemsLeft() const { return m_moving ? std::exp(-Seconds(m_moveTime) / ItemTime) : 0.0; }
+double CTimelineWnd::ItemsLeft() const { return m_moving ? Left(Seconds(m_moveTime)) : 0.0; }
 
 
 int32 CTimelineWnd::Between(double from, int32 to, double left) { return static_cast<int32>(std::lround(to + (from - to) * left)); }

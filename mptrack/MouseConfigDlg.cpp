@@ -181,6 +181,7 @@ void Apply()
 {
 #ifdef OPENFMT_QT
 	QS_SetWheel(std::min<uint32>(TrackerSettings::Instance().wheelListLines, 100), TrackerSettings::Instance().wheelChangesValues);
+	QS_SetSmooth(TrackerSettings::Instance().smoothMotion);
 #endif
 }
 }  // namespace Wheel

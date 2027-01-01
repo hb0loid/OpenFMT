@@ -657,6 +657,7 @@ protected:
 	View m_viewGoal, m_viewShown, m_viewExact;  // куда едет, что на экране и то же без округления
 	bool m_gliding = false;
 	int m_glideDepth = 0;
+	double m_glideLeft = 1;
 	std::chrono::steady_clock::time_point m_glideTime, m_followTime, m_moveTime;
 	bool m_moving = false;
 	std::vector<ShownNote> m_noteFrom;          // откуда едут ноты открытой партии и сегменты, по их номерам

@@ -863,8 +863,29 @@ void CViewSample::SetZoom(int nZoom, SmpLength centeredSample)
 	if(nZoom > MAX_ZOOM)
 		return;
 
+#ifdef OPENFMT_QT
+	// Сколько отсчётов в точке и какой у левого края
+	const auto view = [this]
+	{
+		const CSoundFile &sndFile = GetDocument()->GetSoundFile();
+		const double length = (m_nSample > 0 && m_nSample <= sndFile.GetNumSamples()) ? sndFile.GetSample(m_nSample).nLength : 0;
+		const double step = m_nZoom > 0 ? std::exp2(m_nZoom - 1) : m_nZoom < 0 ? std::exp2(m_nZoom + 1) : length / std::max<double>(m_sizeTotal.cx, 1);
+		return std::pair{step, m_nZoom ? static_cast<double>(ScrollPosToSamplePos()) : 0.0};
+	};
+	const bool wave = GetDocument() && !IsOPLInstrument() && !IsFTEditorShown();
+	const auto was = wave ? view() : std::pair{0.0, 0.0};
+	if(was.first > 0)
+		QS_GlideFrom(m_hWnd, nullptr);
+#endif
 	UpdateScrollSize(nZoom, true, centeredSample);
 	InvalidateSample();
+#ifdef OPENFMT_QT
+	if(was.first > 0)
+	{
+		const auto now = view();
+		QS_GlideTo(m_hWnd, now.first / was.first, 1, (now.second - was.second) / was.first, 0);
+	}
+#endif
 }
 
 

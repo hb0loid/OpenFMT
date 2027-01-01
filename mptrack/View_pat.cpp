@@ -8239,6 +8239,8 @@ void CViewPattern::SetSelectionInstrument(const INSTRUMENTINDEX instr, bool setE
 void CViewPattern::SelectBeatOrMeasure(bool selectBeat)
 {
 	const ROWINDEX adjust = selectBeat ? GetRowsPerBeat() : GetRowsPerMeasure();
+	if(!adjust)
+		return;  // паттерна нет или его размер не задан
 
 	// Snap to start of beat / measure of upper-left corner of current selection
 	const ROWINDEX startRow = m_Selection.GetStartRow() - (m_Selection.GetStartRow() % adjust);

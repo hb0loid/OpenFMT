@@ -8,6 +8,7 @@
 #include "controls.h"
 
 #include <algorithm>
+#include <optional>
 #include <cmath>
 #include <limits>
 
@@ -117,6 +118,9 @@ void ScrollBar::Fire(int code)
 	const UINT message = m_bar == SB_VERT ? WM_VSCROLL : WM_HSCROLL;
 	const WPARAM wParam = MAKEWPARAM(code, static_cast<WORD>(pos));
 	const Depth depth;
+	std::optional<InputScope> scope;
+	if(code != SB_THUMBTRACK && code != SB_THUMBPOSITION)
+		scope.emplace();
 	if(ClassIs(win, WC_SCROLLBARW))
 		Send(win->parent, message, wParam, reinterpret_cast<LPARAM>(win->hwnd));
 	else

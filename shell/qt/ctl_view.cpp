@@ -1091,8 +1091,11 @@ private:
 		m_edit.Finish(true);
 		if(!Groups())
 			offset = (offset + RowHeight() / 2) / RowHeight() * RowHeight();
+		const int was = m_offset;
+		Glide glide(win, Rect().adjusted(0, HeaderHeight(), 0, 0));
 		m_offset = std::max(0, offset);
 		UpdateScroll();
+		glide.Go(0, m_offset - was);
 	}
 
 	void SetShift(int shift)
@@ -1946,8 +1949,11 @@ private:
 	void SetTop(int row)
 	{
 		m_edit.Finish(true);
+		const int was = m_top;
+		Glide glide(win, Rect());
 		m_top = row;
 		UpdateScroll();
+		glide.Go(0, (m_top - was) * RowHeight());
 	}
 
 	void Expose(Node *node)

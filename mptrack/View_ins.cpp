@@ -2411,10 +2411,17 @@ void CViewInstrument::EnvSetZoom(float newZoom)
 {
 	if(m_keys)
 		return m_zones.Zoom(newZoom > m_zoom ? 1 : -1);
+#ifdef OPENFMT_QT
+	const double was = m_zoom, left = m_nScrollPosX - SideMargin();
+	QS_GlideFrom(m_hWnd, nullptr);
+#endif
 	m_zoom = Clamp(newZoom, ENV_MIN_ZOOM, ENV_MAX_ZOOM);
 	InvalidateRect(NULL, FALSE);
 	UpdateScrollSize();
 	UpdateNcButtonState();
+#ifdef OPENFMT_QT
+	QS_GlideTo(m_hWnd, was / m_zoom, 1, (m_nScrollPosX - SideMargin()) * was / m_zoom - left, 0);
+#endif
 }
 
 

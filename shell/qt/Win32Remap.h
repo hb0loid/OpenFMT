@@ -196,6 +196,10 @@ UINT WINAPI QS_GetDpiForWindow(HWND wnd);
 int WINAPI QS_GetSystemMetrics(int index);
 // Колесо мыши: строк на щелчок (0 — как в системе); меняют ли числа и списки под мышью значение без щелчка по ним
 void WINAPI QS_SetWheel(UINT lines, bool changesValues);
+// Плавный переезд картинки: запомнить, что видно, изменить вид, сказать, где точка p стояла раньше (p * scale + сдвиг). ScrollWindow делает это сам
+void WINAPI QS_GlideFrom(HWND wnd, const RECT *rect);
+void WINAPI QS_GlideTo(HWND wnd, double scaleX, double scaleY, double x, double y);
+void WINAPI QS_SetSmooth(bool on);
 BOOL WINAPI QS_SystemParametersInfo(UINT action, UINT param, PVOID data, UINT flags);
 int WINAPI QS_GetDeviceCaps(HDC dc, int index);
 BOOL WINAPI QS_AdjustWindowRectEx(LPRECT rect, DWORD style, BOOL menu, DWORD exStyle);
