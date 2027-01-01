@@ -177,6 +177,8 @@ CViewPattern::~CViewPattern()
 void CViewPattern::OnInitialUpdate()
 {
 	CModScrollView::OnInitialUpdate();
+	if(CModDoc *doc = GetDocument())
+		doc->SetWorkInTimeline(false);
 	EnableToolTips();
 	// Осциллограф в шапке канала может быть включён с прошлого запуска, и тогда
 	// микшеру надо сказать об этом сразу, а не при первом переключении.

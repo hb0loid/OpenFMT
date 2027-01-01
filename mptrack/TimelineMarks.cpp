@@ -375,7 +375,7 @@ void CTimelineWnd::DrawLoop(CDC &dc, bool behind)
 	const COLORREF color = loop.on ? LoopOn : LoopOff;
 	if(behind)
 	{
-		dc.FillSolidRect(left, ruler.top, width, ruler.Height(), Mix(color, Panel, loop.on ? 32 : 18));
+		dc.FillSolidRect(left, ruler.top, width, ruler.Height(), Mix(color, RulerBack, loop.on ? 32 : 18));
 		dc.FillSolidRect(left, patterns.top, width, bottom - patterns.top, Mix(color, Back, loop.on ? 13 : 7));
 		return;
 	}

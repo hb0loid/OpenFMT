@@ -109,10 +109,17 @@ void BuiltinEffectPanel::Layout()
 {
 	const int margin = Px(12), cellW = Px(68), header = Px(20), cellH = Px(80), pad = Px(6), gap = Px(10);
 	const auto groups = m_view.EditorGroups();
-	int groupsWidth = 0;
+	// Группы, которым в одном ряду тесно, переходят на следующий.
+	std::vector<int> rowWidth(1, 0), rowOf;
 	for(const auto &g : groups)
-		groupsWidth += static_cast<int>(g.params.size()) * cellW + 2 * pad;
-	groupsWidth += gap * static_cast<int>(groups.size() - 1);
+	{
+		const int w = static_cast<int>(g.params.size()) * cellW + 2 * pad;
+		if(rowWidth.back() && rowWidth.back() + gap + w > Px(800))
+			rowWidth.push_back(0);
+		rowWidth.back() += (rowWidth.back() ? gap : 0) + w;
+		rowOf.push_back(static_cast<int>(rowWidth.size()) - 1);
+	}
+	const int groupsWidth = *std::max_element(rowWidth.begin(), rowWidth.end());
 	const int width = std::max(groupsWidth, Px(520)) + 2 * margin;
 	const int graphH = Px(190);
 
@@ -128,12 +135,20 @@ void BuiltinEffectPanel::Layout()
 	}
 	m_meterRect.SetRect(width - margin - meterW, margin, width - margin, margin + graphH);
 
-	const int top = main.bottom + gap;
-	int x = margin + (width - 2 * margin - groupsWidth) / 2;
+	const int rowH = header + cellH + pad;
+	int top = main.bottom + gap, row = -1, x = 0;
 	m_knobs.clear();
 	m_groups.clear();
-	for(const auto &g : groups)
+	for(size_t i = 0; i < groups.size(); i++)
 	{
+		const auto &g = groups[i];
+		if(rowOf[i] != row)
+		{
+			if(row >= 0)
+				top += rowH + gap;
+			row = rowOf[i];
+			x = margin + (width - 2 * margin - rowWidth[row]) / 2;
+		}
 		const int w = static_cast<int>(g.params.size()) * cellW + 2 * pad;
 		m_groups.push_back({mpt::ToCString(mpt::Charset::ASCII, g.name), CRect(x, top, x + w, top + header + cellH + pad)});
 		int cx = x + pad;
@@ -696,7 +711,7 @@ void BuiltinEffectPanel::DrawKnob(CDC &dc, void *graphics, const Knob &knob, boo
 		dc.FillSolidRect(button, ColorGraph);
 		dc.Draw3dRect(button, ColorAxis, ColorAxis);
 		dc.SetTextColor(ColorText);
-		button.DeflateRect(Px(4), 0, Px(4), 0);
+		button.DeflateRect(Px(1), 0, Px(1), 0);
 		dc.DrawText(ValueText(knob.param) + _T(" \u25be"), button, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 		return;
 	}

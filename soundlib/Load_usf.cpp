@@ -1201,22 +1201,20 @@ void SetReverbPlugin(SNDMIXPLUGIN &plugin, const ReverbShape &shape, double send
 	plugin.Info.gain = 10;
 	plugin.Info.szName = mpt::ToCharset(mpt::Charset::Windows1252, name);
 	plugin.Info.szLibraryName = "Room Reverb";
-	// Гребёнки схемы Freeverb: в среднем 31 мс на круг, обратная связь 0,7–0,98.
-	constexpr double loop = 0.0312;
-	const double feedback = std::clamp(std::pow(10.0, -3.0 * loop / shape.decay), 0.7, 0.98);
-	const double highLoss = std::pow(feedback, 1.0 / std::clamp(shape.decayHF, 0.1, 1.0) - 1.0);
-	// Энергия хвоста при Wet = 1: восемь гребёнок и четыре фазовых звена.
-	const double unitEnergy = 0.96 / (1.0 - feedback * feedback);
-	std::array<double, RoomReverb::kNumParameters> params{};
-	params[RoomReverb::kRoomSize] = (feedback - 0.7) / 0.28;
-	params[RoomReverb::kDamping] = (1.0 - highLoss) / (1.0 + highLoss) / 0.4;
-	params[RoomReverb::kWidth] = shape.width;
-	params[RoomReverb::kPreDelay] = (shape.delay - loop) / 0.2;
-	params[RoomReverb::kDry] = 1.0;
-	params[RoomReverb::kWet] = send * std::sqrt(shape.energy / unitEnergy);
+	ReverbCore::Settings s;
+	s.space = ReverbCore::Space::Room;
+	s.preDelay = std::max(shape.delay - 0.033, 0.0);  // столько у самого эффекта до первой десятой энергии
+	s.decay = std::clamp(shape.decay, 0.1, 30.0);
+	s.highDecay = std::clamp(shape.decayHF, 0.05, 1.0);
+	s.modulation = 0.1;
+	s.distance = 0.85;
+	s.width = shape.width;
+	s.wet = send * std::sqrt(shape.energy / RoomReverb::UnitEnergy(s.decay, s.highDecay));
+	const auto values = RoomReverb::Values(s);
 	std::array<float32le, 1 + RoomReverb::kNumParameters> data{};
-	for(size_t i = 0; i < params.size(); i++)
-		data[i + 1] = static_cast<float>(std::clamp(params[i], 0.0, 1.0));
+	memcpy(data.data(), &plugin.Info.dwPluginId2, 4);
+	for(size_t i = 0; i < values.size(); i++)
+		data[i + 1] = values[i];
 	plugin.pluginData.resize(sizeof(data));
 	memcpy(plugin.pluginData.data(), data.data(), sizeof(data));
 }

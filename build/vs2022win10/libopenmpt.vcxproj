@@ -1476,6 +1476,7 @@
     <ClInclude Include="..\..\soundlib\plugins\TempoEcho.h" />
     <ClInclude Include="..\..\soundlib\plugins\BuiltinEffect.h" />
     <ClInclude Include="..\..\soundlib\plugins\BuiltinEffects.h" />
+    <ClInclude Include="..\..\soundlib\plugins\ReverbCore.h" />
     <ClInclude Include="..\..\soundlib\plugins\LFOPlugin.h" />
     <ClInclude Include="..\..\soundlib\plugins\PlugInterface.h" />
     <ClInclude Include="..\..\soundlib\plugins\PluginManager.h" />
@@ -1848,6 +1849,7 @@
     <ClCompile Include="..\..\soundlib\plugins\TempoEcho.cpp" />
     <ClCompile Include="..\..\soundlib\plugins\BuiltinEffect.cpp" />
     <ClCompile Include="..\..\soundlib\plugins\BuiltinEffects.cpp" />
+    <ClCompile Include="..\..\soundlib\plugins\ReverbCore.cpp" />
     <ClCompile Include="..\..\soundlib\plugins\LFOPlugin.cpp" />
     <ClCompile Include="..\..\soundlib\plugins\PlugInterface.cpp" />
     <ClCompile Include="..\..\soundlib\plugins\PluginManager.cpp" />

@@ -43,7 +43,8 @@ public:
 	static SAMPLEINDEX LoadSample(CModDoc &doc, const mpt::PathString &path, CWnd *report);
 	// Вкладку закрыли: запись, предпрослушивание и нажатые клавиши отпускаются.
 	void TabHidden();
-	void TabShown();  // песню могли менять на других вкладках
+	void TabShown();
+	bool PlayFromCursor();  // песню могли менять на других вкладках
 	void EditCommand(UINT id);  // команды меню «Правка»
 	void ShowEditorTab(bool on);  // выбрали вкладку редактора или дорожек
 	// Песня изменилась: пересчитать длины кубиков (не сразу, чтобы не мешать вводу).
@@ -614,6 +615,7 @@ protected:
 	void DrawGraphLine(CDC &dc, const CRect &area, int from, int to, COLORREF back);
 	void ClickGraph(CPoint point, bool ctrl, bool shift);
 	Timeline::Part NewGraph(const Timeline::Target &target) const;
+	void DrawTicks(CDC &dc, const CRect &ruler, int x, int level) const;
 	void DrawTimeGrid(CDC &dc, const CRect &area, int bottom);
 	// Сэмплы
 	bool IsAudio() const { const auto *part = CurrentPart(); return part && part->IsAudio(); }
@@ -810,6 +812,8 @@ protected:
 	void AfterPaste(int32 length);           // стоящий плейхед встаёт за вставленным
 	void Preview(uint8 note, INSTRUMENTINDEX ins = 0);
 	void PreviewOff();
+	// Как нота дорожки открытого сегмента. volume: 0..100.
+	void AsOnTrack(struct PlayNoteParam &params, int volume) const;
 	void SetKeys(bool on);
 	int KeyNote(UINT key) const;
 	int KeyIndex(UINT key) const;  // какая по счёту клавиша пианино, -1 — не она

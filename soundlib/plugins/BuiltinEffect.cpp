@@ -75,8 +75,18 @@ bool BuiltinEffect::ReadChunk(mpt::const_byte_span data)
 	}
 	for(size_t i = count; i < m_param.size(); i++)
 		m_param[i] = m_info[i].defaultValue;
+	if(count < m_param.size())
+		Upgrade(m_param, count);
 	Update();
 	return true;
+}
+
+
+void BuiltinEffect::SetAll(const std::vector<float> &values)
+{
+	for(size_t i = 0; i < std::min(m_param.size(), values.size()); i++)
+		m_param[i] = std::clamp(values[i], 0.0f, 1.0f);
+	Update();
 }
 
 

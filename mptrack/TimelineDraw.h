@@ -19,6 +19,7 @@ OPENMPT_NAMESPACE_BEGIN
 
 namespace TimelineDraw
 {
+inline constexpr COLORREF RulerBack = RGB(47, 52, 62);
 inline constexpr COLORREF Back = RGB(22, 24, 28), Panel = RGB(32, 35, 41), Line = RGB(44, 48, 56), Bar = RGB(66, 71, 82), Text = RGB(214, 217, 224), Dim = RGB(136, 142, 154);
 inline constexpr COLORREF Button = RGB(46, 50, 59), ButtonHot = RGB(58, 63, 75), ButtonOn = RGB(66, 92, 138), Accent = RGB(240, 210, 110), White = RGB(255, 255, 255);
 inline constexpr double Beat = Timeline::TicksPerBeat;
@@ -35,6 +36,14 @@ inline void Frame(CDC &dc, const CRect &r, COLORREF color, int width = 1)
 	dc.FillSolidRect(r.left, r.bottom - width, r.Width(), width, color);
 	dc.FillSolidRect(r.left, r.top, width, r.Height(), color);
 	dc.FillSolidRect(r.right - width, r.top, width, r.Height(), color);
+}
+
+// Линейка: полоса светлее окружения, с чёткими краями.
+inline void DrawRulerBack(CDC &dc, const CRect &r)
+{
+	dc.FillSolidRect(r, RulerBack);
+	dc.FillSolidRect(r.left, r.top, r.Width(), 1, Back);
+	dc.FillSolidRect(r.left, r.bottom - 1, r.Width(), 1, RGB(82, 88, 101));
 }
 
 // Ровное затемнение поверх нарисованного.

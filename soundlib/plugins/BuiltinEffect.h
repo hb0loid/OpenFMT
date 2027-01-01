@@ -54,6 +54,10 @@ protected:
 	virtual CString Display(PlugParamIndex param);
 #endif
 
+	// Файл старой версии: stored значений прочитано, остальные — по умолчанию.
+	virtual void Upgrade(std::vector<float> &, size_t) const { }
+	void SetAll(const std::vector<float> &values);
+
 	float Param(PlugParamIndex index) const { return m_param[index]; }
 	uint32 SampleRate() const { return m_sampleRate; }
 

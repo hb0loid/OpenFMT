@@ -1178,6 +1178,7 @@ CHANNELINDEX CModDoc::PlayNote(PlayNoteParam &params, NoteToChannelMap *noteChan
 		}
 		chn.nFadeOutVol = 0x10000;
 		chn.isPreviewNote = true;
+		chn.timelineTrack = params.m_track;
 		if(params.m_currentChannel != CHANNELINDEX_INVALID)
 			chn.nMasterChn = params.m_currentChannel + 1;
 		else
@@ -1205,7 +1206,7 @@ CHANNELINDEX CModDoc::PlayNote(PlayNoteParam &params, NoteToChannelMap *noteChan
 		}
 
 		// Handle extra-loud flag
-		chn.dwFlags.set(CHN_EXTRALOUD, !(TrackerSettings::Instance().patternSetup & PatternSetup::NoLoudSamplePreview) && params.m_sample);
+		chn.dwFlags.set(CHN_EXTRALOUD, !(TrackerSettings::Instance().patternSetup & PatternSetup::NoLoudSamplePreview) && params.m_sample && !params.m_track);
 
 		// Handle custom start position
 		if(params.m_sampleOffset > 0 && chn.pModSample)
@@ -2264,6 +2265,8 @@ void CModDoc::OnPlayerPlay()
 			OnPlayerPause();
 			return;
 		}
+		if(PlayFromTimeline())
+			return;
 
 		CriticalSection cs;
 
@@ -2641,8 +2644,22 @@ void CModDoc::GetEditPosition(ROWINDEX &row, PATTERNINDEX &pat, ORDERINDEX &ord)
 // Playback
 
 
+// Место в паттерне там, где его не видно, с курсором таймлайна не связано.
+bool CModDoc::PlayFromTimeline()
+{
+	if(!m_timelineWnd || !m_timelineWnd->m_hWnd || !(m_workInTimeline || m_SndFile.m_timeline.song.free) || GetChildFrame()->IsPatternView() || m_startingInTimeline)
+		return false;
+	m_startingInTimeline = true;
+	const bool played = m_timelineWnd->PlayFromCursor();
+	m_startingInTimeline = false;
+	return played;
+}
+
+
 void CModDoc::OnPatternRestart(bool loop)
 {
+	if(PlayFromTimeline())
+		return;
 	CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
 	CChildFrame *pChildFrm = GetChildFrame();
 
@@ -2699,6 +2716,8 @@ void CModDoc::OnPatternRestart(bool loop)
 
 void CModDoc::OnPatternPlay()
 {
+	if(PlayFromTimeline())
+		return;
 	CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
 	CChildFrame *pChildFrm = GetChildFrame();
 
@@ -2750,6 +2769,8 @@ void CModDoc::OnPatternPlay()
 
 void CModDoc::OnPatternPlayNoLoop()
 {
+	if(PlayFromTimeline())
+		return;
 	CMainFrame *pMainFrm = CMainFrame::GetMainFrame();
 	CChildFrame *pChildFrm = GetChildFrame();
 

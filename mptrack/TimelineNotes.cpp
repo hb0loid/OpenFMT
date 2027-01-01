@@ -2593,8 +2593,7 @@ void CTimelineWnd::KeyDown(int id, uint8 note, int volume, INSTRUMENTINDEX instr
 		params.Instrument(key.instrument);
 	else
 		params.Sample(static_cast<SAMPLEINDEX>(key.instrument));
-	if(volume >= 0)
-		params.Volume(volume);
+	AsOnTrack(params, key.volume);
 	key.channel = m_doc.PlayNote(params);
 	key.beat = key.last = m_keys ? PressBeat() : -1;
 	if(m_keys && key.beat < 0 && CountIn() < 0 && m_drag == Drag::None)

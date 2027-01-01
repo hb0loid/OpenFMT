@@ -13,6 +13,7 @@
 #include "openmpt/all/BuildSettings.hpp"
 
 #include "BuiltinEffect.h"
+#include "ReverbCore.h"
 
 #include <array>
 
@@ -70,42 +71,45 @@ protected:
 class RoomReverb final : public BuiltinEffect
 {
 public:
-	enum Parameters { kRoomSize, kDamping, kWidth, kPreDelay, kLowCut, kDry, kWet, kNumParameters };
+	// Первые семь — в том же порядке, что у прежнего эффекта: на них ссылаются макросы и графы.
+	enum Parameters { kSize, kDamping, kWidth, kPreDelay, kLowCut, kDry, kWet, kSpace, kDecay, kLowDecay, kHighFreq, kDistance, kDiffusion, kModulation, kHighCut, kDucking, kNumParameters };
 	static constexpr uint32 PluginID = MagicLE("OFRV");
 	static IMixPlugin *Create(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
 	RoomReverb(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN &mixStruct);
+
+	// Значения ручек 0..1 для этих настроек.
+	static std::vector<float> Values(const ReverbCore::Settings &settings);
+	// Энергия отклика обоих ушей на единичный импульс в одном канале при Wet = 0 дБ.
+	static double UnitEnergy(double decay, double highDecay);
+
+	int32 GetNumPrograms() const override;
+	int32 GetCurrentProgram() override;
+	void SetCurrentProgram(int32 program) override;
 #ifdef MODPLUG_TRACKER
 	CString GetDefaultEffectName() override { return _T("Room Reverb"); }
+	CString GetCurrentProgramName() override { return GetProgramName(GetCurrentProgram()); }
+	CString GetProgramName(int32 program) override;
 #endif
 protected:
 	void Update() override;
 	void Reset() override;
+	void Upgrade(std::vector<float> &values, size_t stored) const override;
 	void ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames) override;
 #ifdef MODPLUG_TRACKER
 	CString Display(PlugParamIndex param) override;
 public:
 	std::vector<EditorGroup> EditorGroups() const override;
 	void FillGraph(GraphData &graph) const override;
+	int ParamSteps(PlugParamIndex param) const override { return param == kSpace ? static_cast<int>(ReverbCore::Space::Count) - 1 : 0; }
+	const std::vector<ParamChoice> *ParamChoices(PlugParamIndex param) const override;
+	bool IsBipolar(PlugParamIndex param) const override { return param == kLowDecay; }
 protected:
 #endif
-	struct Comb
-	{
-		std::vector<float> buffer;
-		size_t pos = 0;
-		float store = 0;
-	};
-	struct Allpass
-	{
-		std::vector<float> buffer;
-		size_t pos = 0;
-	};
-	std::array<std::array<Comb, 8>, 2> m_combs;
-	std::array<std::array<Allpass, 4>, 2> m_allpasses;
-	std::vector<float> m_preDelay;
-	size_t m_preDelayPos = 0, m_preDelayLength = 0;
-	std::array<float, 2> m_lowCutState{};
-	float m_feedback = 0, m_damp = 0, m_wet1 = 0, m_wet2 = 0, m_dry = 0, m_lowCut = 0;
-	uint32 m_builtRate = 0;
+	ReverbCore::Settings Settings() const;
+	bool IsPreset(int32 program) const;
+
+	ReverbCore m_core;
+	int32 m_program = 0;
 };
 
 

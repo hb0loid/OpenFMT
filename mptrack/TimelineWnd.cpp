@@ -112,6 +112,7 @@ void CTimelineWnd::TabHidden()
 void CTimelineWnd::TabShown()
 {
 	m_tabState = -1;  // окно песни могло смениться
+	m_doc.SetWorkInTimeline(true);
 	UpdateTab();
 	CMainFrame::GetMainFrame()->GetTreeBar().PostMessage(WM_MOD_FOLLOWTIMELINE);
 	if(m_rebuildIn > 0 && m_drag == Drag::None)
@@ -1603,6 +1604,7 @@ void CTimelineWnd::Preview(uint8 note, INSTRUMENTINDEX ins)
 	if(note == m_heardNote && (!ins || ins == m_heardInstr))
 		return;
 	PreviewOff();
+	const bool held = !ins && m_drag != Drag::Keys && CurrentPart();
 	if(!ins && m_drag == Drag::Keys)
 		ins = PenInstrument();
 	else if(const auto *part = CurrentPart(); !ins && part && m_drag != Drag::Palette)
@@ -1612,11 +1614,20 @@ void CTimelineWnd::Preview(uint8 note, INSTRUMENTINDEX ins)
 	m_heardNote = note;
 	m_heardInstr = ins;
 	PlayNoteParam params{note};
+	AsOnTrack(params, held && note == m_dragNote.note ? m_dragNote.volume : m_newVolume);
 	if(m_doc.GetNumInstruments())
 		params.Instrument(ins);
 	else
 		params.Sample(static_cast<SAMPLEINDEX>(ins));
 	m_heardChannel = m_doc.PlayNote(params);
+}
+
+
+void CTimelineWnd::AsOnTrack(PlayNoteParam &params, int volume) const
+{
+	params.Volume(std::clamp(volume, 1, 100) * 256 / 100);
+	if(m_current >= 0 && m_current < static_cast<int>(Data().clips.size()))
+		params.TimelineTrack(static_cast<uint16>(Data().clips[m_current].track + 1));
 }
 
 
@@ -1791,6 +1802,20 @@ void CTimelineWnd::TogglePlay()
 	if(!playing)
 		m_doc.OnPlayerPlay();
 	Redraw();
+}
+
+
+// Начинает с курсора, даже если песня уже играет: так просят из других вкладок.
+bool CTimelineWnd::PlayFromCursor()
+{
+	if(m_rows.empty() || m_recording)
+		return false;
+	if(CMainFrame::GetMainFrame()->GetModPlaying() == &m_doc && !m_doc.GetSoundFile().m_PlayState.m_flags[SONG_PAUSED])
+		m_doc.OnPlayerPause();
+	SeekTo(m_playFrom, true);
+	m_doc.OnPlayerPlay();
+	Redraw();
+	return true;
 }
 
 
@@ -2198,7 +2223,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 	const auto &data = Data();
 	const CRect ruler = Ruler(), patterns = PatternTrack(), tracks = Tracks();
 	const double barBeats = BeatsPerBar();
-	dc.FillSolidRect(ruler, Panel);
+	DrawRulerBack(dc, ruler);
 	DrawLoop(dc, true);
 
 	const double from = XBeat(ruler.left) - barBeats, to = XBeat(ruler.right) + 1;
@@ -2249,14 +2274,19 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 		{
 			const int x = BeatX(mark.beat);
 			if(barBeats * m_pxPerBeat >= 4)
-				dc.FillSolidRect(x, ruler.top + S(12), 1, tracks.bottom - ruler.top - S(12), Bar);
+			{
+				dc.FillSolidRect(x, ruler.bottom, 1, tracks.bottom - ruler.bottom, Bar);
+				DrawTicks(dc, ruler, x, 0);
+			}
 			if(x - lastLabel >= S(34))
 			{
 				CString text;
 				text.Format(_T("%d"), mark.number);
-				DrawText(dc, text, CRect(x + 3, ruler.top, x + S(40), ruler.bottom), Dim);
+				DrawText(dc, text, CRect(x + S(4), ruler.top, x + S(44), ruler.bottom - S(4)), Text);
 				lastLabel = x;
 			}
+			for(int beat = 1; m_pxPerBeat >= S(5) && beat < barBeats && mark.beat + beat < (&mark == &bars.back() ? 1e18 : (&mark)[1].beat) - 1e-6; beat++)
+				DrawTicks(dc, ruler, BeatX(mark.beat + beat), 1);
 			// Крупно подписаны и доли.
 			const double next = &mark == &bars.back() ? 1e18 : (&mark)[1].beat;
 			for(int beat = 1; m_pxPerBeat >= S(60) && beat < barBeats && mark.beat + beat < next - 1e-6; beat++)
@@ -2264,8 +2294,7 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 				CString text;
 				text.Format(_T("%d.%d"), mark.number, beat + 1);
 				const int at = BeatX(mark.beat + beat);
-				dc.FillSolidRect(at, ruler.top + S(16), 1, ruler.bottom - ruler.top - S(16), Bar);
-				DrawText(dc, text, CRect(at + 3, ruler.top, at + S(50), ruler.bottom), RGB(100, 106, 118));
+				DrawText(dc, text, CRect(at + S(4), ruler.top, at + S(50), ruler.bottom - S(4)), Dim);
 			}
 		}
 		// Кубики паттернов.
@@ -2533,6 +2562,14 @@ void CTimelineWnd::DrawTracks(CDC &dc)
 }
 
 
+// Деления растут от нижнего края линейки: такт, доля, шаг сетки.
+void CTimelineWnd::DrawTicks(CDC &dc, const CRect &ruler, int x, int level) const
+{
+	const int height = level == 0 ? ruler.Height() : S(level == 1 ? 7 : 4);
+	dc.FillSolidRect(x, ruler.bottom - height, 1, height, level == 0 ? RGB(150, 157, 171) : level == 1 ? RGB(118, 125, 139) : RGB(82, 88, 101));
+}
+
+
 // Сетка редактора: шаг, доли, такты и конец партии.
 void CTimelineWnd::DrawTimeGrid(CDC &dc, const CRect &area, int bottom)
 {
@@ -2540,26 +2577,42 @@ void CTimelineWnd::DrawTimeGrid(CDC &dc, const CRect &area, int bottom)
 	const int end = NoteX(IsAudio() ? Data().clips[m_current].length : CurrentPart()->length);
 	const double from = std::max(0.0, XNote(area.left)), to = XNote(area.right);
 	const double barTicks = BeatsPerBar() * Beat;
+	DrawRulerBack(dc, ruler);
 	const int32 step = m_snap == 0 ? std::max(int32(1), Timeline::TicksPerBeat / static_cast<int32>(std::max(m_doc.GetSoundFile().m_nDefaultRowsPerBeat, ROWINDEX(1)))) : (m_snap == 1 ? Timeline::TicksPerBeat : m_snap);
 	if(step / Beat * m_notePxPerBeat >= S(5))
 		for(double t = std::floor(from / step) * step; t <= to; t += step)
+		{
 			dc.FillSolidRect(NoteX(t), area.top, 1, area.Height(), Line);
+			DrawTicks(dc, ruler, NoteX(t), 2);
+		}
 	if(m_notePxPerBeat >= S(5))
 		for(double t = std::floor(from / Beat) * Beat; t <= to; t += Beat)
+		{
 			dc.FillSolidRect(NoteX(t), area.top, 1, area.Height(), RGB(56, 61, 71));
+			DrawTicks(dc, ruler, NoteX(t), 1);
+		}
 	// Номера тактов — как на линейке песни.
 	int lastLabel = -10000;
 	const double origin = PassStart(ShownPass());
 	for(const auto &mark : SongBars((origin + from - barTicks) / Beat, (origin + to) / Beat))
 	{
 		const int x = NoteX(mark.beat * Beat - origin);
-		dc.FillSolidRect(x, ruler.top, 1, bottom - ruler.top, Bar);
+		dc.FillSolidRect(x, ruler.bottom, 1, bottom - ruler.bottom, Bar);
+		DrawTicks(dc, ruler, x, 0);
 		if(x - lastLabel >= S(34))
 		{
 			CString text;
 			text.Format(_T("%d"), mark.number);
-			DrawText(dc, text, CRect(x + 3, ruler.top, x + S(40), ruler.bottom), Dim);
+			DrawText(dc, text, CRect(x + S(4), ruler.top, x + S(44), ruler.bottom - S(4)), Text);
 			lastLabel = x;
+		}
+		// Крупно подписаны и доли.
+		for(int beat = 1; m_notePxPerBeat >= S(60) && beat < BeatsPerBar(); beat++)
+		{
+			CString text;
+			text.Format(_T("%d.%d"), mark.number, beat + 1);
+			const int at = NoteX((mark.beat + beat) * Beat - origin);
+			DrawText(dc, text, CRect(at + S(4), ruler.top, at + S(50), ruler.bottom - S(4)), Dim);
 		}
 	}
 	Shade(dc, CRect(std::max<int>(end, area.left), area.top, area.right, bottom), 120);

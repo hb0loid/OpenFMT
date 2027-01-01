@@ -4,11 +4,15 @@
 
 ## Unreleased
 
+- Room Reverb has a new sound: early reflections of a room and a dense tail without metallic ringing. Room, studio, hall, church and plate, separate decay of lows, mids and highs, distance, diffusion, modulation, ducking and 15 presets. Songs made with the old one keep its decay time and about the same loudness.
 - Random for OFM8 adds new keyboard and percussion voices.
 - Furnace import preserves steps in long YM2612 CH3 volume macros when the envelope can represent them.
 
 ### Timeline
 
+- Notes you hear while editing in the piano roll have the volume of the note and the volume, panning and effects of its track. They used to sound at full volume.
+- When you last worked in the timeline, playback started from the Samples, Instruments or General tab begins at the timeline cursor, not at the place left in the pattern editor.
+- The ruler is a separate lighter strip with beat and grid marks and brighter bar numbers, over the tracks and in the piano roll.
 - Faster piano roll rendering during smooth scrolling.
 
 - A new song grows with its segments: while its patterns are empty, a recording longer than the song makes the song longer, and the empty pattern leaves the track area. Del removes an empty last pattern too, and “Song without Patterns” in the pattern menu does the same. The empty pattern track comes back with the button at the right end of the toolbar.

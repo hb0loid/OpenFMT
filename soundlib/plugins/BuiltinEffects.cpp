@@ -206,28 +206,87 @@ CString Equalizer::Display(PlugParamIndex param)
 
 
 //////////////////////////////////////////////////////////////////////////
-// Room Reverb (схема Freeverb)
+// Room Reverb: звук — в ReverbCore
 
 namespace
 {
 const BuiltinEffect::ParamInfo ReverbParams[] =
 {
-	{"Room Size", "%", 0.6f},
-	{"Damping", "%", 0.5f},
+	{"Size", "%", 0.5f},
+	{"Damping", "%", 0.25f},
 	{"Width", "%", 1.0f},
-	{"Pre-Delay", "ms", 0.1f},   // 20 мс
+	{"Pre-Delay", "ms", 0.1f},
 	{"Low Cut", "Hz", 0.354f},   // 80 Гц
-	{"Dry", "%", 1.0f},
-	{"Wet", "%", 0.3f},
+	{"Dry", "dB", 1.0f},
+	{"Wet", "dB", 0.35f},        // -6 дБ
+	{"Space", "", 0.5f},
+	{"Decay", "s", 0.507f},      // 1,8 с
+	{"Low Decay", "x", 0.55f},
+	{"High Freq", "Hz", 0.66f},  // 5 кГц
+	{"Distance", "%", 0.75f},
+	{"Diffusion", "%", 1.0f},
+	{"Modulation", "%", 0.25f},
+	{"High Cut", "Hz", 1.0f},
+	{"Ducking", "%", 0.0f},
 };
 static_assert(std::size(ReverbParams) == RoomReverb::kNumParameters);
 
-constexpr int CombTuning[8] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
-constexpr int AllpassTuning[4] = {556, 441, 341, 225};
-constexpr int StereoSpread = 23;
-constexpr float FixedGain = 0.015f, ScaleWet = 3.0f, ScaleDamp = 0.4f, ScaleRoom = 0.28f, OffsetRoom = 0.7f;
-constexpr double MaxPreDelayMs = 200.0;
-double ReverbLowCut(float v) { return BuiltinEffect::Exponential(v, 20.0, 1000.0); }
+struct Range
+{
+	double from, to;
+	double At(float v) const { return BuiltinEffect::Exponential(v, from, to); }
+	float Of(double x) const { return static_cast<float>(std::clamp(std::log(std::max(x, 1e-9) / from) / std::log(to / from), 0.0, 1.0)); }
+};
+constexpr Range ReverbSize{0.4, 2.5}, ReverbDecay{0.1, 30.0}, ReverbLows{0.25, 4.0}, ReverbHighs{1.0, 0.05}, ReverbHighFreq{500.0, 16000.0}, ReverbLowCut{20.0, 1000.0}, ReverbHighCut{1000.0, 20000.0};
+constexpr double MaxReverbDelay = 0.2, MaxReverbWet = 4.0;
+
+struct ReverbPreset
+{
+	const char *name;
+	ReverbCore::Space space;
+	double size, preDelay, decay, lowDecay, highDecay, highFreq, diffusion, modulation, distance, lowCut, highCut, width, ducking, wet;
+};
+using ReverbSpace = ReverbCore::Space;
+const ReverbPreset ReverbPresets[] =
+{
+	{"Hall", ReverbSpace::Hall, 1.0, 0.02, 1.8, 1.15, 0.47, 5000, 1, 0.25, 0.75, 80, 0, 1, 0, 0.5},
+	{"Small Room", ReverbSpace::Room, 0.7, 0.002, 0.45, 0.9, 0.6, 6000, 1, 0.1, 0.45, 100, 0, 0.9, 0, 0.45},
+	{"Drum Room", ReverbSpace::Room, 1.3, 0.005, 0.7, 0.8, 0.7, 7000, 1, 0.05, 0.5, 120, 0, 1, 0, 0.5},
+	{"Studio", ReverbSpace::Chamber, 0.8, 0.008, 0.9, 0.9, 0.55, 6000, 1, 0.15, 0.6, 120, 0, 1, 0, 0.4},
+	{"Chamber", ReverbSpace::Chamber, 1.2, 0.015, 1.4, 1.0, 0.5, 5500, 1, 0.2, 0.7, 90, 0, 1, 0, 0.45},
+	{"Bright Hall", ReverbSpace::Hall, 0.9, 0.025, 2.2, 0.9, 0.75, 8000, 1, 0.3, 0.8, 150, 0, 1, 0, 0.4},
+	{"Concert Hall", ReverbSpace::Hall, 1.3, 0.03, 2.6, 1.3, 0.42, 4000, 1, 0.3, 0.75, 60, 12000, 1, 0, 0.5},
+	{"Warm Hall", ReverbSpace::Hall, 1.1, 0.02, 3.0, 1.4, 0.3, 2500, 1, 0.35, 0.85, 70, 6000, 1, 0, 0.5},
+	{"Cathedral", ReverbSpace::Cathedral, 1.4, 0.045, 6.5, 1.3, 0.35, 3500, 1, 0.3, 0.85, 80, 9000, 1, 0, 0.45},
+	{"Short Plate", ReverbSpace::Plate, 0.8, 0, 0.8, 0.7, 0.8, 8000, 1, 0.2, 1, 200, 0, 1, 0, 0.4},
+	{"Vocal Plate", ReverbSpace::Plate, 1.1, 0.035, 1.8, 0.7, 0.65, 7000, 1, 0.3, 1, 250, 0, 1, 0.3, 0.4},
+	{"Long Plate", ReverbSpace::Plate, 1.5, 0.01, 3.8, 0.8, 0.6, 6000, 1, 0.35, 1, 180, 0, 1, 0, 0.4},
+	{"Ambience", ReverbSpace::Room, 1.6, 0, 0.35, 1.0, 0.7, 7000, 0.8, 0, 0.15, 100, 0, 1, 0, 0.7},
+	{"Slap Echoes", ReverbSpace::Hall, 2.2, 0.06, 1.5, 1.0, 0.5, 5000, 0.1, 0.1, 0.6, 150, 8000, 1, 0, 0.45},
+	{"Endless Space", ReverbSpace::Cathedral, 2.5, 0.06, 25, 1.0, 0.5, 5000, 1, 0.8, 1, 150, 9000, 1, 0.5, 0.4},
+};
+
+ReverbCore::Settings ToSettings(const ReverbPreset &p)
+{
+	ReverbCore::Settings s;
+	s.space = p.space;
+	s.size = p.size;
+	s.preDelay = p.preDelay;
+	s.decay = p.decay;
+	s.lowDecay = p.lowDecay;
+	s.highDecay = p.highDecay;
+	s.highFreq = p.highFreq;
+	s.diffusion = p.diffusion;
+	s.modulation = p.modulation;
+	s.distance = p.distance;
+	s.lowCut = p.lowCut;
+	s.highCut = p.highCut;
+	s.width = p.width;
+	s.ducking = p.ducking;
+	s.dry = 1.0;
+	s.wet = p.wet;
+	return s;
+}
 }
 
 
@@ -245,98 +304,190 @@ RoomReverb::RoomReverb(VSTPluginLib &factory, CSoundFile &sndFile, SNDMIXPLUGIN 
 }
 
 
+ReverbCore::Settings RoomReverb::Settings() const
+{
+	ReverbCore::Settings s;
+	s.space = static_cast<ReverbCore::Space>(mpt::saturate_round<int>(Param(kSpace) * (static_cast<int>(ReverbCore::Space::Count) - 1)));
+	s.size = ReverbSize.At(Param(kSize));
+	s.preDelay = Linear(Param(kPreDelay), 0.0, MaxReverbDelay);
+	s.decay = ReverbDecay.At(Param(kDecay));
+	s.lowDecay = ReverbLows.At(Param(kLowDecay));
+	s.highDecay = ReverbHighs.At(Param(kDamping));
+	s.highFreq = ReverbHighFreq.At(Param(kHighFreq));
+	s.diffusion = Param(kDiffusion);
+	s.modulation = Param(kModulation);
+	s.distance = Param(kDistance);
+	s.lowCut = Param(kLowCut) > 0.0f ? ReverbLowCut.At(Param(kLowCut)) : 0.0;
+	s.highCut = Param(kHighCut) < 1.0f ? ReverbHighCut.At(Param(kHighCut)) : 0.0;
+	s.width = Param(kWidth);
+	s.ducking = Param(kDucking);
+	s.dry = Param(kDry);
+	s.wet = Param(kWet) * Param(kWet) * MaxReverbWet;
+	return s;
+}
+
+
+std::vector<float> RoomReverb::Values(const ReverbCore::Settings &s)
+{
+	const auto unit = [](double v) { return static_cast<float>(std::clamp(v, 0.0, 1.0)); };
+	std::vector<float> v(kNumParameters);
+	v[kSpace] = static_cast<int>(s.space) / static_cast<float>(static_cast<int>(ReverbCore::Space::Count) - 1);
+	v[kSize] = ReverbSize.Of(s.size);
+	v[kPreDelay] = unit(s.preDelay / MaxReverbDelay);
+	v[kDecay] = ReverbDecay.Of(s.decay);
+	v[kLowDecay] = ReverbLows.Of(s.lowDecay);
+	v[kDamping] = ReverbHighs.Of(s.highDecay);
+	v[kHighFreq] = ReverbHighFreq.Of(s.highFreq);
+	v[kDiffusion] = unit(s.diffusion);
+	v[kModulation] = unit(s.modulation);
+	v[kDistance] = unit(s.distance);
+	v[kLowCut] = s.lowCut > 0 ? ReverbLowCut.Of(s.lowCut) : 0.0f;
+	v[kHighCut] = s.highCut > 0 ? ReverbHighCut.Of(s.highCut) : 1.0f;
+	v[kWidth] = unit(s.width);
+	v[kDucking] = unit(s.ducking);
+	v[kDry] = unit(s.dry);
+	v[kWet] = unit(std::sqrt(std::max(s.wet, 0.0) / MaxReverbWet));
+	return v;
+}
+
+
+// Приближение замеров ReverbCore, ошибка до 0,6 дБ.
+double RoomReverb::UnitEnergy(double decay, double highDecay)
+{
+	const double d = std::log(std::clamp(decay, 0.1, 30.0)), h = std::log(std::clamp(highDecay, 0.05, 1.0));
+	return std::exp(-0.44 + 0.1 * d + 0.24 * h + 0.08 * d * h);
+}
+
+
+// До версии 2.2 здесь была схема Freeverb: Room Size, Damping, Width, Pre-Delay, Low Cut, Dry, Wet.
+void RoomReverb::Upgrade(std::vector<float> &values, size_t stored) const
+{
+	if(stored < 7 || stored > 7)
+		return;
+	constexpr double loop = 0.0312;  // с, в среднем на круг гребёнки
+	const double feedback = values[kSize] * 0.28 + 0.7, damp = values[kDamping] * 0.4;
+	const double highLoss = feedback * (1.0 - damp) / (1.0 + damp);
+	ReverbCore::Settings s;
+	s.space = ReverbCore::Space::Room;
+	s.size = 1.0;
+	s.preDelay = values[kPreDelay] * 0.2;
+	s.decay = -3.0 * loop / std::log10(feedback);
+	s.lowDecay = 1.0;
+	s.highDecay = std::log10(feedback) / std::log10(highLoss);
+	s.highFreq = 6000.0;
+	s.modulation = 0.15;
+	s.distance = 0.85;
+	s.lowCut = values[kLowCut] > 0.0f ? ReverbLowCut.At(values[kLowCut]) : 0.0;
+	s.width = values[kWidth];
+	s.dry = values[kDry];
+	// Энергия восьми гребёнок и четырёх фазовых звеньев. Общее для обоих каналов прежний эффект складывал в моно и
+	// отзывался громче, разное — нет; поправка посередине.
+	double combs = 0;
+	constexpr int points = 32;
+	for(int i = 0; i < points; i++)
+	{
+		const double w = 2.0 * Pi * 100.0 * std::pow(80.0, (i + 0.5) / points) / 44100.0;
+		const double gain = feedback * feedback * (1.0 - damp) * (1.0 - damp) / (1.0 - 2.0 * damp * std::cos(w) + damp * damp);
+		combs += 1.0 / (1.0 - gain) / points;
+	}
+	s.wet = values[kWet] * 1.2 * std::sqrt(0.96 * combs / UnitEnergy(s.decay, std::sqrt(s.highDecay)));
+	values = Values(s);
+}
+
+
+int32 RoomReverb::GetNumPrograms() const
+{
+	return static_cast<int32>(std::size(ReverbPresets));
+}
+
+
+bool RoomReverb::IsPreset(int32 program) const
+{
+	const auto values = Values(ToSettings(ReverbPresets[program]));
+	for(PlugParamIndex p = 0; p < kNumParameters; p++)
+		if(p != kDry && std::abs(values[p] - Param(p)) >= 1e-3f)
+			return false;
+	return true;
+}
+
+
+// Настройки могли прийти из файла, а не из списка.
+int32 RoomReverb::GetCurrentProgram()
+{
+	for(int32 i = 0; i < GetNumPrograms(); i++)
+		if(IsPreset(i))
+			m_program = i;
+	return m_program;
+}
+
+
+void RoomReverb::SetCurrentProgram(int32 program)
+{
+	if(program < 0 || program >= GetNumPrograms())
+		return;
+	m_program = program;
+	// На отдельной шине прямой звук выключен, и пресет его не возвращает.
+	auto values = Values(ToSettings(ReverbPresets[program]));
+	values[kDry] = Param(kDry);
+	SetAll(values);
+}
+
+
 void RoomReverb::Update()
 {
-	const double rate = SampleRate() ? SampleRate() : 48000;
-	m_feedback = Param(kRoomSize) * ScaleRoom + OffsetRoom;
-	m_damp = Param(kDamping) * ScaleDamp;
-	const float wet = Param(kWet) * ScaleWet, width = Param(kWidth);
-	m_wet1 = wet * (width / 2.0f + 0.5f);
-	m_wet2 = wet * ((1.0f - width) / 2.0f);
-	m_dry = Param(kDry);
-	m_preDelayLength = static_cast<size_t>(Linear(Param(kPreDelay), 0.0, MaxPreDelayMs) * rate / 1000.0);
-	m_lowCut = static_cast<float>(std::exp(-2.0 * Pi * ReverbLowCut(Param(kLowCut)) / rate));
+	m_core.Set(Settings());
 }
 
 
 void RoomReverb::Reset()
 {
-	const uint32 rate = SampleRate() ? SampleRate() : 48000;
-	const double scale = rate / 44100.0;
-	for(int c = 0; c < 2; c++)
-	{
-		for(int i = 0; i < 8; i++)
-		{
-			m_combs[c][i].buffer.assign(static_cast<size_t>((CombTuning[i] + c * StereoSpread) * scale) + 1, 0.0f);
-			m_combs[c][i].pos = 0;
-			m_combs[c][i].store = 0;
-		}
-		for(int i = 0; i < 4; i++)
-		{
-			m_allpasses[c][i].buffer.assign(static_cast<size_t>((AllpassTuning[i] + c * StereoSpread) * scale) + 1, 0.0f);
-			m_allpasses[c][i].pos = 0;
-		}
-	}
-	m_preDelay.assign(static_cast<size_t>(MaxPreDelayMs * rate / 1000.0) + 2, 0.0f);
-	m_preDelayPos = 0;
-	m_lowCutState = {};
-	m_builtRate = rate;
+	m_core.Reset(SampleRate() ? SampleRate() : 48000);
 }
 
 
 void RoomReverb::ProcessFrames(const float *inL, const float *inR, float *outL, float *outR, uint32 numFrames)
 {
-	if(m_builtRate != SampleRate())
-		Reset();
-	const size_t preSize = m_preDelay.size();
-	for(uint32 i = 0; i < numFrames; i++)
-	{
-		m_preDelay[m_preDelayPos] = (inL[i] + inR[i]) * FixedGain;
-		const size_t readPos = (m_preDelayPos + preSize - std::min(m_preDelayLength, preSize - 1)) % preSize;
-		const float input = m_preDelay[readPos];
-		m_preDelayPos = (m_preDelayPos + 1) % preSize;
-
-		float wet[2];
-		for(int c = 0; c < 2; c++)
-		{
-			float sum = 0;
-			for(auto &comb : m_combs[c])
-			{
-				const float y = comb.buffer[comb.pos];
-				comb.store = y * (1.0f - m_damp) + comb.store * m_damp;
-				if(std::abs(comb.store) < 1e-20f)
-					comb.store = 0;
-				comb.buffer[comb.pos] = input + comb.store * m_feedback;
-				if(++comb.pos == comb.buffer.size())
-					comb.pos = 0;
-				sum += y;
-			}
-			for(auto &ap : m_allpasses[c])
-			{
-				const float b = ap.buffer[ap.pos];
-				ap.buffer[ap.pos] = sum + b * 0.5f;
-				if(++ap.pos == ap.buffer.size())
-					ap.pos = 0;
-				sum = b - sum;
-			}
-			// Срез низа у хвоста: однополюсный фильтр высоких.
-			m_lowCutState[c] = sum + (m_lowCutState[c] - sum) * m_lowCut;
-			wet[c] = sum - m_lowCutState[c];
-		}
-		outL[i] = inL[i] * m_dry + wet[0] * m_wet1 + wet[1] * m_wet2;
-		outR[i] = inR[i] * m_dry + wet[1] * m_wet1 + wet[0] * m_wet2;
-	}
+	m_core.Process(inL, inR, outL, outR, numFrames);
 }
 
 
 #ifdef MODPLUG_TRACKER
+CString RoomReverb::GetProgramName(int32 program)
+{
+	if(program < 0 || program >= GetNumPrograms())
+		return CString();
+	CString name = mpt::ToCString(mpt::Charset::ASCII, ReverbPresets[program].name);
+	// Звёздочка: после выбора ручки уже крутили.
+	if(program == m_program && !IsPreset(program))
+		name += _T(" *");
+	return name;
+}
+
+
+const std::vector<EffectView::ParamChoice> *RoomReverb::ParamChoices(PlugParamIndex param) const
+{
+	static const std::vector<ParamChoice> spaces = {{_T("Room"), 0}, {_T("Studio"), 0.25f}, {_T("Hall"), 0.5f}, {_T("Church"), 0.75f}, {_T("Plate"), 1}};
+	return param == kSpace ? &spaces : nullptr;
+}
+
+
 CString RoomReverb::Display(PlugParamIndex param)
 {
-	const float v = Param(param);
-	if(param == kPreDelay)
-		return Format(_T("%.0f"), Linear(v, 0.0, MaxPreDelayMs));
-	if(param == kLowCut)
-		return Hertz(ReverbLowCut(v));
+	const auto s = Settings();
+	const auto decibels = [](double gain) { return gain > 1e-4 ? Format(_T("%+.1f"), 20.0 * std::log10(gain)) : CString(_T("off")); };
+	switch(param)
+	{
+	case kSpace: return (*ParamChoices(kSpace))[static_cast<size_t>(s.space)].label;
+	case kSize: return Format(_T("%.0f"), s.size * 100.0);
+	case kPreDelay: return Format(_T("%.0f"), s.preDelay * 1000.0);
+	case kDecay: return Format(s.decay < 10 ? _T("%.2f") : _T("%.1f"), s.decay);
+	case kLowDecay: return Format(_T("%.2f"), s.lowDecay);
+	case kHighFreq: return Hertz(s.highFreq);
+	case kLowCut: return s.lowCut > 0 ? Hertz(s.lowCut) : CString(_T("off"));
+	case kHighCut: return s.highCut > 0 ? Hertz(s.highCut) : CString(_T("off"));
+	case kDry: return decibels(s.dry);
+	case kWet: return decibels(s.wet);
+	}
 	return BuiltinEffect::Display(param);
 }
 #endif
@@ -771,58 +922,29 @@ void Equalizer::FillGraph(GraphData &graph) const
 
 std::vector<BuiltinEffect::EditorGroup> RoomReverb::EditorGroups() const
 {
-	return {{"Room", {kRoomSize, kDamping, kWidth}}, {"Tail", {kPreDelay, kLowCut}}, {"Mix", {kDry, kWet}}};
+	return {{"Space", {kSpace, kSize, kPreDelay, kDistance}}, {"Decay", {kDecay, kLowDecay, kDamping, kHighFreq}},
+		{"Character", {kDiffusion, kModulation}}, {"Output", {kLowCut, kHighCut, kWidth, kDucking, kDry, kWet}}};
 }
 
 
 void RoomReverb::FillGraph(GraphData &graph) const
 {
-	// Спад хвоста: каждый гребенчатый фильтр теряет за проход долю feedback
-	// (на высоких ещё и фильтр затухания). Первая кривая — низы, вторая — верх.
-	const double feedback = Param(kRoomSize) * ScaleRoom + OffsetRoom, damp = Param(kDamping) * ScaleDamp;
-	const double loss[2] = {feedback, feedback * (1.0 - damp) / (1.0 + damp)};
-	const double preDelay = Linear(Param(kPreDelay), 0.0, MaxPreDelayMs) / 1000.0;
-	const auto level = [&](int band, double t)
-	{
-		if(t < preDelay)
-			return -100.0;
-		double energy = 0;
-		for(int comb : CombTuning)
-			energy += std::pow(loss[band], 2.0 * (t - preDelay) * 44100.0 / comb);
-		return 10.0 * std::log10(std::max(energy / 8.0, 1e-12));
-	};
-	const auto decayTime = [&](int band, double db)
-	{
-		double lo = preDelay, hi = 60.0;
-		for(int i = 0; i < 50; i++)
-		{
-			const double mid = (lo + hi) / 2;
-			(level(band, mid) > db ? lo : hi) = mid;
-		}
-		return (lo + hi) / 2 - preDelay;
-	};
-	const double rt60[2] = {decayTime(0, -60), decayTime(1, -60)};
-	const double highTime = decayTime(1, -42);
-	// At a given decay level, time multiplied by -log(feedback) is constant.
-	const double lowExponent = -std::log(loss[0]) * rt60[0];
-	const double highExponent = -std::log(loss[1]) * highTime;
+	// Спад середины и верха; низы — числом в подписи.
+	const auto s = Settings();
+	const double times[2] = {s.decay, s.decay * s.highDecay};
+	const double preDelay = s.preDelay;
+	const auto level = [&](int band, double t) { return t < preDelay ? -100.0 : -60.0 * (t - preDelay) / times[band]; };
 	using Axis = GraphAxisControl;
 	graph.controls = {
-		{Axis::Linear(kPreDelay, Param(kPreDelay), 0, MaxPreDelayMs / 1000.0), Axis::Fixed(0), NoParameter, true, "Pre-delay", GraphControl::Neutral},
-		{{kRoomSize, preDelay + rt60[0], [=](double time) {
-			const double desiredFeedback = std::exp(-lowExponent / std::max(0.001, time - preDelay));
-			return static_cast<float>((desiredFeedback - OffsetRoom) / ScaleRoom);
-		}}, Axis::Fixed(-60), NoParameter, true, "Low"},
-		{{kDamping, preDelay + highTime, [=](double time) {
-			const double hfRatio = std::exp(-highExponent / std::max(0.001, time - preDelay)) / feedback;
-			return static_cast<float>((1.0 - hfRatio) / (1.0 + hfRatio) / ScaleDamp);
-		}}, Axis::Fixed(-42), NoParameter, true, "High", GraphControl::Secondary},
+		{Axis::Linear(kPreDelay, Param(kPreDelay), 0, MaxReverbDelay), Axis::Fixed(0), NoParameter, true, "Pre-delay", GraphControl::Neutral},
+		{{kDecay, preDelay + times[0], [=](double time) { return ReverbDecay.Of(time - preDelay); }}, Axis::Fixed(-60), NoParameter, true, "Decay"},
+		{{kDamping, preDelay + times[1] * 0.7, [=](double time) { return ReverbHighs.Of((time - preDelay) / 0.7 / times[0]); }}, Axis::Fixed(-42), kHighFreq, true, "High", GraphControl::Secondary},
 	};
 	double span = 1;
-	for(double s : {1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0})
+	for(double x : {0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0, 36.0})
 	{
-		span = s;
-		if(s >= preDelay + rt60[0] * 1.1)
+		span = x;
+		if(x >= preDelay + times[0] * 1.1)
 			break;
 	}
 	graph.style = GraphData::Lines;
@@ -835,7 +957,7 @@ void RoomReverb::FillGraph(GraphData &graph) const
 	graph.yMax = 3;
 	graph.secondarySignal = true;
 	graph.yUnit = "dB";
-	graph.xGrid = Steps(0, span, span <= 3 ? 0.5 : (span <= 8 ? 1 : 2));
+	graph.xGrid = Steps(0, span, span <= 1 ? 0.25 : span <= 3 ? 0.5 : span <= 8 ? 1 : span <= 20 ? 2 : 4);
 	graph.yGrid = Steps(-60, 0, 12);
 	constexpr int points = 300;
 	for(int band = 0; band < 2; band++)
@@ -844,7 +966,7 @@ void RoomReverb::FillGraph(GraphData &graph) const
 		for(int i = 0; i < points; i++)
 			graph.curves[band][i] = static_cast<float>(level(band, span * i / (points - 1.0)));
 	}
-	graph.caption.Format(_T("RT60: lows %.2f s, highs %.2f s"), rt60[0], rt60[1]);
+	graph.caption.Format(_T("RT60: lows %.2f s, mids %.2f s, highs %.2f s"), s.decay * s.lowDecay, times[0], times[1]);
 }
 
 

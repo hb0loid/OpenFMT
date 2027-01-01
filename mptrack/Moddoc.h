@@ -90,6 +90,7 @@ struct PlayNoteParam
 	int32 m_panning = -1;
 	SAMPLEINDEX m_sample = 0;
 	INSTRUMENTINDEX m_instr = 0;
+	uint16 m_track = 0;  // дорожка таймлайна с единицы
 	CHANNELINDEX m_currentChannel = CHANNELINDEX_INVALID;
 	ModCommand::NOTE m_note;
 
@@ -103,6 +104,8 @@ struct PlayNoteParam
 	PlayNoteParam& Panning(int32 panning) { m_panning= panning; return *this; }
 	PlayNoteParam& Sample(SAMPLEINDEX sample) { m_sample = sample; return *this; }
 	PlayNoteParam& Instrument(INSTRUMENTINDEX instr) { m_instr = instr; return *this; }
+	// Звучит так же, как нота этой дорожки: её громкость, панорама и эффекты.
+	PlayNoteParam& TimelineTrack(uint16 track) { m_track = track; return *this; }
 	PlayNoteParam& Channel(CHANNELINDEX channel) { m_currentChannel = channel; return *this; }
 
 	PlayNoteParam& CheckNNA(std::bitset<128> &notesPlaying) { m_notesPlaying = &notesPlaying; return *this; }
@@ -456,6 +459,9 @@ public:
 	afx_msg void OnViewPianoRoll();
 	void TimelineClosed() { m_timelineWnd = nullptr; }
 	class CTimelineWnd *GetTimelineWnd() const { return m_timelineWnd; }
+	// Песню пишут в таймлайне: открывали его последним или паттернов в ней нет.
+	void SetWorkInTimeline(bool timeline) { m_workInTimeline = timeline; }
+	bool PlayFromTimeline();
 	CTimelineWnd *TimelineIn(CWnd &parent);  // таймлайн песни переходит в это окно, при первом вызове создаётся
 	// Последний параметр, который крутили в окне плагина: его первым предлагают для графа.
 	void ParamTouched(PLUGINDEX slot, PlugParamIndex param);
@@ -468,6 +474,7 @@ public:
 protected:
 	class CPianoRollWnd *m_pianoRoll = nullptr;
 	CTimelineWnd *m_timelineWnd = nullptr;
+	bool m_workInTimeline = false, m_startingInTimeline = false;
 	std::atomic<uint64> m_touchedParam{0};
 	std::mutex m_touchedMutex;
 	std::vector<std::pair<PLUGINDEX, PlugParamIndex>> m_touchedParams;
