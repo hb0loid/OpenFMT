@@ -2,13 +2,12 @@
 
 [По-русски](CHANGELOG.ru.md)
 
-## Unreleased
+## 2.2 — 2027-01-01
 
 - Room Reverb has a new sound: early reflections of a room and a dense tail without metallic ringing. Room, studio, hall, church and plate, separate decay of lows, mids and highs, distance, diffusion, modulation, ducking and 15 presets. Songs made with the old one keep its decay time and about the same loudness.
 - Furnace YM presets keep and play volume macros across import and export.
 - Compact SPC import fits volume and panning to the audible part of each row and follows continuous pitch glides more closely.
 - GYB and WOPN banks keep their default LFO rate. WOPN import skips blank slots and checks bank versions and sizes.
-
 - Random for OFM8 adds new keyboard and percussion voices.
 - Furnace import preserves all steps in YM2612 CH3 volume macros, including sequences longer than the instrument envelope can hold.
 
@@ -22,7 +21,6 @@
 - When you last worked in the timeline, playback started from the Samples, Instruments or General tab begins at the timeline cursor, not at the place left in the pattern editor.
 - The ruler is a separate lighter strip with beat and grid marks and brighter bar numbers, over the tracks and in the piano roll.
 - Faster piano roll rendering during smooth scrolling.
-
 - A new song grows with its segments: while its patterns are empty, a recording longer than the song makes the song longer, and the empty pattern leaves the track area. Del removes an empty last pattern too, and “Song without Patterns” in the pattern menu does the same. The empty pattern track comes back with the button at the right end of the toolbar.
 - The end of the song can be dragged on the ruler, or set in its right-click menu, in every song. With notes in the patterns this adds empty patterns at the end.
 - Notes typed into the patterns of a song without patterns stay in their bar, and the pattern track comes back. The next change of the timeline used to drop them from the song.
