@@ -173,6 +173,16 @@ struct ModChannel
 			bool released = false;
 			int Tick();
 		} tl;
+		struct ExtVolumeMacro
+		{
+			const ModSample *sample = nullptr;
+			FurnaceMacroState state;
+			bool released = false;
+			uint8 value = 127;
+
+			void Start(const ModSample *patch);
+			void Tick();
+		} volumeMacro;
 		// Когда (в секундах и тиках от начала, по счёту перемотки) на канале
 		// нажата последняя нота чипа; -1 — неизвестно. Нужно, чтобы после
 		// перемотки нажать держащуюся ноту заново и переставить её на то же

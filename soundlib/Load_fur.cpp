@@ -364,6 +364,7 @@ struct FurInstrument
 	std::vector<int32> volume, opllVolume;  // opllVolume — макрос громкости OPLL в его шкале
 	uint32 volumeLoop = uint32_max;
 	uint32 volumeRelease = uint32_max;
+	bool volumeInstantRelease = false;
 	uint8 volumeStep = 1;
 	uint8 volumeDelay = 0;
 	// Макрос громкости типа ADSR (а не последовательность): параметры low,
@@ -758,6 +759,7 @@ void AddFurChannelMacro(FurInstrument &ins, FurMacro &&macro, size_t &unsupporte
 	{
 		ins.volumeLoop = macro.loop;
 		ins.volumeRelease = macro.release;
+		ins.volumeInstantRelease = macro.instantRelease;
 		ins.volumeStep = macro.speed;
 		ins.volumeDelay = macro.delay;
 		ins.volume = std::move(macro.values);
@@ -2657,7 +2659,7 @@ FurInstrument FurMacroOnChip(const FurInstrument &fur, const FurPcmVoice &voice)
 // же логарифмическая таблица с шагом 0,75 дБ, что и у громкости ноты.
 // steppedFM — голос FM, у которого громкость и огибающая вычитаются по отдельности
 // (IsFMSumVolume и операторы канала 3): значения стоят ступенями, без наклонов.
-void SetFurEnvelope(ModInstrument &ins, const FurInstrument &fur, int maxVolume, bool dacScale = false, bool steppedFM = false, double dbStep = 0.0)
+void SetFurEnvelope(ModInstrument &ins, const FurInstrument &fur, int maxVolume, bool dacScale = false, bool steppedFM = false, double dbStep = 0.0, ModSample *extSample = nullptr)
 {
 	if(fur.envelope == FurInstrument::Envelope::GameBoy || fur.envelope == FurInstrument::Envelope::SID || fur.envelope == FurInstrument::Envelope::SID3 || fur.envelope == FurInstrument::Envelope::SNES)
 	{
@@ -2823,6 +2825,22 @@ void SetFurEnvelope(ModInstrument &ins, const FurInstrument &fur, int maxVolume,
 				env.nSustainStart = env.nSustainEnd = env.LastPoint();
 				env.dwFlags.set(ENV_SUSTAIN);
 			}
+			return;
+		}
+		if(extSample && size <= uint8_max)
+		{
+			// Keep the original steps when even the compact envelope exceeds its point limit.
+			auto macros = extSample->fmMacroSet ? std::make_shared<FMMacroSet>(*extSample->fmMacroSet) : std::make_shared<FMMacroSet>();
+			FMMacro &macro = macros->macros.emplace_back();
+			macro.target = FMMacro::Volume;
+			macro.values = fur.volume;
+			macro.loop = mpt::saturate_cast<uint8>(fur.volumeLoop);
+			macro.release = mpt::saturate_cast<uint8>(fur.volumeRelease);
+			macro.delay = fur.volumeDelay;
+			macro.speed = fur.volumeStep;
+			macro.instantRelease = fur.volumeInstantRelease;
+			extSample->fmMacroSet = std::move(macros);
+			env = {};
 			return;
 		}
 	}
@@ -6427,7 +6445,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 		if(song.extVolumeFlags && (!furInstruments[furIns].volume.empty() || furInstruments[furIns].volumeADSR))
 		{
 			ins->VolEnv = {};
-			SetFurEnvelope(*ins, furInstruments[furIns], 127, false, true);
+			SetFurEnvelope(*ins, furInstruments[furIns], 127, false, true, 0.0, enableMacro ? &sample : nullptr);
 		}
 		// Громкости у таймера нет: только высота и её макросы.
 		if(op == FurCSMLane)
@@ -8127,6 +8145,16 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 					const bool extMacros = extOperator >= 0 && extOperator < FurCSMLane && song.extVolumeFlags && !song.noExtMacros[psgLanes[c].first];
 					const bool releaseTL = extMacros && furIns >= 0 && furInstruments[furIns].operatorTL[extOperator]
 						&& (sourceRow.note == 181 || sourceRow.note == 182);
+					bool releaseVolume = false;
+					if(extMacros && (sourceRow.note == 181 || sourceRow.note == 182))
+					{
+						const auto patch = extInstruments.find({furIns, extOperator});
+						if(patch != extInstruments.end() && Instruments[patch->second])
+						{
+							const auto &sample = Samples[Instruments[patch->second]->Keyboard[NOTE_MIDDLEC - NOTE_MIN]];
+							releaseVolume = sample.GetFMVolumeMacro() != nullptr;
+						}
+					}
 					const bool dacChannel = song.IsDAC(c);
 					// Канал 6 бывает и обычным FM-каналом: сэмпл играет либо старый
 					// режим DAC, либо сэмплерный инструмент на нём.
@@ -8175,7 +8203,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						// глушит канал. Поэтому обоим соответствует `===`, а не `^^^`.
 						// Разница между ними только в освобождении макросов.
 						cell.note = NOTE_KEYOFF;
-					else if(note == 182 && !releaseTL)
+					else if(note == 182 && !releaseTL && !releaseVolume)
 						unsupported++;
 					const bool psg = voice == FurVoice::PSG || voice == FurVoice::Noise;
 					const bool noiseMode = voice == FurVoice::Noise && std::any_of(sourceRow.effects.begin(), sourceRow.effects.end(),
@@ -8822,7 +8850,7 @@ bool CSoundFile::BuildFurSong(FurSong &song, ModLoadingFlags flags)
 						} else
 							unsupported++;
 					}
-					if(releaseTL)
+					if(releaseTL || releaseVolume)
 					{
 						if(const auto slot = cell.FreeEffectSlot(); slot < ModCommand::Effects())
 							cell.SetEffect(slot, CMD_FM_EXT_MACRO_RELEASE, 0);

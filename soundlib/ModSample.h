@@ -82,6 +82,15 @@ struct ModSample
 	std::shared_ptr<const PSGPatch> fmMacros;
 	// Остальные макросы Furnace у голоса YM: регистры операторов, LFO, шум и т. д.
 	std::shared_ptr<const FMMacroSet> fmMacroSet;
+
+	const FMMacro *GetFMVolumeMacro() const
+	{
+		if(fmMacroSet)
+			for(const auto &macro : fmMacroSet->macros)
+				if(macro.target == FMMacro::Volume)
+					return &macro;
+		return nullptr;
+	}
 	// Вторая пара операторов голоса OPL3 в четыре оператора (регистры второго
 	// канала пары в той же раскладке, что adlib). Пусто — голос в два оператора.
 	std::shared_ptr<const OPLPatch> oplPair;

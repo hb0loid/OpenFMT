@@ -86,6 +86,23 @@ int ModChannel::FurnaceSlide::TLState::Tick()
 	return level & 127;
 }
 
+void ModChannel::FurnaceSlide::ExtVolumeMacro::Start(const ModSample *patch)
+{
+	*this = {};
+	if(UsesFurnaceExtVolume(patch) && patch->GetFMVolumeMacro())
+		sample = patch;
+}
+
+
+void ModChannel::FurnaceSlide::ExtVolumeMacro::Tick()
+{
+	const auto *macro = sample ? sample->GetFMVolumeMacro() : nullptr;
+	int32 level = 0;
+	if(macro && state.Tick(*macro, released, level, 127))
+		value = static_cast<uint8>(std::clamp(level, 0, 127));
+}
+
+
 // Линия параметра идёт через все каналы паттерна: точки соседних строк могут стоять
 // в разных каналах, а в одном канале — точки разных параметров.
 // live — паттерн могли поправить во время игры, поэтому каждая строка считается заново.
@@ -1552,6 +1569,8 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					int32 setPan = chn.nPan;
 					if(chn.nNewIns != 0) InstrumentChange(playState, nChn, chn.nNewIns, porta);
 					NoteChange(chn, m.note, porta);
+					if(UsesFurnaceExtVolume(chn.pModSample))
+						chn.nVolume = chn.furnaceSlide.extVolume;
 					HandleNoteChangeFilter(chn);
 					HandleDigiSamplePlayDirection(playState, nChn);
 					memory.chnSettings[nChn].incChanged = true;
@@ -1887,7 +1906,8 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 				auto &chn = playState.Chn[channel];
 				auto &tl = chn.furnaceSlide.tl;
 				const auto *sample = memory.extSamples[op];
-				if(!tl.sample && (!sample || !sample->fmLevelMacro))
+				auto &volumeMacro = chn.furnaceSlide.volumeMacro;
+				if(!tl.sample && !volumeMacro.sample && (!sample || (!sample->fmLevelMacro && !sample->GetFMVolumeMacro())))
 					continue;
 				uint8 noteTick = 0;
 				bool release = false;
@@ -1903,10 +1923,14 @@ std::vector<GetLengthType> CSoundFile::GetLength(enmGetLengthResetMode adjustMod
 					if(tick == noteTick)
 					{
 						if(chn.rowCommand.IsNote() && !IsFurnaceTonePorta(chn, chn.rowCommand))
+						{
 							tl = {sample};
+							volumeMacro.Start(sample);
+						}
 						if(release)
-							tl.released = true;
+							tl.released = volumeMacro.released = true;
 					}
+					volumeMacro.Tick();
 					if(const int level = tl.Tick(); level >= 0)
 						playState.m_fmExtSeek.levels[op] = static_cast<int16>(level);
 				}
@@ -3951,6 +3975,7 @@ bool CSoundFile::ProcessEffects()
 				{
 					const auto *sample = chn.pModSample;
 					chn.furnaceSlide.tl = {sample && sample->fmLevelMacro ? sample : nullptr};
+					chn.furnaceSlide.volumeMacro.Start(sample);
 				}
 				if(stayReleased)
 					chn.dwFlags.set(CHN_KEYOFF);
@@ -4744,7 +4769,7 @@ bool CSoundFile::ProcessEffects()
 			break;
 		case CMD_FM_EXT_MACRO_RELEASE:
 			if(triggerNote)
-				chn.furnaceSlide.tl.released = true;
+				chn.furnaceSlide.tl.released = chn.furnaceSlide.volumeMacro.released = true;
 			break;
 
 		case CMD_FM_LFO_DEPTH:
@@ -4898,7 +4923,9 @@ bool CSoundFile::ProcessEffects()
 	{
 		for(CHANNELINDEX nChn = 0; nChn < GetPlayChannels(); ++nChn)
 		{
-			auto &tl = m_PlayState.Chn[nChn].furnaceSlide.tl;
+			auto &slide = m_PlayState.Chn[nChn].furnaceSlide;
+			slide.volumeMacro.Tick();
+			auto &tl = slide.tl;
 			if(const int level = tl.Tick(); level >= 0)
 			{
 				const int op = GetExtFMOperator(*tl.sample);

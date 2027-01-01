@@ -1178,6 +1178,14 @@ bool CSoundFile::IsEnvelopeProcessed(const ModChannel &chn, EnvelopeType env) co
 }
 
 
+static int ScaleFurnaceExtVolume(int channelVolume, int macroVolume, uint8 flags)
+{
+	if(flags & FMLfoExt3LinearVolume)
+		return (channelVolume * macroVolume + ((flags & FMLfoExt3CeilVolume) ? 126 : 0)) / 127;
+	return std::max(0, channelVolume + macroVolume - 127);
+}
+
+
 void CSoundFile::ProcessVolumeEnvelope(ModChannel &chn, int &vol) const
 {
 	chn.fmEnvelopeLoss = 0;
@@ -1231,10 +1239,7 @@ void CSoundFile::ProcessVolumeEnvelope(ModChannel &chn, int &vol) const
 			const uint8 flags = sample->fmLfo[FMLfoFlags];
 			const int macroVolume = std::clamp((envval * 127 + 128) / 256, 0, 127);
 			const int channelVolume = std::min(vol / 128, 127);
-			if(flags & FMLfoExt3LinearVolume)
-				vol = ((channelVolume * macroVolume + ((flags & FMLfoExt3CeilVolume) ? 126 : 0)) / 127) * 128;
-			else
-				vol = std::max(0, channelVolume + macroVolume - 127) * 128;
+			vol = ScaleFurnaceExtVolume(channelVolume, macroVolume, flags) * 128;
 		} else
 		{
 			vol = (vol * Clamp(envval, 0, 512)) / 256;
@@ -1487,7 +1492,10 @@ void CSoundFile::SetChipVolume(CHANNELINDEX nChn, const ModChannel &chn, int cal
 	const uint32 volume = calcVolume * chn.nGlobalVol * chn.nInsVol;
 	const bool linear = sample && sample->linearVolume && !sample->ofm8;
 	m_opl->LinearVolume(nChn, linear ? std::min(static_cast<float>(volume) / static_cast<float>(1 << 26), 1.0f) : 1.0f);
-	const uint8 level = linear ? (fullVolume ? 127 : 63) : static_cast<uint8>(fullVolume ? std::min<uint32>(127, volume >> 19) : Util::muldivr_unsigned(volume, 63, 1 << 26));
+	uint8 level = linear ? (fullVolume ? 127 : 63) : static_cast<uint8>(fullVolume ? std::min<uint32>(127, volume >> 19) : Util::muldivr_unsigned(volume, 63, 1 << 26));
+	const auto &macro = chn.furnaceSlide.volumeMacro;
+	if(macro.sample && macro.sample == sample)
+		level = static_cast<uint8>(ScaleFurnaceExtVolume(level, macro.value, sample->fmLfo[FMLfoFlags]));
 	m_opl->Volume(nChn, level, false, chn.fmEnvelopeLoss);
 }
 

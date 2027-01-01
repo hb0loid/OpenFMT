@@ -10,7 +10,7 @@
 - GYB and WOPN banks keep their default LFO rate. WOPN import skips blank slots and checks bank versions and sizes.
 
 - Random for OFM8 adds new keyboard and percussion voices.
-- Furnace import preserves steps in long YM2612 CH3 volume macros when the envelope can represent them.
+- Furnace import preserves all steps in YM2612 CH3 volume macros, including sequences longer than the instrument envelope can hold.
 
 ### Timeline
 
