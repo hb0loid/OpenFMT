@@ -218,11 +218,57 @@ private:
 	// Основа — голос вида. В Creative части берутся от двух, в Experimental он искажён.
 	OFM8Patch Base()
 	{
+		if((m_kind == Keys || m_kind == Percussion) && m_random.OneIn(2))
+			return KeyboardOrPercussion();
 		OFM8Patch voice = Voice(false);
 		if(CurrentMode == Mode::Creative)
 			voice = Mix(voice, Voice(false), DrawParts(PartFrequencies | PartEnvelopes | PartLevels | PartWaves, 50, true));
 		else if(CurrentMode == Mode::Experimental)
 			VaryOFM8(voice, true);
+		return voice;
+	}
+
+	// Start with distinct attacks and decays before adding OFM8 routing.
+	OFM8Patch KeyboardOrPercussion()
+	{
+		OFM8Patch voice;
+		const bool keys = m_kind == Keys;
+		const int character = m_random.Int(0, 2);
+		auto &carrier = voice.ops[1];
+		carrier.level = static_cast<uint8>(m_random.Int(4, 12));
+		carrier.output = OFM8Patch::MaxLevel;
+		carrier.attack = OFM8Patch::InstantRate;
+		carrier.decay = static_cast<uint8>(keys ? m_random.Int(55, 94) : m_random.Int(118, 174));
+		carrier.sustain = static_cast<uint8>(keys ? m_random.Int(18, 42) : 112);
+		carrier.sustainRate = static_cast<uint8>(keys ? m_random.Int(32, 61) : carrier.decay);
+		carrier.release = static_cast<uint8>(keys ? m_random.Int(80, 114) : 150);
+
+		auto &mod = voice.ops[0];
+		mod.attack = OFM8Patch::InstantRate;
+		mod.decay = static_cast<uint8>(m_random.Int(92, 142));
+		mod.sustain = 104;
+		mod.sustainRate = mod.decay;
+		mod.release = carrier.release;
+		mod.level = static_cast<uint8>(m_random.Int(27, 46));
+		carrier.input[0] = OFM8Patch::MaxLevel;
+		if(keys)
+		{
+			// Soft electric piano, bright tine or a short reed-like attack.
+			constexpr uint16 ratios[3][3] = {{1024, 2048, 2048}, {3072, 4096, 7168}, {1024, 1536, 3072}};
+			mod.ratio = ratios[character][m_random.Int(0, 2)];
+			if(character == 1)
+				mod.detune = static_cast<int16>(m_random.Int(-450, 450));
+			if(character == 2)
+				mod.sustain = static_cast<uint8>(m_random.Int(30, 50)), mod.sustainRate = carrier.sustainRate;
+		} else
+		{
+			// Tuned drum, wood block or metallic hit.
+			constexpr uint16 ratios[3][3] = {{512, 1024, 1536}, {2176, 2560, 3328}, {3584, 4736, 6528}};
+			mod.ratio = ratios[character][m_random.Int(0, 2)];
+			carrier.ratio = static_cast<uint16>(1024 + character * 512);
+			if(character == 2 && NoiseAllowed() && m_random.OneIn(2))
+				mod.wave = OFM8Patch::WaveNoise;
+		}
 		return voice;
 	}
 

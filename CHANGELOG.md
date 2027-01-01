@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Random for OFM8 adds new keyboard and percussion voices.
+- Furnace import preserves steps in long YM2612 CH3 volume macros when the envelope can represent them.
+
 ### Timeline
 
 - Faster piano roll rendering during smooth scrolling.

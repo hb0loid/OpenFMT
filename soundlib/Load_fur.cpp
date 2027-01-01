@@ -2747,26 +2747,87 @@ void SetFurEnvelope(ModInstrument &ins, const FurInstrument &fur, int maxVolume,
 		return;
 	auto &env = ins.VolEnv;
 	env.dwFlags.set(ENV_ENABLED);
-	const bool insertHolds = steppedFM && fur.volumeStep > 1 && fur.volume.size() <= MAX_ENVPOINTS / 2;
-	const size_t count = std::min<size_t>(fur.volume.size(), MAX_ENVPOINTS);
+	const auto levelAt = [&](int32 step) -> uint8
+	{
+		uint8 value;
+		if(dacScale)
+		{
+			const int level = std::clamp<int32>(step, 0, 64);
+			const double amplitude = level > 0 ? std::pow(10.0, (level - 64) * 0.75 / 20.0) : 0.0;
+			value = static_cast<uint8>(std::clamp<int>(mpt::saturate_round<int>(64.0 * amplitude), 0, 64));
+		} else if(dbStep > 0.0)
+		{
+			value = FurPcmVoice{maxVolume, dbStep}.Level(step);
+		} else
+		{
+			value = static_cast<uint8>((std::clamp<int32>(step, 0, maxVolume) * 64 + (steppedFM ? maxVolume / 2 : 0)) / maxVolume);
+		}
+		return value;
+	};
+	const size_t size = fur.volume.size();
+	// Keep both sides of each level change, plus the loop and release anchors.
+	// This preserves exact holds when repeated levels would otherwise use up the envelope.
+	if(steppedFM && size * (fur.volumeStep > 1 ? 2 : 1) + (fur.volumeDelay != 0) > MAX_ENVPOINTS)
+	{
+		InstrumentEnvelope compact;
+		const bool release = fur.volumeRelease < size, loop = fur.volumeLoop < size;
+		const size_t start = release ? std::min(fur.volumeLoop, fur.volumeRelease) : fur.volumeLoop;
+		size_t first = 0, last = 0;
+		const auto add = [&](size_t tick, uint8 value)
+		{
+			if(compact.empty() || compact.back().tick != tick)
+				compact.push_back(static_cast<uint16>(tick), value);
+		};
+		if(fur.volumeDelay)
+		{
+			add(0, 64);
+			add(fur.volumeDelay - 1, 64);
+		}
+		for(size_t i = 0; i < size; i++)
+		{
+			const uint8 value = levelAt(fur.volume[i]);
+			const size_t tick = fur.volumeDelay + i * fur.volumeStep;
+			if(i == 0 || i == start || value != levelAt(fur.volume[i - 1]))
+				add(tick, value);
+			if(i == start)
+				first = compact.size() - 1;
+			if((release && i == fur.volumeRelease) || i + 1 == size || value != levelAt(fur.volume[i + 1]))
+			{
+				const bool hold = i + 1 < size || loop;
+				add(tick + (hold ? fur.volumeStep - 1 : 0), value);
+			}
+			if(release && i == fur.volumeRelease)
+				last = compact.size() - 1;
+		}
+		if(compact.size() <= MAX_ENVPOINTS)
+		{
+			env.assign(compact.begin(), compact.end());
+			if(release)
+			{
+				env.nSustainStart = static_cast<uint8>(first);
+				env.nSustainEnd = static_cast<uint8>(last);
+				env.dwFlags.set(ENV_SUSTAIN);
+			} else if(loop)
+			{
+				env.nLoopStart = static_cast<uint8>(first);
+				env.nLoopEnd = env.LastPoint();
+				env.dwFlags.set(ENV_LOOP);
+			} else
+			{
+				env.nSustainStart = env.nSustainEnd = env.LastPoint();
+				env.dwFlags.set(ENV_SUSTAIN);
+			}
+			return;
+		}
+	}
+	const bool insertHolds = steppedFM && fur.volumeStep > 1 && size * 2 + (fur.volumeDelay != 0) <= MAX_ENVPOINTS;
+	const size_t count = std::min<size_t>(size, MAX_ENVPOINTS - (fur.volumeDelay != 0));
 	std::array<uint8, MAX_ENVPOINTS> pointAtStep{};
 	if(fur.volumeDelay)
 		env.push_back(0, 64);
 	for(size_t i = 0; i < count; i++)
 	{
-		uint8 value;
-		if(dacScale)
-		{
-			const int level = std::clamp<int32>(fur.volume[i], 0, 64);
-			const double amplitude = level > 0 ? std::pow(10.0, (level - 64) * 0.75 / 20.0) : 0.0;
-			value = static_cast<uint8>(std::clamp<int>(mpt::saturate_round<int>(64.0 * amplitude), 0, 64));
-		} else if(dbStep > 0.0)
-		{
-			value = FurPcmVoice{maxVolume, dbStep}.Level(fur.volume[i]);
-		} else
-		{
-			value = static_cast<uint8>((std::clamp<int32>(fur.volume[i], 0, maxVolume) * 64 + (steppedFM ? maxVolume / 2 : 0)) / maxVolume);
-		}
+		const uint8 value = levelAt(fur.volume[i]);
 		const auto tick = static_cast<uint16>(fur.volumeDelay + i * fur.volumeStep);
 		pointAtStep[i] = static_cast<uint8>(env.size());
 		env.push_back(tick, value);
