@@ -32,6 +32,9 @@
 - In the piano roll, S splits notes at the cursor, and [ and ] move their start and end to it, like with segments: selected notes, or all notes under the cursor if none of the selected ones is there. The pitch curve and volume changes stay in place. Slide is now Shift+L.
 - Smooth movement: scrolling and zoom start fast and stop softly in the timeline, the piano roll, patterns, samples, envelopes, the tree, lists and tables. Notes, their values in the strip and segments glide to their new place in the same way when moved, changed or undone; new notes grow and deleted ones fade. It can be turned off in the options, page Mouse.
 - Select Beat and Select Measure no longer crash when there is no pattern or its signature is not set.
+- The red line in the editor can be dragged: it sets the end of the segment, longer or shorter, but not before the start of the last note. With no notes at the cursor or after it, ] puts the end there too.
+- The playhead can be placed past the end of a segment or of the song. Playing from there starts at the beginning of the open segment.
+- Scrolling and zooming the timeline in a large window draw 2 to 3 times as many frames, usually at the rate of the monitor.
 - Alt+wheel in the piano roll changes what the strip below shows for the selected notes: volume, pan, fine pitch, glide time, vibrato, or the selected points of a graph. Without a selection it changes the key height, as before.
 - Undo and redo keep the selection of notes and points.
 - Stretching a segment also stretches the pitch curves, slides and commands of its notes.
@@ -56,6 +59,8 @@
 - Click a key to select this one note, or drag over the bars or the keys, or Shift+click, to select several. Up and Down transpose the selection by a semitone, with Ctrl by an octave. A sample dropped on them or chosen from the menu takes only these keys. “One pitch”, “By keys”, transposition and Del also change only the selection, so one instrument can hold drums on one pitch and two octaves that follow the keys. “Original Pitch on This Key” in the right-click menu sets the key that plays the sample unchanged.
 - A sample dropped straight on a key takes this key only. Instruments can be dropped too, from the song tree, from other songs, from sound banks and files: they bring their samples and pitches, while volume, envelopes and other settings stay those of the open instrument.
 - The keys that sound are lit during playback. The keyboard replaces the note map table and the Sample Map window. Songs keep their maps and sound as before.
+- An instrument or a sample from the side panel can be dropped right onto the OFM8 editor and onto the graphs inside the editors. It was not accepted there before.
+- Furnace presets (.fui) for OPL, OPLL and ESFM open on their own. Before, they were read only inside a .fur song.
 - A preset loaded into an empty slot gets linear volume at once, like a new instrument. Over an existing chip instrument, that instrument's volume setting stays.
 - Chip instruments and samples brought from files or other songs get linear volume too, unless the song already has chips with chip volume. Their default volume, volume envelope and fade-out are recalculated, so that they sound as they did. Before, they silently kept chip volume, where half the volume can be about ten times quieter.
 - Fixed a crash in the OFM8 editor: type a number with a double-click, click a field at the top of the window, then return to the editor. Leaving the samples page and coming back did the same.

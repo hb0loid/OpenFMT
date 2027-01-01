@@ -3922,6 +3922,19 @@ void CModTree::OnSelChanged(LPNMHDR pnmhdr, LRESULT *)
 }
 
 
+// Кто возьмёт то, что несут: окно под мышью, а если оно не берёт — окно, в котором оно стоит.
+// Иначе на редактор внутри вида и на его графики ничего не бросить.
+static HWND DropTarget(HWND wnd, const DRAGONDROP &dropInfo)
+{
+	for(; wnd; wnd = (::GetWindowLongPtr(wnd, GWL_STYLE) & WS_CHILD) ? ::GetParent(wnd) : nullptr)
+	{
+		if(::SendMessage(wnd, WM_MOD_DRAGONDROPPING, FALSE, reinterpret_cast<LPARAM>(&dropInfo)))
+			return wnd;
+	}
+	return nullptr;
+}
+
+
 void CModTree::OnEndDrag(DWORD dwMask)
 {
 	if(m_dwStatus & dwMask)
@@ -3946,7 +3959,8 @@ void CModTree::OnEndDrag(DWORD dwMask)
 						theApp.OpenDocumentFile(fullPath.ToCString());
 					} else
 					{
-						::SendMessage(m_hDropWnd, WM_MOD_DRAGONDROPPING, TRUE, (LPARAM)&dropinfo);
+						if(const HWND target = DropTarget(m_hDropWnd, dropinfo))
+							::SendMessage(target, WM_MOD_DRAGONDROPPING, TRUE, (LPARAM)&dropinfo);
 					}
 				}
 			}
@@ -4054,7 +4068,7 @@ void CModTree::OnMouseMove(UINT nFlags, CPoint point)
 							if(dropinfo.dropType == DRAGONDROP_SONG)
 							{
 								canDrop = true;
-							} else if(::SendMessage(hwnd, WM_MOD_DRAGONDROPPING, FALSE, (LPARAM)&dropinfo))
+							} else if(DropTarget(hwnd, dropinfo))
 							{
 								canDrop = true;
 							}

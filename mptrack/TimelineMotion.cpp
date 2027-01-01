@@ -144,13 +144,30 @@ void CTimelineWnd::StepGlide()
 	step(m_viewExact.strip, m_viewGoal.strip, 0.5);
 	if(there)
 		m_viewExact = m_viewGoal;
+	const View before = GetView();
 	SetView(m_viewExact);
 	const View wanted = GetView();
-	ClampScroll();
+	const bool clean = !m_dirty;
+	ClampView();
 	m_viewShown = GetView();
 	if(!(wanted == m_viewShown))
 		m_viewExact = m_viewShown;
 	m_gliding = !there;
+	// Едет обычно одна половина окна, вторую рисовать заново незачем. Последний кадр — целиком.
+	if(there || !clean)
+		return Redraw();
+	const View now = GetView();
+	if(!(now.tracks == before.tracks))
+	{
+		m_scrolled = true;
+		InvalidateRect(TracksStrip(), FALSE);
+		InvalidateRect(OverviewRow(), FALSE);
+	}
+	if(!(now.notes == before.notes) || now.strip != before.strip)
+	{
+		m_editorMoved = true;
+		InvalidateRect(EditorStrip(), FALSE);
+	}
 }
 
 

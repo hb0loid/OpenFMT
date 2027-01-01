@@ -585,7 +585,7 @@ CString CTimelineWnd::HintText() const
 	switch(m_hover)
 	{
 	case ToolRuler: return _T("Click or drag: move the cursor.  Drag the strip above: loop this part.  Right-click: menu.");
-	case ToolNoteRuler: return _T("Click or drag: move the cursor.  Double-click: the editor on the whole window and back.");
+	case ToolNoteRuler: return _T("Click or drag: move the cursor.  Red line: end of the segment, drag it.  Double-click: the editor on the whole window and back.");
 	case ToolMarks: return _T("Drag: loop this part.  M: marker at the cursor.  Double-click a marker: name.  Right-click: menu.");
 	case ToolStrip: return _T("Drag patterns: move them, with Ctrl: copy, or drag them onto a track.  Shift+click, Ctrl+click: select several.  Double-click: open.");
 	case ToolOverview: return _T("The whole song.  Drag: scroll.  Drag an edge of the frame: zoom.  Double-click: show everything.");

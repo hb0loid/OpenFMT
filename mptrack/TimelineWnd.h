@@ -50,7 +50,7 @@ public:
 	void SamplesChanged() { m_peaks.clear(); Redraw(); }
 
 protected:
-	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom };
+	enum class Drag { None, Pan, PanEditor, Split, Seek, ClipMove, ClipStretch, ClipRight, ClipLeft, ClipFadeIn, ClipFadeOut, ClipSelect, NoteMove, NoteRight, NoteErase, NoteSelect, Volume, Keys, PointMove, PointCurve, PointPen, BendPen, PointScale, NoteScale, PointErase, PointSelect, PointDraw, FadeIn, FadeOut, ClipVolume, Block, Palette, TrackVolume, TrackPan, TrackMove, Bend, BendErase, StripPaint, StripName, LaneReset, LaneSplit, SongEnd, SongLoop, LoopNew, LoopFrom, LoopTo, LoopMove, MarkMove, ClipSlip, ClipLevel, Overview, OverviewFrom, OverviewTo, SeekNote, Scroll, Zoom, PartEnd };
 	enum class Lane { Volume, Pan, Fine, Glide, Vibrato, VibratoSpeed, Count };  // полоса под нотами
 	enum class TrackPart { None, Fold, Name, Effects, Mute, Solo, Volume, Level, Pan };
 	enum ToolID { ToolPlay = 1, ToolStop, ToolTime, ToolFollow, ToolSnap, ToolTempo, ToolBar, ToolInstruments, ToolPatterns, ToolHelp, ToolSlide, ToolPitch, ToolNote, ToolGhosts, ToolKeys, ToolRecord, ToolDrums, ToolLoop, ToolMarks, ToolRuler, ToolRipple, ToolOverview, ToolStrip, ToolFull, ToolNoteRuler, ToolZoom, ToolVolume, ToolPan };
@@ -346,12 +346,13 @@ protected:
 
 	// Отрисовка: слой без курсора перерисовывается только при изменениях.
 	bool m_dirty = true;
+	bool m_editorMoved = false;  // Едет только редактор: дорожки заново не нужны
 	bool m_scrolled = false;  // Песня уехала следом за курсором: заново нужны только дорожки
 	CBitmap m_layer, m_frame;
 	CDC m_layerDC, m_frameDC;
 	CSize m_bufferSize;
 	std::thread m_frameThread;
-	std::atomic<bool> m_frameRun{false}, m_framePending{false};
+	std::atomic<bool> m_frameRun{false}, m_framePending{false}, m_frameLate{false};
 
 	const Timeline::Data &Data() const;
 	const Timeline::Part *CurrentPart() const;
@@ -463,6 +464,19 @@ protected:
 	// Место песни в открытой партии и обратно. Партия может повторяться внутри сегмента.
 	int64 PartPass(double song) const;
 	double PassStart(int64 pass) const;
+	// Курсор поставлен в редакторе за конец повторяющейся партии: он там и стоит, хотя песня в этом месте уже играет следующий повтор.
+	int m_pastClip = -1;
+	int64 m_pastPass = 0;
+	double m_pastAt = 0;
+	bool PastEnd(double song) const { return m_pastClip >= 0 && m_pastClip == m_current && m_cursor < 0 && std::abs(song - m_pastAt) < 0.5; }
+	void SeekNote(int x, bool play);
+	// Конец партии в редакторе — красная линия — тянется мышью.
+	bool PartEndAt(CPoint point) const;
+	static int32 ShortestPart(const Timeline::Data &data, uint16 index);
+	static void ResizePart(Timeline::Data &data, uint16 index, int32 length);
+	CRect EditorStrip() const;
+	void ClampView();
+	void FrameDone();
 	double EditorTicks(double song) const { return song - PassStart(PartPass(song)); }
 	int64 ShownPass() const;
 	double NoteCursorBeat(int x) const;

@@ -155,7 +155,10 @@ int CTimelineWnd::OnCreate(LPCREATESTRUCT cs)
 		{
 			clock.Wait(hwnd);
 			if(m_framePending && ++waited < 30)
+			{
+				m_frameLate = true;
 				continue;
+			}
 			waited = 0;
 			m_framePending = true;
 			if(m_frameRun)
@@ -382,6 +385,7 @@ CRect CTimelineWnd::Splitter() const
 }
 // Всё, что едет вместе с песней: метки, линейка, паттерны и дорожки во всю ширину окна.
 CRect CTimelineWnd::TracksStrip() const { CRect r = Client(); r.right = Marks().right; r.top = Toolbar().bottom; r.bottom = Tracks().bottom; return r; }
+CRect CTimelineWnd::EditorStrip() const { CRect r = Client(); r.top = Splitter().bottom; return r; }
 CRect CTimelineWnd::Tracks() const { CRect r = PatternTrack(); r.top = r.bottom; r.bottom = Splitter().top; return r; }
 // Пока редактор закрыт, все его части пустые.
 CRect CTimelineWnd::EditorBar() const { CRect r = Client(); if(!HasEditor()) return CRect(r.left, r.bottom, r.left, r.bottom); r.top = Splitter().bottom; r.bottom = r.top + S(30); r.left += EditorLeft(); return r; }
@@ -773,6 +777,57 @@ void CTimelineWnd::GrowPart(Timeline::Data &data, uint16 index, int32 bar)
 		if(clip.part == index && clip.offset == 0 && clip.length == part.length)
 			clip.length = length;
 	part.length = length;
+}
+
+
+// Короче этого партия не бывает: в ней остаются начала всех нот и точек.
+int32 CTimelineWnd::ShortestPart(const Timeline::Data &data, uint16 index)
+{
+	const auto &part = data.parts[index];
+	int32 low = 1;
+	for(const auto &note : part.notes)
+		low = std::max(low, note.start + 1);
+	for(const auto &point : part.points)
+		low = std::max(low, point.time);
+	for(const auto &clip : data.clips)
+		if(clip.part == index && clip.offset < part.length)
+			low = std::max(low, clip.offset + 1);
+	return low;
+}
+
+
+// Сегменты, которые кончаются вместе с партией, меняют длину с ней; повторы остаются повторами.
+void CTimelineWnd::ResizePart(Timeline::Data &data, uint16 index, int32 length)
+{
+	auto &part = data.parts[index];
+	for(auto &clip : data.clips)
+	{
+		const int64 end = static_cast<int64>(clip.offset) + clip.length;
+		if(clip.part == index && (end == part.length || (end < part.length && end > length)))
+			clip.length = std::max(length - clip.offset, int32(1));
+	}
+	part.length = length;
+}
+
+
+bool CTimelineWnd::PartEndAt(CPoint point) const
+{
+	const auto *part = CurrentPart();
+	if(!part || part->IsAudio() || part->IsPattern())
+		return false;
+	const CRect ruler = NoteRuler();
+	if(point.x < ruler.left || point.x >= ruler.right || point.y < ruler.top || point.y >= Client().bottom || std::abs(point.x - NoteX(part->length)) > S(4))
+		return false;
+	if(point.y < ruler.bottom)
+		return true;
+	// Ноты, точки и их усы у самого края важнее.
+	if(Key(VK_CONTROL) || Key(VK_SHIFT) || Key(VK_MENU) || m_drawMode || (IsNotes() && LaneSplitter().PtInRect(point)))
+		return false;
+	if(part->IsGraph())
+		return PointAt(point) < 0 && PenAt(point).first < 0 && FrameAt(point) == Side::None;
+	if(PitchMode() && (BendPointAt(point).first >= 0 || BendPenAt(point).first >= 0))
+		return false;
+	return !VolumeArea().PtInRect(point) && NoteAt(point) < 0 && NoteGripAt(point) == Side::None;
 }
 
 
@@ -1317,6 +1372,8 @@ std::optional<int32> CTimelineWnd::PasteTime() const
 	if(!part || part->length <= 0)
 		return std::nullopt;
 	const auto &clip = Data().clips[m_current];
+	if(PastEnd(m_playFrom * Beat))
+		return Round(EditorTicks(m_playFrom * Beat), 1);
 	const int32 song = m_cursor >= 0 ? Round(m_cursor * Beat, Snap()) : Round(m_playFrom * Beat, 1), local = song - clip.start;
 	if(local < 0)
 		return std::nullopt;
@@ -1662,13 +1719,22 @@ void CTimelineWnd::SeekTo(double beat, bool play)
 {
 	if(m_rows.empty())
 		return;
+	// За концом песни курсор тоже стоит: там вставляют и удлиняют. Играть там нечего, и песня пойдёт с начала открытого сегмента.
+	const bool past = beat > m_songEnd + 1e-6;
+	if(past)
+	{
+		m_playFrom = beat;
+		Invalidate(FALSE);
+		if(!play || PlayBeat() >= 0)
+			return;
+		beat = CurrentPart() && Data().clips[m_current].start / Beat < m_songEnd ? Data().clips[m_current].start / Beat : 0.0;
+	}
 	auto it = std::upper_bound(m_rows.begin(), m_rows.end(), beat + 1e-6, [](double b, const auto &r) { return b < r.beat; });
 	if(it != m_rows.begin())
 		--it;
-	m_playFrom = it->beat;
 	const double row = 1.0 / it->rowsPerBeat, inside = Free() ? std::clamp(beat - it->beat, 0.0, row) : 0.0;
-	if(inside > 1e-6)
-		m_playFrom += inside;
+	if(!past)
+		m_playFrom = it->beat + (inside > 1e-6 ? inside : 0.0);
 	Invalidate(FALSE);
 	if(!play)
 		return;
@@ -1704,6 +1770,17 @@ void CTimelineWnd::UpdateScrollBar()
 }
 
 
+// Кадр монитора прошёл, пока рисовался прежний: следующий — сразу, а не через ещё один кадр. Иначе чуть медленнее монитора — значит вдвое реже.
+void CTimelineWnd::FrameDone()
+{
+	const bool late = m_frameLate.exchange(false);
+	if(late && m_frameRun && m_hWnd && (m_gliding || m_moving))
+		::PostMessage(m_hWnd, WM_TIMELINE_FRAME, 0, 0);
+	else
+		m_framePending = false;
+}
+
+
 LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 {
 	struct Done
@@ -1712,7 +1789,7 @@ LRESULT CTimelineWnd::OnFrame(WPARAM, LPARAM)
 		~Done()
 		{
 			if(!wnd.m_hWnd || !::GetUpdateRect(wnd.m_hWnd, nullptr, FALSE))
-				wnd.m_framePending = false;
+				wnd.FrameDone();
 		}
 	} done{*this};
 	if(!IsWindowVisible())
@@ -1831,7 +1908,7 @@ void CTimelineWnd::DrawName(CDC &dc, const CString &text, CRect rect, COLORREF c
 
 void CTimelineWnd::OnPaint()
 {
-	struct FrameDone { std::atomic<bool> &pending; ~FrameDone() { pending = false; } } frameDone{m_framePending};
+	struct Done { CTimelineWnd &wnd; ~Done() { wnd.FrameDone(); } } done{*this};
 	CPaintDC dc(this);
 	if(const bool shown = TrackerSettings::Instance().timelineOverview; shown != m_overviewShown)
 	{
@@ -1843,17 +1920,19 @@ void CTimelineWnd::OnPaint()
 	GetClientRect(whole);
 	if(client.IsRectEmpty())
 		return;
-	if(!m_frameDC.m_hDC || m_bufferSize != whole.Size())
+	if(!m_layerDC.m_hDC || m_bufferSize != whole.Size())
 	{
+#ifndef OPENFMT_QT
 		m_frameDC.DeleteDC();
-		m_layerDC.DeleteDC();
 		m_frame.DeleteObject();
-		m_layer.DeleteObject();
 		m_frameDC.CreateCompatibleDC(&dc);
-		m_layerDC.CreateCompatibleDC(&dc);
 		m_frame.CreateCompatibleBitmap(&dc, whole.Width(), whole.Height());
-		m_layer.CreateCompatibleBitmap(&dc, whole.Width(), whole.Height());
 		m_frameDC.SelectObject(&m_frame);
+#endif
+		m_layerDC.DeleteDC();
+		m_layer.DeleteObject();
+		m_layerDC.CreateCompatibleDC(&dc);
+		m_layer.CreateCompatibleBitmap(&dc, whole.Width(), whole.Height());
 		m_layerDC.SelectObject(&m_layer);
 		m_bufferSize = whole.Size();
 		m_dirty = true;
@@ -1861,7 +1940,7 @@ void CTimelineWnd::OnPaint()
 	m_dirty |= CurrentPart() && ShownPass() != m_shownPass;
 	if(m_dirty)
 		UpdateStrip();
-	if(m_dirty || m_scrolled)
+	if(m_dirty || m_scrolled || m_editorMoved)
 	{
 		auto *oldFont = m_layerDC.SelectObject(CMainFrame::GetGUIFont());
 		m_layerDC.SetBkMode(TRANSPARENT);
@@ -1870,21 +1949,41 @@ void CTimelineWnd::OnPaint()
 			DrawMoving([&] { DrawLayer(m_layerDC); });
 		} else
 		{
-			const CRect strip = TracksStrip();
-			Clip clip(m_layerDC, strip);
-			m_layerDC.FillSolidRect(strip, Back);
-			DrawMoving([&]
+			if(m_scrolled)
 			{
-				DrawTracks(m_layerDC);
-				DrawEffects(m_layerDC);
-				DrawOverview(m_layerDC);
-			});
+				const CRect strip = TracksStrip();
+				DrawMoving([&]
+				{
+					Clip clip(m_layerDC, strip);
+					m_layerDC.FillSolidRect(strip, Back);
+					DrawTracks(m_layerDC);
+					DrawEffects(m_layerDC);
+				});
+				DrawMoving([&] { DrawOverview(m_layerDC); });
+			}
+			if(m_editorMoved)
+			{
+				const CRect strip = EditorStrip();
+				UpdateStrip();
+				DrawMoving([&]
+				{
+					Clip clip(m_layerDC, strip);
+					m_layerDC.FillSolidRect(strip, Back);
+					DrawEditor(m_layerDC);
+					DrawTools(m_layerDC);
+					DrawEffects(m_layerDC);
+				});
+			}
 		}
 		m_layerDC.SelectObject(oldFont);
-		m_dirty = m_scrolled = false;
+		m_dirty = m_scrolled = m_editorMoved = false;
 	}
 	const CRect paint = dc.m_ps.rcPaint;
+#ifdef OPENFMT_QT
+	CDC &mem = dc;  // оболочка и так показывает окно только целиком готовым
+#else
 	CDC &mem = m_frameDC;
+#endif
 	mem.BitBlt(paint.left, paint.top, paint.Width(), paint.Height(), &m_layerDC, paint.left, paint.top, SRCCOPY);
 
 	if(CRect common; common.IntersectRect(paint, Overview()))
@@ -2007,7 +2106,9 @@ void CTimelineWnd::OnPaint()
 		DrawName(mem, text, CRect(label.left + S(8), label.top, label.right, label.bottom), White);
 		mem.SelectObject(oldFont);
 	}
+#ifndef OPENFMT_QT
 	dc.BitBlt(paint.left, paint.top, paint.Width(), paint.Height(), &mem, paint.left, paint.top, SRCCOPY);
+#endif
 }
 
 
@@ -2600,11 +2701,17 @@ void CTimelineWnd::HandleWheel(UINT flags, short delta, CPoint point)
 
 void CTimelineWnd::ClampScroll()
 {
+	ClampView();
+	Redraw();
+}
+
+
+void CTimelineWnd::ClampView()
+{
 	m_scrollY = std::clamp(m_scrollY, 0, std::max(0, TrackRows() * TrackHeight() - static_cast<int>(Tracks().Height())));
 	m_noteScrollY = std::clamp(m_noteScrollY, 0, MaxNoteScroll());
 	PlaceEffects();
 	UpdateScrollBar();
-	Redraw();
 }
 
 
@@ -2807,12 +2914,14 @@ void CTimelineWnd::OnLButtonDown(UINT flags, CPoint point)
 	const auto *part = CurrentPart();
 	if(!part)
 		return;
+	if(PartEndAt(point))
+		return StartDrag(Drag::PartEnd, point);
 	if(NoteRuler().PtInRect(point))
 	{
 		m_seekPass = ShownPass();
 		m_followNotes = true;
 		StartDrag(Drag::SeekNote, point);
-		return SeekTo(NoteCursorBeat(point.x), false);
+		return SeekNote(point.x, false);
 	}
 	if(part->IsGraph())
 	{
@@ -3077,7 +3186,19 @@ void CTimelineWnd::OnMouseMove(UINT, CPoint point)
 		SeekTo(CursorBeat(point.x), false);
 		break;
 	case Drag::SeekNote:
-		SeekTo(NoteCursorBeat(point.x), false);
+		SeekNote(point.x, false);
+		break;
+	case Drag::PartEnd:
+		if(m_currentBefore >= 0 && m_currentBefore < static_cast<int>(m_before.clips.size()))
+		{
+			const uint16 index = m_before.clips[m_currentBefore].part;
+			const int32 was = m_before.parts[index].length, snap = Snap(), low = ShortestPart(m_before, index);
+			const int moved = point.x - m_dragFrom.x;
+			int32 length = std::abs(moved) < S(3) ? was : std::max(Round(was + moved / m_notePxPerBeat * Beat, snap), (low + snap - 1) / snap * snap);
+			if(moved < 0)
+				length = std::min(length, was);
+			Live([&](Timeline::Data &data) { ResizePart(data, index, length); });
+		}
 		break;
 	case Drag::Scroll:
 		DragScroll(point);
@@ -3482,7 +3603,7 @@ void CTimelineWnd::OnLButtonUp(UINT flags, CPoint point)
 		SeekTo(CursorBeat(point.x), true);
 	if(drag == Drag::SeekNote)
 	{
-		SeekTo(NoteCursorBeat(point.x), true);
+		SeekNote(point.x, true);
 		ShowCursor(m_playFrom);
 	}
 	if(drag == Drag::LoopNew || drag == Drag::LoopFrom || drag == Drag::LoopTo || drag == Drag::LoopMove)
@@ -3761,6 +3882,9 @@ BOOL CTimelineWnd::OnSetCursor(CWnd *wnd, UINT hit, UINT message)
 	} else if(IsNotes() && LaneSplitter().PtInRect(point))
 	{
 		cursor = IDC_SIZENS;
+	} else if(PartEndAt(point))
+	{
+		cursor = IDC_SIZEWE;
 	} else if(IsLaneGraph() && VolumeArea().PtInRect(point))
 	{
 		cursor = LaneCursor(point);

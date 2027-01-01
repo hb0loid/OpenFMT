@@ -290,6 +290,7 @@ void CTimelineWnd::AutoScroll()
 	case Drag::PointSelect:
 	case Drag::PointDraw:
 	case Drag::SeekNote:
+	case Drag::PartEnd:
 		editor = true;
 		break;
 	default:
@@ -411,6 +412,13 @@ CString CTimelineWnd::DragText() const
 			text.AppendFormat(_T("   \x00D7%.4g"), span(m_notes) / std::max(span(m_notesBefore), 1.0));
 			return text;
 		}
+	case Drag::PartEnd:
+		{
+			if(!hasClip)
+				break;
+			const int32 now = data.parts[data.clips[m_currentBefore].part].length, was = m_before.parts[m_before.clips[m_currentBefore].part].length;
+			return length(now) + (now != was ? change(static_cast<double>(now) - was) : CString());
+		}
 	case Drag::LoopNew:
 	case Drag::LoopFrom:
 	case Drag::LoopTo:
@@ -423,6 +431,8 @@ CString CTimelineWnd::DragText() const
 		return FaderText();
 	case Drag::Seek:
 	case Drag::SeekNote:
+		if(m_drag == Drag::SeekNote && CurrentPart() && PastEnd(m_playFrom * Beat))
+			break;
 		return PositionText(m_playFrom * Beat);
 	case Drag::Block:
 		if(const auto [at, beat] = BlockDrop(m_dragTo); at >= 0)
@@ -545,6 +555,10 @@ void CTimelineWnd::CutNotes(NoteCut cut, bool all)
 		before.clear();
 		// Удар звучит сам по себе, его длины не видно: без выделения его не трогаем.
 		std::copy_if(part->notes.begin(), part->notes.end(), std::back_inserter(before), [&](const auto &n) { return inside(n) && !IsHit(n); });
+		// Под курсором пусто и дальше нот нет: сюда переезжает конец самой партии.
+		const uint16 index = Data().clips[m_current].part;
+		if(cut == NoteCut::End && before.empty() && at != part->length && at >= ShortestPart(Data(), index))
+			return Change([&](Timeline::Data &data) { ResizePart(data, index, at); });
 	}
 	for(const auto &n : before)
 	{

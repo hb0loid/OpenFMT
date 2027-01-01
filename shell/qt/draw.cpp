@@ -14,6 +14,10 @@
 #include <atomic>
 #include <mutex>
 
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+
 namespace qs
 {
 
@@ -1738,26 +1742,71 @@ BOOL WINAPI QS_TransparentBlt(HDC dc, int x, int y, int width, int height, HDC s
 	return TRUE;
 }
 
+// Строка поверх строки с одной прозрачностью на всё: (сверху * part + снизу * (255 - part)) / 255 с округлением.
+// Сверху — либо строка, либо одна точка на всю длину.
+static void BlendLine(quint32 *to, const quint32 *line, quint32 point, int count, uint part)
+{
+	const uint rest = 255 - part;
+	int k = 0;
+#if defined(_M_X64) || defined(__SSE2__)
+	const __m128i zero = _mm_setzero_si128(), above = _mm_set1_epi16(static_cast<short>(part)), below = _mm_set1_epi16(static_cast<short>(rest));
+	const __m128i half = _mm_set1_epi16(127), one = _mm_set1_epi16(1), opaque = _mm_set1_epi32(static_cast<int>(0xFF000000u)), same = _mm_set1_epi32(static_cast<int>(point));
+	const auto mix = [&](__m128i a, __m128i b)
+	{
+		const __m128i sum = _mm_add_epi16(_mm_add_epi16(_mm_mullo_epi16(a, above), _mm_mullo_epi16(b, below)), half);
+		return _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(sum, one), _mm_srli_epi16(sum, 8)), 8);  // ровно sum / 255
+	};
+	for(; k + 4 <= count; k += 4)
+	{
+		const __m128i a = line ? _mm_loadu_si128(reinterpret_cast<const __m128i *>(line + k)) : same, b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(to + k));
+		const __m128i mixed = _mm_packus_epi16(mix(_mm_unpacklo_epi8(a, zero), _mm_unpacklo_epi8(b, zero)), mix(_mm_unpackhi_epi8(a, zero), _mm_unpackhi_epi8(b, zero)));
+		_mm_storeu_si128(reinterpret_cast<__m128i *>(to + k), _mm_or_si128(mixed, opaque));
+	}
+#endif
+	for(; k < count; k++)
+	{
+		const quint32 over = line ? line[k] : point;
+		const auto mix = [&](int shift) { return ((((over >> shift) & 0xFF) * part + ((to[k] >> shift) & 0xFF) * rest + 127) / 255) << shift; };
+		to[k] = 0xFF000000u | mix(16) | mix(8) | mix(0);
+	}
+}
+
 BOOL WINAPI QS_AlphaBlend(HDC dc, int x, int y, int width, int height, HDC source, int sx, int sy, int swidth, int sheight, BLENDFUNCTION blend)
 {
 	DrawContext *d = ContextOf(dc), *from = ContextOf(source);
 	if(!d || !from || !d->Drawable() || !from->Drawable())
 		return FALSE;
+	const bool plain = (blend.AlphaFormat & AC_SRC_ALPHA) == 0;
+	// Одна точка на весь прямоугольник — ровное затемнение: растягивать её в картинку незачем
+	if(const QPoint dot = QPoint(sx, sy) + from->Shift(); plain && swidth == 1 && sheight == 1 && width > 0 && height > 0 && from->Area().contains(dot))
+	{
+		const quint32 point = from->Line(dot.y())[dot.x()];
+		EachPart(*d, QRect(x, y, width, height).translated(d->Shift()), [&](const QRect &rect)
+		{
+			for(int row = rect.top(); row <= rect.bottom(); row++)
+				BlendLine(d->Line(row) + rect.left(), nullptr, point, rect.width(), blend.SourceConstantAlpha);
+		});
+		return TRUE;
+	}
 	if(width != swidth || height != sheight)
 		return Stretched(*d, x, y, width, height, *from, sx, sy, swidth, sheight, [&](const QRect &at, HDC taken) { return QS_AlphaBlend(dc, at.x(), at.y(), at.width(), at.height(), taken, 0, 0, at.width(), at.height(), blend); });
 	const QRect place = QRect(x, y, width, height).translated(d->Shift());
 	const QPoint delta = QPoint(sx, sy) + from->Shift() - place.topLeft();
-	const bool own = (blend.AlphaFormat & AC_SRC_ALPHA) != 0;
 	EachPart(*d, Covered(*from, place, delta), [&](const QRect &rect)
 	{
 		for(int row = rect.top(); row <= rect.bottom(); row++)
 		{
 			quint32 *to = d->Line(row);
 			const quint32 *line = from->Line(row + delta.y()) + delta.x();
+			if(plain && d != from)
+			{
+				BlendLine(to + rect.left(), line + rect.left(), 0, rect.width(), blend.SourceConstantAlpha);
+				continue;
+			}
 			for(int k = rect.left(); k <= rect.right(); k++)
 			{
 				const quint32 point = line[k];
-				const uint rest = 255 - (own ? qAlpha(point) : 255) * blend.SourceConstantAlpha / 255;
+				const uint rest = 255 - (plain ? 255 : qAlpha(point)) * blend.SourceConstantAlpha / 255;
 				const auto mix = [&](int shift) { return std::min<uint>(255, (((point >> shift) & 0xFF) * blend.SourceConstantAlpha + ((to[k] >> shift) & 0xFF) * rest + 127) / 255) << shift; };
 				to[k] = 0xFF000000u | mix(16) | mix(8) | mix(0);
 			}

@@ -2568,7 +2568,9 @@ bool CTimelineWnd::AddNote(int32 at, int32 length, const Held &key, bool live)
 	const auto &part = Data().parts[index];
 	Timeline::Note note;
 	note.start = at - clip.start + clip.offset;
-	if(at < clip.start + clip.length)
+	if(PastEnd(at))
+		note.start = Round(EditorTicks(at), 1);
+	else if(at < clip.start + clip.length)
 		note.start %= part.length;
 	note.length = length;
 	note.note = key.note;
@@ -2665,7 +2667,12 @@ void CTimelineWnd::MoveCursor(int32 ticks)
 	const int32 step = std::max(std::abs(ticks), 1), now = Round(m_playFrom * Beat, 1);
 	// Курсор не на сетке сначала встаёт на неё.
 	const int32 to = ticks > 0 ? (now / step + 1) * step : (now + step - 1) / step * step - step;
+	const bool past = PastEnd(now);
 	m_playFrom = std::max(to, 0) / static_cast<double>(Beat);
+	if(past && to - PassStart(m_pastPass) >= CurrentPart()->length)
+		m_pastAt = to;
+	else if(past)
+		m_pastClip = -1;
 	ShowCursor(m_playFrom);
 }
 
@@ -3926,6 +3933,8 @@ int64 CTimelineWnd::PartPass(double song) const
 	const auto &part = *CurrentPart();
 	if(part.IsAudio() || part.length <= 0)
 		return 0;
+	if(PastEnd(song))
+		return m_pastPass;
 	return static_cast<int64>(std::floor((std::clamp(song - clip.start, 0.0, std::max(clip.length - 1.0, 0.0)) + clip.offset) / part.length));
 }
 
@@ -3954,6 +3963,8 @@ double CTimelineWnd::NoteCursorBeat(int x) const
 	double from = PassStart(m_seekPass);
 	if(part.IsAudio() || static_cast<double>(clip.offset) + clip.length <= length)
 		return std::max(Round(from + ticks, snap), int32(0)) / Beat;
+	if(const int32 past = Round(from + ticks, snap); past - from >= length)
+		return std::max(past, int32(0)) / Beat;
 	// Партия повторяется: место остаётся в том же повторе, а не звучащее в нём берётся в соседнем.
 	const double inside = std::min(ticks, length - 1);
 	if(from + inside < clip.start)
@@ -3964,6 +3975,21 @@ double CTimelineWnd::NoteCursorBeat(int x) const
 	if(time >= from + length)
 		time -= snap;
 	return std::max(time, int32(0)) / Beat;
+}
+
+
+void CTimelineWnd::SeekNote(int x, bool play)
+{
+	m_pastClip = -1;
+	const double beat = NoteCursorBeat(x);
+	SeekTo(beat, play);
+	const auto &clip = Data().clips[m_current];
+	const auto &part = *CurrentPart();
+	if(part.IsAudio() || static_cast<double>(clip.offset) + clip.length <= part.length || XNote(x) + Snap() < part.length || beat * Beat - PassStart(m_seekPass) < part.length)
+		return;
+	m_pastClip = m_current;
+	m_pastPass = m_seekPass;
+	m_pastAt = m_playFrom * Beat;
 }
 
 
