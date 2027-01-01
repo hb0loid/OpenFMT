@@ -2484,6 +2484,7 @@
     <ClCompile Include="..\..\mptrack\TimelineTargets.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineLook.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineLane.cpp" />
+    <ClCompile Include="..\..\mptrack\TimelineMotion.cpp" />
     <ClCompile Include="..\..\mptrack\TimelineWnd.cpp" />
     <ClCompile Include="..\..\soundlib\OPL.cpp" />
     <ClCompile Include="..\..\include\ymfm\ymfm_opn.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>

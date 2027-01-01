@@ -8489,3 +8489,5 @@ Values of the selected notes, key height without them
 	Значення виділених нот, без виділення — висота клавіш
 volume, pan or what the strip shows for the selected notes, without them height
 	гучність, панорама або що відкрито в смузі у виділених нот, без виділення висота
+Smooth scrolling, zoom and movement
+	Плавні прокрутка, масштаб і рух

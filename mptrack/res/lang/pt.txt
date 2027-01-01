@@ -8364,3 +8364,5 @@ Values of the selected notes, key height without them
 	Valores das notas selecionadas, sem seleção altura das teclas
 volume, pan or what the strip shows for the selected notes, without them height
 	volume, panorama ou o que a faixa mostra, para as notas selecionadas, sem seleção altura
+Smooth scrolling, zoom and movement
+	Rolagem, zoom e movimento suaves

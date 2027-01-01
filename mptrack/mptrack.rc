@@ -1016,6 +1016,7 @@ BEGIN
     COMBOBOX        IDC_COMBO8,188,218,122,160,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "The wheel changes numbers and lists under the pointer without a click",IDC_CHECK1,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,8,250,310,13
     CONTROL         "Show the strip with the whole song below the timeline",IDC_CHECK2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,8,268,310,13
+    CONTROL         "Smooth scrolling, zoom and movement",IDC_CHECK3,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,8,286,205,13
     PUSHBUTTON      "Restore &defaults",IDC_BUTTON1,218,295,100,16
 END
 

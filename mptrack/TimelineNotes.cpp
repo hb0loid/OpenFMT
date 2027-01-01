@@ -2015,6 +2015,15 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 	{
 		Clip clip(dc, area);
 		const bool named = KeyHeight() >= dc.GetTextExtent(_T("C")).cy;
+		for(const auto &note : m_notesGone)
+		{
+			if(IsHit(note))
+				continue;
+			CRect r = NoteRect(note);
+			r.DeflateRect(0, 1, 1, 1);
+			if(CRect seen; seen.IntersectRect(r, area))
+				RoundBox(dc, r, Mix(Color(part.InstrumentOf(note)), RGB(30, 32, 38), static_cast<int>(ItemsLeft() * 80)), Back, S(3));
+		}
 		for(const auto &note : part.notes)
 		{
 			if(IsHit(note))
@@ -2079,7 +2088,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			for(int x = std::max<int>(x0, area.left - 2); x <= std::min<int>(x1, area.right + 2); x++)
 			{
 				const double time = std::clamp(XNote(x) - note.start, 0.0, static_cast<double>(note.PitchEnd()));
-				double pitch = PitchOf(note, from, time);
+				double pitch = PitchOf(note, from, time) - Rise(&note);
 				if(note.vibrato && time >= note.vibratoDelay)
 					pitch += std::sin((time - note.vibratoDelay) / Beat * tempoBeat * note.vibratoSpeed / 10.0 * 6.283185307) * note.vibrato / 100.0;
 				line.push_back(Gdiplus::PointF(static_cast<float>(x), static_cast<float>(PitchY(pitch))));
@@ -2094,7 +2103,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 			// Легато начинается прямо с предыдущей ноты, глайд — с новой атаки.
 			if(note.slide != Slide::None && x0 >= area.left)
 			{
-				const float y = static_cast<float>(PitchY(PitchOf(note, from, 0))), size = static_cast<float>(S(3));
+				const float y = static_cast<float>(PitchY(PitchOf(note, from, 0) - Rise(&note))), size = static_cast<float>(S(3));
 				Gdiplus::SolidBrush brush(Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)));
 				if(note.slide == Slide::Legato)
 					g.FillEllipse(&brush, x0 - size, y - size, size * 2, size * 2);
@@ -2123,7 +2132,7 @@ void CTimelineWnd::DrawNotes(CDC &dc)
 				const bool selected = NoteSelected(note);
 				for(const auto &b : note.bend)
 				{
-					const float x = static_cast<float>(NoteX(static_cast<double>(note.start) + b.time)), y = static_cast<float>(PitchY(note.note + b.value)), size = static_cast<float>(S(4));
+					const float x = static_cast<float>(NoteX(static_cast<double>(note.start) + b.time)), y = static_cast<float>(PitchY(note.note + b.value - Rise(&note))), size = static_cast<float>(S(4));
 					if(x < area.left - 10 || x > area.right + 10)
 						continue;
 					const COLORREF c = selected ? White : Color(part.InstrumentOf(note));

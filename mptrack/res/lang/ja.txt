@@ -8374,3 +8374,5 @@ Values of the selected notes, key height without them
 	選択したノートの値、選択がなければ鍵盤の高さ
 volume, pan or what the strip shows for the selected notes, without them height
 	選択したノートの音量、パンなど下の帯に表示中の値、選択がなければ高さ
+Smooth scrolling, zoom and movement
+	スクロール、ズーム、移動をなめらかに

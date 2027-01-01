@@ -867,6 +867,7 @@ public:
 	CachedSetting<int32> timelineLaneHeight;  // полоса под нотами, до масштаба экрана
 	CachedSetting<bool> timelineEditor;      // редактор сегмента под дорожками; без него он открывается во всё окно
 	CachedSetting<int32> timelineGhosts;     // прозрачность нот других сегментов, проценты
+	CachedSetting<bool> smoothMotion;        // плавные прокрутка, масштаб и переезд нот
 	CachedSetting<bool> timelineOverview;    // полоса всей песни под таймлайном
 	CachedSetting<int32> orderlistMargins;
 	CachedSetting<int32> rowDisplayOffset;

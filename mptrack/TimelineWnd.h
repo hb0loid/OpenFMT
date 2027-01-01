@@ -16,12 +16,15 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <initializer_list>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 OPENMPT_NAMESPACE_BEGIN
@@ -636,6 +639,47 @@ protected:
 	void Change(const std::function<void(Timeline::Data &)> &fn);
 	void StartDrag(Drag drag, CPoint point);
 	void Live(const std::function<void(Timeline::Data &)> &fn);
+
+	// Движение: вид доезжает до места, ноты и сегменты переезжают.
+	struct Axes
+	{
+		double zoom = 0, x = 0, height = 0, y = 0;
+		bool operator==(const Axes &o) const { return zoom == o.zoom && x == o.x && height == o.height && y == o.y; }
+	};
+	struct View
+	{
+		Axes tracks, notes;
+		double strip = 0;
+		bool operator==(const View &o) const { return tracks == o.tracks && notes == o.notes && strip == o.strip; }
+	};
+	struct ShownClip { double start = 0, length = 0, track = 0; };
+	using ShownNote = std::array<double, 9>;  // начало, длина, строка, громкость, панорама, центы, переезд, вибрато, его скорость
+	View m_viewGoal, m_viewShown, m_viewExact;  // куда едет, что на экране и то же без округления
+	bool m_gliding = false;
+	int m_glideDepth = 0;
+	std::chrono::steady_clock::time_point m_glideTime, m_followTime, m_moveTime;
+	bool m_moving = false;
+	std::vector<ShownNote> m_noteFrom;          // откуда едут ноты открытой партии и сегменты, по их номерам
+	std::vector<ShownClip> m_clipFrom;
+	std::vector<Timeline::Note> m_notesGone;    // удалённые, пока не растаяли
+	std::unique_ptr<Timeline::Data> m_drawn;    // копия для рисования
+	const Timeline::Data *m_drawing = nullptr;
+	std::unordered_map<const void *, double> m_rise;
+	bool IsSmooth() const;
+	View GetView() const;
+	void SetView(const View &view);
+	void Glide(const std::function<void()> &change);
+	void StepGlide();
+	void FollowTo(int target);
+	double ItemsLeft() const;
+	static int32 Between(double from, int32 to, double left);
+	ShownNote PlaceOf(const Timeline::Note &n) const;
+	void MoveFrom(const Timeline::Data &was, int wasCurrent);
+	void StepItems();
+	void StopItems();
+	void DrawMoving(const std::function<void()> &draw);
+	double Rise(const void *item) const;
+	void HandleWheel(UINT flags, short delta, CPoint point);
 	void FinishEdit();
 	void Restore(std::vector<Step> &from, std::vector<Step> &to);
 	void SwapSamples(std::vector<std::shared_ptr<StoredSample>> &samples);

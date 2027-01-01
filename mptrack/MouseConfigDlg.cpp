@@ -225,6 +225,7 @@ BEGIN_MESSAGE_MAP(COptionsMouse, CPropertyPage)
 	ON_CBN_SELCHANGE(IDC_COMBO8, &COptionsMouse::OnSettingsChanged)
 	ON_COMMAND(IDC_CHECK1, &COptionsMouse::OnSettingsChanged)
 	ON_COMMAND(IDC_CHECK2, &COptionsMouse::OnSettingsChanged)
+	ON_COMMAND(IDC_CHECK3, &COptionsMouse::OnSettingsChanged)
 	ON_COMMAND(IDC_BUTTON1, &COptionsMouse::OnRestoreDefaults)
 END_MESSAGE_MAP()
 
@@ -281,6 +282,7 @@ BOOL COptionsMouse::OnInitDialog()
 	ShowSpeed(settings.wheelListLines, settings.wheelPatternLines, settings.wheelTimelineSpeed);
 	CheckDlgButton(IDC_CHECK1, settings.wheelChangesValues ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK2, settings.timelineOverview ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(IDC_CHECK3, settings.smoothMotion ? BST_CHECKED : BST_UNCHECKED);
 	m_places.SetCurSel(0);
 	ShowPlace();
 	return TRUE;
@@ -330,6 +332,7 @@ void COptionsMouse::OnRestoreDefaults()
 	ShowSpeed(0, 0, InitialPercent);
 	CheckDlgButton(IDC_CHECK1, BST_CHECKED);
 	CheckDlgButton(IDC_CHECK2, BST_CHECKED);
+	CheckDlgButton(IDC_CHECK3, BST_CHECKED);
 	ShowPlace();
 	OnSettingsChanged();
 }
@@ -344,6 +347,7 @@ void COptionsMouse::OnOK()
 	settings.wheelPatternLines = Chosen(m_patternSpeed, 0);
 	settings.wheelTimelineSpeed = Chosen(m_timelineSpeed, InitialPercent);
 	settings.wheelChangesValues = IsDlgButtonChecked(IDC_CHECK1) != BST_UNCHECKED;
+	settings.smoothMotion = IsDlgButtonChecked(IDC_CHECK3) != BST_UNCHECKED;
 	settings.timelineOverview = IsDlgButtonChecked(IDC_CHECK2) != BST_UNCHECKED;
 	Wheel::Apply();
 	// Полоса песни и подсказки таймлайна
